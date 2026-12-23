@@ -220,7 +220,7 @@ impl Design {
     }
 
     /// The records the record `key` spreads, `...pool`, as its layout takes them.
-    fn spreads(&self, key: NodeKey) -> Vec<NodeKey> {
+    pub(crate) fn spreads(&self, key: NodeKey) -> Vec<NodeKey> {
         let record = (self.declared(key)).and_then(Declared::as_kind::<kind::Record>);
         let Some(record) = record else {
             return Vec::new();
@@ -575,7 +575,7 @@ impl<'d> Brief<'d> {
 /// The runs of parts the part `cover` covers: a folder's loose nodes and
 /// then each of its sections, or one node or section and the nodes under it.
 impl Design {
-    fn runs<'p>(&'p self, parts: &'p [Part], cover: &Part) -> Vec<Run<'p>> {
+    pub(crate) fn runs<'p>(&'p self, parts: &'p [Part], cover: &Part) -> Vec<Run<'p>> {
         let section = |key: NodeKey| -> Run<'p> {
             let path = self.label(key).and_then(NodeLabel::path);
             let name = match path {
@@ -617,7 +617,7 @@ impl Design {
 
 /// Strips `#` comments from `.fair` source lines outside string literals (`"..."`),
 /// omitting lines that become blank after stripping.
-fn strip_fair_comments(text: &str) -> Vec<&str> {
+pub(crate) fn strip_fair_comments(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
     for line in text.lines() {
         let bytes = line.as_bytes();
@@ -659,11 +659,11 @@ fn strip_fair_comments(text: &str) -> Vec<&str> {
 
 /// One run of parts a section reads: its lead, its own lines, its name and
 /// the parts it covers.
-struct Run<'p> {
-    lead: PartKey,
-    own: Vec<String>,
-    name: NodeName,
-    members: Vec<&'p Part>,
+pub(crate) struct Run<'p> {
+    pub(crate) lead: PartKey,
+    pub(crate) own: Vec<String>,
+    pub(crate) name: NodeName,
+    pub(crate) members: Vec<&'p Part>,
 }
 
 #[cfg(test)]

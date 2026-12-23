@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use fair_base::{Is, Name};
+use fair_base::{Is, Name, PartKey};
 use fair_names::codes::CheckCode;
 use fair_syntax::MadeValue;
 
@@ -24,6 +24,8 @@ enum FieldHeld {
     /// A single text string.
     #[is(built)]
     Text(String),
+    /// A set of resolved design parts (`set[NAME]`).
+    Names(BTreeSet<PartKey>),
 }
 
 /// What a deliverable's field holds, by its field's type.
@@ -31,6 +33,11 @@ enum FieldHeld {
 pub struct FieldValue(FieldHeld);
 
 impl FieldValue {
+    /// A field value holding resolved design parts (`set[NAME]`).
+    pub(crate) const fn names(parts: BTreeSet<PartKey>) -> FieldValue {
+        FieldValue(FieldHeld::Names(parts))
+    }
+
     /// The value as a made line writes it.
     pub(crate) fn made(&self) -> MadeValue {
         match &self.0 {
@@ -41,6 +48,7 @@ impl FieldValue {
                 MadeValue::set(items.iter().map(|s| MadeValue::text(s)).collect())
             }
             FieldHeld::Text(text) => MadeValue::text(text),
+            FieldHeld::Names(_) => MadeValue::empty_set(),
         }
     }
 
@@ -61,7 +69,8 @@ impl FieldValue {
             FieldHeld::Checks(_)
             | FieldHeld::Choice(_)
             | FieldHeld::Texts(_)
-            | FieldHeld::Text(_) => None,
+            | FieldHeld::Text(_)
+            | FieldHeld::Names(_) => None,
         }
     }
 
@@ -72,7 +81,8 @@ impl FieldValue {
             FieldHeld::Bool(_)
             | FieldHeld::Choice(_)
             | FieldHeld::Texts(_)
-            | FieldHeld::Text(_) => None,
+            | FieldHeld::Text(_)
+            | FieldHeld::Names(_) => None,
         }
     }
 
@@ -83,7 +93,8 @@ impl FieldValue {
             FieldHeld::Bool(_)
             | FieldHeld::Checks(_)
             | FieldHeld::Texts(_)
-            | FieldHeld::Text(_) => None,
+            | FieldHeld::Text(_)
+            | FieldHeld::Names(_) => None,
         }
     }
 
@@ -94,7 +105,8 @@ impl FieldValue {
             FieldHeld::Bool(_)
             | FieldHeld::Checks(_)
             | FieldHeld::Choice(_)
-            | FieldHeld::Text(_) => None,
+            | FieldHeld::Text(_)
+            | FieldHeld::Names(_) => None,
         }
     }
 
@@ -105,7 +117,20 @@ impl FieldValue {
             FieldHeld::Bool(_)
             | FieldHeld::Checks(_)
             | FieldHeld::Choice(_)
-            | FieldHeld::Texts(_) => None,
+            | FieldHeld::Texts(_)
+            | FieldHeld::Names(_) => None,
+        }
+    }
+
+    /// The resolved design parts it holds, where it holds a set of names.
+    pub(crate) fn parts(&self) -> Option<BTreeSet<PartKey>> {
+        match &self.0 {
+            FieldHeld::Names(parts) => Some(parts.clone()),
+            FieldHeld::Bool(_)
+            | FieldHeld::Checks(_)
+            | FieldHeld::Choice(_)
+            | FieldHeld::Texts(_)
+            | FieldHeld::Text(_) => None,
         }
     }
 }

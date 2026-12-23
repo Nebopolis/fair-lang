@@ -1,0 +1,228 @@
+//! Tests for `HeadedTarget` (unified file/folder docs deliverables), `FieldType::names()`,
+//! `Design::covered_items` (item-level extraction decoupled from `.fair` sections), and
+//! `Design::doc_diagrams` (state machines, type relations, and interaction flows).
+
+#![allow(clippy::expect_used, reason = "test helpers fail loudly")]
+
+use std::collections::BTreeSet;
+
+use fair_base::{DesignFile, DesignPath, Name, PartKey, RepoDir, RepoPath, TextFile};
+use fair_edit::DesignTexts as _;
+use fair_form::Format as _;
+use fair_lang::{
+    Covering, Declarations, Design, DesignText, Extension, FieldType, HeadedPath, HeadedTarget,
+    KindDecl, KindField, KindName, Kinds, LayerName, Notes, PartKind, Std,
+};
+
+static EXCLUDE: KindField = KindField {
+    name: fair_base::fixed!(Name, "exclude"),
+    ty: FieldType::names(),
+    about: "design items excluded from this doc",
+};
+
+static INDEXES: KindField = KindField {
+    name: fair_base::fixed!(Name, "indexes"),
+    ty: FieldType::names(),
+    about: "sibling doc deliverables indexed here",
+};
+
+static DOC_TARGET: KindDecl<HeadedTarget, Covering> = KindDecl {
+    name: fair_base::fixed!(KindName, "page"),
+    about: "a Markdown file or folder of Markdown files",
+    fields: &[&EXCLUDE, &INDEXES],
+    scope: Covering,
+    form: HeadedTarget {
+        extensions: &[fair_base::fixed!(Extension, "md")],
+    },
+    codes: &[],
+};
+
+fn doc_std() -> Std {
+    let kinds = Kinds::new(vec![(
+        &DOC_TARGET as &dyn fair_lang::AnyDecl,
+        vec![fair_base::fixed!(LayerName, "document")],
+    )])
+    .expect("kinds load");
+    let declarations = Declarations::new(kinds, Vec::new()).expect("declarations load");
+    Std::load(&declarations).expect("std loads")
+}
+
+fn load_minted(std: &Std, files: &[(&str, &str)]) -> Design {
+    let fair = files.iter().map(|(name, text)| {
+        let path: DesignPath = name.parse().expect("path");
+        let text = DesignText::read_bytes(text.as_bytes()).expect("design text");
+        (DesignFile::fair(path), text)
+    });
+    let initial = Design::load(std, fair.collect());
+    let minted = initial.minted(None).unwrap_or_else(|err| {
+        let diag: Vec<String> = initial
+            .check(None, Vec::new())
+            .findings()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        panic!("fmt mints ids: {err:?}\nfindings:\n{}", diag.join("\n"))
+    });
+    let fair = (initial.files().texts().iter())
+        .filter(|(file, _)| file.as_fair().is_some())
+        .map(|(file, text)| (DesignFile::from(file.clone()), text.clone()));
+    let ids =
+        (minted.files().get(&TextFile::Ids).cloned().flatten()).map(|ids| (DesignFile::IDS, ids));
+    Design::load(std, fair.chain(ids).collect())
+}
+
+#[test]
+fn headed_target_accepts_markdown_files_and_folders_and_rejects_wrong_extensions() {
+    let std = doc_std();
+    let design = load_minted(
+        &std,
+        &[(
+            "project.fair",
+            "# fair 1.0\n\
+             deliver.page readme { path = \"../README.md\", covers = { item } }\n\
+             deliver.page manual { path = \"../docs\", covers = { item } }\n\
+             deliver.page trailing { path = \"../docs/sub/\", covers = { item } }\n\
+             deliver.page bad_ext { path = \"../guide.txt\", covers = { item } }\n\
+             pub record item { id: int }\n",
+        )],
+    );
+    let shipped: Vec<HeadedPath> = design
+        .deliverables()
+        .of(&DOC_TARGET)
+        .map(|d| d.ships().clone())
+        .collect();
+    assert_eq!(
+        shipped,
+        vec![
+            HeadedPath::File(fair_base::fixed!(RepoPath, "README.md")),
+            HeadedPath::Folder(fair_base::fixed!(RepoDir, "docs")),
+            HeadedPath::Folder(fair_base::fixed!(RepoDir, "docs/sub")),
+        ]
+    );
+    assert_eq!(design.deliverables().unplaced().len(), 1);
+}
+
+#[test]
+fn names_field_resolves_exclude_and_indexes_and_covered_items_decouples_from_sections() {
+    let std = doc_std();
+    let design = load_minted(
+        &std,
+        &[(
+            "project.fair",
+            concat!(
+                "# fair 1.0\n",
+                "deliver.page guide {\n",
+                "  path = \"../docs/guide.md\",\n",
+                "  covers = { limits, secret, job },\n",
+                "  exclude = { secret }\n",
+                "}\n",
+                "deliver.page overview {\n",
+                "  path = \"../README.md\",\n",
+                "  covers = { job },\n",
+                "  indexes = { guide }\n",
+                "}\n",
+                "section limits\n",
+                "pub const max_jobs: int = 32\n",
+                "pub const secret: int = 7\n",
+                "pub record job { id: int, total: int } where total ≥ 0\n",
+                "  pub op next_id(self) → int = self.id + 1\n",
+            ),
+        )],
+    );
+    let deliverables: Vec<_> = design.deliverables().of(&DOC_TARGET).collect();
+    assert_eq!(deliverables.len(), 2);
+    let guide = deliverables[0];
+    let overview = deliverables[1];
+
+    // `exclude` removes `secret` while keeping `max_jobs` and `job` as independent items,
+    // never emitting the `.fair` `section limits` header as an item.
+    let excluded = guide.deliverable().names(&EXCLUDE);
+    assert_eq!(excluded.len(), 1);
+    let items = design
+        .covered_items(guide.covered(), &excluded, &Notes::default())
+        .expect("covered_items succeeds");
+    let names: Vec<String> = items.iter().map(|i| i.label.to_string()).collect();
+    assert_eq!(names, vec!["max_jobs", "job"]);
+    assert!(items.iter().all(|i| i.kind != PartKind::Section));
+    assert_eq!(items[0].group_hint.as_deref(), Some("limits"));
+    assert_eq!(items[0].consts.len(), 1);
+    assert_eq!(items[0].consts[0].stated.to_string(), "32");
+    // `next_id` folds under `job`'s member_keys instead of becoming a separate top item.
+    assert!(items[1].member_keys.len() >= 2);
+    assert!(items[1].written.contains("next_id"));
+
+    // `indexes` resolves to `guide`'s deliverable key.
+    let indexed = overview.deliverable().names(&INDEXES);
+    assert!(indexed.contains(&PartKey::Section(guide.deliverable().key)));
+}
+
+#[test]
+fn doc_diagrams_extracts_machines_type_relations_and_flows() {
+    let std = doc_std();
+    let design = load_minted(
+        &std,
+        &[
+            (
+                "project.fair",
+                concat!(
+                    "# fair 1.0\n",
+                    "deliver.page arch { path = \"../docs/arch.md\", covers = { core } }\n",
+                ),
+            ),
+            (
+                "core/core.fair",
+                concat!(
+                    "# fair\n",
+                    "pub record base { id: int }\n",
+                    "pub enum job_state = queued | running | done\n",
+                    "pub record job { ...base, state: job_state }\n",
+                    "pub enum ev = start | finish\n",
+                    "pub machine lifecycle over job.state on ev initial queued terminal done otherwise refuse\n",
+                    "  queued on start → running\n",
+                    "  running on finish → done\n",
+                    "pub fn helper(j: job) → int = j.id\n",
+                    "pub fn entry(j: job) → int = helper(j)\n",
+                ),
+            ),
+        ],
+    );
+    let arch = design
+        .deliverables()
+        .of(&DOC_TARGET)
+        .next()
+        .expect("arch deliverable");
+    let items = design
+        .covered_items(arch.covered(), &BTreeSet::new(), &Notes::default())
+        .expect("items");
+    let keys: BTreeSet<_> = items.iter().map(|item| item.key).collect();
+    let diagrams = design.doc_diagrams(&keys);
+
+    assert_eq!(diagrams.machines.len(), 1);
+    assert_eq!(
+        diagrams.machines[0].spec.states,
+        vec!["queued", "running", "done"]
+    );
+    assert_eq!(diagrams.machines[0].spec.transitions.len(), 2);
+
+    let job_rel = diagrams
+        .types
+        .iter()
+        .find(|t| t.name == "core.job")
+        .expect("job type relation");
+    assert!(job_rel.spreads.iter().any(|(_, name)| name == "core.base"));
+    assert!(
+        job_rel
+            .references
+            .iter()
+            .any(|(_, name)| name == "core.job_state")
+    );
+
+    assert!(
+        diagrams
+            .flows
+            .iter()
+            .any(|e| e.from.1 == "core.entry" && e.to.1 == "core.helper" && e.label == "calls"),
+        "expected core.entry -> core.helper flow edge: {:?}",
+        diagrams.flows
+    );
+}

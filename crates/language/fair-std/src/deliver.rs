@@ -308,4 +308,17 @@ impl KindRecord<'_> {
         });
         self
     }
+
+    /// Adds the field `field`, a set of design names (`set[NAME]`) that is empty
+    /// where a deliverable leaves it out.
+    pub fn names(&mut self, field: &Name, _about: &str) -> &mut Self {
+        let name_ty = MadeType::named(NodePath::under([], fair_base::fixed!(Name, "NAME")));
+        let set = NodePath::under([], fair_base::fixed!(Name, "set"));
+        self.module.kinds[self.index].fields.push(MadeField {
+            name: field.clone(),
+            ty: MadeType::applied(set, vec![name_ty]),
+            default: MadeValue::empty_set(),
+        });
+        self
+    }
 }

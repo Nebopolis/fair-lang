@@ -612,13 +612,20 @@ impl Design {
     #[must_use]
     pub fn machines(&self) -> Vec<MachineSpec> {
         (self.machines_of().into_iter())
-            .map(|(spec, _)| spec)
+            .map(|(_, spec, _)| spec)
+            .collect()
+    }
+
+    /// Exports every keyed state machine declared by this design alongside its [`NodeKey`].
+    pub(crate) fn keyed_machines(&self) -> Vec<(NodeKey, MachineSpec)> {
+        (self.machines_of().into_iter())
+            .filter_map(|(key, spec, _)| Some((key?, spec)))
             .collect()
     }
 
     /// Every state machine declared by this design, with what each of its transitions is of (its
     /// event, its calls, and what holds the machine's state, [`machine_state`]) and its step.
-    fn machines_of(&self) -> Vec<(MachineSpec, Vec<MadeBy<'_>>)> {
+    fn machines_of(&self) -> Vec<(Option<NodeKey>, MachineSpec, Vec<MadeBy<'_>>)> {
         let model = self.modelled();
         let fact_mark = model.fact_mark();
         let mut specs = Vec::new();
@@ -708,7 +715,8 @@ impl Design {
                 losses: steps.losses.into_iter().collect(),
                 unstated: unstated.into_iter().collect(),
             };
-            specs.push((spec, of));
+            let machine_key = machine.at().and_then(|node| self.key_at(node));
+            specs.push((machine_key, spec, of));
         }
 
         specs
@@ -804,7 +812,7 @@ impl Design {
         }
 
         // 2. Reachable `machine` transition obligations -> live execution trace coverage checks.
-        for (machine, of) in self.machines_of() {
+        for (_, machine, of) in self.machines_of() {
             let m_name = machine.name.to_string();
             let m_key = self
                 .resolve(&fair_edit::NodeName::written(&machine.name))

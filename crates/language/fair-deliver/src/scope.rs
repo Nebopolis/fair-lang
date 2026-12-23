@@ -33,8 +33,8 @@ use crate::kinds::sealed::{CoveringScope, GroupingScope, Scoping as _};
 use crate::kinds::{CoverOn, DeclRef, Scope, Ships, StatedScope};
 use crate::{
     CheckName, CodeFolder, Covering, DeclaredCheck, DeliverReach, DeliverReads, FieldValue, Form,
-    Grouping, HeadedFile, Kind, KindDecl, KindField, KindName, PlainFolder, ReservedCheck, Rule,
-    WrittenCheck,
+    Grouping, HeadedFile, HeadedPath, HeadedTarget, Kind, KindDecl, KindField, KindName,
+    PlainFolder, ReservedCheck, Rule, WrittenCheck,
 };
 
 /// A covering deliverable, as [`DeliverableOf::covered`] gives it: the
@@ -149,6 +149,18 @@ impl Deliverable {
     #[must_use]
     pub fn text_of(&self, name: &Name) -> &str {
         crate::FieldType::text().text_value(self.fields.get(name))
+    }
+
+    /// The resolved design parts held by a names field `field`, else empty.
+    #[must_use]
+    pub fn names(&self, field: &KindField) -> BTreeSet<PartKey> {
+        field.ty.name_values(self.fields.get(&field.name))
+    }
+
+    /// The resolved design parts held by a names field named `name`, else empty.
+    #[must_use]
+    pub fn names_of(&self, name: &Name) -> BTreeSet<PartKey> {
+        crate::FieldType::names().name_values(self.fields.get(name))
     }
 
     /// The check codes every field of it that holds a set of them names, together.
@@ -557,7 +569,7 @@ pub fn read(
         );
     let mut fields = BTreeMap::new();
     for declared in kind.fields() {
-        let read = declared.ty.read(&value.own(&declared.name)?);
+        let read = declared.ty.read(&value.own(&declared.name)?, value.parts);
         fields.insert(declared.name.clone(), read.ok_or(UnreadDeliverable::Field)?);
     }
     Ok(WrittenDeliverable(Written {
@@ -896,7 +908,7 @@ impl Deliverables {
             .collect()
     }
 
-    /// The entry of each covering deliverable that ships no code: each page, and each plain folder that covers the design and [`Deliverables::ephemeral_folders`] does not name.
+    /// The entry of each covering deliverable that ships no code: each page or headed target, and each plain folder that covers the design and [`Deliverables::ephemeral_folders`] does not name.
     #[must_use]
     pub fn uncoded_entries(&self) -> Vec<fair_base::RepoEntry> {
         let ephemeral = self.ephemeral_folders();
@@ -904,6 +916,10 @@ impl Deliverables {
             .filter(|one| one.scope.covers().is_some())
             .filter(|one| {
                 Shipping::<HeadedFile>::read(one).is_some()
+                    || Shipping::<HeadedTarget>::read(one).is_some_and(|target| {
+                        matches!(target.ships(), HeadedPath::File(_))
+                            || !ephemeral.contains(&one.entry())
+                    })
                     || (Shipping::<PlainFolder>::read(one).is_some()
                         && !ephemeral.contains(&one.entry()))
             })

@@ -39,6 +39,8 @@ mod declares;
 mod delivered;
 /// A design: its files read into trees over std, which answer questions.
 mod design;
+/// Structured item-level and diagram views for documentation targets.
+mod docs;
 /// The design tool's edits of a design.
 mod edit;
 /// Every error the crate returns.
@@ -108,6 +110,7 @@ pub use wherein::Whereabouts;
 #[cfg(feature = "fixture")]
 pub use compare::ComparePath;
 pub use design::{ConstLiteral, ConstStated, Design};
+pub use docs::{DocConst, DocDiagrams, DocFlowEdge, DocItem, DocMachine, DocTypeRelation};
 pub use edit::{Compared, DesignChange, Edit, EditReach, EditSummary, Taken, WrittenText};
 pub use error::Error;
 #[cfg(feature = "fixture")]
@@ -115,8 +118,8 @@ pub use fair_deliver::fixture;
 pub use fair_deliver::{
     AnyDecl, CheckName, CodeFolder, Covered, Covering, DeclaredCheck, Deliverable, DeliverableOf,
     Deliverables, Error as KindError, Extension, FieldType, FieldValue, FindingCites, FindingWords,
-    Form, Grouping, HeadedFile, Kind, KindDecl, KindField, KindName, KindOf, Kinds, LayerName,
-    PlainFolder, Rule,
+    Form, Grouping, HeadedFile, HeadedPath, HeadedTarget, Kind, KindDecl, KindField, KindName,
+    KindOf, Kinds, LayerName, PlainFolder, Rule,
 };
 pub use fair_names::codes::CheckCode;
 pub use fair_sema::model::fixed::{Unfixed, Unknown};
