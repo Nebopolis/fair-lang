@@ -1650,18 +1650,17 @@ impl<'b> TermRef<'b> {
             .fold(ReadDepth::State, Ord::max)
     }
 
-    /// Whether the term, or a term under it, reads what a step may change.
+    /// Whether the term, or a term under it, reads what a step may change: a
+    /// var, a store, or the instance a machine runs over.
     #[must_use]
     pub fn reads_state(self) -> bool {
-        self.descendants().iter().any(|term| {
-            matches!(
-                term.raw_kind(),
-                Form::Held(_)
-                    | Form::Primed(Place {
-                        root: PlaceRoot::Held(_),
-                        ..
-                    })
-            )
+        self.descendants().iter().any(|term| match term.raw_kind() {
+            Form::Local(local)
+            | Form::Primed(Place {
+                root: PlaceRoot::Local(local),
+                ..
+            }) => self.body.local(*local).binds_instance(),
+            kind => matches!(kind, Form::Held(_) | Form::Primed(_)),
         })
     }
 

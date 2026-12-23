@@ -1287,3 +1287,39 @@ component c
         "set count predicate reading written limit must break StillMeets: {set_meets:#?}"
     );
 }
+
+#[test]
+fn a_recursive_function_that_reads_the_instance_is_a_value_of_its_own_at_each_moment() {
+    let door = "enum st = open | shut\nenum ev = close\n\
+         record door { state: st, full: bool, log: list[int] }\n\
+         effect empty writes full\n  rule r_empty must then ¬ full'\n";
+    let cases = [
+        (
+            "before a step and after it",
+            "fn deep(xs: list[int]) → bool\n  | [] → full\n  | [_, ...@rest] → deep(rest)\n\
+             machine life over door.state on ev initial open otherwise stay\n\
+             \x20 shut on close → stay do empty\n\
+             rule r_deep for life must when state = shut then deep(log)\n",
+        ),
+        (
+            "after a call of the step and after the step",
+            "fn left(xs: list[int]) → bool\n  | [] → full'\n  | [_, ...@rest] → left(rest)\n\
+             effect fill writes full\n  rule r_fill must then left(log)\n\
+             machine life over door.state on ev initial open otherwise stay\n\
+             \x20 shut on close → stay do fill, empty\n\
+             rule r_left for life must when close then left(log)\n",
+        ),
+    ];
+    for (label, text) in cases {
+        let design = Design::load(&format!("{door}{text}"));
+        let rows = kept(&design);
+        let decisions: Vec<_> = (rows.iter())
+            .map(|(_, verdict)| verdict.decision())
+            .collect();
+        assert!(!decisions.is_empty(), "{label}: the rule is asked");
+        assert!(
+            !decisions.contains(&Decision::Holds),
+            "{label}: no step keeps the rule: {decisions:?}"
+        );
+    }
+}
