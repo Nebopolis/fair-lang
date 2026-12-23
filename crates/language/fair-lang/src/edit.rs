@@ -12,6 +12,7 @@ use fair_base::{
     DesignFile, DesignPath, FileWrites, FilesWrite, NodeKey, PartKey, RepoPath, TextFile, Unwritten,
 };
 use fair_edit::{Described, DesignText, DesignTexts as _, TextOfDesign};
+use fair_syntax::PartKind;
 
 use super::ask::NodeAt;
 use super::untaken::Untaken;
@@ -281,7 +282,7 @@ pub enum Taken {
 pub struct EditReach {
     /// What changed, part by part.
     pub changes: Vec<Described>,
-    /// The nodes it reaches: what it changes, and what reads them.
+    /// The nodes it reaches: what it changes, and what rests on them.
     pub nodes: Vec<NodeAt>,
     /// The rules among them.
     pub(crate) rules: Vec<NodeAt>,
@@ -380,14 +381,37 @@ impl Design {
         super::compare::compare_with_path(self, after)
     }
 
+    /// `changed` and every node that rests on one, through any number of
+    /// steps: what reads it, and the node it is part of, as a function is
+    /// of its cases. A rule that only reads one leaves the node it is under
+    /// as it is, and a changed rule changes what that node promises.
+    fn resting_on(&self, changed: &BTreeSet<NodeKey>) -> BTreeSet<NodeKey> {
+        let whole = |key: NodeKey| {
+            let parent = self.node(key)?.parent?;
+            (self.node(parent)?.kind != PartKind::Section).then_some(parent)
+        };
+        let is_rule = |key: NodeKey| self.node(key).is_some_and(|node| node.kind.is_rule());
+        let mut out = changed.clone();
+        let mut todo: Vec<NodeKey> = changed.iter().copied().collect();
+        while let Some(key) = todo.pop() {
+            let part_of = whole(key).filter(|_| changed.contains(&key) || !is_rule(key));
+            for next in self.uses().readers(key).chain(part_of) {
+                if out.insert(next) {
+                    todo.push(next);
+                }
+            }
+        }
+        out
+    }
+
     /// What the change from `before` to this design reaches: what it
-    /// changes and what reads it, and the rules among them.
+    /// changes and what rests on it, and the rules among them.
     #[must_use]
     pub fn reach(&self, before: &Design) -> EditReach {
         let changes = self.changes(before);
         let moved: BTreeSet<NodeKey> = (changes.iter()).filter_map(Described::node_key).collect();
-        let mut reached = self.uses().reaching(moved.iter().copied());
-        reached.extend(before.uses().reaching(moved.iter().copied()));
+        let mut reached = self.resting_on(&moved);
+        reached.extend(before.resting_on(&moved));
         let shown = |key: NodeKey| {
             if self.part(&PartKey::Section(key)).is_some() {
                 self.node_at(key)
