@@ -132,9 +132,10 @@ fn covers(found: Vec<(Head, Box<[usize]>)>, count: usize) -> Option<Box<[Box<[Tr
 }
 
 /// Each rule of `layer` that states what functions and ops with no body
-/// give, as a law. Its triggers are its calls that read one.
+/// give, as a law. Its triggers are its calls that read one. A rule with an
+/// occasion says what holds at a call or a step alone, which is given there.
 fn stated(layer: &Modelled) -> Vec<StatedLaw> {
-    let rules = layer.every::<kind::Rule>();
+    let rules = (layer.every::<kind::Rule>()).filter(|rule| rule.on_events().is_empty());
     let laws = rules.filter_map(|rule| {
         let contract = rule.stated_law()?;
         let plan = super::forms::law_plan(contract);
