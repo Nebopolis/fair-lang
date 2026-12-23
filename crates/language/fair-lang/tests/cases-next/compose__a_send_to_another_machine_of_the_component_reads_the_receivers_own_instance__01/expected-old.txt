@@ -1,0 +1,26 @@
+error[steps.breaks] a/x.fair:24 a step of `a.change_lifecycle` breaks `a.r_free_holds_nothing` when `state = held, std.core.now = 0, std.core.now′ = 0, state′ = free`
+error[steps.breaks] a/x.fair:25 a step of `a.change_lifecycle` breaks `a.r_held_has_change` when `state = free, std.core.now = 0, std.core.now′ = 0, state′ = held`
+note[flows.unraised] a/x.fair:22 `a.person` has no machine and is not the outside, and nothing sends, times or observes `a.owner_event.start`, which its flow carries
+note[flows.unraised] a/x.fair:22 `a.person` has no machine and is not the outside, and nothing sends, times or observes `a.owner_event.stop`, which its flow carries
+note[flows.unbrought] a/x.fair:12 nothing brings `a.owner_event.start`: no flow from the outside, send or timer raises it, and it carries no `via observed`
+note[flows.unbrought] a/x.fair:12 nothing brings `a.owner_event.stop`: no flow from the outside, send or timer raises it, and it carries no `via observed`
+warning[composition.unreached] a/x.fair:13 no flow, send, timer or observation brings what this transition takes, so it is never taken
+warning[composition.unreached] a/x.fair:14 no flow, send, timer or observation brings what this transition takes, so it is never taken
+warning[composition.unreached] a/x.fair:15 no flow, send, timer or observation brings what this transition takes, so it is never taken
+warning[composition.unreached] a/x.fair:16 no flow, send, timer or observation brings what this transition takes, so it is never taken
+error[names.no_row] a/x.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:8 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:10 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:11 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:12 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:17 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:22 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:23 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:24 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:25 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:26 the node has no row in the ids table, so fmt mints it one

@@ -1,0 +1,7 @@
+# fair
+interface Reading[T]
+  op Read() → T
+record note { text: text }
+  provides Reading[text]
+    op Read = text
+fn read_note(n: note) → text = n.Read()

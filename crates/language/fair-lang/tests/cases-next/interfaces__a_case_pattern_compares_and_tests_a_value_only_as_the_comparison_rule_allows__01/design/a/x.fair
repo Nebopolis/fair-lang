@@ -1,0 +1,13 @@
+# fair
+interface Sized
+  op Size() → int
+record shelf { items: list[int] }
+  provides Sized
+    op Size = length(items)
+fn same(x: Sized, y: Sized) → bool = match x | y → true | _ → false
+fn is_it(x: Sized, s: shelf) → bool = match x | s → true | _ → false
+fn three(x: Sized) → bool = match x | 3 → true | _ → false
+fn kind(x: Sized) → bool = match x | ∈ shelf → true | _ → false
+fn some(f: Sized?) → bool = match f | none → false | _ → true
+fn counted(x: Sized ∪ int) → bool = match x | 0 → true | ∈ int → true | _ → false
+fn held(f: Sized?) → bool = match f | ∈ Sized → true | _ → false

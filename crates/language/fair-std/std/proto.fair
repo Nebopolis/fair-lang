@@ -1,0 +1,27 @@
+# fair
+enum status_code =
+  | ok
+  | cancelled
+  | unknown
+  | invalid_argument
+  | deadline_exceeded
+  | not_found
+  | already_exists
+  | permission_denied
+  | resource_exhausted
+  | failed_precondition
+  | aborted
+  | out_of_range
+  | unimplemented
+  | internal
+  | unavailable
+  | data_loss
+  | unauthenticated
+record source { path: path, package: text? = none }
+  via attr { on = { `interface`, folder } }
+record refusal { code: status_code }
+  via attr { on = { `machine`, folder } }
+record number { n: (int where self ∈ 1 .. 536_870_911) }
+  via attr { on = { field, variant } }
+record reserved { numbers: set[int] }
+  via attr { on = { `record`, `enum` } }

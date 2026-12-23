@@ -1,0 +1,2 @@
+warning[machines.unhandled] a/x.fair:10 m: `idle` takes go only while a guard holds, and none holds when count = 3; no transition says what happens then
+warning[machines.dead_end] a/x.fair:10 m: `busy` is no terminal state, and no transition leaves it

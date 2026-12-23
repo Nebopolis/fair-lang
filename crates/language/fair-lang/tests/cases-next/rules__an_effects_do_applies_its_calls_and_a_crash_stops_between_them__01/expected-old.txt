@@ -1,0 +1,11 @@
+error[steps.breaks] a/x.fair:16 r_staged_first: `idle on go → done` stopped after `finish` in `land` at line 9 breaks it: done_flag′, ¬staged′
+error[names.no_row] a/x.fair:4 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 saved: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 land: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 stage: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 finish: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 r_landed: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 r_staged_first: has no row in meta/ids.tsv; fmt mints one

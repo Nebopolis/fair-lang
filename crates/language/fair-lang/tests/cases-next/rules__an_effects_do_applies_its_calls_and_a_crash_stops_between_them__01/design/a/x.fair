@@ -1,0 +1,19 @@
+# fair
+use std.store
+enum state = idle | done
+enum event = go
+store.file saved { path = "s.json", holds = task }
+record task {
+  state: state,
+  staged: bool via store.kept { in = saved },
+  done_flag: bool via store.kept { in = saved }
+}
+machine m over task.state on event initial idle terminal done
+  idle on go → done do land
+effect land writes staged, done_flag do finish, stage
+effect stage writes staged
+  rule r_staged must then staged'
+effect finish writes done_flag
+  rule r_finished must then done_flag'
+rule r_landed for m must when state = done then staged ∧ done_flag
+rule r_staged_first for m must when process_event.crashed then done_flag' ⇒ staged'

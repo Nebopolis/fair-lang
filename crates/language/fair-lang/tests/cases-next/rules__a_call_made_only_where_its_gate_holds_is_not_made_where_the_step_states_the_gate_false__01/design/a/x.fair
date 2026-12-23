@@ -1,0 +1,13 @@
+# fair
+use std.store
+enum phase = open | shut
+enum tick = go
+store.file log { path = "log.txt", holds = text }
+record desk { phase: phase, armed: bool }
+machine m over desk.phase on tick initial open terminal shut
+  open on go → shut do note_when_armed, need_a_note
+effect note_when_armed writes log
+  rule r_note must when armed then store.write(log)
+effect need_a_note writes log
+  rule r_need must then ¬ ¬ store.write(log)
+  rule r_unarmed must then ¬ armed

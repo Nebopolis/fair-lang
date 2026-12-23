@@ -1,0 +1,6 @@
+warning[load.unknown] a/x.fair:7 store: the load the flows to `store` bring is not known: the flow from `client` to `store`: `Rows.List` has no clock.limit, so its calls hold without bound
+note[flows.unserved] a/x.fair:8 client: nothing serves Rows.List
+error[names.no_row] a/x.fair:3 Rows: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 store: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 : has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,3 @@
+# fair
+fn cap(x: int) → int ∈ int where self ≥ 0
+rule r_cap must then cap(b.planner.planning.n) < 5

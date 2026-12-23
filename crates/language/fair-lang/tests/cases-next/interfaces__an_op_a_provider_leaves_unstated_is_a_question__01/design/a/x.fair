@@ -1,0 +1,20 @@
+# fair
+use std.observed { observed }
+interface Sized
+  op Size() → int
+  op Name() → text
+record box { n: int }
+  provides Sized
+    op Size = n
+record bare { n: int }
+  provides Sized
+    op Size
+    op Name = "bare"
+record seen { n: int }
+  provides Sized
+    op Size
+      rule r_s must then answer ≥ 0
+    op Name
+      via observed
+fn sz(s: seen) → int = s.Size()
+  rule r_sz must then result ≥ 0

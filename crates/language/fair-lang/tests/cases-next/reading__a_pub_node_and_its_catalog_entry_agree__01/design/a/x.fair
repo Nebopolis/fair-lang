@@ -1,0 +1,5 @@
+# fair
+# TODO convert [entry-of-no-node]: the entry names no node of its folder
+# old: pub const gone: int
+pub record r { k: int, s: text, etc }
+pub fn f(x: int) → int

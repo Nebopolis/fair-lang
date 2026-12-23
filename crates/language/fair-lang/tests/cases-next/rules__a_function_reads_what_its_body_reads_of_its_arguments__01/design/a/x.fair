@@ -1,0 +1,18 @@
+# fair
+enum st = idle | busy
+enum ev = go
+record srv { state: st, ks: list[int], ms: list[int] }
+component a
+  var s: srv
+  effect bump writes s.ms
+    rule r_bump must then s.ms' = []
+  fn hits(x: srv) → int = count k ∈ x.ks · k = 1
+  fn twice(x: srv) → int = hits(x) + hits(x)
+  fn more(x: srv) → int = count k ∈ x.ms · k = 1
+  machine m over s.state on ev initial idle
+    idle on go → busy do bump
+    busy on go → idle
+  rule r_hits must then twice(s) = 0
+  rule r_more must then more(s) = 0
+component client
+flow client → a { go }

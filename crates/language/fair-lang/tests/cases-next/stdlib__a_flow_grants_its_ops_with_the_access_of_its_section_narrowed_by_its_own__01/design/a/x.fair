@@ -1,0 +1,12 @@
+# fair
+record req { n: int }
+interface Work
+  op Start(req) → req
+  op Stop(req) → req
+component server
+component client
+section calls
+  via access { scope = subject }
+flow client → server { Work.Start }
+flow client → server { Work.Stop }
+  via access { unless = n > 3 }

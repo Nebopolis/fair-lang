@@ -1,0 +1,20 @@
+# fair
+enum state = idle | busy
+enum event = go
+record task { state: state, c: bool, x: bool, d: bool }
+machine m over task.state on event initial idle
+  idle on go → busy do outer
+  busy on go → idle do gate, other
+effect inner writes x
+  rule r_in must then x'
+effect outer writes x
+  rule r_out must when c then inner
+  rule r_no must when ¬ c then ¬ x'
+effect gate writes x
+  rule r_gate must when c then inner
+effect other writes d
+  rule r_other must then d' ∧ ¬ inner
+rule r_made for m must when state = idle ∧ c then x' ∧ inner
+rule r_x for m must when state = idle then x' = c
+rule r_not_made for m must when state = idle ∧ ¬ c then ¬ inner
+rule r_any for m must when state = idle then x'

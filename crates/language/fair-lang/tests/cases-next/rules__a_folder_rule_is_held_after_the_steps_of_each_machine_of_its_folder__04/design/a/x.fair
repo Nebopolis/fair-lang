@@ -1,0 +1,16 @@
+# fair
+enum st = idle | busy
+enum ev = go
+record srv { state: st }
+var `count`: int
+effect sink writes `count`
+  rule r_sink must then `count`' = -1
+component a
+  var s: srv
+  var `count`: int
+  machine m over srv.state on ev initial idle
+    idle on go → busy do sink
+    busy on go → idle
+component client
+flow client → a { go }
+rule r_nonneg must then `count` ≥ 0

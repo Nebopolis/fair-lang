@@ -1,0 +1,35 @@
+# fair
+use std.strings {
+  contains,
+  ends_with,
+  first_line,
+  head,
+  join,
+  parse_decimal,
+  tail,
+  trim_end,
+  words
+}
+use std.num
+use std.sets
+fn title(p: text) → text = head(join(words(p), " "), 5)
+  rule r_title must then p = " a  b\n c " ⇒ result = "a b c"
+  rule r_whole must then p = "ab cd ef" ⇒ result = "ab cd ef"
+fn named(n: int) → text
+  rule r_named must then (
+    n = 12
+    ⇒ (
+      result = "-a-b-12"
+      ∧ ends_with(result, "12")
+      ∧ tail(result, 2) = "12"
+      ∧ contains(result, "a-b")
+      ∧ first_line("x\ny") = "x"
+      ∧ trim_end(" x ") = " x"
+    )
+  )
+fn read(t: text) → int? = parse_decimal(t)
+  rule r_read must then (t = "+42" ⇒ result = 42) ∧ (t = "4x" ⇒ result = none)
+fn usual(l: list[int]) → int? = num.median(l)
+  rule r_usual must then l = [3, 1, 2, 9] ⇒ result = 3
+fn next_free(s: set[int]) → int = sets.least_free(s, 2)
+  rule r_free must then result ≥ 2 ∧ result ∉ s ∧ (s = { 2, 3 } ⇒ result = 4)

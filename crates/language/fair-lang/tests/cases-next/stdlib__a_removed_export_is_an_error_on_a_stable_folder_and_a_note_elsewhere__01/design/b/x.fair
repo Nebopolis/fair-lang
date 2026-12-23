@@ -1,0 +1,2 @@
+# fair
+pub record s { n: int }

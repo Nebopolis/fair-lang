@@ -1,0 +1,14 @@
+# fair
+use std.process
+enum s = checking | done
+enum e = step | reload
+record r { st: s }
+effect print_steps
+effect place_unit
+  rule r_place must then process.run("install")
+effect reload_units
+  rule r_reloads must then process.run("systemctl")
+machine installing over r.st on e initial checking terminal done
+  checking on step → done do place_unit, print_steps
+  checking on reload → done do reload_units
+rule r_no_systemctl for installing must then ¬ process.run("systemctl")

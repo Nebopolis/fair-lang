@@ -1,0 +1,13 @@
+error[names.twice] a.fair:2 x: `x` is declared twice: the folder x has the name already
+error[names.twice] a.fair:3 y: `y` is declared twice: the folder y has the name already
+error[steps.breaks] x/m.fair:12 r_idle_unarmed: a step of x.m breaks x.r_idle_unarmed when x.task.state = x.state.busy, x.task.armed = true, x.task.state' = x.state.idle, x.task.armed' = true
+note[flows.unbrought] x/m.fair:5 m: nothing brings x.event.go or x.event.stop
+error[names.no_row] a.fair:2 x: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a.fair:3 y: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] x/m.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] x/m.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] x/m.fair:4 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] x/m.fair:5 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] x/m.fair:10 arm: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] x/m.fair:12 r_idle_unarmed: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] y/c.fair:2 j: has no row in meta/ids.tsv; fmt mints one

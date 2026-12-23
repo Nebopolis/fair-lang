@@ -1,0 +1,91 @@
+# fair
+enum state = idle | busy
+enum mode = lo | hi
+enum event =
+  | poke
+  | push
+  | keep
+  | two
+  | gate
+  | low
+  | high
+  | twice
+  | copy
+  | pick
+  | tie
+  | timed
+  | alike
+  | whole
+record box {
+  state: state,
+  up: bool,
+  md: mode,
+  lim: (int where self ≤ 10)?,
+  w: (text where self ≠ "")?,
+  x: (text where self ≠ ""),
+  y: text,
+  n: (int where self ≤ 10),
+  k: int,
+  d: duration,
+  a: pt
+}
+machine m over box.state on event initial idle otherwise stay
+  idle on poke
+    | ¬ up → busy do a
+    | else → stay
+  idle on push → busy do c
+  busy on keep
+    | md = lo → idle do b
+    | else → stay
+  idle on two → busy do e
+  idle on gate
+    | y = "a" → busy do f
+    | else → stay
+  idle on low
+    | ¬ up → busy do g
+    | else → stay
+  idle on high → busy do g
+  idle on twice → busy do h
+  idle on copy → busy do k
+  idle on pick → busy do p
+  idle on tie → busy do q
+  idle on timed
+    | d = 60s → busy do s
+    | else → stay
+  idle on alike
+    | d = 60s → busy do t
+    | else → stay
+  idle on whole
+    | a = pt { t = "a" } → busy do u
+    | else → stay
+record pt { t: text }
+fn pickn(m: mode) → int
+  | lo → 5
+  | hi → 11
+effect p writes n
+  rule r_p must then n' = pickn(md)
+effect q writes n, k
+  rule r_q must then n' = k'
+effect s writes x
+  rule r_s must then d = 2m ⇒ x' = ""
+effect t writes x
+  rule r_t must then d = 1m ⇒ x' = ""
+effect u writes x
+  rule r_u must then a.t = "b" ⇒ x' = ""
+effect k writes x, y
+  rule r_k must then x' = y'
+effect e writes x
+  rule r_e must then (up ⇒ x' = "p") ∧ (¬ up ⇒ x' = "q")
+effect f writes x
+  rule r_f must then y = "b" ⇒ x' = ""
+effect g writes n
+  rule r_g must then up ⇒ n' = 11
+effect h writes x
+  rule r_h must then x' = "" ∨ x' = ""
+effect a writes lim
+  rule r_a must then lim' = 10 ∧ (up ⇒ lim' = 11)
+effect c writes lim
+  rule r_c must then up ⇒ lim' = 11
+effect b writes w
+  rule r_hi must when md = hi then w' = ""
+  rule r_lo must when md = lo then w' = "a"

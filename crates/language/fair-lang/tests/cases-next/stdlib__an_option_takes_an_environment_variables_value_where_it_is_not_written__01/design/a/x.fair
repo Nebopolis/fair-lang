@@ -1,0 +1,11 @@
+# fair
+use std.cli
+const archive_token: text = "ARCHIVE_TOKEN"
+record globals {
+  token: text? via cli.env { name = archive_token },
+  quiet: bool via cli.env { name = "ARCHIVE_QUIET" }
+}
+enum command =
+  | shelve { title: text via cli.positional, shelf: int via cli.env { name = "ARCHIVE_SHELF" } }
+  | find { title: text via cli.positional via cli.env { name = "ARCHIVE_TITLE" } }
+  via cli.program { name = "archive", options = globals }

@@ -1,0 +1,13 @@
+error[types.mismatch] a/x.fair:6 a: `first(xs)` is an int?, where text? is asked
+error[types.field] a/x.fair:8 v: `nope` is no field of `a.row` and no function
+error[types.form] a/x.fair:12 bad: `line` is a template, not a function: write `line { … }` with a value for each hole
+error[names.no_row] a/x.fair:3 row: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 count: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 xs: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 a: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 b: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 v: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 shown: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 line: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 good: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 bad: has no row in meta/ids.tsv; fmt mints one

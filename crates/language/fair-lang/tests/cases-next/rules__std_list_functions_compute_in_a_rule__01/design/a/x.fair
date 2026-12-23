@@ -1,0 +1,7 @@
+# fair
+use std.sets
+fn `once`(l: list[text]) → list[text] = sets.dedupe(l)
+  rule r_once must then (
+    sets.distinct(result) ∧ sets.set_of(result) = sets.set_of(l) ∧ sets.in_order_of(result, l)
+  )
+  rule r_kept_whole must then result = l

@@ -1,0 +1,23 @@
+# fair
+enum st = idle | busy
+enum ev = go
+record srv { state: st }
+var `count`: int
+effect set_one writes `count`
+  rule r_one must then `count`' = 1
+effect zero writes `count`
+  rule r_zero must then `count`' = 0
+component a
+  var s: srv
+  machine m over srv.state on ev initial idle
+    idle on go → busy do set_one
+    busy on go → idle
+    rule r_busy_counts must then s.state = busy ⇒ `count` = 1
+component b
+  var s: srv
+  machine n over srv.state on ev initial idle
+    idle on go → busy do zero
+    busy on go → idle
+component client
+flow client → a { go }
+flow client → b { go }

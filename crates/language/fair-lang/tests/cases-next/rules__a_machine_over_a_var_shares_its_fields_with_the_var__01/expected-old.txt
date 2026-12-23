@@ -1,0 +1,7 @@
+error[steps.breaks] a/x.fair:12 r_small: `idle on go → busy` at line 10 breaks it: n′ = 1
+error[names.no_row] a/x.fair:2 st: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 ev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 srv: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 a: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14: has no row in meta/ids.tsv; fmt mints one

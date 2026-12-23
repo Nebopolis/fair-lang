@@ -1,0 +1,10 @@
+error[names.unresolved] a/x.fair:13 r_disarmed: `missing` names nothing in scope
+warning[steps.undecided] a/x.fair:14 r_idle_unarmed: not asked, as it rests on an error: `missing` names nothing in scope
+note[flows.unbrought] a/x.fair:5 m: nothing brings a.event.go or a.event.stop
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 arm: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 disarm: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 r_idle_unarmed: has no row in meta/ids.tsv; fmt mints one

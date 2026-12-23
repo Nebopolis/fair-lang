@@ -1,0 +1,10 @@
+error[steps.breaks] a/x.fair:8 m: `idle on brk → busy` at line 8 leaves `p` outside the invariant `held ≤ most` of `pool`: p.most′ = 0, p.held′ = 1
+warning[machines.dead_end] a/x.fair:6 m: `busy` is no terminal state, and no transition leaves it
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 pool: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 box: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 k: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 b: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 q: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,9 @@
+error[steps.breaks] a/x.fair:10 differs: it does not hold
+error[names.no_row] a/x.fair:2 pool: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 job: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 p: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 j: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 mk: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 holds: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 far: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 differs: has no row in meta/ids.tsv; fmt mints one

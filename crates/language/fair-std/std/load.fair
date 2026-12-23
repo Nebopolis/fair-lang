@@ -1,0 +1,19 @@
+# fair
+record rate { most: ratio given rate_most, per: duration = 1s given rate_per } where (
+  0 ≤ most ∧ 0 < per
+)
+  given rate
+  via attr { on = { `flow` }, conflicts = { fan_out } }
+record fan_out { calls: ratio given fan_out_calls } where 0 ≤ calls
+  given fan_out
+  via attr { on = { `flow` } }
+record retries { most: int given retries_most } where 0 ≤ most
+  given retries
+  via attr { on = { `flow` } }
+record hedged { copies: int given hedged_copies } where 1 ≤ copies
+  given hedged
+  via attr { on = { `flow` } }
+record capacity { most: int given capacity_most } where 0 ≤ most
+  given capacity
+  via attr { on = { `component` } }
+const load: check_kind = _ {}

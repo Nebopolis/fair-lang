@@ -1,0 +1,14 @@
+warning[machines.dead_end] a/x.fair:13 `busy` is no terminal state, and no transition leaves it
+error[steps.breaks] a/x.fair:20 a step of `a.screen.m` breaks `a.screen.r_first` when `std.core.now = 0, std.core.now′ = 0, a.screen.c.state = idle, input.n = 0, input.m = -1, a.screen.c.`on` = false, a.screen.c.total after call 1 = -1, a.screen.c.total = 0, a.screen.c.state′ = busy, a.screen.c.total′ = -1`
+note[flows.unbrought] a/x.fair:13 nothing brings `a.ev.go`: no flow from the outside, send or timer raises it, and it carries no `via observed`
+note[flows.unbrought] a/x.fair:13 nothing brings `a.ev.halt`: no flow from the outside, send or timer raises it, and it carries no `via observed`
+warning[composition.unraised] a/x.fair:13 nothing raises `Cmd.Draw` for `screen`: no flow carries it from the outside or from a machine that sends it, and no timer raises it
+warning[composition.unreached] a/x.fair:18 no flow, send, timer or observation brings what this transition takes, so it is never taken
+error[names.no_row] a/x.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:8 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:9 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:21 the node has no row in the ids table, so fmt mints it one

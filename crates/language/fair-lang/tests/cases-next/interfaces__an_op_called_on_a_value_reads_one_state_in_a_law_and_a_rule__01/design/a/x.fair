@@ -1,0 +1,21 @@
+# fair
+interface Files
+  op Size(text) → int
+record counted { n: (int where self ≥ 0) }
+  provides Files
+    op Size = n
+fn sized(c: counted, p: text) = c.Size(p) ≥ 0
+  via law
+enum state = idle | busy
+enum event = go
+record task { state: state, c: counted }
+component server
+  var t: task
+  rule r_size must then t.c.Size("x") ≥ 0
+  machine m over task.state on event initial idle
+    idle on go → busy
+    busy on go → idle
+component client
+  via observed.outside
+flow client → server { go }
+use std.observed

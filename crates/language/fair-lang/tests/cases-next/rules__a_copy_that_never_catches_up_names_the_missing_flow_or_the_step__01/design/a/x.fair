@@ -1,0 +1,21 @@
+# fair
+enum st = idle | busy
+enum ev = go
+record entry { n: int }
+record cell { state: st }
+component source
+  var c: cell
+  var items: list[entry]
+  effect grow writes items
+    rule r_grown must then length(items') = length(items) + 1
+  machine m over c.state on ev initial idle
+    idle on go → busy do grow
+    busy on go → idle
+  rule r_copied must then ◇ (mirror.items = items)
+  rule r_shadow must then ◇ (shadow.items = items)
+component mirror
+  var items: list[entry]
+component shadow
+  var items: list[entry]
+flow source → mirror { entry }
+  via latest

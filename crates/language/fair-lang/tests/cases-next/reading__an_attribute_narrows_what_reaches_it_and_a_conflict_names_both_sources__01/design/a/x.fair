@@ -1,0 +1,7 @@
+# fair
+record narrow { f: int via allow { only = { a } } }
+record wide { g: int }
+  via allow { only = { c } }
+record both { h: int }
+  via pinned
+  via loose

@@ -1,0 +1,47 @@
+# fair-ids 1
+0b0239t6	effect			bump_reopens	30545125
+2e00r41y	rule		8jqbb0e9	r_reopens_bounded	cdcdde7a
+3mpaqj96	record			todo_list	9d0514a7
+3xv11b19	enum			item_event	f6aa1d86
+4dmzekvd	transition		8jqbb0e9		30f82c0e
+4r7mp5zm	case		p37pe2a1		f87dc0e0
+56k68bk2	const			max_reopens	890b068a
+57cnf80a	var			todos	9377ad24
+8jqbb0e9	machine			item_lifecycle	c0d8ec80
+axpyqr6h	case		p37pe2a1		17845761
+bngy63z3	rule		0b0239t6	r_reopens_bumped	e684dd72
+c42k8zf8	type			item_id	911eeed2
+cbkfajq0	section			lifecycle	a2facb69
+cswfn3sq	transition		8jqbb0e9		3d736d6a
+cxrqcysv	section			limits	a2facb69
+d3fqx8dt	rule			r_list_bounded	a65038fc
+e67c7b1p	rule		8jqbb0e9	r_blocked_says_why	51a0077f
+efc3s3yr	rule		kz950v82	r_finished_stamped	32a49a6e
+efe9w9pv	section			choosing	a2facb69
+enqyfv4f	rule		8jqbb0e9	r_live_unstamped	62c25ee8
+fqwqxnye	rule		8jqbb0e9	r_done_stamped	19582dc5
+gb27jnm3	rule		nva9t4t5	r_blocker_cleared	4fb6c7e2
+gzdjek6v	record			item	8d0bc66c
+hj6z6nm4	const			max_items	f1c219e4
+j8g6cy7t	fn			next_item	aa5e9bfa
+je0gbv1j	transition		8jqbb0e9		39ddbed5
+jpykj7yz	rule		8jqbb0e9	r_others_unblocked	68d8653f
+k6abqaxj	rule		yyxhrwyf	r_blocker_set	316541a6
+kx2xf5z0	transition		8jqbb0e9		09145236
+kz950v82	effect			stamp_finished	636c8f9f
+m08fa0kn	transition		8jqbb0e9		f0db9038
+nazx01xr	enum			item_state	f7536754
+nva9t4t5	effect			clear_blocker	59d33991
+p37pe2a1	transition		8jqbb0e9		845cb2a1
+pz6kwrmm	rule		8jqbb0e9	r_reopen_limit	150cd87f
+q8rsy4pn	transition		8jqbb0e9		5a508ca1
+qnev6whc	fn			may_reopen	d481d986
+rfvf88ex	effect			count_reopen	4738fded
+s18gs2kw	effect			clear_finished	636c8f9f
+shbkpcrz	component			toolchain	a31151ed
+styy50ep	enum			priority	ce24e1a3
+v4vfcgjm	rule		s18gs2kw	r_finished_cleared	e17040aa
+vca7n2wb	transition		8jqbb0e9		8c7e48b2
+wfw0810n	transition		8jqbb0e9		0f1ead24
+y4j0sqav	transition		8jqbb0e9		271ffd1c
+yyxhrwyf	effect			set_blocker	59d33991

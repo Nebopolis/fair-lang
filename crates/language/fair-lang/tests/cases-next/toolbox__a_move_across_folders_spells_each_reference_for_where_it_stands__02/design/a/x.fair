@@ -1,0 +1,3 @@
+# fair
+pub record r { n: int }
+fn f(v: r) → int = v.n

@@ -1,0 +1,14 @@
+error[steps.breaks] a/x.fair:17 r_not_7: `idle on go case 1 → busy` at line 9 breaks it: state′ = busy, tag′ ∈ int, tag′ = 7
+error[steps.breaks] a/x.fair:18 r_small: `idle on mark → idle` at line 12 breaks it: k′ = large
+warning[steps.undecided] a/x.fair:14 r_int: undecided: after `idle on go case 2 → busy` at line 10, it rests on what the check cannot read: tag′
+warning[steps.undecided] a/x.fair:15 r_not_text: undecided: after `idle on go case 2 → busy` at line 10, it rests on what the check cannot read: tag′, tag′ = "a"
+warning[steps.undecided] a/x.fair:16 r_from_0: undecided: after `idle on go case 2 → busy` at line 10, it rests on what the check cannot read: tag′, tag′ ≤ -1, tag′ ≤ -2
+warning[steps.undecided] a/x.fair:17 r_not_7: undecided: after `idle on go case 2 → busy` at line 10, it rests on what the check cannot read: tag′, tag′ ≤ 6, tag′ ≤ 7
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 kind: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 box: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 is_num: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:20 arm: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:22 keep: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,12 @@
+# fair
+use std.store
+use std.git
+fn dir_present(d: path) = d ≠ "" ∧ store.kind(d) = directory
+  rule r_always must then d ≠ "" ⇒ result
+  rule r_missing must then store.kind(d) = missing ⇒ store.size(d) = none
+fn headed(r: path) = git.head_commit(r) ≠ none
+  rule r_headed must then r ≠ "" ⇒ result
+fn sized(p: path) → int? = store.size(p)
+  rule r_size must then result = none ∨ result ≥ 0
+fn below = under("x/y", "x")
+  rule r_below must then result

@@ -1,0 +1,8 @@
+error[steps.breaks] a/x.fair:6 token_file: `saved on save → stay` at line 9 breaks `s_once_never_rewritten`: written(a.token_file), std.store.write(a.token_file)
+warning[machines.dead_end] a/x.fair:7 m: `saved` is no terminal state, and no transition leaves it
+error[names.no_row] a/x.fair:3 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 token: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 token_file: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 r_fresh_unwritten: has no row in meta/ids.tsv; fmt mints one

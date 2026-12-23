@@ -1,0 +1,23 @@
+# fair
+enum state = idle | busy
+enum event = go
+record item { n: int }
+record task { state: state, x: int, items: list[item] }
+machine m over task.state on event initial idle
+  idle on go → busy do twice
+  busy on go → idle do all
+effect inc writes x
+  rule r_inc must then x' = x + 1
+effect dbl writes x
+  rule r_dbl must then x' = x + 2
+effect inner writes x
+  rule r_in must then inc ∨ dbl
+effect twice writes x do inner, inner
+effect one(i: item) writes i.n
+  rule r_one must then i.n' = 1
+effect two(i: item) writes i.n
+  rule r_two must then i.n' = 2
+effect all writes items
+  rule r_all must then ∀ i ∈ items · one(i) ∨ two(i)
+rule r_not3 for m must when state = idle ∧ x = 0 then x' ≠ 3
+rule r_same for m must when state = busy then ∀ i ∈ items · ∀ j ∈ items · i.n' = j.n'

@@ -1,0 +1,15 @@
+error[steps.breaks] a/x.fair:17 r_never_up: `idle on go → busy` at line 11 breaks it: f.up′
+warning[machines.dead_end] a/x.fair:13 n: `idle` is no terminal state, and no transition leaves it
+warning[machines.unreachable] a/x.fair:13 n: `busy` is unreachable from `idle`
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 lamp: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 flags: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 t: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 l: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 f: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 n: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 raise: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 r_never_up: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,15 @@
+warning[types.refinement] a/x.fair:5 key_of_parent: the parameter `root` of `keyed` asks `git.worktree_root("/w") = none ∨ under("/w/x", git.worktree_root("/w"))` of the call `git.worktree_root("/w")`, which what holds there does not imply: `git.worktree_root("/w") = none ∨ (under("/w", git.worktree_root("/w")) ∧ std.store.kind(git.worktree_root("/w") ++ "/" ++ ".git") ≠ missing)`
+error[steps.breaks] a/x.fair:19 r_landed_at_made: `ready on land_both → landed` at line 18 breaks it: state′ = landed, design_main.at′ ≠ made′
+error[names.no_row] a/x.fair:3 keyed: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 key_of_dir: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 key_of_parent: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 land_state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 land_event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 landing: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 design_main: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 code_main: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 lands: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:19 r_landed_at_made: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:20 r_both_or_neither: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:21 first_cause: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:25 cause_of: has no row in meta/ids.tsv; fmt mints one

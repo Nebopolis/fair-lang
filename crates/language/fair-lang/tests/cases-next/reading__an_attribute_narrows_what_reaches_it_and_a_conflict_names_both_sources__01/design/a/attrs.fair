@@ -1,0 +1,9 @@
+# fair
+via allow { only = { a, b } }
+enum k = a | b | c
+record allow { only: set[k] }
+  via attr { on = { folder, `record`, field } }
+record pinned {}
+  via attr { on = { `record` }, conflicts = { loose } }
+record loose {}
+  via attr { on = { `record` } }

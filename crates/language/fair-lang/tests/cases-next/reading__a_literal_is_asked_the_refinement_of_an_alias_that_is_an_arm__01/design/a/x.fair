@@ -1,0 +1,4 @@
+# fair
+type pos = int where self > 0
+const a: pos ∪ text = 0
+const b: pos ∪ text = "zero"

@@ -1,0 +1,12 @@
+# fair
+record wrap[T] { v: T, n: int }
+enum patch[T] = keep | put { ...wrap[T] } | fixed { ...wrap[int] }
+const one: patch[text] = put { v = "a", n = 1 }
+const two: patch[text] = fixed { v = 3, n = 2 }
+fn read_put(p: patch[text]) → text
+  | put { @v } → v
+  | fixed { @n } → "fixed"
+  | keep → "keep"
+rule r_put must then read_put(one) = "a"
+rule r_fixed must then read_put(two) = "fixed"
+fn bad(x: int) → patch[text] = put { v = x, n = 1 }

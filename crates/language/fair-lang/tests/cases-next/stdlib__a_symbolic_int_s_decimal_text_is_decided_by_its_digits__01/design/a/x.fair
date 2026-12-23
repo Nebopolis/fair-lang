@@ -1,0 +1,5 @@
+# fair
+use std.strings { contains, decimal }
+fn shown(n: int) → text = decimal(n)
+  rule r_short must then 0 ≤ n ∧ n ≤ 99 ⇒ length(result) ≤ 2
+  rule r_digits must then 0 ≤ n ∧ n ≤ 99 ⇒ ¬ contains(result, "a")

@@ -1,0 +1,30 @@
+# fair
+enum state = idle | busy
+enum event = go
+enum kind = file | dir | other
+record task {
+  state: state,
+  k: kind,
+  free: bool,
+  held: bool,
+  ok: bool,
+  n: int,
+  lim: int,
+  lv: (int where self ∈ 5 .. 9),
+  c: int
+}
+machine m over task.state on event initial idle
+  idle on go → busy do take, sort, level
+  busy on go → idle do keep, inc, cap
+effect take writes held
+  rule r_take must then held' = free ∧ held'
+effect sort writes ok
+  rule r_sort must then (k = file ∧ ok') ∨ (k = dir ∧ ¬ ok')
+effect keep writes held, ok
+  rule r_keep must then (k = file ∧ held') ∨ (k ≠ file ∧ ¬ held' ∧ ok' = free)
+effect inc writes n
+  rule r_inc must then n' > n ∧ n' ≤ lim
+effect level writes lv
+  rule r_level must then lv' = lv + 1 ∧ lv' ≤ 9
+effect cap writes c
+  rule r_cap must then c' = c + 1 ∧ c' ≤ 30_000

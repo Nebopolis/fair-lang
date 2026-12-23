@@ -1,0 +1,9 @@
+note[flows.unbrought] a/x.fair:11 nothing brings `a.ev.finish`: no flow from the outside, send or timer raises it, and it carries no `via observed`
+error[names.no_row] a/x.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:8 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:9 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:10 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:11 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:15 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:16 the node has no row in the ids table, so fmt mints it one

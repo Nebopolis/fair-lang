@@ -1,0 +1,7 @@
+error[types.mismatch] a/x.fair:7 a `box[text]` is asked here, and this is a `box[int]` (`int` where `text` is asked)
+error[names.no_row] a/x.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7 the node has no row in the ids table, so fmt mints it one

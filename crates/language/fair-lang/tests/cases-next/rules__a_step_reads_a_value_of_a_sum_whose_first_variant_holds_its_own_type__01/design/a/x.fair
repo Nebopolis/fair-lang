@@ -1,0 +1,16 @@
+# fair
+use std.observed { outside }
+enum st = idle | busy
+enum chain = link { next: chain, flag: bool } | stop
+record holder { state: st, top: chain }
+component c
+  var h: holder
+  effect keep writes h.top
+    rule r_keep must then h.top' = h.top
+  machine m over h.state on ev initial idle
+    idle on go → busy do keep
+    busy on go → idle
+component client
+  via outside
+enum ev = go
+flow client → c { go }

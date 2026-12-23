@@ -1,0 +1,4 @@
+# fair
+pub component srv
+  pub var `count`: int
+  var hidden: int

@@ -1,0 +1,5 @@
+# fair
+const a: (int where self > 0) = 3
+record r { n: (int where self ≥ 0) = 0, m: int }
+const s: set[(int where self > 0)] = { 1 }
+const t: text ∪ (int where self > 0) = 1

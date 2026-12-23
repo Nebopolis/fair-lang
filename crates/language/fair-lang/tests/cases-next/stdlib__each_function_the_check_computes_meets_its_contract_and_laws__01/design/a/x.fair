@@ -1,0 +1,34 @@
+# fair
+use std.num
+use std.sets
+use std.strings
+rule r_median must then (
+  num.median([3, 1, 2]) ∈ [3, 1, 2] ∧ num.median[int]([]) = none ∧ num.median([5]) = 5
+)
+rule r_fresh must then sets.fresh({ 1, 2 }) ∉ { 1, 2 } ∧ sets.fresh({ "a" }) ≠ "a"
+rule r_head must then (
+  starts_with("abc", strings.head("abc", 2))
+  ∧ length(strings.head("abc", 2)) ≤ 2
+  ∧ starts_with("ab", strings.head("ab", 5))
+)
+rule r_tail must then (
+  strings.ends_with("abc", strings.tail("abc", 2)) ∧ length(strings.tail("abc", 2)) ≤ 2
+)
+rule r_trim_end must then starts_with("ab  ", strings.trim_end("ab  "))
+rule r_decimal must then strings.parse_decimal(strings.decimal(-42)) = -42
+rule r_path_laws must then (
+  base_is_one_step("a/b.c", base_name("a/b.c"))
+  ∧ parent_and_base_join("a/b.c", parent("a/b.c"), base_name("a/b.c"))
+  ∧ join_keeps_absolute("a", "/b")
+  ∧ join_ends_in_base("a", "b/c.d")
+  ∧ join_lies_under("/w", "x/y")
+  ∧ under_itself("/w")
+  ∧ under_passes_on("/w/x/y", "/w/x", "/w")
+  ∧ joined_starts_with("ab", "cd")
+)
+rule r_set_laws must then (
+  sets.set_of_size([1, 1, 2])
+  ∧ sets.subset_size({ 1 }, { 1, 2 })
+  ∧ sets.empty_least({ 1 })
+  ∧ sets.sum_floor([1, 2])
+)

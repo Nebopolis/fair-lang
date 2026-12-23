@@ -1,0 +1,18 @@
+error[steps.breaks] a/x.fair:24 r_ping: `waiting on poke → done` at line 23 breaks it: s.state = ready, ¬a.Server.Ping(ping { n: 1 })
+error[names.no_row] a/x.fair:2 st: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 ev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 cst: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 cev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 srv: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 cli: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 ping: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 pong: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 Server: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 server: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:19 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:22 cm: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:24 r_ping: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:25 user: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:27: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:28: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:29: has no row in meta/ids.tsv; fmt mints one

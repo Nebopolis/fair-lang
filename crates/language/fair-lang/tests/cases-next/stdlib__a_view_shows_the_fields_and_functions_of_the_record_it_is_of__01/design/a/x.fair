@@ -1,0 +1,12 @@
+# fair
+use std.view
+record owner { email: text }
+record login { name: text, profile: text, enabled: bool, held_by: owner }
+fn style(l: login) → text = l.name
+view.view rows {
+  of = login,
+  at = command { program = "tool", words = ["list"] },
+  shows = [name, profile, enabled, held_by.email, style],
+  by = { name }
+}
+view.view wrong { of = login, at = command { program = "tool", words = ["show"] }, shows = [nope] }

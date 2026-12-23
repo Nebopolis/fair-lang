@@ -1,0 +1,16 @@
+error[steps.breaks] a/x.fair:22 r_not3: `idle on go → busy` at line 7 breaks it: state = idle, x = 0, x′ = 3 [8 of 16 worlds]
+error[steps.breaks] a/x.fair:23 r_same: `busy on go → idle` at line 8 breaks it: state = busy, items.#0.∈, items.#1.∈, items.#0.n′ = 1, items.#1.n′ = 2 [8 of 16 worlds]
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 item: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 inc: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 dbl: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 inner: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 twice: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 one: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18 two: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:20 all: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:22 r_not3: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:23 r_same: has no row in meta/ids.tsv; fmt mints one

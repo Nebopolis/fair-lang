@@ -1,0 +1,41 @@
+# fair
+enum state = idle | busy
+enum event = go
+record task {
+  state: state,
+  used: (int where self ∈ 0 .. 10),
+  k: (int where self ∈ 0 .. 10),
+  ok: bool,
+  seen: bool
+}
+machine m over task.state on event initial idle
+  idle on go → busy do export
+  busy on go → idle do blind
+effect add(n: int) → bool writes used
+  rule r_fits must then result ⇔ used + n ≤ 10
+  rule r_added must when result then used' = used + n
+  rule r_kept must when ¬ result then used' = used
+effect export writes used, ok do add(k)
+  rule r_export must then ok' = add(k).result
+effect peek → bool writes seen
+  rule r_peek must then seen'
+effect blind writes seen, ok do peek
+  rule r_blind must then ok' = peek.result
+rule r_ok_fits for m must when state = idle then ok' ⇔ used' = used + k
+rule r_always_ok for m must when state = idle then ok'
+rule r_blind_ok for m must when state = busy then ok'
+enum slot = left | right
+effect mark(s: slot) → bool
+  rule r_mark must then result ⇔ s = left
+effect both writes ok
+  rule r_both must then (∀ s ∈ slot · mark(s)) ∧ ok' = (mark(left).result ∧ ¬ mark(right).result)
+machine m2 over task.state on event initial idle
+  idle on go → busy do both
+  busy on go → idle do both
+rule r_both_ok for m2 must then ok'
+effect twice writes used do add(5), add(5)
+machine m3 over task.state on event initial idle
+  idle on go → busy do twice
+  busy on go → idle
+rule r_twice_holds for m3 must when state = idle ∧ used = 3 then used' = 8
+rule r_twice_breaks for m3 must when state = idle ∧ used = 3 then used' = 13

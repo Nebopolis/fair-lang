@@ -1,0 +1,1 @@
+error[world.version] a/x.fair:10 g_toplevel: the fact holds from `git` 2.5, and the design assumes `git` at 2.4

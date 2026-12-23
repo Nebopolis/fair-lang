@@ -1,0 +1,12 @@
+error[steps.breaks] a/x.fair:20 r_never_up: `idle on go → busy` at line 18 breaks it: f.up′
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 lamp: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 flags: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 t: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 f: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 raise: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 lamps: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:21 lift: has no row in meta/ids.tsv; fmt mints one

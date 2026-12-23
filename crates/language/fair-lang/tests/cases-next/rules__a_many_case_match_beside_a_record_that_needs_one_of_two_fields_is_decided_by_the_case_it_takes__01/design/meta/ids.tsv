@@ -1,0 +1,37 @@
+# fair-ids 1
+0csya8hs	case	a	q5vkbvak		59833d14
+1ndc40s1	record	a		board	685af863
+1v6wbpt6	case	a	q5vkbvak		eaa8b876
+37p1qh8e	case	a	q5vkbvak		c8b5e582
+3c210sgz	case	a	q5vkbvak		48c8a7e2
+3chmh5rz	transition	a	861s9vty		1c368c54
+3y863rp2	rule	a	ddwzpzsw	r_written	59b64d97
+5n5q4yqz	enum	a		event	74c0bca0
+8237ywr0	case	a	q5vkbvak		bc57823c
+861s9vty	machine	a		m	d0829c2e
+87zchp1r	case	a	q5vkbvak		b788cf4e
+8e95yzha	case	a	q5vkbvak		c9b30052
+ddwzpzsw	effect	a		write	67c01f76
+dwxfnk55	case	a	q5vkbvak		dea0d364
+e2cty0w7	enum	a		shape	ac39edde
+e2e9w46f	case	a	q5vkbvak		5ec9a5e4
+f2bfx9m1	case	a	q5vkbvak		a284e1da
+fa5sajd2	case	a	q5vkbvak		5a3d3342
+fv42qyyd	fn	a		wrap	7b51f867
+jhq5thpr	fn	a		tag	adeb32f4
+mt1a6n99	case	a	q5vkbvak		b977ea8a
+n1h8r383	case	a	q5vkbvak		074c0cde
+p8ww7xqx	enum	a		phase	8bddb8ff
+pdhbjd1a	case	a	q5vkbvak		24692fc2
+q5vkbvak	fn	a		describe	a991770c
+qhx4wdkb	case	a	q5vkbvak		20a81e4a
+rrcxm3d6	case	a	q5vkbvak		e5cb2bea
+s47rxa0g	case	a	q5vkbvak		68cf9400
+tt6r9esm	case	a	q5vkbvak		33617d14
+tvm1q23e	case	a	q5vkbvak		48ce6dac
+v1nvbtc4	case	a	q5vkbvak		401f4cca
+w4ynaq5f	record	a		report	51deb4b0
+x0an8mph	case	a	q5vkbvak		678c287a
+ye9nz22c	case	a	q5vkbvak		f673ae7a
+yjs91xtg	case	a	q5vkbvak		d9ac03aa
+yxsh48dg	case	a	q5vkbvak		6b82a982

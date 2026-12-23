@@ -1,0 +1,269 @@
+//! Why a goal is not decided, sealed.
+
+use std::fmt::Write as _;
+
+use fair_base::{Cited, CitedText};
+use fair_interp::interp::readback::TakingParts;
+use fair_sema::model::declared::{Declared, kind};
+use fair_solve::{SearchTrace, Unknown};
+
+use super::{BlockerKind, Uncomputed};
+use crate::lower::Unlowered;
+
+/// Diagnostic trace attached when a solver search ends unanswered.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct SolverTrace {
+    /// Solver pass (`"held"`, `"whole"`, or `"timeline"`).
+    pub(crate) pass: &'static str,
+    /// Lightweight tier (`0..=3`), or auxiliary stage (`252`, `253`, `254`).
+    pub(crate) tier: u8,
+    /// Halted search counters captured by `fair-solve`.
+    pub(crate) trace: SearchTrace,
+    /// Up to 5 largest given-source categories in the goal scope.
+    pub(crate) top_givens: Vec<(String, usize)>,
+}
+
+impl SolverTrace {
+    fn format_detail(&self, is_search_limit: bool) -> String {
+        let t = &self.trace;
+        let mut out = String::new();
+        let _ = write!(out, "pass={}", self.pass);
+        if self.pass != "timeline" {
+            match self.tier {
+                252 => out.push_str(", stage=pin"),
+                253 => out.push_str(", stage=inputs"),
+                254 => out.push_str(", stage=deferred"),
+                tier => {
+                    let _ = write!(out, ", tier={tier}");
+                }
+            }
+        }
+        let _ = write!(
+            out,
+            ", owing={}, work={}/{}",
+            t.owing, t.work_spent, t.budget_start
+        );
+        if let Some((theory, work)) = t.dominant_theory() {
+            let _ = write!(out, ", dominant={theory} ({work})");
+        }
+        let _ = write!(
+            out,
+            ", theory eq={} arith={} diff={} inst={} proof={}",
+            t.equality_work, t.arith_work, t.differences_work, t.instances_work, t.proof_work
+        );
+        let _ = write!(
+            out,
+            ", runs={} rounds={} conflicts={} woke={} held={} givens={} lits={} E={} F={} ite={}",
+            t.sat_runs,
+            t.rounds,
+            t.theory_conflicts,
+            t.woken_parts,
+            t.held_entered,
+            t.givens,
+            t.lits_created,
+            t.everys,
+            t.foralls,
+            t.ites
+        );
+        if t.give_ups > 0 {
+            let _ = write!(out, " give_ups={}", t.give_ups);
+        }
+        if !self.top_givens.is_empty() {
+            out.push_str("; top givens: ");
+            for (idx, (name, count)) in self.top_givens.iter().enumerate() {
+                if idx > 0 {
+                    out.push_str(", ");
+                }
+                let _ = write!(out, "{name}={count}");
+            }
+        }
+        if is_search_limit {
+            out.push_str("; raise with --work-limit or inspect with design profile");
+        } else {
+            out.push_str("; inspect with design profile");
+        }
+        out
+    }
+}
+
+/// Diagnostic trace attached when a progress timeline exceeds its point budget.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct TimelineTrace {
+    /// Timeline points allocated before halting.
+    pub(crate) points_used: usize,
+    /// Per-start timeline point limit in effect.
+    pub(crate) points_limit: usize,
+}
+
+/// Why a goal is not decided: the design's reasons and the budgets, never
+/// a fault of the checker.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) enum Blocker<'m> {
+    /// The solver has no answer: a limit, not a fault.
+    Solver(Unknown, Option<Box<SolverTrace>>),
+    /// The goal, or something it was given, has no meaning for the solver,
+    /// for a reason of the design. A model was found or the question not
+    /// asked.
+    Unlowered(Unlowered<'m>),
+    /// The goal, or something it was given, has no meaning for the solver,
+    /// for a reason of the design the interpreter gives in its words.
+    Unmeant(CitedText<Cited>),
+    /// No tactic reads a goal of its form yet.
+    NoTactic,
+    /// Evaluation does not compute what the goal reads, or the goal under a
+    /// model the solver found that breaks it, for this reason.
+    Uncomputed(Uncomputed<'m>),
+    /// Evaluation under a model the solver found computes otherwise than
+    /// the solver: the solver reads this part more loosely.
+    Unconfirmed(Loosely<'m>),
+    /// Each model the solver found that breaks it rests on a value the
+    /// step's calls leave open, up to the limit on such models.
+    Refinements(usize),
+    /// Each model the solver found gave a function the checker computes a
+    /// value other than the one it computes, up to the solver's limit.
+    /// The function is named in the interpreter's words.
+    Unsettled(CitedText<Cited>, Unknown, Option<Box<SolverTrace>>),
+    /// The solver found a model that breaks it only where a call writes a
+    /// place it may write whatever it does, for the reason the interpreter words.
+    Open(CitedText<Cited>),
+    /// The solver found a model that breaks it, and the model reads a place
+    /// a call of the step writes with no rule that gives its value, as
+    /// the interpreter words it.
+    Unstated(CitedText<Cited>),
+    /// A run's timeline passed its budget of time points.
+    Timeline(TimelineTrace),
+    /// The search for values where a law of ops with no body cannot hold
+    /// tried it at this many values of its variables and settled none.
+    Rounds(usize),
+    /// The search held the ops with no body to values under which the law
+    /// fails nowhere, but could not show those values meet what else is
+    /// stated of the ops at every value of its variables.
+    Unwitnessed,
+    /// What else is stated of the ops with no body cannot hold at the
+    /// law's calls even without the law.
+    Clashing,
+}
+
+/// The part of a goal the solver reads more loosely than evaluation.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) enum Loosely<'m> {
+    /// The goal itself: the solver found values that break it, and
+    /// evaluation with them shows it holds.
+    Goal,
+    /// The parts of the step's taking the solver holds true, which
+    /// evaluation with its values computes false.
+    Taking(TakingParts<'m>),
+}
+
+impl<'m> Blocker<'m> {
+    /// The kind of blocker that left the goal undecided.
+    pub(crate) const fn kind(&self) -> BlockerKind {
+        match self {
+            Blocker::Solver(..) => BlockerKind::Solver,
+            Blocker::Unlowered(_) => BlockerKind::Unlowered,
+            Blocker::Unmeant(_) => BlockerKind::Unmeant,
+            Blocker::NoTactic => BlockerKind::NoTactic,
+            Blocker::Uncomputed(_) => BlockerKind::Uncomputed,
+            Blocker::Unconfirmed(_) => BlockerKind::Unconfirmed,
+            Blocker::Refinements(_) => BlockerKind::Refinements,
+            Blocker::Unsettled(..) => BlockerKind::Unsettled,
+            Blocker::Open(_) => BlockerKind::Open,
+            Blocker::Unstated(_) => BlockerKind::Unstated,
+            Blocker::Timeline(_) => BlockerKind::Timeline,
+            Blocker::Rounds(_) => BlockerKind::Rounds,
+            Blocker::Unwitnessed => BlockerKind::Unwitnessed,
+            Blocker::Clashing => BlockerKind::Clashing,
+        }
+    }
+
+    /// The one rule of a call that blocked it, where one alone did.
+    pub(crate) fn call(&self) -> Option<Declared<'m, kind::Rule>> {
+        match self {
+            Blocker::Unconfirmed(Loosely::Taking(parts))
+            | Blocker::Uncomputed(Uncomputed {
+                parts: Some(parts), ..
+            }) => parts.sole_call(),
+            Blocker::Uncomputed(Uncomputed { parts: None, .. })
+            | Blocker::Solver(..)
+            | Blocker::Unlowered(_)
+            | Blocker::Unmeant(_)
+            | Blocker::NoTactic
+            | Blocker::Unconfirmed(Loosely::Goal)
+            | Blocker::Refinements(_)
+            | Blocker::Unsettled(..)
+            | Blocker::Open(_)
+            | Blocker::Unstated(_)
+            | Blocker::Timeline(_)
+            | Blocker::Rounds(_)
+            | Blocker::Unwitnessed
+            | Blocker::Clashing => None,
+        }
+    }
+
+    /// The cause, as a finding and an open item both say it.
+    pub(crate) fn reason(&self) -> CitedText<Cited> {
+        match self {
+            Blocker::Solver(unknown, Some(trace)) => {
+                let base = if unknown.is_search_limit() {
+                    "the limit on work of the boolean search".to_owned()
+                } else {
+                    Unknown::to_string(unknown)
+                };
+                let detail = trace.format_detail(unknown.is_search_limit());
+                CitedText::new().text(&format!("{base} ({detail})"))
+            }
+            Blocker::Solver(unknown, None) => CitedText::new().text(&Unknown::to_string(unknown)),
+            Blocker::Unlowered(why) => why.said(),
+            Blocker::Unmeant(why) | Blocker::Open(why) | Blocker::Unstated(why) => why.clone(),
+            Blocker::NoTactic => CitedText::new().text("no tactic reads a goal of its form yet"),
+            Blocker::Timeline(trace) => CitedText::new().text(&format!(
+                "the run's timeline passed its size budget ({}/{} points; raise with --timeline-limit)",
+                trace.points_used, trace.points_limit
+            )),
+            Blocker::Rounds(tried) => CitedText::new().text(&format!(
+                "the search tried it at {tried} values of its variables, and at each some value of the ops with no body lets it hold"
+            )),
+            Blocker::Unwitnessed => CitedText::new().text(
+                "the values the search found the ops with no body may give, under which it fails nowhere, are not shown to meet what else is stated of them",
+            ),
+            Blocker::Clashing => CitedText::new().text(
+                "what else is stated of the ops with no body cannot hold at its calls even without it",
+            ),
+            Blocker::Uncomputed(Uncomputed { why, parts }) => CitedText::new()
+                .text("evaluation does not compute ")
+                .then(
+                    &parts
+                        .as_ref()
+                        .map_or_else(|| CitedText::new().text("it"), TakingParts::said),
+                )
+                .text(": ")
+                .then(&why.said()),
+            Blocker::Unconfirmed(Loosely::Goal) => CitedText::new().text(
+                "the solver found values that break it, and evaluation with them shows it holds",
+            ),
+            Blocker::Unconfirmed(Loosely::Taking(parts)) => CitedText::new()
+                .text("the solver found values under which ")
+                .then(&parts.said())
+                .text(if parts.several() {
+                    " hold, and evaluation with them computes them false"
+                } else {
+                    " holds, and evaluation with them computes it false"
+                }),
+            Blocker::Refinements(limit) => CitedText::new().text(&format!(
+                "the limit of {limit} models of other inputs the step's calls leave open"
+            )),
+            Blocker::Unsettled(named, limit, trace) => {
+                let base = (CitedText::new().text("the prover has no theory of "))
+                    .then(named)
+                    .text(
+                        ", and the values the checker computes of it one model at a time did not settle within ",
+                    )
+                    .text(&limit.to_string());
+                match trace {
+                    Some(trace) => base.text(&format!(" ({})", trace.format_detail(false))),
+                    None => base,
+                }
+            }
+        }
+    }
+}

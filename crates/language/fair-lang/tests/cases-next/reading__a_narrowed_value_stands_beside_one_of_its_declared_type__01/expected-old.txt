@@ -1,0 +1,26 @@
+error[types.variant] a/x.fair:12 left: `blue` is not one of red | green
+error[types.variant] a/x.fair:13 right: `blue` is not one of red | green
+error[types.mismatch] a/x.fair:14 apart: `"a"` is a text, where a number is asked
+error[types.mismatch] a/x.fair:17 opt: `i.o` is an int?, where text? is asked
+error[types.mismatch] a/x.fair:18 opt_back: `i.t` is a text, where int is asked
+error[types.mismatch] a/x.fair:19 list: `i.ts` is a text[], where int[]? is asked
+error[types.mismatch] a/x.fair:20 list_back: `i.xs` is an int[], where text[]? is asked
+error[names.no_row] a/x.fair:2 colour: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 pair: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 picks: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 three: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 same: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 p: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 n: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 e: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 k: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 left: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 right: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 apart: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 meet: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 item: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 opt: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18 opt_back: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:19 list: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:20 list_back: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:21 told: has no row in meta/ids.tsv; fmt mints one

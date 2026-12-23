@@ -1,0 +1,9 @@
+# fair
+enum state = idle | busy
+enum event = go
+record job { name: text }
+record board { state: state, jobs: list[job] }
+machine m over board.state on event initial idle
+  idle, busy on go → stay
+fn label_of(j: job) → text ∈ text where self ≠ ""
+rule r_labelled for m must then ∀ j ∈ jobs · label_of(j) ≠ ""

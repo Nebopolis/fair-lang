@@ -1,0 +1,10 @@
+# fair
+use std.secret { secret }
+use std.http
+use std.store
+pub component s
+pub component u
+pub record r { t: text via secret { stays = s, to = { u } } }
+pub interface i
+  op g(r) → | ok { n: int } | limited { n: int } via http.status { code = 429 }
+store.dir cache { path = "~/.cache/x" }

@@ -1,0 +1,10 @@
+# fair
+pub interface Sized
+  op Size() → int
+  op Grows(int) → int
+pub rule r_size must when Sized.Size then answer ≥ 0
+pub rule r_grows must when Sized.Grows then input ≥ 0 ⇒ answer ≥ this.Size()
+pub fn fits(s: Sized, most: int) = s.Size() ≤ most
+pub fn front(l: list[Sized]) → int = match l | [] → 0 | [@one, etc] → one.Size()
+pub fn held(o: Sized?) → int = match o | none → 0 | @s → s.Size()
+pub fn either(x: Sized ∪ int) → int = match x | ∈ int → x | _ → 0

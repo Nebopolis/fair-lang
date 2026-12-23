@@ -1,0 +1,14 @@
+# fair
+record label { text: template }
+  via attr { on = { `record`, variant, `op` } }
+record job { key: text, owner: text }
+  via label { text = "{owner}/{key}" }
+enum event =
+  | started { key: text } via label { text = "start {key}" }
+  | stopped { key: text } via label { text = "stop {name}" }
+record bad { key: text }
+  via label { text = "{key}/{missing}" }
+interface runner
+  op run(job) → int
+    via label { text = "run {key} for {owner}" }
+const loose: template = "{anything}"

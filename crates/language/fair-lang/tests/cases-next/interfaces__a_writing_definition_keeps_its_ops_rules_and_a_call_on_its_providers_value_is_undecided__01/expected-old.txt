@@ -1,0 +1,16 @@
+error[flows.item] a/x.fair:25 `a.Stack.Push` writes the value that answers it, so a flow carries no call of it: call it on a value, `x.Op(v)`
+warning[machines.dead_end] a/x.fair:20 `busy` is no terminal state, and no transition leaves it
+warning[machines.unhandled] a/x.fair:20 `busy` takes no transition on `go`, which can reach it, and no `otherwise` answers it: each such pair is a question until a transition or `→ stay` answers it
+warning[steps.undecided] a/x.fair:6 not decided: a definition of an op that writes the value that answers, which a step with no machine holds to the op's rules: the checker reads no such step yet
+warning[steps.undecided] a/x.fair:11 not decided: a definition of an op that writes the value that answers, which a step with no machine holds to the op's rules: the checker reads no such step yet
+warning[steps.undecided] a/x.fair:23 not decided: the step calls `a.Stack.Push` on a value, which writes the value that answers it, and no step with no machine reads what that value holds after it yet
+error[types.interface] a/x.fair:19 `a.Stack.Push` writes the value that answers it, so no component serves it: call it on a value, `x.Op(v)`
+error[types.interface] a/x.fair:22 `a.Stack.Push` writes the value that answers it, so no component serves it: call it on a value, `x.Op(v)`
+error[names.no_row] a/x.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:12 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:13 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:14 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:24 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:25 the node has no row in the ids table, so fmt mints it one

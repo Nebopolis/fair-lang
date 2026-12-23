@@ -1,0 +1,13 @@
+# fair
+use std.observed { observed }
+enum state = idle | busy
+enum event = go
+record task { state: state, flag: bool }
+machine m over task.state on event initial idle
+  idle on go → busy do mark
+  busy on go → idle
+fn probe → bool
+  via observed { by = operator }
+effect mark writes flag
+  rule r_mark must then flag' = probe
+rule r_flag for m must when state = idle then flag'

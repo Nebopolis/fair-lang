@@ -1,0 +1,5 @@
+error[names.no_row] a/x.fair:5 s: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 u: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 r: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 i: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 cache: has no row in meta/ids.tsv; fmt mints one

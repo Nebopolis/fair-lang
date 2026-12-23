@@ -1,0 +1,7 @@
+error[steps.breaks] a/x.fair:14 r_never_full: `idle on go case 1 → busy` at line 8 breaks it: p.held′ = 1, p.most′ = 1
+error[names.no_row] a/x.fair:3 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 r_within: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 r_never_full: has no row in meta/ids.tsv; fmt mints one

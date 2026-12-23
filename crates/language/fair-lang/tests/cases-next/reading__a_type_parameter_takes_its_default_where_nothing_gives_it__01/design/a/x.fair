@@ -1,0 +1,9 @@
+# fair
+record pair[A, B = A] { a: A, b: B }
+pair same { a = 1, b = 2 }
+const mixed: pair[text, int] = _ { a = "x", b = 3 }
+const wrong: pair[int] = _ { a = 1, b = "x" }
+record box[T = text] { v: T? = none }
+box empty {}
+fn read_box(b: box) → int = b.v
+record later[A = B, B] { a: A, b: B }

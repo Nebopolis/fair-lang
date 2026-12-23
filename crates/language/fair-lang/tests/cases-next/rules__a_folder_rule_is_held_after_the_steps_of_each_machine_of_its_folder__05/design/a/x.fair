@@ -1,0 +1,22 @@
+# fair
+enum st = idle | busy
+enum ev = go
+record req { k: int }
+record ok { done: bool }
+record srv { state: st }
+interface Server
+  op Open(req) → ok
+var `count`: int
+effect put(k: int) writes `count`
+  rule r_put must then `count`' = k
+component a
+  var s: srv
+  var `count`: int
+  machine m over s.state on ev initial idle
+    idle on go → busy
+    busy on go → idle
+  rule r_a_nonneg must then `count` ≥ 0
+component client
+flow client → a { go, Server.Open }
+rule r_open must when Server.Open then put(-1)
+rule r_top_nonneg must then `count` ≥ 0

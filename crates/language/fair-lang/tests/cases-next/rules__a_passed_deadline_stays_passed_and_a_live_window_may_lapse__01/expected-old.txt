@@ -1,0 +1,9 @@
+warning[steps.undecided] a/x.fair:17 r_asking_live: undecided: after `asking on tick → stay` at line 14 and 1 more steps, it rests on what the check cannot read: (now < window_end)′
+error[names.no_row] a/x.fair:3 s: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 e: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 slot: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 floor: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 stamp: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 r_asking_passed: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 r_asking_live: has no row in meta/ids.tsv; fmt mints one

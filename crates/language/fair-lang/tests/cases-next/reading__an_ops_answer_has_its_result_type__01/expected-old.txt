@@ -1,0 +1,13 @@
+error[types.mismatch] a/x.fair:7 r_a: `"x"` is a text, where int[] is asked
+error[types.field] a/x.fair:8 r_b: `a.page` has no field `nope`
+error[types.mismatch] a/x.fair:9 r_c: `3` is a number, where a.fault is asked
+error[types.variant] a/x.fair:10 r_d: `page` is a type and no variant of a.page ∪ refused { … }: write `answer ∈ page`
+error[types.variant] a/x.fair:11 r_e: `refused` is no variant of a.page
+error[names.no_row] a/x.fair:2 page: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 fault: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 I: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 r_a: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 r_b: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 r_c: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 r_d: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 r_e: has no row in meta/ids.tsv; fmt mints one

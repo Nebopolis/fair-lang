@@ -1,0 +1,19 @@
+# fair
+enum reporter = socket | sandbox | client | node | provider | filesystem | operator | system
+record observed {
+  by: reporter? = none given observed_by,
+  of: KIND[`component` ∪ `op`]? = none given observed_of
+}
+  given observed
+  via attr { on = { `fn`, `op`, field, variant, provided } }
+record outside { version: text? = none given outside_version }
+  given outside
+  via attr { on = { `component` } }
+record fact {
+  of: KIND[`component`] given fact_of,
+  source: text,
+  since: text? = none given fact_since
+}
+  given fact
+  via attr { on = { `rule`, `fn`, `op` } }
+const world: check_kind = _ {}

@@ -1,0 +1,16 @@
+# fair
+enum st = idle | ready
+enum ev = go
+record srv { state: st }
+record ping { n: int }
+record pong { ok: bool }
+interface Server
+  op Ping(ping) → pong
+component server
+  var s: srv
+machine sm of server over s.state on ev initial idle
+  idle on go → ready
+  ready on Server.Ping → stay
+rule r_with_field for sm must when Server.Ping { n = 1 } then state' = ready
+rule r_with_bound for sm must when Server.Ping { @input } then state' = ready
+rule r_with_pun for sm must when Server.Ping { n } then state' = ready

@@ -1,0 +1,5 @@
+# fair
+# TODO convert [untyped-param]: the parameter `x` has no type
+# old: fn twice(x) := x + x
+fn four → int = twice(2)
+fn sure(n: int) → bool = n > 0

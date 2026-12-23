@@ -1,0 +1,28 @@
+error[types.refinement] a/x.fair:5 over: the const `over` asks `0 ≤ 5 ∧ 5 ≤ 4` of the value `{ held: 5 }`, which never holds
+error[types.refinement] a/x.fair:6 inside: the field `slots` asks `0 ≤ 3 ∧ 3 ≤ 2` of the value `{ held: 3, most: 2 }`, which never holds
+error[types.refinement] a/x.fair:10 short: the const `short` asks `length([1, 2]) = 3 ∧ ∀ length ∈ [1, 2] · length > 0` of the value `{ length: 3, items: [1, 2] }`, which never holds
+error[types.refinement] a/x.fair:14 off: the field `state` asks `done ∈ {idle, busy}` of the value `done`, which never holds
+error[types.refinement] a/x.fair:19 unlike: the field `other` asks `{ a: 1, b: 2 } ≠ base` of the value `{ a: 1 }`, which never holds
+warning[types.refinement] a/x.fair:24 named: the field `short` asks `length(label) ≤ 3` of the value `label`, which what holds there does not imply: `g is some`
+error[names.no_row] a/x.fair:2 pool: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 job: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 good: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 over: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 inside: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 left: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 lst: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 whole: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 short: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 on: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 off: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 mark: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 base: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 pick: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18 like: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:19 unlike: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:20 label: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:21 got: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:22 tag: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:23 named: has no row in meta/ids.tsv; fmt mints one

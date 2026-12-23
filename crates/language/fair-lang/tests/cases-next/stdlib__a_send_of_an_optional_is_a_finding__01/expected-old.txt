@@ -1,0 +1,10 @@
+warning[composition.unreached] a/x.fair:9 no flow, send, timer or observation brings what this transition takes, so it is never taken
+warning[composition.unreached] a/x.fair:10 no flow, send, timer or observation brings what this transition takes, so it is never taken
+note[flows.unbrought] a/x.fair:7 nothing brings `a.event.tick`: no flow from the outside, send or timer raises it, and it carries no `via observed`
+error[types.mismatch] a/x.fair:8 a send of a `event?` sends nothing where it is `none`: match it, and say what each case sends
+error[names.no_row] a/x.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:12 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:14 the node has no row in the ids table, so fmt mints it one

@@ -1,0 +1,5 @@
+error[names.no_row] a/x.fair:2 light: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 power: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 lamp: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 plug: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 lit: has no row in meta/ids.tsv; fmt mints one

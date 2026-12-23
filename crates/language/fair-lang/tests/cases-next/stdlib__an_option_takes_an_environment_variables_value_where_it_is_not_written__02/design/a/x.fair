@@ -1,0 +1,18 @@
+# fair
+use std.cli
+record side { host: text via cli.env { name = "DEPOT_HOST" }, port: int = 22 }
+record globals { region: text? via cli.env { name = "DEPOT_REGION" } }
+enum command =
+  | push { tags: list[text] via cli.env { name = "DEPOT_TAGS" } }
+  | label { labels: map[text, text] via cli.env { name = "DEPOT_LABELS" } }
+  | copy {
+    from: side via cli.group { prefixed = true },
+    to: side via cli.group { prefixed = true }
+  }
+  | zone { zone: text via cli.env { name = "DEPOT_REGION" } }
+  | mount { at: side via cli.group via cli.env { name = "DEPOT_SIDE" } }
+  | fetch {
+    name: text via cli.positional via cli.env { name = "DEPOT_NAME" },
+    into: path via cli.positional
+  }
+  via cli.program { name = "depot", options = globals }

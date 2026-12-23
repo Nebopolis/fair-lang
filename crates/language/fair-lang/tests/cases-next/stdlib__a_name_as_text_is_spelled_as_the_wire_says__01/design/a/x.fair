@@ -1,0 +1,16 @@
+# fair
+enum mode = native | tooled_mode
+  via wire { case = pascal }
+enum tool = brief | check | reading
+record entry { trust_accepted: bool, timeout: duration via wire_name { name = "timeout_secs" } }
+  via wire { case = camel }
+interface Hooks
+  op SessionStart(text) → text
+const built_in: set[text] = each t ∈ tool where t ≠ reading · name_of(t)
+rule r_names must then (
+  built_in = { "brief", "check" }
+  ∧ name_of(entry.trust_accepted) = "trustAccepted"
+  ∧ name_of(entry.timeout) = "timeout_secs"
+  ∧ name_of(Hooks.SessionStart) = "SessionStart"
+)
+rule r_mode must then name_of(mode.native) = "native"

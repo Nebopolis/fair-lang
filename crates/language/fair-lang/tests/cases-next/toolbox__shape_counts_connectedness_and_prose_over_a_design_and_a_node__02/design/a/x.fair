@@ -1,0 +1,18 @@
+# fair
+enum st = idle | busy
+enum ev = go
+record task { state: st, n: int }
+effect bump writes n
+effect tell
+  clarify {| tells the person why |}
+fn spare(x: int) → int = x
+component c
+  var t: task
+  machine m over task.state on ev initial idle
+    idle on go → busy do bump
+component p
+flow p → c { go }
+interface I
+  op ask(int) → int
+flow p → c { I.ask }
+rule r_seen must by review then {| the person reads it |}

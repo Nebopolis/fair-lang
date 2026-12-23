@@ -1,0 +1,12 @@
+# fair
+enum st = idle | run
+enum ev = go
+record job { state: st }
+pub component srv
+  machine m over job.state on ev initial idle
+    idle on go → run
+    run on go → stay
+pub component client
+flow client → srv { go }
+rule r_waits for srv.m must when b.planning.p = asking then state = idle
+  clarify {| ⟦b.planning.p⟧ |}

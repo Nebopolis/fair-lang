@@ -1,0 +1,8 @@
+error[steps.breaks] a/x.fair:13 a.bench_text breaks it for a.bench_text.b = a.bench { a.bench.plants = [] }, where it gives ["label  height  light"]
+error[names.no_row] a/x.fair:3 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:6 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:11 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:14 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:20 the node has no row in the ids table: run fmt on the design to mint it one

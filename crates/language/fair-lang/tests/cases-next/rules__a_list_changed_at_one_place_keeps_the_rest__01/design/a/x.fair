@@ -1,0 +1,8 @@
+# fair
+fn put(xs: list[text], i: int, x: text) → list[text] = replace_at(xs, i, x)
+  rule r_one_place must then (
+    length(result) = length(xs)
+    ∧ (
+      ∃ k ∈ 0 .. length(xs) · take(result, k) = take(xs, k) ∧ drop(result, k + 1) = drop(xs, k + 1)
+    )
+  )

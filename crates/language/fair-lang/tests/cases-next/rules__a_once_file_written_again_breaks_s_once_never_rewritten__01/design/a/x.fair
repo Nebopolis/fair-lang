@@ -1,0 +1,10 @@
+# fair
+use std.store
+enum state = fresh | saved
+enum event = save
+record token { state: state }
+store.file token_file { path = "t.json", holds = token, written = `once` }
+machine m over token.state on event initial fresh
+  fresh on save → saved do store.write(token_file)
+  saved on save → stay do store.write(token_file)
+rule r_fresh_unwritten for m must when state = fresh then ¬ store.written(token_file)

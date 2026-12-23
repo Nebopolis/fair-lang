@@ -1,0 +1,19 @@
+note[open.silent] user/user.fair:13 the provision of `base.Feed` by `user.fed` states no definition, rule or attribute of `Next`, so a call of it on such a value reads the op's rules alone: define it
+error[types.provides] types/types.fair:9 `twice[int]` provides `base.Sized` twice, here and in the provision of `twice[T]`: one value has one definition of each op
+error[types.provides] user/user.fair:5 `user.mine` has a field `Size` and provides `base.Sized`, which has an op of that name: `x.Size` would read two ways
+error[types.provides] user/user.fair:7 `user.mine` has a field `Size` and provides `base.Big`, which has an op of that name: `x.Size` would read two ways
+error[types.provides] user/user.fair:10 `base.Big` includes `base.Sized`, which the type does not provide: state `provides Sized` too
+error[types.provides] user/user.fair:13 `base.Feed` has the stream op `base.Feed.Next`, which a component serves over a flow: a type provides an interface of values
+error[types.provides] user/user.fair:15 a provision stands in the folder of its type, `types`, or of its interface, `base`, and this is in `user`
+error[names.no_row] base/base.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] base/base.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] base/base.fair:7 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] types/types.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] types/types.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] types/types.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] types/types.fair:5 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] types/types.fair:8 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] user/user.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] user/user.fair:9 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] user/user.fair:12 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] user/user.fair:14 the node has no row in the ids table, so fmt mints it one

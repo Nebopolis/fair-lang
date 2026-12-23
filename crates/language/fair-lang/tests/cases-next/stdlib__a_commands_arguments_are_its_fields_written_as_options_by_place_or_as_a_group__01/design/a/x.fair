@@ -1,0 +1,27 @@
+# fair
+use std.cli
+enum mode = keep | replace_all via cli.word { name = "replace" }
+enum run_state = queued | done
+enum file_state = sent | failed
+record globals { verbose: bool, home: path? }
+record side { host: text, path: path, port: int = 22 }
+record settings { name: text, mode: mode = keep, limit: int?, tags: list[text] = [] }
+record changes { name: text?, mode: mode? }
+enum command =
+  | create { settings: settings via cli.group, inplace: bool }
+  | update { id: int via cli.positional, changes: changes via cli.group, inplace: bool? }
+  | copy {
+    from: side via cli.group { prefixed = true },
+    to: side via cli.group { prefixed = true },
+    color: bool = true
+  }
+  | show { name: text via cli.positional, at: int? via cli.positional }
+  | mark_run { id: int via cli.positional, state: run_state }
+  | mark_file { path: path via cli.positional, state: file_state }
+  | configure { config: side, env: map[text, text] }
+  via cli.program { name = "tool", options = globals }
+record fetch_in { url: text via cli.positional, path: path, quiet: bool }
+interface fetcher
+  via cli.program { name = "fetch" }
+  op fetch(fetch_in) → int
+  op install(text) → int

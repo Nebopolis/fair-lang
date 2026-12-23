@@ -1,0 +1,4 @@
+error[names.row_ambiguous] a/x.fair:2 uno: could be any of the rows two, one; rename it through the toolbox, or remove the rows that are not its own
+error[names.no_row] a/x.fair:3 dos: has no row in meta/ids.tsv; fmt mints one
+warning[names.stale_row] meta/ids.tsv two: the row 9ca3rx9h names no const; fmt keeps it while a node's row is in doubt
+warning[names.stale_row] meta/ids.tsv one: the row dz33gdkw names no const; fmt keeps it while a node's row is in doubt

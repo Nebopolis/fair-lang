@@ -1,0 +1,5 @@
+# fair
+const new_task: text = "New task"
+const job_line: template[job] = "job {key} is {state}"
+const kept: set[text] = { "a", "b" }
+const moved: template[job] = "{key} moved"

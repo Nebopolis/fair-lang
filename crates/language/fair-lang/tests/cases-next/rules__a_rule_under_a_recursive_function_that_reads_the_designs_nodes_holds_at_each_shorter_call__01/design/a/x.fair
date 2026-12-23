@@ -1,0 +1,7 @@
+# fair
+interface Api
+  op Get(int) → int
+fn tally(xs: list[int]) → int
+  | [] → 0
+  | [_, ...@rest] → 1 + tally(rest)
+  rule r_tally must then result ≥ 0 ∨ ops_of(Api) = {}

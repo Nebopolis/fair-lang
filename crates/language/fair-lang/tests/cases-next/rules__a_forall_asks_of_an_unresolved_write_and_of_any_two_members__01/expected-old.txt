@@ -1,0 +1,13 @@
+error[names.no_row] a/x.fair:3 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 cmd: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 bin: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 fa: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 fb: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 same: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 own: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 place_all: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18 write_two: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:20 write_all: has no row in meta/ids.tsv; fmt mints one

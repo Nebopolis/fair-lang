@@ -1,0 +1,30 @@
+# fair-ids 1
+4e0a6hm2	effect	a	w3awtv65	list_riders	e6fa30f3
+5r613za0	case	a	g5xmacw3		b34da933
+68t2eaex	enum	a		phase	229b9f0a
+bhystvyv	component	a		gate	66e64116
+chfe19nx	rule	a	4e0a6hm2	r_rows	fcd29df6
+d67k4vhr	record	a		slot	e95b8faf
+e32b58by	record	a		yard	0df78780
+em7xdgm8	enum	a		order	60854efb
+en9tnk6b	fn	a		parcel_row	51a68f00
+fs0yrrap	fn	a		rides	a014026f
+ftts83d2	flow	a			455b3014
+g2eqnf73	fn	a		tip	fc2e621f
+g4ex3tmg	fn	a		checked	9e959230
+g5xmacw3	transition	a	hjyepkg7		7792cdeb
+hjyepkg7	machine	a	w3awtv65	turns	fd410244
+jt4nn3c9	record	a		parcel	b93ff8d9
+jzfw97gd	fn	a		digits	268420e6
+k3nvxpg5	case	a	g5xmacw3		1b5c3b36
+k8cyqcx6	case	a	g5xmacw3		99f2b88f
+r71c3ggx	var	a	w3awtv65	notes	c8e2cb66
+rjqjcscy	enum	a		event	3fc4df1d
+rncm5fm1	const	a		row	6795b4da
+vbhn362z	fn	a		changes	9e959230
+w3awtv65	component	a		depot	47f556ad
+x2zbw6sb	fn	a		riders	ba660fa4
+xt4jwhqr	case	a	g5xmacw3		448fc10d
+yd2qvmx6	record	a		desk	46c95e37
+ydd9vgpz	var	a	w3awtv65	d	7e3b0e1e
+zsg9x0s2	record	a		prefs	82cb975c

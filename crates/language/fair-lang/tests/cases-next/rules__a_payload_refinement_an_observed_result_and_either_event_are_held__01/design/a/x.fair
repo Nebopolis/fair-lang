@@ -1,0 +1,16 @@
+# fair
+use std.observed { observed }
+type seqn = int where self ≥ 0
+enum ev = tick { n: seqn } | go | stop
+enum st = idle | busy
+record r { state: st, top: (int where self ≥ 0), armed: bool }
+machine m over r.state on ev initial idle otherwise stay
+  idle on tick { @n } → busy do raise(n)
+  busy on tick { n = @x } → busy do raise(x)
+  busy on go, stop → idle
+effect raise(v: int) writes top
+  rule q must then top' = v
+fn level → (int where self ≥ 2)
+  via observed { by = filesystem }
+rule r_level must then level > 1
+rule r_either for m must when go ∨ stop then state = busy ⇒ armed' = armed

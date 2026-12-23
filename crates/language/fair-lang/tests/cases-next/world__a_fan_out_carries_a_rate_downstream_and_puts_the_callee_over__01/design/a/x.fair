@@ -1,0 +1,16 @@
+# fair
+use std.clock
+use std.load
+interface Rows
+  op List(text) → int
+    via clock.limit { most = 1s }
+interface Front
+  op Handle(text) → int
+component client
+component gateway
+component store
+  via load.capacity { most = 5 }
+flow client → gateway { Front.Handle }
+  via load.rate { most = 2, per = 1s }
+flow gateway → store { Rows.List }
+  via load.fan_out { calls = 3 }

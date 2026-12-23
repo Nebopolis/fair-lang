@@ -1,0 +1,23 @@
+# fair
+fn under_rooted(q: path) = under("/a", q)
+  rule r_empty_under must then q = "" ⇒ result
+  rule r_root_is_under must then q = "/" ⇒ result
+fn under_relative(q: path) = under("a", q)
+  rule r_slashed_not_under must then q = "a/" ⇒ ¬result
+  rule r_itself_is_under must then q = "a" ⇒ result
+fn under_nested(q: path) = under("a/b/", q)
+  rule r_nested must then (
+    (q = "" ⇒ ¬result)
+    ∧ (q = "/" ⇒ ¬result)
+    ∧ (q = "a" ⇒ result)
+    ∧ (q = "a//" ⇒ result)
+    ∧ (q = "a/b" ⇒ result)
+    ∧ (q = "a/b//" ⇒ result)
+    ∧ (q = "a/b/c" ⇒ ¬result)
+    ∧ (q = "a/bc" ⇒ ¬result)
+    ∧ (q = "b" ⇒ ¬result)
+  )
+fn under_empty(q: path) = under("", q)
+  rule r_empty_alone must then result = (q = "")
+fn under_root(q: path) = under("/", q)
+  rule r_root must then (q = "" ⇒ ¬result) ∧ (q = "//" ⇒ result) ∧ (q = "/a" ⇒ ¬result)

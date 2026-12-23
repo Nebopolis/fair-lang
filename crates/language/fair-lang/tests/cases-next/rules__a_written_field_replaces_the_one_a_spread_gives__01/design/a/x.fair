@@ -1,0 +1,6 @@
+# fair
+record pool { held: int, most: int }
+record job { ...pool, key: text }
+fn reset(j: job) → job = _ { held = 0, ...j }
+  rule kept must then result.held = 0 ∧ result.most = j.most ∧ result.key = j.key
+  rule same must then result.held = j.held

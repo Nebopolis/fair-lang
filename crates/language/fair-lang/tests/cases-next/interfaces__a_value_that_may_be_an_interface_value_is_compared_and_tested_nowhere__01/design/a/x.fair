@@ -1,0 +1,13 @@
+# fair
+use std.sets { set_of }
+interface Sized
+  op Size() → int
+record shelf { items: list[int] }
+  provides Sized
+    op Size = length(items)
+fn same(a: Sized?, b: Sized) → bool = a = b
+fn all(xs: list[Sized]) → bool = set_of(xs) = set_of(xs)
+fn items_of(x: Sized ∪ int) → int
+  | ∈ shelf → 1
+  | ∈ int → 0
+fn small(x: Sized ∪ int) → bool = x ∈ int

@@ -1,0 +1,6 @@
+# fair
+section limits
+  intent {| The list stays small. |}
+const max_items: int = 100
+record args { limit: int = 3 }
+rule r_small must by test then max_items ≤ 100

@@ -1,0 +1,16 @@
+# fair
+enum outcome =
+  | passed
+  | failed { reason: text }
+  | skipped
+  subset settled = passed | skipped
+enum st = waiting | done | redo
+enum ev = finish
+record job { state: st, result: outcome }
+var j: job
+machine m over j.state on ev initial waiting terminal done, redo
+  waiting on finish
+    | j.result ∈ settled → done
+    | else → redo
+rule r_done for m must when j.state = done then j.result ≠ failed { reason = "x" }
+rule r_redo for m must when j.state = redo then j.result is failed

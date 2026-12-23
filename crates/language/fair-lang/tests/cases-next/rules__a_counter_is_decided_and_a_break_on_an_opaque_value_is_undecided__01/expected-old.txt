@@ -1,0 +1,12 @@
+error[steps.breaks] a/x.fair:16 r_never_three: `idle on go case 1 → busy` at line 8 breaks it: n′ = 3
+warning[steps.undecided] a/x.fair:18 r_named: undecided: after `busy on stop → idle` at line 11 and 1 more steps, it rests on what the check cannot read: name′ = label
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 label: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 bump: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 r_n_bounded: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 r_never_three: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 r_total_grows: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18 r_named: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,4 @@
+# fair
+use std.strings { decimal }
+fn one_text(a: int, b: int) → bool = decimal(a) = decimal(b)
+  rule r_one must then 10 ≤ a ∧ a ≤ 99 ∧ 10 ≤ b ∧ b ≤ 99 ∧ result ⇒ a = b

@@ -1,0 +1,25 @@
+# fair
+use std.http
+record coords { lat: int, lon: int }
+record shared {
+  agent: text via http.header { name = "User-Agent" },
+  region: text via http.query,
+  note: text via http.body,
+  place: coords,
+  tags: map[text, text]
+}
+record by_station { station: text }
+record agent_in { station: text, user_agent: text via http.header }
+record lang_in { station: text, lang: text via http.header { name = "Accept-Language" }, accept_language: text via http.header }
+record near_in { station: text, near: coords via http.header }
+interface stations
+  via http.service { base = "/v2" }
+  via http.headers { from = shared }
+  op as_agent(agent_in) → text
+    via http.route { method = get, path = "/v2/stations/{station}" }
+  op translated(lang_in) → text
+    via http.route { method = get, path = "/v2/stations/{station}/name" }
+  op nearest(near_in) → text
+    via http.route { method = get, path = "/v2/stations/{station}/near" }
+  op by_agent(by_station) → text
+    via http.route { method = get, path = "/v2/stations/{station}/{agent}" }

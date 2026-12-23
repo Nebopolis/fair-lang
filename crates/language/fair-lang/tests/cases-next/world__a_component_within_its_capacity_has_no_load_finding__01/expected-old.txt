@@ -1,0 +1,6 @@
+note[flows.unserved] a/x.fair:10 client: nothing serves Rows.List
+error[names.no_row] a/x.fair:4 : has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 Rows: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 store: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 : has no row in meta/ids.tsv; fmt mints one

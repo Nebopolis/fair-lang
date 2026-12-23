@@ -1,0 +1,3 @@
+# fair
+fn under_dir(d: path) → text = path_text(d) ++ "/"
+  rule r_text must then starts_with(result, path_text(d))

@@ -1,0 +1,22 @@
+# fair
+use std.observed { outside }
+enum st = idle | busy
+enum ev = go | back
+enum mode = narrow | wide
+record note { n: int }
+record memo { n: int }
+record att { state: st, mode: mode }
+component c
+  var cur: att
+  effect tell
+    rule r_tell must then (
+      match cur.mode | narrow → send(note { n = 1 }) | wide → send(memo { n = 2 })
+    )
+  machine m over cur.state on ev initial idle otherwise stay
+    idle on go → busy do tell
+    busy on back → idle
+component sink
+component client
+  via outside
+flow client → c { ev }
+flow c → sink { note, memo }

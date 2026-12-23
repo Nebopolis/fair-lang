@@ -1,0 +1,11 @@
+# fair
+enum state = idle
+enum event = go | back
+record task { state: state, n: (int where self ∈ 0 .. 3) }
+machine m over task.state on event initial idle
+  idle on go
+    | n < 3 → stay do bump
+    | else → stay
+  idle on back → stay do bump
+effect bump writes n
+  rule r_bumped must then n' = n + 1

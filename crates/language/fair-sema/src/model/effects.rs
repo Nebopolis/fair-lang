@@ -1,0 +1,806 @@
+//! The signature of every function, effect and op: the places it reads,
+//! the places it writes, the rules under it and the calls of its `do`
+//! list. They are computed once for a layer, as the least fixpoint over
+//! the call graph: a call reads and writes what its callee does, with
+//! the caller's arguments put in for the callee's parameters. What the
+//! design does not describe reads every place.
+
+use std::collections::BTreeMap;
+
+use crate::elaborated::HasTerms;
+use crate::form::{Does, EffectParts};
+use crate::std_items::{GivenFn, Vocab};
+use crate::term::{Viewed, Viewing};
+use fair_base::NodePath;
+use fair_lang_base::{Diagnosed, Diags};
+use fair_names::layout::LaidOut;
+use fair_names::symbols::{
+    Callable, Doer, FnId, Group, Holder, MachineId, ParamId, RuleId, Sym, ValueId, VariantId,
+};
+use fair_syntax::NodeRef;
+use fair_terms::{CallRef, Callee, Passed, Provided, StepMade, TermId, TermRef, Terms};
+use fair_types::OpPlace;
+
+use super::applied::Applied;
+use super::place::{Place, Reach, ReachesAll, Root};
+use crate::model::{Modelled, StageGround};
+use fair_core_ids::{Layered, NoIds, Owns};
+use fair_lang_derive::Layers;
+
+/// One call of a `do` list, with what it reads and writes: its callee's
+/// signature with the call's arguments put in for the parameters, and
+/// what its arguments read. Only [`Effects`] makes one.
+#[derive(Clone, PartialEq, Eq, Debug, Diagnosed)]
+pub(crate) struct CallReach {
+    site: CallSite,
+    reads: Reach,
+    writes: Reach,
+}
+
+impl CallReach {
+    /// The call.
+    #[must_use]
+    pub(crate) const fn site(&self) -> CallSite {
+        self.site
+    }
+
+    /// The places it reads.
+    #[must_use]
+    pub(crate) const fn reads(&self) -> &Reach {
+        &self.reads
+    }
+
+    /// The places it writes.
+    #[must_use]
+    pub(crate) const fn writes(&self) -> &Reach {
+        &self.writes
+    }
+}
+
+/// What a function, an effect or an op reads and writes, through every
+/// call it makes. Only [`Effects`] makes one.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Footprint {
+    reads: Reach,
+    writes: Reach,
+    declared_writes: Reach,
+    rules: Vec<RuleId>,
+    does: Vec<CallSite>,
+    step: Option<StepOf>,
+}
+
+/// An effect marked `step_of`: a call of it is a step of the machine on
+/// the event, over the instance its first parameter names.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct StepOf {
+    /// The machine.
+    pub machine: MachineId,
+    /// The event.
+    pub on: VariantId,
+}
+
+/// The step an effect `callee` marked `step_of` is, where it is one.
+fn step_of<L: HasTerms>(layer: &L, applied: &Applied, callee: Callee) -> Option<StepOf> {
+    let effect = callee.effect()?;
+    let step_of = layer.vocab().step_of;
+    let marks = applied.own(Holder::Decl(effect.symbol())).iter();
+    let written = marks
+        .map(|id| applied.get(*id))
+        .find(|one| one.record == step_of.record)?;
+    let opened = layer.bodies().sound(written.site)?;
+    let value = |field| {
+        let term = opened.terms.term(written.gives(field)?);
+        term.written(layer.signed().names(), layer.signed())?
+            .into_whole()
+            .ok()?
+            .named()
+    };
+    Some(StepOf {
+        machine: MachineId::of(value(step_of.machine)?)?,
+        on: VariantId::of(value(step_of.on)?)?,
+    })
+}
+
+impl Footprint {
+    /// The machine step a call of it is, where it is marked `step_of`.
+    #[must_use]
+    pub const fn step(&self) -> Option<StepOf> {
+        self.step
+    }
+
+    /// The places it writes: those its line names, and those each call
+    /// of its `do` list writes. A function writes nothing.
+    #[must_use]
+    pub const fn writes(&self) -> &Reach {
+        &self.writes
+    }
+
+    /// The places its own `writes` line declares, before its `do` list's calls
+    /// are joined and without splitting record places into fields.
+    #[must_use]
+    pub(crate) const fn declared_writes(&self) -> &Reach {
+        &self.declared_writes
+    }
+
+    /// The rules under it.
+    #[must_use]
+    pub fn rules(&self) -> &[RuleId] {
+        &self.rules
+    }
+
+    /// The calls of its `do` list, in order.
+    #[must_use]
+    pub(crate) fn does(&self) -> &[CallSite] {
+        &self.does
+    }
+}
+
+/// What a call waits on without bound.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Waiting {
+    through: Option<NodePath>,
+}
+
+impl Waiting {
+    pub(super) const fn through_path(through: Option<NodePath>) -> Waiting {
+        Waiting { through }
+    }
+
+    /// What the call reaches that waits, none where what it calls waits
+    /// itself.
+    #[must_use]
+    pub const fn through(&self) -> Option<&NodePath> {
+        self.through.as_ref()
+    }
+}
+
+/// The signature of every function, effect and op of a layer, and of
+/// std's under it.
+#[derive(Debug, Default, Layers)]
+pub(crate) struct Effects(Layered<EffectTable>);
+
+/// The signatures of one layer's own functions, effects and ops.
+#[derive(Debug, Default)]
+pub(crate) struct EffectTable {
+    own: BTreeMap<Callee, Footprint>,
+}
+
+impl NoIds for EffectTable {}
+
+// A signature holds no diagnostic: one that rests on an error names the
+// declaration whose body holds it.
+impl Diagnosed for Effects {
+    fn diags<'a>(&'a self, _: &mut Diags<'a>) {}
+}
+
+impl Owns<Callee> for EffectTable {
+    fn holds(&self, id: Callee) -> bool {
+        self.own.contains_key(&id)
+    }
+}
+
+impl Effects {
+    /// The signature of `of`, of the layer that declares it.
+    ///
+    /// # Panics
+    /// `of` is of no layer under this one: it is of another design.
+    #[must_use]
+    pub(crate) fn signature(&self, of: Callee) -> &Footprint {
+        &self.0.holding(of).own[&of]
+    }
+
+    /// The signature of `of`, if `of` is a modelled callee of a layer under this one.
+    #[must_use]
+    pub(crate) fn try_signature(&self, of: Callee) -> Option<&Footprint> {
+        self.0.layers().find_map(|layer| layer.own.get(&of))
+    }
+
+    /// Each call of the `do` list `list` of `body`, whose declaration is
+    /// `owner` and whose instance is `doer`, with what it reads and writes.
+    pub(crate) fn calls<L: HasTerms + ?Sized, P: ?Sized>(
+        &self,
+        layer: &L,
+        body: Viewed<'_, P>,
+        (owner, doer): (Sym, &Place),
+        list: &[Does],
+    ) -> Vec<CallReach> {
+        let failed = Reach::all(ReachesAll::failed(owner));
+        let Viewing::Sound(opened) = body.0 else {
+            let each = does(body.built(), list).into_iter().map(|site| CallReach {
+                site,
+                reads: failed.clone(),
+                writes: failed.clone(),
+            });
+            return each.collect();
+        };
+        let sound = opened.terms;
+        let each = does(sound, list)
+            .into_iter()
+            .map(|site| match site.reach(owner) {
+                Ok((_, term)) => {
+                    let term = sound.term(term);
+                    let mut walker = Walker::new(layer, owner, doer);
+                    if let Some(call_ref) = term.as_call() {
+                        walker.call(call_ref);
+                    }
+                    let (reads, writes) = self.settle(walker.out);
+                    CallReach {
+                        site,
+                        reads,
+                        writes,
+                    }
+                }
+                Err(why) => CallReach {
+                    site,
+                    reads: Reach::all(why),
+                    writes: Reach::all(why),
+                },
+            });
+        each.collect()
+    }
+
+    /// What the terms `terms` of `body`, whose declaration is `owner` and
+    /// whose instance is `doer`, read, through each call they make.
+    pub(crate) fn reads<L: HasTerms + ?Sized, P: ?Sized>(
+        &self,
+        layer: &L,
+        body: Viewed<'_, P>,
+        (owner, doer): (Sym, &Place),
+        terms: &[TermId],
+    ) -> Reach {
+        let Viewing::Sound(opened) = body.0 else {
+            return Reach::all(ReachesAll::failed(owner));
+        };
+        let sound = opened.terms;
+        let mut walker = Walker::new(layer, owner, doer);
+        for term in terms {
+            walker.value(sound.term(*term));
+        }
+        self.settle(walker.out).0
+    }
+
+    /// What the calls of effects and ops the terms `terms` of `body` make
+    /// write: a rule on an op served makes each it states.
+    pub(crate) fn writes<L: HasTerms + ?Sized, P: ?Sized>(
+        &self,
+        layer: &L,
+        body: Viewed<'_, P>,
+        (owner, doer): (Sym, &Place),
+        terms: &[TermId],
+    ) -> Reach {
+        let Viewing::Sound(opened) = body.0 else {
+            return Reach::all(ReachesAll::failed(owner));
+        };
+        let sound = opened.terms;
+        let mut walker = Walker::new(layer, owner, doer);
+        for term in terms {
+            for call in sound.term(*term).step_effects(layer.signed()).0 {
+                walker.call(call);
+            }
+        }
+        self.settle(walker.out).1
+    }
+
+    /// What a draft reads and writes once each call it makes is carried
+    /// through its callee's signature.
+    fn settle(&self, drafted: Drafted) -> (Reach, Reach) {
+        let (mut reads, mut writes) = (drafted.reads, drafted.writes);
+        for site in &drafted.sites {
+            let callee = self.signature(site.callee);
+            reads.join(site.carry(&callee.reads, false));
+            writes.join(site.carry(&callee.writes, true));
+        }
+        (reads, writes)
+    }
+
+    /// The signatures of `layer`'s own functions, effects and ops, whose
+    /// calls of std's read those of what `base` stands on.
+    pub(crate) fn of<L: HasTerms>(layer: &L, applied: &Applied, base: &StageGround) -> Self {
+        let mut effects = Effects::start(base, |std| &std.model().effects);
+        let symbols = layer.signed().names().symbols();
+        let mut rules: BTreeMap<Callee, Vec<RuleId>> = BTreeMap::new();
+        for (_, viewed) in layer.bodies().each::<RuleId>() {
+            let rule = viewed.parts();
+            if let Some(stands) = rule.parts.callee() {
+                rules.entry(stands).or_default().push(rule.parts.rule);
+            }
+        }
+        let callees = (symbols.ids()).flat_map(|sym| Provided::calls(sym, layer.signed().sigs()));
+        let mut drafts: Vec<(Callee, Drafted)> = callees
+            .map(|callee| (callee, Drafted::of(layer, callee)))
+            .collect();
+        let index: BTreeMap<Callee, usize> = (drafts.iter().enumerate())
+            .map(|(at, (id, _))| (*id, at))
+            .collect();
+        loop {
+            let mut grew = false;
+            for at in 0..drafts.len() {
+                for nth in 0..drafts[at].1.sites.len() {
+                    let site = &drafts[at].1.sites[nth];
+                    let (reads, writes) = index.get(&site.callee).map_or_else(
+                        || {
+                            let std = effects.signature(site.callee);
+                            (&std.reads, &std.writes)
+                        },
+                        |own| (&drafts[*own].1.reads, &drafts[*own].1.writes),
+                    );
+                    let (reads, writes) = (site.carry(reads, false), site.carry(writes, true));
+                    let caller = &mut drafts[at].1;
+                    grew |= caller.reads.join(reads);
+                    grew |= caller.writes.join(writes);
+                }
+            }
+            if !grew {
+                break;
+            }
+        }
+        let own = drafts.into_iter().map(|(id, drafted)| {
+            let signature = Footprint {
+                reads: drafted.reads,
+                writes: drafted.writes,
+                declared_writes: drafted.declared_writes,
+                rules: rules.remove(&id).unwrap_or_default(),
+                does: drafted.does,
+                step: step_of(layer, applied, id),
+            };
+            (id, signature)
+        });
+        *effects.0.own_mut() = EffectTable { own: own.collect() };
+        effects
+    }
+}
+
+/// A call of a function, an effect or an op in a body, with the place
+/// each argument is where it is one.
+#[derive(Clone, Debug)]
+pub struct Site {
+    callee: Callee,
+    args: Vec<(Passed, Option<Place>)>,
+    /// The instance of the body the call is written in.
+    doer: Place,
+    at: NodeRef,
+}
+
+impl Site {
+    /// The call `call`, whose declaration is `owner` and whose instance is
+    /// `doer`, makes.
+    #[must_use]
+    pub fn of(model: &Modelled, (owner, doer): (Sym, &Place), call: CallRef<'_>) -> Option<Site> {
+        let mut walker = Walker::new(model, owner, doer);
+        walker.call(call);
+        walker.out.sites.pop()
+    }
+
+    /// The call, made where the parameters of the body it is written in
+    /// are the arguments of `outer`: each argument's place as the outer
+    /// call's caller names it.
+    #[must_use]
+    pub fn through(&self, outer: &Site) -> Site {
+        let args = self.args.iter().map(|(param, place)| {
+            let place =
+                (place.as_ref()).and_then(|place| place.called(&outer.doer, &outer.args).place());
+            (*param, place)
+        });
+        // A call's instance is never a parameter's.
+        let doer =
+            (self.doer.called(&outer.doer, &[]).place()).unwrap_or_else(|| self.doer.clone());
+        Site {
+            callee: self.callee,
+            args: args.collect(),
+            doer,
+            at: self.at,
+        }
+    }
+
+    /// What the call reaches of what its callee reaches, `writes` being
+    /// whether it is what the callee writes.
+    #[must_use]
+    pub fn carry(&self, callee: &Reach, writes: bool) -> Reach {
+        let Some(set) = callee.places() else {
+            return callee.clone();
+        };
+        let mut out = Reach::NOTHING;
+        for place in set {
+            let at_call = place.called(&self.doer, &self.args);
+            if at_call.opens(writes) {
+                out.everything(ReachesAll::not_a_place(self.at));
+            }
+            if let Some(place) = at_call.place() {
+                out.add(place);
+            }
+        }
+        out
+    }
+}
+
+/// A signature as its own body gives it, before its calls are followed.
+#[derive(Debug)]
+struct Drafted {
+    reads: Reach,
+    writes: Reach,
+    declared_writes: Reach,
+    sites: Vec<Site>,
+    does: Vec<CallSite>,
+}
+
+impl Drafted {
+    /// Reaching `reads` and `writes`, with no call to follow.
+    fn leaf(reads: Reach, writes: Reach) -> Drafted {
+        let declared_writes = writes.clone();
+        Drafted {
+            reads,
+            writes,
+            declared_writes,
+            sites: Vec::new(),
+            does: Vec::new(),
+        }
+    }
+
+    /// What a framed doer (`effect` or framed inherent `op`) reads, writes, and calls.
+    fn of_doer<L: HasTerms + ?Sized>(layer: &L, doer: Doer, symbol: Sym) -> Drafted {
+        let failed = Reach::all(ReachesAll::failed(symbol));
+        let opened = match layer.bodies().open(doer) {
+            Ok(Some(opened)) => opened,
+            Ok(None) => {
+                return match layer.signed().names().symbols().broken(symbol) {
+                    Some(_) => Drafted::leaf(failed.clone(), failed),
+                    None => Drafted::leaf(Reach::NOTHING, Reach::NOTHING),
+                };
+            }
+            Err(_) => return Drafted::leaf(failed.clone(), failed),
+        };
+        let mut walker = Walker::new(layer, symbol, &Place::doer());
+        walker.effect(symbol, opened.terms, opened.parts);
+        walker.out
+    }
+
+    /// What `callee`'s own line and body read and write, and the calls they make.
+    fn of<L: HasTerms + ?Sized>(layer: &L, callee: Callee) -> Drafted {
+        let symbol = callee.symbol();
+        match callee {
+            Callee::Fn(function) => {
+                let failed = Reach::all(ReachesAll::failed(symbol));
+                let Ok(sig) = layer.signed().sigs().of(function) else {
+                    return Drafted::leaf(failed, Reach::NOTHING);
+                };
+                let callable = match layer.bodies().open(function) {
+                    Ok(Some(callable)) => callable,
+                    Ok(None) => {
+                        let reads = leaf(layer.vocab(), function, &sig.params);
+                        return Drafted::leaf(reads, Reach::NOTHING);
+                    }
+                    Err(_) => {
+                        return Drafted::leaf(failed, Reach::NOTHING);
+                    }
+                };
+                let mut walker = Walker::new(layer, symbol, &Place::doer());
+                walker.value(callable.root());
+                walker.out
+            }
+            Callee::Method(method) => {
+                let failed = Reach::all(ReachesAll::failed(symbol));
+                let Ok(sig) = layer.signed().sigs().of(method) else {
+                    return Drafted::leaf(failed, Reach::NOTHING);
+                };
+                let callable = match layer.bodies().open(Callable::Method(method)) {
+                    Ok(Some(callable)) => callable,
+                    Ok(None) => {
+                        let reads = Reach::of_places(
+                            sig.params
+                                .iter()
+                                .map(|param| Place::param(*param))
+                                .collect(),
+                        );
+                        return Drafted::leaf(reads, Reach::NOTHING);
+                    }
+                    Err(_) => {
+                        return Drafted::leaf(failed, Reach::NOTHING);
+                    }
+                };
+                let mut walker = Walker::new(layer, symbol, &Place::doer());
+                walker.value(callable.root());
+                walker.out
+            }
+            Callee::Made(made) => match made {
+                StepMade::Op(op) => Drafted::leaf(Reach::all(ReachesAll::op(op)), Reach::NOTHING),
+                StepMade::Effect(effect) => Drafted::of_doer(layer, Doer::Effect(effect), symbol),
+                StepMade::Method(method) => Drafted::of_doer(layer, Doer::Method(method), symbol),
+                StepMade::Provided(provided) => {
+                    let failed = Reach::all(ReachesAll::failed(symbol));
+                    let Some(answer) = provided.answer() else {
+                        return contract(layer, provided, symbol);
+                    };
+                    match layer.bodies().open(Doer::Answer(answer)) {
+                        Ok(Some(opened)) => {
+                            let mut walker = Walker::new(layer, symbol, &Place::doer());
+                            walker.effect(symbol, opened.terms, opened.parts);
+                            walker.out
+                        }
+                        Ok(None) => contract(layer, provided, symbol),
+                        Err(_) => Drafted::leaf(failed.clone(), failed),
+                    }
+                }
+            },
+            Callee::Provided(provided) => {
+                let Some(answer) = provided.answer() else {
+                    return contract(layer, provided, symbol);
+                };
+                match layer.bodies().open(Callable::Answer(answer)) {
+                    Ok(Some(callable)) => {
+                        let mut walker = Walker::new(layer, symbol, &Place::doer());
+                        walker.value(callable.root());
+                        walker.out
+                    }
+                    Ok(None) => contract(layer, provided, symbol),
+                    Err(_) => Drafted::leaf(Reach::all(ReachesAll::failed(symbol)), Reach::NOTHING),
+                }
+            }
+        }
+    }
+}
+
+/// What a call of an op on a value reads and writes by the op's line: the
+/// value and its inputs, and the places its `writes` names.
+fn contract<L: HasTerms + ?Sized>(layer: &L, provided: Provided, symbol: Sym) -> Drafted {
+    let sigs = layer.signed().sigs();
+    let Ok(sig) = provided.op(sigs).and_then(|op| sigs.of(op)) else {
+        let failed = Reach::all(ReachesAll::failed(symbol));
+        return Drafted::leaf(failed.clone(), failed);
+    };
+    let read = std::iter::once(Root::ANSWERING)
+        .chain((0..sig.inputs.len()).map(Root::input))
+        .map(|root| Place::at(root, &[]));
+    let reads = Reach::of_places(read.collect());
+    let written = sig.writes.iter().map(Place::of_op);
+    Drafted::leaf(reads, Reach::of_places(written.collect()))
+}
+
+impl Place {
+    /// The place an op's `writes` names, as a call of the op on a value reads it.
+    pub(crate) fn of_op(place: &OpPlace) -> Place {
+        match place.input() {
+            None => Place::at(Root::ANSWERING, &[]),
+            Some((index, fields)) => Place::at(Root::input(index), fields),
+        }
+    }
+}
+
+/// What a function with no body reads: what the checker gives says.
+fn leaf(vocab: &Vocab, function: FnId, params: &[ParamId]) -> Reach {
+    let own_params = || Reach::of_places(params.iter().copied().map(Place::param).collect());
+    if vocab.ops.role(function.symbol()).is_some() {
+        return own_params();
+    }
+    match vocab.gives.function(function) {
+        // A function computed from its arguments, or giving them, reads its parameters.
+        Some(GivenFn::CoreNative(_) | GivenFn::Native { .. } | GivenFn::Arguments) => own_params(),
+        Some(GivenFn::Model(_)) => Reach::NOTHING,
+        Some(GivenFn::History) => Reach::all(ReachesAll::history(function)),
+        None => Reach::all(ReachesAll::undescribed(function)),
+    }
+}
+
+/// The calls of a `do` list.
+fn does(body: &Terms, list: &[Does]) -> Vec<CallSite> {
+    let each = list.iter().map(|one| match one.call() {
+        None => CallSite::UNWIND,
+        Some(term) => {
+            if let Some(call) = body.term(term).as_call() {
+                CallSite::call_of(call.callee, term)
+            } else {
+                CallSite::failed(term)
+            }
+        }
+    });
+    each.collect()
+}
+
+/// Reads a sound body's terms into a draft.
+struct Walker<'l, L: ?Sized> {
+    layer: &'l L,
+    owner: Sym,
+    /// The instance the body reads.
+    doer: Place,
+    out: Drafted,
+}
+
+impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
+    fn new(layer: &'l L, owner: Sym, doer: &Place) -> Self {
+        Walker {
+            layer,
+            owner,
+            doer: doer.clone(),
+            out: Drafted::leaf(Reach::NOTHING, Reach::NOTHING),
+        }
+    }
+
+    /// The place `term` names: a place it reads, or what the store's
+    /// value it is holds.
+    fn named(&self, term: TermRef<'_>) -> Option<Place> {
+        if let Some(path) = term.place() {
+            return Place::of(&path, &self.doer);
+        }
+        term.refers().and_then(ValueId::of).map(Place::of_store)
+    }
+
+    /// Reads what an effect's line names and the calls of its `do` list.
+    fn effect(&mut self, effect: Sym, sound: &Terms, parts: &EffectParts) {
+        for (terms, writes) in [(&parts.reads, false), (&parts.writes, true)] {
+            for term in terms {
+                let term = sound.term(*term);
+                let named = self.named(term);
+                if writes {
+                    match &named {
+                        Some(place) => {
+                            self.out.declared_writes.add(place.clone());
+                        }
+                        None => {
+                            self.out
+                                .declared_writes
+                                .everything(ReachesAll::not_a_place(term.at()));
+                        }
+                    }
+                }
+                let into = if writes {
+                    &mut self.out.writes
+                } else {
+                    &mut self.out.reads
+                };
+                // A record written whole is each field of its own record, so a
+                // wider argument that spreads it keeps its other fields.
+                let ty = self.layer.signed().types().ty(term.ty());
+                let record = ty.fields_written_apart();
+                let fields = match record
+                    .and_then(|of| LaidOut::found(self.layer.signed().names().layouts(), of))
+                {
+                    Some(Ok(layout)) => layout.members().iter().map(|one| one.member).collect(),
+                    Some(Err(_)) | None => Vec::new(),
+                };
+                match named {
+                    Some(place) if !fields.is_empty() => {
+                        for field in fields {
+                            into.add(place.under(&[field]));
+                        }
+                    }
+                    Some(place) => {
+                        into.add(place);
+                    }
+                    None => {
+                        into.everything(ReachesAll::not_a_place(term.at()));
+                    }
+                }
+            }
+        }
+        for one in &parts.does {
+            let Some(term) = one.call() else {
+                self.out.reads.everything(ReachesAll::unwind(effect));
+                self.out.writes.everything(ReachesAll::unwind(effect));
+                continue;
+            };
+            if let Some(call) = sound.term(term).as_call() {
+                self.call(call);
+            }
+        }
+        self.out.does = does(sound, &parts.does);
+    }
+
+    /// Reads a call: the place of each argument that is one, and the
+    /// terms of each other.
+    fn call(&mut self, call: CallRef<'_>) {
+        let callee = call.callee;
+        let Ok(given) = callee.passes(self.layer.signed().sigs()) else {
+            self.out
+                .reads
+                .everything(ReachesAll::failed(callee.symbol()));
+            return;
+        };
+        let args = call.args();
+        let mut paired = Vec::with_capacity(args.len());
+        for (nth, arg) in args.enumerate() {
+            let place = self.named(arg);
+            if place.is_none() {
+                self.value(arg);
+            }
+            if let Some(one) = given.get(nth) {
+                paired.push((*one, place));
+            }
+        }
+        self.out.sites.push(Site {
+            callee,
+            args: paired,
+            doer: self.doer.clone(),
+            at: call.term.at(),
+        });
+    }
+
+    /// Reads a term that gives a value.
+    fn value(&mut self, term: TermRef<'_>) {
+        let reads = term.reads();
+        for place in &reads.places {
+            if let Some(place) = Place::of(place, &self.doer) {
+                self.out.reads.add(place);
+            }
+        }
+        for call in reads.calls {
+            self.call(call);
+        }
+        if let Some(all) = reads.all {
+            self.out.reads.everything(ReachesAll::term(all, self.owner));
+        }
+    }
+}
+
+/// A call of a `do` list: the term of the body that makes it, with what it calls.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Diagnosed)]
+pub(crate) struct Call {
+    /// What is called.
+    pub(crate) callee: Callee,
+    /// The call's term.
+    pub(crate) term: TermId,
+}
+
+/// One entry of a `do` list, as a step's calls read it: a call, `unwind`,
+/// or a call that is an error. An effect's list has no gate: each call is
+/// made whenever the effect is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Diagnosed)]
+pub(crate) struct CallSite(CallSiteOf);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Diagnosed)]
+enum CallSiteOf {
+    /// A call of a function, an effect or an op.
+    Call(Call),
+    /// `unwind`: the undo of each effect taken, newest first.
+    Unwind,
+    /// A call that is an error: its term.
+    Failed(TermId),
+}
+
+impl CallSite {
+    /// The call of `callee` at `term`.
+    pub(crate) const fn call_of(callee: Callee, term: TermId) -> CallSite {
+        CallSite(CallSiteOf::Call(Call { callee, term }))
+    }
+
+    pub(crate) const UNWIND: CallSite = CallSite(CallSiteOf::Unwind);
+
+    pub(crate) const fn failed(term: TermId) -> CallSite {
+        CallSite(CallSiteOf::Failed(term))
+    }
+
+    /// The call, none for an unwind or a failed entry.
+    #[must_use]
+    pub(crate) const fn call(&self) -> Option<&Call> {
+        match &self.0 {
+            CallSiteOf::Call(call) => Some(call),
+            CallSiteOf::Unwind | CallSiteOf::Failed(_) => None,
+        }
+    }
+
+    /// The call's callee and term, or why an unwind or a failed entry of the
+    /// list of `effect` may touch every place.
+    ///
+    /// # Errors
+    /// Why an unwind or a failed entry reaches every place.
+    pub(crate) const fn reach(&self, effect: Sym) -> Result<(Callee, TermId), ReachesAll> {
+        match &self.0 {
+            CallSiteOf::Call(call) => Ok((call.callee, call.term)),
+            CallSiteOf::Unwind => Err(ReachesAll::unwind(effect)),
+            CallSiteOf::Failed(_) => Err(ReachesAll::failed(effect)),
+        }
+    }
+
+    /// The call's callee and viewed call handle in `body`, or why an entry of
+    /// `owner` may touch every place.
+    pub(crate) fn view<'m>(
+        &self,
+        body: &'m fair_terms::Terms,
+        owner: Sym,
+    ) -> Result<(Callee, CallRef<'m>), ReachesAll> {
+        let (callee, term) = self.reach(owner)?;
+        let call = body
+            .term(term)
+            .as_call()
+            .ok_or_else(|| ReachesAll::failed(owner))?;
+        Ok((callee, call))
+    }
+}

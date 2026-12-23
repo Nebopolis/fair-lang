@@ -1,0 +1,1216 @@
+//! The steps check: rules and refinements across a machine's steps, and
+//! the calls a step makes.
+
+use super::{Decided, Decision, Design, Goal, Outcome, Read, decided_of};
+use crate::codes::StepsCode;
+use fair_prove::{CanTake, Keeps, Taken};
+use fair_sema::model::Modelled;
+use fair_sema::model::declared::kind;
+use fair_sema::model::handles::{MachineRef, StepRef};
+use fair_syntax::NodeRef;
+
+/// Each step of each machine of the design, with the node it is written at.
+fn steps(modelled: &Modelled) -> Vec<(StepRef<'_>, NodeRef)> {
+    let mut found = Vec::new();
+    for machine in modelled.declared::<kind::Machine>() {
+        let Some(Ok(model)) = machine.model() else {
+            continue;
+        };
+        for step in model.steps() {
+            found.push((step, step.at()));
+        }
+    }
+    found
+}
+
+/// The machine and the verdict on each rule a machine keeps across a
+/// step, for `design`.
+fn kept(design: &Design) -> Vec<(MachineRef<'_>, Decided<'_>)> {
+    let checked = design.checked();
+    let modelled = design.modelled();
+    let mut found = Vec::new();
+    for (step, _) in steps(modelled) {
+        let machine = step.machine();
+        for held in step.held_rules() {
+            let want = Goal::from(Keeps { held });
+            for decided in decided_of(&checked.ledger, &want) {
+                found.push((machine, decided.clone()));
+            }
+        }
+    }
+    found
+}
+
+/// The verdict on each refinement of a place a step writes
+/// in `design`: what is asked at a step's own node but the calls it makes.
+fn still_meets(design: &Design) -> Vec<Decided<'_>> {
+    let checked = design.checked();
+    let mut found = Vec::new();
+    for (step, at) in steps(design.modelled()) {
+        let calls = Goal::from(CanTake {
+            step: Taken::Machine(step),
+        });
+        for row in checked.ledger.rows() {
+            match row.outcome() {
+                Outcome::Asked { decided, .. }
+                    if row.asked_under() == StepsCode::Undecided.declared()
+                        && row.about().node == at
+                        && *decided.goal() != calls =>
+                {
+                    found.push(decided.clone());
+                }
+                Outcome::Asked { .. } | Outcome::NotAsked(_) => {}
+            }
+        }
+    }
+    found
+}
+
+const MACHINE: &str = "enum state = idle | busy\nenum event = go\n\
+    record task { state: state, n: (int where self ≤ 3), m: int }\n\
+    machine m over task.state on event initial idle otherwise stay\n";
+
+#[test]
+fn a_step_that_writes_a_field_past_its_refinement_breaks_with_the_value() {
+    let text = format!(
+        "{MACHINE}  idle on go → busy do push\neffect push writes n\n  rule r must then n' = 4\n"
+    );
+    let design = Design::load(&text);
+    let found = still_meets(&design);
+    let broken = found.iter().find_map(Read::shown);
+    let Some(shown) = broken else {
+        panic!("no break of the refinement with a value: {found:?}");
+    };
+    assert!(shown.contains(" leaves 4 "), "{shown}");
+}
+
+#[test]
+fn a_step_that_writes_a_field_no_rule_gives_keeps_its_type() {
+    let text = format!("{MACHINE}  idle on go → busy do push\neffect push writes n\n");
+    let design = Design::load(&text);
+    let found = still_meets(&design);
+    let decisions: Vec<Decision> = found.iter().map(Decided::decision).collect();
+    assert_eq!(decisions, [Decision::Holds], "{found:?}");
+}
+
+#[test]
+fn a_rule_a_step_keeps_holds() {
+    let text = format!(
+        "{MACHINE}  idle on go → busy do bump\neffect bump writes m\n  rule r must then m' = m + 1\n\
+         rule r_up for m must then m ≥ 0\n"
+    );
+    let design = Design::load(&text);
+    let keeps = kept(&design);
+    let held = keeps
+        .iter()
+        .filter(|(_, verdict)| verdict.decision() == Decision::Holds)
+        .count();
+    assert_eq!((held, keeps.len()), (1, 1), "{keeps:?}");
+}
+
+#[test]
+fn a_rule_one_machine_keeps_is_not_proved_of_another_machine() {
+    let text = "enum state = idle | busy\nenum event = go\n\
+        record ta { state: state, m: int }\nrecord tb { state: state, m: int }\n\
+        machine a over ta.state on event initial idle otherwise stay\n  idle on go → busy do up\n\
+        machine b over tb.state on event initial idle otherwise stay\n  idle on go → busy do down\n\
+        effect up writes m\n  rule r_up must then m' = m + 1\n\
+        effect down writes m\n  rule r_down must then m' = m - 1\n\
+        rule r_a for a must then m ≥ 0\nrule r_b for b must then m ≥ 0\n";
+    let design = Design::load(text);
+    let keeps = kept(&design);
+    let of = |holds: bool| -> Vec<_> {
+        let kept = |verdict: &Decided| {
+            let decision = verdict.decision();
+            if decision == Decision::Holds {
+                Some(true)
+            } else if decision == Decision::Breaks {
+                Some(false)
+            } else {
+                None
+            }
+        };
+        keeps
+            .iter()
+            .filter(|(_, v)| kept(v) == Some(holds))
+            .collect()
+    };
+    let (held, broken) = (of(true), of(false));
+    assert_eq!((held.len(), broken.len()), (1, 1), "{keeps:?}");
+    assert_ne!(
+        held[0].0.declared().path(),
+        broken[0].0.declared().path(),
+        "{keeps:?}"
+    );
+}
+
+#[test]
+fn a_named_subset_decides_as_the_set_of_its_variants_written() {
+    let text = "enum state = idle | busy | done\n  subset resting = idle | done\n\
+        enum event = go | stop\nrecord task { state: state, held: bool }\n\
+        machine m over task.state on event initial idle otherwise stay\n\
+        \x20 idle on go → busy do grab\n  busy on stop → done do give\n\
+        effect grab writes held\n  rule r_grab must then held'\n\
+        effect give writes held\n  rule r_give must then ¬ held'\n\
+        rule r_named for m must when state ∈ resting then ¬ held\n\
+        rule r_written for m must when state ∈ { idle, done } then ¬ held\n";
+    let design = Design::load(text);
+    let keeps = kept(&design);
+    let held = keeps
+        .iter()
+        .filter(|(_, verdict)| verdict.decision() == Decision::Holds)
+        .count();
+    assert_eq!((held, keeps.len()), (4, 4), "{keeps:?}");
+}
+
+#[test]
+fn a_held_rules_goal_stays_at_the_rule_while_the_goal_of_a_steps_calls_moves_to_the_call_rule_that_blocked_it()
+ {
+    let text = "enum stage = idle | sending | done\nenum signal = go | sent\n\
+         record parcel { stage: stage, weight: int }\n\
+         pub interface Courier\n  op Ship(int) → bool\n\
+         fn heavy(p: parcel) → bool\n\
+         component desk\n  var p: parcel\n\
+         \x20 machine shipping over p.stage on signal initial idle terminal done otherwise stay\n\
+         \x20   idle on go → sending do dispatch\n    sending on sent → done\n\
+         \x20 effect dispatch writes p\n    rule d_heavy must when heavy(p) then Courier.Ship\n\
+         rule r_held for desk.shipping must when heavy(p) then p.weight ≥ 0\n";
+    let design = Design::load(text);
+    let checked = design.checked();
+    let undecided: Vec<_> = checked
+        .ledger
+        .rows()
+        .iter()
+        .filter(|row| {
+            row.asked_under() == StepsCode::Undecided.declared()
+                && matches!(row.outcome(), Outcome::Asked { decided, .. }
+                    if decided.decision() == Decision::Undecided)
+        })
+        .collect();
+    let nodes: std::collections::BTreeSet<_> =
+        undecided.iter().map(|row| row.about().node).collect();
+    assert_eq!(undecided.len(), 3, "{undecided:?}");
+    assert_eq!(nodes.len(), 2, "the held rule and the call rule: {nodes:?}");
+    let found = checked
+        .findings()
+        .filter(|finding| finding.code() == StepsCode::Undecided.declared())
+        .count();
+    assert_eq!(found, 3, "one finding for each goal");
+}
+
+/// The words and the node of each `steps.undecided` finding of `text`.
+fn undecided_words_and_nodes(text: &str) -> Vec<(String, NodeRef)> {
+    let design = Design::load(text);
+    let checked = design.checked();
+    (checked.ledger.rows().iter())
+        .filter(|row| row.asked_under() == StepsCode::Undecided.declared())
+        .filter_map(|row| match row.outcome() {
+            Outcome::Asked { decided, .. } if decided.decision() == Decision::Undecided => Some((
+                fair_base::Plainly(&decided.words()).to_string(),
+                row.about().node,
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_undecided_goal_of_a_steps_calls_names_the_one_call_rule_and_two_open_rules_leave_it_at_the_step()
+ {
+    let one = "enum stage = idle | sending | done\nenum signal = go | sent\n\
+         record parcel { stage: stage, weight: int }\n\
+         pub interface Courier\n  op Ship(int) → bool\n\
+         fn heavy(p: parcel) → bool\n\
+         component desk\n  var p: parcel\n\
+         \x20 machine shipping over p.stage on signal initial idle terminal done otherwise stay\n\
+         \x20   idle on go → sending do dispatch\n    sending on sent → done\n\
+         effect dispatch reads p\n  rule d_heavy must when heavy(p) then Courier.Ship\n";
+    let said = undecided_words_and_nodes(one);
+    let [(words, _)] = said.as_slice() else {
+        panic!("one undecided goal, not {said:?}");
+    };
+    assert!(
+        words.contains("the rule `a.dispatch.d_heavy` of a call"),
+        "{words}"
+    );
+
+    let two = format!(
+        "{}effect notify reads p\n  rule n_heavy must when heavy(p) then Courier.Ship\n",
+        one.replace("do dispatch", "do dispatch, notify")
+    );
+    let said = undecided_words_and_nodes(&two);
+    let [(words, node)] = said.as_slice() else {
+        panic!("one undecided goal, not {said:?}");
+    };
+    assert!(
+        words.contains(
+            "the rule `a.dispatch.d_heavy` of a call, the rule `a.notify.n_heavy` of a call"
+        ),
+        "{words}"
+    );
+    let design = Design::load(&two);
+    let at = steps(design.modelled())
+        .into_iter()
+        .map(|(_, at)| at)
+        .collect::<Vec<_>>();
+    assert!(
+        at.contains(node),
+        "two blocking rules leave the goal at the step: {at:?}"
+    );
+}
+
+#[test]
+fn two_calls_whose_rules_contradict_cannot_be_taken() {
+    let text = format!(
+        "{MACHINE}  idle on go → busy do put, check\neffect put writes m\n  rule r_set must then m' = 1\n\
+         effect check writes n\n  rule r_check must then m = 2\n"
+    );
+    let design = Design::load(&text);
+    let checked = design.checked();
+    let taken: Vec<String> = steps(design.modelled())
+        .into_iter()
+        .flat_map(|(step, _)| {
+            let want = Goal::from(CanTake {
+                step: Taken::Machine(step),
+            });
+            let asked = decided_of(&checked.ledger, &want);
+            asked
+                .into_iter()
+                .filter_map(Read::shown)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let [shown] = taken.as_slice() else {
+        panic!("one contradicting step, not {taken:?}");
+    };
+    assert!(
+        shown.contains("the rules of its calls cannot all hold"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn an_every_step_rule_across_a_step_with_unreadable_event_is_not_proved_vacuously() {
+    let text = format!(
+        "{MACHINE}  idle on no_such_event → busy\n\
+         rule r_every for m must then m' = 999\n"
+    );
+    let design = Design::load(&text);
+    let checked = design.checked();
+    let has_error = checked
+        .findings()
+        .any(|finding| finding.severity().is_error());
+    assert!(has_error, "expected event error in findings");
+    let keeps = kept(&design);
+    let vacuous_holds = keeps
+        .iter()
+        .filter(|(_, verdict)| verdict.decision() == Decision::Holds)
+        .count();
+    assert_eq!(
+        vacuous_holds, 0,
+        "every-step rule across unreadable event must not be proved vacuously: {keeps:?}"
+    );
+}
+
+#[test]
+fn per_instance_machine_decides_identically_with_4_or_24_invariants_and_rotated_rules() {
+    fn build(extra_rules: usize, rotate: usize, unused_fields: usize) -> String {
+        let mut fields = vec![
+            "state: command_state".to_owned(),
+            "wrote: bool".to_owned(),
+            "committed: bool".to_owned(),
+            "ok: bool".to_owned(),
+            "answered: bool".to_owned(),
+        ];
+        for i in 0..extra_rules {
+            fields.push(format!("flag_{i}: bool"));
+        }
+        for i in 0..unused_fields {
+            fields.push(format!("unused_{i}: bool"));
+        }
+        let fields = fields.join(",\n  ");
+        let mut rules = Vec::with_capacity(extra_rules + 1);
+        rules.push(
+            "    rule r_ok_means_committed must when answered ∧ ok ∧ wrote then committed\n"
+                .to_owned(),
+        );
+        for i in 0..extra_rules {
+            rules.push(format!(
+                "    rule r_extra_{i:02} must when state = idle ∧ ¬ answered then ¬ flag_{i}\n"
+            ));
+        }
+        let shift = rotate % rules.len();
+        rules.rotate_left(shift);
+        let rules_body: String = rules.into_iter().collect();
+        format!(
+            "enum command_state = idle | done\n\
+             enum command_event = fail\n\
+             record command {{\n  {fields}\n}}\n\
+             record command_queue {{ commands: list[command] }}\n\
+             component node\n\
+             \x20 var queue: command_queue\n\
+             \x20 machine lifecycle over command.state on command_event initial idle otherwise stay for c ∈ queue.commands\n\
+             \x20   done on fail → stay do roll_back, finish\n\
+             {rules_body}\
+             effect roll_back writes committed\n\
+             \x20 rule r_rolled_back must then ¬ committed'\n\
+             effect finish writes answered\n\
+             \x20 rule r_finished must then answered'\n"
+        )
+    }
+
+    let summary = |text: &str| -> (usize, usize, usize) {
+        let design = Design::load(text);
+        let keeps = kept(&design);
+        let holds = keeps
+            .iter()
+            .filter(|(_, v)| v.decision() == Decision::Holds)
+            .count();
+        let breaks = keeps
+            .iter()
+            .filter(|(_, v)| v.decision() == Decision::Breaks)
+            .count();
+        let undecided = keeps
+            .iter()
+            .filter(|(_, v)| v.decision() == Decision::Undecided)
+            .count();
+        (holds, breaks, undecided)
+    };
+
+    assert_eq!(summary(&build(3, 0, 0)), (3, 1, 0), "4 invariants");
+    assert_eq!(summary(&build(23, 0, 0)), (23, 1, 0), "24 invariants");
+    assert_eq!(
+        summary(&build(23, 11, 0)),
+        (23, 1, 0),
+        "24 invariants rotated"
+    );
+    assert_eq!(
+        summary(&build(23, 11, 8)),
+        (23, 1, 0),
+        "24 invariants rotated with unused fields"
+    );
+}
+
+#[test]
+fn path_parent_inversion_with_distinct_enum_paths_decides() {
+    let text = "\
+use std.store
+enum cmd = a | b | c | d
+store.dir bin_dir { path = \"~/.local/bin\" }
+fn launcher_path(c: cmd) → path ∈ path where (
+  parent(self) = store.path_of(bin_dir) ∧ (∀ d ∈ cmd · d ≠ c ⇒ self ≠ launcher_path(d))
+)
+enum st = idle | done
+enum ev = go
+record r { s: st, changed: bool }
+effect place writes changed, bin_dir
+  rule r_done must then changed' ∧ (∀ c ∈ cmd · store.link(launcher_path(c), \"/usr/bin/app\"))
+machine m over r.s on ev initial idle terminal done otherwise refuse
+  idle on go → done do place
+";
+    let design = Design::load(text);
+    let checked = design.checked();
+    let undecided: Vec<_> = checked
+        .findings()
+        .filter(|f| f.code() == StepsCode::Undecided.declared())
+        .collect();
+    assert!(undecided.is_empty(), "expected 0 undecideds: {undecided:?}");
+    let breaks: Vec<_> = checked
+        .findings()
+        .filter(|f| f.code() == StepsCode::Breaks.declared())
+        .collect();
+    assert!(breaks.is_empty(), "expected 0 breaks: {breaks:?}");
+}
+
+#[test]
+fn step_refinement_with_count_and_alternating_quantifiers_decides() {
+    let text = "\
+use std.sets
+enum profile = work | personal
+enum mark_state = on | off
+type pct = int where self ≥ 0
+record spend { limit_minor: (int where self > 0), decimal_places: (int where self ≥ 0) }
+record cfg_item { name: text, p: profile }
+record cfg { items: (list[cfg_item] where (count x ∈ self · x.p = work) = 1) }
+record win { used: pct }
+record item { name: text, enabled: bool, windows: list[win], spend: spend? }
+record rec { item: item, mark: mark_state } where item.enabled ⇔ mark = on
+type recs = list[rec] where (∀ a, b ∈ self · a.item.name = b.item.name ⇒ a = b)
+enum st = loaded | kept
+enum ev = reload
+record state { f: st, ok: bool }
+var config: cfg
+var records: recs
+effect do_reload writes config, records
+  rule r_diff must then send(sets.set_of(records') ∖ sets.set_of(records))
+  rule r_follow must then (
+    (∀ l ∈ config'.items · ∃ r ∈ records' · r.item.name = l.name)
+    ∧ (∀ r ∈ records' · ∃ l ∈ config'.items · r.item.name = l.name)
+    ∧ (∀ r ∈ records' · ∀ o ∈ records · r.item.name = o.item.name ⇒ r.mark = o.mark)
+  )
+machine m over state.f on ev initial loaded otherwise refuse
+  loaded, kept on reload
+    | ok → loaded do do_reload
+    | else → kept
+";
+    let design = Design::load(text);
+    let checked = design.checked();
+    let bad: Vec<_> = checked
+        .findings()
+        .filter(|f| {
+            f.code() == StepsCode::Undecided.declared() || f.code() == StepsCode::Breaks.declared()
+        })
+        .collect();
+    assert!(bad.is_empty(), "expected 0 undecideds/breaks: {bad:?}");
+}
+
+#[test]
+fn per_instance_counterexample_prints_stepped_instance_and_read_members_under_1kb() {
+    let text = "\
+enum state = idle | busy | done
+enum event = go | finish
+record task {
+  key: text via unique,
+  state: state,
+  note: text,
+  retries: int,
+  active: bool
+}
+component server
+  var tasks: list[task]
+  machine m over task.state on event initial idle terminal done for t ∈ tasks
+    idle on go → busy
+    busy on finish → done
+    idle on finish → stay
+    busy on go → stay
+rule r_one_busy for server.m must then ∀ a, b ∈ tasks · a ≠ b ∧ a.state = busy ⇒ b.state ≠ busy
+";
+    let design = Design::load(text);
+    let checked = design.checked();
+    let breaks: Vec<String> = checked
+        .findings()
+        .filter(|f| f.code() == crate::codes::CompositionCode::Breaks.declared())
+        .map(|f| fair_base::Plainly(&f.message()).to_string())
+        .collect();
+    assert_eq!(breaks.len(), 1, "expected 1 composition break: {breaks:?}");
+    let shown = &breaks[0];
+    assert!(
+        shown.len() < 1024,
+        "counterexample exceeded 1 KB ({} bytes): {shown}",
+        shown.len()
+    );
+    assert!(
+        !shown.contains("server.tasks` = ["),
+        "counterexample must not dump whole collection: {shown}"
+    );
+    assert!(
+        shown.contains("task.state")
+            && shown.contains("r_one_busy.a")
+            && shown.contains("r_one_busy.b"),
+        "counterexample should name stepped instance and read members: {shown}"
+    );
+    assert!(
+        shown.contains("state.idle") && shown.contains("event.go"),
+        "counterexample should name the breaking step: {shown}"
+    );
+}
+
+#[test]
+fn top_level_rule_over_per_instance_collection_breaks_on_step() {
+    let text = "\
+enum state = pending | answered
+enum event = reply
+record cmd { id: int via unique, state: state, status: int }
+component slave_node
+  var commands: list[cmd]
+  machine slave_command over cmd.state on event initial pending terminal answered for c ∈ commands
+    pending on reply → answered
+    answered on reply → stay
+rule r_bad must then ∀ c ∈ slave_node.commands · c.state = answered ⇒ c.status ≠ c.status
+";
+    let design = Design::load(text);
+    let checked = design.checked();
+    let breaks: Vec<String> = checked
+        .findings()
+        .filter(|f| {
+            f.code() == crate::codes::CompositionCode::Breaks.declared()
+                || f.code() == StepsCode::Breaks.declared()
+        })
+        .map(|f| fair_base::Plainly(&f.message()).to_string())
+        .collect();
+    assert!(
+        !breaks.is_empty(),
+        "expected top-level rule over per-instance collection to break: {breaks:?}"
+    );
+}
+
+#[test]
+fn top_level_rule_over_two_components_per_instance_collections_is_asked_on_both() {
+    let text = "\
+enum cstate = pending | answered
+enum cevent = answer
+enum mstate = waiting | done
+enum mevent = finish
+record cmd { id: int via unique, state: cstate, status: int }
+record copy { id: int via unique, state: mstate, status: int }
+effect set_cmd_status writes status
+  rule r_cmd must then status' = 1
+effect set_copy_status writes status
+  rule r_copy must then status' = 2
+component slave_node
+  var commands: list[cmd]
+  machine slave_command over cmd.state on cevent initial pending terminal answered for c ∈ commands
+    pending on answer → answered do set_cmd_status
+    answered on answer → stay
+component master_node
+  var copies: list[copy]
+  machine master_copy over copy.state on mevent initial waiting terminal done for m ∈ copies
+    waiting on finish → done do set_copy_status
+    done on finish → stay
+rule r_match must then ∀ c ∈ slave_node.commands · ∀ m ∈ master_node.copies · c.id = m.id ∧ c.state = answered ∧ m.state = done ⇒ c.status = m.status
+";
+    let design = Design::load(text);
+    let checked = design.checked();
+    let breaks: Vec<String> = checked
+        .findings()
+        .filter(|f| {
+            f.code() == crate::codes::CompositionCode::Breaks.declared()
+                || f.code() == StepsCode::Breaks.declared()
+        })
+        .map(|f| fair_base::Plainly(&f.message()).to_string())
+        .collect();
+    assert!(
+        breaks.len() >= 2,
+        "expected rule over both collections to break on both machines' steps: {breaks:#?}"
+    );
+}
+
+/// A desk whose parcel's refinement calls `refusal_of`, a match over
+/// `forms` variants whose arms each call small helpers, while no step's
+/// call reads the parcel's form.
+fn desk(forms: usize) -> String {
+    let fields = "{ title: text?, note: text?, target: text?, tag: text?, grams: int }";
+    let variants: Vec<String> = (0..forms).map(|i| format!("  | f{i} {fields}\n")).collect();
+    let refusals: Vec<String> = (0..forms)
+        .map(|i| {
+            let last = if i % 2 == 0 {
+                "when_refused(target = none, reason.no_target)"
+            } else {
+                "when_refused(grams > 1000, reason.too_heavy)"
+            };
+            format!(
+                "  | f{i} {{ @title, @note, @target, @tag, @grams }} → first_of(\n\
+                 \x20   when_refused(label_of(title, note, target, tag) = \"\", reason.empty_label),\n\
+                 \x20   when_refused(title = none, reason.no_title),\n    {last}\n  )\n"
+            )
+        })
+        .collect();
+    let weights: Vec<String> = (0..forms)
+        .map(|i| format!("  | f{i} {{ @grams, etc }} → grams ≥ 0\n"))
+        .collect();
+    let (variants, refusals, weights) = (variants.concat(), refusals.concat(), weights.concat());
+    format!(
+        "use std.strings\n\
+         enum phase = idle | reading | filing | sending | done\n\
+         enum signal = open | read | file | send\n\
+         enum reason = no_title | no_target | empty_label | too_heavy\n\
+         enum form =\n{variants}\
+         fn part(t: text?) → text = match t | @x when x ≠ none → x | _ → \"\"\n\
+         fn when_refused(cond: bool, r: reason) → reason? = match r | @x when cond → x | _ → none\n\
+         fn first_of(a: reason?, b: reason?, c: reason?) → reason? = (\n\
+         \x20 match a | @x when x ≠ none → x | _ → (match b | @y when y ≠ none → y | _ → c)\n)\n\
+         fn label_of(title: text?, note: text?, target: text?, tag: text?) → text = strings.join(\n\
+         \x20 [part(title), part(note), part(target), part(tag), part(title), part(note)], \" \"\n)\n\
+         fn refusal_of(f: form) → reason?\n{refusals}\
+         fn form_ok(f: form) → bool\n{weights}\
+         record parcel {{ phase: phase, chosen: form, count: int, printed: text }} where (\n\
+         \x20 phase ∉ {{ idle, reading }} ⇒ form_ok(chosen) ∧ refusal_of(chosen) = none\n)\n\
+         component desk\n\
+         \x20 var p: parcel\n\
+         \x20 machine handling over p.phase on signal initial idle terminal done otherwise stay\n\
+         \x20   idle on open → reading do log_open\n\
+         \x20   reading on read → filing do bump\n\
+         \x20   filing on file → sending do bump\n\
+         \x20   sending on send → done do say_failure\n\
+         \x20 effect log_open writes p\n\
+         \x20   rule r_logged must then p.count' = p.count + 1 ∧ p.phase' = p.phase ∧ p.chosen' = p.chosen\n\
+         \x20 effect bump writes p\n\
+         \x20   rule r_bumped must then p.count' = p.count + 1 ∧ p.phase' = p.phase ∧ p.chosen' = p.chosen\n\
+         \x20 effect say_failure writes p\n\
+         \x20   rule r_said must then p.printed' = \"failed\" ∧ p.phase' = p.phase ∧ p.chosen' = p.chosen\n"
+    )
+}
+
+#[test]
+fn a_steps_questions_decide_where_its_records_refinement_calls_a_large_function_no_call_reads() {
+    let design = Design::load(&desk(16));
+    let checked = design.checked();
+    let mut undecided: Vec<_> = still_meets(&design)
+        .into_iter()
+        .filter(|decided| decided.decision() == Decision::Undecided)
+        .collect();
+    for (step, _) in steps(design.modelled()) {
+        let step = Taken::Machine(step);
+        let can_take = decided_of(&checked.ledger, &Goal::from(CanTake { step }));
+        undecided.extend(
+            can_take
+                .into_iter()
+                .filter(|decided| decided.decision() == Decision::Undecided)
+                .cloned(),
+        );
+    }
+    let words: Vec<String> = (undecided.iter())
+        .map(|decided| fair_base::Plainly(&decided.words()).to_string())
+        .collect();
+    assert!(words.is_empty(), "{words:#?}");
+}
+
+/// Every broken `CanTake` finding's plain words across `text`, verifying the
+/// design itself has no parse, name, or type errors.
+fn can_take_breaks(text: &str) -> Vec<String> {
+    let design = Design::load(text);
+    let checked = design.checked();
+    let unexpected: Vec<String> = checked
+        .findings()
+        .filter(|f| f.severity().is_error() && f.code() != StepsCode::Breaks.declared())
+        .map(|f| format!("{}: {}", f.code(), fair_base::Plainly(&f.message())))
+        .collect();
+    assert!(
+        unexpected.is_empty(),
+        "test design has unexpected errors: {unexpected:#?}"
+    );
+    let mut out = Vec::new();
+    for (step, _) in steps(design.modelled()) {
+        let want = Goal::from(CanTake {
+            step: Taken::Machine(step),
+        });
+        for decided in decided_of(&checked.ledger, &want) {
+            if decided.decision() == Decision::Breaks {
+                out.push(fair_base::Plainly(&decided.words()).to_string());
+            }
+        }
+    }
+    for answer in design
+        .modelled()
+        .declared::<fair_sema::model::declared::kind::Answer>()
+    {
+        let want = Goal::from(CanTake {
+            step: Taken::Definition(answer),
+        });
+        for decided in decided_of(&checked.ledger, &want) {
+            if decided.decision() == Decision::Breaks {
+                out.push(fair_base::Plainly(&decided.words()).to_string());
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn an_effects_unprimed_precondition_breaks_unguarded_callers_and_holds_when_guarded_or_by_invariant()
+ {
+    let text = "\
+enum stage = peeking | replicating | done
+enum signal = peek_answered | replicated | replication_failed
+pub interface Peering
+  op EscalateResponse()
+record cmd { stage: stage, remote: bool, initiator_up: bool, answered: bool }
+component node
+  var cur: cmd
+  machine lifecycle over cur.stage on signal initial peeking terminal done otherwise stay
+    peeking on peek_answered → done do finish
+    replicating on replicated
+      | remote ∧ ¬ initiator_up → done
+      | else → done do finish
+    replicating on replication_failed → done do finish
+  effect finish writes answered
+    rule r_finish_answered must then answered'
+    rule r_finish_remote must when remote then initiator_up ∧ Peering.EscalateResponse
+  rule r_peeking_up for lifecycle must when stage = peeking ∧ remote then initiator_up
+";
+    let breaks = can_take_breaks(text);
+    assert_eq!(
+        breaks.len(),
+        1,
+        "only the unguarded replication_failed step should break: {breaks:#?}"
+    );
+    assert!(
+        breaks[0].contains("replication_failed") && breaks[0].contains("finish"),
+        "{}",
+        breaks[0]
+    );
+}
+
+#[test]
+fn an_effects_implied_preconditions_through_primed_equalities_bounds_and_disjunctions() {
+    let text = "\
+enum stage = idle | busy
+enum signal = go_a | go_b | go_ok
+enum kind = file | dir | other
+record task {
+  stage: stage,
+  k: kind,
+  free: bool,
+  held: bool,
+  ok: bool,
+  n: int,
+  lim: int,
+  floor: int,
+  cap: int,
+  lo: int,
+  hi: int
+}
+machine m over task.stage on signal initial idle otherwise stay
+  idle on go_a → busy do grab, sort, span
+  busy on go_b → idle do keep, inc
+  idle on go_ok
+    | floor + 1 < cap → busy do span
+    | else → stay
+effect grab writes held
+  rule r_grab must then held' = free ∧ held'
+effect sort writes ok
+  rule r_sort must then (k = file ∧ ok') ∨ (k = dir ∧ ¬ ok')
+effect keep writes held, ok
+  rule r_keep must then (k = file ∧ held') ∨ (k ≠ file ∧ ¬ held' ∧ ok' = free)
+effect inc writes n
+  rule r_inc must then n' > n ∧ n' ≤ lim
+effect span writes lo, hi
+  rule r_span must then floor ≤ lo' ∧ lo' < hi' ∧ hi' ≤ cap
+";
+    let breaks = can_take_breaks(text);
+    assert_eq!(breaks.len(), 2, "go_a and go_b should break: {breaks:#?}");
+    assert!(
+        breaks.iter().any(|w| w.contains("go_a")
+            && w.contains("grab")
+            && w.contains("sort")
+            && w.contains("span")),
+        "{breaks:#?}"
+    );
+    assert!(
+        breaks
+            .iter()
+            .any(|w| w.contains("go_b") && w.contains("inc") && !w.contains("keep")),
+        "{breaks:#?}"
+    );
+    assert!(
+        !breaks.iter().any(|w| w.contains("go_ok")),
+        "guarded go_ok should hold: {breaks:#?}"
+    );
+}
+
+#[test]
+fn a_chained_second_call_sees_the_state_left_by_the_first_call() {
+    let text = "\
+enum stage = idle | done
+enum signal = go_bad | go_ok
+record task { stage: stage, n: int }
+machine m over task.stage on signal initial idle terminal done otherwise stay
+  idle on go_bad
+    | n < 2 → done do bump, bump
+    | else → stay
+  idle on go_ok
+    | n < 1 → done do bump, bump
+    | else → stay
+effect bump writes n
+  rule r_bumped must then n' = n + 1
+  rule r_room must then n < 2
+";
+    let breaks = can_take_breaks(text);
+    assert_eq!(breaks.len(), 1, "only go_bad should break: {breaks:#?}");
+    assert!(
+        breaks[0].contains("go_bad") && breaks[0].contains("bump"),
+        "{}",
+        breaks[0]
+    );
+}
+
+#[test]
+fn a_rule_named_calls_precondition_is_enforced_under_its_guard() {
+    let text = "\
+enum stage = idle | busy
+enum signal = go_bad | go_ok
+record task { stage: stage, flag: bool, ready: bool, done_flag: bool }
+component node
+  var cur: task
+  machine m over cur.stage on signal initial idle otherwise stay
+    idle on go_bad → busy do outer
+    idle on go_ok
+      | ¬ cur.flag ∨ cur.ready → busy do outer
+      | else → stay
+  effect outer writes cur.done_flag
+    rule r_outer must when cur.flag then inner
+  effect inner writes cur.done_flag
+    rule r_inner must then cur.ready ∧ cur.done_flag'
+";
+    let breaks = can_take_breaks(text);
+    assert_eq!(breaks.len(), 1, "only go_bad should break: {breaks:#?}");
+    assert!(
+        breaks[0].contains("go_bad") && breaks[0].contains("outer"),
+        "{}",
+        breaks[0]
+    );
+}
+
+#[test]
+fn a_later_gated_call_reading_a_target_written_field_does_not_false_positive() {
+    let text = "\
+use std.store
+enum stage = idle | busy
+enum signal = go
+store.file fa { path = \"a.txt\", holds = text }
+record task { stage: stage, flag: bool }
+machine m over task.stage on signal initial idle otherwise stay
+  idle on go → busy do e_no, e_maybe
+effect e_no writes fa, flag
+  rule r_no must then ¬ store.write(fa)
+effect e_maybe writes fa
+  rule r_maybe must when flag then store.write(fa)
+";
+    let breaks = can_take_breaks(text);
+    assert!(
+        breaks.is_empty(),
+        "e_no writes flag so flag' = false satisfies ¬store.write(fa): {breaks:#?}"
+    );
+}
+
+#[test]
+fn a_writing_op_definition_enforces_its_called_effects_preconditions() {
+    let text = "\
+record ticket { fee: int, ready: bool }
+interface Desk
+  op Take(ticket) writes input.fee
+effect bump_ready(t: ticket) writes t.fee
+  rule r_bump must then t.ready ∧ t'.fee = t.fee + 1
+record tidy { n: int }
+  provides Desk
+    op Take writes input.fee do bump_ready(input)
+";
+    let breaks = can_take_breaks(text);
+    assert_eq!(
+        breaks.len(),
+        1,
+        "writing op definition calling unguarded bump_ready should break: {breaks:#?}"
+    );
+    assert!(breaks[0].contains("bump_ready"), "{}", breaks[0]);
+}
+
+const COUNT_OVER_RECORDS_FIXTURE: &str = "\
+enum role = searching | mastering
+enum cmd_state = ready | processing | done
+enum ev = take_ok | take_bad | push_ok | evict_push | push_bad
+
+record peer {
+  id: text,
+  name: text,
+  host: text,
+  port: (int where self > 0),
+  priority: (int where self ≥ 0),
+  commits: (int where self ≥ 0),
+  subscribed: bool,
+  logged_in: bool,
+  approved: bool,
+  mastering: bool
+}
+
+record cmd {
+  state: cmd_state,
+  priority: (int where self ∈ 0 .. 1000),
+  throttled: bool,
+  wrote: bool,
+  ok: bool
+}
+
+record node_state {
+  role: role,
+  peers: list[peer],
+  uncommitted: bool
+}
+
+record cmd_queue {
+  commands: list[cmd]
+} where (count c ∈ commands · c.throttled) ≤ 100
+
+component node
+  var here: node_state
+  var queue: cmd_queue
+  var cur: cmd
+
+  fn majority_subscribed → bool = 2 × (count p ∈ here.peers · p.subscribed) ≥ length(here.peers)
+
+  effect process_write writes cur.wrote, here.uncommitted
+    rule r_proc must then here.uncommitted' = cur.wrote'
+
+  effect push_unthrottled writes queue
+    rule r_push_ok must then ¬ cur.throttled ⇒ queue' = cmd_queue { commands = queue.commands ++ [cur] }
+
+  effect evict_and_push writes queue
+    rule r_evict must then (
+      length(queue.commands) ≥ 1 ∧ queue.commands[0].throttled
+      ⇒ queue' = cmd_queue { commands = drop(queue.commands, 1) ++ [cur] }
+    )
+
+  effect push_unguarded writes queue
+    rule r_push_bad must then queue' = cmd_queue { commands = queue.commands ++ [cur] }
+
+  machine lifecycle over cur.state on ev initial ready terminal done otherwise stay
+    ready on take_ok
+      | here.role ≠ role.mastering → stay
+      | ¬ majority_subscribed → stay
+      | else → processing do process_write
+    ready on take_bad → processing
+    ready on push_ok
+      | ¬ cur.throttled → stay do push_unthrottled
+      | else → stay
+    ready on evict_push
+      | length(queue.commands) ≥ 1 ∧ queue.commands[0].throttled → stay do evict_and_push
+      | else → stay
+    ready on push_bad
+      | cur.throttled → stay do push_unguarded
+      | else → stay
+    processing on push_ok → done
+
+  rule r_write_needs_majority for lifecycle must when cur.state = cmd_state.processing then majority_subscribed
+";
+
+#[test]
+fn count_over_record_list_proves_majority_and_queue_cap_and_confirms_breaks() {
+    let design = Design::load(COUNT_OVER_RECORDS_FIXTURE);
+    // Guarded majority step holds; unguarded take_bad breaks with a confirmed counterexample.
+    let kept_rows = kept(&design);
+    assert!(
+        kept_rows
+            .iter()
+            .all(|(_, d)| d.decision() != Decision::Undecided),
+        "expected no undecided kept rules: {kept_rows:#?}"
+    );
+    let kept_breaks: Vec<_> = kept_rows
+        .iter()
+        .filter(|(_, d)| d.decision() == Decision::Breaks)
+        .collect();
+    assert_eq!(
+        kept_breaks.len(),
+        1,
+        "only take_bad should break: {kept_breaks:#?}"
+    );
+
+    // Unthrottled push and head-throttled eviction hold; unguarded throttled push breaks cleanly.
+    let meets_rows = all_still_meets(&design);
+    assert!(
+        !meets_rows.is_empty(),
+        "expected StillMeets goals for queue"
+    );
+    assert!(
+        meets_rows
+            .iter()
+            .all(|d| d.decision() != Decision::Undecided),
+        "expected no undecided StillMeets goals: {meets_rows:#?}"
+    );
+    let meets_breaks: Vec<_> = meets_rows
+        .iter()
+        .filter(|d| d.decision() == Decision::Breaks)
+        .collect();
+    assert_eq!(
+        meets_breaks.len(),
+        1,
+        "only push_bad should break cmd_queue cap: {meets_breaks:#?}"
+    );
+}
+
+/// Every `StillMeets` verdict across all steps of `design`, including record-level
+/// `where` refinements whose diagnostic node points to the record declaration.
+fn all_still_meets(design: &Design) -> Vec<Decided<'_>> {
+    let checked = design.checked();
+    let mut found = Vec::new();
+    for (step, _) in steps(design.modelled()) {
+        for refinement in step.refinements() {
+            let want = Goal::from(fair_prove::StillMeets { refinement });
+            for decided in decided_of(&checked.ledger, &want) {
+                found.push(decided.clone());
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn broken_pure_functions_and_bad_arguments_never_falsely_prove_caller_steps() {
+    // 1. A broken pure function (`fn bad_pos → Pos = -1`) must NOT prove a step writing `Pos`.
+    let broken_fn = "\
+type Pos = int where self > 0
+enum stage = idle | busy
+enum ev = go
+fn bad_pos → Pos = -1
+record box { stage: stage, n: Pos }
+effect set_bad writes n
+  rule r_set must then n' = bad_pos
+machine m over box.stage on ev initial idle otherwise stay
+  idle on go → busy do set_bad
+";
+    let design = Design::load(broken_fn);
+    let meets_rows = all_still_meets(&design);
+    assert!(
+        meets_rows.iter().any(|d| d.decision() == Decision::Breaks),
+        "broken pure function must not falsely prove StillMeets: {meets_rows:#?}"
+    );
+
+    // 2. Passing an invalid argument (`-1`) to a verified pure function (`id_pos(x: Pos) → Pos = x`)
+    // must NOT falsely prove `n': Pos` because parameter refinements guard the return assumption.
+    let bad_arg = "\
+type Pos = int where self > 0
+enum stage = idle | busy
+enum ev = go
+fn id_pos(x: Pos) → Pos = x
+record box { stage: stage, n: Pos }
+effect set_bad_arg writes n
+  rule r_set must then n' = id_pos(-1)
+machine m over box.stage on ev initial idle otherwise stay
+  idle on go → busy do set_bad_arg
+";
+    let design = Design::load(bad_arg);
+    let meets_rows = all_still_meets(&design);
+    assert!(
+        meets_rows.iter().any(|d| d.decision() == Decision::Breaks),
+        "verified pure function called with invalid argument must break StillMeets: {meets_rows:#?}"
+    );
+}
+
+#[test]
+fn transitive_broken_callees_consts_defaults_and_recursive_wrappers_never_prove_still_meets() {
+    let cases = [
+        (
+            "wrapper over broken callee",
+            "\
+type Pos = int where self > 0
+enum stage = idle | busy
+enum ev = go
+fn bad → Pos = -1
+fn wrap → Pos = bad
+record box { stage: stage, n: Pos }
+effect set_wrap writes n
+  rule r_set must then n' = wrap
+machine m over box.stage on ev initial idle otherwise stay
+  idle on go → busy do set_wrap
+",
+        ),
+        (
+            "wrapper over broken const",
+            "\
+type Pos = int where self > 0
+enum stage = idle | busy
+enum ev = go
+const bad_c: Pos = -1
+fn wrap → Pos = bad_c
+record box { stage: stage, n: Pos }
+effect set_wrap writes n
+  rule r_set must then n' = wrap
+machine m over box.stage on ev initial idle otherwise stay
+  idle on go → busy do set_wrap
+",
+        ),
+        (
+            "wrapper over broken field default",
+            "\
+type Pos = int where self > 0
+enum stage = idle | busy
+enum ev = go
+record inner { x: Pos = -1 }
+fn wrap → inner = inner {}
+record box { stage: stage, w: inner }
+effect set_wrap writes w
+  rule r_set must then w' = wrap
+machine m over box.stage on ev initial idle otherwise stay
+  idle on go → busy do set_wrap
+",
+        ),
+        (
+            "wrapper over broken recursive callee",
+            "\
+type Pos = int where self > 0
+enum stage = idle | busy
+enum ev = go
+fn bad_rec(k: int) → Pos = (match k ≤ 0 | true → -1 | false → bad_rec(k - 1))
+fn wrap(k: int) → Pos = bad_rec(k)
+record box { stage: stage, n: Pos }
+effect set_wrap writes n
+  rule r_set must then n' = wrap(0)
+machine m over box.stage on ev initial idle otherwise stay
+  idle on go → busy do set_wrap
+",
+        ),
+    ];
+    for (label, text) in cases {
+        let design = Design::load(text);
+        let meets_rows = all_still_meets(&design);
+        assert!(
+            meets_rows.iter().any(|d| d.decision() == Decision::Breaks),
+            "{label} must break StillMeets, got: {meets_rows:#?}"
+        );
+    }
+}
+
+#[test]
+fn verified_return_does_not_assume_unchecked_via_unique() {
+    let text = "\
+enum stage = idle | busy
+enum ev = go
+record item { id: int via unique, v: int }
+fn dup → list[item] = [item { id = 1, v = 10 }, item { id = 1, v = 20 }]
+component c
+  var st: stage
+  var items: list[item]
+  effect go_e writes items
+    rule r_go must then items' = dup
+  machine m over st on ev initial idle otherwise stay
+    idle on go → busy do go_e
+  rule r_impossible for m must when st = stage.busy then length(items) = 0
+";
+    let design = Design::load(text);
+    let kept_rows = kept(&design);
+    assert!(
+        kept_rows
+            .iter()
+            .any(|(_, d)| d.decision() == Decision::Breaks),
+        "duplicate via-unique list must not become inconsistent and prove impossible rule: {kept_rows:#?}"
+    );
+}
+
+#[test]
+fn count_predicate_reading_written_variable_breaks_still_meets_for_list_and_set() {
+    let list_text = "\
+enum stage = idle | busy
+enum ev = go
+record state { xs: list[int], limit: int } where (count p ∈ xs · p > limit) ≤ 0
+component c
+  var st: stage
+  var box: state
+  effect lower_limit writes box.limit
+    rule r_lower must then box.limit' = box.limit - 1
+  machine m over st on ev initial idle otherwise stay
+    idle on go → busy do lower_limit
+";
+    let list_design = Design::load(list_text);
+    let list_meets = all_still_meets(&list_design);
+    assert!(
+        list_meets.iter().any(|d| d.decision() == Decision::Breaks),
+        "list count predicate reading written limit must break StillMeets: {list_meets:#?}"
+    );
+
+    let set_text = "\
+enum stage = idle | busy
+enum ev = go
+record state { ys: set[int], limit: int } where (count p ∈ ys · p > limit) ≤ 0
+component c
+  var st: stage
+  var box: state
+  effect lower_limit writes box.limit
+    rule r_lower must then box.limit' = box.limit - 1
+  machine m over st on ev initial idle otherwise stay
+    idle on go → busy do lower_limit
+";
+    let set_design = Design::load(set_text);
+    let set_meets = all_still_meets(&set_design);
+    assert!(
+        set_meets.iter().any(|d| d.decision() == Decision::Breaks),
+        "set count predicate reading written limit must break StillMeets: {set_meets:#?}"
+    );
+}

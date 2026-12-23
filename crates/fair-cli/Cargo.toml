@@ -1,0 +1,24 @@
+[package]
+name = "fair-cli"
+description = "Standalone command-line tool for the compact .fair design language: format, check, verify state machines and traces, and inspect designs"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "fair"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true, features = ["derive"] }
+fair-base = { path = "../foundation/fair-base" }
+fair-form = { path = "../foundation/fair-form" }
+fair-lang = { path = "../language/fair-lang" }
+fair-model = { path = "../fair-model" }
+fair-os = { path = "../foundation/fair-os" }
+serde = { workspace = true, features = ["derive"] }
+
+[lints]
+workspace = true

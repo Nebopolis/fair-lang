@@ -1,0 +1,10 @@
+warning[machines.dead_end] a/x.fair:8 m: `ready` is no terminal state, and no transition leaves it
+error[names.no_row] a/x.fair:2 item: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 wanted: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 items: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 store: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 follow: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 r_items_wanted: has no row in meta/ids.tsv; fmt mints one

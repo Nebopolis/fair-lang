@@ -1,0 +1,7 @@
+error[names.no_row] a/x.fair:3 git: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 toplevel: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 root: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 key: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 other: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 g_toplevel: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 g_other: has no row in meta/ids.tsv; fmt mints one

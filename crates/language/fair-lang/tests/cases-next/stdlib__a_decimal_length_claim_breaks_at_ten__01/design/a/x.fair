@@ -1,0 +1,4 @@
+# fair
+use std.strings { decimal }
+fn shown(n: int) → text = decimal(n)
+  rule r_short must then 0 ≤ n ∧ n ≤ 10 ⇒ length(result) ≤ 1

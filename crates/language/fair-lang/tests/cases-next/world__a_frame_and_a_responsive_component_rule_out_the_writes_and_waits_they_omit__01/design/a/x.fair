@@ -1,0 +1,24 @@
+# fair
+use std.store
+use std.clock
+enum s = shown
+enum e = key
+record r { s: s, saved: bool }
+store.file layout { path = "~/layout.json", holds = r }
+store.file other { path = "~/other.json", holds = r }
+interface Rows
+  op List(text) → int
+effect save writes layout, saved
+  rule r_saved must then store.write(layout) ∧ saved'
+effect save_other writes other
+  rule r_other must then store.write(other)
+effect leak(v: r) writes v.saved
+  rule r_leak must then store.write(other)
+component screen
+  via store.frame { writes = { layout } }
+  via clock.responsive
+  var view: r
+  machine m over r.s on e initial shown
+    shown on key → stay do save, save_other, Rows.List
+flow screen → server { Rows.List }
+component server

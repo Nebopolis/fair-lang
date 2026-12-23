@@ -1,0 +1,69 @@
+# fair
+use std.observed
+enum ev = go | judged | troubled
+enum st = idle | busy | sorted | closed
+enum reason = no_title | empty_body | too_big
+record source { file: path?, inline: text? }
+fn text_at(p: path) → text?
+  via observed.observed { by = filesystem }
+fn body_of(s: source) → text = (
+  match s.file
+  | none → (match s.inline | none → "" | @t → t)
+  | @p → (match text_at(p) | none → "" | @t → t)
+)
+enum form =
+  | note { title: text?, from: source }
+  | pick { id: int, from: source }
+fn wanted_id(f: form) → int? = match f | pick { @id, etc } → id | else → none
+fn when_refused(cond: bool, r: reason) → reason? = match cond | true → r | false → none
+fn refusal_of(f: form) → reason? = (
+  match f
+  | note { @title, @from } → (
+    match when_refused(title = none, reason.no_title)
+    | none → when_refused(body_of(from) = "", reason.empty_body)
+    | @r → r
+  )
+  | pick { @from, etc } → when_refused(length(body_of(from)) > 100, reason.too_big)
+)
+record slip { code: int }
+enum trouble = noted { slip: slip }
+record ref { id: int }
+record item { id: int, name: text }
+interface Shelf
+  op Get(ref) → item | refused { slip: slip }
+record ticket { st: st, chosen: form, trouble: trouble?, kept: item?, refusal: reason? }
+interface Desk
+  op Take(ticket) writes input.trouble, input.kept, input.refusal
+rule r_settles must when Desk.Take then (
+  (input'.trouble = none ∧ send(ev.judged)) ∨ (input'.trouble ≠ none ∧ send(ev.troubled))
+)
+rule r_fetches must when Desk.Take then (wanted_id(input.chosen) ≠ none ⇒ Shelf.Get)
+rule r_judged must when Desk.Take then input'.refusal = refusal_of(input.chosen)
+effect fetch(i: ticket) writes i.trouble, i.kept
+  rule f_by_id must when wanted_id(i.chosen) is @id ∈ int then (
+    match Shelf.Get(ref { id = id }).answer
+    | @v ∈ item → i.kept' = v ∧ i.trouble' = none
+    | refused { @slip } → i.trouble' = noted { slip = slip }
+  )
+  rule f_none must when wanted_id(i.chosen) = none then i.trouble' = none ∧ i.kept' = none
+effect judge(i: ticket) writes i.refusal
+  rule j_refusal must then i.refusal' = refusal_of(i.chosen)
+  rule j_judged must when i.trouble = none then send(ev.judged)
+  rule j_troubled must when i.trouble ≠ none then send(ev.troubled)
+record desk { n: int }
+  provides Desk
+    op Take writes input.trouble, input.kept, input.refusal do fetch(input), judge(input)
+component outside
+  via observed.outside
+component post
+  var g: Desk
+  var t: ticket
+  machine m over t.st on ev initial idle terminal closed otherwise stay
+    idle on go → busy do g.Take(t)
+    busy on judged when t.refusal = none → sorted
+    busy on judged when t.refusal ≠ none → closed
+    busy on troubled → closed
+    sorted on go → closed
+flow outside → post { go }
+flow post → post { judged, troubled }
+flow post → outside { Shelf.Get }

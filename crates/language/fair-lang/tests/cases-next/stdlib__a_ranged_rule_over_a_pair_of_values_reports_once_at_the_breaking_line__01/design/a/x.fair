@@ -1,0 +1,7 @@
+# fair
+use std.view { view }
+record task { n: int }
+deliver.page readme { path = "../README.md", covers = { task } }
+view left { of = task, at = page { doc = readme }, shows = [n], by = { n }, page = 10 }
+view right { of = task, at = page { doc = readme }, shows = [n], by = { n }, page = 20 }
+rule r_distinct_shows must then ∀ x, y ∈ view · x = y ∨ x.shows ≠ y.shows

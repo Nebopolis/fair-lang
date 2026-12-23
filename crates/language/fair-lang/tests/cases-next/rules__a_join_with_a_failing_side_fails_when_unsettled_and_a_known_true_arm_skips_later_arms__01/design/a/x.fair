@@ -1,0 +1,10 @@
+# fair
+const zero: int = 0
+rule r_left_fail_unsettled must then (6 / zero > 0) ∧ true
+rule r_right_fail_unsettled must then true ∧ (6 / zero > 0)
+rule r_or_fail_unsettled must then (6 / zero > 0) ∨ false
+rule r_left_fail_right_settles must then (6 / zero > 0) ∨ true
+rule r_left_settles_right_fail must then false ∧ (6 / zero > 0)
+fn pick(x: int) → ratio = match x | 1 → 10 | _ → 6 / zero
+rule r_first_arm must then pick(1) = 10
+rule r_second_arm must then pick(2) = 10

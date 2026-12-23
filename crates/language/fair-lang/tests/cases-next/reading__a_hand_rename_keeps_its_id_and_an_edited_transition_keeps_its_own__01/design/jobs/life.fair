@@ -1,0 +1,7 @@
+# fair
+const retry_most: int = 3
+fn can_start = first_cause = none
+machine life over job.state on job_event initial queued terminal running
+  queued on pass
+    | can_start → running
+    | else → stay

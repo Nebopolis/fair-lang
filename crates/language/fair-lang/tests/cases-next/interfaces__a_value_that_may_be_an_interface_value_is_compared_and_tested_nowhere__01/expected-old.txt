@@ -1,0 +1,9 @@
+error[types.interface] a/x.fair:8 two values of `Sized?`, which may be a value of an interface, are compared, and a value of an interface has no equality: compare what an op of it answers
+error[types.interface] a/x.fair:9 a set's member or a map's key is compared, and a `Sized` may be a value of an interface, which has no equality: use a list, or a map's value
+error[types.interface] a/x.fair:11 a test for `shelf` tells what provides a value of an interface, and no test tells that: read the value by its ops
+error[names.no_row] a/x.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:8 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:9 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:10 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:13 the node has no row in the ids table, so fmt mints it one

@@ -1,0 +1,35 @@
+# fair
+use std.clock
+use std.observed
+const most: duration = 3s
+enum cst = idle | asking | done
+enum cev = start | reply | settled via clock.timer { after = 1s }
+enum sst = ready | resting
+enum sev = request | tick
+record cli { state: cst }
+record srv { state: sst }
+interface Store
+  op Read(int) → int
+interface Client
+  op Ping(int) → int
+component store
+  var s: srv
+  machine sm over srv.state on sev initial ready
+    ready, resting on request, Store.Read → stay do send(reply), Client.Ping(1)
+    ready on tick → resting
+    resting on tick → ready
+component client
+  var c: cli
+  machine cm over cli.state on cev initial idle terminal done
+    idle on start → asking do send(request)
+    asking on reply → done
+    asking on start, settled → stay
+    idle on reply, settled → stay
+    idle, asking on Client.Ping → stay do Store.Read(input)
+    rule r_replied_in_time must when start then ◇≤ most · state = done
+component user
+  via observed.outside
+flow user → client { start }
+flow user → store { tick }
+flow client → store { request, Store.Read }
+flow store → client { reply, Client.Ping }

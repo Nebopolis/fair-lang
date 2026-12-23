@@ -1,0 +1,29 @@
+# fair
+enum st = idle | ready | busy
+enum ev = go
+enum cst = waiting | done
+enum cev = poke
+record srv { state: st }
+record cli { state: cst }
+record ping { n: int }
+record pong { ok: bool }
+interface Server
+  op Ping(ping) → pong
+component server
+  var s: srv
+  machine sm over srv.state on ev initial idle
+    idle on go → ready
+    ready, busy on go → stay
+    ready on Server.Ping → busy
+component client
+  var c: cli
+  var s: srv
+machine cm of client over c.state on cev initial waiting terminal done
+  waiting on poke when s.state = ready → done do Server.Ping
+rule r_done_not_busy for cm must then state = done ⇒ s.state ≠ busy
+component user
+  via observed.outside
+flow user → server { go }
+flow user → client { poke }
+flow client → server { Server.Ping }
+use std.observed

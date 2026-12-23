@@ -1,0 +1,12 @@
+# fair
+use std.view
+record row { name: text, n: int }
+fn `count`(r: row) → int
+const xs: list[int] = [1, 2]
+const a: text? = first(xs)
+const b: int? = first(xs)
+view.view v { of = row, at = event { kind = row }, shows = [name, `count`, nope] }
+record shown { name: text }
+const line: template[shown] = "row {name}"
+fn good(r: row) → text = line { name = r.name }
+fn bad(r: row) → text = line(_ { name = r.name })

@@ -1,0 +1,46 @@
+# fair
+use std.git
+fn keyed(root: (path? where self = none ∨ under("/w/x", self))) → int = 0
+fn key_of_dir → int = keyed(git.worktree_root("/w/x"))
+fn key_of_parent → int = keyed(git.worktree_root("/w"))
+enum land_state = ready | updating | landed | refused
+enum land_event = land | land_both | updated
+record landing {
+  state: land_state,
+  built_on: git.object_id,
+  made: git.object_id,
+  code_on: git.object_id,
+  code_made: git.object_id
+}
+var design_main: git.ref
+var code_main: git.ref
+machine lands over landing.state on land_event initial ready terminal landed, refused
+  ready on land
+    | design_main.at = built_on → updating do git.update_ref(design_main, made, built_on)
+    | else → refused
+  updating on updated
+    | design_main.at = made → landed
+    | else → refused
+  ready on land_both → landed do git.update_refs(
+    design_main,
+    made,
+    built_on,
+    code_main,
+    code_made,
+    code_on
+  )
+rule r_landed_at_made for lands must when state = landed then design_main.at = made
+rule r_both_or_neither for lands must when land_both then (
+  design_main.at' ≠ design_main.at ⇒ code_main.at' = code_made
+)
+fn first_cause(ts: list[git.trailer]) → text?
+  | [] → none
+  | [@t, ...@rest] when t.key = "Fair-Cause" → t.value
+  | [_, ...@rest] → first_cause(rest)
+fn cause_of(body: list[text]) → text? = first_cause(git.body_trailers(body))
+  rule r_coauthor_below must then body = ["Fair-Cause: e1", "Co-authored-by: x"] ⇒ result = none
+  rule r_spacing_free must then body = ["Fair-Cause :e1"] ⇒ result = "e1"
+  rule r_prose_last must then body = ["Fair-Cause: e1", "a note"] ⇒ result = none
+  rule r_cause_last must then (
+    result ≠ "e1" ∨ (∃ p ∈ drop(body, length(body) - 1) · "Fair-Cause: e1" ∈ split_lines(p))
+  )

@@ -1,0 +1,3 @@
+error[steps.breaks] a/x.fair:6 r_no_tag: `kind` breaks it for x = "v2", where it gives 2
+error[names.no_row] a/x.fair:3 tag: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 kind: has no row in meta/ids.tsv; fmt mints one

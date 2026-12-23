@@ -1,0 +1,1910 @@
+//! What the solver's domain answers of the run and the design: fresh
+//! values for what the interpreter's entities stand for, givens with their source,
+//! reads the design leaves open, calls inlined or read by contract, and
+//! binders and laws, each body in a scope of its own.
+
+use std::rc::Rc;
+
+use fair_interp::interp::handles::{CallAt, Calling, Entity, Given, ReadOpen};
+use fair_interp::interp::theory::{Theory, World};
+use fair_solve::{
+    AnySort, BoolS, Collection, Engine, FnSym, IntS, SeqS, SetS, Sort as SolverSort, Sorted,
+    Stated, Sx, Term, Unfolds,
+};
+
+use super::natives::{Callee, Func, Function, Native};
+use super::{Fault, Lowered, NoTerm, Pass, Scope, SolverKey, Solving, Sort, Source, Truth, Value};
+
+/// What a binder ranges over: members written out one by one, the members
+/// of a set, or the places of a list, which a count counts.
+#[derive(Clone, Debug)]
+pub(crate) enum Ranging<'m, 's> {
+    /// Each member, written out.
+    Items(Vec<Lowered<'m, 's>>),
+    /// The members of a set, each of the sort `of`.
+    Members { set: Sx<'s, SetS>, of: Sort<'m, 's> },
+    /// The members of a list, each of the sort `of`, counted by place.
+    Places {
+        list: Sx<'s, SeqS>,
+        of: Sort<'m, 's>,
+    },
+}
+
+/// What a law's body gives: its truth, and its triggers.
+type Laid<'m, 's> = (Truth<'m, 's>, Vec<Vec<Value<'m, 's>>>);
+
+/// What a binder ranges over, or why it has no meaning.
+pub(crate) type Ranges<'m, 's> = Result<Ranging<'m, 's>, NoTerm<'m>>;
+
+/// A binder's members as one set the solver binds a variable over.
+struct Ranged<'m, 's> {
+    /// The members, or the places of `list` where a count counts them.
+    set: Sx<'s, SetS>,
+    /// The sort of a member.
+    of: Sort<'m, 's>,
+    /// The list the members are of, where they are of one.
+    list: Option<Sx<'s, SeqS>>,
+    /// Whether `set` holds the places of `list`, so a member is the
+    /// element at its place.
+    by_place: bool,
+}
+
+/// What a binder body says of one member, which its filter takes: the
+/// filter, or none where every member counts, and the value it gives.
+type Taken<'m, 's> = (Option<Truth<'m, 's>>, Value<'m, 's>);
+
+/// What a filtered list's image reads at a place of its source, each a
+/// function of the members around and the place, so the body is read once
+/// at a place however many laws read it there.
+struct Picks<'m, 's> {
+    /// Whether the filter takes the element at the place.
+    taken: FnSym<'s>,
+    /// What the body gives of the element at the place.
+    gives: FnSym<'s>,
+    /// The members around the image, which each function reads first.
+    around: Vec<Term<'s>>,
+    /// The sort of what the body gives.
+    element: Sort<'m, 's>,
+}
+
+/// Accumulator for guarded tuple expansion over a finite superset.
+struct GuardedTuples<'m, 's> {
+    bound: Vec<Value<'m, 's>>,
+    guards: Vec<Sx<'s, BoolS>>,
+    out: Vec<Sx<'s, BoolS>>,
+}
+
+/// What a binder's finite superset lookup is bounded to.
+const MAX_SUPERSET: usize = 16;
+
+impl<'m, 's> Solving<'m, '_, 's> {
+    /// That `body` holds of every member of `set`, built once with the
+    /// member bound, in a scope of its own: what the body was given holds of
+    /// every member too, and is given around. A body whose scope lost a
+    /// given has no meaning, since without it the binder says more than the
+    /// design.
+    pub(super) fn binding(
+        &mut self,
+        set: Sx<'s, SetS>,
+        of: SolverSort<'s>,
+        body: impl FnOnce(&mut Self, Term<'s>) -> Truth<'m, 's>,
+    ) -> Truth<'m, 's> {
+        let ([core_given, nested_given, holds], ()) =
+            Engine::<SolverKey>::every_each(self, set, |w, member| {
+                w.bodies.push(Scope::default());
+                w.members.push((member, of));
+                let holds = body(w, member);
+                w.members.pop();
+                let inner = w.bodies.pop().unwrap_or_default();
+                let holds = holds?;
+                let (core, nested) = inner.premises(w.scope())?;
+                let core_given = w.engine.and(&core);
+                let nested_given = w.engine.and(&nested);
+                Ok::<_, NoTerm<'m>>(([core_given, nested_given, holds], ()))
+            })?;
+        if self.engine.const_truth(core_given) != Some(true) {
+            self.give(Source::Built, Ok(core_given));
+        }
+        if self.engine.const_truth(nested_given) != Some(true) {
+            self.give(Source::NestedBuilt, Ok(nested_given));
+        }
+        Ok(holds)
+    }
+
+    /// The places of `list`: the ints from 0 to its length less one.
+    pub(super) fn places(&mut self, list: Sx<'s, SeqS>) -> Result<Sx<'s, SetS>, NoTerm<'m>> {
+        let length = self.engine.length(list);
+        let (first, back) = (self.engine.int(0), self.engine.int(-1));
+        let end = self.engine.add(length, back)?;
+        Ok(self.engine.range(first, end))
+    }
+
+    /// What `over` ranges over as one set, none where it writes no member.
+    fn ranged(
+        &mut self,
+        over: Ranging<'m, 's>,
+        by_place: bool,
+    ) -> Result<Option<Ranged<'m, 's>>, NoTerm<'m>> {
+        Ok(Some(match over {
+            Ranging::Items(items) => {
+                let Some(first) = items.first() else {
+                    return Ok(None);
+                };
+                let of = Rc::clone(first.sort());
+                let member = of.solver(self.engine)?;
+                let sets = self.engine.set_sort(member);
+                let terms: Vec<Term<'s>> = items.iter().map(Lowered::term).collect();
+                let set = self.engine.set_of(sets, &terms)?;
+                Ranged {
+                    set,
+                    of,
+                    list: None,
+                    by_place: false,
+                }
+            }
+            Ranging::Members { set, of } => Ranged {
+                set,
+                of,
+                list: None,
+                by_place: false,
+            },
+            Ranging::Places { list, of } => {
+                let set = if by_place {
+                    self.places(list)?
+                } else {
+                    self.engine.members(list)
+                };
+                Ranged {
+                    set,
+                    of,
+                    list: Some(list),
+                    by_place,
+                }
+            }
+        }))
+    }
+
+    /// The value a member of `ranged` stands for: the member, or the element
+    /// of its list at the member where it is a place.
+    fn member_value(&mut self, ranged: &Ranged<'m, 's>, member: Term<'s>) -> Value<'m, 's> {
+        let Some(list) = ranged.list.filter(|_| ranged.by_place) else {
+            return Ok(Lowered::of(member, &ranged.of));
+        };
+        let place: Sx<'s, IntS> = member.narrow()?;
+        Ok(Lowered::of(self.engine.at(list, place), &ranged.of))
+    }
+
+    /// That `per` holds of every member of `ranged`.
+    fn each_member(
+        &mut self,
+        ranged: &Ranged<'m, 's>,
+        per: impl FnOnce(&mut Self, &Value<'m, 's>) -> Truth<'m, 's>,
+    ) -> Truth<'m, 's> {
+        let of = self.bound_sort(ranged)?;
+        self.binding(ranged.set, of, |w, member| {
+            let member = w.member_value(ranged, member);
+            per(w, &member)
+        })
+    }
+
+    /// The solver's sort of the variable a binder over `ranged` binds.
+    fn bound_sort(&mut self, ranged: &Ranged<'m, 's>) -> Result<SolverSort<'s>, NoTerm<'m>> {
+        if ranged.by_place {
+            return Ok(SolverSort::INT);
+        }
+        ranged.of.solver(self.engine)
+    }
+
+    /// That `per` holds of some member of `ranged`.
+    fn some_member(
+        &mut self,
+        ranged: &Ranged<'m, 's>,
+        per: impl FnOnce(&mut Self, &Value<'m, 's>) -> Truth<'m, 's>,
+    ) -> Truth<'m, 's> {
+        let never = self.each_member(ranged, |w, member| {
+            let holds = per(w, member);
+            w.not(holds)
+        })?;
+        Ok(self.engine.not(never))
+    }
+
+    /// That a member is taken: its filter, or true where there is none.
+    fn taken(&mut self, filter: Option<Truth<'m, 's>>) -> Truth<'m, 's> {
+        filter.unwrap_or_else(|| Ok(self.engine.truth(true)))
+    }
+
+    /// What `body` holds of each tuple of `vars` members written out.
+    ///
+    /// # Errors
+    /// The body of a tuple has no truth: the first such, and no tuple
+    /// after it is read.
+    fn tuples(
+        &mut self,
+        items: &[Lowered<'m, 's>],
+        vars: usize,
+        bound: &mut Vec<Value<'m, 's>>,
+        body: &mut dyn FnMut(&mut Self, &[Value<'m, 's>]) -> Truth<'m, 's>,
+        out: &mut Vec<Sx<'s, BoolS>>,
+    ) -> Result<(), NoTerm<'m>> {
+        if vars == 0 {
+            out.push(body(self, bound)?);
+            return Ok(());
+        }
+        for item in items {
+            bound.push(Ok(item.clone()));
+            let read = self.tuples(items, vars - 1, bound, body, out);
+            bound.pop();
+            read?;
+        }
+        Ok(())
+    }
+
+    /// What `body` holds of each tuple of `vars` candidate members of `set`,
+    /// each tuple guarded by every element's membership in `set`.
+    fn tuples_in(
+        &mut self,
+        (set, items, vars): (Sx<'s, SetS>, &[Lowered<'m, 's>], usize),
+        acc: &mut GuardedTuples<'m, 's>,
+        body: &mut dyn FnMut(&mut Self, &[Value<'m, 's>]) -> Truth<'m, 's>,
+    ) -> Result<(), NoTerm<'m>> {
+        if vars == 0 {
+            let guard = self.engine.and(&acc.guards);
+            if self.engine.const_truth(guard) == Some(false) {
+                return Ok(());
+            }
+            let holds = self.under(Ok(guard), |w| body(w, &acc.bound))?;
+            acc.out.push(self.engine.implies(guard, holds));
+            return Ok(());
+        }
+        for item in items {
+            let mem = self.engine.member(item.term(), set)?;
+            if self.engine.const_truth(mem) == Some(false) {
+                continue;
+            }
+            acc.bound.push(Ok(item.clone()));
+            acc.guards.push(mem);
+            let read = self.tuples_in((set, items, vars - 1), acc, body);
+            acc.guards.pop();
+            acc.bound.pop();
+            read?;
+        }
+        Ok(())
+    }
+
+    /// Recorded finite candidate superset for `set` if its case guard holds here.
+    pub(super) fn superset_of(&self, set: Sx<'s, SetS>) -> Option<Vec<Term<'s>>> {
+        let (case, cands) = self.set_superset.get(&set)?;
+        if let Some(req) = case
+            && !self.cases.contains(req)
+        {
+            return None;
+        }
+        Some(cands.clone())
+    }
+
+    /// Finite candidate superset for `set`, from either a literal set or recorded superset.
+    fn finite_superset(&self, set: Sx<'s, SetS>) -> Option<Vec<Term<'s>>> {
+        self.engine.set_items(set).or_else(|| self.superset_of(set))
+    }
+
+    /// Records a bounded finite superset for a ground set term `out`.
+    fn record_superset(&mut self, out: Sx<'s, SetS>, cands: Vec<Term<'s>>) {
+        if self.members.is_empty()
+            && cands.len() <= MAX_SUPERSET
+            && self.engine.set_items(out).is_none()
+        {
+            let case = self.cases.last().copied();
+            self.set_superset.insert(out, (case, cands));
+        }
+    }
+
+    /// Propagates finite supersets across set union `out = a ∪ b`.
+    pub(super) fn record_superset_union(
+        &mut self,
+        out: Sx<'s, SetS>,
+        a: Sx<'s, SetS>,
+        b: Sx<'s, SetS>,
+    ) {
+        if !self.members.is_empty() || self.engine.set_items(out).is_some() {
+            return;
+        }
+        let (Some(mut merged), Some(right)) = (self.finite_superset(a), self.finite_superset(b))
+        else {
+            return;
+        };
+        for term in right {
+            if !merged.contains(&term) {
+                merged.push(term);
+            }
+        }
+        self.record_superset(out, merged);
+    }
+
+    /// Propagates finite supersets across set intersection `out = a ∩ b`.
+    pub(super) fn record_superset_inter(
+        &mut self,
+        out: Sx<'s, SetS>,
+        a: Sx<'s, SetS>,
+        b: Sx<'s, SetS>,
+    ) {
+        if !self.members.is_empty() || self.engine.set_items(out).is_some() {
+            return;
+        }
+        let picked = match (self.finite_superset(a), self.finite_superset(b)) {
+            (Some(left), Some(right)) => Some(if left.len() <= right.len() {
+                left
+            } else {
+                right
+            }),
+            (Some(left), None) => Some(left),
+            (None, Some(right)) => Some(right),
+            (None, None) => None,
+        };
+        if let Some(cands) = picked {
+            self.record_superset(out, cands);
+        }
+    }
+
+    /// Propagates a finite superset from `src` to a subset `out` (such as `src \ b`).
+    pub(super) fn record_superset_from(&mut self, out: Sx<'s, SetS>, src: Sx<'s, SetS>) {
+        if !self.members.is_empty() || self.engine.set_items(out).is_some() {
+            return;
+        }
+        if let Some(cands) = self.finite_superset(src) {
+            self.record_superset(out, cands);
+        }
+    }
+
+    /// Propagates finite supersets across a covering `ite` chain of sets.
+    pub(super) fn record_superset_choose(
+        &mut self,
+        out: Sx<'s, SetS>,
+        branches: &[(Sx<'s, BoolS>, Lowered<'m, 's>)],
+    ) {
+        if !self.members.is_empty() || self.engine.set_items(out).is_some() || branches.is_empty() {
+            return;
+        }
+        let outer_case = self.cases.last().copied();
+        let mut merged: Vec<Term<'s>> = Vec::new();
+        for (when, value) in branches {
+            let Ok(branch_set) = value.narrow::<Sx<'s, SetS>>() else {
+                return;
+            };
+            let cands = if let Some(items) = self.engine.set_items(branch_set) {
+                items
+            } else if let Some((req, cands)) = self.set_superset.get(&branch_set) {
+                let branch_case = match outer_case {
+                    Some(around) => self.engine.and(&[around, *when]),
+                    None => *when,
+                };
+                let valid = match req {
+                    None => true,
+                    Some(req) => self.cases.contains(req) || *req == branch_case,
+                };
+                if !valid {
+                    return;
+                }
+                cands.clone()
+            } else {
+                return;
+            };
+            for term in cands {
+                if !merged.contains(&term) {
+                    merged.push(term);
+                }
+            }
+            if merged.len() > MAX_SUPERSET {
+                return;
+            }
+        }
+        self.record_superset(out, merged);
+    }
+
+    /// That `body` holds of every tuple of `vars` members of `ranged`, each
+    /// variable bound over it in turn. Where `counted` is a set, a member is
+    /// in it exactly where the rest holds of it.
+    fn quantified(
+        &mut self,
+        ranged: &Ranged<'m, 's>,
+        vars: usize,
+        bound: &mut Vec<Value<'m, 's>>,
+        counted: Option<Sx<'s, SetS>>,
+        body: &mut dyn FnMut(&mut Self, &[Value<'m, 's>]) -> Truth<'m, 's>,
+    ) -> Truth<'m, 's> {
+        if vars == 0 {
+            return body(self, bound);
+        }
+        let of = self.bound_sort(ranged)?;
+        self.binding(ranged.set, of, |w, member| {
+            let value = w.member_value(ranged, member);
+            bound.push(value);
+            let inner = w.quantified(ranged, vars - 1, bound, counted, body);
+            bound.pop();
+            let inner = inner?;
+            let Some(counted) = counted else {
+                return Ok(inner);
+            };
+            let within = w.engine.member(member, counted)?;
+            Ok(w.engine.same(within, inner)?)
+        })
+    }
+
+    /// The collection `sort` with no member, as what a binder over no
+    /// member gives.
+    fn emptied(&mut self, sort: &Sort<'m, 's>) -> Value<'m, 's> {
+        let made = self.own(sort)?;
+        let collection: Collection<'s> = made.narrow()?;
+        let members = self.engine.member_set(collection);
+        let (size, zero) = (self.engine.size(members), self.engine.int(0));
+        let empty = self.engine.same(size, zero)?;
+        self.give(Source::Built, Ok(empty));
+        Ok(made)
+    }
+
+    /// That the list `to` holds the image of `from` through `body`, which
+    /// gives an `element`: place by place where the body has no filter.
+    /// Where it has one, the body is read once, at each place of `from`, into
+    /// whether the place is taken and what it gives, and `to` holds what the
+    /// taken places give, in their order, and those alone.
+    fn list_image(
+        &mut self,
+        (from, to): (Sx<'s, SeqS>, Sx<'s, SeqS>),
+        (of, element): (&Sort<'m, 's>, &Sort<'m, 's>),
+        body: &mut dyn FnMut(&mut Self, &Value<'m, 's>) -> Taken<'m, 's>,
+    ) -> Result<(), NoTerm<'m>> {
+        let places = self.places(from)?;
+        let picks = self.picks(element)?;
+        let mut filtered = false;
+        let each = self.binding(places, SolverSort::INT, |w, place| {
+            let place: Sx<'s, IntS> = place.narrow()?;
+            let item = Ok(Lowered::of(w.engine.at(from, place), of));
+            let (filter, value) = body(w, &item);
+            let value = value?;
+            let Some(filter) = filter else {
+                let there = Lowered::of(w.engine.at(to, place), element);
+                return element.equal(w, &there, &value);
+            };
+            filtered = true;
+            let (taken, gives) = w.picked(&picks, place)?;
+            let filters = w.engine.same(taken, filter?)?;
+            let same = element.equal(w, &gives, &value)?;
+            Ok(w.engine.and(&[filters, same]))
+        })?;
+        let (old, new) = (self.engine.length(from), self.engine.length(to));
+        let long = self.engine.same(old, new)?;
+        if !filtered {
+            let holds = self.engine.and(&[long, each]);
+            self.give(Source::Built, Ok(holds));
+            return Ok(());
+        }
+        self.give(Source::Built, Ok(each));
+        let bounded = self.engine.le(new, old)?;
+        let all_pass = self.binding(places, SolverSort::INT, |w, place| {
+            Ok(w.picked(&picks, place.narrow()?)?.0)
+        })?;
+        let none_pass = self.binding(places, SolverSort::INT, |w, place| {
+            let (taken, _) = w.picked(&picks, place.narrow()?)?;
+            Ok(w.engine.not(taken))
+        })?;
+        let zero = self.engine.int(0);
+        let empty = self.engine.same(new, zero)?;
+        let none_empty = self.engine.implies(none_pass, empty);
+        let alike = self.binding(places, SolverSort::INT, |w, place| {
+            let place: Sx<'s, IntS> = place.narrow()?;
+            let (_, gives) = w.picked(&picks, place)?;
+            let there = Lowered::of(w.engine.at(to, place), element);
+            element.equal(w, &there, &gives)
+        })?;
+        let full = self.engine.and(&[long, alike]);
+        let all_same = self.engine.implies(all_pass, full);
+        if self.members.is_empty() {
+            self.filtered_pos_laws(to, (old, new, places), &picks)?;
+        }
+        let members = self.engine.member_set(Collection::Seq(to));
+        let into = self.binding(places, SolverSort::INT, |w, place| {
+            let (taken, gives) = w.picked(&picks, place.narrow()?)?;
+            let inside = w.engine.member(gives.term(), members)?;
+            Ok(w.engine.implies(taken, inside))
+        })?;
+        let member = element.solver(self.engine)?;
+        let back = self.binding(members, member, |w, there| {
+            let there = Lowered::of(there, element);
+            let never = w.binding(places, SolverSort::INT, |w, place| {
+                let (taken, gives) = w.picked(&picks, place.narrow()?)?;
+                let same = element.equal(w, &gives, &there)?;
+                let both = w.engine.and(&[taken, same]);
+                Ok(w.engine.not(both))
+            })?;
+            Ok(w.engine.not(never))
+        })?;
+        let holds = self
+            .engine
+            .and(&[bounded, none_empty, all_same, into, back]);
+        self.give(Source::Built, Ok(holds));
+        Ok(())
+    }
+
+    /// What a filtered image of `element`s reads at each place of its
+    /// source, each a function of its own of the members around and the
+    /// place.
+    fn picks(&mut self, element: &Sort<'m, 's>) -> Result<Picks<'m, 's>, NoTerm<'m>> {
+        let result = element.solver(self.engine)?;
+        let (taken, around) = self.own_function(&[SolverSort::INT], SolverSort::BOOL);
+        let (gives, _) = self.own_function(&[SolverSort::INT], result);
+        Ok(Picks {
+            taken,
+            gives,
+            around,
+            element: Rc::clone(element),
+        })
+    }
+
+    /// Whether `picks` takes the element at `place`, and what it gives.
+    fn picked(
+        &mut self,
+        picks: &Picks<'m, 's>,
+        place: Sx<'s, IntS>,
+    ) -> Result<(Sx<'s, BoolS>, Lowered<'m, 's>), NoTerm<'m>> {
+        let args: Vec<Term<'s>> = picks.around.iter().copied().chain([place.into()]).collect();
+        let taken = self.engine.apply(picks.taken, &args)?.narrow()?;
+        let gives = self.engine.apply(picks.gives, &args)?;
+        Ok((taken, Lowered::of(gives, &picks.element)))
+    }
+
+    /// Emits the strictly increasing index map from filtered list `to` back into
+    /// the places of its source that `picks` takes, triggered on `to[k]` so
+    /// symbolic indices instantiate without enumerating concrete positions.
+    fn filtered_pos_laws(
+        &mut self,
+        to: Sx<'s, SeqS>,
+        (old, new, places): (Sx<'s, IntS>, Sx<'s, IntS>, Sx<'s, SetS>),
+        picks: &Picks<'m, 's>,
+    ) -> Result<(), NoTerm<'m>> {
+        let zero = self.engine.int(0);
+        let pos_family = self.engine.family();
+        let pos_fn = self
+            .engine
+            .function(pos_family, &[SolverSort::INT], SolverSort::INT);
+        let mapped = self.scoped_law((&[], Unfolds::Reached, &[SolverSort::INT]), |w, vars| {
+            let k = vars[0];
+            let k_int: Sx<'s, IntS> = k.narrow()?;
+            let at_to = w.engine.at(to, k_int);
+            let k_lo = w.engine.le(zero, k_int)?;
+            let k_hi = w.engine.lt(k_int, new)?;
+            let in_to = w.engine.and(&[k_lo, k_hi]);
+            let p_term = w.engine.apply(pos_fn, &[k])?;
+            let p_int: Sx<'s, IntS> = p_term.narrow()?;
+            let lo = w.engine.le(zero, p_int)?;
+            let hi = w.engine.lt(p_int, old)?;
+            let in_from = w.engine.member(p_term, places)?;
+            let (taken, gives) = w.picked(picks, p_int)?;
+            let dst = Lowered::of(at_to, &picks.element);
+            let eq = picks.element.equal(w, &dst, &gives)?;
+            let conc = w.engine.and(&[lo, hi, in_from, taken, eq]);
+            let holds = w.engine.implies(in_to, conc);
+            Ok(Stated {
+                holds,
+                triggers: vec![vec![at_to]],
+            })
+        })?;
+        let (monotone, ()) = Engine::<SolverKey>::law(
+            self,
+            &[],
+            Unfolds::Every,
+            &[SolverSort::INT, SolverSort::INT],
+            |w, vars| {
+                let (k1_int, k2_int): (Sx<'s, IntS>, Sx<'s, IntS>) =
+                    (vars[0].narrow()?, vars[1].narrow()?);
+                let p1_term = w.engine.apply(pos_fn, &[vars[0]])?;
+                let p1: Sx<'s, IntS> = p1_term.narrow()?;
+                let p2_term = w.engine.apply(pos_fn, &[vars[1]])?;
+                let p2: Sx<'s, IntS> = p2_term.narrow()?;
+                let lo = w.engine.le(zero, k1_int)?;
+                let ord = w.engine.lt(k1_int, k2_int)?;
+                let hi = w.engine.lt(k2_int, new)?;
+                let prem = w.engine.and(&[lo, ord, hi]);
+                let conc = w.engine.lt(p1, p2)?;
+                let holds = w.engine.implies(prem, conc);
+                Ok::<_, NoTerm<'m>>((
+                    Stated {
+                        holds,
+                        triggers: vec![vec![p1_term, p2_term]],
+                    },
+                    (),
+                ))
+            },
+        )?;
+        self.give(Source::Built, Ok(mapped));
+        self.give(Source::Built, Ok(monotone));
+        Ok(())
+    }
+
+    /// Exact list comprehension over a literal sequence's items without
+    /// quantified sequence laws.
+    fn list_image_items(
+        &mut self,
+        items: Vec<Term<'s>>,
+        seq: fair_solve::SeqSort<'s>,
+        of: &Sort<'m, 's>,
+        body: &mut dyn FnMut(&mut Self, &Value<'m, 's>) -> Taken<'m, 's>,
+        sort: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        let mut evaluated = Vec::with_capacity(items.len());
+        let mut any_filter = false;
+        for item in items {
+            let arg = Ok(Lowered::of(item, of));
+            let (filter, val) = body(self, &arg);
+            let taken = match filter {
+                Some(cond) => {
+                    any_filter = true;
+                    Some(self.taken(Some(cond))?)
+                }
+                None => None,
+            };
+            evaluated.push((taken, val?.term()));
+        }
+        if !any_filter {
+            let terms: Vec<Term<'s>> = evaluated.into_iter().map(|(_, term)| term).collect();
+            return Ok(Lowered::of(
+                Term::from(self.engine.list(seq, &terms)?),
+                sort,
+            ));
+        }
+        let mut acc: Sx<'s, SeqS> = self.engine.list(seq, &[])?;
+        for (taken, term) in evaluated {
+            let single: Sx<'s, SeqS> = self.engine.list(seq, &[term])?;
+            let joined = self.engine.join(acc, single)?;
+            acc = match taken {
+                Some(cond) => self
+                    .engine
+                    .ite(cond, Term::from(joined), Term::from(acc))?
+                    .narrow()?,
+                None => joined,
+            };
+        }
+        Ok(Lowered::of(Term::from(acc), sort))
+    }
+
+    /// Exact linear sum over a literal sequence's items without set deduplication.
+    fn list_sum_items(
+        &mut self,
+        items: Vec<Term<'s>>,
+        of: &Sort<'m, 's>,
+        zero: &Lowered<'m, 's>,
+        body: &mut dyn FnMut(&mut Self, &Value<'m, 's>) -> Taken<'m, 's>,
+        sort: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        let mut total = Ok(zero.clone());
+        for item in items {
+            let arg = Ok(Lowered::of(item, of));
+            let (filter, val) = body(self, &arg);
+            let contrib = if filter.is_some() {
+                let taken = self.taken(filter)?;
+                let not_taken = self.engine.not(taken);
+                self.choose(
+                    sort,
+                    vec![(Ok(taken), val), (Ok(not_taken), Ok(zero.clone()))],
+                    true,
+                )
+            } else {
+                val
+            };
+            total = self.add(total, contrib, sort);
+        }
+        total
+    }
+
+    /// Congruent, additive symbolic sum over a list: maps `list` through `body`
+    /// (reusing `list` directly for identity sums), applies the canonical
+    /// `list_sum` function, and states empty, singleton, non-negativity, and
+    /// `++` additivity axioms.
+    fn list_sum(
+        &mut self,
+        (list, of): (Sx<'s, SeqS>, Sort<'m, 's>),
+        zero: &Lowered<'m, 's>,
+        body: &mut dyn FnMut(&mut Self, &Value<'m, 's>) -> Taken<'m, 's>,
+        sort: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        if let Some(items) = self.engine.seq_items(list) {
+            return self.list_sum_items(items, &of, zero, body, sort);
+        }
+        let elem_sort = sort.solver(self.engine)?;
+        let seq_sort = self.engine.seq_sort(elem_sort);
+        let ranged_members = Ranged {
+            set: self.engine.member_set(Collection::Seq(list)),
+            of: Rc::clone(&of),
+            list: Some(list),
+            by_place: false,
+        };
+        let mut is_identity = elem_sort == of.solver(self.engine)?;
+        if is_identity {
+            let places = self.places(list)?;
+            let _ = self.binding(places, SolverSort::INT, |w, place| {
+                let place: Sx<'s, IntS> = place.narrow()?;
+                let elem = w.engine.at(list, place);
+                let arg = Ok(Lowered::of(elem, &of));
+                let (filter, value) = body(w, &arg);
+                if filter.is_some() || value.ok().is_none_or(|v| v.term() != elem) {
+                    is_identity = false;
+                }
+                Ok(w.engine.truth(true))
+            })?;
+        }
+        let vals: Sx<'s, SeqS> = if is_identity {
+            list
+        } else {
+            let vals: Sx<'s, SeqS> = self.own_term(seq_sort.sort())?.narrow()?;
+            self.list_image((list, vals), (&of, sort), body)?;
+            vals
+        };
+        let family = *self.families.list_sum.get_or_init(|| self.engine.family());
+        let sum_fn = self.engine.function(family, &[seq_sort.sort()], elem_sort);
+        let (add_law, ()) = Engine::<SolverKey>::law(
+            self,
+            &[],
+            Unfolds::Reached,
+            &[seq_sort.sort(), seq_sort.sort()],
+            |w, vars| {
+                let (a, b): (Sx<'s, SeqS>, Sx<'s, SeqS>) = (vars[0].narrow()?, vars[1].narrow()?);
+                let joined = w.engine.join(a, b)?;
+                let lhs = Lowered::of(w.engine.apply(sum_fn, &[Term::from(joined)])?, sort);
+                let sa = Lowered::of(w.engine.apply(sum_fn, &[vars[0]])?, sort);
+                let sb = Lowered::of(w.engine.apply(sum_fn, &[vars[1]])?, sort);
+                let rhs = w.add(Ok(sa), Ok(sb), sort)?;
+                let eq = sort.equal(w, &lhs, &rhs)?;
+                Ok::<_, NoTerm<'m>>((
+                    Stated {
+                        holds: eq,
+                        triggers: vec![vec![lhs.term()]],
+                    },
+                    (),
+                ))
+            },
+        )?;
+        self.goal.give(Source::Built, Ok(add_law));
+        let total = Lowered::of(self.engine.apply(sum_fn, &[Term::from(vals)])?, sort);
+        let len = self.engine.length(vals);
+        let (zero_len, one_len) = (self.engine.int(0), self.engine.int(1));
+        let is_empty = self.engine.same(len, zero_len)?;
+        let total_is_zero = sort.equal(self, &total, zero)?;
+        let empty_law = self.engine.implies(is_empty, total_is_zero);
+        let is_single = self.engine.same(len, one_len)?;
+        let first = Lowered::of(self.engine.at(vals, zero_len), sort);
+        let total_is_first = sort.equal(self, &total, &first)?;
+        let single_law = self.engine.implies(is_single, total_is_first);
+        let all_nonneg = self.each_member(&ranged_members, |w, member| {
+            let (filter, value) = body(w, member);
+            let taken = w.taken(filter)?;
+            let ge = sort.at_most(w, zero, &value?)?;
+            Ok(w.engine.implies(taken, ge))
+        })?;
+        let each_at_most = self.each_member(&ranged_members, |w, member| {
+            let (filter, value) = body(w, member);
+            let taken = w.taken(filter)?;
+            let le = sort.at_most(w, &value?, &total)?;
+            Ok(w.engine.implies(taken, le))
+        })?;
+        let nonneg_total = sort.at_most(self, zero, &total)?;
+        let nonneg_conseq = self.engine.and(&[nonneg_total, each_at_most]);
+        let nonneg_law = self.engine.implies(all_nonneg, nonneg_conseq);
+        let holds = self.engine.and(&[empty_law, single_law, nonneg_law]);
+        self.give(Source::Built, Ok(holds));
+        Ok(total)
+    }
+
+    /// Exact indicator sum over a finite set of known items, deduplicating equal members.
+    fn count_set_items(
+        &mut self,
+        items: &[Lowered<'m, 's>],
+        body: &mut dyn FnMut(&mut Self, &[Value<'m, 's>]) -> Truth<'m, 's>,
+        sort: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        let zero = sort.whole_number(self, fair_lang_base::Rational::from(0))?;
+        let one = sort.whole_number(self, fair_lang_base::Rational::from(1))?;
+        let mut total = Ok(zero.clone());
+        for (idx, item) in items.iter().enumerate() {
+            let mut taken = body(self, &[Ok(item.clone())])?;
+            for prev in &items[..idx] {
+                let same = item.sort().equal(self, prev, item)?;
+                let diff = self.engine.not(same);
+                taken = self.engine.and(&[taken, diff]);
+            }
+            let not_taken = self.engine.not(taken);
+            let contrib = self.choose(
+                sort,
+                vec![
+                    (Ok(taken), Ok(one.clone())),
+                    (Ok(not_taken), Ok(zero.clone())),
+                ],
+                true,
+            );
+            total = self.add(total, contrib, sort);
+        }
+        total
+    }
+
+    /// Exact indicator sum over a literal list's items without set deduplication.
+    fn count_list_items(
+        &mut self,
+        items: &[Term<'s>],
+        of: &Sort<'m, 's>,
+        body: &mut dyn FnMut(&mut Self, &[Value<'m, 's>]) -> Truth<'m, 's>,
+        sort: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        let zero = sort.whole_number(self, fair_lang_base::Rational::from(0))?;
+        let one = sort.whole_number(self, fair_lang_base::Rational::from(1))?;
+        let mut total = Ok(zero.clone());
+        for &item in items {
+            let taken = body(self, &[Ok(Lowered::of(item, of))])?;
+            let not_taken = self.engine.not(taken);
+            let contrib = self.choose(
+                sort,
+                vec![
+                    (Ok(taken), Ok(one.clone())),
+                    (Ok(not_taken), Ok(zero.clone())),
+                ],
+                true,
+            );
+            total = self.add(total, contrib, sort);
+        }
+        total
+    }
+
+    /// Whether `self.give(Source::Built, ...)` writes unconditionally into `self.goal`
+    /// without case guards, held-body deferral, binder scoping, or nested-ask deferral.
+    const fn is_top_level(&self) -> bool {
+        self.cases.is_empty()
+            && self.held.is_empty()
+            && self.bodies.is_empty()
+            && self.nested_depth == 0
+    }
+
+    /// Congruent, algebraic symbolic count over a list via `Engine::seq_count`.
+    fn count_list(
+        &mut self,
+        list: Sx<'s, SeqS>,
+        of: &Sort<'m, 's>,
+        body: &mut dyn FnMut(&mut Self, &[Value<'m, 's>]) -> Truth<'m, 's>,
+        sort: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        let elem_sort = of.solver(self.engine)?;
+        let counted = Engine::<SolverKey>::seq_count(self, list, |w, elem| {
+            w.bodies.push(Scope::default());
+            w.members.push((elem, elem_sort));
+            let arg = Ok(Lowered::of(elem, of));
+            let pred = body(w, &[arg]);
+            w.members.pop();
+            let inner = w.bodies.pop().unwrap_or_default();
+            let pred = pred?;
+            let (core, nested) = inner.premises(w.scope())?;
+            let core_given = w.engine.and(&core);
+            let nested_given = w.engine.and(&nested);
+            Ok::<_, NoTerm<'m>>(([core_given, nested_given, pred], ()))
+        })?;
+        if self.engine.const_truth(counted.core_given) != Some(true) {
+            self.give(Source::Built, Ok(counted.core_given));
+        }
+        if self.engine.const_truth(counted.nested_given) != Some(true) {
+            self.give(Source::NestedBuilt, Ok(counted.nested_given));
+        }
+        Ok(Lowered::of(counted.count, sort))
+    }
+
+    /// Congruent symbolic count over a set via `Engine::set_filter`.
+    fn count_set(
+        &mut self,
+        set: Sx<'s, SetS>,
+        of: &Sort<'m, 's>,
+        body: &mut dyn FnMut(&mut Self, &[Value<'m, 's>]) -> Truth<'m, 's>,
+        sort: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        let elem_sort = of.solver(self.engine)?;
+        let built = Engine::<SolverKey>::set_filter(self, set, |w, elem| {
+            w.bodies.push(Scope::default());
+            w.members.push((elem, elem_sort));
+            let arg = Ok(Lowered::of(elem, of));
+            let pred = body(w, &[arg]);
+            w.members.pop();
+            let inner = w.bodies.pop().unwrap_or_default();
+            let pred = pred?;
+            let (core, nested) = inner.premises(w.scope())?;
+            let core_given = w.engine.and(&core);
+            let nested_given = w.engine.and(&nested);
+            Ok::<_, NoTerm<'m>>(([core_given, nested_given, pred], ()))
+        })?;
+        if self.engine.const_truth(built.core_given) != Some(true) {
+            self.give(Source::Built, Ok(built.core_given));
+        }
+        if self.engine.const_truth(built.nested_given) != Some(true) {
+            self.give(Source::NestedBuilt, Ok(built.nested_given));
+        }
+        let trivial = self.engine.const_truth(built.within) == Some(true)
+            && self.engine.const_truth(built.exact) == Some(true);
+        if !trivial {
+            let emit = if self.is_top_level() {
+                self.set_filters_given.insert(built.filtered)
+            } else {
+                !self.set_filters_given.contains(&built.filtered)
+            };
+            if emit {
+                let holds = self.engine.and(&[built.within, built.exact]);
+                self.give(Source::Built, Ok(holds));
+            }
+        }
+        Ok(Lowered::of(self.engine.size(built.filtered), sort))
+    }
+
+    /// Fallback filtered-set count for multi-variable or nested-binder counts.
+    fn count_fallback(
+        &mut self,
+        over: Ranging<'m, 's>,
+        vars: usize,
+        body: &mut dyn FnMut(&mut Self, &[Value<'m, 's>]) -> Truth<'m, 's>,
+        sort: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        let Some(ranged) = self.ranged(over, true)? else {
+            return sort.whole_number(self, fair_lang_base::Rational::from(0));
+        };
+        let set = ranged.set;
+        let counted: Sx<'s, SetS> = self.own_term(set.sorted().sort())?.narrow()?;
+        let within =
+            Engine::<SolverKey>::every(&mut *self.engine, counted, |e, m| e.member(m, set))?;
+        let exact = self.quantified(&ranged, vars, &mut Vec::new(), Some(counted), body)?;
+        let holds = self.engine.and(&[within, exact]);
+        self.give(Source::Built, Ok(holds));
+        Ok(Lowered::of(self.engine.size(counted), sort))
+    }
+
+    /// Exact set comprehension over a finite list of known items using flat
+    /// per-candidate membership biconditionals and a single finite-superset
+    /// bound instead of nested `ite`/`union` chains. When `guard_set` is
+    /// `Some(src)`, each item is only taken if it belongs to `src`.
+    fn set_image_items(
+        &mut self,
+        (items, guard_set): (&[Lowered<'m, 's>], Option<Sx<'s, SetS>>),
+        set_sort: fair_solve::SetSort<'s>,
+        body: &mut dyn FnMut(&mut Self, &Value<'m, 's>) -> Taken<'m, 's>,
+        sort: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        let mut evaluated = Vec::with_capacity(items.len());
+        let mut any_filter = false;
+        for item in items {
+            let in_guard = match guard_set {
+                Some(src) => {
+                    let mem = self.engine.member(item.term(), src)?;
+                    if self.engine.const_truth(mem) == Some(false) {
+                        continue;
+                    }
+                    Some(mem)
+                }
+                None => None,
+            };
+            let (filter, val) = match in_guard {
+                Some(mem) => self.under(Ok(mem), |w| body(w, &Ok(item.clone()))),
+                None => body(self, &Ok(item.clone())),
+            };
+            let mut taken = match (in_guard, filter) {
+                (None, None) => None,
+                (Some(mem), None) => Some(mem),
+                (None, Some(cond)) => Some(self.taken(Some(cond))?),
+                (Some(mem), Some(cond)) => {
+                    let cond = self.taken(Some(cond))?;
+                    Some(self.engine.and(&[mem, cond]))
+                }
+            };
+            if let Some(cond) = taken {
+                match self.engine.const_truth(cond) {
+                    Some(false) => continue,
+                    Some(true) => taken = None,
+                    None => any_filter = true,
+                }
+            }
+            evaluated.push((taken, val?.term()));
+        }
+        if !any_filter {
+            let terms: Vec<Term<'s>> = evaluated.into_iter().map(|(_, term)| term).collect();
+            return Ok(Lowered::of(
+                Term::from(self.engine.set_of(set_sort, &terms)?),
+                sort,
+            ));
+        }
+        let mut cands: Vec<Term<'s>> = Vec::with_capacity(evaluated.len());
+        for &(_, term) in &evaluated {
+            if !cands.contains(&term) {
+                cands.push(term);
+            }
+        }
+        let out: Sx<'s, SetS> = self.own_term(set_sort.sort())?.narrow()?;
+        for &cand in &cands {
+            let mut disj = Vec::new();
+            let mut always = false;
+            for &(taken, term) in &evaluated {
+                let cond = if term == cand {
+                    match taken {
+                        None => {
+                            always = true;
+                            break;
+                        }
+                        Some(cond) => cond,
+                    }
+                } else {
+                    let eq = self.engine.same(cand, term)?;
+                    if self.engine.const_truth(eq) == Some(false) {
+                        continue;
+                    }
+                    match taken {
+                        None => eq,
+                        Some(cond) => self.engine.and(&[cond, eq]),
+                    }
+                };
+                disj.push(cond);
+            }
+            let rhs = if always {
+                self.engine.truth(true)
+            } else {
+                self.engine.or(&disj)
+            };
+            let mem = self.engine.member(cand, out)?;
+            let iff = self.engine.same(mem, rhs)?;
+            self.give(Source::Built, Ok(iff));
+        }
+        let upper = Engine::<SolverKey>::every(&mut *self.engine, out, |e, m| {
+            let mut eqs = Vec::with_capacity(cands.len());
+            for &cand in &cands {
+                eqs.push(e.same(m, cand)?);
+            }
+            Ok::<_, NoTerm<'m>>(e.or(&eqs))
+        })?;
+        self.give(Source::Built, Ok(upper));
+        self.record_superset(out, cands);
+        Ok(Lowered::of(Term::from(out), sort))
+    }
+
+    /// That `image` is exactly the values `body` gives of the members of
+    /// `ranged` its filter takes.
+    fn set_image(
+        &mut self,
+        ranged: &Ranged<'m, 's>,
+        (image, element): (Sx<'s, SetS>, SolverSort<'s>),
+        body: &mut dyn FnMut(&mut Self, &Value<'m, 's>) -> Taken<'m, 's>,
+    ) -> Result<(), NoTerm<'m>> {
+        let mut is_identity = !ranged.by_place && element == ranged.of.solver(self.engine)?;
+        let mut has_filter = false;
+        let into = self.each_member(ranged, |w, member| {
+            let (filter, value) = body(w, member);
+            if filter.is_some() {
+                has_filter = true;
+            }
+            let taken = w.taken(filter)?;
+            let value = value?;
+            if member.as_ref().is_err_and(|_| true)
+                || member.as_ref().is_ok_and(|src| value.term() != src.term())
+            {
+                is_identity = false;
+            }
+            let inside = w.engine.member(value.term(), image)?;
+            Ok(w.engine.implies(taken, inside))
+        })?;
+        if is_identity {
+            let subset = Engine::<SolverKey>::every(&mut *self.engine, image, |e, m| {
+                e.member(m, ranged.set)
+            })?;
+            self.give(Source::Built, Ok(subset));
+            if has_filter {
+                let filtered = self.binding(image, element, |w, gives| {
+                    let member = Ok(Lowered::of(gives, &ranged.of));
+                    let (filter, _) = body(w, &member);
+                    w.taken(filter)
+                })?;
+                self.give(Source::ImageFilter, Ok(filtered));
+            }
+            self.give(Source::ImageInto, Ok(into));
+            return Ok(());
+        }
+        let back = self.binding(image, element, |w, gives| {
+            let some = w.some_member(ranged, |w, member| {
+                let (filter, value) = body(w, member);
+                let taken = w.taken(filter)?;
+                let value = value?;
+                let image = Lowered::of(gives, value.sort());
+                let same = value.sort().equal(w, &value, &image)?;
+                Ok(w.engine.and(&[taken, same]))
+            })?;
+            Ok(some)
+        })?;
+        self.give(Source::Built, Ok(into));
+        self.give(Source::Built, Ok(back));
+        Ok(())
+    }
+
+    /// Evaluates `read` without the enclosing case-branch path, while staying
+    /// in the current binder and held-call scope.
+    fn uncased<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
+        let cases = std::mem::take(&mut self.cases);
+        let read = read(self);
+        self.cases = cases;
+        read
+    }
+
+    /// The truth `stated` says of a law: its body, with what the body was
+    /// given, and its triggers.
+    fn stated(
+        &mut self,
+        (params, vars): (&[Sort<'m, 's>], &[Sort<'m, 's>]),
+        body: &mut dyn FnMut(&mut Self, &[Value<'m, 's>]) -> Laid<'m, 's>,
+        reached: bool,
+    ) -> Truth<'m, 's> {
+        let mut opaque = Vec::with_capacity(params.len());
+        for param in params {
+            opaque.push(AnySort::try_from(param.solver(self.engine)?)?);
+        }
+        let mut sorts = Vec::with_capacity(vars.len());
+        for var in vars {
+            sorts.push(var.solver(self.engine)?);
+        }
+        let unfolds = if reached {
+            Unfolds::Reached
+        } else {
+            Unfolds::Every
+        };
+        self.scoped_law((&opaque, unfolds, &sorts), |w, locals| {
+            let values: Vec<Value<'m, 's>> = (locals.iter().zip(vars))
+                .map(|(local, sort)| Ok(Lowered::of(*local, sort)))
+                .collect();
+            let (holds, triggers) = body(w, &values);
+            let triggers = triggers
+                .into_iter()
+                .filter_map(|set| {
+                    set.into_iter()
+                        .map(|one| one.ok().map(|one| one.term()))
+                        .collect::<Option<Vec<_>>>()
+                })
+                .collect();
+            Ok(Stated {
+                holds: holds?,
+                triggers,
+            })
+        })
+    }
+
+    /// The law over `sorts` that `body` states, built in a scope of its own
+    /// with the law's variables the members it binds: what the body was
+    /// given holds inside the law, beside what it states.
+    fn scoped_law(
+        &mut self,
+        (params, unfolds, sorts): (&[AnySort<'s>], Unfolds, &[SolverSort<'s>]),
+        body: impl FnOnce(&mut Self, &[Term<'s>]) -> Result<Stated<'s>, NoTerm<'m>>,
+    ) -> Truth<'m, 's> {
+        // A law's body is closed: it reads no member of a scope around.
+        let outer = std::mem::take(&mut self.members);
+        let was_in_law = std::mem::replace(&mut self.in_law, true);
+        let built = Engine::<SolverKey>::law(self, params, unfolds, sorts, |w, locals| {
+            w.bodies.push(Scope::default());
+            w.members = locals.iter().copied().zip(sorts.iter().copied()).collect();
+            let stated = body(w, locals);
+            w.members.clear();
+            let inner = w.bodies.pop().unwrap_or_default();
+            let Stated { holds, triggers } = stated?;
+            let premise = inner.premise(w.scope())?;
+            let given = w.engine.and(&premise);
+            let holds = w.engine.and(&[given, holds]);
+            Ok::<_, NoTerm<'m>>((Stated { holds, triggers }, ()))
+        });
+        self.in_law = was_in_law;
+        self.members = outer;
+        Ok(built?.0)
+    }
+}
+
+impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
+    type Ranges = Ranges<'m, 's>;
+    type Callee = Callee<'m, 's>;
+    type Func = Func<'m, 's>;
+
+    fn fresh(&mut self, sort: &Sort<'m, 's>, of: Entity<'m>) -> Value<'m, 's> {
+        let solver = sort.solver(self.engine)?;
+        let nth = u32::try_from(self.entities.len()).map_err(|_| Fault::Misformed)?;
+        let var = self.engine.var(solver, SolverKey::Entity(nth));
+        self.entities.push((of, var));
+        Ok(Lowered::of(var, sort))
+    }
+
+    fn assume(&mut self, holds: Truth<'m, 's>, from: Given<'m>) {
+        self.give(Source::Given(from), holds);
+    }
+
+    /// A case's test joins the tests around it while its value is read.
+    fn under<T>(&mut self, test: Truth<'m, 's>, read: impl FnOnce(&mut Self) -> T) -> T {
+        let Ok(test) = test else {
+            return read(self);
+        };
+        let joined = match self.cases.last() {
+            Some(&around) => self.engine.and(&[around, test]),
+            None => test,
+        };
+        self.cases.push(joined);
+        let read = read(self);
+        self.cases.pop();
+        read
+    }
+
+    /// A place's own facts hold at goal level, outside any case test,
+    /// enclosing binder, or held call body.
+    fn whole<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
+        let cases = std::mem::take(&mut self.cases);
+        let bodies = std::mem::take(&mut self.bodies);
+        let members = std::mem::take(&mut self.members);
+        let held = std::mem::take(&mut self.held);
+        let in_law = std::mem::replace(&mut self.in_law, false);
+        let nested_depth = std::mem::replace(&mut self.nested_depth, 0);
+        let read = read(self);
+        self.nested_depth = nested_depth;
+        self.in_law = in_law;
+        self.held = held;
+        self.members = members;
+        self.bodies = bodies;
+        self.cases = cases;
+        read
+    }
+
+    fn nested_ask<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
+        self.nested_depth += 1;
+        let out = read(self);
+        self.nested_depth -= 1;
+        out
+    }
+
+    fn read_open(&mut self, why: ReadOpen<'m>, pin: Option<Truth<'m, 's>>) {
+        let pin = if self.inside() {
+            None
+        } else {
+            pin.and_then(Result::ok)
+        };
+        self.scope().open(why, pin);
+    }
+
+    fn read_unstated(&mut self, why: ReadOpen<'m>) {
+        self.scope().unstated(why);
+    }
+
+    fn callee(&mut self, of: Calling<'m>) -> Callee<'m, 's> {
+        Callee {
+            of,
+            family: self.engine.family(),
+            computed: false,
+        }
+    }
+
+    fn computed_callee(&mut self, of: Calling<'m>) -> Callee<'m, 's> {
+        Callee {
+            of,
+            family: self.engine.family(),
+            computed: true,
+        }
+    }
+
+    fn function(
+        &mut self,
+        of: &Callee<'m, 's>,
+        takes: &[Sort<'m, 's>],
+        gives: &Sort<'m, 's>,
+    ) -> Func<'m, 's> {
+        let mut sorts = Vec::with_capacity(takes.len());
+        for take in takes {
+            sorts.push(take.solver(self.engine)?);
+        }
+        let result = gives.solver(self.engine)?;
+        let f = self.engine.function(of.family, &sorts, result);
+        let function = Rc::new(Function {
+            of: of.of,
+            f,
+            takes: takes.to_vec(),
+            gives: Rc::clone(gives),
+        });
+        if of.computed {
+            self.engine.computed(f);
+            self.natives
+                .entry(f)
+                .or_insert_with(|| Native::Call(Rc::clone(&function)));
+        }
+        Ok(function)
+    }
+
+    fn apply(&mut self, f: &Func<'m, 's>, _: CallAt<'m>, args: &[Value<'m, 's>]) -> Value<'m, 's> {
+        let function = f.as_ref().map_err(Clone::clone)?;
+        let mut terms = Vec::with_capacity(args.len());
+        for arg in args {
+            terms.push(arg.as_ref().map_err(Clone::clone)?.term());
+        }
+        Ok(Lowered::of(
+            self.engine.apply(function.f, &terms)?,
+            &function.gives,
+        ))
+    }
+
+    fn return_verified(
+        &mut self,
+        of: fair_sema::model::declared::Declared<
+            'm,
+            fair_sema::model::declared::kind::CallableDecl,
+        >,
+    ) -> bool {
+        self.pass == Pass::Held && (self.verify_return)(of)
+    }
+
+    fn note_verified_nested_arg(&mut self) {
+        if self.bodies.is_empty() {
+            self.scope().verified_nested_return = true;
+        }
+    }
+
+    fn call(
+        &mut self,
+        f: &Func<'m, 's>,
+        at: CallAt<'m>,
+        args: Vec<Value<'m, 's>>,
+        sort: &Sort<'m, 's>,
+        body: &mut dyn FnMut(&mut Self) -> Value<'m, 's>,
+        contract: &mut dyn FnMut(&mut Self, &Value<'m, 's>) -> Truth<'m, 's>,
+    ) -> Value<'m, 's> {
+        let application = self.apply(f, at, &args);
+        // In the pass that holds bodies, a call of a function evaluation
+        // computes is its application, and what its body gives, which holds
+        // at every call at these arguments, is held back until a model needs
+        // it. The other pass reads every body in place.
+        let holds_back = self.pass == Pass::Held
+            && matches!(f, Ok(function) if function.of.evaluates_body())
+            && application.is_ok()
+            && !self.inside();
+        let holds_inside = self.pass == Pass::Held
+            && matches!(f, Ok(function) if function.of.evaluates_body())
+            && application.is_ok()
+            && self.inside()
+            && !self.in_law
+            && sort.solver(self.engine).ok() != Some(SolverSort::BOOL);
+        let (read, held, inside_held) = if holds_back {
+            self.held.push(Scope::default());
+            let read = self.uncased(|w| body(w));
+            (read, self.held.pop(), None)
+        } else if holds_inside {
+            self.tried_holding();
+            self.bodies.push(Scope::default());
+            let read = self.uncased(|w| body(w));
+            (read, None, self.bodies.pop())
+        } else {
+            (body(self), None, None)
+        };
+        match read {
+            Ok(read) => {
+                let same = match &application {
+                    Ok(application) => sort.equal(self, application, &read),
+                    Err(why) => Err(why.clone()),
+                };
+                if let (Some(held), Ok(applied), Ok(function)) = (held, &application, f) {
+                    if held.is_pure_structural(self.engine)
+                        && self.engine.is_constructed(read.term())
+                        && self.engine.is_pure_structural(read.term())
+                    {
+                        self.release(Some(held));
+                        self.give(Source::Built, same);
+                        return Ok(read);
+                    }
+                    self.tried_holding();
+                    if self.hold_back(held, applied.term(), same) {
+                        // The model's search computes it where the body is held.
+                        self.natives
+                            .entry(function.f)
+                            .or_insert_with(|| Native::Call(Rc::clone(function)));
+                        return Ok(applied.clone());
+                    }
+                } else if let (Some(inner), Ok(applied), Ok(_function)) =
+                    (inside_held, &application, f)
+                {
+                    let given = inner.release(self.scope());
+                    for (from, holds) in given {
+                        if !from.holds_back() {
+                            self.give(from, Ok(holds));
+                        }
+                    }
+                    self.holding = super::Holding::Held;
+                    self.inside_held = true;
+                    return Ok(applied.clone());
+                } else {
+                    if let Ok(applied) = &application
+                        && let (Ok(applied_bool), Ok(read_bool)) = (
+                            applied.narrow::<Sx<'s, BoolS>>(),
+                            read.narrow::<Sx<'s, BoolS>>(),
+                        )
+                        && self.engine.has_quantifier(read_bool)
+                    {
+                        for conjunct in self.engine.conjuncts(read_bool) {
+                            let forward = self.engine.implies(applied_bool, conjunct);
+                            self.give(Source::Built, Ok(forward));
+                        }
+                        let backward = self.engine.implies(read_bool, applied_bool);
+                        self.give(Source::Built, Ok(backward));
+                        return Ok(applied.clone());
+                    }
+                    self.give(Source::Built, same);
+                }
+                return Ok(read);
+            }
+            Err(failed @ NoTerm::Failed(_)) => {
+                if held.is_some() {
+                    self.tried_holding();
+                }
+                self.release(held);
+                self.release(inside_held);
+                return Err(failed);
+            }
+            Err(_) => {
+                if held.is_some() {
+                    self.tried_holding();
+                }
+                self.release(held);
+                self.release(inside_held);
+                self.scope().loosen();
+            }
+        }
+        // The readback takes a contract's application as the model gives it,
+        // whatever case read it, so the contract holds under no case's test.
+        self.uncased(|w| {
+            let promised = contract(w, &application);
+            w.give(Source::Built, promised);
+        });
+        application
+    }
+
+    fn made(&mut self, _: CallAt<'m>, _: Vec<Value<'m, 's>>) -> Truth<'m, 's> {
+        Ok(self
+            .own_term(fair_solve::Sort::BOOL)?
+            .narrow::<Sx<'s, BoolS>>()?)
+    }
+
+    fn gave(&mut self, _: CallAt<'m>, _: Vec<Value<'m, 's>>, sort: &Sort<'m, 's>) -> Value<'m, 's> {
+        self.own(sort)
+    }
+
+    fn over_items(&mut self, items: Vec<Value<'m, 's>>, _: &Sort<'m, 's>) -> Ranges<'m, 's> {
+        Ok(Ranging::Items(Self::lowered(items)?))
+    }
+
+    fn over_collection(&mut self, of: Value<'m, 's>, sort: &Sort<'m, 's>) -> Ranges<'m, 's> {
+        let of = of?;
+        let member = sort.element()?;
+        Ok(match of.narrow::<Collection<'s>>()? {
+            Collection::Seq(list) => Ranging::Places { list, of: member },
+            Collection::Set(set) => Ranging::Members { set, of: member },
+        })
+    }
+
+    fn over_sort(
+        &mut self,
+        sort: &Sort<'m, 's>,
+        _: fair_interp::interp::handles::Unmeant<'m>,
+        holds: &mut dyn FnMut(&mut Self, &Value<'m, 's>) -> Truth<'m, 's>,
+    ) -> Ranges<'m, 's> {
+        let member = sort.solver(self.engine)?;
+        let sets = self.engine.set_sort(member);
+        // A type universe depends only on the type, never on outer binder variables.
+        let key = self.own_key();
+        let set = self.engine.var(sets, key);
+        self.scope().mark_sort_universe();
+        let outer_members = std::mem::take(&mut self.members);
+        let outer_cases = std::mem::take(&mut self.cases);
+        let built = Engine::<SolverKey>::sort_universe(self, set, |w, var| {
+            w.bodies.push(Scope::default());
+            w.members.push((var, member));
+            let res = holds(w, &Ok(Lowered::of(var, sort)));
+            w.members.pop();
+            let inner = w.bodies.pop().unwrap_or_default();
+            let res = res?;
+            let premise = inner.premise(w.scope())?;
+            let given = w.engine.and(&premise);
+            Ok::<_, NoTerm<'m>>(([given, res], ()))
+        });
+        self.cases = outer_cases;
+        self.members = outer_members;
+        let ([all_given, all_holds], ()) = built?;
+        self.give(Source::Built, Ok(all_given));
+        self.give(Source::Built, Ok(all_holds));
+        Ok(Ranging::Members {
+            set,
+            of: Rc::clone(sort),
+        })
+    }
+
+    fn over_range(
+        &mut self,
+        low: Value<'m, 's>,
+        high: Value<'m, 's>,
+        sort: &Sort<'m, 's>,
+    ) -> Ranges<'m, 's> {
+        let (low, high) = (low?, high?);
+        let set = self.range_set(&low, &high, sort)?;
+        Ok(Ranging::Members {
+            set,
+            of: Rc::clone(sort),
+        })
+    }
+
+    fn every(
+        &mut self,
+        over: Ranges<'m, 's>,
+        vars: usize,
+        body: &mut dyn FnMut(&mut Self, &[Value<'m, 's>]) -> Truth<'m, 's>,
+    ) -> Truth<'m, 's> {
+        match over? {
+            Ranging::Items(items) => {
+                let mut each = Vec::new();
+                self.tuples(&items, vars, &mut Vec::new(), body, &mut each)?;
+                Ok(self.engine.and(&each))
+            }
+            Ranging::Places { list, of }
+                if let Some(cands) = self.engine.seq_items(list)
+                    && u32::try_from(vars)
+                        .ok()
+                        .and_then(|v| cands.len().checked_pow(v))
+                        .is_some_and(|n| n <= MAX_SUPERSET) =>
+            {
+                let items: Vec<Lowered<'m, 's>> = cands
+                    .into_iter()
+                    .map(|term| Lowered::of(term, &of))
+                    .collect();
+                let mut each = Vec::new();
+                self.tuples(&items, vars, &mut Vec::new(), body, &mut each)?;
+                Ok(self.engine.and(&each))
+            }
+            Ranging::Members { set, of }
+                if let Some(cands) = self.engine.set_items(set)
+                    && u32::try_from(vars)
+                        .ok()
+                        .and_then(|v| cands.len().checked_pow(v))
+                        .is_some_and(|n| n <= MAX_SUPERSET) =>
+            {
+                let items: Vec<Lowered<'m, 's>> = cands
+                    .into_iter()
+                    .map(|term| Lowered::of(term, &of))
+                    .collect();
+                let mut each = Vec::new();
+                self.tuples(&items, vars, &mut Vec::new(), body, &mut each)?;
+                Ok(self.engine.and(&each))
+            }
+            Ranging::Members { set, of }
+                if let Some(cands) = self.superset_of(set)
+                    && u32::try_from(vars)
+                        .ok()
+                        .and_then(|v| cands.len().checked_pow(v))
+                        .is_some_and(|n| n <= MAX_SUPERSET) =>
+            {
+                let items: Vec<Lowered<'m, 's>> = cands
+                    .into_iter()
+                    .map(|term| Lowered::of(term, &of))
+                    .collect();
+                let mut acc = GuardedTuples {
+                    bound: Vec::new(),
+                    guards: Vec::new(),
+                    out: Vec::new(),
+                };
+                self.tuples_in((set, &items, vars), &mut acc, body)?;
+                Ok(self.engine.and(&acc.out))
+            }
+            other => {
+                let ranged = self.ranged(other, false)?.ok_or(Fault::Misformed)?;
+                self.quantified(&ranged, vars, &mut Vec::new(), None, body)
+            }
+        }
+    }
+
+    fn some(
+        &mut self,
+        over: Ranges<'m, 's>,
+        vars: usize,
+        body: &mut dyn FnMut(&mut Self, &[Value<'m, 's>]) -> Truth<'m, 's>,
+    ) -> Truth<'m, 's> {
+        let never = self.every(over, vars, &mut |w, values| {
+            let holds = body(w, values);
+            w.not(holds)
+        })?;
+        Ok(self.engine.not(never))
+    }
+
+    /// Counts elements matching `body`:
+    /// - finite sets and literal lists fold to exact indicator sums,
+    /// - single-variable symbolic lists use canonical `Engine::seq_count` symbols
+    ///   (congruent across equal lists with algebraic sequence laws),
+    /// - single-variable symbolic sets use canonical `Engine::set_filter` symbols
+    ///   (congruent across equal sets),
+    /// - multi-variable or nested-binder counts fall back to a fresh filtered set.
+    fn count(
+        &mut self,
+        over: Ranges<'m, 's>,
+        vars: usize,
+        body: &mut dyn FnMut(&mut Self, &[Value<'m, 's>]) -> Truth<'m, 's>,
+        sort: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        let over = over?;
+        if vars == 1 {
+            match over {
+                Ranging::Items(items) => return self.count_set_items(&items, body, sort),
+                Ranging::Places { list, of } => {
+                    if let Some(items) = self.engine.seq_items(list) {
+                        return self.count_list_items(&items, &of, body, sort);
+                    }
+                    if self.members.is_empty() && !self.engine.is_open() {
+                        return self.count_list(list, &of, body, sort);
+                    }
+                    return self.count_fallback(Ranging::Places { list, of }, vars, body, sort);
+                }
+                Ranging::Members { set, of } => {
+                    if let Some(items) = self.engine.set_items(set) {
+                        let lowered: Vec<Lowered<'m, 's>> = items
+                            .into_iter()
+                            .map(|term| Lowered::of(term, &of))
+                            .collect();
+                        return self.count_set_items(&lowered, body, sort);
+                    }
+                    if self.members.is_empty() && !self.engine.is_open() {
+                        return self.count_set(set, &of, body, sort);
+                    }
+                    return self.count_fallback(Ranging::Members { set, of }, vars, body, sort);
+                }
+            }
+        }
+        self.count_fallback(over, vars, body, sort)
+    }
+
+    /// Exact linear sum for finite item lists (guarding distinctness for set
+    /// literals), and uninterpreted total with sound empty, non-negativity,
+    /// per-element bound, and singleton axioms for unbounded collections.
+    fn sum(
+        &mut self,
+        over: Ranges<'m, 's>,
+        body: &mut dyn FnMut(&mut Self, &Value<'m, 's>) -> Taken<'m, 's>,
+        sort: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        let over = over?;
+        let zero = sort.whole_number(self, fair_lang_base::Rational::from(0))?;
+        if let Ranging::Items(items) = over {
+            let mut total = Ok(zero.clone());
+            for (idx, item) in items.iter().enumerate() {
+                let (filter, val) = body(self, &Ok(item.clone()));
+                let mut taken = self.taken(filter)?;
+                for prev in &items[..idx] {
+                    let same = item.sort().equal(self, prev, item)?;
+                    let diff = self.engine.not(same);
+                    taken = self.engine.and(&[taken, diff]);
+                }
+                let not_taken = self.engine.not(taken);
+                let contrib = self.choose(
+                    sort,
+                    vec![(Ok(taken), val), (Ok(not_taken), Ok(zero.clone()))],
+                    true,
+                );
+                total = self.add(total, contrib, sort);
+            }
+            return total;
+        }
+        if let Ranging::Places { list, of } = over {
+            return self.list_sum((list, of), &zero, body, sort);
+        }
+        let Some(ranged_places) = self.ranged(over.clone(), true)? else {
+            return Ok(zero);
+        };
+        let Some(ranged_members) = self.ranged(over, false)? else {
+            return Ok(zero);
+        };
+        let total = self.own(sort)?;
+        let any = self.some_member(&ranged_members, |w, member| {
+            let (filter, _) = body(w, member);
+            w.taken(filter)
+        })?;
+        let no_any = self.engine.not(any);
+        let total_is_zero = sort.equal(self, &total, &zero)?;
+        let none_is_zero = self.engine.implies(no_any, total_is_zero);
+        let all_nonneg = self.each_member(&ranged_members, |w, member| {
+            let (filter, value) = body(w, member);
+            let taken = w.taken(filter)?;
+            let ge = sort.at_most(w, &zero, &value?)?;
+            Ok(w.engine.implies(taken, ge))
+        })?;
+        let each_at_most = self.each_member(&ranged_members, |w, member| {
+            let (filter, value) = body(w, member);
+            let taken = w.taken(filter)?;
+            let le = sort.at_most(w, &value?, &total)?;
+            Ok(w.engine.implies(taken, le))
+        })?;
+        let nonneg_total = sort.at_most(self, &zero, &total)?;
+        let nonneg_conseq = self.engine.and(&[nonneg_total, each_at_most]);
+        let nonneg_law = self.engine.implies(all_nonneg, nonneg_conseq);
+        let size = self.engine.size(ranged_places.set);
+        let one = self.engine.int(1);
+        let is_one = self.engine.same(size, one)?;
+        let single_eq = self.each_member(&ranged_places, |w, member| {
+            let (filter, value) = body(w, member);
+            let taken = w.taken(filter)?;
+            let eq = sort.equal(w, &total, &value?)?;
+            Ok(w.engine.implies(taken, eq))
+        })?;
+        let single_law = self.engine.implies(is_one, single_eq);
+        let holds = self.engine.and(&[none_is_zero, nonneg_law, single_law]);
+        self.give(Source::Built, Ok(holds));
+        Ok(total)
+    }
+
+    /// A list mapped place by place is the list of what each element gives.
+    /// Any other image is a collection of its own whose members are exactly
+    /// the values the taken members give.
+    fn image(
+        &mut self,
+        over: Ranges<'m, 's>,
+        body: &mut dyn FnMut(&mut Self, &Value<'m, 's>) -> Taken<'m, 's>,
+        sort: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        let over = over?;
+        if let Ranging::Items(ref items) = over
+            && let Ok(set_sort) = fair_solve::SetSort::try_from(sort.solver(self.engine)?)
+        {
+            return self.set_image_items((items, None), set_sort, body, sort);
+        }
+        let Some(ranged) = self.ranged(over, false)? else {
+            return self.emptied(sort);
+        };
+        let item = sort.element()?;
+        if let Some(from) = ranged.list
+            && let Some(items) = self.engine.seq_items(from)
+        {
+            if let Ok(seq) = fair_solve::SeqSort::try_from(sort.solver(self.engine)?) {
+                return self.list_image_items(items, seq, &ranged.of, body, sort);
+            }
+            if let Ok(set_sort) = fair_solve::SetSort::try_from(sort.solver(self.engine)?) {
+                let lowered: Vec<Lowered<'m, 's>> = items
+                    .into_iter()
+                    .map(|term| Lowered::of(term, &ranged.of))
+                    .collect();
+                return self.set_image_items((&lowered, None), set_sort, body, sort);
+            }
+        }
+        if ranged.list.is_none()
+            && let Ok(set_sort) = fair_solve::SetSort::try_from(sort.solver(self.engine)?)
+        {
+            if let Some(items) = self.engine.set_items(ranged.set) {
+                let lowered: Vec<Lowered<'m, 's>> = items
+                    .into_iter()
+                    .map(|term| Lowered::of(term, &ranged.of))
+                    .collect();
+                return self.set_image_items((&lowered, None), set_sort, body, sort);
+            }
+            if let Some(cands) = self.superset_of(ranged.set)
+                && cands.len() <= MAX_SUPERSET
+            {
+                let lowered: Vec<Lowered<'m, 's>> = cands
+                    .into_iter()
+                    .map(|term| Lowered::of(term, &ranged.of))
+                    .collect();
+                return self.set_image_items((&lowered, Some(ranged.set)), set_sort, body, sort);
+            }
+        }
+        let made = self.own(sort)?;
+        let collection: Collection<'s> = made.narrow()?;
+        if let (Collection::Seq(to), Some(from)) = (collection, ranged.list) {
+            self.list_image((from, to), (&ranged.of, &item), body)?;
+            return Ok(made);
+        }
+        let element = item.solver(self.engine)?;
+        let members = self.engine.member_set(collection);
+        self.set_image(&ranged, (members, element), body)?;
+        Ok(made)
+    }
+
+    /// The value chosen is one of the taken members' values, and no taken
+    /// member's value comes before it.
+    fn extreme(
+        &mut self,
+        over: Ranges<'m, 's>,
+        body: &mut dyn FnMut(&mut Self, &Value<'m, 's>) -> Taken<'m, 's>,
+        greatest: bool,
+        sort: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        let Some(ranged) = self.ranged(over?, false)? else {
+            return self.own(sort);
+        };
+        let chosen = self.own(sort)?;
+        let reached = self.some_member(&ranged, |w, member| {
+            let (filter, value) = body(w, member);
+            let taken = w.taken(filter)?;
+            let same = sort.equal(w, &chosen, &value?)?;
+            Ok(w.engine.and(&[taken, same]))
+        })?;
+        let first = self.each_member(&ranged, |w, member| {
+            let (filter, value) = body(w, member);
+            let taken = w.taken(filter)?;
+            let value = value?;
+            let no_later = if greatest {
+                sort.at_most(w, &value, &chosen)?
+            } else {
+                sort.at_most(w, &chosen, &value)?
+            };
+            Ok(w.engine.implies(taken, no_later))
+        })?;
+        let any = self.some_member(&ranged, |w, member| {
+            let (filter, _) = body(w, member);
+            w.taken(filter)
+        })?;
+        let both = self.engine.and(&[reached, first]);
+        let holds = self.engine.implies(any, both);
+        self.give(Source::Built, Ok(holds));
+        Ok(chosen)
+    }
+
+    /// The member chosen is one of the taken members, and no taken member is
+    /// ahead of it by the keys in turn.
+    fn first_by(
+        &mut self,
+        over: Ranges<'m, 's>,
+        keys: &mut dyn FnMut(
+            &mut Self,
+            &Value<'m, 's>,
+        ) -> (Option<Truth<'m, 's>>, Vec<(Value<'m, 's>, bool)>),
+        greatest: bool,
+        sort: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        let Some(ranged) = self.ranged(over?, false)? else {
+            return self.own(sort);
+        };
+        let chosen = self.own(sort)?;
+        let reached = self.some_member(&ranged, |w, member| {
+            let (filter, _) = keys(w, member);
+            let taken = w.taken(filter)?;
+            let same = sort.equal(w, &chosen, &member.clone()?)?;
+            Ok(w.engine.and(&[taken, same]))
+        })?;
+        let first = self.each_member(&ranged, |w, member| {
+            let (filter, theirs) = keys(w, member);
+            let taken = w.taken(filter)?;
+            let (_, mine) = keys(w, &Ok(chosen.clone()));
+            let mut first = w.engine.truth(true);
+            for ((mine, _), (theirs, flag)) in mine.into_iter().zip(theirs).rev() {
+                let (mine, theirs) = (mine?, theirs?);
+                let (before, after) = if flag == greatest {
+                    (&mine, &theirs)
+                } else {
+                    (&theirs, &mine)
+                };
+                let ahead = before.sort().less(w, before, after)?;
+                let same = mine.sort().equal(w, &mine, &theirs)?;
+                let tied = w.engine.and(&[same, first]);
+                first = w.engine.or(&[ahead, tied]);
+            }
+            Ok(w.engine.implies(taken, first))
+        })?;
+        let any = self.some_member(&ranged, |w, member| {
+            let (filter, _) = keys(w, member);
+            w.taken(filter)
+        })?;
+        let both = self.engine.and(&[reached, first]);
+        let holds = self.engine.implies(any, both);
+        self.give(Source::Built, Ok(holds));
+        Ok(chosen)
+    }
+
+    fn law(
+        &mut self,
+        params: &[Sort<'m, 's>],
+        vars: &[Sort<'m, 's>],
+        body: &mut dyn FnMut(
+            &mut Self,
+            &[Value<'m, 's>],
+        ) -> (Truth<'m, 's>, Vec<Vec<Value<'m, 's>>>),
+        met: bool,
+        from: Given<'m>,
+    ) -> bool {
+        let reached = from.defines();
+        let stated = self.stated((params, vars), body, reached);
+        if stated.is_err() && !met {
+            return false;
+        }
+        self.give(Source::Given(from), stated);
+        true
+    }
+}

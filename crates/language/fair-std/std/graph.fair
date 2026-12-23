@@ -1,0 +1,15 @@
+# fair
+use std.sets
+record edge[T] { from: T given edge_from, to: T given edge_to }
+fn next_of[T](es: set[edge[T]], x: T) → set[T] = each e ∈ es where e.from = x · e.to
+fn reach[T](es: set[edge[T]], from: set[T]) → set[T] ∈ set[T] where (
+  from ⊆ self ∧ (∀ e ∈ es · e.from ∈ self ⇒ e.to ∈ self)
+)
+  given reach
+fn acyclic[T](es: set[edge[T]]) = ∀ e ∈ es · e.from ∉ reach(es, { e.to })
+fn topo_order[T](es: set[edge[T]], l: list[T]) → list[T] ∈ list[T] where (
+  sets.set_of(self) = sets.set_of(l)
+  ∧ sets.distinct(self)
+  ∧ (∀ e ∈ es · e.from ∈ self ∧ e.to ∈ self ⇒ sets.precedes(self, e.to, e.from))
+)
+  given topo_order

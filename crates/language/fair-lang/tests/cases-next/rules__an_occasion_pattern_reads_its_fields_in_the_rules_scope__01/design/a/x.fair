@@ -1,0 +1,9 @@
+# fair
+enum state = idle | ready
+enum event = save { full: bool, kept: bool } | stop
+record bin { state: state, full: bool }
+machine m over bin.state on event initial idle
+  idle on save → ready
+  idle on stop → stay
+  ready on save, stop → idle
+rule r_kept_is_the_bins for m must when save { @full, kept = full } then full ⇒ state' = ready

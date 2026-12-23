@@ -1,0 +1,9 @@
+error[steps.breaks] a/x.fair:14 r_no_systemctl: `checking on reload → done` at line 13 breaks it: std.process.run("systemctl")
+error[names.no_row] a/x.fair:3 s: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 e: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 r: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 print_steps: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 place_unit: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 reload_units: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 installing: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 r_no_systemctl: has no row in meta/ids.tsv; fmt mints one

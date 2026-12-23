@@ -1,0 +1,37 @@
+# fair
+use std.clock
+use std.observed
+const most: duration = 2s
+enum cst = idle | asking | done
+enum cev = start | settled via clock.timer { after = 1s }
+enum sst = ready | resting
+enum sev = tick
+record cli { state: cst }
+record srv { state: sst }
+interface Store
+  op Read(int) → int
+interface Disk
+  op Fetch(int) → int
+    via clock.limit { most = 5s }
+component disk
+component store
+  var s: srv
+  machine sm over srv.state on sev initial ready
+    ready, resting on Store.Read → stay do Disk.Fetch(input)
+    ready on tick → resting
+    resting on tick → ready
+component client
+  var c: cli
+  machine cm over cli.state on cev initial idle terminal done
+    idle on start → asking do Store.Read(1)
+    asking on settled → done
+    asking on start → stay
+    idle on settled → stay
+    rule r_read_in_time must when start then ◇≤ most · state = done
+component user
+  via observed.outside
+flow user → client { start }
+flow user → store { tick }
+flow client → store { Store.Read }
+  via clock.limit { most = 1s }
+flow store → disk { Disk.Fetch }

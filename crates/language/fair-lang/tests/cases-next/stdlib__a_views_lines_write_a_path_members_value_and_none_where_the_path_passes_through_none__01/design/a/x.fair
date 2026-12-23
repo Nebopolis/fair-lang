@@ -1,0 +1,27 @@
+# fair
+use std.view
+record keeper { called: text, years: int }
+record hive { label: text, keeper: keeper? }
+view.view kept {
+  of = hive,
+  at = command { program = "apiary", words = ["kept"], layout = view.line_layout.table },
+  shows = [label, keeper.called, keeper.years]
+}
+fn kept_text(hs: list[hive]) → list[text] = view.lines(kept, hs)
+const yard: list[hive] = [
+  hive { label = "north", keeper = keeper { called = "ada", years = 12 } },
+  hive { label = "south", keeper = none },
+  hive { label = "east", keeper = keeper { called = "grace", years = 3 } }
+]
+rule r_yard_lines must then kept_text(yard) = [
+  "label  called  years",
+  "north  ada     12",
+  "south",
+  "east   grace   3"
+]
+record owner { called: text }
+record pair { keeper: keeper, owner: owner }
+view.view paired { of = pair, at = command { program = "apiary", words = ["paired"], layout = view.line_layout.table }, shows = [keeper.called, owner.called] }
+record crew { keepers: list[keeper] }
+view.view crewed { of = crew, at = command { program = "apiary", words = ["crewed"], layout = view.line_layout.table }, shows = [keepers.called] }
+fn crewed_text(cs: list[crew]) → list[text] = view.lines(crewed, cs)

@@ -1,0 +1,9 @@
+# fair
+enum state = idle | busy
+enum event = go
+record task { state: state, n: int, seen: set[text], wanted: set[text] }
+machine m over task.state on event initial idle
+  idle on go when n > 0 ∨ seen ⊆ wanted → busy
+  idle on go when n > 5 → idle
+  busy on go when seen ⊆ wanted → idle
+  busy on go when n < 0 → stay

@@ -1,0 +1,66 @@
+# fair
+use std.strings
+use std.observed { outside }
+enum phase = sorting | closed | faulted | held | moving
+enum event = sorted
+enum order =
+  | retire_truck { id: int }
+  | retire_route { id: int }
+  | retire_bay { id: int }
+  | look { id: int }
+record parcel { id: int, label: text, route: int, bay: int, first: int, second: int }
+record yard { parcels: list[parcel] }
+record prefs { terse: bool }
+record desk {
+  state: phase,
+  order: order,
+  yard: yard,
+  prefs: prefs,
+  broken: bool,
+  loaded: bool,
+  name: text
+}
+record slot { what: text, key: text, label: text, tip: text }
+const row: template[slot] = "  * {what} number {key}, labelled {label}  (to clear it: {tip})"
+fn digits(i: int) → text = strings.decimal(i)
+fn tip(p: prefs, words: text) → text = (
+  match p.terse | true → "run: " ++ words | false → "please run: " ++ words
+)
+fn rides(j: parcel, id: int) → bool = j.first = id ∨ j.second = id
+fn parcel_row(j: parcel, p: prefs) → text = row {
+  what = "parcel",
+  key = digits(j.id),
+  label = j.label,
+  tip = tip(p, "depot parcel move --id " ++ digits(j.id))
+}
+fn changes(o: order) → bool = match o | look { etc } → false | _ → true
+fn checked(o: order) → bool = match o | look { etc } → false | _ → true
+fn riders(o: order, y: yard, p: prefs) → list[text] = (
+  match o
+  | retire_truck { @id } → (each j ∈ y.parcels where rides(j, id) · parcel_row(j, p))
+  | retire_route { @id } → (each j ∈ y.parcels where j.route = id · parcel_row(j, p))
+  | retire_bay { @id } → (each j ∈ y.parcels where j.bay = id · parcel_row(j, p))
+  | _ → []
+)
+component depot
+  var d: desk
+  var notes: list[text]
+  machine turns over d.state on event initial sorting terminal closed, faulted, held, moving otherwise stay
+    sorting on sorted
+      | d.broken → faulted
+      | ¬ changes(d.order) → closed
+      | d.loaded ∧ checked(d.order) → held do list_riders
+      | else → moving
+  effect list_riders reads d writes notes
+    rule r_rows must then (
+      notes'
+      = (
+        notes
+        ++ ["still loaded: " ++ d.name]
+        ++ riders(d.order, d.yard, d.prefs)
+        ++ ["move those parcels first"]
+      )
+    )
+component gate
+  via outside
+flow gate → depot { event }

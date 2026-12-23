@@ -1,0 +1,4 @@
+error[names.no_row] jobs/texts.fair:2 new_task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/texts.fair:3 job_line: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/texts.fair:4 kept: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/texts.fair:5 moved: has no row in meta/ids.tsv; fmt mints one

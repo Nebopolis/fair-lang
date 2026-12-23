@@ -1,0 +1,7 @@
+error[steps.breaks] a/x.fair:11 `named` breaks it for `x = p { n = 0 }`, where it gives `"i"`
+error[types.ambiguous] a/x.fair:13 two provisions of the type would answer, `provides Tag[int]` and `provides Tag[text]`: call it on a value of the one interface
+error[names.no_row] a/x.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:9 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:10 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:13 the node has no row in the ids table, so fmt mints it one

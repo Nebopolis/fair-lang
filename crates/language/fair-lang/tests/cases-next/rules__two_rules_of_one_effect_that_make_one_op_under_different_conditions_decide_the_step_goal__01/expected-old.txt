@@ -1,0 +1,14 @@
+warning[steps.undecided] a/x.fair:6: not decided whether step a.phase.idle on a.tick.go → a.phase.busy of a.worker.m leaves a place it writes within the refinement a.job states: the solver found values under which the rule a.run.on_slow of a call holds, and evaluation with them computes it false
+error[names.no_row] a/x.fair:3: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:8: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:9: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:11: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:13: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:17: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:20: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:22: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:23: the node has no row in the ids table, so fmt mints it one

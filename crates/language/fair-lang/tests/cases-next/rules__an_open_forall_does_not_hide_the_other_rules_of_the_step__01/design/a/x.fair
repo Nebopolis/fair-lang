@@ -1,0 +1,20 @@
+# fair
+enum state = idle | busy
+enum event = go
+record task { state: state, total: int, n: int, flag: bool, g: bool }
+enum cmd = x | y
+machine m over task.state on event initial idle
+  idle on go → busy do count_all, mark, copy
+  busy on go → idle
+effect put(c: cmd) writes total
+  rule r_put must then total' = total + 1
+effect count_all writes total
+  rule r_all must then ∀ c ∈ cmd · put(c)
+effect mark writes flag
+  rule r_mark must then flag' = (total > 5)
+effect copy writes g
+  rule r_copy must then g' = flag
+rule r_n for m must when state = idle then n' = n + 1
+rule r_total for m must when state = idle then total' = 0
+rule r_flag for m must when state = idle ∧ total = 4 then flag'
+rule r_g for m must when state = idle ∧ total = 4 then g'

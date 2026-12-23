@@ -1,0 +1,12 @@
+error[secrets.leak] a/x.fair:14: `a.token` stays in `server`, and `Node.Start.token` carries it to `node`
+error[secrets.logged] a/x.fair:17 server_log: `a.token` stays in `server`, and the log `server_log` holds it at `logged.started.with.token`
+error[names.no_row] a/x.fair:4 token: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 start: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 Node: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 server: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 node: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 issuer: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 logged: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 server_log: has no row in meta/ids.tsv; fmt mints one

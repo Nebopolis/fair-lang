@@ -1,0 +1,17 @@
+# fair
+enum st = idle | busy
+enum ev = go
+record srv { state: st, ks: list[int], flag: bool }
+component a
+  var s: srv
+  effect arm writes s.flag
+    rule r_arm must then s.flag'
+  fn hits(x: srv, `on`: bool) → int
+    | _, true → (count k ∈ x.ks · k = 1)
+    | _, false → 0
+  machine m over s.state on ev initial idle
+    idle on go → busy do arm
+    busy on go → idle
+  rule r_hits must then hits(s, s.flag) = 0
+component client
+flow client → a { go }

@@ -1,0 +1,13 @@
+warning[composition.unhandled] a/x.fair:8 m: `idle` takes no transition on Tasks.Kick, which can reach it: each such pair is a question until a transition or `→ stay` answers it
+warning[machines.unreachable] a/x.fair:8 m: `done` is unreachable from `idle`
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 id: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 server: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 Tasks: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 kick: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 kicked: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:19: has no row in meta/ids.tsv; fmt mints one

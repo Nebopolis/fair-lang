@@ -1,0 +1,9 @@
+warning[model.undecided] a/x.fair:4 not asked, as it rests on an error: a list is asked here, and this is a set: write it `[a, b]`, its members in the order the list keeps
+warning[model.undecided] a/x.fair:4 not asked, as it rests on an error: a list is asked here, and this is a set: write it `[a, b]`, its members in the order the list keeps
+warning[model.undecided] a/x.fair:9 not asked, as it rests on an error: a set is asked here, and this is a list: write it `{ a, b }`
+warning[model.undecided] a/x.fair:9 not asked, as it rests on an error: a set is asked here, and this is a list: write it `{ a, b }`
+error[types.mismatch] a/x.fair:7 a list is asked here, and this is a set: write it `[a, b]`, its members in the order the list keeps
+error[types.mismatch] a/x.fair:13 a set is asked here, and this is a list: write it `{ a, b }`
+error[names.no_row] a/x.fair:3 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:9 the node has no row in the ids table: run fmt on the design to mint it one

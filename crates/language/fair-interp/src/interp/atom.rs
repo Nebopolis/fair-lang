@@ -1,0 +1,193 @@
+//! What one value the session asks a domain for stands for: read of its
+//! root through these fields exactly. Within one goal, two reads of one
+//! thing are one value. Its fields are never cut as a [`Place`]'s are,
+//! since `a.next` and `a.next.next` are two values.
+
+use fair_base::{Cited, CitedText};
+use fair_syntax::NodeRef;
+
+use crate::moment::Moment;
+use fair_names::symbols::forms::FormLocal;
+use fair_names::symbols::{ConstId, FieldId, Group as _, OpId, Sym, Symbols, VarId};
+use fair_sema::model::machine::Event;
+use fair_sema::model::place::{Place, Root, said_through};
+
+/// What an atom's value is read of.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) enum AtomOf {
+    /// A local of a body the goal reads that nothing in the goal binds,
+    /// by its symbol.
+    Local(Sym),
+    /// A const whose value the check does not compute: a choice of the
+    /// design, with what bounds it assumed.
+    Const(ConstId),
+    /// What the root of a place holds at a moment of the step, which is
+    /// one value whichever body reads it.
+    Held(Root, Moment),
+    /// What the event a step takes carries: a variant's payload.
+    Event(Event),
+    /// The `0`-based input parameter carried by an op served by a step.
+    OpArg(OpId, usize),
+    /// A value the design leaves undecided, by the node of its term.
+    Undecided(NodeRef),
+    /// What an operator over the states of a run gives, by the node of
+    /// its term: any value of its type at one state.
+    Temporal(NodeRef),
+    /// That the step makes the call a rule of a call it makes names, by
+    /// the node of its term: the rule's world may have it made or not.
+    Made(NodeRef),
+    /// What the call the step makes at the node gives: an effect's result
+    /// or an op's answer.
+    Result(NodeRef),
+    /// What the step that serves the op answers it.
+    Answer(OpId),
+    /// Which of its events a step that takes several takes.
+    Taken,
+}
+
+/// One value, read of its root through its fields.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(super) struct Atom {
+    pub(super) root: AtomOf,
+    pub(super) fields: Box<[FieldId]>,
+}
+
+impl Atom {
+    /// The value `root` stands for itself.
+    pub(super) fn of(root: AtomOf) -> Atom {
+        Atom {
+            root,
+            fields: Box::new([]),
+        }
+    }
+
+    /// What `place` holds at `moment`.
+    pub(super) fn held(place: &Place, moment: Moment) -> Atom {
+        Atom {
+            root: AtomOf::Held(place.root(), moment),
+            fields: place.path().into(),
+        }
+    }
+
+    /// Its field `field`.
+    pub(super) fn with(&self, field: FieldId) -> Atom {
+        self.under(&[field])
+    }
+
+    /// Its fields `path`, in turn.
+    pub(super) fn under(&self, path: &[FieldId]) -> Atom {
+        let fields: Vec<FieldId> = self.fields.iter().chain(path).copied().collect();
+        Atom {
+            root: self.root,
+            fields: fields.into(),
+        }
+    }
+
+    /// The atom it is a field of, with that field.
+    pub(super) fn parent(&self) -> Option<(Atom, FieldId)> {
+        let (field, rest) = self.fields.split_last()?;
+        let parent = Atom {
+            root: self.root,
+            fields: rest.into(),
+        };
+        Some((parent, *field))
+    }
+
+    /// The root and moment of a place's atom, none for any other.
+    pub(super) const fn held_at(&self) -> Option<(Root, Moment)> {
+        match self.root {
+            AtomOf::Held(root, moment) => Some((root, moment)),
+            AtomOf::Local(_)
+            | AtomOf::Const(_)
+            | AtomOf::Event(_)
+            | AtomOf::OpArg(..)
+            | AtomOf::Undecided(_)
+            | AtomOf::Temporal(..)
+            | AtomOf::Made(..)
+            | AtomOf::Result(..)
+            | AtomOf::Answer(_)
+            | AtomOf::Taken => None,
+        }
+    }
+
+    /// Whether this atom reads `place`, a field under it, or an enclosing
+    /// record that contains it, at any moment.
+    pub(super) fn overlaps_place(&self, place: &Place) -> bool {
+        let Some((root, _)) = self.held_at() else {
+            return false;
+        };
+        if root != place.root() {
+            return false;
+        }
+        let path = place.path();
+        self.fields.starts_with(path) || path.starts_with(&self.fields)
+    }
+
+    /// What the same place holds at `moment`, where the atom is a place's:
+    /// any other atom is itself.
+    pub(super) fn at(&self, moment: Moment) -> Atom {
+        let root = match self.root {
+            AtomOf::Held(root, _) => AtomOf::Held(root, moment),
+            other => other,
+        };
+        Atom {
+            root,
+            fields: self.fields.clone(),
+        }
+    }
+
+    /// Whether it is what a place holds once a call of the step wrote it.
+    pub(super) fn is_written(&self) -> bool {
+        self.held_at()
+            .is_some_and(|(_, moment)| !moment.is_before())
+    }
+
+    /// Whether it is an input of the step a goal is asked across: what a
+    /// place holds before it, what its event carries, which event it
+    /// takes, a const or a value the design leaves undecided, rather than
+    /// what the step's calls give. What `now` holds is an input at any
+    /// moment.
+    pub(super) fn is_input(&self, now: VarId) -> bool {
+        match self.root {
+            AtomOf::Held(root, moment) => moment.is_before() || root.is_var(now),
+            AtomOf::Local(_)
+            | AtomOf::Const(_)
+            | AtomOf::Event(_)
+            | AtomOf::OpArg(..)
+            | AtomOf::Undecided(_)
+            | AtomOf::Temporal(..)
+            | AtomOf::Taken => true,
+            AtomOf::Made(..) | AtomOf::Result(..) | AtomOf::Answer(_) => false,
+        }
+    }
+
+    /// What it stands for in a witness, each design name cited: its root
+    /// and the fields read of it, as a place says them, then the mark of
+    /// its moment.
+    pub(super) fn shown(&self, symbols: &Symbols) -> CitedText<Cited> {
+        if let AtomOf::Held(root, moment) = self.root {
+            return root
+                .said_fields(&self.fields, symbols)
+                .text(&moment.to_string());
+        }
+        let of = CitedText::new();
+        let root = match self.root {
+            AtomOf::Held(..) => of,
+            AtomOf::Local(local) => of.cite(symbols.path(local)),
+            AtomOf::Const(of_const) => of.cite(symbols.path(of_const.symbol())),
+            AtomOf::Event(event) => match event {
+                Event::Variant(variant) => of.cite(symbols.path(variant.symbol())),
+                Event::Op(_) => of.text(FormLocal::Input(0).into()),
+            },
+            AtomOf::OpArg(_, 0) => of.text(FormLocal::Input(0).into()),
+            AtomOf::OpArg(_, index) => of.text(&format!("input#{index}")),
+            AtomOf::Undecided(_) | AtomOf::Temporal(..) => of.text("?"),
+            AtomOf::Made(..) => of.text("made"),
+            AtomOf::Result(..) => of.text(FormLocal::Result.into()),
+            AtomOf::Answer(_) => of.text(FormLocal::Answer.into()),
+            AtomOf::Taken => of.text("the event taken"),
+        };
+        let fields = self.fields.iter().map(|field| field.symbol());
+        said_through(root, fields, symbols)
+    }
+}

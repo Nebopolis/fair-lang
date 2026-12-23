@@ -1,0 +1,13 @@
+# fair
+use std.store
+use b { caught_up }
+const limit: int = 9
+enum state = idle | busy
+enum event = go | stop
+record task { state: state, last: store.cursor }
+machine m over task.state on event initial idle
+  idle on go → busy do store.advance(last, 7)
+  idle on stop → stay
+  busy on stop → idle
+  busy on go → idle
+rule r_caught for m must when go then state' = busy ⇒ caught_up(last', limit)

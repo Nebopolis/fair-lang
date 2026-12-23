@@ -1,0 +1,6 @@
+error[types.mismatch] a/x.fair:6 whole: `1e9` is a number, where int is asked
+error[names.no_row] a/x.fair:2 e: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 big: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 small: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 five: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 whole: has no row in meta/ids.tsv; fmt mints one

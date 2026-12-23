@@ -1,0 +1,11 @@
+# fair-ties 1
+1vs0ncaf	qe34kchw:src/lib.rs	tries_left	carries	host	8d3aecfd.f047fdea
+1vs0ncaf	qe34kchw:src/lib.rs	tests::retries_stop	evidence	host	8d3aecfd.f518d35e
+2ga2bx2g	qe34kchw:proto/jobs.proto	JobState	carries	host	58a47b16.7800fae9
+2ga2bx2g	qe34kchw:src/lib.rs	JobState	carries	host	58a47b16.ad15ae63
+beawkk1e	qe34kchw:proto/jobs.proto	Job	carries	host	a13fcbe9.ed10ead9
+beawkk1e	qe34kchw:src/lib.rs	Job	carries	host	a13fcbe9.6dcfb6a4
+hgaxv5vg	qe34kchw:src/lib.rs	TURN_LIMIT	carries	host	45e997a6.6e49f9d9
+p7m5ws4m	qe34kchw:src/lib.rs	Command	carries	host	e9679f29.d4887c23
+te8w1nsc	qe34kchw:src/lib.rs	RETRY_MOST	carries	host	38b8484c.3b0a4639
+yqf5gy4a	qe34kchw:src/lib.rs	Cli	carries	host	c49e6e7d.df2de3e2

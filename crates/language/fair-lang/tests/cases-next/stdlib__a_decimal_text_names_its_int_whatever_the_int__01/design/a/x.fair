@@ -1,0 +1,5 @@
+# fair
+use std.strings { decimal }
+fn twelve(a: int) → bool = decimal(a) = "12"
+  rule r_pins must then result ⇒ a = 12
+  rule r_names must then a = 12 ⇒ result

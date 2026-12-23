@@ -1,0 +1,8 @@
+warning[composition.unhandled] a/x.fair:5 m: `busy` takes no transition on go, which can reach it: each such pair is a question until a transition or `→ stay` answers it
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 kick: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 k: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 feeder: has no row in meta/ids.tsv; fmt mints one

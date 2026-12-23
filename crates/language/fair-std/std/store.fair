@@ -1,0 +1,103 @@
+# fair
+use std.observed { observed }
+use std.clock { blocking }
+enum format = json | jsonl | text | toml | rows
+enum write_mode = `once` | rewrite | atomic | append
+enum read_mode = at_start | on_demand | never
+enum keeping = memory | disk
+enum removal = never | with_job | swept
+record no_holes {}
+record file[T, K = T] {
+  path: template[K] given file_path,
+  keys: TYPE[K]? = none,
+  under: NAME[dir]? = none given file_under,
+  holds: TYPE[T],
+  format: format = json,
+  written: write_mode = rewrite,
+  read: read_mode = on_demand,
+  owner_only: bool = false,
+  tolerant: bool = false,
+  version: int? = none,
+  aside: text? = none
+}
+record dir[K = no_holes] {
+  path: template[K] given dir_path,
+  keys: TYPE[K]? = none,
+  under: NAME[dir]? = none given dir_under,
+  holds: set[NAME] = {},
+  removed: removal = never,
+  owner_only: bool = false
+}
+fn path_of[T, K, D](x: file[T, K] ∪ dir[D]) → path
+  given path_of
+record mount { dir: NAME[dir], at: path, env: text? = none, writable: bool = false }
+record log {
+  entry: KIND[`record` ∪ `enum`] given log_entry,
+  by: member[entry]? = none,
+  most: int,
+  line_most: int? = none,
+  kept: keeping = memory
+}
+  given log
+record reads_entry {}
+  via attr { on = { `fn` } }
+record kept { in: NAME[file] }
+  via attr { on = { `var`, field, `const` } }
+record added_in { version: int }
+  via attr { on = { field } }
+record bound { most: int? = none, compacted_by: KIND[`effect`]? = none, keeps: KIND[`fn`]? = none }
+  via attr { on = { field, `var`, `const` } }
+record sequenced { number: KIND[field] }
+  via attr { on = { field, `var`, `const` } }
+record cursor { at: (int where self ≥ 0) }
+fn unread(c: cursor, n: int) = c.at < n
+effect advance(c: cursor, to: int) writes c.at
+  rule q_moves must when c.at < to then c.at' = to
+  rule q_stays must when to ≤ c.at then c.at' = c.at
+record written_as { type: TYPE }
+  via attr { on = { field, `record` } }
+record frame { writes: set[NAME[file ∪ dir ∪ log]] = {} given frame_writes }
+  given frame
+  via attr { on = { `component` } }
+const frames: check_kind = _ {}
+effect write[T, K](f: file[T, K]) writes f
+  via blocking
+  rule s_once_never_rewritten must then ¬ (f.written = `once` ∧ written(f))
+fn content[T, K](f: file[T, K]) → text
+  given run
+  via reads_entry
+effect remove[K](d: dir[K]) writes d
+  via blocking
+effect move[T, K, D](x: file[T, K] ∪ dir[D], to: path) writes x
+  via blocking
+effect link(`at`: path, to: path) writes `at`
+  via blocking
+enum entry_kind = missing | regular | directory | special
+fn kind[T, K, D](p: path ∪ file[T, K] ∪ dir[D]) → entry_kind ∈ entry_kind where self = missing ⇔ size(p) = none
+  via observed { by = filesystem }
+  via reads_entry
+fn modified[T, K, D](p: path ∪ file[T, K] ∪ dir[D]) → time? ∈ time? where self = none ⇔ size(p) = none
+  via observed { by = filesystem }
+  via reads_entry
+fn size[T, K, D](p: path ∪ file[T, K] ∪ dir[D]) → int? ∈ int? where self = none ∨ 0 ≤ self
+  via observed { by = filesystem }
+  via reads_entry
+fn resolved(p: path) → path? ∈ path? where self = none ∨ absolute(self)
+  via observed { by = filesystem }
+  via reads_entry
+fn nearest_at_or_above(dir: path, name: path) → path? ∈ path? where (
+  self = none ∨ (under(dir, self) ∧ kind(join_path(self, name)) ≠ missing)
+)
+  via observed { by = filesystem }
+  via reads_entry
+fn entries[D](d: path ∪ dir[D]) → list[path] ∈ list[path] where kind(d) ≠ directory ⇒ self = []
+  via observed { by = filesystem }
+  via reads_entry
+effect append[E](l: log, e: E) writes l
+fn read[T, K](f: file[T, K]) → T
+  given run
+  via reads_entry
+fn written[T, K](f: file[T, K])
+  given run
+fn logged[E](l: log, e: E)
+rule s_never_removed must then ∀ d ∈ dir where d.removed = removal.never · ¬ remove(d)

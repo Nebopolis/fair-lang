@@ -1,0 +1,23 @@
+# fair
+use std.observed
+enum mode = fast | slow
+enum phase = idle | busy
+enum tick = go
+record job { phase: phase, mode: mode, size: int } where size ≥ 0
+record query { key: int }
+record reply { ok: bool }
+interface Store
+  op Fetch(query) → reply
+component store
+  var z: int
+component worker
+  var j: job
+  machine m over j.phase on tick initial idle terminal busy otherwise stay
+    idle on go → busy do run
+effect run reads j writes j.size
+  rule on_fast must when j.mode = fast then Store.Fetch
+  rule on_slow must when j.mode = slow then Store.Fetch
+component user
+  via observed.outside
+flow user → worker { go }
+flow worker → store { Store.Fetch }

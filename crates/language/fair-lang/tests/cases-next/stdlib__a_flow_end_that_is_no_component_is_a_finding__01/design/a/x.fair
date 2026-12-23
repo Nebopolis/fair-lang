@@ -1,0 +1,4 @@
+# fair
+record r { n: int }
+component a
+flow a → r { r }

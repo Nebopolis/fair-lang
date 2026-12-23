@@ -1,0 +1,93 @@
+# fair
+use std.observed { observed, fact, outside }
+use std.store
+component git
+  via outside { version = "2.23" }
+type object_id
+fn parse_object_id(t: text) → object_id?
+fn object_id_text(o: object_id) → text
+type ref_name
+fn parse_ref_name(t: text) → ref_name?
+fn ref_name_text(r: ref_name) → text
+fn head_ref → ref_name
+type branch
+fn parse_branch(t: text) → branch?
+fn branch_text(b: branch) → text
+fn branch_ref(b: branch) → ref_name ∈ ref_name where self ≠ head_ref
+fn one_ref_per_branch(a: branch, b: branch) = branch_ref(a) = branch_ref(b) ⇒ a = b
+  via law
+record commit { id: object_id, parents: list[object_id], tree: object_id, message: text }
+record ref { name: ref_name, at: object_id? }
+fn head_commit(root: path) → object_id?
+  via observed { of = git }
+fn commit_at(id: object_id) → commit? ∈ commit? where (
+  self = none ∨ (self.id = id ∧ (∀ p ∈ self.parents · ancestor(p, id)))
+)
+  via observed { of = git }
+  via fact { of = git, source = "git-rev-list(1)" }
+fn tree_of(id: object_id) → object_id? = match commit_at(id) | @c when c ≠ none → c.tree | _ → none
+fn ancestor(a: object_id, b: object_id) ∈ bool where a = b ⇒ self
+  via observed { of = git }
+  via fact { of = git, source = "git-merge-base(1)" }
+fn merge_base(a: object_id, b: object_id) → object_id? ∈ object_id? where (
+  (self ≠ none ⇒ ancestor(self, a) ∧ ancestor(self, b)) ∧ (ancestor(a, b) ⇒ self = a)
+)
+  via observed { of = git }
+  via fact { of = git, source = "git-merge-base(1)" }
+fn first_parents(from: object_id, to: object_id) → list[object_id] ∈ list[object_id] where (
+  ∀ c ∈ self · ancestor(c, to) ∧ ¬ ancestor(c, from)
+)
+  via observed { of = git }
+  via fact { of = git, source = "git-rev-list(1)" }
+fn patch_id(from: object_id, to: object_id) → text?
+  via observed { of = git }
+  via fact { of = git, source = "git-patch-id(1)" }
+fn switch_keeps_edits → (bool where self)
+  via observed { of = git }
+  via fact { of = git, source = "git-switch(1)", since = "2.23" }
+fn two_way_checkout_keeps_edits → (bool where self)
+  via observed { of = git }
+  via fact { of = git, source = "git-read-tree(1)" }
+fn blob_id(p: path, tree: object_id) → object_id?
+  via observed { of = git }
+effect update_ref(r: ref, to: object_id, expected_old: object_id?) writes r.at
+  rule u_expected_old must then (r.at' = to ∨ r.at' = r.at) ∧ (r.at ≠ expected_old ⇒ r.at' = r.at)
+    via fact { of = git, source = "git-update-ref(1)" }
+effect update_refs(
+  a: ref,
+  a_to: object_id,
+  a_old: object_id?,
+  b: ref,
+  b_to: object_id,
+  b_old: object_id?
+) writes a.at, b.at
+  rule u_all_or_none must then (
+    ((a.at' = a_to ∧ b.at' = b_to) ∨ (a.at' = a.at ∧ b.at' = b.at))
+    ∧ (a.at ≠ a_old ∨ b.at ≠ b_old ⇒ a.at' = a.at ∧ b.at' = b.at)
+  )
+    via fact { of = git, source = "git-update-ref(1)" }
+record trailer { key: text, value: text }
+fn trailers(message: text) → list[trailer] ∈ list[trailer] where (
+  ∀ t ∈ self · t.key ≠ "" ∧ trim(t.value) = t.value
+)
+  via fact { of = git, source = "git-interpret-trailers(1)" }
+fn worktree_root(dir: path) → path? = store.nearest_at_or_above(dir, ".git")
+  via fact { of = git, source = "git(1)" }
+fn gitdir_of(root: path) → path? ∈ path? where (
+  store.kind(join_path(root, ".git")) ≠ regular ⇒ self = none
+)
+  via observed { by = filesystem }
+  via store.reads_entry
+  via fact { of = git, source = "gitrepository-layout(5)" }
+fn linked_common_dir(root: path) → path? ∈ path? where gitdir_of(root) = none ⇒ self = none
+  via observed { by = filesystem }
+  via store.reads_entry
+  via fact { of = git, source = "git-worktree(1)", since = "2.5" }
+fn common_root(common: path) → path ∈ path where (
+  (base_name(common) = ".git" ⇒ self = parent(common))
+  ∧ (base_name(common) ≠ ".git" ⇒ self = common)
+)
+  via fact { of = git, source = "gitrepository-layout(5)" }
+fn main_root(root: path) → path = (
+  match linked_common_dir(root) | @c when c ≠ none → common_root(c) | _ → root
+)

@@ -1,0 +1,14 @@
+error[steps.breaks] a/x.fair:22 r_top_nonneg: `a.Server.Open → ok` at line 21 breaks it: a.count′ = -1
+error[names.no_row] a/x.fair:2 st: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 ev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 req: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 ok: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 srv: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 Server: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 count: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 put: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 a: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:19 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:20: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:21 r_open: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:22 r_top_nonneg: has no row in meta/ids.tsv; fmt mints one

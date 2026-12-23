@@ -1,0 +1,9 @@
+# fair
+type label = text where self ≠ ""
+fn tag_of(n: int) → text ∈ text
+fn name_of(n: int) → text ∈ text where self ≠ ""
+fn tag(n: int) → text = tag_of(n)
+fn name(n: int) → text = name_of(n + 1)
+fn shown(l: label) → text = l
+fn bad(n: int) → text = shown(tag(n))
+fn good(n: int) → text = shown(name(n))

@@ -1,0 +1,23 @@
+# fair
+use std.observed { outside, fact }
+const prompt_cache_ttl: duration = 5m
+record account { id: text }
+record usage_window { utilization: int, resets_at: time }
+record usage_request { account: account, user_agent: text }
+enum usage_answer =
+  | answered { room: int }
+  | limited { retry_after: time? }
+  | token_refused
+  | failed
+interface UsageEndpoint
+  op GetUsage(usage_request) → usage_answer
+component anthropic
+  via outside { version = "2026-01" }
+record prompt_cache_entry { owner: account }
+fn cache_hit(entry: prompt_cache_entry, caller: account, age: duration) → bool
+rule prompt_cache_is_per_account must by assumption then (
+  ∀ entry ∈ prompt_cache_entry
+  · ∀ caller ∈ account
+    · ∀ age ∈ duration · cache_hit(entry, caller, age) ⇒ entry.owner = caller ∧ age ≤ prompt_cache_ttl
+)
+  via fact { of = anthropic, source = "Anthropic API prompt caching documentation" }

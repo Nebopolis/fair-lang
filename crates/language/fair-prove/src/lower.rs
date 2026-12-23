@@ -1,0 +1,431 @@
+//! The solver as a domain of fair-interp's one interpretation. The interpreter states what
+//! each term, type and step means through `fair_interp::interp`'s traits;
+//! [`Solving`] answers each operation with the solver's terms, and keeps
+//! what it was given, why a model may break nothing, and the values the interpreter
+//! asked it to make. A value of each sort is one term of the solver's sort
+//! its [`Encoding`] holds. What a model the solver finds gives is read back
+//! by the interpreter, through [`SolverModel`].
+
+use std::cell::Cell;
+use std::collections::HashMap;
+
+use indexmap::IndexMap;
+
+use fair_interp::interp::handles::{DataShape, Entity};
+use fair_interp::interp::interpreted::Interpreted;
+use fair_sema::model::declared::{Declared, kind};
+use fair_solve::{AnySort, Asks, BoolS, Builds, Engine, FnSym, SetS, Sx, Term};
+
+pub(crate) mod across;
+mod encoding;
+mod family;
+mod keeping;
+mod lowered;
+mod natives;
+mod quant;
+mod readout;
+mod scope;
+mod solving;
+mod sorts;
+mod steps;
+mod termless;
+mod unlowering;
+
+pub(crate) use encoding::Encoding;
+pub(crate) use family::DataFamily;
+use family::Families;
+pub(crate) use keeping::KeepsCalls;
+pub(crate) use lowered::Lowered;
+pub(crate) use natives::Native;
+pub(crate) use readout::{ModelRead, SolverModel};
+pub(crate) use scope::{Satisfied, Scope, Source};
+pub(crate) use solving::Reflected;
+pub(crate) use steps::{Guards, Machine, Taken};
+pub(crate) use termless::NoTerm;
+pub(crate) use unlowering::{Fault, Unlowered};
+
+use crate::verdict::Concluded;
+
+/// What a tactic gives: a verdict that holds or breaks, or why there is none.
+pub(crate) type Concluding<'m> = Result<Concluded<'m>, NoTerm<'m>>;
+
+/// A sort of the solver's domain: the encoding of one type.
+pub(crate) type Sort<'m, 's> = std::rc::Rc<Encoding<'m, 's>>;
+
+/// The laid-out parts of each data sort, set once by `Sorts::lay_out`.
+pub(crate) type DataLayouts<'m, 's> = HashMap<AnySort<'s>, DataShape<'m, Sort<'m, 's>>>;
+
+/// A value of the solver's domain: a term with the sort it is of, or why
+/// it has none.
+pub(crate) type Value<'m, 's> = Result<Lowered<'m, 's>, NoTerm<'m>>;
+
+/// A truth of the solver's domain, or why it has none.
+pub(crate) type Truth<'m, 's> = Result<Sx<'s, BoolS>, NoTerm<'m>>;
+
+/// The key of a variable of the solver: the nth entity the interpreter asked a fresh
+/// value of, or the nth value the domain made of its own, which stands
+/// for nothing of the design.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum SolverKey {
+    /// The entity at this place of [`Solving::entities`].
+    Entity(u32),
+    /// A value, sort or family the domain made of its own.
+    Own(u32),
+}
+
+/// The solver as the domain of one goal's interpretation: the engine,
+/// what each scope was given, and what the domain keeps of its own. It
+/// holds no right to ask the solver, so a binder's body, which the interpreter runs
+/// with the domain alone, asks no question.
+pub(crate) struct Solving<'m, 'e, 's> {
+    engine: &'e mut Engine<'s, SolverKey>,
+    /// The interpretation the goal is asked in, whose natives compute the
+    /// functions the checker computes.
+    within: &'m Interpreted,
+    /// What the goal's own scope was given.
+    goal: Scope<'m, 's>,
+    /// The body of each binder and law the interpreter is interpreting now,
+    /// innermost last.
+    bodies: Vec<Scope<'m, 's>>,
+    /// The body of each call the interpreter is reading now whose givens
+    /// the engine holds back, innermost last; outside every binder.
+    held: Vec<Scope<'m, 's>>,
+    /// Which pass at the goal this is.
+    pass: Pass,
+    /// What this pass did with the bodies it may hold.
+    holding: Holding,
+    /// The test of each case the interpreter reads the value of now, each
+    /// joined with the tests around it, innermost last.
+    cases: Vec<Sx<'s, BoolS>>,
+    /// The members each binder open now binds, outermost first: a value
+    /// the domain makes inside is a function of them.
+    members: Vec<(Term<'s>, fair_solve::Sort<'s>)>,
+    /// Each entity the interpreter asked a fresh value of, with its variable, which
+    /// [`SolverKey::Entity`] names by its place.
+    entities: Vec<(Entity<'m>, Term<'s>)>,
+    /// Each function the checker computes, and each function a call of
+    /// which has its body held back, as the solver holds it.
+    natives: IndexMap<FnSym<'s>, Native<'m, 's>>,
+    /// Each value of an opaque sort the interpreter wrote, distinct from the others
+    /// of its sort.
+    reflected: Vec<Reflected<'m, 's>>,
+    /// The function families of the domain's own operations.
+    families: Families<'s>,
+    /// The laid-out parts of each data sort.
+    layouts: DataLayouts<'m, 's>,
+    /// Whether the domain is currently lowering the body of a top-level law.
+    in_law: bool,
+    /// Whether `holds_inside` omitted a pure non-bool function body inside a binder
+    /// in this pass; when true, only UNSAT (`Proved`) may settle in `Pass::Held`.
+    inside_held: bool,
+    /// The next key of the domain's own.
+    next: u32,
+    /// Start instant of this solver pass when profiling is active.
+    profile_started: Option<std::time::Instant>,
+    /// Whether lowering stats have already been recorded for this pass.
+    profile_lowered: bool,
+    /// Shared remaining work budget for this goal across passes and checks.
+    work_budget: u64,
+    /// Initial work budget allocated to this solver pass, used to scale tier step caps.
+    initial_budget: u64,
+    /// Lightweight tier or auxiliary stage of the most recent solver query.
+    active_tier: u8,
+    /// Known finite candidate supersets for ground sets built by comprehensions
+    /// or set operations, keyed with the enclosing case guard (if any) under
+    /// which the upper-bound axiom holds.
+    set_superset: HashMap<Sx<'s, SetS>, SetSuperset<'s>>,
+    /// Filtered-set terms whose `within`/`exact` defining axioms have already
+    /// been emitted unconditionally at top level (`self.cases.is_empty()`).
+    set_filters_given: std::collections::HashSet<Sx<'s, SetS>>,
+    /// Nesting depth of deferrable nested refinement asks currently being lowered.
+    nested_depth: u32,
+    /// Callback querying whether a pure callable's body obligations have all been verified.
+    verify_return: &'e dyn Fn(Declared<'m, kind::CallableDecl>) -> bool,
+}
+
+type SetSuperset<'s> = (Option<Sx<'s, BoolS>>, Vec<Term<'s>>);
+
+/// The domain of one goal's interpretation with the right to ask its
+/// solver: the one place a question is asked.
+pub(crate) struct Asking<'m, 'e, 's> {
+    asks: Asks<'s>,
+    domain: Solving<'m, 'e, 's>,
+}
+
+impl<'m, 'e, 's> Asking<'m, 'e, 's> {
+    /// The domain the interpreter interprets the goal over.
+    pub(crate) fn domain(&mut self) -> &mut Solving<'m, 'e, 's> {
+        &mut self.domain
+    }
+}
+
+/// A pass at one goal.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Pass {
+    /// The body of each call the engine may hold back held until a model
+    /// needs it.
+    Held,
+    /// Every body read in place, as each goal was asked before bodies
+    /// were held.
+    Whole,
+}
+
+impl Pass {
+    /// Short label for profiling and tracing.
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Pass::Held => "held",
+            Pass::Whole => "whole",
+        }
+    }
+}
+
+/// What a pass did with the bodies it may hold, the least first.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(crate) enum Holding {
+    /// It read no call whose body it may hold: it read every body in place.
+    Untried,
+    /// It read one, and held none: each was read again in place.
+    Tried,
+    /// It held one.
+    Held,
+}
+
+/// What an answer of the solver's domain comes to.
+pub(crate) trait Settles {
+    /// Whether it is final as a pass with bodies held gives it: a verdict,
+    /// or an error of the design it rests on.
+    fn settles(&self) -> bool;
+}
+
+impl Settles for Concluding<'_> {
+    fn settles(&self) -> bool {
+        self.as_ref().err().is_none_or(NoTerm::settles)
+    }
+}
+
+impl<T> Settles for Result<Option<T>, NoTerm<'_>> {
+    fn settles(&self) -> bool {
+        self.as_ref().err().is_none_or(NoTerm::settles)
+    }
+}
+
+impl Settles for Taken<'_> {
+    fn settles(&self) -> bool {
+        match self {
+            Taken::Maybe(why) => why.settles(),
+            Taken::Always | Taken::Can | Taken::Never => true,
+        }
+    }
+}
+
+/// What `ask` says of one goal in the interpretation `within`, drawing from
+/// and deducting spent work against the goal's shared `work_budget`. It is
+/// asked with the body of each call the engine may hold held back. Where that
+/// held one and is not final, or tried to hold one and held none, it is asked
+/// again with every body read in place using only the remaining budget, so
+/// `Pass::Held` and `Pass::Whole` never exceed the goal's single budget.
+pub(crate) fn solving<'m, T: Settles>(
+    within: &'m Interpreted,
+    work_budget: &Cell<u64>,
+    verify_return: &dyn Fn(Declared<'m, kind::CallableDecl>) -> bool,
+    ask: impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
+) -> T {
+    let total = work_budget.get();
+    let (held, holding, remaining) = asked(within, Pass::Held, total, verify_return, &ask);
+    work_budget.set(remaining);
+    match holding {
+        Holding::Untried => return held,
+        Holding::Held if held.settles() => return held,
+        Holding::Held | Holding::Tried if remaining == 0 => return held,
+        Holding::Held | Holding::Tried => {}
+    }
+    let (whole, _, after_whole) = asked(within, Pass::Whole, remaining, verify_return, &ask);
+    work_budget.set(after_whole);
+    whole
+}
+
+/// What `ask` says in the pass `pass`, what it did with the bodies it may hold,
+/// and how much work budget remains.
+fn asked<'m, T>(
+    within: &'m Interpreted,
+    pass: Pass,
+    budget: u64,
+    verify_return: &dyn Fn(Declared<'m, kind::CallableDecl>) -> bool,
+    ask: &impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
+) -> (T, Holding, u64) {
+    let profiling = crate::profile::is_active();
+    let (answer, holding, remaining) = Engine::with(|engine, asks| {
+        if profiling {
+            engine.enable_profiling();
+        }
+        let domain = Solving {
+            engine,
+            within,
+            goal: Scope::default(),
+            bodies: Vec::new(),
+            held: Vec::new(),
+            pass,
+            holding: Holding::Untried,
+            cases: Vec::new(),
+            members: Vec::new(),
+            entities: Vec::new(),
+            natives: IndexMap::new(),
+            reflected: Vec::new(),
+            families: Families::default(),
+            layouts: HashMap::new(),
+            in_law: false,
+            inside_held: false,
+            next: 0,
+            profile_started: profiling.then(std::time::Instant::now),
+            profile_lowered: false,
+            work_budget: budget,
+            initial_budget: budget,
+            active_tier: 3,
+            set_superset: HashMap::new(),
+            set_filters_given: std::collections::HashSet::new(),
+            nested_depth: 0,
+            verify_return,
+        };
+        let mut asking = Asking { asks, domain };
+        let answer = ask(&mut asking);
+        (answer, asking.domain.holding, asking.domain.work_budget)
+    });
+    #[cfg(test)]
+    tests::PASSES.with(|passes| passes.borrow_mut().push((pass, holding)));
+    (answer, holding, remaining)
+}
+
+/// A binder's body gets the whole domain back, so the interpreter's body closures
+/// run inside it.
+impl<'s> Builds<'s, SolverKey> for Solving<'_, '_, 's> {
+    fn engine(&mut self) -> &mut Engine<'s, SolverKey> {
+        self.engine
+    }
+}
+
+impl<'m, 's> Solving<'m, '_, 's> {
+    /// A key of the domain's own, unlike every other.
+    fn own_key(&mut self) -> SolverKey {
+        let key = SolverKey::Own(self.next);
+        self.next += 1;
+        key
+    }
+
+    /// The scope the interpreter is interpreting in now.
+    fn scope(&mut self) -> &mut Scope<'m, 's> {
+        match self.bodies.last_mut() {
+            Some(body) => body,
+            None => self.held.last_mut().unwrap_or(&mut self.goal),
+        }
+    }
+
+    /// Gives the current scope `holds` for `from` under the innermost path
+    /// of `cases`, so the solver enters it only once that path holds.
+    fn give(&mut self, from: Source<'m>, holds: Truth<'m, 's>) {
+        let from = if self.nested_depth > 0
+            && matches!(
+                from,
+                Source::Built | Source::ImageFilter | Source::ImageInto
+            ) {
+            Source::NestedBuilt
+        } else {
+            from
+        };
+        let holds = holds.map(|holds| self.cased(holds));
+        self.scope().give(from, holds);
+    }
+
+    /// Notes that this pass reads a call whose body it tries to hold.
+    fn tried_holding(&mut self) {
+        self.holding = self.holding.max(Holding::Tried);
+    }
+
+    /// `holds` under the innermost path of `cases`.
+    fn cased(&mut self, holds: Sx<'s, BoolS>) -> Sx<'s, BoolS> {
+        match self.cases.last().copied() {
+            Some(under) => self.engine.implies(under, holds),
+            None => holds,
+        }
+    }
+
+    /// Holds back what the body of a call gave in `held` under no case,
+    /// with `same`, that the call's application `applied` is the body's
+    /// value: the engine enters it only where a model needs it. The scope
+    /// around takes the body's pins and doubts, the givens a verdict cites,
+    /// and all of it where the engine cannot hold it, each under the path of
+    /// cases the call is read under. Whether it was held.
+    fn hold_back(&mut self, held: Scope<'m, 's>, applied: Term<'s>, same: Truth<'m, 's>) -> bool {
+        let given = held.release(self.scope());
+        let (kept, cited): (Vec<_>, Vec<_>) =
+            given.into_iter().partition(|(from, _)| from.holds_back());
+        for (from, holds) in cited {
+            self.give(from, Ok(holds));
+        }
+        if let Ok(same) = same {
+            let parts: Vec<Sx<'s, BoolS>> = (kept.iter().map(|(_, holds)| *holds))
+                .chain([same])
+                .collect();
+            let defines = self.engine.and(&parts);
+            let held = (self.engine.closed(defines))
+                .and_then(|defines| self.engine.held(applied, defines));
+            if held.is_ok() {
+                self.holding = Holding::Held;
+                return true;
+            }
+        }
+        for (from, holds) in kept {
+            self.give(from, Ok(holds));
+        }
+        self.give(Source::Built, same);
+        false
+    }
+
+    /// Gives the scope around, under the path of cases the call is read
+    /// under, all that a body read under no case gave in `held`.
+    fn release(&mut self, held: Option<Scope<'m, 's>>) {
+        if let Some(held) = held {
+            for (from, holds) in held.release(self.scope()) {
+                self.give(from, Ok(holds));
+            }
+        }
+    }
+
+    /// Whether the interpreter is interpreting the body of a binder or a law.
+    fn inside(&self) -> bool {
+        !self.bodies.is_empty()
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::cell::{Cell, RefCell};
+
+    use super::{Holding, Pass};
+
+    thread_local! {
+        /// Each pass this thread made at a goal, in order, with what it did
+        /// with the bodies it may hold.
+        pub(crate) static PASSES: RefCell<Vec<(Pass, Holding)>> =
+            const { RefCell::new(Vec::new()) };
+        /// The asks this thread made of the questions its goals asked again
+        /// and again, each counted once.
+        pub(crate) static ASKS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// Runs `f` with test pass/ask counters temporarily saved and restored on exit or unwind.
+    pub(crate) fn pause_counters<R>(f: impl FnOnce() -> R) -> R {
+        struct Restore(Vec<(Pass, Holding)>, usize);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                PASSES.with(|p| *p.borrow_mut() = std::mem::take(&mut self.0));
+                ASKS.with(|a| a.set(self.1));
+            }
+        }
+        let _guard = Restore(
+            PASSES.with(|p| std::mem::take(&mut *p.borrow_mut())),
+            ASKS.with(|a| a.replace(0)),
+        );
+        f()
+    }
+}

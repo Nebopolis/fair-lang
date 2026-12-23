@@ -1,0 +1,9 @@
+# fair
+enum state = idle | busy | done
+enum event = go | stop
+record task { state: state, n: (int where self ≥ 0) }
+machine m over task.state on event initial idle terminal done
+  idle on go when n > 0 → busy
+  idle on go when n = 0 → idle
+  idle on stop when n > 2 → done
+  busy on go, stop → done

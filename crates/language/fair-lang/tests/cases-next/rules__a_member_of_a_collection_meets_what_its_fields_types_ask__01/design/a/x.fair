@@ -1,0 +1,13 @@
+# fair
+type percent = int where self ≥ 0
+record window { used: percent, live: bool, resets_at: time? }
+fn fullest(ws: list[window]) → percent = (
+  match (∃ w ∈ ws · w.live)
+  | true → (max w ∈ ws where w.live · w.used)
+  | false → 0
+)
+fn open_ended(ws: list[window]) → percent = (
+  match (∃ w ∈ ws · w.resets_at = none)
+  | true → (max w ∈ ws where w.resets_at = none · w.used)
+  | false → 0
+)

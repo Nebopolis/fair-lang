@@ -1,0 +1,14 @@
+warning[machines.dead_end] a/x.fair:13 m: `shown` is no terminal state, and no transition leaves it
+error[frames.writes] a/x.fair:14 screen: `screen` writes only what its `store.frame` names, and this step calls `save_other`, which writes `other`
+error[waits.blocks] a/x.fair:14 screen: `screen` is responsive, and this step calls `save_other`, which waits through `write`
+error[waits.blocks] a/x.fair:18 screen: `screen` is responsive, and this step calls `ask`, which waits through `Rows.List`
+error[names.no_row] a/x.fair:4 s: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 e: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 r: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 other: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 Rows: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 screen: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:19: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:20: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:21 server: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:22 client: has no row in meta/ids.tsv; fmt mints one

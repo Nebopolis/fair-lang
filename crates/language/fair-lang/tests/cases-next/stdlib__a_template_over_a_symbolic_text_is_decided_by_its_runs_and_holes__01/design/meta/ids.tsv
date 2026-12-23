@@ -1,0 +1,5 @@
+# fair-ids 1
+gt4r8831	fn	a		greet	1664b73e
+rdx8q371	record	a		greeting_holes	0c173c0e
+rn9mktf8	rule	a	gt4r8831	r_greet	cc011766
+xs8advec	const	a		greeting	ac5171b4

@@ -1,0 +1,28 @@
+# fair
+fn product_order(a: ratio, b: ratio, x: ratio, y: ratio) = (
+  0 ≤ a ∧ a ≤ x ∧ 0 ≤ b ∧ b ≤ y ⇒ a × b ≤ x × y
+)
+  via law
+fn product_positive(a: ratio, b: ratio) = 0 < a ∧ 0 < b ⇒ 0 < a × b
+  via law
+fn product_opposite(a: ratio, b: ratio) = a ≤ 0 ∧ 0 ≤ b ⇒ a × b ≤ 0
+  via law
+fn product_negatives(a: ratio, b: ratio) = a ≤ 0 ∧ b ≤ 0 ⇒ 0 ≤ a × b
+  via law
+fn quotient_order(a: ratio, b: ratio, x: ratio, y: ratio) = (
+  0 ≤ a ∧ a ≤ x ∧ 0 < y ∧ y ≤ b ⇒ a / b ≤ x / y
+)
+  via law
+fn quotient_sign(a: ratio, b: ratio) = 0 ≤ a ∧ 0 < b ⇒ 0 ≤ a / b
+  via law
+fn abs_bounds(a: ratio) = 0 ≤ abs(a) ∧ a ≤ abs(a) ∧ -a ≤ abs(a)
+  via law
+fn round(u: ratio) → int ∈ int where u - 0.5 ≤ self ∧ self ≤ u + 0.5
+fn floor(u: ratio) → int ∈ int where self ≤ u ∧ u - 1 < self
+fn ceil(u: ratio) → int ∈ int where u ≤ self ∧ self < u + 1
+fn percent_of(part: ratio, whole: ratio) → ratio ∈ ratio where (
+  (0 < whole ⇒ self = part / whole × 100) ∧ (0 ≤ part ∧ part ≤ whole ⇒ 0 ≤ self ∧ self ≤ 100)
+)
+fn median[T](l: list[T]) → T? ∈ T? where (l = [] ⇔ self = none) ∧ (self ≠ none ⇒ self ∈ l)
+  given median
+fn micros(x: ratio) → ratio = x × 1_000_000

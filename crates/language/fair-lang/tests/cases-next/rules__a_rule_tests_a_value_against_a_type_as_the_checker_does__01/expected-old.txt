@@ -1,0 +1,7 @@
+warning[steps.undecided] a/x.fair:10 r_one: undecided: the check does not list the values of `w`, of text ∪ path
+error[names.no_row] a/x.fair:2 pos: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 a: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 b: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 sign: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 pick: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 tp: has no row in meta/ids.tsv; fmt mints one

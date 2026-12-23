@@ -1,0 +1,5 @@
+# fair
+pub type id = text
+pub fn g(x: int?) → int
+pub fn h(x: id) → int
+pub fn k(x: int) → int

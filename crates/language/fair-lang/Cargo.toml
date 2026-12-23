@@ -1,0 +1,63 @@
+[package]
+name = "fair-lang"
+description = "The compact .fair language: parse, format, check, edit and view designs"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Spans, diagnostics, names and keys, which the facade's signatures name and re-export.
+fair-base = { path = "../../foundation/fair-base" }
+# Arenas, spans, diagnostics, error codes, id maps and exact rationals.
+fair-lang-base = { path = "../fair-lang-base" }
+# The grammar, the tree and the printer, which the facade reads and formats with.
+fair-syntax = { path = "../fair-syntax" }
+# The model of a design.
+fair-sema = { path = "../fair-sema" }
+# Core elaborated terms, used for deterministic pure-std Rust oracle lowering.
+fair-terms = { path = "../fair-terms" }
+# Interpretation, evaluation and the deliverables contract.
+fair-interp = { path = "../fair-interp" }
+# Elaboration, design reading and match coverage codes.
+fair-elab = { path = "../fair-elab" }
+# The language's own enums, the roles of std's marks, and the codes names state.
+fair-names = { path = "../fair-names" }
+# The codes of the types kind.
+fair-types = { path = "../fair-types" }
+# The kinds of deliverable the language loads over, and the deliverables a design declares.
+fair-deliver = { path = "../fair-deliver" }
+# std as it ships, and the declarations of the library the toolbox reads.
+fair-std = { path = "../fair-std" }
+# The checks and their findings, which the facade runs over a design.
+fair-check = { path = "../fair-check" }
+# Prover evidence and undecided blocker kinds named on ledger rows.
+fair-prove = { path = "../fair-prove" }
+# The design's identity, its parts, the diff between two designs, its edits and fmt.
+fair-edit = { path = "../fair-edit" }
+# The form of a command's output, which the language reads as text.
+fair-form = { path = "../../foundation/fair-form" }
+# The lists of a closed enum's variants and their words, derived from the enum.
+strum = { workspace = true }
+# The unified diff a toolbox edit previews, so no line diff is written by hand.
+similar = { workspace = true, features = ["text"] }
+# Writes a finding, an answer, an edit and a reach as their own values, which a tool's written answer holds.
+serde = { workspace = true, features = ["std", "derive"] }
+# The schema of the counts a read of the shape lists, which a tool's arguments name by their word.
+schemars = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+# The language's own test kinds, which its tests and examples load over.
+fair-lang = { path = ".", features = ["fixture"] }
+# The tests' whole text of a document or table of their own.
+fair-form = { path = "../../foundation/fair-form", features = ["fixtures"] }
+# The tests' and examples' reads of the files they check.
+fair-os = { path = "../../foundation/fair-os" }
+
+[features]
+# The language's own test kinds, for its cases and tests; no shipped crate enables it.
+fixture = ["fair-deliver/fixture"]
+
+[lints]
+workspace = true

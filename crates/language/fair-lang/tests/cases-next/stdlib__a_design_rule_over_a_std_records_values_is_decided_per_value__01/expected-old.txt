@@ -1,0 +1,6 @@
+error[model.breaks] a/x.fair:6 whole: breaks `a.r_all_paged` for v = whole: ∀ v ∈ view · v.page ≠ none
+error[names.no_row] a/x.fair:3 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 readme: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 paged: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 whole: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 r_all_paged: has no row in meta/ids.tsv; fmt mints one

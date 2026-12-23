@@ -1,0 +1,9 @@
+# fair
+fn size[T](l: text ∪ list[T] ∪ set[T]) → int
+fn head[T](l: text ∪ list[T]) → T?
+const xs: list[int] = [1, 2]
+const a: int = size("ab") + size(xs) + size({ 1, 2 })
+const b: text? = head(xs)
+const c: int = size(3)
+interface I
+  op ask(int) → int ∪ text

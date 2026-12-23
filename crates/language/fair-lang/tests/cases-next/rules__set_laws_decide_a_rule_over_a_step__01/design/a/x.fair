@@ -1,0 +1,14 @@
+# fair
+use std.sets
+enum state = idle | busy
+enum event = go
+record board { state: state, seen: set[text], wanted: set[text], dropped: set[text] }
+machine m over board.state on event initial idle
+  idle, busy on go → busy do add
+effect add writes seen
+rule r_kept for m must then seen ∖ dropped ⊆ seen ∧ length(seen ∩ wanted) ≤ length(seen)
+rule r_halves for m must then sets.disjoint(
+  each x ∈ seen where x ∈ wanted · x,
+  each x ∈ seen where ¬ (x ∈ wanted) · x
+)
+rule r_open for m must then seen ⊆ seen ∖ dropped

@@ -1,0 +1,12 @@
+# fair
+use std.view
+record note { title: text, pinned: bool, words: int }
+view.view listed {
+  of = note,
+  at = command { program = "tool", words = ["list"], layout = table },
+  shows = [title, pinned, words],
+  by = { title }
+}
+view.view one { of = note, at = command { program = "tool", words = ["show"], layout = view.line_layout.fields }, shows = [title, words] }
+view.view loose { of = note, at = command { program = "tool", words = ["peek"], layout = grid }, shows = [title] }
+view.view again { of = note, at = command { program = "tool", words = ["again"], layout = table }, shows = [title, words, title] }

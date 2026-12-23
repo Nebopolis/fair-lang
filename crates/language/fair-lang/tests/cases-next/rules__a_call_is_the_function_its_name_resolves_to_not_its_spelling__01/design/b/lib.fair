@@ -1,0 +1,7 @@
+# fair
+fn ok(k: int) → bool ∈ bool where self = (k > 100)
+fn ready → bool ∈ bool where ¬ self
+fn fine(k: int) → bool ∈ bool where self = (k > 100)
+pub fn wrap(k: int) = ok(k)
+pub fn up = ready
+pub fn wrap_fine(k: int) = fine(k)

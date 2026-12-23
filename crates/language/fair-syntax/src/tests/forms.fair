@@ -1,0 +1,132 @@
+# fair
+use std.proto
+use jobs { job, job_state }
+via proto.refusal { code = failed_precondition }
+
+pub section vocab
+pub enum job_state = queued | running | waiting | parked | done | failed | cancelled
+  subset ended = done | failed | cancelled
+enum wait_reason =
+  | dependency { on: job_keys }
+  | retry { until: time }
+  | budget via cli.exit { code = 3 }
+  | paused
+enum patch[T] = keep | clear | set { v: T }
+unit minor_usd
+unit usd = 100minor_usd
+pub record pool { held: int, most: int = 3 } where 0 ≤ held ∧ held ≤ most
+pub record job[T] {
+  ...pool,
+  ...wrap[T],
+  key: job_key via unique,
+  state: job_state = queued,
+  result: job_result?,
+  note: text = ? interim "",
+  type: TYPE[T],
+  for: set[KIND[variant]] = {},
+  etc
+}
+  via attr { on = { `record` } }
+record backed {}
+type percent = int where self ∈ 0 .. 100
+type pair[A, B] = map[A, list[B]]?
+pub const retry_most: int = 3
+const quota_park: job_state = ? ∈ { queued, parked } interim queued
+const capacity: usd ∈ usd where self > 0
+const answer_trailer: template[answer] = "Fair-Answer: {event} {choice}"
+var fleet: server_state
+
+# functions and effects
+section work
+fn first[T](l: list[T]) → T?
+fn can_start = first_cause = none
+pub fn open_keys(js: set[job]) → set[job_key] = each j ∈ js where j.state ∉ ended · j.key
+fn pick(ls: logins) → login? ∈ min l ∈ ls where usable(l) by l.dead by fullest(l) desc
+fn later(j: job) → time = ?
+fn resume_of(args: list[text]) → resume_request = (
+  match resume_found(args)
+  | none → no_resume
+  | @o when o.value ∈ formats.uuid → resume_id
+  | _ → resume_term
+)
+fn cause(j: job, now: time) → wait_reason?
+  | job { state = queued, @result, etc }, _ when result ≠ none → retry { until = now }
+  # the rest wait for nothing
+  | else → none
+  rule r_cause_names should then result ≠ none ⇒ j.state ∈ { queued, waiting }
+  via observed { by = filesystem }
+effect start_session(
+  j: job
+) → bool reads fleet.logins writes j.session, j.turns undo end_session do open(j), unwind
+  rule r_session_started must then j.session' ≠ none
+effect send[E](e: E)
+
+section machines
+pub component server
+  pub var fleet: server_state
+  var warnings: list[text]
+  pub machine job_lifecycle refines base_lifecycle over job.state on job_event initial queued terminal done, failed otherwise refuse, stay for j ∈ fleet.jobs
+    via proto.refusal { code = failed_precondition }
+    queued on scheduler_pass
+      | can_start → running do start_session(j), Node.Start
+      | else → stay do name_cause
+    may not_ended, parked on Jobs.Cancel, timeout { @after } when (
+      after > 0
+    ) → cancelled do end_with_result(j)
+    cancelled on turn_result → stay
+    done on reaped → exit
+    rule r_result must when state ∈ ended then result ≠ none
+  rule server_running must by assumption then service.up
+  fn busy = count j ∈ fleet.jobs · j.state = running
+  effect drain writes fleet
+machine side of server over job.phase on phase_event initial idle
+  idle on tick → refuse
+rule cli_never_hangs for job_lifecycle must when chosen ∈ { list, enable } ∧ silent then (
+  ◇≤ call_limit · cli = command_failed
+)
+
+section surface
+pub interface Jobs
+  ...Base
+  op Submit(SubmitRequest) → JobResponse | refused { code: fault } | busy
+    via proto.wire_name { name = "submit" }
+  op Watch(stream Ping) → stream Event
+  op Stop() → | stopped | refused { code: fault }
+  op Ping()
+component conductor
+flow conductor → server { Jobs.Submit, Jobs.Cancel, etc }
+  via access { scope = own }
+flow worker_node → server { phase, turn_result }
+
+section values
+pub file marks_file {
+  path = "~/.local/state/tool/logins.json",
+  holds = list[login_record],
+  written = atomic,
+  read = at_start,
+  aside = ".corrupt"
+}
+dir design_merge_dir { path = "design-merge", under = state_dir, removed = with_job }
+store.mount state_mount { dir = state_dir, at = "/state", writable = true }
+log service_log { entry = service_line, by = key, most = 1000 }
+pub flag apply { type = bool, for = { build, install } }
+pub view picker_row {
+  of = stored_session,
+  at = command { program = "claude", words = ["--resume"] },
+  shows = [modified, login],
+  filter = { modified }
+}
+node box { role = host }
+connection wire { from = box, to = db }
+crate lite { path = "." }
+module main { path = "src/main.rs", crate = lite }
+code_root plugin { path = "../plugin", ties_only = true }
+check clippy { command = "cargo clippy" }
+doc readme {
+  path = "../README.md",
+  reach = internals,
+  covers = { surface.overview, surface.license }
+}
+setting model { value = "sonnet" }
+empty thing {}
+# the end

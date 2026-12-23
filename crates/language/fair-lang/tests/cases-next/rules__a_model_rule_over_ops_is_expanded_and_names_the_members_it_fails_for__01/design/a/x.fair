@@ -1,0 +1,7 @@
+# fair
+record bytes {}
+record req { name: text, data: bytes }
+interface Api
+  op Get(req) → int
+  op Put(req) → int
+rule r_no_bytes must then ∀ o ∈ ops_of(Api) · ∀ f ∈ fields(o.input) · f.type ∉ { bytes }

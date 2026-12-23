@@ -1,0 +1,301 @@
+//! Rules under functions: proved for every input by the solver, broken
+//! with the inputs evaluation confirms, undecided where the solver lacks a
+//! theory, or assumed at each call.
+
+use super::{Decided, Decision, Design, Goal, Outcome, Read as _, Row, decided_of, find};
+use crate::Awaits;
+use crate::codes::{ModelCode, StepsCode};
+use fair_base::DeclaredCode;
+use fair_prove::ForInputs;
+use fair_sema::model::declared::kind;
+
+/// What was decided of the rule `rule` under the function `function` in
+/// `design`, or of the law `function` where `rule` is none, the codes found,
+/// and why each open item is open.
+fn asked<'d>(
+    design: &'d Design,
+    function: &str,
+    rule: Option<&str>,
+) -> (Decided<'d>, Vec<&'static DeclaredCode>, Vec<Awaits>) {
+    let checked = design.checked();
+    let modelled = design.modelled();
+    let goal = Goal::from(rule.map_or_else(
+        || ForInputs::of_law(find::<kind::Fn>(modelled, function)),
+        |rule| {
+            let under = find::<kind::Rule>(modelled, rule)
+                .for_inputs()
+                .expect("a rule under a function");
+            assert_eq!(
+                under.function(),
+                find::<kind::CallableDecl>(modelled, function),
+                "the rule stands under the function asked"
+            );
+            ForInputs::from(under)
+        },
+    ));
+    let decided = decided_of(&checked.ledger, &goal);
+    let [decided] = decided.as_slice() else {
+        panic!("one rule under a function, not {decided:?}");
+    };
+    let decided = (*decided).clone();
+    let codes = checked.findings().map(|shown| shown.code()).collect();
+    let open = checked.open().map(|item| item.awaits()).collect();
+    (decided, codes, open)
+}
+
+#[test]
+fn a_rule_the_refinements_imply_holds_for_every_input_with_no_open_item() {
+    let text = "type pos = int where self > 0\nfn double(x: pos) → int = x + x\n  \
+        rule r_more must then result > x\n";
+    let design = Design::load(text);
+    let (decided, codes, open) = asked(&design, "double", Some("r_more"));
+    assert_eq!(decided.decision(), Decision::Holds, "{decided:?}");
+    assert_eq!((codes, open), (Vec::new(), Vec::new()));
+}
+
+#[test]
+fn a_rule_an_input_breaks_names_the_input_and_what_the_function_gives() {
+    let text = "fn dec(x: int) → int = x - 1\n  rule r_kept must then result ≥ 0\n";
+    let design = Design::load(text);
+    let (decided, codes, _) = asked(&design, "dec", Some("r_kept"));
+    assert_eq!(decided.decision(), Decision::Breaks, "{decided:?}");
+    let Some(shown) = decided.shown() else {
+        panic!("a break shown by its inputs, not {decided:?}");
+    };
+    assert!(shown.contains(" breaks it for `a.dec.x` = "), "{shown}");
+    assert!(shown.contains(", where it gives "), "{shown}");
+    assert_eq!(codes, [StepsCode::Breaks.declared()]);
+}
+
+#[test]
+fn a_rule_by_assumption_is_a_given_and_asks_nothing() {
+    let text = "type pos = int where self > 0\nfn size(n: int) → int\n  \
+        rule r_size must by assumption then result > 0\n\
+        fn twice(n: int) → pos = size(n) + size(n)\n";
+    let design = Design::load(text);
+    let checked = design.checked();
+    // Std's rules over the model have rows of their own.
+    let rows = checked.ledger.rows().iter();
+    let rows = rows.filter(|row| row.asked_under() != ModelCode::Undecided.declared());
+    let outcomes: Vec<&Outcome<'_>> = rows.map(Row::outcome).collect();
+    let [Outcome::Asked { decided, .. }, Outcome::NotAsked(why)] = &outcomes[..] else {
+        panic!("the refinement asked and the rule not asked, not {outcomes:?}");
+    };
+    assert_eq!(why.to_string(), "by assumption");
+    assert_eq!(decided.decision(), Decision::Holds, "{decided:?}");
+    assert!(!decided.assumed().is_empty(), "{decided:?}");
+    assert_eq!(checked.findings().count(), 0);
+    assert_eq!(checked.open().count(), 0);
+}
+
+#[test]
+fn a_law_of_the_design_that_does_not_hold_is_a_finding_and_a_proof_from_it_is_open() {
+    let text = "type pos = int where self > 0\n\
+        fn bogus(a: int, b: int) = 0 < a × b\n  via law\n\
+        fn f(x: int, y: int) → pos = x × y\n";
+    let design = Design::load(text);
+    let (decided, codes, open) = asked(&design, "bogus", None);
+    assert_eq!(decided.decision(), Decision::Breaks, "{decided:?}");
+    let Some(shown) = decided.shown() else {
+        panic!("a broken law shown by its inputs, not {decided:?}");
+    };
+    assert!(shown.contains(" is false for "), "{shown}");
+    assert_eq!(codes, [StepsCode::Breaks.declared()]);
+    assert_eq!(open, [Awaits::Law]);
+}
+
+#[test]
+fn a_field_of_a_generic_record_is_read_at_the_type_its_value_gives() {
+    let text = "record box[T] { v: T }\n\
+        fn get(b: box[int]) → int = b.v\n  \
+        rule r_same must then result = b.v\n";
+    let design = Design::load(text);
+    let (decided, _, open) = asked(&design, "get", Some("r_same"));
+    assert_eq!(decided.decision(), Decision::Holds, "{decided:?}");
+    assert!(open.is_empty(), "{open:?}");
+}
+
+#[test]
+fn recursive_union_of_decides_keeps_first_and_appends_lacking() {
+    let u1 = "fn union_of(kept: list[text], later: list[text]) → list[text]\n  \
+        | _, [] → kept\n  \
+        | _, [@line, ...@rest] when line ∈ kept → union_of(kept, rest)\n  \
+        | _, [@line, ...@rest] → union_of(kept ++ [line], rest)\n  \
+        rule r_keeps_first must then take(result, length(kept)) = kept ∧ (∀ x ∈ later · x ∈ result)\n  \
+        rule r_appends_lacking must then ∀ x ∈ drop(result, length(kept)) · x ∈ later ∧ x ∉ kept\n";
+    let d1 = Design::load(u1);
+    let (v1a, _, _) = asked(&d1, "union_of", Some("r_keeps_first"));
+    let (v1b, _, _) = asked(&d1, "union_of", Some("r_appends_lacking"));
+    assert_eq!(v1a.decision(), Decision::Holds, "u1 keeps_first: {v1a:?}");
+    assert_eq!(
+        v1b.decision(),
+        Decision::Holds,
+        "u1 appends_lacking: {v1b:?}"
+    );
+
+    let u2 = "fn union_of(kept: list[text], later: list[text]) → list[text]\n  \
+        | _, [] → kept\n  \
+        | _, [@line, ...@rest] → union_of(kept ++ [line], rest)\n  \
+        rule r_keeps_first must then take(result, length(kept)) = kept ∧ (∀ x ∈ later · x ∈ result)\n  \
+        rule r_appends_lacking must then ∀ x ∈ drop(result, length(kept)) · x ∈ later ∧ x ∉ kept\n";
+    let d2 = Design::load(u2);
+    let (v2a, _, _) = asked(&d2, "union_of", Some("r_keeps_first"));
+    let (v2b, _, _) = asked(&d2, "union_of", Some("r_appends_lacking"));
+    assert_eq!(v2a.decision(), Decision::Holds, "u2 keeps_first: {v2a:?}");
+    assert_eq!(
+        v2b.decision(),
+        Decision::Breaks,
+        "u2 appends_lacking: {v2b:?}"
+    );
+}
+
+#[test]
+fn a_rule_under_a_definition_that_writes_and_reads_the_designs_nodes_is_the_function_checks_alone()
+{
+    let text = "interface Api\n  op Get(int) → int\n\
+        var tally: int\ninterface Log\n  op Add(int) writes tally\n\
+        record book { n: int }\n  provides Log\n    op Add writes tally\n      \
+        rule r_own must then tally' ≥ tally ∨ ops_of(Api) = {}\n";
+    let design = Design::load(text);
+    let checked = design.checked();
+    let modelled = design.modelled();
+    let under = find::<kind::Rule>(modelled, "r_own")
+        .for_inputs()
+        .expect("a rule under a definition");
+    assert_eq!(
+        under.function(),
+        find::<kind::CallableDecl>(modelled, "Add")
+    );
+    let goal = Goal::from(ForInputs::from(under));
+    let decided = decided_of(&checked.ledger, &goal);
+    assert_eq!(decided.len(), 1, "the function check asks the rule once");
+    let codes: Vec<_> = checked.findings().map(|shown| shown.code()).collect();
+    assert!(
+        !codes.contains(&ModelCode::Undecided.declared()),
+        "{codes:?}"
+    );
+}
+
+#[test]
+fn dedupe_rule_breaks_kept_whole_without_fault() {
+    let text = "use std.sets\n\
+        fn `once`(l: list[text]) → list[text] = sets.dedupe(l)\n  \
+        rule r_once must then (\n    \
+          sets.distinct(result) ∧ sets.set_of(result) = sets.set_of(l) ∧ sets.in_order_of(result, l)\n  \
+        )\n  \
+        rule r_kept_whole must then result = l\n";
+    let design = Design::load(text);
+    let (v1, _, _) = asked(&design, "once", Some("r_once"));
+    let (v2, codes, _) = asked(&design, "once", Some("r_kept_whole"));
+    assert_eq!(v1.decision(), Decision::Holds, "r_once: {v1:?}");
+    assert_eq!(v2.decision(), Decision::Breaks, "r_kept_whole: {v2:?}");
+    assert_eq!(codes, [StepsCode::Breaks.declared()]);
+}
+
+#[test]
+fn conjunct_order_preserves_verdicts_across_collections_and_records() {
+    let forward = "use std.sets\n\
+        fn put(xs: list[text], i: int, x: text) → list[text] = replace_at(xs, i, x)\n  \
+        rule r_hold must then (\n    \
+          length(result) = length(xs)\n    \
+          ∧ (∃ k ∈ 0 .. length(xs) · take(result, k) = take(xs, k) ∧ drop(result, k + 1) = drop(xs, k + 1))\n  \
+        )\n  \
+        rule r_break must then length(result) = length(xs) ∧ result = xs\n\
+        fn next_free(s: set[int]) → int = sets.least_free(s, 2)\n  \
+        rule r_free must then result ≥ 2 ∧ result ∉ s ∧ (s = { 2, 3 } ⇒ result = 4)\n";
+    let reversed = "use std.sets\n\
+        fn put(xs: list[text], i: int, x: text) → list[text] = replace_at(xs, i, x)\n  \
+        rule r_hold must then (\n    \
+          (∃ k ∈ 0 .. length(xs) · drop(result, k + 1) = drop(xs, k + 1) ∧ take(result, k) = take(xs, k))\n    \
+          ∧ length(result) = length(xs)\n  \
+        )\n  \
+        rule r_break must then result = xs ∧ length(result) = length(xs)\n\
+        fn next_free(s: set[int]) → int = sets.least_free(s, 2)\n  \
+        rule r_free must then (s = { 2, 3 } ⇒ result = 4) ∧ result ∉ s ∧ result ≥ 2\n";
+    let d_fwd = Design::load(forward);
+    let d_rev = Design::load(reversed);
+    for (func, rule, expected) in [
+        ("put", "r_hold", Decision::Holds),
+        ("put", "r_break", Decision::Breaks),
+        ("next_free", "r_free", Decision::Holds),
+    ] {
+        let (vf, _, _) = asked(&d_fwd, func, Some(rule));
+        let (vr, _, _) = asked(&d_rev, func, Some(rule));
+        assert_eq!(vf.decision(), expected, "forward {func}.{rule}: {vf:?}");
+        assert_eq!(vr.decision(), expected, "reversed {func}.{rule}: {vr:?}");
+    }
+}
+
+#[test]
+fn a_record_invariant_whose_calls_give_its_own_record_is_read_to_an_end() {
+    let design = Design::load(
+        "use std.sets\nrecord core_db { nodes: list[node] }\nvar db: core_db\n\
+         record node { children: list[node] } where (\n  \
+           length(sets.union_all(each c ∈ children · sets.set_of(c.children))) ≤ length(db.nodes)\n)\n\
+         record account { pairs: list[text] } where length(pairs) ≤ length(db.nodes)\n\
+         fn pair_of(a: account) → (set[text] where length(self) ≤ 1) ∈ set[text] where (\n  \
+           ∀ p ∈ self · p ∈ a.pairs\n)\n",
+    );
+    assert_eq!(design.checked().findings().count(), 0);
+}
+
+#[test]
+fn recursive_tree_functions_prove_by_induction_inside_sum_each_and_mutual_sccs() {
+    let valid = "\
+record part { size: int, below: below } where size ≥ 0
+enum below = leaf | split { children: list[part] }
+
+fn total_size(p: part) → int
+  | part { below = leaf } → p.size
+  | part { below = split { children = @cs } } → p.size + (sum c ∈ cs · total_size(c))
+  rule r_nonneg must then result ≥ 0
+  rule r_at_least_own must then result ≥ p.size
+
+fn bump_all(p: part) → part
+  | part { below = leaf } → part { size = p.size + 1, below = leaf }
+  | part { below = split { children = @cs } } → part {
+    size = p.size + 1,
+    below = split { children = each c ∈ cs · bump_all(c) }
+  }
+  rule r_positive must then result.size ≥ 1
+
+fn mutual_part(p: part) → int = p.size + mutual_below(p.below)
+  rule r_part_nonneg must then result ≥ 0
+
+fn mutual_below(b: below) → int
+  | leaf → 0
+  | split { children = @cs } → (sum c ∈ cs · mutual_part(c))
+  rule r_below_nonneg must then result ≥ 0
+";
+    let design = Design::load(valid);
+    let findings: Vec<_> = design
+        .checked()
+        .findings()
+        .map(|f| format!("{}: {:?}", f.code(), f.message()))
+        .collect();
+    assert_eq!(findings, Vec::<String>::new(), "unexpected findings");
+
+    let broken = "\
+record part { size: int, below: below } where size ≥ 0
+enum below = leaf | split { children: list[part] }
+
+fn total_size(p: part) → int
+  | part { below = leaf } → p.size
+  | part { below = split { children = @cs } } → p.size + (sum c ∈ cs · total_size(c))
+  rule r_too_strong must then result > 0
+";
+    let broken_design = Design::load(broken);
+    let (verdict, _, _) = asked(&broken_design, "total_size", Some("r_too_strong"));
+    assert_eq!(verdict.decision(), Decision::Breaks, "{verdict:?}");
+
+    let non_shortening = "\
+fn ping(x: int) → int = pong(x)
+fn pong(x: int) → int = ping(x)
+";
+    let bad_design = Design::load(non_shortening);
+    let codes: Vec<_> = bad_design.checked().findings().map(|f| f.code()).collect();
+    assert!(
+        codes.contains(&fair_types::codes::TypesCode::Recursion.declared()),
+        "expected types.recursion on non-shortening mutual cycle, got: {codes:?}"
+    );
+}

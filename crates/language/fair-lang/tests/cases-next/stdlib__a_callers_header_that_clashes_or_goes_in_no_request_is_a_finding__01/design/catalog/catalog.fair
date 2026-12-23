@@ -1,0 +1,16 @@
+# fair
+use std.http
+use std.observed
+pub record by_title { title: text, lang: text via http.header { name = "Accept-Language" } }
+pub record book { title: text, pages: int }
+pub record lenders { branch: text via http.header { name = "X-Branch" } }
+pub interface shelves
+  via http.service { base = "/v1" }
+  via http.headers { from = lenders }
+  op find(by_title) → book
+    via http.route { method = get, path = "/v1/books/{title}" }
+pub interface ledger
+  via http.headers { from = lenders }
+  op total(by_title) → int
+pub component library
+  via observed.outside

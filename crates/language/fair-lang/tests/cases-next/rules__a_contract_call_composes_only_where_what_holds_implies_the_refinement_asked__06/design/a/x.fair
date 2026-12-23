@@ -1,0 +1,5 @@
+# fair
+record small { zero: (int where self = 0) }
+fn half(k: int) → int ∈ int where self ≤ k / 2 ∧ k / 2 - 1 < self
+fn `none` → small = _ { zero = half(1) }
+fn bare(k: int) → int = k / 2

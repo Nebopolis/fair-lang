@@ -1,0 +1,8 @@
+error[steps.breaks] a/x.fair:7 m: `idle on drain → busy` at line 7 leaves its record outside the invariant `0 ≤ held` of `pool`: held′ = -1
+warning[machines.dead_end] a/x.fair:6 m: `busy` is no terminal state, and no transition leaves it
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 pool: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 job: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 f: has no row in meta/ids.tsv; fmt mints one

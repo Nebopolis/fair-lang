@@ -1,0 +1,15 @@
+error[steps.breaks] a/x.fair:18 r_calm: `a.Server.Set → refused` at line 21 breaks it: as the rules on a.Server.Set say
+error[names.no_row] a/x.fair:2 st: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 ev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 mode: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 req: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 ok: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 srv: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 level: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 Server: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 set_mode: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 server: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:19 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:20: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:21 r_loud: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:22 r_sets: has no row in meta/ids.tsv; fmt mints one

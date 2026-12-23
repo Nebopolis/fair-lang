@@ -1,0 +1,1003 @@
+//! What a model a domain found gives back: the values of what the
+//! session read, and what the interpretation over the evaluator computes
+//! with them. A readback reads the finished session through a shared
+//! borrow, so it gives the domain nothing and cannot change the question.
+
+use std::collections::HashSet;
+
+use fair_base::{Cited, CitedText};
+
+use crate::eval::{Evaluator, Locals, Met, Vocabulary};
+use crate::moment::Moment;
+use fair_names::symbols::{Group as _, Sym, ValueId};
+use fair_sema::model::Modelled;
+use fair_sema::model::declared::{Declared, ObligationRef, Promised, kind};
+use fair_sema::model::handles::{DefinitionRefinement, Kept, Own, Refinement, State, States};
+use fair_sema::model::place::Place;
+use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
+use fair_sema::term::Contract;
+use fair_syntax::NodeRef;
+use fair_terms::{LocalRef, ReadBy};
+use fair_types::asks::Ask;
+use fair_types::kind::TyId;
+use fair_value::{EvalValue, Evaluated, NoValue, Partial, Value};
+
+use super::atom::{Atom, AtomOf};
+use super::handles::{CallAt, CallCheck, Entity, HeldRule};
+use super::machine::PairTaken;
+use super::session::{
+    Across, GaveRead, Interpreting, LocalBound, MadeAt, Meant, OverDesign, OverMachine, Repr,
+    SkolemPlan, Standing,
+};
+use super::theory::{Theory, World};
+use super::trial::{Trial, input_atom};
+
+/// A model a domain found, as the session reads it back.
+pub trait FoundModel<'m, W: Theory<'m>> {
+    /// The value the model gives `value`, as the evaluator's; none where
+    /// it gives none.
+    fn value(&mut self, value: &W::Value) -> Option<EvalValue>;
+    /// Whether the model holds `truth`; none where it gives no truth.
+    fn truth(&mut self, truth: &W::Truth) -> Option<bool>;
+}
+
+/// The inputs a model gives where the trial of them breaks the rule.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[non_exhaustive]
+pub struct BreakingInputs<'m> {
+    /// Each input the function or the rule reads, or the value that
+    /// answers and the input a definition reads, with its value.
+    pub given: Box<[(Cited, ModelPartial<'m>)]>,
+    /// What the function gives for them.
+    pub result: ModelValue<'m>,
+}
+
+/// One value a model gave a call a goal made outside a binder, of each
+/// thing it read as an application.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct OpenValues(pub(super) Vec<(ReadBy, EvalValue)>);
+
+impl OpenValues {
+    /// Keeps the value of each thing called whose symbol `keep` keeps.
+    pub fn retain(&mut self, mut keep: impl FnMut(Sym) -> bool) {
+        self.0.retain(|(by, _)| keep(Sym::from(*by)));
+    }
+}
+
+/// A model read back over one session, by a second session over the
+/// evaluator that asks it the same question.
+pub struct ReadBack<'r, 'm, W: World<'m>, Over: Standing<'m>> {
+    session: &'r Interpreting<'m, W, Over>,
+    model: &'r mut dyn FoundModel<'m, W>,
+    /// Atoms read during confirmation of the step and the broken goal.
+    touched: Vec<Atom>,
+    /// Collection-member bindings `(collection_atom, var_sym, value)` from a
+    /// falsified `∀` during confirmation of the broken goal.
+    witnesses: Vec<(Option<Atom>, Sym, EvalValue)>,
+    /// Each call read by its contract that a read evaluated at arguments
+    /// the session stated no application at.
+    unstated: Vec<Unstated<'m>>,
+}
+
+/// The second session a readback asks, over the evaluator domain.
+type Second<'r, 'm, W, Over> = Interpreting<'m, Evaluator<'m, ModelVocab<'r, 'm, W, Over>>, Over>;
+
+/// The second session with its domain.
+type Asking<'r, 'm, W, Over> = (
+    Second<'r, 'm, W, Over>,
+    Evaluator<'m, ModelVocab<'r, 'm, W, Over>>,
+);
+
+impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
+    /// The readback of `model` over `session`.
+    pub(super) fn over(
+        session: &'r Interpreting<'m, W, Over>,
+        model: &'r mut dyn FoundModel<'m, W>,
+    ) -> ReadBack<'r, 'm, W, Over> {
+        ReadBack {
+            session,
+            model,
+            touched: Vec::new(),
+            witnesses: Vec::new(),
+            unstated: Vec::new(),
+        }
+    }
+
+    /// Each call read by its contract that the reads so far evaluated at
+    /// arguments the session stated no application at, taken.
+    pub fn unstated(&mut self) -> Vec<Unstated<'m>> {
+        std::mem::take(&mut self.unstated)
+    }
+
+    /// Merges touched atoms and quantifier witnesses recorded by a confirmation run.
+    fn record_reads(&mut self, touched: Vec<Atom>, witnesses: Vec<(Option<Atom>, Sym, EvalValue)>) {
+        for atom in touched {
+            if !self.touched.contains(&atom) {
+                self.touched.push(atom);
+            }
+        }
+        for witness in witnesses {
+            if !self.witnesses.contains(&witness) {
+                self.witnesses.push(witness);
+            }
+        }
+    }
+
+    /// The session over the evaluator that reads the model, where what a
+    /// call the step does not make gave has no value until its vocabulary
+    /// is told the rules it reads are assumed.
+    fn second(&mut self) -> Asking<'_, 'm, W, Over>
+    where
+        Over: Clone,
+    {
+        let session = self.session;
+        let model: &mut dyn FoundModel<'m, W> = &mut *self.model;
+        let unstated = &mut self.unstated;
+        session.evaluation(ModelVocab {
+            session,
+            model,
+            unstated,
+            unmade: Unmade::Unread,
+            assumed: Vec::new(),
+        })
+    }
+}
+
+impl<'m, W: World<'m>, Over: Standing<'m> + Clone> ReadBack<'_, 'm, W, Over> {
+    /// Each value the session read, by what it stands for, with the value
+    /// the model gives it. A record is shown by the fields read of it.
+    /// For a step over a per-instance machine, restricts rows to the stepped
+    /// instance and the members the rule reads rather than the whole collection.
+    pub fn named(&mut self) -> Vec<(CitedText<Cited>, ModelValue<'m>)> {
+        let session = self.session;
+        let model = session.model;
+        let symbols = model.signed().names().symbols();
+        let collection = session
+            .plan()
+            .and_then(|plan| plan.step()?.machine().collection().cloned());
+        // The second session is asked before the model is, as it borrows the model.
+        let shown: Vec<bool> = {
+            let (mut eval, _) = self.second();
+            (session.layers().flat_map(|layer| layer.atoms.iter()))
+                .map(|(_, _, ty)| fielded(&mut eval, *ty))
+                .collect()
+        };
+        let filter_touched = !self.touched.is_empty();
+        let witnessed_collections: HashSet<&Atom> = self
+            .witnesses
+            .iter()
+            .filter_map(|(coll, _, _)| coll.as_ref())
+            .collect();
+        let mut seen = HashSet::new();
+        let mut rows = Vec::new();
+        let mut read_collection: Vec<(&Atom, &W::Value)> = Vec::new();
+        let atoms = session.layers().flat_map(|layer| layer.atoms.iter());
+        for ((atom, value, _), fielded) in atoms.zip(shown) {
+            if fielded || !seen.insert(atom) {
+                continue;
+            }
+            if filter_touched && !self.touched.contains(atom) {
+                continue;
+            }
+            if collection
+                .as_ref()
+                .is_some_and(|each| atom.overlaps_place(each))
+            {
+                read_collection.push((atom, value));
+                continue;
+            }
+            if witnessed_collections.contains(atom) {
+                continue;
+            }
+            if let Some(value) = self.model.value(value) {
+                rows.push((atom.shown(symbols), ModelValue::new(model, value)));
+            }
+        }
+        // Emit one row per bound member that settled a falsified `∀`.
+        let mut seen_witnesses: Vec<(Sym, EvalValue)> = Vec::new();
+        for (_, sym, val) in &self.witnesses {
+            let entry = (*sym, val.clone());
+            if seen_witnesses.contains(&entry) {
+                continue;
+            }
+            seen_witnesses.push(entry);
+            rows.push((
+                CitedText::new().cite(symbols.path(*sym)),
+                ModelValue::new(model, val.clone()),
+            ));
+        }
+        // For a per-instance collection read without a falsified `∀` witness
+        // (such as `∃`, `count`, or indexing), show each distinct member once.
+        if let Some(each) = &collection {
+            let has_each_witness = self
+                .witnesses
+                .iter()
+                .any(|(coll, _, _)| coll.as_ref().is_some_and(|atom| atom.overlaps_place(each)));
+            if !has_each_witness
+                && let Some((atom, value)) = read_collection
+                    .iter()
+                    .rev()
+                    .find(|(atom, _)| {
+                        atom.held_at()
+                            .is_some_and(|(_, moment)| !moment.is_before())
+                    })
+                    .or_else(|| read_collection.last())
+                && let Some(val) = self.model.value(value)
+            {
+                if let Some(items) = val.members() {
+                    let mut distinct: Vec<EvalValue> = Vec::new();
+                    for item in items {
+                        if !distinct.contains(item) {
+                            distinct.push(item.clone());
+                        }
+                    }
+                    let base = atom.shown(symbols);
+                    for (idx, item) in distinct.into_iter().enumerate() {
+                        let label = base.clone().text(&format!("[{idx}]"));
+                        rows.push((label, ModelValue::new(model, item)));
+                    }
+                } else {
+                    rows.push((atom.shown(symbols), ModelValue::new(model, val)));
+                }
+            }
+        }
+        rows
+    }
+
+    /// Whether the deferred state rule `rule` holds before the step under the
+    /// model's assigned values alone.
+    ///
+    /// # Errors
+    /// Why the rule does not compute from the model's assigned values.
+    pub(super) fn held_rule(&mut self, rule: HeldRule<'m>) -> Result<bool, ModelNoValue<'m>> {
+        let model = self.session.model;
+        let (mut eval, mut w) = self.second();
+        let truth = eval.held_rule_truth(rule, &mut w);
+        eval.truth_read(truth, &w)
+            .map_err(|why| ModelNoValue::new(model, why))
+    }
+}
+
+/// Whether `ty` is a record or an op's variant, shown by its fields read.
+fn fielded<'m, W: World<'m>, Over: Standing<'m>>(
+    eval: &mut Second<'_, 'm, W, Over>,
+    ty: TyId,
+) -> bool {
+    eval.shape(ty).is_ok_and(|shape| shape.fields().is_some())
+}
+
+/// The locals of the goal's frame that are bound to a known value.
+struct Known<'f, 'm, W: Theory<'m>>(Vec<&'f (LocalRef<'m>, LocalBound<'m, W>)>);
+
+impl<'m, W: Theory<'m>> Locals<'m> for Known<'_, 'm, W> {
+    fn local(&self, local: LocalRef<'m>, _: TyId) -> Option<Partial> {
+        let (_, bound) = self.0.iter().rev().find(|(one, _)| *one == local)?;
+        match bound {
+            LocalBound::Value(meant) => meant.known_part()?.clone().shown().ok(),
+            LocalBound::Place(_) | LocalBound::Provided(..) => None,
+        }
+    }
+}
+
+impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
+    /// Whether `rule` holds before any step, as the interpretation reads it.
+    ///
+    /// # Errors
+    /// Why it does not compute.
+    pub fn holds(&mut self, rule: Contract<'m>) -> Result<bool, ModelNoValue<'m>> {
+        let model = self.session.model;
+        let (mut eval, mut w) = self.second();
+        let truth = eval.rule_truth(rule, &mut w);
+        eval.truth_read(truth, &w)
+            .map_err(|why| ModelNoValue::new(model, why))
+    }
+
+    /// The value the model gives each peeled variable of `plan`, in order,
+    /// where it gives each one.
+    #[must_use]
+    pub fn inputs_of(&mut self, plan: &SkolemPlan<'m>) -> Option<Vec<EvalValue>> {
+        let fresh = &self.session.memo.fresh;
+        let values: Option<Vec<W::Value>> = (plan.vars.iter())
+            .map(|(var, ..)| fresh.get(&Atom::of(AtomOf::Local(var.symbol()))).cloned())
+            .collect();
+        (values?.iter())
+            .map(|value| self.model.value(value))
+            .collect()
+    }
+
+    /// The value the model gives the first call the goal made outside a
+    /// binder of each thing it read as an application, not by a body it
+    /// opened: one known by its contract alone, or a call that reaches
+    /// itself.
+    #[must_use]
+    pub fn open_values(&mut self) -> OpenValues {
+        let mut applied: Vec<(ReadBy, W::Value)> = Vec::new();
+        for call in &self.session.outer.applied {
+            if !applied.iter().any(|(by, _)| *by == call.of) {
+                applied.push((call.of, call.value.clone()));
+            }
+        }
+        let each = (applied.into_iter())
+            .filter_map(|(by, value)| Some((by, self.model.value(&value)?)))
+            .collect();
+        OpenValues(each)
+    }
+
+    /// Whether a skolemized pure rule holds under the candidate model's values
+    /// for its peeled variables, verifying each variable's type refinements,
+    /// uniqueness invariants, and peeled guards (short-circuiting on any
+    /// violation) before evaluating the body.
+    ///
+    /// # Errors
+    /// Why it does not compute.
+    pub fn holds_skolem(&mut self, plan: &SkolemPlan<'m>) -> Result<bool, ModelNoValue<'m>> {
+        let model = self.session.model;
+        let (mut eval, mut w) = self.second();
+        let mut bound = Vec::with_capacity(plan.vars.len());
+        for &(var, ty, at) in &plan.vars {
+            let resolved = eval.resolved(ty);
+            let atom = Atom::of(AtomOf::Local(var.symbol()));
+            let value = eval
+                .atom(&atom, resolved, at, &mut w)
+                .map_err(|why| ModelNoValue::new(model, why.no_value()))?;
+            let in_ty = eval.of_type(&value, resolved, at, &mut w);
+            let in_ty = eval.truth_or_failed(in_ty, &mut w);
+            if !eval
+                .truth_read(in_ty, &w)
+                .map_err(|why| ModelNoValue::new(model, why))?
+            {
+                return Ok(true);
+            }
+            if let Some(unique) = eval.unique_in(value.clone(), resolved, at, &mut w) {
+                let unique = eval.truth_or_failed(unique, &mut w);
+                if !eval
+                    .truth_read(unique, &w)
+                    .map_err(|why| ModelNoValue::new(model, why))?
+                {
+                    return Ok(true);
+                }
+            }
+            bound.push((var, LocalBound::Value(value)));
+        }
+        eval.scoped(bound, |session| {
+            for &guard in &plan.guards {
+                let holds = session.truth_term(guard, &mut w);
+                let holds = session.truth_or_failed(holds, &mut w);
+                if !session
+                    .truth_read(holds, &w)
+                    .map_err(|why| ModelNoValue::new(model, why))?
+                {
+                    return Ok(true);
+                }
+            }
+            let body = session.truth_term(plan.body, &mut w);
+            let body = session.truth_or_failed(body, &mut w);
+            session
+                .truth_read(body, &w)
+                .map_err(|why| ModelNoValue::new(model, why))
+        })
+    }
+
+    /// What the interpretation says of the refinement `owed` asks of its
+    /// value, the goal's known locals as bound.
+    pub fn meets(&mut self, owed: ObligationRef<'m>) -> Met<'m> {
+        let frame = Known(self.session.env.here().collect());
+        let (mut eval, mut w) = self.second();
+        eval.met_of(owed.owed(), &frame, &mut w)
+    }
+
+    /// The inputs the model gives, where the trial of them breaks the rule
+    /// of `trial`; none where the rule holds of them.
+    ///
+    /// # Errors
+    /// Why the function or the rule does not compute for them.
+    pub fn tried(
+        &mut self,
+        trial: &Trial<'m>,
+    ) -> Result<Option<BreakingInputs<'m>>, ModelNoValue<'m>> {
+        let session = self.session;
+        let model = session.model;
+        let mut given = Vec::new();
+        for (param, _) in trial.params() {
+            // A parameter neither body reads takes no value.
+            let Some(value) = session.memo.fresh.get(&input_atom(param)) else {
+                continue;
+            };
+            let value = self.model.value(value).map(Partial::Whole);
+            let value =
+                value.ok_or_else(|| ModelNoValue::new(model, NoValue::Undecided(trial.at())))?;
+            given.push((param, ModelPartial::new(model, value)));
+        }
+        let (mut eval, mut w) = self.second();
+        let (truth, result) = eval.trial_outcome(trial, &mut w);
+        if eval
+            .truth_read(truth, &w)
+            .map_err(|why| ModelNoValue::new(model, why))?
+        {
+            return Ok(None);
+        }
+        let result = Second::<'_, 'm, W, OverDesign>::whole_of(result)
+            .map_err(|why| ModelNoValue::new(model, why))?;
+        let symbols = model.signed().names().symbols();
+        let given = given
+            .into_iter()
+            .map(|(sym, value)| (Cited::from(symbols.path(sym)), value))
+            .collect();
+        Ok(Some(BreakingInputs {
+            given,
+            result: ModelValue::new(model, result),
+        }))
+    }
+}
+
+impl<'m, 'b, W: World<'m>> ReadBack<'_, 'm, W, OverMachine<'m, 'b>> {
+    /// Whether the step of `taken` is taken on its pair: its guard holds
+    /// of the values the model gives.
+    ///
+    /// # Errors
+    /// Why the guard does not compute.
+    pub fn guarded(&mut self, taken: &PairTaken<'m, 'b, W>) -> Result<bool, ModelNoValue<'m>> {
+        let model = self.session.model;
+        let (mut eval, mut w) = self.second();
+        let truth = eval.taken(taken.taker, &mut w).holds().clone();
+        eval.truth_read(truth, &w)
+            .map_err(|why| ModelNoValue::new(model, why))
+    }
+
+    /// Whether `state` is one of `set`, with the state the model gives
+    /// each const that chooses.
+    ///
+    /// # Errors
+    /// Why the const's value does not compute.
+    pub fn in_set(
+        &mut self,
+        set: Own<'b, States<'m>>,
+        state: Own<'b, State<'m>>,
+    ) -> Result<bool, ModelNoValue<'m>> {
+        let model = self.session.model;
+        let (mut eval, mut w) = self.second();
+        let truth = eval.in_set(set, state, &mut w);
+        eval.truth_read(truth, &w)
+            .map_err(|why| ModelNoValue::new(model, why))
+    }
+}
+
+/// What evaluation computes of whether a model takes a step, part by part.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Taking<'m> {
+    /// Each part holds.
+    Taken,
+    /// These parts are false under the model, in the step's order.
+    Refused(TakingParts<'m>),
+    /// No part is false, and these do not compute, in the step's order,
+    /// the first for the reason given.
+    Uncomputed(TakingParts<'m>, ModelNoValue<'m>),
+    /// Each part holds, and these read what a call the step does not make
+    /// gave, which a rule the step assumes reads as any value of its type,
+    /// in the step's order, the first for the reason given.
+    Assumed(TakingParts<'m>, ModelNoValue<'m>),
+}
+
+/// One part of a step's taking, as evaluation reads it apart.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) enum TakingPart<'m> {
+    /// Its event, with the guard of its transition or case.
+    Event,
+    /// The rule of a call it makes.
+    CallRule(Declared<'m, kind::Rule>),
+}
+
+/// Some parts of a step's taking, never none.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct TakingParts<'m> {
+    parts: Vec<TakingPart<'m>>,
+}
+
+impl<'m> TakingParts<'m> {
+    /// The rule of the call that is the only part; none where the parts
+    /// hold the event or several parts.
+    #[must_use]
+    pub fn sole_call(&self) -> Option<Declared<'m, kind::Rule>> {
+        match self.parts.as_slice() {
+            [TakingPart::CallRule(rule)] => Some(*rule),
+            _ => None,
+        }
+    }
+
+    /// Whether the parts are more than one.
+    #[must_use]
+    pub fn several(&self) -> bool {
+        self.parts.len() > 1
+    }
+
+    /// The parts as a finding names them, one after another.
+    #[must_use]
+    pub fn said(&self) -> CitedText<Cited> {
+        let mut said = CitedText::new();
+        for (at, part) in self.parts.iter().enumerate() {
+            if at > 0 {
+                said = said.text(", ");
+            }
+            said = match part {
+                TakingPart::Event => said.text("the step's event and guard"),
+                TakingPart::CallRule(rule) => {
+                    said.text("the rule ").cite(rule.path()).text(" of a call")
+                }
+            };
+        }
+        said
+    }
+}
+
+impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
+    /// Whether the model takes the step, by each part: its event and
+    /// guard, and each rule of the step's calls where `calls`. It records
+    /// what it reads, as every read of a model does. What a call the step
+    /// does not make gave is any value of its type in a rule the step
+    /// assumes, so it reads there as the model gives it, and nowhere else:
+    /// not in the step's guard nor in the arguments it calls with.
+    pub fn taken(&mut self, calls: bool) -> Taking<'m> {
+        let model = self.session.model;
+        let (taking, touched, witnesses) = {
+            let (mut eval, mut w) = self.second();
+            eval.recording = true;
+            let (event, called) = eval.taking_calls(calls, &mut w);
+            let taking = evaluate_taking(model, &mut eval, &mut w, event, called);
+            (taking, eval.touched, eval.witnesses)
+        };
+        self.record_reads(touched, witnesses);
+        taking
+    }
+
+    /// Whether the model takes the step up to the call site `check`: its event,
+    /// guard, and every call strictly before `check`, without evaluating `check`
+    /// itself.
+    pub fn taken_for_call(&mut self, check: &CallCheck<'m>) -> Taking<'m> {
+        let model = self.session.model;
+        let (taking, touched, witnesses) = {
+            let (mut eval, mut w) = self.second();
+            eval.recording = true;
+            let _ = eval.call_precondition(check, &mut w);
+            let (event, called) = eval.taking_calls_ready(true, &mut w);
+            let taking = evaluate_taking(model, &mut eval, &mut w, event, called);
+            (taking, eval.touched, eval.witnesses)
+        };
+        self.record_reads(touched, witnesses);
+        taking
+    }
+
+    /// Whether the model breaks the precondition extracted for call site `check`.
+    ///
+    /// # Errors
+    /// Why the precondition does not compute.
+    pub fn breaks_call_precondition(
+        &mut self,
+        check: &CallCheck<'m>,
+    ) -> Result<bool, ModelNoValue<'m>> {
+        let model = self.session.model;
+        let (result, touched, witnesses) = {
+            let (mut eval, mut w) = self.second();
+            eval.recording = true;
+            let result = match eval.call_precondition(check, &mut w) {
+                Some(truth) => eval
+                    .truth_read(truth, &w)
+                    .map(|kept| !kept)
+                    .map_err(|why| ModelNoValue::new(model, why)),
+                None => Ok(false),
+            };
+            (result, eval.touched, eval.witnesses)
+        };
+        self.record_reads(touched, witnesses);
+        result
+    }
+}
+
+type EvalWorld<'r, 'm, W, H> = Evaluator<'m, ModelVocab<'r, 'm, W, Across<'m, H>>>;
+
+fn evaluate_taking<'r, 'm, W: World<'m>, H: Clone>(
+    model: &'m Modelled,
+    eval: &mut Second<'r, 'm, W, Across<'m, H>>,
+    w: &mut EvalWorld<'r, 'm, W, H>,
+    event: <EvalWorld<'r, 'm, W, H> as Theory<'m>>::Truth,
+    called: Vec<super::step::Called<'m, EvalWorld<'r, 'm, W, H>>>,
+) -> Taking<'m> {
+    w.vocabulary().assume();
+    let mut parts = vec![(TakingPart::Event, event, None)];
+    for one in called {
+        let part = TakingPart::CallRule(model.handle(one.rule));
+        let truth = eval.called_truth(one, w);
+        parts.push((part, truth, w.vocabulary().assumed().into_iter().next()));
+    }
+    let mut refused = Vec::new();
+    let (mut unread, mut first) = (Vec::new(), None);
+    let (mut assumed, mut first_assumed) = (Vec::new(), None);
+    for (part, truth, read) in parts {
+        match eval.truth_read(truth, w) {
+            Ok(true) => {
+                if let Some(why) = read {
+                    assumed.push(part);
+                    first_assumed.get_or_insert_with(|| ModelNoValue::new(model, why));
+                }
+            }
+            Ok(false) => refused.push(part),
+            Err(why) => {
+                unread.push(part);
+                first.get_or_insert_with(|| ModelNoValue::new(model, why));
+            }
+        }
+    }
+    match (refused.is_empty(), first, first_assumed) {
+        (false, ..) => Taking::Refused(TakingParts { parts: refused }),
+        (true, Some(why), _) => Taking::Uncomputed(TakingParts { parts: unread }, why),
+        (true, None, Some(why)) => Taking::Assumed(TakingParts { parts: assumed }, why),
+        (true, None, None) => Taking::Taken,
+    }
+}
+
+impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, Promised<'m>>> {
+    /// Whether the model's call of the definition breaks the rule of its op
+    /// the session was opened from.
+    ///
+    /// # Errors
+    /// Why the rule does not compute.
+    pub fn breaks_op(&mut self) -> Result<bool, ModelNoValue<'m>> {
+        let model = self.session.model;
+        let (result, touched, witnesses) = {
+            let (mut eval, mut w) = self.second();
+            eval.recording = true;
+            let truth = eval.keeps_op(&mut w);
+            let result = eval
+                .truth_read(truth, &w)
+                .map(|kept| !kept)
+                .map_err(|why| ModelNoValue::new(model, why));
+            (result, eval.touched, eval.witnesses)
+        };
+        self.record_reads(touched, witnesses);
+        result
+    }
+}
+
+impl<'m, W: World<'m>, H: Kept<'m>> ReadBack<'_, 'm, W, Across<'m, H>> {
+    /// Whether the model's step breaks the rule the session was opened
+    /// from: the step does not keep it.
+    ///
+    /// # Errors
+    /// Why the rule does not compute.
+    pub fn breaks_kept(&mut self) -> Result<bool, ModelNoValue<'m>> {
+        let model = self.session.model;
+        let (result, touched, witnesses) = {
+            let (mut eval, mut w) = self.second();
+            eval.recording = true;
+            let truth = eval.keeps(&mut w);
+            let result = eval
+                .truth_read(truth, &w)
+                .map(|kept| !kept)
+                .map_err(|why| ModelNoValue::new(model, why));
+            (result, eval.touched, eval.witnesses)
+        };
+        self.record_reads(touched, witnesses);
+        result
+    }
+}
+
+impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, Refinement<'m>>> {
+    /// What the interpretation says of the refinement the session was
+    /// opened from, of its place as the model's step leaves it.
+    pub fn still_meets(&mut self) -> Met<'m> {
+        let asked = &self.session.over.of;
+        let step = asked.step();
+        let (place, ask) = (asked.place().clone(), asked.ask().clone());
+        let ty = step.machine().place_ty(&place);
+        self.left_meets((&place, ty), &ask, step.at())
+    }
+}
+
+impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, DefinitionRefinement<'m>>> {
+    /// What the interpretation says of the refinement the session was
+    /// opened from, of its place as the model's call of the definition
+    /// leaves it.
+    pub fn still_meets(&mut self) -> Met<'m> {
+        let asked = &self.session.over.of;
+        let written = asked.written();
+        let (place, ask, ty) = (written.place().clone(), written.ask().clone(), written.ty());
+        let Some(at) = asked.answer().at() else {
+            let symbol = asked.answer().id().symbol();
+            return Met::NotComputed(ModelNoValue::new(
+                self.session.model,
+                NoValue::Model(symbol),
+            ));
+        };
+        self.left_meets((&place, Some(ty)), &ask, at)
+    }
+}
+
+impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
+    /// What the interpretation says of `ask`, of the part of `place`, of
+    /// the type `ty`, as the model's step leaves it.
+    fn left_meets(
+        &mut self,
+        (place, ty): (&Place, Option<TyId>),
+        ask: &Ask,
+        at: NodeRef,
+    ) -> Met<'m> {
+        let model = self.session.model;
+        let Some(ty) = ty else {
+            return Met::NotComputed(ModelNoValue::new(model, NoValue::Undecided(at)));
+        };
+        let (met, touched, witnesses) = {
+            let (mut eval, mut w) = self.second();
+            eval.recording = true;
+            let held = Atom::held(place, Moment::After);
+            let parts = (eval.atom(&held, ty, at, &mut w))
+                .and_then(|value| eval.asked_parts(value, ty, ask, at, &mut w));
+            let met = eval.met_from(parts, &w);
+            (met, eval.touched, eval.witnesses)
+        };
+        self.record_reads(touched, witnesses);
+        met
+    }
+}
+
+/// What the solver session read, at the values the model gives it: the
+/// vocabulary of the second session over the evaluator domain.
+pub(super) struct ModelVocab<'r, 'm, W: World<'m>, Over: Standing<'m>> {
+    session: &'r Interpreting<'m, W, Over>,
+    model: &'r mut dyn FoundModel<'m, W>,
+    /// Each call read by its contract that evaluation read and the session
+    /// stated at no arguments of these values.
+    unstated: &'r mut Vec<Unstated<'m>>,
+    unmade: Unmade,
+    /// Each read of what a call the step does not make gave that read as
+    /// the model gives it, by why it has no value of a call made.
+    assumed: Vec<NoValue>,
+}
+
+/// A call read by its contract alone, at argument values the session
+/// stated no application at, so the model gives it no value there.
+#[derive(Clone, Debug)]
+pub struct Unstated<'m> {
+    pub(super) at: CallAt<'m>,
+    pub(super) args: Vec<EvalValue>,
+}
+
+/// How a read of what a call the step does not make gave reads.
+#[derive(Clone, Copy, Debug)]
+enum Unmade {
+    /// As the model gives the session's read of it, since in a rule the
+    /// step assumes it is any value of its type.
+    Assumed,
+    /// As no value: a rule over the step that rests on it is undecided.
+    Unread,
+}
+
+impl<'m, W: World<'m>, Over: Standing<'m>> Vocabulary<'m> for ModelVocab<'_, 'm, W, Over> {
+    fn fresh(&mut self, of: &Entity<'m>) -> Evaluated {
+        self.atom_value(of.atom()).ok_or_else(|| of.unread())
+    }
+
+    fn stated(&mut self, at: CallAt<'m>, args: &[EvalValue]) -> Evaluated {
+        let Some(of) = at.read_by() else {
+            return Err(at.unstated());
+        };
+        if !self
+            .session
+            .within
+            .laws()
+            .read_by_contract(self.session.model, of)
+        {
+            return Err(at.unstated());
+        }
+        let applied = self.session.layers().flat_map(|layer| layer.applied.iter());
+        let want_calling = at.calling_of();
+        let mut calls = applied.filter(|call| {
+            call.of == of
+                && call.at == at.node()
+                && call.args.len() == args.len()
+                && (!matches!(want_calling, super::handles::CallingOf::ReadsAt(..))
+                    || call.calling_of == want_calling)
+        });
+        let call = calls.find(|call| {
+            (call.args.iter().zip(args))
+                .all(|(arg_of, arg)| self.is_value(arg_of, arg) == Some(true))
+        });
+        let Some(call) = call else {
+            let known = (self.unstated.iter()).any(|one| {
+                one.at.node() == at.node()
+                    && one.at.calling_of() == at.calling_of()
+                    && one.args == args
+            });
+            if !known {
+                self.unstated.push(Unstated {
+                    at,
+                    args: args.to_vec(),
+                });
+            }
+            return Err(at.unstated());
+        };
+        let value = self.model.value(&call.value);
+        value.ok_or_else(|| at.unstated())
+    }
+
+    fn made(&mut self, at: CallAt<'m>, args: &[EvalValue]) -> Result<bool, NoValue> {
+        Ok(self.call_made(at, args)?.is_some())
+    }
+
+    fn gave(&mut self, at: CallAt<'m>, args: &[EvalValue]) -> Evaluated {
+        let Some(made) = self.call_made(at, args)? else {
+            return self.unmade_gave(at, args);
+        };
+        let value = self.atom_value(&made.result);
+        value.ok_or(NoValue::Undecided(at.node()))
+    }
+}
+
+impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ModelVocab<'r, 'm, W, Over> {
+    /// What the call `at` gave at `args`, where the step does not make it:
+    /// in a rule the step assumes, which reads it as any value of its type,
+    /// the value the model gives the session's read at the same site, the
+    /// one at those arguments where there is one; else none.
+    fn unmade_gave(&mut self, at: CallAt<'m>, args: &[EvalValue]) -> Evaluated {
+        if let Unmade::Unread = self.unmade {
+            return Err(at.unmade());
+        }
+        let session = self.session;
+        let reads: Vec<&GaveRead<'m, W>> = (session.layers())
+            .flat_map(|layer| layer.gaves.iter())
+            .filter(|one| one.at == at.node())
+            .collect();
+        let at_args = reads.iter().find(|one| {
+            one.args.len() == args.len()
+                && (one.args.iter().zip(args)).all(|(of, arg)| self.is_value(of, arg) == Some(true))
+        });
+        let read = at_args.or_else(|| reads.first());
+        let value = read.and_then(|one| self.meant(&one.value));
+        let value = value.ok_or_else(|| at.unmade())?;
+        self.assumed.push(at.unmade());
+        Ok(value)
+    }
+
+    /// From now on, the rules it reads are ones the step assumes.
+    pub(super) const fn assume(&mut self) {
+        self.unmade = Unmade::Assumed;
+    }
+
+    /// Each read of what a call the step does not make gave that was read
+    /// as the model gives it since this was last asked.
+    pub(super) fn assumed(&mut self) -> Vec<NoValue> {
+        std::mem::take(&mut self.assumed)
+    }
+
+    /// The value the model gives what `meant` is.
+    fn meant(&mut self, meant: &Meant<'m, W>) -> Option<EvalValue> {
+        match &meant.held {
+            Repr::Known(value) => value.clone().into_whole().and_then(Value::leave).ok(),
+            Repr::Value(value) | Repr::Made(value, _) | Repr::Listed(value, _) => {
+                self.model.value(value)
+            }
+            Repr::Truth(truth) => self.model.truth(truth).map(EvalValue::Truth),
+        }
+    }
+
+    /// The value the model gives the atom `atom`, where the session read
+    /// it: for a store's file, dir or log, the record its value line
+    /// declares where the session evaluated it.
+    fn atom_value(&mut self, atom: &Atom) -> Option<EvalValue> {
+        if let Some(of) = atom
+            .held_at()
+            .and_then(|(root, _)| self.session.model.store_of(root))
+            && let Some(line) = self.declared(of.id().symbol())
+        {
+            let mut cur = &line;
+            let mut found = true;
+            for &field in &atom.fields {
+                if let Some(next) = cur.field(field) {
+                    cur = next;
+                } else {
+                    found = false;
+                    break;
+                }
+            }
+            if found {
+                return Some(cur.clone());
+            }
+        }
+        let value = self.session.memo.fresh.get(atom)?;
+        self.model.value(value)
+    }
+
+    /// The record the declared value `of` declares, where the goal read it
+    /// or its declared line evaluates directly.
+    fn declared(&mut self, of: Sym) -> Option<EvalValue> {
+        let value_id = ValueId::of(of)?;
+        if let Some(meant) = self.session.memo.declared.get(&value_id) {
+            return self.meant(meant);
+        }
+        let body = self
+            .session
+            .model
+            .bodies()
+            .open(fair_sema::form::Valued::Line(value_id))
+            .ok()??;
+        crate::eval::Eval::over(self.session.within)
+            .value(body.root())
+            .ok()
+            .map(ModelValue::into_raw)
+    }
+
+    /// Whether `meant` is `arg` under the model: for a store's file, dir
+    /// or log, its declared record where the session evaluated it. None
+    /// where the model gives the term no value.
+    fn is_value(&mut self, meant: &Meant<'m, W>, arg: &EvalValue) -> Option<bool> {
+        if let Repr::Value(value) | Repr::Made(value, _) | Repr::Listed(value, _) = &meant.held {
+            let model = self.session.model;
+            let atoms = self.session.layers().flat_map(|layer| layer.atoms.iter());
+            let stored = atoms
+                .filter(|(atom, one, _)| one == value && atom.fields.is_empty())
+                .find_map(|(atom, ..)| model.store_of(atom.held_at()?.0));
+            if let Some(of) = stored
+                && let Some(line) = self.declared(of.id().symbol())
+            {
+                return Some(line == *arg);
+            }
+        }
+        Some(self.meant(meant)? == *arg)
+    }
+
+    /// The call the step makes at `at` with `args` under the model, or
+    /// with any where none are written, none where it makes none. Which
+    /// made call has these arguments only the model answers, so the call is
+    /// matched by the values it gives.
+    fn call_made(
+        &mut self,
+        at: CallAt<'m>,
+        args: &[EvalValue],
+    ) -> Result<Option<&'r MadeAt<'m, W>>, NoValue> {
+        let session = self.session;
+        let unread = || at.unrun();
+        let callee = at.callee().ok_or_else(unread)?;
+        match callee.sig(session.model.signed().sigs()) {
+            Ok(sig) if args.is_empty() || sig.arity() == args.len() => {}
+            _ => return Err(unread()),
+        }
+        let mut unknown = false;
+        let made = session.layers().flat_map(|layer| layer.made.iter());
+        for one in made.filter(|one| one.callee == callee) {
+            if let Some(taken) = &one.taken {
+                match self.model.truth(taken) {
+                    Some(true) => {}
+                    Some(false) => continue,
+                    None => {
+                        unknown = true;
+                        continue;
+                    }
+                }
+            }
+            let mut is = Vec::new();
+            for (given, meaning) in args.iter().zip(&one.args) {
+                is.push(meaning.as_ref().ok().and_then(|m| self.is_value(m, given)));
+            }
+            if is.contains(&Some(false)) {
+                continue;
+            }
+            if is.contains(&None) {
+                unknown = true;
+            } else {
+                return Ok(Some(one));
+            }
+        }
+        if unknown {
+            return Err(NoValue::Undecided(at.node()));
+        }
+        Ok(None)
+    }
+}
+
+impl<'m, W: World<'m>, Over: Standing<'m> + Clone> Interpreting<'m, W, Over> {
+    /// The session over the evaluator that reads `found`, standing here.
+    pub(super) fn evaluation<'r>(
+        &'r self,
+        found: ModelVocab<'r, 'm, W, Over>,
+    ) -> Asking<'r, 'm, W, Over> {
+        (self.opened_alike(), Evaluator::new(found))
+    }
+}

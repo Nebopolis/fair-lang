@@ -1,0 +1,5 @@
+# fair
+record greeting_holes { who: text }
+const greeting: template[greeting_holes] = "hello {who}!"
+fn greet(name: text) → text = greeting { who = name }
+  rule r_greet must then result = "hello " ++ name

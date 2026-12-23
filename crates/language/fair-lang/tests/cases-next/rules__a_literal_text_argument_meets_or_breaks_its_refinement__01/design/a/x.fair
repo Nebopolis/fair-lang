@@ -1,0 +1,11 @@
+# fair
+type name = text where self ≠ ""
+enum ev = go
+enum st = idle | busy
+record r { state: st, j: int }
+component server
+  var t: r
+  machine m over r.state on ev initial idle otherwise stay
+    idle on go → busy do greet("bob"), greet("")
+effect greet(s: name) writes j
+  rule g must then j' = 1

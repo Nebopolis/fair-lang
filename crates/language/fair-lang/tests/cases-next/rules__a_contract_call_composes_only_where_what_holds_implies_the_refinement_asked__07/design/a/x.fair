@@ -1,0 +1,4 @@
+# fair
+fn name_of(n: int) → text ∈ text where self ≠ ""
+fn same(n: int) → bool = name_of(n) = name_of(n)
+  rule r_same must then result

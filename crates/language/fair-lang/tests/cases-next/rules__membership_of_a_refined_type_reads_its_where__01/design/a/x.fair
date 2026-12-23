@@ -1,0 +1,10 @@
+# fair
+use std.formats
+type tag = text where starts_with(self, "v")
+fn kind(x: text) → int = match x | @t when t ∈ formats.uuid → 1 | @t when t ∈ tag → 2 | _ → 3
+  rule r_kind must then (
+    (x = "0f3a1c2e-1b2c-4d5e-8f90-123456789abc" ⇒ result = 1)
+    ∧ (x = "v1" ⇒ result = 2)
+    ∧ (x = "w" ⇒ result = 3)
+  )
+  rule r_no_tag must then x = "v2" ⇒ result = 3

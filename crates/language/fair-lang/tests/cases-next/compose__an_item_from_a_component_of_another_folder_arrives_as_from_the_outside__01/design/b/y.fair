@@ -1,0 +1,8 @@
+# fair
+enum nstate = up | down
+enum nevent = flip
+record box { state: nstate }
+pub component node
+  var x: box
+  machine n over box.state on nevent initial up
+    up, down on flip → stay

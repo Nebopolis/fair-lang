@@ -1,0 +1,23 @@
+# fair
+enum colour = red | green | blue
+  subset warm = red | green
+record pair[T] { a: T, b: T }
+const picks: set[colour] = { red, blue }
+const three: int = 3
+fn same[T](a: T, b: T) → bool = a = b
+fn p(x: colour) → bool = ∃ c ∈ warm · c = x ∧ x = c ∧ same(c, x) ∧ { c } ∪ picks = picks
+fn n(r: colour, q: colour) → pair[colour] = (
+  match r | _ when r is red ∧ r = q → pair { a = r, b = q } | _ → pair { a = q, b = r }
+)
+fn e(n: int, m: int?) → pair[int?] = pair { a = n, b = m }
+const k: bool = same(1, three) ∧ same(three, 1)
+const left: bool = ∀ c ∈ warm · c = blue
+const right: bool = ∀ c ∈ warm · blue = c
+const apart: bool = same(1, "a")
+fn meet(j: colour, k: colour) → bool = j is red ∨ k is blue ∨ j = k
+record item { t: text?, o: int?, xs: list[int], ts: list[text] }
+fn opt(i: item) → bool = i.t = i.o
+fn opt_back(i: item) → bool = i.o = i.t
+fn list(i: item) → bool = i.xs = i.ts ∧ i.xs = []
+fn list_back(i: item) → bool = i.ts = i.xs ∧ [] = i.xs
+fn told(j: colour, k: colour) → bool = j is red ∧ k is blue ∧ j ≠ k ∧ j ≠ blue ∧ k is red

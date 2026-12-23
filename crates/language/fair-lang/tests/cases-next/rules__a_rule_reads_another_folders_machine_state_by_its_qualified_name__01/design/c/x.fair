@@ -1,0 +1,14 @@
+# fair
+use a { client }
+enum wst = off | `on`
+enum wev = arm
+record watch { w: wst }
+component watcher
+  machine wm over watch.w on wev initial off
+    off on arm
+      | b.planning.p = asking → `on`
+      | else → stay
+    `on` on arm → stay
+fn asking_now → bool = b.planning.p = asking
+flow client → watcher { arm }
+rule r_on_asking for watcher.wm must when w = `on` then asking_now

@@ -1,0 +1,6 @@
+# fair
+enum role = host | service | store | network
+record node { role: role, in: NAME[node]? = none }
+record connection { from: NAME[node], to: NAME[node] }
+record runs_on { node: NAME[node] }
+  via attr { on = { `component` } }

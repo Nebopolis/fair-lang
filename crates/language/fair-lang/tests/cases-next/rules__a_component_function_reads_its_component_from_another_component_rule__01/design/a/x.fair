@@ -1,0 +1,15 @@
+# fair
+enum state = idle | busy
+enum event = go
+record task { state: state }
+component tasks
+  var t: task
+  var `count`: int
+  machine m over task.state on event initial idle
+    idle on go → busy do dec
+    busy on go → idle
+  fn ok = `count` ≥ 0
+  effect dec writes `count`
+    rule r_dec must then `count`' = `count` - 1
+component watch
+  rule r_ok must then tasks.ok

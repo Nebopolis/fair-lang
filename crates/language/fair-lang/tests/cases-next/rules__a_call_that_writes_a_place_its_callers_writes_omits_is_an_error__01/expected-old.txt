@@ -1,0 +1,23 @@
+error[types.writes] a/x.fair:6 this call of `a.bump` writes `a.d.n`, which the `writes` of its caller omits: a caller writes what each call it makes writes
+error[types.writes] a/x.fair:7 this call of `a.bump` writes `a.d.n`, which the `writes` of its caller omits: a caller writes what each call it makes writes
+error[types.writes] a/x.fair:10 this call of `a.inner` writes `b.n`, which the `writes` of its caller omits: a caller writes what each call it makes writes
+error[types.writes] a/x.fair:19 this call of `a.Stack.Push` writes `s`, which the `writes` of its caller omits: a caller writes what each call it makes writes
+error[types.writes] a/x.fair:20 this call of `a.pile.Stack.Push` writes `p.items`, which the `writes` of its caller omits: a caller writes what each call it makes writes
+error[types.writes] a/x.fair:21 this call of `a.Stack.Push` writes `s`, which the `writes` of its caller omits: a caller writes what each call it makes writes
+error[types.writes] a/x.fair:12 this call of `a.inner` writes `b.n`, which the `writes` of its caller omits: a caller writes what each call it makes writes
+error[names.no_row] a/x.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:8 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:9 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:10 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:11 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:13 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:15 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:18 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:19 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:20 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:21 the node has no row in the ids table, so fmt mints it one

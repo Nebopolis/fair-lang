@@ -1,0 +1,8 @@
+# fair
+fn first_of[T](l: list[T]) → T?
+fn pick[T](l: list[T]) → T? = first_of(l)
+fn same[T](d: T) → T = d
+fn bad[T](l: list[T]) → T = 0
+fn worse[T](x: T) → int = x
+const a: int? = pick([1, 2])
+fn cast[T](x: int) → T

@@ -1,0 +1,12 @@
+note[flows.unbrought] a/x.fair:15 nothing brings `a.ev.go`: no flow from the outside, send or timer raises it, and it carries no `via observed`
+warning[composition.unreached] a/x.fair:16 no flow, send, timer or observation brings what this transition takes, so it is never taken
+warning[composition.unreached] a/x.fair:17 no flow, send, timer or observation brings what this transition takes, so it is never taken
+error[frames.writes] a/x.fair:17 `writer` writes only what its `store.frame` names, and this step calls `spill`, which writes `other`
+error[names.no_row] a/x.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:8 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:9 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:10 the node has no row in the ids table, so fmt mints it one

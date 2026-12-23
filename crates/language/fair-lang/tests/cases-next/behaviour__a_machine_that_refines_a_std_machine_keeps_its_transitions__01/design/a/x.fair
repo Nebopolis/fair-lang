@@ -1,0 +1,9 @@
+# fair
+use std.lock
+record host { lock: lock.lock_state }
+machine m refines lock.locking over host.lock on lock.lock_event initial absent otherwise refuse
+  absent, stale on acquire → held
+  held on acquire → stay
+  held on release → absent
+  absent, stale on release, holder_dies → stay
+  held on holder_dies → stale

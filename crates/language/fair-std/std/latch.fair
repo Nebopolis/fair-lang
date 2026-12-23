@@ -1,0 +1,13 @@
+# fair
+record notice { open: bool }
+effect raise[A](n: notice, about: A) writes n.open
+  rule l_raised must then n.open'
+effect close(n: notice) writes n.open
+  rule l_closed must then ¬ n.open'
+record counted { passes: int, open: bool }
+effect `count`(c: counted, most: int) writes c.passes, c.open
+  rule l_counts must when c.passes < most then c.passes' = c.passes + 1
+  rule l_stops must when c.passes ≥ most then c.passes' = c.passes
+  rule l_opens_at_most must then c.open' ⇔ c.passes' ≥ most
+effect reset(c: counted) writes c.passes, c.open
+  rule l_reset must then c.passes' = 0 ∧ ¬ c.open'

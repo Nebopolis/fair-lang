@@ -1,0 +1,16 @@
+# fair
+enum st = idle | busy
+enum ev = go
+record spec { a: text?, b: int }
+record srv { state: st, keep: bool, out: spec }
+component a
+  var s: srv
+  fn spec_for(n: int, keep: bool) → spec ∈ spec where keep ⇒ self.a = none
+  effect place writes s.out
+    rule r_place must then s.out' = spec_for(1, s.keep)
+  machine m over s.state on ev initial idle
+    idle on go → busy do place
+    busy on go → idle
+  rule r_kept must when s.keep then s.out.a = none
+component client
+flow client → a { go }

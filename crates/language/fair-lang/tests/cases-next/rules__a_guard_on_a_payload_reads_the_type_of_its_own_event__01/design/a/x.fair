@@ -1,0 +1,16 @@
+# fair
+enum state = idle | busy
+enum ka = x1 | x2
+enum kb = y1 | y2
+record ra { kind: ka }
+record rb { kind: kb }
+enum event = go { v: ra } | set { v: rb } | stop
+record task { state: state }
+machine m over task.state on event initial idle
+  idle on go { @v } when v.kind = x1 → busy
+  idle on set { @v } when v.kind = y1 → busy
+  idle on stop → stay
+  busy on stop → idle
+  busy on go, set → stay
+rule r_go for m must when go then state = idle ⇒ state' = idle
+rule r_set for m must when set then state = idle ⇒ state' = idle

@@ -1,0 +1,25 @@
+# fair
+use std.observed { observed }
+record timer { after: duration given timer_after }
+  given timer
+  via attr { on = { variant } }
+record blocking {}
+  given blocking
+  via attr { on = { `effect`, `op` } }
+record responsive {}
+  given responsive
+  via attr { on = { `component` } }
+record limit { most: duration given limit_most }
+  given limit
+  via attr { on = { `op`, `effect`, `fn`, `flow`, folder } }
+record cancel { stops: bool given cancel_stops }
+  given cancel
+  via attr { on = { `fn`, `op`, folder } }
+const waits: check_kind = _ {}
+fn passed(deadline: time?) = deadline = none ∨ deadline ≤ now
+fn live(`until`: time?) = `until` = none ∨ now < `until`
+fn elapsed(last: time?, d: duration) = last = none ∨ last + d ≤ now
+fn local_day(t: time) → int
+  via observed { by = system }
+fn now_advances = now ≤ now'
+  via law

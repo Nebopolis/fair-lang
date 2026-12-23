@@ -1,0 +1,4 @@
+error[names.no_row] a/x.fair:3 colour: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 spell: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:2 shade: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:4 holder: has no row in meta/ids.tsv; fmt mints one

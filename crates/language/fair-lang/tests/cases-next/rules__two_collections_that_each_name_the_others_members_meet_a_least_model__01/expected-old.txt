@@ -1,0 +1,18 @@
+error[steps.breaks] a/x.fair:25 a step of `a.keeper.m` breaks `a.r_flag_low` when `a.keeper.x.flag = true, a.keeper.x.s = q, std.core.now = 0, std.core.now′ = 0, a.keeper.x.s′ = p, a.keeper.x.flag′ = true`
+note[flows.unraised] a/x.fair:19 `a.client` has no machine and is not the outside, and nothing sends, times or observes `a.ev.go`, which its flow carries
+note[flows.unbrought] a/x.fair:15 nothing brings `a.ev.go`: no flow from the outside, send or timer raises it, and it carries no `via observed`
+warning[composition.unreached] a/x.fair:16 no flow, send, timer or observation brings what this transition takes, so it is never taken
+warning[composition.unreached] a/x.fair:17 no flow, send, timer or observation brings what this transition takes, so it is never taken
+error[names.no_row] a/x.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:8 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:9 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:18 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:19 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:20 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:24 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:25 the node has no row in the ids table, so fmt mints it one

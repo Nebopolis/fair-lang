@@ -1,0 +1,13 @@
+error[types.interface] a/x.fair:7 two values of `Sized` are compared, and each may be a value of an interface, which has no equality: compare what an op of it answers
+error[types.interface] a/x.fair:8 two values of `Sized` are compared, and each may be a value of an interface, which has no equality: compare what an op of it answers
+error[types.interface] a/x.fair:9 two values of `Sized` are compared, and each may be a value of an interface, which has no equality: compare what an op of it answers
+error[types.interface] a/x.fair:10 a test for `shelf` tells what provides a value of an interface, and no test tells that: read the value by its ops
+error[names.no_row] a/x.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:8 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:9 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:10 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:11 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:12 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:13 the node has no row in the ids table, so fmt mints it one

@@ -1,0 +1,14 @@
+error[steps.breaks] a/x.fair:20 r_closed: `a.Server.Open → ok` at line 19 breaks it: open′
+error[names.no_row] a/x.fair:2 st: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 ev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 req: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 ok: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 srv: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 Server: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 open: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 opens: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 server: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:19 r_open: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:20 r_closed: has no row in meta/ids.tsv; fmt mints one

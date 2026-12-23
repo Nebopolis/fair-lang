@@ -1,0 +1,21 @@
+# fair
+use std.store
+enum state = idle | busy
+enum event = go | again
+enum cmd = alpha | beta
+store.dir bin { path = "bin" }
+store.file fa { path = "a.txt", holds = text }
+store.file fb { path = "b.txt", holds = text }
+record task { state: state }
+machine m over task.state on event initial idle
+  idle on go → busy do place_all
+  busy on go → idle do write_two
+  busy on again → idle do write_all
+const same: path = "/x/link"
+fn own → path ∈ path
+effect place_all writes bin
+  rule r_link must then ∀ c ∈ cmd · store.link(same, own)
+effect write_two writes fa, fb
+  rule r_two must then ∀ f ∈ { fa, fb } · store.write(f)
+effect write_all writes fa, fb
+  rule r_all must then ∀ f ∈ { fa, fb, fa } · store.write(f)

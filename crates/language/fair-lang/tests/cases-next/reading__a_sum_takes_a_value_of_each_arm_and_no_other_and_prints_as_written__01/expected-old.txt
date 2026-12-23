@@ -1,0 +1,9 @@
+error[types.mismatch] a/x.fair:6 b: `head(xs)` is an int?, where text? is asked
+error[types.mismatch] a/x.fair:7 c: `3` is a number, where text ∪ T[] ∪ set<T> is asked
+error[names.no_row] a/x.fair:2 size: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 head: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 xs: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 a: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 b: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 c: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 I: has no row in meta/ids.tsv; fmt mints one

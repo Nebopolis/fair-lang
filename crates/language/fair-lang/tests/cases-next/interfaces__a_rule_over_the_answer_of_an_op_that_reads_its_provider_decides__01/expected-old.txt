@@ -1,0 +1,14 @@
+error[flows.item] a/x.fair:34 a step makes `a.Counter.Count` on the value that answers it, since its line reads `this` or writes, so a flow carries no call of it: call it on a value, `x.Op(v)`
+warning[steps.undecided] a/x.fair:30 not decided: evaluation does not compute it: it reads what a run holds
+error[types.form] a/x.fair:5 an op's line reads `this`, the value that answers, and its input always
+error[types.interface] a/x.fair:28 a step makes `a.Counter.Count` on the value that answers it, since its line reads `this` or writes, so no component serves it: call it on a value, `x.Op(v)`
+error[types.mismatch] a/x.fair:33 a `int` is asked here, and this is a `bool`
+error[names.no_row] a/x.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:11 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:16 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:17 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:18 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:33 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:34 the node has no row in the ids table, so fmt mints it one

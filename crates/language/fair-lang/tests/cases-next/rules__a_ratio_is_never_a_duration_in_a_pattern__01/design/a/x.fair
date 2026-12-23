@@ -1,0 +1,6 @@
+# fair
+const r: ratio ∪ duration = 2.5
+fn k → int = (match r | ∈ duration → 1 | _ → 0)
+  rule r_k must then result = 0
+fn j(x: ratio ∪ duration) → int = (match x | ∈ duration → 1 | _ → 0)
+  rule r_j must then x = 2.5 ⇒ result = 0

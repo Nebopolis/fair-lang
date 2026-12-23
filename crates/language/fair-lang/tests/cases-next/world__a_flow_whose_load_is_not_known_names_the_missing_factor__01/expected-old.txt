@@ -1,0 +1,6 @@
+warning[load.unknown] a/x.fair:9 store: the load the flows to `store` bring is not known: the flow from `client` to `store`: it has no load.rate, and no load.fan_out over it has a flow to its sender to carry one from
+note[flows.unserved] a/x.fair:10 client: nothing serves Rows.List
+error[names.no_row] a/x.fair:4 Rows: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 store: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 : has no row in meta/ids.tsv; fmt mints one

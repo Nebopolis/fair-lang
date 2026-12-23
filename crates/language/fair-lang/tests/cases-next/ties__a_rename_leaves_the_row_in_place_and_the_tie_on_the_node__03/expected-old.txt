@@ -1,0 +1,1 @@
+note[names.renamed] jobs/jobs.fair:3 job_status: renamed from `job_state` by hand; fmt moves its row

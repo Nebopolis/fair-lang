@@ -1,0 +1,12 @@
+error[steps.breaks] a/x.fair:15 r_busy_counts: `n: idle on go → busy` at line 19 breaks it: a.s.state′ = busy, count′ = 0
+error[names.no_row] a/x.fair:2 st: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 ev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 srv: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 count: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 set_one: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 zero: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 a: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 b: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:21 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:22: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:23: has no row in meta/ids.tsv; fmt mints one

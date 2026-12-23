@@ -1,0 +1,7 @@
+# fair
+record r { a: text?, s: text?, b: int, q: ratio }
+fn t(x: text) → bool = true
+fn root(x: text) → text? = none
+fn f(c: text) → bool = root(c) ≠ none ∧ t(root(c))
+fn g(x: r) → bool = x.a = none ∨ x.s = none ∨ t(x.s)
+fn h(x: r) → bool = x.b < 0.5 ∧ x.q > x.b

@@ -1,0 +1,16 @@
+# fair
+interface Summed
+  op Sum(list[int]) → int
+  op Empty() → bool
+  op Count() → int
+rule r_count must when Summed.Count then this.Empty() ⇔ answer = 0
+rule r_empty must when Summed.Empty then answer ⇔ this.Count() = 0
+record adder { base: int }
+  provides Summed
+    op Sum = match input | [] → base | [@x, ...@rest] → x + this.Sum(rest)
+    op Empty = true
+    op Count = 0
+fn total(a: adder) → int = a.Sum([])
+  rule r_total must then result = a.base
+fn empty_of(s: Summed) → bool = s.Empty()
+  rule r_e must then result ⇒ s.Count() = 0

@@ -1,0 +1,5 @@
+# fair
+enum mode = `on` | off | paused { until: time }
+fn wait(m: mode?) → int = (
+  match m | `on` → 1 | paused { @`until` } when `until` > now → 2 | off → 3 | none → 0
+)

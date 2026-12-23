@@ -1,0 +1,9 @@
+# fair
+type pos = int where self > 0
+fn two(x: int, y: int) → int ∈ int where self = x + y
+fn kept(x: int, y: int, z: int) → pos
+  | _, _, _ when x < y ∧ y < z → two(z, 0 - x)
+  | _, _, _ → 1
+fn lost(x: int, y: int) → pos
+  | _, _ when x < y → two(x, 0 - y)
+  | _, _ → 1

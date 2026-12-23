@@ -1,0 +1,8 @@
+# fair
+pub interface Sized
+  op Size() → int
+pub interface Big
+  ...Sized
+  op Max() → int
+pub interface Feed
+  op Next() → stream int

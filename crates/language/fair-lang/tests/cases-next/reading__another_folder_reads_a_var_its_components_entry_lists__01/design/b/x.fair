@@ -1,0 +1,6 @@
+# fair
+fn low = a.srv.count < 3
+rule r_typed must then a.srv.count = "x"
+rule r_hidden must then a.srv.hidden = 0
+effect peek reads a.srv.count
+effect poke writes a.srv.count

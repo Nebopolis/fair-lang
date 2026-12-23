@@ -1,0 +1,4 @@
+warning[steps.undecided] a/x.fair:4 not decided: evaluation does not compute it: it reads a value of a type evaluation does not list
+error[names.no_row] a/x.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table, so fmt mints it one

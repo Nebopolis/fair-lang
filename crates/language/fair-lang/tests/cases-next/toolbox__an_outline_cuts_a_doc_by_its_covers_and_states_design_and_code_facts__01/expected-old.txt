@@ -1,0 +1,8 @@
+error[names.no_row] items.fair:2 limits: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] items.fair:4 max_items: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] items.fair:5 args: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] items.fair:6 r_small: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] next.fair:2 next_item: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] project.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] project.fair:3 guide: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] project.fair:5 inside: has no row in meta/ids.tsv; fmt mints one

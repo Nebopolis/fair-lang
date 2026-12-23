@@ -1,0 +1,12 @@
+# fair
+interface Calc
+  op Double(int) → int
+record calc {}
+  provides Calc
+    op Double = input × 2
+var c: calc
+var out: int
+effect run(k: int) → int do c.Double(k)
+  rule r_run must then result = c.Double(k)
+effect save(k: int) writes out do run(k)
+  rule r_save must then out' = run(k).result

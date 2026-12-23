@@ -1,0 +1,28 @@
+# fair-ids 1
+1vs0ncaf	section	a		moves	a2facb69
+2ga2bx2g	fn	a		reason_cleared	4811c48f
+6f5yn5m5	machine	a	etcb45xv	door_life	f4ea0dc8
+7p967dk1	case	a	fnn7dp10		45cb4e1b
+9fez1xc6	record	a		note	6ee3ece8
+9vmj74te	const	a		retry_after	2932f734
+beawkk1e	rule	a		r_result_when_shut	c8ddaebe
+bqybv2ck	const	a		park_to	1ff15817
+csrtdmwp	const	a		reopen_shut	c157aed5
+dpc6gprr	rule	a		r_kept	dad5ee0e
+etcb45xv	component	a		c	47f556ad
+f1fq400k	transition	a	6f5yn5m5		d66438de
+fnn7dp10	transition	a	6f5yn5m5		29bd552b
+g1s2ghj4	var	a	etcb45xv	d	09abd2cb
+ghkkmexv	enum	a		cause	90f3ae7f
+hgaxv5vg	rule	a	te8w1nsc	r_cleared	4c0020c9
+nh7s96s1	case	a	fnn7dp10		17845761
+p7m5ws4m	effect	a		end_with_result	fee54000
+qe34kchw	section	a		results	a2facb69
+rf1qedcd	transition	a	6f5yn5m5		5911c649
+rqd4bf9f	transition	a	6f5yn5m5		8615261a
+te8w1nsc	effect	a		clear_result	fee54000
+tn6vgr40	record	a		door	13a1c548
+wgsr3tzt	fn	a		has_result	0a3e1801
+xw9thmy2	enum	a		st	18406187
+yqf5gy4a	rule	a	p7m5ws4m	r_ended	cb2b58a9
+z74hbgh3	enum	a		ev	90f248c0

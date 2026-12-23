@@ -1,0 +1,16 @@
+# fair
+use base { Sized, Big, Feed }
+use types { box, pair, ints }
+record mine { n: int, Size: int }
+  provides Sized
+    op Size = n
+  provides Big
+    op Max = n
+record only { m: int }
+  provides Big
+    op Max = m
+record fed { m: int }
+  provides Feed
+type boxed = box
+  provides Sized
+    op Size = 3

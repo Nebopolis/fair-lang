@@ -1,0 +1,17 @@
+# fair
+use std.sets
+record spec { env: map[text, text], unset: list[text], login: text }
+fn held_is_key(m: map[text, text], k: text) = lookup(m, k) ≠ none ⇒ k ∈ sets.keys(m)
+  rule r_held_is_key must then result
+fn none_outside(m: map[text, text]) = (∀ k ∈ sets.keys(m) · k ≠ "x") ⇒ lookup(m, "x") = none
+  rule r_none_outside must then result
+enum st = p | q
+enum ev = go
+record holder { s: st }
+var x: holder
+var sp: spec?
+machine m over x.s on ev initial p
+  p on go → q
+  q on go → p
+rule r_unset for m must when x.s = q ∧ sp ≠ none then "a" ∈ sp.unset
+rule r_env for m must when x.s = q ∧ sp ≠ none then lookup(sp.env, "k") = "v"

@@ -1,0 +1,14 @@
+warning[machines.unhandled] a/x.fair:9 m: `idle` takes go only while a guard holds, and no transition says what happens when none does
+warning[machines.unhandled] a/x.fair:9 m: `idle` takes set only while a guard holds, and no transition says what happens when none does
+error[steps.breaks] a/x.fair:15 r_go: `idle on go → busy` at line 10 breaks it: state = idle
+error[steps.breaks] a/x.fair:16 r_set: `idle on set → busy` at line 11 breaks it: state = idle
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 ka: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 kb: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 ra: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 rb: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 r_go: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 r_set: has no row in meta/ids.tsv; fmt mints one

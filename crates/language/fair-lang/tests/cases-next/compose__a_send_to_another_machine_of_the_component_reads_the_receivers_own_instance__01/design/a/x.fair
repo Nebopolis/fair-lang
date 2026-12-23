@@ -1,0 +1,26 @@
+# fair
+enum owner_state = opened | live | ended
+enum owner_event = start | stop
+enum slot_state = free | held
+enum slot_event = claim | release
+record saved_state { state: owner_state, passes: int }
+record change_slot { state: slot_state, change: text? }
+effect start_change
+  rule r_sends must then send(slot_event.claim) ∨ send(slot_event.release)
+component host
+component person
+machine owning of host over saved_state.state on owner_event initial opened terminal ended
+  opened on start → live do start_change
+  live on stop → ended
+  opened on stop → ended
+  live on start → stay
+machine change_lifecycle of host over change_slot.state on slot_event initial free
+  free on claim → held
+  held on release → free
+  free on release → stay
+  held on claim → stay
+flow person → host { start, stop }
+flow host → host { claim, release }
+rule r_free_holds_nothing for change_lifecycle must when state = free then change = none
+rule r_held_has_change for change_lifecycle must when state = held then change ≠ none
+rule r_passes for owning must then passes ≥ 0

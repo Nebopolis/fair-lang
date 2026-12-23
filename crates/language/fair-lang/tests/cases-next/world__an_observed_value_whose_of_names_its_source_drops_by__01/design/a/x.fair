@@ -1,0 +1,10 @@
+# fair
+use std.observed { observed, outside }
+use std.process
+component prog
+  via outside { version = "1" }
+interface Prog
+  op Run(text) → int
+    via process.exec
+fn started → bool
+  via observed { by = system, of = prog }

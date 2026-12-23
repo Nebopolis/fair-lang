@@ -1,0 +1,14 @@
+# fair
+use std.store
+store.file `unit` { path = "~/u.service", holds = text, format = text }
+enum s = a | b
+enum e = go
+record r { st: s }
+effect put writes `unit`
+  rule r_put must then store.write(`unit`) ∧ store.content(`unit`') = "x"
+effect put_other writes `unit`
+  rule r_put_other must then store.write(`unit`)
+machine m over r.st on e initial a
+  a on go → b do put
+  b on go → stay do put_other
+rule r_written for m must when st = b then store.content(`unit`) = "x"

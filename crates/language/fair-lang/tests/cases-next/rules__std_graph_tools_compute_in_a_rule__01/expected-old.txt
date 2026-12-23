@@ -1,0 +1,6 @@
+error[steps.breaks] a/x.fair:13 r_two: `flat` breaks it for n = 0, where it gives {0, 1, 2}
+error[names.no_row] a/x.fair:4 deps: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 upstream: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 order: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 loops: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 flat: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,19 @@
+warning[machines.unhandled] a/x.fair:8 m: `idle` takes go only while a guard holds, and none holds when ¬ok(n), ready; no transition says what happens then
+error[steps.breaks] a/x.fair:13 r_ok: `idle on go → busy` at line 9 breaks it: state′ = busy, ¬b.ok(n)
+error[steps.breaks] a/x.fair:14 r_ready: `idle on go → busy` at line 9 breaks it: state′ = busy, ¬b.ready
+error[steps.breaks] a/x.fair:15 r_fine: `idle on go → busy` at line 9 breaks it: state′ = busy, ¬b.fine(n)
+error[names.no_row] a/x.fair:3 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 ok: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 ready: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 r_ok: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 r_ready: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 r_fine: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/lib.fair:2 ok: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/lib.fair:3 ready: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/lib.fair:4 fine: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/lib.fair:5 wrap: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/lib.fair:6 up: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/lib.fair:7 wrap_fine: has no row in meta/ids.tsv; fmt mints one

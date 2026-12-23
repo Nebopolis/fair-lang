@@ -1,0 +1,6 @@
+# fair
+type label = text where self ≠ ""
+component calc
+  fn tag_of(n: int) → text ∈ text
+  fn shown(l: label) → text = l
+  fn tagged(n: int) → text = shown(tag_of(n))

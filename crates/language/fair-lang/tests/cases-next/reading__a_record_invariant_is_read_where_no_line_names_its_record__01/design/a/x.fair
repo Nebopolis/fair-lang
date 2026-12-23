@@ -1,0 +1,7 @@
+# fair
+record span { low: int, high: int } where low ≤ high
+record pair {
+  key: text,
+  total: int
+} where total ≥ 0 ∧ key ≠ ""
+record bad { size: int } where size ≥ missing

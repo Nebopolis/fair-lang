@@ -1,0 +1,8 @@
+warning[machines.unhandled] a/x.fair:5 m: undecided: `busy` takes go only while a guard holds, and whether one always does rests on what the check cannot read: seen ⊆ wanted
+warning[machines.unhandled] a/x.fair:5 m: undecided: `idle` takes go only while a guard holds, and whether one always does rests on what the check cannot read: seen ⊆ wanted
+error[machines.overlap] a/x.fair:7 m: this transition and the one at line 6 both take (idle, go) when n = 6
+warning[machines.overlap] a/x.fair:9 m: undecided: this transition and the one at line 8 may both take (busy, go); their guards rest on what the check cannot read: seen ⊆ wanted
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 m: has no row in meta/ids.tsv; fmt mints one

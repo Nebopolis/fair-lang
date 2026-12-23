@@ -1,0 +1,7 @@
+note[open.silent] a/x.fair:7 the provision of `a.Sized` by `a.box` states no definition, rule or attribute of `Name`, so a call of it on such a value reads the op's rules alone: define it
+note[open.silent] a/x.fair:11 the provision of `a.Sized` by `a.bare` states no definition, rule or attribute of `Size`, so a call of it on such a value reads the op's rules alone: define it
+error[names.no_row] a/x.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:9 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:13 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:19 the node has no row in the ids table, so fmt mints it one

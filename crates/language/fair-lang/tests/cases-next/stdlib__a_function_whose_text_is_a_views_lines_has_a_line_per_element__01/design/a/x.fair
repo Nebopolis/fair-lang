@@ -1,0 +1,24 @@
+# fair
+use std.view
+enum light = full_sun | half_shade
+record plant { label: text, height: int, light: light, note: text? }
+record bench { plants: list[plant] }
+view.view planted {
+  of = plant,
+  at = command { program = "inventory", words = ["list"], layout = view.line_layout.table },
+  shows = [label, height, light]
+}
+fn bench_text(b: bench) → list[text] = view.lines(planted, b.plants)
+  rule r_a_line_per_plant must then length(result) = length(b.plants) + 1
+  rule r_a_line_short must then length(result) = length(b.plants)
+const sample: bench = bench {
+  plants = [
+    plant { label = "fern", height = 30, light = half_shade, note = none },
+    plant { label = "aloe vera", height = 12, light = full_sun, note = "dry" }
+  ]
+}
+rule r_sample_lines must then bench_text(sample) = [
+  "label      height  light",
+  "fern       30      half-shade",
+  "aloe vera  12      full-sun"
+]

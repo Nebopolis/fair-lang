@@ -1,0 +1,13 @@
+# fair
+interface Tag[T]
+  op Name() → text
+record p { n: int }
+  provides Tag[int]
+    op Name = "i"
+  provides Tag[text]
+    op Name = ""
+fn tag_of(t: Tag[int]) → text = t.Name()
+fn named(x: p) → text = tag_of(x)
+  rule r_z must then result = "z"
+  rule r_i must then result = "i"
+fn direct(x: p) → text = x.Name()

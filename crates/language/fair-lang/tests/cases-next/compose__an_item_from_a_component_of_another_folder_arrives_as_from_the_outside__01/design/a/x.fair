@@ -1,0 +1,16 @@
+# fair
+use b { node }
+enum state = idle | busy
+enum event = go | ping
+record task { state: state }
+component server
+  var t: task
+  machine m over task.state on event initial idle
+    idle on go → busy
+    busy on go → stay
+    idle on ping → stay
+component client
+  via observed.outside
+flow client → server { go }
+flow node → server { ping }
+use std.observed

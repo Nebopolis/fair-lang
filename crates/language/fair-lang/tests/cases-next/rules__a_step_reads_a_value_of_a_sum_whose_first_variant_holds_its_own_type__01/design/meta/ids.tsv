@@ -1,0 +1,14 @@
+# fair-ids 1
+0kmqwbe4	effect	a	t5ab8y2b	keep	a6fdfe8e
+1spfb5te	enum	a		ev	217cb04e
+44vwhqd3	flow	a			522f67d7
+541m4y0h	component	a		client	66e64116
+axn2zr1q	transition	a	dszne9q4		2853b647
+b6f1p8m8	var	a	t5ab8y2b	h	ee0bd93d
+bg5t3syx	record	a		holder	270e207f
+dszne9q4	machine	a	t5ab8y2b	m	266a51a4
+g9zk4rzb	rule	a	0kmqwbe4	r_keep	4fdbec58
+j4m29hz8	transition	a	dszne9q4		dc911789
+jf8m0277	enum	a		st	8bddb8ff
+r56569cw	enum	a		chain	3551e6b6
+t5ab8y2b	component	a		c	47f556ad

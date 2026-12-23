@@ -1,0 +1,3 @@
+error[steps.breaks] a/life.fair:5 r_result_when_shut: `open on park → parked` at line 22 breaks it: state′ = parked, result′ = none
+warning[machines.dead_end] a/life.fair:17 door_life: `parked` is no terminal state, and no transition leaves it
+error[names.unresolved] a/life.fair:4 reason_cleared: `hold` names nothing in scope

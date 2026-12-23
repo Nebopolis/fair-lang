@@ -1,0 +1,12 @@
+# fair
+component worker
+  effect note
+  var spec: bool
+  var ready: bool
+component aide
+  var spec: bool
+machine life over job.state on job_event initial queued terminal running
+  queued on pass
+    | ready ∧ can_start → running
+    | can_start → stay
+    | else → stay

@@ -1,0 +1,2 @@
+# fair
+fn next_item(n: int) → int = n + 1

@@ -1,0 +1,6 @@
+# fair
+record pool { held: int, most: int }
+record job { ...pool, key: text }
+fn total(p: pool) → int = p.held + p.most
+fn wide(j: job) → int = total(j) + j.held
+fn narrow(p: pool) → job = p

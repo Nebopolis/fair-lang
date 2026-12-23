@@ -1,0 +1,38 @@
+error[steps.breaks] a/x.fair:10 m: `idle on push → busy` at line 10 leaves `lim` outside its refinement: `11` breaks `self ≤ 10`
+error[steps.breaks] a/x.fair:21 m: `idle on high → busy` at line 21 leaves `n` outside its refinement: n′ = 11
+warning[steps.undecided] a/x.fair:24 m: undecided: after `idle on pick → busy` at line 24, whether `n` keeps its refinement rests on what the check cannot read: n′ ≤ 10
+error[steps.breaks] a/x.fair:30 m: `idle on alike case 1 → busy` at line 30 leaves `x` outside its refinement: `""` breaks `self ≠ ""`
+error[steps.breaks] a/x.fair:22 m: `idle on twice → busy` at line 22 leaves `x` outside its refinement: `""` breaks `self ≠ ""`
+error[names.unresolved] a/x.fair:8 m: `a` is a local name
+error[names.unresolved] a/x.fair:23 m: `k` is a local name
+error[names.unresolved] a/x.fair:49 k: `x` names nothing in scope
+error[types.writes] a/x.fair:49 k: `k` writes `x`, which no step changes: an effect writes a field of its machine's instance, a var, or a path under a parameter
+error[names.unresolved] a/x.fair:49 k: `y` names nothing in scope
+error[types.writes] a/x.fair:49 k: `k` writes `y`, which no step changes: an effect writes a field of its machine's instance, a var, or a path under a parameter
+error[names.unresolved] a/x.fair:50 k: `x` names nothing in scope
+error[names.unresolved] a/x.fair:50 k: `y` names nothing in scope
+error[names.unresolved] a/x.fair:59 a: `lim` names nothing in scope
+error[types.writes] a/x.fair:59 a: `a` writes `lim`, which no step changes: an effect writes a field of its machine's instance, a var, or a path under a parameter
+error[names.unresolved] a/x.fair:60 a: `lim` names nothing in scope
+error[names.unresolved] a/x.fair:60 a: `up` names nothing in scope
+error[names.unresolved] a/x.fair:60 a: `lim` names nothing in scope
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 mode: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 box: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:35 pt: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:36 pickn: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:39 p: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:41 q: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:43 s: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:45 t: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:47 u: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:49 k: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:51 e: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:53 f: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:55 g: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:57 h: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:59 a: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:61 c: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:63 b: has no row in meta/ids.tsv; fmt mints one

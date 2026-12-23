@@ -1,0 +1,7 @@
+# fair
+use std.view { view }
+record task { n: int }
+deliver.page readme { path = "../README.md", covers = { task } }
+view paged { of = task, at = page { doc = readme }, shows = [n], by = { n }, page = 10 }
+view whole { of = task, at = page { doc = readme }, shows = [n] }
+rule r_all_paged must then ∀ v ∈ view · v.page ≠ none

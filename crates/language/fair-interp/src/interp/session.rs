@@ -1,0 +1,1723 @@
+//! The session: what the interpreter keeps of one goal's interpretation over one
+//! domain. It holds the sorts, the values of consts and declared values,
+//! the value of each place at each moment, the calls and the laws given,
+//! keyed by the interpreter's own identities, so a domain is handed values, handles
+//! and closures alone.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use fair_syntax::NodeRef;
+
+use crate::env::{Binds, Env, Header, Lookup, Owner, Through};
+use crate::moment::Moment;
+use fair_names::symbols::{
+    Callable, ConstId, Generic, RecordId, RuleId, Sym, TypeParamId, ValueId,
+};
+use fair_sema::model::Modelled;
+use fair_sema::model::declared::{Declared, ObligationRef, kind};
+use fair_sema::model::handles::{Branded, Stepping};
+use fair_sema::model::place::Place;
+use fair_sema::term::Contract;
+use fair_terms::{Callee, Form, LocalRef, ReadBy, TermRef};
+use fair_types::asks::RefineId;
+use fair_types::kind::TyId;
+use fair_types::provide::Provisions;
+use fair_value::{CheckerFault, EvalValue, Interim, NoValue, Value, ValueOf};
+
+use super::atom::Atom;
+pub use super::forms::SkolemPlan;
+use super::handles::{ArmOf, Entity, Given, HeldRule, Unmeant, Why};
+use super::interpreted::{Interpreted, Kept, KnownAs};
+use super::laws::Defined;
+use super::picks::Picks;
+use super::plan::StepPlan;
+use super::readback::{FoundModel, ReadBack};
+use super::step::Taking;
+use super::theory::{Readout, Theory, World};
+use super::trial::Trial;
+
+/// Which laws a goal may rest on.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Trusted {
+    /// Std's laws alone: what a law of the design is asked of.
+    Std,
+    /// Std's laws and the layer's, and no law the design states of an op
+    /// with no body: what such a law is first asked whether it follows from.
+    Shown,
+    /// Std's laws and the layer's, and each law the design states of an op
+    /// with no body but this one: what that law is asked whether it can
+    /// hold with.
+    Besides(RuleId),
+    /// Std's laws and the layer's, and every law the design states of an
+    /// op with no body.
+    All,
+}
+
+impl Trusted {
+    /// Whether a goal trusting this is given the law the design states as
+    /// the rule `rule`, of an op with no body.
+    pub(super) fn gives_stated(self, rule: RuleId) -> bool {
+        match self {
+            Trusted::All => true,
+            Trusted::Besides(own) => own != rule,
+            Trusted::Std | Trusted::Shown => false,
+        }
+    }
+}
+
+#[expect(unnameable_types, reason = "the seal of the session's standing")]
+pub(crate) mod sealed {
+    use std::rc::Rc;
+
+    use super::{Interpreting, StepPlan, World};
+
+    /// Where a session stands, as this crate reads it.
+    pub trait Standing<'m> {
+        /// The step's plan, where the session stands across a step.
+        fn plan(&self) -> Option<Rc<StepPlan<'m>>>;
+
+        /// Gives the domain the step the session stands across, if it is not
+        /// given yet; nothing where it stands across none.
+        fn give_step<W: World<'m>>(session: &mut Interpreting<'m, W, Self>, w: &mut W)
+        where
+            Self: super::Standing<'m> + Sized;
+    }
+}
+
+/// Where a session stands: over the design, over one branded machine, or
+/// across one step of a machine.
+pub trait Standing<'m>: sealed::Standing<'m> {}
+
+/// A session over the design alone, whose bodies read the doer of
+/// whichever machine does them.
+#[derive(Clone, Copy, Debug)]
+pub struct OverDesign(());
+
+impl<'m> sealed::Standing<'m> for OverDesign {
+    fn plan(&self) -> Option<Rc<StepPlan<'m>>> {
+        None
+    }
+
+    fn give_step<W: World<'m>>(_: &mut Interpreting<'m, W, Self>, _: &mut W) {}
+}
+
+impl Standing<'_> for OverDesign {}
+
+/// A session over the one machine the brand `'b` names, whose bodies read
+/// its instance before a step of it.
+#[derive(Clone, Copy, Debug)]
+pub struct OverMachine<'m, 'b>(pub(super) Branded<'m, 'b>);
+
+impl<'m> sealed::Standing<'m> for OverMachine<'m, '_> {
+    fn plan(&self) -> Option<Rc<StepPlan<'m>>> {
+        None
+    }
+
+    fn give_step<W: World<'m>>(_: &mut Interpreting<'m, W, Self>, _: &mut W) {}
+}
+
+impl<'m> Standing<'m> for OverMachine<'m, '_> {}
+
+/// A session across the step of the handle `H` it was opened from.
+pub struct Across<'m, H> {
+    pub(crate) of: H,
+    pub(super) plan: Rc<StepPlan<'m>>,
+}
+
+impl<H: Clone> Clone for Across<'_, H> {
+    fn clone(&self) -> Self {
+        Across {
+            of: self.of.clone(),
+            plan: Rc::clone(&self.plan),
+        }
+    }
+}
+
+impl<H: std::fmt::Debug> std::fmt::Debug for Across<'_, H> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Across").field(&self.of).finish()
+    }
+}
+
+impl<'m, H> sealed::Standing<'m> for Across<'m, H> {
+    fn plan(&self) -> Option<Rc<StepPlan<'m>>> {
+        Some(Rc::clone(&self.plan))
+    }
+
+    fn give_step<W: World<'m>>(session: &mut Interpreting<'m, W, Self>, w: &mut W) {
+        session.ensure_taking(w);
+    }
+}
+
+impl<'m, H> Standing<'m> for Across<'m, H> {}
+
+/// What a scope of a binder's or a law's body leaves in the scope around
+/// when it closes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Keeps {
+    /// The values its body read of places, read there too.
+    Reads,
+    /// Those, and the calls its body made: a body read once per member a
+    /// binder hands out as items.
+    Calls,
+}
+
+/// How the frame of one body being interpreted opens.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Opens {
+    /// The goal's own body: a local of it that nothing binds is a value
+    /// of its own.
+    Goal,
+    /// A body the goal reads through: a local nothing binds has no value.
+    Callee,
+    /// The body below, read at other moments of the step.
+    Moment,
+    /// The member a binder binds, in the body of the scope around.
+    Member,
+    /// The body of a law, whose parameters are the variables it binds.
+    Law,
+}
+
+impl Opens {
+    /// Whether it is a body's own frame, whose rules say what is made in
+    /// it: the goal's, a callee's or a law's.
+    pub(super) const fn is_body(self) -> bool {
+        matches!(self, Opens::Goal | Opens::Callee | Opens::Law)
+    }
+}
+
+/// What a type parameter stands for in a frame.
+pub(super) enum TypeIs<'m, W: Theory<'m>> {
+    /// A call's type argument.
+    Ty(TyId),
+    /// A law's sort, which it holds at every sort of.
+    Sort(W::Sort),
+}
+
+impl<'m, W: Theory<'m>> Clone for TypeIs<'m, W> {
+    fn clone(&self) -> Self {
+        match self {
+            TypeIs::Ty(ty) => TypeIs::Ty(*ty),
+            TypeIs::Sort(sort) => TypeIs::Sort(sort.clone()),
+        }
+    }
+}
+
+/// How calls are read in a frame: made, read under a negation or a gave, or
+/// read under a quantifier over a collection rather than expanded per member.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum CallReading<'m> {
+    /// Calls stated in a callee rule are made.
+    Make,
+    /// As `Make`, in the `then` of an op's rule asked of a writing
+    /// definition, where a disjunction of calls is read as its caller makes
+    /// it, a choice of one.
+    Chosen,
+    /// Calls are read and not made (negation, `.result`, or non-collection quantifier).
+    Read,
+    /// Calls are read under a quantifier over a collection term.
+    Quantified(TermRef<'m>),
+}
+
+/// The header of the frame of one body being interpreted: how it opens,
+/// and the moments its reads read.
+pub(super) struct Opening<'m, W: Theory<'m>> {
+    pub(super) opens: Opens,
+    /// What each type parameter of the body stands for.
+    pub(super) types: Vec<(TypeParamId, TypeIs<'m, W>)>,
+    /// The moment a read reads.
+    pub(super) now: Moment,
+    /// The moment a primed read reads, where the goal is asked across a step.
+    pub(super) next: Option<Moment>,
+    /// The instance the frame's body reads.
+    pub(super) instance: Place,
+    /// Whether the frame interprets what a term that reads its calls
+    /// stands over, so a call a rule names here is read, and not made.
+    pub(super) reading: CallReading<'m>,
+    /// The function, definition or op whose contract the frame gives.
+    pub(super) gives: Option<ReadBy>,
+    /// What its type parameters' sorts are, where it binds them to sorts.
+    pub(super) sorts_by: Option<super::sorts::SortsBy>,
+}
+
+impl<'m, W: Theory<'m>> Clone for Opening<'m, W> {
+    fn clone(&self) -> Self {
+        Opening {
+            opens: self.opens,
+            types: self.types.clone(),
+            now: self.now,
+            next: self.next,
+            instance: self.instance.clone(),
+            reading: self.reading,
+            gives: self.gives,
+            sorts_by: self.sorts_by,
+        }
+    }
+}
+
+impl<'m, W: Theory<'m>> Opening<'m, W> {
+    /// The goal's own frame, of `instance`, read before the step.
+    pub(super) fn root(instance: Place) -> Opening<'m, W> {
+        Opening {
+            opens: Opens::Goal,
+            types: Vec::new(),
+            now: Moment::Before,
+            next: None,
+            instance,
+            reading: CallReading::Make,
+            gives: None,
+            sorts_by: None,
+        }
+    }
+
+    /// A frame over this one that opens as `opens` says, read at `now`
+    /// and, primed, at `next`, of this one's instance.
+    pub(super) fn over(&self, opens: Opens, (now, next): (Moment, Option<Moment>)) -> Self {
+        Opening {
+            opens,
+            types: Vec::new(),
+            now,
+            next,
+            instance: self.instance.clone(),
+            reading: self.reading,
+            gives: None,
+            sorts_by: None,
+        }
+    }
+
+    /// A frame over this one that opens as `opens` says, read at its moments.
+    pub(super) fn under(&self, opens: Opens) -> Self {
+        self.over(opens, (self.now, self.next))
+    }
+}
+
+impl<'m, W: Theory<'m>> Header for Opening<'m, W> {
+    fn through(&self) -> Through {
+        match self.opens {
+            Opens::Moment | Opens::Member => Through::Below,
+            Opens::Goal | Opens::Callee | Opens::Law => Through::Stop,
+        }
+    }
+}
+
+/// The fault of a known value read as a truth that is no truth.
+pub(super) const NO_TRUTH: CheckerFault = CheckerFault::UnexpectedForm;
+
+/// What a term means in the interpretation: a value the interpreter knows, or the
+/// domain's value or truth, with the term's type.
+pub(super) struct Meant<'m, W: Theory<'m>> {
+    pub(super) held: Repr<'m, W>,
+    pub(super) ty: TyId,
+    /// The declaration this value came from, where a term or range bound a
+    /// declared value or const directly.
+    pub(super) declared: Option<Sym>,
+}
+
+/// What a meaning holds.
+pub(super) enum Repr<'m, W: Theory<'m>> {
+    /// A value the interpreter computed, which may hold a template with a hole or a
+    /// record with a part that has no value.
+    Known(Interim),
+    /// A value of the domain.
+    Value(W::Value),
+    /// A value of the domain the interpreter made of parts it does not
+    /// know whole, with those parts, so a read of a part gives the part.
+    Made(W::Value, Rc<Made<'m, W>>),
+    /// A list of the domain the interpreter made of elements it does not
+    /// know whole, with those elements, so length, indexing, tails, and
+    /// iteration over finite lists see the elements statically.
+    Listed(W::Value, Rc<[ReadAt<'m, W>]>),
+    /// A truth of the domain.
+    Truth(W::Truth),
+}
+
+impl<'m, W: Theory<'m>> Clone for Repr<'m, W> {
+    fn clone(&self) -> Self {
+        match self {
+            Repr::Known(value) => Repr::Known(value.clone()),
+            Repr::Value(value) => Repr::Value(value.clone()),
+            Repr::Made(value, made) => Repr::Made(value.clone(), Rc::clone(made)),
+            Repr::Listed(value, parts) => Repr::Listed(value.clone(), Rc::clone(parts)),
+            Repr::Truth(truth) => Repr::Truth(truth.clone()),
+        }
+    }
+}
+
+/// What the interpreter made a value of: the arm, and each part, in the arm's order.
+pub(super) struct Made<'m, W: Theory<'m>> {
+    pub(super) arm: ArmOf,
+    pub(super) parts: Vec<ReadAt<'m, W>>,
+}
+
+impl<'m, W: Theory<'m>> PartialEq for Made<'m, W> {
+    fn eq(&self, other: &Self) -> bool {
+        self.arm == other.arm && self.parts == other.parts
+    }
+}
+
+/// A value as a call or a made value takes it: its domain value, and its
+/// meaning, which may know more of it than the domain does.
+pub(super) struct ReadAt<'m, W: Theory<'m>> {
+    pub(super) value: W::Value,
+    pub(super) meant: Meant<'m, W>,
+}
+
+impl<'m, W: Theory<'m>> Clone for ReadAt<'m, W> {
+    fn clone(&self) -> Self {
+        ReadAt {
+            value: self.value.clone(),
+            meant: self.meant.clone(),
+        }
+    }
+}
+
+impl<'m, W: Theory<'m>> PartialEq for ReadAt<'m, W> {
+    /// Two are one where their domain values are and the interpreter
+    /// knows the same of each.
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value && self.meant.knows_as(&other.meant)
+    }
+}
+
+impl<'m, W: Theory<'m>> Clone for Meant<'m, W> {
+    fn clone(&self) -> Self {
+        Meant {
+            held: self.held.clone(),
+            ty: self.ty,
+            declared: self.declared,
+        }
+    }
+}
+
+impl<'m, W: Theory<'m>> Meant<'m, W> {
+    /// The known `value`, of `ty`.
+    pub(super) const fn known(value: Interim, ty: TyId) -> Self {
+        Meant {
+            held: Repr::Known(value),
+            ty,
+            declared: None,
+        }
+    }
+
+    /// Records the declaration this value came from.
+    pub(super) const fn declared_as(mut self, sym: Sym) -> Self {
+        self.declared = Some(sym);
+        self
+    }
+
+    /// The domain's answer `value`, of `ty`, as the interpreter reads it: a known
+    /// value, the domain's own value, or no value with the reason, which the
+    /// interpreter words where the domain says none. It is the one wrapping of
+    /// a domain's value.
+    pub(super) fn answer(value: W::Value, ty: TyId, w: &W) -> Meaning<'m, W> {
+        match w.answered(&value) {
+            Readout::Known(known) => Ok(Meant::known(Interim::from(known), ty)),
+            Readout::Without(why) => Err(Why::from(why)),
+            Readout::Unread => Err(Why::from(NoValue::Unread(ty))),
+            Readout::Own => Ok(Meant {
+                held: Repr::Value(value),
+                ty,
+                declared: None,
+            }),
+        }
+    }
+
+    /// The domain's answer `truth`, of the truth type `ty`, as the interpreter reads
+    /// it. It is the one wrapping of a domain's truth.
+    pub(super) fn answer_truth(truth: W::Truth, ty: TyId, w: &W) -> Meaning<'m, W> {
+        match w.answered_truth(&truth) {
+            Readout::Known(holds) => Ok(Meant::known(Interim::from(EvalValue::Truth(holds)), ty)),
+            Readout::Without(why) => Err(Why::from(why)),
+            Readout::Unread => Err(Why::from(NoValue::Unread(ty))),
+            Readout::Own => Ok(Meant {
+                held: Repr::Truth(truth),
+                ty,
+                declared: None,
+            }),
+        }
+    }
+
+    /// It, where it is the domain's own value, as made of `parts` at `arm`.
+    pub(super) fn made_of(self, arm: ArmOf, parts: Vec<ReadAt<'m, W>>) -> Self {
+        match self.held {
+            Repr::Value(value) => Meant {
+                held: Repr::Made(value, Rc::new(Made { arm, parts })),
+                ..self
+            },
+            Repr::Known(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_) => self,
+        }
+    }
+
+    /// It, where it is the domain's own value, as a list of `parts`.
+    pub(super) fn listed_of(self, parts: Vec<ReadAt<'m, W>>) -> Self {
+        match self.held {
+            Repr::Value(value) => Meant {
+                held: Repr::Listed(value, Rc::from(parts)),
+                ..self
+            },
+            Repr::Known(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_) => self,
+        }
+    }
+
+    /// It as an already-evaluated binding whose computation cost has been
+    /// paid once at its binding site (call argument or `match` subject).
+    pub(super) fn bound_in(self, w: &mut W) -> Self {
+        if !w.tracks_value_cost() {
+            return self;
+        }
+        let held = match self.held {
+            Repr::Known(known) => Repr::Known(known),
+            Repr::Value(value) => Repr::Value(w.bound_value(value)),
+            Repr::Made(value, made) => {
+                let parts = made
+                    .parts
+                    .iter()
+                    .map(|part| ReadAt {
+                        value: w.bound_value(part.value.clone()),
+                        meant: part.meant.clone().bound_in(w),
+                    })
+                    .collect();
+                Repr::Made(
+                    w.bound_value(value),
+                    Rc::new(Made {
+                        arm: made.arm,
+                        parts,
+                    }),
+                )
+            }
+            Repr::Listed(value, parts) => {
+                let parts = parts
+                    .iter()
+                    .map(|part| ReadAt {
+                        value: w.bound_value(part.value.clone()),
+                        meant: part.meant.clone().bound_in(w),
+                    })
+                    .collect();
+                Repr::Listed(w.bound_value(value), parts)
+            }
+            Repr::Truth(truth) => Repr::Truth(w.bound_truth(truth)),
+        };
+        Meant { held, ..self }
+    }
+
+    /// What the interpreter made it of, where it made it of parts it does not know whole.
+    pub(super) fn made(&self) -> Option<&Made<'m, W>> {
+        match &self.held {
+            Repr::Made(_, made) => Some(made),
+            Repr::Known(_) | Repr::Value(_) | Repr::Listed(..) | Repr::Truth(_) => None,
+        }
+    }
+
+    /// The elements the interpreter built this list of, where it made it of elements not all known whole.
+    pub(super) fn listed(&self) -> Option<&[ReadAt<'m, W>]> {
+        match &self.held {
+            Repr::Listed(_, parts) => Some(parts),
+            Repr::Known(_) | Repr::Value(_) | Repr::Made(..) | Repr::Truth(_) => None,
+        }
+    }
+
+    /// Whether the interpreter knows the same of it as of `other`, past
+    /// their domain values: the same value, the same parts it made each
+    /// of, or nothing of either.
+    pub(super) fn knows_as(&self, other: &Self) -> bool {
+        match (&self.held, &other.held) {
+            (Repr::Known(a), Repr::Known(b)) => a == b,
+            (Repr::Made(_, a), Repr::Made(_, b)) => a == b,
+            (Repr::Listed(_, a), Repr::Listed(_, b)) => a == b,
+            (Repr::Value(_) | Repr::Truth(_), Repr::Value(_) | Repr::Truth(_)) => true,
+            (
+                Repr::Known(_),
+                Repr::Value(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_),
+            )
+            | (
+                Repr::Made(..),
+                Repr::Known(_) | Repr::Value(_) | Repr::Listed(..) | Repr::Truth(_),
+            )
+            | (
+                Repr::Listed(..),
+                Repr::Known(_) | Repr::Value(_) | Repr::Made(..) | Repr::Truth(_),
+            )
+            | (
+                Repr::Value(_) | Repr::Truth(_),
+                Repr::Known(_) | Repr::Made(..) | Repr::Listed(..),
+            ) => false,
+        }
+    }
+
+    /// The value the interpreter knows it is, where every part of it has one.
+    pub(super) fn whole(&self) -> Option<&Value> {
+        match &self.held {
+            Repr::Known(known) => known.whole(),
+            Repr::Value(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_) => None,
+        }
+    }
+
+    /// The members of a known list or set, none where it is not known whole
+    /// or holds no members.
+    pub(super) fn known_members(&self) -> Option<Vec<&Value>> {
+        self.whole()?.members()
+    }
+
+    /// The truth the interpreter knows it to be, none where it knows no value whole.
+    ///
+    /// # Errors
+    /// A value it knows whole is no truth.
+    pub(super) fn known_truth(&self) -> Result<Option<bool>, Why> {
+        match &self.held {
+            Repr::Known(Interim::Whole(Value::Truth(holds))) => Ok(Some(*holds)),
+            Repr::Known(_) => Err(Why::Fault(NO_TRUTH)),
+            Repr::Value(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_) => Ok(None),
+        }
+    }
+
+    /// The value the interpreter knows it is, with any part that has none, where it
+    /// knows one.
+    pub(super) const fn known_part(&self) -> Option<&Interim> {
+        match &self.held {
+            Repr::Known(value) => Some(value),
+            Repr::Value(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_) => None,
+        }
+    }
+
+    /// It read as a value of `ty`.
+    pub(super) fn retyped(self, ty: TyId) -> Self {
+        Meant { ty, ..self }
+    }
+
+    /// The domain's truth of `self`.
+    pub(super) fn into_truth(self, w: &mut W) -> Truthful<'m, W> {
+        match self.held {
+            Repr::Truth(truth) => Ok(truth),
+            Repr::Value(value) | Repr::Made(value, _) | Repr::Listed(value, _) => {
+                Ok(w.as_truth(value))
+            }
+            Repr::Known(Interim::Whole(ValueOf::Truth(holds))) => Ok(w.truth_of(holds)),
+            Repr::Known(_) => Err(Why::Fault(NO_TRUTH)),
+        }
+    }
+
+    /// What it is known whole as, where every part of it has a value.
+    pub(super) fn known_as(&self) -> Option<KnownAs> {
+        let value = self.whole()?.clone().leave().ok()?;
+        Some((value, self.ty, self.declared))
+    }
+
+    /// The meaning of a value `known` whole.
+    pub(super) fn of_known((value, ty, declared): &KnownAs) -> Self {
+        Meant {
+            declared: *declared,
+            ..Meant::known(Interim::from(value.clone()), *ty)
+        }
+    }
+}
+
+/// What a term means, or why it has none.
+pub(super) type Meaning<'m, W> = Result<Meant<'m, W>, Why>;
+
+/// A truth of the domain, or why there is none.
+pub(super) type Truthful<'m, W> = Result<<W as Theory<'m>>::Truth, Why>;
+/// What a local stands for: a value, or the place it is bound to.
+pub(super) enum LocalBound<'m, W: Theory<'m>> {
+    /// A value.
+    Value(Meant<'m, W>),
+    /// A place, read at whichever moment the frame reads.
+    Place(Atom),
+    /// A place that holds a provider's value, of the type, read at whichever
+    /// moment the frame reads as a value of the interface the provisions name.
+    Provided(Atom, TyId, Rc<Provisions>),
+}
+
+impl<'m, W: Theory<'m>> Clone for LocalBound<'m, W> {
+    fn clone(&self) -> Self {
+        match self {
+            LocalBound::Value(value) => LocalBound::Value(value.clone()),
+            LocalBound::Place(atom) => LocalBound::Place(atom.clone()),
+            LocalBound::Provided(atom, ty, by) => {
+                LocalBound::Provided(atom.clone(), *ty, Rc::clone(by))
+            }
+        }
+    }
+}
+
+/// Locals, each with what it stands for.
+pub(super) type BoundLocals<'m, W> = Vec<(LocalRef<'m>, LocalBound<'m, W>)>;
+
+/// The frames of locals of the bodies being interpreted.
+pub(super) type Frames<'m, W> = Env<LocalRef<'m>, LocalBound<'m, W>, Opening<'m, W>>;
+
+/// A call of a function read by its body: the function, each argument,
+/// and the moments the frame reads, with what it gives.
+pub(super) struct Inlined<'m, W: Theory<'m>> {
+    pub(super) of: Callable,
+    pub(super) args: Vec<ReadAt<'m, W>>,
+    pub(super) moments: (Moment, Option<Moment>),
+    pub(super) gives: Meant<'m, W>,
+}
+
+/// A term of a form some law has a trigger of: its head, its operands,
+/// and the value it is, where it is one.
+pub(super) struct Triggered<'m, W: Theory<'m>> {
+    pub(super) head: super::laws::Head,
+    pub(super) operands: Vec<W::Value>,
+    pub(super) made: Option<W::Value>,
+}
+
+/// A call a step makes, interpreted as the step makes it: under the event
+/// it is taken on, where the step takes several, with each argument.
+pub(super) struct MadeAt<'m, W: Theory<'m>> {
+    pub(super) callee: Callee,
+    /// The truth the call is made under: its own, and in a several-event
+    /// step, its event's too. None for a call the plan makes outside one.
+    pub(super) taken: Option<W::Truth>,
+    pub(super) args: Vec<Meaning<'m, W>>,
+    /// The type of each argument as written.
+    pub(super) types: Vec<TyId>,
+    /// What the call gives, an atom of its own.
+    pub(super) result: Atom,
+}
+
+/// A call of `made` a rule names, whose own rules are to be given where
+/// it is made.
+pub(super) struct NamedCall<'m, W: Theory<'m>> {
+    pub(super) made: MadeAt<'m, W>,
+    pub(super) holds: W::Truth,
+    pub(super) at: NodeRef,
+    pub(super) moments: (Moment, Moment),
+    /// What each type parameter of a generic effect called stands for.
+    pub(super) types: Vec<(TypeParamId, TypeIs<'m, W>)>,
+}
+
+/// A read of what a call of `callee` with `args` gave, at `at`, which is
+/// the result of each call the step makes with those arguments.
+pub(super) struct GaveRead<'m, W: Theory<'m>> {
+    pub(super) callee: Callee,
+    pub(super) args: Vec<Meant<'m, W>>,
+    pub(super) value: Meant<'m, W>,
+    pub(super) at: NodeRef,
+}
+
+/// A read at `at` of whether the step makes a call of `callee` with
+/// `args`, whose `answer` the domain gave: it holds exactly where some
+/// call the step makes has those arguments. Unlike a [`GaveRead`], tied
+/// to each call as it comes, its tie needs every call at once.
+pub(super) struct MadeRead<'m, W: Theory<'m>> {
+    pub(super) callee: Callee,
+    pub(super) args: Vec<Meant<'m, W>>,
+    pub(super) answer: W::Truth,
+    pub(super) at: NodeRef,
+}
+
+/// How far the step is given to the domain.
+pub(super) enum StepGiven<'m, W: Theory<'m>> {
+    /// Not yet.
+    Before,
+    /// The step is being taken: each read of whether it makes a call, outside
+    /// a binder, waits to be tied to all its calls.
+    Taking(Vec<MadeRead<'m, W>>),
+    /// What the step says for each event it takes.
+    Taken(Vec<Taking<'m, W>>),
+}
+
+impl<'m, W: Theory<'m>> StepGiven<'m, W> {
+    /// What the step says for each event it takes, once taken.
+    pub(super) fn takings(&self) -> &[Taking<'m, W>] {
+        match self {
+            StepGiven::Taken(takings) => takings,
+            StepGiven::Before | StepGiven::Taking(_) => &[],
+        }
+    }
+}
+
+/// What one scope of the interpretation made: the goal's, or a body's
+/// inside a binder or a law, which reads what the scopes around it made.
+pub(super) struct Layer<'m, W: Theory<'m>> {
+    /// What each atom stands for, by the atom.
+    pub(super) atoms: Vec<(Atom, W::Value, TyId)>,
+    /// Each call read by its body.
+    pub(super) inlined: Vec<Inlined<'m, W>>,
+    /// Each call read by its contract alone, which a readback reads.
+    pub(super) applied: Vec<super::calls::Applied<'m, W>>,
+    /// Each place a call writes that a rule of the call reads as it leaves it.
+    pub(super) stated: Vec<Atom>,
+    /// Each call the step the goal is asked across makes.
+    pub(super) made: Vec<MadeAt<'m, W>>,
+    /// Each call of `made` a rule names.
+    pub(super) named: Vec<NamedCall<'m, W>>,
+    /// Each read of what a call the step makes gave, outside a binder.
+    pub(super) gaves: Vec<GaveRead<'m, W>>,
+    /// Each read of `gaves` and call of `made` it was tied to, by place.
+    pub(super) tied: Vec<(usize, usize)>,
+    /// The terms of the forms some law has a trigger of.
+    pub(super) seen: Vec<Triggered<'m, W>>,
+    /// Whether it is a body's inside a binder or a law.
+    pub(super) inside: bool,
+}
+
+impl<'m, W: Theory<'m>> Layer<'m, W> {
+    pub(super) const fn new(inside: bool) -> Self {
+        Layer {
+            atoms: Vec::new(),
+            inlined: Vec::new(),
+            applied: Vec::new(),
+            stated: Vec::new(),
+            made: Vec::new(),
+            named: Vec::new(),
+            gaves: Vec::new(),
+            tied: Vec::new(),
+            seen: Vec::new(),
+            inside,
+        }
+    }
+}
+
+/// A function of the domain made once: what it is and the types of its
+/// arguments and result.
+pub(super) struct MadeFunc<'m, W: World<'m>> {
+    pub(super) of: super::handles::CallingOf,
+    pub(super) takes: Vec<TyId>,
+    pub(super) gives: TyId,
+    pub(super) func: W::Func,
+}
+
+/// One value declared of a record, by a value line or a const, with its
+/// value or why it has none.
+pub(super) type DeclaredOf = (Sym, Result<Interim, Why>);
+
+/// What the session keeps of one data family: the family, or why it failed.
+pub(super) type FamilyMemo<'m, W> =
+    Result<<W as super::theory::Sorts<'m>>::Family, super::sorts::FamilyFailed<'m, W>>;
+
+/// What the session keeps for the whole goal, whatever scope made it.
+pub(super) struct Memo<'m, W: World<'m>> {
+    /// How each type is read.
+    pub(super) shapes: HashMap<TyId, Rc<super::sorts::Shape>>,
+    /// The sort of each type, by what its type parameters stand for. A
+    /// data sort is kept before its parts are folded.
+    pub(super) sorts: HashMap<super::sorts::SortKey, Result<W::Sort, Why>>,
+    /// Each data family made, once, with the failure of its first part
+    /// whose sort failed or the domain's refusal where one did.
+    pub(super) families: Vec<(super::sorts::FamilyOf, FamilyMemo<'m, W>)>,
+    /// Each opaque sort, once.
+    pub(super) opaque: Vec<(super::handles::OpaqueOf, W::Sort)>,
+    /// Each enum's finite sort, once, whatever type reaches it.
+    pub(super) finite: Vec<(fair_names::symbols::EnumId, W::Sort)>,
+    /// The domain's value of each atom it was asked for.
+    pub(super) fresh: HashMap<Atom, W::Value>,
+    /// What each const the goal read means.
+    pub(super) consts: HashMap<ConstId, Meant<'m, W>>,
+    /// What each declared value the goal read means, by its line.
+    pub(super) declared: HashMap<ValueId, Meant<'m, W>>,
+    /// Each const and declared value the session was charged as its
+    /// interpretation computed it, with the bodies of binders that one's
+    /// own terms read.
+    pub(super) charged: BTreeMap<Kept, usize>,
+    /// The values declared of each record a goal ranged over or read the
+    /// declared fields of, each with its value or why it has none.
+    pub(super) records: HashMap<RecordId, Rc<[DeclaredOf]>>,
+    /// The family of functions of each callable called, asked once.
+    pub(super) callees: Vec<(super::handles::CallingOf, W::Callee)>,
+    /// Each function of the domain made.
+    pub(super) funcs: Vec<MadeFunc<'m, W>>,
+    /// Each law given, once.
+    pub(super) laws: HashSet<Defined>,
+    /// Each recursive function or definition a call read by its law, and
+    /// each definition a provider's value read through its interface
+    /// reads, whose law the goal is to be given, once.
+    pub(super) defines: Vec<Defined>,
+    /// Each call the goal read, by its node, which a call stated again at
+    /// argument values reads as it was written.
+    pub(super) called: HashMap<NodeRef, super::calls::CallRead<'m>>,
+}
+
+impl<'m, W: World<'m>> Memo<'m, W> {
+    fn new() -> Self {
+        Memo {
+            shapes: HashMap::new(),
+            sorts: HashMap::new(),
+            families: Vec::new(),
+            opaque: Vec::new(),
+            finite: Vec::new(),
+            fresh: HashMap::new(),
+            consts: HashMap::new(),
+            declared: HashMap::new(),
+            charged: BTreeMap::new(),
+            records: HashMap::new(),
+            callees: Vec::new(),
+            funcs: Vec::new(),
+            laws: HashSet::new(),
+            defines: Vec::new(),
+            called: HashMap::new(),
+        }
+    }
+}
+
+/// The bodies of binders a goal may still read, which
+/// [`fair_value::Bound::WORK`] bounds, and the picks it has read.
+pub(super) struct Work {
+    left: usize,
+    /// The picks read, each by its place in the interpretation's store.
+    picked: HashSet<*const Picks>,
+}
+
+impl Work {
+    /// A goal's whole budget.
+    fn whole() -> Work {
+        Work {
+            left: fair_value::Bound::WORK,
+            picked: HashSet::new(),
+        }
+    }
+
+    /// Takes the reads of `bodies` bodies: false, with none left, where the
+    /// goal has fewer.
+    pub(super) fn take(&mut self, bodies: usize) -> bool {
+        let left = self.left.checked_sub(bodies);
+        self.left = left.unwrap_or(0);
+        left.is_some()
+    }
+
+    /// The bodies the goal has read.
+    pub(super) const fn spent(&self) -> usize {
+        fair_value::Bound::WORK - self.left
+    }
+
+    /// The reads that making `picks` takes, where the goal has not read
+    /// them yet, so a goal is charged them whichever goal made them.
+    pub(super) fn owed(&mut self, picks: &Arc<Picks>) -> usize {
+        if self.picked.insert(Arc::as_ptr(picks)) {
+            picks.reads()
+        } else {
+            0
+        }
+    }
+}
+
+/// One goal's interpretation over the domain `W`, standing where `Over`
+/// says. It is opened once per goal and dropped with it.
+pub struct Interpreting<'m, W: World<'m>, Over: Standing<'m> = OverDesign> {
+    /// The interpretation it is opened in: its natives, deliverables and
+    /// law table.
+    pub(super) within: &'m Interpreted,
+    /// The model `within` interprets.
+    pub(crate) model: &'m Modelled,
+    /// The laws the goal may rest on: none for an evaluation, which gives
+    /// no law.
+    pub(super) trusted: Option<Trusted>,
+    pub(super) env: Frames<'m, W>,
+    /// The frames open beneath it in the sessions whose computation opened
+    /// it: none for a goal's.
+    pub(super) beneath: usize,
+    /// The goal's own scope, always open.
+    pub(super) outer: Layer<'m, W>,
+    /// The scopes a binder or a law opened inside it, the outermost first.
+    pub(super) inner: Vec<Layer<'m, W>>,
+    pub(super) memo: Memo<'m, W>,
+    /// The bodies of binders the goal may still read.
+    pub(super) work: Work,
+    /// The function, rule, and SCC whose rules hold at recursive calls within
+    /// the SCC while a trial reads its body.
+    pub(super) inducting: Option<super::trial::Inducting>,
+    /// Whether this goal assumed an inductive hypothesis at a top-level recursive call.
+    pub(super) uses_induction: bool,
+    /// The refinements whose conditions are being read, the outermost first.
+    pub(super) refining: Vec<RefineId>,
+    /// Recursive callables currently being unfolded one step on a constructed argument.
+    pub(super) unfolding_recursive: Vec<Callable>,
+    /// How far the step is given to the domain.
+    pub(super) given: StepGiven<'m, W>,
+    /// The truths under which the part read now is reached, as evaluation
+    /// reaches it: each case's test, each `when`, and each side of a join
+    /// that leaves the other unsettled. A call is made only where reached.
+    pub(super) reach: Vec<W::Truth>,
+    /// State rules of the step's machine not yet assumed in this session,
+    /// ordered by canonical path so declaration order does not perturb search.
+    pub(super) pending_held: Vec<HeldRule<'m>>,
+    /// Whether the step writes a collection member and has not yet emitted its
+    /// collection-replacement axiom because nothing has read the collection.
+    pub(super) pending_replaced: bool,
+    /// Whether readback is recording touched atoms and breaking quantifier witnesses.
+    pub(super) recording: bool,
+    /// Atoms read while `recording` is enabled.
+    pub(super) touched: Vec<Atom>,
+    /// Bound members `(collection_atom, var_sym, value)` of a falsified `∀`
+    /// recorded while `recording` is enabled.
+    pub(super) witnesses: Vec<(Option<Atom>, Sym, EvalValue)>,
+    /// The one value each call of what is known by its contract alone is
+    /// held to, by what is called.
+    pub(super) pins: Vec<(ReadBy, EvalValue)>,
+    /// What the contracts of the calls `pins` holds state, where the
+    /// session gathers them in place of giving them.
+    pub(super) diverted: Option<Vec<W::Truth>>,
+    /// What it was opened over.
+    pub(super) over: Over,
+}
+
+/// A handle given when opening a session is of another model than the
+/// interpretation.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct OtherModel;
+
+fair_base::error!(OtherModel: fair_base::Cited {
+    OtherModel => ["a handle is of another model than the interpretation"],
+});
+
+impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+    /// The session in `within` over `over`, its root frame of `instance`,
+    /// refusing any handle of another model.
+    fn open(
+        within: &'m Interpreted,
+        handle_model: Option<&'m Modelled>,
+        instance: Place,
+        laws: Option<Trusted>,
+        over: impl FnOnce(&'m Modelled) -> Over,
+    ) -> Result<Self, OtherModel> {
+        if handle_model.is_some_and(|model| !within.owns(model)) {
+            return Err(OtherModel);
+        }
+        Ok(Self::open_checked(
+            within,
+            instance,
+            laws,
+            over(within.model()),
+        ))
+    }
+
+    /// The session in `within` over `over`, once any handle has been checked.
+    fn open_checked(
+        within: &'m Interpreted,
+        instance: Place,
+        laws: Option<Trusted>,
+        over: Over,
+    ) -> Self {
+        Interpreting {
+            within,
+            model: within.model(),
+            trusted: laws,
+            env: Env::new(Opening::root(instance)),
+            beneath: 0,
+            outer: Layer::new(false),
+            inner: Vec::new(),
+            memo: Memo::new(),
+            work: Work::whole(),
+            inducting: None,
+            uses_induction: false,
+            refining: Vec::new(),
+            unfolding_recursive: Vec::new(),
+            given: StepGiven::Before,
+            reach: Vec::new(),
+            pending_held: Vec::new(),
+            pending_replaced: false,
+            recording: false,
+            touched: Vec::new(),
+            witnesses: Vec::new(),
+            pins: Vec::new(),
+            diverted: None,
+            over,
+        }
+    }
+}
+
+impl<'m, W: World<'m>> Interpreting<'m, W> {
+    /// A session over the design `within` interprets, resting on the laws
+    /// `laws` names.
+    #[must_use]
+    pub fn over(within: &'m Interpreted, laws: Trusted) -> Interpreting<'m, W> {
+        Self::open_checked(within, Place::doer(), Some(laws), OverDesign(()))
+    }
+
+    /// A session over the design that gives no law: an evaluation's.
+    pub(crate) fn evaluating(within: &'m Interpreted) -> Interpreting<'m, W> {
+        Self::open_checked(within, Place::doer(), None, OverDesign(()))
+    }
+}
+
+impl<'m, 'b, W: World<'m>> Interpreting<'m, W, OverMachine<'m, 'b>> {
+    /// A session over the machine `machine` names, in the design `within`
+    /// interprets, resting on the laws `laws` names, which takes only its
+    /// machine's handles.
+    ///
+    /// # Errors
+    /// [`OtherModel`] where `machine` is of another model than `within` interprets.
+    pub fn over_machine(
+        within: &'m Interpreted,
+        machine: Branded<'m, 'b>,
+        laws: Trusted,
+    ) -> Result<Self, OtherModel> {
+        let machine_ref = machine.machine();
+        Self::open(
+            within,
+            Some(machine_ref.model()),
+            machine_ref.doer(),
+            Some(laws),
+            |_| OverMachine(machine),
+        )
+    }
+}
+
+impl<'m, W: World<'m>, H: Stepping<'m>> Interpreting<'m, W, Across<'m, H>> {
+    /// A session across the step `of` is asked of, in the design `within`
+    /// interprets, resting on the laws `laws` names.
+    ///
+    /// # Errors
+    /// [`OtherModel`] where `of` is of another model than `within` interprets.
+    pub fn across(within: &'m Interpreted, of: H, laws: Trusted) -> Result<Self, OtherModel> {
+        let step = Stepping::step(&of);
+        Self::open(
+            within,
+            Some(step.machine().model()),
+            step.machine().doer(),
+            Some(laws),
+            |model| {
+                let plan = Rc::new(StepPlan::of(model, step));
+                Across { of, plan }
+            },
+        )
+    }
+}
+
+impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
+    /// A session across one call of the writing definition `answer`, as the
+    /// step of its op, which `of` is asked of: its `this` and its input any
+    /// values their types admit. None where the definition's op writes
+    /// nothing.
+    ///
+    /// # Errors
+    /// [`OtherModel`] where `answer` is of another model than `within` interprets.
+    pub fn across_definition(
+        within: &'m Interpreted,
+        (answer, of): (Declared<'m, kind::Answer>, H),
+        laws: Trusted,
+    ) -> Result<Option<Self>, OtherModel> {
+        let Some(op) = (within.model().signed().sigs()).stepped_op(answer.id()) else {
+            return Ok(None);
+        };
+        let session = Self::open(
+            within,
+            Some(answer.owner()),
+            Place::doer(),
+            Some(laws),
+            |model| {
+                let plan = Rc::new(StepPlan::of_definition(model, answer, op));
+                Across { of, plan }
+            },
+        )?;
+        Ok(Some(session))
+    }
+}
+
+impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+    /// A session over the same model, standing where this one stands and
+    /// over its root instance, over the domain `V`, that gives no law: the
+    /// evaluation a readback reads a model by.
+    pub(super) fn opened_alike<V: World<'m>>(&self) -> Interpreting<'m, V, Over>
+    where
+        Over: Clone,
+    {
+        let root = self.env.root().instance.clone();
+        Interpreting::open_checked(self.within, root, None, self.over.clone())
+    }
+
+    /// How many frames are open, its own and those beneath it, which
+    /// [`crate::eval::FRAMES`] bounds.
+    pub(super) fn depth(&self) -> usize {
+        self.env.depth().saturating_add(self.beneath)
+    }
+
+    /// Drops what the goal's frames bound and what its scopes made, gives
+    /// the next goal a whole budget of work, and keeps what the session
+    /// holds for the whole goal: an evaluation asks one goal after another
+    /// of one session.
+    pub(crate) fn clear_goal(&mut self) {
+        self.env = Env::new(self.env.root().clone());
+        self.outer = Layer::new(false);
+        self.inner.clear();
+        self.work = Work::whole();
+        self.inducting = None;
+        self.uses_induction = false;
+        self.recording = false;
+        self.touched.clear();
+        self.witnesses.clear();
+    }
+}
+
+/// The frames of locals, opened and bound as [`crate::env::HasEnv`] opens
+/// and binds them.
+impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+    /// What `with` gives in a frame headed `head` that binds `binds`,
+    /// closed when `with` returns.
+    pub(super) fn framed<R>(
+        &mut self,
+        head: Opening<'m, W>,
+        binds: BoundLocals<'m, W>,
+        with: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.env.push(head, binds);
+        let out = with(self);
+        self.env.pop();
+        out
+    }
+
+    /// What `with` gives with the frame on top headed `head`, its own head
+    /// back once `with` returns.
+    pub(super) fn reheaded<R>(
+        &mut self,
+        head: Opening<'m, W>,
+        with: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let was = self.env.swap_head(head);
+        let out = with(self);
+        self.env.swap_head(was);
+        out
+    }
+
+    /// What `with` gives with `binds` bound in the frame on top, and what
+    /// it binds there too, until it returns.
+    pub(super) fn scoped<R>(
+        &mut self,
+        binds: impl IntoIterator<Item = (LocalRef<'m>, LocalBound<'m, W>)>,
+        with: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let mark = self.env.mark_top();
+        self.env.bind_top(binds);
+        let out = with(self);
+        self.env.back_to(mark);
+        out
+    }
+
+    /// What `with` gives, where what it binds through the [`Binds`] it is
+    /// handed, and what it binds in the frame on top, stays bound only
+    /// where it succeeds.
+    pub(super) fn tried<R, E>(
+        &mut self,
+        with: impl FnOnce(&mut Self, &mut Binds<LocalRef<'m>, LocalBound<'m, W>>) -> Result<R, E>,
+    ) -> Result<R, E> {
+        let mark = self.env.mark_top();
+        let mut binds = Binds::none();
+        let out = with(self, &mut binds);
+        if out.is_ok() {
+            self.env.bind_top(binds.into_binds());
+        } else {
+            self.env.back_to(mark);
+        }
+        out
+    }
+
+    /// Binds `local`, which a search ended unbound at the frame `owner`,
+    /// to `value` there, for as long as that frame is open.
+    pub(super) fn own(&mut self, owner: Owner, local: LocalRef<'m>, value: LocalBound<'m, W>) {
+        self.env.own_at(owner, local, value);
+    }
+}
+
+impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+    /// Gives the domain each law the goal may rest on that it was not
+    /// given, and ties what each call of the step gave to the call: done
+    /// before each question the domain asks.
+    pub fn give_laws(&mut self, w: &mut W) {
+        self.tie_gaves(w);
+        self.laws_given(w);
+    }
+
+    /// Whether the interpretation made a call of the step, whose rules may
+    /// leave a value it writes open.
+    #[must_use]
+    pub fn makes_calls(&self) -> bool {
+        self.layers().any(|layer| !layer.made.is_empty())
+    }
+
+    /// Whether the active scopes of the interpretation read `entity`.
+    #[must_use]
+    pub fn has_entity(&self, entity: &Entity<'m>) -> bool {
+        self.has_atom(entity.atom())
+    }
+
+    /// Whether the goal assumed an inductive hypothesis at a recursive call.
+    #[must_use]
+    pub const fn uses_induction(&self) -> bool {
+        self.uses_induction
+    }
+
+    /// The scopes open, the goal's own first.
+    pub(super) fn layers(&self) -> impl DoubleEndedIterator<Item = &Layer<'m, W>> {
+        std::iter::once(&self.outer).chain(&self.inner)
+    }
+
+    /// The scopes open, the goal's own first, to write to.
+    pub(super) fn layers_mut(&mut self) -> impl Iterator<Item = &mut Layer<'m, W>> {
+        std::iter::once(&mut self.outer).chain(&mut self.inner)
+    }
+
+    /// The scope the interpretation is in.
+    pub(super) fn innermost(&self) -> &Layer<'m, W> {
+        self.inner.last().unwrap_or(&self.outer)
+    }
+
+    /// The scope the interpretation is in, to write to.
+    pub(super) fn innermost_mut(&mut self) -> &mut Layer<'m, W> {
+        self.inner.last_mut().unwrap_or(&mut self.outer)
+    }
+
+    /// What evaluation computes with the values `model` gives, read over
+    /// this interpretation.
+    pub fn readback<'r>(
+        &'r self,
+        model: &'r mut dyn FoundModel<'m, W>,
+    ) -> ReadBack<'r, 'm, W, Over> {
+        ReadBack::over(self, model)
+    }
+
+    /// Why a term has no meaning, as a domain is handed it.
+    pub(super) const fn unmeant(&self, why: Why) -> Unmeant<'m> {
+        Unmeant::new(why, self.model)
+    }
+
+    /// Gives the domain `holds`, for `from`: a truth that has no meaning
+    /// is a doubt of the goal, which the domain is handed failed.
+    pub(super) fn assume(&mut self, holds: Truthful<'m, W>, from: Given<'m>, w: &mut W) {
+        let holds = self.truth_or_failed(holds, w);
+        let pinned =
+            (from.contract_by()).is_some_and(|of| self.pins.iter().any(|(by, _)| *by == of));
+        if pinned && let Some(diverted) = &mut self.diverted {
+            diverted.push(holds);
+            return;
+        }
+        w.assume(holds, from);
+    }
+
+    /// The domain's truth of `truth`, or a failed truth for why there is none.
+    pub(super) fn truth_or_failed(&mut self, truth: Truthful<'m, W>, w: &mut W) -> W::Truth {
+        match truth {
+            Ok(truth) => truth,
+            Err(why) => {
+                let sort = w.truth_sort();
+                let failed = w.failed(self.unmeant(why), &sort);
+                w.as_truth(failed)
+            }
+        }
+    }
+
+    /// The domain's value of `meant`, of `ty`, or a failed value for why
+    /// there is none.
+    pub(super) fn value_or_failed(
+        &mut self,
+        meant: Meaning<'m, W>,
+        ty: TyId,
+        w: &mut W,
+    ) -> W::Value {
+        match meant.and_then(|meant| self.value(meant, w)) {
+            Ok(value) => value,
+            Err(why) => {
+                let sort = match self.sort_of(ty, w) {
+                    Ok(sort) => sort,
+                    Err(why) => w.failed_sort(self.unmeant(why)),
+                };
+                w.failed(self.unmeant(why), &sort)
+            }
+        }
+    }
+
+    /// The domain's value of `meant`: a known value written through the
+    /// domain's leaf constructors, a truth read as a value.
+    pub(super) fn value(&mut self, meant: Meant<'m, W>, w: &mut W) -> Result<W::Value, Why> {
+        match meant.held {
+            Repr::Value(value) | Repr::Made(value, _) | Repr::Listed(value, _) => Ok(value),
+            Repr::Truth(truth) => Ok(w.as_value(truth)),
+            Repr::Known(value) => {
+                // A template with a hole, or a part with no value, is no
+                // value a domain is handed.
+                let whole = value.into_whole().and_then(Value::leave)?;
+                self.write(&whole, meant.ty, w)
+            }
+        }
+    }
+
+    /// The type of truths, which a test's meaning is of.
+    pub(super) fn truth_ty(&self) -> Result<TyId, Why> {
+        (self.model.signed().types().truth_ty()).ok_or(Why::Fault(CheckerFault::UnboundEnv))
+    }
+
+    /// Whether the laws the goal rests on are std's alone: none where it
+    /// rests on none, as an evaluation does, which gives no law.
+    pub(super) fn std_only(&self) -> Option<bool> {
+        self.trusted.map(|trusted| trusted == Trusted::Std)
+    }
+
+    /// The header of the frame on top.
+    pub(super) fn head(&self) -> &Opening<'m, W> {
+        self.env.head()
+    }
+
+    /// The moment a read reads, and the one a primed read reads.
+    pub(super) fn moments(&self) -> (Moment, Option<Moment>) {
+        let head = self.env.head();
+        (head.now, head.next)
+    }
+
+    /// Whether the interpretation is inside the body of a binder or a law.
+    pub(super) fn inside(&self) -> bool {
+        self.innermost().inside
+    }
+
+    /// Whether the interpretation is inside the body of a law.
+    pub(super) fn in_law(&self) -> bool {
+        self.env.heads().any(|head| head.opens == Opens::Law)
+    }
+
+    /// Whether `of` belongs to the recursive SCC currently being inducted on.
+    pub(super) fn is_inducting(&self, of: Callable) -> bool {
+        self.inducting
+            .as_ref()
+            .is_some_and(|ind| ind.scc.contains(&of))
+    }
+
+    /// The step's plan, where the session is across a step.
+    pub(super) fn plan(&self) -> Option<Rc<StepPlan<'m>>> {
+        self.over.plan()
+    }
+
+    /// The type of the instance the machine runs over, where the session
+    /// stands across a step.
+    pub(super) fn instance_ty(&self) -> Option<TyId> {
+        self.plan()
+            .and_then(|plan| plan.step()?.machine().instance_ty())
+    }
+
+    /// What `local` stands for in the frames that reach it, or, where the
+    /// search ends at a frame, how it opens and that frame where it is the
+    /// goal's own scope's.
+    pub(super) fn stands(
+        &self,
+        local: LocalRef<'m>,
+    ) -> Result<LocalBound<'m, W>, (Opens, Option<Owner>)> {
+        match self.env.find(local) {
+            Lookup::Bound(stands) => Ok(stands.clone()),
+            Lookup::Stopped(head, owner) => Err((head.opens, (!self.inside()).then_some(owner))),
+            Lookup::Out => Err((Opens::Goal, None)),
+        }
+    }
+
+    /// What `with` gives in a frame of a body other than the goal's, with
+    /// `bound` bound.
+    pub(super) fn callee<T>(
+        &mut self,
+        bound: BoundLocals<'m, W>,
+        with: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let head = self.env.head().under(Opens::Callee);
+        self.framed(head, bound, with)
+    }
+
+    /// What `with` gives in a frame of the body of `of`, called at `t`,
+    /// with `bound` bound and its type parameters the call's types. The
+    /// frame gives the contract of `gives`, where it is one.
+    pub(super) fn call_frame<T>(
+        &mut self,
+        (of, t): (Generic, TermRef<'_>),
+        gives: Option<ReadBy>,
+        bound: BoundLocals<'m, W>,
+        with: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let mut head = self.env.head().under(Opens::Callee);
+        head.gives = gives;
+        let type_params = self.model.signed().names().symbols().type_params_of(of);
+        head.types = self.type_args(&type_params, t);
+        self.framed(head, bound, with)
+    }
+
+    /// Whether a frame gives the contract of `callee`.
+    pub(super) fn gives_contract(&self, callee: ReadBy) -> bool {
+        self.env.heads().any(|head| head.gives == Some(callee))
+    }
+
+    /// What the type parameter `param` stands for in the innermost frame
+    /// that binds it.
+    pub(super) fn type_is(&self, param: TypeParamId) -> Option<TypeIs<'m, W>> {
+        self.env.heads().find_map(|head| {
+            let found = head.types.iter().find(|(one, _)| *one == param);
+            found.map(|(_, is)| is.clone())
+        })
+    }
+
+    /// Whether `ty` names a type parameter, which only a use of its
+    /// declaration gives a type.
+    pub(super) fn generic(&self, ty: TyId) -> bool {
+        self.model.signed().types().ty(ty).reads_param()
+    }
+
+    /// `ty` with each type parameter a frame binds to a type replaced by it.
+    pub(super) fn resolved(&self, ty: TyId) -> TyId {
+        if !self.generic(ty) {
+            return ty;
+        }
+        let mut params = Vec::new();
+        let mut args = Vec::new();
+        for head in self.env.heads() {
+            for (param, is) in &head.types {
+                if let (TypeIs::Ty(arg), false) = (is, params.contains(param)) {
+                    params.push(*param);
+                    args.push(*arg);
+                }
+            }
+        }
+        self.model
+            .signed()
+            .types()
+            .found_subst(ty, &params, &args)
+            .unwrap_or(ty)
+    }
+
+    /// The frame bindings of the type parameters `params` to the type
+    /// arguments of the call `t`, each read in the frames around it.
+    pub(super) fn type_args(
+        &self,
+        params: &[TypeParamId],
+        t: TermRef<'_>,
+    ) -> Vec<(TypeParamId, TypeIs<'m, W>)> {
+        let form = t.form();
+        let (Form::Call(_, types, _) | Form::Computed(_, types, _)) = &form else {
+            return Vec::new();
+        };
+        let each = params.iter().zip(types.iter());
+        each.filter_map(|(param, arg)| arg.ty().map(|ty| (*param, TypeIs::Ty(self.resolved(ty)))))
+            .collect()
+    }
+
+    /// The type of `field`, read of a value of `holder`: the type its line
+    /// states, at the holder's arguments where its line names a parameter.
+    pub(super) fn field_ty(
+        &mut self,
+        field: fair_names::symbols::FieldId,
+        holder: TyId,
+    ) -> Result<TyId, Why> {
+        let declared = match self.model.signed().sigs().of(field) {
+            Ok(ty) => *ty,
+            Err(why) => return Err(Why::Error(why.clone())),
+        };
+        if !self.generic(declared) {
+            return Ok(declared);
+        }
+        let found = self.laid_part_ty(self.resolved(holder), field);
+        Ok(self.resolved(found.unwrap_or(declared)))
+    }
+
+    /// What `with` gives in the body of a binder or a law, in a scope of
+    /// its own whose frame opens as `head`. Each value the body read of a
+    /// place is read in the scope around too, as it would be there, and
+    /// what else the scope leaves there `keeps` says.
+    pub(super) fn within<T>(
+        &mut self,
+        (head, bound): (Opening<'m, W>, BoundLocals<'m, W>),
+        keeps: Keeps,
+        at: NodeRef,
+        w: &mut W,
+        with: impl FnOnce(&mut Self, &mut W) -> T,
+    ) -> T {
+        self.inner.push(Layer::new(true));
+        let out = self.framed(head, bound, |session| with(session, w));
+        if let Some(closed) = self.inner.pop() {
+            for (atom, _, ty) in closed.atoms {
+                let _kept = self.atom(&atom, ty, at, w);
+            }
+            match keeps {
+                Keeps::Reads => {}
+                Keeps::Calls => {
+                    let outer = self.innermost_mut();
+                    outer.made.extend(closed.made);
+                    outer.named.extend(closed.named);
+                    outer.applied.extend(closed.applied);
+                }
+            }
+        }
+        out
+    }
+}
+
+impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
+    /// That the rule `rule` holds, read before any step: its condition,
+    /// where it has one, implies what it states.
+    pub fn rule_truth(&mut self, rule: Contract<'m>, w: &mut W) -> W::Truth {
+        let holds = self.implied(rule, w);
+        self.truth_or_failed(holds, w)
+    }
+
+    /// Peels leading universal type quantifiers and guards from `rule` for
+    /// goal-level skolemization when the rule does not read state.
+    #[must_use]
+    pub fn skolem_plan(rule: Contract<'m>) -> Option<SkolemPlan<'m>> {
+        super::forms::skolem_plan(rule)
+    }
+
+    /// That a skolemized pure rule holds, lowering peeled variables as
+    /// goal-level atoms and peeled guards as top-level givens.
+    pub fn rule_truth_skolem(&mut self, plan: &SkolemPlan<'m>, w: &mut W) -> W::Truth {
+        let holds = self.skolem_rule_truth(plan, w);
+        self.truth_or_failed(holds, w)
+    }
+
+    /// The plan a rule the design states of an op with no body is asked
+    /// by: its leading `∀` and guards peeled, or its condition alone.
+    #[must_use]
+    pub fn stated_plan(rule: Contract<'m>) -> SkolemPlan<'m> {
+        super::forms::law_plan(rule)
+    }
+
+    /// That a rule the design states of an op with no body holds, at
+    /// `inputs` where they are some, else at any value of each peeled
+    /// variable. A peeled guard that reads such an op stays a premise.
+    pub fn rule_truth_stated(
+        &mut self,
+        plan: &SkolemPlan<'m>,
+        inputs: Option<&[EvalValue]>,
+        w: &mut W,
+    ) -> W::Truth {
+        let holds = self.stated_rule_truth(plan, inputs, w);
+        self.truth_or_failed(holds, w)
+    }
+
+    /// Holds each call read as an application of what `pins` names to the
+    /// one value beside it, as though it were a function that gives that
+    /// value at every argument.
+    pub fn pin_open(&mut self, pins: super::readback::OpenValues) {
+        self.pins = pins.0;
+    }
+
+    /// Gathers what the contracts of the calls held by [`Self::pin_open`]
+    /// state, in place of giving it, so a goal can ask it.
+    pub fn divert_pinned(&mut self) {
+        self.diverted = Some(Vec::new());
+    }
+
+    /// That what the contracts of the calls held by [`Self::pin_open`]
+    /// state holds, as [`Self::divert_pinned`] gathered it.
+    pub fn pinned_contracts(&mut self, w: &mut W) -> W::Truth {
+        let gathered = self.diverted.take().unwrap_or_default();
+        super::truths::all(gathered, w)
+    }
+
+    /// The domain's value of `term`, read as a goal of its own: each local
+    /// it reads that nothing binds is a value of its own, with what its
+    /// type asks given. None where the interpreter knows a value the domain
+    /// is handed none of, such as a template with a hole.
+    ///
+    /// # Errors
+    /// Why the term has no meaning.
+    pub(crate) fn reading(
+        &mut self,
+        term: TermRef<'m>,
+        w: &mut W,
+    ) -> Result<Option<W::Value>, NoValue> {
+        let goal = (self.head()).over(Opens::Goal, (Moment::Before, Some(Moment::After)));
+        let meant = self.framed(goal, Vec::new(), |session| session.meant(term, w));
+        self.clear_goal();
+        let meant = meant.map_err(Why::no_value)?;
+        Ok(self.value(meant, w).ok())
+    }
+
+    /// That the refinement `owed` asks holds of its value, with each of its
+    /// facts given, a primed place read after a step.
+    pub fn meets(&mut self, owed: ObligationRef<'m>, w: &mut W) -> W::Truth {
+        let holds = self.met(owed.owed(), w);
+        self.truth_or_failed(holds, w)
+    }
+
+    /// That the rule of `trial` holds of each input its function takes,
+    /// with what the type of each input asks given, and, for a rule under
+    /// the function, the rule given at each call its body makes of itself.
+    pub fn inputs(&mut self, trial: &Trial<'m>, w: &mut W) -> W::Truth {
+        let (truth, _) = self.trial_outcome(trial, w);
+        truth
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use fair_sema::model::declared::kind;
+    use fair_value::{EvalValue, NoValue};
+
+    use crate::eval::{DesignStated, Eval, Evaluator, Met};
+    use crate::interp::interpreted::Interpreted;
+    use crate::interp::readback::FoundModel;
+    use crate::interp::session::{Interpreting, OtherModel, Trusted};
+    use crate::interp::theory::Theory;
+
+    struct EmptyModel;
+
+    impl<'m, W: Theory<'m>> FoundModel<'m, W> for EmptyModel {
+        fn value(&mut self, _: &W::Value) -> Option<EvalValue> {
+            None
+        }
+
+        fn truth(&mut self, _: &W::Truth) -> Option<bool> {
+            None
+        }
+    }
+
+    #[test]
+    fn over_machine_refuses_a_machine_of_another_model() {
+        let first = fair_deliver::fixture::design(&[("a/x.fair", "# fair\nconst n: int = 1\n")]);
+        let second = fair_deliver::fixture::design(&[(
+            "b/y.fair",
+            "# fair\n\
+             enum state = idle\n\
+             enum event = go\n\
+             record task { state: state }\n\
+             var t: task\n\
+             machine m over task.state on event initial idle\n\
+               idle on go → stay\n",
+        )]);
+        let within = Interpreted::for_test(Arc::clone(first.model()));
+        let Some(declared) = second.model().declared_by_design::<kind::Machine>().next() else {
+            panic!("the second design declares a machine");
+        };
+        let Some(Ok(machine)) = second.model().machine(declared.id()) else {
+            panic!("the second design's machine is sound");
+        };
+        machine.branded(|branded| {
+            let opened = Interpreting::<Evaluator<'_, DesignStated>, _>::over_machine(
+                &within,
+                branded,
+                Trusted::All,
+            );
+            assert!(matches!(opened, Err(OtherModel)));
+        });
+    }
+
+    #[test]
+    fn meets_and_readback_refuse_an_obligation_whose_body_failed() {
+        let text = "# fair\n\
+            type pos = int where self > 0\n\
+            fn only_pos(n: pos) → int = n\n\
+            const bad: int = only_pos(1) + nope\n";
+        let read = fair_deliver::fixture::design(&[("a/x.fair", text)]);
+        let within = Interpreted::for_test(Arc::clone(read.model()));
+        let Some(ob) = within
+            .model()
+            .obligations()
+            .find(|ob| ob.failure().is_some())
+        else {
+            panic!("the broken body emits a failed obligation");
+        };
+        let Some(body_error) = ob.failure() else {
+            panic!("the obligation carries its body's error");
+        };
+
+        let mut eval = Eval::over(&within);
+        let eval_met = eval.meets(ob);
+        let Met::NotComputed(eval_why) = eval_met else {
+            panic!("Eval::meets must refuse a failed obligation body, got {eval_met:?}");
+        };
+        assert_eq!(eval_why.into_raw(), NoValue::Error(body_error.clone()));
+
+        let session = Interpreting::<Evaluator<'_, DesignStated>, _>::over(&within, Trusted::All);
+        let mut model = EmptyModel;
+        let readback_met = session.readback(&mut model).meets(ob);
+        let Met::NotComputed(readback_why) = readback_met else {
+            panic!("ReadBack::meets must refuse a failed obligation body, got {readback_met:?}");
+        };
+        assert_eq!(readback_why.into_raw(), NoValue::Error(body_error.clone()));
+    }
+}

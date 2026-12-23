@@ -1,0 +1,5 @@
+# fair 1.0
+record job { n: int }
+deliver.page shown { path = "../SHOWN.md", covers = { job, open } }
+deliver.page hidden { path = "../HIDDEN.md", covers = { job, closed } }
+deliver.page inside { path = "../INSIDE.md", reach = internals, covers = { closed } }

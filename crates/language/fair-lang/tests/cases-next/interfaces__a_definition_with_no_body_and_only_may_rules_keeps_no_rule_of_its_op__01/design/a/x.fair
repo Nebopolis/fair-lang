@@ -1,0 +1,15 @@
+# fair
+interface Counter
+  op Get() → int
+rule r_pos must when Counter.Get then answer > 0
+rule r_big must when Counter.Get then answer > 5
+record box { n: int }
+  provides Counter
+    op Get
+      rule r_one may then answer = 1
+      rule r_two may then answer = 2
+record bag { n: int }
+  provides Counter
+    op Get
+      rule r_must must then answer = 1
+      rule r_may may then answer = 9

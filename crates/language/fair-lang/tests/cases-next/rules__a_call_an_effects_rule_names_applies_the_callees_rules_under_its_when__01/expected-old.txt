@@ -1,0 +1,15 @@
+error[steps.breaks] a/x.fair:20 r_any: `idle on go → busy` at line 6 breaks it: state = idle, ¬x′
+error[steps.breaks] a/x.fair:7 m: `busy on go → idle` at line 7 calls `other` in a state its rules cannot hold from: a.inner
+error[types.writes] a/x.fair:16 other: `other`'s rule calls `inner`, which writes `x`, which its `writes` omits
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 inner: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 outer: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 gate: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 other: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 r_made: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18 r_x: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:19 r_not_made: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:20 r_any: has no row in meta/ids.tsv; fmt mints one

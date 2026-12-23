@@ -1,0 +1,7 @@
+# fair
+type uuid
+fn parse_uuid(t: text) → uuid?
+fn uuid_text(u: uuid) → text
+type iso_time
+fn parse_iso_time(t: text) → iso_time?
+fn iso_time_text(i: iso_time) → text

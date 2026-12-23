@@ -1,0 +1,27 @@
+# fair
+record pool { held: int, most: int = 4 } where 0 ≤ held ∧ held ≤ most
+record job { slots: pool }
+const good: pool = _ { held = 1 }
+const `over`: pool = _ { held = 5 }
+const inside: job = _ { slots = _ { held = 3, most = 2 } }
+fn left(p: pool) → (int where self ≥ 0) = p.most - p.held
+record lst { length: int, items: list[int] } where (
+  length(items) = length ∧ (∀ length ∈ items · length > 0)
+)
+const whole: lst = _ { length = 2, items = [1, 2] }
+const short: lst = _ { length = 3, items = [1, 2] }
+enum state = idle | busy | done
+record task { state: (state where self ∈ { idle, busy }) }
+const `on`: task = _ { state = idle }
+const off: task = _ { state = done }
+record mark { a: int, b: int = 2 }
+const base: mark = _ { a = 1 }
+record pick { same: (mark where self = base) = base, other: (mark where self ≠ base) = _ { a = 5 } }
+const like: pick = _ { same = _ { a = 1 } }
+const unlike: pick = _ { other = _ { a = 1 } }
+const label: text = "ab"
+enum got = some { label: text } | nothing
+record tag { short: (text where length(self) ≤ 3) = "" }
+fn named(g: got) → tag
+  | some { @label } → _ { short = label }
+  | nothing → _ { short = "" }

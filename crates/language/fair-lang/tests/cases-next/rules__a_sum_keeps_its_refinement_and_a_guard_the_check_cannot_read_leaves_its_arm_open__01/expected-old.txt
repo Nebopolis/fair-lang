@@ -1,0 +1,11 @@
+warning[steps.undecided] a/x.fair:9 m: undecided: after `idle on go case 2 → busy` at line 9, whether `tag` keeps its refinement rests on what the check cannot read: load; whether `load` is a value of `(int where self ≥ 0) ∪ text`
+warning[machines.dead_end] a/x.fair:6 m: `done` is no terminal state, and no transition leaves it
+warning[steps.undecided] a/x.fair:15 r_int: undecided: after `idle on go case 2 → busy` at line 9, it rests on what the check cannot read: tag′
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 box: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 is_num: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 setj: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:19 arm: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:21 cpk: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,21 @@
+warning[types.refinement] a/x.fair:9 chosen_bad: the parameter `n` of `use_name` asks `pick_bad ∉ taken` of the call `pick_bad`, which what holds there does not imply: `pick_bad ∉ {"c"}`
+warning[types.refinement] a/x.fair:15 picked_bad: the parameter `j` of `take_a` asks `any_of(s).team = "a"` of the call `any_of(s)`, which what holds there does not imply: nothing
+warning[types.refinement] a/x.fair:19 kept_bad: the parameter `p` of `keep` asks `some_of(s ∪ {"x", "y"}) ⊆ {"x", "y"}` of the call `some_of(s ∪ {"x", "y"})`, which what holds there does not imply: `some_of(s ∪ {"x", "y"}) ⊆ s ∪ {"x", "y"}`
+error[names.unresolved] a/x.fair:12 any_of: `s` names nothing in scope
+error[names.no_row] a/x.fair:3 taken: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 free_name: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 pick: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 pick_bad: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 use_name: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 chosen: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 chosen_bad: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 job: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 team_of: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 any_of: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 take_a: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 picked: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 picked_bad: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 some_of: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 keep: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18 kept: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:19 kept_bad: has no row in meta/ids.tsv; fmt mints one

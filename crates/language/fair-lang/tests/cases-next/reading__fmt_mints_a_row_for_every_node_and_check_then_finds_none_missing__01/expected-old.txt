@@ -1,0 +1,7 @@
+error[names.no_row] jobs/event.fair:2 job_event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/event.fair:3 job_state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/event.fair:4 job: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/event.fair:5 first_cause: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/life.fair:2 retry_most: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/life.fair:3 can_start: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/life.fair:4 life: has no row in meta/ids.tsv; fmt mints one

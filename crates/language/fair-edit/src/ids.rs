@@ -1,0 +1,1140 @@
+//! `design/meta/ids.tsv`: one row per node, its key, kind, folder, parent,
+//! name and a fingerprint, each cell read as its column says. fmt mints a
+//! row for a node with none, and follows a move, a hand rename and an edit
+//! to the old row as [`follow`] says. A node whose old row is not certain
+//! gets a new row or a finding, never a guess. The old tree and the new one
+//! follow one table the same way.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::num::NonZeroU32;
+
+use fair_base::{
+    Cited, DeclaredCode, DesignPath, FolderPath, KeyMint, Name, NodeKey, NodePath, OwnCrate,
+    OwnWords as _, Render, SavedText, ShortHash, TypedText, Visit, WordsOf, closest, distance,
+    facts,
+};
+use fair_names::codes::NamesCode;
+use fair_syntax::{ParseCode, PartKind};
+
+use crate::files::Seed;
+use crate::follow::{Followed, FollowedAbout};
+use crate::keys::{KeyedRef, OutlinedNode};
+
+/// The metadata of one row of the ids table: its kind, folder, parent, name,
+/// and fingerprint. Shared by [`IdsRow`] and [`Doubted`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RowMeta {
+    /// Its kind.
+    pub(crate) kind: PartKind,
+    /// The folder of the file it is written in.
+    pub(crate) folder: FolderPath,
+    /// The key of the node it stands under, none for a top-level node.
+    pub(crate) parent: Option<NodeKey>,
+    /// Its own name, none for an unnamed node.
+    pub(crate) name: Option<Name>,
+    /// The short hash of its own lines.
+    pub(crate) fingerprint: ShortHash,
+}
+
+/// One row of the table, read typed at its edge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct IdsRow {
+    /// The node's key.
+    pub(crate) id: NodeKey,
+    /// Its kind, folder, parent, name and fingerprint.
+    pub(crate) meta: RowMeta,
+}
+
+/// What a node stands under as the follow pairs nodes with rows: the node
+/// above it, or for a top-level node its folder.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Parent {
+    /// The node of this key.
+    Node(NodeKey),
+    /// This folder.
+    Folder(FolderPath),
+}
+
+impl IdsRow {
+    /// What its node stands under.
+    fn under(&self) -> Parent {
+        self.meta
+            .parent
+            .map_or_else(|| Parent::Folder(self.meta.folder.clone()), Parent::Node)
+    }
+}
+
+/// The exact-match first-line version header of `design/meta/ids.tsv`.
+const HEADER: &str = "# fair-ids 1";
+
+/// Why a line of the table does not read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RowFault {
+    /// Line 1 does not declare the exact required version header (`# fair-ids 1`).
+    Version,
+    /// It has not the table's number of cells.
+    Cells,
+    /// Its key cell is no key.
+    Key,
+    /// Its kind cell is no kind.
+    Kind,
+    /// Its folder cell is no design folder.
+    Folder,
+    /// Its parent cell is neither empty nor a key.
+    Parent,
+    /// Its name cell is neither empty nor a name.
+    Name,
+    /// Its fingerprint cell is no short hash.
+    Fingerprint,
+}
+
+// Why a line of the table does not read.
+fair_base::error!(RowFault: fair_base::Cited {
+    RowFault::Version => ["line 1 must be `# fair-ids 1` (exact version match required)"],
+    RowFault::Cells => ["a row has six cells: id, kind, folder, parent, name and fingerprint"],
+    RowFault::Key => ["its id is no eight characters of lower-case Crockford base32"],
+    RowFault::Kind => ["its kind is no node kind"],
+    RowFault::Folder => ["its folder is no design folder: names parted by `/`, empty for the top"],
+    RowFault::Parent => ["its parent is neither empty nor an id"],
+    RowFault::Name => ["its name is neither empty nor a name"],
+    RowFault::Fingerprint => ["its fingerprint is no eight lower-case hex digits"],
+});
+
+/// Reads the table: its rows, each line that does not read, and whether line 1 failed the exact version header check.
+pub(crate) fn read(text: &str) -> (Vec<IdsRow>, Vec<Followed>, bool) {
+    let mut rows = Vec::new();
+    let mut unread = Vec::new();
+    if text.trim().is_empty() {
+        return (rows, unread, false);
+    }
+    let mut all_lines = (1..).filter_map(NonZeroU32::new).zip(text.lines());
+    let Some((first_line, first)) = all_lines.next() else {
+        return (rows, unread, false);
+    };
+    if first != HEADER {
+        unread.push(Followed::unread(UnreadRow {
+            line: first_line,
+            why: RowFault::Version,
+        }));
+        return (rows, unread, true);
+    }
+    for (line, l) in all_lines.filter(|(_, l)| !l.trim().is_empty()) {
+        match row(l) {
+            Ok(row) => rows.push(row),
+            Err(why) => unread.push(Followed::unread(UnreadRow { line, why })),
+        }
+    }
+    (rows, unread, false)
+}
+
+/// The row a line of the table spells.
+fn row(line: &str) -> Result<IdsRow, RowFault> {
+    let cells: Vec<&str> = line.split('\t').collect();
+    let [id, kind, folder, parent, name, fingerprint] = cells[..] else {
+        return Err(RowFault::Cells);
+    };
+    Ok(IdsRow {
+        id: id.parse::<NodeKey>().ok().ok_or(RowFault::Key)?,
+        meta: RowMeta {
+            kind: kind.parse().map_err(|_| RowFault::Kind)?,
+            folder: folder.parse::<FolderPath>().map_err(|_| RowFault::Folder)?,
+            parent: match parent {
+                "" => None,
+                key => Some(key.parse::<NodeKey>().ok().ok_or(RowFault::Parent)?),
+            },
+            name: match name {
+                "" => None,
+                name => Some(name.parse::<Name>().ok().ok_or(RowFault::Name)?),
+            },
+            fingerprint: fingerprint
+                .parse::<ShortHash>()
+                .ok()
+                .ok_or(RowFault::Fingerprint)?,
+        },
+    })
+}
+
+/// The table's text, rows in id order.
+pub(crate) fn write(rows: &[IdsRow]) -> String {
+    if rows.is_empty() {
+        return String::new();
+    }
+    let mut sorted: Vec<&IdsRow> = rows.iter().collect();
+    sorted.sort_by_key(|row| row.id);
+    let mut out = SavedText::new();
+    out.fixed(HEADER).fixed("\n");
+    for r in sorted {
+        (out.add(&r.id).fixed("\t").add(&r.meta.kind).fixed("\t"))
+            .add(&r.meta.folder)
+            .fixed("\t");
+        if let Some(parent) = &r.meta.parent {
+            out.add(parent);
+        }
+        out.fixed("\t");
+        if let Some(name) = &r.meta.name {
+            out.add(name);
+        }
+        out.fixed("\t").add(&r.meta.fingerprint).fixed("\n");
+    }
+    fair_base::Word::word(&out).to_string()
+}
+
+/// `written`, rows written over the table `over`, as they reach the table
+/// `onto`: `onto`'s rows with each row `written` adds or changes since
+/// `over` written over the row of its key, and each key it removes since
+/// `over` taken away. The one rule a table written over one design's table
+/// reaches another's by, so a key either side minted stays.
+pub(crate) fn onto(over: &[IdsRow], written: &[IdsRow], onto: &[IdsRow]) -> Vec<IdsRow> {
+    let was: BTreeMap<NodeKey, &IdsRow> = over.iter().map(|row| (row.id, row)).collect();
+    let kept: BTreeSet<NodeKey> = written.iter().map(|row| row.id).collect();
+    let put: Vec<&IdsRow> = (written.iter())
+        .filter(|row| was.get(&row.id) != Some(row))
+        .collect();
+    let gone: BTreeSet<NodeKey> = (was.keys().copied())
+        .filter(|id| !kept.contains(id))
+        .chain(put.iter().map(|row| row.id))
+        .collect();
+    (onto.iter())
+        .filter(|row| !gone.contains(&row.id))
+        .chain(put)
+        .cloned()
+        .collect()
+}
+
+/// What following the ids table finds states of itself, each case once:
+/// its code, whose severity the table of codes states, what within its
+/// place it is about, and its sentence.
+#[facts(payload_of = FollowEvent)]
+#[facts(payload_of = crate::follow::Followed)]
+pub trait FollowedFacts {
+    /// Its code: one of the `names` kind, or `parse.table` for a line that
+    /// does not read.
+    fn code(&self) -> &'static DeclaredCode;
+
+    /// What within its place it is about.
+    fn about(&self) -> FollowedAbout;
+
+    /// Its sentence, for people, with typed citations.
+    fn sentence(&self) -> WordsOf<Cited, OwnCrate>;
+}
+
+/// What following found about one node.
+#[derive(Debug, Clone, PartialEq, Eq, Visit)]
+#[visit(facts = FollowedFacts)]
+pub(crate) enum FollowEvent {
+    /// A hand rename, followed to the row of its old name.
+    Renamed(Renamed),
+    /// No row, so fmt mints one.
+    New(NoRow),
+    /// Several rows could be its own.
+    Ambiguous(Ambiguous),
+    /// Unnamed nodes no pairing with rows is certain for.
+    Unpaired(Unpaired),
+}
+
+/// A hand rename, followed to the row of its old name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Renamed {
+    /// The old name.
+    pub(crate) from: Name,
+}
+
+/// A node with no row, so fmt mints one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct NoRow;
+
+/// A node that several rows could be the row of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Ambiguous {
+    /// The keys of those rows.
+    pub(crate) candidates: Vec<NodeKey>,
+}
+
+/// Unnamed nodes of one kind under one parent with no row, beside rows of
+/// that kind that name none of them, so no pairing is certain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Unpaired {
+    /// Their kind.
+    pub(crate) kind: PartKind,
+    /// How many nodes.
+    pub(crate) nodes: usize,
+    /// The keys of the rows.
+    pub(crate) rows: Vec<NodeKey>,
+}
+
+/// What following found about the node `at`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NodeFollowed {
+    /// The node.
+    pub(crate) at: KeyedRef,
+    /// What was found.
+    pub(crate) event: FollowEvent,
+}
+
+/// An id on more than one row of the table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SharedId(pub(crate) NodeKey);
+
+/// A row whose node is gone, which fmt drops.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StaleRow(pub(crate) IdsRow);
+
+/// A line of the table that does not read, by its number, with why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct UnreadRow {
+    /// The line.
+    pub(crate) line: NonZeroU32,
+    /// Why it does not read.
+    pub(crate) why: RowFault,
+}
+
+fair_base::words!(Renamed: Cited {
+    Renamed { from } => [
+        "renamed from ", cite(&NodePath::under([], from.clone())), " by hand, and fmt moves its row",
+    ],
+});
+
+fair_base::words!(NoRow: Cited {
+    NoRow => ["the node has no row in the ids table: run fmt on the design to mint it one"],
+});
+
+fair_base::words!(Ambiguous: Cited {
+    Ambiguous { candidates } => [
+        "the node could own any of the rows ",
+        each(candidates, ", ", |key| [cite(key)]),
+        ", so it keeps none until fmt follows it",
+    ],
+});
+
+fair_base::words!(Unpaired: Cited {
+    Unpaired { kind, nodes, rows } => [
+        text(nodes), " unnamed ", text(kind.name()), " nodes have no row beside the rows ",
+        each(rows, ", ", |key| [cite(key)]),
+        ", so no pairing is certain",
+    ],
+});
+
+fair_base::words!(SharedId: Cited {
+    SharedId(key) => ["the key ", cite(key), " is on more than one row of the ids table"],
+});
+
+fair_base::words!(StaleRow: Cited {
+    StaleRow(IdsRow { id, meta: RowMeta { kind, name: Some(name), .. } }) => [
+        "the row ", cite(id), " of the ", text(kind.name()), " ",
+        cite(&NodePath::under([], name.clone())), " names no node, and fmt drops it",
+    ],
+    StaleRow(IdsRow { id, meta: RowMeta { kind, name: None, .. } }) => [
+        "the row ", cite(id), " of the ", text(kind.name()), " names no node, and fmt drops it",
+    ],
+});
+
+impl TypedText for UnreadRow {
+    type Ref = Cited;
+
+    fn render<T: Render<Cited> + ?Sized>(&self, to: &mut T) -> fmt::Result {
+        to.text("the row does not read: ")?;
+        self.why.render(to)
+    }
+}
+
+impl FollowedFacts for Renamed {
+    fn code(&self) -> &'static DeclaredCode {
+        NamesCode::Renamed.declared()
+    }
+
+    fn about(&self) -> FollowedAbout {
+        FollowedAbout::Row
+    }
+
+    fn sentence(&self) -> WordsOf<Cited, OwnCrate> {
+        self.words()
+    }
+}
+
+impl FollowedFacts for NoRow {
+    fn code(&self) -> &'static DeclaredCode {
+        NamesCode::NoRow.declared()
+    }
+
+    fn about(&self) -> FollowedAbout {
+        FollowedAbout::Row
+    }
+
+    fn sentence(&self) -> WordsOf<Cited, OwnCrate> {
+        self.words()
+    }
+}
+
+impl FollowedFacts for Ambiguous {
+    fn code(&self) -> &'static DeclaredCode {
+        NamesCode::RowAmbiguous.declared()
+    }
+
+    fn about(&self) -> FollowedAbout {
+        FollowedAbout::Whole
+    }
+
+    fn sentence(&self) -> WordsOf<Cited, OwnCrate> {
+        self.words()
+    }
+}
+
+impl FollowedFacts for Unpaired {
+    fn code(&self) -> &'static DeclaredCode {
+        NamesCode::RowAmbiguous.declared()
+    }
+
+    fn about(&self) -> FollowedAbout {
+        FollowedAbout::Whole
+    }
+
+    fn sentence(&self) -> WordsOf<Cited, OwnCrate> {
+        self.words()
+    }
+}
+
+/// A node's finding is what was found about it.
+impl FollowedFacts for NodeFollowed {
+    fn code(&self) -> &'static DeclaredCode {
+        self.event.code()
+    }
+
+    fn about(&self) -> FollowedAbout {
+        self.event.about()
+    }
+
+    fn sentence(&self) -> WordsOf<Cited, OwnCrate> {
+        self.event.sentence()
+    }
+}
+
+impl FollowedFacts for SharedId {
+    fn code(&self) -> &'static DeclaredCode {
+        NamesCode::SharedId.declared()
+    }
+
+    fn about(&self) -> FollowedAbout {
+        FollowedAbout::Node(self.0)
+    }
+
+    fn sentence(&self) -> WordsOf<Cited, OwnCrate> {
+        self.words()
+    }
+}
+
+impl FollowedFacts for StaleRow {
+    fn code(&self) -> &'static DeclaredCode {
+        NamesCode::StaleRow.declared()
+    }
+
+    fn about(&self) -> FollowedAbout {
+        FollowedAbout::Node(self.0.id)
+    }
+
+    fn sentence(&self) -> WordsOf<Cited, OwnCrate> {
+        self.words()
+    }
+}
+
+impl FollowedFacts for UnreadRow {
+    fn code(&self) -> &'static DeclaredCode {
+        ParseCode::Table.declared()
+    }
+
+    fn about(&self) -> FollowedAbout {
+        FollowedAbout::Whole
+    }
+
+    fn sentence(&self) -> WordsOf<Cited, OwnCrate> {
+        fair_base::said!(self)
+    }
+}
+
+/// A node whose `ids.tsv` row is in doubt after following, with the
+/// fields needed to write a row for it once settled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Doubted {
+    /// Its file.
+    pub(crate) file: DesignPath,
+    /// Its first line, from 1.
+    pub(crate) line: NonZeroU32,
+    /// Its row metadata.
+    pub(crate) meta: RowMeta,
+}
+
+impl Doubted {
+    /// Builds an [`IdsRow`] for this doubted node with key `id`.
+    pub(crate) fn to_row(&self, id: NodeKey) -> IdsRow {
+        IdsRow {
+            id,
+            meta: self.meta.clone(),
+        }
+    }
+}
+
+/// The table after following, and what it found.
+pub(crate) struct Follow<'n> {
+    pub rows: Vec<IdsRow>,
+    /// Each node that has a row, with its key.
+    pub nodes: Vec<(OutlinedNode<'n>, NodeKey)>,
+    /// Each node whose row is in doubt.
+    pub doubted: Vec<Doubted>,
+    /// What was found of each node.
+    pub noted: Vec<(OutlinedNode<'n>, FollowEvent)>,
+    /// Each key on more than one row.
+    pub shared: Vec<NodeKey>,
+    /// Rows that name no node.
+    pub stale: Vec<IdsRow>,
+}
+
+/// Each unnamed node's row in the design as it last stood, by key: its
+/// place among its parent's unnamed nodes of its kind, from 1, and its own
+/// text.
+type Stood = BTreeMap<NodeKey, (u32, String)>;
+
+/// Where one node stands in following.
+#[derive(Debug, Clone)]
+enum Fate {
+    /// No row yet.
+    Left,
+    /// Several rows could be its own.
+    Doubt,
+    /// It takes the row at this index.
+    Row(usize),
+    /// It gets a new row, with no key when nothing mints.
+    New(Option<NodeKey>),
+}
+
+impl Fate {
+    /// The node's key: its row's, its new one, or none while it has none.
+    fn id(&self, rows: &[IdsRow]) -> Option<NodeKey> {
+        match self {
+            Fate::Row(i) => Some(rows[*i].id),
+            Fate::New(id) => *id,
+            Fate::Left | Fate::Doubt => None,
+        }
+    }
+}
+
+/// A node's kind, name and fingerprint.
+struct Info<'n> {
+    kind: PartKind,
+    name: Option<&'n Name>,
+    fingerprint: ShortHash,
+}
+
+/// One parent's nodes.
+struct Level<'n> {
+    /// The folder its nodes are written in.
+    folder: FolderPath,
+    parent: Parent,
+    /// The folder's index and each node's index down to this level, so the
+    /// order of keys is the order of the tree.
+    key: Vec<usize>,
+    nodes: Vec<OutlinedNode<'n>>,
+    info: Vec<Info<'n>>,
+    fate: Vec<Fate>,
+}
+
+/// A level to open: its folder, its parent, its key and its nodes.
+type Pending<'n> = (FolderPath, Parent, Vec<usize>, Vec<OutlinedNode<'n>>);
+
+/// A node, by its level and its index in it.
+type At = (usize, usize);
+
+struct Ctx<'r, 'n> {
+    rows: &'r [IdsRow],
+    by_parent: BTreeMap<Parent, Vec<usize>>,
+    by_id: BTreeMap<NodeKey, usize>,
+    used: Vec<bool>,
+    unused_rows: usize,
+    unused_by_name: BTreeMap<(PartKind, &'r Name), usize>,
+    levels: Vec<Level<'n>>,
+    /// Every node currently at [`Fate::Left`], keyed by its tree path so the first entry is the first left node in tree order.
+    left: BTreeMap<Vec<usize>, At>,
+    pending: Vec<Pending<'n>>,
+    noted: Vec<(OutlinedNode<'n>, FollowEvent)>,
+    mint: Option<KeyMint>,
+    stood: Option<&'r Stood>,
+}
+
+/// Follows every node of every folder to its row, and mints rows for the
+/// rest when `seed` is given. `folders` holds each folder and its top-level
+/// nodes.
+///
+/// A node takes, in this order: the row under its parent with its name, or
+/// unnamed its fingerprint; under its parent, a row of its fingerprint or
+/// most of its name, so a hand rename keeps it; unnamed, a row left under
+/// its parent as [`unnamed`] pairs them; a row of its name, kind and
+/// fingerprint under another parent, so a move keeps it, or the one row of
+/// its name and kind in its folder when no other node left has them. A row
+/// two nodes could take goes to neither.
+pub(crate) fn follow<'n>(
+    rows: &[IdsRow],
+    folders: &[(FolderPath, Vec<OutlinedNode<'n>>)],
+    seed: Option<Seed>,
+) -> Follow<'n> {
+    followed(rows, run(rows, folders, seed, None))
+}
+
+/// [`follow`], with `before`, the folders of the design as it last stood,
+/// to pair edited unnamed nodes with their rows by position.
+pub(crate) fn follow_since<'n>(
+    rows: &[IdsRow],
+    folders: &[(FolderPath, Vec<OutlinedNode<'n>>)],
+    before: &[(FolderPath, Vec<OutlinedNode<'_>>)],
+    seed: Option<Seed>,
+) -> Follow<'n> {
+    let last = run(rows, before, None, None);
+    let mut stood = Stood::new();
+    for level in &last.levels {
+        let mut counts: BTreeMap<PartKind, u32> = BTreeMap::new();
+        for (n, info) in level.info.iter().enumerate() {
+            if info.name.is_some() {
+                continue;
+            }
+            let place = counts.entry(info.kind).or_default();
+            *place += 1;
+            if let Fate::Row(j) = level.fate[n] {
+                stood.insert(rows[j].id, (*place, level.nodes[n].own()));
+            }
+        }
+    }
+    followed(rows, run(rows, folders, seed, Some(&stood)))
+}
+
+fn run<'r, 'n>(
+    rows: &'r [IdsRow],
+    folders: &[(FolderPath, Vec<OutlinedNode<'n>>)],
+    seed: Option<Seed>,
+    stood: Option<&'r Stood>,
+) -> Ctx<'r, 'n> {
+    let mut by_parent: BTreeMap<Parent, Vec<usize>> = BTreeMap::new();
+    let mut unused_by_name: BTreeMap<(PartKind, &'r Name), usize> = BTreeMap::new();
+    for (i, r) in rows.iter().enumerate() {
+        by_parent.entry(r.under()).or_default().push(i);
+        if let Some(name) = r.meta.name.as_ref() {
+            *unused_by_name.entry((r.meta.kind, name)).or_default() += 1;
+        }
+    }
+    let top = |(i, (folder, nodes)): (usize, &(FolderPath, Vec<OutlinedNode<'n>>))| {
+        let under = Parent::Folder(folder.clone());
+        (folder.clone(), under, vec![i], nodes.clone())
+    };
+    let mut ctx = Ctx {
+        rows,
+        by_parent,
+        by_id: (rows.iter().enumerate()).map(|(i, r)| (r.id, i)).collect(),
+        used: vec![false; rows.len()],
+        unused_rows: rows.len(),
+        unused_by_name,
+        levels: Vec::new(),
+        left: BTreeMap::new(),
+        pending: folders.iter().enumerate().map(top).collect(),
+        noted: Vec::new(),
+        mint: seed.map(|seed| seed.mint(rows.iter().map(|r| r.id).collect())),
+        stood,
+    };
+    open(&mut ctx);
+    let mut check_local = true;
+    loop {
+        let matched = if check_local {
+            renamed(&mut ctx, true)
+                || renamed(&mut ctx, false)
+                || unnamed(&mut ctx)
+                || moved(&mut ctx, true)
+                || moved(&mut ctx, false)
+        } else {
+            moved(&mut ctx, true) || moved(&mut ctx, false)
+        };
+        if matched {
+            open(&mut ctx);
+            check_local = true;
+            continue;
+        }
+        if !new(&mut ctx) {
+            break;
+        }
+        check_local = false;
+    }
+    ctx
+}
+
+fn followed<'n>(rows: &[IdsRow], ctx: Ctx<'_, 'n>) -> Follow<'n> {
+    let (mut out, mut nodes, mut doubted) = (Vec::new(), Vec::new(), Vec::new());
+    for level in &ctx.levels {
+        for (n, placed) in level.nodes.iter().enumerate() {
+            let fate = &level.fate[n];
+            let info = &level.info[n];
+            let parent = match level.parent {
+                Parent::Node(key) => Some(key),
+                Parent::Folder(_) => None,
+            };
+            let meta = RowMeta {
+                kind: info.kind,
+                folder: level.folder.clone(),
+                parent,
+                name: info.name.cloned(),
+                fingerprint: info.fingerprint,
+            };
+            if matches!(fate, Fate::Doubt) {
+                doubted.push(Doubted {
+                    file: placed.sheet().path.clone(),
+                    line: placed.line().unwrap_or(NonZeroU32::MIN),
+                    meta,
+                });
+                continue;
+            }
+            let Some(id) = fate.id(rows) else { continue };
+            nodes.push((*placed, id));
+            out.push(IdsRow { id, meta });
+        }
+    }
+    let mut per_id: BTreeMap<NodeKey, usize> = BTreeMap::new();
+    for r in rows {
+        *per_id.entry(r.id).or_default() += 1;
+    }
+    let shared = (per_id.into_iter())
+        .filter(|(_, n)| *n > 1)
+        .map(|(id, _)| id)
+        .collect();
+    let stale: Vec<IdsRow> = (rows.iter().zip(&ctx.used))
+        .filter(|(_, u)| !**u)
+        .map(|(r, _)| r.clone())
+        .collect();
+    // While a node's row is in doubt, no row goes, so no tie loses its id.
+    if !doubted.is_empty() {
+        out.extend(stale.iter().cloned());
+    }
+    Follow {
+        rows: out,
+        nodes,
+        doubted,
+        noted: ctx.noted,
+        shared,
+        stale,
+    }
+}
+
+/// The key a free row is found by when a level opens: its kind, its name,
+/// and unnamed its fingerprint.
+type Exact<'n> = (PartKind, Option<&'n Name>, Option<ShortHash>);
+
+/// Opens each pending level, and settles each of its nodes that has the row
+/// of its name, or unnamed its fingerprint, under its parent.
+fn open(ctx: &mut Ctx<'_, '_>) {
+    while !ctx.pending.is_empty() {
+        for (folder, parent, key, nodes) in std::mem::take(&mut ctx.pending) {
+            let info: Vec<Info<'_>> = (nodes.iter())
+                .map(|p| Info {
+                    kind: p.kind(),
+                    name: p.name(),
+                    fingerprint: p.fingerprint(),
+                })
+                .collect();
+            let l = ctx.levels.len();
+            let mut picks = Vec::new();
+            let mut picked = vec![false; nodes.len()];
+            if ctx.unused_rows > 0 && ctx.by_parent.contains_key(&parent) {
+                let rows = ctx.rows;
+                // The free rows by name, and an unnamed one by fingerprint, each list in order.
+                let mut by_key: BTreeMap<Exact<'_>, Vec<usize>> = BTreeMap::new();
+                for j in free(ctx, &parent) {
+                    let r = &rows[j];
+                    let print = r.meta.name.is_none().then_some(r.meta.fingerprint);
+                    by_key
+                        .entry((r.meta.kind, r.meta.name.as_ref(), print))
+                        .or_default()
+                        .push(j);
+                }
+                for (n, i) in info.iter().enumerate() {
+                    let print = i.name.is_none().then_some(i.fingerprint);
+                    if let Some(j) = (by_key.get_mut(&(i.kind, i.name, print)))
+                        .and_then(|v| (!v.is_empty()).then(|| v.remove(0)))
+                    {
+                        picks.push((n, j));
+                        picked[n] = true;
+                    }
+                }
+            }
+            for (n, is_picked) in picked.into_iter().enumerate() {
+                if !is_picked {
+                    let mut path = Vec::with_capacity(key.len() + 1);
+                    path.extend_from_slice(&key);
+                    path.push(n);
+                    ctx.left.insert(path, (l, n));
+                }
+            }
+            ctx.levels.push(Level {
+                folder,
+                parent,
+                key,
+                fate: vec![Fate::Left; nodes.len()],
+                nodes,
+                info,
+            });
+            for (n, j) in picks {
+                settle(ctx, (l, n), Fate::Row(j));
+            }
+        }
+    }
+}
+
+/// The rows under `parent` no node has taken.
+fn free(ctx: &Ctx<'_, '_>, parent: &Parent) -> Vec<usize> {
+    (ctx.by_parent.get(parent).into_iter().flatten())
+        .copied()
+        .filter(|&j| !ctx.used[j])
+        .collect()
+}
+
+/// Gives a node its fate, and queues the level of its children once it has a key.
+fn settle(ctx: &mut Ctx<'_, '_>, (l, n): At, fate: Fate) {
+    let id = fate.id(ctx.rows);
+    if let Fate::Row(j) = fate
+        && !ctx.used[j]
+    {
+        ctx.used[j] = true;
+        ctx.unused_rows -= 1;
+        if let Some(name) = ctx.rows[j].meta.name.as_ref()
+            && let Some(count) = ctx.unused_by_name.get_mut(&(ctx.rows[j].meta.kind, name))
+        {
+            *count -= 1;
+            if *count == 0 {
+                ctx.unused_by_name.remove(&(ctx.rows[j].meta.kind, name));
+            }
+        }
+    }
+    let level = &mut ctx.levels[l];
+    if matches!(level.fate[n], Fate::Left) {
+        let mut path = Vec::with_capacity(level.key.len() + 1);
+        path.extend_from_slice(&level.key);
+        path.push(n);
+        ctx.left.remove(&path);
+    }
+    level.fate[n] = fate;
+    let Some(id) = id else { return };
+    let children = level.nodes[n].children();
+    if !children.is_empty() {
+        let mut key = level.key.clone();
+        key.push(n);
+        let folder = level.folder.clone();
+        ctx.pending.push((folder, Parent::Node(id), key, children));
+    }
+}
+
+/// A named node left takes a named row under its parent: a hand rename keeps
+/// the fingerprint, or failing that most of the name. A row two nodes could
+/// take goes to neither.
+fn renamed(ctx: &mut Ctx<'_, '_>, by_fingerprint: bool) -> bool {
+    if ctx.unused_rows == 0 || ctx.left.is_empty() {
+        return false;
+    }
+    let rows = ctx.rows;
+    let row_name = |j: usize| rows[j].meta.name.as_ref().map_or("", Name::as_str);
+    let mut by_level: BTreeMap<(usize, PartKind), Vec<usize>> = BTreeMap::new();
+    for &(l, n) in ctx.left.values() {
+        let info = &ctx.levels[l].info[n];
+        if info.name.is_some() {
+            by_level.entry((l, info.kind)).or_default().push(n);
+        }
+    }
+    let mut picks = Vec::new();
+    for ((l, kind), ns) in by_level {
+        let cands: Vec<usize> = (free(ctx, &ctx.levels[l].parent).into_iter())
+            .filter(|&j| rows[j].meta.kind == kind && rows[j].meta.name.is_some())
+            .collect();
+        if cands.is_empty() {
+            continue;
+        }
+        if by_fingerprint {
+            let mut by_print: BTreeMap<ShortHash, Vec<usize>> = BTreeMap::new();
+            for j in cands {
+                by_print
+                    .entry(rows[j].meta.fingerprint)
+                    .or_default()
+                    .push(j);
+            }
+            for n in ns {
+                let print = ctx.levels[l].info[n].fingerprint;
+                if let Some(near) = by_print.get(&print) {
+                    picks.push(((l, n), near.clone()));
+                }
+            }
+        } else {
+            for n in ns {
+                let Some(name) = ctx.levels[l].info[n].name else {
+                    continue;
+                };
+                let near = closest(name.as_str(), &cands, row_name);
+                if !near.is_empty() {
+                    picks.push(((l, n), near));
+                }
+            }
+        }
+    }
+    let mut claimed: BTreeMap<usize, usize> = BTreeMap::new();
+    for (_, near) in &picks {
+        for &j in near {
+            *claimed.entry(j).or_default() += 1;
+        }
+    }
+    for (at, near) in &picks {
+        match near.as_slice() {
+            [j] if claimed.get(j).copied() == Some(1) => {
+                if let Some(from) = rows[*j].meta.name.clone()
+                    && Some(&from) != ctx.levels[at.0].info[at.1].name
+                {
+                    note(ctx, *at, FollowEvent::Renamed(Renamed { from }));
+                }
+                settle(ctx, *at, Fate::Row(*j));
+            }
+            _ => {
+                let candidates = near.iter().map(|&j| rows[j].id).collect();
+                settle(ctx, *at, Fate::Doubt);
+                note(ctx, *at, FollowEvent::Ambiguous(Ambiguous { candidates }));
+            }
+        }
+    }
+    !picks.is_empty()
+}
+
+/// The unnamed nodes of a kind left under a parent take the rows of that
+/// kind left there. With the design as it last stood, the nodes between two
+/// settled neighbours take the rows that stood between those neighbours, in
+/// order, when they are as many and no two pair as well swapped. Without
+/// it, the one node left takes the one row left. Any other mix is in doubt.
+fn unnamed(ctx: &mut Ctx<'_, '_>) -> bool {
+    if ctx.unused_rows == 0 || ctx.left.is_empty() {
+        return false;
+    }
+    let rows = ctx.rows;
+    let mut groups: BTreeMap<(usize, PartKind), Vec<usize>> = BTreeMap::new();
+    for &(l, n) in ctx.left.values() {
+        let info = &ctx.levels[l].info[n];
+        if info.name.is_none() {
+            groups.entry((l, info.kind)).or_default().push(n);
+        }
+    }
+    let mut pairs = Vec::new();
+    let mut unpaired = Vec::new();
+    for ((l, kind), ns) in groups {
+        let rs: Vec<usize> = (free(ctx, &ctx.levels[l].parent).into_iter())
+            .filter(|&j| rows[j].meta.kind == kind && rows[j].meta.name.is_none())
+            .collect();
+        if rs.is_empty() {
+            continue;
+        }
+        let (spans, placed) = match spans(ctx, l, kind, &rs) {
+            Some(spans) => (spans, true),
+            None => (vec![(ns, rs)], false),
+        };
+        for (ns, rs) in spans {
+            if ns.is_empty() || rs.is_empty() {
+                continue;
+            }
+            if ns.len() == rs.len() && (ns.len() == 1 || placed && sure(ctx, l, &ns, &rs)) {
+                pairs.extend(ns.into_iter().zip(rs).map(|(n, j)| ((l, n), j)));
+            } else {
+                unpaired.push((l, kind, ns, rs));
+            }
+        }
+    }
+    let changed = !pairs.is_empty() || !unpaired.is_empty();
+    for (at, j) in pairs {
+        settle(ctx, at, Fate::Row(j));
+    }
+    for (l, kind, ns, rs) in unpaired {
+        for &n in &ns {
+            settle(ctx, (l, n), Fate::Doubt);
+        }
+        let event = FollowEvent::Unpaired(Unpaired {
+            kind,
+            nodes: ns.len(),
+            rows: rs.iter().map(|&j| rows[j].id).collect(),
+        });
+        note(ctx, (l, ns[0]), event);
+    }
+    changed
+}
+
+/// The unnamed nodes of `kind` left under level `l` between each two settled
+/// neighbours, with those of `rs` that stood between the neighbours' rows,
+/// in order. None without the design as it last stood, when a row is not in
+/// it, or when the neighbours stand in another order.
+fn spans(
+    ctx: &Ctx<'_, '_>,
+    l: usize,
+    kind: PartKind,
+    rs: &[usize],
+) -> Option<Vec<(Vec<usize>, Vec<usize>)>> {
+    let stood = ctx.stood?;
+    let place = |j: usize| stood.get(&ctx.rows[j].id).map(|s| s.0);
+    let mut placed: Vec<(u32, usize)> = (rs.iter())
+        .map(|&j| place(j).map(|p| (p, j)))
+        .collect::<Option<_>>()?;
+    placed.sort_unstable();
+    let level = &ctx.levels[l];
+    let mut bounds = Vec::new();
+    let (mut lo, mut ns) = (0, Vec::new());
+    for (n, info) in level.info.iter().enumerate() {
+        if info.kind != kind || info.name.is_some() {
+            continue;
+        }
+        match level.fate[n] {
+            Fate::Left => ns.push(n),
+            Fate::Row(j) => {
+                let p = place(j)?;
+                if p <= lo {
+                    return None;
+                }
+                bounds.push((std::mem::take(&mut ns), lo, Some(p)));
+                lo = p;
+            }
+            Fate::Doubt | Fate::New(_) => {}
+        }
+    }
+    bounds.push((ns, lo, None));
+    let between = |lo: u32, hi: Option<u32>| {
+        (placed.iter())
+            .filter(|(p, _)| *p > lo && hi.is_none_or(|h| *p < h))
+            .map(|&(_, j)| j)
+            .collect()
+    };
+    Some(
+        (bounds.into_iter())
+            .map(|(ns, lo, hi)| (ns, between(lo, hi)))
+            .collect(),
+    )
+}
+
+/// Whether no two of `ns` are as near the other's row of `rs` as their own,
+/// by words changed, so pairing them in order is no guess.
+fn sure(ctx: &Ctx<'_, '_>, l: usize, ns: &[usize], rs: &[usize]) -> bool {
+    let Some(stood) = ctx.stood else { return false };
+    let words = |t: &str| t.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    let new: Vec<Vec<String>> = (ns.iter())
+        .map(|&n| words(&ctx.levels[l].nodes[n].own()))
+        .collect();
+    let Some(old) = (rs.iter())
+        .map(|&j| stood.get(&ctx.rows[j].id).map(|s| words(&s.1)))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return false;
+    };
+    let d = |a: usize, b: usize| distance(&new[a], &old[b]);
+    (0..ns.len()).all(|a| (a + 1..ns.len()).all(|b| d(a, a) + d(b, b) < d(a, b) + d(b, a)))
+}
+
+/// A named node left takes a row of its name and kind under another parent:
+/// the one with its fingerprint, or, moved and edited within its folder,
+/// the one row of that name and kind when no other node left has them. With
+/// `settled`, only a row whose parent row is taken, so a parent pairs before
+/// its children. A row two nodes could take goes to neither.
+fn moved(ctx: &mut Ctx<'_, '_>, settled: bool) -> bool {
+    if ctx.unused_rows == 0 || ctx.left.is_empty() || ctx.unused_by_name.is_empty() {
+        return false;
+    }
+    let rows = ctx.rows;
+    let mut by_name: BTreeMap<(PartKind, &Name), Vec<usize>> = BTreeMap::new();
+    for (j, r) in rows.iter().enumerate() {
+        if let Some(name) = r.meta.name.as_ref().filter(|_| !ctx.used[j]) {
+            by_name.entry((r.meta.kind, name)).or_default().push(j);
+        }
+    }
+    let mut rival_counts: BTreeMap<(PartKind, &Name), usize> = BTreeMap::new();
+    for &(l, n) in ctx.left.values() {
+        let i = &ctx.levels[l].info[n];
+        if let Some(name) = i.name {
+            *rival_counts.entry((i.kind, name)).or_default() += 1;
+        }
+    }
+    let mut picks: Vec<(At, usize)> = Vec::new();
+    for &at in ctx.left.values() {
+        let info = &ctx.levels[at.0].info[at.1];
+        let Some(name) = info.name else { continue };
+        let Some(named) = by_name.get(&(info.kind, name)) else {
+            continue;
+        };
+        let one = named.len() == 1;
+        let named: Vec<usize> = (named.iter().copied())
+            .filter(|&j| !settled || !parent_free(ctx, j))
+            .collect();
+        let same: Vec<usize> = (named.iter().copied())
+            .filter(|&j| rows[j].meta.fingerprint == info.fingerprint)
+            .collect();
+        let rivals = rival_counts.get(&(info.kind, name)).copied().unwrap_or(0);
+        match (same.as_slice(), named.as_slice()) {
+            ([j], _) => picks.push((at, *j)),
+            ([], [j]) if one && rivals == 1 && rows[*j].meta.folder == ctx.levels[at.0].folder => {
+                picks.push((at, *j));
+            }
+            _ => {}
+        }
+    }
+    let mut claimed: BTreeMap<usize, usize> = BTreeMap::new();
+    for &(_, j) in &picks {
+        *claimed.entry(j).or_default() += 1;
+    }
+    let sure: Vec<(At, usize)> = (picks.iter().copied())
+        .filter(|&(_, j)| claimed.get(&j).copied() == Some(1))
+        .collect();
+    for &(at, j) in &sure {
+        settle(ctx, at, Fate::Row(j));
+    }
+    !sure.is_empty()
+}
+
+/// Whether row `j`'s parent is a row no node has taken.
+fn parent_free(ctx: &Ctx<'_, '_>, j: usize) -> bool {
+    (ctx.rows[j].meta.parent)
+        .and_then(|key| ctx.by_id.get(&key))
+        .is_some_and(|&k| !ctx.used[k])
+}
+
+/// Mints new rows in tree order until no left node remains or a newly minted
+/// node or its children could match an unused row in `moved`.
+fn new(ctx: &mut Ctx<'_, '_>) -> bool {
+    let mut minted = false;
+    while let Some(&at) = ctx.left.values().next() {
+        let has_unused_name = |ctx: &Ctx<'_, '_>, (l, n): At| {
+            let info = &ctx.levels[l].info[n];
+            info.name
+                .is_some_and(|name| ctx.unused_by_name.contains_key(&(info.kind, name)))
+        };
+        let at_had_unused = ctx.unused_rows > 0 && has_unused_name(ctx, at);
+        note(ctx, at, FollowEvent::New(NoRow));
+        let id = ctx.mint.as_mut().map(KeyMint::mint);
+        settle(ctx, at, Fate::New(id));
+        minted = true;
+        let opened_from = ctx.levels.len();
+        open(ctx);
+        if ctx.unused_rows > 0 {
+            let child_matches_unused = (opened_from..ctx.levels.len())
+                .any(|l| (0..ctx.levels[l].nodes.len()).any(|n| has_unused_name(ctx, (l, n))));
+            if at_had_unused || child_matches_unused {
+                break;
+            }
+        }
+    }
+    minted
+}
+
+fn note(ctx: &mut Ctx<'_, '_>, (l, n): At, event: FollowEvent) {
+    let node = ctx.levels[l].nodes[n];
+    ctx.noted.push((node, event));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read;
+
+    #[test]
+    fn leading_blank_line_before_header_fails_version_check_on_line_one() {
+        let (rows, unread, mismatch) = read("\n# fair-ids 1\n");
+        assert_eq!(rows.len(), 0);
+        assert!(mismatch);
+        assert_eq!(unread.len(), 1);
+    }
+}

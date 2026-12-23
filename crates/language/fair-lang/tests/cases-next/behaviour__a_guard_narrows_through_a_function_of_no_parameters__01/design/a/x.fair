@@ -1,0 +1,11 @@
+# fair
+# TODO convert [no-place]: a const with no value
+# old: const until: time?
+fn pending = `until` ≠ none
+fn known = pending
+fn wake → time
+  | _ when known → `until`
+  | _ → now
+fn late → time
+  | _ when `until` > now → `until`
+  | _ → now

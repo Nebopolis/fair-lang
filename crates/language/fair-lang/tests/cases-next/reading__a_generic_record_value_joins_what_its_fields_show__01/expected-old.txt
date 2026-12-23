@@ -1,0 +1,12 @@
+error[types.mismatch] a/x.fair:7 asked: `"x"` is a text, where int is asked
+error[types.mismatch] a/x.fair:8 apart: `"x"` is a text, where int is asked
+error[names.no_row] a/x.fair:2 pair: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 row: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 first: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 opt: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 gen: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 asked: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 apart: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 has: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 at: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 known: has no row in meta/ids.tsv; fmt mints one

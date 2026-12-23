@@ -1,0 +1,8 @@
+warning[steps.undecided] a/x.fair:13 r_flag: undecided: after `idle on go → busy` at line 7, it rests on what the check cannot read: flag′
+error[names.no_row] a/x.fair:3 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 probe: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 mark: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 r_flag: has no row in meta/ids.tsv; fmt mints one

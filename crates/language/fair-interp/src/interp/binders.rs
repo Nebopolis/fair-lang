@@ -1,0 +1,3695 @@
+//! Binders, patterns, coercions, membership and the type-shaped reads of
+//! a value: what holds of each member of a domain, what a pattern takes,
+//! a value read as another type, the fields and arms of data, and what a
+//! type asks of a value.
+
+use std::sync::Arc;
+
+use fair_base::Decimal;
+use fair_lang_base::{Rational, Reported};
+use fair_syntax::NodeRef;
+
+use crate::env::Binds;
+use fair_names::symbols::{
+    ConstId, FieldId, Group as _, Holder, OfHolder as _, RecordId, Sym, UnitId, ValueId, VariantId,
+};
+use fair_terms::{
+    Arm, Binder, Binding, Cond, Constructed, Domain, ExpandDomain, Form, KnownDomain, LocalRef,
+    Logic, MemberIn, Operation, Pat, PatNum, PatRef, TermRef, Test, Viewed, Written, expand_domain,
+};
+use fair_types::asks::RefineId;
+use fair_types::fit::{Coercion, Wrap, coercion};
+use fair_types::kind::{ArmPattern, Ty, TyId};
+use fair_types::num::Shared;
+use fair_types::ways::{ListValues, Plain};
+use fair_value::{
+    CheckerFault, Common, EvalValue, ExtremeOrder, Interim, KeyOrder, NoValue, ProvidedValue,
+    Value, counted, extreme, first_by, imaged, summed,
+};
+
+use super::atom::Atom;
+use super::fold::{Case, Fold, all_known};
+use super::forms::known_of;
+use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Token, Why};
+use super::parts::unread;
+use super::picks::{Picks, PicksOf};
+use super::session::{
+    BoundLocals, Interpreting, Keeps, LocalBound, Meaning, Meant, Opening, Opens, ReadAt, Repr,
+    Standing, Truthful,
+};
+use super::sorts::{FamilyOf, Shape};
+use super::theory::World;
+use super::truths::{self, join_truths};
+use super::tuples::{By, Narrow, Tuples};
+
+/// Whether a member is taken, and the value of each key of the order of
+/// it, each with whether it runs down.
+type KeyedMember<T, V> = (Option<T>, Vec<(V, bool)>);
+
+/// What a binder's reads say of one tuple of known members: a read of
+/// neither a known value nor a reason it has none, a tuple the filter
+/// rejects, or what each read gave of it.
+enum Tuple {
+    Unknown,
+    Rejected,
+    Taken(Vec<Result<Value, NoValue>>),
+}
+
+/// What a pattern is matched against: the type and the node of its subject.
+#[derive(Clone, Copy)]
+pub(super) struct Against {
+    pub(super) ty: TyId,
+    pub(super) at: NodeRef,
+}
+
+impl Against {
+    /// The term `t`'s value.
+    pub(super) fn of(t: TermRef<'_>) -> Against {
+        Against {
+            ty: t.ty(),
+            at: t.at(),
+        }
+    }
+}
+
+/// What a binder ranges over, before the domain is handed it.
+enum Members<'m, W: World<'m>> {
+    /// Members written out, each read, as the type of a member and the
+    /// type of the set they are written as.
+    Items(Vec<Meant<'m, W>>, TyId, TyId),
+    /// The members of a list or a set, with the collection's atom where it names a place.
+    Collection(Meant<'m, W>, Option<Atom>),
+    /// The values of a type.
+    OfType(TyId),
+    /// The numbers from the first to the second.
+    Range(Meant<'m, W>, Meant<'m, W>),
+}
+
+/// What the domain was handed of the members of a binder.
+struct Handed<'m, W: World<'m>> {
+    /// Each member handed as an item, with the meaning it was written from.
+    known: Vec<(W::Value, Meant<'m, W>)>,
+    /// What the scope of a body read of one member leaves around: its
+    /// calls, where the members were handed as items, each read by the
+    /// body of its own.
+    keeps: Keeps,
+}
+
+/// How a binder's body is read of one member: the frame it opens and the
+/// locals it binds.
+pub(super) struct MemberScope<'m, W: World<'m>> {
+    head: Opening<'m, W>,
+    locals: Vec<(LocalRef<'m>, TyId)>,
+    at: NodeRef,
+    /// The members the domain was handed as items, each with the meaning
+    /// it was written from.
+    known: Vec<(W::Value, Meant<'m, W>)>,
+    /// What the scope leaves in the scope around: the calls the body makes
+    /// stay where it is read once per member handed out as items.
+    keeps: Keeps,
+}
+
+impl<'m, W: World<'m>> MemberScope<'m, W> {
+    /// The scope where a member the domain hands the body is its known
+    /// value where it is one of `handed`.
+    fn knowing(self, handed: Handed<'m, W>) -> Self {
+        MemberScope {
+            known: handed.known,
+            keeps: handed.keeps,
+            ..self
+        }
+    }
+
+    /// The member `member` of type `ty`, as the meaning it was written
+    /// from where every item handed as it knows the same structure,
+    /// else as the domain's answer.
+    fn meant(&self, member: &W::Value, ty: TyId, w: &W) -> Meaning<'m, W> {
+        let mut written = (self.known.iter())
+            .filter(|(written, _)| written == member)
+            .map(|(_, value)| value);
+        match written.next() {
+            Some(first) if written.all(|other| first.knows_as(other)) => {
+                Ok(first.clone().retyped(ty))
+            }
+            Some(_) | None => Meant::answer(member.clone(), ty, w),
+        }
+    }
+}
+
+/// The least or greatest of `kept` for a known binder, none where a keyed
+/// member has no whole value.
+fn known_extremum(
+    binder: &Binder<Viewed<'_>>,
+    kept: Vec<(Option<Value>, Vec<Value>)>,
+    key_orders: &[KeyOrder],
+    order: ExtremeOrder,
+) -> Option<Value> {
+    match binder {
+        Binder::Value { .. } => {
+            let bodies = kept
+                .into_iter()
+                .filter_map(|(_, each)| each.into_iter().next());
+            Some(extreme(bodies, order))
+        }
+        Binder::ByKeys { .. } => {
+            let mut members = Vec::with_capacity(kept.len());
+            for (member, each) in kept {
+                members.push((member?, each));
+            }
+            Some(first_by(members, key_orders, order))
+        }
+    }
+}
+
+/// The place among `vars` of the variable whose field `t` reads, the
+/// field, and the term it is read of, where `t` is `v.f`.
+fn field_of_var<'m>(
+    t: TermRef<'m>,
+    vars: &[LocalRef<'m>],
+) -> Option<(usize, FieldId, TermRef<'m>)> {
+    let Form::Op(Operation::Field(field, of)) = t.form() else {
+        return None;
+    };
+    let Form::Local(local) = of.form() else {
+        return None;
+    };
+    let place = vars.iter().position(|var| *var == local)?;
+    Some((place, field, of))
+}
+
+/// The values of a binder's known members, where each is known whole.
+type WholeMembers = Option<Arc<[Value]>>;
+
+/// The read of a binder whose conjuncts narrow the tuples it reads: a
+/// tuple a conjunct of it is false of is one the filter rejects, whose
+/// body is false and settles nothing, or whose body `p ⇒ q` holds.
+#[derive(Clone, Copy)]
+enum Narrows<'m> {
+    /// The filter.
+    Filter(TermRef<'m>),
+    /// The body of a `∃` or a `count` with no filter.
+    Body(TermRef<'m>),
+    /// The premise `p` of the body `p ⇒ q` of a `∀` with no filter.
+    Premise(TermRef<'m>, TermRef<'m>),
+}
+
+impl<'m> Narrows<'m> {
+    /// The read of `binder` that narrows its tuples, where one does.
+    fn of(binder: &Binder<Viewed<'m>>) -> Option<Narrows<'m>> {
+        let (quant, _, _, filter) = binder_common(binder);
+        if let Some(filter) = filter {
+            return Some(Narrows::Filter(filter));
+        }
+        let Binder::Value { body, .. } = binder else {
+            return None;
+        };
+        match quant {
+            Binding::Some | Binding::Count => Some(Narrows::Body(*body)),
+            Binding::Every => {
+                let Form::Op(Operation::Logic(Logic::Implies, [premise, then])) = body.form()
+                else {
+                    return None;
+                };
+                Some(Narrows::Premise(premise, then))
+            }
+            Binding::Each | Binding::Least | Binding::Greatest | Binding::Sum => None,
+        }
+    }
+
+    /// Its conjuncts.
+    fn conjuncts(self) -> Vec<TermRef<'m>> {
+        match self {
+            Narrows::Filter(t) | Narrows::Body(t) | Narrows::Premise(t, _) => t.conjuncts(),
+        }
+    }
+}
+
+/// What a binder reads of each tuple of its known members its walk gives:
+/// its variables, each bound to its member, its filter and its reads, and
+/// of a tuple of which each conjunct the walk read held, the conjuncts of
+/// the read `narrows` the walk did not read, where it read one.
+struct Plan<'a, 'm> {
+    vars: &'a [LocalRef<'m>],
+    known: Vec<Interim>,
+    filter: Option<TermRef<'m>>,
+    reads: Vec<TermRef<'m>>,
+    narrows: Option<Narrows<'m>>,
+    left: Vec<TermRef<'m>>,
+}
+
+impl<'m> Plan<'_, 'm> {
+    /// The filter and the reads of a tuple, where `held` says whether each
+    /// conjunct the walk read of it held.
+    fn reads(&self, held: bool) -> (Option<Read<'m, '_>>, Vec<Read<'m, '_>>) {
+        let mut filter = self.filter.map(Read::Term);
+        let mut each: Vec<Read<'m, '_>> = self.reads.iter().copied().map(Read::Term).collect();
+        if !held {
+            return (filter, each);
+        }
+        match (self.narrows, each.first_mut()) {
+            (Some(Narrows::Filter(_)), _) => filter = Some(Read::All(&self.left)),
+            (Some(Narrows::Body(_)), Some(body)) => *body = Read::All(&self.left),
+            (Some(Narrows::Premise(_, then)), Some(body)) => *body = Read::Then(&self.left, then),
+            (Some(Narrows::Body(_) | Narrows::Premise(..)), None) | (None, _) => {}
+        }
+        (filter, each)
+    }
+}
+
+/// A term a binder reads of a tuple, or what is left of it where the walk
+/// found each conjunct it read of the tuple true.
+#[derive(Clone, Copy)]
+enum Read<'m, 'a> {
+    Term(TermRef<'m>),
+    /// The conjunction of these, true where there is none.
+    All(&'a [TermRef<'m>]),
+    /// `p ⇒ q`, of the conjunction `p` of these.
+    Then(&'a [TermRef<'m>], TermRef<'m>),
+}
+
+fn binder_common<'a, 'm>(
+    binder: &'a Binder<Viewed<'m>>,
+) -> (
+    Binding,
+    &'a [LocalRef<'m>],
+    &'a Domain<Viewed<'m>>,
+    Option<TermRef<'m>>,
+) {
+    match binder {
+        Binder::Value {
+            quant,
+            vars,
+            over,
+            filter,
+            ..
+        } => (*quant, vars, over, *filter),
+        Binder::ByKeys {
+            greatest,
+            vars,
+            over,
+            filter,
+            ..
+        } => (
+            if *greatest {
+                Binding::Greatest
+            } else {
+                Binding::Least
+            },
+            vars,
+            over,
+            *filter,
+        ),
+    }
+}
+
+/// What a binder kept of each member it read, with the value of the
+/// member, what a `∀` or a `∃` joined, and the order of its keys.
+type KeptReads<'a> = (
+    Vec<(Option<Value>, Vec<Value>)>,
+    Result<bool, NoValue>,
+    &'a [KeyOrder],
+);
+
+fn key_order(desc: bool) -> KeyOrder {
+    if desc {
+        KeyOrder::Descending
+    } else {
+        KeyOrder::Ascending
+    }
+}
+
+fn extreme_order(greatest: bool) -> ExtremeOrder {
+    if greatest {
+        ExtremeOrder::Greatest
+    } else {
+        ExtremeOrder::Least
+    }
+}
+
+impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+    /// The binder `binder` of the term `t`: every, some, count, each,
+    /// least, greatest, and the keyed extremes.
+    pub(super) fn binder(
+        &mut self,
+        t: TermRef<'m>,
+        binder: &Binder<Viewed<'m>>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let (quant, vars, over, filter) = binder_common(binder);
+        let members = self.members_of(over, w)?;
+        let folded = self.folded_binder(t, binder, &members, w);
+        let known = folded.map(|folded| Meant::known(Interim::from(folded), t.ty()));
+        known.or_ask(|| match binder {
+            Binder::Value { body, .. } => match quant {
+                Binding::Every => self.tested(t, (vars, filter, *body), &members, true, w),
+                Binding::Some => self.tested(t, (vars, filter, *body), &members, false, w),
+                Binding::Count => self.counted(t, (vars, filter, *body), &members, w),
+                Binding::Sum => self.summed(t, (vars, filter, *body), &members, w),
+                Binding::Each => self.imaged(t, (vars, filter, *body), &members, w),
+                Binding::Least => self.extremum(t, binder, &members, false, w),
+                Binding::Greatest => self.extremum(t, binder, &members, true, w),
+            },
+            Binder::ByKeys { greatest, .. } => self.extremum(t, binder, &members, *greatest, w),
+        })
+    }
+
+    /// What a binder ranges over, `over`: members written out, or the
+    /// term, the type or the ends it names, read.
+    fn members_of(&mut self, over: &Domain<Viewed<'m>>, w: &mut W) -> Result<Members<'m, W>, Why> {
+        match over {
+            Domain::Collection(held) => {
+                if let Form::Op(Operation::Set(set_items)) = held.form() {
+                    let mut items = Vec::with_capacity(set_items.len());
+                    for item in &set_items {
+                        items.push(self.meant(*item, w)?);
+                    }
+                    let element = self.element_of(held.ty())?;
+                    return Ok(Members::Items(items, element, held.ty()));
+                }
+                let atom = held.place().and_then(|path| {
+                    let moment = if held.is_primed_place() {
+                        self.moments().1?
+                    } else {
+                        self.moments().0
+                    };
+                    self.place_at(&path, moment)
+                });
+                Ok(Members::Collection(self.meant(*held, w)?, atom))
+            }
+            Domain::Type(ty) => Ok(Members::OfType(*ty)),
+            Domain::Range(range) => {
+                let low = self.meant(range.low, w)?;
+                let high = self.meant(range.high, w)?;
+                Ok(Members::Range(low, high))
+            }
+        }
+    }
+
+    /// The type of the members of the set or list type `ty`.
+    fn element_of(&mut self, ty: TyId) -> Result<TyId, Why> {
+        let shape = self.shape(ty)?;
+        shape
+            .element()
+            .ok_or(Why::Fault(CheckerFault::UnexpectedForm))
+    }
+
+    /// The members of `members` that the interpreter knows, each a known value, with
+    /// the type of a member: the values of a type that evaluation lists,
+    /// the members of a known collection, the ints between known
+    /// ends that are few, and the known members written out. Refused where
+    /// a range has non-int ends or listing fails.
+    fn known_members(&mut self, members: &Members<'m, W>, w: &mut W) -> Fold<(Vec<Interim>, TyId)> {
+        let domain = match members {
+            Members::Items(..) => KnownDomain::SetLiteral,
+            Members::Collection(of, _) => KnownDomain::Collection {
+                known: of.known_members().is_some(),
+            },
+            Members::OfType(ty) => KnownDomain::Type(*ty),
+            Members::Range(low, high) => KnownDomain::Range(low.whole(), high.whole()),
+        };
+        match expand_domain(domain, self.model.signed()) {
+            ExpandDomain::Open => Fold::Unfolded,
+            ExpandDomain::NonIntRange => {
+                let Members::Range(low, _) = members else {
+                    return Fold::Unfolded;
+                };
+                Fold::Refused(Why::from(NoValue::Unread(low.ty)))
+            }
+            ExpandDomain::Members => match members {
+                Members::Items(items, ty, _) => {
+                    let Some(values) = all_known(items) else {
+                        return Fold::Unfolded;
+                    };
+                    let mut known: Vec<Value> = Vec::with_capacity(values.len());
+                    for value in values {
+                        if !known.contains(value) {
+                            known.push(value.clone());
+                        }
+                    }
+                    Fold::Known((known.into_iter().map(Interim::from).collect(), *ty))
+                }
+                Members::Collection(of, _) => {
+                    let Some(values) = of.known_members() else {
+                        return Fold::Unfolded;
+                    };
+                    let values = values
+                        .into_iter()
+                        .map(|value| Interim::from(value.clone()))
+                        .collect();
+                    match self.element_of(of.ty) {
+                        Ok(ty) => Fold::Known((values, ty)),
+                        Err(why) => Fold::Refused(why),
+                    }
+                }
+                Members::OfType(_) | Members::Range(..) => Fold::Unfolded,
+            },
+            ExpandDomain::Values(ty) => match self.values_of(ty, w) {
+                Ok(values) => Fold::Known((values, ty)),
+                Err(why) => Fold::Refused(why),
+            },
+            ExpandDomain::Ints(lo, hi) => {
+                let Members::Range(low, _) = members else {
+                    return Fold::Unfolded;
+                };
+                let values = (lo..=hi).map(|n| Interim::from(Value::Num(Rational::from(n))));
+                Fold::Known((values.collect(), low.ty))
+            }
+        }
+    }
+
+    /// Hands `items` of type `ty` to the domain as known items.
+    fn known_ranges(
+        &mut self,
+        items: Vec<Interim>,
+        ty: TyId,
+        w: &mut W,
+    ) -> Result<(W::Ranges, Handed<'m, W>), Why> {
+        let mut values = Vec::with_capacity(items.len());
+        let mut known = Vec::with_capacity(items.len());
+        for item in items {
+            let meant = Meant::known(item, self.resolved(ty));
+            let value = self.value(meant.clone(), w)?;
+            known.push((value.clone(), meant));
+            values.push(value);
+        }
+        let sort = self.sort_of(ty, w)?;
+        let handed = Handed {
+            known,
+            keeps: Keeps::Calls,
+        };
+        Ok((w.over_items(values, &sort), handed))
+    }
+
+    /// What the domain is handed of `members`: members written out, the
+    /// values of a finite type, a range of known ends, or else the
+    /// collection, the type or the ends. A known collection is read member
+    /// by member where `flat`.
+    fn ranging(
+        &mut self,
+        members: &Members<'m, W>,
+        flat: bool,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Result<(W::Ranges, Handed<'m, W>), Why> {
+        let unknown = |over: W::Ranges| {
+            (
+                over,
+                Handed {
+                    known: Vec::new(),
+                    keeps: Keeps::Reads,
+                },
+            )
+        };
+        match members {
+            Members::Items(items, ty, set) => {
+                let mut values = Vec::with_capacity(items.len());
+                let mut known = Vec::with_capacity(items.len());
+                for item in items {
+                    let fitted = self.fitted_to(item.clone(), *ty, w)?;
+                    let value = self.value(fitted.clone(), w)?;
+                    known.push((value.clone(), fitted));
+                    values.push(value);
+                }
+                // A count is of the members of the set, each once.
+                if !flat {
+                    let sort = self.sort_of(*set, w)?;
+                    let made = w.set(&sort, values);
+                    return Ok(unknown(w.over_collection(made, &sort)));
+                }
+                let sort = self.sort_of(*ty, w)?;
+                let handed = Handed {
+                    known,
+                    keeps: Keeps::Calls,
+                };
+                Ok((w.over_items(values, &sort), handed))
+            }
+            Members::Collection(of, _) if !flat => self.over_whole(of, w).map(unknown),
+            Members::Collection(..) | Members::OfType(_) | Members::Range(..) => self
+                .known_members(members, w)
+                .try_map(|(items, ty)| self.known_ranges(items, ty, w))
+                .or_ask(|| match members {
+                    Members::Collection(of, _) => {
+                        if let Some(parts) = of.listed() {
+                            let known: Vec<(W::Value, Meant<'m, W>)> = parts
+                                .iter()
+                                .map(|part| (part.value.clone(), part.meant.clone()))
+                                .collect();
+                            let handed = Handed {
+                                known,
+                                keeps: Keeps::Reads,
+                            };
+                            return self.over_whole(of, w).map(|over| (over, handed));
+                        }
+                        self.over_whole(of, w).map(unknown)
+                    }
+                    Members::OfType(ty) => self.over_values(*ty, at, w).map(unknown),
+                    Members::Range(low, high) => {
+                        let sort = self.sort_of(low.ty, w)?;
+                        let (low, high) =
+                            (self.value(low.clone(), w)?, self.value(high.clone(), w)?);
+                        Ok(unknown(w.over_range(low, high, &sort)))
+                    }
+                    Members::Items(..) => Err(Why::Fault(CheckerFault::MalformedTerm)),
+                }),
+        }
+    }
+
+    /// The members of the collection `of`, as the domain reads them.
+    pub(super) fn over_whole(&mut self, of: &Meant<'m, W>, w: &mut W) -> Result<W::Ranges, Why> {
+        let sort = self.sort_of(of.ty, w)?;
+        let value = self.value(of.clone(), w)?;
+        Ok(w.over_collection(value, &sort))
+    }
+
+    /// The values of `ty`, each of which meets the type.
+    fn over_values(&mut self, ty: TyId, at: NodeRef, w: &mut W) -> Result<W::Ranges, Why> {
+        let sort = self.sort_of(ty, w)?;
+        let scope = self.plain_scope(at);
+        let unlisted = self.unmeant(Why::from(NoValue::Unread(ty)));
+        let mut holds = |w: &mut W, member: &W::Value| -> W::Truth {
+            self.in_member_truth(&scope, &[], w, |s, w| {
+                let meant = Meant::answer(member.clone(), s.resolved(ty), w)?;
+                s.of_type(&meant, ty, at, w)
+            })
+        };
+        Ok(w.over_sort(&sort, unlisted, &mut holds))
+    }
+
+    /// The scope of a body read of the members of `vars`, which `t` binds.
+    fn member_scope(&self, t: TermRef<'m>, vars: &[LocalRef<'m>]) -> MemberScope<'m, W> {
+        let locals = vars
+            .iter()
+            .map(|var| (*var, self.resolved(var.ty())))
+            .collect();
+        MemberScope {
+            head: self.head().under(Opens::Member),
+            locals,
+            at: t.at(),
+            known: Vec::new(),
+            keeps: Keeps::Reads,
+        }
+    }
+
+    /// The scope of a body that binds no local, read at `at`.
+    pub(super) fn plain_scope(&self, at: NodeRef) -> MemberScope<'m, W> {
+        MemberScope {
+            head: self.head().under(Opens::Member),
+            locals: Vec::new(),
+            at,
+            known: Vec::new(),
+            keeps: Keeps::Reads,
+        }
+    }
+
+    /// What `with` gives in the scope `scope` of a body, each of its locals
+    /// bound to the member of `members` at its place.
+    pub(super) fn in_member<T>(
+        &mut self,
+        scope: &MemberScope<'m, W>,
+        members: &[W::Value],
+        w: &mut W,
+        with: impl FnOnce(&mut Self, &mut W) -> T,
+    ) -> Result<T, Why> {
+        let bound: BoundLocals<'m, W> = scope
+            .locals
+            .iter()
+            .zip(members)
+            .map(|((local, ty), member)| {
+                Ok((*local, LocalBound::Value(scope.meant(member, *ty, w)?)))
+            })
+            .collect::<Result<_, Why>>()?;
+        Ok(self.within((scope.head.clone(), bound), scope.keeps, scope.at, w, with))
+    }
+
+    /// [`Self::in_member`] for one read of a binder's body, which a domain
+    /// makes once per tuple it reads, within the goal's work.
+    fn in_member_read<T>(
+        &mut self,
+        scope: &MemberScope<'m, W>,
+        members: &[W::Value],
+        w: &mut W,
+        with: impl FnOnce(&mut Self, &mut W) -> T,
+    ) -> Result<T, Why> {
+        if !self.work.take(1) {
+            return Err(Why::from(NoValue::Past(fair_value::Bound::Work, scope.at)));
+        }
+        self.in_member(scope, members, w, with)
+    }
+
+    /// Runs `with` in `scope` over `members`, turning any failure into the
+    /// domain's failed truth.
+    pub(super) fn in_member_truth(
+        &mut self,
+        scope: &MemberScope<'m, W>,
+        members: &[W::Value],
+        w: &mut W,
+        with: impl FnOnce(&mut Self, &mut W) -> Truthful<'m, W>,
+    ) -> W::Truth {
+        let holds = self
+            .in_member(scope, members, w, with)
+            .and_then(|holds| holds);
+        self.truth_or_failed(holds, w)
+    }
+
+    /// What the body of a binder says of the member bound: its truth,
+    /// where the filter takes the member as `every` says.
+    fn member_holds(
+        &mut self,
+        (filter, body): (Option<TermRef<'m>>, TermRef<'m>),
+        every: bool,
+        w: &mut W,
+    ) -> W::Truth {
+        let holds = self.truth_term(body, w);
+        let holds = self.truth_or_failed(holds, w);
+        let taken = filter.map(|filter| {
+            let taken = self.truth_term(filter, w);
+            self.truth_or_failed(taken, w)
+        });
+        Self::vacuously(every, taken, holds, w)
+    }
+
+    /// What a quantifier's body says of one member where a filter reads
+    /// it: under `every`, a member the filter rejects holds vacuously;
+    /// under `some`, the member is taken and holds.
+    fn vacuously(every: bool, filter: Option<W::Truth>, holds: W::Truth, w: &mut W) -> W::Truth {
+        match filter {
+            None => holds,
+            Some(filter) if every => truths::then(filter, &holds, w),
+            Some(filter) => truths::both(filter, &holds, w),
+        }
+    }
+
+    /// `∀` or `∃` over what `members` ranges over.
+    fn tested(
+        &mut self,
+        t: TermRef<'m>,
+        (vars, filter, body): (&[LocalRef<'m>], Option<TermRef<'m>>, TermRef<'m>),
+        members: &Members<'m, W>,
+        every: bool,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let (over, known) = self.ranging(members, true, t.at(), w)?;
+        let scope = self.member_scope(t, vars).knowing(known);
+        let arity = vars.len();
+        let mut each = |w: &mut W, members: &[W::Value]| -> W::Truth {
+            let holds = self.in_member_read(&scope, members, w, |s, w| {
+                s.member_holds((filter, body), every, w)
+            });
+            self.truth_or_failed(holds, w)
+        };
+        let truth = if every {
+            w.every(over, arity, &mut each)
+        } else {
+            w.some(over, arity, &mut each)
+        };
+        Meant::answer_truth(truth, t.ty(), w)
+    }
+
+    /// `count x ∈ c · p`: the count of the members `p` holds of, and over
+    /// a list, of the places whose elements it holds of.
+    fn counted(
+        &mut self,
+        t: TermRef<'m>,
+        (vars, filter, body): (&[LocalRef<'m>], Option<TermRef<'m>>, TermRef<'m>),
+        members: &Members<'m, W>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let (over, known) = self.ranging(members, false, t.at(), w)?;
+        let sort = self.sort_of(t.ty(), w)?;
+        let scope = self.member_scope(t, vars).knowing(known);
+        let arity = vars.len();
+        let mut each = |w: &mut W, members: &[W::Value]| -> W::Truth {
+            // A member counts where the filter keeps it and the body holds.
+            let holds = self.in_member_read(&scope, members, w, |s, w| {
+                s.member_holds((filter, body), false, w)
+            });
+            self.truth_or_failed(holds, w)
+        };
+        let count = w.count(over, arity, &mut each, &sort);
+        Meant::answer(count, t.ty(), w)
+    }
+
+    /// `sum x ∈ c · v`: the total of the numbers `v` takes at the members
+    /// the filter takes, zero when it takes none.
+    fn summed(
+        &mut self,
+        t: TermRef<'m>,
+        (vars, filter, body): (&[LocalRef<'m>], Option<TermRef<'m>>, TermRef<'m>),
+        members: &Members<'m, W>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let [_] = vars else {
+            return Err(Why::Fault(CheckerFault::MalformedTerm));
+        };
+        let flat = !matches!(members, Members::Collection(..));
+        let (over, known) = self.ranging(members, flat, t.at(), w)?;
+        let sort = self.sort_of(t.ty(), w)?;
+        let scope = self.member_scope(t, vars).knowing(known);
+        let mut each = |w: &mut W, member: &W::Value| -> (Option<W::Truth>, W::Value) {
+            self.in_member_read(&scope, std::slice::from_ref(member), w, |s, w| {
+                s.image_of((filter, body), w)
+            })
+            .unwrap_or_else(|why| (None, self.value_or_failed(Err(why), body.ty(), w)))
+        };
+        let total = w.sum(over, &mut each, &sort);
+        Meant::answer(total, t.ty(), w)
+    }
+
+    /// `each x ∈ c · v`: the collection of the values `v` takes at the
+    /// members the filter takes. Over a list with no filter, it is the
+    /// list of the values at each place.
+    fn imaged(
+        &mut self,
+        t: TermRef<'m>,
+        (vars, filter, body): (&[LocalRef<'m>], Option<TermRef<'m>>, TermRef<'m>),
+        members: &Members<'m, W>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let [_] = vars else {
+            return Err(Why::Fault(CheckerFault::MalformedTerm));
+        };
+        let in_places = match members {
+            Members::Collection(of, _) => {
+                let (result, source) = (self.shape(t.ty())?, self.shape(of.ty)?);
+                let lists = (&*result, &*source);
+                matches!(lists, (Shape::List(_), Shape::List(_)))
+            }
+            Members::Items(..) | Members::OfType(_) | Members::Range(..) => false,
+        };
+        if in_places
+            && let Members::Collection(of, _) = members
+            && let Some(parts) = of.listed()
+            && let Some(result) = self.imaged_listed(t, vars[0], filter, body, parts, w)?
+        {
+            return Ok(result);
+        }
+        let (over, known) = self.ranging(members, !in_places, t.at(), w)?;
+        let sort = self.sort_of(t.ty(), w)?;
+        let scope = self.member_scope(t, vars).knowing(known);
+        let mut each = |w: &mut W, member: &W::Value| -> (Option<W::Truth>, W::Value) {
+            self.in_member_read(&scope, std::slice::from_ref(member), w, |s, w| {
+                s.image_of((filter, body), w)
+            })
+            .unwrap_or_else(|why| (None, self.value_or_failed(Err(why), body.ty(), w)))
+        };
+        let image = w.image(over, &mut each, &sort);
+        Meant::answer(image, t.ty(), w)
+    }
+
+    /// Unrolls `each var ∈ listed where filter · body` into a finite list
+    /// when `listed` has known elements and every element's filter resolves
+    /// to a known bool.
+    fn imaged_listed(
+        &mut self,
+        t: TermRef<'m>,
+        var: LocalRef<'m>,
+        filter: Option<TermRef<'m>>,
+        body: TermRef<'m>,
+        parts: &[ReadAt<'m, W>],
+        w: &mut W,
+    ) -> Result<Option<Meant<'m, W>>, Why> {
+        let var_ty = self.resolved(var.ty());
+        let head = self.head().under(Opens::Member);
+        let mut kept_parts: Vec<&ReadAt<'m, W>> = Vec::with_capacity(parts.len());
+        for part in parts {
+            if !self.work.take(1) {
+                return Err(Why::from(NoValue::Past(fair_value::Bound::Work, t.at())));
+            }
+            if let Some(cond) = filter {
+                let bound = vec![(var, LocalBound::Value(part.meant.clone().retyped(var_ty)))];
+                let Ok(checked) =
+                    self.within((head.clone(), bound), Keeps::Calls, t.at(), w, |s, w| {
+                        s.meant(cond, w)
+                    })
+                else {
+                    return Ok(None);
+                };
+                match checked.known_truth()? {
+                    Some(true) => kept_parts.push(part),
+                    Some(false) => {}
+                    None => return Ok(None),
+                }
+            } else {
+                kept_parts.push(part);
+            }
+        }
+        let ty = t.ty();
+        let element = self.element_of(ty)?;
+        let mut meant_out = Vec::with_capacity(kept_parts.len());
+        for part in kept_parts {
+            let bound = vec![(var, LocalBound::Value(part.meant.clone().retyped(var_ty)))];
+            let one = self.within((head.clone(), bound), Keeps::Calls, t.at(), w, |s, w| {
+                s.meant(body, w)
+            })?;
+            meant_out.push(one);
+        }
+        if let Some(values) = all_known(&meant_out) {
+            return Ok(Some(known_of(
+                Value::List(values.into_iter().cloned().collect()),
+                ty,
+            )));
+        }
+        let mut values = Vec::with_capacity(meant_out.len());
+        let mut out_parts = Vec::with_capacity(meant_out.len());
+        for one in meant_out {
+            let value = self.fit_value(one.clone(), element, w)?;
+            let item_meant = match one.held {
+                Repr::Known(_) | Repr::Made(..) | Repr::Listed(..) => one.retyped(element),
+                Repr::Value(_) | Repr::Truth(_) => Meant::answer(value.clone(), element, w)?,
+            };
+            out_parts.push(ReadAt {
+                value: value.clone(),
+                meant: item_meant,
+            });
+            values.push(value);
+        }
+        let sort = self.sort_of(ty, w)?;
+        Ok(Some(
+            Meant::answer(w.list(&sort, values), ty, w)?.listed_of(out_parts),
+        ))
+    }
+
+    /// Whether the member bound is taken, and the value of `body` of it.
+    fn image_of(
+        &mut self,
+        (filter, body): (Option<TermRef<'m>>, TermRef<'m>),
+        w: &mut W,
+    ) -> (Option<W::Truth>, W::Value) {
+        let taken = filter.map(|filter| {
+            let taken = self.truth_term(filter, w);
+            self.truth_or_failed(taken, w)
+        });
+        let value = self.meant(body, w);
+        let value = self.value_or_failed(value, body.ty(), w);
+        (taken, value)
+    }
+
+    /// `min` or `max`: the least or greatest value of the body over the
+    /// members the filter takes, or the member first by the keys. Where
+    /// the result is optional, it is present exactly where some member is
+    /// taken.
+    fn extremum(
+        &mut self,
+        t: TermRef<'m>,
+        binder: &Binder<Viewed<'m>>,
+        members: &Members<'m, W>,
+        greatest: bool,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let (_, vars, _, filter) = binder_common(binder);
+        let [_] = vars else {
+            return Err(Why::Fault(CheckerFault::MalformedTerm));
+        };
+        let ty = t.ty();
+        let held = self.shape(ty)?.held();
+        let value_ty = held.unwrap_or(ty);
+        let sort = self.sort_of(value_ty, w)?;
+        let (over, known) = self.ranging(members, true, t.at(), w)?;
+        let taken = over.clone();
+        let scope = self.member_scope(t, vars).knowing(known);
+        let chosen = match binder {
+            Binder::Value { body, .. } => {
+                let body = *body;
+                let mut each = |w: &mut W, member: &W::Value| -> (Option<W::Truth>, W::Value) {
+                    self.in_member_read(&scope, std::slice::from_ref(member), w, |s, w| {
+                        s.image_of((filter, body), w)
+                    })
+                    .unwrap_or_else(|why| (None, self.value_or_failed(Err(why), body.ty(), w)))
+                };
+                w.extreme(over, &mut each, greatest, &sort)
+            }
+            Binder::ByKeys { keys, .. } => {
+                let mut each = |w: &mut W, member: &W::Value| {
+                    self.in_member_read(&scope, std::slice::from_ref(member), w, |s, w| {
+                        s.keys_of((filter, keys), w)
+                    })
+                    .unwrap_or_else(|why| (Some(self.truth_or_failed(Err(why), w)), Vec::new()))
+                };
+                w.first_by(over, &mut each, greatest, &sort)
+            }
+        };
+        if held.is_none() {
+            return Meant::answer(chosen, ty, w);
+        }
+        // An optional result is present exactly where some member is taken.
+        let mut each = |w: &mut W, members: &[W::Value]| -> W::Truth {
+            self.in_member_truth(&scope, members, w, |s, w| match filter {
+                Some(filter) => s.truth_term(filter, w),
+                None => Ok(w.truth_of(true)),
+            })
+        };
+        let any = w.some(taken, 1, &mut each);
+        let any = Meant::answer_truth(any, self.truth_ty()?, w)?;
+        let some = self.case_of(
+            any,
+            |s, w| {
+                let chosen = Meant::answer(chosen, value_ty, w)?;
+                s.optional_made(Some(chosen), ty, w)
+            },
+            w,
+        )?;
+        let always = Meant::known(Interim::from(Value::Truth(true)), self.truth_ty()?);
+        let absent = self.case_of(always, |s, w| s.optional_made(None, ty, w), w)?;
+        let mut cases = [some, absent].into_iter();
+        self.first_holding(ty, true, |_, _| cases.next().map(Ok), w)
+    }
+
+    /// Whether the member bound is taken, and the value of each key of
+    /// the order of it.
+    fn keys_of(
+        &mut self,
+        (filter, keys): (Option<TermRef<'m>>, &[(TermRef<'m>, bool)]),
+        w: &mut W,
+    ) -> KeyedMember<W::Truth, W::Value> {
+        let taken = filter.map(|filter| {
+            let taken = self.truth_term(filter, w);
+            self.truth_or_failed(taken, w)
+        });
+        let mut each = Vec::with_capacity(keys.len());
+        for (of, desc) in keys {
+            let value = self.meant(*of, w);
+            each.push((self.value_or_failed(value, of.ty(), w), *desc));
+        }
+        (taken, each)
+    }
+
+    /// What the binder of `t` computes to, where its members are known
+    /// and the filter and the body of each tuple of them are: the value
+    /// methods settle it, though a test any tuple settles stands where
+    /// another did not compute.
+    ///
+    /// It is refused where the goal's work runs out, or none settles the
+    /// binder and one did not compute, and unfolded where its members are
+    /// not known, or a tuple before any that settles it has a read of
+    /// neither a known value nor a reason it has none.
+    fn folded_binder(
+        &mut self,
+        t: TermRef<'m>,
+        binder: &Binder<Viewed<'m>>,
+        members: &Members<'m, W>,
+        w: &mut W,
+    ) -> Fold<Value> {
+        match self.known_binder(t, binder, members, w) {
+            Ok(Some(value)) => Fold::Known(value),
+            Ok(None) => Fold::Unfolded,
+            Err(why) => Fold::Refused(why),
+        }
+    }
+
+    /// The value the binder of `t` computes to, as the methods of its
+    /// members' values give it: none where a read has neither a known value
+    /// nor a reason it has none. It reads one tuple at a time, each within
+    /// the goal's work, and stops at the first whose body settles a `∀` or
+    /// a `∃`. Of a count, an image or an extreme, it reads past a read with
+    /// no value to the last tuple, and ends with that read's reason.
+    ///
+    /// # Errors
+    /// The goal's work runs out before a body that is known, none settles
+    /// a `∀` or a `∃` and one did not compute, or a read of a count, an
+    /// image or an extreme did not compute: the first such.
+    fn known_binder(
+        &mut self,
+        t: TermRef<'m>,
+        binder: &Binder<Viewed<'m>>,
+        members: &Members<'m, W>,
+        w: &mut W,
+    ) -> Result<Option<Value>, Why> {
+        let (quant, vars, _, _) = binder_common(binder);
+        let collection_atom = match members {
+            Members::Collection(_, atom) => atom.clone(),
+            Members::Items(..) | Members::OfType(_) | Members::Range(..) => None,
+        };
+        let (reads, key_orders): (Vec<TermRef<'m>>, Vec<KeyOrder>) = match binder {
+            Binder::Value { body, .. } => (vec![*body], vec![KeyOrder::Ascending]),
+            Binder::ByKeys { keys, .. } if quant.is_extremum() => {
+                keys.iter().map(|&(term, d)| (term, key_order(d))).unzip()
+            }
+            Binder::ByKeys { .. } => return Ok(None),
+        };
+        let known = match self.known_members(members, w) {
+            Fold::Known((known, _)) => known,
+            Fold::Unfolded => return Ok(None),
+            Fold::Refused(why) => return Err(why),
+        };
+        let ty = reads.first().map_or_else(|| t.ty(), |read| read.ty());
+        let truth = |body: Result<Value, NoValue>| {
+            body.and_then(|value| {
+                let Value::Truth(truth) = value else {
+                    return Err(NoValue::Unread(ty));
+                };
+                Ok(truth)
+            })
+        };
+        // A `∀` or a `∃` joins each body as it is read, and ends where the join settles.
+        let (joins, is_every) = match quant {
+            Binding::Every => (Some(Logic::And), true),
+            Binding::Some => (Some(Logic::Or), false),
+            _ => (None, false),
+        };
+        let mut joined: Result<bool, NoValue> = Ok(is_every);
+        let mut kept: Vec<(Option<Value>, Vec<Value>)> = Vec::new();
+        // The first read of a count, an image or an extreme with no value,
+        // which the binder ends with once the members after it are read, so
+        // a read of a model meets each call they read that it gives no value.
+        let mut failed: Option<NoValue> = None;
+        let (mut tuples, plan) = self.tuples_of(binder, (known, reads), w);
+        loop {
+            let next = tuples.next_tuple(|at, c| self.holds_of((t, &plan), (at, c), w));
+            let Some((tuple, held)) = (match next {
+                Ok(next) => next,
+                Err(why) => return Err(failed.map_or(why, Why::from)),
+            }) else {
+                break;
+            };
+            let within = self.work.take(1 + tuples.owed());
+            let (first, said) = self.read_tuple(&plan, (&tuple, held), w);
+            let taken = match said {
+                Tuple::Unknown => return failed.map_or(Ok(None), |why| Err(Why::from(why))),
+                Tuple::Rejected => None,
+                Tuple::Taken(each) => Some(each),
+            };
+            if let (Some(op), Some(body)) = (joins, taken.as_ref().and_then(|each| each.first())) {
+                joined = join_truths(&mut (), op, joined, |()| truth(body.clone()));
+                if let Ok(to) = joined
+                    && op.settled_left(to).is_some()
+                {
+                    if self.recording && is_every && !to {
+                        self.record_binder_witnesses(
+                            collection_atom.as_ref(),
+                            vars,
+                            &tuple,
+                            &plan.known,
+                        );
+                    }
+                    return Ok(Some(Value::Truth(to)));
+                }
+            }
+            // The bound is passed only where the body is known.
+            if !within {
+                let past = NoValue::Past(fair_value::Bound::Work, t.at());
+                return Err(Why::from(failed.unwrap_or(past)));
+            }
+            if let (None, Some(each)) = (joins, taken) {
+                match each.into_iter().collect::<Result<_, _>>() {
+                    Ok(each) => kept.push((first, each)),
+                    Err(why) => {
+                        failed.get_or_insert(why);
+                    }
+                }
+            }
+        }
+        if let Some(why) = failed {
+            return Err(Why::from(why));
+        }
+        if !self.work.take(tuples.owed()) {
+            return Err(Why::from(NoValue::Past(fair_value::Bound::Work, t.at())));
+        }
+        self.of_kept((t, binder), (kept, joined, &key_orders), ty)
+    }
+
+    /// The value the binder `binder` of `t` computes to from what it `kept`
+    /// of each member read and what a `∀` or a `∃` `joined`, whose bodies
+    /// read values of `ty`, and the order of its keys.
+    fn of_kept(
+        &mut self,
+        (t, binder): (TermRef<'m>, &Binder<Viewed<'m>>),
+        (kept, joined, key_orders): KeptReads<'_>,
+        ty: TyId,
+    ) -> Result<Option<Value>, Why> {
+        let (quant, ..) = binder_common(binder);
+        let truth = |body: Value| match body {
+            Value::Truth(truth) => Ok(truth),
+            _ => Err(NoValue::Unread(ty)),
+        };
+        let bodies = |kept: Vec<(Option<Value>, Vec<Value>)>| -> Vec<Value> {
+            kept.into_iter()
+                .filter_map(|(_, each)| each.into_iter().next())
+                .collect()
+        };
+        let truths = |bodies: Vec<Value>| -> Vec<Result<bool, NoValue>> {
+            bodies.into_iter().map(truth).collect()
+        };
+        Ok(Some(match quant {
+            Binding::Every | Binding::Some => Value::Truth(joined?),
+            Binding::Count => counted(truths(bodies(kept)))?,
+            Binding::Sum => summed(bodies(kept), t.at())?,
+            Binding::Each => match &*self.shape(t.ty())? {
+                Shape::List(_) => Value::List(bodies(kept).into()),
+                Shape::Set(_) => imaged(bodies(kept)),
+                _ => return Ok(None),
+            },
+            Binding::Least | Binding::Greatest => {
+                if kept.is_empty() && self.shape(t.ty())?.held().is_none() {
+                    return Ok(None);
+                }
+                return Ok(known_extremum(
+                    binder,
+                    kept,
+                    key_orders,
+                    extreme_order(quant.is_greatest()),
+                ));
+            }
+        }))
+    }
+
+    fn record_binder_witnesses(
+        &mut self,
+        collection_atom: Option<&Atom>,
+        vars: &[LocalRef<'m>],
+        tuple: &[usize],
+        known: &[Interim],
+    ) {
+        for (var, nth) in vars.iter().zip(tuple) {
+            if let Some(item) = known.get(*nth)
+                && let Ok(val) = item.clone().into_whole().and_then(Value::leave)
+            {
+                self.witnesses
+                    .push((collection_atom.cloned(), var.symbol(), val));
+            }
+        }
+    }
+
+    /// Each variable of `plan` bound to its known member at its place among
+    /// `places`: none where a place has no member.
+    fn bound_at(&self, plan: &Plan<'_, 'm>, places: &[usize]) -> Option<BoundLocals<'m, W>> {
+        let bind = |(var, nth): (&LocalRef<'m>, &usize)| {
+            let member = Meant::known(plan.known.get(*nth)?.clone(), self.resolved(var.ty()));
+            Some((*var, LocalBound::Value(member)))
+        };
+        plan.vars.iter().zip(places).map(bind).collect()
+    }
+
+    /// The truth of `conjunct` of the known members of `plan` at `places`,
+    /// read within the goal's work: none where it is not known.
+    ///
+    /// # Errors
+    /// The goal's work runs out, which the binder of `t` says.
+    fn holds_of(
+        &mut self,
+        (t, plan): (TermRef<'m>, &Plan<'_, 'm>),
+        (places, conjunct): (&[usize], TermRef<'m>),
+        w: &mut W,
+    ) -> Result<Option<bool>, Why> {
+        if !self.work.take(1) {
+            return Err(Why::from(NoValue::Past(fair_value::Bound::Work, t.at())));
+        }
+        let Some(bound) = self.bound_at(plan, places) else {
+            return Ok(None);
+        };
+        let head = self.head().under(Opens::Member);
+        let said = self.framed(head, bound, |s| s.meant(conjunct, w));
+        Ok(said.ok().and_then(|said| said.known_truth().ok().flatten()))
+    }
+
+    /// What `plan` reads of the tuple of its known members at the places
+    /// `tuple`, where `all_held` says whether each conjunct its walk read
+    /// of the tuple held, with the value of its first member: no known
+    /// value where a place has no member.
+    fn read_tuple(
+        &mut self,
+        plan: &Plan<'_, 'm>,
+        (tuple, all_held): (&[usize], bool),
+        w: &mut W,
+    ) -> (Option<Value>, Tuple) {
+        let first = tuple.first().and_then(|nth| plan.known.get(*nth));
+        let first = first.and_then(|member| member.clone().into_whole().ok());
+        let Some(bound) = self.bound_at(plan, tuple) else {
+            return (first, Tuple::Unknown);
+        };
+        let (filter, reads) = plan.reads(all_held);
+        let head = self.head().under(Opens::Member);
+        let said = self.framed(head, bound, |s| s.tuple_read((filter, &reads), w));
+        (first, said)
+    }
+
+    /// The tuples of `binder` over the `known` members that it reads, and
+    /// the plan of what it `reads` of each. Each conjunct of the read that
+    /// narrows them, as [`Narrows`] names it, narrows the variable of the
+    /// last place it reads, where each other local it reads stands around
+    /// the binder: an equality `v.f = e` or `a.x = b.y` through a field
+    /// index, and else, where a variable comes after it, read of each
+    /// member of it once for each tuple of the members before it. A
+    /// conjunct is read so only where each conjunct written before it is
+    /// picked or read so at no later place, so the walk reads no conjunct
+    /// a read of the whole would not.
+    fn tuples_of<'a>(
+        &mut self,
+        binder: &'a Binder<Viewed<'m>>,
+        (known, reads): (Vec<Interim>, Vec<TermRef<'m>>),
+        w: &mut W,
+    ) -> (Tuples<TermRef<'m>>, Plan<'a, 'm>) {
+        let (_, vars, _, filter) = binder_common(binder);
+        let narrows = Narrows::of(binder);
+        let mut walk = Vec::new();
+        let mut left = Vec::new();
+        let mut owed = 0;
+        let mut members = None;
+        // The last place narrowed, while each conjunct so far was picked or read.
+        let mut reading = Some(0);
+        for conjunct in narrows.map_or_else(Vec::new, Narrows::conjuncts) {
+            let Some(place) = self.place_read(conjunct, vars) else {
+                left.push(conjunct);
+                reading = None;
+                continue;
+            };
+            let known = (&known[..], &mut members);
+            if let Some((picked, picks_owed)) = self.picked(conjunct, (vars, place), known, w) {
+                owed += picks_owed;
+                walk.push((place, picked));
+                left.push(conjunct);
+                reading = reading.map(|last| last.max(place));
+            } else if place + 1 < vars.len() && reading.is_some_and(|last| last <= place) {
+                walk.push((place, Narrow::Read(conjunct)));
+                reading = Some(place);
+            } else {
+                left.push(conjunct);
+                reading = None;
+            }
+        }
+        let reads_any = (walk.iter()).any(|(_, narrow)| matches!(narrow, Narrow::Read(_)));
+        let tuples = Tuples::new(known.len(), vars.len(), walk, owed);
+        let plan = Plan {
+            vars,
+            known,
+            filter,
+            reads,
+            narrows: narrows.filter(|_| reads_any),
+            left,
+        };
+        (tuples, plan)
+    }
+
+    /// The place among `vars` of the last variable `t` reads, 0 where it
+    /// reads none: none where another local it reads does not stand around
+    /// the binder, or it binds a local for the terms beside it.
+    fn place_read(&self, t: TermRef<'m>, vars: &[LocalRef<'m>]) -> Option<usize> {
+        let mut last = 0;
+        for local in t.reads_locals()? {
+            match vars.iter().position(|var| *var == local) {
+                Some(place) => last = last.max(place),
+                None if self.stands(local).is_ok() => {}
+                None => return None,
+            }
+        }
+        Some(last)
+    }
+
+    /// The narrow of the variable at `place` among `vars` through a field
+    /// index of the `known` members, where `conjunct` is `v.f = e`, of the
+    /// variable `v` at `place` and an `e` that reads no variable, or
+    /// `a.x = b.y` of a variable `a` before `b` at `place`, with the reads
+    /// its picks owe. `members` holds the members, known whole, once read.
+    fn picked(
+        &mut self,
+        conjunct: TermRef<'m>,
+        (vars, place): (&[LocalRef<'m>], usize),
+        (known, members): (&[Interim], &mut Option<WholeMembers>),
+        w: &mut W,
+    ) -> Option<(Narrow<TermRef<'m>>, usize)> {
+        let Form::Op(Operation::Equal(Common::At(_), _, [left, right])) = conjunct.form() else {
+            return None;
+        };
+        for (side, other) in [(left, right), (right, left)] {
+            let Some((at, field, of)) = field_of_var(side, vars).filter(|(at, ..)| *at == place)
+            else {
+                continue;
+            };
+            let by = match field_of_var(other, vars) {
+                Some((by_at, by_field, by_of)) if by_at < at => Some((by_at, by_field, by_of)),
+                Some(_) => continue,
+                // `e` is read once, around the binder.
+                None if (other.reads_locals())
+                    .is_none_or(|reads| reads.iter().any(|local| vars.contains(local))) =>
+                {
+                    continue;
+                }
+                None => None,
+            };
+            // A side of no sort fails the equality rather than making it false.
+            let mut terms = [conjunct, side, of, other]
+                .into_iter()
+                .chain(by.map(|by| by.2));
+            if terms.any(|term| self.sort_of(term.ty(), w).is_err()) {
+                continue;
+            }
+            let members = members.get_or_insert_with(|| {
+                known.iter().map(|member| member.whole().cloned()).collect()
+            });
+            let members = members.clone()?;
+            let mut owed = 0;
+            let by = if let Some((by_at, by_field, by_of)) = by {
+                let picks = self.picks_of(&members, (vars[by_at], by_of), by_field, w);
+                owed += self.work.owed(&picks);
+                By::Place(by_at, picks)
+            } else {
+                let Some(value) = self.plain_value(other, w) else {
+                    continue;
+                };
+                By::Value(value)
+            };
+            let picks = self.picks_of(&members, (vars[at], of), field, w);
+            owed += self.work.owed(&picks);
+            return Some((Narrow::Picked { picks, by }, owed));
+        }
+        None
+    }
+
+    /// The value of `t`, read as a member's body reads it, where it is
+    /// known whole and holds no template with a hole.
+    fn plain_value(&mut self, t: TermRef<'m>, w: &mut W) -> Option<EvalValue> {
+        let head = self.head().under(Opens::Member);
+        let meant = self.framed(head, Vec::new(), |s| s.meant(t, w)).ok()?;
+        meant.whole()?.clone().leave().ok()
+    }
+
+    /// The picks of `field` over `members`, each read as the binder's
+    /// variable `var` is and its field read at the type of `of`, as the
+    /// binder's own read `var.field` reads it.
+    fn picks_of(
+        &mut self,
+        members: &Arc<[Value]>,
+        (var, of): (LocalRef<'m>, TermRef<'m>),
+        field: FieldId,
+        w: &mut W,
+    ) -> Arc<Picks> {
+        let of = PicksOf {
+            members: Arc::clone(members),
+            member: self.resolved(var.ty()),
+            holder: self.resolved(of.ty()),
+            field,
+        };
+        let within = self.within;
+        within.picks(of, |of| {
+            let values = (of.members.iter())
+                .map(|member| {
+                    let member = Meant::known(Interim::from(member.clone()), of.member);
+                    let member = self.read_at(member, of.holder).ok()?;
+                    let read = self.read_field(member, of.field, of.holder, w).ok()?;
+                    read.whole()?.clone().leave().ok()
+                })
+                .collect();
+            Picks::of(values)
+        })
+    }
+
+    /// What the reads `reads` of a binder give of the tuple bound, where
+    /// the filter takes it and each is a known value or has none: a
+    /// filter with no value fails each read.
+    fn tuple_read(
+        &mut self,
+        (filter, reads): (Option<Read<'m, '_>>, &[Read<'m, '_>]),
+        w: &mut W,
+    ) -> Tuple {
+        if let Some(filter) = filter {
+            let taken = self
+                .read_of(filter, w)
+                .and_then(|said| said.known_truth())
+                .map_err(Why::no_value);
+            match taken {
+                Ok(Some(true)) => {}
+                Ok(Some(false)) => return Tuple::Rejected,
+                Ok(None) => return Tuple::Unknown,
+                Err(failed) => {
+                    return Tuple::Taken(reads.iter().map(|_| Err(failed.clone())).collect());
+                }
+            }
+        }
+        let mut each = Vec::with_capacity(reads.len());
+        for read in reads {
+            match self.read_of(*read, w) {
+                Err(why) => each.push(Err(why.no_value())),
+                Ok(said) => match said.whole() {
+                    Some(value) => each.push(Ok(value.clone())),
+                    None => return Tuple::Unknown,
+                },
+            }
+        }
+        Tuple::Taken(each)
+    }
+
+    /// What `read` means of the tuple bound: a term's meaning, and a
+    /// conjunction left joined as `∧` joins it.
+    fn read_of(&mut self, read: Read<'m, '_>, w: &mut W) -> Meaning<'m, W> {
+        let all = |s: &mut Self, left: &[TermRef<'m>], w: &mut W| -> Meaning<'m, W> {
+            let ty = s.truth_ty()?;
+            let Some((first, rest)) = left.split_first() else {
+                return Ok(known_of(Value::Truth(true), ty));
+            };
+            let mut all = s.meant(*first, w);
+            for conjunct in rest {
+                all = s.joined(Logic::And, all, |s, w| s.meant(*conjunct, w), ty, w);
+            }
+            all
+        };
+        match read {
+            Read::Term(t) => self.meant(t, w),
+            Read::All(left) => all(self, left, w),
+            Read::Then(left, then) => {
+                let premise = all(self, left, w);
+                let ty = self.truth_ty()?;
+                self.joined(Logic::Implies, premise, |s, w| s.meant(then, w), ty, w)
+            }
+        }
+    }
+
+    /// Whether `value`, of the type `own`, is a known number of no value
+    /// of `ty`: a number's form is shared across numeric types, so its
+    /// term's type settles which arm it is at.
+    ///
+    /// # Errors
+    /// Two number arms of `own` share the numbers of `ty` differently.
+    fn numbers_never(&self, value: &Meant<'m, W>, own: TyId, ty: TyId) -> Result<bool, Why> {
+        if value
+            .whole()
+            .is_none_or(|value| !matches!(value, Value::Num(_)))
+        {
+            return Ok(false);
+        }
+        let never = self.model.signed().types().numbers_never(own, ty);
+        never.ok_or_else(|| Why::from(NoValue::Unread(own)))
+    }
+
+    /// `x ∈ S` of the term `t` (`∉` is lowered to `¬(x ∈ S)`).
+    pub(super) fn in_test(
+        &mut self,
+        t: TermRef<'m>,
+        elem: TermRef<'m>,
+        of: &MemberIn<Viewed<'m>>,
+        common: &Common,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let at = t.at();
+        let holds = match of {
+            MemberIn::Collection(held, _) => {
+                let value = self.meant(elem, w)?;
+                let held = self.meant(*held, w)?;
+                self.in_collection(value, held, common, at, w)?
+            }
+            MemberIn::Range(range) => {
+                let value = self.meant(elem, w)?;
+                let low = self.meant(range.low, w)?;
+                let high = self.meant(range.high, w)?;
+                let above = self.number_order(false, low, value.clone(), w)?;
+                let below = self.number_order(false, value, high, w)?;
+                truths::all(vec![above, below], w)
+            }
+            MemberIn::Type(ty, _) => {
+                let value = self.meant(elem, w)?;
+                let own = self.resolved(elem.ty());
+                if self.numbers_never(&value, own, *ty)? {
+                    w.truth_of(false)
+                } else if self.is_sum(own) {
+                    self.in_arms(&value, own, *ty, at, w)?.into_truth(w)?
+                } else if self.is_sum(*ty) {
+                    let sum = self.resolved(*ty);
+                    let arms = self.sum_arms(sum)?;
+                    let types = self.model.signed().types();
+                    let own = types.unrefined(own);
+                    match arms.iter().position(|arm| types.unrefined(*arm) == own) {
+                        Some(nth) => {
+                            let injected = self.sum_made(nth, sum, value, w)?;
+                            self.in_arms(&injected, sum, *ty, at, w)?.into_truth(w)?
+                        }
+                        None => w.truth_of(false),
+                    }
+                } else {
+                    self.of_type(&value, *ty, at, w)?
+                }
+            }
+        };
+        Meant::answer_truth(holds, t.ty(), w)
+    }
+
+    /// A choice by cases of the term `t`: the value of the first case
+    /// whose test takes the subjects, and no test need take them. Where
+    /// each test up to the first that holds is known, it is that case's
+    /// value, and no case holds where each is known not to. Where there
+    /// are no arms, the domain chooses, as in [`Self::first_holding`].
+    pub(super) fn matched(
+        &mut self,
+        t: TermRef<'m>,
+        subject_terms: &[TermRef<'m>],
+        arms: &[Arm<Viewed<'m>>],
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let ty = self.resolved(t.ty());
+        self.matched_with(
+            subject_terms,
+            arms,
+            ty,
+            |s, body, w| {
+                let value = s.meant(body, w)?;
+                s.fitted_to(value, ty, w)
+            },
+            w,
+        )
+    }
+
+    pub(super) fn matched_with(
+        &mut self,
+        subject_terms: &[TermRef<'m>],
+        arms: &[Arm<Viewed<'m>>],
+        ty: TyId,
+        mut eval_body: impl FnMut(&mut Self, TermRef<'m>, &mut W) -> Meaning<'m, W>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let mut subjects = Vec::with_capacity(subject_terms.len());
+        let mut evaluated = Vec::new();
+        for subject in subject_terms {
+            let meant = self.meant(*subject, w)?;
+            if w.tracks_value_cost() {
+                evaluated.push(self.value(meant.clone(), w)?);
+                subjects.push((*subject, meant.bound_in(w)));
+            } else {
+                subjects.push((*subject, meant));
+            }
+        }
+        let mut arms = arms.iter();
+        let next = |s: &mut Self, w: &mut W| {
+            let arm = arms.next()?;
+            Some(s.scoped([], |s| s.case_of_arm(&subjects, arm, &mut eval_body, w)))
+        };
+        let result = self.first_holding(ty, false, next, w)?;
+        if !w.tracks_value_cost() || evaluated.is_empty() {
+            return Ok(result);
+        }
+        let result_ty = result.ty;
+        match result.held {
+            Repr::Value(value) => Meant::answer(w.after(&evaluated, value), result_ty, w),
+            Repr::Made(value, made) => Ok(Meant {
+                held: Repr::Made(w.after(&evaluated, value), made),
+                ..result
+            }),
+            Repr::Listed(value, parts) => Ok(Meant {
+                held: Repr::Listed(w.after(&evaluated, value), parts),
+                ..result
+            }),
+            Repr::Truth(truth) => {
+                Meant::answer_truth(w.after_truth(&evaluated, truth), result_ty, w)
+            }
+            Repr::Known(_) => {
+                let value = self.value(result, w)?;
+                Meant::answer(w.after(&evaluated, value), result_ty, w)
+            }
+        }
+    }
+
+    /// One case of a `match`: the test that takes it, and its value.
+    fn case_of_arm(
+        &mut self,
+        subjects: &[(TermRef<'m>, Meant<'m, W>)],
+        arm: &Arm<Viewed<'m>>,
+        eval_body: &mut impl FnMut(&mut Self, TermRef<'m>, &mut W) -> Meaning<'m, W>,
+        w: &mut W,
+    ) -> Result<Case<'m, W>, Why> {
+        let truth_ty = self.truth_ty()?;
+        let mut test = Meant::known(Interim::from(Value::Truth(true)), truth_ty);
+        for ((subject, value), pat) in subjects.iter().zip(&arm.pats) {
+            let on = Against::of(*subject);
+            let value = value.clone();
+            test = self.joined(
+                Logic::And,
+                Ok(test),
+                |s, w| s.tried(|s, binds| s.takes(on, value, *pat, binds, w)),
+                truth_ty,
+                w,
+            )?;
+        }
+        if let Some(when) = arm.when {
+            test = self.joined(Logic::And, Ok(test), |s, w| s.meant(when, w), truth_ty, w)?;
+        }
+        self.case_of(test, |s, w| eval_body(s, arm.value, w), w)
+    }
+
+    /// A value read as a value of another type, the term `t`.
+    pub(super) fn coerce(
+        &mut self,
+        t: TermRef<'m>,
+        how: &Coercion,
+        of: TermRef<'m>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        // A text written out as a path is the text.
+        if how.spells_path() {
+            let written = self.meant(of, w)?;
+            return Ok(written.retyped(self.resolved(t.ty())));
+        }
+        let value = self.meant(of, w)?;
+        match how {
+            Coercion::Named(_) => self.name_read(t, (of, value), w),
+            Coercion::Same(_)
+            | Coercion::WrittenTextAsPath(_)
+            | Coercion::IntToRatio(_)
+            | Coercion::Provides(_)
+            | Coercion::Absent(_)
+            | Coercion::Wrap(_)
+            | Coercion::Arms(_)
+            | Coercion::Upcast(_)
+            | Coercion::Args(_)
+            | Coercion::Element(_)
+            | Coercion::Pair(_)
+            | Coercion::Tuple(_)
+            | Coercion::Variant(_) => self.coerced(how, value, (of.ty(), t.ty()), t.at(), w),
+        }
+    }
+
+    /// The name of a record's declared value read as that value: the value
+    /// it declares, or the one value of its type the name stands for.
+    fn name_read(
+        &mut self,
+        t: TermRef<'m>,
+        (of, named): (TermRef<'m>, Meant<'m, W>),
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let sym = match named.whole() {
+            Some(Value::Node(holder)) => Sym::of_holder(*holder),
+            _ => None,
+        };
+        let declared = match sym.map(|sym| (ValueId::of(sym), ConstId::of(sym))) {
+            Some((Some(value), _)) => Some(self.declared_value(value, t.ty(), t.at(), w)),
+            Some((None, Some(constant))) => Some(self.constant_value(constant, t.ty(), t.at(), w)),
+            Some((None, None)) | None => None,
+        };
+        if let Some(Ok(meant)) = declared {
+            return Ok(meant.retyped(self.resolved(t.ty())));
+        }
+        let read = self.func(CallingOf::Reflect, &[of.ty()], t.ty(), w)?;
+        let node = self.value(named, w)?;
+        let call = CallAt::new(Calling::new(CallingOf::Reflect, self.model), t.at());
+        Meant::answer(w.apply(&read, call, &[node]), t.ty(), w)
+    }
+
+    /// `value`, of the type `from`, read as `how` says at the type `to`.
+    fn coerced(
+        &mut self,
+        how: &Coercion,
+        value: Meant<'m, W>,
+        (from, to): (TyId, TyId),
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let (from, to) = (self.resolved(from), self.resolved(to));
+        if self.one_sort(from, to)? {
+            return Ok(value.retyped(to));
+        }
+        let ambiguous_num_sum = self.is_sum(to)
+            && matches!(value.whole(), Some(Value::Num(_)))
+            && self
+                .model
+                .signed()
+                .types()
+                .numbers_never(to, from)
+                .is_none();
+        if value.whole().is_some() && !how.changes_value() && !ambiguous_num_sum {
+            return Ok(value.retyped(to));
+        }
+        match how {
+            Coercion::Same(_) | Coercion::WrittenTextAsPath(_) => self.read_at(value, to),
+            Coercion::IntToRatio(_) => self.fitted_to(value, to, w),
+            Coercion::Provides(by) => {
+                let fold = match all_known([&value]).as_deref() {
+                    Some([known]) => {
+                        let provided = ProvidedValue {
+                            through: by.clone(),
+                            value: Box::new((*known).clone()),
+                        };
+                        Fold::Known(known_of(Value::Provided(provided), to))
+                    }
+                    _ => Fold::Unfolded,
+                };
+                fold.or_ask(|| self.provided_value(value, by, (from, to), w))
+            }
+            Coercion::Absent(_) => self.optional_made(None, to, w),
+            Coercion::Wrap(coercion::Wrapped(wrap, then)) => {
+                self.wrapped(wrap, then, value, (from, to), at, w)
+            }
+            Coercion::Arms(coercion::ByArm(each)) => {
+                self.coerced_by_arm(each, &value, (from, to), at, w)
+            }
+            Coercion::Upcast(_) | Coercion::Args(_) => {
+                // A record read as another is made of the fields it reads.
+                let mut fields = Vec::new();
+                for field in self.fields_of(to)? {
+                    let read = self.read_field(value.clone(), field, from, w)?;
+                    let field_ty = self.field_ty(field, to)?;
+                    fields.push((field, self.fitted_to(read, field_ty, w)?));
+                }
+                self.record_made(to, fields, w)
+            }
+            Coercion::Element(coercion::Element(how)) => {
+                self.coerced_elements(how, &value, (from, to), at, w)
+            }
+            Coercion::Pair(coercion::Pair(key, held)) => {
+                self.coerced_pairs((key, held), value, (from, to), at, w)
+            }
+            Coercion::Tuple(coercion::Tuple(steps)) => {
+                self.coerced_tuple(steps, &value, (from, to), at, w)
+            }
+            Coercion::Named(_) => Err(Why::Fault(CheckerFault::MalformedTerm)),
+            Coercion::Variant(_) => self.coerced_variant(value, (from, to), w),
+        }
+    }
+
+    /// `value` read through the wrap `wrap`, then as `then` says.
+    fn wrapped(
+        &mut self,
+        wrap: &Wrap,
+        then: &Coercion,
+        value: Meant<'m, W>,
+        (from, to): (TyId, TyId),
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        match wrap {
+            Wrap::Retype(_) => self.coerced(then, value, (from, to), at, w),
+            Wrap::Lift => {
+                let inner = self.shape(to)?.held().unwrap_or(to);
+                let value = self.coerced(then, value, (from, inner), at, w)?;
+                self.optional_made(Some(value), to, w)
+            }
+            Wrap::Present => {
+                let (source, target) = (self.shape(from)?.held(), self.shape(to)?.held());
+                let (Some(inner_from), Some(inner_to)) = (source, target) else {
+                    return self.coerced(then, value, (from, to), at, w);
+                };
+                let present = self.optional_is(value.clone(), from, w)?;
+                let some = self.case_of(
+                    present,
+                    |s, w| {
+                        let held = s.optional_part(value, from, w)?;
+                        let held = s.coerced(then, held, (inner_from, inner_to), at, w)?;
+                        s.optional_made(Some(held), to, w)
+                    },
+                    w,
+                )?;
+                let always = Meant::known(Interim::from(Value::Truth(true)), self.truth_ty()?);
+                let none = self.case_of(always, |s, w| s.optional_made(None, to, w), w)?;
+                let mut cases = [some, none].into_iter();
+                self.first_holding(to, true, |_, _| cases.next().map(Ok), w)
+            }
+            Wrap::Inject(arm) => {
+                let raw_arm = *arm;
+                let arm = self.resolved(raw_arm);
+                let value = self.coerced(then, value, (from, arm), at, w)?;
+                let shape = self.shape(to)?;
+                let Some(arms) = shape.arms().map(<[TyId]>::to_vec) else {
+                    return Ok(value);
+                };
+                let unrefined = self.model.signed().types().unrefined(arm);
+                let raw_unrefined = self.model.signed().types().unrefined(raw_arm);
+                let nth = arms.iter().position(|&one| {
+                    let resolved_one = self.resolved(one);
+                    let types = self.model.signed().types();
+                    one == raw_arm
+                        || one == arm
+                        || resolved_one == arm
+                        || types.unrefined(one) == unrefined
+                        || types.unrefined(one) == raw_unrefined
+                        || types.unrefined(resolved_one) == unrefined
+                });
+                let nth = nth.ok_or(Why::Fault(CheckerFault::UnexpectedForm))?;
+                self.sum_made(nth, to, value, w)
+            }
+        }
+    }
+
+    /// A value of the sum `from`, read by each arm as `each` says, at `to`.
+    fn coerced_by_arm(
+        &mut self,
+        each: &[(TyId, Coercion)],
+        value: &Meant<'m, W>,
+        (from, to): (TyId, TyId),
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let arms = self.sum_arms(from)?;
+        let covers = (0..arms.len()).all(|nth| {
+            let at_nth = arms.get(nth);
+            each.iter().any(|(arm, _)| Some(arm) == at_nth)
+        });
+        let mut cases = Vec::with_capacity(each.len());
+        for (arm, how) in each {
+            let Some(nth) = arms.iter().position(|one| one == arm) else {
+                continue;
+            };
+            let is = self.sum_is(value.clone(), from, nth, w)?;
+            let case = self.case_of(
+                is,
+                |s, w| {
+                    let there = s.sum_part(value.clone(), from, nth, w)?;
+                    s.coerced(how, there, (*arm, to), at, w)
+                },
+                w,
+            )?;
+            cases.push(case);
+        }
+        let mut cases = cases.into_iter();
+        self.first_holding(to, covers, |_, _| cases.next().map(Ok), w)
+    }
+
+    /// Each element of the collection `value` read as `how` says.
+    fn coerced_elements(
+        &mut self,
+        how: &Coercion,
+        value: &Meant<'m, W>,
+        (from, to): (TyId, TyId),
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let (from_el, to_el) = (self.element_of(from)?, self.element_of(to)?);
+        let mut fold = Fold::Unfolded;
+        let known = value.known_members().zip(value.whole());
+        if let Some((items, whole)) = known {
+            let mut each = Vec::with_capacity(items.len());
+            let mut all_read = true;
+            for item in items {
+                let item = Meant::known(Interim::from(item.clone()), self.resolved(from_el));
+                let read = self.coerced(how, item, (from_el, to_el), at, w)?;
+                let Some(read) = read.whole() else {
+                    all_read = false;
+                    break;
+                };
+                each.push(read.clone());
+            }
+            if all_read && let Some(made) = whole.with_members(each) {
+                fold = Fold::Known(known_of(made, to));
+            }
+        }
+        fold.or_ask(|| {
+            let over = self.over_whole(value, w)?;
+            let scope = self.plain_scope(at);
+            let sort = self.sort_of(to, w)?;
+            let mut each = |w: &mut W, member: &W::Value| -> (Option<W::Truth>, W::Value) {
+                self.in_member(&scope, &[], w, |s, w| {
+                    let read = Meant::answer(member.clone(), s.resolved(from_el), w)
+                        .and_then(|member| s.coerced(how, member, (from_el, to_el), at, w));
+                    (None, s.value_or_failed(read, to_el, w))
+                })
+                .unwrap_or_else(|why| (None, self.value_or_failed(Err(why), to_el, w)))
+            };
+            let image = w.image(over, &mut each, &sort);
+            Meant::answer(image, to, w)
+        })
+    }
+
+    /// Each element of the tuple `value` read as `steps` says.
+    fn coerced_tuple(
+        &mut self,
+        steps: &[Coercion],
+        value: &Meant<'m, W>,
+        (from, to): (TyId, TyId),
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let Some(from_elems) = self.shape(from)?.tuple_elems().map(<[TyId]>::to_vec) else {
+            return Err(Why::Fault(CheckerFault::UnexpectedForm));
+        };
+        let Some(to_elems) = self.shape(to)?.tuple_elems().map(<[TyId]>::to_vec) else {
+            return Err(Why::Fault(CheckerFault::UnexpectedForm));
+        };
+        if from_elems.len() != to_elems.len() || from_elems.len() != steps.len() {
+            return Err(Why::Fault(CheckerFault::MalformedTerm));
+        }
+        let mut parts = Vec::with_capacity(steps.len());
+        for (idx, ((step, from_ty), to_ty)) in
+            steps.iter().zip(from_elems).zip(to_elems).enumerate()
+        {
+            let read = self.read_tuple_index(value.clone(), idx, from, w)?;
+            parts.push(self.coerced(step, read, (from_ty, to_ty), at, w)?);
+        }
+        self.tuple_made(to, parts, w)
+    }
+
+    /// The keys of the map `value` read as `key` says and each value of it
+    /// read as `held` says: a map made of the same keys, each holding its
+    /// value so read.
+    fn coerced_pairs(
+        &mut self,
+        (key, held): (&Coercion, &Coercion),
+        value: Meant<'m, W>,
+        (from, to): (TyId, TyId),
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let (source, target) = (self.shape(from)?, self.shape(to)?);
+        let (Shape::Map(from_key, from_held), Shape::Map(to_key, to_held)) = (&*source, &*target)
+        else {
+            return Err(Why::Fault(CheckerFault::UnexpectedForm));
+        };
+        let mut fold = Fold::Unfolded;
+        if let Some(known) = value.whole() {
+            let Value::Map(pairs) = known else {
+                return Err(Why::Fault(CheckerFault::UnexpectedForm));
+            };
+            let mut each = Vec::with_capacity(pairs.len());
+            let mut whole = true;
+            for (k, v) in pairs {
+                let k = Meant::known(Interim::from(k.clone()), self.resolved(*from_key));
+                let k = self.coerced(key, k, (*from_key, *to_key), at, w)?;
+                let v = Meant::known(Interim::from(v.clone()), self.resolved(*from_held));
+                let v = self.coerced(held, v, (*from_held, *to_held), at, w)?;
+                let (Some(k), Some(v)) = (k.whole(), v.whole()) else {
+                    whole = false;
+                    break;
+                };
+                each.push((k.clone(), v.clone()));
+            }
+            if whole {
+                fold = Fold::Known(known_of(Value::Map(each.into_iter().collect()), to));
+            }
+        }
+        fold.or_ask(|| {
+            let sort = self.sort_of(to, w)?;
+            let made = w.choose(&sort, Vec::new(), false);
+            // A map whose keys are read another way is a map of its own.
+            if !self.one_sort(*from_key, *to_key)? {
+                return Meant::answer(made, to, w);
+            }
+            let whole = self.value(value, w)?;
+            let (keys, key_sort) = self.map_keys(whole.clone(), *from_key, w)?;
+            let (made_keys, _) = self.map_keys(made.clone(), *from_key, w)?;
+            let same_keys = w.equal(made_keys, keys.clone(), &key_sort);
+            let over = w.over_collection(keys, &key_sort);
+            let scope = self.plain_scope(at);
+            let mut each = |w: &mut W, members: &[W::Value]| -> W::Truth {
+                self.in_member_truth(&scope, members, w, |s, w| {
+                    s.coerced_pair_at(
+                        held,
+                        (&whole, &made),
+                        (members, (*from_held, *to_held)),
+                        at,
+                        w,
+                    )
+                })
+            };
+            let each = w.every(over, 1, &mut each);
+            let holds = truths::both(same_keys, &each, w);
+            let given = Given::new(GivenOf::Built, None, self.model);
+            self.assume(Ok(holds), given, w);
+            Meant::answer(made, to, w)
+        })
+    }
+
+    /// That the map `made` holds at the key `members` is the value the map
+    /// `whole` holds at it, read as `held` says.
+    fn coerced_pair_at(
+        &mut self,
+        held: &Coercion,
+        (whole, made): (&W::Value, &W::Value),
+        (members, (from_held, to_held)): (&[W::Value], (TyId, TyId)),
+        at: NodeRef,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let key = members
+            .first()
+            .ok_or(Why::Fault(CheckerFault::MalformedTerm))?;
+        let was = self.map_get(whole.clone(), key.clone(), from_held, w)?;
+        let was = Meant::answer(was, self.resolved(from_held), w)?;
+        let read = self.coerced(held, was, (from_held, to_held), at, w)?;
+        let now = self.map_get(made.clone(), key.clone(), to_held, w)?;
+        let now = Meant::answer(now, self.resolved(to_held), w)?;
+        self.equal(read, now, at, w)
+    }
+
+    /// The keys of the map `map`, whose keys are of the type `key`, as a
+    /// set, with its sort.
+    pub(super) fn map_keys(
+        &mut self,
+        map: W::Value,
+        key: TyId,
+        w: &mut W,
+    ) -> Result<(W::Value, W::Sort), Why> {
+        let element = self.sort_of(key, w)?;
+        let sort = w.set_sort(&element);
+        let keys = w.keys(map, &sort);
+        Ok((unread(keys, key)?, sort))
+    }
+
+    /// The value the map `map` holds at the key `key`, of the type `held`.
+    pub(super) fn map_get(
+        &mut self,
+        map: W::Value,
+        key: W::Value,
+        held: TyId,
+        w: &mut W,
+    ) -> Result<W::Value, Why> {
+        self.held_by(held, |w, sort| w.lookup(map, key, sort), w)
+    }
+
+    /// A value of an enum, read as the node of the variant it is.
+    fn coerced_variant(
+        &mut self,
+        value: Meant<'m, W>,
+        (from, to): (TyId, TyId),
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        self.folded(
+            [value],
+            to,
+            |[value]| {
+                let Value::Variant(fields) = value else {
+                    return Err(NoValue::Unread(from));
+                };
+                Ok(Value::Node(Holder::Decl(fields.of().symbol())))
+            },
+            |s, [value], w| {
+                let mut variants = s.variants_of(from)?.into_iter();
+                let next = |s: &mut Self, w: &mut W| {
+                    let variant = variants.next()?;
+                    Some(
+                        s.is_variant(value.clone(), variant, from, w)
+                            .and_then(|is| {
+                                s.case_of(
+                                    is,
+                                    |s, w| {
+                                        let sort = s.sort_of(to, w)?;
+                                        let node = w.opaque(
+                                            &sort,
+                                            Token::new(EvalValue::Node(Holder::Decl(
+                                                variant.symbol(),
+                                            ))),
+                                        );
+                                        Meant::answer(node, to, w)
+                                    },
+                                    w,
+                                )
+                            }),
+                    )
+                };
+                let chosen = s.first_holding(to, true, next, w)?;
+                s.value(chosen, w)
+            },
+            w,
+        )
+    }
+
+    /// `meant`, read as a value of `to`: an int where a ratio is asked is
+    /// the ratio, and any other is as it is.
+    pub(super) fn fitted_to(&mut self, meant: Meant<'m, W>, to: TyId, w: &mut W) -> Meaning<'m, W> {
+        let (from, to) = (self.resolved(meant.ty), self.resolved(to));
+        let (source, target) = (self.shape(from)?, self.shape(to)?);
+        if !(matches!(&*source, Shape::Int) && matches!(&*target, Shape::Ratio))
+            || meant.known_part().is_some()
+        {
+            return Ok(meant.retyped(to));
+        }
+        let (int, ratio) = (self.sort_of(from, w)?, self.sort_of(to, w)?);
+        let value = self.value(meant, w)?;
+        Meant::answer(w.inject(value, &int, &ratio), to, w)
+    }
+
+    /// `meant` read as a value of `ty` where `ty` is of its own type's
+    /// sort, and kept at its own type otherwise.
+    pub(super) fn read_at(&mut self, meant: Meant<'m, W>, ty: TyId) -> Meaning<'m, W> {
+        let ty = self.resolved(ty);
+        if self.one_sort(meant.ty, ty)? {
+            Ok(meant.retyped(ty))
+        } else {
+            Ok(meant)
+        }
+    }
+
+    /// Whether values of the types `a` and `b` are of one sort: of one
+    /// shape, and of one family and arguments where it is data.
+    fn one_sort(&mut self, a: TyId, b: TyId) -> Result<bool, Why> {
+        let (a, b) = (self.resolved(a), self.resolved(b));
+        if a == b {
+            return Ok(true);
+        }
+        let (left, right) = (self.shape(a)?, self.shape(b)?);
+        Ok(match &*left {
+            Shape::Truth => matches!(&*right, Shape::Truth),
+            Shape::Int => matches!(&*right, Shape::Int),
+            Shape::Ratio => matches!(&*right, Shape::Ratio),
+            Shape::Text => matches!(&*right, Shape::Text),
+            Shape::List(x) => match &*right {
+                Shape::List(y) => self.one_sort(*x, *y)?,
+                Shape::Truth
+                | Shape::Int
+                | Shape::Ratio
+                | Shape::Text
+                | Shape::Set(_)
+                | Shape::Map(..)
+                | Shape::Finite(_)
+                | Shape::Opaque(_)
+                | Shape::Data { .. } => false,
+            },
+            Shape::Set(x) => match &*right {
+                Shape::Set(y) => self.one_sort(*x, *y)?,
+                Shape::Truth
+                | Shape::Int
+                | Shape::Ratio
+                | Shape::Text
+                | Shape::List(_)
+                | Shape::Map(..)
+                | Shape::Finite(_)
+                | Shape::Opaque(_)
+                | Shape::Data { .. } => false,
+            },
+            Shape::Map(k1, v1) => match &*right {
+                Shape::Map(k2, v2) => self.one_sort(*k1, *k2)? && self.one_sort(*v1, *v2)?,
+                Shape::Truth
+                | Shape::Int
+                | Shape::Ratio
+                | Shape::Text
+                | Shape::List(_)
+                | Shape::Set(_)
+                | Shape::Finite(_)
+                | Shape::Opaque(_)
+                | Shape::Data { .. } => false,
+            },
+            Shape::Finite(x) => match &*right {
+                Shape::Finite(y) => x == y,
+                Shape::Truth
+                | Shape::Int
+                | Shape::Ratio
+                | Shape::Text
+                | Shape::List(_)
+                | Shape::Set(_)
+                | Shape::Map(..)
+                | Shape::Opaque(_)
+                | Shape::Data { .. } => false,
+            },
+            Shape::Opaque(x) => match &*right {
+                Shape::Opaque(y) => x.same_sort(y),
+                Shape::Truth
+                | Shape::Int
+                | Shape::Ratio
+                | Shape::Text
+                | Shape::List(_)
+                | Shape::Set(_)
+                | Shape::Map(..)
+                | Shape::Finite(_)
+                | Shape::Data { .. } => false,
+            },
+            Shape::Data {
+                of: f1, args: a1, ..
+            } => match &*right {
+                Shape::Data {
+                    of: f2, args: a2, ..
+                } => f1 == f2 && self.same_data_args(a1.as_deref(), a2.as_deref())?,
+                Shape::Truth
+                | Shape::Int
+                | Shape::Ratio
+                | Shape::Text
+                | Shape::List(_)
+                | Shape::Set(_)
+                | Shape::Map(..)
+                | Shape::Finite(_)
+                | Shape::Opaque(_) => false,
+            },
+        })
+    }
+
+    /// Whether two data shapes' type-argument lists are of one sort pairwise.
+    fn same_data_args(&mut self, a1: Option<&[TyId]>, a2: Option<&[TyId]>) -> Result<bool, Why> {
+        match (a1, a2) {
+            (None, None) => Ok(true),
+            (Some(x), Some(y)) if x.len() == y.len() => {
+                let mut same = true;
+                for (one, other) in x.iter().zip(y) {
+                    same &= self.one_sort(*one, *other)?;
+                }
+                Ok(same)
+            }
+            (Some(_) | None, Some(_)) | (Some(_), None) => Ok(false),
+        }
+    }
+
+    /// The negation of a truth `value`, preserving a known boolean across domains.
+    fn negate_truth(value: Meant<'m, W>, truth_ty: TyId, w: &mut W) -> Meaning<'m, W> {
+        if let Some(known) = value.known_truth()? {
+            return Ok(known_of(Value::Truth(!known), truth_ty));
+        }
+        let truth = value.into_truth(w)?;
+        Meant::answer_truth(w.not(truth), truth_ty, w)
+    }
+
+    /// That the pattern `pat` takes `value`, of `on`'s type, with what it
+    /// binds put in `binds`.
+    pub(super) fn takes(
+        &mut self,
+        on: Against,
+        value: Meant<'m, W>,
+        pat: PatRef<'m>,
+        binds: &mut Binds<LocalRef<'m>, LocalBound<'m, W>>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let truth_ty = self.truth_ty()?;
+        match pat.form() {
+            Pat::Wild => Ok(known_of(Value::Truth(true), truth_ty)),
+            Pat::Bind(local) => {
+                let ty = local.ty();
+                let bound = self.narrowed(value, (on.ty, ty), w)?;
+                binds.bind(local, LocalBound::Value(bound));
+                Ok(known_of(Value::Truth(true), truth_ty))
+            }
+            Pat::Test(test, _) => self.takes_test(on, value, &test, pat, binds, w),
+            Pat::Any(pats) => {
+                let mut any = known_of(Value::Truth(false), truth_ty);
+                for one in &pats {
+                    any = self.joined(
+                        Logic::Or,
+                        Ok(any),
+                        |s, w| s.takes(on, value.clone(), *one, binds, w),
+                        truth_ty,
+                        w,
+                    )?;
+                }
+                Ok(any)
+            }
+            Pat::Error(why) => Err(Why::Error(why)),
+        }
+    }
+
+    /// That the test `test` of the pattern `pat` takes `value`.
+    fn takes_test(
+        &mut self,
+        on: Against,
+        value: Meant<'m, W>,
+        test: &Test<Viewed<'m>>,
+        pat: PatRef<'m>,
+        binds: &mut Binds<LocalRef<'m>, LocalBound<'m, W>>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let truth_ty = self.truth_ty()?;
+        let subject = value.clone().retyped(self.resolved(on.ty));
+        if let Some(held) = self.shape(on.ty)?.held() {
+            let unwrap = match test {
+                Test::Written(Written::None) => false,
+                Test::InType(bound, ty) => {
+                    let target = self.shape(*ty)?;
+                    if matches!(&*target, Shape::Opaque(OpaqueOf::None)) {
+                        let present = self.optional_is(subject, on.ty, w)?;
+                        let absent = Self::negate_truth(present, truth_ty, w)?;
+                        return self.bind_if_matched(absent, value, on.ty, *bound, binds, w);
+                    }
+                    if let Some(to_held) = target.held() {
+                        return self.takes_in_type_optional(
+                            on,
+                            value,
+                            (held, to_held),
+                            *bound,
+                            binds,
+                            w,
+                        );
+                    }
+                    true
+                }
+                Test::Value(term) => self.shape(term.ty())?.held().is_none(),
+                Test::Written(_)
+                | Test::Arm(..)
+                | Test::Number(..)
+                | Test::List(..)
+                | Test::Tuple(..) => true,
+            };
+            if unwrap {
+                let is = self.optional_is(value.clone(), on.ty, w)?;
+                let inner = Against { ty: held, ..on };
+                return self.joined(
+                    Logic::And,
+                    Ok(is),
+                    |s, w| {
+                        let there = s.optional_part(value, on.ty, w)?;
+                        s.takes_test(inner, there, test, pat, binds, w)
+                    },
+                    truth_ty,
+                    w,
+                );
+            }
+        }
+        match test {
+            Test::Value(term) => {
+                let named = self.meant(*term, w)?;
+                self.equal_meaning(subject, named, on.at, w)
+            }
+            Test::Written(written) => self.takes_lit(on, subject, written, w),
+            Test::Arm(of, fields) => match of {
+                Constructed::Record(record) => match self.shape(on.ty)?.arms() {
+                    // A record of an arm of a sum is taken where the value is at that arm.
+                    Some(arms) => {
+                        let arms = arms.to_vec();
+                        let types = self.model.signed().types();
+                        let symbols = self.model.signed().names().symbols();
+                        let nth = (arms.iter()).position(|arm| {
+                            types
+                                .ty(*arm)
+                                .arm_takes(ArmPattern::Record(*record), symbols)
+                        });
+                        self.takes_arm(on, value, (&arms, nth), pat, binds, w)
+                    }
+                    None => self.takes_fields(on, value, fields, binds, w),
+                },
+                Constructed::Variant(variant) => {
+                    self.takes_variant(on, value, (*variant, fields), pat, binds, w)
+                }
+            },
+            Test::Number(low, high) => self.takes_number(on, subject, low, high.as_ref(), w),
+            Test::InType(bound, ty) => {
+                let own = self.resolved(on.ty);
+                if self.numbers_never(&value, own, *ty)? {
+                    return Ok(known_of(Value::Truth(false), truth_ty));
+                }
+                let matched = if self.shape(on.ty)?.arms().is_some() {
+                    self.in_arms(&value, on.ty, *ty, on.at, w)?
+                } else {
+                    self.of_type_meaning(&value, *ty, on.at, w)?
+                };
+                self.bind_if_matched(matched, value, on.ty, *bound, binds, w)
+            }
+            Test::List(items, rest) => self.takes_list(on, &value, items, *rest, binds, w),
+            Test::Tuple(items) => self.takes_tuple(on, &value, items, pat, binds, w),
+        }
+    }
+
+    /// Binds `bound` to `value` narrowed from `from` only where `matched` is not known false.
+    fn bind_if_matched(
+        &mut self,
+        matched: Meant<'m, W>,
+        value: Meant<'m, W>,
+        from: TyId,
+        bound: Option<LocalRef<'m>>,
+        binds: &mut Binds<LocalRef<'m>, LocalBound<'m, W>>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let Some(local) = bound else {
+            return Ok(matched);
+        };
+        let truth_ty = self.truth_ty()?;
+        self.joined(
+            Logic::And,
+            Ok(matched),
+            |s, w| {
+                let narrowed = s.narrowed(value, (from, local.ty()), w)?;
+                binds.bind(local, LocalBound::Value(narrowed));
+                Ok(known_of(Value::Truth(true), truth_ty))
+            },
+            truth_ty,
+            w,
+        )
+    }
+
+    /// Tests an optional subject against an optional target type (`@x ∈ T?`) and binds if matched.
+    fn takes_in_type_optional(
+        &mut self,
+        on: Against,
+        value: Meant<'m, W>,
+        (from_held, to_held): (TyId, TyId),
+        bound: Option<LocalRef<'m>>,
+        binds: &mut Binds<LocalRef<'m>, LocalBound<'m, W>>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let truth_ty = self.truth_ty()?;
+        let present = self.optional_is(value.clone(), on.ty, w)?;
+        let absent = Self::negate_truth(present, truth_ty, w)?;
+        let holds = self.joined(
+            Logic::Or,
+            Ok(absent),
+            |s, w| {
+                let there = s.optional_part(value.clone(), on.ty, w)?;
+                if s.shape(from_held)?.arms().is_some() {
+                    s.in_arms(&there, from_held, to_held, on.at, w)
+                } else {
+                    s.of_type_meaning(&there, to_held, on.at, w)
+                }
+            },
+            truth_ty,
+            w,
+        )?;
+        self.bind_if_matched(holds, value, on.ty, bound, binds, w)
+    }
+
+    /// That the written value `written` is `subject`.
+    fn takes_lit(
+        &mut self,
+        on: Against,
+        subject: Meant<'m, W>,
+        written: &Written<Viewed<'m>>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let ty = self.resolved(on.ty);
+        let truth_ty = self.truth_ty()?;
+        let written = match written {
+            Written::Truth(holds) => Meant::known(Interim::from(Value::Truth(*holds)), ty),
+            Written::Text(text) => Meant::known(Interim::from(Value::text(text.clone())), ty),
+            Written::Number(number) => self.pattern_number(false, number.value, number.unit, ty)?,
+            // A value of no optional is never `none`.
+            Written::None => {
+                let shape = self.shape(ty)?;
+                if shape.held().is_some() {
+                    let present = self.optional_is(subject, ty, w)?;
+                    return Self::negate_truth(present, truth_ty, w);
+                }
+                let is_none = matches!(&*shape, Shape::Opaque(OpaqueOf::None));
+                return Ok(known_of(Value::Truth(is_none), truth_ty));
+            }
+            Written::Template(_)
+            | Written::Name(_)
+            | Written::Member(_)
+            | Written::Type(_)
+            | Written::Check(_)
+            | Written::EmptyMap => {
+                return Err(Why::Fault(CheckerFault::MalformedTerm));
+            }
+        };
+        self.equal_meaning(subject, written, on.at, w)
+    }
+
+    /// The number a pattern writes, of the type `ty` of its subject.
+    fn pattern_number(
+        &mut self,
+        negative: bool,
+        value: Decimal,
+        unit: Option<UnitId>,
+        ty: TyId,
+    ) -> Meaning<'m, W> {
+        let out_of_range = Why::Fault(CheckerFault::MalformedTerm);
+        let n = Rational::try_from(value).map_err(|_| out_of_range.clone())?;
+        let n = if negative {
+            n.checked_neg().map_err(|_| out_of_range.clone())?
+        } else {
+            n
+        };
+        let n = match unit {
+            None => n,
+            Some(unit) => match self.model.signed().shapes().unit_scale(unit) {
+                Some(Ok(scale)) => n.checked_mul(scale).map_err(|_| out_of_range)?,
+                Some(Err(why)) => return Err(Why::Error(why.clone())),
+                None => return Err(Why::Fault(CheckerFault::MalformedTerm)),
+            },
+        };
+        Ok(Meant::known(
+            Interim::from(Value::Num(n)),
+            self.resolved(ty),
+        ))
+    }
+
+    /// That the number test `(low, high)` takes `subject`.
+    fn takes_number(
+        &mut self,
+        on: Against,
+        subject: Meant<'m, W>,
+        low: &PatNum,
+        high: Option<&PatNum>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let num =
+            |s: &mut Self, num: &PatNum| s.pattern_number(num.negative, num.value, num.unit, on.ty);
+        let low = num(self, low)?;
+        let Some(high) = high else {
+            return self.equal_meaning(subject, low, on.at, w);
+        };
+        let high = num(self, high)?;
+        let truth_ty = self.truth_ty()?;
+        let above = self.number_order_meaning(false, low, subject.clone(), w);
+        self.joined(
+            Logic::And,
+            above,
+            |s, w| s.number_order_meaning(false, subject, high, w),
+            truth_ty,
+            w,
+        )
+    }
+
+    /// That each field's pattern of `fields` takes what `subject`, the
+    /// value `on` says, carries in that field.
+    fn takes_fields(
+        &mut self,
+        on: Against,
+        subject: Meant<'m, W>,
+        fields: &[(FieldId, PatRef<'m>)],
+        binds: &mut Binds<LocalRef<'m>, LocalBound<'m, W>>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let truth_ty = self.truth_ty()?;
+        let mut all = known_of(Value::Truth(true), truth_ty);
+        let subject = subject.retyped(self.resolved(on.ty));
+        for (field, field_pat) in fields {
+            all = self.joined(
+                Logic::And,
+                Ok(all),
+                |s, w| {
+                    let ty = s.field_ty(*field, on.ty)?;
+                    let read = s.read_field(subject.clone(), *field, on.ty, w)?;
+                    let inner = Against { ty, ..on };
+                    s.takes(inner, read, *field_pat, binds, w)
+                },
+                truth_ty,
+                w,
+            )?;
+        }
+        Ok(all)
+    }
+
+    /// That the variant pattern `(variant, fields)` takes `subject`.
+    fn takes_variant(
+        &mut self,
+        on: Against,
+        subject: Meant<'m, W>,
+        (variant, fields): (VariantId, &[(FieldId, PatRef<'m>)]),
+        pat: PatRef<'m>,
+        binds: &mut Binds<LocalRef<'m>, LocalBound<'m, W>>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let truth_ty = self.truth_ty()?;
+        let shape = self.shape(on.ty)?;
+        // A variant of an arm of a sum is taken where the value is at that arm.
+        if let Some(arms) = shape.arms() {
+            let types = self.model.signed().types();
+            let symbols = self.model.signed().names().symbols();
+            // The arm that holds the variant: its enum's, or the arm that is it.
+            let nth = (arms.iter()).position(|arm| {
+                types
+                    .ty(*arm)
+                    .arm_takes(ArmPattern::Variant(variant), symbols)
+            });
+            return self.takes_arm(on, subject, (arms, nth), pat, binds, w);
+        }
+        // An op's own variant is taken where it is that variant, by what it carries.
+        if let Shape::Data {
+            of: FamilyOf::Variant(own),
+            ..
+        } = &*shape
+        {
+            if *own != variant {
+                return Ok(known_of(Value::Truth(false), truth_ty));
+            }
+            return self.takes_fields(on, subject, fields, binds, w);
+        }
+        let is = self.is_variant(subject.clone(), variant, on.ty, w)?;
+        // The fields of a variant are taken of what the value carries.
+        self.joined(
+            Logic::And,
+            Ok(is),
+            |s, w| {
+                let mut all = known_of(Value::Truth(true), truth_ty);
+                for (field, field_pat) in fields {
+                    if matches!(field_pat.form(), Pat::Wild) {
+                        continue;
+                    }
+                    all = s.joined(
+                        Logic::And,
+                        Ok(all),
+                        |s, w| {
+                            let carried = (variant, *field);
+                            let carried =
+                                s.read_variant_field(subject.clone(), on.ty, carried, w)?;
+                            let inner = Against {
+                                ty: carried.ty,
+                                ..on
+                            };
+                            s.takes(inner, carried, *field_pat, binds, w)
+                        },
+                        truth_ty,
+                        w,
+                    )?;
+                }
+                Ok(all)
+            },
+            truth_ty,
+            w,
+        )
+    }
+
+    /// Whether the variant or record pattern `pat` takes `subject`, a value
+    /// of the sum `on`: at the arm `nth` that holds the variant's enum or is
+    /// the record, the pattern takes the value there.
+    fn takes_arm(
+        &mut self,
+        on: Against,
+        subject: Meant<'m, W>,
+        (arms, nth): (&[TyId], Option<usize>),
+        pat: PatRef<'m>,
+        binds: &mut Binds<LocalRef<'m>, LocalBound<'m, W>>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let truth_ty = self.truth_ty()?;
+        // No arm holds what the pattern tests, so no value of the sum is it.
+        let Some(nth) = nth else {
+            return Ok(known_of(Value::Truth(false), truth_ty));
+        };
+        let is = self.sum_is(subject.clone(), on.ty, nth, w)?;
+        let inner = Against {
+            ty: arms
+                .get(nth)
+                .copied()
+                .ok_or(Why::Fault(CheckerFault::MalformedTerm))?,
+            ..on
+        };
+        self.joined(
+            Logic::And,
+            Ok(is),
+            |s, w| {
+                let there = s.sum_part(subject, on.ty, nth, w)?;
+                s.takes(inner, there, pat, binds, w)
+            },
+            truth_ty,
+            w,
+        )
+    }
+
+    /// Whether the tuple pattern `items` takes `subject`: each element at its
+    /// index is taken by the corresponding sub-pattern.
+    fn takes_tuple(
+        &mut self,
+        on: Against,
+        subject: &Meant<'m, W>,
+        items: &[PatRef<'m>],
+        pat: PatRef<'m>,
+        binds: &mut Binds<LocalRef<'m>, LocalBound<'m, W>>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let truth_ty = self.truth_ty()?;
+        let shape = self.shape(on.ty)?;
+        if let Some(arms) = shape.arms().map(<[TyId]>::to_vec) {
+            let types = self.model.signed().types();
+            let symbols = self.model.signed().names().symbols();
+            let tuple = ArmPattern::Tuple(items.len());
+            let matching: Vec<usize> = (arms.iter().enumerate())
+                .filter_map(|(nth, arm)| types.ty(*arm).arm_takes(tuple, symbols).then_some(nth))
+                .collect();
+            let mut any = known_of(Value::Truth(false), truth_ty);
+            for nth in matching {
+                let is = self.sum_is(subject.clone(), on.ty, nth, w)?;
+                let inner = Against {
+                    ty: arms[nth],
+                    ..on
+                };
+                any = self.joined(
+                    Logic::Or,
+                    Ok(any),
+                    |s, w| {
+                        s.joined(
+                            Logic::And,
+                            Ok(is),
+                            |s, w| {
+                                let there = s.sum_part(subject.clone(), on.ty, nth, w)?;
+                                s.takes(inner, there, pat, binds, w)
+                            },
+                            truth_ty,
+                            w,
+                        )
+                    },
+                    truth_ty,
+                    w,
+                )?;
+            }
+            return Ok(any);
+        }
+        let Some(elems) = shape.tuple_elems().map(<[TyId]>::to_vec) else {
+            return Ok(known_of(Value::Truth(false), truth_ty));
+        };
+        if elems.len() != items.len() {
+            return Ok(known_of(Value::Truth(false), truth_ty));
+        }
+        let subject = subject.clone().retyped(self.resolved(on.ty));
+        let mut all = known_of(Value::Truth(true), truth_ty);
+        for (idx, (elem_ty, item_pat)) in elems.into_iter().zip(items).enumerate() {
+            if matches!(item_pat.form(), Pat::Wild) {
+                continue;
+            }
+            all = self.joined(
+                Logic::And,
+                Ok(all),
+                |s, w| {
+                    let read = s.read_tuple_index(subject.clone(), idx, on.ty, w)?;
+                    let inner = Against { ty: elem_ty, ..on };
+                    s.takes(inner, read, *item_pat, binds, w)
+                },
+                truth_ty,
+                w,
+            )?;
+        }
+        Ok(all)
+    }
+
+    /// Whether the list pattern `(items, rest)` takes `subject`: it is as
+    /// long as the items, or longer where a rest is taken, its element at
+    /// each place is taken by the item there, and the rest is the list
+    /// after them.
+    fn takes_list(
+        &mut self,
+        on: Against,
+        subject: &Meant<'m, W>,
+        items: &[PatRef<'m>],
+        rest: Option<PatRef<'m>>,
+        binds: &mut Binds<LocalRef<'m>, LocalBound<'m, W>>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let truth_ty = self.truth_ty()?;
+        let element = self.element_of(on.ty)?;
+        let (element_ty, list_ty) = (self.resolved(element), self.resolved(on.ty));
+        let number = |w: &mut W, n: usize| {
+            let int = w.int_sort();
+            w.number(Rational::from(i128::try_from(n).unwrap_or(i128::MAX)), &int)
+        };
+        let fits = if let Some(parts) = subject.listed() {
+            let matches = match rest {
+                None => parts.len() == items.len(),
+                Some(_) => parts.len() >= items.len(),
+            };
+            known_of(Value::Truth(matches), truth_ty)
+        } else {
+            self.folded_truth(
+                [subject.clone()],
+                truth_ty,
+                |[list]| {
+                    let Value::List(all) = list else {
+                        return Err(NoValue::Unread(on.ty));
+                    };
+                    Ok(match rest {
+                        None => all.len() == items.len(),
+                        Some(_) => all.len() >= items.len(),
+                    })
+                },
+                |s, [subject], w| {
+                    let int = w.int_sort();
+                    let list = s.value(subject, w)?;
+                    let count = number(w, items.len());
+                    let length = unread(w.length(list, &int), on.ty)?;
+                    Ok(match rest {
+                        None => w.equal(length, count, &int),
+                        Some(_) => w.at_most(count, length, &int),
+                    })
+                },
+                w,
+            )?
+        };
+        self.joined(
+            Logic::And,
+            Ok(fits),
+            |s, w| {
+                let mut taken = known_of(Value::Truth(true), truth_ty);
+                for (nth, item) in items.iter().enumerate() {
+                    taken = s.joined(
+                        Logic::And,
+                        Ok(taken),
+                        |s, w| {
+                            let one = s.list_nth_meaning(subject, nth, element, element_ty, w)?;
+                            s.takes(Against { ty: element, ..on }, one, *item, binds, w)
+                        },
+                        truth_ty,
+                        w,
+                    )?;
+                }
+                if let Some(rest) = rest {
+                    taken = s.joined(
+                        Logic::And,
+                        Ok(taken),
+                        |s, w| {
+                            let tail =
+                                s.list_tail_meaning(subject, items.len(), on.ty, list_ty, w)?;
+                            s.takes(on, tail, rest, binds, w)
+                        },
+                        truth_ty,
+                        w,
+                    )?;
+                }
+                Ok(taken)
+            },
+            truth_ty,
+            w,
+        )
+    }
+
+    fn list_nth_meaning(
+        &mut self,
+        subject: &Meant<'m, W>,
+        nth: usize,
+        element: TyId,
+        element_ty: TyId,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        if let Some(parts) = subject.listed() {
+            return parts
+                .get(nth)
+                .map(|part| part.meant.clone().retyped(element_ty))
+                .ok_or_else(|| Why::from(NoValue::Unread(element)));
+        }
+        self.folded(
+            [subject.clone()],
+            element_ty,
+            |[list]| {
+                let Value::List(all) = list else {
+                    return Err(NoValue::Unread(element));
+                };
+                all.get(nth).cloned().ok_or(NoValue::Unread(element))
+            },
+            |s, [subject], w| {
+                let int = w.int_sort();
+                let list = s.value(subject, w)?;
+                let place = w.number(
+                    Rational::from(i128::try_from(nth).unwrap_or(i128::MAX)),
+                    &int,
+                );
+                s.list_element(list, place, element, w)
+            },
+            w,
+        )
+    }
+
+    fn list_tail_meaning(
+        &mut self,
+        subject: &Meant<'m, W>,
+        skip: usize,
+        list_raw_ty: TyId,
+        list_ty: TyId,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        if let Some(parts) = subject.listed() {
+            let tail = parts.get(skip..).unwrap_or_default();
+            if tail.is_empty() {
+                return Ok(known_of(Value::List(Vec::new().into()), list_ty));
+            }
+            let meants: Vec<Meant<'m, W>> = tail.iter().map(|part| part.meant.clone()).collect();
+            if let Some(values) = all_known(&meants) {
+                return Ok(known_of(
+                    Value::List(values.into_iter().cloned().collect()),
+                    list_ty,
+                ));
+            }
+            let list_sort = self.sort_of(list_raw_ty, w)?;
+            let values: Vec<W::Value> = tail.iter().map(|part| part.value.clone()).collect();
+            return Ok(
+                Meant::answer(w.list(&list_sort, values), list_ty, w)?.listed_of(tail.to_vec())
+            );
+        }
+        self.folded(
+            [subject.clone()],
+            list_ty,
+            |[list]| {
+                let Value::List(all) = list else {
+                    return Err(NoValue::Unread(list_raw_ty));
+                };
+                let tail = all.get(skip..).unwrap_or_default();
+                Ok(Value::List(tail.into()))
+            },
+            |s, [subject], w| {
+                let int = w.int_sort();
+                let list_sort = s.sort_of(list_raw_ty, w)?;
+                let list = s.value(subject, w)?;
+                let count = w.number(
+                    Rational::from(i128::try_from(skip).unwrap_or(i128::MAX)),
+                    &int,
+                );
+                unread(w.drop(list, count, &list_sort), list_raw_ty)
+            },
+            w,
+        )
+    }
+
+    /// The element of the list `list` at `place`, where the list has one.
+    fn list_element(
+        &mut self,
+        list: W::Value,
+        place: W::Value,
+        element: TyId,
+        w: &mut W,
+    ) -> Result<W::Value, Why> {
+        self.held_by(element, |w, sort| w.nth(list, place, sort), w)
+    }
+
+    /// That each pattern in `cases` takes its paired subject, leaving bindings in scope.
+    pub(super) fn take_all(
+        &mut self,
+        cases: &[(TermRef<'m>, PatRef<'m>)],
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let truth_ty = self.truth_ty()?;
+        let mut all = known_of(Value::Truth(true), truth_ty);
+        for (subject, pat) in cases {
+            all = self.joined(
+                Logic::And,
+                Ok(all),
+                |s, w| {
+                    let value = s.meant(*subject, w)?;
+                    let on = Against::of(*subject);
+                    s.tried(|s, binds| s.takes(on, value, *pat, binds, w))
+                },
+                truth_ty,
+                w,
+            )?;
+        }
+        Ok(all)
+    }
+
+    /// That `value` is a member of the domain `of`, compared at `common`.
+    pub(super) fn member(
+        &mut self,
+        value: Meant<'m, W>,
+        of: Domain<Viewed<'m>>,
+        common: &Common,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        match of {
+            Domain::Collection(held) => {
+                let held = self.meant(held, w)?;
+                self.in_collection(value, held, common, at, w)
+            }
+            Domain::Type(ty) => self.of_type(&value, ty, at, w),
+            Domain::Range(range) => {
+                let low = self.meant(range.low, w)?;
+                let high = self.meant(range.high, w)?;
+                let above = self.number_order(false, low, value.clone(), w)?;
+                let below = self.number_order(false, value, high, w)?;
+                Ok(truths::all(vec![above, below], w))
+            }
+        }
+    }
+
+    /// That `value` is a member of the collection `held`, where it and a
+    /// member are compared as `common` says.
+    fn in_collection(
+        &mut self,
+        value: Meant<'m, W>,
+        held: Meant<'m, W>,
+        common: &Common,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let held_ty = held.ty;
+        self.folded_test(
+            [value, held],
+            |[one, of]| one.member(of, common, held_ty),
+            |s, [value, held], w| {
+                let sort = s.sort_of(held.ty, w)?;
+                let Common::Fields {
+                    at: common_ty,
+                    fields,
+                } = common
+                else {
+                    let element = s.element_of(held.ty)?;
+                    let value = s.fitted_to(value, element, w)?;
+                    let (value, held) = (s.value(value, w)?, s.value(held, w)?);
+                    return Ok(w.member(value, held, &sort));
+                };
+                // A member is one whose compared fields are the value's.
+                let ty = s.resolved(*common_ty);
+                let held = s.value(held, w)?;
+                let over = w.over_collection(held, &sort);
+                let scope = s.plain_scope(at);
+                let mut each = |w: &mut W, members: &[W::Value]| -> W::Truth {
+                    s.in_member_truth(&scope, &[], w, |s, w| {
+                        let member = members
+                            .first()
+                            .ok_or(Why::Fault(CheckerFault::MalformedTerm))?;
+                        let member = Meant::answer(member.clone(), ty, w)?;
+                        s.same_fields(&value, &member, (ty, fields), at, w)
+                    })
+                };
+                Ok(w.some(over, 1, &mut each))
+            },
+            w,
+        )
+    }
+
+    /// That `member` has each of `fields` as `value` has it.
+    fn same_fields(
+        &mut self,
+        value: &Meant<'m, W>,
+        member: &Meant<'m, W>,
+        (ty, fields): (TyId, &[FieldId]),
+        at: NodeRef,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let mut all = Vec::with_capacity(fields.len());
+        let value = value.clone().retyped(ty);
+        for field in fields {
+            let mine = self.read_field(value.clone(), *field, ty, w)?;
+            let theirs = self.read_field(member.clone(), *field, ty, w)?;
+            all.push(self.equal(mine, theirs, at, w)?);
+        }
+        Ok(truths::all(all, w))
+    }
+
+    /// That the number `a` is below `b`, or is `b` too where `strict` is
+    /// false: both numbers, read at one sort.
+    pub(super) fn number_order(
+        &mut self,
+        strict: bool,
+        a: Meant<'m, W>,
+        b: Meant<'m, W>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        self.number_order_meaning(strict, a, b, w)?.into_truth(w)
+    }
+
+    fn number_order_meaning(
+        &mut self,
+        strict: bool,
+        a: Meant<'m, W>,
+        b: Meant<'m, W>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let own = a.ty;
+        let truth_ty = self.truth_ty()?;
+        self.folded_truth(
+            [a, b],
+            truth_ty,
+            |[x, y]| {
+                let ordered = if strict { x.less(y) } else { x.at_most(y) };
+                ordered.ok_or(NoValue::Unread(own))
+            },
+            |s, [a, b], w| {
+                let wide = if matches!(&*s.shape(a.ty)?, Shape::Int) {
+                    b.ty
+                } else {
+                    a.ty
+                };
+                let sort = s.sort_of(wide, w)?;
+                let (a, b) = (s.fitted_to(a, wide, w)?, s.fitted_to(b, wide, w)?);
+                let (a, b) = (s.value(a, w)?, s.value(b, w)?);
+                Ok(if strict {
+                    w.less(a, b, &sort)
+                } else {
+                    w.at_most(a, b, &sort)
+                })
+            },
+            w,
+        )
+    }
+
+    /// The refinement `refine` of `value`, as the design states it.
+    pub(super) fn refinement(
+        &mut self,
+        refine: RefineId,
+        value: Meant<'m, W>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let meant = self.refined(refine, value, w)?;
+        meant.into_truth(w)
+    }
+
+    /// What the refinement `refine` says of `value`, as the design states it.
+    fn refined(&mut self, refine: RefineId, value: Meant<'m, W>, w: &mut W) -> Meaning<'m, W> {
+        let model = self.model;
+        let stated_by = model.signed().shapes().refine_owner(refine);
+        let condition = match model.bodies().open(refine) {
+            Ok(Some(condition)) => condition,
+            Ok(None) => return Err(Why::NoBody(stated_by)),
+            Err(why) => return Err(Why::Error(why.clone())),
+        };
+        let bound = condition
+            .itself()
+            .map(|id| (id, LocalBound::Value(value)))
+            .into_iter()
+            .collect();
+        self.refining.push(refine);
+        let meant = self.callee(bound, |s| s.meant(condition.root(), w));
+        self.refining.pop();
+        meant
+    }
+
+    /// That `value`, of `ty`, is a value of `ty` as its type asks: one of
+    /// the variants it holds, with each refinement it asks.
+    pub(super) fn of_type(
+        &mut self,
+        value: &Meant<'m, W>,
+        ty: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        self.of_type_meaning(value, ty, at, w)?.into_truth(w)
+    }
+
+    /// That `value`, of `ty`, is a value of `ty`, keeping a known truth across domains.
+    fn of_type_meaning(
+        &mut self,
+        value: &Meant<'m, W>,
+        ty: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        self.sort_of(ty, w)?;
+        let model = self.model;
+        let types = model.signed().types();
+        let truth_ty = self.truth_ty()?;
+        let never = self.numbers_never(value, value.ty, ty)?;
+        let that = self.folded_truth(
+            [value.clone()],
+            truth_ty,
+            |[known]| {
+                Ok(!never
+                    && known.is_of(
+                        types,
+                        ty,
+                        model.signed().names().symbols(),
+                        model.signed().names().layouts(),
+                    )?)
+            },
+            |s, [value], w| match types.ty(ty).held_variants() {
+                Ok(Some(held)) => s.among(&value, held, ty, w),
+                // The type's error was reported where the type was made, and this reports nothing in its place.
+                Ok(None) | Err(_) => Ok(w.truth_of(true)),
+            },
+            w,
+        )?;
+        let asks = model.signed().asks(ty);
+        if asks.is_empty() {
+            return Ok(that);
+        }
+        self.joined(
+            Logic::And,
+            Ok(that),
+            |s, w| {
+                let mut all = Vec::new();
+                for ask in asks {
+                    if s.refining.contains(&ask.refine) {
+                        continue;
+                    }
+                    all.push(s.asked_at(value.clone(), ty, &ask.path, ask.refine, at, w)?);
+                }
+                Meant::answer_truth(truths::all(all, w), truth_ty, w)
+            },
+            truth_ty,
+            w,
+        )
+    }
+
+    /// That `value`, of `ty`, is one of `held`.
+    pub(super) fn among(
+        &mut self,
+        value: &Meant<'m, W>,
+        held: &[VariantId],
+        ty: TyId,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let mut any = Vec::with_capacity(held.len());
+        for variant in held {
+            let is = self.is_variant(value.clone(), *variant, ty, w)?;
+            any.push(is.into_truth(w)?);
+        }
+        Ok(truths::any(any, w))
+    }
+
+    /// That `value`, of the sum `sum`, is a value of `ty`: at an arm `ty`
+    /// is, or holds, where what `ty` asks of it holds, keeping a known truth
+    /// across domains.
+    fn in_arms(
+        &mut self,
+        value: &Meant<'m, W>,
+        sum: TyId,
+        ty: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let arms = self.sum_arms(sum)?;
+        let model = self.model;
+        let types = model.signed().types();
+        let truth_ty = self.truth_ty()?;
+        let bare = types.unrefined(ty);
+        let within: Vec<TyId> = types.ty(ty).arms_of().into_iter().map(Ty::id).collect();
+        let mut any = known_of(Value::Truth(false), truth_ty);
+        for (nth, arm) in arms.iter().enumerate() {
+            let arm = types.unrefined(*arm);
+            let shared = (within.iter())
+                .map(|asked| types.ty(arm).shares_values(*asked))
+                .fold(Shared::Never, Shared::or);
+            let whole = match shared {
+                Shared::Never => continue,
+                // A ratio is of an int arm only where it has no fraction.
+                Shared::Whole => true,
+                Shared::Always => false,
+            };
+            any = self.joined(
+                Logic::Or,
+                Ok(any),
+                |s, w| {
+                    let is = s.sum_is(value.clone(), sum, nth, w)?;
+                    if !whole && bare == ty {
+                        return Ok(is);
+                    }
+                    s.joined(
+                        Logic::And,
+                        Ok(is),
+                        |s, w| {
+                            let there = s.sum_part(value.clone(), sum, nth, w)?;
+                            let mut all = known_of(Value::Truth(true), truth_ty);
+                            if whole {
+                                let whole_ok = s.whole_number(there.clone(), w)?;
+                                let whole_meant = Meant::answer_truth(whole_ok, truth_ty, w)?;
+                                all = s.joined(
+                                    Logic::And,
+                                    Ok(all),
+                                    |_, _| Ok(whole_meant),
+                                    truth_ty,
+                                    w,
+                                )?;
+                            }
+                            if bare != ty {
+                                all = s.joined(
+                                    Logic::And,
+                                    Ok(all),
+                                    |s, w| s.of_type_meaning(&there, ty, at, w),
+                                    truth_ty,
+                                    w,
+                                )?;
+                            }
+                            Ok(all)
+                        },
+                        truth_ty,
+                        w,
+                    )
+                },
+                truth_ty,
+                w,
+            )?;
+        }
+        Ok(any)
+    }
+
+    /// That the number `value` has no fraction: some int is it.
+    fn whole_number(&mut self, value: Meant<'m, W>, w: &mut W) -> Truthful<'m, W> {
+        if !matches!(&*self.shape(value.ty)?, Shape::Ratio) {
+            return Ok(w.truth_of(true));
+        }
+        let own = value.ty;
+        self.folded_test(
+            [value],
+            |[known]| {
+                let Value::Num(num) = known else {
+                    return Err(NoValue::Unread(own));
+                };
+                Ok(num.as_int().is_some())
+            },
+            |s, [value], w| {
+                let (int, ratio) = (w.int_sort(), w.ratio_sort());
+                let value = s.value(value, w)?;
+                let unlisted = s.unmeant(Why::from(NoValue::Unread(own)));
+                let over = w.over_sort(&int, unlisted, &mut |w, _| w.truth_of(true));
+                let mut each = |w: &mut W, members: &[W::Value]| -> W::Truth {
+                    match members.first() {
+                        Some(int_value) => {
+                            let widened = w.inject(int_value.clone(), &int, &ratio);
+                            w.equal(widened, value.clone(), &ratio)
+                        }
+                        None => w.truth_of(false),
+                    }
+                };
+                Ok(w.some(over, 1, &mut each))
+            },
+            w,
+        )
+    }
+
+    /// That no two members of the collection `value`, of `ty`, share the
+    /// value of a field their record marks `via unique`: none where its
+    /// members are of no such record.
+    pub(super) fn unique_in(
+        &mut self,
+        value: Meant<'m, W>,
+        ty: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Option<Truthful<'m, W>> {
+        let element = self.shape(ty).ok()?.element()?;
+        let fields = self.unique_fields(element)?;
+        Some(self.each_unique(value, (ty, element), &fields, at, w))
+    }
+
+    /// That each member of the collection `value` is the one member with
+    /// its value of each of `fields`.
+    fn each_unique(
+        &mut self,
+        value: Meant<'m, W>,
+        (ty, element): (TyId, TyId),
+        fields: &[FieldId],
+        at: NodeRef,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let over = self.over_whole(&value.retyped(self.resolved(ty)), w)?;
+        let scope = self.plain_scope(at);
+        let mut each = |w: &mut W, members: &[W::Value]| -> W::Truth {
+            self.in_member_truth(&scope, &[], w, |s, w| {
+                s.unique_member(members, element, fields, at, w)
+            })
+        };
+        Ok(w.every(over, 1, &mut each))
+    }
+
+    /// That the member `members` of a set is the member its value of each
+    /// of `fields` picks.
+    fn unique_member(
+        &mut self,
+        members: &[W::Value],
+        element: TyId,
+        fields: &[FieldId],
+        at: NodeRef,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let member = members
+            .first()
+            .ok_or(Why::Fault(CheckerFault::MalformedTerm))?;
+        let member = Meant::answer(member.clone(), self.resolved(element), w)?;
+        let mut all = Vec::with_capacity(fields.len());
+        for field in fields {
+            let read = self.read_field(member.clone(), *field, element, w)?;
+            let field_ty = self.field_ty(*field, element)?;
+            let picks = self.func(CallingOf::Picked(*field), &[field_ty], element, w)?;
+            let read = self.value(read, w)?;
+            let call = CallAt::new(Calling::new(CallingOf::Picked(*field), self.model), at);
+            let picked = w.apply(&picks, call, &[read]);
+            let picked = Meant::answer(picked, self.resolved(element), w)?;
+            all.push(self.equal(picked, member.clone(), at, w)?);
+        }
+        Ok(truths::all(all, w))
+    }
+
+    /// The fields of the record `element` marks `via unique`, where it is
+    /// a record with some.
+    pub(super) fn unique_fields(&mut self, element: TyId) -> Option<Vec<FieldId>> {
+        let fields = self.fields_of(element).ok()?;
+        let laws = self.within.laws();
+        let fields: Vec<FieldId> = fields
+            .into_iter()
+            .filter(|field| laws.unique(*field))
+            .collect();
+        (!fields.is_empty()).then_some(fields)
+    }
+
+    /// That two values are one: of one type, an int and a ratio as one
+    /// number, an optional as what it holds, a sum as its arm's value, a
+    /// record as each field it shares.
+    pub(super) fn equal(
+        &mut self,
+        a: Meant<'m, W>,
+        b: Meant<'m, W>,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        self.equal_meaning(a, b, at, w)?.into_truth(w)
+    }
+
+    fn equal_meaning(
+        &mut self,
+        a: Meant<'m, W>,
+        b: Meant<'m, W>,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let (left, right) = (self.resolved(a.ty), self.resolved(b.ty));
+        let truth_ty = self.truth_ty()?;
+        self.folded_truth(
+            [a, b],
+            truth_ty,
+            |[x, y]| x.same(y, &Common::At(left)),
+            |s, [a, b], w| {
+                if s.one_sort(left, right)? {
+                    let sort = s.sort_of(left, w)?;
+                    let (a, b) = (s.value(a, w)?, s.value(b, w)?);
+                    return Ok(w.equal(a, b, &sort));
+                }
+                let (source, target) = (s.shape(left)?, s.shape(right)?);
+                // An int and a ratio are one number.
+                if matches!(
+                    (&*source, &*target),
+                    (Shape::Int, Shape::Ratio) | (Shape::Ratio, Shape::Int)
+                ) {
+                    let wide = if matches!(&*source, Shape::Int) {
+                        right
+                    } else {
+                        left
+                    };
+                    let sort = s.sort_of(wide, w)?;
+                    let (a, b) = (s.fitted_to(a, wide, w)?, s.fitted_to(b, wide, w)?);
+                    let (a, b) = (s.value(a, w)?, s.value(b, w)?);
+                    return Ok(w.equal(a, b, &sort));
+                }
+                if let Some(holds) = s.across_sorts(&a, &b, at, w)? {
+                    return Ok(holds);
+                }
+                if let Some(holds) = s.across_sorts(&b, &a, at, w)? {
+                    return Ok(holds);
+                }
+                // A value of no optional is never `none`.
+                let none = |shape: &Shape| matches!(shape, Shape::Opaque(OpaqueOf::None));
+                if none(&source) || none(&target) {
+                    return Ok(w.truth_of(false));
+                }
+                Err(Why::Fault(CheckerFault::UnexpectedForm))
+            },
+            w,
+        )
+    }
+
+    /// That `a`, a value of a data type, is `b`, of another type, where
+    /// they can be one, `none` being of the type of none.
+    fn across_sorts(
+        &mut self,
+        a: &Meant<'m, W>,
+        b: &Meant<'m, W>,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Result<Option<W::Truth>, Why> {
+        let (ty, other) = (self.resolved(a.ty), self.resolved(b.ty));
+        let shape = self.shape(ty)?;
+        if shape.fields().is_some() {
+            let Ok(others) = self.fields_of(other) else {
+                return Ok(None);
+            };
+            let mine = self.fields_of(ty)?;
+            if !mine.iter().all(|field| others.contains(field)) {
+                return Ok(None);
+            }
+            let mut all = Vec::with_capacity(mine.len());
+            for field in mine {
+                let mine_read = self.read_field(a.clone(), field, ty, w)?;
+                let other_read = self.read_field(b.clone(), field, other, w)?;
+                all.push(self.equal(mine_read, other_read, at, w)?);
+            }
+            return Ok(Some(truths::all(all, w)));
+        }
+        let Shape::Data { of, .. } = &*shape else {
+            return Ok(None);
+        };
+        match of {
+            FamilyOf::Optional => {
+                let present = self.optional_is(a.clone(), ty, w)?;
+                if matches!(&*self.shape(other)?, Shape::Opaque(OpaqueOf::None)) {
+                    let present = present.into_truth(w)?;
+                    return Ok(Some(w.not(present)));
+                }
+                let same = self.guarded(
+                    Logic::And,
+                    present,
+                    |s, w| {
+                        let held = s.optional_part(a.clone(), ty, w)?;
+                        s.equal(held, b.clone(), at, w)
+                    },
+                    w,
+                )?;
+                Ok(Some(same))
+            }
+            FamilyOf::Sum(_) => {
+                let arms = self.sum_arms(ty)?;
+                let mut any = Vec::new();
+                for (nth, arm) in arms.iter().enumerate() {
+                    if !self.meets_sort(*arm, other)? {
+                        continue;
+                    }
+                    let is = self.sum_is(a.clone(), ty, nth, w)?;
+                    let same = self.guarded(
+                        Logic::And,
+                        is,
+                        |s, w| {
+                            let there = s.sum_part(a.clone(), ty, nth, w)?;
+                            s.equal(there, b.clone(), at, w)
+                        },
+                        w,
+                    )?;
+                    any.push(same);
+                }
+                Ok(Some(truths::any(any, w)))
+            }
+            FamilyOf::Tuple(arity) => {
+                let Shape::Data {
+                    of: FamilyOf::Tuple(other_arity),
+                    ..
+                } = &*self.shape(other)?
+                else {
+                    return Ok(None);
+                };
+                if arity != other_arity {
+                    return Ok(None);
+                }
+                let mut all = Vec::with_capacity(*arity);
+                for idx in 0..*arity {
+                    let mine = self.read_tuple_index(a.clone(), idx, ty, w)?;
+                    let theirs = self.read_tuple_index(b.clone(), idx, other, w)?;
+                    all.push(self.equal(mine, theirs, at, w)?);
+                }
+                Ok(Some(truths::all(all, w)))
+            }
+            // Records and variants are handled above through `Shape::fields()`;
+            // a carrying enum's value is no other sort's.
+            FamilyOf::Record(_) | FamilyOf::Variant(_) | FamilyOf::Enum(_) => Ok(None),
+        }
+    }
+
+    /// Whether values of the types `a` and `b` meet at one sort: they are
+    /// of one, or both are numbers.
+    fn meets_sort(&mut self, a: TyId, b: TyId) -> Result<bool, Why> {
+        if self.one_sort(a, b)? {
+            return Ok(true);
+        }
+        let (left, right) = (self.shape(a)?, self.shape(b)?);
+        let number = |shape: &Shape| matches!(shape, Shape::Int | Shape::Ratio);
+        Ok(number(&left) && number(&right))
+    }
+
+    /// What bounds an undecided `value`, of `ty`, at `at`: that it is a
+    /// member of `of` where a domain is given, and that `holds` holds of
+    /// it where a condition is.
+    pub(super) fn bounded(
+        &mut self,
+        at: NodeRef,
+        (value, ty): (Meant<'m, W>, TyId),
+        (of, holds): (Option<Domain<Viewed<'m>>>, Option<Cond<Viewed<'m>>>),
+        w: &mut W,
+    ) -> Vec<Truthful<'m, W>> {
+        let mut said = Vec::new();
+        if let Some(of) = of {
+            said.push(self.member(value.clone(), of, &Common::At(ty), at, w));
+        }
+        if let Some(cond) = holds {
+            let it = [(cond.it, LocalBound::Value(value.retyped(self.resolved(ty))))];
+            said.push(self.scoped(it, |s| s.truth_term(cond.holds, w)));
+        }
+        said
+    }
+
+    /// Every value of the type `ty`, where the interpreter lists them: its ways, the
+    /// values declared of a std record, and those its refinements take.
+    ///
+    /// # Errors
+    /// The interpreter lists no values of `ty`, for this reason.
+    pub(super) fn values_of(&mut self, ty: TyId, w: &mut W) -> Result<Vec<Interim>, Why> {
+        struct Collect<'s, 'w, 'm, W: World<'m>, Over: Standing<'m>> {
+            session: &'s mut Interpreting<'m, W, Over>,
+            w: &'w mut W,
+        }
+
+        impl<'m, W: World<'m>, Over: Standing<'m>> ListValues for Collect<'_, '_, 'm, W, Over> {
+            type Output = Vec<Interim>;
+            type Error = Why;
+
+            fn broken(&mut self, why: Reported) -> Why {
+                Why::Error(why)
+            }
+
+            fn open(&mut self, ty: TyId) -> Why {
+                Why::from(NoValue::Unread(ty))
+            }
+
+            fn whole(&mut self, plain: Plain) -> Result<Vec<Interim>, Why> {
+                let layouts = self.session.model.signed().names().layouts();
+                Ok(vec![Interim::Whole(fair_value::ValueOf::of_plain(
+                    plain, layouts,
+                )?)])
+            }
+
+            fn declared(&mut self, of: RecordId) -> Result<Vec<Interim>, Why> {
+                let mut declared = Vec::new();
+                for (_, value) in self.session.declared_of(of, self.w).iter() {
+                    match value {
+                        // A value whose own line holds an error is shown as that error.
+                        Err(Why::Error(_)) => {}
+                        Err(why) => return Err(why.clone()),
+                        Ok(value) => declared.push(value.clone()),
+                    }
+                }
+                Ok(declared)
+            }
+
+            fn combine(&mut self, parts: Vec<Vec<Interim>>) -> Vec<Interim> {
+                // Whole values in their order, then each other once, as declared.
+                let mut all: std::collections::BTreeSet<Value> = std::collections::BTreeSet::new();
+                let mut held = Vec::new();
+                for values in parts {
+                    for value in values {
+                        match value.into_value() {
+                            Ok(value) => {
+                                all.insert(value);
+                            }
+                            Err(other) if !held.contains(&other) => held.push(other),
+                            Err(_) => {}
+                        }
+                    }
+                }
+                all.into_iter().map(Interim::from).chain(held).collect()
+            }
+
+            fn refine(
+                &mut self,
+                ty: TyId,
+                own: TyId,
+                refines: &[RefineId],
+                mut values: Vec<Interim>,
+            ) -> Result<Vec<Interim>, Why> {
+                // The values a refinement keeps, the innermost first.
+                let own = self.session.resolved(own);
+                for refine in refines.iter().rev() {
+                    let mut kept = Vec::new();
+                    for value in values {
+                        let said = self.session.refined(
+                            *refine,
+                            Meant::known(value.clone(), own),
+                            self.w,
+                        )?;
+                        match said.known_truth()? {
+                            Some(true) => kept.push(value),
+                            Some(false) => {}
+                            None => return Err(Why::from(NoValue::Unread(ty))),
+                        }
+                    }
+                    values = kept;
+                }
+                Ok(values)
+            }
+        }
+
+        let signed = self.model.signed();
+        signed.list_values(ty, &mut Collect { session: self, w })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use fair_sema::model::declared::kind;
+    use fair_value::NoValue;
+
+    use crate::eval::{DesignStated, Evaluator};
+    use crate::interp::handles::Why;
+    use crate::interp::interpreted::Interpreted;
+    use crate::interp::session::Interpreting;
+
+    #[test]
+    fn empty_match_asks_the_domain_like_first_holding() {
+        let read = fair_deliver::fixture::design(&[("a/x.fair", "# fair\nconst n: int = 1\n")]);
+        let within = Interpreted::for_test(Arc::clone(read.model()));
+        let constant = within
+            .model()
+            .declared_by_design::<kind::Const>()
+            .next()
+            .expect("the const is declared");
+        let term = constant.sound().expect("the const has a body").root();
+        let ty = term.ty();
+
+        let mut session = Interpreting::evaluating(&within);
+        let mut domain = Evaluator::new(DesignStated);
+        let from_match = session.matched(term, &[], &[], &mut domain);
+        let from_choice = session.first_holding(ty, false, |_, _| None, &mut domain);
+
+        assert_eq!(
+            from_match.map(|_| ()).map_err(Why::no_value),
+            Err(NoValue::Unread(ty))
+        );
+        assert_eq!(
+            from_choice.map(|_| ()).map_err(Why::no_value),
+            Err(NoValue::Unread(ty))
+        );
+    }
+}

@@ -1,0 +1,28 @@
+# fair
+use std.clock
+use std.observed
+const most: duration = 2s
+const tight: duration = 1s
+enum cst = idle | waiting | done
+enum cev = start | got | gave_up via clock.timer { after = 2s }
+record cli { state: cst }
+interface Api
+  op Get(int) → int
+component api
+  via observed.outside
+component client
+  var c: cli
+  machine cm over cli.state on cev initial idle terminal done
+    idle on start → waiting do Api.Get(1)
+    waiting on got → done
+    waiting on gave_up → done
+    waiting on start → stay
+    idle on got, gave_up → stay
+    rule r_answered_in_time must when start then ◇≤ most · state = done
+    rule r_answered_too_soon must when start then ◇≤ tight · state = done
+component user
+  via observed.outside
+flow user → client { start }
+flow client → api { Api.Get }
+  via clock.limit { most = 2s }
+flow api → client { got }

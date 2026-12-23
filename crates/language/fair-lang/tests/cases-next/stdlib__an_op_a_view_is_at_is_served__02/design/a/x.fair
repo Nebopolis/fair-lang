@@ -1,0 +1,22 @@
+# fair
+use std.view
+enum state = idle | busy
+enum event = go | tick
+record task { state: state }
+record report { text: text }
+component server
+  var t: task
+  machine m over task.state on event initial idle
+    idle on go → busy do send(tick)
+    busy on tick → idle
+    idle on tick → stay
+    busy on go → stay
+component client
+  via observed.outside
+flow client → server { go }
+flow server → server { tick }
+interface Tasks
+  op Get(report) → task
+flow client → server { Tasks.Get }
+use std.observed
+view.view shown { of = task, at = `op` { op = Tasks.Get }, shows = [state] }

@@ -1,0 +1,5 @@
+warning[machines.unhandled] a/x.fair:5 m: `idle` takes stop only while a guard holds, and none holds when n = 0; no transition says what happens then
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 m: has no row in meta/ids.tsv; fmt mints one

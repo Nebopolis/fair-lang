@@ -1,0 +1,13 @@
+# fair
+use std.store
+enum state = idle | busy
+enum event = go { seq: int } | stop
+record task { state: state, last: store.cursor, seq: int }
+machine m over task.state on event initial idle
+  idle on go { @seq } → busy do store.advance(last, seq)
+  idle on stop → stay
+  busy on stop → idle
+  busy on go → stay
+rule r_never_back for m must then last.at' ≥ last.at
+rule r_always_on for m must when go then last.at' > last.at
+rule r_at_field for m must when go then state = idle ⇒ last.at' ≥ seq

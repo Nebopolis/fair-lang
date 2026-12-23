@@ -1,0 +1,4 @@
+warning[world.by] a/x.fair:9 started: `of` names the source, so `by` goes
+error[names.no_row] a/x.fair:4 prog: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 Prog: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 started: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,8 @@
+error[types.mismatch] a/x.fair:5 p: `pair { a: red, b: green }` is an a.pair<a.colour>, where a.pair<text> is asked
+error[types.mismatch] a/x.fair:7 all: `1` is a number, where a.colour is asked
+error[names.no_row] a/x.fair:2 pair: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 colour: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 dark: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 p: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 q: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 all: has no row in meta/ids.tsv; fmt mints one

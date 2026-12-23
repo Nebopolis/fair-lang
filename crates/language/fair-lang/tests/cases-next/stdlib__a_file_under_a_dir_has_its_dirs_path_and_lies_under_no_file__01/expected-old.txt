@@ -1,0 +1,13 @@
+error[types.mismatch] a/x.fair:7 odd: `saved` is a value of std.store.file<text>, where NAME<std.store.dir> is asked
+error[types.mismatch] a/x.fair:15 dirs: `merges` is a value of std.store.dir, where KIND<record ∪ enum> is asked
+error[names.no_row] a/x.fair:4 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 merges: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 saved: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 odd: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 kept: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 beside: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 row: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 row_alias: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 rows: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 dirs: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 shown: has no row in meta/ids.tsv; fmt mints one

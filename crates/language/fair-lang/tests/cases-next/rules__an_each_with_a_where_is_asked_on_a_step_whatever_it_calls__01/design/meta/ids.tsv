@@ -1,0 +1,19 @@
+# fair-ids 1
+1szqr7xz	transition	a	5ae68gd2		d2d4a489
+2zrxgqxg	fn	a		named_of	97a1b397
+3mqh4c5e	record	a		item	eeabeaaa
+5ae68gd2	machine	a		m	d0829c2e
+5m1q5qs6	record	a		board	9e7bbcae
+7txkn908	rule	a	sa1qe74j	r_kept	697231b5
+86qyxwcx	fn	a		owns	a7719a98
+8j6vzxb1	fn	a		line_of	3e3e3034
+97mgjrx7	fn	a		picked	91be7530
+b23rcbjh	enum	a		mode	0b0f189e
+deqrqnpb	rule	a		r_len	a2bdd240
+gn5g2wg4	enum	a		event	5c6d03e5
+hksy39en	enum	a		state	8bddb8ff
+j0kc06h7	transition	a	5ae68gd2		a7ea5c8e
+qfgywje1	rule	a	sa1qe74j	r_named	54c32e7e
+sa1qe74j	effect	a		add	45b8d418
+w0c36c3t	fn	a		kept_of	ffbefdf5
+zz1vrjqs	rule	a	sa1qe74j	r_add	9cca61b8

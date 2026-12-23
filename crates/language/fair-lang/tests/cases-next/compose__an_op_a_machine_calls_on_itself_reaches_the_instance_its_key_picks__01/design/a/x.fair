@@ -1,0 +1,20 @@
+# fair
+enum state = idle | busy | done
+enum event = go
+type id = text
+record task { key: id via unique, state: state }
+component server
+  var tasks: list[task]
+  machine m over task.state on event initial idle terminal done for t ∈ tasks
+    idle on go → busy do Tasks.Kick(kick { key = t.key, n = 1 })
+    busy on Tasks.Kick → idle
+    busy on go → stay
+component client
+  via observed.outside
+interface Tasks
+  op Kick(kick) → kicked
+record kick { key: id, n: int }
+record kicked { ok: bool }
+flow client → server { go }
+flow server → server { Tasks.Kick }
+use std.observed

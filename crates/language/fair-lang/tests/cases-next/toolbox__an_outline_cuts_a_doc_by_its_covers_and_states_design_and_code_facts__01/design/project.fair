@@ -1,0 +1,5 @@
+# fair 1.0
+via deliver.crate { path = ".." }
+deliver.page guide { path = "../docs/guide.md", covers = { limits, next_item } }
+  clarify {| For a person who keeps a list. |}
+deliver.page inside { path = "../docs/inside.md", reach = internals, covers = { limits } }

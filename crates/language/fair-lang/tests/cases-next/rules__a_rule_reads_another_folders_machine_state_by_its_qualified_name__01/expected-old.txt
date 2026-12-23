@@ -1,0 +1,24 @@
+error[steps.breaks] a/x.fair:11 r_waits: `idle on go → run` at line 7 breaks it: planning.p′ = asking
+error[steps.breaks] c/x.fair:14 r_on_asking: `planning: asking on done → planned` at line 7 breaks it: wm.w′ = on
+warning[machines.dead_end] a/x.fair:6 m: `run` is no terminal state, and no transition leaves it
+warning[machines.dead_end] b/x.fair:6 planning: `planned` is no terminal state, and no transition leaves it
+warning[machines.dead_end] c/x.fair:7 wm: `on` is no terminal state, and no transition leaves it
+error[names.no_row] a/x.fair:2 st: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 ev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 job: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 srv: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 r_waits: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:3 pst: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:4 pev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:5 plan: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:6 planning: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:9: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] c/x.fair:3 wst: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] c/x.fair:4 wev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] c/x.fair:5 watch: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] c/x.fair:6 watcher: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] c/x.fair:12 asking_now: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] c/x.fair:13: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] c/x.fair:14 r_on_asking: has no row in meta/ids.tsv; fmt mints one

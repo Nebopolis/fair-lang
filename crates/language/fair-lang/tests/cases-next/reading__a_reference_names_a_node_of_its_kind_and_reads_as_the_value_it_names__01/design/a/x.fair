@@ -1,0 +1,12 @@
+# fair
+enum tone = low | high
+record spot { n: int }
+record pin { at: NAME[spot], of: KIND[`record` ∪ `enum`]? }
+const here: spot = _ { n = 1 }
+const good: pin = _ { at = here, of = tone }
+const wrong: pin = _ { at = good, of = here }
+fn deep(p: pin) → int = p.at.n
+fn wide(p: pin) → NAME = p.at
+fn narrow(p: pin) → NAME[spot] = p.of
+fn kind(a: NAME[`enum`]) → NAME = a
+fn value(a: KIND[spot]) → NAME = a

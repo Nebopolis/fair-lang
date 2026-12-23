@@ -1,0 +1,9 @@
+error[steps.breaks] a/x.fair:16 r_idle_unarmed: `busy on stop → idle` at line 8 breaks it: state′ = idle, armed′
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 arm: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 disarm: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 r_busy_armed: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 r_idle_unarmed: has no row in meta/ids.tsv; fmt mints one

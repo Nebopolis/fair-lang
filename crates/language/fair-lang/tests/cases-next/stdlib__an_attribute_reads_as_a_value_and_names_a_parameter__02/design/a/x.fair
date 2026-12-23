@@ -1,0 +1,6 @@
+# fair
+use std.observed
+use b { c }
+const v: text = "2.0"
+const got: text? = attr_of(c, observed.outside).version
+rule r_got must then got = "1.0"

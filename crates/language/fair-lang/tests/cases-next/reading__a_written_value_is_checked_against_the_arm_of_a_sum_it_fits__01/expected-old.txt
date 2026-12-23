@@ -1,0 +1,23 @@
+error[types.mismatch] a/x.fair:6 a: `"nine"` is a text, where int is asked
+error[types.mismatch] a/x.fair:8 c: `{ name: "tom", wings: 2 }` is a value of none of a.cat, a.dog
+error[types.variant] a/x.fair:9 d: `dark` is a variant of both a.shade and a.tone
+error[types.mismatch] a/x.fair:11 f: `"x"` is a text, where int is asked
+error[types.mismatch] a/x.fair:15 h: `[1, "a"]` is a value of none of int[], text[]
+error[names.no_row] a/x.fair:2 cat: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 dog: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 shade: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 tone: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 a: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 b: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 c: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 d: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 e: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 f: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 p: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 q: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 g: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 h: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 ea: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 ec: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18 i: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:19 j: has no row in meta/ids.tsv; fmt mints one

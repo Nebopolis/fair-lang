@@ -1,0 +1,27 @@
+# fair
+use std.clock
+use std.observed
+const most: duration = 2s
+enum cst = idle | asking | done
+enum cev = start | settled via clock.timer { after = 1s }
+enum cmd = quick | slow | other
+record cli { state: cst, kind: cmd }
+interface Store
+  op Read(int) → int
+effect fetch do Store.Read(1)
+component store
+component client
+  var c: cli
+  machine cm over cli.state on cev initial idle terminal done
+    idle on start
+      | kind = quick → done
+      | kind = slow → asking do Store.Read(1)
+      | else → asking do fetch
+    asking on settled → done
+    asking on start → stay
+    idle on settled → stay
+    rule r_quick_is_done_in_time must when start ∧ kind = quick then ◇≤ most · state = done
+component user
+  via observed.outside
+flow user → client { start }
+flow client → store { Store.Read }

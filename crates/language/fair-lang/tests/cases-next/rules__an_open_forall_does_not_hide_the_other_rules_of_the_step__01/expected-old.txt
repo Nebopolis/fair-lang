@@ -1,0 +1,17 @@
+error[steps.breaks] a/x.fair:17 r_n: `idle on go → busy` at line 7 breaks it: state = idle, n′ = 0, n = 0
+warning[steps.undecided] a/x.fair:18 r_total: undecided: after `idle on go → busy` at line 7, it rests on what the check cannot read: total′ ≤ -1, total′ ≤ 0
+warning[steps.undecided] a/x.fair:19 r_flag: undecided: after `idle on go → busy` at line 7, it rests on what the check cannot read: flag′
+warning[steps.undecided] a/x.fair:20 r_g: undecided: after `idle on go → busy` at line 7, it rests on what the check cannot read: g′
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 cmd: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 put: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 count_all: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 mark: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 copy: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 r_n: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18 r_total: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:19 r_flag: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:20 r_g: has no row in meta/ids.tsv; fmt mints one

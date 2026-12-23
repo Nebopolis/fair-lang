@@ -1,0 +1,29 @@
+# fair
+use std.store
+enum state = idle | done
+enum event = go
+store.file `unit` { path = "~/u", holds = text }
+record task { state: state, flag: bool, seen: bool, n: (int where self ∈ 0 .. 3) }
+machine m over task.state on event initial idle terminal done
+  idle on go
+    | n < 2 → done do note(flag), w1, bump, bump, w2, clear
+    | else → stay
+effect bump writes n
+  rule r_bumped must then n' = n + 1
+  rule r_room must then n < 2
+effect note(v: bool) writes flag, seen do mark, copy(v)
+  rule r_noted must then seen' = flag
+effect copy(v: bool) writes seen
+  rule r_copied must then seen' = v
+effect mark writes flag
+  rule r_marked must then flag'
+effect clear writes flag
+  rule r_cleared must then ¬ flag'
+effect w1 writes `unit` do store.write(`unit`)
+  rule r_w1 must then store.content(`unit`') = "one"
+effect w2 writes `unit` do store.write(`unit`)
+  rule r_w2 must then store.content(`unit`') = "two"
+rule r_unflagged for m must when state = done then ¬ flag
+rule r_low for m must when state = done then n ≤ 2
+rule r_seen for m must when state = idle ∧ n < 2 then seen' = flag
+rule r_one for m must when state = idle ∧ n < 2 then store.content(`unit`') = "one"

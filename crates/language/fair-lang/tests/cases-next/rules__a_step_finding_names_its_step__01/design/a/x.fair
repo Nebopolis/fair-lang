@@ -1,0 +1,18 @@
+# fair
+use std.observed { outside }
+enum st = idle | busy
+enum ev = go | stop
+record task { state: st, n: int }
+component c
+  var cur: task
+  effect bump writes cur.n
+    rule r_bump must then cur.n' = cur.n + 1
+  effect dec writes cur.n
+    rule r_dec must then cur.n' = cur.n - 1
+  machine m over cur.state on ev initial idle otherwise stay
+    idle on go → busy do bump
+    busy on stop → idle do dec
+  rule r_pos for m must then cur.n ≥ 0
+component client
+  via outside
+flow client → c { go, stop }

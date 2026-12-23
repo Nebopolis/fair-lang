@@ -1,0 +1,10 @@
+# fair
+enum state = idle | busy
+enum event = go
+record wallet { state: state, balance: (ratio where self ≥ 0), armed: bool }
+machine m over wallet.state on event initial idle
+  idle on go → busy do arm
+  busy on go → stay
+effect arm writes armed
+  rule r_armed must then armed'
+rule r_busy for m must when state = busy then armed ∧ balance ≥ 0

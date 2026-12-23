@@ -1,0 +1,20 @@
+# fair
+use std.observed
+enum st = idle
+enum ev = go
+record req { n: int }
+record ok { done: bool }
+interface S
+  op Go(req) → ok
+component c
+  var s1: st
+  var s2: st
+  machine m1 over s1 on ev initial idle terminal idle
+    idle on go → stay
+    rule r1 must when S.Go then true
+  machine m2 over s2 on ev initial idle terminal idle
+    idle on go → stay
+    rule r2 must when S.Go then true
+component client
+  via observed.outside
+flow client → c { go, S.Go }

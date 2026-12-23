@@ -1,0 +1,6 @@
+# fair
+use std.store
+type secret = text
+pub record r { k: secret }
+store.dir root { path = "/x" }
+pub store.file f { path = "y", under = root, holds = r }

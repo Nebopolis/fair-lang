@@ -1,0 +1,15 @@
+# fair
+enum st = idle | busy
+enum ev = go
+record srv { state: st }
+var `count`: int
+effect five writes `count`
+  rule r_five must then `count`' = 5
+component b
+  var s: srv
+  machine n over srv.state on ev initial idle
+    idle on go → busy do five
+    busy on go → idle
+    rule r_lo must then `count` ≥ 1
+    rule r_hi must then `count` ≤ 0
+    rule r_b must then `count` ≠ 5

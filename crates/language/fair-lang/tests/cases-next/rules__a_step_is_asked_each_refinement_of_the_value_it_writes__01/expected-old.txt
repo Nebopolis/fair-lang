@@ -1,0 +1,12 @@
+error[steps.breaks] a/x.fair:6 m: `idle on poke → busy` at line 6 leaves `m` outside its refinement: m′ = 3
+error[steps.breaks] a/x.fair:6 m: `idle on poke → busy` at line 6 leaves `n` outside its refinement: `3` breaks `self ≠ 3`
+warning[steps.undecided] a/x.fair:7 m: undecided: after `busy on poke → idle` at line 7, whether `o` keeps its refinement rests on what the check cannot read: `self ≥ 0` of `y`
+error[steps.breaks] a/x.fair:6 m: `idle on poke → busy` at line 6 leaves `o` outside its refinement: `0 − 1` breaks `self ≥ 0`
+error[steps.breaks] a/x.fair:6 m: `idle on poke → busy` at line 6 leaves `p` outside its refinement: `0 − 1` breaks `self ≥ 0`
+error[steps.breaks] a/x.fair:6 m: `idle on poke → busy` at line 6 leaves `tag` outside its refinement: `0 − 1` breaks `self ≥ 0`
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 box: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 bad: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 good: has no row in meta/ids.tsv; fmt mints one

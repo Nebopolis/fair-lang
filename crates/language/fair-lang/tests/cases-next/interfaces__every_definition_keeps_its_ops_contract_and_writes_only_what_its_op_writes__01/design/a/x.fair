@@ -1,0 +1,26 @@
+# fair
+interface Q
+  op Get() → int
+rule r_zero may when Q.Get then answer = 0
+rule r_pos must when Q.Get then answer > 0
+fn get(q: Q) → int = q.Get()
+  rule r must then result = 0
+record one { n: int }
+  provides Q
+    op Get = 1
+record neg { n: int }
+  provides Q
+    op Get
+      rule r_neg must then answer < 0
+interface Stack
+  op Size() → int
+  op Push(int) writes this
+var tally: int
+record pile { items: list[int] }
+  provides Stack
+    op Size = length(items)
+    op Push writes items, tally
+record lid { n: int }
+  provides Stack
+    op Size writes n
+    op Push writes n

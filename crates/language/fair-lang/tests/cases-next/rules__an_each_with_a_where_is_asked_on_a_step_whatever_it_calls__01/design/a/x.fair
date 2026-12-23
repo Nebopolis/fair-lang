@@ -1,0 +1,30 @@
+# fair
+enum state = idle | busy
+enum event = go | back
+enum mode = narrow | wide
+record item { owner: text, n: int }
+record board {
+  state: state,
+  items: list[item],
+  mode: mode,
+  out: list[text],
+  kept: list[text],
+  named: list[text]
+}
+fn owns(j: item, id: text) → bool = j.owner = id
+fn line_of(j: item, md: mode) → text = match md | narrow → j.owner | wide → "all"
+fn picked(items: list[item], md: mode, id: text) → list[text] = (
+  match md | narrow → (each j ∈ items where owns(j, id) · line_of(j, md)) | wide → []
+)
+fn kept_of(items: list[item], id: text) → list[text] = each j ∈ items where owns(j, id) · j.owner
+fn named_of(items: list[item], md: mode, id: text) → list[text] = (
+  each j ∈ items where j.owner = id · line_of(j, md)
+)
+machine m over board.state on event initial idle otherwise stay
+  idle on go → busy do add
+  busy on back → idle
+effect add writes out, kept, named
+  rule r_add must then out' = picked(items, mode, "x")
+  rule r_kept must then kept' = kept_of(items, "x")
+  rule r_named must then named' = named_of(items, mode, "x")
+rule r_len for m must then length(out') ≥ 0

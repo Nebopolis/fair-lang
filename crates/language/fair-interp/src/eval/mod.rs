@@ -1,0 +1,355 @@
+//! The evaluator: the one interpretation over the evaluator domain,
+//! whose values are what the design states. [`Eval`] is its one face, and
+//! each of its answers is a value, a [`Partial`] or a truth, in which a
+//! template with a hole has no value.
+
+use fair_names::symbols::{FnId, Sym};
+use fair_sema::model::declared::{Any, Declared, ObligationRef, kind};
+use fair_syntax::NodeRef;
+
+use crate::range::RangeTuple;
+use fair_lang_base::Rational;
+use fair_names::symbols::Group as _;
+use fair_sema::model::lines::{Arrival, AttrRef, LineRef};
+use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
+use fair_sema::term::Contract;
+use fair_terms::{LocalRef, Owed, TermRef};
+use fair_types::asks::Ask;
+use fair_types::kind::TyId;
+use fair_value::{CheckerFault, EvalValue, Evaluated, NoValue, Partial};
+
+use crate::interp::interpreted::Interpreted;
+use crate::interp::session::Interpreting;
+
+mod domain;
+pub(crate) mod folders;
+
+pub(crate) use domain::{DesignStated, Evaluator, ReckonedTruth, Vocabulary};
+
+/// The frames open when calls nest [`fair_value::Bound::DEPTH`] deep: theirs and the root's.
+pub(crate) const FRAMES: usize = fair_value::Bound::DEPTH + 1;
+
+/// Whether a refinement holds of a value.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Met<'m> {
+    /// It holds of every part of the value it is asked of.
+    Holds,
+    /// It holds because the value never stands there: the fact at this
+    /// place in the obligation's list computes to the opposite of what it says.
+    Vacuous(u32),
+    /// It does not hold of this part of the value.
+    Fails(ModelPartial<'m>),
+    /// It does not compute: the reason of the first part that did not.
+    NotComputed(ModelNoValue<'m>),
+}
+
+/// The locals bound around a term the evaluator is asked, which it reads
+/// where the term's own frames do not bind the local.
+pub(crate) trait Locals<'m> {
+    /// The value of `local`, of the type `ty`, where one is bound to it.
+    fn local(&self, local: LocalRef<'m>, ty: TyId) -> Option<Partial>;
+
+    /// The declaration `local` was bound from, where it was bound to a
+    /// declared value of a record.
+    fn local_declared(&self, _local: LocalRef<'m>) -> Option<Sym> {
+        None
+    }
+}
+
+/// Nothing is bound around the term.
+impl Locals<'_> for () {
+    fn local(&self, _: LocalRef<'_>, _: TyId) -> Option<Partial> {
+        None
+    }
+}
+
+/// The locals of a range's names, each bound to one declared value.
+struct RangeLocals<'m, 'v>(Vec<(LocalRef<'m>, Sym, &'v Partial)>);
+
+impl<'m> Locals<'m> for RangeLocals<'m, '_> {
+    fn local(&self, local: LocalRef<'m>, _: TyId) -> Option<Partial> {
+        let found = self.0.iter().find(|(bound, _, _)| *bound == local);
+        found.map(|(_, _, value)| (*value).clone())
+    }
+
+    fn local_declared(&self, local: LocalRef<'m>) -> Option<Sym> {
+        let found = self.0.iter().find(|(bound, _, _)| *bound == local);
+        found.map(|(_, sym, _)| *sym)
+    }
+}
+
+/// The evaluator of a design's model: one session of the interpretation
+/// over the evaluator domain, which reads no run.
+pub struct Eval<'m> {
+    session: Interpreting<'m, Evaluator<'m, DesignStated>>,
+    domain: Evaluator<'m, DesignStated>,
+}
+
+impl<'m> Eval<'m> {
+    /// The evaluator of the terms of the model `within` interprets, and
+    /// std's under them, with its natives and deliverables.
+    #[must_use]
+    pub fn over(within: &'m Interpreted) -> Eval<'m> {
+        Eval {
+            session: Interpreting::evaluating(within),
+            domain: Evaluator::new(DesignStated),
+        }
+    }
+
+    /// What `term` computes to, bound to its model.
+    ///
+    /// # Errors
+    /// The term has no value the evaluator computes. The error says why.
+    pub fn value(&mut self, term: TermRef<'m>) -> Result<ModelValue<'m>, ModelNoValue<'m>> {
+        let model = self.session.model;
+        self.value_with(term, &())
+            .map(|value| ModelValue::new(model, value))
+            .map_err(|why| ModelNoValue::new(model, why))
+    }
+
+    /// What `term` computes to, with each local it reads as `locals` binds it.
+    ///
+    /// # Errors
+    /// The term has no value the evaluator computes. The error says why.
+    pub(crate) fn value_with(&mut self, term: TermRef<'m>, locals: &dyn Locals<'m>) -> Evaluated {
+        self.session.evaluated(term, locals, &mut self.domain)
+    }
+
+    /// Whether the rule `rule` holds: its condition, where it has one,
+    /// implies what it states.
+    ///
+    /// # Errors
+    /// It does not compute. The error says why.
+    pub fn holds(&mut self, rule: Contract<'m>) -> Result<bool, ModelNoValue<'m>> {
+        let model = self.session.model;
+        self.session
+            .holds_rule(rule, &mut self.domain)
+            .map_err(|why| ModelNoValue::new(model, why))
+    }
+
+    /// Whether `body` holds, with each local it reads as `locals` binds
+    /// it: vacuously where `filter` is false.
+    ///
+    /// # Errors
+    /// It does not compute. The error says why.
+    pub(crate) fn holds_with(
+        &mut self,
+        filter: Option<TermRef<'m>>,
+        body: TermRef<'m>,
+        locals: &dyn Locals<'m>,
+    ) -> Result<bool, NoValue> {
+        self.session
+            .holds_with(filter, body, locals, &mut self.domain)
+    }
+
+    /// Whether the refinement `owed` asks holds of its value, with the
+    /// obligation's facts given first.
+    pub fn meets(&mut self, owed: ObligationRef<'m>) -> Met<'m> {
+        self.meets_with(owed.owed(), &())
+    }
+
+    /// Whether the refinement `owed` asks holds of its value, with the
+    /// obligation's facts given first. A local no fact fixes is as
+    /// `locals` binds it.
+    pub(crate) fn meets_with(&mut self, owed: Owed<'m>, locals: &dyn Locals<'m>) -> Met<'m> {
+        self.session.met_of(owed, locals, &mut self.domain)
+    }
+
+    /// Whether the refinement `ask` holds of `value`.
+    ///
+    /// # Errors
+    /// It does not compute. The error says why.
+    pub fn refines(&mut self, ask: &Ask, value: ModelValue<'m>) -> Result<bool, ModelNoValue<'m>> {
+        let model = self.session.model;
+        self.session
+            .refines(ask.refine, value.into_raw(), &mut self.domain)
+            .map_err(|why| ModelNoValue::new(model, why))
+    }
+
+    /// Each value declared of the record `of`, by a value line or a const,
+    /// in the order declared, as far as it computes, or why it has none.
+    pub(crate) fn declared(
+        &mut self,
+        of: Declared<'m, kind::Record>,
+    ) -> Vec<(
+        Declared<'m, Any>,
+        Result<ModelPartial<'m>, ModelNoValue<'m>>,
+    )> {
+        let model = of.owner();
+        (self
+            .session
+            .declared_values(of.id(), &mut self.domain)
+            .into_iter())
+        .map(|(sym, value)| {
+            let value = value
+                .map(|part| ModelPartial::new(model, part))
+                .map_err(|why| ModelNoValue::new(model, why));
+            (model.declaration(sym), value)
+        })
+        .collect()
+    }
+
+    /// The attribute `attr` alone: each field it gives, and each other at its default.
+    ///
+    /// # Errors
+    /// A field it gives, or the default of one it leaves out, has no value
+    /// the evaluator computes.
+    pub fn written(&mut self, attr: AttrRef<'m>) -> Result<ModelValue<'m>, ModelNoValue<'m>> {
+        let model = self.session.model;
+        self.session
+            .attribute_written(attr.site(), attr.record().id(), &mut self.domain)
+            .map(|value| ModelValue::new(model, value))
+            .map_err(|why| ModelNoValue::new(model, why))
+    }
+
+    /// How long a caller waits on a call of `callable`, an op or an effect, over `line` where
+    /// one carries it, in milliseconds: the least of its limits, or none where no
+    /// `clock.limit` is in effect.
+    ///
+    /// # Errors
+    /// A limit has no value the evaluator computes. The error says why.
+    pub fn limit<K: fair_sema::model::declared::Limitable>(
+        &mut self,
+        callable: Declared<'m, K>,
+        line: Option<LineRef<'m>>,
+    ) -> Result<Option<Rational>, ModelNoValue<'m>> {
+        let model = callable.owner();
+        callable.limit(line, |term| self.most(model, term))
+    }
+
+    /// How long a caller waits on the call `arrival` brings, in milliseconds: the least of the
+    /// limits on its op and its flow line, or none for a send and where no `clock.limit` is in
+    /// effect.
+    ///
+    /// # Errors
+    /// A limit has no value the evaluator computes. The error says why.
+    pub fn arrival_limit(
+        &mut self,
+        arrival: Arrival<'m>,
+    ) -> Result<Option<Rational>, ModelNoValue<'m>> {
+        let model = arrival.receiver().owner();
+        arrival.limit(|term| self.most(model, term))
+    }
+
+    /// A limit's `most` as a number.
+    fn most(
+        &mut self,
+        model: &'m fair_sema::model::Modelled,
+        term: TermRef<'m>,
+    ) -> Result<Rational, ModelNoValue<'m>> {
+        self.value(term)?
+            .raw()
+            .as_num()
+            .ok_or_else(|| ModelNoValue::new(model, NoValue::Fault(CheckerFault::UnexpectedForm)))
+    }
+
+    /// How long `event` waits on its timer, in milliseconds: the `after` of its `clock.timer`,
+    /// or none where it has no timer.
+    ///
+    /// # Errors
+    /// The timer's `after` has no value the evaluator computes. The error says why.
+    pub fn timer(
+        &mut self,
+        event: Declared<'m, kind::Event>,
+    ) -> Result<Option<Rational>, ModelNoValue<'m>> {
+        let model = event.owner();
+        let Some(after) = event.timer_after() else {
+            return Ok(None);
+        };
+        let wait = self.value(after)?.raw().as_num();
+        let wait = wait
+            .ok_or_else(|| ModelNoValue::new(model, NoValue::Fault(CheckerFault::UnexpectedForm)));
+        wait.map(Some)
+    }
+
+    /// The value `attr` gives `field`, or the field's default where it gives
+    /// none.
+    ///
+    /// # Errors
+    /// Neither has a value the evaluator computes. The error says why.
+    pub fn given(
+        &mut self,
+        attr: AttrRef<'m>,
+        field: Declared<'m, kind::Field>,
+    ) -> Result<ModelValue<'m>, ModelNoValue<'m>> {
+        let Some(term) = attr.field_or_default(field) else {
+            let model = field.owner();
+            return Err(ModelNoValue::new(
+                model,
+                NoValue::Fault(CheckerFault::MissingFor(field.id().symbol())),
+            ));
+        };
+        self.value(term)
+    }
+
+    /// Whether the body of the rule `tuple` is of holds of it, its members
+    /// bound to the rule's names in order: vacuously where its filter is false.
+    ///
+    /// # Errors
+    /// It does not compute. The error says why.
+    pub fn holds_over(&mut self, tuple: &RangeTuple<'m>) -> Result<bool, ModelNoValue<'m>> {
+        let model = self.session.model;
+        let head = tuple.range().head();
+        let values: Vec<(Sym, &Partial)> = tuple
+            .members()
+            .iter()
+            .map(|member| Ok((member.declared().sym(), member.value()?)))
+            .collect::<Result<_, &NoValue>>()
+            .map_err(|why| ModelNoValue::new(model, why.clone()))?;
+        let bound = RangeLocals(
+            head.vars()
+                .zip(values)
+                .map(|(var, (sym, part))| (var, sym, part))
+                .collect(),
+        );
+        self.holds_with(head.filter, head.body, &bound)
+            .map_err(|why| ModelNoValue::new(model, why))
+    }
+
+    /// The value of a call at `at` of `of` with `args`.
+    ///
+    /// # Errors
+    /// Why evaluation does not compute it.
+    pub(crate) fn apply(&mut self, of: FnId, args: &[EvalValue], at: NodeRef) -> Evaluated {
+        self.apply_callable(fair_names::symbols::Callable::Fn(of), args, at)
+    }
+
+    pub(crate) fn apply_callable(
+        &mut self,
+        of: fair_names::symbols::Callable,
+        args: &[EvalValue],
+        at: NodeRef,
+    ) -> Evaluated {
+        self.session.call_value(of, args, at, &mut self.domain)
+    }
+
+    /// Calls any concrete callable (`Fn` or inherent `Method`) with `args` at `at`,
+    /// returning a model-bound value.
+    ///
+    /// # Errors
+    /// Why evaluation does not compute it.
+    pub(crate) fn call_callable(
+        &mut self,
+        of: fair_names::symbols::Callable,
+        args: &[EvalValue],
+        at: NodeRef,
+    ) -> Result<ModelValue<'m>, ModelNoValue<'m>> {
+        let model = self.session.model;
+        self.apply_callable(of, args, at)
+            .map(|value| ModelValue::new(model, value))
+            .map_err(|why| ModelNoValue::new(model, why))
+    }
+
+    /// Calls `of` with concrete `args` at `at`, returning a model-bound value.
+    ///
+    /// # Errors
+    /// Why evaluation does not compute it.
+    pub fn call(
+        &mut self,
+        of: FnId,
+        args: &[EvalValue],
+        at: NodeRef,
+    ) -> Result<ModelValue<'m>, ModelNoValue<'m>> {
+        self.call_callable(fair_names::symbols::Callable::Fn(of), args, at)
+    }
+}

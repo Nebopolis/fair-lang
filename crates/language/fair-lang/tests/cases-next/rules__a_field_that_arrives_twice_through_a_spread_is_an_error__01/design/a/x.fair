@@ -1,0 +1,3 @@
+# fair
+record pool { held: int, most: int }
+record job { ...pool, held: text }

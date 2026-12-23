@@ -1,0 +1,3 @@
+warning[types.refinement] a/x.fair:6 tagged: the parameter `l` of `shown` asks `tag_of(n) ≠ ""` of the call `tag_of(n)`, which what holds there does not imply: nothing
+error[names.no_row] a/x.fair:2 label: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 calc: has no row in meta/ids.tsv; fmt mints one

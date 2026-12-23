@@ -1,0 +1,34 @@
+# fair
+use std.observed
+enum ev = go | filed | queued | refused
+enum st = idle | busy
+enum kind = letter | parcel | crate
+record ticket { kind: kind, weight: int, fee: int, bin: int, tries: int, st: st }
+interface Scale
+  op Weigh(int) → int
+interface Desk
+  op Take(ticket) writes input.fee, input.bin, input.tries
+rule r_take must when Desk.Take then input'.fee ≥ 0 ∧ input'.tries = input.tries + 1 ∧ Scale.Weigh ∧ (send(ev.filed) ∨ send(ev.queued) ∨ send(ev.refused))
+record counter { n: int }
+  provides Desk
+    op Take writes input.fee, input.bin, input.tries do Scale.Weigh(input.weight)
+      rule r_letter must when input.kind = letter then input'.fee = (match Scale.Weigh(input.weight).answer | @w when w ≥ 0 → w | _ → 0) ∧ input'.bin = 1 ∧ input'.tries = input.tries + 1 ∧ send(ev.filed)
+      rule r_parcel must when input.kind = parcel then input'.fee = (match Scale.Weigh(input.weight).answer | @w when w ≥ 0 → w + 2 | _ → 2) ∧ input'.bin = 2 ∧ input'.tries = input.tries + 1 ∧ send(ev.queued)
+      rule r_crate must when input.kind = crate then input'.fee = 0 ∧ input'.bin = 0 ∧ input'.tries = input.tries + 1 ∧ send(ev.refused)
+record careless { n: int }
+  provides Desk
+    op Take writes input.fee, input.bin, input.tries
+      rule r_careless must then input'.fee = -1 ∧ input'.bin = 0 ∧ input'.tries = input.tries + 1 ∧ send(ev.refused)
+component outside
+  via observed.outside
+component post
+  var g: Desk
+  var t: ticket
+  machine m over t.st on ev initial idle otherwise stay
+    idle on go → busy do g.Take(t)
+    busy on filed, queued, refused → idle
+  rule r_fee must then t.fee ≥ 0
+  rule r_bin_one must when t.st = idle ∧ t'.st = busy then t'.bin = 1
+flow post → outside { Scale.Weigh }
+flow outside → post { go }
+flow post → post { filed, queued, refused }

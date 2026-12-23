@@ -1,0 +1,5 @@
+# fair
+use std.store
+store.dir notes { path = "{root}/notes", removed = never, owner_only = true }
+store.mount notes_mount { dir = notes, at = "/notes", writable = true }
+store.log journal { entry = entry, most = 1024, kept = memory }

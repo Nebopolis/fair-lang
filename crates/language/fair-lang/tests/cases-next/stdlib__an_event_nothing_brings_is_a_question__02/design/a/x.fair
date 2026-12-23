@@ -1,0 +1,16 @@
+# fair
+enum state = idle | busy
+enum event = go | tick
+record task { state: state }
+record report { text: text }
+component server
+  var t: task
+  machine m over task.state on event initial idle
+    idle on go → busy do send(tick)
+    busy on tick → idle
+    idle on tick → stay
+    busy on go → stay
+component client
+flow client → server { go }
+flow server → server { tick }
+use std.observed

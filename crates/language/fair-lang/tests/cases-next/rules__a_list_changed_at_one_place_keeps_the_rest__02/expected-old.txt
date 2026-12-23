@@ -1,0 +1,2 @@
+error[steps.breaks] a/x.fair:3 r_one_place: `put` breaks it for xs = [], i = 0, x = "a", where it gives ["a"]
+error[names.no_row] a/x.fair:2 put: has no row in meta/ids.tsv; fmt mints one

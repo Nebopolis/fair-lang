@@ -1,0 +1,10 @@
+# fair
+record a { x: int }
+record d { x: int, y: int? }
+fn h(n: int) → a ∪ d = a { x = n }
+  rule r_in must then result ∈ a
+fn pick(w: a ∪ d) → int = match w | ∈ a → 1 | ∈ d → 2
+fn k(n: int) → int = pick(a { x = n })
+  rule r_case must then result = 1
+fn e(n: int) → bool = a { x = n } = _ { x = n }
+  rule r_same must then result

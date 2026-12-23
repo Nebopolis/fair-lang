@@ -1,0 +1,16 @@
+# fair
+enum state = idle | busy | done
+enum event = go | stop | finish
+record task { state: state, armed: bool }
+machine m over task.state on event initial idle terminal done
+  idle on go → busy do arm
+  idle on stop, finish → stay
+  busy on stop → idle
+  busy on go → stay
+  busy on finish → done do disarm
+effect arm writes armed
+  rule r_armed must then armed'
+effect disarm writes armed
+  rule r_disarmed must then ¬ armed'
+rule r_busy_armed for m must when state = busy then armed
+rule r_idle_unarmed for m must when state = idle then ¬ armed

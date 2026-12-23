@@ -1,0 +1,27 @@
+# fair
+enum state = idle | busy | done
+enum event = go { load: (int where self ≥ 0) ∪ text } | cp | fin
+record box {
+  state: state,
+  tag: (int where self ≥ 0) ∪ text,
+  k: (int where self ≥ 0),
+  j: (int where self ≥ 0)
+}
+fn is_num(w: int ∪ text) → bool = match w | ∈ int → true | ∈ text → false
+machine m over box.state on event initial idle otherwise stay
+  idle on go { @load }
+    | load ∈ int → idle do setj(load)
+    | is_num(load) → busy do arm(load)
+    | else → stay
+  idle on cp
+    | tag ∈ int → idle do cpk
+    | else → stay
+  busy on fin → done
+  rule r_int must when state = busy then tag ∈ int
+  rule r_nn must when state = done then tag ∉ int ∨ tag ≥ 0
+effect setj(v: int ∪ text) writes j
+  rule r_setj must then j' = v
+effect arm(l: int ∪ text) writes tag
+  rule r_armed must then tag' = l
+effect cpk writes k
+  rule r_cpk must then k' = tag

@@ -1,0 +1,13 @@
+# fair
+enum state = idle | busy
+enum event = go | stop
+record note { open: bool }
+record task { state: state, x: note }
+machine m over task.state on event initial idle
+  idle on go → busy do raise(x)
+  idle on stop → stay
+  busy on stop → idle
+  busy on go → stay
+effect raise(n: note) writes n.open
+  rule r_raised must then n.open'
+rule r_never for m must then ¬ x.open

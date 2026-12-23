@@ -1,0 +1,17 @@
+error[waits.late] a/x.fair:8: a call of a.Store.Read that its server takes may answer after its limit: the waits of its steps may add to more than the limit
+error[waits.late] a/x.fair:12: a call of a.Store.Stat that its server takes may answer after its limit: a step of it waits on a.cache, which has no bound, and no limit caps the wait
+error[names.no_row] a/x.fair:4: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:14: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:17: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:19: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:20: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:21: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:29: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:31: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:32: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:33: the node has no row in the ids table, so fmt mints it one
+note[flows.unserved] a/x.fair:32 disk: nothing serves Disk.Fetch
+note[flows.unserved] a/x.fair:33 cache: nothing serves Cache.Get

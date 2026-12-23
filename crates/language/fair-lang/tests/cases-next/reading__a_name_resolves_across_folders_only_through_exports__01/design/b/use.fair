@@ -1,0 +1,3 @@
+# fair
+use a { key, secret }
+record r { k: key, s: a.secret, t: a.key, u: nothing }

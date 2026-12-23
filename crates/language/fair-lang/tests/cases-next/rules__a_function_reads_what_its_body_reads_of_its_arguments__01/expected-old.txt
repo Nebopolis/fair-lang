@@ -1,0 +1,7 @@
+warning[steps.undecided] a/x.fair:16 r_more: undecided: after `idle on go → busy` at line 13, it rests on what the check cannot read: (more(s) = 0)′
+error[names.no_row] a/x.fair:2 st: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 ev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 srv: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 a: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18: has no row in meta/ids.tsv; fmt mints one

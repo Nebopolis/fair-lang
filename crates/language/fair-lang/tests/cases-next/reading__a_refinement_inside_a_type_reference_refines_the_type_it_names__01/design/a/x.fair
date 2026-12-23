@@ -1,0 +1,5 @@
+# fair
+record shape { of: TYPE[(int where self > 0)] }
+shape s { of = int }
+type pos = (int where self > 0)
+fn g(x: int ∪ text) → bool = x ∈ pos

@@ -1,0 +1,13 @@
+error[types.ambiguous] a/x.fair:15 two provisions of the type would answer, `provides On[start]` and `provides On[stop]`: call it on a value of the one interface
+error[types.ambiguous] a/x.fair:17 two ops of the name would answer, `Take` of `On[start]` and of `On[stop]`: call it on a value of the one interface
+error[names.no_row] a/x.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:11 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:12 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:13 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:14 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:15 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:16 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:17 the node has no row in the ids table, so fmt mints it one

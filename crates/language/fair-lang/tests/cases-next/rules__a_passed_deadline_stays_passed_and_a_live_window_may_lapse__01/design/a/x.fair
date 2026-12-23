@@ -1,0 +1,17 @@
+# fair
+use std.clock { elapsed, live, passed }
+enum s = idle | asking
+enum e = tick | done
+record slot { st: s, held_until: time?, last: time?, window_end: time? }
+const floor: duration = 5m
+effect stamp writes last
+  rule r_stamp must then last' = now
+machine m over slot.st on e initial idle
+  idle on tick
+    | passed(held_until) ∧ elapsed(last, floor) ∧ live(window_end) → asking do stamp
+    | else → stay
+  asking on done → idle
+  asking on tick → stay
+  idle on done → stay
+rule r_asking_passed for m must when st = asking then passed(held_until)
+rule r_asking_live for m must when st = asking then live(window_end)

@@ -1,0 +1,457 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::io::Write as _;
+use std::path::Path;
+
+use fair_form::{Print, Printer};
+use fair_lang::{
+    Design, FieldNext, FieldValues, MachineInvariant, MachineSpec, MachineTransition, StateExpr,
+    StateFieldSpec,
+};
+use fair_os::{Disk, WholeFile as _};
+
+/// One deterministically lowered state machine: its TLA+ module name, generated
+/// `.tla` and `.cfg` files, and structured transition graph for model checking.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoweredMachine {
+    /// Original `.fair` path of the machine (e.g. `launch.launcher.launch_route`).
+    pub source_name: String,
+    /// Valid TLA+ module identifier derived deterministically from `source_name`.
+    pub module_name: String,
+    /// Upper-level machine this machine refines, if any.
+    pub refines: Option<String>,
+    /// Declared field names on the machine's state record, if any.
+    pub state_fields: Vec<String>,
+    /// Modeled finite-domain fields (`bool` and payloadless `enum`) on the state record.
+    pub finite_fields: Vec<StateFieldSpec>,
+    /// The inputs its guards read, each a value the world gives afresh at each step.
+    pub inputs: Vec<StateFieldSpec>,
+    /// Lowered finite-state invariants (`rule ... for M`).
+    pub invariants: Vec<MachineInvariant>,
+    /// Generated TLA+2 specification (`<module_name>.tla`).
+    pub tla: String,
+    /// Generated TLC model configuration (`<module_name>.cfg`).
+    pub cfg: String,
+    /// All state names in declaration order.
+    pub states: Vec<String>,
+    /// Initial state names.
+    pub initial: Vec<String>,
+    /// Terminal state names.
+    pub terminal: Vec<String>,
+    /// Event names.
+    pub events: Vec<String>,
+    /// Transition edges.
+    pub transitions: Vec<MachineTransition>,
+}
+
+/// Converts a `.fair` node path into a deterministic valid TLA+ identifier.
+fn tla_ident(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    if out.is_empty() || out.as_bytes()[0].is_ascii_digit() {
+        out.insert_str(0, "M_");
+    }
+    out
+}
+
+/// Formats a slice of string literals as a TLA+ set literal `{"a", "b"}`.
+fn tla_string_set(items: &[String]) -> String {
+    if items.is_empty() {
+        return "{}".to_owned();
+    }
+    let quoted: Vec<String> = items.iter().map(|s| format!("\"{s}\"")).collect();
+    format!("{{{}}}", quoted.join(", "))
+}
+
+/// Formats a finite field value for TLA+: `TRUE`/`FALSE` for booleans, quoted string for enums.
+fn tla_field_val(val: &str, is_bool: bool) -> String {
+    if is_bool {
+        if val == "true" {
+            "TRUE".to_owned()
+        } else {
+            "FALSE".to_owned()
+        }
+    } else {
+        format!("\"{val}\"")
+    }
+}
+
+/// The TLA+ variable of the input whose fn's path is `input`, apart from every field's.
+fn input_var(input: &str) -> String {
+    format!("in_{}", tla_ident(input))
+}
+
+/// Formats a [`StateExpr`] as a TLA+ boolean expression.
+fn tla_state_expr(expr: &StateExpr, field_vars: &BTreeMap<&str, (String, bool)>) -> String {
+    match expr {
+        StateExpr::True => "TRUE".to_owned(),
+        StateExpr::False => "FALSE".to_owned(),
+        StateExpr::PhaseIs(v) => format!("state = \"{v}\""),
+        StateExpr::FieldIs { field, value } => {
+            if let Some((var, is_bool)) = field_vars.get(field.as_str()) {
+                format!("{var} = {}", tla_field_val(value, *is_bool))
+            } else {
+                format!("f_{} = \"{value}\"", tla_ident(field))
+            }
+        }
+        // No enum variant is named `true` or `false`, so those name a `bool` input's values.
+        StateExpr::InputIs { input, value } => format!(
+            "{} = {}",
+            input_var(input),
+            tla_field_val(value, matches!(value.as_str(), "true" | "false"))
+        ),
+        StateExpr::Not(inner) => format!("~({})", tla_state_expr(inner, field_vars)),
+        StateExpr::And(items) => {
+            if items.is_empty() {
+                "TRUE".to_owned()
+            } else {
+                let parts: Vec<String> = items
+                    .iter()
+                    .map(|e| format!("({})", tla_state_expr(e, field_vars)))
+                    .collect();
+                parts.join(" /\\ ")
+            }
+        }
+        StateExpr::Or(items) => {
+            if items.is_empty() {
+                "FALSE".to_owned()
+            } else {
+                let parts: Vec<String> = items
+                    .iter()
+                    .map(|e| format!("({})", tla_state_expr(e, field_vars)))
+                    .collect();
+                parts.join(" \\/ ")
+            }
+        }
+        StateExpr::Implies(lhs, rhs) => format!(
+            "(({}) => ({}))",
+            tla_state_expr(lhs, field_vars),
+            tla_state_expr(rhs, field_vars)
+        ),
+    }
+}
+
+/// Formats a [`FieldNext`] update as a TLA+ next-state predicate over `{var}'`.
+fn tla_field_next(
+    var: &str,
+    is_bool: bool,
+    domain: &[String],
+    next: &FieldNext,
+    field_vars: &BTreeMap<&str, (String, bool)>,
+) -> String {
+    let dom = || {
+        if is_bool {
+            "BOOLEAN".to_owned()
+        } else {
+            tla_string_set(domain)
+        }
+    };
+    match next {
+        FieldNext::Set(val) => format!("{var}' = {}", tla_field_val(val, is_bool)),
+        FieldNext::Exclude(val) => format!(
+            "({var}' \\in {} /\\ {var}' /= {})",
+            dom(),
+            tla_field_val(val, is_bool)
+        ),
+        FieldNext::Any => format!("{var}' \\in {}", dom()),
+        FieldNext::Among(values) => {
+            let values: Vec<String> = (values.iter())
+                .map(|val| tla_field_val(val, is_bool))
+                .collect();
+            format!("{var}' \\in {{{}}}", values.join(", "))
+        }
+        FieldNext::When {
+            branches,
+            otherwise,
+        } => {
+            let mut expr = tla_field_next(var, is_bool, domain, otherwise, field_vars);
+            for (cond, branch) in branches.iter().rev() {
+                let c = tla_state_expr(cond, field_vars);
+                let b = tla_field_next(var, is_bool, domain, branch, field_vars);
+                expr = format!("(IF {c} THEN ({b}) ELSE ({expr}))");
+            }
+            expr
+        }
+    }
+}
+
+/// Emits the TLA+2 action definitions for `spec` into `tla`, returning their names.
+fn emit_tla_actions(
+    tla: &mut String,
+    spec: &MachineSpec,
+    field_vars: &BTreeMap<&str, (String, bool)>,
+) -> Vec<String> {
+    let mut action_names = Vec::new();
+    let mut seen_names: BTreeSet<String> = BTreeSet::new();
+    for (idx, tr) in spec.transitions.iter().enumerate() {
+        let base = format!(
+            "Step_{}_{}_{}",
+            tla_ident(&tr.from),
+            tla_ident(&tr.event),
+            tla_ident(&tr.to)
+        );
+        let action = if seen_names.insert(base.clone()) {
+            base
+        } else {
+            format!("{base}_{idx}")
+        };
+        if !tr.calls.is_empty() {
+            let _ = writeln!(tla, "\\* calls: {}", tr.calls.join(", "));
+        }
+        let _ = writeln!(tla, "{action} ==");
+        let _ = writeln!(tla, "  /\\ state = \"{}\"", tr.from);
+        if let Some(guard) = &tr.guard_expr {
+            let mut read = BTreeSet::new();
+            guard.referenced_inputs(&mut read);
+            // The world gives each input it reads afresh at the step.
+            let chosen: Vec<String> = (spec.inputs.iter())
+                .filter(|input| read.contains(&input.name))
+                .map(|input| {
+                    let dom = if input.values == FieldValues::Bool {
+                        "BOOLEAN".to_owned()
+                    } else {
+                        tla_string_set(&input.domain)
+                    };
+                    format!("{} \\in {dom}", input_var(&input.name))
+                })
+                .collect();
+            let guard = tla_state_expr(guard, field_vars);
+            if chosen.is_empty() {
+                let _ = writeln!(tla, "  /\\ {guard}");
+            } else {
+                let _ = writeln!(tla, "  /\\ \\E {} : {guard}", chosen.join(", "));
+            }
+        }
+        let _ = writeln!(tla, "  /\\ state' = \"{}\"", tr.to);
+        let _ = writeln!(tla, "  /\\ last_event' = \"{}\"", tr.event);
+        let mut unchanged = Vec::new();
+        for f in &spec.finite_fields {
+            let Some((var, is_bool)) = field_vars.get(f.name.as_str()) else {
+                continue;
+            };
+            match tr.field_updates.get(&f.name) {
+                Some(next) => {
+                    let expr = tla_field_next(var, *is_bool, &f.domain, next, field_vars);
+                    let _ = writeln!(tla, "  /\\ {expr}");
+                }
+                None => unchanged.push(var.as_str()),
+            }
+        }
+        if !unchanged.is_empty() {
+            let _ = writeln!(tla, "  /\\ UNCHANGED <<{}>>", unchanged.join(", "));
+        }
+        let _ = writeln!(tla);
+        action_names.push(action);
+    }
+    action_names
+}
+
+/// Emits the TLA+ module header, variables, domains, `TypeOK`, and `Init`.
+fn emit_tla_preamble(
+    tla: &mut String,
+    module_name: &str,
+    source_name: &str,
+    spec: &MachineSpec,
+    field_vars: &BTreeMap<&str, (String, bool)>,
+) {
+    let _ = writeln!(tla, "---- MODULE {module_name} ----");
+    let _ = writeln!(
+        tla,
+        "\\* Deterministically lowered from .fair machine `{source_name}`."
+    );
+    if let Some(comp) = &spec.component {
+        let _ = writeln!(tla, "\\* Hosting component: `{comp}`.");
+    }
+    if let Some(upper) = &spec.refines {
+        let _ = writeln!(tla, "\\* Refines: `{upper}`.");
+    }
+    if !spec.state_fields.is_empty() {
+        let _ = writeln!(
+            tla,
+            "\\* State record fields: {}.",
+            spec.state_fields.join(", ")
+        );
+    }
+    let mut all_vars: Vec<String> = vec!["state".to_owned(), "last_event".to_owned()];
+    for f in &spec.finite_fields {
+        if let Some((var, _)) = field_vars.get(f.name.as_str()) {
+            all_vars.push(var.clone());
+        }
+    }
+
+    let _ = writeln!(tla, "EXTENDS FiniteSets");
+    let _ = writeln!(tla);
+    let _ = writeln!(tla, "VARIABLES {}", all_vars.join(", "));
+    let _ = writeln!(tla, "vars == <<{}>>", all_vars.join(", "));
+    let _ = writeln!(tla);
+    let _ = writeln!(tla, "States == {}", tla_string_set(&spec.states));
+    let _ = writeln!(tla, "TerminalStates == {}", tla_string_set(&spec.terminal));
+    let _ = writeln!(tla, "NonTerminalStates == States \\ TerminalStates");
+    let events_with_init: Vec<String> = std::iter::once("INIT".to_owned())
+        .chain(spec.events.iter().cloned())
+        .collect();
+    let _ = writeln!(tla, "Events == {}", tla_string_set(&events_with_init));
+    let _ = writeln!(tla);
+    let _ = writeln!(tla, "TypeOK ==");
+    let _ = writeln!(tla, "  /\\ state \\in States");
+    let _ = writeln!(tla, "  /\\ last_event \\in Events");
+    for f in &spec.finite_fields {
+        if let Some((var, is_bool)) = field_vars.get(f.name.as_str()) {
+            let dom = if *is_bool {
+                "BOOLEAN".to_owned()
+            } else {
+                tla_string_set(&f.domain)
+            };
+            let _ = writeln!(tla, "  /\\ {var} \\in {dom}");
+        }
+    }
+    let _ = writeln!(tla);
+    let _ = writeln!(tla, "Init ==");
+    if spec.initial.is_empty() {
+        let _ = writeln!(tla, "  /\\ state \\in States");
+    } else {
+        let _ = writeln!(tla, "  /\\ state \\in {}", tla_string_set(&spec.initial));
+    }
+    let _ = writeln!(tla, "  /\\ last_event = \"INIT\"");
+    for f in &spec.finite_fields {
+        if let Some((var, is_bool)) = field_vars.get(f.name.as_str()) {
+            if let Some(def) = &f.default {
+                let _ = writeln!(tla, "  /\\ {var} = {}", tla_field_val(def, *is_bool));
+            } else {
+                let dom = if *is_bool {
+                    "BOOLEAN".to_owned()
+                } else {
+                    tla_string_set(&f.domain)
+                };
+                let _ = writeln!(tla, "  /\\ {var} \\in {dom}");
+            }
+        }
+    }
+    let _ = writeln!(tla);
+}
+
+/// Deterministically lowers a single [`MachineSpec`] to TLA+ (`.tla`) and TLC config (`.cfg`).
+#[must_use]
+pub fn lower_machine(spec: &MachineSpec) -> LoweredMachine {
+    let source_name = spec.name.to_string();
+    let module_name = tla_ident(&source_name);
+
+    let field_vars: BTreeMap<&str, (String, bool)> = spec
+        .finite_fields
+        .iter()
+        .map(|f| {
+            (
+                f.name.as_str(),
+                (
+                    format!("f_{}", tla_ident(&f.name)),
+                    f.values == FieldValues::Bool,
+                ),
+            )
+        })
+        .collect();
+
+    let mut tla = String::new();
+    emit_tla_preamble(&mut tla, &module_name, &source_name, spec, &field_vars);
+
+    let action_names = emit_tla_actions(&mut tla, spec, &field_vars);
+
+    // Terminal states stutter cleanly so TLC does not report expected completion as deadlock.
+    let _ = writeln!(tla, "Terminate ==");
+    let _ = writeln!(tla, "  /\\ state \\in TerminalStates");
+    let _ = writeln!(tla, "  /\\ UNCHANGED vars");
+    let _ = writeln!(tla);
+
+    let _ = writeln!(tla, "Next ==");
+    if action_names.is_empty() {
+        let _ = writeln!(tla, "  \\/ Terminate");
+    } else {
+        for action in &action_names {
+            let _ = writeln!(tla, "  \\/ {action}");
+        }
+        if !spec.terminal.is_empty() {
+            let _ = writeln!(tla, "  \\/ Terminate");
+        }
+    }
+    let _ = writeln!(tla);
+    let _ = writeln!(tla, "Spec == Init /\\ [][Next]_vars");
+    let _ = writeln!(tla);
+    let _ = writeln!(tla, "NoInvalidState == state \\in States");
+    let mut inv_names = Vec::new();
+    for inv in &spec.invariants {
+        let inv_id = format!("Inv_{}", tla_ident(&inv.name.to_string()));
+        let _ = writeln!(
+            tla,
+            "{inv_id} == {}",
+            tla_state_expr(&inv.expr(), &field_vars)
+        );
+        inv_names.push(inv_id);
+    }
+    let _ = writeln!(tla, "====");
+
+    let mut cfg = String::new();
+    let _ = writeln!(cfg, "SPECIFICATION Spec");
+    let _ = writeln!(cfg, "INVARIANT TypeOK");
+    let _ = writeln!(cfg, "INVARIANT NoInvalidState");
+    for inv_id in &inv_names {
+        let _ = writeln!(cfg, "INVARIANT {inv_id}");
+    }
+
+    LoweredMachine {
+        source_name,
+        module_name,
+        refines: spec.refines.as_ref().map(ToString::to_string),
+        state_fields: spec.state_fields.clone(),
+        finite_fields: spec.finite_fields.clone(),
+        inputs: spec.inputs.clone(),
+        invariants: spec.invariants.clone(),
+        tla,
+        cfg,
+        states: spec.states.clone(),
+        initial: spec.initial.clone(),
+        terminal: spec.terminal.clone(),
+        events: spec.events.clone(),
+        transitions: spec.transitions.clone(),
+    }
+}
+
+/// Deterministically lowers every state machine declared in `design`.
+#[must_use]
+pub fn lower_design(design: &Design) -> Vec<LoweredMachine> {
+    design.machines().iter().map(lower_machine).collect()
+}
+
+/// Raw UTF-8 text wrapper for atomic emission through `fair_os::WholeFile`.
+struct RawText<'a>(&'a str);
+
+impl Print for RawText<'_> {
+    fn print(&self, to: &mut Printer<'_>) -> std::io::Result<()> {
+        to.write_all(self.0.as_bytes())
+    }
+}
+
+/// Writes every lowered machine's `<module>.tla` and `<module>.cfg` into `dir`.
+///
+/// # Errors
+/// Returns an [`fair_os::OsError`] if creating or atomically replacing a file fails.
+pub fn emit_lowered(
+    dir: &Path,
+    lowered: &[LoweredMachine],
+) -> Result<Vec<String>, fair_os::OsError> {
+    Disk::make_dir(dir)?;
+    let mut written = Vec::with_capacity(lowered.len() * 2);
+    for m in lowered {
+        let tla_name = format!("{}.tla", m.module_name);
+        let cfg_name = format!("{}.cfg", m.module_name);
+        dir.join(&tla_name).write_whole(&RawText(&m.tla))?;
+        dir.join(&cfg_name).write_whole(&RawText(&m.cfg))?;
+        written.push(tla_name);
+        written.push(cfg_name);
+    }
+    Ok(written)
+}

@@ -1,0 +1,21 @@
+error[steps.breaks] a/life.fair:5 r_result_when_shut: `open on park → park_to` at line 23 breaks it: state′ = parked, result′ = none [park_to=parked]
+warning[machines.unreachable] a/life.fair:18 door_life: `parked` is unreachable from `open` [park_to=open]
+warning[machines.dead_end] a/life.fair:18 door_life: `parked` is no terminal state, and no transition leaves it [park_to=parked]
+error[names.unresolved] a/life.fair:4 reason_cleared: `hold` names nothing in scope
+error[names.no_row] a/life.fair:2 results: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/life.fair:3 has_result: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/life.fair:4 reason_cleared: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/life.fair:5 r_result_when_shut: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/life.fair:6 clear_result: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/life.fair:8 end_with_result: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/life.fair:11 moves: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/life.fair:12 retry_after: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/life.fair:13 park_to: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/life.fair:14 reopen_shut: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/life.fair:16 c: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/life.fair:25 r_kept: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/vocab.fair:2 st: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/vocab.fair:4 ev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/vocab.fair:5 cause: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/vocab.fair:6 note: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/vocab.fair:7 door: has no row in meta/ids.tsv; fmt mints one

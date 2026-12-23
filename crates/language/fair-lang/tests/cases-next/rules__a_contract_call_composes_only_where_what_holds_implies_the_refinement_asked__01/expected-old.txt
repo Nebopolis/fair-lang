@@ -1,0 +1,8 @@
+warning[types.refinement] a/x.fair:8 tagged: the parameter `l` of `shown` asks `tag_of(n) ≠ ""` of the call `tag_of(n)`, which what holds there does not imply: `n > 0`
+error[names.no_row] a/x.fair:2 label: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 name_of: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 tag_of: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 shown: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 named: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 tagged: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 matched: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,5 @@
+# fair
+record fit { ok: bool, left: int }
+var used: int
+effect add_requests(n: int) → fit writes used
+  rule r_fits must then result.ok ⇔ used + n ≤ 10

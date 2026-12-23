@@ -1,0 +1,225 @@
+//! What a call of an effect or an op reaches: the one walk of the calls a step makes, which the
+//! flow table and the model both ask. It reads the effects' signatures, the attributes in effect
+//! and the elaborated bodies, all of which stand before the flow table is built.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
+use crate::HasTypes;
+use crate::elaborated::{Elaborated, HasTerms};
+use crate::form::BodyKey;
+use fair_names::symbols::{Doer, Group as _, Holder, OpId, Routine, RuleId, Sym};
+use fair_terms::{Callee, ReadBy};
+
+use super::applied::Applied;
+use super::effects::Effects;
+
+/// How many calls reach a body, which the step waits for and which it does not.
+#[derive(Clone, Copy, Default, Debug)]
+pub(super) struct Times {
+    pub(super) waited: u32,
+    pub(super) unwaited: u32,
+}
+
+impl Times {
+    pub(super) fn add(&mut self, other: Times) {
+        self.waited = self.waited.saturating_add(other.waited);
+        self.unwaited = self.unwaited.saturating_add(other.unwaited);
+    }
+}
+
+/// What one call of an effect or op reaches, asked once for each callee: the bodies its calls
+/// are written in, and what it waits on.
+#[derive(Clone, Default, Debug)]
+pub(super) struct Reached {
+    /// Each body, with how many calls reach it. A body is waited for where no `process.detached`
+    /// or `clock.blocking` effect is on the path to it.
+    pub(super) bodies: BTreeMap<BodyKey, Times>,
+    /// Each op or effect it waits on, in the order reached, with whether it blocks and how many
+    /// calls wait on it: an op answers, a `clock.blocking` effect is one call that each call of
+    /// it waits for. A detached op or effect is not waited for, nor is what it calls.
+    pub(super) waits: Vec<(Sym, bool, u32)>,
+}
+
+impl Reached {
+    fn body(&mut self, body: BodyKey, waited: bool) {
+        let times = self.bodies.entry(body).or_default();
+        if waited {
+            times.waited = times.waited.saturating_add(1);
+        } else {
+            times.unwaited = times.unwaited.saturating_add(1);
+        }
+    }
+
+    /// Takes in what one call inside it reaches: its bodies as waited only where this is, and
+    /// what it waits on where this call is not cut off.
+    fn take(&mut self, inside: &Reached, waited: bool) {
+        for (body, times) in &inside.bodies {
+            let times = if waited {
+                *times
+            } else {
+                Times {
+                    waited: 0,
+                    unwaited: times.waited.saturating_add(times.unwaited),
+                }
+            };
+            self.bodies.entry(*body).or_default().add(times);
+        }
+        if !waited {
+            return;
+        }
+        for &(waits, blocks, times) in &inside.waits {
+            match (self.waits.iter_mut()).find(|(w, b, _)| (*w, *b) == (waits, blocks)) {
+                Some(known) => known.2 = known.2.saturating_add(times),
+                None => self.waits.push((waits, blocks, times)),
+            }
+        }
+    }
+}
+
+/// The walk, remembering each callee's answer so that no chain of effects is walked twice.
+pub(super) struct Reaching<'a> {
+    typed: &'a Elaborated,
+    applied: &'a Applied,
+    effects: &'a Effects,
+    known: BTreeMap<Callee, Rc<Reached>>,
+    open: BTreeSet<Callee>,
+}
+
+impl<'a> Reaching<'a> {
+    pub(super) fn new(
+        typed: &'a Elaborated,
+        applied: &'a Applied,
+        effects: &'a Effects,
+    ) -> Reaching<'a> {
+        Reaching {
+            typed,
+            applied,
+            effects,
+            known: BTreeMap::new(),
+            open: BTreeSet::new(),
+        }
+    }
+
+    /// What a call of `callee` reaches; a callee already being walked reaches nothing again.
+    pub(super) fn of(&mut self, callee: Callee) -> Rc<Reached> {
+        if let Some(known) = self.known.get(&callee) {
+            return Rc::clone(known);
+        }
+        if !self.open.insert(callee) {
+            return Rc::default();
+        }
+        let reached = Rc::new(self.walk(callee));
+        self.open.remove(&callee);
+        self.known.insert(callee, Rc::clone(&reached));
+        reached
+    }
+
+    fn walk(&mut self, callee: Callee) -> Reached {
+        let mut reached = Reached::default();
+        if let Some(op) = callee.served() {
+            if !self.detached(callee) {
+                reached.waits.push((op.symbol(), false, 1));
+            }
+            return reached;
+        }
+        let sigs = self.typed.signed().sigs();
+        // A call on a value through the op's interface makes the calls the op's rules name.
+        if let (None, Some((op, _))) = (callee.body(), callee.stepped_on_value(sigs)) {
+            let rules = self.contract(op);
+            for rule in &rules {
+                reached.body(BodyKey::Rule(*rule), true);
+            }
+            for made in self.named(&rules) {
+                let inside = self.of(made);
+                reached.take(&inside, true);
+            }
+            return reached;
+        }
+        // A writing definition does what its frame, its `do` and its rules say, as an effect.
+        let doer = match callee.body() {
+            Some(Routine::Effect(effect)) => Doer::Effect(effect),
+            Some(Routine::Method(method)) if callee.makes_step() => Doer::Method(method),
+            Some(Routine::Answer(answer)) if callee.writes_answering(sigs).is_some() => {
+                Doer::Answer(answer)
+            }
+            Some(Routine::Fn(_) | Routine::Method(_) | Routine::Answer(_)) | None => {
+                return reached;
+            }
+        };
+        let cut = self.detached(callee);
+        let blocking = self.blocks(callee);
+        // A blocking effect is one call whose limit caps what it calls.
+        let waited = !cut && !blocking;
+        reached.body(BodyKey::from(doer), waited);
+        for rule in self.effects.signature(callee).rules() {
+            reached.body(BodyKey::Rule(*rule), waited);
+        }
+        if blocking && !cut {
+            reached.waits.push((doer.symbol(), true, 1));
+        }
+        for made in self.nested(callee) {
+            let inside = self.of(made);
+            reached.take(&inside, waited);
+        }
+        reached
+    }
+
+    /// The rules of the contract of `op`, which each call of it through its interface makes.
+    fn contract(&self, op: OpId) -> Vec<RuleId> {
+        let of = ReadBy::Op(op);
+        let promises = self.typed.bodies().promises();
+        promises
+            .filter(|one| one.of == of)
+            .map(|one| one.rule)
+            .collect()
+    }
+
+    /// Whether `callee` is an op or effect marked `process.detached`.
+    fn detached(&self, callee: Callee) -> bool {
+        let Some(detached) = self.typed.vocab().detached else {
+            return false;
+        };
+        self.applied
+            .carries(Holder::Decl(callee.symbol()), detached)
+    }
+
+    /// Whether `callee` is an effect marked `clock.blocking`.
+    fn blocks(&self, callee: Callee) -> bool {
+        let Some(blocking) = self.typed.vocab().blocking else {
+            return false;
+        };
+        let Some(effect) = callee.effect() else {
+            return false;
+        };
+        self.applied
+            .carries(Holder::Decl(effect.symbol()), blocking)
+    }
+
+    /// The callees a step makes in the body of the effect or definition `callee`: its `do`
+    /// list and the calls its rules name.
+    fn nested(&self, callee: Callee) -> Vec<Callee> {
+        let signature = self.effects.signature(callee);
+        let mut inside: Vec<Callee> = (signature.does().iter())
+            .filter_map(|site| Some(site.call()?.callee))
+            .collect();
+        inside.extend(self.named(signature.rules()));
+        inside
+    }
+
+    /// The callees the `when` and `then` of `rules` name, less the calls a rule only reads.
+    fn named(&self, rules: &[RuleId]) -> Vec<Callee> {
+        let mut inside = Vec::new();
+        for rule in rules {
+            let Some(viewed) = self.typed.bodies().view(*rule) else {
+                continue;
+            };
+            let parts = viewed.parts();
+            for term in parts.parts.when.into_iter().chain([parts.parts.then]) {
+                let (calls, _) = viewed.built().term(term).step_effects(self.typed.signed());
+                inside.extend(calls.into_iter().map(|call| call.callee));
+            }
+        }
+        inside
+    }
+}

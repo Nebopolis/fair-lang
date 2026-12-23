@@ -1,0 +1,6 @@
+error[types.mismatch] a/x.fair:9 late: `until` is a time?, where time is asked
+error[names.no_row] a/x.fair:2 until: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 pending: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 known: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 wake: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 late: has no row in meta/ids.tsv; fmt mints one

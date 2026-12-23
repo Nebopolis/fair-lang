@@ -1,0 +1,1 @@
+error[names.no_row] jobs/settings.fair:2 settings: has no row in meta/ids.tsv; fmt mints one

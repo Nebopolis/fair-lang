@@ -1,0 +1,4 @@
+# fair
+component c
+  var seen: (int where self ∈ 0 .. 3)
+  rule r_seen must then seen' > 5

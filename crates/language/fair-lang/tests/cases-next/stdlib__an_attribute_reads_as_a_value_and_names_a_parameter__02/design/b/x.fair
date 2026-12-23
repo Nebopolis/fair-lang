@@ -1,0 +1,5 @@
+# fair
+use std.observed
+pub const v: text = "1.0"
+pub component c
+  via observed.outside { version = v }

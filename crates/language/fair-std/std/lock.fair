@@ -1,0 +1,23 @@
+# fair
+use std.observed
+component kernel
+  via observed.outside { version = "Linux 2.6" }
+enum lock_state = absent | held | stale
+  subset free = absent | stale
+enum lock_event = acquire | release | holder_dies
+record lock { state: lock_state }
+machine locking over lock.state on lock_event initial absent otherwise refuse
+  absent, stale on acquire → held
+  held on acquire → refuse
+  held on release → absent
+  held on holder_dies → stale
+  absent, stale on release, holder_dies → stay
+effect acquire(l: lock) writes l.state
+  via step_of { machine = locking, on = lock_event.acquire }
+effect release(l: lock) writes l.state
+  via step_of { machine = locking, on = lock_event.release }
+rule k_freed_at_exit for locking must when lock.state = held ∧ holder_dies then lock.state' ∈ free
+  via observed.fact { of = kernel, source = "flock(2)" }
+record owned {}
+  via attr { on = { `const`, variant } }
+fn held_path(p: path) → path ∈ path where parent(self) = parent(p) ∧ self ≠ p

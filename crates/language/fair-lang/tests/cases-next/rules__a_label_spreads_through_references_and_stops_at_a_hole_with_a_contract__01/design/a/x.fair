@@ -1,0 +1,13 @@
+# fair
+enum m = a | b
+const base: int = ?
+  asks {| from what? |}
+const limit: int = ? where result > base
+  asks {| how many? |}
+const mode: m = ? ∈ { a, b } interim a
+  asks {| which? |}
+fn uses_limit = limit > 1
+fn uses_mode = mode = a
+fn both = uses_limit ∧ uses_mode
+fn told = true
+  clarify {| as ⟦uses_mode⟧ says |}

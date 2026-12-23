@@ -1,0 +1,23 @@
+# fair-ids 1
+0q8hdfwd	flow	a			522f67d7
+13m8n4r2	enum	a		ev	217cb04e
+446crvsb	record	a		n3	3986ba25
+6cqt6eme	var	a	x261rp6c	h	ee0bd93d
+73zs9266	transition	a	rv0hhn7z		dc911789
+849gtep5	rule	a	kg7gkcsh	r_raise	65b83cff
+90md0a1h	record	a		holder	3a65bdb8
+a8zwhc1z	record	a		n8	3598e208
+bt9sd0eb	record	a		n2	97295cde
+d4vgz9xb	record	a		n6	12b9ca4a
+em0t3fkr	record	a		n4	4ffb556c
+he057kq8	record	a		n7	87175c21
+kg7gkcsh	effect	a	x261rp6c	raise	a6fdfe8e
+mq11a6qx	record	a		n5	4086e8d3
+pqjypr6p	enum	a		st	8bddb8ff
+rv0hhn7z	machine	a	x261rp6c	m	266a51a4
+rvehf9kv	record	a		n0	41bcd3c0
+rxkr2jbp	record	a		n9	d4b588b5
+v90cwrq2	record	a		n1	582febd7
+wz68kj1t	component	a		client	66e64116
+x0c7vzbq	transition	a	rv0hhn7z		4a1a6e46
+x261rp6c	component	a		c	47f556ad

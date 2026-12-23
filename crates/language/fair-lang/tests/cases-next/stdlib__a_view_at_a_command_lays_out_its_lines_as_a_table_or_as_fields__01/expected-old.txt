@@ -1,0 +1,7 @@
+error[names.no_row] a/x.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:10 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:11 the node has no row in the ids table, so fmt mints it one
+error[names.unresolved] a/x.fair:11 `grid` names no variant of `view.line_layout`
+error[model.breaks] a/x.fair:12 again: breaks `view.v_shows_each_once` for v = again: ∀ v ∈ view · sets.distinct(v.shows)
+error[names.no_row] a/x.fair:12 the node has no row in the ids table, so fmt mints it one

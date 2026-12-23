@@ -1,0 +1,20 @@
+# fair
+use std.store
+use std.view
+store.dir state { path = ".fairbanks" }
+store.dir merges { path = "merge", under = state }
+store.file saved { path = "s.json", under = merges, holds = text, format = text }
+store.file odd { path = "x", under = saved, holds = text, format = text }
+fn kept(p: path) = p = store.path_of(saved)
+  rule r_kept must then p = ".fairbanks/merge/s.json" ⇒ result
+fn beside(t: path) → path = join_path(parent(t), stem(t))
+  rule r_beside must then (
+    (t = "a/s.jsonl" ⇒ result = "a/s")
+    ∧ (t = "s.jsonl" ⇒ result = "s")
+    ∧ base_name("a/s.jsonl") = "s.jsonl"
+  )
+record row { n: int }
+type row_alias = row
+store.log rows { entry = row, most = 10 }
+store.log dirs { entry = merges, most = 10 }
+view.view shown { of = row_alias, at = command { program = "x", words = ["y"] }, shows = [n] }

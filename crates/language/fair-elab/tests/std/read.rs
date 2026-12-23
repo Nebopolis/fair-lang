@@ -1,0 +1,81 @@
+//! What reading a design gives, as the diagnostics say: each fault one
+//! error.
+
+use std::sync::Arc;
+
+use crate::common::{Design, NO_CLAIMS, core, core_files, design, design_over, language, std};
+use fair_lang_base::Diag;
+
+fn errors(design: &Design) -> Vec<(String, String)> {
+    let shown = |diag: &Diag| {
+        let path = design.path(diag.at().file()).map(ToString::to_string);
+        (path.unwrap_or_default(), diag.what().to_string())
+    };
+    design.diags().into_iter().map(shown).collect()
+}
+
+fn design_errors(text: &str) -> Vec<String> {
+    let read = design(std(), &[("a/x.fair", text)]);
+    errors(&read).into_iter().map(|(_, text)| text).collect()
+}
+
+#[test]
+fn a_type_that_does_not_fit_is_one_error_and_what_is_built_of_it_reports_nothing() {
+    let text = "# fair\nunit usd\nfn f(a: usd, t: text) → int = (a + 1) × 2 + length(nope)\nfn g(s: set[int]) = first(s) = 1\nfn h(l: list[int]) → int = first[text, int](l)\nfn e = first([]) = first([])\nfn later = first([]) = 1\n";
+    assert_eq!(
+        design_errors(text),
+        [
+            "`+` has no rule for a `a.usd` and a int: a number of a unit, a span and a moment go only with their own kind",
+            "`nope` names nothing in scope",
+            "a list[_] is asked here, and this is a set[int]: a set is no list",
+            "`std.core.first` takes 1 type arguments, and 2 are given",
+            "nothing says the type argument `std.core.first.T` of this call, write it: `std.core.first`[…](…)",
+        ]
+    );
+}
+
+#[test]
+fn a_name_in_type_arguments_resolves_and_a_pub_line_names_only_pub_types() {
+    let std = std();
+    let text = "# fair\nrecord hidden {}\npub record open { h: list[hidden] }\nrecord shut { h: hidden }\nvar v: set[nothing]\n";
+    let read = design(std, &[("a/x.fair", text)]);
+    let found: Vec<_> = errors(&read).into_iter().map(|(_, text)| text).collect();
+    assert_eq!(
+        found,
+        [
+            "`a.open` is marked `pub`, and it names the record `a.hidden`, which is not marked `pub`",
+            "`nothing` names nothing in scope",
+        ]
+    );
+}
+
+#[test]
+fn a_state_is_read_of_the_enum_its_machine_runs_over_and_no_enum_is_one_error() {
+    let std = std();
+    let text = "# fair\nenum st = up | down\nenum other = up | sideways\nenum ev = go\nrecord job { state: st, late: st? }\ncomponent c\n  var j: job\n  machine m over j.state on ev initial up\n    up on go → sideways\n  machine n over j.late on ev initial up\n    up on go → down\n";
+    let read = design(std, &[("a/x.fair", text)]);
+    let found: Vec<_> = errors(&read).into_iter().map(|(_, text)| text).collect();
+    assert_eq!(
+        found,
+        [
+            "`sideways` names nothing: the enum `a.st` has no member of that name",
+            "the machine `a.c.n` runs over a state that is of no enum",
+        ]
+    );
+}
+
+#[test]
+fn a_record_std_reads_by_its_role_takes_a_parameters_default_as_any_record_does() {
+    // The core with a default on the value parameter of `map`.
+    let map_default = core().replacen("record map[K, V] {}", "record map[K, V = K] {}", 1);
+    let files = core_files(&map_default, &[]);
+    let std = fair_elab::std(language(), &files, NO_CLAIMS);
+    let std = Arc::new(std.expect("std reads with a default on map's value"));
+    let design_text = "# fair\nfn same(m: map[text]) → map[text, text] = m\nfn other(m: map[text]) → map[text, int] = m\n";
+    let read = design_over(&std, &[("a/x.fair", design_text)]);
+    let found: Vec<_> = errors(&read).into_iter().map(|(_, text)| text).collect();
+    assert_eq!(
+        found,
+        ["a map[text, int] is asked here, and this is a map[text, text] (text where int is asked)"]
+    );
+}

@@ -1,0 +1,6 @@
+# fair
+unit e
+const big: ratio = 1.7976931348623157e308
+const small: ratio = 2.5e-3
+const five: e = 5`e`
+const whole: int = 1e9

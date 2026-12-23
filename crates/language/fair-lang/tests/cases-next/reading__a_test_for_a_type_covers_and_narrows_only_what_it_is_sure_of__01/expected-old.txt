@@ -1,0 +1,11 @@
+error[types.mismatch] a/x.fair:5 a: `w` is an int[] ∪ text, where text is asked
+note[matches.undecided] a/x.fair:6 b: undecided: whether the cases cover every value rests on the case at line 6, whose values the checker cannot list
+error[matches.uncovered] a/x.fair:7 c: the cases leave out `∈ int[]`
+error[types.mismatch] a/x.fair:8 d: `p.v` is an int ∪ text, where int is asked
+error[names.no_row] a/x.fair:2 pos: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 tagged: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 takes: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 a: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 b: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 c: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 d: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,1344 @@
+//! Call precondition extraction and step-prefix checking across a step.
+//!
+//! Each call a step makes has rules relating the state it starts from (`from`)
+//! to the state it leaves (`to`). This module extracts necessary pre-state
+//! conditions from a call's rules without assuming those rules:
+//! - direct pre-state conjuncts (no primed place, no call result, no made call),
+//! - positive projection through `∧`, `∨`, `⇒`, `when`, and `match`,
+//! - substitution and consistency of defining equalities (`v' = e`, `v'`, `¬v'`, `v' ≠ e`),
+//! - numeric bound elimination (`L < v' ≤ U` and chained `lo' < hi'`), and
+//! - recursive precondition extraction for rule-named calls (`when c then inner`).
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use fair_base::{Cited, CitedText};
+use fair_lang_base::Rational;
+use fair_names::symbols::{Doer, FieldId, Routine, RuleId, TypeParamId};
+use fair_sema::model::Modelled;
+use fair_sema::model::place::Root;
+use fair_sema::term::Contract;
+use fair_syntax::NodeRef;
+use fair_terms::{
+    Arm, Binder, Callee, Domain, FieldSource, Form, HoleLimit, LocalRef, Logic, MemberIn,
+    Operation, Ordered, PlaceRoot, StepMade, TermRef, Undecided, Viewed, Written,
+};
+use fair_types::kind::TyId;
+use fair_types::num::{NumBase, NumKind};
+use fair_value::{Interim, Value};
+
+use super::atom::{Atom, AtomOf};
+use super::handles::Why;
+use super::machine::opened_rule;
+use super::plan::{Made, Planned, StepPlan};
+use super::session::{
+    Across, BoundLocals, CallReading, Interpreting, LocalBound, MadeAt, Meant, Opening, Opens,
+    Repr, Truthful, TypeIs,
+};
+use super::sorts::Shape;
+use super::step::Argued;
+use super::theory::World;
+use super::truths::{self, both, either, then};
+
+/// Maximum nesting depth when inlining rule-named call preconditions.
+const MAX_NAMED_DEPTH: usize = 8;
+
+/// Maximum propagated lower bounds per post-variable to bound Fourier-Motzkin cost.
+const MAX_BOUNDS_PER_VAR: usize = 32;
+
+/// Identifies one call site in a step's execution order.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum CallIndex {
+    /// Post-order index across `StepPlan::calls` (nested `do` calls before enclosing calls).
+    Direct(usize),
+    /// A writing op definition's own rules, checked after its `do` calls.
+    Definition,
+}
+
+/// One call site in a step whose rules may impose preconditions on the caller's state.
+#[derive(Clone, Copy, Debug)]
+pub struct CallCheck<'m> {
+    pub(super) index: CallIndex,
+    callee: Option<Callee>,
+    model: &'m Modelled,
+}
+
+impl<'m> CallCheck<'m> {
+    pub(super) const fn new(
+        index: CallIndex,
+        callee: Option<Callee>,
+        model: &'m Modelled,
+    ) -> CallCheck<'m> {
+        CallCheck {
+            index,
+            callee,
+            model,
+        }
+    }
+
+    /// Cited name of the called effect or op, or `None` for a writing definition's own rules.
+    #[must_use]
+    pub fn said(&self) -> Option<CitedText<Cited>> {
+        let callee = self.callee?;
+        let symbols = self.model.signed().names().symbols();
+        Some(CitedText::new().cite(symbols.path(callee.symbol())))
+    }
+}
+
+/// A call's rule paired with its resolved callee frame and local bindings.
+pub(super) struct CallRule<'m, W: World<'m>> {
+    pub(super) contract: Contract<'m>,
+    pub(super) frame: Opening<'m, W>,
+    pub(super) bound: BoundLocals<'m, W>,
+    pub(super) post_locals: Vec<LocalRef<'m>>,
+}
+
+/// A resolved post-state variable (primed place or call result/answer).
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+struct PostVar {
+    atom: Atom,
+}
+
+struct PostDef<'m, W: World<'m>> {
+    guard: Option<W::Truth>,
+    var: PostVar,
+    val: Meant<'m, W>,
+    at: NodeRef,
+}
+
+#[derive(Clone)]
+struct PostBound<'m, W: World<'m>> {
+    guard: Option<W::Truth>,
+    var: PostVar,
+    bound: Meant<'m, W>,
+    /// For ints: `bound + gap <= var` (lower) or `var + gap <= bound` (upper).
+    gap: i128,
+    /// For non-ints: strict `<` vs `<=`.
+    strict: bool,
+    kind: NumKind,
+    /// Index of the originating `PostDef` when this bound came from a defining equality.
+    from_def: Option<usize>,
+}
+
+struct PostOrderRel<T> {
+    guard: Option<T>,
+    left: PostVar,
+    right: PostVar,
+    gap: i128,
+    strict: bool,
+    kind: NumKind,
+}
+
+/// Constraints collected within one conjunctive branch of a call's rules.
+struct PreScope<'m, W: World<'m>> {
+    truths: Vec<W::Truth>,
+    defs: Vec<PostDef<'m, W>>,
+    neqs: Vec<PostDef<'m, W>>,
+    lowers: Vec<PostBound<'m, W>>,
+    uppers: Vec<PostBound<'m, W>>,
+    rels: Vec<PostOrderRel<W::Truth>>,
+}
+
+impl<'m, W: World<'m>> PreScope<'m, W> {
+    const fn new() -> Self {
+        Self {
+            truths: Vec::new(),
+            defs: Vec::new(),
+            neqs: Vec::new(),
+            lowers: Vec::new(),
+            uppers: Vec::new(),
+            rels: Vec::new(),
+        }
+    }
+}
+
+/// Syntactic key for counting how many constraints touch a primed place or result.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum SynthPostKey {
+    Held(fair_names::symbols::forms::StatePlace, Vec<FieldId>),
+    Local(NodeRef, Vec<FieldId>),
+}
+
+/// Collects every call site in `plan` whose rules may impose a precondition.
+pub(super) fn collect_plan_checks<'m>(
+    model: &'m Modelled,
+    plan: &StepPlan<'m>,
+) -> Vec<CallCheck<'m>> {
+    let mut out = Vec::new();
+    let mut next_direct = 0;
+    for made in &plan.calls {
+        collect_made_checks(model, made, &mut next_direct, &mut out);
+    }
+    if let Planned::Definition(answer, _) = plan.of {
+        let rules = model
+            .footprint(Callee::from(Doer::Answer(answer.id())))
+            .rules();
+        if rules_may_have_precondition(model, rules, 0) {
+            out.push(CallCheck::new(CallIndex::Definition, None, model));
+        }
+    }
+    out
+}
+
+fn collect_made_checks<'m>(
+    model: &'m Modelled,
+    made: &Made<'m>,
+    next_direct: &mut usize,
+    out: &mut Vec<CallCheck<'m>>,
+) {
+    for nested in &made.nested {
+        collect_made_checks(model, nested, next_direct, out);
+    }
+    let idx = *next_direct;
+    *next_direct += 1;
+    let callee = made.call.callee;
+    let mut all_rules: Vec<RuleId> = made.rules.to_vec();
+    if let Some((op, _)) = callee.stepped_on_value(model.signed().sigs()) {
+        for (rule, _) in model.promised(fair_terms::ReadBy::Op(op)) {
+            all_rules.push(rule);
+        }
+    }
+    if rules_may_have_precondition(model, &all_rules, 0) {
+        out.push(CallCheck::new(CallIndex::Direct(idx), Some(callee), model));
+    }
+}
+
+/// Fast syntactic filter: returns `true` when `rules` may impose any non-trivial
+/// pre-state condition (unprimed conjunct, branching pre-condition, rule-named call
+/// with a precondition, or >= 2 constraints touching the same post-state place).
+fn rules_may_have_precondition(model: &Modelled, rules: &[RuleId], depth: usize) -> bool {
+    if rules.is_empty() || depth > MAX_NAMED_DEPTH {
+        return false;
+    }
+    let mut post_counts: BTreeMap<SynthPostKey, usize> = BTreeMap::new();
+    for &rule in rules {
+        let Ok(contract) = opened_rule(model, rule) else {
+            return true;
+        };
+        let post_locals = contract_post_locals(contract);
+        if scan_term_for_precondition(
+            model,
+            contract.then(),
+            &post_locals,
+            &mut post_counts,
+            depth,
+        ) {
+            return true;
+        }
+    }
+    post_counts.values().any(|&count| count >= 2)
+}
+
+fn scan_term_for_precondition(
+    model: &Modelled,
+    t: TermRef<'_>,
+    post_locals: &[LocalRef<'_>],
+    post_counts: &mut BTreeMap<SynthPostKey, usize>,
+    depth: usize,
+) -> bool {
+    if !term_touches_post(t, post_locals, true) {
+        return !matches!(t.form(), Form::Known(Written::Truth(true)));
+    }
+    match t.form() {
+        Form::Narrowed(inner) => {
+            scan_term_for_precondition(model, inner, post_locals, post_counts, depth)
+        }
+        Form::Op(Operation::Logic(Logic::And, [a, b])) => {
+            scan_term_for_precondition(model, a, post_locals, post_counts, depth)
+                || scan_term_for_precondition(model, b, post_locals, post_counts, depth)
+        }
+        Form::Op(Operation::Logic(Logic::Implies, [ant, cons])) => {
+            !term_touches_post(ant, post_locals, false)
+                && scan_term_for_precondition(model, cons, post_locals, post_counts, depth)
+        }
+        Form::Op(Operation::Logic(Logic::Or, [a, b])) => {
+            let mut left = BTreeMap::new();
+            let mut right = BTreeMap::new();
+            let l_has = scan_term_for_precondition(model, a, post_locals, &mut left, depth)
+                || left.values().any(|&c| c >= 2);
+            let r_has = scan_term_for_precondition(model, b, post_locals, &mut right, depth)
+                || right.values().any(|&c| c >= 2);
+            l_has && r_has
+        }
+        Form::Match(_, arms) => arms.iter().any(|arm| {
+            let mut branch = BTreeMap::new();
+            scan_term_for_precondition(model, arm.value, post_locals, &mut branch, depth)
+                || branch.values().any(|&c| c >= 2)
+        }),
+        Form::Call(callee, _, _) if matches!(callee, Callee::Made(_)) => {
+            let callee_rules = callee_rules_for(model, callee);
+            rules_may_have_precondition(model, &callee_rules, depth + 1)
+        }
+        Form::Op(Operation::Equal(_, _, [l, r]) | Operation::Order(_, _, [l, r])) => {
+            count_post_constraint(l, r, post_locals, post_counts);
+            false
+        }
+        Form::Op(Operation::Not { of, .. }) => {
+            if let Form::Op(Operation::Equal(_, _, [l, r]) | Operation::Order(_, _, [l, r])) =
+                of.form()
+            {
+                count_post_constraint(l, r, post_locals, post_counts);
+            } else if let Some(key) = synth_post_key(of, post_locals) {
+                *post_counts.entry(key).or_insert(0) += 1;
+            }
+            false
+        }
+        _ => {
+            if let Some(key) = synth_post_key(t, post_locals) {
+                *post_counts.entry(key).or_insert(0) += 1;
+            }
+            false
+        }
+    }
+}
+
+fn count_post_constraint(
+    l: TermRef<'_>,
+    r: TermRef<'_>,
+    post_locals: &[LocalRef<'_>],
+    post_counts: &mut BTreeMap<SynthPostKey, usize>,
+) {
+    match (
+        synth_post_key(l, post_locals),
+        synth_post_key(r, post_locals),
+    ) {
+        (Some(lk), Some(rk)) => {
+            *post_counts.entry(lk).or_insert(0) += 1;
+            *post_counts.entry(rk).or_insert(0) += 1;
+        }
+        (Some(k), None) if !term_touches_post(r, post_locals, false) => {
+            *post_counts.entry(k).or_insert(0) += 1;
+        }
+        (None, Some(k)) if !term_touches_post(l, post_locals, false) => {
+            *post_counts.entry(k).or_insert(0) += 1;
+        }
+        _ => {}
+    }
+}
+
+fn synth_post_key(t: TermRef<'_>, post_locals: &[LocalRef<'_>]) -> Option<SynthPostKey> {
+    match t.form() {
+        Form::Narrowed(inner) => synth_post_key(inner, post_locals),
+        Form::Primed(place) => Some(match place.root {
+            PlaceRoot::Held(held) => SynthPostKey::Held(held, place.fields.clone()),
+            PlaceRoot::Local(local) => SynthPostKey::Local(local.at(), place.fields.clone()),
+        }),
+        Form::Local(local) if post_locals.contains(&local) => {
+            Some(SynthPostKey::Local(local.at(), Vec::new()))
+        }
+        Form::Op(Operation::Field(field, base)) => {
+            let mut key = synth_post_key(base, post_locals)?;
+            match &mut key {
+                SynthPostKey::Held(_, fields) | SynthPostKey::Local(_, fields) => {
+                    fields.push(field);
+                }
+            }
+            Some(key)
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn contract_post_locals(contract: Contract<'_>) -> Vec<LocalRef<'_>> {
+    let mut out = Vec::new();
+    if let Some(result) = contract.result() {
+        out.push(result);
+    }
+    if let Some(answer) = contract.answering().answer
+        && !out.contains(&answer)
+    {
+        out.push(answer);
+    }
+    out
+}
+
+fn callee_rules_for(model: &Modelled, callee: Callee) -> Vec<RuleId> {
+    let mut rules: Vec<RuleId> = model.footprint(callee).rules().to_vec();
+    if let Some((op, _)) = callee.stepped_on_value(model.signed().sigs()) {
+        for (rule, _) in model.promised(fair_terms::ReadBy::Op(op)) {
+            rules.push(rule);
+        }
+    }
+    rules
+}
+
+/// Whether `t` mentions any post-state value (primed place, call result/answer,
+/// `.result`/`.answer`, or a made call in positive making position).
+pub(super) fn term_touches_post(
+    t: TermRef<'_>,
+    post_locals: &[LocalRef<'_>],
+    call_reading_is_make: bool,
+) -> bool {
+    match t.form() {
+        Form::Primed(_) | Form::Gave(_) => true,
+        Form::Local(local) => post_locals.contains(&local),
+        Form::Call(callee, _, args) => {
+            if matches!(callee, Callee::Made(_)) && call_reading_is_make {
+                return true;
+            }
+            args.iter()
+                .any(|arg| term_touches_post(*arg, post_locals, false))
+        }
+        Form::Op(op) => op_touches_post(&op, post_locals, call_reading_is_make),
+        Form::Computed(_, _, args) | Form::Error(_, args) => args
+            .iter()
+            .any(|arg| term_touches_post(*arg, post_locals, false)),
+        Form::Match(subjects, arms) => {
+            subjects
+                .iter()
+                .any(|s| term_touches_post(*s, post_locals, false))
+                || arms.iter().any(|arm| {
+                    arm.when
+                        .is_some_and(|w| term_touches_post(w, post_locals, false))
+                        || term_touches_post(arm.value, post_locals, call_reading_is_make)
+                })
+        }
+        Form::Takes(cases) => cases
+            .iter()
+            .any(|(s, _)| term_touches_post(*s, post_locals, false)),
+        Form::Narrowed(inner) => term_touches_post(inner, post_locals, call_reading_is_make),
+        Form::Binder(binder) => binder_touches_post(&binder, post_locals, call_reading_is_make),
+        Form::Undecided(undecided) => undecided_touches_post(&undecided, post_locals),
+        Form::Known(_) | Form::Held(_) | Form::Atom(_) | Form::Temporal(_) => false,
+    }
+}
+
+fn op_touches_post(
+    op: &Operation<Viewed<'_>>,
+    post_locals: &[LocalRef<'_>],
+    call_reading_is_make: bool,
+) -> bool {
+    match op {
+        Operation::Logic(Logic::And | Logic::Or, [a, b]) => {
+            term_touches_post(*a, post_locals, call_reading_is_make)
+                || term_touches_post(*b, post_locals, call_reading_is_make)
+        }
+        Operation::Logic(Logic::Implies, [ant, cons]) => {
+            term_touches_post(*ant, post_locals, false)
+                || term_touches_post(*cons, post_locals, call_reading_is_make)
+        }
+        Operation::Logic(Logic::Iff, [a, b])
+        | Operation::Equal(_, _, [a, b])
+        | Operation::Order(_, _, [a, b])
+        | Operation::Arith(_, _, [a, b])
+        | Operation::SetOp(_, [a, b])
+        | Operation::Subset([a, b])
+        | Operation::Concat([a, b])
+        | Operation::Range([a, b])
+        | Operation::Fill([a, b]) => {
+            term_touches_post(*a, post_locals, false) || term_touches_post(*b, post_locals, false)
+        }
+        Operation::Not { of, .. }
+        | Operation::Neg(_, of)
+        | Operation::Field(_, of)
+        | Operation::TupleIndex(_, of)
+        | Operation::ArmField(_, of)
+        | Operation::Coerce(_, of) => term_touches_post(*of, post_locals, false),
+        Operation::List(items) | Operation::Set(items) | Operation::Tuple(items) => items
+            .iter()
+            .any(|item| term_touches_post(*item, post_locals, false)),
+        Operation::Map(entries) => entries.iter().any(|(k, v)| {
+            term_touches_post(*k, post_locals, false) || term_touches_post(*v, post_locals, false)
+        }),
+        Operation::Make {
+            spreads, fields, ..
+        } => {
+            spreads
+                .iter()
+                .any(|s| term_touches_post(*s, post_locals, false))
+                || fields.iter().any(|(_, src)| match src {
+                    FieldSource::Given { term, .. } => term_touches_post(*term, post_locals, false),
+                    FieldSource::Spread { .. } | FieldSource::Default => false,
+                })
+        }
+        Operation::Member { elem, of, .. } => {
+            term_touches_post(*elem, post_locals, false)
+                || match of {
+                    MemberIn::Collection(c, _) => term_touches_post(*c, post_locals, false),
+                    MemberIn::Range(r) => {
+                        term_touches_post(r.low, post_locals, false)
+                            || term_touches_post(r.high, post_locals, false)
+                    }
+                    MemberIn::Type(..) => false,
+                }
+        }
+    }
+}
+
+fn domain_touches_post(domain: &Domain<Viewed<'_>>, post_locals: &[LocalRef<'_>]) -> bool {
+    match domain {
+        Domain::Collection(c) => term_touches_post(*c, post_locals, false),
+        Domain::Range(r) => {
+            term_touches_post(r.low, post_locals, false)
+                || term_touches_post(r.high, post_locals, false)
+        }
+        Domain::Type(_) => false,
+    }
+}
+
+fn binder_touches_post(
+    binder: &Binder<Viewed<'_>>,
+    post_locals: &[LocalRef<'_>],
+    call_reading_is_make: bool,
+) -> bool {
+    match binder {
+        Binder::Value {
+            over, filter, body, ..
+        } => {
+            domain_touches_post(over, post_locals)
+                || filter.is_some_and(|f| term_touches_post(f, post_locals, false))
+                || term_touches_post(*body, post_locals, call_reading_is_make)
+        }
+        Binder::ByKeys {
+            over, filter, keys, ..
+        } => {
+            domain_touches_post(over, post_locals)
+                || filter.is_some_and(|f| term_touches_post(f, post_locals, false))
+                || keys
+                    .iter()
+                    .any(|(k, _)| term_touches_post(*k, post_locals, false))
+        }
+    }
+}
+
+fn undecided_touches_post(undecided: &Undecided<Viewed<'_>>, post_locals: &[LocalRef<'_>]) -> bool {
+    match undecided {
+        Undecided::Hole { bound, interim } => {
+            bound.is_some_and(|b| match b {
+                HoleLimit::In(d) => domain_touches_post(&d, post_locals),
+                HoleLimit::Where(c) => term_touches_post(c.holds, post_locals, false),
+            }) || interim.is_some_and(|t| term_touches_post(t, post_locals, false))
+        }
+        Undecided::Among { of, holds } => {
+            domain_touches_post(of, post_locals)
+                || holds.is_some_and(|c| term_touches_post(c.holds, post_locals, false))
+        }
+        Undecided::Extreme(t) => term_touches_post(*t, post_locals, false),
+    }
+}
+
+fn join_guard<'m, W: World<'m>>(
+    a: Option<W::Truth>,
+    b: Option<W::Truth>,
+    w: &mut W,
+) -> Option<W::Truth> {
+    match (a, b) {
+        (None, other) | (other, None) => other,
+        (Some(a), Some(b)) => Some(both(a, &b, w)),
+    }
+}
+
+fn guard_truth<'m, W: World<'m>>(guard: Option<W::Truth>, truth: W::Truth, w: &mut W) -> W::Truth {
+    match guard {
+        Some(g) => then(g, &truth, w),
+        None => truth,
+    }
+}
+
+impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
+    /// Every call site of this step whose rules may impose a precondition.
+    #[must_use]
+    pub fn call_checks(&self) -> Vec<CallCheck<'m>> {
+        collect_plan_checks(self.model, &self.over.plan)
+    }
+
+    /// Extracts the symbolic precondition of `rules` for one call site.
+    /// Returns `Ok(None)` when every rule is trivially satisfiable from any pre-state.
+    pub(super) fn extract_call_precondition(
+        &mut self,
+        rules: Vec<CallRule<'m, W>>,
+        depth: usize,
+        w: &mut W,
+    ) -> Result<Option<W::Truth>, Why> {
+        let mut scope = PreScope::new();
+        for rule in rules {
+            let instance = self.standing_of(rule.contract);
+            let mut frame = Opening {
+                instance,
+                ..rule.frame
+            };
+            frame.reading = CallReading::Read;
+            self.framed(frame, rule.bound, |session| -> Result<(), Why> {
+                let guard = match rule.contract.when() {
+                    Some(when) => {
+                        if term_touches_post(when, &rule.post_locals, false) {
+                            return Ok(());
+                        }
+                        let meant = session.meant(when, w)?;
+                        if matches!(
+                            meant.held,
+                            Repr::Known(ref k) if k.whole() == Some(&Value::Truth(false))
+                        ) {
+                            return Ok(());
+                        }
+                        Some(meant.into_truth(w)?)
+                    }
+                    None => None,
+                };
+                session.collect_positive(
+                    &mut scope,
+                    guard,
+                    rule.contract.then(),
+                    &rule.post_locals,
+                    depth,
+                    w,
+                )
+            })?;
+        }
+        self.finish_pre_scope(scope, w)
+    }
+
+    fn resolve_post_var(
+        &self,
+        t: TermRef<'m>,
+        post_locals: &[LocalRef<'m>],
+    ) -> Option<(PostVar, TyId)> {
+        match t.form() {
+            Form::Narrowed(inner) => self.resolve_post_var(inner, post_locals),
+            Form::Primed(place) => {
+                let (_, to) = self.moments();
+                let to = to?;
+                let root = match place.root {
+                    PlaceRoot::Held(held) => Atom::of(AtomOf::Held(Root::of(held), to)),
+                    PlaceRoot::Local(local) => match self.stands(local) {
+                        Ok(LocalBound::Place(atom)) => atom.at(to),
+                        Ok(LocalBound::Value(_) | LocalBound::Provided(..)) => return None,
+                        Err(_) => self.held_atom(local, to)?,
+                    },
+                };
+                Some((
+                    PostVar {
+                        atom: root.under(&place.fields),
+                    },
+                    t.ty(),
+                ))
+            }
+            Form::Op(Operation::Field(field, base)) => {
+                let (PostVar { atom }, _) = self.resolve_post_var(base, post_locals)?;
+                Some((
+                    PostVar {
+                        atom: atom.with(field),
+                    },
+                    t.ty(),
+                ))
+            }
+            Form::Local(local) if post_locals.contains(&local) => match self.stands(local) {
+                Ok(LocalBound::Place(atom)) => Some((PostVar { atom }, t.ty())),
+                Ok(LocalBound::Value(_) | LocalBound::Provided(..)) | Err(_) => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn collect_positive(
+        &mut self,
+        scope: &mut PreScope<'m, W>,
+        guard: Option<W::Truth>,
+        t: TermRef<'m>,
+        post_locals: &[LocalRef<'m>],
+        depth: usize,
+        w: &mut W,
+    ) -> Result<(), Why> {
+        if !term_touches_post(t, post_locals, true) {
+            if matches!(t.form(), Form::Known(Written::Truth(true))) {
+                return Ok(());
+            }
+            let truth = self.truth_term(t, w)?;
+            scope.truths.push(guard_truth(guard, truth, w));
+            return Ok(());
+        }
+        match t.form() {
+            Form::Narrowed(inner) => {
+                self.collect_positive(scope, guard, inner, post_locals, depth, w)
+            }
+            Form::Op(Operation::Logic(Logic::And, [a, b])) => {
+                self.collect_positive(scope, guard.clone(), a, post_locals, depth, w)?;
+                self.collect_positive(scope, guard, b, post_locals, depth, w)
+            }
+            Form::Op(Operation::Logic(Logic::Implies, [ant, cons])) => {
+                if term_touches_post(ant, post_locals, false) {
+                    return Ok(());
+                }
+                let ant_m = self.meant(ant, w)?;
+                if matches!(
+                    ant_m.held,
+                    Repr::Known(ref k) if k.whole() == Some(&Value::Truth(false))
+                ) {
+                    return Ok(());
+                }
+                let ant_t = ant_m.into_truth(w)?;
+                let sub = join_guard(guard, Some(ant_t), w);
+                self.collect_positive(scope, sub, cons, post_locals, depth, w)
+            }
+            Form::Op(Operation::Logic(Logic::Or, [a, b])) => {
+                let mut left_scope = PreScope::new();
+                self.collect_positive(&mut left_scope, None, a, post_locals, depth, w)?;
+                let Some(left_t) = self.finish_pre_scope(left_scope, w)? else {
+                    return Ok(());
+                };
+                let mut right_scope = PreScope::new();
+                self.collect_positive(&mut right_scope, None, b, post_locals, depth, w)?;
+                let Some(right_t) = self.finish_pre_scope(right_scope, w)? else {
+                    return Ok(());
+                };
+                let both_or = either(left_t, &right_t, w);
+                scope.truths.push(guard_truth(guard, both_or, w));
+                Ok(())
+            }
+            Form::Match(subjects, arms) => {
+                self.collect_match(scope, guard, &subjects, &arms, post_locals, depth, w)
+            }
+            Form::Call(callee, _, args) if matches!(callee, Callee::Made(_)) => self
+                .collect_named_call_precondition(
+                    scope,
+                    guard,
+                    t,
+                    callee,
+                    &args,
+                    post_locals,
+                    depth,
+                    w,
+                ),
+            Form::Op(Operation::Equal(_, _, [l, r])) => {
+                self.collect_equal(scope, guard, t.at(), l, r, false, post_locals, w)
+            }
+            Form::Op(Operation::Order(op, kind, [l, r])) => {
+                self.collect_order(scope, guard, op, kind, l, r, post_locals, w)
+            }
+            Form::Op(Operation::Not { of, .. }) => {
+                self.collect_negated(scope, guard, of, post_locals, w)
+            }
+            _ => self.collect_bool_post(scope, guard, t, true, post_locals),
+        }
+    }
+
+    fn collect_negated(
+        &mut self,
+        scope: &mut PreScope<'m, W>,
+        guard: Option<W::Truth>,
+        of: TermRef<'m>,
+        post_locals: &[LocalRef<'m>],
+        w: &mut W,
+    ) -> Result<(), Why> {
+        match of.form() {
+            Form::Op(Operation::Equal(_, _, [l, r])) => {
+                self.collect_equal(scope, guard, of.at(), l, r, true, post_locals, w)
+            }
+            Form::Op(Operation::Order(op, kind, [l, r])) => {
+                self.collect_order(scope, guard, flip_order(op), kind, l, r, post_locals, w)
+            }
+            _ => self.collect_bool_post(scope, guard, of, false, post_locals),
+        }
+    }
+
+    fn collect_bool_post(
+        &mut self,
+        scope: &mut PreScope<'m, W>,
+        guard: Option<W::Truth>,
+        t: TermRef<'m>,
+        value: bool,
+        post_locals: &[LocalRef<'m>],
+    ) -> Result<(), Why> {
+        if let Some((var, ty)) = self.resolve_post_var(t, post_locals)
+            && matches!(&*self.shape(ty)?, Shape::Truth)
+        {
+            let truth_ty = self.truth_ty()?;
+            scope.defs.push(PostDef {
+                guard,
+                var,
+                val: Meant::known(Interim::from(Value::Truth(value)), truth_ty),
+                at: t.at(),
+            });
+        }
+        Ok(())
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "match precondition projection carries scope, guard, match parts, post locals, and recursion depth"
+    )]
+    fn collect_match(
+        &mut self,
+        scope: &mut PreScope<'m, W>,
+        guard: Option<W::Truth>,
+        subjects: &[TermRef<'m>],
+        arms: &[Arm<Viewed<'m>>],
+        post_locals: &[LocalRef<'m>],
+        depth: usize,
+        w: &mut W,
+    ) -> Result<(), Why> {
+        let subjects_pre = subjects
+            .iter()
+            .all(|s| !term_touches_post(*s, post_locals, false))
+            && arms.iter().all(|arm| {
+                arm.when
+                    .is_none_or(|g| !term_touches_post(g, post_locals, false))
+            });
+        if subjects_pre {
+            let truth_ty = self.truth_ty()?;
+            let matched = self.matched_with(
+                subjects,
+                arms,
+                truth_ty,
+                |session, body, w| {
+                    let mut arm_scope = PreScope::new();
+                    session.collect_positive(&mut arm_scope, None, body, post_locals, depth, w)?;
+                    match session.finish_pre_scope(arm_scope, w)? {
+                        Some(truth) => Meant::answer_truth(truth, truth_ty, w),
+                        None => Ok(Meant::known(Interim::from(Value::Truth(true)), truth_ty)),
+                    }
+                },
+                w,
+            )?;
+            if matches!(
+                matched.held,
+                Repr::Known(ref k) if k.whole() == Some(&Value::Truth(true))
+            ) {
+                return Ok(());
+            }
+            let truth = matched.into_truth(w)?;
+            scope.truths.push(guard_truth(guard, truth, w));
+            return Ok(());
+        }
+        // When matching a post-state value (such as an external op's `.answer`),
+        // any arm may hold, so require the disjunction of arm preconditions.
+        let mut disjuncts = Vec::with_capacity(arms.len());
+        for arm in arms {
+            let mut arm_post = post_locals.to_vec();
+            for pat in &arm.pats {
+                arm_post.extend(pat.binds());
+            }
+            let mut arm_scope = PreScope::new();
+            self.collect_positive(&mut arm_scope, None, arm.value, &arm_post, depth, w)?;
+            let Some(arm_t) = self.finish_pre_scope(arm_scope, w)? else {
+                return Ok(());
+            };
+            disjuncts.push(arm_t);
+        }
+        if !disjuncts.is_empty() {
+            let any_arm = truths::any(disjuncts, w);
+            scope.truths.push(guard_truth(guard, any_arm, w));
+        }
+        Ok(())
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "inlining a rule-named call's precondition needs scope, guard, call term/callee/args, post locals, and depth"
+    )]
+    fn collect_named_call_precondition(
+        &mut self,
+        scope: &mut PreScope<'m, W>,
+        guard: Option<W::Truth>,
+        t: TermRef<'m>,
+        callee: Callee,
+        args: &[TermRef<'m>],
+        post_locals: &[LocalRef<'m>],
+        depth: usize,
+        w: &mut W,
+    ) -> Result<(), Why> {
+        if depth >= MAX_NAMED_DEPTH {
+            return Ok(());
+        }
+        if let Some(routine) = match callee {
+            Callee::Made(StepMade::Effect(effect)) => Some(Routine::Effect(effect)),
+            Callee::Made(StepMade::Method(method)) => Some(Routine::Method(method)),
+            _ => None,
+        } && self.model.is_recursive(routine)
+        {
+            return Ok(());
+        }
+        if args
+            .iter()
+            .any(|arg| term_touches_post(*arg, post_locals, false))
+        {
+            return Ok(());
+        }
+        let rule_ids = callee_rules_for(self.model, callee);
+        if !rules_may_have_precondition(self.model, &rule_ids, depth + 1) {
+            return Ok(());
+        }
+        let (now, Some(next)) = self.moments() else {
+            return Ok(());
+        };
+        let Ok(passes) = callee.passes(self.model.signed().sigs()) else {
+            return Ok(());
+        };
+        let mut argued = Vec::with_capacity(args.len());
+        for arg in args.iter().take(passes.len()) {
+            let place = arg.place().and_then(|path| self.place_at(&path, now));
+            argued.push(Argued {
+                value: self.meant(*arg, w),
+                place,
+            });
+        }
+        let doer = match callee {
+            Callee::Made(StepMade::Effect(effect)) => Some(Doer::Effect(effect)),
+            Callee::Made(StepMade::Method(method)) => Some(Doer::Method(method)),
+            _ => None,
+        };
+        let types: Vec<(TypeParamId, TypeIs<'m, W>)> = doer.map_or_else(Vec::new, |doer| {
+            let params = self
+                .model
+                .signed()
+                .names()
+                .symbols()
+                .type_params_of(Routine::from(doer).into());
+            self.type_args(&params, t)
+        });
+        let result = Atom::of(AtomOf::Result(t.at()));
+        let nested_rules =
+            self.build_call_rules(callee, &rule_ids, &argued, &result, (now, next), &types)?;
+        if let Some(precond) = self.extract_call_precondition(nested_rules, depth + 1, w)? {
+            scope.truths.push(guard_truth(guard, precond, w));
+        }
+        Ok(())
+    }
+
+    pub(super) fn build_call_rules(
+        &self,
+        callee: Callee,
+        effect_rules: &[RuleId],
+        argued: &[Argued<'m, W>],
+        result: &Atom,
+        (from, to): (crate::moment::Moment, crate::moment::Moment),
+        types: &[(TypeParamId, TypeIs<'m, W>)],
+    ) -> Result<Vec<CallRule<'m, W>>, Why> {
+        let mut out = Vec::new();
+        for &rule in effect_rules {
+            let contract = opened_rule(self.model, rule)?;
+            let (mut head, mut bound) =
+                self.callee_frame_of(&contract.params(), argued, (from, to))?;
+            head.types = types.to_vec();
+            if let Some(local) = contract.result() {
+                bound.push((local, LocalBound::Place(result.clone())));
+            }
+            let post_locals = contract_post_locals(contract);
+            out.push(CallRule {
+                contract,
+                frame: head,
+                bound,
+                post_locals,
+            });
+        }
+        if let Some((op, _)) = callee.stepped_on_value(self.model.signed().sigs()) {
+            for (rule, _) in self.model.promised(fair_terms::ReadBy::Op(op)) {
+                let contract = opened_rule(self.model, rule)?;
+                let ans = contract.answering();
+                let mut bound: BoundLocals<'m, W> = Vec::new();
+                let locals = std::iter::once(ans.this).chain(ans.inputs);
+                for (local, one) in locals.zip(argued) {
+                    let stands = one.bound()?;
+                    bound.extend(local.map(|local| (local, stands)));
+                }
+                if let Some(answer) = ans.answer {
+                    bound.push((answer, LocalBound::Place(result.clone())));
+                }
+                let head = self.head().over(Opens::Callee, (from, Some(to)));
+                let post_locals = contract_post_locals(contract);
+                out.push(CallRule {
+                    contract,
+                    frame: head,
+                    bound,
+                    post_locals,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "equality collection takes scope, guard, site, operands, negation flag, and post locals"
+    )]
+    fn collect_equal(
+        &mut self,
+        scope: &mut PreScope<'m, W>,
+        guard: Option<W::Truth>,
+        at: NodeRef,
+        l: TermRef<'m>,
+        r: TermRef<'m>,
+        negated: bool,
+        post_locals: &[LocalRef<'m>],
+        w: &mut W,
+    ) -> Result<(), Why> {
+        let target = if let Some((var, _)) = self.resolve_post_var(l, post_locals)
+            && !term_touches_post(r, post_locals, false)
+        {
+            Some((var, r))
+        } else if let Some((var, _)) = self.resolve_post_var(r, post_locals)
+            && !term_touches_post(l, post_locals, false)
+        {
+            Some((var, l))
+        } else {
+            None
+        };
+        if let Some((var, expr)) = target {
+            let val = self.meant(expr, w)?;
+            let def = PostDef {
+                guard,
+                var,
+                val,
+                at,
+            };
+            if negated {
+                scope.neqs.push(def);
+            } else {
+                scope.defs.push(def);
+            }
+        }
+        Ok(())
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "order collection takes scope, guard, operator, number kind, operands, and post locals"
+    )]
+    fn collect_order(
+        &mut self,
+        scope: &mut PreScope<'m, W>,
+        guard: Option<W::Truth>,
+        op: Ordered,
+        kind: NumKind,
+        l: TermRef<'m>,
+        r: TermRef<'m>,
+        post_locals: &[LocalRef<'m>],
+        w: &mut W,
+    ) -> Result<(), Why> {
+        // Optional comparisons require presence checks; keep numeric elimination to plain numbers.
+        if self.shape(l.ty())?.held().is_some() || self.shape(r.ty())?.held().is_some() {
+            return Ok(());
+        }
+        let strict = op.strict();
+        let (low, high) = op.ordered(l, r);
+        let gap = i128::from(strict);
+        match (
+            self.resolve_post_var(low, post_locals),
+            self.resolve_post_var(high, post_locals),
+        ) {
+            (Some((left, _)), Some((right, _))) => {
+                scope.rels.push(PostOrderRel {
+                    guard,
+                    left,
+                    right,
+                    gap,
+                    strict,
+                    kind,
+                });
+            }
+            (Some((var, _)), None) if !term_touches_post(high, post_locals, false) => {
+                let bound = self.meant(high, w)?;
+                scope.uppers.push(PostBound {
+                    guard,
+                    var,
+                    bound,
+                    gap,
+                    strict,
+                    kind,
+                    from_def: None,
+                });
+            }
+            (None, Some((var, _))) if !term_touches_post(low, post_locals, false) => {
+                let bound = self.meant(low, w)?;
+                scope.lowers.push(PostBound {
+                    guard,
+                    var,
+                    bound,
+                    gap,
+                    strict,
+                    kind,
+                    from_def: None,
+                });
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn finish_pre_scope(
+        &mut self,
+        mut scope: PreScope<'m, W>,
+        w: &mut W,
+    ) -> Result<Option<W::Truth>, Why> {
+        let mut out = std::mem::take(&mut scope.truths);
+        // 1. Multiple defining equalities on the same post-variable must agree.
+        for i in 0..scope.defs.len() {
+            for j in (i + 1)..scope.defs.len() {
+                if scope.defs[i].var != scope.defs[j].var {
+                    continue;
+                }
+                let eq = self.equal(
+                    scope.defs[i].val.clone(),
+                    scope.defs[j].val.clone(),
+                    scope.defs[j].at,
+                    w,
+                )?;
+                let g = join_guard(scope.defs[i].guard.clone(), scope.defs[j].guard.clone(), w);
+                out.push(guard_truth(g, eq, w));
+            }
+        }
+        // 2. Defining equalities must satisfy any disequalities on the same post-variable.
+        for def in &scope.defs {
+            for neq in &scope.neqs {
+                if def.var != neq.var {
+                    continue;
+                }
+                let eq = self.equal(def.val.clone(), neq.val.clone(), neq.at, w)?;
+                let neq_t = w.not(eq);
+                let g = join_guard(def.guard.clone(), neq.guard.clone(), w);
+                out.push(guard_truth(g, neq_t, w));
+            }
+        }
+        self.promote_defs_to_bounds(&mut scope);
+        propagate_lower_bounds(&mut scope.lowers, &scope.rels, w);
+        // Pair every lower bound with every upper bound on the same post-variable.
+        for lower in &scope.lowers {
+            for upper in &scope.uppers {
+                if lower.var != upper.var || lower.kind != upper.kind {
+                    continue;
+                }
+                if lower.from_def.is_some() && lower.from_def == upper.from_def {
+                    continue;
+                }
+                let cmp = self.compare_bounds(lower, upper, w)?;
+                let g = join_guard(lower.guard.clone(), upper.guard.clone(), w);
+                out.push(guard_truth(g, cmp, w));
+            }
+        }
+        if out.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(truths::all(out, w)))
+        }
+    }
+
+    fn promote_defs_to_bounds(&mut self, scope: &mut PreScope<'m, W>) {
+        let mut bounded_vars: HashSet<PostVar> = HashSet::new();
+        for b in scope.lowers.iter().chain(&scope.uppers) {
+            bounded_vars.insert(b.var.clone());
+        }
+        for r in &scope.rels {
+            bounded_vars.insert(r.left.clone());
+            bounded_vars.insert(r.right.clone());
+        }
+        for (def_idx, def) in scope.defs.iter().enumerate() {
+            if !bounded_vars.contains(&def.var) {
+                continue;
+            }
+            let Ok(shape) = self.shape(def.val.ty) else {
+                continue;
+            };
+            let kind = match *shape {
+                Shape::Int => NumKind::Base(NumBase::Int),
+                Shape::Ratio => NumKind::Base(NumBase::Ratio),
+                _ => continue,
+            };
+            scope.lowers.push(PostBound {
+                guard: def.guard.clone(),
+                var: def.var.clone(),
+                bound: def.val.clone(),
+                gap: 0,
+                strict: false,
+                kind,
+                from_def: Some(def_idx),
+            });
+            scope.uppers.push(PostBound {
+                guard: def.guard.clone(),
+                var: def.var.clone(),
+                bound: def.val.clone(),
+                gap: 0,
+                strict: false,
+                kind,
+                from_def: Some(def_idx),
+            });
+        }
+    }
+
+    fn compare_bounds(
+        &mut self,
+        lower: &PostBound<'m, W>,
+        upper: &PostBound<'m, W>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let is_int = lower.kind == NumKind::Base(NumBase::Int);
+        let total_gap = lower.gap.saturating_add(upper.gap);
+        let strict = lower.strict || upper.strict;
+        let low_ty = lower.bound.ty;
+        self.folded_test(
+            [lower.bound.clone(), upper.bound.clone()],
+            |[l, h]| match (l, h) {
+                (Value::Num(low), Value::Num(high)) => {
+                    if is_int {
+                        if total_gap == 0 {
+                            Ok(*low <= *high)
+                        } else if total_gap == 1 {
+                            Ok(*low < *high)
+                        } else if let Ok(shifted) = low.checked_add(Rational::from(total_gap)) {
+                            Ok(shifted <= *high)
+                        } else {
+                            Ok(high
+                                .checked_sub(*low)
+                                .is_ok_and(|diff| diff >= Rational::from(total_gap)))
+                        }
+                    } else if strict {
+                        Ok(*low < *high)
+                    } else {
+                        Ok(*low <= *high)
+                    }
+                }
+                _ => Err(fair_value::NoValue::Unread(low_ty)),
+            },
+            |session, [low, high], w| {
+                let (low_val, high_val, sort) = session.common_numbers(low, high, w)?;
+                if is_int {
+                    Ok(match total_gap {
+                        0 => w.at_most(low_val, high_val, &sort),
+                        1 => w.less(low_val, high_val, &sort),
+                        gap => {
+                            let offset = w.number(Rational::from(gap), &sort);
+                            let shifted = w.add(low_val, offset, &sort);
+                            w.at_most(shifted, high_val, &sort)
+                        }
+                    })
+                } else if strict {
+                    Ok(w.less(low_val, high_val, &sort))
+                } else {
+                    Ok(w.at_most(low_val, high_val, &sort))
+                }
+            },
+            w,
+        )
+    }
+
+    /// Registers deterministic made calls from calls after the checked call so
+    /// step-level call reads (such as `¬store.write(fa)`) see later gated calls
+    /// without assuming those later calls' non-call rules.
+    pub(super) fn register_deterministic_made_calls(
+        &mut self,
+        rules: &[CallRule<'m, W>],
+        w: &mut W,
+    ) {
+        for rule in rules {
+            let instance = self.standing_of(rule.contract);
+            let mut frame = Opening {
+                instance,
+                ..rule.frame.clone()
+            };
+            frame.reading = CallReading::Read;
+            let _ = self.framed(frame, rule.bound.clone(), |session| -> Result<(), Why> {
+                let guard = match rule.contract.when() {
+                    Some(when) => {
+                        if term_touches_post(when, &rule.post_locals, false) {
+                            return Ok(());
+                        }
+                        Some(session.truth_term(when, w)?)
+                    }
+                    None => None,
+                };
+                session.register_made_in_term(guard, rule.contract.then(), &rule.post_locals, w);
+                Ok(())
+            });
+        }
+    }
+
+    fn register_made_in_term(
+        &mut self,
+        guard: Option<W::Truth>,
+        t: TermRef<'m>,
+        post_locals: &[LocalRef<'m>],
+        w: &mut W,
+    ) {
+        match t.form() {
+            Form::Narrowed(inner) => self.register_made_in_term(guard, inner, post_locals, w),
+            Form::Op(Operation::Logic(Logic::And, [a, b])) => {
+                self.register_made_in_term(guard.clone(), a, post_locals, w);
+                self.register_made_in_term(guard, b, post_locals, w);
+            }
+            Form::Op(Operation::Logic(Logic::Implies, [ant, cons])) => {
+                if term_touches_post(ant, post_locals, false) {
+                    return;
+                }
+                if let Ok(ant_t) = self.truth_term(ant, w) {
+                    let sub = join_guard(guard, Some(ant_t), w);
+                    self.register_made_in_term(sub, cons, post_locals, w);
+                }
+            }
+            Form::Call(callee, _, args) if matches!(callee, Callee::Made(_)) => {
+                let mut vals = Vec::with_capacity(args.len());
+                let mut types = Vec::with_capacity(args.len());
+                for arg in &args {
+                    if term_touches_post(*arg, post_locals, false) {
+                        return;
+                    }
+                    vals.push(self.meant(*arg, w));
+                    types.push(arg.ty());
+                }
+                let made = MadeAt {
+                    callee,
+                    taken: guard,
+                    args: vals,
+                    types,
+                    result: Atom::of(AtomOf::Result(t.at())),
+                };
+                self.innermost_mut().made.push(made);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn propagate_lower_bounds<'m, W: World<'m>>(
+    lowers: &mut Vec<PostBound<'m, W>>,
+    rels: &[PostOrderRel<W::Truth>],
+    w: &mut W,
+) {
+    if rels.is_empty() {
+        return;
+    }
+    let mut per_var: HashMap<PostVar, usize> = HashMap::new();
+    for lower in lowers.iter() {
+        *per_var.entry(lower.var.clone()).or_insert(0) += 1;
+    }
+    let rounds = rels.len().min(8);
+    for _ in 0..rounds {
+        let mut added = Vec::new();
+        for rel in rels {
+            let count = per_var.get(&rel.right).copied().unwrap_or(0);
+            if count >= MAX_BOUNDS_PER_VAR {
+                continue;
+            }
+            for lower in lowers.iter() {
+                if lower.var != rel.left || lower.kind != rel.kind {
+                    continue;
+                }
+                if count + added.len() >= MAX_BOUNDS_PER_VAR {
+                    break;
+                }
+                added.push(PostBound {
+                    guard: join_guard(lower.guard.clone(), rel.guard.clone(), w),
+                    var: rel.right.clone(),
+                    bound: lower.bound.clone(),
+                    gap: lower.gap.saturating_add(rel.gap),
+                    strict: lower.strict || rel.strict,
+                    kind: rel.kind,
+                    from_def: None,
+                });
+            }
+        }
+        if added.is_empty() {
+            break;
+        }
+        for one in added {
+            *per_var.entry(one.var.clone()).or_insert(0) += 1;
+            lowers.push(one);
+        }
+    }
+}
+
+const fn flip_order(op: Ordered) -> Ordered {
+    match op {
+        Ordered::Less => Ordered::AtLeast,
+        Ordered::AtMost => Ordered::Greater,
+        Ordered::Greater => Ordered::AtMost,
+        Ordered::AtLeast => Ordered::Less,
+    }
+}

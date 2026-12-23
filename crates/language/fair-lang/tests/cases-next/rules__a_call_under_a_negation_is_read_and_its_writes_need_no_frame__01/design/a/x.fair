@@ -1,0 +1,7 @@
+# fair
+record box { n: int, m: int }
+effect inner(b: box) writes b.n
+effect keep(b: box) writes b.m
+  rule r_keep must then ¬ inner(b)
+effect put(b: box) writes b.m
+  rule r_put must then inner(b)

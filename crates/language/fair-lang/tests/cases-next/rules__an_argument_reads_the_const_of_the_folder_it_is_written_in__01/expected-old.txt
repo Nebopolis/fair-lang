@@ -1,0 +1,9 @@
+error[steps.breaks] a/x.fair:13 r_caught: `idle on go → busy` at line 9 breaks it: state′ = busy, last.at′ = 7
+error[names.no_row] a/x.fair:4 limit: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 r_caught: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/lib.fair:3 limit: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/lib.fair:4 caught_up: has no row in meta/ids.tsv; fmt mints one

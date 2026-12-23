@@ -1,0 +1,10 @@
+# fair
+type pos = int where self > 0
+record a { x: int }
+record b { x: int, note: text? }
+fn sign(w: int ∪ text) → int = match w | _ when w ∈ pos → 1 | _ → 0
+  rule r_text must when w ∈ text then result = 0
+fn pick(p: a ∪ b) → int = match p | ∈ b → 0 | ∈ a → 1
+  rule r_a must when p ∈ a then result = 1
+fn tp(w: text ∪ path) → int = match w | ∈ path → 1 | ∈ text → 2
+  rule r_one must then result = 1

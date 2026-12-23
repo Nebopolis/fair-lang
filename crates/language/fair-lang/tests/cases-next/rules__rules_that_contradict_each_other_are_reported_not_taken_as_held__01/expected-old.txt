@@ -1,0 +1,7 @@
+error[steps.breaks] a/x.fair:13 r_lo: its rules a.r_hi, a.r_lo cannot all hold before a step, so no step is checked against them
+error[names.no_row] a/x.fair:2 st: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 ev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 srv: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 count: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 five: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 b: has no row in meta/ids.tsv; fmt mints one

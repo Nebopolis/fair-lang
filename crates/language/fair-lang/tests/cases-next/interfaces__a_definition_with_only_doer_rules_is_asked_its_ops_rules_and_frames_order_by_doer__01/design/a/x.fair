@@ -1,0 +1,23 @@
+# fair
+interface Counter
+  op Bump(int) → int writes this
+rule r_pos must when Counter.Bump then answer > 0
+record good { n: int }
+  provides Counter
+    op Bump
+      rule r_good must then answer = 1
+record bad { n: int }
+  provides Counter
+    op Bump
+      rule r_bad must then answer = -1
+record quiet { n: int }
+  provides Counter
+    op Bump
+var a_var: int
+var b_var: int
+effect touch_a writes a_var
+effect touch_b writes b_var
+effect first_doer do touch_a
+  rule r_first_prime must then b_var' = b_var + 1
+effect second_doer do touch_b
+  rule r_second_prime must then a_var' = a_var + 1

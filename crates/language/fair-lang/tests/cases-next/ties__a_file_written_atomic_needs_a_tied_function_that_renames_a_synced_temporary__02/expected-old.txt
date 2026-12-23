@@ -1,0 +1,1 @@
+error[names.no_row] jobs/store.fair:3 marks: has no row in meta/ids.tsv; fmt mints one

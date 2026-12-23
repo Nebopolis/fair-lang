@@ -1,0 +1,2 @@
+# fair
+record settings { memoryDir: path?, statusLine: text?, theme: text?, etc }

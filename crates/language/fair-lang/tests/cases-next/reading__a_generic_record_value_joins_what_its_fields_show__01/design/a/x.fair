@@ -1,0 +1,11 @@
+# fair
+record pair[T] { a: T, b: T }
+record row { n: int }
+fn first(n: int) → pair[int] = pair { a = 0, b = n }
+fn opt(n: int, m: int?) → pair[int?] = pair { a = n, b = m }
+fn gen[T](x: T) → pair[T?] = pair { a = x, b = none }
+const asked: pair[row] = pair { a = _ { n = 1 }, b = _ { n = "x" } }
+const apart: pair[int] = pair { a = 1, b = "x" }
+fn has[T](xs: list[T], x: T) → bool
+fn `at`(home: path) → pair[path] = pair { a = "/a", b = home }
+fn known(homes: list[path], home: path) → bool = has(homes, "/etc") ∧ has(["/a", home], home)

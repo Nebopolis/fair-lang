@@ -1,0 +1,6 @@
+error[names.unresolved] jobs/life.fair:7 life: `job_event` names nothing in scope
+error[names.unresolved] jobs/life.fair:7 life: `job.state` names nothing in scope
+error[names.no_row] jobs/life.fair:2 note: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/life.fair:3 worker: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/life.fair:5 helper: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/life.fair:7 life: has no row in meta/ids.tsv; fmt mints one

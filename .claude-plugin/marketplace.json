@@ -1,0 +1,12 @@
+{
+  "name": "fair-lang",
+  "description": "The fair-lang skill plugin for Claude Code.",
+  "owner": { "name": "Nebopolis" },
+  "plugins": [
+    {
+      "name": "fair-lang",
+      "source": "./plugin",
+      "description": "Write, check, format, and model-check compact .fair designs with the standalone fair CLI."
+    }
+  ]
+}

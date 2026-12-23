@@ -1,0 +1,14 @@
+error[names.no_row] base/base.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] base/base.fair:5 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] base/base.fair:6 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] base/base.fair:7 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] base/base.fair:8 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] base/base.fair:9 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] base/base.fair:10 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] store/store.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] store/store.fair:7 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] store/store.fair:11 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] store/store.fair:12 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] store/store.fair:13 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] store/store.fair:14 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] store/store.fair:15 the node has no row in the ids table, so fmt mints it one

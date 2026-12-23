@@ -1,0 +1,3 @@
+warning[steps.undecided] a/x.fair:4 not decided: the solver found values that break it, and evaluation with them shows it holds
+error[names.no_row] a/x.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:3 the node has no row in the ids table, so fmt mints it one

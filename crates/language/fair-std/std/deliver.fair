@@ -1,0 +1,28 @@
+# fair
+record deliverable { path: path given deliverable_path }
+record grouping { ...deliverable, public: set[NAME] = {} given grouping_public }
+record covering {
+  ...deliverable,
+  reach: deliver_reach = public given covering_reach,
+  covers: set[NAME] = {} given covering_covers,
+  ephemeral: bool = false given covering_ephemeral
+}
+record check {
+  program: (text where self ≠ "") given check_program,
+  args: list[text] = [] given check_args
+}
+  given check
+fn folders → set[KIND[folder]]
+  given folders
+fn imports(f: KIND[folder]) → set[KIND[folder]]
+  given imports
+fn group_of(f: KIND[folder]) → KIND[folder]?
+  given group_of
+fn member_of(f: KIND[folder]) → KIND[folder]?
+  given member_of
+fn public_of(g: KIND[folder]?) → set[KIND[folder]]
+  given public_of
+rule d_public_members must then (
+  ∀ a ∈ folders · ∀ b ∈ imports(a) ·
+    group_of(b) = none ∨ group_of(b) = group_of(a) ∨ member_of(b) ∈ public_of(group_of(b))
+)

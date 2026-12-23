@@ -1,0 +1,7 @@
+# fair
+use std.store
+store.log journal { entry = entry, most = many }
+# TODO convert [unread-line]: a `file` line (std.store.file) expects a value of `holds`, at the end of the line
+# old: file f = "x" holds
+# TODO convert [unread-line]: no form reads `widget`: it is no core keyword, and no std line form opens with it
+# old: widget w = 3

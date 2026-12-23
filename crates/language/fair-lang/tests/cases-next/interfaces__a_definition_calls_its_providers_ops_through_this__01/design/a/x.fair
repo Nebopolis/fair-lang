@@ -1,0 +1,15 @@
+# fair
+interface Files
+  op Paths(text) → list[text] reads this
+  op IsDir(text) → bool reads this
+  op Mark(int) writes this
+record folder { files: Files, marks: int }
+  provides Files
+    op Paths reads this do files.Paths(input)
+    op IsDir reads this do this.Paths(input)
+    op Mark writes marks do this.Mark(input)
+record shelf { inner: Files }
+  provides Files
+    op Paths reads this do this.inner.Paths(input)
+    op IsDir reads this do that.Paths(input)
+    op Mark writes this do inner.Mark(input)

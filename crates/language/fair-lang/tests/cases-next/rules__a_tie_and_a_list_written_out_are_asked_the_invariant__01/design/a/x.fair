@@ -1,0 +1,16 @@
+# fair
+enum state = idle | busy
+enum event = tie | `over` | under
+record pool { held: int, most: int } where 0 ≤ held ∧ held ≤ most
+record lim { xs: list[int], k: int } where ∀ x ∈ xs · x ≤ k
+record box { state: state, p: pool, l: lim }
+machine m over box.state on event initial idle otherwise stay
+  idle on tie → busy do t
+  idle on `over` → busy do o
+  idle on under → busy do u
+effect t writes p.held, p.most
+  rule r_t must then p.held' > p.most'
+effect o writes l.xs, l.k
+  rule r_o must then l.xs' = [99] ∧ l.k' = 5
+effect u writes l.xs
+  rule r_u must then l.xs' = [l.k]

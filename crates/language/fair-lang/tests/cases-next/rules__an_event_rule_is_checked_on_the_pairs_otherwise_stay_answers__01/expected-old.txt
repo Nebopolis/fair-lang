@@ -1,0 +1,8 @@
+error[steps.breaks] a/x.fair:13 r_stop_disarms: `idle on stop → stay` at line 5 breaks it: armed′
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 arm: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 disarm: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 r_stop_disarms: has no row in meta/ids.tsv; fmt mints one

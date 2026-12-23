@@ -1,0 +1,7 @@
+# fair
+use std.observed { observed }
+enum reason = a | b | c
+  subset observed = a | b
+fn f(r: reason?) → bool = r ∈ observed
+  rule r_in must when r = a then r ∈ observed
+  rule r_out must when r = c then r ∉ observed

@@ -1,0 +1,6 @@
+# fair
+record pool { held: int, most: int }
+record job { ...pool, key: text }
+record other { held: int, most: int }
+fn narrow(j: job) → pool = pool { ...j }
+fn take(o: other) → pool = pool { ...o }

@@ -1,0 +1,7 @@
+# fair
+fn spin(xs: list[int]) → int
+  | [@x, ...@rest] → spin(xs)
+fn final(xs: list[int]) → int?
+  | [] → none
+  | [@x] → x
+  | [_, ...@rest] → final(rest)

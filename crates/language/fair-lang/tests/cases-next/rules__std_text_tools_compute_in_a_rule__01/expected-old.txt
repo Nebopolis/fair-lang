@@ -1,0 +1,7 @@
+error[types.mismatch] a/x.fair:10 read: `text.parse_decimal(t)` is a ratio?, where int? is asked
+error[steps.breaks] a/x.fair:7 r_whole: `title` breaks it for p = "ab cd ef", where it gives "ab cd"
+error[names.no_row] a/x.fair:5 title: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 named: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 read: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 usual: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 next_free: has no row in meta/ids.tsv; fmt mints one

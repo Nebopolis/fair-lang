@@ -1,0 +1,13 @@
+error[steps.breaks] a/x.fair:14 r_ends: a path from its occasion can loop through `waiting → idle → waiting` and never reach its target [given_up=idle]
+error[steps.breaks] a/x.fair:14 r_ends: a path from its occasion waits in `idle`, which no transition on a `time.timer` event leaves [given_up=idle]
+warning[machines.unreachable] a/x.fair:9 m: `failed` is unreachable from `idle` [given_up=idle]
+warning[steps.undecided] a/x.fair:16 r_was_busy: undecided: it reads history through `once`, which the step check does not hold
+error[names.no_row] a/x.fair:3 limit: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 given_up: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 call: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 r_ends: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 r_tested: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 r_was_busy: has no row in meta/ids.tsv; fmt mints one

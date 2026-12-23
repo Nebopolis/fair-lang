@@ -1,0 +1,10 @@
+error[steps.breaks] a/x.fair:9 m: `busy on go → idle` at line 9 calls `e_need` in a state its rules cannot hold from: ¬flag
+error[steps.breaks] a/x.fair:8 m: `idle on go → busy` at line 8 calls `e_no` in a state its rules cannot hold from: flag
+error[names.no_row] a/x.fair:3 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 fa: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 e_no: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 e_need: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 e_maybe: has no row in meta/ids.tsv; fmt mints one

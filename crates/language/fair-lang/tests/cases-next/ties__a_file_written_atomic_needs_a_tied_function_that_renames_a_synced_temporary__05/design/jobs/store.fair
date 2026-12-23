@@ -1,0 +1,3 @@
+# fair
+use std.store
+store.file marks { path = "~/marks.json", holds = job, written = atomic }

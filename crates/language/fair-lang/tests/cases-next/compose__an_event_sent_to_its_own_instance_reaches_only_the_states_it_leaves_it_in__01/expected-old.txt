@@ -1,0 +1,10 @@
+warning[composition.unreached] a/x.fair:11 m: no item reaches this transition in any state it leaves
+warning[machines.unreachable] a/x.fair:8 m: `done` is unreachable from `idle`
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 id: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 server: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16: has no row in meta/ids.tsv; fmt mints one

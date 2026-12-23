@@ -1,0 +1,6 @@
+# fair
+enum light = lit_up | off
+enum power = `on` | low
+const lamp: light = lit_up
+const plug: power = `on`
+fn lit(l: light) → bool = match l | lit_up → true | off → false

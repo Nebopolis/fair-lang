@@ -1,0 +1,6 @@
+# fair
+const r: ratio ∪ duration = 2.5
+fn g → bool = r ∈ duration
+  rule r_g must then result = false
+fn h(x: ratio ∪ duration) → bool = x ∈ duration
+  rule r_h must then x = 2.5 ⇒ result = false

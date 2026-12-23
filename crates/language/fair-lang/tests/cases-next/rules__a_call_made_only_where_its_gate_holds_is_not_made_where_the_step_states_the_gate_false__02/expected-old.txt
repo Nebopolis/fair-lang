@@ -1,0 +1,8 @@
+error[steps.breaks] a/x.fair:8: step a.phase.open on a.tick.go → a.phase.shut of a.m can be taken, and the rules of its calls cannot all hold: a.need_a_note.r_need
+error[names.no_row] a/x.fair:3: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:9: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:11: the node has no row in the ids table, so fmt mints it one

@@ -1,0 +1,10 @@
+# fair
+type label = text where self ≠ ""
+fn name_of(n: int) → text ∈ text where self ≠ ""
+fn tag_of(n: int) → text ∈ text
+fn shown(l: label) → text = l
+fn named(n: int) → text = shown(name_of(n))
+fn tagged(n: int) → text
+  | _ when n > 0 → shown(tag_of(n))
+  | _ → "none"
+fn matched(n: int) → text = match n | _ when tag_of(n) ≠ "" → shown(tag_of(n)) | _ → "none"

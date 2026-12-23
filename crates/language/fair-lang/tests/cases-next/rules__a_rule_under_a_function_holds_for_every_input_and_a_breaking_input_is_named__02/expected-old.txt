@@ -1,0 +1,2 @@
+error[steps.breaks] a/x.fair:6 r_appends_lacking: `union_of` breaks it for kept = ["a"], later = ["a"], where it gives ["a", "a"]
+error[names.no_row] a/x.fair:2 union_of: has no row in meta/ids.tsv; fmt mints one

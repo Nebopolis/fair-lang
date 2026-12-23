@@ -1,0 +1,17 @@
+# fair
+use std.graph
+use std.sets
+const deps: set[graph.edge[int]] = {
+  graph.edge { from = 3, to = 2 },
+  graph.edge { from = 2, to = 1 },
+  graph.edge { from = 4, to = 4 }
+}
+fn upstream(s: set[int]) → set[int] = graph.reach(deps, s)
+  rule r_upstream must then s ⊆ result ∧ (s = { 3 } ⇒ result = { 1, 2, 3 })
+fn order(l: list[int]) → list[int] = graph.topo_order(each e ∈ deps where e.from ≠ 4 · e, l)
+  rule r_order must then l = [3, 1, 2] ⇒ result = [1, 2, 3]
+fn loops(n: int) = ¬ graph.acyclic(each e ∈ deps where e.from ≠ n · e)
+  rule r_loops must then result ⇔ n ≠ 4
+fn flat(n: int) → set[int] = sets.union_all({ { n }, { n + 1, 2 } })
+  rule r_flat must then result = { n, n + 1, 2 }
+  rule r_two must then length(result) = 2

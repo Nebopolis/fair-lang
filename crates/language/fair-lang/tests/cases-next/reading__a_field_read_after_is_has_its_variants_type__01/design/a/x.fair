@@ -1,0 +1,5 @@
+# fair
+enum reply = ok { n: int } | bad { why: text }
+fn `count`(r: reply) → int = match r | _ when r is ok → r.n | _ → 0
+fn told(r: reply) → text = match r | _ when r is ok → r.n | _ → ""
+fn bare(r: reply) → int = r.n

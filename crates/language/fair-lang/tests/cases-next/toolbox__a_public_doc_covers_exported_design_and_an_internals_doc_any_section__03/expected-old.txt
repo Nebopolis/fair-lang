@@ -1,0 +1,1 @@
+error[names.unresolved] project.fair:2 inside: `a.hidden` is not exported: its folder's pub.fair does not list it

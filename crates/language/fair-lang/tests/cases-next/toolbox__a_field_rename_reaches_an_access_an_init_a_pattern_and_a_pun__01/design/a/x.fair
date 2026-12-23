@@ -1,0 +1,8 @@
+# fair
+pub record job { key: text, tries: int }
+  intent {| One ⟦key⟧ each. |}
+  clarify key {| what names it |}
+fn key_of(j: job) → text = j.key
+fn make(key: text) → job = job { key, tries = 0 }
+fn tries_of(j: job) → int = match j | job { @tries, @key } → tries
+rule r_keyed must by review then {| each ⟦job.key⟧ is unique |}

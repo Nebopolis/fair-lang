@@ -1,0 +1,9 @@
+warning[machines.dead_end] a/x.fair:6 m: `idle` is no terminal state, and no transition leaves it
+warning[machines.unreachable] a/x.fair:6 m: `busy` is unreachable from `idle`
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 job: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 board: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 label_of: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 r_labelled: has no row in meta/ids.tsv; fmt mints one

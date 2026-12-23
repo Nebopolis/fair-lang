@@ -1,0 +1,5 @@
+error[model.breaks] a/x.fair:7 r_no_bytes: the model breaks it for o = Api.Get, f = data
+error[names.no_row] a/x.fair:2 bytes: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 req: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 Api: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 r_no_bytes: has no row in meta/ids.tsv; fmt mints one

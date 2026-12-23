@@ -1,0 +1,32 @@
+# fair
+use std.http
+use catalog { shelves, ledger, library }
+const reader_agent: text = "pageturner/2.1"
+record coords { lat: int, lon: int }
+record as_branch { x_branch: text }
+record as_lang { accept_language: text }
+record agent { agent: (text where self = reader_agent) via http.header { name = "User-Agent" } }
+record agent_again { user_agent: text }
+record misplaced {
+  trace: text via http.header { name = "X-Trace" },
+  x_trace: text,
+  region: text via http.query,
+  place: coords
+}
+component shelver
+component lender
+component reader
+component scanner
+component auditor
+flow shelver → library { shelves.find }
+  via http.headers { from = as_branch }
+flow lender → library { shelves.find }
+  via http.headers { from = as_lang }
+flow reader → library { shelves.find }
+  via http.headers { from = agent }
+flow reader → library { shelves.find }
+  via http.headers { from = agent_again }
+flow scanner → library { shelves.find }
+  via http.headers { from = misplaced }
+flow auditor → library { ledger.total }
+  via http.headers { from = agent }

@@ -1,0 +1,7 @@
+error[model.breaks] project.fair:4 breaks `deliver.d_public_covers` for d = hidden
+error[names.no_row] project.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] project.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] project.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] project.fair:5 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] closed/closed.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] open/open.fair:2 the node has no row in the ids table, so fmt mints it one

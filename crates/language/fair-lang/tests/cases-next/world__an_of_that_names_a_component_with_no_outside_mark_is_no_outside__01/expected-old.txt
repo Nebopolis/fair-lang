@@ -1,0 +1,6 @@
+error[world.outside] a/x.fair:10 lit: `lamp` carries no `observed.outside`, so it is no outside component
+error[names.no_row] a/x.fair:3 s: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 e: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 r: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 lamp: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 lit: has no row in meta/ids.tsv; fmt mints one

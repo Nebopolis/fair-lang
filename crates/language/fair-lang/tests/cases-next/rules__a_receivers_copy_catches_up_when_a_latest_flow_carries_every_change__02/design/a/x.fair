@@ -1,0 +1,18 @@
+# fair
+enum state = idle | busy
+enum event = go | stop
+record item { state: state }
+var items: list[item]
+component server
+component sink
+  var copy: list[item]
+flow server → sink { item }
+  via latest
+effect tell
+  rule r_told must then send(items)
+machine m over item.state on event initial idle
+  idle on go → busy do tell
+  busy on stop → idle
+  idle on stop → stay
+  busy on go → stay
+rule r_caught_up must then ◇ (sink.copy = items)

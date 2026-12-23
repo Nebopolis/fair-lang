@@ -1,0 +1,9 @@
+# fair
+use std.git
+fn trailers_of(m: text) → list[git.trailer] = git.trailers(m)
+  rule r_two must then (
+    m = "Fix \"it\"\n\nFair-Cause: e1\nCo-authored-by: x"
+    ⇒ length(result) = 2 ∧ (∃ t ∈ result · t.key = "Co-authored-by" ∧ t.value = "x")
+  )
+  rule r_subject_alone must then m = "Fair-Cause: e1" ⇒ result = []
+  rule r_backslash must then m = "a\\b\n\nK: v" ⇒ result = []

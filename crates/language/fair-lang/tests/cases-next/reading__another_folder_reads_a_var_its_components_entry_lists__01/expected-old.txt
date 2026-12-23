@@ -1,0 +1,10 @@
+error[types.mismatch] b/x.fair:3 r_typed: `"x"` is a text, where int is asked
+error[names.unresolved] b/x.fair:4 r_hidden: `a.srv.hidden` names nothing in scope: it is a private var of `srv`, whose entry in pub.fair does not list it
+error[types.writes] b/x.fair:6 poke: `poke` writes `a.srv.count`, which no step changes: an effect writes a field of its machine's instance, a var, or a path under a parameter
+warning[steps.undecided] b/x.fair:4 r_hidden: undecided: `a.srv.hidden` has no value the check reads
+error[names.no_row] a/x.fair:2 srv: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:2 low: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:3 r_typed: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:4 r_hidden: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:5 peek: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:6 poke: has no row in meta/ids.tsv; fmt mints one

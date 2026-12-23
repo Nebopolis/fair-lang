@@ -1,0 +1,7 @@
+# fair
+record req { name: text }
+interface Api
+  op Get(req) → int
+rule r_named must when Api.Get ∧ input.name = "x" then answer = 1
+rule r_typed must when Api.Get ∧ input.nope = "x" then answer = 1
+rule r_by_type must when Api.Get ∧ req.name = "x" then answer = 1

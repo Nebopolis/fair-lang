@@ -1,0 +1,18 @@
+# fair
+record program { name: text, options: KIND[`record`]? = none given cli_program_options }
+  given cli_program
+  via attr { on = { `enum`, `interface` } }
+record word { name: text given cli_word_name }
+  given cli_word
+  via attr { on = { variant, `op` } }
+record positional {}
+  given cli_positional
+  via attr { on = { field }, conflicts = { group } }
+record group { prefixed: bool = false given cli_group_prefixed }
+  given cli_group
+  via attr { on = { field }, conflicts = { positional, env } }
+record env { name: (text where self ≠ "") given cli_env_name }
+  given cli_env
+  via attr { on = { field }, conflicts = { group } }
+record `exit` { code: (int where self ∈ 0 .. 255) }
+  via attr { on = { variant } }

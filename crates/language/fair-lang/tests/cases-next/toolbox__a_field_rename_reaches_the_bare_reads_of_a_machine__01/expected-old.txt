@@ -1,0 +1,9 @@
+warning[machines.unhandled] a/x.fair:10 m: `idle` takes go only while a guard holds, and none holds when tries = 3; no transition says what happens then
+warning[machines.dead_end] a/x.fair:10 m: `busy` is no terminal state, and no transition leaves it
+error[names.no_row] a/x.fair:2 st: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 ev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 told: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 bump: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 c: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 r_few: has no row in meta/ids.tsv; fmt mints one

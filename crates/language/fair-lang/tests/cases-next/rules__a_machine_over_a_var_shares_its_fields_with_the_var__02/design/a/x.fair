@@ -1,0 +1,14 @@
+# fair
+enum st = idle | busy
+enum ev = go
+record srv { state: st, n: int }
+effect bump writes n
+  rule r_bump must then n' = 1
+component a
+  var s: srv
+  machine m over s.state on ev initial idle
+    idle on go → busy do bump
+    busy on go → idle
+    rule r_one must when state = busy then s.n = 1
+component client
+flow client → a { go }

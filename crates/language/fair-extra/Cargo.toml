@@ -1,0 +1,15 @@
+[package]
+name = "fair-extra"
+description = "Built-in third-party world models (Claude Code, Anthropic, Linux, systemd) shipped as-is and versioned independently of fair-std"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Validated module names for extra world-model modules.
+fair-base = { path = "../../foundation/fair-base" }
+
+[lints]
+workspace = true

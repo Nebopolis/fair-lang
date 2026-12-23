@@ -1,0 +1,6 @@
+# fair
+fn union_of(kept: list[text], later: list[text]) → list[text]
+  | _, [] → kept
+  | _, [@line, ...@rest] → union_of(kept ++ [line], rest)
+  rule r_keeps_first must then take(result, length(kept)) = kept ∧ (∀ x ∈ later · x ∈ result)
+  rule r_appends_lacking must then ∀ x ∈ drop(result, length(kept)) · x ∈ later ∧ x ∉ kept

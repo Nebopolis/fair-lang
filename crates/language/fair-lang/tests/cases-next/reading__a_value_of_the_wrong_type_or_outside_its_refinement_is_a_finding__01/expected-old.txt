@@ -1,0 +1,11 @@
+error[types.mismatch] a/x.fair:5 r: `30` is a number, where duration is asked
+error[types.refinement] a/x.fair:6 p: `150` breaks its type's refinement `self ∈ 0‥100`
+error[names.unresolved] a/x.fair:7 q: `maybe` names nothing in scope
+error[types.mismatch] a/x.fair:8 t: `5s + 3` combines a duration with a number
+error[names.no_row] a/x.fair:2 usd: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 percent: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 mode: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 r: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 p: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 q: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 t: has no row in meta/ids.tsv; fmt mints one

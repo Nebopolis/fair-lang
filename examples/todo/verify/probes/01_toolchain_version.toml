@@ -1,0 +1,8 @@
+name = "rustc_version"
+node = "toolchain"
+source = "https://www.rust-lang.org/"
+metric = "rustc_version"
+unit = "version"
+command = "rustc"
+args = ["--version"]
+expect_contains = "rustc 1."

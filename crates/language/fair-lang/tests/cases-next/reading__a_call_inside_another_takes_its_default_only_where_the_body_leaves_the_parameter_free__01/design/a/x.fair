@@ -1,0 +1,7 @@
+# fair
+record box[T = text] { v: T? = none }
+fn empty[T = text] → box[T] = box { }
+fn keep[T](b: box[T], x: T) → box[T] = b
+fn held(n: int) → box[int] = keep(empty(), n)
+fn bare → box = empty()
+fn wrong(n: int) → box[text] = keep(empty(), n)

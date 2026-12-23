@@ -1,0 +1,17 @@
+# fair
+interface On[E]
+  op Take(E) → bool
+enum start = go
+enum stop = halt
+record phase { n: int }
+  provides On[start]
+    op Take = n > 0
+  provides On[stop]
+    op Take = n < 0
+record signal { s: start }
+fn by_param(p: phase, s: start) → bool = p.Take(s)
+fn by_field(p: phase, g: signal) → bool = p.Take(g.s)
+fn by_local(p: phase) → bool = match go | @s → p.Take(s)
+fn by_literal(p: phase) → bool = p.Take(go)
+fn by_meet(x: On[start] ∩ On[stop], t: stop) → bool = x.Take(t)
+fn by_meet_literal(x: On[start] ∩ On[stop]) → bool = x.Take(halt)

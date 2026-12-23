@@ -1,0 +1,16 @@
+# fair
+use std.clock
+const limit: duration = 5s
+const given_up: state = ? ∈ { failed, idle } interim failed
+  asks {| which? |}
+enum state = idle | waiting | done | failed
+enum event = start | answered | timed_out via clock.timer { after = limit + 1s }
+record call { state: state }
+machine m over call.state on event initial idle terminal done, failed
+  idle on start → waiting
+  waiting on answered → done
+  waiting on timed_out → failed
+  idle on answered, timed_out → stay
+rule r_ends for m must when start then ◇≤ limit · state ∈ { done, failed }
+rule r_tested for m must by test when start then ◇ (state = done)
+rule r_was_busy for m must when state = done then once (state = waiting)

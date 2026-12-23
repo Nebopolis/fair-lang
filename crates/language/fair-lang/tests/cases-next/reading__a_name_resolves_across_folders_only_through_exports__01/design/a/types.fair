@@ -1,0 +1,3 @@
+# fair
+pub type key = text
+type secret = text

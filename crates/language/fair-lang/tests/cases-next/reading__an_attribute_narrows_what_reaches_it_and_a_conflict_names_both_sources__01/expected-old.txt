@@ -1,0 +1,9 @@
+error[types.attr_conflict] a/x.fair:4 a.wide: `via allow` sets `only: {c}` here, which neither equals nor narrows `only: {a, b}` on a (a/pub.fair:2)
+error[types.attr_conflict] a/x.fair:5 a.both: `via pinned` from a.both (a/x.fair:5) conflicts with `via loose` from a.both (a/x.fair:5)
+error[names.no_row] a/attrs.fair:2 k: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/attrs.fair:3 allow: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/attrs.fair:4 pinned: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/attrs.fair:5 loose: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:2 narrow: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 wide: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 both: has no row in meta/ids.tsv; fmt mints one

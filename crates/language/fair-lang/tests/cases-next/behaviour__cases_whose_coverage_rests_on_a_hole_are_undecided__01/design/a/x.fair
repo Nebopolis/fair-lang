@@ -1,0 +1,6 @@
+# fair
+enum mode = `on` | off | paused { until: time }
+const chosen: mode = ? ∈ { `on`, off } interim `on`
+fn label(m: mode) → int
+  | chosen → 1
+  | off → 2

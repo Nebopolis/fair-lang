@@ -1,0 +1,4 @@
+error[types.mismatch] a/x.fair:3 four: `twice(2)` is a bool, where int is asked
+error[names.no_row] a/x.fair:2 twice: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 four: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 sure: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,17 @@
+[package]
+name = "fair-lang-base"
+description = "The language workspace's own base: arenas and typed ids, source spans, diagnostics and error codes, table and versioned-form maps, and exact rationals"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Shared names, decimal literals, finding codes and severities, words, and part traits.
+fair-base = { path = "../../foundation/fair-base" }
+# The derives of this crate's own traits (`Diagnosed`, `MapParts`, and language `Leaf`).
+fair-lang-derive = { path = "../fair-lang-derive" }
+
+[lints]
+workspace = true

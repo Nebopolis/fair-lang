@@ -1,0 +1,14 @@
+error[steps.breaks] a/x.fair:14 the step of `m` from `idle` on `go` changes what `mirror` keeps a copy of and sends no `entry`
+error[steps.breaks] a/x.fair:15 no flow `via latest` carries `entry` to `shadow`, so its copy never catches up
+warning[flows.unraised] a/x.fair:20 no `send` of `a.source` raises `a.entry`, which this flow carries
+note[flows.unbrought] a/x.fair:11 nothing brings `a.ev.go`: no flow from the outside, send or timer raises it, and it carries no `via observed`
+warning[composition.unreached] a/x.fair:12 no flow, send, timer or observation brings what this transition takes, so it is never taken
+warning[composition.unreached] a/x.fair:13 no flow, send, timer or observation brings what this transition takes, so it is never taken
+error[names.no_row] a/x.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:16 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:18 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:20 the node has no row in the ids table, so fmt mints it one

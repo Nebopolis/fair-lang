@@ -1,0 +1,10 @@
+error[process.exec] a/x.fair:13 m: `Prog.Run` is made by exec, so no call can follow it
+error[process.exec] a/x.fair:14 m: `Prog.Run` is made by exec, so the step ends the machine: its target is `exit` or a terminal state
+error[names.no_row] a/x.fair:3 s: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 e: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 r: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 Prog: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 note: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 launcher: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 prog: has no row in meta/ids.tsv; fmt mints one

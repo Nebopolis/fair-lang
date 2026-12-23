@@ -1,0 +1,1 @@
+error[types.mismatch] a/x.fair:3 four: `twice(2)` is a bool, where int is asked

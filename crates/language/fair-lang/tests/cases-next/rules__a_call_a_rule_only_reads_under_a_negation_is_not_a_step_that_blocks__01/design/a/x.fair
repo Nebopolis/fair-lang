@@ -1,0 +1,37 @@
+# fair
+use std.store
+use std.clock
+use std.observed
+const most: duration = 3s
+enum cst = idle | asking | done
+enum cev = start | settled via clock.timer { after = 1s }
+enum sst = ready | resting
+enum sev = tick
+record cli { state: cst }
+record srv { state: sst }
+record rec { n: int }
+store.file layout { path = "~/layout.json", holds = rec }
+effect save writes layout
+  via clock.blocking
+interface Store
+  op Read(int) → int
+    via clock.limit { most = 1s }
+component server
+  var s: srv
+  machine sm over srv.state on sev initial ready
+    ready on tick → resting
+    resting on tick → ready
+rule r_read for server.sm must when Store.Read then s.state = ready ∧ ¬ save
+component client
+  var c: cli
+  machine cm over cli.state on cev initial idle terminal done
+    idle on start → asking do Store.Read(1)
+    asking on settled → done
+    asking on start → stay
+    idle on settled → stay
+    rule r_read_in_time must when start then ◇≤ most · state = done
+component user
+  via observed.outside
+flow user → client { start }
+flow user → server { tick }
+flow client → server { Store.Read }

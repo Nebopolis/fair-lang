@@ -1,0 +1,2637 @@
+//! The store of terms: each built once, by constructors that fold what is
+//! already decided, so a term's place is its identity.
+
+use std::collections::HashMap;
+use std::hash::Hash;
+
+use fair_base::OutOfRange;
+use fair_lang_base::{Arena, Rational};
+
+use super::head::{
+    Combine, DecimalHead, DecimalOp, MakeHead, MapHead, MapOp, Moving, SeqHead, SeqOp, SetOp,
+    Symbol,
+};
+use super::node::{Chosen, ConstantValue, Node, Owned, Unfolds, forms};
+use super::num::NumSort;
+use super::sort::held::{AnySort, Data, Family, FinValue, FnSym, MapSort, SeqSort, SetSort, Sort};
+use super::sort::sealed::Numbered;
+use super::sort::{SortForm, Sorted as _, TermId};
+use super::value::{DataValue, Value};
+use crate::answer::{Checked, Defect, Error, NotBuilt, Unanswered};
+use crate::difference::Gaps;
+use crate::linear::{ArithVar, Compared, Linear, Order, Polarity, Sides};
+use crate::profile::{SearchStats, SearchTrace};
+
+/// A part of a sequence: one element written, or a sequence whole.
+#[derive(Clone, Copy)]
+enum Piece {
+    Element(TermId),
+    Whole(TermId),
+}
+
+/// How parts are joined into one bool term.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Join {
+    /// Every part holds.
+    All,
+    /// Some part holds.
+    Any,
+}
+
+/// A term in the store.
+#[derive(Debug)]
+pub(crate) struct Entry {
+    pub(crate) node: Node,
+    pub(crate) sort: Sort,
+    /// The numbers of the bound variables the term reads and does not bind.
+    pub(crate) free: Box<[usize]>,
+}
+
+/// A function: its family, the sorts it takes and gives, and whether the
+/// caller computes its value at any argument values.
+#[derive(Debug)]
+pub(crate) struct Function {
+    pub(crate) family: Family,
+    pub(crate) takes: Box<[Sort]>,
+    pub(crate) result: Sort,
+    pub(crate) computed: bool,
+}
+
+/// The sort of the form.
+fn of_form(form: SortForm<'static>) -> Sort {
+    super::sort::Sort(form)
+}
+
+/// The node of a constant.
+fn constant(written: ConstantValue) -> Node {
+    Node::Constant(forms::Constant(written))
+}
+
+/// The node of the head at the arguments.
+fn applied(head: Symbol, args: Box<[TermId]>) -> Node {
+    Node::App(forms::App { head, args })
+}
+
+/// The head of the sequence operation of the form on sequences of the sort.
+fn seq_head(sort: SeqSort, op: SeqOp) -> Symbol {
+    Symbol::Seq(SeqHead { sort, op })
+}
+
+/// Ground universe set registered for a type domain (`∀ x ∈ T · ...`):
+/// `set` holds every value of `var`'s sort for which `given ∧ holds` holds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct SortUniverse {
+    pub(crate) set: TermId,
+    pub(crate) var: TermId,
+    pub(crate) given: TermId,
+    pub(crate) holds: TermId,
+}
+
+/// Registered sequence element-count function `func: Seq[T] → Int`
+/// counting elements `var` of a sequence satisfying `pred`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct SeqCount {
+    pub(crate) func: FnSym,
+    pub(crate) var: TermId,
+    pub(crate) pred: TermId,
+}
+
+/// Every term of one engine, the keys of its variables and families, and
+/// what its sorts and functions were declared as.
+pub(crate) struct Store<K> {
+    terms: Arena<Entry>,
+    index: HashMap<Node, TermId>,
+    keys: HashMap<K, usize>,
+    /// The key at each place `keys` gives.
+    placed: Vec<K>,
+    fns: Vec<Function>,
+    families: usize,
+    /// The finite and opaque sorts made by a key, one for each key.
+    named_sorts: HashMap<K, Sort>,
+    /// The member sort of each set sort.
+    set_sorts: Vec<Sort>,
+    /// The member sort of each sequence sort.
+    seq_sorts: Vec<Sort>,
+    /// The key and value sorts of each map sort.
+    map_sorts: Vec<(Sort, Sort)>,
+    /// What each data sort's values are made of.
+    data: HashMap<AnySort, Data>,
+    /// Each sort of a data family: the family's sort at its parameters,
+    /// and the sorts put for them. The family's own sort is one, at its
+    /// parameters.
+    data_forms: HashMap<AnySort, (AnySort, Box<[Sort]>)>,
+    /// Each family's sort at the sorts put for its parameters.
+    data_sorts: HashMap<(AnySort, Box<[Sort]>), AnySort>,
+    sorts: usize,
+    /// How many binders are open.
+    open: usize,
+    /// What each application with a held definition is: a truth a
+    /// question enters only once a model needs it.
+    held: HashMap<TermId, TermId>,
+    /// Ground sort-universe sets registered by `Engine::sort_universe`.
+    universes: HashMap<TermId, SortUniverse>,
+    /// Sequence element-count specifications registered by `Engine::seq_count`.
+    seq_counts: HashMap<FnSym, SeqCount>,
+    /// Canonical `FnSym` per `(seq_sort, var, pred)` for congruent sequence counts.
+    seq_count_fns: HashMap<(SeqSort, TermId, TermId), FnSym>,
+    /// Canonical `FnSym` per `(set_sort, var, pred)` for congruent filtered subsets.
+    set_filter_fns: HashMap<(SetSort, TermId, TermId), FnSym>,
+    /// Filtered-subset specifications `(var, pred)` registered by `Engine::set_filter`.
+    set_filters: HashMap<FnSym, (TermId, TermId)>,
+    /// Whether per-search solver telemetry is collected.
+    pub(crate) profiling: bool,
+    /// Search telemetry accumulated across calls when `profiling` is enabled.
+    pub(crate) searches: Vec<SearchStats>,
+    /// Compact trace captured when the most recent search ended unanswered.
+    pub(crate) halted: Option<SearchTrace>,
+    /// How many held definitions the questions of this store that answered
+    /// entered, as each question's tree counts them.
+    #[cfg(test)]
+    pub(crate) entered: usize,
+}
+
+/// How far a store had come, of what a search of a question makes: terms,
+/// the sorts of collections, fresh sorts with the data sorts of families at
+/// new sorts, and functions and their families, such as the ranks of data
+/// values and the fields of those data sorts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct StoreMark {
+    terms: usize,
+    collections: (usize, usize, usize),
+    sorts: usize,
+    fns: usize,
+    families: usize,
+}
+
+impl<K: Clone + Eq + Hash> Store<K> {
+    /// How far the store has come.
+    pub(crate) fn mark(&self) -> StoreMark {
+        StoreMark {
+            terms: self.terms.next(),
+            collections: (
+                self.set_sorts.len(),
+                self.seq_sorts.len(),
+                self.map_sorts.len(),
+            ),
+            sorts: self.sorts,
+            fns: self.fns.len(),
+            families: self.families,
+        }
+    }
+
+    /// The store as it was at `mark`: each term, sort, function and family
+    /// made since goes, with what reads one, and its id names nothing until
+    /// it is made again.
+    pub(crate) fn back_to(&mut self, mark: StoreMark) {
+        self.terms.truncate(mark.terms);
+        self.index.retain(|_, id| id.index() < mark.terms);
+        self.universes.retain(|id, _| id.index() < mark.terms);
+        self.seq_counts.retain(|f, _| f.at < mark.fns);
+        self.seq_count_fns.retain(|_, f| f.at < mark.fns);
+        self.set_filter_fns.retain(|_, f| f.at < mark.fns);
+        self.set_filters.retain(|f, _| f.at < mark.fns);
+        self.set_sorts.truncate(mark.collections.0);
+        self.seq_sorts.truncate(mark.collections.1);
+        self.map_sorts.truncate(mark.collections.2);
+        // A fresh sort's id is the count of sorts made when it was made.
+        let old = |sort: &AnySort| sort.0 <= mark.sorts;
+        self.data.retain(|sort, _| old(sort));
+        self.data_forms.retain(|sort, _| old(sort));
+        self.data_sorts.retain(|_, sort| old(sort));
+        self.named_sorts.retain(|_, sort| match sort.0 {
+            SortForm::Any(any) => old(&any),
+            SortForm::Fin(fin) => fin.id <= mark.sorts,
+            SortForm::Bool
+            | SortForm::Num(_)
+            | SortForm::Set(_)
+            | SortForm::Char
+            | SortForm::Seq(_)
+            | SortForm::Map(_)
+            | SortForm::Time => true,
+        });
+        self.sorts = mark.sorts;
+        self.fns.truncate(mark.fns);
+        self.families = mark.families;
+    }
+
+    pub(crate) fn new() -> Store<K> {
+        Store {
+            terms: Arena::new(),
+            index: HashMap::new(),
+            keys: HashMap::new(),
+            placed: Vec::new(),
+            fns: Vec::new(),
+            families: 0,
+            named_sorts: HashMap::new(),
+            set_sorts: Vec::new(),
+            seq_sorts: Vec::new(),
+            map_sorts: Vec::new(),
+            data: HashMap::new(),
+            data_forms: HashMap::new(),
+            data_sorts: HashMap::new(),
+            sorts: 0,
+            open: 0,
+            held: HashMap::new(),
+            universes: HashMap::new(),
+            seq_counts: HashMap::new(),
+            seq_count_fns: HashMap::new(),
+            set_filter_fns: HashMap::new(),
+            set_filters: HashMap::new(),
+            profiling: false,
+            searches: Vec::new(),
+            halted: None,
+            #[cfg(test)]
+            entered: 0,
+        }
+    }
+
+    /// Registers `univ` as the ground sort-universe specification for `univ.set`.
+    pub(crate) fn register_universe(&mut self, univ: SortUniverse) {
+        self.universes.insert(univ.set, univ);
+    }
+
+    /// The registered sort-universe specification for `set`, if any.
+    pub(crate) fn universe_of(&self, set: TermId) -> Option<SortUniverse> {
+        self.universes.get(&set).copied()
+    }
+
+    /// Canonical sequence element-count function for `(seq_sort, var, pred)`,
+    /// registering a fresh `FnSym` on first use so equal sequences share one symbol.
+    pub(crate) fn seq_count_fn(&mut self, seq_sort: SeqSort, var: TermId, pred: TermId) -> FnSym {
+        let key = (seq_sort, var, pred);
+        if let Some(&func) = self.seq_count_fns.get(&key) {
+            return func;
+        }
+        let family = self.family();
+        let func = self.function_at(family, &[seq_sort.sort()], Sort::INT);
+        self.seq_counts.insert(func, SeqCount { func, var, pred });
+        self.seq_count_fns.insert(key, func);
+        func
+    }
+
+    /// The registered sequence element-count specification for `func`, if any.
+    pub(crate) fn seq_count_of(&self, func: FnSym) -> Option<SeqCount> {
+        self.seq_counts.get(&func).copied()
+    }
+
+    /// Applies a registered sequence element-count function `func` to `seq`.
+    pub(crate) fn seq_count_apply(&mut self, func: FnSym, seq: TermId) -> TermId {
+        self.intern(applied(Symbol::Fn(func), Box::new([seq])))
+    }
+
+    /// Canonical filtered-subset function `Set[T] → Set[T]` for `(set_sort, var, pred)`.
+    pub(crate) fn set_filter_fn(&mut self, set_sort: SetSort, var: TermId, pred: TermId) -> FnSym {
+        let key = (set_sort, var, pred);
+        if let Some(&func) = self.set_filter_fns.get(&key) {
+            return func;
+        }
+        let family = self.family();
+        let sort = set_sort.sort();
+        let func = self.function_at(family, &[sort], sort);
+        self.set_filter_fns.insert(key, func);
+        self.set_filters.insert(func, (var, pred));
+        func
+    }
+
+    /// Predicate `(bound_var, pred)` captured by a canonical `SeqCount` or `set_filter`
+    /// function symbol on `node`, if any.
+    pub(crate) fn hidden_pred(&self, node: &Node) -> Option<(TermId, TermId)> {
+        let Node::App(forms::App {
+            head: Symbol::Fn(f),
+            ..
+        }) = node
+        else {
+            return None;
+        };
+        if let Some(spec) = self.seq_counts.get(f) {
+            return Some((spec.var, spec.pred));
+        }
+        self.set_filters.get(f).copied()
+    }
+
+    /// Applies a canonical filtered-subset function `func` to `set`.
+    pub(crate) fn set_filter_apply(&mut self, func: FnSym, set: TermId) -> TermId {
+        self.intern(applied(Symbol::Fn(func), Box::new([set])))
+    }
+
+    /// Total number of interned terms in the store.
+    pub(crate) fn term_count(&self) -> usize {
+        self.terms.next()
+    }
+
+    pub(crate) fn get(&self, id: TermId) -> &Entry {
+        self.terms.get(id)
+    }
+
+    pub(crate) fn sort(&self, id: TermId) -> Sort {
+        self.get(id).sort
+    }
+
+    /// The application the term is, where it is one.
+    pub(crate) fn app(&self, id: TermId) -> Option<&forms::App> {
+        if let Node::App(app) = &self.get(id).node {
+            Some(app)
+        } else {
+            None
+        }
+    }
+
+    /// The function the handle names.
+    pub(crate) fn function(&self, f: FnSym) -> &Function {
+        &self.fns[f.at]
+    }
+
+    /// The member sort of the set sort.
+    pub(crate) fn member_of(&self, set: SetSort) -> Sort {
+        self.set_sorts[set.0]
+    }
+
+    /// The element sort of the sequence sort.
+    pub(crate) fn element_of(&self, seq: SeqSort) -> Sort {
+        self.seq_sorts[seq.0]
+    }
+
+    /// The key and value sorts of the map sort.
+    pub(crate) fn entries_of(&self, map: MapSort) -> (Sort, Sort) {
+        self.map_sorts[map.0]
+    }
+
+    /// The count of the set sorts made, each made after its member sort.
+    pub(crate) fn set_sorts(&self) -> usize {
+        self.set_sorts.len()
+    }
+
+    /// The member sort of a set term's sort, where it is a set.
+    pub(crate) fn member_sort(&self, set: TermId) -> Option<(SetSort, Sort)> {
+        let SortForm::Set(s) = self.sort(set).0 else {
+            return None;
+        };
+        Some((s, self.member_of(s)))
+    }
+
+    /// The sort of a sequence term, and the sort of its elements, where it
+    /// is a sequence.
+    pub(crate) fn element_sort(&self, seq: TermId) -> Option<(SeqSort, Sort)> {
+        let SortForm::Seq(s) = self.sort(seq).0 else {
+            return None;
+        };
+        Some((s, self.element_of(s)))
+    }
+
+    /// The sort of a map term, and its key and value sorts, where it is a
+    /// map.
+    pub(crate) fn entry_sorts(&self, map: TermId) -> Option<(MapSort, Sort, Sort)> {
+        let SortForm::Map(m) = self.sort(map).0 else {
+            return None;
+        };
+        let (key, value) = self.entries_of(m);
+        Some((m, key, value))
+    }
+
+    /// What the data sort's values are made of, where it is one.
+    pub(crate) fn data(&self, sort: Sort) -> Option<&Data> {
+        let SortForm::Any(any) = sort.0 else {
+            return None;
+        };
+        self.data.get(&any)
+    }
+
+    /// Whether `f` reads a field or the variant of the values of a data
+    /// sort.
+    pub(crate) fn reads_data(&self, f: FnSym) -> bool {
+        let &[taken] = &*self.function(f).takes else {
+            return false;
+        };
+        self.data(taken).is_some_and(|data| {
+            data.tag() == Some(f) || (data.variants().iter()).any(|fields| fields.contains(&f))
+        })
+    }
+
+    /// A new sort's number, unlike every other's.
+    pub(crate) fn fresh_sort(&mut self) -> usize {
+        self.sorts += 1;
+        self.sorts
+    }
+
+    /// The sort of the form `form` reads with the key: the one made with
+    /// it, where it is of that form, else one `made` makes. A key made into
+    /// a sort of another form is refused.
+    pub(crate) fn sort_named<T: Copy + Into<Sort>>(
+        &mut self,
+        key: K,
+        form: impl Fn(Sort) -> Option<T>,
+        made: impl FnOnce(&mut Store<K>) -> T,
+    ) -> Result<T, Error> {
+        if let Some(&sort) = self.named_sorts.get(&key) {
+            return form(sort).ok_or(Error::KEY_TAKEN);
+        }
+        let sort = made(self);
+        self.named_sorts.insert(key, sort.into());
+        Ok(sort)
+    }
+
+    /// Makes the opaque sort a data sort whose values `data` gives: each
+    /// function it names reads a value of the sort, and a finite tag's sort
+    /// has one value for each variant. A sort declared twice is declared
+    /// alike.
+    pub(crate) fn declare(&mut self, sort: AnySort, data: Data) -> Result<(), Error> {
+        if let Some(had) = self.data.get(&sort) {
+            return if *had == data {
+                Ok(())
+            } else {
+                Err(Error::REDECLARED)
+            };
+        }
+        let reads = |f: FnSym| *self.function(f).takes == [Sort::from(sort)];
+        let fields = data.variants().iter().flatten();
+        if !(fields.copied().chain(data.tag())).all(reads) {
+            return Err(Error::MISDECLARED);
+        }
+        if let Data::Tagged { tag, variants } = &data
+            && usize::try_from(tag.result().size.get()) != Ok(variants.len())
+        {
+            return Err(Error::MISDECLARED);
+        }
+        self.declared(sort, data);
+        Ok(())
+    }
+
+    /// Holds `data` as what the sort's values are made of, and declares
+    /// each sort of its family at other sorts alike.
+    fn declared(&mut self, sort: AnySort, data: Data) {
+        self.data.insert(sort, data);
+        let mut instances: Vec<AnySort> = (self.data_forms.iter())
+            .filter(|(one, (family, _))| *family == sort && **one != sort)
+            .map(|(one, _)| *one)
+            .collect();
+        instances.sort_unstable_by_key(|one| one.0);
+        for one in instances {
+            self.declare_instance(one);
+        }
+    }
+
+    /// The data family with the key, over the opaque sorts `params`: its
+    /// sort at its parameters, which [`Store::declare`] declares. A key
+    /// made into a sort of another form or over other parameters is
+    /// refused.
+    pub(crate) fn data_family(&mut self, key: K, params: &[AnySort]) -> Result<AnySort, Error> {
+        let family = self.sort_named(
+            key,
+            |sort| match sort.0 {
+                SortForm::Any(any) => Some(any),
+                SortForm::Bool
+                | SortForm::Num(_)
+                | SortForm::Fin(_)
+                | SortForm::Set(_)
+                | SortForm::Char
+                | SortForm::Seq(_)
+                | SortForm::Map(_)
+                | SortForm::Time => None,
+            },
+            |store| AnySort::new(store.fresh_sort()),
+        )?;
+        let parts: Box<[Sort]> = params.iter().map(|p| Sort::from(*p)).collect();
+        match self.data_forms.get(&family) {
+            Some((own, had)) if *own == family && *had == parts => return Ok(family),
+            Some(_) => return Err(Error::KEY_TAKEN),
+            None => {}
+        }
+        self.data_forms.insert(family, (family, parts.clone()));
+        self.data_sorts.insert((family, parts), family);
+        Ok(family)
+    }
+
+    /// The sort of the family whose sort at its parameters is `family`,
+    /// at `parts` put for them, declared as the family is at those sorts.
+    pub(crate) fn data_at(&mut self, family: AnySort, parts: &[Sort]) -> Result<AnySort, Error> {
+        let Some((own, params)) = self.data_forms.get(&family) else {
+            return Err(Error::NOT_FAMILY);
+        };
+        if *own != family {
+            return Err(Error::NOT_FAMILY);
+        }
+        if params.len() != parts.len() {
+            return Err(Error::WRONG_COUNT);
+        }
+        Ok(self.family_at(family, parts.into()))
+    }
+
+    /// The sort of the family `family` at `parts`, one for each of its
+    /// parameters.
+    fn family_at(&mut self, family: AnySort, parts: Box<[Sort]>) -> AnySort {
+        let key = (family, parts);
+        if let Some(found) = self.data_sorts.get(&key) {
+            return *found;
+        }
+        let sort = AnySort::new(self.fresh_sort());
+        self.data_forms.insert(sort, key.clone());
+        self.data_sorts.insert(key, sort);
+        if self.data.contains_key(&family) {
+            self.declare_instance(sort);
+        }
+        sort
+    }
+
+    /// Declares the sort of a family at some sorts as the family's
+    /// declaration reads at them: each function at those sorts reads a
+    /// value of the sort, so it needs no check.
+    fn declare_instance(&mut self, sort: AnySort) {
+        let Some((family, parts)) = self.data_forms.get(&sort).cloned() else {
+            return;
+        };
+        let (Some((_, params)), Some(data)) = (
+            self.data_forms.get(&family).cloned(),
+            self.data.get(&family).cloned(),
+        ) else {
+            return;
+        };
+        let params: Vec<AnySort> = params
+            .iter()
+            .filter_map(|p| match p.0 {
+                SortForm::Any(any) => Some(any),
+                SortForm::Bool
+                | SortForm::Num(_)
+                | SortForm::Fin(_)
+                | SortForm::Set(_)
+                | SortForm::Char
+                | SortForm::Seq(_)
+                | SortForm::Map(_)
+                | SortForm::Time => None,
+            })
+            .collect();
+        let data = data.map(|f| self.resorted_fn(f, &params, &parts));
+        self.declared(sort, data);
+    }
+
+    /// The family and the sorts put for its parameters of a data sort of
+    /// a family.
+    fn data_form(&self, sort: AnySort) -> Option<&(AnySort, Box<[Sort]>)> {
+        self.data_forms.get(&sort)
+    }
+
+    /// The terms a term is built from.
+    pub(crate) fn parts(node: &Node) -> Vec<TermId> {
+        match &node {
+            Node::Constant(_) | Node::Local(_) => Vec::new(),
+            Node::Own(forms::Own(own)) => match own {
+                Owned::Var(..) => Vec::new(),
+                Owned::Witness(_, x, _) => vec![*x],
+            },
+            Node::Not(forms::Not(x)) => vec![*x],
+            Node::And(forms::And(ps)) | Node::Or(forms::Or(ps)) => ps.to_vec(),
+            Node::App(app) => app.args.to_vec(),
+            Node::Ite(forms::Ite(parts)) => parts.to_vec(),
+            Node::Sum(forms::Sum(l)) => l.terms().map(|(v, _)| v.id).collect(),
+            Node::AtMost(forms::AtMost(sides)) => sides.holds.vars().map(|v| v.id).collect(),
+            Node::Product(forms::Product(a, b)) | Node::Same(forms::Same(a, b)) => {
+                vec![*a, *b]
+            }
+            Node::Within(gaps) => gaps.said(true).points().to_vec(),
+            Node::Every(every) => vec![every.set, every.body],
+            Node::Forall(law) => vec![law.body],
+        }
+    }
+
+    fn sort_of(&self, node: &Node) -> Sort {
+        let numbers = |num: NumSort| of_form(SortForm::Num(num));
+        match &node {
+            Node::Own(forms::Own(own)) => own.sort(),
+            Node::Local(forms::Local(sort, _)) => *sort,
+            Node::Constant(forms::Constant(written)) => match written {
+                ConstantValue::Truth(_) => Sort::BOOL,
+                ConstantValue::Value(v) => Sort::from(v.sort),
+                ConstantValue::Char(_) => Sort::CHAR,
+            },
+            Node::Sum(forms::Sum(l)) => numbers(l.numbers()),
+            Node::Product(forms::Product(a, b)) => {
+                numbers(self.linear(*a).numbers().meet(self.linear(*b).numbers()))
+            }
+            Node::Ite(forms::Ite([_, then, other])) => self.sort(*then).meet(self.sort(*other)),
+            Node::App(forms::App { head, args }) => self.applied_sort(*head, args),
+            Node::Not(_)
+            | Node::And(_)
+            | Node::Or(_)
+            | Node::AtMost(_)
+            | Node::Within(_)
+            | Node::Same(_)
+            | Node::Every(_)
+            | Node::Forall(_) => Sort::BOOL,
+        }
+    }
+
+    /// The sort of the head at the arguments.
+    fn applied_sort(&self, head: Symbol, args: &[TermId]) -> Sort {
+        match head {
+            Symbol::Size => Sort::INT,
+            Symbol::Member => Sort::BOOL,
+            Symbol::Fn(f) => self.function(f).result,
+            Symbol::Set(op) => match op {
+                SetOp::Combined(_) => self.sort(args[0]),
+                SetOp::Listed(listed) => of_form(SortForm::Set(listed.0)),
+                SetOp::Range(range) => of_form(SortForm::Set(range.0)),
+            },
+            Symbol::Seq(SeqHead { sort, op }) => match op {
+                SeqOp::Listed | SeqOp::Moves(_) | SeqOp::TrimEnd => of_form(SortForm::Seq(sort)),
+                SeqOp::Length | SeqOp::Index | SeqOp::LastIndex => Sort::INT,
+                SeqOp::At => self.element_of(sort),
+                SeqOp::Members(set) => of_form(SortForm::Set(set)),
+                SeqOp::Contains => Sort::BOOL,
+                SeqOp::Flatten(inner) => of_form(SortForm::Seq(inner)),
+            },
+            Symbol::Map(MapHead { sort, op }) => match op {
+                MapOp::Empty => of_form(SortForm::Map(sort)),
+                MapOp::Keys(set) => of_form(SortForm::Set(set)),
+                MapOp::Get => self.entries_of(sort).1,
+            },
+            Symbol::Make(MakeHead { sort, .. }) => Sort::from(sort),
+            Symbol::Decimal(DecimalHead { text, op }) => match op {
+                DecimalOp::Text => of_form(SortForm::Seq(text)),
+                DecimalOp::Digit(_) => Sort::INT,
+            },
+        }
+    }
+
+    fn intern(&mut self, node: Node) -> TermId {
+        if let Some(&id) = self.index.get(&node) {
+            return id;
+        }
+        let mut free: Vec<usize> = (Self::parts(&node).iter())
+            .flat_map(|&p| self.get(p).free.iter().copied())
+            .collect();
+        let binds: &[TermId] = match &node {
+            Node::Local(forms::Local(_, own)) => {
+                free.push(*own);
+                &[]
+            }
+            Node::Every(every) => std::slice::from_ref(&every.var),
+            Node::Forall(law) => &law.vars,
+            Node::Constant(_)
+            | Node::Own(_)
+            | Node::Not(_)
+            | Node::And(_)
+            | Node::Or(_)
+            | Node::Sum(_)
+            | Node::Product(_)
+            | Node::AtMost(_)
+            | Node::Within(_)
+            | Node::Same(_)
+            | Node::App(_)
+            | Node::Ite(_) => &[],
+        };
+        let bound: Vec<usize> = binds.iter().filter_map(|v| self.local_of(*v)).collect();
+        free.retain(|f| !bound.contains(f));
+        free.sort_unstable();
+        free.dedup();
+        let sort = self.sort_of(&node);
+        let id = self.terms.alloc(Entry {
+            node: node.clone(),
+            sort,
+            free: free.into(),
+        });
+        self.index.insert(node, id);
+        id
+    }
+
+    /// The number of the bound variable a term is.
+    fn local_of(&self, var: TermId) -> Option<usize> {
+        if let Node::Local(forms::Local(_, own)) = self.get(var).node {
+            Some(own)
+        } else {
+            None
+        }
+    }
+
+    /// The truth the term is, where it is one written.
+    pub(crate) fn truth_of(&self, t: TermId) -> Option<bool> {
+        if let Node::Constant(forms::Constant(ConstantValue::Truth(b))) = self.get(t).node {
+            Some(b)
+        } else {
+            None
+        }
+    }
+
+    /// Whether `t` is a top-level structural constructor (data `Make`, listed set, or listed sequence).
+    pub(crate) fn is_constructed(&self, t: TermId) -> bool {
+        let Some(app) = self.app(t) else {
+            return false;
+        };
+        matches!(
+            app.head,
+            Symbol::Make(_)
+                | Symbol::Set(SetOp::Listed(_))
+                | Symbol::Seq(SeqHead {
+                    op: SeqOp::Listed,
+                    ..
+                })
+        )
+    }
+
+    /// Whether `t` is a small pure structural DAG with no quantifiers, conditionals,
+    /// or uninterpreted function calls.
+    pub(crate) fn is_pure_structural(&self, root: TermId) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut stack = vec![root];
+        while let Some(t) = stack.pop() {
+            if !seen.insert(t) {
+                continue;
+            }
+            if seen.len() > 64 {
+                return false;
+            }
+            let node = &self.get(t).node;
+            match node {
+                Node::Constant(_)
+                | Node::Own(_)
+                | Node::Local(_)
+                | Node::Not(_)
+                | Node::And(_)
+                | Node::Or(_)
+                | Node::Same(_) => {}
+                Node::App(app) => match app.head {
+                    Symbol::Make(_)
+                    | Symbol::Set(SetOp::Listed(_) | SetOp::Combined(_))
+                    | Symbol::Seq(SeqHead {
+                        op: SeqOp::Listed, ..
+                    })
+                    | Symbol::Map(MapHead {
+                        op: MapOp::Empty, ..
+                    }) => {}
+                    _ => return false,
+                },
+                Node::Every(_)
+                | Node::Forall(_)
+                | Node::Ite(_)
+                | Node::Sum(_)
+                | Node::Product(_)
+                | Node::AtMost(_)
+                | Node::Within(_) => return false,
+            }
+            stack.extend(Self::parts(node));
+        }
+        true
+    }
+
+    /// Whether `root` contains any `Every` or `Forall` subterm.
+    pub(crate) fn has_quantifier(&self, root: TermId) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut stack = vec![root];
+        while let Some(t) = stack.pop() {
+            if !seen.insert(t) {
+                continue;
+            }
+            let node = &self.get(t).node;
+            if matches!(node, Node::Every(_) | Node::Forall(_)) {
+                return true;
+            }
+            stack.extend(Self::parts(node));
+            if let Some((_, pred)) = self.hidden_pred(node) {
+                stack.push(pred);
+            }
+        }
+        false
+    }
+
+    /// Whether `root` contains any `Every` subterm ranging over a registered `SortUniverse`.
+    pub(crate) fn contains_universe(&self, root: TermId) -> bool {
+        if self.universes.is_empty() {
+            return false;
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut stack = vec![root];
+        while let Some(t) = stack.pop() {
+            if !seen.insert(t) {
+                continue;
+            }
+            let node = &self.get(t).node;
+            if let Node::Every(every) = node
+                && self.universes.contains_key(&every.set)
+            {
+                return true;
+            }
+            stack.extend(Self::parts(node));
+            if let Some((_, pred)) = self.hidden_pred(node) {
+                stack.push(pred);
+            }
+        }
+        false
+    }
+
+    pub(crate) fn konst(&mut self, b: bool) -> TermId {
+        self.intern(constant(ConstantValue::Truth(b)))
+    }
+
+    /// The term of the truth, where one was built.
+    pub(crate) fn truth_term(&self, b: bool) -> Option<TermId> {
+        self.index.get(&constant(ConstantValue::Truth(b))).copied()
+    }
+
+    pub(crate) fn var(&mut self, sort: Sort, key: K) -> TermId {
+        let at = if let Some(at) = self.keys.get(&key) {
+            *at
+        } else {
+            let next = self.placed.len();
+            self.keys.insert(key.clone(), next);
+            self.placed.push(key);
+            next
+        };
+        self.intern(Node::Own(forms::Own(Owned::Var(sort, at))))
+    }
+
+    /// The variables the terms are built of whose key `input` holds of, and
+    /// each application they are built of that reads such variables alone
+    /// and no bound one, each once.
+    pub(crate) fn inputs(&self, roots: &[TermId], input: &dyn Fn(&K) -> bool) -> Vec<TermId> {
+        let mut only: HashMap<TermId, bool> = HashMap::new();
+        let mut found = Vec::new();
+        let mut todo: Vec<(TermId, bool)> = roots.iter().map(|t| (*t, false)).collect();
+        while let Some((t, parts_done)) = todo.pop() {
+            if only.contains_key(&t) {
+                continue;
+            }
+            let entry = self.get(t);
+            let parts = Self::parts(&entry.node);
+            let hidden = self.hidden_pred(&entry.node);
+            if !parts_done && (!parts.is_empty() || hidden.is_some()) {
+                todo.push((t, true));
+                todo.extend(parts.iter().map(|p| (*p, false)));
+                if let Some((_, pred)) = hidden {
+                    todo.push((pred, false));
+                }
+                continue;
+            }
+            let built_of =
+                || entry.free.is_empty() && parts.iter().all(|p| only.get(p) == Some(&true));
+            let (reads_inputs, found_one) = match &entry.node {
+                Node::Own(forms::Own(Owned::Var(_, at))) => {
+                    let reads = self.placed.get(*at).is_some_and(input);
+                    (reads, reads)
+                }
+                Node::Own(forms::Own(Owned::Witness(..))) | Node::Local(_) => (false, false),
+                Node::Constant(_) => (true, false),
+                Node::App(_) => {
+                    let reads = built_of()
+                        && hidden.is_none_or(|(var, pred)| self.pred_only_inputs(pred, var, input));
+                    (reads, reads)
+                }
+                Node::Not(_)
+                | Node::And(_)
+                | Node::Or(_)
+                | Node::Sum(_)
+                | Node::Product(_)
+                | Node::AtMost(_)
+                | Node::Within(_)
+                | Node::Same(_)
+                | Node::Ite(_)
+                | Node::Every(_)
+                | Node::Forall(_) => (built_of(), false),
+            };
+            only.insert(t, reads_inputs);
+            if found_one {
+                found.push(t);
+            }
+        }
+        found
+    }
+
+    /// Whether a predicate captured by `SeqCount` or `set_filter` reads only its
+    /// own bound variable `var` (plus inner binder variables) and variables for
+    /// which `input` holds.
+    fn pred_only_inputs(&self, pred: TermId, var: TermId, input: &dyn Fn(&K) -> bool) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut bound = vec![var];
+        let mut stack = vec![pred];
+        while let Some(t) = stack.pop() {
+            if !seen.insert(t) {
+                continue;
+            }
+            let node = &self.get(t).node;
+            match node {
+                Node::Own(forms::Own(Owned::Var(_, at))) => {
+                    if !self.placed.get(*at).is_some_and(input) {
+                        return false;
+                    }
+                }
+                Node::Own(forms::Own(Owned::Witness(..))) => return false,
+                Node::Local(_) => {
+                    if !bound.contains(&t) {
+                        return false;
+                    }
+                }
+                Node::Every(every) => {
+                    bound.push(every.var);
+                    stack.push(every.set);
+                    stack.push(every.body);
+                }
+                Node::Forall(law) => {
+                    bound.extend(law.vars.iter().copied());
+                    stack.push(law.body);
+                }
+                _ => {
+                    stack.extend(Self::parts(node));
+                    if let Some((inner_var, inner_pred)) = self.hidden_pred(node) {
+                        bound.push(inner_var);
+                        stack.push(inner_pred);
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// What `valued` gives each term, as terms: each truth, number and
+    /// value of a finite sort, each char, sequence and data value written
+    /// out, and of the other values and sets, which two are one and which
+    /// set holds which value, and of the time points, the two gaps against
+    /// the first that fix each difference. Whether one is or holds a number or is
+    /// a time point.
+    pub(crate) fn diagram(
+        &mut self,
+        valued: &[(TermId, Value)],
+    ) -> Result<(Vec<TermId>, bool), Unanswered> {
+        let mut facts = Vec::new();
+        let mut numbers = false;
+        let mut first = None;
+        for (at, (t, value)) in valued.iter().enumerate() {
+            let sort = self.sort(*t);
+            match (sort.0, value) {
+                (SortForm::Bool, Value::Bool(holds)) => {
+                    facts.push(if *holds { *t } else { self.not(*t) });
+                }
+                (SortForm::Num(_), Value::Num(q)) => {
+                    numbers = true;
+                    let n = self.num(Linear::constant(*q));
+                    facts.push(self.same(*t, n)?);
+                }
+                (SortForm::Time, Value::Num(r)) => {
+                    numbers = true;
+                    let Some((first, q)) = first else {
+                        first = Some((*t, *r));
+                        continue;
+                    };
+                    let apart = r.checked_sub(q)?.as_int().ok_or(Defect::UNREAD)?;
+                    facts.push(self.within(first, *t, apart)?);
+                    let back = apart.checked_neg().ok_or(OutOfRange)?;
+                    facts.push(self.within(*t, first, back)?);
+                }
+                (SortForm::Fin(fin), Value::Fin(index)) => {
+                    let value = fin.value(*index).ok_or(Defect::UNREAD)?;
+                    facts.push(self.is(*t, value));
+                }
+                (SortForm::Any(_) | SortForm::Char | SortForm::Seq(_), _)
+                    if let Some(written) = self.value_term(value, sort) =>
+                {
+                    numbers |= value.holds_number();
+                    facts.push(self.same(*t, written)?);
+                }
+                (
+                    SortForm::Any(_)
+                    | SortForm::Set(_)
+                    | SortForm::Char
+                    | SortForm::Seq(_)
+                    | SortForm::Map(_),
+                    _,
+                ) => {
+                    for (other, other_value) in &valued[at + 1..] {
+                        if self.sort(*other) != sort {
+                            continue;
+                        }
+                        let same = self.same(*t, *other)?;
+                        facts.push(if value == other_value {
+                            same
+                        } else {
+                            self.not(same)
+                        });
+                    }
+                    let (Value::Set(members), Some((_, of))) = (value, self.member_sort(*t)) else {
+                        continue;
+                    };
+                    for (member, member_value) in valued {
+                        if self.sort(*member) != of {
+                            continue;
+                        }
+                        let holds = self.in_set(*member, *t);
+                        let has = members.contains(member_value);
+                        facts.push(if has { holds } else { self.not(holds) });
+                    }
+                }
+                _ => return Err(Defect::UNREAD.into()),
+            }
+        }
+        Ok((facts, numbers))
+    }
+
+    /// The keys of the variables the terms read, each once.
+    pub(crate) fn reads(&self, terms: &[TermId]) -> Vec<&K> {
+        let mut seen = std::collections::HashSet::new();
+        let mut keys = Vec::new();
+        let mut todo = terms.to_vec();
+        while let Some(t) = todo.pop() {
+            if !seen.insert(t) {
+                continue;
+            }
+            let node = &self.get(t).node;
+            if let Node::Own(forms::Own(Owned::Var(_, at))) = node {
+                keys.extend(self.placed.get(*at));
+            }
+            todo.extend(Self::parts(node));
+            if let Some((_, pred)) = self.hidden_pred(node) {
+                todo.push(pred);
+            }
+        }
+        keys
+    }
+
+    /// Opens a binder: the variable it binds, numbered by how many binders
+    /// are open around it, so two bodies built alike are one term.
+    pub(crate) fn open(&mut self, sort: Sort) -> TermId {
+        self.open += 1;
+        self.intern(Node::Local(forms::Local(sort, self.open)))
+    }
+
+    /// Whether any binder is currently open.
+    pub(crate) const fn is_open(&self) -> bool {
+        self.open > 0
+    }
+
+    /// Whether a binder is open or a term of `ids` reads a bound variable no
+    /// binder binds.
+    pub(crate) fn reads_bound(&self, ids: impl IntoIterator<Item = TermId>) -> bool {
+        self.open > 0 || ids.into_iter().any(|id| !self.get(id).free.is_empty())
+    }
+
+    /// Closes the binder opened last.
+    pub(crate) fn close(&mut self) {
+        self.open = self.open.saturating_sub(1);
+    }
+
+    pub(crate) fn value(&mut self, value: FinValue) -> TermId {
+        self.intern(constant(ConstantValue::Value(value)))
+    }
+
+    pub(crate) fn not(&mut self, t: TermId) -> TermId {
+        if let Some(b) = self.truth_of(t) {
+            self.konst(!b)
+        } else if let Node::Not(forms::Not(x)) = self.get(t).node {
+            x
+        } else {
+            self.intern(Node::Not(forms::Not(t)))
+        }
+    }
+
+    /// The parts joined: nested joins of the same kind flattened, decided
+    /// parts folded, each part once.
+    fn junction(&mut self, parts: impl IntoIterator<Item = TermId>, join: Join) -> TermId {
+        // The constant that leaves a join of this kind as its other parts.
+        let unit = join == Join::All;
+        let mut out: Vec<TermId> = Vec::new();
+        for p in parts {
+            match (&self.get(p).node, join) {
+                (Node::Constant(forms::Constant(ConstantValue::Truth(b))), _) if *b == unit => {}
+                (Node::Constant(forms::Constant(ConstantValue::Truth(_))), _) => {
+                    return self.konst(!unit);
+                }
+                (Node::And(forms::And(inner)), Join::All)
+                | (Node::Or(forms::Or(inner)), Join::Any) => {
+                    out.extend(inner.iter());
+                }
+                _ => out.push(p),
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        out.retain(|p| seen.insert(*p));
+        match (out.as_slice(), join) {
+            ([], _) => self.konst(unit),
+            ([one], _) => *one,
+            (_, Join::All) => self.intern(Node::And(forms::And(out.into()))),
+            (_, Join::Any) => self.intern(Node::Or(forms::Or(out.into()))),
+        }
+    }
+
+    pub(crate) fn and(&mut self, parts: impl IntoIterator<Item = TermId>) -> TermId {
+        self.junction(parts, Join::All)
+    }
+
+    pub(crate) fn or(&mut self, parts: impl IntoIterator<Item = TermId>) -> TermId {
+        self.junction(parts, Join::Any)
+    }
+
+    /// The terms a bool term holds through: an `and`'s parts, else the term
+    /// itself.
+    pub(crate) fn conjuncts(&self, t: TermId) -> Vec<TermId> {
+        if let Node::And(and) = &self.get(t).node {
+            and.parts().to_vec()
+        } else {
+            vec![t]
+        }
+    }
+
+    pub(crate) fn implies(&mut self, a: TermId, b: TermId) -> TermId {
+        let not_a = self.not(a);
+        self.or([not_a, b])
+    }
+
+    pub(crate) fn iff(&mut self, a: TermId, b: TermId) -> TermId {
+        let (there, back) = (self.implies(a, b), self.implies(b, a));
+        self.and([there, back])
+    }
+
+    /// The value of `then` where `cond` holds, else of `other`, two terms
+    /// whose sorts meet. Of truths it is the connective.
+    pub(crate) fn ite(&mut self, cond: TermId, then: TermId, other: TermId) -> TermId {
+        match self.truth_of(cond) {
+            Some(true) => return then,
+            Some(false) => return other,
+            None if then == other => return then,
+            None => {}
+        }
+        if self.sort(then) == Sort::BOOL {
+            let (one, not) = (self.and([cond, then]), self.not(cond));
+            let two = self.and([not, other]);
+            return self.or([one, two]);
+        }
+        self.intern(Node::Ite(forms::Ite([cond, then, other])))
+    }
+
+    /// A numeric term as a sum.
+    pub(crate) fn linear(&self, t: TermId) -> Linear {
+        if let Node::Sum(forms::Sum(sum)) = &self.get(t).node {
+            return sum.clone();
+        }
+        Linear::var(ArithVar::of(t, self.sort(t)))
+    }
+
+    /// The term of a sum: the variable itself where the sum is one.
+    pub(crate) fn num(&mut self, sum: Linear) -> TermId {
+        match sum.as_var() {
+            Some(v) => v.id,
+            None => self.intern(Node::Sum(forms::Sum(sum))),
+        }
+    }
+
+    /// The term of a sum, with the sort of numbers it is of.
+    pub(crate) fn number(&mut self, sum: Linear) -> Numbered {
+        Numbered {
+            sort: sum.numbers(),
+            id: self.num(sum),
+        }
+    }
+
+    pub(crate) fn product(&mut self, a: TermId, b: TermId) -> Checked<Numbered> {
+        let (left, right) = (self.linear(a), self.linear(b));
+        Ok(match (left.constant_value(), right.constant_value()) {
+            (Some(k), _) => self.number(right.times(k)?),
+            (_, Some(k)) => self.number(left.times(k)?),
+            (None, None) => Numbered {
+                sort: left.numbers().meet(right.numbers()),
+                id: self.intern(Node::Product(forms::Product(a.min(b), a.max(b)))),
+            },
+        })
+    }
+
+    /// `sum ≤ 0` or `sum < 0`.
+    pub(crate) fn bound(&mut self, sum: &Linear, order: Order) -> Checked<TermId> {
+        Ok(match Sides::of(sum, order)? {
+            Compared::Truth(truth) => self.konst(truth),
+            Compared::Reads((sides, polarity)) => {
+                let leaf = self.intern(Node::AtMost(forms::AtMost(Box::new(sides))));
+                if polarity.negated() {
+                    self.not(leaf)
+                } else {
+                    leaf
+                }
+            }
+        })
+    }
+
+    /// `a ≤ b` or `a < b`.
+    pub(crate) fn compare(&mut self, a: TermId, b: TermId, order: Order) -> Checked<TermId> {
+        let sum = self.linear(a).plus(&self.linear(b), Rational::from(-1))?;
+        self.bound(&sum, order)
+    }
+
+    /// `a ≤ b`.
+    pub(crate) fn at_most(&mut self, a: TermId, b: TermId) -> Checked<TermId> {
+        self.compare(a, b, Order::AtMost)
+    }
+
+    /// `a < b`.
+    pub(crate) fn below(&mut self, a: TermId, b: TermId) -> Checked<TermId> {
+        self.compare(a, b, Order::Below)
+    }
+
+    /// `later − earlier ≤ most` of two time points, as a leaf of difference
+    /// logic or its negation, or its truth where the two are one.
+    pub(crate) fn within(&mut self, earlier: TermId, later: TermId, most: i128) -> Checked<TermId> {
+        Ok(self.gaps_leaf(Gaps::of(earlier, later, most)?))
+    }
+
+    /// The term of a gap leaf at its polarity, or of its truth.
+    fn gaps_leaf(&mut self, gaps: Compared<(Gaps, Polarity)>) -> TermId {
+        match gaps {
+            Compared::Truth(truth) => self.konst(truth),
+            Compared::Reads((gaps, polarity)) => {
+                let leaf = self.intern(Node::Within(Box::new(gaps)));
+                if polarity.negated() {
+                    self.not(leaf)
+                } else {
+                    leaf
+                }
+            }
+        }
+    }
+
+    /// Whether two terms are one value, where the store knows it without a
+    /// model: a term is itself, and two different constants are unlike.
+    fn known_same(&self, a: TermId, b: TermId) -> Option<bool> {
+        if a == b {
+            return Some(true);
+        }
+        (self.is_constant(a) && self.is_constant(b)).then_some(false)
+    }
+
+    /// The leaf of equality over two terms, whatever their sort.
+    pub(crate) fn same_leaf(&mut self, a: TermId, b: TermId) -> TermId {
+        if let Some(known) = self.known_same(a, b) {
+            return self.konst(known);
+        }
+        self.intern(Node::Same(forms::Same(a.min(b), a.max(b))))
+    }
+
+    /// That two terms of one sort are one value, as their sort states it.
+    pub(crate) fn same(&mut self, a: TermId, b: TermId) -> Checked<TermId> {
+        if a == b {
+            return Ok(self.konst(true));
+        }
+        Ok(match self.sort(a).0 {
+            SortForm::Bool => self.iff(a, b),
+            SortForm::Num(_) => {
+                if let Some(folded) = self.same_listed_set_size(a, b)? {
+                    return Ok(folded);
+                }
+                let (up, down) = (self.at_most(a, b)?, self.at_most(b, a)?);
+                self.and([up, down])
+            }
+            SortForm::Time => {
+                let (up, down) = (self.within(a, b, 0)?, self.within(b, a, 0)?);
+                self.and([up, down])
+            }
+            SortForm::Seq(_) => self.same_seqs(a, b),
+            SortForm::Any(_) => self.same_any(a, b)?,
+            SortForm::Fin(_) | SortForm::Set(_) | SortForm::Char | SortForm::Map(_) => {
+                self.same_leaf(a, b)
+            }
+        })
+    }
+
+    /// Canonical constructor equality: `Make(v1, a) = Make(v2, b)` folds to
+    /// `false` for distinct variants and `⋀ a_i = b_i` for the same variant.
+    fn same_any(&mut self, a: TermId, b: TermId) -> Checked<TermId> {
+        let make = |t: TermId| {
+            let app = self.app(t)?;
+            let Symbol::Make(head) = app.head else {
+                return None;
+            };
+            Some((head, app.args.to_vec()))
+        };
+        let (Some((h1, args1)), Some((h2, args2))) = (make(a), make(b)) else {
+            return Ok(self.same_leaf(a, b));
+        };
+        if h1.place != h2.place {
+            return Ok(self.konst(false));
+        }
+        if args1.len() != args2.len() {
+            return Ok(self.same_leaf(a, b));
+        }
+        let mut parts = Vec::with_capacity(args1.len());
+        for (x, y) in args1.into_iter().zip(args2) {
+            parts.push(self.same(x, y)?);
+        }
+        Ok(self.and(parts))
+    }
+
+    /// Canonical literal set size equality: `size({x_0, ..., x_{k-1}}) = n`
+    /// folds out-of-range counts to `false`, `n = 0` to `k = 0`, `n = 1 = k`
+    /// to `true`, and `n = k <= 16` to pairwise distinctness `⋀ x_i ≠ x_j`.
+    fn same_listed_set_size(&mut self, a: TermId, b: TermId) -> Checked<Option<TermId>> {
+        let listed_of_size = |t: TermId| -> Option<Vec<TermId>> {
+            let app = self.app(t)?;
+            if !matches!(app.head, Symbol::Size) {
+                return None;
+            }
+            let &[set] = &*app.args else {
+                return None;
+            };
+            self.written_set(set).map(<[TermId]>::to_vec)
+        };
+        let (items, n) = if let (Some(items), Some(n)) = (listed_of_size(a), self.int_of(b)) {
+            (items, n)
+        } else if let (Some(n), Some(items)) = (self.int_of(a), listed_of_size(b)) {
+            (items, n)
+        } else {
+            return Ok(None);
+        };
+        let k = i128::try_from(items.len()).unwrap_or(i128::MAX);
+        if n < 0 || n > k {
+            return Ok(Some(self.konst(false)));
+        }
+        if n == 0 {
+            return Ok(Some(self.konst(items.is_empty())));
+        }
+        if n == 1 && items.len() == 1 {
+            return Ok(Some(self.konst(true)));
+        }
+        if n == k && items.len() <= 16 {
+            let mut distinct = Vec::new();
+            for i in 0..items.len() {
+                for j in (i + 1)..items.len() {
+                    let eq = self.same(items[i], items[j])?;
+                    distinct.push(self.not(eq));
+                }
+            }
+            return Ok(Some(self.and(distinct)));
+        }
+        Ok(None)
+    }
+
+    /// That two sequences are one, with the elements written that both
+    /// start or both end with taken off: two constants that differ there
+    /// make them two.
+    fn same_seqs(&mut self, a: TermId, b: TermId) -> TermId {
+        let (Some((sort, _)), mut left, mut right) =
+            (self.element_sort(a), self.pieces(a), self.pieces(b))
+        else {
+            return self.same_leaf(a, b);
+        };
+        let before = left.len() + right.len();
+        for front in [true, false] {
+            loop {
+                let ends = if front {
+                    (left.first(), right.first())
+                } else {
+                    (left.last(), right.last())
+                };
+                let (Some(&Piece::Element(x)), Some(&Piece::Element(y))) = ends else {
+                    break;
+                };
+                match self.known_same(x, y) {
+                    Some(false) => return self.konst(false),
+                    None => break,
+                    Some(true) => {}
+                }
+                if front {
+                    left.remove(0);
+                    right.remove(0);
+                } else {
+                    left.pop();
+                    right.pop();
+                }
+            }
+        }
+        if left.len() + right.len() == before {
+            return self.same_leaf(a, b);
+        }
+        let (a, b) = (self.joined(sort, &left), self.joined(sort, &right));
+        self.same_leaf(a, b)
+    }
+
+    /// The sequence operation the term applies and its arguments, where it
+    /// applies one.
+    pub(crate) fn seq_app(&self, t: TermId) -> Option<(SeqOp, &[TermId])> {
+        let app = self.app(t)?;
+        let Symbol::Seq(seq) = app.head else {
+            return None;
+        };
+        Some((seq.op, &app.args))
+    }
+
+    /// A sequence as the parts its joins and lists written are made of.
+    fn pieces(&self, t: TermId) -> Vec<Piece> {
+        if let Some((SeqOp::Moves(Moving::Join), args)) = self.seq_app(t) {
+            args.iter().flat_map(|&part| self.pieces(part)).collect()
+        } else if let Some(elements) = self.written(t) {
+            elements.iter().map(|&x| Piece::Element(x)).collect()
+        } else {
+            vec![Piece::Whole(t)]
+        }
+    }
+
+    /// The sequence of the sort that `pieces` make, joined in order.
+    fn joined(&mut self, sort: SeqSort, pieces: &[Piece]) -> TermId {
+        let mut out = self.listed(sort, &[]);
+        let mut run = Vec::new();
+        for &piece in pieces {
+            match piece {
+                Piece::Element(x) => run.push(x),
+                Piece::Whole(t) => {
+                    let written = self.listed(sort, &run);
+                    out = self.join(sort, out, written);
+                    out = self.join(sort, out, t);
+                    run.clear();
+                }
+            }
+        }
+        let written = self.listed(sort, &run);
+        self.join(sort, out, written)
+    }
+
+    /// That the finite term has the value: the leaf of equality with the
+    /// value's term.
+    pub(crate) fn is(&mut self, t: TermId, value: FinValue) -> TermId {
+        let value = self.value(value);
+        self.same_leaf(t, value)
+    }
+
+    /// The constant the term is, where it is one: a truth, a value of a
+    /// finite sort or a char, each unlike every other.
+    pub(crate) fn constant(&self, t: TermId) -> Option<ConstantValue> {
+        if let Node::Constant(constant) = &self.get(t).node {
+            Some(constant.0)
+        } else {
+            None
+        }
+    }
+
+    /// Whether the term is a constant.
+    pub(crate) fn is_constant(&self, t: TermId) -> bool {
+        self.constant(t).is_some()
+    }
+
+    /// The int the term is, where it is one written.
+    pub(crate) fn int_of(&self, t: TermId) -> Option<i128> {
+        self.linear(t).constant_value()?.as_int()
+    }
+
+    pub(crate) fn char(&mut self, c: char) -> TermId {
+        self.intern(constant(ConstantValue::Char(c)))
+    }
+
+    /// How many values the sort has, where a set of them could hold them
+    /// all.
+    pub(crate) fn count_of(&self, sort: Sort) -> Option<i128> {
+        match sort.0 {
+            SortForm::Bool => Some(2),
+            SortForm::Fin(sort) => Some(i128::from(sort.size.get())),
+            SortForm::Set(s) => {
+                let members = self.count_of(self.member_of(s))?;
+                1i128.checked_shl(u32::try_from(members).ok()?)
+            }
+            SortForm::Num(_)
+            | SortForm::Any(_)
+            | SortForm::Char
+            | SortForm::Seq(_)
+            | SortForm::Map(_)
+            | SortForm::Time => None,
+        }
+    }
+
+    /// The set the operation makes of `args`, each of the set sort, applying
+    /// canonical algebraic identities for listed and combined sets.
+    pub(crate) fn set_op(&mut self, op: SetOp, args: &[TermId]) -> TermId {
+        match op {
+            SetOp::Listed(_) => {
+                let mut items = args.to_vec();
+                items.sort_unstable();
+                items.dedup();
+                self.intern(applied(Symbol::Set(op), items.into()))
+            }
+            SetOp::Combined(how) => {
+                if let &[a, b] = args
+                    && let Some((sort, _)) = self.member_sort(a)
+                {
+                    let a_items = self.written_set(a).map(<[TermId]>::to_vec);
+                    let b_items = self.written_set(b).map(<[TermId]>::to_vec);
+                    match how {
+                        Combine::Union => {
+                            if a == b || b_items.as_deref() == Some(&[]) {
+                                return a;
+                            }
+                            if a_items.as_deref() == Some(&[]) {
+                                return b;
+                            }
+                            if let (Some(mut xs), Some(ys)) = (a_items, b_items) {
+                                xs.extend(ys);
+                                return self.set_op(SetOp::listed(sort), &xs);
+                            }
+                        }
+                        Combine::Inter => {
+                            if a == b || a_items.as_deref() == Some(&[]) {
+                                return a;
+                            }
+                            if b_items.as_deref() == Some(&[]) {
+                                return b;
+                            }
+                        }
+                        Combine::Without => {
+                            if a == b {
+                                return self.set_op(SetOp::listed(sort), &[]);
+                            }
+                            if a_items.as_deref() == Some(&[]) || b_items.as_deref() == Some(&[]) {
+                                return a;
+                            }
+                        }
+                    }
+                }
+                self.intern(applied(Symbol::Set(op), args.into()))
+            }
+            SetOp::Range(_) => self.intern(applied(Symbol::Set(op), args.into())),
+        }
+    }
+
+    /// The sequence of the sort with the elements written.
+    pub(crate) fn listed(&mut self, sort: SeqSort, elements: &[TermId]) -> TermId {
+        self.intern(applied(seq_head(sort, SeqOp::Listed), elements.into()))
+    }
+
+    /// The elements of a sequence written, where it is one.
+    pub(crate) fn written(&self, t: TermId) -> Option<&[TermId]> {
+        let (SeqOp::Listed, elements) = self.seq_app(t)? else {
+            return None;
+        };
+        Some(elements)
+    }
+
+    /// The members of a set written, where it is one.
+    pub(crate) fn written_set(&self, t: TermId) -> Option<&[TermId]> {
+        let app = self.app(t)?;
+        let Symbol::Set(SetOp::Listed(_)) = app.head else {
+            return None;
+        };
+        Some(&app.args)
+    }
+
+    /// The text written, as a sequence of chars.
+    pub(crate) fn text(&mut self, sort: SeqSort, text: &str) -> TermId {
+        let chars: Vec<TermId> = text.chars().map(|c| self.char(c)).collect();
+        self.listed(sort, &chars)
+    }
+
+    /// The sequence operation on `args`, the first a sequence, each of the
+    /// sort the operation takes at its place.
+    pub(crate) fn seq_op(&mut self, op: SeqOp, args: &[TermId]) -> Result<TermId, Error> {
+        let (sort, element) = args
+            .first()
+            .and_then(|&a| self.element_sort(a))
+            .ok_or(Error::WRONG_SORT)?;
+        let fits = |store: &Store<K>, at: usize, want: Sort| {
+            args.get(at).is_some_and(|&a| store.sort(a).fits(want))
+        };
+        // The sort argument 1 is of, where the operation reads a place or a
+        // second sequence there.
+        let second = if op.reads_place() {
+            Some(Sort::INT)
+        } else if op.reads_second() {
+            Some(of_form(SortForm::Seq(sort)))
+        } else {
+            None
+        };
+        let shape = second.is_none_or(|want| fits(self, 1, want))
+            && match op {
+                SeqOp::Moves(Moving::Join | Moving::Take | Moving::Drop)
+                | SeqOp::Contains
+                | SeqOp::At => args.len() == 2,
+                SeqOp::Moves(Moving::Replace | Moving::Insert) => {
+                    args.len() == 3 && fits(self, 2, element)
+                }
+                SeqOp::Index | SeqOp::LastIndex | SeqOp::TrimEnd => {
+                    args.len() == 2 && fits(self, 1, element)
+                }
+                SeqOp::Length => args.len() == 1,
+                SeqOp::Members(set) => args.len() == 1 && self.member_of(set) == element,
+                SeqOp::Flatten(inner) => {
+                    args.len() == 1 && element == of_form(SortForm::Seq(inner))
+                }
+                SeqOp::Listed => false,
+            };
+        if !shape {
+            return Err(Error::WRONG_SORT);
+        }
+        Ok(self.seq_built(sort, op, args))
+    }
+
+    /// The sequence operation on `args`, the first of the sequence sort
+    /// and each of the sort the operation takes at its place, folded where
+    /// the sequences it reads are written and the places are ints written.
+    pub(crate) fn seq_built(&mut self, sort: SeqSort, op: SeqOp, args: &[TermId]) -> TermId {
+        let first = self.written(args[0]).map(<[TermId]>::to_vec);
+        let n = op.reads_place().then(|| self.int_of(args[1])).flatten();
+        let ys = op
+            .reads_second()
+            .then(|| self.written(args[1]).map(<[TermId]>::to_vec))
+            .flatten();
+        let folded = match (op, first, ys) {
+            // Joining no elements is the other sequence, written or not.
+            (SeqOp::Moves(Moving::Join), Some(xs), _) if xs.is_empty() => Some(args[1]),
+            (SeqOp::Moves(Moving::Join), _, Some(ys)) if ys.is_empty() => Some(args[0]),
+            (SeqOp::Flatten(inner), Some(xs), _) => match xs.as_slice() {
+                [] => Some(self.listed(inner, &[])),
+                [only] => Some(*only),
+                _ => {
+                    let mut all = Vec::new();
+                    let mut concrete = true;
+                    for &item in &xs {
+                        if let Some(items) = self.written(item) {
+                            all.extend_from_slice(items);
+                        } else {
+                            concrete = false;
+                            break;
+                        }
+                    }
+                    concrete.then(|| self.listed(inner, &all))
+                }
+            },
+            (op, Some(xs), ys) => match op.folded(&xs, (n, ys.as_deref())) {
+                Some(Folded::Elements(each)) => Some(self.listed(sort, &each)),
+                Some(Folded::Element(one)) => Some(one),
+                Some(Folded::Length(count)) => i128::try_from(count).ok().map(|n| self.int(n)),
+                Some(Folded::Members(set, each)) => Some(self.set_op(SetOp::listed(set), &each)),
+                None => None,
+            },
+            (_, None, _) => None,
+        };
+        folded.unwrap_or_else(|| self.intern(applied(seq_head(sort, op), args.into())))
+    }
+
+    /// What of the base-ten text of the int `n` the operation gives, over
+    /// the text sort: the text itself, folded where `n` is written.
+    pub(crate) fn decimal_built(&mut self, text: SeqSort, op: DecimalOp, n: TermId) -> TermId {
+        if op == DecimalOp::Text
+            && let Some(written) = self.int_of(n)
+        {
+            return self.text(text, &written.to_string());
+        }
+        let head = Symbol::Decimal(DecimalHead { text, op });
+        self.intern(applied(head, [n].into()))
+    }
+
+    /// `a`'s elements, then `b`'s, of two sequences of the sort.
+    pub(crate) fn join(&mut self, sort: SeqSort, a: TermId, b: TermId) -> TermId {
+        self.seq_built(sort, SeqOp::Moves(Moving::Join), &[a, b])
+    }
+
+    /// The length of the sequence, where its term was built.
+    pub(crate) fn length_of(&self, seq: TermId) -> Option<TermId> {
+        let (sort, _) = self.element_sort(seq)?;
+        let length = applied(seq_head(sort, SeqOp::Length), Box::new([seq]));
+        self.index.get(&length).copied()
+    }
+
+    /// The map of the sort with no key.
+    pub(crate) fn empty_map(&mut self, sort: MapSort) -> TermId {
+        let head = Symbol::Map(MapHead {
+            sort,
+            op: MapOp::Empty,
+        });
+        self.intern(applied(head, Box::new([])))
+    }
+
+    /// The set of the keys of a map of the sort: none of the empty map.
+    pub(crate) fn keys(&mut self, sort: MapSort, map: TermId) -> TermId {
+        let set = self.set_sort(self.entries_of(sort).0);
+        let empty = (self.app(map)).is_some_and(|app| {
+            matches!(
+                app.head,
+                Symbol::Map(MapHead {
+                    op: MapOp::Empty,
+                    ..
+                })
+            )
+        });
+        if empty {
+            return self.set_op(SetOp::listed(set), &[]);
+        }
+        let head = Symbol::Map(MapHead {
+            sort,
+            op: MapOp::Keys(set),
+        });
+        self.intern(applied(head, Box::new([map])))
+    }
+
+    /// What a map of the sort holds under the key.
+    pub(crate) fn get_at(
+        &mut self,
+        sort: MapSort,
+        map: TermId,
+        key: TermId,
+    ) -> Result<TermId, Error> {
+        if !self.sort(key).fits(self.entries_of(sort).0) {
+            return Err(Error::WRONG_SORT);
+        }
+        let head = Symbol::Map(MapHead {
+            sort,
+            op: MapOp::Get,
+        });
+        Ok(self.intern(applied(head, Box::new([map, key]))))
+    }
+
+    /// Whether the arguments fit the parameters: one for each, each of a
+    /// sort that stands where its parameter's is asked.
+    pub(crate) fn fits(&self, takes: &[Sort], args: &[TermId]) -> Result<(), Error> {
+        if takes.len() != args.len() {
+            return Err(Error::WRONG_COUNT);
+        }
+        if !(args.iter().zip(takes)).all(|(&a, &want)| self.sort(a).fits(want)) {
+            return Err(Error::WRONG_SORT);
+        }
+        Ok(())
+    }
+
+    /// The value of the data sort the variant at the place makes of
+    /// `fields`.
+    pub(crate) fn make(
+        &mut self,
+        sort: AnySort,
+        variant: usize,
+        fields: &[TermId],
+    ) -> Result<TermId, Error> {
+        let reads = (self.data.get(&sort))
+            .and_then(|data| data.variants().get(variant))
+            .ok_or(Error::NO_VARIANT)?;
+        let takes: Vec<Sort> = reads
+            .iter()
+            .map(|read| self.function(*read).result)
+            .collect();
+        self.fits(&takes, fields)?;
+        let head = Symbol::Make(MakeHead {
+            sort,
+            place: variant,
+        });
+        Ok(self.intern(applied(head, fields.into())))
+    }
+
+    /// The term that gives a value of the data sort's variant at `place` as
+    /// its tag gives it: a truth of two variants, the value of the tag's
+    /// finite sort of more. None of a record, or a place the tag gives no
+    /// value at.
+    pub(crate) fn variant_tag(&mut self, data: &Data, place: usize) -> Option<TermId> {
+        match data {
+            Data::Record(_) => None,
+            Data::Either { .. } => Some(self.konst(place == 1)),
+            Data::Tagged { tag, .. } => {
+                let index = u32::try_from(place).ok()?;
+                let value = tag.result().value(index)?;
+                Some(self.value(value))
+            }
+        }
+    }
+
+    pub(crate) fn apply(&mut self, f: FnSym, args: &[TermId]) -> Result<TermId, Error> {
+        self.fits(&self.function(f).takes, args)?;
+        Ok(self.intern(applied(Symbol::Fn(f), args.into())))
+    }
+
+    /// That `member` is in a set of the sort.
+    pub(crate) fn member(
+        &mut self,
+        sort: SetSort,
+        member: TermId,
+        set: TermId,
+    ) -> Result<TermId, Error> {
+        if self.sort(member).fits(self.member_of(sort)) {
+            if self.written_set(set).is_some_and(<[TermId]>::is_empty) {
+                return Ok(self.konst(false));
+            }
+            Ok(self.in_set(member, set))
+        } else {
+            Err(Error::WRONG_SORT)
+        }
+    }
+
+    /// Membership of a term already known to be of the set's member sort.
+    pub(crate) fn in_set(&mut self, member: TermId, set: TermId) -> TermId {
+        self.intern(applied(Symbol::Member, Box::new([member, set])))
+    }
+
+    pub(crate) fn every(&mut self, set: TermId, var: TermId, body: TermId) -> TermId {
+        if self.truth_of(body) == Some(true)
+            || self.written_set(set).is_some_and(<[TermId]>::is_empty)
+        {
+            return self.konst(true);
+        }
+        self.intern(Node::Every(forms::Every { set, var, body }))
+    }
+
+    pub(crate) fn size(&mut self, set: TermId) -> TermId {
+        if let Some(items) = self.written_set(set) {
+            match items.len() {
+                0 => return self.int(0),
+                1 => return self.int(1),
+                _ => {}
+            }
+        }
+        self.intern(applied(Symbol::Size, Box::new([set])))
+    }
+
+    pub(crate) fn witness(&mut self, sort: Sort, of: TermId, at: Chosen) -> TermId {
+        self.intern(Node::Own(forms::Own(Owned::Witness(sort, of, at))))
+    }
+
+    /// The int as a term.
+    pub(crate) fn int(&mut self, n: i128) -> TermId {
+        self.num(Linear::constant(Rational::from(n)))
+    }
+
+    /// `sum` with each term it reads rewritten as `how` says.
+    fn rewrite_sum<R: Rewrite<K>>(&mut self, sum: &Linear, how: &mut R) -> Checked<Linear> {
+        let mut out = Linear::constant(sum.k());
+        for (v, c) in sum.terms() {
+            let part = self.rewrite(v.id, how)?;
+            out = out.plus(&self.linear(part), c)?;
+        }
+        Ok(out)
+    }
+
+    /// `t` with `with` put in for the variable `var`, bound or not. `with`
+    /// is of the variable's sort, so each rebuilt term is sorted as the one
+    /// it stands for.
+    pub(crate) fn subst(&mut self, t: TermId, var: TermId, with: TermId) -> Checked<TermId> {
+        self.rewrite(t, &mut Subst { var, with })
+    }
+
+    /// `t` rebuilt as `how` says, each part by the constructor that folds
+    /// it, so each rebuilt term is sorted as its parts now are.
+    fn rewrite<R: Rewrite<K>>(&mut self, t: TermId, how: &mut R) -> Checked<TermId> {
+        if let Some(done) = how.whole(self, t) {
+            return Ok(done);
+        }
+        let each = |store: &mut Store<K>, how: &mut R, parts: &[TermId]| -> Checked<Vec<TermId>> {
+            parts.iter().map(|&p| store.rewrite(p, how)).collect()
+        };
+        Ok(match self.get(t).node.clone() {
+            Node::Constant(_) | Node::Local(_) | Node::Own(_) => t,
+            Node::Not(forms::Not(x)) => {
+                let x = self.rewrite(x, how)?;
+                self.not(x)
+            }
+            Node::And(forms::And(ps)) => {
+                let ps = each(self, how, &ps)?;
+                self.and(ps)
+            }
+            Node::Or(forms::Or(ps)) => {
+                let ps = each(self, how, &ps)?;
+                self.or(ps)
+            }
+            Node::Sum(forms::Sum(sum)) => {
+                let sum = self.rewrite_sum(&sum, how)?;
+                self.num(sum)
+            }
+            Node::Product(forms::Product(a, b)) => {
+                let ps = each(self, how, &[a, b])?;
+                self.product(ps[0], ps[1])?.id
+            }
+            Node::AtMost(forms::AtMost(sides)) => {
+                let (sum, order) = sides.linear()?;
+                let sum = self.rewrite_sum(&sum, how)?;
+                self.bound(&sum, order)?
+            }
+            Node::Within(gaps) => {
+                let held = gaps.said(true);
+                let ps = each(self, how, &held.points())?;
+                let rebuilt = held.over(ps[0], ps[1])?;
+                self.gaps_leaf(rebuilt)
+            }
+            Node::Same(forms::Same(a, b)) => {
+                let ps = each(self, how, &[a, b])?;
+                self.same(ps[0], ps[1])?
+            }
+            Node::Ite(forms::Ite(parts)) => {
+                let ps = each(self, how, &parts)?;
+                self.ite(ps[0], ps[1], ps[2])
+            }
+            Node::App(forms::App { head, args }) => {
+                let args = each(self, how, &args)?;
+                if let Symbol::Fn(f) = head {
+                    if let Some(spec) = self.seq_count_of(f)
+                        && let &[seq] = args.as_slice()
+                        && let SortForm::Seq(seq_sort) = self.sort(seq).0
+                    {
+                        let var = self.rewrite(spec.var, how)?;
+                        let pred = self.rewrite(spec.pred, how)?;
+                        let func = self.seq_count_fn(seq_sort, var, pred);
+                        return Ok(self.seq_count_apply(func, seq));
+                    }
+                    if let Some((old_var, old_pred)) = self.set_filters.get(&f).copied()
+                        && let &[set] = args.as_slice()
+                        && let SortForm::Set(set_sort) = self.sort(set).0
+                    {
+                        let var = self.rewrite(old_var, how)?;
+                        let pred = self.rewrite(old_pred, how)?;
+                        let func = self.set_filter_fn(set_sort, var, pred);
+                        return Ok(self.set_filter_apply(func, set));
+                    }
+                }
+                let head = how.head(self, head);
+                self.intern(Node::App(forms::App {
+                    head,
+                    args: args.into(),
+                }))
+            }
+            Node::Every(forms::Every { set, var, body }) => {
+                let ps = each(self, how, &[set, var, body])?;
+                self.every(ps[0], ps[1], ps[2])
+            }
+            Node::Forall(forms::Forall {
+                params,
+                vars,
+                body,
+                triggers,
+                unfolds,
+            }) => {
+                let body = self.rewrite(body, how)?;
+                let mut each_trigger = Vec::with_capacity(triggers.len());
+                for trigger in &triggers {
+                    each_trigger.push(each(self, how, trigger)?.into());
+                }
+                self.forall(params, vars, body, each_trigger.into(), unfolds)
+            }
+        })
+    }
+
+    pub(crate) fn forall(
+        &mut self,
+        params: Box<[AnySort]>,
+        vars: Box<[TermId]>,
+        body: TermId,
+        triggers: Box<[Box<[TermId]>]>,
+        unfolds: Unfolds,
+    ) -> TermId {
+        self.intern(Node::Forall(forms::Forall {
+            params,
+            vars,
+            body,
+            triggers,
+            unfolds,
+        }))
+    }
+
+    /// A family unlike every other.
+    pub(crate) fn family(&mut self) -> Family {
+        self.families += 1;
+        Family::new(self.families)
+    }
+
+    /// The one function of `family` that takes `takes` and gives `result`.
+    pub(crate) fn function_at(&mut self, family: Family, takes: &[Sort], result: Sort) -> FnSym {
+        let found = self
+            .fns
+            .iter()
+            .position(|one| one.family == family && *one.takes == *takes && one.result == result);
+        let at = found.unwrap_or_else(|| {
+            self.fns.push(Function {
+                family,
+                takes: takes.into(),
+                result,
+                computed: false,
+            });
+            self.fns.len() - 1
+        });
+        FnSym::new(at, result)
+    }
+
+    /// Marks the function as one whose value the caller computes.
+    pub(crate) fn compute(&mut self, f: FnSym) {
+        self.fns[f.at].computed = true;
+    }
+
+    /// Whether the caller computes the function's value.
+    pub(crate) fn computes(&self, f: FnSym) -> bool {
+        self.function(f).computed
+    }
+
+    /// Holds `defines` of the application `app`, with what was held of it
+    /// before.
+    pub(crate) fn hold_back(&mut self, app: TermId, defines: TermId) {
+        let defines = match self.held.get(&app) {
+            Some(&before) => self.and([before, defines]),
+            None => defines,
+        };
+        self.held.insert(app, defines);
+    }
+
+    /// What is held of the application `app`, where something is.
+    pub(crate) fn held(&self, app: TermId) -> Option<TermId> {
+        self.held.get(&app).copied()
+    }
+
+    /// How many applications have a held definition.
+    pub(crate) fn held_count(&self) -> usize {
+        self.held.len()
+    }
+
+    /// Whether the two heads apply functions of one family, or are one
+    /// head. An operation of a sort over a parameter matches it at any
+    /// sort.
+    pub(crate) fn one_head(&self, head: Symbol, other: Symbol) -> bool {
+        match (head, other) {
+            (Symbol::Fn(f), Symbol::Fn(g)) => self.function(f).family == self.function(g).family,
+            (Symbol::Set(a), Symbol::Set(b)) => match (a, b) {
+                (SetOp::Combined(a), SetOp::Combined(b)) => a == b,
+                (a, b) => std::mem::discriminant(&a) == std::mem::discriminant(&b),
+            },
+            (Symbol::Seq(a), Symbol::Seq(b)) => match (a.op, b.op) {
+                (SeqOp::Moves(a), SeqOp::Moves(b)) => a == b,
+                (a, b) => std::mem::discriminant(&a) == std::mem::discriminant(&b),
+            },
+            (Symbol::Map(a), Symbol::Map(b)) => {
+                std::mem::discriminant(&a.op) == std::mem::discriminant(&b.op)
+            }
+            (Symbol::Make(a), Symbol::Make(b)) => {
+                a.place == b.place
+                    && (a.sort == b.sort || self.one_form(Sort::from(a.sort), Sort::from(b.sort)))
+            }
+            _ => head == other,
+        }
+    }
+
+    /// Whether a term writes `value`, of `sort`, out: a truth, a number, a
+    /// value of a finite sort, a char, a sequence or a set of such, or a
+    /// data value made of such. A value of an opaque sort or a map is
+    /// written by none.
+    pub(crate) fn writes_value(&self, value: &Value, sort: Sort) -> bool {
+        write(&mut WriteCheck(self), value, sort).is_some()
+    }
+
+    /// The term that writes `value`, of `sort`, out, where one does
+    /// ([`Store::writes_value`]). Nothing is built where none does.
+    pub(crate) fn value_term(&mut self, value: &Value, sort: Sort) -> Option<TermId> {
+        if !self.writes_value(value, sort) {
+            return None;
+        }
+        write(&mut WriteBuild(self), value, sort)
+    }
+
+    /// `value`, of `sort`, whole: a value of a data sort as its variant and
+    /// the fields `row` gives each of its functions at it, through sets,
+    /// sequences and maps, however far down. Where a data value's fields
+    /// reach it again, as fields no row fixes reach the sort's default, it
+    /// is the sort's first finite value there ([`Store::finite`]).
+    pub(crate) fn whole(
+        &self,
+        value: Value,
+        sort: Sort,
+        row: &dyn Fn(FnSym, &Value) -> Value,
+    ) -> Value {
+        self.whole_below(value, sort, &mut Vec::new(), row)
+    }
+
+    /// `value`, of `sort`, whole ([`Store::whole`]), inside the data
+    /// values `above`, each with its sort.
+    fn whole_below(
+        &self,
+        value: Value,
+        sort: Sort,
+        above: &mut Vec<(Sort, Value)>,
+        row: &dyn Fn(FnSym, &Value) -> Value,
+    ) -> Value {
+        let mut whole = |value, sort| self.whole_below(value, sort, above, row);
+        match (sort.0, value) {
+            (SortForm::Any(_), value @ Value::Any(_)) => {
+                let Some(data) = self.data(sort) else {
+                    return value;
+                };
+                if above.iter().any(|(s, v)| *s == sort && *v == value) {
+                    return self.finite(sort, &mut Vec::new()).unwrap_or(value);
+                }
+                let Some((place, read)) = data.reading(|f| row(f, &value)).variant else {
+                    return value;
+                };
+                above.push((sort, value));
+                let fields = (read.into_iter())
+                    .map(|(f, at)| self.whole_below(at, self.function(f).result, above, row))
+                    .collect();
+                above.pop();
+                Value::Data(DataValue {
+                    variant: place,
+                    fields,
+                })
+            }
+            (SortForm::Set(set), Value::Set(members)) => {
+                let of = self.member_of(set);
+                Value::Set(members.into_iter().map(|one| whole(one, of)).collect())
+            }
+            (SortForm::Seq(seq), Value::Seq(elements)) => {
+                let of = self.element_of(seq);
+                Value::Seq(elements.into_iter().map(|one| whole(one, of)).collect())
+            }
+            (SortForm::Map(map), Value::Map(pairs)) => {
+                let (key, held) = self.entries_of(map);
+                Value::Map(
+                    (pairs.into_iter())
+                        .map(|(k, v)| (whole(k, key), whole(v, held)))
+                        .collect(),
+                )
+            }
+            (_, value) => value,
+        }
+    }
+
+    /// The first finite value of `sort` made outside the data sorts
+    /// `within`: of a data sort, its first variant with such a value of
+    /// each field, and of any other sort, its default. None where it has
+    /// none.
+    fn finite(&self, sort: Sort, within: &mut Vec<Sort>) -> Option<Value> {
+        let Some(data) = self.data(sort) else {
+            return Some(Value::default(sort));
+        };
+        if within.contains(&sort) {
+            return None;
+        }
+        within.push(sort);
+        let found = (data.variants().iter().enumerate()).find_map(|(place, fields)| {
+            let fields = (fields.iter())
+                .map(|f| self.finite(self.function(*f).result, within))
+                .collect::<Option<Vec<_>>>()?;
+            Some(Value::Data(DataValue {
+                variant: place,
+                fields,
+            }))
+        });
+        within.pop();
+        found
+    }
+
+    /// The one sort of the sets of `member`.
+    pub(crate) fn set_sort(&mut self, member: Sort) -> SetSort {
+        let found = self.set_sorts.iter().position(|one| *one == member);
+        SetSort::new(found.unwrap_or_else(|| {
+            self.set_sorts.push(member);
+            self.set_sorts.len() - 1
+        }))
+    }
+
+    /// The one sort of the sequences of `member`.
+    pub(crate) fn seq_sort(&mut self, member: Sort) -> SeqSort {
+        let found = self.seq_sorts.iter().position(|one| *one == member);
+        SeqSort::new(found.unwrap_or_else(|| {
+            self.seq_sorts.push(member);
+            self.seq_sorts.len() - 1
+        }))
+    }
+
+    /// The one sort of the maps of `key` to `value`.
+    pub(crate) fn map_sort(&mut self, key: Sort, value: Sort) -> MapSort {
+        let found = self.map_sorts.iter().position(|one| *one == (key, value));
+        MapSort::new(found.unwrap_or_else(|| {
+            self.map_sorts.push((key, value));
+            self.map_sorts.len() - 1
+        }))
+    }
+
+    /// The sorts a sort is made of: a set's or a sequence's members, a
+    /// map's keys and values, the sorts a data family's sort is at. Any
+    /// other has none.
+    fn sort_parts(&self, sort: Sort) -> Vec<Sort> {
+        match sort.0 {
+            SortForm::Set(set) => vec![self.member_of(set)],
+            SortForm::Seq(seq) => vec![self.element_of(seq)],
+            SortForm::Map(map) => {
+                let (key, value) = self.entries_of(map);
+                vec![key, value]
+            }
+            SortForm::Any(any) => {
+                (self.data_form(any)).map_or_else(Vec::new, |(_, parts)| parts.to_vec())
+            }
+            SortForm::Bool
+            | SortForm::Num(_)
+            | SortForm::Fin(_)
+            | SortForm::Char
+            | SortForm::Time => Vec::new(),
+        }
+    }
+
+    /// The sort of the form of `sort` made of `parts` in its place.
+    fn with_parts(&mut self, sort: Sort, parts: &[Sort]) -> Sort {
+        match (sort.0, parts) {
+            (SortForm::Set(_), &[member]) => of_form(SortForm::Set(self.set_sort(member))),
+            (SortForm::Seq(_), &[member]) => of_form(SortForm::Seq(self.seq_sort(member))),
+            (SortForm::Map(_), &[key, value]) => of_form(SortForm::Map(self.map_sort(key, value))),
+            (SortForm::Any(any), _) => match self.data_form(any).map(|(family, _)| *family) {
+                Some(family) => Sort::from(self.family_at(family, parts.into())),
+                None => sort,
+            },
+            _ => sort,
+        }
+    }
+
+    /// Whether two sorts are of one form: both sets, both maps, or both of
+    /// one data family.
+    pub(crate) fn one_form(&self, a: Sort, b: Sort) -> bool {
+        match (a.0, b.0) {
+            (SortForm::Any(a), SortForm::Any(b)) => {
+                let family = |one| self.data_form(one).map(|(family, _)| *family);
+                family(a).is_some() && family(a) == family(b)
+            }
+            _ => std::mem::discriminant(&a.0) == std::mem::discriminant(&b.0),
+        }
+    }
+
+    /// Whether `sort` is, or is made of, one of `params`.
+    fn mentions(&self, sort: Sort, params: &[AnySort]) -> bool {
+        sort.param_in(params).is_some()
+            || (self.sort_parts(sort).into_iter()).any(|part| self.mentions(part, params))
+    }
+
+    /// Whether a term of `sort` stands where `pattern` is asked, with each
+    /// of `params` it reads standing for the sort `sorts` holds at its
+    /// place, or, where that is open, for the sort that makes it stand.
+    pub(crate) fn unify(
+        &self,
+        pattern: Sort,
+        sort: Sort,
+        params: &[AnySort],
+        sorts: &mut [Option<Sort>],
+    ) -> bool {
+        if let Some(at) = pattern.param_in(params) {
+            return match sorts.get_mut(at) {
+                Some(Some(bound)) => *bound == sort,
+                Some(open) => {
+                    *open = Some(sort);
+                    true
+                }
+                None => false,
+            };
+        }
+        if sort != pattern && self.one_form(pattern, sort) && self.mentions(pattern, params) {
+            let (want, have) = (self.sort_parts(pattern), self.sort_parts(sort));
+            return want.len() == have.len()
+                && (want.into_iter().zip(have))
+                    .all(|(want, have)| self.unify(want, have, params, sorts));
+        }
+        sort.fits(pattern)
+    }
+
+    /// `sort` with each of `params` put as the sort at its place in `sorts`.
+    /// A sort of collections over a parameter becomes the one of its form
+    /// over the sort put, which is the sort of every term a trigger matched
+    /// there.
+    fn resorted(&mut self, sort: Sort, params: &[AnySort], sorts: &[Sort]) -> Sort {
+        if let Some(at) = sort.param_in(params) {
+            return sorts.get(at).copied().unwrap_or(sort);
+        }
+        if self.mentions(sort, params) {
+            let parts: Vec<Sort> = (self.sort_parts(sort).into_iter())
+                .map(|part| self.resorted(part, params, sorts))
+                .collect();
+            return self.with_parts(sort, &parts);
+        }
+        sort
+    }
+
+    /// The head with each of `params` in the sorts it names put as the
+    /// sort at its place in `sorts`.
+    fn resorted_head(&mut self, head: Symbol, params: &[AnySort], sorts: &[Sort]) -> Symbol {
+        let set = |store: &mut Store<K>, set: SetSort| {
+            let member = store.resorted(store.member_of(set), params, sorts);
+            store.set_sort(member)
+        };
+        match head {
+            Symbol::Fn(f) => Symbol::Fn(self.resorted_fn(f, params, sorts)),
+            Symbol::Set(op) => match op {
+                SetOp::Listed(of) => Symbol::Set(SetOp::listed(set(self, of.0))),
+                SetOp::Combined(_) | SetOp::Range(_) => head,
+            },
+            Symbol::Seq(SeqHead { sort, op }) => {
+                let element = self.resorted(self.element_of(sort), params, sorts);
+                let op = match op {
+                    SeqOp::Members(of) => SeqOp::Members(set(self, of)),
+                    SeqOp::Flatten(inner) => {
+                        let inner_elem = self.resorted(self.element_of(inner), params, sorts);
+                        SeqOp::Flatten(self.seq_sort(inner_elem))
+                    }
+                    SeqOp::Listed
+                    | SeqOp::Moves(_)
+                    | SeqOp::Length
+                    | SeqOp::At
+                    | SeqOp::Index
+                    | SeqOp::LastIndex
+                    | SeqOp::TrimEnd
+                    | SeqOp::Contains => op,
+                };
+                Symbol::Seq(SeqHead {
+                    sort: self.seq_sort(element),
+                    op,
+                })
+            }
+            Symbol::Map(MapHead { sort, op }) => {
+                let (key, value) = self.entries_of(sort);
+                let (key, value) = (
+                    self.resorted(key, params, sorts),
+                    self.resorted(value, params, sorts),
+                );
+                let op = match op {
+                    MapOp::Keys(of) => MapOp::Keys(set(self, of)),
+                    MapOp::Empty | MapOp::Get => op,
+                };
+                Symbol::Map(MapHead {
+                    sort: self.map_sort(key, value),
+                    op,
+                })
+            }
+            Symbol::Make(MakeHead { sort, place }) => Symbol::Make(MakeHead {
+                sort: self.resorted_data(sort, params, sorts),
+                place,
+            }),
+            Symbol::Member | Symbol::Size | Symbol::Decimal(_) => head,
+        }
+    }
+
+    /// The data sort `sort` with each of `params` put as the sort at its
+    /// place in `sorts`: of a family, the family at its parts so put, and
+    /// any other itself.
+    fn resorted_data(&mut self, sort: AnySort, params: &[AnySort], sorts: &[Sort]) -> AnySort {
+        let Some((family, parts)) = self.data_form(sort).cloned() else {
+            return sort;
+        };
+        let parts: Box<[Sort]> = (parts.iter())
+            .map(|part| self.resorted(*part, params, sorts))
+            .collect();
+        self.family_at(family, parts)
+    }
+
+    /// The function of `f`'s family at the sorts `f` takes and gives, with
+    /// each of `params` put as the sort at its place in `sorts`.
+    fn resorted_fn(&mut self, f: FnSym, params: &[AnySort], sorts: &[Sort]) -> FnSym {
+        let Function {
+            family,
+            takes,
+            result,
+            ..
+        } = self.function(f);
+        let (family, takes, result) = (*family, takes.clone(), *result);
+        if !(takes.iter().chain([&result])).any(|one| self.mentions(*one, params)) {
+            return f;
+        }
+        let takes: Vec<Sort> = (takes.iter())
+            .map(|one| self.resorted(*one, params, sorts))
+            .collect();
+        let result = self.resorted(result, params, sorts);
+        self.function_at(family, &takes, result)
+    }
+
+    /// The body of the law `law` at `values`, one for each of its
+    /// variables, with each of its sort parameters put as the sort at its
+    /// place in `sorts`.
+    ///
+    /// The body is rebuilt through the constructors that lowering builds
+    /// terms with, so an instance holds the terms lowering would make at
+    /// those sorts. That holds while lowering builds no term of a type
+    /// parameter in a law's body other than through these constructors.
+    pub(crate) fn instance(
+        &mut self,
+        law: &forms::Forall,
+        values: &[TermId],
+        sorts: &[Sort],
+    ) -> Result<TermId, NotBuilt> {
+        let forms::Forall {
+            params, vars, body, ..
+        } = law;
+        if vars.len() != values.len() || params.len() != sorts.len() {
+            return Err(Error::WRONG_COUNT.into());
+        }
+        let (body, mut holds, mut vars) = (*body, *body, vars.to_vec());
+        if !params.is_empty() {
+            let mut how = Resort { params, sorts };
+            holds = self.rewrite(body, &mut how)?;
+            for var in &mut vars {
+                *var = self.rewrite(*var, &mut how)?;
+            }
+        }
+        for (&var, &value) in vars.iter().zip(values) {
+            if !self.sort(value).fits(self.sort(var)) {
+                return Err(Error::WRONG_SORT.into());
+            }
+            holds = self.subst(holds, var, value)?;
+        }
+        Ok(holds)
+    }
+}
+
+/// The place `n` of a sequence of `len` elements clamps to, as taking,
+/// dropping and putting read it: 0 below 0, and the end past the end.
+pub(crate) fn clamp(n: i128, len: usize) -> usize {
+    usize::try_from(n.max(0)).map_or(len, |n| n.min(len))
+}
+
+/// The element of `xs` at the place `i`, where `i` is a place of it.
+pub(crate) fn element<T: Clone>(xs: &[T], i: i128) -> Option<T> {
+    usize::try_from(i).ok().and_then(|i| xs.get(i).cloned())
+}
+
+/// What a sequence operation gives of elements it reads.
+pub(crate) enum Folded<T> {
+    /// The elements of a sequence.
+    Elements(Vec<T>),
+    /// The element at a place.
+    Element(T),
+    /// A count of elements.
+    Length(usize),
+    /// The members of a set of the sort.
+    Members(SetSort, Vec<T>),
+}
+
+impl SeqOp {
+    /// What it gives of the elements `xs`, where the int it reads is `n`
+    /// and the elements it joins are `ys`: the one meaning of each
+    /// operation the store folds and a model's evaluation computes. None
+    /// where it reads an operand not given or a place `xs` has no element
+    /// at, or the store does not fold it.
+    pub(crate) fn folded<T: Clone>(
+        self,
+        xs: &[T],
+        (n, ys): (Option<i128>, Option<&[T]>),
+    ) -> Option<Folded<T>> {
+        let cut = |n: i128| clamp(n, xs.len());
+        Some(match self {
+            SeqOp::Length => Folded::Length(xs.len()),
+            SeqOp::At => Folded::Element(element(xs, n?)?),
+            SeqOp::Moves(Moving::Join) => Folded::Elements(xs.iter().chain(ys?).cloned().collect()),
+            SeqOp::Moves(Moving::Take) => Folded::Elements(xs.get(..cut(n?))?.to_vec()),
+            SeqOp::Moves(Moving::Drop) => Folded::Elements(xs.get(cut(n?)..)?.to_vec()),
+            SeqOp::Members(set) => Folded::Members(set, xs.to_vec()),
+            SeqOp::Listed
+            | SeqOp::Moves(Moving::Replace | Moving::Insert)
+            | SeqOp::Index
+            | SeqOp::LastIndex
+            | SeqOp::TrimEnd
+            | SeqOp::Contains
+            | SeqOp::Flatten(_) => {
+                return None;
+            }
+        })
+    }
+}
+
+/// What writing a model value out does at each form: a store read checks
+/// that a term writes it, and a store written to builds that term.
+trait ValueWriter<K> {
+    type Out;
+    fn store(&self) -> &Store<K>;
+    fn truth(&mut self, holds: bool) -> Self::Out;
+    fn number(&mut self, q: Rational) -> Self::Out;
+    fn int(&mut self, n: i128) -> Self::Out;
+    fn fin(&mut self, value: FinValue) -> Self::Out;
+    fn char(&mut self, c: char) -> Self::Out;
+    fn listed(&mut self, sort: SeqSort, each: Vec<Self::Out>) -> Self::Out;
+    fn set(&mut self, sort: SetSort, each: Vec<Self::Out>) -> Self::Out;
+    fn made(&mut self, sort: AnySort, variant: usize, each: Vec<Self::Out>) -> Option<Self::Out>;
+}
+
+/// A store read, to check that a term writes a value out.
+struct WriteCheck<'a, K>(&'a Store<K>);
+
+/// A store written to, to build the term that writes a value out.
+struct WriteBuild<'a, K>(&'a mut Store<K>);
+
+impl<K: Clone + Eq + Hash> ValueWriter<K> for WriteCheck<'_, K> {
+    type Out = ();
+
+    fn store(&self) -> &Store<K> {
+        self.0
+    }
+
+    fn truth(&mut self, _: bool) {}
+
+    fn number(&mut self, _: Rational) {}
+
+    fn int(&mut self, _: i128) {}
+
+    fn fin(&mut self, _: FinValue) {}
+
+    fn char(&mut self, _: char) {}
+
+    fn listed(&mut self, _: SeqSort, _: Vec<()>) {}
+
+    fn set(&mut self, _: SetSort, _: Vec<()>) {}
+
+    fn made(&mut self, _: AnySort, _: usize, _: Vec<()>) -> Option<()> {
+        Some(())
+    }
+}
+
+impl<K: Clone + Eq + Hash> ValueWriter<K> for WriteBuild<'_, K> {
+    type Out = TermId;
+
+    fn store(&self) -> &Store<K> {
+        self.0
+    }
+
+    fn truth(&mut self, holds: bool) -> TermId {
+        self.0.konst(holds)
+    }
+
+    fn number(&mut self, q: Rational) -> TermId {
+        self.0.num(Linear::constant(q))
+    }
+
+    fn int(&mut self, n: i128) -> TermId {
+        self.0.int(n)
+    }
+
+    fn fin(&mut self, value: FinValue) -> TermId {
+        self.0.value(value)
+    }
+
+    fn char(&mut self, c: char) -> TermId {
+        self.0.char(c)
+    }
+
+    fn listed(&mut self, sort: SeqSort, each: Vec<TermId>) -> TermId {
+        self.0.listed(sort, &each)
+    }
+
+    fn set(&mut self, sort: SetSort, each: Vec<TermId>) -> TermId {
+        self.0.set_op(SetOp::listed(sort), &each)
+    }
+
+    fn made(&mut self, sort: AnySort, variant: usize, each: Vec<TermId>) -> Option<TermId> {
+        self.0.make(sort, variant, &each).ok()
+    }
+}
+
+/// `value`, of `sort`, written out by `to`, where a term writes it: a
+/// truth, a number, a value of a finite sort, a char, a sequence or a set
+/// of such, or a data value made of such. A value of an opaque sort or a
+/// map is written by none.
+fn write<K: Clone + Eq + Hash, W: ValueWriter<K>>(
+    to: &mut W,
+    value: &Value,
+    sort: Sort,
+) -> Option<W::Out> {
+    Some(match (sort.0, value) {
+        (SortForm::Bool, Value::Bool(holds)) => to.truth(*holds),
+        (SortForm::Num(NumSort::Rat), Value::Num(q)) => to.number(*q),
+        (SortForm::Num(NumSort::Int), Value::Num(q)) => to.int(q.as_int()?),
+        (SortForm::Fin(fin), Value::Fin(at)) => to.fin(fin.value(*at)?),
+        (SortForm::Char, Value::Char(c)) => to.char(*c),
+        (SortForm::Seq(seq), Value::Seq(elements)) => {
+            let of = to.store().element_of(seq);
+            let each: Option<Vec<W::Out>> =
+                (elements.iter()).map(|one| write(to, one, of)).collect();
+            to.listed(seq, each?)
+        }
+        (SortForm::Set(set), Value::Set(members)) => {
+            let of = to.store().member_of(set);
+            let each: Option<Vec<W::Out>> = members.iter().map(|one| write(to, one, of)).collect();
+            to.set(set, each?)
+        }
+        (SortForm::Any(any), Value::Data(made)) => {
+            let fields = (to.store().data.get(&any)?)
+                .fields_of(made.variant, made.fields.len())?
+                .to_vec();
+            let mut each = Vec::with_capacity(fields.len());
+            for (f, one) in fields.iter().zip(&made.fields) {
+                let of = to.store().function(*f).result;
+                each.push(write(to, one, of)?);
+            }
+            to.made(any, made.variant, each)?
+        }
+        _ => return None,
+    })
+}
+
+/// A change made through a term.
+trait Rewrite<K> {
+    /// What `t` becomes where the change decides it without its parts.
+    fn whole(&mut self, store: &mut Store<K>, t: TermId) -> Option<TermId>;
+    /// The head an application of `head` has after the change.
+    fn head(&mut self, store: &mut Store<K>, head: Symbol) -> Symbol;
+}
+
+/// `with` put in for the variable `var`.
+struct Subst {
+    var: TermId,
+    with: TermId,
+}
+
+impl<K: Clone + Eq + Hash> Rewrite<K> for Subst {
+    fn whole(&mut self, store: &mut Store<K>, t: TermId) -> Option<TermId> {
+        if t == self.var {
+            return Some(self.with);
+        }
+        let unread = |own: usize| !store.get(t).free.contains(&own);
+        store.local_of(self.var).is_some_and(unread).then_some(t)
+    }
+
+    fn head(&mut self, _: &mut Store<K>, head: Symbol) -> Symbol {
+        head
+    }
+}
+
+/// Each of a law's sort parameters put as the sort at its place in `sorts`.
+struct Resort<'p> {
+    params: &'p [AnySort],
+    sorts: &'p [Sort],
+}
+
+impl<K: Clone + Eq + Hash> Rewrite<K> for Resort<'_> {
+    fn whole(&mut self, store: &mut Store<K>, t: TermId) -> Option<TermId> {
+        let Node::Local(forms::Local(sort, own)) = store.get(t).node else {
+            return None;
+        };
+        let sort = store.resorted(sort, self.params, self.sorts);
+        Some(store.intern(Node::Local(forms::Local(sort, own))))
+    }
+
+    fn head(&mut self, store: &mut Store<K>, head: Symbol) -> Symbol {
+        store.resorted_head(head, self.params, self.sorts)
+    }
+}

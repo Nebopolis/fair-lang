@@ -1,0 +1,2 @@
+warning[machines.unreachable] a/life.fair:17 door_life: `parked` is unreachable from `open`
+error[names.unresolved] a/life.fair:4 reason_cleared: `hold` names nothing in scope

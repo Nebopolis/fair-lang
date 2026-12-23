@@ -1,0 +1,25 @@
+# fair
+use std.observed { observed }
+interface Stack
+  op Size() → int
+  op Push(int) writes this
+rule r_push must when Stack.Push then this'.Size() = this.Size() + 1
+record pile { items: list[int] }
+  provides Stack
+    op Size = length(items)
+    op Push writes items
+      rule r_own must then items' = items ++ [input]
+enum st = idle | busy
+enum ev = go via observed
+component c
+  var held: pile
+  var s: st
+  effect add(v: int) writes held do held.Push(v)
+  effect add_any(k: Stack, v: int) writes k do k.Push(v)
+  effect served writes s do Stack.Push(1)
+  machine m over s on ev initial idle
+    idle on go → busy do add(1)
+    idle on Stack.Push → busy
+  rule r_held must then length(held.items) ≤ 5
+fn read_size(p: pile) → int = p.Size()
+flow c → c { Stack.Push }

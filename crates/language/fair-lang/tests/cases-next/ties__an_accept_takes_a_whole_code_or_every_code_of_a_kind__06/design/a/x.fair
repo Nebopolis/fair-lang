@@ -1,0 +1,4 @@
+# fair
+fn f → int = missing
+accept names.twice at f
+  why {| the checker's fault |}

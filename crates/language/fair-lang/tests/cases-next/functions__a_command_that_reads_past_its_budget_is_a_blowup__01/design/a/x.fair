@@ -1,0 +1,17 @@
+# fair
+use std.cost
+record transaction { card: card, amount: int }
+  via cost.table { keys = { card } }
+record card {
+  account: account,
+  transactions: list[transaction]
+}
+record account {
+  cards: list[card],
+  transactions: list[transaction] via cost.union { over = account.cards, of = card.transactions }
+}
+fn spend(c: card) → int = count t ∈ c.transactions · t.amount > 0
+  via cost.uses { rows = c.account.transactions }
+  clarify {| the store runs it with no planner statistics, so it reads the account's transactions |}
+fn card_spends(a: account) → set[int] = each c ∈ a.cards · spend(c)
+  via cost.budget { within = account }

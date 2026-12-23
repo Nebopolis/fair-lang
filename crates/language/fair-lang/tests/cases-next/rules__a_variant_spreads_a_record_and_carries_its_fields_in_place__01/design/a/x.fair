@@ -1,0 +1,11 @@
+# fair
+record parcel { weight: int, label: text }
+enum delivery = boxed { ...parcel } | pickup { site: text }
+const sample: delivery = boxed { weight = 2, label = "a" }
+const tag: text = name_of(delivery.boxed.label)
+fn label_of(d: delivery) → text
+  | boxed { @label } → label
+  | pickup { @site } → site
+rule r_named must then tag = "label"
+rule r_labelled must then label_of(sample) = "a"
+enum twice = both { ...parcel, label: text }

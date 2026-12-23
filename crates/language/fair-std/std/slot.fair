@@ -1,0 +1,9 @@
+# fair
+record pool { held: int, most: int } where 0 ≤ held ∧ held ≤ most
+fn room(p: pool) = p.held < p.most
+effect claim(p: pool) writes p.held
+  rule t_taken must when p.held < p.most then p.held' = p.held + 1
+  rule t_full must when p.most ≤ p.held then p.held' = p.held
+effect free(p: pool) writes p.held
+  rule t_freed must when 0 < p.held then p.held' = p.held - 1
+  rule t_none must when p.held ≤ 0 then p.held' = p.held

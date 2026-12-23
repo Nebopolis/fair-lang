@@ -1,0 +1,13 @@
+# fair
+use std.http
+const station_agent: text = "almanac/1.0"
+record callers { agent: (text where self = station_agent) via http.header { name = "User-Agent" }, trace: text? }
+record by_station { station: text, since: int? via http.query, lang: text via http.header { name = "Accept-Language" } }
+record reading { station: text, celsius: int }
+interface stations
+  via http.service { base = "/v2" }
+  via http.headers { from = callers }
+  op latest(by_station) → reading
+    via http.route { method = get, path = "/v2/stations/{station}/latest" }
+  op report(reading) → | stored via http.status { code = 204 }
+    via http.route { method = post, path = "/v2/stations/{station}/readings" }

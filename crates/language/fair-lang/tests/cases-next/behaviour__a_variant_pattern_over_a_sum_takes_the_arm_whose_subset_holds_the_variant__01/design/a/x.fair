@@ -1,0 +1,6 @@
+# fair
+enum color = red | green | blue
+  subset warm = red
+  subset cool = green | blue
+fn pick(x: color.warm ∪ int ∪ color.cool) → int = match x | green → 2 | _ → 0
+  rule r_green must then x = green ⇒ result = 2

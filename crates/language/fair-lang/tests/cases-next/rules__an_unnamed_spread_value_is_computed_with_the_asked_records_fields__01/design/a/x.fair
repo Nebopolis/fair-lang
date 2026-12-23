@@ -1,0 +1,6 @@
+# fair
+record pool { held: int, most: int }
+record job { ...pool, key: text }
+fn narrow(j: job) → pool = _ { ...j }
+  rule one must then length({ result, pool { held = j.held, most = j.most } }) = 1
+  rule shown must then result.held = 1

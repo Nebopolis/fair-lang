@@ -1,0 +1,10 @@
+error[steps.breaks] a/x.fair:11 r_held_kept: `process.restarted` at line 8 breaks it: held′ = some, held = some, held′ ≠ held
+warning[machines.dead_end] a/x.fair:8 m: `idle` is no terminal state, and no transition leaves it
+warning[machines.unreachable] a/x.fair:8 m: `busy` is unreachable from `idle`
+error[names.no_row] a/x.fair:4 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 saved: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 r_sent_kept: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 r_held_kept: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,105 @@
+# lines
+file = "# fair" [" " VERSION] NL {top NL}
+top = use | part | flow | ["pub"] (section | record | enum | type | unit | const | var | fn | effect | machine | rule | interface | component | value)
+use = "use" QNAME ["{" NAME {"," NAME} "}"]
+part = attr | given
+attr = "via" QNAME [ITEMS]
+given = "given" NAME
+flow = "flow" QNAME "→" QNAME "{" [{QNAME ","} (QNAME | "etc")] "}" NL {part}
+section = "section" NAME NL {part}
+record = ["opaque"] "record" NAME [TPARAMS] "{" [{{ABOVE} SLOT [BESIDE] ","} ({ABOVE} SLOT [BESIDE] | "etc")] "}" ["where" EXPR] NL {provides | ["pub"] method | part}
+enum = "enum" NAME [TPARAMS] "=" (VARIANT {"|" VARIANT} | NL "|" VARIANT {"|" VARIANT}) NL {subset | provides | ["pub"] method | part}
+type = "type" NAME [[TPARAMS] "=" TYPEW] NL {provides | ["pub"] method | part}
+unit = "unit" NAME ["=" QUANTITY] NL {part}
+const = "const" NAME ":" TYPE ("=" VALUE | "∈" FREE) NL {part}
+var = "var" NAME ":" TYPE NL {part}
+fn = "fn" SIG (["=" VALUE | "∈" FREE] | NL CASE {CASE}) NL {rule | part}
+effect = "effect" SIG ["reads" QNAME {"," QNAME}] ["writes" QNAME {"," QNAME}] ["undo" QNAME] [DO] NL {rule | part}
+machine = "machine" NAME ["of" QNAME] ["refines" QNAME] "over" QNAME ["on" TYPE] "initial" NAME ["terminal" NAME {"," NAME}] ["otherwise" ("refuse" ["," "stay"] | "stay")] ["for" NAME "∈" QNAME] NL {trans | rule | part}
+rule = "rule" NAME ["for" QNAME] ("must" | "should" | "may") ["by" NAME] ["when" IMPL] "then" EXPR NL {part}
+interface = "interface" NAME [TPARAMS] NL {op | "..." TARM | part}
+component = "component" NAME NL {["pub"] (var | machine | rule | fn | effect) | part}
+value = QNAME NAME ITEMS NL {part}
+QNAME = NAME {"." MEMBER}
+MEMBER = NAME | KEYWORD
+KEYWORD = "opaque" | "use" | "section" | "record" | "enum" | "subset" | "type" | "unit" | "const" | "var" | "fn" | "effect" | "machine" | "rule" | "interface" | "op" | "provides" | "component" | "flow" | "given" | "via" | "of" | "refines" | "over" | "on" | "initial" | "terminal" | "otherwise" | "for" | "each" | "count" | "sum" | "min" | "max" | "by" | "desc" | "where" | "when" | "then" | "do" | "gives" | "or" | "undo" | "unwind" | "reads" | "writes" | "must" | "should" | "may" | "exit" | "stay" | "refuse" | "stream" | "match" | "is" | "else" | "interim" | "true" | "false" | "none" | "once" | "until" | "before"
+ITEMS = "{" [{ABOVE} ITEM [BESIDE] {"," {ABOVE} ITEM [BESIDE]}] "}"
+ITEM = NAME ["=" EXPR] | KEYWORD "=" EXPR | "..." EXPR | BIND
+BIND = "@" NAME
+EXPR = MATCH | BINDER | "◇≤" RANGE "·" EXPR | IMPL
+MATCH = "match" IMPL CASE {CASE}
+BINDER = ("∀" | "∃" | "count" | "sum" | "each") RANGED "·" EXPR | ("min" | "max") RANGED ("·" EXPR | KEY {KEY})
+IMPL = JUNCT {("⇒" | "⇔") JUNCT}
+JUNCT = NOT ["∧" NOT {"∧" NOT} | "∨" NOT {"∨" NOT}]
+NOT = ("¬" | "□" | "◇" | "once") TIGHT | CMP
+CMP = RANGE [("=" | "≠" | "<" | "≤" | ">" | "≥" | "∈" | "∉" | "⊆" | "before" | "until") RANGE | "is" PATTERN]
+RANGE = ADD [".." ADD]
+ADD = MUL {("+" | "-" | "∪" | "∖" | "++") MUL}
+MUL = NEG {("×" | "/" | "∩") NEG}
+NEG = "-" NEG | POST
+POST = PRIM {"." (MEMBER | NUMBER) | "[" TYPE {"," TYPE} "]" | "?" | "'" | "(" [EXPR {"," EXPR}] ")" | ITEMS}
+PRIM = NAME | "none" | "(" EXPR ["where" EXPR | "," EXPR {"," EXPR}] ")" | NUMBER | QUANTITY | TEXT | "true" | "false" | "[" [EXPR {"," EXPR}] "]" | "{" [EXPR [":" EXPR {"," EXPR ":" EXPR} | "," EXPR {"," EXPR}]] "}" | "_" ITEMS
+TIGHT = ("¬" | "□" | "◇" | "once") TIGHT | POST
+TYPE = TMEET {"∪" TMEET}
+TMEET = TARM {"∩" TARM}
+TARM = (NAME | "none" | "(" EXPR ["where" EXPR | "," EXPR {"," EXPR}] ")") {"." MEMBER | "[" TYPE {"," TYPE} "]" | "?"}
+PATTERN = "_" | BIND ["∈" TYPE] | "∈" TYPE | QNAME ["{" [{FPAT ","} (FPAT | "etc")] "}"] | ["-"] (NUMBER | QUANTITY) [".." ["-"] (NUMBER | QUANTITY)] | TEXT | "true" | "false" | "none" | "{" PATTERN {"," PATTERN} "}" | "[" [{PATTERN ","} (PATTERN | "..." BIND | "etc")] "]" | "(" PATTERN "," PATTERN {"," PATTERN} ")"
+FPAT = MEMBER "=" PATTERN | BIND
+CASE = "|" PATS ["when" IMPL] "→" IMPL
+PATS = PATTERN {"," PATTERN} | "else"
+RANGED = NAME {"," NAME} "∈" RANGE ["where" IMPL]
+KEY = "by" POST ["desc"]
+TPARAMS = "[" NAME ["=" TYPE] {"," NAME ["=" TYPE]} "]"
+SLOT = FIELD | "..." TYPE
+FIELD = ["pub"] MEMBER ":" TYPE ["=" VALUE] {attr} [given]
+VALUE = HOLE | EXPR
+HOLE = "?" ["∈" RANGE | "where" IMPL] ["interim" RANGE]
+provides = "provides" TARM NL {answer | part}
+method = "op" NAME [TPARAMS] "(" [MPARAM {"," MPARAM}] ")" ["→" TYPE] (["=" VALUE | "∈" FREE | FRAME] | NL CASE {CASE}) NL {rule | part}
+answer = "op" NAME (["=" VALUE | FRAME] | NL CASE {CASE}) NL {rule | part}
+FRAME = ("reads" QNAME {"," QNAME} ["writes" QNAME {"," QNAME}] | "writes" QNAME {"," QNAME}) ["undo" QNAME] [DO]
+DO = "do" ("unwind" | CALL) {"," ("unwind" | CALL)}
+CALL = QNAME ["(" [EXPR {"," EXPR}] ")"]
+MPARAM = NAME [":" TYPE]
+FREE = ("min" | "max") RANGED KEY {KEY} | RANGE ["where" EXPR]
+VARIANT = NAME ["{" [{{ABOVE} SLOT [BESIDE] ","} ({ABOVE} SLOT [BESIDE] | "etc")] "}"] {attr}
+subset = "subset" NAME "=" NAME {"|" NAME} NL {part}
+TYPEW = TYPE ["where" EXPR]
+SIG = NAME [TPARAMS] ["(" PARAM {"," PARAM} ")"] ["→" TYPE]
+PARAM = NAME ":" TYPE
+trans = ["should" | "may"] QNAME {"," QNAME} "on" PATTERN {"," PATTERN} ["when" IMPL] (TARGET | NL tcase {tcase}) NL {part}
+TARGET = "→" (QNAME | "exit" | "stay" | "refuse") [DO] ["gives" IMPL]
+tcase = "|" ("else" | "or" | IMPL) TARGET NL {part}
+op = "op" NAME "(" [OP_INPUT {"," OP_INPUT}] ")" ["→" ["stream"] (TYPE {"|" VARIANT} | "|" VARIANT {"|" VARIANT})] ["reads" QNAME] ["writes" QNAME {"," QNAME}] NL {part}
+OP_INPUT = "stream" TYPE | NAME [":" ["stream"] TYPE | TTAIL] | ("none" | "(" EXPR ["where" EXPR | "," EXPR {"," EXPR}] ")") [TTAIL]
+TTAIL = ("." MEMBER | "[" TYPE {"," TYPE} "]" | "?") {"." MEMBER | "[" TYPE {"," TYPE} "]" | "?"} {"∩" TARM} {"∪" TMEET} | "∩" TARM {"∩" TARM} {"∪" TMEET} | "∪" TMEET {"∪" TMEET}
+# tokens
+NAME = word | '`' word '`'
+word = letter {letter | digit | '_'}
+# A bare word that is a keyword is that keyword and no NAME. Between '`' any word is a NAME.
+NUMBER = digits ['.' digits] [('e' | 'E') ['+' | '-'] digits]
+digits = digit {['_'] digit}
+QUANTITY = NUMBER NAME
+# The unit of a QUANTITY stands against its number. One that would read as an exponent is written between '`'.
+TEXT = '"' {char | '\n' | '\t' | '\"' | '\\'} '"'
+ABOVE = '#' {char}
+BESIDE = '#' {char}
+# Inside a bracket a comment on a line of its own is an ABOVE, and one that ends a line is a BESIDE. A BESIDE is read before the ',' that ends its line's tokens, so it follows the item the ',' ends.
+# No token crosses a line end. Blanks between two tokens say nothing, and two words need one.
+# layout
+# NL ends a line. A comment, `#` to the end of its line, may stand before it. Blank lines say nothing.
+# What follows NL in a rule are the lines under that line. Each is indented by 2 spaces more than it.
+# Lines stand at most 32 deep under one another, and a line nests at most 512 rules, operators and postfix forms deep.
+# wrapping
+# A line goes on over the lines after it while a bracket on it is open, '(' | '[' | '{'. A bracket in a TEXT opens nothing.
+# A line it goes on over is indented by more spaces than it, however many. One that stands at its indent and starts with a closing bracket goes on too: ')' | ']' | '}'.
+# Any other line met while a bracket is open ends the line. What is open is the line's one error, and the line met is read as a new line. So the lines under a line start after its last bracket closes.
+# Inside an open bracket a blank line says nothing. A comment inside a bracket is an error where the grammar reads no ABOVE or BESIDE.
+# What is written: a line breaks where its tokens and indent take more than 100 columns or a bracket on it holds a comment. A character is one column, and a comment is not counted.
+# A row is the operands of the infix operators of one level, each after the first with its operator before it, or a MATCH with each CASE as a part.
+# The line breaks at the first of its outermost brackets and rows that opens within column 100, where the tokens after it up to the next place the line may break, or to the line's end, pass column 100 on its line and stay within it on the line the closing bracket starts. The next place is the opening of an outermost bracket or a row. A bracket that holds a comment breaks whatever its width.
+# The opening bracket ends its line. Each run of tokens up to a ',' of that bracket stands on a line of its own, 2 spaces deeper, after each ABOVE on a line of its own and before its BESIDE. The closing bracket starts a line at the indent of the line it opened on.
+# A row breaks as a bracket does, between a '(' and a ')' written around it, which read as a group and are written only there. A row that is all of an item's line in a broken bracket takes none: each part of it stands on a line at that indent, its operator first. No '(' is written after a token that ends an operand or before one that applies to an operand.
+# Each of those lines breaks again by the same rules.
+# A line with no bracket or row is not broken, however long.
+# A row of items after a head, one to a line under it and each after its '|', is written on the head's line where the line then takes at most 100 columns and no item's line holds a comment.

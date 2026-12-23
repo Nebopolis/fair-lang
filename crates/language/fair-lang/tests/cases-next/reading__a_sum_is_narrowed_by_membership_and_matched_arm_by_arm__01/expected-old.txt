@@ -1,0 +1,12 @@
+error[types.mismatch] a/x.fair:6 loose: `w + 1` combines a text ∪ int with a number
+error[matches.uncovered] a/x.fair:7 short: the cases leave out `∈ bool`
+error[types.variant] a/x.fair:9 both: `dark` is a variant of both a.shade and a.tone
+error[names.no_row] a/x.fair:2 shade: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 tone: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 up: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 guard: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 loose: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 short: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 tint: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 both: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 by_case: has no row in meta/ids.tsv; fmt mints one

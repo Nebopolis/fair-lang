@@ -1,0 +1,3 @@
+error[names.unresolved] a/x.fair:4 v: `Gone.Get` names nothing in scope
+error[names.no_row] a/x.fair:3 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 v: has no row in meta/ids.tsv; fmt mints one

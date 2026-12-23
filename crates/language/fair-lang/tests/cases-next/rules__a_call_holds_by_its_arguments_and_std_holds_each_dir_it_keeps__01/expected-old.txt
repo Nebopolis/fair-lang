@@ -1,0 +1,13 @@
+error[steps.breaks] a/x.fair:18 r_go_notes: `busy on go → idle` at line 13 breaks it: ¬std.store.write(a.notes)
+error[steps.breaks] a/x.fair:6 cache: `busy on wipe → idle` at line 14 breaks `s_never_removed`: std.store.remove(a.cache)
+error[names.no_row] a/x.fair:3 layout: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 saved: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 notes: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 cache: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 scratch: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 save: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18 r_go_notes: has no row in meta/ids.tsv; fmt mints one

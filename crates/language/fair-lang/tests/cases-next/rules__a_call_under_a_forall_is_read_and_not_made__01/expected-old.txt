@@ -1,0 +1,16 @@
+warning[steps.undecided] a/x.fair:9 m: undecided: whether `busy on pick → stay` at line 9 calls `finish_picked` only in states its rules can hold from rests on what the check cannot read: ∀ i ∈ picked · finish(i)
+warning[steps.undecided] a/x.fair:9 m: undecided: whether `idle on pick → stay` at line 9 calls `finish_picked` only in states its rules can hold from rests on what the check cannot read: ∀ i ∈ picked · finish(i)
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 item: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 finish: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 finish_all: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 count: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 count_all: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18 seal: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:20 seal_all: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:22 picked: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:23 finish_picked: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:25 r_done: has no row in meta/ids.tsv; fmt mints one

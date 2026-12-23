@@ -1,0 +1,34 @@
+# fair
+use std.observed
+enum ev = go | filed | queued
+enum st = idle | busy
+record slip { code: (int where self ∈ 400 .. 599), note: text?, more: text? } where (
+  note ≠ none ∨ more ≠ none
+)
+enum trouble = lost | answered { slip: slip }
+record ticket { fee: int, last: trouble? = none, st: st } where (
+  fee < 0 ⇒ last = none
+)
+interface Desk
+  op Take(ticket) writes input.fee, input.last
+fn gone(f: trouble?) = (match f | answered { @slip } → slip.code = 404 | else → false)
+rule r_take must when Desk.Take then input'.fee = input.fee + 1 ∧ ((input'.last = none ∧ send(ev.filed)) ∨ (input'.last ≠ none ∧ ¬ gone(input'.last) ∧ send(ev.queued)))
+record tidy { n: int }
+  provides Desk
+    op Take writes input.fee, input.last
+      rule r_tidy must then input'.fee = input.fee + 1 ∧ input'.last = none ∧ send(ev.filed)
+record wild { n: int }
+  provides Desk
+    op Take writes input.fee, input.last
+      rule r_wild must then input'.fee = input.fee + 1 ∧ input'.last = answered { slip = slip { code = 500, note = "x", more = none } } ∧ send(ev.queued)
+component outside
+  via observed.outside
+component post
+  var g: Desk
+  var t: ticket
+  machine m over t.st on ev initial idle otherwise stay
+    idle on go → busy do g.Take(t)
+    busy on filed, queued → idle
+  rule r_code must when go ∧ t.st = idle then (match t'.last | answered { @slip } → slip.code ≤ 599 | else → true)
+flow outside → post { go }
+flow post → post { filed, queued }

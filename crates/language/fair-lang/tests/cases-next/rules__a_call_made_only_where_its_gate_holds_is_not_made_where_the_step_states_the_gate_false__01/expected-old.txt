@@ -1,0 +1,8 @@
+warning[steps.undecided] a/x.fair:12: not decided whether the rules of the calls of step a.phase.open on a.tick.go → a.phase.shut of a.m can all hold where it is taken: the solver found values under which the rule a.need_a_note.r_need of a call holds, and evaluation with them computes it false
+error[names.no_row] a/x.fair:3: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:9: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:11: the node has no row in the ids table, so fmt mints it one

@@ -1,0 +1,5 @@
+error[flows.end] a/x.fair:4: `r` is a.r, not a component
+warning[flows.unraised] a/x.fair:4: no `send` of `a` raises `r`, which this flow carries
+error[names.no_row] a/x.fair:2 r: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 a: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4: has no row in meta/ids.tsv; fmt mints one

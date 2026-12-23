@@ -1,0 +1,14 @@
+error[steps.breaks] a/x.fair:5 the definition of `Get` that `neg` provides breaks it for `this = neg { n = 0 }, answer = -1`, where it gives `-1`
+error[steps.breaks] a/x.fair:7 `get` breaks it for `q = provider#0`, where it gives `1`
+error[types.writes] a/x.fair:22 this definition writes `a.tally`, which the `writes` of `Push` omits: a definition writes only what its op writes
+error[types.writes] a/x.fair:25 `Size` writes nothing, so its definition gives a value, `op Size = ...`, and has no frame
+error[names.no_row] a/x.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:8 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:11 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:15 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:18 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:19 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:23 the node has no row in the ids table, so fmt mints it one

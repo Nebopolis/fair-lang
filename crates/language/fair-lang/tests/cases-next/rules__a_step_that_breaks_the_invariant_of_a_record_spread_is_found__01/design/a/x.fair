@@ -1,0 +1,9 @@
+# fair
+enum state = idle | busy
+enum event = drain
+record pool { held: int, most: int } where 0 ≤ held ∧ held ≤ most
+record job { ...pool, state: state }
+machine m over job.state on event initial idle otherwise stay
+  idle on drain → busy do f
+effect f writes held
+  rule r must then held' = -1

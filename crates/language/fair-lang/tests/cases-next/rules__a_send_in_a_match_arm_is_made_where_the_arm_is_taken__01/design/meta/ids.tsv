@@ -1,0 +1,18 @@
+# fair-ids 1
+4h5c0cdn	component	a		client	66e64116
+4zq46nrm	effect	a	pmwpf93p	tell	e3080851
+5yj1tmgw	enum	a		st	8bddb8ff
+9k11r1ta	component	a		sink	47f556ad
+b83nzmk7	var	a	pmwpf93p	cur	d183fffe
+fsxs77gc	record	a		memo	b72492be
+ft9wrby6	rule	a	4zq46nrm	r_tell	a7c3d69a
+hadnwrac	enum	a		ev	5c6d03e5
+j00s7x5j	transition	a	wdkkehz5		a7ea5c8e
+m8709tzb	record	a		note	b72492be
+pmwpf93p	component	a		c	47f556ad
+q2dnwxdf	enum	a		mode	0b0f189e
+rcsf6xg7	flow	a			5c34e18d
+v9sxdgvh	record	a		att	092db56b
+wdkkehz5	machine	a	pmwpf93p	m	25f223d5
+wn78ztsc	flow	a			2b078ddc
+zscr6dc8	transition	a	wdkkehz5		e53d4df5

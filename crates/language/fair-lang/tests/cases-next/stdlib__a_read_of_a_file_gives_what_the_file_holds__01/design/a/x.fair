@@ -1,0 +1,6 @@
+# fair
+use std.store
+record layout { width: int }
+store.file saved { path = "~/l.json", holds = layout }
+fn wide → bool = store.read(saved).width > 80
+fn tall → bool = store.read(saved).height > 80

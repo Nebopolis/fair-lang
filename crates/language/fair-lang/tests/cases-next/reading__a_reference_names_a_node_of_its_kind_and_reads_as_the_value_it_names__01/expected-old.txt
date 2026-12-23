@@ -1,0 +1,16 @@
+error[types.mismatch] a/x.fair:7 wrong: `good` is a value of a.pin, where NAME<a.spot> is asked
+error[types.mismatch] a/x.fair:7 wrong: `here` is a value of a.spot, where KIND<record ∪ enum> is asked
+error[types.form] a/x.fair:11 kind: `NAME` names a record's values, and no record `enum` is in scope: the name of a node of the kind is `KIND<enum>`
+error[types.form] a/x.fair:12 value: `KIND` names a kind of node, a variant of std.core's `node_kind`, not `spot`: the name of a declared value of the record is `NAME<spot>`
+error[types.mismatch] a/x.fair:10 narrow: `p.of` is a KIND<record ∪ enum>?, where NAME<a.spot> is asked
+error[names.no_row] a/x.fair:2 tone: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 spot: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 pin: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 here: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 good: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 wrong: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 deep: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 wide: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 narrow: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 kind: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 value: has no row in meta/ids.tsv; fmt mints one

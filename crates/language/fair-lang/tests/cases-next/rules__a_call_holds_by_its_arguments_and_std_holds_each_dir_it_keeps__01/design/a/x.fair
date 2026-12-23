@@ -1,0 +1,18 @@
+# fair
+use std.store
+record layout { width: int }
+store.file saved { path = "~/s.json", holds = layout }
+store.file notes { path = "~/n.json", holds = layout }
+store.dir cache { path = "~/cache" }
+store.dir scratch { path = "~/scratch", removed = swept }
+enum state = idle | busy
+enum event = go | wipe
+record task { state: state }
+machine m over task.state on event initial idle
+  idle on go → busy do save
+  busy on go → idle do store.write(saved)
+  busy on wipe → idle do store.remove(cache), store.remove(scratch)
+  idle on wipe → stay
+effect save writes notes
+  rule r_saved must then store.write(notes)
+rule r_go_notes for m must when go then store.write(notes)

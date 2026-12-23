@@ -1,0 +1,3 @@
+warning[model.undecided] a/x.fair:7 `a.tally.r_tally` does not compute
+error[names.no_row] a/x.fair:2 Api: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 tally: has no row in meta/ids.tsv; fmt mints one

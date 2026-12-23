@@ -1,0 +1,12 @@
+# fair
+enum state = idle | busy
+enum event = go | stop
+record task { state: state }
+machine m over task.state on event initial idle
+  idle on go → busy
+  idle on stop → stay
+  busy on stop → idle
+enum kick = begin
+record k { state: state }
+machine feeder over k.state on kick initial idle terminal busy
+  idle on begin → busy do send(go)

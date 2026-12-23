@@ -1,0 +1,10 @@
+warning[steps.undecided] a/x.fair:17 r_ready: undecided: after `busy on go → stay` at line 9 and 1 more steps, it rests on what the check cannot read: (ready)′
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 arm: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 disarm: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 r_busy_armed: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 ready: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 r_ready: has no row in meta/ids.tsv; fmt mints one

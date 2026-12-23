@@ -1,0 +1,24 @@
+# fair
+use std.http
+record page { limit: int? via http.query, before: int? via http.query, tags: list[text] via http.query }
+record list_in { team: text, token: text via http.header, ...page }
+record note_in { id: int, note: text via http.body }
+record by_id { id: int }
+record item { id: int, name: text }
+record create_in { team: text, name: text }
+enum place = local | remote { host: text, port: int }
+record placed { id: int, place: place }
+interface items
+  via http.service { base = "/v1" }
+  op list_items(list_in) → | listed { items: list[item] } via http.status { code = 200 }
+    via http.route { method = get, path = "/v1/teams/{team}/items" }
+  op create_item(create_in) → item
+    via http.route { method = post, path = "/v1/teams/{team}/items" }
+  op set_note(note_in) → | noted { message: text via http.body } via http.status { code = 200 }
+    via http.route { method = put, path = "/v1/items/{id}/note" }
+  op delete_item(by_id) → | gone via http.status { code = 204 }
+    via http.route { method = delete, path = "/v1/items/{id}" }
+  op touch_item(by_id) → | touched via http.status { code = 200 }
+    via http.route { method = post, path = "/v1/items/{id}/touch" }
+  op place_item(placed) → placed
+    via http.route { method = put, path = "/v1/items/{id}/place" }

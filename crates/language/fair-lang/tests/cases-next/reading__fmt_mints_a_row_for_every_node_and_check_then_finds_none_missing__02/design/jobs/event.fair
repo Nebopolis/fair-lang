@@ -1,0 +1,5 @@
+# fair
+enum job_event = pass
+enum job_state = queued | running
+record job { state: job_state }
+fn first_cause → int?

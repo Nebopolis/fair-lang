@@ -1,0 +1,11 @@
+# fair
+record page { rows: list[int] }
+enum fault = busy | gone
+interface I
+  op one(int) → page
+  op get(int) → page | refused { code: fault }
+rule r_a must when I.one then answer.rows = "x"
+rule r_b must when I.get ∧ answer ∈ page then answer.nope = 1
+rule r_c must when I.get then answer is refused { code = 3 }
+rule r_d must when I.get then answer is page
+rule r_e must when I.one then answer is refused

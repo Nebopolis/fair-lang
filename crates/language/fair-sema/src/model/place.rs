@@ -1,0 +1,713 @@
+//! Where a step reads and writes: places, their roots and the reach
+//! of a set of them.
+
+use std::collections::BTreeSet;
+
+use fair_base::{Cited, CitedText, Is};
+use fair_lang_base::Diagnosed;
+use fair_syntax::NodeRef;
+
+use super::called_at::Called;
+use super::instance_of::Whose;
+use super::machine::Frame;
+use crate::elaborated::HasTerms;
+use fair_names::symbols::forms::{FormLocal, StatePlace};
+use fair_names::symbols::{FieldId, FnId, MachineId, OpId, ParamId, Sym, Symbols, ValueId, VarId};
+use fair_terms::{Passed, PlaceRef, ReadsAll, Rooted};
+use fair_types::kind::TyId;
+use fair_types::{MachineLine, Signatures};
+
+/// Why a signature reaches every place.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Diagnosed)]
+enum ReachesAllOf {
+    /// A call of this function, which has no body and is none the checker gives.
+    Undescribed(FnId),
+    /// A call of this op: the steps of the component that serves it say what it reads.
+    Op(OpId),
+    /// `since` or `last`, which read what the run has done.
+    History(FnId),
+    /// A step's call of this op, which writes, on a value of a provider:
+    /// its definition is read at no call yet.
+    Answering(OpId),
+    /// Why a term's own read reaches every place, in the body of this declaration.
+    Term(ReadsAll, Sym),
+    /// The body of this declaration holds an error.
+    Failed(Sym),
+    /// What an effect's line names as read or written, or an argument written through a parameter.
+    NotAPlace(NodeRef),
+    /// `unwind` in the `do` list of this effect, or of a transition of this machine.
+    Unwind(Sym),
+}
+
+/// Why a signature or call may reach every place.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Diagnosed)]
+pub struct ReachesAll(ReachesAllOf);
+
+impl ReachesAll {
+    pub(crate) const fn undescribed(of: FnId) -> ReachesAll {
+        ReachesAll(ReachesAllOf::Undescribed(of))
+    }
+
+    pub(crate) const fn op(of: OpId) -> ReachesAll {
+        ReachesAll(ReachesAllOf::Op(of))
+    }
+
+    pub(crate) const fn history(of: FnId) -> ReachesAll {
+        ReachesAll(ReachesAllOf::History(of))
+    }
+
+    pub(crate) const fn term(all: ReadsAll, owner: Sym) -> ReachesAll {
+        ReachesAll(ReachesAllOf::Term(all, owner))
+    }
+
+    pub(crate) const fn not_a_place(at: NodeRef) -> ReachesAll {
+        ReachesAll(ReachesAllOf::NotAPlace(at))
+    }
+
+    pub(crate) const fn unwind(of: Sym) -> ReachesAll {
+        ReachesAll(ReachesAllOf::Unwind(of))
+    }
+
+    /// A call of a routine whose body, of the declaration `of`, holds an error.
+    #[must_use]
+    pub const fn failed(of: Sym) -> ReachesAll {
+        ReachesAll(ReachesAllOf::Failed(of))
+    }
+
+    /// A step's call of `op`, which writes, on a value of a provider.
+    #[must_use]
+    pub const fn answering(op: OpId) -> ReachesAll {
+        ReachesAll(ReachesAllOf::Answering(op))
+    }
+
+    /// Why a call may write any place, as a message says it, each name cited.
+    #[must_use]
+    pub fn said(&self, symbols: &Symbols) -> CitedText<Cited> {
+        match self.0 {
+            ReachesAllOf::Answering(op) => CitedText::new()
+                .text("the step calls ")
+                .cite(symbols.path(op))
+                .text(
+                    " on a value of a provider, whose definition writes and is read at no call \
+                     yet: a call on a value of the op's interface reads the op's rules",
+                ),
+            ReachesAllOf::Undescribed(_)
+            | ReachesAllOf::Op(_)
+            | ReachesAllOf::History(_)
+            | ReachesAllOf::Term(..)
+            | ReachesAllOf::Failed(_)
+            | ReachesAllOf::NotAPlace(_)
+            | ReachesAllOf::Unwind(_) => CitedText::new().text(
+                "the solver breaks it only where a call writes a place it may write whatever it does",
+            ),
+        }
+    }
+}
+
+/// What is read of a root as a message says it, each design name cited:
+/// every field or member in `through`, outermost first, by its own path,
+/// innermost first, parted by " of ", then the root `root` already said.
+/// The one way a root and the fields read of it are worded.
+#[must_use]
+pub fn said_through(
+    root: CitedText<Cited>,
+    through: impl DoubleEndedIterator<Item = Sym>,
+    symbols: &Symbols,
+) -> CitedText<Cited> {
+    let mut said = CitedText::new();
+    for (at, member) in through.rev().enumerate() {
+        if at > 0 {
+            said = said.text(" of ");
+        }
+        said = said.cite(symbols.path(member));
+    }
+    if root.is_empty() {
+        said
+    } else if said.is_empty() {
+        root
+    } else {
+        said.text(" of ").then(&root)
+    }
+}
+
+/// A root and the fields read of it in turn. A place holds each place
+/// whose path goes on from its own, so reading or writing it reads or
+/// writes all of them. A path that would read a field twice is cut, so
+/// a place stands for a region of what a step changes, never one value.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed)]
+pub struct Place {
+    root: Root,
+    path: Box<[FieldId]>,
+}
+
+impl Place {
+    /// The instance of the machine that does a function or an effect,
+    /// which a call puts its caller's instance in place of.
+    #[must_use]
+    pub fn doer() -> Place {
+        Place::at(Root::instance(Whose::Doer), &[])
+    }
+
+    /// The instance `machine` runs over: what the var holds where its state
+    /// is a field of a var, read the way the var's other fields are, and
+    /// the machine's own instance otherwise.
+    pub(crate) fn instance<L: HasTerms + ?Sized>(layer: &L, machine: MachineId) -> Place {
+        let line = layer
+            .signed()
+            .sigs()
+            .of(machine)
+            .ok()
+            .and_then(|sig| sig.line.as_ref().ok());
+        match line {
+            Some(line) => Place::over(machine, line),
+            None => Place::at(Root::instance(Whose::of_machine(machine)), &[]),
+        }
+    }
+
+    /// The instance `machine`, whose line is `line`, runs over.
+    pub(crate) fn over(machine: MachineId, line: &MachineLine) -> Place {
+        match line.runs_over() {
+            Some((root, to)) => Place::at(Root::of(root), to),
+            None => Place::at(Root::instance(Whose::of_machine(machine)), &[]),
+        }
+    }
+
+    /// The place `place` is, where `doer` is the instance the body reads,
+    /// and none where its local names no root.
+    #[must_use]
+    pub(crate) fn of(place: &PlaceRef<'_>, doer: &Place) -> Option<Place> {
+        let (rooted, fields) = place.rooted()?;
+        Some(match rooted {
+            Rooted::Held(held) => Place::at(Root::of(held), fields),
+            Rooted::Instance => doer.under(fields),
+            Rooted::Param(param) => Place::at(Root::of_param(param), fields),
+            Rooted::Answering => Place::at(Root::ANSWERING, fields),
+            Rooted::Input(index) => Place::at(Root::input(index), fields),
+        })
+    }
+
+    /// What the store's value `value` holds.
+    pub(crate) fn of_store(value: ValueId) -> Place {
+        Place::at(Root::of_store(value), &[])
+    }
+
+    /// The whole parameter `param`.
+    pub(crate) fn param(param: ParamId) -> Place {
+        Place::at(Root::of_param(param), &[])
+    }
+
+    /// The whole of what a call passes as `passed`, in the body it calls.
+    #[must_use]
+    pub fn passed(passed: Passed) -> Place {
+        let root = match passed {
+            Passed::Param(param) => RootOf::Param(param),
+            Passed::Answering => RootOf::Answering,
+            Passed::Input(index) => RootOf::Input(index),
+        };
+        Place::at(Root(root), &[])
+    }
+
+    /// The place `path` under `root`. A path that reads a field a second
+    /// time is cut before it, so the place holds the longer one and a
+    /// recursive call adds no place without end.
+    #[must_use]
+    pub fn at(root: Root, path: &[FieldId]) -> Place {
+        let mut kept: Vec<FieldId> = Vec::with_capacity(path.len());
+        for field in path {
+            if kept.contains(field) {
+                break;
+            }
+            kept.push(*field);
+        }
+        Place {
+            root,
+            path: kept.into(),
+        }
+    }
+
+    /// The place as a call made where the instance is `doer` and the
+    /// arguments are `args` reaches it: none where it is of a parameter
+    /// whose argument names no place.
+    pub(crate) fn called(&self, doer: &Place, args: &[(Passed, Option<Place>)]) -> Called {
+        if self.root.is_doer() {
+            return Called::At(doer.under(&self.path));
+        }
+        let Some(given) = self.root.passed() else {
+            return Called::At(self.clone());
+        };
+        match args.iter().find(|(of, _)| *of == given) {
+            Some((_, Some(arg))) => Called::At(arg.under(&self.path)),
+            Some((_, None)) => Called::NoPlace,
+            None => Called::NoArg,
+        }
+    }
+
+    /// The place `path` under this one.
+    #[must_use]
+    pub(crate) fn under(&self, path: &[FieldId]) -> Place {
+        let whole: Vec<FieldId> = self.path.iter().chain(path).copied().collect();
+        Place::at(self.root, &whole)
+    }
+
+    /// What the place is read of.
+    #[must_use]
+    pub const fn root(&self) -> Root {
+        self.root
+    }
+
+    /// The fields read of the root, outermost first.
+    #[must_use]
+    pub fn path(&self) -> &[FieldId] {
+        &self.path
+    }
+
+    /// Whether this place is `other` or holds it.
+    #[must_use]
+    pub fn holds(&self, other: &Place) -> bool {
+        self.root == other.root && other.path.starts_with(&self.path)
+    }
+
+    /// Whether writing one of the two changes what the other holds.
+    #[must_use]
+    pub(crate) fn meets(&self, other: &Place) -> bool {
+        self.holds(other) || other.holds(self)
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Diagnosed, Is)]
+#[is(on = Reach)]
+enum ReachOf {
+    /// These places, and each place one of them holds. None of them:
+    /// nothing.
+    Places(BTreeSet<Place>),
+    /// Every place.
+    Everything(ReachesAll),
+}
+
+/// The places a signature reads or writes: some places, or every place
+/// for a reason.
+#[derive(Clone, Debug, Diagnosed)]
+pub struct Reach(ReachOf);
+
+impl Reach {
+    /// No place.
+    pub const NOTHING: Reach = Reach(ReachOf::Places(BTreeSet::new()));
+
+    /// Every place, for `why`.
+    #[must_use]
+    pub fn all(why: impl Into<ReachesAll>) -> Reach {
+        Reach(ReachOf::Everything(why.into()))
+    }
+
+    /// The places `places`, as they are.
+    pub(crate) const fn of_places(places: BTreeSet<Place>) -> Reach {
+        Reach(ReachOf::Places(places))
+    }
+
+    /// The places, none where it reaches every place.
+    #[must_use]
+    pub(crate) const fn places(&self) -> Option<&BTreeSet<Place>> {
+        match &self.0 {
+            ReachOf::Places(places) => Some(places),
+            ReachOf::Everything(_) => None,
+        }
+    }
+
+    /// Whether it may touch a place `meets` picks, every place where it
+    /// reaches all.
+    pub fn touches(&self, meets: impl Fn(&Place) -> bool) -> bool {
+        match &self.0 {
+            ReachOf::Places(places) => places.iter().any(meets),
+            ReachOf::Everything(_) => true,
+        }
+    }
+
+    /// Adds `place`, keeping no place another holds. Whether it grew.
+    pub(crate) fn add(&mut self, place: Place) -> bool {
+        match &mut self.0 {
+            ReachOf::Everything(_) => false,
+            ReachOf::Places(set) => {
+                if set.iter().any(|held| held.holds(&place)) {
+                    return false;
+                }
+                set.retain(|held| !place.holds(held));
+                set.insert(place)
+            }
+        }
+    }
+
+    /// Reaches every place, for `why` where it did not yet. Whether it grew.
+    pub(crate) fn everything(&mut self, why: impl Into<ReachesAll>) -> bool {
+        match self.0 {
+            ReachOf::Everything(_) => false,
+            ReachOf::Places(_) => {
+                self.0 = ReachOf::Everything(why.into());
+                true
+            }
+        }
+    }
+
+    /// Whether a place one reaches meets a place the other does.
+    #[must_use]
+    pub(crate) fn meets(&self, other: &Reach) -> bool {
+        match (&self.0, &other.0) {
+            (ReachOf::Everything(_), ReachOf::Places(_) | ReachOf::Everything(_))
+            | (ReachOf::Places(_), ReachOf::Everything(_)) => true,
+            (ReachOf::Places(one), ReachOf::Places(two)) => one
+                .iter()
+                .any(|place| two.iter().any(|other| place.meets(other))),
+        }
+    }
+
+    /// Whether this frame covers a write to `place`: `Written` where a place in
+    /// it holds `place` (at or below it), `Open` where it reaches every place,
+    /// and `Kept` otherwise.
+    #[must_use]
+    pub(crate) fn frame(&self, place: &Place) -> Frame {
+        match &self.0 {
+            ReachOf::Everything(why) => Frame::Open(*why),
+            ReachOf::Places(set) if set.iter().any(|one| one.holds(place)) => Frame::Written,
+            ReachOf::Places(_) => Frame::Kept,
+        }
+    }
+
+    /// What writing this reach across a step does to `place`: `Written` where
+    /// any place in it meets `place` (at, above, or below), `Open` where it
+    /// reaches every place, and `Kept` otherwise.
+    #[must_use]
+    pub fn changes(&self, place: &Place) -> Frame {
+        match &self.0 {
+            ReachOf::Everything(why) => Frame::Open(*why),
+            ReachOf::Places(set) if set.iter().any(|one| one.meets(place)) => Frame::Written,
+            ReachOf::Places(_) => Frame::Kept,
+        }
+    }
+
+    /// Adds what `other` reaches. Whether it grew.
+    pub fn join(&mut self, other: Reach) -> bool {
+        match other.0 {
+            ReachOf::Everything(why) => self.everything(why),
+            ReachOf::Places(set) => set
+                .into_iter()
+                .fold(false, |grew, place| self.add(place) | grew),
+        }
+    }
+}
+
+// The places of `places`, each kept once, none another holds.
+impl FromIterator<Place> for Reach {
+    fn from_iter<I: IntoIterator<Item = Place>>(places: I) -> Reach {
+        let mut reach = Reach::NOTHING;
+        for place in places {
+            reach.add(place);
+        }
+        reach
+    }
+}
+
+/// What a place is read of: a var, a parameter, the value an op answers,
+/// an op's input, a machine's instance or the store.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed)]
+enum RootOf {
+    /// What a step changes and a term reads: a var.
+    Held(VarId),
+    /// A parameter of the function or effect whose signature names the
+    /// place. A call puts its argument there.
+    Param(ParamId),
+    /// The value that answers the op whose definition names the place. A
+    /// call puts the value it is made on there.
+    Answering,
+    /// The `0`-based input parameter of the op whose line names the place. A
+    /// call puts its argument there.
+    Input(usize),
+    /// An instance of a machine.
+    Instance(Whose),
+    /// A file, a dir or a log of the store, declared by a value line:
+    /// what it holds, which the value only names.
+    Store(ValueId),
+}
+
+/// What a place is read of.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed)]
+pub struct Root(RootOf);
+
+impl Root {
+    /// The value that answers the op whose definition names the place.
+    pub(crate) const ANSWERING: Root = Root(RootOf::Answering);
+
+    /// The `index`-th input of the op whose line names the place.
+    pub(crate) const fn input(index: usize) -> Root {
+        Root(RootOf::Input(index))
+    }
+
+    /// The root of what a term names a step change by.
+    #[must_use]
+    pub fn of(held: StatePlace) -> Root {
+        Root(match held {
+            StatePlace::Var(id) => RootOf::Held(id),
+            StatePlace::Instance(id) => RootOf::Instance(Whose::of_machine(id)),
+            StatePlace::Store(id) => RootOf::Store(id),
+        })
+    }
+
+    /// The var or store place this root names, none for an instance, parameter,
+    /// answering value, or op input.
+    #[must_use]
+    pub const fn state_place(self) -> Option<StatePlace> {
+        match self.0 {
+            RootOf::Held(var) => Some(StatePlace::Var(var)),
+            RootOf::Store(value) => Some(StatePlace::Store(value)),
+            RootOf::Instance(_) | RootOf::Param(_) | RootOf::Answering | RootOf::Input(_) => None,
+        }
+    }
+
+    /// The parameter `param`.
+    pub(crate) const fn of_param(param: ParamId) -> Root {
+        Root(RootOf::Param(param))
+    }
+
+    /// The instance `whose` names.
+    pub(crate) const fn instance(whose: Whose) -> Root {
+        Root(RootOf::Instance(whose))
+    }
+
+    /// What the store's value `value` holds.
+    pub(crate) const fn of_store(value: ValueId) -> Root {
+        Root(RootOf::Store(value))
+    }
+
+    /// What a call passes there, none where a call puts nothing there.
+    pub(crate) const fn passed(self) -> Option<Passed> {
+        match self.0 {
+            RootOf::Param(param) => Some(Passed::Param(param)),
+            RootOf::Answering => Some(Passed::Answering),
+            RootOf::Input(index) => Some(Passed::Input(index)),
+            RootOf::Held(_) | RootOf::Instance(_) | RootOf::Store(_) => None,
+        }
+    }
+
+    /// Whether it is the doer's instance, which a call puts its caller's
+    /// instance in place of.
+    pub(crate) const fn is_doer(self) -> bool {
+        match self.0 {
+            RootOf::Instance(whose) => whose.is_doer(),
+            RootOf::Held(_)
+            | RootOf::Param(_)
+            | RootOf::Answering
+            | RootOf::Input(_)
+            | RootOf::Store(_) => false,
+        }
+    }
+
+    /// The var held, none otherwise.
+    #[must_use]
+    pub(crate) const fn held(self) -> Option<VarId> {
+        match self.0 {
+            RootOf::Held(var) => Some(var),
+            RootOf::Param(_)
+            | RootOf::Answering
+            | RootOf::Input(_)
+            | RootOf::Instance(_)
+            | RootOf::Store(_) => None,
+        }
+    }
+
+    /// Whether this root is the held variable `var`.
+    #[must_use]
+    pub fn is_var(self, var: VarId) -> bool {
+        self.held() == Some(var)
+    }
+
+    /// The stored value, none otherwise.
+    #[must_use]
+    pub(crate) const fn store(self) -> Option<ValueId> {
+        match self.0 {
+            RootOf::Store(value) => Some(value),
+            RootOf::Held(_)
+            | RootOf::Param(_)
+            | RootOf::Answering
+            | RootOf::Input(_)
+            | RootOf::Instance(_) => None,
+        }
+    }
+
+    /// Whether a call puts the value there: a parameter, `this` or an op's input.
+    #[must_use]
+    pub const fn given_by_call(self) -> bool {
+        match self.0 {
+            RootOf::Param(_) | RootOf::Answering | RootOf::Input(_) => true,
+            RootOf::Held(_) | RootOf::Instance(_) | RootOf::Store(_) => false,
+        }
+    }
+
+    /// Whether it is a machine's instance, decided for each.
+    #[must_use]
+    pub(crate) const fn is_instance(self) -> bool {
+        match self.0 {
+            RootOf::Instance(_) => true,
+            RootOf::Held(_)
+            | RootOf::Param(_)
+            | RootOf::Answering
+            | RootOf::Input(_)
+            | RootOf::Store(_) => false,
+        }
+    }
+
+    /// The type it holds, `doer` being the type of the doer's instance.
+    /// None for an op's own places, which a call names, and the store.
+    #[must_use]
+    pub fn ty(self, sigs: Signatures<'_>, doer: Option<TyId>) -> Option<TyId> {
+        match self.0 {
+            RootOf::Held(var) => sigs.of(var).ok().copied(),
+            RootOf::Param(param) => sigs.of(param).ok().copied(),
+            RootOf::Instance(whose) => whose.ty(sigs, doer),
+            RootOf::Answering | RootOf::Input(_) | RootOf::Store(_) => None,
+        }
+    }
+
+    /// What it reads of, as a message says it, each design name cited.
+    #[must_use]
+    pub fn said(self, symbols: &Symbols) -> CitedText<Cited> {
+        let of = CitedText::new();
+        match self.0 {
+            RootOf::Held(var) => of.cite(symbols.path(var)),
+            RootOf::Store(value) => of.cite(symbols.path(value)),
+            RootOf::Param(param) => of.cite(symbols.path(param)),
+            RootOf::Instance(_) => of.text("the instance"),
+            RootOf::Answering => of.text(FormLocal::This.into()),
+            RootOf::Input(0) => of.text(FormLocal::Input(0).into()),
+            RootOf::Input(index) => of.text(&format!("input#{index}")),
+        }
+    }
+    /// What `self` followed by `fields` reads, as a message says it: a field of
+    /// an instance omits "the instance".
+    #[must_use]
+    pub fn said_fields(self, fields: &[FieldId], symbols: &Symbols) -> CitedText<Cited> {
+        use fair_names::symbols::Group as _;
+
+        let root = if self.is_instance() && !fields.is_empty() {
+            CitedText::new()
+        } else {
+            self.said(symbols)
+        };
+        said_through(root, fields.iter().map(|field| field.symbol()), symbols)
+    }
+}
+/// A [`Place`] bound to its [`Modelled`](crate::model::Modelled), so callers can
+/// ask its wording, store, or var directly on the place.
+#[derive(Clone, Debug)]
+pub struct PlaceAt<'m> {
+    model: &'m crate::model::Modelled,
+    place: Place,
+}
+
+impl PartialEq for PlaceAt<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.place == other.place
+    }
+}
+
+impl Eq for PlaceAt<'_> {}
+
+impl<'m> PlaceAt<'m> {
+    /// Binds `place` to `model`.
+    #[must_use]
+    pub(crate) const fn new(model: &'m crate::model::Modelled, place: Place) -> PlaceAt<'m> {
+        PlaceAt { model, place }
+    }
+
+    /// The place as a message says it, each design name cited: a field of the
+    /// instance leaves the instance out.
+    #[must_use]
+    pub fn said(&self) -> CitedText<Cited> {
+        let symbols = self.model.signed().names().symbols();
+        self.place.root().said_fields(self.place.path(), symbols)
+    }
+
+    /// The declared value whose store this place is of, none for another root.
+    #[must_use]
+    pub fn store(
+        &self,
+    ) -> Option<crate::model::declared::Declared<'m, crate::model::declared::kind::Value>> {
+        use fair_names::symbols::Group as _;
+        let value = self.place.root().store()?;
+        Some(crate::model::declared::Declared::of(
+            self.model,
+            value.symbol(),
+        ))
+    }
+
+    /// The underlying place without its model binding.
+    #[must_use]
+    pub const fn raw(&self) -> &Place {
+        &self.place
+    }
+
+    /// The var this place is rooted at, none for a local, an instance, or a store.
+    #[must_use]
+    pub fn var(
+        &self,
+    ) -> Option<crate::model::declared::Declared<'m, crate::model::declared::kind::Var>> {
+        use fair_names::symbols::Group as _;
+        let var = self.place.root().held()?;
+        Some(crate::model::declared::Declared::of(
+            self.model,
+            var.symbol(),
+        ))
+    }
+}
+
+/// A set of places bound to the [`crate::model::Modelled`] they belong to.
+#[derive(Clone, Debug)]
+pub struct ReachAt<'m> {
+    model: &'m crate::model::Modelled,
+    reach: std::borrow::Cow<'m, Reach>,
+}
+
+impl<'m> ReachAt<'m> {
+    /// Binds a borrowed `reach` to `model`.
+    #[must_use]
+    pub(crate) const fn borrowed(
+        model: &'m crate::model::Modelled,
+        reach: &'m Reach,
+    ) -> ReachAt<'m> {
+        ReachAt {
+            model,
+            reach: std::borrow::Cow::Borrowed(reach),
+        }
+    }
+
+    /// Binds an owned `reach` to `model`.
+    #[must_use]
+    pub(crate) const fn owned(model: &'m crate::model::Modelled, reach: Reach) -> ReachAt<'m> {
+        ReachAt {
+            model,
+            reach: std::borrow::Cow::Owned(reach),
+        }
+    }
+
+    /// Each place in the reach, bound to its model; none when it may reach every place.
+    #[must_use]
+    pub fn places(&self) -> Option<Vec<PlaceAt<'m>>> {
+        let model = self.model;
+        self.reach.places().map(|places| {
+            places
+                .iter()
+                .cloned()
+                .map(|place| PlaceAt::new(model, place))
+                .collect()
+        })
+    }
+
+    /// The underlying reach without its model binding.
+    #[must_use]
+    pub fn raw(&self) -> &Reach {
+        &self.reach
+    }
+
+    /// What a step writing these places does to `place`.
+    #[must_use]
+    pub fn frame(&self, place: &PlaceAt<'_>) -> Frame {
+        self.reach.frame(&place.place)
+    }
+}

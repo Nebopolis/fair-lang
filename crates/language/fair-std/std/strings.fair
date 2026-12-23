@@ -1,0 +1,26 @@
+# fair
+fn head(t: text, n: int) → text ∈ text where starts_with(t, self) ∧ (0 ≤ n ⇒ length(self) ≤ n)
+  given head
+fn tail(t: text, n: int) → text ∈ text where ends_with(t, self) ∧ (0 ≤ n ⇒ length(self) ≤ n)
+  given tail
+fn trim_end(t: text) → text ∈ text where starts_with(t, self)
+  given trim_end
+fn contains(t: text, s: text)
+  given contains
+fn ends_with(t: text, s: text)
+  given ends_with
+fn lower(t: text) → text
+  given lower
+fn first_line(t: text) → text = match split_lines(t) | [@l, etc] → l | _ → ""
+fn words(t: text) → list[text] ∈ list[text] where ∀ w ∈ self · words(w) = [w]
+  given words
+fn chars(t: text) → list[text] ∈ list[text] where length(self) = length(t) ∧ (∀ c ∈ self · length(c) = 1)
+  given chars
+fn join(ts: list[text], sep: text) → text
+  | [], _ → ""
+  | [@t], _ → t
+  | [@t, ...@rest], @s → t ++ s ++ join(rest, s)
+fn decimal(n: int) → text ∈ text where parse_decimal(self) = n
+  given decimal
+fn parse_decimal(t: text) → ratio?
+  given parse_decimal

@@ -1,0 +1,16 @@
+# fair
+use std.observed { fact, observed, outside }
+component git
+  via outside { version = "2.40" }
+fn toplevel(cwd: path) → path
+  via observed { of = git }
+fn root(cwd: path) → path = toplevel(cwd)
+fn key(cwd: path) → path = root(cwd)
+fn other(cwd: path) → path = cwd
+rule g_toplevel must by assumption then {| ⟦toplevel⟧ is the nearest directory at or above cwd that
+  holds .git |}
+  via fact { of = git, source = "git-rev-parse(1)", since = "2.5" }
+rule g_other must by assumption then {| ⟦other⟧ is stable |}
+  via fact { of = git, source = "git(1)" }
+fn ahead(cwd: path) → int ∈ int where self ≥ 0
+  via observed { of = git }

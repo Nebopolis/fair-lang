@@ -1,0 +1,38 @@
+# fair
+use std.sets
+enum surface =
+  | `op` { op: KIND[`op`] }
+  | command { program: text, words: list[text], layout: line_layout? = none given view_layout }
+  | event { kind: NAME }
+  | page { doc: NAME }
+enum line_layout = fields | table
+  given line_layout
+record view[T] {
+  of: TYPE[T] given view_of,
+  at: surface given view_at,
+  shows: list[member[`of`]] given view_shows,
+  by: set[member[`of`]] = {},
+  page: int? = none,
+  filter: set[member[`of`]] = {}
+}
+  given view
+record shown { at: set[NAME[view]] }
+  via attr { on = { field, `fn` } }
+rule v_paged_is_ordered must then ∀ v ∈ view · v.page ≠ none ⇒ v.by ≠ {}
+rule v_shows_each_once must then ∀ v ∈ view · sets.distinct(v.shows)
+fn lines[T](v: view[T], a: list[T]) → list[text]
+  given view_lines
+fn layout_of[T](v: view[T]) → line_layout? = match v.at | command { @layout, etc } → layout | _ → none
+fn table_lines[T](v: view[T], a: list[T]) = (
+  layout_of(v) = line_layout.table ⇒ length(lines(v, a)) = length(a) + 1
+)
+  via law
+fn fields_lines[T](v: view[T], a: list[T]) = (
+  layout_of(v) = line_layout.fields ∧ a ≠ []
+  ⇒ length(lines(v, a)) + 1 = length(a) × (length(v.shows) + 1)
+)
+  via law
+fn fields_none[T](v: view[T], a: list[T]) = (
+  layout_of(v) = line_layout.fields ∧ a = [] ⇒ lines(v, a) = []
+)
+  via law

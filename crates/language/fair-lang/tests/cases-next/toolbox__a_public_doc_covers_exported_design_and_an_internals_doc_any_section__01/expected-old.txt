@@ -1,0 +1,7 @@
+error[names.no_row] project.fair:2 inside: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] project.fair:3 outside: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:2 shown: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 r: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 q: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 hidden: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 s: has no row in meta/ids.tsv; fmt mints one

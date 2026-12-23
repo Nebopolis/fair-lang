@@ -1,0 +1,18 @@
+# fair
+enum stage = idle | sending | retrying | done
+enum signal = go | sent | lost
+record parcel { stage: stage, weight: int }
+pub interface Courier
+  op Ship(int) → bool
+fn heavy(p: parcel) → bool
+component desk
+  var p: parcel
+  machine shipping over p.stage on signal initial idle terminal done otherwise stay
+    idle on go → sending do dispatch
+    sending on lost → retrying
+    retrying on go → sending do dispatch
+    sending on sent → done
+effect dispatch reads p
+  rule d_heavy must when heavy(p) then Courier.Ship
+expect steps.undecided at dispatch.d_heavy
+  why {| heavy is open, so whether the rule of each step's call holds is not decided |}

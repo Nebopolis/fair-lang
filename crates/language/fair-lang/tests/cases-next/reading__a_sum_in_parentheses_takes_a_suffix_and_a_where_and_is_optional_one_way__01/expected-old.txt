@@ -1,0 +1,12 @@
+error[types.mismatch] a/x.fair:3 b: `true` is a bool, where text ∪ int is asked
+error[types.refinement] a/x.fair:7 f: `0` breaks its type's refinement `(self ∈ int ∧ self > 0) ∨ self ∈ text`
+error[types.refinement] a/x.fair:10 h: `3` breaks its type's refinement `self ≠ 3`
+error[names.no_row] a/x.fair:2 a: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 b: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 c: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 d: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 e: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 f: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 g: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 small: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 h: has no row in meta/ids.tsv; fmt mints one

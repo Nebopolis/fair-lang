@@ -1,0 +1,4 @@
+# fair
+use std.view
+record task { n: int }
+view.view v { of = task, at = `op` { op = Gone.Get }, shows = [n] }

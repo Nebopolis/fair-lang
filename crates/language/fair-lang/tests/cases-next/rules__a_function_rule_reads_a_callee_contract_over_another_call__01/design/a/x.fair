@@ -1,0 +1,12 @@
+# fair
+use std.observed { observed }
+enum answer = done | taken | unsupported
+fn occupied(p: path) → bool ∈ bool
+  via observed { by = filesystem }
+fn try_move(to: path) → answer ∈ answer where occupied(to) ⇒ self ≠ done
+  via observed { by = filesystem }
+fn moved(to: path) → bool = match try_move(to) | done → true | taken → false | unsupported → false
+  rule r_never_over must then occupied(to) ⇒ ¬ result
+fn later(to: path) → bool = (occupied(to) ∨ ¬ occupied(to)) ∧ try_move(to) = done
+  rule r_later must then occupied(to) ⇒ ¬ result
+  rule r_later_never must then ¬ result

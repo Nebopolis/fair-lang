@@ -1,0 +1,5 @@
+# fair
+type pos = int where self > 0
+fn label(x: int) → int = match x | ∈ pos → 1
+fn check_open(x: int) → int = label(x)
+  rule r_open_match must then result = 1

@@ -1,0 +1,4 @@
+warning[types.refinement] a/x.fair:5 key_of_parent: the parameter `root` of `keyed` asks `store.nearest_at_or_above("/w", ".git") = none ∨ under("/w/x", store.nearest_at_or_above("/w", ".git"))` of the call `store.nearest_at_or_above("/w", ".git")`, which what holds there does not imply: `store.nearest_at_or_above("/w", ".git") = none ∨ (under("/w", store.nearest_at_or_above("/w", ".git")) ∧ store.kind(store.nearest_at_or_above("/w", ".git") ++ "/" ++ ".git") ≠ missing)`
+error[names.no_row] a/x.fair:3 keyed: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 key_of_dir: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 key_of_parent: has no row in meta/ids.tsv; fmt mints one

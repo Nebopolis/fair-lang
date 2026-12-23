@@ -1,0 +1,6 @@
+error[cost.blowup] a/x.fair:17 card_spends: `card_spends` reads `account.cards` more than once in one product: `card.transactions` × `account.cards`^2
+error[names.no_row] a/x.fair:3 transaction: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 card: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 account: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 spend: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 card_spends: has no row in meta/ids.tsv; fmt mints one

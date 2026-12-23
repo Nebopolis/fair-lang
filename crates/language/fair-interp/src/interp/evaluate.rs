@@ -1,0 +1,305 @@
+//! The answers of a session over the evaluator domain, which [`Eval`] and
+//! a readback read: each meaning read as a value, a truth or a [`Met`],
+//! once.
+//!
+//! [`Eval`]: crate::eval::Eval
+
+use fair_syntax::NodeRef;
+
+use crate::eval::{Evaluator, Locals, Met, ReckonedTruth, Vocabulary};
+use crate::moment::Moment;
+use fair_names::symbols::{RecordId, Sym};
+use fair_sema::form::AttrSite;
+use fair_sema::model::value::{ModelNoValue, ModelPartial};
+use fair_sema::term::Contract;
+use fair_terms::{Owed, TermRef, Terms};
+use fair_types::asks::RefineId;
+use fair_types::kind::TyId;
+use fair_value::{CheckerFault, EvalValue, Evaluated, Interim, NoValue, Partial, ValueOf};
+
+use super::handles::Why;
+use super::parts::AskedParts;
+use super::session::{
+    Interpreting, LocalBound, Meaning, Meant, NO_TRUTH, Opens, Repr, Standing, Truthful,
+};
+
+impl<'m, V: Vocabulary<'m>, Over: Standing<'m>> Interpreting<'m, Evaluator<'m, V>, Over> {
+    /// What `with` gives in a goal frame that binds, as known values, each
+    /// local of `body` that `locals` gives, with the goal cleared after.
+    pub(super) fn in_goal<T>(
+        &mut self,
+        body: &'m Terms,
+        locals: &dyn Locals<'m>,
+        w: &mut Evaluator<'m, V>,
+        with: impl FnOnce(&mut Self, &mut Evaluator<'m, V>) -> T,
+    ) -> T {
+        let goal = self
+            .head()
+            .over(Opens::Goal, (Moment::Before, Some(Moment::After)));
+        let bound = body
+            .locals()
+            .filter_map(|local| {
+                let ty = local.ty();
+                let given = locals.local(local, ty)?;
+                let mut meant = Meant::known(Interim::from(given), ty);
+                if let Some(sym) = locals.local_declared(local) {
+                    meant = meant.declared_as(sym);
+                }
+                Some((local, LocalBound::Value(meant)))
+            })
+            .collect();
+        let out = self.framed(goal, bound, |session| with(session, w));
+        self.clear_goal();
+        out
+    }
+
+    /// The value `meaning` is, made whole: a template with a hole, or a
+    /// part with no value, has none.
+    ///
+    /// # Errors
+    /// Why it has no value.
+    pub(super) fn whole_of(meaning: Meaning<'m, Evaluator<'m, V>>) -> Evaluated {
+        match meaning.map_err(Why::no_value)?.held {
+            Repr::Known(value) => value.into_whole()?.leave(),
+            Repr::Value(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_) => {
+                Err(NoValue::Fault(CheckerFault::UnexpectedForm))
+            }
+        }
+    }
+
+    /// The truth `meaning` is.
+    ///
+    /// # Errors
+    /// Why it has no truth.
+    pub(super) fn truth_of(meaning: Meaning<'m, Evaluator<'m, V>>) -> Result<bool, NoValue> {
+        match meaning.map_err(Why::no_value)?.held {
+            Repr::Value(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_) => {
+                Err(NoValue::Fault(CheckerFault::UnexpectedForm))
+            }
+            Repr::Known(Interim::Whole(ValueOf::Truth(holds))) => Ok(holds),
+            Repr::Known(_) => Err(NoValue::Fault(NO_TRUTH)),
+        }
+    }
+
+    /// The truth the evaluator gave, `truth`, as a reader meets it: read
+    /// as every answer is, so a truth the evaluator gives no reason for is
+    /// one evaluation does not read.
+    ///
+    /// # Errors
+    /// Why it has no truth.
+    pub(super) fn truth_read(
+        &self,
+        truth: ReckonedTruth,
+        w: &Evaluator<'m, V>,
+    ) -> Result<bool, NoValue> {
+        let ty = (self.model.signed().types().truth_ty())
+            .ok_or(NoValue::Fault(CheckerFault::UnboundEnv))?;
+        Self::truth_of(Meant::answer_truth(truth, ty, w))
+    }
+
+    /// The truth `truth` of the type `ty`, as a meaning.
+    fn truthful(
+        truth: Truthful<'m, Evaluator<'m, V>>,
+        ty: TyId,
+        w: &Evaluator<'m, V>,
+    ) -> Meaning<'m, Evaluator<'m, V>> {
+        Meant::answer_truth(truth?, ty, w)
+    }
+
+    /// What `term` computes to, with each local it reads as `locals` binds it.
+    ///
+    /// # Errors
+    /// Why it has no value.
+    pub(crate) fn evaluated(
+        &mut self,
+        term: TermRef<'m>,
+        locals: &dyn Locals<'m>,
+        w: &mut Evaluator<'m, V>,
+    ) -> Evaluated {
+        self.in_goal(term.body(), locals, w, |session, w| {
+            Self::whole_of(session.meant(term, w))
+        })
+    }
+
+    /// Whether the rule `rule` holds: its condition implies what it states.
+    ///
+    /// # Errors
+    /// Why it has no truth.
+    pub(crate) fn holds_rule(
+        &mut self,
+        rule: Contract<'m>,
+        w: &mut Evaluator<'m, V>,
+    ) -> Result<bool, NoValue> {
+        let then = rule.then();
+        let ty = then.ty();
+        self.in_goal(then.body(), &(), w, |session, w| {
+            Self::truth_of(Self::truthful(session.implied(rule, w), ty, w))
+        })
+    }
+
+    /// Whether `body` holds where `filter` does, vacuously where `filter`
+    /// is false.
+    ///
+    /// # Errors
+    /// Why it has no truth.
+    pub(crate) fn holds_with(
+        &mut self,
+        filter: Option<TermRef<'m>>,
+        body: TermRef<'m>,
+        locals: &dyn Locals<'m>,
+        w: &mut Evaluator<'m, V>,
+    ) -> Result<bool, NoValue> {
+        self.in_goal(body.body(), locals, w, |session, w| {
+            let holds = session.implies(filter, body, w);
+            Self::truth_of(Self::truthful(holds, body.ty(), w))
+        })
+    }
+
+    /// Whether the refinement `meets` asks holds of its value, with the
+    /// obligation's facts given first: vacuous where the domain kept a
+    /// fact's place, else the first part it fails of, else the first
+    /// reason a part did not compute, else that it holds.
+    pub(crate) fn met_of(
+        &mut self,
+        owed: Owed<'m>,
+        locals: &dyn Locals<'m>,
+        w: &mut Evaluator<'m, V>,
+    ) -> Met<'m> {
+        // A place an earlier answer kept is no fact of this goal.
+        let _ = w.vacuous();
+        if let Some(why) = owed.value.body().error() {
+            return Met::NotComputed(ModelNoValue::new(self.model, NoValue::Error(why.clone())));
+        }
+        let parts = self.in_goal(owed.value.body(), locals, w, |session, w| {
+            session.met_parts(owed, w)
+        });
+        if let Some(place) = w.vacuous() {
+            return Met::Vacuous(place);
+        }
+        self.met_from(parts, w)
+    }
+
+    /// A refinement goal's answer from its parts, each with its truth: the
+    /// first part it fails of, else the first reason a part has no truth,
+    /// else that it holds.
+    pub(super) fn met_from(
+        &self,
+        parts: Result<AskedParts<'m, Evaluator<'m, V>>, Why>,
+        w: &Evaluator<'m, V>,
+    ) -> Met<'m> {
+        let model = self.model;
+        let parts = match parts {
+            Ok(parts) => parts,
+            Err(why) => return Met::NotComputed(ModelNoValue::new(model, why.no_value())),
+        };
+        let mut unknown = None;
+        for (part, truth) in parts {
+            match self.truth_read(truth, w) {
+                Ok(true) => {}
+                Ok(false) => {
+                    return Self::shown(part).map_or_else(
+                        |why| Met::NotComputed(ModelNoValue::new(model, why)),
+                        |part| Met::Fails(ModelPartial::new(model, part)),
+                    );
+                }
+                Err(why) => {
+                    unknown.get_or_insert(why);
+                }
+            }
+        }
+        unknown.map_or(Met::Holds, |why| {
+            Met::NotComputed(ModelNoValue::new(model, why))
+        })
+    }
+
+    /// The part `part` as a [`Partial`].
+    fn shown(part: Meant<'m, Evaluator<'m, V>>) -> Result<Partial, NoValue> {
+        match part.held {
+            Repr::Known(value) => value.shown(),
+            Repr::Value(_) | Repr::Made(..) | Repr::Listed(..) | Repr::Truth(_) => {
+                Err(NoValue::Fault(CheckerFault::UnexpectedForm))
+            }
+        }
+    }
+
+    /// Whether the refinement `refine` holds of the known `value`.
+    ///
+    /// # Errors
+    /// Why it has no truth.
+    pub(crate) fn refines(
+        &mut self,
+        refine: RefineId,
+        value: EvalValue,
+        w: &mut Evaluator<'m, V>,
+    ) -> Result<bool, NoValue> {
+        let model = self.model;
+        let condition = match model.bodies().open(refine) {
+            Ok(Some(condition)) => condition,
+            Ok(None) => {
+                let stated_by = model.signed().shapes().refine_owner(refine);
+                return Err(NoValue::Model(stated_by));
+            }
+            Err(why) => return Err(Why::Error(why.clone()).no_value()),
+        };
+        let ty = condition
+            .itself()
+            .map_or_else(|| condition.root().ty(), fair_terms::LocalRef::ty);
+        let known = Meant::known(Interim::from(value), ty);
+        let truth_ty = condition.root().ty();
+        let holds = self.refinement(refine, known, w);
+        let read = Self::truth_of(Self::truthful(holds, truth_ty, w));
+        self.clear_goal();
+        read
+    }
+
+    /// Each value declared of the record `of`, as far as it computes.
+    pub(crate) fn declared_values(
+        &mut self,
+        of: RecordId,
+        w: &mut Evaluator<'m, V>,
+    ) -> Vec<(Sym, Result<Partial, NoValue>)> {
+        let declared = self.declared_of(of, w);
+        self.clear_goal();
+        declared
+            .iter()
+            .map(|(sym, value)| {
+                let shown = (value.clone().map_err(Why::no_value)).and_then(Interim::shown);
+                (*sym, shown)
+            })
+            .collect()
+    }
+
+    /// The attribute of the type `record` written at `site` alone.
+    ///
+    /// # Errors
+    /// Why it has no value.
+    pub(crate) fn attribute_written(
+        &mut self,
+        site: AttrSite,
+        record: RecordId,
+        w: &mut Evaluator<'m, V>,
+    ) -> Evaluated {
+        let attribute = self.attribute(&[site], record, w);
+        let written = Self::whole_of(attribute);
+        self.clear_goal();
+        written
+    }
+
+    /// The value of a call at `at` of `of` with `args`.
+    ///
+    /// # Errors
+    /// Why it has no value.
+    pub(crate) fn call_value(
+        &mut self,
+        of: fair_names::symbols::Callable,
+        args: &[EvalValue],
+        at: NodeRef,
+        w: &mut Evaluator<'m, V>,
+    ) -> Evaluated {
+        let known: Vec<Interim> = args.iter().cloned().map(Interim::from).collect();
+        let called = self.call_known(of, &known, at, w);
+        let applied = Self::whole_of(called);
+        self.clear_goal();
+        applied
+    }
+}

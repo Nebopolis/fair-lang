@@ -1,0 +1,13 @@
+# fair
+use std.observed { observed, outside }
+enum state = idle | busy
+enum event = go | crash via observed
+record task { state: state }
+component server
+  var t: task
+  machine m over task.state on event initial idle
+    idle on go → busy
+    busy on go → stay
+component client
+  via outside
+flow client → server { go }

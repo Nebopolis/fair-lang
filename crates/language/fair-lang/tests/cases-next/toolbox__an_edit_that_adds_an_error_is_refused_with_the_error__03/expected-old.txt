@@ -1,0 +1,14 @@
+error[names.twice] a/vocab.fair:7 door: `door` is declared twice in its folder, first at a/vocab.fair:6
+error[names.unresolved] a/life.fair:18 door_life: `a.door.state` names nothing in scope
+error[names.unresolved] a/life.fair:5 r_result_when_shut: `state` names nothing in scope
+error[names.unresolved] a/life.fair:3 has_result: `result` names nothing in scope
+error[types.mismatch] a/life.fair:25 r_kept: `restart` is an a.ev, where bool is asked
+error[names.unresolved] a/life.fair:25 r_kept: `tries` names nothing in scope
+error[names.unresolved] a/life.fair:25 r_kept: `tries` names nothing in scope
+error[names.unresolved] a/life.fair:4 reason_cleared: `hold` names nothing in scope
+error[names.unresolved] a/life.fair:6 clear_result: `result` names nothing in scope
+error[types.writes] a/life.fair:6 clear_result: `clear_result` writes `result`, which no step changes: an effect writes a field of its machine's instance, a var, or a path under a parameter
+error[names.unresolved] a/life.fair:7 clear_result: `result` names nothing in scope
+error[names.unresolved] a/life.fair:8 end_with_result: `result` names nothing in scope
+error[types.writes] a/life.fair:8 end_with_result: `end_with_result` writes `result`, which no step changes: an effect writes a field of its machine's instance, a var, or a path under a parameter
+error[names.unresolved] a/life.fair:9 end_with_result: `result` names nothing in scope

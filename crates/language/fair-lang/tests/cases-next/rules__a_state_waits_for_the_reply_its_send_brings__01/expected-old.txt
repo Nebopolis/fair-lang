@@ -1,0 +1,27 @@
+error[steps.breaks] a/x.fair:33: a run of a.client.cm the rule's occasion starts may not reach its target in time: the waits along a run from a.cst.asking may add to more than the bound
+error[names.no_row] a/x.fair:4: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:8: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:9: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:10: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:11: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:12: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:13: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:14: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:15: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:18: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:19: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:25: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:34: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:42: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:44: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:45: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:46: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:47: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:48: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:49: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:50: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:51: the node has no row in the ids table, so fmt mints it one
+note[flows.unserved] a/x.fair:51 disk: nothing serves Disk.Fetch

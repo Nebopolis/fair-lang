@@ -1,0 +1,8 @@
+error[steps.breaks] a/x.fair:5 the definition of `Get` that `bag` provides breaks it for `this = bag { n = 0 }, answer = 1`, where it gives `1`
+warning[steps.undecided] a/x.fair:4 not decided: a declaration it reads that has no body
+warning[steps.undecided] a/x.fair:5 not decided: a declaration it reads that has no body
+error[names.no_row] a/x.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:11 the node has no row in the ids table, so fmt mints it one

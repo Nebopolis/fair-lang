@@ -1,0 +1,9 @@
+error[types.refinement] a/x.fair:4 bad: `"xyz"` breaks its type's refinement `matches(self, "[0-9a-f]{40}|[0-9a-f]{64}")`
+error[types.refinement] a/x.fair:6 late: `"2026-11-08 09:30"` breaks its type's refinement `matches(self, "[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})")`
+warning[steps.undecided] a/x.fair:11 r_hex: undecided: no value the check lists for `o` meets its refinement
+error[names.no_row] a/x.fair:4 bad: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 id: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 late: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 at: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 short: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 hex: has no row in meta/ids.tsv; fmt mints one

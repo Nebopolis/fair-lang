@@ -1,0 +1,7 @@
+error[names.no_row] a/x.fair:2 req: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 Work: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 server: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 calls: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,15 @@
+# fair
+enum state = idle | busy
+enum event = go
+record task { state: state, x: bool, y: bool }
+machine m over task.state on event initial idle
+  idle on go → busy do pick
+  busy on go → idle
+effect up writes x
+  rule r_up must then x'
+effect down writes x, y
+  rule r_down must then ¬ x' ∧ y'
+effect pick writes x, y
+  rule r_pick must then up ∨ down
+rule r_either for m must when state = idle then x' ∨ y'
+rule r_x for m must when state = idle then x'

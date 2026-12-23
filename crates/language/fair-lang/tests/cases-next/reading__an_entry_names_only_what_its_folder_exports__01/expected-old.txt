@@ -1,0 +1,6 @@
+error[names.private] a/pub.fair:4 f: the entry `f` names `root`, which its folder's pub.fair does not list
+error[names.private] a/pub.fair:3 r: the entry `r` names `secret`, which its folder's pub.fair does not list
+error[names.no_row] a/x.fair:3 secret: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 r: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 root: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 f: has no row in meta/ids.tsv; fmt mints one

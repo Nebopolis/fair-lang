@@ -1,0 +1,532 @@
+//! What a rule over a binder of known members decides, as the members
+//! grow and as its bodies settle it or fail to compute.
+
+use super::Design;
+use crate::codes::{ShapesCode, StepsCode};
+use fair_base::{DeclaredCode, Plainly};
+
+/// Each finding on the design of `text`, with the node on the line it
+/// starts at.
+fn found(text: &str) -> Vec<(&'static DeclaredCode, String)> {
+    let source = format!("# fair\n{text}");
+    let design = Design::load(text);
+    let checked = design.checked();
+    let found = checked.findings().map(|shown| {
+        let start = usize::try_from(shown.span().start()).expect("a small file");
+        let line = source[..start].rfind('\n').map_or(0, |end| end + 1);
+        let node = source[line..].split(' ').nth(1).expect("a named node");
+        (shown.code(), node.to_owned())
+    });
+    found.collect()
+}
+
+/// That each of `rules` breaks.
+fn breaking(rules: &[&str]) -> Vec<(&'static DeclaredCode, String)> {
+    let breaks = StepsCode::Breaks.declared();
+    rules
+        .iter()
+        .map(|rule| (breaks, (*rule).to_owned()))
+        .collect()
+}
+
+#[test]
+fn two_variables_of_one_binder_decide_as_one_binder_nested_in_another() {
+    // Two variables over 150 members read 22,500 tuples.
+    let ints: Vec<String> = (1..=150).map(|n| n.to_string()).collect();
+    let text = format!(
+        "const s: set[int] = {{ {} }}\n\
+        rule r_pairs must then ∀ a, b ∈ s · a + b > 1\n\
+        rule r_nested must then ∀ a ∈ s · ∀ b ∈ s · a + b > 1\n\
+        rule r_pairs_break must then ∀ a, b ∈ s · a + b > 2\n\
+        rule r_nested_break must then ∀ a ∈ s · ∀ b ∈ s · a + b > 2\n",
+        ints.join(", "),
+    );
+    assert_eq!(found(&text), breaking(&["r_pairs_break", "r_nested_break"]));
+}
+
+#[test]
+fn a_binder_past_a_goals_work_breaks_on_its_first_false_body_and_else_is_undecided() {
+    // Four variables over 32 members read 1,048,576 tuples, past a goal's work.
+    let ints: Vec<String> = (1..=32).map(|n| n.to_string()).collect();
+    let text = format!(
+        "const s: set[int] = {{ {} }}\n\
+        rule r_first must then ∀ a, b, c, d ∈ s · a + b + c + d > 4\n\
+        rule r_spent must then ∀ a, b, c, d ∈ s · a + b + c + d > 3\n",
+        ints.join(", "),
+    );
+    let mut expected = breaking(&["r_first"]);
+    expected.push((StepsCode::Undecided.declared(), "r_spent".to_owned()));
+    assert_eq!(found(&text), expected);
+}
+
+#[test]
+fn a_false_body_settles_every_member_where_another_does_not_compute() {
+    let text = "const ahead: list[int] = [1, 3]\nconst behind: list[int] = [3, 1]\n\
+        rule r_ahead must then ∀ x ∈ ahead · 6 / (x - 3) > 0\n\
+        rule r_behind must then ∀ x ∈ behind · 6 / (x - 3) > 0\n";
+    assert_eq!(found(text), breaking(&["r_ahead", "r_behind"]));
+}
+
+#[test]
+fn a_false_body_settles_every_member_whatever_the_order_of_its_members() {
+    // The binder over `0..100` is past the ints a binder reads member by member.
+    let text = "const ahead: list[int] = [3, 9]\nconst behind: list[int] = [9, 3]\n\
+        rule r_ahead must then ∀ x ∈ ahead · x > 5 ∧ (∀ i ∈ 0..100 · i ≥ 0)\n\
+        rule r_behind must then ∀ x ∈ behind · x > 5 ∧ (∀ i ∈ 0..100 · i ≥ 0)\n";
+    assert_eq!(found(text), breaking(&["r_ahead", "r_behind"]));
+}
+
+#[test]
+fn a_goal_is_charged_the_bodies_a_call_reads_whichever_goal_computed_it_first() {
+    // Each call of `all_over` reads 490,000 bodies: two fit a goal's work and three do not.
+    let ints: Vec<String> = (1..=700).map(|n| n.to_string()).collect();
+    let head = format!(
+        "const s: set[int] = {{ {} }}\nfn all_over(k: int) → bool = ∀ a, b ∈ s · a + b > k\n",
+        ints.join(", "),
+    );
+    // Warmed first, the last call `r_spent` makes, past its work, is one `r_warm` computed.
+    let warm = "rule r_warm must then all_over(-1) ∧ all_over(1)\n";
+    let spent = "rule r_spent must then all_over(0) ∧ all_over(1) ∧ all_over(-1)\n";
+    let expected = vec![(StepsCode::Undecided.declared(), "r_spent".to_owned())];
+    let without_literal = |src: &str| -> Vec<_> {
+        found(src)
+            .into_iter()
+            .filter(|(code, _)| *code != ShapesCode::LiteralRule.declared())
+            .collect()
+    };
+    assert_eq!(without_literal(&format!("{head}{warm}{spent}")), expected);
+    assert_eq!(without_literal(&format!("{head}{spent}{warm}")), expected);
+}
+
+#[test]
+fn a_const_that_reads_itself_through_a_const_or_a_call_is_undecided() {
+    let undecided = vec![(StepsCode::Undecided.declared(), "r".to_owned())];
+    let consts = "const a: int = b + 1\nconst b: int = a + 1\nrule r must then a > 0\n";
+    assert_eq!(found(consts), undecided);
+    let call = "fn f(k: int) → int = c + k\nconst c: int = f(1)\nrule r must then c > 0\n";
+    assert_eq!(found(call), undecided);
+}
+
+#[test]
+fn a_const_read_by_calls_at_three_arguments_is_charged_once() {
+    let ints: Vec<String> = (1..=600).map(|n| n.to_string()).collect();
+    let text = format!(
+        "const s: set[int] = {{ {} }}\nconst all_pos: bool = ∀ a, b ∈ s · a + b > 0\n\
+        fn ok(k: int) → bool = all_pos ∧ k > 0\n\
+        rule r must then ok(1) ∧ ok(2) ∧ ok(3)\n",
+        ints.join(", "),
+    );
+    let filtered: Vec<_> = found(&text)
+        .into_iter()
+        .filter(|(code, _)| *code != ShapesCode::LiteralRule.declared())
+        .collect();
+    assert_eq!(filtered, Vec::new());
+}
+
+/// The record `p { k, v }` and the const `name` of a `p` with `k = n` and
+/// `v = n + 1` for each n from 1 to `most`.
+fn pairs(name: &str, most: usize) -> String {
+    let each: Vec<String> = (1..=most)
+        .map(|n| format!("p {{ k = {n}, v = {} }}", n + 1))
+        .collect();
+    format!("const {name}: set[p] = {{ {} }}\n", each.join(", "))
+}
+
+#[test]
+fn an_equality_conjunct_decides_as_a_scan_of_every_member_does() {
+    // `¬(x.k ≠ 3)` is no equality, so it reads every member.
+    let text = format!(
+        "record p {{ k: int, v: int }}\n{}\
+        rule r_some must then ∃ x ∈ ps · x.k = 3 ∧ x.v = 4\n\
+        rule r_some_scan must then ∃ x ∈ ps · ¬(x.k ≠ 3) ∧ x.v = 4\n\
+        rule r_none must then ∃ x ∈ ps · 3 = x.k ∧ x.v = 5\n\
+        rule r_none_scan must then ∃ x ∈ ps · ¬(x.k ≠ 3) ∧ x.v = 5\n\
+        rule r_count must then (count x ∈ ps · x.k = 2) = 1\n\
+        rule r_where must then ∀ x ∈ ps where x.k = 4 · x.v = 6\n\
+        rule r_where_scan must then ∀ x ∈ ps where ¬(x.k ≠ 4) · x.v = 6\n",
+        pairs("ps", 5),
+    );
+    assert_eq!(
+        found(&text),
+        breaking(&["r_none", "r_none_scan", "r_where", "r_where_scan"])
+    );
+}
+
+#[test]
+fn a_join_of_two_variables_decides_as_a_scan_of_every_tuple_does() {
+    // Over 1,100 members a scan reads 1,210,000 tuples, past a goal's work.
+    let text = format!(
+        "record p {{ k: int, v: int }}\n{}{}\
+        rule r_few must then ∃ a, b ∈ few · a.v = b.k ∧ b.v = 4\n\
+        rule r_few_scan must then ∃ a, b ∈ few · ¬(a.v ≠ b.k) ∧ b.v = 4\n\
+        rule r_few_none must then ∃ a, b ∈ few · b.k = a.v ∧ a.v = 9\n\
+        rule r_few_none_scan must then ∃ a, b ∈ few · ¬(b.k ≠ a.v) ∧ a.v = 9\n\
+        rule r_many must then ∃ a, b ∈ many · a.v = b.k ∧ b.v = 1101\n\
+        rule r_many_none must then ∃ a, b ∈ many · a.v = b.k ∧ b.v = 0\n\
+        rule r_nested_none must then ∃ a ∈ many · (∃ b ∈ many · b.k = a.v ∧ b.v = 0)\n",
+        pairs("few", 5),
+        pairs("many", 1100),
+    );
+    let expected = breaking(&[
+        "r_few_none",
+        "r_few_none_scan",
+        "r_many_none",
+        "r_nested_none",
+    ]);
+    assert_eq!(found(&text), expected);
+}
+
+#[test]
+fn a_conjunct_whose_other_side_reads_the_variable_reads_every_member() {
+    let text = format!(
+        "record p {{ k: int, v: int }}\n{}{}\
+        rule r_self must then ∃ x ∈ few · x.k = x.v - 1\n\
+        rule r_self_none must then ∃ x ∈ few · x.k = x.v\n\
+        rule r_spent must then ∃ a, b ∈ many · a.v = b.k + 0 ∧ b.v < 0\n\
+        enum shade = lit {{ n: int }} | dark\nrecord q {{ s: shade, k: int }}\n\
+        const qs: set[q] = {{ q {{ s = shade.lit {{ n = 2 }}, k = 2 }}, q {{ s = shade.dark, k = 3 }} }}\n\
+        rule r_bound must then ∃ x ∈ qs · x.s is lit {{ @n }} ∧ x.k = n\n\
+        rule r_bound_none must then ∃ x ∈ qs · x.s is lit {{ @n }} ∧ x.k = n + 1\n",
+        pairs("few", 5),
+        pairs("many", 1100),
+    );
+    let mut expected = breaking(&["r_self_none", "r_bound_none"]);
+    expected.push((StepsCode::Undecided.declared(), "r_spent".to_owned()));
+    assert_eq!(found(&text), expected);
+}
+
+/// The sets `s` of the ints 1 to 10 and `m` of the ints 1 to 245, and the
+/// rules of `rules`, where `heavy` reads 60,025 bodies of `a`: read once for
+/// each `a`, ten of them fit a goal's work, and twenty do not.
+fn heavy(rules: &str) -> String {
+    let ints = |most: usize| {
+        (1..=most)
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let heavy = "(∀ c, d ∈ m · c + d + a > 0)";
+    format!(
+        "const s: set[int] = {{ {} }}\nconst m: set[int] = {{ {} }}\n{}",
+        ints(10),
+        ints(245),
+        rules.replace("heavy", heavy),
+    )
+}
+
+#[test]
+fn a_filter_of_the_first_variable_is_read_once_for_each_of_its_members() {
+    let text = heavy(
+        "rule r_holds must then ∀ a, b ∈ s where heavy · a + b > 0\n\
+        rule r_last must then ∀ a, b ∈ s where heavy · a + b < 20\n\
+        rule r_after must then ∀ a, b ∈ s where b > 10 ∧ heavy ∧ heavy · a + b < 0\n",
+    );
+    assert_eq!(found(&text), breaking(&["r_last"]));
+}
+
+#[test]
+fn the_premise_of_an_implication_narrows_every_tuple() {
+    let text = format!(
+        "{}record p {{ k: int, v: int }}\n{}\
+        rule r_premise_last must then ∀ a, b ∈ many · a.k > 1099 ⇒ b.v < 1101\n\
+        rule r_picked_last must then ∀ a, b ∈ many · a.k = 1100 ⇒ b.v < 1101\n",
+        heavy(
+            "rule r_holds must then ∀ a, b ∈ s · heavy ⇒ a + b > 0\n\
+            rule r_last must then ∀ a, b ∈ s · heavy ⇒ a + b < 20\n",
+        ),
+        pairs("many", 1100),
+    );
+    assert_eq!(
+        found(&text),
+        breaking(&["r_last", "r_premise_last", "r_picked_last"])
+    );
+}
+
+#[test]
+fn a_conjunct_of_both_variables_is_read_of_every_tuple() {
+    let text = format!(
+        "record p {{ k: int, v: int }}\n{}\
+        rule r_first must then ∀ a, b ∈ many where a.k < 2 ∧ b.k < 2 · a.v > 0\n\
+        rule r_both must then ∀ a, b ∈ many where a.k + b.k < 3 · a.v > 0\n",
+        pairs("many", 1100),
+    );
+    let expected = vec![(StepsCode::Undecided.declared(), "r_both".to_owned())];
+    assert_eq!(found(&text), expected);
+}
+
+#[test]
+fn a_narrowed_binder_decides_as_a_scan_of_every_tuple_does() {
+    // Each `_scan` twin reads `b` in its conjunct, which no walk narrows by.
+    let text = "fn open(x: int) → bool\n\
+        const s: set[int] = { 1, 2, 3, 4 }\n\
+        rule r_open must then ∀ a, b ∈ s where a > 2 ∨ open(a) · a + b > 3\n\
+        rule r_open_scan must then ∀ a, b ∈ s where a > 2 ∨ open(a) ∨ b < 0 · a + b > 3\n\
+        rule r_open_breaks must then ∀ a, b ∈ s where a > 2 ∨ open(a) · a + b > 4\n\
+        rule r_open_breaks_scan must then ∀ a, b ∈ s where a > 2 ∨ open(a) ∨ b < 0 · a + b > 4\n\
+        rule r_open_false must then ∀ a, b ∈ s where (a > 2 ∨ open(a)) ∧ a > 5 · a + b > 9\n\
+        rule r_open_false_scan must then ∀ a, b ∈ s where (a > 2 ∨ open(a) ∨ b < 0) ∧ a > 5 · a + b > 9\n\
+        rule r_fails must then ∀ a, b ∈ s where 6 / (a - 3) > 0 · a + b > 5\n\
+        rule r_fails_scan must then ∀ a, b ∈ s where 6 / (a - 3) > 0 ∨ b < 0 · a + b > 5\n\
+        rule r_some must then ∃ a, b ∈ s · 6 / (a - 3) > 0 ∧ a + b > 8\n\
+        rule r_some_scan must then ∃ a, b ∈ s · (6 / (a - 3) > 0 ∨ b < 0) ∧ a + b > 8\n\
+        rule r_count must then (count a, b ∈ s · a > 3 ∧ b > 1) = 3\n\
+        rule r_count_scan must then (count a, b ∈ s · (a > 3 ∨ b < 0) ∧ b > 1) = 3\n";
+    // `r_open` and its twin read `open`, which has no body, so each is a law that states it.
+    let stated = StepsCode::StatedUndecided.declared();
+    let shown = [
+        StepsCode::Breaks,
+        StepsCode::Undecided,
+        StepsCode::Stated,
+        StepsCode::StatedUndecided,
+    ]
+    .map(StepsCode::declared);
+    let decided: Vec<_> = (found(text).into_iter())
+        .filter(|(code, _)| shown.contains(code))
+        .collect();
+    let mut expected = breaking(&[
+        "r_open_breaks",
+        "r_open_breaks_scan",
+        "r_fails",
+        "r_fails_scan",
+        "r_some",
+        "r_some_scan",
+    ]);
+    expected.extend(["r_open", "r_open_scan"].map(|rule| (stated, rule.to_owned())));
+    assert_eq!(decided, expected);
+}
+
+#[test]
+fn sum_binder_evaluates_lists_sets_filters_units_and_proves_symbolic_laws() {
+    let text = "\
+const nums: list[int] = [2, 2, 3]
+const distinct_nums: set[int] = { 2, 2, 3 }
+const empty_nums: list[int] = []
+const spans: list[duration] = [10ms, 20ms]
+rule r_list_keeps_dups must then (sum x ∈ nums · x) = 7
+rule r_set_dedupes must then (sum x ∈ distinct_nums · x) = 5
+rule r_empty_is_zero must then (sum x ∈ empty_nums · x) = 0
+rule r_filtered must then (sum x ∈ [1, 2, 3, 4] where x > 2 · x) = 7
+rule r_range must then (sum x ∈ 1..4 · x) = 10
+rule r_units must then (sum d ∈ spans · d) = 30ms
+rule r_sym_empty must then ∀ xs ∈ list[int] · xs = [] ⇒ (sum x ∈ xs · x) = 0
+rule r_sym_nonneg must then ∀ xs ∈ list[int] · (∀ x ∈ xs · x ≥ 0) ⇒ (sum x ∈ xs · x) ≥ 0
+rule r_sym_member_bound must then ∀ xs ∈ list[int] · (∀ x ∈ xs · x ≥ 0) ⇒ (∀ x ∈ xs · (sum y ∈ xs · y) ≥ x)
+rule r_sym_set_pair must then ∀ a ∈ int · ∀ b ∈ int · a ≠ b ⇒ (sum x ∈ { a, b } · x) = a + b
+rule r_sym_set_same must then ∀ a ∈ int · (sum x ∈ { a, a } · x) = a
+";
+    assert_eq!(found(text), vec![]);
+
+    let bad_time = "\
+const ts: list[time] = []
+rule r_time must then (sum t ∈ ts · t) = 0ms
+";
+    let codes: Vec<_> = found(bad_time).into_iter().map(|(c, _)| c).collect();
+    assert!(
+        codes.contains(&fair_types::codes::TypesCode::Unit.declared()),
+        "expected types.unit when summing time, got: {codes:?}"
+    );
+}
+
+#[test]
+fn filtered_list_each_proves_length_bounds_empty_and_all_pass_length() {
+    let text = "\
+fn keep_pos(xs: list[int]) → list[int] = each x ∈ xs where x > 0 · x
+  rule r_bounded must then length(result) ≤ length(xs)
+  rule r_all_positive must then ∀ y ∈ result · y > 0
+  rule r_none_pass must when (∀ x ∈ xs · x ≤ 0) then length(result) = 0
+  rule r_all_pass_len must when (∀ x ∈ xs · x > 0) then length(result) = length(xs)
+const sample: list[int] = [-2, 3, 0, 5]
+rule r_known must then keep_pos(sample) = [3, 5]
+";
+    let design = Design::load(text);
+    let findings: Vec<_> = design
+        .checked()
+        .findings()
+        .map(|f| format!("line {:?} {}: {:?}", f.span(), f.code(), f.message()))
+        .collect();
+    assert_eq!(findings, Vec::<String>::new());
+}
+
+#[test]
+fn a_filtered_list_equal_to_its_source_where_all_pass_is_never_broken() {
+    // The verdict follows the order of the search for instances of
+    // laws, so the rule proves or meets a limit as std's laws change.
+    let text = "\
+fn keep_pos(xs: list[int]) → list[int] = each x ∈ xs where x > 0 · x
+  rule r_all_pass_eq must when (∀ x ∈ xs · x > 0) then result = xs
+";
+    let design = Design::load(text);
+    let findings: Vec<_> = design
+        .checked()
+        .findings()
+        .map(|f| (f.code(), Plainly(&f.message()).to_string()))
+        .collect();
+    let undecided = StepsCode::Undecided.declared();
+    assert!(
+        findings.iter().all(|(code, _)| *code == undecided),
+        "{findings:?}"
+    );
+}
+
+#[test]
+fn flatten_and_collection_theories_prove_order_membership_and_congruent_sum() {
+    let text = "\
+use std.sets { set_of }
+
+record Item { key: text, size: int }
+enum Below = leaf | parts { children: list[Part] }
+record Part { key: text, size: int, below: Below }
+
+fn leaves(p: Part) → list[text] = (
+  match p.below
+  | Below.leaf → [p.key]
+  | Below.parts { children = @cs } → flatten(each c ∈ cs · leaves(c))
+)
+  rule r_leaf_key must when p.below is leaf then result = [p.key]
+
+fn resize(p: Part, k: int) → Part = (
+  match p.below
+  | Below.leaf → Part { key = p.key, size = k, below = Below.leaf }
+  | Below.parts { children = @cs } → Part { key = p.key, size = p.size, below = Below.parts { children = each c ∈ cs · resize(c, k) } }
+)
+  rule r_resize_leaf_leaves must when p.below is leaf then leaves(result) = leaves(p)
+  rule r_resize_preserves_leaves must then leaves(result) = leaves(p)
+
+fn keep_pos(xs: list[int]) → list[int] = each x ∈ xs where x > 0 · x
+  rule r_filtered_len must then length(result) ≤ length(xs)
+  rule r_filtered_pos must then ∀ y ∈ result · y > 0
+
+fn keep_pos_pair(xs: list[int], i: int, j: int) → list[int] = each x ∈ xs where x > 0 · x
+  rule r_filtered_mono must when (0 ≤ i ∧ i < j ∧ j < length(result) ∧ (∀ a ∈ 0 .. length(xs) - 1 · nth(xs, a) = a)) then (match nth(result, i) | none → false | @vi → (match nth(result, j) | none → false | @vj → vi < vj))
+  rule r_filtered_distinct must when (0 ≤ i ∧ i < j ∧ j < length(result) ∧ (∀ a ∈ 0 .. length(xs) - 1 · ∀ b ∈ 0 .. length(xs) - 1 · a < b ⇒ nth(xs, a) ≠ nth(xs, b))) then nth(result, i) ≠ nth(result, j)
+
+fn sum_congruent(xs: list[Item]) → int = sum x ∈ xs · x.size
+  rule r_sum_congruent must when (∀ x ∈ xs · x.size = 1) then result = (sum x ∈ xs · 1)
+
+rule r_flatten_eval must then flatten([[1, 2], [], [3]]) = [1, 2, 3] ∧ flatten[int]([]) = []
+rule r_flatten_empty must then ∀ ll ∈ list[list[int]] · length(ll) = 0 ⇒ flatten(ll) = []
+rule r_flatten_single must then ∀ a ∈ list[int] · flatten([a]) = a
+rule r_flatten_join must then ∀ a, b ∈ list[list[int]] · flatten(a ++ b) = flatten(a) ++ flatten(b)
+rule r_flatten_member must then ∀ ll ∈ list[list[int]] · ∀ x ∈ int · (x ∈ flatten(ll)) ⇔ (∃ l ∈ ll · x ∈ l)
+rule r_join_members must then ∀ a, b ∈ list[int] · set_of(a ++ b) = set_of(a) ∪ set_of(b)
+rule r_sum_join must then ∀ a, b ∈ list[int] · (sum x ∈ a ++ b · x) = (sum x ∈ a · x) + (sum x ∈ b · x)
+";
+    let design = Design::load(text);
+    let findings: Vec<_> = design
+        .checked()
+        .findings()
+        .map(|f| format!("line {:?} {}: {:?}", f.span(), f.code(), f.message()))
+        .collect();
+    assert_eq!(findings, Vec::<String>::new());
+}
+
+#[test]
+fn recursive_record_invariant_verifies_valid_constructors_and_rejects_broken_ones() {
+    let base = "\
+enum Below = leaf | parts { children: list[Part] }
+
+fn size_of(p: Part) → int = (
+  match p.below
+  | Below.leaf → p.size
+  | Below.parts { children = @cs } → (sum c ∈ cs · size_of(c))
+)
+
+record Part {
+  key: text,
+  size: int,
+  below: Below
+} where size = size_of(self)
+";
+    let valid = format!(
+        "{base}\n\
+fn rebuild(p: Part, n: int) → Part = (
+  match p.below
+  | Below.leaf → Part {{ key = p.key, size = n, below = Below.leaf }}
+  | Below.parts {{ children = @cs }} → Part {{
+      key = p.key,
+      size = (sum c ∈ cs · c.size),
+      below = Below.parts {{ children = cs }}
+    }}
+)
+
+fn make_pair(a: Part, b: Part) → Part = Part {{
+  key = \"root\",
+  size = a.size + b.size,
+  below = Below.parts {{ children = [a, b] }}
+}}
+
+fn rebuild_parts(k: text, cs: list[Part]) → Part = Part {{
+  key = k,
+  size = (sum c ∈ cs · c.size),
+  below = Below.parts {{ children = cs }}
+}}
+
+fn scale_all(p: Part, n: int) → Part = (
+  match p.below
+  | Below.leaf → Part {{ key = p.key, size = n, below = Below.leaf }}
+  | Below.parts {{ children = @cs }} → rebuild_parts(p.key, each c ∈ cs · scale_all(c, n))
+)
+"
+    );
+    let design = Design::load(&valid);
+    let findings: Vec<_> = design
+        .checked()
+        .findings()
+        .map(|f| format!("line {:?} {}: {:?}", f.span(), f.code(), f.message()))
+        .collect();
+    assert_eq!(
+        findings,
+        Vec::<String>::new(),
+        "valid recursive Part constructors should satisfy `where size = size_of(self)`"
+    );
+
+    let invalid = format!(
+        "{base}\n\
+fn broken_rebuild(p: Part) → Part = (
+  match p.below
+  | Below.leaf → Part {{ key = p.key, size = p.size, below = Below.leaf }}
+  | Below.parts {{ children = @cs }} → Part {{
+      key = p.key,
+      size = (sum c ∈ cs · c.size) + 1,
+      below = Below.parts {{ children = cs }}
+    }}
+)
+"
+    );
+    let bad_design = Design::load(&invalid);
+    let bad_msgs: Vec<_> = bad_design
+        .checked()
+        .findings()
+        .map(|f| format!("{}: {:?}", f.code(), f.message()))
+        .collect();
+    let bad_codes: Vec<_> = bad_design.checked().findings().map(|f| f.code()).collect();
+    assert!(
+        bad_codes
+            .iter()
+            .any(|c| *c == fair_types::codes::TypesCode::Refinement.declared()),
+        "broken recursive constructor must fail types.refinement, got {bad_msgs:?}"
+    );
+}
+
+#[test]
+fn param_refinement_holds_when_first_read_inside_a_binder() {
+    let text = "\
+record Row { k: int, v: int }
+fn uniq(rows: set[Row]) → bool = ∀ a, b ∈ rows · a.k = b.k ⇒ a = b
+record Table { entries: set[Row] } where uniq(entries)
+record Edit { added: set[Row], removed: set[Row], stamped: set[Row] } where uniq(added ∪ stamped) ∧ uniq(removed)
+fn row_keys(rows: set[Row]) → set[int] = each row ∈ rows · row.k
+fn diff(prior: Table, after: Table) → Edit = Edit {
+  added = each row ∈ after.entries where ¬ (∃ old ∈ prior.entries · old.k = row.k) · row,
+  removed = each old ∈ prior.entries where old.k ∉ row_keys(after.entries) · old,
+  stamped = each row ∈ after.entries where (∃ old ∈ prior.entries · old.k = row.k ∧ old.v ≠ row.v) · row
+}
+";
+    let design = Design::load(text);
+    let findings: Vec<_> = design
+        .checked()
+        .findings()
+        .map(|f| format!("{}: {:?}", f.code(), f.message()))
+        .collect();
+    assert_eq!(findings, Vec::<String>::new());
+}

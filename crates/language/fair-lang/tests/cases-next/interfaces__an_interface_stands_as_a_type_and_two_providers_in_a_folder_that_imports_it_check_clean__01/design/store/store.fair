@@ -1,0 +1,15 @@
+# fair
+use base { Sized, fits, front }
+record shelf { items: list[text] }
+  provides Sized
+    op Size = length(items)
+    op Grows = length(items) + input
+enum slot = empty | full { n: (int where self ≥ 0) }
+  provides Sized
+    op Size = match this | empty → 0 | full { @n } → n
+    op Grows = this.Size() + input
+record room { s: Sized, all: list[Sized], by: map[text, Sized], spare: Sized? }
+fn shelf_fits(s: shelf) = fits(s, 3)
+fn slot_fits = fits(full { n = 2 }, 3)
+fn biggest → int = front([shelf { items = [] }, empty])
+fn sized → list[Sized] = [shelf { items = ["a"] }, full { n = 1 }]

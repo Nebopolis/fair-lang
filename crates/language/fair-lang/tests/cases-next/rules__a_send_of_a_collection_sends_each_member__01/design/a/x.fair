@@ -1,0 +1,23 @@
+# fair
+use std.observed { outside }
+enum st = idle | busy
+enum ev = go
+record item { n: int }
+record att { state: st }
+component c
+  var cur: att
+  var items: list[item]
+  effect add writes items
+    rule r_add must then items' = items ++ [_ { n = 1 }]
+    rule r_told must then send(items')
+  machine m over cur.state on ev initial idle
+    idle on go → busy do add
+    busy on go → idle do add
+  rule r_copy must then ◇ (sink.items = items)
+component sink
+  var items: list[item]
+component client
+  via outside
+flow client → c { go }
+flow c → sink { item }
+  via latest

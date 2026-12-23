@@ -1,0 +1,18 @@
+# fair
+enum state = idle | ready
+enum event = load { full: bool } | stop | save { full: bool }
+record bin { state: state }
+machine m over bin.state on event initial idle
+  idle on load { full = true } → ready
+  idle on load { full = false } → stay
+  idle on stop → stay
+  ready on load → stay
+  ready on stop → idle
+  idle on save → stay
+  ready on save → idle
+rule r_bound_or_stop for m must when load { @full } ∨ stop then full
+rule r_unread_full for m must when load { full = ¬ false } then state' = ready
+rule r_unread_bound for m must when load { @full, other = ¬ false } then state' = ready
+rule r_failed_bound for m must when load { @full, size = 1 } then full
+rule r_named_twice for m must when load { full = true } ∧ load then state' = ready
+rule r_bound_either for m must when load { @full } ∨ save { @full } then full

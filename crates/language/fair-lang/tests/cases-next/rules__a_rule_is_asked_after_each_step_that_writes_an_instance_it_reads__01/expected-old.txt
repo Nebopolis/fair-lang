@@ -1,0 +1,29 @@
+error[steps.breaks] a/x.fair:11 r_top: `idle on go → run` at line 7 breaks it: state′ = run
+error[steps.breaks] a/x.fair:12 r_open: `idle on go → run` at line 7 breaks it: state′ = run
+error[steps.breaks] a/x.fair:11 r_top: `planning: planned on reset → asking` at line 18 breaks it: m.state′ = run
+error[steps.breaks] a/x.fair:12 r_open: `gate: open on close → shut` at line 22 breaks it: m.state′ = run
+error[steps.breaks] a/x.fair:12 r_open: `clearer: idle on clear → cleared` at line 25 breaks it: m.state′ = run
+warning[machines.dead_end] a/x.fair:6 m: `run` is no terminal state, and no transition leaves it
+warning[machines.dead_end] b/x.fair:21 gate: `shut` is no terminal state, and no transition leaves it
+warning[machines.dead_end] b/x.fair:24 clearer: `cleared` is no terminal state, and no transition leaves it
+warning[steps.undecided] c/x.fair:3 r_cap: undecided: after `planning: asking on done → planned` at line 17 and 5 more steps, it rests on what the check cannot read: (c.cap(b.planner.planning.n) < 5)′
+error[names.no_row] a/x.fair:2 st: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 ev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 job: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 srv: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 r_top: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 r_open: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:3 pst: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:4 pev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:5 qst: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:6 qev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:7 cst: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:8 cev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:9 plan: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:10 clearing: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:11 planner: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:27: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] c/x.fair:2 cap: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] c/x.fair:3 r_cap: has no row in meta/ids.tsv; fmt mints one

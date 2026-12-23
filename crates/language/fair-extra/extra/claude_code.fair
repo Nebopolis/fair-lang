@@ -1,0 +1,28 @@
+# fair
+use std.observed { outside, fact }
+use std.world { owns }
+const config_dir_env: text = "CLAUDE_CONFIG_DIR"
+const resent_answers: set[int] = { 429, 500, 502, 503, 504 }
+record session { id: text, account: text, cwd: path }
+record transcript { session_id: text, file: path }
+record run_input { account: text, cwd: path, config_dir: path, telemetry: set[text] }
+record status_line_input { session_id: text, cost_usd: ratio, model: text }
+record otlp_batch { session_id: text, events: int }
+interface ClaudeCode
+  op Run(run_input) → int
+  op AuthLogin(text) → int
+interface OtlpLogs
+  op Export(otlp_batch) → int
+interface StatusLineCommand
+  op Redraw(status_line_input) → text
+component claude_code
+  via outside { version = "2.1.114" }
+  via owns { paths = { ".claude.json", "settings.json", "projects/" } }
+fn account_dir(i: run_input) → path
+fn otlp_target(i: run_input) → text?
+rule config_dir_selects_account must by assumption then ∀ i ∈ run_input · account_dir(i) = i.config_dir
+  via fact { of = claude_code, source = "Claude Code CLI documentation and observed behavior" }
+rule telemetry_honors_env must by assumption then (
+  ∀ i ∈ run_input · ∀ t ∈ text · otlp_target(i) = t ⇒ t ∈ i.telemetry
+)
+  via fact { of = claude_code, source = "Claude Code OTLP exporter documentation" }

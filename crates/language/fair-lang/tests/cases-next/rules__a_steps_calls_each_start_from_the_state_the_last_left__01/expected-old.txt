@@ -1,0 +1,18 @@
+error[steps.breaks] a/x.fair:9 m: `idle on go case 1 → done` at line 9 calls `bump` in a state its rules cannot hold from: ⟨5⟩.n = 2
+warning[steps.undecided] a/x.fair:29 r_one: undecided: after `idle on go case 1 → done` at line 9, it rests on what the check cannot read: (store.content(unit))′ = "one"
+error[names.no_row] a/x.fair:3 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 unit: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 bump: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 note: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 copy: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18 mark: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:20 clear: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:22 w1: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:24 w2: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:26 r_unflagged: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:27 r_low: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:28 r_seen: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:29 r_one: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,2 @@
+error[steps.breaks] a/x.fair:6 r_backslash: `trailers_of` breaks it for m = "a\\b\n\nK: v", where it gives [{ key: "K", value: "v" }]
+error[names.no_row] a/x.fair:3 trailers_of: has no row in meta/ids.tsv; fmt mints one

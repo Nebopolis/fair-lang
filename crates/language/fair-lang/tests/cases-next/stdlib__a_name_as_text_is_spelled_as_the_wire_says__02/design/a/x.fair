@@ -1,0 +1,5 @@
+# fair
+use b { holder, shade }
+enum colour = red_one | blue
+fn spell(x: holder) → text = name_of(x.s)
+  rule r_pascal must then x.s = shade.red_one ⇒ result = "RedOne"

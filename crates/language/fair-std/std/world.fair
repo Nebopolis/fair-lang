@@ -1,0 +1,45 @@
+# fair
+enum design_level = world | overview | detail
+  given design_level
+record level {
+  kind: design_level given level_kind
+}
+  given design_level_attr
+  via attr { on = { folder }, reaches = false }
+record below {}
+  given below_attr
+  via attr {
+    on = { `record`, `enum`, `machine`, `interface`, `op`, `fn`, `component`, `rule` },
+    reaches = false
+  }
+record part_of {
+  of: KIND[`component`] given refines_of
+}
+  given component_refines
+  via attr { on = { `component` }, reaches = false }
+record owns {
+  paths: set[text] = {} given owns_paths
+}
+  given world_owns
+  via attr { on = { `component` }, reaches = false }
+record touches {
+  paths: set[text] = {} given writes_paths
+}
+  given world_writes
+  via attr { on = { `component`, `op`, `fn`, `machine`, `rule` }, reaches = false }
+record journey {
+  from: KIND[`op` ∪ variant] given journey_from,
+  to: KIND[`op` ∪ variant ∪ `record`] given journey_to
+}
+  given journey_record
+fn components → set[KIND[`component`]]
+  given components
+fn machines → set[KIND[`machine`]]
+  given machines
+fn refined_by(c: KIND[`component`]) → set[KIND[`component`]]
+  given refined_by
+fn world_facts → set[KIND[`rule`]]
+  given world_facts
+const levels: check_kind = _ {}
+const refinement: check_kind = _ {}
+const journeys: check_kind = _ {}

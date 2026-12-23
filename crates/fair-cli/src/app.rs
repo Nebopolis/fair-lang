@@ -1,0 +1,897 @@
+//! Command execution for `fair`, under the full workspace disallowed-item gate.
+
+#![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::io::{self, Write};
+use std::num::{NonZeroU64, NonZeroUsize};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::Parser as _;
+use fair_base::{FilesWrite as _, FolderPath, RepoDir, Severity, Word as _};
+use fair_lang::{
+    Declarations, Design, Exports, Finding, Kinds, LanguageVersion, Notes, ProverLimits, Query,
+    Std, View,
+};
+use fair_model::{
+    BuiltinChecker, CheckOutcome, LoweredMachine, ModelChecker as _, ProductOutcome, TlcChecker,
+    carry_back_observations, check_design, check_interacting_products, covering_traces,
+    emit_lowered, load_probes_dir, probe_coverage, run_probe, uncovered_reachable,
+    verify_jsonl_trace_file_report, write_jsonl_trace_file,
+};
+use fair_os::{Disk, WorkingTree};
+use serde::Serialize;
+
+use crate::cli::{Cli, Command, OutputFrom};
+
+/// Exit status distinguishing pass, finding failure, and usage/load error.
+enum Outcome {
+    Pass,
+    Fail,
+}
+
+/// Top-level CLI error.
+struct AppError(String);
+
+impl fmt::Display for AppError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<io::Error> for AppError {
+    fn from(err: io::Error) -> Self {
+        Self(err.to_string())
+    }
+}
+
+impl From<fair_lang::Error> for AppError {
+    fn from(err: fair_lang::Error) -> Self {
+        Self(err.to_string())
+    }
+}
+
+impl From<fair_base::Unreadable> for AppError {
+    fn from(err: fair_base::Unreadable) -> Self {
+        Self(err.to_string())
+    }
+}
+
+impl From<fair_base::Unwritten> for AppError {
+    fn from(err: fair_base::Unwritten) -> Self {
+        Self(err.to_string())
+    }
+}
+
+impl From<fair_os::OsError> for AppError {
+    fn from(err: fair_os::OsError) -> Self {
+        Self(err.to_string())
+    }
+}
+
+pub(crate) fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let mut out = io::stdout().lock();
+    let mut err = io::stderr().lock();
+    match run(cli.command, &mut out, &mut err) {
+        Ok(Outcome::Pass) => ExitCode::SUCCESS,
+        Ok(Outcome::Fail) => ExitCode::from(1),
+        Err(why) => {
+            let _ = writeln!(err, "error: {why}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn load_std() -> Result<Std, AppError> {
+    let kinds = Kinds::new(Vec::new()).map_err(|why| AppError(why.to_string()))?;
+    let declarations = Declarations::new(kinds, Vec::new())?;
+    Ok(Std::load(&declarations)?)
+}
+
+fn resolve_dir(path: &Path) -> Result<PathBuf, AppError> {
+    Disk::resolved(path)?
+        .map(|resolved| resolved.to_path_buf())
+        .ok_or_else(|| AppError(format!("design folder `{}` does not exist", path.display())))
+}
+
+/// How `fair` handles `deliver.<kind>` declarations whose kind is not registered.
+#[derive(Clone, Copy)]
+enum DeliverableMode {
+    AllowUnregistered,
+    Strict,
+}
+
+impl DeliverableMode {
+    const fn from_strict(strict: bool) -> Self {
+        if strict {
+            Self::Strict
+        } else {
+            Self::AllowUnregistered
+        }
+    }
+}
+
+fn load_design(
+    dir: &Path,
+    mode: DeliverableMode,
+) -> Result<(Design, WorkingTree, PathBuf), AppError> {
+    let resolved = resolve_dir(dir)?;
+    let std = load_std()?;
+    let top = RepoDir::from(&FolderPath::top());
+    let tree = WorkingTree::mounted(None, top.clone(), resolved.clone());
+    let design = match mode {
+        DeliverableMode::Strict => Design::read_in(&std, &tree, &top)?,
+        DeliverableMode::AllowUnregistered => {
+            Design::read_in_allowing_unregistered(&std, &tree, &top)??
+        }
+    };
+    Ok((design, tree, resolved))
+}
+
+fn prover_limits(work: Option<NonZeroU64>, timeline: Option<NonZeroUsize>) -> ProverLimits {
+    let mut limits = ProverLimits::defaults();
+    if let Some(work) = work {
+        limits = limits.with_work_budget(work);
+    }
+    if let Some(timeline) = timeline {
+        limits = limits.with_timeline_points(timeline);
+    }
+    limits
+}
+
+#[derive(Serialize)]
+struct CheckJson<'a> {
+    ok: bool,
+    errors: usize,
+    warnings: usize,
+    notes: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    unregistered_deliverables: Vec<&'a str>,
+    findings: Vec<FindingJson>,
+}
+
+#[derive(Serialize)]
+struct FindingJson {
+    severity: &'static str,
+    code: String,
+    at: String,
+    message: String,
+}
+
+fn severity_str(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+        Severity::Note => "note",
+        Severity::Expected => "expected",
+        Severity::Gap => "gap",
+    }
+}
+
+fn run(command: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<Outcome, AppError> {
+    match command {
+        Command::Check {
+            dir,
+            scope,
+            json,
+            work_limit,
+            timeline_limit,
+            strict_deliverables,
+        } => run_check(
+            &dir,
+            scope.as_deref(),
+            json,
+            prover_limits(work_limit, timeline_limit),
+            DeliverableMode::from_strict(strict_deliverables),
+            out,
+        ),
+        Command::Fmt { dir, check } => run_fmt(&dir, check, out, err),
+        Command::Verify {
+            dir,
+            emit,
+            traces,
+            witnesses,
+            require_coverage,
+            product,
+            tlc,
+            probes,
+            probes_dir,
+            write_probes,
+            strict_deliverables,
+        } => {
+            let probe_args =
+                (probes || probes_dir.is_some() || write_probes).then_some(ProbeArgs {
+                    dir: probes_dir.as_deref(),
+                    write: write_probes,
+                });
+            run_verify(
+                &dir,
+                &VerifyArgs {
+                    emit: emit.as_deref(),
+                    traces: traces.as_deref(),
+                    witnesses: witnesses.as_deref(),
+                    require_coverage,
+                    product,
+                    tlc,
+                    probes: probe_args,
+                    mode: DeliverableMode::from_strict(strict_deliverables),
+                },
+                out,
+                err,
+            )
+        }
+        Command::Surface { dir } => {
+            let (design, _, _) = load_design(&dir, DeliverableMode::AllowUnregistered)?;
+            write!(out, "{}", design.project_surface())?;
+            Ok(Outcome::Pass)
+        }
+        Command::Obligations { dir } => run_obligations(&dir, out),
+        Command::Audit { dir } => run_audit(&dir, out),
+        Command::View { view, output, dir } => run_view(&dir, &view, &output, out),
+        Command::Reference { topic } => {
+            let std = load_std()?;
+            let part = std.topic(topic.as_ref())?;
+            write!(out, "{}", std.reference(&part))?;
+            Ok(Outcome::Pass)
+        }
+        Command::Costs { dir, region, json } => {
+            let (design, _, _) = load_design(&dir, DeliverableMode::AllowUnregistered)?;
+            let region = region
+                .as_deref()
+                .map(|words| design.region(words))
+                .transpose()?;
+            let costs = design.costs(region.as_ref());
+            if json {
+                fair_form::Printout::of(&fair_form::Json(&costs))?.write_to(out)?;
+                writeln!(out)?;
+            } else {
+                writeln!(out, "{costs}")?;
+            }
+            Ok(Outcome::Pass)
+        }
+        Command::Version => {
+            writeln!(
+                out,
+                "fair {} (language {})",
+                env!("CARGO_PKG_VERSION"),
+                LanguageVersion::CURRENT
+            )?;
+            Ok(Outcome::Pass)
+        }
+        other => run_inspect(other, out, err),
+    }
+}
+
+fn run_inspect(
+    command: Command,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<Outcome, AppError> {
+    match command {
+        Command::Show { node, dir } => run_query(&dir, &Query::Show(node), out, err),
+        Command::Refs { node, dir } => run_query(&dir, &Query::Refs(node), out, err),
+        Command::Interface { folders, view, dir } => {
+            let (design, _, _) = load_design(&dir, DeliverableMode::AllowUnregistered)?;
+            let resolved: Vec<FolderPath> = if folders.is_empty() {
+                vec![FolderPath::top()]
+            } else {
+                folders
+                    .iter()
+                    .map(|words| design.folder(words))
+                    .collect::<Result<_, _>>()?
+            };
+            let shown = if view { Exports::View } else { Exports::Heads };
+            let answer = design.ask(
+                &Query::Interface {
+                    folders: resolved,
+                    shown,
+                },
+                &Notes::default(),
+            )?;
+            print_answer(&answer, out, err)
+        }
+        Command::Grants { component, dir } => run_query(&dir, &Query::Grants(component), out, err),
+        Command::Shape { dir, region, list } => {
+            let (design, _, _) = load_design(&dir, DeliverableMode::AllowUnregistered)?;
+            let region = region
+                .as_deref()
+                .map(|words| design.region(words))
+                .transpose()?;
+            let answer = design.ask(&Query::Shape { region, list }, &Notes::default())?;
+            print_answer(&answer, out, err)
+        }
+        Command::Untyped { dir, list } => run_query(&dir, &Query::Untyped { list }, out, err),
+        Command::Open { dir } => run_query(&dir, &Query::Open, out, err),
+        Command::Explain {
+            rule,
+            dir,
+            work_limit,
+            timeline_limit,
+        } => run_query(
+            &dir,
+            &Query::Explain {
+                rule,
+                limits: prover_limits(work_limit, timeline_limit),
+            },
+            out,
+            err,
+        ),
+        Command::Profile {
+            filter,
+            dir,
+            top,
+            all,
+            undecided,
+            min_ms,
+            work_limit,
+            timeline_limit,
+        } => run_query(
+            &dir,
+            &Query::Profile {
+                filter,
+                top,
+                all,
+                undecided,
+                min_ms,
+                limits: prover_limits(work_limit, timeline_limit),
+            },
+            out,
+            err,
+        ),
+        Command::Render {
+            nodes,
+            annotated,
+            dir,
+        } => run_query(
+            &dir,
+            &Query::Render {
+                nodes,
+                view: if annotated {
+                    View::Annotated
+                } else {
+                    View::Design
+                },
+            },
+            out,
+            err,
+        ),
+        Command::Check { .. }
+        | Command::Fmt { .. }
+        | Command::Verify { .. }
+        | Command::Surface { .. }
+        | Command::Obligations { .. }
+        | Command::Audit { .. }
+        | Command::View { .. }
+        | Command::Reference { .. }
+        | Command::Costs { .. }
+        | Command::Version => unreachable!("handled in run"),
+    }
+}
+
+fn run_query(
+    dir: &Path,
+    query: &Query,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<Outcome, AppError> {
+    let (design, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+    let answer = design.ask(query, &Notes::default())?;
+    print_answer(&answer, out, err)
+}
+
+fn print_answer(
+    answer: &fair_lang::ReadAnswer,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<Outcome, AppError> {
+    let text = answer.to_string();
+    if !text.is_empty() {
+        write!(out, "{text}")?;
+        if !text.ends_with('\n') {
+            writeln!(out)?;
+        }
+    }
+    for why in answer.unfound() {
+        writeln!(err, "{why}")?;
+    }
+    Ok(if answer.unfound().is_empty() {
+        Outcome::Pass
+    } else {
+        Outcome::Fail
+    })
+}
+
+fn run_check(
+    dir: &Path,
+    scope: Option<&str>,
+    json: bool,
+    limits: ProverLimits,
+    mode: DeliverableMode,
+    out: &mut dyn Write,
+) -> Result<Outcome, AppError> {
+    let (design, _, _) = load_design(dir, mode)?;
+    let checked = design.check_with_limits(None, Vec::new(), limits);
+    let scoped_findings: Vec<Finding>;
+    let findings: &[Finding] = match scope {
+        None | Some(".") => checked.findings(),
+        Some(words) => {
+            let path = words
+                .parse::<fair_base::NodePath>()
+                .map_err(|_| AppError(format!("invalid scope path `{words}`")))?;
+            scoped_findings = checked.scope(&path)?.findings;
+            &scoped_findings
+        }
+    };
+
+    let errors = findings
+        .iter()
+        .filter(|f| f.severity() == Severity::Error)
+        .count();
+    let warnings = findings
+        .iter()
+        .filter(|f| f.severity() == Severity::Warning)
+        .count();
+    let notes = findings
+        .iter()
+        .filter(|f| f.severity() == Severity::Note)
+        .count();
+    let ok = errors == 0 && warnings == 0;
+
+    if json {
+        let report = CheckJson {
+            ok,
+            errors,
+            warnings,
+            notes,
+            unregistered_deliverables: design
+                .unregistered_deliverables()
+                .iter()
+                .map(fair_base::Name::as_str)
+                .collect(),
+            findings: findings
+                .iter()
+                .map(|finding| FindingJson {
+                    severity: severity_str(finding.severity()),
+                    code: finding.key().code.to_string(),
+                    at: finding.at().to_string(),
+                    message: fair_base::Plainly(finding.text()).to_string(),
+                })
+                .collect(),
+        };
+        fair_form::Printout::of(&fair_form::Json(&report))?.write_to(out)?;
+        writeln!(out)?;
+    } else {
+        for finding in findings {
+            writeln!(out, "{finding}")?;
+        }
+        writeln!(
+            out,
+            "summary: {errors} errors, {warnings} warnings, {notes} notes"
+        )?;
+    }
+
+    Ok(if ok { Outcome::Pass } else { Outcome::Fail })
+}
+
+fn run_fmt(
+    dir: &Path,
+    check: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<Outcome, AppError> {
+    let (design, tree, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+    let writes = match design.fmt(None) {
+        Ok(writes) => writes,
+        Err(why) => {
+            writeln!(err, "{why}")?;
+            return Ok(Outcome::Fail);
+        }
+    };
+    if check {
+        for file in writes.files().keys() {
+            writeln!(out, "{}", dir.join(file.to_string()).display())?;
+        }
+        return Ok(if writes.is_empty() {
+            Outcome::Pass
+        } else {
+            Outcome::Fail
+        });
+    }
+    if !writes.is_empty() {
+        tree.write_files(&writes.file_writes()?)?;
+    }
+    Ok(Outcome::Pass)
+}
+
+fn run_obligations(dir: &Path, out: &mut dyn Write) -> Result<Outcome, AppError> {
+    let (design, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+    let set = design.derived_obligations(&BTreeSet::new());
+    let mut by_kind: BTreeMap<fair_lang::ObligationKind, usize> = BTreeMap::new();
+    writeln!(out, "{}", fair_lang::DerivedObligation::COLUMNS)?;
+    for statement in &set {
+        writeln!(out, "{statement}")?;
+        *by_kind.entry(statement.kind).or_insert(0) += 1;
+    }
+    let counts: Vec<String> = by_kind
+        .iter()
+        .map(|(kind, count)| format!("{count} {kind}"))
+        .collect();
+    writeln!(
+        out,
+        "\nsummary: {} statements ({})",
+        set.len(),
+        counts.join(", ")
+    )?;
+    Ok(Outcome::Pass)
+}
+
+fn run_audit(dir: &Path, out: &mut dyn Write) -> Result<Outcome, AppError> {
+    let (design, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+    let checked = design.check(None, Vec::new());
+    let summary = design.audit(&checked);
+    writeln!(
+        out,
+        "rules: {} total ({} proved, {} assumptions, {} failed)",
+        summary.total_rules,
+        summary.proved_rules,
+        summary.assumptions.len(),
+        summary.failed_rules.len()
+    )?;
+    writeln!(
+        out,
+        "machines: {} total ({} transitions)",
+        summary.total_machines, summary.total_transitions
+    )?;
+    if !summary.assumptions.is_empty() {
+        writeln!(out, "\nassumptions:")?;
+        for assumption in &summary.assumptions {
+            writeln!(out, "  - {assumption}")?;
+        }
+    }
+    if !summary.failed_rules.is_empty() {
+        writeln!(out, "\nfailed rules:")?;
+        for failed in &summary.failed_rules {
+            writeln!(out, "  - {failed}")?;
+        }
+    }
+    Ok(if summary.failed_rules.is_empty() {
+        Outcome::Pass
+    } else {
+        Outcome::Fail
+    })
+}
+
+fn run_view(
+    dir: &Path,
+    view: &fair_lang::NodeName,
+    output: &OutputFrom,
+    out: &mut dyn Write,
+) -> Result<Outcome, AppError> {
+    let (design, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+    let rendered = output.read()?;
+    let misfits = design.view_output(view, &rendered)?;
+    for misfit in &misfits {
+        writeln!(out, "{misfit}")?;
+    }
+    Ok(if misfits.is_empty() {
+        Outcome::Pass
+    } else {
+        Outcome::Fail
+    })
+}
+
+struct ProbeArgs<'a> {
+    dir: Option<&'a Path>,
+    write: bool,
+}
+
+struct VerifyArgs<'a> {
+    emit: Option<&'a Path>,
+    traces: Option<&'a Path>,
+    witnesses: Option<&'a Path>,
+    require_coverage: bool,
+    product: bool,
+    tlc: bool,
+    probes: Option<ProbeArgs<'a>>,
+    mode: DeliverableMode,
+}
+
+fn run_verify(
+    dir: &Path,
+    args: &VerifyArgs<'_>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<Outcome, AppError> {
+    let (design, _, resolved_dir) = load_design(dir, args.mode)?;
+    let results = check_design(&design, &BuiltinChecker);
+    let lowered: Vec<LoweredMachine> = results.iter().map(|(m, _)| m.clone()).collect();
+    let mut ok = true;
+
+    if let Some(emit_dir) = args.emit {
+        let written = emit_lowered(emit_dir, &lowered).map_err(|why| AppError(why.to_string()))?;
+        writeln!(
+            out,
+            "emitted {} files into {}",
+            written.len(),
+            emit_dir.display()
+        )?;
+    }
+
+    if let Some(witness_path) = args.witnesses {
+        let events: Vec<_> = lowered.iter().flat_map(covering_traces).flatten().collect();
+        write_jsonl_trace_file(witness_path, &events).map_err(AppError)?;
+        writeln!(
+            out,
+            "wrote {} covering witness events into {}",
+            events.len(),
+            witness_path.display()
+        )?;
+    }
+
+    let tlc = TlcChecker::default();
+    for (machine, outcome) in &results {
+        ok &= report_machine("builtin-bfs", machine, outcome, out, err)?;
+        if args.tlc {
+            let tlc_out = tlc.check(machine);
+            ok &= report_machine("tlc", machine, &tlc_out, out, err)?;
+        }
+    }
+
+    if args.product {
+        ok &= report_products(&lowered, out, err)?;
+    }
+
+    if let Some(trace_path) = args.traces {
+        ok &= report_traces(&lowered, trace_path, args.require_coverage, out, err)?;
+    }
+
+    writeln!(out, "checked {} machines", results.len())?;
+
+    if let Some(probes) = &args.probes {
+        ok &= run_probes(
+            &resolved_dir,
+            &design,
+            probes,
+            args.require_coverage,
+            out,
+            err,
+        )?;
+    }
+
+    Ok(if ok { Outcome::Pass } else { Outcome::Fail })
+}
+
+fn report_machine(
+    backend: &str,
+    machine: &LoweredMachine,
+    outcome: &CheckOutcome,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> io::Result<bool> {
+    let name = &machine.source_name;
+    match outcome {
+        CheckOutcome::Passed {
+            distinct_states,
+            transitions_explored,
+            diameter,
+            unreachable_states,
+            trap_cycles,
+            cut,
+        } => {
+            write!(
+                out,
+                "[{backend}] {name}: passed ({distinct_states} states, {transitions_explored} transitions, diameter {diameter})"
+            )?;
+            if !unreachable_states.is_empty() {
+                write!(out, " [unreachable: {}]", unreachable_states.join(", "))?;
+            }
+            if !trap_cycles.is_empty() {
+                let cycles: Vec<String> = trap_cycles
+                    .iter()
+                    .map(|c| format!("{{{}}}", c.join(", ")))
+                    .collect();
+                write!(out, " [trap-cycles: {}]", cycles.join(", "))?;
+            }
+            if let Some(cut) = cut {
+                let mut bounds = Vec::new();
+                if cut.states() {
+                    bounds.push("states");
+                }
+                if cut.successors() {
+                    bounds.push("successors");
+                }
+                write!(out, " [bounded: {}]", bounds.join(", "))?;
+            }
+            writeln!(out)?;
+            Ok(true)
+        }
+        CheckOutcome::Deadlock { state, trace } => {
+            writeln!(
+                err,
+                "[{backend}] {name}: deadlock at state `{state}` after {} steps",
+                trace.len().saturating_sub(1)
+            )?;
+            Ok(false)
+        }
+        CheckOutcome::Violation { property, trace } => {
+            writeln!(
+                err,
+                "[{backend}] {name}: violation of `{property}` after {} steps",
+                trace.len().saturating_sub(1)
+            )?;
+            Ok(false)
+        }
+        CheckOutcome::Unavailable { reason } => {
+            writeln!(err, "[{backend}] {name}: unavailable ({reason})")?;
+            Ok(true)
+        }
+    }
+}
+
+fn report_products(
+    lowered: &[LoweredMachine],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> io::Result<bool> {
+    let clusters = check_interacting_products(lowered, 50_000);
+    if clusters.is_empty() {
+        writeln!(
+            out,
+            "[product-bfs] all {} machines have disjoint event alphabets",
+            lowered.len()
+        )?;
+        return Ok(true);
+    }
+    let mut ok = true;
+    for (names, outcome) in &clusters {
+        let label = names.join(" × ");
+        match outcome {
+            ProductOutcome::Passed {
+                distinct_states,
+                transitions_explored,
+                diameter,
+                truncated,
+                ..
+            } => {
+                let cap = if *truncated { " (state-capped)" } else { "" };
+                writeln!(
+                    out,
+                    "[product-bfs] ({label}): passed ({distinct_states} joint states, {transitions_explored} transitions, diameter {diameter}){cap}"
+                )?;
+            }
+            ProductOutcome::Deadlock { states, trace } => {
+                ok = false;
+                let joined: Vec<String> = states.iter().map(|(m, s)| format!("{m}={s}")).collect();
+                writeln!(
+                    err,
+                    "[product-bfs] ({label}): deadlock at [{}] after {} steps",
+                    joined.join(", "),
+                    trace.len().saturating_sub(1)
+                )?;
+            }
+        }
+    }
+    Ok(ok)
+}
+
+fn report_traces(
+    lowered: &[LoweredMachine],
+    trace_path: &Path,
+    require_coverage: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<bool, AppError> {
+    let report = verify_jsonl_trace_file_report(lowered, trace_path)
+        .map_err(|why| AppError(why.to_string()))?;
+    for mismatch in &report.mismatches {
+        writeln!(err, "[trace] line {}: {}", mismatch.line, mismatch.message)?;
+    }
+    for machine in lowered {
+        for tr in uncovered_reachable(machine, std::slice::from_ref(&report)) {
+            writeln!(
+                err,
+                "[trace] {}: uncovered reachable transition `{} --({})--> {}`",
+                machine.source_name, tr.from, tr.event, tr.to
+            )?;
+        }
+    }
+    if !report.mismatches.is_empty() {
+        return Ok(false);
+    }
+    let total_s: usize = report.coverage.iter().map(|c| c.total_states).sum();
+    let cov_s: usize = report.coverage.iter().map(|c| c.states_covered).sum();
+    let total_t: usize = report.coverage.iter().map(|c| c.total_transitions).sum();
+    let cov_t: usize = report.coverage.iter().map(|c| c.transitions_covered).sum();
+    writeln!(
+        out,
+        "[trace] {}: conformant ({} events, states {cov_s}/{total_s}, transitions {cov_t}/{total_t})",
+        trace_path.display(),
+        report.events_checked
+    )?;
+    let mut ok = true;
+    for cov in &report.coverage {
+        writeln!(
+            out,
+            "  {}: states {}/{}, transitions {}/{}",
+            cov.machine,
+            cov.states_covered,
+            cov.total_states,
+            cov.transitions_covered,
+            cov.total_transitions
+        )?;
+        if require_coverage && cov.observed() && !cov.is_complete() {
+            ok = false;
+            for missing in &cov.uncovered_states {
+                writeln!(err, "[trace] {}: uncovered state `{missing}`", cov.machine)?;
+            }
+        }
+    }
+    if require_coverage && report.events_checked == 0 {
+        ok = false;
+        writeln!(
+            err,
+            "[trace] {}: 0 events checked with --require-coverage",
+            trace_path.display()
+        )?;
+    }
+    Ok(ok)
+}
+
+fn run_probes(
+    resolved_dir: &Path,
+    design: &Design,
+    probes: &ProbeArgs<'_>,
+    require_coverage: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<bool, AppError> {
+    let working_dir = resolved_dir.parent().unwrap_or(resolved_dir);
+    let default_dir = working_dir.join("verify/probes");
+    let probes_dir = probes.dir.unwrap_or(&default_dir);
+    let specs = load_probes_dir(probes_dir).map_err(AppError)?;
+    let mut observations = Vec::with_capacity(specs.len());
+    let mut successful_specs = Vec::new();
+    let mut ok = true;
+    for spec in &specs {
+        let obs = run_probe(spec, working_dir);
+        writeln!(out, "[probe] {obs}")?;
+        if obs.status.is_failure() {
+            ok = false;
+            writeln!(err, "[probe] failed: {obs}")?;
+        } else {
+            successful_specs.push(spec.clone());
+        }
+        observations.push(obs);
+    }
+    let observed: Vec<String> = design
+        .observed_nodes()
+        .iter()
+        .map(|path| path.word().to_string())
+        .collect();
+    let cov = probe_coverage(&observed, &successful_specs);
+    writeln!(
+        out,
+        "[probe] grounded {}/{} observed nodes",
+        cov.covered.len(),
+        cov.total()
+    )?;
+    if require_coverage && !cov.is_complete() {
+        ok = false;
+        for node in &cov.uncovered {
+            writeln!(err, "[probe] uncovered observed node `{node}`")?;
+        }
+    }
+    if probes.write {
+        let (p_rows, s_rows) = carry_back_observations(resolved_dir, &observations)
+            .map_err(|why| AppError(why.to_string()))?;
+        writeln!(
+            out,
+            "carried back {p_rows} probe rows and {s_rows} size rows into {}/meta/",
+            resolved_dir.display()
+        )?;
+    }
+    Ok(ok)
+}

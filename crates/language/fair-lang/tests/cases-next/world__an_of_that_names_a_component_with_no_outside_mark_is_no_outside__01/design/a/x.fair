@@ -1,0 +1,11 @@
+# fair
+use std.observed { observed }
+enum s = `on` | off
+enum e = flip
+record r { s: s }
+component lamp
+  machine m over r.s on e initial `on`
+    `on` on flip → off
+    off on flip → `on`
+fn lit(x: int)
+  via observed { of = lamp }

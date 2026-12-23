@@ -1,0 +1,5 @@
+# fair
+enum mode = `on` | off | paused { until: time }
+fn label(m: mode) → text
+  | _ → "any"
+  | off → "off"

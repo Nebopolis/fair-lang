@@ -1,0 +1,6 @@
+error[types.mismatch] a/x.fair:4 told: `r.n` is an int, where text is asked
+error[types.field] a/x.fair:5 bare: an a.reply has no field `n`
+error[names.no_row] a/x.fair:2 reply: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 count: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 told: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 bare: has no row in meta/ids.tsv; fmt mints one

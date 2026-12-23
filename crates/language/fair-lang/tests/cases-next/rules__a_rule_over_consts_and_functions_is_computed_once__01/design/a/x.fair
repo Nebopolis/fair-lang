@@ -1,0 +1,10 @@
+# fair
+const stop_wait: duration = 100s
+const hook_timeout: duration = 2m
+rule r_wait_fits must then stop_wait < hook_timeout
+const said: text = "no host"
+rule r_said must then starts_with(said, "no")
+enum key = edit | poll | quit
+const order: list[key] = [edit, poll, quit]
+fn hinted(k: key) = k ∈ order
+rule r_every_key_hinted must then ∀ k ∈ key · hinted(k)

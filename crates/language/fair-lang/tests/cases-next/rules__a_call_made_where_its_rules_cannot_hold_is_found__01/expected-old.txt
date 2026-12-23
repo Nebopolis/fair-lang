@@ -1,0 +1,16 @@
+error[steps.breaks] a/x.fair:8 m: `busy on go → idle` at line 8 calls `cap` in a state its rules cannot hold from: c = 30000
+error[steps.breaks] a/x.fair:8 m: `busy on go → idle` at line 8 calls `inc` in a state its rules cannot hold from: n = 0, lim = 0
+error[steps.breaks] a/x.fair:7 m: `idle on go → busy` at line 7 calls `level` in a state its rules cannot hold from: lv = 9
+error[steps.breaks] a/x.fair:7 m: `idle on go → busy` at line 7 calls `sort` in a state its rules cannot hold from: k = other
+error[steps.breaks] a/x.fair:7 m: `idle on go → busy` at line 7 calls `take` in a state its rules cannot hold from: ¬free
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 kind: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 take: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 sort: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 keep: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 inc: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 level: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:19 cap: has no row in meta/ids.tsv; fmt mints one

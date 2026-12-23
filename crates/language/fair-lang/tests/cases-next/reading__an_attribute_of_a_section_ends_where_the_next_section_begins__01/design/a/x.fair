@@ -1,0 +1,11 @@
+# fair
+section snake_part
+  via wire { case = snake }
+record one { a_b: int }
+const one_name: text = name_of(one.a_b)
+
+section camel_part
+  via wire { case = camel }
+record two { c_d: int }
+const two_name: text = name_of(two.c_d)
+rule r_spelled must then one_name = "a_b" ∧ two_name = "cD"

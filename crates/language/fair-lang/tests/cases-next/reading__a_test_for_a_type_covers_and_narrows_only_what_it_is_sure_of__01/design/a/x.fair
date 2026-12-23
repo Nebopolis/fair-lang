@@ -1,0 +1,10 @@
+# fair
+type pos = int where self > 0
+record tagged[T] { v: T, label: text }
+fn takes(n: int) → bool
+fn a(w: list[int] ∪ text) → text = match w | _ when w ∉ list[pos] → w | _ → ""
+fn b[T](w: T ∪ text) → int = match w | ∈ text → 1
+fn c(w: list[int] ∪ set[int]) → int = match w | ∈ set[int] → 1
+fn d(p: tagged[int ∪ text], others: list[tagged[int ∪ text]]) → bool = (
+  p.v ∈ int ∧ (∀ p ∈ others · takes(p.v))
+)

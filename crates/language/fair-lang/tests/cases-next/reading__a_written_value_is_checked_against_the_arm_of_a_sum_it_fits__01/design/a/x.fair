@@ -1,0 +1,19 @@
+# fair
+record cat { name: text, lives: int }
+record dog { name: text, tricks: list[text] }
+enum shade = light | dark
+enum tone = dark | bright
+const a: cat ∪ dog = _ { name = "tom", lives = "nine" }
+const b: cat ∪ dog = _ { name = "rex", tricks = [] }
+const c: cat ∪ dog = _ { name = "tom", wings = 2 }
+const d: shade ∪ tone = dark
+const e: shade ∪ int = light
+const f: text ∪ set[int] = { 1, "x" }
+record p { x: int }
+record q { x: text }
+const g: p ∪ q = _ { x = "s" }
+const h: list[int] ∪ list[text] = [1, "a"]
+enum ea = v { p: int } | w
+enum ec = v { p: int } | u
+const i: ea ∪ ec = ea.v { p = 1 }
+fn j(x: ea ∪ ec) → int = match x | ea.v { @p } → p | ec.v { @p } → p | w → 2 | u → 3

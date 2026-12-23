@@ -1,0 +1,14 @@
+error[types.mismatch] a/x.fair:23 `lines` of a.whole cannot write `keeper`, which is no text, int, bool or enum of what the view is of: show a function to text in its place; `lines` of a.whole cannot write `weight`, which is no text, int, bool or enum of what the view is of: show a function to text in its place
+error[types.mismatch] a/x.fair:24 `lines` of a.through cannot write `keeper.rate`, which is no text, int, bool or enum of what the view is of: show a function to text in its place
+error[types.mismatch] a/x.fair:25 the view a.bare states no `layout` at a command, so `lines` of it writes nothing: give its command a layout
+error[names.no_row] a/x.fair:3 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:6 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:11 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:16 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:21 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:22 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:23 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:24 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:25 the node has no row in the ids table: run fmt on the design to mint it one

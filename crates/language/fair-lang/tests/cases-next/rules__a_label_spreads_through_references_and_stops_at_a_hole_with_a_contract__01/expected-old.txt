@@ -1,0 +1,8 @@
+error[names.no_row] a/x.fair:2 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 base: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 limit: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 mode: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 uses_limit: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 uses_mode: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 both: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 told: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,14 @@
+warning[steps.undecided] a/x.fair:18 r_one_tag: undecided: after `a.Tasks.Make → made` at line 19 and 1 more steps, it rests on what the check cannot read: (∀ a, b ∈ tasks · a ≠ b ∧ a.state ≠ done ∧ b.state ≠ done ⇒ a.tag ≠ b.tag)′
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 id: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 server: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 Tasks: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 make_req: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 made: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18 r_one_tag: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:19 r_make: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:20 r_taken: has no row in meta/ids.tsv; fmt mints one

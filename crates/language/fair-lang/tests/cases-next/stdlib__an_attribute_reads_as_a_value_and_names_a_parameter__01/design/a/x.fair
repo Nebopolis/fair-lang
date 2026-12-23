@@ -1,0 +1,10 @@
+# fair
+use std.observed
+use std.clock
+component tool
+  via observed.outside { version = "2.5" }
+const tool_min: text? = attr_of(tool, observed.outside).version
+rule r_min must then tool_min = "2.6"
+record run_input { timeout: duration }
+fn run(r: run_input) → text ∈ text
+  via clock.limit { most = r.timeout }

@@ -1,0 +1,9 @@
+error[names.no_row] a/x.fair:3 seqn: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 ev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 st: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 r: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 raise: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 level: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 r_level: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 r_either: has no row in meta/ids.tsv; fmt mints one

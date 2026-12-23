@@ -1,0 +1,12 @@
+# fair
+use std.strings { head }
+type hex
+fn parse_hex(t: text) → hex?
+fn hex_text(h: hex) → text
+fn digits(h: hex) → int = length(hex_text(h))
+record derived {}
+  via attr { on = { field } }
+fn short(bytes: text) → hex ∈ hex where digits(self) = 16
+fn strong(bytes: text) → hex ∈ hex where digits(self) = 64
+fn spread(h: hex) → hex ∈ hex where digits(self) = 16
+fn prefix(h: hex, n: int) → hex ∈ hex where hex_text(self) = head(hex_text(h), n)

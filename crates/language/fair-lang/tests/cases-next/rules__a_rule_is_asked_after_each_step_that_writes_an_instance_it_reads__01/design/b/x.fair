@@ -1,0 +1,27 @@
+# fair
+use a { client }
+pub enum pst = asking | planned
+pub enum pev = done | reset
+pub enum qst = open | shut
+enum qev = close
+enum cst = idle | cleared
+enum cev = clear
+record plan { p: pst, q: qst, n: int }
+record clearing { s: cst }
+pub component planner
+  var pl: plan
+  var cl: clearing
+  effect shut_q writes pl.q
+    rule r_shut must then pl.q' = shut
+  pub machine planning over pl.p on pev initial asking
+    asking on done → planned
+    planned on reset → asking
+    asking on reset → stay
+    planned on done → stay
+  machine gate over pl.q on qev initial open
+    open on close → shut
+    shut on close → stay
+  machine clearer over cl.s on cev initial idle
+    idle on clear → cleared do shut_q
+    cleared on clear → stay
+flow client → planner { done, reset, close, clear }

@@ -1,0 +1,3 @@
+# fair 1.0
+deliver.page inside { path = "../docs/inside.md", covers = { a.hidden } }
+deliver.page outside { path = "../docs/outside.md", covers = { a } }

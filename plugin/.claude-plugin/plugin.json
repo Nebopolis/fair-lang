@@ -1,0 +1,10 @@
+{
+  "name": "fair-lang",
+  "version": "1.0.0",
+  "description": "Write, check, format, and model-check compact .fair designs with the standalone fair CLI.",
+  "author": { "name": "Nebopolis" },
+  "homepage": "https://github.com/Nebopolis/fair-lang",
+  "repository": "https://github.com/Nebopolis/fair-lang",
+  "license": "MIT OR Apache-2.0",
+  "keywords": ["fair", "design", "formal-methods", "model-checking"]
+}

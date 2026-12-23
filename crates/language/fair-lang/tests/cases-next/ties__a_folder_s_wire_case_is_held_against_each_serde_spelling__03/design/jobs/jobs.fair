@@ -1,0 +1,11 @@
+# fair
+via wire { case = pascal }
+use std.cli
+enum job_state = queued | running | done
+record job { key: text, state: job_state }
+const retry_most: int = 3
+const turn_limit: duration = 30s
+enum command = list | enable_login { name: text } via cli.word { name = "enable" }
+  via cli.program { name = "app" }
+const format: text = "text"
+rule r_retries_stop must by test then {| a job is tried at most retry_most times |}

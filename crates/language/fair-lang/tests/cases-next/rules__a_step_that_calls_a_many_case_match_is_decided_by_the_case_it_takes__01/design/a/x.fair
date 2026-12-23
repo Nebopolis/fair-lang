@@ -1,0 +1,60 @@
+# fair
+enum phase = idle | busy
+enum shape =
+  | v0 { a: text, b: text, c: text }
+  | v1 { a: text, b: text, c: text }
+  | v2 { a: text, b: text, c: text }
+  | v3 { a: text, b: text, c: text }
+  | v4 { a: text, b: text, c: text }
+  | v5 { a: text, b: text, c: text }
+  | v6 { a: text, b: text, c: text }
+  | v7 { a: text, b: text, c: text }
+  | v8 { a: text, b: text, c: text }
+  | v9 { a: text, b: text, c: text }
+  | v10 { a: text, b: text, c: text }
+  | v11 { a: text, b: text, c: text }
+  | v12 { a: text, b: text, c: text }
+  | v13 { a: text, b: text, c: text }
+  | v14 { a: text, b: text, c: text }
+  | v15 { a: text, b: text, c: text }
+  | v16 { a: text, b: text, c: text }
+  | v17 { a: text, b: text, c: text }
+  | v18 { a: text, b: text, c: text }
+  | v19 { a: text, b: text, c: text }
+  | v20 { a: text, b: text, c: text }
+  | v21 { a: text, b: text, c: text }
+  | v22 { a: text, b: text, c: text }
+  | v23 { a: text, b: text, c: text }
+enum event = go { pick: shape }
+fn tag(s: text) → text = "<" ++ s ++ ">"
+fn wrap(s: text, t: text) → text = "[" ++ tag(s) ++ tag(t) ++ "]"
+fn describe(s: shape) → text
+  | v0 { @a, @b, @c } → tag(a) ++ " v0 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v1 { @a, @b, @c } → tag(a) ++ " v1 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v2 { @a, @b, @c } → tag(a) ++ " v2 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v3 { @a, @b, @c } → tag(a) ++ " v3 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v4 { @a, @b, @c } → tag(a) ++ " v4 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v5 { @a, @b, @c } → tag(a) ++ " v5 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v6 { @a, @b, @c } → tag(a) ++ " v6 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v7 { @a, @b, @c } → tag(a) ++ " v7 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v8 { @a, @b, @c } → tag(a) ++ " v8 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v9 { @a, @b, @c } → tag(a) ++ " v9 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v10 { @a, @b, @c } → tag(a) ++ " v10 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v11 { @a, @b, @c } → tag(a) ++ " v11 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v12 { @a, @b, @c } → tag(a) ++ " v12 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v13 { @a, @b, @c } → tag(a) ++ " v13 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v14 { @a, @b, @c } → tag(a) ++ " v14 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v15 { @a, @b, @c } → tag(a) ++ " v15 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v16 { @a, @b, @c } → tag(a) ++ " v16 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v17 { @a, @b, @c } → tag(a) ++ " v17 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v18 { @a, @b, @c } → tag(a) ++ " v18 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v19 { @a, @b, @c } → tag(a) ++ " v19 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v20 { @a, @b, @c } → tag(a) ++ " v20 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v21 { @a, @b, @c } → tag(a) ++ " v21 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v22 { @a, @b, @c } → tag(a) ++ " v22 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+  | v23 { @a, @b, @c } → tag(a) ++ " v23 " ++ tag(b) ++ " / " ++ wrap(c, a) ++ tag(c)
+record board { state: phase, total: (int where self ≥ 0), note: text, mark: text } where total ≤ 100
+machine m over board.state on event initial idle terminal busy otherwise stay
+  idle on go { @pick } → busy do write(pick)
+effect write(s: shape) writes note
+  rule r_written must then note' = describe(s)

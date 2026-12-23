@@ -1,0 +1,5 @@
+error[types.mismatch] a/x.fair:5 bare: `k / 2` is a ratio, where int is asked
+error[names.no_row] a/x.fair:2 small: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 half: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 none: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 bare: has no row in meta/ids.tsv; fmt mints one

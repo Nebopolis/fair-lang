@@ -1,0 +1,22 @@
+[package]
+name = "fair-model"
+description = "TLA+ lowering, explicit-state BFS model checking, JSONL execution trace conformance, and real-world probes for .fair designs"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+fair-form = { path = "../foundation/fair-form" }
+fair-lang = { path = "../language/fair-lang" }
+fair-os = { path = "../foundation/fair-os" }
+serde = { workspace = true, features = ["std", "derive"] }
+
+[dev-dependencies]
+fair-base = { path = "../foundation/fair-base", features = ["fixtures"] }
+fair-form = { path = "../foundation/fair-form", features = ["fixtures"] }
+fair-lang = { path = "../language/fair-lang", features = ["fixture"] }
+
+[lints]
+workspace = true

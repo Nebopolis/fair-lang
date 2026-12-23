@@ -1,0 +1,1298 @@
+//! The prover: each goal form decided by its tactics in order, evaluation
+//! first where it computes the goal, and the solver after it.
+
+use std::cell::Cell;
+use std::collections::{BTreeMap, HashMap};
+use std::num::{NonZeroU64, NonZeroUsize};
+use std::sync::{Mutex, PoisonError};
+
+use fair_lang_base::Reported;
+
+use fair_interp::eval::Eval;
+use fair_interp::interp::interpreted::Interpreted;
+use fair_interp::interp::readback::{OpenValues, ReadBack};
+use fair_interp::interp::session::{Interpreting, OverDesign, OverMachine, SkolemPlan, Trusted};
+use fair_interp::interp::theory::{Theory as _, World};
+use fair_sema::model::declared::{Declared, ObligationRef, kind};
+use fair_sema::model::handles::{Branded, Own, State, StepRef, StepTaking};
+use fair_sema::model::value::{ModelNoValue, ModelValue};
+use fair_sema::term::Contract;
+use fair_terms::TermRef;
+use fair_value::EvalValue;
+
+use crate::goal::{
+    self, CanTake, CaseTaken, Describes, Disjoint, ForInputs, Goal, GoalForms, Holds, LeftWithin,
+    Meets, Narrows, OverDeclared, OverModel, PairCovered, ReachGoal, StepGoal,
+};
+use crate::lower::{
+    self, Asking, Concluding, Guards, KeepsCalls, Machine, NoTerm, Satisfied, Solving, Source,
+    Taken,
+};
+use crate::verdict::{Blocker, Concluded, Decided, Evidence, ModelReads, Verdict, Witness};
+
+/// Decides a goal by computing it, with nothing beyond the design read.
+struct ByEval<'a> {
+    eval: Eval<'a>,
+}
+
+impl<'a> ByEval<'a> {
+    fn over(prover: &Prover<'a>) -> ByEval<'a> {
+        ByEval {
+            eval: Eval::over(prover.within),
+        }
+    }
+
+    /// Whether what an attribute type's `via attr` says computes.
+    fn describes(goal: Describes<'a>) -> Option<Concluding<'a>> {
+        let (_, computed) = goal.record.via()?;
+        let computed = computed.map_err(NoTerm::from);
+        Some(computed.map(|()| Concluded::Holds(Evidence::Computed)))
+    }
+
+    /// The value of `term`, where its body is sound and it computes.
+    fn value(&mut self, term: Option<TermRef<'a>>) -> Option<ModelValue<'a>> {
+        self.eval.value(term?).ok()
+    }
+
+    /// Whether a rule no step is held to computes true, where its parts
+    /// compute.
+    fn holds(&mut self, goal: Holds<'a>) -> Option<Concluded<'a>> {
+        let contract = contract(goal.rule).ok()?;
+        let holds = self.eval.holds(contract).ok()?;
+        Some(Concluded::computed(goal.rule.owner(), holds))
+    }
+
+    /// Whether the value written is within the value inherited.
+    fn narrows(&mut self, goal: &Narrows<'a>) -> Option<Concluded<'a>> {
+        let narrowing = goal.narrowing;
+        let child = self.value(narrowing.written())?;
+        let parent = self.value(narrowing.inherited())?;
+        Some(if child.raw().within(parent.raw()) {
+            Concluded::Holds(Evidence::Computed)
+        } else {
+            Concluded::Breaks(Witness::Widens { child, parent })
+        })
+    }
+
+    /// Whether the value meets its refinement, where it computes.
+    fn meets(&mut self, goal: &Meets<'a>) -> Option<Concluded<'a>> {
+        Concluded::of_met(self.eval.meets(goal.obligation)).ok()
+    }
+
+    /// Two steps that both take a pair whatever holds break it on the
+    /// first pair both take.
+    fn disjoint(goal: &Disjoint<'a>) -> Option<Concluded<'a>> {
+        if !goal.overlap.always_taken() {
+            return None;
+        }
+        Some(Concluded::Breaks(Witness::Pair(
+            goal.overlap.first(),
+            Vec::new(),
+        )))
+    }
+
+    /// A pair no step takes breaks it, and one a step always takes holds.
+    fn pair_covered(goal: &PairCovered<'a>) -> Option<Concluded<'a>> {
+        if !goal.pair.has_takers() {
+            let witness = Witness::Pair(goal.pair, Vec::new());
+            return Some(Concluded::Breaks(witness));
+        }
+        (goal.pair.always_taken()).then_some(Concluded::Holds(Evidence::Computed))
+    }
+
+    /// A case the cases above take every value of is never taken.
+    fn case_taken(goal: &CaseTaken<'a>) -> Option<Concluded<'a>> {
+        goal.step
+            .shadowed()
+            .then(|| Concluded::computed(goal.step.machine().declared().owner(), false))
+    }
+
+    /// The rule over the model, computed once: the model is the same in
+    /// every state.
+    fn over_model(&mut self, goal: OverModel<'a>) -> Concluding<'a> {
+        let contract = contract(goal.rule)?;
+        let holds = self.eval.holds(contract)?;
+        Ok(if holds {
+            Concluded::Holds(Evidence::Computed)
+        } else {
+            Concluded::Breaks(Witness::Bound(Box::default()))
+        })
+    }
+
+    /// The rule over a std record's declared values, for each tuple of
+    /// them whose latest-declared member is `goal.at`'s last: it breaks on the
+    /// first false tuple, else is not decided on the first that does not
+    /// compute, else rests on the error of the first member whose line
+    /// holds one, else holds.
+    fn over_declared(&mut self, goal: &OverDeclared<'a>) -> Concluding<'a> {
+        let (mut undecided, mut failed): (Option<ModelNoValue<'a>>, Option<ModelNoValue<'a>>) =
+            (None, None);
+        for tuple in goal.at.tuples() {
+            // A value whose own line holds an error shows that error, and the goal rests on it.
+            if let Some(why) = tuple.unvalued() {
+                if why.error().is_some() {
+                    failed.get_or_insert(why);
+                } else {
+                    undecided.get_or_insert(why);
+                }
+                continue;
+            }
+            match self.eval.holds_over(&tuple) {
+                Ok(true) => {}
+                Ok(false) => return Ok(Concluded::Breaks(Witness::Bound(tuple.bound()))),
+                Err(why) => {
+                    undecided.get_or_insert(why);
+                }
+            }
+        }
+        match undecided.or(failed) {
+            Some(why) => Err(NoTerm::from(why)),
+            None => Ok(Concluded::Holds(Evidence::Computed)),
+        }
+    }
+}
+
+/// What the search for values where a law of ops with no body cannot hold
+/// found.
+enum Sought<'a> {
+    /// Values where it cannot hold, as this shows.
+    Cannot(Witness<'a>),
+    /// None: under what the ops last gave, it fails at no value, or it
+    /// has no variables and can hold.
+    Held,
+    /// It stopped before either, for this reason.
+    Unsettled(Blocker<'a>),
+}
+
+impl<'a> Sought<'a> {
+    /// The search stopped for `why`: a solver work-budget exhaustion propagates
+    /// as undecided so the check never silently passes on a timeout; other
+    /// consistency blockers stay unsettled, and design/checker failures propagate.
+    fn unsettled(why: NoTerm<'a>) -> Result<Sought<'a>, NoTerm<'a>> {
+        match why {
+            NoTerm::Undecided(Blocker::Solver(unknown, _)) if unknown.is_search_limit() => Err(why),
+            NoTerm::Undecided(blocker) => Ok(Sought::Unsettled(blocker)),
+            NoTerm::Failed(_) | NoTerm::Faulted(_) => Err(why),
+        }
+    }
+}
+
+/// Whether a law can hold at the values asked: what the ops with no body
+/// gave where it can, or the givens that show it cannot.
+enum HeldAt<'a> {
+    /// It can, where each op gave this.
+    Can(OpenValues),
+    /// It cannot, by these givens.
+    Cannot(Vec<Source<'a>>),
+}
+
+/// The rule `rule`, opened, or why it cannot be.
+fn contract(rule: Declared<'_, kind::Rule>) -> Result<Contract<'_>, NoTerm<'_>> {
+    NoTerm::opened(rule.open(), rule.any())
+}
+
+/// Work and timeline budgets for one prover run.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ProverLimits {
+    work_budget: u64,
+    timeline_points: usize,
+}
+
+impl ProverLimits {
+    /// Default per-goal solver work budget.
+    pub const DEFAULT_WORK_BUDGET: u64 = fair_solve::DEFAULT_BUDGET;
+
+    /// Default per-start timeline point budget for progress checks.
+    pub const DEFAULT_TIMELINE_POINTS: usize = crate::timeline::MOST_POINTS;
+
+    /// Default prover limits.
+    #[must_use]
+    pub const fn defaults() -> Self {
+        Self {
+            work_budget: Self::DEFAULT_WORK_BUDGET,
+            timeline_points: Self::DEFAULT_TIMELINE_POINTS,
+        }
+    }
+
+    /// Whether every limit is at its default value.
+    #[must_use]
+    pub const fn is_default(self) -> bool {
+        self.work_budget == Self::DEFAULT_WORK_BUDGET
+            && self.timeline_points == Self::DEFAULT_TIMELINE_POINTS
+    }
+
+    /// Per-goal solver work budget.
+    #[must_use]
+    pub const fn work_budget(self) -> u64 {
+        self.work_budget
+    }
+
+    /// Per-start timeline point budget for progress checks.
+    #[must_use]
+    pub const fn timeline_points(self) -> usize {
+        self.timeline_points
+    }
+
+    /// Returns a copy with the per-goal solver work budget set to `work_budget`.
+    #[must_use]
+    pub const fn with_work_budget(mut self, work_budget: NonZeroU64) -> Self {
+        self.work_budget = work_budget.get();
+        self
+    }
+
+    /// Returns a copy with the per-start timeline point budget set to `timeline_points`.
+    #[must_use]
+    pub const fn with_timeline_points(mut self, timeline_points: NonZeroUsize) -> Self {
+        self.timeline_points = timeline_points.get();
+        self
+    }
+}
+
+impl Default for ProverLimits {
+    fn default() -> Self {
+        Self::defaults()
+    }
+}
+
+/// Decides a goal by asking the solver whether its facts and what is
+/// known of the values it reads imply it. A goal that reads a term of a
+/// type no built theory holds is undecided naming the theory.
+#[derive(Clone, Copy)]
+struct BySolver<'p, 'a> {
+    within: &'a Interpreted,
+    guards: &'p GuardsTaken<'a>,
+    verified: &'p VerifiedReturns<'a>,
+    verifying: &'p [Declared<'a, kind::CallableDecl>],
+    hit_cycle: Option<&'p Cell<bool>>,
+    /// Shared remaining work budget for the current goal across all sub-solves.
+    budget: &'p Cell<u64>,
+    /// Per-goal work limit used when launching independent cached obligations.
+    limit: u64,
+}
+
+/// How the guard of each case asked so far lets it be taken.
+struct GuardsTaken<'a> {
+    held: Mutex<BTreeMap<StepRef<'a>, Taken<'a>>>,
+    /// How many guards were asked of the solver.
+    #[cfg(test)]
+    asked: std::sync::atomic::AtomicUsize,
+}
+
+/// Cached unconditional verification status of pure callables and their
+/// body obligations so callers can assume verified return-type refinements
+/// without re-proving function bodies.
+struct VerifiedReturns<'a> {
+    callables: Mutex<BTreeMap<Declared<'a, kind::CallableDecl>, bool>>,
+    obligations: Mutex<Option<HashMap<ObligationRef<'a>, bool>>>,
+}
+
+impl<'a> VerifiedReturns<'a> {
+    const fn new() -> Self {
+        VerifiedReturns {
+            callables: Mutex::new(BTreeMap::new()),
+            obligations: Mutex::new(None),
+        }
+    }
+
+    fn record_obligation(&self, obligation: ObligationRef<'a>, ok: bool) {
+        let mut guard = (self.obligations.lock()).unwrap_or_else(PoisonError::into_inner);
+        guard
+            .get_or_insert_with(HashMap::new)
+            .insert(obligation, ok);
+    }
+
+    fn obligation(&self, obligation: ObligationRef<'a>) -> Option<bool> {
+        let guard = (self.obligations.lock()).unwrap_or_else(PoisonError::into_inner);
+        guard.as_ref()?.get(&obligation).copied()
+    }
+}
+
+/// Whether a `Meets` verdict holds unconditionally without relying on any
+/// design-level law or rule-by-assumption.
+fn is_unconditionally_verified(res: &Concluding<'_>) -> bool {
+    match res {
+        Ok(Concluded::Holds(evidence)) => {
+            evidence.assumed().is_empty()
+                && evidence.laws().iter().all(|law| law.at_design().is_none())
+        }
+        Ok(Concluded::Breaks(_)) | Err(_) => false,
+    }
+}
+
+/// A rule's truth confirmed by evaluation under the model the solver found:
+/// it holds where `wants` is true and breaks where it is false.
+fn rule_shown<'m, W: World<'m>>(
+    model: &'m fair_sema::model::Modelled,
+    read: &mut ReadBack<'_, 'm, W, OverDesign>,
+    rule: Contract<'m>,
+    wants: bool,
+) -> Result<Witness<'m>, NoTerm<'m>> {
+    if read.holds(rule)? != wants {
+        return Err(NoTerm::UNCONFIRMED);
+    }
+    Ok(Witness::Value(
+        ModelValue::truth(model, wants),
+        read.named(),
+    ))
+}
+
+impl<'p, 'a> BySolver<'p, 'a> {
+    fn over(prover: &'p Prover<'a>, budget: &'p Cell<u64>) -> BySolver<'p, 'a> {
+        BySolver {
+            within: prover.within,
+            guards: &prover.guards,
+            verified: &prover.verified,
+            verifying: &[],
+            hit_cycle: None,
+            budget,
+            limit: prover.limits.work_budget(),
+        }
+    }
+
+    /// Runs `f` with a sub-budget capped at `cap` (bounded by the remaining
+    /// shared goal budget), deducting only what `f` actually spent.
+    fn with_capped_budget<T>(&self, cap: u64, f: impl FnOnce(BySolver<'_, 'a>) -> T) -> T {
+        let total = self.budget.get();
+        let allowed = cap.min(total);
+        let sub = Cell::new(allowed);
+        let child = BySolver {
+            budget: &sub,
+            ..*self
+        };
+        let out = f(child);
+        let spent = allowed.saturating_sub(sub.get());
+        self.budget.set(total.saturating_sub(spent));
+        out
+    }
+
+    /// Runs `ask` in a fresh solver pass wired to this prover's verified-return oracle,
+    /// drawing from and deducting against this goal's shared budget.
+    fn solve<T: lower::Settles>(
+        &self,
+        ask: impl for<'e, 's> Fn(&mut Asking<'a, 'e, 's>) -> T,
+    ) -> T {
+        lower::solving(
+            self.within,
+            self.budget,
+            &|of| self.is_return_verified(of),
+            ask,
+        )
+    }
+
+    /// Whether `of` is a pure non-recursive callable whose transitive callees and
+    /// body/value obligations all hold unconditionally, verifying lazily on first
+    /// use and caching on `Prover`.
+    fn is_return_verified(&self, of: Declared<'a, kind::CallableDecl>) -> bool {
+        if self.verifying.contains(&of) {
+            if let Some(hit) = self.hit_cycle {
+                hit.set(true);
+            }
+            return false;
+        }
+        {
+            let cache = (self.verified.callables.lock()).unwrap_or_else(PoisonError::into_inner);
+            if let Some(&ok) = cache.get(&of) {
+                return ok;
+            }
+        }
+        let Some(deps) = self.within.pure_return_deps(of) else {
+            let mut cache =
+                (self.verified.callables.lock()).unwrap_or_else(PoisonError::into_inner);
+            cache.insert(of, false);
+            return false;
+        };
+        let mut next_verifying = Vec::with_capacity(self.verifying.len() + 1);
+        next_verifying.extend_from_slice(self.verifying);
+        next_verifying.push(of);
+        let child_hit_cycle = Cell::new(false);
+        let all_ok = crate::profile::pause(|| {
+            let run = || {
+                let mut eval = ByEval {
+                    eval: Eval::over(self.within),
+                };
+                let dep_budget = Cell::new(self.limit);
+                let child = BySolver {
+                    within: self.within,
+                    guards: self.guards,
+                    verified: self.verified,
+                    verifying: &next_verifying,
+                    hit_cycle: Some(&child_hit_cycle),
+                    budget: &dep_budget,
+                    limit: self.limit,
+                };
+                for dep in deps.callees {
+                    if !child.is_return_verified(dep) {
+                        return false;
+                    }
+                }
+                for obligation in deps.obligations {
+                    if let Some(known) = self.verified.obligation(obligation) {
+                        if !known {
+                            return false;
+                        }
+                        continue;
+                    }
+                    let ob_hit = Cell::new(false);
+                    let ob_budget = Cell::new(self.limit);
+                    let ob_child = BySolver {
+                        hit_cycle: Some(&ob_hit),
+                        budget: &ob_budget,
+                        ..child
+                    };
+                    let goal = Meets { obligation };
+                    let res = match eval.meets(&goal) {
+                        Some(decided) => Ok(decided),
+                        None => ob_child.meets_with_active(&goal),
+                    };
+                    if ob_hit.get() {
+                        child_hit_cycle.set(true);
+                    }
+                    let holds = is_unconditionally_verified(&res);
+                    if holds || !ob_hit.get() {
+                        self.verified.record_obligation(obligation, holds);
+                    }
+                    if !holds {
+                        return false;
+                    }
+                }
+                true
+            };
+            #[cfg(test)]
+            {
+                lower::tests::pause_counters(run)
+            }
+            #[cfg(not(test))]
+            {
+                run()
+            }
+        });
+        if child_hit_cycle.get()
+            && let Some(hit) = self.hit_cycle
+        {
+            hit.set(true);
+        }
+        if all_ok || !child_hit_cycle.get() {
+            let mut cache =
+                (self.verified.callables.lock()).unwrap_or_else(PoisonError::into_inner);
+            cache.insert(of, all_ok);
+        }
+        all_ok
+    }
+
+    /// How the guard of the case `step` of `m` lets it be taken, asked in
+    /// an engine of its own the first time a goal reads it.
+    fn guard<'b>(&self, m: Branded<'a, 'b>, step: Own<'b, StepRef<'a>>) -> Taken<'a> {
+        let held = || (self.guards.held.lock()).unwrap_or_else(PoisonError::into_inner);
+        if let Some(taken) = held().get(&*step) {
+            return taken.clone();
+        }
+        #[cfg(test)]
+        (self.guards.asked).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let within = self.within;
+        let guard_budget = Cell::new(self.limit);
+        let guard_solver = BySolver {
+            budget: &guard_budget,
+            ..*self
+        };
+        let taken =
+            guard_solver.solve(
+                |w| match Interpreting::over_machine(within, m, Trusted::All) {
+                    Ok(mut s) => Machine::new(w, &mut s, m).guard_holds(step),
+                    Err(why) => Taken::Maybe(why.into()),
+                },
+            );
+        held().insert(*step, taken.clone());
+        taken
+    }
+
+    /// Whether the case is taken on some pair, as its guard's answer says.
+    fn case_taken(&self, goal: &CaseTaken<'a>) -> Concluding<'a> {
+        goal.step.branded(|m, step| match self.guard(m, step) {
+            Taken::Always | Taken::Can => Ok(Concluded::Holds(Evidence::Satisfied)),
+            Taken::Never => Ok(Concluded::Breaks(Witness::Contradicts(Vec::new()))),
+            Taken::Maybe(why) => Err(why),
+        })
+    }
+
+    /// What `ask` says of `m` in a session over it, in an engine of
+    /// its own.
+    fn on_machine<'b>(
+        &self,
+        m: Branded<'a, 'b>,
+        ask: impl for<'e, 's> Fn(
+            &mut Asking<'a, 'e, 's>,
+            Interpreting<'a, Solving<'a, 'e, 's>, OverMachine<'a, 'b>>,
+        ) -> Concluding<'a>,
+    ) -> Concluding<'a> {
+        let within = self.within;
+        self.solve(|w| ask(w, Interpreting::over_machine(within, m, Trusted::All)?))
+    }
+
+    /// What the goal of the reach of a machine's states says, from the
+    /// answer of each guard of a case, then the goal in an engine of its own.
+    fn reach(&self, goal: ReachGoal<'a>) -> Concluding<'a> {
+        let within = self.within;
+        goal.branded(|m, asked| {
+            let guards = Guards::of(m, |step| self.guard(m, step));
+            self.solve(|w| {
+                let mut s = Interpreting::over_machine(within, m, Trusted::All)?;
+                Machine::new(w, &mut s, m).reach(&guards, asked)
+            })
+        })
+    }
+
+    /// What the goal across a step of a machine says.
+    fn step(&self, goal: &StepGoal<'a>) -> Concluding<'a> {
+        let within = self.within;
+        self.solve(|w| match goal {
+            StepGoal::Keeps(asked) => {
+                let mut s = Interpreting::across(within, asked.held, Trusted::All)?;
+                lower::across::keeps(w, &mut s)
+            }
+            StepGoal::Instances(asked) => {
+                let mut s = Interpreting::across(within, asked.member, Trusted::All)?;
+                lower::across::keeps(w, &mut s)
+            }
+            StepGoal::StillMeets(asked) => {
+                let mut s = Interpreting::across(within, asked.refinement.clone(), Trusted::All)?;
+                lower::across::still_meets(w, &mut s)
+            }
+            StepGoal::KeepsLimit(asked) => {
+                let mut s = Interpreting::across(within, asked.step, Trusted::All)?;
+                lower::across::keeps_limit(w, &mut s, asked)
+            }
+        })
+    }
+
+    /// Whether the rules of the calls of a step of a machine, or of one
+    /// call of a writing definition as the step of its op, can all hold from
+    /// every state where the step can make them.
+    fn can_take(&self, goal: &CanTake<'a>) -> Concluding<'a> {
+        let within = self.within;
+        let checks = std::cell::RefCell::new(Vec::new());
+        let first = self.solve(|w| match goal.step {
+            goal::Taken::Machine(step) => {
+                let mut s = Interpreting::across(within, step, Trusted::All)?;
+                let decided = lower::across::can_take(w, &mut s)?;
+                if matches!(decided, Concluded::Holds(Evidence::Satisfied)) {
+                    *checks.borrow_mut() = s.call_checks();
+                }
+                Ok(decided)
+            }
+            goal::Taken::Definition(answer) => {
+                let of = (answer, answer);
+                let Some(mut s) = Interpreting::across_definition(within, of, Trusted::All)? else {
+                    return Err(NoTerm::NO_TACTIC);
+                };
+                let decided = lower::across::definition_can_take(w, &mut s)?;
+                if matches!(decided, Concluded::Holds(Evidence::Satisfied)) {
+                    *checks.borrow_mut() = s.call_checks();
+                }
+                Ok(decided)
+            }
+        })?;
+        let checks = checks.into_inner();
+        if !matches!(first, Concluded::Holds(Evidence::Satisfied)) || checks.is_empty() {
+            return Ok(first);
+        }
+        let mut unmet = Vec::new();
+        let mut undecided = None;
+        for check in &checks {
+            if self.budget.get() == 0 && undecided.is_some() {
+                break;
+            }
+            let result = self.solve(|w| match goal.step {
+                goal::Taken::Machine(step) => {
+                    let mut s = Interpreting::across(within, step, Trusted::All)?;
+                    lower::across::call_precondition(w, &mut s, check)
+                }
+                goal::Taken::Definition(answer) => {
+                    let of = (answer, answer);
+                    let Some(mut s) = Interpreting::across_definition(within, of, Trusted::All)?
+                    else {
+                        return Err(NoTerm::NO_TACTIC);
+                    };
+                    lower::across::call_precondition(w, &mut s, check)
+                }
+            });
+            match result {
+                Ok(Concluded::Holds(_)) => {}
+                Ok(Concluded::Breaks(Witness::UnmetCalls { first, rest })) => {
+                    unmet.push(first);
+                    unmet.extend(rest);
+                }
+                Ok(Concluded::Breaks(other)) => return Ok(Concluded::Breaks(other)),
+                Err(why) => {
+                    if undecided.is_none() {
+                        undecided = Some(why);
+                    }
+                }
+            }
+        }
+        if !unmet.is_empty() {
+            let first = unmet.remove(0);
+            return Ok(Concluded::Breaks(Witness::UnmetCalls {
+                first,
+                rest: unmet.into_boxed_slice(),
+            }));
+        }
+        if let Some(why) = undecided {
+            return Err(why);
+        }
+        Ok(first)
+    }
+
+    fn meets(&self, goal: &Meets<'a>) -> Concluding<'a> {
+        if let Some(owner) = goal.obligation.owner_callable()
+            && !self.verifying.contains(&owner)
+        {
+            let mut next = Vec::with_capacity(self.verifying.len() + 1);
+            next.extend_from_slice(self.verifying);
+            next.push(owner);
+            let child = BySolver {
+                within: self.within,
+                guards: self.guards,
+                verified: self.verified,
+                verifying: &next,
+                hit_cycle: self.hit_cycle,
+                budget: self.budget,
+                limit: self.limit,
+            };
+            return child.meets_with_active(goal);
+        }
+        self.meets_with_active(goal)
+    }
+
+    fn meets_with_active(&self, goal: &Meets<'a>) -> Concluding<'a> {
+        self.solve(|w| {
+            let mut s = Interpreting::over(self.within, Trusted::All);
+            let asked = s.meets(goal.obligation, w.domain());
+            w.decide(&mut s, asked, |read, _| {
+                Witness::broken(read.meets(goal.obligation), || read.named())
+            })
+        })
+    }
+
+    fn for_inputs(&self, goal: &ForInputs<'a>) -> Concluding<'a> {
+        // A writing definition is asked across a call of it, as a step.
+        if let Some(promised) = goal.promised() {
+            let within = self.within;
+            let across = self.solve(|w| {
+                let of = (promised.answer(), promised);
+                let Some(mut s) = Interpreting::across_definition(within, of, Trusted::All)? else {
+                    return Ok(None);
+                };
+                lower::across::definition_keeps(w, &mut s).map(Some)
+            });
+            if let Some(decided) = across.transpose() {
+                return decided;
+            }
+        }
+        let trial = goal.trial()?;
+        self.solve(|w| {
+            let mut s = Interpreting::over(self.within, goal.trusted());
+            let asked = s.inputs(&trial, w.domain());
+            w.decide(&mut s, asked, |read, _| match read.tried(&trial)? {
+                Some(inputs) => Ok(Witness::Inputs(inputs)),
+                None => Err(NoTerm::UNCONFIRMED),
+            })
+        })
+    }
+
+    /// What a call of a writing definition leaves of a refinement of a
+    /// place it writes, asked as a step of its op.
+    fn left_within(&self, goal: &LeftWithin<'a>) -> Concluding<'a> {
+        let within = self.within;
+        self.solve(|w| {
+            let of = (goal.refinement.answer(), goal.refinement.clone());
+            let Some(mut s) = Interpreting::across_definition(within, of, Trusted::All)? else {
+                return Err(NoTerm::NO_TACTIC);
+            };
+            lower::across::left_within(w, &mut s)
+        })
+    }
+
+    /// The rule over a run, as the progress check decides it: a temporal
+    /// form it does not read has no tactic.
+    fn runs(prover: &Prover<'a>, goal: Holds<'a>) -> Concluding<'a> {
+        let contract = contract(goal.rule)?;
+        let runs = crate::progress::Runs { prover };
+        (runs.decide(goal.rule, &contract)).unwrap_or(Err(NoTerm::NO_TACTIC))
+    }
+
+    /// The rule no step is held to, in any state.
+    fn holds(&self, goal: Holds<'a>) -> Concluding<'a> {
+        let contract = contract(goal.rule)?;
+        // A rule that reads no state reads holes and contracts alone, and
+        // holds for every value they admit.
+        let reads_state =
+            (contract.when().into_iter().chain([contract.then()])).any(TermRef::reads_state);
+        let skolem = (!reads_state)
+            .then(|| Interpreting::<Solving<'_, '_, '_>, OverDesign>::skolem_plan(contract))
+            .flatten();
+        if goal.rule.stated_law().is_none() {
+            return self.implied(contract, skolem.as_ref(), reads_state, Trusted::All);
+        }
+        // A law of an op with no body is first asked whether bodies and contracts imply it,
+        // reserving a third of the budget for consistency search if implication exhausts its cap.
+        let total = self.budget.get();
+        let implied_cap = (total - total / 3).max(1);
+        let implied = self.with_capped_budget(implied_cap, |s| {
+            s.implied(contract, skolem.as_ref(), false, Trusted::Shown)
+        });
+        match implied {
+            Ok(Concluded::Holds(_)) | Err(NoTerm::Failed(_) | NoTerm::Faulted(_)) => {
+                return implied;
+            }
+            Ok(Concluded::Breaks(_)) | Err(NoTerm::Undecided(_)) => {}
+        }
+        let besides = Trusted::Besides(goal.rule.id());
+        let plan = Interpreting::<Solving<'_, '_, '_>, OverDesign>::stated_plan(contract);
+        // Bodies and contracts first, so a clash of other laws hides no break of its own.
+        let undecided = match self.search(goal.rule, &plan, Trusted::Shown)? {
+            Sought::Cannot(against) => return Ok(Concluded::Breaks(against)),
+            Sought::Held => None,
+            Sought::Unsettled(why) => Some(why),
+        };
+        let undecided = match self.search(goal.rule, &plan, besides)? {
+            Sought::Cannot(against) => return Ok(Concluded::Breaks(against)),
+            Sought::Held => undecided,
+            Sought::Unsettled(why) => undecided.or(Some(why)),
+        };
+        // Where the other laws of those ops imply it, it says what they say.
+        let mut said_by = if self.budget.get() > 0 {
+            let said = self.implied(contract, skolem.as_ref(), false, besides);
+            match said {
+                Ok(Concluded::Holds(evidence)) => evidence.stated(),
+                Ok(Concluded::Breaks(_)) | Err(_) => Vec::new(),
+            }
+        } else {
+            Vec::new()
+        };
+        // A law that cannot hold with its ops' contracts implies anything, so says nothing.
+        if !said_by.is_empty() && !said_by.iter().all(|law| self.can_hold_alone(*law)) {
+            said_by.clear();
+        }
+        Ok(Concluded::Holds(Evidence::Stated {
+            open: goal.rule.reads_open(),
+            said_by,
+            undecided,
+        }))
+    }
+
+    /// What the search for values where a law of ops with no body cannot
+    /// hold with what else the design states of them finds, as the goals
+    /// `trusted` gives them. It asks first whether the law can hold at any
+    /// value of its variables. Then, a few times, it looks for values
+    /// where the law fails under what the ops gave where it last held, and
+    /// asks whether any value of the ops lets it hold there.
+    ///
+    /// # Errors
+    /// The law rests on an error of the design, or the checker faulted.
+    fn search(
+        &self,
+        law: Declared<'a, kind::Rule>,
+        plan: &SkolemPlan<'a>,
+        trusted: Trusted,
+    ) -> Result<Sought<'a>, NoTerm<'a>> {
+        /// How many values of its variables the search tries the law at.
+        const ROUNDS: usize = 3;
+        let mut gave = match self.holds_at(plan, None, trusted) {
+            Ok(HeldAt::Can(gave)) => gave,
+            Ok(HeldAt::Cannot(used)) => return self.cannot(plan, None, &used, Vec::new(), trusted),
+            Err(why) => return Sought::unsettled(why),
+        };
+        if !plan.binds() {
+            return Ok(Sought::Held);
+        }
+        // Only the ops with no body are held to values: a body gives its own.
+        let open: Vec<_> = law.reads_open().iter().map(Declared::sym).collect();
+        gave.retain(|of| open.contains(&of));
+        for _ in 0..ROUNDS {
+            let (inputs, reads) = match self.fails_under(plan, &gave, trusted) {
+                Ok(Some(found)) => found,
+                Ok(None) => return self.witnessed(law, plan, &gave, trusted),
+                Err(why) => return Sought::unsettled(why),
+            };
+            match self.holds_at(plan, Some(&inputs), trusted) {
+                Ok(HeldAt::Can(held)) => {
+                    gave = held;
+                    gave.retain(|of| open.contains(&of));
+                }
+                Ok(HeldAt::Cannot(used)) => {
+                    return self.cannot(plan, Some(&inputs), &used, reads, trusted);
+                }
+                Err(why) => return Sought::unsettled(why),
+            }
+        }
+        Ok(Sought::Unsettled(Blocker::Rounds(ROUNDS)))
+    }
+
+    /// What it shows that the law `plan` reads cannot hold, at `inputs`
+    /// where they are some, by the givens `used`. Where the goals
+    /// `trusted` gives them are other laws, and what they and the contracts
+    /// state at the law's calls has no model without it, the clash is
+    /// theirs, which each of their own goals finds, and the search stops.
+    fn cannot(
+        &self,
+        plan: &SkolemPlan<'a>,
+        inputs: Option<&[EvalValue]>,
+        used: &[Source<'a>],
+        reads: ModelReads<'a>,
+        trusted: Trusted,
+    ) -> Result<Sought<'a>, NoTerm<'a>> {
+        if let Trusted::Besides(_) = trusted {
+            let theirs = self.solve(|w| {
+                let mut s = Interpreting::over(self.within, trusted);
+                // The law's own truth is left out: its calls alone are read.
+                let _ = s.rule_truth_stated(plan, inputs, w.domain());
+                let nothing = w.domain().truth_of(true);
+                let satisfied = w.satisfy(&mut s, nothing, KeepsCalls::Kept, |_, _| Ok(()))?;
+                Ok(Some(matches!(satisfied, Satisfied::Cannot(_))))
+            });
+            match theirs {
+                Ok(Some(true)) => return Ok(Sought::Unsettled(Blocker::Clashing)),
+                Ok(_) => {}
+                Err(why) => return Sought::unsettled(why),
+            }
+        }
+        // A law false by bodies alone reads as a law false of its bodies does.
+        Ok(Sought::Cannot(match Witness::against(used, reads) {
+            Witness::Against(stated, reads) if stated.is_empty() => {
+                Witness::Value(ModelValue::truth(self.within.model(), false), reads)
+            }
+            against => against,
+        }))
+    }
+
+    /// Whether the law `law`, which fails nowhere while each op with no body
+    /// gives the one value `gave` holds it to, holds that way: those values
+    /// meet the ops' contracts at each value of its variables, and, where
+    /// the goals `trusted` gives them are other laws, each law stated of
+    /// those ops fails nowhere under them either. Where that is not shown,
+    /// the search stops.
+    fn witnessed(
+        &self,
+        law: Declared<'a, kind::Rule>,
+        plan: &SkolemPlan<'a>,
+        gave: &OpenValues,
+        trusted: Trusted,
+    ) -> Result<Sought<'a>, NoTerm<'a>> {
+        let mut shown = match self.meets_contracts(plan, gave) {
+            Ok(ok) => ok,
+            Err(why) => {
+                Sought::unsettled(why)?;
+                false
+            }
+        };
+        if shown && let Trusted::Besides(_) = trusted {
+            let open = law.reads_open();
+            let others = (self.within.model().declared_by_design::<kind::Rule>())
+                .filter(|other| *other != law)
+                .filter(|other| other.reads_open().iter().any(|of| open.contains(of)));
+            for other in others {
+                let Some(contract) = other.stated_law() else {
+                    continue;
+                };
+                let plan = Interpreting::<Solving<'_, '_, '_>, OverDesign>::stated_plan(contract);
+                let fails = match self.fails_under(&plan, gave, Trusted::Shown) {
+                    Ok(None) => false,
+                    Ok(Some(_)) => true,
+                    Err(why) => {
+                        Sought::unsettled(why)?;
+                        true
+                    }
+                };
+                if fails {
+                    shown = false;
+                    break;
+                }
+                let ok = match self.meets_contracts(&plan, gave) {
+                    Ok(ok) => ok,
+                    Err(why) => {
+                        Sought::unsettled(why)?;
+                        false
+                    }
+                };
+                if !ok {
+                    shown = false;
+                    break;
+                }
+            }
+        }
+        Ok(if shown {
+            Sought::Held
+        } else {
+            Sought::Unsettled(Blocker::Unwitnessed)
+        })
+    }
+
+    /// Whether the one value `gave` holds each op with no body to meets the
+    /// op's contract at each call the law `plan` reads makes, at each value
+    /// of its variables.
+    fn meets_contracts(
+        &self,
+        plan: &SkolemPlan<'a>,
+        gave: &OpenValues,
+    ) -> Result<bool, NoTerm<'a>> {
+        let meets = self.solve(|w| {
+            let mut s = Interpreting::over(self.within, Trusted::Shown);
+            s.pin_open(gave.clone());
+            s.divert_pinned();
+            // The law's truth is left out: its calls alone gather what their contracts state.
+            let _ = s.rule_truth_stated(plan, None, w.domain());
+            let asked = s.pinned_contracts(w.domain());
+            let decided = w.decide(&mut s, asked, |_, _| Err(NoTerm::UNCONFIRMED))?;
+            Ok(Some(matches!(decided, Concluded::Holds(_))))
+        });
+        match meets {
+            Ok(Some(ok)) => Ok(ok),
+            Ok(None) => Ok(false),
+            Err(why) => Err(why),
+        }
+    }
+
+    /// Whether the law the design states as `law` can hold with the
+    /// contracts of the ops it reads, as far as the solver tells.
+    fn can_hold_alone(&self, law: Declared<'a, kind::Rule>) -> bool {
+        let Some(contract) = law.stated_law() else {
+            return true;
+        };
+        if self.budget.get() == 0 {
+            return false;
+        }
+        let plan = Interpreting::<Solving<'_, '_, '_>, OverDesign>::stated_plan(contract);
+        match self.holds_at(&plan, None, Trusted::Shown) {
+            Ok(HeldAt::Cannot(_)) => false,
+            Err(NoTerm::Undecided(Blocker::Solver(unknown, _))) if unknown.is_search_limit() => {
+                false
+            }
+            _ => true,
+        }
+    }
+
+    /// Whether the law `plan` reads can hold, at `inputs` where they are
+    /// some: what the ops with no body gave where it can, or the givens
+    /// that show it cannot.
+    fn holds_at(
+        &self,
+        plan: &SkolemPlan<'a>,
+        inputs: Option<&[EvalValue]>,
+        trusted: Trusted,
+    ) -> Result<HeldAt<'a>, NoTerm<'a>> {
+        let held = self.solve(|w| {
+            let mut s = Interpreting::over(self.within, trusted);
+            let asked = s.rule_truth_stated(plan, inputs, w.domain());
+            let mut gave = OpenValues::default();
+            let satisfied = w.satisfy(&mut s, asked, KeepsCalls::Kept, |read, _| {
+                if !read.holds_skolem(plan)? {
+                    return Err(NoTerm::UNCONFIRMED);
+                }
+                gave = read.open_values();
+                Ok(())
+            })?;
+            Ok(Some(match satisfied {
+                Satisfied::Can => HeldAt::Can(gave),
+                Satisfied::Cannot(used) => HeldAt::Cannot(used),
+            }))
+        });
+        held.map(|held| held.unwrap_or(HeldAt::Can(OpenValues::default())))
+    }
+
+    /// Values of the law's variables where it fails while each op with no
+    /// body gives what `gave` says it gave at each call, with what the
+    /// model gives what the law reads; none where it holds there.
+    fn fails_under(
+        &self,
+        plan: &SkolemPlan<'a>,
+        gave: &OpenValues,
+        trusted: Trusted,
+    ) -> Result<Option<(Vec<EvalValue>, ModelReads<'a>)>, NoTerm<'a>> {
+        self.solve(|w| {
+            let mut s = Interpreting::over(self.within, trusted);
+            s.pin_open(gave.clone());
+            let asked = s.rule_truth_stated(plan, None, w.domain());
+            let mut found = None;
+            let decided = w.decide(&mut s, asked, |read, _| {
+                if read.holds_skolem(plan)? {
+                    return Err(NoTerm::UNCONFIRMED);
+                }
+                let inputs = read.inputs_of(plan).ok_or(NoTerm::UNCONFIRMED)?;
+                found = Some((inputs, read.named()));
+                Ok(Witness::Value(
+                    ModelValue::truth(self.within.model(), false),
+                    Vec::new(),
+                ))
+            })?;
+            Ok(match decided {
+                Concluded::Breaks(_) => found,
+                Concluded::Holds(_) => None,
+            })
+        })
+    }
+
+    /// Whether what else the design states implies the rule no step is
+    /// held to, as the goals `trusted` gives them.
+    fn implied(
+        &self,
+        contract: Contract<'a>,
+        skolem: Option<&SkolemPlan<'a>>,
+        reads_state: bool,
+        trusted: Trusted,
+    ) -> Concluding<'a> {
+        self.solve(|w| {
+            let mut s = Interpreting::over(self.within, trusted);
+            if let Some(plan) = &skolem {
+                let asked = s.rule_truth_skolem(plan, w.domain());
+                return w.decide(&mut s, asked, |read, _| {
+                    if read.holds_skolem(plan)? {
+                        return Err(NoTerm::UNCONFIRMED);
+                    }
+                    Ok(Witness::Value(
+                        ModelValue::truth(self.within.model(), false),
+                        read.named(),
+                    ))
+                });
+            }
+            let asked = s.rule_truth(contract, w.domain());
+            if !reads_state {
+                return w.decide(&mut s, asked, |read, _| {
+                    rule_shown(self.within.model(), read, contract, false)
+                });
+            }
+            let satisfied = w.satisfy(&mut s, asked, KeepsCalls::Kept, |read, _| {
+                rule_shown(self.within.model(), read, contract, true).map(drop)
+            })?;
+            Ok(match satisfied {
+                Satisfied::Can => Concluded::Holds(Evidence::Satisfied),
+                Satisfied::Cannot(used) => Concluded::Breaks(Witness::contradicts(&used)),
+            })
+        })
+    }
+}
+
+/// The prover over one design's interpretation: each goal form decided by
+/// its own tactics, each goal in engines of its own.
+pub struct Prover<'a> {
+    within: &'a Interpreted,
+    /// A guard's answer reads its case alone, so each is asked once for
+    /// every goal that reads it.
+    guards: GuardsTaken<'a>,
+    /// Cached verification status for pure callables and their obligations.
+    verified: VerifiedReturns<'a>,
+    /// Whether per-goal solver profiling and trace data is recorded.
+    profiling: bool,
+    /// Solver work and timeline point limits for this prover run.
+    limits: ProverLimits,
+}
+
+impl<'a> Prover<'a> {
+    /// The prover over the model `within` interprets: its terms, machines
+    /// and attributes in effect, with std's natives and the design's
+    /// deliverables.
+    #[must_use]
+    pub const fn over(within: &'a Interpreted) -> Prover<'a> {
+        Prover {
+            within,
+            guards: GuardsTaken {
+                held: Mutex::new(BTreeMap::new()),
+                #[cfg(test)]
+                asked: std::sync::atomic::AtomicUsize::new(0),
+            },
+            verified: VerifiedReturns::new(),
+            profiling: false,
+            limits: ProverLimits::defaults(),
+        }
+    }
+
+    /// The prover over `within` with per-goal profiling and trace collection enabled.
+    #[must_use]
+    pub const fn profiling(within: &'a Interpreted) -> Prover<'a> {
+        Prover {
+            within,
+            guards: GuardsTaken {
+                held: Mutex::new(BTreeMap::new()),
+                #[cfg(test)]
+                asked: std::sync::atomic::AtomicUsize::new(0),
+            },
+            verified: VerifiedReturns::new(),
+            profiling: true,
+            limits: ProverLimits::defaults(),
+        }
+    }
+
+    /// Applies custom solver work and timeline point limits to this prover.
+    #[must_use]
+    pub const fn with_limits(mut self, limits: ProverLimits) -> Prover<'a> {
+        self.limits = limits;
+        self
+    }
+
+    /// The interpretation this prover works over.
+    pub(crate) const fn within(&self) -> &'a Interpreted {
+        self.within
+    }
+
+    /// The solver and timeline limits active for this prover.
+    pub(crate) const fn limits(&self) -> ProverLimits {
+        self.limits
+    }
+
+    /// Runs `f` with a solver wired to a fresh single goal budget.
+    fn with_solver<T>(&self, f: impl FnOnce(BySolver<'_, 'a>) -> T) -> T {
+        let budget = Cell::new(self.limits.work_budget());
+        f(BySolver::over(self, &budget))
+    }
+
+    /// How the guard of `step` lets it be taken, cached across goals.
+    pub(crate) fn step_guard(&self, step: StepRef<'a>) -> Taken<'a> {
+        if !step.is_case() {
+            return match step.taking() {
+                StepTaking::Failed(why) => Taken::Maybe(NoTerm::Failed(why.clone())),
+                StepTaking::Always | StepTaking::Guarded => Taken::Always,
+            };
+        }
+        match step.taking() {
+            StepTaking::Always => Taken::Always,
+            StepTaking::Failed(why) => Taken::Maybe(NoTerm::Failed(why.clone())),
+            StepTaking::Guarded => {
+                step.branded(|m, owned| self.with_solver(|solver| solver.guard(m, owned)))
+            }
+        }
+    }
+
+    /// Whether one of the moving steps leaving `state` on `event` is taken
+    /// whatever holds in `state`.
+    pub(crate) fn timer_leaves(
+        &self,
+        state: State<'a>,
+        event: Declared<'a, kind::Event>,
+    ) -> Concluding<'a> {
+        state.branded(|m, owned| {
+            self.with_solver(|solver| {
+                solver.on_machine(m, |w, mut s| {
+                    Machine::new(w, &mut s, m).leaves_on(owned, event)
+                })
+            })
+        })
+    }
+
+    /// Whether `step` is taken on some pair where `when` holds before the step.
+    pub(crate) fn step_taken_where(&self, step: StepRef<'a>, when: TermRef<'a>) -> Concluding<'a> {
+        step.branded(|m, owned| {
+            self.with_solver(|solver| {
+                solver.on_machine(m, |w, mut s| {
+                    Machine::new(w, &mut s, m).taken_where(owned, when)
+                })
+            })
+        })
+    }
+
+    /// What is decided of `goal`. It reads `goal` and the design alone, so
+    /// it is the same whatever goals are decided before or after it.
+    ///
+    /// # Errors
+    /// The goal rests on a part of the design that holds this error, which
+    /// shows itself.
+    pub fn decide(&self, goal: Goal<'a>) -> Result<Decided<'a>, Reported> {
+        if !self.profiling {
+            return self.decide_inner(goal);
+        }
+        let (result, profile) = crate::profile::collect(|| self.decide_inner(goal));
+        result.map(|decided| decided.with_profile(profile))
+    }
+
+    fn decide_inner(&self, goal: Goal<'a>) -> Result<Decided<'a>, Reported> {
+        if goal.unwritten() {
+            crate::profile::set_tactic("unwritten");
+            let kept = Verdict::Concluded(Concluded::Holds(Evidence::Unwritten));
+            return Ok(Decided::of(goal, kept));
+        }
+        if let Some(why) = goal.failure() {
+            return Err(why.clone());
+        }
+        let verdict = self
+            .rule(&goal)
+            .map(Verdict::Concluded)
+            .or_else(NoTerm::verdict)?;
+        Ok(Decided::of(goal, verdict))
+    }
+
+    fn rule(&self, goal: &Goal<'a>) -> Concluding<'a> {
+        let mut eval = ByEval::over(self);
+        let budget = Cell::new(self.limits.work_budget());
+        let solver = || {
+            crate::profile::set_tactic("solver");
+            BySolver::over(self, &budget)
+        };
+        let eval_hit = |decided: Concluded<'a>| {
+            crate::profile::set_tactic("eval");
+            Ok(decided)
+        };
+        match &goal.0 {
+            GoalForms::Meets(goal) => {
+                let res = match eval.meets(goal) {
+                    Some(decided) => eval_hit(decided),
+                    None => solver().meets(goal),
+                };
+                self.verified
+                    .record_obligation(goal.obligation, is_unconditionally_verified(&res));
+                res
+            }
+            GoalForms::Narrows(goal) => eval.narrows(goal).map_or(Err(NoTerm::NO_TACTIC), eval_hit),
+            GoalForms::Describes(goal) => {
+                crate::profile::set_tactic("eval");
+                ByEval::describes(*goal).unwrap_or(Err(NoTerm::NO_TACTIC))
+            }
+            GoalForms::Holds(goal) => {
+                if goal.rule.route().is_some_and(|route| route.over_run()) {
+                    crate::profile::set_tactic("progress");
+                    BySolver::runs(self, *goal)
+                } else {
+                    match eval.holds(*goal) {
+                        Some(decided) => eval_hit(decided),
+                        None => solver().holds(*goal),
+                    }
+                }
+            }
+            GoalForms::OverModel(goal) => {
+                crate::profile::set_tactic("eval");
+                eval.over_model(*goal)
+            }
+            GoalForms::Answers(goal) => {
+                crate::profile::set_tactic("progress");
+                crate::progress::Runs { prover: self }.answers(goal.op)
+            }
+            GoalForms::OverDeclared(goal) => {
+                crate::profile::set_tactic("eval");
+                eval.over_declared(goal)
+            }
+            GoalForms::Disjoint(goal) => match ByEval::disjoint(goal) {
+                Some(decided) => eval_hit(decided),
+                None => goal.overlap.branded(|m, overlap| {
+                    solver().on_machine(m, |w, mut s| Machine::new(w, &mut s, m).disjoint(overlap))
+                }),
+            },
+            GoalForms::PairCovered(goal) => match ByEval::pair_covered(goal) {
+                Some(decided) => eval_hit(decided),
+                None => goal.pair.branded(|m, pair| {
+                    solver().on_machine(m, |w, mut s| Machine::new(w, &mut s, m).covered(pair))
+                }),
+            },
+            GoalForms::CaseTaken(goal) => match ByEval::case_taken(goal) {
+                Some(decided) => eval_hit(decided),
+                None => solver().case_taken(goal),
+            },
+            GoalForms::ForInputs(goal) => solver().for_inputs(goal),
+            GoalForms::LeftWithin(goal) => solver().left_within(goal),
+            GoalForms::CanTake(goal) => solver().can_take(goal),
+            GoalForms::Reach(goal) => solver().reach(*goal),
+            GoalForms::Step(goal) => solver().step(goal),
+        }
+    }
+}
+
+#[cfg(test)]
+mod benchmarks;
+#[cfg(test)]
+mod tests;

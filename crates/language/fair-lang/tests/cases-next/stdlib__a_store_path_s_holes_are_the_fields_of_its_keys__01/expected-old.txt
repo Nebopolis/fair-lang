@@ -1,0 +1,10 @@
+error[types.template] a/x.fair:7 the holes of a template name the fields of a record, and a `no_holes` has none: state the record they name, as a `file` or a `dir` does in its `keys` field
+error[types.template] a/x.fair:15 the holes of a template name the fields of a record, and a `text` has none: state the record they name, as a `file` or a `dir` does in its `keys` field
+error[names.no_row] a/x.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:8 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:15 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:16 the node has no row in the ids table, so fmt mints it one

@@ -1,0 +1,10 @@
+error[types.form] a/x.fair:8 cast: the type parameter `T` of `cast` is in no parameter's type, so no call decides it
+error[types.mismatch] a/x.fair:5 bad: `0` is a number, where T is asked
+error[types.mismatch] a/x.fair:6 worse: `x` is a T, where int is asked
+error[names.no_row] a/x.fair:2 first_of: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 pick: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 same: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 bad: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 worse: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 a: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 cast: has no row in meta/ids.tsv; fmt mints one

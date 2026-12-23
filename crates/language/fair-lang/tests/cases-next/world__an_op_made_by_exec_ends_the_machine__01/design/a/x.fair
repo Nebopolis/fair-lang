@@ -1,0 +1,16 @@
+# fair
+use std.process
+enum s = ready | ran | gone
+enum e = go | again
+record r { s: s }
+interface Prog
+  op Run(text) → int
+    via process.exec
+effect note
+component launcher
+  machine m over r.s on e initial ready terminal gone
+    ready on go → gone do Prog.Run
+    ready on again → ran do Prog.Run, note
+    ran on go → ready do Prog.Run
+flow launcher → prog { Prog.Run }
+component prog

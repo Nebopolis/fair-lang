@@ -1,0 +1,13 @@
+error[steps.breaks] a/x.fair:12 r_not_ay: `idle on sa → busy` at line 8 breaks it: state′ = busy, f′ = a.y
+warning[machines.dead_end] a/x.fair:7 m: `busy` is no terminal state, and no transition leaves it
+warning[machines.dead_end] a/x.fair:7 m: `done` is no terminal state, and no transition leaves it
+warning[steps.undecided] a/x.fair:13 r_ratio: undecided: after `idle on three → done` at line 9, it rests on what the check cannot read: (r ∈ ratio)′
+warning[steps.undecided] a/x.fair:14 r_not_ratio: undecided: after `idle on three → done` at line 9, it rests on what the check cannot read: (r ∈ ratio)′
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 a: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 b: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 box: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 puta: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 put3: has no row in meta/ids.tsv; fmt mints one

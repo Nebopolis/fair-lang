@@ -1,0 +1,6 @@
+error[load.over] a/x.fair:9 store: `store` holds 5 calls at once, and its flows bring 6 from `client` over `Rows.List` 2/s × 1 copies × 3 tries × 1s = 6
+note[flows.unserved] a/x.fair:10 client: nothing serves Rows.List
+error[names.no_row] a/x.fair:4 Rows: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 store: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 : has no row in meta/ids.tsv; fmt mints one

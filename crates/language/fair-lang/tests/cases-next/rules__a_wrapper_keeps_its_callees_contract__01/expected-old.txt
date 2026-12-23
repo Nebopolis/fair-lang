@@ -1,0 +1,9 @@
+warning[types.refinement] a/x.fair:8 bad: the parameter `l` of `shown` asks `tag(n) ≠ ""` of the call `tag(n)`, which what holds there does not imply: nothing
+error[names.no_row] a/x.fair:2 label: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 tag_of: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 name_of: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 tag: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 name: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 shown: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 bad: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 good: has no row in meta/ids.tsv; fmt mints one

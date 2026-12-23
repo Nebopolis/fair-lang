@@ -1,0 +1,26 @@
+[package]
+name = "fair-types"
+description = "The types of a .fair design: what a type is, the one relation between two types, what each declaration states, and the codes of the types kind"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Ids and their arena, names, exact numbers, spans and the error a failed lookup holds.
+fair-base = { path = "../../foundation/fair-base" }
+# Arenas, spans, diagnostics, error codes, id maps and exact rationals.
+fair-lang-base = { path = "../fair-lang-base" }
+# The core's identity space: the layered tables of the types and the
+# signatures, and the facts settled once per written position.
+fair-core-ids = { path = "../fair-core-ids" }
+# The derives of a layered table and of a role vocabulary.
+fair-lang-derive = { path = "../fair-lang-derive" }
+# What each name of a design names: the stage below the types.
+fair-names = { path = "../fair-names" }
+# The trees a type expression and a declaration's line read from.
+fair-syntax = { path = "../fair-syntax" }
+
+[lints]
+workspace = true

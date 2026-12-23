@@ -1,0 +1,16 @@
+# fair
+use std.view
+record kite { colour: text }
+record boat { name: text }
+view.view kites {
+  of = kite,
+  at = command { program = "harbour", words = ["kites"], layout = view.line_layout.table },
+  shows = [colour]
+}
+fn kites_text(ks: list[kite]) → list[text] = view.lines(kites, ks)
+fn boats_text(bs: list[boat]) → list[text] = view.lines(kites, bs)
+view.view counts {
+  of = int,
+  at = command { program = "harbour", words = ["count"], layout = view.line_layout.table },
+  shows = []
+}

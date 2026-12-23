@@ -1,0 +1,7 @@
+error[names.unresolved] jobs/life.fair:8 life: `job_event` names nothing in scope
+error[names.unresolved] jobs/life.fair:8 life: `job.state` names nothing in scope
+note[names.renamed] jobs/life.fair:6 aide: renamed from `helper` by hand; fmt moves its row
+error[names.no_row] jobs/life.fair:10: this case and 1 more beside it have no row, and the rows 1vs0ncaf, yqf5gy4a name a case that is gone; remove from meta/ids.tsv the rows of the ones removed, then fmt
+error[names.no_row] jobs/life.fair:4 spec: has no row in meta/ids.tsv; fmt mints one
+warning[names.stale_row] meta/ids.tsv: the row 1vs0ncaf names no case; fmt keeps it while a node's row is in doubt
+warning[names.stale_row] meta/ids.tsv: the row yqf5gy4a names no case; fmt keeps it while a node's row is in doubt

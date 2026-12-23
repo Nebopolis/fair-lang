@@ -1,0 +1,6 @@
+# fair
+use std.strings
+record row_holes { n: int }
+const row: template[row_holes] = "row {n}"
+fn label(n: int) → text = row { n = n }
+  rule r_label must then result = "row " ++ strings.decimal(n)

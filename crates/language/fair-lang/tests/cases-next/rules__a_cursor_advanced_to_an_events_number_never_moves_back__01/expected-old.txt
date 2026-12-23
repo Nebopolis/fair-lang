@@ -1,0 +1,10 @@
+error[steps.breaks] a/x.fair:12 r_always_on: `busy on go → stay` at line 10 breaks it: last.at = 0, last.at′ = 0
+error[steps.breaks] a/x.fair:12 r_always_on: `idle on go → busy` at line 7 breaks it: last.at = 0, last.at′ = 0
+error[steps.breaks] a/x.fair:13 r_at_field: `idle on go → busy` at line 7 breaks it: state = idle, last.at′ = 0, seq = 1
+error[names.no_row] a/x.fair:3 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 r_never_back: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 r_always_on: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 r_at_field: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,58 @@
+# fair
+use std.observed
+use std.strings
+enum ev = start | failed
+enum st = reading | usage | going
+enum reason = twice | bad_schedule | bad_include
+record secret { from_stdin: bool, name: text }
+record spec { schedule: text?, include: list[text], secrets: list[secret] }
+enum command =
+  | create { spec: spec }
+  | runs { all: bool, limit: int?, before: text? }
+  | show { id: int }
+fn secrets_named(c: command) → list[secret] = match c | create { @spec } → spec.secrets | else → []
+fn piped_count(c: command) → int = length(each r ∈ secrets_named(c) where r.from_stdin · r)
+fn first_of(l: list[reason?]) → reason? = first(
+  flatten(each r ∈ l · match r | none → [] | @v → [v])
+)
+fn when_refused(refused: bool, r: reason) → reason? = match refused | true → r | false → none
+fn schedule_refusal(s: text?) → reason? = (
+  match s | none → none | @v → when_refused(v = "", reason.bad_schedule)
+)
+fn include_refusal(i: list[text]) → reason? = when_refused(length(i) > 3, reason.bad_include)
+fn refusal_of(c: command) → reason? = first_of(
+  [
+    when_refused(piped_count(c) > 1, reason.twice),
+    match c
+    | create { @spec } → first_of([schedule_refusal(spec.schedule), include_refusal(spec.include)])
+    | else → none
+  ]
+)
+fn flags_ok(c: command) = (
+  match c
+  | runs { all = true, @limit, before = @upto, etc } → limit = none ∧ upto = none
+  | else → true
+)
+record call { st: st, chosen: command } where (
+  st = going ⇒ flags_ok(chosen) ∧ refusal_of(chosen) = none
+)
+component outside
+  via observed.outside
+component cli
+  var inv: call
+  var err: list[text]
+  machine m over inv.st on ev initial reading terminal usage, going otherwise stay
+    reading on failed → usage do print_usage
+    reading on start
+      | ¬ flags_ok(inv.chosen) → usage do print_usage
+      | refusal_of(inv.chosen) ≠ none → usage do print_refusal
+      | else → going
+  effect print_usage reads inv writes err
+    rule p_usage must then (
+      length(err') > length(err) ∧ (∃ l ∈ err' · strings.contains(l, "usage"))
+    )
+  effect print_refusal reads inv writes err
+    rule p_refusal must then (
+      match refusal_of(inv.chosen) | none → err' = err | @r → err' = err ++ ["refused"]
+    )
+flow outside → cli { start, failed }

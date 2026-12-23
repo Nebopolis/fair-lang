@@ -1,0 +1,6 @@
+# fair
+record job { n: int }
+fn f(j: job, lo: (int where self ≤ j.n)) → (int where self ≥ lo) ∈ int where (
+  self ≥ j.nope ∧ self ≤ gone
+)
+const c: int ∈ int where self ≥ missing

@@ -1,0 +1,9 @@
+warning[machines.unhandled] a/x.fair:8 `idle` takes no transition on `stop`, which can reach it, and no `otherwise` answers it: each such pair is a question until a transition or `→ stay` answers it
+warning[machines.unhandled] a/x.fair:8 `busy` takes no transition on `go`, which can reach it, and no `otherwise` answers it: each such pair is a question until a transition or `→ stay` answers it
+warning[machines.unhandled] a/x.fair:8 `busy` takes no transition on `tick`, which can reach it, and no `otherwise` answers it: each such pair is a question until a transition or `→ stay` answers it
+error[names.no_row] a/x.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:3 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:11 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:13 the node has no row in the ids table, so fmt mints it one

@@ -1,0 +1,8 @@
+# fair
+unit usd
+type percent = int where self ∈ 0 .. 100
+enum mode = `on` | off
+record r { m: mode = `on`, cap: usd = 3, wait: duration = 30 }
+const p: percent = 150
+const q: mode = maybe
+const t: duration = 5s + 3

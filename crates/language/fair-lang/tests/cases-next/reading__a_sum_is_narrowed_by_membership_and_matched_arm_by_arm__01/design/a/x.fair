@@ -1,0 +1,13 @@
+# fair
+enum shade = light | dark
+enum tone = dark | bright
+fn up(w: text ∪ int) → int = match w | ∈ int → w + 1 | ∈ text → 0
+fn guard(w: text ∪ int) → bool = w ∉ int ∨ w > 2
+fn loose(w: text ∪ int) → int = w + 1
+fn short(w: text ∪ int ∪ bool) → int = match w | ∈ text → 1 | ∈ int → w
+fn tint(v: shade ∪ int) → int = match v | light → 1 | dark → 2 | ∈ int → v
+fn both(v: shade ∪ tone) → bool = v is dark
+fn by_case(w: text ∪ list[int]) → int
+  | ∈ text → 0
+  | [] → 0
+  | [@x, etc] → x

@@ -1,0 +1,24 @@
+# fair
+use std.store
+use std.clock
+use std.observed
+const most: duration = 2s
+enum cst = idle | asking | done
+enum cev = start | settled via clock.timer { after = 1s }
+record cli { state: cst }
+record rec { n: int }
+store.file layout { path = "~/layout.json", holds = rec }
+effect save writes layout
+  via clock.blocking
+  via clock.limit { most = 1s }
+component client
+  var c: cli
+  machine cm over cli.state on cev initial idle terminal done
+    idle on start → asking do save
+    asking on settled → done
+    asking on start → stay
+    idle on settled → stay
+    rule r_save_in_time must when start then ◇≤ most · state = done
+component user
+  via observed.outside
+flow user → client { start }

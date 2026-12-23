@@ -1,0 +1,27 @@
+# fair
+use std.observed { observed }
+use std.clock { blocking, limit }
+fn own_exe → path
+  via observed { by = system }
+fn started(pid: int) → time?
+  via observed { by = system }
+fn start_ticks(pid: int) → text?
+  via observed { by = system }
+effect run(program: text)
+  via blocking
+fn wrapped(wrapper: list[text], program: text, args: list[text]) → list[text] = (
+  wrapper ++ [program] ++ args
+)
+fn shell_words(t: text) → list[text]?
+fn shell_quote(t: text) → text ∈ text where shell_words(self) = [t]
+record own_group {}
+  via attr { on = { `op`, `effect`, `fn` } }
+record detached {}
+  given detached
+  via attr { on = { `op`, `effect`, `fn` } }
+record holds_pipes {}
+  via attr { on = { `interface`, `op`, `effect`, `fn` } }
+record exec {}
+  given exec
+  via attr { on = { `op` } }
+const execs: check_kind = _ {}

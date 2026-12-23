@@ -1,0 +1,2 @@
+# fair 1.0
+deliver.check design { program = "cargo", args = ["test"] }

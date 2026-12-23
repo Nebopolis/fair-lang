@@ -1,0 +1,267 @@
+//! Laws of the design no step is held to: one over functions that all have
+//! bodies is a theorem of them, and one that rests on a function with no
+//! body is a statement of that function, an error only where it cannot
+//! hold with what else the design states of it.
+
+use super::{Design, Goal, find};
+use crate::Awaits;
+use fair_base::{Plainly, Severity};
+use fair_prove::{Decision, Holds};
+use fair_sema::model::declared::kind;
+
+/// A function the design states by its result's bound alone, and one it
+/// states by a contract alone.
+const OPEN: &str = "pub fn probe_free(n: int) → int ∈ int where self ≥ 0\n\
+    pub fn probe_ruled(n: int) → int\n  rule r_ruled must then result ≥ 0\n";
+
+/// Each finding of `design` whose words are of `rule`: its code, its
+/// severity and its words.
+fn found_of(design: &Design, rule: &str) -> Vec<(String, Severity, String)> {
+    let checked = design.checked();
+    let path = find::<kind::Rule>(design.modelled(), rule)
+        .path()
+        .to_string();
+    let findings = checked.findings().filter(|shown| {
+        let words = Plainly(&shown.message()).to_string();
+        words.starts_with(&format!("`{path}`"))
+    });
+    let each = findings.map(|shown| {
+        let words = Plainly(&shown.message()).to_string();
+        (shown.code().to_string(), shown.severity(), words)
+    });
+    each.collect()
+}
+
+/// What the check decided of the law `rule`.
+fn decided(design: &Design, rule: &str) -> Decision {
+    let checked = design.checked();
+    let rule = find::<kind::Rule>(design.modelled(), rule);
+    let goal = Goal::from(Holds { rule });
+    let decided = super::decided_of(&checked.ledger, &goal);
+    let [decided] = decided.as_slice() else {
+        panic!("one goal of the law, not {decided:?}");
+    };
+    decided.decision()
+}
+
+#[test]
+fn a_law_that_narrows_a_function_with_no_body_is_stated_and_fails_nothing() {
+    for (rule, over) in [
+        ("r_probe_new", "probe_free"),
+        ("r_ruled_new", "probe_ruled"),
+    ] {
+        let text = format!("{OPEN}rule {rule} must then ∀ n ∈ int · {over}(n) ≤ 10\n");
+        let design = Design::load(&text);
+        let found = found_of(&design, rule);
+        let [(code, severity, words)] = found.as_slice() else {
+            panic!("one finding of {rule}, not {found:?}");
+        };
+        assert_eq!(code, "steps.stated", "{words}");
+        assert_eq!(*severity, Severity::Gap, "{words}");
+        assert!(words.contains(&format!("`a.{over}`")), "{words}");
+        let checked = design.checked();
+        let failing = checked.findings().filter(|shown| shown.severity().fails());
+        assert_eq!(failing.count(), 0, "{found:?}");
+    }
+}
+
+#[test]
+fn a_law_that_contradicts_the_contract_of_a_function_with_no_body_names_both() {
+    for (rule, over) in [
+        ("r_probe_bad", "probe_free"),
+        ("r_ruled_bad", "probe_ruled"),
+    ] {
+        let text = format!("{OPEN}rule {rule} must then ∀ n ∈ int · {over}(n) < 0\n");
+        let design = Design::load(&text);
+        assert_eq!(decided(&design, rule), Decision::Breaks);
+        let found = found_of(&design, rule);
+        let [(code, severity, words)] = found.as_slice() else {
+            panic!("one finding of {rule}, not {found:?}");
+        };
+        assert_eq!(code, "steps.breaks", "{words}");
+        assert_eq!(*severity, Severity::Error, "{words}");
+        let said = format!("`a.{rule}` cannot hold with what `a.{over}");
+        assert!(words.contains(&said), "{words}");
+    }
+}
+
+#[test]
+fn a_false_law_over_functions_with_bodies_breaks_as_computed() {
+    let text = "fn inc(n: int) → int = n + 1\n\
+        rule r_inc_small must then ∀ n ∈ int · inc(n) ≤ 10\n";
+    let design = Design::load(text);
+    assert_eq!(decided(&design, "r_inc_small"), Decision::Breaks);
+    let found = found_of(&design, "r_inc_small");
+    let [(code, severity, words)] = found.as_slice() else {
+        panic!("one finding of the law, not {found:?}");
+    };
+    assert_eq!(code, "steps.breaks", "{words}");
+    assert_eq!(*severity, Severity::Error, "{words}");
+    assert!(words.contains("computes to false where "), "{words}");
+}
+
+#[test]
+fn two_laws_over_a_function_with_no_body_that_cannot_both_hold_name_each_other() {
+    let text = format!(
+        "{OPEN}rule r_low must then ∀ n ∈ int · probe_ruled(n) ≤ 10\n\
+         rule r_high must then ∀ n ∈ int · probe_ruled(n) ≥ 20\n"
+    );
+    let design = Design::load(&text);
+    for (rule, other) in [("r_low", "r_high"), ("r_high", "r_low")] {
+        assert_eq!(decided(&design, rule), Decision::Breaks);
+        let found = found_of(&design, rule);
+        let [(code, severity, words)] = found.as_slice() else {
+            panic!("one finding of {rule}, not {found:?}");
+        };
+        assert_eq!(code, "steps.breaks", "{words}");
+        assert_eq!(*severity, Severity::Error, "{words}");
+        assert!(
+            words.contains(&format!("`a.{rule}` cannot hold")),
+            "{words}"
+        );
+        assert!(words.contains(&format!("`a.{other}`")), "{words}");
+    }
+}
+
+#[test]
+fn a_law_false_at_an_input_whatever_its_function_with_no_body_gives_breaks_as_computed() {
+    let text = format!(
+        "{OPEN}fn inc(n: int) → int = n + 1\n\
+         rule r_mixed must then ∀ n ∈ int · inc(n) ≤ 10 ∧ probe_free(n) ≤ 10\n"
+    );
+    let design = Design::load(&text);
+    assert_eq!(decided(&design, "r_mixed"), Decision::Breaks);
+    let found = found_of(&design, "r_mixed");
+    let [(code, severity, words)] = found.as_slice() else {
+        panic!("one finding of the law, not {found:?}");
+    };
+    assert_eq!(code, "steps.breaks", "{words}");
+    assert_eq!(*severity, Severity::Error, "{words}");
+    assert!(words.contains("computes to false where "), "{words}");
+}
+
+#[test]
+fn a_law_another_stated_law_implies_is_stated_and_names_that_law() {
+    let text = format!(
+        "{OPEN}rule r_low must then ∀ n ∈ int · probe_ruled(n) ≤ 10\n\
+         rule r_lower must then ∀ n ∈ int · probe_ruled(n) ≤ 20\n"
+    );
+    let design = Design::load(&text);
+    assert_eq!(decided(&design, "r_lower"), Decision::Holds);
+    let found = found_of(&design, "r_lower");
+    let [(code, severity, words)] = found.as_slice() else {
+        panic!("one finding of the law, not {found:?}");
+    };
+    assert_eq!(code, "steps.stated", "{words}");
+    assert_eq!(*severity, Severity::Gap, "{words}");
+    assert!(words.contains("`a.r_low` already says it"), "{words}");
+}
+
+#[test]
+fn a_callers_rule_that_follows_from_a_stated_law_alone_holds_and_waits_on_that_law() {
+    let text = format!(
+        "{OPEN}rule r_low must then ∀ n ∈ int · probe_ruled(n) ≤ 10\n\
+         pub fn caller(n: int) → int = probe_ruled(n)\n  \
+         rule r_caller_small must then result ≤ 10\n"
+    );
+    let design = Design::load(&text);
+    let checked = design.checked();
+    let modelled = design.modelled();
+    let under = find::<kind::Rule>(modelled, "r_caller_small")
+        .for_inputs()
+        .expect("a rule under a function");
+    let goal = Goal::from(fair_prove::ForInputs::from(under));
+    let decided = super::decided_of(&checked.ledger, &goal);
+    let [decided] = decided.as_slice() else {
+        panic!("one goal of the caller's rule, not {decided:?}");
+    };
+    assert_eq!(decided.decision(), Decision::Holds, "{decided:?}");
+    let open: Vec<(Awaits, String)> = (checked.open())
+        .map(|item| (item.awaits(), Plainly(&item.message()).to_string()))
+        .collect();
+    let [(awaits, words)] = open.as_slice() else {
+        panic!("one open item, not {open:?}");
+    };
+    assert_eq!(*awaits, Awaits::Law, "{words}");
+    assert!(words.contains("`a.r_low`"), "{words}");
+}
+
+#[test]
+fn a_law_what_else_is_stated_implies_holds_with_no_finding() {
+    for (rule, over) in [
+        ("r_probe_said", "probe_free"),
+        ("r_ruled_said", "probe_ruled"),
+    ] {
+        let text = format!("{OPEN}rule {rule} must then ∀ n ∈ int · {over}(n) ≥ 0\n");
+        let design = Design::load(&text);
+        assert_eq!(decided(&design, rule), Decision::Holds);
+        assert_eq!(found_of(&design, rule), Vec::new());
+    }
+}
+
+#[test]
+fn a_law_beside_another_that_contradicts_the_contract_is_not_found_for_it() {
+    let text = format!(
+        "{OPEN}rule r_probe_new must then ∀ n ∈ int · probe_free(n) ≤ 10\n\
+         rule r_probe_bad must then ∀ n ∈ int · probe_free(n) < 0\n"
+    );
+    let design = Design::load(&text);
+    let codes = |rule| {
+        let found = found_of(&design, rule);
+        found.into_iter().map(|(code, ..)| code).collect::<Vec<_>>()
+    };
+    // What `r_probe_bad` states cannot hold, so whether `r_probe_new` can is not decided.
+    assert_eq!(codes("r_probe_new"), ["steps.stated_undecided"]);
+    assert_eq!(codes("r_probe_bad"), ["steps.breaks"]);
+    let found = found_of(&design, "r_probe_new");
+    let said = found.iter().any(|(.., words)| words.contains("already"));
+    assert!(!said, "a law that cannot hold says nothing: {found:?}");
+}
+
+#[test]
+fn a_law_that_contradicts_a_contract_read_at_its_input_is_not_found_to_hold() {
+    let text = "pub fn next(n: int) → int\n  rule r_next must then result > n\n\
+        rule r_cap must then ∀ n ∈ int · next(n) ≤ 100\n";
+    let design = Design::load(text);
+    let found = found_of(&design, "r_cap");
+    let [(code, _, words)] = found.as_slice() else {
+        panic!("one finding of the law, not {found:?}");
+    };
+    assert_ne!(code, "steps.stated", "{words}");
+}
+
+#[test]
+fn a_law_over_a_recursive_function_and_one_with_no_body_is_not_found_to_hold_where_it_cannot() {
+    let text = "fn total(xs: list[int]) → int\n  \
+        | [] → 0\n  \
+        | [@x, ...@rest] → x + total(rest)\n\
+        pub fn price(n: int) → int\n  rule r_price must then result ≥ n\n\
+        rule r_cap must then ∀ xs ∈ list[int] · price(total(xs)) ≤ 100\n";
+    let design = Design::load(text);
+    let found = found_of(&design, "r_cap");
+    let [(code, _, words)] = found.as_slice() else {
+        panic!("one finding of the law, not {found:?}");
+    };
+    assert_ne!(code, "steps.stated", "{words}");
+}
+
+#[test]
+fn two_laws_that_clash_at_some_inputs_alone_are_found() {
+    let text = format!(
+        "{OPEN}rule r_below must then ∀ n ∈ int · n ≥ 0 ⇒ probe_ruled(n) ≤ n\n\
+         rule r_above must then ∀ n ∈ int · probe_ruled(n) ≥ 10\n"
+    );
+    let design = Design::load(&text);
+    let clash = |rule: &str, other: &str| {
+        let found = found_of(&design, rule);
+        found.iter().any(|(code, _, words)| {
+            code == "steps.breaks" && words.contains(&format!("`a.{other}`"))
+        })
+    };
+    assert!(
+        clash("r_below", "r_above") || clash("r_above", "r_below"),
+        "{:?} {:?}",
+        found_of(&design, "r_below"),
+        found_of(&design, "r_above")
+    );
+}

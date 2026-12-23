@@ -1,0 +1,2 @@
+error[names.unresolved] jobs/life.fair:7 life: `job_event` names nothing in scope
+error[names.unresolved] jobs/life.fair:7 life: `job.state` names nothing in scope

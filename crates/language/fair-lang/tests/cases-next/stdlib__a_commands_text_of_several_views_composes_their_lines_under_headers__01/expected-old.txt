@@ -1,0 +1,12 @@
+error[names.no_row] a/x.fair:4 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:6 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:7 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:8 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:13 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:18 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:22 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:29 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:45 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:46 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:51 the node has no row in the ids table: run fmt on the design to mint it one

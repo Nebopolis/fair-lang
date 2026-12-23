@@ -1,0 +1,17 @@
+# fair
+enum state = first | second | third
+  subset picked = third | first
+enum event = go
+record task { state: state.picked }
+machine m over task.state on event initial third terminal first
+  third on go → first
+fn f(x: int) → int = x + 1
+  rule r_fn must then result > x
+fn l_law(x: int) = x = x
+  via law
+interface Q
+  op Get() → int
+rule r_op must when Q.Get then answer > 0
+record box { n: int }
+  provides Q
+    op Get = 1

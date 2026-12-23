@@ -1,0 +1,4 @@
+# fair 1.0
+record job { n: int }
+deliver.page readme { path = "../README.md", covers = { job, nothing_here } }
+deliver.page empty { path = "../EMPTY.md" }

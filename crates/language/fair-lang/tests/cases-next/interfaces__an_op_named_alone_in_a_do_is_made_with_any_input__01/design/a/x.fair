@@ -1,0 +1,13 @@
+# fair
+record files_open { path: text, into: int }
+interface Files
+  op Open(files_open) → bool reads this writes input.into
+  op Paths(text) → list[text] reads this
+  op Push(int) writes this
+  op Score(int) → int
+effect open_any(f: Files) do f.Open
+effect paths_any(f: Files) do f.Paths
+effect push_any(f: Files) writes f do f.Push
+effect push_short(f: Files) do f.Push
+effect score_bare(f: Files) do f.Score
+effect paths_one(f: Files, p: text) do f.Paths(p)

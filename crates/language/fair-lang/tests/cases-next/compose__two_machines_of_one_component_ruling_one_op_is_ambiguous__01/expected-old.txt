@@ -1,0 +1,9 @@
+error[types.servers] a/x.fair:8: a.S.Go could be served by each of a.c.m1 and a.c.m2: give its rules to one machine
+error[names.no_row] a/x.fair:3: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:5: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:9: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:18: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:20: the node has no row in the ids table, so fmt mints it one

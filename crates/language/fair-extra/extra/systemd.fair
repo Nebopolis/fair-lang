@@ -1,0 +1,8 @@
+# fair
+use std.observed { outside }
+record unit_spec { name: text }
+interface Unit
+  op Start(unit_spec) → int
+  op Stop(unit_spec) → int
+component user_manager
+  via outside

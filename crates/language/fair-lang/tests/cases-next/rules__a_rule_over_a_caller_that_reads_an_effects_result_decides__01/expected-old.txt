@@ -1,0 +1,23 @@
+error[steps.breaks] a/x.fair:19 r_always_ok: `idle on go → busy` at line 6 breaks it: state = idle, ¬ok′
+error[steps.breaks] a/x.fair:35 r_twice_breaks: `idle on go → busy` at line 32 breaks it: state = idle, used = 3, used′ = 8
+warning[steps.undecided] a/x.fair:20 r_blind_ok: undecided: after `busy on go → idle` at line 7, it rests on what the check cannot read: ok′
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 add: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 export: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 peek: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 blind: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18 r_ok_fits: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:19 r_always_ok: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:20 r_blind_ok: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:21 slot: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:22 mark: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:24 both: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:26 m2: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:29 r_both_ok: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:30 twice: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:31 m3: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:34 r_twice_holds: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:35 r_twice_breaks: has no row in meta/ids.tsv; fmt mints one

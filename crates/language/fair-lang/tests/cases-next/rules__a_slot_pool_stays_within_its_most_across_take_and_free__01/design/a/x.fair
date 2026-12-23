@@ -1,0 +1,14 @@
+# fair
+use std.slot
+enum state = idle | busy
+enum event = go | stop
+record task { state: state, p: slot.pool }
+machine m over task.state on event initial idle
+  idle on go
+    | slot.room(p) → busy do slot.claim(p)
+    | else → stay
+  idle on stop → stay
+  busy on stop → idle do slot.free(p)
+  busy on go → stay
+rule r_within for m must then 0 ≤ p.held ∧ p.held ≤ p.most
+rule r_never_full for m must then p.held < p.most

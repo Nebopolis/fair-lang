@@ -1,0 +1,25 @@
+# fair
+use std.view
+record keeper { name: text, rate: ratio }
+record hive { name: text, keeper: keeper, weight: ratio }
+fn keeper_name(h: hive) → text = h.keeper.name
+view.view named {
+  of = hive,
+  at = command { program = "apiary", words = ["named"], layout = view.line_layout.table },
+  shows = [name, keeper_name]
+}
+view.view whole {
+  of = hive,
+  at = command { program = "apiary", words = ["whole"], layout = view.line_layout.table },
+  shows = [name, keeper, weight]
+}
+view.view through {
+  of = hive,
+  at = command { program = "apiary", words = ["through"], layout = view.line_layout.fields },
+  shows = [name, keeper.rate]
+}
+view.view bare { of = hive, at = command { program = "apiary", words = ["bare"] }, shows = [name] }
+fn named_text(hs: list[hive]) → list[text] = view.lines(named, hs)
+fn whole_text(hs: list[hive]) → list[text] = view.lines(whole, hs)
+fn through_text(hs: list[hive]) → list[text] = view.lines(through, hs)
+fn bare_text(hs: list[hive]) → list[text] = view.lines(bare, hs)

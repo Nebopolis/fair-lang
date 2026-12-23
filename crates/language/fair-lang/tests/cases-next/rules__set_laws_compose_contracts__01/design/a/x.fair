@@ -1,0 +1,19 @@
+# fair
+use std.sets
+const taken: set[text] = { "a", "b" }
+type free_name = text where self ∉ taken
+fn pick → text ∈ text where self ∉ taken ∪ { "c" }
+fn pick_bad → text ∈ text where self ∉ { "c" }
+fn use_name(n: free_name) → text = n
+fn chosen → text = use_name(pick)
+fn chosen_bad → text = use_name(pick_bad)
+record job { team: text, n: int }
+fn team_of(s: set[job]) → job ∈ (each j ∈ s where j.team = "a" · j)
+fn any_of(s: set[job]) → job ∈ s
+fn take_a(j: (job where self.team = "a")) → int = j.n
+fn picked(s: set[job]) → int = take_a(team_of(s))
+fn picked_bad(s: set[job]) → int = take_a(any_of(s))
+fn some_of(s: set[text]) → set[text] ∈ set[text] where self ⊆ s
+fn keep(p: (set[text] where self ⊆ { "x", "y" })) → int = 0
+fn kept(s: set[text]) → int = keep(some_of(s ∩ { "x", "y" }))
+fn kept_bad(s: set[text]) → int = keep(some_of(s ∪ { "x", "y" }))

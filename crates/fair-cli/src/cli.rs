@@ -1,0 +1,291 @@
+//! Command-line interface for the standalone `fair` language tool.
+
+use std::num::{NonZeroU64, NonZeroUsize};
+use std::path::PathBuf;
+
+use clap::{Parser, Subcommand};
+
+/// Standalone tool for the compact `.fair` design language: format, check, verify, and inspect designs.
+#[derive(Parser)]
+#[command(name = "fair", version, arg_required_else_help = true)]
+pub(crate) struct Cli {
+    #[command(subcommand)]
+    pub(crate) command: Command,
+}
+
+/// Where `fair view` reads a command's rendered output: `-` for standard input, or a file path.
+#[derive(Clone, Debug)]
+pub(crate) enum OutputFrom {
+    /// Standard input.
+    Stdin,
+    /// File path on disk.
+    File(PathBuf),
+}
+
+impl std::str::FromStr for OutputFrom {
+    type Err = std::convert::Infallible;
+
+    fn from_str(written: &str) -> Result<OutputFrom, Self::Err> {
+        Ok(if written == "-" {
+            OutputFrom::Stdin
+        } else {
+            OutputFrom::File(PathBuf::from(written))
+        })
+    }
+}
+
+impl OutputFrom {
+    /// Reads the command's output whole as text.
+    ///
+    /// # Errors
+    /// When the source cannot be read, is missing, or is not UTF-8 text.
+    pub(crate) fn read(&self) -> std::io::Result<fair_lang::CommandOutput> {
+        match self {
+            OutputFrom::Stdin => {
+                fair_os::Stdin::read::<fair_lang::CommandOutput>()?.map_err(std::io::Error::other)
+            }
+            OutputFrom::File(path) => fair_os::Disk::read::<fair_lang::CommandOutput>(path)?
+                .present()
+                .map_err(std::io::Error::other)?
+                .ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        format!("{} is not there", path.display()),
+                    )
+                }),
+        }
+    }
+}
+
+/// Top-level subcommands of `fair`.
+#[derive(Subcommand)]
+pub(crate) enum Command {
+    /// Check a `.fair` design folder for syntax, name, type, flow, cost, and proof findings.
+    ///
+    /// Exits 0 when there are no errors or warnings (informational notes do not fail),
+    /// 1 when errors or warnings are found, and 2 when the design cannot be loaded.
+    Check {
+        /// The design folder to check.
+        #[arg(default_value = "design")]
+        dir: PathBuf,
+        /// Optional node or folder path to scope findings to (`.` for the design root).
+        scope: Option<String>,
+        /// Print findings as JSON.
+        #[arg(long)]
+        json: bool,
+        /// Per-goal solver work budget override (default 20000000).
+        #[arg(long)]
+        work_limit: Option<NonZeroU64>,
+        /// Per-start progress timeline point budget override (default 2048).
+        #[arg(long)]
+        timeline_limit: Option<NonZeroUsize>,
+        /// Reject unregistered `deliver.<kind>` declarations instead of checking them as open placeholders.
+        #[arg(long)]
+        strict_deliverables: bool,
+    },
+    /// Format every `.fair` file in a design folder and mint `meta/ids.tsv` keys.
+    ///
+    /// Writes nothing while any file has a parse error.
+    Fmt {
+        /// The design folder to format.
+        #[arg(default_value = "design")]
+        dir: PathBuf,
+        /// Write nothing, print files that would change, and exit non-zero if any would change.
+        #[arg(long)]
+        check: bool,
+    },
+    /// Lower state machines, run explicit-state BFS model checking, verify JSONL traces, and run TOML probes.
+    Verify {
+        /// The design folder to verify.
+        #[arg(default_value = "design")]
+        dir: PathBuf,
+        /// Write lowered `.tla` and `.cfg` files into this directory.
+        #[arg(long)]
+        emit: Option<PathBuf>,
+        /// Verify a `# fair-trace 1` JSONL trace file against the lowered machines.
+        #[arg(long)]
+        traces: Option<PathBuf>,
+        /// Write edge-covering `# fair-trace 1` witness traces to this file.
+        #[arg(long)]
+        witnesses: Option<PathBuf>,
+        /// Fail when `--traces` or `--probes` leaves any observed machine or node uncovered.
+        #[arg(long)]
+        require_coverage: bool,
+        /// Run multi-machine product composition BFS over interacting machines.
+        #[arg(long)]
+        product: bool,
+        /// Also invoke official TLC as an oracle if installed on PATH.
+        #[arg(long)]
+        tlc: bool,
+        /// Run real-world TOML probes (defaults to `<dir>/../verify/probes`).
+        #[arg(long)]
+        probes: bool,
+        /// Directory of `*.toml` probe specs to run (implies `--probes`).
+        #[arg(long)]
+        probes_dir: Option<PathBuf>,
+        /// Carry probe observations back into `<dir>/meta/probes.tsv` and `<dir>/meta/sizes.tsv` (implies `--probes`).
+        #[arg(long)]
+        write_probes: bool,
+        /// Reject unregistered `deliver.<kind>` declarations instead of checking them as open placeholders.
+        #[arg(long)]
+        strict_deliverables: bool,
+    },
+    /// Print the deterministic derived surface view of a design folder.
+    Surface {
+        /// The design folder.
+        #[arg(default_value = "design")]
+        dir: PathBuf,
+    },
+    /// Print the statement set of a design folder and counts by kind.
+    Obligations {
+        /// The design folder.
+        #[arg(default_value = "design")]
+        dir: PathBuf,
+    },
+    /// Audit rules, assumptions, failed proofs, and machines in a design folder.
+    Audit {
+        /// The design folder.
+        #[arg(default_value = "design")]
+        dir: PathBuf,
+    },
+    /// Compare a command's rendered output against a declared view layout.
+    View {
+        /// The view node name or path.
+        view: fair_lang::NodeName,
+        /// The command output file, or `-` for standard input.
+        output: OutputFrom,
+        /// The design folder.
+        #[arg(long, default_value = "design")]
+        dir: PathBuf,
+    },
+    /// Print the language reference index, `grammar`, `kinds`, `std`, or `std.<module>`.
+    Reference {
+        /// Optional reference topic.
+        topic: Option<fair_lang::TopicWord>,
+    },
+    /// List commands weighed by `cost.budget`, costliest first.
+    Costs {
+        /// The design folder.
+        #[arg(default_value = "design")]
+        dir: PathBuf,
+        /// Optional region (folder or node) to filter budgeted commands.
+        region: Option<String>,
+        /// Print costs as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show a node as written, with its attributes in effect.
+    Show {
+        /// The node name, qualified path, or key.
+        node: fair_lang::NodeName,
+        /// The design folder.
+        #[arg(long, default_value = "design")]
+        dir: PathBuf,
+    },
+    /// List every reference to a node across the design.
+    Refs {
+        /// The node name, qualified path, or key.
+        node: fair_lang::NodeName,
+        /// The design folder.
+        #[arg(long, default_value = "design")]
+        dir: PathBuf,
+    },
+    /// Show the exported interface of one or more design folders.
+    Interface {
+        /// Folder paths (`.` for the design root).
+        folders: Vec<String>,
+        /// Render prose and labels as the folder interface view instead of head lines.
+        #[arg(long)]
+        view: bool,
+        /// The design folder.
+        #[arg(long, default_value = "design")]
+        dir: PathBuf,
+    },
+    /// List the ops a component's flows grant it to call.
+    Grants {
+        /// The component name or path.
+        component: fair_lang::NodeName,
+        /// The design folder.
+        #[arg(long, default_value = "design")]
+        dir: PathBuf,
+    },
+    /// Report structural shape counts and token totals for a design or region.
+    Shape {
+        /// The design folder.
+        #[arg(default_value = "design")]
+        dir: PathBuf,
+        /// Optional region (folder or node).
+        region: Option<String>,
+        /// List nodes in one shape bucket (`off_path` or `unreferenced`).
+        #[arg(long)]
+        list: Option<fair_lang::Listed>,
+    },
+    /// Report expressions left without a type.
+    Untyped {
+        /// The design folder.
+        #[arg(default_value = "design")]
+        dir: PathBuf,
+        /// List each untyped expression instead of counts by error code.
+        #[arg(long)]
+        list: bool,
+    },
+    /// List what the design leaves open, most depended-on first.
+    Open {
+        /// The design folder.
+        #[arg(default_value = "design")]
+        dir: PathBuf,
+    },
+    /// Explain what the prover found for a rule.
+    Explain {
+        /// The rule name, qualified path, or key.
+        rule: fair_lang::NodeName,
+        /// The design folder.
+        #[arg(long, default_value = "design")]
+        dir: PathBuf,
+        /// Per-goal solver work budget override.
+        #[arg(long)]
+        work_limit: Option<NonZeroU64>,
+        /// Per-start progress timeline point budget override.
+        #[arg(long)]
+        timeline_limit: Option<NonZeroUsize>,
+    },
+    /// Profile prover work, passes, theories, and timeline points.
+    Profile {
+        /// Optional substring filter on file location or enclosing node path.
+        filter: Option<String>,
+        /// The design folder.
+        #[arg(long, default_value = "design")]
+        dir: PathBuf,
+        /// Maximum number of ranked goals to display (ignored with `--all`).
+        #[arg(long, default_value_t = 20)]
+        top: usize,
+        /// Print every matched goal instead of only the top N.
+        #[arg(long)]
+        all: bool,
+        /// Show only undecided or faulted goals.
+        #[arg(long)]
+        undecided: bool,
+        /// Show detailed traces for goals taking at least this many milliseconds.
+        #[arg(long, default_value_t = 0)]
+        min_ms: u64,
+        /// Per-goal solver work budget override.
+        #[arg(long)]
+        work_limit: Option<NonZeroU64>,
+        /// Per-start progress timeline point budget override.
+        #[arg(long)]
+        timeline_limit: Option<NonZeroUsize>,
+    },
+    /// Render one or more nodes, optionally annotated with marks and attributes.
+    Render {
+        /// Node names, qualified paths, or keys.
+        nodes: Vec<fair_lang::NodeName>,
+        /// Include marks and effective attributes above each node.
+        #[arg(long)]
+        annotated: bool,
+        /// The design folder.
+        #[arg(long, default_value = "design")]
+        dir: PathBuf,
+    },
+    /// Print the version of `fair` and the supported `.fair` language version.
+    Version,
+}

@@ -1,0 +1,34 @@
+# fair
+use std.observed { observed }
+interface Counter
+  op Count() → int reads this
+  op Peek() → int reads input
+rule r_count must when Counter.Count then answer ≥ 0
+record tally { n: int } where n ≥ 0
+  provides Counter
+    op Count = n
+    op Peek = n
+record gauge { n: int } where n ≥ 0
+  provides Counter
+    op Count reads this
+      rule r_own must then answer = n
+    op Peek = n
+enum st = idle | busy
+enum ev = go via observed
+component c
+  var k: Counter
+  var t: tally
+  var s: st
+  var seen: int
+  var got: int
+  effect look writes seen do k.Count
+    rule r_seen must then seen' = k.Count().answer
+  effect read writes got do t.Count
+    rule r_got must then got' = t.Count().answer
+  effect served writes s do Counter.Count()
+  machine m over s on ev initial idle terminal busy
+    idle on go → busy do look, read
+  rule r_kept must then seen ≥ 0
+  rule r_same must then got = t.n
+fn twice(k: Counter) → int = k.Count()
+flow c → c { Counter.Count }

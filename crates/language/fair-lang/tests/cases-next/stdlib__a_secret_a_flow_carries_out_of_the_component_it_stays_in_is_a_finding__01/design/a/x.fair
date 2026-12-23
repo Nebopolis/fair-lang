@@ -1,0 +1,18 @@
+# fair
+use std.secret { secret }
+use std.store
+record token { value: text }
+  via secret { stays = server, to = { issuer } }
+record start { token: token, n: int }
+interface Node
+  op Start(start) → int
+component server
+component node
+  via observed.outside
+component issuer
+  via observed.outside
+flow server → node { Node.Start }
+flow server → issuer { Node.Start }
+enum logged = started { with: start } | stopped
+store.log server_log { entry = logged, most = 100 }
+use std.observed

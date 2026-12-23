@@ -1,0 +1,15 @@
+# fair
+use b { wrap, up, wrap_fine }
+enum state = idle | busy
+enum event = go | stop
+record task { state: state, n: int }
+fn ok(k: int) → bool ∈ bool where self = (k > 3)
+fn ready → bool ∈ bool where self
+machine m over task.state on event initial idle
+  idle on go when ok(n) ∧ ready → busy
+  idle on stop → stay
+  busy on stop → idle
+  busy on go → idle
+rule r_ok for m must when go then state' = busy ⇒ wrap(n)
+rule r_ready for m must when go then state' = busy ⇒ up
+rule r_fine for m must when go then state' = busy ⇒ wrap_fine(n)

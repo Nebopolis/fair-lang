@@ -1,0 +1,7 @@
+error[types.field] a/x.fair:6 r_typed: `a.req` has no field `nope`
+error[types.form] a/x.fair:7 r_by_type: `req.name` reads a field through the type `req`, which holds no value; an op's rules read its input as `input.name`
+error[names.no_row] a/x.fair:2 req: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 Api: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 r_named: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 r_typed: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 r_by_type: has no row in meta/ids.tsv; fmt mints one

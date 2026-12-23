@@ -1,0 +1,4 @@
+# fair
+const one: int = 1
+# TODO convert [old-parse]: expected `:`, at `int`
+# old: const two int

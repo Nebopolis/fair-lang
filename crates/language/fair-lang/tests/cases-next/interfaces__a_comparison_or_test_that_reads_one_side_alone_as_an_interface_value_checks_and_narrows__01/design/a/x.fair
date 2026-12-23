@@ -1,0 +1,13 @@
+# fair
+interface Sized
+  op Size() → int
+record shelf { items: list[int] }
+  provides Sized
+    op Size = length(items)
+fn present(f: Sized?) → bool = f ≠ none
+fn absent(f: Sized?) → bool = f = none
+fn big(f: Sized?) → bool = f ≠ none ∧ f.Size() > 3
+fn three(x: Sized ∪ int) → bool = x = 3
+fn counted(x: Sized ∪ int) → bool = x ∈ int ∨ x = 0
+fn held(f: Sized?) → bool = f ∈ Sized
+fn mixed(x: Sized, s: shelf) → bool = x = s

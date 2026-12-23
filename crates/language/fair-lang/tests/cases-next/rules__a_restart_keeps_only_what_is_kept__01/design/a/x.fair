@@ -1,0 +1,10 @@
+# fair
+use std.store
+enum state = idle | busy
+enum event = go
+store.file saved { path = "s.json", holds = task }
+record task { state: state, sent: time? via store.kept { in = saved }, held: time? }
+machine m over task.state on event initial idle
+  idle, busy on go → stay
+rule r_sent_kept for m must when process_event.restarted then sent' = sent ∧ state' = idle
+rule r_held_kept for m must when process_event.restarted then held' = held

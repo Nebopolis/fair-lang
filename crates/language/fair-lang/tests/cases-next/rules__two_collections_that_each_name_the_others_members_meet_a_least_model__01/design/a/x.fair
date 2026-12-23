@@ -1,0 +1,25 @@
+# fair
+record entry { name: text via unique, work: bool }
+record held { entry: entry, n: int }
+fn one_work(es: list[entry]) = ∃ e ∈ es · e.work
+record config { entries: (list[entry] where one_work(self)) }
+enum st = p | q
+enum ev = go
+record holder { s: st, flag: bool }
+component keeper
+  var settings: config
+  var records: list[held]
+  var x: holder
+  effect raise writes x.flag
+    rule r_raise must then x.flag'
+  machine m over x.s on ev initial p
+    p on go → q do raise
+    q on go → p
+component client
+flow client → keeper { go }
+rule r_same_names for keeper.m must then (
+  (∀ h ∈ records · ∃ e ∈ settings.entries · h.entry.name = e.name)
+  ∧ (∀ e ∈ settings.entries · ∃ h ∈ records · h.entry.name = e.name)
+)
+rule r_flag for keeper.m must when x.s = q then x.flag
+rule r_flag_low for keeper.m must when x.s = p then ¬ x.flag

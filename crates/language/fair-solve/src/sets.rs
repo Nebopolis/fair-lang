@@ -1,0 +1,767 @@
+//! Finite collections: membership, a body over every member, that two sets
+//! are one, and size.
+//!
+//! Membership is a predicate of equality, so equal members of equal sets
+//! agree. A model gives each set the members the search holds in it and no
+//! other. The theory compares what the search held of each of its leaves
+//! with what the leaf evaluates to in that model, and where the two differ
+//! it states a fact, valid of every finite set, that rules the difference
+//! out:
+//!
+//! - an `every` held true that fails of a member the model has: the body at
+//!   that member;
+//! - an `every` held false that no member fails: a member that fails it,
+//!   which the search first tries as each member the set has, so a model
+//!   with fewer members is met before one with more;
+//! - two sets held apart that have the same members: a member of exactly
+//!   one;
+//! - a size held below the count of members the model has: that those
+//!   members, where they are distinct, make the size at least their count;
+//! - a size held above it: for each `n` up to the size, the set's `n`th
+//!   member, in the set and unlike those before it, which the search first
+//!   tries as each member the set has.
+//!
+//! Four facts are stated of a term when it enters the tree: a size is at
+//! least 0, a size is at most the count of the member sort's values, a set
+//! that is within another is no larger, and is the other where the sizes
+//! are equal, and a member of a set an operation makes (a union, an
+//! intersection, a difference, the members written or a range of ints) is
+//! what the operation says. Against a model, a value such a set has that
+//! the search holds in no set of its class is stated a member of it.
+//!
+//! A question is decided where the search ends with no model, or with a
+//! model no leaf differs in. That is every question whose bodies name no
+//! member beyond the bound one, and whose sizes are compared with numbers
+//! or with the sizes of sets stated one within the other. A body that
+//! names a new member for each member, and sizes of sets that overlap with
+//! neither stated within the other, may raise facts without end, and the
+//! question then ends at a named limit.
+
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::Hash;
+
+use fair_base::OutOfRange;
+
+use crate::answer::{Checked, Limit, Unanswered, Unknown};
+use crate::axiom::{Axiom, Holder, OpSet};
+use crate::model::{Eval, Reader, Valuation};
+use crate::store::head::{SetOp, Symbol};
+use crate::store::node::{Chosen, EqualityLeaf, Node};
+use crate::store::sort::held::Sort;
+use crate::store::sort::{BoolS, SortForm, TermId};
+use crate::store::term::{SortUniverse, Store};
+use crate::store::value::Value;
+use crate::theory::{Enters, Levels, Lit, Reads, Refines, Theory, TheoryLeaf, Told, Var};
+
+/// The most members one set is given by name to reach its size, past those
+/// the model holds in it.
+const MOST_MEMBERS: i128 = 32;
+
+/// That the body holds of every member of the set, with `var` for the
+/// member. `leaf` is the term that states it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Every {
+    pub(crate) leaf: TermId,
+    pub(crate) set: TermId,
+    pub(crate) var: TermId,
+    pub(crate) body: TermId,
+}
+
+/// That two sets of members of the sort `of` are one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct SetsSame {
+    pub(crate) leaf: TermId,
+    pub(crate) sets: (TermId, TermId),
+    pub(crate) of: Sort,
+}
+
+/// That the member is in the set.
+#[derive(Clone, Copy)]
+pub(crate) struct Inside {
+    pub(crate) leaf: TermId,
+    pub(crate) member: TermId,
+    pub(crate) set: TermId,
+}
+
+impl TheoryLeaf for Every {
+    type Of = Sets;
+}
+
+/// The one leaf of the collections is an `every`. A membership and an
+/// equality of two sets are leaves of equality, which the collections read
+/// from equality's own model.
+impl Theory for Sets {
+    type TheoryLeaf = Every;
+
+    fn watch(&mut self, atom: Var, leaf: Every) -> Checked<()> {
+        self.atoms.insert(atom, leaf.leaf);
+        self.every.push(leaf);
+        self.unread.push(leaf);
+        Ok(())
+    }
+}
+
+impl Told for Sets {
+    fn assert(&mut self, said: Lit) {
+        if let Some(&leaf) = self.atoms.get(&said.var()) {
+            self.said.insert(leaf, said.sign());
+            self.trail.tell(leaf);
+        }
+    }
+
+    fn push(&mut self) {
+        self.trail.open();
+    }
+
+    fn pop(&mut self, levels: usize) {
+        for leaf in self.trail.forget(levels).into_iter().flatten() {
+            self.said.remove(&leaf);
+        }
+    }
+}
+
+/// A size term in the tree, of a set of members of `of`.
+#[derive(Clone, Copy)]
+struct SizeTerm {
+    size: TermId,
+    of: Sort,
+    /// How many of the set's members have a name by their place.
+    nth: i128,
+}
+
+/// A set stated within another by an `every` leaf.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Within {
+    pub(crate) leaf: TermId,
+    pub(crate) inner: TermId,
+    pub(crate) outer: TermId,
+}
+
+/// Where a model's evaluation differs from what the search held of a leaf
+/// of the collections.
+pub(crate) enum Differs {
+    /// The `every` was held true and fails of these members' values.
+    Fails { every: Every, members: Vec<TermId> },
+    /// The `every` was held false and none of these members, all the
+    /// model holds in its set, fails it.
+    NoneFails { every: Every, members: Vec<TermId> },
+    /// The two sets were held apart and have the same members.
+    NoneTells(SetsSame),
+    /// The set's size was held below the count of these members, which the
+    /// model holds in it and distinct.
+    Below { set: TermId, members: Vec<TermId> },
+    /// The set's size was held at this, above the count of these members,
+    /// which the model holds in it.
+    Above {
+        set: TermId,
+        held: i128,
+        members: Vec<TermId>,
+    },
+    /// The set an operation makes has the member's value, which the search
+    /// does not hold in it.
+    Missing { set: OpSet, member: Holder },
+    /// A ground term of a registered sort-universe satisfies its type predicate
+    /// and violates a held-true `every`, yet is absent from the universe set.
+    UniverseMissing {
+        every: Every,
+        univ: SortUniverse,
+        member: TermId,
+    },
+    /// A held-true `every` whose body contains a nested `SortUniverse` evaluated
+    /// vacuously true over an unpopulated universe; instantiate its members so
+    /// the inner universe quantifier enters `Sets`.
+    UniverseEnter { every: Every, members: Vec<TermId> },
+}
+
+/// The theory of finite collections: its leaves in the tree, and the facts
+/// it has stated of them.
+#[derive(Default)]
+pub(crate) struct Sets {
+    every: Vec<Every>,
+    /// The term of each `every` leaf, by its place in the search.
+    atoms: HashMap<Var, TermId>,
+    /// The truth each `every` leaf was told, and the leaves by the level
+    /// they were told at.
+    said: HashMap<TermId, bool>,
+    trail: Levels<TermId>,
+    /// The equalities of two sets in the tree.
+    alike: Vec<SetsSame>,
+    /// The memberships in the tree.
+    inside: Vec<Inside>,
+    /// The size term of each set that has one in the tree.
+    sized: BTreeMap<TermId, SizeTerm>,
+    /// The sets whose size has not had its own facts stated.
+    unstated: Vec<TermId>,
+    /// The `every` leaves whose bodies were not yet read for a set the
+    /// member is stated in.
+    unread: Vec<Every>,
+    within: Vec<Within>,
+    /// The `every` leaves whose sets had their sizes compared.
+    compared: HashSet<TermId>,
+    /// The `every` leaves and members an instance was stated of.
+    done: HashSet<(TermId, TermId)>,
+    /// The leaves a witness was stated of.
+    witnessed: HashSet<TermId>,
+    /// The sets and members a size from below was stated of.
+    counted: HashSet<(TermId, Vec<TermId>)>,
+    /// The `(set, count)` pairs for which `size(set) <= count` has been tried.
+    capped: HashSet<(TermId, i128)>,
+    /// The facts of the memberships that entered, not yet stated.
+    facts: Vec<Axiom>,
+    /// The `(univ_set, member)` pairs for which `Axiom::UniverseAt` has been stated.
+    universe_done: HashSet<(TermId, TermId)>,
+    /// The sets an operation makes in the tree.
+    made: Vec<OpSet>,
+}
+
+impl Sets {
+    /// Notes the set an `every` states its own set within: a body that
+    /// states the member is in another set.
+    fn read<K: Clone + Eq + Hash>(&mut self, store: &Store<K>, every: Every) {
+        let Every {
+            leaf,
+            set,
+            var,
+            body,
+        } = every;
+        for part in store.conjuncts(body) {
+            if let Some(app) = store.app(part)
+                && matches!(app.head(), Symbol::Member)
+                && let &[member, outer] = app.args()
+                && member == var
+                && store.get(outer).free.is_empty()
+            {
+                self.within.push(Within {
+                    leaf,
+                    inner: set,
+                    outer,
+                });
+            }
+        }
+    }
+}
+
+/// The set an operation makes, where the term `set` is one.
+fn made_by<K: Clone + Eq + Hash>(store: &Store<K>, set: TermId) -> Option<OpSet> {
+    let app = store.app(set)?;
+    let Symbol::Set(op) = app.head() else {
+        return None;
+    };
+    Some(OpSet {
+        set,
+        op,
+        args: app.args().into(),
+    })
+}
+
+/// The collections read a membership and an equality of two sets, which
+/// are leaves of equality, and a size, an application of equality.
+impl Enters for Sets {
+    fn leaf<K: Clone + Eq + Hash>(&mut self, store: &Store<K>, leaf: TermId) {
+        match store.get(leaf).node.equality_leaf() {
+            Some(EqualityLeaf::Same(a, b)) => {
+                if let Some((_, of)) = store.member_sort(a) {
+                    self.alike.push(SetsSame {
+                        leaf,
+                        sets: (a, b),
+                        of,
+                    });
+                }
+            }
+            Some(EqualityLeaf::Holds(app)) => {
+                if matches!(app.head(), Symbol::Member)
+                    && let &[member, set] = app.args()
+                {
+                    self.inside.push(Inside { leaf, member, set });
+                }
+            }
+            None => {}
+        }
+    }
+
+    fn applied<K: Clone + Eq + Hash>(&mut self, store: &Store<K>, t: TermId) {
+        let Some(app) = store.app(t) else {
+            return;
+        };
+        let (head, args) = (app.head(), app.args());
+        if matches!(head, Symbol::Size)
+            && let &[set] = args
+            && let Some((_, of)) = store.member_sort(set)
+            && let Entry::Vacant(new) = self.sized.entry(set)
+        {
+            new.insert(SizeTerm {
+                size: t,
+                of,
+                nth: 0,
+            });
+            self.unstated.push(set);
+        }
+        // A membership of a set an operation makes is what it says.
+        if matches!(head, Symbol::Member)
+            && let &[member, set] = args
+            && let Some(set) = made_by(store, set)
+        {
+            self.facts.push(Axiom::OpMember { member, set });
+        }
+        if let Symbol::Set(op) = head {
+            self.made.push(OpSet {
+                set: t,
+                op,
+                args: args.into(),
+            });
+        }
+    }
+
+    fn axioms<K: Clone + Eq + Hash>(&mut self, store: &mut Store<K>) -> Checked<Vec<Axiom>> {
+        let mut out = std::mem::take(&mut self.facts);
+        for every in std::mem::take(&mut self.unread) {
+            self.read(store, every);
+        }
+        for set in std::mem::take(&mut self.unstated) {
+            let Some(&SizeTerm { of, .. }) = self.sized.get(&set) else {
+                continue;
+            };
+            out.push(Axiom::SizeFloor(set));
+            if store.count_of(of).is_some() {
+                out.push(Axiom::SizeCeiling(set));
+            }
+            if let Some(op) = made_by(store, set)
+                && matches!(op.op, SetOp::Range(_))
+                && let &[from, to] = &*op.args
+            {
+                out.push(Axiom::RangeSize { set, from, to });
+            }
+        }
+        for &within in &self.within {
+            let sized =
+                self.sized.contains_key(&within.inner) || self.sized.contains_key(&within.outer);
+            if sized && self.compared.insert(within.leaf) {
+                out.push(Axiom::Within(within));
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// The collections value a set by the members the search holds in a set
+/// of its class.
+impl Reads for Sets {
+    fn read<K: Clone + Eq + Hash>(
+        &self,
+        held: &Reader<'_, K>,
+        t: TermId,
+    ) -> Option<Result<Value, Unanswered>> {
+        let SortForm::Set(_) = held.store().sort(t).0 else {
+            return None;
+        };
+        Some(Ok(Value::Set(held.members(t))))
+    }
+}
+
+/// A term that has `value`, a value the set `made` has: a member written, a
+/// member of an operand, or for a range a non-constant integer term in the
+/// model with that value so symbolic indices are tried before concrete ints.
+fn holding<K: Clone + Eq + Hash>(
+    store: &Store<K>,
+    held: &Reader<'_, K>,
+    of: &impl Fn(TermId) -> BTreeMap<Value, TermId>,
+    made: &OpSet,
+    value: &Value,
+) -> Option<TermId> {
+    match made.op {
+        SetOp::Listed(_) => {
+            (made.args.iter().copied()).find(|&x| held.held(x).as_ref() == Ok(value))
+        }
+        SetOp::Range(_) => (held.terms()).find(|&t| {
+            store.sort(t) == Sort::INT
+                && matches!(&store.get(t).node, Node::Own(own) if !own.is_witness())
+                && held.held(t).as_ref() == Ok(value)
+        }),
+        SetOp::Combined(_) => (made.args.iter()).find_map(|&from| of(from).get(value).copied()),
+    }
+}
+
+impl Refines for Sets {
+    type Differs = Differs;
+
+    const ENDS: Unanswered = Unanswered::Withheld(Unknown::limit(Limit::Instances));
+
+    fn is_binding(differs: &Differs) -> bool {
+        matches!(
+            differs,
+            Differs::UniverseMissing { .. } | Differs::UniverseEnter { .. }
+        )
+    }
+
+    fn differs<K: Clone + Eq + Hash>(
+        &self,
+        store: &Store<K>,
+        held: &Reader<'_, K>,
+        model: &Valuation,
+    ) -> Result<Vec<Differs>, Unanswered> {
+        let mut eval = Eval::new(store, model);
+        // Each member the search holds in a set, with its value.
+        let mut members: Vec<(Inside, Value)> = Vec::new();
+        for &inside in self.inside.iter().filter(|i| held.holds(i.leaf)) {
+            members.push((inside, held.held(inside.member)?));
+        }
+        // The members of a set by value, those said of the set itself first,
+        // then those said of another set equality holds one with it. A set's
+        // value is its class's members, and a fact of one of them is of the
+        // set only through such a membership.
+        let of = |set: TermId| -> BTreeMap<Value, TermId> {
+            let own = members.iter().filter(|m| m.0.set == set);
+            let other = members
+                .iter()
+                .filter(|m| m.0.set != set && held.one(m.0.set, set));
+            let mut out = BTreeMap::new();
+            for (inside, value) in own.chain(other) {
+                match out.entry(value.clone()) {
+                    Entry::Vacant(slot) => {
+                        slot.insert(inside.member);
+                    }
+                    Entry::Occupied(mut slot) => {
+                        if matches!(&store.get(inside.member).node, Node::Own(own) if !own.is_witness())
+                            && !matches!(&store.get(*slot.get()).node, Node::Own(own) if !own.is_witness())
+                        {
+                            slot.insert(inside.member);
+                        }
+                    }
+                }
+            }
+            out
+        };
+        let (mut out, reads) = (Vec::new(), held.reads());
+        self.every_differs(store, (held, model), &mut eval, &members, &of, &mut out)?;
+        let both = |same: &&SetsSame| reads.term(same.sets.0) && reads.term(same.sets.1);
+        for &same in self.alike.iter().filter(both) {
+            let SetsSame { leaf, sets, .. } = same;
+            let apart = !held.one(sets.0, sets.1) && !self.witnessed.contains(&leaf);
+            if apart && eval.value(sets.0)? == eval.value(sets.1)? {
+                out.push(Differs::NoneTells(same));
+            }
+        }
+        self.sized_differs(store, held, &of, &mut out)?;
+        self.made_differs(store, held, &mut eval, &of, &mut out)?;
+        Ok(out)
+    }
+
+    fn lemmas<K: Clone + Eq + Hash>(
+        &mut self,
+        store: &mut Store<K>,
+        differs: Differs,
+    ) -> Result<Vec<Axiom>, Unanswered> {
+        let mut out = Vec::new();
+        match differs {
+            Differs::Fails { every, members } | Differs::UniverseEnter { every, members } => {
+                for member in members {
+                    self.done.insert((every.leaf, member));
+                    out.push(Axiom::EveryAt { every, member });
+                }
+            }
+            Differs::NoneFails { every, members } => {
+                self.witnessed.insert(every.leaf);
+                out.push(Axiom::EveryWitness(every));
+                let witness = store.witness(store.sort(every.var), every.leaf, Chosen::Fails);
+                Self::tried_as(store, witness, &members, &mut out);
+            }
+            Differs::NoneTells(same) => {
+                self.witnessed.insert(same.leaf);
+                out.push(Axiom::SetsTold(same));
+            }
+            Differs::Below { set, members } => {
+                self.counted.insert((set, members.clone()));
+                out.push(Axiom::CountBelow { set, members });
+            }
+            Differs::Above { set, held, members } => {
+                let Some(sized) = self.sized.get_mut(&set) else {
+                    return Ok(out);
+                };
+                let known = i128::try_from(members.len()).map_err(|_| OutOfRange)?;
+                if held.saturating_sub(known) > 2 && self.capped.insert((set, known)) {
+                    let bound = store.int(known);
+                    let cap = store.at_most(sized.size, bound)?;
+                    out.push(Axiom::Either(cap));
+                    return Ok(out);
+                }
+                if made_by(store, set).is_some_and(|op| matches!(op.op, SetOp::Range(_))) {
+                    return Ok(out);
+                }
+                let (of, from) = (sized.of, sized.nth);
+                let target = if held.saturating_sub(known) > 2 {
+                    known.saturating_add(1).min(held).max(from)
+                } else {
+                    held
+                };
+                if target > MOST_MEMBERS {
+                    return Err(Unknown::limit(Limit::Members).into());
+                }
+                sized.nth = target;
+                for n in (from + 1).max(1)..=target {
+                    let n = u32::try_from(n).map_err(|_| OutOfRange)?;
+                    out.push(Axiom::Nth { set, n });
+                    let member = store.witness(of, set, Chosen::Nth(n));
+                    Self::tried_as(store, member, &members, &mut out);
+                }
+            }
+            Differs::Missing { set, member } => {
+                let member = member.term(store)?;
+                out.push(Axiom::OpMember { member, set });
+            }
+            Differs::UniverseMissing {
+                every,
+                univ,
+                member,
+            } => {
+                if self.universe_done.insert((univ.set, member)) {
+                    out.push(Axiom::UniverseAt { univ, member });
+                }
+                if self.done.insert((every.leaf, member)) {
+                    out.push(Axiom::EveryAt { every, member });
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+impl Sets {
+    fn every_differs<K: Clone + Eq + Hash>(
+        &self,
+        store: &Store<K>,
+        (held, model): (&Reader<'_, K>, &Valuation),
+        eval: &mut Eval<'_, K>,
+        members: &[(Inside, Value)],
+        of: &impl Fn(TermId) -> BTreeMap<Value, TermId>,
+        out: &mut Vec<Differs>,
+    ) -> Result<(), Unanswered> {
+        let reads = held.reads();
+        for &every in self.every.iter().filter(|every| reads.term(every.leaf)) {
+            let Every {
+                leaf,
+                set,
+                var,
+                body,
+            } = every;
+            let Some(&said) = self.said.get(&leaf) else {
+                continue;
+            };
+            let found = eval.of::<BoolS>(leaf)?;
+            if said {
+                let present = of(set);
+                if !found {
+                    let mut fails = Vec::new();
+                    for (value, member) in &present {
+                        if !eval.holds_at(var, value.clone(), body)? {
+                            if !self.done.contains(&(leaf, *member)) {
+                                fails.push(*member);
+                            } else if let Some((alt, _)) = members.iter().find(|(m, v)| {
+                                v == value
+                                    && (m.set == set || held.one(m.set, set))
+                                    && !self.done.contains(&(leaf, m.member))
+                            }) {
+                                fails.push(alt.member);
+                            }
+                        }
+                    }
+                    if !fails.is_empty() {
+                        out.push(Differs::Fails {
+                            every,
+                            members: fails,
+                        });
+                    }
+                } else if store.contains_universe(body) {
+                    let mut enter = Vec::new();
+                    for (value, member) in &present {
+                        if !self.done.contains(&(leaf, *member)) {
+                            enter.push(*member);
+                        } else if let Some((alt, _)) = members.iter().find(|(m, v)| {
+                            v == value
+                                && (m.set == set || held.one(m.set, set))
+                                && !self.done.contains(&(leaf, m.member))
+                        }) {
+                            enter.push(alt.member);
+                        }
+                    }
+                    if !enter.is_empty() {
+                        out.push(Differs::UniverseEnter {
+                            every,
+                            members: enter,
+                        });
+                    }
+                }
+                if let Some(univ) = store.universe_of(set)
+                    && body != univ.given
+                    && body != univ.holds
+                {
+                    let target_sort = store.sort(univ.var);
+                    let mut seen_vals = HashSet::new();
+                    let mut seen_terms = HashSet::new();
+                    for t in held.terms().chain(model.atom_terms()) {
+                        if !seen_terms.insert(t)
+                            || store.sort(t) != target_sort
+                            || !store.get(t).free.is_empty()
+                            || self.done.contains(&(leaf, t))
+                        {
+                            continue;
+                        }
+                        let Ok(val) = held.held(t).or_else(|_| eval.value(t)) else {
+                            continue;
+                        };
+                        if present.contains_key(&val) || !seen_vals.insert(val.clone()) {
+                            continue;
+                        }
+                        if eval.holds_at(univ.var, val.clone(), univ.given) != Ok(false)
+                            && eval.holds_at(univ.var, val.clone(), univ.holds) != Ok(false)
+                            && (store.contains_universe(body)
+                                || eval.holds_at(var, val, body) != Ok(true))
+                        {
+                            out.push(Differs::UniverseMissing {
+                                every,
+                                univ,
+                                member: t,
+                            });
+                        }
+                    }
+                }
+            } else if !said && found && !self.witnessed.contains(&leaf) {
+                let members = of(set).into_values().collect();
+                out.push(Differs::NoneFails { every, members });
+            }
+        }
+        Ok(())
+    }
+    /// Each read size the search holds below or above the count of its
+    /// set's members.
+    fn sized_differs<K: Clone + Eq + Hash>(
+        &self,
+        store: &Store<K>,
+        held: &Reader<'_, K>,
+        of: &impl Fn(TermId) -> BTreeMap<Value, TermId>,
+        out: &mut Vec<Differs>,
+    ) -> Result<(), Unanswered> {
+        for (&set, sized) in (self.sized.iter()).filter(|(_, sized)| held.reads().term(sized.size))
+        {
+            let Some(said) = held.number(sized.size).as_int() else {
+                continue;
+            };
+            let have = of(set);
+            let count = i128::try_from(have.len()).map_err(|_| Unknown::limit(Limit::Range))?;
+            if said < count {
+                let take = usize::try_from(said.max(0)).map_or(usize::MAX, |n| n.saturating_add(1));
+                let members: Vec<TermId> = have.into_values().take(take).collect();
+                if !self.counted.contains(&(set, members.clone())) {
+                    out.push(Differs::Below { set, members });
+                }
+            } else if said > count
+                && (said.saturating_sub(count) > 2 && !self.capped.contains(&(set, count))
+                    || (said > sized.nth
+                        && !made_by(store, set).is_some_and(|op| matches!(op.op, SetOp::Range(_)))))
+            {
+                out.push(Differs::Above {
+                    set,
+                    held: said,
+                    members: have.into_values().collect(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Collects missing or extra memberships of operation-built sets against `eval`.
+    fn made_differs<K: Clone + Eq + Hash>(
+        &self,
+        store: &Store<K>,
+        held: &Reader<'_, K>,
+        eval: &mut Eval<'_, K>,
+        of: &impl Fn(TermId) -> BTreeMap<Value, TermId>,
+        out: &mut Vec<Differs>,
+    ) -> Result<(), Unanswered> {
+        for set in self.made.iter().filter(|set| held.reads().term(set.set)) {
+            let made = eval.value(set.set)?;
+            let Some(values) = made.as_set() else {
+                continue;
+            };
+            let have = held.members(set.set);
+            if matches!(set.op, SetOp::Range(_))
+                && values.len().saturating_sub(have.len()) > 2
+                && self.sized.contains_key(&set.set)
+                && let Ok(known) = i128::try_from(have.len())
+                && !self.capped.contains(&(set.set, known))
+            {
+                continue;
+            }
+            for value in values.iter().filter(|v| !have.contains(v)) {
+                let member = holding(store, held, of, set, value);
+                let member = match (member, value.as_int()) {
+                    (Some(member), _) => Holder::Term(member),
+                    (None, Some(n)) => Holder::Int(n),
+                    (None, None) => continue,
+                };
+                out.push(Differs::Missing {
+                    set: set.clone(),
+                    member,
+                });
+            }
+            if matches!(set.op, SetOp::Range(_)) {
+                for t in held.terms() {
+                    if store.sort(t) == Sort::INT
+                        && matches!(
+                            &store.get(t).node,
+                            Node::Own(own)
+                                if !own.is_witness()
+                                    || own.fails_witness_of().is_some_and(|of| {
+                                        matches!(
+                                            &store.get(of).node,
+                                            Node::Same(same)
+                                                if store.element_sort(same.sides().0).is_some()
+                                        )
+                                    })
+                        )
+                        && let Ok(val) = held.held(t)
+                        && values.contains(&val)
+                        && !self
+                            .inside
+                            .iter()
+                            .any(|i| i.set == set.set && i.member == t)
+                    {
+                        out.push(Differs::Missing {
+                            set: set.clone(),
+                            member: Holder::Term(t),
+                        });
+                    }
+                }
+            }
+            for (value, member) in of(set.set) {
+                if !values.contains(&value) {
+                    out.push(Differs::Missing {
+                        set: set.clone(),
+                        member: Holder::Term(member),
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Has the search try the opaque `witness` first as each of `members`,
+    /// which the model holds in its set, so a model with fewer members is
+    /// met before one with more.
+    fn tried_as<K: Clone + Eq + Hash>(
+        store: &mut Store<K>,
+        witness: TermId,
+        members: &[TermId],
+        out: &mut Vec<Axiom>,
+    ) {
+        if !matches!(store.sort(witness).0, SortForm::Any(_)) {
+            return;
+        }
+        for &member in members {
+            let same = store.same_leaf(witness, member);
+            if matches!(store.get(same).node, Node::Same(_)) {
+                out.push(Axiom::Either(same));
+            }
+        }
+    }
+}

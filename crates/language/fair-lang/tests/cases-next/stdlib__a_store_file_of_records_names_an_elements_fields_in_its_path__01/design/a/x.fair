@@ -1,0 +1,11 @@
+# fair
+use std.store
+record line { session_id: text, body: text }
+store.dir home { path = "/home" }
+store.file transcript {
+  path = "{session_id}.jsonl",
+  under = home,
+  holds = list[line],
+  format = store.format.jsonl
+}
+store.file loose { path = "{name}", under = home, holds = text, format = store.format.text }

@@ -1,0 +1,25 @@
+# fair
+use std.observed { outside }
+enum st = idle | busy
+enum ev = go
+record n9 { flag: bool }
+record n8 { inner: n9, flag: bool }
+record n7 { inner: n8, flag: bool }
+record n6 { inner: n7, flag: bool }
+record n5 { inner: n6, flag: bool }
+record n4 { inner: n5, flag: bool }
+record n3 { inner: n4, flag: bool }
+record n2 { inner: n3, flag: bool }
+record n1 { inner: n2, flag: bool }
+record n0 { inner: n1, flag: bool }
+record holder { state: st, top: n0 }
+component c
+  var h: holder
+  effect raise writes h.top
+    rule r_raise must then h.top'.inner = h.top.inner ∧ h.top'.flag
+  machine m over h.state on ev initial idle
+    idle on go → busy do raise
+    busy on go → idle
+component client
+  via outside
+flow client → c { go }

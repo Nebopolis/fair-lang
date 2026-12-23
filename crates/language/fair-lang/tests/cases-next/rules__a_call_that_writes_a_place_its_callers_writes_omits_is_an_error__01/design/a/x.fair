@@ -1,0 +1,21 @@
+# fair
+record box { n: int, m: int }
+var d: box
+effect bump writes d.n
+effect outer writes d do bump
+effect short do bump
+effect narrow writes d.m do bump
+effect inner(b: box) writes b.n
+effect caller(b: box) writes b do inner(b)
+effect caller_short(b: box) do inner(b)
+effect ruled(b: box) → bool
+  rule r_calls must then result ⇒ inner(b)
+interface Stack
+  op Push(int) writes this
+record pile { items: list[int], top: int }
+  provides Stack
+    op Push writes items
+effect push(s: Stack) writes s do s.Push(1)
+effect push_short(s: Stack) do s.Push(1)
+effect push_pile(p: pile) writes p.top do p.Push(1)
+effect push_bare(s: Stack) do s.Push

@@ -1,0 +1,4 @@
+error[names.sync] a/pub.fair:3 f: the entry `f` has `(x: text) → int`, which its definition at a/x.fair:3 does not
+error[names.sync] a/pub.fair:4 gone: the entry `gone` names no node of `a`
+error[names.no_row] a/x.fair:2 r: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 f: has no row in meta/ids.tsv; fmt mints one

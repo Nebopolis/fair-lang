@@ -1,0 +1,5 @@
+error[names.no_row] a/x.fair:2 job: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 key_of: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 make: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 tries_of: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 r_keyed: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,4 @@
+error[names.sync] a/pub.fair:4 f: the entry `f` names no node of `a`
+error[names.sync] a/pub.fair:3 r: the entry `r` names no node of `a`
+error[names.sync] b/pub.fair:3 g: the entry `g` names no node of `b`
+error[names.sync] b/pub.fair:2 s: the entry `s` names no node of `b`

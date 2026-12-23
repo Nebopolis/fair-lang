@@ -1,0 +1,38 @@
+# fair
+use std.store { content, dir, file, kind, link, modified, write }
+enum state = idle | busy
+enum event = go | again
+enum cmd = alpha | beta
+dir bin { path = "bin" }
+file fa { path = "a.txt", holds = text }
+record task { state: state }
+machine m over task.state on event initial idle
+  idle on go → busy do place_own
+  busy on go → idle do place_any
+  busy on again → idle do place_read
+  idle on again → busy do place_peek, place_self, place_file
+fn own → path ∈ path
+fn own_path(c: cmd) → path ∈ path where ∀ d ∈ cmd · d ≠ c ⇒ self ≠ own_path(d)
+fn any_path(c: cmd) → path ∈ path
+effect check_fa(c: cmd)
+  rule r_c must then content(fa) ≠ ""
+effect place_own writes bin
+  rule r_own must then ∀ c ∈ cmd · link(own_path(c), own)
+effect place_any writes bin
+  rule r_any must then ∀ c ∈ cmd · link(any_path(c), own)
+effect place_read writes bin
+  rule r_read must then ∀ c ∈ cmd · link(own_path(c), own) ∧ check_fa(c)
+effect peek_at(`at`: path)
+  rule r_pa must when modified(`at`) = none then 1 = 1
+effect peek_own(c: cmd)
+  rule r_po must when kind(own_path(c)) = store.missing then 1 = 1
+effect place_peek writes bin
+  rule r_peek must then ∀ c ∈ cmd · link(own_path(c), own) ∧ peek_at(any_path(c))
+effect place_self writes bin
+  rule r_self must then ∀ c ∈ cmd · link(own_path(c), own) ∧ peek_own(c)
+fn own_file(c: cmd) → file[text] ∈ file[text] where ∀ d ∈ cmd · d ≠ c ⇒ self ≠ own_file(d)
+fn any_file(c: cmd) → file[text] ∈ file[text]
+effect read_any(c: cmd)
+  rule r_ra must when content(any_file(c)) = "" then 1 = 1
+effect place_file writes fa
+  rule r_file must then ∀ c ∈ cmd · write(own_file(c)) ∧ read_any(c)

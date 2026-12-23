@@ -1,0 +1,4 @@
+# fair
+pub fn g(x: text ∪ int ∪ bool) → int
+pub fn h(x: text) → int
+pub fn k(x: (int ∪ text)?) → int

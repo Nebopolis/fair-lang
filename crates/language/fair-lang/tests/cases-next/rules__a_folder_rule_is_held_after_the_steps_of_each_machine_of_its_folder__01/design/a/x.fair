@@ -1,0 +1,17 @@
+# fair
+enum state = idle | busy
+enum event = go
+record task { state: state }
+record lamp { state: state }
+record flags { up: bool }
+var t: task
+var l: lamp
+var f: flags
+machine m over task.state on event initial idle
+  idle on go → busy do raise
+  busy on go → idle
+machine n over lamp.state on event initial idle
+  idle, busy on go → stay
+effect raise writes f.up
+  rule r_raised must then f.up'
+rule r_never_up must then ¬ f.up

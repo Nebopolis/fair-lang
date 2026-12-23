@@ -1,0 +1,27 @@
+# fair
+enum status = idle | busy | outside
+  subset active = idle | busy
+enum event = go | stop
+record task { state: status.active, n: int }
+machine m over task.state on event initial idle terminal outside otherwise stay
+  outside on go when n > 0 → busy
+  outside on go when n > 5 → idle
+  idle on go when n > 0 → busy
+  idle on go when n ≤ 0 → stay
+  idle on stop → outside
+  outside on stop → busy
+rule r_stop_stays for m must when stop then state' = state
+rule r_held for m must then state = status.idle
+enum inner_ev = tick
+record inner_task { state: status.active }
+machine inner over inner_task.state on inner_ev initial idle terminal busy
+  idle on tick → busy
+  outside on tick → idle
+effect advance(x: inner_task) writes x
+  via step_of { machine = inner, on = inner_ev.tick }
+enum outer_state = ready | done
+enum outer_ev = run
+record outer_task { state: outer_state, sub: inner_task }
+machine outer over outer_task.state on outer_ev initial ready terminal done
+  ready on run → done do advance(sub)
+rule r_outer_advances for outer must when run ∧ sub.state = status.idle then sub.state' = status.busy

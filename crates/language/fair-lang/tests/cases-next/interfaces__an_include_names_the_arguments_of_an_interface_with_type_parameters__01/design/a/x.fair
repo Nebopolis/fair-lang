@@ -1,0 +1,28 @@
+# fair
+interface Store[K, V]
+  op Get(K) → V?
+interface Named
+  ...Store[text, int]
+  op Name() → text
+interface Bare
+  ...Store
+  op Size() → int
+interface Reading[Out]
+  op Read() → Out
+interface On[E, Out]
+  ...Reading[Out]
+  op Take(E) → bool
+enum start = go
+record phase { n: int }
+  provides Reading[bool]
+    op Read = n > 0
+  provides On[start, bool]
+    op Take = n > 0
+fn read_on(o: On[start, bool]) → bool = o.Read()
+fn as_reading(o: On[start, bool]) → bool = read_reading(o)
+fn read_reading(r: Reading[bool]) → bool = r.Read()
+fn as_other(o: On[start, bool]) → int = read_int(o)
+fn read_int(r: Reading[int]) → int = r.Read()
+fn met(x: On[start, bool] ∩ Reading[bool]) → bool = x.Take(go)
+fn named_get(n: Named) → int? = n.Get("k")
+fn phase_reads(p: phase) → bool = read_reading(p)

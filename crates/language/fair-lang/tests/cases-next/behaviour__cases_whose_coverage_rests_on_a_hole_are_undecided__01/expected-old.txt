@@ -1,0 +1,4 @@
+note[matches.undecided] a/x.fair:5 label: undecided: whether the cases cover every value rests on the case at line 5, whose values the checker cannot list
+error[names.no_row] a/x.fair:2 mode: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 chosen: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 label: has no row in meta/ids.tsv; fmt mints one

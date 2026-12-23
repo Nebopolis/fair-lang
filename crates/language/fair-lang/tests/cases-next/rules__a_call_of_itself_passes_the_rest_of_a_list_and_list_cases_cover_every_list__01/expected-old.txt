@@ -1,0 +1,4 @@
+error[matches.uncovered] a/x.fair:3 spin: the cases leave out `[]`
+error[types.recursion] a/x.fair:2 spin: `spin` calls itself without shortening one parameter in every such call, by the rest of a list its case takes apart or the parent of a path, so a call may not end
+error[names.no_row] a/x.fair:2 spin: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 final: has no row in meta/ids.tsv; fmt mints one

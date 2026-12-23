@@ -1,0 +1,12 @@
+# fair
+enum state = idle | busy
+enum event = drain
+record pool { held: int, most: int }
+record job { ...pool, key: text }
+record owner { state: state, j: job }
+machine m over owner.state on event initial idle otherwise stay
+  idle on drain → busy do empty(j)
+  rule kept must when state = idle ∧ drain then j.held' = 0 ∧ j.most' = j.most ∧ j.key' = j.key
+  rule moved must when state = idle ∧ drain then j.most' = 0
+effect empty(x: pool) writes x
+  rule r must then x' = pool { ...x, held = 0 }

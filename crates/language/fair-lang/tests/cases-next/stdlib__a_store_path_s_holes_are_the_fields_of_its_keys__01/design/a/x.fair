@@ -1,0 +1,16 @@
+# fair
+use std.store
+record at_key { key: path }
+record at_name { name: path }
+store.dir home { path = "/home" }
+store.dir keyed { path = "{key}", keys = at_key, under = home }
+store.dir loose_dir { path = "{key}", under = home }
+store.file named {
+  path = "{name}",
+  keys = at_name,
+  under = keyed,
+  holds = text,
+  format = store.format.text
+}
+store.file loose { path = "{name}", under = home, holds = text, format = store.format.text }
+fn read_named → text = store.read(named)

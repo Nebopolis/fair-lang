@@ -1,0 +1,4 @@
+error[types.refinement] a/x.fair:3 a: `0` breaks its type's refinement `(self ∈ pos ∧ self > 0) ∨ self ∈ text`
+error[names.no_row] a/x.fair:2 pos: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 a: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 b: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,2 @@
+error[names.no_row] a/x.fair:2 tagged: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 label_of: has no row in meta/ids.tsv; fmt mints one

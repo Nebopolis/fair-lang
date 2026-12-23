@@ -1,0 +1,6 @@
+# fair
+record job { name: text }
+job a { name = "a" }
+const t: TYPE[int] = int
+const n: NAME = t
+const k: NAME = a

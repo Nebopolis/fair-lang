@@ -1,0 +1,8 @@
+# fair
+pub section shown
+  intent {| Shown. |}
+pub record r { n: int }
+record q { n: int }
+section hidden
+  intent {| Hidden. |}
+record s { n: int }

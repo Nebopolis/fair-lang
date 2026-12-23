@@ -1,0 +1,17 @@
+# fair-ids 1
+1vs0ncaf	machine	a	p7m5ws4m	m	c561292d
+2ga2bx2g	record	a		task	b501a674
+6f5yn5m5	flow	a			417cc226
+9vmj74te	transition	a	1vs0ncaf		d3a7b592
+beawkk1e	effect	a		bump	81f6216d
+bqybv2ck	component	a		p	47f556ad
+csrtdmwp	flow	a			6dbc80de
+etcb45xv	interface	a		I	abde31bd
+g1s2ghj4	op	a	etcb45xv	ask	845a1902
+hgaxv5vg	fn	a		spare	4d106a16
+p7m5ws4m	component	a		c	47f556ad
+qe34kchw	enum	a		st	8bddb8ff
+rf1qedcd	rule	a		r_seen	d22aa3ad
+te8w1nsc	effect	a		tell	75c9a131
+wgsr3tzt	enum	a		ev	217cb04e
+yqf5gy4a	var	a	p7m5ws4m	t	70920c1a

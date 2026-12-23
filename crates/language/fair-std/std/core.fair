@@ -1,0 +1,199 @@
+# fair
+record int {}
+  given int
+record bool {}
+  given bool
+record text {}
+  given text
+record ratio {}
+  given ratio
+record path {}
+  given path
+record time {}
+  given time
+record duration {}
+  given duration
+record list[T] {}
+  given list
+record set[T] {}
+  given set
+record map[K, V] {}
+  given map
+enum Result[T, E] = ok { value: T } | err { error: E }
+record template[R] {}
+  given template
+record NAME[K] {}
+  given name
+record KIND[K] {}
+  given kind
+record TYPE[T] {}
+  given `type`
+record condition {}
+  given condition
+record CHECK {}
+  given check_code
+record member[R] {}
+  given member
+record attr {
+  on: set[node_kind] given attr_on,
+  repeatable: bool = false given attr_repeatable,
+  conflicts: set[KIND[`record`]] = {} given attr_conflicts,
+  reaches: bool = true given attr_reaches
+}
+  given attr
+  via attr { on = { `record` } }
+unit ms
+  given ms
+unit s = 1000ms
+unit m = 60s
+unit h = 60m
+unit d = 24h
+record op_node {
+  input: TYPE? given op_input,
+  inputs: list[TYPE] given op_inputs,
+  result: TYPE? given op_result
+}
+  given op_node
+record field_node { type: TYPE given field_type }
+  given field_node
+record flow_node {
+  items: set[NAME] given flow_items,
+  from: KIND[`component`] given flow_from,
+  to: KIND[`component`] given flow_to
+}
+  given flow_node
+var now: time
+  given now
+fn ops → set[KIND[`op`]]
+  given ops
+fn ops_of(i: KIND[`interface`]) → set[KIND[`op`]]
+  given ops_of
+fn flows → set[KIND[`flow`]]
+  given flows
+fn fields(r: KIND[`record`]) → set[KIND[field]]
+  given fields
+fn states(m: KIND[`machine`]) → set[KIND[variant]]
+  given states
+fn types[T](t: TYPE[T]) → set[TYPE]
+  given types
+fn since(e: KIND[`op` ∪ variant]) → duration?
+  given since
+fn last(e: KIND[`op` ∪ variant]) → time?
+  given last
+record unique {}
+  given unique
+  via attr { on = { field } }
+record key {}
+  via attr { on = { field } }
+record wire { case: wire_case given wire_case_field }
+  given wire
+  via attr { on = { `record`, `enum`, `section`, folder } }
+record wire_name { name: text given wire_name_text }
+  given wire_name
+  via attr { on = { field, variant, `op` } }
+fn name_of(m: NAME) → text
+  given name_of
+fn spell_wire(case: wire_case, written: text) → text
+  given spell_wire
+fn attr_of[R](n: NAME, r: TYPE[R]) → R?
+  given attr_of
+record stable {}
+  via attr { on = { folder } }
+enum scope = own | subject | descendants | all
+record access { scope: scope = own, unless: condition? = none }
+  via attr { on = { `flow`, `section`, folder } }
+record latest {}
+  given latest
+  via attr { on = { `flow` } }
+record law {}
+  given law
+  via attr { on = { `fn` } }
+record step_of { machine: KIND[`machine`] given step_of_machine, on: KIND[variant] given step_of_on }
+  given step_of
+  via attr { on = { `effect` } }
+record check_kind {}
+effect send[E](e: E)
+  given send
+fn length[T](l: text ∪ list[T] ∪ set[T]) → int
+  given length
+fn sees[T](v: T, n: NAME) → bool
+  given sees
+fn mean(l: list[ratio]) → ratio
+fn index[T](l: list[T], x: T) → int?
+  given index
+fn first[T](l: list[T]) → T?
+  given first
+fn take[T](l: list[T], n: int) → list[T]
+  given take
+fn drop[T](l: list[T], n: int) → list[T]
+  given drop
+fn nth[T](l: list[T], i: int) → T?
+  given nth
+fn insert_at[T](l: list[T], i: int, x: T) → list[T]
+  given insert_at
+fn replace_at[T](l: list[T], i: int, x: T) → list[T]
+  given replace_at
+fn flatten[T](lists: list[list[T]]) → list[T]
+  given flatten
+fn zip[A, B](a: list[A], b: list[B]) → list[(A, B)]
+  given zip
+fn split_once(t: text, s: text) → (text, text)?
+  given split_once
+fn lookup[K, V](m: map[K, V], k: K) → V?
+  given lookup
+fn pow(b: ratio, n: int) → ratio
+fn abs[T](x: T) → T
+  given abs
+fn lines(t: text) → int
+  given lines
+fn split_lines(t: text) → list[text]
+  given split_lines
+fn trim(t: text) → text
+  given trim
+fn paragraphs(t: text) → list[text]
+  given paragraphs
+fn absolute(p: path)
+  given absolute
+fn parent(p: path) → path
+  given parent
+fn extension(p: path) → text
+  given extension
+fn base_name(p: path) → path
+  given base_name
+fn stem(p: path) → path
+  given stem
+fn join_path(p: path, q: path) → path
+  given join_path
+fn base_is_one_step(p: path, b: path) = b = base_name(p) ⇒ parent(b) = ""
+  via law
+fn parent_and_base_join(p: path, a: path, b: path) = (
+  a = parent(p) ∧ b = base_name(p) ∧ plain(p) ⇒ join_path(a, b) = p
+)
+  via law
+fn join_keeps_absolute(p: path, q: path) = absolute(q) ∨ p = "" ⇒ join_path(p, q) = q
+  via law
+fn join_ends_in_base(p: path, q: path) = plain(q) ⇒ base_name(join_path(p, q)) = base_name(q)
+  via law
+fn join_lies_under(p: path, q: path) = p ≠ "" ∧ plain(q) ⇒ under(join_path(p, q), p)
+  via law
+fn path_text(p: path) → text
+  given path_text
+fn plain(p: path)
+  given plain
+fn starts_with(t: text, p: text)
+  given starts_with
+fn joined_starts_with(a: text, b: text) = starts_with(a ++ b, a)
+  via law
+fn under(p: path, q: path)
+  given under
+fn under_itself(p: path) = under(p, p)
+  via law
+fn under_passes_on(p: path, q: path, r: path) = under(p, q) ∧ under(q, r) ⇒ under(p, r)
+  via law
+record must_use {}
+  via attr { on = { `record`, `enum`, `fn`, `op` } }
+enum reject_kind = compile_fail | schema_reject | api_reject
+record reject { kind: reject_kind = compile_fail }
+  via attr { on = { `record`, `enum`, `fn`, `op`, `rule` } }
+record restrict { callers: set[text] = {} }
+  via attr { on = { `record`, `enum`, `fn`, `op`, `section`, folder } }

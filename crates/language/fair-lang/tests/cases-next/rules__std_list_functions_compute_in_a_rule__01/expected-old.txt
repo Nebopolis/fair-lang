@@ -1,0 +1,2 @@
+error[steps.breaks] a/x.fair:5 r_kept_whole: `once` breaks it for l = ["a", "a"], where it gives ["a"]
+error[names.no_row] a/x.fair:3 once: has no row in meta/ids.tsv; fmt mints one

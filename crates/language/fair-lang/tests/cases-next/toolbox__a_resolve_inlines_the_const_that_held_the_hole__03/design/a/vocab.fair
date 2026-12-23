@@ -1,0 +1,7 @@
+# fair
+enum st = open | shut | parked
+  subset closed = shut | parked
+enum ev = close | reopen | park | restart
+enum cause = own | asked
+record note { cause: cause, n: int }
+record door { state: st, result: text?, hold: text?, tries: int, notes: list[note] }

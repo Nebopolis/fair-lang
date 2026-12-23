@@ -1,0 +1,6 @@
+error[steps.breaks] a/x.fair:7 r_min: it does not hold
+error[names.no_row] a/x.fair:4 tool: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 tool_min: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 r_min: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 run_input: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 run: has no row in meta/ids.tsv; fmt mints one

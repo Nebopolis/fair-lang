@@ -1,0 +1,4 @@
+error[machines.refines] a/x.fair:4 m: `m` refines `lock.locking` and drops its must transition (held, take) → refuse
+error[machines.refines] a/x.fair:4 m: `m` refines `lock.locking` and adds (held, take) → stay, which `lock.locking` does not allow
+error[names.no_row] a/x.fair:3 host: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 m: has no row in meta/ids.tsv; fmt mints one

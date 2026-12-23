@@ -1,0 +1,16 @@
+# fair
+enum state = idle | busy | done
+enum event = go | free
+type id = text
+record task { key: id via unique, state: state }
+component server
+  var tasks: list[task]
+  machine m over task.state on event initial idle terminal done otherwise stay for t ∈ tasks
+    idle on go → busy do send(free)
+    busy on go → done
+    idle on free → stay
+component client
+  via observed.outside
+flow client → server { go }
+flow server → server { free }
+use std.observed

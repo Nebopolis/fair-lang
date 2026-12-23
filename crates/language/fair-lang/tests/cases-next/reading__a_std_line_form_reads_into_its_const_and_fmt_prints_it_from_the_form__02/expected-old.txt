@@ -1,0 +1,7 @@
+error[parse.line_form] a/x.fair:4: a `file` line (std.store.file) expects a value of `holds`, at the end of the line
+error[parse.syntax] a/x.fair:5: no form reads `widget`: it is no core keyword, and no std line form opens with it
+error[names.unresolved] a/x.fair:3 journal: `many` names nothing in scope
+error[names.no_row] a/entry.fair:2 entry: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 journal: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5: has no row in meta/ids.tsv; fmt mints one

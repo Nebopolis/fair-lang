@@ -1,0 +1,5 @@
+# fair
+use std.store
+fn keyed(root: (path? where self = none ∨ under("/w/x", self))) → int = 0
+fn key_of_dir → int = keyed(store.nearest_at_or_above("/w/x", ".git"))
+fn key_of_parent → int = keyed(store.nearest_at_or_above("/w", ".git"))

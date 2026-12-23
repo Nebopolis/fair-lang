@@ -1,0 +1,13 @@
+# fair
+type posn = int where self > 0
+enum ev = tick { n: posn } | go
+enum st = idle | busy
+record r { state: st, k: (int where self > 0), j: int }
+component server
+  var t: r
+  machine m over r.state on ev initial idle otherwise stay
+    idle on go → busy do send(tick { n = k }), send(tick { n = j })
+    busy on tick { @n } → idle do raise(n), raise(0)
+effect raise(v: posn) writes j
+  rule q must then j' = v
+flow server → server { tick }

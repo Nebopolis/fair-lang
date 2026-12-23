@@ -1,0 +1,33 @@
+# fair
+use std.clock
+use std.observed
+enum sst = ready | resting
+enum sev = tick
+record srv { state: sst }
+interface Store
+  op Read(int) → int
+    via clock.limit { most = 1s }
+  op Peek(int) → int
+    via clock.limit { most = 5s }
+  op Stat(int) → int
+    via clock.limit { most = 2s }
+interface Disk
+  op Fetch(int) → int
+    via clock.limit { most = 3s }
+interface Cache
+  op Get(int) → int
+component disk
+component cache
+component store
+  var s: srv
+  machine sm over srv.state on sev initial ready
+    ready, resting on Store.Read → stay do Disk.Fetch(input)
+    ready, resting on Store.Peek → stay do Disk.Fetch(input)
+    ready, resting on Store.Stat → stay do Cache.Get(input)
+    ready on tick → resting
+    resting on tick → ready
+component user
+  via observed.outside
+flow user → store { tick, Store.Read, Store.Peek, Store.Stat }
+flow store → disk { Disk.Fetch }
+flow store → cache { Cache.Get }

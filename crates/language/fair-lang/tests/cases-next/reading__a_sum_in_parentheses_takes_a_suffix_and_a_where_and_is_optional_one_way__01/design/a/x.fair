@@ -1,0 +1,10 @@
+# fair
+const a: list[text ∪ int] = ["a", 1]
+const b: list[text ∪ int] = [true]
+const c: (text ∪ int)? = none
+const d: text? ∪ int = c
+const e: none ∪ text ∪ int = d
+const f: (int where self > 0) ∪ text = 0
+const g: (int where self > 0) ∪ text = "zero"
+type small = text ∪ int where self ≠ 3
+const h: small = 3

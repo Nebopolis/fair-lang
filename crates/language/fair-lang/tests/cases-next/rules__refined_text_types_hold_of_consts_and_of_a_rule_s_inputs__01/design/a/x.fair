@@ -1,0 +1,12 @@
+# fair
+use std.git
+use std.formats
+const bad: git.object_id = "xyz"
+const id: formats.uuid = "123e4567-e89b-12d3-a456-426614174000"
+const late: formats.iso_time = "2026-11-08 09:30"
+const `at`: formats.iso_time = "2026-11-08T09:30:00.5-06:00"
+fn short(r: git.ref_name) → bool = r = git.head_ref
+  rule r_refs must then result ⇔ r = git.head_ref
+fn hex(o: git.object_id) → text = o
+# TODO convert [pattern-fact]: the rule states only a test of a text by a pattern
+# old: rule r_hex must then matches(result, "[0-9a-f]+")

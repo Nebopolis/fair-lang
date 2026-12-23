@@ -1,0 +1,6 @@
+error[steps.breaks] a/x.fair:5 r_always: `dir_present` breaks it for d = "a", size("a") gives none, kind("a") gives missing, where it gives false
+warning[steps.undecided] a/x.fair:8 r_headed: undecided: for r = "": `head` is a std function the check does not compute
+error[names.no_row] a/x.fair:4 dir_present: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 headed: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 sized: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 below: has no row in meta/ids.tsv; fmt mints one

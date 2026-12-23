@@ -1,0 +1,24 @@
+# fair
+interface Sized
+  op Size() → int
+record box { n: int }
+  provides Sized
+    op Size = n
+record lid { k: int }
+  provides Sized
+    op Size = k
+      rule r_res must then result ≥ 0
+record cap {}
+record wide { ...cap, k: int }
+record takes_i { ...Sized }
+fn build → Sized = Sized
+fn under_i → Sized = _ { n = 1 }
+fn same(a: Sized, b: Sized) = a = b
+fn differ(a: Sized, b: Sized) = a ≠ b
+fn among(a: Sized, l: list[Sized]) = a ∈ l
+fn is_box(a: Sized) = a ∈ box
+fn by_case(a: Sized) → int = match a | ∈ box → 1 | _ → 0
+fn field_of(a: Sized) → int = a.n
+var group: set[Sized]
+var keyed: map[Sized, int]
+fn mixed → int = length([box { n = 1 }, lid { k = 1 }])

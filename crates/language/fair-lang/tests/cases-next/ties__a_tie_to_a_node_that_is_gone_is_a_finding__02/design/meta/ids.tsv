@@ -1,0 +1,10 @@
+# fair-ids 1
+1vs0ncaf	rule	jobs		r_retries_stop	2f0381d5
+2ga2bx2g	enum	jobs		job_state	1b478566
+beawkk1e	record	jobs		job	bfae33f7
+hgaxv5vg	const	jobs		turn_limit	2932f734
+p7m5ws4m	enum	jobs		command	ec3ea097
+qe34kchw	via				15d0131f
+te8w1nsc	const	jobs		retry_most	890b068a
+wgsr3tzt	const			guide	b8cc8369
+yqf5gy4a	const	jobs		format	8b43fb4f

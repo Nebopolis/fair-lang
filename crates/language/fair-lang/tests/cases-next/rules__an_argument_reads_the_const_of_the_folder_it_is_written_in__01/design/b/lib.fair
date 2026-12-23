@@ -1,0 +1,4 @@
+# fair
+use std.store
+const limit: int = 5
+pub fn caught_up(c: store.cursor, k: int) = ¬ store.unread(c, k)

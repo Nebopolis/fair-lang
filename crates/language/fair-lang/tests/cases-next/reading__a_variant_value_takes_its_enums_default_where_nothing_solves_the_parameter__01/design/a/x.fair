@@ -1,0 +1,6 @@
+# fair
+enum pick[T, U = T] = both { a: T, b: U? = none } | neither
+fn lone(x: int) → bool = pick.both { a = x } = pick.both { a = x }
+fn read(x: int) → int? = pick.both { a = x }.b
+fn fixed(x: int) → bool = pick.both { a = x } = pick.both { a = x, b = "y" }
+fn asked(x: int) → text? = pick.both { a = x }.b

@@ -1,0 +1,12 @@
+# fair
+use std.store
+use std.observed { observed }
+store.file f { path = "/tmp/f", holds = text, format = store.format.text }
+enum st = idle | done
+enum ev = go via observed { by = system }
+record slot { s: st }
+effect put writes f do store.write(f)
+  rule r_put must then store.content(f') = "x"
+machine m over slot.s on ev initial idle terminal done
+  idle on go → done do put
+rule r_written for m must when go then store.content(f') = "x"

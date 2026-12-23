@@ -1,0 +1,2 @@
+error[steps.breaks] a/x.fair:4 r_seen: it does not hold
+error[names.no_row] a/x.fair:2 c: has no row in meta/ids.tsv; fmt mints one

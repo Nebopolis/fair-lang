@@ -1,0 +1,1 @@
+warning[machines.dead_end] a/x.fair:11 m: `busy` is no terminal state, and no transition leaves it

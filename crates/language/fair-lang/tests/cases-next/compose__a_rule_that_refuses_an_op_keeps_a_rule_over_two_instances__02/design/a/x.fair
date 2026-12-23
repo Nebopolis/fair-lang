@@ -1,0 +1,27 @@
+# fair
+enum state = idle | busy | done
+enum event = go
+type id = text
+record task { key: id via unique, tag: text, state: state }
+component server
+  var tasks: list[task]
+  machine m over task.state on event initial idle terminal done for t ∈ tasks
+    idle on go → busy
+    busy on go → done
+component client
+  via observed.outside
+interface Tasks
+  op Make(make_req) → made | refused { why: text }
+record make_req { key: id, tag: text }
+record made { ok: bool }
+flow client → server { go, Tasks.Make }
+rule r_one_tag for server.m must then (
+  ∀ a, b ∈ tasks · a ≠ b ∧ a.state ≠ done ∧ b.state ≠ done ⇒ a.tag ≠ b.tag
+)
+rule r_make for server.m must when Tasks.Make ∧ ¬ (answer is refused) then (
+  ∃ k ∈ tasks' · k.key = input.key ∧ k.tag = input.tag ∧ k.state = idle
+)
+rule r_taken for server.m must when (
+  Tasks.Make ∧ (∃ k ∈ tasks · k.state ≠ done ∧ k.tag = input.tag)
+) then answer is refused { why = "taken" }
+use std.observed

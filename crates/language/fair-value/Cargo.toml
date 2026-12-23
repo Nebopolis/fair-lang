@@ -1,0 +1,23 @@
+[package]
+name = "fair-value"
+description = "The values of a .fair design: values, partial values, why a value is missing and the bounds of a computation"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Exact numbers, names, the derives of a value's forms and the error a value rests on.
+fair-base = { path = "../../foundation/fair-base" }
+# Arenas, spans, diagnostics, error codes, id maps and exact rationals.
+fair-lang-base = { path = "../fair-lang-base" }
+# What each name of a design names: the declarations a value names and the layouts a record holds.
+fair-names = { path = "../fair-names" }
+# The types a value is of: the stage below the values.
+fair-types = { path = "../fair-types" }
+# The written nodes a value and a missing value cite.
+fair-syntax = { path = "../fair-syntax" }
+
+[lints]
+workspace = true

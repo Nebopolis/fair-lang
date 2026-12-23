@@ -1,0 +1,36 @@
+# fair-ids 1
+0ppka27m	case	a	68t4rgwx		c8b5e582
+17jkpcbg	case	a	68t4rgwx		c9b30052
+1jv42ba6	case	a	68t4rgwx		5a3d3342
+4wq5ged7	case	a	68t4rgwx		48c8a7e2
+68t4rgwx	fn	a		describe	a991770c
+6ngs5jp4	case	a	68t4rgwx		5ec9a5e4
+71wc0ad2	case	a	68t4rgwx		d9ac03aa
+7kbnq49c	fn	a		wrap	7b51f867
+84wmfe9q	enum	a		event	74c0bca0
+b41rkryj	case	a	68t4rgwx		b788cf4e
+bwez4ne8	effect	a		write	adfcb9ba
+dhddbvym	case	a	68t4rgwx		e5cb2bea
+e3tnxppt	case	a	68t4rgwx		59833d14
+egmz3jh2	enum	a		phase	8bddb8ff
+fagv6n9c	case	a	68t4rgwx		bc57823c
+fvczf93a	case	a	68t4rgwx		a284e1da
+j1zv27wj	case	a	68t4rgwx		24692fc2
+mfzqmbvz	case	a	68t4rgwx		f673ae7a
+mt5g6m5q	case	a	68t4rgwx		20a81e4a
+mwmpac2p	fn	a		tag	adeb32f4
+n0s971v5	case	a	68t4rgwx		48ce6dac
+pret5f3p	case	a	68t4rgwx		dea0d364
+qe6egz75	transition	a	wavrjtgv		1c368c54
+qsg1333h	enum	a		shape	ac39edde
+qsxn44wt	case	a	68t4rgwx		074c0cde
+rgfmqcss	case	a	68t4rgwx		68cf9400
+rnghevfj	case	a	68t4rgwx		6b82a982
+sd52svyg	case	a	68t4rgwx		eaa8b876
+v1a56ww5	case	a	68t4rgwx		678c287a
+watrbzs1	rule	a	bwez4ne8	r_written	677a95d9
+wavrjtgv	machine	a		m	d0829c2e
+wfdv8pmh	case	a	68t4rgwx		b977ea8a
+wkn1k2sg	case	a	68t4rgwx		33617d14
+y7krj6e1	case	a	68t4rgwx		401f4cca
+zanwz0kt	record	a		board	3441762a

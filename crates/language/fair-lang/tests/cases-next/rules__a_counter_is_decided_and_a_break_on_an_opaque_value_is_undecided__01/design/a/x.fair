@@ -1,0 +1,19 @@
+# fair
+enum state = idle | busy
+enum event = go | stop
+record task { state: state, n: (int where self ∈ 0 .. 3), total: int, name: text }
+# TODO convert [no-place]: a const with no value
+# old: const label: text
+machine m over task.state on event initial idle
+  idle on go
+    | n < 3 → busy do bump
+    | else → stay
+  idle on stop → stay
+  busy on stop → idle
+  busy on go → stay
+effect bump writes n, total
+  rule r_bumped must then n' = n + 1 ∧ total' = total + 2
+rule r_n_bounded for m must then n ≤ 3
+rule r_never_three for m must then n ≠ 3
+rule r_total_grows for m must when go then total' ≥ total
+rule r_named for m must when stop then name' = label

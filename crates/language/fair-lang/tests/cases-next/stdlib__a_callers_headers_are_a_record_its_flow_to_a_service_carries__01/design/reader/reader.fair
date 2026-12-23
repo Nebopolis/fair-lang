@@ -1,0 +1,8 @@
+# fair
+use std.http
+use catalog { shelves, library }
+const reader_agent: text = "pageturner/2.1"
+record reader_headers { agent: (text where self = reader_agent) via http.header { name = "User-Agent" }, session: text? }
+component reader
+flow reader → library { shelves.find }
+  via http.headers { from = reader_headers }

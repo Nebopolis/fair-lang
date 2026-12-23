@@ -1,0 +1,14 @@
+# fair
+interface Files
+  op Size(text) → int
+  op Empty(text) → bool
+rule r_size must when Files.Size then answer ≥ 0
+rule r_empty must when Files.Empty then answer ⇔ this.Size(input) = 0
+record memory { sizes: map[text, int] }
+  provides Files
+    op Size = match lookup(sizes, input) | none → 0 | @n → n
+    op Empty = this.Size(input) = 0
+record counted { n: (int where self ≥ 0) }
+  provides Files
+    op Size = n
+    op Empty = n = 0

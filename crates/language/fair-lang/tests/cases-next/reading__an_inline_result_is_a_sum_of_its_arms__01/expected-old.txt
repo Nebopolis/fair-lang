@@ -1,0 +1,16 @@
+error[types.mismatch] a/x.fair:15 t6: `answer` is an a.page ∪ refused { … }, where a.page is asked
+error[names.no_row] a/x.fair:2 page: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 fault: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 ask: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 good: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 I: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 t1: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 t2: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 t3: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 t4: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 t5: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 t6: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 t7: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 J: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:19 t8: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:20 t9: has no row in meta/ids.tsv; fmt mints one

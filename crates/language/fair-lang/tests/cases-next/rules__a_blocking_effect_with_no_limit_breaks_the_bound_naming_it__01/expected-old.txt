@@ -1,0 +1,11 @@
+error[steps.breaks] a/x.fair:20: a run of a.client.cm the rule's occasion starts may not reach its target in time: a.cst.asking waits on a.save, which blocks, and no limit caps the wait
+error[names.no_row] a/x.fair:5: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:6: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:8: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:9: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:10: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:11: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:13: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:21: the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:23: the node has no row in the ids table, so fmt mints it one

@@ -1,0 +1,12 @@
+# fair
+enum st = idle | busy
+enum ev = go
+record told { tries: int }
+record task { state: st, tries: int, last: told? }
+effect bump writes tries, last
+  rule r_bumped must then tries' = tries + 1 ∧ last' = told { tries }
+component c
+  var t: task
+  machine m over task.state on ev initial idle
+    idle on go when tries < 3 → busy do bump
+rule r_few for c.m must then tries ≤ 9

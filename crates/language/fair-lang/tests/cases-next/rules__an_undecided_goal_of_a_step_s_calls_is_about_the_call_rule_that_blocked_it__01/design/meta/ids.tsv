@@ -1,0 +1,17 @@
+# fair-ids 1
+0c98n63e	machine	a	dsese3xe	shipping	c1455aeb
+0z0559q1	effect	a		dispatch	c065fd22
+1bnqad01	transition	a	0c98n63e		83853a18
+28beswp7	accept	a			25508c0f
+2cr6m5xm	record	a		parcel	416b7c62
+41c8r4hk	fn	a		heavy	8ae651ce
+4aqnsw11	interface	a		Courier	e60307b8
+6yv683yq	rule	a	0z0559q1	d_heavy	7724f6c9
+8xx0m6ye	transition	a	0c98n63e		f53a5b4b
+95xr7vqb	enum	a		signal	9f55f8d6
+ap81p006	enum	a		stage	c16205c2
+dsese3xe	component	a		desk	47f556ad
+pt5563zf	var	a	dsese3xe	p	a38ae096
+qfb2ntbh	op	a	4aqnsw11	Ship	9faf2401
+wpp8vgex	transition	a	0c98n63e		96439c3e
+x5n4rmve	transition	a	0c98n63e		22016997

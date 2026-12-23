@@ -1,0 +1,4 @@
+# fair
+const one: TYPE[int] = int
+fn ts → set[TYPE] = types(int?)
+  rule r_ts must then one ∈ result

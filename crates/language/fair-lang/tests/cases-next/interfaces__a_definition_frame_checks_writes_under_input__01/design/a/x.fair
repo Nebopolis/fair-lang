@@ -1,0 +1,11 @@
+# fair
+record box { f: int }
+interface Toucher
+  op Touch(box) writes this
+record holder { n: int }
+  provides Toucher
+    op Touch writes input.f
+record holder_prime { n: int }
+  provides Toucher
+    op Touch writes n
+      rule r_prime must then input.f' = input.f + 1

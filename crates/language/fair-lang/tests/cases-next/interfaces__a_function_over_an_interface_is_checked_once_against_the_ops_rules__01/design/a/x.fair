@@ -1,0 +1,15 @@
+# fair
+interface Sized
+  op Size() → int
+rule r_size must when Sized.Size then answer ≥ 0
+fn size_of(s: Sized) → int = s.Size()
+  rule r_nonneg must then result ≥ 0
+  rule r_positive must then result > 0
+record box { n: (int where self ≥ 1) }
+  provides Sized
+    op Size = n
+record lid { n: (int where self ≥ 2) }
+  provides Sized
+    op Size = n
+fn box_size(b: box) → int = size_of(b)
+  rule r_box must then result ≥ 1

@@ -1,0 +1,19 @@
+error[names.unresolved] a/x.fair:15 maybe: `held` names nothing in scope
+error[types.refinement] a/x.fair:7 idle: the const `idle` asks `0 > 0 ∧ { held: 0, most: 0 } ≠ none_held` of the value `{ held: 0, most: 0 }`, which never holds
+error[types.refinement] a/x.fair:8 part: the const `part` asks `1 = 2` of the value `{ held: 1, most: 2 }`, which never holds
+error[types.refinement] a/x.fair:11 spilt: the field `p` asks `3 ≤ 2` of the value `{ held: 3, most: 2 }`, which never holds
+error[types.refinement] a/x.fair:14 short: the const `short` asks `length([1, 2]) = 3 ∧ ∀ length ∈ [1, 2] · length > 0` of the value `{ length: 3, items: [1, 2] }`, which never holds
+error[names.no_row] a/x.fair:2 pool: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 most: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 full: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 busy: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 none_held: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 idle: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 part: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 whole: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 box: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 spilt: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 lst: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 sized: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 short: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 maybe: has no row in meta/ids.tsv; fmt mints one

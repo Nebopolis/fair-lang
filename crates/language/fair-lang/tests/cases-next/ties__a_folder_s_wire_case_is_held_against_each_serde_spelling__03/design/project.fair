@@ -1,0 +1,3 @@
+# fair 1.0
+via deliver.crate { path = "../app" }
+deliver.page guide { path = "../guide.md", reach = internals, covers = { jobs } }

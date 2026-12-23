@@ -1,0 +1,238 @@
+//! Model-bound values, partial values, and evaluation failures: each carries
+//! the [`Modelled`] it was evaluated under. [`ModelValue`] provides model-bound
+//! operations (`said`, `declared`, `members`, `field`), while
+//! [`ModelValue::raw`] exposes `&EvalValue` for model-independent value
+//! queries (`as_bool`, `as_num`, `optional_text`, `literals`, `within`).
+
+use fair_base::{Cited, CitedText};
+use fair_lang_base::{Rational, Reported};
+use fair_names::symbols::{Holder, Sym};
+use fair_value::{Culprit, EvalValue, NoValue, Partial, ValueOf};
+
+use crate::model::Modelled;
+use crate::model::declared::{Any, Declared, kind};
+
+/// A whole evaluated value bound to the [`Modelled`] it belongs to.
+#[derive(Clone, Debug)]
+pub struct ModelValue<'m> {
+    model: &'m Modelled,
+    value: EvalValue,
+}
+
+impl PartialEq for ModelValue<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value
+    }
+}
+
+impl Eq for ModelValue<'_> {}
+
+impl<'m> ModelValue<'m> {
+    /// Binds `value` to `model`.
+    #[must_use]
+    pub const fn new(model: &'m Modelled, value: EvalValue) -> ModelValue<'m> {
+        ModelValue { model, value }
+    }
+
+    /// A text value bound to `model`.
+    #[must_use]
+    pub fn text(model: &'m Modelled, text: Box<str>) -> ModelValue<'m> {
+        ModelValue::new(model, ValueOf::Text(text))
+    }
+
+    /// A numeric value bound to `model`.
+    #[must_use]
+    pub const fn num(model: &'m Modelled, n: Rational) -> ModelValue<'m> {
+        ModelValue {
+            model,
+            value: ValueOf::Num(n),
+        }
+    }
+
+    /// A truth value bound to `model`.
+    #[must_use]
+    pub const fn truth(model: &'m Modelled, holds: bool) -> ModelValue<'m> {
+        ModelValue {
+            model,
+            value: ValueOf::Truth(holds),
+        }
+    }
+
+    /// The underlying unbound value.
+    #[must_use]
+    pub const fn raw(&self) -> &EvalValue {
+        &self.value
+    }
+
+    /// Unwraps the underlying unbound value.
+    #[must_use]
+    pub fn into_raw(self) -> EvalValue {
+        self.value
+    }
+
+    /// The value as a message says it, each design name cited.
+    #[must_use]
+    pub fn said(&self) -> CitedText<Cited> {
+        self.value.said(self.model.signed())
+    }
+
+    /// The declaration this value names, where it is a reflected declaration node.
+    #[must_use]
+    pub fn declared(&self) -> Option<Declared<'m, Any>> {
+        self.value.named().map(|sym| Declared::of(self.model, sym))
+    }
+
+    /// The members of a list or set, each bound to the same model.
+    #[must_use]
+    pub fn members(&self) -> Option<Vec<ModelValue<'m>>> {
+        let model = self.model;
+        self.value.members().map(|each| {
+            each.into_iter()
+                .cloned()
+                .map(|value| ModelValue { model, value })
+                .collect()
+        })
+    }
+
+    /// The value of `field` on this record or variant, bound to the same model.
+    #[must_use]
+    pub fn field(&self, field: Declared<'m, kind::Field>) -> Option<ModelValue<'m>> {
+        self.value
+            .field(field.id())
+            .cloned()
+            .map(|value| ModelValue {
+                model: self.model,
+                value,
+            })
+    }
+
+    /// The reflected node value for `sym`, bound to `model`.
+    #[must_use]
+    pub(crate) const fn node(model: &'m Modelled, sym: Sym) -> ModelValue<'m> {
+        ModelValue {
+            model,
+            value: EvalValue::Node(Holder::Decl(sym)),
+        }
+    }
+}
+
+/// A whole or partial evaluated value bound to the [`Modelled`] it belongs to.
+#[derive(Clone, Debug)]
+pub struct ModelPartial<'m> {
+    pub(super) model: &'m Modelled,
+    value: Partial,
+}
+
+impl PartialEq for ModelPartial<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value
+    }
+}
+
+impl Eq for ModelPartial<'_> {}
+
+impl<'m> ModelPartial<'m> {
+    /// Binds `value` to `model`.
+    #[must_use]
+    pub const fn new(model: &'m Modelled, value: Partial) -> ModelPartial<'m> {
+        ModelPartial { model, value }
+    }
+
+    /// A whole bound value as a partial value.
+    #[must_use]
+    pub fn whole(value: ModelValue<'m>) -> ModelPartial<'m> {
+        ModelPartial {
+            model: value.model,
+            value: Partial::Whole(value.value),
+        }
+    }
+
+    /// Consumes the binding and returns the underlying partial value.
+    #[must_use]
+    pub fn into_raw(self) -> Partial {
+        self.value
+    }
+
+    /// The value as a message says it, each design name cited.
+    #[must_use]
+    pub fn said(&self) -> CitedText<Cited> {
+        self.value.said(self.model.signed())
+    }
+
+    /// Unwraps the whole value if every part computed whole, else returns `self`.
+    ///
+    /// # Errors
+    /// Returns `self` when at least one part has no value.
+    pub fn into_value(self) -> Result<ModelValue<'m>, ModelPartial<'m>> {
+        let model = self.model;
+        self.value
+            .into_value()
+            .map(|value| ModelValue { model, value })
+            .map_err(|value| ModelPartial { model, value })
+    }
+
+    /// The whole value of `field`, where this record holds `field` whole.
+    #[must_use]
+    pub fn field(&self, field: Declared<'m, kind::Field>) -> Option<ModelValue<'m>> {
+        self.value
+            .whole_field(|one| one == field.id())
+            .cloned()
+            .map(|value| ModelValue {
+                model: self.model,
+                value,
+            })
+    }
+}
+
+/// An evaluation failure bound to the [`Modelled`] it occurred in.
+#[derive(Clone, Debug)]
+pub struct ModelNoValue<'m> {
+    model: &'m Modelled,
+    why: NoValue,
+}
+
+impl PartialEq for ModelNoValue<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.why == other.why
+    }
+}
+
+impl Eq for ModelNoValue<'_> {}
+
+impl<'m> ModelNoValue<'m> {
+    /// Binds `why` to `model`.
+    #[must_use]
+    pub const fn new(model: &'m Modelled, why: NoValue) -> ModelNoValue<'m> {
+        ModelNoValue { model, why }
+    }
+
+    /// The underlying unbound failure.
+    #[must_use]
+    pub const fn raw(&self) -> &NoValue {
+        &self.why
+    }
+
+    /// Unwraps the underlying unbound failure.
+    #[must_use]
+    pub fn into_raw(self) -> NoValue {
+        self.why
+    }
+
+    /// The reason as a message says it, each design name cited.
+    #[must_use]
+    pub fn said(&self) -> CitedText<Cited> {
+        self.why.said(self.model.signed())
+    }
+
+    /// The diagnostic error this failure rests on, if any.
+    #[must_use]
+    pub fn error(&self) -> Option<&Reported> {
+        self.why.error()
+    }
+
+    /// Who owes a missing value: an error, a checker fault, a range limit, or an open value.
+    #[must_use]
+    pub fn culprit(&self) -> Culprit<'_> {
+        self.why.culprit()
+    }
+}

@@ -1,0 +1,7 @@
+error[types.mismatch] a/x.fair:4 short: `change_ref` is a template<job: text, change: text>, where template<job: text> is asked
+error[types.template] a/x.fair:4 short: the template hole `{task}` is no parameter
+error[steps.breaks] a/x.fair:7 r_off: `task_of` breaks it for n = 2, where it gives "refs/j/c1/t2"
+error[names.no_row] a/x.fair:2 change_ref: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 task_ref: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 short: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 task_of: has no row in meta/ids.tsv; fmt mints one

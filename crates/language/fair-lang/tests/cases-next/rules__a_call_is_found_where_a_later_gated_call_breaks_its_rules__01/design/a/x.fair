@@ -1,0 +1,15 @@
+# fair
+use std.store
+enum state = idle | busy
+enum event = go
+store.file fa { path = "a.txt", holds = text }
+record task { state: state, flag: bool }
+machine m over task.state on event initial idle
+  idle on go → busy do e_no, e_maybe
+  busy on go → idle do e_need, e_maybe
+effect e_no writes fa
+  rule r_no must then ¬ store.write(fa)
+effect e_need writes fa
+  rule r_need must then ¬ ¬ store.write(fa)
+effect e_maybe writes fa
+  rule r_maybe must when flag then store.write(fa)

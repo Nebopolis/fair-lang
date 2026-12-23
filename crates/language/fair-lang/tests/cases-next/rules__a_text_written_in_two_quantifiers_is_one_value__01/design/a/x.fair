@@ -1,0 +1,9 @@
+# fair
+record tie { file: text, reason: text }
+fn some_empty(ts: list[text]) = (∃ t ∈ ts · t = "") ⇒ ¬ (∀ u ∈ ts · u ≠ "")
+  rule r_some_empty must then result
+fn all_valid(ts: list[tie]) → bool ∈ bool where self ⇒ (∀ t ∈ ts · t.reason ≠ "")
+fn invalid_refused(ts: list[tie]) = (∃ t ∈ ts · t.reason = "") ⇒ ¬ all_valid(ts)
+  rule r_invalid_refused must then result
+fn told_apart(ts: list[text]) = (∃ t ∈ ts · t = "a") ⇒ (∃ u ∈ ts · u ≠ "b")
+  rule r_told_apart must then result

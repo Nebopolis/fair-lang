@@ -1,0 +1,26 @@
+# fair
+use std.http
+record by_id { id: int via http.query }
+record note_in { id: int, note: text via http.body, tag: text }
+record named { name: text }
+record search_in { team: text, words: text }
+record filtered { filter: named via http.query }
+record both { id: int via http.query via http.body }
+interface items
+  via http.service { base = "/v1" }
+  op get_item(by_id) → named
+    via http.route { method = get, path = "/v1/items/{id}" }
+  op set_note(note_in) → named
+    via http.route { method = put, path = "/v1/items/{id}/note" }
+  op find_item(named) → named
+    via http.route { method = post, path = "/v1/items/{key}/find" }
+  op drop_item(by_id) → | gone { id: int } via http.status { code = 204 }
+    via http.route { method = delete, path = "/v1/items" }
+  op rename_item(named) → | renamed { name: text via http.body, at: int } via http.status { code = 200 }
+    via http.route { method = post, path = "/v1/items/{name}/rename" }
+  op search(search_in) → named
+    via http.route { method = get, path = "/v1/teams/{team}/search" }
+  op filter_items(filtered) → named
+    via http.route { method = get, path = "/v1/items" }
+  op mark_item(both) → named
+    via http.route { method = post, path = "/v1/items/mark" }

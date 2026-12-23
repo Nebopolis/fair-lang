@@ -1,0 +1,5 @@
+error[names.unresolved] project.fair:3 readme: `nothing_here` names nothing in scope
+error[model.breaks] project.fair:4 empty: breaks `deliver.d_covers_named` for d = empty: ∀ d ∈ covering · d.covers ≠ ∅; name what a page narrower than its folder states after covers, as nodes, sections or folders
+error[names.no_row] project.fair:2 job: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] project.fair:3 readme: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] project.fair:4 empty: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,13 @@
+warning[machines.dead_end] a/x.fair:11 m: `busy` is no terminal state, and no transition leaves it
+error[names.no_row] a/x.fair:2 st: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 ev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 bump: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 tell: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 spare: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 c: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 p: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 I: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18 r_seen: has no row in meta/ids.tsv; fmt mints one

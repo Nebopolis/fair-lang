@@ -1,0 +1,79 @@
+[workspace]
+resolver = "3"
+exclude = ["target"]
+members = [
+    "crates/foundation/fair-base",
+    "crates/foundation/fair-derive",
+    "crates/foundation/fair-derive-names",
+    "crates/foundation/fair-form",
+    "crates/foundation/fair-os",
+    "crates/language/fair-lang-derive",
+    "crates/language/fair-lang-base",
+    "crates/language/fair-syntax",
+    "crates/language/fair-core-ids",
+    "crates/language/fair-names",
+    "crates/language/fair-types",
+    "crates/language/fair-value",
+    "crates/language/fair-terms",
+    "crates/language/fair-sema",
+    "crates/language/fair-elab",
+    "crates/language/fair-interp",
+    "crates/language/fair-deliver",
+    "crates/language/fair-extra",
+    "crates/language/fair-std",
+    "crates/language/fair-solve",
+    "crates/language/fair-prove",
+    "crates/language/fair-check",
+    "crates/language/fair-edit",
+    "crates/language/fair-lang",
+    "crates/fair-model",
+    "crates/fair-cli",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+repository = "https://github.com/Nebopolis/fair-lang"
+publish = false
+
+# The step check and the SAT solver dominate test runs, so dev builds optimize them.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.package.fair-lang]
+opt-level = 1
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+dead_code = "deny"
+unreachable_pub = "deny"
+unnameable_types = "deny"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+allow_attributes = "deny"
+# A stub never lands.
+todo = "deny"
+
+[workspace.dependencies]
+batsat = "0.6"
+clap = "4.6"
+darling = "0.24"
+gix-validate = "0.13"
+heck = "0.5.0"
+nix = { version = "0.32", default-features = false }
+proc-macro2 = "1"
+procfs = { version = "0.18", default-features = false }
+quote = "1"
+rustix = { version = "1", default-features = false }
+schemars = { version = "1.2", default-features = false }
+serde = { version = "1", default-features = false }
+serde_json = "1"
+similar = { version = "2.7", default-features = false }
+strum = { version = "0.28", features = ["derive"] }
+syn = { version = "3", default-features = false }
+tempfile = "3"
+toml = "1"

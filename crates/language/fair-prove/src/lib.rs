@@ -1,0 +1,23 @@
+//! Goals in, verdicts out. A [`Goal`] is what a check asks to be shown of
+//! a design's model. The [`Prover`] decides it by fair-interp's interpretation of
+//! the design, run as the solver's domain, and gives a [`Decided`].
+
+#![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
+#![deny(dead_code, unreachable_pub, unnameable_types)]
+
+mod goal;
+mod lower;
+mod profile;
+mod progress;
+mod prover;
+mod timeline;
+mod verdict;
+
+pub use goal::{
+    Answers, CanTake, CaseTaken, Describes, Disjoint, ForInputs, Goal, Holds, Instances, Keeps,
+    KeepsLimit, Leaves, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, Reached,
+    StillMeets, Taken,
+};
+pub use profile::{AttemptProfile, GoalProfile, SearchStats};
+pub use prover::{Prover, ProverLimits};
+pub use verdict::{BlockerKind, Decided, Decision, EvidenceKind, Ruling};

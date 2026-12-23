@@ -1,0 +1,6 @@
+error[names.unresolved] jobs/life.fair:4 life: `job_event` names nothing in scope
+error[names.unresolved] jobs/life.fair:4 life: `job.state` names nothing in scope
+error[names.unresolved] jobs/life.fair:3 can_starts: `first_cause` names nothing in scope
+error[names.unresolved] jobs/life.fair:3 can_starts: `ready` names nothing in scope
+note[names.renamed] jobs/life.fair:2 retries_most: renamed from `retry_most` by hand; fmt moves its row
+note[names.renamed] jobs/life.fair:3 can_starts: renamed from `can_start` by hand; fmt moves its row

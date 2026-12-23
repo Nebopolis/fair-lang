@@ -1,0 +1,15 @@
+# fair
+record pool { held: int, most: int }
+const most: int = 9
+type full = pool where held = most
+type busy = full where held > 0 ∧ self ≠ none_held
+const none_held: pool = _ { held = 0, most = 0 }
+const idle: busy = _ { held = 0, most = 0 }
+const part: busy = _ { held = 1, most = 2 }
+const whole: busy = _ { held = 2, most = 2 }
+record box { p: (pool where held ≤ most) }
+const spilt: box = _ { p = _ { held = 3, most = 2 } }
+record lst { length: int, items: list[int] }
+type sized = lst where length(items) = length ∧ (∀ length ∈ items · length > 0)
+const short: sized = _ { length = 3, items = [1, 2] }
+type maybe = pool? where held > 0

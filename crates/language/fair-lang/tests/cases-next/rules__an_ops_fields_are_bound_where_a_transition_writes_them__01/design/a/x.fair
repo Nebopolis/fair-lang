@@ -1,0 +1,21 @@
+# fair
+enum st = idle | busy
+enum ev = go | halt
+record draw_input { n: int, m: int }
+interface Cmd
+  op Draw(draw_input) → int
+record cell { state: st, total: int, on: bool }
+component caller
+component screen
+  var c: cell
+  effect add(k: int) writes c
+    rule r_add must then c.total' = c.total + k
+  machine m over c.state on ev initial idle
+    idle on Cmd.Draw { @n, @m }
+      | c.on → busy do add(n)
+      | else → busy do add(m)
+    busy on Cmd.Draw → refuse
+    idle, busy on go, halt → stay
+  rule r_grows must when Cmd.Draw ∧ input.n ≥ 0 ∧ input.m ≥ 0 then c.total' ≥ c.total
+  rule r_first must when Cmd.Draw then c.total' = c.total + input.n
+flow caller → screen { Cmd.Draw }

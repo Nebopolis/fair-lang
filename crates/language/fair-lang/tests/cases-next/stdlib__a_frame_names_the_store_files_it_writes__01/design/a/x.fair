@@ -1,0 +1,17 @@
+# fair
+use std.store
+record note { body: text }
+store.dir home { path = "/home" }
+store.file notes { under = home, path = "notes.txt", format = store.format.text, holds = note }
+store.file other { under = home, path = "other.txt", format = store.format.text, holds = note }
+enum st = idle | busy
+enum ev = go
+record cell { state: st }
+component writer
+  via store.frame { writes = { notes } }
+  var c: cell
+  effect save writes notes do store.write(notes)
+  effect spill writes other do store.write(other)
+  machine m over c.state on ev initial idle
+    idle on go → busy do save
+    busy on go → idle do spill

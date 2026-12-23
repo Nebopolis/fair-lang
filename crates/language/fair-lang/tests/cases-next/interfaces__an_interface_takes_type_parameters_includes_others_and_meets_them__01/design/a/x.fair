@@ -1,0 +1,34 @@
+# fair
+interface Sized
+  op Size() → int
+interface Big
+  ...Sized
+  op Max() → int
+interface Named
+  op Name() → text
+rule r_big must when Big.Max then answer ≥ this.Size()
+interface Store[K, V]
+  op Get(K) → V?
+record shelf { n: (int where self ≥ 0) }
+  provides Sized
+    op Size = n
+  provides Big
+    op Max = n + 1
+  provides Named
+    op Name = "shelf"
+record table[K] { rows: map[K, text] }
+  provides Store[K, text]
+    op Get = lookup(rows, input)
+fn read_big(b: Big) → int = b.Size()
+fn as_sized(b: Big) → int = read_big_sized(b)
+fn read_big_sized(s: Sized) → int = s.Size()
+fn both(x: Sized ∩ Named) → text = x.Name()
+fn shelf_both(s: shelf) → text = both(s)
+fn folded(x: (Big ∩ Sized)?) → int = match x | none → 0 | @b → b.Max()
+fn get_one(s: Store[int, text]) → text? = s.Get(1)
+fn from_table(t: table[int]) → text? = get_one(t)
+record keeper { s: Sized, k: int }
+component c
+  var held: keeper
+  effect bump writes held
+    rule r_keep must then held' = _ { ...held, k = held.k + 1 }

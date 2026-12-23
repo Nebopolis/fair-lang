@@ -1,0 +1,10 @@
+warning[model.undecided] a/x.fair:12 not asked, as it rests on an error: std.view.view.of names no record or enum, and another field names its members
+warning[model.undecided] a/x.fair:12 not asked, as it rests on an error: std.view.view.of names no record or enum, and another field names its members
+error[types.mismatch] a/x.fair:11 std.view.lines takes values of one type here, and these are a a.kite and a a.boat, which no one type holds
+error[types.mismatch] a/x.fair:13 std.view.view.of names no record or enum, and another field names its members
+error[names.no_row] a/x.fair:3 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:5 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:10 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:11 the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:12 the node has no row in the ids table: run fmt on the design to mint it one

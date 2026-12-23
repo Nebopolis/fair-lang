@@ -1,0 +1,5 @@
+error[types.refinement] a/x.fair:8 lost: the result of `lost` asks `two(x, 0 − y) > 0` of the call `two(x, 0 − y)`, which what holds there rules out: `x < y`, `two(x, 0 − y) = x + (0 − y)`
+error[names.no_row] a/x.fair:2 pos: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 two: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 kept: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 lost: has no row in meta/ids.tsv; fmt mints one

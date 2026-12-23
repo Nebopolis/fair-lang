@@ -1,0 +1,3 @@
+warning[matches.shadowed] a/x.fair:5 label: this case is shadowed: the cases above it take every value it matches
+error[names.no_row] a/x.fair:2 mode: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 label: has no row in meta/ids.tsv; fmt mints one

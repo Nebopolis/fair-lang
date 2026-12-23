@@ -1,0 +1,20 @@
+warning[machines.unhandled] a/x.fair:21 cm: `waiting` takes poke only while a guard holds, and no transition says what happens when none does
+error[composition.breaks] a/x.fair:23 r_done_not_busy: `waiting on poke → done` at line 22 with `ready on a.Server.Ping → busy` at line 17 as one step breaks it: c.state′ = done, s.state′ = busy
+warning[machines.dead_end] a/x.fair:14 sm: `busy` is no terminal state, and no transition leaves it
+error[names.no_row] a/x.fair:2 st: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 ev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 cst: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 cev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 srv: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 cli: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 ping: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 pong: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 Server: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 server: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:18 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:21 cm: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:23 r_done_not_busy: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:24 user: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:26: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:27: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:28: has no row in meta/ids.tsv; fmt mints one

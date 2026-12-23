@@ -1,0 +1,9 @@
+error[names.no_row] a/x.fair:2 stop_wait: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 hook_timeout: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 r_wait_fits: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 said: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 r_said: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 key: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 order: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 hinted: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 r_every_key_hinted: has no row in meta/ids.tsv; fmt mints one

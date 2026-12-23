@@ -1,0 +1,11 @@
+error[steps.breaks] a/x.fair:14 r_ends: the timeouts along `waiting` add to 6s, more than `limit` (5s)
+warning[steps.undecided] a/x.fair:16 r_was_busy: undecided: it reads history through `once`, which the step check does not hold
+error[names.no_row] a/x.fair:3 limit: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 given_up: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 call: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 r_ends: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 r_tested: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16 r_was_busy: has no row in meta/ids.tsv; fmt mints one

@@ -1,0 +1,8 @@
+# fair
+use std.http
+record by_id { id: int via http.query }
+record gone_body { id: int }
+interface items
+  via http.service { base = "/v1" }
+  op drop_item(by_id) → | gone { ...gone_body } via http.status { code = 204 }
+    via http.route { method = delete, path = "/v1/items" }

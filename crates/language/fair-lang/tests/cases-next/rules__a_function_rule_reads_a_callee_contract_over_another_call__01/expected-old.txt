@@ -1,0 +1,6 @@
+error[steps.breaks] a/x.fair:12 r_later_never: `later` breaks it for to = "a", occupied("a") gives false, try_move("a") gives done, where it gives true
+error[names.no_row] a/x.fair:3 answer: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 occupied: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 try_move: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 moved: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 later: has no row in meta/ids.tsv; fmt mints one

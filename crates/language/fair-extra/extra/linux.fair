@@ -1,0 +1,12 @@
+# fair
+use std.observed { outside }
+record fs_write { file: text }
+record peer_cred { uid: int, pid: int }
+interface Fs
+  op Write(fs_write) → int
+interface UnixSocket
+  op PeerCred() → peer_cred
+component person
+  via outside
+component linux
+  via outside

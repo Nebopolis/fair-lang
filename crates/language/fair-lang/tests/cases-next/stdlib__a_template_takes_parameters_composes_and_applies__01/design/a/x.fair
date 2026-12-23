@@ -1,0 +1,10 @@
+# fair
+record change_ref_holes { job: text, change: text }
+const change_ref: template[change_ref_holes] = "refs/{job}/{change}"
+record task_ref_holes { job: text, change: text, task: int }
+const task_ref: template[task_ref_holes] = change_ref ++ "/t{task}"
+record short_holes { job: text }
+const short: template[short_holes] = change_ref ++ "/{task}"
+fn task_of(n: int) → text = task_ref { job = "j", change = "c1", task = n }
+  rule r_task must then n = 2 ⇒ result = "refs/j/c1/t2"
+  rule r_off must then n = 2 ⇒ result = "refs/j/c1/2"

@@ -1,0 +1,31 @@
+error[names.unresolved] a/x.fair:10 a definition's value is `answer`, under the definition and in a rule on its op: write `answer`
+error[names.unresolved] a/x.fair:13 `Sized` names the interface `a.Sized`, where a record is meant: an interface has no fields, and a type provides it on a `provides` line
+error[types.interface] a/x.fair:12 `cap` states no field, and a record of no field taken by another is a capability: declare an interface, and provide it
+error[types.interface] a/x.fair:14 `a.Sized` is an interface, which has no values of its own: build a value of a type that provides it
+error[types.interface] a/x.fair:15 a `Sized` is asked here, an interface, which has no fields of its own: build a value of a type that provides it, by its name
+error[types.interface] a/x.fair:16 two values of `Sized`, an interface, are compared, and a value of an interface has no equality: compare what an op of it answers
+error[types.interface] a/x.fair:17 two values of `Sized`, an interface, are compared, and a value of an interface has no equality: compare what an op of it answers
+error[types.interface] a/x.fair:18 two values of `Sized`, an interface, are compared, and a value of an interface has no equality: compare what an op of it answers
+error[types.interface] a/x.fair:19 a value of `Sized`, an interface, is tested for a type, and no test tells what provides it: read it by its ops
+error[types.interface] a/x.fair:20 a case `∈ box` tests what provides a value of an interface, and no test tells that: read the value by its ops
+error[types.interface] a/x.fair:21 `n` is read of a `Sized`, an interface, which has no fields: call one of its ops, as `x.Op(v)`
+error[types.interface] a/x.fair:22 a set's member or a map's key is compared, and `Sized` is an interface, whose values have no equality: use a list, or a map's value
+error[types.interface] a/x.fair:23 a set's member or a map's key is compared, and `Sized` is an interface, whose values have no equality: use a list, or a map's value
+error[types.mismatch] a/x.fair:24 the members written here are of one type, and these are a `box` and a `lid`: state the type of the collection, as a result or a parameter does
+error[names.no_row] a/x.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:11 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:12 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:13 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:14 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:15 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:16 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:17 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:18 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:19 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:20 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:21 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:22 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:23 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:24 the node has no row in the ids table, so fmt mints it one

@@ -1,0 +1,7 @@
+# fair
+record task { name: text, deps: int }
+fn deps_of(t: task?) → int = match t | none → 0 | @x → x.deps
+  rule r_none must then t = none ⇒ result = 0
+  rule r_some must then t ≠ none ⇒ result = t.deps
+fn bumped(n: int?) → int = match n | none → 0 | @x → x + 1
+fn unguarded(t: task?) → int = match t | @x → x.deps

@@ -1,0 +1,11 @@
+# fair
+use std.clock
+use std.load
+via clock.limit { most = 2s }
+interface Rows
+  op List(text) → int
+component client
+component store
+  via load.capacity { most = 4 }
+flow client → store { Rows.List }
+  via load.rate { most = 1, per = 1s }

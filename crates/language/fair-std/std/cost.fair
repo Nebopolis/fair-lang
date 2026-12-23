@@ -1,0 +1,51 @@
+# fair
+record table { keys: set[KIND[field]] = {} given table_keys }
+  given table
+  via attr { on = { `record` } }
+record key { unique: bool = true given key_unique }
+  given key
+  via attr { on = { field } }
+record union { over: KIND[field] given union_over, of: KIND[field] given union_of }
+  given union
+  via attr { on = { field } }
+record order { log10: int given order_log10 }
+  given order
+  via attr { on = { field } }
+record uses[T] { rows: list[T] = [] given uses_rows, n: int = 0 given uses_n } where 0 ≤ n
+  given uses
+  via attr { on = { `fn`, `op` } }
+record budget {
+  within: KIND[field ∪ `record`]? = none given budget_within,
+  all: bool = false given budget_all,
+  calls_within: KIND[field ∪ `record`]? = none given budget_calls_within,
+  calls_all: bool = false given budget_calls_all
+}
+  given budget
+  via attr { on = { `fn`, `op`, `interface`, folder } }
+record call { to: KIND[`component` ∪ `op`] given call_to, quota: NAME[quota]? = none given call_quota }
+  given call
+  via attr { on = { `fn`, `op`, `section`, folder } }
+record quota {
+  of: KIND[`component` ∪ `op`] given quota_of,
+  scope: text given quota_scope,
+  shared: text given quota_shared,
+  most: int? = none given quota_most,
+  per: duration = 1s given quota_per,
+  source: text given quota_source
+}
+  given quota
+record tolerate {
+  why: text given tolerate_why,
+  blowup: set[KIND[field]] = {} given tolerate_blowup,
+  over_budget: set[KIND[field]] = {} given tolerate_over_budget,
+  regime: set[KIND[field]] = {} given tolerate_regime,
+  rate: set[KIND[field]] = {} given tolerate_rate,
+  unfinished: set[KIND[field]] = {} given tolerate_unfinished,
+  outlives: set[KIND[field]] = {} given tolerate_outlives
+}
+  given tolerate
+  via attr { on = { `fn`, `op` } }
+record runs { body: KIND[`fn`] given runs_body }
+  given runs
+  via attr { on = { `op` } }
+const cost: check_kind = _ {}

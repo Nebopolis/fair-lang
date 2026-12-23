@@ -1,0 +1,3 @@
+# fair
+record tagged[T] { v: T, name: text }
+fn label_of(b: tagged[int] ∪ tagged[text]) → text = b.name

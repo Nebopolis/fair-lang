@@ -1,0 +1,26 @@
+# fair
+record bodiless {}
+  given http_bodiless
+  via attr { on = { variant } }
+enum method = get via bodiless | put | post | patch | delete via bodiless
+record service { base: path }
+  given http_service
+  via attr { on = { `interface` } }
+record headers { from: KIND[`record`] given http_headers_from }
+  given http_headers
+  via attr { on = { `interface`, `flow` } }
+record route { method: method given http_route_method, path: template given http_route_path }
+  given http_route
+  via attr { on = { `op` } }
+record query {}
+  given http_query
+  via attr { on = { field }, conflicts = { body, header } }
+record header { name: text? = none given http_header_name }
+  given http_header
+  via attr { on = { field }, conflicts = { query, body } }
+record body {}
+  given http_body
+  via attr { on = { field }, conflicts = { query, header } }
+record status { code: (int where self ∈ 100 .. 599) given http_status_code }
+  given http_status
+  via attr { on = { variant } }

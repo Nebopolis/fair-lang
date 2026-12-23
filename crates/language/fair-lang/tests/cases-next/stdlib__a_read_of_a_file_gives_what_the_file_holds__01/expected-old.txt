@@ -1,0 +1,5 @@
+error[types.field] a/x.fair:6 tall: `a.layout` has no field `height`
+error[names.no_row] a/x.fair:3 layout: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 saved: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 wide: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 tall: has no row in meta/ids.tsv; fmt mints one

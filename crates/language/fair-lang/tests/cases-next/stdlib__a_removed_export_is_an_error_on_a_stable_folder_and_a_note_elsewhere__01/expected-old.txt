@@ -1,0 +1,2 @@
+error[names.no_row] a/x.fair:2 r: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/x.fair:2 s: has no row in meta/ids.tsv; fmt mints one

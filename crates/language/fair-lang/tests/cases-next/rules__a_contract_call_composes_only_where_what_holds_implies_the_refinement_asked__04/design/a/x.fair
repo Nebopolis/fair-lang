@@ -1,0 +1,14 @@
+# fair
+use std.num
+const per: int = 1000
+record cost { usd: (ratio where self ≥ 0) }
+record figures {
+  micros: (int where self ≥ 0),
+  over: (int where self > 0),
+  back: (int where self ≥ 0)
+}
+fn figures_of(c: cost) → figures = _ {
+  micros = num.round(c.usd × per),
+  over = num.round(c.usd - per),
+  back = num.round(-c.usd - 1)
+}

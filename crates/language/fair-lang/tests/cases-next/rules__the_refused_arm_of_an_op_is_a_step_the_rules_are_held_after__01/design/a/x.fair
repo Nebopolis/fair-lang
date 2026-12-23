@@ -1,0 +1,22 @@
+# fair
+enum st = idle | busy
+enum ev = go
+enum mode = calm | loud
+record req { m: mode }
+record ok { done: bool }
+record srv { state: st }
+var level: mode
+interface Server
+  op Set(req) → ok | refused { why: text }
+effect set_mode(m: mode) writes level
+  rule r_set must then level' = m
+component server
+  var s: srv
+  machine m over srv.state on ev initial idle
+    idle on go → busy
+    busy on go → idle
+    rule r_calm must then level = calm
+component client
+flow client → server { go, Server.Set }
+rule r_loud must when Server.Set ∧ input.m = loud then answer is refused { why = "loud" }
+rule r_sets must when Server.Set then set_mode(input.m)

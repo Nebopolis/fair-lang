@@ -1,0 +1,9 @@
+# fair
+use a { srv, client }
+pub enum pst = asking | planned
+pub enum pev = done
+pub record plan { p: pst }
+pub machine planning of srv over plan.p on pev initial asking
+  asking on done → planned
+  planned on done → stay
+flow client → srv { done }

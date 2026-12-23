@@ -1,0 +1,7 @@
+# fair-ids 1
+2ga2bx2g	machine	jobs		life	b20b4122
+beawkk1e	transition	jobs	2ga2bx2g		55217ff0
+hgaxv5vg	case	jobs	beawkk1e		ad7ceaec
+qe34kchw	const	jobs		retry_most	890b068a
+te8w1nsc	case	jobs	beawkk1e		974baeb1
+wgsr3tzt	fn	jobs		can_start	712ea59c

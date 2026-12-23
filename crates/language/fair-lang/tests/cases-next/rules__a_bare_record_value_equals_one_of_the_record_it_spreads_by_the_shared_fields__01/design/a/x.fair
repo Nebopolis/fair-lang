@@ -1,0 +1,10 @@
+# fair
+record pool { held: int, most: int }
+record job { ...pool, key: text }
+const p: pool = _ { held = 1, most = 3 }
+const j: job = _ { held = 1, most = 3, key = "a" }
+fn mk(q: pool) → job = _ { held = q.held, most = q.most, key = "a" }
+  rule same must then result = q
+rule holds must then j = p ∧ p = j ∧ mk(p) = p ∧ j ∈ [p]
+const far: pool = _ { held = 2, most = 3 }
+rule differs must then j = far

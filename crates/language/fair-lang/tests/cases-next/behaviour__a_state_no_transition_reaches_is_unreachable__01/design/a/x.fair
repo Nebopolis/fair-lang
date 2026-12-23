@@ -1,0 +1,8 @@
+# fair
+enum state = idle | busy | lost
+enum event = go | stop
+record task { state: state }
+machine m over task.state on event initial idle terminal lost
+  idle on go → busy
+  idle on stop → stay
+  busy on go, stop → idle

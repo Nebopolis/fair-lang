@@ -1,0 +1,10 @@
+error[types.refinement] a/x.fair:11 r: the record `pool` asks `0 ≤ −1 ∧ (−1) ≤ x.most` of the value `pool { held: −1, most: x.most }`, which never holds
+error[steps.breaks] a/x.fair:8 m: `idle on drain → busy` at line 8 leaves `j` outside the invariant `0 ≤ held` of `pool`: j.held′ = -1
+warning[machines.dead_end] a/x.fair:7 m: `busy` is no terminal state, and no transition leaves it
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 pool: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 job: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 owner: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 empty: has no row in meta/ids.tsv; fmt mints one

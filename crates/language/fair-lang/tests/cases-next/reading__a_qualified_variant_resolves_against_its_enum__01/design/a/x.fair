@@ -1,0 +1,4 @@
+# fair
+enum closer = person | worker
+fn closes(`by`: closer) → bool = true
+fn g(x: int) → bool = closes(closer.worker) ∧ closes(closer.workerx)

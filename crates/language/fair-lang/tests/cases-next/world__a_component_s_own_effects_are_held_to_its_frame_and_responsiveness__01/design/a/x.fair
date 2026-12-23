@@ -1,0 +1,22 @@
+# fair
+use std.store
+use std.clock
+enum s = shown
+enum e = key
+record r { s: s }
+store.file other { path = "~/other.json", holds = r }
+interface Rows
+  op List(text) → int
+component screen
+  via store.frame { writes = {} }
+  via clock.responsive
+  machine m over r.s on e initial shown
+    shown on key → stay do save_other
+  effect save_other writes other
+    rule r_other must then store.write(other)
+  effect ask do Rows.List("x")
+  rule r_asks must when Rows.List then ask
+flow screen → server { Rows.List }
+flow client → screen { Rows.List }
+component server
+component client

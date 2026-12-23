@@ -1,0 +1,20 @@
+# fair
+record page { rows: list[int] }
+enum fault = busy | gone
+record ask { p: page }
+fn good(p: page) → bool
+interface I
+  op run(ask) → text | refused { code: fault }
+  op get(ask) → page | refused { code: fault }
+  op put(ask) → page | refused { code: fault }
+rule t1 must when I.run then answer = "done" ∨ answer = refused { code = busy }
+rule t2 must when I.get then answer = input.p ∨ (answer is refused ∧ answer.code = busy)
+rule t3 must when I.get ∧ ¬ (answer is refused) then good(answer)
+rule t4 must when I.get ∨ I.put then answer is refused ∨ answer.rows = []
+rule t5 must when I.get then match answer | refused { etc } → true | _ → good(answer)
+rule t6 must when I.get then good(answer)
+rule t7 must when I.put ∧ I.get.answer is refused then I.get.answer ∈ page
+interface J
+  op two(ask) → page | refused { code: fault } | held { why: text }
+rule t8 must when J.two then answer is held ∨ answer is refused ∨ answer.rows = []
+rule t9 must when J.two then ¬ (answer is refused ∨ answer is held) ⇒ good(answer)

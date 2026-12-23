@@ -1,0 +1,6 @@
+error[steps.breaks] a/x.fair:15 r_ok: `m: idle on go → busy` at line 9 breaks it: count′ = -1
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 tasks: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 watch: has no row in meta/ids.tsv; fmt mints one

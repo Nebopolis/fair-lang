@@ -1,0 +1,13 @@
+// Runs the code root's build script from the code root, so its relative paths hold.
+mod script {
+    include!("CODE_ROOT/build.rs");
+
+    pub fn run() -> std::process::ExitCode {
+        std::process::Termination::report(main())
+    }
+}
+
+fn main() -> std::process::ExitCode {
+    std::env::set_current_dir("CODE_ROOT").expect("the code root");
+    script::run()
+}

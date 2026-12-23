@@ -1,0 +1,18 @@
+warning[machines.dead_end] a/x.fair:21 m: `shown` is no terminal state, and no transition leaves it
+error[types.writes] a/x.fair:16 leak: `leak`'s rule calls `write`, which writes `other`, which its `writes` omits
+error[frames.writes] a/x.fair:22 screen: `screen` writes only what its `store.frame` names, and this step calls `save_other`, which writes `other`
+error[waits.blocks] a/x.fair:22 screen: `screen` is responsive, and this step calls `save`, which waits through `write`
+error[waits.blocks] a/x.fair:22 screen: `screen` is responsive, and this step calls `save_other`, which waits through `write`
+error[waits.blocks] a/x.fair:22 screen: `screen` is responsive, and this step calls `Rows.List`, which waits
+error[names.no_row] a/x.fair:4 s: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 e: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 r: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 layout: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 other: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 Rows: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 save: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 save_other: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 leak: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17 screen: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:23: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:24 server: has no row in meta/ids.tsv; fmt mints one

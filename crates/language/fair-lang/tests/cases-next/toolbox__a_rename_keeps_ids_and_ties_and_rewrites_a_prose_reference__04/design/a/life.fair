@@ -1,0 +1,25 @@
+# fair
+section outcomes
+fn has_result = result ≠ none
+fn reason_cleared = `hold` = none
+rule r_result_when_shut for c.door_life must when state ∈ closed then has_result
+effect clear_result writes result
+  rule r_cleared must then result' = none
+effect end_with_result writes result
+  rule r_ended must then result' ≠ none
+
+section moves
+const retry_after: duration = 30s
+const park_to: st = ? ∈ { open, parked } interim open
+const reopen_shut: bool = ? interim false
+  asks {| May a shut door open again? ⟦outcomes⟧ says a shut door has a result. |}
+component c
+  var d: door
+  machine door_life over door.state on ev initial open
+    open on close → shut do end_with_result
+    shut on reopen
+      | reopen_shut → open do clear_result
+      | else → stay
+    open on park → park_to
+    closed on restart → stay
+rule r_kept for c.door_life must when restart then tries' = tries

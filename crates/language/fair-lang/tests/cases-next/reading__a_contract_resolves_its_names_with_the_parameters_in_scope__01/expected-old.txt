@@ -1,0 +1,6 @@
+error[names.unresolved] a/x.fair:4 c: `missing` names nothing in scope
+error[types.field] a/x.fair:3 f: `a.job` has no field `nope`
+error[names.unresolved] a/x.fair:3 f: `gone` names nothing in scope
+error[names.no_row] a/x.fair:2 job: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 f: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 c: has no row in meta/ids.tsv; fmt mints one

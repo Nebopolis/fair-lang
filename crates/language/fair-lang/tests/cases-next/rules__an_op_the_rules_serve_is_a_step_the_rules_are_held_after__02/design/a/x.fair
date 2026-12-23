@@ -1,0 +1,20 @@
+# fair
+enum st = idle | busy
+enum ev = go
+record req { n: int }
+record ok { done: bool }
+record srv { state: st }
+interface Server
+  op Open(req) → ok
+var open: bool
+effect opens writes open
+  rule r_opens must then open'
+component server
+  var s: srv
+  machine m over srv.state on ev initial idle
+    idle on go → busy
+    busy on go → idle
+component client
+flow client → server { go, Server.Open }
+rule r_open must when Server.Open then opens
+rule r_closed must then ¬ open

@@ -1,0 +1,10 @@
+error[steps.breaks] a/x.fair:15 r_x: `idle on go → busy` at line 6 breaks it: state = idle, ¬x′ [pick.r_pick=down]
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:8 up: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 down: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:12 pick: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 r_either: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15 r_x: has no row in meta/ids.tsv; fmt mints one

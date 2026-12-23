@@ -1,0 +1,7 @@
+# fair
+record pair[T] { a: T, b: T }
+enum colour = red | green
+fn dark(c: colour) → bool
+const p: pair[text] = pair { a = red, b = green }
+const q: pair[colour] = pair { a = red, b = green }
+const all: bool = ∀ c ∈ colour · dark(c) ∧ c = 1

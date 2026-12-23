@@ -1,0 +1,9 @@
+error[names.no_row] project.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] project.fair:3 guide: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/jobs.fair:3 job_state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/jobs.fair:4 job: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/jobs.fair:5 retry_most: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/jobs.fair:6 turn_limit: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/jobs.fair:7 command: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/jobs.fair:9 format: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] jobs/jobs.fair:10 r_retries_stop: has no row in meta/ids.tsv; fmt mints one

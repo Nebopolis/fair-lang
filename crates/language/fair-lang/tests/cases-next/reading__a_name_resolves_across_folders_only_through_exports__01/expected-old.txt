@@ -1,0 +1,6 @@
+error[names.private] b/use.fair:2 secret: `a.secret` is not exported: its folder's pub.fair does not list it
+error[names.private] b/use.fair:3 r: `a.secret` is not exported: its folder's pub.fair does not list it
+error[names.unresolved] b/use.fair:3 r: `nothing` names nothing in scope
+error[names.no_row] a/types.fair:2 key: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/types.fair:3 secret: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] b/use.fair:3 r: has no row in meta/ids.tsv; fmt mints one

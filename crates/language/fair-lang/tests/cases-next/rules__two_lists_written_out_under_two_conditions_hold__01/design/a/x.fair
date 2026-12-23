@@ -1,0 +1,9 @@
+# fair
+enum state = idle | busy
+enum event = fill
+record box { state: state, up: bool, ys: list[int] }
+machine m over box.state on event initial idle otherwise stay
+  idle on fill → busy do f
+effect f writes ys
+  rule r_a must when up then ys' = [1]
+  rule r_b must when ¬ up then ys' = []

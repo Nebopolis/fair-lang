@@ -1,0 +1,11 @@
+# fair-ids 1
+1vs0ncaf	case	jobs	p7m5ws4m		974baeb1
+2ga2bx2g	var	jobs	wgsr3tzt	ready	2fd411af
+9vmj74te	case	jobs	p7m5ws4m		17845761
+beawkk1e	component	jobs		helper	47f556ad
+hgaxv5vg	machine	jobs		life	b20b4122
+p7m5ws4m	transition	jobs	hgaxv5vg		55217ff0
+qe34kchw	effect	jobs		note	e3080851
+te8w1nsc	var	jobs	beawkk1e	spec	2fd411af
+wgsr3tzt	component	jobs		worker	47f556ad
+yqf5gy4a	case	jobs	p7m5ws4m		8e8700df

@@ -1,0 +1,15 @@
+# fair
+use std.cli
+record globals { verbose: bool, home: path via cli.positional }
+record side { host: text, port: int = 22 }
+record settings { name: text, port: int? }
+enum command =
+  | create { settings: settings via cli.group, name: text }
+  | copy { from: side via cli.group, to: side via cli.group }
+  | sync { from: side via cli.group { prefixed = true }, from_host: text }
+  | run { verbose: bool }
+  | tag { label: text via cli.group }
+  | show { at: int? via cli.positional, name: text via cli.positional }
+  | pick { names: list[text] via cli.positional, last: text via cli.positional }
+  | both { from: side via cli.positional via cli.group }
+  via cli.program { name = "tool", options = globals }

@@ -1,0 +1,18 @@
+# fair
+use std.observed
+enum state = idle | busy
+enum event = go
+enum note = saved
+record task { state: state }
+component store
+  var `count`: int
+  effect add(k: int) writes `count` do send(saved)
+    rule r_added must then `count`' = `count` + k
+component server
+  var t: task
+  machine m over t.state on event initial idle
+    idle on go → busy do store.add(1)
+    busy on go → stay
+component client
+  via observed.outside
+flow client → server { go }

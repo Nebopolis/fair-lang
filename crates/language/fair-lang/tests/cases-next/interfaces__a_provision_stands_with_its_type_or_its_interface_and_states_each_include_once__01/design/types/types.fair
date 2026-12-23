@@ -1,0 +1,10 @@
+# fair
+pub record box { n: int }
+pub record pair[T] { a: T, b: T }
+pub type ints = list[int]
+record twice[T] { a: T }
+  provides base.Sized
+    op Size = 1
+type twice_int = twice[int]
+  provides base.Sized
+    op Size = 2

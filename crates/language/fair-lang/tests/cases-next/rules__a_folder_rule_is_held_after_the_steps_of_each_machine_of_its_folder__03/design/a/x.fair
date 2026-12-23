@@ -1,0 +1,15 @@
+# fair
+enum state = idle | busy
+enum event = go
+record task { state: state }
+record flags { up: bool }
+var f: flags
+component tasks
+  var t: task
+  machine m over task.state on event initial idle
+    idle on go → busy do raise
+    busy on go → idle
+effect raise writes f.up
+  rule r_raised must then f.up'
+component watch
+  rule r_never_up must then ¬ f.up

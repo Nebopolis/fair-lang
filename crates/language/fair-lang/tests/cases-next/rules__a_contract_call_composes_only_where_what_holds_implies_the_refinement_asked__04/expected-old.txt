@@ -1,0 +1,6 @@
+warning[types.refinement] a/x.fair:6 figures_of: the field `over` asks `num.round(c.usd − per) > 0` of the call `num.round(c.usd − per)`, which what holds there does not imply: `c.usd ≥ 0`, `c.usd − per − 0.5 ≤ num.round(c.usd − per) ∧ num.round(c.usd − per) ≤ c.usd − per + 0.5`
+error[types.refinement] a/x.fair:6 figures_of: the field `back` asks `num.round(−c.usd − 1) ≥ 0` of the call `num.round(−c.usd − 1)`, which what holds there rules out: `c.usd ≥ 0`, `−c.usd − 1 − 0.5 ≤ num.round(−c.usd − 1) ∧ num.round(−c.usd − 1) ≤ −c.usd − 1 + 0.5`
+error[names.no_row] a/x.fair:3 per: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 cost: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 figures: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 figures_of: has no row in meta/ids.tsv; fmt mints one

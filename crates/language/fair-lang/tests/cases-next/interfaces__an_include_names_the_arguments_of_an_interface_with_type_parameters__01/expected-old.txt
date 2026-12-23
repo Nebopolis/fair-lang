@@ -1,0 +1,17 @@
+error[types.arity] a/x.fair:8 `a.Store` takes 2 type arguments, and 0 are given
+error[types.mismatch] a/x.fair:24 a `Reading[int]` is asked here, and this is a `On[start, bool]`: no provision of the type states the interface
+error[names.no_row] a/x.fair:2 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:4 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:7 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:10 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:12 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:15 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:16 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:21 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:22 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:23 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:24 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:25 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:26 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:27 the node has no row in the ids table, so fmt mints it one
+error[names.no_row] a/x.fair:28 the node has no row in the ids table, so fmt mints it one

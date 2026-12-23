@@ -1,0 +1,9 @@
+warning[types.refinement] a/x.fair:9 m: the field `n` asks `j > 0` of the value `j`, which what holds there does not imply: nothing
+error[types.refinement] a/x.fair:10 m: the parameter `v` of `raise` asks `0 > 0` of the value `0`, which never holds
+error[names.no_row] a/x.fair:2 posn: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 ev: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 st: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 r: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 server: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 raise: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13: has no row in meta/ids.tsv; fmt mints one

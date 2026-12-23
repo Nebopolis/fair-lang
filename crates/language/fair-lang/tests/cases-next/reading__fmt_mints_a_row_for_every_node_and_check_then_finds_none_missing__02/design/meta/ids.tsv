@@ -1,0 +1,11 @@
+# fair-ids 1
+1vs0ncaf	case	jobs	yqf5gy4a		974baeb1
+2ga2bx2g	record	jobs		job	120c06e7
+9vmj74te	case	jobs	yqf5gy4a		17845761
+beawkk1e	fn	jobs		first_cause	12a76b5e
+hgaxv5vg	fn	jobs		can_start	6670401b
+p7m5ws4m	machine	jobs		life	b20b4122
+qe34kchw	enum	jobs		job_event	c75efae9
+te8w1nsc	const	jobs		retry_most	890b068a
+wgsr3tzt	enum	jobs		job_state	9857e216
+yqf5gy4a	transition	jobs	p7m5ws4m		55217ff0

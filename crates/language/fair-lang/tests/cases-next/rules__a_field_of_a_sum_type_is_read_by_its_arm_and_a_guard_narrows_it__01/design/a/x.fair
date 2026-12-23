@@ -1,0 +1,23 @@
+# fair
+enum state = idle | busy
+enum kind = small | large
+enum event = go { load: int ∪ text } | mark { k: kind ∪ int } | back
+record box { state: state, tag: int ∪ text, k: kind ∪ int }
+fn is_num(w: int ∪ text) → bool = match w | ∈ int → true | ∈ text → false
+machine m over box.state on event initial idle otherwise stay
+  idle on go { @load }
+    | load ∈ int ∧ load ≥ 0 → busy do arm(load)
+    | is_num(tag) → busy
+    | else → stay
+  idle on mark { k = @mk } → idle do keep(mk)
+  busy on back → idle
+  rule r_int must when state = busy then tag ∈ int
+  rule r_not_text must when state = busy then tag ∉ text ∧ tag ≠ "a"
+  rule r_from_0 must when state = busy then tag ≠ 0 - 1
+  rule r_not_7 must when state = busy then tag ≠ 7
+  rule r_small must then ¬ (k is large)
+  rule r_kind must then k ∈ kind ∪ int
+effect arm(l: int ∪ text) writes tag
+  rule r_armed must then tag' = l
+effect keep(v: kind ∪ int) writes k
+  rule r_kept must then k' = v

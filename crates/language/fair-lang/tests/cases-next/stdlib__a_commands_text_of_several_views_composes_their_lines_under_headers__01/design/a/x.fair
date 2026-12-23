@@ -1,0 +1,52 @@
+# fair
+use std.view
+use std.cli
+enum shelf = top via cli.word { name = "upper" } | low_down
+record jar { name: text, grams: int, shelf: shelf, label: text? }
+record spice { name: text, hot: bool }
+record pantry { jars: list[jar], spices: list[spice] }
+view.view jars {
+  of = jar,
+  at = command { program = "pantry", words = ["show"], layout = view.line_layout.fields },
+  shows = [name, grams, shelf, label]
+}
+view.view spices {
+  of = spice,
+  at = command { program = "pantry", words = ["show"], layout = view.line_layout.table },
+  shows = [name, hot]
+}
+fn pantry_text(p: pantry) → list[text] = (
+  ["Jars"] ++ view.lines(jars, p.jars) ++ ["", "Spices"] ++ view.lines(spices, p.spices)
+)
+  rule r_parts must then p.jars = [] ⇒ length(result) = length(p.spices) + 4
+const sample: pantry = pantry {
+  jars = [
+    jar { name = "cumin", grams = 40, shelf = top, label = none },
+    jar { name = "salt", grams = 500, shelf = low_down, label = "coarse" }
+  ],
+  spices = [spice { name = "chili", hot = true }]
+}
+rule r_sample_text must then pantry_text(sample) = [
+  "Jars",
+  "name: cumin",
+  "grams: 40",
+  "shelf: upper",
+  "label:",
+  "",
+  "name: salt",
+  "grams: 500",
+  "shelf: low-down",
+  "label: coarse",
+  "",
+  "Spices",
+  "name   hot",
+  "chili  true"
+]
+record crate { ...spice, kilos: int }
+view.view crates {
+  of = crate,
+  at = command { program = "pantry", words = ["crates"], layout = view.line_layout.table },
+  shows = [name, kilos]
+}
+fn crates_text(cs: list[crate]) → list[text] = view.lines(crates, cs)
+  rule r_a_row_per_crate must then length(result) = length(cs) + 1

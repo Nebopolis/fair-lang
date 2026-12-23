@@ -1,0 +1,12 @@
+# fair
+record item { name: text, on: bool }
+var wanted: list[text]
+var items: list[item]
+enum state = ready
+enum event = sync
+record store { state: state }
+machine m over store.state on event initial ready otherwise refuse
+  ready on sync → ready do follow
+effect follow writes wanted, items
+  rule r_follow must then ∀ w ∈ wanted · ∃ i ∈ items' · i.name = w
+rule r_items_wanted for m must then ∀ w ∈ wanted · ∃ i ∈ items · i.name = w

@@ -1,0 +1,8 @@
+error[steps.breaks] a/x.fair:11 r_mode: it does not hold
+error[names.no_row] a/x.fair:2 mode: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 tool: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 entry: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 Hooks: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 built_in: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:10 r_names: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 r_mode: has no row in meta/ids.tsv; fmt mints one

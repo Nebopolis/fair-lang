@@ -1,0 +1,548 @@
+//! The keys the new core gives a design's nodes: minted by fmt into the
+//! ids table, and kept across a rename and an edit.
+
+#![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
+#![allow(clippy::expect_used, reason = "test helpers fail loudly")]
+
+use fair_base::{DesignFile, DesignPath, RepoPath, TextFile, Word as _};
+use fair_edit::{DesignTexts as _, TextOfDesign as _};
+use fair_form::Format as _;
+use fair_lang::{
+    Declarations, Design, DesignText, NodeName, Notes, Part, Query, Std, Taken, WrittenText,
+    fixture,
+};
+
+fn design_text(text: &str) -> DesignText {
+    DesignText::read_bytes(text.as_bytes()).expect("design text")
+}
+
+/// Std loaded over the language's test kinds.
+fn loaded() -> Std {
+    let kinds = fixture::kinds().expect("the fixture kinds read");
+    let declarations = Declarations::new(kinds, Vec::new()).expect("no two codes share a spelling");
+    Std::load(&declarations).expect("std loads")
+}
+
+const JOBS: &str = "# fair\nrecord job { key: int, state: text }\nenum ev = go | stop\nmachine life over job.state on ev initial idle\n  idle on go\n    | key > 0 → busy\n    | else → stay\n  busy on stop → idle\n";
+
+fn load(std: &Std, text: &str, ids: Option<DesignText>) -> Design {
+    load_at(std, "jobs/x.fair", text, ids)
+}
+
+fn load_at(std: &Std, path: &str, text: &str, ids: Option<DesignText>) -> Design {
+    let path = path.parse::<DesignPath>().expect("a design path");
+    let fair = (DesignFile::fair(path), design_text(text));
+    let ids = ids.map(|ids| (DesignFile::IDS, ids));
+    Design::load(std, std::iter::once(fair).chain(ids).collect())
+}
+
+#[test]
+fn a_folder_named_as_a_key_keeps_its_rows() {
+    // `packages` is eight letters of a key's alphabet.
+    let std = loaded();
+    let ids = minted(&load_at(&std, "packages/x.fair", JOBS, None));
+    let keyed = load_at(&std, "packages/x.fair", JOBS, ids);
+    assert!(keyed.fmt(None).expect("it formats").is_empty());
+    let checked = keyed.check(None, Vec::new());
+    let codes = checked.findings().iter().map(|one| one.key().code);
+    assert_eq!(
+        codes
+            .filter(|code| code.is_word(&fair_base::fixed!(fair_base::Name, "names")))
+            .count(),
+        0
+    );
+    assert!(key(&keyed, "packages.job").is_some());
+}
+
+fn key(design: &Design, name: &str) -> Option<fair_base::NodeKey> {
+    let parsed: NodeName = name.parse().ok()?;
+    design.resolve(&parsed).ok()
+}
+
+/// The ids table fmt mints for `design`.
+fn minted(design: &Design) -> Option<DesignText> {
+    let minted = design.minted(None).expect("it formats");
+    minted.files().get(&TextFile::Ids).cloned().flatten()
+}
+
+#[test]
+fn fmt_mints_a_key_for_each_node() {
+    let std = loaded();
+    let unkeyed = load(&std, JOBS, None);
+    assert!(unkeyed.parts().iter().all(|part| part.as_node().is_none()));
+    let formatted = unkeyed.fmt(None).expect("it formats");
+    let keys: Vec<_> = formatted.files().keys().collect();
+    assert_eq!(keys.len(), 1);
+    assert!(keys[0].is_ids());
+    let ids = minted(&unkeyed).expect("fmt writes the ids table");
+    assert_eq!(minted(&unkeyed), Some(ids.clone()));
+    // A design whose text differs elsewhere, as on another branch, mints the same node apart.
+    let other = load(&std, &JOBS.replace("key > 0", "key > 1"), None);
+    let other = other
+        .keyed_whole(None)
+        .expect("it formats")
+        .expect("keys minted");
+
+    let keyed = load_at(&std, "jobs/x.fair", JOBS, Some(ids.clone()));
+    // A record, an enum, a machine, two transitions and two cases.
+    let nodes = keyed.parts().iter().filter(|part| part.as_node().is_some());
+    assert_eq!(nodes.count(), 7);
+    assert!(keyed.fmt(None).expect("it formats").is_empty());
+
+    // Each node as a reader is shown it, its cases' keys among them, reads back as that node.
+    for node in keyed.parts().iter().filter_map(|part| part.as_node()) {
+        let shown = keyed.shown(node.key).to_string();
+        assert_eq!(key(&keyed, &shown), Some(node.key), "{shown}");
+    }
+    let job = key(&keyed, "jobs.job").expect("jobs.job has a key");
+    assert_ne!(key(&other, "jobs.job"), Some(job));
+}
+
+#[test]
+fn a_key_holds_across_a_rename_and_an_edit_of_a_case() {
+    let std = loaded();
+    let ids = minted(&load(&std, JOBS, None));
+    let before = load(&std, JOBS, ids.clone());
+    let edited = JOBS
+        .replace("record job {", "record work {")
+        .replace("over job.state", "over work.state")
+        .replace("key > 0", "key > 1");
+    let after = load(&std, &edited, ids);
+    assert_eq!(key(&after, "jobs.work"), key(&before, "jobs.job"));
+    let keys = |design: &Design| -> Vec<String> {
+        design
+            .parts()
+            .iter()
+            .map(|part| part.key().word().to_string())
+            .collect()
+    };
+    assert_eq!(keys(&after), keys(&before));
+    let changes = after.changes(&before);
+    let lines: Vec<String> = changes
+        .iter()
+        .flat_map(fair_lang::Described::lines)
+        .map(|line| line.to_string())
+        .collect();
+    assert!(
+        lines.contains(&"renamed jobs.job → jobs.work".to_owned()),
+        "{lines:#?}"
+    );
+    assert!(
+        lines.iter().any(|line| line.starts_with("edited case")),
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn text_written_outside_the_language_keeps_its_keys_and_mints_by_the_seed_alone() {
+    let std = loaded();
+    let base = load(&std, JOBS, minted(&load(&std, JOBS, None)));
+    let grown = format!("{JOBS}record extra {{ a: int }}\n");
+    let path = "jobs/x.fair".parse::<DesignPath>().expect("a design path");
+
+    // A writer's new node with no row gets the key fmt mints for it, and every other node keeps its own.
+    let mut written = WrittenText::default();
+    written.fair(path.clone(), Some(design_text(&grown)));
+    let Taken::Edit(taken) = base.taken(&written).expect("the language takes it") else {
+        panic!("expected taken edit");
+    };
+    let ids = taken
+        .change()
+        .files()
+        .get(&TextFile::Ids)
+        .cloned()
+        .flatten();
+    let after = load(&std, &grown, ids);
+    assert_eq!(key(&after, "jobs.job"), key(&base, "jobs.job"));
+    assert!(key(&after, "jobs.extra").is_some());
+
+    // A table that keys a node the design keys already by a key the design lacks is refused.
+    let apart = load(&std, &grown, minted(&load(&std, &grown, None)));
+    let over = minted(&load(&std, JOBS, None));
+    written.ids(over, minted(&load(&std, &grown, None)));
+    let Taken::Refused(refused) = base.taken(&written).expect("verdict") else {
+        panic!("a hand key is refused");
+    };
+    assert_eq!(refused.paths(), [RepoPath::from(&DesignFile::IDS)]);
+    let shown = fair_base::Plainly(&refused).to_string();
+    assert!(
+        shown.contains(&key(&apart, "jobs.job").expect("keyed").to_string()),
+        "{shown}"
+    );
+    assert!(
+        !shown.contains(&key(&apart, "jobs.extra").expect("keyed").to_string()),
+        "{shown}"
+    );
+}
+
+/// `base` with `text` written as its one file by the language, and the ids table it then holds.
+fn taken_text(std: &Std, base: &Design, text: &str) -> (Design, Option<DesignText>) {
+    let mut written = WrittenText::default();
+    let path = "jobs/x.fair".parse::<DesignPath>().expect("a design path");
+    written.fair(path, Some(design_text(text)));
+    let Taken::Edit(taken) = base.taken(&written).expect("the language takes it") else {
+        panic!("expected taken edit");
+    };
+    let ids = (taken.change().files().get(&TextFile::Ids).cloned())
+        .flatten()
+        .or_else(|| base.files().ids().cloned());
+    (load(std, text, ids.clone()), ids)
+}
+
+#[test]
+fn a_table_written_over_one_design_keeps_the_keys_another_minted_since() {
+    let std = loaded();
+    let over = minted(&load(&std, JOBS, None));
+    let base = load(&std, JOBS, over.clone());
+    // The design the text is brought onto keyed a node since; the writer keyed another over the base.
+    let (onto, _) = taken_text(&std, &base, &format!("{JOBS}record late {{ b: int }}\n"));
+    let (wrote, table) = taken_text(&std, &base, &format!("{JOBS}record extra {{ a: int }}\n"));
+    let both = format!("{JOBS}record late {{ b: int }}\nrecord extra {{ a: int }}\n");
+    let mut written = WrittenText::default();
+    let path = "jobs/x.fair".parse::<DesignPath>().expect("a design path");
+    written.fair(path, Some(design_text(&both)));
+    written.ids(over, table);
+    let Taken::Edit(taken) = onto.taken(&written).expect("the language takes it") else {
+        panic!("expected taken edit");
+    };
+    let ids = (taken.change().files().get(&TextFile::Ids).cloned()).flatten();
+    let after = load(&std, &both, ids);
+    for (name, from) in [
+        ("jobs.late", &onto),
+        ("jobs.extra", &wrote),
+        ("jobs.job", &base),
+    ] {
+        assert_eq!(key(&after, name), key(from, name), "{name} keeps its key");
+    }
+}
+
+#[test]
+fn an_unnamed_node_shows_one_key_form_across_review_trace_and_error() {
+    let std = loaded();
+    let before_text = "\
+# fair
+const limit: int = 1
+record job { key: int, state: text }
+enum ev = go | stop
+machine life over job.state on ev initial idle
+  idle on go
+    | key > limit → busy
+    | else → stay
+  busy on stop → idle
+";
+    let after_text = before_text.replace("const limit: int = 1", "const limit: int = ?");
+    let ids = minted(&load(&std, before_text, None));
+    let before = load(&std, before_text, ids.clone());
+    let after = load(&std, &after_text, ids);
+
+    let case_key = after
+        .parts()
+        .iter()
+        .filter_map(Part::as_node)
+        .find(|node| node.kind.is_case() && node.label.path().is_none())
+        .expect("an unnamed case node")
+        .key;
+    let bare = case_key.to_string();
+    let marked = format!("^{case_key}");
+    let notes = Notes::default();
+
+    // Design change / review brief shows the newly provisional unnamed node with its bare key.
+    let review = after.review(&before, &notes, &notes).to_string();
+    let expected_review = format!("{bare}: provisional: rests on jobs.limit (hole)");
+    assert!(review.contains(&expected_review), "{review}");
+    assert!(!review.contains(&marked), "{review}");
+
+    // Trace (node header and worded steps) shows the same bare key.
+    let traced = after.trace(case_key, &notes);
+    let traced_node = traced.node.to_string();
+    assert!(traced_node.contains(&bare), "{traced_node}");
+    assert!(!traced_node.contains(&marked), "{traced_node}");
+    let traced_shown = traced.to_string();
+    assert!(
+        traced_shown.contains(&format!("break design {bare}: no rule reads it")),
+        "{traced_shown}"
+    );
+
+    // NotComponent finding shows the same bare key.
+    let err = after
+        .ask(&Query::Grants(NodeName::from(case_key)), &notes)
+        .expect_err("a case is no component")
+        .to_string();
+    assert_eq!(err, format!("`{bare}` is no component"));
+
+    // Display keeps `^key` as the read-back form, and both read back to the same node.
+    assert_eq!(after.shown(case_key).to_string(), marked);
+    assert_eq!(after.shown(case_key).cited().to_string(), bare);
+    assert_eq!(key(&after, &marked), Some(case_key));
+    assert_eq!(key(&after, &bare), Some(case_key));
+}
+
+#[test]
+fn record_and_enum_member_changes_report_added_removed_and_rewritten() {
+    let std = loaded();
+    // Fields and variants are written in non-alphabetical order to test written-order handling.
+    let before_text = "\
+# fair
+record job { z: int, a: text, m: bool }
+enum ev = stop | go | wait { code: int }
+";
+    let after_text = "\
+# fair
+record job { z: text, m: bool, b: int }
+enum ev = stop { why: text } | wait { code: text } | done
+";
+    let ids = minted(&load(&std, before_text, None));
+    let before = load(&std, before_text, ids.clone());
+    let after = load(&std, after_text, ids);
+
+    let lines: Vec<String> = after
+        .changes(&before)
+        .iter()
+        .flat_map(fair_lang::Described::lines)
+        .map(|line| line.to_string())
+        .collect();
+
+    for expected in [
+        "member of record jobs.job: z: int ⇒ z: text",
+        "member removed from record jobs.job: a: text",
+        "member added to record jobs.job: b: int",
+        "member of enum jobs.ev: stop ⇒ stop { why: text }",
+        "member removed from enum jobs.ev: go",
+        "member of enum jobs.ev: wait { code: int } ⇒ wait { code: text }",
+        "member added to enum jobs.ev: done",
+    ] {
+        assert!(
+            lines.iter().any(|line| line == expected),
+            "missing `{expected}` in:\n{lines:#?}"
+        );
+    }
+
+    // Fields under an enum variant belong to the variant, never directly to the enum.
+    for line in &lines {
+        assert!(
+            !line.contains("enum jobs.ev: code:") && !line.contains("enum jobs.ev: why:"),
+            "variant field reported as enum member: {line}"
+        );
+    }
+}
+
+#[test]
+fn bulk_minting_keeps_moved_child_under_new_parent_and_stays_idempotent() {
+    use std::fmt::Write as _;
+
+    let std = loaded();
+    let mut initial = String::from("# fair\ninterface old_box\n  op carried(int) → int\n");
+    for i in 0..20 {
+        let _ = writeln!(initial, "record stale_{i} {{ old_{i}: int }}");
+    }
+    let initial_ids = minted(&load(&std, &initial, None));
+    let before = load(&std, &initial, initial_ids.clone());
+    let carried_before = key(&before, "jobs.old_box.carried").expect("carried key before");
+
+    // Replace stale records with 1,000 new records and move `carried` into a brand-new interface.
+    let mut grown = String::from("# fair\ninterface fresh_box\n  op carried(int) → int\n");
+    for i in 0..1000 {
+        let _ = writeln!(grown, "record item_{i} {{ fresh_{i}: int }}");
+    }
+    let after_ids = minted(&load(&std, &grown, initial_ids));
+    let after = load(&std, &grown, after_ids);
+    assert_eq!(key(&after, "jobs.fresh_box.carried"), Some(carried_before));
+    let node_count = (after.parts().iter())
+        .filter(|part| part.as_node().is_some())
+        .count();
+    assert_eq!(node_count, 1002);
+    assert!(after.fmt(None).expect("formats").is_empty());
+}
+
+#[test]
+fn ids_table_requires_exact_version_header_and_blocks_fmt_overwrite() {
+    let std = loaded();
+    let fair = "# fair\nconst c: int = 1\n";
+    let ok_ids = minted(&load(&std, fair, None)).expect("minted ids table");
+    let ok_text = ok_ids.text();
+    assert!(ok_text.starts_with("# fair-ids 1\n"), "{ok_text}");
+
+    let unversioned = ok_text
+        .strip_prefix("# fair-ids 1\n")
+        .expect("header present");
+    let design = load(&std, fair, Some(design_text(unversioned)));
+    assert!(design.fmt(None).is_err());
+
+    let mismatched = ok_text.replacen("# fair-ids 1", "# fair-ids 2", 1);
+    let design = load(&std, fair, Some(design_text(&mismatched)));
+    assert!(design.fmt(None).is_err());
+    let checked = design.check(None, Vec::new());
+    let shown: Vec<String> = checked.findings().iter().map(ToString::to_string).collect();
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert!(shown[0].contains("# fair-ids 1"), "{shown:?}");
+}
+
+#[test]
+fn resolve_accepts_provided_op_paths_and_leaves_ambiguous_provisions_keyed() {
+    let std = loaded();
+    let fair = "\
+# fair
+interface Named
+  op label(text) → text
+interface Tag[T]
+  op value() → T
+record First { raw: text }
+  provides Named
+    op label
+      | \"\" → \"empty\"
+      | _ → this.raw
+      rule label_nonempty must then length(result) > 0
+enum Kind = alpha | beta
+  provides jobs.Named
+    op label = \"kind\"
+  provides Tag[int]
+    op value = 1
+type Code
+  provides std.Word
+    op word = \"code\"
+record Dual { raw: text }
+  provides Tag[int]
+    op value = 1
+      rule v_check must then result > 0
+  provides Tag[text]
+    op value = this.raw
+      rule v_check must then length(result) ≥ 0
+";
+    let ids = minted(&load(&std, fair, None)).expect("minted ids table");
+    // Provision and provided rows stay unnamed in ids.tsv so existing tables keep their keys.
+    for row in ids.text().lines().skip(1) {
+        let cells: Vec<&str> = row.split('\t').collect();
+        if matches!(cells.get(1).copied(), Some("provision" | "provided")) {
+            assert_eq!(
+                cells.get(4).copied(),
+                Some(""),
+                "row should stay unnamed: {row}"
+            );
+        }
+    }
+
+    let keyed = load(&std, fair, Some(ids));
+    assert!(keyed.fmt(None).expect("formats").is_empty());
+
+    let iface_named = key(&keyed, "jobs.Named").expect("interface Named");
+    let iface_label = key(&keyed, "jobs.Named.label").expect("interface Named.label");
+    let first_prov = key(&keyed, "jobs.First.Named").expect("First.Named resolves");
+    let first_op = key(&keyed, "jobs.First.Named.label").expect("First.Named.label resolves");
+    let first_rule = key(&keyed, "jobs.First.Named.label.label_nonempty")
+        .expect("rule under provided op resolves");
+    let kind_prov = key(&keyed, "jobs.Kind.Named").expect("enum qualified Kind.Named resolves");
+    let kind_op = key(&keyed, "jobs.Kind.Named.label").expect("enum Kind.Named.label resolves");
+    let kind_tag_op = key(&keyed, "jobs.Kind.Tag.value").expect("generic Kind.Tag.value resolves");
+    let code_word_op = key(&keyed, "jobs.Code.Word.word").expect("type std.Word.word resolves");
+    assert_ne!(first_prov, kind_prov);
+    assert_ne!(first_op, kind_op);
+    assert_eq!(
+        keyed.node(first_op).and_then(|n| n.parent),
+        Some(first_prov)
+    );
+    assert_eq!(
+        keyed.node(first_rule).and_then(|n| n.parent),
+        Some(first_op)
+    );
+    assert_eq!(keyed.node(kind_op).and_then(|n| n.parent), Some(kind_prov));
+    assert!(keyed.node(kind_tag_op).is_some());
+    assert!(keyed.node(code_word_op).is_some());
+
+    // Bare short names still resolve declared interfaces/ops and never bind to provisions.
+    assert_eq!(key(&keyed, "Named"), Some(iface_named));
+    assert_eq!(key(&keyed, "label"), Some(iface_label));
+    assert_eq!(key(&keyed, "Word"), None);
+    assert_eq!(key(&keyed, "word"), None);
+    assert_eq!(key(&keyed, "label_nonempty"), Some(first_rule));
+
+    // A case arm under a unique provided op anchors at the provided op's path.
+    let case_node = (keyed.parts().iter())
+        .filter_map(Part::as_node)
+        .find(|n| n.kind.is_case() && n.parent == Some(first_op))
+        .expect("case under First.Named.label");
+    assert!(
+        case_node
+            .label
+            .to_string()
+            .starts_with("jobs.First.Named.label "),
+        "{}",
+        case_node.label
+    );
+
+    // Duplicate `provides Tag[...]` on Dual keeps unnamed labels (including nested rules).
+    assert_eq!(key(&keyed, "jobs.Dual.Tag"), None);
+    assert_eq!(key(&keyed, "jobs.Dual.Tag.value"), None);
+    assert_eq!(key(&keyed, "jobs.Dual.Tag.value.v_check"), None);
+
+    // Every node's `shown` name round-trips back through `Design::resolve`.
+    for node in keyed.parts().iter().filter_map(Part::as_node) {
+        let shown = keyed.shown(node.key).to_string();
+        assert_eq!(key(&keyed, &shown), Some(node.key), "{shown}");
+    }
+}
+
+#[test]
+fn provided_edge_cases_keep_unnamed_labels_and_report_edits_without_renames() {
+    let std = loaded();
+    // Cross-module leaf collision (`provides a.I` + `provides b.I`) and malformed `provides` heads
+    // stay unnamed without panicking.
+    let edge_cases = "\
+# fair
+record Both { raw: text }
+  provides a.Same
+    op get = 1
+  provides b.Same
+    op get = 2
+record Bad { raw: text }
+  provides (int, text)
+    op get = 1
+record InherentClash { raw: text }
+  op Named(self) → text = this.raw
+  provides Named
+    op label = this.raw
+";
+    let edge_ids = minted(&load(&std, edge_cases, None)).expect("edge ids");
+    let edge = load(&std, edge_cases, Some(edge_ids));
+    assert_eq!(key(&edge, "jobs.Both.Same"), None);
+    assert_eq!(key(&edge, "jobs.Both.Same.get"), None);
+    let inherent = key(&edge, "jobs.InherentClash.Named").expect("inherent op keeps path");
+    assert_eq!(
+        edge.node(inherent).map(|n| n.kind),
+        Some(fair_lang::PartKind::Op)
+    );
+    assert_eq!(key(&edge, "jobs.InherentClash.Named.label"), None);
+    for node in edge.parts().iter().filter_map(Part::as_node) {
+        let shown = edge.shown(node.key).to_string();
+        assert_eq!(key(&edge, &shown), Some(node.key), "{shown}");
+    }
+
+    // Changing a provided interface emits `Edited`, not a spurious `Renamed`.
+    let before_fair = "\
+# fair
+interface Alpha
+  op get() → int
+interface Beta
+  op get() → int
+record Box { n: int }
+  provides Alpha
+    op get = this.n
+";
+    let after_fair = before_fair.replace("provides Alpha", "provides Beta");
+    let base_ids = minted(&load(&std, before_fair, None)).expect("base ids");
+    let before = load(&std, before_fair, Some(base_ids.clone()));
+    let after = load(&std, &after_fair, Some(base_ids));
+    let changes: Vec<String> = after
+        .changes(&before)
+        .iter()
+        .flat_map(fair_lang::Described::lines)
+        .map(|line| line.to_string())
+        .collect();
+    assert!(
+        changes.iter().all(|line| !line.starts_with("renamed ")),
+        "changing a provides target should not report a rename: {changes:#?}"
+    );
+    assert!(
+        changes.iter().any(|line| line.contains("provides Alpha")),
+        "expected edit line for provides change: {changes:#?}"
+    );
+}

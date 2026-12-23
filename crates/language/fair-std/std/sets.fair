@@ -1,0 +1,62 @@
+# fair
+fn disjoint[T](a: set[T], b: set[T]) = a ∩ b = {}
+fn sym_diff[T](a: set[T], b: set[T]) → set[T] = a ∖ b ∪ (b ∖ a)
+fn set_of[T](l: list[T]) → set[T]
+  given set_of
+fn distinct[T](l: list[T]) = length(set_of(l)) = length(l)
+fn precedes[T](l: list[T], x: T, y: T) = (
+  match index(l, x)
+  | @i when i ≠ none → (match index(l, y) | @j when j ≠ none → i < j | _ → false)
+  | _ → false
+)
+fn in_order_of[T](l: list[T], o: list[T]) = ∀ x, y ∈ l · precedes(l, x, y) ⇔ precedes(o, x, y)
+fn dedupe[T](l: list[T]) → list[T] ∈ list[T] where (
+  distinct(self) ∧ set_of(self) = set_of(l) ∧ in_order_of(self, l)
+)
+  given dedupe
+fn ordered_union[T](a: list[T], b: list[T]) → list[T] ∈ list[T] where (
+  take(self, length(a)) = a
+  ∧ distinct(drop(self, length(a)))
+  ∧ set_of(drop(self, length(a))) = set_of(b) ∖ set_of(a)
+  ∧ in_order_of(drop(self, length(a)), b)
+)
+  given ordered_union
+fn keys[K, V](m: map[K, V]) → set[K]
+  given keys
+fn values[K, V](m: map[K, V]) → list[V]
+  given values
+fn entries[K, V](m: map[K, V]) → set[(K, V)]
+  given entries
+fn fresh[T](s: set[T]) → T ∈ T where self ∉ s
+  given fresh
+fn least_free(s: set[int], from: int) → int = min n ∈ from .. from + length(s) where n ∉ s · n
+fn union_all[T](ss: set[set[T]]) → set[T] ∈ set[T] where (
+  (∀ s ∈ ss · s ⊆ self) ∧ (∀ x ∈ self · ∃ s ∈ ss · x ∈ s)
+)
+  given union_all
+fn union_bounds[T](a: set[T], b: set[T]) = (
+  a ⊆ a ∪ b ∧ b ⊆ a ∪ b ∧ length(a ∪ b) ≤ length(a) + length(b)
+)
+  via law
+fn inter_bounds[T](a: set[T], b: set[T]) = (
+  a ∩ b ⊆ a ∧ a ∩ b ⊆ b ∧ length(a ∩ b) ≤ length(a) ∧ length(a ∩ b) ≤ length(b)
+)
+  via law
+fn without_bounds[T](a: set[T], b: set[T]) = (
+  a ∖ b ⊆ a ∧ (a ∖ b) ∩ b = {} ∧ length(a ∖ b) ≤ length(a)
+)
+  via law
+fn empty_least[T](a: set[T]) = {} ⊆ a ∧ 0 ≤ length(a)
+  via law
+fn subset_size[T](a: set[T], b: set[T]) = a ⊆ b ⇒ length(a) ≤ length(b)
+  via law
+fn set_of_size[T](l: list[T]) = length(set_of(l)) ≤ length(l)
+  via law
+fn key_member[K, V](m: map[K, V], k: K) = k ∈ keys(m) ⇒ lookup(m, k) ≠ none
+  via law
+fn member_key[K, V](m: map[K, V], k: K) = lookup(m, k) ≠ none ⇒ k ∈ keys(m)
+  via law
+fn keys_values[K, V](m: map[K, V]) = length(keys(m)) = length(values(m))
+  via law
+fn sum_floor(l: list[ratio]) = (∀ x ∈ l · 0 ≤ x) ⇒ 0 ≤ (sum x ∈ l · x)
+  via law

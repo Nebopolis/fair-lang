@@ -1,0 +1,10 @@
+warning[flows.unraised] a/x.fair:17: no `send` of `server` raises `report`, which this flow carries
+error[names.no_row] a/x.fair:2 state: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:3 event: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 task: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 report: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 server: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:13 client: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:15: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:16: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:17: has no row in meta/ids.tsv; fmt mints one

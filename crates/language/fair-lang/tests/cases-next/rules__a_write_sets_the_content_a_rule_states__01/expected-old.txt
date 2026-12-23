@@ -1,0 +1,10 @@
+warning[machines.dead_end] a/x.fair:11 m: `b` is no terminal state, and no transition leaves it
+warning[steps.undecided] a/x.fair:14 r_written: undecided: after `b on go → stay` at line 13, it rests on what the check cannot read: (store.content(unit))′ = "x"
+error[names.no_row] a/x.fair:3 unit: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:4 s: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:5 e: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:6 r: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:7 put: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:9 put_other: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:11 m: has no row in meta/ids.tsv; fmt mints one
+error[names.no_row] a/x.fair:14 r_written: has no row in meta/ids.tsv; fmt mints one
