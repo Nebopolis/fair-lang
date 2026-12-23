@@ -9,7 +9,7 @@ use fair_base::{DeclaredCode, Name};
 use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::library::claims_of;
 use fair_names::language::OwnEnum as _;
-use fair_names::standard::{StdError, StdFiles};
+use fair_names::standard::{ImportedProject, StdError, StdFiles};
 use fair_sema::model::StdModel;
 use fair_syntax::{Language, Parsed};
 
@@ -175,21 +175,21 @@ impl Std {
     /// Std does not read and declare clean, or lacks a declaration the core
     /// or the natives read by role.
     pub fn read(language: &Arc<Language>, deliver: DeliverModule) -> Result<Std, StdError> {
-        Self::read_with_extra(language, deliver, &[])
+        Self::read_with_imports(language, deliver, &[])
     }
 
-    /// Lays out std's modules plus additional pinned world-contract modules mounted under `extra.<name>`.
+    /// Lays out std's modules plus each project of `imports`, mounted under `extra.<name>`.
     ///
     /// # Errors
-    /// Std or an extra module does not read and declare clean, shares an extra module name, or lacks a required role.
-    pub fn read_with_extra(
+    /// Std or an imported project does not read and declare clean, a project takes a mounted name, or std lacks a required role.
+    pub fn read_with_imports(
         language: &Arc<Language>,
         deliver: DeliverModule,
-        extras: &[(Name, Arc<str>)],
+        imports: &[ImportedProject],
     ) -> Result<Std, StdError> {
         let mut files = Self::build_files(deliver, |_, text| text)?;
-        for (name, text) in extras {
-            files.extra_module(name.clone(), Arc::clone(text))?;
+        for project in imports {
+            files.import(project.clone())?;
         }
         Self::read_files(language, files)
     }
