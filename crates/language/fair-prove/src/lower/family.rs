@@ -172,6 +172,8 @@ pub(crate) struct Families<'s> {
     pub(crate) before: OnceCell<Family<'s>>,
     /// A provider's value read as its interface's.
     pub(crate) inject: OnceCell<Family<'s>>,
+    /// The greatest int not above a ratio.
+    pub(crate) whole_part: OnceCell<Family<'s>>,
     /// The sum of a numeric list's elements.
     pub(crate) list_sum: OnceCell<Family<'s>>,
     /// Every tuple of elements of a collection, as a count over several

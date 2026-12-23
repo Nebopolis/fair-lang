@@ -2438,9 +2438,7 @@ fn format_eval_arg(
     }
     // A value of a sum is written as a value of the arm it is of.
     if let TyForm::Sum(sum) = types.kind(holder) {
-        let layouts = signed.names().layouts();
-        let arm = (sum.0.iter())
-            .find(|arm| matches!(val.is_of(types, **arm, symbols, layouts), Ok(true)))?;
+        let arm = (sum.0.iter()).find(|arm| matches!(val.is_of(signed, **arm), Ok(true)))?;
         return format_eval_arg(model, val, *arm, written, uses);
     }
     let unrefined = types.kind(holder).clone();

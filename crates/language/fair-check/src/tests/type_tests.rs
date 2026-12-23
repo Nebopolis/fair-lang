@@ -1,0 +1,368 @@
+//! What `x ∈ T` and a case `∈ T` decide, for each way the values of one
+//! type are among those of another, what the narrowed value is, and what a
+//! type says of a value and of each part of it.
+
+use super::binders::{breaking, found};
+use crate::codes::StepsCode;
+
+/// The types the rows test for.
+const TYPES: &str = "\
+use std.sets { keys }
+use std.observed { observed }
+interface Sized
+  op Size() → int
+type small = int where self < 3
+type secret
+enum hue = red | green | blue
+  subset warm = red | blue
+record pot { n: int }
+  provides Sized
+    op Size = n
+record lid { ...pot, m: int }
+record pair[T] { a: T, b: int }
+record dyed { hue: hue.warm, all: list[hue.warm] }
+enum box[T] = full { v: T } | empty
+";
+
+/// How the values of the type a row reads are among those of the one it tests for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Are {
+    /// Some are and some are not.
+    Some,
+    /// Each one is.
+    All,
+    /// None is.
+    None,
+}
+
+/// The type of `x`, the type tested for, how many of its values are of
+/// that, and the same said of `x` with no test for a type.
+const ROWS: &[(&str, &str, Are, &str)] = &[
+    ("int?", "int", Are::Some, "x ≠ none"),
+    (
+        "int?",
+        "small",
+        Are::Some,
+        "(match x | none → false | @n → n < 3)",
+    ),
+    (
+        "int?",
+        "small?",
+        Are::Some,
+        "(match x | none → true | @n → n < 3)",
+    ),
+    (
+        "hue?",
+        "hue.warm",
+        Are::Some,
+        "(x = hue.red ∨ x = hue.blue)",
+    ),
+    ("hue?", "hue.warm?", Are::Some, "x ≠ hue.green"),
+    ("hue", "hue.warm?", Are::Some, "x ≠ hue.green"),
+    ("text?", "text", Are::Some, "x ≠ none"),
+    ("pot?", "pot", Are::Some, "x ≠ none"),
+    ("secret?", "secret", Are::Some, "x ≠ none"),
+    ("Sized?", "Sized", Are::Some, "x ≠ none"),
+    ("lid?", "pot", Are::Some, "x ≠ none"),
+    ("(int ∪ text)?", "int ∪ text", Are::Some, "x ≠ none"),
+    (
+        "list[hue]",
+        "list[hue.warm]",
+        Are::Some,
+        "(∀ h ∈ x · h ≠ hue.green)",
+    ),
+    ("list[int?]", "list[int]", Are::Some, "(∀ n ∈ x · n ≠ none)"),
+    (
+        "list[int]?",
+        "list[small]",
+        Are::Some,
+        "(match x | none → false | @ns → (∀ n ∈ ns · n < 3))",
+    ),
+    (
+        "list[list[hue]]",
+        "list[list[hue.warm]]",
+        Are::Some,
+        "(∀ hs ∈ x · ∀ h ∈ hs · h ≠ hue.green)",
+    ),
+    ("set[hue]", "set[hue.warm]", Are::Some, "hue.green ∉ x"),
+    ("set[int?]", "set[int]", Are::Some, "none ∉ x"),
+    (
+        "map[int, hue]",
+        "map[int, hue.warm]",
+        Are::Some,
+        "(∀ k ∈ keys(x) · lookup(x, k) ≠ hue.green)",
+    ),
+    (
+        "map[hue, int]",
+        "map[hue.warm, int]",
+        Are::Some,
+        "hue.green ∉ keys(x)",
+    ),
+    (
+        "(hue, int)",
+        "(hue.warm, int)",
+        Are::Some,
+        "(match x | (@h, _) → h ≠ hue.green)",
+    ),
+    (
+        "(int?, int)",
+        "(int, int)",
+        Are::Some,
+        "(match x | (@n, _) → n ≠ none)",
+    ),
+    ("pair[hue]", "pair[hue.warm]", Are::Some, "x.a ≠ hue.green"),
+    ("pair[int?]", "pair[int]", Are::Some, "x.a ≠ none"),
+    (
+        "box[hue]",
+        "box[hue.warm]",
+        Are::Some,
+        "(match x | full { v = @v } → v ≠ hue.green | empty → true)",
+    ),
+    (
+        "hue ∪ int",
+        "hue.warm",
+        Are::Some,
+        "(x = hue.red ∨ x = hue.blue)",
+    ),
+    ("hue ∪ int", "hue.warm ∪ int", Are::Some, "x ≠ hue.green"),
+    ("lid", "pot", Are::All, "true"),
+    ("pot", "lid", Are::None, "false"),
+    ("pot ∪ int", "lid", Are::None, "false"),
+    // A provider's value is one of its interface, and no other value is.
+    ("pot", "Sized", Are::All, "true"),
+    ("pot ∪ int", "Sized", Are::Some, "x ∈ pot"),
+    ("pair[pot]", "pair[Sized]", Are::All, "true"),
+    ("secret ∪ int", "Sized", Are::None, "false"),
+];
+
+/// The two ways to ask whether `x` is of a type.
+const WAYS: [(&str, &str); 2] = [
+    ("test", "x ∈ TYPE"),
+    ("case", "(match x | ∈ TYPE → true | _ → false)"),
+];
+
+#[test]
+fn a_test_for_a_type_holds_of_the_values_whose_every_part_is_of_it() {
+    let mut wrong = Vec::new();
+    for (own, asked, are, same) in ROWS {
+        for (way, holds) in WAYS {
+            let holds = holds.replace("TYPE", asked);
+            let text = format!(
+                "{TYPES}fn f(x: {own}) → bool = {holds}\n  \
+                rule r_same must then result ⇔ {same}\n  \
+                rule r_all must then result\n  \
+                rule r_none must then ¬result\n"
+            );
+            let broken: &[&str] = match are {
+                Are::Some => &["r_all", "r_none"],
+                Are::All => &["r_none"],
+                Are::None => &["r_all"],
+            };
+            let mut found = found(&text);
+            // A case no value reaches, or that leaves none for the next, is a finding of the function's own.
+            if *are != Are::Some {
+                found.retain(|(_, node)| node.starts_with("r_"));
+            }
+            if found != breaking(broken) {
+                wrong.push(format!("a {way} of {own} for {asked}: {found:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_known_value_is_tested_as_any_value_is() {
+    let green = "pair { a = hue.green, b = 1 }";
+    let said = "pair { a = \"s\", b = 1 }";
+    let known = [
+        ("pair[hue]", green, "pair[hue.warm]", false),
+        (
+            "pair[hue]",
+            "pair { a = hue.red, b = 1 }",
+            "pair[hue.warm]",
+            true,
+        ),
+        ("pair[int?]", "pair { a = none, b = 1 }", "pair[int]", false),
+        (
+            "box[hue]",
+            "box.full { v = hue.green }",
+            "box[hue.warm]",
+            false,
+        ),
+        ("box[hue]", "box.empty", "box[hue.warm]", true),
+        ("hue ∪ int", "hue.red", "hue.warm", true),
+        ("hue ∪ int", "hue.green", "hue.warm", false),
+        ("list[int?]", "[1, none]", "list[int]", false),
+        ("list[int?]", "[1, 2]", "list[int]", true),
+        ("ratio", "0.5", "int", false),
+        ("ratio", "2", "int", true),
+        ("pair[int] ∪ pair[text]", said, "pair[text]", true),
+        ("pair[int] ∪ pair[text]", said, "pair[int]", false),
+    ];
+    let mut wrong = Vec::new();
+    for (own, value, asked, is) in known {
+        let text = format!(
+            "{TYPES}const c: {own} = {value}\n\
+            rule r_in must then c ∈ {asked}\n\
+            rule r_out must then c ∉ {asked}\n"
+        );
+        let found = found(&text);
+        if found != breaking(&[if is { "r_out" } else { "r_in" }]) {
+            wrong.push(format!("{value} of {own} for {asked}: {found:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_case_that_names_the_narrowed_value_binds_it_as_the_type_it_is_of() {
+    let rows = [
+        (
+            "ratio",
+            "@n ∈ int → n + 1",
+            "x = 2 ⇒ result = 3",
+            "x = 2 ⇒ result = 0",
+        ),
+        (
+            "list[ratio]",
+            "@ns ∈ list[int] → length(ns) + 1",
+            "(x = [0.5] ⇒ result = 0) ∧ (x = [1, 2] ⇒ result = 3)",
+            "x = [1, 0.5] ⇒ result = 3",
+        ),
+        (
+            "list[int?]",
+            "@ns ∈ list[int] → (match (∀ n ∈ ns · n > 0) | true → 1 | false → 2)",
+            "x = [1, 2] ⇒ result = 1",
+            "x = [1, 2] ⇒ result = 0",
+        ),
+        (
+            "(int?, int)",
+            "@p ∈ (int, int) → (match p | (@a, @b) → a + b + 1)",
+            "x = (3, 4) ⇒ result = 8",
+            "x = (3, 4) ⇒ result = 0",
+        ),
+        (
+            "pair[int?]",
+            "@p ∈ pair[int] → p.a + p.b + 1",
+            "x = pair { a = 3, b = 4 } ⇒ result = 8",
+            "x = pair { a = 3, b = 4 } ⇒ result = 0",
+        ),
+        (
+            "hue ∪ int",
+            "@h ∈ hue.warm → (match h | red → 1 | blue → 2)",
+            "x = hue.blue ⇒ result = 2",
+            "x = hue.blue ⇒ result = 0",
+        ),
+        (
+            "map[int, int?]",
+            "@m ∈ map[int, int] → (match lookup(m, 1) | none → 1 | @n → n + 1)",
+            "keys(x) = {} ⇒ result = 1",
+            "keys(x) = {} ⇒ result = 0",
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (own, case, holds, breaks) in rows {
+        let text = format!(
+            "{TYPES}fn f(x: {own}) → int = (match x | {case} | _ → 0)\n  \
+            rule r_holds must then {holds}\n  \
+            rule r_breaks must then {breaks}\n"
+        );
+        let found = found(&text);
+        if found != breaking(&["r_breaks"]) {
+            wrong.push(format!("{own}, {case}: {found:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_type_says_which_variants_each_part_of_a_value_is_among() {
+    let rows = [
+        ("hue.warm?", "x ≠ HUE"),
+        ("(hue.warm, int)", "(match x | (@h, _) → h ≠ HUE)"),
+        ("list[hue.warm]", "(∀ h ∈ x · h ≠ HUE)"),
+        ("set[hue.warm]", "HUE ∉ x"),
+        ("map[int, hue.warm]", "(∀ k ∈ keys(x) · lookup(x, k) ≠ HUE)"),
+        ("pair[hue.warm]", "x.a ≠ HUE"),
+        ("dyed", "x.hue ≠ HUE"),
+        ("dyed", "(∀ h ∈ x.all · h ≠ HUE)"),
+        (
+            "box[hue.warm]",
+            "(match x | full { v = @v } → v ≠ HUE | empty → true)",
+        ),
+    ];
+    // Where the value comes from, and how a function says SAID of it.
+    let from = [
+        ("a parameter", "(x: OWN) → bool = SAID"),
+        (
+            "a member of the type",
+            "(n: int) → bool = n < 0 ∨ (∀ x ∈ OWN · SAID)",
+        ),
+        (
+            "a call's result",
+            "(n: int) → bool = (match made(n) | @x → SAID)",
+        ),
+    ];
+    let undecided = StepsCode::Undecided.declared();
+    let mut wrong = Vec::new();
+    for (own, said) in rows {
+        for (label, body) in from {
+            let of = |hue: &str| body.replace("SAID", said).replace("HUE", hue);
+            let made = format!("fn made(n: int) → {own} ∈ {own}\n  via observed\n");
+            let text = format!(
+                "{TYPES}{}fn f{}\n  rule r_holds must then result\n\
+                fn g{}\n  rule r_breaks must then result\n",
+                if label == "a call's result" {
+                    &made
+                } else {
+                    ""
+                },
+                of("hue.green").replace("OWN", own),
+                of("hue.red").replace("OWN", own),
+            );
+            let found = found(&text);
+            // Evaluation lists no values of most types, and gives no value of a function with no body.
+            let unread = label != "a parameter" && found == [(undecided, "r_breaks".to_owned())];
+            if !unread && found != breaking(&["r_breaks"]) {
+                wrong.push(format!("{said} of {own}, {label}: {found:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_test_no_type_decides_is_left_undecided() {
+    let rows = [
+        // The type parameter may stand for an int.
+        "fn f[T](x: T ∪ int) → bool = x ∈ int\n  \
+            rule r_apart must when x ∈ T then ¬result\n",
+        // The name may be of a `pot` or of anything else.
+        "fn f(x: NAME) → bool = x ∈ NAME[pot]\n  \
+            rule r_apart must then result\n",
+        "fn f(x: NAME) → bool = x ∈ KIND[`record`]\n  \
+            rule r_apart must then ¬result\n",
+        // What provides the value is told by no test.
+        "fn f(x: pair[Sized]) → bool = x ∈ pair[pot]\n  \
+            rule r_apart must then result\n",
+        "fn f(x: pair[Sized]) → bool = x ∈ pair[pot]\n  \
+            rule r_apart must then ¬result\n",
+    ];
+    let undecided = StepsCode::Undecided.declared();
+    for text in rows {
+        let found = found(&format!("{TYPES}{text}"));
+        assert_eq!(found, vec![(undecided, "r_apart".to_owned())], "{text}");
+    }
+}
+
+#[test]
+fn a_case_for_a_generic_type_leaves_the_values_its_arguments_rule_out() {
+    // The first case does not take a `full` of `hue.green`, and the second is reached.
+    let text =
+        format!("{TYPES}fn f(x: box[hue]) → int = (match x | ∈ box[hue.warm] → 1 | empty → 2)\n");
+    let codes: Vec<_> = (found(&text).into_iter())
+        .map(|(code, _)| code.to_string())
+        .collect();
+    assert_eq!(codes, ["matches.undecided"]);
+}

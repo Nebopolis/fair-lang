@@ -17,6 +17,7 @@ mod shapes;
 mod solve;
 mod std_text;
 mod steps;
+mod type_tests;
 mod writes;
 
 use crate::ledger::{Ledger, Outcome, Row};

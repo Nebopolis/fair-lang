@@ -200,6 +200,8 @@ pub trait Theory<'m>: Sorts<'m> {
     /// `v`, of `from`, read as a value of `to`: an int as a ratio, or a
     /// provider's value as its interface's.
     fn inject(&mut self, v: Self::Value, from: &Self::Sort, to: &Self::Sort) -> Self::Value;
+    /// The greatest int, of `int`, that is not above `v`, of `ratio`.
+    fn whole_part(&mut self, v: Self::Value, ratio: &Self::Sort, int: &Self::Sort) -> Self::Value;
     /// The value of the first case whose truth holds, of `sort`. Where
     /// `covers`, some case always holds.
     fn choose(

@@ -341,6 +341,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
                 .atom(&atom, resolved, at, &mut w)
                 .map_err(|why| ModelNoValue::new(model, why.no_value()))?;
             let in_ty = eval.of_type(&value, resolved, at, &mut w);
+            let in_ty = in_ty.and_then(|in_ty| in_ty.into_truth(&mut w));
             let in_ty = eval.truth_or_failed(in_ty, &mut w);
             if !eval
                 .truth_read(in_ty, &w)

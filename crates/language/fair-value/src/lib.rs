@@ -1011,15 +1011,9 @@ impl<T: PartialEq + Ord + Clone> ValueOf<T> {
     ///
     /// # Errors
     /// The type's values are not ones a value is told apart by.
-    pub fn is_of(
-        &self,
-        types: &Types,
-        ty: TyId,
-        symbols: &Symbols,
-        layouts: &Layouts,
-    ) -> Result<bool, NoValue> {
+    pub fn is_of(&self, signed: &SignedFiles, ty: TyId) -> Result<bool, NoValue> {
         let value = self;
-        Ok(match types.kind(ty) {
+        Ok(match signed.types().kind(ty) {
             TyForm::Base(kinds::BaseOf(base)) => match base {
                 Base::Bool => matches!(value, ValueOf::Truth(_)),
                 Base::Num(num) => matches!(value, ValueOf::Num(n) if num.admits(n)),
@@ -1030,81 +1024,35 @@ impl<T: PartialEq + Ord + Clone> ValueOf<T> {
                 matches!(value, ValueOf::Opaque(o) if o.of == *alias)
             }
             TyForm::None(_) => matches!(value, ValueOf::None),
-            TyForm::Record(form) => match value {
-                ValueOf::Record(FieldValues { of: is, .. }) => {
-                    form.of == *is
-                        || match LaidOut::found(layouts, *is) {
-                            Some(Ok(fields)) => fields.taken(form.of).next().is_some(),
-                            Some(Err(why)) => return Err(NoValue::Error(why.clone())),
-                            None => return Err(NoValue::Fault(CheckerFault::Mislaid(is.symbol()))),
-                        }
-                }
-                ValueOf::Truth(_)
-                | ValueOf::Num(_)
-                | ValueOf::Text(_)
-                | ValueOf::None
-                | ValueOf::Variant(_)
-                | ValueOf::List(_)
-                | ValueOf::Set(_)
-                | ValueOf::Map(_)
-                | ValueOf::Tuple(_)
-                | ValueOf::Node(_)
-                | ValueOf::Member(_)
-                | ValueOf::Type(_)
-                | ValueOf::Check(_)
-                | ValueOf::Opaque(_)
-                | ValueOf::Provided(_)
-                | ValueOf::Answerer(_) => false,
-            },
+            TyForm::Record(form) => record_of(value, form, (ty, signed))?,
             // A variant is of an enum subset that holds it, or of the arm it is.
-            TyForm::Enum(_) | TyForm::Arm(_) => match value {
-                ValueOf::Variant(FieldValues { of: is, .. }) => {
-                    types.ty(ty).holds_variant(*is, symbols)
-                }
-                ValueOf::Truth(_)
-                | ValueOf::Num(_)
-                | ValueOf::Text(_)
-                | ValueOf::None
-                | ValueOf::Record(_)
-                | ValueOf::List(_)
-                | ValueOf::Set(_)
-                | ValueOf::Map(_)
-                | ValueOf::Tuple(_)
-                | ValueOf::Node(_)
-                | ValueOf::Member(_)
-                | ValueOf::Type(_)
-                | ValueOf::Check(_)
-                | ValueOf::Opaque(_)
-                | ValueOf::Provided(_)
-                | ValueOf::Answerer(_) => false,
-            },
+            TyForm::Enum(form) => variant_of(value, &form.args, (ty, signed))?,
+            TyForm::Arm(_) => variant_of(value, &[], (ty, signed))?,
             TyForm::Optional(form) => {
-                matches!(value, ValueOf::None) || value.is_of(types, form.0, symbols, layouts)?
+                matches!(value, ValueOf::None) || value.is_of(signed, form.0)?
             }
             TyForm::Listed(form) => match (form.kind.is_set(), value) {
-                (true, ValueOf::Set(items)) => all_of(items, form.of, (types, symbols, layouts))?,
-                (false, ValueOf::List(items)) => all_of(items, form.of, (types, symbols, layouts))?,
+                (true, ValueOf::Set(items)) => all_of(items, form.of, signed)?,
+                (false, ValueOf::List(items)) => all_of(items, form.of, signed)?,
                 (true | false, _) => false,
             },
             TyForm::Map(form) => {
                 if let ValueOf::Map(pairs) = value {
-                    all_of(pairs.keys(), form.key, (types, symbols, layouts))?
-                        && all_of(pairs.values(), form.value, (types, symbols, layouts))?
+                    all_of(pairs.keys(), form.key, signed)?
+                        && all_of(pairs.values(), form.value, signed)?
                 } else {
                     false
                 }
             }
-            TyForm::Tuple(kinds::Tuple(elems)) => {
-                tuple_of(value, elems, (types, symbols, layouts))?
-            }
+            TyForm::Tuple(kinds::Tuple(elems)) => tuple_of(value, elems, signed)?,
             TyForm::Sum(kinds::Sum(arms)) => {
                 let mut any = false;
                 for arm in arms {
-                    any |= value.is_of(types, *arm, symbols, layouts)?;
+                    any |= value.is_of(signed, *arm)?;
                 }
                 any
             }
-            TyForm::Refined(form) => value.is_of(types, form.of, symbols, layouts)?,
+            TyForm::Refined(form) => value.is_of(signed, form.of)?,
             TyForm::Param(_) => return Err(NoValue::Unread(ty)),
             TyForm::Ref(form) => match form.value() {
                 RefValue::Node => matches!(value, ValueOf::Node(_)),
@@ -1122,10 +1070,69 @@ impl<T: PartialEq + Ord + Clone> ValueOf<T> {
     }
 }
 
+/// Whether `value` is of the record `form` of the type `ty`: it, or one
+/// that takes its fields, each of the type `ty` gives it.
+fn record_of<T: PartialEq + Ord + Clone>(
+    value: &ValueOf<T>,
+    form: &kinds::RecordOf,
+    (ty, signed): (TyId, &SignedFiles),
+) -> Result<bool, NoValue> {
+    let ValueOf::Record(fields) = value else {
+        return Ok(false);
+    };
+    let (is, layouts) = (fields.of, signed.names().layouts());
+    let taken = form.of == is
+        || match LaidOut::found(layouts, is) {
+            Some(Ok(laid)) => laid.taken(form.of).next().is_some(),
+            Some(Err(why)) => return Err(NoValue::Error(why.clone())),
+            None => return Err(NoValue::Fault(CheckerFault::Mislaid(is.symbol()))),
+        };
+    // A record that takes no type gives a field one type in every value of it.
+    if !taken || form.args.is_empty() {
+        return Ok(taken);
+    }
+    let held = field_order(form.of, layouts)?.into_iter();
+    fields_of(held.map(|field| (field, fields.get(field))), (ty, signed))
+}
+
+/// Whether `value` is a variant the type `ty` holds, at the type arguments
+/// `args`, with each field it carries of the type `ty` gives it.
+fn variant_of<T: PartialEq + Ord + Clone>(
+    value: &ValueOf<T>,
+    args: &[TyId],
+    (ty, signed): (TyId, &SignedFiles),
+) -> Result<bool, NoValue> {
+    let ValueOf::Variant(fields) = value else {
+        return Ok(false);
+    };
+    let symbols = signed.names().symbols();
+    let held = signed.types().ty(ty).holds_variant(fields.of, symbols);
+    if !held || args.is_empty() {
+        return Ok(held);
+    }
+    let held = fields.iter().map(|(field, part)| (field, Some(part)));
+    fields_of(held, (ty, signed))
+}
+
+/// Whether each of `held`, a field of a value of `ty` with what the value
+/// holds there, is of the type `ty` gives the field.
+fn fields_of<'v, T: PartialEq + Ord + Clone + 'v>(
+    held: impl Iterator<Item = (FieldId, Option<&'v ValueOf<T>>)>,
+    (ty, signed): (TyId, &SignedFiles),
+) -> Result<bool, NoValue> {
+    let mut all = true;
+    for (field, part) in held {
+        let part = part.ok_or(NoValue::Fault(CheckerFault::Mislaid(field.symbol())))?;
+        let of = signed.field_ty(ty, field).ok_or(NoValue::Unread(ty))?;
+        all &= part.is_of(signed, of)?;
+    }
+    Ok(all)
+}
+
 fn tuple_of<T: PartialEq + Ord + Clone>(
     value: &ValueOf<T>,
     elems: &[TyId],
-    (types, symbols, layouts): (&Types, &Symbols, &Layouts),
+    signed: &SignedFiles,
 ) -> Result<bool, NoValue> {
     let ValueOf::Tuple(vals) = value else {
         return Ok(false);
@@ -1135,7 +1142,7 @@ fn tuple_of<T: PartialEq + Ord + Clone>(
     }
     let mut all = true;
     for (v, &el_ty) in vals.iter().zip(elems.iter()) {
-        all &= v.is_of(types, el_ty, symbols, layouts)?;
+        all &= v.is_of(signed, el_ty)?;
     }
     Ok(all)
 }
@@ -1158,10 +1165,10 @@ impl<T: Clone> ValueOf<T> {
 fn all_of<'v, T: PartialEq + Ord + Clone + 'v>(
     values: impl IntoIterator<Item = &'v ValueOf<T>>,
     ty: TyId,
-    (types, symbols, layouts): (&Types, &Symbols, &Layouts),
+    signed: &SignedFiles,
 ) -> Result<bool, NoValue> {
     for value in values {
-        if !value.is_of(types, ty, symbols, layouts)? {
+        if !value.is_of(signed, ty)? {
             return Ok(false);
         }
     }

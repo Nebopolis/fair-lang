@@ -351,7 +351,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 let held = taken.is_some_and(|taken| types.ty(*ty).takes_variant(taken, symbols));
                 if held && let (Some(local), Some(taken), Some(on)) = (bound, taken, on) {
                     let whole = self.carried(taken, on, at, w)?;
-                    let narrowed = self.narrowed(whole, (on, local.ty()), w)?;
+                    let narrowed = self.narrowed(whole, local.ty(), at, w)?;
                     binds.bind(*local, LocalBound::Value(narrowed));
                 }
                 Ok(w.truth_of(held))

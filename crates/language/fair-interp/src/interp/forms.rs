@@ -454,7 +454,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             Form::Takes(cases) => Ok(self.take_all(&cases, w)?.retyped(self.resolved(t.ty()))),
             Form::Narrowed(of) => {
                 let value = self.meant(of, w)?;
-                self.narrowed(value, (of.ty(), t.ty()), w)
+                let value = self.read_at(value, of.ty())?;
+                self.narrowed(value, t.ty(), at, w)
             }
             Form::Temporal(_) => {
                 let atom = Atom::of(AtomOf::Temporal(at));

@@ -96,6 +96,25 @@ impl Ask {
     }
 }
 
+/// The variants a type holds of its enum, where not all, for the part of
+/// the value at `path`.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug, Diagnosed)]
+pub struct Among {
+    /// The variants the part is one of, in the order of their ids.
+    pub variants: Box<[VariantId]>,
+    /// The part of the value that is one of them.
+    pub path: Vec<PartStep>,
+}
+
+/// What a type says of each value of it that the value's form does not.
+#[derive(Clone, PartialEq, Eq, Default, Debug)]
+pub struct Said {
+    /// Each part that is one of some variants alone, once.
+    pub among: Vec<Among>,
+    /// Each refinement asked, once.
+    pub refines: Vec<Ask>,
+}
+
 /// A type with what its type parameters stand for where it is read.
 #[derive(Debug)]
 pub(crate) struct TypeFrame<'e, V> {
@@ -260,14 +279,37 @@ impl<'a> Records<'a> {
     }
 }
 
-/// The walk of [`SignedFiles::asks`](crate::SignedFiles::asks).
+/// The walk of [`SignedFiles::said_of`](crate::SignedFiles::said_of).
 pub(crate) struct Asking<'a> {
-    pub(crate) records: Records<'a>,
-    pub(crate) types: &'a Types,
-    pub(crate) path: Vec<PartStep>,
+    records: Records<'a>,
+    types: &'a Types,
+    path: Vec<PartStep>,
     /// The record and enum instantiations being read, so a recursive type ends.
-    pub(crate) within: Vec<(Sym, Vec<TyId>)>,
-    pub(crate) found: Vec<Ask>,
+    within: Vec<(Sym, Vec<TyId>)>,
+    found: Said,
+}
+
+impl<'a> Asking<'a> {
+    /// What `ty` says of a value of it.
+    pub(crate) fn said(records: Records<'a>, types: &'a Types, ty: TyId) -> Said {
+        let mut walk = Asking {
+            records,
+            types,
+            path: Vec::new(),
+            within: Vec::new(),
+            found: Said::default(),
+        };
+        walk.ty(ty, None);
+        let Said {
+            mut among,
+            mut refines,
+        } = walk.found;
+        among.sort();
+        among.dedup();
+        refines.sort();
+        refines.dedup();
+        Said { among, refines }
+    }
 }
 
 impl Asking<'_> {
@@ -277,10 +319,10 @@ impl Asking<'_> {
         self.path.pop();
     }
 
-    pub(crate) fn ty(&mut self, ty: TyId, env: Option<&TypeFrame<'_, crate::kind::NoVar>>) {
+    fn ty(&mut self, ty: TyId, env: Option<&TypeFrame<'_, crate::kind::NoVar>>) {
         match self.types.kind(ty) {
             TyForm::Refined(kinds::Refined { of, by: refine }) => {
-                self.found.push(Ask {
+                self.found.refines.push(Ask {
                     refine: *refine,
                     path: self.path.clone(),
                 });
@@ -310,6 +352,12 @@ impl Asking<'_> {
             TyForm::Record(kinds::RecordOf { of, args }) => self.record(*of, args, env),
             TyForm::Enum(kinds::Enum { of, args, held: only }) => {
                 use fair_names::symbols::Group;
+                self.found
+                    .among
+                    .extend(only.only().map(|variants| Among {
+                        variants: variants.into(),
+                        path: self.path.clone(),
+                    }));
                 let key = (of.symbol(), args.to_vec());
                 if self.within.contains(&key) {
                     return;
@@ -377,12 +425,13 @@ impl Asking<'_> {
             return;
         };
         let key = (of.symbol(), args.to_vec());
+        self.found
+            .refines
+            .extend(records.shapes.invariant(of).map(|refine| Ask {
+                refine,
+                path: self.path.clone(),
+            }));
         if self.within.contains(&key) {
-            self.found
-                .extend(records.shapes.invariant(of).map(|refine| Ask {
-                    refine,
-                    path: self.path.clone(),
-                }));
             return;
         }
         self.within.push(key);
@@ -391,11 +440,6 @@ impl Asking<'_> {
             args,
             outer: env,
         };
-        self.found
-            .extend(records.shapes.invariant(of).map(|refine| Ask {
-                refine,
-                path: self.path.clone(),
-            }));
         for member in laid.members() {
             if let (Ok(ty), true) = (records.sigs.of(member.member), member.is_own()) {
                 self.part(PartStep::Field(member.member), *ty, Some(&frame));

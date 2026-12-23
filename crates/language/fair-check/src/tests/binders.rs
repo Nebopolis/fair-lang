@@ -7,7 +7,7 @@ use fair_base::{DeclaredCode, Plainly};
 
 /// Each finding on the design of `text`, with the node on the line it
 /// starts at.
-fn found(text: &str) -> Vec<(&'static DeclaredCode, String)> {
+pub(super) fn found(text: &str) -> Vec<(&'static DeclaredCode, String)> {
     let source = format!("# fair\n{text}");
     let design = Design::load(text);
     let checked = design.checked();
@@ -22,7 +22,7 @@ fn found(text: &str) -> Vec<(&'static DeclaredCode, String)> {
 }
 
 /// That each of `rules` breaks.
-fn breaking(rules: &[&str]) -> Vec<(&'static DeclaredCode, String)> {
+pub(super) fn breaking(rules: &[&str]) -> Vec<(&'static DeclaredCode, String)> {
     let breaks = StepsCode::Breaks.declared();
     rules
         .iter()
