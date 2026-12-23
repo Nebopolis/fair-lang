@@ -861,6 +861,9 @@ pub(super) struct Memo<'m, W: World<'m>> {
     pub(super) callees: Vec<(super::handles::CallingOf, W::Callee)>,
     /// Each function of the domain made.
     pub(super) funcs: Vec<MadeFunc<'m, W>>,
+    /// Each function, definition and op that the goal, or a law given,
+    /// applies.
+    pub(super) applied: HashSet<Sym>,
     /// Each form some law has a trigger of that the goal, or a law given,
     /// met in any scope.
     pub(super) met: HashSet<fair_terms::LawHead>,
@@ -890,6 +893,7 @@ impl<'m, W: World<'m>> Memo<'m, W> {
             records: HashMap::new(),
             callees: Vec::new(),
             funcs: Vec::new(),
+            applied: HashSet::new(),
             met: HashSet::new(),
             laws: HashSet::new(),
             defines: Vec::new(),

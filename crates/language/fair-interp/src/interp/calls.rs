@@ -365,6 +365,9 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         gives: TyId,
         w: &mut W,
     ) -> Result<W::Func, Why> {
+        if let Some(by) = of.read_by() {
+            self.memo.applied.insert(by.symbol());
+        }
         let takes: Vec<TyId> = takes.iter().map(|ty| self.resolved(*ty)).collect();
         let gives = self.resolved(gives);
         let found = (self.memo.funcs.iter())

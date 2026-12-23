@@ -440,10 +440,7 @@ impl<'m, W: super::theory::World<'m>, Over: Standing<'m>>
     /// Whether the goal, or a law it is given, applies a function or an op
     /// `law` states something of.
     fn applies(&self, law: &StatedLaw) -> bool {
-        let applied = (self.memo.callees.iter()).filter_map(|(of, _)| of.read_by());
-        applied
-            .map(ReadBy::symbol)
-            .any(|applied| law.of.contains(&applied))
+        law.of.iter().any(|of| self.memo.applied.contains(of))
     }
 
     /// Whether the goal, or a law it is given, met each call of one of the

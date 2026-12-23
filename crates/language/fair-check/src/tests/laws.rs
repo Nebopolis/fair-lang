@@ -357,7 +357,27 @@ fn a_law_says_nothing_of_a_value_that_is_none_of_its_parameters_type() {
          pub fn made(n: int) → int = size_of(counted { n = n })\n  \
          rule r_made must then result ≥ 0\n",
     );
-    assert_ne!(decided_under(&design, "r_made"), Decision::Holds);
+    assert_eq!(decided_under(&design, "r_made"), Decision::Breaks);
+}
+
+/// A law of the design is asked with std's alone, so what a stated rule says
+/// of a function it reads is not known to be broken.
+#[test]
+fn a_law_that_reads_a_function_a_rule_states_is_undecided_and_never_false() {
+    let design = Design::load(
+        "type nat = int where self ≥ 0\n\
+         fn told(n: int) → int ∈ int\n\
+         rule r_told must then ∀ n ∈ nat · told(n) ≥ 0\n\
+         fn told_law(n: nat) = told(n) ≥ 0\n  via law\n",
+    );
+    let checked = design.checked();
+    let words: Vec<String> = (checked.findings())
+        .map(|shown| Plainly(&shown.message()).to_string())
+        .collect();
+    let of_law = |words: &&String| words.contains("told_law");
+    assert_eq!(words.iter().find(of_law), None);
+    let named = "`a.r_told` states what a function it reads gives";
+    assert!(words.iter().any(|one| one.contains(named)), "{words:?}");
 }
 
 #[test]
