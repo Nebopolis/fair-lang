@@ -8,8 +8,8 @@ use std::rc::Rc;
 use fair_interp::interp::handles::{CallAt, Calling, Entity, Given, ReadOpen};
 use fair_interp::interp::theory::{Theory, World};
 use fair_solve::{
-    AnySort, BoolS, Collection, Engine, FnSym, IntS, SeqS, SetS, Sort as SolverSort, Sorted,
-    Stated, Sx, Term, Unfolds,
+    AnySort, BoolS, Collection, Data, Engine, FnSym, IntS, SeqS, SetFiltered, SetS,
+    Sort as SolverSort, Sorted, Stated, Sx, Term, Unfolds,
 };
 
 use super::natives::{Callee, Func, Function, Native};
@@ -74,8 +74,16 @@ struct GuardedTuples<'m, 's> {
     out: Vec<Sx<'s, BoolS>>,
 }
 
+/// The data sort of a tuple of values of one sort, and the function that
+/// reads the value at each place of it.
+pub(super) type TupleSort<'s> = (AnySort<'s>, Rc<[FnSym<'s>]>);
+
 /// What a binder's finite superset lookup is bounded to.
 const MAX_SUPERSET: usize = 16;
+
+/// The most tuples a count over a collection of few members is stated to be
+/// within.
+const FEW_TUPLES: i128 = 16;
 
 impl<'m, 's> Solving<'m, '_, 's> {
     /// That `body` holds of every member of `set`, built once with the
@@ -401,31 +409,24 @@ impl<'m, 's> Solving<'m, '_, 's> {
     }
 
     /// That `body` holds of every tuple of `vars` members of `ranged`, each
-    /// variable bound over it in turn. Where `counted` is a set, a member is
-    /// in it exactly where the rest holds of it.
+    /// variable bound over it in turn. A member is a place where `ranged` is
+    /// of places, and [`Self::member_value`] gives the value it stands for.
     fn quantified(
         &mut self,
         ranged: &Ranged<'m, 's>,
         vars: usize,
-        bound: &mut Vec<Value<'m, 's>>,
-        counted: Option<Sx<'s, SetS>>,
-        body: &mut dyn FnMut(&mut Self, &[Value<'m, 's>]) -> Truth<'m, 's>,
+        bound: &mut Vec<Term<'s>>,
+        body: &mut dyn FnMut(&mut Self, &[Term<'s>]) -> Truth<'m, 's>,
     ) -> Truth<'m, 's> {
         if vars == 0 {
             return body(self, bound);
         }
         let of = self.bound_sort(ranged)?;
         self.binding(ranged.set, of, |w, member| {
-            let value = w.member_value(ranged, member);
-            bound.push(value);
-            let inner = w.quantified(ranged, vars - 1, bound, counted, body);
+            bound.push(member);
+            let inner = w.quantified(ranged, vars - 1, bound, body);
             bound.pop();
-            let inner = inner?;
-            let Some(counted) = counted else {
-                return Ok(inner);
-            };
-            let within = w.engine.member(member, counted)?;
-            Ok(w.engine.same(within, inner)?)
+            inner
         })
     }
 
@@ -890,6 +891,29 @@ impl<'m, 's> Solving<'m, '_, 's> {
         Ok(Lowered::of(counted.count, sort))
     }
 
+    /// The members of `set`, each of the sort `of`, that `body` holds of,
+    /// as `Engine::set_filter` builds them, with the body in a scope of its
+    /// own.
+    fn filtered(
+        &mut self,
+        set: Sx<'s, SetS>,
+        of: SolverSort<'s>,
+        body: impl FnOnce(&mut Self, Term<'s>) -> Truth<'m, 's>,
+    ) -> Result<SetFiltered<'s, ()>, NoTerm<'m>> {
+        Engine::<SolverKey>::set_filter(self, set, |w, elem| {
+            w.bodies.push(Scope::default());
+            w.members.push((elem, of));
+            let pred = body(w, elem);
+            w.members.pop();
+            let inner = w.bodies.pop().unwrap_or_default();
+            let pred = pred?;
+            let (core, nested) = inner.premises(w.scope())?;
+            let core_given = w.engine.and(&core);
+            let nested_given = w.engine.and(&nested);
+            Ok::<_, NoTerm<'m>>(([core_given, nested_given, pred], ()))
+        })
+    }
+
     /// Congruent symbolic count over a set via `Engine::set_filter`.
     fn count_set(
         &mut self,
@@ -899,18 +923,8 @@ impl<'m, 's> Solving<'m, '_, 's> {
         sort: &Sort<'m, 's>,
     ) -> Value<'m, 's> {
         let elem_sort = of.solver(self.engine)?;
-        let built = Engine::<SolverKey>::set_filter(self, set, |w, elem| {
-            w.bodies.push(Scope::default());
-            w.members.push((elem, elem_sort));
-            let arg = Ok(Lowered::of(elem, of));
-            let pred = body(w, &[arg]);
-            w.members.pop();
-            let inner = w.bodies.pop().unwrap_or_default();
-            let pred = pred?;
-            let (core, nested) = inner.premises(w.scope())?;
-            let core_given = w.engine.and(&core);
-            let nested_given = w.engine.and(&nested);
-            Ok::<_, NoTerm<'m>>(([core_given, nested_given, pred], ()))
+        let built = self.filtered(set, elem_sort, |w, elem| {
+            body(w, &[Ok(Lowered::of(elem, of))])
         })?;
         if self.engine.const_truth(built.core_given) != Some(true) {
             self.give(Source::Built, Ok(built.core_given));
@@ -934,11 +948,11 @@ impl<'m, 's> Solving<'m, '_, 's> {
         Ok(Lowered::of(self.engine.size(built.filtered), sort))
     }
 
-    /// Fallback filtered-set count for multi-variable or nested-binder counts.
+    /// Filtered-set count of the members of one variable, or of the places
+    /// of a list, for a count inside a binder.
     fn count_fallback(
         &mut self,
         over: Ranging<'m, 's>,
-        vars: usize,
         body: &mut dyn FnMut(&mut Self, &[Value<'m, 's>]) -> Truth<'m, 's>,
         sort: &Sort<'m, 's>,
     ) -> Value<'m, 's> {
@@ -949,10 +963,163 @@ impl<'m, 's> Solving<'m, '_, 's> {
         let counted: Sx<'s, SetS> = self.own_term(set.sorted().sort())?.narrow()?;
         let within =
             Engine::<SolverKey>::every(&mut *self.engine, counted, |e, m| e.member(m, set))?;
-        let exact = self.quantified(&ranged, vars, &mut Vec::new(), Some(counted), body)?;
+        let of = self.bound_sort(&ranged)?;
+        let exact = self.binding(set, of, |w, member| {
+            let value = w.member_value(&ranged, member);
+            let holds = body(w, &[value])?;
+            let within = w.engine.member(member, counted)?;
+            Ok(w.engine.same(within, holds)?)
+        })?;
         let holds = self.engine.and(&[within, exact]);
         self.give(Source::Built, Ok(holds));
         Ok(Lowered::of(self.engine.size(counted), sort))
+    }
+
+    /// The count of the tuples of `vars` members `body` holds of, two or
+    /// more. Over members written out, it is the total over the first member
+    /// of the count of the rest. Else it is the size of the set of those
+    /// tuples, each of members, or of places of a list.
+    fn count_tuples(
+        &mut self,
+        over: Ranging<'m, 's>,
+        vars: usize,
+        body: &mut dyn FnMut(&mut Self, &[Value<'m, 's>]) -> Truth<'m, 's>,
+        sort: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        let over = match over {
+            Ranging::Members { set, of } => match self.engine.set_items(set) {
+                Some(items) => {
+                    let lowered = items.into_iter().map(|term| Lowered::of(term, &of));
+                    Ranging::Items(lowered.collect())
+                }
+                None => Ranging::Members { set, of },
+            },
+            other => other,
+        };
+        let written = match &over {
+            Ranging::Items(_) => true,
+            Ranging::Places { list, .. } => self.engine.seq_items(*list).is_some(),
+            Ranging::Members { .. } => false,
+        };
+        if written {
+            let rest = over.clone();
+            let mut count_rest = |w: &mut Self, first: &Value<'m, 's>| {
+                let mut holds = |w: &mut Self, others: &[Value<'m, 's>]| {
+                    let tuple: Vec<_> = std::iter::once(first).chain(others).cloned().collect();
+                    body(w, &tuple)
+                };
+                (None, w.count(Ok(rest.clone()), vars - 1, &mut holds, sort))
+            };
+            return self.sum(Ok(over), &mut count_rest, sort);
+        }
+        let Some(ranged) = self.ranged(over, true)? else {
+            return sort.whole_number(self, fair_lang_base::Rational::from(0));
+        };
+        let member = self.bound_sort(&ranged)?;
+        let (tuple, reads) = self.tuple_sort(member, vars)?;
+        let counted = self.tuples_counted(&ranged, vars, tuple, body)?;
+        // Each tuple counted is read through its parts, so a model gives it no
+        // part that is not a member and none the body does not hold of.
+        let within = self.binding(counted, tuple.into(), |w, made| {
+            let mut all = Vec::with_capacity(vars + 1);
+            let mut values = Vec::with_capacity(vars);
+            for read in &*reads {
+                let part = w.engine.apply(*read, &[made])?;
+                all.push(w.engine.member(part, ranged.set)?);
+                values.push(w.member_value(&ranged, part));
+            }
+            all.push(body(w, &values)?);
+            Ok(w.engine.and(&all))
+        })?;
+        let each = self.quantified(&ranged, vars, &mut Vec::new(), &mut |w, members| {
+            let values: Vec<_> = (members.iter())
+                .map(|member| w.member_value(&ranged, *member))
+                .collect();
+            let holds = body(w, &values)?;
+            let made = w.engine.make(tuple, 0, members)?;
+            let inside = w.engine.member(made.into(), counted)?;
+            Ok(w.engine.implies(holds, inside))
+        })?;
+        let (count, members) = (self.engine.size(counted), self.engine.size(ranged.set));
+        let mut holds = vec![within, each];
+        let most_of = |few: i128| Some((few, few.checked_pow(u32::try_from(vars).ok()?)?));
+        for (few, most) in (1..)
+            .map_while(most_of)
+            .take_while(|(_, n)| *n <= FEW_TUPLES)
+        {
+            let (few, most) = (self.engine.int(few), self.engine.int(most));
+            let (few, most) = (self.engine.le(members, few)?, self.engine.le(count, most)?);
+            holds.push(self.engine.implies(few, most));
+        }
+        let holds = self.engine.and(&holds);
+        self.give(Source::Built, Ok(holds));
+        Ok(Lowered::of(count, sort))
+    }
+
+    /// The data sort of a tuple of `vars` values of `member`, with the
+    /// function that reads each: one for all counts of such tuples.
+    fn tuple_sort(
+        &mut self,
+        member: SolverSort<'s>,
+        vars: usize,
+    ) -> Result<TupleSort<'s>, NoTerm<'m>> {
+        if let Some(made) = self.tuple_sorts.get(&(member, vars)) {
+            return Ok(made.clone());
+        }
+        let key = self.own_key();
+        let tuple = self.engine.data_family(key, &[])?;
+        let mut reads = Vec::with_capacity(vars);
+        for _ in 0..vars {
+            let family = self.engine.family();
+            reads.push(self.engine.function(family, &[tuple.into()], member));
+        }
+        self.engine.data(tuple, &Data::Record(reads.clone()))?;
+        let made: TupleSort<'s> = (tuple, reads.into());
+        self.tuple_sorts.insert((member, vars), made.clone());
+        Ok(made)
+    }
+
+    /// The set that stands for the tuples of `vars` members of `ranged` that
+    /// `body` holds of, each a value of `tuple`, with nothing yet stated of
+    /// it. Outside a binder it is a function of the collection for each
+    /// body, so two equal collections give one set.
+    fn tuples_counted(
+        &mut self,
+        ranged: &Ranged<'m, 's>,
+        vars: usize,
+        tuple: AnySort<'s>,
+        body: &mut dyn FnMut(&mut Self, &[Value<'m, 's>]) -> Truth<'m, 's>,
+    ) -> Result<Sx<'s, SetS>, NoTerm<'m>> {
+        let counted = self.engine.set_sort(tuple.into());
+        if !self.members.is_empty() || self.engine.is_open() {
+            return Ok(self.own_term(counted.sort())?.narrow()?);
+        }
+        let element = ranged.of.solver(self.engine)?;
+        let (held, reads) = self.tuple_sort(element, vars)?;
+        let held_sets = self.engine.set_sort(held.into());
+        let (from, from_sort) = match ranged.list {
+            Some(list) => (Term::from(list), list.sorted().sort()),
+            None => (Term::from(ranged.set), ranged.set.sorted().sort()),
+        };
+        let family = *(self.families.all_tuples).get_or_init(|| self.engine.family());
+        let every_tuple = (self.engine).function(family, &[from_sort], held_sets.sort());
+        let every_tuple = self.engine.apply(every_tuple, &[from])?.narrow()?;
+        let built = self.filtered(every_tuple, held.into(), |w, made| {
+            let mut values = Vec::with_capacity(vars);
+            for read in &*reads {
+                let part = w.engine.apply(*read, &[made])?;
+                values.push(Ok(Lowered::of(part, &ranged.of)));
+            }
+            body(w, &values)
+        })?;
+        if ranged.list.is_none() {
+            return Ok(built.filtered);
+        }
+        let family = *(self.families.placed_tuples).get_or_init(|| self.engine.family());
+        let takes = [held_sets.sort(), from_sort];
+        let placed = (self.engine).function(family, &takes, counted.sort());
+        let args = [built.filtered.into(), from];
+        Ok(self.engine.apply(placed, &args)?.narrow()?)
     }
 
     /// Exact set comprehension over a finite list of known items using flat
@@ -1585,7 +1752,12 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
             }
             other => {
                 let ranged = self.ranged(other, false)?.ok_or(Fault::Misformed)?;
-                self.quantified(&ranged, vars, &mut Vec::new(), None, body)
+                self.quantified(&ranged, vars, &mut Vec::new(), &mut |w, members| {
+                    let values: Vec<_> = (members.iter())
+                        .map(|member| w.member_value(&ranged, *member))
+                        .collect();
+                    body(w, &values)
+                })
             }
         }
     }
@@ -1609,7 +1781,8 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
     ///   (congruent across equal lists with algebraic sequence laws),
     /// - single-variable symbolic sets use canonical `Engine::set_filter` symbols
     ///   (congruent across equal sets),
-    /// - multi-variable or nested-binder counts fall back to a fresh filtered set.
+    /// - single-variable counts inside a binder fall back to a fresh filtered set,
+    /// - counts over several variables count tuples, as [`Self::count_tuples`] says.
     fn count(
         &mut self,
         over: Ranges<'m, 's>,
@@ -1618,34 +1791,34 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         sort: &Sort<'m, 's>,
     ) -> Value<'m, 's> {
         let over = over?;
-        if vars == 1 {
-            match over {
-                Ranging::Items(items) => return self.count_set_items(&items, body, sort),
-                Ranging::Places { list, of } => {
-                    if let Some(items) = self.engine.seq_items(list) {
-                        return self.count_list_items(&items, &of, body, sort);
-                    }
-                    if self.members.is_empty() && !self.engine.is_open() {
-                        return self.count_list(list, &of, body, sort);
-                    }
-                    return self.count_fallback(Ranging::Places { list, of }, vars, body, sort);
+        if vars > 1 {
+            return self.count_tuples(over, vars, body, sort);
+        }
+        match over {
+            Ranging::Items(items) => self.count_set_items(&items, body, sort),
+            Ranging::Places { list, of } => {
+                if let Some(items) = self.engine.seq_items(list) {
+                    return self.count_list_items(&items, &of, body, sort);
                 }
-                Ranging::Members { set, of } => {
-                    if let Some(items) = self.engine.set_items(set) {
-                        let lowered: Vec<Lowered<'m, 's>> = items
-                            .into_iter()
-                            .map(|term| Lowered::of(term, &of))
-                            .collect();
-                        return self.count_set_items(&lowered, body, sort);
-                    }
-                    if self.members.is_empty() && !self.engine.is_open() {
-                        return self.count_set(set, &of, body, sort);
-                    }
-                    return self.count_fallback(Ranging::Members { set, of }, vars, body, sort);
+                if self.members.is_empty() && !self.engine.is_open() {
+                    return self.count_list(list, &of, body, sort);
                 }
+                self.count_fallback(Ranging::Places { list, of }, body, sort)
+            }
+            Ranging::Members { set, of } => {
+                if let Some(items) = self.engine.set_items(set) {
+                    let lowered: Vec<Lowered<'m, 's>> = items
+                        .into_iter()
+                        .map(|term| Lowered::of(term, &of))
+                        .collect();
+                    return self.count_set_items(&lowered, body, sort);
+                }
+                if self.members.is_empty() && !self.engine.is_open() {
+                    return self.count_set(set, &of, body, sort);
+                }
+                self.count_fallback(Ranging::Members { set, of }, body, sort)
             }
         }
-        self.count_fallback(over, vars, body, sort)
     }
 
     /// Exact linear sum for finite item lists (guarding distinctness for set

@@ -138,6 +138,8 @@ pub(crate) struct Solving<'m, 'e, 's> {
     /// Filtered-set terms whose `within`/`exact` defining axioms have already
     /// been emitted unconditionally at top level (`self.cases.is_empty()`).
     set_filters_given: std::collections::HashSet<Sx<'s, SetS>>,
+    /// The sort of the tuples of each member sort and count of variables.
+    tuple_sorts: HashMap<(fair_solve::Sort<'s>, usize), quant::TupleSort<'s>>,
     /// Nesting depth of deferrable nested refinement asks currently being lowered.
     nested_depth: u32,
     /// Callback querying whether a pure callable's body obligations have all been verified.
@@ -307,6 +309,7 @@ fn asked<'m, T>(
             stage: scope::GOAL,
             set_superset: HashMap::new(),
             set_filters_given: std::collections::HashSet::new(),
+            tuple_sorts: HashMap::new(),
             nested_depth: 0,
             verify_return,
         };
