@@ -393,6 +393,7 @@ rules__a_forall_writing_a_function_result_asks_unless_the_contract_separates_mem
 rules__a_forall_writing_a_function_result_asks_unless_the_contract_separates_members__01	+	note[open.silent]	5	silent
 rules__a_forall_writing_a_function_result_asks_unless_the_contract_separates_members__01	+	error[shapes.tautology]	2	tautology
 rules__a_function_rule_reads_a_callee_contract_over_another_call__01	+	error[shapes.tautology]	1	tautology
+rules__a_forall_writing_a_function_result_asks_unless_the_contract_separates_members__01	+	error[steps.breaks]	1	call-precondition
 rules__a_forall_writing_a_function_result_asks_unless_the_contract_separates_members__01	+	warning[steps.undecided]	1	unasked
 rules__a_function_reads_the_parameters_its_cases_match__01	+	error[steps.breaks]	1	decided-now
 rules__a_function_reads_the_parameters_its_cases_match__01	+	note[flows.unbrought]	1	baseline
@@ -464,7 +465,8 @@ rules__a_rule_is_asked_after_each_step_that_writes_an_instance_it_reads__01	+	wa
 rules__a_rule_is_asked_after_each_step_that_writes_an_instance_it_reads__01	-	warning[steps.undecided]	1	baseline
 rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	error[names.no_row]	9	converted-lines
 rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	error[names.unresolved]	1	baseline
-rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	error[steps.breaks]	4	d1-decided
+# The two breaks are of `r_always_ok` and `r_twice_breaks`. No step of `m2` breaks: the `∀` of `r_both` makes `mark(left)` and `mark(right)`, and each gives a result of its own (LANGUAGE.md section 10, Results).
+rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	error[steps.breaks]	2	d1-decided
 rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	error[types.refinement]	2	baseline
 rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	note[flows.unbrought]	3	baseline
 rules__a_rule_over_a_caller_that_reads_an_effects_result_decides__01	+	warning[steps.undecided]	2	unasked

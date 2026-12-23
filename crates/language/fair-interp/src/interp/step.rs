@@ -25,7 +25,7 @@ use fair_terms::{Callee, LocalRef, Logic, Passed, ReadBy, StepMade, TermRef};
 use fair_types::asks::Ask;
 use fair_types::kind::TyId;
 
-use super::atom::{Atom, AtomOf};
+use super::atom::{Atom, AtomOf, Run, Site};
 use super::handles::{DeferredAction, Entity, Given, GivenOf, HeldRule, Why};
 use super::laws::Defined;
 use super::machine::{guard_why, opened_rule};
@@ -51,6 +51,7 @@ pub(super) struct Taking<'m, W: Theory<'m>> {
 /// frame binds them, between the moments of the call.
 pub(super) struct Called<'m, W: Theory<'m>> {
     pub(super) rule: RuleId,
+    pub(super) run: Run,
     pub(super) bound: BoundLocals<'m, W>,
     pub(super) moments: (Moment, Moment),
 }
@@ -87,7 +88,7 @@ struct LaterCall<'m, W: World<'m>> {
     rules: &'m [RuleId],
     argued: Vec<Argued<'m, W>>,
     arg_types: Vec<TyId>,
-    result: Atom,
+    site: Site,
     moments: (Moment, Moment),
     types: Vec<(fair_names::symbols::TypeParamId, TypeIs<'m, W>)>,
 }
@@ -155,9 +156,8 @@ type Parts<'m, W> = Vec<(GivenOf, Truthful<'m, W>)>;
 struct Named<'m, W: Theory<'m>> {
     callee: Callee,
     args: Vec<Meaning<'m, W>>,
-    result: Atom,
+    site: Site,
     holds: W::Truth,
-    at: NodeRef,
     moments: (Moment, Moment),
     types: Vec<(fair_names::symbols::TypeParamId, TypeIs<'m, W>)>,
 }
@@ -218,6 +218,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 let called = (one.calls.iter().filter(|_| calls))
                     .map(|called| Called {
                         rule: called.rule,
+                        run: called.run.clone(),
                         bound: called.bound.clone(),
                         moments: called.moments,
                     })
@@ -231,7 +232,10 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     pub(super) fn called_truth(&mut self, called: Called<'m, W>, w: &mut W) -> W::Truth {
         let (now, next) = called.moments;
         let kept = opened_rule(self.model, called.rule).and_then(|contract| {
-            let head = self.head().over(Opens::Callee, (now, Some(next)));
+            let head = Opening {
+                run: called.run,
+                ..self.head().over(Opens::Callee, (now, Some(next)))
+            };
             self.rule_in(contract, (head, called.bound), w)
         });
         self.truth_or_failed(kept, w)
@@ -335,9 +339,8 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         Some(Named {
             callee: named.made.callee,
             args: named.made.args.clone(),
-            result: named.made.result.clone(),
+            site: named.made.site.clone(),
             holds: named.holds.clone(),
-            at: named.at,
             moments: named.moments,
             types: named.types.clone(),
         })
@@ -482,6 +485,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                             passed_locals(given_at, op, &contract.params(), contract.result());
                         calls.push(Called {
                             rule: *rule,
+                            run: self.head().run.clone(),
                             bound: bound.clone(),
                             moments,
                         });
@@ -678,6 +682,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                         let bound = taken_op(step, contract);
                         calls.push(Called {
                             rule,
+                            run: self.head().run.clone(),
                             bound: bound.clone(),
                             moments,
                         });
@@ -746,13 +751,12 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 taken: None,
                 args,
                 types: call.arg_types,
-                result: call.result.clone(),
+                site: call.site.clone(),
             });
             if let Ok(rules) = self.build_call_rules(
-                call.callee,
+                (call.callee, &call.site),
                 call.rules,
                 &call.argued,
-                &call.result,
                 call.moments,
                 &call.types,
             ) {
@@ -924,7 +928,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         let at = term.at();
         let argued = self.made_args(made, (from, to), w);
         let given = |rule: &RuleId| GivenOf::Rule(*rule, Some(at));
-        let result = Atom::of(AtomOf::Result(at));
+        let site = self.head().site(at);
         // A generic effect's or framed inherent op's body is read at the types the call gives.
         let doer = match callee {
             Callee::Made(fair_terms::StepMade::Effect(effect)) => Some(Doer::Effect(effect)),
@@ -947,7 +951,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         let argued_ok = match argued {
             Ok(argued) => argued,
             Err(why) => {
-                self.made_call_failed(made, args, arg_types, result, why, parts, cursor);
+                self.made_call_failed(made, args, arg_types, site, why, parts, cursor);
                 return;
             }
         };
@@ -971,7 +975,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             &argued_ok,
             &args,
             &arg_types,
-            &result,
+            &site,
             (from, to),
             &types,
             cursor,
@@ -984,16 +988,17 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             taken: None,
             args,
             types: arg_types,
-            result: result.clone(),
+            site: site.clone(),
         });
         for rule in made.rules {
             let holds = opened_rule(self.model, *rule).and_then(|contract| {
                 let (mut head, mut bound) =
-                    self.callee_frame_of(&contract.params(), &argued_ok, (from, to))?;
+                    self.callee_frame_of(&site, &contract.params(), &argued_ok, (from, to))?;
                 head.types.clone_from(&types);
-                self.bind_result(contract, &result, &mut bound, at, w)?;
+                self.bind_result(contract, &site, &mut bound, w)?;
                 calls.push(Called {
                     rule: *rule,
+                    run: head.run.clone(),
                     bound: bound.clone(),
                     moments: (from, to),
                 });
@@ -1001,8 +1006,8 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             });
             parts.push((given(rule), holds));
         }
-        let call = (callee, Some(term), at);
-        self.answered(call, &argued_ok, &result, (from, to), (parts, calls), w);
+        let call = (callee, Some(term), &site);
+        self.answered(call, &argued_ok, (from, to), (parts, calls), w);
         // An effect marked `step_of` does what its machine's step does.
         if let Some(step) = layer.footprint(callee).step() {
             let stepped = self.stepped(step, argued_ok.first(), (from, to), at, w);
@@ -1019,7 +1024,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         made: &Made<'m>,
         args: Vec<Meaning<'m, W>>,
         arg_types: Vec<TyId>,
-        result: Atom,
+        site: Site,
         why: Why,
         parts: &mut Parts<'m, W>,
         cursor: &mut CallStop<'m, W>,
@@ -1045,7 +1050,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             taken: None,
             args,
             types: arg_types,
-            result,
+            site,
         });
         parts.extend(
             made.rules
@@ -1078,7 +1083,8 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             Ok(None) => Ok(()),
             Err(why) => Err(Why::Error(why.clone())),
             Ok(Some(opened)) => {
-                let framed = self.callee_frame_of(&opened.params(), argued_ok, (from, to));
+                let site = self.head().site(made.call.term.at());
+                let framed = self.callee_frame_of(&site, &opened.params(), argued_ok, (from, to));
                 framed.and_then(|(mut head, bound)| {
                     head.types = types.to_vec();
                     self.framed(head, bound, |session| {
@@ -1105,7 +1111,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         argued_ok: &[Argued<'m, W>],
         args: &[Meaning<'m, W>],
         arg_types: &[TyId],
-        result: &Atom,
+        site: &Site,
         (from, to): (Moment, Moment),
         types: &[(fair_names::symbols::TypeParamId, TypeIs<'m, W>)],
         cursor: &mut CallStop<'m, W>,
@@ -1135,12 +1141,12 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 taken: None,
                 args: args.to_vec(),
                 types: arg_types.to_vec(),
-                result: result.clone(),
+                site: site.clone(),
             });
             let prev_recording = self.recording;
             self.recording = *recording;
             let precond = self
-                .build_call_rules(callee, made.rules, argued_ok, result, (from, to), types)
+                .build_call_rules((callee, site), made.rules, argued_ok, (from, to), types)
                 .and_then(|rules| self.extract_call_precondition(rules, 0, w));
             self.recording = prev_recording;
             *extracted = Some(precond);
@@ -1152,7 +1158,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 rules: made.rules,
                 argued: argued_ok.to_vec(),
                 arg_types: arg_types.to_vec(),
-                result: result.clone(),
+                site: site.clone(),
                 moments: (from, to),
                 types: types.to_vec(),
             });
@@ -1256,21 +1262,20 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             for rule in layer.footprint(named.callee).rules() {
                 let holds = self.reached_by(Reach::Opening(named.holds.clone()), w, |s, w| {
                     let contract = opened_rule(s.model, *rule)?;
+                    let site = &named.site;
                     let (mut head, mut bound) =
-                        s.callee_frame_of(&contract.params(), &argued, named.moments)?;
+                        s.callee_frame_of(site, &contract.params(), &argued, named.moments)?;
                     head.types.clone_from(&named.types);
-                    s.bind_result(contract, &named.result, &mut bound, named.at, w)?;
+                    s.bind_result(contract, site, &mut bound, w)?;
                     s.rule_in(contract, (head, bound), w)
                 });
                 let holds = holds.map(|holds| then(named.holds.clone(), &holds, w));
-                parts.push((GivenOf::Rule(*rule, Some(named.at)), holds));
+                parts.push((GivenOf::Rule(*rule, Some(named.site.at)), holds));
             }
             let (mut answered, mut unasked) = (Vec::new(), Vec::new());
-            let call = (named.callee, None, named.at);
             self.answered(
-                call,
+                (named.callee, None, &named.site),
                 &argued,
-                &named.result,
                 named.moments,
                 (&mut answered, &mut unasked),
                 w,
@@ -1291,14 +1296,14 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     /// true of a place it writes.
     fn answered(
         &mut self,
-        (callee, term, at): (Callee, Option<TermRef<'_>>, NodeRef),
+        (callee, term, site): (Callee, Option<TermRef<'_>>, &Site),
         argued: &[Argued<'m, W>],
-        result: &Atom,
         (from, to): (Moment, Moment),
         (parts, calls): (&mut Parts<'m, W>, &mut Vec<Called<'m, W>>),
         w: &mut W,
     ) {
         let layer: &'m Modelled = self.model;
+        let (at, result) = (site.at, site.result());
         let Some((op, definition)) = callee.stepped_on_value(layer.signed().sigs()) else {
             return;
         };
@@ -1314,7 +1319,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 self.call_frame((of, term), None, bound, |session| session.meant(root, w))
             });
             let holds = gives.and_then(|value| {
-                let answered = self.atom(result, root.ty(), at, w)?;
+                let answered = self.atom(&result, root.ty(), at, w)?;
                 self.equal(answered, value, at, w)
             });
             parts.push((GivenOf::Contract(ReadBy::Answer(answer), at), holds));
@@ -1330,15 +1335,17 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 }
                 if let Some(answer) = ans.answer {
                     let ty = answer.ty();
-                    let value = self.atom(result, ty, at, w)?;
+                    let value = self.atom(&result, ty, at, w)?;
                     bound.push((answer, LocalBound::Value(value)));
                 }
+                let head = self.head().over(Opens::Callee, (from, Some(to)));
+                let head = head.of_call(site.clone());
                 calls.push(Called {
                     rule,
+                    run: head.run.clone(),
                     bound: bound.clone(),
                     moments: (from, to),
                 });
-                let head = self.head().over(Opens::Callee, (from, Some(to)));
                 self.rule_in(contract, (head, bound), w)
             });
             parts.push((GivenOf::Rule(rule, Some(at)), holds));
@@ -1393,29 +1400,29 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         }
     }
 
-    /// Binds the `result` of the rule `contract` of a call to what the
-    /// call gives, `result`.
+    /// Binds the `result` of the rule `contract` of the call `site` to what
+    /// the call gives.
     pub(super) fn bind_result(
         &mut self,
         contract: Contract<'m>,
-        result: &Atom,
+        site: &Site,
         bound: &mut BoundLocals<'m, W>,
-        at: NodeRef,
         w: &mut W,
     ) -> Result<(), Why> {
         if let Some(local) = contract.result() {
             let ty = local.ty();
-            let value = self.atom(result, ty, at, w)?;
+            let value = self.atom(&site.result(), ty, site.at, w)?;
             bound.push((local, LocalBound::Value(value)));
         }
         Ok(())
     }
 
-    /// A frame of a callee's body read from `now` to `to`, with each of its
-    /// parameter `locals` bound to its argument: to the place it names where
-    /// it names one, else its value.
+    /// A frame of a body the call `site` reads, from `now` to `to`, with
+    /// each of its parameter `locals` bound to its argument: to the place it
+    /// names where it names one, else its value.
     pub(super) fn callee_frame_of(
         &self,
+        site: &Site,
         locals: &[LocalRef<'m>],
         argued: &[Argued<'m, W>],
         (now, to): (Moment, Moment),
@@ -1425,7 +1432,8 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             .zip(argued)
             .map(|(&local, one)| Ok((local, one.bound()?)));
         let bound = each.collect::<Result<BoundLocals<'m, W>, Why>>()?;
-        Ok((self.head().over(Opens::Callee, (now, Some(to))), bound))
+        let head = self.head().over(Opens::Callee, (now, Some(to)));
+        Ok((head.of_call(site.clone()), bound))
     }
 }
 

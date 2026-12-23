@@ -34,8 +34,8 @@ use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Token
 use super::parts::unread;
 use super::picks::{Picks, PicksOf};
 use super::session::{
-    BoundLocals, Interpreting, Keeps, LocalBound, Meaning, Meant, Opening, Opens, ReadAt, Repr,
-    Standing, Truthful,
+    BoundLocals, Framing, Interpreting, Keeps, LocalBound, Meaning, Meant, Opening, Opens, ReadAt,
+    Repr, Standing, Truthful,
 };
 use super::sorts::{FamilyOf, Shape};
 use super::theory::World;
@@ -118,6 +118,15 @@ impl<'m, W: World<'m>> MemberScope<'m, W> {
             keeps: handed.keeps,
             ..self
         }
+    }
+
+    /// The place of each of `members` among those the domain was handed,
+    /// the first where two are one: none where it was handed none of them.
+    fn places(&self, members: &[W::Value]) -> Option<Box<[usize]>> {
+        let place = |member| self.known.iter().position(|(known, _)| known == member);
+        (!members.is_empty())
+            .then(|| members.iter().map(place).collect())
+            .flatten()
     }
 
     /// The member `member` of type `ty`, as the meaning it was written
@@ -418,6 +427,53 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         }
     }
 
+    /// The frame the body of the `∀` or `∃` of `t` is read in for each tuple
+    /// of the members it lists, with what each binds: none where it lists
+    /// none, or is another binder.
+    ///
+    /// # Errors
+    /// A member has no meaning, or the goal's work runs out.
+    pub(super) fn listed_frames(
+        &mut self,
+        t: TermRef<'m>,
+        binder: &Binder<Viewed<'m>>,
+        w: &mut W,
+    ) -> Result<Option<Vec<Framing<'m, W>>>, Why> {
+        let (quant, vars, over, _) = binder_common(binder);
+        if !matches!(quant, Binding::Every | Binding::Some) {
+            return Ok(None);
+        }
+        let members = match self.members_of(over, w)? {
+            Members::Items(items, ..) => items,
+            members => match self.known_members(&members, w) {
+                Fold::Known((known, ty)) => {
+                    let ty = self.resolved(ty);
+                    known.into_iter().map(|one| Meant::known(one, ty)).collect()
+                }
+                Fold::Unfolded => return Ok(None),
+                Fold::Refused(why) => return Err(why),
+            },
+        };
+        let mut frames = Vec::new();
+        let mut tuples = Tuples::new(members.len(), vars.len(), Vec::new(), 0);
+        while let Some((tuple, _)) = tuples.next_tuple(|_, ()| Ok::<_, Why>(None))? {
+            if !self.work.take(1) {
+                return Err(Why::from(NoValue::Past(fair_value::Bound::Work, t.at())));
+            }
+            let bind = |(var, nth): (&LocalRef<'m>, &usize)| {
+                let member = members.get(*nth)?.clone();
+                let member = member.retyped(self.resolved(var.ty()));
+                Some((*var, LocalBound::Value(member)))
+            };
+            let Some(bound) = vars.iter().zip(&tuple).map(bind).collect() else {
+                return Ok(None);
+            };
+            let head = self.head().under(Opens::Member);
+            frames.push((head.of_members(tuple.into()), bound));
+        }
+        Ok(Some(frames))
+    }
+
     /// The type of the members of the set or list type `ty`.
     fn element_of(&mut self, ty: TyId) -> Result<TyId, Why> {
         let shape = self.shape(ty)?;
@@ -453,13 +509,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                     let Some(values) = all_known(items) else {
                         return Fold::Unfolded;
                     };
-                    let mut known: Vec<Value> = Vec::with_capacity(values.len());
-                    for value in values {
-                        if !known.contains(value) {
-                            known.push(value.clone());
-                        }
-                    }
-                    Fold::Known((known.into_iter().map(Interim::from).collect(), *ty))
+                    let known = values.into_iter().cloned().map(Interim::from);
+                    Fold::Known((known.collect(), *ty))
                 }
                 Members::Collection(of, _) => {
                     let Some(values) = of.known_members() else {
@@ -660,7 +711,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 Ok((*local, LocalBound::Value(scope.meant(member, *ty, w)?)))
             })
             .collect::<Result<_, Why>>()?;
-        Ok(self.within((scope.head.clone(), bound), scope.keeps, scope.at, w, with))
+        let head = match scope.places(members) {
+            Some(places) => scope.head.clone().of_members(places),
+            None => scope.head.clone(),
+        };
+        Ok(self.within((head, bound), scope.keeps, scope.at, w, with))
     }
 
     /// [`Self::in_member`] for one read of a binder's body, which a domain
@@ -1031,9 +1086,15 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         members: &Members<'m, W>,
         w: &mut W,
     ) -> Fold<Value> {
+        let layer = self.innermost();
+        let calls = (layer.made.len(), layer.named.len());
         match self.known_binder(t, binder, members, w) {
             Ok(Some(value)) => Fold::Known(value),
-            Ok(None) => Fold::Unfolded,
+            Ok(None) => {
+                // The domain reads each body again, and names its calls then.
+                self.innermost_mut().forget_calls(calls);
+                Fold::Unfolded
+            }
             Err(why) => Fold::Refused(why),
         }
     }
@@ -1068,7 +1129,20 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             }
             Binder::ByKeys { .. } => return Ok(None),
         };
+        // A `∀` or a `∃` reads each member written out, as the domain does,
+        // and any other binder reads the members of the set, each once.
+        let once = matches!(members, Members::Items(..))
+            && !matches!(quant, Binding::Every | Binding::Some);
         let known = match self.known_members(members, w) {
+            Fold::Known((written, _)) if once => {
+                let mut known = Vec::with_capacity(written.len());
+                for member in written {
+                    if !known.contains(&member) {
+                        known.push(member);
+                    }
+                }
+                Pool::Listed(known)
+            }
             Fold::Known((known, _)) => Pool::Listed(known),
             // The solver reads a long range by its ends, and evaluation has
             // only its ints to read.
@@ -1250,6 +1324,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             return Ok(None);
         };
         let head = self.head().under(Opens::Member);
+        let head = head.of_members(places.into());
         let said = self.framed(head, bound, |s| s.meant(conjunct, w));
         Ok(said.ok().and_then(|said| said.known_truth().ok().flatten()))
     }
@@ -1271,6 +1346,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         };
         let (filter, reads) = plan.reads(all_held);
         let head = self.head().under(Opens::Member);
+        let head = head.of_members(tuple.into());
         let said = self.framed(head, bound, |s| s.tuple_read((filter, &reads), w));
         (first, said)
     }
