@@ -662,3 +662,97 @@ enum Token = Word | Num
         );
     }
 }
+
+const STEPS: &str = "# fair
+enum kind = small | large
+section weights
+fn weight(k: kind) → int
+  | small → 1
+  | large → 2
+  rule never_zero must then result > 0
+fn doubled(k: kind) → int
+  | small → 2
+  | large → 2 × weight(large)
+fn load(k: kind) → int = doubled(k) + 1
+fn alone(n: int) → int = n
+  rule beside must then weight(small) > 0
+fn other(n: int) → int = n + 1
+";
+
+/// The nodes the change of `STEPS` that puts `new` for `old` reaches, each as its name without the folder.
+fn reached_by(old: &str, new: &str) -> Vec<String> {
+    let before = keyed_of(&[("steps/steps.fair", STEPS)]);
+    let ids = before.files().ids().expect("an ids table").clone();
+    assert!(STEPS.contains(old), "{old}");
+    let steps = DesignFile::fair(path("steps/steps.fair"));
+    let files = [
+        (steps, design_text(&STEPS.replace(old, new))),
+        (DesignFile::IDS, ids),
+    ];
+    let after = Design::load(before.std(), files.into_iter().collect());
+    let keyed = after.keyed_whole(Some(&before)).expect("it formats");
+    let after = keyed.unwrap_or(after);
+    let shown = after.reach(&before).nodes;
+    let named = |name: &str| {
+        shown.iter().any(|node| {
+            let node = node.to_string();
+            node.split(' ').nth(1) == Some(&format!("steps.{name}"))
+        })
+    };
+    [
+        "weight",
+        "weight.never_zero",
+        "doubled",
+        "load",
+        "alone",
+        "alone.beside",
+        "other",
+        "weights",
+    ]
+    .into_iter()
+    .filter(|name| named(name))
+    .map(str::to_owned)
+    .collect()
+}
+
+#[test]
+fn a_changed_case_reaches_its_function_and_each_function_that_rests_on_it() {
+    // `doubled` reads `weight` in a case, so `load` is reached through that case.
+    let callers = ["weight", "doubled", "load", "alone.beside"];
+    for (old, new) in [
+        ("| small → 1", "| small → 3"),
+        ("| small → 1\n  | large → 2", "| _ → 2"),
+        (
+            "| small → 1",
+            "| small when weight(large) > 9 → 4\n  | small → 1",
+        ),
+    ] {
+        let reached = reached_by(old, new);
+        for caller in callers {
+            assert!(
+                reached.iter().any(|name| name == caller),
+                "{caller}: {new}: {reached:?}"
+            );
+        }
+        // A rule that reads the function leaves the function it is under as it is.
+        for left in ["alone", "other", "weights"] {
+            assert!(
+                !reached.iter().any(|name| name == left),
+                "{left}: {new}: {reached:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_changed_rule_reaches_the_function_it_is_under_and_its_callers() {
+    let reached = reached_by("must then result > 0", "must then result > 1");
+    let expected = [
+        "weight",
+        "weight.never_zero",
+        "doubled",
+        "load",
+        "alone.beside",
+    ];
+    assert_eq!(reached, expected);
+}
