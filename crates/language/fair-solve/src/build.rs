@@ -13,6 +13,7 @@ use crate::computed::Computing;
 use crate::engine::{Asks, Engine, Question};
 use crate::linear::Linear;
 use crate::model::Model;
+use crate::narrow::ROUND_WORK;
 use crate::store::data::Data;
 use crate::store::handle::Term;
 use crate::store::head::{Combine, DecimalOp, Moving, SeqOp, SetOp};
@@ -1446,8 +1447,8 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
     }
 }
 
-/// The part of a check's work its own search of every given may spend: one
-/// in this many.
+/// The most of a check's work its own search of every given may spend: one
+/// part in this many, and no more than a round of few givens.
 const WHOLE_PART: u64 = 4;
 
 impl<'s> Question<'s> {
@@ -1480,7 +1481,7 @@ impl<'s> Question<'s> {
         });
         let end = self.remaining_budget() - most;
         let mut computes = Caller(computes);
-        let first = most.div_ceil(WHOLE_PART);
+        let first = most.div_ceil(WHOLE_PART).min(ROUND_WORK);
         let why = match self.check_budgeted(engine, &mut computes, Some(first)) {
             Ok(answer) => return answer,
             Err(why) => why,

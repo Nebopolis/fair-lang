@@ -20,7 +20,7 @@ use crate::store::term::Store;
 const MOST_TOLD: usize = 2;
 
 /// The most work one round spends while givens are left to tell.
-const ROUND_WORK: u64 = 1_000_000;
+pub(crate) const ROUND_WORK: u64 = 1_000_000;
 
 /// A given not told yet.
 struct Untold {
