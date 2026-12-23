@@ -905,6 +905,9 @@ pub struct Interpreting<'m, W: World<'m>, Over: Standing<'m> = OverDesign> {
     /// The laws the goal may rest on: none for an evaluation, which gives
     /// no law.
     pub(super) trusted: Option<Trusted>,
+    /// Whether it evaluates a goal, or a model of one, rather than hands a
+    /// domain what the goal reads.
+    pub(super) evaluates: bool,
     pub(super) env: Frames<'m, W>,
     /// The frames open beneath it in the sessions whose computation opened
     /// it: none for a goal's.
@@ -995,6 +998,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             within,
             model: within.model(),
             trusted: laws,
+            evaluates: false,
             env: Env::new(Opening::root(instance)),
             beneath: 0,
             outer: Layer::new(false),
@@ -1116,7 +1120,15 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         Over: Clone,
     {
         let root = self.env.root().instance.clone();
-        Interpreting::open_checked(self.within, root, None, self.over.clone())
+        Interpreting::open_checked(self.within, root, None, self.over.clone()).of_a_goal()
+    }
+
+    /// The session, as the evaluation of a goal or of a model of one.
+    pub(crate) fn of_a_goal(self) -> Self {
+        Interpreting {
+            evaluates: true,
+            ..self
+        }
     }
 
     /// How many frames are open, its own and those beneath it, which

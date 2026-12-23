@@ -91,7 +91,7 @@ impl<'m> Eval<'m> {
     #[must_use]
     pub fn over(within: &'m Interpreted) -> Eval<'m> {
         Eval {
-            session: Interpreting::evaluating(within),
+            session: Interpreting::evaluating(within).of_a_goal(),
             domain: Evaluator::new(DesignStated),
         }
     }

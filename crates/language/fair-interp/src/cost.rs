@@ -2173,7 +2173,12 @@ impl<'m> World<'m> for Gauge<'m> {
         })
     }
 
-    fn over_range(&mut self, low: Box<Gauged>, high: Box<Gauged>, (): &()) -> Box<Over> {
+    fn over_range(
+        &mut self,
+        (low, high): (Box<Gauged>, Box<Gauged>),
+        _: Option<usize>,
+        (): &(),
+    ) -> Box<Over> {
         let range = self.range(low, high, &());
         self.over_collection(range, &())
     }

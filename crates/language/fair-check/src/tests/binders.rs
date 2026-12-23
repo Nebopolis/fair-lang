@@ -70,11 +70,75 @@ fn a_false_body_settles_every_member_where_another_does_not_compute() {
 
 #[test]
 fn a_false_body_settles_every_member_whatever_the_order_of_its_members() {
-    // The binder over `0..100` is past the ints a binder reads member by member.
+    // The solver reads the binder over `0..100` by its ends, and not member by member.
     let text = "const ahead: list[int] = [3, 9]\nconst behind: list[int] = [9, 3]\n\
         rule r_ahead must then ∀ x ∈ ahead · x > 5 ∧ (∀ i ∈ 0..100 · i ≥ 0)\n\
         rule r_behind must then ∀ x ∈ behind · x > 5 ∧ (∀ i ∈ 0..100 · i ≥ 0)\n";
     assert_eq!(found(text), breaking(&["r_ahead", "r_behind"]));
+}
+
+#[test]
+fn a_range_of_any_length_decides_as_its_ints_do() {
+    // Each binder over `1 .. n`, with what it gives where `h` is 0.
+    let rows: [(&str, fn(i64) -> i64); 6] = [
+        ("count x ∈ 1 .. LAST · x > h + 5", |n| n - 5),
+        ("count x, y ∈ 1 .. LAST · x + y > h", |n| n * n),
+        ("sum x ∈ 1 .. LAST · x", |n| n * (n + 1) / 2),
+        ("max x ∈ 1 .. LAST · x + h", |n| n),
+        ("min x ∈ 1 .. LAST · x + h", |_| 1),
+        ("length(each x ∈ 1 .. LAST where x > h · x)", |n| n),
+    ];
+    for last in [64, 65, 100] {
+        let mut text = vec![format!(
+            "const zero: int = 0\n\
+            fn large(h: int) → bool = ∀ x ∈ 1 .. {last} · x > h\n  \
+            rule r_all must when h = 0 then result\n  rule r_most must when h = 1 then result\n\
+            fn found(h: int) → bool = ∃ x ∈ 1 .. {last} · x > h\n  \
+            rule r_some must when h = 63 then result\n  \
+            rule r_past must when h = 200 then result\n\
+            rule r_large must then ∀ x ∈ 1 .. {last} · x > zero + 5\n\
+            rule r_pairs must then ∀ x, y ∈ 1 .. {last} · x + y > zero + 1\n"
+        )];
+        let mut broken = vec![
+            "r_most".to_owned(),
+            "r_past".to_owned(),
+            "r_large".to_owned(),
+        ];
+        for (nth, (binder, gives)) in rows.iter().enumerate() {
+            let (binder, gives) = (binder.replace("LAST", &last.to_string()), gives(last));
+            let more = gives + 1;
+            text.push(format!(
+                "fn f{nth}(h: int) → int = {binder}\n  \
+                rule r_more_{nth} must when h = 0 then result = {more}\n\
+                rule r_computed_{nth} must then f{nth}(zero) = {gives}\n"
+            ));
+            broken.push(format!("r_more_{nth}"));
+        }
+        let mut said: Vec<String> = Vec::new();
+        for (code, node) in found(&text.concat()) {
+            assert_eq!(code, StepsCode::Breaks.declared(), "{last}: {node}");
+            said.push(node);
+        }
+        broken.sort();
+        said.sort();
+        assert_eq!(said, broken, "{last}");
+    }
+}
+
+#[test]
+fn a_range_past_a_goals_work_breaks_on_an_early_int_and_never_faults() {
+    let text = "rule r_first must then ∀ x ∈ 1 .. 1000000000 · x > 5\n\
+        rule r_last must then ∀ x ∈ 1 .. 1000000000 · x < 1000000000\n\
+        fn past(h: int) → int = min x ∈ 1 .. 100 where x > h · x\n  \
+        rule r_none must when h = 200 then result = 1\n";
+    let mut expected = breaking(&["r_first"]);
+    let undecided = StepsCode::Undecided.declared();
+    expected.extend(["r_none", "r_last"].map(|rule| (undecided, rule.to_owned())));
+    let mut said = found(text);
+    let order = |(_, node): &(_, String)| node.clone();
+    said.sort_by_key(order);
+    expected.sort_by_key(order);
+    assert_eq!(said, expected);
 }
 
 #[test]

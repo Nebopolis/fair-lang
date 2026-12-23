@@ -365,11 +365,12 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
         unlisted: Unmeant<'m>,
         holds: ValueHolds<'_, Self, Self::Truth, Self::Value>,
     ) -> Self::Ranges;
-    /// The numbers from `low` to `high`, of the number sort `sort`.
+    /// The numbers from the first of `ends` to the second, of the number
+    /// sort `sort`, `count` of them where both ends are known ints.
     fn over_range(
         &mut self,
-        low: Self::Value,
-        high: Self::Value,
+        ends: (Self::Value, Self::Value),
+        count: Option<usize>,
         sort: &Self::Sort,
     ) -> Self::Ranges;
 

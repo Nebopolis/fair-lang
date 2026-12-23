@@ -36,8 +36,9 @@ pub(super) struct Tuples<C> {
     width: usize,
     /// Each narrow, with the place of the variable it narrows.
     narrows: Vec<(usize, Narrow<C>)>,
-    /// The members each open place may take, with the next to take.
-    open: Vec<(Vec<usize>, usize)>,
+    /// The members each open place may take, every one where it is none,
+    /// with the next to take.
+    open: Vec<(Option<Vec<usize>>, usize)>,
     tuple: Vec<usize>,
     /// Whether each conjunct read of the member at each place of `tuple` held.
     held: Vec<bool>,
@@ -89,7 +90,11 @@ impl<C: Copy> Tuples<C> {
             let Some((members, next)) = self.open.last_mut() else {
                 return Ok(None);
             };
-            let Some(member) = members.get(*next).copied() else {
+            let member = match members {
+                Some(members) => members.get(*next).copied(),
+                None => (*next < self.pool).then_some(*next),
+            };
+            let Some(member) = member else {
                 self.open.pop();
                 continue;
             };
@@ -138,8 +143,8 @@ impl<C: Copy> Tuples<C> {
     }
 
     /// The members the place `place` takes, given the members of the
-    /// places before it.
-    fn takes(&mut self, place: usize) -> Vec<usize> {
+    /// places before it: none where no narrow leaves one out.
+    fn takes(&mut self, place: usize) -> Option<Vec<usize>> {
         let mut taken: Option<Vec<usize>> = None;
         for (at, narrow) in &self.narrows {
             let Narrow::Picked { picks, by } = narrow else {
@@ -167,7 +172,7 @@ impl<C: Copy> Tuples<C> {
                     .collect(),
             });
         }
-        taken.unwrap_or_else(|| (0..self.pool).collect())
+        taken
     }
 }
 
