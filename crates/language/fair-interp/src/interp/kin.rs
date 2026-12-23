@@ -9,6 +9,7 @@ use fair_syntax::NodeRef;
 use fair_terms::Logic;
 use fair_types::kind::{Base, RefValue, TyForm, TyId, kinds};
 use fair_types::num::Shared;
+use fair_types::provide::Provisions;
 use fair_value::{CheckerFault, Interim, NoValue, Value};
 
 use super::forms::known_of;
@@ -22,6 +23,8 @@ use super::theory::World;
 enum Kin {
     /// Each one is, as it is.
     Each,
+    /// Each one is, a provider's read as a value of the interface through these.
+    Provides(Box<Provisions>),
     /// None is.
     Never,
     /// Those with no fraction are.
@@ -65,7 +68,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             Some(Err(why)) => Err(Why::Error(why.clone())),
             None => Err(Why::Fault(CheckerFault::FiniteDomain)),
         };
-        // A value of a reference or of an interface says too little of itself to be tested.
+        // A value of a reference or of an interface does not say what it names or what provides it.
         let by_type = || match signed.reads_each(own, ty) {
             Some(true) => Kin::Each,
             Some(false) => Kin::Never,
@@ -87,6 +90,14 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             (_, TyForm::Optional(kinds::Optional(of))) => Kin::OfHeld(*of),
             (TyForm::Sum(kinds::Sum(arms)), _) => Kin::AtArm(arms.to_vec()),
             (_, TyForm::Sum(kinds::Sum(arms))) => Kin::OfArm(arms.to_vec()),
+            (TyForm::Ref(_), TyForm::Ref(_)) | (TyForm::Met(_), TyForm::Met(_)) => by_type(),
+            (_, TyForm::Met(_)) => {
+                (signed.provided(own, ty)).map_or(Kin::Never, |by| Kin::Provides(Box::new(by)))
+            }
+            (TyForm::Met(_), _) => match signed.provided(ty, own) {
+                Some(_) => Kin::Unsaid,
+                None => Kin::Never,
+            },
             (TyForm::Base(_), TyForm::Base(_)) => match types.ty(own).shares_values(ty) {
                 Shared::Always => Kin::Each,
                 Shared::Whole => Kin::Whole,
@@ -101,6 +112,13 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                     (Some(had), Some(asked)) if had.iter().all(|one| asked.contains(one)) => None,
                     (_, Some(asked)) => Some(asked.to_vec()),
                 })
+            }
+            // A variant's own type gives its enum no type arguments.
+            (TyForm::Enum(of), TyForm::Arm(kinds::ArmOf(variant)))
+            | (TyForm::Arm(kinds::ArmOf(variant)), TyForm::Enum(of))
+                if symbols.enum_of(*variant) == Some(of.of) && !of.args.is_empty() =>
+            {
+                Kin::Unsaid
             }
             (TyForm::Enum(had), TyForm::Arm(kinds::ArmOf(variant)))
                 if symbols.enum_of(*variant) == Some(had.of) =>
@@ -123,7 +141,6 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             {
                 Kin::Parts(None)
             }
-            (TyForm::Ref(_), TyForm::Ref(_)) | (TyForm::Met(_), TyForm::Met(_)) => by_type(),
             // A template is text, char for char, and no text says what holes it has.
             (TyForm::Ref(had), TyForm::Base(kinds::BaseOf(Base::Chars(_))))
                 if had.value() == RefValue::Text =>
@@ -151,7 +168,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             return Ok((said.among.is_empty() && said.refines.is_empty()).then_some(true));
         }
         let holds = match self.kin(had, asked)? {
-            Kin::Each | Kin::None => Some(true),
+            Kin::Each | Kin::Provides(_) | Kin::None => Some(true),
             Kin::Never => Some(false),
             Kin::Whole | Kin::Unsaid | Kin::Absent | Kin::Parts(_) | Kin::Taken => None,
             Kin::Held(held) => self.settled(held, asked)?.filter(|all| !all),
@@ -221,7 +238,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         }
         let known = |holds| Ok(known_of(Value::Truth(holds), truth_ty));
         match self.kin(own, ty)? {
-            Kin::Each | Kin::None => known(true),
+            Kin::Each | Kin::Provides(_) | Kin::None => known(true),
             Kin::Never => known(false),
             Kin::Whole => self.is_whole(value, w),
             Kin::Unsaid => Err(Why::from(NoValue::Unread(ty))),
@@ -565,6 +582,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let value = value.retyped(had);
         let read = match self.kin(had, asked)? {
             Kin::Each => self.fitted_to(value, asked, w)?,
+            Kin::Provides(by) => self.read_provided(value, &by, (had, asked), w)?,
             Kin::Never => return Err(Why::Fault(CheckerFault::UnexpectedForm)),
             Kin::Unsaid => return Err(Why::from(NoValue::Unread(asked))),
             Kin::Whole => self.folded(

@@ -16,6 +16,8 @@ type secret
 enum hue = red | green | blue
   subset warm = red | blue
 record pot { n: int }
+  provides Sized
+    op Size = n
 record lid { ...pot, m: int }
 record pair[T] { a: T, b: int }
 record dyed { hue: hue.warm, all: list[hue.warm] }
@@ -126,6 +128,11 @@ const ROWS: &[(&str, &str, Are, &str)] = &[
     ("lid", "pot", Are::All, "true"),
     ("pot", "lid", Are::None, "false"),
     ("pot ∪ int", "lid", Are::None, "false"),
+    // A provider's value is one of its interface, and no other value is.
+    ("pot", "Sized", Are::All, "true"),
+    ("pot ∪ int", "Sized", Are::Some, "x ∈ pot"),
+    ("pair[pot]", "pair[Sized]", Are::All, "true"),
+    ("secret ∪ int", "Sized", Are::None, "false"),
 ];
 
 /// The two ways to ask whether `x` is of a type.
@@ -139,10 +146,6 @@ fn a_test_for_a_type_holds_of_the_values_whose_every_part_is_of_it() {
     let mut wrong = Vec::new();
     for (own, asked, are, same) in ROWS {
         for (way, holds) in WAYS {
-            // A case no value reaches, or that leaves none for the next, is an error of its own.
-            if way == "case" && *are != Are::Some {
-                continue;
-            }
             let holds = holds.replace("TYPE", asked);
             let text = format!(
                 "{TYPES}fn f(x: {own}) → bool = {holds}\n  \
@@ -155,7 +158,11 @@ fn a_test_for_a_type_holds_of_the_values_whose_every_part_is_of_it() {
                 Are::All => &["r_none"],
                 Are::None => &["r_all"],
             };
-            let found = found(&text);
+            let mut found = found(&text);
+            // A case no value reaches, or that leaves none for the next, is a finding of the function's own.
+            if *are != Are::Some {
+                found.retain(|(_, node)| node.starts_with("r_"));
+            }
             if found != breaking(broken) {
                 wrong.push(format!("a {way} of {own} for {asked}: {found:?}"));
             }
@@ -216,6 +223,12 @@ fn a_case_that_names_the_narrowed_value_binds_it_as_the_type_it_is_of() {
             "@n ∈ int → n + 1",
             "x = 2 ⇒ result = 3",
             "x = 2 ⇒ result = 0",
+        ),
+        (
+            "list[ratio]",
+            "@ns ∈ list[int] → length(ns) + 1",
+            "(x = [0.5] ⇒ result = 0) ∧ (x = [1, 2] ⇒ result = 3)",
+            "x = [1, 0.5] ⇒ result = 3",
         ),
         (
             "list[int?]",
@@ -329,6 +342,11 @@ fn a_test_no_type_decides_is_left_undecided() {
         "fn f(x: NAME) → bool = x ∈ NAME[pot]\n  \
             rule r_apart must then result\n",
         "fn f(x: NAME) → bool = x ∈ KIND[`record`]\n  \
+            rule r_apart must then ¬result\n",
+        // What provides the value is told by no test.
+        "fn f(x: pair[Sized]) → bool = x ∈ pair[pot]\n  \
+            rule r_apart must then result\n",
+        "fn f(x: pair[Sized]) → bool = x ∈ pair[pot]\n  \
             rule r_apart must then ¬result\n",
     ];
     let undecided = StepsCode::Undecided.declared();

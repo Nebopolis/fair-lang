@@ -821,7 +821,7 @@ impl SignedFiles {
     /// The provisions a value of `provider` is read through as a value of
     /// `interface`, where it provides it: what the fit records.
     #[must_use]
-    pub(crate) fn provided(&self, provider: TyId, interface: TyId) -> Option<Provisions> {
+    pub fn provided(&self, provider: TyId, interface: TyId) -> Option<Provisions> {
         let relation = fit::Relation::new(self.types(), self.records());
         match relation.fit(provider, interface) {
             fit::Fit::Fits(how) => how.provides().cloned(),
