@@ -21,11 +21,17 @@ use fair_sema::std_items::GivenFn;
 pub(super) use fair_terms::LawHead as Head;
 use fair_terms::{Callee, ReadBy, TermRef};
 use fair_types::kind::TyId;
+use fair_value::EvalValue;
 
+use crate::moment::Moment;
+
+use super::calls::{by_theory, called_bounds};
+use super::forms::undecided_limits;
 use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Why};
-use super::machine::opened_body;
+use super::machine::{opened_body, opened_rule};
 use super::session::{
-    BoundLocals, Interpreting, Keeps, LocalBound, Meant, Opens, Standing, Trusted, TypeIs,
+    BoundLocals, Interpreting, Keeps, LocalBound, Meaning, Meant, Opening, Opens, Standing,
+    Trusted, Truthful, TypeIs,
 };
 use super::sorts::SortsBy;
 use super::theory::{Theory, World};
@@ -167,29 +173,36 @@ pub(super) struct Injection {
     pub(super) to: TyId,
 }
 
+/// The moment a frame's reads read, and the one its primed reads read.
+pub(super) type Moments = (Moment, Option<Moment>);
+
 /// What the law that a call is a body is of, or a law std or the design
 /// states by its function.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum Defined {
     /// A law std or the design states.
     Stated(FnId),
-    /// A call of the function or the definition, read by its body.
-    Call(Callable),
+    /// A call of the function or the definition, read by its body, at these
+    /// moments of the step where its value rests on a place.
+    Call(Callable, Option<Moments>),
     /// A call of the definition's op on a value of the injection.
     Through(AnswerId, Injection),
     /// A rule the design states of an op with no body.
     Rule(RuleId),
+    /// What the function or the definition, which no body gives, promises of
+    /// every call of it.
+    Promised(Callable),
 }
 
 impl Defined {
     /// The function or the definition whose body the law reads, none for
-    /// a rule's.
+    /// a rule's or a promise's.
     pub(super) const fn callable(self) -> Option<Callable> {
         match self {
             Defined::Stated(of) => Some(Callable::Fn(of)),
-            Defined::Call(of) => Some(of),
+            Defined::Call(of, _) => Some(of),
             Defined::Through(answer, _) => Some(Callable::Answer(answer)),
-            Defined::Rule(_) => None,
+            Defined::Rule(_) | Defined::Promised(_) => None,
         }
     }
 
@@ -197,7 +210,7 @@ impl Defined {
     pub(super) fn symbol(self) -> Sym {
         match self {
             Defined::Stated(of) => of.symbol(),
-            Defined::Call(of) => of.symbol(),
+            Defined::Call(of, _) | Defined::Promised(of) => of.symbol(),
             Defined::Through(answer, _) => answer.symbol(),
             Defined::Rule(rule) => rule.symbol(),
         }
@@ -206,8 +219,8 @@ impl Defined {
     /// Whether it is the law of a body, which a call reads.
     pub(super) const fn is_body(self) -> bool {
         match self {
-            Defined::Stated(_) | Defined::Rule(_) => false,
-            Defined::Call(_) | Defined::Through(..) => true,
+            Defined::Stated(_) | Defined::Rule(_) | Defined::Promised(_) => false,
+            Defined::Call(..) | Defined::Through(..) => true,
         }
     }
 }
@@ -415,7 +428,7 @@ impl<'m, W: super::theory::World<'m>, Over: Standing<'m>>
                 if trusted.gives_stated(law.rule)
                     && !self.memo.laws.contains(&Defined::Rule(law.rule))
                     && self.applies(law)
-                    && self.meets_one(law)
+                    && (w.reads_by_law() || self.meets_one(law))
                 {
                     any |= self.stated_given(law, w);
                 }
@@ -460,15 +473,238 @@ impl<'m, W: super::theory::World<'m>, Over: Standing<'m>>
 /// terms it matched.
 type LawRead<'m, W> = (<W as Theory<'m>>::Truth, Vec<Vec<<W as Theory<'m>>::Value>>);
 
+/// What a call of a function or a definition takes and gives, in order, as
+/// its own line states the types.
+struct PromisedCall {
+    of: Callable,
+    takes: Vec<TyId>,
+    gives: TyId,
+}
+
 impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// Gives the law of each recursive function a term read, and of each
     /// such function a law read asks for in turn.
     fn laws_defined(&mut self, w: &mut W) {
         let mut next = 0;
-        while let Some(of) = self.memo.defines.get(next).copied() {
+        while let Some(defined) = self.memo.defines.get(next).copied() {
             next += 1;
-            self.law_given(of, None, true, w);
+            match defined {
+                Defined::Promised(of) => self.promise_given(of, w),
+                Defined::Stated(_)
+                | Defined::Call(..)
+                | Defined::Through(..)
+                | Defined::Rule(_) => self.law_given(defined, None, true, w),
+            }
         }
+    }
+
+    /// Asks that the goal be given the law `defined`, once.
+    pub(super) fn ask_law(&mut self, defined: Defined) {
+        if !self.memo.defines.contains(&defined) {
+            self.memo.defines.push(defined);
+        }
+    }
+
+    /// The frame the law `defined`, of `of`, is read in, at the moments it is
+    /// of: each of its type parameters is an opaque sort unlike every other,
+    /// which it gives too.
+    fn law_frame(
+        &mut self,
+        defined: Defined,
+        of: Callable,
+        w: &mut W,
+    ) -> (Opening<'m, W>, Vec<W::Sort>) {
+        let mut head = match defined {
+            Defined::Call(_, Some(moments)) => self.head().over(Opens::Law, moments),
+            Defined::Call(_, None)
+            | Defined::Stated(_)
+            | Defined::Through(..)
+            | Defined::Rule(_)
+            | Defined::Promised(_) => self.head().under(Opens::Law),
+        };
+        head.sorts_by = Some(SortsBy::Law(self.law_number()));
+        let mut params = Vec::new();
+        let symbols = self.model.signed().names().symbols();
+        for (nth, param) in (symbols.type_params_of(of.into()).iter()).enumerate() {
+            let sort = self.opaque_sort(OpaqueOf::LawParam(defined, nth), w);
+            params.push(sort.clone());
+            head.types.push((*param, TypeIs::Sort(sort)));
+        }
+        (head, params)
+    }
+
+    /// Gives the domain what `of`, which no body gives, promises of every
+    /// call of it, once, at every sort of its type parameters: where each
+    /// argument is a value of its parameter's type, what the call gives is a
+    /// value of its own, and keeps each rule a call of `of` is given.
+    fn promise_given(&mut self, of: Callable, w: &mut W) {
+        let defined = Defined::Promised(of);
+        if !self.memo.laws.insert(defined) {
+            return;
+        }
+        let model = self.model;
+        let given = Given::new(GivenOf::Law(defined), None, model);
+        let (Some(call), Some(at)) = (
+            self.promised_call(of),
+            model.signed().names().symbols().node(of.symbol()),
+        ) else {
+            // A line that did not read is an error of its own.
+            return;
+        };
+        let (mut head, params) = self.law_frame(defined, of, w);
+        head.gives = Some(ReadBy::from(of));
+        let func = self.framed(head.clone(), Vec::new(), |s| {
+            let by = s.calling_of(ReadBy::from(of));
+            s.func(by, &call.takes, call.gives, w)
+        });
+        if let Ok(func) = func {
+            w.declared(&params, &func);
+        }
+        let mut said = |w: &mut W, _: &[W::Value]| -> LawRead<'m, W> {
+            let frame = (head.clone(), Vec::new());
+            let holds = self.within(frame, Keeps::Reads, at, w, |s, w| {
+                s.promised_at(&call, Vec::new(), at, w)
+            });
+            (self.truth_or_failed(holds, w), Vec::new())
+        };
+        w.law(&params, &[], &mut said, true, given);
+    }
+
+    /// What a call of `of` takes and gives, none where its line did not read.
+    fn promised_call(&self, of: Callable) -> Option<PromisedCall> {
+        let signed = self.model.signed();
+        let sigs = signed.sigs();
+        let sig = Callee::from(of).sig(sigs).ok()?;
+        let mut takes = Vec::new();
+        if let Callable::Answer(answer) = of {
+            let provision = signed.names().symbols().owner(answer);
+            takes.push(sigs.of(provision).ok()?.provider);
+        }
+        takes.extend(sig.takes(sigs));
+        // A function with no result says whether something holds.
+        let gives = sig.gives().or_else(|| signed.types().truth_ty())?;
+        Some(PromisedCall { of, takes, gives })
+    }
+
+    /// What `call` gives at `values`, as the domain's application of it.
+    fn applied_at(
+        &mut self,
+        call: &PromisedCall,
+        values: &[W::Value],
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let by = self.calling_of(ReadBy::from(call.of));
+        let func = self.func(by, &call.takes, call.gives, w)?;
+        let applied = w.apply(&func, CallAt::new(Calling::new(by, self.model), at), values);
+        Meant::answer(applied, call.gives, w)
+    }
+
+    /// That a call of `of` gives `gives` at `args`, all known values, stated
+    /// to a domain that knows a call by its law. Each type parameter of `of`
+    /// is the ints.
+    pub fn call_gives(
+        &mut self,
+        of: Callable,
+        args: &[EvalValue],
+        gives: &EvalValue,
+        w: &mut W,
+    ) -> W::Truth {
+        let int = w.int_sort();
+        let mut head = self.head().under(Opens::Callee);
+        head.sorts_by = Some(SortsBy::Law(self.law_number()));
+        let symbols = self.model.signed().names().symbols();
+        head.types = (symbols.type_params_of(of.into()).into_iter())
+            .map(|param| (param, TypeIs::Sort(int.clone())))
+            .collect();
+        self.framed(head, Vec::new(), |s| {
+            let holds = s.call_given(of, args, gives, w);
+            s.truth_or_failed(holds, w)
+        })
+    }
+
+    fn call_given(
+        &mut self,
+        of: Callable,
+        args: &[EvalValue],
+        gives: &EvalValue,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let model = self.model;
+        let unread = || Why::Fault(fair_value::CheckerFault::MalformedTerm);
+        let call = self.promised_call(of).ok_or_else(unread)?;
+        let node = model.signed().names().symbols().node(of.symbol());
+        let at = node.ok_or_else(unread)?;
+        if model.bodies().sound(of).is_some() {
+            self.ask_law(Defined::Call(of, None));
+        }
+        let mut values = Vec::with_capacity(args.len());
+        for (arg, ty) in args.iter().zip(&call.takes) {
+            values.push(self.write(arg, *ty, w)?);
+        }
+        let sort = self.sort_of(call.gives, w)?;
+        let computed = (ReadBy::from(of).fn_id())
+            .and_then(|of| model.vocab().fn_op(of))
+            .and_then(|op| by_theory(op, &values, &sort, w));
+        let applied = match computed {
+            Some(value) => Meant::answer(value, call.gives, w)?,
+            None => self.applied_at(&call, &values, at, w)?,
+        };
+        let gives = self.write(gives, call.gives, w)?;
+        let gives = Meant::answer(gives, call.gives, w)?;
+        self.equal(applied, gives, at, w)
+    }
+
+    /// What `call` promises at `args` and any further arguments of the types
+    /// it takes.
+    fn promised_at(
+        &mut self,
+        call: &PromisedCall,
+        args: Vec<Meant<'m, W>>,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Result<W::Truth, Why> {
+        if let Some(ty) = call.takes.get(args.len()).copied() {
+            let over = self.over_values(ty, at, w)?;
+            let scope = self.plain_scope(at);
+            let mut holds = |w: &mut W, member: &[W::Value]| -> W::Truth {
+                self.in_member_truth(&scope, &[], w, |s, w| {
+                    let mut args = args.clone();
+                    for one in member {
+                        args.push(Meant::answer(one.clone(), ty, w)?);
+                    }
+                    s.promised_at(call, args, at, w)
+                })
+            };
+            return Ok(w.every(over, 1, &mut holds));
+        }
+        let model = self.model;
+        let of = ReadBy::from(call.of);
+        let mut values = Vec::with_capacity(args.len());
+        for arg in &args {
+            values.push(self.value(arg.clone(), w)?);
+        }
+        let applied = self.applied_at(call, &values, at, w)?;
+        let typed = self.of_type(&applied, call.gives, at, w)?;
+        let mut all = vec![typed.into_truth(w)?];
+        for (rule, _) in model.promised(of) {
+            let contract = opened_rule(model, rule)?;
+            let bound = called_bounds(contract, args.iter().cloned(), &applied);
+            all.push(self.callee(bound, |s| s.implied(contract, w))?);
+        }
+        if let Ok(Some(body)) = model.bodies().open(call.of)
+            && let Some(limits) = undecided_limits(body.root())
+        {
+            let bound = (body.params().into_iter().zip(args))
+                .map(|(local, arg)| (local, LocalBound::Value(arg)))
+                .collect();
+            let (at, limits) = (body.root().at(), (limits.domain, limits.holds));
+            let value = (applied, call.gives);
+            for one in self.callee(bound, |s| s.bounded(at, value, limits, w)) {
+                all.push(one?);
+            }
+        }
+        Ok(super::truths::all(all, w))
     }
 
     /// The place the next law opened has among the laws, which its type
@@ -506,22 +742,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let root = callable.root();
         let (at, root_ty) = (root.at(), root.ty());
         let tys: Vec<TyId> = locals.iter().map(|local| local.ty()).collect();
-        let mut head = self.head().under(Opens::Law);
-        head.sorts_by = Some(SortsBy::Law(self.law_number()));
-        let mut params = Vec::new();
-        for (nth, param) in model
-            .signed()
-            .names()
-            .symbols()
-            .under::<TypeParamId>(of)
-            .iter()
-            .enumerate()
-        {
-            // Each type parameter is a sort unlike every other.
-            let sort = self.opaque_sort(OpaqueOf::LawParam(defined, nth), w);
-            params.push(sort.clone());
-            head.types.push((*param, TypeIs::Sort(sort)));
-        }
+        let (head, params) = self.law_frame(defined, of, w);
         let sorted = self.framed(head.clone(), Vec::new(), |s| {
             let mut sorts = Vec::with_capacity(tys.len());
             for ty in &tys {
@@ -653,8 +874,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                         let triggers: Vec<Vec<W::Value>> = (law.covers().iter())
                             .filter_map(|cover| cover.iter().map(met).collect::<Option<Vec<_>>>())
                             .collect();
-                        // A law of variables no call of it binds is never read.
-                        if triggers.is_empty() && !vars.is_empty() {
+                        // A domain that matches calls never reads a law of variables no call of it binds.
+                        if triggers.is_empty() && !vars.is_empty() && !w.reads_by_law() {
                             return Err(Why::Unused(law.rule));
                         }
                         Ok((holds, triggers))
@@ -689,8 +910,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         w: &mut W,
     ) -> Result<LawRead<'m, W>, Why> {
         let (holds, applied) = match defined {
-            Defined::Stated(_) | Defined::Rule(_) => (self.truth_term(root, w)?, None),
-            Defined::Call(_) | Defined::Through(..) => {
+            Defined::Stated(_) | Defined::Rule(_) | Defined::Promised(_) => {
+                (self.truth_term(root, w)?, None)
+            }
+            Defined::Call(..) | Defined::Through(..) => {
                 let value = self.meant(root, w)?;
                 let ty = value.ty;
                 let applied = self.law_applied(defined, (tys, root_ty), vars, root.at(), w)?;
@@ -734,10 +957,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         w: &mut W,
     ) -> Result<W::Value, Why> {
         match defined {
-            Defined::Stated(_) | Defined::Rule(_) => {
+            Defined::Stated(_) | Defined::Rule(_) | Defined::Promised(_) => {
                 Err(Why::Fault(fair_value::CheckerFault::MalformedTerm))
             }
-            Defined::Call(of) => {
+            Defined::Call(of, _) => {
                 let by = self.calling_of(ReadBy::from(of));
                 let func = self.func(by, tys, root_ty, w)?;
                 let call = CallAt::new(Calling::new(by, self.model), at);

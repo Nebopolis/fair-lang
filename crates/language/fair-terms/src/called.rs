@@ -503,6 +503,18 @@ impl ReadBy {
         }
     }
 
+    /// The function, inherent op or definition, none for an op called on a
+    /// value of its interface.
+    #[must_use]
+    pub const fn callable(self) -> Option<Callable> {
+        match self {
+            ReadBy::Fn(of) => Some(Callable::Fn(of)),
+            ReadBy::Method(of) => Some(Callable::Method(of)),
+            ReadBy::Answer(of) => Some(Callable::Answer(of)),
+            ReadBy::Op(_) => None,
+        }
+    }
+
     /// The symbol of the function, inherent op, definition or op.
     #[must_use]
     pub fn symbol(self) -> Sym {

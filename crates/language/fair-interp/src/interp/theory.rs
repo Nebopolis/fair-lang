@@ -328,6 +328,24 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
     fn reads_each_call(&self, _of: Callable) -> bool {
         false
     }
+    /// Whether the domain knows what every call shares by a law and not at
+    /// each call: a call of a function that reads no place is its
+    /// application, the domain is given each such function's body, or what it
+    /// promises where it has none, once for every argument, and that a value
+    /// is of its type is one fact.
+    fn reads_by_law(&self) -> bool {
+        false
+    }
+    /// That `value`, of `sort`, meets what a type asks of a value of it,
+    /// which `holds` says of any one.
+    fn typed(
+        &mut self,
+        _sort: &Self::Sort,
+        value: Self::Value,
+        holds: ValueHolds<'_, Self, Self::Truth, Self::Value>,
+    ) -> Self::Truth {
+        holds(self, &value)
+    }
     /// Whether `of` is a verified pure callable whose body obligations all hold,
     /// allowing callers to assume its return-type refinements guarded by
     /// argument refinements without unfolding its body.
@@ -346,14 +364,22 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
         body: CallBody<'_, Self, Self::Value>,
         contract: ValueHolds<'_, Self, Self::Truth, Self::Value>,
     ) -> Self::Value;
-    /// Whether the step makes the call `call` at `args`, or at any where
-    /// none are given: a model's answer over every call the step makes, or
-    /// a truth of its own, which the interpreter ties to the calls it
-    /// records.
-    fn made(&mut self, call: CallAt<'m>, args: Vec<Self::Value>) -> Self::Truth;
-    /// What the call `call` the step makes gave at `args`, of `sort`,
-    /// where the interpreter plans no step.
-    fn gave(&mut self, call: CallAt<'m>, args: Vec<Self::Value>, sort: &Self::Sort) -> Self::Value;
+    /// That no body gives the function `f`, which is one at every sort of
+    /// `params`.
+    fn declared(&mut self, _params: &[Self::Sort], _f: &Self::Func) {}
+    /// Whether the step makes the call `call` at `args`, each with its sort,
+    /// or at any where none are given: a model's answer over every call the
+    /// step makes, or a truth of its own, which the interpreter ties to the
+    /// calls it records.
+    fn made(&mut self, call: CallAt<'m>, args: Vec<(Self::Value, Self::Sort)>) -> Self::Truth;
+    /// What the call `call` the step makes gave at `args`, each with its
+    /// sort, of `sort`, where the interpreter plans no step.
+    fn gave(
+        &mut self,
+        call: CallAt<'m>,
+        args: Vec<(Self::Value, Self::Sort)>,
+        sort: &Self::Sort,
+    ) -> Self::Value;
 
     /// The members `items`, of the member sort `sort`.
     fn over_items(&mut self, items: Vec<Self::Value>, sort: &Self::Sort) -> Self::Ranges;

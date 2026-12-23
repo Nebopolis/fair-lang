@@ -504,7 +504,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 
     /// The sorts the frames on top bind their type parameters to.
-    fn sorts_by(&self) -> Option<SortsBy> {
+    pub(super) fn sorts_by(&self) -> Option<SortsBy> {
         self.env.heads().find_map(|head| head.sorts_by)
     }
 

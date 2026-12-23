@@ -16,6 +16,7 @@ members = [
     "crates/language/fair-value",
     "crates/language/fair-terms",
     "crates/language/fair-sema",
+    "crates/language/fair-core",
     "crates/language/fair-elab",
     "crates/language/fair-interp",
     "crates/language/fair-deliver",

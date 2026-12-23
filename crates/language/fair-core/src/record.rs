@@ -1,0 +1,277 @@
+//! A design's questions, gathered goal by goal, with the families, the
+//! functions and the machines they read held once each.
+
+use std::collections::BTreeMap;
+
+use fair_base::{Digest, Plainly, Word as _};
+use fair_interp::interp::interpreted::Interpreted;
+use fair_interp::interp::session::{Interpreting, OverDesign, Trusted};
+use fair_interp::interp::theory::Theory as _;
+use fair_names::symbols::{Callable, Group as _};
+use fair_prove::{Asks, Followed, Part, Reach, Stated};
+use fair_sema::model::handles::MachineRef;
+use fair_value::EvalValue;
+
+use crate::question::{
+    Asked, AtState, Case, Fact, Family, Function, Goal, Machine, Question, Questions, Shared,
+};
+use crate::write::{Writer, Written};
+
+/// Where a goal stands in its design, in a reader's words.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Place {
+    /// What it is about.
+    pub about: String,
+    /// The file and the line it is about.
+    pub at: String,
+    /// The word of its form.
+    pub form: String,
+    /// The step it is asked across, where it is one's.
+    pub step: Option<String>,
+}
+
+/// The questions of one design, as its goals are written.
+pub struct Recorder<'m> {
+    within: &'m Interpreted,
+    tables: Tables,
+    machines: BTreeMap<String, Machine>,
+    goals: Vec<Goal>,
+}
+
+/// What questions share: each family, function and fact, by its name.
+#[derive(Default)]
+struct Tables {
+    families: BTreeMap<String, Family>,
+    functions: BTreeMap<String, Function>,
+    facts: BTreeMap<String, Fact>,
+    /// The names two questions gave two functions or two facts, of which the
+    /// first keeps its.
+    clashes: Vec<String>,
+}
+
+/// Holds `one` in `table` by `name`, or notes in `clashes` that the table
+/// holds another.
+fn hold<T: PartialEq>(
+    table: &mut BTreeMap<String, T>,
+    clashes: &mut Vec<String>,
+    name: &str,
+    one: T,
+) {
+    match table.get(name) {
+        None => {
+            table.insert(name.to_owned(), one);
+        }
+        Some(held) if *held == one => {}
+        Some(_) => clashes.push(name.to_owned()),
+    }
+}
+
+/// A question stated to a writer.
+type Told<'m> = fair_prove::Question<Writer<'m>, Written>;
+
+impl Tables {
+    /// The question `told`, or why it is not written.
+    fn question(&mut self, told: Told<'_>) -> Result<Question, String> {
+        let wrote = told.domain.wrote(told.claim)?;
+        for family in wrote.families {
+            self.families.entry(family.name.clone()).or_insert(family);
+        }
+        for function in wrote.functions {
+            let name = function.name.clone();
+            hold(&mut self.functions, &mut self.clashes, &name, function);
+        }
+        let mut shares = Vec::with_capacity(wrote.shared.len());
+        for fact in wrote.shared {
+            let said = format!("{:?} {:?}", fact.sorts, fact.holds);
+            let name = format!("{} {}", fact.from, Digest::of(said.as_bytes()).word());
+            hold(&mut self.facts, &mut self.clashes, &name, fact);
+            shares.push(name);
+        }
+        Ok(Question {
+            part: match told.part {
+                Part::Goal => "goal".to_owned(),
+                Part::Call(nth) => format!("call {nth}"),
+                Part::Guard => "guard".to_owned(),
+                Part::Choice => "choice".to_owned(),
+            },
+            asks: match told.asks {
+                Asks::Always => "always",
+                Asks::Sometimes => "sometimes",
+                Asks::Kept => "kept",
+                Asks::Takes => "takes",
+                Asks::Stated => "stated",
+                Asks::Condition => "condition",
+            }
+            .to_owned(),
+            values: wrote.values,
+            functions: wrote.own,
+            given: wrote.given,
+            shares,
+            claim: wrote.claim,
+            notes: wrote.notes,
+            lacks: wrote.lacks,
+        })
+    }
+
+    /// None or the one question `told`, or why it is not written.
+    fn maybe(&mut self, told: Option<Told<'_>>) -> Result<Vec<Question>, String> {
+        told.map(|told| self.question(told)).into_iter().collect()
+    }
+
+    fn at_states<'m>(
+        &mut self,
+        states: Vec<fair_prove::AtState<'m, Writer<'m>, Written>>,
+    ) -> Result<Vec<AtState>, String> {
+        let each = states.into_iter().map(|at| {
+            Ok(AtState {
+                state: at.state.path().to_string(),
+                chosen: self.maybe(at.chosen)?,
+            })
+        });
+        each.collect()
+    }
+
+    /// The states `followed` starts in and its cases, or why one of its
+    /// questions is not written.
+    fn followed<'m>(
+        &mut self,
+        followed: Followed<'m, Writer<'m>, Written>,
+    ) -> Result<(Vec<AtState>, Vec<Case>), String> {
+        let initial = self.at_states(followed.initial)?;
+        let cases = followed.cases.into_iter().map(|case| {
+            Ok(Case {
+                from: self.at_states(case.from)?,
+                to: self.at_states(case.to)?,
+                exits: case.exits,
+                guard: self.maybe(case.guard)?,
+            })
+        });
+        Ok((initial, cases.collect::<Result<_, String>>()?))
+    }
+}
+
+impl<'m> Recorder<'m> {
+    /// A recorder of the goals asked of the design `within` interprets.
+    #[must_use]
+    pub fn over(within: &'m Interpreted) -> Recorder<'m> {
+        Recorder {
+            within,
+            tables: Tables::default(),
+            machines: BTreeMap::new(),
+            goals: Vec::new(),
+        }
+    }
+
+    /// Writes the goal `goal`, which stands at `place`.
+    pub fn goal(&mut self, goal: &fair_prove::Goal<'m>, place: Place) {
+        let within = self.within;
+        let asked = match goal.state(within, &mut || Writer::over(within)) {
+            Stated::Asked(told) => {
+                let each = told.into_iter().map(|one| self.tables.question(one));
+                match each.collect() {
+                    Ok(each) => Asked::Questions { each },
+                    Err(why) => Asked::Gap { why },
+                }
+            }
+            Stated::Unmeant(why) => Asked::Gap {
+                why: Plainly(&why).to_string(),
+            },
+            Stated::Computed => Asked::Computed,
+            Stated::Runs => Asked::Runs,
+            Stated::Reach(Reach::Reached(state)) => Asked::Reached {
+                machine: self.machine(state.machine()),
+                state: state.path().to_string(),
+            },
+            Stated::Reach(Reach::Left(state)) => Asked::Left {
+                machine: self.machine(state.machine()),
+                state: state.path().to_string(),
+            },
+        };
+        self.goals.push(Goal {
+            about: place.about,
+            at: place.at,
+            form: place.form,
+            step: place.step.into_iter().collect(),
+            verdict: Vec::new(),
+            asked,
+        });
+    }
+
+    /// Writes a goal whose answer is known: that each of `calls` of `of`, at
+    /// its arguments, gives the value that evaluation computed.
+    pub fn calls(&mut self, of: Callable, calls: &[(Vec<EvalValue>, EvalValue)]) {
+        let within = self.within;
+        let mut domain = Writer::over(within);
+        let mut s: Interpreting<'m, Writer<'m>, OverDesign> =
+            Interpreting::over(within, Trusted::All);
+        let mut claim = domain.truth_of(true);
+        for (args, gives) in calls {
+            let one = s.call_gives(of, args, gives, &mut domain);
+            claim = domain.and(claim, one);
+        }
+        s.give_laws(&mut domain);
+        let told = fair_prove::Question {
+            part: Part::Goal,
+            domain,
+            asks: Asks::Always,
+            claim,
+        };
+        let symbols = within.model().signed().names().symbols();
+        self.goals.push(Goal {
+            about: symbols.show(of.symbol()),
+            at: String::new(),
+            form: "calls".to_owned(),
+            step: Vec::new(),
+            verdict: Vec::new(),
+            asked: match self.tables.question(told) {
+                Ok(one) => Asked::Questions {
+                    each: vec![Question {
+                        part: "calls".to_owned(),
+                        ..one
+                    }],
+                },
+                Err(why) => Asked::Gap { why },
+            },
+        });
+    }
+
+    /// The name of `machine`, which is written once.
+    fn machine(&mut self, machine: MachineRef<'m>) -> String {
+        let name = machine.declared().path().to_string();
+        if self.machines.contains_key(&name) {
+            return name;
+        }
+        let within = self.within;
+        let written = fair_prove::follow(machine, within, &mut || Writer::over(within))
+            .map_err(|why| Plainly(&why).to_string())
+            .and_then(|followed| self.tables.followed(followed));
+        let (states, gap) = match written {
+            Ok(states) => (states, Vec::new()),
+            Err(why) => ((Vec::new(), Vec::new()), vec![why]),
+        };
+        let (initial, cases) = states;
+        let made = Machine {
+            name: name.clone(),
+            initial,
+            cases,
+            gap,
+        };
+        self.machines.insert(name.clone(), made);
+        name
+    }
+
+    /// The design's questions, with what they read.
+    #[must_use]
+    pub fn recorded(self) -> Questions {
+        Questions {
+            families: self.tables.families.into_values().collect(),
+            functions: self.tables.functions.into_values().collect(),
+            facts: (self.tables.facts.into_iter())
+                .map(|(name, fact)| Shared { name, fact })
+                .collect(),
+            clashes: self.tables.clashes,
+            machines: self.machines.into_values().collect(),
+            goals: self.goals,
+        }
+    }
+}

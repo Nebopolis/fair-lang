@@ -187,7 +187,7 @@ enum HeldAt<'a> {
 }
 
 /// The rule `rule`, opened, or why it cannot be.
-fn contract(rule: Declared<'_, kind::Rule>) -> Result<Contract<'_>, NoTerm<'_>> {
+pub(crate) fn contract(rule: Declared<'_, kind::Rule>) -> Result<Contract<'_>, NoTerm<'_>> {
     NoTerm::opened(rule.open(), rule.any())
 }
 

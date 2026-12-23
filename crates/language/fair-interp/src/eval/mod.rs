@@ -328,7 +328,7 @@ impl<'m> Eval<'m> {
     ///
     /// # Errors
     /// Why evaluation does not compute it.
-    pub(crate) fn call_callable(
+    pub fn call_callable(
         &mut self,
         of: fair_names::symbols::Callable,
         args: &[EvalValue],

@@ -245,6 +245,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "fair-core"
+version = "1.0.0"
+dependencies = [
+ "fair-base",
+ "fair-interp",
+ "fair-lang-base",
+ "fair-names",
+ "fair-prove",
+ "fair-sema",
+ "fair-terms",
+ "fair-value",
+ "serde",
+]
+
+[[package]]
 name = "fair-core-ids"
 version = "1.0.0"
 dependencies = [
@@ -359,6 +374,7 @@ version = "1.0.0"
 dependencies = [
  "fair-base",
  "fair-check",
+ "fair-core",
  "fair-deliver",
  "fair-edit",
  "fair-elab",
@@ -374,6 +390,7 @@ dependencies = [
  "fair-syntax",
  "fair-terms",
  "fair-types",
+ "fair-value",
  "schemars",
  "serde",
  "similar",
@@ -402,6 +419,7 @@ name = "fair-model"
 version = "1.0.0"
 dependencies = [
  "fair-base",
+ "fair-core",
  "fair-form",
  "fair-lang",
  "fair-os",

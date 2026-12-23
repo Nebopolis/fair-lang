@@ -13,7 +13,7 @@ use super::{
     SubjectKey, Unkeyed, Whereabouts,
 };
 use fair_base::{DeclaredCode, DesignFile, NodePath};
-use fair_check::{PlacesOf, ShownFinding, ShownOpen, ShownRow, Subject};
+use fair_check::{AskedGoal, PlacesOf, ShownFinding, ShownOpen, ShownRow, Subject};
 use fair_edit::{Followed, FollowedAbout, FollowedFacts as _, Keyed, OutlineAt, Sheet};
 use fair_lang_base::Span;
 use fair_syntax::NodeRef;
@@ -75,6 +75,21 @@ pub(crate) fn profile_row(shown: &ShownRow<'_, '_, Design>) -> ProfileRow {
             .verdict_words()
             .map(|words| fair_base::Plainly(&words).to_string()),
         profile: shown.profile().cloned(),
+    }
+}
+
+/// Where the goal `asked` of `design` stands.
+pub(crate) fn goal_place(design: &Design, asked: &AskedGoal<'_, '_>) -> fair_core::Place {
+    let written = Placer::of(design).written(asked.span);
+    let [first, second] = asked.goal.direct_decls();
+    let about = second.or(first).map(|decl| decl.path());
+    fair_core::Place {
+        about: about
+            .or_else(|| written.name())
+            .map_or_else(String::new, |path| path.to_string()),
+        at: written.at().to_string(),
+        form: asked.goal.form().to_owned(),
+        step: (asked.step.as_ref()).map(|step| fair_base::Plainly(step).to_string()),
     }
 }
 

@@ -1,6 +1,6 @@
 //! Why the lowering made no term, and so no verdict.
 
-use fair_base::OutOfRange;
+use fair_base::{Cited, CitedText, OutOfRange};
 use fair_interp::interp::handles::{Unmeant, UnmeantKind};
 use fair_interp::interp::session::OtherModel;
 use fair_lang_base::Reported;
@@ -33,6 +33,15 @@ impl<'m> NoTerm<'m> {
     /// the design the goal rests on. An undecided or faulted goal is not.
     pub(crate) const fn settles(&self) -> bool {
         matches!(self, NoTerm::Failed(_))
+    }
+
+    /// Why, in a reader's words.
+    pub(crate) fn said(&self) -> CitedText<Cited> {
+        match self {
+            NoTerm::Undecided(why) => why.reason(),
+            NoTerm::Faulted(fault) => CitedText::new().then(fault),
+            NoTerm::Failed(_) => CitedText::new().text("it rests on an error of the design"),
+        }
     }
 
     /// The verdict the missing term comes to, or the error the goal rests on.

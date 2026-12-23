@@ -61,8 +61,8 @@ pub use interfaces::{Paired, interfaces};
 pub use items::{declared, words};
 pub use ledger::{Became, RowOutcome};
 pub use run::{
-    GoalSelection, ImpactSelection, check, check_profiled, check_with_limits, costs,
-    findings_selected,
+    AskedGoal, GoalSelection, ImpactSelection, check, check_profiled, check_with_limits, costs,
+    findings_selected, goals,
 };
 pub use shapes::RuleShape;
 pub use within::Subject;

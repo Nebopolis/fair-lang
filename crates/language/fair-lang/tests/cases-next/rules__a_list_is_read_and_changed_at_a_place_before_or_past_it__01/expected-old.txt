@@ -1,0 +1,19 @@
+error[steps.breaks] a/x.fair:15: a.dropped breaks it for a.dropped.a = [0], a.dropped.n = -1, where it gives [0]
+error[steps.breaks] a/x.fair:18: a.taken breaks it for a.taken.a = [0], a.taken.n = -1, where it gives []
+error[steps.breaks] a/x.fair:21: a.grown breaks it for a.grown.a = [], a.grown.n = -1, where it gives [7]
+error[steps.breaks] a/x.fair:24: a.is_far breaks it for a.is_far.t = "\u{f0000}", where it gives true
+error[names.no_row] a/x.fair:2: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:3: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:4: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:5: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:6: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:7: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:8: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:9: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:10: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:11: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:12: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:13: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:16: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:19: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:22: the node has no row in the ids table: run fmt on the design to mint it one

@@ -106,7 +106,8 @@ fair reference std.store
 |---|---|
 | `fair check [DIR] [SCOPE]` | Run syntax, name, type, flow, cost, and step-proof checks. Exits 0 with no errors or warnings (notes do not fail). Supports `--json`, `--work-limit`, `--timeline-limit`, and `--strict-deliverables`. |
 | `fair fmt [DIR]` | Format `.fair` files into canonical spelling and mint `meta/ids.tsv` keys. Use `--check` for CI. |
-| `fair verify [DIR]` | Lower state machines, run built-in BFS model checking (`--product`, `--tlc`), emit `.tla`/`.cfg` (`--emit`), generate (`--witnesses`) or verify (`--traces`) `# fair-trace 1` JSONL traces, and run TOML probes (`--probes`, `--probes-dir`, `--write-probes`, `--require-coverage`). |
+| `fair verify [DIR]` | Lower state machines, run built-in BFS model checking (`--product`, `--tlc`), emit `.tla`/`.cfg` (`--emit`), generate (`--witnesses`) or verify (`--traces`) `# fair-trace 1` JSONL traces, and run TOML probes (`--probes`, `--probes-dir`, `--write-probes`, `--require-coverage`). `--z3` asks an installed Z3 each goal the checker decides, and exits 1 where Z3 finds otherwise. `--z3-std` asks it std's laws too, `--z3-seconds` bounds each question, and `--emit` keeps the SMT-LIB scripts. |
+| `fair questions [DIR]` | Print every question the checks ask as JSON for a prover outside the checker. `--judged` adds what the checker decides, and `--known <CALLS>` prints questions whose answer is yes, to test such a prover. |
 | `fair surface [DIR]` | Print the deterministic derived surface projection of a design. |
 | `fair obligations [DIR]` | List every derived statement and its count by kind. |
 | `fair audit [DIR]` | Summarize proved rules, assumptions, failed rules, and state machines. |
@@ -133,8 +134,8 @@ Designs authored for external harnesses such as [fairbanks](https://github.com/N
 ## Workspace layout
 
 - `crates/foundation/`: core identifiers, values, forms (`fair-form`), and OS I/O boundary (`fair-os`)
-- `crates/language/`: parser (`fair-syntax`), resolver (`fair-names`), type checker (`fair-types`), elaborator (`fair-elab`), semantic model (`fair-sema`), interpreter (`fair-interp`), SMT solver (`fair-solve`), prover (`fair-prove`), checker (`fair-check`), standard library (`fair-std`), deliverable framework (`fair-deliver`), formatter and editor (`fair-edit`), and facade (`fair-lang`)
-- `crates/fair-model/`: TLA+ lowering, built-in BFS and TLC model checking, JSONL trace conformance, and TOML probes
+- `crates/language/`: parser (`fair-syntax`), resolver (`fair-names`), type checker (`fair-types`), elaborator (`fair-elab`), semantic model (`fair-sema`), interpreter (`fair-interp`), SMT solver (`fair-solve`), prover (`fair-prove`), recorded questions and their SMT-LIB scripts (`fair-core`), checker (`fair-check`), standard library (`fair-std`), deliverable framework (`fair-deliver`), formatter and editor (`fair-edit`), and facade (`fair-lang`)
+- `crates/fair-model/`: TLA+ lowering, built-in BFS and TLC model checking, Z3 as a second prover, JSONL trace conformance, and TOML probes
 - `crates/fair-cli/`: standalone `fair` binary
 
 ## License

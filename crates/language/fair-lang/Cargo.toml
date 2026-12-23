@@ -18,6 +18,8 @@ fair-syntax = { path = "../fair-syntax" }
 fair-sema = { path = "../fair-sema" }
 # Core elaborated terms, used for deterministic pure-std Rust oracle lowering.
 fair-terms = { path = "../fair-terms" }
+# The design as plain data for a prover outside the checker.
+fair-core = { path = "../fair-core" }
 # Interpretation, evaluation and the deliverables contract.
 fair-interp = { path = "../fair-interp" }
 # Elaboration, design reading and match coverage codes.
@@ -26,6 +28,8 @@ fair-elab = { path = "../fair-elab" }
 fair-names = { path = "../fair-names" }
 # The codes of the types kind.
 fair-types = { path = "../fair-types" }
+# The values a case gives a function and gets back.
+fair-value = { path = "../fair-value" }
 # The kinds of deliverable the language loads over, and the deliverables a design declares.
 fair-deliver = { path = "../fair-deliver" }
 # std as it ships, and the declarations of the library the toolbox reads.

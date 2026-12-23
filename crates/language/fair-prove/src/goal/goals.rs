@@ -125,6 +125,32 @@ impl<'m> Goal<'m> {
         !asked.step.may_change_guard(asked.limit.step())
     }
 
+    /// The word of its form.
+    #[must_use]
+    pub const fn form(&self) -> &'static str {
+        match &self.0 {
+            GoalForms::Meets(_) => "meets",
+            GoalForms::ForInputs(_) => "for_inputs",
+            GoalForms::Narrows(_) => "narrows",
+            GoalForms::Describes(_) => "describes",
+            GoalForms::Disjoint(_) => "disjoint",
+            GoalForms::PairCovered(_) => "pair_covered",
+            GoalForms::CaseTaken(_) => "case_taken",
+            GoalForms::LeftWithin(_) => "left_within",
+            GoalForms::CanTake(_) => "can_take",
+            GoalForms::Holds(_) => "holds",
+            GoalForms::OverModel(_) => "over_model",
+            GoalForms::OverDeclared(_) => "over_declared",
+            GoalForms::Answers(_) => "answers",
+            GoalForms::Reach(ReachGoal::Reached(_)) => "reached",
+            GoalForms::Reach(ReachGoal::Leaves(_)) => "leaves",
+            GoalForms::Step(StepGoal::Keeps(_)) => "keeps",
+            GoalForms::Step(StepGoal::Instances(_)) => "instances",
+            GoalForms::Step(StepGoal::StillMeets(_)) => "still_meets",
+            GoalForms::Step(StepGoal::KeepsLimit(_)) => "keeps_limit",
+        }
+    }
+
     /// Whether this goal is decided purely by concrete evaluation (`ByEval`),
     /// never invoking the SMT solver or timeline search.
     #[must_use]

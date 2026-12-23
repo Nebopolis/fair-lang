@@ -30,6 +30,8 @@ enum AskedOf<'a> {
     Refinement(RefineId),
     /// That it is one of these variants.
     Among(&'a [VariantId]),
+    /// Each of these, at its own path from the part.
+    Each(&'a [Says]),
 }
 
 /// The rest of a path, with what is asked of each part it reaches and the
@@ -37,6 +39,7 @@ enum AskedOf<'a> {
 type OnPath<'a> = (&'a [PartStep], AskedOf<'a>, NodeRef);
 
 /// One thing a type says of each value of it that the value's form does not.
+#[derive(Clone, PartialEq, Eq)]
 pub(super) enum Says {
     /// Which variants a part of it is among.
     Among(Among),
@@ -51,6 +54,24 @@ impl Says {
             Says::Among(among) => &among.path,
             Says::Asks(ask) => &ask.path,
         }
+    }
+
+    /// The first step of its path, with what is said of the part that step
+    /// reaches: none where it is said of the whole value.
+    fn stepped(&self) -> Option<(PartStep, Says)> {
+        let (step, rest) = self.path().split_first()?;
+        let path = rest.to_vec();
+        let rest = match self {
+            Says::Among(among) => Says::Among(Among {
+                variants: among.variants.clone(),
+                path,
+            }),
+            Says::Asks(ask) => Says::Asks(Ask {
+                refine: ask.refine,
+                path,
+            }),
+        };
+        Some((*step, rest))
     }
 
     /// Whether it is said of each member of a collection, so a domain may
@@ -681,6 +702,37 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         Ok(Self::all_asked(parts, w))
     }
 
+    /// That each of `said` holds of `value`, of `ty`: what is said of the
+    /// whole of it, and of each part a first step reaches, that the part is
+    /// of its type where the rest is all its type says.
+    fn said_by_part(
+        &mut self,
+        value: &Meant<'m, W>,
+        ty: TyId,
+        said: &[Says],
+        at: NodeRef,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let mut all = Vec::new();
+        let mut steps: Vec<(PartStep, Vec<Says>)> = Vec::new();
+        for says in said {
+            let Some((step, rest)) = says.stepped() else {
+                all.push(self.says_of(value, ty, says, at, w)?);
+                continue;
+            };
+            match steps.iter_mut().find(|(one, _)| *one == step) {
+                Some((_, rests)) => rests.push(rest),
+                None => steps.push((step, vec![rest])),
+            }
+        }
+        for (step, rests) in &steps {
+            let on = (std::slice::from_ref(step), AskedOf::Each(rests), at);
+            let parts = self.walked(value.clone(), ty, on, w)?;
+            all.push(Self::all_asked(parts, w));
+        }
+        Ok(truths::all(all, w))
+    }
+
     /// Each thing `ty` says of a value of it, but for a refinement being
     /// read, whose reading would ask it again.
     pub(super) fn says(&self, ty: TyId) -> Vec<Says> {
@@ -722,9 +774,36 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         at: NodeRef,
         w: &mut W,
     ) -> Meaning<'m, W> {
+        // A value of the type's own sort meets one condition, which such a
+        // domain holds once for every value.
+        let own = self.resolved(value.ty) == self.resolved(ty) && value.whole().is_none();
+        if own && w.reads_by_law() {
+            let sort = self.sort_of(ty, w)?;
+            let value = self.value(value.clone(), w)?;
+            let scope = self.plain_scope(at);
+            let mut holds = |w: &mut W, one: &W::Value| self.is_of_type(&scope, one, ty, w);
+            let typed = w.typed(&sort, value, &mut holds);
+            return Meant::answer_truth(typed, self.truth_ty()?, w);
+        }
+        self.says_all(value, ty, at, w)
+    }
+
+    /// That each thing `ty` says of its values holds of `value`, one of its sort.
+    pub(super) fn says_all(
+        &mut self,
+        value: &Meant<'m, W>,
+        ty: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
         // A type with no sort has no values to be one of.
         self.sort_of(ty, w)?;
         let truth_ty = self.truth_ty()?;
+        if w.reads_by_law() {
+            let said = self.says(ty);
+            let holds = self.said_by_part(value, ty, &said, at, w)?;
+            return Meant::answer_truth(holds, truth_ty, w);
+        }
         let (among, asks): (Vec<Says>, Vec<Says>) =
             (self.says(ty).into_iter()).partition(|says| matches!(says, Says::Among(_)));
         let every = |s: &mut Self, said: &[Says], w: &mut W| {
@@ -766,6 +845,25 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         )
     }
 
+    /// That what is `asked` holds of `part`, of `ty`.
+    fn asked_here(
+        &mut self,
+        part: &Meant<'m, W>,
+        ty: TyId,
+        asked: AskedOf<'_>,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        match asked {
+            AskedOf::Refinement(refine) => self.refinement(refine, part.clone(), w),
+            AskedOf::Among(variants) => self.among(part, variants, ty, w),
+            AskedOf::Each(said) if self.says(ty) == said => {
+                self.of_type(part, ty, at, w)?.into_truth(w)
+            }
+            AskedOf::Each(said) => self.said_by_part(part, ty, said, at, w),
+        }
+    }
+
     /// The parts of `value`, of `ty`, at `path`, with the truth that what is
     /// `asked` holds of each. A step whose test the interpreter knows
     /// false gives no part.
@@ -778,10 +876,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     ) -> Result<AskedParts<'m, W>, Why> {
         let Some((step, rest)) = path.split_first() else {
             let part = self.read_at(value, ty)?;
-            let truth = match asked {
-                AskedOf::Refinement(refine) => self.refinement(refine, part.clone(), w)?,
-                AskedOf::Among(variants) => self.among(&part, variants, ty, w)?,
-            };
+            let truth = self.asked_here(&part, ty, asked, at, w)?;
             return Ok(vec![(part, truth)]);
         };
         let ty = self.resolved(ty);

@@ -88,6 +88,21 @@ impl<'m> ArmAt<'m> {
         self.index
     }
 
+    /// Its name in a value written as data: its declaration's path, or the
+    /// word of an arm the language gives.
+    #[must_use]
+    pub fn written(self) -> String {
+        let symbols = self.model.signed().names().symbols();
+        match self.of {
+            ArmOf::Absent => "none".to_owned(),
+            ArmOf::Held => "some".to_owned(),
+            ArmOf::Arm(nth, _) => format!("arm {nth}"),
+            ArmOf::Record(of) => symbols.show(of),
+            ArmOf::Tuple(_) => "tuple".to_owned(),
+            ArmOf::Variant(of) => symbols.show(of),
+        }
+    }
+
     /// Whether it is an optional's present arm.
     pub(crate) const fn is_held(self) -> bool {
         matches!(self.of, ArmOf::Held)
@@ -210,6 +225,19 @@ impl<'m> PartAt<'m> {
         self.index
     }
 
+    /// Its name in a value written as data: its field's, or its place.
+    #[must_use]
+    pub fn written(self) -> String {
+        match self.of {
+            PartOf::Field(field) => {
+                let symbols = self.arm.model.signed().names().symbols();
+                symbols.get(field).name().as_str().to_owned()
+            }
+            PartOf::TupleSlot(nth) => nth.to_string(),
+            PartOf::Whole => "value".to_owned(),
+        }
+    }
+
     /// The part of `value`, a value of its arm, for reading a model back.
     #[must_use]
     pub(crate) fn read(self, value: &EvalValue) -> Option<&EvalValue> {
@@ -238,6 +266,12 @@ impl<'m> Enumerated<'m> {
     /// The variants of `of`, of which there are `count`.
     pub(super) const fn new(count: NonZeroU32, of: EnumId, model: &'m Modelled) -> Enumerated<'m> {
         Enumerated { count, of, model }
+    }
+
+    /// The path of its enum, which names it where it is written as data.
+    #[must_use]
+    pub fn written(self) -> String {
+        self.model.signed().names().symbols().show(self.of)
     }
 
     /// How many values it has.
@@ -288,6 +322,26 @@ impl<'m> DeclaredData<'m> {
     /// The declaration of the arms `arms`, each with its count of parts.
     pub(super) const fn new(arms: Vec<(ArmAt<'m>, usize)>) -> DeclaredData<'m> {
         DeclaredData { arms }
+    }
+
+    /// Its name where it is written as data: its declaration's path, or the
+    /// word of a structure the language gives, with how many types it is of.
+    #[must_use]
+    pub fn written(&self) -> String {
+        let Some((first, _)) = self.arms.first() else {
+            return "nothing".to_owned();
+        };
+        let symbols = first.model.signed().names().symbols();
+        match first.of {
+            ArmOf::Absent | ArmOf::Held => "optional".to_owned(),
+            ArmOf::Arm(..) => format!("sum of {}", self.arms.len()),
+            ArmOf::Tuple(arity) => format!("tuple of {arity}"),
+            ArmOf::Record(of) => symbols.show(of),
+            ArmOf::Variant(of) => {
+                let declared = symbols.enum_of(of);
+                declared.map_or_else(|| symbols.show(of), |of| symbols.show(of))
+            }
+        }
     }
 
     /// Each arm, with how many parts it has.
@@ -388,6 +442,25 @@ impl<'m> OpaqueSort<'m> {
     /// The sort of `of`.
     pub(super) const fn new(of: OpaqueOf, model: &'m Modelled) -> OpaqueSort<'m> {
         OpaqueSort { of, model }
+    }
+
+    /// Its name where it is written as data. Two sorts of one name are one
+    /// sort of values.
+    #[must_use]
+    pub fn written(self) -> String {
+        let symbols = self.model.signed().names().symbols();
+        match self.of {
+            OpaqueOf::Param(_) => "any".to_owned(),
+            OpaqueOf::Ref => "reference".to_owned(),
+            OpaqueOf::Interface => "provider".to_owned(),
+            OpaqueOf::None => "none".to_owned(),
+            OpaqueOf::Alias(of) => symbols.show(of),
+            OpaqueOf::Empty(of) => symbols.show(of),
+            OpaqueOf::DataParam(_, nth) => format!("parameter {nth}"),
+            OpaqueOf::LawParam(of, nth) => {
+                format!("parameter {nth} of {}", symbols.show(of.symbol()))
+            }
+        }
     }
 
     /// The `nth` value of the sort that a model holds and no known value
@@ -509,6 +582,13 @@ impl<'m> Entity<'m> {
         }
     }
 
+    /// Whether it is a const of the design, or a part of one: the same value
+    /// in every goal and every body that reads it.
+    #[must_use]
+    pub const fn is_const(&self) -> bool {
+        matches!(self.atom.root, AtomOf::Const(_))
+    }
+
     /// Whether it is an input of the step: read before it, or chosen by
     /// the design or the run rather than made by a call.
     #[must_use]
@@ -551,6 +631,8 @@ pub(super) enum GivenOf {
     /// That a value, or a part of it, is one of the variants its type holds
     /// (`true` where it is said of each member of a collection).
     Held(bool),
+    /// That a value is of its type, each part of it too.
+    Typed,
     /// What a function, a definition or an op called at the node states
     /// of its result.
     Contract(ReadBy, NodeRef),
@@ -603,7 +685,40 @@ impl std::fmt::Debug for Given<'_> {
     }
 }
 
+/// How a reader that proves a goal anew may take what the goal is given.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Footing {
+    /// The design states it, or the step the goal is asked across does.
+    Stated,
+    /// It says what a function, or a value the interpreter made, is.
+    Defines,
+    /// It follows from what else is stated, so it is owed a proof.
+    Owed,
+}
+
 impl<'m> Given<'m> {
+    /// How a reader that proves the goal anew may take it.
+    #[must_use]
+    pub const fn footing(&self) -> Footing {
+        match self.of {
+            GivenOf::Fact(_)
+            | GivenOf::Asks(..)
+            | GivenOf::Bound
+            | GivenOf::Held(_)
+            | GivenOf::Typed
+            | GivenOf::Contract(..)
+            | GivenOf::Assumed(..)
+            | GivenOf::Rule(..)
+            | GivenOf::Step
+            | GivenOf::Pinned
+            | GivenOf::Law(Defined::Rule(_) | Defined::Promised(_)) => Footing::Stated,
+            GivenOf::Built | GivenOf::Law(Defined::Call(..) | Defined::Through(..)) => {
+                Footing::Defines
+            }
+            GivenOf::Law(Defined::Stated(_)) | GivenOf::Inductive(..) => Footing::Owed,
+        }
+    }
+
     /// The given `of`, about `about` where it is of one value, of `model`.
     pub(super) const fn new(of: GivenOf, about: Option<Atom>, model: &'m Modelled) -> Given<'m> {
         Given { of, about, model }
@@ -631,7 +746,10 @@ impl<'m> Given<'m> {
     /// Whether it is what a type asks of the value it is of: an input's
     /// refinement or its record's invariant, and not what a call states.
     pub(crate) const fn asked(&self) -> bool {
-        matches!(self.of, GivenOf::Asks(..) | GivenOf::Held(_))
+        matches!(
+            self.of,
+            GivenOf::Asks(..) | GivenOf::Held(_) | GivenOf::Typed
+        )
     }
 
     /// Whether this given is what a type says of each member of a collection.
@@ -694,6 +812,7 @@ impl<'m> Given<'m> {
             GivenOf::Asks(..)
             | GivenOf::Bound
             | GivenOf::Held(_)
+            | GivenOf::Typed
             | GivenOf::Contract(..)
             | GivenOf::Law(_)
             | GivenOf::Assumed(..)
@@ -727,6 +846,7 @@ impl<'m> Given<'m> {
             }
             GivenOf::Bound => "bound".to_owned(),
             GivenOf::Held(_) => "held_variants".to_owned(),
+            GivenOf::Typed => "typed".to_owned(),
             GivenOf::Contract(of, _) => {
                 format!(
                     "contract({})",
@@ -734,7 +854,11 @@ impl<'m> Given<'m> {
                 )
             }
             GivenOf::Law(of) => {
-                let kind = if of.is_body() { "body_law" } else { "law" };
+                let kind = match of {
+                    Defined::Call(..) | Defined::Through(..) => "body_law",
+                    Defined::Stated(_) | Defined::Rule(_) => "law",
+                    Defined::Promised(_) => "promise",
+                };
                 format!("{kind}({})", symbols.path(of.symbol()))
             }
             GivenOf::Assumed(rule, _) => format!("assumed({})", symbols.path(rule.symbol())),
@@ -903,6 +1027,12 @@ impl<'m> CallAt<'m> {
         self.node
     }
 
+    /// The callable it calls.
+    #[must_use]
+    pub const fn calling(self) -> Calling<'m> {
+        self.calling
+    }
+
     /// What the call reads its callable as.
     pub(super) const fn calling_of(self) -> CallingOf {
         self.calling.of
@@ -981,6 +1111,55 @@ impl<'m> Calling<'m> {
             CallingOf::Step(callee) => CitedText::new().cite(symbols.path(callee.symbol())),
             CallingOf::Reflect => CitedText::new().text("a name read as a value"),
         }
+    }
+
+    /// Its name where it is written as data: the path of what it calls, with
+    /// what sets one reading of it apart from another.
+    #[must_use]
+    pub fn written(self) -> String {
+        let symbols = self.model.signed().names().symbols();
+        let read_by = |of: ReadBy| match of {
+            // The definitions of one op share its path, and are told apart by
+            // what provides them.
+            ReadBy::Answer(of) => {
+                let provider = symbols.owner(symbols.owner(of));
+                format!(
+                    "{} of {}",
+                    symbols.show(of),
+                    symbols.show(provider.symbol())
+                )
+            }
+            ReadBy::Fn(_) | ReadBy::Method(_) | ReadBy::Op(_) => symbols.show(of.symbol()),
+        };
+        match self.of {
+            CallingOf::By(of) => read_by(of),
+            CallingOf::ReadsAt(of, now, next) => {
+                let next = next.map_or_else(String::new, |next| format!(" to{next}"));
+                format!("{} read at{now}{next}", read_by(of))
+            }
+            CallingOf::Computed(of) => symbols.show(of),
+            CallingOf::Step(callee) => symbols.show(callee.symbol()),
+            CallingOf::Reflect => "reflected".to_owned(),
+            CallingOf::Depth(of) => format!("depth of {}", symbols.show(of.symbol())),
+            CallingOf::Picked(field) => format!("the one by {}", symbols.show(field)),
+        }
+    }
+
+    /// Whether it is another function at each list of sorts, which no line of
+    /// the design says and its name does not.
+    #[must_use]
+    pub const fn of_each_sort(self) -> bool {
+        matches!(
+            self.of,
+            CallingOf::Reflect | CallingOf::Depth(_) | CallingOf::Picked(_)
+        )
+    }
+
+    /// Whether its value rests on a place, read at the moments of the frame
+    /// that calls it, so two callables of one function are two functions.
+    #[must_use]
+    pub const fn reads_state(self) -> bool {
+        matches!(self.of, CallingOf::ReadsAt(..))
     }
 
     /// Whether it is a function read by its body, which evaluation computes

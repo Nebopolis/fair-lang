@@ -6,7 +6,6 @@
 
 use std::collections::BTreeMap;
 
-use fair_interp::interp::machine::PairTaken;
 use fair_interp::interp::readback::{ReadBack, Taking};
 use fair_interp::interp::session::{Interpreting, OverMachine};
 use fair_interp::interp::theory::Theory as _;
@@ -19,6 +18,7 @@ use strum::VariantArray as _;
 
 use super::scope::Satisfied;
 use super::{Asking, Concluding, Fault, KeepsCalls, NoTerm, Solving, Truth};
+use crate::asked::{PairsTaken, all_of, any_of, apart, in_state, one_taken};
 use crate::goal::{ReachAsked, ReachKind};
 use crate::verdict::{
     Assumed, Blocker, Concluded, Evidence, Loosely, ModelReads, Uncomputed, Witness,
@@ -104,24 +104,6 @@ impl<'m, 'b> Truths<'m, 'b> for Reads<'_, '_, 'm, 'b, '_, '_> {
     ) -> Result<bool, NoTerm<'m>> {
         self.0.in_set(set, state).map_err(NoTerm::from)
     }
-}
-
-/// One of `parts`: false where there is none.
-fn any_of<'m, 's>(w: &mut Solving<'m, '_, 's>, parts: &[Truth<'m, 's>]) -> Truth<'m, 's> {
-    let mut parts = parts.iter();
-    let Some(first) = parts.next() else {
-        return w.truth_of(false);
-    };
-    parts.fold(first.clone(), |any, part| w.or(any, part.clone()))
-}
-
-/// Every one of `parts`: true where there is none.
-fn all_of<'m, 's>(w: &mut Solving<'m, '_, 's>, parts: &[Truth<'m, 's>]) -> Truth<'m, 's> {
-    let mut parts = parts.iter();
-    let Some(first) = parts.next() else {
-        return w.truth_of(true);
-    };
-    parts.fold(first.clone(), |all, part| w.and(all, part.clone()))
 }
 
 /// The solver's terms, and the session that says what a set of states is.
@@ -617,7 +599,7 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
         when: TermRef<'m>,
     ) -> Concluding<'m> {
         let mut each = Vec::new();
-        for (_, taken) in self.pairs_taken(step) {
+        for (_, taken) in self.pairs_taken(step).1 {
             each.push(self.x.s.holds_taking(&taken, when, self.x.w.domain()));
         }
         let any = any_of(self.x.w.domain(), &each);
@@ -629,27 +611,19 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
         })
     }
 
-    /// Each pair the case `step` takes, with that it is taken there.
+    /// That the case `step` is taken on some pair, with each pair it takes
+    /// and that it is taken there.
     fn pairs_taken(
         &mut self,
         step: Own<'b, StepRef<'m>>,
-    ) -> Vec<(Own<'b, Taker<'m>>, PairTaken<'m, 'b, Solving<'m, 'e, 's>>)> {
-        let mut each = Vec::new();
-        for taker in step.takes() {
-            each.push((taker, self.x.s.taken(taker, self.x.w.domain())));
-        }
-        each
+    ) -> (Truth<'m, 's>, PairsTaken<'m, 'b, Solving<'m, 'e, 's>>) {
+        one_taken(self.x.s, step.takes(), self.x.w.domain())
     }
 
     /// Whether the guard of the case `step` holds on some pair it takes, as
     /// the solver finds and evaluation confirms.
     pub(crate) fn guard_holds(&mut self, step: Own<'b, StepRef<'m>>) -> Taken<'m> {
-        let each = self.pairs_taken(step);
-        let held: Vec<Truth<'m, 's>> = each
-            .iter()
-            .map(|(_, taken)| taken.holds().clone())
-            .collect();
-        let any = any_of(self.x.w.domain(), &held);
+        let (any, each) = self.pairs_taken(step);
         let Solves { w, s } = &mut self.x;
         let satisfied = w.satisfy(s, any, KeepsCalls::Kept, |read, model_read| {
             let found = each
@@ -671,26 +645,8 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
     /// Asks the solver whether the overlap's two steps can be taken at once
     /// on a pair both take.
     pub(crate) fn disjoint(mut self, overlap: Own<'b, Overlap<'m>>) -> Concluding<'m> {
-        let mut both = Vec::new();
-        for takers in overlap.pairs() {
-            let mut taken = Vec::with_capacity(3);
-            let mut each: Vec<(Own<'b, Taker<'m>>, PairTaken<'m, 'b, Solving<'m, 'e, 's>>)> =
-                Vec::with_capacity(2);
-            for taker in takers {
-                let one = self.x.s.taken(taker, self.x.w.domain());
-                taken.push(one.holds().clone());
-                each.push((taker, one));
-            }
-            let pair = takers[0].pair();
-            if let Some(state) = self.x.s.in_state(pair.state(), self.x.w.domain()) {
-                taken.push(state);
-            }
-            both.push((pair, all_of(self.x.w.domain(), &taken), each));
-        }
-        let held: Vec<Truth<'m, 's>> = both.iter().map(|(_, holds, _)| holds.clone()).collect();
-        let any = any_of(self.x.w.domain(), &held);
-        let asked = self.x.w.domain().not(any);
         let Solves { w, s } = &mut self.x;
+        let (asked, both) = apart(*s, overlap, w.domain());
         w.decide(s, asked, |read, model_read| {
             let found = both
                 .iter()
@@ -715,19 +671,9 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
         if takers.is_empty() {
             return Err(Fault::Unmodelled.into());
         }
-        let mut held = Vec::with_capacity(takers.len());
-        let mut each = Vec::with_capacity(takers.len());
-        for taker in takers {
-            let one = self.x.s.taken(taker, self.x.w.domain());
-            held.push(one.holds().clone());
-            each.push((taker, one));
-        }
-        let asked = any_of(self.x.w.domain(), &held);
-        let asked = match self.x.s.in_state(state, self.x.w.domain()) {
-            Some(held) => self.x.w.domain().implies(held, asked),
-            None => asked,
-        };
         let Solves { w, s } = &mut self.x;
+        let (taken, each) = one_taken(*s, takers, w.domain());
+        let asked = in_state(*s, state, taken, w.domain());
         w.decide(s, asked, |read, _| {
             for (taker, taken) in &each {
                 if from(&mut Reads(&mut *read), taker.step(), state)? {
@@ -759,19 +705,9 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
         let Some(first_pair) = takers.first().map(|taker| *taker.pair()) else {
             return Ok(Concluded::Breaks(Witness::Choices(ModelReads::new())));
         };
-        let mut held = Vec::with_capacity(takers.len());
-        let mut each = Vec::with_capacity(takers.len());
-        for taker in takers {
-            let one = self.x.s.taken(taker, self.x.w.domain());
-            held.push(one.holds().clone());
-            each.push((taker, one));
-        }
-        let asked = any_of(self.x.w.domain(), &held);
-        let asked = match self.x.s.in_state(state, self.x.w.domain()) {
-            Some(in_state) => self.x.w.domain().implies(in_state, asked),
-            None => asked,
-        };
         let Solves { w, s } = &mut self.x;
+        let (taken, each) = one_taken(*s, takers, w.domain());
+        let asked = in_state(*s, state, taken, w.domain());
         w.decide(s, asked, |read, _| {
             for (taker, taken) in &each {
                 if from(&mut Reads(&mut *read), taker.step(), state)? {

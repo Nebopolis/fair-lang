@@ -16,9 +16,9 @@ use fair_lang::{
     Query, Std, View,
 };
 use fair_model::{
-    BuiltinChecker, CheckOutcome, LoweredMachine, ModelChecker as _, ProductOutcome, TlcChecker,
-    carry_back_observations, check_design, check_interacting_products, covering_traces,
-    emit_lowered, load_probes_dir, probe_coverage, run_probe, uncovered_reachable,
+    BuiltinChecker, CheckOutcome, Found, LoweredMachine, ModelChecker as _, ProductOutcome, Stands,
+    TlcChecker, Z3, carry_back_observations, check_design, check_interacting_products,
+    covering_traces, emit_lowered, load_probes_dir, probe_coverage, run_probe, uncovered_reachable,
     verify_jsonl_trace_file_report, write_jsonl_trace_file,
 };
 use fair_os::{Disk, Places, WorkingTree};
@@ -214,6 +214,9 @@ fn run(command: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
             require_coverage,
             product,
             tlc,
+            z3,
+            z3_seconds,
+            z3_std,
             probes,
             probes_dir,
             write_probes,
@@ -233,6 +236,13 @@ fn run(command: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
                     require_coverage,
                     product,
                     tlc,
+                    z3: z3.then_some(Z3 {
+                        seconds: z3_seconds,
+                        std: z3_std,
+                        // Each core may run as two.
+                        at_once: std::thread::available_parallelism()
+                            .map_or(1, |count| count.get().div_ceil(2)),
+                    }),
                     probes: probe_args,
                     mode: DeliverableMode::from_strict(strict_deliverables),
                 },
@@ -245,6 +255,12 @@ fn run(command: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
             write!(out, "{}", design.project_surface())?;
             Ok(Outcome::Pass)
         }
+        Command::Questions {
+            dir,
+            known,
+            std,
+            judged,
+        } => run_questions(&dir, (known, std), judged, out),
         Command::Obligations { dir } => run_obligations(&dir, out),
         Command::Audit { dir } => run_audit(&dir, out),
         Command::View { view, output, dir } => run_view(&dir, &view, &output, out),
@@ -254,21 +270,7 @@ fn run(command: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
             write!(out, "{}", std.reference(&part))?;
             Ok(Outcome::Pass)
         }
-        Command::Costs { dir, region, json } => {
-            let (design, _, _) = load_design(&dir, DeliverableMode::AllowUnregistered)?;
-            let region = region
-                .as_deref()
-                .map(|words| design.region(words))
-                .transpose()?;
-            let costs = design.costs(region.as_ref());
-            if json {
-                fair_form::Printout::of(&fair_form::Json(&costs))?.write_to(out)?;
-                writeln!(out)?;
-            } else {
-                writeln!(out, "{costs}")?;
-            }
-            Ok(Outcome::Pass)
-        }
+        Command::Costs { dir, region, json } => run_costs(&dir, region.as_deref(), json, out),
         Command::Version => {
             writeln!(
                 out,
@@ -379,6 +381,7 @@ fn run_inspect(
         | Command::Fmt { .. }
         | Command::Verify { .. }
         | Command::Surface { .. }
+        | Command::Questions { .. }
         | Command::Obligations { .. }
         | Command::Audit { .. }
         | Command::View { .. }
@@ -622,6 +625,7 @@ struct VerifyArgs<'a> {
     require_coverage: bool,
     product: bool,
     tlc: bool,
+    z3: Option<Z3>,
     probes: Option<ProbeArgs<'a>>,
     mode: DeliverableMode,
 }
@@ -643,7 +647,7 @@ fn run_verify(
         || args.witnesses.is_some()
         || args.product
         || args.tlc;
-    if lowered.is_empty() && needs_machine {
+    if lowered.is_empty() && needs_machine && args.z3.is_none() {
         return Err(AppError(format!(
             "the design in {} declares no state machine, so there is nothing to verify",
             dir.display()
@@ -680,6 +684,10 @@ fn run_verify(
         }
     }
 
+    if let Some(z3) = args.z3 {
+        ok &= report_crossed(&design, z3, args.emit, out, err)?;
+    }
+
     if args.product {
         ok &= report_products(&lowered, out, err)?;
     }
@@ -707,6 +715,94 @@ fn run_verify(
     }
 
     Ok(if ok { Outcome::Pass } else { Outcome::Fail })
+}
+
+fn run_costs(
+    dir: &Path,
+    region: Option<&str>,
+    json: bool,
+    out: &mut dyn Write,
+) -> Result<Outcome, AppError> {
+    let (design, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+    let region = region.map(|words| design.region(words)).transpose()?;
+    let costs = design.costs(region.as_ref());
+    if json {
+        fair_form::Printout::of(&fair_form::Json(&costs))?.write_to(out)?;
+        writeln!(out)?;
+    } else {
+        writeln!(out, "{costs}")?;
+    }
+    Ok(Outcome::Pass)
+}
+
+/// Prints the questions of the design in `dir`: each `judged` where asked, or
+/// where `known` says how many calls of each function, and whether of std's
+/// too, those whose answers are known.
+fn run_questions(
+    dir: &Path,
+    (known, std): (Option<usize>, bool),
+    judged: bool,
+    out: &mut dyn Write,
+) -> Result<Outcome, AppError> {
+    let (design, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+    let questions = match known {
+        Some(each) => design.known_questions(std, each),
+        None if judged => design.judged_questions()?,
+        None => design.questions()?,
+    };
+    fair_form::Json(questions).write_line(out)?;
+    Ok(Outcome::Pass)
+}
+
+/// Reports how Z3 answers each goal the checker was asked, against what the
+/// checker decided.
+fn report_crossed(
+    design: &Design,
+    z3: Z3,
+    keep: Option<&Path>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<bool, AppError> {
+    let questions = design.judged_questions()?;
+    let crossed = z3.cross(&questions, keep).map_err(AppError)?;
+    if questions.goals.is_empty() {
+        let why = "the design asks no goal: it does not read, so there is nothing to ask Z3";
+        return Err(AppError(why.to_owned()));
+    }
+    for one in &crossed.goals {
+        let (goal, verdict) = (&one.goal, &one.verdict);
+        let says = match &one.found {
+            Found::Holds => "z3 finds that it holds".to_owned(),
+            Found::Breaks => "z3 finds that it breaks".to_owned(),
+            Found::Open(why) => format!("z3 does not say: {why}"),
+        };
+        match one.stands() {
+            Stands::Same => {}
+            Stands::Otherwise => writeln!(err, "[z3] {goal}: {verdict}, but {says}")?,
+            Stands::Unmatched | Stands::Further | Stands::Neither => {
+                writeln!(out, "[z3] {goal}: {verdict}, and {says}")?;
+            }
+        }
+        if let Some(question) = &one.contradicts {
+            writeln!(out, "[z3] {goal}: its givens contradict ({question})")?;
+        }
+    }
+    let goals = &crossed.goals;
+    let count = |stands: Stands| goals.iter().filter(|one| one.stands() == stands).count();
+    for (what, number) in &crossed.unasked {
+        writeln!(out, "[z3] not asked: {number} goals {what}")?;
+    }
+    writeln!(
+        out,
+        "[z3] {} goals and laws: {} answered the same, {} otherwise, {} not answered; of those undecided, {} answered, {} not",
+        goals.len(),
+        count(Stands::Same),
+        count(Stands::Otherwise),
+        count(Stands::Unmatched),
+        count(Stands::Further),
+        count(Stands::Neither),
+    )?;
+    Ok(count(Stands::Otherwise) == 0)
 }
 
 fn report_machine(
