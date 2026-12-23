@@ -40,11 +40,6 @@ pub(crate) struct Relevant {
     /// The question's own clauses, which are settled first, and the rest.
     asked: Vec<Span>,
     stated: Vec<Span>,
-    /// By variable, whether it is tried true first.
-    tried: Vec<bool>,
-    /// The bounds that keep a model small, decided true where no clause
-    /// needs them.
-    small: Vec<Lit>,
     /// How many clauses are known settled, those of `asked` first.
     done: usize,
     /// By variable, whether its gate is known settled.
@@ -92,19 +87,6 @@ impl Relevant {
         self.stated.push(span);
     }
 
-    /// Notes that `lit` is tried true first, and that it keeps a model small
-    /// where `small` holds.
-    pub(crate) fn try_first(&mut self, lit: Lit, small: bool) {
-        let at = lit.var().idx() as usize;
-        if self.tried.len() <= at {
-            self.tried.resize(at + 1, false);
-        }
-        self.tried[at] = true;
-        if small {
-            self.small.push(lit);
-        }
-    }
-
     pub(crate) fn push(&mut self) {
         self.levels.push((self.done, self.trail.len()));
     }
@@ -136,25 +118,10 @@ impl Relevant {
                 None => self.asked.get(self.done),
                 Some(at) => self.stated.get(at),
             };
-            let Some(&clause) = clause else {
-                self.read += self.small.len() as u64;
-                return (self.small.iter().copied()).find(|&lit| now.holds(lit).is_none());
-            };
-            if let Some(open) = self.one(now, clause, true) {
+            if let Some(open) = self.one(now, *clause?, true) {
                 return Some(open);
             }
             self.done += 1;
-        }
-    }
-
-    /// How the search leans to `lit`: to one tried true first, and away from
-    /// its negation.
-    fn lean(&self, lit: Lit) -> i8 {
-        let tried = self.tried.get(lit.var().idx() as usize) == Some(&true);
-        match (tried, lit.sign()) {
-            (false, _) => 0,
-            (true, true) => 1,
-            (true, false) => -1,
         }
     }
 
@@ -168,8 +135,7 @@ impl Relevant {
 
     /// What a span still needs for one of its literals to be settled at
     /// `as_is`, or at its negation: the first that is so, else the open one
-    /// the search leans to
-    /// most, then of the most activity.
+    /// of the most activity.
     fn one(&mut self, now: &Assigned<'_>, span: Span, as_is: bool) -> Option<Lit> {
         let (mut held, mut open): (Option<Lit>, Option<Lit>) = (None, None);
         for at in span.from..span.to {
@@ -185,8 +151,8 @@ impl Relevant {
                 }
                 Some(false) => {}
                 None => {
-                    let rank = |lit: Lit| (self.lean(lit), (now.activity)(lit.var()));
-                    if open.is_none_or(|had| rank(lit) > rank(had)) {
+                    let activity = |lit: Lit| (now.activity)(lit.var());
+                    if open.is_none_or(|had| activity(lit) > activity(had)) {
                         open = Some(lit);
                     }
                 }
@@ -219,5 +185,71 @@ impl Relevant {
             self.trail.push(lit.var());
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+    use crate::search::{Clauses, sat};
+    use crate::theory::Budget;
+
+    /// Four literals of their own.
+    fn lits() -> [Lit; 4] {
+        let mut sat = sat(Budget::full());
+        std::array::from_fn(|_| sat.fresh())
+    }
+
+    /// What the walk decides next where `held` are true and the rest are
+    /// unassigned, with the variable of the highest index the most active.
+    fn next(relevant: &mut Relevant, held: &[Lit]) -> Option<Lit> {
+        let held: HashMap<Var, bool> = held.iter().map(|l| (l.var(), l.sign())).collect();
+        relevant.next(&Assigned {
+            value: &|v| match held.get(&v) {
+                Some(true) => lbool::TRUE,
+                Some(false) => lbool::FALSE,
+                None => lbool::UNDEF,
+            },
+            activity: &|v| f64::from(v.idx()),
+        })
+    }
+
+    #[test]
+    fn a_clause_that_holds_leaves_its_other_literals_undecided() {
+        let [_, one, two, _] = lits();
+        let mut relevant = Relevant::default();
+        relevant.state(&[one, two]);
+        assert_eq!(next(&mut relevant, &[]), Some(two));
+        assert_eq!(next(&mut relevant, &[one]), None);
+    }
+
+    #[test]
+    fn a_gate_that_holds_needs_each_part_and_one_that_fails_needs_one() {
+        let [gate, one, two, _] = lits();
+        let mut relevant = Relevant::default();
+        relevant.gate(gate.var(), &[one, two]);
+        relevant.ask(!gate);
+        assert_eq!(next(&mut relevant, &[!gate]), Some(!two));
+        assert_eq!(next(&mut relevant, &[!gate, !one]), None);
+
+        let mut relevant = Relevant::default();
+        relevant.gate(gate.var(), &[one, two]);
+        relevant.ask(gate);
+        assert_eq!(next(&mut relevant, &[gate, one]), Some(two));
+        assert_eq!(next(&mut relevant, &[gate, one, two]), None);
+    }
+
+    #[test]
+    fn what_a_level_settled_is_open_again_once_the_level_is_dropped() {
+        let [gate, one, _, _] = lits();
+        let mut relevant = Relevant::default();
+        relevant.gate(gate.var(), &[one]);
+        relevant.ask(gate);
+        relevant.push();
+        assert_eq!(next(&mut relevant, &[gate, one]), None);
+        relevant.pop(1);
+        assert_eq!(next(&mut relevant, &[gate]), Some(one));
     }
 }

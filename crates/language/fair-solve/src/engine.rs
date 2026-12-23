@@ -280,13 +280,8 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
                 for var in form.sides().holds.vars() {
                     self.reach(var.id)?;
                 }
-                let small = self.upper_on_measure(form.sides());
-                let first = small || self.tree.tried.contains(&t);
-                let lit = self.leaf_trying(t, form.sides().clone(), first)?;
-                if first {
-                    self.tree.relevant.try_first(lit, small);
-                }
-                lit
+                let first = self.tree.tried.contains(&t) || self.upper_on_measure(form.sides());
+                self.leaf_trying(t, form.sides().clone(), first)?
             }
             Node::Within(gaps) => {
                 for point in gaps.said(true).points() {
@@ -626,11 +621,7 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
         };
         self.tree.theories.leaf(self.store, t);
         let first = self.tree.tried.contains(&t);
-        let lit = self.leaf_trying(t, equation, first)?;
-        if first {
-            self.tree.relevant.try_first(lit, false);
-        }
-        Ok(lit)
+        self.leaf_trying(t, equation, first)
     }
 
     /// Lowers every assumed term plus pending theory axioms, returning their
