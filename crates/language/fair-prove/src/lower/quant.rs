@@ -85,6 +85,10 @@ const MAX_SUPERSET: usize = 16;
 /// within.
 const FEW_TUPLES: i128 = 16;
 
+/// The most members of a range of an end not known whose tuples a count over
+/// several variables gives the solver one by one.
+const FEW_MEMBERS: i128 = 16;
+
 /// The most tuples a count over several variables gives the solver one by
 /// one: the pairs of the longest range a binder writes out.
 const MOST_TUPLES: usize = 64 * 64;
@@ -1011,7 +1015,10 @@ impl<'m, 's> Solving<'m, '_, 's> {
                 let items = self.engine.seq_items(*list);
                 items.map(|items| (items.len(), true))
             }
-            Ranging::Members { set, .. } => self.long_ranges.get(set).map(|size| (*size, true)),
+            Ranging::Members { set, .. } => {
+                let size = self.long_ranges.get(set).copied().flatten();
+                size.map(|size| (size, true))
+            }
         };
         if let Some((size, exact)) = size
             && u32::try_from(vars)
@@ -1061,6 +1068,16 @@ impl<'m, 's> Solving<'m, '_, 's> {
             Ok(w.engine.implies(holds, inside))
         })?;
         let (count, members) = (self.engine.size(counted), self.engine.size(ranged.set));
+        // The ends of a range can force many members on every model. A model
+        // of a long one is not given each of its tuples, and evaluation
+        // confirms the count it gives.
+        let each = if self.long_ranges.contains_key(&ranged.set) {
+            let few = self.engine.int(FEW_MEMBERS);
+            let few = self.engine.le(members, few)?;
+            self.engine.implies(few, each)
+        } else {
+            each
+        };
         let mut holds = vec![within, each];
         let most_of = |few: i128| Some((few, few.checked_pow(u32::try_from(vars).ok()?)?));
         for (few, most) in (1..)
@@ -1738,9 +1755,7 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
     ) -> Ranges<'m, 's> {
         let (low, high) = (low?, high?);
         let set = self.range_set(&low, &high, sort)?;
-        if let Some(count) = count {
-            self.long_ranges.insert(set, count);
-        }
+        self.long_ranges.insert(set, count);
         Ok(Ranging::Members {
             set,
             of: Rc::clone(sort),

@@ -138,8 +138,9 @@ pub(crate) struct Solving<'m, 'e, 's> {
     /// Filtered-set terms whose `within`/`exact` defining axioms have already
     /// been emitted unconditionally at top level (`self.cases.is_empty()`).
     set_filters_given: std::collections::HashSet<Sx<'s, SetS>>,
-    /// How many members each range of known ends holds.
-    long_ranges: HashMap<Sx<'s, SetS>, usize>,
+    /// Each range too long to write out, or of an end not known, with how
+    /// many members it holds where both are known.
+    long_ranges: HashMap<Sx<'s, SetS>, Option<usize>>,
     /// The sort of the tuples of each member sort and count of variables.
     tuple_sorts: HashMap<(fair_solve::Sort<'s>, usize), quant::TupleSort<'s>>,
     /// Nesting depth of deferrable nested refinement asks currently being lowered.

@@ -126,6 +126,17 @@ fn a_range_of_any_length_decides_as_its_ints_do() {
 }
 
 #[test]
+fn a_count_of_pairs_over_a_long_range_of_an_open_end_ends_soon() {
+    // Every model of the range has 100 ints or more, so 10,000 pairs or more.
+    let text = "fn far(h: int) → int = count a, b ∈ 1 .. 100 + h · a + b > 9 + h\n  \
+        rule r_exact must when h ≥ 0 ∧ h ≤ 1 then result = 60\n\
+        fn near(h: int) → int = count a, b ∈ 1 .. h · a ≠ b\n  \
+        rule r_near must when h = 3 then result = 6\n  \
+        rule r_nearer must when h = 3 then result = 5\n";
+    assert_eq!(found(text), breaking(&["r_exact", "r_nearer"]));
+}
+
+#[test]
 fn a_range_past_a_goals_work_breaks_on_an_early_int_and_never_faults() {
     let text = "rule r_first must then ∀ x ∈ 1 .. 1000000000 · x > 5\n\
         rule r_last must then ∀ x ∈ 1 .. 1000000000 · x < 1000000000\n\
