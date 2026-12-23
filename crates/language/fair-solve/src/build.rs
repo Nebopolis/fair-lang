@@ -13,7 +13,6 @@ use crate::computed::Computing;
 use crate::engine::{Asks, Engine, Question};
 use crate::linear::Linear;
 use crate::model::Model;
-use crate::narrow::ROUND_WORK;
 use crate::store::data::Data;
 use crate::store::handle::Term;
 use crate::store::head::{Combine, DecimalOp, Moving, SeqOp, SetOp};
@@ -1447,8 +1446,8 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
     }
 }
 
-/// The most of a check's work its own search of every given may spend: one
-/// part in this many, and no more than a round of few givens.
+/// The part of a check's work its own search of every given may spend: one
+/// in this many.
 const WHOLE_PART: u64 = 4;
 
 impl<'s> Question<'s> {
@@ -1481,17 +1480,14 @@ impl<'s> Question<'s> {
         });
         let end = self.remaining_budget() - most;
         let mut computes = Caller(computes);
-        let first = most.div_ceil(WHOLE_PART).min(ROUND_WORK);
+        let first = most.div_ceil(WHOLE_PART);
         let why = match self.check_budgeted(engine, &mut computes, Some(first)) {
             Ok(answer) => return answer,
             Err(why) => why,
         };
         computes.again();
         let left = self.remaining_budget().saturating_sub(end);
-        match self.proved_from_few(engine, &mut computes, left) {
-            Some(places) => Answer::Proved(places),
-            None => Answer::Unanswered(why),
-        }
+        (self.asked_of_few(engine, &mut computes, left)).unwrap_or(Answer::Unanswered(why))
     }
 }
 

@@ -3,7 +3,8 @@
 //! search does not answer is asked again of none, and each assignment that
 //! search ends with, a model or not, names the givens it breaks, which are
 //! told before the next round. A proof from some of the givens is one from
-//! all. Where every given is told, the question is the one first asked.
+//! all, and a model of some that holds the others is a model of all. Where
+//! every given is told, the question is the one first asked.
 
 use std::collections::{BTreeSet, HashSet};
 use std::hash::Hash;
@@ -20,7 +21,7 @@ use crate::store::term::Store;
 const MOST_TOLD: usize = 2;
 
 /// The most work one round spends while givens are left to tell.
-pub(crate) const ROUND_WORK: u64 = 1_000_000;
+const ROUND_WORK: u64 = 1_000_000;
 
 /// A given not told yet.
 struct Untold {
@@ -68,72 +69,63 @@ fn cone<K: Clone + Eq + Hash>(store: &Store<K>, t: TermId) -> HashSet<TermId> {
     seen
 }
 
-/// Takes from `untold` what the next round tells: of the givens the
-/// assignment breaks, those that read the fewest terms besides `read`, which
-/// grows by theirs. Where it breaks none, of those it does not value, and a
-/// law is valued by no assignment. Where there is none of those either, or
-/// no assignment was read, of all that is left.
-fn told_next<K: Clone + Eq + Hash>(
+/// The places in `untold` of the givens the model breaks, and of those it
+/// does not value: a law is valued by no model.
+fn failing<K: Clone + Eq + Hash>(
     store: &Store<K>,
-    untold: &mut Vec<Untold>,
-    model: Option<&Valuation>,
-    read: &mut HashSet<TermId>,
-) -> Vec<Untold> {
+    untold: &[Untold],
+    model: &Valuation,
+) -> (Vec<usize>, Vec<usize>) {
     let (mut broken, mut unvalued) = (Vec::new(), Vec::new());
-    if let Some(model) = model {
-        let mut eval = Eval::new(store, model);
-        for (at, one) in untold.iter().enumerate() {
-            let value = match store.get(one.holds).node {
-                Node::Forall(_) => None,
-                _ => eval.of::<BoolS>(one.holds).ok(),
-            };
-            match value {
-                Some(true) => {}
-                Some(false) => broken.push(at),
-                None => unvalued.push(at),
-            }
+    let mut eval = Eval::new(store, model);
+    for (at, one) in untold.iter().enumerate() {
+        let value = match store.get(one.holds).node {
+            Node::Forall(_) => None,
+            _ => eval.of::<BoolS>(one.holds).ok(),
+        };
+        match value {
+            Some(true) => {}
+            Some(false) => broken.push(at),
+            None => unvalued.push(at),
         }
     }
-    let of = if !broken.is_empty() {
-        broken
-    } else if !unvalued.is_empty() {
-        unvalued
-    } else {
-        (0..untold.len()).collect()
-    };
+    (broken, unvalued)
+}
+
+/// The places among `of` of the givens that read the fewest terms besides
+/// `read`.
+fn nearest<K: Clone + Eq + Hash>(
+    store: &Store<K>,
+    untold: &[Untold],
+    of: impl IntoIterator<Item = usize>,
+    read: &HashSet<TermId>,
+) -> Vec<usize> {
     let mut ranked: Vec<(usize, usize)> = (of.into_iter())
-        .map(|at| {
-            let new = cone(store, untold[at].holds).difference(read).count();
-            (new, at)
+        .filter_map(|at| {
+            let new = cone(store, untold.get(at)?.holds).difference(read).count();
+            Some((new, at))
         })
         .collect();
     ranked.sort_unstable();
-    let mut next: Vec<usize> = (ranked.into_iter().take(MOST_TOLD))
+    (ranked.into_iter().take(MOST_TOLD))
         .map(|(_, at)| at)
-        .collect();
-    next.sort_unstable();
-    let mut told = Vec::with_capacity(next.len());
-    for at in next.into_iter().rev() {
-        let one = untold.remove(at);
-        read.extend(cone(store, one.holds));
-        told.push(one);
-    }
-    told
+        .collect()
 }
 
 impl<'s> Question<'s> {
-    /// The places of the givens the goal is proved from, asked of few of
-    /// them for at most `most` of the question's work. None where the rounds
-    /// end with no proof: a model of some givens refutes nothing.
+    /// The goal asked of few of the givens for at most `most` of the
+    /// question's work: proved from those told, or refuted by a model of
+    /// those told that holds each one untold. None where the rounds end with
+    /// neither.
     ///
     /// The search goes on from one round to the next, but for a round that
     /// ends unanswered, whose search is dropped.
-    pub(crate) fn proved_from_few<K: Clone + Eq + Hash>(
+    pub(crate) fn asked_of_few<K: Clone + Eq + Hash>(
         &self,
         engine: &mut Engine<'s, K>,
         computes: &mut dyn Computing,
         most: u64,
-    ) -> Option<Vec<usize>> {
+    ) -> Option<Answer<Valuation>> {
         let (givens, goal, budget) = self.asked();
         let end = budget.remaining().saturating_sub(most);
         let mut untold = untold(engine.store, givens, goal);
@@ -150,25 +142,38 @@ impl<'s> Question<'s> {
             } else {
                 left.min(ROUND_WORK)
             };
-            let model = match self.round(engine, computes, &mut open, (&told, round)) {
+            let (model, found) = match self.round(engine, computes, &mut open, (&told, round)) {
                 Ok(Answer::Proved(used)) => {
                     let place = |at: &usize| told.get(*at)?.place;
-                    return Some(used.iter().filter_map(place).collect());
+                    return Some(Answer::Proved(used.iter().filter_map(place).collect()));
                 }
-                Ok(Answer::Refuted(model)) => Some(model),
+                Ok(Answer::Refuted(model)) => (Some(model), true),
                 Ok(Answer::Unanswered(_)) | Err(_) => {
-                    open.take().and_then(|mut dropped| dropped.last_read())
+                    let last = open.take().and_then(|mut dropped| dropped.last_read());
+                    (last, false)
                 }
             };
-            if untold.is_empty() {
+            let (broken, unvalued) = (model.as_ref())
+                .map(|model| failing(engine.store, &untold, model))
+                .unwrap_or_default();
+            let mut next = if !broken.is_empty() {
+                nearest(engine.store, &untold, broken, &read)
+            } else if !unvalued.is_empty() {
+                unvalued
+            } else if found {
+                return model.map(Answer::Refuted);
+            } else {
+                nearest(engine.store, &untold, 0..untold.len(), &read)
+            };
+            if next.is_empty() {
                 return None;
             }
-            told.extend(told_next(
-                engine.store,
-                &mut untold,
-                model.as_ref(),
-                &mut read,
-            ));
+            next.sort_unstable();
+            for at in next.into_iter().rev() {
+                let one = untold.remove(at);
+                read.extend(cone(engine.store, one.holds));
+                told.push(one);
+            }
         }
     }
 
