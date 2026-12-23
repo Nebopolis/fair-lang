@@ -320,11 +320,22 @@ fn a_type_says_which_variants_each_part_of_a_value_is_among() {
 }
 
 #[test]
-fn a_value_of_a_type_parameter_is_of_no_type_the_checks_can_say() {
-    let text = "fn f[T](x: T ∪ int) → bool = x ∈ int\n  \
-        rule r_apart must when x ∈ T then ¬result\n";
+fn a_test_no_type_decides_is_left_undecided() {
+    let rows = [
+        // The type parameter may stand for an int.
+        "fn f[T](x: T ∪ int) → bool = x ∈ int\n  \
+            rule r_apart must when x ∈ T then ¬result\n",
+        // The name may be of a `pot` or of anything else.
+        "fn f(x: NAME) → bool = x ∈ NAME[pot]\n  \
+            rule r_apart must then result\n",
+        "fn f(x: NAME) → bool = x ∈ KIND[`record`]\n  \
+            rule r_apart must then ¬result\n",
+    ];
     let undecided = StepsCode::Undecided.declared();
-    assert_eq!(found(text), vec![(undecided, "r_apart".to_owned())]);
+    for text in rows {
+        let found = found(&format!("{TYPES}{text}"));
+        assert_eq!(found, vec![(undecided, "r_apart".to_owned())], "{text}");
+    }
 }
 
 #[test]

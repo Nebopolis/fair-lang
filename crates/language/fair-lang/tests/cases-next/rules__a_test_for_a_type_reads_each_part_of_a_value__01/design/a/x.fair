@@ -1,0 +1,84 @@
+# fair
+use std.sets { keys }
+interface Sized
+  op Size() → int
+type small = int where self < 3
+type short = text where length(self) < 3
+type secret
+enum hue = red | green | blue
+  subset warm = red | blue
+enum shape = dot | bar { side: int, tint: hue } | ring { side: int }
+  subset flat = dot | bar
+record pot { n: int }
+record lid { ...pot, m: int }
+record can { ...pot, k: int }
+record pair[T] { a: T, b: int }
+record dyed { hue: hue.warm, all: list[hue.warm] }
+enum slot[T] = full { v: T } | empty
+fn opt_int(x: int?) → bool = x ∈ int
+  rule r_opt_int must then result ⇔ x ≠ none
+fn opt_small(x: int?) → bool = x ∈ small
+  rule r_opt_small must then result ⇔ (match x | none → false | @n → n < 3)
+fn opt_both(x: int?) → bool = x ∈ small?
+  rule r_opt_both must then result ⇔ (match x | none → true | @n → n < 3)
+fn opt_warm(x: hue?) → bool = x ∈ hue.warm
+  rule r_opt_warm must then result ⇔ (x = hue.red ∨ x = hue.blue)
+fn opt_lid(x: lid?) → bool = x ∈ pot
+  rule r_opt_lid must then result ⇔ x ≠ none
+fn opt_secret(x: secret?) → bool = x ∈ secret
+  rule r_opt_secret must then result ⇔ x ≠ none
+fn opt_sized(x: Sized?) → bool = x ∈ Sized
+  rule r_opt_sized must then result ⇔ x ≠ none
+fn opt_name(x: NAME?) → bool = x ∈ NAME
+  rule r_opt_name must then result ⇔ x ≠ none
+fn opt_sum(x: (int ∪ text)?) → bool = x ∈ int
+  rule r_opt_sum must when result then x ≠ none
+fn as_opt(x: hue) → bool = x ∈ hue.warm?
+  rule r_as_opt must then result ⇔ x ≠ hue.green
+fn wider(x: lid) → bool = x ∈ pot
+  rule r_wider must then result
+fn narrower(x: pot) → bool = x ∈ lid
+  rule r_narrower must then ¬result
+fn arm_of_none(x: pot ∪ int) → bool = x ∈ lid
+  rule r_arm_of_none must then ¬result
+fn either(x: lid ∪ can) → bool = x ∈ pot
+  rule r_either must then result
+fn whole(x: ratio) → bool = x ∈ int
+  rule r_whole_half must when x = 0.5 then ¬result
+  rule r_whole_two must when x = 2 then result
+fn whole_arm(x: ratio ∪ text) → bool = x ∈ int ∪ text
+  rule r_whole_arm must when ¬result then x ∉ text
+fn span(x: int ∪ duration) → bool = x ∈ int
+  rule r_span must when x = 3s then ¬result
+fn arm_warm(x: hue ∪ int) → bool = x ∈ hue.warm
+  rule r_arm_warm must then result ⇔ (x = hue.red ∨ x = hue.blue)
+fn arms_warm(x: hue ∪ int) → bool = x ∈ hue.warm ∪ small
+  rule r_arms_warm must when x = hue.green then ¬result
+fn listed(x: list[hue]) → bool = x ∈ list[hue.warm]
+  rule r_listed must then result ⇔ (∀ h ∈ x · h ≠ hue.green)
+fn listed_opt(x: list[int?]) → bool = x ∈ list[int]
+  rule r_listed_opt must then result ⇔ (∀ n ∈ x · n ≠ none)
+fn listed_sum(x: list[text ∪ int]) → bool = x ∈ list[short]
+  rule r_listed_sum must when result then ∀ t ∈ x · t ∈ text
+fn listed_twice(x: list[list[hue]]) → bool = x ∈ list[list[hue.warm]]
+  rule r_listed_twice must then result ⇔ (∀ hs ∈ x · ∀ h ∈ hs · h ≠ hue.green)
+fn members(x: set[int?]) → bool = x ∈ set[int]
+  rule r_members must then result ⇔ none ∉ x
+fn held(x: map[int, hue]) → bool = x ∈ map[int, hue.warm]
+  rule r_held must then result ⇔ (∀ k ∈ keys(x) · lookup(x, k) ≠ hue.green)
+fn keyed(x: map[int?, hue]) → bool = x ∈ map[int, hue]
+  rule r_keyed must then result ⇔ none ∉ keys(x)
+fn both(x: (hue, int?)) → bool = x ∈ (hue.warm, int)
+  rule r_both must then result ⇔ (match x | (@h, @n) → h ≠ hue.green ∧ n ≠ none)
+fn flat(x: shape?) → bool = x ∈ shape.flat
+  rule r_flat must when x is ring then ¬result
+fn filled(x: pair[hue]) → bool = x ∈ pair[hue.warm]
+  rule r_filled must then result ⇔ x.a ≠ hue.green
+fn slotted(x: slot[int?]) → bool = x ∈ slot[int]
+  rule r_slotted must then result ⇔ (match x | full { v = @v } → v ≠ none | empty → true)
+fn taken(x: list[int?]) → int = match x | @ns ∈ list[int] → length(ns) | _ → 0
+  rule r_taken must when x = [1, 2] then result = 2
+fn picked(x: hue ∪ int) → int = match x | @h ∈ hue.warm → (match h | red → 1 | blue → 2) | _ → 0
+  rule r_picked must when x = hue.blue then result = 2
+fn kept(x: dyed) → bool = x.hue ≠ hue.green ∧ (∀ h ∈ x.all · h ≠ hue.green)
+  rule r_kept must then result
