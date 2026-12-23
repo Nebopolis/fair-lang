@@ -15,10 +15,12 @@ use crate::{
 use fair_base::OutOfRange;
 use fair_lang_base::Rational;
 
+use crate::build::Caller;
 use crate::engine::tests::{FIRST, SEARCHES, Searched};
 use crate::model::Owing;
 use crate::store::sort::{AnySort, CharS, FinSort, SortForm, held};
 use crate::store::term::Store;
+use crate::theory::DEFAULT_BUDGET;
 
 /// What a variable of these questions stands for.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -2050,5 +2052,71 @@ fn a_map_may_differ_from_one_that_is_empty() -> Tested {
         assert_eq!(e.value(&model, n.into())?, Value::Map(BTreeMap::new()));
         assert_ne!(e.value(&model, m.into())?, Value::Map(BTreeMap::new()));
         Ok(())
+    })
+}
+
+/// `x0 = 0` and each of the next variables one more than the one before,
+/// with `aside` facts of other variables that no proof about these needs.
+fn a_chain_among<'s>(
+    e: &mut Engine<'s, Key>,
+    long: u8,
+    aside: u8,
+) -> Result<(Vec<Sx<'s, BoolS>>, Vec<Sx<'s, IntS>>), Failed> {
+    let (zero, one) = (e.int(0), e.int(1));
+    let chain: Vec<_> = (0..=long).map(|n| e.var(IntS, Key::Job(n))).collect();
+    let mut given = Vec::new();
+    for n in 0..aside {
+        let [a, b] = [n, n + 1].map(|n| e.var(IntS, Key::Owner(n)));
+        given.push(e.le(a, b)?);
+    }
+    given.push(e.same(chain[0], zero)?);
+    for pair in chain.windows(2) {
+        let next = e.add(pair[0], one)?;
+        given.push(e.same(pair[1], next)?);
+    }
+    Ok((given, chain))
+}
+
+/// A question asked of few of its givens is proved from the ones it needs,
+/// named by their places among all of them.
+#[test]
+fn a_goal_is_proved_from_the_few_givens_it_rests_on() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let (given, chain) = a_chain_among(e, 3, 40)?;
+        let two = e.int(2);
+        let goal = e.same(chain[2], two)?;
+        let closed = (given.iter().map(|one| e.closed(*one))).collect::<Result<Vec<_>, _>>()?;
+        let goal = e.closed(goal)?;
+        let question = e.question(&asks, &closed, goal, DEFAULT_BUDGET)?;
+        let few = question.asked_of_few(e, &mut Caller(&mut ()), DEFAULT_BUDGET);
+        let Some(Answer::Proved(mut used)) = few else {
+            panic!("the chain's start and first two steps prove it");
+        };
+        used.sort_unstable();
+        assert_eq!(used, [40, 41, 42]);
+        Tested::Ok(())
+    })
+}
+
+/// A model of the few givens told answers only where it holds the others,
+/// so a goal that fails is refuted by a model of every given.
+#[test]
+fn a_goal_that_fails_is_refuted_by_a_model_of_every_given() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let (given, chain) = a_chain_among(e, 3, 6)?;
+        let two = e.int(2);
+        let goal = e.same(chain[3], two)?;
+        let closed = (given.iter().map(|one| e.closed(*one))).collect::<Result<Vec<_>, _>>()?;
+        let goal = e.closed(goal)?;
+        let question = e.question(&asks, &closed, goal, DEFAULT_BUDGET)?;
+        let few = question.asked_of_few(e, &mut Caller(&mut ()), DEFAULT_BUDGET);
+        let Some(Answer::Refuted(model)) = few else {
+            panic!("the chain's last is 3");
+        };
+        for one in given {
+            assert!(e.read(&model, one)?, "a given fails in the model");
+        }
+        assert_eq!(e.read(&model, chain[3])?, Rational::from(3));
+        Tested::Ok(())
     })
 }

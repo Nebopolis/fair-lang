@@ -87,7 +87,7 @@ impl Computes<'_> for () {
 }
 
 /// The caller's computation, as the engine holds its functions.
-struct Caller<'c, 's>(&'c mut dyn Computes<'s>);
+pub(crate) struct Caller<'c, 's>(pub(crate) &'c mut dyn Computes<'s>);
 
 impl Computing for Caller<'_, '_> {
     fn compute(&mut self, f: held::FnSym, args: &[Value]) -> Option<Value> {
