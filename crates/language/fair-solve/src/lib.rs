@@ -59,6 +59,7 @@ mod profile;
 mod proof;
 #[cfg(test)]
 mod questions_tests;
+mod relevant;
 mod search;
 mod sequences;
 mod sets;

@@ -18,7 +18,7 @@ use crate::store::sort::{BoolS, TermId};
 use crate::store::term::Store;
 
 /// The most givens one round tells.
-const MOST_TOLD: usize = 2;
+const MOST_TOLD: usize = 4;
 
 /// The most work one round spends while givens are left to tell.
 const ROUND_WORK: u64 = 1_000_000;
