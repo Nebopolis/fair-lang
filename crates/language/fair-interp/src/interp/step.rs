@@ -1893,6 +1893,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let declared_before: std::collections::HashSet<fair_names::symbols::ValueId> =
             self.memo.declared.keys().copied().collect();
         let laws_before = self.memo.laws.clone();
+        let (applied_before, met_before) = (self.memo.applied.clone(), self.memo.met.clone());
         let defines_before = self.memo.defines.len();
         self.inner.push(Layer::new(true));
         let mut lowered = Vec::with_capacity(rules.len());
@@ -1931,6 +1932,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             .declared
             .retain(|id, _| declared_before.contains(id));
         self.memo.laws = laws_before;
+        (self.memo.applied, self.memo.met) = (applied_before, met_before);
         self.memo.defines.truncate(defines_before);
         (lowered, reads_collection)
     }

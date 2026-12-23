@@ -1,0 +1,84 @@
+note[open.silent] a/x.fair:5: a.told has no definition, no contract and no `via observed`, so a rule that reads it is not decided: state what it gives
+note[open.silent] a/x.fair:9: a.scaled has no definition, no contract and no `via observed`, so a rule that reads it is not decided: state what it gives
+note[open.silent] a/x.fair:12: a.many has no definition, no contract and no `via observed`, so a rule that reads it is not decided: state what it gives
+note[open.silent] a/x.fair:16: a.every has no definition, no contract and no `via observed`, so a rule that reads it is not decided: state what it gives
+note[open.silent] a/x.fair:20: a.some has no definition, no contract and no `via observed`, so a rule that reads it is not decided: state what it gives
+note[open.silent] a/x.fair:24: a.among has no definition, no contract and no `via observed`, so a rule that reads it is not decided: state what it gives
+note[open.silent] a/x.fair:28: a.above has no definition, no contract and no `via observed`, so a rule that reads it is not decided: state what it gives
+note[open.silent] a/x.fair:32: a.low has no definition, no contract and no `via observed`, so a rule that reads it is not decided: state what it gives
+note[open.silent] a/x.fair:33: a.mid has no definition, no contract and no `via observed`, so a rule that reads it is not decided: state what it gives
+note[open.silent] a/x.fair:37: a.even has no definition, no contract and no `via observed`, so a rule that reads it is not decided: state what it gives
+note[open.silent] a/x.fair:40: a.field has no definition, no contract and no `via observed`, so a rule that reads it is not decided: state what it gives
+note[open.silent] a/x.fair:43: a.left has no definition, no contract and no `via observed`, so a rule that reads it is not decided: state what it gives
+note[open.silent] a/x.fair:44: a.right has no definition, no contract and no `via observed`, so a rule that reads it is not decided: state what it gives
+gap[steps.stated] a/x.fair:6: a.r_told states what a.told gives, which no body of the design shows, and the check found no contradiction with what else the design states of it
+gap[steps.stated] a/x.fair:10: a.r_scaled states what a.scaled gives, which no body of the design shows, and the check found no contradiction with what else the design states of it
+gap[steps.stated] a/x.fair:13: a.r_many states what a.many gives, which no body of the design shows, and the check found no contradiction with what else the design states of it
+gap[steps.stated] a/x.fair:17: a.r_every states what a.every gives, which no body of the design shows, and the check found no contradiction with what else the design states of it
+gap[steps.stated] a/x.fair:21: a.r_some states what a.some gives, which no body of the design shows, and the check found no contradiction with what else the design states of it
+gap[steps.stated] a/x.fair:25: a.r_among states what a.among gives, which no body of the design shows, and the check found no contradiction with what else the design states of it
+gap[steps.stated] a/x.fair:34: a.r_low states what a.low, a.mid give, which no body of the design shows, and the check found no contradiction with what else the design states of them
+gap[steps.stated] a/x.fair:38: a.r_even states what a.even gives, which no body of the design shows, and the check found no contradiction with what else the design states of it
+gap[steps.stated] a/x.fair:41: a.r_field states what a.field gives, which no body of the design shows, and the check found no contradiction with what else the design states of it
+gap[steps.stated] a/x.fair:45: a.r_same states what a.left, a.right give, which no body of the design shows, and the check found no contradiction with what else the design states of them
+gap[steps.stated_undecided] a/x.fair:29: a.r_above states what a.above gives, which no body of the design shows; the check did not decide whether it can hold with what else the design states of it: the search tried it at 3 values of its variables, and at each some value of the ops with no body lets it hold
+gap[steps.stated_undecided] a/x.fair:35: a.r_mid states what a.mid gives, which no body of the design shows; the check did not decide whether it can hold with what else the design states of it: the values the search found the ops with no body may give, under which it fails nowhere, are not shown to meet what else is stated of them
+error[types.refinement] a/x.fair:8: -1 where a.not_by_told.n = -1 breaks the refinement a.nat states, which the parameter a.needs.n of a.needs asks
+error[types.refinement] a/x.fair:15: -1 where a.not_by_many.xs = [-1] breaks the refinement a.nat states, which the parameter a.needs.n of a.needs asks
+error[types.refinement] a/x.fair:19: -1 where a.not_by_every.n = -1 breaks the refinement a.nat states, which the parameter a.needs.n of a.needs asks
+error[types.refinement] a/x.fair:23: -1 where a.not_by_some.n = -1 breaks the refinement a.nat states, which the parameter a.needs.n of a.needs asks
+error[types.refinement] a/x.fair:27: -1 breaks the refinement a.nat states, which the parameter a.needs.n of a.needs asks
+error[types.refinement] a/x.fair:31: -1 where a.not_by_above.n = -1 breaks the refinement a.nat states, which the parameter a.needs.n of a.needs asks
+error[types.refinement] a/x.fair:50: -1 where a.not_sized.n = -1 breaks the refinement a.nat states, which the field a.counted.n asks
+error[types.refinement] a/x.fair:50: -1 where a.not_sized.n = -1 breaks the refinement a.nat states, which the parameter a.needs.n of a.needs asks
+warning[types.undecided] a/x.fair:39: not decided: a.r_even states what a function it reads gives, in a form the check does not use here
+warning[types.undecided] a/x.fair:42: not decided: a.r_field states what a function it reads gives, in a form the check does not use here
+warning[types.undecided] a/x.fair:46: not decided: a.r_same states what a function it reads gives, in a form the check does not use here
+error[names.no_row] a/x.fair:2: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:3: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:4: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:5: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:6: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:7: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:8: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:9: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:10: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:11: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:12: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:13: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:14: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:15: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:16: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:17: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:18: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:19: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:20: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:21: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:22: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:23: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:24: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:25: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:26: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:27: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:28: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:29: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:30: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:31: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:32: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:33: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:34: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:35: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:36: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:37: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:38: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:39: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:40: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:41: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:42: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:43: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:44: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:45: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:46: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:47: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:48: the node has no row in the ids table: run fmt on the design to mint it one
+error[names.no_row] a/x.fair:50: the node has no row in the ids table: run fmt on the design to mint it one

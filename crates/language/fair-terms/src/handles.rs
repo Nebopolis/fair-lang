@@ -2045,21 +2045,42 @@ impl<'b> TermRef<'b> {
         }
     }
 
+    /// The term it reads the same value as, where it reads one at another
+    /// type.
+    fn same_value(mut self) -> TermRef<'b> {
+        loop {
+            self = match self.raw_kind() {
+                Form::Narrowed(of) => self.body.term(*of),
+                Form::Op(Operation::Coerce(how, of)) if !how.changes_value() => self.body.term(*of),
+                _ => return self,
+            };
+        }
+    }
+
     /// Every law trigger `(head, parameter_indices)` at or under the term whose
-    /// operands are all among `params`.
+    /// operands are all among `params`. A call takes each at its own type or
+    /// at another it is the same value of.
     #[must_use]
     pub fn law_triggers(self, params: &[LocalRef<'b>]) -> Vec<(LawHead, Box<[usize]>)> {
-        let place = |t: TermRef<'_>| {
-            if let Form::Local(local) = t.raw_kind() {
-                params.iter().position(|one| one.id == *local)
-            } else {
-                None
-            }
-        };
         let mut out = Vec::new();
         for t in self.descendants() {
             let Some((head, operands)) = t.law_head_and_operands() else {
                 continue;
+            };
+            let place = |t: TermRef<'b>| {
+                let read = match head {
+                    LawHead::Call(_) => t.same_value(),
+                    LawHead::Product
+                    | LawHead::Quotient
+                    | LawHead::Set(_)
+                    | LawHead::Concat
+                    | LawHead::Computed(_) => t,
+                };
+                if let Form::Local(local) = read.raw_kind() {
+                    params.iter().position(|one| one.id == *local)
+                } else {
+                    None
+                }
             };
             if let Some(places) = operands
                 .as_slice()

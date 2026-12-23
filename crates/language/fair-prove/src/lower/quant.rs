@@ -1366,12 +1366,12 @@ impl<'m, 's> Solving<'m, '_, 's> {
     }
 
     /// The truth `stated` says of a law: its body, with what the body was
-    /// given, and its triggers.
+    /// given, and its triggers, unfolded as `unfolds` says.
     fn stated(
         &mut self,
         (params, vars): (&[Sort<'m, 's>], &[Sort<'m, 's>]),
         body: &mut dyn FnMut(&mut Self, &[Value<'m, 's>]) -> Laid<'m, 's>,
-        reached: bool,
+        unfolds: Unfolds,
     ) -> Truth<'m, 's> {
         let mut opaque = Vec::with_capacity(params.len());
         for param in params {
@@ -1381,11 +1381,6 @@ impl<'m, 's> Solving<'m, '_, 's> {
         for var in vars {
             sorts.push(var.solver(self.engine)?);
         }
-        let unfolds = if reached {
-            Unfolds::Reached
-        } else {
-            Unfolds::Every
-        };
         self.scoped_law((&opaque, unfolds, &sorts), |w, locals| {
             let values: Vec<Value<'m, 's>> = (locals.iter().zip(vars))
                 .map(|(local, sort)| Ok(Lowered::of(*local, sort)))
@@ -2139,8 +2134,14 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         met: bool,
         from: Given<'m>,
     ) -> bool {
-        let reached = from.defines();
-        let stated = self.stated((params, vars), body, reached);
+        let unfolds = if from.defines() {
+            Unfolds::Reached
+        } else if from.assumes() {
+            Unfolds::Kept
+        } else {
+            Unfolds::Every
+        };
+        let stated = self.stated((params, vars), body, unfolds);
         if stated.is_err() && !met {
             return false;
         }

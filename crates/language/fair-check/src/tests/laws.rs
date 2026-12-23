@@ -186,6 +186,200 @@ fn a_callers_rule_that_follows_from_a_stated_law_alone_holds_and_waits_on_that_l
     assert!(words.contains("`a.r_low`"), "{words}");
 }
 
+/// What the check decided of the rule `rule`, which stands under a function.
+fn decided_under(design: &Design, rule: &str) -> Decision {
+    let checked = design.checked();
+    let under = find::<kind::Rule>(design.modelled(), rule)
+        .for_inputs()
+        .expect("a rule under a function");
+    let goal = Goal::from(fair_prove::ForInputs::from(under));
+    let decided = super::decided_of(&checked.ledger, &goal);
+    let [decided] = decided.as_slice() else {
+        panic!("one goal of {rule}, not {decided:?}");
+    };
+    decided.decision()
+}
+
+/// A rule over `told`, `ruled` and `kin`, a call it shows is at least 0 and
+/// one it does not, each with its caller's parameters.
+type Stated = (
+    &'static str,
+    (&'static str, &'static str),
+    (&'static str, &'static str),
+);
+
+/// Rules a goal is given at the calls it makes.
+const GIVEN: &[Stated] = &[
+    (
+        "∀ n ∈ nat · told(n) ≥ 0",
+        ("n: nat", "told(n)"),
+        ("n: int", "told(n)"),
+    ),
+    (
+        "∀ n ∈ int where n > 2 · told(n) ≥ 0",
+        ("n: int", "told(match n > 2 | true → n | _ → 3)"),
+        ("n: int", "told(n)"),
+    ),
+    (
+        "∀ q ∈ ratio · scaled(q) ≥ 0",
+        ("n: int", "scaled(n)"),
+        ("n: int", "told(n)"),
+    ),
+    (
+        "∀ xs ∈ list[nat] · many(xs) ≥ 0",
+        ("n: nat", "many([n])"),
+        ("n: int", "many([n])"),
+    ),
+    (
+        "∀ s ∈ set[int] · (∀ x ∈ s · x ≥ 0) ⇒ held(s) ≥ 0",
+        ("n: nat", "held({ n })"),
+        ("n: int", "held({ n })"),
+    ),
+    (
+        "∀ s ∈ set[int] · (∃ x ∈ s · x ≥ 0) ⇒ held(s) ≥ 0",
+        ("n: nat", "held({ n })"),
+        ("n: int", "held({ n })"),
+    ),
+    (
+        "∀ s ∈ set[int] · held(s) ≥ 0 ∨ (∃ x ∈ s · x < 0)",
+        ("n: nat", "held({ n })"),
+        ("n: int", "held({ n })"),
+    ),
+    (
+        "∀ s ∈ set[int] · s ⊆ { 1, 2 } ⇒ held(s) ≥ 0",
+        ("n: (int where self = 1)", "held({ n })"),
+        ("n: nat", "held({ n })"),
+    ),
+    (
+        "∀ s ∈ set[int] · ∀ x ∈ s · held(s) ≥ x",
+        ("n: nat", "held({ n })"),
+        ("n: int", "held({ n })"),
+    ),
+    (
+        "∀ c ∈ counted · weigh(c) ≥ c.n",
+        ("c: counted", "weigh(c)"),
+        ("c: counted", "weigh(c) - 1"),
+    ),
+    // The second rule is of a function the goal reads through the first alone.
+    (
+        "∀ n ∈ int · told(n) ≥ kin(n)\nrule r_next must then ∀ n ∈ int · kin(n) ≥ 0",
+        ("n: int", "told(n)"),
+        ("n: int", "told(n) - 1"),
+    ),
+];
+
+/// Rules no call of whose variables alone a goal is given them at.
+const NOT_GIVEN: &[Stated] = &[
+    (
+        "∀ n ∈ int · told(n + n) ≥ 0",
+        ("n: int", "told(n + n)"),
+        ("n: int", "told(n)"),
+    ),
+    (
+        "∀ c ∈ counted · told(c.n) ≥ 0",
+        ("c: counted", "told(c.n)"),
+        ("n: int", "told(n)"),
+    ),
+    (
+        "∀ s ∈ set[int] · ∀ n ∈ s · told(n) ≥ 0",
+        ("n: int", "told(n)"),
+        ("n: int", "told(n) - 1"),
+    ),
+    (
+        "∀ n ∈ int · ∀ m ∈ int · told(n) = kin(m)",
+        ("n: int, m: int", "told(n) - told(m)"),
+        ("n: int", "told(n)"),
+    ),
+];
+
+/// The design that states `rule` and calls what it is of twice.
+fn calling((rule, shown, not): &Stated) -> Design {
+    let caller = |name: &str, (takes, gives): (&str, &str)| {
+        format!(
+            "fn {name}({takes}) → int = {gives}\n  \
+             rule r_{name} must then result ≥ 0\n"
+        )
+    };
+    Design::load(&format!(
+        "type nat = int where self ≥ 0\n\
+         record counted {{ n: nat }}\n\
+         fn told(n: int) → int ∈ int\n\
+         fn kin(n: int) → int ∈ int\n\
+         fn scaled(q: ratio) → int ∈ int\n\
+         fn many(xs: list[int]) → int ∈ int\n\
+         fn held(s: set[int]) → int ∈ int\n\
+         fn weigh(c: counted) → int ∈ int\n\
+         rule r_stated must then {rule}\n{}{}",
+        caller("shown", *shown),
+        caller("not_shown", *not),
+    ))
+}
+
+#[test]
+fn a_call_keeps_what_each_rule_states_of_its_function_and_no_more() {
+    for row in GIVEN {
+        let design = calling(row);
+        assert_eq!(
+            decided_under(&design, "r_shown"),
+            Decision::Holds,
+            "{row:?}"
+        );
+        assert_eq!(
+            decided_under(&design, "r_not_shown"),
+            Decision::Breaks,
+            "{row:?}"
+        );
+    }
+}
+
+#[test]
+fn a_goal_not_given_a_rule_of_a_function_it_reads_is_undecided_and_names_the_rule() {
+    for row in NOT_GIVEN {
+        let design = calling(row);
+        let undecided = |rule| decided_under(&design, rule) == Decision::Undecided;
+        assert!(undecided("r_shown"), "{row:?}");
+        assert!(undecided("r_not_shown"), "{row:?}");
+        let checked = design.checked();
+        let words = (checked.findings())
+            .map(|shown| Plainly(&shown.message()).to_string())
+            .filter(|words| words.contains("`a.r_stated` states what a function it reads gives"));
+        assert_eq!(words.count(), 2, "{row:?}");
+    }
+}
+
+#[test]
+fn a_law_says_nothing_of_a_value_that_is_none_of_its_parameters_type() {
+    let design = Design::load(
+        "type nat = int where self ≥ 0\n\
+         record counted { n: nat }\n\
+         fn size_of(c: counted) → int = c.n\n\
+         fn sized(c: counted) = size_of(c) ≥ 0\n  via law\n\
+         pub fn made(n: int) → int = size_of(counted { n = n })\n  \
+         rule r_made must then result ≥ 0\n",
+    );
+    assert_eq!(decided_under(&design, "r_made"), Decision::Breaks);
+}
+
+/// A law of the design is asked with std's alone, so what a stated rule says
+/// of a function it reads is not known to be broken.
+#[test]
+fn a_law_that_reads_a_function_a_rule_states_is_undecided_and_never_false() {
+    let design = Design::load(
+        "type nat = int where self ≥ 0\n\
+         fn told(n: int) → int ∈ int\n\
+         rule r_told must then ∀ n ∈ nat · told(n) ≥ 0\n\
+         fn told_law(n: nat) = told(n) ≥ 0\n  via law\n",
+    );
+    let checked = design.checked();
+    let words: Vec<String> = (checked.findings())
+        .map(|shown| Plainly(&shown.message()).to_string())
+        .collect();
+    let of_law = |words: &&String| words.contains("told_law");
+    assert_eq!(words.iter().find(of_law), None);
+    let named = "`a.r_told` states what a function it reads gives";
+    assert!(words.iter().any(|one| one.contains(named)), "{words:?}");
+}
+
 #[test]
 fn a_law_what_else_is_stated_implies_holds_with_no_finding() {
     for (rule, over) in [

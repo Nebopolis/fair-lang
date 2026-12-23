@@ -111,6 +111,9 @@ pub(crate) struct Instances {
     /// How many of `terms` each law in `laws` was last matched against (indexed in parallel with `laws`).
     matched: Vec<usize>,
     done: HashSet<Instance>,
+    /// What each instance stated says of a law whose instances a model has to
+    /// keep, with its law.
+    kept: Vec<(TermId, TermId)>,
     /// The generation of each term an instance brought in.
     generations: HashMap<TermId, usize>,
     /// Each law some instance of which was withheld, with why.
@@ -487,6 +490,9 @@ impl Enters for Instances {
                 Ok(holds) => {
                     self.bring(store, holds, generation);
                     out.push(Axiom::Instance { law, holds });
+                    if unfolds.keeps() {
+                        self.kept.push((law, holds));
+                    }
                     self.done.insert(instance);
                 }
                 Err(why) => self.withhold(law, why.halted()),
@@ -500,6 +506,14 @@ impl Enters for Instances {
 const BOUND: Unanswered = Unanswered::Withheld(Unknown::limit(Limit::Laws));
 
 impl Instances {
+    /// What each instance says that a model has to keep, of a law held true.
+    pub(crate) fn kept(&self) -> impl Iterator<Item = TermId> {
+        let laws: HashSet<TermId> = (self.said.told().iter())
+            .filter_map(|(law, holds)| holds.then_some(*law))
+            .collect();
+        (self.kept.iter()).filter_map(move |(law, holds)| laws.contains(law).then_some(*holds))
+    }
+
     /// Notes each term of `holds` no generation was noted of as of `generation`.
     fn bring<K: Clone + Eq + Hash>(&mut self, store: &Store<K>, holds: TermId, generation: usize) {
         let mut todo = vec![holds];

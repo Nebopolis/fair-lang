@@ -437,8 +437,13 @@ pub(crate) enum Chosen {
 /// Which instances of a law a model needs before it answers.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Unfolds {
+    /// Every instance its triggers match, each true in the model: nothing
+    /// else says what the functions it reads give.
+    Kept,
     /// Every instance its triggers match: a model found where the search
-    /// left one out is no answer.
+    /// left one out is no answer. The law follows from what its operations
+    /// are, which whoever asked computes, so a model that leaves an
+    /// instance open is no worse.
     Every,
     /// The instances the search reached: the law defines a function, and a
     /// model found where the search left an instance out may give the
@@ -451,8 +456,16 @@ impl Unfolds {
     /// The most generations of the law's instances one question states.
     pub(crate) const fn generations(self) -> usize {
         match self {
-            Unfolds::Every => 8,
+            Unfolds::Kept | Unfolds::Every => 8,
             Unfolds::Reached => 1,
+        }
+    }
+
+    /// Whether each instance stated has to be true in a model.
+    pub(crate) const fn keeps(self) -> bool {
+        match self {
+            Unfolds::Kept => true,
+            Unfolds::Every | Unfolds::Reached => false,
         }
     }
 
@@ -460,7 +473,7 @@ impl Unfolds {
     /// law left unfolded withholds it.
     pub(crate) fn withholds(self) -> bool {
         match self {
-            Unfolds::Every => true,
+            Unfolds::Kept | Unfolds::Every => true,
             Unfolds::Reached => false,
         }
     }
