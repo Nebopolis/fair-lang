@@ -1298,6 +1298,12 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         self.laws_given(w);
     }
 
+    /// Gives the domain each law of std a goal may be given, whatever was
+    /// read.
+    pub fn give_std_laws(&mut self, w: &mut W) {
+        self.std_laws_given(w);
+    }
+
     /// Whether the interpretation made a call of the step, whose rules may
     /// leave a value it writes open.
     #[must_use]

@@ -164,6 +164,9 @@ pub(crate) enum Command {
         /// Call std's functions too.
         #[arg(long, requires = "known")]
         std: bool,
+        /// Print instead the laws of std a question may be given, which `lean/` proves.
+        #[arg(long, conflicts_with_all = ["known", "judged"])]
+        laws: bool,
         /// Print with each question what the checker decides of it.
         #[arg(long, conflicts_with = "known")]
         judged: bool,

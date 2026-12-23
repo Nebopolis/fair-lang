@@ -44,6 +44,21 @@ opt-level = 2
 [profile.dev.package.fair-lang]
 opt-level = 1
 
+[profile.dev.package.fair-solve]
+opt-level = 1
+
+[profile.dev.package.fair-prove]
+opt-level = 1
+
+[profile.dev.package.fair-interp]
+opt-level = 1
+
+[profile.dev.package.fair-value]
+opt-level = 1
+
+[profile.dev.package.fair-terms]
+opt-level = 1
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"

@@ -415,6 +415,14 @@ impl<'m, W: super::theory::World<'m>, Over: Standing<'m>>
         }
     }
 
+    /// Gives the domain each law of std a goal may be given.
+    pub(super) fn std_laws_given(&mut self, w: &mut W) {
+        for law in self.within.laws().given(true) {
+            self.law_given(Defined::Stated(law.of), Some(&law.covers), true, w);
+        }
+        self.laws_defined(w);
+    }
+
     /// Gives the domain each law the design states of a function or an op
     /// the goal applies, and each it states of what those laws apply in
     /// turn. One the goal cannot be given is a doubt: what the domain finds

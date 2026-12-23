@@ -1,0 +1,15 @@
+name = "FairCore"
+defaultTargets = ["FairCore", "faircases"]
+
+[[input_file]]
+name = "stdLaws"
+path = "std.json"
+text = true
+
+[[lean_lib]]
+name = "FairCore"
+needs = ["stdLaws"]
+
+[[lean_exe]]
+name = "faircases"
+root = "Cases"
