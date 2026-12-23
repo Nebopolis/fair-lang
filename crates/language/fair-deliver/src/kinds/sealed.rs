@@ -14,7 +14,8 @@ use fair_names::language::LibraryEnum;
 use fair_std::{DeliverModule, KindRecord, ScopeRule};
 
 use super::{
-    CodeFolder, Covering, Form, Grouping, HeadedFile, KindDecl, KindField, PlainFolder, Rule,
+    CodeFolder, Covering, Form, Grouping, HeadedFile, HeadedPath, HeadedTarget, KindDecl,
+    KindField, PlainFolder, Rule,
 };
 use crate::KindName;
 use crate::scope::{DeclaredOn, ReadDeliverable, UnreadDeliverable};
@@ -99,6 +100,8 @@ enum Shipment {
     CodeFolder(RepoDir),
     /// One file whose sections ties place nodes in, as a page's.
     HeadedFile(RepoPath),
+    /// One headed file or a folder of headed files, as a unified docs deliverable's.
+    HeadedTarget(HeadedPath),
     /// A folder ties name nothing of, as a workspace's.
     PlainFolder(RepoDir),
 }
@@ -112,12 +115,24 @@ impl Ships {
     pub(crate) const fn places_as(&self, other: &Ships) -> bool {
         match (&self.0, &other.0) {
             (Shipment::CodeFolder(_), Shipment::CodeFolder(_))
-            | (Shipment::HeadedFile(_), Shipment::HeadedFile(_)) => true,
-            (Shipment::CodeFolder(_), Shipment::HeadedFile(_) | Shipment::PlainFolder(_))
-            | (Shipment::HeadedFile(_), Shipment::CodeFolder(_) | Shipment::PlainFolder(_))
+            | (
+                Shipment::HeadedFile(_) | Shipment::HeadedTarget(_),
+                Shipment::HeadedFile(_) | Shipment::HeadedTarget(_),
+            ) => true,
+            (
+                Shipment::CodeFolder(_),
+                Shipment::HeadedFile(_) | Shipment::HeadedTarget(_) | Shipment::PlainFolder(_),
+            )
+            | (
+                Shipment::HeadedFile(_) | Shipment::HeadedTarget(_),
+                Shipment::CodeFolder(_) | Shipment::PlainFolder(_),
+            )
             | (
                 Shipment::PlainFolder(_),
-                Shipment::CodeFolder(_) | Shipment::HeadedFile(_) | Shipment::PlainFolder(_),
+                Shipment::CodeFolder(_)
+                | Shipment::HeadedFile(_)
+                | Shipment::HeadedTarget(_)
+                | Shipment::PlainFolder(_),
             ) => false,
         }
     }
@@ -126,7 +141,7 @@ impl Ships {
     pub(crate) const fn place(&self) -> &'static str {
         match self.0 {
             Shipment::CodeFolder(_) => "code files",
-            Shipment::HeadedFile(_) => "headings",
+            Shipment::HeadedFile(_) | Shipment::HeadedTarget(_) => "headings",
             Shipment::PlainFolder(_) => "nothing",
         }
     }
@@ -140,16 +155,24 @@ impl Ships {
     pub(crate) const fn deliverable_place(&self) -> DeliverablePlace<'_> {
         match &self.0 {
             Shipment::CodeFolder(dir) => DeliverablePlace::CodeFolder(dir),
-            Shipment::HeadedFile(file) => DeliverablePlace::File(file),
-            Shipment::PlainFolder(dir) => DeliverablePlace::PlainFolder(dir),
+            Shipment::HeadedFile(file) | Shipment::HeadedTarget(HeadedPath::File(file)) => {
+                DeliverablePlace::File(file)
+            }
+            Shipment::PlainFolder(dir) | Shipment::HeadedTarget(HeadedPath::Folder(dir)) => {
+                DeliverablePlace::PlainFolder(dir)
+            }
         }
     }
 
     /// The repository entry where what it ships lies.
     pub(crate) fn entry(&self) -> RepoEntry {
         match &self.0 {
-            Shipment::CodeFolder(dir) | Shipment::PlainFolder(dir) => RepoEntry::Dir(dir.clone()),
-            Shipment::HeadedFile(file) => RepoEntry::File(file.clone()),
+            Shipment::CodeFolder(dir)
+            | Shipment::PlainFolder(dir)
+            | Shipment::HeadedTarget(HeadedPath::Folder(dir)) => RepoEntry::Dir(dir.clone()),
+            Shipment::HeadedFile(file) | Shipment::HeadedTarget(HeadedPath::File(file)) => {
+                RepoEntry::File(file.clone())
+            }
         }
     }
 }
@@ -231,7 +254,7 @@ impl Shipper for CodeFolder {
     fn of(ships: &Ships) -> Option<&RepoDir> {
         match &ships.0 {
             Shipment::CodeFolder(dir) => Some(dir),
-            Shipment::HeadedFile(_) | Shipment::PlainFolder(_) => None,
+            Shipment::HeadedFile(_) | Shipment::HeadedTarget(_) | Shipment::PlainFolder(_) => None,
         }
     }
 }
@@ -251,7 +274,7 @@ impl Shipper for PlainFolder {
     fn of(ships: &Ships) -> Option<&RepoDir> {
         match &ships.0 {
             Shipment::PlainFolder(dir) => Some(dir),
-            Shipment::CodeFolder(_) | Shipment::HeadedFile(_) => None,
+            Shipment::CodeFolder(_) | Shipment::HeadedFile(_) | Shipment::HeadedTarget(_) => None,
         }
     }
 }
@@ -277,7 +300,51 @@ impl Shipper for HeadedFile {
     fn of(ships: &Ships) -> Option<&RepoPath> {
         match &ships.0 {
             Shipment::HeadedFile(file) => Some(file),
-            Shipment::CodeFolder(_) | Shipment::PlainFolder(_) => None,
+            Shipment::CodeFolder(_) | Shipment::HeadedTarget(_) | Shipment::PlainFolder(_) => None,
+        }
+    }
+}
+
+impl Shipper for HeadedTarget {
+    fn ships(self, written: &str) -> Option<Ships> {
+        if written.ends_with('/') {
+            return design()
+                .resolve(written)
+                .ok()
+                .map(|dir| Ships(Shipment::HeadedTarget(HeadedPath::Folder(dir))));
+        }
+        if let Some(file) = design().resolve_file(written) {
+            if let Some(ext) = file.extension() {
+                return (self.extensions.iter())
+                    .any(|one| ext.eq_ignore_ascii_case(one.0))
+                    .then_some(Ships(Shipment::HeadedTarget(HeadedPath::File(file))));
+            }
+            return design()
+                .resolve(written)
+                .ok()
+                .map(|dir| Ships(Shipment::HeadedTarget(HeadedPath::Folder(dir))));
+        }
+        design()
+            .resolve(written)
+            .ok()
+            .map(|dir| Ships(Shipment::HeadedTarget(HeadedPath::Folder(dir))))
+    }
+
+    fn names(self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let ends: Vec<String> = (self.extensions.iter())
+            .map(|ext| format!("`.{ext}`"))
+            .collect();
+        write!(
+            f,
+            "a folder or one file whose name ends in {}",
+            ends.join(" or ")
+        )
+    }
+
+    fn of(ships: &Ships) -> Option<&HeadedPath> {
+        match &ships.0 {
+            Shipment::HeadedTarget(path) => Some(path),
+            Shipment::CodeFolder(_) | Shipment::HeadedFile(_) | Shipment::PlainFolder(_) => None,
         }
     }
 }

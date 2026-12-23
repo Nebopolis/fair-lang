@@ -68,6 +68,44 @@ pub struct HeadedFile {
     pub extensions: &'static [Extension],
 }
 
+/// What a [`HeadedTarget`] deliverable ships: either one headed file (such as `README.md`)
+/// or a folder of headed files (such as `docs/`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HeadedPath {
+    /// A single headed file.
+    File(RepoPath),
+    /// A folder of headed files.
+    Folder(RepoDir),
+}
+
+impl HeadedPath {
+    /// Returns the file path when this target ships a single file.
+    #[must_use]
+    pub const fn as_file(&self) -> Option<&RepoPath> {
+        match self {
+            HeadedPath::File(file) => Some(file),
+            HeadedPath::Folder(_) => None,
+        }
+    }
+
+    /// Returns the folder path when this target ships a directory of files.
+    #[must_use]
+    pub const fn as_folder(&self) -> Option<&RepoDir> {
+        match self {
+            HeadedPath::File(_) => None,
+            HeadedPath::Folder(dir) => Some(dir),
+        }
+    }
+}
+
+/// Either one headed file ending in one of `extensions` (matched without case) or a folder of
+/// headed files whose sections ties place nodes in by their headings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeadedTarget {
+    /// The extensions a single-file path may end in.
+    pub extensions: &'static [Extension],
+}
+
 impl Form for CodeFolder {
     type Ships = RepoDir;
 }
@@ -78,6 +116,10 @@ impl Form for PlainFolder {
 
 impl Form for HeadedFile {
     type Ships = RepoPath;
+}
+
+impl Form for HeadedTarget {
+    type Ships = HeadedPath;
 }
 
 /// How a kind's deliverables take the design, the type its declaration carries: [`Grouping`] or [`Covering`]. Each marker pairs with a [`fair_std::ScopeRule`] case.

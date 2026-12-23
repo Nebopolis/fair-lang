@@ -2,12 +2,12 @@
 
 use std::collections::BTreeSet;
 
-use fair_base::{Is, Name};
+use fair_base::{Is, Name, PartKey};
 use fair_names::codes::CheckCode;
 use fair_sema::model::value::ModelValue;
 use fair_std::KindRecord;
 
-use crate::FieldValue;
+use crate::{FieldValue, PartsOf};
 
 #[derive(Clone, Debug, PartialEq, Eq, Is)]
 #[is(on = FieldType)]
@@ -33,6 +33,8 @@ enum FieldOf {
     Texts,
     /// A single text string, empty where the design leaves it out.
     Text,
+    /// A set of design names (`set[NAME]`), empty where the design leaves it out.
+    Names,
 }
 
 /// The type of a field a kind declares, from the few a kind may use: a
@@ -69,6 +71,12 @@ impl FieldType {
         FieldType(FieldOf::Text)
     }
 
+    /// A set of design names (`set[NAME]`), empty where a deliverable leaves it out.
+    #[must_use]
+    pub const fn names() -> FieldType {
+        FieldType(FieldOf::Names)
+    }
+
     /// Adds the field `field` of this type, which states `about`, to a kind's record.
     pub(crate) fn declare(&self, record: &mut KindRecord<'_>, field: &Name, about: &str) {
         match &self.0 {
@@ -91,11 +99,14 @@ impl FieldType {
             FieldOf::Text => {
                 record.text(field, about);
             }
+            FieldOf::Names => {
+                record.names(field, about);
+            }
         }
     }
 
     /// The value a design's value `held` gives a field of this type, none where it is not of the type.
-    pub(crate) fn read(&self, held: &ModelValue<'_>) -> Option<FieldValue> {
+    pub(crate) fn read(&self, held: &ModelValue<'_>, parts: &dyn PartsOf) -> Option<FieldValue> {
         match &self.0 {
             FieldOf::Bool { .. } => held.raw().as_bool().map(FieldValue::bool),
             FieldOf::Checks => {
@@ -118,6 +129,12 @@ impl FieldType {
                 .optional_text()
                 .flatten()
                 .map(|s| FieldValue::text(s.to_owned())),
+            FieldOf::Names => {
+                let resolved: BTreeSet<PartKey> = (held.members()?.iter())
+                    .filter_map(|each| parts.part(each))
+                    .collect();
+                Some(FieldValue::names(resolved))
+            }
         }
     }
 
@@ -125,7 +142,11 @@ impl FieldType {
     pub(crate) fn truth(&self, held: Option<&FieldValue>) -> bool {
         match &self.0 {
             FieldOf::Bool { default } => held.and_then(FieldValue::truth).unwrap_or(*default),
-            FieldOf::Checks | FieldOf::Choice { .. } | FieldOf::Texts | FieldOf::Text => false,
+            FieldOf::Checks
+            | FieldOf::Choice { .. }
+            | FieldOf::Texts
+            | FieldOf::Text
+            | FieldOf::Names => false,
         }
     }
 
@@ -133,9 +154,11 @@ impl FieldType {
     pub(crate) fn codes(&self, held: Option<&FieldValue>) -> BTreeSet<CheckCode> {
         match &self.0 {
             FieldOf::Checks => held.and_then(FieldValue::codes).unwrap_or_default(),
-            FieldOf::Bool { .. } | FieldOf::Choice { .. } | FieldOf::Texts | FieldOf::Text => {
-                BTreeSet::new()
-            }
+            FieldOf::Bool { .. }
+            | FieldOf::Choice { .. }
+            | FieldOf::Texts
+            | FieldOf::Text
+            | FieldOf::Names => BTreeSet::new(),
         }
     }
 
@@ -147,7 +170,11 @@ impl FieldType {
                     .cloned()
                     .unwrap_or_else(|| default.clone()),
             ),
-            FieldOf::Bool { .. } | FieldOf::Checks | FieldOf::Texts | FieldOf::Text => None,
+            FieldOf::Bool { .. }
+            | FieldOf::Checks
+            | FieldOf::Texts
+            | FieldOf::Text
+            | FieldOf::Names => None,
         }
     }
 
@@ -155,9 +182,11 @@ impl FieldType {
     pub(crate) fn text_values(&self, held: Option<&FieldValue>) -> BTreeSet<String> {
         match &self.0 {
             FieldOf::Texts => held.and_then(FieldValue::strings).unwrap_or_default(),
-            FieldOf::Bool { .. } | FieldOf::Checks | FieldOf::Choice { .. } | FieldOf::Text => {
-                BTreeSet::new()
-            }
+            FieldOf::Bool { .. }
+            | FieldOf::Checks
+            | FieldOf::Choice { .. }
+            | FieldOf::Text
+            | FieldOf::Names => BTreeSet::new(),
         }
     }
 
@@ -165,7 +194,23 @@ impl FieldType {
     pub(crate) fn text_value<'a>(&self, held: Option<&'a FieldValue>) -> &'a str {
         match &self.0 {
             FieldOf::Text => held.and_then(FieldValue::string).unwrap_or(""),
-            FieldOf::Bool { .. } | FieldOf::Checks | FieldOf::Choice { .. } | FieldOf::Texts => "",
+            FieldOf::Bool { .. }
+            | FieldOf::Checks
+            | FieldOf::Choice { .. }
+            | FieldOf::Texts
+            | FieldOf::Names => "",
+        }
+    }
+
+    /// The resolved design parts a names field holds where a deliverable holds `held` in it, else empty.
+    pub(crate) fn name_values(&self, held: Option<&FieldValue>) -> BTreeSet<PartKey> {
+        match &self.0 {
+            FieldOf::Names => held.and_then(FieldValue::parts).unwrap_or_default(),
+            FieldOf::Bool { .. }
+            | FieldOf::Checks
+            | FieldOf::Choice { .. }
+            | FieldOf::Texts
+            | FieldOf::Text => BTreeSet::new(),
         }
     }
 }

@@ -50,8 +50,9 @@ pub use error::Error;
 pub use fields::{DeliverReads, declared};
 pub(crate) use kinds::sealed::DeliverReach;
 pub use kinds::{
-    AnyDecl, CodeFolder, Covering, Form, Grouping, HeadedFile, Kind, KindDecl, KindField, KindOf,
-    Kinds, PlainFolder, Rule, deliver_module, deliver_module_with_unregistered, kind_record, words,
+    AnyDecl, CodeFolder, Covering, Form, Grouping, HeadedFile, HeadedPath, HeadedTarget, Kind,
+    KindDecl, KindField, KindOf, Kinds, PlainFolder, Rule, deliver_module,
+    deliver_module_with_unregistered, kind_record, words,
 };
 pub use plain::{Extension, KindName, LayerName};
 pub use scope::UnreadDeliverable;
