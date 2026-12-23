@@ -85,6 +85,10 @@ const MAX_SUPERSET: usize = 16;
 /// within.
 const FEW_TUPLES: i128 = 16;
 
+/// The most tuples a count over several variables gives the solver one by
+/// one: the pairs of the longest range a binder writes out.
+const MOST_TUPLES: usize = 64 * 64;
+
 impl<'m, 's> Solving<'m, '_, 's> {
     /// That `body` holds of every member of `set`, built once with the
     /// member bound, in a scope of its own: what the body was given holds of
@@ -1001,6 +1005,22 @@ impl<'m, 's> Solving<'m, '_, 's> {
             Ranging::Places { list, .. } => self.engine.seq_items(*list).is_some(),
             Ranging::Members { .. } => false,
         };
+        let size = match &over {
+            Ranging::Items(items) => Some((items.len(), false)),
+            Ranging::Places { list, .. } => {
+                let items = self.engine.seq_items(*list);
+                items.map(|items| (items.len(), true))
+            }
+            Ranging::Members { set, .. } => self.long_ranges.get(set).map(|size| (*size, true)),
+        };
+        if let Some((size, exact)) = size
+            && u32::try_from(vars)
+                .ok()
+                .and_then(|n| size.checked_pow(n))
+                .is_none_or(|tuples| tuples > MOST_TUPLES)
+        {
+            return self.count_many(over, (vars, size, exact), body, sort);
+        }
         if written {
             let rest = over.clone();
             let mut count_rest = |w: &mut Self, first: &Value<'m, 's>| {
@@ -1054,6 +1074,41 @@ impl<'m, 's> Solving<'m, '_, 's> {
         let holds = self.engine.and(&holds);
         self.give(Source::Built, Ok(holds));
         Ok(Lowered::of(count, sort))
+    }
+
+    /// A count of more tuples than the solver is given one by one, over a
+    /// collection of at most `size` members, or of that many where `exact`:
+    /// a number between 0 and the count of all tuples, 0 where `body` holds
+    /// of none and that count where it holds of all. Evaluation computes the
+    /// count a model gives, so no goal is decided by any other value of it.
+    fn count_many(
+        &mut self,
+        over: Ranging<'m, 's>,
+        (vars, size, exact): (usize, usize, bool),
+        body: &mut dyn FnMut(&mut Self, &[Value<'m, 's>]) -> Truth<'m, 's>,
+        sort: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        let total = self.own(sort)?;
+        let count: Sx<'s, IntS> = total.narrow()?;
+        let zero = self.engine.int(0);
+        let mut holds = vec![self.engine.le(zero, count)?];
+        let some = World::some(self, Ok(over.clone()), vars, body)?;
+        let positive = self.engine.lt(zero, count)?;
+        holds.push(self.engine.same(some, positive)?);
+        let most = i128::try_from(size).ok();
+        let most = most.and_then(|size| size.checked_pow(u32::try_from(vars).ok()?));
+        if let Some(most) = most {
+            let most = self.engine.int(most);
+            holds.push(self.engine.le(count, most)?);
+            if exact {
+                let every = World::every(self, Ok(over), vars, body)?;
+                let all = self.engine.same(count, most)?;
+                holds.push(self.engine.same(every, all)?);
+            }
+        }
+        let holds = self.engine.and(&holds);
+        self.give(Source::Built, Ok(holds));
+        Ok(total)
     }
 
     /// The data sort of a tuple of `vars` values of `member`, with the
@@ -1677,12 +1732,15 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
 
     fn over_range(
         &mut self,
-        low: Value<'m, 's>,
-        high: Value<'m, 's>,
+        (low, high): (Value<'m, 's>, Value<'m, 's>),
+        count: Option<usize>,
         sort: &Sort<'m, 's>,
     ) -> Ranges<'m, 's> {
         let (low, high) = (low?, high?);
         let set = self.range_set(&low, &high, sort)?;
+        if let Some(count) = count {
+            self.long_ranges.insert(set, count);
+        }
         Ok(Ranging::Members {
             set,
             of: Rc::clone(sort),

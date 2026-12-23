@@ -446,8 +446,15 @@ impl<'m, V: Vocabulary<'m>> World<'m> for Evaluator<'m, V> {
         Err(Some(unlisted.no_value()))
     }
 
-    fn over_range(&mut self, low: Reckoned, high: Reckoned, (): &()) -> Self::Ranges {
-        Err(first_reason([&low, &high]))
+    fn over_range(
+        &mut self,
+        (low, high): (Reckoned, Reckoned),
+        _: Option<usize>,
+        (): &(),
+    ) -> Self::Ranges {
+        // The interpreter reads a range of known ends itself, and asks here
+        // of one only where a binder gives no value of its members.
+        known(&[low, high])
     }
 
     fn every(

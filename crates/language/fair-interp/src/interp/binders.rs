@@ -34,8 +34,8 @@ use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Token
 use super::parts::unread;
 use super::picks::{Picks, PicksOf};
 use super::session::{
-    BoundLocals, Framing, Interpreting, Keeps, LocalBound, Meaning, Meant, Opening, Opens, ReadAt,
-    Repr, Standing, Truthful,
+    BoundLocals, Framing, Interpreting, Keeps, LocalBound, LongRanges, Meaning, Meant, Opening,
+    Opens, ReadAt, Repr, Standing, Truthful,
 };
 use super::sorts::{FamilyOf, Shape};
 use super::theory::World;
@@ -233,13 +233,46 @@ impl<'m> Narrows<'m> {
     }
 }
 
+/// The members a binder walks, each known.
+enum Pool {
+    /// Members listed.
+    Listed(Vec<Interim>),
+    /// The ints from the first to the second, each made as it is read.
+    Ints(i128, i128),
+}
+
+impl Pool {
+    /// How many members there are, the most a walk counts where there are more.
+    fn len(&self) -> usize {
+        match self {
+            Pool::Listed(members) => members.len(),
+            Pool::Ints(low, high) if low > high => 0,
+            Pool::Ints(low, high) => {
+                let count = high.saturating_sub(*low).saturating_add(1);
+                usize::try_from(count).unwrap_or(usize::MAX)
+            }
+        }
+    }
+
+    /// The member at the place `nth`.
+    fn get(&self, nth: usize) -> Option<Interim> {
+        match self {
+            Pool::Listed(members) => members.get(nth).cloned(),
+            Pool::Ints(low, high) => {
+                let n = low.checked_add(i128::try_from(nth).ok()?)?;
+                (n <= *high).then(|| Interim::from(Value::Num(Rational::from(n))))
+            }
+        }
+    }
+}
+
 /// What a binder reads of each tuple of its known members its walk gives:
 /// its variables, each bound to its member, its filter and its reads, and
 /// of a tuple of which each conjunct the walk read held, the conjuncts of
 /// the read `narrows` the walk did not read, where it read one.
 struct Plan<'a, 'm> {
     vars: &'a [LocalRef<'m>],
-    known: Vec<Interim>,
+    known: Pool,
     filter: Option<TermRef<'m>>,
     reads: Vec<TermRef<'m>>,
     narrows: Option<Narrows<'m>>,
@@ -508,6 +541,49 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         }
     }
 
+    /// The members a binder of `quant` walks, none where they are not known.
+    /// A `∀` or a `∃` walks each member written out, as the domain does, and
+    /// any other binder walks the members of the set, each once.
+    ///
+    /// # Errors
+    /// The members of a type or a range have no value to list.
+    fn pool(
+        &mut self,
+        quant: Binding,
+        members: &Members<'m, W>,
+        w: &mut W,
+    ) -> Result<Option<Pool>, Why> {
+        let written = match self.known_members(members, w) {
+            Fold::Known((known, _)) => known,
+            Fold::Unfolded => {
+                return Ok(match (members, self.long_ranges) {
+                    (Members::Range(low, high), LongRanges::ByInts) => Self::known_ints(low, high),
+                    _ => None,
+                });
+            }
+            Fold::Refused(why) => return Err(why),
+        };
+        if !matches!(members, Members::Items(..)) || matches!(quant, Binding::Every | Binding::Some)
+        {
+            return Ok(Some(Pool::Listed(written)));
+        }
+        let mut known = Vec::with_capacity(written.len());
+        for member in written {
+            if !known.contains(&member) {
+                known.push(member);
+            }
+        }
+        Ok(Some(Pool::Listed(known)))
+    }
+
+    /// The ints from `low` to `high`, however many, where both are known.
+    fn known_ints(low: &Meant<'m, W>, high: &Meant<'m, W>) -> Option<Pool> {
+        let (Value::Num(low), Value::Num(high)) = (low.whole()?, high.whole()?) else {
+            return None;
+        };
+        Some(Pool::Ints(low.as_int()?, high.as_int()?))
+    }
+
     /// Hands `items` of type `ty` to the domain as known items.
     fn known_ranges(
         &mut self,
@@ -596,9 +672,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                     Members::OfType(ty) => self.over_values(*ty, at, w).map(unknown),
                     Members::Range(low, high) => {
                         let sort = self.sort_of(low.ty, w)?;
+                        let count = Self::known_ints(low, high).map(|ints| ints.len());
                         let (low, high) =
                             (self.value(low.clone(), w)?, self.value(high.clone(), w)?);
-                        Ok(unknown(w.over_range(low, high, &sort)))
+                        Ok(unknown(w.over_range((low, high), count, &sort)))
                     }
                     Members::Items(..) => Err(Why::Fault(CheckerFault::MalformedTerm)),
                 }),
@@ -1087,22 +1164,9 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             }
             Binder::ByKeys { .. } => return Ok(None),
         };
-        let mut known = match self.known_members(members, w) {
-            Fold::Known((known, _)) => known,
-            Fold::Unfolded => return Ok(None),
-            Fold::Refused(why) => return Err(why),
+        let Some(known) = self.pool(quant, members, w)? else {
+            return Ok(None);
         };
-        // A `∀` or a `∃` reads each member written out, as the domain does,
-        // and any other binder reads the members of the set, each once.
-        if matches!(members, Members::Items(..)) && !matches!(quant, Binding::Every | Binding::Some)
-        {
-            let written = std::mem::take(&mut known);
-            for member in written {
-                if !known.contains(&member) {
-                    known.push(member);
-                }
-            }
-        }
         let ty = reads.first().map_or_else(|| t.ty(), |read| read.ty());
         let truth = |body: Result<Value, NoValue>| {
             body.and_then(|value| {
@@ -1229,11 +1293,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         collection_atom: Option<&Atom>,
         vars: &[LocalRef<'m>],
         tuple: &[usize],
-        known: &[Interim],
+        known: &Pool,
     ) {
         for (var, nth) in vars.iter().zip(tuple) {
             if let Some(item) = known.get(*nth)
-                && let Ok(val) = item.clone().into_whole().and_then(Value::leave)
+                && let Ok(val) = item.into_whole().and_then(Value::leave)
             {
                 self.witnesses
                     .push((collection_atom.cloned(), var.symbol(), val));
@@ -1245,7 +1309,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// `places`: none where a place has no member.
     fn bound_at(&self, plan: &Plan<'_, 'm>, places: &[usize]) -> Option<BoundLocals<'m, W>> {
         let bind = |(var, nth): (&LocalRef<'m>, &usize)| {
-            let member = Meant::known(plan.known.get(*nth)?.clone(), self.resolved(var.ty()));
+            let member = Meant::known(plan.known.get(*nth)?, self.resolved(var.ty()));
             Some((*var, LocalBound::Value(member)))
         };
         plan.vars.iter().zip(places).map(bind).collect()
@@ -1285,7 +1349,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         w: &mut W,
     ) -> (Option<Value>, Tuple) {
         let first = tuple.first().and_then(|nth| plan.known.get(*nth));
-        let first = first.and_then(|member| member.clone().into_whole().ok());
+        let first = first.and_then(|member| member.into_whole().ok());
         let Some(bound) = self.bound_at(plan, tuple) else {
             return (first, Tuple::Unknown);
         };
@@ -1309,7 +1373,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     fn tuples_of<'a>(
         &mut self,
         binder: &'a Binder<Viewed<'m>>,
-        (known, reads): (Vec<Interim>, Vec<TermRef<'m>>),
+        (known, reads): (Pool, Vec<TermRef<'m>>),
         w: &mut W,
     ) -> (Tuples<TermRef<'m>>, Plan<'a, 'm>) {
         let (_, vars, _, filter) = binder_common(binder);
@@ -1326,7 +1390,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 reading = None;
                 continue;
             };
-            let known = (&known[..], &mut members);
+            let known = (&known, &mut members);
             if let Some((picked, picks_owed)) = self.picked(conjunct, (vars, place), known, w) {
                 owed += picks_owed;
                 walk.push((place, picked));
@@ -1377,9 +1441,13 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         &mut self,
         conjunct: TermRef<'m>,
         (vars, place): (&[LocalRef<'m>], usize),
-        (known, members): (&[Interim], &mut Option<WholeMembers>),
+        (known, members): (&Pool, &mut Option<WholeMembers>),
         w: &mut W,
     ) -> Option<(Narrow<TermRef<'m>>, usize)> {
+        // An int has no field to pick it by.
+        let Pool::Listed(known) = known else {
+            return None;
+        };
         let Form::Op(Operation::Equal(Common::At(_), _, [left, right])) = conjunct.form() else {
             return None;
         };
