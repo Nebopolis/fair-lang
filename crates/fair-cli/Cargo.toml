@@ -20,5 +20,8 @@ fair-model = { path = "../fair-model" }
 fair-os = { path = "../foundation/fair-os" }
 serde = { workspace = true, features = ["derive"] }
 
+[dev-dependencies]
+fair-form = { path = "../foundation/fair-form", features = ["fixtures"] }
+
 [lints]
 workspace = true

@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 
 /// Standalone tool for the compact `.fair` design language: format, check, verify, and inspect designs.
+///
+/// A command exits 2 when the folder it is given holds no design.
 #[derive(Parser)]
 #[command(name = "fair", version, arg_required_else_help = true)]
 pub(crate) struct Cli {
@@ -90,11 +92,14 @@ pub(crate) enum Command {
         /// The design folder to format.
         #[arg(default_value = "design")]
         dir: PathBuf,
-        /// Write nothing, print files that would change, and exit non-zero if any would change.
+        /// Write nothing, print files that would change, and exit non-zero if any would change or the folder holds no design.
         #[arg(long)]
         check: bool,
     },
     /// Lower state machines, run explicit-state BFS model checking, verify JSONL traces, and run TOML probes.
+    ///
+    /// Exits 2 when there is nothing to verify: a design with no state machine and no `--probes`,
+    /// a trace file with no event, or a probe directory with no probe.
     Verify {
         /// The design folder to verify.
         #[arg(default_value = "design")]
