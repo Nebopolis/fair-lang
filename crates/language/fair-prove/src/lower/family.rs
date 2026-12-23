@@ -174,4 +174,9 @@ pub(crate) struct Families<'s> {
     pub(crate) inject: OnceCell<Family<'s>>,
     /// The sum of a numeric list's elements.
     pub(crate) list_sum: OnceCell<Family<'s>>,
+    /// Every tuple of elements of a collection, as a count over several
+    /// variables ranges over them.
+    pub(crate) all_tuples: OnceCell<Family<'s>>,
+    /// The tuples of places of a list whose elements a set of tuples holds.
+    pub(crate) placed_tuples: OnceCell<Family<'s>>,
 }

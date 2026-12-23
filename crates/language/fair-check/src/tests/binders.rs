@@ -14,7 +14,8 @@ fn found(text: &str) -> Vec<(&'static DeclaredCode, String)> {
     let found = checked.findings().map(|shown| {
         let start = usize::try_from(shown.span().start()).expect("a small file");
         let line = source[..start].rfind('\n').map_or(0, |end| end + 1);
-        let node = source[line..].split(' ').nth(1).expect("a named node");
+        let mut words = source[line..].split_whitespace();
+        let node = words.nth(1).expect("a named node");
         (shown.code(), node.to_owned())
     });
     found.collect()
@@ -293,6 +294,88 @@ fn a_narrowed_binder_decides_as_a_scan_of_every_tuple_does() {
     ]);
     expected.extend(["r_open", "r_open_scan"].map(|rule| (stated, rule.to_owned())));
     assert_eq!(decided, expected);
+}
+
+#[test]
+fn a_binder_gives_the_solver_the_value_evaluation_computes() {
+    // Each binder over one, two and three names, with what it gives where `h` is 0.
+    let rows = [
+        ("count a ∈ triple · a > h + 1", 2),
+        ("count a, b ∈ triple · a + b > h", 9),
+        ("count a, b ∈ triple where a < b + h · b > h + 2", 2),
+        ("count a, b, c ∈ triple · a + b + c > h + 7", 4),
+        ("count a ∈ { 1, h + 1, 2 } · a > h", 2),
+        ("count a, b ∈ { 1, h + 1, 2 } · a ≠ b", 2),
+        ("count a ∈ twice · a = h + 1", 2),
+        ("count a, b ∈ twice · a = b + h", 5),
+        ("count a, b, c ∈ twice · a + b + c = h + 3", 8),
+        ("count a, b ∈ 1 .. 3 · a ≤ b + h", 6),
+        ("count a, b ∈ hue · a ≠ b ∨ h > 0", 6),
+        ("length(each a ∈ triple · a + h)", 3),
+        ("sum a ∈ { 1, h + 1, 2 } · a", 3),
+        ("sum a ∈ twice · a + h", 4),
+        ("min a ∈ triple · a + h", 1),
+        ("max a ∈ triple · a + h", 3),
+        ("(∀ a, b ∈ triple · a + b > h + 1) → 1 | _ → 0", 1),
+        ("(∃ a, b, c ∈ triple · a + b + c > h + 9) → 1 | _ → 0", 0),
+    ];
+    let mut text = vec![String::from(
+        "const zero: int = 0\nconst triple: set[int] = { 1, 2, 3 }\n\
+        const twice: list[int] = [1, 1, 2]\nenum hue = red | green | blue\n",
+    )];
+    let mut broken = Vec::new();
+    for (nth, (binder, gives)) in rows.iter().enumerate() {
+        let body = match binder.split_once(" → ") {
+            Some((when, rest)) => format!("\n  | _ when {when} → {}", rest.replace(" |", "\n  |")),
+            None => format!(" = {binder}"),
+        };
+        let more = gives + 1;
+        text.push(format!(
+            "fn f{nth}(h: int) → int{body}\n  \
+            rule r_solved_{nth} must when h = 0 then result = {gives}\n  \
+            rule r_more_{nth} must when h = 0 then result = {more}\n\
+            rule r_computed_{nth} must then f{nth}(zero) = {gives}\n",
+        ));
+        broken.push(format!("r_more_{nth}"));
+    }
+    let broken: Vec<&str> = broken.iter().map(String::as_str).collect();
+    assert_eq!(found(&text.concat()), breaking(&broken));
+}
+
+#[test]
+fn a_count_of_tuples_over_an_unknown_collection_is_the_count_evaluation_gives() {
+    let text = "fn apart(s: set[int]) → int = count a, b ∈ s · a ≠ b\n  \
+        rule r_two must when length(s) = 2 then result = 2\n  \
+        rule r_members must when length(s) = 2 then result ≤ 1\n\
+        fn alike(xs: list[int]) → int = count a, b ∈ xs · a = b\n  \
+        rule r_places must when length(xs) = 2 then result ≥ 2\n  \
+        rule r_once must when length(xs) = 2 then result = 2\n\
+        fn up(s: set[int], h: int) → int = count a, b, c ∈ s · a < b ∧ b < c + h\n  \
+        rule r_none must when length(s) = 2 ∧ h = 0 then result = 0\n  \
+        rule r_some must when length(s) = 2 ∧ h = 1 then result = 0\n\
+        fn inner(s: set[int]) → bool = ∀ a ∈ s · (count b, c ∈ s · b ≠ a ∧ c = a) = 1\n  \
+        rule r_inner must when length(s) = 2 then result\n  \
+        rule r_inner_alone must when length(s) = 1 then result\n";
+    let broken = ["r_members", "r_once", "r_some", "r_inner_alone"];
+    assert_eq!(found(text), breaking(&broken));
+}
+
+#[test]
+fn a_step_keeps_a_count_of_tuples_over_what_it_does_not_write() {
+    let text = "enum state = open | shut\nenum event = tick | take { k: int }\n\
+        record box { state: state, held: set[int], log: list[int], n: int }\n\
+        machine m over box.state on event initial open\n  \
+        open on tick → shut do bump\n  open on take { @k } → open do put(k)\n\
+        effect bump writes n\n  rule r_bump must then n' = n + 1\n\
+        effect put(k: int) writes held, log\n  \
+        rule r_put must then held' = held ∪ { k } ∧ log' = log ++ [k]\n\
+        rule r_held for m must when n' > n then (count a, b ∈ held' · a < b) = (count a, b ∈ held · a < b)\n\
+        rule r_log for m must when n' > n then (count a, b ∈ log' · a < b) = (count a, b ∈ log · a < b)\n\
+        rule r_none for m must then (count a, b ∈ held · a < b) = 0\n";
+    let rules: Vec<_> = (found(text).into_iter())
+        .filter(|(_, node)| node.starts_with("r_"))
+        .collect();
+    assert_eq!(rules, breaking(&["r_none"]));
 }
 
 #[test]
