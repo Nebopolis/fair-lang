@@ -153,9 +153,10 @@ impl<'s> Question<'s> {
                     (last, false)
                 }
             };
-            let (broken, unvalued) = (model.as_ref())
-                .map(|model| failing(engine.store, &untold, model))
-                .unwrap_or_default();
+            let (broken, unvalued) = match &model {
+                Some(model) => failing(engine.store, &untold, model),
+                None => (Vec::new(), Vec::new()),
+            };
             let mut next = if !broken.is_empty() {
                 nearest(engine.store, &untold, broken, &read)
             } else if !unvalued.is_empty() {

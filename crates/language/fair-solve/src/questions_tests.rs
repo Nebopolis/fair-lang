@@ -2055,13 +2055,12 @@ fn a_map_may_differ_from_one_that_is_empty() -> Tested {
     })
 }
 
+/// Facts, and the ints of the chain they state.
+type Chain<'s> = (Vec<Sx<'s, BoolS>>, Vec<Sx<'s, IntS>>);
+
 /// `x0 = 0` and each of the next variables one more than the one before,
 /// with `aside` facts of other variables that no proof about these needs.
-fn a_chain_among<'s>(
-    e: &mut Engine<'s, Key>,
-    long: u8,
-    aside: u8,
-) -> Result<(Vec<Sx<'s, BoolS>>, Vec<Sx<'s, IntS>>), Failed> {
+fn a_chain_among<'s>(e: &mut Engine<'s, Key>, long: u8, aside: u8) -> Result<Chain<'s>, Failed> {
     let (zero, one) = (e.int(0), e.int(1));
     let chain: Vec<_> = (0..=long).map(|n| e.var(IntS, Key::Job(n))).collect();
     let mut given = Vec::new();
