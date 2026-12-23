@@ -1130,6 +1130,41 @@ fn a_law_over_a_time_point_holds_of_the_point_it_is_stated_at() -> Tested {
     })
 }
 
+/// The condition of the instance is of no term the goal reads, so a model
+/// that leaves it open keeps no fact of the law.
+#[test]
+fn a_model_keeps_each_instance_of_a_law_whose_condition_the_goal_does_not_read() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let family = e.family();
+        let ints = e.set_sort(Sort::INT);
+        let f = e.function(family, &[ints.sort()], IntS);
+        let zero = e.int(0);
+        // What `f` gives of a set of members of at least 0 is at least 0.
+        let (law, ()) = Engine::law(e, &[], Unfolds::Every, &[ints.sort()], |e, vars| {
+            let set = vars[0].narrow::<Sx<'_, SetS>>().expect("a set");
+            let each = Engine::every(e, set, |e, member| {
+                let member = member.narrow::<Sx<'_, IntS>>().expect("an int");
+                Ok::<_, Failed>(e.le(zero, member)?)
+            })?;
+            let given = e.apply(f, &[set.into()])?;
+            let conclusion = e.le(zero, given)?;
+            let holds = e.implies(each, conclusion);
+            let triggers = vec![vec![given.into()]];
+            Ok::<_, Failed>((Stated { holds, triggers }, ()))
+        })?;
+        for (member, kept) in [(1, true), (-1, false)] {
+            let member = e.int(member);
+            let set = e.set_of(ints, &[member.into()])?;
+            let given = e.apply(f, &[set.into()])?;
+            let goal = e.le(zero, given)?;
+            let answer = ask(e, &asks, &[law], goal, &mut ())?;
+            assert_eq!(matches!(answer, Answer::Proved(_)), kept, "{answer:?}");
+            assert_eq!(matches!(answer, Answer::Refuted(_)), !kept, "{answer:?}");
+        }
+        Ok(())
+    })
+}
+
 /// A value of a sum one with a value made at an arm reads that arm's
 /// value, though the two views of the arm's int are tied lazily.
 #[test]

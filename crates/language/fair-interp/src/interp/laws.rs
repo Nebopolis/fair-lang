@@ -16,7 +16,7 @@ use fair_names::symbols::{
     AnswerId, Callable, FieldId, FnId, Generic, Group as _, Routine, RuleId, Sym, TypeParamId,
 };
 use fair_sema::model::Modelled;
-use fair_sema::model::declared::kind;
+use fair_sema::model::declared::{Declared, kind};
 use fair_sema::std_items::GivenFn;
 pub(super) use fair_terms::LawHead as Head;
 use fair_terms::{Callee, ReadBy, TermRef};
@@ -49,13 +49,35 @@ pub(super) struct Law {
     pub(super) covers: Box<[Box<[Trigger]>]>,
 }
 
-/// A rule the design states of an op with no body, read as a law over the
-/// variables its leading `∀` binds, with the sets of its calls that read
-/// such an op that a goal must meet for it to be given.
+/// A rule the design states of functions and ops with no body, read as a law
+/// over the variables its leading `∀` binds, with each set of its calls of
+/// them that together binds each variable.
 #[derive(Clone, Debug)]
 pub(super) struct StatedLaw {
     pub(super) rule: RuleId,
-    pub(super) covers: Box<[Box<[Trigger]>]>,
+    /// The functions and ops it states something of.
+    of: Box<[Sym]>,
+    /// How it is used: none where no calls of its variables alone bind each.
+    used: Option<Used>,
+}
+
+/// How a stated law is used.
+#[derive(Clone, Debug)]
+enum Used {
+    /// It binds no variable, so it is given as it is.
+    Whole,
+    /// A goal that met each call of one of these sets is given it there.
+    At(Box<[Box<[Trigger]>]>),
+}
+
+impl StatedLaw {
+    /// Each set of its calls a goal is given it at.
+    fn covers(&self) -> &[Box<[Trigger]>] {
+        match &self.used {
+            Some(Used::At(covers)) => covers,
+            Some(Used::Whole) | None => &[],
+        }
+    }
 }
 
 /// Each set of triggers that together bind each of `count` variables:
@@ -109,38 +131,27 @@ fn covers(found: Vec<(Head, Box<[usize]>)>, count: usize) -> Option<Box<[Box<[Tr
     }
 }
 
-/// Each rule of `layer` that states what an op with no body gives, as a
-/// law. Its triggers are its calls that read such an op, so a goal is
-/// given it only where it reads one: each that binds its variables, or,
-/// where it has none, each call. One whose variables no set of such
-/// triggers covers is no law.
+/// Each rule of `layer` that states what functions and ops with no body
+/// give, as a law. Its triggers are its calls that read one.
 fn stated(layer: &Modelled) -> Vec<StatedLaw> {
     let rules = layer.every::<kind::Rule>();
     let laws = rules.filter_map(|rule| {
         let contract = rule.stated_law()?;
         let plan = super::forms::law_plan(contract);
         let locals: Vec<_> = plan.vars.iter().map(|(local, ..)| *local).collect();
-        let open = |head: &Head| matches!(head, Head::Call(of) if layer.reads_open(*of));
-        let terms = || plan.guards.iter().chain([&plan.body]).copied();
-        let covers = if locals.is_empty() {
-            let calls = terms().flat_map(TermRef::calls);
-            let heads = calls.filter_map(|call| Callable::of(call.callee.symbol()).map(Head::Call));
-            let each = heads.filter(open).map(|head| -> Box<[Trigger]> {
-                Box::new([Trigger {
-                    head,
-                    params: Box::default(),
-                }])
-            });
-            Some(each.collect::<Box<[_]>>()).filter(|covers| !covers.is_empty())?
+        let used = if locals.is_empty() {
+            Some(Used::Whole)
         } else {
-            let found = (terms().flat_map(|term| term.law_triggers(&locals)))
-                .filter(|(head, _)| open(head))
+            let terms = plan.guards.iter().chain([&plan.body]).copied();
+            let found = (terms.flat_map(|term| term.law_triggers(&locals)))
+                .filter(|(head, _)| matches!(head, Head::Call(of) if layer.reads_open(*of)))
                 .collect();
-            covers(found, locals.len())?
+            covers(found, locals.len()).map(Used::At)
         };
         Some(StatedLaw {
             rule: rule.id(),
-            covers,
+            of: rule.reads_open().iter().map(Declared::sym).collect(),
+            used,
         })
     });
     laws.collect()
@@ -327,7 +338,7 @@ impl LawTable {
     pub(super) fn wants(&self, head: Head, std_alone: bool) -> bool {
         let stated = (!std_alone).then_some(&self.stated).into_iter().flatten();
         let covers =
-            (self.given(std_alone).map(|law| &law.covers)).chain(stated.map(|law| &law.covers));
+            (self.given(std_alone).map(|law| &*law.covers)).chain(stated.map(StatedLaw::covers));
         covers
             .flat_map(|covers| covers.iter())
             .any(|cover| cover.iter().any(|one| one.head == head))
@@ -336,12 +347,6 @@ impl LawTable {
     /// Every law a goal is given: std's alone where `std_alone`.
     pub(super) fn given(&self, std_alone: bool) -> impl Iterator<Item = &Law> {
         (self.matched.iter()).filter(move |law| !(std_alone && law.design))
-    }
-
-    /// Every law the design states of an op with no body that a goal
-    /// trusting `trusted` is given.
-    pub(super) fn stated(&self, trusted: Trusted) -> impl Iterator<Item = &StatedLaw> {
-        (self.stated.iter()).filter(move |law| trusted.gives_stated(law.rule))
     }
 }
 
@@ -390,20 +395,66 @@ impl<'m, W: super::theory::World<'m>, Over: Standing<'m>>
             }
             self.law_given(defined, Some(&law.covers), met, w);
         }
+        self.laws_defined(w);
         if let Some(trusted) = self.trusted {
-            for law in within.laws().stated(trusted) {
-                let met = law.covers.iter().any(|cover| {
-                    cover.iter().all(|trigger| {
-                        self.layers()
-                            .any(|layer| layer.seen.iter().any(|one| one.head == trigger.head))
-                    })
-                });
-                if met {
-                    self.stated_given(law, w);
+            self.stated_laws_given(trusted, w);
+        }
+    }
+
+    /// Gives the domain each law the design states of a function or an op
+    /// the goal applies, and each it states of what those laws apply in
+    /// turn. One the goal cannot be given is a doubt: what the domain finds
+    /// without it may be what the design rules out.
+    fn stated_laws_given(&mut self, trusted: Trusted, w: &mut W) {
+        let within = self.within;
+        let asked = |law: &&StatedLaw| trusted != Trusted::Besides(law.rule);
+        loop {
+            let mut any = false;
+            for law in within.laws().stated.iter().filter(asked) {
+                if trusted.gives_stated(law.rule)
+                    && !self.memo.laws.contains(&Defined::Rule(law.rule))
+                    && self.applies(law)
+                    && self.meets_one(law)
+                {
+                    any |= self.stated_given(law, w);
                 }
             }
+            if !any {
+                break;
+            }
+            self.laws_defined(w);
         }
-        self.laws_defined(w);
+        // Whether a stated law follows from what bodies show is asked without the rest.
+        if trusted == Trusted::Shown {
+            return;
+        }
+        for law in within.laws().stated.iter().filter(asked) {
+            let defined = Defined::Rule(law.rule);
+            if !self.memo.laws.contains(&defined) && self.applies(law) {
+                let given = Given::new(GivenOf::Law(defined), None, self.model);
+                self.assume(Err(Why::Unused(law.rule)), given, w);
+            }
+        }
+    }
+
+    /// Whether the goal, or a law it is given, applies a function or an op
+    /// `law` states something of.
+    fn applies(&self, law: &StatedLaw) -> bool {
+        let applied = (self.memo.callees.iter()).filter_map(|(of, _)| of.read_by());
+        applied
+            .map(ReadBy::symbol)
+            .any(|applied| law.of.contains(&applied))
+    }
+
+    /// Whether the goal, or a law it is given, met each call of one of the
+    /// sets `law` is given at.
+    fn meets_one(&self, law: &StatedLaw) -> bool {
+        match &law.used {
+            None => false,
+            Some(Used::Whole) => true,
+            Some(Used::At(covers)) => (covers.iter())
+                .any(|cover| (cover.iter()).all(|trigger| self.memo.met.contains(&trigger.head))),
+        }
     }
 }
 
@@ -498,7 +549,15 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 .collect::<Result<BoundLocals<'m, W>, Why>>()
                 .and_then(|bound| {
                     self.within((head.clone(), bound), Keeps::Reads, at, w, |s, w| {
-                        s.law_read(defined, covers, (root, &tys, root_ty), vars, w)
+                        let (holds, triggers) =
+                            s.law_read(defined, covers, (root, &tys, root_ty), vars, w)?;
+                        // A body is what a call gives whatever it is of. What
+                        // else is stated is of the values of its types.
+                        if defined.is_body() {
+                            return Ok((holds, triggers));
+                        }
+                        let typed = s.each_of_its_type(vars, &tys, at, w)?;
+                        Ok((w.implies(typed, holds), triggers))
                     })
                 });
             match read {
@@ -521,19 +580,43 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         }
     }
 
+    /// That each of `vars` is a value of its type of `tys`.
+    fn each_of_its_type(
+        &mut self,
+        vars: &[W::Value],
+        tys: &[TyId],
+        at: NodeRef,
+        w: &mut W,
+    ) -> Result<W::Truth, Why> {
+        let mut all = Vec::with_capacity(vars.len());
+        for (var, ty) in vars.iter().zip(tys) {
+            let value = Meant::answer(var.clone(), *ty, w)?;
+            all.push(self.of_type(&value, *ty, at, w)?.into_truth(w)?);
+        }
+        Ok(super::truths::all(all, w))
+    }
+
     /// Gives the domain the law the design states as the rule of `law`,
-    /// once: at each of its variables' values, its guards imply its body.
-    /// A law that does not read is no law of the goal.
-    fn stated_given(&mut self, law: &StatedLaw, w: &mut W) {
+    /// once: at each value of its variables' types, its guards imply its
+    /// body. Whether it was given: not where it does not read, or where the
+    /// domain met no call it is given at.
+    fn stated_given(&mut self, law: &StatedLaw, w: &mut W) -> bool {
         let defined = Defined::Rule(law.rule);
         if !self.memo.laws.insert(defined) {
-            return;
+            return false;
         }
+        let given = self.stated_as(law, defined, w);
+        if !given {
+            self.memo.laws.remove(&defined);
+        }
+        given
+    }
+
+    fn stated_as(&mut self, law: &StatedLaw, defined: Defined, w: &mut W) -> bool {
         let model = self.model;
         let rule = model.handle::<kind::Rule>(law.rule);
         let Some(contract) = rule.stated_law() else {
-            self.memo.laws.remove(&defined);
-            return;
+            return false;
         };
         let plan = super::forms::law_plan(contract);
         let locals: Vec<_> = plan.vars.iter().map(|(local, ..)| *local).collect();
@@ -546,8 +629,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 .collect::<Result<Vec<_>, Why>>()
         });
         let Ok(sorts) = sorted else {
-            self.memo.laws.remove(&defined);
-            return;
+            return false;
         };
         let given = Given::new(GivenOf::Law(defined), None, model);
         let failed = Cell::new(false);
@@ -561,7 +643,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 .collect::<Result<BoundLocals<'m, W>, Why>>()
                 .and_then(|bound| {
                     self.within((head.clone(), bound), Keeps::Reads, at, w, |s, w| {
-                        let mut premises = Vec::with_capacity(plan.guards.len());
+                        let mut premises = Vec::with_capacity(plan.guards.len() + 1);
+                        premises.push(s.each_of_its_type(vars, &tys, at, w)?);
                         for guard in &plan.guards {
                             premises.push(s.truth_term(*guard, w)?);
                         }
@@ -569,9 +652,13 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                         let premise = super::truths::all(premises, w);
                         let holds = w.implies(premise, body);
                         let met = |trigger: &Trigger| s.law_trigger(trigger, vars);
-                        let triggers = (law.covers.iter())
+                        let triggers: Vec<Vec<W::Value>> = (law.covers().iter())
                             .filter_map(|cover| cover.iter().map(met).collect::<Option<Vec<_>>>())
                             .collect();
+                        // A law of variables no call of it binds is never read.
+                        if triggers.is_empty() && !vars.is_empty() {
+                            return Err(Why::Unused(law.rule));
+                        }
                         Ok((holds, triggers))
                     })
                 });
@@ -580,10 +667,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 (w.truth_of(true), Vec::new())
             })
         };
-        let given_law = w.law(&[], &sorts, &mut quantified, false, given);
-        if failed.get() || !given_law {
-            self.memo.laws.remove(&defined);
-        }
+        w.law(&[], &sorts, &mut quantified, false, given) && !failed.get()
     }
 
     /// Where the law `defined` has no body to read: a doubt where `met`,

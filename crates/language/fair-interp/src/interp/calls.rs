@@ -412,6 +412,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         if !wanted {
             return None;
         }
+        self.memo.met.insert(head);
         let layer = self.innermost_mut();
         layer.seen.push(super::session::Triggered {
             head,

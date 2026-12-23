@@ -1,0 +1,50 @@
+# fair
+type nat = int where self ≥ 0
+record counted { n: nat }
+fn needs(n: nat) → int = n
+fn told(n: int) → int ∈ int
+rule r_told must then ∀ n ∈ nat · told(n) ≥ 0
+fn by_told(n: nat) → int = needs(told(n))
+fn not_by_told(n: int) → int = needs(told(n))
+fn scaled(q: ratio) → int ∈ int
+rule r_scaled must then ∀ q ∈ ratio · scaled(q) ≥ 0
+fn by_scaled(n: int) → int = needs(scaled(n))
+fn many(xs: list[int]) → int ∈ int
+rule r_many must then ∀ xs ∈ list[nat] · many(xs) ≥ 0
+fn by_many(xs: list[nat]) → int = needs(many(xs))
+fn not_by_many(xs: list[int]) → int = needs(many(xs))
+fn every(s: set[int]) → int ∈ int
+rule r_every must then ∀ s ∈ set[int] · (∀ x ∈ s · x ≥ 0) ⇒ every(s) ≥ 0
+fn by_every(n: nat) → int = needs(every({ n }))
+fn not_by_every(n: int) → int = needs(every({ n }))
+fn some(s: set[int]) → int ∈ int
+rule r_some must then ∀ s ∈ set[int] · some(s) ≥ 0 ∨ (∃ x ∈ s · x < 0)
+fn by_some(n: nat) → int = needs(some({ n }))
+fn not_by_some(n: int) → int = needs(some({ n }))
+fn among(s: set[int]) → int ∈ int
+rule r_among must then ∀ s ∈ set[int] · s ⊆ { 1, 2 } ⇒ among(s) ≥ 0
+fn by_among → int = needs(among({ 1 }))
+fn not_by_among → int = needs(among({ 3 }))
+fn above(s: set[int]) → int ∈ int
+rule r_above must then ∀ s ∈ set[int] · ∀ x ∈ s · above(s) ≥ x
+fn by_above(n: nat) → int = needs(above({ n }))
+fn not_by_above(n: int) → int = needs(above({ n }))
+fn low(n: int) → int ∈ int
+fn mid(n: int) → int ∈ int
+rule r_low must then ∀ n ∈ int · low(n) ≥ mid(n)
+rule r_mid must then ∀ n ∈ int · mid(n) ≥ 0
+fn by_low(n: int) → int = needs(low(n))
+fn even(n: int) → int ∈ int
+rule r_even must then ∀ n ∈ int · even(n + n) ≥ 0
+fn at_even(n: int) → int = needs(even(n + n))
+fn field(n: int) → int ∈ int
+rule r_field must then ∀ c ∈ counted · field(c.n) ≥ 0
+fn at_field(c: counted) → int = needs(field(c.n))
+fn left(n: int) → int ∈ int
+fn right(n: int) → int ∈ int
+rule r_same must then ∀ n ∈ int · ∀ m ∈ int · left(n) = right(m)
+fn at_same(n: int, m: int) → int = needs(left(n) - left(m))
+fn size_of(c: counted) → int = c.n
+fn sized(c: counted) = size_of(c) ≥ 0
+  via law
+fn not_sized(n: int) → int = needs(size_of(counted { n = n }))

@@ -861,6 +861,9 @@ pub(super) struct Memo<'m, W: World<'m>> {
     pub(super) callees: Vec<(super::handles::CallingOf, W::Callee)>,
     /// Each function of the domain made.
     pub(super) funcs: Vec<MadeFunc<'m, W>>,
+    /// Each form some law has a trigger of that the goal, or a law given,
+    /// met in any scope.
+    pub(super) met: HashSet<fair_terms::LawHead>,
     /// Each law given, once.
     pub(super) laws: HashSet<Defined>,
     /// Each recursive function or definition a call read by its law, and
@@ -887,6 +890,7 @@ impl<'m, W: World<'m>> Memo<'m, W> {
             records: HashMap::new(),
             callees: Vec::new(),
             funcs: Vec::new(),
+            met: HashSet::new(),
             laws: HashSet::new(),
             defines: Vec::new(),
             called: HashMap::new(),
@@ -1589,6 +1593,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         if let Some(closed) = self.inner.pop() {
             for (atom, _, ty) in closed.atoms {
                 let _kept = self.atom(&atom, ty, at, w);
+            }
+            // A law is given at a call of its variables wherever its body writes it.
+            if self.in_law() {
+                self.innermost_mut().seen.extend(closed.seen);
             }
             match keeps {
                 Keeps::Reads => {}

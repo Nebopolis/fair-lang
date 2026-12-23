@@ -850,6 +850,21 @@ pub(super) enum CallingOf {
     Picked(FieldId),
 }
 
+impl CallingOf {
+    /// The function, definition or op it is by what reads it, where it is
+    /// one.
+    pub(super) const fn read_by(self) -> Option<ReadBy> {
+        match self {
+            CallingOf::By(of) | CallingOf::ReadsAt(of, ..) => Some(of),
+            CallingOf::Computed(_)
+            | CallingOf::Step(_)
+            | CallingOf::Reflect
+            | CallingOf::Depth(_)
+            | CallingOf::Picked(_) => None,
+        }
+    }
+}
+
 /// A callable as one call reads it: a function, an op on a value, a step's
 /// call. It is the same at every call of it.
 #[derive(Clone, Copy, Debug)]
@@ -885,14 +900,7 @@ impl<'m> CallAt<'m> {
     /// The function, definition or op it calls by what reads it, where it
     /// calls one.
     pub(crate) const fn read_by(self) -> Option<ReadBy> {
-        match self.calling.of {
-            CallingOf::By(of) | CallingOf::ReadsAt(of, ..) => Some(of),
-            CallingOf::Computed(_)
-            | CallingOf::Step(_)
-            | CallingOf::Reflect
-            | CallingOf::Depth(_)
-            | CallingOf::Picked(_) => None,
-        }
+        self.calling.of.read_by()
     }
 
     /// The effect or op a step's call calls, where it is one.
@@ -1020,6 +1028,9 @@ pub(super) enum Why {
     /// A `send` call written under a quantifier over a collection: read and
     /// not made per member.
     QuantifiedSend(NodeRef, fair_sema::model::flow::UnmadeSend),
+    /// A rule that states what a function or an op the goal reads gives,
+    /// which the goal is not given.
+    Unused(RuleId),
 }
 
 impl Why {
@@ -1032,6 +1043,7 @@ impl Why {
             Why::Uncomputed(why) => why,
             Why::NoBody(of) | Why::Unprovided(of) => NoValue::Model(of),
             Why::Nested(at) | Why::QuantifiedSend(at, _) => NoValue::Undecided(at),
+            Why::Unused(rule) => NoValue::Model(rule.symbol()),
         }
     }
 }
@@ -1090,9 +1102,11 @@ impl<'m> Unmeant<'m> {
             }
             Why::Error(error) => UnmeantKind::Erred(error),
             Why::Fault(_) => UnmeantKind::CheckerFault(words),
-            Why::NoBody(_) | Why::Unprovided(_) | Why::Nested(_) | Why::QuantifiedSend(..) => {
-                UnmeantKind::Unlowered(words)
-            }
+            Why::NoBody(_)
+            | Why::Unprovided(_)
+            | Why::Nested(_)
+            | Why::QuantifiedSend(..)
+            | Why::Unused(_) => UnmeantKind::Unlowered(words),
         }
     }
 
@@ -1113,6 +1127,9 @@ impl<'m> Unmeant<'m> {
                 .text(" has a provider that is not read as its op's interface"),
             Why::Nested(_) => CitedText::new().text("a value left undecided in a body it reads"),
             Why::QuantifiedSend(_, unmade) => unmade.said(),
+            Why::Unused(rule) => CitedText::new().cite(symbols.path(rule.symbol())).text(
+                " states what a function it reads gives, in a form the check does not use here",
+            ),
         }
     }
 }
