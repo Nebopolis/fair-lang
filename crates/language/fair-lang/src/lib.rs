@@ -124,7 +124,6 @@ pub use fair_deliver::{
     KindOf, Kinds, LayerName, PlainFolder, Rule,
 };
 pub use fair_names::codes::CheckCode;
-pub use fair_names::standard::ImportedProject;
 pub use fair_sema::model::fixed::{Unfixed, Unknown};
 pub use fair_sema::model::view::OutputMisfit;
 pub use fair_std::wire_marks;

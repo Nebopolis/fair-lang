@@ -5,11 +5,10 @@
 #![allow(clippy::expect_used, reason = "test helpers fail loudly")]
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use fair_base::{DesignFile, DesignPath, Name, NodePath};
 use fair_form::Format as _;
-use fair_lang::{Declarations, Design, DesignText, ImportedProject, Std, fixture};
+use fair_lang::{Declarations, Design, DesignText, Std, fixture};
 
 const TEAM: &str = "# fair
 pub type rota = int where 4 ≤ self ∧ self ≤ 6
@@ -52,15 +51,10 @@ fn design(std: &Std, files: &[(&str, &str)]) -> Design {
 }
 
 fn importing(library: &[(&str, &str)], text: &str) -> Design {
-    let files = (library.iter())
-        .map(|(at, text)| (path(at).folder().clone(), Arc::from(*text)))
-        .collect();
-    let project = ImportedProject {
-        name: people(),
-        files,
-    };
-    let std = std().with_imports(&[project]).expect("the import reads");
-    design(&std, &[("app.fair", text)])
+    let std = std();
+    let library = design(&std, library);
+    let mounted = std.with_imports([(&people(), library.files())]);
+    design(&mounted.expect("the import reads"), &[("app.fair", text)])
 }
 
 fn failing(design: &Design) -> Vec<String> {

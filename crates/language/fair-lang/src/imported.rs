@@ -7,7 +7,7 @@ use fair_base::{Name, NodeKey, NodePath};
 use fair_check::GoalSelection;
 use fair_lang_base::Span;
 use fair_names::standard::EXTRA;
-use fair_sema::model::declared::kind;
+use fair_sema::model::declared::{Declared, kind};
 
 use super::{Design, Error, Finding, NodeName};
 
@@ -46,11 +46,11 @@ impl Design {
     pub fn findings_on(&self, paths: &BTreeSet<NodePath>) -> Result<Vec<Finding>, Error> {
         let model = self.modelled();
         let laws = (model.declared_by_design::<kind::Fn>())
-            .filter(|of| of.is_law())
-            .map(|of| of.any());
+            .filter(Declared::is_law)
+            .map(Declared::any);
         let stated = (model.declared_by_design::<kind::Rule>())
             .filter(|rule| rule.stated_law().is_some())
-            .map(|rule| rule.any());
+            .map(Declared::any);
         let mut keys: BTreeSet<NodeKey> = (laws.chain(stated))
             .filter_map(|law| self.keyed().key_of(law.at()?))
             .collect();

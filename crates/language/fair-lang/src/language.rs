@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use fair_base::{DeclaredCode, Name, NodePath, Twice};
 use fair_deliver::Kinds;
-use fair_edit::SpanIndex;
+use fair_edit::{DesignFiles, DesignTexts as _, SpanIndex, TextOfDesign as _};
 use fair_lang_base::{FileId, Span};
 use fair_names::marks::Words;
 use fair_names::standard::{ImportedProject, StdError};
@@ -170,18 +170,32 @@ impl Std {
         Self::load_with(&language, declarations, &[], &[])
     }
 
-    /// Returns a copy of this std with each project of `imports` mounted under `extra.<name>`.
+    /// This std with the design files of each project of `imports` mounted
+    /// under `extra.<name>`, in place of any project it has mounted.
     ///
     /// # Errors
     /// [`Error::Std`] if an imported project fails to read or takes an existing `extra.*` name.
-    pub fn with_imports(&self, imports: &[ImportedProject]) -> Result<Std, Error> {
-        if imports.is_empty() {
+    pub fn with_imports<'f>(
+        &self,
+        imports: impl IntoIterator<Item = (&'f Name, &'f DesignFiles)>,
+    ) -> Result<Std, Error> {
+        let mounted = |(name, files): (&Name, &DesignFiles)| ImportedProject {
+            name: name.clone(),
+            files: (files.texts().iter())
+                .filter_map(|(file, text)| {
+                    let folder = file.as_fair()?.folder().clone();
+                    Some((folder, Arc::from(text.text())))
+                })
+                .collect(),
+        };
+        let imports: Vec<ImportedProject> = imports.into_iter().map(mounted).collect();
+        if *imports == *self.imports {
             return Ok(self.clone());
         }
         Self::load_with(
             &self.language,
             &self.declarations,
-            imports,
+            &imports,
             &self.unregistered,
         )
     }
