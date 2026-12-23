@@ -919,8 +919,9 @@ fn a_rule_over_two_calls_of_one_effect_reads_what_each_gave() {
         let of = |(_, verdict): &&(_, Decided<'_>)| verdict.decision() == decision;
         keeps.iter().filter(of).count()
     };
+    // The step on `go` breaks `r_alike` alone, and the step that stays breaks neither.
     let (held, broken) = (count(Decision::Holds), count(Decision::Breaks));
-    assert_eq!((held, broken, keeps.len()), (1, 1, 2), "{keeps:?}");
+    assert_eq!((held, broken, keeps.len()), (3, 1, 4), "{keeps:?}");
 }
 
 #[test]

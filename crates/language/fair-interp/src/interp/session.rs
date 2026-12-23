@@ -675,6 +675,9 @@ impl<'m, W: Theory<'m>> Clone for LocalBound<'m, W> {
 /// Locals, each with what it stands for.
 pub(super) type BoundLocals<'m, W> = Vec<(LocalRef<'m>, LocalBound<'m, W>)>;
 
+/// The frame a body is read in, with the locals it binds.
+pub(super) type Framing<'m, W> = (Opening<'m, W>, BoundLocals<'m, W>);
+
 /// The frames of locals of the bodies being interpreted.
 pub(super) type Frames<'m, W> = Env<LocalRef<'m>, LocalBound<'m, W>, Opening<'m, W>>;
 

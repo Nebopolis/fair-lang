@@ -34,8 +34,8 @@ use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Token
 use super::parts::unread;
 use super::picks::{Picks, PicksOf};
 use super::session::{
-    BoundLocals, Interpreting, Keeps, LocalBound, Meaning, Meant, Opening, Opens, ReadAt, Repr,
-    Standing, Truthful,
+    BoundLocals, Framing, Interpreting, Keeps, LocalBound, Meaning, Meant, Opening, Opens, ReadAt,
+    Repr, Standing, Truthful,
 };
 use super::sorts::{FamilyOf, Shape};
 use super::theory::World;
@@ -405,7 +405,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         t: TermRef<'m>,
         binder: &Binder<Viewed<'m>>,
         w: &mut W,
-    ) -> Result<Option<Vec<(Opening<'m, W>, BoundLocals<'m, W>)>>, Why> {
+    ) -> Result<Option<Vec<Framing<'m, W>>>, Why> {
         let (quant, vars, over, _) = binder_common(binder);
         if !matches!(quant, Binding::Every | Binding::Some) {
             return Ok(None);
