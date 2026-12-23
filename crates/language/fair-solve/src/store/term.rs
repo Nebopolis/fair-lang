@@ -100,6 +100,8 @@ pub(crate) struct SeqCount {
 /// what its sorts and functions were declared as.
 pub(crate) struct Store<K> {
     terms: Arena<Entry>,
+    /// How many terms were asked for, each made or found made before.
+    built: u64,
     index: HashMap<Node, TermId>,
     keys: HashMap<K, usize>,
     /// The key at each place `keys` gives.
@@ -217,6 +219,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
     pub(crate) fn new() -> Store<K> {
         Store {
             terms: Arena::new(),
+            built: 0,
             index: HashMap::new(),
             keys: HashMap::new(),
             placed: Vec::new(),
@@ -312,6 +315,12 @@ impl<K: Clone + Eq + Hash> Store<K> {
     /// Applies a canonical filtered-subset function `func` to `set`.
     pub(crate) fn set_filter_apply(&mut self, func: FnSym, set: TermId) -> TermId {
         self.intern(applied(Symbol::Fn(func), Box::new([set])))
+    }
+
+    /// How many terms were asked for so far, each made or found made
+    /// before: the work the store has done.
+    pub(crate) fn built(&self) -> u64 {
+        self.built
     }
 
     /// Total number of interned terms in the store.
@@ -652,6 +661,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
     }
 
     fn intern(&mut self, node: Node) -> TermId {
+        self.built = self.built.saturating_add(1);
         if let Some(&id) = self.index.get(&node) {
             return id;
         }
@@ -1844,15 +1854,26 @@ impl<K: Clone + Eq + Hash> Store<K> {
     /// is of the variable's sort, so each rebuilt term is sorted as the one
     /// it stands for.
     pub(crate) fn subst(&mut self, t: TermId, var: TermId, with: TermId) -> Checked<TermId> {
-        self.rewrite(t, &mut Subst { var, with })
+        let done = HashMap::new();
+        self.rewrite(t, &mut Subst { var, with, done })
     }
 
-    /// `t` rebuilt as `how` says, each part by the constructor that folds
-    /// it, so each rebuilt term is sorted as its parts now are.
+    /// `t` rebuilt as `how` says, each term once however many terms read it.
     fn rewrite<R: Rewrite<K>>(&mut self, t: TermId, how: &mut R) -> Checked<TermId> {
-        if let Some(done) = how.whole(self, t) {
+        if let Some(whole) = how.whole(self, t) {
+            return Ok(whole);
+        }
+        if let Some(&done) = how.done().get(&t) {
             return Ok(done);
         }
+        let rebuilt = self.rebuilt(t, how)?;
+        how.done().insert(t, rebuilt);
+        Ok(rebuilt)
+    }
+
+    /// `t` with its parts rewritten, each by the constructor that folds it,
+    /// so each rebuilt term is sorted as its parts now are.
+    fn rebuilt<R: Rewrite<K>>(&mut self, t: TermId, how: &mut R) -> Checked<TermId> {
         let each = |store: &mut Store<K>, how: &mut R, parts: &[TermId]| -> Checked<Vec<TermId>> {
             parts.iter().map(|&p| store.rewrite(p, how)).collect()
         };
@@ -2389,7 +2410,12 @@ impl<K: Clone + Eq + Hash> Store<K> {
         }
         let (body, mut holds, mut vars) = (*body, *body, vars.to_vec());
         if !params.is_empty() {
-            let mut how = Resort { params, sorts };
+            let done = HashMap::new();
+            let mut how = Resort {
+                params,
+                sorts,
+                done,
+            };
             holds = self.rewrite(body, &mut how)?;
             for var in &mut vars {
                 *var = self.rewrite(*var, &mut how)?;
@@ -2594,12 +2620,15 @@ trait Rewrite<K> {
     fn whole(&mut self, store: &mut Store<K>, t: TermId) -> Option<TermId>;
     /// The head an application of `head` has after the change.
     fn head(&mut self, store: &mut Store<K>, head: Symbol) -> Symbol;
+    /// What each term rebuilt so far became.
+    fn done(&mut self) -> &mut HashMap<TermId, TermId>;
 }
 
 /// `with` put in for the variable `var`.
 struct Subst {
     var: TermId,
     with: TermId,
+    done: HashMap<TermId, TermId>,
 }
 
 impl<K: Clone + Eq + Hash> Rewrite<K> for Subst {
@@ -2614,12 +2643,17 @@ impl<K: Clone + Eq + Hash> Rewrite<K> for Subst {
     fn head(&mut self, _: &mut Store<K>, head: Symbol) -> Symbol {
         head
     }
+
+    fn done(&mut self) -> &mut HashMap<TermId, TermId> {
+        &mut self.done
+    }
 }
 
 /// Each of a law's sort parameters put as the sort at its place in `sorts`.
 struct Resort<'p> {
     params: &'p [AnySort],
     sorts: &'p [Sort],
+    done: HashMap<TermId, TermId>,
 }
 
 impl<K: Clone + Eq + Hash> Rewrite<K> for Resort<'_> {
@@ -2633,5 +2667,9 @@ impl<K: Clone + Eq + Hash> Rewrite<K> for Resort<'_> {
 
     fn head(&mut self, store: &mut Store<K>, head: Symbol) -> Symbol {
         store.resorted_head(head, self.params, self.sorts)
+    }
+
+    fn done(&mut self) -> &mut HashMap<TermId, TermId> {
+        &mut self.done
     }
 }

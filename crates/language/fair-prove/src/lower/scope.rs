@@ -961,8 +961,8 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                 Answer::Unanswered(why) => {
                     let poisoned = q.is_poisoned() || why.withheld_by_laws();
                     let err = self.domain.unanswered(why);
-                    if matches!(err, NoTerm::Undecided(_)) && self.domain.work_budget > held_reserve
-                    {
+                    // A search that faulted answers no more than one that ran out.
+                    if self.domain.work_budget > held_reserve {
                         if state.tier < 3 {
                             if poisoned {
                                 state.reset_question();

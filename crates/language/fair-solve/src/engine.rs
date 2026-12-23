@@ -213,6 +213,12 @@ impl<'a, K: Clone + Eq + Hash> Lower<'a, K> {
         self.budget.spend(work);
         Ok(())
     }
+
+    /// Charges a unit of work for each term built since the store had built
+    /// `had`.
+    fn charge_built(&self, had: u64) -> Result<(), Unanswered> {
+        self.charge(self.store.built().saturating_sub(had))
+    }
 }
 
 impl<K: Clone + Eq + Hash> Lower<'_, K> {
@@ -572,7 +578,9 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
         if let Some(tried) = fact.tried(self.store) {
             self.tree.tried.insert(tried);
         }
+        let had = self.store.built();
         let t = fact.term(self.store)?;
+        self.charge_built(had)?;
         self.hold(t)
     }
 
@@ -621,7 +629,9 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
                 return Err(Unknown::limit(Limit::Search).into());
             }
             let mut facts = Vec::new();
+            let had = self.store.built();
             self.tree.theories.axioms(self.store, &mut facts)?;
+            self.charge_built(had)?;
             if facts.is_empty() {
                 return Ok(());
             }
