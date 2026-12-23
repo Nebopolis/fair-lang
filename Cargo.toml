@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-exclude = ["target"]
+exclude = ["target", "vendor"]
 members = [
     "crates/foundation/fair-base",
     "crates/foundation/fair-derive",
@@ -59,7 +59,7 @@ allow_attributes = "deny"
 todo = "deny"
 
 [workspace.dependencies]
-batsat = "0.6"
+batsat = { path = "vendor/batsat" }
 clap = "4.6"
 darling = "0.24"
 gix-validate = "0.13"

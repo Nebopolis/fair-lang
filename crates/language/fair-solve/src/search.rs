@@ -2,7 +2,9 @@
 //! calls the theories through.
 //!
 //! At every step the adapter tells the theories what the search said and
-//! raises what they find against it. Of a full assignment the theories
+//! raises what they find against it, and names the next literal to decide:
+//! one the question's clauses still need. An assignment that settles them
+//! all is full, whatever it leaves out. Of a full assignment the theories
 //! hold consistent it reads a model. Where the question's terms evaluate
 //! to true in it, the search ends with that model.
 //! Where they do not, the run of the search ends with the facts that rule
@@ -16,7 +18,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 
-use batsat::{Lit, SolverInterface, SolverOpts, TheoryArg, lbool};
+use batsat::theory::Decide;
+use batsat::{Lit, SolverInterface, SolverOpts, TheoryArg, Var, lbool};
 
 use crate::answer::{Defect, Limit, Unanswered, Unknown};
 use crate::arith::Arith;
@@ -29,6 +32,7 @@ use crate::equal::Equality;
 use crate::laws::Instances;
 use crate::model::{Apart, Eval, Owing, Sources, Valuation};
 use crate::proof::{Clause, Proof, ProofReads, check};
+use crate::relevant::Assigned;
 use crate::store::head::Symbol;
 use crate::store::sort::TermId;
 use crate::store::term::Store;
@@ -126,6 +130,9 @@ enum Searched {
     Woken(Vec<Wait>),
     /// A model that needs the definitions of these held applications.
     Needed(Vec<Needed>),
+    /// A full assignment that is no model, with nothing to state against it
+    /// until every variable is decided.
+    Unsettled,
     /// No answer, for this cause.
     Ended(Unanswered),
 }
@@ -155,6 +162,15 @@ fn fails(acts: &TheoryArg, lit: Lit) -> bool {
         } else {
             lbool::TRUE
         }
+}
+
+/// What a search decides before it checks an assignment.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Deciding {
+    /// Every variable, which finds small models soonest.
+    Every,
+    /// What the question's clauses still need, which finds proofs soonest.
+    Needed,
 }
 
 /// Persistent theory-trail and search bookkeeping kept across incremental
@@ -201,13 +217,14 @@ pub(crate) struct Search<'a, K> {
     found: Searched,
     /// The functions the caller computes.
     computed: Computed<'a>,
+    deciding: Deciding,
 }
 
 impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
     pub(crate) fn new(
         (store, tree, state): (&'a mut Store<K>, &'a mut QuestionTree, &'a mut SearchState),
         holds: &'a [TermId],
-        (budget, owing, max_rounds): (Budget, Owing, usize),
+        (budget, owing, deciding, max_rounds): (Budget, Owing, Deciding, usize),
         guard: Lit,
         computed: Computed<'a>,
     ) -> Search<'a, K> {
@@ -222,6 +239,7 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
             guard,
             found: Searched::Open,
             computed,
+            deciding,
         }
     }
 
@@ -248,6 +266,12 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
         let accepted = result == lbool::TRUE;
         match found {
             Searched::Ended(why) => Err(why),
+            Searched::Unsettled => {
+                self.deciding = Deciding::Every;
+                let ran = self.run(sat, (assume, kept));
+                self.deciding = Deciding::Needed;
+                ran
+            }
             Searched::Model(model) if accepted => Ok(Run::Model(model)),
             Searched::Facts(stated) if accepted => Ok(Run::Facts(stated)),
             Searched::Woken(woken) if accepted => Ok(Run::Woken(woken)),
@@ -666,7 +690,13 @@ impl<K: Clone + Eq + Hash> batsat::Theory for Search<'_, K> {
             self.found = Searched::Ended(Unknown::limit(Limit::Search).into());
             return;
         }
-        self.found = self.refine(acts).unwrap_or_else(Searched::Ended);
+        self.found = match self.refine(acts) {
+            Ok(found) => found,
+            Err(why) if self.deciding == Deciding::Needed && why == Defect::UNCONFIRMED.into() => {
+                Searched::Unsettled
+            }
+            Err(why) => Searched::Ended(why),
+        };
     }
 
     fn partial_check(&mut self, acts: &mut TheoryArg) {
@@ -697,12 +727,24 @@ impl<K: Clone + Eq + Hash> batsat::Theory for Search<'_, K> {
         }
     }
 
+    fn decide(&mut self, value: &dyn Fn(Var) -> lbool, activity: &dyn Fn(Var) -> f64) -> Decide {
+        if self.deciding == Deciding::Every {
+            return Decide::Solver;
+        }
+        let relevant = &mut self.tree.relevant;
+        let next = relevant.next(&Assigned { value, activity });
+        self.budget.spend(relevant.take_work());
+        next.map_or(Decide::Done, Decide::Lit)
+    }
+
     fn create_level(&mut self) {
+        self.tree.relevant.push();
         self.tree.theories.push();
         self.state.marks.push(self.state.told);
     }
 
     fn pop_levels(&mut self, n: usize) {
+        self.tree.relevant.pop(n);
         let keep = self.state.marks.len().saturating_sub(n);
         if let Some(&mark) = self.state.marks.get(keep) {
             self.state.told = mark;

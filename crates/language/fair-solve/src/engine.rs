@@ -20,7 +20,8 @@ use crate::linear::Linear;
 use crate::maps::Maps;
 use crate::model::{Owing, Valuation};
 use crate::profile::{SearchStats, SearchTrace};
-use crate::search::{Clauses, MOST_ROUNDS, Run, Sat, Search, SearchState, sat};
+use crate::relevant::Relevant;
+use crate::search::{Clauses, Deciding, MOST_ROUNDS, Run, Sat, Search, SearchState, sat};
 use crate::sequences::Sequences;
 use crate::sets::{Every, Sets};
 use crate::store::head::{SeqOp, Symbol};
@@ -34,6 +35,10 @@ use crate::waits::{Wait, Waits};
 /// The part of a question's work its first search, owing facts only of
 /// what its evaluation reads, may spend: one in this many.
 const FIRST_PART: u64 = 4;
+
+/// The part of a round's work spent owing facts only of what the evaluation
+/// reads: one in this many.
+const READ_PART: u64 = 2;
 
 /// Work charged per newly lowered literal, equality node, or theory axiom so
 /// runaway lowering or axiom fixpoint cascades halt deterministically within
@@ -125,6 +130,8 @@ pub(crate) struct QuestionTree {
     tried: HashSet<TermId>,
     /// The parts that enter only once the search holds their guard.
     pub(crate) waits: Waits,
+    /// What the assignment leaves open of the clauses.
+    pub(crate) relevant: Relevant,
     /// The applications whose held definition entered, in the store's order.
     pub(crate) entered: BTreeSet<TermId>,
     pub(crate) theories: Theories,
@@ -144,6 +151,7 @@ impl QuestionTree {
             shared: Vec::new(),
             tried: HashSet::new(),
             waits: Waits::default(),
+            relevant: Relevant::default(),
             entered: BTreeSet::new(),
             theories: (Equality::new(no, yes), Default::default()),
             stats,
@@ -272,8 +280,13 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
                 for var in form.sides().holds.vars() {
                     self.reach(var.id)?;
                 }
-                let first = self.tree.tried.contains(&t) || self.upper_on_measure(form.sides());
-                self.leaf_trying(t, form.sides().clone(), first)?
+                let small = self.upper_on_measure(form.sides());
+                let first = small || self.tree.tried.contains(&t);
+                let lit = self.leaf_trying(t, form.sides().clone(), first)?;
+                if first {
+                    self.tree.relevant.try_first(lit, small);
+                }
+                lit
             }
             Node::Within(gaps) => {
                 for point in gaps.said(true).points() {
@@ -396,7 +409,15 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
         let mut back: Vec<Lit> = lits.iter().map(|&p| !p).collect();
         back.push(v);
         self.out.clause(&back);
+        self.tree.relevant.gate(v.var(), lits);
         v
+    }
+
+    /// Gives the search a clause that holds of the question's terms, which an
+    /// assignment is to settle.
+    fn state_clause(&mut self, clause: &[Lit]) {
+        self.out.clause(clause);
+        self.tree.relevant.state(clause);
     }
 
     /// Gives equality the applications a leaf of another theory reads, so
@@ -520,7 +541,7 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
         for (guard, case) in [(c, then), (!c, other)] {
             let part = self.store.same(t, case)?;
             let stands = self.out.fresh_trying(false);
-            self.out.clause(&[!guard, stands]);
+            self.state_clause(&[!guard, stands]);
             self.tree.waits.add(Wait {
                 guard,
                 stands,
@@ -537,6 +558,7 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
             let lit = self.lit(part)?;
             self.out.clause(&[!stands, lit]);
             self.out.clause(&[stands, !lit]);
+            self.tree.relevant.gate(stands.var(), &[lit]);
         }
         Ok(())
     }
@@ -567,7 +589,7 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
             let same_lit = self.lit(same)?;
             let differs = crate::axiom::extensional_differs(self.store, a, b)?;
             let stands = self.out.fresh_trying(false);
-            self.out.clause(&[same_lit, stands]);
+            self.state_clause(&[same_lit, stands]);
             self.tree.waits.add(Wait {
                 guard: !same_lit,
                 stands,
@@ -591,7 +613,7 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
             return parts.into_iter().try_for_each(|p| self.hold(p));
         }
         let lit = self.lit(t)?;
-        self.out.clause(&[lit]);
+        self.state_clause(&[lit]);
         Ok(())
     }
 
@@ -604,7 +626,11 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
         };
         self.tree.theories.leaf(self.store, t);
         let first = self.tree.tried.contains(&t);
-        self.leaf_trying(t, equation, first)
+        let lit = self.leaf_trying(t, equation, first)?;
+        if first {
+            self.tree.relevant.try_first(lit, false);
+        }
+        Ok(lit)
     }
 
     /// Lowers every assumed term plus pending theory axioms, returning their
@@ -616,6 +642,10 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
         let mut lits = Vec::with_capacity(holds.len() + 1);
         for &t in holds {
             lits.push(self.lit(t)?);
+        }
+        // The goal is settled first, then the givens from the last.
+        for &lit in lits.iter().rev() {
+            self.tree.relevant.ask(lit);
         }
         self.axioms()?;
         Ok((lits, self.out.fresh()))
@@ -805,7 +835,7 @@ impl<K: Clone + Eq + Hash> Engine<'_, K> {
                 let mut search = Search::new(
                     (&mut *self.store, &mut tree, &mut state),
                     &holds,
-                    (budget.clone(), owing, MOST_ROUNDS),
+                    (budget.clone(), owing, Deciding::Every, MOST_ROUNDS),
                     guard,
                     Computed::new(computes),
                 );
@@ -914,11 +944,15 @@ impl<K: Clone + Eq + Hash> Engine<'_, K> {
             return (Err(Unknown::limit(Limit::Search).into()), 0);
         }
         let budget = Budget::with_limit(budget_limit);
-        let mut question =
-            match self.open_question_with_budget(given, goal, budget.clone(), Owing::Read) {
-                Ok(q) => q,
-                Err(why) => return (Err(why), budget.remaining()),
-            };
+        let mut question = match self.open_question_with_budget(
+            given,
+            goal,
+            budget.clone(),
+            (Owing::Read, Deciding::Every),
+        ) {
+            Ok(q) => q,
+            Err(why) => return (Err(why), budget.remaining()),
+        };
         let res = question.check_budgeted(self, computes, None);
         let rem = question.remaining_budget();
         (res, rem)
@@ -932,7 +966,12 @@ impl<K: Clone + Eq + Hash> Engine<'_, K> {
         goal: TermId,
         budget_limit: u64,
     ) -> Result<Question<'s>, Unanswered> {
-        self.open_question_with_budget(given, goal, Budget::with_limit(budget_limit), Owing::Read)
+        self.open_question_with_budget(
+            given,
+            goal,
+            Budget::with_limit(budget_limit),
+            (Owing::Read, Deciding::Every),
+        )
     }
 
     fn open_question_with_budget<'s>(
@@ -940,7 +979,7 @@ impl<K: Clone + Eq + Hash> Engine<'_, K> {
         given: &[TermId],
         goal: TermId,
         budget: Budget,
-        owing: Owing,
+        (owing, deciding): (Owing, Deciding),
     ) -> Result<Question<'s>, Unanswered> {
         let started = self.store.profiling.then(std::time::Instant::now);
         let budget_start = budget.remaining();
@@ -1013,6 +1052,7 @@ impl<K: Clone + Eq + Hash> Engine<'_, K> {
             kept: Vec::new(),
             budget,
             owing,
+            deciding,
             lower_aborted: false,
             pending_lower_work: lower_work,
             scope: PhantomData,
@@ -1038,6 +1078,7 @@ pub struct Question<'s> {
     kept: Vec<Lit>,
     budget: Budget,
     owing: Owing,
+    deciding: Deciding,
     /// Whether a previous lowering step aborted mid-way (e.g. on a step cap
     /// or range error), leaving `sat`/`tree` partially populated so the
     /// question must be rebuilt before reuse.
@@ -1079,7 +1120,12 @@ impl<'s> Question<'s> {
     ) -> Result<(), Unanswered> {
         self.budget.set_step_cap(step_cap);
         let budget = self.budget.clone();
-        let fresh = engine.open_question_with_budget(&self.givens, self.goal, budget, owing)?;
+        let fresh = engine.open_question_with_budget(
+            &self.givens,
+            self.goal,
+            budget,
+            (owing, self.deciding),
+        )?;
         let last_read = self.state.last_read.take();
         *self = fresh;
         self.state.last_read = last_read;
@@ -1138,7 +1184,8 @@ impl<'s> Question<'s> {
     }
 
     /// The same goal asked of `givens` in this question's budget, its
-    /// lowering in at most `most` of it.
+    /// lowering in at most `most` of it, by a search that decides only what
+    /// it needs.
     pub(crate) fn over<K: Clone + Eq + Hash>(
         &self,
         engine: &mut Engine<'s, K>,
@@ -1146,7 +1193,12 @@ impl<'s> Question<'s> {
         most: u64,
     ) -> Result<Question<'s>, Unanswered> {
         self.budget.set_step_cap(most);
-        engine.open_question_with_budget(givens, self.goal, self.budget.clone(), Owing::Read)
+        engine.open_question_with_budget(
+            givens,
+            self.goal,
+            self.budget.clone(),
+            (Owing::Read, Deciding::Needed),
+        )
     }
 
     /// Lowers additional closed givens into the live SAT solver and theory state.
@@ -1184,7 +1236,10 @@ impl<'s> Question<'s> {
             let mut ok = Ok(());
             for &t in extra {
                 match lower.lit(t) {
-                    Ok(lit) => staged.push((t, lit)),
+                    Ok(lit) => {
+                        lower.tree.relevant.ask(lit);
+                        staged.push((t, lit));
+                    }
                     Err(why) => {
                         ok = Err(why);
                         break;
@@ -1257,7 +1312,7 @@ impl<'s> Question<'s> {
             if read_avail == 0 {
                 return Err(Unknown::limit(Limit::Search).into());
             }
-            let read_cap = (read_avail / FIRST_PART).max(1).min(read_avail);
+            let read_cap = (read_avail / READ_PART).max(1).min(read_avail);
             self.budget.set_step_cap(read_cap);
             match self.run_phase(engine, computes, Owing::Read, MOST_ROUNDS, read_cap) {
                 Ok(answer) => return Ok(answer),
@@ -1307,7 +1362,7 @@ impl<'s> Question<'s> {
         let mut search = Search::new(
             (&mut *engine.store, &mut self.tree, &mut self.state),
             &self.holds,
-            (self.budget.clone(), owing, max_rounds),
+            (self.budget.clone(), owing, self.deciding, max_rounds),
             self.guard,
             Computed::new(computes),
         );

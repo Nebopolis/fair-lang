@@ -800,15 +800,25 @@ impl Valuation {
         // whole table until none moves. Each row holds its term's value
         // over arguments valued of those rows, so the tables a reading can
         // give are finitely many, and one that never settles meets a table
-        // it gave before.
+        // it gave before. The first reading takes each application at the
+        // value its term is held at, so rows under rows settle at once where
+        // no two conflict.
         let mut before = Vec::new();
+        let mut held = HashMap::with_capacity(applied.len());
+        for &t in applied.keys() {
+            held.insert(t, Ok(reader.held(t)?));
+        }
+        let mut first_values = Some(held);
         let (mut computed, conflicts) = loop {
+            let taken = first_values.take();
+            let settles = taken.is_none();
             let (mut computed, mut conflicts) = (Vec::new(), Vec::new());
             let mut first: HashMap<(Tabled, Box<[Value]>), TermId> = HashMap::new();
             let mut next_tables: HashMap<(Tabled, Box<[Value]>), Value> =
                 HashMap::with_capacity(out.tables.len());
             {
                 let mut eval = Eval::new(from.store, &out);
+                eval.closed = taken.unwrap_or_default();
                 for (&t, &(head, app)) in &applied {
                     let args = app.args();
                     let row: Result<Box<[Value]>, Unanswered> =
@@ -842,7 +852,7 @@ impl Valuation {
                     }
                 }
             }
-            if next_tables == out.tables {
+            if settles && next_tables == out.tables {
                 break (computed, conflicts);
             }
             if before.contains(&next_tables) {
