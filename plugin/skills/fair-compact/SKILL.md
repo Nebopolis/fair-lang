@@ -16,7 +16,7 @@ The compact symbolic .fair states a design as a model that a checker can read: o
 
 ## The `fair` binary
 
-Use `fair` on `PATH`. Most commands default to `design/` when `DIR` is omitted, and name a node by its name qualified from `design/`, such as `jobs.job_state`.
+Use `fair` on `PATH`. Most commands default to `design/` when `DIR` is omitted, and name a node by its name qualified from `design/`, such as `jobs.job_state`. `DIR` is the design folder and not its project's folder. A command exits 2 when `DIR` holds no `.fair` file, so write the first file before you run one.
 
 | Task | Command |
 |---|---|

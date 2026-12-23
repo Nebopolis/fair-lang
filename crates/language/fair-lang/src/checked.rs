@@ -35,6 +35,12 @@ impl Checked {
         &self.findings
     }
 
+    /// How many `.fair` files the design it checked was read from.
+    #[must_use]
+    pub fn files_read(&self) -> usize {
+        self.design.files().paths().count()
+    }
+
     /// What the design does not know, the most reached first.
     #[must_use]
     pub fn open(&self) -> &[OpenItem] {

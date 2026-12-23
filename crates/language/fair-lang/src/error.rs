@@ -39,6 +39,10 @@ pub(crate) enum Failed {
     UnreadLayout(NodeAt, fair_sema::model::view::UnreadLayout),
     /// The check's ledger holds no row of the rule.
     NoRows(Labelled),
+    /// The profile's filter matches no goal of the check.
+    NoGoals(String),
+    /// A read of nodes or folders names none.
+    NoneNamed,
     /// No node of the design has any of the keys.
     NoKeys(Vec<NodeKey>),
     /// The word names no part of the reference.
@@ -88,6 +92,8 @@ fair_base::error!(Error(Failed): crate::FindingCites {
     Failed::NotLaidOut(node) => [cite(&node.key), " is no view laid out at a command"],
     Failed::UnreadLayout(node, why) => ["the layout of ", cite(&node.key), " does not read: ", text(why)],
     Failed::NoRows(rule) => ["the check's ledger holds no row of ", then(rule)],
+    Failed::NoGoals(filter) => ["`", text(filter), "` matches the file, line or node of no goal the check asks"],
+    Failed::NoneNamed => ["no node or folder is named, so there is nothing to show"],
     Failed::NoKeys(keys) => ["no node of the design has the key ", each(keys, ", ", |key| [cite(key)])],
     Failed::NoTopic(topic) => ["`", text(topic), "` is no part of the reference"],
     Failed::NoListed(word) => ["`", text(word), "` is no count a read lists"],
