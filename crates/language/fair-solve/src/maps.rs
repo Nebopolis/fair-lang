@@ -6,7 +6,7 @@
 //! there. Two classes with one value are ruled out by a key in the keys of
 //! one alone, or under which the two hold two values.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::hash::Hash;
 
 use crate::answer::{Checked, Defect, Limit, Unanswered, Unknown};
@@ -28,7 +28,19 @@ pub(crate) struct Maps {
     keys: Vec<TermId>,
     /// Each value under a key in the tree.
     gets: Vec<TermId>,
+    /// Each empty map in the tree.
+    empty: Vec<TermId>,
     tied: Extensional,
+    /// Each map stated to have no key where it is an empty map.
+    bare: HashSet<(TermId, TermId)>,
+}
+
+/// What a model holds otherwise than the maps do.
+pub(crate) enum Differs {
+    /// Two maps it holds in two classes with one value.
+    Alike(Alike),
+    /// A map it gives a key, which it holds one with an empty map.
+    Keyed { map: TermId, empty: TermId },
 }
 
 impl Enters for Maps {
@@ -44,7 +56,7 @@ impl Enters for Maps {
             match head.op {
                 MapOp::Keys(_) => self.keys.push(t),
                 MapOp::Get => self.gets.push(t),
-                MapOp::Empty => {}
+                MapOp::Empty => self.empty.push(t),
             }
         }
     }
@@ -102,24 +114,35 @@ impl Reads for Maps {
 }
 
 impl Refines for Maps {
-    type Differs = Alike;
+    type Differs = Differs;
 
     const ENDS: Unanswered = Unanswered::Withheld(Unknown::limit(Limit::Instances));
 
-    /// Two maps the model holds in two classes with one value.
+    /// Each map with a key that is an empty map, and two maps the model
+    /// holds in two classes with one value.
     fn differs<K: Clone + Eq + Hash>(
         &self,
         store: &Store<K>,
         held: &Reader<'_, K>,
         _: &Valuation,
-    ) -> Result<Vec<Alike>, Unanswered> {
+    ) -> Result<Vec<Differs>, Unanswered> {
         let (mut met, mut out) = (self.tied.meet(), Vec::new());
+        for &keys in self.keys.iter().filter(|&&keys| held.reads().term(keys)) {
+            let map = store.app(keys).ok_or(Defect::UNREAD)?.args()[0];
+            let empty = (self.empty.iter()).find(|&&empty| held.one(map, empty));
+            if let Some(&empty) = empty
+                && !self.bare.contains(&(map, empty))
+                && !held.members(keys).is_empty()
+            {
+                out.push(Differs::Keyed { map, empty });
+            }
+        }
         for &m in &self.terms {
             if held.reads().term(m)
                 && let Some(alike) = met.alike(m, store.sort(m), self.view(held, m)?)
-                && held.class(alike.0) != held.class(m)
+                && held.class(alike.0) != held.class(alike.1)
             {
-                out.push(alike);
+                out.push(Differs::Alike(alike));
             }
         }
         Ok(out)
@@ -128,9 +151,17 @@ impl Refines for Maps {
     fn lemmas<K: Clone + Eq + Hash>(
         &mut self,
         _: &mut Store<K>,
-        alike: Alike,
+        differs: Differs,
     ) -> Result<Vec<Axiom>, Unanswered> {
-        let Alike(a, b) = self.tied.tie(alike);
-        Ok(vec![Axiom::MapExtensional(a, b)])
+        Ok(vec![match differs {
+            Differs::Alike(alike) => {
+                let Alike(a, b) = self.tied.tie(alike);
+                Axiom::MapExtensional(a, b)
+            }
+            Differs::Keyed { map, empty } => {
+                self.bare.insert((map, empty));
+                Axiom::MapEmpty { map, empty }
+            }
+        }])
     }
 }

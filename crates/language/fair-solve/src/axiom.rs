@@ -217,6 +217,8 @@ pub(crate) enum Axiom {
     SeqExtensional(TermId, TermId),
     /// Two maps of one set of keys and one value under each are one.
     MapExtensional(TermId, TermId),
+    /// A map that is the empty map has no key.
+    MapEmpty { map: TermId, empty: TermId },
     /// An application of a function the caller computes, at arguments of
     /// these values, has the value the caller computes there.
     Computed(ComputedFact),
@@ -429,6 +431,7 @@ impl Axiom {
             Axiom::SeqCountUnroll { .. } => "SeqCountUnroll",
             Axiom::SeqExtensional(..) => "SeqExtensional",
             Axiom::MapExtensional(..) => "MapExtensional",
+            Axiom::MapEmpty { .. } => "MapEmpty",
             Axiom::Computed(_) => "Computed",
         }
     }
@@ -492,6 +495,7 @@ impl Axiom {
             | Axiom::SeqCountUnroll { .. }
             | Axiom::SeqExtensional(..)
             | Axiom::MapExtensional(..)
+            | Axiom::MapEmpty { .. }
             | Axiom::Computed(_) => None,
         }
     }
@@ -556,6 +560,7 @@ impl Axiom {
             | Axiom::SeqCountUnroll { .. }
             | Axiom::SeqExtensional(..)
             | Axiom::MapExtensional(..)
+            | Axiom::MapEmpty { .. }
             | Axiom::Computed(_) => false,
         }
     }
@@ -1005,6 +1010,13 @@ impl Axiom {
                 let differs = store.not(same);
                 let values = store.and([in_a, differs]);
                 store.or([one, keys, values])
+            }
+            Axiom::MapEmpty { map, empty } => {
+                let (sort, ..) = store.entry_sorts(map).ok_or_else(misshapen)?;
+                let one = store.same_leaf(map, empty);
+                let (keys, none) = (store.keys(sort, map), store.keys(sort, empty));
+                let bare = store.same(keys, none)?;
+                store.implies(one, bare)
             }
             Axiom::Computed(ComputedFact {
                 app,
@@ -2533,6 +2545,11 @@ mod tests {
             let sort = store.map_sort(Sort::INT, Sort::INT).sort();
             let [m, n] = [40, 41].map(|k| store.var(sort, k));
             Axiom::MapExtensional(m, n)
+        });
+        valid(|store| {
+            let sort = store.map_sort(Sort::INT, Sort::INT);
+            let (map, empty) = (store.var(sort.sort(), 40), store.empty_map(sort));
+            Axiom::MapEmpty { map, empty }
         });
     }
 }

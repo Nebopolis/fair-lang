@@ -74,6 +74,17 @@ impl<'s> Data<'s> {
         }
     }
 
+    /// The tag, where the sort has one, with the value it gives of the
+    /// variant at `place`.
+    pub(crate) fn tagged(&self, place: usize) -> Option<(FnSym<'s>, Value)> {
+        let at = match self {
+            Data::Record(_) => return None,
+            Data::Either { .. } => Value::Bool(place == 1),
+            Data::Tagged { .. } => Value::Fin(u32::try_from(place).ok()?),
+        };
+        Some((self.tag()?, at))
+    }
+
     /// The functions that read the fields of each variant.
     pub(crate) fn variants(&self) -> &[Vec<FnSym<'s>>] {
         match self {

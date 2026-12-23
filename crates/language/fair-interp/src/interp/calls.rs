@@ -913,14 +913,9 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             return;
         }
         let at = t.at();
-        let Some((arg_ok, has_nested_arg)) =
-            self.verified_param_ok((of, t), params, args, bound, w)
-        else {
+        let Some(arg_ok) = self.verified_param_ok((of, t), params, args, bound, w) else {
             return;
         };
-        if has_nested_arg {
-            w.note_verified_nested_arg();
-        }
         if let Some(held) = held_variants {
             let holds = self
                 .among(value, &held, ty, w)
@@ -930,9 +925,6 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         }
         for ask in asks {
             let nested = super::atoms::is_nested_ask_path(&ask.path);
-            if nested {
-                w.note_verified_nested_arg();
-            }
             let holds = if nested {
                 w.nested_ask(|w| self.asked_at(value.clone(), ty, &ask.path, ask.refine, at, w))
             } else {
@@ -950,9 +942,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 
     /// Conjunction of all parameter-type requirements (held variants, uniqueness,
-    /// and refinements) evaluated on `args`, plus whether any parameter ask was
-    /// a nested collection-element ask. Returns `None` if any requirement fails
-    /// to lower or is currently under active refinement recursion.
+    /// and refinements) evaluated on `args`. Returns `None` if any requirement
+    /// fails to lower or is currently under active refinement recursion.
     fn verified_param_ok(
         &mut self,
         (of, t): (Callable, TermRef<'m>),
@@ -960,14 +951,13 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         args: &Passed<'m, W>,
         bound: &BoundLocals<'m, W>,
         w: &mut W,
-    ) -> Option<(W::Truth, bool)> {
+    ) -> Option<W::Truth> {
         if params.len() != args.len() {
             return None;
         }
         let at = t.at();
         self.call_frame((Generic::from(of), t), None, bound.clone(), |s| {
             let mut reqs = Vec::new();
-            let mut has_nested = false;
             for (param, (_, arg)) in params.iter().zip(args) {
                 let p_ty = s.resolved(param.ty());
                 match s.model.signed().types().ty(p_ty).held_variants() {
@@ -986,9 +976,6 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                         return None;
                     }
                     let nested = super::atoms::is_nested_ask_path(&ask.path);
-                    if nested {
-                        has_nested = true;
-                    }
                     let holds = if nested {
                         w.nested_ask(|w| {
                             s.asked_at(arg.clone(), p_ty, &ask.path, ask.refine, at, w)
@@ -999,7 +986,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                     reqs.push(holds.ok()?);
                 }
             }
-            Some((truths::all(reqs, w), has_nested))
+            Some(truths::all(reqs, w))
         })
     }
 

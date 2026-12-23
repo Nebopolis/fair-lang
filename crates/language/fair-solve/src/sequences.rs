@@ -790,7 +790,7 @@ impl Refines for Sequences {
             }
             let view = view_of(t)?;
             if let Some(one) = met.alike(view.anchor, store.sort(t), view.elements.clone())
-                && held.class(one.0) != held.class(t)
+                && held.class(one.0) != held.class(one.1)
             {
                 alike.push(Differs::Extensional(one));
             }

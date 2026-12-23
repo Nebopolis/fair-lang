@@ -4,7 +4,7 @@
 //! of two terms never contradict each other, and a model refutes a question
 //! only after the question's own terms were evaluated in it.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 use std::marker::PhantomData;
@@ -18,7 +18,7 @@ use crate::engine::{Place, QuestionTree, Theories};
 use crate::equal::Equality;
 use crate::linear::ArithVar;
 use crate::store::head::{
-    DecimalHead, DecimalOp, MapOp, Moving, SeqOp, SetOp, Symbol, Tabled, Truths,
+    DecimalHead, DecimalOp, MakeHead, MapOp, Moving, SeqOp, SetOp, Symbol, Tabled, Truths,
 };
 use crate::store::node::{Node, forms};
 use crate::store::sort::held::{Data, FnSym, Sort};
@@ -130,6 +130,21 @@ impl Model<'_> {
         self.atoms.keys().copied()
     }
 
+    /// The data values a function that reads a field or a variant has a row
+    /// at, by sort.
+    fn read_data<K: Clone + Eq + Hash>(&self, store: &Store<K>) -> HashMap<Sort, BTreeSet<Value>> {
+        let mut out: HashMap<Sort, BTreeSet<Value>> = HashMap::new();
+        for (head, row) in self.tables.keys() {
+            if let (Symbol::Fn(f), [of]) = (head.symbol(), &**row)
+                && store.reads_data(f)
+            {
+                let sort = store.function(f).takes[0];
+                out.entry(sort).or_default().insert(of.clone());
+            }
+        }
+        out
+    }
+
     /// The row of the function's table at the argument values.
     pub(crate) fn row(&self, f: FnSym, args: &[Value]) -> Option<Value> {
         self.at(Symbol::Fn(f).tabled()?, args)
@@ -162,8 +177,7 @@ impl Model<'_> {
         store: &Store<K>,
         t: TermId,
     ) -> Result<Value, Unanswered> {
-        let held = Eval::new(store, self).value(t)?;
-        Ok(self.whole(store, held, store.sort(t)))
+        Eval::new(store, self).whole(t)
     }
 
     /// `value`, of `sort`, whole: a value of a data sort as its variant and
@@ -878,6 +892,11 @@ pub(crate) struct Eval<'a, K> {
     /// Each quantified or multiplied term this evaluation valued under a
     /// binder, with the members bound then.
     binders: Vec<(TermId, Vec<(TermId, Value)>)>,
+    /// What each data value this evaluation made of its fields reads as,
+    /// where the model holds no such value.
+    made: HashMap<(FnSym, Value), Value>,
+    /// The data values the model reads, by sort.
+    read: OnceCell<HashMap<Sort, BTreeSet<Value>>>,
     /// How many terms this evaluation valued.
     #[cfg(test)]
     evaluations: usize,
@@ -893,6 +912,8 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
             open: Vec::new(),
             looked: RefCell::new(HashSet::new()),
             binders: Vec::new(),
+            made: HashMap::new(),
+            read: OnceCell::new(),
             #[cfg(test)]
             evaluations: 0,
         }
@@ -976,12 +997,47 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
         }
     }
 
+    /// The value of the term, whole: a value of a data sort as its variant
+    /// and its fields, through sets, sequences and maps.
+    pub(crate) fn whole(&mut self, t: TermId) -> Result<Value, Unanswered> {
+        let held = self.value(t)?;
+        let sort = self.store.sort(t);
+        Ok((self.store).whole(held, sort, &|f, at| self.read_of(f, at)))
+    }
+
+    /// The value `f` gives at the data value `of`: what `of` was made with
+    /// where this evaluation made it, else the model's.
+    fn read_of(&self, f: FnSym, of: &Value) -> Value {
+        let made = self.made.get(&(f, of.clone())).cloned();
+        made.unwrap_or_else(|| (self.model).applied(self.store, f, std::slice::from_ref(of)))
+    }
+
+    /// The value of the application `t` of `head` to `fields`, which the
+    /// model's table holds no row of: the value the model reads those fields
+    /// of, else one of its own that reads as them.
+    fn make(&mut self, t: TermId, head: MakeHead, fields: Vec<Value>) -> Result<Value, Unanswered> {
+        let sort = Sort::from(head.sort);
+        let data = self.store.data(sort).ok_or(Defect::UNREAD)?;
+        let reads = (data.fields_of(head.place, fields.len())).ok_or(Defect::UNREAD)?;
+        let value = self.unknown(t);
+        if let Some((tag, at)) = data.tagged(head.place) {
+            self.made.insert((tag, value.clone()), at);
+        }
+        for (&read, field) in reads.iter().zip(fields) {
+            self.made.insert((read, value.clone()), field);
+        }
+        let read = self.read.get_or_init(|| self.model.read_data(self.store));
+        let known = read.get(&sort).into_iter().flatten();
+        let one = known.clone().find(|one| self.alike(sort, one, &value));
+        Ok(one.cloned().unwrap_or(value))
+    }
+
     /// What a value of the data sort reads as in the model: its tag and the
     /// fields of its variant, each with its sort.
     fn fields(&self, data: &Data, of: &Value) -> Vec<(Sort, Value)> {
         let row = |f: FnSym| {
             (self.looked.borrow_mut()).insert((Symbol::Fn(f), Box::from([of.clone()])));
-            self.model.applied(self.store, f, std::slice::from_ref(of))
+            self.read_of(f, of)
         };
         (data.reading(row).each())
             .map(|(f, value)| (self.store.function(f).result, value))
@@ -1168,10 +1224,18 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
         if matches!(head, Symbol::Decimal(_)) {
             return Ok(self.held(t));
         }
-        let head = head.tabled().ok_or(Defect::UNREAD)?;
         let row = self.values(args)?;
-        let known = self.model.at(head, &row);
-        Ok(known.unwrap_or_else(|| self.unknown(t)))
+        if let Some(known) = self.model.at(head.tabled().ok_or(Defect::UNREAD)?, &row) {
+            return Ok(known);
+        }
+        match (head, row.as_slice()) {
+            (Symbol::Make(head), _) => self.make(t, head, row),
+            (Symbol::Fn(f), [of]) => {
+                let made = self.made.get(&(f, of.clone())).cloned();
+                Ok(made.unwrap_or_else(|| self.unknown(t)))
+            }
+            _ => Ok(self.unknown(t)),
+        }
     }
 
     /// The value this evaluation gave the term, where it gave it one.

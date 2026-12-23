@@ -93,7 +93,7 @@ pub(crate) struct Needed {
 fn needs<K: Clone + Eq + Hash>(
     computed: &mut Computed<'_>,
     eval: &mut Eval<'_, K>,
-    (store, model): (&Store<K>, &Valuation),
+    store: &Store<K>,
     app: TermId,
 ) -> Option<Needed> {
     let unread = Needed {
@@ -103,11 +103,8 @@ fn needs<K: Clone + Eq + Hash>(
     let Some((Symbol::Fn(f), parts)) = store.app(app).map(|a| (a.head(), a.args())) else {
         return Some(unread);
     };
-    let mut whole = |t: TermId| -> Result<Value, Unanswered> {
-        Ok(model.whole(store, eval.value(t)?, store.sort(t)))
-    };
-    let args: Result<Vec<Value>, Unanswered> = parts.iter().map(|&part| whole(part)).collect();
-    let (Ok(args), Ok(given)) = (args, whole(app)) else {
+    let args: Result<Vec<Value>, Unanswered> = parts.iter().map(|&part| eval.whole(part)).collect();
+    let (Ok(args), Ok(given)) = (args, eval.whole(app)) else {
         return Some(unread);
     };
     if computed.value(f, &args).as_ref() == Some(&given) {
@@ -164,6 +161,8 @@ fn fails(acts: &TheoryArg, lit: Lit) -> bool {
 /// `Question` checks on the same `Sat` and `QuestionTree`.
 #[derive(Default)]
 pub(crate) struct SearchState {
+    /// The last assignment read as a model that was found to be none.
+    pub(crate) last_read: Option<Valuation>,
     /// How much of the search's trail the theories were told.
     pub(crate) told: usize,
     pub(crate) marks: Vec<usize>,
@@ -513,8 +512,7 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
                     continue;
                 };
                 if !entered.contains(&app) {
-                    let Some(one) = needs(&mut self.computed, &mut eval, (store, model), app)
-                    else {
+                    let Some(one) = needs(&mut self.computed, &mut eval, store, app) else {
                         continue;
                     };
                     needed.push(one);
@@ -576,6 +574,7 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
                     let us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
                     stats.computed_us = stats.computed_us.saturating_add(us);
                 }
+                self.state.last_read = Some(read.model);
                 return Ok(Some(Searched::Needed(needed)));
             }
         }
@@ -606,6 +605,7 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
             }
             confirmed = false;
         }
+        self.state.last_read = Some(read.model);
         let mut refined = Refined::default();
         (self.tree.theories).lemmas(self.store, read.differs, &mut refined)?;
         // A model ruled out by its reads of data alone ties those reads, and

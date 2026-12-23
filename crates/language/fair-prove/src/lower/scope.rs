@@ -44,6 +44,9 @@ impl Rounds {
     }
 }
 
+/// The stage that asks the goal itself, as a profile and a trace name it.
+pub(super) const GOAL: &str = "goal";
+
 struct RefuteState<'m, 's> {
     question: Option<Question<'s>>,
     added_goal: Vec<bool>,
@@ -53,7 +56,6 @@ struct RefuteState<'m, 's> {
     learnt: Vec<Sx<'s, BoolS>>,
     added_learnt: usize,
     defer_defines: bool,
-    tier: u8,
 }
 
 impl RefuteState<'_, '_> {
@@ -97,15 +99,13 @@ pub(crate) enum Source<'m> {
     Distinct,
     /// What a value the domain made of its own is, by how it made it.
     Built,
-    /// Nested field/member refinement asks hoisted out of a binder scope;
-    /// deferred to tier 3 alongside top-level nested asks.
+    /// Nested field or member refinement asks hoisted out of a binder scope.
     NestedBuilt,
     /// The membership-filter half (`∀ m ∈ image · P(m)`) of an identity-filter
-    /// set comprehension, deferrable in the lightest subset-only pass.
+    /// set comprehension.
     ImageFilter,
     /// The forward-inclusion half (`∀ m ∈ src · P(m) ⇒ f(m) ∈ image`) of a set
-    /// comprehension, deferrable when subset and filter axioms already prove
-    /// the goal.
+    /// comprehension.
     ImageInto,
 }
 
@@ -230,20 +230,6 @@ impl<'m> Source<'m> {
             Source::ImageInto => "image_into".to_owned(),
         }
     }
-
-    /// Whether this source is kept at lightweight pass tier `tier`:
-    /// - `0`: omit nested asks, `ImageFilter`, and `ImageInto` (subset-only pass)
-    /// - `1`: omit nested asks and `ImageInto` (subset + filter pass)
-    /// - `2`: omit nested asks only
-    /// - `3`: include everything
-    pub(crate) fn kept_at_tier(&self, tier: u8) -> bool {
-        match tier {
-            0 => !self.is_nested_ask() && !matches!(self, Source::ImageFilter | Source::ImageInto),
-            1 => !self.is_nested_ask() && !matches!(self, Source::ImageInto),
-            2 => !self.is_nested_ask(),
-            _ => true,
-        }
-    }
 }
 
 /// What one scope of the domain was given, and why a model may break
@@ -255,8 +241,6 @@ pub(crate) struct Scope<'m, 's> {
     /// it is what it was.
     pins: Vec<Sx<'s, BoolS>>,
     doubts: Doubts<'m>,
-    /// Whether any verified return-type assumption in this scope involves a nested ask.
-    pub(crate) verified_nested_return: bool,
 }
 
 /// Why a model the solver finds may break nothing.
@@ -325,7 +309,6 @@ impl<'m, 's> Scope<'m, 's> {
     /// pins and its doubts taken into `around`.
     pub(crate) fn release(self, around: &mut Scope<'m, 's>) -> Vec<(Source<'m>, Sx<'s, BoolS>)> {
         around.pins.extend(self.pins);
-        around.verified_nested_return |= self.verified_nested_return;
         let doubts = &mut around.doubts;
         doubts.dropped.extend(self.doubts.dropped);
         doubts.loose |= self.doubts.loose;
@@ -529,21 +512,15 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         while rounds.ask() {
             let model = loop {
                 s.give_laws(&mut self.domain);
-                let delta =
-                    self.collect_goal_delta(calls, true, 3, &mut added_goal, |src, t| {
-                        used_of.push(src);
-                        active_givens.push(t);
-                    })?;
-                let q = self.ensure_question(
-                    &mut question,
-                    &delta,
-                    closed_asked,
-                    active_givens.len(),
-                    3,
-                )?;
+                let delta = self.collect_goal_delta(calls, true, &mut added_goal, |src, t| {
+                    used_of.push(src);
+                    active_givens.push(t);
+                })?;
+                let q =
+                    self.ensure_question(&mut question, &delta, closed_asked, active_givens.len())?;
                 self.record_lowering_if_needed();
-                let (_, step_cap) = self.step_budget_cap(3);
-                let answer = check_question(&mut self.domain, q, step_cap, active_givens.len(), 3)?;
+                let (_, step_cap) = self.step_budget_cap();
+                let answer = check_question(&mut self.domain, q, step_cap, active_givens.len())?;
                 let model = match answer {
                     Answer::Proved(used) => {
                         let used = used.iter().filter_map(|at| used_of.get(*at));
@@ -666,7 +643,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                 let rules_start = sub_given.len();
                 sub_given.extend(temp_rules.iter().map(|(_, truth)| *truth));
                 let false_goal = domain.engine.truth(false);
-                match prove_budgeted(domain, asks, &sub_given, false_goal, 254)? {
+                match prove_budgeted(domain, asks, &sub_given, false_goal, "deferred")? {
                     Answer::Refuted(_) => {
                         if temp.doubts.sort_universe {
                             // `SortUniverse` over-approximates SAT on infinite-sort quantifiers;
@@ -723,7 +700,6 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         &mut self,
         calls: KeepsCalls,
         include_defines: bool,
-        tier: u8,
         added_goal: &mut Vec<bool>,
         mut on_added: impl FnMut(Source<'m>, Sx<'s, BoolS>),
     ) -> Result<Vec<Closed<'s>>, NoTerm<'m>> {
@@ -734,7 +710,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                 continue;
             }
             let (from, holds) = &self.domain.goal.givens[idx];
-            if !calls.keeps_given(from, include_defines) || !from.kept_at_tier(tier) {
+            if !calls.keeps_given(from, include_defines) {
                 continue;
             }
             let src = from.clone();
@@ -753,15 +729,14 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         delta: &[Closed<'s>],
         closed_asked: Closed<'s>,
         givens_len: usize,
-        tier: u8,
     ) -> Result<&'q mut Question<'s>, NoTerm<'m>> {
-        self.domain.active_tier = tier;
+        self.domain.stage = GOAL;
         if let Some(q) = question {
             if !delta.is_empty() {
                 let res = q.add_givens(self.domain.engine, delta);
                 self.domain.work_budget = q.remaining_budget();
                 if let Err(why) = res {
-                    self.flush_lowering_profile(givens_len, tier);
+                    self.flush_lowering_profile(givens_len);
                     return Err(self.domain.unanswered(why));
                 }
             }
@@ -781,7 +756,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                     self.domain.work_budget =
                         self.domain.work_budget.saturating_sub(halted.work_spent);
                 }
-                self.flush_lowering_profile(givens_len, tier);
+                self.flush_lowering_profile(givens_len);
                 return Err(self.domain.unanswered(why));
             }
         };
@@ -789,33 +764,28 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         Ok(question.insert(q))
     }
 
-    /// Returns `(held_reserve, step_cap)` for checking a question at `tier`.
+    /// Returns `(held_reserve, step_cap)` for checking a question.
     /// When `Pass::Held` skips an inside-binder call, half of `initial_budget`
     /// stays reserved for `Pass::Whole` so both passes share one goal budget.
-    fn step_budget_cap(&self, tier: u8) -> (u64, Option<u64>) {
+    fn step_budget_cap(&self) -> (u64, Option<u64>) {
         let held_reserve = if self.domain.pass == super::Pass::Held && self.domain.inside_held {
             self.domain.initial_budget / 2
         } else {
             0
         };
-        let tier_cap = (tier < 3).then_some((self.domain.initial_budget / 16).max(1));
-        let step_cap = if held_reserve > 0 {
-            let held_avail = self.domain.work_budget.saturating_sub(held_reserve);
-            Some(tier_cap.map_or(held_avail, |cap| cap.min(held_avail)))
-        } else {
-            tier_cap
-        };
+        let step_cap =
+            (held_reserve > 0).then(|| self.domain.work_budget.saturating_sub(held_reserve));
         (held_reserve, step_cap)
     }
 
-    fn flush_lowering_profile(&mut self, givens_len: usize, tier: u8) {
+    fn flush_lowering_profile(&mut self, givens_len: usize) {
         if self.domain.profile_started.is_some() {
             self.record_lowering_if_needed();
             let searches = self.domain.engine.take_search_stats();
             if !searches.is_empty() {
                 crate::profile::record_attempt(crate::profile::AttemptProfile {
                     pass: self.domain.pass.label(),
-                    tier,
+                    stage: GOAL,
                     givens: givens_len,
                     searches,
                 });
@@ -840,7 +810,8 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                 let mut pinned_givens = active_all_givens.to_vec();
                 pinned_givens.extend(self.domain.goal.pins.iter().copied());
                 let budget_before = self.domain.work_budget;
-                let res = prove_budgeted(&mut self.domain, &self.asks, &pinned_givens, asked, 252);
+                let res =
+                    prove_budgeted(&mut self.domain, &self.asks, &pinned_givens, asked, "pin");
                 q.deduct_budget(budget_before.saturating_sub(self.domain.work_budget));
                 match res? {
                     Answer::Proved(_) => Err(Blocker::Open(why.words()).into()),
@@ -873,7 +844,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         pinned.extend(inputs.given.facts.iter().copied());
         let holds = self.domain.engine.not(asked);
         let budget_before = self.domain.work_budget;
-        let other = match prove_budgeted(&mut self.domain, &self.asks, &pinned, holds, 253)? {
+        let other = match prove_budgeted(&mut self.domain, &self.asks, &pinned, holds, "inputs")? {
             Answer::Refuted(other) => {
                 if self.domain.goal.doubts.sort_universe {
                     // `SortUniverse` over-approximates SAT on infinite-sort quantifiers, so an
@@ -918,7 +889,6 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             let mut delta = self.collect_goal_delta(
                 KeepsCalls::Kept,
                 !state.defer_defines,
-                state.tier,
                 &mut state.added_goal,
                 |src, t| {
                     state.used_of.push(Some(src));
@@ -937,17 +907,11 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                 &delta,
                 closed_asked,
                 state.active_all_givens.len(),
-                state.tier,
             )?;
             self.record_lowering_if_needed();
-            let (held_reserve, step_cap) = self.step_budget_cap(state.tier);
-            let answer = check_question(
-                &mut self.domain,
-                q,
-                step_cap,
-                state.active_all_givens.len(),
-                state.tier,
-            )?;
+            let (held_reserve, step_cap) = self.step_budget_cap();
+            let answer =
+                check_question(&mut self.domain, q, step_cap, state.active_all_givens.len())?;
             let model = match answer {
                 Answer::Proved(used) => {
                     let used: Vec<Source<'m>> = used
@@ -961,22 +925,13 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                 Answer::Unanswered(why) => {
                     let poisoned = q.is_poisoned() || why.withheld_by_laws();
                     let err = self.domain.unanswered(why);
-                    if matches!(err, NoTerm::Undecided(_)) && self.domain.work_budget > held_reserve
-                    {
-                        if state.tier < 3 {
-                            if poisoned {
-                                state.reset_question();
-                            }
-                            state.tier = self.domain.next_light_tier(state.tier);
-                            continue;
+                    // A search that faulted answers no more than one that ran out.
+                    if self.domain.work_budget > held_reserve && state.defer_defines {
+                        if poisoned {
+                            state.reset_question();
                         }
-                        if state.defer_defines {
-                            if poisoned {
-                                state.reset_question();
-                            }
-                            state.defer_defines = false;
-                            continue;
-                        }
+                        state.defer_defines = false;
+                        continue;
                     }
                     return Err(err);
                 }
@@ -985,10 +940,6 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             let activated = self.check_pending_held(s, &model)?;
             q.deduct_budget(budget_before.saturating_sub(self.domain.work_budget));
             if activated {
-                continue;
-            }
-            if state.tier < 3 {
-                state.tier = self.domain.next_light_tier(state.tier);
                 continue;
             }
             if self.domain.inside_held || self.domain.goal.doubts.sort_universe {
@@ -1034,7 +985,6 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             learnt: Vec::new(),
             added_learnt: 0,
             defer_defines: s.uses_induction(),
-            tier: self.domain.first_light_tier(),
         };
         let mut search = Search::Fresh;
         let mut numbered = 0;
@@ -1090,52 +1040,6 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
             .any(|(from, _)| matches!(from, Source::Given(one) if one == given))
     }
 
-    /// The lightest tier that actually omits at least one given compared to
-    /// the next tier, or `3` (full) when nothing is deferrable.
-    fn first_light_tier(&self) -> u8 {
-        if self.goal.verified_nested_return {
-            return 3;
-        }
-        let mut has_filter = false;
-        let mut has_into = false;
-        let mut has_nested = false;
-        for (from, _) in &self.goal.givens {
-            match from {
-                Source::ImageFilter => has_filter = true,
-                Source::ImageInto => has_into = true,
-                _ if from.is_nested_ask() => has_nested = true,
-                _ => {}
-            }
-        }
-        if has_filter {
-            0
-        } else if has_into {
-            1
-        } else if has_nested {
-            2
-        } else {
-            3
-        }
-    }
-
-    /// The next tier above `tier` that adds at least one previously omitted given.
-    fn next_light_tier(&self, tier: u8) -> u8 {
-        let mut has_into = false;
-        let mut has_nested = false;
-        for (from, _) in &self.goal.givens {
-            match from {
-                Source::ImageInto => has_into = true,
-                _ if from.is_nested_ask() => has_nested = true,
-                _ => {}
-            }
-        }
-        match tier {
-            0 if has_into => 1,
-            0 | 1 if has_nested => 2,
-            _ => 3,
-        }
-    }
-
     /// Why a question the solver did not answer is undecided or faulted: a
     /// function whose computed values did not settle is named, and any halted
     /// search trace is attached.
@@ -1163,7 +1067,7 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         top_givens.truncate(5);
         Some(Box::new(SolverTrace {
             pass: self.pass.label(),
-            tier: self.active_tier,
+            stage: self.stage,
             trace,
             top_givens,
         }))
@@ -1314,7 +1218,6 @@ fn check_question<'m, 's>(
     question: &mut Question<'s>,
     step_cap: Option<u64>,
     givens_len: usize,
-    tier: u8,
 ) -> Result<Answer<Model<'s>>, NoTerm<'m>> {
     let mut natives = ModelNatives {
         natives: &domain.natives,
@@ -1322,14 +1225,14 @@ fn check_question<'m, 's>(
         within: domain.within,
         fault: None,
     };
-    domain.active_tier = tier;
+    domain.stage = GOAL;
     let answer = question.check(domain.engine, &mut natives, step_cap);
     domain.work_budget = question.remaining_budget();
     if domain.profile_started.is_some() {
         let searches = domain.engine.take_search_stats();
         crate::profile::record_attempt(crate::profile::AttemptProfile {
             pass: domain.pass.label(),
-            tier,
+            stage: GOAL,
             givens: givens_len,
             searches,
         });
@@ -1348,7 +1251,7 @@ fn prove_budgeted<'m, 's>(
     asks: &Asks<'s>,
     given: &[Sx<'s, BoolS>],
     goal: Sx<'s, BoolS>,
-    tier: u8,
+    stage: &'static str,
 ) -> Result<Answer<Model<'s>>, NoTerm<'m>> {
     let givens_len = given.len();
     let given = given
@@ -1362,7 +1265,7 @@ fn prove_budgeted<'m, 's>(
         within: domain.within,
         fault: None,
     };
-    domain.active_tier = tier;
+    domain.stage = stage;
     let (answer, remaining) =
         domain
             .engine
@@ -1372,7 +1275,7 @@ fn prove_budgeted<'m, 's>(
         let searches = domain.engine.take_search_stats();
         crate::profile::record_attempt(crate::profile::AttemptProfile {
             pass: domain.pass.label(),
-            tier,
+            stage,
             givens: givens_len,
             searches,
         });

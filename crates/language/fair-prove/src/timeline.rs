@@ -170,7 +170,7 @@ impl Timeline {
                         let trace = e.last_halted().cloned().map(|trace| {
                             Box::new(SolverTrace {
                                 pass: "timeline",
-                                tier: 0,
+                                stage: "goal",
                                 trace,
                                 top_givens: Vec::new(),
                             })

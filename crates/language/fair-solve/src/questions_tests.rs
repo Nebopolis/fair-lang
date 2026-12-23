@@ -4,6 +4,7 @@
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::hash::Hash;
 use std::num::NonZeroU32;
 
@@ -14,10 +15,12 @@ use crate::{
 use fair_base::OutOfRange;
 use fair_lang_base::Rational;
 
+use crate::build::Caller;
 use crate::engine::tests::{FIRST, SEARCHES, Searched};
 use crate::model::Owing;
 use crate::store::sort::{AnySort, CharS, FinSort, SortForm, held};
 use crate::store::term::Store;
+use crate::theory::DEFAULT_BUDGET;
 
 /// What a variable of these questions stands for.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -1997,5 +2000,122 @@ fn seq_count_and_set_filter_refuse_open_binder_boundary() -> Tested {
             Ok::<_, Failed>(yes)
         })?;
         Ok(())
+    })
+}
+
+#[test]
+fn maps_that_read_alike_under_each_key_are_one() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let optional = e.data_family(Key::Owner(0), &[])?;
+        let (presence, holding) = (e.family(), e.family());
+        let present = e.function(presence, &[Sort::from(optional)], BoolS);
+        let held = e.function(holding, &[Sort::from(optional)], Sort::INT);
+        let data = Data::Either {
+            tag: present,
+            variants: [Vec::new(), vec![held]],
+        };
+        e.data(optional, &data)?;
+        let none = e.make(optional, 0, &[])?;
+        let to_ints = e.map_sort(Sort::INT, Sort::INT);
+        let [m, n] = [Key::Pool, Key::Pools].map(|k| e.var(to_ints, k));
+        let (of_m, of_n) = (e.keys(m), e.keys(n));
+        // What each map reads as under the key: a value made under the binder.
+        let alike = Engine::every(e, of_m, |e, k| {
+            let mut reads = Vec::new();
+            for (map, keys) in [(m, of_m), (n, of_n)] {
+                let (there, got) = (e.member(k, keys)?, e.get(map, k)?);
+                let some = e.make(optional, 1, &[got])?;
+                reads.push(e.ite(there, Term::from(some), Term::from(none))?);
+            }
+            Ok::<_, Failed>(e.same(reads[0], reads[1])?)
+        })?;
+        let (keys, goal) = (e.same(of_m, of_n)?, e.same(m, n)?);
+        let answer = ask(e, &asks, &[keys, alike], goal, &mut ())?;
+        assert!(matches!(answer, Answer::Proved(_)), "{answer:?}");
+        // Without the premise, two maps of one set of keys may differ.
+        let answer = ask(e, &asks, &[keys], goal, &mut ())?;
+        assert!(matches!(answer, Answer::Refuted(_)), "{answer:?}");
+        Ok(())
+    })
+}
+
+#[test]
+fn a_map_may_differ_from_one_that_is_empty() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let to_ints = e.map_sort(Sort::INT, Sort::INT);
+        let [m, n] = [Key::Pool, Key::Pools].map(|k| e.var(to_ints, k));
+        let none = e.empty_map(to_ints);
+        let (empty, goal) = (e.same(n, none)?, e.same(m, n)?);
+        let Answer::Refuted(model) = ask(e, &asks, &[empty], goal, &mut ())? else {
+            panic!("a map may hold a key the empty one lacks");
+        };
+        assert_eq!(e.value(&model, n.into())?, Value::Map(BTreeMap::new()));
+        assert_ne!(e.value(&model, m.into())?, Value::Map(BTreeMap::new()));
+        Ok(())
+    })
+}
+
+/// Facts, and the ints of the chain they state.
+type Chain<'s> = (Vec<Sx<'s, BoolS>>, Vec<Sx<'s, IntS>>);
+
+/// `x0 = 0` and each of the next variables one more than the one before,
+/// with `aside` facts of other variables that no proof about these needs.
+fn a_chain_among<'s>(e: &mut Engine<'s, Key>, long: u8, aside: u8) -> Result<Chain<'s>, Failed> {
+    let (zero, one) = (e.int(0), e.int(1));
+    let chain: Vec<_> = (0..=long).map(|n| e.var(IntS, Key::Job(n))).collect();
+    let mut given = Vec::new();
+    for n in 0..aside {
+        let [a, b] = [n, n + 1].map(|n| e.var(IntS, Key::Owner(n)));
+        given.push(e.le(a, b)?);
+    }
+    given.push(e.same(chain[0], zero)?);
+    for pair in chain.windows(2) {
+        let next = e.add(pair[0], one)?;
+        given.push(e.same(pair[1], next)?);
+    }
+    Ok((given, chain))
+}
+
+/// A question asked of few of its givens is proved from the ones it needs,
+/// named by their places among all of them.
+#[test]
+fn a_goal_is_proved_from_the_few_givens_it_rests_on() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let (given, chain) = a_chain_among(e, 3, 40)?;
+        let two = e.int(2);
+        let goal = e.same(chain[2], two)?;
+        let closed = (given.iter().map(|one| e.closed(*one))).collect::<Result<Vec<_>, _>>()?;
+        let goal = e.closed(goal)?;
+        let question = e.question(&asks, &closed, goal, DEFAULT_BUDGET)?;
+        let few = question.asked_of_few(e, &mut Caller(&mut ()), DEFAULT_BUDGET);
+        let Some(Answer::Proved(mut used)) = few else {
+            panic!("the chain's start and first two steps prove it");
+        };
+        used.sort_unstable();
+        assert_eq!(used, [40, 41, 42]);
+        Tested::Ok(())
+    })
+}
+
+/// A model of the few givens told answers only where it holds the others,
+/// so a goal that fails is refuted by a model of every given.
+#[test]
+fn a_goal_that_fails_is_refuted_by_a_model_of_every_given() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let (given, chain) = a_chain_among(e, 3, 6)?;
+        let two = e.int(2);
+        let goal = e.same(chain[3], two)?;
+        let closed = (given.iter().map(|one| e.closed(*one))).collect::<Result<Vec<_>, _>>()?;
+        let goal = e.closed(goal)?;
+        let question = e.question(&asks, &closed, goal, DEFAULT_BUDGET)?;
+        let few = question.asked_of_few(e, &mut Caller(&mut ()), DEFAULT_BUDGET);
+        let Some(Answer::Refuted(model)) = few else {
+            panic!("the chain's last is 3");
+        };
+        for one in given {
+            assert!(e.read(&model, one)?, "a given fails in the model");
+        }
+        assert_eq!(e.read(&model, chain[3])?, Rational::from(3));
+        Tested::Ok(())
     })
 }

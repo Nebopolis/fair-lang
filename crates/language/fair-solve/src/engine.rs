@@ -213,6 +213,12 @@ impl<'a, K: Clone + Eq + Hash> Lower<'a, K> {
         self.budget.spend(work);
         Ok(())
     }
+
+    /// Charges a unit of work for each term built since the store had built
+    /// `had`.
+    fn charge_built(&self, had: u64) -> Result<(), Unanswered> {
+        self.charge(self.store.built().saturating_sub(had))
+    }
 }
 
 impl<K: Clone + Eq + Hash> Lower<'_, K> {
@@ -572,7 +578,9 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
         if let Some(tried) = fact.tried(self.store) {
             self.tree.tried.insert(tried);
         }
+        let had = self.store.built();
         let t = fact.term(self.store)?;
+        self.charge_built(had)?;
         self.hold(t)
     }
 
@@ -621,7 +629,9 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
                 return Err(Unknown::limit(Limit::Search).into());
             }
             let mut facts = Vec::new();
+            let had = self.store.built();
             self.tree.theories.axioms(self.store, &mut facts)?;
+            self.charge_built(had)?;
             if facts.is_empty() {
                 return Ok(());
             }
@@ -1067,23 +1077,12 @@ impl<'s> Question<'s> {
         owing: Owing,
         step_cap: u64,
     ) -> Result<(), Unanswered> {
-        let remaining = self.budget.remaining();
-        let fresh_budget = Budget::with_limit(remaining);
-        fresh_budget.set_step_cap(step_cap);
-        let fresh = match engine.open_question_with_budget(
-            &self.givens,
-            self.goal,
-            fresh_budget.clone(),
-            owing,
-        ) {
-            Ok(q) => q,
-            Err(open_err) => {
-                self.budget
-                    .spend(remaining.saturating_sub(fresh_budget.remaining()));
-                return Err(open_err);
-            }
-        };
+        self.budget.set_step_cap(step_cap);
+        let budget = self.budget.clone();
+        let fresh = engine.open_question_with_budget(&self.givens, self.goal, budget, owing)?;
+        let last_read = self.state.last_read.take();
         *self = fresh;
+        self.state.last_read = last_read;
         Ok(())
     }
 
@@ -1126,6 +1125,28 @@ impl<'s> Question<'s> {
             &self.state,
         );
         engine.store.halted = Some(build_trace(engine.store, &self.tree, &delta));
+    }
+
+    /// The givens and the goal asked so far, and the budget it is asked in.
+    pub(crate) fn asked(&self) -> (&[TermId], TermId, &Budget) {
+        (&self.givens, self.goal, &self.budget)
+    }
+
+    /// The last assignment a search read as a model that was none.
+    pub(crate) fn last_read(&mut self) -> Option<Valuation> {
+        self.state.last_read.take()
+    }
+
+    /// The same goal asked of `givens` in this question's budget, its
+    /// lowering in at most `most` of it.
+    pub(crate) fn over<K: Clone + Eq + Hash>(
+        &self,
+        engine: &mut Engine<'s, K>,
+        givens: &[TermId],
+        most: u64,
+    ) -> Result<Question<'s>, Unanswered> {
+        self.budget.set_step_cap(most);
+        engine.open_question_with_budget(givens, self.goal, self.budget.clone(), Owing::Read)
     }
 
     /// Lowers additional closed givens into the live SAT solver and theory state.

@@ -87,7 +87,7 @@ impl Computes<'_> for () {
 }
 
 /// The caller's computation, as the engine holds its functions.
-struct Caller<'c, 's>(&'c mut dyn Computes<'s>);
+pub(crate) struct Caller<'c, 's>(pub(crate) &'c mut dyn Computes<'s>);
 
 impl Computing for Caller<'_, '_> {
     fn compute(&mut self, f: held::FnSym, args: &[Value]) -> Option<Value> {
@@ -1446,6 +1446,10 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
     }
 }
 
+/// The part of a check's work its own search of every given may spend: one
+/// in this many.
+const WHOLE_PART: u64 = 4;
+
 impl<'s> Question<'s> {
     /// Adds closed givens incrementally to this live solver session.
     ///
@@ -1462,17 +1466,28 @@ impl<'s> Question<'s> {
     }
 
     /// Checks the current incremental session for at most `step_cap` work units
-    /// (bounded by remaining shared budget).
+    /// (bounded by remaining shared budget). What its own search does not
+    /// answer in the first part of that work is asked of few of the givens
+    /// with the rest.
     pub fn check<K: Clone + Eq + Hash>(
         &mut self,
         engine: &mut Engine<'s, K>,
         computes: &mut dyn Computes<'s>,
         step_cap: Option<u64>,
     ) -> Answer<Model<'s>> {
-        match self.check_budgeted(engine, &mut Caller(computes), step_cap) {
-            Ok(answer) => answer,
-            Err(why) => Answer::Unanswered(why),
-        }
+        let most = step_cap.map_or(self.remaining_budget(), |cap| {
+            cap.min(self.remaining_budget())
+        });
+        let end = self.remaining_budget() - most;
+        let mut computes = Caller(computes);
+        let first = most.div_ceil(WHOLE_PART);
+        let why = match self.check_budgeted(engine, &mut computes, Some(first)) {
+            Ok(answer) => return answer,
+            Err(why) => why,
+        };
+        computes.again();
+        let left = self.remaining_budget().saturating_sub(end);
+        (self.asked_of_few(engine, &mut computes, left)).unwrap_or(Answer::Unanswered(why))
     }
 }
 

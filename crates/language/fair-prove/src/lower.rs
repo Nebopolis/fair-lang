@@ -126,10 +126,11 @@ pub(crate) struct Solving<'m, 'e, 's> {
     profile_lowered: bool,
     /// Shared remaining work budget for this goal across passes and checks.
     work_budget: u64,
-    /// Initial work budget allocated to this solver pass, used to scale tier step caps.
+    /// The work budget this solver pass started with.
     initial_budget: u64,
-    /// Lightweight tier or auxiliary stage of the most recent solver query.
-    active_tier: u8,
+    /// What the most recent solver query asked: the goal, or one of the
+    /// auxiliary questions of its model.
+    stage: &'static str,
     /// Known finite candidate supersets for ground sets built by comprehensions
     /// or set operations, keyed with the enclosing case guard (if any) under
     /// which the upper-bound axiom holds.
@@ -223,8 +224,8 @@ impl Settles for Taken<'_> {
 /// and deducting spent work against the goal's shared `work_budget`. It is
 /// asked with the body of each call the engine may hold held back. Where that
 /// held one and is not final, or tried to hold one and held none, it is asked
-/// again with every body read in place using only the remaining budget, so
-/// `Pass::Held` and `Pass::Whole` never exceed the goal's single budget.
+/// again with every body read in place. Both passes are asked in a first part
+/// of the budget, and again in the rest where that part ran out.
 pub(crate) fn solving<'m, T: Settles>(
     within: &'m Interpreted,
     work_budget: &Cell<u64>,
@@ -232,17 +233,39 @@ pub(crate) fn solving<'m, T: Settles>(
     ask: impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
 ) -> T {
     let total = work_budget.get();
-    let (held, holding, remaining) = asked(within, Pass::Held, total, verify_return, &ask);
+    let first = total.div_ceil(FIRST_PART);
+    let (early, left) = in_passes(within, first, verify_return, &ask);
+    let remaining = total - first + left;
     work_budget.set(remaining);
+    if early.settles() || left > 0 || remaining == 0 {
+        return early;
+    }
+    let (late, left) = in_passes(within, remaining, verify_return, &ask);
+    work_budget.set(left);
+    late
+}
+
+/// The part of a goal's work both passes are first asked in: one in this
+/// many. A pass that would spend all the work so leaves the other its turn.
+const FIRST_PART: u64 = 4;
+
+/// What `ask` says in the pass with bodies held, or, where that is not final,
+/// in the one with each read in place, and what is left of `budget`.
+fn in_passes<'m, T: Settles>(
+    within: &'m Interpreted,
+    budget: u64,
+    verify_return: &dyn Fn(Declared<'m, kind::CallableDecl>) -> bool,
+    ask: &impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
+) -> (T, u64) {
+    let (held, holding, left) = asked(within, Pass::Held, budget, verify_return, ask);
     match holding {
-        Holding::Untried => return held,
-        Holding::Held if held.settles() => return held,
-        Holding::Held | Holding::Tried if remaining == 0 => return held,
+        Holding::Untried => return (held, left),
+        Holding::Held if held.settles() => return (held, left),
+        Holding::Held | Holding::Tried if left == 0 => return (held, left),
         Holding::Held | Holding::Tried => {}
     }
-    let (whole, _, after_whole) = asked(within, Pass::Whole, remaining, verify_return, &ask);
-    work_budget.set(after_whole);
-    whole
+    let (whole, _, left) = asked(within, Pass::Whole, left, verify_return, ask);
+    (whole, left)
 }
 
 /// What `ask` says in the pass `pass`, what it did with the bodies it may hold,
@@ -281,7 +304,7 @@ fn asked<'m, T>(
             profile_lowered: false,
             work_budget: budget,
             initial_budget: budget,
-            active_tier: 3,
+            stage: scope::GOAL,
             set_superset: HashMap::new(),
             set_filters_given: std::collections::HashSet::new(),
             nested_depth: 0,

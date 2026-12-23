@@ -5,13 +5,14 @@ use std::collections::BTreeMap;
 
 pub use fair_solve::SearchStats;
 
-/// Telemetry for one pass/tier probe attempt inside a goal.
+/// Telemetry for one question asked for a goal.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AttemptProfile {
     /// Solver pass (`"held"` or `"whole"`).
     pub pass: &'static str,
-    /// Lightweight tier (`0..=3`, or `3` for non-tiered calls).
-    pub tier: u8,
+    /// What it asked: `"goal"`, or an auxiliary question of the goal's model,
+    /// `"pin"`, `"inputs"` or `"deferred"`.
+    pub stage: &'static str,
     /// Number of givens handed to the solver in this probe.
     pub givens: usize,
     /// One entry per `fair-solve` search (`Owing::Read` and/or `Owing::Every`).
@@ -27,7 +28,7 @@ pub struct GoalProfile {
     pub elapsed_us: u64,
     /// Cumulative lowering wall time across passes in microseconds.
     pub lowering_us: u64,
-    /// Total solver work units spent across all passes, tiers, and owings.
+    /// Total solver work units spent across all passes, stages and owings.
     pub total_work: u64,
     /// Peak interned term count in `fair-solve::Store` across passes.
     pub store_terms: usize,
@@ -35,7 +36,7 @@ pub struct GoalProfile {
     pub timeline_points: usize,
     /// Lowered givens grouped by `.fair` origin (from the final pass).
     pub givens_by_source: BTreeMap<String, usize>,
-    /// Chronological list of probe attempts across passes and tiers.
+    /// Chronological list of probe attempts across passes and stages.
     pub attempts: Vec<AttemptProfile>,
     /// Readback failures/unconfirmed notes with raw solver model entity dumps.
     pub readback_issues: Vec<String>,
@@ -138,7 +139,7 @@ pub(crate) fn record_lowering(
     });
 }
 
-/// Records one probe attempt (pass, tier, givens count, and solver search stats).
+/// Records one probe attempt (pass, stage, givens count, and solver search stats).
 pub(crate) fn record_attempt(attempt: AttemptProfile) {
     ACTIVE.with(|slot| {
         if let Some(p) = &mut *slot.borrow_mut() {

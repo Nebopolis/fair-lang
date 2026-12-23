@@ -15,8 +15,8 @@ use crate::lower::Unlowered;
 pub(crate) struct SolverTrace {
     /// Solver pass (`"held"`, `"whole"`, or `"timeline"`).
     pub(crate) pass: &'static str,
-    /// Lightweight tier (`0..=3`), or auxiliary stage (`252`, `253`, `254`).
-    pub(crate) tier: u8,
+    /// What it asked, as [`AttemptProfile`](crate::AttemptProfile) names it.
+    pub(crate) stage: &'static str,
     /// Halted search counters captured by `fair-solve`.
     pub(crate) trace: SearchTrace,
     /// Up to 5 largest given-source categories in the goal scope.
@@ -29,14 +29,7 @@ impl SolverTrace {
         let mut out = String::new();
         let _ = write!(out, "pass={}", self.pass);
         if self.pass != "timeline" {
-            match self.tier {
-                252 => out.push_str(", stage=pin"),
-                253 => out.push_str(", stage=inputs"),
-                254 => out.push_str(", stage=deferred"),
-                tier => {
-                    let _ = write!(out, ", tier={tier}");
-                }
-            }
+            let _ = write!(out, ", stage={}", self.stage);
         }
         let _ = write!(
             out,
