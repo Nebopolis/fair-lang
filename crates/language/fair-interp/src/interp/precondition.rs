@@ -13,20 +13,20 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use fair_base::{Cited, CitedText};
 use fair_lang_base::Rational;
-use fair_names::symbols::{Doer, FieldId, Routine, RuleId, TypeParamId};
+use fair_names::symbols::{Callable, Doer, FieldId, FnId, Generic, Routine, RuleId, TypeParamId};
 use fair_sema::model::Modelled;
 use fair_sema::model::place::Root;
 use fair_sema::term::Contract;
 use fair_syntax::NodeRef;
 use fair_terms::{
-    Arm, Binder, Callee, Domain, FieldSource, Form, HoleLimit, LocalRef, Logic, MemberIn,
+    Arm, Binder, Binding, Callee, Domain, FieldSource, Form, HoleLimit, LocalRef, Logic, MemberIn,
     Operation, Ordered, PlaceRoot, StepMade, TermRef, Undecided, Viewed, Written,
 };
 use fair_types::kind::TyId;
 use fair_types::num::{NumBase, NumKind};
 use fair_value::{Interim, Value};
 
-use super::atom::{Atom, AtomOf};
+use super::atom::{Atom, AtomOf, Site};
 use super::handles::Why;
 use super::machine::opened_rule;
 use super::plan::{Made, Planned, StepPlan};
@@ -151,6 +151,40 @@ impl<'m, W: World<'m>> PreScope<'m, W> {
     }
 }
 
+/// Whether `t`, as a rule that holds makes it, names a call of the step
+/// through the body of a function it calls.
+fn names_calls(model: &Modelled, t: TermRef<'_>) -> bool {
+    let mut seen = HashSet::new();
+    let mut names = |t: TermRef<'_>| {
+        let made = t.calls_made(model.signed()).into_iter();
+        let made = made
+            .filter(|(_, made, _)| *made)
+            .map(|(call, ..)| call.callee);
+        let mut through = Vec::new();
+        for callee in made {
+            match callee {
+                Callee::Made(_) => return Err(()),
+                Callee::Fn(of) if seen.insert(of) => through.push(of),
+                Callee::Fn(_) | Callee::Method(_) | Callee::Provided(_) => {}
+            }
+        }
+        Ok(through)
+    };
+    let Ok(mut open) = names(t) else {
+        return true;
+    };
+    while let Some(of) = open.pop() {
+        let Ok(Some(body)) = model.bodies().open(Callable::Fn(of)) else {
+            continue;
+        };
+        match names(body.root()) {
+            Ok(through) => open.extend(through),
+            Err(()) => return true,
+        }
+    }
+    false
+}
+
 /// Syntactic key for counting how many constraints touch a primed place or result.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum SynthPostKey {
@@ -267,6 +301,16 @@ fn scan_term_for_precondition(
         Form::Call(callee, _, _) if matches!(callee, Callee::Made(_)) => {
             let callee_rules = callee_rules_for(model, callee);
             rules_may_have_precondition(model, &callee_rules, depth + 1)
+        }
+        // What the body says of one member it may say again of another.
+        Form::Binder(Binder::Value {
+            quant: Binding::Every | Binding::Some,
+            body,
+            ..
+        }) => {
+            let mut member = BTreeMap::new();
+            scan_term_for_precondition(model, body, post_locals, &mut member, depth)
+                || !member.is_empty()
         }
         Form::Op(Operation::Equal(_, _, [l, r]) | Operation::Order(_, _, [l, r])) => {
             count_post_constraint(l, r, post_locals, post_counts);
@@ -638,7 +682,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         depth: usize,
         w: &mut W,
     ) -> Result<(), Why> {
-        if !term_touches_post(t, post_locals, true) {
+        if !term_touches_post(t, post_locals, true) && !names_calls(self.model, t) {
             if matches!(t.form(), Form::Known(Written::Truth(true))) {
                 return Ok(());
             }
@@ -698,6 +742,12 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                     depth,
                     w,
                 ),
+            Form::Call(Callee::Fn(of), _, args) => {
+                self.collect_body(scope, guard, (t, of, &args), post_locals, depth, w)
+            }
+            Form::Binder(binder) => {
+                self.collect_members(scope, guard, (t, &binder), post_locals, depth, w)
+            }
             Form::Op(Operation::Equal(_, _, [l, r])) => {
                 self.collect_equal(scope, guard, t.at(), l, r, false, post_locals, w)
             }
@@ -709,6 +759,98 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             }
             _ => self.collect_bool_post(scope, guard, t, true, post_locals),
         }
+    }
+
+    /// Collects what the body of the function `of`, called as `t`, asks where
+    /// it holds. A body whose arguments a call of the step gives, or one
+    /// nested too deep, asks nothing here.
+    fn collect_body(
+        &mut self,
+        scope: &mut PreScope<'m, W>,
+        guard: Option<W::Truth>,
+        (t, of, args): (TermRef<'m>, FnId, &[TermRef<'m>]),
+        post_locals: &[LocalRef<'m>],
+        depth: usize,
+        w: &mut W,
+    ) -> Result<(), Why> {
+        let touches = |arg: &TermRef<'m>| term_touches_post(*arg, post_locals, false);
+        if depth >= MAX_NAMED_DEPTH || args.iter().any(touches) {
+            return Ok(());
+        }
+        let model = self.model;
+        let Ok(Some(body)) = model.bodies().open(Callable::Fn(of)) else {
+            return Ok(());
+        };
+        let mut bound = Vec::with_capacity(args.len());
+        for (param, arg) in body.params().iter().zip(args) {
+            bound.push((*param, LocalBound::Value(self.meant(*arg, w)?)));
+        }
+        self.call_frame((Generic::Fn(of), t), None, bound, |session| {
+            session.collect_positive(scope, guard, body.root(), &[], depth + 1, w)
+        })
+    }
+
+    /// Collects what the `∀` or `∃` of `t` asks of each tuple of the members
+    /// it lists, as a conjunction or a disjunction of its body does. One
+    /// that lists none, or whose filter reads what a call leaves, asks
+    /// nothing here.
+    fn collect_members(
+        &mut self,
+        scope: &mut PreScope<'m, W>,
+        guard: Option<W::Truth>,
+        (t, binder): (TermRef<'m>, &Binder<Viewed<'m>>),
+        post_locals: &[LocalRef<'m>],
+        depth: usize,
+        w: &mut W,
+    ) -> Result<(), Why> {
+        let Binder::Value {
+            quant,
+            over,
+            filter,
+            body,
+            ..
+        } = binder
+        else {
+            return Ok(());
+        };
+        if t.quantified_collection(self.model.signed()).is_some()
+            || domain_touches_post(over, post_locals)
+            || filter.is_some_and(|filter| term_touches_post(filter, post_locals, false))
+        {
+            return Ok(());
+        }
+        let Some(frames) = self.listed_frames(t, binder, w)? else {
+            return Ok(());
+        };
+        let every = matches!(quant, Binding::Every);
+        let mut any = Vec::with_capacity(frames.len());
+        for (head, bound) in frames {
+            let asked = self.framed(head, bound, |session| -> Result<_, Why> {
+                let taken = filter
+                    .map(|filter| session.truth_term(filter, w))
+                    .transpose()?;
+                if every {
+                    let guard = join_guard(guard.clone(), taken, w);
+                    session.collect_positive(scope, guard, *body, post_locals, depth, w)?;
+                    return Ok(None);
+                }
+                let mut own = PreScope::new();
+                session.collect_positive(&mut own, None, *body, post_locals, depth, w)?;
+                let asked = session.finish_pre_scope(own, w)?;
+                Ok(join_guard(taken, asked, w))
+            })?;
+            match asked {
+                Some(asked) => any.push(asked),
+                None if every => {}
+                // One member asks nothing, so the `∃` can hold by it.
+                None => return Ok(()),
+            }
+        }
+        if !every {
+            let any = truths::any(any, w);
+            scope.truths.push(guard_truth(guard, any, w));
+        }
+        Ok(())
     }
 
     fn collect_negated(
@@ -885,9 +1027,9 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 .type_params_of(Routine::from(doer).into());
             self.type_args(&params, t)
         });
-        let result = Atom::of(AtomOf::Result(t.at()));
+        let site = self.head().site(t.at());
         let nested_rules =
-            self.build_call_rules(callee, &rule_ids, &argued, &result, (now, next), &types)?;
+            self.build_call_rules((callee, &site), &rule_ids, &argued, (now, next), &types)?;
         if let Some(precond) = self.extract_call_precondition(nested_rules, depth + 1, w)? {
             scope.truths.push(guard_truth(guard, precond, w));
         }
@@ -896,10 +1038,9 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
 
     pub(super) fn build_call_rules(
         &self,
-        callee: Callee,
+        (callee, site): (Callee, &Site),
         effect_rules: &[RuleId],
         argued: &[Argued<'m, W>],
-        result: &Atom,
         (from, to): (crate::moment::Moment, crate::moment::Moment),
         types: &[(TypeParamId, TypeIs<'m, W>)],
     ) -> Result<Vec<CallRule<'m, W>>, Why> {
@@ -907,10 +1048,10 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         for &rule in effect_rules {
             let contract = opened_rule(self.model, rule)?;
             let (mut head, mut bound) =
-                self.callee_frame_of(&contract.params(), argued, (from, to))?;
+                self.callee_frame_of(site, &contract.params(), argued, (from, to))?;
             head.types = types.to_vec();
             if let Some(local) = contract.result() {
-                bound.push((local, LocalBound::Place(result.clone())));
+                bound.push((local, LocalBound::Place(site.result())));
             }
             let post_locals = contract_post_locals(contract);
             out.push(CallRule {
@@ -931,9 +1072,10 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                     bound.extend(local.map(|local| (local, stands)));
                 }
                 if let Some(answer) = ans.answer {
-                    bound.push((answer, LocalBound::Place(result.clone())));
+                    bound.push((answer, LocalBound::Place(site.result())));
                 }
                 let head = self.head().over(Opens::Callee, (from, Some(to)));
+                let head = head.of_call(site.clone());
                 let post_locals = contract_post_locals(contract);
                 out.push(CallRule {
                     contract,
@@ -1277,7 +1419,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                     taken: guard,
                     args: vals,
                     types,
-                    result: Atom::of(AtomOf::Result(t.at())),
+                    site: self.head().site(t.at()),
                 };
                 self.innermost_mut().made.push(made);
             }

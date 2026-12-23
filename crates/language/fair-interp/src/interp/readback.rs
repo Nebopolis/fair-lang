@@ -826,7 +826,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Vocabulary<'m> for ModelVocab<'_, 'm,
         let Some(made) = self.call_made(at, args)? else {
             return self.unmade_gave(at, args);
         };
-        let value = self.atom_value(&made.result);
+        let value = self.atom_value(&made.site.result());
         value.ok_or(NoValue::Undecided(at.node()))
     }
 }

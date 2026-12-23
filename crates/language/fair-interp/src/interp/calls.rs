@@ -137,7 +137,7 @@ fn made_copy<'m, W: Theory<'m>>(made: &MadeAt<'m, W>) -> MadeAt<'m, W> {
         taken: made.taken.clone(),
         args: made.args.clone(),
         types: made.types.clone(),
-        result: made.result.clone(),
+        site: made.site.clone(),
     }
 }
 
@@ -227,7 +227,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let mut all = Vec::with_capacity(made.len());
         for one in made {
             let those = self.made_with(&one, &written, at, w)?;
-            let result = self.atom(&one.result, t.ty(), at, w)?;
+            let result = self.atom(&one.site.result(), t.ty(), at, w)?;
             let same = self.equal(gave.clone(), result, at, w)?;
             all.push(then(those, &same, w));
         }
@@ -277,11 +277,9 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         w: &mut W,
     ) -> Truthful<'m, W> {
         // The call's node is where it is said.
-        let AtomOf::Result(at) = call.result.root else {
-            return Err(Why::Fault(fair_value::CheckerFault::MalformedTerm));
-        };
+        let at = call.site.at;
         let those = self.made_with(call, &read.args, at, w)?;
-        let result = self.atom(&call.result, read.value.ty, at, w)?;
+        let result = self.atom(&call.site.result(), read.value.ty, at, w)?;
         let same = self.equal(read.value.clone(), result, at, w)?;
         Ok(then(those, &same, w))
     }
@@ -794,6 +792,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             let made = made.unwrap_or_else(|| value.clone());
             return Ok((value, made));
         }
+        let call_reads = self.call_reads;
         let value = self.call_body_or_contract(
             (t, of, callee, ty),
             &CallBinding {
@@ -805,21 +804,28 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             root,
             w,
         )?;
-        let layer = self.innermost_mut();
-        if !layer
-            .inlined
-            .iter()
-            .any(|one| one.of == of && one.args == read_at && one.moments == moments)
-        {
-            layer.inlined.push(Inlined {
-                of,
-                args: read_at,
-                moments,
-                gives: value.clone(),
-            });
-        }
+        let inlined = Inlined {
+            of,
+            args: read_at,
+            moments,
+            gives: value.clone(),
+        };
+        self.keep_inlined(inlined, call_reads);
         let made = made.unwrap_or_else(|| value.clone());
         Ok((value, made))
+    }
+
+    /// Keeps what a call read by its body gave, for the next read of it.
+    /// A body that read a call of the step since `call_reads` were read
+    /// names that call anew each time it is read, so it is not kept.
+    fn keep_inlined(&mut self, inlined: Inlined<'m, W>, call_reads: usize) {
+        let layer = self.innermost();
+        let known = |one: &Inlined<'m, W>| {
+            one.of == inlined.of && one.args == inlined.args && one.moments == inlined.moments
+        };
+        if self.call_reads == call_reads && !layer.inlined.iter().any(known) {
+            self.innermost_mut().inlined.push(inlined);
+        }
     }
 
     fn call_body_or_contract(
@@ -1024,6 +1030,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             .count();
         let can_unfold = (has_constructed && depth < 8) || (top_refinement && depth == 0);
         if can_unfold {
+            let call_reads = self.call_reads;
             self.unfolding_recursive.push(of);
             let result = self.call_frame((Generic::from(of), t), None, bound, |s| s.meant(root, w));
             self.unfolding_recursive.pop();
@@ -1033,19 +1040,13 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             let same = self.equal(applied_meant.clone(), unfolded.clone(), t.at(), w)?;
             let given = Given::new(GivenOf::Built, None, self.model);
             self.assume(Ok(same), given, w);
-            let layer = self.innermost_mut();
-            if !layer
-                .inlined
-                .iter()
-                .any(|one| one.of == of && one.args == read_at && one.moments == moments)
-            {
-                layer.inlined.push(Inlined {
-                    of,
-                    args: read_at,
-                    moments,
-                    gives: unfolded.clone(),
-                });
-            }
+            let inlined = Inlined {
+                of,
+                args: read_at,
+                moments,
+                gives: unfolded.clone(),
+            };
+            self.keep_inlined(inlined, call_reads);
             return Ok((unfolded, applied_meant));
         }
         if self.unfolding_recursive.is_empty() && self.refining.is_empty() {
@@ -1775,9 +1776,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 
     /// That the step the goal is asked across makes a call of `callee`
-    /// with the arguments `args`, or with any where none are written: the
-    /// domain's answer, tied outside a binder to every call the step
-    /// makes, whatever rule records it and in whatever order.
+    /// with the arguments `args`, or with any where none are written. Where
+    /// a rule of a call the step makes names it to be made, it is that call
+    /// itself, made or not. Elsewhere it is the domain's answer, tied
+    /// outside a binder to every call the step makes, whatever rule records
+    /// it and in whatever order.
     fn step_makes(
         &mut self,
         t: TermRef<'m>,
@@ -1786,12 +1789,13 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         w: &mut W,
     ) -> Meaning<'m, W> {
         let at = t.at();
+        self.call_reads += 1;
         let written = self.call_args(args, w)?;
         let calling = CallAt::new(calling_of(self.model, callee), at);
         let values = self.call_values(&written, w)?;
-        let answer = w.made(calling, values);
         // Read of no step, a call made is any truth.
         if self.plan().is_none() {
+            let answer = w.made(calling, values);
             return Meant::answer_truth(answer, t.ty(), w);
         }
         let written: Vec<Meant<'m, W>> = written.into_iter().map(|(_, one)| one).collect();
@@ -1799,31 +1803,29 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let recorded = (self.layers())
             .flat_map(|layer| layer.made.iter())
             .any(|made| made.callee == callee);
-        let read = MadeRead {
-            callee,
-            args: written.clone(),
-            answer: answer.clone(),
-            at,
-        };
         // A rule of a call the step makes says what more the call makes. A
         // law's body is closed, so it makes no call.
         let stated = (self.env.heads().map(|head| head.opens)).find(|opens| opens.is_body());
         if stated == Some(Opens::Callee) {
             match self.head().reading {
                 super::session::CallReading::Make | super::session::CallReading::Chosen => {
-                    if let (now, Some(next)) = self.moments() {
-                        let holds = self.atom(&Atom::of(AtomOf::Made(at)), t.ty(), at, w)?;
-                        let holds = holds.into_truth(w)?;
+                    let site = self.head().site(at);
+                    let own = Atom::of(AtomOf::Made(site.clone()));
+                    // Of two members listed that are one term, a readback has the
+                    // first's call alone, and reads the other's by its arguments.
+                    if let (now, Some(next)) = self.moments()
+                        && let Ok(own) = self.atom(&own, t.ty(), at, w)
+                    {
                         // A call is made only where its site is reached.
                         let mut reached = self.reach.clone();
-                        reached.push(holds);
+                        reached.push(own.clone().into_truth(w)?);
                         let holds = truths::all(reached, w);
                         let made = MadeAt {
                             callee,
                             taken: Some(holds.clone()),
-                            args: written.into_iter().map(Ok).collect(),
+                            args: written.iter().cloned().map(Ok).collect(),
                             types,
-                            result: Atom::of(AtomOf::Result(at)),
+                            site,
                         };
                         let model = self.model;
                         let effect = callee.effect();
@@ -1835,17 +1837,15 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                                 .under::<TypeParamId>(effect);
                             self.type_args(params, t)
                         });
-                        {
-                            let layer = self.innermost_mut();
-                            layer.named.push(NamedCall {
-                                made: made_copy(&made),
-                                holds: holds.clone(),
-                                at,
-                                moments: (now, next),
-                                types,
-                            });
-                            layer.made.push(made);
-                        }
+                        let layer = self.innermost_mut();
+                        layer.named.push(NamedCall {
+                            made: made_copy(&made),
+                            holds,
+                            moments: (now, next),
+                            types,
+                        });
+                        layer.made.push(made);
+                        return Ok(own);
                     }
                 }
                 super::session::CallReading::Quantified(collection)
@@ -1862,6 +1862,13 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 super::session::CallReading::Quantified(_) | super::session::CallReading::Read => {}
             }
         }
+        let answer = w.made(calling, values);
+        let read = MadeRead {
+            callee,
+            args: written,
+            answer: answer.clone(),
+            at,
+        };
         // While the step is taken the read waits for its calls; once taken,
         // or inside a binder whose terms are its own, it is tied to the calls
         // recorded now.
