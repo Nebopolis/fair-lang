@@ -156,6 +156,8 @@ pub(crate) struct MachineWork {
 #[derive(Debug)]
 pub(crate) struct Work<'p> {
     pub(crate) uses: Vec<Node<'p, UseDecl>>,
+    /// The scope the path of a `use` reads in, for each file of an imported project.
+    pub(crate) uses_in: BTreeMap<FileId, ScopeId>,
     /// The scope of each file's imports, which its `use` lines bind.
     pub(crate) imports: BTreeMap<FileId, Unlinked<FileImports>>,
     /// The paths of each type no holder takes.
@@ -192,6 +194,7 @@ impl Work<'_> {
     pub(crate) fn new() -> Self {
         Work {
             uses: Vec::new(),
+            uses_in: BTreeMap::new(),
             imports: BTreeMap::new(),
             types: Vec::new(),
             aliases: Vec::new(),
@@ -529,7 +532,7 @@ impl<'p> FileWalk<'_, 'p> {
     /// checker's own vocabularies give a meaning. A design may not carry
     /// `given` marks, because the checker reads roles from std alone.
     fn mark(&mut self, of: Sym, word: Node<'p, Name>) {
-        if self.realm == Realm::Design {
+        if self.realm != Realm::Std {
             let what = fair_base::CitedText::new()
                 .text("`given ")
                 .text(word.name().as_str())

@@ -47,6 +47,8 @@ mod edit;
 mod error;
 /// The core's check as the crate's values, each placed in its design.
 mod found;
+/// What a design rests on in the projects it imports.
+mod imported;
 /// The language and std, read once over what the crates above declare.
 mod language;
 /// What a caller adds to a view from what it knows beside the design.

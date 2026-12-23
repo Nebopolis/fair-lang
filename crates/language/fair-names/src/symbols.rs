@@ -1267,10 +1267,9 @@ impl Symbols {
         realm: Realm,
         vis: Vis,
     ) -> (V, Option<Sym>) {
-        let vis = if realm == Realm::Design {
-            vis
-        } else {
-            Vis::Exported
+        let vis = match realm {
+            Realm::Std => Vis::Exported,
+            Realm::Import | Realm::Design => vis,
         };
         let above = owner.above().filter(|_| V::NAMED);
         let first = above.and_then(|above| self.child(above, &name));
@@ -1624,6 +1623,8 @@ pub enum Provider {
 pub(crate) enum Realm {
     /// A module of std, whose every name is exported.
     Std,
+    /// A folder of an imported project, mounted beside std's modules.
+    Import,
     /// A folder of the design.
     Design,
 }
