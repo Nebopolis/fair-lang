@@ -93,7 +93,7 @@ pub(crate) struct Needed {
 fn needs<K: Clone + Eq + Hash>(
     computed: &mut Computed<'_>,
     eval: &mut Eval<'_, K>,
-    (store, model): (&Store<K>, &Valuation),
+    store: &Store<K>,
     app: TermId,
 ) -> Option<Needed> {
     let unread = Needed {
@@ -103,11 +103,8 @@ fn needs<K: Clone + Eq + Hash>(
     let Some((Symbol::Fn(f), parts)) = store.app(app).map(|a| (a.head(), a.args())) else {
         return Some(unread);
     };
-    let mut whole = |t: TermId| -> Result<Value, Unanswered> {
-        Ok(model.whole(store, eval.value(t)?, store.sort(t)))
-    };
-    let args: Result<Vec<Value>, Unanswered> = parts.iter().map(|&part| whole(part)).collect();
-    let (Ok(args), Ok(given)) = (args, whole(app)) else {
+    let args: Result<Vec<Value>, Unanswered> = parts.iter().map(|&part| eval.whole(part)).collect();
+    let (Ok(args), Ok(given)) = (args, eval.whole(app)) else {
         return Some(unread);
     };
     if computed.value(f, &args).as_ref() == Some(&given) {
@@ -513,8 +510,7 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
                     continue;
                 };
                 if !entered.contains(&app) {
-                    let Some(one) = needs(&mut self.computed, &mut eval, (store, model), app)
-                    else {
+                    let Some(one) = needs(&mut self.computed, &mut eval, store, app) else {
                         continue;
                     };
                     needed.push(one);

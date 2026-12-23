@@ -67,6 +67,13 @@ pub(crate) enum DecimalOp {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Tabled(Symbol);
 
+impl Tabled {
+    /// The head.
+    pub(crate) fn symbol(self) -> Symbol {
+        self.0
+    }
+}
+
 impl Symbol {
     /// How many of `args` arguments are values of their own sort's theory
     /// as well as equality's. The set a membership or a size reads is the

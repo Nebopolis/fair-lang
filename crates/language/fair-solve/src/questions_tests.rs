@@ -4,6 +4,7 @@
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::hash::Hash;
 use std::num::NonZeroU32;
 
@@ -1996,6 +1997,58 @@ fn seq_count_and_set_filter_refuse_open_binder_boundary() -> Tested {
             );
             Ok::<_, Failed>(yes)
         })?;
+        Ok(())
+    })
+}
+
+#[test]
+fn maps_that_read_alike_under_each_key_are_one() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let optional = e.data_family(Key::Owner(0), &[])?;
+        let (presence, holding) = (e.family(), e.family());
+        let present = e.function(presence, &[Sort::from(optional)], BoolS);
+        let held = e.function(holding, &[Sort::from(optional)], Sort::INT);
+        let data = Data::Either {
+            tag: present,
+            variants: [Vec::new(), vec![held]],
+        };
+        e.data(optional, &data)?;
+        let none = e.make(optional, 0, &[])?;
+        let to_ints = e.map_sort(Sort::INT, Sort::INT);
+        let [m, n] = [Key::Pool, Key::Pools].map(|k| e.var(to_ints, k));
+        let (of_m, of_n) = (e.keys(m), e.keys(n));
+        // What each map reads as under the key: a value made under the binder.
+        let alike = Engine::every(e, of_m, |e, k| {
+            let mut reads = Vec::new();
+            for (map, keys) in [(m, of_m), (n, of_n)] {
+                let (there, got) = (e.member(k, keys)?, e.get(map, k)?);
+                let some = e.make(optional, 1, &[got])?;
+                reads.push(e.ite(there, Term::from(some), Term::from(none))?);
+            }
+            Ok::<_, Failed>(e.same(reads[0], reads[1])?)
+        })?;
+        let (keys, goal) = (e.same(of_m, of_n)?, e.same(m, n)?);
+        let answer = ask(e, &asks, &[keys, alike], goal, &mut ())?;
+        assert!(matches!(answer, Answer::Proved(_)), "{answer:?}");
+        // Without the premise, two maps of one set of keys may differ.
+        let answer = ask(e, &asks, &[keys], goal, &mut ())?;
+        assert!(matches!(answer, Answer::Refuted(_)), "{answer:?}");
+        Ok(())
+    })
+}
+
+#[test]
+fn a_map_may_differ_from_one_that_is_empty() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let to_ints = e.map_sort(Sort::INT, Sort::INT);
+        let [m, n] = [Key::Pool, Key::Pools].map(|k| e.var(to_ints, k));
+        let none = e.empty_map(to_ints);
+        let (empty, goal) = (e.same(n, none)?, e.same(m, n)?);
+        let Answer::Refuted(model) = ask(e, &asks, &[empty], goal, &mut ())? else {
+            panic!("a map may hold a key the empty one lacks");
+        };
+        assert_eq!(e.value(&model, n.into())?, Value::Map(BTreeMap::new()));
+        assert_ne!(e.value(&model, m.into())?, Value::Map(BTreeMap::new()));
         Ok(())
     })
 }
