@@ -122,6 +122,22 @@ fn a_broken_claim_is_found_for_a_reader_of_its_node_alone() {
 }
 
 #[test]
+fn a_rule_that_states_an_open_function_is_checked_for_its_readers_alone() {
+    let open = "# fair
+pub fn guess(n: int) → int
+pub fn around(n: int) → int = guess(n) + 1
+rule never_both must then ∀ n ∈ int · guess(n) > 0 ∧ guess(n) < 0
+";
+    let library = design(&std(), &[LIBRARY[1], LIBRARY[2], ("open/open.fair", open)]);
+    let states = |path: &str| {
+        let found = (library.findings_on(&named(&[path]))).expect("the path names");
+        (found.iter()).any(|one| one.to_string().contains("open.never_both"))
+    };
+    assert!(states("open.around"));
+    assert!(!states("rest.doubled"));
+}
+
+#[test]
 fn a_false_law_is_found_for_every_reader() {
     let law = "# fair
 pub fn small(a: int, b: int) → bool = a × b ≤ 5
