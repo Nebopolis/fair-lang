@@ -12,8 +12,8 @@ use std::process::ExitCode;
 use clap::Parser as _;
 use fair_base::{FilesWrite as _, FolderPath, RepoDir, Severity, Word as _};
 use fair_lang::{
-    Declarations, Design, Exports, Finding, Kinds, LanguageVersion, Notes, ProverLimits, Query,
-    Std, View,
+    Declarations, Design, Exports, Finding, Kinds, LanguageVersion, NoDesign, Notes, ProverLimits,
+    Query, Std, View,
 };
 use fair_model::{
     BuiltinChecker, CheckOutcome, LoweredMachine, ModelChecker as _, ProductOutcome, TlcChecker,
@@ -21,7 +21,7 @@ use fair_model::{
     emit_lowered, load_probes_dir, probe_coverage, run_probe, uncovered_reachable,
     verify_jsonl_trace_file_report, write_jsonl_trace_file,
 };
-use fair_os::{Disk, WorkingTree};
+use fair_os::{Disk, Places, WorkingTree};
 use serde::Serialize;
 
 use crate::cli::{Cli, Command, OutputFrom};
@@ -50,6 +50,12 @@ impl From<io::Error> for AppError {
 impl From<fair_lang::Error> for AppError {
     fn from(err: fair_lang::Error) -> Self {
         Self(err.to_string())
+    }
+}
+
+impl From<NoDesign> for AppError {
+    fn from(why: NoDesign) -> Self {
+        Self(why.to_string())
     }
 }
 
@@ -92,9 +98,10 @@ fn load_std() -> Result<Std, AppError> {
 }
 
 fn resolve_dir(path: &Path) -> Result<PathBuf, AppError> {
-    Disk::resolved(path)?
-        .map(|resolved| resolved.to_path_buf())
-        .ok_or_else(|| AppError(format!("design folder `{}` does not exist", path.display())))
+    match Disk::resolved(path)? {
+        Some(resolved) => Ok(resolved.to_path_buf()),
+        None => Err(NoDesign::missing(&Places::working()?.join(path)).into()),
+    }
 }
 
 /// How `fair` handles `deliver.<kind>` declarations whose kind is not registered.
@@ -114,6 +121,7 @@ impl DeliverableMode {
     }
 }
 
+/// The design in the folder `dir`, refused where it holds none, so no command answers for a design it did not read.
 fn load_design(
     dir: &Path,
     mode: DeliverableMode,
@@ -128,7 +136,15 @@ fn load_design(
             Design::read_in_allowing_unregistered(&std, &tree, &top)??
         }
     };
+    if let Some(why) = NoDesign::of(&resolved, design.files().paths()) {
+        return Err(why.into());
+    }
     Ok((design, tree, resolved))
+}
+
+/// How many `.fair` files `design` was read from, in words.
+fn files_read(design: &Design) -> String {
+    format!("{} .fair files", design.files().paths().count())
 }
 
 fn prover_limits(work: Option<NonZeroU64>, timeline: Option<NonZeroUsize>) -> ProverLimits {
@@ -145,6 +161,7 @@ fn prover_limits(work: Option<NonZeroU64>, timeline: Option<NonZeroUsize>) -> Pr
 #[derive(Serialize)]
 struct CheckJson<'a> {
     ok: bool,
+    files: usize,
     errors: usize,
     warnings: usize,
     notes: usize,
@@ -443,6 +460,7 @@ fn run_check(
     if json {
         let report = CheckJson {
             ok,
+            files: checked.files_read(),
             errors,
             warnings,
             notes,
@@ -469,7 +487,8 @@ fn run_check(
         }
         writeln!(
             out,
-            "summary: {errors} errors, {warnings} warnings, {notes} notes"
+            "summary: {errors} errors, {warnings} warnings, {notes} notes in {}",
+            files_read(&design)
         )?;
     }
 
@@ -494,15 +513,23 @@ fn run_fmt(
         for file in writes.files().keys() {
             writeln!(out, "{}", dir.join(file.to_string()).display())?;
         }
-        return Ok(if writes.is_empty() {
-            Outcome::Pass
-        } else {
-            Outcome::Fail
-        });
-    }
-    if !writes.is_empty() {
+        if !writes.is_empty() {
+            return Ok(Outcome::Fail);
+        }
+    } else if !writes.is_empty() {
         tree.write_files(&writes.file_writes()?)?;
     }
+    writeln!(
+        out,
+        "read {}, {} {}",
+        files_read(&design),
+        writes.files().len(),
+        if check {
+            "files to change"
+        } else {
+            "files written"
+        }
+    )?;
     Ok(Outcome::Pass)
 }
 
@@ -610,6 +637,19 @@ fn run_verify(
     let lowered: Vec<LoweredMachine> = results.iter().map(|(m, _)| m.clone()).collect();
     let mut ok = true;
 
+    let needs_machine = args.probes.is_none()
+        || args.emit.is_some()
+        || args.traces.is_some()
+        || args.witnesses.is_some()
+        || args.product
+        || args.tlc;
+    if lowered.is_empty() && needs_machine {
+        return Err(AppError(format!(
+            "the design in {} declares no state machine, so there is nothing to verify",
+            dir.display()
+        )));
+    }
+
     if let Some(emit_dir) = args.emit {
         let written = emit_lowered(emit_dir, &lowered).map_err(|why| AppError(why.to_string()))?;
         writeln!(
@@ -648,7 +688,12 @@ fn run_verify(
         ok &= report_traces(&lowered, trace_path, args.require_coverage, out, err)?;
     }
 
-    writeln!(out, "checked {} machines", results.len())?;
+    writeln!(
+        out,
+        "checked {} machines in {}",
+        results.len(),
+        files_read(&design)
+    )?;
 
     if let Some(probes) = &args.probes {
         ok &= run_probes(
@@ -786,6 +831,12 @@ fn report_traces(
 ) -> Result<bool, AppError> {
     let report = verify_jsonl_trace_file_report(lowered, trace_path)
         .map_err(|why| AppError(why.to_string()))?;
+    if report.events_checked == 0 && report.mismatches.is_empty() {
+        return Err(AppError(format!(
+            "no trace event in {}",
+            trace_path.display()
+        )));
+    }
     for mismatch in &report.mismatches {
         writeln!(err, "[trace] line {}: {}", mismatch.line, mismatch.message)?;
     }
@@ -829,14 +880,6 @@ fn report_traces(
             }
         }
     }
-    if require_coverage && report.events_checked == 0 {
-        ok = false;
-        writeln!(
-            err,
-            "[trace] {}: 0 events checked with --require-coverage",
-            trace_path.display()
-        )?;
-    }
     Ok(ok)
 }
 
@@ -852,6 +895,12 @@ fn run_probes(
     let default_dir = working_dir.join("verify/probes");
     let probes_dir = probes.dir.unwrap_or(&default_dir);
     let specs = load_probes_dir(probes_dir).map_err(AppError)?;
+    if specs.is_empty() {
+        return Err(AppError(format!(
+            "no probe in {}: it holds no .toml file",
+            probes_dir.display()
+        )));
+    }
     let mut observations = Vec::with_capacity(specs.len());
     let mut successful_specs = Vec::new();
     let mut ok = true;
@@ -895,3 +944,6 @@ fn run_probes(
     }
     Ok(ok)
 }
+
+#[cfg(test)]
+mod tests;

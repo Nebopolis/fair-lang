@@ -255,6 +255,7 @@ fn failure_taxonomy_and_check_verdicts() {
         NoVerdict::PoolStopped,
         NoVerdict::Machine,
         NoVerdict::Unheard,
+        NoVerdict::NoDesign,
         NoVerdict::NoScope,
     ];
     for why in no_verdicts {
@@ -278,6 +279,7 @@ fn failure_taxonomy_and_check_verdicts() {
     assert!(NoVerdict::TimedOut.retries());
     assert!(!NoVerdict::PoolStopped.retries());
     assert!(!NoVerdict::Stopped.retries());
+    assert!(!NoVerdict::NoDesign.retries());
     assert!(!NoVerdict::NoScope.retries());
 }
 

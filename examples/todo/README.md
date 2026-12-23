@@ -31,7 +31,7 @@ fair audit design
 fair verify design --probes --require-coverage
 ```
 
-`fair check design` prints six `note[flows.unbrought]` lines and exits `0` (`0 errors, 0 warnings, 6 notes`). Those notes record that `item_lifecycle` is a standalone machine with no outside component sending its events yet. Notes do not fail a check.
+`fair check design` prints six `note[flows.unbrought]` lines and exits `0` (`0 errors, 0 warnings, 6 notes in 4 .fair files`). Those notes record that `item_lifecycle` is a standalone machine with no outside component sending its events yet. Notes do not fail a check.
 
 `fair verify design --probes --require-coverage` explores all 5 reachable states and 25 transitions of `item_lifecycle` with the built-in BFS checker and runs `verify/probes/01_toolchain_version.toml`.
 

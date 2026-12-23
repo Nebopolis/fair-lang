@@ -497,6 +497,19 @@ pub fn add_one(x: int) → int = x + 1
             && profiled.contains("verdict: "),
         "expected profile header with limits and undecided verdict: {profiled}"
     );
+
+    let matches_nothing = minted.ask(
+        &fair_lang::Query::Profile {
+            filter: Some("no_such_node".to_owned()),
+            top: 20,
+            all: false,
+            undecided: false,
+            min_ms: 250,
+            limits: fair_lang::ProverLimits::defaults(),
+        },
+        &fair_lang::Notes::default(),
+    );
+    assert!(matches_nothing.is_err());
 }
 
 #[test]
