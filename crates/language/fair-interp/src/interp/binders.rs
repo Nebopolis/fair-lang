@@ -34,8 +34,8 @@ use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Token
 use super::parts::unread;
 use super::picks::{Picks, PicksOf};
 use super::session::{
-    BoundLocals, Framing, Interpreting, Keeps, LocalBound, Meaning, Meant, Opening, Opens, ReadAt,
-    Repr, Standing, Truthful,
+    BoundLocals, Framing, Interpreting, Keeps, LocalBound, LongRanges, Meaning, Meant, Opening,
+    Opens, ReadAt, Repr, Standing, Truthful,
 };
 use super::sorts::{FamilyOf, Shape};
 use super::theory::World;
@@ -539,6 +539,41 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 Fold::Known((values.collect(), low.ty))
             }
         }
+    }
+
+    /// The members a binder of `quant` walks, none where they are not known.
+    /// A `∀` or a `∃` walks each member written out, as the domain does, and
+    /// any other binder walks the members of the set, each once.
+    ///
+    /// # Errors
+    /// The members of a type or a range have no value to list.
+    fn pool(
+        &mut self,
+        quant: Binding,
+        members: &Members<'m, W>,
+        w: &mut W,
+    ) -> Result<Option<Pool>, Why> {
+        let written = match self.known_members(members, w) {
+            Fold::Known((known, _)) => known,
+            Fold::Unfolded => {
+                return Ok(match (members, self.long_ranges) {
+                    (Members::Range(low, high), LongRanges::ByInts) => Self::known_ints(low, high),
+                    _ => None,
+                });
+            }
+            Fold::Refused(why) => return Err(why),
+        };
+        if !matches!(members, Members::Items(..)) || matches!(quant, Binding::Every | Binding::Some)
+        {
+            return Ok(Some(Pool::Listed(written)));
+        }
+        let mut known = Vec::with_capacity(written.len());
+        for member in written {
+            if !known.contains(&member) {
+                known.push(member);
+            }
+        }
+        Ok(Some(Pool::Listed(known)))
     }
 
     /// The ints from `low` to `high`, however many, where both are known.
@@ -1129,34 +1164,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             }
             Binder::ByKeys { .. } => return Ok(None),
         };
-        // A `∀` or a `∃` reads each member written out, as the domain does,
-        // and any other binder reads the members of the set, each once.
-        let once = matches!(members, Members::Items(..))
-            && !matches!(quant, Binding::Every | Binding::Some);
-        let known = match self.known_members(members, w) {
-            Fold::Known((written, _)) if once => {
-                let mut known = Vec::with_capacity(written.len());
-                for member in written {
-                    if !known.contains(&member) {
-                        known.push(member);
-                    }
-                }
-                Pool::Listed(known)
-            }
-            Fold::Known((known, _)) => Pool::Listed(known),
-            // The solver reads a long range by its ends, and evaluation has
-            // only its ints to read.
-            Fold::Unfolded => match members {
-                Members::Range(low, high) if self.evaluates => match Self::known_ints(low, high) {
-                    Some(ints) => ints,
-                    None => return Ok(None),
-                },
-                Members::Items(..)
-                | Members::Collection(..)
-                | Members::OfType(_)
-                | Members::Range(..) => return Ok(None),
-            },
-            Fold::Refused(why) => return Err(why),
+        let Some(known) = self.pool(quant, members, w)? else {
+            return Ok(None);
         };
         let ty = reads.first().map_or_else(|| t.ty(), |read| read.ty());
         let truth = |body: Result<Value, NoValue>| {

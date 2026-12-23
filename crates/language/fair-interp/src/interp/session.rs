@@ -935,6 +935,16 @@ impl Work {
     }
 }
 
+/// How a session reads a range of known ends too long to write out.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum LongRanges {
+    /// By its ends, which the domain is handed.
+    ByEnds,
+    /// By each of its ints in turn, as the evaluation of a goal, or of a
+    /// model of one, reads it.
+    ByInts,
+}
+
 /// One goal's interpretation over the domain `W`, standing where `Over`
 /// says. It is opened once per goal and dropped with it.
 pub struct Interpreting<'m, W: World<'m>, Over: Standing<'m> = OverDesign> {
@@ -946,9 +956,8 @@ pub struct Interpreting<'m, W: World<'m>, Over: Standing<'m> = OverDesign> {
     /// The laws the goal may rest on: none for an evaluation, which gives
     /// no law.
     pub(super) trusted: Option<Trusted>,
-    /// Whether it evaluates a goal, or a model of one, rather than hands a
-    /// domain what the goal reads.
-    pub(super) evaluates: bool,
+    /// How it reads a range of known ends too long to write out.
+    pub(super) long_ranges: LongRanges,
     pub(super) env: Frames<'m, W>,
     /// The frames open beneath it in the sessions whose computation opened
     /// it: none for a goal's.
@@ -1041,7 +1050,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             within,
             model: within.model(),
             trusted: laws,
-            evaluates: false,
+            long_ranges: LongRanges::ByEnds,
             env: Env::new(Opening::root(instance)),
             beneath: 0,
             outer: Layer::new(false),
@@ -1170,7 +1179,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// The session, as the evaluation of a goal or of a model of one.
     pub(crate) fn of_a_goal(self) -> Self {
         Interpreting {
-            evaluates: true,
+            long_ranges: LongRanges::ByInts,
             ..self
         }
     }

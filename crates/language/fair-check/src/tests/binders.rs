@@ -79,16 +79,16 @@ fn a_false_body_settles_every_member_whatever_the_order_of_its_members() {
 
 #[test]
 fn a_range_of_any_length_decides_as_its_ints_do() {
-    // Each binder over `1 .. n`, with what it gives where `h` is 0.
-    let rows: [(&str, fn(i64) -> i64); 6] = [
-        ("count x ∈ 1 .. LAST · x > h + 5", |n| n - 5),
-        ("count x, y ∈ 1 .. LAST · x + y > h", |n| n * n),
-        ("sum x ∈ 1 .. LAST · x", |n| n * (n + 1) / 2),
-        ("max x ∈ 1 .. LAST · x + h", |n| n),
-        ("min x ∈ 1 .. LAST · x + h", |_| 1),
-        ("length(each x ∈ 1 .. LAST where x > h · x)", |n| n),
-    ];
     for last in [64, 65, 100] {
+        // Each binder over `1 .. LAST`, with what it gives where `h` is 0.
+        let rows = [
+            ("count x ∈ 1 .. LAST · x > h + 5", last - 5),
+            ("count x, y ∈ 1 .. LAST · x + y > h", last * last),
+            ("sum x ∈ 1 .. LAST · x", last * (last + 1) / 2),
+            ("max x ∈ 1 .. LAST · x + h", last),
+            ("min x ∈ 1 .. LAST · x + h", 1),
+            ("length(each x ∈ 1 .. LAST where x > h · x)", last),
+        ];
         let mut text = vec![format!(
             "const zero: int = 0\n\
             fn large(h: int) → bool = ∀ x ∈ 1 .. {last} · x > h\n  \
@@ -105,7 +105,7 @@ fn a_range_of_any_length_decides_as_its_ints_do() {
             "r_large".to_owned(),
         ];
         for (nth, (binder, gives)) in rows.iter().enumerate() {
-            let (binder, gives) = (binder.replace("LAST", &last.to_string()), gives(last));
+            let binder = binder.replace("LAST", &last.to_string());
             let more = gives + 1;
             text.push(format!(
                 "fn f{nth}(h: int) → int = {binder}\n  \
