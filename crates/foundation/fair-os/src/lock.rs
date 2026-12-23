@@ -96,10 +96,15 @@ impl FileLock {
     /// Whether a live holder holds an exclusive lock on `path`. Returns `false` when the file is absent or unlocked, without creating it.
     #[must_use]
     pub fn is_held(path: &Path) -> bool {
-        let Ok(file) = File::open(path) else {
-            return false;
-        };
-        matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock))
+        File::open(path).is_ok_and(|file| Self::is_file_held(&file))
+    }
+
+    /// Whether a live holder holds an exclusive lock on `file`, a handle of the caller's own.
+    fn is_file_held(file: &File) -> bool {
+        let held = matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock));
+        // The lock taken to ask must not outlive the question in a forked child's copy, as in `drop`.
+        let _ = file.unlock();
+        held
     }
 }
 
@@ -130,6 +135,20 @@ mod tests {
         let copy = lock.file.try_clone().unwrap();
         drop(lock);
         assert!(!FileLock::is_held(&path));
+        assert!(FileLock::take(&path, Duration::ZERO).unwrap().is_some());
+        drop(copy);
+    }
+
+    #[test]
+    fn asking_whether_a_lock_is_held_leaves_it_free_whatever_copy_a_child_keeps() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("host.lock");
+        std::fs::write(&path, "").unwrap();
+        let asked = File::open(&path).unwrap();
+        // The copy stands in for one a child process inherits until it execs.
+        let copy = asked.try_clone().unwrap();
+        assert!(!FileLock::is_file_held(&asked));
+        drop(asked);
         assert!(FileLock::take(&path, Duration::ZERO).unwrap().is_some());
         drop(copy);
     }
