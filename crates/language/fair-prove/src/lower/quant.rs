@@ -1332,12 +1332,6 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         self.pass == Pass::Held && (self.verify_return)(of)
     }
 
-    fn note_verified_nested_arg(&mut self) {
-        if self.bodies.is_empty() {
-            self.scope().verified_nested_return = true;
-        }
-    }
-
     fn call(
         &mut self,
         f: &Func<'m, 's>,

@@ -245,9 +245,9 @@ fn write_attempt_searches(prof: &fair_check::GoalProfile, out: &mut String) {
             };
             let _ = writeln!(
                 out,
-                "    attempt pass={} tier={} owing={} givens={} -> {} | {}ms{phases} work={}/{} runs={} rnds={} conf={} woke={} held={} lits={} E={} F={} ite={} [{}]",
+                "    attempt pass={} stage={} owing={} givens={} -> {} | {}ms{phases} work={}/{} runs={} rnds={} conf={} woke={} held={} lits={} E={} F={} ite={} [{}]",
                 att.pass,
-                att.tier,
+                att.stage,
                 search.owing,
                 att.givens,
                 search.outcome,

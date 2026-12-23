@@ -332,10 +332,6 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
     fn return_verified(&mut self, _of: Declared<'m, kind::CallableDecl>) -> bool {
         false
     }
-    /// Notes that a verified return-type assumption involves a nested
-    /// collection-element refinement so nested asks are not deferred ahead of
-    /// waking held call bodies.
-    fn note_verified_nested_arg(&mut self) {}
     /// The call `at` of `f` at `args`, of `sort`: by `body` where the
     /// domain reads it, and else by `contract`, which states what the
     /// call's value meets.

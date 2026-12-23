@@ -126,10 +126,11 @@ pub(crate) struct Solving<'m, 'e, 's> {
     profile_lowered: bool,
     /// Shared remaining work budget for this goal across passes and checks.
     work_budget: u64,
-    /// Initial work budget allocated to this solver pass, used to scale tier step caps.
+    /// The work budget this solver pass started with.
     initial_budget: u64,
-    /// Lightweight tier or auxiliary stage of the most recent solver query.
-    active_tier: u8,
+    /// What the most recent solver query asked: the goal, or one of the
+    /// auxiliary questions of its model.
+    stage: &'static str,
     /// Known finite candidate supersets for ground sets built by comprehensions
     /// or set operations, keyed with the enclosing case guard (if any) under
     /// which the upper-bound axiom holds.
@@ -281,7 +282,7 @@ fn asked<'m, T>(
             profile_lowered: false,
             work_budget: budget,
             initial_budget: budget,
-            active_tier: 3,
+            stage: scope::GOAL,
             set_superset: HashMap::new(),
             set_filters_given: std::collections::HashSet::new(),
             nested_depth: 0,

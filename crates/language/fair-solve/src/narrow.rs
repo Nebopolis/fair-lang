@@ -17,7 +17,7 @@ use crate::store::sort::{BoolS, TermId};
 use crate::store::term::Store;
 
 /// The most givens one round tells.
-const MOST_TOLD: usize = 8;
+const MOST_TOLD: usize = 2;
 
 /// The most work one round spends while givens are left to tell.
 const ROUND_WORK: u64 = 1_000_000;
@@ -54,60 +54,70 @@ fn untold<K: Clone + Eq + Hash>(store: &Store<K>, givens: &[TermId], goal: TermI
             });
         }
     }
-    all.sort_by_cached_key(|one| (terms_of(store, one.holds), one.holds));
     all
 }
 
-/// How many terms `t` is built of.
-fn terms_of<K: Clone + Eq + Hash>(store: &Store<K>, t: TermId) -> usize {
+/// The terms `t` is built of, itself among them.
+fn cone<K: Clone + Eq + Hash>(store: &Store<K>, t: TermId) -> HashSet<TermId> {
     let (mut seen, mut todo) = (HashSet::new(), vec![t]);
     while let Some(t) = todo.pop() {
         if seen.insert(t) {
             todo.extend(Store::<K>::parts(&store.get(t).node));
         }
     }
-    seen.len()
+    seen
 }
 
-/// Takes from `untold` what the next round tells: the first givens the
-/// assignment breaks. Where it breaks none, those it does not value, and a
+/// Takes from `untold` what the next round tells: of the givens the
+/// assignment breaks, those that read the fewest terms besides `read`, which
+/// grows by theirs. Where it breaks none, of those it does not value, and a
 /// law is valued by no assignment. Where there is none of those either, or
-/// no assignment was read, the first of what is left.
+/// no assignment was read, of all that is left.
 fn told_next<K: Clone + Eq + Hash>(
     store: &Store<K>,
     untold: &mut Vec<Untold>,
     model: Option<&Valuation>,
+    read: &mut HashSet<TermId>,
 ) -> Vec<Untold> {
-    let (mut broken, mut unvalued) = (HashSet::new(), HashSet::new());
+    let (mut broken, mut unvalued) = (Vec::new(), Vec::new());
     if let Some(model) = model {
         let mut eval = Eval::new(store, model);
-        for one in &*untold {
-            if broken.len() == MOST_TOLD {
-                break;
-            }
+        for (at, one) in untold.iter().enumerate() {
             let value = match store.get(one.holds).node {
                 Node::Forall(_) => None,
                 _ => eval.of::<BoolS>(one.holds).ok(),
             };
             match value {
                 Some(true) => {}
-                Some(false) => {
-                    broken.insert(one.holds);
-                }
-                None => {
-                    unvalued.insert(one.holds);
-                }
+                Some(false) => broken.push(at),
+                None => unvalued.push(at),
             }
         }
     }
-    let mut next = if broken.is_empty() { unvalued } else { broken };
-    if next.is_empty() {
-        next = (untold.iter().take(MOST_TOLD))
-            .map(|one| one.holds)
-            .collect();
+    let of = if !broken.is_empty() {
+        broken
+    } else if !unvalued.is_empty() {
+        unvalued
+    } else {
+        (0..untold.len()).collect()
+    };
+    let mut ranked: Vec<(usize, usize)> = (of.into_iter())
+        .map(|at| {
+            let new = cone(store, untold[at].holds).difference(read).count();
+            (new, at)
+        })
+        .collect();
+    ranked.sort_unstable();
+    let mut next: Vec<usize> = (ranked.into_iter().take(MOST_TOLD))
+        .map(|(_, at)| at)
+        .collect();
+    next.sort_unstable();
+    let mut told = Vec::with_capacity(next.len());
+    for at in next.into_iter().rev() {
+        let one = untold.remove(at);
+        read.extend(cone(store, one.holds));
+        told.push(one);
     }
-    let (told, left) = (untold.drain(..)).partition(|one| next.contains(&one.holds));
-    *untold = left;
     told
 }
 
@@ -128,6 +138,7 @@ impl<'s> Question<'s> {
         let end = budget.remaining().saturating_sub(most);
         let mut untold = untold(engine.store, givens, goal);
         let mut told: Vec<Untold> = Vec::new();
+        let mut read = cone(engine.store, goal);
         let mut open: Option<Question<'s>> = None;
         loop {
             let left = budget.remaining().saturating_sub(end);
@@ -152,7 +163,12 @@ impl<'s> Question<'s> {
             if untold.is_empty() {
                 return None;
             }
-            told.extend(told_next(engine.store, &mut untold, model.as_ref()));
+            told.extend(told_next(
+                engine.store,
+                &mut untold,
+                model.as_ref(),
+                &mut read,
+            ));
         }
     }
 

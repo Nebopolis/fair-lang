@@ -32,9 +32,9 @@ fn format_profile(label: &str, decision: Decision, profile: Option<&GoalProfile>
         for s in &a.searches {
             let _ = write!(
                 out,
-                "\n  attempt pass={} tier={} owing={} givens={} -> {} work={}/{} runs={} rnds={} conf={} held={} E={} ite={}",
+                "\n  attempt pass={} stage={} owing={} givens={} -> {} work={}/{} runs={} rnds={} conf={} held={} E={} ite={}",
                 a.pass,
-                a.tier,
+                a.stage,
                 s.owing,
                 a.givens,
                 s.outcome,
