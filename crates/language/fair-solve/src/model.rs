@@ -52,7 +52,7 @@ pub(crate) enum Owing {
 }
 
 /// What the evaluation of the question's terms, of the held definitions that
-/// entered and of the instances of the laws held reads in a model: the terms
+/// entered and of the instances the model has to keep reads in it: the terms
 /// whose values it rests on. A model owes a fact only for what this reads.
 pub(crate) struct Reads {
     terms: HashSet<TermId>,
@@ -428,8 +428,8 @@ impl<K: Clone + Eq + Hash> Reader<'_, K> {
     }
 
     /// What the evaluation of the question's terms, of the held definitions
-    /// that entered and of the instances of the laws held reads in `model`.
-    /// A term is read where the
+    /// that entered and of the instances it has to keep reads in `model`. A
+    /// term is read where the
     /// evaluation values it, or looks up the row of the model's table it is
     /// at, under a binder too; where it is the instance of a quantifier or
     /// a product the evaluation valued under a binder, at the members bound;
@@ -441,10 +441,10 @@ impl<K: Clone + Eq + Hash> Reader<'_, K> {
         let mut eval = Eval::new(store, model);
         let mut holds = Ok(true);
         let defined = (tree.entered.iter()).filter_map(|&app| store.held(app));
-        // A law is true where each instance stated of it is.
+        // A law nothing else shows is true where each instance stated of it is.
         let laws: &crate::laws::Instances = tree.theories.theory();
         let asked = self.from.question.iter().copied();
-        for t in asked.chain(defined).chain(laws.held()) {
+        for t in asked.chain(defined).chain(laws.kept()) {
             // Owing every term, only whether the question holds is read.
             if owing == Owing::Every && holds != Ok(true) {
                 break;

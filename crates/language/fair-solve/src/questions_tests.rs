@@ -1140,7 +1140,7 @@ fn a_model_keeps_each_instance_of_a_law_whose_condition_the_goal_does_not_read()
         let f = e.function(family, &[ints.sort()], IntS);
         let zero = e.int(0);
         // What `f` gives of a set of members of at least 0 is at least 0.
-        let (law, ()) = Engine::law(e, &[], Unfolds::Every, &[ints.sort()], |e, vars| {
+        let (law, ()) = Engine::law(e, &[], Unfolds::Kept, &[ints.sort()], |e, vars| {
             let set = vars[0].narrow::<Sx<'_, SetS>>().expect("a set");
             let each = Engine::every(e, set, |e, member| {
                 let member = member.narrow::<Sx<'_, IntS>>().expect("an int");

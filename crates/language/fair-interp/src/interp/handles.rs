@@ -752,6 +752,17 @@ impl<'m> Given<'m> {
     pub fn defines(&self) -> bool {
         matches!(self.of, GivenOf::Law(of) if of.is_body())
     }
+
+    /// Whether it is a law of a function no body gives and the checker does
+    /// not compute, so that nothing else says what the function gives.
+    #[must_use]
+    pub fn assumes(&self) -> bool {
+        match self.of {
+            GivenOf::Law(Defined::Rule(_)) => true,
+            GivenOf::Law(Defined::Stated(law)) => self.model.assumes(law),
+            _ => false,
+        }
+    }
 }
 
 /// A state rule of a machine held back until a candidate model needs it.

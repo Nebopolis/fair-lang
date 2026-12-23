@@ -57,11 +57,12 @@ use fair_terms::{CallRef, Callee, PlaceRef, ReadBy};
 use fair_types::{Compared, SignedFiles};
 
 /// Each function a `via law` attribute marks, in the order of the sites,
-/// and the same as a set.
+/// the same as a set, and those that are assumed.
 #[derive(Debug)]
 struct LawMarks {
     in_order: Vec<FnId>,
     marked: BTreeSet<FnId>,
+    assumed: BTreeSet<FnId>,
 }
 
 /// What the stages of std or of a design stand on: the ground for std
@@ -466,8 +467,26 @@ impl Modelled {
                 .filter_map(|(_, mark)| vocab.law_of(mark))
                 .collect();
             let marked = in_order.iter().copied().collect();
-            LawMarks { in_order, marked }
+            let computed = |of: Sym| FnId::of(of).is_some_and(|of| vocab.fn_op(of).is_some());
+            let assumed = (in_order.iter().copied())
+                .filter(|of| {
+                    let open = self.open_called(vec![Callee::from(Callable::Fn(*of))]);
+                    open.into_iter().any(|of| !computed(of))
+                })
+                .collect();
+            LawMarks {
+                in_order,
+                marked,
+                assumed,
+            }
         })
+    }
+
+    /// Whether the law `of` is of a function that no body gives and the
+    /// checker does not compute: it is assumed, as nothing shows it.
+    #[must_use]
+    pub fn assumes(&self, of: FnId) -> bool {
+        self.law_marks().assumed.contains(&of)
     }
 
     /// Each function a `via law` attribute marks, in the order of the sites.
@@ -547,18 +566,24 @@ impl Modelled {
         let calls = (terms.into_iter())
             .flat_map(fair_terms::TermRef::calls)
             .map(|call| call.callee);
-        self.open_called(calls.collect())
+        let symbols = self.signed().names().symbols();
+        (self.open_called(calls.collect()).into_iter())
+            .filter(|sym| symbols.is_design(*sym))
+            .map(|sym| Declared::of(self, sym))
+            .collect()
     }
 
     /// Whether a call of `of` reads a function, definition or op of the
     /// design that no body gives, as [`Self::open_reads`] reads one.
     #[must_use]
     pub fn reads_open(&self, of: Callable) -> bool {
-        !self.open_called(vec![Callee::from(of)]).is_empty()
+        let symbols = self.signed().names().symbols();
+        (self.open_called(vec![Callee::from(of)]).iter()).any(|sym| symbols.is_design(*sym))
     }
 
-    /// What [`Self::open_reads`] finds of the calls `calls`.
-    fn open_called(&self, mut calls: Vec<Callee>) -> Vec<Declared<'_, Any>> {
+    /// Each function, definition and op whose value the calls `calls` read
+    /// that no body gives, std's among them.
+    fn open_called(&self, mut calls: Vec<Callee>) -> BTreeSet<Sym> {
         let (sigs, bodies) = (self.signed().sigs(), self.bodies());
         let mut open = BTreeSet::new();
         let mut seen = BTreeSet::new();
@@ -596,11 +621,7 @@ impl Modelled {
                 }
             }
         }
-        let symbols = self.signed().names().symbols();
-        (open.into_iter())
-            .filter(|sym| symbols.is_design(*sym))
-            .map(|sym| Declared::of(self, sym))
-            .collect()
+        open
     }
 
     /// The flow line held by `node`, where `node` is a flow line holder.
