@@ -498,6 +498,14 @@ impl Design {
         crate::samples::questions(self.bare_interpreted(), with_std, each)
     }
 
+    /// The laws of std a question may be given, as the facts of one question.
+    #[must_use]
+    pub fn std_law_questions(&self) -> fair_core::question::Questions {
+        let mut recorder = fair_core::Recorder::over(self.bare_interpreted());
+        recorder.std_laws();
+        recorder.recorded()
+    }
+
     /// Every name the design's own files write, read once.
     pub(crate) fn uses(&self) -> &Uses {
         (self.read.uses).get_or_init(|| Uses::new(&self.read.keyed, self.modelled()))

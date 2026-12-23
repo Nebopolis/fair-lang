@@ -259,8 +259,9 @@ fn run(command: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
             dir,
             known,
             std,
+            laws,
             judged,
-        } => run_questions(&dir, (known, std), judged, out),
+        } => run_questions(&dir, QuestionsOf::asked(known, std, laws, judged), out),
         Command::Obligations { dir } => run_obligations(&dir, out),
         Command::Audit { dir } => run_audit(&dir, out),
         Command::View { view, output, dir } => run_view(&dir, &view, &output, out),
@@ -735,20 +736,39 @@ fn run_costs(
     Ok(Outcome::Pass)
 }
 
-/// Prints the questions of the design in `dir`: each `judged` where asked, or
-/// where `known` says how many calls of each function, and whether of std's
-/// too, those whose answers are known.
-fn run_questions(
-    dir: &Path,
-    (known, std): (Option<usize>, bool),
-    judged: bool,
-    out: &mut dyn Write,
-) -> Result<Outcome, AppError> {
+/// Which questions of a design are printed.
+#[derive(Clone, Copy)]
+enum QuestionsOf {
+    /// What its goals ask.
+    Goals,
+    /// That, each with what the checker decides of it.
+    Judged,
+    /// What up to `each` calls of each function give, std's too where `std`.
+    Known { each: usize, std: bool },
+    /// The laws of std.
+    Laws,
+}
+
+impl QuestionsOf {
+    /// What the options of the command ask for.
+    fn asked(known: Option<usize>, std: bool, laws: bool, judged: bool) -> QuestionsOf {
+        match known {
+            Some(each) => QuestionsOf::Known { each, std },
+            None if laws => QuestionsOf::Laws,
+            None if judged => QuestionsOf::Judged,
+            None => QuestionsOf::Goals,
+        }
+    }
+}
+
+/// Prints the questions `of` the design in `dir`.
+fn run_questions(dir: &Path, of: QuestionsOf, out: &mut dyn Write) -> Result<Outcome, AppError> {
     let (design, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
-    let questions = match known {
-        Some(each) => design.known_questions(std, each),
-        None if judged => design.judged_questions()?,
-        None => design.questions()?,
+    let questions = match of {
+        QuestionsOf::Goals => design.questions()?,
+        QuestionsOf::Judged => design.judged_questions()?,
+        QuestionsOf::Known { each, std } => design.known_questions(std, each),
+        QuestionsOf::Laws => design.std_law_questions(),
     };
     fair_form::Json(questions).write_line(out)?;
     Ok(Outcome::Pass)

@@ -210,23 +210,40 @@ impl<'m> Recorder<'m> {
             claim = domain.and(claim, one);
         }
         s.give_laws(&mut domain);
+        let symbols = within.model().signed().names().symbols();
+        self.known(symbols.show(of.symbol()), "calls", domain, claim);
+    }
+
+    /// Writes the laws of std a goal may be given, each a fact that a claim
+    /// which is true is given.
+    pub fn std_laws(&mut self) {
+        let mut domain = Writer::over(self.within);
+        let mut s: Interpreting<'m, Writer<'m>, OverDesign> =
+            Interpreting::over(self.within, Trusted::All);
+        s.give_std_laws(&mut domain);
+        let claim = domain.truth_of(true);
+        self.known("std".to_owned(), "laws", domain, claim);
+    }
+
+    /// Writes the goal `about` whose claim is known to hold, as the one
+    /// question `form`.
+    fn known(&mut self, about: String, form: &str, domain: Writer<'m>, claim: Written) {
         let told = fair_prove::Question {
             part: Part::Goal,
             domain,
             asks: Asks::Always,
             claim,
         };
-        let symbols = within.model().signed().names().symbols();
         self.goals.push(Goal {
-            about: symbols.show(of.symbol()),
+            about,
             at: String::new(),
-            form: "calls".to_owned(),
+            form: form.to_owned(),
             step: Vec::new(),
             verdict: Vec::new(),
             asked: match self.tables.question(told) {
                 Ok(one) => Asked::Questions {
                     each: vec![Question {
-                        part: "calls".to_owned(),
+                        part: form.to_owned(),
                         ..one
                     }],
                 },

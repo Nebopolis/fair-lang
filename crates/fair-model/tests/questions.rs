@@ -13,9 +13,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use fair_base::{DesignFile, Spelt};
 use fair_core::question::{Asked, Question, Questions};
 use fair_core::smt::Aim;
+use fair_form::{Json, JsonLine, Printout};
 use fair_lang::{Declarations, Design, DesignFiles, DesignText, Std, fixture};
 use fair_model::{Found, Stands, Z3};
-use fair_os::Disk;
+use fair_os::{Disk, Processes, Run, Runner as _, Scratch, WholeFile as _};
 
 /// Each goal Z3 answers otherwise than the checker, with why: its case, and
 /// the words it is reported by.
@@ -191,4 +192,77 @@ fn z3_gives_each_call_the_value_evaluation_does() {
         holds > 200,
         "Z3 computes the calls of {holds} functions alone"
     );
+}
+
+#[test]
+fn lean_is_given_the_laws_std_states() {
+    let laws = Design::load(&std(), DesignFiles::default()).std_law_questions();
+    assert!(
+        matches!(&laws.goals[..], [goal] if matches!(goal.asked, Asked::Questions { .. })),
+        "{:?}",
+        laws.goals
+    );
+    let stated = Printout::of(&JsonLine(laws)).expect("the laws print");
+    let given = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lean/std.json");
+    let given = Disk::read::<Printout>(&given).expect("a file reads");
+    let given = given.present().expect("a file is there").expect("it reads");
+    assert!(
+        given == stated,
+        "std's laws are not those `lean/` proves: write them there with \
+         `fair questions examples/todo/design --laws > lean/std.json`, and prove what changed"
+    );
+}
+
+#[test]
+#[ignore = "it runs the Lean model in `lean/`: CI builds that and runs the ignored tests"]
+fn lean_gives_each_call_the_value_evaluation_does() {
+    let model = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lean/.lake/build/bin/faircases");
+    let scratch = Scratch::new().expect("a scratch folder");
+    let keep = |name: &str, questions: &Questions| -> PathBuf {
+        let path = scratch.path().join(format!("{name}.json"));
+        path.write_whole(&Json(questions))
+            .expect("the questions are written");
+        path
+    };
+    let any = Design::load(&std(), DesignFiles::default());
+    let mut files = vec![keep("std", &any.known_questions(true, 200))];
+    let each = each_case(|design| design.known_questions(false, 40));
+    files.extend(each.iter().map(|(case, questions)| keep(case, questions)));
+    let bound = std::time::Duration::from_secs(600);
+    let run = |files: &[PathBuf]| -> String {
+        let mut command = std::process::Command::new(&model);
+        command.args(files);
+        let end = Processes.wait(Run::new(command, bound));
+        end.expect("the Lean model runs")
+            .printed()
+            .out()
+            .to_string()
+    };
+    let said: Vec<String> = std::thread::scope(|scope| {
+        let runs: Vec<_> = files
+            .chunks(64)
+            .map(|files| scope.spawn(|| run(files)))
+            .collect();
+        runs.into_iter()
+            .map(|run| run.join().expect("a run ends"))
+            .collect()
+    });
+    // The last line of each run: `64 read, 700 calls, 0 wrong, 9 rest on ...`.
+    let numbers = |said: &String| -> Vec<usize> {
+        let last = said.lines().last().unwrap_or("");
+        let each = last
+            .split(", ")
+            .filter_map(|part| part.split(' ').next()?.parse().ok());
+        each.collect()
+    };
+    let (mut read, mut calls) = (0, 0);
+    for said in &said {
+        let [files, ran, wrong, _] = numbers(said)[..] else {
+            panic!("the Lean model does not end: {said}");
+        };
+        assert_eq!(wrong, 0, "{said}");
+        (read, calls) = (read + files, calls + ran);
+    }
+    assert_eq!(read, files.len());
+    assert!(calls > 9_000, "{calls} calls alone");
 }

@@ -47,7 +47,20 @@ jobs:
           echo "$Z3_SHA256  $RUNNER_TEMP/z3.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/z3.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/$Z3/bin" >> "$GITHUB_PATH"
-      - name: Hold the checker's verdicts against Z3
+      - name: Install Lean
+        env:
+          ELAN: https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
+          ELAN_SHA256: 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/elan.tar.gz" "$ELAN"
+          echo "$ELAN_SHA256  $RUNNER_TEMP/elan.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/elan.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build the Lean model
+        working-directory: lean
+        run: lake build
+      - name: Hold the checker against Z3 and the Lean model
         run: cargo test -p fair-model --test questions -- --ignored
       - name: Cargo deny
         run: cargo deny check

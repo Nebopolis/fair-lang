@@ -515,6 +515,10 @@ impl Asking<'_> {
             "sometimes" | "stated" => match self.answer(Aim::Holds) {
                 Answer::Unsat => (Found::Breaks, self.answer(Aim::Given) == Answer::Unsat),
                 model if model.is_model() => (Found::Holds, false),
+                // What the bodies and the contracts imply can hold wherever they can.
+                _ if self.question.asks == "stated" && self.answer(Aim::Fails) == Answer::Unsat => {
+                    (Found::Holds, self.answer(Aim::Given) == Answer::Unsat)
+                }
                 other => (other.open(), false),
             },
             "takes" => match self.answer(Aim::Given) {
