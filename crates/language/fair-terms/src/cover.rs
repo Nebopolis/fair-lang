@@ -286,12 +286,14 @@ impl CoverCtx<'_, '_, '_> {
         };
         let mut alts = Vec::new();
         for built in ways {
-            let all_if_within = |ctx: &mut Self, alone: OpenTy| {
-                if ctx.types.within(alone, want) {
+            let taken = |ctx: &mut Self, alone: OpenTy| {
+                Ok(if ctx.types.within(alone, want) {
                     CPat::Ctor(built.head.clone(), vec![CPat::Wild; built.parts.len()])
-                } else {
+                } else if ctx.types.apart(alone, want).disjoint()? {
                     CPat::Never
-                }
+                } else {
+                    CPat::Part
+                })
             };
             alts.push(match &built.head {
                 Head::Present(inner) | Head::Arm(inner) => {
@@ -299,11 +301,13 @@ impl CoverCtx<'_, '_, '_> {
                 }
                 Head::None => {
                     let none = self.types.open_mut().none();
-                    all_if_within(self, none)
+                    taken(self, none)?
                 }
                 Head::Variant(variant) => {
-                    let (alone, _) = self.types.variant_ty(*variant);
-                    all_if_within(self, alone)
+                    // The variant of the enum matched, at its own type arguments.
+                    let alone = self.types.variant_split(ty, *variant, true);
+                    let alone = alone.unwrap_or_else(|| self.types.variant_ty(*variant).0);
+                    taken(self, alone)?
                 }
                 Head::Truth(_) | Head::Record(..) | Head::Tuple(_) | Head::Nil | Head::Cons(_) => {
                     CPat::Part

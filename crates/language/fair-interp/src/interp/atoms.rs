@@ -15,21 +15,9 @@ use fair_types::provide::Provisions;
 
 use super::atom::{Atom, AtomOf};
 use super::handles::{Entity, Given, GivenOf, OpenOf, ReadOpen, Why};
+use super::parts::Says;
 use super::session::{Interpreting, LocalBound, Meaning, Meant, Opens, Standing};
 use super::theory::World;
-
-/// Whether an ask path traverses into a collection (list/set element or map key/value),
-/// which lowers quantified per-element refinement asks that can be deferred to tier 3.
-pub(super) fn is_nested_ask_path(path: &[fair_types::asks::PartStep]) -> bool {
-    path.iter().any(|step| {
-        matches!(
-            step,
-            fair_types::asks::PartStep::Element
-                | fair_types::asks::PartStep::Key
-                | fair_types::asks::PartStep::Value
-        )
-    })
-}
 
 impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// What `atom` stands for in this scope or one around it, with its type.
@@ -285,48 +273,34 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         Ok(value)
     }
 
-    /// Gives what the type `ty` of `atom`'s value asks: that it is among
-    /// the variants the type holds, and where the step does not write it,
-    /// that it is unique where the type says so and meets each refinement.
+    /// Gives what the type `ty` of `atom`'s value says: that each part of it
+    /// is among the variants its type holds, and where the step does not
+    /// write it, that it is unique where the type says so and meets each
+    /// refinement.
     fn typed(&mut self, atom: &Atom, value: W::Value, ty: TyId, at: NodeRef, w: &mut W) {
         let resolved = self.resolved(ty);
         let Ok(meant) = Meant::answer(value, resolved, w) else {
             return;
         };
-        let types = self.model.signed().types();
-        let held = match types.ty(ty).held_variants() {
-            Ok(held) => held.map(<[_]>::to_vec),
-            // The type's error was reported where the type was made, and this reports nothing in its place.
-            Err(_) => None,
+        let (among, asks): (Vec<Says>, Vec<Says>) =
+            (self.says(ty).into_iter()).partition(|says| matches!(says, Says::Among(_)));
+        let give = |s: &mut Self, says: &Says, w: &mut W| {
+            let holds = s.says_of(&meant, ty, says, at, w);
+            let given = Given::new(says.given(), Some(atom.clone()), s.model);
+            s.assume(holds, given, w);
         };
-        if let Some(held) = held {
-            let among = self.among(&meant, &held, ty, w);
-            let given = Given::new(GivenOf::Held, Some(atom.clone()), self.model);
-            self.assume(among, given, w);
+        for says in &among {
+            give(self, says, w);
         }
         if atom.is_written() {
             return;
         }
         if let Some(unique) = self.unique_in(meant.clone(), ty, at, w) {
-            let given = Given::new(GivenOf::Held, Some(atom.clone()), self.model);
+            let given = Given::new(GivenOf::Held(false), Some(atom.clone()), self.model);
             self.assume(unique, given, w);
         }
-        for ask in self.model.signed().asks(ty) {
-            if self.refining.contains(&ask.refine) {
-                continue;
-            }
-            let nested = is_nested_ask_path(&ask.path);
-            let holds = if nested {
-                w.nested_ask(|w| self.asked_at(meant.clone(), ty, &ask.path, ask.refine, at, w))
-            } else {
-                self.asked_at(meant.clone(), ty, &ask.path, ask.refine, at, w)
-            };
-            let given = Given::new(
-                GivenOf::Asks(ask.refine, nested),
-                Some(atom.clone()),
-                self.model,
-            );
-            self.assume(holds, given, w);
+        for says in &asks {
+            give(self, says, w);
         }
     }
 

@@ -29,6 +29,7 @@ use super::atom::{Atom, AtomOf, Run, Site};
 use super::handles::{DeferredAction, Entity, Given, GivenOf, HeldRule, Why};
 use super::laws::Defined;
 use super::machine::{guard_why, opened_rule};
+use super::parts::is_of_members;
 use super::plan::{Made, Planned, StepPlan};
 use super::precondition::{CallCheck, CallIndex, CallRule, contract_post_locals};
 use super::readback::ReadBack;
@@ -1387,7 +1388,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 if session.refining.contains(&ask.refine) {
                     return;
                 }
-                let nested = super::atoms::is_nested_ask_path(&ask.path);
+                let nested = is_of_members(&ask.path);
                 let holds = (session.atom(&left, ty, at, w)).and_then(|left| {
                     if nested {
                         w.nested_ask(|w| session.asked_at(left, ty, &ask.path, ask.refine, at, w))

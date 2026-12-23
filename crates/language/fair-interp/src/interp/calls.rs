@@ -896,23 +896,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         if self.inside() || !matches!(of, Callable::Fn(_)) {
             return;
         }
-        let asks: Vec<_> = self
-            .model
-            .signed()
-            .asks(ty)
-            .into_iter()
-            .filter(|ask| !self.refining.contains(&ask.refine))
-            .collect();
-        let held_variants = self
-            .model
-            .signed()
-            .types()
-            .ty(ty)
-            .held_variants()
-            .ok()
-            .flatten()
-            .map(<[_]>::to_vec);
-        if asks.is_empty() && held_variants.is_none() {
+        let each = self.says(ty);
+        if each.is_empty() {
             return;
         }
         if !w.return_verified(self.model.handle(of)) {
@@ -922,28 +907,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let Some(arg_ok) = self.verified_param_ok((of, t), params, args, bound, w) else {
             return;
         };
-        if let Some(held) = held_variants {
-            let holds = self
-                .among(value, &held, ty, w)
-                .map(|h| w.implies(arg_ok.clone(), h));
-            let given = Given::new(GivenOf::Contract(callee, at), None, self.model);
-            self.assume(holds, given, w);
-        }
-        for ask in asks {
-            let nested = super::atoms::is_nested_ask_path(&ask.path);
-            let holds = if nested {
-                w.nested_ask(|w| self.asked_at(value.clone(), ty, &ask.path, ask.refine, at, w))
-            } else {
-                self.asked_at(value.clone(), ty, &ask.path, ask.refine, at, w)
-            };
+        for says in each {
+            let holds = self.says_of(value, ty, &says, at, w);
             let guarded = holds.map(|h| w.implies(arg_ok.clone(), h));
-            let kind = if ask.path.is_empty() {
-                GivenOf::Contract(callee, at)
-            } else {
-                GivenOf::Asks(ask.refine, nested)
-            };
-            let given = Given::new(kind, None, self.model);
-            self.assume(guarded, given, w);
+            let kind = says.given_by(callee, at);
+            self.assume(guarded, Given::new(kind, None, self.model), w);
         }
     }
 
@@ -966,30 +934,18 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             let mut reqs = Vec::new();
             for (param, (_, arg)) in params.iter().zip(args) {
                 let p_ty = s.resolved(param.ty());
-                match s.model.signed().types().ty(p_ty).held_variants() {
-                    Ok(Some(held)) => {
-                        let held = held.to_vec();
-                        reqs.push(s.among(arg, &held, p_ty, w).ok()?);
-                    }
-                    Ok(None) => {}
-                    Err(_) => return None,
+                if s.model.signed().types().ty(p_ty).rests_on().is_some() {
+                    return None;
+                }
+                let asks = s.model.signed().asks(p_ty);
+                if asks.iter().any(|ask| s.refining.contains(&ask.refine)) {
+                    return None;
                 }
                 if let Some(unique) = s.unique_in(arg.clone(), p_ty, at, w) {
                     reqs.push(unique.ok()?);
                 }
-                for ask in s.model.signed().asks(p_ty) {
-                    if s.refining.contains(&ask.refine) {
-                        return None;
-                    }
-                    let nested = super::atoms::is_nested_ask_path(&ask.path);
-                    let holds = if nested {
-                        w.nested_ask(|w| {
-                            s.asked_at(arg.clone(), p_ty, &ask.path, ask.refine, at, w)
-                        })
-                    } else {
-                        s.asked_at(arg.clone(), p_ty, &ask.path, ask.refine, at, w)
-                    };
-                    reqs.push(holds.ok()?);
+                for says in s.says(p_ty) {
+                    reqs.push(s.says_of(arg, p_ty, &says, at, w).ok()?);
                 }
             }
             Some(truths::all(reqs, w))
@@ -1172,24 +1128,9 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         }
         // What a call gives is a value of its type, each part of it too, but
         // for a refinement being read, whose reading would make the call again.
-        for ask in self.model.signed().asks(t.ty()) {
-            if self.refining.contains(&ask.refine) {
-                continue;
-            }
-            let nested = super::atoms::is_nested_ask_path(&ask.path);
-            let holds = if nested {
-                w.nested_ask(|w| {
-                    self.asked_at(applied.clone(), t.ty(), &ask.path, ask.refine, at, w)
-                })
-            } else {
-                self.asked_at(applied.clone(), t.ty(), &ask.path, ask.refine, at, w)
-            };
-            let kind = if ask.path.is_empty() {
-                GivenOf::Contract(of, at)
-            } else {
-                GivenOf::Asks(ask.refine, nested)
-            };
-            let given = Given::new(kind, None, self.model);
+        for says in self.says(t.ty()) {
+            let holds = self.says_of(&applied, t.ty(), &says, at, w);
+            let given = Given::new(says.given_by(of, at), None, self.model);
             self.assume(holds, given, w);
         }
         Ok(applied)

@@ -380,6 +380,29 @@ impl<'m, 's> Theory<'m> for Solving<'m, '_, 's> {
         Ok(Lowered::of(injected, to))
     }
 
+    /// The whole part of a ratio is a function of it, given to be at most
+    /// the ratio and less than one below it.
+    fn whole_part(
+        &mut self,
+        v: Value<'m, 's>,
+        ratio: &Sort<'m, 's>,
+        int: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
+        let v = v?;
+        let family = (self.families.whole_part).get_or_init(|| self.engine.family());
+        let made = (self.engine).function(*family, &[SolverSort::RAT], SolverSort::INT);
+        let whole = self.engine.fit(v.term(), SolverSort::RAT)?;
+        let whole = Lowered::of(self.engine.apply(made, &[whole])?, int);
+        let low = self.inject(Ok(whole.clone()), int, ratio);
+        let one = self.number(Rational::from(1), ratio);
+        let high = self.add(low.clone(), one, ratio);
+        let above = self.at_most(low, Ok(v.clone()), ratio);
+        let below = self.less(Ok(v), high, ratio);
+        let holds = self.and(above, below);
+        self.give(Source::Built, holds);
+        Ok(whole)
+    }
+
     /// The first case that holds, as an `ite` chain over the cases in order,
     /// which ends in the last case where they cover and else in a value of
     /// its own.

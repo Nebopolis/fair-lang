@@ -794,20 +794,28 @@ impl SignedFiles {
             .ok()
     }
 
+    /// Whether each value of `had` is one of `asked`, as it is, or none of
+    /// them is, where the types alone say so.
+    #[must_use]
+    pub fn reads_each(&self, had: TyId, asked: TyId) -> Option<bool> {
+        let relation = fit::Relation::new(self.types(), self.records());
+        if matches!(relation.fit(had, asked), fit::Fit::Fits(how) if !how.changes_value()) {
+            return Some(true);
+        }
+        (relation.apart(had, asked).disjoint() == Ok(true)).then_some(false)
+    }
+
     /// Every refinement `ty` asks of a value, each once.
     #[must_use]
     pub fn asks(&self, ty: TyId) -> Vec<Ask> {
-        let mut walk = asks::Asking {
-            records: self.records(),
-            types: self.types(),
-            path: Vec::new(),
-            within: Vec::new(),
-            found: Vec::new(),
-        };
-        walk.ty(ty, None);
-        walk.found.sort();
-        walk.found.dedup();
-        walk.found
+        self.said_of(ty).refines
+    }
+
+    /// What `ty` says of each value of it that the value's form does not:
+    /// the refinements it asks and the variants its parts are among.
+    #[must_use]
+    pub fn said_of(&self, ty: TyId) -> asks::Said {
+        asks::Asking::said(self.records(), self.types(), ty)
     }
 
     /// The provisions a value of `provider` is read through as a value of

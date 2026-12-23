@@ -1810,6 +1810,10 @@ impl<'m> Theory<'m> for Gauge<'m> {
         v
     }
 
+    fn whole_part(&mut self, v: Box<Gauged>, (): &(), (): &()) -> Box<Gauged> {
+        v
+    }
+
     fn choose(&mut self, (): &(), cases: Vec<(Box<Checked>, Box<Gauged>)>, _: bool) -> Box<Gauged> {
         // A case is read, and its value is, only where its guard allows, and a case known not to hold reads only its test.
         let mut chosen = Gauged::default();

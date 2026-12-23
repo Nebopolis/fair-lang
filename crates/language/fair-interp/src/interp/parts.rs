@@ -8,19 +8,82 @@ use std::collections::BTreeMap;
 use fair_syntax::NodeRef;
 
 use fair_names::symbols::{FieldId, Group as _, VariantId};
-use fair_types::asks::{Ask, PartStep, RefineId};
+use fair_terms::{Logic, ReadBy};
+use fair_types::asks::{Among, Ask, PartStep, RefineId, Said};
 use fair_types::kind::TyId;
 use fair_value::{Interim, NoValue, Value};
 
 use super::fold::Fold;
-use super::handles::{ArmAt, ArmOf, PartAt, PartOf, Why};
+use super::handles::{ArmAt, ArmOf, GivenOf, PartAt, PartOf, Why};
 use super::session::{Interpreting, Meaning, Meant, ReadAt, Standing, Truthful};
 use super::sorts::{FamilyFailed, FamilyOf, Shape};
 use super::theory::{Theory, World};
 use super::truths;
 
-/// Each part an ask reaches, with the truth that its refinement holds of it.
+/// Each part an ask reaches, with the truth that what is asked holds of it.
 pub(super) type AskedParts<'m, W> = Vec<(Meant<'m, W>, <W as Theory<'m>>::Truth)>;
+
+/// What is asked of each part a path reaches.
+#[derive(Clone, Copy)]
+enum AskedOf<'a> {
+    /// This refinement.
+    Refinement(RefineId),
+    /// That it is one of these variants.
+    Among(&'a [VariantId]),
+}
+
+/// The rest of a path, with what is asked of each part it reaches and the
+/// node it is read at.
+type OnPath<'a> = (&'a [PartStep], AskedOf<'a>, NodeRef);
+
+/// One thing a type says of each value of it that the value's form does not.
+pub(super) enum Says {
+    /// Which variants a part of it is among.
+    Among(Among),
+    /// A refinement of a part of it.
+    Asks(Ask),
+}
+
+impl Says {
+    /// The part of the value it says it of.
+    fn path(&self) -> &[PartStep] {
+        match self {
+            Says::Among(among) => &among.path,
+            Says::Asks(ask) => &ask.path,
+        }
+    }
+
+    /// Whether it is said of each member of a collection, so a domain may
+    /// put it off.
+    fn of_members(&self) -> bool {
+        is_of_members(self.path())
+    }
+
+    /// What it is given as, of a value of its type.
+    pub(super) fn given(&self) -> GivenOf {
+        match self {
+            Says::Among(_) => GivenOf::Held(self.of_members()),
+            Says::Asks(ask) => GivenOf::Asks(ask.refine, self.of_members()),
+        }
+    }
+
+    /// What it is given as, of what a call of `of` at `at` gives: what is
+    /// said of the whole value is the call's contract.
+    pub(super) fn given_by(&self, of: ReadBy, at: NodeRef) -> GivenOf {
+        if self.path().is_empty() {
+            GivenOf::Contract(of, at)
+        } else {
+            self.given()
+        }
+    }
+}
+
+/// Whether `path` leads into the members of a collection, of each of which
+/// the domain is given what is asked, and may put it off.
+pub(super) fn is_of_members(path: &[PartStep]) -> bool {
+    path.iter()
+        .any(|step| matches!(step, PartStep::Element | PartStep::Key | PartStep::Value))
+}
 
 /// The sort of an optional of one type, with its element sort and one part.
 struct OptionalOf<'m, W: World<'m>> {
@@ -203,7 +266,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 
     /// The part `part` of the arm `arm` of `value`, a value of `ty`.
-    fn read_part(
+    pub(super) fn read_part(
         &mut self,
         value: Meant<'m, W>,
         ty: TyId,
@@ -254,7 +317,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
 
     /// That `value`, a value of `ty`, is of the arm `arm`: a truth the interpreter
     /// knows where it knows the value.
-    fn is_at_arm(
+    pub(super) fn is_at_arm(
         &mut self,
         value: Meant<'m, W>,
         ty: TyId,
@@ -285,7 +348,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 
     /// The value of `ty` of the arm `arm` made of `parts`.
-    fn made_at(
+    pub(super) fn made_at(
         &mut self,
         ty: TyId,
         arm: ArmOf,
@@ -580,104 +643,6 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         Ok(w.part(got, optional.part, &optional.sort, &optional.element))
     }
 
-    /// `value`, of the type `from`, read as the narrower `to` a guard or a
-    /// pattern says it is: an optional's value, a sum's at that arm, a sub-sum,
-    /// or an optional whose inner type narrowed.
-    pub(super) fn narrowed(
-        &mut self,
-        value: Meant<'m, W>,
-        (from, to): (TyId, TyId),
-        w: &mut W,
-    ) -> Meaning<'m, W> {
-        let from = self.resolved(from);
-        let to = self.resolved(to);
-        let types = self.model.signed().types();
-        let asked = types.unrefined(to);
-        // A type that is an error has no shape: it narrows to nothing.
-        let (had, wants) = (self.shape(from).ok(), self.shape(asked).ok());
-        let had_held = had.as_deref().and_then(Shape::held);
-        let wants_held = wants.as_deref().and_then(Shape::held);
-        if let Some(from_held) = had_held {
-            if let Some(to_held) = wants_held {
-                if types.unrefined(from_held) != types.unrefined(to_held) {
-                    return self.narrow_optional(value, (from, from_held), (to, to_held), w);
-                }
-                return Ok(value.retyped(to));
-            }
-            let inner = self.optional_part(value, from, w)?;
-            return self.narrowed(inner, (from_held, to), w);
-        }
-        let had_arms = had.as_deref().and_then(Shape::arms).map(<[TyId]>::to_vec);
-        let wants_arms = wants.as_deref().and_then(Shape::arms).map(<[TyId]>::to_vec);
-        if let Some(arms) = had_arms {
-            if let Some(want_arms) = wants_arms {
-                if arms != want_arms {
-                    return self.narrow_sub_sum(value, (from, &arms), (to, &want_arms), w);
-                }
-                return Ok(value.retyped(to));
-            }
-            let nth = arms.iter().position(|arm| types.unrefined(*arm) == asked);
-            let nth = nth.ok_or(Why::Fault(fair_value::CheckerFault::UnexpectedForm))?;
-            return self.sum_part(value, from, nth, w);
-        }
-        Ok(value.retyped(to))
-    }
-
-    /// Narrows `Optional(from_held)` to `Optional(to_held)` when the inner type narrowed
-    /// (for example `Checkout? ∪ CheckoutError` narrowing to `Checkout?`).
-    fn narrow_optional(
-        &mut self,
-        value: Meant<'m, W>,
-        (from, from_held): (TyId, TyId),
-        (to, to_held): (TyId, TyId),
-        w: &mut W,
-    ) -> Meaning<'m, W> {
-        if matches!(value.held, super::session::Repr::Known(_)) {
-            return Ok(value.retyped(to));
-        }
-        let present = self.optional_is(value.clone(), from, w)?.into_truth(w)?;
-        let absent = w.not(present.clone());
-        let held = self.optional_part(value, from, w)?;
-        let narrowed_held = self.narrowed(held, (from_held, to_held), w)?;
-        let some_val = self.optional_made(Some(narrowed_held), to, w)?;
-        let some_val = self.value(some_val, w)?;
-        let none_val = self.optional_made(None, to, w)?;
-        let none_val = self.value(none_val, w)?;
-        let sort = self.sort_of(to, w)?;
-        let chosen = w.choose(&sort, vec![(present, some_val), (absent, none_val)], false);
-        Meant::answer(chosen, to, w)
-    }
-
-    /// Narrows a sum `from` with `from_arms` to a sub-sum `to` with `want_arms`.
-    fn narrow_sub_sum(
-        &mut self,
-        value: Meant<'m, W>,
-        (from, from_arms): (TyId, &[TyId]),
-        (to, want_arms): (TyId, &[TyId]),
-        w: &mut W,
-    ) -> Meaning<'m, W> {
-        if matches!(value.held, super::session::Repr::Known(_)) {
-            return Ok(value.retyped(to));
-        }
-        let types = self.model.signed().types();
-        let mut cases = Vec::with_capacity(want_arms.len());
-        for (dst, want_arm) in want_arms.iter().enumerate() {
-            let want_bare = types.unrefined(*want_arm);
-            let src = from_arms
-                .iter()
-                .position(|arm| types.unrefined(*arm) == want_bare)
-                .ok_or(Why::Fault(fair_value::CheckerFault::UnexpectedForm))?;
-            let is = self.sum_is(value.clone(), from, src, w)?.into_truth(w)?;
-            let part = self.sum_part(value.clone(), from, src, w)?;
-            let made = self.sum_made(dst, to, part, w)?;
-            let val = self.value(made, w)?;
-            cases.push((is, val));
-        }
-        let sort = self.sort_of(to, w)?;
-        let chosen = w.choose(&sort, cases, false);
-        Meant::answer(chosen, to, w)
-    }
-
     /// Each part of `value`, of `ty`, at the path `ask` names, with the
     /// truth that `ask`'s refinement holds of it, read at `at`.
     ///
@@ -691,7 +656,12 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         at: NodeRef,
         w: &mut W,
     ) -> Result<AskedParts<'m, W>, Why> {
-        self.walked(value, ty, &ask.path, ask.refine, at, w)
+        self.walked(
+            value,
+            ty,
+            (&ask.path, AskedOf::Refinement(ask.refine), at),
+            w,
+        )
     }
 
     /// That the refinement `refine` holds of the part of `value`, of the
@@ -707,8 +677,64 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         at: NodeRef,
         w: &mut W,
     ) -> Truthful<'m, W> {
-        let parts = self.walked(value, ty, path, refine, at, w)?;
+        let parts = self.walked(value, ty, (path, AskedOf::Refinement(refine), at), w)?;
         Ok(Self::all_asked(parts, w))
+    }
+
+    /// Each thing `ty` says of a value of it, but for a refinement being
+    /// read, whose reading would ask it again.
+    pub(super) fn says(&self, ty: TyId) -> Vec<Says> {
+        let Said { among, refines } = self.model.signed().said_of(ty);
+        let asks = (refines.into_iter()).filter(|ask| !self.refining.contains(&ask.refine));
+        (among.into_iter().map(Says::Among))
+            .chain(asks.map(Says::Asks))
+            .collect()
+    }
+
+    /// That what `says`, one thing `ty` says of a value of it, holds of `value`.
+    pub(super) fn says_of(
+        &mut self,
+        value: &Meant<'m, W>,
+        ty: TyId,
+        says: &Says,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let asked = match says {
+            Says::Among(among) => AskedOf::Among(&among.variants),
+            Says::Asks(ask) => AskedOf::Refinement(ask.refine),
+        };
+        let on = (says.path(), asked, at);
+        let parts = if says.of_members() {
+            w.nested_ask(|w| self.walked(value.clone(), ty, on, w))
+        } else {
+            self.walked(value.clone(), ty, on, w)
+        };
+        Ok(Self::all_asked(parts?, w))
+    }
+
+    /// That `value`, of the sort of `ty`, is a value of `ty`: each thing the
+    /// type says of its values holds of it.
+    pub(super) fn of_type(
+        &mut self,
+        value: &Meant<'m, W>,
+        ty: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        // A type with no sort has no values to be one of.
+        self.sort_of(ty, w)?;
+        let truth_ty = self.truth_ty()?;
+        let (among, asks): (Vec<Says>, Vec<Says>) =
+            (self.says(ty).into_iter()).partition(|says| matches!(says, Says::Among(_)));
+        let every = |s: &mut Self, said: &[Says], w: &mut W| {
+            let each = (said.iter()).map(|says| s.says_of(value, ty, says, at, w));
+            let each = each.collect::<Result<Vec<_>, Why>>()?;
+            Meant::answer_truth(truths::all(each, w), truth_ty, w)
+        };
+        // A refinement is asked of a value of the variants the type holds.
+        let among = every(self, &among, w);
+        self.joined(Logic::And, among, |s, w| every(s, &asks, w), truth_ty, w)
     }
 
     /// Every truth of `parts`.
@@ -740,32 +766,33 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         )
     }
 
-    /// The parts of `value`, of `ty`, at `path`, with the truth that the
-    /// refinement `refine` holds of each. A step whose test the interpreter knows
+    /// The parts of `value`, of `ty`, at `path`, with the truth that what is
+    /// `asked` holds of each. A step whose test the interpreter knows
     /// false gives no part.
     fn walked(
         &mut self,
         value: Meant<'m, W>,
         ty: TyId,
-        path: &[PartStep],
-        refine: RefineId,
-        at: NodeRef,
+        (path, asked, at): OnPath<'_>,
         w: &mut W,
     ) -> Result<AskedParts<'m, W>, Why> {
         let Some((step, rest)) = path.split_first() else {
             let part = self.read_at(value, ty)?;
-            let truth = self.refinement(refine, part.clone(), w)?;
+            let truth = match asked {
+                AskedOf::Refinement(refine) => self.refinement(refine, part.clone(), w)?,
+                AskedOf::Among(variants) => self.among(&part, variants, ty, w)?,
+            };
             return Ok(vec![(part, truth)]);
         };
         let ty = self.resolved(ty);
         let shape = self.shape(ty)?;
-        let on = (rest, refine, at);
+        let on = (rest, asked, at);
         match step {
             PartStep::Field(field) => {
                 let field_ty = self.field_ty(*field, ty)?;
                 let value = self.read_at(value, ty)?;
                 let part = self.read_field(value, *field, ty, w)?;
-                self.walked(part, field_ty, rest, refine, at, w)
+                self.walked(part, field_ty, on, w)
             }
             PartStep::TupleIndex(index) => {
                 let Some(elems) = shape.tuple_elems() else {
@@ -776,18 +803,18 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 };
                 let value = self.read_at(value, ty)?;
                 let part = self.read_tuple_index(value, *index, ty, w)?;
-                self.walked(part, elem_ty, rest, refine, at, w)
+                self.walked(part, elem_ty, on, w)
             }
             PartStep::Present => {
                 let Some(of) = shape.held() else {
-                    return self.walked(value, ty, rest, refine, at, w);
+                    return self.walked(value, ty, on, w);
                 };
                 let present = self.optional_is(value.clone(), ty, w)?;
                 self.asked_under(
                     present,
                     |s, w| {
                         let held = s.optional_part(value, ty, w)?;
-                        s.walked(held, of, rest, refine, at, w)
+                        s.walked(held, of, on, w)
                     },
                     w,
                 )
@@ -828,7 +855,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             }
             PartStep::Arm(arm) => {
                 let Some(arms) = shape.arms() else {
-                    return self.walked(value, *arm, rest, refine, at, w);
+                    return self.walked(value, *arm, on, w);
                 };
                 let Some(nth) = arms.iter().position(|one| one == arm) else {
                     return Ok(Vec::new());
@@ -838,14 +865,14 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                     is,
                     |s, w| {
                         let there = s.sum_part(value, ty, nth, w)?;
-                        s.walked(there, *arm, rest, refine, at, w)
+                        s.walked(there, *arm, on, w)
                     },
                     w,
                 )
             }
             PartStep::Variant(variant) => {
                 let is = self.is_variant(value.clone(), *variant, ty, w)?;
-                self.asked_under(is, |s, w| s.walked(value, ty, rest, refine, at, w), w)
+                self.asked_under(is, |s, w| s.walked(value, ty, on, w), w)
             }
         }
     }
@@ -863,7 +890,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             &Meant<'m, W>,
             &mut W,
         ) -> Result<(W::Ranges, Option<W::Value>), Why>,
-        (rest, refine, at): (&[PartStep], RefineId, NodeRef),
+        on: OnPath<'_>,
         w: &mut W,
     ) -> Result<AskedParts<'m, W>, Why> {
         if let Some(members) = known {
@@ -871,12 +898,12 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             let mut parts = Vec::new();
             for member in members {
                 let member = Meant::known(Interim::from(member), of_ty);
-                parts.extend(self.walked(member, of, rest, refine, at, w)?);
+                parts.extend(self.walked(member, of, on, w)?);
             }
             return Ok(parts);
         }
         let (over, map) = over(self, &value, w)?;
-        let truth = self.asked_of_each(over, (of, (rest, refine, at)), map.as_ref(), w);
+        let truth = self.asked_of_each(over, (of, on), map.as_ref(), w);
         Ok(vec![(value, truth)])
     }
 
@@ -886,14 +913,15 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     fn asked_of_each(
         &mut self,
         over: W::Ranges,
-        (of, (rest, refine, at)): (TyId, (&[PartStep], RefineId, NodeRef)),
+        (of, on): (TyId, OnPath<'_>),
         map: Option<&W::Value>,
         w: &mut W,
     ) -> W::Truth {
+        let (_, _, at) = on;
         let scope = self.plain_scope(at);
         let mut each = |w: &mut W, members: &[W::Value]| -> W::Truth {
             self.in_member_truth(&scope, &[], w, |s, w| {
-                s.asked_of_member(members, (of, (rest, refine, at)), map.cloned(), w)
+                s.asked_of_member(members, (of, on), map.cloned(), w)
             })
         };
         w.every(over, 1, &mut each)
@@ -904,7 +932,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     fn asked_of_member(
         &mut self,
         members: &[W::Value],
-        (of, (rest, refine, at)): (TyId, (&[PartStep], RefineId, NodeRef)),
+        (of, on): (TyId, OnPath<'_>),
         map: Option<W::Value>,
         w: &mut W,
     ) -> Truthful<'m, W> {
@@ -917,7 +945,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             None => member,
         };
         let asked = Meant::answer(asked, self.resolved(of), w)?;
-        let parts = self.walked(asked, of, rest, refine, at, w)?;
+        let parts = self.walked(asked, of, on, w)?;
         Ok(Self::all_asked(parts, w))
     }
 }

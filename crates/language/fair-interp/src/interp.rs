@@ -16,6 +16,7 @@ mod forms;
 mod given;
 pub mod handles;
 pub mod interpreted;
+mod kin;
 pub(crate) mod laws;
 pub mod machine;
 mod parts;

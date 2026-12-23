@@ -55,12 +55,7 @@ impl ArmOf {
         match self {
             ArmOf::Absent => Ok(matches!(value, EvalValue::None)),
             ArmOf::Held => Ok(!matches!(value, EvalValue::None)),
-            ArmOf::Arm(_, Some(ty)) => value.is_of(
-                model.signed().types(),
-                ty,
-                model.signed().names().symbols(),
-                model.signed().names().layouts(),
-            ),
+            ArmOf::Arm(_, Some(ty)) => value.is_of(model.signed(), ty),
             ArmOf::Arm(_, None) => Err(NoValue::Fault(CheckerFault::MalformedTerm)),
             ArmOf::Record(of) => Ok(value.is_laid_for(FieldOwner::Record(of))),
             ArmOf::Tuple(arity) => {
@@ -553,8 +548,9 @@ pub(super) enum GivenOf {
     Asks(RefineId, bool),
     /// What bounds an undecided value: its `∈` and its `where`.
     Bound,
-    /// That a value is one of the variants its type holds.
-    Held,
+    /// That a value, or a part of it, is one of the variants its type holds
+    /// (`true` where it is said of each member of a collection).
+    Held(bool),
     /// What a function, a definition or an op called at the node states
     /// of its result.
     Contract(ReadBy, NodeRef),
@@ -635,13 +631,13 @@ impl<'m> Given<'m> {
     /// Whether it is what a type asks of the value it is of: an input's
     /// refinement or its record's invariant, and not what a call states.
     pub(crate) const fn asked(&self) -> bool {
-        matches!(self.of, GivenOf::Asks(..) | GivenOf::Held)
+        matches!(self.of, GivenOf::Asks(..) | GivenOf::Held(_))
     }
 
-    /// Whether this given is a nested field or collection-member type refinement.
+    /// Whether this given is what a type says of each member of a collection.
     #[must_use]
     pub const fn is_nested_ask(&self) -> bool {
-        matches!(self.of, GivenOf::Asks(_, true))
+        matches!(self.of, GivenOf::Asks(_, true) | GivenOf::Held(true))
     }
 
     /// The rule taken by assumption it is.
@@ -697,7 +693,7 @@ impl<'m> Given<'m> {
             GivenOf::Fact(place) => Some(place),
             GivenOf::Asks(..)
             | GivenOf::Bound
-            | GivenOf::Held
+            | GivenOf::Held(_)
             | GivenOf::Contract(..)
             | GivenOf::Law(_)
             | GivenOf::Assumed(..)
@@ -730,7 +726,7 @@ impl<'m> Given<'m> {
                 format!("ask({kind}:{})", symbols.path(owner))
             }
             GivenOf::Bound => "bound".to_owned(),
-            GivenOf::Held => "held_variants".to_owned(),
+            GivenOf::Held(_) => "held_variants".to_owned(),
             GivenOf::Contract(of, _) => {
                 format!(
                     "contract({})",

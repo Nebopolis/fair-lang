@@ -1,0 +1,751 @@
+//! Which values of one type are values of another, as the forms of the two
+//! say, stated once: the one meaning of `x ∈ T`, of a value the interpreter
+//! knows and of a domain's alike, and how a value that is one is read as a
+//! value of the other type.
+
+use fair_names::layout::LaidOut;
+use fair_names::symbols::VariantId;
+use fair_syntax::NodeRef;
+use fair_terms::Logic;
+use fair_types::kind::{Base, RefValue, TyForm, TyId, kinds};
+use fair_types::num::Shared;
+use fair_value::{CheckerFault, Interim, NoValue, Value};
+
+use super::forms::known_of;
+use super::handles::{ArmOf, PartOf, Why};
+use super::session::{Interpreting, Meaning, Meant, Standing};
+use super::sorts::{LaidArm, Shape};
+use super::theory::World;
+
+/// How the values of one type are among those of another, where neither is
+/// a refinement: which of them are, and what of a value it rests on.
+enum Kin {
+    /// Each one is, as it is.
+    Each,
+    /// None is.
+    Never,
+    /// Those with no fraction are.
+    Whole,
+    /// Neither type says.
+    Unsaid,
+    /// It is `none`, which the other holds.
+    None,
+    /// `none` is, of an optional, and no other.
+    Absent,
+    /// What an optional holds is, of this type, and `none` is not.
+    Held(TyId),
+    /// `none` is, and what the one optional holds where the other holds it.
+    HeldBoth(TyId, TyId),
+    /// It is where it is one of what the other, an optional, holds.
+    OfHeld(TyId),
+    /// A sum's is where the value at its arm is.
+    AtArm(Vec<TyId>),
+    /// It is where it is of an arm of the other, a sum.
+    OfArm(Vec<TyId>),
+    /// A list or a set is where each member, of the first type, is of the second.
+    Members(TyId, TyId),
+    /// A map is where each key and each value it holds is.
+    Pairs((TyId, TyId), (TyId, TyId)),
+    /// It is where it is one of these variants, any where there are none,
+    /// and each of its parts is.
+    Parts(Option<Vec<VariantId>>),
+    /// A record is, that takes its fields from the other, where each field is.
+    Taken,
+}
+
+impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+    /// How the values of `own` are among those of `ty`: the one match over
+    /// the forms of the two.
+    fn kin(&self, own: TyId, ty: TyId) -> Result<Kin, Why> {
+        let signed = self.model.signed();
+        let (types, symbols) = (signed.types(), signed.names().symbols());
+        let taken = |records: (_, _)| match LaidOut::found(signed.names().layouts(), records.0) {
+            Some(Ok(fields)) if fields.taken(records.1).next().is_some() => Ok(Kin::Taken),
+            Some(Ok(_)) => Ok(Kin::Never),
+            Some(Err(why)) => Err(Why::Error(why.clone())),
+            None => Err(Why::Fault(CheckerFault::FiniteDomain)),
+        };
+        // A value of a reference or of an interface says too little of itself to be tested.
+        let by_type = || match signed.reads_each(own, ty) {
+            Some(true) => Kin::Each,
+            Some(false) => Kin::Never,
+            None => Kin::Unsaid,
+        };
+        Ok(match (types.kind(own), types.kind(ty)) {
+            (TyForm::Error(kinds::Error(why)), _) | (_, TyForm::Error(kinds::Error(why))) => {
+                return Err(Why::Error(why.clone()));
+            }
+            (TyForm::Optional(kinds::Optional(held)), _) if *held == ty => Kin::Held(*held),
+            // A type parameter may stand for any type.
+            (TyForm::Param(_), _) | (_, TyForm::Param(_)) => Kin::Unsaid,
+            (TyForm::Optional(kinds::Optional(held)), TyForm::Optional(kinds::Optional(of))) => {
+                Kin::HeldBoth(*held, *of)
+            }
+            (TyForm::Optional(_), TyForm::None(_)) => Kin::Absent,
+            (TyForm::Optional(kinds::Optional(held)), _) => Kin::Held(*held),
+            (TyForm::None(_), TyForm::Optional(_)) => Kin::None,
+            (_, TyForm::Optional(kinds::Optional(of))) => Kin::OfHeld(*of),
+            (TyForm::Sum(kinds::Sum(arms)), _) => Kin::AtArm(arms.to_vec()),
+            (_, TyForm::Sum(kinds::Sum(arms))) => Kin::OfArm(arms.to_vec()),
+            (TyForm::Base(_), TyForm::Base(_)) => match types.ty(own).shares_values(ty) {
+                Shared::Always => Kin::Each,
+                Shared::Whole => Kin::Whole,
+                Shared::Never => Kin::Never,
+            },
+            (TyForm::Record(had), TyForm::Record(asked)) if had.of == asked.of => Kin::Parts(None),
+            (TyForm::Record(had), TyForm::Record(asked)) => taken((had.of, asked.of))?,
+            (TyForm::Enum(had), TyForm::Enum(asked)) if had.of == asked.of => {
+                let held = |ty| (types.ty(ty).held_variants()).map_err(Why::Error);
+                Kin::Parts(match (held(own)?, held(ty)?) {
+                    (_, None) => None,
+                    (Some(had), Some(asked)) if had.iter().all(|one| asked.contains(one)) => None,
+                    (_, Some(asked)) => Some(asked.to_vec()),
+                })
+            }
+            (TyForm::Enum(had), TyForm::Arm(kinds::ArmOf(variant)))
+                if symbols.enum_of(*variant) == Some(had.of) =>
+            {
+                Kin::Parts(Some(vec![*variant]))
+            }
+            (TyForm::Arm(kinds::ArmOf(variant)), TyForm::Enum(_))
+                if types.ty(ty).holds_variant(*variant, symbols) =>
+            {
+                Kin::Each
+            }
+            (TyForm::Listed(had), TyForm::Listed(asked)) if had.kind == asked.kind => {
+                Kin::Members(had.of, asked.of)
+            }
+            (TyForm::Map(had), TyForm::Map(asked)) => {
+                Kin::Pairs((had.key, asked.key), (had.value, asked.value))
+            }
+            (TyForm::Tuple(kinds::Tuple(had)), TyForm::Tuple(kinds::Tuple(asked)))
+                if had.len() == asked.len() =>
+            {
+                Kin::Parts(None)
+            }
+            (TyForm::Ref(_), TyForm::Ref(_)) | (TyForm::Met(_), TyForm::Met(_)) => by_type(),
+            // A template is text, char for char, and no text says what holes it has.
+            (TyForm::Ref(had), TyForm::Base(kinds::BaseOf(Base::Chars(_))))
+                if had.value() == RefValue::Text =>
+            {
+                Kin::Each
+            }
+            (TyForm::Base(kinds::BaseOf(Base::Chars(_))), TyForm::Ref(asked))
+                if asked.value() == RefValue::Text =>
+            {
+                Kin::Unsaid
+            }
+            // Two types of other forms share no value.
+            _ => Kin::Never,
+        })
+    }
+
+    /// Whether the types alone say that a value of `own` is one of `ty`,
+    /// or that none is: neither where it rests on the value.
+    fn settled(&self, own: TyId, ty: TyId) -> Result<Option<bool>, Why> {
+        let (own, ty) = (self.resolved(own), self.resolved(ty));
+        let types = self.model.signed().types();
+        let (had, asked) = (types.unrefined(own), types.unrefined(ty));
+        if had == asked {
+            let said = self.model.signed().said_of(ty);
+            return Ok((said.among.is_empty() && said.refines.is_empty()).then_some(true));
+        }
+        let holds = match self.kin(had, asked)? {
+            Kin::Each | Kin::None => Some(true),
+            Kin::Never => Some(false),
+            Kin::Whole | Kin::Unsaid | Kin::Absent | Kin::Parts(_) | Kin::Taken => None,
+            Kin::Held(held) => self.settled(held, asked)?.filter(|all| !all),
+            Kin::OfHeld(of) => self.settled(had, of)?,
+            Kin::HeldBoth(held, of) | Kin::Members(held, of) => {
+                self.settled(held, of)?.filter(|all| *all)
+            }
+            Kin::Pairs(keys, held) => {
+                let both = [keys, held].map(|(had, asked)| self.settled(had, asked));
+                let [keys, held] = both;
+                (keys? == Some(true) && held? == Some(true)).then_some(true)
+            }
+            Kin::AtArm(arms) => {
+                let each = arms.iter().map(|arm| self.settled(*arm, asked));
+                let each = each.collect::<Result<Vec<_>, Why>>()?;
+                let first = each.first().copied().flatten();
+                first.filter(|_| each.iter().all(|one| *one == first))
+            }
+            Kin::OfArm(arms) => {
+                let each = arms.iter().map(|arm| self.settled(had, *arm));
+                let each = each.collect::<Result<Vec<_>, Why>>()?;
+                if each.contains(&Some(true)) {
+                    Some(true)
+                } else {
+                    (each.iter().all(|one| *one == Some(false))).then_some(false)
+                }
+            }
+        };
+        // What refines the type tested for may leave out any value of it.
+        Ok(holds.filter(|all| !all || asked == ty))
+    }
+
+    /// That `value` is a value of `ty`: `x ∈ T`.
+    pub(super) fn in_type(
+        &mut self,
+        value: &Meant<'m, W>,
+        ty: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let (own, ty) = (self.resolved(value.ty), self.resolved(ty));
+        if own == ty {
+            return self.of_type(value, ty, at, w);
+        }
+        let truth_ty = self.truth_ty()?;
+        let types = self.model.signed().types();
+        if let TyForm::Refined(kinds::Refined { of, by }) = types.kind(ty) {
+            let under = self.in_type(value, *of, at, w);
+            return self.joined(
+                Logic::And,
+                under,
+                |s, w| {
+                    if s.refining.contains(by) {
+                        return Ok(known_of(Value::Truth(true), truth_ty));
+                    }
+                    let read = s.narrowed(value.clone(), *of, at, w)?;
+                    s.refined(*by, read, w)
+                },
+                truth_ty,
+                w,
+            );
+        }
+        let own = types.unrefined(own);
+        let value = value.clone().retyped(own);
+        if own == ty {
+            return self.of_type(&value, ty, at, w);
+        }
+        let known = |holds| Ok(known_of(Value::Truth(holds), truth_ty));
+        match self.kin(own, ty)? {
+            Kin::Each | Kin::None => known(true),
+            Kin::Never => known(false),
+            Kin::Whole => self.is_whole(value, w),
+            Kin::Unsaid => Err(Why::from(NoValue::Unread(ty))),
+            Kin::Absent => {
+                let present = self.optional_is(value, own, w)?;
+                Self::negate_truth(present, truth_ty, w)
+            }
+            Kin::Held(_) => {
+                let present = self.optional_is(value.clone(), own, w);
+                let held = |s: &mut Self, w: &mut W| {
+                    let held = s.optional_part(value, own, w)?;
+                    s.in_type(&held, ty, at, w)
+                };
+                self.joined(Logic::And, present, held, truth_ty, w)
+            }
+            Kin::HeldBoth(_, of) => {
+                let present = self.optional_is(value.clone(), own, w);
+                let held = |s: &mut Self, w: &mut W| {
+                    let held = s.optional_part(value, own, w)?;
+                    s.in_type(&held, of, at, w)
+                };
+                self.joined(Logic::Implies, present, held, truth_ty, w)
+            }
+            Kin::OfHeld(of) => self.in_type(&value, of, at, w),
+            Kin::AtArm(arms) => self.in_type_at_arm(&value, &arms, ty, at, w),
+            Kin::OfArm(arms) => {
+                let mut any = known(false)?;
+                for arm in arms {
+                    if self.settled(own, arm)? != Some(false) {
+                        let of = |s: &mut Self, w: &mut W| s.in_type(&value, arm, at, w);
+                        any = self.joined(Logic::Or, Ok(any), of, truth_ty, w)?;
+                    }
+                }
+                Ok(any)
+            }
+            Kin::Members(_, of) => self.members_in_type(&value, of, at, w),
+            Kin::Pairs(_, (_, held)) => self.pairs_in_type(&value, (ty, held), at, w),
+            Kin::Parts(among) => self.parts_in_type(&value, (ty, among.as_deref()), at, w),
+            Kin::Taken => {
+                let mut all = known(true)?;
+                for field in self.fields_of(ty)? {
+                    let (had, asked) = (self.field_ty(field, own)?, self.field_ty(field, ty)?);
+                    if self.settled(had, asked)? != Some(true) {
+                        let of = |s: &mut Self, w: &mut W| {
+                            let read = s.read_field(value.clone(), field, own, w)?;
+                            s.in_type(&read, asked, at, w)
+                        };
+                        all = self.joined(Logic::And, Ok(all), of, truth_ty, w)?;
+                    }
+                }
+                Ok(all)
+            }
+        }
+    }
+
+    /// That the ratio `value` has no fraction.
+    fn is_whole(&mut self, value: Meant<'m, W>, w: &mut W) -> Meaning<'m, W> {
+        let (own, truth_ty) = (value.ty, self.truth_ty()?);
+        self.folded_truth(
+            [value],
+            truth_ty,
+            |[known]| match known {
+                Value::Num(num) => Ok(num.as_int().is_some()),
+                _ => Err(NoValue::Unread(own)),
+            },
+            |s, [value], w| {
+                let (int, ratio) = (w.int_sort(), w.ratio_sort());
+                let value = s.value(value, w)?;
+                let whole = w.whole_part(value.clone(), &ratio, &int);
+                let whole = w.inject(whole, &int, &ratio);
+                Ok(w.equal(whole, value, &ratio))
+            },
+            w,
+        )
+    }
+
+    /// The arms of `arms` the known `value`, of a sum of them, may be at: a
+    /// value says no arm of its own.
+    fn arms_of_known(&self, value: &Value, arms: &[TyId]) -> Result<Vec<TyId>, Why> {
+        let mut at = Vec::new();
+        for arm in arms {
+            let arm = self.resolved(*arm);
+            if value.is_of(self.model.signed(), arm)? {
+                at.push(arm);
+            }
+        }
+        Ok(at)
+    }
+
+    /// That `value`, of a sum of `arms`, is a value of `ty`: the value at the
+    /// arm it is at is one.
+    fn in_type_at_arm(
+        &mut self,
+        value: &Meant<'m, W>,
+        arms: &[TyId],
+        ty: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let (sum, truth_ty) = (value.ty, self.truth_ty()?);
+        if let Some(known) = value.whole() {
+            let mut said: Option<Meant<'m, W>> = None;
+            for arm in self.arms_of_known(known, arms)? {
+                let there = Meant::known(Interim::from(known.clone()), arm);
+                let holds = self.in_type(&there, ty, at, w)?;
+                // Two arms that differ of it leave it unread.
+                if let Some(said) = &said
+                    && (said.known_truth()?.is_none()
+                        || said.known_truth()? != holds.known_truth()?)
+                {
+                    return Err(Why::from(NoValue::Unread(sum)));
+                }
+                said = Some(holds);
+            }
+            return said.ok_or_else(|| Why::from(NoValue::Unread(sum)));
+        }
+        let mut any = known_of(Value::Truth(false), truth_ty);
+        for (nth, arm) in arms.iter().enumerate() {
+            let settled = self.settled(*arm, ty)?;
+            if settled == Some(false) {
+                continue;
+            }
+            let of = |s: &mut Self, w: &mut W| {
+                let is = s.sum_is(value.clone(), sum, nth, w)?;
+                if settled == Some(true) {
+                    return Ok(is);
+                }
+                let there = |s: &mut Self, w: &mut W| {
+                    let there = s.sum_part(value.clone(), sum, nth, w)?;
+                    s.in_type(&there, ty, at, w)
+                };
+                s.joined(Logic::And, Ok(is), there, truth_ty, w)
+            };
+            any = self.joined(Logic::Or, Ok(any), of, truth_ty, w)?;
+        }
+        Ok(any)
+    }
+
+    /// That each member of the list or the set `value` is a value of `ty`.
+    fn members_in_type(
+        &mut self,
+        value: &Meant<'m, W>,
+        ty: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let truth_ty = self.truth_ty()?;
+        let of = self.element_of(value.ty)?;
+        let of = self.resolved(of);
+        let known = value.known_members().map(|members| {
+            let each = members.into_iter().cloned().map(Interim::from);
+            each.map(|member| Meant::known(member, of)).collect()
+        });
+        let written = || {
+            let parts = value.listed()?.iter();
+            Some(parts.map(|part| part.meant.clone()).collect())
+        };
+        let members: Option<Vec<Meant<'m, W>>> = known.or_else(written);
+        if let Some(members) = members {
+            let mut all = known_of(Value::Truth(true), truth_ty);
+            for member in members {
+                let is = |s: &mut Self, w: &mut W| s.in_type(&member, ty, at, w);
+                all = self.joined(Logic::And, Ok(all), is, truth_ty, w)?;
+            }
+            return Ok(all);
+        }
+        let over = self.over_whole(value, w)?;
+        let scope = self.plain_scope(at);
+        let mut each = |w: &mut W, members: &[W::Value]| -> W::Truth {
+            self.in_member_truth(&scope, &[], w, |s, w| {
+                let member = members
+                    .first()
+                    .ok_or(Why::Fault(CheckerFault::MalformedTerm))?;
+                let member = Meant::answer(member.clone(), of, w)?;
+                s.in_type(&member, ty, at, w)?.into_truth(w)
+            })
+        };
+        let every = w.every(over, 1, &mut each);
+        Meant::answer_truth(every, truth_ty, w)
+    }
+
+    /// That each key of the map `value` is one of the map type `ty`'s, and
+    /// what it holds at each is of the type `held`.
+    fn pairs_in_type(
+        &mut self,
+        value: &Meant<'m, W>,
+        (ty, held): (TyId, TyId),
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let truth_ty = self.truth_ty()?;
+        let (had, asked) = (self.shape(value.ty)?, self.shape(ty)?);
+        let (Shape::Map(own_key, own_held), Shape::Map(key, _)) = (&*had, &*asked) else {
+            return Err(Why::Fault(CheckerFault::UnexpectedForm));
+        };
+        let (own_key, own_held, key) = (*own_key, *own_held, *key);
+        let pair = |s: &mut Self, one: Meant<'m, W>, there: Meant<'m, W>, w: &mut W| {
+            let of_key = s.in_type(&one, key, at, w);
+            let of_held = |s: &mut Self, w: &mut W| s.in_type(&there, held, at, w);
+            s.joined(Logic::And, of_key, of_held, truth_ty, w)
+        };
+        if let Some(Value::Map(pairs)) = value.whole() {
+            let (own_key, own_held) = (self.resolved(own_key), self.resolved(own_held));
+            let mut all = known_of(Value::Truth(true), truth_ty);
+            for (one, there) in pairs {
+                let one = Meant::known(Interim::from(one.clone()), own_key);
+                let there = Meant::known(Interim::from(there.clone()), own_held);
+                let is = |s: &mut Self, w: &mut W| pair(s, one, there, w);
+                all = self.joined(Logic::And, Ok(all), is, truth_ty, w)?;
+            }
+            return Ok(all);
+        }
+        let map = self.value(value.clone(), w)?;
+        let (keys, sort) = self.map_keys(map.clone(), own_key, w)?;
+        let over = w.over_collection(keys, &sort);
+        let scope = self.plain_scope(at);
+        let mut each = |w: &mut W, members: &[W::Value]| -> W::Truth {
+            self.in_member_truth(&scope, &[], w, |s, w| {
+                let one = members
+                    .first()
+                    .ok_or(Why::Fault(CheckerFault::MalformedTerm))?;
+                let there = s.map_get(map.clone(), one.clone(), own_held, w)?;
+                let there = Meant::answer(there, s.resolved(own_held), w)?;
+                let one = Meant::answer(one.clone(), s.resolved(own_key), w)?;
+                pair(s, one, there, w)?.into_truth(w)
+            })
+        };
+        let every = w.every(over, 1, &mut each);
+        Meant::answer_truth(every, truth_ty, w)
+    }
+
+    /// The arms `ty` shares with the type `own` of one declaration or
+    /// length, but for a variant not in `among`: each with the type of each
+    /// of its parts in `ty`.
+    fn arms_shared(
+        &mut self,
+        (own, ty): (TyId, TyId),
+        among: Option<&[VariantId]>,
+    ) -> Result<Vec<LaidArm>, Why> {
+        let (had, asked) = (self.shape(own)?, self.shape(ty)?);
+        // An enum that carries nothing has arms and no parts.
+        let (Shape::Data { .. }, Shape::Data { arms, .. }) = (&*had, &*asked) else {
+            return Ok(Vec::new());
+        };
+        let held = |arm: &ArmOf| match (arm, among) {
+            (ArmOf::Variant(variant), Some(among)) => among.contains(variant),
+            _ => true,
+        };
+        Ok(arms.iter().filter(|(arm, _)| held(arm)).cloned().collect())
+    }
+
+    /// What `read` gives of the parts of a value of `own` as those of `ty`,
+    /// unread where a part of it asks the same of an unknown value again: a
+    /// type that holds itself has no end of parts.
+    fn part_by_part<T>(
+        &mut self,
+        value: &Meant<'m, W>,
+        ty: TyId,
+        read: impl FnOnce(&mut Self) -> Result<T, Why>,
+    ) -> Result<T, Why> {
+        let both = (value.ty, ty);
+        if value.whole().is_none() && self.parting.contains(&both) {
+            return Err(Why::from(NoValue::Unread(ty)));
+        }
+        self.parting.push(both);
+        let read = read(self);
+        self.parting.pop();
+        read
+    }
+
+    /// That `value` is one of the variants `among`, any where there are
+    /// none, and that each of its parts is of the type `ty` gives that part.
+    fn parts_in_type(
+        &mut self,
+        value: &Meant<'m, W>,
+        (ty, among): (TyId, Option<&[VariantId]>),
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let (own, truth_ty) = (value.ty, self.truth_ty()?);
+        let mut all = match among {
+            Some(among) => {
+                let among = self.among(value, among, own, w)?;
+                Meant::answer_truth(among, truth_ty, w)?
+            }
+            None => known_of(Value::Truth(true), truth_ty),
+        };
+        let arms = self.arms_shared((own, ty), among)?;
+        let alone = self.arms_shared((own, ty), None)?.len() == 1;
+        for (arm, parts) in arms {
+            let mut rest = Vec::new();
+            for (part, asked) in parts {
+                let (_, had) = self.part_at(own, arm, part)?;
+                if self.settled(had, asked)? != Some(true) {
+                    rest.push((part, asked));
+                }
+            }
+            if rest.is_empty() {
+                continue;
+            }
+            let each = |s: &mut Self, w: &mut W| {
+                s.part_by_part(value, ty, |s| {
+                    let mut all = known_of(Value::Truth(true), truth_ty);
+                    for (part, asked) in rest {
+                        let of = |s: &mut Self, w: &mut W| {
+                            let read = s.read_part(value.clone(), own, (arm, part), w)?;
+                            s.in_type(&read, asked, at, w)
+                        };
+                        all = s.joined(Logic::And, Ok(all), of, truth_ty, w)?;
+                    }
+                    Ok(all)
+                })
+            };
+            let there = |s: &mut Self, w: &mut W| {
+                if alone {
+                    return each(s, w);
+                }
+                let is = s.is_at_arm(value.clone(), own, arm, w);
+                s.joined(Logic::Implies, is, each, truth_ty, w)
+            };
+            all = self.joined(Logic::And, Ok(all), there, truth_ty, w)?;
+        }
+        Ok(all)
+    }
+
+    /// `value`, which a test, a guard or a pattern says is one of `to`,
+    /// read as a value of `to`.
+    pub(super) fn narrowed(
+        &mut self,
+        value: Meant<'m, W>,
+        to: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let (from, to) = (self.resolved(value.ty), self.resolved(to));
+        let types = self.model.signed().types();
+        let (had, asked) = (types.unrefined(from), types.unrefined(to));
+        if had == asked {
+            return Ok(value.retyped(to));
+        }
+        let value = value.retyped(had);
+        let read = match self.kin(had, asked)? {
+            Kin::Each => self.fitted_to(value, asked, w)?,
+            Kin::Never => return Err(Why::Fault(CheckerFault::UnexpectedForm)),
+            Kin::Unsaid => return Err(Why::from(NoValue::Unread(asked))),
+            Kin::Whole => self.folded(
+                [value],
+                asked,
+                |[known]| Ok(known.clone()),
+                |s, [value], w| {
+                    let (int, ratio) = (w.int_sort(), w.ratio_sort());
+                    let value = s.value(value, w)?;
+                    Ok(w.whole_part(value, &ratio, &int))
+                },
+                w,
+            )?,
+            Kin::None => self.optional_made(None, asked, w)?,
+            Kin::Absent => known_of(Value::None, asked),
+            Kin::Held(_) => {
+                let held = self.optional_part(value, had, w)?;
+                self.narrowed(held, asked, at, w)?
+            }
+            Kin::OfHeld(of) => {
+                let held = self.narrowed(value, of, at, w)?;
+                self.optional_made(Some(held), asked, w)?
+            }
+            Kin::AtArm(arms) => self.narrowed_at_arm(value, &arms, asked, at, w)?,
+            Kin::OfArm(arms) => self.narrowed_to_arm(&value, &arms, asked, at, w)?,
+            // A value of one sort with the type asked is held there as it is.
+            Kin::HeldBoth(..) | Kin::Members(..) | Kin::Pairs(..) | Kin::Parts(_)
+                if self.one_sort(had, asked)? =>
+            {
+                value
+            }
+            Kin::HeldBoth(_, of) => {
+                let present = self.optional_is(value.clone(), had, w)?;
+                let some = |s: &mut Self, w: &mut W| {
+                    let held = s.optional_part(value, had, w)?;
+                    let held = s.narrowed(held, of, at, w)?;
+                    s.optional_made(Some(held), asked, w)
+                };
+                let some = self.case_of(present, some, w)?;
+                let otherwise = known_of(Value::Truth(true), self.truth_ty()?);
+                let none = |s: &mut Self, w: &mut W| s.optional_made(None, asked, w);
+                let none = self.case_of(otherwise, none, w)?;
+                let mut cases = [some, none].into_iter();
+                self.first_holding(asked, true, |_, _| cases.next().map(Ok), w)?
+            }
+            Kin::Members(_, of) => {
+                let one = |s: &mut Self, one, w: &mut W| s.narrowed(one, of, at, w);
+                self.elements_read(&value, asked, at, one, w)?
+            }
+            Kin::Pairs((_, key), (_, held)) => {
+                let key = |s: &mut Self, one, w: &mut W| s.narrowed(one, key, at, w);
+                let held = |s: &mut Self, one, w: &mut W| s.narrowed(one, held, at, w);
+                self.pairs_read(value, asked, at, (key, held), w)?
+            }
+            Kin::Parts(among) => self.narrowed_parts(&value, (asked, among.as_deref()), at, w)?,
+            Kin::Taken => {
+                let mut fields = Vec::new();
+                for field in self.fields_of(asked)? {
+                    let read = self.read_field(value.clone(), field, had, w)?;
+                    let of = self.field_ty(field, asked)?;
+                    fields.push((field, self.narrowed(read, of, at, w)?));
+                }
+                self.record_made(asked, fields, w)?
+            }
+        };
+        Ok(read.retyped(to))
+    }
+
+    /// `value`, of a sum of `arms`, read as `to` at the arm it is at.
+    fn narrowed_at_arm(
+        &mut self,
+        value: Meant<'m, W>,
+        arms: &[TyId],
+        to: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let sum = value.ty;
+        if let Some(known) = value.whole() {
+            for arm in self.arms_of_known(known, arms)? {
+                let there = Meant::known(Interim::from(known.clone()), arm);
+                if self.in_type(&there, to, at, w)?.known_truth()? == Some(true) {
+                    return self.narrowed(there, to, at, w);
+                }
+            }
+            return Err(Why::from(NoValue::Unread(sum)));
+        }
+        let mut reached = Vec::new();
+        for (nth, arm) in arms.iter().enumerate() {
+            if self.settled(*arm, to)? != Some(false) {
+                reached.push(nth);
+            }
+        }
+        if let [nth] = reached[..] {
+            let there = self.sum_part(value, sum, nth, w)?;
+            return self.narrowed(there, to, at, w);
+        }
+        let mut reached = reached.into_iter();
+        let next = |s: &mut Self, w: &mut W| {
+            let nth = reached.next()?;
+            let there = |s: &mut Self, w: &mut W| {
+                let there = s.sum_part(value.clone(), sum, nth, w)?;
+                s.narrowed(there, to, at, w)
+            };
+            let is = s.sum_is(value.clone(), sum, nth, w);
+            Some(is.and_then(|is| s.case_of(is, there, w)))
+        };
+        self.first_holding(to, false, next, w)
+    }
+
+    /// `value`, of no sum, read as a value of the sum `to` of `arms`, at the
+    /// arm it is of.
+    fn narrowed_to_arm(
+        &mut self,
+        value: &Meant<'m, W>,
+        arms: &[TyId],
+        to: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let mut takes = Vec::new();
+        for (nth, arm) in arms.iter().enumerate() {
+            match self.settled(value.ty, *arm)? {
+                Some(false) => {}
+                Some(true) => {
+                    takes = vec![(nth, *arm)];
+                    break;
+                }
+                None => takes.push((nth, *arm)),
+            }
+        }
+        let made = |s: &mut Self, (nth, arm): (usize, TyId), w: &mut W| {
+            let there = s.narrowed(value.clone(), arm, at, w)?;
+            // A known value stands at the sum as it is.
+            if there.whole().is_some() {
+                return Ok(there.retyped(to));
+            }
+            s.sum_made(nth, to, there, w)
+        };
+        if let [one] = takes[..] {
+            return made(self, one, w);
+        }
+        let mut takes = takes.into_iter();
+        let next = |s: &mut Self, w: &mut W| {
+            let one = takes.next()?;
+            let is = s.in_type(value, one.1, at, w);
+            Some(is.and_then(|is| s.case_of(is, |s, w| made(s, one, w), w)))
+        };
+        self.first_holding(to, false, next, w)
+    }
+
+    /// `value` read as a value of `to`, of the same declaration or length,
+    /// made of each of its parts so read, at the variant of `among` it is.
+    fn narrowed_parts(
+        &mut self,
+        value: &Meant<'m, W>,
+        (to, among): (TyId, Option<&[VariantId]>),
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let own = value.ty;
+        let arms = self.arms_shared((own, to), among)?;
+        let made = |s: &mut Self, arm: ArmOf, parts: &[(PartOf, TyId)], w: &mut W| {
+            s.part_by_part(value, to, |s| {
+                let mut each = Vec::with_capacity(parts.len());
+                for (part, of) in parts {
+                    let read = s.read_part(value.clone(), own, (arm, *part), w)?;
+                    each.push(s.narrowed(read, *of, at, w)?);
+                }
+                s.made_at(to, arm, each, w)
+            })
+        };
+        if let [(arm, parts)] = &arms[..] {
+            return made(self, *arm, parts, w);
+        }
+        let mut arms = arms.iter();
+        let next = |s: &mut Self, w: &mut W| {
+            let (arm, parts) = arms.next()?;
+            let is = s.is_at_arm(value.clone(), own, *arm, w);
+            Some(is.and_then(|is| s.case_of(is, |s, w| made(s, *arm, parts, w), w)))
+        };
+        self.first_holding(to, false, next, w)
+    }
+}

@@ -19,8 +19,7 @@ use fair_terms::{
 };
 use fair_types::asks::RefineId;
 use fair_types::fit::{Coercion, Wrap, coercion};
-use fair_types::kind::{ArmPattern, Ty, TyId};
-use fair_types::num::Shared;
+use fair_types::kind::{ArmPattern, TyId};
 use fair_types::ways::{ListValues, Plain};
 use fair_value::{
     CheckerFault, Common, EvalValue, ExtremeOrder, Interim, KeyOrder, NoValue, ProvidedValue,
@@ -475,7 +474,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 
     /// The type of the members of the set or list type `ty`.
-    fn element_of(&mut self, ty: TyId) -> Result<TyId, Why> {
+    pub(super) fn element_of(&mut self, ty: TyId) -> Result<TyId, Why> {
         let shape = self.shape(ty)?;
         shape
             .element()
@@ -695,7 +694,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let mut holds = |w: &mut W, member: &W::Value| -> W::Truth {
             self.in_member_truth(&scope, &[], w, |s, w| {
                 let meant = Meant::answer(member.clone(), s.resolved(ty), w)?;
-                s.of_type(&meant, ty, at, w)
+                s.of_type(&meant, ty, at, w)?.into_truth(w)
             })
         };
         Ok(w.over_sort(&sort, unlisted, &mut holds))
@@ -1592,23 +1591,6 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         }
     }
 
-    /// Whether `value`, of the type `own`, is a known number of no value
-    /// of `ty`: a number's form is shared across numeric types, so its
-    /// term's type settles which arm it is at.
-    ///
-    /// # Errors
-    /// Two number arms of `own` share the numbers of `ty` differently.
-    fn numbers_never(&self, value: &Meant<'m, W>, own: TyId, ty: TyId) -> Result<bool, Why> {
-        if value
-            .whole()
-            .is_none_or(|value| !matches!(value, Value::Num(_)))
-        {
-            return Ok(false);
-        }
-        let never = self.model.signed().types().numbers_never(own, ty);
-        never.ok_or_else(|| Why::from(NoValue::Unread(own)))
-    }
-
     /// `x ∈ S` of the term `t` (`∉` is lowered to `¬(x ∈ S)`).
     pub(super) fn in_test(
         &mut self,
@@ -1635,26 +1617,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             }
             MemberIn::Type(ty, _) => {
                 let value = self.meant(elem, w)?;
-                let own = self.resolved(elem.ty());
-                if self.numbers_never(&value, own, *ty)? {
-                    w.truth_of(false)
-                } else if self.is_sum(own) {
-                    self.in_arms(&value, own, *ty, at, w)?.into_truth(w)?
-                } else if self.is_sum(*ty) {
-                    let sum = self.resolved(*ty);
-                    let arms = self.sum_arms(sum)?;
-                    let types = self.model.signed().types();
-                    let own = types.unrefined(own);
-                    match arms.iter().position(|arm| types.unrefined(*arm) == own) {
-                        Some(nth) => {
-                            let injected = self.sum_made(nth, sum, value, w)?;
-                            self.in_arms(&injected, sum, *ty, at, w)?.into_truth(w)?
-                        }
-                        None => w.truth_of(false),
-                    }
-                } else {
-                    self.of_type(&value, *ty, at, w)?
-                }
+                let value = self.read_at(value, elem.ty())?;
+                self.in_type(&value, *ty, at, w)?.into_truth(w)?
             }
         };
         Meant::answer_truth(holds, t.ty(), w)
@@ -1877,10 +1841,21 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 self.record_made(to, fields, w)
             }
             Coercion::Element(coercion::Element(how)) => {
-                self.coerced_elements(how, &value, (from, to), at, w)
+                let of = (self.element_of(from)?, self.element_of(to)?);
+                let one = |s: &mut Self, one, w: &mut W| s.coerced(how, one, of, at, w);
+                self.elements_read(&value.retyped(from), to, at, one, w)
             }
             Coercion::Pair(coercion::Pair(key, held)) => {
-                self.coerced_pairs((key, held), value, (from, to), at, w)
+                let (source, target) = (self.shape(from)?, self.shape(to)?);
+                let (Shape::Map(from_key, from_held), Shape::Map(to_key, to_held)) =
+                    (&*source, &*target)
+                else {
+                    return Err(Why::Fault(CheckerFault::UnexpectedForm));
+                };
+                let (keys, helds) = ((*from_key, *to_key), (*from_held, *to_held));
+                let key = |s: &mut Self, one, w: &mut W| s.coerced(key, one, keys, at, w);
+                let held = |s: &mut Self, one, w: &mut W| s.coerced(held, one, helds, at, w);
+                self.pairs_read(value.retyped(from), to, at, (key, held), w)
             }
             Coercion::Tuple(coercion::Tuple(steps)) => {
                 self.coerced_tuple(steps, &value, (from, to), at, w)
@@ -1987,16 +1962,16 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         self.first_holding(to, covers, |_, _| cases.next().map(Ok), w)
     }
 
-    /// Each element of the collection `value` read as `how` says.
-    fn coerced_elements(
+    /// The collection of `to` of each element of `value` as `one` reads it.
+    pub(super) fn elements_read(
         &mut self,
-        how: &Coercion,
         value: &Meant<'m, W>,
-        (from, to): (TyId, TyId),
+        to: TyId,
         at: NodeRef,
+        mut one: impl FnMut(&mut Self, Meant<'m, W>, &mut W) -> Meaning<'m, W>,
         w: &mut W,
     ) -> Meaning<'m, W> {
-        let (from_el, to_el) = (self.element_of(from)?, self.element_of(to)?);
+        let (from_el, to_el) = (self.element_of(value.ty)?, self.element_of(to)?);
         let mut fold = Fold::Unfolded;
         let known = value.known_members().zip(value.whole());
         if let Some((items, whole)) = known {
@@ -2004,7 +1979,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             let mut all_read = true;
             for item in items {
                 let item = Meant::known(Interim::from(item.clone()), self.resolved(from_el));
-                let read = self.coerced(how, item, (from_el, to_el), at, w)?;
+                let read = one(self, item, w)?;
                 let Some(read) = read.whole() else {
                     all_read = false;
                     break;
@@ -2022,7 +1997,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             let mut each = |w: &mut W, member: &W::Value| -> (Option<W::Truth>, W::Value) {
                 self.in_member(&scope, &[], w, |s, w| {
                     let read = Meant::answer(member.clone(), s.resolved(from_el), w)
-                        .and_then(|member| s.coerced(how, member, (from_el, to_el), at, w));
+                        .and_then(|member| one(s, member, w));
                     (None, s.value_or_failed(read, to_el, w))
                 })
                 .unwrap_or_else(|why| (None, self.value_or_failed(Err(why), to_el, w)))
@@ -2060,18 +2035,21 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         self.tuple_made(to, parts, w)
     }
 
-    /// The keys of the map `value` read as `key` says and each value of it
-    /// read as `held` says: a map made of the same keys, each holding its
-    /// value so read.
-    fn coerced_pairs(
+    /// The map of `to` of the keys of `value`, each as `key` reads it, and
+    /// what it holds at each, as `held` reads it: a map made of the same
+    /// keys, each holding its value so read.
+    pub(super) fn pairs_read(
         &mut self,
-        (key, held): (&Coercion, &Coercion),
         value: Meant<'m, W>,
-        (from, to): (TyId, TyId),
+        to: TyId,
         at: NodeRef,
+        (mut key, mut held): (
+            impl FnMut(&mut Self, Meant<'m, W>, &mut W) -> Meaning<'m, W>,
+            impl FnMut(&mut Self, Meant<'m, W>, &mut W) -> Meaning<'m, W>,
+        ),
         w: &mut W,
     ) -> Meaning<'m, W> {
-        let (source, target) = (self.shape(from)?, self.shape(to)?);
+        let (source, target) = (self.shape(value.ty)?, self.shape(to)?);
         let (Shape::Map(from_key, from_held), Shape::Map(to_key, to_held)) = (&*source, &*target)
         else {
             return Err(Why::Fault(CheckerFault::UnexpectedForm));
@@ -2085,9 +2063,9 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             let mut whole = true;
             for (k, v) in pairs {
                 let k = Meant::known(Interim::from(k.clone()), self.resolved(*from_key));
-                let k = self.coerced(key, k, (*from_key, *to_key), at, w)?;
+                let k = key(self, k, w)?;
                 let v = Meant::known(Interim::from(v.clone()), self.resolved(*from_held));
-                let v = self.coerced(held, v, (*from_held, *to_held), at, w)?;
+                let v = held(self, v, w)?;
                 let (Some(k), Some(v)) = (k.whole(), v.whole()) else {
                     whole = false;
                     break;
@@ -2113,13 +2091,15 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             let scope = self.plain_scope(at);
             let mut each = |w: &mut W, members: &[W::Value]| -> W::Truth {
                 self.in_member_truth(&scope, members, w, |s, w| {
-                    s.coerced_pair_at(
-                        held,
-                        (&whole, &made),
-                        (members, (*from_held, *to_held)),
-                        at,
-                        w,
-                    )
+                    let key = members
+                        .first()
+                        .ok_or(Why::Fault(CheckerFault::MalformedTerm))?;
+                    let was = s.map_get(whole.clone(), key.clone(), *from_held, w)?;
+                    let was = Meant::answer(was, s.resolved(*from_held), w)?;
+                    let read = held(s, was, w)?;
+                    let now = s.map_get(made.clone(), key.clone(), *to_held, w)?;
+                    let now = Meant::answer(now, s.resolved(*to_held), w)?;
+                    s.equal(read, now, at, w)
                 })
             };
             let each = w.every(over, 1, &mut each);
@@ -2128,27 +2108,6 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             self.assume(Ok(holds), given, w);
             Meant::answer(made, to, w)
         })
-    }
-
-    /// That the map `made` holds at the key `members` is the value the map
-    /// `whole` holds at it, read as `held` says.
-    fn coerced_pair_at(
-        &mut self,
-        held: &Coercion,
-        (whole, made): (&W::Value, &W::Value),
-        (members, (from_held, to_held)): (&[W::Value], (TyId, TyId)),
-        at: NodeRef,
-        w: &mut W,
-    ) -> Truthful<'m, W> {
-        let key = members
-            .first()
-            .ok_or(Why::Fault(CheckerFault::MalformedTerm))?;
-        let was = self.map_get(whole.clone(), key.clone(), from_held, w)?;
-        let was = Meant::answer(was, self.resolved(from_held), w)?;
-        let read = self.coerced(held, was, (from_held, to_held), at, w)?;
-        let now = self.map_get(made.clone(), key.clone(), to_held, w)?;
-        let now = Meant::answer(now, self.resolved(to_held), w)?;
-        self.equal(read, now, at, w)
     }
 
     /// The keys of the map `map`, whose keys are of the type `key`, as a
@@ -2249,9 +2208,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         }
     }
 
-    /// Whether values of the types `a` and `b` are of one sort: of one
-    /// shape, and of one family and arguments where it is data.
-    fn one_sort(&mut self, a: TyId, b: TyId) -> Result<bool, Why> {
+    /// Whether values of the types `a` and `b` are of one sort, held there
+    /// alike: of one shape, and of one family and arguments where it is
+    /// data.
+    pub(super) fn one_sort(&mut self, a: TyId, b: TyId) -> Result<bool, Why> {
         let (a, b) = (self.resolved(a), self.resolved(b));
         if a == b {
             return Ok(true);
@@ -2327,7 +2287,12 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             } => match &*right {
                 Shape::Data {
                     of: f2, args: a2, ..
-                } => f1 == f2 && self.same_data_args(a1.as_deref(), a2.as_deref())?,
+                } => {
+                    f1 == f2
+                        && self.same_data_args(a1.as_deref(), a2.as_deref())?
+                        && (left.arms().zip(right.arms()))
+                            .is_none_or(|(a, b)| self.arms_alike(a, b))
+                }
                 Shape::Truth
                 | Shape::Int
                 | Shape::Ratio
@@ -2341,10 +2306,21 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         })
     }
 
-    /// Whether two data shapes' type-argument lists are of one sort pairwise.
+    /// Whether each arm of a sum of `a` stands where the arm of one sort
+    /// with it stands in a sum of `b`: two arms of one sort, as a text and a
+    /// path are, are told apart by their place alone.
+    fn arms_alike(&self, a: &[TyId], b: &[TyId]) -> bool {
+        let types = self.model.signed().types();
+        let place =
+            |of: TyId| (b.iter()).position(|one| types.unrefined(*one) == types.unrefined(of));
+        (a.iter().enumerate()).all(|(nth, one)| place(*one).is_none_or(|at| at == nth))
+    }
+
+    /// Whether two data shapes' type-argument lists are of one sort
+    /// pairwise. A variant's own type gives none, as an enum that takes none does.
     fn same_data_args(&mut self, a1: Option<&[TyId]>, a2: Option<&[TyId]>) -> Result<bool, Why> {
         match (a1, a2) {
-            (None, None) => Ok(true),
+            (None, None | Some([])) | (Some([]), None) => Ok(true),
             (Some(x), Some(y)) if x.len() == y.len() => {
                 let mut same = true;
                 for (one, other) in x.iter().zip(y) {
@@ -2357,7 +2333,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 
     /// The negation of a truth `value`, preserving a known boolean across domains.
-    fn negate_truth(value: Meant<'m, W>, truth_ty: TyId, w: &mut W) -> Meaning<'m, W> {
+    pub(super) fn negate_truth(value: Meant<'m, W>, truth_ty: TyId, w: &mut W) -> Meaning<'m, W> {
         if let Some(known) = value.known_truth()? {
             return Ok(known_of(Value::Truth(!known), truth_ty));
         }
@@ -2379,8 +2355,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         match pat.form() {
             Pat::Wild => Ok(known_of(Value::Truth(true), truth_ty)),
             Pat::Bind(local) => {
-                let ty = local.ty();
-                let bound = self.narrowed(value, (on.ty, ty), w)?;
+                let value = self.read_at(value, on.ty)?;
+                let bound = self.narrowed(value, local.ty(), on.at, w)?;
                 binds.bind(local, LocalBound::Value(bound));
                 Ok(known_of(Value::Truth(true), truth_ty))
             }
@@ -2416,26 +2392,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let subject = value.clone().retyped(self.resolved(on.ty));
         if let Some(held) = self.shape(on.ty)?.held() {
             let unwrap = match test {
-                Test::Written(Written::None) => false,
-                Test::InType(bound, ty) => {
-                    let target = self.shape(*ty)?;
-                    if matches!(&*target, Shape::Opaque(OpaqueOf::None)) {
-                        let present = self.optional_is(subject, on.ty, w)?;
-                        let absent = Self::negate_truth(present, truth_ty, w)?;
-                        return self.bind_if_matched(absent, value, on.ty, *bound, binds, w);
-                    }
-                    if let Some(to_held) = target.held() {
-                        return self.takes_in_type_optional(
-                            on,
-                            value,
-                            (held, to_held),
-                            *bound,
-                            binds,
-                            w,
-                        );
-                    }
-                    true
-                }
+                Test::Written(Written::None) | Test::InType(..) => false,
                 Test::Value(term) => self.shape(term.ty())?.held().is_none(),
                 Test::Written(_)
                 | Test::Arm(..)
@@ -2486,30 +2443,22 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             },
             Test::Number(low, high) => self.takes_number(on, subject, low, high.as_ref(), w),
             Test::InType(bound, ty) => {
-                let own = self.resolved(on.ty);
-                if self.numbers_never(&value, own, *ty)? {
-                    return Ok(known_of(Value::Truth(false), truth_ty));
-                }
-                let matched = if self.shape(on.ty)?.arms().is_some() {
-                    self.in_arms(&value, on.ty, *ty, on.at, w)?
-                } else {
-                    self.of_type_meaning(&value, *ty, on.at, w)?
-                };
-                self.bind_if_matched(matched, value, on.ty, *bound, binds, w)
+                let value = self.read_at(value, on.ty)?;
+                let matched = self.in_type(&value, *ty, on.at, w)?;
+                self.bind_if_matched(matched, value, *bound, (on.at, binds), w)
             }
             Test::List(items, rest) => self.takes_list(on, &value, items, *rest, binds, w),
             Test::Tuple(items) => self.takes_tuple(on, &value, items, pat, binds, w),
         }
     }
 
-    /// Binds `bound` to `value` narrowed from `from` only where `matched` is not known false.
+    /// Binds `bound` to `value` narrowed to its type only where `matched` is not known false.
     fn bind_if_matched(
         &mut self,
         matched: Meant<'m, W>,
         value: Meant<'m, W>,
-        from: TyId,
         bound: Option<LocalRef<'m>>,
-        binds: &mut Binds<LocalRef<'m>, LocalBound<'m, W>>,
+        (at, binds): (NodeRef, &mut Binds<LocalRef<'m>, LocalBound<'m, W>>),
         w: &mut W,
     ) -> Meaning<'m, W> {
         let Some(local) = bound else {
@@ -2520,43 +2469,13 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             Logic::And,
             Ok(matched),
             |s, w| {
-                let narrowed = s.narrowed(value, (from, local.ty()), w)?;
+                let narrowed = s.narrowed(value, local.ty(), at, w)?;
                 binds.bind(local, LocalBound::Value(narrowed));
                 Ok(known_of(Value::Truth(true), truth_ty))
             },
             truth_ty,
             w,
         )
-    }
-
-    /// Tests an optional subject against an optional target type (`@x ∈ T?`) and binds if matched.
-    fn takes_in_type_optional(
-        &mut self,
-        on: Against,
-        value: Meant<'m, W>,
-        (from_held, to_held): (TyId, TyId),
-        bound: Option<LocalRef<'m>>,
-        binds: &mut Binds<LocalRef<'m>, LocalBound<'m, W>>,
-        w: &mut W,
-    ) -> Meaning<'m, W> {
-        let truth_ty = self.truth_ty()?;
-        let present = self.optional_is(value.clone(), on.ty, w)?;
-        let absent = Self::negate_truth(present, truth_ty, w)?;
-        let holds = self.joined(
-            Logic::Or,
-            Ok(absent),
-            |s, w| {
-                let there = s.optional_part(value.clone(), on.ty, w)?;
-                if s.shape(from_held)?.arms().is_some() {
-                    s.in_arms(&there, from_held, to_held, on.at, w)
-                } else {
-                    s.of_type_meaning(&there, to_held, on.at, w)
-                }
-            },
-            truth_ty,
-            w,
-        )?;
-        self.bind_if_matched(holds, value, on.ty, bound, binds, w)
     }
 
     /// That the written value `written` is `subject`.
@@ -3087,7 +3006,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 let held = self.meant(held, w)?;
                 self.in_collection(value, held, common, at, w)
             }
-            Domain::Type(ty) => self.of_type(&value, ty, at, w),
+            Domain::Type(ty) => self.in_type(&value, ty, at, w)?.into_truth(w),
             Domain::Range(range) => {
                 let low = self.meant(range.low, w)?;
                 let high = self.meant(range.high, w)?;
@@ -3222,7 +3141,12 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 
     /// What the refinement `refine` says of `value`, as the design states it.
-    fn refined(&mut self, refine: RefineId, value: Meant<'m, W>, w: &mut W) -> Meaning<'m, W> {
+    pub(super) fn refined(
+        &mut self,
+        refine: RefineId,
+        value: Meant<'m, W>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
         let model = self.model;
         let stated_by = model.signed().shapes().refine_owner(refine);
         let condition = match model.bodies().open(refine) {
@@ -3241,72 +3165,6 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         meant
     }
 
-    /// That `value`, of `ty`, is a value of `ty` as its type asks: one of
-    /// the variants it holds, with each refinement it asks.
-    pub(super) fn of_type(
-        &mut self,
-        value: &Meant<'m, W>,
-        ty: TyId,
-        at: NodeRef,
-        w: &mut W,
-    ) -> Truthful<'m, W> {
-        self.of_type_meaning(value, ty, at, w)?.into_truth(w)
-    }
-
-    /// That `value`, of `ty`, is a value of `ty`, keeping a known truth across domains.
-    fn of_type_meaning(
-        &mut self,
-        value: &Meant<'m, W>,
-        ty: TyId,
-        at: NodeRef,
-        w: &mut W,
-    ) -> Meaning<'m, W> {
-        self.sort_of(ty, w)?;
-        let model = self.model;
-        let types = model.signed().types();
-        let truth_ty = self.truth_ty()?;
-        let never = self.numbers_never(value, value.ty, ty)?;
-        let that = self.folded_truth(
-            [value.clone()],
-            truth_ty,
-            |[known]| {
-                Ok(!never
-                    && known.is_of(
-                        types,
-                        ty,
-                        model.signed().names().symbols(),
-                        model.signed().names().layouts(),
-                    )?)
-            },
-            |s, [value], w| match types.ty(ty).held_variants() {
-                Ok(Some(held)) => s.among(&value, held, ty, w),
-                // The type's error was reported where the type was made, and this reports nothing in its place.
-                Ok(None) | Err(_) => Ok(w.truth_of(true)),
-            },
-            w,
-        )?;
-        let asks = model.signed().asks(ty);
-        if asks.is_empty() {
-            return Ok(that);
-        }
-        self.joined(
-            Logic::And,
-            Ok(that),
-            |s, w| {
-                let mut all = Vec::new();
-                for ask in asks {
-                    if s.refining.contains(&ask.refine) {
-                        continue;
-                    }
-                    all.push(s.asked_at(value.clone(), ty, &ask.path, ask.refine, at, w)?);
-                }
-                Meant::answer_truth(truths::all(all, w), truth_ty, w)
-            },
-            truth_ty,
-            w,
-        )
-    }
-
     /// That `value`, of `ty`, is one of `held`.
     pub(super) fn among(
         &mut self,
@@ -3321,116 +3179,6 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             any.push(is.into_truth(w)?);
         }
         Ok(truths::any(any, w))
-    }
-
-    /// That `value`, of the sum `sum`, is a value of `ty`: at an arm `ty`
-    /// is, or holds, where what `ty` asks of it holds, keeping a known truth
-    /// across domains.
-    fn in_arms(
-        &mut self,
-        value: &Meant<'m, W>,
-        sum: TyId,
-        ty: TyId,
-        at: NodeRef,
-        w: &mut W,
-    ) -> Meaning<'m, W> {
-        let arms = self.sum_arms(sum)?;
-        let model = self.model;
-        let types = model.signed().types();
-        let truth_ty = self.truth_ty()?;
-        let bare = types.unrefined(ty);
-        let within: Vec<TyId> = types.ty(ty).arms_of().into_iter().map(Ty::id).collect();
-        let mut any = known_of(Value::Truth(false), truth_ty);
-        for (nth, arm) in arms.iter().enumerate() {
-            let arm = types.unrefined(*arm);
-            let shared = (within.iter())
-                .map(|asked| types.ty(arm).shares_values(*asked))
-                .fold(Shared::Never, Shared::or);
-            let whole = match shared {
-                Shared::Never => continue,
-                // A ratio is of an int arm only where it has no fraction.
-                Shared::Whole => true,
-                Shared::Always => false,
-            };
-            any = self.joined(
-                Logic::Or,
-                Ok(any),
-                |s, w| {
-                    let is = s.sum_is(value.clone(), sum, nth, w)?;
-                    if !whole && bare == ty {
-                        return Ok(is);
-                    }
-                    s.joined(
-                        Logic::And,
-                        Ok(is),
-                        |s, w| {
-                            let there = s.sum_part(value.clone(), sum, nth, w)?;
-                            let mut all = known_of(Value::Truth(true), truth_ty);
-                            if whole {
-                                let whole_ok = s.whole_number(there.clone(), w)?;
-                                let whole_meant = Meant::answer_truth(whole_ok, truth_ty, w)?;
-                                all = s.joined(
-                                    Logic::And,
-                                    Ok(all),
-                                    |_, _| Ok(whole_meant),
-                                    truth_ty,
-                                    w,
-                                )?;
-                            }
-                            if bare != ty {
-                                all = s.joined(
-                                    Logic::And,
-                                    Ok(all),
-                                    |s, w| s.of_type_meaning(&there, ty, at, w),
-                                    truth_ty,
-                                    w,
-                                )?;
-                            }
-                            Ok(all)
-                        },
-                        truth_ty,
-                        w,
-                    )
-                },
-                truth_ty,
-                w,
-            )?;
-        }
-        Ok(any)
-    }
-
-    /// That the number `value` has no fraction: some int is it.
-    fn whole_number(&mut self, value: Meant<'m, W>, w: &mut W) -> Truthful<'m, W> {
-        if !matches!(&*self.shape(value.ty)?, Shape::Ratio) {
-            return Ok(w.truth_of(true));
-        }
-        let own = value.ty;
-        self.folded_test(
-            [value],
-            |[known]| {
-                let Value::Num(num) = known else {
-                    return Err(NoValue::Unread(own));
-                };
-                Ok(num.as_int().is_some())
-            },
-            |s, [value], w| {
-                let (int, ratio) = (w.int_sort(), w.ratio_sort());
-                let value = s.value(value, w)?;
-                let unlisted = s.unmeant(Why::from(NoValue::Unread(own)));
-                let over = w.over_sort(&int, unlisted, &mut |w, _| w.truth_of(true));
-                let mut each = |w: &mut W, members: &[W::Value]| -> W::Truth {
-                    match members.first() {
-                        Some(int_value) => {
-                            let widened = w.inject(int_value.clone(), &int, &ratio);
-                            w.equal(widened, value.clone(), &ratio)
-                        }
-                        None => w.truth_of(false),
-                    }
-                };
-                Ok(w.some(over, 1, &mut each))
-            },
-            w,
-        )
     }
 
     /// That no two members of the collection `value`, of `ty`, share the

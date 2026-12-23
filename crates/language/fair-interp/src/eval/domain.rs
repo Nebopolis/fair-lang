@@ -334,6 +334,10 @@ impl<'m, V: Vocabulary<'m>> Theory<'m> for Evaluator<'m, V> {
         Err(first_reason([&v]))
     }
 
+    fn whole_part(&mut self, v: Reckoned, (): &(), (): &()) -> Reckoned {
+        Err(first_reason([&v]))
+    }
+
     fn choose(&mut self, (): &(), cases: Vec<(ReckonedTruth, Reckoned)>, _: bool) -> Reckoned {
         for (test, value) in cases {
             if test? {
