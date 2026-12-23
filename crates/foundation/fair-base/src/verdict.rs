@@ -51,14 +51,18 @@ impl CheckEnd {
         }
     }
 
-    /// Whether it says anything of the tree it ran on: a verdict does, and so does a run a person stopped, the timeout ended, that did not start, or whose scope named nothing; a run the pool's stop, a lost thread, or git or the disk failing ended does not, so its check is still owed there.
+    /// Whether it says anything of the tree it ran on: a verdict does, and so does a run a person stopped, the timeout ended, that did not start, that found no design, or whose scope named nothing; a run the pool's stop, a lost thread, or git or the disk failing ended does not, so its check is still owed there.
     #[must_use]
     pub const fn of_tree(&self) -> bool {
         match self {
             CheckEnd::Passed
             | CheckEnd::Failed
             | CheckEnd::NoVerdict(
-                NoVerdict::Stopped | NoVerdict::TimedOut | NoVerdict::Unrun | NoVerdict::NoScope,
+                NoVerdict::Stopped
+                | NoVerdict::TimedOut
+                | NoVerdict::Unrun
+                | NoVerdict::NoDesign
+                | NoVerdict::NoScope,
             ) => true,
             CheckEnd::NoVerdict(
                 NoVerdict::PoolStopped | NoVerdict::Machine | NoVerdict::Unheard,
@@ -83,6 +87,8 @@ pub enum NoVerdict {
     Machine,
     /// Its run ended with no word of how, as when its thread failed.
     Unheard,
+    /// The design check found no `.fair` file in the design folder.
+    NoDesign,
     /// The design check was asked of a scope that names no folder or node of the design it read.
     NoScope,
 }
@@ -94,7 +100,7 @@ impl NoVerdict {
         matches!(self, NoVerdict::Machine | NoVerdict::Unheard)
     }
 
-    /// Whether a check run that gave this no-verdict is worth running once more before sticking its task: lost runs, timeouts, and setup or spawn failures retry; pool shutdown, a person's stop, and a missing scope do not.
+    /// Whether a check run that gave this no-verdict is worth running once more before sticking its task: lost runs, timeouts, and setup or spawn failures retry; pool shutdown, a person's stop, and a missing design or scope do not.
     #[must_use]
     pub const fn retries(self) -> bool {
         matches!(
@@ -125,6 +131,7 @@ impl fmt::Display for NoVerdict {
             NoVerdict::PoolStopped => "the checks were stopping",
             NoVerdict::Machine => "git or the disk failed reading the tree",
             NoVerdict::Unheard => "its run ended with no word of how",
+            NoVerdict::NoDesign => "it found no design",
             NoVerdict::NoScope => "its scope names no folder or node of the design",
         })
     }

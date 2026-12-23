@@ -578,6 +578,15 @@ impl Design {
     /// A name names no node, or nothing the query reads.
     pub fn ask(&self, query: &Query, notes: &Notes) -> Result<ReadAnswer, Error> {
         Ok(match query {
+            Query::Interface { folders, .. } if folders.is_empty() => {
+                return Err(Error(crate::error::Failed::NoneNamed));
+            }
+            // A review shows the whole change, whatever it names.
+            Query::Render { nodes, view }
+                if nodes.is_empty() && !matches!(view, View::Review { .. }) =>
+            {
+                return Err(Error(crate::error::Failed::NoneNamed));
+            }
             Query::Show(name) => self.show(self.resolve(name)?),
             Query::Refs(name) => self.refs(self.resolve(name)?),
             Query::Interface { folders, shown } => match shown {
@@ -619,6 +628,11 @@ impl Design {
                 limits,
             } => {
                 let rows = self.profile(filter.as_deref(), *limits)?;
+                if let Some(filter) = filter
+                    && rows.is_empty()
+                {
+                    return Err(Error(crate::error::Failed::NoGoals(filter.clone())));
+                }
                 let text = profile::render(
                     &rows,
                     filter.as_deref(),

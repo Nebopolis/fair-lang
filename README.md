@@ -117,6 +117,8 @@ fair reference std.store
 | `fair reference [TOPIC]` | Print the language grammar, finding codes, or standard library sources. |
 | `fair version` | Print the `fair` version and supported `.fair` language version. |
 
+A command that reads a design exits 2 when the folder holds none. The error names the folder, and the `design/` below it when you give a project's folder. A scope, node, filter, trace file or probe directory that matches nothing also exits 2.
+
 ## Standalone checking of deliverable declarations
 
 Designs authored for external harnesses such as [fairbanks](https://github.com/Nebopolis/fairbanks) declare targets with `via deliver.code { ... }`, `via deliver.workspace { ... }`, `deliver.verify { ... }`, or custom `deliver.<kind>` records. By default, `fair check` validates the design and all standard `deliver` framework fields (`path`, `reach`, `covers`, `ephemeral`, `public`), skips target-specific fields, and emits an informational `note[std.unregistered_deliverable]` without failing the check. Pass `--strict-deliverables` to reject unregistered deliverable kinds as errors.

@@ -51,6 +51,8 @@ mod found;
 mod imported;
 /// The language and std, read once over what the crates above declare.
 mod language;
+/// Whether a folder given as a design folder holds a design to read.
+mod no_design;
 /// What a caller adds to a view from what it knows beside the design.
 mod notes;
 /// Obligation ledger and machine specification export for model checking.
@@ -141,6 +143,7 @@ pub use fair_syntax::{MadeCall, MadeLine, MadeOp, MadeSlot, MadeType, MadeValue,
 
 pub use language::StdModuleNames;
 pub use language::{Declarations, ReferencePart, Std};
+pub use no_design::NoDesign;
 pub use notes::{Notes, Section};
 pub use obligations::inventory::RuleInventory;
 pub use obligations::{
