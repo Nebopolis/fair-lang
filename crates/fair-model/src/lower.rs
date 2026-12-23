@@ -426,8 +426,8 @@ pub fn lower_design(design: &Design) -> Vec<LoweredMachine> {
     design.machines().iter().map(lower_machine).collect()
 }
 
-/// Raw UTF-8 text wrapper for atomic emission through `fair_os::WholeFile`.
-struct RawText<'a>(&'a str);
+/// A text printed as it is, to a file written whole or to a program's input.
+pub(crate) struct RawText<'a>(pub(crate) &'a str);
 
 impl Print for RawText<'_> {
     fn print(&self, to: &mut Printer<'_>) -> std::io::Result<()> {

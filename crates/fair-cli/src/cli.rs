@@ -122,6 +122,17 @@ pub(crate) enum Command {
         /// Also invoke official TLC as an oracle if installed on PATH.
         #[arg(long)]
         tlc: bool,
+        /// Ask Z3, if installed on PATH, each goal the checker decided, and hold its answers
+        /// against the checker's. `--emit` keeps the scripts it is asked.
+        #[arg(long)]
+        z3: bool,
+        /// The seconds Z3 may take over one question.
+        #[arg(long, default_value_t = 5, requires = "z3")]
+        z3_seconds: u32,
+        /// Ask Z3 whether each law of std that a question is given is true, and not the
+        /// design's alone.
+        #[arg(long, requires = "z3")]
+        z3_std: bool,
         /// Run real-world TOML probes (defaults to `<dir>/../verify/probes`).
         #[arg(long)]
         probes: bool,
@@ -140,6 +151,22 @@ pub(crate) enum Command {
         /// The design folder.
         #[arg(default_value = "design")]
         dir: PathBuf,
+    },
+    /// Print every question the checks ask of a design as JSON an outside prover reads.
+    Questions {
+        /// The design folder.
+        #[arg(default_value = "design")]
+        dir: PathBuf,
+        /// Print instead questions whose answer is yes: that up to this many calls of each
+        /// function give what evaluation gives. A prover that says no reads a form wrong.
+        #[arg(long, value_name = "CALLS")]
+        known: Option<usize>,
+        /// Call std's functions too.
+        #[arg(long, requires = "known")]
+        std: bool,
+        /// Print with each question what the checker decides of it.
+        #[arg(long, conflicts_with = "known")]
+        judged: bool,
     },
     /// Print the statement set of a design folder and counts by kind.
     Obligations {

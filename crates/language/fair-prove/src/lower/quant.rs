@@ -1683,13 +1683,18 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         application
     }
 
-    fn made(&mut self, _: CallAt<'m>, _: Vec<Value<'m, 's>>) -> Truth<'m, 's> {
+    fn made(&mut self, _: CallAt<'m>, _: Vec<(Value<'m, 's>, Sort<'m, 's>)>) -> Truth<'m, 's> {
         Ok(self
             .own_term(fair_solve::Sort::BOOL)?
             .narrow::<Sx<'s, BoolS>>()?)
     }
 
-    fn gave(&mut self, _: CallAt<'m>, _: Vec<Value<'m, 's>>, sort: &Sort<'m, 's>) -> Value<'m, 's> {
+    fn gave(
+        &mut self,
+        _: CallAt<'m>,
+        _: Vec<(Value<'m, 's>, Sort<'m, 's>)>,
+        sort: &Sort<'m, 's>,
+    ) -> Value<'m, 's> {
         self.own(sort)
     }
 

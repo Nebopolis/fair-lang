@@ -1833,6 +1833,13 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         }
     }
 
+    /// Gives the domain every state rule of the step's machine held back
+    /// until a model needs it: what a domain that seeks no model reads.
+    pub fn give_deferred(&mut self, w: &mut W) {
+        let held = self.pending_held.clone();
+        self.activate_held(&held, w);
+    }
+
     /// The truth of a deferred state rule at the moment before the step.
     pub(super) fn held_rule_truth(&mut self, rule: HeldRule<'m>, w: &mut W) -> W::Truth {
         let goal = self.head().over(Opens::Goal, (Moment::Before, None));

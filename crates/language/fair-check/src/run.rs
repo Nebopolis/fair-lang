@@ -2,11 +2,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use fair_base::{Cited, CitedText};
 use fair_interp::interp::interpreted::Interpreted;
 use fair_lang_base::Span;
 use fair_names::standard::StdError;
 use fair_names::symbols::Sym;
-use fair_prove::{Prover, ProverLimits};
+use fair_prove::{Goal, Prover, ProverLimits};
 use fair_sema::model::Modelled;
 use fair_sema::model::impact::SpanSet;
 use fair_syntax::NodeRef;
@@ -123,6 +124,52 @@ pub fn costs<D: HoldsDelivered + ?Sized>(design: &D) -> Result<Vec<CommandCost>,
     let mut report = crate::check::Report::into(&mut findings);
     let (costs, _) = crate::cost::check(&Cx::of(within, roles), &mut report);
     Ok(costs)
+}
+
+/// One goal the checks ask of a design, which nothing has decided.
+#[derive(Debug)]
+pub struct AskedGoal<'c, 'm> {
+    /// The goal.
+    pub goal: &'c Goal<'m>,
+    /// The place of its row in the ledger of its design.
+    pub row: usize,
+    /// The bytes of the node it is about, in its design's files.
+    pub span: Span,
+    /// The step it is asked across, in words, where it is a step goal.
+    pub step: Option<CitedText<Cited>>,
+}
+
+/// Hands `read` each goal the checks ask of `design`, in the order they ask
+/// them, and decides none.
+///
+/// # Errors
+/// The model's std marks no declaration for a role the checks read, which
+/// the load of std rules out.
+pub fn goals<'d, D: HoldsDelivered + ?Sized>(
+    design: &'d D,
+    read: &mut dyn FnMut(AskedGoal<'_, 'd>),
+) -> Result<(), StdError> {
+    let stage = design.delivered();
+    let within = stage.interpreted();
+    let model: &Modelled = within.model();
+    let roles = CheckRoles::find(model)?;
+    let deliver = Some(Deliver {
+        delivered: stage.deliverables(),
+    });
+    let mut draft = GoalDraft::default();
+    let mut findings = Findings::default();
+    suite::run(&Cx::of(within, roles), deliver, &mut findings, &mut draft);
+    for (row, Entry { meta, asked }) in draft.entries.iter().enumerate() {
+        if let Ok(obliged) = asked {
+            read(AskedGoal {
+                goal: &obliged.goal,
+                row,
+                span: model.span(meta.about.node),
+                step: meta.step.map(|step| step.said_of_machine()),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Runs the checks of `design` with custom prover work and timeline limits.

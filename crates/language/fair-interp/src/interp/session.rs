@@ -813,12 +813,13 @@ impl<'m, W: Theory<'m>> Layer<'m, W> {
     }
 }
 
-/// A function of the domain made once: what it is and the types of its
-/// arguments and result.
+/// A function of the domain made once: what it is, the types of its
+/// arguments and result, and what binds the type parameters they read.
 pub(super) struct MadeFunc<'m, W: World<'m>> {
     pub(super) of: super::handles::CallingOf,
     pub(super) takes: Vec<TyId>,
     pub(super) gives: TyId,
+    pub(super) by: Option<super::sorts::SortsBy>,
     pub(super) func: W::Func,
 }
 

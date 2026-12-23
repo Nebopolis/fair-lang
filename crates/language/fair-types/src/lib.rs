@@ -703,6 +703,18 @@ impl SignedFiles {
         &self.typing.roles
     }
 
+    /// The kind of number a number written with the unit `unit` is, none
+    /// where the unit's own line did not read.
+    #[must_use]
+    pub fn unit_kind(&self, unit: UnitId) -> Option<num::NumKind> {
+        let root = self.shapes().unit(unit)?.as_ref().ok()?.root;
+        Some(if root == self.typing.roles.ms {
+            num::NumKind::Base(num::NumBase::Duration)
+        } else {
+            num::NumKind::Quantity(root)
+        })
+    }
+
     /// The type each refinement of the layer refines: the type a `where`
     /// follows, or the record whose invariant it is, over its own
     /// parameters where that is interned.

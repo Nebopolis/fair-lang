@@ -5,6 +5,7 @@
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![deny(dead_code, unreachable_pub, unnameable_types)]
 
+mod asked;
 mod goal;
 mod lower;
 mod profile;
@@ -13,6 +14,7 @@ mod prover;
 mod timeline;
 mod verdict;
 
+pub use asked::{Asks, AtState, Case, Followed, Part, Question, Reach, Stated, follow};
 pub use goal::{
     Answers, CanTake, CaseTaken, Describes, Disjoint, ForInputs, Goal, Holds, Instances, Keeps,
     KeepsLimit, Leaves, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, Reached,

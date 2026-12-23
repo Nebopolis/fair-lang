@@ -289,8 +289,13 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             let given = Given::new(says.given(), Some(atom.clone()), s.model);
             s.assume(holds, given, w);
         };
-        for says in &among {
-            give(self, says, w);
+        // All its type says of a value a step does not write is one condition
+        // in a domain that reads by law.
+        let whole = w.reads_by_law() && !atom.is_written();
+        if !whole {
+            for says in &among {
+                give(self, says, w);
+            }
         }
         if atom.is_written() {
             return;
@@ -298,6 +303,13 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         if let Some(unique) = self.unique_in(meant.clone(), ty, at, w) {
             let given = Given::new(GivenOf::Held(false), Some(atom.clone()), self.model);
             self.assume(unique, given, w);
+        }
+        if whole {
+            let holds = self.of_type(&meant, ty, at, w);
+            let holds = holds.and_then(|holds| holds.into_truth(w));
+            let given = Given::new(GivenOf::Typed, Some(atom.clone()), self.model);
+            self.assume(holds, given, w);
+            return;
         }
         for says in &asks {
             give(self, says, w);

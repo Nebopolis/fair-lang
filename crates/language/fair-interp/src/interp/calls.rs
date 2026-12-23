@@ -17,6 +17,7 @@ use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
 use fair_sema::std_items::GivenFn;
 use fair_sema::std_items::role::CoreNative;
+use fair_sema::term::Contract;
 use fair_terms::{Callee, Form, LocalRef, Op, Provided, ReadBy, TermRef};
 use fair_types::kind::TyId;
 use fair_types::provide::Provisions;
@@ -28,14 +29,14 @@ use super::interpreted::{Computed, Kept, KnownAs, Once};
 use fair_value::{EvalValue, Evaluated, Interim, NoValue, Value};
 
 use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, Why};
-use super::laws::{Defined, Head, Injection};
+use super::laws::{Defined, Head, Injection, Moments};
 use super::machine::opened_rule;
 use super::readback::Unstated;
 use super::session::{
     BoundLocals, GaveRead, Inlined, Interpreting, Keeps, LocalBound, MadeAt, MadeFunc, MadeRead,
     Meaning, Meant, NamedCall, Opens, ReadAt, Standing, StepGiven, Truthful,
 };
-use super::theory::{Theory, World};
+use super::theory::{Sorts, Theory, World};
 use super::truths::{self, then};
 
 /// Bound parameter/argument bundle passed into `call_body_or_contract`.
@@ -58,6 +59,9 @@ pub(super) struct Applied<'m, W: super::theory::Theory<'m>> {
 
 /// The arguments of a call, each with its term and what it means.
 type Passed<'m, W> = Vec<(TermRef<'m>, Meant<'m, W>)>;
+
+/// A value of the domain, with its sort.
+type Sorted<'m, W> = (<W as Theory<'m>>::Value, <W as Sorts<'m>>::Sort);
 
 /// A call the goal read: its term, what it invokes and its arguments' terms.
 #[derive(Clone)]
@@ -114,6 +118,20 @@ fn bound_to<'m, W: Theory<'m>>(
 ) -> BoundLocals<'m, W> {
     (params.iter().zip(args))
         .map(|(local, (_, arg))| (*local, LocalBound::Value(arg.clone().bound_in(w))))
+        .collect()
+}
+
+/// The locals of the rule `contract` of a function or a definition where a
+/// call gives it `args` and gives `value`.
+pub(super) fn called_bounds<'m, W: Theory<'m>>(
+    contract: Contract<'m>,
+    args: impl IntoIterator<Item = Meant<'m, W>>,
+    value: &Meant<'m, W>,
+) -> BoundLocals<'m, W> {
+    let given = contract.params().into_iter().zip(args);
+    let result = contract.result().map(|result| (result, value.clone()));
+    (given.chain(result))
+        .map(|(local, is)| (local, LocalBound::Value(is)))
         .collect()
 }
 
@@ -191,15 +209,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             return Err(Why::Fault(fair_value::CheckerFault::MalformedTerm));
         };
         let at = t.at();
-        let mut written = Vec::with_capacity(args.len());
-        for arg in &args {
-            written.push(self.meant(*arg, w)?);
-        }
+        let written = self.call_args(&args, w)?;
         let sort = self.sort_of(t.ty(), w)?;
-        let mut values = Vec::with_capacity(written.len());
-        for one in &written {
-            values.push(self.value(one.clone(), w)?);
-        }
+        let values = self.sorted_values(&written, w)?;
+        let written: Vec<Meant<'m, W>> = written.into_iter().map(|(_, one)| one).collect();
         let calling = CallAt::new(calling_of(self.model, callee), at);
         let value = w.gave(calling, values, &sort);
         let gave = Meant::answer(value, self.resolved(t.ty()), w)?;
@@ -347,10 +360,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let model = self.model;
         let symbols = model.signed().names().symbols();
         for answer in provisions.answers(symbols) {
-            let bodied = model.bodies().sound(Callable::Answer(answer)).is_some();
-            let law = Defined::Through(answer, through);
-            if bodied && !self.memo.defines.contains(&law) {
-                self.memo.defines.push(law);
+            if model.bodies().sound(Callable::Answer(answer)).is_some() {
+                self.ask_law(Defined::Through(answer, through));
             }
         }
         Meant::answer(injected, through.to, w)
@@ -370,8 +381,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         }
         let takes: Vec<TyId> = takes.iter().map(|ty| self.resolved(*ty)).collect();
         let gives = self.resolved(gives);
-        let found = (self.memo.funcs.iter())
-            .find(|made| made.of == of && made.takes == takes && made.gives == gives);
+        let generic = takes.iter().chain([&gives]).any(|ty| self.generic(*ty));
+        let by = if generic { self.sorts_by() } else { None };
+        let found = (self.memo.funcs.iter()).find(|made| {
+            made.of == of && made.takes == takes && made.gives == gives && made.by == by
+        });
         if let Some(made) = found {
             return Ok(made.func.clone());
         }
@@ -386,6 +400,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             of,
             takes,
             gives,
+            by,
             func: func.clone(),
         });
         Ok(func)
@@ -453,6 +468,20 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let mut values = Vec::with_capacity(args.len());
         for (_, arg) in args {
             values.push(self.value(arg.clone(), w)?);
+        }
+        Ok(values)
+    }
+
+    /// The domain's value of each argument, with its sort.
+    fn sorted_values(
+        &mut self,
+        args: &Passed<'m, W>,
+        w: &mut W,
+    ) -> Result<Vec<Sorted<'m, W>>, Why> {
+        let mut values = Vec::with_capacity(args.len());
+        for (t, arg) in args {
+            let sort = self.sort_of(t.ty(), w)?;
+            values.push((self.value(arg.clone(), w)?, sort));
         }
         Ok(values)
     }
@@ -542,7 +571,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         w: &mut W,
     ) {
         let callee = ReadBy::from(of);
-        if self.gives_contract(callee) || self.std_only().is_none() {
+        let given = self.gives_contract(callee) || self.reads_by_law(of, w);
+        if given || self.std_only().is_none() {
             return;
         }
         let model = self.model;
@@ -659,17 +689,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         gives: Option<ReadBy>,
         w: &mut W,
     ) -> Truthful<'m, W> {
-        let model = self.model;
-        let contract = opened_rule(model, rule)?;
-        let locals = contract.params().into_iter().zip(args);
-        let mut bound: BoundLocals<'m, W> = (locals)
-            .map(|(local, (_, arg))| (local, LocalBound::Value(arg.clone())))
-            .collect();
-        bound.extend(
-            contract
-                .result()
-                .map(|result| (result, LocalBound::Value(value.clone()))),
-        );
+        let contract = opened_rule(self.model, rule)?;
+        let bound = called_bounds(contract, args.iter().map(|(_, arg)| arg.clone()), value);
         self.call_frame((of, t), gives, bound, |s| s.implied(contract, w))
     }
 
@@ -695,6 +716,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             if let CallTarget::Computed(op) = target {
                 let ty = self.resolved(t.ty());
                 if op == Op::Under
+                    && !w.reads_by_law()
                     && let Some(meant) = self.under_known_path(args, ty, t.at(), w)?
                 {
                     return Ok((meant.clone(), meant));
@@ -769,6 +791,15 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 let premise = Given::new(GivenOf::Contract(callee, at), None, self.model);
                 self.assume(least, premise, w);
             }
+            return Ok((applied.clone(), applied));
+        }
+        if self.reads_by_law(of, w) {
+            self.ask_law(Defined::Call(of, None));
+            if model.promised(callee).next().is_some() {
+                self.ask_law(Defined::Promised(of));
+            }
+            let applied = self.application(t, callee, args, &values, w)?;
+            let applied = Meant::answer(applied, ty, w)?;
             return Ok((applied.clone(), applied));
         }
         // A call of a function or a definition that reaches itself is its
@@ -1010,10 +1041,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             return Ok((unfolded, applied_meant));
         }
         if self.unfolding_recursive.is_empty() && self.refining.is_empty() {
-            let law = Defined::Call(of);
-            if !self.memo.defines.contains(&law) {
-                self.memo.defines.push(law);
-            }
+            self.ask_law(Defined::Call(of, self.placed_at(of)));
         }
         let applied = self.contract_applied(t, callee, args, values, w)?;
         Ok((applied.clone(), applied))
@@ -1076,7 +1104,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     ) -> Meaning<'m, W> {
         let callee = ReadBy::from(of);
         let applied = self.contract_applied(t, callee, args, values, w)?;
-        if self.gives_contract(callee) {
+        if self.gives_contract(callee) || self.reads_by_law(of, w) {
             return Ok(applied);
         }
         let said = self.call_frame((Generic::from(of), t), Some(callee), bound, |s| {
@@ -1106,6 +1134,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         w: &mut W,
     ) -> Meaning<'m, W> {
         let at = t.at();
+        // What an op on a value promises is given of each call alone.
+        let by_law = of.callable().filter(|of| self.reads_by_law(*of, w));
+        if let Some(of) = by_law {
+            self.ask_law(Defined::Promised(of));
+        }
         let calling_of = self.calling_of(of);
         let value = self.application(t, of, args, values, w)?;
         let applied = Meant::answer(value.clone(), self.resolved(t.ty()), w)?;
@@ -1132,6 +1165,16 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         }
         // What a call gives is a value of its type, each part of it too, but
         // for a refinement being read, whose reading would make the call again.
+        if by_law.is_some() {
+            return Ok(applied);
+        }
+        if w.reads_by_law() {
+            let holds = self.of_type(&applied, t.ty(), at, w);
+            let holds = holds.and_then(|holds| holds.into_truth(w));
+            let given = Given::new(GivenOf::Contract(of, at), None, self.model);
+            self.assume(holds, given, w);
+            return Ok(applied);
+        }
         for says in self.says(t.ty()) {
             let holds = self.says_of(&applied, t.ty(), &says, at, w);
             let given = Given::new(says.given_by(of, at), None, self.model);
@@ -1182,23 +1225,26 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         Ok(true)
     }
 
+    /// Whether the domain knows a call of `of` by a law of every call of it:
+    /// it reads calls so, the goal rests on laws, and `of` reads no place.
+    fn reads_by_law(&self, of: Callable, w: &W) -> bool {
+        w.reads_by_law() && self.std_only().is_some() && !self.within.laws().reads_state(of)
+    }
+
+    /// The moments the frame on top reads, where the value of `of` rests on a
+    /// place.
+    fn placed_at(&self, of: Callable) -> Option<Moments> {
+        (self.within.laws().reads_state(of)).then(|| self.moments())
+    }
+
     /// The calling key of `of` at the current frame: computed where the checker
     /// computes it, moment-indexed where it reads state, else its contract key.
     pub(super) fn calling_of(&self, of: ReadBy) -> CallingOf {
         let model = self.model;
-        let callable = match of {
-            ReadBy::Fn(id) => Some(Callable::Fn(id)),
-            ReadBy::Method(id) => Some(Callable::Method(id)),
-            ReadBy::Answer(id) => Some(Callable::Answer(id)),
-            ReadBy::Op(_) => None,
-        };
         let laws = self.std_only().is_some();
-        let named = match callable {
-            Some(c) if self.within.laws().reads_state(c) => {
-                let (now, next) = self.moments();
-                CallingOf::ReadsAt(of, now, next)
-            }
-            Some(_) | None => CallingOf::By(of),
+        let named = match of.callable().and_then(|of| self.placed_at(of)) {
+            Some((now, next)) => CallingOf::ReadsAt(of, now, next),
+            None => CallingOf::By(of),
         };
         let computes = of.fn_id().filter(|one| {
             model.vocab().computes(*one)
@@ -1737,7 +1783,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         self.call_reads += 1;
         let written = self.call_args(args, w)?;
         let calling = CallAt::new(calling_of(self.model, callee), at);
-        let values = self.call_values(&written, w)?;
+        let values = self.sorted_values(&written, w)?;
         // Read of no step, a call made is any truth.
         if self.plan().is_none() {
             let answer = w.made(calling, values);

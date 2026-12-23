@@ -1,0 +1,24 @@
+# fair
+const xs: list[int] = [1, 2, 3]
+rule r_drop_before must then drop(xs, -1) = [1, 2, 3]
+rule r_drop_past must then drop(xs, 9) = []
+rule r_take_before must then take(xs, -1) = []
+rule r_take_past must then take(xs, 9) = [1, 2, 3]
+rule r_insert_before must then insert_at(xs, -1, 7) = [7, 1, 2, 3]
+rule r_insert_past must then insert_at(xs, 9, 7) = [1, 2, 3, 7]
+rule r_replace_before must then replace_at(xs, -1, 7) = [1, 2, 3]
+rule r_replace_past must then replace_at(xs, 9, 7) = [1, 2, 3]
+rule r_nth_before must then nth(xs, -1) = none
+rule r_nth_past must then nth(xs, 9) = none
+fn dropped(a: list[int], n: int) → list[int] = drop(a, n)
+  rule r_dropped must then n ≤ 0 ⇒ result = a
+  rule r_dropped_wrong must then n ≤ 0 ⇒ result = []
+fn taken(a: list[int], n: int) → list[int] = take(a, n)
+  rule r_taken must then n ≤ 0 ⇒ result = []
+  rule r_taken_wrong must then n ≤ 0 ⇒ result = a
+fn grown(a: list[int], n: int) → list[int] = insert_at(a, n, 7)
+  rule r_grown must then length(result) = length(a) + 1
+  rule r_grown_wrong must then n < 0 ⇒ result = a
+fn is_far(t: text) → bool = t = "󰀀"
+  rule r_far must then result ⇒ length(t) = 1
+  rule r_far_wrong must then result ⇒ length(t) = 9

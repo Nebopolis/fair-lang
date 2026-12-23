@@ -425,11 +425,13 @@ impl<'m, V: Vocabulary<'m>> World<'m> for Evaluator<'m, V> {
         Err(ranged(known(&args)))
     }
 
-    fn made(&mut self, call: CallAt<'m>, args: Vec<Reckoned>) -> ReckonedTruth {
+    fn made(&mut self, call: CallAt<'m>, args: Vec<(Reckoned, ())>) -> ReckonedTruth {
+        let args: Vec<Reckoned> = args.into_iter().map(|(arg, ())| arg).collect();
         self.vocabulary.made(call, &known(&args)?).map_err(Some)
     }
 
-    fn gave(&mut self, call: CallAt<'m>, args: Vec<Reckoned>, (): &()) -> Reckoned {
+    fn gave(&mut self, call: CallAt<'m>, args: Vec<(Reckoned, ())>, (): &()) -> Reckoned {
+        let args: Vec<Reckoned> = args.into_iter().map(|(arg, ())| arg).collect();
         self.vocabulary.gave(call, &known(&args)?).map_err(Some)
     }
 

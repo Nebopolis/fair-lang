@@ -43,6 +43,8 @@ pub(crate) enum Failed {
     NoGoals(String),
     /// A read of nodes or folders names none.
     NoneNamed,
+    /// The ledger ends before the row of a goal recorded.
+    NoRow { decided: usize, recorded: usize },
     /// No node of the design has any of the keys.
     NoKeys(Vec<NodeKey>),
     /// The word names no part of the reference.
@@ -94,6 +96,7 @@ fair_base::error!(Error(Failed): crate::FindingCites {
     Failed::NoRows(rule) => ["the check's ledger holds no row of ", then(rule)],
     Failed::NoGoals(filter) => ["`", text(filter), "` matches the file, line or node of no goal the check asks"],
     Failed::NoneNamed => ["no node or folder is named, so there is nothing to show"],
+    Failed::NoRow { decided, recorded } => ["the checks decided ", text(decided), " goals, and none at place ", text(recorded)],
     Failed::NoKeys(keys) => ["no node of the design has the key ", each(keys, ", ", |key| [cite(key)])],
     Failed::NoTopic(topic) => ["`", text(topic), "` is no part of the reference"],
     Failed::NoListed(word) => ["`", text(word), "` is no count a read lists"],

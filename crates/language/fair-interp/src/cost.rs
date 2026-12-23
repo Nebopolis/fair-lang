@@ -2134,12 +2134,12 @@ impl<'m> World<'m> for Gauge<'m> {
         Box::new(Gauged { cost, ..gave })
     }
 
-    fn made(&mut self, _: CallAt<'m>, args: Vec<Box<Gauged>>) -> Box<Checked> {
-        Box::new(Checked::of(args.iter().map(|arg| &arg.cost)))
+    fn made(&mut self, _: CallAt<'m>, args: Vec<(Box<Gauged>, ())>) -> Box<Checked> {
+        Box::new(Checked::of(args.iter().map(|(arg, ())| &arg.cost)))
     }
 
-    fn gave(&mut self, _: CallAt<'m>, args: Vec<Box<Gauged>>, (): &()) -> Box<Gauged> {
-        Box::new(Gauged::of(args.iter().map(Box::as_ref)))
+    fn gave(&mut self, _: CallAt<'m>, args: Vec<(Box<Gauged>, ())>, (): &()) -> Box<Gauged> {
+        Box::new(Gauged::of(args.iter().map(|(arg, ())| arg.as_ref())))
     }
 
     fn over_items(&mut self, items: Vec<Box<Gauged>>, (): &()) -> Box<Over> {

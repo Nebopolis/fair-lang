@@ -688,17 +688,32 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 
     /// The values of `ty`, each of which meets the type.
-    fn over_values(&mut self, ty: TyId, at: NodeRef, w: &mut W) -> Result<W::Ranges, Why> {
+    pub(super) fn over_values(
+        &mut self,
+        ty: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Result<W::Ranges, Why> {
         let sort = self.sort_of(ty, w)?;
         let scope = self.plain_scope(at);
         let unlisted = self.unmeant(Why::from(NoValue::Unread(ty)));
-        let mut holds = |w: &mut W, member: &W::Value| -> W::Truth {
-            self.in_member_truth(&scope, &[], w, |s, w| {
-                let meant = Meant::answer(member.clone(), s.resolved(ty), w)?;
-                s.of_type(&meant, ty, at, w)?.into_truth(w)
-            })
-        };
+        let mut holds = |w: &mut W, member: &W::Value| self.is_of_type(&scope, member, ty, w);
         Ok(w.over_sort(&sort, unlisted, &mut holds))
+    }
+
+    /// That `one`, a value of the sort of `ty`, is a value of `ty`, read in
+    /// `scope`: each thing the type says of its values holds of it.
+    pub(super) fn is_of_type(
+        &mut self,
+        scope: &MemberScope<'m, W>,
+        one: &W::Value,
+        ty: TyId,
+        w: &mut W,
+    ) -> W::Truth {
+        self.in_member_truth(scope, &[], w, |s, w| {
+            let meant = Meant::answer(one.clone(), s.resolved(ty), w)?;
+            s.says_all(&meant, ty, scope.at, w)?.into_truth(w)
+        })
     }
 
     /// The scope of a body read of the members of `vars`, which `t` binds.

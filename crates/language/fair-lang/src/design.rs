@@ -442,6 +442,62 @@ impl Design {
         self.designed().interpreted.model()
     }
 
+    /// Every question the checks ask of the design, as data a reader outside
+    /// the checker can prove or refute.
+    ///
+    /// # Errors
+    /// When std lacks a declaration the checks read.
+    pub fn questions(&self) -> Result<fair_core::question::Questions, Error> {
+        Ok(self.recorded_questions()?.0)
+    }
+
+    /// [`Self::questions`], with the place of each goal's row in the ledger.
+    fn recorded_questions(&self) -> Result<(fair_core::question::Questions, Vec<usize>), Error> {
+        let mut recorder = fair_core::Recorder::over(self.interpreted());
+        let mut rows = Vec::new();
+        fair_check::goals(self, &mut |asked| {
+            rows.push(asked.row);
+            recorder.goal(asked.goal, found::goal_place(self, &asked));
+        })
+        .map_err(|err| Error(crate::error::Failed::Std(err)))?;
+        Ok((recorder.recorded(), rows))
+    }
+
+    /// [`Self::questions`], each goal with what the checker decides of it, for
+    /// a reader that decides them itself and compares.
+    ///
+    /// # Errors
+    /// When std lacks a declaration the checks read, or the checker has no
+    /// row for a goal recorded.
+    pub fn judged_questions(&self) -> Result<fair_core::question::Questions, Error> {
+        let (mut questions, places) = self.recorded_questions()?;
+        let rows = self.ledger().rows();
+        for (goal, place) in questions.goals.iter_mut().zip(places) {
+            let Some(row) = rows.get(place) else {
+                let (decided, recorded) = (rows.len(), place);
+                return Err(Error(crate::error::Failed::NoRow { decided, recorded }));
+            };
+            let verdict = match row.outcome() {
+                crate::RowOutcome::Holds(_) => "holds",
+                crate::RowOutcome::Breaks => "breaks",
+                crate::RowOutcome::Undecided(_) => "undecided",
+                crate::RowOutcome::Faulted => "faulted",
+                crate::RowOutcome::Assumed | crate::RowOutcome::NotAsked => "not asked",
+            };
+            goal.verdict = vec![verdict.to_owned()];
+        }
+        Ok(questions)
+    }
+
+    /// Questions whose answers are known: that calls of each function of the
+    /// design, and of std's where `with_std`, give what evaluation gives
+    /// them, at most `each` of one function. A reader of questions that does
+    /// not find them so gives a form another meaning.
+    #[must_use]
+    pub fn known_questions(&self, with_std: bool, each: usize) -> fair_core::question::Questions {
+        crate::samples::questions(self.bare_interpreted(), with_std, each)
+    }
+
     /// Every name the design's own files write, read once.
     pub(crate) fn uses(&self) -> &Uses {
         (self.read.uses).get_or_init(|| Uses::new(&self.read.keyed, self.modelled()))

@@ -13,6 +13,8 @@
 
 /// Pluggable model-checking backends: built-in pure-Rust BFS and optional TLC oracle.
 mod checker;
+/// A second prover's answer to each goal the checker decided.
+mod cross;
 /// Deterministic `.fair` machine specification to TLA+ (`.tla` + `.cfg`) lowering.
 mod lower;
 /// Declarative real-world fact-finding probes and `design/meta/` evidence tables.
@@ -25,6 +27,7 @@ pub use checker::{
     ProductOutcome, ProductStep, TlcChecker, TraceStep, check_design, check_interacting_products,
     check_product, covering_traces,
 };
+pub use cross::{CrossedGoal, Crossing, Found, Stands, Z3};
 pub use lower::{LoweredMachine, emit_lowered, lower_design, lower_machine};
 pub use probes::{
     PROBES_VERSION, ProbeCoverage, ProbeObservation, ProbeRow, ProbeSpec, ProbeStatus, ProbeTable,

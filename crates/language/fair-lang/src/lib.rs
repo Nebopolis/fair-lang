@@ -69,6 +69,8 @@ mod profile;
 mod reach;
 /// What a read of the design tool is asked over.
 mod region;
+/// Calls a reader of a design's questions is held to, with what evaluation gives.
+mod samples;
 /// Each statement of a scope's set with what it names and its class.
 mod sorted;
 /// Deterministic read-only derived `surface` projection of a design.

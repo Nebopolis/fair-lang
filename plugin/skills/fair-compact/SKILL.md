@@ -25,6 +25,7 @@ Use `fair` on `PATH`. Most commands default to `design/` when `DIR` is omitted, 
 | Name each file fmt would change, and write nothing | `fair fmt --check [DIR]` |
 | Print every finding on the design or a scope | `fair check [DIR] [SCOPE] [--json] [--strict-deliverables]` |
 | Model-check state machines, emit TLA+, check JSONL traces, and run TOML probes | `fair verify [DIR] [--emit OUT] [--witnesses FILE] [--traces FILE] [--probes] [--require-coverage] [--product] [--tlc]` |
+| Hold the checker's verdicts against Z3, where it is installed | `fair verify [DIR] --z3 [--z3-std] [--z3-seconds N]` |
 | Show a node with its attributes in effect, or its referrers | `fair show NODE`, `fair refs NODE` |
 | List every hole, debt and question, the most reached first | `fair open [DIR]` |
 | Show what the step check said of a rule, or profile prover goals | `fair explain RULE`, `fair profile [FILTER]` |
