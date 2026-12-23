@@ -851,6 +851,78 @@ component node
     );
 }
 
+/// A machine whose event `go_*` calls the effect of that name, over an
+/// effect whose result is its own at each slot.
+const MARKS: &str = "\
+enum state = idle | busy
+enum event = go_every | go_written | go_some | go_through | go_twice | go_spread | go_need
+enum slot = left | right
+record task { state: state, ok: bool, was: bool, ready: bool, at: slot }
+machine m over task.state on event initial idle otherwise stay
+  idle on go_every → busy do every
+  idle on go_written → busy do written
+  idle on go_some → busy do some
+  idle on go_through → busy do through
+  idle on go_twice → busy do one(left), save, one(right)
+  idle on go_spread → busy do spread
+  idle on go_need → busy do need
+effect mark(s: slot) → bool
+  rule r_mark must then result ⇔ s = left
+effect put(s: slot) writes ok
+  rule r_put must then ok' = (s = left)
+fn marks(s: slot) → bool = mark(s)
+fn marks_where(s: slot, when_ready: bool) → bool = when_ready ∧ mark(s)
+effect one(s: slot) writes ok
+  rule r_one must then mark(s) ∧ ok' = mark(s).result
+effect save writes was
+  rule r_save must then was' = ok
+effect every writes ok
+  rule r_every must then (∀ s ∈ slot · mark(s)) ∧ ok' = (mark(left).result ∧ ¬ mark(right).result)
+effect written writes ok
+  rule r_written must then (∀ s ∈ { at, right } · mark(s)) ∧ ok' = mark(right).result
+effect some writes ok
+  rule r_some must then ∃ s ∈ slot · put(s)
+effect through writes ok
+  rule r_through must then marks(left) ∧ marks(right) ∧ ok' = mark(right).result
+effect spread writes ok
+  rule r_spread must then ∀ s ∈ slot · put(s)
+effect need writes ok
+  rule r_need must then (∀ s ∈ slot · marks_where(s, ready)) ∧ ok' = mark(left).result
+";
+
+#[test]
+fn each_call_a_rule_names_is_made_and_answers_for_itself() {
+    let breaks = can_take_breaks(MARKS);
+    // `spread` puts two values at once, and `need` calls where `ready` is false.
+    let said = |event: &str| breaks.iter().filter(|w| w.contains(event)).count();
+    assert_eq!(
+        (breaks.len(), said("go_spread"), said("go_need")),
+        (2, 1, 1),
+        "{breaks:#?}"
+    );
+}
+
+#[test]
+fn a_rule_over_two_calls_of_one_effect_reads_what_each_gave() {
+    let text = "enum state = idle | busy\nenum event = go\nenum slot = left | right\n\
+        record task { state: state, ok: bool, was: bool }\n\
+        machine m over task.state on event initial idle otherwise stay\n  idle on go → busy do two\n\
+        effect mark(s: slot) → bool\n  rule r_mark must then result ⇔ s = left\n\
+        effect one(s: slot) writes ok\n  rule r_one must then mark(s) ∧ ok' = mark(s).result\n\
+        effect save writes was\n  rule r_save must then was' = ok\n\
+        effect two writes ok, was do one(left), save, one(right)\n\
+        rule r_apart for m must when state = idle then was' ∧ ¬ ok'\n\
+        rule r_alike for m must when state = idle then was' = ok'\n";
+    let design = Design::load(text);
+    let keeps = kept(&design);
+    let count = |decision| {
+        let of = |(_, verdict): &&(_, Decided<'_>)| verdict.decision() == decision;
+        keeps.iter().filter(of).count()
+    };
+    let (held, broken) = (count(Decision::Holds), count(Decision::Breaks));
+    assert_eq!((held, broken, keeps.len()), (1, 1, 2), "{keeps:?}");
+}
+
 #[test]
 fn a_later_gated_call_reading_a_target_written_field_does_not_false_positive() {
     let text = "\

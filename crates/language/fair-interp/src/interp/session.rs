@@ -26,7 +26,7 @@ use fair_types::kind::TyId;
 use fair_types::provide::Provisions;
 use fair_value::{CheckerFault, EvalValue, Interim, NoValue, Value, ValueOf};
 
-use super::atom::Atom;
+use super::atom::{Atom, Run, Site};
 pub use super::forms::SkolemPlan;
 use super::handles::{ArmOf, Entity, Given, HeldRule, Unmeant, Why};
 use super::interpreted::{Interpreted, Kept, KnownAs};
@@ -233,6 +233,9 @@ pub(super) struct Opening<'m, W: Theory<'m>> {
     pub(super) next: Option<Moment>,
     /// The instance the frame's body reads.
     pub(super) instance: Place,
+    /// The run the frame's body is read in, which tells apart the calls it
+    /// names from those another run of the body names.
+    pub(super) run: Run,
     /// Whether the frame interprets what a term that reads its calls
     /// stands over, so a call a rule names here is read, and not made.
     pub(super) reading: CallReading<'m>,
@@ -250,6 +253,7 @@ impl<'m, W: Theory<'m>> Clone for Opening<'m, W> {
             now: self.now,
             next: self.next,
             instance: self.instance.clone(),
+            run: self.run.clone(),
             reading: self.reading,
             gives: self.gives,
             sorts_by: self.sorts_by,
@@ -266,6 +270,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             now: Moment::Before,
             next: None,
             instance,
+            run: Run::Step,
             reading: CallReading::Make,
             gives: None,
             sorts_by: None,
@@ -273,7 +278,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
     }
 
     /// A frame over this one that opens as `opens` says, read at `now`
-    /// and, primed, at `next`, of this one's instance.
+    /// and, primed, at `next`, of this one's instance and in its run.
     pub(super) fn over(&self, opens: Opens, (now, next): (Moment, Option<Moment>)) -> Self {
         Opening {
             opens,
@@ -281,6 +286,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             now,
             next,
             instance: self.instance.clone(),
+            run: self.run.clone(),
             reading: self.reading,
             gives: None,
             sorts_by: None,
@@ -290,6 +296,31 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
     /// A frame over this one that opens as `opens` says, read at its moments.
     pub(super) fn under(&self, opens: Opens) -> Self {
         self.over(opens, (self.now, self.next))
+    }
+
+    /// The call the node `at` names in the frame's run.
+    pub(super) fn site(&self, at: NodeRef) -> Site {
+        Site {
+            run: self.run.clone(),
+            at,
+        }
+    }
+
+    /// The frame, of a body or a rule the call `site` reads.
+    pub(super) fn of_call(self, site: Site) -> Self {
+        Opening {
+            run: Run::Of(Rc::new(site)),
+            ..self
+        }
+    }
+
+    /// The frame, of a binder's body read of the tuple at `places` of the
+    /// members the binder lists.
+    pub(super) fn of_members(self, places: Box<[usize]>) -> Self {
+        Opening {
+            run: Run::Members(Rc::new((self.run.clone(), places))),
+            ..self
+        }
     }
 }
 
@@ -674,8 +705,8 @@ pub(super) struct MadeAt<'m, W: Theory<'m>> {
     pub(super) args: Vec<Meaning<'m, W>>,
     /// The type of each argument as written.
     pub(super) types: Vec<TyId>,
-    /// What the call gives, an atom of its own.
-    pub(super) result: Atom,
+    /// Which call it is.
+    pub(super) site: Site,
 }
 
 /// A call of `made` a rule names, whose own rules are to be given where
@@ -683,7 +714,6 @@ pub(super) struct MadeAt<'m, W: Theory<'m>> {
 pub(super) struct NamedCall<'m, W: Theory<'m>> {
     pub(super) made: MadeAt<'m, W>,
     pub(super) holds: W::Truth,
-    pub(super) at: NodeRef,
     pub(super) moments: (Moment, Moment),
     /// What each type parameter of a generic effect called stands for.
     pub(super) types: Vec<(TypeParamId, TypeIs<'m, W>)>,
@@ -769,6 +799,14 @@ impl<'m, W: Theory<'m>> Layer<'m, W> {
             seen: Vec::new(),
             inside,
         }
+    }
+
+    /// Leaves out each call recorded past the first `made` calls made and
+    /// the first `named` calls named.
+    pub(super) fn forget_calls(&mut self, (made, named): (usize, usize)) {
+        self.made.truncate(made);
+        self.named.truncate(named);
+        self.tied.retain(|(_, call)| *call < made);
     }
 }
 
@@ -925,6 +963,8 @@ pub struct Interpreting<'m, W: World<'m>, Over: Standing<'m> = OverDesign> {
     pub(super) refining: Vec<RefineId>,
     /// Recursive callables currently being unfolded one step on a constructed argument.
     pub(super) unfolding_recursive: Vec<Callable>,
+    /// How many reads of whether the step makes a call the goal has read.
+    pub(super) call_reads: usize,
     /// How far the step is given to the domain.
     pub(super) given: StepGiven<'m, W>,
     /// The truths under which the part read now is reached, as evaluation
@@ -1005,6 +1045,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             uses_induction: false,
             refining: Vec::new(),
             unfolding_recursive: Vec::new(),
+            call_reads: 0,
             given: StepGiven::Before,
             reach: Vec::new(),
             pending_held: Vec::new(),
@@ -1419,7 +1460,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         bound: BoundLocals<'m, W>,
         with: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        let mut head = self.env.head().under(Opens::Callee);
+        let site = self.head().site(t.at());
+        let mut head = self.env.head().under(Opens::Callee).of_call(site);
         head.gives = gives;
         let type_params = self.model.signed().names().symbols().type_params_of(of);
         head.types = self.type_args(&type_params, t);

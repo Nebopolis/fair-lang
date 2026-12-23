@@ -3,6 +3,8 @@
 //! thing are one value. Its fields are never cut as a [`Place`]'s are,
 //! since `a.next` and `a.next.next` are two values.
 
+use std::rc::Rc;
+
 use fair_base::{Cited, CitedText};
 use fair_syntax::NodeRef;
 
@@ -12,8 +14,36 @@ use fair_names::symbols::{ConstId, FieldId, Group as _, OpId, Sym, Symbols, VarI
 use fair_sema::model::machine::Event;
 use fair_sema::model::place::{Place, Root, said_through};
 
+/// The run a body is read in. A body a step reads more than once names a
+/// call of its own in each run, though its node is one.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(super) enum Run {
+    /// The step's own, or the goal's.
+    Step,
+    /// The body or the rules of what a call calls, as that call reads them.
+    Of(Rc<Site>),
+    /// The body of a binder that lists its members, as the run around the
+    /// binder reads it of the tuple at these places of the members listed.
+    Members(Rc<(Run, Box<[usize]>)>),
+}
+
+/// One call a body names, in one run of the body: its node there. Whether
+/// the step makes it and what it gives are its own.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(super) struct Site {
+    pub(super) run: Run,
+    pub(super) at: NodeRef,
+}
+
+impl Site {
+    /// What the call gives, an atom of its own.
+    pub(super) fn result(&self) -> Atom {
+        Atom::of(AtomOf::Result(self.clone()))
+    }
+}
+
 /// What an atom's value is read of.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(super) enum AtomOf {
     /// A local of a body the goal reads that nothing in the goal binds,
     /// by its symbol.
@@ -33,12 +63,12 @@ pub(super) enum AtomOf {
     /// What an operator over the states of a run gives, by the node of
     /// its term: any value of its type at one state.
     Temporal(NodeRef),
-    /// That the step makes the call a rule of a call it makes names, by
-    /// the node of its term: the rule's world may have it made or not.
-    Made(NodeRef),
-    /// What the call the step makes at the node gives: an effect's result
-    /// or an op's answer.
-    Result(NodeRef),
+    /// That the step makes the call a rule of a call it makes names: the
+    /// rule's world may have it made or not.
+    Made(Site),
+    /// What the call the step makes gives: an effect's result or an op's
+    /// answer.
+    Result(Site),
     /// What the step that serves the op answers it.
     Answer(OpId),
     /// Which of its events a step that takes several takes.
@@ -78,7 +108,7 @@ impl Atom {
     pub(super) fn under(&self, path: &[FieldId]) -> Atom {
         let fields: Vec<FieldId> = self.fields.iter().chain(path).copied().collect();
         Atom {
-            root: self.root,
+            root: self.root.clone(),
             fields: fields.into(),
         }
     }
@@ -87,7 +117,7 @@ impl Atom {
     pub(super) fn parent(&self) -> Option<(Atom, FieldId)> {
         let (field, rest) = self.fields.split_last()?;
         let parent = Atom {
-            root: self.root,
+            root: self.root.clone(),
             fields: rest.into(),
         };
         Some((parent, *field))
@@ -126,9 +156,9 @@ impl Atom {
     /// What the same place holds at `moment`, where the atom is a place's:
     /// any other atom is itself.
     pub(super) fn at(&self, moment: Moment) -> Atom {
-        let root = match self.root {
-            AtomOf::Held(root, _) => AtomOf::Held(root, moment),
-            other => other,
+        let root = match &self.root {
+            AtomOf::Held(root, _) => AtomOf::Held(*root, moment),
+            other => other.clone(),
         };
         Atom {
             root,
