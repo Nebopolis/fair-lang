@@ -798,7 +798,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         } else {
             0
         };
-        let tier_cap = (tier < 3).then_some((self.domain.initial_budget / 16).max(1));
+        let tier_cap = (tier < 3).then_some((self.domain.initial_budget / 4).max(1));
         let step_cap = if held_reserve > 0 {
             let held_avail = self.domain.work_budget.saturating_sub(held_reserve);
             Some(tier_cap.map_or(held_avail, |cap| cap.min(held_avail)))

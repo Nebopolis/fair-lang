@@ -54,6 +54,7 @@ mod laws;
 mod linear;
 mod maps;
 mod model;
+mod narrow;
 mod profile;
 mod proof;
 #[cfg(test)]
