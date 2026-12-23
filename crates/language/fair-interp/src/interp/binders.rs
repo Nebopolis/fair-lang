@@ -486,7 +486,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// the type of a member: the values of a type that evaluation lists,
     /// the members of a known collection, the ints between known
     /// ends that are few, and the known members written out. Refused where
-    /// a range has non-int ends or listing fails.
+    /// listing fails.
     fn known_members(&mut self, members: &Members<'m, W>, w: &mut W) -> Fold<(Vec<Interim>, TyId)> {
         let domain = match members {
             Members::Items(..) => KnownDomain::SetLiteral,
@@ -494,16 +494,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 known: of.known_members().is_some(),
             },
             Members::OfType(ty) => KnownDomain::Type(*ty),
-            Members::Range(low, high) => KnownDomain::Range(low.whole(), high.whole()),
+            Members::Range(low, high) => KnownDomain::Range(low.ty, low.whole(), high.whole()),
         };
         match expand_domain(domain, self.model.signed()) {
             ExpandDomain::Open => Fold::Unfolded,
-            ExpandDomain::NonIntRange => {
-                let Members::Range(low, _) = members else {
-                    return Fold::Unfolded;
-                };
-                Fold::Refused(Why::from(NoValue::Unread(low.ty)))
-            }
             ExpandDomain::Members => match members {
                 Members::Items(items, ty, _) => {
                     let Some(values) = all_known(items) else {
@@ -557,7 +551,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             Fold::Known((known, _)) => known,
             Fold::Unfolded => {
                 return Ok(match (members, self.long_ranges) {
-                    (Members::Range(low, high), LongRanges::ByInts) => Self::known_ints(low, high),
+                    (Members::Range(low, high), LongRanges::ByInts) => self.known_ints(low, high),
                     _ => None,
                 });
             }
@@ -576,8 +570,12 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         Ok(Some(Pool::Listed(known)))
     }
 
-    /// The ints from `low` to `high`, however many, where both are known.
-    fn known_ints(low: &Meant<'m, W>, high: &Meant<'m, W>) -> Option<Pool> {
+    /// The ints from `low` to `high`, however many, where the range is of ints
+    /// and both are known.
+    fn known_ints(&self, low: &Meant<'m, W>, high: &Meant<'m, W>) -> Option<Pool> {
+        if !self.model.signed().holds_ints(low.ty) {
+            return None;
+        }
         let (Value::Num(low), Value::Num(high)) = (low.whole()?, high.whole()?) else {
             return None;
         };
@@ -672,7 +670,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                     Members::OfType(ty) => self.over_values(*ty, at, w).map(unknown),
                     Members::Range(low, high) => {
                         let sort = self.sort_of(low.ty, w)?;
-                        let count = Self::known_ints(low, high).map(|ints| ints.len());
+                        let count = self.known_ints(low, high).map(|ints| ints.len());
                         let (low, high) =
                             (self.value(low.clone(), w)?, self.value(high.clone(), w)?);
                         Ok(unknown(w.over_range((low, high), count, &sort)))

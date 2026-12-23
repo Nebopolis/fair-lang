@@ -913,6 +913,17 @@ impl SignedFiles {
         }
     }
 
+    /// Whether every value of `ty` is a whole number, so that a range of it
+    /// between two ends has a next member after each.
+    #[must_use]
+    pub fn holds_ints(&self, ty: TyId) -> bool {
+        let types = self.types();
+        matches!(
+            types.kind(types.unrefined(ty)),
+            kind::TyForm::Base(kind::kinds::BaseOf(kind::Base::Num(num))) if num.whole()
+        )
+    }
+
     /// Whether listing values of `ty` enumerates declared values of a std record.
     #[must_use]
     pub fn lists_declared_record(&self, ty: TyId) -> bool {

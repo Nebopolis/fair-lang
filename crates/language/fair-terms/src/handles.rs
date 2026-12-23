@@ -873,8 +873,9 @@ pub enum KnownDomain<'a> {
     },
     /// A type domain.
     Type(TyId),
-    /// A range domain, with its known endpoints if available.
-    Range(Option<&'a Value>, Option<&'a Value>),
+    /// A range domain: the type of its members, and its known endpoints if
+    /// available.
+    Range(TyId, Option<&'a Value>, Option<&'a Value>),
 }
 
 /// Whether a binder's domain expands member by member.
@@ -886,8 +887,6 @@ pub enum ExpandDomain {
     Values(TyId),
     /// Expands over the inclusive integer range `lo..=hi`.
     Ints(i128, i128),
-    /// Known range endpoints that are not integers.
-    NonIntRange,
     /// Does not expand member by member.
     Open,
 }
@@ -912,12 +911,12 @@ pub fn expand_domain(domain: KnownDomain<'_>, types: &SignedFiles) -> ExpandDoma
     match domain {
         KnownDomain::SetLiteral | KnownDomain::Collection { known: true } => ExpandDomain::Members,
         KnownDomain::Type(ty) if types.lists_values(ty) => ExpandDomain::Values(ty),
-        KnownDomain::Range(Some(low), Some(high)) => {
-            let (Value::Num(lo), Value::Num(hi)) = (low, high) else {
-                return ExpandDomain::NonIntRange;
-            };
-            let (Some(lo), Some(hi)) = (lo.as_int(), hi.as_int()) else {
-                return ExpandDomain::NonIntRange;
+        // A range of ratios with whole ends still holds the ratios between.
+        KnownDomain::Range(of, Some(Value::Num(low)), Some(Value::Num(high)))
+            if types.holds_ints(of) =>
+        {
+            let (Some(lo), Some(hi)) = (low.as_int(), high.as_int()) else {
+                return ExpandDomain::Open;
             };
             let few = i128::try_from(MOST_RANGE_INSTANCES).unwrap_or(0);
             if hi.saturating_sub(lo) >= few {
@@ -1627,7 +1626,8 @@ impl<'b> TermRef<'b> {
                     .term(range.high)
                     .written(names, types)
                     .and_then(|v| v.into_whole().ok());
-                KnownDomain::Range(low_val.as_ref(), high_val.as_ref())
+                let of = self.body.term(range.low).ty();
+                KnownDomain::Range(of, low_val.as_ref(), high_val.as_ref())
             }
         };
         expand_domain(domain, types).expands()

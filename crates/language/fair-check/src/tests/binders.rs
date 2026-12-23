@@ -688,3 +688,28 @@ fn diff(prior: Table, after: Table) → Edit = Edit {
         .collect();
     assert_eq!(findings, Vec::<String>::new());
 }
+
+#[test]
+fn a_binder_over_a_range_of_no_ints_never_reads_its_whole_numbers_alone() {
+    let undecided = StepsCode::Undecided.declared();
+    for (low, half, high) in [
+        ("1.0", "1.5", "3.0"),
+        ("1ms", "1.5ms", "3ms"),
+        ("0.0", "0.5", "900.0"),
+    ] {
+        // The first two hold, and each of the others needs the value between two whole numbers.
+        let text = format!(
+            "rule r_inside must then {half} ∈ {low} .. {high}\n\
+            rule r_every must then ∀ x ∈ {low} .. {high} · x ≥ {low}\n\
+            rule r_missed must then ∀ x ∈ {low} .. {high} · x ≠ {half}\n\
+            rule r_some must then ∃ x ∈ {low} .. {high} · x = {half}\n\
+            rule r_least must then (min x ∈ {low} .. {high} where x > {low} · x) > {half}\n",
+        );
+        let decided: Vec<_> = found(&text)
+            .into_iter()
+            .filter(|(code, _)| *code != ShapesCode::LiteralRule.declared())
+            .collect();
+        let expected = ["r_missed", "r_some", "r_least"].map(|rule| (undecided, rule.to_owned()));
+        assert_eq!(decided, expected, "{low} .. {high}");
+    }
+}
