@@ -11,7 +11,7 @@ use fair_deliver::Kinds;
 use fair_edit::SpanIndex;
 use fair_lang_base::{FileId, Span};
 use fair_names::marks::Words;
-use fair_names::standard::StdError;
+use fair_names::standard::{ImportedProject, StdError};
 use fair_names::symbols::SymbolKind;
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_syntax::Language;
@@ -132,7 +132,7 @@ pub struct Std {
     codes: Arc<[&'static DeclaredCode]>,
     loaded: fair_std::Std,
     declarations: Declarations,
-    extras: Arc<[(Name, Arc<str>)]>,
+    imports: Arc<[ImportedProject]>,
     unregistered: Arc<[Name]>,
     places: Arc<StdPlaces>,
 }
@@ -170,18 +170,18 @@ impl Std {
         Self::load_with(&language, declarations, &[], &[])
     }
 
-    /// Returns a copy of this std with additional pinned world-contract modules mounted under `extra.<name>`.
+    /// Returns a copy of this std with each project of `imports` mounted under `extra.<name>`.
     ///
     /// # Errors
-    /// [`Error::Std`] if an imported world contract fails to read or collides with an existing `extra.*` name.
-    pub fn with_extra(&self, extras: &[(Name, Arc<str>)]) -> Result<Std, Error> {
-        if extras.is_empty() {
+    /// [`Error::Std`] if an imported project fails to read or takes an existing `extra.*` name.
+    pub fn with_imports(&self, imports: &[ImportedProject]) -> Result<Std, Error> {
+        if imports.is_empty() {
             return Ok(self.clone());
         }
         Self::load_with(
             &self.language,
             &self.declarations,
-            extras,
+            imports,
             &self.unregistered,
         )
     }
@@ -202,7 +202,7 @@ impl Std {
         if combined.len() == self.unregistered.len() {
             return Ok(self.clone());
         }
-        Self::load_with(&self.language, &self.declarations, &self.extras, &combined)
+        Self::load_with(&self.language, &self.declarations, &self.imports, &combined)
     }
 
     /// Unregistered deliverable kind names allowed by this std instance.
@@ -224,12 +224,12 @@ impl Std {
     fn load_with(
         language: &Arc<Language>,
         declarations: &Declarations,
-        extras: &[(Name, Arc<str>)],
+        imports: &[ImportedProject],
         unregistered: &[Name],
     ) -> Result<Std, Error> {
         let deliver =
             fair_deliver::deliver_module_with_unregistered(declarations.kinds(), unregistered);
-        let std = fair_std::Std::read_with_extra(language, deliver, extras)
+        let std = fair_std::Std::read_with_imports(language, deliver, imports)
             .map_err(|why| Error(crate::error::Failed::Std(why)))?;
         let model = std.interpreted().model();
         let faults: Vec<_> = model.mark_faults(&all_words()).collect();
@@ -246,7 +246,7 @@ impl Std {
             codes: every,
             loaded: std,
             declarations: declarations.clone(),
-            extras: extras.into(),
+            imports: imports.into(),
             unregistered: unregistered.into(),
         })
     }

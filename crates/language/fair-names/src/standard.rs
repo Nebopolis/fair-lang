@@ -17,13 +17,25 @@ const CORE: &str = "core";
 pub const EXTRA: &str = "extra";
 
 /// Std's texts as std's reader lays them out: each module's text, the
-/// one module a design's files see by its bare name, and any optional
-/// `extra.*` third-party world-model modules.
+/// one module a design's files see by its bare name, any optional
+/// `extra.*` third-party world-model modules, and each imported project.
 #[derive(Clone, Debug)]
 pub struct StdFiles {
     files: BTreeMap<Name, Arc<str>>,
     extra: BTreeMap<Name, Arc<str>>,
+    imported: BTreeMap<Name, ImportedProject>,
     pub(crate) bare: Name,
+}
+
+/// Another project's `.fair` files, mounted as they stand under `extra.NAME`:
+/// each folder keeps its path, its files name each other's folders from the
+/// project's own top, and only its `pub` nodes are seen from outside a folder.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ImportedProject {
+    /// The name it is mounted under.
+    pub name: Name,
+    /// Each file's folder from the project's top, and its text.
+    pub files: Vec<(FolderPath, Arc<str>)>,
 }
 
 impl StdFiles {
@@ -52,6 +64,7 @@ impl StdFiles {
         StdFiles {
             files,
             extra: BTreeMap::new(),
+            imported: BTreeMap::new(),
             bare,
         }
     }
@@ -82,6 +95,38 @@ impl StdFiles {
         }
         self.extra.insert(name, text.into());
         Ok(self)
+    }
+
+    /// Mounts `project` under `extra.NAME`.
+    ///
+    /// # Errors
+    /// [`StdError::DuplicateModule`] where extra already holds a module or a project of its name.
+    pub fn import(&mut self, project: ImportedProject) -> Result<&mut Self, StdError> {
+        if self.extra.contains_key(&project.name) || self.imported.contains_key(&project.name) {
+            return Err(StdError::DuplicateModule(project.name));
+        }
+        self.imported.insert(project.name.clone(), project);
+        Ok(self)
+    }
+
+    /// Each file of each imported project, by its folder from std's top and its text.
+    pub fn imported_texts(&self) -> impl Iterator<Item = (FolderPath, &str)> {
+        self.imported.values().flat_map(|project| {
+            project.files.iter().map(|(folder, text)| {
+                let steps = [fair_base::fixed!(Name, EXTRA), project.name.clone()];
+                let steps = steps.into_iter().chain(folder.names().iter().cloned());
+                (FolderPath::of(steps), &**text)
+            })
+        })
+    }
+
+    /// The top folder, from std's, of the imported project that holds `folder`.
+    pub(crate) fn project_of(&self, folder: &FolderPath) -> Option<FolderPath> {
+        let [extra, name, ..] = folder.names() else {
+            return None;
+        };
+        (extra.as_str() == EXTRA && self.imported.contains_key(name))
+            .then(|| FolderPath::of([extra.clone(), name.clone()]))
     }
 
     /// Each extra module, by its name and its text, in name order.
@@ -183,7 +228,7 @@ fair_base::error!(StdError: fair_base::Cited {
         ]),
     ],
     StdError::Faults(faults) => [
-        "std has errors",
+        "std or an imported project has errors",
         each(faults, "", |(module, diag)| [
             "\nstd.", text(module.shown()), ": ", text(diag.code()), ": ",
             then(diag.what()),

@@ -108,7 +108,10 @@ impl NameTables {
         let realm = Realm::Std;
         let (tables, root) = Tables::rooted(files, base, realm);
         let modules = StdModules::find(&tables.symbols, root, &layout.bare)?;
-        let (mut names, mut work) = NameTables::walk(files, tables, (root, realm), modules);
+        let (mut names, mut work) =
+            NameTables::walk(files, tables, (root, realm), modules, |folder| {
+                layout.project_of(folder)
+            });
         names.marks = Arc::new(std::mem::take(&mut work.marks));
         names.shadows(&modules)?;
         let known = Arc::new(Known {
@@ -132,7 +135,7 @@ impl NameTables {
         let realm = Realm::Design;
         let (tables, root) = Tables::rooted(files, base, realm);
         let modules = std.modules;
-        let (mut names, work) = NameTables::walk(files, tables, (root, realm), modules);
+        let (mut names, work) = NameTables::walk(files, tables, (root, realm), modules, |_| None);
         names.marks = Arc::clone(&std.names.marks);
         let known = Arc::clone(&std.known);
         let left = names.settle(files, work, &known);
@@ -172,12 +175,15 @@ impl NameTables {
     /// Makes the scopes around every file and walks each file once. What
     /// `std.language` declares is the outermost scope, then what `std.core`
     /// declares, then a design's files see the added module by its bare
-    /// name, so a folder of a design is nearer than any.
+    /// name, so a folder of a design is nearer than any. `project_of` gives
+    /// the top folder of the imported project a folder lies in, whose files
+    /// see that top folder as a design's files see the design's.
     fn walk(
         files: &Files,
         tables: Tables,
         (root, realm): (ModuleId, Realm),
         modules: StdModules,
+        project_of: impl Fn(&FolderPath) -> Option<FolderPath>,
     ) -> (NameTables, Work<'_>) {
         let StdModules {
             std,
@@ -195,10 +201,10 @@ impl NameTables {
         } = tables;
         let own = scopes.alloc(None, Names::of(language.symbol()));
         let prelude = scopes.alloc(Some(own), Names::of(core.symbol()));
+        let bare_name = symbols.get(bare.symbol()).name().clone();
+        let bound = BTreeMap::from([(bare_name, Import::Module(bare))]);
+        let seen = scopes.alloc(Some(prelude), Names::bound(bound));
         let around = if realm == Realm::Design {
-            let name = symbols.get(bare.symbol()).name().clone();
-            let bound = BTreeMap::from([(name, Import::Module(bare))]);
-            let seen = scopes.alloc(Some(prelude), Names::bound(bound));
             scopes.alloc(Some(seen), Names::of(root.symbol()))
         } else {
             prelude
@@ -214,10 +220,24 @@ impl NameTables {
             );
         }
         let outside = (realm == Realm::Design).then_some(around);
-        let uses = scopes.alloc(outside, Names::bound(root_uses));
+        let uses = scopes.alloc(outside, Names::bound(root_uses.clone()));
         let mut work = Work::new();
+        let mut projects: BTreeMap<FolderPath, (ScopeId, ScopeId)> = BTreeMap::new();
         for (file, source) in files.parsed().sources() {
             let owner = module(&mut symbols, root, source.folder(), realm);
+            let (realm, around) = match project_of(source.folder()) {
+                None => (realm, around),
+                Some(top) => {
+                    let (around, uses) = *projects.entry(top).or_insert_with_key(|top| {
+                        let top = module(&mut symbols, root, top, realm);
+                        let around = scopes.alloc(Some(seen), Names::of(top.symbol()));
+                        let names = Names::bound(root_uses.clone());
+                        (around, scopes.alloc(Some(around), names))
+                    });
+                    work.uses_in.insert(file, uses);
+                    (Realm::Import, around)
+                }
+            };
             let imports = scopes.unlinked(around, FileImports::default());
             let scope = scopes.alloc(Some(imports.scope()), Names::of(owner.symbol()));
             work.imports.insert(file, imports);
@@ -227,7 +247,7 @@ impl NameTables {
                 file,
                 realm,
                 vis: Vis::Private,
-                modules: (realm == Realm::Design).then_some(modules),
+                modules: (realm != Realm::Std).then_some(modules),
                 symbols: &mut symbols,
                 scopes: &mut scopes,
                 occurrences: &mut occurrences,
@@ -256,7 +276,7 @@ impl NameTables {
     /// and gives what it leaves for the stages after it.
     fn settle<'p>(&mut self, files: &Files, mut work: Work<'p>, items: &Known) -> Left<'p> {
         let imports = std::mem::take(&mut work.imports);
-        self.imports(files, &work.uses, imports);
+        self.imports(files, (&work.uses, &work.uses_in), imports);
         for paths in std::mem::take(&mut work.types) {
             for path in paths.each() {
                 self.type_path(files, path, true, items, &mut Vec::new());
@@ -491,7 +511,7 @@ impl NameTables {
     fn imports(
         &mut self,
         files: &Files,
-        uses: &[Node<'_, UseDecl>],
+        (uses, uses_in): (&[Node<'_, UseDecl>], &BTreeMap<FileId, ScopeId>),
         imports: BTreeMap<FileId, Unlinked<FileImports>>,
     ) {
         let mut edges: BTreeMap<ModuleId, BTreeMap<ModuleId, Span>> = BTreeMap::new();
@@ -509,7 +529,7 @@ impl NameTables {
                 file,
                 slot: path.head().0,
             });
-            let scope = self.uses;
+            let scope = uses_in.get(&file).copied().unwrap_or(self.uses);
             let (wants, how) = (Only::<ModuleId>::default(), PathLookup::Plain);
             let refer = Refer {
                 file,
@@ -535,7 +555,7 @@ impl NameTables {
                     for (slot, _) in given {
                         let is = match &why {
                             Some(why) => Occurrence::Settled(Named::Missed(why.clone())),
-                            None => Occurrence::Later(self.uses),
+                            None => Occurrence::Later(scope),
                         };
                         self.put(files, file, slot, is);
                     }
@@ -579,7 +599,7 @@ impl NameTables {
                     other @ (Resolution::Missed(_) | Resolution::Later) => other,
                 };
                 let missed = |miss| self.missed(files, file, slot, &written, miss);
-                let is = found.missed_as(missed).occurrence(self.uses);
+                let is = found.missed_as(missed).occurrence(scope);
                 self.put(files, file, slot, is);
             }
         }

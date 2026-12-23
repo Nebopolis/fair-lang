@@ -874,25 +874,25 @@ impl Design {
     /// The findings of `checked` on the node `key` and what it reads, with
     /// those nodes.
     fn node_scope(&self, checked: &super::Checked, key: NodeKey) -> Scoped {
-        let (mut nodes, mut findings) = (Vec::new(), Vec::new());
         let reached = self.uses().reached(self.under(key));
-        nodes.extend(reached.iter().map(|at| self.node_at(*at)));
-        let parts: Vec<&Part> = (reached.iter())
+        Scoped {
+            nodes: reached.iter().map(|at| self.node_at(*at)).collect(),
+            findings: self.on_nodes(checked.findings(), &reached),
+        }
+    }
+
+    /// Each of `findings` on a line of one of the nodes `keys`.
+    pub(crate) fn on_nodes(&self, findings: &[Finding], keys: &BTreeSet<NodeKey>) -> Vec<Finding> {
+        let parts: Vec<&Part> = (keys.iter())
             .filter_map(|at| self.part(&PartKey::Section(*at)))
             .collect();
-        for finding in checked.findings() {
+        let on = |finding: &&Finding| {
             // A finding at std's item is in no region of the design.
-            let Some(at) = finding.at().as_design() else {
-                continue;
-            };
-            let (Some(path), Some(line)) = (at.file.as_fair(), at.line) else {
-                continue;
-            };
-            if parts.iter().any(|part| part.covers_line(path, line)) {
-                findings.push(finding.clone());
-            }
-        }
-        Scoped { nodes, findings }
+            let at = finding.at().as_design();
+            at.and_then(|at| Some((at.file.as_fair()?, at.line?)))
+                .is_some_and(|(path, line)| parts.iter().any(|part| part.covers_line(path, line)))
+        };
+        findings.iter().filter(on).cloned().collect()
     }
 
     fn show(&self, key: NodeKey) -> ReadAnswer {

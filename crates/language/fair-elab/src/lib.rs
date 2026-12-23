@@ -54,16 +54,13 @@ pub fn std<R: Role>(
     claims: Claims<R>,
 ) -> Result<StdModel<R>, StdError> {
     let extra_root = fair_base::fixed!(Name, fair_names::standard::EXTRA);
-    let std_sources =
-        (files.texts()).map(|(name, text)| (name.clone(), FolderPath::of([name.clone()]), text));
-    let extra_sources = (files.extra_texts()).map(|(name, text)| {
-        (
-            name.clone(),
-            FolderPath::of([extra_root.clone(), name.clone()]),
-            text,
-        )
-    });
-    let sources = std_sources.chain(extra_sources);
+    let std_sources = (files.texts()).map(|(name, text)| (FolderPath::of([name.clone()]), text));
+    let extra_sources = (files.extra_texts())
+        .map(|(name, text)| (FolderPath::of([extra_root.clone(), name.clone()]), text));
+    let sources = (std_sources.chain(extra_sources))
+        .chain(files.imported_texts())
+        .enumerate()
+        .map(|(at, (folder, text))| (at, folder, text));
     let root = fair_base::fixed!(Name, STD);
     let parsed = Parsed::read(language, root, &mut FileIds::std(), sources);
     let files_layer = Files::std(parsed);
