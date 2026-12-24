@@ -1045,3 +1045,38 @@ rule t_all must then ∀ x, y ∈ hue · x ≠ other(y) ⇒ one(x) = one(y)
 fn read(x: hue, y: hue) → bool = other(other(x)) = one(y)
   rule t_read must then result
   rule f_read must then ¬ result
+
+=== w1_a_contract_no_value_meets
+fn code(n: int) → int ∈ int where self > n ∧ self < n
+fn read(n: int) → int = code(n)
+  rule f_read must then result = 7
+
+=== w2_rules_of_a_function_no_value_meets
+fn code(n: int) → int ∈ int
+  rule r_low must by assumption then result < n
+  rule r_high must by assumption then result > n
+fn read(n: int) → int = code(n)
+  rule f_read must then result = 7
+
+=== w3_a_type_no_value_is_of
+type empty = int where self > 3 ∧ self < 3
+record row { n: empty, m: int }
+fn read(r: row) → int = r.m
+  rule f_read must then result = 7
+
+=== w4_assumptions_that_cannot_both_hold
+fn code(n: int) → int ∈ int
+rule r_up must by assumption then ∀ n ∈ int · code(n) > n
+rule r_down must by assumption then ∀ n ∈ int · code(n) < n
+fn read(n: int) → int = code(n)
+  rule f_read must then result = 7
+
+=== w5_an_input_whose_type_a_contract_rules_out
+fn code(n: int) → int ∈ int where self > 0 ∧ self < n
+fn read(n: (int where self < 2)) → int = code(n)
+  rule f_read must then result = 7
+
+=== w6_a_case_no_value_reaches
+fn read(n: int, k: int) → int = match n > k ∧ n < k | true → 1 | false → 0
+  rule t_read must then result = 0
+  rule f_read must then result = 1

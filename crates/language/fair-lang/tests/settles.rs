@@ -219,6 +219,11 @@ fn rules_of_every_value_and_facts_that_clash_settle() {
 }
 
 #[test]
+fn rules_that_rest_on_what_no_value_meets_settle() {
+    settle_as_the_table_says(&["w"]);
+}
+
+#[test]
 fn each_row_names_a_rule() {
     let every: Vec<String> = (FORMS.split("=== ").skip(1))
         .filter_map(|form| form.split_once('\n'))

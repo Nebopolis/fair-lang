@@ -1366,7 +1366,9 @@ impl<'a> Prover<'a> {
         }
         // What is stated may follow from the rest in more work than that.
         let is_short = first.is_stated() && left <= share / LEFT_TO_STATE;
-        if !first.is_open() && !is_short {
+        // Any other prover would say it holds, for the same reason.
+        let is_unmet = matches!(first, Verdict::Undecided(Blocker::Unmet(_)));
+        if (!first.is_open() && !is_short) || is_unmet {
             return Ok(first);
         }
         if let Some(used) = shown_by.shows(goal, self.limits.shown_steps()) {
@@ -1391,7 +1393,8 @@ impl<'a> Prover<'a> {
         verdict: Verdict<'a>,
         unsized_for: Option<Silence>,
     ) -> Verdict<'a> {
-        if matches!(verdict, Verdict::Concluded(_)) {
+        let is_unmet = matches!(verdict, Verdict::Undecided(Blocker::Unmet(_)));
+        if matches!(verdict, Verdict::Concluded(_)) || is_unmet {
             return verdict;
         }
         let small = unsized_for.map_or_else(

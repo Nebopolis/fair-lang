@@ -63,3 +63,8 @@ v15_a_witness_that_is_read_inside.t_grows	size
 v16_an_op_under_a_binder.f_all	open	What an op gives under a binder is not read back from the solver's values.
 v18_a_fact_at_a_value_no_term_names.t_read	size
 v8_a_fact_that_reads_inside_a_new_value.t_any	size
+w1_a_contract_no_value_meets.f_read	given	states what no value meets	self > n ∧ self < n	self > n
+w2_rules_of_a_function_no_value_meets.f_read	given	state together what no value meets	then result > n	then result ≠ n
+w3_a_type_no_value_is_of.f_read	given	states what no value meets	self > 3 ∧ self < 3	self > 3
+w4_assumptions_that_cannot_both_hold.f_read	given	state together what no value meets	code(n) < n	code(n) ≠ n
+w5_an_input_whose_type_a_contract_rules_out.f_read	given	state together what no value meets	int where self < 2	int where self > 2

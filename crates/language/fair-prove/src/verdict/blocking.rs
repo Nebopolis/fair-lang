@@ -155,6 +155,9 @@ pub(crate) enum Blocker<'m> {
     /// The small values of what it reads do not answer it, for the first
     /// reason, and it is not decided else, for the second.
     Unsized(CitedText<Cited>, CitedText<Cited>),
+    /// No value meets all that these contracts, rules and types state, so it
+    /// would hold whatever it says.
+    Unmet(Vec<CitedText<Cited>>),
     /// It holds at each value of what it reads up to the first size, and the
     /// values up to the second, which it is stated to be checked to, are
     /// more than the check computes it at.
@@ -195,6 +198,7 @@ impl<'m> Blocker<'m> {
             Blocker::Clashing => BlockerKind::Clashing,
             Blocker::UpTo { .. } | Blocker::Fitting(..) | Blocker::Short(..) => BlockerKind::UpTo,
             Blocker::Unsized(..) => BlockerKind::Unsized,
+            Blocker::Unmet(_) => BlockerKind::Unmet,
         }
     }
 
@@ -227,6 +231,7 @@ impl<'m> Blocker<'m> {
             | Blocker::UpTo { .. }
             | Blocker::Fitting(..)
             | Blocker::Unsized(..)
+            | Blocker::Unmet(_)
             | Blocker::Short(..) => None,
         }
     }
@@ -280,6 +285,7 @@ impl<'m> Blocker<'m> {
                     "results that meet all of it are found at every value up to size {size}, and are not shown past it: state `via upto {{ size = {size} }}` to check it that far alone; "
                 ))
                 .then(why),
+            Blocker::Unmet(by) => unmet(by),
             Blocker::Unsized(values, why) => values.clone().text("; ").then(why),
             Blocker::Short(reached, asked) => CitedText::new().text(&format!(
                 "it holds at every value up to size {reached}, and the values up to size {asked}, which `via upto` asks, are too many to check: state a smaller size, or raise --work-limit"
@@ -324,4 +330,23 @@ impl<'m> Blocker<'m> {
             }
         }
     }
+}
+
+/// Why a goal that rests on what `by` state, which no value meets, is not
+/// decided.
+fn unmet(by: &[CitedText<Cited>]) -> CitedText<Cited> {
+    let mut said = CitedText::new().text("it would hold whatever it says: ");
+    for (nth, one) in by.iter().enumerate() {
+        let join = match nth {
+            0 => "",
+            _ if nth + 1 == by.len() => " and ",
+            _ => ", ",
+        };
+        said = said.text(join).then(one);
+    }
+    said.text(if by.len() == 1 {
+        " states what no value meets"
+    } else {
+        " state together what no value meets"
+    })
 }

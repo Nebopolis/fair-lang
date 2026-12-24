@@ -3,7 +3,7 @@
 //! answer to what a goal decides: each question gives the interpreter's laws first,
 //! and each model is read back over the interpreter's session.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use fair_base::{Cited, CitedText};
 use fair_interp::interp::handles::{DeferredAction, Entity, Given, ReadOpen};
@@ -70,7 +70,8 @@ impl RefuteState<'_, '_> {
 }
 
 enum RefuteStep<'m, 's> {
-    Proved(Vec<Source<'m>>),
+    /// Proved from these givens, with where each comes from.
+    Proved(Vec<(Source<'m>, Sx<'s, BoolS>)>),
     Model(Model<'s>),
 }
 
@@ -126,6 +127,23 @@ impl<'m> Source<'m> {
     pub(crate) fn assumed_rule(&self) -> Option<Declared<'m, kind::Rule>> {
         match self {
             Source::Given(given) => given.assumed_rule(),
+            Source::Distinct
+            | Source::Built
+            | Source::NestedBuilt
+            | Source::ImageFilter
+            | Source::ImageInto => None,
+        }
+    }
+
+    /// Whether it is so of one step or one case alone.
+    fn is_of_a_step(&self) -> bool {
+        matches!(self, Source::Given(given) if given.is_of_a_step())
+    }
+
+    /// What the design states by it, as a message names it.
+    fn states(&self) -> Option<CitedText<Cited>> {
+        match self {
+            Source::Given(given) => given.states(),
             Source::Distinct
             | Source::Built
             | Source::NestedBuilt
@@ -914,11 +932,11 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                 check_question(&mut self.domain, q, step_cap, state.active_all_givens.len())?;
             let model = match answer {
                 Answer::Proved(used) => {
-                    let used: Vec<Source<'m>> = used
-                        .iter()
-                        .filter_map(|at| state.used_of.get(*at).and_then(Option::as_ref))
-                        .cloned()
-                        .collect();
+                    let used = used.iter().filter_map(|at| {
+                        let of = state.used_of.get(*at)?.clone()?;
+                        Some((of, *state.active_all_givens.get(*at)?))
+                    });
+                    let used = used.collect();
                     return Ok(RefuteStep::Proved(used));
                 }
                 Answer::Refuted(model) => model,
@@ -959,6 +977,59 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             let model = self.verify_refuted_doubts(q, &state.active_all_givens, asked, model)?;
             return Ok(RefuteStep::Model(model));
         }
+    }
+
+    /// What the design states, of all a proof of `asked` `used`, that no value
+    /// meets: it shows the opposite of `asked` too. None where the solver does
+    /// not find so in a small part of the work.
+    fn unmet(
+        &mut self,
+        used: &[(Source<'m>, Sx<'s, BoolS>)],
+        asked: Sx<'s, BoolS>,
+    ) -> Result<Option<Vec<CitedText<Cited>>>, NoTerm<'m>> {
+        /// The most work it takes.
+        const WORK: u64 = 100_000;
+        let kept: Vec<_> = used.iter().filter(|(of, _)| !of.is_of_a_step()).collect();
+        if !kept.iter().any(|(of, _)| of.states().is_some()) {
+            return Ok(None);
+        }
+        let given: Vec<_> = kept.iter().map(|(_, holds)| *holds).collect();
+        let mut goals = vec![self.domain.engine.not(asked)];
+        // The proof may rest on what is so of the step alone.
+        goals.extend((kept.len() < used.len()).then_some(asked));
+        let whole = self.domain.work_budget;
+        self.domain.work_budget = whole.min(WORK);
+        let mut by: BTreeSet<usize> = BTreeSet::new();
+        let mut shown = Ok(true);
+        for goal in goals {
+            shown =
+                prove_budgeted(&mut self.domain, &self.asks, &given, goal, "unmet").map(|answer| {
+                    match answer {
+                        Answer::Proved(used) => {
+                            by.extend(used);
+                            true
+                        }
+                        Answer::Refuted(_) | Answer::Unanswered(_) => false,
+                    }
+                });
+            if !matches!(shown, Ok(true)) {
+                break;
+            }
+        }
+        self.domain.work_budget = whole;
+        if !shown? {
+            return Ok(None);
+        }
+        if kept.len() == used.len() {
+            by.extend(0..kept.len());
+        }
+        let mut unmet = Vec::new();
+        for said in by.iter().filter_map(|at| kept.get(*at)?.0.states()) {
+            if !unmet.contains(&said) {
+                unmet.push(said);
+            }
+        }
+        Ok(Some(unmet))
     }
 
     /// What the solver says of `asked` over the givens, searching past each
@@ -1002,7 +1073,15 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         let mut rounds = Rounds::default();
         while rounds.ask() {
             let model = match self.next_refute_model(s, asked, closed_asked, &mut state)? {
-                RefuteStep::Proved(used) => return search.proved(&used),
+                RefuteStep::Proved(used) => {
+                    if refuting == Refuting::Rule
+                        && let Some(unmet) = self.unmet(&used, asked)?
+                    {
+                        return Err(Blocker::Unmet(unmet).into());
+                    }
+                    let used: Vec<_> = used.into_iter().map(|(of, _)| of).collect();
+                    return search.proved(&used);
+                }
                 RefuteStep::Model(model) => model,
             };
             let (confirmed, unstated) = self.domain.read_model(s, &model, &mut confirm);
