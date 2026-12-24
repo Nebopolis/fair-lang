@@ -1,0 +1,65 @@
+# How each rule of forms.txt that does not settle as written settles, read by settles.rs. A rule named t_ is true and one named f_ is false.
+# size: the finding asks for `via upto` with a size, and given it the rule is checked to that size.
+# given: the finding of the design says these words, and with the text put in place of the other, or at the end where that is empty, the rule settles.
+# open: neither, for this reason.
+b3_product_of_two_unknowns.t_expands	size
+b3_product_of_two_unknowns.t_least	size
+b5_rounding.t_pages	size
+b6_powers_and_remainders.t_odd	size
+b7_shares_of_a_total.t_share	size
+c2_text_joined_reads_one_way.t_one_way	size
+c3_text_within.t_passes_on	size
+c4_text_split_undoes_join.t_undoes	size
+c5_text_cleaned_twice.t_twice	size
+c6_lines_undo_join.t_back	size
+c7_number_text.t_back	size
+c8_text_counted.t_adds	size
+d2_list_neighbours.t_ends	size
+d3_list_no_repeats.t_added	size
+e2_recursion_needs_a_helper.t_twice	size
+e3_recursion_with_a_running_total.t_moves_out	size
+e4_recursion_over_a_tree.t_twice	size
+f10_builder.t_less	size
+f13_one_total_over_groups.t_part	size
+f2_set_sizes.t_both	size
+f3_three_set_sizes.t_all	size
+f5_count_of_two_kinds.t_parts	size
+f6_sum.t_put	size
+f9_middle_value.t_mid	size
+h2_every_has_a_partner_in_a_circle.t_ends	size
+h3_reach.t_passes_on	size
+h4_no_loop_kept.t_kept	size
+i1_contract_only_can_hold.t_rises	size
+i3_round_trip_of_two_functions.t_back	size
+i6_op_that_changes_its_value.t_grew	open	The provision's rule of the op is not read.
+i7_op_that_changes_its_value_through_the_interface.f_more	open	The op's rule is not read where it makes the rule false.
+j2_true_only_along_a_run.t_seen	open	No run reaches the state the step breaks it from.
+k2_what_was_true_of_a_value.f_was	open	`once` of a value is not read.
+k2_what_was_true_of_a_value.t_was	open	`once` of a value is not read.
+k3_happens_in_the_end.t_ends	open	`◇` with no deadline is not read.
+k4_always_and_until.t_stays	open	`□` and `until` are not read.
+k4_always_and_until.t_until	open	`□` and `until` are not read.
+k6_since.t_since	open	`since` and `last` have no value.
+k6_since_and_last.t_last	open	`since` and `last` have no value.
+l3_total_of_many.t_cap	open	A total over instances is not read across a step.
+l4_two_machines_agree.t_agree	open	The step of one machine that sends is not joined with the other's.
+l5_messages_in_order.t_behind	open	The step of one machine that sends is not joined with the other's.
+m2_calendar.t_order	given	std.clock.local_day		rule days_in_order must by assumption then ∀ x, y ∈ time · x ≤ y ⇒ clock.local_day(x) ≤ clock.local_day(y)
+n1_undo.t_clean	open	`unwind` is not read.
+o2_function_std_does_not_compute.t_joins	given	std.git.ancestor		rule one_way must by assumption then ∀ x, y ∈ git.object_id · git.ancestor(x, y) ∧ git.ancestor(y, x) ⇒ x = y
+p3_a_silent_function.f_busy	given	state what it gives	fn load(n: int) → int	fn load(n: int) → int ∈ int
+s2_whole_history_of_edits.t_any_order	size
+t1_text_through_helpers.t_one_way	size
+t2_list_through_helpers.t_added	size
+u6_what_another_promises_at_every_call.t_add	given	state it of that function	fn most → int ∈ int	fn most → int ∈ int where 0 ≤ self
+u7_facts_that_can_hold.t_back	size
+u7_facts_that_can_hold.t_next	size
+u9_every_value_of_an_endless_type.t_two	size
+v10_a_type_that_waits_on_a_hole.f_told	open	A product of two results is not read, and the hole gives the type no end.
+v12_a_fact_a_body_s_own_rule_states.t_read	given	state it of that function	fn told(n: int) → int ∈ int	fn told(n: int) → int ∈ int where 5 ≤ self
+v13_a_fact_beside_one_that_cannot_hold.t_told	size
+v15_a_witness_that_is_read_inside.f_root	given	give the variable a range	∃ k ∈ int · k × k = n	∃ k ∈ 0 .. n · k × k = n
+v15_a_witness_that_is_read_inside.t_grows	size
+v16_an_op_under_a_binder.f_all	open	What an op gives under a binder is not read back from the solver's values.
+v18_a_fact_at_a_value_no_term_names.t_read	size
+v8_a_fact_that_reads_inside_a_new_value.t_any	size

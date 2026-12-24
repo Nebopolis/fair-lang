@@ -563,14 +563,26 @@ impl Modelled {
         &self,
         terms: impl IntoIterator<Item = fair_terms::TermRef<'t>>,
     ) -> Vec<Declared<'_, Any>> {
+        (self.given_reads(terms, false).into_iter())
+            .map(|sym| Declared::of(self, sym))
+            .collect()
+    }
+
+    /// Each function, definition and op whose value `terms` read that no body
+    /// gives, as [`Self::open_reads`] says: the design's, and std's too where
+    /// `with_std`.
+    pub fn given_reads<'t>(
+        &self,
+        terms: impl IntoIterator<Item = fair_terms::TermRef<'t>>,
+        with_std: bool,
+    ) -> BTreeSet<Sym> {
         let calls = (terms.into_iter())
             .flat_map(fair_terms::TermRef::calls)
             .map(|call| call.callee);
         let symbols = self.signed().names().symbols();
-        (self.open_called(calls.collect()).into_iter())
-            .filter(|sym| symbols.is_design(*sym))
-            .map(|sym| Declared::of(self, sym))
-            .collect()
+        let mut open = self.open_called(calls.collect());
+        open.retain(|sym| with_std || symbols.is_design(*sym));
+        open
     }
 
     /// Each function, definition and op no body gives that a rule outside it
@@ -585,18 +597,17 @@ impl Modelled {
             if by_body.is_some_and(|of| self.bodies().gives_by_body(of)) {
                 continue;
             }
-            let open = rule.reads_open().into_iter().map(|of| of.sym());
+            let open = rule.says_of().into_iter();
             stated.extend(open.filter(|of| Some(*of) != under));
         }
         stated
     }
 
-    /// Whether a call of `of` reads a function, definition or op of the
-    /// design that no body gives, as [`Self::open_reads`] reads one.
+    /// Whether a call of `of` reads one of `open`, which no body gives, as
+    /// [`Self::open_reads`] reads one.
     #[must_use]
-    pub fn reads_open(&self, of: Callable) -> bool {
-        let symbols = self.signed().names().symbols();
-        (self.open_called(vec![Callee::from(of)]).iter()).any(|sym| symbols.is_design(*sym))
+    pub fn reads_one(&self, of: Callable, open: &BTreeSet<Sym>) -> bool {
+        (self.open_called(vec![Callee::from(of)]).iter()).any(|sym| open.contains(sym))
     }
 
     /// Each function, definition and op whose value the calls `calls` read

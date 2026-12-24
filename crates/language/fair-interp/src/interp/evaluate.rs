@@ -97,6 +97,16 @@ impl<'m, V: Vocabulary<'m>, Over: Standing<'m>> Interpreting<'m, Evaluator<'m, V
         Self::truth_of(Meant::answer_truth(truth, ty, w))
     }
 
+    /// The truth read of a term, or the reason it has none.
+    pub(super) fn said_truth(
+        &mut self,
+        truth: Truthful<'m, Evaluator<'m, V>>,
+        w: &mut Evaluator<'m, V>,
+    ) -> Result<bool, NoValue> {
+        let truth = self.truth_or_failed(truth, w);
+        self.truth_read(truth, w)
+    }
+
     /// The truth `truth` of the type `ty`, as a meaning.
     fn truthful(
         truth: Truthful<'m, Evaluator<'m, V>>,

@@ -2047,7 +2047,8 @@ impl<'b> TermRef<'b> {
 
     /// The term it reads the same value as, where it reads one at another
     /// type.
-    fn same_value(mut self) -> TermRef<'b> {
+    #[must_use]
+    pub fn same_value(mut self) -> TermRef<'b> {
         loop {
             self = match self.raw_kind() {
                 Form::Narrowed(of) => self.body.term(*of),

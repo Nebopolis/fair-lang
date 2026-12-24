@@ -11,6 +11,8 @@ mod atoms;
 mod binders;
 mod calls;
 pub mod case;
+mod compared;
+pub(crate) mod ends;
 pub(crate) mod evaluate;
 mod fold;
 mod forms;

@@ -1124,10 +1124,10 @@ impl ImpactGraph {
             }
         }
         for rule in model.declared_by_design::<kind::Rule>() {
-            if rule.stated_law().is_some() {
+            if rule.given_law().is_some() {
                 let r_sym = rule.sym();
-                for open in rule.reads_open() {
-                    self.add_edge(r_sym, open.sym());
+                for open in rule.says_of() {
+                    self.add_edge(r_sym, open);
                 }
             }
         }

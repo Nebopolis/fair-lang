@@ -23,11 +23,12 @@ use fair_types::kind::TyId;
 use fair_value::{EvalValue, Evaluated, NoValue, Partial, Value};
 
 use super::atom::{Atom, AtomOf};
+use super::case::{Allowed, Gave};
 use super::handles::{CallAt, CallCheck, Entity, HeldRule};
 use super::machine::PairTaken;
 use super::session::{
     Across, GaveRead, Interpreting, LocalBound, MadeAt, Meant, OverDesign, OverMachine, Repr,
-    SkolemPlan, Standing,
+    SkolemPlan, Standing, Trusted,
 };
 use super::theory::{Theory, World};
 use super::trial::{Trial, input_atom};
@@ -77,6 +78,9 @@ pub struct ReadBack<'r, 'm, W: World<'m>, Over: Standing<'m>> {
     /// Each call read by its contract that a read evaluated at arguments
     /// the session stated no application at.
     unstated: Vec<Unstated<'m>>,
+    /// Each call no body gives that a read evaluated, with what the model
+    /// gives it.
+    gave: Vec<Gave>,
 }
 
 /// The second session a readback asks, over the evaluator domain.
@@ -100,6 +104,7 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
             touched: Vec::new(),
             witnesses: Vec::new(),
             unstated: Vec::new(),
+            gave: Vec::new(),
         }
     }
 
@@ -107,6 +112,37 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
     /// arguments the session stated no application at, taken.
     pub fn unstated(&mut self) -> Vec<Unstated<'m>> {
         std::mem::take(&mut self.unstated)
+    }
+
+    /// Whether what the design states of the calls no body gives that the reads
+    /// so far evaluated rules out what the model gives them.
+    #[must_use]
+    pub fn calls_ruled_out(&self) -> bool {
+        let but = match self.session.trusted {
+            None | Some(Trusted::Std | Trusted::Shown) => return false,
+            Some(Trusted::Besides(rule)) => Some(rule),
+            Some(Trusted::All | Trusted::Promises) => None,
+        };
+        let within = self.session.within;
+        let reads_state = |of: &ReadBy| {
+            (of.callable()).is_none_or(|callable| within.laws().reads_state(callable))
+        };
+        let gave = self.gave.iter().filter(|(of, ..)| !reads_state(of));
+        let gave: Vec<Gave> = gave.cloned().collect();
+        super::case::allowed(within, &gave, but) == Allowed::Cannot
+    }
+
+    /// Each call no body gives that the reads so far evaluated, as a message
+    /// names it, with what the model gives it.
+    #[must_use]
+    pub fn named_calls(&self) -> Vec<(CitedText<Cited>, ModelValue<'m>)> {
+        let model = self.session.model;
+        (self.gave.iter())
+            .map(|(of, args, value)| {
+                let named = super::case::call_shown(*of, args, model.signed());
+                (named, ModelValue::new(model, value.clone()))
+            })
+            .collect()
     }
 
     /// Merges touched atoms and quantifier witnesses recorded by a confirmation run.
@@ -137,6 +173,7 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
             session,
             model,
             unstated,
+            gave: &mut self.gave,
             unmade: Unmade::Unread,
             assumed: Vec::new(),
         })
@@ -747,6 +784,8 @@ pub(super) struct ModelVocab<'r, 'm, W: World<'m>, Over: Standing<'m>> {
     /// Each call read by its contract that evaluation read and the session
     /// stated at no arguments of these values.
     unstated: &'r mut Vec<Unstated<'m>>,
+    /// Each call no body gives that evaluation read, with its value.
+    gave: &'r mut Vec<Gave>,
     unmade: Unmade,
     /// Each read of what a call the step does not make gave that read as
     /// the model gives it, by why it has no value of a call made.
@@ -816,7 +855,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Vocabulary<'m> for ModelVocab<'_, 'm,
             return Err(at.unstated());
         };
         let value = self.model.value(&call.value);
-        value.ok_or_else(|| at.unstated())
+        let value = value.ok_or_else(|| at.unstated())?;
+        if !(self.gave.iter()).any(|(by, had, _)| *by == of && had == args) {
+            self.gave.push((of, args.to_vec(), value.clone()));
+        }
+        Ok(value)
     }
 
     fn made(&mut self, at: CallAt<'m>, args: &[EvalValue]) -> Result<bool, NoValue> {

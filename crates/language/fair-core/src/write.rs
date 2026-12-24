@@ -306,9 +306,9 @@ fn said(why: Unmeant<'_>) -> Lacks {
         UnmeantKind::Uncomputed(why) => {
             format!("evaluation does not compute it: {}", Plainly(&why.said())).into()
         }
-        UnmeantKind::CheckerFault(words) | UnmeantKind::Unlowered(words) => {
-            Plainly(&words).to_string().into()
-        }
+        UnmeantKind::CheckerFault(words)
+        | UnmeantKind::Unlowered(words)
+        | UnmeantKind::LeftOut(words) => Plainly(&words).to_string().into(),
     }
 }
 
