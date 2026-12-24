@@ -4,19 +4,21 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use fair_base::{
-    DesignFile, DesignPath, Digest, FileWrites, Files, FilesAs as _, KeyMint, NodeKey, PathChange,
-    RepoDir, RepoPath, TextFile, Unreadable, Unwritten,
+    DesignFile, DesignHome, DesignPath, Digest, FileWrites, Files, FilesAs as _, KeyMint, NodeKey,
+    PathChange, RepoDir, RepoPath, TextFile, Unreadable, Unwritten,
 };
 use fair_form::{Fault, Format, Print, Printer, Raw};
 
-/// A design's `.fair` files and its ids table.
+/// A design's `.fair` files and its ids table, and where its folder sits in its repository.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct DesignFiles {
     texts: BTreeMap<TextFile, DesignText>,
+    home: DesignHome,
 }
 
 impl DesignFiles {
     pub(crate) fn new(
+        home: DesignHome,
         fair: BTreeMap<DesignPath, DesignText>,
         ids: Option<DesignText>,
     ) -> DesignFiles {
@@ -26,7 +28,19 @@ impl DesignFiles {
         if let Some(ids) = ids {
             texts.insert(TextFile::Ids, ids);
         }
-        DesignFiles { texts }
+        DesignFiles { texts, home }
+    }
+
+    /// These files as those of the design whose folder is `home`: what a loader says where it reads the folder by another path than the one it sits at.
+    #[must_use]
+    pub fn lying_at(self, home: DesignHome) -> DesignFiles {
+        DesignFiles { home, ..self }
+    }
+
+    /// Where the design's folder sits in its repository.
+    #[must_use]
+    pub const fn home(&self) -> &DesignHome {
+        &self.home
     }
 
     /// Puts `text`, read from a revision, as the file `file`: a `.fair` file or the ids table.
@@ -39,7 +53,7 @@ impl DesignFiles {
         self.texts.remove(file);
     }
 
-    /// Reads every `.fair` file and the ids table under `dir` from `files`.
+    /// Reads every `.fair` file and the ids table under `dir` from `files`, as the design whose folder sits at `dir`.
     ///
     /// # Errors
     /// A design file under `dir` does not read or is not UTF-8.
@@ -47,7 +61,7 @@ impl DesignFiles {
         files: &(impl Files + ?Sized),
         dir: &RepoDir,
     ) -> Result<DesignFiles, Unreadable> {
-        let mut out = DesignFiles::default();
+        let mut out = DesignFiles::default().lying_at(DesignHome::at(dir.clone()));
         for path in files.paths(dir)? {
             let Some(file) = design_text_file(dir, &path) else {
                 continue;
@@ -72,7 +86,8 @@ impl DesignFiles {
         dir: &RepoDir,
     ) -> Result<Option<DesignFiles>, Unreadable> {
         let Some(changes) = files.changes() else {
-            return DesignFiles::read_from(files, dir).map(Some);
+            let read = DesignFiles::read_from(files, dir)?;
+            return Ok(Some(read.lying_at(self.home.clone())));
         };
         let relevant: Vec<(&RepoPath, TextFile, PathChange)> = changes
             .iter()
@@ -187,11 +202,12 @@ impl TextOfDesign for DesignText {
     }
 }
 
-/// The design files of `files`, each a text file with its text.
+/// The design files of `files`, each a text file with its text, of a design at `design/`.
 impl FromIterator<(TextFile, DesignText)> for DesignFiles {
     fn from_iter<I: IntoIterator<Item = (TextFile, DesignText)>>(files: I) -> DesignFiles {
         DesignFiles {
             texts: files.into_iter().collect(),
+            home: DesignHome::default(),
         }
     }
 }

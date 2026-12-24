@@ -72,7 +72,8 @@ impl DesignChange {
             .map(|(file, text)| (file.clone(), text.clone()));
         let written =
             (self.0.iter()).filter_map(|(file, text)| Some((file.clone(), text.clone()?)));
-        kept.chain(written).collect()
+        let over: DesignFiles = kept.chain(written).collect();
+        over.lying_at(files.home().clone())
     }
 
     /// Each design text file it writes, with its new text, which a store takes as a printed value, or none for a file it removes.

@@ -789,7 +789,11 @@ impl Keyed {
         let fair_texts = (fair.into_iter())
             .map(|(path, text)| (path, DesignText::from_written(text)))
             .collect();
-        let written = self.again(DesignFiles::new(fair_texts, self.files.ids().cloned()));
+        let written = self.again(DesignFiles::new(
+            self.files.home().clone(),
+            fair_texts,
+            self.files.ids().cloned(),
+        ));
         let folders = keys::folders(written.sheets());
         let followed = match since {
             Some(last) => {

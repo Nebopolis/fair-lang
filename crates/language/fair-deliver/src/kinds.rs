@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use fair_base::{DeclaredCode, FolderPath, Name, RepoDir, RepoPath};
+use fair_base::{DeclaredCode, DesignHome, FolderPath, Name, RepoDir, RepoPath};
 use fair_names::language::OwnEnum as _;
 use fair_names::marks::{Role as _, Words};
 use fair_sema::model::Modelled;
@@ -256,9 +256,9 @@ impl Kind {
         self.decl.0.named()
     }
 
-    /// What a deliverable of it ships whose path, from `design/`, is `written`, read by its form; none where the path climbs out of the repository or is not of the form.
-    pub(crate) fn ships(&self, written: &str) -> Option<Ships> {
-        self.decl.0.ships(written)
+    /// What a deliverable of it ships whose path, from the folder of the design at `home`, is `written`, read by its form; none where the path climbs out of the repository or is not of the form.
+    pub(crate) fn ships(&self, written: &str, home: &DesignHome) -> Option<Ships> {
+        self.decl.0.ships(written, home.dir())
     }
 
     /// What the record value `value` states of a deliverable's scope, declared on `folder`, read by its scope rule.
@@ -301,12 +301,17 @@ impl<F: Form, R: Rule> KindOf<'_, F, R> {
 }
 
 impl KindOf<'_, CodeFolder, Covering> {
-    /// The line that declares a deliverable of it on the folder `folder`:
-    /// `via deliver.KIND { path = "../PATH", FIELD = VALUE }`, with each of
-    /// its own fields `values` gives.
+    /// The line that declares a deliverable of it on the folder `folder` in
+    /// the design at `home`: `via deliver.KIND { path = "../PATH", FIELD =
+    /// VALUE }`, with each of its own fields `values` gives.
     #[must_use]
-    pub fn line(&self, folder: &RepoDir, values: &[(&KindField, FieldValue)]) -> MadeLine {
-        let mut items = vec![path_item(folder)];
+    pub fn line(
+        &self,
+        home: &DesignHome,
+        folder: &RepoDir,
+        values: &[(&KindField, FieldValue)],
+    ) -> MadeLine {
+        let mut items = vec![path_item(home, folder)];
         for field in self.kind.fields() {
             if let Some((_, value)) = values.iter().find(|(of, _)| of == field) {
                 items.push((field.name.clone(), value.made()));
@@ -317,23 +322,24 @@ impl KindOf<'_, CodeFolder, Covering> {
 }
 
 impl KindOf<'_, PlainFolder, Grouping> {
-    /// The line that declares a deliverable of it on the folder `folder`:
-    /// `via deliver.KIND { path = "../PATH", public = { .. } }`, naming the
-    /// members of `public` that a folder outside it may import.
+    /// The line that declares a deliverable of it on the folder `folder` in
+    /// the design at `home`: `via deliver.KIND { path = "../PATH", public =
+    /// { .. } }`, naming the members of `public` that a folder outside it may
+    /// import.
     #[must_use]
-    pub fn line(&self, folder: &RepoDir, public: Vec<Name>) -> MadeLine {
+    pub fn line(&self, home: &DesignHome, folder: &RepoDir, public: Vec<Name>) -> MadeLine {
         self.kind.line(vec![
-            path_item(folder),
+            path_item(home, folder),
             (fair_base::fixed!(Name, "public"), MadeValue::names(public)),
         ])
     }
 }
 
-/// The `path` item of a deliverable of the repository folder `dir`.
-fn path_item(dir: &RepoDir) -> (Name, MadeValue) {
+/// The `path` item of a deliverable of the repository folder `dir`, of the design at `home`.
+fn path_item(home: &DesignHome, dir: &RepoDir) -> (Name, MadeValue) {
     (
         fair_base::fixed!(Name, "path"),
-        MadeValue::text(&deliverable_path(dir)),
+        MadeValue::text(&deliverable_path(home, dir)),
     )
 }
 

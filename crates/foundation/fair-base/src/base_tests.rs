@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 
 use crate::{EntrySet, FoundPath};
 use fair_base::{
-    Decimal, DeliverablePlace, DesignFile, DesignPath, Digits, FolderPath, KeptFolder, Name,
-    NamedPath, OutOfRange, PartKey, RepoDir, RepoEntry, RepoPath, Sign, Word as _,
+    Decimal, DeliverablePlace, DesignFile, DesignHome, DesignPath, Digits, FolderPath, KeptFolder,
+    Name, NamedPath, OutOfRange, PartKey, Refusing, RepoDir, RepoEntry, RepoPath, Sign, Word as _,
 };
 
 /// The digits `text` writes, each of `0` to `9`.
@@ -198,13 +198,21 @@ fn a_deliverable_lies_outside_the_kept_folders_except_an_ephemeral_plain_folder_
     ] {
         let dir = RepoDir::named(path).unwrap_or(RepoDir::TOP);
         assert_eq!(
-            KeptFolder::refuses(DeliverablePlace::PlainFolder(&dir), ephemeral),
-            plain_refused,
+            KeptFolder::refuses(
+                DeliverablePlace::PlainFolder(&dir),
+                ephemeral,
+                &DesignHome::default()
+            ),
+            plain_refused.map(Refusing::Kept),
             "plain {path} (ephemeral={ephemeral})"
         );
         assert_eq!(
-            KeptFolder::refuses(DeliverablePlace::CodeFolder(&dir), ephemeral),
-            code_refused,
+            KeptFolder::refuses(
+                DeliverablePlace::CodeFolder(&dir),
+                ephemeral,
+                &DesignHome::default()
+            ),
+            code_refused.map(Refusing::Kept),
             "code {path} (ephemeral={ephemeral})"
         );
     }
@@ -215,14 +223,47 @@ fn a_deliverable_lies_outside_the_kept_folders_except_an_ephemeral_plain_folder_
     ] {
         let page: RepoPath = path.parse().expect("a path");
         assert_eq!(
-            KeptFolder::refuses(DeliverablePlace::File(&page), false),
-            expected,
+            KeptFolder::refuses(DeliverablePlace::File(&page), false, &DesignHome::default()),
+            expected.map(Refusing::Kept),
             "{path}"
         );
         assert_eq!(
-            KeptFolder::refuses(DeliverablePlace::File(&page), true),
-            expected,
+            KeptFolder::refuses(DeliverablePlace::File(&page), true, &DesignHome::default()),
+            expected.map(Refusing::Kept),
             "{path}"
+        );
+    }
+}
+
+#[test]
+fn a_deliverable_lies_outside_its_designs_own_folder_wherever_that_sits() {
+    for home in ["models/design", "a/b/design"] {
+        let home = DesignHome::at(RepoDir::named(home).expect("a directory"));
+        let under = |step: &str| format!("{}/{step}", home.dir().path_text());
+        let own = Some(Refusing::OwnDesign);
+        for dir in [
+            home.dir().clone(),
+            RepoDir::named(&under("x")).expect("a directory"),
+        ] {
+            for ephemeral in [false, true] {
+                let code = DeliverablePlace::CodeFolder(&dir);
+                assert_eq!(KeptFolder::refuses(code, ephemeral, &home), own);
+                let plain = DeliverablePlace::PlainFolder(&dir);
+                assert_eq!(KeptFolder::refuses(plain, ephemeral, &home), own);
+            }
+        }
+        let page: RepoPath = under("guide.md").parse().expect("a path");
+        let file = DeliverablePlace::File(&page);
+        assert_eq!(KeptFolder::refuses(file, false, &home), own);
+        let top = RepoDir::named("design").expect("a directory");
+        assert_eq!(
+            KeptFolder::refuses(DeliverablePlace::CodeFolder(&top), false, &home),
+            Some(Refusing::Kept(KeptFolder::Design))
+        );
+        let beside = RepoDir::named("models").expect("a directory");
+        assert_eq!(
+            KeptFolder::refuses(DeliverablePlace::CodeFolder(&beside), false, &home),
+            None
         );
     }
 }

@@ -12,7 +12,7 @@ use super::{
     Design, Finding, FindingKey, FindingPlace, LedgerRow, Offset, OpenItem, OpenKind, Spanned,
     SubjectKey, Unkeyed, Whereabouts,
 };
-use fair_base::{DeclaredCode, DesignFile, NodePath};
+use fair_base::{DeclaredCode, DesignFile, DesignHome, NodePath};
 use fair_check::{AskedGoal, PlacesOf, ShownFinding, ShownOpen, ShownRow, Subject};
 use fair_edit::{Followed, FollowedAbout, FollowedFacts as _, Keyed, OutlineAt, Sheet};
 use fair_lang_base::Span;
@@ -140,6 +140,7 @@ enum WrittenIn<'s> {
     /// the path of that node where it is keyed and named.
     Design {
         sheet: Sheet<'s>,
+        home: &'s DesignHome,
         of: FindingPlace,
         first: Option<NonZeroU32>,
         name: Option<NodePath>,
@@ -152,8 +153,8 @@ impl Written<'_> {
     /// Where a reader finds them.
     fn at(&self) -> Whereabouts {
         match &self.is {
-            WrittenIn::Design { sheet, .. } => {
-                Whereabouts::design(sheet.located(self.span.start() as usize))
+            WrittenIn::Design { sheet, home, .. } => {
+                Whereabouts::design(sheet.located(self.span.start() as usize), (*home).clone())
             }
             WrittenIn::Std(path) => Whereabouts::std(path.clone()),
         }
@@ -209,15 +210,18 @@ impl<'d> Placer<'d> {
                 is: WrittenIn::Std(path),
             };
         };
+        let home = self.keyed.files().home();
         let is = match self.keyed.outline().innermost(span) {
             Some((node, over)) => WrittenIn::Design {
                 sheet,
+                home,
                 of: spot(self.keyed, node),
                 first: Some(sheet.line(over.start() as usize)),
                 name: self.name(node),
             },
             None => WrittenIn::Design {
                 sheet,
+                home,
                 of: FindingPlace::File(DesignFile::fair(sheet.path.clone())),
                 first: None,
                 name: None,
@@ -327,7 +331,8 @@ impl<'d> Placer<'d> {
             subject,
         };
         let text = followed.sentence().widen();
-        Finding::ungraded(key, Whereabouts::design(at), name, text)
+        let home = self.keyed.files().home().clone();
+        Finding::ungraded(key, Whereabouts::design(at, home), name, text)
     }
 }
 

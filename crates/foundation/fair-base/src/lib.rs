@@ -122,10 +122,10 @@ pub use parts::{Leaf, Parts, Text};
 pub use read::{IdNumber, Numbered, Separated, Unparsed};
 pub use reads::{ReadKind, read_kind};
 pub use repo::{
-    ConflictMarker, DeliverablePlace, DirName, EntrySet, FileChanges, FileWrites, Files, FilesAs,
-    FilesWrite, FoundPath, InDeliverable, KeptFolder, MemoryFiles, NamedPath, PathChange,
-    PathRefused, PlainPath, Rename, RepoDir, RepoEntry, RepoPath, Unreadable, Unwritten,
-    is_plain_step,
+    ConflictMarker, DeliverablePlace, DesignHome, DirName, EntrySet, FileChanges, FileWrites,
+    Files, FilesAs, FilesWrite, FoundPath, InDeliverable, KeptFolder, MemoryFiles, NamedPath,
+    PathChange, PathRefused, PlainPath, Refusing, Rename, RepoDir, RepoEntry, RepoPath, Unreadable,
+    Unwritten, is_plain_step,
 };
 pub use rust_map::RustMap;
 pub use sent::SentWords;
