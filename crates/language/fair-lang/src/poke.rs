@@ -159,9 +159,9 @@ impl fmt::Display for Pokes {
     }
 }
 
-/// A goal, the same in each change of its design: the node it is about, its
-/// form, the step it is asked across, and which of the goals alike in all
-/// three it is.
+/// A goal, the same in each change of its design: the node it is about or is
+/// written in, its form, the step it is asked across, and which of the goals
+/// alike in all three it is.
 type Goal = (FindingPlace, &'static str, Option<String>, usize);
 
 /// What it took to show a goal of the design as it stands: the least of
@@ -188,7 +188,7 @@ pub struct Poking<'d> {
     changes: Vec<(DesignPath, Change)>,
     asking: Asking<'d, Design>,
     /// What the check finds of the design as it stands with no goal decided.
-    found: BTreeSet<FindingKey>,
+    found: BTreeMap<FindingKey, usize>,
     stands: BTreeMap<Goal, Stands>,
 }
 
@@ -200,27 +200,35 @@ struct Stands {
     took: OnceLock<Option<Took>>,
 }
 
-/// Each of `goals`, asked of `design`, by what names it in each change of it.
-fn named<'g>(
-    design: &Design,
-    goals: impl Iterator<Item = AskedGoal<'g, 'g>>,
-) -> impl Iterator<Item = (usize, Goal)> {
+/// Each goal `asking` asks of `design`, by what names it in each change of it.
+fn named<'a, 'd>(
+    design: &'d Design,
+    asking: &'a Asking<'d, Design>,
+) -> impl Iterator<Item = (AskedGoal<'a, 'd>, Goal)> {
     let mut alike: BTreeMap<(FindingPlace, &'static str, Option<String>), usize> = BTreeMap::new();
-    goals.map(move |asked| {
+    asking.goals().map(move |asked| {
         let step = (asked.step.as_ref()).map(|step| fair_base::Plainly(step).to_string());
-        let place = crate::found::place(design, asked.node);
+        let place = crate::found::place(design, asked.node).owner().clone();
         let form = asked.goal.form();
         let nth = alike
             .entry((place.clone(), form, step.clone()))
             .and_modify(|nth| *nth += 1)
             .or_insert(0);
-        (asked.row, (place, form, step, *nth))
+        let goal = (place, form, step, *nth);
+        (asked, goal)
     })
 }
 
-/// What the checks of `asking` found with no goal decided.
-fn found(asking: &Asking<'_, Design>) -> impl Iterator<Item = FindingKey> {
-    (asking.findings().iter()).map(|one| crate::found::finding(&one).key().clone())
+/// How many findings the checks of `asking` make with no goal decided, by their
+/// code and what they are about. A change moves what is written after it, so
+/// where in a node one stands does not tell it from another.
+fn found(asking: &Asking<'_, Design>) -> BTreeMap<FindingKey, usize> {
+    let mut out = BTreeMap::new();
+    for one in asking.findings().iter() {
+        *out.entry(crate::found::finding(&one).key().without_line())
+            .or_insert(0) += 1;
+    }
+    out
 }
 
 impl Design {
@@ -231,16 +239,16 @@ impl Design {
     /// Std lacks a declaration the checks read.
     pub fn poking(&self, region: Option<&Region>) -> Result<Poking<'_>, Error> {
         let asking = Asking::of(self).map_err(std_fault)?;
-        let stands = named(self, asking.goals())
-            .map(|(row, goal)| {
-                let took = OnceLock::new();
+        let stands = named(self, &asking)
+            .map(|(asked, goal)| {
+                let (row, took) = (asked.row, OnceLock::new());
                 (goal, Stands { row, took })
             })
             .collect();
         Ok(Poking {
             design: self,
             changes: self.changes_in(region),
-            found: found(&asking).collect(),
+            found: found(&asking),
             asking,
             stands,
         })
@@ -348,26 +356,27 @@ impl Poking<'_> {
             return Ok(Met::Refused);
         }
         let asking = Asking::of(&changed).map_err(std_fault)?;
-        if found(&asking).any(|key| !self.found.contains(&key)) {
+        let is_new = |(key, count)| self.found.get(&key).is_none_or(|had| *had < count);
+        if found(&asking).into_iter().any(is_new) {
             return Ok(Met::Refused);
         }
         let reached: BTreeSet<usize> = match crate::compare::impact(design, &changed) {
             Some(impact) => asking.reached(&impact).map(|goal| goal.row).collect(),
             None => asking.goals().map(|goal| goal.row).collect(),
         };
-        // Std's own rules read every design, whatever its lines say.
-        let of_design = |goal: &Goal| !matches!(goal.0, FindingPlace::Std(_));
         let mut met = Met::Unread;
         // The cheapest first, since one that breaks ends it.
         let mut goals: BTreeSet<(Took, usize)> = BTreeSet::new();
-        for (row, goal) in named(&changed, asking.goals()) {
-            if !reached.contains(&row) {
-                continue;
-            }
-            if of_design(&goal) {
+        for (asked, goal) in named(&changed, &asking) {
+            let is_reached = reached.contains(&asked.row);
+            // Std's own rules read every design, whatever its lines say.
+            if is_reached && !matches!(goal.0, FindingPlace::Std(_)) {
                 met = Met::Unnoticed;
             }
-            goals.extend(self.took(&goal).map(|took| (took, row)));
+            // One that is evaluated costs less to ask than to leave out.
+            if is_reached || asked.goal.is_fast_eval() {
+                goals.extend(self.took(&goal).map(|took| (took, asked.row)));
+            }
         }
         for work in 0..WORK.len() {
             let rows = goals.iter().filter(|((took, _), _)| *took == work);

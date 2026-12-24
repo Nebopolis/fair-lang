@@ -114,6 +114,13 @@ fn a_scope_leaves_the_lines_outside_it_as_they_are() {
 }
 
 #[test]
+fn a_change_is_not_refused_for_a_fault_that_stood_after_it() {
+    let text = format!("{TEXT}fn odd(n: int) → bool = n ≥ 0 ∧ n ≤ nowhere\n");
+    let pokes = poke(&design(&text), Some("rows.odd"));
+    assert_eq!(met(&pokes)[&(15, "n ≥ 0", "true")], Met::Unread, "{pokes}");
+}
+
+#[test]
 fn a_rule_the_check_does_not_show_is_named_and_holds_no_change() {
     let text = TEXT.replace("⇔ n = 2", "⇔ n = 3");
     let pokes = poke(&design(&text), Some("rows.is_two"));

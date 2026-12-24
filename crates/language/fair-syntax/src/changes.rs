@@ -28,10 +28,11 @@ pub struct Change {
 
 impl File {
     /// Each small change of `text`, the text this file was read from, in the
-    /// order of their places: an operator, a quantifier, a truth, a number or
-    /// a case's answer that becomes another of its kind, and a negation, a
-    /// guard or a list of calls that goes. Rules and attributes have none:
-    /// they say what the changed lines are held to.
+    /// order of their places. A condition of a row of `∧` or `∨`, a negation, a
+    /// guard or a list of calls goes. An operator that has an opposite or a
+    /// near one, `∀`, `∃`, `min`, `max`, a truth, a whole number or a case's
+    /// answer becomes another. Rules and attributes have none: they say what
+    /// the changed lines are held to.
     #[must_use]
     pub fn changes(&self, text: &str) -> Vec<Change> {
         let tokens = Tokens::of(self, text);
