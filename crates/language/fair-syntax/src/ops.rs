@@ -9,6 +9,7 @@ use fair_lang_base::{Diagnosed, Leaf};
 
 use crate::Kw;
 use crate::climb::Tokens;
+use crate::pattern::Truth;
 use crate::shape::Lit;
 use crate::token::Punct;
 
@@ -107,6 +108,52 @@ impl InfixOp {
             self.0,
             Between::Logic(LogicOp(Connective::And | Connective::Implies))
         )
+    }
+
+    /// The truth that leaves a row of the operator as its other operands say
+    /// it: `true` for `∧` and `false` for `∨`.
+    pub(crate) const fn neutral(self) -> Option<Truth> {
+        if self.is_and() {
+            Some(Truth::of(true))
+        } else if self.is_or() {
+            Some(Truth::of(false))
+        } else {
+            None
+        }
+    }
+
+    /// An operator that takes the same operands and gives the same type, and
+    /// says something else.
+    pub(crate) const fn other(self) -> Option<InfixOp> {
+        let other = match self.0 {
+            Between::Logic(LogicOp(Connective::Implies)) => {
+                Between::Logic(LogicOp(Connective::And))
+            }
+            Between::Logic(LogicOp(Connective::Iff)) => {
+                Between::Logic(LogicOp(Connective::Implies))
+            }
+            Between::Eq(EqOp(Equality::Eq)) => Between::Eq(EqOp(Equality::Ne)),
+            Between::Eq(EqOp(Equality::Ne)) => Between::Eq(EqOp(Equality::Eq)),
+            Between::Order(OrderOp(Ordering::Lt)) => Between::Order(OrderOp(Ordering::Le)),
+            Between::Order(OrderOp(Ordering::Le)) => Between::Order(OrderOp(Ordering::Lt)),
+            Between::Order(OrderOp(Ordering::Gt)) => Between::Order(OrderOp(Ordering::Ge)),
+            Between::Order(OrderOp(Ordering::Ge)) => Between::Order(OrderOp(Ordering::Gt)),
+            Between::In(InOp(Membership::In)) => Between::In(InOp(Membership::NotIn)),
+            Between::In(InOp(Membership::NotIn)) => Between::In(InOp(Membership::In)),
+            Between::Arith(ArithOp(Arithmetic::Add)) => Between::Arith(ArithOp(Arithmetic::Sub)),
+            Between::Arith(ArithOp(Arithmetic::Sub)) => Between::Arith(ArithOp(Arithmetic::Add)),
+            Between::Set(SetOp(SetMaking::Union | SetMaking::Without)) => {
+                Between::Set(SetOp(SetMaking::Inter))
+            }
+            Between::Set(SetOp(SetMaking::Inter)) => Between::Set(SetOp(SetMaking::Union)),
+            Between::Logic(LogicOp(Connective::And | Connective::Or))
+            | Between::Time(_)
+            | Between::SubsetOf
+            | Between::Range
+            | Between::Arith(ArithOp(Arithmetic::Mul | Arithmetic::Div))
+            | Between::Concat => return None,
+        };
+        Some(InfixOp(other))
     }
 
     /// Whether it is `∪`, which joins the arms of a sum type.

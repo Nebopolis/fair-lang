@@ -26,6 +26,7 @@ const READERS: &[&[&str]] = &[
     &["shape", "@"],
     &["untyped", "@"],
     &["same", "@", "--base", "@"],
+    &["poke", "@"],
     &["open", "@"],
     &["explain", "m", "--dir", "@"],
     &["profile", "--dir", "@"],

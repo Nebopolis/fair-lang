@@ -241,9 +241,7 @@ fn run(command: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
                     z3: z3.then_some(Z3 {
                         seconds: z3_seconds,
                         std: z3_std,
-                        // Each core may run as two.
-                        at_once: std::thread::available_parallelism()
-                            .map_or(1, |count| count.get().div_ceil(2)),
+                        at_once: cores(),
                     }),
                     probes: probe_args,
                     mode: DeliverableMode::from_strict(strict_deliverables),
@@ -267,6 +265,7 @@ fn run(command: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         Command::Obligations { dir } => run_obligations(&dir, out),
         Command::Audit { dir } => run_audit(&dir, out),
         Command::Same { dir, base } => run_same(&dir, &base, out),
+        Command::Poke { dir, scope } => run_poke(&dir, scope.as_deref(), out),
         Command::View { view, output, dir } => run_view(&dir, &view, &output, out),
         Command::Reference { topic } => {
             let std = load_std()?;
@@ -370,6 +369,7 @@ fn run_inspect(
         | Command::Obligations { .. }
         | Command::Audit { .. }
         | Command::Same { .. }
+        | Command::Poke { .. }
         | Command::View { .. }
         | Command::Reference { .. }
         | Command::Costs { .. }
@@ -646,6 +646,31 @@ fn run_same(dir: &Path, base: &Path, out: &mut dyn Write) -> Result<Outcome, App
         of(|is| *is == Sameness::New),
         of(|is| *is == Sameness::Gone),
     )?;
+    Ok(Outcome::Pass)
+}
+
+/// How many cores this process may use. Each may run as two.
+fn cores() -> NonZeroUsize {
+    let threads = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    NonZeroUsize::new(threads.div_ceil(2)).unwrap_or(NonZeroUsize::MIN)
+}
+
+fn run_poke(dir: &Path, scope: Option<&str>, out: &mut dyn Write) -> Result<Outcome, AppError> {
+    let (design, _, resolved) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+    let region = scope.map(|words| design.region(words)).transpose()?;
+    let poking = design.poking(region.as_ref())?;
+    if poking.count() == 0 {
+        let of = scope.map_or_else(|| "the design".to_owned(), |scope| format!("`{scope}`"));
+        return Err(AppError(format!(
+            "{of} in {} says nothing that a small change can make say something else",
+            resolved.display()
+        )));
+    }
+    let each: Vec<usize> = (0..poking.count()).collect();
+    let met = fair_os::side_by_side(&each, cores(), |nth| poking.poke(*nth));
+    let met: Vec<_> = met.into_iter().collect::<Result<_, _>>()?;
+    let report = poking.reported(met.into_iter().flatten().collect());
+    writeln!(out, "{report}")?;
     Ok(Outcome::Pass)
 }
 

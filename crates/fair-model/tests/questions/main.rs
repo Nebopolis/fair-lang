@@ -136,7 +136,7 @@ fn z3_finds_of_each_goal_of_a_case_what_the_checker_decides() {
     let z3 = Z3 {
         seconds: 2,
         std: false,
-        at_once: 1,
+        at_once: std::num::NonZeroUsize::MIN,
     };
     let found = each_case(|design| {
         let questions = design
@@ -167,7 +167,7 @@ fn z3_gives_each_call_the_value_evaluation_does() {
     let z3 = Z3 {
         seconds: 2,
         std: false,
-        at_once: 1,
+        at_once: std::num::NonZeroUsize::MIN,
     };
     let wrong = |questions: &Questions| -> (usize, Vec<String>) {
         let crossing = z3.cross(questions, None).expect("Z3 runs");

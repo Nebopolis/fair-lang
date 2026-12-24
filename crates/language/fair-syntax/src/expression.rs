@@ -579,6 +579,25 @@ impl Quant {
         Quant(Quantifier::Extreme(of))
     }
 
+    /// The quantifier that says the other of `∀` and `∃`, or of `min` and
+    /// `max`.
+    pub(crate) const fn other(self) -> Option<Quant> {
+        let other = match self.0 {
+            Quantifier::Unkeyed(SimpleQuant::Test(Test(Tested::All))) => {
+                Quantifier::Unkeyed(SimpleQuant::Test(Test(Tested::Any)))
+            }
+            Quantifier::Unkeyed(SimpleQuant::Test(Test(Tested::Any))) => {
+                Quantifier::Unkeyed(SimpleQuant::Test(Test(Tested::All)))
+            }
+            Quantifier::Extreme(Extreme::Min) => Quantifier::Extreme(Extreme::Max),
+            Quantifier::Extreme(Extreme::Max) => Quantifier::Extreme(Extreme::Min),
+            Quantifier::Unkeyed(SimpleQuant::Count | SimpleQuant::Sum | SimpleQuant::Each) => {
+                return None;
+            }
+        };
+        Some(Quant(other))
+    }
+
     /// The token that spells it.
     pub(crate) fn lit(self) -> Lit {
         match self.0 {

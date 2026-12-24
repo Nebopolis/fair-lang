@@ -12,6 +12,7 @@
 #![deny(dead_code, unreachable_pub, unnameable_types)]
 
 mod any_size;
+mod asking;
 mod at;
 mod attrs;
 mod awaiting;
@@ -50,6 +51,7 @@ mod world;
 #[cfg(test)]
 mod tests;
 
+pub use asking::{AskedGoal, Asking, goals};
 pub use at::PlacesOf;
 pub use awaiting::Awaits;
 pub use check::{
@@ -63,8 +65,8 @@ pub use interfaces::{Paired, interfaces};
 pub use items::{declared, words};
 pub use ledger::{Became, RowOutcome};
 pub use run::{
-    AskedGoal, GoalSelection, ImpactSelection, check, check_profiled, check_with_limits, costs,
-    findings_selected, goals,
+    GoalSelection, ImpactSelection, check, check_profiled, check_with_limits, costs,
+    findings_selected,
 };
 pub use shapes::RuleShape;
 pub use within::Subject;

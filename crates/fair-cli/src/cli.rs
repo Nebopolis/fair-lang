@@ -192,6 +192,18 @@ pub(crate) enum Command {
         #[arg(long)]
         base: PathBuf,
     },
+    /// Make each small change of a design in turn, and list the changes no goal of its check notices.
+    ///
+    /// A change drops a condition, a negation, a guard or a list of calls, or puts another
+    /// operator, quantifier, truth, number or answer in the place of one. Exits 2 when the scope
+    /// holds nothing that can change.
+    Poke {
+        /// The design folder.
+        #[arg(default_value = "design")]
+        dir: PathBuf,
+        /// The folder or node to change (`.` for the design root).
+        scope: Option<String>,
+    },
     /// Compare a command's rendered output against a declared view layout.
     View {
         /// The view node name or path.

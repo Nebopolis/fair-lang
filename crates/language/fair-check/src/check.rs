@@ -148,7 +148,7 @@ impl<'m, D: HoldsModel + ?Sized> ModelCheck<'m, D> {
     /// order the checks wrote them.
     pub fn rows(&self) -> impl Iterator<Item = ShownRow<'m, '_, D>> {
         let design = self.findings.design;
-        (self.ledger.rows().iter()).map(move |row| ShownRow { design, row })
+        (self.ledger.rows().iter()).map(move |row| ShownRow::of(design, row))
     }
 }
 
@@ -258,7 +258,12 @@ pub struct ShownRow<'m, 'c, D: ?Sized> {
     row: &'c Row<'m>,
 }
 
-impl<'m, D: HoldsModel + ?Sized> ShownRow<'m, '_, D> {
+impl<'m, 'c, D: HoldsModel + ?Sized> ShownRow<'m, 'c, D> {
+    /// `row`, a row of the ledger of `design`.
+    pub(crate) const fn of(design: &'m D, row: &'c Row<'m>) -> ShownRow<'m, 'c, D> {
+        ShownRow { design, row }
+    }
+
     /// The design its goal was asked of, the one it is placed in.
     #[must_use]
     pub const fn design(&self) -> &'m D {

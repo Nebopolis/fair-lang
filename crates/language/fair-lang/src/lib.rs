@@ -61,6 +61,8 @@ mod obligations;
 mod open;
 /// What a command wrote, read as text.
 mod output;
+/// What a small change of each line of a design meets.
+mod poke;
 /// Concrete expressions elaborated in a folder's scope, through a copy of the design.
 mod probes;
 /// Text formatting for prover performance profile reports.
@@ -112,6 +114,7 @@ pub use checked::{Checked, Finding};
 pub use fair_check::{Became, ProverLimits, RowOutcome};
 pub use fair_prove::{BlockerKind, EvidenceKind};
 pub use open::OpenKind;
+pub use poke::{Met, Poked, Pokes, Poking};
 pub use same::{SameNode, Sameness};
 pub use wherein::Whereabouts;
 
