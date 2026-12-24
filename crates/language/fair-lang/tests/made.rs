@@ -430,6 +430,51 @@ effect dispatch reads p
 }
 
 #[test]
+fn a_rule_the_design_only_states_is_not_proved() {
+    let kinds = fixture::kinds().expect("the fixture kinds read");
+    let declarations = Declarations::new(kinds, Vec::new()).expect("no two codes share a spelling");
+    let std = Std::load(&declarations).expect("std loads");
+    let text = "\
+# fair
+fn weigh(n: int) → int
+fn twice(n: int) → int = n + n
+rule r_shown must then ∀ n ∈ int · twice(n) = n + n
+rule r_stated must then ∀ n ∈ int · weigh(n) ≥ 0
+rule r_sized must then ∀ n ∈ int · weigh(n) ≥ 0
+  via upto { size = 1 }
+rule r_broken must then ∀ n ∈ int · twice(n) = n
+";
+    let files: BTreeMap<DesignFile, DesignText> =
+        [(DesignFile::fair(design_path("a/x.fair")), design_text(text))].into();
+    let design = Design::load(&std, files.into_iter().collect());
+    let minted = design.keyed_whole(None).expect("keyed").expect("minted");
+
+    let audit = minted.audit(&minted.check(None, Vec::new()));
+    let names = |rules: &[fair_base::NodePath]| -> Vec<String> {
+        rules.iter().map(ToString::to_string).collect()
+    };
+    assert_eq!(names(&audit.failed_rules), ["a.r_broken"]);
+    assert_eq!(names(&audit.open_rules), ["a.r_stated", "a.r_sized"]);
+    assert_eq!(audit.proved_rules, 1);
+
+    let explain = |rule: &str| {
+        let asked = fair_lang::Query::Explain {
+            rule: path(&["a", rule]).into(),
+            limits: fair_lang::ProverLimits::defaults(),
+        };
+        (minted.ask(&asked, &fair_lang::Notes::default()))
+            .expect("explain answers")
+            .to_string()
+    };
+    assert!(explain("r_shown").contains(" holds"));
+    let stated = explain("r_stated");
+    assert!(
+        stated.contains("not shown: ") && stated.contains("a.weigh"),
+        "a rule nothing shows says what it states: {stated}"
+    );
+}
+
+#[test]
 fn explain_and_profile_respect_limit_overrides_and_trace_halted_searches() {
     use std::num::NonZeroU64;
 

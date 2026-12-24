@@ -794,13 +794,15 @@ pub struct LedgerRow {
     /// Where the node the goal is about is written: a line of a design
     /// file, or std's item.
     pub at: Whereabouts,
+    /// The place of the node the goal is about.
+    pub(crate) place: FindingPlace,
     /// The step the goal is about, where it is asked across a step.
     pub(crate) step: Option<CitedText<Cited>>,
     /// The innermost keyed node the goal's node is written in.
     pub(crate) node: Option<NodeKey>,
     /// What became of it.
     pub(crate) became: Became,
-    /// Why it broke, stayed undecided, or faulted; none when it holds or was not asked.
+    /// Why it is not shown, broke, stayed undecided, or faulted; none when it is shown or was not asked.
     pub(crate) reason: Option<CitedText<Cited>>,
     /// The laws and assumed rules a proof of it used.
     pub laws: Vec<NodePath>,
@@ -821,7 +823,7 @@ impl LedgerRow {
         &self.became
     }
 
-    /// Why the goal broke, stayed undecided, or faulted; none when it holds or was not asked.
+    /// Why the goal is not shown, broke, stayed undecided, or faulted; none when it is shown or was not asked.
     #[must_use]
     pub const fn reason(&self) -> Option<&CitedText<Cited>> {
         self.reason.as_ref()

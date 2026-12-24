@@ -30,9 +30,14 @@ impl Ruling {
 }
 
 impl fmt::Display for Ruling {
-    /// `holds`, `breaks`, `undecided` or `faulted`.
+    /// `holds`, `not shown`, `breaks`, `undecided` or `faulted`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.decision())
+        match self {
+            Ruling::Holds(evidence) if !evidence.shows() => f.write_str("not shown"),
+            Ruling::Holds(_) | Ruling::Breaks | Ruling::Undecided(_) | Ruling::Faulted => {
+                write!(f, "{}", self.decision())
+            }
+        }
     }
 }
 
@@ -87,6 +92,25 @@ pub enum EvidenceKind {
     /// It was computed at each value of what it reads up to the size it is
     /// stated to be checked to, and is true at each.
     UpTo,
+}
+
+impl EvidenceKind {
+    /// Whether the rest of the design shows the goal at every value. A law
+    /// stated of an op with no body, and a goal checked up to a size, hold
+    /// for the checks that read them and are not shown.
+    #[must_use]
+    pub const fn shows(self) -> bool {
+        match self {
+            EvidenceKind::Computed
+            | EvidenceKind::Vacuous
+            | EvidenceKind::Proved
+            | EvidenceKind::Satisfied
+            | EvidenceKind::Unstated
+            | EvidenceKind::Unwritten
+            | EvidenceKind::Kept => true,
+            EvidenceKind::Stated | EvidenceKind::StatedUndecided | EvidenceKind::UpTo => false,
+        }
+    }
 }
 
 impl fmt::Display for EvidenceKind {

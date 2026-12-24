@@ -296,10 +296,11 @@ impl<'d> Placer<'d> {
     /// The facade's row of what the ledger says of one goal, at the line of
     /// the node it is about, or at std's item for one of std's rules over
     /// the design.
-    fn row(&self, shown: &ShownRow<'_, '_, Design>) -> LedgerRow {
+    fn row(&mut self, shown: &ShownRow<'_, '_, Design>) -> LedgerRow {
         let span = shown.span();
         LedgerRow {
             at: self.written(span).at(),
+            place: shown.placed(self),
             step: shown.step(),
             node: self.keyed.keyed_around(span),
             became: shown.became(),
