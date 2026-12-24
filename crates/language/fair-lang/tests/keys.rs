@@ -4,7 +4,9 @@
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![allow(clippy::expect_used, reason = "test helpers fail loudly")]
 
-use fair_base::{DesignFile, DesignPath, RepoPath, TextFile, Word as _};
+use std::collections::BTreeSet;
+
+use fair_base::{DesignFile, DesignPath, NodeKey, RepoPath, TextFile, Word as _};
 use fair_edit::{DesignTexts as _, TextOfDesign as _};
 use fair_form::Format as _;
 use fair_lang::{
@@ -681,4 +683,56 @@ record Box { n: int }
         changes.iter().any(|line| line.contains("provides Alpha")),
         "expected edit line for provides change: {changes:#?}"
     );
+}
+
+/// Two consts, and a function with three case lines.
+const PAIRS: &str = "# fair
+const one: int = 1
+const two: int = 1
+enum Kind = item | file | page
+fn weighs(kind: Kind) → int
+  | Kind.item → 1
+  | Kind.file → 2
+  | _ → 0
+";
+
+/// Edits of `PAIRS` that leave rows no one node alone could take.
+const EDITS: &[(&str, &str)] = &[
+    (
+        "const one: int = 1\nconst two: int = 1\n",
+        "const uno: int = 1\n",
+    ),
+    (
+        "  | Kind.item → 1\n  | Kind.file → 2\n",
+        "  | Kind.page → 5\n  | Kind.file → 6\n  | Kind.item → 7\n",
+    ),
+];
+
+#[test]
+fn rows_in_doubt_go_where_nothing_knows_them_by_their_keys() {
+    let std = loaded();
+    let before = load(&std, PAIRS, None);
+    let before = load(&std, PAIRS, minted(&before));
+    let before_ids = before.files().ids().cloned();
+    let rows: BTreeSet<NodeKey> = (before.parts().iter())
+        .filter_map(|part| Some(part.as_node()?.key))
+        .collect();
+    for (from, to) in EDITS {
+        assert!(PAIRS.contains(from), "{from}");
+        let after = load(&std, &PAIRS.replace(from, to), before_ids.clone());
+        let known = |named: &BTreeSet<NodeKey>| {
+            let change = after.fmt_known(Some(&before), named).expect("it formats");
+            (after.doubts_after(&change), change)
+        };
+        let (doubts, change) = known(&BTreeSet::new());
+        assert_eq!(doubts.len(), 0, "{to}: {doubts:?}");
+        let ids = change.files().get(&TextFile::Ids).cloned().flatten();
+        let keyed = load(&std, &PAIRS.replace(from, to), ids);
+        assert!(keyed.fmt(None).expect("it formats").is_empty(), "{to}");
+
+        // Each row left could be the one a tie names, so none goes.
+        let (doubts, change) = known(&rows);
+        assert_eq!(doubts.len(), 1, "{to}: {doubts:?}");
+        assert_eq!(after.fmt(Some(&before)).expect("it formats"), change);
+    }
 }

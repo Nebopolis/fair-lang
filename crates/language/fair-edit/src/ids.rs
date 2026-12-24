@@ -562,6 +562,10 @@ struct Ctx<'r, 'n> {
     by_parent: BTreeMap<Parent, Vec<usize>>,
     by_id: BTreeMap<NodeKey, usize>,
     used: Vec<bool>,
+    /// The rows no node takes, since they were in doubt and nothing names their keys.
+    let_go: BTreeSet<usize>,
+    /// The keys something outside the design names, where they are known.
+    named: Option<&'r BTreeSet<NodeKey>>,
     unused_rows: usize,
     unused_by_name: BTreeMap<(PartKind, &'r Name), usize>,
     levels: Vec<Level<'n>>,
@@ -584,12 +588,17 @@ struct Ctx<'r, 'n> {
 /// fingerprint under another parent, so a move keeps it, or the one row of
 /// its name and kind in its folder when no other node left has them. A row
 /// two nodes could take goes to neither.
+///
+/// Where `named` gives the keys that something outside the design names, rows
+/// that several nodes could take and that it names none of go, and each of
+/// those nodes is new: no one knows it by its old key.
 pub(crate) fn follow<'n>(
     rows: &[IdsRow],
     folders: &[(FolderPath, Vec<OutlinedNode<'n>>)],
     seed: Option<Seed>,
+    named: Option<&BTreeSet<NodeKey>>,
 ) -> Follow<'n> {
-    followed(rows, run(rows, folders, seed, None))
+    followed(rows, run(rows, folders, seed, (None, named)))
 }
 
 /// [`follow`], with `before`, the folders of the design as it last stood, to
@@ -600,8 +609,9 @@ pub(crate) fn follow_since<'n>(
     folders: &[(FolderPath, Vec<OutlinedNode<'n>>)],
     before: &[(FolderPath, Vec<OutlinedNode<'_>>)],
     seed: Option<Seed>,
+    named: Option<&BTreeSet<NodeKey>>,
 ) -> Follow<'n> {
-    let last = run(rows, before, None, None);
+    let last = run(rows, before, None, (None, None));
     let mut stood = Stood::default();
     for level in &last.levels {
         let mut counts: BTreeMap<PartKind, u32> = BTreeMap::new();
@@ -624,14 +634,14 @@ pub(crate) fn follow_since<'n>(
             }
         }
     }
-    followed(rows, run(rows, folders, seed, Some(&stood)))
+    followed(rows, run(rows, folders, seed, (Some(&stood), named)))
 }
 
 fn run<'r, 'n>(
     rows: &'r [IdsRow],
     folders: &[(FolderPath, Vec<OutlinedNode<'n>>)],
     seed: Option<Seed>,
-    stood: Option<&'r Stood>,
+    (stood, named): (Option<&'r Stood>, Option<&'r BTreeSet<NodeKey>>),
 ) -> Ctx<'r, 'n> {
     let mut by_parent: BTreeMap<Parent, Vec<usize>> = BTreeMap::new();
     let mut unused_by_name: BTreeMap<(PartKind, &'r Name), usize> = BTreeMap::new();
@@ -650,6 +660,8 @@ fn run<'r, 'n>(
         by_parent,
         by_id: (rows.iter().enumerate()).map(|(i, r)| (r.id, i)).collect(),
         used: vec![false; rows.len()],
+        let_go: BTreeSet::new(),
+        named,
         unused_rows: rows.len(),
         unused_by_name,
         levels: Vec::new(),
@@ -725,14 +737,15 @@ fn followed<'n>(rows: &[IdsRow], ctx: Ctx<'_, 'n>) -> Follow<'n> {
         .filter(|(_, n)| *n > 1)
         .map(|(id, _)| id)
         .collect();
-    let stale: Vec<IdsRow> = (rows.iter().zip(&ctx.used))
+    let mut stale: Vec<IdsRow> = (rows.iter().zip(&ctx.used))
         .filter(|(_, u)| !**u)
         .map(|(r, _)| r.clone())
         .collect();
-    // While a node's row is in doubt, no row goes, so no tie loses its id.
+    // While a node's row is in doubt, no row goes that a tie may name, so no tie loses its id.
     if !doubted.is_empty() {
         out.extend(stale.iter().cloned());
     }
+    stale.extend(ctx.let_go.iter().map(|&j| rows[j].clone()));
     Follow {
         rows: out,
         nodes,
@@ -815,22 +828,58 @@ fn free(ctx: &Ctx<'_, '_>, parent: &Parent) -> Vec<usize> {
         .collect()
 }
 
+/// Takes the row at `j` out of those left.
+fn spend(ctx: &mut Ctx<'_, '_>, j: usize) {
+    if std::mem::replace(&mut ctx.used[j], true) {
+        return;
+    }
+    ctx.unused_rows -= 1;
+    if let Some(name) = ctx.rows[j].meta.name.as_ref()
+        && let Some(count) = ctx.unused_by_name.get_mut(&(ctx.rows[j].meta.kind, name))
+    {
+        *count -= 1;
+        if *count == 0 {
+            ctx.unused_by_name.remove(&(ctx.rows[j].meta.kind, name));
+        }
+    }
+}
+
+/// Whether something may know the row at `j`, or one left below it, by its key.
+fn is_named(ctx: &Ctx<'_, '_>, j: usize) -> bool {
+    let Some(named) = ctx.named else {
+        return true;
+    };
+    let (mut seen, mut below) = (BTreeSet::new(), vec![j]);
+    while let Some(j) = below.pop() {
+        let id = ctx.rows[j].id;
+        if named.contains(&id) {
+            return true;
+        }
+        if seen.insert(j) {
+            below.extend(free(ctx, &Parent::Node(id)));
+        }
+    }
+    false
+}
+
+/// Lets the rows `of` go where nothing knows any of them by its key, and says
+/// whether it did.
+fn let_go(ctx: &mut Ctx<'_, '_>, of: &[usize]) -> bool {
+    if of.iter().any(|&j| is_named(ctx, j)) {
+        return false;
+    }
+    for &j in of {
+        spend(ctx, j);
+        ctx.let_go.insert(j);
+    }
+    true
+}
+
 /// Gives a node its fate, and queues the level of its children once it has a key.
 fn settle(ctx: &mut Ctx<'_, '_>, (l, n): At, fate: Fate) {
     let id = fate.id(ctx.rows);
-    if let Fate::Row(j) = fate
-        && !ctx.used[j]
-    {
-        ctx.used[j] = true;
-        ctx.unused_rows -= 1;
-        if let Some(name) = ctx.rows[j].meta.name.as_ref()
-            && let Some(count) = ctx.unused_by_name.get_mut(&(ctx.rows[j].meta.kind, name))
-        {
-            *count -= 1;
-            if *count == 0 {
-                ctx.unused_by_name.remove(&(ctx.rows[j].meta.kind, name));
-            }
-        }
+    if let Fate::Row(j) = fate {
+        spend(ctx, j);
     }
     let level = &mut ctx.levels[l];
     if matches!(level.fate[n], Fate::Left) {
@@ -905,7 +954,8 @@ fn renamed(ctx: &mut Ctx<'_, '_>, by_fingerprint: bool) -> bool {
 }
 
 /// Gives each node of `picks` the row it is beside where that is one row no
-/// other node is beside, and leaves it in doubt otherwise.
+/// other node is beside, and leaves it in doubt otherwise, unless nothing knows
+/// those rows by their keys: then they go, and the node is left.
 fn take(ctx: &mut Ctx<'_, '_>, picks: &[(At, Vec<usize>)]) {
     let rows = ctx.rows;
     let mut claimed: BTreeMap<usize, usize> = BTreeMap::new();
@@ -924,6 +974,7 @@ fn take(ctx: &mut Ctx<'_, '_>, picks: &[(At, Vec<usize>)]) {
                 }
                 settle(ctx, *at, Fate::Row(*j));
             }
+            _ if let_go(ctx, near) => {}
             _ => {
                 let candidates = near.iter().map(|&j| rows[j].id).collect();
                 settle(ctx, *at, Fate::Doubt);
@@ -1111,7 +1162,8 @@ fn read_in_place(ctx: &mut Ctx<'_, '_>) -> bool {
 /// kind left there. With the design as it last stood, the nodes between two
 /// settled neighbours take the rows that stood between those neighbours, in
 /// order, when they are as many and no two pair as well swapped. Without
-/// it, the one node left takes the one row left. Any other mix is in doubt.
+/// it, the one node left takes the one row left. Any other mix is in doubt,
+/// unless nothing knows its rows by their keys: then they go.
 fn unnamed(ctx: &mut Ctx<'_, '_>) -> bool {
     if ctx.unused_rows == 0 || ctx.left.is_empty() {
         return false;
@@ -1153,6 +1205,9 @@ fn unnamed(ctx: &mut Ctx<'_, '_>) -> bool {
         settle(ctx, at, Fate::Row(j));
     }
     for (l, kind, ns, rs) in unpaired {
+        if let_go(ctx, &rs) {
+            continue;
+        }
         for &n in &ns {
             settle(ctx, (l, n), Fate::Doubt);
         }

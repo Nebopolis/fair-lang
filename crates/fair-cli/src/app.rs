@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::Parser as _;
-use fair_base::{FilesWrite as _, FolderPath, RepoDir, Severity, Word as _};
+use fair_base::{
+    DesignFile, Files as _, FilesWrite as _, FolderPath, RepoDir, RepoPath, Severity, Word as _,
+};
 use fair_lang::{
     Declarations, Design, Exports, Finding, Kinds, LanguageVersion, NoDesign, Notes, ProverLimits,
     Query, Sameness, Std, View,
@@ -516,7 +518,14 @@ fn run_fmt(
     err: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
     let (design, tree, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
-    let writes = match design.fmt(None) {
+    // A design with no ties table has nothing that knows a node by its key.
+    let ties = RepoPath::from(&DesignFile::Ties);
+    let written = if tree.is_file(&ties)? {
+        design.fmt(None)
+    } else {
+        design.fmt_known(None, &BTreeSet::new())
+    };
+    let writes = match written {
         Ok(writes) => writes,
         Err(why) => {
             writeln!(err, "{why}")?;
@@ -544,7 +553,15 @@ fn run_fmt(
             "files written"
         }
     )?;
-    Ok(Outcome::Pass)
+    let doubts = design.doubts_after(&writes);
+    for doubt in &doubts {
+        writeln!(err, "{doubt}")?;
+    }
+    Ok(if doubts.is_empty() {
+        Outcome::Pass
+    } else {
+        Outcome::Fail
+    })
 }
 
 fn run_obligations(dir: &Path, out: &mut dyn Write) -> Result<Outcome, AppError> {

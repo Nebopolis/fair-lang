@@ -142,7 +142,7 @@ impl Keyed {
         let (keys, found, doubted) = if ids_version_bad {
             (BTreeMap::new(), unread_rows, BTreeMap::new())
         } else {
-            let followed = ids::follow(&keyed.rows, &keys::folders(keyed.sheets()), None);
+            let followed = ids::follow(&keyed.rows, &keys::folders(keyed.sheets()), None, None);
             let keys: BTreeMap<KeyedRef, NodeKey> = (followed.nodes.iter())
                 .map(|(node, key)| (node.at(), *key))
                 .collect();
@@ -678,12 +678,18 @@ impl Keyed {
     /// ids table with a key minted for every node that has none, from the
     /// seed of its files. The table follows the nodes as fmt writes them.
     /// Edited unnamed nodes keep their keys by their places in `since`, the
-    /// design as it last stood.
+    /// design as it last stood. Where `named` gives the keys that something
+    /// outside the design names, rows in doubt that it names none of go, and
+    /// their nodes get keys of their own.
     ///
     /// # Errors
     /// Where a file does not read, so fmt writes nothing.
-    pub fn fmt(&self, since: Option<&Keyed>) -> Result<Formatted, Error> {
-        self.formatted(since)
+    pub fn fmt(
+        &self,
+        since: Option<&Keyed>,
+        named: Option<&BTreeSet<NodeKey>>,
+    ) -> Result<Formatted, Error> {
+        self.formatted(since, named)
             .map_err(|why| Error(Refusal::Unformattable(why)))
     }
 
@@ -697,7 +703,7 @@ impl Keyed {
         since: Option<&Keyed>,
         only: impl Fn(&DesignPath) -> bool,
     ) -> Result<Formatted, Error> {
-        self.formatted_only(since, only)
+        self.formatted_only(since, None, only)
             .map_err(|why| Error(Refusal::Unformattable(why)))
     }
 
@@ -708,7 +714,8 @@ impl Keyed {
     pub fn unminted(&self, base: &Keyed) -> Vec<NodeKey> {
         let had: BTreeSet<NodeKey> = base.rows.iter().map(|row| row.id).collect();
         let (now, was) = (keys::folders(self.sheets()), keys::folders(base.sheets()));
-        let paired: BTreeSet<KeyedRef> = (ids::follow_since(&base.rows, &now, &was, None).nodes)
+        let paired: BTreeSet<KeyedRef> = (ids::follow_since(&base.rows, &now, &was, None, None)
+            .nodes)
             .iter()
             .map(|(node, _)| node.at())
             .collect();
@@ -743,8 +750,12 @@ impl Keyed {
     }
 
     /// What [`Keyed::fmt`] writes, or the files that do not read.
-    pub(crate) fn formatted(&self, since: Option<&Keyed>) -> Result<Formatted, Unformattable> {
-        self.formatted_only(since, |_| true)
+    pub(crate) fn formatted(
+        &self,
+        since: Option<&Keyed>,
+        named: Option<&BTreeSet<NodeKey>>,
+    ) -> Result<Formatted, Unformattable> {
+        self.formatted_only(since, named, |_| true)
     }
 
     /// What [`Keyed::fmt`] writes for the files `only` selects, keeping every
@@ -752,6 +763,7 @@ impl Keyed {
     fn formatted_only(
         &self,
         since: Option<&Keyed>,
+        named: Option<&BTreeSet<NodeKey>>,
         only: impl Fn(&DesignPath) -> bool,
     ) -> Result<Formatted, Unformattable> {
         let seed = Seed::of(&self.files);
@@ -798,9 +810,9 @@ impl Keyed {
         let followed = match since {
             Some(last) => {
                 let last = keys::folders(last.sheets());
-                ids::follow_since(&self.rows, &folders, &last, Some(seed))
+                ids::follow_since(&self.rows, &folders, &last, Some(seed), named)
             }
-            None => ids::follow(&self.rows, &folders, Some(seed)),
+            None => ids::follow(&self.rows, &folders, Some(seed), named),
         };
         let table = ids::write(&followed.rows);
         let stored = self.files.ids().map(|ids| ids.0.as_str());
