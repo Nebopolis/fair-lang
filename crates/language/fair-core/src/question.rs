@@ -440,3 +440,47 @@ pub enum Term {
         then: Box<Term>,
     },
 }
+
+impl Term {
+    /// The terms right inside it.
+    #[must_use]
+    pub fn inside(&self) -> Vec<&Term> {
+        match self {
+            Term::Truth { .. }
+            | Term::Num { .. }
+            | Term::Text { .. }
+            | Term::Atom { .. }
+            | Term::Var { .. } => Vec::new(),
+            Term::Op { args, .. }
+            | Term::Written { args, .. }
+            | Term::Make { args, .. }
+            | Term::Call { args, .. } => args.iter().collect(),
+            Term::Part { of, .. } | Term::Is { of, .. } => vec![of],
+            Term::Choose { cases, .. } => (cases.iter())
+                .flat_map(|case| [&case.when, &case.then])
+                .collect(),
+            Term::Loop {
+                over, when, then, ..
+            } => {
+                let over: Vec<&Term> = match over {
+                    Over::Members { of } => vec![of],
+                    Over::Values { holds, .. } => vec![holds],
+                    Over::Range { low, high } => vec![low, high],
+                };
+                over.into_iter().chain(when).chain(then).collect()
+            }
+            Term::Let { value, then, .. } => vec![value, then],
+        }
+    }
+
+    /// How many terms deep it is, which a reader goes down by a call each.
+    pub(crate) fn deep(&self) -> usize {
+        let mut deepest = 0;
+        let mut todo = vec![(self, 1)];
+        while let Some((term, deep)) = todo.pop() {
+            deepest = deepest.max(deep);
+            todo.extend(term.inside().into_iter().map(|inner| (inner, deep + 1)));
+        }
+        deepest
+    }
+}
