@@ -28,6 +28,7 @@ use crate::lower::{
     self, Asking, Concluding, Guards, KeepsCalls, Machine, NoTerm, Satisfied, Solving, Source,
     Taken,
 };
+use crate::small::{self, Silence, Small};
 use crate::verdict::{Blocker, Concluded, Decided, Evidence, ModelReads, Verdict, Witness};
 
 /// Decides a goal by computing it, with nothing beyond the design read.
@@ -219,6 +220,17 @@ impl ProverLimits {
     pub const fn is_default(self) -> bool {
         self.work_budget == Self::DEFAULT_WORK_BUDGET
             && self.timeline_points == Self::DEFAULT_TIMELINE_POINTS
+    }
+
+    /// The most steps evaluation takes to compute a goal the solver leaves
+    /// open at its small values.
+    pub(crate) const fn steps(self) -> u64 {
+        self.work_budget() / 64
+    }
+
+    /// The most steps it takes for a goal stated to be checked up to a size.
+    pub(crate) const fn stated_steps(self) -> u64 {
+        self.work_budget() / 4
     }
 
     /// Per-goal solver work budget.
@@ -693,7 +705,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             let mut s = Interpreting::over(self.within, goal.trusted());
             let asked = s.inputs(&trial, w.domain());
             w.decide(&mut s, asked, |read, _| match read.tried(&trial)? {
-                Some(inputs) => Ok(Witness::Inputs(inputs)),
+                Some(inputs) => Ok(Witness::Inputs(inputs, ModelReads::new())),
                 None => Err(NoTerm::UNCONFIRMED),
             })
         })
@@ -1211,11 +1223,58 @@ impl<'a> Prover<'a> {
         if let Some(why) = goal.failure() {
             return Err(why.clone());
         }
+        let sized = small::stated_size(&goal, self.within)
+            .map(|size| small::up_to(&goal, self.within, size?, self.limits));
+        let unsized_for = match sized {
+            Some(Ok(verdict)) => {
+                crate::profile::set_tactic("small");
+                return Ok(Decided::of(goal, verdict));
+            }
+            Some(Err(why)) => Some(why),
+            None => None,
+        };
         let verdict = self
             .rule(&goal)
             .map(Verdict::Concluded)
             .or_else(NoTerm::verdict)?;
+        let verdict = self.at_small_values(&goal, verdict, unsized_for);
         Ok(Decided::of(goal, verdict))
+    }
+
+    /// `verdict`, or what the small values of what `goal` reads say of it
+    /// where the verdict leaves it open: that they do not answer it, for
+    /// `unsized_for`, where it is stated to be checked at them.
+    fn at_small_values(
+        &self,
+        goal: &Goal<'a>,
+        verdict: Verdict<'a>,
+        unsized_for: Option<Silence>,
+    ) -> Verdict<'a> {
+        if matches!(verdict, Verdict::Concluded(_)) {
+            return verdict;
+        }
+        let small = unsized_for.map_or_else(
+            || small::decide(goal, self.within, self.limits),
+            Small::Silent,
+        );
+        match (small, verdict) {
+            (Small::Concluded(concluded), _) => {
+                crate::profile::set_tactic("small");
+                Verdict::Concluded(concluded)
+            }
+            (Small::UpTo(size), Verdict::Undecided(why)) => Verdict::Undecided(Blocker::UpTo {
+                size,
+                sizable: small::stated_by(goal).is_some(),
+                why: why.reason(),
+            }),
+            (Small::Silent(silence), Verdict::Undecided(why))
+                if small::stated_size(goal, self.within).is_some() =>
+            {
+                Verdict::Undecided(Blocker::Unsized(silence.said(), why.reason()))
+            }
+            // A fault of the checker is shown as one, whatever some values say.
+            (_, verdict) => verdict,
+        }
     }
 
     fn rule(&self, goal: &Goal<'a>) -> Concluding<'a> {

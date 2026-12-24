@@ -40,6 +40,27 @@ pub struct GoalProfile {
     pub attempts: Vec<AttemptProfile>,
     /// Readback failures/unconfirmed notes with raw solver model entity dumps.
     pub readback_issues: Vec<String>,
+    /// What the goal's small values said at each size it was computed at.
+    pub sizes: Vec<SizeProfile>,
+}
+
+/// What a goal's values up to one size said of it.
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
+pub struct SizeProfile {
+    /// The size.
+    pub size: usize,
+    /// The cases it holds at.
+    pub held: usize,
+    /// The cases a type or something given refuses.
+    pub refused: usize,
+    /// The cases it has no answer at.
+    pub unread: usize,
+    /// Why the first of those has none, or the type no value was found of.
+    pub why: Option<String>,
+    /// The steps evaluation took.
+    pub steps: u64,
+    /// Wall time in microseconds.
+    pub elapsed_us: u64,
 }
 
 impl GoalProfile {
@@ -120,6 +141,15 @@ pub(crate) fn set_tactic(tactic: &'static str) {
     ACTIVE.with(|slot| {
         if let Some(p) = &mut *slot.borrow_mut() {
             p.tactic = tactic;
+        }
+    });
+}
+
+/// Records what the goal's values up to one size said of it.
+pub(crate) fn record_size(size: SizeProfile) {
+    ACTIVE.with(|slot| {
+        if let Some(p) = &mut *slot.borrow_mut() {
+            p.sizes.push(size);
         }
     });
 }

@@ -166,6 +166,16 @@ impl Atom {
         }
     }
 
+    /// Whether nothing the goal states decides it: a whole input, or a
+    /// choice of the design.
+    pub(super) fn is_free(&self) -> bool {
+        self.fields.is_empty()
+            && matches!(
+                self.root,
+                AtomOf::Local(_) | AtomOf::Const(_) | AtomOf::OpArg(..)
+            )
+    }
+
     /// Whether it is what a place holds once a call of the step wrote it.
     pub(super) fn is_written(&self) -> bool {
         self.held_at()

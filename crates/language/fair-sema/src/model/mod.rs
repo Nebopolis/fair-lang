@@ -573,6 +573,24 @@ impl Modelled {
             .collect()
     }
 
+    /// Each function, definition and op no body gives that a rule outside it
+    /// states something of. A rule under what a body gives is asked of the
+    /// body, and states nothing of what that calls.
+    #[must_use]
+    pub fn stated_outside(&self) -> BTreeSet<Sym> {
+        let mut stated = BTreeSet::new();
+        for rule in self.every::<declared::kind::Rule>() {
+            let under = rule.callable().map(|under| under.sym());
+            let by_body = under.and_then(Callable::of);
+            if by_body.is_some_and(|of| self.bodies().gives_by_body(of)) {
+                continue;
+            }
+            let open = rule.reads_open().into_iter().map(|of| of.sym());
+            stated.extend(open.filter(|of| Some(*of) != under));
+        }
+        stated
+    }
+
     /// Whether a call of `of` reads a function, definition or op of the
     /// design that no body gives, as [`Self::open_reads`] reads one.
     #[must_use]

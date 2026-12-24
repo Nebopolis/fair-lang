@@ -20,7 +20,7 @@ use fair_types::provide::Provisions;
 use super::atom::{Atom, AtomOf};
 use super::handles::{Given, GivenOf, Unmeant, Why};
 use super::machine::opened_body;
-use super::session::{BoundLocals, Interpreting, LocalBound, Meaning, Meant, Standing, Truthful};
+use super::session::{BoundLocals, Interpreting, LocalBound, Meaning, Standing, Truthful};
 use super::theory::World;
 
 /// Active structural induction context for a rule under a recursive function
@@ -319,7 +319,12 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         };
         self.inducting = None;
         let truth = match &result {
-            Ok(result) => self.rule_at(trial, result.clone(), w),
+            Ok(result) => self.rule_at(trial, LocalBound::Value(result.clone()), w),
+            // At a case with no value of the function, the rule may hold whatever it is.
+            Err(_) if self.case.is_some() => {
+                let none = LocalBound::Place(Atom::of(AtomOf::Undecided(at)));
+                self.rule_at(trial, none, w)
+            }
             Err(why) => Err(why.clone()),
         };
         (self.truth_or_failed(truth, w), result)
@@ -328,12 +333,16 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// That the rule of `trial` holds, with `result` the function's value
     /// read in the goal's own frame, so an input both read is one value,
     /// and each input a value of its own of what its type asks.
-    fn rule_at(&mut self, trial: &Trial<'m>, result: Meant<'m, W>, w: &mut W) -> Truthful<'m, W> {
+    fn rule_at(
+        &mut self,
+        trial: &Trial<'m>,
+        result: LocalBound<'m, W>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
         let at = trial.at();
-        let mut bound: BoundLocals<'m, W> =
-            (trial.result.map(|local| (local, LocalBound::Value(result))))
-                .into_iter()
-                .collect();
+        let mut bound: BoundLocals<'m, W> = (trial.result.map(|local| (local, result)))
+            .into_iter()
+            .collect();
         // The rule reads each input as the body does: a rule on an op reads
         // the provider's value as its interface's.
         for param in &trial.params {

@@ -274,4 +274,10 @@ pub(crate) enum InterpRole {
     /// The mark of a field no two elements of a collection share.
     #[role(record)]
     Unique,
+    /// The mark of a rule or a law checked at each value up to a size.
+    #[role(record)]
+    Upto,
+    /// That size.
+    #[role(field)]
+    UptoSize,
 }

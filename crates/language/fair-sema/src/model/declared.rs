@@ -1965,6 +1965,17 @@ impl Modelled {
         used
     }
 
+    /// Std's mark of a rule or a law checked at each value up to a size, and
+    /// the field that gives the size.
+    #[must_use]
+    pub fn upto_mark(&self) -> (Declared<'_, kind::Record>, Declared<'_, kind::Field>) {
+        let vocab = self.vocab();
+        (
+            Declared::of(self, vocab.upto.symbol()),
+            Declared::of(self, vocab.upto_size.symbol()),
+        )
+    }
+
     /// The record the library fills the observed role with, an observed value's mark.
     #[must_use]
     pub fn observed_mark(&self) -> Option<Declared<'_, kind::Record>> {

@@ -1369,3 +1369,24 @@ fn inconsistent_sibling_law_never_enters_said_by_even_under_tight_budget() {
         }
     }
 }
+
+#[test]
+fn a_size_whose_values_pass_the_work_limit_is_not_taken_as_checked() {
+    use std::num::NonZeroU64;
+
+    use crate::{BlockerKind, ProverLimits, Ruling};
+
+    let text = "# fair\n\
+        rule r_longer must then ∀ xs, ys ∈ list[int] · length(xs ++ ys) ≥ length(ys)\n\
+        \x20\x20via upto { size = 12 }\n";
+    let design = fixture::design(&[("a/x.fair", text)]);
+    let rule = (design.model().declared_by_design::<kind::Rule>())
+        .find(|rule| rule.name().as_str() == "r_longer")
+        .expect("r_longer");
+    let limits = ProverLimits::defaults().with_work_budget(NonZeroU64::new(40_000).expect("some"));
+    let decided = Prover::over(&design.interpreted)
+        .with_limits(limits)
+        .decide(Goal::from(Holds { rule }))
+        .expect("decides");
+    assert_eq!(decided.ruling(), Ruling::Undecided(BlockerKind::UpTo));
+}

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use fair_syntax::NodeRef;
 
 use crate::env::{Binds, Env, Header, Lookup, Owner, Through};
+use crate::interp::case::Case;
 use crate::moment::Moment;
 use fair_names::symbols::{
     Callable, ConstId, Generic, RecordId, RuleId, Sym, TypeParamId, ValueId,
@@ -1017,6 +1018,9 @@ pub struct Interpreting<'m, W: World<'m>, Over: Standing<'m> = OverDesign> {
     /// What the contracts of the calls `pins` holds state, where the
     /// session gathers them in place of giving them.
     pub(super) diverted: Option<Vec<W::Truth>>,
+    /// The case it reads the goal's inputs and its endless types at, where
+    /// the goal is asked of one.
+    pub(super) case: Option<Case<'m>>,
     /// What it was opened over.
     pub(super) over: Over,
 }
@@ -1084,7 +1088,39 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             witnesses: Vec::new(),
             pins: Vec::new(),
             diverted: None,
+            case: None,
             over,
+        }
+    }
+
+    /// This session, which reads each input of the goal and each endless
+    /// type at `case`, where there is one.
+    #[must_use]
+    pub(crate) fn at_case(self, case: Option<Case<'m>>) -> Self {
+        Interpreting { case, ..self }
+    }
+
+    /// Notes for the case that evaluation reads inside each of `operands`
+    /// that is a known text or number.
+    pub(super) fn reads_into<const N: usize>(&self, operands: [&Meant<'m, W>; N]) {
+        let Some(case) = &self.case else {
+            return;
+        };
+        for operand in operands {
+            if let Some(value @ (ValueOf::Num(_) | ValueOf::Text(_))) = operand.whole()
+                && let Ok(value) = value.clone().leave()
+            {
+                case.read_into([&value]);
+            }
+        }
+    }
+
+    /// Notes for the case that what evaluation reads holds `value`, written out.
+    pub(super) fn wrote(&self, value: &Value) {
+        if let Some(case) = &self.case
+            && let Ok(value) = value.clone().leave()
+        {
+            case.wrote(&value);
         }
     }
 }
@@ -1186,7 +1222,9 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         Over: Clone,
     {
         let root = self.env.root().instance.clone();
-        Interpreting::open_checked(self.within, root, None, self.over.clone()).of_a_goal()
+        Interpreting::open_checked(self.within, root, None, self.over.clone())
+            .of_a_goal()
+            .at_case(self.case.clone())
     }
 
     /// The session, as the evaluation of a goal or of a model of one.

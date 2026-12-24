@@ -158,6 +158,10 @@ pub struct Vocab {
     pub(crate) law: RecordId,
     /// The mark of a field no two elements of a collection share.
     pub(crate) unique: RecordId,
+    /// The mark of a rule or a law checked at each value up to a size.
+    pub(crate) upto: RecordId,
+    /// That size.
+    pub(crate) upto_size: FieldId,
     /// The optional mark of a fact the world decides.
     pub(crate) observed: Option<RecordId>,
     /// The optional channel field of `observed`.
@@ -249,6 +253,8 @@ impl Vocab {
             wire,
             law: InterpRole::law(&interp),
             unique: InterpRole::unique(&interp),
+            upto: InterpRole::upto(&interp),
+            upto_size: InterpRole::upto_size(&interp),
             observed: ModelRole::observed(&model),
             observed_by: ModelRole::observed_by(&model),
             observed_of: ModelRole::observed_of(&model),

@@ -143,6 +143,9 @@ impl<'m> Decided<'m> {
                     },
                 )
             }
+            Verdict::Concluded(Concluded::Holds(Evidence::UpTo(size))) => CitedText::new().text(
+                &format!("it holds at every value up to size {size}, as far as `via upto` asks, and is not shown past it"),
+            ),
             Verdict::Concluded(Concluded::Holds(_)) => CitedText::new().text("it holds"),
             Verdict::Undecided(why) => match &self.goal.0 {
                 GoalForms::Step(step) => CitedText::new()
@@ -300,7 +303,7 @@ impl<'m> Decided<'m> {
     pub fn unproved_law(&self) -> Option<Declared<'m, Any>> {
         let shown = match &self.verdict {
             Verdict::Concluded(Concluded::Holds(evidence)) => {
-                !matches!(evidence, Evidence::Stated { .. })
+                !matches!(evidence, Evidence::Stated { .. } | Evidence::UpTo(_))
             }
             Verdict::Concluded(Concluded::Breaks(_))
             | Verdict::Undecided(_)
@@ -333,6 +336,7 @@ impl<'m> Evidence<'m> {
             Evidence::Stated {
                 undecided: Some(_), ..
             } => EvidenceKind::StatedUndecided,
+            Evidence::UpTo(_) => EvidenceKind::UpTo,
         }
     }
 
@@ -346,7 +350,8 @@ impl<'m> Evidence<'m> {
             | Evidence::Unstated
             | Evidence::Unwritten
             | Evidence::Kept
-            | Evidence::Stated { .. } => Vec::new(),
+            | Evidence::Stated { .. }
+            | Evidence::UpTo(_) => Vec::new(),
         }
     }
 
@@ -360,7 +365,8 @@ impl<'m> Evidence<'m> {
             | Evidence::Unstated
             | Evidence::Unwritten
             | Evidence::Kept
-            | Evidence::Stated { .. } => Vec::new(),
+            | Evidence::Stated { .. }
+            | Evidence::UpTo(_) => Vec::new(),
         }
     }
 
@@ -375,7 +381,8 @@ impl<'m> Evidence<'m> {
             | Evidence::Unstated
             | Evidence::Unwritten
             | Evidence::Kept
-            | Evidence::Stated { .. } => Vec::new(),
+            | Evidence::Stated { .. }
+            | Evidence::UpTo(_) => Vec::new(),
         }
     }
 }
@@ -589,7 +596,7 @@ impl Witness<'_> {
                 }
                 out
             }
-            Witness::Inputs(inputs) => {
+            Witness::Inputs(inputs, calls) => {
                 let mut each = CitedText::new();
                 for (at, (param, shown)) in inputs.given.iter().enumerate() {
                     if at > 0 {
@@ -597,7 +604,8 @@ impl Witness<'_> {
                     }
                     each = (each.cite(param.clone())).text(" = ").then(&shown.said());
                 }
-                each.text(", where it gives ").then(&inputs.result.said())
+                (each.text(", where it gives ").then(&inputs.result.said()))
+                    .then(&read_shown(" and ", calls))
             }
             Witness::Bound(names) => {
                 let mut each = CitedText::new();
@@ -729,6 +737,9 @@ pub(crate) enum Evidence<'m> {
         /// Why the search did not decide whether it can hold, where it did not.
         undecided: Option<Blocker<'m>>,
     },
+    /// It is true at each value of what it reads up to this size, which
+    /// `via upto` states it is checked to.
+    UpTo(usize),
 }
 
 /// What shows that a goal breaks. Its tag is how the ledger says so.
@@ -774,8 +785,8 @@ pub(crate) enum Witness<'m> {
         parent: ModelValue<'m>,
     },
     /// Inputs of a function, the solver's or tried, that evaluation shows
-    /// break a rule under it.
-    Inputs(BreakingInputs<'m>),
+    /// break a rule under it, with the value of each call no body gives.
+    Inputs(BreakingInputs<'m>, ModelReads<'m>),
     /// A receiver's copy that never catches up: no flow `via latest`
     /// carries the record to it, or a step changes what it copies and sends
     /// none.

@@ -252,6 +252,30 @@ impl<'m, V: Vocabulary<'m>, Over: Standing<'m>> Interpreting<'m, Evaluator<'m, V
         read
     }
 
+    /// Whether `value`, read at `at`, each part of which is a value of its
+    /// type, is one of `ty`: each thing the type says of it whole holds.
+    ///
+    /// # Errors
+    /// Why it has no truth.
+    pub(crate) fn is_of(
+        &mut self,
+        (value, at): (EvalValue, NodeRef),
+        ty: TyId,
+        w: &mut Evaluator<'m, V>,
+    ) -> Result<bool, NoValue> {
+        let known = Meant::known(Interim::from(value), self.resolved(ty));
+        let mut holds = Ok(true);
+        for says in self.says_whole(ty) {
+            let one = self.says_of(&known, ty, &says, at, w);
+            holds = (one.map_err(Why::no_value)).and_then(|one| self.truth_read(one, w));
+            if holds != Ok(true) {
+                break;
+            }
+        }
+        self.clear_goal();
+        holds
+    }
+
     /// Each value declared of the record `of`, as far as it computes.
     pub(crate) fn declared_values(
         &mut self,

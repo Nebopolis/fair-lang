@@ -108,7 +108,13 @@ impl SkolemPlan<'_> {
 /// Peels leading `∀ vars ∈ Domain::Type(ty) [where filter]` and `P ⇒ ...`
 /// prefixes from `rule`, returning `None` when the rule has no leading
 /// type-domain universal quantifier.
-pub(super) fn skolem_plan<'m>(rule: Contract<'m>) -> Option<SkolemPlan<'m>> {
+pub(super) fn skolem_plan(rule: Contract<'_>) -> Option<SkolemPlan<'_>> {
+    peeled(rule, usize::MAX)
+}
+
+/// The plan of `rule` with at most the first `most` variables its leading
+/// `∀` binds peeled: a `∀` that binds one past them stays in the body.
+fn peeled<'m>(rule: Contract<'m>, most: usize) -> Option<SkolemPlan<'m>> {
     let mut vars: Vec<(LocalRef<'m>, TyId, NodeRef)> = Vec::new();
     let mut guards: Vec<TermRef<'m>> = Vec::new();
     let mut seen: std::collections::HashSet<Sym> = std::collections::HashSet::new();
@@ -125,7 +131,8 @@ pub(super) fn skolem_plan<'m>(rule: Contract<'m>) -> Option<SkolemPlan<'m>> {
                 filter,
                 body,
             }) => {
-                if bound.iter().any(|var| seen.contains(&var.symbol())) {
+                let repeats = bound.iter().any(|var| seen.contains(&var.symbol()));
+                if repeats || vars.len() + bound.len() > most {
                     break;
                 }
                 let at = cur.at();
@@ -156,7 +163,12 @@ pub(super) fn skolem_plan<'m>(rule: Contract<'m>) -> Option<SkolemPlan<'m>> {
 /// leading `∀` and guards peeled, or, where it has no leading `∀`, its
 /// condition as the one guard.
 pub(super) fn law_plan(rule: Contract<'_>) -> SkolemPlan<'_> {
-    skolem_plan(rule).unwrap_or_else(|| SkolemPlan {
+    law_plan_of(rule, usize::MAX)
+}
+
+/// [`law_plan`] with at most the first `most` variables peeled.
+pub(super) fn law_plan_of(rule: Contract<'_>, most: usize) -> SkolemPlan<'_> {
+    peeled(rule, most).unwrap_or_else(|| SkolemPlan {
         vars: Vec::new(),
         guards: rule.when().into_iter().collect(),
         body: rule.then(),
@@ -566,6 +578,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// `- of`: the number opposite to that of `of`.
     fn negated_number(&mut self, t: TermRef<'m>, of: TermRef<'m>, w: &mut W) -> Meaning<'m, W> {
         let of = self.meant(of, w)?;
+        self.reads_into([&of]);
         let (of_ty, ty, at) = (of.ty, t.ty(), t.at());
         self.folded(
             [of],
@@ -583,7 +596,12 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// The term `t`, whose value is written in it.
     fn written(&self, t: TermRef<'m>) -> Meaning<'m, W> {
         match t.written(self.model.signed().names(), self.model.signed()) {
-            Some(value) => Ok(Meant::known(value, t.ty())),
+            Some(value) => {
+                if let Some(whole) = value.whole() {
+                    self.wrote(whole);
+                }
+                Ok(Meant::known(value, t.ty()))
+            }
             None => Err(self.unwritten(t)),
         }
     }
@@ -687,7 +705,12 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                     return Err(NoValue::Past(Limit::Depth, at).into());
                 }
                 match this.computed_once(Once::Kept(Kept::Const(of)), at) {
-                    Some(computed) => computed,
+                    Some(computed) => {
+                        if let Some(value) = computed.as_ref().ok().and_then(Meant::whole) {
+                            this.wrote(value);
+                        }
+                        computed
+                    }
                     None => Ok(this.const_chosen(of, ty, at, w)?.declared_as(of.symbol())),
                 }
             },
@@ -812,6 +835,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     ) -> Meaning<'m, W> {
         let template = self.meant(template, w)?;
         let holes = self.meant(holes, w)?;
+        if let (Some(case), Some(Ok(value))) =
+            (&self.case, holes.whole().map(|value| value.clone().leave()))
+        {
+            case.read_into([&value]);
+        }
         let (at, ty) = (t.at(), t.ty());
         let symbols = self.model.signed().names().symbols();
         self.folded(
@@ -1431,6 +1459,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let ((low, low_ty), (high, high_ty)) = op.ordered(left, right);
         let low_opt = self.shape(low_ty)?.held().is_some();
         let high_opt = self.shape(high_ty)?.held().is_some();
+        self.reads_into([&low, &high]);
         self.folded_truth(
             [low, high],
             t.ty(),
@@ -1495,6 +1524,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         w: &mut W,
     ) -> Truthful<'m, W> {
         let (left, right) = (self.meant(left_t, w)?, self.meant(right_t, w)?);
+        self.reads_into([&left, &right]);
         let ((count, _), (most, ty)) = op.ordered((left, left_t.ty()), (right, right_t.ty()));
         let (ty, at) = (self.resolved(ty), right_t.at());
         let one = known_of(Value::Num(Rational::from(1)), ty);
@@ -1522,6 +1552,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         w: &mut W,
     ) -> Meaning<'m, W> {
         let (a, b) = (self.meant(left, w)?, self.meant(right, w)?);
+        self.reads_into([&a, &b]);
         let met = self.trigger(t.law_head(), &[&a, &b], w);
         let (tys, ty, at) = ((a.ty, b.ty), t.ty(), t.at());
         let made = self.folded(
@@ -1663,6 +1694,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         w: &mut W,
     ) -> Meaning<'m, W> {
         let (a, b) = (self.meant(left, w)?, self.meant(right, w)?);
+        self.reads_into([&a, &b]);
         let met = self.trigger(t.law_head(), &[&a, &b], w);
         let (ty, at) = (t.ty(), t.at());
         let made = self.folded(
