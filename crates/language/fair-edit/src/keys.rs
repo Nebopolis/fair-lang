@@ -6,7 +6,7 @@ use std::num::NonZeroU32;
 
 use fair_base::{DesignPath, FolderPath, Located, Name, ShortHash};
 use fair_lang_base::{FileId, Span};
-use fair_syntax::{File, Node, NodeId, Origin, OwnLine, PartKind, UseDecl, Words, pieces};
+use fair_syntax::{Change, File, Node, NodeId, Origin, OwnLine, PartKind, UseDecl, Words, pieces};
 
 pub(crate) use fair_syntax::Spot;
 
@@ -146,6 +146,18 @@ impl<'d> Sheet<'d> {
     #[must_use]
     pub fn text_over(&self, span: Span) -> Option<&'d str> {
         self.text.get(span.start() as usize..span.end() as usize)
+    }
+
+    /// The line of the file the first byte of `span` is on.
+    #[must_use]
+    pub fn line_over(&self, span: Span) -> &'d str {
+        self.line_around(span.start() as usize).1
+    }
+
+    /// Each small change of the file, as [`File::changes`] lists them.
+    #[must_use]
+    pub fn changes(&self) -> Vec<Change> {
+        self.file.changes(self.text)
     }
 
     /// The raw source text of each top-level `use` line in this file, in file order.

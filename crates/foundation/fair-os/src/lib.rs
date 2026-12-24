@@ -9,7 +9,8 @@
 //! process group of its own, the processes of this machine, a file written
 //! beside its path and moved into place, an exclusive lock on a file, and a
 //! path held while its process lives, which a sweep removes once its
-//! process ended ([`HeldPath`]).
+//! process ended ([`HeldPath`]). It also runs a caller's work on several
+//! threads at once ([`side_by_side`]).
 //!
 //! Every program runs through a [`Runner`]: [`Processes`] starts it as a
 //! process, and with the `fake` feature [`Scripted`] answers it in a test.
@@ -30,6 +31,8 @@
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![deny(dead_code, unreachable_pub, unnameable_types)]
 
+/// Work done side by side on this process's threads.
+mod beside;
 /// What the disk holds at a path, and the moves, links and modes a caller makes there.
 mod disk;
 /// The reads of the outside world, each into a form: the disk, standard input, the environment and a program's pipes.
@@ -60,6 +63,7 @@ mod socket;
 /// A working tree on disk implementing the files read/write pathway.
 mod tree;
 
+pub use beside::side_by_side;
 pub use disk::{Entry, Facts};
 pub use edge::Chunk;
 pub use edge::{Disk, Emitted, Env, FileStream, LinesOf, NextLine, Stdin, WakingLines};

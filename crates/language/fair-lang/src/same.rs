@@ -406,7 +406,7 @@ impl Design {
             && self.node_via_attributes(key).is_empty()
     }
 
-    fn node_part(&self, key: NodeKey) -> Option<&NodePart> {
+    pub(crate) fn node_part(&self, key: NodeKey) -> Option<&NodePart> {
         self.part(&fair_base::PartKey::Section(key))
             .and_then(Part::as_node)
     }

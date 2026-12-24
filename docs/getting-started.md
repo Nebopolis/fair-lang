@@ -45,6 +45,7 @@ Use these inspection commands to dig into any finding:
 - `fair explain --dir <DIR> <RULE>` prints every transition checked against `<RULE>` and whether it holds, breaks, or stays undecided.
 - `fair audit <DIR>` summarizes proved rules, rules nothing shows, assumptions, failed rules, and state machines across the whole design.
 - `fair same <DIR> --base <OLD_DIR>` lists the nodes a rewrite reached, and says which of them still say what they said.
+- `fair poke <DIR> <NODE>` changes each line of a node in turn, and lists the changes that no rule or type notices. State a rule that notices the change, or cut the line.
 - `fair show --dir <DIR> <NODE>` prints a node with its resolved attributes.
 - `fair open <DIR>` lists open holes (`?`), debts, and unresolved questions, most depended-on first.
 - `fair reference [TOPIC]` prints the built-in language index, `grammar`, `kinds`, `std`, or any `std.<module>` source.

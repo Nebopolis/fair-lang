@@ -14,6 +14,7 @@
 extern crate self as fair_syntax;
 
 mod bound;
+mod changes;
 mod climb;
 mod code;
 mod cursor;
@@ -49,6 +50,7 @@ mod word;
 #[cfg(test)]
 mod tests;
 
+pub use changes::Change;
 pub use climb::Spelling;
 pub use code::ParseCode;
 pub use draft::Lines;

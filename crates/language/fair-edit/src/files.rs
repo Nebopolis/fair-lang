@@ -8,6 +8,7 @@ use fair_base::{
     PathChange, RepoDir, RepoPath, TextFile, Unreadable, Unwritten,
 };
 use fair_form::{Fault, Format, Print, Printer, Raw};
+use fair_syntax::Change;
 
 /// A design's `.fair` files and its ids table, and where its folder sits in its repository.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
@@ -115,6 +116,19 @@ impl DesignFiles {
     /// Each `.fair` file's path and text, in path order.
     pub(crate) fn fair_files(&self) -> impl Iterator<Item = (&DesignPath, &str)> + Clone {
         (self.texts.iter()).filter_map(|(file, text)| Some((file.as_fair()?, text.0.as_str())))
+    }
+
+    /// These files with `change`, one of [`File::changes`](fair_syntax::File::changes)
+    /// of the file at `path`, made there. None where no such file holds its bytes.
+    #[must_use]
+    pub fn changed(&self, path: &DesignPath, change: &Change) -> Option<DesignFiles> {
+        let mut text = self.fair_text(path)?.to_owned();
+        let at = change.at.start() as usize..change.at.end() as usize;
+        text.get(at.clone())?;
+        text.replace_range(at, &change.becomes);
+        let mut files = self.clone();
+        files.put(&TextFile::Fair(path.clone()), DesignText(text));
+        Some(files)
     }
 
     /// The text of the `.fair` file at `path`, when held.
