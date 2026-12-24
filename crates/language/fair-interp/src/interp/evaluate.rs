@@ -6,7 +6,7 @@
 
 use fair_syntax::NodeRef;
 
-use crate::eval::{Evaluator, Locals, Met, ReckonedTruth, Vocabulary};
+use crate::eval::{Evaluator, Locals, Met, ReckonedTruth, UnreadFact, Vocabulary};
 use crate::moment::Moment;
 use fair_names::symbols::{RecordId, Sym};
 use fair_sema::form::AttrSite;
@@ -157,8 +157,9 @@ impl<'m, V: Vocabulary<'m>, Over: Standing<'m>> Interpreting<'m, Evaluator<'m, V
 
     /// Whether the refinement `meets` asks holds of its value, with the
     /// obligation's facts given first: vacuous where the domain kept a
-    /// fact's place, else the first part it fails of, else the first
-    /// reason a part did not compute, else that it holds.
+    /// fact's place, else the first part it fails of, which is unreached
+    /// where a fact has no truth, else the first reason a part did not
+    /// compute, else that it holds.
     pub(crate) fn met_of(
         &mut self,
         owed: Owed<'m>,
@@ -167,6 +168,7 @@ impl<'m, V: Vocabulary<'m>, Over: Standing<'m>> Interpreting<'m, Evaluator<'m, V
     ) -> Met<'m> {
         // A place an earlier answer kept is no fact of this goal.
         let _ = w.vacuous();
+        let _ = w.unread_fact();
         if let Some(why) = owed.value.body().error() {
             return Met::NotComputed(ModelNoValue::new(self.model, NoValue::Error(why.clone())));
         }
@@ -176,7 +178,13 @@ impl<'m, V: Vocabulary<'m>, Over: Standing<'m>> Interpreting<'m, Evaluator<'m, V
         if let Some(place) = w.vacuous() {
             return Met::Vacuous(place);
         }
-        self.met_from(parts, w)
+        match (self.met_from(parts, w), w.unread_fact()) {
+            (Met::Fails(_), Some(UnreadFact(why))) => {
+                let why = why.unwrap_or(NoValue::Undecided(owed.value.at()));
+                Met::Unreached(ModelNoValue::new(self.model, why))
+            }
+            (met, _) => met,
+        }
     }
 
     /// A refinement goal's answer from its parts, each with its truth: the

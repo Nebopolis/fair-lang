@@ -25,7 +25,9 @@ use crate::interp::session::Interpreting;
 mod domain;
 pub(crate) mod folders;
 
-pub(crate) use domain::{DesignStated, Evaluator, GivenHolds, ReckonedTruth, Vocabulary};
+pub(crate) use domain::{
+    DesignStated, Evaluator, GivenHolds, ReckonedTruth, UnreadFact, Vocabulary,
+};
 
 /// The frames open when calls nest [`fair_value::Bound::DEPTH`] deep: theirs and the root's.
 pub(crate) const FRAMES: usize = fair_value::Bound::DEPTH + 1;
@@ -40,6 +42,9 @@ pub enum Met<'m> {
     Vacuous(u32),
     /// It does not hold of this part of the value.
     Fails(ModelPartial<'m>),
+    /// It does not hold of the value, and a fact the value stands under
+    /// has no truth, for this reason, so it may never stand there.
+    Unreached(ModelNoValue<'m>),
     /// It does not compute: the reason of the first part that did not.
     NotComputed(ModelNoValue<'m>),
 }

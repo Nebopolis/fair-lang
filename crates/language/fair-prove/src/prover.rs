@@ -8,7 +8,7 @@ use std::sync::{Mutex, PoisonError};
 
 use fair_lang_base::Reported;
 
-use fair_interp::eval::Eval;
+use fair_interp::eval::{Eval, Met};
 use fair_interp::interp::handles::Given;
 use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::readback::{OpenValues, ReadBack};
@@ -77,8 +77,8 @@ impl<'a> ByEval<'a> {
     }
 
     /// Whether the value meets its refinement, where it computes.
-    fn meets(&mut self, goal: &Meets<'a>) -> Option<Concluded<'a>> {
-        Concluded::of_met(self.eval.meets(goal.obligation)).ok()
+    fn meets(&mut self, goal: &Meets<'a>) -> Met<'a> {
+        self.eval.meets(goal.obligation)
     }
 
     /// Two steps that both take a pair whatever holds break it on the
@@ -468,9 +468,9 @@ impl<'p, 'a> BySolver<'p, 'a> {
                         ..child
                     };
                     let goal = Meets { obligation };
-                    let res = match eval.meets(&goal) {
-                        Some(decided) => Ok(decided),
-                        None => ob_child.meets_with_active(&goal),
+                    let res = match Concluded::of_met(eval.meets(&goal)) {
+                        Ok(decided) => Ok(decided),
+                        Err(_) => ob_child.meets_with_active(&goal),
                     };
                     if ob_hit.get() {
                         child_hit_cycle.set(true);
@@ -1365,8 +1365,11 @@ impl<'a> Prover<'a> {
         match &goal.0 {
             GoalForms::Meets(goal) => {
                 let res = match eval.meets(goal) {
-                    Some(decided) => eval_hit(decided),
-                    None => solver().meets(goal),
+                    Met::Unreached(why) => solver().meets(goal).map_err(|no| no.or_unread(why)),
+                    met => match Concluded::of_met(met) {
+                        Ok(decided) => eval_hit(decided),
+                        Err(_) => solver().meets(goal),
+                    },
                 };
                 self.verified
                     .record_obligation(goal.obligation, is_unconditionally_verified(&res));

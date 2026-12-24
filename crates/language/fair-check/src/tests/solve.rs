@@ -165,6 +165,72 @@ fn a_const_out_of_range_is_undecided() {
 }
 
 #[test]
+fn a_case_under_a_guard_that_stops_does_not_break_what_its_value_is_asked() {
+    // The list holds 100 members, so the guard is false and `0` is never given.
+    let members = vec!["1"; 100].join(", ");
+    let text = format!(
+        "type pos = int where self > 0\n\
+        const l: list[int] = [{members}]\n\
+        fn len(xs: list[int]) → int\n  | [] → 0\n  | [_, ...@r] → 1 + len(r)\n\
+        fn g(n: int) → pos\n  | _ when len(l) < 100 → 0\n  | _ → 1\n"
+    );
+    let design = Design::load(&text);
+    let rows = verdicts(&design);
+    assert!(
+        rows.iter()
+            .all(|decided| decided.decision() != Decision::Breaks),
+        "no value of g breaks pos: {rows:?}"
+    );
+}
+
+#[test]
+fn a_case_under_a_guard_stated_false_does_not_break_what_its_value_is_asked() {
+    let text = "type pos = int where self > 0\n\
+        const b: bool = ? where result = false\n\
+        fn g(n: int) → pos\n  | _ when b → 0\n  | _ → 1\n";
+    let design = Design::load(text);
+    let rows = verdicts(&design);
+    assert!(
+        rows.iter()
+            .all(|decided| decided.decision() != Decision::Breaks),
+        "no value of g breaks pos: {rows:?}"
+    );
+}
+
+/// What is decided of the one goal `guard` leaves, with `before` declared.
+fn under_guard(before: &str, guard: &str, value: &str) -> Vec<Decision> {
+    let text = format!(
+        "type pos = int where self > 0\n{before}\
+        fn g(n: int) → pos\n  | _ when {guard} → {value}\n  | _ → 1\n"
+    );
+    let design = Design::load(&text);
+    verdicts(&design).iter().map(Decided::decision).collect()
+}
+
+#[test]
+fn a_case_under_a_guard_that_may_hold_breaks_what_its_value_is_asked() {
+    let open = under_guard("const b: bool = ?\n", "b", "0");
+    assert!(open.contains(&Decision::Breaks), "{open:?}");
+    let some = under_guard(
+        "fn p(n: int) → bool = ? where result ⇒ n < 5\n",
+        "p(n)",
+        "n",
+    );
+    assert!(some.contains(&Decision::Breaks), "{some:?}");
+}
+
+#[test]
+fn a_case_under_a_guard_of_no_body_is_undecided() {
+    for value in ["0", "n"] {
+        let decided = under_guard("fn p(n: int) → bool\n", "p(n)", value);
+        assert!(
+            decided.contains(&Decision::Undecided) && !decided.contains(&Decision::Breaks),
+            "{value}: {decided:?}"
+        );
+    }
+}
+
+#[test]
 fn a_goal_under_a_binder_assumes_its_member_is_in_its_domain() {
     let text = "type pos = int where self > 0\n\
         fn need(p: pos) → int = p\n\
