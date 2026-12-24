@@ -208,6 +208,8 @@ pub struct MachineSpec {
     pub refines: Option<NodePath>,
     /// Declared field names on the machine's state record, if any.
     pub state_fields: Vec<String>,
+    /// The one of `state_fields` that holds the machine's state, where it is a field of a record.
+    pub phase_field: Option<String>,
     /// Modeled finite-domain fields on the state record, then the design vars beside it that the
     /// machine's steps alone write.
     pub finite_fields: Vec<StateFieldSpec>,
@@ -646,6 +648,13 @@ impl Design {
                     .collect()
             });
 
+            let state_at = m.state().path().last().copied();
+            let phase_field = m.state_record().and_then(|rec| {
+                (rec.members().filter_map(Declared::as_kind::<kind::Field>))
+                    .find(|field| Some(field.id()) == state_at)
+                    .map(|field| field.name().to_string())
+            });
+
             let finite_ctx = FiniteContext::of(m);
             let mut steps = MachineSteps {
                 events: m.events().map(|ev| ev.path().to_string()).collect(),
@@ -694,6 +703,7 @@ impl Design {
                 component: machine.home().map(|c| Declared::path(&c)),
                 refines: machine.refines().map(|p| p.path()),
                 state_fields,
+                phase_field,
                 finite_fields: finite_machine.fields,
                 inputs: finite_machine.inputs,
                 states,

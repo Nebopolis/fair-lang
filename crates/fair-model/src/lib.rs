@@ -15,6 +15,8 @@
 mod checker;
 /// A second prover's answer to each goal the checker decided.
 mod cross;
+/// What the fields a trace records say of a transition.
+mod fields;
 /// Deterministic `.fair` machine specification to TLA+ (`.tla` + `.cfg`) lowering.
 mod lower;
 /// Declarative real-world fact-finding probes and `design/meta/` evidence tables.
@@ -37,7 +39,7 @@ pub use probes::{
 };
 pub use trace::{
     MachineTraceCoverage, TRACE_VERSION, TraceActions, TraceEvent, TraceFieldValue, TraceFileFault,
-    TraceMismatch, TraceMismatchKind, TraceReport, format_jsonl_trace, trace_report,
+    TraceGap, TraceMismatch, TraceMismatchKind, TraceReport, format_jsonl_trace, trace_report,
     uncovered_reachable, verify_jsonl_trace, verify_jsonl_trace_file,
     verify_jsonl_trace_file_report, verify_jsonl_trace_report, write_jsonl_trace_file,
 };

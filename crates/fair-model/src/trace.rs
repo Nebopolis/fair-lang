@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use fair_lang::MachineTransition;
 
+use crate::fields::{Known, Taken, known, taken};
 use crate::lower::LoweredMachine;
 
 /// Exact-match version for the `# fair-trace <version>` JSONL trace header.
@@ -43,6 +44,17 @@ pub enum TraceFieldValue {
     Null,
 }
 
+impl std::fmt::Display for TraceFieldValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bool(value) => write!(f, "{value}"),
+            Self::Int(value) => write!(f, "{value}"),
+            Self::Text(value) => f.write_str(value),
+            Self::Null => f.write_str("none"),
+        }
+    }
+}
+
 /// One execution trace step emitted in language-agnostic JSONL format by a test suite.
 ///
 /// Minimal JSONL line shape:
@@ -65,7 +77,8 @@ pub struct TraceEvent {
     pub event: String,
     /// State observed after the event.
     pub next: String,
-    /// Optional observed state-record field snapshot validated against declared `state_fields`.
+    /// Optional state-record fields as observed after the event. Each has to hold a value the
+    /// step's effects allow, and one no effect of the step writes has to keep its value.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub fields: BTreeMap<String, TraceFieldValue>,
     /// Optional observed external calls/actions emitted during this step, checked against
@@ -163,6 +176,10 @@ pub enum TraceMismatchKind {
     IllegalTransition,
     /// The trace reported a field key not declared on the machine's state record.
     UnknownField,
+    /// A recorded field holds a value that the step taken does not give it.
+    WrongField,
+    /// The guard of the step taken is false of the fields recorded before it.
+    FalseGuard,
     /// The trace observed an external action/call not declared on the matched transition.
     UnmodeledAction,
 }
@@ -176,6 +193,17 @@ pub struct TraceMismatch {
     pub kind: TraceMismatchKind,
     /// Human-readable explanation.
     pub message: String,
+}
+
+/// Something of a machine's steps that a trace does not show, or that the model does not decide.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TraceGap {
+    /// Machine `.fair` path.
+    pub machine: String,
+    /// What is not checked, and why.
+    pub reason: String,
+    /// How many of the trace's steps it is so of.
+    pub steps: usize,
 }
 
 /// State and transition coverage achieved for one machine by a trace run.
@@ -218,6 +246,8 @@ pub struct TraceReport {
     pub events_checked: usize,
     /// Every conformance mismatch found.
     pub mismatches: Vec<TraceMismatch>,
+    /// What no step was checked for, or only some: a trace with a gap is not shown to conform.
+    pub gaps: Vec<TraceGap>,
     /// Per-machine state and transition coverage.
     pub coverage: Vec<MachineTraceCoverage>,
 }
@@ -393,6 +423,10 @@ struct TraceState {
     actions: TraceActions,
     mismatches: Vec<TraceMismatch>,
     last_state: BTreeMap<(usize, Option<String>), String>,
+    /// The fields each instance's last step recorded.
+    last_fields: BTreeMap<(usize, Option<String>), Known>,
+    /// How many steps of each machine each gap is of.
+    gaps: BTreeMap<(usize, String), usize>,
     covered_states: Vec<BTreeSet<String>>,
     covered_transitions: Vec<BTreeSet<usize>>,
 }
@@ -416,6 +450,19 @@ impl TraceState {
 
         let stream_key = (m_idx, ev.instance.clone());
         let prev_state = self.last_state.get(&stream_key).cloned();
+        let (after, wrong) = known(machine, &ev.next, &ev.fields);
+        for why in wrong {
+            self.mismatches.push(TraceMismatch {
+                line,
+                kind: TraceMismatchKind::WrongField,
+                message: format!("machine `{}` {why}", machine.source_name),
+            });
+        }
+        let before = self.last_fields.insert(stream_key.clone(), after.clone());
+        // Steps of no named instance, or apart, say nothing of each other's fields.
+        let before = before
+            .filter(|_| ev.instance.is_some() && prev_state.as_ref() == Some(&ev.state))
+            .unwrap_or_default();
 
         if ev.event == "INIT" {
             if !machine.initial.is_empty() && !machine.initial.iter().any(|s| s == &ev.next) {
@@ -458,16 +505,59 @@ impl TraceState {
             });
         }
 
-        self.check_transition(line, m_idx, machine, &ev);
+        self.check_transition((line, m_idx), machine, &ev, (&before, &after));
         self.last_state.insert(stream_key, ev.next);
+    }
+
+    /// The transitions of `named` that the fields recorded around the step `ev` allow, noting what
+    /// they leave unchecked: none, with a mismatch, where they allow no transition.
+    fn allowed(
+        &mut self,
+        (line, m_idx): (usize, usize),
+        machine: &LoweredMachine,
+        ev: &TraceEvent,
+        (named, fields): (Vec<usize>, (&Known, &Known)),
+    ) -> Vec<usize> {
+        let mut allowed = Vec::new();
+        let mut unchecked: Option<Vec<String>> = None;
+        let mut refused: Option<(TraceMismatchKind, String)> = None;
+        for index in named {
+            match taken(machine, &machine.transitions[index], fields) {
+                Taken::Allowed(gaps) => {
+                    allowed.push(index);
+                    if unchecked.as_ref().is_none_or(|had| gaps.len() < had.len()) {
+                        unchecked = Some(gaps);
+                    }
+                }
+                Taken::Refused(kind, why) => {
+                    refused.get_or_insert((kind, why));
+                }
+            }
+        }
+        for gap in unchecked.into_iter().flatten() {
+            *self.gaps.entry((m_idx, gap)).or_default() += 1;
+        }
+        if allowed.is_empty()
+            && let Some((kind, why)) = refused
+        {
+            self.mismatches.push(TraceMismatch {
+                line,
+                kind,
+                message: format!(
+                    "machine `{}` takes `{}` on `{}` → `{}`, {why}",
+                    machine.source_name, ev.state, ev.event, ev.next
+                ),
+            });
+        }
+        allowed
     }
 
     fn check_transition(
         &mut self,
-        line: usize,
-        m_idx: usize,
+        (line, m_idx): (usize, usize),
         machine: &LoweredMachine,
         ev: &TraceEvent,
+        fields: (&Known, &Known),
     ) {
         let matching: Vec<usize> = machine
             .transitions
@@ -488,7 +578,10 @@ impl TraceState {
                     machine.source_name, ev.state, ev.event, ev.next
                 ),
             });
-        } else {
+            return;
+        }
+        let matching = self.allowed((line, m_idx), machine, ev, (matching, fields));
+        if !matching.is_empty() {
             self.covered_states[m_idx].insert(ev.state.clone());
             self.covered_states[m_idx].insert(ev.next.clone());
             let mut covered = false;
@@ -596,6 +689,8 @@ pub fn trace_report(lowered: &[LoweredMachine], jsonl: &str, actions: TraceActio
         actions,
         mismatches: Vec::new(),
         last_state: BTreeMap::new(),
+        last_fields: BTreeMap::new(),
+        gaps: BTreeMap::new(),
         covered_states: vec![BTreeSet::new(); lowered.len()],
         covered_transitions: vec![BTreeSet::new(); lowered.len()],
     };
@@ -650,9 +745,15 @@ pub fn trace_report(lowered: &[LoweredMachine], jsonl: &str, actions: TraceActio
     }
 
     let coverage = state.build_coverage(lowered);
+    let gaps = (state.gaps.into_iter()).map(|((m_idx, reason), steps)| TraceGap {
+        machine: lowered[m_idx].source_name.clone(),
+        reason,
+        steps,
+    });
     TraceReport {
         events_checked,
         mismatches: state.mismatches,
+        gaps: gaps.collect(),
         coverage,
     }
 }
@@ -681,6 +782,7 @@ mod tests {
             component: None,
             refines: None,
             state_fields: vec!["state".into(), "bolt".into()],
+            phase_field: Some("state".into()),
             finite_fields: Vec::new(),
             inputs: Vec::new(),
             states: vec!["closed".into(), "open".into(), "locked".into()],
@@ -886,6 +988,7 @@ mod tests {
             component: None,
             refines: None,
             state_fields: Vec::new(),
+            phase_field: None,
             finite_fields: Vec::new(),
             inputs: Vec::new(),
             states: vec!["ready".into(), "done".into()],
@@ -918,6 +1021,7 @@ mod tests {
             component: None,
             refines: None,
             state_fields: Vec::new(),
+            phase_field: None,
             finite_fields: Vec::new(),
             inputs: Vec::new(),
             states: vec!["idle".into(), "armed".into(), "done".into()],
@@ -957,6 +1061,120 @@ mod tests {
         }
     }
 
+    fn load_design(src: &str) -> fair_lang::Design {
+        let kinds =
+            fair_lang::Kinds::new(Vec::new()).unwrap_or_else(|e| panic!("kinds failed: {e:?}"));
+        let decls = fair_lang::Declarations::new(kinds, Vec::new())
+            .unwrap_or_else(|e| panic!("decls failed: {e:?}"));
+        let std = fair_lang::Std::load(&decls).unwrap_or_else(|e| panic!("std load failed: {e:?}"));
+        let path: fair_base::DesignPath = "m/m.fair".parse().unwrap_or_else(|_| unreachable!());
+        let text = fair_lang::DesignText::read_bytes(src.as_bytes())
+            .unwrap_or_else(|e| panic!("text failed: {e:?}"));
+        let files: fair_lang::DesignFiles = [(fair_base::DesignFile::fair(path), text)]
+            .into_iter()
+            .collect();
+        fair_lang::Design::load(&std, files)
+    }
+
+    /// A step: its state, its event, the next state and the fields it records.
+    type Step<'a> = (&'a str, &'a str, &'a str, &'a [(&'a str, TraceFieldValue)]);
+
+    /// The report of a trace of one gun over a machine
+    /// whose record has the fields `more` too.
+    fn gun(more: &str, steps: &[Step<'_>]) -> TraceReport {
+        let design = load_design(&format!(
+            "\
+# fair
+use std.observed
+interface Api
+  op arm()
+  op fire()
+component user
+  via observed.outside
+component gun
+enum Phase = idle | busy
+record State {{ phase: Phase, armed: bool = false, safe: bool = false{more} }}
+effect arming writes armed
+  rule r_arm must then armed'
+effect disarming writes armed
+  rule r_disarm must then ¬ armed'
+effect making_safe writes safe
+  rule r_safe must then safe'
+flow user → gun {{ Api.arm, Api.fire }}
+machine m of gun over State.phase initial idle otherwise refuse
+  idle on Api.arm → idle do arming
+  idle on Api.fire
+    | armed → busy do disarming
+    | else → stay
+  busy on Api.arm → stay
+  busy on Api.fire → idle do making_safe
+"
+        ));
+        let events: Vec<TraceEvent> = steps
+            .iter()
+            .map(|(state, event, next, fields)| {
+                let step = TraceEvent::step("m.m", Some("g"), *state, *event, *next);
+                (fields.iter()).fold(step, |step, (name, value)| {
+                    step.with_field(*name, value.clone())
+                })
+            })
+            .collect();
+        let text = format_jsonl_trace(&events).unwrap_or_else(|e| panic!("format failed: {e}"));
+        verify_jsonl_trace_report(&crate::lower::lower_design(&design), &text)
+    }
+
+    fn kinds(report: &TraceReport) -> Vec<(usize, TraceMismatchKind)> {
+        report.mismatches.iter().map(|m| (m.line, m.kind)).collect()
+    }
+
+    const YES: TraceFieldValue = TraceFieldValue::Bool(true);
+    const NO: TraceFieldValue = TraceFieldValue::Bool(false);
+
+    #[test]
+    fn a_recorded_field_holds_what_the_effects_of_its_step_allow() {
+        let start = ("idle", "INIT", "idle", &[("armed", NO), ("safe", NO)][..]);
+        let armed = ("idle", "arm", "idle", &[("armed", YES), ("safe", NO)][..]);
+        let fired = ("idle", "fire", "busy", &[("armed", NO), ("safe", NO)][..]);
+        let good = gun("", &[start, armed, fired]);
+        assert_eq!((kinds(&good), &good.gaps), (Vec::new(), &Vec::new()));
+
+        // The effect did nothing.
+        let unarmed = ("idle", "arm", "idle", &[("armed", NO), ("safe", NO)][..]);
+        let lost = gun("", &[start, unarmed]);
+        assert_eq!(kinds(&lost), [(3, TraceMismatchKind::WrongField)]);
+
+        // A field another step writes changed with it.
+        let moved = ("idle", "arm", "idle", &[("armed", YES), ("safe", YES)][..]);
+        let beside = gun("", &[start, moved]);
+        assert_eq!(kinds(&beside), [(3, TraceMismatchKind::WrongField)]);
+
+        // It fired with nothing armed.
+        let early = gun("", &[start, fired]);
+        assert_eq!(kinds(&early), [(3, TraceMismatchKind::FalseGuard)]);
+    }
+
+    #[test]
+    fn a_trace_says_what_of_its_steps_it_leaves_unchecked() {
+        let start = ("idle", "INIT", "idle", &[("armed", NO), ("safe", NO)][..]);
+        let bare = ("idle", "arm", "idle", &[("safe", NO)][..]);
+        let fired = ("idle", "fire", "busy", &[("armed", NO), ("safe", NO)][..]);
+        let report = gun(", owner: text = \"\"", &[start, bare, fired]);
+        assert_eq!(kinds(&report), []);
+        let gaps: Vec<(&str, usize)> = report
+            .gaps
+            .iter()
+            .map(|gap| (gap.reason.as_str(), gap.steps))
+            .collect();
+        assert_eq!(
+            gaps,
+            [
+                ("a guard is not checked: no step before records `armed`", 1),
+                ("the model holds no values of `owner`", 2),
+                ("the trace leaves out `armed`", 1),
+            ]
+        );
+    }
+
     #[test]
     fn finite_fields_and_invariants_pass_and_catch_violations_in_builtin_bfs() {
         let good_src = "\
@@ -987,21 +1205,6 @@ machine m of srv over State.phase initial free otherwise refuse
 rule r_held for m must when phase = held then (ready ∧ locked)
 rule r_free for m must when phase = free then ¬ locked
 ";
-        let load_design = |src: &str| {
-            let kinds =
-                fair_lang::Kinds::new(Vec::new()).unwrap_or_else(|e| panic!("kinds failed: {e:?}"));
-            let decls = fair_lang::Declarations::new(kinds, Vec::new())
-                .unwrap_or_else(|e| panic!("decls failed: {e:?}"));
-            let std =
-                fair_lang::Std::load(&decls).unwrap_or_else(|e| panic!("std load failed: {e:?}"));
-            let path: fair_base::DesignPath = "m/m.fair".parse().unwrap_or_else(|_| unreachable!());
-            let text = fair_lang::DesignText::read_bytes(src.as_bytes())
-                .unwrap_or_else(|e| panic!("text failed: {e:?}"));
-            let files: fair_lang::DesignFiles = [(fair_base::DesignFile::fair(path), text)]
-                .into_iter()
-                .collect();
-            fair_lang::Design::load(&std, files)
-        };
         let good_design = load_design(good_src);
         let lowered = crate::lower::lower_design(&good_design);
         assert_eq!(lowered.len(), 1);
