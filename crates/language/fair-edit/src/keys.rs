@@ -6,7 +6,7 @@ use std::num::NonZeroU32;
 
 use fair_base::{DesignPath, FolderPath, Located, Name, ShortHash};
 use fair_lang_base::{FileId, Span};
-use fair_syntax::{File, Node, NodeId, Origin, OwnLine, PartKind, UseDecl, Words};
+use fair_syntax::{File, Node, NodeId, Origin, OwnLine, PartKind, UseDecl, Words, pieces};
 
 pub(crate) use fair_syntax::Spot;
 
@@ -300,9 +300,15 @@ impl<'s> OutlinedNode<'s> {
         self.written(true)
     }
 
-    /// A short hash of its own lines with no blank, so a line a person
-    /// spaces another way keeps it.
+    /// A short hash of its own lines with no blank but those of a quoted text,
+    /// so a line a person spaces another way keeps it.
     pub(crate) fn fingerprint(self) -> ShortHash {
+        ShortHash::of(pieces(&self.own()).collect::<String>())
+    }
+
+    /// The short hash its row of the ids table finds it by: of its own lines
+    /// with no blank at all, as each table written holds it.
+    pub(crate) fn row_fingerprint(self) -> ShortHash {
         ShortHash::of(self.own().split_whitespace().collect::<String>())
     }
 
