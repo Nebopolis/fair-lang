@@ -235,35 +235,6 @@ fn a_blank_in_a_quoted_text_is_content_and_one_between_words_is_not() {
 }
 
 #[test]
-fn a_blank_in_a_quoted_text_is_content_and_one_between_words_is_not() {
-    let std = loaded();
-    let text = "# fair\nconst mark: text = \"- \"\nconst least: int = 1\n";
-    let ids = minted(&load(&std, text, None));
-    let before = load(&std, text, ids.clone());
-    let digests = |design: &Design| -> Vec<_> {
-        (design
-            .parts()
-            .iter()
-            .filter_map(|part| Some((part.as_node()?.key, part.digest))))
-        .collect()
-    };
-    let spaced = load(&std, &text.replace("int = 1", "int   =  1"), ids.clone());
-    assert_eq!(digests(&spaced), digests(&before));
-    let edited = load(&std, &text.replace("\"- \"", "\"-\""), ids);
-    let (was, now) = (digests(&before), digests(&edited));
-    let changed = was.iter().zip(&now).filter(|(was, now)| was != now).count();
-    assert_eq!(changed, 1);
-    let lines: Vec<String> = (edited.changes(&before).iter())
-        .flat_map(fair_lang::Described::lines)
-        .map(|line| line.to_string())
-        .collect();
-    assert!(
-        lines.iter().any(|line| line.starts_with("edited")),
-        "{lines:#?}"
-    );
-}
-
-#[test]
 fn a_key_holds_across_a_rename_and_an_edit_of_a_case() {
     let std = loaded();
     let ids = minted(&load(&std, JOBS, None));
