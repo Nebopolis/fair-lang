@@ -946,12 +946,45 @@ impl Design {
     /// # Errors
     /// Where a file does not read, so fmt writes nothing.
     pub fn fmt(&self, since: Option<&Design>) -> Result<DesignChange, Error> {
-        let formatted: Formatted = self
-            .read
-            .keyed
-            .fmt(since.map(Design::keyed))
+        self.formatted(since, None)
+    }
+
+    /// What [`Design::fmt`] writes where `named` holds every key that something
+    /// outside the design names, such as a tie. Rows that several changed nodes
+    /// could take, and that `named` holds none of, go, and those nodes get keys
+    /// of their own, since no one knows them by the old.
+    ///
+    /// # Errors
+    /// Where a file does not read, so fmt writes nothing.
+    pub fn fmt_known(
+        &self,
+        since: Option<&Design>,
+        named: &std::collections::BTreeSet<NodeKey>,
+    ) -> Result<DesignChange, Error> {
+        self.formatted(since, Some(named))
+    }
+
+    fn formatted(
+        &self,
+        since: Option<&Design>,
+        named: Option<&std::collections::BTreeSet<NodeKey>>,
+    ) -> Result<DesignChange, Error> {
+        let formatted: Formatted = (self.read.keyed)
+            .fmt(since.map(Design::keyed), named)
             .map_err(Error::edit)?;
         Ok(DesignChange::formatted(formatted))
+    }
+
+    /// What `change` leaves in doubt: a finding for each node that could own
+    /// any of several rows of the ids table, so it has no key.
+    #[must_use]
+    pub fn doubts_after(&self, change: &DesignChange) -> Vec<Finding> {
+        let after = self.load_again(change.onto(self.files()));
+        (found::followed(&after))
+            .filter(|found| {
+                found.key().code == fair_names::codes::NamesCode::RowAmbiguous.declared()
+            })
+            .collect()
     }
 
     /// The ids table [`Design::fmt`] writes, its files left as they are, so

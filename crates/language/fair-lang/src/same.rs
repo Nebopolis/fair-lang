@@ -55,15 +55,23 @@ pub struct SameNode {
     pub name: NodeName,
     /// What the change leaves of what it said.
     pub is: Sameness,
+    /// Whether it is new or gone and says nothing but through the nodes that
+    /// read it: a private function or const with a body and no `via` attribute,
+    /// or a case line of one. The design says no more for a new one and no less
+    /// for a gone one, where each node that stands says what it said.
+    pub is_helper: bool,
 }
 
 impl fmt::Display for SameNode {
-    /// `same NODE: how`, `new NODE`, `gone NODE`, or `look NODE: why`.
+    /// `same NODE: how`, `new NODE`, `gone NODE`, or `look NODE: why`, with a
+    /// helper that is new or gone said to be one.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let name = self.name.cited();
         match &self.is {
             Sameness::Respelled => write!(f, "same {name}: only names in it changed"),
             Sameness::Shown => write!(f, "same {name}: shown equal for every input"),
+            Sameness::New if self.is_helper => write!(f, "new {name}: a helper"),
+            Sameness::Gone if self.is_helper => write!(f, "gone {name}: a helper"),
             Sameness::New => write!(f, "new {name}"),
             Sameness::Gone => write!(f, "gone {name}"),
             Sameness::Look(why) => write!(f, "look {name}: {why}"),
@@ -114,10 +122,17 @@ impl Design {
         Ok((out.into_iter())
             .filter_map(|(key, is)| {
                 let node = self.node_part(key).or_else(|| before.node_part(key))?;
+                let owner = owner_of(before, self, key);
+                let is_helper = match is {
+                    Sameness::New => self.is_helper(owner),
+                    Sameness::Gone => before.is_helper(owner),
+                    Sameness::Respelled | Sameness::Shown | Sameness::Look(_) => false,
+                };
                 Some(SameNode {
                     key,
                     name: node.name(),
                     is,
+                    is_helper,
                 })
             })
             .collect())
@@ -378,6 +393,19 @@ fn owner_of(before: &Design, after: &Design, key: NodeKey) -> NodeKey {
 }
 
 impl Design {
+    /// Whether `key` is a private function or const with a body and no `via`
+    /// attribute, which says nothing but through the nodes that read it.
+    fn is_helper(&self, key: NodeKey) -> bool {
+        let is_kind = (self.node_part(key))
+            .is_some_and(|node| matches!(node.kind, PartKind::Fn | PartKind::Const));
+        let has_body = |says: Says| matches!(says.by, SaysBy::Value(_) | SaysBy::Cases);
+        is_kind
+            && !self.node_is_pub(key)
+            && self.says(key).is_some_and(has_body)
+            && (self.declared(key)).is_some_and(|declared| declared.attrs().next().is_none())
+            && self.node_via_attributes(key).is_empty()
+    }
+
     fn node_part(&self, key: NodeKey) -> Option<&NodePart> {
         self.part(&fair_base::PartKey::Section(key))
             .and_then(Part::as_node)

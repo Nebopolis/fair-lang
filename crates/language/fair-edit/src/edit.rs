@@ -239,8 +239,8 @@ impl Keyed {
         }
         let drafted = self.again(files.clone());
         // A draft writes in the printer's spelling, so only the ids follow is taken: the edit writes no file it did not draft.
-        let formatted =
-            (drafted.formatted(Some(self))).map_err(|why| Error(Refusal::IdsUnfollowed(why)))?;
+        let formatted = (drafted.formatted(Some(self), None))
+            .map_err(|why| Error(Refusal::IdsUnfollowed(why)))?;
         if let Some(ids) = formatted.ids {
             files.put_ids(ids);
         }
@@ -563,7 +563,7 @@ impl Keyed {
             rows.push(info.to_row(id));
         }
         let seed = Seed::of(self.files());
-        let followed = ids::follow(&rows, &keys::folders(self.sheets()), Some(seed));
+        let followed = ids::follow(&rows, &keys::folders(self.sheets()), Some(seed), None);
         let table = DesignText::from_written(ids::write(&followed.rows));
         let mut files = self.files().clone();
         files.put_ids(table);
