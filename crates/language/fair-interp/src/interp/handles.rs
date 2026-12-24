@@ -807,6 +807,48 @@ impl<'m> Given<'m> {
         }
     }
 
+    /// Whether it is so of one step or one case alone: a guard, what the step
+    /// or a rule of a call in it says, or what a search found.
+    #[must_use]
+    pub const fn is_of_a_step(&self) -> bool {
+        matches!(
+            self.of,
+            GivenOf::Fact(_)
+                | GivenOf::Inductive(..)
+                | GivenOf::Rule(..)
+                | GivenOf::Step
+                | GivenOf::Pinned
+        )
+    }
+
+    /// What the design states by it, as a message names it: a contract, a rule
+    /// or a type. None where it says only what a value is, or is of one step.
+    #[must_use]
+    pub fn states(&self) -> Option<CitedText<Cited>> {
+        let symbols = self.model.signed().names().symbols();
+        let cited = |of: Sym| CitedText::new().cite(symbols.path(of));
+        match self.of {
+            GivenOf::Contract(of, _) => Some(cited(Sym::from(of))),
+            GivenOf::Law(Defined::Promised(of)) => Some(cited(of.symbol())),
+            GivenOf::Assumed(rule, ..) | GivenOf::Law(Defined::Rule(rule)) => {
+                Some(cited(rule.symbol()))
+            }
+            GivenOf::Asks(..) | GivenOf::Bound => Some(match &self.about {
+                Some(about) => (CitedText::new().text("the type of ")).then(&about.shown(symbols)),
+                None => CitedText::new().text("a type it reads"),
+            }),
+            GivenOf::Fact(_)
+            | GivenOf::Held(_)
+            | GivenOf::Typed
+            | GivenOf::Law(Defined::Stated(_) | Defined::Call(..) | Defined::Through(..))
+            | GivenOf::Inductive(..)
+            | GivenOf::Built
+            | GivenOf::Rule(..)
+            | GivenOf::Step
+            | GivenOf::Pinned => None,
+        }
+    }
+
     /// The place in the goal's list of the fact it is, where it is one.
     pub(crate) const fn fact(&self) -> Option<u32> {
         match self.of {

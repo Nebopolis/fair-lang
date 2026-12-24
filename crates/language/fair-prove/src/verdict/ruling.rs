@@ -165,6 +165,8 @@ pub enum BlockerKind {
     /// What else is stated of the ops with no body cannot hold at the law's
     /// calls even without it.
     Clashing,
+    /// What the goal rests on states what no value meets.
+    Unmet,
     /// It holds at each value of what it reads up to a size, and is not
     /// shown past it.
     UpTo,
@@ -190,6 +192,7 @@ impl fmt::Display for BlockerKind {
             BlockerKind::Rounds => "rounds",
             BlockerKind::Unwitnessed => "unwitnessed",
             BlockerKind::Clashing => "clashing",
+            BlockerKind::Unmet => "unmet",
             BlockerKind::UpTo => "up_to",
             BlockerKind::Unsized => "unsized",
         })
