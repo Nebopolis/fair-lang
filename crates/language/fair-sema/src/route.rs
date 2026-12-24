@@ -100,6 +100,14 @@ impl<'b> Route<'b> {
         }
     }
 
+    /// The rule's sound body, where the design takes it by assumption.
+    pub(crate) fn assumed(&self) -> Option<Contract<'b>> {
+        match (self.asked(), self.rule.0) {
+            (Err(NotAsked::Assumed), Viewing::Sound(contract)) => Some(contract),
+            _ => None,
+        }
+    }
+
     /// The check that asks the rule: one under a function or a definition
     /// with no frame by the function check, one over the model by the model
     /// check, one under an effect or a writing definition by the check of

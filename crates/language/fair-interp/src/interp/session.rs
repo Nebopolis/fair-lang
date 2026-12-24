@@ -54,6 +54,9 @@ pub enum Trusted {
     /// Std's laws and the layer's, and every law the design states of an
     /// op with no body.
     All,
+    /// All of those, and what each function no body gives promises of
+    /// another: what a goal is asked again where it breaks without them.
+    Promises,
 }
 
 impl Trusted {
@@ -61,7 +64,7 @@ impl Trusted {
     /// the rule `rule`, of an op with no body.
     pub(super) fn gives_stated(self, rule: RuleId) -> bool {
         match self {
-            Trusted::All => true,
+            Trusted::All | Trusted::Promises => true,
             Trusted::Besides(own) => own != rule,
             Trusted::Std | Trusted::Shown => false,
         }
@@ -1399,8 +1402,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// is a doubt of the goal, which the domain is handed failed.
     pub(super) fn assume(&mut self, holds: Truthful<'m, W>, from: Given<'m>, w: &mut W) {
         let holds = self.truth_or_failed(holds, w);
-        let pinned =
-            (from.contract_by()).is_some_and(|of| self.pins.iter().any(|(by, _)| *by == of));
+        let pinned = (from.stated_of()).is_some_and(|of| self.pins.iter().any(|(by, _)| *by == of));
         if pinned && let Some(diverted) = &mut self.diverted {
             diverted.push(holds);
             return;
@@ -1711,7 +1713,8 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
     }
 
     /// Gathers what the contracts of the calls held by [`Self::pin_open`]
-    /// state, in place of giving it, so a goal can ask it.
+    /// state, and the rules by assumption under them, in place of giving it,
+    /// so a goal can ask it.
     pub fn divert_pinned(&mut self) {
         self.diverted = Some(Vec::new());
     }

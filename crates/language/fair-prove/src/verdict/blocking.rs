@@ -7,7 +7,7 @@ use fair_interp::interp::readback::TakingParts;
 use fair_sema::model::declared::{Declared, kind};
 use fair_solve::{SearchTrace, Unknown};
 
-use super::{BlockerKind, Uncomputed};
+use super::{BlockerKind, Uncomputed, What};
 use crate::lower::Unlowered;
 
 /// Diagnostic trace attached when a solver search ends unanswered.
@@ -101,6 +101,9 @@ pub(crate) enum Blocker<'m> {
     /// The goal, or something it was given, has no meaning for the solver,
     /// for a reason of the design the interpreter gives in its words.
     Unmeant(CitedText<Cited>),
+    /// What another function promises of one the goal reads was not given it,
+    /// in the interpreter's words, and a model was found.
+    LeftOut(CitedText<Cited>),
     /// No tactic reads a goal of its form yet.
     NoTactic,
     /// Evaluation does not compute what the goal reads, or the goal under a
@@ -145,8 +148,12 @@ pub(crate) enum Blocker<'m> {
         /// Why it is not shown past it.
         why: CitedText<Cited>,
     },
-    /// The values it is stated to be checked at do not answer it, for the
-    /// first reason, and it is not decided else, for the second.
+    /// Results of the ops with no body that meet all that is stated of them
+    /// are found at each value up to this size, and are not shown past it for
+    /// this reason.
+    Fitting(usize, CitedText<Cited>),
+    /// The small values of what it reads do not answer it, for the first
+    /// reason, and it is not decided else, for the second.
     Unsized(CitedText<Cited>, CitedText<Cited>),
     /// It holds at each value of what it reads up to the first size, and the
     /// values up to the second, which it is stated to be checked to, are
@@ -160,6 +167,9 @@ pub(crate) enum Loosely<'m> {
     /// The goal itself: the solver found values that break it, and
     /// evaluation with them shows it holds.
     Goal,
+    /// The results of the calls no body gives: the solver found values that
+    /// break it, and what else is stated of them rules those results out.
+    Results,
     /// The parts of the step's taking the solver holds true, which
     /// evaluation with its values computes false.
     Taking(TakingParts<'m>),
@@ -171,7 +181,7 @@ impl<'m> Blocker<'m> {
         match self {
             Blocker::Solver(..) => BlockerKind::Solver,
             Blocker::Unlowered(_) => BlockerKind::Unlowered,
-            Blocker::Unmeant(_) => BlockerKind::Unmeant,
+            Blocker::Unmeant(_) | Blocker::LeftOut(_) => BlockerKind::Unmeant,
             Blocker::NoTactic => BlockerKind::NoTactic,
             Blocker::Uncomputed(_) => BlockerKind::Uncomputed,
             Blocker::Unconfirmed(_) => BlockerKind::Unconfirmed,
@@ -183,7 +193,7 @@ impl<'m> Blocker<'m> {
             Blocker::Rounds(_) => BlockerKind::Rounds,
             Blocker::Unwitnessed => BlockerKind::Unwitnessed,
             Blocker::Clashing => BlockerKind::Clashing,
-            Blocker::UpTo { .. } | Blocker::Short(..) => BlockerKind::UpTo,
+            Blocker::UpTo { .. } | Blocker::Fitting(..) | Blocker::Short(..) => BlockerKind::UpTo,
             Blocker::Unsized(..) => BlockerKind::Unsized,
         }
     }
@@ -193,14 +203,19 @@ impl<'m> Blocker<'m> {
         match self {
             Blocker::Unconfirmed(Loosely::Taking(parts))
             | Blocker::Uncomputed(Uncomputed {
-                parts: Some(parts), ..
+                of: What::Taking(parts),
+                ..
             }) => parts.sole_call(),
-            Blocker::Uncomputed(Uncomputed { parts: None, .. })
+            Blocker::Uncomputed(Uncomputed {
+                of: What::Goal | What::Guard,
+                ..
+            })
             | Blocker::Solver(..)
             | Blocker::Unlowered(_)
             | Blocker::Unmeant(_)
+            | Blocker::LeftOut(_)
             | Blocker::NoTactic
-            | Blocker::Unconfirmed(Loosely::Goal)
+            | Blocker::Unconfirmed(Loosely::Goal | Loosely::Results)
             | Blocker::Refinements(_)
             | Blocker::Unsettled(..)
             | Blocker::Open(_)
@@ -210,6 +225,7 @@ impl<'m> Blocker<'m> {
             | Blocker::Unwitnessed
             | Blocker::Clashing
             | Blocker::UpTo { .. }
+            | Blocker::Fitting(..)
             | Blocker::Unsized(..)
             | Blocker::Short(..) => None,
         }
@@ -229,7 +245,10 @@ impl<'m> Blocker<'m> {
             }
             Blocker::Solver(unknown, None) => CitedText::new().text(&Unknown::to_string(unknown)),
             Blocker::Unlowered(why) => why.said(),
-            Blocker::Unmeant(why) | Blocker::Open(why) | Blocker::Unstated(why) => why.clone(),
+            Blocker::Unmeant(why)
+            | Blocker::LeftOut(why)
+            | Blocker::Open(why)
+            | Blocker::Unstated(why) => why.clone(),
             Blocker::NoTactic => CitedText::new().text("no tactic reads a goal of its form yet"),
             Blocker::Timeline(trace) => CitedText::new().text(&format!(
                 "the run's timeline passed its size budget ({}/{} points; raise with --timeline-limit)",
@@ -256,25 +275,29 @@ impl<'m> Blocker<'m> {
                     ))
                     .then(why)
             }
-            Blocker::Unsized(values, why) => CitedText::new()
-                .text("`via upto` cannot check it: ")
-                .then(values)
-                .text("; ")
+            Blocker::Fitting(size, why) => CitedText::new()
+                .text(&format!(
+                    "results that meet all of it are found at every value up to size {size}, and are not shown past it: state `via upto {{ size = {size} }}` to check it that far alone; "
+                ))
                 .then(why),
+            Blocker::Unsized(values, why) => values.clone().text("; ").then(why),
             Blocker::Short(reached, asked) => CitedText::new().text(&format!(
                 "it holds at every value up to size {reached}, and the values up to size {asked}, which `via upto` asks, are too many to check: state a smaller size, or raise --work-limit"
             )),
-            Blocker::Uncomputed(Uncomputed { why, parts }) => CitedText::new()
+            Blocker::Uncomputed(Uncomputed { why, of }) => CitedText::new()
                 .text("evaluation does not compute ")
-                .then(
-                    &parts
-                        .as_ref()
-                        .map_or_else(|| CitedText::new().text("it"), TakingParts::said),
-                )
+                .then(&match of {
+                    What::Goal => CitedText::new().text("it"),
+                    What::Taking(parts) => parts.said(),
+                    What::Guard => CitedText::new().text("a guard or condition it stands under"),
+                })
                 .text(": ")
                 .then(&why.said()),
             Blocker::Unconfirmed(Loosely::Goal) => CitedText::new().text(
                 "the solver found values that break it, and evaluation with them shows it holds",
+            ),
+            Blocker::Unconfirmed(Loosely::Results) => CitedText::new().text(
+                "the solver found values that break it, and what is stated of the functions with no body it reads rules them out",
             ),
             Blocker::Unconfirmed(Loosely::Taking(parts)) => CitedText::new()
                 .text("the solver found values under which ")

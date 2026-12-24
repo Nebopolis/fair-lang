@@ -71,6 +71,12 @@ impl Opaque {
     pub const fn new(of: AliasId, nth: u32) -> Opaque {
         Opaque { of, nth }
     }
+
+    /// Its opaque type.
+    #[must_use]
+    pub const fn declared(&self) -> AliasId {
+        self.of
+    }
 }
 
 /// A value of a type that provides an interface, read as a value of
@@ -2466,6 +2472,22 @@ impl<T: Clone> PartialOf<T> {
                 }
             }
         }
+    }
+
+    /// The first field `pick` takes of a record built that has no whole
+    /// value, with why.
+    pub fn lacking(&self, pick: impl Fn(FieldId) -> bool) -> Option<(FieldId, NoValue)>
+    where
+        T: Clone,
+    {
+        let PartialOf::Record(fields) = self else {
+            return None;
+        };
+        let mut picked = fields.fields.iter().filter(|(field, _)| pick(*field));
+        picked.find_map(|(field, value)| {
+            let why = value.clone().and_then(PartialOf::into_whole).err()?;
+            Some((*field, why))
+        })
     }
 
     /// The record as one of `to`, laid out from `layouts`, which takes its

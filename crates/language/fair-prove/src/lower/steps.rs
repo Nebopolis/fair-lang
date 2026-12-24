@@ -21,7 +21,7 @@ use super::{Asking, Concluding, Fault, KeepsCalls, NoTerm, Solving, Truth};
 use crate::asked::{PairsTaken, all_of, any_of, apart, in_state, one_taken};
 use crate::goal::{ReachAsked, ReachKind};
 use crate::verdict::{
-    Assumed, Blocker, Concluded, Evidence, Loosely, ModelReads, Uncomputed, Witness,
+    Assumed, Blocker, Concluded, Evidence, Loosely, ModelReads, Uncomputed, What, Witness,
 };
 
 /// The session over a machine, of the solver's domain.
@@ -536,7 +536,7 @@ pub(super) fn confirmed_taking(taking: Taking<'_>) -> Result<Option<Assumed<'_>>
         Taking::Taken => Ok(None),
         Taking::Assumed(parts, why) => Ok(Some(Assumed::of(parts, why))),
         Taking::Refused(parts) => Err(Blocker::Unconfirmed(Loosely::Taking(parts)).into()),
-        Taking::Uncomputed(parts, why) => Err(match Uncomputed::of(why, Some(parts)) {
+        Taking::Uncomputed(parts, why) => Err(match Uncomputed::of(why, What::Taking(parts)) {
             Ok(why) => why.into(),
             Err(no) => no,
         }),

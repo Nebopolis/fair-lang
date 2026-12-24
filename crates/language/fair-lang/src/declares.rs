@@ -5,7 +5,7 @@ use fair_base::{Located, Name, NodeKey};
 use fair_edit::Keyed;
 use fair_interp::interp::interpreted::Interpreted;
 use fair_sema::model::declared::{Declared, kind};
-use fair_sema::model::value::ModelPartial;
+use fair_sema::model::value::{ModelNoValue, ModelPartial};
 
 use crate::uses::Uses;
 
@@ -41,14 +41,27 @@ impl<'d> Declares<'d> {
         record: Declared<'d, kind::Record>,
         read: impl Fn(&ModelPartial<'d>) -> Option<T>,
     ) -> Vec<DeclaredValue<T>> {
+        // Keep partial records so callers can read whichever fields
+        // computed whole.
+        self.placed(record, |value| value.ok().and_then(|fields| read(&fields)))
+    }
+
+    /// Each value declared of `record` that has no value at all, with why,
+    /// as [`Declares::each`] places it.
+    pub(crate) fn unread(
+        &self,
+        record: Declared<'d, kind::Record>,
+    ) -> Vec<DeclaredValue<ModelNoValue<'d>>> {
+        self.placed(record, Result::err)
+    }
+
+    fn placed<T>(
+        &self,
+        record: Declared<'d, kind::Record>,
+        read: impl Fn(Result<ModelPartial<'d>, ModelNoValue<'d>>) -> Option<T>,
+    ) -> Vec<DeclaredValue<T>> {
         let mut found: Vec<DeclaredValue<T>> = Vec::new();
         for (symbol, value) in self.within.declared_values(record) {
-            // Keep partial records so callers can read whichever fields
-            // computed whole; declarations that failed whole already carry
-            // their own type or evaluation diagnostic.
-            let Ok(fields) = value else {
-                continue;
-            };
             let Some(node) = symbol.at() else {
                 continue;
             };
@@ -60,7 +73,7 @@ impl<'d> Declares<'d> {
             else {
                 continue;
             };
-            let Some(value) = read(&fields) else {
+            let Some(value) = read(value) else {
                 continue;
             };
             found.push(DeclaredValue {

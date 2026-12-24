@@ -11,6 +11,7 @@ use fair_deliver::{Deliverables, LeftOut, LeftOutCause, ReservedCheck};
 
 use crate::check::Report;
 use crate::finding::Found;
+use crate::unread::{Looking, Unread};
 use crate::within::Subject;
 
 /// The deliverables check, of the `deliver` kind, over the deliverables a
@@ -55,6 +56,14 @@ impl Deliver<'_> {
         for reserved in fair_deliver::reserved(self.delivered) {
             let at = (reserved.node, Subject::WHOLE);
             out.say(at, &Undelivered::Check(reserved.clone()));
+        }
+        for unread in fair_deliver::unread(self.delivered) {
+            let said = Unread {
+                looking: Looking::Deliver,
+                what: unread.what.clone(),
+                why: unread.why.clone(),
+            };
+            out.say((unread.node, Subject::WHOLE), &said);
         }
     }
 }

@@ -11,7 +11,7 @@ use crate::library::{Delivered, Evaluating, Folders, NativeCall, Natives};
 use crate::range::RangeValue;
 use fair_names::marks::Given;
 use fair_names::standard::StdError;
-use fair_names::symbols::{Callable, ConstId, FnId, Group as _, RecordId, Sym, ValueId};
+use fair_names::symbols::{Callable, ConstId, FnId, Group as _, RecordId, RuleId, Sym, ValueId};
 use fair_sema::form::Valued;
 use fair_sema::model::declared::{Any, Declared, ObligationRef, kind};
 use fair_sema::model::value::{ModelNoValue, ModelPartial};
@@ -19,10 +19,11 @@ use fair_sema::model::{Modelled, StdModel};
 use fair_sema::std_items::GivenFn;
 use fair_sema::std_items::role::CoreNative;
 use fair_terms::Atom;
+use fair_terms::ReadBy;
 use fair_types::kind::TyId;
 use fair_value::{CheckerFault, EvalValue, Evaluated, NoValue};
 
-use super::laws::LawTable;
+use super::laws::{LawTable, Linked};
 use super::picks::{Picks, PicksOf};
 
 /// A model with std's natives and, for a design, its deliverables: the door
@@ -237,6 +238,33 @@ impl Interpreted {
     pub fn folders(&self) -> Option<Folders<'_>> {
         let files = self.model.signed().names();
         files.is_design().then_some(Folders { files })
+    }
+
+    /// Whether a function or a definition no body gives promises something of
+    /// what `of`, another, gives.
+    #[must_use]
+    pub fn is_promised(&self, of: Sym) -> bool {
+        self.laws().is_promised(of)
+    }
+
+    /// The other rules, and the functions, that state something of what the
+    /// design's rule `rule` states something of, or of what one of them does.
+    #[must_use]
+    pub fn stated_beside(&self, rule: RuleId) -> Vec<Sym> {
+        let laws = self.laws();
+        let linked = laws
+            .linked(laws.stated_of(rule), Some(rule))
+            .unwrap_or_default();
+        let mut beside: Vec<Sym> = linked.into_iter().map(Linked::symbol).collect();
+        for of in laws.stated_of(rule) {
+            let own = Callable::of(*of).map(ReadBy::from);
+            if own.is_some_and(|own| self.model.promised(own).next().is_some())
+                && !beside.contains(of)
+            {
+                beside.push(*of);
+            }
+        }
+        beside
     }
 
     /// The law table of its model, which every session over it reads.

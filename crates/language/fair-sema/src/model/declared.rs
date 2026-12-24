@@ -1329,6 +1329,39 @@ impl<'m> Declared<'m, kind::Rule> {
         (open && !self.reads_open().is_empty()).then_some(contract)
     }
 
+    /// Its body, where every goal that reads what no body gives is given it:
+    /// it is a stated law, or one the design takes by assumption, which may
+    /// say what a function of std gives too.
+    #[must_use]
+    pub fn given_law(&self) -> Option<crate::term::Contract<'m>> {
+        if let Some(contract) = self.stated_law() {
+            return Some(contract);
+        }
+        let route = self.route()?;
+        let contract = route.assumed()?;
+        let stepped = (contract.when().into_iter().chain([contract.then()]))
+            .any(fair_terms::TermRef::reads_state);
+        let said = self.stands_alone() && !stepped && !route.over_run();
+        (said && !self.says_of().is_empty()).then_some(contract)
+    }
+
+    /// Whether the design takes it by assumption.
+    #[must_use]
+    pub fn is_assumed(&self) -> bool {
+        self.route().is_some_and(|route| route.assumed().is_some())
+    }
+
+    /// Each function and op no body gives that it says something of, where
+    /// goals are given it: std's too, for one taken by assumption.
+    #[must_use]
+    pub fn says_of(&self) -> BTreeSet<Sym> {
+        let Some(rule) = self.sound() else {
+            return BTreeSet::new();
+        };
+        let terms = rule.when().into_iter().chain([rule.then()]);
+        self.model.given_reads(terms, self.is_assumed())
+    }
+
     /// Whether this rule has strength `may` (permissive, never required or asked).
     #[must_use]
     pub fn is_may(&self) -> bool {

@@ -7,15 +7,23 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use fair_lang_base::Rational;
-use fair_names::symbols::{FieldId, VariantId};
+use fair_names::symbols::{FieldId, Sym, VariantId};
 use fair_sema::model::Modelled;
 use fair_syntax::{CollectionKind, NodeRef};
 use fair_types::kind::{Base, EnumHeld, TyForm, TyId, kinds};
 use fair_types::num::NumBase;
 use fair_value::{EvalValue, Opaque, ValueOf};
 
-use super::{Cut, Input, Reads};
+use super::{Cut, Input, Reads, Stand, for_each_leaf};
 use crate::eval::Eval;
+use crate::interp::ends::Ends;
+
+/// The most ints a type holds that are each tried.
+const EVERY: usize = 4096;
+
+/// The most ints a type holds that are each tried of one input or member
+/// among others.
+const FEW: usize = 256;
 
 /// How deep a value nests before each part of it is its least.
 const DEEP: usize = 12;
@@ -157,6 +165,8 @@ fn beside(n: Rational) -> [Rational; 2] {
 struct Small {
     each: Vec<EvalValue>,
     at: BTreeMap<EvalValue, usize>,
+    /// Why they are not every value of it, none where they are.
+    cut: Option<Cut>,
 }
 
 /// What one case holds.
@@ -181,10 +191,22 @@ pub(super) struct Now {
     pub(super) given: usize,
     /// Whether a call it gave no value yet has none.
     pub(super) closed: bool,
+    /// Whether what breaks at it is asked whether functions the design allows
+    /// give the results it gave.
+    pub(super) fills: bool,
     /// Each call it gave a value at which all that is stated of it was given.
     pub(super) stated: Vec<Input>,
     /// Whether it gave an input a value its type refuses.
     pub(super) refused: bool,
+    /// The texts, numbers and opaque values it gave inputs and calls.
+    gave: BTreeSet<EvalValue>,
+    /// The value each binder being read over every value of a type is read at,
+    /// with one no binder in it is to take for a new one, the innermost last.
+    pub(super) held: Vec<(EvalValue, Option<EvalValue>)>,
+    /// How many members such binders were read at.
+    pub(super) places: usize,
+    /// Whether small values stand for each in such a binder.
+    pub(super) stand: Stand,
 }
 
 /// The values of the cases of one size.
@@ -200,14 +222,15 @@ pub(super) struct Values<'m> {
     /// How many more steps evaluation may take.
     left: Rc<Cell<u64>>,
     path: Path,
-    started: bool,
     learned: Learned,
-    /// How much was learned when the cases last started.
-    counted: usize,
+    /// How much was learned when the cases last started, none before they do.
+    counted: Option<usize>,
     /// Whether a type asks something of its values whole.
     asking: HashMap<TyId, bool>,
     /// Whether a text, a number or an opaque value is of a type.
     allowed: HashMap<(TyId, EvalValue), bool>,
+    /// The types that did not answer whether some value is of them.
+    unread: BTreeSet<TyId>,
     /// The values found of each type the question only compares.
     pools: HashMap<TyId, Ways<EvalValue>>,
     /// Values that differ of each type the question does not read.
@@ -216,6 +239,16 @@ pub(super) struct Values<'m> {
     rests: HashMap<(TyId, Option<VariantId>), Ways<Filled>>,
     /// The small values of each type read inside.
     smalls: HashMap<TyId, Rc<Small>>,
+    /// The results a call is given one of, by its type, where the case fills a
+    /// table of calls.
+    listed: HashMap<TyId, Rc<[EvalValue]>>,
+    /// Whether each case fills one.
+    pub(super) fills_all: bool,
+    /// Whether a call was given one of some of the results of its type alone.
+    pub(super) lists_some: bool,
+    /// Whether a table was given what is stated at some of the values of its
+    /// variables alone.
+    pub(super) leaves_some: bool,
     pub(super) cut: BTreeSet<Cut>,
     /// The first type of which too few values were found.
     pub(super) unmade: Option<TyId>,
@@ -240,15 +273,19 @@ impl<'m> Values<'m> {
             size,
             left,
             path: Path::default(),
-            started: false,
             learned: Learned::default(),
-            counted: 0,
+            counted: None,
             asking: HashMap::new(),
             allowed: HashMap::new(),
+            unread: BTreeSet::new(),
             pools: HashMap::new(),
             ways: HashMap::new(),
             rests: HashMap::new(),
             smalls: HashMap::new(),
+            listed: HashMap::new(),
+            fills_all: false,
+            lists_some: false,
+            leaves_some: false,
             cut: BTreeSet::new(),
             unmade: None,
             now: Now::default(),
@@ -260,16 +297,16 @@ impl<'m> Values<'m> {
     /// it is new.
     pub(super) fn next(&mut self, reads: Reads) -> bool {
         self.learn(reads);
-        if self.learned.count() > self.counted {
-            self.counted = self.learned.count();
+        let learned = self.learned.count();
+        if self.counted.is_none_or(|counted| learned > counted) {
+            self.counted = Some(learned);
             self.path = Path::default();
             self.smalls.clear();
             self.rests.clear();
             self.cut.clear();
-        } else if self.started && !self.path.again(0) {
+        } else if !self.path.again(0) {
             return false;
         }
-        self.started = true;
         self.now = Now::default();
         true
     }
@@ -283,6 +320,23 @@ impl<'m> Values<'m> {
             let made_of = self.now.made_of.iter().filter(|(one, _)| *one == value);
             self.learned.inside.extend(made_of.map(|(_, ty)| *ty));
         }
+        // One that may be a value a term makes is not only one met or a new one.
+        let had =
+            |one: &EvalValue| self.learned.written.contains(one) || self.now.gave.contains(one);
+        let made: Vec<EvalValue> = (reads.seen.values.into_iter())
+            .filter(|one| !had(one))
+            .collect();
+        let types: BTreeSet<TyId> = self.now.made_of.iter().map(|(_, ty)| *ty).collect();
+        for ty in types {
+            let bare = self.bare(ty);
+            if !self.learned.inside.contains(&ty)
+                && made
+                    .iter()
+                    .any(|one| self.is_leaf_of(bare, one) && self.allows(ty, one))
+            {
+                self.learned.inside.insert(ty);
+            }
+        }
     }
 
     pub(super) fn bare(&self, ty: TyId) -> TyId {
@@ -295,19 +349,96 @@ impl<'m> Values<'m> {
             return known.clone();
         }
         // Nothing after a refused value is worth a choice.
-        let value = (!self.now.refused).then(|| self.value(ty, 0)).flatten();
+        let made = match &input {
+            Input::Call(..) if self.fills() => Self::listed,
+            _ => |values: &mut Self, ty| values.value(ty, 0),
+        };
+        let value = (!self.now.refused).then(|| made(self, ty)).flatten();
         let bare = self.bare(ty);
         if let Some(whole) = &value
             && !self.is_leaf(bare)
         {
             self.now.wholes.push((bare, whole.clone()));
         }
+        if let Some(whole) = &value {
+            let gave = &mut self.now.gave;
+            for_each_leaf(whole, &mut |one| {
+                gave.insert(one.clone());
+            });
+        }
         self.now.inputs.push((input, value.clone()));
         value
     }
 
-    /// The values a binder over every value of `ty` is read at.
-    pub(super) fn members(&mut self, ty: TyId) -> Vec<EvalValue> {
+    /// Gives the call `call` the value `value`, chosen already.
+    pub(super) fn give(&mut self, call: Input, value: &EvalValue) {
+        let gave = &mut self.now.gave;
+        for_each_leaf(value, &mut |one| {
+            gave.insert(one.clone());
+        });
+        self.now.inputs.push((call, Some(value.clone())));
+    }
+
+    /// Adds to `each`, values of `ty`, those of `values` that are of it.
+    pub(super) fn add_of(
+        &mut self,
+        ty: TyId,
+        values: &[(TyId, EvalValue)],
+        each: &mut Vec<EvalValue>,
+    ) {
+        for (of, one) in values {
+            if self.bare(*of) == self.bare(ty) && !each.contains(one) && self.allows(ty, one) {
+                each.push(one.clone());
+            }
+        }
+    }
+
+    /// Whether the case gives calls results that are to meet all that is stated.
+    pub(super) const fn fills(&self) -> bool {
+        self.fills_all || self.now.fills
+    }
+
+    /// A value of `ty` out of those a table gives its calls.
+    fn listed(&mut self, ty: TyId) -> Option<EvalValue> {
+        self.lists_some |= !self.ways(ty).whole;
+        let known = self.listed.get(&ty).cloned();
+        let each = known.unwrap_or_else(|| {
+            let bare = self.bare(ty);
+            let mut each = Vec::new();
+            if self.is_leaf(bare) {
+                each = self.small(bare);
+            }
+            for one in self.ways(ty).each.iter() {
+                if !each.contains(one) {
+                    each.push(one.clone());
+                }
+            }
+            each.retain(|one| self.allows(ty, one));
+            let each: Rc<[EvalValue]> = each.into();
+            self.listed.insert(ty, Rc::clone(&each));
+            each
+        });
+        if each.is_empty() {
+            self.none_of(ty);
+            return None;
+        }
+        each.get(self.path.of(each.len())).cloned()
+    }
+
+    /// The first values of `ty`, one more of them than the size, or each it
+    /// has where `every`: none where it then has more than are found.
+    pub(super) fn first_of(&mut self, ty: TyId, every: bool) -> Option<Vec<EvalValue>> {
+        let ways = self.ways(ty);
+        if every {
+            return ways.whole.then(|| ways.each.to_vec());
+        }
+        self.leaves_some |= !ways.whole || ways.each.len() > self.size + 1;
+        Some(ways.each.iter().take(self.size + 1).cloned().collect())
+    }
+
+    /// The values of `ty` the case met, those of `seen`, which its terms had,
+    /// and those the binders around hold.
+    pub(super) fn members(&mut self, ty: TyId, seen: &BTreeSet<EvalValue>) -> Vec<EvalValue> {
         let bare = self.bare(ty);
         if !self.is_leaf(bare) {
             let had = self.now.wholes.iter().filter(|(of, _)| *of == bare);
@@ -316,9 +447,85 @@ impl<'m> Values<'m> {
             return each;
         }
         let mut each = self.known(ty, bare);
-        let new = self.unmet(ty, bare, &each);
-        each.extend(new);
+        let held = self.now.held.iter().map(|(held, _)| held);
+        let held: BTreeSet<EvalValue> = held.chain(seen).cloned().collect();
+        for one in self.of_type(ty, &held) {
+            if !each.contains(&one) {
+                each.push(one);
+            }
+        }
         each
+    }
+
+    /// Those of `values` that are of `ty`.
+    pub(super) fn of_type(&mut self, ty: TyId, values: &BTreeSet<EvalValue>) -> Vec<EvalValue> {
+        let bare = self.bare(ty);
+        let of = values.iter().filter(|one| self.is_leaf_of(bare, one));
+        let mut each: Vec<EvalValue> = of.cloned().collect();
+        each.retain(|one| self.allows(ty, one));
+        each
+    }
+
+    /// Each text or number of `ty` that the size holds, none of another type.
+    pub(super) fn small_ones(&mut self, ty: TyId) -> Vec<EvalValue> {
+        let bare = self.bare(ty);
+        self.small_of(ty, bare).each.clone()
+    }
+
+    /// The variable small values stand for each value of, where they do.
+    pub(super) fn stood(&self) -> Option<Sym> {
+        self.cut.iter().find_map(|cut| match cut {
+            Cut::Stand(var) => Some(*var),
+            _ => None,
+        })
+    }
+
+    /// Each value of `ty`, a type of ints that states both ends, where they
+    /// are few.
+    pub(super) fn every_of(&mut self, ty: TyId) -> Option<Vec<EvalValue>> {
+        let between = self.between(ty)?;
+        let mut each: Vec<EvalValue> = between.map(Rational::from).map(ValueOf::Num).collect();
+        each.retain(|one| self.allows(ty, one));
+        (!self.unread.contains(&ty)).then_some(each)
+    }
+
+    /// The ints from one end `ty` states to the other, where they are few.
+    fn between(&mut self, ty: TyId) -> Option<std::ops::RangeInclusive<i128>> {
+        let bare = self.bare(ty);
+        let int = TyForm::Base(kinds::BaseOf(Base::Num(NumBase::Int)));
+        if *self.model.signed().types().kind(bare) != int {
+            return None;
+        }
+        let Ends { least, most } = self.typed.ends(ty);
+        let (least, most) = least.zip(most)?;
+        let many = most.saturating_sub(least);
+        (usize::try_from(many).is_ok_and(|many| many < FEW)).then_some(least..=most)
+    }
+
+    /// Whether `ty` asks something of its values.
+    pub(super) fn asks(&mut self, ty: TyId) -> bool {
+        self.asks_whole(ty)
+    }
+
+    /// Two values of `ty` that are none of `had`, nor held or met: none where
+    /// two are not found, or its values are not told apart by comparing them.
+    pub(super) fn new_two(
+        &mut self,
+        ty: TyId,
+        had: &BTreeSet<EvalValue>,
+    ) -> Option<[EvalValue; 2]> {
+        let bare = self.bare(ty);
+        let pool = self.pool(ty, bare);
+        let met = |one: &EvalValue| {
+            had.contains(one)
+                || (self.now.held.iter())
+                    .any(|(held, beside)| held == one || beside.as_ref() == Some(one))
+                || self.learned.written.contains(one)
+                || (self.now.met.iter()).any(|(of, met)| *of == bare && met == one)
+        };
+        let mut new = pool.each.iter().filter(|one| !met(one)).cloned();
+        let two = [new.next()?, new.next()?];
+        (two.iter().all(|one| self.is_leaf_of(bare, one))).then_some(two)
     }
 
     /// Whether `ty` asks something of its values whole.
@@ -344,6 +551,7 @@ impl<'m> Values<'m> {
         if of.is_err() {
             // One that may be of it is left out.
             self.unmade.get_or_insert(ty);
+            self.unread.insert(ty);
         }
         let allows = of == Ok(true);
         if let Some(key) = kept {
@@ -390,6 +598,7 @@ impl<'m> Values<'m> {
             | (TyForm::Base(kinds::BaseOf(Base::Num(_))) | TyForm::Quantity(_), ValueOf::Num(_)) => {
                 true
             }
+            (TyForm::Opaque(kinds::OpaqueTy(of)), ValueOf::Opaque(one)) => one.declared() == *of,
             _ => false,
         }
     }
@@ -433,9 +642,18 @@ impl<'m> Values<'m> {
                 }
             }
         }
-        let whole = matches!(kind, TyForm::Base(kinds::BaseOf(Base::Num(NumBase::Int))))
-            && self.reached(ty, &mut each);
-        if !matches!(kind, TyForm::Base(kinds::BaseOf(Base::Num(NumBase::Int)))) {
+        let every = self.every_of(ty);
+        let whole = every.is_some();
+        if let Some(every) = every {
+            each.retain(|one| every.contains(one));
+            let more: Vec<_> = every
+                .into_iter()
+                .filter(|one| !each.contains(one))
+                .collect();
+            each.extend(more);
+        } else if matches!(kind, TyForm::Base(kinds::BaseOf(Base::Num(NumBase::Int)))) {
+            self.reached(ty, &mut each);
+        } else {
             self.halved(ty, &mut each);
         }
         let pool = Ways {
@@ -447,13 +665,10 @@ impl<'m> Values<'m> {
     }
 
     /// Adds to `each`, ints of `ty`, those of it beside one of them in turn,
-    /// up to a few: whether it then holds each one beside another.
-    fn reached(&mut self, ty: TyId, each: &mut Vec<EvalValue>) -> bool {
+    /// up to a few.
+    fn reached(&mut self, ty: TyId, each: &mut Vec<EvalValue>) {
         let mut at = 0;
-        while let Some(one) = each.get(at) {
-            if at >= WAYS {
-                return false;
-            }
+        while let Some(one) = each.get(at).filter(|_| at < WAYS) {
             let next = one.as_num().map_or([None, None], |n| beside(n).map(Some));
             for one in next.into_iter().flatten().map(ValueOf::Num) {
                 if !each.contains(&one) && self.allows(ty, &one) {
@@ -462,7 +677,6 @@ impl<'m> Values<'m> {
             }
             at += 1;
         }
-        true
     }
 
     /// Adds to `each`, where they are ratios of `ty`, those halfway between
@@ -506,14 +720,50 @@ impl<'m> Values<'m> {
             return Rc::clone(known);
         }
         let mut each = self.small(bare);
+        let cut = self.near_ends(ty, bare, &mut each);
         each.retain(|one| self.allows(ty, one));
         let mut at = BTreeMap::new();
         for (place, one) in each.iter().enumerate() {
             at.entry(one.clone()).or_insert(place);
         }
-        let small = Rc::new(Small { each, at });
+        let small = Rc::new(Small { each, at, cut });
         self.smalls.insert(ty, Rc::clone(&small));
         small
+    }
+
+    /// Adds to `each`, small ints of `bare`, those nearest each end that `ty`
+    /// states: why they are then not every value of it, none where they are.
+    fn near_ends(&mut self, ty: TyId, bare: TyId, each: &mut Vec<EvalValue>) -> Option<Cut> {
+        let int = TyForm::Base(kinds::BaseOf(Base::Num(NumBase::Int)));
+        if *self.model.signed().types().kind(bare) != int {
+            return Some(Cut::Inside);
+        }
+        let Ends { least, most } = self.typed.ends(ty);
+        let near = i128::try_from(self.size).unwrap_or(i128::MAX);
+        let up = least.map(|least| (least, least.saturating_add(near)));
+        let down = most.map(|most| (most.saturating_sub(near), most));
+        let between = least.zip(most).filter(|(least, most)| least <= most);
+        let many = between.map_or(usize::MAX, |(least, most)| {
+            usize::try_from(most.saturating_sub(least)).unwrap_or(usize::MAX)
+        });
+        // Those as near as this size to an end are every one from the size
+        // that is half of how many there are.
+        let half = many / 2;
+        let all = between.filter(|_| half <= self.size);
+        let mut known: BTreeSet<EvalValue> = each.drain(..).collect();
+        for (from, to) in all
+            .map_or([up, down], |all| [Some(all), None])
+            .into_iter()
+            .flatten()
+        {
+            known.extend((from..=to).map(|n| ValueOf::Num(Rational::from(n))));
+        }
+        each.extend(known);
+        match all {
+            Some(_) => None,
+            None if many < EVERY => Some(Cut::Ends(half)),
+            None => Some(Cut::Inside),
+        }
     }
 
     /// Notes that no value of `ty` is had here, so the case says nothing.
@@ -533,9 +783,7 @@ impl<'m> Values<'m> {
             .collect();
         had.sort_unstable();
         let more = (small.as_ref()).map_or(0, |small| small.each.len() - had.len());
-        if small.is_some() {
-            self.cut.insert(Cut::Inside);
-        }
+        self.cut.extend(small.as_ref().and_then(|small| small.cut));
         if small.is_none() || choices.len() + more == 0 {
             self.cut.insert(Cut::Compared);
             let new = self.unmet(ty, bare, &[]);
@@ -846,6 +1094,7 @@ impl<'m> Values<'m> {
             let whole = whole && each.len() <= WAYS;
             each.truncate(WAYS);
             each.retain(|one| self.allows(ty, one));
+            let whole = whole && !self.unread.contains(&ty);
             found = Ways {
                 each: each.into(),
                 whole,

@@ -1329,6 +1329,10 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
             engine.store.close();
         }
         let (holds, triggers, rest) = built?;
+        // One of no variables is what it says, which no term would trigger.
+        if vars.is_empty() && params.is_empty() {
+            return Ok((Sx::new(holds), rest));
+        }
         let vars = vars.into_iter().map(|(var, _)| var).collect();
         let params = params.iter().map(|one| one.held()).collect();
         let law = (engine.store).forall(params, vars, holds, triggers.into(), unfolds);

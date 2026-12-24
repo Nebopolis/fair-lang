@@ -19,13 +19,16 @@ use fair_types::kind::TyId;
 use fair_value::{CheckerFault, EvalValue, Evaluated, NoValue, Partial};
 
 use crate::interp::case::Case;
+use crate::interp::ends::Ends;
 use crate::interp::interpreted::Interpreted;
 use crate::interp::session::Interpreting;
 
 mod domain;
 pub(crate) mod folders;
 
-pub(crate) use domain::{DesignStated, Evaluator, GivenHolds, ReckonedTruth, Vocabulary};
+pub(crate) use domain::{
+    DesignStated, Evaluator, GivenHolds, ReckonedTruth, UnreadFact, Vocabulary,
+};
 
 /// The frames open when calls nest [`fair_value::Bound::DEPTH`] deep: theirs and the root's.
 pub(crate) const FRAMES: usize = fair_value::Bound::DEPTH + 1;
@@ -40,6 +43,9 @@ pub enum Met<'m> {
     Vacuous(u32),
     /// It does not hold of this part of the value.
     Fails(ModelPartial<'m>),
+    /// It does not hold of the value, and a fact the value stands under
+    /// has no truth, for this reason, so it may never stand there.
+    Unreached(ModelNoValue<'m>),
     /// It does not compute: the reason of the first part that did not.
     NotComputed(ModelNoValue<'m>),
 }
@@ -178,6 +184,11 @@ impl<'m> Eval<'m> {
     /// Whether `ty` says something of its values whole.
     pub(crate) fn asks_whole(&self, ty: TyId) -> bool {
         self.session.asks_whole(ty)
+    }
+
+    /// The ends `ty` states of its values whole.
+    pub(crate) fn ends(&mut self, ty: TyId) -> Ends {
+        self.session.ends(ty, &mut self.domain)
     }
 
     /// Whether `value`, read at `at`, each part of which is a value of its

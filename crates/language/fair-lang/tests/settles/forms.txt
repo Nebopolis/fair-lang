@@ -1,0 +1,1047 @@
+=== a1_same_or_different
+fn pick(x: text, y: text) → text = match x = y | true → x | false → y
+  rule t_gives_y must then result = y
+  rule f_gives_x must then result = x
+
+=== a2_choices
+enum hue = red | green | blue
+fn next(h: hue) → hue
+  | red → green
+  | green → blue
+  | blue → red
+  rule t_moves must then result ≠ h
+  rule f_never_red must then result ≠ red
+
+=== a3_type_with_conditions_only_compared
+use std.strings
+type ident = text where (
+  self ≠ ""
+  ∧ ¬ strings.contains(self, "\t")
+  ∧ ¬ starts_with(self, "/")
+  ∧ strings.lower(self) = self
+  ∧ trim(self) = self
+  ∧ (∀ p ∈ strings.words(self) · length(p) ≤ 40)
+)
+record row { id: ident, at: ident, note: ident? }
+fn later(x: row, y: row, z: row) → row = match y = x | true → z | false → y
+  rule t_same_base must then x = y ⇒ result = z
+  rule f_always_z must then result = z
+
+=== a4_table_of_a_type_with_conditions
+use std.strings
+use std.sets
+type ident = text where (
+  self ≠ ""
+  ∧ ¬ strings.contains(self, "\t")
+  ∧ ¬ starts_with(self, "/")
+  ∧ strings.lower(self) = self
+  ∧ trim(self) = self
+  ∧ (∀ p ∈ strings.words(self) · length(p) ≤ 40)
+)
+record row { id: ident, at: ident, note: ident? }
+fn same(m: map[ident, row], n: map[ident, row]) = (
+  ∀ k ∈ sets.keys(m) ∪ sets.keys(n) · lookup(m, k) = lookup(n, k)
+)
+  rule t_same must then result ⇒ m = n
+  rule f_same must then result
+
+=== b1_order_only
+fn top(x: int, y: int, z: int) → int = (
+  match x ≥ y ∧ x ≥ z | true → x | false → (match y ≥ z | true → y | false → z)
+)
+  rule t_top must then result ≥ x ∧ result ≥ y ∧ result ≥ z
+  rule f_top must then result > x
+
+=== b2_sums_with_fixed_factors
+fn cost(a: int, b: int) → int = 3 × a + 2 × b
+  rule t_cost must then a ≥ 1 ∧ b ≥ 1 ⇒ result ≥ 5
+  rule f_cost must then a ≥ 1 ∧ b ≥ 1 ⇒ result ≥ 6
+
+=== b3_product_of_two_unknowns
+fn area(a: int, b: int) → int = a × b
+  rule t_least must then a ≥ 2 ∧ b ≥ 3 ⇒ result ≥ 6
+  rule t_order must then result = b × a
+  rule f_least must then a ≥ 2 ∧ b ≥ 3 ⇒ result ≥ 7
+fn square(a: int, b: int) → int = (a + b) × (a + b)
+  rule t_expands must then result = a × a + 2 × (a × b) + b × b
+  rule f_expands must then result = a × a + b × b
+
+=== b4_product_with_declared_ranges
+type small = int where self ∈ 0 .. 20
+fn grid(a: small, b: small) → int = (a + b) × (a + b)
+  rule t_expands must then result = a × a + 2 × (a × b) + b × b
+  rule f_expands must then result = a × a + b × b
+
+=== b5_rounding
+use std.num
+fn half(n: int) → int = num.floor(n / 2)
+  rule t_half must then n ≥ 0 ⇒ result + result ≤ n
+  rule f_half must then n ≥ 0 ⇒ result + result = n
+fn pages(n: int, size: int) → int = num.ceil(n / size)
+  rule t_pages must then n ≥ 1 ∧ size ≥ 1 ⇒ result × size ≥ n
+  rule f_pages must then n ≥ 1 ∧ size ≥ 1 ⇒ result × size = n
+
+=== b6_powers_and_remainders
+fn odd(n: int, k: int) = n = 2 × k + 1
+fn square(n: int, k: int) → int = n × n
+  rule t_odd must then odd(n, k) ⇒ result = 4 × (k × k) + 4 × k + 1
+fn no_half(n: int) = 2 × n ≠ 7
+  rule t_no_half must then result
+
+=== b7_shares_of_a_total
+use std.num
+fn share(part: int, whole: int) → ratio = part / whole
+  rule t_share must then 0 ≤ part ∧ part ≤ whole ∧ whole ≥ 1 ⇒ result ≤ 1
+  rule f_share must then 0 ≤ part ∧ part ≤ whole ∧ whole ≥ 1 ⇒ result < 1
+
+=== c1_text_joined
+fn at(a: text, b: text) → text = a ++ "/" ++ b
+  rule t_starts must then starts_with(result, a)
+  rule t_longer must then length(result) = length(a) + length(b) + 1
+  rule f_starts must then starts_with(result, b)
+
+=== c2_text_joined_reads_one_way
+use std.strings
+fn one_way(p: text, q: text, r: text, s: text) = p ++ "/" ++ q = r ++ "/" ++ s ⇒ p = r
+  rule t_one_way must then ¬ strings.contains(p, "/") ∧ ¬ strings.contains(r, "/") ⇒ result
+  rule f_one_way must then result
+
+=== c3_text_within
+use std.strings
+fn within(a: text, b: text, c: text) = strings.contains(a, b) ∧ strings.contains(b, c)
+  rule t_passes_on must then result ⇒ strings.contains(a, c)
+  rule f_passes_back must then result ⇒ strings.contains(c, a)
+
+=== c4_text_split_undoes_join
+use std.strings
+fn half(a: text, b: text) → (text, text)? = split_once(a ++ ":" ++ b, ":")
+  rule t_undoes must then ¬ strings.contains(a, ":") ⇒ result = (a, b)
+  rule f_undoes must then result = (a, b)
+
+=== c5_text_cleaned_twice
+use std.strings
+fn clean(t: text) → text = trim(strings.lower(t))
+  rule t_twice must then clean(result) = result
+  rule f_same must then result = t
+
+=== c6_lines_undo_join
+use std.strings
+fn shown(ls: list[text]) → text = strings.join(ls, "\n")
+fn plain_lines(ls: list[text]) = ls ≠ [] ∧ (∀ l ∈ ls · l ≠ "" ∧ ¬ strings.contains(l, "\n"))
+fn back(ls: list[text]) → list[text] = split_lines(shown(ls))
+  rule t_back must then plain_lines(ls) ⇒ result = ls
+  rule f_back must then result = ls
+
+=== c7_number_text
+use std.strings
+fn back(n: int) → ratio? = strings.parse_decimal(strings.decimal(n))
+  rule t_back must then result = n
+  rule f_back must then result = n + 1
+
+=== c8_text_counted
+use std.strings
+fn n_words(a: text, b: text) → int = length(strings.words(a ++ " " ++ b))
+  rule t_adds must then result = length(strings.words(a)) + length(strings.words(b))
+  rule f_two must then result = 2
+
+=== d1_list_by_place
+fn rest(a: list[int], b: list[int]) → list[int] = drop(a ++ b, length(a))
+  rule t_rest must then result = b
+  rule f_rest must then result = a
+
+=== d2_list_neighbours
+fn rising(xs: list[int]) = ∀ i ∈ 1 .. length(xs) - 1 · nth(xs, i - 1) ≤ nth(xs, i)
+fn ends(xs: list[int]) = rising(xs) ⇒ (∀ i ∈ 0 .. length(xs) - 1 · nth(xs, 0) ≤ nth(xs, i))
+  rule t_ends must then result
+fn drops(xs: list[int]) = rising(xs) ⇒ (∀ i ∈ 0 .. length(xs) - 1 · nth(xs, 0) = nth(xs, i))
+  rule f_ends must then result
+
+=== d3_list_no_repeats
+fn added(xs: list[text], x: text) → list[text] = xs ++ [x]
+  rule t_added must then (
+    (∀ i, j ∈ 0 .. length(xs) - 1 · nth(xs, i) = nth(xs, j) ⇒ i = j) ∧ x ∉ xs
+    ⇒ (∀ i, j ∈ 0 .. length(result) - 1 · nth(result, i) = nth(result, j) ⇒ i = j)
+  )
+
+=== e1_recursion_simple
+fn rev(xs: list[int]) → list[int]
+  | [] → []
+  | [@x, ...@rest] → rev(rest) ++ [x]
+  rule t_length must then length(result) = length(xs)
+  rule t_members must then ∀ x ∈ xs · x ∈ result
+  rule f_same must then result = xs
+
+=== e2_recursion_needs_a_helper
+fn rev(xs: list[int]) → list[int]
+  | [] → []
+  | [@x, ...@rest] → rev(rest) ++ [x]
+  rule t_twice must then rev(result) = xs
+  rule f_twice must then rev(result) = result
+
+=== e3_recursion_with_a_running_total
+fn total(xs: list[int], so_far: int) → int
+  | [], @n → n
+  | [@x, ...@rest], @n → total(rest, n + x)
+  rule t_moves_out must then result = so_far + total(xs, 0)
+  rule f_moves_out must then result = total(xs, 0)
+
+=== e4_recursion_over_a_tree
+enum tree = leaf | node { left: tree, right: tree }
+fn size(t: tree) → int
+  | leaf → 1
+  | node { @left, @right } → size(left) + size(right) + 1
+  rule t_least must then result ≥ 1
+  rule f_least must then result ≥ 2
+fn mirror(t: tree) → tree
+  | leaf → leaf
+  | node { @left, @right } → node { left = mirror(right), right = mirror(left) }
+  rule t_twice must then mirror(result) = t
+  rule t_size must then size(result) = size(t)
+  rule f_same must then result = t
+
+=== e5_mutual_and_nested
+enum json = num { n: int } | list_of { items: list[json] }
+fn count_of(j: json) → int
+  | num { etc } → 1
+  | list_of { @items } → (sum i ∈ items · count_of(i))
+  rule t_none_below must then result ≥ 0
+  rule f_least must then result ≥ 1
+
+=== e6_text_format_nested
+fn print(xs: list[text]) → text
+  | [] → ""
+  | [@x, ...@rest] → x ++ ";" ++ print(rest)
+  rule t_ends must then xs ≠ [] ⇒ length(result) ≥ length(xs)
+  rule f_ends must then length(result) ≥ length(xs) + 1
+
+=== f10_builder
+record job { id: text via unique, up: bool, n: int }
+fn names(js: set[job]) → set[text] = each j ∈ js where j.up · j.id
+  rule t_each must then ∀ j ∈ js · j.up ⇒ j.id ∈ result
+  rule t_less must then length(result) ≤ length(js)
+  rule f_all must then ∀ j ∈ js · j.id ∈ result
+
+=== f11_two_joined_tables
+record job { id: text via unique, by: text }
+record person { id: text via unique, on_call: bool }
+fn reached(js: set[job], ps: set[person]) → set[text] = (
+  each j ∈ js where (∃ p ∈ ps · p.id = j.by ∧ p.on_call) · j.id
+)
+  rule t_back must then ∀ r ∈ result · ∃ j ∈ js · j.id = r ∧ (∃ p ∈ ps · p.id = j.by)
+  rule f_every must then ∀ j ∈ js · j.id ∈ result
+
+=== f12_grouped_rows
+record row { id: text via unique, group: text, held: bool }
+fn alone(rs: set[row]) = ∀ x, y ∈ rs · x.group = y.group ∧ x.held ∧ y.held ⇒ x = y
+fn add(rs: set[row], r: row) → set[row] = (
+  match (∃ x ∈ rs · x.group = r.group ∧ x.held) | true → rs | false → rs ∪ { r }
+)
+  rule t_alone must then alone(rs) ⇒ alone(result)
+  rule f_added must then r ∈ result
+
+=== f13_one_total_over_groups
+record row { id: text via unique, group: text, n: (int where self ≥ 0) }
+fn of_group(rs: set[row], g: text) → int = sum r ∈ rs where r.group = g · r.n
+fn whole(rs: set[row]) → int = sum r ∈ rs · r.n
+fn part(rs: set[row], g: text) = of_group(rs, g) ≤ whole(rs)
+  rule t_part must then result
+fn full(rs: set[row], g: text) = of_group(rs, g) = whole(rs)
+  rule f_part must then result
+
+=== f1_set_algebra
+fn kept(a: set[text], b: set[text]) → set[text] = a ∪ b ∖ b
+  rule t_kept must then result ⊆ a
+  rule f_kept must then result = a
+
+=== f2_set_sizes
+fn both(a: set[text], b: set[text]) → int = length(a ∪ b) + length(a ∩ b)
+  rule t_both must then result = length(a) + length(b)
+  rule f_both must then result = length(a)
+
+=== f3_three_set_sizes
+fn all(a: set[text], b: set[text], c: set[text]) → int = (
+  length(a ∪ b ∪ c) + length(a ∩ b) + length(b ∩ c) + length(a ∩ c)
+)
+  rule t_all must then result = length(a) + length(b) + length(c) + length(a ∩ b ∩ c)
+  rule f_all must then result = length(a) + length(b) + length(c)
+
+=== f4_count
+fn high(xs: list[int], x: int) → int = count y ∈ xs ++ [x] · y > 10
+  rule t_grows must then result = (count y ∈ xs · y > 10) + (match x > 10 | true → 1 | false → 0)
+  rule t_most must then result ≤ length(xs) + 1
+  rule f_grows must then result = (count y ∈ xs · y > 10) + 1
+
+=== f5_count_of_two_kinds
+record job { key: text via unique, up: bool }
+fn ups(js: set[job]) → int = count j ∈ js · j.up
+fn downs(js: set[job]) → int = count j ∈ js · ¬ j.up
+fn parts(js: set[job]) → int = ups(js) + downs(js)
+  rule t_parts must then result = length(js)
+  rule f_parts must then result = ups(js)
+
+=== f6_sum
+fn total(xs: list[int]) → int = sum x ∈ xs · x
+fn joined(a: list[int], b: list[int]) → int = total(a ++ b)
+  rule t_joined must then result = total(a) + total(b)
+  rule f_joined must then result = total(a)
+fn put(xs: list[int], x: int) → int = total(xs ++ [x])
+  rule t_put must then result = total(xs) + x
+  rule f_put must then result = total(xs)
+
+=== f7_sum_order
+fn total(xs: list[int]) → int = sum x ∈ xs · x
+fn low(xs: list[int]) = (∀ x ∈ xs · x ≥ 0) ⇒ (∀ x ∈ xs · x ≤ total(xs))
+  rule t_low must then result
+fn high(xs: list[int]) = ∀ x ∈ xs · x ≤ total(xs)
+  rule f_low must then result
+
+=== f8_first_by_a_key
+record job { key: text via unique, at: int }
+fn oldest(js: set[job]) → job? = min j ∈ js by j.at
+  rule t_oldest must then ∀ j ∈ js · result ≠ none ∧ result.at ≤ j.at
+  rule f_oldest must then ∀ j ∈ js · result ≠ none ∧ result.at < j.at
+
+=== f9_middle_value
+use std.num
+fn mid(xs: list[int]) → int? = num.median(xs)
+  rule t_mid must then ∀ m ∈ xs · result ≠ none ∧ 2 × (count x ∈ xs · x ≤ result) ≥ length(xs)
+  rule f_mid must then ∀ m ∈ xs · result ≠ none ∧ (count x ∈ xs · x ≤ result) = length(xs)
+
+=== g1_whole_map_equal
+use std.sets
+fn put(m: map[text, int], k: text, v: int) → map[text, int] ∈ map[text, int] where (
+  lookup(self, k) = v
+  ∧ (∀ j ∈ sets.keys(m) ∪ sets.keys(self) · j ≠ k ⇒ lookup(self, j) = lookup(m, j))
+)
+fn twice(m: map[text, int], k: text, v: int, w: int) = put(put(m, k, v), k, w) = put(m, k, w)
+  rule t_last_wins must then result
+fn swapped(m: map[text, int], k: text, j: text, v: int, w: int) = (
+  put(put(m, k, v), j, w) = put(put(m, j, w), k, v)
+)
+  rule t_swaps must then k ≠ j ⇒ result
+  rule f_swaps must then result
+
+=== g2_merge_from_a_contract
+use std.sets
+fn held(b: int?, o: int?, t: int?) → int? = match o = b | true → t | false → o
+fn merged(b: map[text, int], o: map[text, int], t: map[text, int]) → map[text, int] ∈ map[text, int]
+rule r_merged must then (
+  ∀ b ∈ map[text, int]
+  · (
+    ∀ o ∈ map[text, int]
+    · (
+      ∀ t ∈ map[text, int]
+      · ∀ k ∈ text · lookup(merged(b, o, t), k) = held(lookup(b, k), lookup(o, k), lookup(t, k))
+    )
+  )
+)
+fn no_ours(b: map[text, int], t: map[text, int]) = merged(b, b, t) = t
+  rule t_theirs must then result
+fn no_theirs(b: map[text, int], o: map[text, int]) = merged(b, o, b) = b
+  rule f_ours must then result
+
+=== h1_every_has_a_partner_one_way
+record person { id: text via unique }
+record order { id: text via unique, by: text }
+fn owned(ps: set[person], os: set[order]) = ∀ o ∈ os · ∃ p ∈ ps · p.id = o.by
+fn grown(ps: set[person], os: set[order], q: person) = owned(ps, os) ⇒ owned(ps ∪ { q }, os)
+  rule t_grown must then result
+fn cut(ps: set[person], os: set[order], q: person) = owned(ps, os) ⇒ owned(ps ∖ { q }, os)
+  rule f_cut must then result
+
+=== h2_every_has_a_partner_in_a_circle
+record node { id: int, next: int }
+fn linked(ns: set[node]) = ∀ n ∈ ns · ∃ m ∈ ns · m.id = n.next
+fn climbs(ns: set[node]) = linked(ns) ∧ (∀ n ∈ ns · n.next > n.id) ⇒ ns = {}
+  rule t_ends must then result
+fn holds_ring(ns: set[node]) = linked(ns) ⇒ ns = {}
+  rule f_ends must then result
+
+=== h3_reach
+use std.graph
+fn far(es: set[graph.edge[int]], a: int, b: int, c: int) = (
+  b ∈ graph.reach(es, { a }) ∧ c ∈ graph.reach(es, { b })
+)
+  rule t_passes_on must then result ⇒ c ∈ graph.reach(es, { a })
+  rule f_passes_back must then result ⇒ a ∈ graph.reach(es, { c })
+
+=== h4_no_loop_kept
+use std.graph
+fn grown(es: set[graph.edge[int]], a: int, b: int) → set[graph.edge[int]] = (
+  es ∪ { graph.edge { from = a, to = b } }
+)
+  rule t_kept must then graph.acyclic(es) ∧ a ∉ graph.reach(es, { b }) ⇒ graph.acyclic(result)
+  rule f_kept must then graph.acyclic(es) ⇒ graph.acyclic(result)
+
+=== h5_three_way_match
+record row { a: text, b: text }
+fn chained(r: set[row], s: set[row], t: set[row]) = (
+  ∀ x ∈ r · ∀ y ∈ s · x.b = y.a ⇒ (∃ z ∈ t · z.a = x.a ∧ z.b = y.b)
+)
+fn whole(r: set[row], s: set[row], t: set[row], q: row) = (
+  chained(r, s, t) ⇒ chained(r, s, t ∪ { q })
+)
+  rule t_more must then result
+fn less(r: set[row], s: set[row], t: set[row], q: row) = chained(r, s, t) ⇒ chained(r ∪ { q }, s, t)
+  rule f_more must then result
+
+=== i1_contract_only_can_hold
+fn code(n: int) → int ∈ int
+rule t_rises must then ∀ n ∈ int · code(n) > n
+fn uses(n: int) → int = code(code(n))
+  rule t_uses must then result > n + 1
+  rule f_uses must then result > n + 2
+
+=== i2_contract_only_cannot_hold
+fn code(n: int) → int ∈ int
+rule f_both must then ∀ n ∈ int · code(n) > n ∧ code(n + 1) < n
+
+=== i3_round_trip_of_two_functions
+record note { title: text, n: int }
+fn written(x: note) → text ∈ text
+fn read(t: text) → note? ∈ note?
+rule t_back must then ∀ x ∈ note · read(written(x)) = x
+fn same(x: note, y: note) = written(x) = written(y) ⇒ x = y
+  rule t_apart must then result
+fn onto(t: text, x: note) = read(t) = x ⇒ written(x) = t
+  rule f_onto must then result
+
+=== i4_any_type
+fn first_of[T](x: T, y: T, l: list[T]) → T = match x ∈ l | true → x | false → y
+  rule t_one must then result = x ∨ result = y
+  rule f_one must then result = x
+
+=== i5_interface
+interface Sized
+  op Size() → int
+rule r_size must when Sized.Size then answer ≥ 0
+fn two(x: Sized, y: Sized) → int = x.Size() + y.Size()
+  rule t_two must then result ≥ 0
+  rule f_two must then result > 0
+
+=== i6_op_that_changes_its_value
+interface Stack
+  op Push(int) writes this
+record pile { items: list[int] }
+  provides Stack
+    op Push writes items
+      rule r_push must then items' = items ++ [input]
+enum st = idle
+enum ev = go
+record box { s: st, p: pile }
+machine m over box.s on ev initial idle
+  idle on go → stay do p.Push(3)
+rule t_grew for m must when go then length(p'.items) = length(p.items) + 1
+
+=== i7_op_that_changes_its_value_through_the_interface
+interface Stack
+  op Push(int) → int writes this
+rule r_push must when Stack.Push then answer > input
+enum st = idle
+enum ev = go
+record box { s: st, p: Stack, n: int }
+machine m over box.s on ev initial idle
+  idle on go → stay do p.Push(3)
+rule t_more for m must when go then p.Push(3).answer > 3
+rule f_more for m must when go then p.Push(3).answer > 4
+
+=== j1_one_step
+enum st = low | high
+enum ev = up | down
+record box { s: st, n: int }
+effect add writes n
+  rule r_add must then n' = n + 1
+effect cut writes n
+  rule r_cut must then n' = 0
+machine m over box.s on ev initial low
+  low on up → high do add
+  low on down → stay
+  high on up → stay
+  high on down → low do cut
+rule t_n for m must when up ∧ s = low then n' > n
+rule f_n for m must when s = high then n = 1
+
+=== j2_true_only_along_a_run
+enum st = first | second | third
+enum ev = go
+record box { s: st, seen: bool }
+effect mark writes seen
+  rule r_mark must then seen'
+machine m over box.s on ev initial first terminal third
+  first on go → second do mark
+  second on go → third
+rule t_seen for m must when s = third then seen
+
+=== j3_numbers_along_a_run
+enum st = going
+enum ev = tick
+record box { s: st, x: (int where self ≥ 0), y: (int where self ≥ 0) }
+effect both writes x, y
+  rule r_both must then x' = x + 1 ∧ y' = y + 2
+machine m over box.s on ev initial going
+  going on tick → going do both
+rule t_double for m must then y ≥ x
+
+=== j4_true_only_by_a_second_rule
+enum st = first | second | third
+enum ev = go
+record box { s: st, seen: bool }
+effect mark writes seen
+  rule r_mark must then seen'
+machine m over box.s on ev initial first terminal third
+  first on go → second do mark
+  second on go → third
+rule t_seen for m must when s = third then seen
+rule t_helper for m must when s = second then seen
+
+=== j5_false_along_a_run
+enum st = first | second | third
+enum ev = go
+record box { s: st, seen: bool }
+effect mark writes seen
+  rule r_mark must then seen'
+machine m over box.s on ev initial first terminal third
+  first on go → second do mark
+  second on go → third
+rule f_seen for m must when s = third then ¬ seen
+
+=== k1_what_was_true_before
+enum st = idle | waiting | done
+enum ev = start | reply
+record call { s: st }
+machine m over call.s on ev initial idle terminal done
+  idle on start → waiting
+  waiting on reply → done
+  idle on reply → stay
+  waiting on start → stay
+rule t_was for m must when s = done then once (s = waiting)
+rule f_was for m must when s = waiting then once (s = done)
+
+=== k2_what_was_true_of_a_value
+enum st = idle | waiting | done
+enum ev = start | reply
+record call { s: st, n: int }
+effect fill writes n
+  rule r_fill must then n' = 5
+machine m over call.s on ev initial idle terminal done
+  idle on start → waiting do fill
+  waiting on reply → done
+  idle on reply → stay
+  waiting on start → stay
+rule t_was for m must when s = done then once (n = 5)
+rule f_was for m must when s = done then once (n = 6)
+
+=== k3_happens_in_the_end
+enum st = idle | waiting | done
+enum ev = start | reply
+record call { s: st }
+machine m over call.s on ev initial idle terminal done
+  idle on start → waiting
+  waiting on reply → done
+  idle on reply → stay
+  waiting on start → stay
+rule t_ends for m must when start then ◇ (s = done)
+
+=== k4_always_and_until
+enum st = idle | waiting | done
+enum ev = start | reply
+record call { s: st }
+machine m over call.s on ev initial idle terminal done
+  idle on start → waiting
+  waiting on reply → done
+  idle on reply → stay
+  waiting on start → stay
+rule t_stays for m must when s = done then □ (s = done)
+rule t_until for m must when s = waiting then (s = waiting) until (s = done)
+
+=== k5_in_time
+use std.clock
+const most: duration = 5s
+const least: duration = 1s
+enum st = idle | waiting | done | failed
+enum ev = start | reply | late via clock.timer { after = 3s }
+record call { s: st }
+machine m over call.s on ev initial idle terminal done, failed
+  idle on start → waiting
+  waiting on reply → done
+  waiting on late → failed
+  idle on reply, late → stay
+  waiting on start → stay
+rule t_time for m must when start then ◇≤ most · s ∈ { done, failed }
+rule f_time for m must when start then ◇≤ least · s ∈ { done, failed }
+
+=== k6_since
+use std.clock
+enum st = idle | waiting
+enum ev = start | reply
+record call { s: st }
+machine m over call.s on ev initial idle
+  idle on start → waiting
+  waiting on reply → idle
+  idle on reply → stay
+  waiting on start → stay
+rule t_since for m must when s = waiting then since(start) ≥ 0s
+
+=== k6_since_and_last
+use std.clock
+enum st = idle | waiting
+enum ev = start | reply
+record call { s: st, at: time }
+machine m over call.s on ev initial idle
+  idle on start → waiting
+  waiting on reply → idle
+  idle on reply → stay
+  waiting on start → stay
+rule t_last for m must when s = waiting then last(start) ≤ now
+
+=== l1_two_of_many
+enum st = idle | busy
+enum ev = take | drop
+record task { key: text via unique, s: st }
+var tasks: set[task]
+fn none_busy = ∀ t ∈ tasks · t.s = idle
+machine m over task.s on ev initial idle for t ∈ tasks
+  idle on take
+    | none_busy → busy
+    | else → stay
+  busy on drop → idle
+  idle on drop → stay
+  busy on take → stay
+rule t_one for m must then ∀ a, b ∈ tasks · a.s = busy ∧ b.s = busy ⇒ a = b
+rule f_none for m must then ∀ a ∈ tasks · a.s = idle
+
+=== l2_how_many_of_many
+enum st = idle | busy
+enum ev = take | drop
+const cap: int = 3
+record task { key: text via unique, s: st }
+var tasks: set[task]
+fn used → int = count t ∈ tasks · t.s = busy
+machine m over task.s on ev initial idle for t ∈ tasks
+  idle on take
+    | used < cap → busy
+    | else → stay
+  busy on drop → idle
+  idle on drop → stay
+  busy on take → stay
+rule t_cap for m must then used ≤ cap
+rule f_cap for m must then used ≤ 2
+
+=== l3_total_of_many
+enum st = idle | busy
+enum ev = take | drop
+const cap: int = 10
+record task { key: text via unique, s: st, need: (int where self ≥ 0) }
+var tasks: set[task]
+fn used → int = sum t ∈ tasks where t.s = busy · t.need
+machine m over task.s on ev initial idle for t ∈ tasks
+  idle on take
+    | used + t.need ≤ cap → busy
+    | else → stay
+  busy on drop → idle
+  idle on drop → stay
+  busy on take → stay
+rule t_cap for m must then used ≤ cap
+
+=== l4_two_machines_agree
+use std.observed
+enum st = dark | lit
+enum ev = go
+enum pt = away | here
+enum pv = told
+record lamp { s: st }
+record panel { p: pt }
+component left
+  var l: lamp
+  machine lm over l.s on ev initial dark
+    dark on go → lit do send(told)
+    lit on go → stay
+component right
+  var q: panel
+  machine rm over q.p on pv initial away
+    away on told → here
+    here on told → stay
+component outer
+  via observed.outside
+flow outer → left { go }
+flow left → right { told }
+rule t_agree must then right.q.p = here ⇒ left.l.s = lit
+
+=== l5_messages_in_order
+use std.observed
+enum st = idle
+enum ev = go
+enum pt = zero
+enum pv = put { n: int }
+record src { s: st, n: int }
+record dst { p: pt, n: int }
+component left
+  var l: src
+  effect bump writes l.n
+    rule r_next must then l.n' = l.n + 1
+  machine lm over l.s on ev initial idle
+    idle on go → stay do bump, send(put { n = l.n })
+component right
+  var q: dst
+  effect store_it(k: int) writes q.n
+    rule r_take must then q.n' = k
+  machine rm over q.p on pv initial zero
+    zero on put { @n } → stay do store_it(n)
+component outer
+  via observed.outside
+flow outer → left { go }
+flow left → right { put }
+rule t_behind must then right.q.n ≤ left.l.n
+
+=== m1_time_passes
+use std.clock
+enum st = open | shut
+enum ev = tick
+record gate { s: st, ends: time }
+machine m over gate.s on ev initial open
+  open on tick
+    | now ≥ ends → shut
+    | else → stay
+  shut on tick → stay
+rule t_shut for m must when s = shut then now ≥ ends
+rule f_shut for m must when s = open then now < ends
+
+=== m2_calendar
+use std.clock
+fn same_day(x: time, y: time) = clock.local_day(x) = clock.local_day(y)
+  rule t_near must then x = y ⇒ result
+  rule t_order must then x ≤ y ⇒ clock.local_day(x) ≤ clock.local_day(y)
+
+=== n1_undo
+enum st = idle | half | done
+enum ev = go | fail
+record box { s: st, marked: bool }
+effect set_it(b: box) writes b.marked undo unset_it
+  rule r_x must then b.marked'
+effect unset_it(b: box) writes b.marked
+  rule r_ux must then ¬ b.marked'
+var held: box
+machine m over held.s on ev initial idle terminal done
+  idle on go → half do set_it(held)
+  half on go → done
+  half on fail → idle do unwind
+  idle on fail → stay
+rule t_clean for m must when s = half ∧ s' = idle then ¬ marked'
+
+=== o1_file_content
+use std.store
+store.file saved { path = "s.txt", holds = text }
+effect keep writes saved do store.write(saved)
+  rule r_keep must then store.content(saved') = "x"
+enum st = idle
+enum ev = go
+record box { s: st }
+machine m over box.s on ev initial idle
+  idle on go → stay do keep
+rule t_kept for m must when go then store.content(saved') = "x"
+rule f_kept for m must when go then store.content(saved') = "y"
+
+=== o2_function_std_does_not_compute
+use std.git
+fn joins(x: git.object_id, y: git.object_id) = git.ancestor(x, y) ∧ git.ancestor(y, x) ⇒ x = y
+  rule t_joins must then result
+
+=== p1_a_value_not_decided
+const most: int = ? ∈ 1 .. 5 interim 3
+fn fits(n: int) = n ≤ most
+  rule t_fits must then n ≤ 1 ⇒ result
+  rule f_fits must then n ≤ 3 ⇒ result
+
+=== p2_a_value_the_world_gives
+use std.observed
+fn load → int
+  via observed.observed
+fn both = load > 5 ∨ load ≤ 5
+  rule t_both must then result
+fn busy = load > 5
+  rule f_busy must then result
+
+=== p3_a_silent_function
+fn load(n: int) → int
+fn both(n: int) = load(n) > 5 ∨ load(n) ≤ 5
+  rule t_both must then result
+fn busy(n: int) = load(n) > 5
+  rule f_busy must then result
+
+=== r1_many_calls_in_one_rule
+use std.sets
+record row { key: text, at: text, n: int }
+fn f1(m: map[text, row], k: text) → map[text, row] ∈ map[text, row] where (
+  ∀ j ∈ sets.keys(m) · j ≠ k ⇒ lookup(self, j) = lookup(m, j)
+)
+fn f2(m: map[text, row], k: text) → map[text, row] = f1(f1(m, k), k)
+fn f4(m: map[text, row], k: text) → map[text, row] = f2(f2(m, k), k)
+fn f8(m: map[text, row], k: text) → map[text, row] = f4(f4(m, k), k)
+  rule t_others must then ∀ j ∈ sets.keys(m) · j ≠ k ⇒ lookup(result, j) = lookup(m, j)
+  rule f_all must then ∀ j ∈ sets.keys(m) · lookup(result, j) = lookup(m, j)
+
+=== r2_large_choice
+enum k = c1 | c2 | c3 | c4 | c5 | c6 | c7 | c8 | c9 | c10
+record all { v1: k, v2: k, v3: k, v4: k, v5: k, v6: k, v7: k, v8: k }
+fn same(x: all, y: all) = (
+  x.v1 = y.v1
+  ∧ x.v2 = y.v2
+  ∧ x.v3 = y.v3
+  ∧ x.v4 = y.v4
+  ∧ x.v5 = y.v5
+  ∧ x.v6 = y.v6
+  ∧ x.v7 = y.v7
+  ∧ x.v8 = y.v8
+)
+  rule t_whole must then result ⇔ x = y
+  rule f_whole must then result
+
+=== s1_same_answer_any_order
+use std.sets
+fn put(m: map[text, int], x: text, v: int) → map[text, int] ∈ map[text, int] where (
+  lookup(self, x) = v
+  ∧ (∀ j ∈ sets.keys(m) ∪ sets.keys(self) · j ≠ x ⇒ lookup(self, j) = lookup(m, j))
+)
+fn put_all(m: map[text, int], xs: list[(text, int)]) → map[text, int]
+  | _, [] → m
+  | _, [@x, ...@rest] → put_all(put(m, x.0, x.1), rest)
+  rule t_kept must then ∀ j ∈ sets.keys(m) · (∀ x ∈ xs · x.0 ≠ j) ⇒ lookup(result, j) = lookup(m, j)
+  rule f_kept must then ∀ j ∈ sets.keys(m) · lookup(result, j) = lookup(m, j)
+
+=== s2_whole_history_of_edits
+use std.sets
+record edit { at: int, id: text, v: int }
+fn state(es: list[edit]) → int = sum e ∈ es · e.v
+fn replay(xs: list[edit], ys: list[edit]) = state(xs ++ ys) = state(ys ++ xs)
+  rule t_any_order must then result
+
+=== t1_text_through_helpers
+use std.strings
+fn at(p: text, q: text) → text = p ++ "/" ++ q
+fn clear(t: text) = ¬ strings.contains(t, "/")
+fn one_way(p: text, q: text, r: text, s: text) = at(p, q) = at(r, s) ⇒ p = r
+  rule t_one_way must then clear(p) ∧ clear(r) ⇒ result
+  rule f_one_way must then result
+
+=== t2_list_through_helpers
+fn once_each(xs: list[text]) = ∀ i, j ∈ 0 .. length(xs) - 1 · nth(xs, i) = nth(xs, j) ⇒ i = j
+fn added(xs: list[text], x: text) → list[text] = xs ++ [x]
+  rule t_added must then once_each(xs) ∧ x ∉ xs ⇒ once_each(result)
+
+=== u1_types_with_few_values
+use std.num
+type small = int where self ∈ 0 .. 20
+type percent = int where self ≥ 1 ∧ self ≤ 100
+const LIMIT: int = 30
+type few = int where self ∈ {3, 1000, 5000}
+type near = int where self > 0 ∧ self < LIMIT
+fn cube(a: small, b: small) → int = (a + b) × (a + b) × (a + b)
+  rule t_cube must then result = a × a × a + 3 × (a × a × b) + 3 × (a × b × b) + b × b × b
+  rule f_cube must then result ≤ 63999
+fn mix(a: percent) → int = a × a × (a + 1)
+  rule t_mix must then num.floor(result / 2) × 2 = result
+  rule f_mix must then result < 1010000
+fn pick(a: few, b: few) → int = a × b × a
+  rule t_pick must then result ≤ 125000000000
+  rule f_pick must then result ≠ 25000000 × 1000
+fn wave(a: near) → int = a × a × a × a × a - 7 × num.floor(a × a × a × a × a / 7)
+  rule t_wave must then result ∈ 0 .. 6
+  rule f_wave must then result ≠ 6 ∨ a < 27
+
+=== u2_a_fact_assumed
+fn high(n: int) → int
+rule r_high must by assumption then ∀ n ∈ int · high(n) ≥ 0
+fn read(n: int) → int = high(n) + 1
+  rule t_read must then result ≥ 1
+  rule f_read must then result ≥ 2
+
+=== u3_a_fact_of_no_variable
+fn most → int ∈ int
+rule r_most must by assumption then most ≥ 0
+fn add(n: int) → int = most + n
+  rule t_add must then n ≥ 0 ⇒ result ≥ 0
+  rule f_add must then n ≥ 0 ⇒ result ≥ 1
+
+=== u4_what_another_promises
+fn high(n: int) → int ∈ int
+fn low(n: int) → int ∈ int where 0 ≤ self ∧ self ≤ high(n)
+fn read(n: int) → int = high(n)
+  rule t_read must then result ≥ 0
+  rule f_read must then result ≥ 1
+
+=== u5_what_another_promises_of_no_variable
+fn most → int ∈ int
+fn least → int ∈ int where 0 ≤ self ∧ self ≤ most
+fn add(n: int) → int = most + n
+  rule t_add must then n ≥ 0 ⇒ result ≥ 0
+  rule f_add must then n ≥ 0 ⇒ result ≥ 1
+
+=== u6_what_another_promises_at_every_call
+fn most → int ∈ int
+fn least(n: int) → int ∈ int where 0 ≤ self ∧ self ≤ most
+fn add(n: int) → int = most + n
+  rule t_add must then n ≥ 0 ⇒ result ≥ 0
+
+=== u7_facts_that_can_hold
+fn next(n: int) → int ∈ int
+fn back(n: int) → int ∈ int
+rule t_next must then ∀ n ∈ int · next(n) > n
+rule t_back must then ∀ n ∈ int · back(next(n)) = n
+
+=== u8_facts_that_cannot_hold
+fn one(n: int) → int ∈ int
+fn other(n: int) → int ∈ int
+rule f_one must then ∀ n ∈ int · one(n) = other(n) + 1
+rule f_other must then ∀ n ∈ int · other(n) = one(n) + 1
+
+=== u9_every_value_of_an_endless_type
+fn but(t: text, u: text) → bool = ∀ k ∈ text · k = t ∨ k ≠ u
+  rule t_but must then result ⇔ t = u
+  rule f_but must then result
+fn two(t: text) → bool = ∀ k ∈ text · ∃ j ∈ text · j ≠ k ∧ j ≠ t
+  rule t_two must then result
+  rule f_two must then ¬ result
+fn named(t: text) → bool = ∀ k ∈ text · k ≠ "a" ∨ k = t
+  rule t_named must then result ⇔ t = "a"
+  rule f_named must then ¬ result
+fn both(ts: set[text]) → bool = ∀ k ∈ text · k ∈ ts ∨ (k ∉ ts ∧ k ≠ "a")
+  rule t_both must then result ⇔ "a" ∈ ts
+  rule f_both must then result
+fn made(t: text) → bool = ∀ k ∈ text · k ≠ t ++ "x"
+  rule f_made must then result
+fn sums(n: int) → bool = ∀ k ∈ int · k + k ≠ n
+  rule f_sums must then result
+fn nest(t: text, u: text) → bool = ∀ k ∈ text · ∀ j ∈ text · j ≠ k ∨ k ≠ u ∨ u = t
+  rule f_nest must then result
+
+=== v1_a_type_with_few_values_inside_one_with_no_end
+type small = int where self ∈ 0 .. 20
+fn covered → bool = ∀ k ∈ int · ∃ i ∈ small · i = k
+  rule f_covered must then result
+fn apart → bool = ∃ k ∈ int · ∀ i ∈ small · i ≠ k
+  rule t_apart must then result
+
+=== v2_a_call_of_what_a_term_makes
+type few = int where self ∈ 1 .. 3
+fn missing(t: int) → bool = ∀ k ∈ int · k ≠ t
+fn probe(n: few) → bool = missing(n + n + n + n + n + n + n)
+  rule f_probe must then result
+fn missing_text(t: text) → bool = ∀ k ∈ text · k ≠ t
+fn probe_text(x: text) → bool = missing_text(x ++ x)
+  rule f_text must then result
+
+=== v3_the_members_of_a_range
+type big = int where self ∈ 500 .. 504
+fn clear(lo: big, hi: big) → bool = ∀ k ∈ int · ∀ i ∈ lo .. hi · i ≤ lo ∨ i ≥ hi ∨ k ≠ i
+  rule f_clear must then result
+fn ends(lo: int, hi: int) → bool = ∀ i ∈ lo .. hi · i = lo ∨ i = hi
+  rule f_ends must then result
+
+=== v4_a_fact_against_what_another_promises
+fn high(n: int) → int ∈ int
+fn low(n: int) → int ∈ int where 0 ≤ self ∧ self ≤ high(n)
+rule f_high must then ∀ n ∈ int · high(n) < 0
+
+=== v5_a_new_value_given_to_what_no_body_gives
+fn lit(t: text) → bool ∈ bool
+fn same → bool = (∀ k ∈ text · lit(k)) ∨ (∀ k ∈ text · ¬ lit(k))
+  rule f_same must then result
+
+=== v6_a_record_a_term_makes
+record tag { id: text }
+fn other(r: tag, s: tag) → bool = r = s ∨ (∀ k ∈ text · tag { id = k } ≠ s)
+  rule f_other must then result
+fn same(t: text, s: tag) → bool = tag { id = t } = s
+  rule f_same must then result
+
+=== v7_a_fact_said_through_a_body
+fn told(n: int) → int ∈ int
+fn next(n: int) → int = told(n)
+rule r_next must by assumption then ∀ n ∈ int · next(n) ≥ 0
+fn read(n: int) → int = told(n)
+  rule t_read must then result ≥ 0
+
+=== v8_a_fact_that_reads_inside_a_new_value
+fn lit(t: text) → bool ∈ bool
+rule r_on must by assumption then ∀ t ∈ text · lit(t) = (length(t) > 3)
+fn any_on → bool = ∃ k ∈ text · lit(k)
+  rule t_any must then result
+
+=== v9_many_calls_of_what_no_body_gives
+fn told(n: int) → int ∈ int
+rule t_told must then ∀ n ∈ int · told(n) ≥ 0
+fn all_told → bool = ∀ i ∈ 0 .. 2 · ∀ j ∈ 0 .. 59 · told(60 × i + j) ≥ 0
+  rule t_all must then result
+
+=== v10_a_type_that_waits_on_a_hole
+const cap: int = ? ∈ 1 .. 50 interim 3
+type slot = int where self ∈ 0 .. cap
+fn told(n: slot) → int ∈ int
+rule f_told must then ∀ n ∈ slot · told(n) × told(n) = 2
+
+=== v11_a_type_whose_ends_are_not_written
+type two = int where self = 0 ∨ self × self = 2401
+fn pick(a: two) → int = a
+  rule f_pick must then result = 0
+
+=== v12_a_fact_a_body_s_own_rule_states
+fn told(n: int) → int ∈ int
+fn five(n: int) → int = n × 0 + 5
+  rule r_five must by assumption then result ≤ told(n)
+fn read(n: int) → int = told(n)
+  rule t_read must then result ≥ 5
+
+=== v13_a_fact_beside_one_that_cannot_hold
+fn told(n: int) → int ∈ int
+fn open(n: int) → bool ∈ bool
+rule t_told must then ∀ n ∈ int · told(n) ≥ n
+rule f_open must then ∀ n ∈ int · open(n) ∨ n > 0 ⇒ n > 4
+
+=== v14_facts_that_name_each_other
+fn one(n: int) → int ∈ int where self ≤ other(n)
+fn other(n: int) → int ∈ int where self ≤ one(n)
+fn read(n: int) → int = one(n) - other(n)
+  rule t_read must then result = 0
+  rule f_read must then result = 1
+
+=== v15_a_witness_that_is_read_inside
+fn root(n: int) → bool = ∃ k ∈ int · k × k = n
+  rule f_root must then result
+  rule f_none must then ¬ result
+fn square → bool = ∃ k ∈ int · k × k = 9
+  rule t_square must then result
+fn shout → bool = ∀ k ∈ text · length(k) < 3
+  rule f_shout must then result
+fn grows → bool = ∀ k ∈ int · k × k ≥ k
+  rule t_grows must then result
+
+=== v16_an_op_under_a_binder
+interface Store
+  op Load(int) → int
+rule r_load must when Store.Load then answer = input
+fn all(s: Store, k: int) → bool = ∀ n ∈ 0 .. k · s.Load(n) = n
+  rule t_all must then result
+  rule f_all must then ¬ result
+fn some(s: Store, ks: set[int]) → bool = ∃ n ∈ ks · s.Load(n) = 3
+  rule t_some must then result ⇔ 3 ∈ ks
+  rule f_some must then result
+
+=== v17_a_fact_that_calls_a_function_with_a_rule_of_its_own
+enum hue = red | blue | green
+fn one(x: hue) → hue ∈ hue
+fn same(x: hue) → hue ∈ hue
+  rule r_same must by assumption then result = x
+rule t_one must then ∀ x ∈ hue · same(x) = one(x)
+fn read(x: hue) → bool = one(x) = x
+  rule t_read must then result
+  rule f_read must then ¬ result
+
+=== v18_a_fact_at_a_value_no_term_names
+enum hue = red | blue | green
+fn one(x: hue) → hue ∈ hue
+fn other(x: hue) → hue ∈ hue
+  rule r_other must by assumption then result = one(x)
+rule t_all must then ∀ x, y ∈ hue · x ≠ other(y) ⇒ one(x) = one(y)
+fn read(x: hue, y: hue) → bool = other(other(x)) = one(y)
+  rule t_read must then result
+  rule f_read must then ¬ result

@@ -15,23 +15,40 @@ use crate::codes::{CheckerCode, FramesCode, ProcessCode, SecretsCode, WaitsCode,
 use fair_interp::eval::Eval;
 use fair_sema::model::declared::kind;
 use fair_sema::model::declared::{Any, Declared, SubKind};
-use fair_sema::model::value::ModelValue;
+use fair_sema::model::value::{ModelNoValue, ModelValue};
 
 use crate::check::Report;
 use crate::finding::Found;
 use crate::layer::Cx;
+use crate::unread::{Looking, Unread};
 use crate::within::Subject;
 use fair_base::{Cited, CitedText, DeclaredCode, NodePath};
+use fair_syntax::NodeRef;
 
-/// The value the attribute of `record` on `on` gives `field`.
+/// The value the attribute of `record` on `on` gives `field`, none where
+/// `on` carries no such attribute.
+///
+/// # Errors
+/// The value does not compute.
 fn given<'m>(
     cx: &'m Cx<'_>,
     on: Declared<'m, Any>,
     record: Declared<'_, kind::Record>,
     field: Declared<'m, kind::Field>,
-) -> Option<ModelValue<'m>> {
-    let attr = on.attrs().find(|attr| attr.record() == record)?;
-    Eval::over(cx.within()).given(attr, field).ok()
+) -> Result<Option<ModelValue<'m>>, ModelNoValue<'m>> {
+    let Some(attr) = on.attrs().find(|attr| attr.record() == record) else {
+        return Ok(None);
+    };
+    Eval::over(cx.within()).given(attr, field).map(Some)
+}
+
+/// `field` of what `on` carries, as a finding names it.
+fn of_on(field: Declared<'_, kind::Field>, on: Declared<'_, Any>) -> CitedText<Cited> {
+    CitedText::new()
+        .text("`")
+        .text(field.name().as_str())
+        .text("` of ")
+        .cite(on.path())
 }
 
 /// The declarations of kind `K` a value names, as a set of them.
@@ -75,7 +92,18 @@ pub(crate) fn frames(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         if !component.carries(frame_mark) {
             continue;
         }
-        let frame = given(cx, component.any(), frame_mark, writes);
+        let frame = match given(cx, component.any(), frame_mark, writes) {
+            Ok(frame) => frame,
+            Err(why) => {
+                let what = of_on(writes, component.any());
+                if let (Some(unread), Some(at)) =
+                    (Unread::of(Looking::Frames, what, &why), component.at())
+                {
+                    out.say((at, Subject::declared(component.any())), &unread);
+                }
+                continue;
+            }
+        };
         let allowed: BTreeSet<Declared<'_, kind::Value>> = declared_set(frame.as_ref());
         for (callee, at, writes) in component.component_calls() {
             let Some(places) = writes.places() else {
@@ -344,7 +372,8 @@ impl Eq for VersionPart {}
 struct SecretMark<'m> {
     on: Declared<'m, Any>,
     stays: Declared<'m, kind::Component>,
-    to: BTreeSet<Declared<'m, kind::Component>>,
+    /// None where it was not read, and no flow is judged.
+    to: Option<BTreeSet<Declared<'m, kind::Component>>>,
 }
 
 /// What std.secret's check finds.
@@ -399,7 +428,7 @@ fair_base::words!(Leak: fair_deliver::FindingCites {
 /// Each flow item that holds a value `via secret` and carries it to a
 /// component it does not stay in, and each log whose entry holds one.
 pub(crate) fn secrets(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
-    let marked = marked(cx);
+    let marked = marked(cx, out);
     if marked.is_empty() {
         return;
     }
@@ -409,7 +438,10 @@ pub(crate) fn secrets(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
             let secrets = marked.iter().filter(|one| one.on == held.member());
             for secret in secrets {
                 let to = if held.back() { line.from() } else { line.to() };
-                if secret.stays == to || secret.to.contains(&to) {
+                let Some(given) = &secret.to else {
+                    continue;
+                };
+                if secret.stays == to || given.contains(&to) {
                     continue;
                 }
                 let (secret_path, stays) = (secret.on.path(), secret.stays.path());
@@ -436,16 +468,27 @@ pub(crate) fn secrets(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     let roles = cx.roles();
     let (log_record, log_entry) = (roles.log, roles.log_entry);
     for (log, value) in cx.within().declared_values(log_record) {
-        // Read the entry field from whole or partial records; if the declaration
-        // or its entry field failed to evaluate, that fault is already reported
-        // on the declaration itself.
-        let Ok(part) = value else {
-            continue;
-        };
-        let Some(entry) = part.field(log_entry).and_then(|entry| entry.declared()) else {
-            continue;
-        };
         let Some(at) = log.at() else {
+            continue;
+        };
+        // Read the entry field from whole or partial records.
+        let part = match value {
+            Ok(part) => part,
+            Err(why) => {
+                let what = CitedText::new().text("the log ").cite(log.path());
+                if let Some(unread) = Unread::of(Looking::Secrets, what, &why) {
+                    out.say((at, Subject::WHOLE), &unread);
+                }
+                continue;
+            }
+        };
+        if let Some((_, why)) = part.lacking(|field| field == log_entry) {
+            let what = of_on(log_entry, log);
+            if let Some(unread) = Unread::of(Looking::Secrets, what, &why) {
+                out.say((at, Subject::WHOLE), &unread);
+            }
+        }
+        let Some(entry) = part.field(log_entry).and_then(|entry| entry.declared()) else {
             continue;
         };
         for held in entry.held_marks(&picks) {
@@ -462,8 +505,9 @@ pub(crate) fn secrets(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     }
 }
 
-/// Each record and field `via secret`.
-fn marked<'m>(cx: &'m Cx<'_>) -> Vec<SecretMark<'m>> {
+/// Each record and field `via secret` whose component it stays in is read,
+/// saying of `out` each value of one that is not.
+fn marked<'m>(cx: &'m Cx<'_>, out: &mut Report<'_, '_>) -> Vec<SecretMark<'m>> {
     let roles = cx.roles();
     let (secret, stays_field, to_field) = (roles.secret, roles.secret_stays, roles.secret_to);
     let mut marked = Vec::new();
@@ -471,19 +515,33 @@ fn marked<'m>(cx: &'m Cx<'_>) -> Vec<SecretMark<'m>> {
         let (true, Some(on)) = (attr.record() == secret, attr.on_declared()) else {
             continue;
         };
-        let stays = given(cx, on, secret, stays_field);
+        let mut unread = |field, why: &ModelNoValue<'_>| {
+            if let Some(unread) = Unread::of(Looking::Secrets, of_on(field, on), why) {
+                let at = on.at().unwrap_or_else(|| attr.at());
+                out.say((at, Subject::declared(on)), &unread);
+            }
+        };
+        let stays = match given(cx, on, secret, stays_field) {
+            Ok(stays) => stays,
+            Err(why) => {
+                unread(stays_field, &why);
+                continue;
+            }
+        };
         let Some(stays) = (stays.as_ref())
             .and_then(ModelValue::declared)
             .and_then(Declared::as_kind::<kind::Component>)
         else {
             continue;
         };
-        let to = given(cx, on, secret, to_field);
-        marked.push(SecretMark {
-            on,
-            stays,
-            to: declared_set(to.as_ref()),
-        });
+        let to = match given(cx, on, secret, to_field) {
+            Ok(to) => Some(declared_set(to.as_ref())),
+            Err(why) => {
+                unread(to_field, &why);
+                None
+            }
+        };
+        marked.push(SecretMark { on, stays, to });
     }
     marked
 }
@@ -509,16 +567,24 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         if !attr.has_body() {
             continue;
         }
-        let mut value = |field| eval.given(attr, field).ok();
         let Some(of_field) = (if observed { observed_of } else { Some(fact_of) }) else {
-            continue;
-        };
-        let Some(named) = value(of_field).as_ref().and_then(ModelValue::declared) else {
             continue;
         };
         // A finding stands on the node that carries the attribute.
         let on = attr.on_declared().and_then(|decl| decl.at());
         let at = (on.unwrap_or_else(|| attr.at()), Subject::WHOLE);
+        let mut value = |field, out: &mut Report<'_, '_>| {
+            let value = eval.given(attr, field);
+            if let (Err(why), Some(on)) = (&value, attr.on_declared())
+                && let Some(unread) = Unread::of(Looking::World, of_on(field, on), why)
+            {
+                out.say(at.clone(), &unread);
+            }
+            value.ok()
+        };
+        let Some(named) = value(of_field, out).as_ref().and_then(ModelValue::declared) else {
+            continue;
+        };
         if attr.observed_writes_by() {
             out.say(at.clone(), &WorldGap::Both);
         }
@@ -547,7 +613,10 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
             out.say(at.clone(), &gap);
             continue;
         }
-        let since = value(fact_since).filter(|_| !observed);
+        if observed {
+            continue;
+        }
+        let since = value(fact_since, out);
         let since = match since.as_ref().map(|v| Version::stated(v, fact_since)) {
             None | Some(Ok(None)) => continue,
             Some(Ok(Some(since))) => since,
@@ -559,23 +628,43 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         let Some(component) = named.as_kind::<kind::Component>() else {
             continue;
         };
-        let Some(version_field) = outside_version else {
+        let (Some(version_field), Some(outside)) = (outside_version, outside_mark) else {
             continue;
         };
-        let assumed =
-            outside_mark.and_then(|outside| given(cx, component.any(), outside, version_field));
-        let assumed = match assumed.as_ref().map(|v| Version::stated(v, version_field)) {
-            None | Some(Ok(None)) => continue,
-            Some(Ok(Some(assumed))) => assumed,
-            Some(Err(fault)) => {
-                out.say(at, &fault);
-                continue;
+        later(cx, (component, outside, version_field), since, at, out);
+    }
+}
+
+/// Says of the fact at `at` that it holds from `since`, where that is later
+/// than the version of `component` that its `outside` attribute assumes.
+fn later<'m>(
+    cx: &'m Cx<'_>,
+    (component, outside, version_field): (
+        Declared<'m, kind::Component>,
+        Declared<'_, kind::Record>,
+        Declared<'m, kind::Field>,
+    ),
+    since: Version,
+    at: (NodeRef, Subject),
+    out: &mut Report<'_, '_>,
+) {
+    let assumed = match given(cx, component.any(), outside, version_field) {
+        Ok(assumed) => assumed,
+        Err(why) => {
+            let what = of_on(version_field, component.any());
+            if let Some(unread) = Unread::of(Looking::World, what, &why) {
+                out.say(at, &unread);
             }
-        };
-        if since > assumed {
+            return;
+        }
+    };
+    match assumed.as_ref().map(|v| Version::stated(v, version_field)) {
+        Some(Ok(Some(assumed))) if since > assumed => {
             let of = component.path();
             out.say(at, &WorldGap::Later { of, since, assumed });
         }
+        None | Some(Ok(_)) => {}
+        Some(Err(fault)) => out.say(at, &fault),
     }
 }
 
@@ -681,7 +770,18 @@ fn check_clobbers(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         if !component.carries(roles.world_owns) {
             continue;
         }
-        let val = given(cx, component.any(), roles.world_owns, roles.owns_paths);
+        let val = match given(cx, component.any(), roles.world_owns, roles.owns_paths) {
+            Ok(val) => val,
+            Err(why) => {
+                let what = of_on(roles.owns_paths, component.any());
+                if let (Some(unread), Some(at)) =
+                    (Unread::of(Looking::World, what, &why), component.at())
+                {
+                    out.say((at, Subject::declared(component.any())), &unread);
+                }
+                continue;
+            }
+        };
         for path in text_set(val.as_ref()) {
             owned_paths.push((component, path));
         }
@@ -699,10 +799,17 @@ fn check_clobbers(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         let Some(on) = attr.on_declared() else {
             continue;
         };
-        let Ok(val) = eval.given(attr, roles.writes_paths) else {
-            continue;
-        };
         let at = on.at().unwrap_or_else(|| attr.at());
+        let val = match eval.given(attr, roles.writes_paths) {
+            Ok(val) => val,
+            Err(why) => {
+                let what = of_on(roles.writes_paths, on);
+                if let Some(unread) = Unread::of(Looking::World, what, &why) {
+                    out.say((at, Subject::declared(on)), &unread);
+                }
+                continue;
+            }
+        };
         for written in text_set(Some(&val)) {
             for (owner, owned) in &owned_paths {
                 if on == owner.any() {

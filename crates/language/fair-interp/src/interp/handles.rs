@@ -638,9 +638,9 @@ pub(super) enum GivenOf {
     Contract(ReadBy, NodeRef),
     /// An instance of the law.
     Law(Defined),
-    /// What a rule by assumption under the function called at the node
-    /// says of the call.
-    Assumed(RuleId, NodeRef),
+    /// What a rule by assumption under the function, which is called at the
+    /// node, says of the call.
+    Assumed(RuleId, ReadBy, NodeRef),
     /// The rule asked of every input of its function, at the call at the
     /// node its body makes of itself on a shorter value.
     Inductive(RuleId, NodeRef),
@@ -762,7 +762,7 @@ impl<'m> Given<'m> {
     #[must_use]
     pub fn assumed_rule(&self) -> Option<Declared<'m, kind::Rule>> {
         match self.of {
-            GivenOf::Assumed(rule, _) => Some(self.model.handle(rule)),
+            GivenOf::Assumed(rule, ..) => Some(self.model.handle(rule)),
             _ => None,
         }
     }
@@ -772,24 +772,26 @@ impl<'m> Given<'m> {
     #[must_use]
     pub fn stated_rule(&self) -> Option<Declared<'m, kind::Rule>> {
         match self.of {
-            GivenOf::Rule(rule, _) | GivenOf::Assumed(rule, _) => Some(self.model.handle(rule)),
+            GivenOf::Rule(rule, _) | GivenOf::Assumed(rule, ..) => Some(self.model.handle(rule)),
             _ => None,
         }
     }
 
-    /// What is called, where it is a contract at a call.
-    pub(super) const fn contract_by(&self) -> Option<ReadBy> {
+    /// What is called, where it is what is stated of a call under it.
+    pub(super) const fn stated_of(&self) -> Option<ReadBy> {
         match self.of {
-            GivenOf::Contract(of, _) => Some(of),
+            GivenOf::Contract(of, _) | GivenOf::Assumed(_, of, _) => Some(of),
             _ => None,
         }
     }
 
-    /// The function, definition or op whose contract at a call it is.
+    /// The function, definition or op whose contract at a call it is, or
+    /// which promises it of each of its calls.
     #[must_use]
     pub fn contract_of(&self) -> Option<Declared<'m, Any>> {
         match self.of {
             GivenOf::Contract(of, _) => Some(self.model.handle::<Any>(Sym::from(of))),
+            GivenOf::Law(Defined::Promised(of)) => Some(self.model.handle::<Any>(of.symbol())),
             _ => None,
         }
     }
@@ -798,7 +800,7 @@ impl<'m> Given<'m> {
     #[must_use]
     pub fn called_rule(&self) -> Option<Declared<'m, kind::Rule>> {
         match self.of {
-            GivenOf::Rule(rule, Some(_)) | GivenOf::Assumed(rule, _) => {
+            GivenOf::Rule(rule, Some(_)) | GivenOf::Assumed(rule, ..) => {
                 Some(self.model.handle(rule))
             }
             _ => None,
@@ -861,7 +863,7 @@ impl<'m> Given<'m> {
                 };
                 format!("{kind}({})", symbols.path(of.symbol()))
             }
-            GivenOf::Assumed(rule, _) => format!("assumed({})", symbols.path(rule.symbol())),
+            GivenOf::Assumed(rule, ..) => format!("assumed({})", symbols.path(rule.symbol())),
             GivenOf::Inductive(rule, _) => format!("inductive({})", symbols.path(rule.symbol())),
             GivenOf::Built => "interp_built".to_owned(),
             GivenOf::Rule(rule, _) => format!("rule({})", symbols.path(rule.symbol())),
@@ -1221,6 +1223,9 @@ pub(super) enum Why {
     /// A rule that states what a function or an op the goal reads gives,
     /// which the goal is not given.
     Unused(RuleId),
+    /// A function or a definition no body gives that promises something of
+    /// another the goal reads, which the goal is not given.
+    LeftOut(fair_names::symbols::Callable),
 }
 
 impl Why {
@@ -1234,6 +1239,7 @@ impl Why {
             Why::NoBody(of) | Why::Unprovided(of) => NoValue::Model(of),
             Why::Nested(at) | Why::QuantifiedSend(at, _) => NoValue::Undecided(at),
             Why::Unused(rule) => NoValue::Model(rule.symbol()),
+            Why::LeftOut(by) => NoValue::Model(by.symbol()),
         }
     }
 }
@@ -1269,6 +1275,9 @@ pub enum UnmeantKind<'m> {
     CheckerFault(CitedText<Cited>),
     /// A design reason why the term has no meaning, in a reader's words.
     Unlowered(CitedText<Cited>),
+    /// What another function promises of one the goal reads, which the goal
+    /// was not given, in a reader's words.
+    LeftOut(CitedText<Cited>),
 }
 
 impl<'m> Unmeant<'m> {
@@ -1297,6 +1306,7 @@ impl<'m> Unmeant<'m> {
             | Why::Nested(_)
             | Why::QuantifiedSend(..)
             | Why::Unused(_) => UnmeantKind::Unlowered(words),
+            Why::LeftOut(_) => UnmeantKind::LeftOut(words),
         }
     }
 
@@ -1318,7 +1328,12 @@ impl<'m> Unmeant<'m> {
             Why::Nested(_) => CitedText::new().text("a value left undecided in a body it reads"),
             Why::QuantifiedSend(_, unmade) => unmade.said(),
             Why::Unused(rule) => CitedText::new().cite(symbols.path(rule.symbol())).text(
-                " states what a function it reads gives, in a form the check does not use here",
+                " states what a function it reads gives, in a form the check does not use here: \
+                 state it of each call alone",
+            ),
+            Why::LeftOut(by) => CitedText::new().cite(symbols.path(by.symbol())).text(
+                " promises something of a function it reads, in a form the check does not use \
+                 here: state it of that function, in its contract or a rule",
             ),
         }
     }

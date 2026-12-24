@@ -8,9 +8,10 @@ use fair_sema::model::declared::{Any, Declared};
 use fair_sema::model::value::ModelNoValue;
 use fair_sema::term::Opened;
 use fair_solve::{Defect, Error, NotBuilt, Unanswered, Unknown, WrongSort};
+use fair_value::NoValue;
 
 use super::{Fault, Unlowered};
-use crate::verdict::{Blocker, Loosely, Uncomputed, Verdict};
+use crate::verdict::{Blocker, Loosely, Uncomputed, Verdict, What};
 
 /// Why the lowering made no term: the goal is undecided, the checker
 /// faulted, or the goal rests on an error of the design that shows itself.
@@ -78,6 +79,27 @@ impl<'m> NoTerm<'m> {
     /// Where it is that evaluation did not confirm a model of the goal
     /// itself and a call was read only by its contract, that call's reason.
     /// Otherwise itself, as where it names the parts of a step's taking.
+    /// That a guard or condition the goal's value stands under did not
+    /// compute, for `why`.
+    pub(crate) fn unreached(why: ModelNoValue<'m>) -> NoTerm<'m> {
+        match Uncomputed::of(why, What::Guard) {
+            Ok(why) => why.into(),
+            Err(no) => no,
+        }
+    }
+
+    /// This, where the solver was asked a goal whose guard did not compute,
+    /// for `why`: where it settles nothing, that is why, unless evaluation
+    /// only lacked the value of an input.
+    pub(crate) fn or_unread(self, why: ModelNoValue<'m>) -> NoTerm<'m> {
+        match self {
+            NoTerm::Undecided(_) if !matches!(why.raw(), NoValue::Unbound(_)) => {
+                NoTerm::unreached(why)
+            }
+            NoTerm::Undecided(_) | NoTerm::Faulted(_) | NoTerm::Failed(_) => self,
+        }
+    }
+
     pub(crate) fn unconfirmed_by(self, loose: bool) -> NoTerm<'m> {
         if loose && matches!(self, NoTerm::Undecided(Blocker::Unconfirmed(Loosely::Goal))) {
             NoTerm::from(Unlowered::Nested)
@@ -98,6 +120,7 @@ impl<'m> From<Unmeant<'m>> for NoTerm<'m> {
             UnmeantKind::Erred(error) => NoTerm::Failed(error),
             UnmeantKind::CheckerFault(words) => Fault::Unmeant(words).into(),
             UnmeantKind::Unlowered(words) => Blocker::Unmeant(words).into(),
+            UnmeantKind::LeftOut(words) => Blocker::LeftOut(words).into(),
         }
     }
 }
@@ -132,7 +155,7 @@ impl<'m> From<ModelNoValue<'m>> for NoTerm<'m> {
     /// Evaluation's reason, where an error it rests on is the goal's own
     /// and a fault of the checker's is its own.
     fn from(why: ModelNoValue<'m>) -> Self {
-        match Uncomputed::of(why, None) {
+        match Uncomputed::of(why, What::Goal) {
             Ok(why) => why.into(),
             Err(no) => no,
         }
