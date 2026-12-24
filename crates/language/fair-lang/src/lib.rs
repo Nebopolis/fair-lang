@@ -70,6 +70,7 @@ mod reach;
 /// What a read of the design tool is asked over.
 mod region;
 /// Calls a reader of a design's questions is held to, with what evaluation gives.
+mod same;
 mod samples;
 /// Each statement of a scope's set with what it names and its class.
 mod sorted;
@@ -111,6 +112,7 @@ pub use checked::{Checked, Finding};
 pub use fair_check::{Became, ProverLimits, RowOutcome};
 pub use fair_prove::{BlockerKind, EvidenceKind};
 pub use open::OpenKind;
+pub use same::{SameNode, Sameness};
 pub use wherein::Whereabouts;
 
 #[cfg(feature = "fixture")]

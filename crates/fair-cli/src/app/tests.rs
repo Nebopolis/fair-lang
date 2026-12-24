@@ -25,6 +25,7 @@ const READERS: &[&[&str]] = &[
     &["grants", "m", "--dir", "@"],
     &["shape", "@"],
     &["untyped", "@"],
+    &["same", "@", "--base", "@"],
     &["open", "@"],
     &["explain", "m", "--dir", "@"],
     &["profile", "--dir", "@"],
@@ -113,6 +114,7 @@ fn a_command_that_read_a_design_says_how_much() {
         (&["check", "@"], " notes in 1 .fair files"),
         (&["check", "@", "--json"], "\"files\":1"),
         (&["verify", "@"], "checked 1 machines in 1 .fair files"),
+        (&["same", "@", "--base", "@"], "summary: 0 nodes changed"),
     ] {
         let (passed, printed) = fair(words, &design).unwrap();
         assert!(passed && printed.contains(said), "{words:?}: {printed}");

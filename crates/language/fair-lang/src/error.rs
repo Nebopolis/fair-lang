@@ -39,6 +39,8 @@ pub(crate) enum Failed {
     UnreadLayout(NodeAt, fair_sema::model::view::UnreadLayout),
     /// The check's ledger holds no row of the rule.
     NoRows(Labelled),
+    /// The design before a change holds a node its ids table has no row of.
+    BaseNotKeyed,
     /// The profile's filter matches no goal of the check.
     NoGoals(String),
     /// A read of nodes or folders names none.
@@ -93,6 +95,7 @@ fair_base::error!(Error(Failed): crate::FindingCites {
     Failed::NotComponent(node) => [cite(&node.key), " is no component"],
     Failed::NotLaidOut(node) => [cite(&node.key), " is no view laid out at a command"],
     Failed::UnreadLayout(node, why) => ["the layout of ", cite(&node.key), " does not read: ", text(why)],
+    Failed::BaseNotKeyed => ["the design before the change holds a node with no row in its ids table: run fmt on it first"],
     Failed::NoRows(rule) => ["the check's ledger holds no row of ", then(rule)],
     Failed::NoGoals(filter) => ["`", text(filter), "` matches the file, line or node of no goal the check asks"],
     Failed::NoneNamed => ["no node or folder is named, so there is nothing to show"],

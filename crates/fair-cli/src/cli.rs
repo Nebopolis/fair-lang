@@ -183,6 +183,15 @@ pub(crate) enum Command {
         #[arg(default_value = "design")]
         dir: PathBuf,
     },
+    /// Say which changed nodes still say what they said before a change.
+    Same {
+        /// The design folder.
+        #[arg(default_value = "design")]
+        dir: PathBuf,
+        /// The design folder before the change.
+        #[arg(long)]
+        base: PathBuf,
+    },
     /// Compare a command's rendered output against a declared view layout.
     View {
         /// The view node name or path.

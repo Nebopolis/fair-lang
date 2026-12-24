@@ -13,7 +13,7 @@ use clap::Parser as _;
 use fair_base::{FilesWrite as _, FolderPath, RepoDir, Severity, Word as _};
 use fair_lang::{
     Declarations, Design, Exports, Finding, Kinds, LanguageVersion, NoDesign, Notes, ProverLimits,
-    Query, Std, View,
+    Query, Sameness, Std, View,
 };
 use fair_model::{
     BuiltinChecker, CheckOutcome, Found, LoweredMachine, ModelChecker as _, ProductOutcome, Stands,
@@ -264,6 +264,7 @@ fn run(command: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         } => run_questions(&dir, QuestionsOf::asked(known, std, laws, judged), out),
         Command::Obligations { dir } => run_obligations(&dir, out),
         Command::Audit { dir } => run_audit(&dir, out),
+        Command::Same { dir, base } => run_same(&dir, &base, out),
         Command::View { view, output, dir } => run_view(&dir, &view, &output, out),
         Command::Reference { topic } => {
             let std = load_std()?;
@@ -293,26 +294,7 @@ fn run_inspect(
     match command {
         Command::Show { node, dir } => run_query(&dir, &Query::Show(node), out, err),
         Command::Refs { node, dir } => run_query(&dir, &Query::Refs(node), out, err),
-        Command::Interface { folders, view, dir } => {
-            let (design, _, _) = load_design(&dir, DeliverableMode::AllowUnregistered)?;
-            let resolved: Vec<FolderPath> = if folders.is_empty() {
-                vec![FolderPath::top()]
-            } else {
-                folders
-                    .iter()
-                    .map(|words| design.folder(words))
-                    .collect::<Result<_, _>>()?
-            };
-            let shown = if view { Exports::View } else { Exports::Heads };
-            let answer = design.ask(
-                &Query::Interface {
-                    folders: resolved,
-                    shown,
-                },
-                &Notes::default(),
-            )?;
-            print_answer(&answer, out, err)
-        }
+        Command::Interface { folders, view, dir } => run_interface(&dir, &folders, view, out, err),
         Command::Grants { component, dir } => run_query(&dir, &Query::Grants(component), out, err),
         Command::Shape { dir, region, list } => {
             let (design, _, _) = load_design(&dir, DeliverableMode::AllowUnregistered)?;
@@ -385,11 +367,39 @@ fn run_inspect(
         | Command::Questions { .. }
         | Command::Obligations { .. }
         | Command::Audit { .. }
+        | Command::Same { .. }
         | Command::View { .. }
         | Command::Reference { .. }
         | Command::Costs { .. }
         | Command::Version => unreachable!("handled in run"),
     }
+}
+
+fn run_interface(
+    dir: &Path,
+    folders: &[String],
+    view: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<Outcome, AppError> {
+    let (design, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+    let resolved: Vec<FolderPath> = if folders.is_empty() {
+        vec![FolderPath::top()]
+    } else {
+        folders
+            .iter()
+            .map(|words| design.folder(words))
+            .collect::<Result<_, _>>()?
+    };
+    let shown = if view { Exports::View } else { Exports::Heads };
+    let answer = design.ask(
+        &Query::Interface {
+            folders: resolved,
+            shown,
+        },
+        &Notes::default(),
+    )?;
+    print_answer(&answer, out, err)
 }
 
 fn run_query(
@@ -600,6 +610,26 @@ fn run_audit(dir: &Path, out: &mut dyn Write) -> Result<Outcome, AppError> {
     } else {
         Outcome::Fail
     })
+}
+
+fn run_same(dir: &Path, base: &Path, out: &mut dyn Write) -> Result<Outcome, AppError> {
+    let (after, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+    let (before, _, _) = load_design(base, DeliverableMode::AllowUnregistered)?;
+    let nodes = after.sameness(&before)?;
+    for node in &nodes {
+        writeln!(out, "{node}")?;
+    }
+    let of = |is: fn(&Sameness) -> bool| nodes.iter().filter(|node| is(&node.is)).count();
+    writeln!(
+        out,
+        "summary: {} nodes changed: {} same, {} to look at, {} new, {} gone",
+        nodes.len(),
+        of(Sameness::is_same),
+        of(|is| matches!(is, Sameness::Look(_))),
+        of(|is| *is == Sameness::New),
+        of(|is| *is == Sameness::Gone),
+    )?;
+    Ok(Outcome::Pass)
 }
 
 fn run_view(
