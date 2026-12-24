@@ -332,8 +332,14 @@ impl<'m, D: HoldsModel + ?Sized> ShownRow<'m, '_, D> {
         Some(decided.words())
     }
 
-    /// Why this goal broke, stayed undecided, or faulted, without repeating the
-    /// verdict label; `None` when it holds or was not asked.
+    /// Where the node it is about is, as `places` places it.
+    #[must_use]
+    pub fn placed<Q>(&self, places: &mut impl PlacesOf<Q>) -> Q {
+        places.node(self.row.about().node)
+    }
+
+    /// Why this goal is not shown, broke, stayed undecided, or faulted, without
+    /// repeating the verdict label; `None` when it is shown to hold or was not asked.
     #[must_use]
     pub fn explanation(&self) -> Option<CitedText<Cited>> {
         let Outcome::Asked { decided, .. } = &self.row.outcome else {

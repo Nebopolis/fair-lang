@@ -33,7 +33,7 @@ pub(crate) enum Outcome<'m> {
 }
 
 impl fmt::Display for Became {
-    /// `holds`, `breaks`, `undecided` or `faulted`, or `not asked:` and why:
+    /// `holds`, `not shown`, `breaks`, `undecided` or `faulted`, or `not asked:` and why:
     /// the one statement of what became of a goal in words.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.0 {
@@ -262,6 +262,21 @@ impl<'m> Row<'m> {
         };
         if let Some(why) = open_for {
             open.put(key(self.meta.undecided), ModelOpen::new(why));
+        }
+    }
+}
+
+impl RowOutcome {
+    /// Whether the rest of the design shows the goal at every value.
+    #[must_use]
+    pub const fn is_shown(self) -> bool {
+        match self {
+            RowOutcome::Holds(evidence) => evidence.shows(),
+            RowOutcome::Breaks
+            | RowOutcome::Undecided(_)
+            | RowOutcome::Faulted
+            | RowOutcome::Assumed
+            | RowOutcome::NotAsked => false,
         }
     }
 }

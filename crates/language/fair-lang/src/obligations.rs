@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::{Checked, Design};
+use crate::{Checked, Design, RowOutcome};
 
 pub(crate) mod inventory;
 use inventory::{RuleDecision, RuleInventory};
@@ -63,11 +63,12 @@ impl fmt::Display for ObligationDischarge {
 /// Current status of an obligation against a [`Checked`] run.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum ObligationStatus {
-    /// Checked and no finding failed on this rule.
+    /// Checked, and the design shows it at each goal asked of it.
     Discharged,
     /// One or more checker findings failed on this rule.
     Failed,
-    /// Requires external evidence (model check, test, or review) or is undecided.
+    /// The check does not show it: it is undecided, stated of an op with no body, checked up to
+    /// a size, a `may`, or not asked.
     Open,
     /// Declared as an explicit external assumption.
     Assumption,
@@ -104,8 +105,10 @@ pub struct Obligation {
 pub struct DesignAudit {
     /// Total rules declared by the design.
     pub total_rules: usize,
-    /// Rules discharged automatically by `by check`.
+    /// Rules the check shows from the rest of the design.
     pub proved_rules: usize,
+    /// Rules the check neither shows nor finds broken.
+    pub open_rules: Vec<NodePath>,
     /// Rules discharged `by assumption` or marked `observed.fact`.
     pub assumptions: Vec<NodePath>,
     /// Failed rules.
@@ -528,21 +531,17 @@ impl Design {
     pub fn obligations(&self, checked: &Checked) -> Vec<Obligation> {
         let model = self.modelled();
         let fact_mark = model.fact_mark();
-        let mut failed_places = BTreeSet::new();
-        let mut open_places: BTreeSet<_> = checked
-            .open()
-            .iter()
-            .map(|item| item.place.owner())
+        let mut failed_places: BTreeSet<_> = (checked.findings().iter())
+            .filter(|found| found.severity().is_error())
+            .map(|found| found.key().place.owner())
             .collect();
-        for f in checked.findings() {
-            let owner = f.key().place.owner();
-            let code_name = f.key().code.to_string();
-            let suffix = code_name.rsplit_once('.').map(|(_, c)| c);
-            if f.severity().is_error() || suffix == Some("breaks") {
+        let mut shown_places: BTreeMap<_, bool> = BTreeMap::new();
+        for row in self.ledger().rows() {
+            let owner = row.place.owner();
+            if row.outcome() == RowOutcome::Breaks {
                 failed_places.insert(owner);
-            } else if matches!(suffix, Some("undecided" | "fault")) {
-                open_places.insert(owner);
             }
+            *shown_places.entry(owner).or_insert(true) &= row.outcome().is_shown();
         }
 
         let mut rows = Vec::new();
@@ -551,13 +550,13 @@ impl Design {
             let discharge = map_discharge(rule.discharge(), world_fact);
             let place = rule.at().map(|at| crate::found::place(self, at));
             let failed = place.as_ref().is_some_and(|p| failed_places.contains(p));
-            let is_open = place.as_ref().is_some_and(|p| open_places.contains(p));
+            let shown = (place.as_ref()).and_then(|p| shown_places.get(p)) == Some(&true);
 
             let status = if failed {
                 ObligationStatus::Failed
             } else if discharge == ObligationDischarge::Assumption {
                 ObligationStatus::Assumption
-            } else if discharge == ObligationDischarge::Check && !is_open && !rule.is_may() {
+            } else if discharge == ObligationDischarge::Check && shown && !rule.is_may() {
                 ObligationStatus::Discharged
             } else {
                 ObligationStatus::Open
@@ -581,19 +580,13 @@ impl Design {
         let obligations = self.obligations(checked);
         let machines = self.machines();
         let mut proved_rules = 0usize;
-        let mut assumptions = Vec::new();
-        let mut failed_rules = Vec::new();
-
+        let (mut assumptions, mut failed_rules, mut open_rules) = (vec![], vec![], vec![]);
         for ob in &obligations {
-            if ob.status == ObligationStatus::Failed {
-                failed_rules.push(ob.rule.clone());
-            }
-            match ob.discharge {
-                ObligationDischarge::Check if ob.status == ObligationStatus::Discharged => {
-                    proved_rules += 1;
-                }
-                ObligationDischarge::Assumption => assumptions.push(ob.rule.clone()),
-                ObligationDischarge::Check | ObligationDischarge::Open => {}
+            match ob.status {
+                ObligationStatus::Discharged => proved_rules += 1,
+                ObligationStatus::Failed => failed_rules.push(ob.rule.clone()),
+                ObligationStatus::Open => open_rules.push(ob.rule.clone()),
+                ObligationStatus::Assumption => assumptions.push(ob.rule.clone()),
             }
         }
 
@@ -601,6 +594,7 @@ impl Design {
         DesignAudit {
             total_rules: obligations.len(),
             proved_rules,
+            open_rules,
             assumptions,
             failed_rules,
             total_machines: machines.len(),

@@ -565,9 +565,10 @@ fn run_audit(dir: &Path, out: &mut dyn Write) -> Result<Outcome, AppError> {
     let summary = design.audit(&checked);
     writeln!(
         out,
-        "rules: {} total ({} proved, {} assumptions, {} failed)",
+        "rules: {} total ({} proved, {} not shown, {} assumptions, {} failed)",
         summary.total_rules,
         summary.proved_rules,
+        summary.open_rules.len(),
         summary.assumptions.len(),
         summary.failed_rules.len()
     )?;
@@ -576,6 +577,12 @@ fn run_audit(dir: &Path, out: &mut dyn Write) -> Result<Outcome, AppError> {
         "machines: {} total ({} transitions)",
         summary.total_machines, summary.total_transitions
     )?;
+    if !summary.open_rules.is_empty() {
+        writeln!(out, "\nrules not shown:")?;
+        for open in &summary.open_rules {
+            writeln!(out, "  - {open}")?;
+        }
+    }
     if !summary.assumptions.is_empty() {
         writeln!(out, "\nassumptions:")?;
         for assumption in &summary.assumptions {

@@ -182,12 +182,14 @@ impl<'m> Decided<'m> {
         }
     }
 
-    /// Why this goal broke, stayed undecided, or faulted, without repeating the
-    /// verdict label; `None` when it holds.
+    /// Why this goal is not shown, broke, stayed undecided, or faulted, without
+    /// repeating the verdict label; `None` when it is shown to hold.
     #[must_use]
     pub fn explanation(&self) -> Option<CitedText<Cited>> {
         match &self.verdict {
-            Verdict::Concluded(Concluded::Holds(_)) => None,
+            Verdict::Concluded(Concluded::Holds(evidence)) => {
+                (!evidence.kind().shows()).then(|| self.words())
+            }
             Verdict::Concluded(Concluded::Breaks(witness)) => Some(witness.words(&self.goal)),
             Verdict::Undecided(why) => Some(why.reason()),
             Verdict::Faulted(fault) => Some(
