@@ -12,6 +12,7 @@ use fair_sema::model::Modelled;
 use fair_sema::model::impact::SpanSet;
 use fair_syntax::NodeRef;
 
+use crate::any_size::AnySize;
 use crate::check::{HoldsDelivered, ModelCheck, ModelFindings};
 use crate::cost::CommandCost;
 use crate::deliver::Deliver;
@@ -297,10 +298,11 @@ fn over_with<'m>(
     let costs = suite::run(&Cx::of(within, roles), design, &mut findings, &mut draft);
     apply_filter(&mut draft, within.model(), filter);
     let prover = if profiling {
-        Prover::profiling(within).with_limits(limits)
+        Prover::profiling(within)
     } else {
-        Prover::over(within).with_limits(limits)
+        Prover::over(within)
     };
+    let prover = (prover.with_limits(limits)).shown_by(AnySize::over(within));
     let ledger = Ledger::prove(draft, &prover);
     let mut open = OpenItems::default();
     ledger.render(&mut findings, &mut open);

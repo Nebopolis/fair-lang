@@ -5,15 +5,18 @@
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![allow(clippy::expect_used, reason = "test helpers fail loudly")]
 
+mod random;
+mod small;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fair_base::{DesignFile, Spelt};
-use fair_core::question::{Asked, Question, Questions};
+use fair_core::question::{Asked, Fact, Goal, Question, Questions, Term};
 use fair_core::smt::Aim;
-use fair_form::{Json, JsonLine, Printout};
+use fair_form::{Format as _, Json, JsonLine, Printout};
 use fair_lang::{Declarations, Design, DesignFiles, DesignText, Std, fixture};
 use fair_model::{Found, Stands, Z3};
 use fair_os::{Disk, Processes, Run, Runner as _, Scratch, WholeFile as _};
@@ -192,6 +195,237 @@ fn z3_gives_each_call_the_value_evaluation_does() {
         holds > 200,
         "Z3 computes the calls of {holds} functions alone"
     );
+}
+
+/// The steps a comparing takes at most here: enough for each case.
+const STEPS: usize = 40_000;
+
+fn is_shown(questions: &Questions, question: &Question) -> bool {
+    let answer = fair_compare::read(questions, question, STEPS);
+    matches!(answer, fair_compare::Answer::Holds(_))
+}
+
+/// The questions of each goal of `questions` that asks some.
+fn goals(questions: &Questions) -> impl Iterator<Item = (&Goal, &[Question])> {
+    (questions.goals.iter()).filter_map(|goal| match &goal.asked {
+        Asked::Questions { each } if !each.is_empty() => Some((goal, each.as_slice())),
+        _ => None,
+    })
+}
+
+#[test]
+#[ignore = "it decides every goal of every case again: CI runs the ignored tests"]
+fn comparing_shows_goals_of_the_cases_and_none_the_checker_breaks() {
+    let found = each_case(|design| {
+        let questions = design
+            .judged_questions()
+            .expect("the questions are recorded");
+        let shown = goals(&questions).filter(|(_, each)| {
+            let mut each = each.iter();
+            each.all(|question| is_shown(&questions, question))
+        });
+        let shown: Vec<(String, bool)> = shown
+            .map(|(goal, _)| {
+                let breaks = goal.verdict.iter().any(|one| one == "breaks");
+                (format!("{} {}", goal.at, goal.about), breaks)
+            })
+            .collect();
+        shown
+    });
+    let wrong: Vec<(&str, &str)> = (found.iter())
+        .flat_map(|(case, goals)| goals.iter().map(|goal| (case.as_str(), goal)))
+        .filter(|(_, (_, breaks))| *breaks)
+        .map(|(case, (goal, _))| (case, goal.as_str()))
+        .collect();
+    assert_eq!(wrong, []);
+    let shown: usize = found.values().map(Vec::len).sum();
+    assert!(shown > 700, "comparing shows {shown} goals alone");
+}
+
+#[test]
+fn comparing_never_shows_that_a_call_does_not_give_what_evaluation_does() {
+    let wrong = |questions: &Questions| -> (usize, Vec<String>) {
+        let each =
+            goals(questions).flat_map(|(goal, each)| each.iter().map(move |one| (goal, one)));
+        let mut shown = 0;
+        let mut wrong = Vec::new();
+        for (goal, question) in each {
+            shown += usize::from(is_shown(questions, question));
+            let mut denied = question.clone();
+            denied.claim = Term::Op {
+                op: "not".to_owned(),
+                args: vec![denied.claim],
+            };
+            if is_shown(questions, &denied) {
+                wrong.push(goal.about.clone());
+            }
+        }
+        (shown, wrong)
+    };
+    let any = Design::load(&std(), DesignFiles::default());
+    let mut found = BTreeMap::from([("std".to_owned(), wrong(&any.known_questions(true, 12)))]);
+    found.extend(each_case(|design| wrong(&design.known_questions(false, 6))));
+    let denied: Vec<(&str, &str)> = (found.iter())
+        .flat_map(|(case, (_, goals))| goals.iter().map(|goal| (case.as_str(), goal.as_str())))
+        .collect();
+    assert_eq!(denied, []);
+    let shown: usize = found.values().map(|(shown, _)| shown).sum();
+    assert!(shown > 200, "comparing computes {shown} calls alone");
+}
+
+/// The questions of the design `text`, the folder `zz`.
+fn questions_of(text: &str) -> Questions {
+    let path = "zz/x.fair".parse().expect("a path of a design");
+    let text = DesignText::read_bytes(text.as_bytes()).expect("a design is text");
+    let files = [(DesignFile::fair(path), text)].into_iter().collect();
+    let questions = Design::load(&std(), files).questions();
+    questions.expect("the questions are recorded")
+}
+
+/// Claims of any values: what they are of, one that holds, and one much like
+/// it that does not.
+const CLAIMS: &[(&str, &str, &str)] = &[
+    (
+        "a, b, c ∈ int",
+        "a ≤ b ∧ b ≤ c ∧ c ≤ a ⇒ a = c",
+        "a ≤ b ∧ b ≤ c ∧ c ≤ a + 1 ⇒ a = c",
+    ),
+    (
+        "a, b, c, d ∈ int",
+        "a < b ∧ b < c ∧ c < d ⇒ a + 3 ≤ d",
+        "a < b ∧ b < c ∧ c < d ⇒ a + 4 ≤ d",
+    ),
+    (
+        "a, b, c, d ∈ ratio",
+        "a < b ∧ b < c ∧ c < d ⇒ a < d",
+        "a < b ∧ b < c ∧ c < d ⇒ a + 3 ≤ d",
+    ),
+    (
+        "a, b, c, d ∈ ratio",
+        "a < b ∧ b ≤ c ∧ c ≤ d ⇒ a ≠ d",
+        "a ≤ b ∧ b ≤ c ∧ c ≤ d ⇒ a ≠ d",
+    ),
+    (
+        "x, y ∈ ratio",
+        "(match y > 3 | true → 1 | false → x) = 0.5 ⇒ y ≤ 3",
+        "(match y > 3 | true → 1 | false → x) ≠ 0.5",
+    ),
+    (
+        "xs ∈ set[int] · ∀ ys ∈ set[ratio]",
+        "xs = {} ∧ (∀ y ∈ ys · y = 0.5) ∧ ys = {} ⇒ length(xs ∪ ys) = 0",
+        "xs = {} ∧ (∀ y ∈ ys · y = 0.5) ⇒ length(xs ∪ ys) = 0",
+    ),
+    ("xs ∈ list[text]", "length(xs) ≥ 0", "length(xs) ≥ 1"),
+    (
+        "xs ∈ set[text]",
+        "length(xs) = 0 ⇔ xs = {}",
+        "length(xs) = 1 ⇔ xs = {}",
+    ),
+    (
+        "a ∈ text",
+        "length(sets.dedupe([a, a])) = 1",
+        "length(sets.dedupe([a, a])) = 2",
+    ),
+    (
+        "a, b ∈ map[text, int]",
+        "(∀ k ∈ text · lookup(a, k) = lookup(b, k)) ⇒ a = b",
+        "(∀ k ∈ sets.keys(a) · lookup(a, k) = lookup(b, k)) ⇒ a = b",
+    ),
+    (
+        "a, b ∈ text",
+        "{ { a, b }, { b } } = { { b }, { b, a } }",
+        "{ { a, b }, { b } } = { { b }, { a } }",
+    ),
+    (
+        "xs, ys ∈ set[text]",
+        "(∀ x ∈ xs · x ∈ ys) ∧ (∀ y ∈ ys · y ∈ xs) ⇒ xs = ys",
+        "(∀ x ∈ xs · x ∈ ys) ⇒ xs = ys",
+    ),
+    (
+        "xs ∈ set[text]",
+        "(each x ∈ xs where x ≠ \"\" · x) ∪ (each x ∈ xs where x = \"\" · x) = xs",
+        "(each x ∈ xs where x ≠ \"\" · x) = xs",
+    ),
+];
+
+#[test]
+fn comparing_shows_what_holds_at_any_size_and_no_false_twin() {
+    let rules = CLAIMS.iter().enumerate().map(|(nth, (of, holds, fails))| {
+        format!(
+            "rule t_{nth} must then ∀ {of} · ({holds})\nrule f_{nth} must then ∀ {of} · ({fails})\n"
+        )
+    });
+    let text = format!("# fair\nuse std.sets\n{}", rules.collect::<String>());
+    let merge = include_str!("merge.fair");
+    for (text, twins) in [(text.as_str(), CLAIMS.len()), (merge, 3)] {
+        let questions = questions_of(text);
+        let of = |start: &str| -> Vec<(&str, bool)> {
+            let named = goals(&questions).filter(|(goal, _)| goal.about.starts_with(start));
+            let shown = named.map(|(goal, each)| {
+                let mut each = each.iter();
+                let all = each.all(|question| is_shown(&questions, question));
+                (goal.about.as_str(), all)
+            });
+            shown.collect()
+        };
+        let (holds, fails) = (of("zz.t_"), of("zz.f_"));
+        assert_eq!((holds.len(), fails.len()), (twins, twins));
+        assert!(holds.iter().all(|(_, shown)| *shown), "{holds:?}");
+        assert!(!fails.iter().any(|(_, shown)| *shown), "{fails:?}");
+    }
+}
+
+#[test]
+fn comparing_names_each_fact_a_claim_rests_on() {
+    let text = "# fair\nfn ok(n: int) → bool ∈ bool\nfn base → set[int] ∈ set[int]\n\
+        rule r_all must then ∀ x ∈ base() · ok(x)\n\
+        rule r_one must then 3 ∈ base() ⇒ ok(3)\n";
+    let questions = questions_of(text);
+    let of = |name: &str| -> &Question {
+        let mut goals = goals(&questions).filter(|(goal, _)| goal.about == name);
+        let (_, each) = goals.next().expect("the rule is asked");
+        &each[0]
+    };
+    let all = Fact {
+        from: "zz.r_all".to_owned(),
+        footing: "stated".to_owned(),
+        of_call: false,
+        sorts: Vec::new(),
+        holds: of("zz.r_all").claim.clone(),
+    };
+    // A claim given word for word is shown with no value read of either.
+    for name in ["zz.r_one", "zz.r_all"] {
+        let mut question = of(name).clone();
+        assert!(!is_shown(&questions, &question), "{name}");
+        question.given = vec![all.clone()];
+        let answer = fair_compare::read(&questions, &question, STEPS);
+        let rests_on = BTreeSet::from(["zz.r_all".to_owned()]);
+        assert_eq!(answer, fair_compare::Answer::Holds(rests_on), "{name}");
+    }
+}
+
+#[test]
+fn no_small_values_break_a_random_claim_comparing_shows() {
+    let questions = random::questions(1, 40_000);
+    let mut dice = random::Dice(1);
+    let (mut shown, mut met) = (0, 0);
+    for (goal, each) in goals(&questions) {
+        let question = &each[0];
+        if !is_shown(&questions, question) {
+            continue;
+        }
+        shown += 1;
+        for _ in 0..100 {
+            let mut at = small::Small::of(&questions, question, &mut dice);
+            if question.given.iter().all(|fact| at.holds(&fact.holds)) {
+                met += 1;
+                assert!(at.holds(&question.claim), "{goal:?} fails at {at:?}");
+            }
+        }
+    }
+    // Claims no values meet what they are given would show nothing.
+    assert!(shown > 8_000, "{shown} claims are shown");
+    assert!(met > 300_000, "{met} values meet what they are given");
 }
 
 #[test]

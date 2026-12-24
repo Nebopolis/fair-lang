@@ -508,6 +508,7 @@ rules__a_rule_under_a_recursive_function_that_reads_the_designs_nodes_holds_at_e
 rules__a_send_of_a_collection_sends_each_member__01	+	error[names.no_row]	9	new-case
 rules__a_send_under_a_forall_is_undecided_and_points_to_send_of_collection__01	+	error[names.no_row]	9	new-case
 rules__a_send_under_a_forall_is_undecided_and_points_to_send_of_collection__01	+	warning[steps.undecided]	3	new-case
+rules__a_rule_states_what_a_function_with_no_body_gives_where_a_goal_reads_it__01	-	warning[types.undecided]	2	decided-now
 rules__a_rule_states_what_a_function_with_no_body_gives_where_a_goal_reads_it__01	+	gap[steps.stated]	10	new-case
 rules__a_rule_states_what_a_function_with_no_body_gives_where_a_goal_reads_it__01	+	gap[steps.stated_undecided]	2	new-case
 rules__a_slot_pool_stays_within_its_most_across_take_and_free__01	+	note[flows.unbrought]	1	baseline

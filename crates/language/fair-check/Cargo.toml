@@ -24,6 +24,9 @@ fair-names = { path = "../fair-names" }
 fair-types = { path = "../fair-types" }
 # The goals a check asks, and the prover that decides them.
 fair-prove = { path = "../fair-prove" }
+# A goal's questions as data, and what shows them for values of any size.
+fair-core = { path = "../fair-core" }
+fair-compare = { path = "../fair-compare" }
 # The kinds and the deliverables a design declares, which the deliverables check reads.
 fair-deliver = { path = "../fair-deliver" }
 # The derive of the roles the checks read std's marks by.

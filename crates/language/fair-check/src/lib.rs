@@ -11,6 +11,7 @@
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![deny(dead_code, unreachable_pub, unnameable_types)]
 
+mod any_size;
 mod at;
 mod attrs;
 mod awaiting;

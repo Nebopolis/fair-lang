@@ -9,6 +9,7 @@ use std::sync::{Mutex, PoisonError};
 use fair_lang_base::Reported;
 
 use fair_interp::eval::Eval;
+use fair_interp::interp::handles::Given;
 use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::readback::{OpenValues, ReadBack};
 use fair_interp::interp::session::{Interpreting, OverDesign, OverMachine, SkolemPlan, Trusted};
@@ -192,6 +193,16 @@ pub(crate) fn contract(rule: Declared<'_, kind::Rule>) -> Result<Contract<'_>, N
     NoTerm::opened(rule.open(), rule.any())
 }
 
+/// The solver's work that takes as long as one step of [`Shows`].
+const SOLVER_WORK_A_STEP: u64 = 20;
+
+/// One in this many of the solver's work is what it is first given.
+const FIRST_SHARE: u64 = 64;
+
+/// One in this many of the work on a law is left, once it is not shown to
+/// follow from the rest of the design, to ask whether it can hold with it.
+const LEFT_TO_STATE: u64 = 3;
+
 /// Work and timeline budgets for one prover run.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ProverLimits {
@@ -220,6 +231,11 @@ impl ProverLimits {
     pub const fn is_default(self) -> bool {
         self.work_budget == Self::DEFAULT_WORK_BUDGET
             && self.timeline_points == Self::DEFAULT_TIMELINE_POINTS
+    }
+
+    /// The most steps [`Shows`] takes for a goal the solver leaves open.
+    pub(crate) const fn shown_steps(self) -> u64 {
+        self.work_budget() / SOLVER_WORK_A_STEP
     }
 
     /// The most steps evaluation takes to compute a goal the solver leaves
@@ -745,10 +761,9 @@ impl<'p, 'a> BySolver<'p, 'a> {
         if goal.rule.stated_law().is_none() {
             return self.implied(contract, skolem.as_ref(), reads_state, Trusted::All);
         }
-        // A law of an op with no body is first asked whether bodies and contracts imply it,
-        // reserving a third of the budget for consistency search if implication exhausts its cap.
+        // A law of an op with no body is first asked whether bodies and contracts imply it.
         let total = self.budget.get();
-        let implied_cap = (total - total / 3).max(1);
+        let implied_cap = (total - total / LEFT_TO_STATE).max(1);
         let implied = self.with_capped_budget(implied_cap, |s| {
             s.implied(contract, skolem.as_ref(), false, Trusted::Shown)
         });
@@ -1083,6 +1098,13 @@ impl<'p, 'a> BySolver<'p, 'a> {
     }
 }
 
+/// What shows that a goal holds where the solver does not decide it.
+pub trait Shows<'m> {
+    /// What of all `goal` is given shows it in at most `steps` steps, none
+    /// where nothing does.
+    fn shows(&self, goal: &Goal<'m>, steps: u64) -> Option<Vec<Given<'m>>>;
+}
+
 /// The prover over one design's interpretation: each goal form decided by
 /// its own tactics, each goal in engines of its own.
 pub struct Prover<'a> {
@@ -1096,6 +1118,8 @@ pub struct Prover<'a> {
     profiling: bool,
     /// Solver work and timeline point limits for this prover run.
     limits: ProverLimits,
+    /// What else shows a goal.
+    shown_by: Option<Box<dyn Shows<'a> + 'a>>,
 }
 
 impl<'a> Prover<'a> {
@@ -1114,6 +1138,7 @@ impl<'a> Prover<'a> {
             verified: VerifiedReturns::new(),
             profiling: false,
             limits: ProverLimits::defaults(),
+            shown_by: None,
         }
     }
 
@@ -1130,6 +1155,7 @@ impl<'a> Prover<'a> {
             verified: VerifiedReturns::new(),
             profiling: true,
             limits: ProverLimits::defaults(),
+            shown_by: None,
         }
     }
 
@@ -1137,6 +1163,13 @@ impl<'a> Prover<'a> {
     #[must_use]
     pub const fn with_limits(mut self, limits: ProverLimits) -> Prover<'a> {
         self.limits = limits;
+        self
+    }
+
+    /// This, which asks `shown_by` where the solver does not decide a goal.
+    #[must_use]
+    pub fn shown_by(mut self, shown_by: impl Shows<'a> + 'a) -> Prover<'a> {
+        self.shown_by = Some(Box::new(shown_by));
         self
     }
 
@@ -1233,12 +1266,53 @@ impl<'a> Prover<'a> {
             Some(Err(why)) => Some(why),
             None => None,
         };
-        let verdict = self
-            .rule(&goal)
-            .map(Verdict::Concluded)
-            .or_else(NoTerm::verdict)?;
+        let verdict = self.in_turn(&goal)?;
         let verdict = self.at_small_values(&goal, verdict, unsized_for);
         Ok(Decided::of(goal, verdict))
+    }
+
+    /// What the tactics say of `goal`: the solver in a share of its work, then
+    /// what else shows a goal, then the solver in all of its work.
+    fn in_turn(&self, goal: &Goal<'a>) -> Result<Verdict<'a>, Reported> {
+        let ruled = |work: u64| {
+            let budget = Cell::new(work);
+            let verdict =
+                (self.rule(goal, &budget).map(Verdict::Concluded)).or_else(NoTerm::verdict);
+            verdict.map(|verdict| (verdict, budget.get()))
+        };
+        let whole = self.limits.work_budget();
+        let Some(shown_by) = &self.shown_by else {
+            return Ok(ruled(whole)?.0);
+        };
+        let share = (whole / FIRST_SHARE).max(1);
+        let (first, left) = ruled(share)?;
+        let is_solved = left < share;
+        // More calls may be unmet than it had the work to ask.
+        let is_unmet = |verdict: &Verdict<'a>| {
+            let Verdict::Concluded(Concluded::Breaks(broken)) = verdict else {
+                return false;
+            };
+            matches!(broken, Witness::UnmetCalls { .. })
+        };
+        if left == 0 && is_unmet(&first) {
+            return Ok(ruled(whole)?.0);
+        }
+        // What is stated may follow from the rest in more work than that.
+        let is_short = first.is_stated() && left <= share / LEFT_TO_STATE;
+        if !first.is_open() && !is_short {
+            return Ok(first);
+        }
+        if let Some(used) = shown_by.shows(goal, self.limits.shown_steps()) {
+            crate::profile::set_tactic("compared");
+            let used: Vec<Source<'a>> = used.into_iter().map(Source::Given).collect();
+            return Ok(Verdict::Concluded(Concluded::Holds(Evidence::proved(
+                &used,
+            ))));
+        }
+        if is_solved {
+            return Ok(ruled(whole)?.0);
+        }
+        Ok(first)
     }
 
     /// `verdict`, or what the small values of what `goal` reads say of it
@@ -1277,12 +1351,12 @@ impl<'a> Prover<'a> {
         }
     }
 
-    fn rule(&self, goal: &Goal<'a>) -> Concluding<'a> {
+    /// What `goal`'s own tactics say of it, the solver in the work `budget` has.
+    fn rule(&self, goal: &Goal<'a>, budget: &Cell<u64>) -> Concluding<'a> {
         let mut eval = ByEval::over(self);
-        let budget = Cell::new(self.limits.work_budget());
         let solver = || {
             crate::profile::set_tactic("solver");
-            BySolver::over(self, &budget)
+            BySolver::over(self, budget)
         };
         let eval_hit = |decided: Concluded<'a>| {
             crate::profile::set_tactic("eval");

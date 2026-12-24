@@ -220,6 +220,8 @@ name = "fair-check"
 version = "1.0.0"
 dependencies = [
  "fair-base",
+ "fair-compare",
+ "fair-core",
  "fair-deliver",
  "fair-interp",
  "fair-lang-base",
@@ -242,6 +244,15 @@ dependencies = [
  "fair-model",
  "fair-os",
  "serde",
+]
+
+[[package]]
+name = "fair-compare"
+version = "1.0.0"
+dependencies = [
+ "batsat",
+ "fair-core",
+ "fair-lang-base",
 ]
 
 [[package]]
@@ -419,6 +430,7 @@ name = "fair-model"
 version = "1.0.0"
 dependencies = [
  "fair-base",
+ "fair-compare",
  "fair-core",
  "fair-form",
  "fair-lang",

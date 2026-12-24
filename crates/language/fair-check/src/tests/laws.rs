@@ -268,8 +268,9 @@ const GIVEN: &[Stated] = &[
     ),
 ];
 
-/// Rules no call of whose variables alone a goal is given them at.
-const NOT_GIVEN: &[Stated] = &[
+/// Rules the solver is not given at a call, as no call is of their variables
+/// alone, which comparing reads at the values that come up.
+const COMPARED: &[Stated] = &[
     (
         "∀ n ∈ int · told(n + n) ≥ 0",
         ("n: int", "told(n + n)"),
@@ -280,6 +281,10 @@ const NOT_GIVEN: &[Stated] = &[
         ("c: counted", "told(c.n)"),
         ("n: int", "told(n)"),
     ),
+];
+
+/// Rules no call of whose variables alone a goal is given them at.
+const NOT_GIVEN: &[Stated] = &[
     (
         "∀ s ∈ set[int] · ∀ n ∈ s · told(n) ≥ 0",
         ("n: int", "told(n)"),
@@ -333,17 +338,42 @@ fn a_call_keeps_what_each_rule_states_of_its_function_and_no_more() {
 }
 
 #[test]
+fn a_rule_the_solver_is_not_given_at_a_call_shows_what_comparing_reads_from_it() {
+    for row in COMPARED {
+        let design = calling(row);
+        assert_eq!(
+            decided_under(&design, "r_shown"),
+            Decision::Holds,
+            "{row:?}"
+        );
+        assert_eq!(
+            decided_under(&design, "r_not_shown"),
+            Decision::Undecided,
+            "{row:?}"
+        );
+        assert_eq!(naming_the_stated(&design), 1, "{row:?}");
+    }
+}
+
+/// How many findings of `design` say a goal reads what `r_stated` gives.
+fn naming_the_stated(design: &Design) -> usize {
+    let checked = design.checked();
+    let words = checked
+        .findings()
+        .map(|shown| Plainly(&shown.message()).to_string());
+    words
+        .filter(|words| words.contains("`a.r_stated` states what a function it reads gives"))
+        .count()
+}
+
+#[test]
 fn a_goal_not_given_a_rule_of_a_function_it_reads_is_undecided_and_names_the_rule() {
     for row in NOT_GIVEN {
         let design = calling(row);
         let undecided = |rule| decided_under(&design, rule) == Decision::Undecided;
         assert!(undecided("r_shown"), "{row:?}");
         assert!(undecided("r_not_shown"), "{row:?}");
-        let checked = design.checked();
-        let words = (checked.findings())
-            .map(|shown| Plainly(&shown.message()).to_string())
-            .filter(|words| words.contains("`a.r_stated` states what a function it reads gives"));
-        assert_eq!(words.count(), 2, "{row:?}");
+        assert_eq!(naming_the_stated(&design), 2, "{row:?}");
     }
 }
 

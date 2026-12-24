@@ -1,0 +1,72 @@
+# fair
+use std.sets
+
+record tie { node: text, path: text }
+record row { tie: tie, stamp: text? }
+type table = map[tie, row] where ∀ k ∈ sets.keys(self) · (match lookup(self, k) | none → false | @r → r.tie = k)
+enum pick = ours | theirs | conflict | moved
+record meeting { merged: table, keys: set[tie], groups: set[set[tie]] }
+
+fn one_row(t: tie, stamp: text?) → table = { t: row { tie = t, stamp = stamp } }
+fn pick_row(b: row?, o: row?, t: row?) → pick
+  | _, @x, @y when x = y → pick.ours
+  | @x, @y, _ when x = y → pick.theirs
+  | @x, _, @y when x = y → pick.ours
+  | _, _, _ → pick.conflict
+fn is_left(b: table, o: table, t: table, k: tie) → bool = (
+  lookup(b, k) ≠ none ∧ lookup(o, k) = none ∧ lookup(t, k) = none
+)
+fn is_added(b: table, o: table, t: table, k: tie) → bool = (
+  lookup(b, k) = none ∧ lookup(o, k) ≠ lookup(t, k)
+)
+fn has_moved(b: table, o: table, t: table, k: tie) → bool = (
+  (is_left(b, o, t, k) ∨ is_added(b, o, t, k))
+  ∧ (∃ x ∈ sets.keys(b) · x.node = k.node ∧ is_left(b, o, t, x))
+  ∧ (∃ x ∈ sets.keys(o) ∪ sets.keys(t) · x.node = k.node ∧ is_added(b, o, t, x))
+)
+fn pick_at(b: table, o: table, t: table, k: tie) → pick = (
+  match has_moved(b, o, t, k)
+  | true → pick.moved
+  | false → pick_row(lookup(b, k), lookup(o, k), lookup(t, k))
+)
+fn picked(b: table, o: table, t: table, p: pick) → set[tie] = (
+  each k ∈ sets.keys(b) ∪ sets.keys(o) ∪ sets.keys(t) where pick_at(b, o, t, k) = p · k
+)
+fn groups_of(alone: set[tie], moved: set[tie]) → set[set[tie]] = (
+  (each k ∈ alone · { k }) ∪ (each k ∈ moved · each x ∈ moved where x.node = k.node · x)
+)
+fn is_merge(b: table, o: table, t: table, out: table) → bool = (
+  ∀ k ∈ tie
+  · lookup(out, k) = (match pick_at(b, o, t, k) | pick.theirs → lookup(t, k) | _ → lookup(o, k))
+)
+fn merged(o: table, b: table, t: table) → meeting
+  rule r_merged must then (
+    result.keys = picked(b, o, t, pick.conflict) ∪ picked(b, o, t, pick.moved)
+    ∧ result.groups = groups_of(picked(b, o, t, pick.conflict), picked(b, o, t, pick.moved))
+    ∧ is_merge(b, o, t, result.merged)
+  )
+
+rule t_unchanged must then ∀ b, o ∈ table · merged(o, b, b).merged = o ∧ merged(o, b, b).keys = {}
+rule f_unchanged must then ∀ b, o ∈ table · merged(o, b, b).merged = b
+rule t_taken must then ∀ b, t ∈ table · merged(b, b, t).merged = t
+rule f_taken must then ∀ b, t ∈ table · merged(b, b, t).keys = sets.keys(t)
+rule t_moved must then (
+  ∀ n, was, ours, theirs ∈ text
+  · (
+    was ≠ ours ∧ was ≠ theirs ∧ ours ≠ theirs
+    ⇒ (
+      match (tie { node = n, path = was }, tie { node = n, path = ours }, tie { node = n, path = theirs })
+      | (@w, @o, @t) → merged(one_row(o, none), one_row(w, none), one_row(t, none)).groups = { { w, o, t } }
+    )
+  )
+)
+rule f_moved must then (
+  ∀ n, was, ours, theirs ∈ text
+  · (
+    was ≠ ours ∧ was ≠ theirs
+    ⇒ (
+      match (tie { node = n, path = was }, tie { node = n, path = ours }, tie { node = n, path = theirs })
+      | (@w, @o, @t) → merged(one_row(o, none), one_row(w, none), one_row(t, none)).groups = { { w, o, t } }
+    )
+  )
+)

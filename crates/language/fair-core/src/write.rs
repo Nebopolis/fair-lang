@@ -118,6 +118,10 @@ struct LoopOf {
     down: Box<[bool]>,
 }
 
+/// The most terms deep a question is written, which its readers go down by a
+/// call each.
+const DEEPEST: usize = 1000;
+
 /// An arm, by its place in its family and its name.
 type ArmKey = (u32, Name);
 
@@ -196,17 +200,6 @@ struct Origin {
     sorts: Rc<[Name]>,
 }
 
-impl Origin {
-    fn of(given: &Given<'_>, sorts: Vec<Name>) -> Origin {
-        Origin {
-            from: given.profile_label().into(),
-            footing: given.footing(),
-            of_call: !given.is_kept(false, true),
-            sorts: sorts.into(),
-        }
-    }
-}
-
 /// What one scope was given: the goal's, or that of a binder's body.
 #[derive(Default)]
 struct Scope {
@@ -252,7 +245,7 @@ enum Condition {
 }
 
 /// What one question's domain wrote, as data.
-pub(crate) struct Wrote {
+pub(crate) struct Wrote<'m> {
     /// The values the question is of.
     pub values: Vec<Named>,
     /// What it is given that reads a value of it, or that a call of its step
@@ -272,6 +265,8 @@ pub(crate) struct Wrote {
     pub functions: Vec<Function>,
     /// The functions that are its own.
     pub own: Vec<Function>,
+    /// What each fact it is given is of, by the name the fact comes from.
+    pub sources: BTreeMap<String, Given<'m>>,
 }
 
 /// The domain one question is stated to.
@@ -281,6 +276,7 @@ pub(crate) struct Writer<'m> {
     ids: HashMap<Node, Id>,
     vars: Vec<Var>,
     names: HashMap<String, u32>,
+    sources: BTreeMap<String, Given<'m>>,
     families: BTreeMap<Name, Family>,
     functions: BTreeMap<Name, Body>,
     /// The functions no body gives, as their lines state them, each with the
@@ -373,6 +369,7 @@ impl<'m> Writer<'m> {
             ids: HashMap::new(),
             vars: Vec::new(),
             names: HashMap::new(),
+            sources: BTreeMap::new(),
             families: BTreeMap::new(),
             functions: BTreeMap::new(),
             declared: BTreeMap::new(),
@@ -395,6 +392,21 @@ impl<'m> Writer<'m> {
         self.nodes.push(node.clone());
         self.ids.insert(node, id);
         id
+    }
+
+    /// How many terms deep the deepest one written is.
+    fn deepest(&self) -> usize {
+        // A term is written after those it reads.
+        let mut deep: Vec<usize> = Vec::with_capacity(self.nodes.len());
+        for node in &self.nodes {
+            let mut below = 0;
+            node.children(&mut |id| {
+                let one = usize::try_from(id).ok().and_then(|at| deep.get(at));
+                below = below.max(one.copied().unwrap_or(0));
+            });
+            deep.push(below + 1);
+        }
+        deep.into_iter().max().unwrap_or(0)
     }
 
     fn at(&self, id: Id) -> Option<&Node> {
@@ -497,6 +509,18 @@ impl<'m> Writer<'m> {
         }
         let last = self.scopes.len() - 1;
         &mut self.scopes[last]
+    }
+
+    /// Where the fact `given`, of `sorts`, comes from.
+    fn origin(&mut self, given: Given<'m>, sorts: Vec<Name>) -> Origin {
+        let origin = Origin {
+            from: given.profile_label().into(),
+            footing: given.footing(),
+            of_call: !given.is_kept(false, true),
+            sorts: sorts.into(),
+        };
+        self.sources.insert(origin.from.to_string(), given);
+        origin
     }
 
     /// Gives the scope `holds` for `from`, where the cases being read hold.
@@ -867,8 +891,11 @@ impl<'m> Writer<'m> {
     ///
     /// # Errors
     /// Why the claim has no meaning, in a reader's words.
-    pub(crate) fn wrote(mut self, claim: Written) -> Result<Wrote, String> {
+    pub(crate) fn wrote(mut self, claim: Written) -> Result<Wrote<'m>, String> {
         let claim = claim.map_err(|why| why.to_string())?;
+        if self.deepest() > DEEPEST {
+            return Err(format!("it is more than {DEEPEST} terms deep"));
+        }
         let lifted = self.lifted()?;
         let scope = std::mem::take(self.scope());
         let mut notes = std::mem::take(&mut self.notes);
@@ -947,6 +974,14 @@ impl<'m> Writer<'m> {
             })
         });
         let values = values.collect();
+        // Each value read more than once is named around what reads it, which
+        // makes a term deeper than its nodes are.
+        let bodies = functions.iter().chain(&own).flat_map(|one| &one.is);
+        let holds = given.iter().chain(&shared).map(|fact| &fact.holds);
+        let mut each = std::iter::once(&claim).chain(holds).chain(bodies);
+        if each.any(|term| term.deep() > DEEPEST) {
+            return Err(format!("it is more than {DEEPEST} terms deep"));
+        }
         Ok(Wrote {
             values,
             given,
@@ -957,6 +992,7 @@ impl<'m> Writer<'m> {
             families: self.families.into_values().collect(),
             functions,
             own,
+            sources: self.sources,
         })
     }
 
@@ -1744,7 +1780,8 @@ impl<'m> World<'m> for Writer<'m> {
     }
 
     fn assume(&mut self, holds: Written, from: Given<'m>) {
-        self.give(Origin::of(&from, Vec::new()), holds);
+        let from = self.origin(from, Vec::new());
+        self.give(from, holds);
     }
 
     fn under<T>(&mut self, test: Written, read: impl FnOnce(&mut Self) -> T) -> T {
@@ -2102,7 +2139,8 @@ impl<'m> World<'m> for Writer<'m> {
             self.functions.insert(Rc::clone(&func.name), body);
         } else {
             let holds = self.closed(&names, holds);
-            self.give(Origin::of(&from, sorts), Ok(holds));
+            let from = self.origin(from, sorts);
+            self.give(from, Ok(holds));
         }
         self.cases = cases;
         true

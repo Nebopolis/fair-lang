@@ -1043,6 +1043,30 @@ impl Overrun<'_> {
 /// in the interpreter's words, bound to its model.
 pub(crate) type ModelReads<'m> = Vec<(CitedText<Cited>, ModelValue<'m>)>;
 
+impl Verdict<'_> {
+    /// Whether the goal is left open: it is not decided, or is a law the
+    /// design states not shown to follow or to be able to hold.
+    pub(crate) const fn is_open(&self) -> bool {
+        matches!(
+            self,
+            Verdict::Undecided(_)
+                | Verdict::Concluded(Concluded::Holds(Evidence::Stated {
+                    undecided: Some(_),
+                    ..
+                }))
+        )
+    }
+
+    /// Whether the goal is a law the design states, not shown to follow from
+    /// the rest of it.
+    pub(crate) const fn is_stated(&self) -> bool {
+        let Verdict::Concluded(Concluded::Holds(evidence)) = self else {
+            return false;
+        };
+        matches!(evidence, Evidence::Stated { .. })
+    }
+}
+
 impl<'m> Evidence<'m> {
     /// That the solver proved the goal from `used` of what it was given.
     pub(crate) fn proved(used: &[Source<'m>]) -> Evidence<'m> {

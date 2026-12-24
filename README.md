@@ -134,7 +134,7 @@ Designs authored for external harnesses such as [fairbanks](https://github.com/N
 ## Workspace layout
 
 - `crates/foundation/`: core identifiers, values, forms (`fair-form`), and OS I/O boundary (`fair-os`)
-- `crates/language/`: parser (`fair-syntax`), resolver (`fair-names`), type checker (`fair-types`), elaborator (`fair-elab`), semantic model (`fair-sema`), interpreter (`fair-interp`), SMT solver (`fair-solve`), prover (`fair-prove`), recorded questions and their SMT-LIB scripts (`fair-core`), checker (`fair-check`), standard library (`fair-std`), deliverable framework (`fair-deliver`), formatter and editor (`fair-edit`), and facade (`fair-lang`)
+- `crates/language/`: parser (`fair-syntax`), resolver (`fair-names`), type checker (`fair-types`), elaborator (`fair-elab`), semantic model (`fair-sema`), interpreter (`fair-interp`), SMT solver (`fair-solve`), prover (`fair-prove`), recorded questions and their SMT-LIB scripts (`fair-core`), a reader that shows goals hold at any size (`fair-compare`), checker (`fair-check`), standard library (`fair-std`), deliverable framework (`fair-deliver`), formatter and editor (`fair-edit`), and facade (`fair-lang`)
 - `crates/fair-model/`: TLA+ lowering, built-in BFS and TLC model checking, Z3 as a second prover, JSONL trace conformance, and TOML probes
 - `crates/fair-cli/`: standalone `fair` binary
 - `lean/`: the meaning of every recorded question in Lean 4, which `lake build` checks. CI runs each known call through it and compares the value with the evaluator's.

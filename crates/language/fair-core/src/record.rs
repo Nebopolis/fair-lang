@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use fair_base::{Digest, Plainly, Word as _};
+use fair_interp::interp::handles::Given;
 use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::session::{Interpreting, OverDesign, Trusted};
 use fair_interp::interp::theory::Theory as _;
@@ -18,7 +19,7 @@ use crate::question::{
 use crate::write::{Writer, Written};
 
 /// Where a goal stands in its design, in a reader's words.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Place {
     /// What it is about.
     pub about: String,
@@ -33,20 +34,22 @@ pub struct Place {
 /// The questions of one design, as its goals are written.
 pub struct Recorder<'m> {
     within: &'m Interpreted,
-    tables: Tables,
+    tables: Tables<'m>,
     machines: BTreeMap<String, Machine>,
     goals: Vec<Goal>,
 }
 
 /// What questions share: each family, function and fact, by its name.
 #[derive(Default)]
-struct Tables {
+struct Tables<'m> {
     families: BTreeMap<String, Family>,
     functions: BTreeMap<String, Function>,
     facts: BTreeMap<String, Fact>,
     /// The names two questions gave two functions or two facts, of which the
     /// first keeps its.
     clashes: Vec<String>,
+    /// What each fact is of, by the name it comes from.
+    sources: BTreeMap<String, Given<'m>>,
 }
 
 /// Holds `one` in `table` by `name`, or notes in `clashes` that the table
@@ -69,10 +72,11 @@ fn hold<T: PartialEq>(
 /// A question stated to a writer.
 type Told<'m> = fair_prove::Question<Writer<'m>, Written>;
 
-impl Tables {
+impl<'m> Tables<'m> {
     /// The question `told`, or why it is not written.
-    fn question(&mut self, told: Told<'_>) -> Result<Question, String> {
+    fn question(&mut self, told: Told<'m>) -> Result<Question, String> {
         let wrote = told.domain.wrote(told.claim)?;
+        self.sources.extend(wrote.sources);
         for family in wrote.families {
             self.families.entry(family.name.clone()).or_insert(family);
         }
@@ -114,11 +118,11 @@ impl Tables {
     }
 
     /// None or the one question `told`, or why it is not written.
-    fn maybe(&mut self, told: Option<Told<'_>>) -> Result<Vec<Question>, String> {
+    fn maybe(&mut self, told: Option<Told<'m>>) -> Result<Vec<Question>, String> {
         told.map(|told| self.question(told)).into_iter().collect()
     }
 
-    fn at_states<'m>(
+    fn at_states(
         &mut self,
         states: Vec<fair_prove::AtState<'m, Writer<'m>, Written>>,
     ) -> Result<Vec<AtState>, String> {
@@ -133,7 +137,7 @@ impl Tables {
 
     /// The states `followed` starts in and its cases, or why one of its
     /// questions is not written.
-    fn followed<'m>(
+    fn followed(
         &mut self,
         followed: Followed<'m, Writer<'m>, Written>,
     ) -> Result<(Vec<AtState>, Vec<Case>), String> {
@@ -275,6 +279,12 @@ impl<'m> Recorder<'m> {
         };
         self.machines.insert(name.clone(), made);
         name
+    }
+
+    /// What each fact of the questions is of, by the name it comes from.
+    #[must_use]
+    pub const fn sources(&self) -> &BTreeMap<String, Given<'m>> {
+        &self.tables.sources
     }
 
     /// The design's questions, with what they read.

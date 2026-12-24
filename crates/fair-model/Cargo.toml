@@ -17,6 +17,7 @@ serde = { workspace = true, features = ["std", "derive"] }
 
 [dev-dependencies]
 fair-base = { path = "../foundation/fair-base", features = ["fixtures"] }
+fair-compare = { path = "../language/fair-compare" }
 fair-form = { path = "../foundation/fair-form", features = ["fixtures"] }
 fair-lang = { path = "../language/fair-lang", features = ["fixture"] }
 
