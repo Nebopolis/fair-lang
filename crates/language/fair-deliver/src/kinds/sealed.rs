@@ -88,11 +88,6 @@ impl CoveringScope {
     }
 }
 
-/// The folder every deliverable's path is written from, `design/`.
-fn design() -> RepoDir {
-    RepoDir::from(&FolderPath::top())
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Is)]
 #[is(on = Ships)]
 enum Shipment {
@@ -224,8 +219,8 @@ impl Scope {
 
 /// Seals [`Form`]: how a form reads a deliverable's path, words it, and reads back what it ships.
 pub trait Shipper: Sized {
-    /// What a deliverable of this form ships whose path, from `design/`, is `written`: the one read of a deliverable's path by its form. `None` where the path climbs out of the repository or is not of the form.
-    fn ships(self, written: &str) -> Option<Ships>;
+    /// What a deliverable of this form ships whose path, from the design folder at `from`, is `written`: the one read of a deliverable's path by its form. `None` where the path climbs out of the repository or is not of the form.
+    fn ships(self, written: &str, from: &RepoDir) -> Option<Ships>;
 
     /// What a path of this form names, as a finding words it.
     ///
@@ -240,9 +235,8 @@ pub trait Shipper: Sized {
 }
 
 impl Shipper for CodeFolder {
-    fn ships(self, written: &str) -> Option<Ships> {
-        design()
-            .resolve(written)
+    fn ships(self, written: &str, from: &RepoDir) -> Option<Ships> {
+        from.resolve(written)
             .ok()
             .map(|dir| Ships(Shipment::CodeFolder(dir)))
     }
@@ -260,9 +254,8 @@ impl Shipper for CodeFolder {
 }
 
 impl Shipper for PlainFolder {
-    fn ships(self, written: &str) -> Option<Ships> {
-        design()
-            .resolve(written)
+    fn ships(self, written: &str, from: &RepoDir) -> Option<Ships> {
+        from.resolve(written)
             .ok()
             .map(|dir| Ships(Shipment::PlainFolder(dir)))
     }
@@ -280,8 +273,8 @@ impl Shipper for PlainFolder {
 }
 
 impl Shipper for HeadedFile {
-    fn ships(self, written: &str) -> Option<Ships> {
-        (design().resolve_file(written))
+    fn ships(self, written: &str, from: &RepoDir) -> Option<Ships> {
+        (from.resolve_file(written))
             .filter(|file| {
                 (file.extension()).is_some_and(|ext| {
                     (self.extensions.iter()).any(|one| ext.eq_ignore_ascii_case(one.0))
@@ -306,26 +299,25 @@ impl Shipper for HeadedFile {
 }
 
 impl Shipper for HeadedTarget {
-    fn ships(self, written: &str) -> Option<Ships> {
+    fn ships(self, written: &str, from: &RepoDir) -> Option<Ships> {
         if written.ends_with('/') {
-            return design()
+            return from
                 .resolve(written)
                 .ok()
                 .map(|dir| Ships(Shipment::HeadedTarget(HeadedPath::Folder(dir))));
         }
-        if let Some(file) = design().resolve_file(written) {
+        if let Some(file) = from.resolve_file(written) {
             if let Some(ext) = file.extension() {
                 return (self.extensions.iter())
                     .any(|one| ext.eq_ignore_ascii_case(one.0))
                     .then_some(Ships(Shipment::HeadedTarget(HeadedPath::File(file))));
             }
-            return design()
+            return from
                 .resolve(written)
                 .ok()
                 .map(|dir| Ships(Shipment::HeadedTarget(HeadedPath::Folder(dir))));
         }
-        design()
-            .resolve(written)
+        from.resolve(written)
             .ok()
             .map(|dir| Ships(Shipment::HeadedTarget(HeadedPath::Folder(dir))))
     }
@@ -503,7 +495,7 @@ pub trait Declaration {
     fn codes(&self) -> &'static [&'static DeclaredCode];
 
     /// What a deliverable of it ships whose path is `written`, read by its form ([`Shipper::ships`]).
-    fn ships(&self, written: &str) -> Option<Ships>;
+    fn ships(&self, written: &str, from: &RepoDir) -> Option<Ships>;
 
     /// What a path of its form names, as a finding words it.
     ///
@@ -550,8 +542,8 @@ impl<F: Form, R: Rule> Declaration for KindDecl<F, R> {
         self.codes
     }
 
-    fn ships(&self, written: &str) -> Option<Ships> {
-        self.form.ships(written)
+    fn ships(&self, written: &str, from: &RepoDir) -> Option<Ships> {
+        self.form.ships(written, from)
     }
 
     fn names(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

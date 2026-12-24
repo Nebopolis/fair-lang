@@ -20,8 +20,8 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{
-    FolderPath, KeptFolder, Located, Name, NodeKey, PartKey, PathRefused, RepoDir, RepoEntry,
-    RepoPath, Word as _,
+    DesignHome, FolderPath, KeptFolder, Located, Name, NodeKey, PartKey, PathRefused, Refusing,
+    RepoDir, RepoEntry, RepoPath, Word as _,
 };
 use fair_interp::library::{Delivered, Folders};
 use fair_lang_base::{Diags, Reported};
@@ -329,18 +329,26 @@ pub struct FailedLine {
 #[derive(Clone, Debug)]
 pub struct WrittenDeliverable(Written<Result<Ships, Unshipped>>);
 
-/// Why a deliverable's path, read from `design/`, ships nothing.
+/// Why a deliverable's path, read from the design's folder, ships nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Unshipped {
-    /// The path, as written, names no place of the repository, as the
-    /// verdict says.
-    Outside { written: String, why: PathRefused },
+    /// The path, as written from `home`, names no place of the repository, as
+    /// the verdict says.
+    Outside {
+        written: String,
+        why: PathRefused,
+        home: DesignHome,
+    },
     /// The path names this file, none for the repository's top, which is
     /// not of its kind's form.
     Form(Option<RepoPath>),
-    /// The path, as written, lies in this folder the host keeps, where
-    /// [`KeptFolder::refuses`] says it may not.
-    Kept { written: String, kept: KeptFolder },
+    /// The path, as written, lies where [`KeptFolder::refuses`] says it may
+    /// not, for this reason.
+    Kept {
+        written: String,
+        why: Refusing,
+        home: DesignHome,
+    },
 }
 
 /// A deliverable as written, holding `S` of what it ships.
@@ -435,16 +443,20 @@ fair_base::words!(LeftOut: crate::FindingCites {
     LeftOut { why: LeftOutWhy::Path { path: Unshipped::Form(Some(file)), kind, decl }, .. } => [
         "the path ", cite(file), " of this ", text(kind), " is not ", text(decl.names()),
     ],
-    LeftOut { why: LeftOutWhy::Path { path: Unshipped::Outside { written, why }, kind, .. }, .. } => [
+    LeftOut { why: LeftOutWhy::Path { path: Unshipped::Outside { written, why, home }, kind, .. }, .. } => [
         "the path \"", text(written), "\" of this ", text(kind),
-        " is read from design/ and ", text(why.word()),
+        " is read from ", text(home.dir().word()), " and ", text(why.word()),
     ],
-    LeftOut { why: LeftOutWhy::Path { path: Unshipped::Kept { written, kept }, kind, .. }, .. } => [
+    LeftOut { why: LeftOutWhy::Path { path: Unshipped::Kept { written, why: Refusing::Kept(kept), .. }, kind, .. }, .. } => [
         "the path \"", text(written), "\" of this ", text(kind), " lies in ",
         cite(&kept.dir()), ", which the host keeps: a deliverable's path lies outside ",
         cite(&KeptFolder::Design.dir()), " and ", cite(&KeptFolder::Shared.dir()),
         ", except an ephemeral plain folder (not a code folder or a file) strictly under ",
         cite(&KeptFolder::Shared.dir()),
+    ],
+    LeftOut { why: LeftOutWhy::Path { path: Unshipped::Kept { written, why: Refusing::OwnDesign, home }, kind, .. }, .. } => [
+        "the path \"", text(written), "\" of this ", text(kind), " lies in ",
+        cite(home.dir()), ", the design's own folder: a deliverable's path lies outside it",
     ],
 });
 
@@ -468,6 +480,8 @@ pub struct ReadDeliverable<'a> {
     pub on: DeclaredOn,
     /// The design's folders.
     pub folders: Folders<'a>,
+    /// Where the design's folder sits, which its path is read from.
+    pub home: &'a DesignHome,
     /// How a node a value names is keyed.
     pub parts: &'a dyn PartsOf,
 }
@@ -536,15 +550,16 @@ pub fn read(
     let Some(text) = path.raw().optional_text().flatten() else {
         return Err(UnreadDeliverable::Field);
     };
-    let ships = if let Some(ships) = kind.ships(text) {
+    let home = value.home;
+    let ships = if let Some(ships) = kind.ships(text, home) {
         Ok(ships)
     } else {
-        let design = RepoDir::from(&FolderPath::top());
-        Err(match design.resolve(text) {
-            Ok(_) => Unshipped::Form(design.resolve_file(text)),
+        Err(match home.dir().resolve(text) {
+            Ok(_) => Unshipped::Form(home.dir().resolve_file(text)),
             Err(why) => Unshipped::Outside {
                 written: text.to_owned(),
                 why,
+                home: home.clone(),
             },
         })
     };
@@ -557,16 +572,16 @@ pub fn read(
             ..
         }
     );
-    let ships =
-        ships.and_then(
-            |ships| match KeptFolder::refuses(ships.deliverable_place(), ephemeral) {
-                Some(kept) => Err(Unshipped::Kept {
-                    written: text.to_owned(),
-                    kept,
-                }),
-                None => Ok(ships),
-            },
-        );
+    let ships = ships.and_then(|ships| {
+        match KeptFolder::refuses(ships.deliverable_place(), ephemeral, home) {
+            Some(why) => Err(Unshipped::Kept {
+                written: text.to_owned(),
+                why,
+                home: home.clone(),
+            }),
+            None => Ok(ships),
+        }
+    });
     let mut fields = BTreeMap::new();
     for declared in kind.fields() {
         let read = declared.ty.read(&value.own(&declared.name)?, value.parts);
@@ -964,9 +979,9 @@ pub fn reserved(delivered: &Deliverables) -> &[ReservedCheck] {
 }
 
 /// The `path` of a deliverable of the repository folder `dir`, written
-/// from `design/` as its form reads it back.
-pub(crate) fn deliverable_path(dir: &RepoDir) -> String {
-    dir.written_from(&RepoDir::from(&FolderPath::top()))
+/// from the folder of the design at `home` as its form reads it back.
+pub(crate) fn deliverable_path(home: &DesignHome, dir: &RepoDir) -> String {
+    dir.written_from(home.dir())
 }
 
 /// The groups, members and public members the resolved scopes give.

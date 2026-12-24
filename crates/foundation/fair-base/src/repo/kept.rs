@@ -1,7 +1,7 @@
 //! The folders the host keeps, and the one rule of where a deliverable's
 //! path may lie beside them.
 
-use crate::{RepoDir, RepoPath};
+use crate::{DesignHome, RepoDir, RepoPath};
 
 /// The shared folder's name at a repository's top.
 const SHARED: &str = ".fair";
@@ -60,14 +60,18 @@ impl KeptFolder {
         }
     }
 
-    /// The kept folder that refuses a deliverable at `place`, where
-    /// `ephemeral` holds when the deliverable is declared `ephemeral`; none
-    /// where the path may lie there. A deliverable's path lies outside
-    /// `design/` and `.fair/`, except an ephemeral plain folder (not a code
-    /// folder or a file) strictly under `.fair/`, which no stage writes into
-    /// git.
+    /// The folder that refuses a deliverable at `place` of the design at
+    /// `home`, where `ephemeral` holds when the deliverable is declared
+    /// `ephemeral`; none where the path may lie there. A deliverable's path
+    /// lies outside `design/`, `.fair/` and the design's own folder, except
+    /// an ephemeral plain folder (not a code folder or a file) strictly under
+    /// `.fair/`, which no stage writes into git.
     #[must_use]
-    pub fn refuses(place: DeliverablePlace<'_>, ephemeral: bool) -> Option<KeptFolder> {
+    pub fn refuses(
+        place: DeliverablePlace<'_>,
+        ephemeral: bool,
+        home: &DesignHome,
+    ) -> Option<Refusing> {
         let kept = match place {
             DeliverablePlace::CodeFolder(dir) | DeliverablePlace::PlainFolder(dir) => {
                 KeptFolder::of_dir(dir)
@@ -75,7 +79,15 @@ impl KeptFolder {
             DeliverablePlace::File(file) => KeptFolder::of(file),
         };
         match kept {
-            None => None,
+            None => {
+                let own = match place {
+                    DeliverablePlace::CodeFolder(dir) | DeliverablePlace::PlainFolder(dir) => {
+                        dir.lies_in(home.dir())
+                    }
+                    DeliverablePlace::File(file) => home.dir().holds(file).is_some(),
+                };
+                own.then_some(Refusing::OwnDesign)
+            }
             Some(KeptFolder::Shared)
                 if ephemeral
                     && matches!(
@@ -85,7 +97,16 @@ impl KeptFolder {
             {
                 None
             }
-            Some(kept) => Some(kept),
+            Some(kept) => Some(Refusing::Kept(kept)),
         }
     }
+}
+
+/// Why [`KeptFolder::refuses`] refuses a deliverable's path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusing {
+    /// It lies in this folder the host keeps.
+    Kept(KeptFolder),
+    /// It lies in the folder of the design that declares it, where that is no folder the host keeps.
+    OwnDesign,
 }
