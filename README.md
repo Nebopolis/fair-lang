@@ -113,6 +113,8 @@ fair reference std.store
 | `fair audit [DIR]` | Summarize proved rules, rules nothing shows, assumptions, failed rules, and state machines. |
 | `fair same [DIR] --base <DIR>` | List each node a change reached: `same` where only the names in it changed or the check shows old and new equal for every input, `look` with the reason where it does not, and `new` or `gone`. A new or gone `helper` is private, has a body and says nothing but through what reads it. |
 | `fair poke [DIR] [SCOPE]` | Make each small change of the design, or of one folder or node, and check it again. List the changes that go unnoticed: nothing the design claims rests on what they change. A change drops a condition, a negation, a guard or a list of calls, or swaps an operator, a quantifier, a truth, a number or an answer. Rules and attributes are not changed. |
+| `fair walk [DIR] [SCOPE]` | Read the design from its entrypoints down. A folder, or the whole design, prints its nodes by layer: first the entrypoints, then what each layer reads. A node prints its lines, the rules it is held to, what it trusts, and what to open next. |
+| `fair blind DIR OUT` | Write a copy of the design into an empty folder with opaque names, other letters in each text and no comments. Print what each name of the copy stands for. The copy checks as the design does, except where a rule rests on the letters of a text. |
 | `fair costs [DIR] [REGION]` | List `cost.budget` commands costliest first. Supports `--json`. |
 | `fair view <VIEW> <OUTPUT>` | Check rendered command output (file or `-` for stdin) against a `view.view` layout. |
 | `fair shape [DIR]` / `untyped [DIR]` / `open [DIR]` | Report structural shape counts, untyped expressions, and open holes, debts, or questions. |

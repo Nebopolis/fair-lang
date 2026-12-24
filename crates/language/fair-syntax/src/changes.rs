@@ -4,18 +4,19 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
+use fair_base::Name;
 use fair_lang_base::{Id, Span};
 
-use crate::expression::{Expr, ExprKind, Quant};
+use crate::expression::{Expr, ExprKind, Item, ItemIs, Quant};
 use crate::file::File;
 use crate::forms::{AnswerDecl, FnDecl, MethodDecl, RuleDecl};
-use crate::lex::{LexLine, Lexed};
+use crate::lex::{LexLine, Lexed, offset};
 use crate::ops::Prefixing;
-use crate::pattern::{Case, Truth};
-use crate::store::Slot;
-use crate::token::{Tok, Token};
+use crate::pattern::{Case, FieldPatIs, NamedPat, Pat, PatIs, Truth};
+use crate::store::{Slot, Stored};
+use crate::token::{ESCAPE, Tok, Token};
 use crate::tree::Line;
-use crate::{Kw, Punct, Spelling as _};
+use crate::{Kw, Punct, Spelling as _, Visit, Walk};
 
 /// What to write over some bytes of a file, for the file to say something else.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -61,12 +62,101 @@ impl File {
             .collect()
     }
 
+    /// Each field of `text`, the text this file was read from, that its name
+    /// alone gives or binds, as the same field with its value or its pattern
+    /// written out.
+    #[must_use]
+    pub fn shorthands(&self, text: &str) -> Vec<Change> {
+        let mut out = Vec::new();
+        let mut write_out = |name: Id<Name>, mark: &str| {
+            let Some(at) = self.span_of(Slot::from(name)) else {
+                return;
+            };
+            let start = (at.start() as usize).saturating_sub(mark.len());
+            let (Some(whole), Some(name)) = (
+                text.get(start..at.end() as usize),
+                text.get(at.start() as usize..at.end() as usize),
+            ) else {
+                return;
+            };
+            out.push(Change {
+                at: Span::between(at.file(), offset(start), at.end()),
+                becomes: format!("{name} = {whole}"),
+            });
+        };
+        let mut puns = Puns(Vec::new());
+        self.tree().store().clone().walk_all(&mut puns);
+        for name in puns.0 {
+            write_out(name, "");
+        }
+        for (_, pat) in self.tree().store().each::<Pat>() {
+            if let PatIs::Named(NamedPat {
+                fields: Some(fields),
+                ..
+            }) = &pat.0
+            {
+                for field in &fields.fields {
+                    if let FieldPatIs::Bind(name) = field.0 {
+                        write_out(name, Punct::At.into_str());
+                    }
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// The bytes of each run of letters in the texts of `text`, the text this
+    /// file was read from: none in an escape, and none in a hole.
+    #[must_use]
+    pub fn lettering(&self, text: &str) -> Vec<Span> {
+        let tokens = Tokens::of(self, text);
+        let mut out = Vec::new();
+        for token in tokens.lines().flatten() {
+            let Tok::Text(literal) = token.kind() else {
+                continue;
+            };
+            let at = token.span();
+            let holes: Vec<Span> = literal.holes().map(|(_, hole)| *hole).collect();
+            let mut run: Option<u32> = None;
+            let mut escaped = false;
+            for (nth, letter) in tokens.text(at).char_indices() {
+                let here = at.start().saturating_add(offset(nth));
+                let in_hole = (holes.iter()).any(|hole| hole.start() <= here && here < hole.end());
+                let is_run = letter.is_alphabetic() && !escaped && !in_hole;
+                escaped = letter == ESCAPE && !escaped;
+                match (run, is_run) {
+                    (None, true) => run = Some(here),
+                    (Some(from), false) => {
+                        out.push(Span::between(at.file(), from, here));
+                        run = None;
+                    }
+                    (None, false) | (Some(_), true) => {}
+                }
+            }
+        }
+        out
+    }
+
     fn bytes(&self, expr: Id<Expr>) -> Option<Span> {
         self.span_of(Slot::from(expr))
     }
 
     fn span_of(&self, slot: Slot) -> Option<Span> {
         self.tree().store().origin(slot).span()
+    }
+}
+
+/// The names that give a field of a construction by themselves.
+struct Puns(Vec<Id<Name>>);
+
+impl Visit for Puns {
+    fn node<T: Stored + Walk + Clone>(&mut self, _: &mut Id<T>) {}
+
+    fn item(&mut self, item: &mut Item) {
+        if let ItemIs::Pun(name) = item.0 {
+            self.0.push(name);
+        }
     }
 }
 
