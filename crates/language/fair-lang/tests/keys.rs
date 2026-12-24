@@ -145,6 +145,48 @@ fn a_renamed_node_keeps_its_key_whatever_its_text_loses_to_the_rename() {
 }
 
 #[test]
+fn a_node_renamed_and_written_anew_keeps_its_key_where_its_readers_name_it() {
+    let std = loaded();
+    let ids = minted(&load(&std, CALLS, None));
+    let before = load(&std, CALLS, ids.clone());
+    let anew = CALLS.replace("0 < at ∧ ¬ below(most, at)", "¬ (at ≤ 0 ∨ below(most, at))");
+    assert_ne!(anew, CALLS);
+    // Its readers keep their names, or lose them too.
+    for renames in [
+        &[("within", "x_1")][..],
+        &[("within", "x_1"), ("outside", "x_2")],
+    ] {
+        let mut text = anew.clone();
+        for (from, to) in renames {
+            text = text.replace(from, to);
+        }
+        let after = load(&std, &text, ids.clone());
+        let after = (after.keyed_whole(Some(&before)).expect("it formats")).expect("a row moves");
+        for (from, to) in renames {
+            let was = key(&before, &format!("jobs.{from}"));
+            assert_eq!(
+                key(&after, &format!("jobs.{to}")),
+                was,
+                "{from} in {renames:?}"
+            );
+        }
+    }
+    // A reader that now names another of the two new nodes says nothing of which is which.
+    let text = (CALLS.replace(
+        "fn within(at: int, most: int) → bool = 0 < at",
+        "fn x_1(at: int, most: int) → bool = 1 < at",
+    ))
+    .replace("¬ within", "¬ x_1")
+    .replace("bool = within", "bool = x_2")
+        + "fn x_2(at: int, most: int) → bool = most < at\n";
+    let after = load(&std, &text, ids);
+    let after = (after.keyed_whole(Some(&before)).expect("it formats")).expect("a row is new");
+    for name in ["jobs.x_1", "jobs.x_2"] {
+        assert_ne!(key(&after, name), key(&before, "jobs.within"), "{name}");
+    }
+}
+
+#[test]
 fn a_node_that_reads_as_two_did_takes_the_key_of_neither() {
     let std = loaded();
     let ids = minted(&load(&std, CALLS, None));
