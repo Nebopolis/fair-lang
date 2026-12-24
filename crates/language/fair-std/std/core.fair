@@ -108,6 +108,9 @@ record latest {}
 record law {}
   given law
   via attr { on = { `fn` } }
+record upto { size: int given upto_size } where 1 ≤ size
+  given upto
+  via attr { on = { `rule`, `fn` } }
 record step_of { machine: KIND[`machine`] given step_of_machine, on: KIND[variant] given step_of_on }
   given step_of
   via attr { on = { `effect` } }

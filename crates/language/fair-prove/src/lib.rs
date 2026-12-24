@@ -11,6 +11,7 @@ mod lower;
 mod profile;
 mod progress;
 mod prover;
+mod small;
 mod timeline;
 mod verdict;
 
@@ -20,6 +21,6 @@ pub use goal::{
     KeepsLimit, Leaves, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, Reached,
     StillMeets, Taken,
 };
-pub use profile::{AttemptProfile, GoalProfile, SearchStats};
+pub use profile::{AttemptProfile, GoalProfile, SearchStats, SizeProfile};
 pub use prover::{Prover, ProverLimits};
 pub use verdict::{BlockerKind, Decided, Decision, EvidenceKind, Ruling};

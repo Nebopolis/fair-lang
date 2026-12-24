@@ -159,6 +159,12 @@ fn made_copy<'m, W: Theory<'m>>(made: &MadeAt<'m, W>) -> MadeAt<'m, W> {
     }
 }
 
+/// The values of `args`, where each is known.
+fn known_args<'m, W: World<'m>>(args: &Passed<'m, W>) -> Option<Vec<EvalValue>> {
+    let known: Option<Vec<Value>> = args.iter().map(|(_, arg)| arg.whole().cloned()).collect();
+    leave_all(&known?).ok()
+}
+
 impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// The call of `callee` at `args` of the term `t`.
     pub(super) fn call(
@@ -193,8 +199,12 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     fn computed_known(&self, op: Op, known: &[Value], ty: TyId, at: NodeRef) -> Meaning<'m, W> {
         let signed = self.model.signed();
         let of = (signed.types(), ty);
-        let value =
-            leave_all(known).and_then(|args| op.value(&args, signed.names().symbols(), of, at));
+        let value = leave_all(known).and_then(|args| {
+            if let Some(case) = &self.case {
+                case.asked(op, &args);
+            }
+            op.value(&args, signed.names().symbols(), of, at)
+        });
         evaluated_meaning(value, ty)
     }
 
@@ -497,6 +507,9 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         w: &mut W,
     ) -> Meaning<'m, W> {
         let lowered = self.call_args(args, w)?;
+        if let Some(case) = &self.case {
+            case.step(1);
+        }
         let of = match target {
             CallTarget::Callable(of) => of,
             CallTarget::Computed(op) => Callable::Fn(self.model.vocab().op_fn(op)),
@@ -514,6 +527,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         // like `each`, `sum`, and `∀`, where the domain scopes the assumption
         // to every member, though never inside a law).
         if !self.in_law()
+            && !self.computes_at_case(of, &lowered, &value)
             && let (CallTarget::Callable(_), Some(inducting)) = (target, self.inducting.clone())
             && inducting.scc.contains(&of)
             && inducting.scc.iter().any(|m| m.symbol() == t.body().owner())
@@ -559,6 +573,51 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         Ok(value)
     }
 
+    /// Whether a call of `of` at `args` at a case computed `value` by the
+    /// body of `of`, so nothing more need be given of it.
+    fn computes_at_case(&self, of: Callable, args: &Passed<'m, W>, value: &Meant<'m, W>) -> bool {
+        let Some(case) = &self.case else {
+            return false;
+        };
+        let given = known_args(args).is_some_and(|args| case.gave(ReadBy::from(of), args));
+        !given && value.whole().is_some() && self.model.bodies().sound(of).is_some()
+    }
+
+    /// Whether the design says nothing of what a call of `of`, of the type
+    /// `ty`, gives: it has no body, no rule and no mark of the world.
+    fn says_nothing(&self, of: ReadBy, ty: TyId) -> bool {
+        let laws = self.within.laws();
+        of.callable().is_some_and(|callable| {
+            matches!(self.model.bodies().open(callable), Ok(None))
+                && !laws.observed(callable)
+                && !laws.states(of)
+        }) && self.model.promised(of).next().is_none()
+            && self.says(ty).is_empty()
+    }
+
+    /// The value the case the goal is asked at gives the call `t` of `of`,
+    /// which no body computes, at the known `args`: the same at each call
+    /// of it there. None for a goal asked at none.
+    fn given_at_case(
+        &self,
+        t: TermRef<'m>,
+        of: ReadBy,
+        args: &Passed<'m, W>,
+    ) -> Option<Meaning<'m, W>> {
+        let case = self.case.as_ref()?;
+        let reads_state = |of| self.within.laws().reads_state(of);
+        if of.callable().is_some_and(reads_state) {
+            return None;
+        }
+        // What the design says nothing of is a question it leaves open, and no value breaks a goal.
+        if self.says_nothing(of, t.ty()) {
+            return None;
+        }
+        let ty = self.resolved(t.ty());
+        let value = case.called(of, known_args(args)?, ty)?;
+        Some(Ok(Meant::known(Interim::from(value), ty)))
+    }
+
     /// Gives each rule under `of` that holds at every call of it, of the
     /// call `t` at `args` whose value is `value`. Such a rule's own call of
     /// `of` is its application alone.
@@ -572,7 +631,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     ) {
         let callee = ReadBy::from(of);
         let given = self.gives_contract(callee) || self.reads_by_law(of, w);
-        if given || self.std_only().is_none() {
+        if given || self.std_only().is_none() || self.computes_at_case(of, args, value) {
             return;
         }
         let model = self.model;
@@ -585,6 +644,18 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             let holds = self.call_rule(rule, (Generic::from(of), t), args, value, Some(callee), w);
             let given = Given::new(of_given, None, self.model);
             self.assume(holds, given, w);
+        }
+        self.stated_at_case(callee, args);
+    }
+
+    /// Notes for the case that its contract was given of the call of `of` at
+    /// `args`, which is all the design states of it where no rule else does.
+    fn stated_at_case(&self, of: ReadBy, args: &Passed<'m, W>) {
+        if let Some(case) = &self.case
+            && !self.within.laws().states(of)
+            && let Some(args) = known_args(args)
+        {
+            case.stated(of, args);
         }
     }
 
@@ -641,6 +712,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 let given = Given::new(GivenOf::Contract(callee, t.at()), None, self.model);
                 self.assume(holds, given, w);
             }
+            self.stated_at_case(callee, &lowered);
         }
         Ok(value)
     }
@@ -1133,6 +1205,9 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         values: &[W::Value],
         w: &mut W,
     ) -> Meaning<'m, W> {
+        if let Some(given) = self.given_at_case(t, of, args) {
+            return given;
+        }
         let at = t.at();
         // What an op on a value promises is given of each call alone.
         let by_law = of.callable().filter(|of| self.reads_by_law(*of, w));
@@ -1430,12 +1505,18 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             Once::Call(..) => None,
         };
         let beneath = self.depth();
-        let computed = within.computed_once(once, |once| {
-            let mut session = Interpreting::evaluating(within);
+        // At a case, a call is computed where what it reads is noted.
+        let case = self.case.clone().filter(|_| itself.is_none());
+        let compute = |once: &Once| {
+            let mut session = Interpreting::evaluating(within).at_case(case.clone());
             session.beneath = beneath;
             let mut evaluator = Evaluator::new(DesignStated);
             session.computing(once, &mut evaluator)
-        });
+        };
+        let computed = match &case {
+            Some(case) => case.call(once, compute),
+            None => within.computed_once(once, compute),
+        };
         let known = computed.known.as_ref()?;
         let mut bodies = computed.bodies;
         let mut owed = computed.kept.to_vec();
@@ -1550,6 +1631,9 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         w: &mut W,
     ) -> Evaluated {
         let args = leave_all(known)?;
+        if let Some(case) = &self.case {
+            case.read_into(&args);
+        }
         let (within, model) = (self.within, self.model);
         let declared = model.handle::<kind::Fn>(function);
         let mut evaluation = Evaluation { session: self, w };
@@ -1925,6 +2009,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> crate::library::Evaluating
 
     fn edges<'v>(&self, edges: &'v [EvalValue]) -> Option<Vec<(&'v EvalValue, &'v EvalValue)>> {
         let (from, to) = self.session.model.vocab().edge_fields()?;
+        if let Some(case) = &self.session.case {
+            case.read_field(from);
+            case.read_field(to);
+        }
         (edges.iter())
             .map(|edge| Some((edge.field(from)?, edge.field(to)?)))
             .collect()

@@ -201,7 +201,7 @@ impl<'m> Row<'m> {
         };
         let open_for = match &self.outcome {
             Outcome::Asked { decided, breaks } => match decided.decision() {
-                // A law no body shows is shown and counted, and fails nothing.
+                // A law no body shows, or a rule checked up to a size, is shown and counted, and fails nothing.
                 Decision::Holds if let Some(code) = stated_code(decided.ruling()) => {
                     let code = code.declared();
                     let payload = Payload::Verdict(Box::new(decided.clone()));
@@ -266,13 +266,15 @@ impl<'m> Row<'m> {
     }
 }
 
-/// The code a law the design states of an op with no body is shown under,
-/// where `ruling` holds it as one: whether the search found no
-/// contradiction, or did not decide.
+/// The code a rule that `ruling` holds without showing it in full is shown
+/// under: a law the design states of an op with no body, by whether the
+/// search found no contradiction or did not decide, and a rule checked up to
+/// a size.
 const fn stated_code(ruling: Ruling) -> Option<StepsCode> {
     match ruling {
         Ruling::Holds(EvidenceKind::Stated) => Some(StepsCode::Stated),
         Ruling::Holds(EvidenceKind::StatedUndecided) => Some(StepsCode::StatedUndecided),
+        Ruling::Holds(EvidenceKind::UpTo) => Some(StepsCode::UpTo),
         Ruling::Holds(_) | Ruling::Breaks | Ruling::Undecided(_) | Ruling::Faulted => None,
     }
 }

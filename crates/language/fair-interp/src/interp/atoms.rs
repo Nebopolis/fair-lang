@@ -12,6 +12,7 @@ use fair_sema::model::place::{Place, ReachesAll, Root};
 use fair_terms::{LocalRef, PlaceRef, PlaceRoot};
 use fair_types::kind::TyId;
 use fair_types::provide::Provisions;
+use fair_value::Interim;
 
 use super::atom::{Atom, AtomOf};
 use super::handles::{Entity, Given, GivenOf, OpenOf, ReadOpen, Why};
@@ -41,6 +42,12 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     pub(super) fn atom(&mut self, atom: &Atom, ty: TyId, at: NodeRef, w: &mut W) -> Meaning<'m, W> {
         if self.recording && !self.touched.contains(atom) {
             self.touched.push(atom.clone());
+        }
+        if atom.is_free()
+            && let Some(case) = &self.case
+            && let Some(value) = case.input(atom, ty)
+        {
+            return Ok(Meant::known(Interim::from(value), self.resolved(ty)));
         }
         self.stated(atom, w);
         if let Some((value, ty)) = self.found_atom(atom) {

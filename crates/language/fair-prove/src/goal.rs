@@ -8,7 +8,8 @@ use fair_interp::interp::trial::Trial;
 use fair_interp::limit::Limit;
 use fair_interp::range::RangeAt;
 use fair_lang_base::Reported;
-use fair_sema::model::declared::{Declared, ObligationRef, Promised, Under, kind};
+use fair_sema::model::declared::{Any, Declared, ObligationRef, Promised, Under, kind};
+use fair_sema::model::handles::Graded as _;
 use fair_sema::model::handles::{
     DefinitionRefinement, HeldRule, MemberRule, Overlap, Pair, Refinement, State, StepRef,
 };
@@ -94,6 +95,15 @@ impl<'m> ForInputs<'m> {
     pub(crate) fn across(&self) -> bool {
         self.promised()
             .is_some_and(|promised| promised.stepped().is_some())
+    }
+
+    /// The rule or the law that states what it asks.
+    pub(crate) fn stated_by(&self) -> Declared<'m, Any> {
+        match self.0 {
+            Claimed::Rule(under) => under.rule().any(),
+            Claimed::OnOp(promised) => promised.rule().any(),
+            Claimed::Law(law) => law.any(),
+        }
     }
 
     /// The function or the definition whose inputs it is asked for.

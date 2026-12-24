@@ -10,6 +10,7 @@ mod atom;
 mod atoms;
 mod binders;
 mod calls;
+pub mod case;
 pub(crate) mod evaluate;
 mod fold;
 mod forms;

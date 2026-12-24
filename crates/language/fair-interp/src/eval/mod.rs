@@ -18,13 +18,14 @@ use fair_types::asks::Ask;
 use fair_types::kind::TyId;
 use fair_value::{CheckerFault, EvalValue, Evaluated, NoValue, Partial};
 
+use crate::interp::case::Case;
 use crate::interp::interpreted::Interpreted;
 use crate::interp::session::Interpreting;
 
 mod domain;
 pub(crate) mod folders;
 
-pub(crate) use domain::{DesignStated, Evaluator, ReckonedTruth, Vocabulary};
+pub(crate) use domain::{DesignStated, Evaluator, GivenHolds, ReckonedTruth, Vocabulary};
 
 /// The frames open when calls nest [`fair_value::Bound::DEPTH`] deep: theirs and the root's.
 pub(crate) const FRAMES: usize = fair_value::Bound::DEPTH + 1;
@@ -92,6 +93,14 @@ impl<'m> Eval<'m> {
     pub fn over(within: &'m Interpreted) -> Eval<'m> {
         Eval {
             session: Interpreting::evaluating(within).of_a_goal(),
+            domain: Evaluator::new(DesignStated),
+        }
+    }
+
+    /// The evaluator that notes for `case` what it reads.
+    pub(crate) fn at_case(within: &'m Interpreted, case: Case<'m>) -> Eval<'m> {
+        Eval {
+            session: (Interpreting::evaluating(within).of_a_goal()).at_case(Some(case)),
             domain: Evaluator::new(DesignStated),
         }
     }
@@ -164,6 +173,25 @@ impl<'m> Eval<'m> {
         self.session
             .refines(ask.refine, value.into_raw(), &mut self.domain)
             .map_err(|why| ModelNoValue::new(model, why))
+    }
+
+    /// Whether `ty` says something of its values whole.
+    pub(crate) fn asks_whole(&self, ty: TyId) -> bool {
+        self.session.asks_whole(ty)
+    }
+
+    /// Whether `value`, read at `at`, each part of which is a value of its
+    /// type, is one of `ty`: each thing the type says of it whole holds.
+    ///
+    /// # Errors
+    /// Why it does not compute.
+    pub(crate) fn is_of(
+        &mut self,
+        value: EvalValue,
+        at: NodeRef,
+        ty: TyId,
+    ) -> Result<bool, NoValue> {
+        self.session.is_of((value, at), ty, &mut self.domain)
     }
 
     /// Each value declared of the record `of`, by a value line or a const,

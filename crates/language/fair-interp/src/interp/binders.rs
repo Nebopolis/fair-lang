@@ -497,7 +497,16 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             Members::Range(low, high) => KnownDomain::Range(low.ty, low.whole(), high.whole()),
         };
         match expand_domain(domain, self.model.signed()) {
-            ExpandDomain::Open => Fold::Unfolded,
+            ExpandDomain::Open => match members {
+                Members::OfType(ty) => {
+                    let tried = self.case.as_ref().and_then(|case| case.members(*ty));
+                    tried.map_or(Fold::Unfolded, |tried| {
+                        let tried = tried.into_iter().map(Interim::from);
+                        Fold::Known((tried.collect(), *ty))
+                    })
+                }
+                Members::Items(..) | Members::Collection(..) | Members::Range(..) => Fold::Unfolded,
+            },
             ExpandDomain::Members => match members {
                 Members::Items(items, ty, _) => {
                     let Some(values) = all_known(items) else {
@@ -1253,7 +1262,39 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         if !self.work.take(tuples.owed()) {
             return Err(Why::from(NoValue::Past(fair_value::Bound::Work, t.at())));
         }
+        // Read at some values of an endless type, it is settled by one that settles it alone.
+        if let Members::OfType(of) = members
+            && self.case.is_some()
+            && matches!(
+                expand_domain(KnownDomain::Type(*of), self.model.signed()),
+                ExpandDomain::Open
+            )
+        {
+            return Err(Why::from(NoValue::Undecided(t.at())));
+        }
         self.of_kept((t, binder), (kept, joined, &key_orders), ty)
+    }
+
+    /// Notes for the case what a binder of `quant` reads inside of what it
+    /// `kept` of each member.
+    ///
+    /// # Errors
+    /// A read has no value.
+    fn reads_kept(
+        &self,
+        quant: Binding,
+        kept: &[(Option<Value>, Vec<Value>)],
+    ) -> Result<(), NoValue> {
+        let inside = match quant {
+            Binding::Every | Binding::Some | Binding::Count | Binding::Each => false,
+            Binding::Sum | Binding::Least | Binding::Greatest => true,
+        };
+        if let Some(case) = self.case.as_ref().filter(|_| inside) {
+            for one in kept.iter().flat_map(|(_, each)| each) {
+                case.read_into([&one.clone().leave()?]);
+            }
+        }
+        Ok(())
     }
 
     /// The value the binder `binder` of `t` computes to from what it `kept`
@@ -1266,6 +1307,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         ty: TyId,
     ) -> Result<Option<Value>, Why> {
         let (quant, ..) = binder_common(binder);
+        self.reads_kept(quant, &kept)?;
         let truth = |body: Value| match body {
             Value::Truth(truth) => Ok(truth),
             _ => Err(NoValue::Unread(ty)),
@@ -3129,6 +3171,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     ) -> Meaning<'m, W> {
         let own = a.ty;
         let truth_ty = self.truth_ty()?;
+        self.reads_into([&a, &b]);
         self.folded_truth(
             [a, b],
             truth_ty,

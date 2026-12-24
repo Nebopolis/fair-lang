@@ -60,13 +60,33 @@ impl<'m> Vocabulary<'m> for DesignStated {
     }
 }
 
+/// Whether what an evaluation was given holds.
+#[derive(Debug)]
+pub(crate) enum GivenHolds {
+    /// All of it does.
+    Holds,
+    /// Something given has no truth, for the first such reason, and nothing
+    /// given is false.
+    Unread(Option<NoValue>),
+    /// Something given is false.
+    Refused,
+}
+
 /// The evaluator domain over the vocabulary `V`.
 pub(crate) struct Evaluator<'m, V> {
     vocabulary: V,
     /// The place in the goal's list of the first fact given that the
     /// evaluation computes false.
     vacuous: Option<u32>,
+    given: GivenHolds,
     of_model: PhantomData<&'m Modelled>,
+}
+
+impl<V> Evaluator<'_, V> {
+    /// Whether all it was given holds.
+    pub(crate) const fn given_holds(&self) -> &GivenHolds {
+        &self.given
+    }
 }
 
 impl<'m, V: Vocabulary<'m>> Evaluator<'m, V> {
@@ -75,6 +95,7 @@ impl<'m, V: Vocabulary<'m>> Evaluator<'m, V> {
         Evaluator {
             vocabulary,
             vacuous: None,
+            given: GivenHolds::Holds,
             of_model: PhantomData,
         }
     }
@@ -396,6 +417,11 @@ impl<'m, V: Vocabulary<'m>> World<'m> for Evaluator<'m, V> {
     fn assume(&mut self, holds: ReckonedTruth, from: Given<'m>) {
         if self.vacuous.is_none() && matches!(holds, Ok(false)) {
             self.vacuous = from.fact();
+        }
+        match (holds, &self.given) {
+            (Ok(true), _) | (_, GivenHolds::Refused) | (Err(_), GivenHolds::Unread(_)) => {}
+            (Ok(false), _) => self.given = GivenHolds::Refused,
+            (Err(why), GivenHolds::Holds) => self.given = GivenHolds::Unread(why),
         }
     }
 

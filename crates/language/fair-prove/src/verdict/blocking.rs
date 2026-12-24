@@ -135,6 +135,23 @@ pub(crate) enum Blocker<'m> {
     /// What else is stated of the ops with no body cannot hold at the
     /// law's calls even without the law.
     Clashing,
+    /// It holds at each value of what it reads up to a size, and is not
+    /// shown past it.
+    UpTo {
+        /// The size.
+        size: usize,
+        /// Whether `via upto` may state it.
+        sizable: bool,
+        /// Why it is not shown past it.
+        why: CitedText<Cited>,
+    },
+    /// The values it is stated to be checked at do not answer it, for the
+    /// first reason, and it is not decided else, for the second.
+    Unsized(CitedText<Cited>, CitedText<Cited>),
+    /// It holds at each value of what it reads up to the first size, and the
+    /// values up to the second, which it is stated to be checked to, are
+    /// more than the check computes it at.
+    Short(usize, usize),
 }
 
 /// The part of a goal the solver reads more loosely than evaluation.
@@ -166,6 +183,8 @@ impl<'m> Blocker<'m> {
             Blocker::Rounds(_) => BlockerKind::Rounds,
             Blocker::Unwitnessed => BlockerKind::Unwitnessed,
             Blocker::Clashing => BlockerKind::Clashing,
+            Blocker::UpTo { .. } | Blocker::Short(..) => BlockerKind::UpTo,
+            Blocker::Unsized(..) => BlockerKind::Unsized,
         }
     }
 
@@ -189,7 +208,10 @@ impl<'m> Blocker<'m> {
             | Blocker::Timeline(_)
             | Blocker::Rounds(_)
             | Blocker::Unwitnessed
-            | Blocker::Clashing => None,
+            | Blocker::Clashing
+            | Blocker::UpTo { .. }
+            | Blocker::Unsized(..)
+            | Blocker::Short(..) => None,
         }
     }
 
@@ -222,6 +244,26 @@ impl<'m> Blocker<'m> {
             Blocker::Clashing => CitedText::new().text(
                 "what else is stated of the ops with no body cannot hold at its calls even without it",
             ),
+            Blocker::UpTo { size, sizable, why } => {
+                let state = if *sizable {
+                    format!("`via upto {{ size = {size} }}` to check it that far alone, or ")
+                } else {
+                    String::new()
+                };
+                CitedText::new()
+                    .text(&format!(
+                        "it holds at every value up to size {size}, and is not shown past it: state {state}what else holds of what it reads; "
+                    ))
+                    .then(why)
+            }
+            Blocker::Unsized(values, why) => CitedText::new()
+                .text("`via upto` cannot check it: ")
+                .then(values)
+                .text("; ")
+                .then(why),
+            Blocker::Short(reached, asked) => CitedText::new().text(&format!(
+                "it holds at every value up to size {reached}, and the values up to size {asked}, which `via upto` asks, are too many to check: state a smaller size, or raise --work-limit"
+            )),
             Blocker::Uncomputed(Uncomputed { why, parts }) => CitedText::new()
                 .text("evaluation does not compute ")
                 .then(

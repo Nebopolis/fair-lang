@@ -14,6 +14,7 @@ mod laws;
 mod load;
 mod machines;
 mod shapes;
+mod small;
 mod solve;
 mod std_text;
 mod steps;

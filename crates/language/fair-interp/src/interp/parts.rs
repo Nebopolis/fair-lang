@@ -297,6 +297,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let ty = self.resolved(ty);
         let (at, part_ty) = self.part_at(ty, arm, part)?;
         let part_ty = self.resolved(part_ty);
+        if let PartOf::Field(field) = part
+            && let Some(case) = &self.case
+        {
+            case.read_field(field);
+        }
         // A record built with a field that has no value, or holds a
         // template with a hole, still has the other fields.
         if let PartOf::Field(field) = part
@@ -743,6 +748,18 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             .collect()
     }
 
+    /// Whether `ty` says something of a value of it whole.
+    pub(crate) fn asks_whole(&self, ty: TyId) -> bool {
+        !self.says_whole(ty).is_empty()
+    }
+
+    /// Each thing `ty` says of a value of it whole, and not of a part alone.
+    pub(super) fn says_whole(&self, ty: TyId) -> Vec<Says> {
+        let mut says = self.says(ty);
+        says.retain(|says| says.path().is_empty());
+        says
+    }
+
     /// That what `says`, one thing `ty` says of a value of it, holds of `value`.
     pub(super) fn says_of(
         &mut self,
@@ -886,8 +903,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             PartStep::Field(field) => {
                 let field_ty = self.field_ty(*field, ty)?;
                 let value = self.read_at(value, ty)?;
-                let part = self.read_field(value, *field, ty, w)?;
-                self.walked(part, field_ty, on, w)
+                // Reaching a part its type asks something of reads nothing for the question.
+                let case = self.case.take();
+                let part = self.read_field(value, *field, ty, w);
+                self.case = case;
+                self.walked(part?, field_ty, on, w)
             }
             PartStep::TupleIndex(index) => {
                 let Some(elems) = shape.tuple_elems() else {

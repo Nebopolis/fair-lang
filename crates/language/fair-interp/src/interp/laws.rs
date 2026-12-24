@@ -21,11 +21,12 @@ use fair_sema::std_items::GivenFn;
 pub(super) use fair_terms::LawHead as Head;
 use fair_terms::{Callee, ReadBy, TermRef};
 use fair_types::kind::TyId;
-use fair_value::EvalValue;
+use fair_value::{EvalValue, Interim};
 
 use crate::moment::Moment;
 
 use super::calls::{by_theory, called_bounds};
+use super::case::Case;
 use super::forms::undecided_limits;
 use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Why};
 use super::machine::{opened_body, opened_rule};
@@ -63,6 +64,9 @@ pub(super) struct StatedLaw {
     pub(super) rule: RuleId,
     /// The functions and ops it states something of.
     of: Box<[Sym]>,
+    /// How many of the variables its leading `∀` binds its calls bind: each
+    /// after them stays bound in what it says.
+    binds: usize,
     /// How it is used: none where no calls of its variables alone bind each.
     used: Option<Used>,
 }
@@ -83,6 +87,47 @@ impl StatedLaw {
             Some(Used::At(covers)) => covers,
             Some(Used::Whole) | None => &[],
         }
+    }
+
+    /// The values of its variables at the ways `calls` give it at, at most
+    /// `most` of each: none where no calls of its variables alone bind each.
+    fn values_at(&self, calls: &[(ReadBy, Box<[EvalValue]>)], most: usize) -> Vec<Vec<EvalValue>> {
+        let covers = match &self.used {
+            None => return Vec::new(),
+            Some(Used::Whole) => return vec![Vec::new()],
+            Some(Used::At(covers)) => covers,
+        };
+        let mut each = Vec::new();
+        for cover in covers {
+            let mut found: Vec<Vec<Option<EvalValue>>> = vec![vec![None; self.binds]];
+            for trigger in cover {
+                let taken = calls.iter().filter(|(of, args)| {
+                    matches!(trigger.head, Head::Call(by) if of.callable() == Some(by))
+                        && args.len() == trigger.params.len()
+                });
+                let taken: Vec<_> = taken.collect();
+                found = (found.iter())
+                    .flat_map(|had| taken.iter().map(move |(_, args)| (had, args)))
+                    .filter_map(|(had, args)| {
+                        let mut had = had.clone();
+                        for (at, arg) in trigger.params.iter().zip(args) {
+                            match had.get_mut(*at)? {
+                                Some(value) if value != arg => return None,
+                                value => *value = Some(arg.clone()),
+                            }
+                        }
+                        Some(had)
+                    })
+                    .take(most)
+                    .collect();
+            }
+            each.extend(
+                found
+                    .into_iter()
+                    .filter_map(|one| one.into_iter().collect()),
+            );
+        }
+        each
     }
 }
 
@@ -144,20 +189,35 @@ fn stated(layer: &Modelled) -> Vec<StatedLaw> {
     let rules = (layer.every::<kind::Rule>()).filter(|rule| rule.on_events().is_empty());
     let laws = rules.filter_map(|rule| {
         let contract = rule.stated_law()?;
-        let plan = super::forms::law_plan(contract);
-        let locals: Vec<_> = plan.vars.iter().map(|(local, ..)| *local).collect();
-        let used = if locals.is_empty() {
-            Some(Used::Whole)
-        } else {
+        let found = |most: usize| {
+            let plan = super::forms::law_plan_of(contract, most);
+            let locals: Vec<_> = plan.vars.iter().map(|(local, ..)| *local).collect();
             let terms = plan.guards.iter().chain([&plan.body]).copied();
-            let found = (terms.flat_map(|term| term.law_triggers(&locals)))
+            let found: Vec<_> = (terms.flat_map(|term| term.law_triggers(&locals)))
                 .filter(|(head, _)| matches!(head, Head::Call(of) if layer.reads_open(*of)))
                 .collect();
-            covers(found, locals.len()).map(Used::At)
+            (locals.len(), found)
+        };
+        let (mut binds, mut calls) = found(usize::MAX);
+        // A variable after those its calls bind is left bound in what it says.
+        let bound = (0..binds).take_while(|at| calls.iter().any(|(_, places)| places.contains(at)));
+        let bound = bound.count();
+        if bound > 0 && bound < binds {
+            let some = found(bound);
+            // A `∀` that binds one of them with one after them binds all of its own.
+            if some.0 == bound {
+                (binds, calls) = some;
+            }
+        }
+        let used = if binds == 0 {
+            Some(Used::Whole)
+        } else {
+            covers(calls, binds).map(Used::At)
         };
         Some(StatedLaw {
             rule: rule.id(),
             of: rule.reads_open().iter().map(Declared::sym).collect(),
+            binds,
             used,
         })
     });
@@ -245,6 +305,8 @@ pub(crate) struct LawTable {
     declarative: BTreeSet<FnId>,
     /// Each callable of the layer the world gives a value of: `via observed`.
     observed: Vec<Callable>,
+    /// Each function and op a rule outside it states something of.
+    stated_outside: BTreeSet<Sym>,
     /// Each field no two elements of a collection of its record share:
     /// `via unique`.
     unique: Vec<FieldId>,
@@ -293,6 +355,7 @@ impl LawTable {
             reading,
             declarative,
             observed,
+            stated_outside: layer.stated_outside(),
             unique,
         }
     }
@@ -335,6 +398,11 @@ impl LawTable {
     /// the law of its body.
     pub(super) fn recursive(&self, of: Callable) -> bool {
         self.recursive.contains(&of)
+    }
+
+    /// Whether some rule outside `of` states something of what it gives.
+    pub(super) fn states(&self, of: ReadBy) -> bool {
+        self.stated_outside.contains(&Sym::from(of))
     }
 
     /// Whether `of` is marked `via observed`.
@@ -430,6 +498,12 @@ impl<'m, W: super::theory::World<'m>, Over: Standing<'m>>
     fn stated_laws_given(&mut self, trusted: Trusted, w: &mut W) {
         let within = self.within;
         let asked = |law: &&StatedLaw| trusted != Trusted::Besides(law.rule);
+        if let Some(case) = self.case.clone() {
+            if trusted != Trusted::Shown {
+                self.stated_laws_at(&case, trusted, w);
+            }
+            return;
+        }
         loop {
             let mut any = false;
             for law in within.laws().stated.iter().filter(asked) {
@@ -457,6 +531,63 @@ impl<'m, W: super::theory::World<'m>, Over: Standing<'m>>
                 self.assume(Err(Why::Unused(law.rule)), given, w);
             }
         }
+    }
+
+    /// Gives the domain the laws the design states of what `case` gives a
+    /// call of, at the calls made there. They rule values out, and may not
+    /// rule out each they could, so what rests on such a value is none of the
+    /// design's. One that reads a call not made says nothing.
+    fn stated_laws_at(&mut self, case: &Case<'m>, trusted: Trusted, w: &mut W) {
+        /// The most ways the calls made give one law at.
+        const MOST: usize = 128;
+        let calls = case.calls_given();
+        case.makes_calls(false);
+        for law in (self.within.laws().stated.iter()).filter(|law| trusted.gives_stated(law.rule)) {
+            let of_it = |(of, _): &(ReadBy, _)| law.of.contains(&Sym::from(*of));
+            if !calls.iter().any(of_it) {
+                continue;
+            }
+            for values in law.values_at(&calls, MOST) {
+                case.step(1);
+                let holds = self.stated_at_values(law, &values, w);
+                let from = Given::new(GivenOf::Law(Defined::Rule(law.rule)), None, self.model);
+                self.assume(holds, from, w);
+            }
+        }
+        case.makes_calls(true);
+    }
+
+    /// What `law` says where its variables have `values`.
+    fn stated_at_values(
+        &mut self,
+        law: &StatedLaw,
+        values: &[EvalValue],
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let Some(contract) = self.model.handle::<kind::Rule>(law.rule).stated_law() else {
+            return Err(Why::Unused(law.rule));
+        };
+        let plan = super::forms::law_plan_of(contract, law.binds);
+        let at = plan.body.at();
+        let mut bound: BoundLocals<'m, W> = Vec::with_capacity(values.len());
+        let mut vars = Vec::with_capacity(values.len());
+        let mut tys = Vec::with_capacity(values.len());
+        for ((local, ty, _), value) in plan.vars.iter().zip(values) {
+            let meant = Meant::known(Interim::from(value.clone()), self.resolved(*ty));
+            vars.push(self.value(meant.clone(), w)?);
+            tys.push(*ty);
+            bound.push((*local, LocalBound::Value(meant)));
+        }
+        let head = self.head().under(Opens::Law);
+        self.within((head, bound), Keeps::Reads, at, w, |s, w| {
+            let mut premises = vec![s.each_of_its_type(&vars, &tys, at, w)?];
+            for guard in &plan.guards {
+                premises.push(s.truth_term(*guard, w)?);
+            }
+            let body = s.truth_term(plan.body, w)?;
+            let premise = super::truths::all(premises, w);
+            Ok(w.implies(premise, body))
+        })
     }
 
     /// Whether the goal, or a law it is given, applies a function or an op
@@ -845,7 +976,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let Some(contract) = rule.stated_law() else {
             return false;
         };
-        let plan = super::forms::law_plan(contract);
+        let plan = super::forms::law_plan_of(contract, law.binds);
         let locals: Vec<_> = plan.vars.iter().map(|(local, ..)| *local).collect();
         let tys: Vec<TyId> = plan.vars.iter().map(|(_, ty, _)| *ty).collect();
         let at = plan.body.at();

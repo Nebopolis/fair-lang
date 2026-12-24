@@ -208,6 +208,10 @@ pub(crate) enum StepsCode {
     /// whether it can hold with what else the design states.
     #[codes(code = "stated_undecided", severity = Gap)]
     StatedUndecided,
+    /// A rule or a law that holds at each value up to the size `via upto`
+    /// states it is checked to, and is not shown past it.
+    #[codes(code = "up_to", severity = Gap)]
+    UpTo,
 }
 
 /// The codes of the `flows` kind: flow ends, the items each flow carries,

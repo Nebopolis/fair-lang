@@ -210,6 +210,19 @@ fn write_row(row: &ProfileRow, min_ms: u64, force_details: bool, out: &mut Strin
         let _ = writeln!(out, "    givens: {}", src_str.join(", "));
     }
     write_attempt_searches(goal_prof, out);
+    for one in &goal_prof.sizes {
+        let why = (one.why.as_ref()).map_or_else(String::new, |why| format!(" [{why}]"));
+        let _ = writeln!(
+            out,
+            "    size {}: held={} refused={} unread={} steps={} | {} ms{why}",
+            one.size,
+            one.held,
+            one.refused,
+            one.unread,
+            one.steps,
+            fmt_ms(one.elapsed_us),
+        );
+    }
     for note in &goal_prof.readback_issues {
         let _ = writeln!(out, "    readback: {note}");
     }

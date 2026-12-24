@@ -84,6 +84,9 @@ pub enum EvidenceKind {
     /// It is a law of ops with no body that what else is stated does not
     /// imply, and the search did not decide whether it can hold.
     StatedUndecided,
+    /// It was computed at each value of what it reads up to the size it is
+    /// stated to be checked to, and is true at each.
+    UpTo,
 }
 
 impl fmt::Display for EvidenceKind {
@@ -99,6 +102,7 @@ impl fmt::Display for EvidenceKind {
             EvidenceKind::Kept => "kept",
             EvidenceKind::Stated => "stated",
             EvidenceKind::StatedUndecided => "stated_undecided",
+            EvidenceKind::UpTo => "up_to",
         })
     }
 }
@@ -137,6 +141,11 @@ pub enum BlockerKind {
     /// What else is stated of the ops with no body cannot hold at the law's
     /// calls even without it.
     Clashing,
+    /// It holds at each value of what it reads up to a size, and is not
+    /// shown past it.
+    UpTo,
+    /// The values it is stated to be checked at do not answer it.
+    Unsized,
 }
 
 impl fmt::Display for BlockerKind {
@@ -157,6 +166,8 @@ impl fmt::Display for BlockerKind {
             BlockerKind::Rounds => "rounds",
             BlockerKind::Unwitnessed => "unwitnessed",
             BlockerKind::Clashing => "clashing",
+            BlockerKind::UpTo => "up_to",
+            BlockerKind::Unsized => "unsized",
         })
     }
 }
