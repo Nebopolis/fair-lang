@@ -20,8 +20,8 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{
-    DesignHome, FolderPath, KeptFolder, Located, Name, NodeKey, PartKey, PathRefused, Refusing,
-    RepoDir, RepoEntry, RepoPath, Word as _,
+    Cited, CitedText, DesignHome, FolderPath, KeptFolder, Located, Name, NodeKey, PartKey,
+    PathRefused, Refusing, RepoDir, RepoEntry, RepoPath, Word as _,
 };
 use fair_interp::library::{Delivered, Folders};
 use fair_lang_base::{Diags, Reported};
@@ -309,6 +309,22 @@ pub enum DeliverLine {
     Written(Box<WrittenDeliverable>),
     /// The line declares no deliverable because it rests on an error.
     Failed(FailedLine),
+    /// The line or check declares nothing because a value of it did not
+    /// compute.
+    Unread(UnreadValue),
+}
+
+/// A value a deliverable or a check rests on that did not compute, so it declares nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnreadValue {
+    /// The key of the line or check, where it has one.
+    pub key: Option<NodeKey>,
+    /// The node of the model it is.
+    pub node: NodeRef,
+    /// The value, as a finding names it.
+    pub what: CitedText<Cited>,
+    /// Why it was not read.
+    pub why: CitedText<Cited>,
 }
 
 /// A folder `via` line that declares no deliverable because it rests on an error, which it reports itself.
@@ -611,6 +627,8 @@ pub struct Deliverables {
     left_out: Vec<LeftOut>,
     /// The lines that declare no deliverable because each rests on an error it reports itself.
     failed: Vec<FailedLine>,
+    /// The lines and checks that declare nothing because a value of each did not compute.
+    unread: Vec<UnreadValue>,
 }
 
 /// The deliverables `lines` write over `folders`, the design's folder tree, in
@@ -626,11 +644,12 @@ pub fn resolve(
     lines: Vec<DeliverLine>,
     checks: Vec<WrittenCheck>,
 ) -> Deliverables {
-    let (mut written, mut failed) = (Vec::new(), Vec::new());
+    let (mut written, mut failed, mut unread) = (Vec::new(), Vec::new(), Vec::new());
     for line in lines {
         match line {
             DeliverLine::Written(one) => written.push(*one),
             DeliverLine::Failed(one) => failed.push(one),
+            DeliverLine::Unread(one) => unread.push(one),
         }
     }
     written.sort_by(|a, b| a.0.at.cmp(&b.0.at));
@@ -720,6 +739,7 @@ pub fn resolve(
         check_nodes,
         left_out,
         failed,
+        unread,
     }
 }
 
@@ -799,14 +819,16 @@ impl Deliverables {
         self.get(key).is_some()
             || self.check_nodes.contains(key)
             || self.failed.iter().any(|one| one.key == *key)
+            || self.unread.iter().any(|one| one.key == Some(*key))
             || self.left_out.iter().any(|one| one.key == *key)
     }
 
-    /// The keys of every deliverable the design declares that ships nothing: those left out and those whose line rests on an error.
+    /// The keys of every deliverable the design declares that ships nothing: those left out, those whose line rests on an error and those with a value not read.
     #[must_use]
     pub fn unplaced(&self) -> BTreeSet<NodeKey> {
         (self.left_out.iter().map(|one| one.key))
             .chain(self.failed.iter().map(|one| one.key))
+            .chain(self.unread.iter().filter_map(|one| one.key))
             .collect()
     }
 
@@ -820,6 +842,12 @@ impl Deliverables {
             || self.checks.len() != other.checks.len()
             || self.left_out.len() != other.left_out.len()
             || self.failed.len() != other.failed.len()
+            || self.unread.len() != other.unread.len()
+            || !self
+                .unread
+                .iter()
+                .zip(&other.unread)
+                .all(|(a, b)| a.key == b.key && a.what == b.what && a.why == b.why)
             || !self.reserved.is_empty()
             || !other.reserved.is_empty()
         {
@@ -970,6 +998,12 @@ impl FailedKey<'_> {
 #[must_use]
 pub fn left_out(delivered: &Deliverables) -> &[LeftOut] {
     &delivered.left_out
+}
+
+/// Each line or check that declares nothing because a value of it did not compute.
+#[must_use]
+pub fn unread(delivered: &Deliverables) -> &[UnreadValue] {
+    &delivered.unread
 }
 
 /// Each check left out for taking the design check's name, with where it is declared.

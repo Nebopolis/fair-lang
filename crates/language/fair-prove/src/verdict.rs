@@ -207,12 +207,13 @@ impl<'m> Concluded<'m> {
     ///
     /// # Errors
     /// Evaluation did not compute it, for this reason.
-    pub(crate) fn of_met(met: Met<'m>) -> Result<Concluded<'m>, ModelNoValue<'m>> {
+    pub(crate) fn of_met(met: Met<'m>) -> Result<Concluded<'m>, NoTerm<'m>> {
         match met {
             Met::Holds => Ok(Concluded::Holds(Evidence::Computed)),
             Met::Vacuous(fact) => Ok(Concluded::Holds(Evidence::Vacuous { fact })),
             Met::Fails(part) => Ok(Concluded::Breaks(Witness::Computed(part))),
-            Met::NotComputed(why) => Err(why),
+            Met::Unreached(why) => Err(NoTerm::unreached(why)),
+            Met::NotComputed(why) => Err(why.into()),
         }
     }
 }
@@ -481,23 +482,28 @@ impl<'m> Witness<'m> {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Uncomputed<'m> {
     why: ModelNoValue<'m>,
-    /// The parts of the step's taking that do not compute; none where it is
-    /// no part of a taking the goal rests on.
-    parts: Option<TakingParts<'m>>,
+    of: What<'m>,
+}
+
+/// What of a goal evaluation did not compute.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) enum What<'m> {
+    /// The goal, or what it asks.
+    Goal,
+    /// These parts of the step's taking, which the goal rests on.
+    Taking(TakingParts<'m>),
+    /// A guard or condition the goal's value stands under.
+    Guard,
 }
 
 impl<'m> Uncomputed<'m> {
-    /// Evaluation's reason, of `parts` of the step's taking where they are
-    /// some, or why the goal has no verdict: the error it rests on, or the
-    /// checker's own fault.
-    pub(crate) fn of(
-        why: ModelNoValue<'m>,
-        parts: Option<TakingParts<'m>>,
-    ) -> Result<Uncomputed<'m>, NoTerm<'m>> {
+    /// Evaluation's reason it did not compute `of`, or why the goal has no
+    /// verdict: the error it rests on, or the checker's own fault.
+    pub(crate) fn of(why: ModelNoValue<'m>, of: What<'m>) -> Result<Uncomputed<'m>, NoTerm<'m>> {
         match why.culprit() {
             Culprit::Erred(error) => Err(NoTerm::Failed(error.clone())),
             Culprit::Checker(_) => Err(Fault::Checker(why.said()).into()),
-            Culprit::Range | Culprit::Open => Ok(Uncomputed { why, parts }),
+            Culprit::Range | Culprit::Open => Ok(Uncomputed { why, of }),
         }
     }
 }
@@ -1095,7 +1101,7 @@ impl<'m> Witness<'m> {
             },
             Ok(Concluded::Breaks(witness)) => Ok(witness),
             Ok(Concluded::Holds(_)) => Err(NoTerm::UNCONFIRMED),
-            Err(why) => Err(why.into()),
+            Err(why) => Err(why),
         }
     }
 

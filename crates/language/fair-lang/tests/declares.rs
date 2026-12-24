@@ -618,6 +618,22 @@ fn a_check_field_entry_that_names_no_check_is_a_names_check_finding() {
 }
 
 #[test]
+fn a_check_whose_program_does_not_compute_is_not_dropped_in_silence() {
+    // `len(l)` stops at the depth of calls, and the check is named `design`.
+    let members = vec!["1"; 100].join(", ");
+    let text = format!(
+        "# fair 1.0\nconst l: list[int] = [{members}]\n\
+         fn len(xs: list[int]) → int\n  | [] → 0\n  | [_, ...@r] → 1 + len(r)\n\
+         fn program(n: int) → text\n  | _ when len(l) < 100 → \"make\"\n  | _ → \"cargo\"\n\
+         deliver.check design {{ program = program(0), args = [\"test\"] }}\n"
+    );
+    let std = std_with(Vec::new());
+    let design = load(&std, &[("project.fair", &text)]);
+    let found = codes(&design);
+    assert_eq!(found, ["deliver.undecided"]);
+}
+
+#[test]
 fn project_fair_requires_exact_language_version_and_child_files_stay_plain() {
     let std = std_with(Vec::new());
     let ok = load(

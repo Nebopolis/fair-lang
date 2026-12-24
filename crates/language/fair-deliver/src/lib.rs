@@ -58,8 +58,8 @@ pub use plain::{Extension, KindName, LayerName};
 pub use scope::UnreadDeliverable;
 pub use scope::{
     Covered, DeclaredOn, DeliverLine, Deliverable, DeliverableOf, Deliverables, FailedLine,
-    LeftOut, LeftOutCause, PartsOf, ReadDeliverable, Shipping, WrittenDeliverable, left_out, read,
-    reserved, resolve,
+    LeftOut, LeftOutCause, PartsOf, ReadDeliverable, Shipping, UnreadValue, WrittenDeliverable,
+    left_out, read, reserved, resolve, unread,
 };
 pub use typed::FieldType;
 pub use valued::FieldValue;

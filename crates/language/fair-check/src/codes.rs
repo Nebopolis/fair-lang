@@ -299,6 +299,10 @@ pub(crate) enum SecretsCode {
     /// A secret a log entry holds.
     #[codes(code = "logged", severity = Error)]
     Logged,
+    /// A value that says where a secret may go, or what a log holds, which
+    /// did not compute, so where the secret goes was not checked.
+    #[codes(code = "undecided", severity = Warning)]
+    Undecided,
 }
 
 /// The codes of the `world` kind, std.observed's: what a fact or an
@@ -321,6 +325,10 @@ pub(crate) enum WorldCode {
     /// Two `must` guarantees in a `world` folder share an occasion with no disjoint `when` guard.
     #[codes(code = "overlap", severity = Warning)]
     Overlap,
+    /// A value of a fact, an observed value or an outside, which did not
+    /// compute, so it was not checked.
+    #[codes(code = "undecided", severity = Warning)]
+    Undecided,
 }
 
 /// The codes of the `levels` kind (`std.world.level`): disallowed forms or cross-level references.
@@ -380,6 +388,10 @@ pub(crate) enum FramesCode {
     /// A step that writes what its frame omits.
     #[codes(code = "writes", severity = Error)]
     Writes,
+    /// A frame that did not compute, so the component's writes were not
+    /// checked.
+    #[codes(code = "undecided", severity = Warning)]
+    Undecided,
 }
 
 /// The codes of the `waits` kind, std.time's: a responsive component's step
@@ -476,6 +488,10 @@ pub(crate) enum DeliverCode {
     /// A check that takes `design`, the design check's name, so no caller can run it.
     #[codes(code = "check", severity = Error)]
     Check,
+    /// A value of a deliverable or a check, which did not compute, so it
+    /// was not checked and declares nothing.
+    #[codes(code = "undecided", severity = Warning)]
+    Undecided,
 }
 
 /// The codes of the `shapes` kind: structural shape coherence and hollow-contract checks.

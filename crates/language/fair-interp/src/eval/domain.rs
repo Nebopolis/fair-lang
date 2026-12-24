@@ -72,12 +72,18 @@ pub(crate) enum GivenHolds {
     Refused,
 }
 
+/// That a fact given has no truth, with the reason where there is one.
+#[derive(Debug)]
+pub(crate) struct UnreadFact(pub(crate) Option<NoValue>);
+
 /// The evaluator domain over the vocabulary `V`.
 pub(crate) struct Evaluator<'m, V> {
     vocabulary: V,
     /// The place in the goal's list of the first fact given that the
     /// evaluation computes false.
     vacuous: Option<u32>,
+    /// Why a fact given that has no truth has none.
+    unread_fact: Option<UnreadFact>,
     given: GivenHolds,
     of_model: PhantomData<&'m Modelled>,
 }
@@ -95,6 +101,7 @@ impl<'m, V: Vocabulary<'m>> Evaluator<'m, V> {
         Evaluator {
             vocabulary,
             vacuous: None,
+            unread_fact: None,
             given: GivenHolds::Holds,
             of_model: PhantomData,
         }
@@ -104,6 +111,12 @@ impl<'m, V: Vocabulary<'m>> Evaluator<'m, V> {
     /// false, taken: the goal it was given for holds vacuously.
     pub(crate) const fn vacuous(&mut self) -> Option<u32> {
         self.vacuous.take()
+    }
+
+    /// Why a fact given that has no truth has none, taken: a goal it was
+    /// given for may never be reached.
+    pub(crate) const fn unread_fact(&mut self) -> Option<UnreadFact> {
+        self.unread_fact.take()
     }
 
     /// The vocabulary it reads, which a reader asks what it read.
@@ -417,6 +430,15 @@ impl<'m, V: Vocabulary<'m>> World<'m> for Evaluator<'m, V> {
     fn assume(&mut self, holds: ReckonedTruth, from: Given<'m>) {
         if self.vacuous.is_none() && matches!(holds, Ok(false)) {
             self.vacuous = from.fact();
+        }
+        // A local with no value is only an input not given, so another reason says more.
+        if matches!(
+            self.unread_fact,
+            None | Some(UnreadFact(Some(NoValue::Unbound(_))))
+        ) && from.fact().is_some()
+            && let Err(why) = &holds
+        {
+            self.unread_fact = Some(UnreadFact(why.clone()));
         }
         match (holds, &self.given) {
             (Ok(true), _) | (_, GivenHolds::Refused) | (Err(_), GivenHolds::Unread(_)) => {}

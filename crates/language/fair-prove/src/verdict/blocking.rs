@@ -7,7 +7,7 @@ use fair_interp::interp::readback::TakingParts;
 use fair_sema::model::declared::{Declared, kind};
 use fair_solve::{SearchTrace, Unknown};
 
-use super::{BlockerKind, Uncomputed};
+use super::{BlockerKind, Uncomputed, What};
 use crate::lower::Unlowered;
 
 /// Diagnostic trace attached when a solver search ends unanswered.
@@ -193,9 +193,13 @@ impl<'m> Blocker<'m> {
         match self {
             Blocker::Unconfirmed(Loosely::Taking(parts))
             | Blocker::Uncomputed(Uncomputed {
-                parts: Some(parts), ..
+                of: What::Taking(parts),
+                ..
             }) => parts.sole_call(),
-            Blocker::Uncomputed(Uncomputed { parts: None, .. })
+            Blocker::Uncomputed(Uncomputed {
+                of: What::Goal | What::Guard,
+                ..
+            })
             | Blocker::Solver(..)
             | Blocker::Unlowered(_)
             | Blocker::Unmeant(_)
@@ -264,13 +268,13 @@ impl<'m> Blocker<'m> {
             Blocker::Short(reached, asked) => CitedText::new().text(&format!(
                 "it holds at every value up to size {reached}, and the values up to size {asked}, which `via upto` asks, are too many to check: state a smaller size, or raise --work-limit"
             )),
-            Blocker::Uncomputed(Uncomputed { why, parts }) => CitedText::new()
+            Blocker::Uncomputed(Uncomputed { why, of }) => CitedText::new()
                 .text("evaluation does not compute ")
-                .then(
-                    &parts
-                        .as_ref()
-                        .map_or_else(|| CitedText::new().text("it"), TakingParts::said),
-                )
+                .then(&match of {
+                    What::Goal => CitedText::new().text("it"),
+                    What::Taking(parts) => parts.said(),
+                    What::Guard => CitedText::new().text("a guard or condition it stands under"),
+                })
                 .text(": ")
                 .then(&why.said()),
             Blocker::Unconfirmed(Loosely::Goal) => CitedText::new().text(

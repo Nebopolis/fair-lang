@@ -6,7 +6,7 @@
 
 use fair_base::{Cited, CitedText};
 use fair_lang_base::{Rational, Reported};
-use fair_names::symbols::{Holder, Sym};
+use fair_names::symbols::{FieldId, Group as _, Holder, Sym};
 use fair_value::{Culprit, EvalValue, NoValue, Partial, ValueOf};
 
 use crate::model::Modelled;
@@ -181,6 +181,18 @@ impl<'m> ModelPartial<'m> {
                 model: self.model,
                 value,
             })
+    }
+
+    /// The first field `pick` takes of this record that it holds no whole
+    /// value of, with why.
+    #[must_use]
+    pub fn lacking(
+        &self,
+        pick: impl Fn(Declared<'m, kind::Field>) -> bool,
+    ) -> Option<(Declared<'m, kind::Field>, ModelNoValue<'m>)> {
+        let declared = |field: FieldId| Declared::of(self.model, field.symbol());
+        let (field, why) = self.value.lacking(|field| pick(declared(field)))?;
+        Some((declared(field), ModelNoValue::new(self.model, why)))
     }
 }
 
