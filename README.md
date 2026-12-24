@@ -105,13 +105,13 @@ fair reference std.store
 | Command | Purpose |
 |---|---|
 | `fair check [DIR] [SCOPE]` | Run syntax, name, type, flow, cost, and step-proof checks. Exits 0 with no errors or warnings (notes do not fail). Supports `--json`, `--work-limit`, `--timeline-limit`, and `--strict-deliverables`. |
-| `fair fmt [DIR]` | Format `.fair` files into canonical spelling and mint `meta/ids.tsv` keys. Use `--check` for CI. |
+| `fair fmt [DIR]` | Format `.fair` files into canonical spelling and mint `meta/ids.tsv` keys. Use `--check` for CI. It fails while a changed node could own several rows that a tie may name. |
 | `fair verify [DIR]` | Lower state machines, run built-in BFS model checking (`--product`, `--tlc`), emit `.tla`/`.cfg` (`--emit`), generate (`--witnesses`) or verify (`--traces`) `# fair-trace 1` JSONL traces, and run TOML probes (`--probes`, `--probes-dir`, `--write-probes`, `--require-coverage`). `--z3` asks an installed Z3 each goal the checker decides, and exits 1 where Z3 finds otherwise. `--z3-std` asks it std's laws too, `--z3-seconds` bounds each question, and `--emit` keeps the SMT-LIB scripts. |
 | `fair questions [DIR]` | Print every question the checks ask as JSON for a prover outside the checker. `--judged` adds what the checker decides, and `--known <CALLS>` prints questions whose answer is yes, to test such a prover. `--laws` prints the laws of std a question may be given, which `lean/std.json` holds and `lean/FairCore/Std.lean` proves. |
 | `fair surface [DIR]` | Print the deterministic derived surface projection of a design. |
 | `fair obligations [DIR]` | List every derived statement and its count by kind. |
 | `fair audit [DIR]` | Summarize proved rules, rules nothing shows, assumptions, failed rules, and state machines. |
-| `fair same [DIR] --base <DIR>` | List each node a change reached: `same` where only the names in it changed or the check shows old and new equal for every input, `look` with the reason where it does not, and `new` or `gone`. |
+| `fair same [DIR] --base <DIR>` | List each node a change reached: `same` where only the names in it changed or the check shows old and new equal for every input, `look` with the reason where it does not, and `new` or `gone`. A new or gone `helper` is private, has a body and says nothing but through what reads it. |
 | `fair costs [DIR] [REGION]` | List `cost.budget` commands costliest first. Supports `--json`. |
 | `fair view <VIEW> <OUTPUT>` | Check rendered command output (file or `-` for stdin) against a `view.view` layout. |
 | `fair shape [DIR]` / `untyped [DIR]` / `open [DIR]` | Report structural shape counts, untyped expressions, and open holes, debts, or questions. |

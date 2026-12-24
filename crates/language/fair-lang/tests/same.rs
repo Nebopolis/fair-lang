@@ -356,3 +356,60 @@ fn a_node_with_no_row_of_its_own_is_never_passed_over() {
     let is: Vec<&Sameness> = nodes.iter().map(|node| &node.is).collect();
     assert_eq!(is, [&Sameness::New]);
 }
+
+/// Lines that each add a node of their own, with whether it is a helper.
+const MORE: &[(&str, bool)] = &[
+    ("const least: int = 1", true),
+    ("fn low(at: int) → bool = at < most", true),
+    (
+        "fn lined(kind: Kind) → bool\n  | Kind.item → true\n  | _ → false",
+        true,
+    ),
+    ("pub fn high(at: int) → bool = most < at", false),
+    ("fn rough(at: int) → int ∈ int where at ≤ self", false),
+    ("fn kept(at: int) → int = at\n  via must_use", false),
+    ("fn ruled(at: int) → int", false),
+    ("enum Side = left | right", false),
+    ("rule r_most_is_more_than_one must then most > 1", false),
+];
+
+#[test]
+fn a_new_or_gone_helper_says_nothing_of_its_own() {
+    let std = std_loaded();
+    let main = |lines: &str| MAIN.replace("section rows\n", &format!("section rows\n{lines}\n"));
+    let plain = design(&std, [PARTS, MAIN], None);
+    for (lines, is_helper) in MORE {
+        let more = design(&std, [PARTS, &main(lines)], Some(&plain));
+        for (before, after, is) in [
+            (&plain, &more, Sameness::New),
+            (&more, &plain, Sameness::Gone),
+        ] {
+            let nodes = after
+                .sameness(before)
+                .expect("std holds what the checks read");
+            assert_ne!(nodes, [], "{lines}");
+            for node in nodes {
+                assert_eq!((&node.is, node.is_helper), (&is, *is_helper), "{node}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_case_line_added_to_a_function_is_no_helper() {
+    let std = std_loaded();
+    let main = |cases: &str| {
+        let lined = format!("section rows\nfn lined(kind: Kind) → bool\n{cases}  | _ → false\n");
+        MAIN.replace("section rows\n", &lined)
+    };
+    let before = design(&std, [PARTS, &main("  | Kind.item → true\n")], None);
+    let cases = "  | Kind.item → true\n  | Kind.file → true\n";
+    let after = design(&std, [PARTS, &main(cases)], Some(&before));
+    let nodes = after
+        .sameness(&before)
+        .expect("std holds what the checks read");
+    assert_ne!(nodes, []);
+    for node in nodes {
+        assert!(!node.is.is_same() && !node.is_helper, "{node}");
+    }
+}
