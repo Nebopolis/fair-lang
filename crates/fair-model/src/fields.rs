@@ -6,15 +6,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use fair_lang::{FieldValues, MachineTransition, StateFieldSpec};
 
 use crate::lower::LoweredMachine;
-use crate::trace::{TraceFieldValue, TraceMismatchKind};
+use crate::trace::{TraceFieldValue, TraceGapKind, TraceMismatchKind};
 
 /// The value recorded of each finite field, as the model names it.
 pub(crate) type Known = BTreeMap<String, String>;
 
+/// What a step leaves unchecked: whether a fuller trace would close it, and the reason.
+pub(crate) type Gap = (TraceGapKind, String);
+
 /// What the recorded fields say of a transition.
 pub(crate) enum Taken {
-    /// The step may be it, for all but what these reasons leave unchecked.
-    Allowed(Vec<String>),
+    /// The step may be it, for all but these gaps.
+    Allowed(Vec<Gap>),
     /// The step is not it.
     Refused(TraceMismatchKind, String),
 }
@@ -66,6 +69,35 @@ pub(crate) fn known(
     (known, wrong)
 }
 
+fn not_recorded(why: String) -> Gap {
+    (TraceGapKind::NotRecorded, why)
+}
+
+fn not_decided(why: String) -> Gap {
+    (TraceGapKind::NotDecided, why)
+}
+
+/// The gap `what` leaves, which reads `fields`, where one of them has no value in `held`.
+fn unread(
+    machine: &LoweredMachine,
+    held: &BTreeMap<&str, &str>,
+    what: &str,
+    fields: &BTreeSet<String>,
+) -> Option<Gap> {
+    let is_var =
+        |name: &str| (machine.finite_fields.iter()).any(|s| s.name == name && s.var.is_some());
+    let mut missing = (fields.iter()).filter(|name| !held.contains_key(name.as_str()));
+    let first = missing.clone().next()?;
+    Some(match missing.find(|name| is_var(name)) {
+        Some(var) => not_decided(format!(
+            "{what} is not checked: it reads the var `{var}`, which a trace does not record"
+        )),
+        None => not_recorded(format!(
+            "{what} is not checked: no step before records `{first}`"
+        )),
+    })
+}
+
 /// What the fields recorded `before` and `after` a step say of `tr`, a transition of `machine`.
 pub(crate) fn taken(
     machine: &LoweredMachine,
@@ -80,16 +112,12 @@ pub(crate) fn taken(
         .chain(after.iter().filter(|(name, _)| !written(name)))
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
-    let unread = |fields: &BTreeSet<String>| {
-        let missing = fields.iter().find(|name| !env.contains_key(name.as_str()));
-        missing.map(|name| format!("no step before records `{name}`"))
-    };
 
     if let Some(guard) = &tr.guard_expr {
         let mut read = BTreeSet::new();
         guard.referenced_fields(&mut read);
-        if let Some(why) = unread(&read) {
-            gaps.push(format!("a guard is not checked: {why}"));
+        if let Some(gap) = unread(machine, &env, "a guard", &read) {
+            gaps.push(gap);
         } else if !guard.may_hold(&tr.from, &env, &machine.inputs) {
             let held: Vec<String> = read
                 .iter()
@@ -98,52 +126,56 @@ pub(crate) fn taken(
             let why = format!("whose guard is false of {}", held.join(", "));
             return Taken::Refused(TraceMismatchKind::FalseGuard, why);
         } else if guard.reads_input() {
-            gaps.push("a guard reads an input, which a trace does not record".to_owned());
+            let why = "a guard reads an input, which a trace does not record";
+            gaps.push(not_decided(why.to_owned()));
         }
     }
     if tr.guarded && !tr.binds {
-        gaps.push("a guard may hold a condition the model does not read".to_owned());
+        let why = "a guard may hold a condition the model does not read";
+        gaps.push(not_decided(why.to_owned()));
     }
     for rule in &tr.lost_updates {
-        gaps.push(format!("the model does not read all of `{rule}`"));
+        gaps.push(not_decided(format!(
+            "the model does not read all of `{rule}`"
+        )));
     }
 
     for spec in &machine.finite_fields {
         let name = &spec.name;
         if spec.var.is_some() {
             if tr.field_updates.contains_key(name) {
-                gaps.push(format!(
+                gaps.push(not_decided(format!(
                     "the step writes the var `{name}`, which a trace does not record"
-                ));
+                )));
             }
             continue;
         }
         let Some(value) = after.get(name) else {
-            gaps.push(format!("the trace leaves out `{name}`"));
+            gaps.push(not_recorded(format!("the trace leaves out `{name}`")));
             continue;
         };
         if !written(name) {
             if before.get(name).is_some_and(|had| had != value) {
-                gaps.push(format!(
+                gaps.push(not_decided(format!(
                     "`{name}` changed, which no step of the machine writes"
-                ));
+                )));
             }
             continue;
         }
         let allowed = if let Some(next) = tr.field_updates.get(name) {
             let mut read = BTreeSet::new();
             next.referenced_fields(&mut read);
-            if let Some(why) = unread(&read) {
-                gaps.push(format!("`{name}` is not checked: {why}"));
+            if let Some(gap) = unread(machine, &env, &format!("`{name}`"), &read) {
+                gaps.push(gap);
                 continue;
             }
             next.values(spec, &tr.from, &env)
         } else if let Some(kept) = env.get(name.as_str()) {
             vec![*kept]
         } else {
-            gaps.push(format!(
+            gaps.push(not_recorded(format!(
                 "`{name}` is not checked: no step before records `{name}`"
-            ));
+            )));
             continue;
         };
         if !allowed.contains(&value.as_str()) {
@@ -159,7 +191,9 @@ pub(crate) fn taken(
             || machine.finite_fields.iter().any(|spec| spec.name == **name)
     };
     for name in machine.state_fields.iter().filter(|name| !modelled(name)) {
-        gaps.push(format!("the model holds no values of `{name}`"));
+        gaps.push(not_decided(format!(
+            "the model holds no values of `{name}`"
+        )));
     }
     Taken::Allowed(gaps)
 }

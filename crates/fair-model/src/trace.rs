@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use fair_lang::MachineTransition;
 
-use crate::fields::{Known, Taken, known, taken};
+use crate::fields::{Gap, Known, Taken, known, taken};
 use crate::lower::LoweredMachine;
 
 /// Exact-match version for the `# fair-trace <version>` JSONL trace header.
@@ -195,11 +195,22 @@ pub struct TraceMismatch {
     pub message: String,
 }
 
+/// Whether a fuller trace would close a [`TraceGap`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TraceGapKind {
+    /// The trace leaves out a field it can record.
+    NotRecorded,
+    /// The model does not decide it, or a trace has no place for it, so no trace closes it.
+    NotDecided,
+}
+
 /// Something of a machine's steps that a trace does not show, or that the model does not decide.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TraceGap {
     /// Machine `.fair` path.
     pub machine: String,
+    /// Whether a fuller trace would close it.
+    pub kind: TraceGapKind,
     /// What is not checked, and why.
     pub reason: String,
     /// How many of the trace's steps it is so of.
@@ -426,7 +437,7 @@ struct TraceState {
     /// The fields each instance's last step recorded.
     last_fields: BTreeMap<(usize, Option<String>), Known>,
     /// How many steps of each machine each gap is of.
-    gaps: BTreeMap<(usize, String), usize>,
+    gaps: BTreeMap<(usize, Gap), usize>,
     covered_states: Vec<BTreeSet<String>>,
     covered_transitions: Vec<BTreeSet<usize>>,
 }
@@ -519,7 +530,7 @@ impl TraceState {
         (named, fields): (Vec<usize>, (&Known, &Known)),
     ) -> Vec<usize> {
         let mut allowed = Vec::new();
-        let mut unchecked: Option<Vec<String>> = None;
+        let mut unchecked: Option<Vec<Gap>> = None;
         let mut refused: Option<(TraceMismatchKind, String)> = None;
         for index in named {
             match taken(machine, &machine.transitions[index], fields) {
@@ -745,8 +756,9 @@ pub fn trace_report(lowered: &[LoweredMachine], jsonl: &str, actions: TraceActio
     }
 
     let coverage = state.build_coverage(lowered);
-    let gaps = (state.gaps.into_iter()).map(|((m_idx, reason), steps)| TraceGap {
+    let gaps = (state.gaps.into_iter()).map(|((m_idx, (kind, reason)), steps)| TraceGap {
         machine: lowered[m_idx].source_name.clone(),
+        kind,
         reason,
         steps,
     });
@@ -766,6 +778,7 @@ pub fn verify_jsonl_trace(lowered: &[LoweredMachine], jsonl: &str) -> Vec<TraceM
 
 #[cfg(test)]
 mod tests {
+    use super::TraceGapKind::{NotDecided, NotRecorded};
     use super::*;
     use crate::checker::{
         BuiltinChecker, CheckOutcome, ModelChecker as _, ProductOutcome, check_product,
@@ -1082,7 +1095,7 @@ mod tests {
     /// The report of a trace of one gun over a machine
     /// whose record has the fields `more` too.
     fn gun(more: &str, steps: &[Step<'_>]) -> TraceReport {
-        let design = load_design(&format!(
+        let design = format!(
             "\
 # fair
 use std.observed
@@ -1109,7 +1122,13 @@ machine m of gun over State.phase initial idle otherwise refuse
   busy on Api.arm → stay
   busy on Api.fire → idle do making_safe
 "
-        ));
+        );
+        traced(&design, steps)
+    }
+
+    /// The report of a trace of one instance of the machine `m` of the design `src`.
+    fn traced(src: &str, steps: &[Step<'_>]) -> TraceReport {
+        let design = load_design(src);
         let events: Vec<TraceEvent> = steps
             .iter()
             .map(|(state, event, next, fields)| {
@@ -1125,6 +1144,12 @@ machine m of gun over State.phase initial idle otherwise refuse
 
     fn kinds(report: &TraceReport) -> Vec<(usize, TraceMismatchKind)> {
         report.mismatches.iter().map(|m| (m.line, m.kind)).collect()
+    }
+
+    fn gaps(report: &TraceReport) -> Vec<(TraceGapKind, &str, usize)> {
+        let gaps = report.gaps.iter();
+        gaps.map(|gap| (gap.kind, gap.reason.as_str(), gap.steps))
+            .collect()
     }
 
     const YES: TraceFieldValue = TraceFieldValue::Bool(true);
@@ -1160,17 +1185,54 @@ machine m of gun over State.phase initial idle otherwise refuse
         let fired = ("idle", "fire", "busy", &[("armed", NO), ("safe", NO)][..]);
         let report = gun(", owner: text = \"\"", &[start, bare, fired]);
         assert_eq!(kinds(&report), []);
-        let gaps: Vec<(&str, usize)> = report
-            .gaps
-            .iter()
-            .map(|gap| (gap.reason.as_str(), gap.steps))
-            .collect();
         assert_eq!(
-            gaps,
+            gaps(&report),
             [
-                ("a guard is not checked: no step before records `armed`", 1),
-                ("the model holds no values of `owner`", 2),
-                ("the trace leaves out `armed`", 1),
+                (
+                    NotRecorded,
+                    "a guard is not checked: no step before records `armed`",
+                    1
+                ),
+                (NotRecorded, "the trace leaves out `armed`", 1),
+                (NotDecided, "the model holds no values of `owner`", 2),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_guard_over_a_var_is_no_gap_a_fuller_trace_closes() {
+        let design = "\
+# fair
+enum phase = off | lit
+enum event = warm | start
+record lamp { phase: phase }
+var warmed: bool
+effect warming writes warmed
+  rule r_warm must then warmed'
+machine m over lamp.phase on event initial off otherwise refuse
+  off on warm → off do warming
+  off on start when warmed → lit
+";
+        let warmed = [
+            ("off", "INIT", "off", &[][..]),
+            ("off", "warm", "off", &[]),
+            ("off", "start", "lit", &[]),
+        ];
+        let report = traced(design, &warmed);
+        assert_eq!(kinds(&report), []);
+        assert_eq!(
+            gaps(&report),
+            [
+                (
+                    NotDecided,
+                    "a guard is not checked: it reads the var `warmed`, which a trace does not record",
+                    1
+                ),
+                (
+                    NotDecided,
+                    "the step writes the var `warmed`, which a trace does not record",
+                    1
+                ),
             ]
         );
     }

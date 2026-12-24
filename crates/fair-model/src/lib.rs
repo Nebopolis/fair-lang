@@ -39,7 +39,7 @@ pub use probes::{
 };
 pub use trace::{
     MachineTraceCoverage, TRACE_VERSION, TraceActions, TraceEvent, TraceFieldValue, TraceFileFault,
-    TraceGap, TraceMismatch, TraceMismatchKind, TraceReport, format_jsonl_trace, trace_report,
-    uncovered_reachable, verify_jsonl_trace, verify_jsonl_trace_file,
+    TraceGap, TraceGapKind, TraceMismatch, TraceMismatchKind, TraceReport, format_jsonl_trace,
+    trace_report, uncovered_reachable, verify_jsonl_trace, verify_jsonl_trace_file,
     verify_jsonl_trace_file_report, verify_jsonl_trace_report, write_jsonl_trace_file,
 };
