@@ -32,6 +32,7 @@ mod ops;
 mod outline;
 mod parsed;
 mod pattern;
+mod pieces;
 mod print;
 mod refusal;
 mod rules;
@@ -85,6 +86,7 @@ pub use ops::{InfixFold, InfixOp, PrefixFold, PrefixOp};
 pub use outline::{HoleWritten, Outline, OwnLine, Spot};
 pub use parsed::{FileIds, Parsed, Source};
 pub use pattern::{Case, FieldPat, FieldPats, NumPat, Pat, Rest, Signed};
+pub use pieces::pieces;
 
 pub use store::{NodeRef, Slot, Store, Stored};
 pub use surface::DeclSurface;

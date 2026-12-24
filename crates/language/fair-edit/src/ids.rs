@@ -730,7 +730,7 @@ fn open(ctx: &mut Ctx<'_, '_>) {
                 .map(|p| Info {
                     kind: p.kind(),
                     name: p.name(),
-                    fingerprint: p.fingerprint(),
+                    fingerprint: p.row_fingerprint(),
                 })
                 .collect();
             let l = ctx.levels.len();

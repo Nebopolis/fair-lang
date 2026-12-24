@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
 use fair_base::{DesignPath, Digest, FolderPath, Name, NodeKey, NodePath, PartKey};
-use fair_syntax::PartKind;
+use fair_syntax::{PartKind, pieces};
 
 use crate::changes::{Changed, Moved};
 use crate::is_part::PartIs;
@@ -155,7 +155,7 @@ fn part(
     let sheet = node.sheet();
     Part {
         // How a line is spaced is no content of its own.
-        digest: Digest::of(text.split_whitespace().collect::<String>().as_bytes()),
+        digest: Digest::of(pieces(text).collect::<String>().as_bytes()),
         file: sheet.path.clone(),
         lines: line_count(text),
         is: PartIs::node(NodePart {
