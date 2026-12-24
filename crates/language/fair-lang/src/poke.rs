@@ -348,7 +348,7 @@ impl Poking<'_> {
     /// What the check says of the design with `change` made in the file `path`.
     fn met(&self, path: &DesignPath, change: &Change) -> Result<Met, Error> {
         let design = self.design;
-        let Some(files) = design.files().changed(path, change) else {
+        let Some(files) = design.files().changed(path, [change]) else {
             return Ok(Met::Refused);
         };
         let changed = design.load_again(files);

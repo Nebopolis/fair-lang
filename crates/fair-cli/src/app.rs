@@ -265,6 +265,8 @@ fn run(command: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         Command::Obligations { dir } => run_obligations(&dir, out),
         Command::Audit { dir } => run_audit(&dir, out),
         Command::Same { dir, base } => run_same(&dir, &base, out),
+        Command::Walk { dir, scope } => run_walk(&dir, scope.as_deref(), out),
+        Command::Blind { dir, out: to } => run_blind(&dir, &to, out),
         Command::Poke { dir, scope } => run_poke(&dir, scope.as_deref(), out),
         Command::View { view, output, dir } => run_view(&dir, &view, &output, out),
         Command::Reference { topic } => {
@@ -370,6 +372,8 @@ fn run_inspect(
         | Command::Audit { .. }
         | Command::Same { .. }
         | Command::Poke { .. }
+        | Command::Blind { .. }
+        | Command::Walk { .. }
         | Command::View { .. }
         | Command::Reference { .. }
         | Command::Costs { .. }
@@ -646,6 +650,31 @@ fn run_same(dir: &Path, base: &Path, out: &mut dyn Write) -> Result<Outcome, App
         of(|is| *is == Sameness::New),
         of(|is| *is == Sameness::Gone),
     )?;
+    Ok(Outcome::Pass)
+}
+
+fn run_walk(dir: &Path, scope: Option<&str>, out: &mut dyn Write) -> Result<Outcome, AppError> {
+    let (design, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+    // A walk names each node by its key, so new nodes get one here.
+    let design = design.keyed_whole(None)?.unwrap_or(design);
+    let region = scope.map(|words| design.region(words)).transpose()?;
+    writeln!(out, "{}", design.walk_from(region.as_ref()))?;
+    Ok(Outcome::Pass)
+}
+
+fn run_blind(dir: &Path, to: &Path, out: &mut dyn Write) -> Result<Outcome, AppError> {
+    let (design, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+    let blinded = design.blinded()?;
+    if Disk::list(to)?.is_some_and(|entries| !entries.is_empty()) {
+        return Err(AppError(format!("{} is not empty", to.display())));
+    }
+    Disk::make_dir(to)?;
+    let top = RepoDir::from(&FolderPath::top());
+    let tree = WorkingTree::mounted(None, top, Places::working()?.join(to));
+    tree.write_files(&blinded.copy.file_writes()?)?;
+    for (name, stands_for) in &blinded.key {
+        writeln!(out, "{name}\t{stands_for}")?;
+    }
     Ok(Outcome::Pass)
 }
 
