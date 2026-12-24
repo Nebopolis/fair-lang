@@ -71,6 +71,12 @@ impl Opaque {
     pub const fn new(of: AliasId, nth: u32) -> Opaque {
         Opaque { of, nth }
     }
+
+    /// Its opaque type.
+    #[must_use]
+    pub const fn declared(&self) -> AliasId {
+        self.of
+    }
 }
 
 /// A value of a type that provides an interface, read as a value of

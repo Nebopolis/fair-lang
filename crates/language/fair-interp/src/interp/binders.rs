@@ -28,6 +28,8 @@ use fair_value::{
 };
 
 use super::atom::Atom;
+use super::case::Seen;
+use super::compared::{Compares, ReadOver};
 use super::fold::{Case, Fold, all_known};
 use super::forms::known_of;
 use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Token, Why};
@@ -188,6 +190,62 @@ fn field_of_var<'m>(
 
 /// The values of a binder's known members, where each is known whole.
 type WholeMembers = Option<Arc<[Value]>>;
+
+/// How many times a binder over every value of a type is read at a case whose
+/// values it meets as it is read.
+const AGAIN: usize = 16;
+
+/// A `∀` or a `∃` over every value of a type.
+struct OfEvery<'a, 'm> {
+    /// The term of the binder.
+    t: TermRef<'m>,
+    /// Whether it is a `∀`.
+    is_every: bool,
+    ty: TyId,
+    filter: Option<TermRef<'m>>,
+    body: TermRef<'m>,
+    /// Its variables.
+    vars: &'a [LocalRef<'m>],
+}
+
+impl<'a, 'm> OfEvery<'a, 'm> {
+    /// The binder `binder` of `t`, over every value of `ty`: none where it is
+    /// neither a `∀` nor a `∃`.
+    fn of(t: TermRef<'m>, binder: &'a Binder<Viewed<'m>>, ty: TyId) -> Option<OfEvery<'a, 'm>> {
+        let (quant, vars, _, filter) = binder_common(binder);
+        let (Binder::Value { body, .. }, Binding::Every | Binding::Some) = (binder, quant) else {
+            return None;
+        };
+        Some(OfEvery {
+            t,
+            is_every: matches!(quant, Binding::Every),
+            ty,
+            filter,
+            body: *body,
+            vars,
+        })
+    }
+}
+
+/// The values a variable of a `∀` or a `∃` over every value of a type was
+/// given, none of which settles it alone.
+#[derive(Default)]
+struct Tried {
+    at: Vec<EvalValue>,
+    /// What its terms then had for values.
+    seen: Seen,
+    /// Those it had no answer at, with why.
+    failed: Vec<(EvalValue, Why)>,
+}
+
+impl Tried {
+    /// Those of `ty` its terms had for values that it was not given.
+    fn met(&self, case: &super::case::Case<'_>, ty: TyId) -> Vec<EvalValue> {
+        let mut met = case.of_type(ty, &self.seen.values);
+        met.retain(|one| !self.at.contains(one));
+        met
+    }
+}
 
 /// The read of a binder whose conjuncts narrow the tuples it reads: a
 /// tuple a conjunct of it is false of is one the filter rejects, whose
@@ -422,6 +480,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             Domain::Range(range) => {
                 let low = self.meant(range.low, w)?;
                 let high = self.meant(range.high, w)?;
+                self.reads_into([&low, &high]);
                 Ok(Members::Range(low, high))
             }
         }
@@ -499,10 +558,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         match expand_domain(domain, self.model.signed()) {
             ExpandDomain::Open => match members {
                 Members::OfType(ty) => {
-                    let tried = self.case.as_ref().and_then(|case| case.members(*ty));
-                    tried.map_or(Fold::Unfolded, |tried| {
-                        let tried = tried.into_iter().map(Interim::from);
-                        Fold::Known((tried.collect(), *ty))
+                    let every = self.case.as_ref().and_then(|case| case.every_of(*ty));
+                    every.map_or(Fold::Unfolded, |every| {
+                        let every = every.into_iter().map(Interim::from);
+                        Fold::Known((every.collect(), *ty))
                     })
                 }
                 Members::Items(..) | Members::Collection(..) | Members::Range(..) => Fold::Unfolded,
@@ -1174,7 +1233,19 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         members: &Members<'m, W>,
         w: &mut W,
     ) -> Result<Option<Value>, Why> {
-        let (quant, vars, _, _) = binder_common(binder);
+        if let (Members::OfType(ty), Some(case)) = (members, self.case.clone())
+            && matches!(
+                expand_domain(KnownDomain::Type(*ty), self.model.signed()),
+                ExpandDomain::Open
+            )
+            && case.every_of(*ty).is_none()
+        {
+            let of = OfEvery::of(t, binder, *ty);
+            let of = of.ok_or_else(|| Why::from(NoValue::Undecided(t.at())))?;
+            let holds = self.of_every(&case, &of, &mut Vec::new(), w)?;
+            return Ok(Some(Value::Truth(holds)));
+        }
+        let (quant, vars, ..) = binder_common(binder);
         let collection_atom = match members {
             Members::Collection(_, atom) => atom.clone(),
             Members::Items(..) | Members::OfType(_) | Members::Range(..) => None,
@@ -1262,17 +1333,200 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         if !self.work.take(tuples.owed()) {
             return Err(Why::from(NoValue::Past(fair_value::Bound::Work, t.at())));
         }
-        // Read at some values of an endless type, it is settled by one that settles it alone.
-        if let Members::OfType(of) = members
-            && self.case.is_some()
-            && matches!(
-                expand_domain(KnownDomain::Type(*of), self.model.signed()),
-                ExpandDomain::Open
-            )
-        {
-            return Err(Why::from(NoValue::Undecided(t.at())));
-        }
         self.of_kept((t, binder), (kept, joined, &key_orders), ty)
+    }
+
+    /// Whether `of` holds where its first variables are `bound`: it is read
+    /// at each value `case` met, and then at two new ones. Where its terms
+    /// only compare a value, one that is none of those they compared it with
+    /// gives what each other such value gives. So the two new ones stand for
+    /// every value it was not read at, where neither is one a term had at the
+    /// other.
+    ///
+    /// # Errors
+    /// No value settles it alone, and the new ones do not stand for the rest.
+    fn of_every(
+        &mut self,
+        case: &super::case::Case<'m>,
+        of: &OfEvery<'_, 'm>,
+        bound: &mut Vec<(LocalRef<'m>, EvalValue)>,
+        w: &mut W,
+    ) -> Result<bool, Why> {
+        let left = of.vars.get(bound.len()..).unwrap_or_default();
+        let Some(var) = left.first() else {
+            return self.at_members(of, bound, w);
+        };
+        let first = case.members(of.ty).unwrap_or_default();
+        let mut tried = Tried::default();
+        let mut next = first.clone();
+        let (mut only_compares, mut tried_new) = (None, false);
+        for _ in 0..AGAIN {
+            if let Some(said) = self.at_each(case, of, bound, next, &mut tried, w) {
+                case.saw(tried.seen);
+                return Ok(said);
+            }
+            next = tried.met(case, of.ty);
+            if !next.is_empty() {
+                continue;
+            }
+            let compares = *only_compares.get_or_insert_with(|| self.only_compares(case, of, left));
+            let had = tried.at.iter().chain(&tried.seen.values).cloned().collect();
+            let Some([one, other]) = case.new_two(of.ty, &had) else {
+                break;
+            };
+            if !tried.failed.is_empty() || tried.seen.unknown || !compares {
+                // One new value may settle it alone, and shows what its terms meet.
+                if tried_new {
+                    break;
+                }
+                tried_new = true;
+                next.push(one);
+                continue;
+            }
+            let (said, mut had) = self.at_one(case, of, bound, (&one, Some(&other)), w);
+            let (again, mut had_again) = self.at_one(case, of, bound, (&other, Some(&one)), w);
+            let apart = !had.values.contains(&other) && !had_again.values.contains(&one);
+            if apart {
+                had.values.remove(&one);
+                had_again.values.remove(&other);
+            }
+            tried.seen.join(had);
+            tried.seen.join(had_again);
+            for (at, said) in [(one, said), (other, again)] {
+                match said {
+                    Ok(holds) if holds != of.is_every => {
+                        case.saw(tried.seen);
+                        return Ok(holds);
+                    }
+                    Ok(_) => {}
+                    Err(why) => tried.failed.push((at, why)),
+                }
+            }
+            next = tried.met(case, of.ty);
+            if next.is_empty() && apart && !tried.seen.unknown && tried.failed.is_empty() {
+                case.saw(tried.seen);
+                return Ok(of.is_every);
+            }
+        }
+        // A small value may settle it alone, where a new one is not read as
+        // each other is.
+        let small = case.small(of.ty);
+        if let Some(said) = self.at_each(case, of, bound, small.clone(), &mut tried, w) {
+            case.saw(tried.seen);
+            return Ok(said);
+        }
+        let mut had = first.iter().chain(&small);
+        let answered = had.all(|one| tried.failed.iter().all(|(at, _)| at != one));
+        case.saw(tried.seen);
+        if !small.is_empty() && answered && case.small_stand(var.symbol()) {
+            return Ok(of.is_every);
+        }
+        let failed = tried.failed.into_iter().next();
+        Err(failed.map_or_else(|| Why::from(NoValue::Undecided(of.t.at())), |(_, why)| why))
+    }
+
+    /// What `of` says with its next variable at `one`, and what its terms then
+    /// had for values. `beside` is a value no binder in it is to take for a
+    /// new one.
+    fn at_one(
+        &mut self,
+        case: &super::case::Case<'m>,
+        of: &OfEvery<'_, 'm>,
+        bound: &mut Vec<(LocalRef<'m>, EvalValue)>,
+        (one, beside): (&EvalValue, Option<&EvalValue>),
+        w: &mut W,
+    ) -> (Result<bool, Why>, Seen) {
+        let Some(var) = of.vars.get(bound.len()) else {
+            return (self.at_members(of, bound, w), Seen::default());
+        };
+        bound.push((*var, one.clone()));
+        let found = case.holding(one, beside, || self.of_every(case, of, bound, w));
+        bound.pop();
+        found
+    }
+
+    /// What `of` says where one of `each`, given to its next variable, settles
+    /// it alone, of those not `tried` yet.
+    fn at_each(
+        &mut self,
+        case: &super::case::Case<'m>,
+        of: &OfEvery<'_, 'm>,
+        bound: &mut Vec<(LocalRef<'m>, EvalValue)>,
+        each: Vec<EvalValue>,
+        tried: &mut Tried,
+        w: &mut W,
+    ) -> Option<bool> {
+        for one in each {
+            if tried.at.contains(&one) {
+                continue;
+            }
+            let (said, had) = self.at_one(case, of, bound, (&one, None), w);
+            tried.seen.join(had);
+            match said {
+                Ok(holds) if holds != of.is_every => return Some(holds),
+                Ok(_) => {}
+                Err(why) => tried.failed.push((one.clone(), why)),
+            }
+            tried.at.push(one);
+        }
+        None
+    }
+
+    /// Whether the filter and the body of `of` only compare the value of each
+    /// of `vars`.
+    fn only_compares(
+        &self,
+        case: &super::case::Case<'m>,
+        of: &OfEvery<'_, 'm>,
+        vars: &[LocalRef<'m>],
+    ) -> bool {
+        let over = |ty: TyId| {
+            let is_open = matches!(
+                expand_domain(KnownDomain::Type(ty), self.model.signed()),
+                ExpandDomain::Open
+            );
+            if is_open && case.every_of(ty).is_none() {
+                ReadOver::Some {
+                    asks: case.asks(ty),
+                }
+            } else {
+                ReadOver::Each
+            }
+        };
+        let terms: Vec<_> = of.filter.into_iter().chain([of.body]).collect();
+        Compares::only(self.model, of.ty, &over, vars, &terms)
+    }
+
+    /// Whether the filter of `of` rules out the values `bound` of its
+    /// variables, which then settle nothing, or else its body holds of them.
+    fn at_members(
+        &mut self,
+        of: &OfEvery<'_, 'm>,
+        bound: &[(LocalRef<'m>, EvalValue)],
+        w: &mut W,
+    ) -> Result<bool, Why> {
+        if !self.work.take(1) {
+            return Err(Why::from(NoValue::Past(fair_value::Bound::Work, of.t.at())));
+        }
+        let place = self.case.as_ref().map_or(0, super::case::Case::place);
+        let locals = bound.iter().map(|(var, value)| {
+            let known = Meant::known(Interim::from(value.clone()), self.resolved(var.ty()));
+            (*var, LocalBound::Value(known))
+        });
+        let locals = locals.collect();
+        let head = (self.head().under(Opens::Member)).of_members([place].into());
+        self.framed(head, locals, |s| {
+            let mut truth = |term: TermRef<'m>| -> Result<bool, Why> {
+                let said = s.meant(term, w)?.known_truth()?;
+                said.ok_or_else(|| Why::from(NoValue::Undecided(term.at())))
+            };
+            if let Some(filter) = of.filter
+                && !truth(filter)?
+            {
+                return Ok(of.is_every);
+            }
+            truth(of.body)
+        })
     }
 
     /// Notes for the case what a binder of `quant` reads inside of what it

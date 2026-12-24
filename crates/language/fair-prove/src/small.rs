@@ -20,7 +20,7 @@ use fair_terms::TermRef;
 use crate::goal::{Goal, GoalForms};
 use crate::profile::SizeProfile;
 use crate::prover::{ProverLimits, contract};
-use crate::verdict::{Blocker, Concluded, Evidence, Verdict, Witness};
+use crate::verdict::{Blocker, Concluded, Evidence, Fits, Verdict, Witness};
 
 /// The most cases with no answer before the goal is left as it is.
 const UNREAD: usize = 64;
@@ -52,6 +52,9 @@ pub(crate) enum Silence {
     Few(CitedText<Cited>),
     /// The goal has no answer at some, for this reason where one is known.
     Unread(Option<CitedText<Cited>>),
+    /// None of them up to this size settles what it says of every value of
+    /// this variable.
+    Unsettled(usize, CitedText<Cited>),
     /// One breaks the law it asks, so what else is stated does not imply it.
     Unimplied,
 }
@@ -70,6 +73,12 @@ impl Silence {
             Silence::Few(of) => text.text("too few values are found of ").then(of),
             Silence::Unread(None) => text.text("it has no answer at some values"),
             Silence::Unread(Some(why)) => text.text("it has no answer at some values: ").then(why),
+            Silence::Unsettled(size, var) => {
+                (text.text("no value up to size ").text(&size.to_string()))
+                    .text(" settles what it says of every value of ")
+                    .then(var)
+                    .text(": give the variable a range, or its type both ends")
+            }
             Silence::Unimplied => text.text("what else is stated does not imply it"),
         }
     }
@@ -82,7 +91,12 @@ pub(crate) fn decide<'m>(
     within: &'m Interpreted,
     limits: ProverLimits,
 ) -> Small<'m> {
-    asked(goal, within, (LARGEST, limits.steps()))
+    let bounds = Bounds {
+        most: LARGEST,
+        every: true,
+        steps: limits.steps(),
+    };
+    asked(goal, within, bounds)
 }
 
 /// What is decided of `goal`, stated to be checked at each value up to
@@ -96,7 +110,12 @@ pub(crate) fn up_to<'m>(
     size: usize,
     limits: ProverLimits,
 ) -> Result<Verdict<'m>, Silence> {
-    Ok(match asked(goal, within, (size, limits.stated_steps())) {
+    let bounds = Bounds {
+        most: size,
+        every: false,
+        steps: limits.stated_steps(),
+    };
+    Ok(match asked(goal, within, bounds) {
         Small::Concluded(concluded) => Verdict::Concluded(concluded),
         Small::UpTo(reached) if reached == size => {
             Verdict::Concluded(Concluded::Holds(Evidence::UpTo(size)))
@@ -104,6 +123,73 @@ pub(crate) fn up_to<'m>(
         Small::UpTo(reached) => Verdict::Undecided(Blocker::Short(reached, size)),
         Small::Silent(why) => return Err(why),
     })
+}
+
+/// What the search for results of the calls no body gives says of a rule that
+/// states something of them.
+pub(crate) enum Tabled<'m> {
+    /// Some meet all that is stated of them, this far.
+    Fits(Fits<'m>),
+    /// None do, with what these state.
+    Cannot(Vec<Declared<'m, Any>>),
+}
+
+/// How far results of the calls no body gives are found that meet what
+/// `goal`, a rule that states something of them, and all else that is stated
+/// of them say, up to the size `via upto` states where it states one: none
+/// where none are found at the least. The solver left it open for `why`.
+pub(crate) fn fits<'m>(
+    goal: &Goal<'m>,
+    within: &'m Interpreted,
+    limits: ProverLimits,
+    why: &Blocker<'m>,
+) -> Option<Tabled<'m>> {
+    let GoalForms::Holds(asked) = &goal.0 else {
+        return None;
+    };
+    let stated = stated_size(goal, within).and_then(Result::ok);
+    let steps = match stated {
+        Some(_) => limits.stated_steps(),
+        None => limits.steps(),
+    };
+    let left = Rc::new(Cell::new(steps));
+    let first = |cases: &mut Cases<'_, 'm>| {
+        std::iter::from_fn(|| cases.next_said()).find(|said| *said != Said::Refused)
+    };
+    let mut upto = None;
+    for size in 1..=stated.unwrap_or(LARGEST) {
+        let mut cases = Cases::of(within, Asked::Table(asked.rule.id()), size, &left);
+        match first(&mut cases) {
+            _ if cases.unmade().is_some() => break,
+            None if cases.spent() || !cases.gives_each_result() => break,
+            None => {
+                // What cannot hold without it is no fault of its own.
+                let others = Asked::TableBesides(asked.rule.id());
+                let mut others = Cases::of(within, others, size, &left);
+                if first(&mut others) != Some(Said::Held)
+                    || others.unmade().is_some()
+                    || others.stands_for().is_some()
+                {
+                    return Some(Tabled::Fits(Fits::Undecided(Blocker::Clashing)));
+                }
+                let beside = within.stated_beside(asked.rule.id()).into_iter();
+                let beside = beside.map(|of| within.model().handle::<Any>(of));
+                return Some(Tabled::Cannot(beside.collect()));
+            }
+            Some(Said::Held) => {}
+            Some(_) => break,
+        }
+        if cases.complete() {
+            return Some(Tabled::Fits(Fits::Shown));
+        }
+        upto = Some(size);
+    }
+    let upto = upto?;
+    Some(Tabled::Fits(if stated == Some(upto) {
+        Fits::UpTo(upto)
+    } else {
+        Fits::Undecided(Blocker::Fitting(upto, why.reason()))
+    }))
 }
 
 /// The rule or the law `goal` asks, which `via upto` may stand on.
@@ -129,9 +215,19 @@ pub(crate) fn stated_size<'m>(
     Some(size.ok_or(Silence::NoSize))
 }
 
-/// What the values of what `goal` reads say of it at each size up to the
-/// first of `bounds`, within the second of steps.
-fn asked<'m>(goal: &Goal<'m>, within: &'m Interpreted, bounds: (usize, u64)) -> Small<'m> {
+/// How far a goal is computed at small values.
+#[derive(Clone, Copy)]
+struct Bounds {
+    /// The largest size, one after the other.
+    most: usize,
+    /// Whether it is then asked of every value, where its types have few.
+    every: bool,
+    /// The most steps evaluation takes.
+    steps: u64,
+}
+
+/// What the values of what `goal` reads say of it within `bounds`.
+fn asked<'m>(goal: &Goal<'m>, within: &'m Interpreted, bounds: Bounds) -> Small<'m> {
     match &goal.0 {
         GoalForms::Meets(goal) => {
             let asked = Asked::Meets(goal.obligation);
@@ -205,74 +301,143 @@ impl Drop for Told {
     }
 }
 
-/// What the cases of `asked` say at each size up to `most` in turn, within
-/// `steps`, with what `shown` says of the one that breaks it.
+/// What the cases of one size say.
+enum AtSize<'m> {
+    /// This, whatever a larger size says.
+    Said(Small<'m>),
+    /// It breaks at none of them.
+    Unbroken {
+        /// Whether it holds at one, and what it is given is not false at each.
+        held: bool,
+        /// Whether a larger size has others.
+        grows: bool,
+        /// The size that has every one, where its types have few.
+        every_at: Option<usize>,
+    },
+    /// They have no answer for this, and those of a larger size may.
+    Unsettled(Silence),
+    /// They are more than the steps left.
+    Spent,
+}
+
+/// What the cases of `asked` of the size `size` say within the steps `left`,
+/// with what `shown` says of the one that breaks it.
+fn at_size<'q, 'm>(
+    asked: Asked<'q, 'm>,
+    within: &'m Interpreted,
+    (size, left): (usize, &Rc<Cell<u64>>),
+    shown: &impl Fn(&Cases<'q, 'm>) -> Option<Witness<'m>>,
+) -> AtSize<'m> {
+    let silent = |why| AtSize::Said(Small::Silent(why));
+    let mut cases = Cases::of(within, asked, size, left);
+    let mut told = Told::at(size, left);
+    while let Some(said) = cases.next_said() {
+        match said {
+            Said::Held => told.size.held += 1,
+            Said::Refused => told.size.refused += 1,
+            Said::Broke => {
+                let broken = shown(&cases).unwrap_or_else(|| {
+                    let computed = ModelValue::truth(within.model(), false);
+                    Witness::Value(computed, cases.named())
+                });
+                return AtSize::Said(Small::Concluded(Concluded::Breaks(broken)));
+            }
+            Said::Unread => {
+                told.size.unread += 1;
+                let why = cases.unread();
+                told.size.why = why.map(|why| fair_base::Plainly(&why).to_string());
+            }
+        }
+        if told.size.unread > UNREAD {
+            break;
+        }
+    }
+    if cases.spent() {
+        return AtSize::Spent;
+    }
+    if let Some(unmade) = cases.unmade() {
+        let words = fair_base::Plainly(&unmade);
+        told.size.why = Some(format!("too few values of {words} are found"));
+        return silent(Silence::Few(unmade));
+    }
+    if told.size.unread > 0 {
+        return match cases.stands_for() {
+            Some(var) => AtSize::Unsettled(Silence::Unsettled(size, var)),
+            None => silent(Silence::Unread(cases.unread())),
+        };
+    }
+    let held = told.size.held > 0;
+    if held && cases.complete() {
+        return AtSize::Said(Small::Concluded(Concluded::Holds(Evidence::Computed)));
+    }
+    AtSize::Unbroken {
+        held,
+        grows: cases.grows(),
+        every_at: cases.every_at(),
+    }
+}
+
+/// What the cases of `asked` say at each size within `bounds` in turn, with
+/// what `shown` says of the one that breaks it.
 fn at_sizes<'q, 'm>(
     asked: Asked<'q, 'm>,
     within: &'m Interpreted,
-    (most, steps): (usize, u64),
+    Bounds { most, every, steps }: Bounds,
     shown: impl Fn(&Cases<'q, 'm>) -> Option<Witness<'m>>,
 ) -> Small<'m> {
     let mut upto = 0;
+    let mut unsettled = None;
+    let mut every = every;
     let left = Rc::new(Cell::new(steps));
     for size in 1..=most {
-        let mut cases = Cases::of(within, asked, size, &left);
-        let mut told = Told::at(size, &left);
-        while let Some(said) = cases.next_said() {
-            match said {
-                Said::Held => told.size.held += 1,
-                Said::Refused => told.size.refused += 1,
-                Said::Broke => {
-                    let broken = shown(&cases).unwrap_or_else(|| {
-                        let computed = ModelValue::truth(within.model(), false);
-                        Witness::Value(computed, cases.named())
-                    });
-                    return Small::Concluded(Concluded::Breaks(broken));
-                }
-                Said::Unread => {
-                    told.size.unread += 1;
-                    let why = cases.unread();
-                    told.size.why = why.map(|why| fair_base::Plainly(&why).to_string());
-                }
+        let (held, grows, every_at) = match at_size(asked, within, (size, &left), &shown) {
+            AtSize::Said(said) => return said,
+            AtSize::Unbroken {
+                held,
+                grows,
+                every_at,
+            } => (held, grows, every_at),
+            AtSize::Unsettled(why) => {
+                unsettled = Some(why);
+                continue;
             }
-            if told.size.unread > UNREAD {
-                return Small::Silent(Silence::Unread(cases.unread()));
+            AtSize::Spent => {
+                return match (upto, size, unsettled) {
+                    (0, _, Some(why)) => Small::Silent(why),
+                    (0, 1, None) => Small::Silent(Silence::TooMany),
+                    (0, _, None) => Small::Silent(Silence::NoneMeet(size - 1)),
+                    (upto, ..) => Small::UpTo(upto),
+                };
             }
-        }
-        if cases.spent() {
-            return match (upto, size) {
-                (0, 1) => Small::Silent(Silence::TooMany),
-                (0, _) => Small::Silent(Silence::NoneMeet(size - 1)),
-                (upto, _) => Small::UpTo(upto),
-            };
-        }
-        if let Some(unmade) = cases.unmade() {
-            let words = fair_base::Plainly(&unmade);
-            told.size.why = Some(format!("too few values of {words} are found"));
-            return Small::Silent(Silence::Few(unmade));
-        }
-        if told.size.unread > 0 {
-            return Small::Silent(Silence::Unread(cases.unread()));
-        }
-        let held = told.size.held > 0;
+        };
         if held {
             upto = size;
-            if cases.complete() {
-                return Small::Concluded(Concluded::Holds(Evidence::Computed));
-            }
         }
         // A larger size gives no other case.
-        if !cases.grows() {
+        if !grows {
             return if held {
                 Small::UpTo(most)
             } else {
                 Small::Silent(Silence::NoneMeet(most))
             };
         }
+        // Where its types have few values it is asked of every one, within
+        // half of the steps, before the sizes between.
+        if let Some(size) = every_at.filter(|_| every) {
+            every = false;
+            let kept = left.get() / 2;
+            left.set(left.get() - kept);
+            if let AtSize::Said(Small::Concluded(said)) =
+                at_size(asked, within, (size, &left), &shown)
+            {
+                return Small::Concluded(said);
+            }
+            left.set(left.get() + kept);
+        }
     }
-    if upto == most {
-        Small::UpTo(upto)
-    } else {
-        Small::Silent(Silence::NoneMeet(most))
+    match unsettled {
+        _ if upto > 0 => Small::UpTo(upto),
+        Some(why) => Small::Silent(why),
+        None => Small::Silent(Silence::NoneMeet(most)),
     }
 }

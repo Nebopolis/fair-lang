@@ -13,18 +13,19 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use fair_base::{Cited, CitedText};
-use fair_names::symbols::{FieldId, Sym};
+use fair_names::symbols::{FieldId, RuleId, Sym};
 use fair_sema::model::declared::{ObligationRef, kind};
 use fair_sema::model::value::{ModelPartial, ModelValue};
 use fair_sema::term::Contract;
 use fair_terms::{Op, ReadBy};
 use fair_types::SignedFiles;
 use fair_types::kind::TyId;
-use fair_value::{EvalValue, NoValue, Partial, ValueOf};
+use fair_value::{EvalValue, NoValue, Partial, Value, ValueOf};
 
 use super::atom::Atom;
 use super::forms::skolem_plan;
 use super::interpreted::{Computed, Interpreted, Once};
+use super::laws::Linked;
 use super::readback::BreakingInputs;
 use super::session::{Interpreting, Trusted};
 use super::trial::{Trial, input_atom};
@@ -45,10 +46,33 @@ struct Reads {
     written: BTreeSet<EvalValue>,
     /// The texts the functions that read inside a text look for in it.
     sought: BTreeSet<&'static str>,
+    /// What its terms had for values.
+    seen: Seen,
+    /// What the terms around those being read had, the outermost first.
+    around: Vec<Seen>,
 }
 
-/// What a call computes, and the texts and numbers it read inside.
-type Called = (Computed, BTreeSet<EvalValue>);
+/// The values some terms had: each that one of them may have compared with
+/// another is there.
+#[derive(Clone, Default)]
+pub(super) struct Seen {
+    /// The texts, numbers and opaque values they hold.
+    pub(super) values: BTreeSet<EvalValue>,
+    /// Whether one of them had a value not known whole.
+    pub(super) unknown: bool,
+}
+
+impl Seen {
+    /// Takes in what other terms had.
+    pub(super) fn join(&mut self, other: Seen) {
+        self.values.extend(other.values);
+        self.unknown |= other.unknown;
+    }
+}
+
+/// What a call computes, the texts and numbers it read inside, and what its
+/// terms had for values.
+type Called = (Computed, BTreeSet<EvalValue>, Seen);
 
 /// One case, which every session that asks a question of it shares.
 #[derive(Clone)]
@@ -147,25 +171,147 @@ impl Case<'_> {
         (self.values.as_ref()).map_or(0, |values| values.borrow().now.given)
     }
 
-    /// The values a binder over every value of `ty` is read at: those the
-    /// case met, and a new one. None where the case makes none.
+    /// The values of `ty` that what is being read met, which a binder over
+    /// every value of it is read at: none where the case makes none.
     pub(super) fn members(&self, ty: TyId) -> Option<Vec<EvalValue>> {
-        Some(self.values.as_ref()?.borrow_mut().members(ty))
+        let reads = self.reads.borrow();
+        let seen = reads.around.iter().chain([&reads.seen]);
+        let seen: BTreeSet<EvalValue> = seen.flat_map(|one| &one.values).cloned().collect();
+        drop(reads);
+        Some(self.values.as_ref()?.borrow_mut().members(ty, &seen))
+    }
+
+    /// Those of `values` that are of `ty`.
+    pub(super) fn of_type(&self, ty: TyId, values: &BTreeSet<EvalValue>) -> Vec<EvalValue> {
+        (self.values.as_ref()).map_or_else(Vec::new, |own| own.borrow_mut().of_type(ty, values))
+    }
+
+    /// Each text or number of `ty` that the size holds, none of another type.
+    pub(super) fn small(&self, ty: TyId) -> Vec<EvalValue> {
+        (self.values.as_ref()).map_or_else(Vec::new, |own| own.borrow_mut().small_ones(ty))
+    }
+
+    /// Whether the small values of its type stand for every value of the
+    /// variable `var`, which none of them settles, or notes that they would.
+    pub(super) fn small_stand(&self, var: Sym) -> bool {
+        self.values.as_ref().is_some_and(|values| {
+            let stand = &mut values.borrow_mut().now.stand;
+            *stand = match *stand {
+                Stand::No | Stand::Would => Stand::Would,
+                Stand::May => Stand::Do(var),
+                Stand::Do(first) => Stand::Do(first),
+            };
+            matches!(stand, Stand::Do(_))
+        })
+    }
+
+    /// Each value `ty` has, where those are few.
+    pub(super) fn every_of(&self, ty: TyId) -> Option<Vec<EvalValue>> {
+        self.values.as_ref()?.borrow_mut().every_of(ty)
+    }
+
+    /// Whether `ty` asks something of its values.
+    pub(super) fn asks(&self, ty: TyId) -> bool {
+        (self.values.as_ref()).is_none_or(|values| values.borrow_mut().asks(ty))
+    }
+
+    /// Two values of `ty`, a type whose values are told apart by comparing
+    /// them, that are none of `had` nor held by a binder being read: none
+    /// where two are not found.
+    pub(super) fn new_two(&self, ty: TyId, had: &BTreeSet<EvalValue>) -> Option<[EvalValue; 2]> {
+        self.values.as_ref()?.borrow_mut().new_two(ty, had)
+    }
+
+    /// What `read` gives while a binder over every value of a type is read at
+    /// `value`, with what its terms had for values. `beside` is a value no
+    /// binder in it is to take for a new one.
+    pub(super) fn holding<R>(
+        &self,
+        value: &EvalValue,
+        beside: Option<&EvalValue>,
+        read: impl FnOnce() -> R,
+    ) -> (R, Seen) {
+        if let Some(values) = &self.values {
+            let held = (value.clone(), beside.cloned());
+            values.borrow_mut().now.held.push(held);
+        }
+        let found = self.watched(read);
+        if let Some(values) = &self.values {
+            values.borrow_mut().now.held.pop();
+        }
+        found
+    }
+
+    /// What `read` gives, with what its terms had for values.
+    fn watched<R>(&self, read: impl FnOnce() -> R) -> (R, Seen) {
+        {
+            let mut reads = self.reads.borrow_mut();
+            let around = std::mem::take(&mut reads.seen);
+            reads.around.push(around);
+        }
+        let found = read();
+        let mut reads = self.reads.borrow_mut();
+        let around = reads.around.pop().unwrap_or_default();
+        (found, std::mem::replace(&mut reads.seen, around))
+    }
+
+    /// Notes what terms that were read had for values.
+    pub(super) fn saw(&self, seen: Seen) {
+        self.reads.borrow_mut().seen.join(seen);
+    }
+
+    /// Notes that a term had `value`, none where it is not known whole.
+    pub(super) fn had(&self, value: Option<&Value>) {
+        let mut reads = self.reads.borrow_mut();
+        let Some(value) = value else {
+            reads.seen.unknown = true;
+            return;
+        };
+        for_each_leaf(value, &mut |one| {
+            let Ok(one) = one.clone().leave() else {
+                reads.seen.unknown = true;
+                return;
+            };
+            reads.seen.values.insert(one);
+        });
+    }
+
+    /// The place of a member a binder over every value of a type is read at,
+    /// which no other has.
+    pub(super) fn place(&self) -> usize {
+        self.values.as_ref().map_or(0, |values| {
+            let now = &mut values.borrow_mut().now;
+            now.places += 1;
+            now.places
+        })
+    }
+
+    /// Whether it gives calls no body gives results that are to meet all that
+    /// is stated of them.
+    pub(super) fn fills(&self) -> bool {
+        (self.values.as_ref()).is_some_and(|values| values.borrow().fills())
+    }
+
+    /// The first values of `ty`, or each it has where `every`: none where it
+    /// then has more than few.
+    fn first_of(&self, ty: TyId, every: bool) -> Option<Vec<EvalValue>> {
+        self.values.as_ref()?.borrow_mut().first_of(ty, every)
     }
 
     /// What `compute` finds of the call `once`, computed once at a case.
     pub(super) fn call(&self, once: Once, compute: impl FnOnce(&Once) -> Computed) -> Computed {
         /// The most calls held at once.
         const HELD: usize = 4096;
-        if let Some((found, inside)) = self.calls.borrow().get(&once) {
+        if let Some((found, inside, seen)) = self.calls.borrow().get(&once) {
             let mut reads = self.reads.borrow_mut();
             reads.inside.extend(inside.iter().cloned());
+            reads.seen.join(seen.clone());
             return found.clone();
         }
         self.step(1);
         let before = std::mem::take(&mut self.reads.borrow_mut().inside);
         let given = self.given();
-        let mut found = compute(&once);
+        let (mut found, seen) = self.watched(|| compute(&once));
         // What is stated of a call the case gives a value is given where the goal reads it.
         if self.given() > given {
             found.known = None;
@@ -173,11 +319,12 @@ impl Case<'_> {
         let mut reads = self.reads.borrow_mut();
         let inside = std::mem::replace(&mut reads.inside, before);
         reads.inside.extend(inside.iter().cloned());
+        reads.seen.join(seen.clone());
         let mut calls = self.calls.borrow_mut();
         if calls.len() >= HELD {
             calls.clear();
         }
-        calls.insert(once, (found.clone(), inside));
+        calls.insert(once, (found.clone(), inside, seen));
         found
     }
 
@@ -283,30 +430,34 @@ impl Case<'_> {
 
 /// Hands `each` every text and number `value` holds, as a value.
 fn for_each_literal(value: &EvalValue, each: &mut dyn FnMut(EvalValue)) {
-    match value {
-        ValueOf::Text(_) | ValueOf::Num(_) => each(value.clone()),
-        ValueOf::Record(fields) => fields
-            .iter()
-            .for_each(|(_, one)| for_each_literal(one, each)),
-        ValueOf::Variant(fields) => fields
-            .iter()
-            .for_each(|(_, one)| for_each_literal(one, each)),
-        ValueOf::List(items) | ValueOf::Tuple(items) => {
-            items.iter().for_each(|one| for_each_literal(one, each));
+    for_each_leaf(value, &mut |one| {
+        if matches!(one, ValueOf::Text(_) | ValueOf::Num(_)) {
+            each(one.clone());
         }
-        ValueOf::Set(items) => items.iter().for_each(|one| for_each_literal(one, each)),
+    });
+}
+
+/// Hands `each` every text, number and opaque value `value` holds.
+fn for_each_leaf<T: Ord>(value: &ValueOf<T>, each: &mut dyn FnMut(&ValueOf<T>)) {
+    match value {
+        ValueOf::Text(_) | ValueOf::Num(_) | ValueOf::Opaque(_) => each(value),
+        ValueOf::Record(fields) => fields.iter().for_each(|(_, one)| for_each_leaf(one, each)),
+        ValueOf::Variant(fields) => fields.iter().for_each(|(_, one)| for_each_leaf(one, each)),
+        ValueOf::List(items) | ValueOf::Tuple(items) => {
+            items.iter().for_each(|one| for_each_leaf(one, each));
+        }
+        ValueOf::Set(items) => items.iter().for_each(|one| for_each_leaf(one, each)),
         ValueOf::Map(pairs) => pairs.iter().for_each(|(key, held)| {
-            for_each_literal(key, each);
-            for_each_literal(held, each);
+            for_each_leaf(key, each);
+            for_each_leaf(held, each);
         }),
-        ValueOf::Provided(provided) => for_each_literal(&provided.value, each),
+        ValueOf::Provided(provided) => for_each_leaf(&provided.value, each),
         ValueOf::Truth(_)
         | ValueOf::None
         | ValueOf::Node(_)
         | ValueOf::Member(_)
         | ValueOf::Type(_)
         | ValueOf::Check(_)
-        | ValueOf::Opaque(_)
         | ValueOf::Answerer(_) => {}
     }
 }
@@ -326,19 +477,25 @@ impl Input {
         let symbols = signed.names().symbols();
         match self {
             Input::Atom(atom) => atom.shown(symbols),
-            Input::Call(of, args) => {
-                let mut said = CitedText::new()
-                    .cite(symbols.path(Sym::from(*of)))
-                    .text("(");
-                for (at, arg) in args.iter().enumerate() {
-                    said = said
-                        .text(if at == 0 { "" } else { ", " })
-                        .then(&arg.said(signed));
-                }
-                said.text(")")
-            }
+            Input::Call(of, args) => call_shown(*of, args, signed),
         }
     }
+}
+
+/// The call of `of` at `args`, as a message names it: `load(1)`.
+pub(super) fn call_shown(of: ReadBy, args: &[EvalValue], signed: &SignedFiles) -> CitedText<Cited> {
+    let path = signed.names().symbols().path(Sym::from(of));
+    let mut said = CitedText::new().cite(path);
+    if args.is_empty() {
+        return said;
+    }
+    said = said.text("(");
+    for (at, arg) in args.iter().enumerate() {
+        said = said
+            .text(if at == 0 { "" } else { ", " })
+            .then(&arg.said(signed));
+    }
+    said.text(")")
 }
 
 /// Why the cases of one size are not every value of what the question reads.
@@ -348,6 +505,9 @@ enum Cut {
     Members,
     /// A text it reads inside may be longer, or a number larger.
     Inside,
+    /// An int it reads inside is of a type that has few, each of which is
+    /// tried at this size.
+    Ends(usize),
     /// A value may nest deeper.
     Depth,
     /// It only compares values, which the cases take as the same or not.
@@ -355,13 +515,30 @@ enum Cut {
     /// It reads what nothing computes, which gives any value the design
     /// allows.
     Called,
+    /// The small values of the type of this variable, of a `∀` or a `∃`,
+    /// stand for every value of it.
+    Stand(Sym),
+}
+
+/// Whether the small values of a type stand for every value of a variable of a
+/// `∀` or a `∃` over it that none of them settles.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+enum Stand {
+    #[default]
+    No,
+    /// They do not, and the case would say more where they did.
+    Would,
+    /// They do where one asks.
+    May,
+    /// They do for this one, and any after it.
+    Do(Sym),
 }
 
 impl Cut {
     /// Whether a larger size has cases this one has not.
     const fn grows(self) -> bool {
         match self {
-            Cut::Members | Cut::Inside | Cut::Depth => true,
+            Cut::Members | Cut::Inside | Cut::Ends(_) | Cut::Depth | Cut::Stand(_) => true,
             Cut::Compared | Cut::Called => false,
         }
     }
@@ -376,6 +553,64 @@ pub enum Asked<'q, 'm> {
     Inputs(&'q Trial<'m>, Trusted),
     /// Whether a rule no step is held to holds, by what it is given.
     Rule(Contract<'m>, Trusted),
+    /// Whether what the rule states of calls no body gives, and all else that
+    /// is stated of those, holds of what the case gives them, at the first
+    /// values of its variables.
+    Table(RuleId),
+    /// Whether all else that is stated of them does.
+    TableBesides(RuleId),
+    /// Whether all that is stated of these calls no body gives does, each with
+    /// what it gave, but for this rule.
+    Calls(&'q [Gave], Option<RuleId>),
+}
+
+/// A call no body gives at these arguments, and what it gave.
+pub(super) type Gave = (ReadBy, Vec<EvalValue>, EvalValue);
+
+/// Whether functions the design allows give what some calls gave.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Allowed {
+    /// They may, as far as is tried.
+    Can,
+    /// None do.
+    Cannot,
+    /// It is not told.
+    Unread,
+}
+
+/// Whether functions the design allows give the calls `gave` what they gave,
+/// where what is stated of them says more of one call by another: each result
+/// alone meets what is stated of it alone.
+pub(super) fn allowed(within: &Interpreted, gave: &[Gave], but: Option<RuleId>) -> Allowed {
+    /// The most steps this takes.
+    const STEPS: u64 = 1 << 18;
+    /// The largest size it is asked at, where a type has more values.
+    const LARGEST: usize = 3;
+    let laws = within.laws();
+    let of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
+    let Some(linked) = laws.linked(&of, but) else {
+        return Allowed::Unread;
+    };
+    if linked.iter().all(|one| one.is_of_one_call()) {
+        return Allowed::Can;
+    }
+    let left = Rc::new(Cell::new(STEPS));
+    let mut found = Allowed::Unread;
+    for size in 1..=LARGEST {
+        let mut cases = Cases::of(within, Asked::Calls(gave, but), size, &left);
+        let said = std::iter::from_fn(|| cases.next_said()).find(|said| *said != Said::Refused);
+        match said {
+            _ if cases.unmade().is_some() => return found,
+            None if cases.spent() || !cases.gives_each_result() => return found,
+            None => return Allowed::Cannot,
+            Some(Said::Held) => found = Allowed::Can,
+            Some(_) => return found,
+        }
+        if cases.complete() {
+            break;
+        }
+    }
+    found
 }
 
 /// What evaluation says of a question at one case.
@@ -431,7 +666,11 @@ impl<'q, 'm> Cases<'q, 'm> {
         let reads = Rc::new(RefCell::new(Reads::default()));
         let typed = (Eval::at_case(within, typed), type_reads);
         let at = model.every::<kind::Fn>().find_map(|one| one.at());
-        let values = Values::of(model, typed, at, size, Rc::clone(left));
+        let mut values = Values::of(model, typed, at, size, Rc::clone(left));
+        values.fills_all = matches!(
+            asked,
+            Asked::Table(_) | Asked::TableBesides(_) | Asked::Calls(..)
+        );
         let values = Rc::new(RefCell::new(values));
         let case = Case {
             reads,
@@ -458,7 +697,30 @@ impl<'q, 'm> Cases<'q, 'm> {
             return None;
         }
         self.case.step(EACH);
-        Some(self.said())
+        let why = self.why.borrow().clone();
+        let said = self.said();
+        if (said, self.values.borrow().now.stand) != (Said::Unread, Stand::Would) {
+            return Some(said);
+        }
+        // It holds up to this size where small values stand for each. One that
+        // breaks so may hold by a larger one.
+        self.case.calls.borrow_mut().clear();
+        let seen = std::mem::take(&mut self.case.reads.borrow_mut().seen);
+        {
+            let now = &mut self.values.borrow_mut().now;
+            (now.stand, now.fills) = (Stand::May, false);
+        }
+        let again = self.said();
+        self.case.saw(seen);
+        let mut values = self.values.borrow_mut();
+        if let Stand::Do(var) = values.now.stand {
+            values.cut.insert(Cut::Stand(var));
+        }
+        if again != Said::Held {
+            return Some(said);
+        }
+        *self.why.borrow_mut() = why;
+        Some(again)
     }
 
     /// What evaluation says of the question at the case.
@@ -466,7 +728,9 @@ impl<'q, 'm> Cases<'q, 'm> {
         let mut w = Evaluator::new(DesignStated);
         let trusted = match self.asked {
             Asked::Inputs(_, trusted) | Asked::Rule(_, trusted) => trusted,
-            Asked::Meets(_) => Trusted::All,
+            Asked::Meets(_) | Asked::Table(_) | Asked::TableBesides(_) | Asked::Calls(..) => {
+                Trusted::All
+            }
         };
         let mut s: Interpreting<'m, Evaluator<'m, DesignStated>> =
             Interpreting::over(self.within, trusted).at_case(Some(self.case.clone()));
@@ -478,7 +742,24 @@ impl<'q, 'm> Cases<'q, 'm> {
                 Some(plan) => s.rule_truth_skolem(&plan, &mut w),
                 None => s.rule_truth(rule, &mut w),
             },
+            Asked::Table(rule) | Asked::TableBesides(rule) => {
+                let laws = self.within.laws();
+                let but = matches!(self.asked, Asked::TableBesides(_)).then_some(rule);
+                let linked = laws.linked(laws.stated_of(rule), but);
+                return linked.map_or(Said::Unread, |linked| self.filled(&linked, false));
+            }
+            Asked::Calls(gave, but) => {
+                let mut values = self.values.borrow_mut();
+                for (of, args, value) in gave {
+                    values.give(Input::Call(*of, args.as_slice().into()), value);
+                }
+                drop(values);
+                let of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
+                let linked = self.within.laws().linked(&of, but);
+                return linked.map_or(Said::Unread, |linked| self.filled(&linked, false));
+            }
         };
+        let was_read = !matches!(w.given_holds(), GivenHolds::Unread(_));
         s.give_laws(&mut w);
         if self.refused() {
             return Said::Refused;
@@ -486,8 +767,17 @@ impl<'q, 'm> Cases<'q, 'm> {
         let why = match (w.given_holds(), holds) {
             (GivenHolds::Refused, _) => return Said::Refused,
             (_, Ok(true)) => return Said::Held,
-            (GivenHolds::Holds, Ok(false)) if !self.case.leaves_calls_open() => return Said::Broke,
-            (GivenHolds::Holds, Ok(false)) => None,
+            (given, Ok(false)) if was_read && self.case.leaves_calls_open() => {
+                match self.completed(trusted) {
+                    Said::Held => return Said::Broke,
+                    Said::Refused | Said::Broke => return Said::Refused,
+                    Said::Unread => match given {
+                        GivenHolds::Unread(why) => why.clone(),
+                        GivenHolds::Holds | GivenHolds::Refused => None,
+                    },
+                }
+            }
+            (GivenHolds::Holds, Ok(false)) => return Said::Broke,
             (GivenHolds::Unread(why), Ok(false)) => why.clone(),
             (_, Err(why)) => why,
         };
@@ -495,6 +785,86 @@ impl<'q, 'm> Cases<'q, 'm> {
             self.why.borrow_mut().get_or_insert(why);
         }
         Said::Unread
+    }
+
+    /// Whether the calls the case gave results, and each other call of what no
+    /// body gives, have results that meet all that is stated of them, so what
+    /// breaks there breaks for some functions the design allows: unread where
+    /// they are of more values than few.
+    fn completed(&self, trusted: Trusted) -> Said {
+        let but = match trusted {
+            Trusted::Besides(rule) => Some(rule),
+            Trusted::Std | Trusted::Shown | Trusted::All | Trusted::Promises => None,
+        };
+        let of: Vec<Sym> = (self.case.calls_given().into_iter())
+            .map(|(of, _)| Sym::from(of))
+            .collect();
+        let Some(linked) = self.within.laws().linked(&of, but) else {
+            return Said::Unread;
+        };
+        self.values.borrow_mut().now.fills = true;
+        self.filled(&linked, true)
+    }
+
+    /// Whether all that `linked` states holds of what the case gives the calls
+    /// it reads, at each of the first values of its variables, or at each they
+    /// have where `every`. The first it does not hold at ends the case, so the
+    /// next gives the last call read there another result.
+    fn filled(&self, linked: &[Linked<'_>], every: bool) -> Said {
+        /// The most ways to give the variables of one of them values.
+        const MOST: usize = 256;
+        let mut w = Evaluator::new(DesignStated);
+        let mut s: Interpreting<'m, Evaluator<'m, DesignStated>> =
+            Interpreting::over(self.within, Trusted::All).at_case(Some(self.case.clone()));
+        // The first values are few, so what the calls already given are at is
+        // among them.
+        let calls = if every {
+            Vec::new()
+        } else {
+            self.case.calls_given()
+        };
+        let at_calls: Vec<(TyId, EvalValue)> = (calls.into_iter())
+            .filter_map(|(of, args)| Some((s.types_of(Linked::Promise(of.callable()?))?, args)))
+            .flat_map(|(types, args)| types.into_iter().zip(args))
+            .collect();
+        let of_each = |one: &Linked<'_>| -> Option<Vec<Vec<EvalValue>>> {
+            let types = s.types_of(*one)?;
+            let each = types.into_iter().map(|ty| {
+                let mut each = self.case.first_of(ty, every)?;
+                self.values.borrow_mut().add_of(ty, &at_calls, &mut each);
+                Some(each)
+            });
+            let each = each.collect::<Option<Vec<_>>>()?;
+            let many = each
+                .iter()
+                .map(Vec::len)
+                .try_fold(1usize, usize::checked_mul);
+            many.is_some_and(|many| many <= MOST).then_some(each)
+        };
+        let Some(at) = linked.iter().map(of_each).collect::<Option<Vec<_>>>() else {
+            return Said::Unread;
+        };
+        for (one, each) in linked.iter().zip(at) {
+            for nth in 0..each.iter().map(Vec::len).product() {
+                let mut left = nth;
+                let values = each.iter().map(|of| {
+                    let value = of[left % of.len()].clone();
+                    left /= of.len();
+                    value
+                });
+                let holds = s.said_at(*one, &values.collect::<Vec<_>>(), &mut w);
+                let holds = s.said_truth(holds, &mut w);
+                if self.refused() || matches!(w.given_holds(), GivenHolds::Refused) {
+                    return Said::Refused;
+                }
+                match (holds, w.given_holds()) {
+                    (Ok(true), GivenHolds::Holds) => {}
+                    (Ok(false), _) => return Said::Refused,
+                    _ => return Said::Unread,
+                }
+            }
+        }
+        Said::Held
     }
 
     /// Moves to the next case: false after the last of this size.
@@ -509,16 +879,55 @@ impl<'q, 'm> Cases<'q, 'm> {
         self.values.borrow().now.refused
     }
 
-    /// Whether these are every value of what the question reads.
+    /// Whether these are every value of what the question reads: for a table,
+    /// every value of the variables of what is stated.
     #[must_use]
     pub fn complete(&self) -> bool {
-        self.values.borrow().cut.is_empty()
+        let values = self.values.borrow();
+        match self.asked {
+            Asked::Table(_) | Asked::TableBesides(_) | Asked::Calls(..) => {
+                !values.leaves_some && values.stood().is_none()
+            }
+            Asked::Meets(_) | Asked::Inputs(..) | Asked::Rule(..) => values.cut.is_empty(),
+        }
+    }
+
+    /// Whether each call no body gives was given each result its type has.
+    #[must_use]
+    pub fn gives_each_result(&self) -> bool {
+        !self.values.borrow().lists_some
+    }
+
+    /// The variable of a `∀` or a `∃` over every value of a type for which the
+    /// small values of the type stand, none where they stand for none.
+    #[must_use]
+    pub fn stands_for(&self) -> Option<CitedText<Cited>> {
+        let var = self.values.borrow().stood()?;
+        let symbols = self.within.model().signed().names().symbols();
+        Some(CitedText::new().cite(symbols.path(var)))
     }
 
     /// Whether a larger size has cases this one has not.
     #[must_use]
     pub fn grows(&self) -> bool {
         self.values.borrow().cut.iter().any(|cut| cut.grows())
+    }
+
+    /// The size at which these are every value of what the question reads,
+    /// where the types of the ints it reads say all that is left.
+    #[must_use]
+    pub fn every_at(&self) -> Option<usize> {
+        let values = self.values.borrow();
+        let each = values.cut.iter().map(|cut| match cut {
+            Cut::Ends(size) => Some(*size),
+            Cut::Members
+            | Cut::Inside
+            | Cut::Depth
+            | Cut::Compared
+            | Cut::Called
+            | Cut::Stand(_) => None,
+        });
+        each.collect::<Option<Vec<_>>>()?.into_iter().max()
     }
 
     /// Whether evaluation took each step it may.

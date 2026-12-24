@@ -238,6 +238,8 @@ pub(crate) struct Reader<'a, K> {
     from: &'a Sources<'a, K>,
     /// The members of each class of sets.
     extents: HashMap<usize, BTreeSet<Value>>,
+    /// The value of each term read, over those members.
+    values: RefCell<HashMap<TermId, Result<Value, Unanswered>>>,
     /// The terms of each class, in the order equality made their nodes.
     classes: HashMap<usize, Vec<TermId>>,
     /// What the evaluation of the question reads, once the tables settle.
@@ -328,7 +330,11 @@ impl<K: Clone + Eq + Hash> Reader<'_, K> {
         if let Some(constant) = store.constant(t) {
             return Ok(constant.value());
         }
+        if let Some(value) = self.values.borrow().get(&t) {
+            return value.clone();
+        }
         if let Some(read) = self.from.tree.theories.read(self, t) {
+            self.values.borrow_mut().insert(t, read.clone());
             return read;
         }
         // The search alone holds a bool term no theory values, and a theory
@@ -371,6 +377,7 @@ impl<K: Clone + Eq + Hash> Reader<'_, K> {
                     }
                 }
                 self.extents.extend(read);
+                self.values.get_mut().clear();
             }
             if self.extents == had {
                 break;
@@ -787,6 +794,7 @@ impl Valuation {
         let mut reader = Reader {
             from,
             extents: HashMap::new(),
+            values: RefCell::default(),
             classes: HashMap::new(),
             reads: Reads::none(),
         };

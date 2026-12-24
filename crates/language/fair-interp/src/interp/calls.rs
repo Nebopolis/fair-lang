@@ -567,8 +567,15 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         };
         let (value, made) = self.called(t, target, of, lowered, w)?;
         self.met_as(seen, &made, w);
-        if !self.in_law() {
+        // What a table gives is to meet the rules under each call in a law too.
+        if !self.in_law() || self.case.as_ref().is_some_and(super::case::Case::fills) {
             self.call_under(of, t, lowered, &value, w);
+        } else if self.case.is_none()
+            && self.std_only().is_some()
+            && !super::laws::gives_value(self.model.bodies(), of)
+            && self.model.promised(ReadBy::from(of)).next().is_some()
+        {
+            self.ask_law(Defined::Promised(of));
         }
         Ok(value)
     }
@@ -639,7 +646,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             let of_given = if kept.is_contract() {
                 GivenOf::Contract(callee, t.at())
             } else {
-                GivenOf::Assumed(rule, t.at())
+                GivenOf::Assumed(rule, callee, t.at())
             };
             let holds = self.call_rule(rule, (Generic::from(of), t), args, value, Some(callee), w);
             let given = Given::new(of_given, None, self.model);
@@ -705,7 +712,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let values = self.call_values(&lowered, w)?;
         let callee = ReadBy::Op(op);
         let value = self.contract_applied(t, callee, &lowered, &values, w)?;
-        if !self.inside() && !self.gives_contract(callee) && self.std_only().is_some() {
+        if !self.in_law() && !self.gives_contract(callee) && self.std_only().is_some() {
             let model = self.model;
             for (rule, _) in model.promised(callee) {
                 let holds = self.call_rule_op((op, rule), t, &lowered, &value, Some(callee), w);

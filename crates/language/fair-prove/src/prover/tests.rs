@@ -1290,8 +1290,8 @@ fn stated_law_search_limit_reports_undecided_and_respects_single_goal_budget() {
 }
 
 #[test]
-fn stated_law_unwitnessed_preserves_unwitnessed_blocker_on_contract_mismatch() {
-    use crate::verdict::{Concluded, Evidence, Verdict};
+fn a_stated_law_whose_one_witness_breaks_a_contract_fits_up_to_a_size_alone() {
+    use crate::verdict::{Concluded, Evidence, Fits, Verdict};
     use crate::{BlockerKind, EvidenceKind, Ruling};
 
     // Law not implied by `r_step` (since `x` may be negative), satisfied for all `x`
@@ -1316,7 +1316,7 @@ fn stated_law_unwitnessed_preserves_unwitnessed_blocker_on_contract_mismatch() {
         decided.ruling()
     );
     let Verdict::Concluded(Concluded::Holds(Evidence::Stated {
-        undecided: Some(blocker),
+        fits: Fits::Undecided(blocker),
         ..
     })) = &decided.verdict
     else {
@@ -1327,9 +1327,14 @@ fn stated_law_unwitnessed_preserves_unwitnessed_blocker_on_contract_mismatch() {
     };
     assert_eq!(
         blocker.kind(),
-        BlockerKind::Unwitnessed,
-        "contract mismatch on witness must report Unwitnessed, not {:?}",
+        BlockerKind::UpTo,
+        "other results meet both up to a size, not {:?}",
         blocker.kind()
+    );
+    let why = fair_base::Plainly(&blocker.reason()).to_string();
+    assert!(
+        why.contains("up to size 8") && why.contains("are not shown to meet what else"),
+        "{why}"
     );
 }
 

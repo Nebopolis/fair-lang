@@ -120,6 +120,7 @@ impl<'m> From<Unmeant<'m>> for NoTerm<'m> {
             UnmeantKind::Erred(error) => NoTerm::Failed(error),
             UnmeantKind::CheckerFault(words) => Fault::Unmeant(words).into(),
             UnmeantKind::Unlowered(words) => Blocker::Unmeant(words).into(),
+            UnmeantKind::LeftOut(words) => Blocker::LeftOut(words).into(),
         }
     }
 }

@@ -110,7 +110,7 @@ impl<'m> Decided<'m> {
             Verdict::Concluded(Concluded::Holds(Evidence::Stated {
                 open,
                 said_by,
-                undecided,
+                fits,
             })) => {
                 let mut said = match &self.goal.0 {
                     GoalForms::Holds(asked) => CitedText::new().cite(asked.rule.path()),
@@ -123,11 +123,14 @@ impl<'m> Decided<'m> {
                     (" give", "them")
                 };
                 said = said.text(gives).text(", which no body of the design shows");
-                said = match undecided {
-                    None => said.text(&format!(
+                said = match fits {
+                    Fits::Shown => said.text(&format!(
                         ", and the check found no contradiction with what else the design states of {them}"
                     )),
-                    Some(why) => (said.text(&format!(
+                    Fits::UpTo(size) => said.text(&format!(
+                        ". Results that meet it and what else the design states of {them} are found at every value up to size {size}, as far as `via upto` asks, and are not shown past it"
+                    )),
+                    Fits::Undecided(why) => (said.text(&format!(
                         "; the check did not decide whether it can hold with what else the design states of {them}: "
                     )))
                     .then(&why.reason()),
@@ -191,12 +194,7 @@ impl<'m> Decided<'m> {
                 (!evidence.kind().shows()).then(|| self.words())
             }
             Verdict::Concluded(Concluded::Breaks(witness)) => Some(witness.words(&self.goal)),
-            Verdict::Undecided(why) => Some(why.reason()),
-            Verdict::Faulted(fault) => Some(
-                CitedText::new()
-                    .text("the checker failed to ask it: ")
-                    .then(fault),
-            ),
+            verdict => verdict.unsaid(),
         }
     }
 }
@@ -334,11 +332,10 @@ impl<'m> Evidence<'m> {
             Evidence::Unwritten => EvidenceKind::Unwritten,
             Evidence::Kept => EvidenceKind::Kept,
             Evidence::Stated {
-                undecided: None, ..
-            } => EvidenceKind::Stated,
-            Evidence::Stated {
-                undecided: Some(_), ..
+                fits: Fits::Undecided(_),
+                ..
             } => EvidenceKind::StatedUndecided,
+            Evidence::Stated { .. } => EvidenceKind::Stated,
             Evidence::UpTo(_) => EvidenceKind::UpTo,
         }
     }
@@ -612,8 +609,18 @@ impl Witness<'_> {
                     }
                     each = (each.cite(param.clone())).text(" = ").then(&shown.said());
                 }
-                (each.text(", where it gives ").then(&inputs.result.said()))
-                    .then(&read_shown(" and ", calls))
+                if inputs.given.is_empty() {
+                    each = each.text("its one call");
+                }
+                let said = (each.text(", where it gives ").then(&inputs.result.said()))
+                    .then(&read_shown(" and ", calls));
+                if calls.is_empty() {
+                    said
+                } else {
+                    said.text(
+                        ". Nothing stated rules that out: where it cannot be so, state it in a contract or in a rule `by assumption`",
+                    )
+                }
             }
             Witness::Bound(names) => {
                 let mut each = CitedText::new();
@@ -670,6 +677,10 @@ fn readable(text: &str) -> String {
 /// Where a law cannot hold, where it was asked at values of its variables
 /// alone, and what it cannot hold with: ` where n = 10 with what f states`.
 fn against(stated: &[Declared<'_, Any>], at: &ModelReads<'_>) -> CitedText<Cited> {
+    if stated.is_empty() {
+        let said = ": what it says of one call rules out what it says of another";
+        return CitedText::new().text(said).then(&read_shown(" where ", at));
+    }
     let each = read_shown(" where ", at).text(" with what ");
     let each = cited_list(each, stated.iter().map(Declared::path));
     each.text(if stated.len() == 1 {
@@ -742,12 +753,25 @@ pub(crate) enum Evidence<'m> {
         open: Vec<Declared<'m, Any>>,
         /// The other laws stated of them that imply it.
         said_by: Vec<Declared<'m, kind::Rule>>,
-        /// Why the search did not decide whether it can hold, where it did not.
-        undecided: Option<Blocker<'m>>,
+        /// Whether it can hold with what else the design states of them.
+        fits: Fits<'m>,
     },
     /// It is true at each value of what it reads up to this size, which
     /// `via upto` states it is checked to.
     UpTo(usize),
+}
+
+/// Whether a law the design states of ops with no body can hold with what
+/// else the design states of them.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) enum Fits<'m> {
+    /// No search found a contradiction, and results that meet it are shown.
+    Shown,
+    /// Results that meet it are found at each value up to this size, which
+    /// `via upto` states it is checked to.
+    UpTo(usize),
+    /// It is not decided, for this reason.
+    Undecided(Blocker<'m>),
 }
 
 /// What shows that a goal breaks. Its tag is how the ledger says so.
@@ -1058,11 +1082,23 @@ impl Verdict<'_> {
         matches!(
             self,
             Verdict::Undecided(_)
+                | Verdict::Faulted(_)
                 | Verdict::Concluded(Concluded::Holds(Evidence::Stated {
-                    undecided: Some(_),
+                    fits: Fits::Undecided(_),
                     ..
                 }))
         )
+    }
+
+    /// Why it concludes nothing, none where it does.
+    pub(crate) fn unsaid(&self) -> Option<CitedText<Cited>> {
+        match self {
+            Verdict::Concluded(_) => None,
+            Verdict::Undecided(why) => Some(why.reason()),
+            Verdict::Faulted(fault) => {
+                Some((CitedText::new().text("the checker failed to ask it: ")).then(fault))
+            }
+        }
     }
 
     /// Whether the goal is a law the design states, not shown to follow from
@@ -1078,10 +1114,14 @@ impl Verdict<'_> {
 impl<'m> Evidence<'m> {
     /// That the solver proved the goal from `used` of what it was given.
     pub(crate) fn proved(used: &[Source<'m>]) -> Evidence<'m> {
+        let said = used.iter().filter_map(Source::stated_law);
+        let (taken, stated): (Vec<_>, Vec<_>) = said.partition(Declared::is_assumed);
+        let mut assumed: Vec<_> = used.iter().filter_map(Source::assumed_rule).collect();
+        assumed.extend(taken);
         Evidence::Proved {
             laws: used.iter().filter_map(Source::law_of).collect(),
-            assumed: used.iter().filter_map(Source::assumed_rule).collect(),
-            stated: used.iter().filter_map(Source::stated_law).collect(),
+            assumed,
+            stated,
         }
     }
 }

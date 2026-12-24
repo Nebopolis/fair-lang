@@ -19,6 +19,7 @@ use fair_types::kind::TyId;
 use fair_value::{CheckerFault, EvalValue, Evaluated, NoValue, Partial};
 
 use crate::interp::case::Case;
+use crate::interp::ends::Ends;
 use crate::interp::interpreted::Interpreted;
 use crate::interp::session::Interpreting;
 
@@ -183,6 +184,11 @@ impl<'m> Eval<'m> {
     /// Whether `ty` says something of its values whole.
     pub(crate) fn asks_whole(&self, ty: TyId) -> bool {
         self.session.asks_whole(ty)
+    }
+
+    /// The ends `ty` states of its values whole.
+    pub(crate) fn ends(&mut self, ty: TyId) -> Ends {
+        self.session.ends(ty, &mut self.domain)
     }
 
     /// Whether `value`, read at `at`, each part of which is a value of its

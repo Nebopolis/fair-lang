@@ -17,7 +17,7 @@ use super::{
     Asking, Concluding, KeepsCalls, ModelRead, Native, NoTerm, SolverKey, SolverModel, Solving,
     Truth,
 };
-use crate::verdict::{Blocker, Concluded, Evidence, SolverTrace, Witness};
+use crate::verdict::{Blocker, Concluded, Evidence, Loosely, SolverTrace, Witness};
 
 /// The most times a goal's question is asked again, past a model of other
 /// inputs or after stating what a model's read lacked, before it is left
@@ -975,6 +975,16 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         ) -> Result<Witness<'m>, NoTerm<'m>>,
     ) -> Concluding<'m> {
         let asked = asked?;
+        let mut confirm = |read: &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Over>,
+                           model: ModelRead<'_, 'm, 'e, 's>| {
+            let witness = confirm(read, model)?;
+            // A law is given at the terms the goal has, and may rule the model
+            // out at a value none of them is.
+            if refuting == Refuting::Rule && read.calls_ruled_out() {
+                return Err(Blocker::Unconfirmed(Loosely::Results).into());
+            }
+            Ok(witness)
+        };
         let closed_asked = self.domain.engine.closed(asked)?;
         let mut state = RefuteState {
             question: None,

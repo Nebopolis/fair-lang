@@ -272,6 +272,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         } else {
             self.form_mode(t, false, w)
         }?;
+        if let Some(case) = &self.case
+            && !matches!(meant.held, super::session::Repr::Truth(_))
+        {
+            case.had(meant.whole());
+        }
         self.read_at(meant, t.ty())
     }
 
@@ -537,19 +542,25 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 of,
                 spreads,
                 fields,
-            } => match of {
-                Constructed::Record(record) if partial => {
-                    self.partial_record(t, record, &spreads, &fields, w)
+            } => {
+                // One is compared with others by each of its fields.
+                if let Some(case) = &self.case {
+                    fields.iter().for_each(|(field, _)| case.read_field(*field));
                 }
-                Constructed::Record(_) => {
-                    let fields = self.inits(t, &spreads, &fields, w)?;
-                    self.record_made(t.ty(), fields, w)
+                match of {
+                    Constructed::Record(record) if partial => {
+                        self.partial_record(t, record, &spreads, &fields, w)
+                    }
+                    Constructed::Record(_) => {
+                        let fields = self.inits(t, &spreads, &fields, w)?;
+                        self.record_made(t.ty(), fields, w)
+                    }
+                    Constructed::Variant(variant) => {
+                        let fields = self.inits(t, &spreads, &fields, w)?;
+                        self.variant_made(variant, t.ty(), fields, w)
+                    }
                 }
-                Constructed::Variant(variant) => {
-                    let fields = self.inits(t, &spreads, &fields, w)?;
-                    self.variant_made(variant, t.ty(), fields, w)
-                }
-            },
+            }
             Operation::Member { elem, of, at } => self.in_test(t, elem, &of, &at, w),
         }
     }

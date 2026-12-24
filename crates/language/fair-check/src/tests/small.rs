@@ -110,8 +110,8 @@ fn a_contract_at_every_key_is_given_at_the_calls_that_name_its_tables() {
             .collect::<Vec<_>>()
     };
     assert_eq!(rule("merged(b, b, o) = o"), Vec::<String>::new());
-    // What it gives at a key no value read is not known, so no value read breaks it for sure.
-    assert_eq!(rule("merged(b, o, b) = b"), ["steps.undecided"]);
+    // It gives `o` there, and what it gives at the keys read is known.
+    assert_eq!(rule("merged(b, o, b) = b"), ["steps.breaks"]);
 }
 
 /// The codes of the findings of `text` that say a rule holds, breaks or is open.
@@ -123,19 +123,20 @@ fn steps(text: &str) -> Vec<String> {
 #[test]
 fn a_law_is_no_reason_for_itself() {
     let flag = "pub fn flag(n: bool) → bool\nrule r must then ∀ n ∈ bool · flag(n)\n  via upto { size = 1 }\n";
-    assert_eq!(steps(flag), ["steps.stated_undecided"]);
+    // It fits, and nothing shows it.
+    assert_eq!(steps(flag), ["steps.stated"]);
 }
 
 #[test]
-fn a_rule_over_an_endless_type_inside_another_is_settled_by_an_example_alone() {
-    // The length is no value the rule was read at, and breaks it or shows it.
+fn a_rule_over_an_endless_type_inside_another_is_read_at_what_its_terms_make() {
+    // The length is no value the rule writes, and breaks it or shows it.
     let three = "fn three(b: bool) → int = length([b, b, b])\n";
     let every =
         format!("{three}  rule r must then ∀ n ∈ int · n ≠ result\n    via upto {{ size = 1 }}\n");
-    assert_eq!(steps(&every), ["steps.undecided"]);
+    assert_eq!(steps(&every), ["steps.breaks"]);
     let some =
         format!("{three}  rule r must then ∃ n ∈ int · n = result\n    via upto {{ size = 1 }}\n");
-    assert_eq!(steps(&some), ["steps.undecided"]);
+    assert_eq!(steps(&some), Vec::<String>::new());
 }
 
 #[test]
