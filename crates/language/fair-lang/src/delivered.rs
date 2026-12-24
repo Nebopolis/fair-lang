@@ -130,6 +130,7 @@ impl<'d> Declares<'d> {
             node,
             on,
             folders,
+            home: self.keyed.files().home(),
             parts: &parts,
         };
         // Malformed fields are already reported by the type checks, and a

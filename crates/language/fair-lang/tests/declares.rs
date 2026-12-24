@@ -5,13 +5,15 @@
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![allow(clippy::expect_used, reason = "test helpers fail loudly")]
 
+use std::collections::BTreeMap;
+
 use fair_base::{
-    DeclaredCode, DesignFile, DesignPath, FolderPath, Located, StatedAt, StatedFinding,
-    StatedSubject, TextFile,
+    DeclaredCode, DesignFile, DesignHome, DesignPath, FolderPath, Located, RepoDir, StatedAt,
+    StatedFinding, StatedSubject, TextFile,
 };
 use fair_edit::DesignTexts as _;
 use fair_form::Format as _;
-use fair_lang::{CheckName, Declarations, Design, DesignText, Std, fixture};
+use fair_lang::{CheckName, CodeFolder, Declarations, Design, DesignText, Std, fixture};
 
 fn design_text(text: &str) -> DesignText {
     DesignText::read_bytes(text.as_bytes()).expect("design text")
@@ -398,6 +400,115 @@ fn a_crate_path_climbing_above_the_repository_says_where_it_leads() {
         [
             "error[deliver.path]: the path \"/elsewhere\" of this crate is read from design/ and starts at /, outside the repository"
         ]
+    );
+}
+
+/// The design of `files` whose folder sits at `home`, with its report
+/// lines, but for the ids table's, and the folder each crate ships, in path
+/// order.
+fn lying_at(home: &str, files: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
+    let std = std_with(Vec::new());
+    let top = load(&std, files);
+    let home = DesignHome::at(RepoDir::named(home).expect("a directory"));
+    let lying = top.files().clone().lying_at(home);
+    let design = Design::load(&std, lying);
+    let checked = design.check(None, Vec::new());
+    let lines = (checked.findings().iter())
+        .filter(|found| found.key().code.to_string() != "names.no_row")
+        .map(ToString::to_string)
+        .collect();
+    let mut ships: Vec<String> = (design.deliverables().shipping::<CodeFolder>())
+        .map(|one| one.ships().path_text().to_owned())
+        .collect();
+    ships.sort();
+    (lines, ships)
+}
+
+#[test]
+fn a_deliverables_path_is_read_from_the_design_folder_wherever_it_sits() {
+    for (home, up) in [
+        ("design", ".."),
+        ("models/design", "../.."),
+        ("a/b/design", "../../.."),
+    ] {
+        let text = format!("# fair\nvia deliver.crate {{ path = \"{up}/crates/x\" }}\n");
+        let (lines, ships) = lying_at(home, &[("a/x.fair", &text)]);
+        assert_eq!(lines, Vec::<String>::new(), "{home}");
+        assert_eq!(ships, ["crates/x"], "{home}");
+    }
+}
+
+#[test]
+fn a_finding_of_a_design_below_the_top_names_its_file_from_the_top() {
+    for (home, up, named) in [
+        ("design", "../..", ""),
+        ("models/design", "../../..", "models/design/"),
+        ("a/b/design", "../../../..", "a/b/design/"),
+    ] {
+        let text = format!("# fair\nvia deliver.crate {{ path = \"{up}/elsewhere\" }}\n");
+        let (lines, ships) = lying_at(home, &[("a/x.fair", &text)]);
+        assert_eq!(
+            lines,
+            [format!(
+                "error[deliver.path] {named}a/x.fair:2: the path \"{up}/elsewhere\" of this crate is read from {home}/ and climbs above the repository's top to ../elsewhere, outside the repository"
+            )]
+        );
+        assert_eq!(ships, Vec::<String>::new());
+    }
+}
+
+#[test]
+fn a_findings_design_file_has_its_path_from_the_top() {
+    let std = std_with(Vec::new());
+    let text = "# fair\nvia deliver.crate { path = \"/elsewhere\" }\n";
+    let files = load(&std, &[("a/x.fair", text)]).files().clone();
+    for (home, path) in [
+        ("design", "design/a/x.fair"),
+        ("models/design", "models/design/a/x.fair"),
+    ] {
+        let home = DesignHome::at(RepoDir::named(home).expect("a directory"));
+        let design = Design::load(&std, files.clone().lying_at(home));
+        let checked = design.check(None, Vec::new());
+        let found = (checked.findings().iter())
+            .find(|found| found.key().code.to_string() == "deliver.path")
+            .expect("the path is left out");
+        let held = found.repository_path().expect("a design file");
+        assert_eq!(held.as_str(), path);
+    }
+}
+
+#[test]
+fn a_deliverable_in_its_designs_own_folder_below_the_top_is_left_out() {
+    let files = [("a/x.fair", "# fair\nvia deliver.crate { path = \"src\" }\n")];
+    let (lines, ships) = lying_at("models/design", &files);
+    assert_eq!(
+        lines,
+        [
+            "error[deliver.path] models/design/a/x.fair:2: the path \"src\" of this crate lies in models/design/, the design's own folder: a deliverable's path lies outside it"
+        ]
+    );
+    assert_eq!(ships, Vec::<String>::new());
+}
+
+#[test]
+fn an_edit_of_a_design_below_the_top_keeps_its_folder() {
+    let std = std_with(Vec::new());
+    let text = "# fair\nvia deliver.crate { path = \"../../crates/x\" }\n";
+    let home = DesignHome::at(RepoDir::named("models/design").expect("a directory"));
+    let files = load(&std, &[("a/x.fair", text)]).files().clone();
+    let design = Design::load(&std, files.lying_at(home.clone()));
+    let y = RepoDir::named("crates/y").expect("a folder");
+    let line = (std.kinds().declared(&fixture::CRATE))
+        .expect("the crate kind")
+        .line(&home, &y, &[]);
+    let path = "b/y.fair".parse::<DesignPath>().expect("a design path");
+    let edit = design
+        .add_lines(&BTreeMap::from([(path, vec![line])]))
+        .expect("the line is added");
+    assert_eq!(edit.after().files().home(), &home);
+    assert!(
+        (edit.after().deliverables().shipping::<CodeFolder>()).any(|one| *one.ships() == y),
+        "the line made reads back as its folder"
     );
 }
 

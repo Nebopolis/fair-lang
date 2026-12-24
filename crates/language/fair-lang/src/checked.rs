@@ -6,8 +6,8 @@ use std::fmt::{self, Write as _};
 use std::num::NonZeroU32;
 
 use fair_base::{
-    Cited, CitedText, Codes, DeclaredCode, DesignFile, Located, NodeKey, NodePath, RowKey,
-    SavedText, Severity, StatedAt, StatedFinding, Word,
+    Cited, CitedText, Codes, DeclaredCode, DesignFile, DesignHome, FolderPath, Located, NodeKey,
+    NodePath, RepoDir, RepoPath, RowKey, SavedText, Severity, StatedAt, StatedFinding, Word,
 };
 use fair_check::{Became, RowOutcome, ShownFinding, Subject};
 use fair_edit::NodePart;
@@ -203,29 +203,39 @@ impl Finding {
                 place,
                 subject,
             };
-            return Finding::ungraded(key, Whereabouts::design(located), name, text);
+            return Finding::ungraded(
+                key,
+                Whereabouts::design(located, design.files().home().clone()),
+                name,
+                text,
+            );
         }
         let key = FindingKey {
             code,
             place,
             subject,
         };
-        Finding::ungraded(key, Whereabouts::design(located), name, text)
+        Finding::ungraded(
+            key,
+            Whereabouts::design(located, design.files().home().clone()),
+            name,
+            text,
+        )
     }
     /// The finding that std lacks what the checks or the readers of
     /// deliverables read, which the load of std rules out, placed on the
     /// ids table as a whole.
-    pub(crate) fn std_fault(why: &fair_names::standard::StdError) -> Finding {
+    pub(crate) fn std_fault(why: &fair_names::standard::StdError, home: &DesignHome) -> Finding {
         let at = Located::whole(DesignFile::IDS);
         let place = FindingPlace::File(DesignFile::IDS);
         let code = StdCode::Fault.declared();
-        Finding::on(code, &at, place, &why.to_string())
+        Finding::on(code, (&at, home), place, &why.to_string())
     }
 
     /// An informational note that a deliverable declaration uses a kind not registered
     /// in this tool, so only standard `deliver` framework fields were checked.
     pub(crate) fn unregistered_deliverable(
-        at: &Located,
+        at: (&Located, &DesignHome),
         place: FindingPlace,
         kind: &fair_base::Name,
     ) -> Finding {
@@ -237,10 +247,11 @@ impl Finding {
     }
 
     /// A finding of the language's own of `code` on the node at `place`,
-    /// written on the line `at`, at the severity its declaration states.
+    /// written on the line `at` of the design at `home`, at the severity its
+    /// declaration states.
     pub(crate) fn on(
         code: &'static DeclaredCode,
-        at: &Located,
+        (at, home): (&Located, &DesignHome),
         place: FindingPlace,
         text: &str,
     ) -> Finding {
@@ -250,7 +261,12 @@ impl Finding {
             subject: SubjectKey::WHOLE,
         };
         let text = fair_base::said!(text);
-        Finding::ungraded(key, Whereabouts::design(at.clone()), None, text)
+        Finding::ungraded(
+            key,
+            Whereabouts::design(at.clone(), home.clone()),
+            None,
+            text,
+        )
     }
 
     /// The finding `key` of the core's `found`, where a reader finds it
@@ -311,7 +327,20 @@ impl Finding {
     #[must_use]
     pub const fn design_file(&self) -> Option<&DesignFile> {
         match &self.at.0 {
-            Where::Design(at) => Some(&at.file),
+            Where::Design(at, _) => Some(&at.file),
+            Where::Std(_) => None,
+        }
+    }
+
+    /// The path from the repository's top of the design file it is in, none for a finding in std.
+    #[must_use]
+    pub fn repository_path(&self) -> Option<RepoPath> {
+        match &self.at.0 {
+            Where::Design(at, home) => {
+                let under_top = RepoPath::from(&at.file);
+                let under_folder = RepoDir::from(&FolderPath::top()).holds(&under_top)?;
+                Some(home.dir().join(&under_folder))
+            }
             Where::Std(_) => None,
         }
     }
@@ -320,7 +349,7 @@ impl Finding {
     #[must_use]
     pub const fn line(&self) -> Option<NonZeroU32> {
         match &self.at.0 {
-            Where::Design(at) => at.line,
+            Where::Design(at, _) => at.line,
             Where::Std(_) => None,
         }
     }
@@ -706,10 +735,14 @@ impl OpenItem {
 
     /// The hole the node `node` of the part `part` leaves, with the nodes
     /// and the must rules among them that rest on it, `(nodes, must_rules)`.
-    pub(crate) fn hole(part: &Part, node: &NodePart, (nodes, must_rules): (usize, usize)) -> Self {
+    pub(crate) fn hole(
+        (part, home): (&Part, &DesignHome),
+        node: &NodePart,
+        (nodes, must_rules): (usize, usize),
+    ) -> Self {
         OpenItem {
             kind: OpenKind::HOLE,
-            at: Whereabouts::design(part.at()),
+            at: Whereabouts::design(part.at(), home.clone()),
             name: Some(node.name()),
             place: FindingPlace::Node(node.key),
             text: fair_base::said!("?"),
@@ -822,7 +855,7 @@ impl LedgerRow {
     #[must_use]
     pub const fn design_file(&self) -> Option<&DesignFile> {
         match &self.at.0 {
-            Where::Design(at) => Some(&at.file),
+            Where::Design(at, _) => Some(&at.file),
             Where::Std(_) => None,
         }
     }

@@ -267,7 +267,9 @@ impl Design {
     fn holes(&self) -> Vec<OpenItem> {
         self.keyed()
             .holes()
-            .map(|(part, node)| OpenItem::hole(part, node, self.resting(node.key)))
+            .map(|(part, node)| {
+                OpenItem::hole((part, self.files().home()), node, self.resting(node.key))
+            })
             .collect()
     }
 
@@ -924,10 +926,12 @@ impl Design {
 
     fn finalize_findings(&self, mut findings: Vec<Finding>) -> LanguageFindings {
         findings.extend(found::followed(self));
-        findings.extend(self.read.fault.get().map(Finding::std_fault));
+        let home = self.files().home();
+        findings
+            .extend((self.read.fault.get().into_iter()).map(|why| Finding::std_fault(why, home)));
         if !self.read.std.unregistered().is_empty() {
             for (at, place, kind) in unregistered_deliverable_sites(self) {
-                findings.push(Finding::unregistered_deliverable(&at, place, &kind));
+                findings.push(Finding::unregistered_deliverable((&at, home), place, &kind));
             }
         }
         LanguageFindings::of(self, findings)

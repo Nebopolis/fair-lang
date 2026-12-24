@@ -7,7 +7,9 @@
 
 use std::collections::BTreeMap;
 
-use fair_base::{DesignFile, DesignPath, FolderPath, Name, NodePath, RepoDir, TextFile};
+use fair_base::{
+    DesignFile, DesignHome, DesignPath, FolderPath, Name, NodePath, RepoDir, TextFile,
+};
 use fair_edit::{DesignTexts as _, TextOfDesign as _};
 use fair_form::Format as _;
 use fair_lang::{
@@ -155,6 +157,7 @@ const open_val: int = ?
 fn lines(std: &Std) -> Vec<MadeLine> {
     let krate = (std.kinds().declared(&fixture::CRATE)).expect("the crate kind");
     let line = krate.line(
+        &DesignHome::default(),
         &RepoDir::TOP.resolve("crates/base").expect("a folder"),
         &[(&fixture::TIES_ONLY, FieldValue::bool(true))],
     );

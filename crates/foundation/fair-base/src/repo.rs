@@ -24,12 +24,14 @@ use crate::design::DESIGN;
 use fair_form::{FileOf, Format, Raw, Sink};
 
 mod entry;
+mod home;
 mod kept;
 mod step;
 mod write;
 
 pub use entry::{EntrySet, RepoEntry};
-pub use kept::{DeliverablePlace, KeptFolder};
+pub use home::DesignHome;
+pub use kept::{DeliverablePlace, KeptFolder, Refusing};
 use step::Misstep;
 pub(crate) use step::RepoStep;
 pub use step::{DirName, is_plain_step};
