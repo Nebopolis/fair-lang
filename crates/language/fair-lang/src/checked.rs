@@ -609,6 +609,14 @@ impl FindingPlace {
         }
     }
 
+    /// Which rule of its parent an unkeyed rule is, from 1.
+    pub(crate) fn as_unkeyed_rule(&self) -> Option<u32> {
+        match self.owner() {
+            FindingPlace::Unkeyed(at) if at.kind.is_rule() => Some(at.position.get()),
+            _ => None,
+        }
+    }
+
     /// The owning node or file place after unwrapping `Within` and `Spanned` wrappers.
     #[must_use]
     pub(crate) fn owner(&self) -> &FindingPlace {

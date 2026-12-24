@@ -110,7 +110,8 @@ fair reference std.store
 | `fair questions [DIR]` | Print every question the checks ask as JSON for a prover outside the checker. `--judged` adds what the checker decides, and `--known <CALLS>` prints questions whose answer is yes, to test such a prover. `--laws` prints the laws of std a question may be given, which `lean/std.json` holds and `lean/FairCore/Std.lean` proves. |
 | `fair surface [DIR]` | Print the deterministic derived surface projection of a design. |
 | `fair obligations [DIR]` | List every derived statement and its count by kind. |
-| `fair audit [DIR]` | Summarize proved rules, assumptions, failed rules, and state machines. |
+| `fair audit [DIR]` | Summarize proved rules, rules nothing shows, assumptions, failed rules, and state machines. |
+| `fair same [DIR] --base <DIR>` | List each node a change reached: `same` where only the names in it changed or the check shows old and new equal for every input, `look` with the reason where it does not, and `new` or `gone`. |
 | `fair costs [DIR] [REGION]` | List `cost.budget` commands costliest first. Supports `--json`. |
 | `fair view <VIEW> <OUTPUT>` | Check rendered command output (file or `-` for stdin) against a `view.view` layout. |
 | `fair shape [DIR]` / `untyped [DIR]` / `open [DIR]` | Report structural shape counts, untyped expressions, and open holes, debts, or questions. |

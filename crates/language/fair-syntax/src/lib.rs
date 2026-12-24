@@ -36,6 +36,7 @@ mod pieces;
 mod print;
 mod refusal;
 mod rules;
+mod says;
 mod shape;
 mod store;
 mod surface;
@@ -88,6 +89,7 @@ pub use parsed::{FileIds, Parsed, Source};
 pub use pattern::{Case, FieldPat, FieldPats, NumPat, Pat, Rest, Signed};
 pub use pieces::pieces;
 
+pub use says::{Says, SaysBy, SaysParam};
 pub use store::{NodeRef, Slot, Store, Stored};
 pub use surface::DeclSurface;
 pub use text::{LiteralPart, TextNode, TextOf};
