@@ -15,7 +15,7 @@ use fair_base::{
     facts,
 };
 use fair_names::codes::NamesCode;
-use fair_syntax::{ParseCode, PartKind};
+use fair_syntax::{ParseCode, PartKind, pieces};
 
 use crate::files::Seed;
 use crate::follow::{Followed, FollowedAbout};
@@ -488,10 +488,24 @@ pub(crate) struct Follow<'n> {
     pub stale: Vec<IdsRow>,
 }
 
-/// Each unnamed node's row in the design as it last stood, by key: its
-/// place among its parent's unnamed nodes of its kind, from 1, and its own
-/// text.
-type Stood = BTreeMap<NodeKey, (u32, String)>;
+/// The design as it last stood, each node by the key of its row.
+#[derive(Default)]
+struct Stood {
+    /// Each unnamed node: its place among its parent's unnamed nodes of its
+    /// kind, from 1, and its own text.
+    unnamed: BTreeMap<NodeKey, (u32, String)>,
+    /// Each named node: its name, and its own text as [`plain`] reads it.
+    named: BTreeMap<NodeKey, (Name, Vec<String>)>,
+}
+
+/// The pieces of `text`, a node's own lines, without what a rename alone
+/// changes in how fmt writes them: the quotes of a name, and the parentheses,
+/// which stand around a row only where it breaks.
+fn plain(text: &str) -> Vec<String> {
+    (pieces(text).filter(|piece| !matches!(*piece, "`" | "(" | ")")))
+        .map(str::to_owned)
+        .collect()
+}
 
 /// Where one node stands in following.
 #[derive(Debug, Clone)]
@@ -578,8 +592,9 @@ pub(crate) fn follow<'n>(
     followed(rows, run(rows, folders, seed, None))
 }
 
-/// [`follow`], with `before`, the folders of the design as it last stood,
-/// to pair edited unnamed nodes with their rows by position.
+/// [`follow`], with `before`, the folders of the design as it last stood, to
+/// pair edited unnamed nodes with their rows by position, and named ones by
+/// their text with each renamed node's name set aside, as [`respelled`] does.
 pub(crate) fn follow_since<'n>(
     rows: &[IdsRow],
     folders: &[(FolderPath, Vec<OutlinedNode<'n>>)],
@@ -587,17 +602,25 @@ pub(crate) fn follow_since<'n>(
     seed: Option<Seed>,
 ) -> Follow<'n> {
     let last = run(rows, before, None, None);
-    let mut stood = Stood::new();
+    let mut stood = Stood::default();
     for level in &last.levels {
         let mut counts: BTreeMap<PartKind, u32> = BTreeMap::new();
         for (n, info) in level.info.iter().enumerate() {
-            if info.name.is_some() {
+            let own = |j: usize| (rows[j].id, level.nodes[n].own());
+            let row = match level.fate[n] {
+                Fate::Row(j) => Some(own(j)),
+                Fate::Left | Fate::Doubt | Fate::New(_) => None,
+            };
+            if let Some(name) = info.name {
+                if let Some((id, own)) = row {
+                    stood.named.insert(id, (name.clone(), plain(&own)));
+                }
                 continue;
             }
             let place = counts.entry(info.kind).or_default();
             *place += 1;
-            if let Fate::Row(j) = level.fate[n] {
-                stood.insert(rows[j].id, (*place, level.nodes[n].own()));
+            if let Some((id, own)) = row {
+                stood.unnamed.insert(id, (*place, own));
             }
         }
     }
@@ -641,6 +664,8 @@ fn run<'r, 'n>(
     loop {
         let matched = if check_local {
             renamed(&mut ctx, true)
+                || respelled(&mut ctx, true)
+                || respelled(&mut ctx, false)
                 || renamed(&mut ctx, false)
                 || unnamed(&mut ctx)
                 || moved(&mut ctx, true)
@@ -874,13 +899,21 @@ fn renamed(ctx: &mut Ctx<'_, '_>, by_fingerprint: bool) -> bool {
             }
         }
     }
+    take(ctx, &picks);
+    !picks.is_empty()
+}
+
+/// Gives each node of `picks` the row it is beside where that is one row no
+/// other node is beside, and leaves it in doubt otherwise.
+fn take(ctx: &mut Ctx<'_, '_>, picks: &[(At, Vec<usize>)]) {
+    let rows = ctx.rows;
     let mut claimed: BTreeMap<usize, usize> = BTreeMap::new();
-    for (_, near) in &picks {
+    for (_, near) in picks {
         for &j in near {
             *claimed.entry(j).or_default() += 1;
         }
     }
-    for (at, near) in &picks {
+    for (at, near) in picks {
         match near.as_slice() {
             [j] if claimed.get(j).copied() == Some(1) => {
                 if let Some(from) = rows[*j].meta.name.clone()
@@ -897,6 +930,88 @@ fn renamed(ctx: &mut Ctx<'_, '_>, by_fingerprint: bool) -> bool {
             }
         }
     }
+}
+
+/// A named node left takes the named row under its parent whose node, in the
+/// design as it last stood, had its text but for names a rename changed: its
+/// own, and those of the nodes already followed to a row of another name.
+/// Without `settled`, a name no node has any more may stand for one that no
+/// node had, the same one throughout, so nodes renamed together that read each
+/// other are followed, where one row alone reads so and for one node alone.
+fn respelled(ctx: &mut Ctx<'_, '_>, settled: bool) -> bool {
+    let Some(stood) = ctx.stood else { return false };
+    if ctx.unused_rows == 0 || ctx.left.is_empty() {
+        return false;
+    }
+    let mut now: BTreeMap<&str, Option<&str>> = BTreeMap::new();
+    let mut names: BTreeSet<&str> = BTreeSet::new();
+    for level in &ctx.levels {
+        for (info, fate) in level.info.iter().zip(&level.fate) {
+            let Some(name) = info.name else { continue };
+            names.insert(name.as_str());
+            if let Fate::Row(j) = fate
+                && let Some((was, _)) = stood.named.get(&ctx.rows[*j].id)
+                && was != name
+            {
+                (now.entry(was.as_str()))
+                    .and_modify(|to| *to = to.filter(|to| *to == name.as_str()))
+                    .or_insert(Some(name.as_str()));
+            }
+        }
+    }
+    let had: BTreeSet<&str> = stood
+        .named
+        .values()
+        .map(|(name, _)| name.as_str())
+        .collect();
+    let reads_as = |was: &(Name, Vec<String>), name: &Name, new: &[String]| {
+        let mut pairs: BTreeMap<&str, &str> = [(was.0.as_str(), name.as_str())].into();
+        let mut taken: BTreeSet<&str> = [name.as_str()].into();
+        was.1.len() == new.len()
+            && was.1.iter().zip(new).all(|(old, new)| {
+                let (old, new) = (old.as_str(), new.as_str());
+                if let Some(to) = pairs.get(old) {
+                    return *to == new;
+                }
+                match now.get(old) {
+                    Some(to) => *to == Some(new),
+                    None if old == new => true,
+                    None => {
+                        let renames = !settled
+                            && had.contains(old)
+                            && !names.contains(old)
+                            && names.contains(new)
+                            && !had.contains(new)
+                            && taken.insert(new);
+                        renames && pairs.insert(old, new).is_none()
+                    }
+                }
+            })
+    };
+    let mut picks: Vec<(At, Vec<usize>)> = Vec::new();
+    for &(l, n) in ctx.left.values() {
+        let level = &ctx.levels[l];
+        let info = &level.info[n];
+        let Some(name) = info.name else { continue };
+        let own = plain(&level.nodes[n].own());
+        let near: Vec<usize> = (free(ctx, &level.parent).into_iter())
+            .filter(|&j| ctx.rows[j].meta.kind == info.kind)
+            .filter(|&j| {
+                (stood.named.get(&ctx.rows[j].id)).is_some_and(|was| reads_as(was, name, &own))
+            })
+            .collect();
+        if !near.is_empty() {
+            picks.push(((l, n), near));
+        }
+    }
+    if !settled {
+        let mut claimed: BTreeMap<usize, usize> = BTreeMap::new();
+        for j in picks.iter().flat_map(|(_, near)| near) {
+            *claimed.entry(*j).or_default() += 1;
+        }
+        picks.retain(|(_, near)| near.len() == 1 && claimed.get(&near[0]) == Some(&1));
+    }
+    take(ctx, &picks);
     !picks.is_empty()
 }
 
@@ -970,7 +1085,7 @@ fn spans(
     rs: &[usize],
 ) -> Option<Vec<(Vec<usize>, Vec<usize>)>> {
     let stood = ctx.stood?;
-    let place = |j: usize| stood.get(&ctx.rows[j].id).map(|s| s.0);
+    let place = |j: usize| stood.unnamed.get(&ctx.rows[j].id).map(|s| s.0);
     let mut placed: Vec<(u32, usize)> = (rs.iter())
         .map(|&j| place(j).map(|p| (p, j)))
         .collect::<Option<_>>()?;
@@ -1018,7 +1133,7 @@ fn sure(ctx: &Ctx<'_, '_>, l: usize, ns: &[usize], rs: &[usize]) -> bool {
         .map(|&n| words(&ctx.levels[l].nodes[n].own()))
         .collect();
     let Some(old) = (rs.iter())
-        .map(|&j| stood.get(&ctx.rows[j].id).map(|s| words(&s.1)))
+        .map(|&j| stood.unnamed.get(&ctx.rows[j].id).map(|s| words(&s.1)))
         .collect::<Option<Vec<_>>>()
     else {
         return false;

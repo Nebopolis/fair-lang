@@ -98,6 +98,71 @@ fn fmt_mints_a_key_for_each_node() {
     assert_ne!(key(&other, "jobs.job"), Some(job));
 }
 
+const CALLS: &str = "\
+# fair
+fn below(left: int, right: int) → bool = match left ≤ 0 | true → 0 < right | false → below(left - 1, right - 1)
+fn within(at: int, most: int) → bool = 0 < at ∧ ¬ below(most, at)
+fn outside(at: int, most: int) → bool = ¬ within(at, most)
+fn inside(at: int, most: int) → bool = within(at, most)
+rule r_apart must then ∀ at ∈ int · ∀ most ∈ int · outside(at, most) ⇔ ¬ inside(at, most)
+fn one(at: int) → int = at + 1
+fn two(at: int) → int = at + 1
+";
+
+#[test]
+fn a_renamed_node_keeps_its_key_whatever_its_text_loses_to_the_rename() {
+    let std = loaded();
+    let ids = minted(&load(&std, CALLS, None));
+    let before = load(&std, CALLS, ids.clone());
+    let all = [
+        ("below", "x_1"),
+        ("within", "x_2"),
+        ("outside", "x_3"),
+        ("inside", "x_4"),
+        (
+            "r_apart",
+            "r_a_name_so_long_that_the_line_of_the_rule_no_longer_fits_the_page",
+        ),
+    ];
+    let cases = [&all[..1], &all[1..2], &all[4..], &all[..2], &all[..]];
+    for renames in cases {
+        let mut text = CALLS.to_owned();
+        for (from, to) in renames {
+            text = text.replace(from, to);
+        }
+        let after = load(&std, &text, ids.clone());
+        let after = (after.keyed_whole(Some(&before)).expect("it formats")).expect("a row moves");
+        for (from, to) in renames {
+            let was = key(&before, &format!("jobs.{from}"));
+            assert!(was.is_some());
+            assert_eq!(
+                key(&after, &format!("jobs.{to}")),
+                was,
+                "{from} in {renames:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_node_that_reads_as_two_did_takes_the_key_of_neither() {
+    let std = loaded();
+    let ids = minted(&load(&std, CALLS, None));
+    let before = load(&std, CALLS, ids.clone());
+    let had = [key(&before, "jobs.one"), key(&before, "jobs.two")];
+    let text = CALLS
+        .replace("fn one", "fn x_1")
+        .replace("fn two", "fn x_2");
+    let after = load(&std, &text, ids);
+    let after = after
+        .keyed_whole(Some(&before))
+        .expect("it formats")
+        .unwrap_or(after);
+    for name in ["jobs.x_1", "jobs.x_2"] {
+        assert!(!had.contains(&key(&after, name)), "{name}");
+    }
+}
+
 #[test]
 fn a_blank_in_a_quoted_text_is_content_and_one_between_words_is_not() {
     let std = loaded();
