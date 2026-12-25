@@ -964,7 +964,7 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
     /// Whether two values of `sort` are one: equal, or of a data sort with
     /// one variant and each field of it alike, however far down.
     pub(crate) fn alike(&self, sort: Sort, x: &Value, y: &Value) -> bool {
-        self.alike_below(sort, x, y, &mut HashSet::new())
+        self.alike_below(sort, x, y, &mut Vec::new())
     }
 
     /// Whether two values of `sort` are one ([`Eval::alike`]), within one
@@ -973,13 +973,15 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
     /// compared, as rows that hold a cycle of data values meet it before
     /// the data theory rules the cycle out, and each field read on the way
     /// back to it agreed, so reading further repeats those reads. Or it was
-    /// found alike, since a pair found unlike ends the comparison unlike.
+    /// found alike. A pair found unlike is none of them, and neither is one met
+    /// since, which may rest on it: a member of a set unlike one of another is
+    /// compared with the rest.
     fn alike_below(
         &self,
         sort: Sort,
         x: &Value,
         y: &Value,
-        met: &mut HashSet<(Sort, Value, Value)>,
+        met: &mut Vec<(Sort, Value, Value)>,
     ) -> bool {
         if x == y {
             return true;
@@ -1014,13 +1016,20 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
                 let Some(data) = self.store.data(sort) else {
                     return false;
                 };
-                if !met.insert((sort, x.clone(), y.clone())) {
+                let pair = (sort, x.clone(), y.clone());
+                if met.contains(&pair) {
                     return true;
                 }
+                let since = met.len();
+                met.push(pair);
                 let (at_x, at_y) = (self.fields(data, x), self.fields(data, y));
-                at_x.len() == at_y.len()
+                let alike = at_x.len() == at_y.len()
                     && (at_x.iter().zip(&at_y))
-                        .all(|((sort, one), (_, other))| self.alike_below(*sort, one, other, met))
+                        .all(|((sort, one), (_, other))| self.alike_below(*sort, one, other, met));
+                if !alike {
+                    met.truncate(since);
+                }
+                alike
             }
         }
     }

@@ -289,6 +289,8 @@ pub(super) type MoveKey<'s> = (&'s Name, &'s Name, GoesKey<'s>);
 pub(crate) struct MachineRule {
     /// The rule.
     pub(crate) rule: RuleId,
+    /// The machine it stands under, none for one of the design.
+    pub(crate) of: Option<MachineId>,
     /// When it is asked.
     pub(crate) over: HeldWhen,
     /// The places it reads.
@@ -699,6 +701,14 @@ pub(super) fn primed<P: ?Sized>(body: Viewed<'_, P>, doer: &Place, terms: &[Term
     Reach::of_places(places)
 }
 
+/// The collection `machine` runs an instance for each member of, none where it
+/// runs one.
+fn runs_for_each(layer: &(impl HasTerms + ?Sized), machine: MachineId) -> Option<Place> {
+    let sig = layer.signed().sigs().of(machine).ok()?;
+    let (place, fields) = sig.each.as_ref()?;
+    Some(Place::at(Root::of(*place), fields))
+}
+
 /// What one machine's model is built from.
 struct Build<'a, L: ?Sized> {
     files: &'a Files,
@@ -724,14 +734,9 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
             .sigs()
             .of(self.machine)
             .map_err(Clone::clone)?;
-        let MachineSig {
-            line,
-            instance,
-            each,
-            ..
-        } = sig;
+        let MachineSig { line, instance, .. } = sig;
         let instance = *instance;
-        let each = (each.as_ref()).map(|(place, fields)| Place::at(Root::of(*place), fields));
+        let each = runs_for_each(layer, self.machine);
         let line = line.as_ref().map_err(Clone::clone)?.clone();
         let root = line
             .root
@@ -795,12 +800,8 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
         let mut ops: BTreeSet<Event> = BTreeSet::new();
         for step in model.steps.ids().map(|id| model.steps.get(id)) {
             written.join(step.writes.clone());
-            if !step.to.as_ref().is_ok_and(Goes::exits_or_refuses)
-                && ((step.moves() && instance_place(&model.state))
-                    || step.writes.touches(instance_place))
-            {
-                writes_member = true;
-            }
+            writes_member |= (step.moves() && instance_place(&model.state))
+                || step.writes.touches(instance_place);
             ops.extend(step.events().filter(|event| matches!(event, Event::Op(_))));
         }
         if writes_member && let Some(each) = &model.each {
@@ -823,10 +824,16 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                 (parts.parts.machine()).map_or_else(Place::doer, |of| Place::instance(layer, of));
             let ours = (viewed.built().owner(), &doer);
             let reads = self.effects.reads(layer, *viewed, ours, &terms);
-            // A goal across this machine's steps reads its instance alone, so
-            // another machine's rule is asked here only where it reads no instance.
+            // Another machine's rule that names the steps it is asked across
+            // names steps of an instance of its own, where it reads one.
             let instance = |place: &Place| place.root().is_instance();
-            let shared = !reads.touches(instance) && reads.meets(&written);
+            let reads_one = reads.touches(instance);
+            let is_of_its_steps = parts.parts.names_steps() && reads_one;
+            // One of many instances is what the collection says it is.
+            let many = (parts.parts.machine()).and_then(|of| runs_for_each(layer, of));
+            let is_of = |place: &Place| many.as_ref().is_some_and(|each| each.meets(place));
+            let shared =
+                !is_of_its_steps && (reads.meets(&written) || reads_one && written.touches(is_of));
             // A rule of no machine on an op is held at each step that takes the op.
             let serves = parts.parts.ops().any(|op| ops.contains(&Event::Op(op)));
             // Every step advances the clock, and a rule that reads it is held
@@ -856,7 +863,13 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
             let Some(over) = crate::route::held_when(read, named) else {
                 continue;
             };
-            held.push(MachineRule { rule, over, reads });
+            let of = parts.parts.machine();
+            held.push(MachineRule {
+                rule,
+                of,
+                over,
+                reads,
+            });
         }
         held.into()
     }
@@ -1506,6 +1519,11 @@ impl Across {
             None => true,
             Some(each) => takes.iter().any(|take| each.contains(&take.taken)),
         }
+    }
+
+    /// Whether it is across every step.
+    pub(crate) const fn is_every(&self) -> bool {
+        self.on.is_none()
     }
 
     /// Whether it names `event` among its own, decided for each: none of

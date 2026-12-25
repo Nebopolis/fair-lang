@@ -40,6 +40,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// only fields of is made of its fields; one it may write whatever it
     /// does is a doubt, pinned outside a binder to what it held before.
     pub(super) fn atom(&mut self, atom: &Atom, ty: TyId, at: NodeRef, w: &mut W) -> Meaning<'m, W> {
+        // Any one member is the same one after the step.
+        let is_any = atom.held_at().is_some_and(|(root, _)| root.is_any_member());
+        let before = is_any.then(|| atom.at(Moment::Before));
+        let atom = before.as_ref().unwrap_or(atom);
         if self.recording && !self.touched.contains(atom) {
             self.touched.push(atom.clone());
         }
@@ -343,6 +347,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             }
             Err(ended) => ended,
         };
+        if let Some(one) = &self.head().instance.value
+            && declared.binds_instance()
+        {
+            return Ok(one.clone());
+        }
         if let Some(atom) = self.held_atom(declared, now) {
             return self.atom(&atom, ty, at, w);
         }
@@ -361,15 +370,17 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 
     /// The atom of what `local` holds at `moment`, where it stands for the
-    /// instance: a parameter of a body the goal reads is a local of it.
+    /// instance and no binder gives its value: a parameter of a body the goal
+    /// reads is a local of it.
     pub(super) fn held_atom(&self, local: LocalRef<'_>, moment: Moment) -> Option<Atom> {
-        if !local.binds_instance() {
+        let instance = &self.head().instance;
+        if !local.binds_instance() || instance.value.is_some() {
             return None;
         }
         // A parameter and the value that answers are what a call gives,
         // read where the call binds them.
-        let instance = &self.head().instance;
-        (!instance.root().given_by_call()).then(|| Atom::held(instance, moment))
+        let place = &instance.place;
+        (!place.root().given_by_call()).then(|| Atom::held(place, moment))
     }
 
     /// The atom of the place `place` names, at `moment`, where it names one

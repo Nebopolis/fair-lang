@@ -65,6 +65,15 @@ impl Said {
         }
     }
 
+    /// Whether it reads what `of` numbers.
+    fn reads(&self, of: usize) -> bool {
+        match self {
+            Said::Is(at) => *at == of,
+            Said::Not(one) => one.reads(of),
+            Said::Both(one, other) | Said::Either(one, other) => one.reads(of) || other.reads(of),
+        }
+    }
+
     fn holds(&self, is: &dyn Fn(usize) -> bool) -> bool {
         match self {
             Said::Is(at) => is(*at),
@@ -230,12 +239,16 @@ trait Drawing {
     /// `is_sure`, and else may.
     fn starts(&self) -> Vec<Self::State>;
 
-    /// Each step from `state`, with the state it leads to: none for a step
-    /// that no rule is asked across.
-    fn steps(&self, state: &Self::State, is_sure: bool) -> Vec<(Option<Step>, Self::State)>;
+    /// Each step from `state`, with the state it leads to.
+    fn steps(&self, state: &Self::State, is_sure: bool) -> Vec<(Step, Self::State)>;
 
     /// Whether each rule holds in `state`.
     fn holds(&self, state: &Self::State) -> Vec<bool>;
+
+    /// Whether `step` is asked to keep the rule `rule`, by its number.
+    fn asks(&self, _rule: usize, _step: Step) -> bool {
+        true
+    }
 
     /// Whether a rule that no step breaks may be left undecided.
     fn may_stay_open(&self) -> bool {
@@ -256,8 +269,8 @@ trait Drawing {
             }
             for (step, after) in self.steps(&state, is_sure) {
                 for (rule, holds) in self.holds(&after).into_iter().enumerate() {
-                    if !holds {
-                        broken[rule].extend(step);
+                    if !holds && self.asks(rule, step) {
+                        broken[rule].insert(step);
                     }
                 }
                 if seen.insert(after.clone()) {
@@ -407,11 +420,8 @@ impl Drawing for Two {
         text += "component outer\n  via observed.outside\nflow outer → left { ev0, ev1 }\n\
              flow left → right { pv0, pv1 }\n";
         let names = Two::names("left.", "right.");
-        let lines = write_rules(
-            &mut text,
-            "",
-            self.rules.iter().map(|rule| rule.shown(&names)),
-        );
+        let rules = self.rules.iter().map(|rule| ("", rule.shown(&names)));
+        let lines = write_rules(&mut text, rules);
         (text, lines)
     }
 
@@ -425,7 +435,7 @@ impl Drawing for Two {
         (0..8).map(start).collect()
     }
 
-    fn steps(&self, state: &Stands, is_sure: bool) -> Vec<(Option<Step>, Stands)> {
+    fn steps(&self, state: &Stands, is_sure: bool) -> Vec<(Step, Stands)> {
         let own = self.left.iter().filter(|row| row.state == state.states[0]);
         let mut steps: Vec<_> = own.map(|row| Two::taken(0, row, state)).collect();
         for event in 0..2 {
@@ -449,8 +459,7 @@ impl Drawing for Two {
                 after.waits.clear();
             }
         }
-        let each = steps.into_iter();
-        each.map(|(step, after)| (Some(step), after)).collect()
+        steps
     }
 
     fn holds(&self, state: &Stands) -> Vec<bool> {
@@ -462,6 +471,8 @@ impl Drawing for Two {
 
 /// A rule over the jobs.
 enum OverJobs {
+    /// Of the one a machine runs over.
+    Own(Said),
     /// Of each.
     Each(Said),
     /// Where one is as the first says, none is as the other.
@@ -492,14 +503,21 @@ impl Many {
         };
         let rows = rows.rows(dice);
         let own = [0, 1, 2, 3];
-        let rules = (0..=dice.below(2)).map(|_| match dice.below(3) {
+        let rules = (0..=dice.below(2)).map(|_| match dice.below(4) {
+            3 => OverJobs::Own(Said::any(dice, &[0, 1, 2, 3, 4, 5], 2)),
             0 => OverJobs::Each(Said::any(dice, &own, 2)),
             1 => OverJobs::Never(Said::any(dice, &own, 1), Said::any(dice, &own, 1)),
             _ => OverJobs::Apart(Said::any(dice, &own, 1), Said::any(dice, &own, 1)),
         });
-        Many {
-            rules: rules.collect(),
-            rows,
+        let rules = rules.collect();
+        let many = Many { rows, rules };
+        // Where no start meets every rule, no run starts, which is a question
+        // of its own.
+        let mut starts = many.starts().into_iter();
+        if starts.any(|jobs| !many.holds(&jobs).contains(&false)) {
+            many
+        } else {
+            Many::any(dice)
         }
     }
 
@@ -548,7 +566,9 @@ impl Drawing for Many {
             row.write(&mut text, "  ", &words);
         }
         let (one, other) = (Many::names("a."), Many::names("b."));
+        let own = Many::names("");
         let rules = self.rules.iter().map(|rule| match rule {
+            OverJobs::Own(said) => said.shown(&own),
             OverJobs::Each(said) => format!("∀ a ∈ jobs · {}", said.shown(&one)),
             OverJobs::Never(first, then) => format!(
                 "(∃ a ∈ jobs · {}) ⇒ (∀ b ∈ jobs · ¬ ({}))",
@@ -561,7 +581,8 @@ impl Drawing for Many {
                 then.shown(&other)
             ),
         });
-        let lines = write_rules(&mut text, "for m ", rules);
+        let rules = rules.map(|rule| ("for m ", rule));
+        let lines = write_rules(&mut text, rules);
         (text, lines)
     }
 
@@ -570,7 +591,7 @@ impl Drawing for Many {
         (0..25).map(|nth| [job(nth % 5), job(nth / 5)]).collect()
     }
 
-    fn steps(&self, jobs: &Jobs, _: bool) -> Vec<(Option<Step>, Jobs)> {
+    fn steps(&self, jobs: &Jobs, _: bool) -> Vec<(Step, Jobs)> {
         let mut steps = Vec::new();
         for (of, job) in jobs.iter().enumerate() {
             let Some((state, _)) = job else { continue };
@@ -588,7 +609,7 @@ impl Drawing for Many {
                     (Goes::Exits, own) => *own = None,
                     _ => {}
                 }
-                steps.push((Some((0, row.state, row.event, nth)), after));
+                steps.push(((0, row.state, row.event, nth), after));
             }
         }
         steps
@@ -598,7 +619,8 @@ impl Drawing for Many {
         let there = || (0..2).filter(|of| jobs[*of].is_some());
         let is = |said: &Said, of: usize| said.holds(&|at| Many::is(jobs, of, at));
         let each = self.rules.iter().map(|rule| match rule {
-            OverJobs::Each(said) => there().all(|of| is(said, of)),
+            OverJobs::Own(said) if !(0..4).any(|at| said.reads(at)) => is(said, 0),
+            OverJobs::Own(said) | OverJobs::Each(said) => there().all(|of| is(said, of)),
             OverJobs::Never(first, then) => {
                 !there().any(|of| is(first, of)) || there().all(|of| !is(then, of))
             }
@@ -622,7 +644,15 @@ struct Mixed {
     does: Does,
     /// Where the op is refused.
     refuses: Said,
-    rules: Vec<Said>,
+    rules: Vec<(Under, Said)>,
+}
+
+/// What a rule stands under.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Under {
+    Design,
+    Lone,
+    Jobs,
 }
 
 /// What the op does where it is not refused.
@@ -648,6 +678,9 @@ struct Mix {
 /// function with no body gives.
 const CARRIES: usize = 6;
 const KNOWN: usize = 7;
+
+/// The number of the condition that the job a rule is of is busy.
+const BUSY: usize = 8;
 
 impl Mixed {
     fn any(dice: &mut Dice) -> Mixed {
@@ -676,7 +709,14 @@ impl Mixed {
                 does: [Does::Sets, Does::Clears, Does::Leaves][dice.below(3)],
                 refuses: Said::any(dice, some(&[0, 1, 2, 3, 4, 5, CARRIES, KNOWN]), 1),
                 rules: (0..=dice.below(2))
-                    .map(|_| Said::any(dice, some(&[0, 1, 2, 3, 4, 5, KNOWN]), 2))
+                    .map(|_| {
+                        let under = [Under::Design, Under::Lone, Under::Jobs][dice.below(3)];
+                        let reads: &[usize] = match under {
+                            Under::Design | Under::Lone => some(&[0, 1, 2, 3, 4, 5, KNOWN]),
+                            Under::Jobs => some(&[0, 1, 3, 4, 5, BUSY, BUSY, KNOWN]),
+                        };
+                        (under, Said::any(dice, reads, 2))
+                    })
                     .collect(),
             };
             let starts = mixed.starts();
@@ -692,6 +732,7 @@ impl Mixed {
             3 | 4 => state.bits[at - 3],
             5 => state.jobs.contains(&Some(1)),
             CARRIES => carries,
+            BUSY => false,
             _ => state.known[usize::from(state.bits[0])],
         }
     }
@@ -700,7 +741,8 @@ impl Mixed {
         let own = ["g.s = gs.gs0", "g.s = gs.gs1", "g.s = gs.gs2", "b.x", "b.y"];
         let own = own.iter().map(|name| format!("{of}{name}"));
         let any = format!("(∃ o ∈ {of}jobs · o.s = js.js1)");
-        own.chain([any, carries.to_owned(), format!("known({of}b.x)")])
+        let known = format!("known({of}b.x)");
+        own.chain([any, carries.to_owned(), known, "s = js.js1".to_owned()])
             .collect()
     }
 
@@ -716,8 +758,8 @@ impl Mixed {
     }
 
     /// Each step on the op, which carries `carries`.
-    fn serves(&self, state: &Mix, carries: bool) -> Vec<(Option<Step>, Mix)> {
-        let step = Some((usize::from(self.by_jobs), usize::MAX, 0, 0));
+    fn serves(&self, state: &Mix, carries: bool) -> Vec<(Step, Mix)> {
+        let step = (usize::from(self.by_jobs), usize::MAX, 0, 0);
         let mut each = vec![(step, state.clone())];
         if !self.refuses.holds(&|at| Mixed::is(state, carries, at)) {
             let mut after = state.clone();
@@ -781,8 +823,15 @@ impl Drawing for Mixed {
         )
         .expect("a text is written");
         let names = Mixed::names("server.", "");
-        let rules = self.rules.iter().map(|rule| rule.shown(&names));
-        let lines = write_rules(&mut text, "", rules);
+        let rules = self.rules.iter().map(|(under, rule)| {
+            let over = match under {
+                Under::Design => "",
+                Under::Lone => "for server.gm ",
+                Under::Jobs => "for server.cm ",
+            };
+            (over, rule.shown(&names))
+        });
+        let lines = write_rules(&mut text, rules);
         (text, lines)
     }
 
@@ -798,25 +847,28 @@ impl Drawing for Mixed {
         (0..64).map(start).collect()
     }
 
-    fn steps(&self, state: &Mix, is_sure: bool) -> Vec<(Option<Step>, Mix)> {
+    fn steps(&self, state: &Mix, is_sure: bool) -> Vec<(Step, Mix)> {
         let mut steps = Vec::new();
+        // A machine that exited is in any state after, so nothing is sure there.
+        if is_sure && state.gone {
+            return steps;
+        }
         for carries in [false, true] {
             let own = self.lone.iter().filter(|row| row.state == state.lone);
             for row in own.filter(|_| !state.gone) {
                 let (step, goes, after) = Mixed::taken(0, row, state, carries);
                 match goes {
-                    Goes::Stays => steps.push((Some(step), after)),
-                    Goes::To(lone) => steps.push((Some(step), Mix { lone, ..after })),
-                    // It is in any state after, so nothing is sure there.
-                    Goes::Exits if is_sure => {}
+                    Goes::Stays => steps.push((step, after)),
+                    Goes::To(lone) => steps.push((step, Mix { lone, ..after })),
                     Goes::Exits => steps.extend((0..3).map(|lone| {
                         let gone = true;
+                        let after = after.clone();
                         (
-                            None,
+                            step,
                             Mix {
                                 lone,
                                 gone,
-                                ..after.clone()
+                                ..after
                             },
                         )
                     })),
@@ -830,8 +882,7 @@ impl Drawing for Mixed {
                         Goes::To(to) => after.jobs[of] = Some(to),
                         Goes::Exits => after.jobs[of] = None,
                     }
-                    let is_asked = !matches!(goes, Goes::Exits);
-                    steps.push((is_asked.then_some(step), after));
+                    steps.push((step, after));
                 }
             }
             if self.by_jobs || !state.gone {
@@ -842,9 +893,36 @@ impl Drawing for Mixed {
     }
 
     fn holds(&self, state: &Mix) -> Vec<bool> {
-        let each = self.rules.iter();
-        each.map(|rule| rule.holds(&|at| Mixed::is(state, false, at)))
-            .collect()
+        let each = self.rules.iter().map(|(under, rule)| {
+            let of = |is_busy: bool| {
+                rule.holds(&|at| {
+                    if at == BUSY {
+                        is_busy
+                    } else {
+                        Mixed::is(state, false, at)
+                    }
+                })
+            };
+            match under {
+                Under::Lone if state.gone => true,
+                Under::Jobs if rule.reads(BUSY) => {
+                    state.jobs.iter().flatten().all(|job| of(*job == 1))
+                }
+                Under::Design | Under::Lone | Under::Jobs => of(false),
+            }
+        });
+        each.collect()
+    }
+
+    /// One whose instance exits is asked to keep no rule that reads it.
+    fn asks(&self, rule: usize, (of, state, event, nth): Step) -> bool {
+        let mut rows = self.lone.iter();
+        let row = rows.find(|row| (of, row.state, row.event) == (0, state, event));
+        let exits = row.is_some_and(|row| {
+            let first = row.first.as_ref().filter(|_| nth == 0);
+            matches!(first.map_or(&row.other, |(_, case)| case).goes, Goes::Exits)
+        });
+        !(exits && (0..3).any(|at| self.rules[rule].1.reads(at)))
     }
 
     /// What a function with no body gives is never every result.
@@ -853,10 +931,13 @@ impl Drawing for Mixed {
     }
 }
 
-/// Writes `rules` after `text`, each held where `over` says, and gives the
-/// 1-based line of each.
-fn write_rules(text: &mut String, over: &str, rules: impl Iterator<Item = String>) -> Vec<usize> {
-    let line = |(nth, rule): (usize, String)| {
+/// Writes `rules` after `text`, each held where the first of the two says, and
+/// gives the 1-based line of each.
+fn write_rules<'r>(
+    text: &mut String,
+    rules: impl Iterator<Item = (&'r str, String)>,
+) -> Vec<usize> {
+    let line = |(nth, (over, rule)): (usize, (&str, String))| {
         writeln!(text, "rule r{nth} {over}must then {rule}").expect("a text is written");
         text.lines().count()
     };

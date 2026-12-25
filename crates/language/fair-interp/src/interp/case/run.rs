@@ -137,8 +137,9 @@ pub(super) struct Running {
     steps: Vec<Taken>,
     /// What each place held at the start, in the order read.
     start: Vec<(Atom, EvalValue)>,
-    /// What each place held before each step taken.
-    before: Vec<Rc<Held>>,
+    /// What each place held before each step taken, with each machine that had
+    /// exited.
+    before: Vec<(Rc<Held>, BTreeSet<usize>)>,
     /// The event of the step it takes, with when that comes.
     comes: Option<(Sym, EvalValue)>,
     /// The event a step sent that the step it takes is taken on.
@@ -255,12 +256,6 @@ fn is_around(at: &At, other: &At) -> bool {
 /// it runs over one alone.
 fn stands_in(machine: MachineRef<'_>) -> Option<At> {
     machine.collection().map(|_| at_of(&machine.doer()))
-}
-
-/// Whether `step` is of none of the instances of its machine, which has many:
-/// one on an op its rules serve that write no instance.
-fn is_of_none(step: StepRef<'_>) -> bool {
-    step.machine().collection().is_some() && step.serves_op() && !step.writes_member()
 }
 
 /// Whether `step` leaves the instances of its machine, which has many, with
@@ -711,7 +706,8 @@ impl<'m> Cases<'_, 'm> {
         machines: &[(usize, MachineRef<'m>)],
         along: Option<&Along<'m>>,
     ) -> Result<(), Said> {
-        let many = machines.iter().filter_map(|(_, one)| stands_in(*one));
+        let all = self.runs.get().map_or_default(Vec::as_slice);
+        let many = all.iter().filter_map(|one| stands_in(one.machine));
         self.running(|run| {
             run.many = many.map(|(root, _)| root).collect();
             run.tracks = along.map_or_default(Along::tracks);
@@ -800,7 +796,7 @@ impl<'m> Cases<'_, 'm> {
         }
         self.running(|run| run.stage = Stage::Giving);
         for rule in &given {
-            match self.rule_holds(*rule, machines) {
+            match self.rule_holds(*rule) {
                 _ if self.refused() => return Err(Said::Refused),
                 Ok(true) => {}
                 Ok(false) => return Err(Said::Refused),
@@ -851,11 +847,11 @@ impl<'m> Cases<'_, 'm> {
                     }));
             };
             if machine.collection().is_some() {
-                adds(None, &is_of_none);
+                adds(None, &|step| step.is_of_none());
             }
             for member in self.instances(*machine)? {
                 let state = self.state_of(*machine, member)?;
-                adds(member, &|step| step.leaves(state) && !is_of_none(step));
+                adds(member, &|step| step.leaves(state) && !step.is_of_none());
             }
         }
         Ok(leaves)
@@ -879,37 +875,52 @@ impl<'m> Cases<'_, 'm> {
         (s.at_case(Some(self.case.clone())), w)
     }
 
-    /// Whether `rule`, one of a state of one of `machines`, holds where the run
-    /// stands, of each instance of its machine.
-    fn rule_holds(
-        &self,
-        rule: RuleId,
-        machines: &[(usize, MachineRef<'m>)],
-    ) -> Result<bool, Option<NoValue>> {
+    /// The machine of the design the rule `rule` stands under, with its place,
+    /// none where it stands under none.
+    fn stands_under(&self, rule: RuleId) -> Option<(usize, MachineRef<'m>)> {
+        let model = self.within.model();
+        let under = model.rule_machine(model.bodies().sound(rule)?)?;
+        let all = self.runs.get().map_or_default(Vec::as_slice);
+        let mut each = all.iter().map(|one| one.machine).enumerate();
+        each.find(|(_, machine)| machine.declared().id() == under)
+    }
+
+    /// Whether the machine the rule `rule` stands under exited, so the rule says
+    /// nothing any more.
+    fn is_over(&self, rule: RuleId) -> bool {
+        let of = self.stands_under(rule);
+        of.is_some_and(|(nth, _)| self.running(|run| run.kept.gone.contains(&nth)))
+    }
+
+    /// Whether `rule`, one of a state, holds where the run stands, of each
+    /// instance of its machine.
+    fn rule_holds(&self, rule: RuleId) -> Result<bool, Option<NoValue>> {
         let holds = || {
             let (mut s, mut w) = self.standing();
             let holds = s.state_rule(rule, &mut w);
             self.by_given(holds, w.given_holds())
         };
-        let of = (machines.iter())
-            .map(|(_, machine)| *machine)
-            .find(|machine| machine.collection().is_some() && machine.held_when(rule).is_some());
-        let Some(machine) = of else {
+        if self.is_over(rule) {
+            return Ok(true);
+        }
+        let of = self.stands_under(rule);
+        let many = of.filter(|(_, machine)| machine.collection().is_some());
+        let Some((_, machine)) = many else {
             return holds();
         };
         let instances = self.instances(machine).map_err(|_| None)?;
         if instances.is_empty() {
             // One that reads an instance says nothing where there is none.
+            if machine.rule_reads_one(rule) {
+                return Ok(true);
+            }
             self.running(|run| (run.absent, run.wants) = (true, false));
             let holds = holds();
             let is_away = self.running(|run| {
                 run.absent = false;
                 run.wants
             });
-            return match holds {
-                Err(_) if is_away => Ok(true),
-                holds => holds,
-            };
+            return if is_away { Ok(true) } else { holds };
         }
         for member in instances {
             self.seats(machine, member).map_err(|_| None)?;
@@ -939,26 +950,49 @@ impl<'m> Cases<'_, 'm> {
         }
     }
 
-    /// What the instances of `machine` are once the one that takes its step is
-    /// `is`, or is none of them.
-    fn moved(&self, machine: MachineRef<'m>, is: Option<EvalValue>) -> Option<EvalValue> {
-        let (root, path) = at_of(machine.collection()?);
-        let nth = self.running(|run| run.member)?;
-        let mut each = self.case.holds(root, &path)?;
-        let was = members_of(&each)?.into_iter().nth(nth)?;
-        match &mut each {
+    /// What the instances of `machine`, which the calls of its step left as
+    /// `each`, are once the one that takes it is `is`, or is none of them. The
+    /// step is none where it moves one the calls did not leave as it was.
+    fn moved(
+        &self,
+        machine: MachineRef<'m>,
+        mut each: EvalValue,
+        is: Option<&EvalValue>,
+    ) -> Result<Option<EvalValue>, Said> {
+        let Some((nth, was)) = self.stood(machine) else {
+            return Ok(None);
+        };
+        let is_there = match &mut each {
             ValueOf::Set(items) => {
-                items.remove(&was);
-                items.extend(is);
+                let is_there = items.remove(&was);
+                items.extend(is.cloned());
+                is_there
             }
             ValueOf::List(items) => {
                 let mut all = items.to_vec();
-                all.splice(nth..=nth, is);
-                *items = all.into();
+                let is_there = |at: &usize| all.get(*at) == Some(&was);
+                let at = [nth].into_iter().chain(0..all.len()).find(is_there);
+                if let Some(at) = at {
+                    all.splice(at..=at, is.cloned());
+                    *items = all.into();
+                }
+                at.is_some()
             }
-            _ => return None,
+            _ => return Ok(None),
+        };
+        if is.is_some() && !is_there {
+            return Err(Said::Refused);
         }
-        Some(each)
+        Ok(Some(each))
+    }
+
+    /// The instance of `machine` that takes the step, with its place among
+    /// those there before it.
+    fn stood(&self, machine: MachineRef<'m>) -> Option<(usize, EvalValue)> {
+        let (root, path) = at_of(machine.collection()?);
+        let nth = self.running(|run| run.member)?;
+        let was = members_of(&self.case.holds(root, &path)?)?;
+        Some((nth, was.into_iter().nth(nth)?))
     }
 
     /// Chooses the event and the state `step` is taken on and goes to.
@@ -1131,7 +1165,7 @@ impl<'m> Cases<'_, 'm> {
             if self.refused() || matches!(w.given_holds(), GivenHolds::Refused) {
                 return Err(Said::Refused);
             }
-            self.finds_members(of.step(), (&mut s, &mut w));
+            self.finds_members(of.step(), (&mut s, &mut w))?;
             let is_done = self.running(|run| {
                 let is_done = run.stage == Stage::Giving || !run.wants;
                 if is_done {
@@ -1156,29 +1190,37 @@ impl<'m> Cases<'_, 'm> {
         &self,
         step: StepRef<'m>,
         (s, w): (&mut Session<'m, H>, &mut Evaluator<'m, InRun<'m>>),
-    ) {
+    ) -> Result<(), Said> {
         let machine = step.machine();
         let (Some(each), Some(at)) = (machine.collection(), stands_in(machine)) else {
-            return;
+            return Ok(());
         };
         let is_known = self.running(|run| run.members.is_some());
         if is_known || !moves_member(step) {
-            return;
+            return Ok(());
         }
-        let moved = if step.exits() {
-            self.moved(machine, None)
-        } else {
-            let ty = machine.instance_ty();
-            let is = ty.map(|ty| s.atom(&atom_at(&at, Moment::After), ty, step.at(), w));
-            let is = is.and_then(|is| Session::<'m, H>::whole_of(is).ok());
-            is.and_then(|is| self.moved(machine, Some(is)))
+        let called = (s.plan()).map_or(Moment::Before, |plan| plan.before(Moment::After));
+        let mut read = |atom: Atom, ty: Option<TyId>| {
+            let value = s.atom(&atom, ty?, step.at(), w);
+            Session::<'m, H>::whole_of(value).ok()
         };
-        if let Some(moved) = moved {
+        let Some(left) = read(Atom::held(each, called), machine.place_ty(each)) else {
+            return Ok(());
+        };
+        let is = if step.exits() {
+            None
+        } else {
+            let is = read(atom_at(&at, Moment::After), machine.instance_ty());
+            let Some(is) = is else { return Ok(()) };
+            Some(is)
+        };
+        if let Some(moved) = self.moved(machine, left, is.as_ref())? {
             self.running(|run| {
                 (run.left).push((Atom::held(each, Moment::After), moved.clone()));
                 run.members = Some(moved);
             });
         }
+        Ok(())
     }
 
     /// Takes `step`, which is `nth`, from where the run stands, and asks of it
@@ -1263,14 +1305,15 @@ impl<'m> Cases<'_, 'm> {
                 held.retain(|(one, _), _| one != root);
                 held.insert((*root, Box::default()), None);
             }
-            run.kept.gone.extend(is_gone.then_some(nth.machine));
             run.brought = None;
             run.kept.mail.clone()
         });
         self.values.borrow_mut().forget(&held, &mail);
         self.running(|run| {
             let before = std::mem::replace(&mut run.held, held);
-            run.before.push(Rc::new(before));
+            let gone = run.kept.gone.clone();
+            run.before.push((Rc::new(before), gone));
+            run.kept.gone.extend(is_gone.then_some(nth.machine));
             run.steps.push(nth);
             run.taken += 1;
             run.member = None;
@@ -1324,6 +1367,32 @@ impl<'m> Cases<'_, 'm> {
         }
     }
 
+    /// Has one of the many instances of `machine` there are after `step`, which
+    /// `s` is across, stand where a rule of any of them reads one: false where
+    /// there is none.
+    fn seats_any<H: Stepping<'m>>(
+        &self,
+        (machine, step): (MachineRef<'m>, StepRef<'m>),
+        (s, w): (&mut Session<'m, H>, &mut Evaluator<'m, InRun<'m>>),
+    ) -> Result<bool, Said> {
+        let each = (machine.collection()).and_then(|each| Some((each, machine.place_ty(each)?)));
+        let (each, ty) = each.ok_or(Said::Unread)?;
+        let each = s.atom(&Atom::held(each, Moment::After), ty, step.at(), w);
+        let each = Session::<'m, H>::whole_of(each);
+        if self.refused() {
+            return Err(Said::Refused);
+        }
+        let each = each.map_err(|why| self.no_answer(Some(why)))?;
+        let mut each = members_of(&each).ok_or_else(|| self.no_answer(None))?;
+        if each.is_empty() {
+            return Ok(false);
+        }
+        let nth = self.values.borrow_mut().choose(each.len());
+        let one = each.swap_remove(nth);
+        self.running(|run| run.held.insert(at_of(&machine.any_member()), Some(one)));
+        Ok(true)
+    }
+
     /// What evaluation says of whether the step of `goal` keeps its rule from
     /// where the run, whose steps `machines` take, stands.
     fn asks<H: KeptBy<'m>>(&self, goal: H, machines: &[(usize, MachineRef<'m>)]) -> Said {
@@ -1335,6 +1404,16 @@ impl<'m> Cases<'_, 'm> {
             return said;
         }
         self.running(|run| run.stage = Stage::Giving);
+        if self.is_over(goal.rule().id()) {
+            return Said::Held;
+        }
+        if let Some(of) = goal.step().asked_of_any(goal.rule().id()) {
+            match self.seats_any((of, goal.step()), (&mut s, &mut w)) {
+                Ok(true) => {}
+                Ok(false) => return Said::Held,
+                Err(said) => return said,
+            }
+        }
         s.recording = true;
         let holds = s.keeps(&mut w);
         s.recording = false;
@@ -1346,7 +1425,10 @@ impl<'m> Cases<'_, 'm> {
             return said;
         }
         let read = Self::read_of(&mut s);
-        self.broke(Some(goal.rule().id()), machines, read)
+        // Asked of any one instance, it was given of that one alone.
+        let rule = goal.rule().id();
+        let own = (goal.step().asked_of_any(rule).is_none()).then_some(rule);
+        self.broke(own, machines, read)
     }
 
     /// Each place and event `s` read since it noted what it reads, with its
@@ -1410,20 +1492,22 @@ impl<'m> Cases<'_, 'm> {
             .collect();
         let (before, now) = self.running(|run| {
             run.stage = Stage::Looking;
-            (run.before.clone(), run.held.clone())
+            let now = (Rc::new(run.held.clone()), run.kept.gone.clone());
+            (run.before.clone(), now)
         });
         let last = before.len();
-        let now = Rc::new(now);
-        let mut stood = before.into_iter().chain([Rc::clone(&now)]).enumerate();
-        let found = stood.find_map(|(at, held)| {
-            self.running(|run| run.held = Held::clone(&held));
+        let mut stood = before.into_iter().chain([now.clone()]).enumerate();
+        let found = stood.find_map(|(at, (held, gone))| {
+            self.running(|run| (run.held, run.kept.gone) = (Held::clone(&held), gone));
             let mut asked = rules.iter().filter(|rule| at < last || Some(**rule) != own);
             asked
-                .find(|rule| self.rule_holds(**rule, machines) != Ok(true))
+                .find(|rule| self.rule_holds(**rule) != Ok(true))
                 .copied()
         });
         self.running(|run| {
-            (run.held, run.stage) = (Rc::unwrap_or_clone(now), Stage::Giving);
+            let (held, gone) = now;
+            (run.held, run.kept.gone) = (Rc::unwrap_or_clone(held), gone);
+            run.stage = Stage::Giving;
         });
         found
     }
