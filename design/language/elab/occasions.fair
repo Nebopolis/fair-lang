@@ -7,7 +7,7 @@ record Named { sym: Sym, with_pattern: bool }
 enum OnRead = step { named: Named } | pattern { named: Named, binds: bool } | condition | refused
 enum Conjunct = steps { named: list[Named] } | condition | refused
 
-enum Names = an_op | a_variant { taken_by_a_machine: bool } | another
+enum Names = an_op | a_variant | another
 record WrittenAlone { sym: Sym, names: Names, is_a_word: bool, is_the_machines_event: bool }
 
 fn read_alone(one: WrittenAlone, under_a_routine: bool) → OnRead = (
@@ -15,14 +15,8 @@ fn read_alone(one: WrittenAlone, under_a_routine: bool) → OnRead = (
   | (true, _) → OnRead.condition
   | (_, WrittenAlone { is_a_word = true, is_the_machines_event = true, etc }) → OnRead.refused
   | (_, WrittenAlone { is_a_word = true, etc }) → OnRead.condition
-  | (_, WrittenAlone { names = Names.an_op, @sym, etc }) → OnRead.step {
-    named = Named { sym, with_pattern = false }
-  }
-  | (
-    _,
-    WrittenAlone { names = Names.a_variant { taken_by_a_machine = true }, @sym, etc }
-  ) → OnRead.step { named = Named { sym, with_pattern = false } }
-  | _ → OnRead.condition
+  | (_, WrittenAlone { names = Names.another, etc }) → OnRead.condition
+  | (_, WrittenAlone { @sym, etc }) → OnRead.step { named = Named { sym, with_pattern = false } }
 )
 rule r_a_rule_under_a_routine_drops_no_condition must then (
   ∀ one ∈ WrittenAlone · read_alone(one, true) = OnRead.condition
@@ -30,15 +24,9 @@ rule r_a_rule_under_a_routine_drops_no_condition must then (
 rule r_a_word_is_never_taken_for_a_step must then (
   ∀ one ∈ WrittenAlone · ∀ under ∈ bool · one.is_a_word ⇒ ¬ (read_alone(one, under) is step)
 )
-rule r_only_an_op_or_an_event_some_machine_takes_is_a_step must then (
+rule r_a_name_that_is_no_op_and_no_variant_is_no_step must then (
   ∀ one ∈ WrittenAlone
-  · (
-    ∀ under ∈ bool
-    · (
-      read_alone(one, under) is step
-      ⇒ one.names = Names.an_op ∨ one.names = Names.a_variant { taken_by_a_machine = true }
-    )
-  )
+  · ∀ under ∈ bool · one.names = Names.another ⇒ ¬ (read_alone(one, under) is step)
 )
 
 fn steps_named(any: list[OnRead]) → list[Named] = flatten(
@@ -48,13 +36,13 @@ fn steps_named(any: list[OnRead]) → list[Named] = flatten(
 fn matched_twice(named: list[Named]) → bool = (
   ∃ one ∈ named · one.with_pattern ∧ (count other ∈ named · other.sym = one.sym) > 1
 )
-fn conjunct_read(any: list[OnRead], earlier: list[Named]) → Conjunct = (
+fn conjunct_read(any: list[OnRead], after_steps: bool) → Conjunct = (
   match any
   | _ when (∃ one ∈ any · one is refused) → Conjunct.refused
   | _ when (∃ one ∈ any · one = OnRead.condition) → (
     match (∃ one ∈ any · one is pattern) | true → Conjunct.refused | false → Conjunct.condition
   )
-  | _ when matched_twice(earlier ++ steps_named(any)) → Conjunct.refused
+  | _ when after_steps ∨ matched_twice(steps_named(any)) → Conjunct.refused
   | _ when length(any) > 1 ∧ (∃ one ∈ any · one is pattern { binds = true, etc }) → Conjunct.refused
   | _ → Conjunct.steps { named = steps_named(any) }
 )
@@ -65,18 +53,21 @@ rule r_a_pattern_among_conditions_is_refused_and_a_plain_step_there_is_a_conditi
     · (
       conjunct_read(
         [OnRead.condition, OnRead.pattern { named = Named { sym, with_pattern = true }, binds }],
-        []
+        false
       )
       = Conjunct.refused
       ∧ (
         conjunct_read(
           [OnRead.condition, OnRead.step { named = Named { sym, with_pattern = false } }],
-          []
+          false
         )
         = Conjunct.condition
       )
     )
   )
+)
+rule r_a_when_names_its_steps_in_one_conjunct must then (
+  ∀ one ∈ OnRead · ¬ (conjunct_read([one], true) is steps)
 )
 rule r_an_event_with_a_pattern_is_named_once_in_the_whole_when must then (
   ∀ sym ∈ Sym
@@ -84,8 +75,11 @@ rule r_an_event_with_a_pattern_is_named_once_in_the_whole_when must then (
     ∀ first, again ∈ bool
     · (
       conjunct_read(
-        [OnRead.step { named = Named { sym, with_pattern = again } }],
-        [Named { sym, with_pattern = first }]
+        [
+          OnRead.step { named = Named { sym, with_pattern = first } },
+          OnRead.step { named = Named { sym, with_pattern = again } }
+        ],
+        false
       )
       = Conjunct.refused
       ⇔ first ∨ again
@@ -104,7 +98,7 @@ rule r_a_pattern_binds_names_only_where_it_stands_alone must then (
             OnRead.pattern { named = Named { sym = a, with_pattern = true }, binds },
             OnRead.step { named = Named { sym = b, with_pattern = false } }
           ],
-          []
+          false
         )
         = Conjunct.refused
       )

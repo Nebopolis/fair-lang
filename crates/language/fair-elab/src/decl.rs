@@ -427,35 +427,11 @@ impl<'a> Elab<'_, 'a> {
         self.draft.events = Events::No;
         if let Some(found) = reached.symbol() {
             return Occasion::of(found)
-                .filter(|_| self.is_step(found))
                 .map_or(OnRead::Condition, |occasion| OnRead::Step(occasion, names));
         }
         reached.two_ways().map_or(OnRead::Condition, |why| {
             OnRead::Refused(why, names, Vec::new())
         })
-    }
-
-    /// Whether a step takes the op, variant or subset `found`: a variant is
-    /// an event only of the enum some machine takes events of, or of what
-    /// happens to a process, and a value of its enum anywhere else.
-    fn is_step(&self, found: Sym) -> bool {
-        let layer = self.types.tables().0;
-        let (names, symbols) = (layer.names(), layer.names().symbols());
-        let process = |one| names.process_events().case(one).is_some();
-        if OpId::of(found).is_some() || VariantId::of(found).is_some_and(process) {
-            return true;
-        }
-        let name = symbols.get(found).name();
-        let takes = |machine: MachineId| match layer.sigs().of(machine).map(|sig| sig.on) {
-            Ok(Some(on)) => {
-                let on = layer.types().ty(on);
-                on.rests_on().is_some() || on.state_named(name, symbols) == Some(found)
-            }
-            Ok(None) => false,
-            // The error of a machine's own line is the one shown.
-            Err(_) => true,
-        };
-        symbols.ids().filter_map(MachineId::of).any(takes)
     }
 
     /// The pattern `pat` a disjunct of a rule's `when` is written as, read
@@ -787,8 +763,9 @@ impl<'a> Elab<'_, 'a> {
 
     /// Why the disjuncts `named` of the conjunct `conjunct` of a rule's
     /// `when`, after the steps `before` its earlier conjuncts take, stand
-    /// as no occasion and no condition, where they hold an error or an
-    /// event pattern stands among them as it may not.
+    /// as no occasion and no condition, where they hold an error, an earlier
+    /// conjunct names the steps already, or an event pattern stands among
+    /// them as it may not.
     fn refusal(
         &mut self,
         conjunct: Node<'a, Expr>,
@@ -831,6 +808,9 @@ impl<'a> Elab<'_, 'a> {
         });
         let what = if named_twice {
             "an occasion names an event it matches with a pattern once"
+        } else if !before.is_empty() {
+            "a `when` names its steps in one conjunct: write `a ∨ b` for a rule on either step, \
+             and compare a value, as in `x = b`"
         } else if binds && named.len() > 1 {
             "a pattern binds with `@f` only where it is its conjunct's one occasion, \
              as one of several patterns binds no name"

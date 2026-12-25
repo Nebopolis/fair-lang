@@ -231,7 +231,7 @@ fn a_name_bound_beside_a_word_of_the_same_spelling_is_an_error_that_names_both()
                 fn whole(m: int?) → int = 0\n\
                 \x20 rule r_bind must then (match m | none → true | @result → result = 0)\n\
                 \x20 rule r_unread must then (match m | none → true | @result → m ≠ none)\n\
-                rule r_binder must when Files.Has then ∃ input ∈ int · input = 0\n";
+                rule r_binder must when Files.Has then ∃ input ∈ int · input = 0 ∧ input < 1\n";
     design(text, |design| {
         let both = |name: &str, word: &str, kind: &str, path: &str| {
             format!(
@@ -262,7 +262,8 @@ fn a_word_that_is_a_variant_asked_there_is_an_error_that_names_both() {
         let both = |name: &str, word: &str, variant: &str| {
             format!(
                 "names.ambiguous `{name}` is both the word for {word} and the variant \
-                 `{variant}` asked here: write the variant by its enum's path"
+                 `{variant}` asked here: write the variant by its enum's path, or rename the \
+                 variant where the word is meant"
             )
         };
         let expected = [
@@ -274,16 +275,28 @@ fn a_word_that_is_a_variant_asked_there_is_an_error_that_names_both() {
 }
 
 #[test]
-fn a_variant_no_machine_takes_is_a_value_in_a_when_and_no_step() {
+fn a_name_the_design_gives_an_ops_input_is_hidden_as_any_local_is() {
+    let text = "record task { n: int }\nvar tasks: set[task]\n\
+                interface Files\n  op Claim(t: task) → bool\n\
+                rule r_claim must when Files.Claim ∧ t.n = 0 then answer ⇒ (∃ t ∈ tasks · t.n > 0)\n";
+    design(text, |design| {
+        assert_eq!(said(design), Vec::<String>::new());
+    });
+}
+
+#[test]
+fn a_step_joined_to_a_step_and_a_step_under_a_function_are_errors() {
     let text = "enum light = lit | dark\n\
                 interface Files\n  op Has(int) → bool\n\
                 rule r_op must when Files.Has ∧ lit then answer\n\
                 fn asks(m: int) → bool\n  rule r_fn must when lit then result\n";
     design(text, |design| {
         let diags = said(design);
-        assert_eq!(diags.len(), 2, "{diags:?}");
-        let asked = |diag: &String| diag.starts_with("types.mismatch a bool is asked here");
-        assert!(diags.iter().all(asked), "{diags:?}");
+        let [joined, under] = &diags[..] else {
+            panic!("two errors, not {diags:?}");
+        };
+        assert!(joined.contains("a `when` names its steps in one conjunct"));
+        assert!(under.starts_with("types.mismatch a bool is asked here"));
     });
 }
 

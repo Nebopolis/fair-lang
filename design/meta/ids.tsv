@@ -532,7 +532,7 @@
 20pfefrh	op	language/types	qzzb9dq3	args_through	9d8bcac3
 217m96h5	op	language/sema	k0kpvmhd	named	e23414cc
 219h3e4p	record	language/syntax		OwnLine	f4e86cbb
-21kqbk8q	fn	language/elab		conjunct_read	d95c7e4b
+21kqbk8q	fn	language/elab		conjunct_read	0e56367c
 21sbq4y0	rule	foundation/form		r_an_unread_part_writes_back_the_tree_it_was	fe7b0843
 21vax7t4	fn	language/deliverables		is_extension	9c8f7da3
 21wqf2hm	fn	language/edits		covers	24d8a474
@@ -1258,7 +1258,7 @@
 56awycvz	record	language/syntax		Change	0c2586ce
 56eby69z	enum	language/syntax		TokClass	5b8aa39f
 56jnzabt	section	language/edits		why_it_is_refused	a2facb69
-56msgd21	enum	language/elab		Names	22e6b582
+56msgd21	enum	language/elab		Names	d3e92ec9
 572raf0c	op	language/base	2njmjv2m	declared	70cf50ed
 5763vbnv	case	language/terms	n7xrd638		82eb15a7
 577gn8dx	case	language/interp	73q24y9a		7f2fd9a5
@@ -1502,7 +1502,7 @@
 690hcb8g	op	language/sema	7vbtrnsp	repeated	d95a2e9f
 69avz0xc	section	language/prove		runs_waits	a2facb69
 69cqyamd	record	language/interp/stepping		StepSession	add11f93
-69gycvwm	rule	language/elab		r_an_event_with_a_pattern_is_named_once_in_the_whole_when	da8cf07e
+69gycvwm	rule	language/elab		r_an_event_with_a_pattern_is_named_once_in_the_whole_when	b140bdb4
 69jxsnre	fn	language/elab		refusal	2f963ea0
 69n0yp9g	rule	foundation/os		r_a_write_that_changes_nothing_is_no_change	b07508ea
 69z2ax28	fn	cli		crossed_part	eeca53ee
@@ -2114,7 +2114,7 @@
 8z3wfxzy	rule	language/prove	carq2218	an_arm_that_may_not_leave_bounds_nothing	2f37f0a5
 8zd6d6jz	section	cli		what_a_command_must_have_seen	a2facb69
 8zkkyg3y	enum	language/syntax		Rest	7febe5e7
-8zp6z0pt	rule	language/elab		r_a_pattern_among_conditions_is_refused_and_a_plain_step_there_is_a_condition	bbf00869
+8zp6z0pt	rule	language/elab		r_a_pattern_among_conditions_is_refused_and_a_plain_step_there_is_a_condition	36b72497
 8zpa2ys8	type	language/terms		TermId	43d644c9
 901pde02	fn	language/lang_base		mapped_run	7ac55250
 9029xh5r	op	language/base	rj5xwqtq	parse	2b13d85b
@@ -2372,7 +2372,7 @@ a2emxdr5	fn	language/check		place_of	dd0ef815
 a2r1q1cc	fn	language/edits		reads_as_nothing	811a1a1b
 a2spc8qx	enum	language/solve		SessionEvent	08a94efa
 a2sw18dv	enum	language/sema		NotTaken	b2bab51d
-a2vbg1yn	rule	language/elab		r_a_pattern_binds_names_only_where_it_stands_alone	5a76a277
+a2vbg1yn	rule	language/elab		r_a_pattern_binds_names_only_where_it_stands_alone	1e2841d4
 a31f2pdk	fn	language/deliverables		ahead	bc999ca9
 a32stt3q	provided	foundation/os	zedt9tjs		d90a34e4
 a33kvppf	fn	model		found_sometimes	57f80bc6
@@ -3022,6 +3022,7 @@ cyd0e0qq	record	language		JudgedGoal	adb7ca50
 cyesde7x	record	language/syntax		Spot	756b574e
 cygtayd6	op	language/types	k1z4efm0	members_of	329b6fe6
 cykb3pfe	fn	language/solve		left_untold	3464df81
+cynzvqmq	rule	language/elab		r_a_when_names_its_steps_in_one_conjunct	5f697bd5
 cyqc4dhe	rule	language/check		a_question_uses_what_its_goal_may_rest_on	2acfa243
 cytsxr8k	case	foundation/os	0tr5ggd6		17845761
 cyvp3w8j	transition	foundation/os	24jzeeag		e6520fd2
@@ -3986,6 +3987,7 @@ h3t3mr0x	case	language/names	kpry1571		731555fc
 h3tpbms1	section	language/edits		a_design_with_its_keys	a2facb69
 h3x9m7vp	enum	language/core		WriteFault	59037149
 h3znmd3s	case	language/terms	g4tk9f8k		f4b39bed
+h40j6302	rule	language/elab		r_a_name_that_is_no_op_and_no_variant_is_no_step	1af57b66
 h41v2qdm	const	language/names		two_states	74004e03
 h479gep7	fn	cli		does_what_verify_is_asked	61413473
 h4kvvtfq	type	language/names		MethodId	43d644c9
@@ -4299,7 +4301,6 @@ jdsemc2a	case	language/deliverables	0b1bbd52		cd714166
 je13gh70	fn	language/names		members_of	5d35a456
 je17asa1	fn	foundation/os		holds_of	629ce4ba
 je1jcphq	section	language/value		what_holds_of_values	a2facb69
-je2ts7zc	rule	language/elab		r_only_an_op_or_an_event_some_machine_takes_is_a_step	b8e759a1
 je5fwvpf	op	language/names	w44m3wpa	asked_enum_may_name	375f05d0
 je845vh1	op	language/core_ids	4byzpr1v	after	5fb70868
 jecqxj7r	case	language/types	7b96fs6x		9eb8db99
@@ -5040,7 +5041,7 @@ nkqdyscf	case	language/interp	v4hv6ft7		ccd15814
 nm3d5nft	fn	cli		asks_coverage	4dde19cf
 nm55x1r0	section	language/sema		what_a_step_is	a2facb69
 nm7j0kns	section	language/types		what_a_type_is	a2facb69
-nm9adyn5	fn	language/elab		read_alone	bd0efde9
+nm9adyn5	fn	language/elab		read_alone	7f8006e9
 nmfk4tkk	section	language/lang_derive		one_layered_field	a2facb69
 nmghyywy	fn	language/sema		fixed	dd1e3d3e
 nmpz8tna	case	language/terms	vc723kkq		fbde474f
