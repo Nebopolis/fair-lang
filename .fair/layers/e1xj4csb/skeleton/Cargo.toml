@@ -1,0 +1,19 @@
+[package]
+name = "fair-compare"
+description = "Shows that what a question of a .fair design claims holds for values of any size, by comparing them alone"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Exact numbers.
+fair-lang-base = { path = "../fair-lang-base" }
+# The questions it reads, as data.
+fair-core = { path = "../fair-core" }
+# The search over what a candidate says is true.
+batsat.workspace = true
+
+[lints]
+workspace = true

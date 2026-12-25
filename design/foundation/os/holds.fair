@@ -1,0 +1,184 @@
+# fair
+use std.observed { fact, observed, outside }
+use std.sets
+use std.strings
+use foundation.form { NonNeg }
+use language.base { Failure }
+
+section who_holds_a_lock
+
+var locks: map[path, Pid]
+fn taken(was: map[path, Pid], now_held: map[path, Pid], p: path, by_pid: Pid) → bool = (
+  lookup(now_held, p) = by_pid
+  ∧ (∀ q ∈ sets.keys(was) ∪ sets.keys(now_held) · q = p ∨ lookup(now_held, q) = lookup(was, q))
+)
+
+section a_path_held_while_its_process_lives
+
+const held_wait: duration = 10s
+const folder_lock: path = "sweep.lock"
+fn folder_lock_of(p: path) → path = join_path(parent(p), folder_lock)
+const name_most: int = 255
+const socket_path_most: int = 103
+const max_dir_prefix: int = 240
+const max_short_prefix: int = 65
+
+enum Holds = file | dir
+fn holds_suffix(h: Holds) → text
+  | Holds.file → ".held"
+  | Holds.dir → ".held-dir"
+fn holds_of(suffix: text) → Holds? = (
+  match suffix | ".held" → Holds.file | ".held-dir" → Holds.dir | _ → none
+)
+fn with_suffix(p: path, suffix: text) → path ∈ path where (
+  path_text(self) = path_text(p) ++ suffix ∧ parent(self) = parent(p)
+)
+rule r_a_lock_file_says_what_it_holds_and_sits_beside_it must then (
+  (∀ h ∈ Holds · holds_of(holds_suffix(h)) = h)
+  ∧ (∀ h ∈ HeldPath · parent(h.lock_file()) = parent(h.path))
+)
+
+enum HoldState = free | held | abandoned
+enum HoldEvent =
+  | claimed { folder_free: bool } via observed { by = system }
+  | claim_broke via observed { by = filesystem }
+  | path_made via observed { by = system }
+  | dropped { folder_free: bool, went: bool } via observed { by = system }
+  | holder_ended via observed { by = system }
+  | swept { folder_free: bool, went: bool } via observed { by = system }
+record Hold { state: HoldState, path_there: bool, lock_there: bool }
+
+effect take_lock writes lock_there
+  rule r_the_lock_file_stands must then lock_there'
+effect make_path writes path_there
+  rule r_the_path_stands must then path_there'
+effect clear_away(went: bool) writes path_there, lock_there
+  rule r_the_path_goes_and_then_its_lock_file must then (
+    path_there' = (path_there ∧ ¬ went) ∧ ¬ lock_there'
+  )
+
+component path_holder
+machine held_path of path_holder over Hold.state on HoldEvent initial free
+  free, abandoned on claimed { @folder_free }
+    | folder_free → held do take_lock
+    | else → stay
+  held on claimed → stay
+  free, abandoned on claim_broke → abandoned do take_lock
+  held on claim_broke → stay
+  free, held, abandoned on path_made → stay do make_path
+  held on dropped { @folder_free, @went }
+    | folder_free → free do clear_away(went)
+    | else → abandoned
+  held on holder_ended → abandoned
+  held on swept → stay
+  abandoned on swept { @folder_free, @went }
+    | folder_free → free do clear_away(went)
+    | else → stay
+  free on swept → stay
+  free, abandoned on dropped, holder_ended → stay
+  rule r_a_live_path_outlasts_every_sweep_and_claim must when (
+    (swept ∨ claimed ∨ claim_broke) ∧ state = HoldState.held
+  ) then state' = HoldState.held ∧ path_there' = path_there ∧ lock_there' = lock_there
+  rule r_a_lock_file_stands_while_a_path_is_held_or_left must then (
+    lock_there ⇔ state ∈ { held, abandoned }
+  )
+
+opaque record DirPrefix { word: (text where is_file_word(self, max_dir_prefix)) }
+fn is_file_word(t: text, most: int) → bool ∈ bool where (
+  self ⇒ t ≠ "" ∧ t ≠ "." ∧ t ≠ ".." ∧ length(t) ≤ most ∧ ¬ strings.contains(t, "/")
+)
+
+section a_socket_one_user_speaks_on
+
+pub opaque record ShortPrefix { word: (text where is_file_word(self, max_short_prefix)) }
+const digest_digits: int = 16
+fn short_folder(prefix: ShortPrefix, owner: Uid) → text = (
+  "/tmp/" ++ prefix.word ++ "-" ++ strings.decimal(owner)
+)
+component fnv_1a
+  via outside
+fn digest_word(p: path) → text ∈ text where (
+  length(self) = digest_digits ∧ ¬ strings.contains(self, "/")
+)
+rule r_two_long_paths_share_no_socket must by assumption then (
+  ∀ p, q ∈ path · digest_word(p) = digest_word(q) ⇒ p = q
+)
+  via fact {
+    of = fnv_1a,
+    source = "64-bit FNV-1a: two paths of one user meet by chance about once in 2^64, and by design easily"
+  }
+pub opaque record SocketAt { wanted: path, path: path, short: path, owner: Uid }
+  pub op `of`(wanted: path, owner: Uid, prefix: ShortPrefix) → SocketAt = SocketAt {
+    wanted,
+    path = (
+      match length(path_text(wanted)) ≤ socket_path_most
+      | true → wanted
+      | false → path_of(short_folder(prefix, owner) ++ "/" ++ digest_word(wanted) ++ ".sock")
+    ),
+    short = path_of(short_folder(prefix, owner)),
+    owner
+  }
+rule r_a_short_socket_path_always_fits_an_address must then (
+  length("/tmp/")
+  + max_short_prefix
+  + length("-" ++ strings.decimal(uid_most) ++ "/")
+  + digest_digits
+  + length(".sock")
+  = socket_path_most
+)
+rule r_a_path_that_fits_is_bound_where_it_was_wanted must then (
+  ∀ p ∈ path
+  · (
+    ∀ owner ∈ Uid
+    · (
+      ∀ prefix ∈ ShortPrefix
+      · length(path_text(p)) ≤ socket_path_most ⇒ SocketAt.of(p, owner, prefix).path = p
+    )
+  )
+)
+rule r_a_held_folder_name_always_fits must then (
+  ∀ d ∈ DirPrefix · length(d.word) + 6 + length(holds_suffix(Holds.dir)) ≤ name_most
+)
+fn answered(user: Uid, at: SocketAt, server: Uid?) → Result[UserStream?, OsError] = (
+  match server
+  | none → Result.ok { value = none }
+  | @peer when peer = user → Result.ok { value = UserStream { peer = user } }
+  | @peer → Result.err {
+    error = OsError { failed = Failed.foreign_peer { path = at.path, peer = peer, user } }
+  }
+)
+fn connected(user: Uid, at: SocketAt, server: Result[Uid?, IoKind]) → Result[
+  UserStream?,
+  OsError
+] = (
+  match server
+  | Result.err { @error } → Result.err {
+    error = OsError { failed = Failed.socket { path = at.path, kind = error } }
+  }
+  | Result.ok { @value } → answered(user, at, value)
+)
+rule r_nothing_is_sent_to_another_user must then (
+  ∀ at ∈ SocketAt
+  · (
+    ∀ user, server ∈ Uid
+    · (
+      match answered(user, at, server)
+      | Result.ok { @value } → server = user ∧ value ≠ none
+      | Result.err { @error } → server ≠ user ∧ error.failure() = Failure.refused
+    )
+  )
+)
+rule r_a_socket_that_fails_is_told_from_one_no_one_serves must then (
+  ∀ at ∈ SocketAt
+  · (
+    ∀ user ∈ Uid
+    · (
+      ∀ kind ∈ IoKind
+      · (
+        match connected(user, at, Result.err { error = kind })
+        | Result.err { @error } → error.io_kind() = kind
+        | _ → false
+      )
+    )
+  )
+)

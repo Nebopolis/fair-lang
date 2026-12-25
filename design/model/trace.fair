@@ -1,0 +1,282 @@
+# fair
+use std.graph
+use std.sets
+use std.strings
+use language { MachineTransition }
+
+section a_trace_a_program_wrote
+
+const TRACE_VERSION: int = 1
+
+pub enum TraceFieldValue = bool { value: bool } | int { value: int } | text { value: text } | null
+pub record TraceEvent {
+  machine: text,
+  instance: text?,
+  state: text,
+  event: text,
+  next: text,
+  fields: map[text, TraceFieldValue] = {},
+  actions: list[text] = []
+}
+pub enum TraceActions = observed | explicit_adapter
+pub enum TraceMismatchKind =
+  | version_mismatch
+  | malformed_json
+  | unknown_machine
+  | invalid_initial
+  | state_discontinuity
+  | illegal_transition
+  | unknown_field
+  | unmodeled_action
+pub record TraceMismatch { line: (int where self ≥ 1), kind: TraceMismatchKind }
+
+pub enum TraceFileFault = unreadable | not_text | missing
+
+section what_one_step_may_say
+
+const init_event: text = "INIT"
+
+fn path_matches(declared: text, seen: text) → bool = (
+  declared = seen ∨ (strings.ends_with(declared, "." ++ seen) ∧ ¬ strings.contains(seen, "."))
+)
+fn steps_taken(m: LoweredMachine, ev: TraceEvent) → list[MachineTransition] = (
+  each t ∈ m.transitions
+  where t.from = ev.state ∧ t.to = ev.next ∧ path_matches(t.event, ev.event)
+  · t
+)
+fn is_modeled(steps: list[MachineTransition], action: text) → bool = (
+  ∃ t ∈ steps · ∃ call ∈ t.calls · path_matches(call, action)
+)
+fn calls_meant(t: MachineTransition, action: text) → list[text] = (
+  match action ∈ t.calls
+  | true → [action]
+  | false → (each call ∈ t.calls where path_matches(call, action) · call)
+)
+fn makes_its_calls(t: MachineTransition, ev: TraceEvent) → bool = (
+  (∀ a ∈ ev.actions · length(calls_meant(t, a)) = 1)
+  ∧ (∀ call ∈ t.calls · ∃ a ∈ ev.actions · call ∈ calls_meant(t, a))
+)
+
+fn chain_faults(m: LoweredMachine, was: text?, ev: TraceEvent) → set[TraceMismatchKind] = (
+  match was
+  | _ when ev.event = init_event → (
+    match m.initial = [] ∨ ev.next ∈ m.initial
+    | true → {}
+    | false → { TraceMismatchKind.invalid_initial }
+  )
+  | none → (
+    match m.initial = [] ∨ ev.state ∈ m.initial
+    | true → {}
+    | false → { TraceMismatchKind.invalid_initial }
+  )
+  | @last → (
+    match ev.instance = none ∨ last = ev.state
+    | true → {}
+    | false → { TraceMismatchKind.state_discontinuity }
+  )
+)
+fn step_faults(m: LoweredMachine, ev: TraceEvent, owed: TraceActions) → set[TraceMismatchKind] = (
+  match steps_taken(m, ev)
+  | _ when ev.event = init_event → {}
+  | [] → { TraceMismatchKind.illegal_transition }
+  | @steps → (
+    match (
+      ∃ a ∈ ev.actions · ¬ is_modeled(steps, a),
+      owed = TraceActions.explicit_adapter ∧ ¬ (∃ t ∈ steps · makes_its_calls(t, ev))
+    )
+    | (true, _) → { TraceMismatchKind.unmodeled_action }
+    | (_, true) → { TraceMismatchKind.illegal_transition }
+    | _ → {}
+  )
+)
+fn field_faults(m: LoweredMachine, ev: TraceEvent) → set[TraceMismatchKind] = (
+  match (∀ f ∈ sets.keys(ev.fields) · f ∈ m.state_fields)
+  | true → {}
+  | false → { TraceMismatchKind.unknown_field }
+)
+fn event_faults(m: LoweredMachine, was: text?, ev: TraceEvent, owed: TraceActions) → set[
+  TraceMismatchKind
+] = chain_faults(m, was, ev) ∪ step_faults(m, ev, owed) ∪ field_faults(m, ev)
+
+rule r_a_step_no_transition_takes_never_conforms must then (
+  ∀ m ∈ LoweredMachine
+  · (
+    ∀ was ∈ text?
+    · (
+      ∀ ev ∈ TraceEvent
+      · (
+        ∀ owed ∈ TraceActions
+        · (
+          ev.event ≠ init_event ∧ steps_taken(m, ev) = []
+          ⇒ TraceMismatchKind.illegal_transition ∈ event_faults(m, was, ev, owed)
+        )
+      )
+    )
+  )
+)
+rule r_an_instance_never_jumps must then (
+  ∀ m ∈ LoweredMachine
+  · (
+    ∀ last ∈ text
+    · (
+      ∀ ev ∈ TraceEvent
+      · (
+        ∀ owed ∈ TraceActions
+        · (
+          event_faults(m, last, ev, owed) = {} ∧ ev.instance ≠ none ∧ ev.event ≠ init_event
+          ⇒ last = ev.state
+        )
+      )
+    )
+  )
+)
+rule r_an_adapter_is_owed_at_least_what_a_plain_trace_is must then (
+  ∀ m ∈ LoweredMachine
+  · (
+    ∀ was ∈ text?
+    · (
+      ∀ ev ∈ TraceEvent
+      · (
+        event_faults(m, was, ev, TraceActions.explicit_adapter) = {}
+        ⇒ event_faults(m, was, ev, TraceActions.observed) = {}
+      )
+    )
+  )
+)
+
+section what_a_whole_trace_shows
+
+pub record MachineTraceCoverage {
+  machine: text,
+  uncovered_states: list[text],
+  uncovered_transitions: list[MachineTransition],
+  observed: bool
+}
+  pub op is_complete(self) → bool = self.uncovered_states = [] ∧ self.uncovered_transitions = []
+
+pub record TraceReport {
+  events_checked: (int where self ≥ 0),
+  mismatches: list[TraceMismatch],
+  coverage: list[MachineTraceCoverage]
+}
+  pub op is_complete(self) → bool = self.mismatches = [] ∧ (∀ c ∈ self.coverage · c.is_complete())
+
+fn is_other_version(version: text) → bool = trim(version) ≠ strings.decimal(TRACE_VERSION)
+
+fn is_current(version: text?) → bool = (
+  match version | none → true | @written → ¬ is_other_version(written)
+)
+pub fn trace_report(
+  lowered: list[LoweredMachine],
+  version: text?,
+  events: list[TraceEvent],
+  owed: TraceActions
+) → TraceReport ∈ TraceReport where (
+  (
+    match version
+    | none → self.events_checked = length(events)
+    | @written when is_other_version(written) → self.events_checked = 0 ∧ self.mismatches ≠ []
+    | _ → self.events_checked = length(events)
+  )
+  ∧ (each c ∈ self.coverage · c.machine) = (each m ∈ lowered · m.source_name)
+  ∧ (
+    self.mismatches = []
+    ⇔ (
+      is_current(version)
+      ∧ (
+        ∀ i ∈ 0 .. length(events) - 1
+        · (
+          match nth(events, i)
+          | none → true
+          | @ev → (
+            match machine_named(lowered, ev.machine)
+            | none → false
+            | @m → event_faults(m, state_before(lowered, events, i), ev, owed) = {}
+          )
+        )
+      )
+    )
+  )
+  ∧ (
+    ∀ c ∈ self.coverage
+    · (
+      ∀ m ∈ lowered
+      · (
+        c.machine = m.source_name
+        ⇒ (
+          (
+            ∀ t ∈ m.transitions
+            · ¬ (∃ ev ∈ events · t ∈ steps_taken(m, ev)) ⇒ t ∈ c.uncovered_transitions
+          )
+          ∧ (
+            ∀ state ∈ m.states
+            · ¬ (∃ ev ∈ events · ev.state = state ∨ ev.next = state) ⇒ state ∈ c.uncovered_states
+          )
+        )
+      )
+    )
+  )
+)
+fn machine_named(
+  lowered: list[LoweredMachine],
+  name: text
+) → LoweredMachine? ∈ LoweredMachine? where (
+  match self
+  | none → (∀ m ∈ lowered · ¬ answers_to(m, name))
+  | @m → m ∈ lowered ∧ answers_to(m, name)
+)
+fn answers_to(m: LoweredMachine, name: text) → bool = (
+  path_matches(m.source_name, name) ∨ m.module_name = name
+)
+fn same_stream(lowered: list[LoweredMachine], a: TraceEvent, b: TraceEvent) → bool = (
+  machine_named(lowered, a.machine) = machine_named(lowered, b.machine) ∧ a.instance = b.instance
+)
+fn states_left(lowered: list[LoweredMachine], events: list[TraceEvent], ev: TraceEvent) → list[
+  text
+] = each e ∈ events where same_stream(lowered, e, ev) · e.next
+fn state_before(lowered: list[LoweredMachine], events: list[TraceEvent], i: int) → text? = (
+  match nth(events, i)
+  | none → none
+  | @ev → nth(
+    states_left(lowered, take(events, i), ev),
+    length(states_left(lowered, take(events, i), ev)) - 1
+  )
+)
+
+fn paths_of(m: LoweredMachine) → set[graph.edge[text]] = (
+  each t ∈ sets.set_of(m.transitions) · graph.edge { from = t.from, to = t.to }
+)
+fn covers(report: TraceReport, m: LoweredMachine, t: MachineTransition) → bool = (
+  ∃ c ∈ report.coverage · c.machine = m.source_name ∧ t ∉ c.uncovered_transitions
+)
+pub fn uncovered_reachable(m: LoweredMachine, reports: list[TraceReport]) → list[
+  MachineTransition
+] = (
+  each t ∈ m.transitions
+  where (
+    t.from ∈ graph.reach(paths_of(m), sets.set_of(m.initial)) ∧ ¬ (∃ r ∈ reports · covers(r, m, t))
+  )
+  · t
+)
+fn passes_whole(m: LoweredMachine) → bool = (
+  match BuiltinChecker {}.check(m) | CheckOutcome.passed { cut = none, etc } → true | _ → false
+)
+pub fn covering_traces(m: LoweredMachine) → list[list[TraceEvent]] ∈ list[list[TraceEvent]] where (
+  (∀ t ∈ m.transitions · ¬ path_matches(t.event, init_event))
+  ⇒ (
+    (
+      ∀ run ∈ self
+      · (
+        (match first(run) | none → false | @start → start.event = init_event)
+        ∧ trace_report([m], none, run, TraceActions.explicit_adapter).mismatches = []
+      )
+    )
+    ∧ (
+      passes_whole(m)
+      ⇒ (
+        ∀ t ∈ m.transitions
+        · (∃ s ∈ space(m) · moves(m, t, s) ≠ {}) ⇒ (∃ ev ∈ flatten(self) · t ∈ steps_taken(m, ev))
+      )
+    )
+  )
+)

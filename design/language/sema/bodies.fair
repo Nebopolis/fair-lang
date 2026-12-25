@@ -1,0 +1,110 @@
+# fair
+use language.lang_base { Reported }
+use language.syntax { NodeRef }
+use language.names { Callable, Doer, RefineId, RuleId, Sym }
+use language.terms { LocalId, TermId }
+use std.sets
+
+section the_body_each_line_writes
+
+pub enum BodyKey =
+  | callable { of: Callable }
+  | doer { of: Doer }
+  | refinement { of: RefineId }
+  | value { of: Sym }
+  | `rule` { of: RuleId }
+  | transition { at: NodeRef }
+  | attribute { site: AttrSite }
+
+pub record Body { key: BodyKey, owner: Sym, error: Reported? }
+  pub op opened(self) → Result[Body, Reported] = (
+    match self.error | none → Result.ok { value = self } | @error → Result.err { error }
+  )
+
+pub record Bodies { own: map[BodyKey, Body], std: map[BodyKey, Body] } where sets.disjoint(
+  sets.keys(own),
+  sets.keys(std)
+)
+  pub op view(self, key: BodyKey) → Body? = (
+    match lookup(self.own, key) | none → lookup(self.std, key) | @body → body
+  )
+  pub op open(self, key: BodyKey) → Result[Body?, Reported] = (
+    match self.view(key)
+    | none → Result.ok { value = none }
+    | @body → (
+      match body.opened()
+      | Result.ok { value = @sound } → Result.ok { value = sound }
+      | Result.err { @error } → Result.err { error }
+    )
+  )
+  pub op sound(self, key: BodyKey) → Body? = (
+    match self.open(key) | Result.ok { @value } → value | _ → none
+  )
+
+pub rule r_a_sound_body_holds_no_error must then (
+  ∀ bodies ∈ Bodies
+  · (
+    ∀ key ∈ BodyKey
+    · match bodies.sound(key) | none → true | @body → body.error = none ∧ bodies.view(key) = body
+  )
+)
+pub rule r_an_absent_body_is_no_error must then (
+  ∀ bodies ∈ Bodies
+  · ∀ key ∈ BodyKey · bodies.open(key) is err ⇔ bodies.view(key) ≠ none ∧ bodies.sound(key) = none
+)
+pub rule r_a_design_changes_no_body_of_std must then (
+  ∀ bodies ∈ Bodies · ∀ key ∈ sets.keys(bodies.std) · bodies.view(key) = lookup(bodies.std, key)
+)
+
+section what_a_rule_takes_assumes_and_states
+
+enum Stated =
+  | forall { vars: list[LocalId], filter: TermId?, body: Stated }
+  | implies { lhs: TermId, rhs: Stated }
+  | plain { term: TermId }
+
+record Claim { inputs: list[LocalId], premise: list[TermId], consequent: Stated }
+
+fn premised(premise: list[TermId], then_term: Stated) → Claim = (
+  match then_term
+  | Stated.forall { @vars, @filter, @body } → (
+    match premised(premise ++ (match filter | none → [] | @term → [term]), body)
+    | @inner → Claim { ...inner, inputs = vars ++ inner.inputs }
+  )
+  | _ → past_implies(premise, then_term)
+)
+
+fn past_implies(premise: list[TermId], then_term: Stated) → Claim = (
+  match then_term
+  | Stated.implies { @lhs, @rhs } → past_implies(premise ++ [lhs], rhs)
+  | _ → Claim { inputs = [], premise, consequent = then_term }
+)
+  rule states_no_implication must then ¬ (result.consequent is implies) ∧ result.inputs = []
+
+rule r_a_premise_is_read_in_the_order_written must then (
+  ∀ w, f, a, b ∈ TermId
+  · (
+    ∀ x ∈ LocalId
+    · (
+      premised(
+        [w],
+        Stated.forall {
+          vars = [x],
+          filter = f,
+          body = Stated.implies { lhs = a, rhs = Stated.plain { term = b } }
+        }
+      )
+      = Claim { inputs = [x], premise = [w, f, a], consequent = Stated.plain { term = b } }
+    )
+  )
+)
+rule r_a_claims_consequent_is_no_implication must then (
+  ∀ when_term ∈ list[TermId]
+  · (
+    ∀ term, lhs ∈ TermId
+    · (
+      premised(when_term, Stated.implies { lhs, rhs = Stated.plain { term } })
+      = Claim { inputs = [], premise = when_term ++ [lhs], consequent = Stated.plain { term } }
+    )
+  )
+)

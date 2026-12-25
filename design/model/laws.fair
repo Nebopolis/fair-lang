@@ -1,0 +1,188 @@
+# fair
+use std.graph
+use std.sets
+use std.strings
+use language { MachineTransition }
+
+section laws_of_a_search
+
+rule r_every_first_state_is_searched must then ∀ m ∈ LoweredMachine · ∀ s ∈ seeds(m) · s ∈ space(m)
+rule r_a_step_lands_where_a_transition_of_that_state_leads must then (
+  ∀ m ∈ LoweredMachine
+  · (
+    ∀ s ∈ ConcreteState
+    · ∀ n ∈ successors(m, s) · ∃ t ∈ m.transitions · t.from = s.phase ∧ t.to = n.phase
+  )
+)
+rule r_an_unguarded_step_is_never_stuck must then (
+  ∀ m ∈ LoweredMachine
+  · (
+    ∀ s ∈ ConcreteState
+    · ∀ t ∈ m.transitions · t.from = s.phase ∧ t.guard = none ∧ t.updates = {} ⇒ ¬ is_stuck(m, s)
+  )
+)
+rule r_interacting_goes_both_ways must then (
+  ∀ a, b ∈ LoweredMachine · interacts(a, b) ⇔ interacts(b, a)
+)
+
+section laws_of_a_trace
+
+rule r_a_name_is_read_whole_or_by_its_last_step must then (
+  ∀ folder, name ∈ text
+  · (
+    path_matches(name, name)
+    ∧ (¬ strings.contains(name, ".") ⇒ path_matches(folder ++ "." ++ name, name))
+  )
+)
+rule r_a_first_event_starts_in_an_initial_state must then (
+  ∀ m ∈ LoweredMachine
+  · (
+    ∀ ev ∈ TraceEvent
+    · (
+      chain_faults(m, none, ev) = {} ∧ m.initial ≠ []
+      ⇒ (match ev.event = init_event | true → ev.next ∈ m.initial | false → ev.state ∈ m.initial)
+    )
+  )
+)
+rule r_an_undeclared_field_is_told must then (
+  ∀ m ∈ LoweredMachine
+  · (
+    ∀ ev ∈ TraceEvent
+    · (
+      ∀ f ∈ sets.keys(ev.fields)
+      · f ∉ m.state_fields ⇒ TraceMismatchKind.unknown_field ∈ field_faults(m, ev)
+    )
+  )
+)
+rule r_an_action_no_step_calls_is_told must then (
+  ∀ m ∈ LoweredMachine
+  · (
+    ∀ ev ∈ TraceEvent
+    · (
+      ∀ owed ∈ TraceActions
+      · (
+        ∀ a ∈ ev.actions
+        · (
+          ev.event ≠ init_event ∧ steps_taken(m, ev) ≠ [] ∧ ¬ is_modeled(steps_taken(m, ev), a)
+          ⇒ step_faults(m, ev, owed) = { TraceMismatchKind.unmodeled_action }
+        )
+      )
+    )
+  )
+)
+
+section laws_of_a_second_prover
+
+rule r_two_provers_disagree_only_where_each_decides must then (
+  ∀ v ∈ Verdict
+  · (
+    ∀ f ∈ Found
+    · (
+      stands_of(v, f) = Stands.otherwise_said
+      ⇔ (v = Verdict.shown ∧ f = Found.breaks) ∨ (v = Verdict.broken ∧ f = Found.holds)
+    )
+  )
+)
+rule r_two_provers_agree_only_where_each_decides must then (
+  ∀ v ∈ Verdict
+  · (
+    ∀ f ∈ Found
+    · (
+      stands_of(v, f) = Stands.same
+      ⇔ (
+        (v ∈ { Verdict.shown, Verdict.along_runs } ∧ f = Found.holds)
+        ∨ (v = Verdict.broken ∧ f = Found.breaks)
+      )
+    )
+  )
+)
+rule r_what_only_one_decides_is_told_by_which must then (
+  ∀ v ∈ Verdict
+  · (
+    ∀ f ∈ Found
+    · (
+      (stands_of(v, f) = Stands.neither ⇔ v = Verdict.left ∧ f is open)
+      ∧ (
+        stands_of(v, f) = Stands.unmatched
+        ⇔ (v ≠ Verdict.left ∧ f is open) ∨ (v = Verdict.along_runs ∧ f = Found.breaks)
+      )
+    )
+  )
+)
+rule r_what_no_value_fails_holds_and_what_no_value_meets_breaks must then (
+  ∀ a ∈ Answer
+  · (
+    (found_always(a) = Found.holds ⇔ a = Answer.unsat)
+    ∧ (found_sometimes(a) = Found.breaks ⇔ a = Answer.unsat)
+    ∧ (found_always(a) = Found.breaks ⇔ is_model(a))
+    ∧ (found_sometimes(a) = Found.holds ⇔ is_model(a))
+  )
+)
+rule r_one_question_that_breaks_breaks_its_goal must then (
+  ∀ each_found ∈ list[Found] · Found.breaks ∈ each_found ⇒ found_of(each_found) = Found.breaks
+)
+
+section laws_of_a_probe
+
+rule r_a_probe_waits_a_second_at_least_and_an_hour_at_most must then (
+  ∀ spec ∈ ProbeSpec
+  · (
+    1 ≤ timeout_of(spec)
+    ∧ timeout_of(spec) ≤ 3600
+    ∧ (1 ≤ spec.timeout_secs ∧ spec.timeout_secs ≤ 3600 ⇒ timeout_of(spec) = spec.timeout_secs)
+  )
+)
+rule r_a_probe_grounds_its_node_and_its_rule must then (
+  ∀ spec ∈ ProbeSpec
+  · spec.covers(spec.node) ∧ (match spec.rule | none → true | @r → spec.covers(r))
+)
+rule r_a_text_a_probe_expects_is_looked_for must then (
+  ∀ spec ∈ ProbeSpec
+  · (
+    ∀ out, t ∈ text
+    · (
+      meets(spec, out)
+      ⇒ (
+        (spec.expect_contains = t ⇒ strings.contains(out, t))
+        ∧ (spec.expect_not_contains = t ⇒ ¬ strings.contains(out, t))
+        ∧ (spec.expect_equals = t ⇒ first_line_of(out) = trim(t))
+      )
+    )
+  )
+)
+rule r_a_number_out_of_its_bounds_is_a_contradiction must then (
+  ∀ spec ∈ ProbeSpec
+  · (
+    ∀ n, bound ∈ int
+    · (
+      (spec.expect_min = bound ∧ n < bound ⇒ ¬ within(spec, n))
+      ∧ (spec.expect_max = bound ∧ bound < n ⇒ ¬ within(spec, n))
+      ∧ (spec.expect_min = bound ∧ spec.expect_max = bound ⇒ within(spec, bound))
+      ∧ (spec.expect_min = bound ∨ spec.expect_max = bound ⇒ ¬ within(spec, none))
+    )
+  )
+)
+rule r_a_probe_that_expects_nothing_only_measures must then (
+  ∀ spec ∈ ProbeSpec
+  · (
+    ∀ out ∈ text
+    · (
+      spec.expect_equals = none
+      ∧ spec.expect_contains = none
+      ∧ spec.expect_not_contains = none
+      ∧ spec.expect_min = none
+      ∧ spec.expect_max = none
+      ⇔ status_after(spec, ProbeEnd.succeeded { out }) = ProbeStatus.measured
+    )
+  )
+)
+rule r_a_table_of_another_version_stops_the_carry_back must then (
+  ∀ raw ∈ text
+  · (
+    ∀ sizes ∈ text
+    · (
+      raw ≠ "" ∧ first_line_of(raw) ≠ "# fair-probes " ++ strings.decimal(PROBES_VERSION)
+      ⇒ standing_fault(raw, sizes) ≠ none
+    )
+  )
+)

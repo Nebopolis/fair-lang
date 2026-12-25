@@ -1,0 +1,36 @@
+[package]
+name = "fair-base"
+description = "What several workspaces share: names, paths, git ids, decimal literals, finding codes and severities, and common derives"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The derives of the crate's own traits, each exported beside its trait.
+fair-derive = { path = "../fair-derive" }
+# The rule the derives name their methods by, which the code reader reads them back by.
+fair-derive-names = { path = "../fair-derive-names" }
+# The one read of an input into a form, which a revision's files hand their files to.
+fair-form = { path = "../fair-form" }
+# Git's rules of a branch's name, the ones git access reads refs with, in place of a hand check of them.
+gix-validate.workspace = true
+# The schema of each value a tool's arguments give as its text or as one word of a closed set, which `TextSchema` and `WordSchema` derive.
+schemars = { workspace = true, features = ["std"] }
+# Reads a sender's words only off the wire or a saved copy, by the derive, so the type has no constructor of text.
+serde = { workspace = true, features = ["std", "derive"] }
+# The names, reads and lists of enum variants, so no table spells them by
+# hand; re-exported for the tags `Variants` derives in other crates.
+strum = { workspace = true }
+
+[dev-dependencies]
+# The tests read the files of a revision written as literals.
+fair-base = { path = ".", features = ["fixtures"] }
+
+[features]
+# The files of a revision a test writes as literals. Every crate takes it only as a dev-dependency.
+fixtures = ["fair-form/fixtures"]
+
+[lints]
+workspace = true

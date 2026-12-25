@@ -1,0 +1,148 @@
+# fair
+use language.lang_base { Arena, Id, Span }
+
+section which_layer_answers
+
+enum Below[T] = ground | read { table: Layered[T] } | kept { table: Layered[T] }
+
+pub record IdLayer[E] { ids: Arena[E] }
+  provides Owns[Id[E]]
+    op holds = this.ids.holds(input)
+  provides LayerEntries[IdLayer[E]]
+    op after = IdLayer { ids = Arena.after(input.ids.next()) }
+
+fn layers_of[T](table: Layered[T]) → list[T] = (
+  match table.below
+  | Below.ground → [table.own]
+  | Below.read { table = @under } → [table.own] ++ layers_of(under)
+  | Below.kept { table = @under } → [table.own] ++ layers_of(under)
+)
+fn kept_of[T](table: Layered[T]) → list[T] = (
+  match table.below
+  | Below.kept { table = @under } → [table.own] ++ kept_of(under)
+  | _ → [table.own]
+)
+  rule a_kept_layer_is_one_the_table_reads must then ∀ layer ∈ result · layer ∈ layers_of(table)
+fn first_kept[T](table: Layered[T]) → T = (
+  match table.below | Below.kept { table = @under } → first_kept(under) | _ → table.own
+)
+  rule the_first_kept_layer_is_a_kept_one must then result ∈ kept_of(table)
+fn holding_of[E](table: Layered[IdLayer[E]], id: Id[E]) → IdLayer[E] = (
+  match table.own.holds(id)
+  | true → table.own
+  | false → (
+    match table.below
+    | Below.ground → table.own
+    | Below.read { table = @under } → holding_of(under, id)
+    | Below.kept { table = @under } → holding_of(under, id)
+  )
+)
+  rule holding_finds_the_layer_that_owns_the_id must then (
+    (∃ layer ∈ layers_of(table) · layer.holds(id)) ⇒ result.holds(id)
+  )
+  rule holding_gives_a_layer_of_the_table must then result ∈ layers_of(table)
+
+rule a_new_layer_takes_no_id_the_one_under_it_gave must then (
+  ∀ layer ∈ IdLayer[int]
+  · (
+    ∀ id ∈ Id[int]
+    · ¬ layer.after(layer).holds(id) ∧ layer.after(layer).ids.next() = layer.ids.next()
+  )
+)
+
+section what_a_node_settles_to
+
+fn nearest[N, V](table: Layered[map[N, V]], node: N) → V? = (
+  match lookup(table.own, node)
+  | none → (
+    match table.below
+    | Below.ground → none
+    | Below.read { table = @under } → nearest(under, node)
+    | Below.kept { table = @under } → nearest(under, node)
+  )
+  | @met → met
+)
+fn laid_over[N, V](under: Layered[map[N, V]]) → Layered[map[N, V]] = Layered {
+  own = {},
+  below = Below.kept { table = under }
+}
+rule a_new_layer_changes_no_answer must then (
+  ∀ table ∈ Layered[map[int, int]]
+  · ∀ node ∈ int · nearest(laid_over(table), node) = nearest(table, node)
+)
+fn settled_as[N, V](was: Settled[N, V], rules: Settles[V], node: N, value: V, at: Span) → V = (
+  match (lookup(was.table.own, node), was.get(node))
+  | (none, @met) when met ≠ none ∧ rules.open(met) → value
+  | (_, @met) when met ≠ none → rules.twice(met, value, at)
+  | _ → value
+)
+fn takes[N, V](was: Layered[map[N, V]], now: Layered[map[N, V]], node: N, fact: V) → bool = (
+  now.below = was.below
+  ∧ lookup(now.own, node) = fact
+  ∧ (∀ at ∈ N · at ≠ node ⇒ lookup(now.own, at) = lookup(was.own, at))
+)
+
+rule a_settle_answers_its_node must then (
+  ∀ was, now ∈ Layered[map[int, int]]
+  · ∀ node, fact ∈ int · takes(was, now, node, fact) ⇒ nearest(now, node) = fact
+)
+rule an_answer_is_the_own_facts_or_the_one_below must then (
+  ∀ was, now ∈ Layered[map[int, int]]
+  · (
+    ∀ other, met ∈ int
+    · (
+      now.below = was.below
+      ∧ lookup(now.own, other) = lookup(was.own, other)
+      ∧ nearest(was, other) = met
+      ⇒ nearest(now, other) = met
+    )
+  )
+)
+rule a_second_settle_in_one_layer_is_a_conflict must then (
+  ∀ was, now ∈ Settled[int, int]
+  · (
+    ∀ rules ∈ Settles[int]
+    · (
+      ∀ node, fact, later ∈ int
+      · (
+        ∀ at ∈ Span
+        · (
+          takes(was.table, now.table, node, fact)
+          ⇒ settled_as(now, rules, node, later, at) = rules.twice(fact, later, at)
+        )
+      )
+    )
+  )
+)
+rule an_open_fact_under_a_layer_takes_the_answer must then (
+  ∀ was ∈ Settled[int, int]
+  · (
+    ∀ rules ∈ Settles[int]
+    · (
+      ∀ node, value, met ∈ int
+      · (
+        ∀ at ∈ Span
+        · (
+          was.get(node) = met ∧ rules.open(met)
+          ⇒ settled_as(was.on(), rules, node, value, at) = value
+        )
+      )
+    )
+  )
+)
+rule a_closed_fact_under_a_layer_is_a_conflict must then (
+  ∀ was ∈ Settled[int, int]
+  · (
+    ∀ rules ∈ Settles[int]
+    · (
+      ∀ node, value, met ∈ int
+      · (
+        ∀ at ∈ Span
+        · (
+          was.get(node) = met ∧ ¬ rules.open(met)
+          ⇒ settled_as(was.on(), rules, node, value, at) = rules.twice(met, value, at)
+        )
+      )
+    )
+  )
+)

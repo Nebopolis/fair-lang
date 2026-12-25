@@ -1,0 +1,44 @@
+# fair
+
+section when_a_candidate_takes_two_values_as_one
+
+fn both_so(one: bool?, other: bool?) → bool? = (
+  match one = false ∨ other = false
+  | true → false
+  | false → (match one = true ∧ other = true | true → true | false → none)
+)
+  rule both_so_is_settled_by_one_that_fails must when one = false then result = false
+  rule both_so_holds_only_where_each_does must when result = true then one = true ∧ other = true
+  rule both_so_reads_neither_side_first must then result = both_so(other, one)
+  rule both_so_is_open_where_a_part_is must when one = none ∧ other ≠ false then result = none
+  rule both_so_holds_of_two_that_do must when one = true ∧ other = true then result = true
+
+fn taken_as_one(parts: list[bool?]) → bool?
+  | [] → true
+  | [@first, ...@rest] → both_so(first, taken_as_one(rest))
+  rule taken_as_one_is_never_so_with_a_part_that_differs must when false ∈ parts then result = false
+  rule taken_as_one_is_open_with_a_part_not_compared must when none ∈ parts then result ≠ true
+  rule taken_as_one_where_every_part_is must when (∀ part ∈ parts · part = true) then result = true
+
+fn is_clash(same: set[(Val, Val)], apart: set[(Val, Val)], written: set[Val]) → bool ∈ bool where (
+  ¬ self ⇔ (∃ class ∈ map[Val, Val] · agrees(class, same, apart, written))
+)
+
+fn agrees(
+  class: map[Val, Val],
+  same: set[(Val, Val)],
+  apart: set[(Val, Val)],
+  written: set[Val]
+) → bool = (
+  (∀ pair ∈ same · lookup(class, pair.0) = lookup(class, pair.1))
+  ∧ (∀ pair ∈ apart · lookup(class, pair.0) ≠ lookup(class, pair.1))
+  ∧ (∀ a, b ∈ written · a ≠ b ⇒ lookup(class, a) ≠ lookup(class, b))
+)
+
+rule r_two_written_values_are_never_one must then (
+  ∀ a, b ∈ Val · a ≠ b ⇒ is_clash({ (a, b) }, {}, { a, b })
+)
+
+rule r_what_is_one_and_two_at_once_clashes must then (
+  ∀ a, b ∈ Val · is_clash({ (a, b) }, { (a, b) }, {})
+)

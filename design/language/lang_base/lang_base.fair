@@ -1,0 +1,160 @@
+# fair
+via deliver.code { path = "../crates/language/fair-lang-base", adopted = true, lang = rust }
+use language.base { Count32, Decimal, DeclaredCode, KindCode, NonNeg, OutOfRange, Severity }
+use std.num
+use std.strings
+
+section places
+
+pub opaque record FileId { set: FileSet, index: Count32 }
+  pub op of_std(index: Count32) → FileId = FileId { set = FileSet.std_set, index }
+  pub op of_design(index: Count32) → FileId = FileId { set = FileSet.design_set, index }
+  pub op is_std(self) → bool = self.set = FileSet.std_set
+  pub op after(self) → FileId = FileId { ...self, index = index_after(self.index) }
+
+pub opaque record Span { pub file: FileId, pub start: Count32, pub end: Count32 } where start ≤ end
+  pub op between(file: FileId, a: Count32, b: Count32) → Span = (
+    match a ≤ b
+    | true → Span { file, start = a, end = b }
+    | false → Span { file, start = b, end = a }
+  )
+  pub op point(file: FileId, at: Count32) → Span = Span { file, start = at, end = at }
+
+section arenas
+
+pub opaque record Id[T] { pub index: NonNeg }
+
+pub opaque record Arena[T] { first: NonNeg, items: list[T] }
+  pub op new() → Arena[T] = Arena.after(0)
+  pub op after(first: NonNeg) → Arena[T] = Arena { first, items = [] }
+  pub op next(self) → NonNeg = self.first + length(self.items)
+  pub op holds(self, id: Id[T]) → bool = self.first ≤ id.index ∧ id.index < self.next()
+  pub op get(self, id: Id[T]) → T? = nth(self.items, id.index - self.first)
+  pub op alloc(self, item: T) → Id[T] writes self
+    rule alloc_takes_the_next_place must then (
+      self.next() < usize_most ∧ self' = with_item(self, item) ∧ result.index = self.next()
+    )
+  pub op get_mut(self, id: Id[T], item: T) writes self.items
+    rule get_mut_changes_one_value_in_place must then (
+      self.holds(id) ∧ self.items' = replace_at(self.items, id.index - self.first, item)
+    )
+  pub op truncate(self, next: NonNeg) writes self
+    rule truncate_drops_from_the_place_on must then self' = cut_at(self, next)
+  pub op ids(self) → list[Id[T]] = self.ids_from(self.first)
+  pub op ids_from(self, from: NonNeg) → list[Id[T]]
+    rule ids_from_lists_each_later_place must then lists_places(
+      result,
+      max x ∈ { self.first, from } · x,
+      self.next()
+    )
+
+section diagnostics
+
+pub opaque record Message { said: text }
+  pub op from_text(said: text) → Message = Message { said }
+pub opaque record ErrorCode { code: DeclaredCode } where code.is_always_error()
+  pub op `of`(code: DeclaredCode) → ErrorCode? = (
+    match code.is_always_error() | true → ErrorCode { code } | false → none
+  )
+pub fn error_code(code: (DeclaredCode where self.is_always_error())) → ErrorCode = ErrorCode {
+  code
+}
+  via reject { kind = compile_fail }
+
+pub opaque record Diag {
+  pub at: Span,
+  pub severity: Severity,
+  pub code: DeclaredCode,
+  pub what: Message
+} where severity = code.weigh(none)
+  provides Diagnosed
+    op diags = { this }
+  pub op new(code: KindCode, at: Span, what: Message) → Diag = diag_of(code.declared(), at, what)
+
+pub opaque record Reported { diag: Diag } where diag.code.is_always_error()
+  via must_use
+  provides Diagnosed
+    op diags = { this.diag }
+  pub op new(code: ErrorCode, at: Span, what: Message) → Reported = Reported {
+    diag = diag_of(code.code, at, what)
+  }
+
+pub interface Diagnosed
+  op diags() → set[Diag]
+
+pub opaque record Diags { shown: set[Diag] }
+  pub op `of`(held: Diagnosed) → Diags = Diags { shown = held.diags() }
+  pub op clean(self) → bool = ∀ d ∈ self.shown · ¬ d.severity.is_error()
+  pub op into_iter(self) → list[Diag]
+    rule into_iter_gives_each_once_in_source_order must then (
+      length(result) = length(self.shown)
+      ∧ (∀ d ∈ Diag · d ∈ result ⇔ d ∈ self.shown)
+      ∧ (∀ i, j ∈ 0 .. length(result) - 1 · i < j ⇒ shown_before(nth(result, i), nth(result, j)))
+    )
+
+section versions_of_a_form
+
+pub enum TableIds = fixed | carried
+pub interface Table
+  op ids() → TableIds
+pub interface MapVar[V, W, Err]
+  op `var`(V) → Result[W, Err]
+pub interface MapParts[M, Out, E]
+  op try_map_parts(M) → Result[Out, E]
+pub interface MapAll[M, Out]
+  op map_parts(M) → Out
+
+section exact_numbers
+
+pub type I128 = int where self ∈ -i128_most - 1 .. i128_most
+pub opaque record Rational { value: (ratio where fits(self)) }
+  pub op `of`(n: I128, d: I128) → Result[Rational, NumError] = (
+    match d | 0 → Result.err { error = DIVIDE_BY_ZERO } | _ → or_num_error(exactly(n / d))
+  )
+  pub op from_int(n: I128) → Rational ∈ Rational where self.value = n
+  pub op from_decimal(written: Decimal) → Result[Rational, OutOfRange] = exactly(
+    decimal_value(written)
+  )
+  pub op checked_add(self, o: Rational) → Result[Rational, OutOfRange] = sum_of(self, o.value)
+  pub op checked_sub(self, o: Rational) → Result[Rational, OutOfRange] = sum_of(self, -o.value)
+  pub op checked_mul(self, o: Rational) → Result[Rational, OutOfRange] = exactly(
+    self.value × o.value
+  )
+  pub op checked_div(self, o: Rational) → Result[Rational, NumError] = (
+    match o.value
+    | 0 → Result.err { error = DIVIDE_BY_ZERO }
+    | _ → or_num_error(exactly(self.value / o.value))
+  )
+  pub op checked_neg(self) → Result[Rational, OutOfRange] = exactly(-self.value)
+  pub op abs(self) → Result[Rational, OutOfRange] = exactly(abs(self.value))
+  pub op floor(self) → int = num.floor(self.value)
+  pub op ceil(self) → int = num.ceil(self.value)
+  pub op as_int(self) → int? = match num.floor(self.value) | @n when n = self.value → n | _ → none
+  pub op numer(self) → int = numer_of(self.value)
+  pub op denom(self) → int = denom_of(self.value)
+  pub op cmp(self, o: Rational) → int
+    | @a, @b when a.value < b.value → -1
+    | @a, @b when a.value > b.value → 1
+    | _, _ → 0
+  pub op phrase(self) → text = (
+    match self.as_int()
+    | none → strings.decimal(self.numer()) ++ "/" ++ strings.decimal(self.denom())
+    | @whole → strings.decimal(whole)
+  )
+
+pub const DIVIDE_BY_ZERO: NumError = NumError { failed = Failed.divide_by_zero }
+pub opaque record NumError { failed: Failed }
+  pub op out_of_range(self) → bool = self.failed = Failed.out_of_range
+  pub op phrase(self) → text = (
+    match self.failed
+    | Failed.out_of_range → "out of the range the check computes"
+    | Failed.divide_by_zero → "division by zero"
+  )
+
+pub fn is_whole_decimal(written: Decimal) → bool = written.places = 0 ∧ written.exponent = none
+pub fn gcd(a: NonNeg, b: (int where self > 0)) → int ∈ int where (
+  self > 0
+  ∧ divides(self, a)
+  ∧ divides(self, b)
+  ∧ (∀ k ∈ int · k > 0 ∧ divides(k, a) ∧ divides(k, b) ⇒ k ≤ self)
+)

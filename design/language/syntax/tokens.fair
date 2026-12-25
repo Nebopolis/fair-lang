@@ -1,0 +1,283 @@
+# fair
+use language.base { Decimal, Name }
+use language.lang_base { Id, Reported, Span }
+
+section words_and_marks
+
+enum Kw =
+  | `pub`
+  | `opaque`
+  | `use`
+  | `section`
+  | `record`
+  | `enum`
+  | `subset`
+  | `type`
+  | `unit`
+  | `const`
+  | `var`
+  | `fn`
+  | `effect`
+  | `machine`
+  | `rule`
+  | `interface`
+  | `op`
+  | `provides`
+  | `component`
+  | `flow`
+  | `given`
+  | `via`
+  | `of`
+  | `refines`
+  | `over`
+  | `on`
+  | `initial`
+  | `terminal`
+  | `otherwise`
+  | `for`
+  | `each`
+  | `count`
+  | `sum`
+  | `min`
+  | `max`
+  | `by`
+  | `desc`
+  | `where`
+  | `when`
+  | `then`
+  | `do`
+  | `gives`
+  | `or`
+  | `undo`
+  | `unwind`
+  | `reads`
+  | `writes`
+  | `must`
+  | `should`
+  | `may`
+  | `exit`
+  | `stay`
+  | `refuse`
+  | `stream`
+  | `match`
+  | `is`
+  | `else`
+  | `interim`
+  | `etc`
+  | `true`
+  | `false`
+  | `none`
+  | `once`
+  | `until`
+  | `before`
+  subset operands = `true` | `false` | `none`
+  subset never_members = `etc` | `pub`
+  subset infix = `until` | `before`
+  subset prefix = `once`
+fn keyword_of(name: Name) → Kw? ∈ Kw? where (
+  (match self | none → true | @word → name_of(word) = name.text)
+  ∧ (∀ word ∈ Kw · name_of(word) = name.text ⇒ self = word)
+)
+
+enum Punct =
+  | eq via wire_name { name = "=" }
+  | ne via wire_name { name = "≠" }
+  | lt via wire_name { name = "<" }
+  | le via wire_name { name = "≤" }
+  | gt via wire_name { name = ">" }
+  | ge via wire_name { name = "≥" }
+  | plus via wire_name { name = "+" }
+  | minus via wire_name { name = "-" }
+  | times via wire_name { name = "×" }
+  | div via wire_name { name = "/" }
+  | concat via wire_name { name = "++" }
+  | not via wire_name { name = "¬" }
+  | and via wire_name { name = "∧" }
+  | or_ via wire_name { name = "∨" }
+  | implies via wire_name { name = "⇒" }
+  | iff via wire_name { name = "⇔" }
+  | forall via wire_name { name = "∀" }
+  | exists via wire_name { name = "∃" }
+  | dot via wire_name { name = "·" }
+  | in via wire_name { name = "∈" }
+  | not_in via wire_name { name = "∉" }
+  | subset_of via wire_name { name = "⊆" }
+  | union via wire_name { name = "∪" }
+  | inter via wire_name { name = "∩" }
+  | without via wire_name { name = "∖" }
+  | always via wire_name { name = "□" }
+  | eventually via wire_name { name = "◇" }
+  | within via wire_name { name = "◇≤" }
+  | prime via wire_name { name = "'" }
+  | colon via wire_name { name = ":" }
+  | arrow via wire_name { name = "→" }
+  | comma via wire_name { name = "," }
+  | period via wire_name { name = "." }
+  | range via wire_name { name = ".." }
+  | spread via wire_name { name = "..." }
+  | bar via wire_name { name = "|" }
+  | question via wire_name { name = "?" }
+  | at via wire_name { name = "@" }
+  | underscore via wire_name { name = "_" }
+  | lparen via wire_name { name = "(" }
+  | rparen via wire_name { name = ")" }
+  | lbrace via wire_name { name = "{{" }
+  | rbrace via wire_name { name = "}}" }
+  | lbracket via wire_name { name = "[" }
+  | rbracket via wire_name { name = "]" }
+  subset opens = lparen | lbracket | lbrace
+  subset closes = rparen | rbracket | rbrace
+  subset comparisons = eq | ne | lt | le | gt | ge | in | not_in | subset_of
+  subset sums = plus | minus | union | without | concat
+  subset products = times | div | inter
+  subset infix = implies | iff | or_ | and | comparisons | range | sums | products
+  subset prefix = not | always | eventually | minus
+  op leading(rest: text) → Punct? ∈ Punct? where (
+    (match self | none → true | @sym → starts_with(rest, name_of(sym)))
+    ∧ (
+      ∀ other ∈ Punct
+      · (
+        starts_with(rest, name_of(other))
+        ⇒ (match self | none → false | @sym → length(name_of(other)) ≤ length(name_of(sym)))
+      )
+    )
+  )
+
+fn closer(open: Punct.opens) → Punct.closes
+  | Punct.lparen → Punct.rparen
+  | Punct.lbracket → Punct.rbracket
+  | Punct.lbrace → Punct.rbrace
+
+rule each_bracket_closes_with_its_own_mark must then (
+  ∀ a, b ∈ Punct.opens · closer(a) = closer(b) ⇒ a = b
+)
+rule no_two_marks_are_spelled_alike must then ∀ a, b ∈ Punct · name_of(a) = name_of(b) ⇒ a = b
+
+section tokens
+
+enum Tok =
+  | name { name: Name }
+  | kw { word: Kw }
+  | sym { mark: Punct }
+  | number { number: NumLit }
+  | text { text: TextLit }
+  | above { comment: text }
+  | beside { comment: text }
+  | bad { why: Reported }
+  subset comments = above | beside
+
+section a_name_and_its_spelling
+
+enum WrittenWord = bare { word: Name } | quoted { word: Name }
+
+fn spelled(name: Name) → WrittenWord = (
+  match keyword_of(name)
+  | none → WrittenWord.bare { word = name }
+  | _ → WrittenWord.quoted { word = name }
+)
+fn spelled_member(name: Name) → WrittenWord = (
+  match keyword_of(name)
+  | @word ∈ Kw when word ∉ Kw.never_members → WrittenWord.bare { word = name }
+  | _ → spelled(name)
+)
+fn word_token(written: WrittenWord) → Tok
+  | WrittenWord.quoted { word = @name } → Tok.name { name }
+  | WrittenWord.bare { word = @name } → (
+    match keyword_of(name) | none → Tok.name { name } | @word ∈ Kw → Tok.kw { word }
+  )
+  rule a_bare_keyword_is_that_keyword must then (
+    match written
+    | WrittenWord.bare { word = @name } → (
+      ∀ word ∈ Kw · name_of(word) = name.text ⇒ result = Tok.kw { word }
+    )
+    | WrittenWord.quoted { word = @name } → result = Tok.name { name }
+  )
+fn member_read(written: WrittenWord) → Name? = (
+  match word_token(written)
+  | Tok.name { @name } → name
+  | Tok.kw { @word } when word ∉ Kw.never_members → Name { text = name_of(word) }
+  | _ → none
+)
+  rule a_word_that_ends_or_marks_a_list_is_quoted must then (
+    match written
+    | WrittenWord.bare { word = @name } → (
+      ∀ word ∈ Kw.never_members · name_of(word) = name.text ⇒ result = none
+    )
+    | WrittenWord.quoted { word = @name } → result = name
+  )
+
+rule quotes_stand_only_where_the_bare_word_would_not_read must then (
+  ∀ name ∈ Name
+  · (
+    (spelled(name) = WrittenWord.quoted { word = name } ⇔ keyword_of(name) ≠ none)
+    ∧ (
+      spelled_member(name) = WrittenWord.quoted { word = name }
+      ⇔ keyword_of(name) ≠ none ∧ member_read(WrittenWord.bare { word = name }) = none
+    )
+  )
+)
+rule a_name_reads_back_as_it_is_spelled must then (
+  ∀ name ∈ Name
+  · word_token(spelled(name)) = Tok.name { name } ∧ member_read(spelled_member(name)) = name
+)
+
+section numbers_and_texts
+
+record NumOf[U] { value: Decimal, unit: U }
+type NumLit = NumOf[Name?]
+type Num = NumOf[Id[Name]?]
+
+pub enum LiteralPart[H = Name] = text { text: (text where self ≠ "") } | hole { hole: H }
+pub record TextOf[H = Name] { parts: list[LiteralPart[H]] }
+
+pub fn literal[H](value: text) → TextOf[H] = (
+  match value
+  | "" → TextOf { parts = [] }
+  | @said → TextOf { parts = [LiteralPart.text { text = said }] }
+)
+pub fn joined[H](one: TextOf[H], more: TextOf[H]) → TextOf[H] = (
+  match (nth(one.parts, length(one.parts) - 1), more.parts)
+  | (
+    LiteralPart.text { text = @before_it },
+    [LiteralPart.text { text = @after_it }, ...@rest]
+  ) → TextOf {
+    parts = (
+      take(one.parts, length(one.parts) - 1)
+      ++ [LiteralPart.text { text = before_it ++ after_it }]
+      ++ rest
+    )
+  }
+  | _ → TextOf { parts = one.parts ++ more.parts }
+)
+pub fn filled(template_text: TextOf[Name], values: map[Name, text]) → text? = filled_parts(
+  template_text.parts,
+  values
+)
+fn filled_parts(parts: list[LiteralPart[Name]], values: map[Name, text]) → text? = (
+  match parts
+  | [] → ""
+  | [@part, ...@rest] → (
+    match (
+      match part
+      | LiteralPart.text { @text } → text
+      | LiteralPart.hole { @hole } → lookup(values, hole),
+      filled_parts(rest, values)
+    )
+    | (@head ∈ text, @tail ∈ text) → head ++ tail
+    | _ → none
+  )
+)
+rule joining_two_plain_texts_is_the_text_of_both must then (
+  ∀ a, b ∈ text · joined(literal[Name](a), literal[Name](b)) = literal[Name](a ++ b)
+)
+rule a_hole_with_no_value_leaves_no_text must then (
+  ∀ hole ∈ Name
+  · (
+    ∀ values ∈ map[Name, text]
+    · (
+      lookup(values, hole) = none
+      ⇒ filled(TextOf { parts = [LiteralPart.hole { hole }] }, values) = none
+    )
+  )
+)
+type TextLit = TextOf[(Name, Span)]

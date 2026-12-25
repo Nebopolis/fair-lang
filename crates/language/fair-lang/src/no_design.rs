@@ -31,7 +31,7 @@ impl NoDesign {
         }
     }
 
-    /// Why `folder`, whose `.fair` files are `files`, holds no design; `None` when it holds one. A folder with no `.fair` file of its own beside a `design/` that has one is that design's project.
+    /// Why `folder`, whose `.fair` files are `files`, holds no design; `None` when it holds one. A folder with no `.fair` file of its own beside a design folder that has one is that design's project.
     #[must_use]
     pub fn of<'f>(
         folder: &Path,

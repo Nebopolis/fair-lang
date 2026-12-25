@@ -1,0 +1,113 @@
+# fair
+use language.base { NonNeg }
+
+section layout
+
+const INDENT: int = 2
+
+record Phys {
+  spaces: NonNeg,
+  starts_closing: bool,
+  unmatched_closes: NonNeg,
+  left_open: NonNeg
+} where starts_closing ⇒ unmatched_closes > 0
+fn nest(open: NonNeg, phys: Phys) → NonNeg = (
+  match phys.unmatched_closes ≤ open
+  | true → open - phys.unmatched_closes + phys.left_open
+  | false → phys.left_open
+)
+fn takes(spaces: NonNeg, next: Phys) → bool = (
+  next.spaces > spaces ∨ (next.spaces = spaces ∧ next.starts_closing)
+)
+
+section logical_lines
+
+enum PhysicalLine = blank | comment_alone | written { phys: Phys } | end_of_text
+record OpenLine { spaces: NonNeg = 0, open: NonNeg = 0, lines: NonNeg = 0, unclosed: NonNeg = 0 }
+  op goes_on(self) → bool = self.open > 0
+
+fn reading_lines(line: OpenLine, next: PhysicalLine) → OpenLine = (
+  match (next, line.goes_on())
+  | (PhysicalLine.written { @phys }, false) → start(line, phys)
+  | (PhysicalLine.written { @phys }, true) → (
+    match takes(line.spaces, phys)
+    | true → kept_where_whole(OpenLine { ...line, open = nest(line.open, phys) })
+    | false → start(push_unclosed(line), phys)
+  )
+  | (PhysicalLine.end_of_text, true) → push_unclosed(line)
+  | (PhysicalLine.end_of_text, false) → line
+  | (_, false) → push(line)
+  | (_, true) → line
+)
+  rule an_open_bracket_costs_one_error must then (
+    line.unclosed ≤ result.unclosed ∧ result.unclosed ≤ line.unclosed + 1
+  )
+  rule only_a_line_that_goes_on_errs must then ¬ line.goes_on() ⇒ result.unclosed = line.unclosed
+  rule a_line_waits_until_its_brackets_close must then (
+    line.goes_on() ∧ result.goes_on() ∧ result.unclosed = line.unclosed ⇒ result.lines = line.lines
+  )
+  rule each_line_is_kept_once must then (
+    ¬ line.goes_on() ∧ next ≠ PhysicalLine.end_of_text
+    ⇒ result.lines = line.lines + (match result.goes_on() | true → 0 | false → 1)
+  )
+  rule no_bracket_stays_open_past_the_end must then (
+    next = PhysicalLine.end_of_text ∧ line.goes_on()
+    ⇒ result.unclosed = line.unclosed + 1 ∧ ¬ result.goes_on()
+  )
+fn start(line: OpenLine, phys: Phys) → OpenLine = kept_where_whole(
+  OpenLine { ...line, spaces = phys.spaces, open = nest(0, phys) }
+)
+fn kept_where_whole(line: OpenLine) → OpenLine = (
+  match line.goes_on() | true → line | false → push(line)
+)
+fn push(line: OpenLine) → OpenLine = OpenLine { ...line, lines = line.lines + 1 }
+fn push_unclosed(line: OpenLine) → OpenLine = OpenLine {
+  ...line,
+  open = 0,
+  lines = line.lines + 1,
+  unclosed = line.unclosed + 1
+}
+fn read_all(line: OpenLine, rest: list[PhysicalLine]) → OpenLine = (
+  match rest | [] → line | [@next, ...@more] → read_all(reading_lines(line, next), more)
+)
+  rule the_lines_before_are_never_lost must then (
+    line.lines ≤ result.lines ∧ line.unclosed ≤ result.unclosed
+  )
+
+rule a_line_not_taken_starts_anew must then (
+  ∀ line ∈ OpenLine
+  · (
+    ∀ phys ∈ Phys
+    · (
+      line.goes_on() ∧ ¬ takes(line.spaces, phys)
+      ⇒ (
+        reading_lines(line, PhysicalLine.written { phys })
+        = reading_lines(push_unclosed(line), PhysicalLine.written { phys })
+      )
+    )
+  )
+)
+rule a_line_with_no_bracket_open_nests_as_if_it_stood_alone must then (
+  ∀ phys ∈ Phys · nest(0, phys) = phys.left_open
+)
+rule brackets_a_line_closes_are_those_open_above_it must then (
+  ∀ phys ∈ Phys
+  · (
+    ∀ open ∈ NonNeg
+    · (
+      nest(open + phys.unmatched_closes, phys) = open + phys.left_open
+      ∧ nest(open, phys) ≥ phys.left_open
+    )
+  )
+)
+rule a_line_goes_on_deeper_or_at_the_bracket_that_closes_it must then (
+  ∀ next ∈ Phys
+  · (
+    ∀ spaces ∈ NonNeg
+    · (
+      (next.spaces > spaces ⇒ takes(spaces, next))
+      ∧ (next.spaces < spaces ⇒ ¬ takes(spaces, next))
+      ∧ (next.spaces = spaces ⇒ takes(spaces, next) ⇔ next.starts_closing)
+    )
+  )
+)

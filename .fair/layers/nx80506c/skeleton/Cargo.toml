@@ -1,0 +1,33 @@
+[package]
+name = "fair-terms"
+description = "The core terms of a .fair design: versioned term forms, the body builder, pattern cover, the words of terms and the computed operations"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Term tree dump for elaboration and reading tests.
+fixture = []
+
+[dependencies]
+# Ids and their arena, names, exact numbers, spans and the error a failed lookup holds.
+fair-base = { path = "../../foundation/fair-base" }
+# Arenas, spans, diagnostics, error codes, id maps and exact rationals.
+fair-lang-base = { path = "../fair-lang-base" }
+# StageId mapping for interned types held in terms.
+fair-core-ids = { path = "../fair-core-ids" }
+# The derives of a group and of a role vocabulary, which expand to fair-names' traits.
+fair-lang-derive = { path = "../fair-lang-derive" }
+# What each name of a design names: the declarations a term, local or pattern names.
+fair-names = { path = "../fair-names" }
+# The written nodes and spellings a term, local or pattern cites.
+fair-syntax = { path = "../fair-syntax" }
+# The types of what a term, local or pattern holds.
+fair-types = { path = "../fair-types" }
+# The values a written term holds and the computed operations evaluate to.
+fair-value = { path = "../fair-value" }
+
+[lints]
+workspace = true

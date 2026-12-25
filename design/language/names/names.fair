@@ -1,0 +1,197 @@
+# fair
+via deliver.code { path = "../crates/language/fair-names", adopted = true, lang = rust }
+use std.sets
+
+section a_design_with_every_name_declared
+
+pub opaque record DeclaredFiles { symbols: Symbols, layouts: Layouts, states: Occurrences }
+  pub op found_at(self, node: NodeRef) → Resolution[Sym, Reported] = (
+    match self.states.get(node)
+    | Occurrence.settled { @named } → named.found()
+    | _ → Resolution.later
+  )
+  pub op settle(self, node: NodeRef, answer: Named) writes self.states do self.states.settle(
+    node,
+    Occurrence.settled { named = answer }
+  )
+  pub op `on`(self) → DeclaredFiles = DeclaredFiles { ...self, states = self.states.with_layer() }
+
+section symbols_of_a_design
+
+pub type Name = text where self ≠ ""
+pub type Reported = text where self ≠ ""
+pub enum Realm = std | import | design
+pub enum Vis = private | exported
+pub enum SymbolKind =
+  | module
+  | `section`
+  | `record`
+  | `enum`
+  | variant
+  | `subset`
+  | field
+  | alias
+  | `unit`
+  | `const`
+  | `var`
+  | `fn`
+  | `effect`
+  | `machine`
+  | `rule`
+  | `interface`
+  | `op`
+  | method
+  | provision
+  | answer
+  | `component`
+  | value
+  | type_param
+  | param
+  | `each`
+  | ranged
+  | bind
+  | form_name
+  subset types = `record` | `enum` | alias | `unit` | `interface`
+  subset unnamed = provision | answer | type_param | ranged | bind | form_name
+
+pub record Sym {
+  id: int,
+  kind: SymbolKind,
+  name: Name,
+  vis: Vis,
+  realm: Realm,
+  owner: Sym?,
+  broken: Reported? = none
+} where realm = Realm.std ⇒ vis = Vis.exported
+
+pub fn module_of(at: Sym) → Sym
+  | _ when at.kind = SymbolKind.module → at
+  | _ → (match at.owner | none → at | @up → module_of(up))
+
+pub fn exported_to(node: Sym, folder: Sym) → bool = (
+  node.vis = Vis.exported ∨ module_of(node) = folder
+)
+
+pub fn exposes_hidden(owner: Sym, named: Sym) → bool = (
+  owner.realm = Realm.design
+  ∧ named.realm = Realm.design
+  ∧ owner.vis = Vis.exported
+  ∧ named.vis = Vis.private
+)
+
+pub opaque record Symbols { all: set[Sym] } where ∀ a, b ∈ all · a.id = b.id ⇒ a = b
+  pub op child(self, owner: Sym, name: Name) → Sym?
+    rule child_is_the_first_of_its_name must then (
+      match result
+      | none → ¬ (∃ s ∈ self.all · declared_as(s, owner, name))
+      | @found → (
+        found ∈ self.all
+        ∧ declared_as(found, owner, name)
+        ∧ (∀ s ∈ self.all · declared_as(s, owner, name) ⇒ found.id ≤ s.id)
+      )
+    )
+  pub op seen_from(self, node: Sym, folder: Sym) → bool = (
+    match node.kind = SymbolKind.module
+    | false → exported_to(node, folder)
+    | true → (
+      node = folder
+      ∨ (∃ s ∈ self.all · s.kind ≠ SymbolKind.module ∧ s.vis = Vis.exported ∧ module_of(s) = node)
+    )
+  )
+
+fn declared_as(s: Sym, owner: Sym, name: Name) → bool = (
+  s.owner = owner ∧ s.name = name ∧ s.kind ∉ SymbolKind.unnamed
+)
+
+pub rule r_std_is_open_to_every_folder must then (
+  ∀ node, folder ∈ Sym · node.realm = Realm.std ⇒ exported_to(node, folder)
+)
+pub rule r_a_member_is_of_the_folder_around_its_holder must then (
+  ∀ node ∈ Sym
+  · node.kind ≠ SymbolKind.module ∧ node.owner ≠ none ⇒ module_of(node) = module_of(node.owner)
+)
+
+pub rule r_a_private_node_is_its_own_folders_alone must then (
+  ∀ node, folder ∈ Sym
+  · node.vis = Vis.private ⇒ exported_to(node, folder) ⇔ module_of(node) = folder
+)
+
+pub rule r_a_pub_node_that_exposes_a_hidden_one_is_seen_where_it_is_not must then (
+  ∀ owner, named, folder ∈ Sym
+  · (
+    exposes_hidden(owner, named) ∧ folder ≠ module_of(named)
+    ⇒ exported_to(owner, folder) ∧ ¬ exported_to(named, folder)
+  )
+)
+
+pub rule r_a_folder_is_seen_through_what_it_exports must then (
+  ∀ table ∈ Symbols
+  · (
+    ∀ folder ∈ Sym
+    · (
+      ∀ s ∈ table.all
+      · (
+        s.kind ≠ SymbolKind.module ∧ s.vis = Vis.exported ∧ module_of(s).kind = SymbolKind.module
+        ⇒ table.seen_from(module_of(s), folder)
+      )
+    )
+  )
+)
+
+pub rule r_a_nested_folder_exports_for_itself_alone must then (
+  ∀ table ∈ Symbols
+  · (
+    ∀ outer, inner, from ∈ Sym
+    · (
+      outer.kind = SymbolKind.module
+      ∧ outer ≠ from
+      ∧ inner ≠ outer
+      ∧ (∀ s ∈ table.all · s.kind ≠ SymbolKind.module ⇒ module_of(s) = inner)
+      ⇒ ¬ table.seen_from(outer, from)
+    )
+  )
+)
+
+section what_a_lookup_gives
+
+pub enum Wants = any | of_kind { kind: SymbolKind } | a_type | a_record
+  pub op admits(self, found: Sym) → bool
+    | Wants.any, _ → true
+    | Wants.of_kind { @kind }, _ → found.kind = kind
+    | Wants.a_type, _ → (
+      found.kind ∈ SymbolKind.types ∨ found.kind ∈ { SymbolKind.subset, SymbolKind.type_param }
+    )
+    | Wants.a_record, _ → found.kind ∈ { SymbolKind.record, SymbolKind.alias }
+
+pub enum Miss =
+  | unknown
+  | no_unit
+  | private { found: Sym }
+  | ambiguous { among: set[Sym] }
+  | no_member { of_sym: Sym }
+  | no_members { of_sym: Sym }
+  | not_a { found: Sym, wants: Wants }
+  | twice { first: Sym }
+  | core { core: Sym }
+  | clash { with: Sym }
+  | broken { why: Reported }
+  pub op shown(self, own: Reported) → Reported = match self | Miss.broken { @why } → why | _ → own
+  pub op asked_enum_may_name(self) → bool = self is unknown ∨ self is ambiguous
+
+pub enum Resolution[T = Sym, M = Miss] = names { found: T } | missed { why: M } | later
+
+pub enum Asker = line { folder: Sym? } | selector
+
+pub fn visible(found: Sym, asker: Asker) → Resolution = (
+  match asker
+  | Asker.selector → Resolution.names { found }
+  | Asker.line { @folder } → (
+    match (
+      found.kind = SymbolKind.module
+      ∨ found.vis = Vis.exported
+      ∨ (folder ≠ none ∧ module_of(found) = folder)
+    )
+    | true → Resolution.names { found }
+    | false → Resolution.missed { why = Miss.private { found } }
+  )
+)

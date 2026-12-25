@@ -1,0 +1,39 @@
+[package]
+name = "fair-os"
+description = "The one crate that reads, runs or writes outside the process: the disk, standard input, the environment and a program's pipes read into forms, a program run to a bound in a process group of its own, the processes of this machine, a file written beside its path and moved into place, and a lock on a file"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Its errors and a process's line are its own words, which a reader is shown as its quote.
+fair-base = { path = "../fair-base" }
+# The forms it reads each input into, which it hands what it read.
+fair-form = { path = "../fair-form" }
+# The kill of a process group as one call, in place of running the `kill` binary, the wait for a program's exit that leaves it unreaped, so its group's id stays its own until the group is killed, and the user at the other end of a socket (SO_PEERCRED on Linux), which std reads only on nightly.
+rustix = { workspace = true, features = ["net", "process", "std"] }
+# Process ids and disk facts saved in a caller's records.
+serde = { workspace = true, features = ["std", "derive"] }
+# A part file beside the file with a name no other writer takes, removed when the write fails.
+tempfile.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# A process's state, parent, group and command read from /proc, in place of a hand parse of `ps` or of the stat line.
+procfs.workspace = true
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+# The user at the other end of a Unix socket (getpeereid on macOS and BSD), where rustix only wraps Linux SO_PEERCRED.
+nix = { workspace = true, features = ["socket", "user"] }
+
+[dev-dependencies]
+# Literal text fixture form used in fair-os unit tests when tested standalone.
+fair-form = { path = "../fair-form", features = ["fixtures"] }
+
+[features]
+# A runner that starts nothing and answers each run from a test's script, and the literal output a test writes. Every crate takes it only as a dev-dependency.
+fake = []
+
+[lints]
+workspace = true

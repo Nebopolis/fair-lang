@@ -1,0 +1,167 @@
+# fair
+use std.sets
+use language.base { NonNeg, Severity }
+use language.prove { Decision, Goal, GoalForm, Prover }
+
+section cost_listing
+
+pub enum Breach = blowup | over_budget | rate | unfinished | regime | outlives
+  op costliness(self) → NonNeg
+    | Breach.blowup → 5
+    | Breach.over_budget → 4
+    | Breach.rate → 3
+    | Breach.unfinished → 2
+    | Breach.regime → 1
+    | Breach.outlives → 0
+  op severity(self) → Severity = (
+    match self | { Breach.regime, Breach.outlives } → Severity.warning | _ → Severity.error
+  )
+
+pub enum CostGrade = breach { of: Breach } | tolerated | in_budget
+pub enum Unit = rows | calls
+pub record CommandCost { node: Node, command: text, rank: (int where self ≥ 1), weighed: Weighed? }
+pub record Weighed {
+  grade: CostGrade,
+  unit: Unit,
+  factors: NonNeg,
+  magnitude: int?,
+  tolerated: list[text]
+}
+
+section cost_readings
+
+type Factor
+enum Against = budget | quota | time_limit | caller_leaves
+
+record Reading {
+  against: Against,
+  powers: map[Factor, (int where self ≥ 1)],
+  past: set[Factor],
+  unbounded_regimes: set[Factor]
+} where past ⊆ sets.keys(powers)
+
+fn constant_breach(against: Against) → Breach?
+  | Against.budget → none
+  | Against.quota → Breach.rate
+  | Against.time_limit → Breach.unfinished
+  | Against.caller_leaves → Breach.outlives
+
+fn makers(reading: Reading, breach: Breach) → set[Factor] = (
+  match constant_breach(reading.against)
+  | none → (
+    match breach
+    | Breach.blowup → (
+      each factor ∈ sets.keys(reading.powers) where lookup(reading.powers, factor) > 1 · factor
+    )
+    | Breach.over_budget → reading.past
+    | Breach.regime → reading.unbounded_regimes
+    | _ → {}
+  )
+  | @constant → (match breach = constant | true → reading.past | false → {})
+)
+
+fn costliest(reading: Reading) → Breach? ∈ Breach? where (
+  match self
+  | none → (∀ breach ∈ Breach · makers(reading, breach) = {})
+  | @worst → (
+    makers(reading, worst) ≠ {}
+    ∧ (∀ breach ∈ Breach · makers(reading, breach) ≠ {} ⇒ breach.costliness() ≤ worst.costliness())
+  )
+)
+  rule a_factor_read_twice_outweighs_all_else must then (
+    reading.against = Against.budget ∧ makers(reading, Breach.blowup) ≠ {} ⇒ result = Breach.blowup
+  )
+
+record Tolerance { why: text, accepts: map[Breach, set[Factor]] }
+
+fn is_tolerated(reading: Reading, covering: set[Tolerance]) → bool = (
+  costliest(reading) ≠ none
+  ∧ (∀ factor ∈ sets.keys(reading.powers) · lookup(reading.powers, factor) ≤ 2)
+  ∧ (
+    ∀ breach ∈ Breach
+    · (
+      ∀ factor ∈ makers(reading, breach)
+      · ∃ tolerance ∈ covering · accepts(tolerance, breach, factor)
+    )
+  )
+)
+  rule a_cube_is_never_tolerated must then (
+    (∃ factor ∈ sets.keys(reading.powers) · lookup(reading.powers, factor) > 2) ⇒ ¬ result
+  )
+  rule nothing_is_tolerated_by_nothing must then covering = {} ⇒ ¬ result
+
+fn accepts(tolerance: Tolerance, breach: Breach, factor: Factor) → bool = (
+  match lookup(tolerance.accepts, breach) | none → false | @fields → factor ∈ fields
+)
+
+fn is_stale(tolerance: Tolerance, covered: set[Reading]) → bool = (
+  sets.keys(tolerance.accepts) = {}
+  ∨ (
+    ∃ breach ∈ Breach
+    · (
+      ∃ factor ∈ Factor
+      · (
+        accepts(tolerance, breach, factor)
+        ∧ (∀ reading ∈ covered · factor ∉ makers(reading, breach))
+      )
+    )
+  )
+)
+  rule a_tolerance_outlasts_no_cost must then (
+    covered = {} ∧ (∃ factor ∈ Factor · accepts(tolerance, Breach.blowup, factor)) ⇒ result
+  )
+
+fn grade_of(reading: Reading, covering: set[Tolerance]) → CostGrade = (
+  match costliest(reading)
+  | none → CostGrade.in_budget
+  | @breach → (
+    match is_tolerated(reading, covering)
+    | true → CostGrade.tolerated
+    | false → CostGrade.breach { of = breach }
+  )
+)
+fn grade_severity(grade: CostGrade) → Severity?
+  | CostGrade.breach { of = @breach } → breach.severity()
+  | CostGrade.tolerated → Severity.expected
+  | CostGrade.in_budget → none
+
+section cost_listing_order
+
+fn grade_place(grade: CostGrade) → NonNeg
+  | CostGrade.breach { of = @breach } → 5 - breach.costliness()
+  | CostGrade.tolerated → 6
+  | CostGrade.in_budget → 7
+
+fn place_of(cost: CommandCost) → NonNeg = (
+  match cost.weighed | none → 8 | @weighed → grade_place(weighed.grade)
+)
+
+fn ranked(costs: list[CommandCost]) → list[CommandCost] ∈ list[CommandCost] where (
+  (each cost ∈ sets.set_of(self) · cost.command) = (each cost ∈ sets.set_of(costs) · cost.command)
+  ∧ (
+    ∀ a, b ∈ self
+    · (
+      (place_of(a) < place_of(b) ⇒ a.rank < b.rank)
+      ∧ (a.weighed = none ∧ b.weighed = none ⇒ a.rank = b.rank)
+    )
+  )
+)
+
+section cost_limits_guards_keep
+
+type Limit
+type StepOfMachine
+
+fn limit_goal(step: StepOfMachine, limit: Limit, assumed: set[Limit]) → Goal ∈ Goal where (
+  self.form = GoalForm.keeps_limit
+)
+
+fn is_kept(step: StepOfMachine, limit: Limit, assumed: set[Limit]) → bool = (
+  match Prover.over().decide(limit_goal(step, limit, assumed))
+  | Result.ok { value = @decided } → decided.decision() = Decision.holds
+  | Result.err { etc } → false
+)
+
+fn kept_limits(proposed: set[Limit], steps: set[StepOfMachine]) → set[Limit] ∈ set[Limit] where (
+  self ⊆ proposed ∧ (∀ limit ∈ self · ∀ step ∈ steps · is_kept(step, limit, self ∖ { limit }))
+)

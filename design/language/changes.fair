@@ -1,0 +1,312 @@
+# fair
+use std.sets
+use language.base { NodeKey, Severity }
+
+section what_a_change_writes
+
+pub opaque record DesignChange { written: DesignFiles, removed: set[path] } where sets.disjoint(
+  sets.keys(written),
+  removed
+)
+  pub op is_empty(self) → bool = self.written = {} ∧ self.removed = {}
+  pub op onto(self, files: DesignFiles) → DesignFiles
+    rule r_onto_writes_the_change_and_keeps_the_rest must then (
+      ∀ p ∈ path · lookup(result, p) = text_after(self, files, p)
+    )
+
+fn text_after(change: DesignChange, files: DesignFiles, file: path) → text? = (
+  match file ∈ change.removed
+  | true → none
+  | false → (match lookup(change.written, file) | none → lookup(files, file) | @text → text)
+)
+
+fn change_between(was: DesignFiles, now: DesignFiles) → DesignChange ∈ DesignChange where (
+  (∀ p ∈ path · p ∈ self.removed ⇔ lookup(was, p) ≠ none ∧ lookup(now, p) = none)
+  ∧ (
+    ∀ p ∈ path
+    · (
+      match lookup(now, p) = lookup(was, p)
+      | true → lookup(self.written, p) = none
+      | false → lookup(self.written, p) = lookup(now, p)
+    )
+  )
+)
+rule r_a_change_makes_what_it_was_taken_from must then (
+  ∀ was, now ∈ DesignFiles
+  · ∀ p ∈ path · text_after(change_between(was, now), was, p) = lookup(now, p)
+)
+
+fn said_by(raw: text) → list[text] ∈ list[text] where (
+  self = [] ⇔ (∀ l ∈ split_lines(raw) · trim(l) = "" ∨ starts_with(l, "#"))
+)
+fn spelled(raw: text) → text ∈ text where spelled(self) = self ∧ said_by(self) = said_by(raw)
+rule r_fmt_loses_nothing_a_file_says must then (
+  ∀ files ∈ DesignFiles
+  · (
+    ∀ since ∈ Design?
+    · (
+      ∀ p ∈ path
+      · (
+        p ≠ ids_table
+        ⇒ (
+          match (lookup(files, p), lookup(formatted(files, since), p))
+          | (none, none) → true
+          | (@was, @now) → was ≠ none ∧ now ≠ none ∧ said_by(now) = said_by(was)
+        )
+      )
+    )
+  )
+)
+
+fn formatted(files: DesignFiles, since: Design?) → DesignFiles ∈ DesignFiles where (
+  (lookup(files, ids_table) ≠ none ⇒ lookup(self, ids_table) ≠ none)
+  ∧ (
+    ∀ p ∈ path
+    · p ≠ ids_table ⇒ lookup(self, p) = (match lookup(files, p) | none → none | @raw → spelled(raw))
+  )
+)
+rule r_fmt_writes_no_design_file_twice must then (
+  ∀ files ∈ DesignFiles
+  · (
+    ∀ since ∈ Design?
+    · (
+      ∀ p ∈ path
+      · (
+        p ≠ ids_table
+        ⇒ lookup(formatted(formatted(files, since), since), p) = lookup(formatted(files, since), p)
+      )
+    )
+  )
+)
+rule r_fmt_writes_nothing_while_a_file_does_not_read must then (
+  ∀ d ∈ Design · ∀ since ∈ Design? · d.fmt(since) is err ⇔ d.unread() ≠ {} ∨ ¬ ids_read(d.files)
+)
+
+section what_an_edit_adds
+
+pub record Compared { refused: list[Finding], notes: list[Finding], cleared: list[Finding] }
+
+fn compared_findings(was: list[Finding], now: list[Finding]) → Compared = Compared {
+  refused = each f ∈ now where is_added(was, f) ∧ f.severity = Severity.error · f,
+  notes = each f ∈ now where is_added(was, f) ∧ f.severity ≠ Severity.error · f,
+  cleared = each f ∈ was where ¬ (∃ g ∈ now · g.key = f.key) · f
+}
+fn full_compared(was: Design, now: Design) → Compared = compared_findings(
+  shown_of(was, own_findings(was)),
+  shown_of(now, own_findings(now))
+)
+fn impact_compared(was: Design, now: Design) → Compared ∈ Compared where (
+  self = full_compared(was, now)
+)
+fn is_added(was: list[Finding], f: Finding) → bool = (
+  ∀ g ∈ was · g.key = f.key ⇒ f.fails() ∧ ¬ g.fails()
+)
+rule r_an_edit_that_changes_no_finding_adds_and_clears_none must then (
+  ∀ found ∈ list[Finding]
+  · (
+    sets.distinct(each f ∈ found · f.key)
+    ⇒ compared_findings(found, found) = Compared { refused = [], notes = [], cleared = [] }
+  )
+)
+rule r_a_new_error_is_always_refused must then (
+  ∀ was, now ∈ list[Finding]
+  · (
+    ∀ f ∈ now
+    · (
+      f.severity = Severity.error ∧ ¬ (∃ g ∈ was · g.key = f.key)
+      ⇒ f ∈ compared_findings(was, now).refused
+    )
+  )
+)
+
+pub opaque record EditRequest { asks: text }
+fn files_asked(design: Design, request: EditRequest) → set[path] ∈ set[path] where ids_table ∉ self
+pub opaque record Edit { was: Design, now: Design }
+  pub op after(self) → Design = self.now
+  pub op change(self) → DesignChange = change_between(self.was.files, self.now.files)
+  pub op compared(self) → Compared = self.was.compared(self.now)
+  pub op checked(self) → bool = self.compared().refused = []
+
+section text_a_writer_wrote
+
+pub opaque record WrittenText { fair: DesignChange, ids: text? }
+pub enum Taken = edit { edit: Edit } | refused { why: Untaken }
+pub enum Untaken =
+  | unread { paths: (set[path] where self ≠ {}) }
+  | unminted { keys: (set[NodeKey] where self ≠ {}) }
+
+fn unminted_keys(design: Design, written: WrittenText) → set[NodeKey] ∈ set[NodeKey] where (
+  written.ids = none ⇒ self = {}
+)
+fn unread_of(design: Design, written: WrittenText) → set[path] = (
+  Design { std = design.std, files = written.fair.onto(design.files) }.unread()
+  ∩ sets.keys(written.fair.written)
+)
+fn taken_text(design: Design, written: WrittenText) → Result[Taken, Error] = (
+  match (
+    unread_of(design, written),
+    unminted_keys(design, written),
+    ids_read(files_taken(design, written))
+  )
+  | (@paths, _, _) when paths ≠ {} → Result.ok {
+    value = Taken.refused { why = Untaken.unread { paths } }
+  }
+  | (_, @keys, _) when keys ≠ {} → Result.ok {
+    value = Taken.refused { why = Untaken.unminted { keys } }
+  }
+  | (_, _, false) → Result.err {
+    error = Error.refused { why = "the ids table is of another version" }
+  }
+  | _ → Result.ok {
+    value = Taken.edit {
+      edit = Edit {
+        was = design,
+        now = Design { std = design.std, files = files_taken(design, written) }
+      }
+    }
+  }
+)
+fn files_taken(design: Design, written: WrittenText) → DesignFiles ∈ DesignFiles where (
+  ∀ p ∈ path
+  · (
+    p ≠ ids_table
+    ⇒ (
+      lookup(self, p)
+      = (
+        match lookup(written.fair.written, p)
+        | none → text_after(written.fair, design.files, p)
+        | @raw → spelled(raw)
+      )
+    )
+  )
+)
+rule r_a_taken_text_leaves_every_other_file_alone must then (
+  ∀ d ∈ Design
+  · (
+    ∀ w ∈ WrittenText
+    · (
+      ∀ p ∈ path
+      · (
+        p ≠ ids_table ∧ p ∉ sets.keys(w.fair.written) ∧ p ∉ w.fair.removed
+        ⇒ lookup(files_taken(d, w), p) = lookup(d.files, p)
+      )
+    )
+  )
+)
+
+section what_a_change_leaves_said
+
+fn changed_nodes(design: Design, base: Design) → set[NodeKey] ∈ set[NodeKey] where (
+  design.files = base.files ⇒ self = {}
+)
+fn readers_of(design: Design, key: NodeKey) → set[NodeKey] ∈ set[NodeKey] where key ∉ self
+
+pub enum Sameness = respelled | shown | new | gone | look { why: (text where self ≠ "") }
+  pub op is_same(self) → bool = self ∈ { Sameness.respelled, Sameness.shown }
+pub record SameNode { key: NodeKey, says: Sameness, is_helper: bool }
+
+fn nodes_of(design: Design) → set[NodeKey] ∈ set[NodeKey] where design.files = {} ⇒ self = {}
+fn public_nodes(design: Design) → set[NodeKey] ∈ set[NodeKey] where self ⊆ nodes_of(design)
+fn is_keyed(design: Design) → bool = (
+  design.unread() = {}
+  ∧ lookup(formatted(design.files, none), ids_table) = lookup(design.files, ids_table)
+)
+fn keyed_whole(design: Design, since: Design) → Design ∈ Design where (
+  nodes_of(design) ⊆ nodes_of(self)
+)
+fn owner_of(design: Design, base: Design, key: NodeKey) → NodeKey ∈ NodeKey where (
+  self ∈ nodes_of(design) ∪ nodes_of(base) ∪ { key }
+)
+fn same_nodes(design: Design, base: Design) → Result[list[SameNode], Error] ∈ Result[
+  list[SameNode],
+  Error
+] where (
+  match self
+  | Result.err { etc } → true
+  | Result.ok { value = @nodes } → (
+    is_keyed(base)
+    ∧ design.unread() = {}
+    ∧ (∀ n ∈ nodes · stands_as_said(keyed_whole(design, base), base, n))
+    ∧ (
+      ∀ key ∈ nodes_of(keyed_whole(design, base)) ∪ nodes_of(base)
+      · (
+        key ∉ nodes_of(keyed_whole(design, base)) ∨ key ∉ nodes_of(base)
+        ⇒ (∃ n ∈ nodes · n.key = key)
+      )
+    )
+  )
+)
+fn stands_as_said(design: Design, base: Design, node: SameNode) → bool = (
+  match (
+    owner_of(design, base, node.key) ∈ nodes_of(base),
+    owner_of(design, base, node.key) ∈ nodes_of(design)
+  )
+  | (false, true) → node.says = Sameness.new
+  | (true, false) → node.says = Sameness.gone
+  | (true, true) → node.says ∉ { Sameness.new, Sameness.gone }
+  | (false, false) → false
+)
+
+pub enum Met = refused | breaks | undecided | unnoticed | unread
+  pub op is_unnoticed(self) → bool = self ∈ { Met.unnoticed, Met.unread }
+pub record Poked { file: path, node: NodeKey?, was: text, becomes: text, met: Met } where (
+  was ≠ becomes
+)
+
+enum Shown = holds | breaks | open
+fn met_of(is_read: bool, faults: bool, shown_before: set[Shown]) → Met = (
+  match (
+    is_read ∧ ¬ faults,
+    Shown.breaks ∈ shown_before,
+    Shown.open ∈ shown_before,
+    shown_before = {}
+  )
+  | (false, _, _, _) → Met.refused
+  | (_, true, _, _) → Met.breaks
+  | (_, _, true, _) → Met.undecided
+  | (_, _, _, true) → Met.unread
+  | _ → Met.unnoticed
+)
+rule r_a_change_goes_unnoticed_only_where_all_that_read_it_still_hold must then (
+  ∀ is_read, faults ∈ bool
+  · (
+    ∀ goals ∈ set[Shown]
+    · met_of(is_read, faults, goals).is_unnoticed() ⇔ is_read ∧ ¬ faults ∧ goals ⊆ { Shown.holds }
+  )
+)
+
+section laws_of_a_change
+
+rule r_what_is_refused_is_an_error_and_what_is_noted_is_none must then (
+  ∀ was, now ∈ list[Finding]
+  · (
+    (∀ f ∈ compared_findings(was, now).refused · f.severity = Severity.error)
+    ∧ (∀ f ∈ compared_findings(was, now).notes · f.severity ≠ Severity.error)
+  )
+)
+rule r_a_key_the_design_lacks_is_refused must then (
+  ∀ d ∈ Design
+  · (
+    ∀ w ∈ WrittenText
+    · (
+      unread_of(d, w) = {} ∧ unminted_keys(d, w) ≠ {}
+      ⇒ (
+        taken_text(d, w)
+        = Result.ok {
+          value = Taken.refused { why = Untaken.unminted { keys = unminted_keys(d, w) } }
+        }
+      )
+    )
+  )
+)
+rule r_a_file_the_writer_did_not_write_refuses_nothing must then (
+  ∀ d ∈ Design · ∀ w ∈ WrittenText · unread_of(d, w) ⊆ sets.keys(w.fair.written)
+)
+rule r_a_change_that_breaks_a_goal_is_told_first must then (
+  ∀ goals ∈ set[Shown]
+  · (
+    (Shown.breaks ∈ goals ⇒ met_of(true, false, goals) = Met.breaks)
+    ∧ met_of(true, false, {}) = Met.unread
+    ∧ met_of(true, true, goals) = Met.refused
+  )
+)

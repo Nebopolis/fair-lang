@@ -1,0 +1,175 @@
+# fair
+use std.observed { observed }
+use std.sets
+use foundation.form { Bytes, Fault, NonNeg, json_reads_as }
+
+section a_file_written_whole
+
+fn written_file(was: Facts?, b: Bytes, writer: Uid) → Facts = Facts {
+  kind = NodeKind.file,
+  bytes = b,
+  mode = (
+    match was
+    | none → Mode { readers = { Who.owner }, writers = { Who.owner }, runners = {} }
+    | @old → old.mode
+  ),
+  owner = writer,
+  target = none
+}
+fn is_refused(r: Result[none, OsError], at: path) → bool = (
+  match r | Result.err { @error } → error.failed is Failed.unwritten { path = at, etc } | _ → false
+)
+fn is_unsynced(r: Result[none, OsError], at: path) → bool = (
+  match r | Result.err { @error } → error.failed is Failed.unsynced { path = at, etc } | _ → false
+)
+
+enum WriteStep = looking | writing | staged | moved | refused | unsynced | done
+  subset replaced = moved | unsynced | done
+  subset with_part = writing | staged
+enum WriteEvent =
+  | link_found via observed { by = filesystem }
+  | part_opened via observed { by = filesystem }
+  | part_synced via observed { by = filesystem }
+  | failed via observed { by = filesystem }
+  | dropped via observed { by = system }
+  | put_moved via observed { by = filesystem }
+  | folder_synced via observed { by = filesystem }
+  | folder_not_synced via observed { by = filesystem }
+record WholeWrite { step: WriteStep, holds_new: bool, part_left: bool }
+
+effect make_part writes part_left
+  rule r_a_part_lies_beside_the_file must then part_left'
+effect remove_part writes part_left
+  rule r_the_part_goes must then ¬ part_left'
+effect move_over writes part_left, holds_new
+  rule r_the_part_becomes_the_file must then ¬ part_left' ∧ holds_new'
+
+component file_writer
+machine whole_write of file_writer over WholeWrite.step on WriteEvent initial looking terminal refused, unsynced, done otherwise stay
+  looking on link_found, failed → refused
+  looking on part_opened → writing do make_part
+  writing on part_synced → staged
+  writing, staged on failed, dropped → refused do remove_part
+  staged on put_moved → moved do move_over
+  moved on folder_synced → done
+  moved on folder_not_synced → unsynced
+  rule r_a_reader_finds_the_old_file_or_the_new_one_whole must then (
+    holds_new ⇔ step ∈ WriteStep.replaced
+  )
+  rule r_an_ended_write_leaves_no_part must then part_left ⇔ step ∈ WriteStep.with_part
+  rule r_nothing_is_written_where_a_link_stands must when (
+    link_found ∧ step = WriteStep.looking
+  ) then step' = WriteStep.refused ∧ ¬ part_left' ∧ ¬ holds_new'
+
+section a_record_in_a_file
+
+fn record_in(at: path, found: Result[Bytes, IoKind]) → Result[Bytes?, OsError] = (
+  match found
+  | Result.err { error = IoKind.not_found } → Result.ok { value = none }
+  | Result.err { @error } → Result.err {
+    error = OsError { failed = Failed.unread { path = at, kind = error } }
+  }
+  | Result.ok { value = [] } → Result.ok { value = none }
+  | Result.ok { value = @b } → (
+    match json_reads_as(b)
+    | none → Result.ok { value = b }
+    | @fault → Result.err {
+      error = OsError { failed = Failed.unread { path = at, kind = kind_of_fault(fault) } }
+    }
+  )
+)
+fn kind_of_fault(f: Fault) → IoKind = (
+  match f.torn() | true → IoKind.unexpected_eof | false → IoKind.invalid_data
+)
+rule r_no_record_is_told_from_one_that_does_not_read must then (
+  ∀ at ∈ path
+  · (
+    record_in(at, Result.err { error = IoKind.not_found }) = Result.ok { value = none }
+    ∧ record_in(at, Result.ok { value = [] }) = Result.ok { value = none }
+    ∧ (∀ b ∈ Bytes · record_in(at, Result.ok { value = b }) = Result.ok { value = none } ⇒ b = [])
+    ∧ record_in(at, Result.err { error = IoKind.permission_denied }) is err
+  )
+)
+
+section a_log_of_one_json_line_each
+
+pub type LogRecord = Bytes where line_feed ∉ self
+record LogText { lines: list[LogRecord], cut: LogRecord = [] }
+fn log_bytes(log: LogText) → Bytes = flatten(each l ∈ log.lines · l ++ [line_feed]) ++ log.cut
+fn log_text(b: Bytes) → LogText ∈ LogText where log_bytes(self) = b
+
+enum LogLine = whole | torn | wrong
+fn fault_as_asked(b: Bytes) → Fault? ∈ Fault? where json_reads_as(b) ≠ none ⇒ self ≠ none
+  via observed { by = client }
+fn log_line_of(b: Bytes) → LogLine = (
+  match json_reads_as(b)
+  | none → (match fault_as_asked(b) | none → LogLine.whole | _ → LogLine.wrong)
+  | @fault → (match fault.torn() | true → LogLine.torn | false → LogLine.wrong)
+)
+
+fn appended(log: LogText, line: LogRecord) → LogText = (
+  match log.cut
+  | [] → LogText { lines = log.lines ++ [line] }
+  | @cut → LogText { lines = log.lines ++ [cut, line] }
+)
+fn appended_bytes(was: Bytes, line: LogRecord) → Bytes = log_bytes(appended(log_text(was), line))
+
+fn whole_lines(lines: list[LogRecord]) → list[LogRecord]
+  | [] → []
+  | [@b, ...@rest] → (
+    match log_line_of(b) = LogLine.whole
+    | true → [b] ++ whole_lines(rest)
+    | false → whole_lines(rest)
+  )
+  rule r_each_whole_line_is_given_and_no_other must then (
+    ∀ b ∈ LogRecord · b ∈ result ⇔ b ∈ lines ∧ log_line_of(b) = LogLine.whole
+  )
+fn records(log: LogText) → Result[list[LogRecord], NonNeg] ∈ Result[list[LogRecord], NonNeg] where (
+  match self
+  | Result.ok { @value } → (
+    value = whole_lines(log.lines) ∧ (∀ b ∈ log.lines · log_line_of(b) ≠ LogLine.wrong)
+  )
+  | Result.err { error = @at } → (
+    (match nth(log.lines, at) | none → false | @b → log_line_of(b) = LogLine.wrong)
+    ∧ (∀ b ∈ take(log.lines, at) · log_line_of(b) ≠ LogLine.wrong)
+  )
+)
+fn records_in(at: path, found: Result[Bytes, IoKind]) → Result[list[Bytes], OsError] = (
+  match found
+  | Result.err { error = IoKind.not_found } → Result.ok { value = [] }
+  | Result.err { @error } → Result.err {
+    error = OsError { failed = Failed.unread { path = at, kind = error } }
+  }
+  | Result.ok { value = @b } → (
+    match records(log_text(b))
+    | Result.ok { @value } → Result.ok { value }
+    | Result.err { error = @n } → Result.err {
+      error = OsError { failed = Failed.wrong_line { path = at, line = n + 1 } }
+    }
+  )
+)
+
+rule r_a_line_cut_short_costs_no_whole_line must then (
+  ∀ log ∈ LogText
+  · (
+    ∀ line ∈ LogRecord
+    · (
+      appended(log, line).cut = []
+      ∧ take(appended(log, line).lines, length(log.lines)) = log.lines
+      ∧ nth(appended(log, line).lines, length(appended(log, line).lines) - 1) = line
+    )
+  )
+)
+rule r_a_record_appended_after_a_torn_line_is_read_back must then (
+  ∀ log ∈ LogText
+  · (
+    ∀ line ∈ LogRecord
+    · (
+      (log.cut = [] ∨ log_line_of(log.cut) = LogLine.torn) ∧ log_line_of(line) = LogLine.whole
+      ⇒ (
+        line ∈ appended(log, line).lines
+        ∧ (∀ b ∈ appended(log, line).lines · log_line_of(b) = LogLine.wrong ⇒ b ∈ log.lines)
+      )
+    )
+  )
+)

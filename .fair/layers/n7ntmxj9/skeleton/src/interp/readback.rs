@@ -1,0 +1,519 @@
+//! What a model a domain found gives back: the values of what the
+//! session read, and what the interpretation over the evaluator computes
+//! with them. A readback reads the finished session through a shared
+//! borrow, so it gives the domain nothing and cannot change the question.
+
+use std::collections::HashSet;
+
+use fair_base::{Cited, CitedText};
+
+use crate::eval::{Evaluator, Locals, Met, Vocabulary};
+use crate::moment::Moment;
+use fair_names::symbols::{Group as _, Sym, ValueId};
+use fair_sema::model::Modelled;
+use fair_sema::model::declared::{Declared, ObligationRef, Promised, kind};
+use fair_sema::model::handles::{DefinitionRefinement, Kept, Own, Refinement, State, States};
+use fair_sema::model::place::Place;
+use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
+use fair_sema::term::Contract;
+use fair_syntax::NodeRef;
+use fair_terms::{LocalRef, ReadBy};
+use fair_types::asks::Ask;
+use fair_types::kind::TyId;
+use fair_value::{EvalValue, Evaluated, NoValue, Partial, Value};
+
+use super::atom::{Atom, AtomOf};
+use super::case::{Allowed, Gave};
+use super::handles::{CallAt, CallCheck, Entity, HeldRule};
+use super::machine::PairTaken;
+use super::session::{
+    Across, GaveRead, Interpreting, LocalBound, MadeAt, Meant, OverDesign, OverMachine, Repr,
+    SkolemPlan, Standing, Trusted,
+};
+use super::theory::{Theory, World};
+use super::trial::{Trial, input_atom};
+
+/// A model a domain found, as the session reads it back.
+pub trait FoundModel<'m, W: Theory<'m>> {
+    /// The value the model gives `value`, as the evaluator's; none where
+    /// it gives none.
+    fn value(&mut self, value: &W::Value) -> Option<EvalValue>;
+    /// Whether the model holds `truth`; none where it gives no truth.
+    fn truth(&mut self, truth: &W::Truth) -> Option<bool>;
+}
+
+/// The inputs a model gives where the trial of them breaks the rule.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[non_exhaustive]
+pub struct BreakingInputs<'m> {
+    /// Each input the function or the rule reads, or the value that
+    /// answers and the input a definition reads, with its value.
+    pub given: Box<[(Cited, ModelPartial<'m>)]>,
+    /// What the function gives for them.
+    pub result: ModelValue<'m>,
+}
+
+/// One value a model gave a call a goal made outside a binder, of each
+/// thing it read as an application.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct OpenValues(pub(super) Vec<(ReadBy, EvalValue)>);
+
+impl OpenValues {
+    /// Keeps the value of each thing called whose symbol `keep` keeps.
+    pub fn retain(&mut self, mut keep: impl FnMut(Sym) -> bool) {
+        todo!()
+    }
+}
+
+/// A model read back over one session, by a second session over the
+/// evaluator that asks it the same question.
+pub struct ReadBack<'r, 'm, W: World<'m>, Over: Standing<'m>> {
+    session: &'r Interpreting<'m, W, Over>,
+    model: &'r mut dyn FoundModel<'m, W>,
+    /// Atoms read during confirmation of the step and the broken goal.
+    touched: Vec<Atom>,
+    /// Collection-member bindings `(collection_atom, var_sym, value)` from a
+    /// falsified `∀` during confirmation of the broken goal.
+    witnesses: Vec<(Option<Atom>, Sym, EvalValue)>,
+    /// Each call read by its contract that a read evaluated at arguments
+    /// the session stated no application at.
+    unstated: Vec<Unstated<'m>>,
+    /// Each call no body gives that a read evaluated, with what the model
+    /// gives it.
+    gave: Vec<Gave>,
+}
+
+/// The second session a readback asks, over the evaluator domain.
+type Second<'r, 'm, W, Over> = Interpreting<'m, Evaluator<'m, ModelVocab<'r, 'm, W, Over>>, Over>;
+
+/// The second session with its domain.
+type Asking<'r, 'm, W, Over> = (
+    Second<'r, 'm, W, Over>,
+    Evaluator<'m, ModelVocab<'r, 'm, W, Over>>,
+);
+
+impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
+    /// The readback of `model` over `session`.
+    pub(super) fn over(
+        session: &'r Interpreting<'m, W, Over>,
+        model: &'r mut dyn FoundModel<'m, W>,
+    ) -> ReadBack<'r, 'm, W, Over> {
+        todo!()
+    }
+
+    /// Each call read by its contract that the reads so far evaluated at
+    /// arguments the session stated no application at, taken.
+    pub fn unstated(&mut self) -> Vec<Unstated<'m>> {
+        todo!()
+    }
+
+    /// Whether what the design states of the calls no body gives that the reads
+    /// so far evaluated rules out what the model gives them.
+    #[must_use]
+    pub fn calls_ruled_out(&self) -> bool {
+        todo!()
+    }
+
+    /// Each call no body gives that the reads so far evaluated, as a message
+    /// names it, with what the model gives it.
+    #[must_use]
+    pub fn named_calls(&self) -> Vec<(CitedText<Cited>, ModelValue<'m>)> {
+        todo!()
+    }
+
+    /// Merges touched atoms and quantifier witnesses recorded by a confirmation run.
+    fn record_reads(&mut self, touched: Vec<Atom>, witnesses: Vec<(Option<Atom>, Sym, EvalValue)>) {
+        todo!()
+    }
+
+    /// The session over the evaluator that reads the model, where what a
+    /// call the step does not make gave has no value until its vocabulary
+    /// is told the rules it reads are assumed.
+    fn second(&mut self) -> Asking<'_, 'm, W, Over>
+    where
+        Over: Clone,
+    {
+        todo!()
+    }
+}
+
+impl<'m, W: World<'m>, Over: Standing<'m> + Clone> ReadBack<'_, 'm, W, Over> {
+    /// Each value the session read, by what it stands for, with the value
+    /// the model gives it. A record is shown by the fields read of it.
+    /// For a step over a per-instance machine, restricts rows to the stepped
+    /// instance and the members the rule reads rather than the whole collection.
+    pub fn named(&mut self) -> Vec<(CitedText<Cited>, ModelValue<'m>)> {
+        todo!()
+    }
+
+    /// Whether the deferred state rule `rule` holds before the step under the
+    /// model's assigned values alone.
+    ///
+    /// # Errors
+    /// Why the rule does not compute from the model's assigned values.
+    pub(super) fn held_rule(&mut self, rule: HeldRule<'m>) -> Result<bool, ModelNoValue<'m>> {
+        todo!()
+    }
+}
+
+/// Whether `ty` is a record or an op's variant, shown by its fields read.
+fn fielded<'m, W: World<'m>, Over: Standing<'m>>(
+    eval: &mut Second<'_, 'm, W, Over>,
+    ty: TyId,
+) -> bool {
+    todo!()
+}
+
+/// The locals of the goal's frame that are bound to a known value.
+struct Known<'f, 'm, W: Theory<'m>>(Vec<&'f (LocalRef<'m>, LocalBound<'m, W>)>);
+
+impl<'m, W: Theory<'m>> Locals<'m> for Known<'_, 'm, W> {
+    fn local(&self, local: LocalRef<'m>, _: TyId) -> Option<Partial> {
+        todo!()
+    }
+}
+
+impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
+    /// Whether `rule` holds before any step, as the interpretation reads it.
+    ///
+    /// # Errors
+    /// Why it does not compute.
+    pub fn holds(&mut self, rule: Contract<'m>) -> Result<bool, ModelNoValue<'m>> {
+        todo!()
+    }
+
+    /// The value the model gives each peeled variable of `plan`, in order,
+    /// where it gives each one.
+    #[must_use]
+    pub fn inputs_of(&mut self, plan: &SkolemPlan<'m>) -> Option<Vec<EvalValue>> {
+        todo!()
+    }
+
+    /// The value the model gives the first call the goal made outside a
+    /// binder of each thing it read as an application, not by a body it
+    /// opened: one known by its contract alone, or a call that reaches
+    /// itself.
+    #[must_use]
+    pub fn open_values(&mut self) -> OpenValues {
+        todo!()
+    }
+
+    /// Whether a skolemized pure rule holds under the candidate model's values
+    /// for its peeled variables, verifying each variable's type refinements,
+    /// uniqueness invariants, and peeled guards (short-circuiting on any
+    /// violation) before evaluating the body.
+    ///
+    /// # Errors
+    /// Why it does not compute.
+    pub fn holds_skolem(&mut self, plan: &SkolemPlan<'m>) -> Result<bool, ModelNoValue<'m>> {
+        todo!()
+    }
+
+    /// What the interpretation says of the refinement `owed` asks of its
+    /// value, the goal's known locals as bound.
+    pub fn meets(&mut self, owed: ObligationRef<'m>) -> Met<'m> {
+        todo!()
+    }
+
+    /// The inputs the model gives, where the trial of them breaks the rule
+    /// of `trial`; none where the rule holds of them.
+    ///
+    /// # Errors
+    /// Why the function or the rule does not compute for them.
+    pub fn tried(
+        &mut self,
+        trial: &Trial<'m>,
+    ) -> Result<Option<BreakingInputs<'m>>, ModelNoValue<'m>> {
+        todo!()
+    }
+}
+
+impl<'m, 'b, W: World<'m>> ReadBack<'_, 'm, W, OverMachine<'m, 'b>> {
+    /// Whether the step of `taken` is taken on its pair: its guard holds
+    /// of the values the model gives.
+    ///
+    /// # Errors
+    /// Why the guard does not compute.
+    pub fn guarded(&mut self, taken: &PairTaken<'m, 'b, W>) -> Result<bool, ModelNoValue<'m>> {
+        todo!()
+    }
+
+    /// Whether `state` is one of `set`, with the state the model gives
+    /// each const that chooses.
+    ///
+    /// # Errors
+    /// Why the const's value does not compute.
+    pub fn in_set(
+        &mut self,
+        set: Own<'b, States<'m>>,
+        state: Own<'b, State<'m>>,
+    ) -> Result<bool, ModelNoValue<'m>> {
+        todo!()
+    }
+}
+
+/// What evaluation computes of whether a model takes a step, part by part.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Taking<'m> {
+    /// Each part holds.
+    Taken,
+    /// These parts are false under the model, in the step's order.
+    Refused(TakingParts<'m>),
+    /// No part is false, and these do not compute, in the step's order,
+    /// the first for the reason given.
+    Uncomputed(TakingParts<'m>, ModelNoValue<'m>),
+    /// Each part holds, and these read what a call the step does not make
+    /// gave, which a rule the step assumes reads as any value of its type,
+    /// in the step's order, the first for the reason given.
+    Assumed(TakingParts<'m>, ModelNoValue<'m>),
+}
+
+/// One part of a step's taking, as evaluation reads it apart.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) enum TakingPart<'m> {
+    /// Its event, with the guard of its transition or case.
+    Event,
+    /// The rule of a call it makes.
+    CallRule(Declared<'m, kind::Rule>),
+}
+
+/// Some parts of a step's taking, never none.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct TakingParts<'m> {
+    parts: Vec<TakingPart<'m>>,
+}
+
+impl<'m> TakingParts<'m> {
+    /// The rule of the call that is the only part; none where the parts
+    /// hold the event or several parts.
+    #[must_use]
+    pub fn sole_call(&self) -> Option<Declared<'m, kind::Rule>> {
+        todo!()
+    }
+
+    /// Whether the parts are more than one.
+    #[must_use]
+    pub fn several(&self) -> bool {
+        todo!()
+    }
+
+    /// The parts as a finding names them, one after another.
+    #[must_use]
+    pub fn said(&self) -> CitedText<Cited> {
+        todo!()
+    }
+}
+
+impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
+    /// Whether the model takes the step, by each part: its event and
+    /// guard, and each rule of the step's calls where `calls`. It records
+    /// what it reads, as every read of a model does. What a call the step
+    /// does not make gave is any value of its type in a rule the step
+    /// assumes, so it reads there as the model gives it, and nowhere else:
+    /// not in the step's guard nor in the arguments it calls with.
+    pub fn taken(&mut self, calls: bool) -> Taking<'m> {
+        todo!()
+    }
+
+    /// Whether the model takes the step up to the call site `check`: its event,
+    /// guard, and every call strictly before `check`, without evaluating `check`
+    /// itself.
+    pub fn taken_for_call(&mut self, check: &CallCheck<'m>) -> Taking<'m> {
+        todo!()
+    }
+
+    /// Whether the model breaks the precondition extracted for call site `check`.
+    ///
+    /// # Errors
+    /// Why the precondition does not compute.
+    pub fn breaks_call_precondition(
+        &mut self,
+        check: &CallCheck<'m>,
+    ) -> Result<bool, ModelNoValue<'m>> {
+        todo!()
+    }
+}
+
+type EvalWorld<'r, 'm, W, H> = Evaluator<'m, ModelVocab<'r, 'm, W, Across<'m, H>>>;
+
+fn evaluate_taking<'r, 'm, W: World<'m>, H: Clone>(
+    model: &'m Modelled,
+    eval: &mut Second<'r, 'm, W, Across<'m, H>>,
+    w: &mut EvalWorld<'r, 'm, W, H>,
+    event: <EvalWorld<'r, 'm, W, H> as Theory<'m>>::Truth,
+    called: Vec<super::step::Called<'m, EvalWorld<'r, 'm, W, H>>>,
+) -> Taking<'m> {
+    todo!()
+}
+
+impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, Promised<'m>>> {
+    /// Whether the model's call of the definition breaks the rule of its op
+    /// the session was opened from.
+    ///
+    /// # Errors
+    /// Why the rule does not compute.
+    pub fn breaks_op(&mut self) -> Result<bool, ModelNoValue<'m>> {
+        todo!()
+    }
+}
+
+impl<'m, W: World<'m>, H: Kept<'m>> ReadBack<'_, 'm, W, Across<'m, H>> {
+    /// Whether the model's step breaks the rule the session was opened
+    /// from: the step does not keep it.
+    ///
+    /// # Errors
+    /// Why the rule does not compute.
+    pub fn breaks_kept(&mut self) -> Result<bool, ModelNoValue<'m>> {
+        todo!()
+    }
+}
+
+impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, Refinement<'m>>> {
+    /// What the interpretation says of the refinement the session was
+    /// opened from, of its place as the model's step leaves it.
+    pub fn still_meets(&mut self) -> Met<'m> {
+        todo!()
+    }
+}
+
+impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, DefinitionRefinement<'m>>> {
+    /// What the interpretation says of the refinement the session was
+    /// opened from, of its place as the model's call of the definition
+    /// leaves it.
+    pub fn still_meets(&mut self) -> Met<'m> {
+        todo!()
+    }
+}
+
+impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
+    /// What the interpretation says of `ask`, of the part of `place`, of
+    /// the type `ty`, as the model's step leaves it.
+    fn left_meets(
+        &mut self,
+        (place, ty): (&Place, Option<TyId>),
+        ask: &Ask,
+        at: NodeRef,
+    ) -> Met<'m> {
+        todo!()
+    }
+}
+
+/// What the solver session read, at the values the model gives it: the
+/// vocabulary of the second session over the evaluator domain.
+pub(super) struct ModelVocab<'r, 'm, W: World<'m>, Over: Standing<'m>> {
+    session: &'r Interpreting<'m, W, Over>,
+    model: &'r mut dyn FoundModel<'m, W>,
+    /// Each call read by its contract that evaluation read and the session
+    /// stated at no arguments of these values.
+    unstated: &'r mut Vec<Unstated<'m>>,
+    /// Each call no body gives that evaluation read, with its value.
+    gave: &'r mut Vec<Gave>,
+    unmade: Unmade,
+    /// Each read of what a call the step does not make gave that read as
+    /// the model gives it, by why it has no value of a call made.
+    assumed: Vec<NoValue>,
+}
+
+/// A call read by its contract alone, at argument values the session
+/// stated no application at, so the model gives it no value there.
+#[derive(Clone, Debug)]
+pub struct Unstated<'m> {
+    pub(super) at: CallAt<'m>,
+    pub(super) args: Vec<EvalValue>,
+}
+
+/// How a read of what a call the step does not make gave reads.
+#[derive(Clone, Copy, Debug)]
+enum Unmade {
+    /// As the model gives the session's read of it, since in a rule the
+    /// step assumes it is any value of its type.
+    Assumed,
+    /// As no value: a rule over the step that rests on it is undecided.
+    Unread,
+}
+
+impl<'m, W: World<'m>, Over: Standing<'m>> Vocabulary<'m> for ModelVocab<'_, 'm, W, Over> {
+    fn fresh(&mut self, of: &Entity<'m>) -> Evaluated {
+        todo!()
+    }
+
+    fn stated(&mut self, at: CallAt<'m>, args: &[EvalValue]) -> Evaluated {
+        todo!()
+    }
+
+    fn made(&mut self, at: CallAt<'m>, args: &[EvalValue]) -> Result<bool, NoValue> {
+        todo!()
+    }
+
+    fn gave(&mut self, at: CallAt<'m>, args: &[EvalValue]) -> Evaluated {
+        todo!()
+    }
+}
+
+impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ModelVocab<'r, 'm, W, Over> {
+    /// What the call `at` gave at `args`, where the step does not make it:
+    /// in a rule the step assumes, which reads it as any value of its type,
+    /// the value the model gives the session's read at the same site, the
+    /// one at those arguments where there is one; else none.
+    fn unmade_gave(&mut self, at: CallAt<'m>, args: &[EvalValue]) -> Evaluated {
+        todo!()
+    }
+
+    /// From now on, the rules it reads are ones the step assumes.
+    pub(super) const fn assume(&mut self) {
+        todo!()
+    }
+
+    /// Each read of what a call the step does not make gave that was read
+    /// as the model gives it since this was last asked.
+    pub(super) fn assumed(&mut self) -> Vec<NoValue> {
+        todo!()
+    }
+
+    /// The value the model gives what `meant` is.
+    fn meant(&mut self, meant: &Meant<'m, W>) -> Option<EvalValue> {
+        todo!()
+    }
+
+    /// The value the model gives the atom `atom`, where the session read
+    /// it: for a store's file, dir or log, the record its value line
+    /// declares where the session evaluated it.
+    fn atom_value(&mut self, atom: &Atom) -> Option<EvalValue> {
+        todo!()
+    }
+
+    /// The record the declared value `of` declares, where the goal read it
+    /// or its declared line evaluates directly.
+    fn declared(&mut self, of: Sym) -> Option<EvalValue> {
+        todo!()
+    }
+
+    /// Whether `meant` is `arg` under the model: for a store's file, dir
+    /// or log, its declared record where the session evaluated it. None
+    /// where the model gives the term no value.
+    fn is_value(&mut self, meant: &Meant<'m, W>, arg: &EvalValue) -> Option<bool> {
+        todo!()
+    }
+
+    /// The call the step makes at `at` with `args` under the model, or
+    /// with any where none are written, none where it makes none. Which
+    /// made call has these arguments only the model answers, so the call is
+    /// matched by the values it gives.
+    fn call_made(
+        &mut self,
+        at: CallAt<'m>,
+        args: &[EvalValue],
+    ) -> Result<Option<&'r MadeAt<'m, W>>, NoValue> {
+        todo!()
+    }
+}
+
+impl<'m, W: World<'m>, Over: Standing<'m> + Clone> Interpreting<'m, W, Over> {
+    /// The session over the evaluator that reads `found`, standing here.
+    pub(super) fn evaluation<'r>(
+        &'r self,
+        found: ModelVocab<'r, 'm, W, Over>,
+    ) -> Asking<'r, 'm, W, Over> {
+        todo!()
+    }
+}

@@ -5,7 +5,7 @@
 //! once over the [`Declarations`] of the crates above it: the [`Kinds`] of
 //! deliverable the output targets in use declare, and the codes declared
 //! beside the table's. With the `fixture` feature, `fixture` holds the
-//! language's own test kinds for its tests and cases. A [`Design`] is the `.fair` files under `design/` with the ids
+//! language's own test kinds for its tests and cases. A [`Design`] is the `.fair` files under the design folder with the ids
 //! table, read over it: each node keyed by the table, its parts, what
 //! changed from another design, its holds and accepts, its check, its
 //! edits, the [`Deliverables`] it declares with their scopes and checks,

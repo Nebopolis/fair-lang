@@ -1,0 +1,310 @@
+# fair
+use std.clock
+use std.observed { observed }
+use std.process
+use std.sets
+use std.strings
+use foundation.form { Bytes, NonNeg }
+use language.base { CheckEnd, NoVerdict }
+
+section processes_of_this_machine
+
+const pid_most: int = 2_147_483_647
+pub type Pid = int where 0 < self ∧ self ≤ pid_most
+pub record Process { pid: Pid, command: list[text], name: text }
+record Member { pid: Pid, parent: Pid?, group: Pid, name: text, command: list[text] }
+
+var own_pid: Pid
+fn live → list[Member] ∈ list[Member]
+  via observed { by = system }
+
+fn is_leaf(m: Member, all: list[Member]) → bool = ¬ (
+  ∃ c ∈ all · c.group = m.group ∧ c.parent = m.pid
+)
+fn running(groups: set[Pid], all: list[Member]) → list[Process] = (
+  each m ∈ all
+  where m.group ∈ groups ∧ is_leaf(m, all)
+  · Process { pid = m.pid, command = m.command, name = m.name }
+)
+
+rule r_a_process_with_a_child_in_its_group_is_not_shown must then (
+  ∀ all ∈ list[Member] · ∀ m, c ∈ all · c.group = m.group ∧ c.parent = m.pid ⇒ ¬ is_leaf(m, all)
+)
+rule r_a_group_is_shown_by_its_innermost_processes must then (
+  ∀ groups ∈ set[Pid]
+  · (
+    ∀ all ∈ list[Member]
+    · ∀ p ∈ running(groups, all) · ∃ m ∈ all · m.pid = p.pid ∧ m.group ∈ groups ∧ is_leaf(m, all)
+  )
+)
+
+section what_a_run_printed
+
+const kept_head: NonNeg = 4_194_304
+const kept_tail: NonNeg = 4_194_304
+
+fn is_kept_of(all: Bytes, e: Emitted) → bool = (
+  e.head = take(all, length(e.head))
+  ∧ e.tail = drop(all, length(all) - length(e.tail))
+  ∧ length(e.head) + e.left_out + length(e.tail) = length(all)
+  ∧ length(e.head) ≤ kept_head
+  ∧ length(e.tail) ≤ kept_tail
+  ∧ (e.left_out > 0 ⇒ length(e.head) = kept_head ∧ length(e.tail) = kept_tail)
+)
+
+pub record PrintedExcerpt { front: Bytes, left: NonNeg, back: Bytes }
+fn joined(e: End) → Bytes ∈ Bytes where (
+  self = e.out.head ++ e.out.tail ++ e.err.head ++ e.err.tail
+  ∨ self = e.out.head ++ e.out.tail ++ [line_feed] ++ e.err.head ++ e.err.tail
+)
+pub fn excerpt(e: End, head: NonNeg, tail: NonNeg) → PrintedExcerpt ∈ PrintedExcerpt where (
+  self.front = take(trimmed(joined(e)), length(self.front))
+  ∧ self.back = drop(trimmed(joined(e)), length(trimmed(joined(e))) - length(self.back))
+  ∧ self.left ≥ e.out.left_out + e.err.left_out
+  ∧ (self.left = 0 ⇒ self.front ++ self.back = trimmed(joined(e)))
+  ∧ (self.left > 0 ⇒ length(self.front) ≤ head ∧ length(self.back) ≤ tail)
+)
+
+section how_a_run_ended
+
+fn verdict_of(b: By) → CheckEnd
+  | By.exit { exit = Exit.code { code = 0 } } → CheckEnd.passed
+  | By.exit { etc } → CheckEnd.failed
+  | By.Line { etc } → CheckEnd.no_verdict { why = NoVerdict.unheard }
+  | By.stop → CheckEnd.no_verdict { why = NoVerdict.stopped }
+  | By.bound { etc } → CheckEnd.no_verdict { why = NoVerdict.timed_out }
+fn by_words(b: By) → text
+  | By.exit { exit = Exit.code { @code } } → "exited with code " ++ strings.decimal(code)
+  | By.exit { exit = Exit.signal { @signal } } → "was killed by signal " ++ strings.decimal(signal)
+  | By.exit { etc } → "exited, and how could not be read"
+  | By.Line { @line } → "printed the line it waited for, `" ++ shown(line) ++ "`"
+  | By.stop → "was stopped"
+  | By.bound { @running } → (
+    "still ran at its bound, so it was killed"
+    ++ (match running | [] → "" | _ → ", with its group running")
+  )
+fn shown(b: Bytes) → text ∈ text where b = [] ⇒ self = ""
+fn end_words(e: End) → text ∈ text where starts_with(self, by_words(e.ended_by))
+const unstarted: End = End {
+  ended_by = By.stop,
+  out = Emitted { head = [], tail = [], left_out = 0 },
+  err = Emitted { head = [], tail = [], left_out = 0 }
+}
+rule r_a_run_that_did_not_finish_gives_no_verdict must then (
+  ∀ b ∈ By
+  · (
+    match b
+    | By.exit { exit = @e } → verdict_of(b) = CheckEnd.failed ∨ e = Exit.code { code = 0 }
+    | By.stop → verdict_of(b) = CheckEnd.no_verdict { why = NoVerdict.stopped }
+    | By.bound { etc } → verdict_of(b) = CheckEnd.no_verdict { why = NoVerdict.timed_out }
+    | By.Line { etc } → verdict_of(b) = CheckEnd.no_verdict { why = NoVerdict.unheard }
+  )
+)
+pub rule r_only_a_program_that_exits_0_succeeds must then (
+  ∀ e ∈ End
+  · (
+    (e.succeeded() ⇔ e.by() = By.exit { exit = Exit.code { code = 0 } })
+    ∧ (
+      match e.whole_stdout()
+      | Result.ok { @value } → e.succeeded() ∧ value = e.out ∧ value.left_out = 0
+      | Result.err { error = NotWhole.failed } → ¬ e.succeeded()
+      | Result.err { error = NotWhole.cut { @left } } → left > 0 ∧ left = e.out.left_out
+    )
+  )
+)
+
+section a_run_and_what_ends_it
+
+pub opaque record LineStart { bytes: Bytes } where (
+  bytes ≠ [] ∧ nth(bytes, 0) ∉ blanks ∧ line_feed ∉ bytes ∧ carriage_return ∉ bytes
+)
+const blanks: set[int] = { 9, 10, 12, 13, 32 }
+const trail: duration = 200ms
+enum Reach = group | program
+
+fn within(part: Bytes, all: Bytes) → bool = (
+  ∃ n ∈ 0 .. length(all) · take(drop(all, n), length(part)) = part
+)
+fn starts_line(line: Bytes, start: LineStart) → bool = (
+  ∃ n ∈ 0 .. length(line)
+  · (∀ b ∈ take(line, n) · b ∈ blanks) ∧ take(drop(line, n), length(start.bytes)) = start.bytes
+)
+rule r_an_awaited_line_starts_past_its_leading_blanks must then (
+  starts_line([32, 9, 114, 101], LineStart { bytes = [114, 101] })
+  ∧ starts_line([114, 101], LineStart { bytes = [114, 101] })
+  ∧ ¬ starts_line([110, 32, 114, 101], LineStart { bytes = [114, 101] })
+  ∧ ¬ starts_line([32, 114], LineStart { bytes = [114, 101] })
+)
+fn stopped_before(run: Run) → bool ∈ bool where self ⇒ run.stop ≠ none
+  via observed { by = system }
+enum Stream = out | err
+fn heard_on(run: Run, from: Stream) → Bytes ∈ Bytes
+  via observed { by = system }
+fn ran_for(run: Run) → duration ∈ duration where self ≥ 0ms
+  via observed { by = system }
+fn exit_of(run: Run) → Exit? ∈ Exit?
+  via observed { by = system }
+fn run_end(run: Run) → Result[End, OsError] ∈ Result[End, OsError] where (
+  match self
+  | Result.err { @error } → error.failed is Failed.spawn ∧ ¬ stopped_before(run)
+  | Result.ok { value = @end } → (
+    match stopped_before(run)
+    | true → end = unstarted
+    | false → (
+      is_kept_of(heard_on(run, Stream.out), end.out)
+      ∧ is_kept_of(heard_on(run, Stream.err), end.err)
+      ∧ (
+        match end.ended_by
+        | By.stop → run.stop ≠ none
+        | By.exit { exit = @e } → exit_of(run) = e
+        | By.bound { running = @still } → (
+          run.bound ≤ ran_for(run) ∧ (∀ p ∈ still · ∃ m ∈ live · m.pid = p.pid ∧ is_leaf(m, live))
+        )
+        | By.Line { @line } → (
+          match run.awaits
+          | none → false
+          | @start → (
+            starts_line(line, start)
+            ∧ (within(line, heard_on(run, Stream.out)) ∨ within(line, heard_on(run, Stream.err)))
+          )
+        )
+      )
+    )
+  )
+)
+  via process.own_group
+fn run_started(run: Run) → Result[none, OsError] ∈ Result[none, OsError] where (
+  match self
+  | Result.err { @error } → error.failed is Failed.spawn ∧ ¬ stopped_before(run)
+  | _ → true
+)
+  via process.own_group
+  via process.detached
+rule r_a_whole_stdout_is_all_that_was_heard must then (
+  ∀ run ∈ Run
+  · (
+    match run_end(run)
+    | Result.ok { value = @end } when ¬ stopped_before(run) → (
+      match end.whole_stdout()
+      | Result.ok { @value } → value.head ++ value.tail = heard_on(run, Stream.out)
+      | _ → true
+    )
+    | _ → true
+  )
+)
+fn scripted(script: Script, run: Run) → Result[End, OsError] = (
+  match stopped_before(run) | true → Result.ok { value = unstarted } | false → script.answer(run)
+)
+
+enum RunPhase = waiting | trailing | ended
+enum RunEvent =
+  | heard { awaited: Bytes? } via observed { by = system }
+  | closed { awaited: Bytes? } via observed { by = system }
+  | exited { exit: Exit } via observed { by = system }
+  | trailed via clock.timer { after = trail }
+  | bounded { running: list[Process] } via observed { by = system }
+  | reader_panicked via observed { by = client }
+  | killed_by_stop via observed { by = system }
+record RunWait {
+  phase: RunPhase,
+  reach: Reach,
+  open: (int where 0 ≤ self ∧ self ≤ 2),
+  exit_seen: Exit?,
+  stopped: bool,
+  abandoned: bool,
+  ended_by: By?,
+  killed: Reach?
+}
+fn end_of(stopped: bool, last: By) → By = match stopped | true → By.stop | false → last
+fn killed_at(end: By, reach: Reach) → Reach? = (
+  match end = By.stop ∨ end is By.bound ∨ reach = Reach.group | true → reach | false → none
+)
+fn exit_or_unread(seen: Exit?) → Exit = match seen | none → Exit.unread | @e → e
+
+effect close_pipe writes open
+  rule r_one_pipe_fewer must then open' = (match open | 0 → 0 | _ → open - 1)
+effect note_exit(e: Exit) writes exit_seen
+  rule r_the_exit_is_kept must then exit_seen' = e
+effect note_stop writes stopped
+  rule r_the_stop_is_kept must then stopped'
+effect kill_run writes killed, abandoned
+  rule r_a_run_its_reader_left_is_killed must then killed' = reach ∧ abandoned'
+effect end_run(last: By) writes ended_by, killed
+  rule r_a_stop_wins_over_what_else_ended_it must then (
+    ended_by' = end_of(stopped, last) ∧ killed' = killed_at(end_of(stopped, last), reach)
+  )
+
+component run_under_way
+machine run_wait of run_under_way over RunWait.phase on RunEvent initial waiting terminal ended
+  waiting, trailing on heard { @awaited }
+    | awaited ≠ none → ended do end_run(By.Line { line = awaited })
+    | else → stay
+  waiting on closed { @awaited }
+    | awaited ≠ none → ended do close_pipe, end_run(By.Line { line = awaited })
+    | else → stay do close_pipe
+  trailing on closed { @awaited }
+    | awaited ≠ none → ended do close_pipe, end_run(By.Line { line = awaited })
+    | open ≤ 1 → ended do close_pipe, end_run(By.exit { exit = exit_or_unread(exit_seen) })
+    | else → stay do close_pipe
+  waiting on exited { exit = @e }
+    | open = 0 → ended do note_exit(e), end_run(By.exit { exit = e })
+    | else → trailing do note_exit(e)
+  trailing on exited → stay
+  trailing on trailed, bounded → ended do end_run(By.exit { exit = exit_or_unread(exit_seen) })
+  waiting on trailed → stay
+  waiting on bounded { @running } → ended do end_run(By.bound { running })
+  waiting, trailing on reader_panicked → ended do kill_run
+  waiting, trailing on killed_by_stop → stay do note_stop
+  rule r_a_run_ends_soon_after_its_program_exits must when exited then (
+    ◇≤ trail · phase = RunPhase.ended
+  )
+  rule r_an_ended_run_says_who_ended_it must then (
+    phase = RunPhase.ended ⇔ ended_by ≠ none ∨ abandoned
+  )
+  rule r_a_run_its_stop_killed_ends_by_its_stop must when (
+    phase = RunPhase.ended ∧ stopped ∧ ¬ abandoned
+  ) then ended_by = By.stop
+  rule r_a_run_ends_with_its_group_gone must when (
+    phase = RunPhase.ended ∧ reach = Reach.group
+  ) then killed = Reach.group
+  rule r_a_run_cut_short_has_its_program_killed must when (
+    phase = RunPhase.ended ∧ (ended_by = By.stop ∨ ended_by is By.bound)
+  ) then killed = reach
+  rule r_a_leaving_run_never_kills_what_it_started must when reach = Reach.program then (
+    killed ≠ Reach.group
+  )
+  rule r_an_exit_is_kept_while_output_trails_it must when phase = RunPhase.trailing then (
+    exit_seen ≠ none
+  )
+
+section the_stop_of_many_runs
+
+pub opaque record Stop { slot: int }
+enum StopState = open | stopped
+enum StopEvent =
+  | asked_to_start { group: Pid } via observed { by = system }
+  | stop via observed { by = system }
+  | ended { group: Pid } via observed { by = system }
+  | let_go via observed { by = system }
+record StopSlot { state: StopState, started: set[Pid], under_way: set[Pid], killed: set[Pid] }
+effect start_run(g: Pid) writes started, under_way
+  rule r_a_run_started_is_answered_for must then (
+    started' = started ∪ { g } ∧ under_way' = under_way ∪ { g }
+  )
+effect take_out(g: Pid) writes under_way, killed
+  rule r_the_run_is_let_go must then under_way' = under_way ∖ { g } ∧ killed' = killed ∖ { g }
+effect kill_under_way writes killed
+  rule r_each_run_under_way_is_killed must then killed' = killed ∪ under_way
+component run_stop
+machine stop_slot of run_stop over StopSlot.state on StopEvent initial open
+  open on asked_to_start { @group } → stay do start_run(group)
+  stopped on asked_to_start → stay
+  open, stopped on stop → stopped do kill_under_way
+  open, stopped on ended { @group } → stay do take_out(group)
+  open, stopped on let_go
+    | under_way = {} → exit
+    | else → stay
+  rule r_no_run_outlives_its_stop must when state = StopState.stopped then under_way ⊆ killed
+  rule r_nothing_starts_once_stopped must when state = StopState.stopped then started' = started
+  rule r_a_stop_stays_stopped must when state = StopState.stopped then state' = StopState.stopped
+  rule r_a_stop_kills_only_its_own_runs must then killed ⊆ under_way

@@ -1,0 +1,150 @@
+# fair
+use std.graph
+use std.sets
+
+section each_operation_is_one_node
+
+enum Node = known { value: bool } | read { id: int }
+  op truth(self) → bool? = match self | Node.known { @value } → value | _ → none
+  op value(self, holding: set[int]) → bool
+    | Node.known { @value }, _ → value
+    | Node.read { @id }, @holding → id ∈ holding
+
+enum Simplified = node { node: Node } | joined { a: Node, b: Node }
+
+fn joined_by(neutral: bool, a: Node, b: Node) → Simplified = (
+  match (a.truth(), b.truth())
+  | (@one, _) when one = neutral → Simplified.node { node = b }
+  | (_, @two) when two = neutral → Simplified.node { node = a }
+  | (@one, _) when one ≠ none → Simplified.node { node = a }
+  | (_, @two) when two ≠ none → Simplified.node { node = b }
+  | _ when a = b → Simplified.node { node = a }
+  | _ → Simplified.joined { a, b }
+)
+
+fn implied(a: Node, b: Node) → Simplified = (
+  match (a.truth(), b.truth())
+  | (true, _) → Simplified.node { node = b }
+  | (false, _) → Simplified.node { node = Node.known { value = true } }
+  | (_, true) → Simplified.node { node = Node.known { value = true } }
+  | _ → Simplified.joined { a, b }
+)
+
+rule r_a_shorter_and_says_the_same must then (
+  ∀ a, b ∈ Node
+  · (
+    ∀ holding ∈ set[int]
+    · (
+      match joined_by(true, a, b)
+      | Simplified.node { @node } → node.value(holding) ⇔ a.value(holding) ∧ b.value(holding)
+      | Simplified.joined { a = @left, b = @right } → left = a ∧ right = b
+    )
+  )
+)
+rule r_a_shorter_or_says_the_same must then (
+  ∀ a, b ∈ Node
+  · (
+    ∀ holding ∈ set[int]
+    · (
+      match joined_by(false, a, b)
+      | Simplified.node { @node } → node.value(holding) ⇔ a.value(holding) ∨ b.value(holding)
+      | Simplified.joined { a = @left, b = @right } → left = a ∧ right = b
+    )
+  )
+)
+rule r_a_shorter_implication_says_the_same must then (
+  ∀ a, b ∈ Node
+  · (
+    ∀ holding ∈ set[int]
+    · (
+      match implied(a, b)
+      | Simplified.node { @node } → node.value(holding) ⇔ a.value(holding) ⇒ b.value(holding)
+      | Simplified.joined { a = @left, b = @right } → left = a ∧ right = b
+    )
+  )
+)
+
+section what_a_question_owns_and_what_it_shares
+
+record Reads { values: set[text], bodied: set[text], own_calls: set[text] }
+
+record Writer { bodies: map[text, Reads], placed: set[text] }
+  op values_read(self, name: text) → set[text] = sets.union_all(
+    each one ∈ graph.reach(self.calls(), { name })
+    · match lookup(self.bodies, one) | none → {} | @body → body.values
+  )
+  op calls(self) → set[graph.edge[text]] = sets.union_all(
+    each name ∈ sets.keys(self.bodies)
+    · (
+      match lookup(self.bodies, name)
+      | none → {}
+      | @body → (each to ∈ body.bodied · graph.edge { from = name, to })
+    )
+  )
+  op body_fault(self, name: text) → bool = (
+    match lookup(self.bodies, name)
+    | none → false
+    | @body → body.own_calls ≠ {} ∨ (self.values_read(name) ≠ {} ∧ name ∉ self.placed)
+  )
+  op is_own(self, fact: GivenFact) → bool = (
+    fact.of_call
+    ∨ fact.reads.values ≠ {}
+    ∨ fact.reads.own_calls ≠ {}
+    ∨ (∃ name ∈ fact.reads.bodied · self.values_read(name) ≠ {})
+  )
+  op wrote(self, given_facts: list[GivenFact], depth_left: bool) → Result[Split, WriteFault] = (
+    match (depth_left, ∃ name ∈ sets.keys(self.bodies) · self.body_fault(name))
+    | (false, _) → Result.err { error = WriteFault.too_deep }
+    | (_, true) → Result.err { error = WriteFault.a_body_reads_the_goal }
+    | _ → Result.ok {
+      value = Split {
+        given = each fact ∈ given_facts where self.is_own(fact) · fact,
+        shared = each fact ∈ given_facts where ¬ self.is_own(fact) · fact
+      }
+    }
+  )
+
+record GivenFact { from: text, of_call: bool, reads: Reads }
+record Split { given: list[GivenFact], shared: list[GivenFact] }
+enum WriteFault = too_deep | a_body_reads_the_goal
+
+rule r_a_shared_fact_reads_nothing_of_one_question must then (
+  ∀ writer ∈ Writer
+  · (
+    ∀ facts ∈ list[GivenFact]
+    · (
+      match writer.wrote(facts, true)
+      | Result.err { etc } → true
+      | Result.ok { value = @split } → (
+        ∀ fact ∈ split.shared · fact.reads.values = {} ∧ fact.reads.own_calls = {} ∧ ¬ fact.of_call
+      )
+    )
+  )
+)
+rule r_a_function_every_question_shares_reads_no_goal must then (
+  ∀ writer ∈ Writer
+  · (
+    ∀ name ∈ sets.keys(writer.bodies)
+    · (
+      match writer.wrote([], true)
+      | Result.err { etc } → true
+      | _ → name ∉ writer.placed ⇒ writer.values_read(name) = {}
+    )
+  )
+)
+
+section a_value_nothing_states
+
+enum Unstated = one_value | one_for_each { bound: list[text] }
+
+fn unstated(bound: list[text]) → Unstated
+  | [] → Unstated.one_value
+  | @bound → Unstated.one_for_each { bound }
+
+rule r_a_value_under_a_binder_is_one_for_each_member must then (
+  ∀ name ∈ text
+  · (
+    ∀ bound ∈ list[text]
+    · unstated([name] ++ bound) = Unstated.one_for_each { bound = [name] ++ bound }
+  )
+)

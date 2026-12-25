@@ -1,0 +1,388 @@
+# fair
+use std.cost
+use std.sets
+use std.strings
+
+section the_files_of_a_revision
+
+pub interface Files
+  op open(RepoPath) → Result[text?, Unreadable]
+  op paths(RepoDir) → Result[list[RepoPath], Unreadable]
+  op is_file(RepoPath) → Result[bool, Unreadable]
+  op is_dir(RepoDir) → Result[bool, Unreadable]
+  op changes() → FileChanges?
+
+pub rule r_a_listing_holds_what_lies_under_the_dir must when Files.paths then (
+  match answer | Result.ok { @value } → (∀ path ∈ value · input.holds(path) ≠ none) | _ → true
+)
+
+pub rule r_a_listing_leaves_no_file_out must by assumption when Files.paths then (
+  match answer
+  | Result.ok { @value } → (
+    ∀ path ∈ RepoPath
+    · this.is_file(path) = Result.ok { value = true } ∧ input.holds(path) ≠ none ⇒ path ∈ value
+  )
+  | _ → true
+)
+
+pub rule r_a_file_opens_where_one_is must by assumption when Files.open then (
+  match (answer, this.is_file(input))
+  | (Result.ok { value = @file }, Result.ok { value = @there }) → file ≠ none ⇔ there
+  | _ → true
+)
+
+pub rule r_a_dir_is_there_where_it_lists_a_file must by assumption when Files.is_dir then (
+  match (answer, this.paths(input))
+  | (Result.ok { value = @there }, Result.ok { value = @listed }) → there ⇔ listed ≠ []
+  | _ → true
+)
+
+pub interface FilesAs
+  ...Files
+
+pub interface FilesWrite[N]
+  ...Files
+  op write_files(FileWrites) → Result[N, Unwritten]
+
+pub enum FoundPath = file { path: RepoPath } | dir { dir: RepoDir } | absent { path: RepoPath }
+
+pub fn among(named: NamedPath, files: Files) → Result[FoundPath, Unreadable] = (
+  match (files.is_file(RepoPath { steps = named.steps }), files.is_dir(dir_of(named)))
+  | (Result.err { @error }, _) → Result.err { error = error }
+  | (Result.ok { value = true }, _) → Result.ok {
+    value = FoundPath.file { path = RepoPath { steps = named.steps } }
+  }
+  | (_, Result.err { @error }) → Result.err { error = error }
+  | (_, Result.ok { value = true }) → Result.ok { value = FoundPath.dir { dir = dir_of(named) } }
+  | _ → Result.ok { value = FoundPath.absent { path = RepoPath { steps = named.steps } } }
+)
+
+fn dir_of(named: NamedPath) → RepoDir = dir_at(parts(named.steps, "/"))
+
+pub fn files_in(entry: RepoEntry, files: Files) → Result[list[RepoPath], Unreadable] = (
+  match entry
+  | RepoEntry.dir { @dir } → files.paths(dir)
+  | RepoEntry.file { @path } → (
+    match files.is_file(path)
+    | Result.err { @error } → Result.err { error = error }
+    | Result.ok { value = true } → Result.ok { value = [path] }
+    | _ → Result.ok { value = [] }
+  )
+)
+
+pub fn held_in(entry: RepoEntry, files: Files) → Result[bool, Unreadable] = (
+  match entry
+  | RepoEntry.dir { @dir } → files.is_dir(dir)
+  | RepoEntry.file { @path } → files.is_file(path)
+)
+
+pub rule r_a_named_place_is_a_file_where_the_files_hold_one must then (
+  ∀ files ∈ MemoryFiles
+  · (
+    ∀ path ∈ RepoPath
+    · (
+      among(NamedPath { steps = path.steps }, files) = Result.ok { value = FoundPath.file { path } }
+      ⇔ path ∈ sets.keys(files.files)
+    )
+  )
+)
+
+pub rule r_an_entry_s_file_stands_for_itself_where_it_is must then (
+  ∀ files ∈ MemoryFiles
+  · (
+    ∀ path ∈ RepoPath
+    · (
+      files_in(RepoEntry.file { path }, files)
+      = Result.ok { value = match path ∈ sets.keys(files.files) | true → [path] | false → [] }
+    )
+  )
+)
+
+section writes_and_changes
+
+pub enum PathChange = added | changed | removed
+
+pub record FileChanges { changes: map[RepoPath, PathChange] }
+  via cost.table
+  pub op `record`(self, path: RepoPath, change: PathChange) writes self.changes
+    rule the_last_word_on_a_path_stands must then puts(self.changes, self.changes', path, change)
+  pub op of_kind(self, kind: PathChange) → list[RepoPath] = (
+    each path ∈ in_path_order(sets.keys(self.changes))
+    where lookup(self.changes, path) = kind
+    · path
+  )
+  pub op within(self, dir: RepoDir) → FileChanges
+    rule it_keeps_the_changes_under_dir must then (
+      ∀ path ∈ RepoPath
+      · (
+        lookup(result.changes, path)
+        = (match dir.holds(path) | none → none | _ → lookup(self.changes, path))
+      )
+    )
+
+pub record FileWrites { writes: map[RepoPath, text?] }
+  via cost.table
+  pub op put(self, path: RepoPath, printed: text) writes self.writes
+    rule it_writes_the_file_whole must then puts(self.writes, self.writes', path, printed)
+  pub op remove(self, path: RepoPath) writes self.writes
+    rule it_removes_the_file must then puts(self.writes, self.writes', path, none)
+  pub op write(self, path: RepoPath, printed: Result[text, text]) → Unwritten? writes self.writes
+    rule what_does_not_print_is_not_written must then (
+      match printed
+      | Result.ok { @value } → result = none ∧ puts(self.writes, self.writes', path, value)
+      | Result.err { @error } → (
+        self.writes' = self.writes
+        ∧ result = Unwritten.unprintable(path, crate_words(text_piece(error)))
+      )
+    )
+
+fn puts[V](was: map[RepoPath, V], after: map[RepoPath, V], path: RepoPath, value: V) → bool = (
+  path ∈ sets.keys(after)
+  ∧ sets.keys(after) = sets.keys(was) ∪ { path }
+  ∧ lookup(after, path) = value
+  ∧ (∀ other ∈ sets.keys(was) · other ≠ path ⇒ lookup(after, other) = lookup(was, other))
+)
+
+rule r_a_write_to_one_path_leaves_every_other must then (
+  ∀ was, after ∈ map[RepoPath, PathChange]
+  · (
+    ∀ path, other ∈ RepoPath
+    · (
+      ∀ change ∈ PathChange
+      · (
+        puts(was, after, path, change)
+        ⇒ lookup(after, path) = change ∧ (other ≠ path ⇒ lookup(after, other) = lookup(was, other))
+      )
+    )
+  )
+)
+
+rule r_changes_of_a_kind_are_of_that_kind must then (
+  ∀ held ∈ FileChanges
+  · ∀ kind ∈ PathChange · ∀ path ∈ held.of_kind(kind) · lookup(held.changes, path) = kind
+)
+
+pub record MemoryFiles { files: map[RepoPath, text], since: FileChanges? }
+  via cost.table
+  provides Files
+    op open = Result.ok { value = lookup(this.files, input) }
+    op paths = Result.ok { value = input.within(sets.keys(this.files)) }
+    op is_file = Result.ok { value = input ∈ sets.keys(this.files) }
+    op is_dir = Result.ok { value = input.within(sets.keys(this.files)) ≠ [] }
+    op changes = this.since
+  provides FilesWrite[MemoryFiles]
+    op write_files = Result.ok { value = written(this, input) }
+
+rule r_files_in_memory_open_where_one_is must then (
+  ∀ files ∈ MemoryFiles
+  · (
+    ∀ path ∈ RepoPath
+    · (
+      match (files.open(path), files.is_file(path))
+      | (Result.ok { value = @file }, Result.ok { value = @there }) → file ≠ none ⇔ there
+      | _ → false
+    )
+  )
+)
+
+rule r_a_dir_in_memory_is_there_where_it_lists_a_file must then (
+  ∀ files ∈ MemoryFiles
+  · (
+    ∀ dir ∈ RepoDir
+    · (
+      match (files.is_dir(dir), files.paths(dir))
+      | (Result.ok { value = @there }, Result.ok { value = @listed }) → there ⇔ listed ≠ []
+      | _ → false
+    )
+  )
+)
+
+fn written(files: MemoryFiles, batch: FileWrites) → MemoryFiles ∈ MemoryFiles where (
+  self.since ≠ none
+  ∧ (
+    ∀ path ∈ RepoPath
+    · (
+      lookup(self.files, path) = after_batch(files, batch, path)
+      ∧ (
+        lookup(self.since.changes, path)
+        = change_of(lookup(files.files, path), after_batch(files, batch, path))
+      )
+    )
+  )
+)
+
+fn after_batch(files: MemoryFiles, batch: FileWrites, path: RepoPath) → text? = (
+  match path ∈ sets.keys(batch.writes)
+  | true → lookup(batch.writes, path)
+  | false → lookup(files.files, path)
+)
+
+fn change_of(was: text?, held: text?) → PathChange? = (
+  match (was, held)
+  | (none, none) → none
+  | (none, _) → PathChange.added
+  | (_, none) → PathChange.removed
+  | _ → (match was = held | true → none | false → PathChange.changed)
+)
+  rule a_change_is_said_exactly_where_the_file_differs must then (
+    (result = none ⇔ was = held)
+    ∧ (result = PathChange.added ⇔ was = none ∧ held ≠ none)
+    ∧ (result = PathChange.removed ⇔ was ≠ none ∧ held = none)
+  )
+
+section whose_fault_a_read_or_write_is
+
+enum Unread =
+  | undecodable { path: RepoPath }
+  | file { path: RepoPath, failure: Failure }
+  | listing { dir: RepoDir, failure: Failure }
+  | unheld { dir: RepoDir }
+
+pub opaque record Unreadable { at: Unread, source: CrateWords }
+  provides Fails
+    op failure = (
+      match this.at
+      | Unread.file { @failure, etc } → failure
+      | Unread.listing { @failure, etc } → failure
+      | _ → Failure.invalid
+    )
+  provides OwnWords[Cited]
+    op words = crate_words(
+      (
+        match this.at
+        | Unread.undecodable { @path } → [cited_file(path), literal(" does not read: ")]
+        | Unread.file { @path, etc } → [cited_file(path), literal(" does not read: ")]
+        | Unread.listing { @dir, etc } → [
+          literal("the files under "),
+          Piece.ref { to = Cited.dir { dir } },
+          literal(" do not list: ")
+        ]
+        | Unread.unheld { etc } → []
+      )
+      ++ this.source.text.pieces
+    )
+  pub op undecodable(path: RepoPath, source: CrateWords) → Unreadable = Unreadable {
+    at = Unread.undecodable { path },
+    source
+  }
+  pub op unread(path: RepoPath, failure: Failure, source: CrateWords) → Unreadable = Unreadable {
+    at = Unread.file { path, failure },
+    source
+  }
+  pub op listing(dir: RepoDir, failure: Failure, source: CrateWords) → Unreadable = Unreadable {
+    at = Unread.listing { dir, failure },
+    source
+  }
+  pub op unheld(submodule: RepoDir, source: CrateWords) → Unreadable = Unreadable {
+    at = Unread.unheld { dir = submodule },
+    source
+  }
+  pub op alike(self, other: Unreadable) → bool = self.at = other.at
+  pub op file(self) → RepoPath? = match self.at | Unread.undecodable { @path } → path | _ → none
+
+enum Unwrite =
+  | unprintable { path: RepoPath }
+  | file { path: RepoPath, failure: Failure }
+  | remove { path: RepoPath, failure: Failure }
+  | commit { failure: Failure }
+
+pub opaque record Unwritten { at: Unwrite, source: CrateWords }
+  provides Fails
+    op failure = (
+      match this.at
+      | Unwrite.unprintable { etc } → Failure.invalid
+      | Unwrite.file { @failure, etc } → failure
+      | Unwrite.remove { @failure, etc } → failure
+      | Unwrite.commit { @failure } → failure
+    )
+  provides OwnWords[Cited]
+    op words = crate_words(
+      (
+        match this.at
+        | Unwrite.unprintable { @path } → [cited_file(path), literal(" does not write: ")]
+        | Unwrite.file { @path, etc } → [cited_file(path), literal(" does not write: ")]
+        | Unwrite.remove { @path, etc } → [cited_file(path), literal(" does not remove: ")]
+        | Unwrite.commit { etc } → [literal("writes do not commit: ")]
+      )
+      ++ this.source.text.pieces
+    )
+  pub op unprintable(path: RepoPath, source: CrateWords) → Unwritten = Unwritten {
+    at = Unwrite.unprintable { path },
+    source
+  }
+  pub op write(path: RepoPath, failure: Failure, source: CrateWords) → Unwritten = Unwritten {
+    at = Unwrite.file { path, failure },
+    source
+  }
+  pub op remove(path: RepoPath, failure: Failure, source: CrateWords) → Unwritten = Unwritten {
+    at = Unwrite.remove { path, failure },
+    source
+  }
+  pub op commit(failure: Failure, source: CrateWords) → Unwritten = Unwritten {
+    at = Unwrite.commit { failure },
+    source
+  }
+  pub op alike(self, other: Unwritten) → bool = self.at = other.at
+  pub op file(self) → RepoPath? = match self.at | Unwrite.unprintable { @path } → path | _ → none
+
+fn cited_file(path: RepoPath) → Piece[Cited] = Piece.ref { to = Cited.file { path } }
+
+fn literal(text: (text where self ≠ "")) → Piece[Cited] = Piece.text { text }
+
+pub rule r_a_failed_read_blames_a_file_only_where_the_file_is_at_fault must then (
+  ∀ path ∈ RepoPath
+  · (
+    ∀ source ∈ CrateWords
+    · (
+      ∀ failure ∈ Failure
+      · (
+        Unreadable.undecodable(path, source).file() = path
+        ∧ Unreadable.undecodable(path, source).failure() = Failure.invalid
+        ∧ Unreadable.unread(path, failure, source).file() = none
+        ∧ Unreadable.unread(path, failure, source).failure() = failure
+        ∧ Unreadable.listing(path.dir(), failure, source).file() = none
+        ∧ Unreadable.listing(path.dir(), failure, source).failure() = failure
+        ∧ Unreadable.unheld(path.dir(), source).file() = none
+        ∧ Unreadable.unheld(path.dir(), source).failure() = Failure.invalid
+      )
+    )
+  )
+)
+
+pub rule r_a_failed_write_blames_a_value_only_where_it_does_not_print must then (
+  ∀ path ∈ RepoPath
+  · (
+    ∀ source ∈ CrateWords
+    · (
+      ∀ failure ∈ Failure
+      · (
+        Unwritten.unprintable(path, source).file() = path
+        ∧ Unwritten.unprintable(path, source).failure() = Failure.invalid
+        ∧ (
+          ∀ failed ∈ [
+            Unwritten.write(path, failure, source),
+            Unwritten.remove(path, failure, source),
+            Unwritten.commit(failure, source)
+          ]
+          · failed.file() = none ∧ failed.failure() = failure
+        )
+      )
+    )
+  )
+)
+
+pub rule r_two_failures_are_alike_where_they_stand_alike must then (
+  ∀ path ∈ RepoPath
+  · (
+    ∀ one, two ∈ CrateWords
+    · (
+      ∀ failure ∈ Failure
+      · (
+        Unreadable.undecodable(path, one).alike(Unreadable.undecodable(path, two))
+        ∧ ¬ Unreadable.undecodable(path, one).alike(Unreadable.unread(path, failure, one))
+        ∧ Unwritten.commit(failure, one).alike(Unwritten.commit(failure, two))
+        ∧ ¬ Unwritten.commit(failure, one).alike(Unwritten.write(path, failure, one))
+      )
+    )
+  )
+)

@@ -1,0 +1,202 @@
+# fair
+use std.strings
+
+section laws_of_a_read
+
+pub rule r_every_text_reads_back must then (
+  ∀ t ∈ text
+  · (
+    Raw { lent = encoded(t) }.text() = Result.ok { value = t }
+    ∧ Raw { lent = encoded(t) }.lossy() = t
+  )
+)
+rule r_an_input_not_there_or_never_handed_is_absent must then (
+  ∀ p ∈ Printout
+  · (
+    ∀ handed ∈ list[Bytes]
+    · (
+      ∀ there ∈ bool
+      · (
+        ¬ there ∨ handed = []
+        ⇒ (
+          read_by[Printout, Fault, text](
+            p,
+            Opening { sink = Sink { handed }, answer = Result.ok { value = there } }
+          )
+          = Result.ok { value = FileOf.absent }
+        )
+      )
+    )
+  )
+)
+rule r_only_the_first_bytes_handed_are_read must then (
+  ∀ p ∈ Printout
+  · (
+    ∀ a, b ∈ Bytes
+    · (
+      read_by[Printout, Fault, text](
+        p,
+        Opening { sink = Sink {}.take(a).take(b), answer = Result.ok { value = true } }
+      )
+      = Result.ok { value = FileOf.read { value = Printout { printed = a } } }
+    )
+  )
+)
+rule r_a_holder_that_fails_gives_its_own_failure must then (
+  ∀ p ∈ Printout
+  · (
+    ∀ handed ∈ list[Bytes]
+    · (
+      ∀ why ∈ text
+      · (
+        read_by[Printout, Fault, text](
+          p,
+          Opening { sink = Sink { handed }, answer = Result.err { error = why } }
+        )
+        = Result.err { error = why }
+      )
+    )
+  )
+)
+pub rule r_present_gives_back_what_was_read must then (
+  FileOf.present[Printout, Fault](FileOf.absent) = Result.ok { value = none }
+  ∧ (
+    ∀ r ∈ Result[Printout, Fault]
+    · (
+      match r
+      | Result.ok { @value } → FileOf.from(r).present() = Result.ok { value }
+      | Result.err { @error } → FileOf.from(r).present() = Result.err { error }
+    )
+  )
+)
+rule r_every_input_reads_as_a_path must then (
+  ∀ p ∈ PathBuf · ∀ b ∈ Bytes · read_bytes(p, b) = Result.ok { value = PathBuf { bytes = b } }
+)
+
+section laws_of_a_print
+
+rule r_a_printout_prints_what_it_holds must then (
+  ∀ p ∈ Printout · Printout.of(p) = Result.ok { value = Printout { printed = p.printed } }
+)
+rule r_an_opened_printout_reads_back_the_same must then (
+  ∀ p ∈ Printout
+  · (
+    match read_by[Printout, Fault, text](
+      p,
+      Opening { sink = p.open(Sink {}), answer = Result.ok { value = true } }
+    )
+    | Result.ok { value = FileOf.read { value = @back } } → back.same(p)
+    | _ → false
+  )
+)
+rule r_streaming_gives_each_byte_once_in_order must then (
+  ∀ b ∈ Bytes
+  · (
+    ∀ n, m ∈ NonNeg
+    · (
+      Printout { printed = b }.read_next(n).0
+      ++ Printout { printed = b }.read_next(n).1.read_next(m).0
+      = take(b, n + m)
+    )
+  )
+)
+rule r_streaming_changes_no_equality must then (
+  ∀ p ∈ Printout · ∀ n ∈ NonNeg · p.read_next(n).1.same(p)
+)
+rule r_a_json_value_reads_back must then (
+  ∀ m ∈ int
+  · (
+    match json_bytes(m)
+    | Result.ok { value = @b } → (
+      faithful(m) ⇒ json_read(b) = Result.ok { value = Json { value = m } }
+    )
+    | _ → true
+  )
+)
+rule r_a_json_line_ends_its_line_and_holds_no_other must then (
+  ∀ m ∈ int
+  · (
+    match json_line_bytes(m)
+    | Result.ok { value = @b } → (
+      nth(b, length(b) - 1) = line_feed ∧ line_feed ∉ take(b, length(b) - 1)
+    )
+    | _ → true
+  )
+)
+rule r_a_toml_table_reads_back must then (
+  ∀ m ∈ map[text, int]
+  · (
+    match toml_text(m)
+    | Result.ok { value = @t } → (
+      faithful(m) ⇒ toml_read(Raw { lent = encoded(t) }) = Result.ok { value = Toml { value = m } }
+    )
+    | _ → true
+  )
+)
+rule r_an_unread_part_writes_back_the_tree_it_was must then (
+  UnreadJson {}.serialized() = empty_map
+  ∧ (∀ b ∈ Bytes · json_tree(UnreadJson.deserialized(b).serialized()) = json_tree(b))
+)
+rule r_a_test_text_prints_and_reads_back must then (
+  ∀ w ∈ Whole
+  · (
+    match w.print()
+    | Result.ok { value = @b } → read_bytes(w, b) = Result.ok { value = w }
+    | _ → false
+  )
+)
+
+section laws_of_spelled_values
+
+rule r_a_spelled_value_is_read_untrimmed_and_a_line_trimmed must then (
+  ∀ s ∈ Spells[int]
+  · (
+    ∀ t ∈ text
+    · (
+      (
+        match s.from_str(t)
+        | Result.ok { @value } → Spelt.of_os(s, encoded(t)) = Result.ok { value }
+        | Result.err { @error } → (
+          Spelt.of_os(s, encoded(t)) = Result.err { error = Fault.misspelled(error) }
+        )
+      )
+      ∧ OneLine.read(s, Raw { lent = encoded(t) }) = Spelt.of_os(s, encoded(trim(t)))
+    )
+  )
+)
+rule r_an_ascii_text_always_shows must then (
+  (∀ a ∈ Ascii · decoded(a.chars) ≠ none ∧ Ascii.new(a.chars) = a)
+  ∧ Ascii.new([ascii_end - 1]) ≠ none
+  ∧ Ascii.new([ascii_end]) = none
+)
+
+section laws_of_a_fault
+
+rule r_an_empty_json_input_is_torn must then (
+  match json_read[int]([]) | Result.err { @error } → error.torn() | _ → false
+)
+rule r_no_read_fails_on_io must then (
+  ∀ b ∈ Bytes · match json_read[int](b) | Result.err { @error } → ¬ error.is_io() | _ → true
+)
+pub rule r_a_torn_input_alone_is_an_unexpected_end must then (
+  ∀ f ∈ Fault
+  · (
+    (f.io_kind() = ErrorKind.unexpected_eof ⇔ f.torn())
+    ∧ (f.io_kind() = ErrorKind.invalid_data ⇔ ¬ f.torn())
+    ∧ ¬ (f.torn() ∧ f.is_io())
+  )
+)
+rule r_a_misspelling_is_no_torn_input_and_shows_its_words must then (
+  ∀ w ∈ text
+  · (
+    ¬ Fault.misspelled(w).torn()
+    ∧ ¬ Fault.misspelled(w).is_io()
+    ∧ Fault.misspelled(w).span() = none
+    ∧ Fault.misspelled(w).summary() = w
+  )
+)
+rule r_a_json_fault_shows_how_and_where must then (
+  match json_read[int]([])
+  | Result.err { @error } → starts_with(error.summary(), "it ends early, at line ")
+  | _ → false
+)

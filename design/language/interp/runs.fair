@@ -1,0 +1,83 @@
+# fair
+use std.sets
+use language.names { MachineId }
+
+section how_a_run_is_followed
+
+record Taken { machine: MachineId, step: (int where self ≥ 0), member: int? }
+record Far { each: (int where self ≥ 0), most: (int where self ≥ 0) }
+
+fn may_go_on(taken: int, far: Far, only_steps_are_left: bool) → bool = (
+  taken < far.each ∨ (only_steps_are_left ∧ taken < far.most)
+)
+
+section what_the_steps_of_a_run_sent
+
+const waiting_most: int = 4
+
+record Sent { by: MachineId, to: MachineId, value: text }
+record Mail { waits: list[Sent] = [], sent: set[Sent] = {} }
+  op adds(self, one: Sent, is_ordered: bool) → Mail = (
+    match is_ordered
+    | true → Mail { waits = self.waits ++ [one], sent = self.sent }
+    | false → Mail { waits = self.waits, sent = self.sent ∪ { one } }
+  )
+  op is_followed(self) → bool = length(self.waits) ≤ waiting_most
+  op first_from(self, `by`: MachineId, to: MachineId) → Sent? = first(
+    each one ∈ self.waits where one.by = `by` ∧ one.to = to · one
+  )
+  op may_come(self, one: Sent) → bool = one ∈ self.sent ∨ self.first_from(one.by, one.to) = one
+
+rule what_comes_in_turn_never_passes_one_sent_before_it must then (
+  ∀ one, later ∈ Sent
+  · (
+    one.by = later.by ∧ one.to = later.to ∧ one ≠ later
+    ⇒ ¬ Mail {}.adds(one, true).adds(later, true).may_come(later)
+  )
+)
+rule what_comes_at_any_time_may_come_whatever_was_sent must then (
+  ∀ mail ∈ Mail · ∀ one ∈ Sent · mail.adds(one, false).may_come(one)
+)
+
+section what_a_run_shows_of_a_rule
+
+record Breaking { ruled_out: bool, unsure: bool, loose: bool }
+
+fn said_of(broke: Breaking) → Said
+  | Breaking { ruled_out = true, etc } → Said.refused
+  | Breaking { unsure = true, loose = true, etc } → Said.refused
+  | Breaking { unsure = true, etc } → Said.unread
+  | _ → Said.broke
+
+rule a_run_breaks_a_rule_only_by_what_the_design_says must then (
+  ∀ broke ∈ Breaking · said_of(broke) = Said.broke ⇔ ¬ broke.ruled_out ∧ ¬ broke.unsure
+)
+
+enum Waited = ends | stuck | unseen
+
+fn waited(stuck_surely: bool, stuck_at_all: bool, sure_run: bool, larger_says_more: bool) → Waited
+  | true, _, true, false → Waited.stuck
+  | false, false, _, _ → Waited.ends
+  | _, _, _, _ → Waited.unseen
+
+rule a_run_is_stuck_only_where_no_larger_size_may_free_it must then (
+  ∀ surely, at_all, sure_run, more ∈ bool
+  · waited(surely, at_all, sure_run, more) = Waited.stuck ⇒ surely ∧ sure_run ∧ ¬ more
+)
+
+rule a_run_goes_no_further_than_the_most_it_may must then (
+  ∀ steps ∈ list[Taken]
+  · (
+    ∀ far ∈ Far
+    · (
+      ∀ only_steps_are_left ∈ bool
+      · (
+        may_go_on(length(steps), far, only_steps_are_left)
+        ⇒ length(steps) < far.each ∨ length(steps) < far.most
+      )
+    )
+  )
+)
+rule a_run_with_nothing_sent_in_turn_is_followed must then (
+  ∀ mail ∈ Mail · ∀ one ∈ Sent · mail.waits = [] ⇒ mail.adds(one, false).is_followed()
+)

@@ -650,7 +650,7 @@ impl Design {
         })
     }
 
-    /// The region `words` name: design/ itself, the top folder, for a dot;
+    /// The region `words` name: the design folder itself, the top folder, for a dot;
     /// a folder, its names parted by dots; else a node. Words that name
     /// both are the folder. A caller keeps a read's words and reads them
     /// here, once the design is loaded.
@@ -688,7 +688,7 @@ impl Design {
             .map_err(|_| Error(crate::error::Failed::NoRegion(path.to_string())))
     }
 
-    /// The folder `words` name, as [`Design::region`] reads a folder: design/ itself for a dot, else its names parted by dots.
+    /// The folder `words` name, as [`Design::region`] reads a folder: the design folder itself for a dot, else its names parted by dots.
     ///
     /// # Errors
     /// Where the words are no path, or name no folder of the design.
@@ -703,7 +703,7 @@ impl Design {
         }
     }
 
-    /// Whether the design holds `folder`: design/ itself, or a folder with its own part.
+    /// Whether the design holds `folder`: the design folder itself, or a folder with its own part.
     fn holds_folder(&self, folder: &FolderPath) -> bool {
         folder.names().is_empty() || self.part(&PartKey::Folder(folder.clone())).is_some()
     }
@@ -2110,7 +2110,7 @@ fn read_store_step(
     Some((step, under))
 }
 
-/// The folder `words` name as a path of folders: design/ itself for a dot, else its names parted by dots; none where they are no path.
+/// The folder `words` name as a path of folders: the design folder itself for a dot, else its names parted by dots; none where they are no path.
 fn folder_words(words: &str) -> Option<FolderPath> {
     match NodePath::scope(words).ok()? {
         None => Some(FolderPath::top()),

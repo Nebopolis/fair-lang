@@ -1,0 +1,55 @@
+# fair
+use std.sets
+use language.sema { Place }
+
+section step_plan
+
+pub record Made { writes: set[Place], nested: list[Made] }
+
+fn stretches(made: Made) → list[set[Place]] = (
+  flatten(each inner ∈ made.nested · stretches(inner)) ++ [made.writes ∖ writes_of(made.nested)]
+)
+  rule nothing_a_call_writes_is_lost must then (
+    ∀ place ∈ made.writes · place ∈ writes_of(made.nested) ∨ (∃ part ∈ result · place ∈ part)
+  )
+  rule the_call_itself_writes_last_and_only_what_its_nested_calls_leave must then (
+    match nth(result, length(result) - 1)
+    | none → false
+    | @own → own ∩ writes_of(made.nested) = {} ∧ own ⊆ made.writes
+  )
+
+fn writes_of(calls: list[Made]) → set[Place] = sets.union_all(each made ∈ calls · made.writes)
+
+pub record StepPlan { calls: list[Made], target: set[Place] }
+  op moments(self) → list[set[Place]] = (
+    flatten(each made ∈ self.calls · stretches(made)) ++ [self.target]
+  )
+    rule the_step_goes_where_it_goes_last must then nth(result, length(result) - 1) = self.target
+  pub op held_since(self, now: Moment, place: Place) → Moment = writer(self.moments(), now, place)
+
+pub type Moment = int where self ≥ 0
+
+fn wrote(moments: list[set[Place]], at: int, place: Place) → bool = (
+  match nth(moments, at - 1) | none → false | @written → place ∈ written
+)
+  rule the_first_call_writes_the_first_moment must when at = 1 ∧ moments ≠ [] then (
+    result = (∃ written ∈ take(moments, 1) · place ∈ written)
+  )
+
+fn writer(moments: list[set[Place]], now: Moment, place: Place) → Moment = (
+  match (∃ at ∈ 1 .. now · wrote(moments, at, place))
+  | false → 0
+  | true → (max at ∈ 1 .. now where wrote(moments, at, place) · at)
+)
+  rule a_place_holds_what_a_call_before_now_left must then (
+    result ≤ now ∧ (result = 0 ∨ wrote(moments, result, place))
+  )
+  rule no_later_call_wrote_it must then (
+    ∀ later ∈ 1 .. now · wrote(moments, later, place) ⇒ later ≤ result
+  )
+  rule a_place_no_call_writes_reads_as_before_the_step must when (
+    ∀ written ∈ moments · place ∉ written
+  ) then result = 0
+
+pub record CallCheck { at: Moment }
+  op assumes(self, call: Moment) → bool = call < self.at

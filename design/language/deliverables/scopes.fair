@@ -1,0 +1,355 @@
+# fair
+use std.sets
+use language.syntax { NodeRef }
+use language.base { FolderPath, Located, Name, NodeKey, PartKey }
+
+section lines_as_written
+
+pub enum DeliverLine =
+  | written { one: WrittenDeliverable }
+  | failed { key: NodeKey }
+  | unread { value: UnreadValue }
+
+pub record UnreadValue { key: NodeKey?, node: NodeRef }
+
+pub record WrittenDeliverable {
+  key: NodeKey,
+  kind: Kind,
+  ships: Result[Ships, Unshipped],
+  stated: StatedScope,
+  fields: map[Name, FieldValue],
+  at: Located
+} where (
+  match ships | Result.ok { value = @shipped } → shipped_by(kind.decl.form, shipped) | _ → true
+)
+  op folder(self) → FolderPath = (
+    match self.stated
+    | StatedScope.grouping { @folder, etc } → folder
+    | StatedScope.covering { on = CoverOn.folder { @folder }, etc } → folder
+    | StatedScope.covering { on = CoverOn.named { @folder, etc }, etc } → folder
+  )
+  op on_folder(self) → bool = (
+    match self.stated | StatedScope.covering { on = CoverOn.named { etc }, etc } → false | _ → true
+  )
+
+pub enum StatedScope =
+  | grouping { folder: FolderPath, public: set[FolderPath], groups: KindDecl }
+  | covering { on: CoverOn, reach: DeliverReach, ephemeral: bool }
+pub enum CoverOn =
+  | folder { folder: FolderPath }
+  | named { folder: FolderPath, covers: set[PartKey] }
+
+fn written_in(lines: set[DeliverLine]) → set[WrittenDeliverable] = sets.union_all(
+  each line ∈ lines · match line | DeliverLine.written { @one } → { one } | _ → {}
+)
+
+fn line_of(at: Located) → int ∈ int where ∀ other ∈ Located · other ≠ at ⇒ self ≠ line_of(other)
+
+section what_is_left_out
+
+pub record LeftOut { key: NodeKey, why: LeftOutWhy }
+  pub op cause(self) → LeftOutCause = (
+    match self.why
+    | LeftOutWhy.place { etc } → LeftOutCause.place
+    | LeftOutWhy.path { etc } → LeftOutCause.path
+  )
+pub enum LeftOutWhy = place { folder: FolderPath, place: Place } | path { path: Unshipped }
+pub enum LeftOutCause = place | path
+
+type Step
+record Claim[N] { kind: KindName, folder: list[N], on_folder: bool, place: Place?, line: int }
+fn claim(one: WrittenDeliverable) → Claim[Name] = Claim {
+  kind = one.kind.decl.name,
+  folder = one.folder().names,
+  on_folder = one.on_folder(),
+  place = match one.ships | Result.ok { value = @ships } → ships.place() | _ → none,
+  line = line_of(one.at)
+}
+fn claims(written: set[WrittenDeliverable]) → set[Claim[Name]] = each one ∈ written · claim(one)
+
+fn alike[N](a: Claim[N], b: Claim[N]) → bool = (
+  a.on_folder ∧ b.on_folder ∧ a.folder = b.folder ∧ places_match(a.place, b.place)
+)
+fn places_match(a: Place?, b: Place?) → bool = a = b ∧ a ∈ { Place.code_files, Place.headings }
+fn place_taken[N](one: Claim[N], among: set[Claim[N]]) → bool = (
+  ∃ other ∈ among · alike(other, one) ∧ other.line < one.line
+)
+
+fn kept(written: set[WrittenDeliverable]) → set[WrittenDeliverable] = (
+  each one ∈ written where one.ships is ok ∧ ¬ place_taken(claim(one), claims(written)) · one
+)
+
+fn left_out(written: set[WrittenDeliverable]) → set[LeftOut] = sets.union_all(
+  each one ∈ written
+  · (
+    match one.ships
+    | Result.err { error = @path } → { LeftOut { key = one.key, why = LeftOutWhy.path { path } } }
+    | Result.ok { value = @ships } when place_taken(claim(one), claims(written)) → {
+      LeftOut {
+        key = one.key,
+        why = LeftOutWhy.place { folder = one.folder(), place = ships.place() }
+      }
+    }
+    | _ → {}
+  )
+)
+
+rule r_one_folder_and_place_name_one_deliverable must then (
+  ∀ among ∈ set[Claim[Step]]
+  · ∀ a, b ∈ among · alike(a, b) ∧ a.line ≠ b.line ⇒ place_taken(a, among) ∨ place_taken(b, among)
+)
+rule r_a_place_is_taken_only_by_one_like_it_on_the_folder must then (
+  ∀ among ∈ set[Claim[Step]]
+  · (
+    ∀ one ∈ among
+    · place_taken(one, among) ⇒ one.on_folder ∧ (∃ other ∈ among · alike(other, one) ∧ other ≠ one)
+  )
+)
+rule r_what_ships_alone_on_its_folder_or_by_its_own_name_is_kept must then (
+  ∀ among ∈ set[Claim[Step]]
+  · (
+    ∀ one ∈ among
+    · (
+      ¬ one.on_folder
+      ∨ (∀ other ∈ among · other.folder ≠ one.folder ∨ ¬ other.on_folder ∨ other = one)
+      ⇒ ¬ place_taken(one, among)
+    )
+  )
+)
+
+section what_a_scope_holds
+
+fn lies_under[N](folder: list[N], base: list[N]) → bool = take(folder, length(base)) = base
+rule r_a_folder_lies_in_another_by_its_names must then (
+  ∀ a, b ∈ FolderPath · a.lies_in(b) ⇔ lies_under(a.names, b.names)
+)
+
+fn covers[N](one: Claim[N], among: set[Claim[N]], folder: list[N]) → bool = (
+  lies_under(folder, one.folder)
+  ∧ ¬ (∃ other ∈ among · takes_from(other, one) ∧ lies_under(folder, other.folder))
+)
+fn takes_from[N](other: Claim[N], one: Claim[N]) → bool = (
+  other.on_folder
+  ∧ other.kind = one.kind
+  ∧ other.folder ≠ one.folder
+  ∧ lies_under(other.folder, one.folder)
+)
+fn whole(folders: set[FolderPath], kept: set[WrittenDeliverable], one: WrittenDeliverable) → set[
+  FolderPath
+] = each folder ∈ folders where covers(claim(one), claims(kept), folder.names) · folder
+
+fn scope_of(
+  folders: set[FolderPath],
+  kept: set[WrittenDeliverable],
+  one: WrittenDeliverable
+) → Scope = (
+  match one.stated
+  | StatedScope.grouping { @public, @groups, etc } → Scope.grouping {
+    scope = GroupingScope {
+      folders = whole(folders, kept, one),
+      members = (
+        each member ∈ kept
+        where member.kind.decl = groups ∧ member.folder() ∈ whole(folders, kept, one)
+        · member.key
+      ),
+      public = public
+    }
+  }
+  | StatedScope.covering { on = @where_it_stands, @reach, @ephemeral } → Scope.covering {
+    scope = CoveringScope {
+      parts = (
+        match where_it_stands
+        | CoverOn.folder { etc } → (
+          each folder ∈ whole(folders, kept, one) · PartKey.folder { path = folder }
+        )
+        | CoverOn.named { @covers, etc } → covers
+      ),
+      reach = reach,
+      ephemeral = ephemeral
+    }
+  }
+)
+
+fn resolved(folders: set[FolderPath], kept: set[WrittenDeliverable]) → set[
+  Deliverable
+] = sets.union_all(
+  each one ∈ kept
+  · (
+    match one.ships
+    | Result.ok { value = @ships } → {
+      Deliverable {
+        key = one.key,
+        kind = one.kind,
+        folder = one.folder(),
+        at = one.at,
+        ships = ships,
+        scope = scope_of(folders, kept, one),
+        fields = one.fields
+      }
+    }
+    | _ → {}
+  )
+)
+
+rule r_a_deliverable_holds_its_own_folder must then (
+  ∀ among ∈ set[Claim[Step]] · ∀ one ∈ among · covers(one, among, one.folder)
+)
+rule r_a_deliverable_leaves_the_folders_of_one_of_its_kind_below_it must then (
+  ∀ among ∈ set[Claim[Step]]
+  · (
+    ∀ above, below ∈ among
+    · (
+      ∀ at ∈ Claim[Step]
+      · (
+        takes_from(below, above) ∧ covers(below, among, at.folder)
+        ⇒ ¬ covers(above, among, at.folder)
+      )
+    )
+  )
+)
+rule r_of_two_folders_above_one_folder_one_lies_in_the_other must then (
+  ∀ one, a, b ∈ Claim[Step]
+  · (
+    lies_under(one.folder, a.folder) ∧ lies_under(one.folder, b.folder)
+    ⇒ lies_under(a.folder, b.folder) ∨ lies_under(b.folder, a.folder)
+  )
+)
+rule r_a_folder_leaves_a_scope_only_to_one_of_its_kind must then (
+  ∀ among ∈ set[Claim[Step]]
+  · (
+    ∀ one, at ∈ Claim[Step]
+    · (
+      lies_under(at.folder, one.folder) ∧ ¬ covers(one, among, at.folder)
+      ⇒ (∃ other ∈ among · takes_from(other, one) ∧ lies_under(at.folder, other.folder))
+    )
+  )
+)
+rule r_a_named_value_holds_what_it_names must then (
+  ∀ folders ∈ set[FolderPath]
+  · (
+    ∀ kept ∈ set[WrittenDeliverable]
+    · (
+      ∀ one ∈ WrittenDeliverable
+      · (
+        match scope_of(folders, kept, one)
+        | Scope.covering { @scope } → (
+          match one.stated
+          | StatedScope.covering { on = CoverOn.named { @covers, etc }, @reach, @ephemeral } → (
+            scope.parts = covers ∧ scope.reach = reach ∧ scope.ephemeral = ephemeral
+          )
+          | _ → true
+        )
+        | Scope.grouping { @scope } → scope.folders = whole(folders, kept, one)
+      )
+    )
+  )
+)
+
+rule r_a_groups_members_are_of_the_kind_it_groups_on_its_folders must then (
+  ∀ folders ∈ set[FolderPath]
+  · (
+    ∀ kept ∈ set[WrittenDeliverable]
+    · (
+      ∀ one ∈ WrittenDeliverable
+      · (
+        match (one.stated, scope_of(folders, kept, one))
+        | (StatedScope.grouping { @groups, etc }, Scope.grouping { @scope }) → (
+          ∀ key ∈ scope.members
+          · (
+            ∃ member ∈ kept
+            · (
+              member.key = key
+              ∧ member.kind.decl = groups
+              ∧ member.folder() ∈ whole(folders, kept, one)
+            )
+          )
+        )
+        | _ → true
+      )
+    )
+  )
+)
+
+section who_holds_a_folder
+
+const crate_order: int = 0
+fn order(one: Deliverable) → int = (
+  match one.scope
+  | Scope.covering { etc } when one.ships is code_folder → crate_order
+  | Scope.grouping { etc } → 1
+  | _ → 2
+)
+
+record Stand { depth: (int where self ≥ 0), order: int, line: int }
+fn stand(one: Deliverable) → Stand = Stand {
+  depth = length(one.folder.names),
+  order = order(one),
+  line = line_of(one.at)
+}
+fn stands_nearer(a: Stand, b: Stand) → bool = (
+  a.depth > b.depth ∨ (a.depth = b.depth ∧ a.order < b.order)
+)
+fn ahead(a: Stand, b: Stand) → bool = (
+  stands_nearer(a, b) ∨ (¬ stands_nearer(b, a) ∧ b.line < a.line)
+)
+
+fn nearest(among: set[Deliverable], folder: FolderPath) → Deliverable? ∈ Deliverable? where (
+  match self
+  | none → (∀ one ∈ among · ¬ one.holds(folder))
+  | @found → (
+    found ∈ among
+    ∧ found.holds(folder)
+    ∧ (
+      ∀ other ∈ among
+      · other.holds(folder) ∧ other.at ≠ found.at ⇒ ahead(stand(found), stand(other))
+    )
+  )
+)
+
+fn is_member_of(
+  all: Deliverables,
+  folder: FolderPath,
+  group: Deliverable?,
+  found: Deliverable?
+) → bool = (
+  match group
+  | none → found = none
+  | @holder → (
+    match found
+    | none → (∀ one ∈ members(all, holder) · ¬ one.holds(folder))
+    | @one → one ∈ members(all, holder) ∧ one.holds(folder)
+  )
+)
+
+pub fn members(all: Deliverables, group: Deliverable) → set[Deliverable] = (
+  match group.scope
+  | Scope.grouping { @scope } → (each one ∈ all.all where one.key ∈ scope.members · one)
+  | _ → {}
+)
+
+rule r_the_deeper_folder_is_nearer_then_a_crate_then_a_group must then (
+  ∀ a, b ∈ Deliverable
+  · (
+    (length(a.folder.names) > length(b.folder.names) ⇒ stands_nearer(stand(a), stand(b)))
+    ∧ (
+      length(a.folder.names) = length(b.folder.names)
+      ∧ (
+        (a.ships is code_folder ∧ a.scope is covering ∧ b.scope is grouping)
+        ∨ (a.scope is grouping ∧ b.scope is covering ∧ ¬ (b.ships is code_folder))
+      )
+      ⇒ stands_nearer(stand(a), stand(b))
+    )
+  )
+)
+rule r_one_deliverable_alone_is_ahead_of_every_other must then (
+  ∀ a, b, c ∈ Stand
+  · (
+    ¬ (ahead(a, b) ∧ ahead(b, a))
+    ∧ (a.line ≠ b.line ⇒ ahead(a, b) ∨ ahead(b, a))
+    ∧ (ahead(a, b) ∧ ahead(b, c) ⇒ ahead(a, c))
+  )
+)
+rule r_of_two_that_stand_alike_the_later_line_holds must then (
+  ∀ a, b ∈ Stand
+  · a.depth = b.depth ∧ a.order = b.order ∧ a.line < b.line ⇒ ahead(b, a) ∧ ¬ ahead(a, b)
+)

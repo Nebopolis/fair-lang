@@ -1,0 +1,71 @@
+# fair
+via deliver.code { path = "../crates/language/fair-lang-derive", adopted = true, lang = rust }
+use language.base { NonNeg }
+
+section walks_of_every_field
+
+pub fn diagnosed(item: Item) → Result[list[list[Ty]], Refused] = every_field(item)
+pub fn walk(item: Item) → Result[list[list[Ty]], Refused] = every_field(item)
+pub fn leaf(item: Item) → Result[set[LeafBound], Refused] = (
+  match item.shapes
+  | none → Result.err { error = Refused.a_union }
+  | @shapes → Result.ok { value = leaf_bounds(item.ident, shapes) }
+)
+pub fn map_parts(item: Item) → Result[MapImpl, Refused] = (
+  match last_of(item.params)
+  | none → Result.err { error = Refused.no_version_parameter }
+  | @version → (
+    match item.shapes
+    | none → Result.err { error = Refused.a_union }
+    | @shapes → Result.ok { value = map_impl(item.ident, version, shapes) }
+  )
+)
+
+section pieces_of_a_syntax_node
+
+pub fn build(fields: list[Ty], store: bool) → Result[Row, Refused] = (
+  match row_of(fields)
+  | _ when ¬ store → Result.err { error = Refused.a_key_missing }
+  | none → Result.err { error = Refused.no_field }
+  | @row → Result.ok { value = row }
+)
+pub fn choice(asked: ChoiceAsked, variants: list[ChoiceVariant]) → Result[
+  ChoiceShape,
+  Refused
+] = unless_refused(
+  choice_refused(asked, variants),
+  ChoiceShape { sealed = asked.sealed, arms = variants }
+)
+pub fn declared(marked: list[bool]) → Result[NonNeg, Refused] = (
+  match (count m ∈ marked · m, index(marked, true))
+  | (1, @at) when at ≠ none → Result.ok { value = at }
+  | _ → Result.err { error = Refused.not_one_declared_name }
+)
+
+section kinds_of_a_symbol
+
+pub fn group(generic: bool, variants: list[Holds]) → Result[GroupImpl, Refused] = (
+  match generic
+  | true → Result.err { error = Refused.a_parameter }
+  | false when (∃ held ∈ variants · held ≠ Holds.one_value) → Result.err {
+    error = Refused.not_one_payload
+  }
+  | _ → Result.ok { value = GroupImpl { variants = length(variants) } }
+)
+pub fn own_enum(ident: text, generic: bool, variants: list[UnitVariant]) → Result[
+  Words,
+  Refused
+] = unless_refused(
+  words_refused(ident, generic, variants),
+  Words { word = snake(ident), words = own_words(variants) }
+)
+pub fn role(asked: RoleAsked, variants: list[RoleVariant]) → Result[
+  RoleImpl,
+  Refused
+] = unless_refused(role_refused(asked, variants), role_impl(asked, variants))
+pub fn layers(fields: list[text], keeps: bool) → Result[LayerMethods, Refused] = (
+  match fields
+  | ["Layered"] when keeps → Result.ok { value = LayerMethods.start_and_on }
+  | ["Layered"] → Result.ok { value = LayerMethods.start }
+  | _ → Result.err { error = Refused.not_one_layered_table }
+)

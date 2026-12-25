@@ -1,0 +1,157 @@
+# fair
+use language.base { NonNeg }
+
+section where_a_blank_stands
+
+enum Role =
+  | operand
+  | apart
+  | open
+  | close
+  | open_brace
+  | close_brace
+  | join
+  | after
+  | suffix
+  | leads
+  | sign
+  | either
+  subset ends_operand = operand | close | close_brace | suffix | either
+  subset tight_before = close | join | after | suffix
+  subset tight_after = open | join | leads
+  subset applies = open | either
+  subset postfix = open | open_brace | join | suffix | either
+
+fn role_of(class: TokClass) → Role
+  | { TokClass.name, TokClass.number, TokClass.quantity, TokClass.text } → Role.operand
+  | ∈ TokClass.comments → Role.apart
+  | TokClass.kw { word = Kw.operands } → Role.operand
+  | TokClass.kw { etc } → Role.apart
+  | TokClass.sym { mark = Punct.minus } → Role.sign
+  | TokClass.sym { mark = Punct.prime } → Role.suffix
+  | TokClass.sym { mark = { Punct.colon, Punct.comma } } → Role.after
+  | TokClass.sym { mark = Punct.period } → Role.join
+  | TokClass.sym { mark = { Punct.spread, Punct.at } } → Role.leads
+  | TokClass.sym { mark = Punct.question } → Role.either
+  | TokClass.sym { mark = Punct.underscore } → Role.operand
+  | TokClass.sym { mark = { Punct.lparen, Punct.lbracket } } → Role.open
+  | TokClass.sym { mark = { Punct.rparen, Punct.rbracket } } → Role.close
+  | TokClass.sym { mark = Punct.lbrace } → Role.open_brace
+  | TokClass.sym { mark = Punct.rbrace } → Role.close_brace
+  | TokClass.sym { etc } → Role.apart
+
+fn is_word(class: TokClass) → bool
+  | { TokClass.name, TokClass.number, TokClass.quantity } → true
+  | TokClass.kw { etc } → true
+  | TokClass.sym { mark = Punct.underscore } → true
+  | _ → false
+
+record Last { class: TokClass, after_operand: bool }
+
+fn apart(was: Last, next: TokClass) → bool = (
+  (is_word(was.class) ∧ is_word(next))
+  ∨ ¬ (
+    role_of(next) ∈ Role.tight_before
+    ∨ role_of(was.class) ∈ Role.tight_after
+    ∨ (role_of(was.class) = Role.open_brace ∧ role_of(next) = Role.close_brace)
+    ∨ (role_of(was.class) = Role.sign ∧ ¬ was.after_operand)
+    ∨ (role_of(was.class) ∈ Role.ends_operand ∧ role_of(next) ∈ Role.applies)
+  )
+)
+rule two_words_stand_apart must then (
+  ∀ was ∈ Last · ∀ next ∈ TokClass · is_word(was.class) ∧ is_word(next) ⇒ apart(was, next)
+)
+rule a_minus_stands_against_only_what_it_negates must then (
+  ∀ after_operand ∈ bool
+  · (
+    apart(Last { class = TokClass.sym { mark = Punct.minus }, after_operand }, TokClass.name)
+    ⇔ after_operand
+  )
+)
+rule a_bracket_stands_against_only_what_it_applies_to must then (
+  ∀ was ∈ Last
+  · (
+    is_word(was.class)
+    ⇒ apart(was, TokClass.sym { mark = Punct.lparen })
+    ⇔ role_of(was.class) ≠ Role.operand
+  )
+)
+
+section where_a_line_breaks
+
+const WIDTH: int = 100
+
+record Cut {
+  comment_inside: bool,
+  opens: NonNeg,
+  unbroken: NonNeg,
+  comment_ahead: bool,
+  closes: NonNeg
+}
+
+fn breaks_at(cut: Cut) → bool = (
+  cut.comment_inside
+  ∨ (cut.opens ≤ WIDTH ∧ (cut.unbroken > WIDTH ∨ cut.comment_ahead) ∧ cut.closes ≤ WIDTH)
+)
+fn one_line(depth: NonNeg, columns: NonNeg, comment_inside: bool) → bool = (
+  ¬ comment_inside ∧ depth × INDENT + columns ≤ WIDTH
+)
+
+fn may_stand_in_a_group(prior: Role?, next: Role?, spare: Room, added: NonNeg) → bool = (
+  (match prior | none → true | @role → role ∉ Role.ends_operand)
+  ∧ (match next | none → true | @role → role ∉ Role.postfix)
+  ∧ spare_for_a_group(spare, added)
+)
+rule a_line_that_fits_breaks_at_no_bracket must then (
+  ∀ cut ∈ Cut · cut.unbroken ≤ WIDTH ∧ ¬ cut.comment_inside ∧ ¬ cut.comment_ahead ⇒ ¬ breaks_at(cut)
+)
+rule a_row_is_grouped_only_where_a_group_reads must then (
+  ∀ spare ∈ Room
+  · (
+    ∀ added ∈ NonNeg
+    · (
+      ¬ may_stand_in_a_group(Role.operand, none, spare, added)
+      ∧ ¬ may_stand_in_a_group(none, Role.open, spare, added)
+      ∧ (
+        may_stand_in_a_group(none, none, spare, added + 1)
+        ⇒ may_stand_in_a_group(none, none, spare, added)
+      )
+    )
+  )
+)
+rule a_comment_inside_a_bracket_is_never_joined_to_one_line must then (
+  ∀ depth, columns ∈ NonNeg
+  · ¬ one_line(depth, columns, true) ∧ (one_line(depth, columns, false) ⇒ columns ≤ WIDTH)
+)
+rule a_long_line_breaks_where_both_sides_then_fit must then (
+  ∀ cut ∈ Cut
+  · (
+    (cut.comment_inside ⇒ breaks_at(cut))
+    ∧ (breaks_at(cut) ∧ ¬ cut.comment_inside ⇒ cut.opens ≤ WIDTH ∧ cut.closes ≤ WIDTH)
+    ∧ (cut.unbroken = WIDTH + 1 ∧ cut.opens = WIDTH ∧ cut.closes = WIDTH ⇒ breaks_at(cut))
+    ∧ (cut.comment_ahead ∧ cut.opens ≤ WIDTH ∧ cut.closes ≤ WIDTH ⇒ breaks_at(cut))
+  )
+)
+rule a_row_on_a_line_of_its_own_may_be_grouped must then may_stand_in_a_group(
+  none,
+  none,
+  Room { left = RULE_DEPTH },
+  0
+)
+rule blanks_stand_where_a_reader_expects_them must then (
+  ∀ was ∈ Last
+  · (
+    ¬ apart(was, TokClass.sym { mark = Punct.comma })
+    ∧ ¬ apart(was, TokClass.sym { mark = Punct.rparen })
+    ∧ (∀ next ∈ TokClass · was.class = TokClass.sym { mark = Punct.lparen } ⇒ ¬ apart(was, next))
+    ∧ (
+      was.class = TokClass.sym { mark = Punct.lbrace }
+      ⇒ (
+        apart(was, TokClass.name)
+        ∧ apart(was, TokClass.sym { mark = Punct.and })
+        ∧ ¬ apart(was, TokClass.sym { mark = Punct.rbrace })
+      )
+    )
+    ∧ (was.class = TokClass.name ⇒ apart(was, TokClass.sym { mark = Punct.rbrace }))
+  )
+)
