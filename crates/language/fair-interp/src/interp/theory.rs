@@ -305,8 +305,6 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
     /// A read the design does not pin because a call may write it, for `why`,
     /// with the truth that pins it where one does.
     fn read_open(&mut self, why: ReadOpen<'m>, pin: Option<Self::Truth>);
-    /// A read of a place written by a step's call that no rule of the call states.
-    fn read_unstated(&mut self, why: ReadOpen<'m>);
 
     /// The family of functions of the callable `of`, which the interpreter asks once
     /// per callable it calls.

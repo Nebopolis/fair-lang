@@ -8,7 +8,7 @@ use std::rc::Rc;
 use crate::HasTypes;
 use crate::elaborated::{Elaborated, HasTerms};
 use crate::form::BodyKey;
-use fair_names::symbols::{Doer, Group as _, Holder, OpId, Routine, RuleId, Sym};
+use fair_names::symbols::{Group as _, Holder, OpId, RuleId, Sym};
 use fair_terms::{Callee, ReadBy};
 
 use super::applied::Applied;
@@ -136,16 +136,8 @@ impl<'a> Reaching<'a> {
             }
             return reached;
         }
-        // A writing definition does what its frame, its `do` and its rules say, as an effect.
-        let doer = match callee.body() {
-            Some(Routine::Effect(effect)) => Doer::Effect(effect),
-            Some(Routine::Method(method)) if callee.makes_step() => Doer::Method(method),
-            Some(Routine::Answer(answer)) if callee.writes_answering(sigs).is_some() => {
-                Doer::Answer(answer)
-            }
-            Some(Routine::Fn(_) | Routine::Method(_) | Routine::Answer(_)) | None => {
-                return reached;
-            }
+        let Some(doer) = callee.doer() else {
+            return reached;
         };
         let cut = self.detached(callee);
         let blocking = self.blocks(callee);
