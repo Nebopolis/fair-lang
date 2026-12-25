@@ -14,17 +14,18 @@ use crate::env::{Binds, Env, Header, Lookup, Owner, Through};
 use crate::interp::case::Case;
 use crate::moment::Moment;
 use fair_names::symbols::{
-    Callable, ConstId, Generic, RecordId, RuleId, Sym, TypeParamId, ValueId,
+    AnswerId, Callable, ConstId, Generic, InterfaceId, RecordId, RuleId, Sym, TypeParamId, ValueId,
 };
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, ObligationRef, kind};
 use fair_sema::model::handles::{Branded, Stepping};
-use fair_sema::model::place::Place;
+use fair_sema::model::place::{Place, Reach};
 use fair_sema::term::Contract;
 use fair_terms::{Callee, Form, LocalRef, ReadBy, TermRef};
 use fair_types::asks::RefineId;
 use fair_types::kind::TyId;
 use fair_types::provide::Provisions;
+use fair_types::taken::Headed as _;
 use fair_value::{CheckerFault, EvalValue, Interim, NoValue, Value, ValueOf};
 
 use super::atom::{Atom, Run, Site};
@@ -34,10 +35,12 @@ use super::interpreted::{Interpreted, Kept, KnownAs};
 use super::laws::Defined;
 use super::picks::Picks;
 use super::plan::StepPlan;
+use super::precondition::AskedCall;
 use super::readback::{FoundModel, ReadBack};
 use super::step::Taking;
 use super::theory::{Readout, Theory, World};
 use super::trial::Trial;
+use super::turns::{Choices, Turn, TurnsRead};
 
 /// Which laws a goal may rest on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -197,6 +200,9 @@ pub(super) enum TypeIs<'m, W: Theory<'m>> {
     Sort(W::Sort),
 }
 
+/// Type parameters, each with what it stands for.
+pub(super) type TypesAre<'m, W> = Vec<(TypeParamId, TypeIs<'m, W>)>;
+
 impl<'m, W: Theory<'m>> Clone for TypeIs<'m, W> {
     fn clone(&self) -> Self {
         todo!()
@@ -244,7 +250,7 @@ impl<'m, W: Theory<'m>> From<Place> for Instance<'m, W> {
 pub(super) struct Opening<'m, W: Theory<'m>> {
     pub(super) opens: Opens,
     /// What each type parameter of the body stands for.
-    pub(super) types: Vec<(TypeParamId, TypeIs<'m, W>)>,
+    pub(super) types: TypesAre<'m, W>,
     /// The moment a read reads.
     pub(super) now: Moment,
     /// The moment a primed read reads, where the goal is asked across a step.
@@ -551,14 +557,34 @@ pub(super) struct MadeAt<'m, W: Theory<'m>> {
     pub(super) site: Site,
 }
 
-/// A call of `made` a rule names, whose own rules are to be given where
-/// it is made.
+impl<'m, W: Theory<'m>> Clone for MadeAt<'m, W> {
+    fn clone(&self) -> Self {
+        todo!()
+    }
+}
+
+/// A call of `made` a rule names, or the `do` list of such a call makes, whose
+/// own rules are to be given where it is made.
 pub(super) struct NamedCall<'m, W: Theory<'m>> {
     pub(super) made: MadeAt<'m, W>,
     pub(super) holds: W::Truth,
+    /// Those of the body that makes it.
     pub(super) moments: (Moment, Moment),
     /// What each type parameter of a generic effect called stands for.
-    pub(super) types: Vec<(TypeParamId, TypeIs<'m, W>)>,
+    pub(super) types: TypesAre<'m, W>,
+    /// The place of each argument, where the call reaches it.
+    pub(super) places: Vec<Option<Atom>>,
+    /// What it reads and what it writes.
+    pub(super) reads: Reach,
+    pub(super) writes: Reach,
+    /// Whether a `do` list makes it.
+    pub(super) by_do: bool,
+}
+
+impl<'m, W: Theory<'m>> Clone for NamedCall<'m, W> {
+    fn clone(&self) -> Self {
+        todo!()
+    }
 }
 
 /// A read of what a call of `callee` with `args` gave, at `at`, which is
@@ -608,8 +634,6 @@ pub(super) struct Layer<'m, W: Theory<'m>> {
     pub(super) inlined: Vec<Inlined<'m, W>>,
     /// Each call read by its contract alone, which a readback reads.
     pub(super) applied: Vec<super::calls::Applied<'m, W>>,
-    /// Each place a call writes that a rule of the call reads as it leaves it.
-    pub(super) stated: Vec<Atom>,
     /// Each call the step the goal is asked across makes.
     pub(super) made: Vec<MadeAt<'m, W>>,
     /// Each call of `made` a rule names.
@@ -793,6 +817,15 @@ pub struct Interpreting<'m, W: World<'m>, Over: Standing<'m> = OverDesign> {
     pub(super) call_reads: usize,
     /// How far the step is given to the domain.
     pub(super) given: StepGiven<'m, W>,
+    /// Each call a rule names that the step makes in turn, in that order.
+    pub(super) turns: Vec<Turn<W::Truth>>,
+    /// What the calls of the body say whose own rules are asked whether they
+    /// can hold.
+    pub(super) turns_read: Option<Rc<TurnsRead<'m, W>>>,
+    /// The call whose body that is.
+    pub(super) asked_call: Option<AskedCall<'m, W>>,
+    /// What this reading of that body takes, where it may choose what it calls.
+    pub(super) choices: Option<Choices>,
     /// The truths under which the part read now is reached, as evaluation
     /// reaches it: each case's test, each `when`, and each side of a join
     /// that leaves the other unsettled. A call is made only where reached.
@@ -1216,13 +1249,27 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         todo!()
     }
 
-    /// The frame bindings of the type parameters `params` to the type
+    /// What each type parameter that the body and the rules of `callee` read
+    /// stands for at the call `t` of it. A provider's definition reads its
+    /// provider's, and the rules of its op the interface's.
+    pub(super) fn call_types(&self, callee: Callee, t: TermRef<'_>) -> TypesAre<'m, W> {
+        todo!()
+    }
+
+    /// The frame bindings of the type parameters of `of` to the type
     /// arguments of the call `t`, each read in the frames around it.
-    pub(super) fn type_args(
+    fn type_args(&self, of: Generic, t: TermRef<'_>) -> TypesAre<'m, W> {
+        todo!()
+    }
+
+    /// What each type parameter of the interface that the provision of the
+    /// definition `answer` states stands for, where those of its provider
+    /// stand for `provider`.
+    pub(super) fn interface_types(
         &self,
-        params: &[TypeParamId],
-        t: TermRef<'_>,
-    ) -> Vec<(TypeParamId, TypeIs<'m, W>)> {
+        answer: AnswerId,
+        provider: &[(TypeParamId, TypeIs<'m, W>)],
+    ) -> TypesAre<'m, W> {
         todo!()
     }
 

@@ -2,7 +2,7 @@
 via deliver.code { path = "../crates/language/fair-lang", adopted = true, lang = rust }
 use std.sets
 use language.base { DeclaredCode, NodeKey, Severity }
-use language.check { RowOutcome }
+use language.check { EachBelow, RowOutcome }
 use language.prove { ProverLimits, default_limits }
 
 section language_loading
@@ -21,7 +21,8 @@ pub opaque record Std {
   kinds: Kinds,
   declared: set[DeclaredCode],
   imports: map[text, DesignFiles],
-  unregistered: list[text]
+  unregistered: list[text],
+  runner: EachBelow
 }
   pub op load(declarations: Declarations) → Result[Std, Error]
     rule r_std_holds_every_declared_code must then (
@@ -31,6 +32,7 @@ pub opaque record Std {
         ∧ std.declared = codes_of(declarations.kinds.codes ++ declarations.codes)
         ∧ std.imports = {}
         ∧ std.unregistered = []
+        ∧ std.runner = EachBelow.one_by_one
       )
       | Result.err { @error } → error is std_broken
     )
@@ -48,6 +50,7 @@ pub opaque record Std {
       )
       | Result.err { @error } → error is std_broken
     )
+  pub op deciding_by(self, runner: EachBelow) → Std = Std { ...self, runner }
   pub op unregistered_kinds(self) → list[text] = self.unregistered
   pub op topic(self, word: TopicWord?) → Result[Topic, Error] = (
     match word
@@ -97,6 +100,10 @@ pub opaque record Design { std: Std, files: DesignFiles }
       result.design = self
       ∧ (limits = default_limits ⇒ result = self.check(base, stated))
       ∧ (self.unread() ≠ {} ⇒ ¬ result.passes())
+    )
+  pub op check_on(self, words: text, base: Design?, stated: list[StatedFinding]) → Checked
+    rule r_a_check_of_one_place_finds_there_what_the_whole_check_does must then (
+      result.scope(words) = self.check(base, stated).scope(words)
     )
   pub op compared(self, after: Design) → Compared = impact_compared(self, after)
   pub op edit(self, request: EditRequest) → Result[Edit, Error]
@@ -183,6 +190,8 @@ pub opaque record Design { std: Std, files: DesignFiles }
       | Result.err { etc } → true
       | Result.ok { @value } → sets.disjoint(sets.set_of(value), excluded)
     )
+  pub op provisional(self, item: NodeKey) → list[text]
+    rule r_nothing_is_provisional_where_nothing_is_open must then self.open() = [] ⇒ result = []
   pub op synthesize_vectors(self) → list[SynthesizedVector]
     rule r_a_vector_is_of_a_public_node must then ∀ v ∈ result · v.node ∈ public_nodes(self)
   pub op known_questions(self, with_std: bool, most: (int where self ≥ 0)) → list[KnownCall]
@@ -256,6 +265,7 @@ pub enum Error =
   | no_topic { word: text }
   | none_named
   | base_not_keyed
+  | row_in_doubt { of: Compares }
   | no_row
   | refused { why: text }
 

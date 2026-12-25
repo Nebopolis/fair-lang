@@ -26,9 +26,6 @@ enum ReachesAllOf {
     Op(OpId),
     /// `since` or `last`, which read what the run has done.
     History(FnId),
-    /// A step's call of this op, which writes, on a value of a provider:
-    /// its definition is read at no call yet.
-    Answering(OpId),
     /// Why a term's own read reaches every place, in the body of this declaration.
     Term(ReadsAll, Sym),
     /// The body of this declaration holds an error.
@@ -74,15 +71,10 @@ impl ReachesAll {
         todo!()
     }
 
-    /// A step's call of `op`, which writes, on a value of a provider.
+    /// Whether it undoes what the steps before it did, so that leaving every
+    /// place as it was is not one of the things it may do.
     #[must_use]
-    pub const fn answering(op: OpId) -> ReachesAll {
-        todo!()
-    }
-
-    /// Why a call may write any place, as a message says it, each name cited.
-    #[must_use]
-    pub fn said(&self, symbols: &Symbols) -> CitedText<Cited> {
+    pub const fn undoes(&self) -> bool {
         todo!()
     }
 }
@@ -236,7 +228,7 @@ impl Reach {
 
     /// The places, none where it reaches every place.
     #[must_use]
-    pub(crate) const fn places(&self) -> Option<&BTreeSet<Place>> {
+    pub const fn places(&self) -> Option<&BTreeSet<Place>> {
         todo!()
     }
 
@@ -258,7 +250,7 @@ impl Reach {
 
     /// Whether a place one reaches meets a place the other does.
     #[must_use]
-    pub(crate) fn meets(&self, other: &Reach) -> bool {
+    pub fn meets(&self, other: &Reach) -> bool {
         todo!()
     }
 

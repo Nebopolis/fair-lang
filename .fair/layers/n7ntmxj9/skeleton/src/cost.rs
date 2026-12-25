@@ -1177,10 +1177,6 @@ impl<'m> World<'m> for Gauge<'m> {
         todo!()
     }
 
-    fn read_unstated(&mut self, _: ReadOpen<'m>) {
-        todo!()
-    }
-
     fn callee(&mut self, _: Calling<'m>) {
         todo!()
     }

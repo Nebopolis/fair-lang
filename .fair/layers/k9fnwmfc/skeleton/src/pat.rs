@@ -119,6 +119,12 @@ impl<'a> Elab<'_, 'a> {
         todo!()
     }
 
+    /// The type of the values of `left` that are of `rest` too, both what
+    /// cases leave of one subject: `left` where no type says them apart.
+    fn left_in_both(&mut self, left: OpenTy, rest: OpenTy) -> OpenTy {
+        todo!()
+    }
+
     pub(super) fn pattern(&mut self, pat: Node<'a, SyntaxPat>, subject: OpenTy) -> Matched {
         todo!()
     }

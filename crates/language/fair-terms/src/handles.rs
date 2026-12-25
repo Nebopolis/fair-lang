@@ -305,16 +305,14 @@ impl Terms {
         })
     }
 
+    /// Every direct `Form::Call` in the body, those under an error term too.
+    pub fn calls(&self) -> impl Iterator<Item = CallRef<'_>> + '_ {
+        (self.arena.ids()).filter_map(move |id| self.term(TermId(id)).as_call())
+    }
+
     /// Every direct `Form::Call` in the body, with the node it was written at.
     pub fn calls_written(&self) -> impl Iterator<Item = (Callee, NodeRef)> + '_ {
-        self.arena.ids().filter_map(move |id| {
-            let term = self.arena.get(id);
-            if let Form::Call(callee, ..) = &term.kind {
-                Some((*callee, term.at))
-            } else {
-                None
-            }
-        })
+        self.calls().map(|call| (call.callee, call.term.at()))
     }
 
     /// Every type ranged over by a binder (`∀`, `∃`, `each`, `count`, `min`, `max`) in the body.
@@ -669,7 +667,8 @@ impl<'b> PatRef<'b> {
                         .copied()
                         .filter(|one| ty.takes_variant(*one, symbols))
                         .collect();
-                    Ok((held, false))
+                    // Its form alone does not say which events meet a refinement.
+                    Ok((held, ty.refined_within()))
                 }
                 Test::Value(_) => Ok((events.to_vec(), true)),
                 Test::Arm(Constructed::Record(_), _)

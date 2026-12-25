@@ -1,4 +1,5 @@
 # fair
+use std.graph
 use std.sets
 use language.base { NonNeg }
 
@@ -83,6 +84,14 @@ fn tried(feed: Feed) → Rate = (
   | (Rate.grows, _, _) → Rate.grows
   | (_, _, _) → Rate.unknown
 )
+
+type Flow
+fn grows_upstream(carried_on: set[graph.edge[Flow]], grow: set[Flow], line: Flow) → bool = (
+  line ∈ graph.reach(carried_on, grow)
+)
+  rule a_flow_that_carries_growth_on_grows_in_a_circle_too must then (
+    ∀ next ∈ carried_on · next.from = line ∧ result ⇒ grows_upstream(carried_on, grow, next.to)
+  )
 
 section load_capacity
 

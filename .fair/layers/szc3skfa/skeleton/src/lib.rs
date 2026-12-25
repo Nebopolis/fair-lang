@@ -680,10 +680,24 @@ impl SignedFiles {
         todo!()
     }
 
+    /// Whether the record or enum `of` holds itself, or another that does,
+    /// at types that grow without end, as `nest[T]` with a field of type
+    /// `nest[list[T]]`.
+    #[must_use]
+    pub fn grows(&self, of: fair_names::symbols::Generic) -> bool {
+        todo!()
+    }
+
     /// The provisions a value of `provider` is read through as a value of
     /// `interface`, where it provides it: what the fit records.
     #[must_use]
     pub fn provided(&self, provider: TyId, interface: TyId) -> Option<Provisions> {
+        todo!()
+    }
+
+    /// Whether a value of the type that `had` declares stands where the one that
+    /// `asked` declares is asked, both without type arguments.
+    fn stands(&self, had: Sym, asked: Sym) -> bool {
         todo!()
     }
 
@@ -726,9 +740,9 @@ impl SignedFiles {
         todo!()
     }
 
-    /// Whether listing values of `ty` enumerates declared values of a std record.
+    /// Each std record whose declared values are among the listed values of `ty`.
     #[must_use]
-    pub fn lists_declared_record(&self, ty: TyId) -> bool {
+    pub fn declared_records_listed(&self, ty: TyId) -> Vec<RecordId> {
         todo!()
     }
 
@@ -765,17 +779,31 @@ pub struct Compared<'t> {
     ty: TyId,
     paired: &'t dyn Fn(Sym) -> Option<Sym>,
     contracted: bool,
+    /// The design now, where it is a type of it, and none for the base's.
+    now: Option<&'t SignedFiles>,
 }
 
 impl<'t> Compared<'t> {
-    /// `ty` of `types`, each declaration read as `paired` says, as refined
-    /// where `contracted`.
+    /// `ty` of `design`, the design now where `is_now`, each declaration read as
+    /// `paired` says, as refined where `contracted`.
     pub fn of(
-        types: &'t Types,
+        (design, is_now): (&'t SignedFiles, bool),
         ty: TyId,
         paired: &'t dyn Fn(Sym) -> Option<Sym>,
         contracted: bool,
     ) -> Compared<'t> {
+        todo!()
+    }
+
+    /// The declarations of the design now that say what it is: its own, or each
+    /// interface it meets. None where one has type arguments.
+    fn heads(self) -> Vec<Sym> {
+        todo!()
+    }
+
+    /// Whether the design now says that its values are values of `other`: a record
+    /// that takes its fields from another, or a type that provides an interface.
+    fn stands_as(self, other: Compared<'_>) -> bool {
         todo!()
     }
 
@@ -811,11 +839,24 @@ fn same_ref(a: Compared<'_>, x: &kind::RefTy, b: Compared<'_>, y: &kind::RefTy) 
     todo!()
 }
 
-/// Whether a value `wider` takes is one `mine` does not, read by their
-/// forms: a refinement narrows, an optional or a sum widens, and some
-/// variants of an enum are fewer than all of it.
+/// Whether each value of `some` is one of `more`, as a value of the one stands
+/// where the other is asked. Of two refinements it reads the types they refine
+/// alone.
 #[must_use]
-pub fn fewer(mine: Compared<'_>, wider: Compared<'_>) -> bool {
+pub fn within(some: Compared<'_>, more: Compared<'_>) -> bool {
+    todo!()
+}
+
+/// Whether each value of `some` is one of `more` where one of them is a type
+/// parameter: a caller of the design now may take its own for any type, and one
+/// of the base stands for itself. None where neither is one.
+fn within_param(some: Compared<'_>, more: Compared<'_>) -> Option<bool> {
+    todo!()
+}
+
+/// Whether each node, type or member the reference `x` of `some` names is one
+/// that `y` of `more` does.
+fn within_ref(some: Compared<'_>, x: &kind::RefTy, more: Compared<'_>, y: &kind::RefTy) -> bool {
     todo!()
 }
 

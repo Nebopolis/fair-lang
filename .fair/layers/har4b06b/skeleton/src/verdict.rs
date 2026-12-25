@@ -261,6 +261,11 @@ impl<'m> Assumed<'m> {
 }
 
 impl Witness<'_> {
+    /// It without what it assumes.
+    fn unassumed(&self) -> &Self {
+        todo!()
+    }
+
     /// What shows the goal breaks, each design name cited.
     fn shown(&self) -> Phrase {
         todo!()

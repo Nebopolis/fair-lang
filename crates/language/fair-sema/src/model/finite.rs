@@ -1,18 +1,19 @@
 //! Finite-domain state extraction for model checking (`fair-target-verify`).
 //!
 //! Extracts finite-domain fields (`bool`, payloadless `enum`s and counts the design bounds) of a
-//! machine's state record, the inputs its guards read, finite-state transition guards,
+//! machine's state record, the inputs its steps read, finite-state transition guards,
 //! effect postcondition updates, and `rule ... for M` state invariants.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::Arc;
 
 use fair_base::NodePath;
 use fair_names::symbols::{FnId, Group as _, Routine};
 use fair_syntax::NodeRef;
 use fair_terms::{
-    Arith, Atom, Callee, Constructed, Domain, Form, LocalRef, Logic, MemberIn, Operation, Ordered,
-    Pat, PlaceRoot, TermRef, Test, Undecided, Written,
+    Arith, Atom, CallRef, Callee, Constructed, Domain, Form, LocalRef, Logic, MemberIn, Operation,
+    Ordered, Pat, PlaceRoot, TermRef, Test, Undecided, Written,
 };
 use fair_types::kind::{Base, TyForm, TyId, kinds};
 use fair_types::num::NumBase;
@@ -39,7 +40,7 @@ pub enum FieldValues {
 }
 
 /// A finite-domain field of a machine's state record (excluding the primary phase field), or an
-/// input its guards read.
+/// input its steps read.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct StateFieldSpec {
     /// Field name on the state record, or the input's path: its fn's, or its event's with the name
@@ -200,6 +201,30 @@ impl StateExpr {
         });
     }
 
+    /// This expression, over the state after the `earlier` calls of a step, as one over the state
+    /// before the step: none where one of them leaves more than one value of a field it reads.
+    fn after(self, earlier: &BTreeMap<String, FieldNext>) -> Option<StateExpr> {
+        let each = |items: Vec<StateExpr>| -> Option<Vec<StateExpr>> {
+            items.into_iter().map(|item| item.after(earlier)).collect()
+        };
+        Some(match self {
+            StateExpr::FieldIs { field, value } => match earlier.get(&field) {
+                Some(next) => next.gives(&value)?,
+                None => StateExpr::FieldIs { field, value },
+            },
+            StateExpr::True
+            | StateExpr::False
+            | StateExpr::PhaseIs(_)
+            | StateExpr::InputIs { .. } => self,
+            StateExpr::Not(inner) => negate_expr(inner.after(earlier)?),
+            StateExpr::And(items) => StateExpr::And(each(items)?),
+            StateExpr::Or(items) => StateExpr::Or(each(items)?),
+            StateExpr::Implies(lhs, rhs) => {
+                StateExpr::Implies(Box::new(lhs.after(earlier)?), Box::new(rhs.after(earlier)?))
+            }
+        })
+    }
+
     /// Calls `each` on every comparison of a field or an input this expression holds.
     fn referenced(&self, each: &mut impl FnMut(&StateExpr)) {
         match self {
@@ -257,7 +282,8 @@ pub enum FieldNext {
     Among(Vec<String>),
     /// Conditional postcondition branches (`when cond then next`), falling back to `otherwise`.
     When {
-        /// Ordered conditional branches evaluated against the pre-state.
+        /// Ordered conditional branches evaluated against the state before the step and the
+        /// inputs it took.
         branches: Vec<(StateExpr, FieldNext)>,
         /// Fallback update when no branch condition holds.
         otherwise: Box<FieldNext>,
@@ -268,14 +294,41 @@ pub enum FieldNext {
 
 impl FieldNext {
     /// The values `field` may hold after a step that updates it so, taken in the state whose
-    /// phase is `phase` and whose finite fields hold `known`: each of its domain where the update
-    /// names a value it has none of.
+    /// phase is `phase` and whose finite fields hold `known`, for some value of the `inputs` it
+    /// reads: each of its domain where the update names a value it has none of, or where those
+    /// inputs have more than [`MOST_VALUES`] values.
     #[must_use]
     pub fn values<'s>(
         &'s self,
         field: &'s StateFieldSpec,
         phase: &str,
         known: &BTreeMap<&str, &str>,
+        inputs: &[StateFieldSpec],
+    ) -> Vec<&'s str> {
+        let mut read = BTreeSet::new();
+        self.referenced_inputs(&mut read);
+        let read = inputs.iter().filter(|input| read.contains(&input.name));
+        let Some(worlds) = each_value(read) else {
+            return field.domain.iter().map(String::as_str).collect();
+        };
+        let mut values = Vec::new();
+        for world in &worlds {
+            for value in self.values_in(field, phase, known, world) {
+                if !values.contains(&value) {
+                    values.push(value);
+                }
+            }
+        }
+        values
+    }
+
+    /// As [`FieldNext::values`], where the step took `inputs`, each by its path.
+    fn values_in<'s>(
+        &'s self,
+        field: &'s StateFieldSpec,
+        phase: &str,
+        known: &BTreeMap<&str, &str>,
+        inputs: &BTreeMap<&str, &str>,
     ) -> Vec<&'s str> {
         let domain = || field.domain.iter().map(String::as_str);
         match self {
@@ -289,25 +342,79 @@ impl FieldNext {
                 branches,
                 otherwise,
             } => (branches.iter())
-                .find(|(cond, _)| cond.eval(phase, known))
+                .find(|(cond, _)| cond.eval_in(phase, known, inputs))
                 .map_or(otherwise.as_ref(), |(_, next)| next)
-                .values(field, phase, known),
+                .values_in(field, phase, known, inputs),
         }
     }
 
     /// Collects every finite state field name referenced by conditional branch guards.
     pub fn referenced_fields(&self, out: &mut BTreeSet<String>) {
+        self.conditions(&mut |cond| cond.referenced_fields(out));
+    }
+
+    /// Collects the path of every input referenced by conditional branch guards.
+    pub fn referenced_inputs(&self, out: &mut BTreeSet<String>) {
+        self.conditions(&mut |cond| cond.referenced_inputs(out));
+    }
+
+    /// Calls `each` on the condition of every branch.
+    fn conditions(&self, each: &mut impl FnMut(&StateExpr)) {
         if let FieldNext::When {
             branches,
             otherwise,
         } = self
         {
             for (cond, next) in branches {
-                cond.referenced_fields(out);
-                next.referenced_fields(out);
+                each(cond);
+                next.conditions(each);
             }
-            otherwise.referenced_fields(out);
+            otherwise.conditions(each);
         }
+    }
+
+    /// Whether it updates the field at every state, and not only where a `when` holds.
+    fn at_every_state(&self) -> bool {
+        !matches!(self, FieldNext::When { otherwise, .. } if **otherwise == FieldNext::Any)
+    }
+
+    /// Where a field this updates holds `value` after it, over the state before it; none where
+    /// it leaves more than one value.
+    fn gives(&self, value: &str) -> Option<StateExpr> {
+        match self {
+            FieldNext::Set(set) if set == value => Some(StateExpr::True),
+            FieldNext::Set(_) => Some(StateExpr::False),
+            FieldNext::Exclude(_) | FieldNext::Among(_) | FieldNext::Any => None,
+            FieldNext::When {
+                branches,
+                otherwise,
+            } => {
+                let mut given = otherwise.gives(value)?;
+                for (cond, next) in branches.iter().rev() {
+                    given = either(cond, next.gives(value)?, given);
+                }
+                Some(given)
+            }
+        }
+    }
+
+    /// This update of a call as one of the whole step, whose `earlier` calls updated the state it
+    /// is over: none where one of them leaves more than one value of a field it reads.
+    fn after(self, earlier: &BTreeMap<String, FieldNext>) -> Option<FieldNext> {
+        let FieldNext::When {
+            branches,
+            otherwise,
+        } = self
+        else {
+            return Some(self);
+        };
+        let branches = (branches.into_iter())
+            .map(|(cond, next)| Some((cond.after(earlier)?, next.after(earlier)?)))
+            .collect::<Option<Vec<_>>>()?;
+        Some(FieldNext::When {
+            branches,
+            otherwise: Box::new(otherwise.after(earlier)?),
+        })
     }
 }
 
@@ -502,9 +609,9 @@ pub struct FiniteMachine {
     /// Modeled finite-domain state fields (only those with defaults or referenced by guards,
     /// updates, or invariants).
     pub fields: Vec<StateFieldSpec>,
-    /// The inputs its guards read, which the world gives afresh at each step: each call of a fn
-    /// with no argument whose value is any of a finite type, and each value of a finite type the
-    /// step's event brings.
+    /// The inputs its guards and updates read, which the world gives afresh at each step: each
+    /// call of a fn with no argument whose value is any of a finite type, and each value of a
+    /// finite type the step's event brings.
     pub inputs: Vec<StateFieldSpec>,
     /// Lowered `rule ... for M` state invariants.
     pub invariants: Vec<MachineInvariant>,
@@ -546,12 +653,14 @@ impl FiniteStep {
     }
 }
 
-/// A rule of an effect a step calls, read whole, with what it sets of each field: a value, or
-/// none where it keeps the field.
+/// A rule of an effect a step calls, read whole, with what it sets.
 struct ReadRule {
     update: ReadUpdate,
-    sets: Vec<(String, Option<FieldNext>)>,
+    sets: Sets,
 }
+
+/// What a rule sets of each field it speaks of: a value, or none where it keeps the field.
+type Sets = Vec<(String, Option<FieldNext>)>;
 
 impl ReadRule {
     /// Whether `updates`, the step's updates once every call is read, hold what it sets: an
@@ -574,15 +683,13 @@ impl ReadRule {
     /// an update that holds at every state, so the state after the step holds that call's and
     /// not this rule's; a field a later call updates only where a `when` holds is not.
     fn written_over(&self, updates: &BTreeMap<String, FieldNext>) -> bool {
-        (self.sets.iter()).all(|(field, _)| {
-            updates
-                .get(field)
-                .is_some_and(|next| !matches!(next, FieldNext::When { .. }))
-        })
+        (self.sets.iter())
+            .all(|(field, _)| updates.get(field).is_some_and(FieldNext::at_every_state))
     }
 }
 
 /// Lookup table for resolving machine state/field reads in terms.
+#[derive(Clone)]
 pub struct FiniteContext<'m> {
     machine: MachineRef<'m>,
     doer: Place,
@@ -592,11 +699,14 @@ pub struct FiniteContext<'m> {
     fields: BTreeMap<Place, StateFieldSpec>,
     /// Each design var of a type the model could hold that it leaves out.
     vars_out: Vec<ModelLoss>,
-    /// Each input a guard may read, by its fn: see [`world_inputs`].
-    inputs: BTreeMap<FnId, StateFieldSpec>,
-    /// Each input a guard may read of its step's event, by the name its case binds: see
+    /// Each input a step may read, by its fn: see [`world_inputs`].
+    inputs: Arc<BTreeMap<FnId, StateFieldSpec>>,
+    /// Each input a step may read of its event, by the name its case binds: see
     /// [`event_values`].
-    brought: Vec<(LocalRef<'m>, StateFieldSpec)>,
+    brought: Arc<Vec<(LocalRef<'m>, StateFieldSpec)>>,
+    /// What the call whose rule is read passes, by the parameter the rule reads it as: see
+    /// [`FiniteContext::passing`].
+    passed: Vec<(LocalRef<'m>, TermRef<'m>)>,
 }
 
 /// Each name a case of `machine` binds to a field of its event or an input of its op, where that
@@ -903,8 +1013,9 @@ impl<'m> FiniteContext<'m> {
             state_place,
             fields,
             vars_out,
-            inputs: world_inputs(model),
-            brought: event_values(machine),
+            inputs: Arc::new(world_inputs(model)),
+            brought: Arc::new(event_values(machine)),
+            passed: Vec::new(),
         };
         let lasts = context.count_lasts();
         for (place, (least, default)) in counts {
@@ -950,11 +1061,7 @@ impl<'m> FiniteContext<'m> {
                 }
             }
         }
-        let target = self.machine.declared();
-        for rule in model.declared_by_design::<kind::Rule>() {
-            if rule.machine() != Some(target) {
-                continue;
-            }
+        for rule in self.machine.declared().rules() {
             if let Ok(Some(contract)) = model.bodies().open(rule.id()) {
                 let claim = contract.premised();
                 read.push(claim.consequent);
@@ -983,12 +1090,45 @@ impl<'m> FiniteContext<'m> {
         lasts
     }
 
+    /// This context as the rules of an effect are read under one call of it, which passes `args`
+    /// for `params`. An argument that reads the state is left out, since an earlier call of the
+    /// step may have changed what it reads.
+    fn passing(&self, params: &[LocalRef<'m>], args: &[TermRef<'m>]) -> FiniteContext<'m> {
+        let passed = (params.iter().copied().zip(args.iter().copied()))
+            .filter(|(_, arg)| {
+                !(arg.descendants().iter())
+                    .any(|under| self.field_of_machine_place(*under).is_some())
+            })
+            .collect();
+        FiniteContext {
+            passed,
+            ..self.clone()
+        }
+    }
+
+    /// `term` past what only says its type, and for a parameter of the call read, what the call
+    /// passes for it.
+    fn read_as_passed(&self, term: TermRef<'m>) -> TermRef<'m> {
+        let term = read_past(term);
+        let Form::Local(local) = term.form() else {
+            return term;
+        };
+        (self.passed.iter())
+            .find(|(param, _)| *param == local)
+            .map_or(term, |(_, arg)| read_past(*arg))
+    }
+
+    /// The one value of a finite type `term` is where the design writes it.
+    fn value_of(&self, term: TermRef<'m>) -> Option<String> {
+        const_value_of(self.read_as_passed(term), self.machine.model())
+    }
+
     /// The input a call of `function` with no argument reads, where it is one.
     fn input(&self, function: FnId) -> Option<&StateFieldSpec> {
         self.inputs.get(&function)
     }
 
-    /// Each input a guard may read, as many times as a case binds it.
+    /// Each input a step may read, as many times as a case binds it.
     fn any_inputs(&self) -> impl Iterator<Item = &StateFieldSpec> {
         (self.inputs.values()).chain(self.brought.iter().map(|(_, spec)| spec))
     }
@@ -1014,15 +1154,10 @@ impl<'m> FiniteContext<'m> {
     /// Lowers all `rule ... for M` state invariants and filters `fields` to those actively used.
     #[must_use]
     pub fn finish(&self, steps: &[FiniteStep]) -> FiniteMachine {
-        let model = self.machine.model();
-        let target = self.machine.declared();
         let mut invariants = Vec::new();
         let mut losses = Vec::new();
 
-        for rule in model.declared_by_design::<kind::Rule>() {
-            if rule.machine() != Some(target) || !rule.is_must() {
-                continue;
-            }
+        for rule in self.machine.declared().rules().filter(Declared::is_must) {
             match self.invariant(rule) {
                 Some((premise, consequent)) => invariants.push(MachineInvariant {
                     name: rule.path(),
@@ -1046,6 +1181,7 @@ impl<'m> FiniteContext<'m> {
             for (field, next) in &step.updates {
                 used.insert(field.clone());
                 next.referenced_fields(&mut used);
+                next.referenced_inputs(&mut read);
             }
         }
 
@@ -1147,14 +1283,21 @@ impl<'m> FiniteContext<'m> {
         // first later call after which it no longer held.
         let mut held: Vec<(ReadRule, NodePath, Option<NodePath>)> = Vec::new();
         let mut before: Option<NodePath> = None;
-        for (callee, _, _) in step.calls() {
+        let written: Vec<CallRef<'m>> = (step.planned_calls().into_iter().flatten())
+            .filter_map(Result::ok)
+            .map(|(_, call)| call)
+            .collect();
+        for (at, (callee, _, _)) in step.calls().enumerate() {
             let call = callee.path();
             let Some(effect) = callee.declared().as_kind::<kind::Effect>() else {
                 before = Some(call);
                 continue;
             };
             let (mut read, mut asserts) = (Vec::new(), Vec::new());
-            self.apply_effect_updates(effect, &mut updates, &mut read, &mut asserts, lost);
+            let args: Vec<TermRef<'m>> = (written.get(at))
+                .filter(|written| written.callee.symbol() == effect.sym())
+                .map_or_else(Vec::new, |written| written.args().collect());
+            self.apply_effect_updates((effect, &args), &mut updates, &mut read, &mut asserts, lost);
             for (rule, _, broken) in &mut held {
                 if broken.is_none() && !rule.held_by(&updates) {
                     *broken = Some(call.clone());
@@ -1196,12 +1339,12 @@ impl<'m> FiniteContext<'m> {
         (updates, reads)
     }
 
-    /// Reads `effect`'s `writes` and `must` rules into `updates`: each rule read whole into
-    /// `read`, each that primes nothing and is not read into `asserts`, and each other into
-    /// `lost`.
+    /// Reads the `writes` and `must` rules of `effect`, called with `args`, into `updates`, which
+    /// hold those of the calls before it: each rule read whole into `read`, each that primes
+    /// nothing and is not read into `asserts`, and each other into `lost`.
     fn apply_effect_updates(
         &self,
-        effect: Declared<'m, kind::Effect>,
+        (effect, args): (Declared<'m, kind::Effect>, &[TermRef<'m>]),
         updates: &mut BTreeMap<String, FieldNext>,
         read: &mut Vec<ReadRule>,
         asserts: &mut Vec<NodePath>,
@@ -1230,61 +1373,44 @@ impl<'m> FiniteContext<'m> {
                 };
                 let then_term = contract.then();
                 let mut stepped = BTreeSet::new();
-                let (read_whole, when, sets) = if let Some(when_term) = contract.when() {
-                    let Some(when_expr) = self.lower_state(when_term) else {
+                let called = self.passing(&contract.params(), args);
+                let (mut read_whole, when, sets) = if let Some(when_term) = contract.when() {
+                    let when_expr = called.lower_expr(when_term);
+                    let Some(when_expr) = when_expr.and_then(|when| when.after(updates)) else {
                         lost.push(rule.path());
                         continue;
                     };
-                    // Each finite field starts as `Any`, so a field the rule keeps is one it
-                    // removes.
-                    let mut branch_updates: BTreeMap<String, FieldNext> = (self.fields)
-                        .values()
-                        .map(|field| (field.name.clone(), FieldNext::Any))
-                        .collect();
-                    let whole =
-                        self.collect_primed_updates(then_term, &mut branch_updates, &mut stepped);
-                    let mut sets: Vec<(String, Option<FieldNext>)> = (self.fields.values())
-                        .filter(|field| !branch_updates.contains_key(&field.name))
-                        .map(|field| (field.name.clone(), None))
-                        .collect();
-                    for (field, next) in branch_updates {
-                        if next == FieldNext::Any {
-                            continue;
+                    let (whole, sets) = called.sets_where(then_term, updates, &mut stepped);
+                    for (field, next) in &sets {
+                        if let Some(next) = next {
+                            let branches = cond_branches.entry(field.clone()).or_default();
+                            branches.push((when_expr.clone(), next.clone()));
                         }
-                        sets.push((field.clone(), Some(next.clone())));
-                        cond_branches
-                            .entry(field)
-                            .or_default()
-                            .push((when_expr.clone(), next));
                     }
                     (whole, Some(when_expr), sets)
                 } else {
-                    let before = effect_updates.clone();
-                    let whole =
-                        self.collect_primed_updates(then_term, &mut effect_updates, &mut stepped);
-                    let kept = (before.keys())
-                        .filter(|field| !effect_updates.contains_key(*field))
-                        .map(|field| (field.clone(), None));
-                    let set = (effect_updates.iter())
-                        .filter(|(field, next)| before.get(*field) != Some(*next))
-                        .map(|(field, next)| (field.clone(), Some(next.clone())));
-                    (whole, None, kept.chain(set).collect())
+                    let (whole, sets) =
+                        called.sets_always(then_term, updates, &mut effect_updates, &mut stepped);
+                    (whole, None, sets)
                 };
+                let below_last: Vec<StateExpr> = (stepped.into_iter())
+                    .filter_map(|name| {
+                        let past = self.count(&name)?.last_count()?.clone();
+                        Some(negate_expr(StateExpr::FieldIs {
+                            field: name,
+                            value: past,
+                        }))
+                    })
+                    .collect();
+                let exact = (!below_last.is_empty()).then(|| simplify_and(below_last));
+                let exact = exact.map(|exact| exact.after(updates));
+                read_whole &= exact != Some(None);
                 if read_whole {
-                    let below_last: Vec<StateExpr> = (stepped.into_iter())
-                        .filter_map(|name| {
-                            let past = self.count(&name)?.last_count()?.clone();
-                            Some(negate_expr(StateExpr::FieldIs {
-                                field: name,
-                                value: past,
-                            }))
-                        })
-                        .collect();
                     read.push(ReadRule {
                         update: ReadUpdate {
                             rule: rule.path(),
                             when,
-                            exact: (!below_last.is_empty()).then(|| simplify_and(below_last)),
+                            exact: exact.flatten(),
                         },
                         sets,
                     });
@@ -1310,6 +1436,62 @@ impl<'m> FiniteContext<'m> {
         for (field, next) in effect_updates {
             updates.insert(field, next);
         }
+    }
+
+    /// What `term`, stated under a `when` after the `earlier` calls of the step, sets of each field,
+    /// with each count it steps or keeps into `stepped`, and whether that is all it states.
+    fn sets_where(
+        &self,
+        term: TermRef<'m>,
+        earlier: &BTreeMap<String, FieldNext>,
+        stepped: &mut BTreeSet<String>,
+    ) -> (bool, Sets) {
+        // Each finite field starts as `Any`, so a field the rule keeps is one it removes.
+        let mut updates: BTreeMap<String, FieldNext> = (self.fields.values())
+            .map(|field| (field.name.clone(), FieldNext::Any))
+            .collect();
+        let mut whole = self.collect_primed_updates(term, &mut updates, stepped);
+        let mut sets: Sets = (self.fields.values())
+            .filter(|field| !updates.contains_key(&field.name))
+            .map(|field| (field.name.clone(), None))
+            .collect();
+        for (field, next) in updates {
+            if next == FieldNext::Any {
+                continue;
+            }
+            match next.after(earlier) {
+                Some(next) => sets.push((field, Some(next))),
+                None => whole = false,
+            }
+        }
+        (whole, sets)
+    }
+
+    /// As [`FiniteContext::sets_where`] of a `term` that holds at every state, which it reads into
+    /// `updates`, those of its call.
+    fn sets_always(
+        &self,
+        term: TermRef<'m>,
+        earlier: &BTreeMap<String, FieldNext>,
+        updates: &mut BTreeMap<String, FieldNext>,
+        stepped: &mut BTreeSet<String>,
+    ) -> (bool, Sets) {
+        let before = updates.clone();
+        let mut whole = self.collect_primed_updates(term, updates, stepped);
+        let mut sets: Sets = (before.keys())
+            .filter(|field| !updates.contains_key(*field))
+            .map(|field| (field.clone(), None))
+            .collect();
+        for (field, next) in updates {
+            if before.get(field) == Some(next) {
+                continue;
+            }
+            let after = next.clone().after(earlier);
+            whole &= after.is_some();
+            *next = after.unwrap_or(FieldNext::Any);
+            sets.push((field.clone(), Some(next.clone())));
+        }
+        (whole, sets)
     }
 
     /// Reads the primed finite-field updates `term` states into `updates`, with each count it
@@ -1368,9 +1550,10 @@ impl<'m> FiniteContext<'m> {
                     updates.remove(&name);
                     true
                 } else {
-                    false
+                    self.primed_field_read(l, r, updates)
                 }
             }
+            Form::Op(Operation::Logic(Logic::Iff, [l, r])) => self.primed_field_read(l, r, updates),
             _ => {
                 if let Some(FieldRef::Field(name)) = self.field_of_effect_place(term, true)
                     && self.is_bool_field(&name)
@@ -1385,18 +1568,60 @@ impl<'m> FiniteContext<'m> {
     }
 
     fn primed_field_eq(&self, l: TermRef<'m>, r: TermRef<'m>) -> Option<(String, String)> {
-        let model = self.machine.model();
         if let Some(FieldRef::Field(name)) = self.field_of_effect_place(l, true)
-            && let Some(val) = const_value_of(r, model)
+            && let Some(val) = self.value_of(r)
         {
             return Some((name, val));
         }
         if let Some(FieldRef::Field(name)) = self.field_of_effect_place(r, true)
-            && let Some(val) = const_value_of(l, model)
+            && let Some(val) = self.value_of(l)
         {
             return Some((name, val));
         }
         None
+    }
+
+    /// Reads that one of `l` and `r`, a field after the step, holds what the other reads of the
+    /// state before it and of its inputs, into `updates`, and says whether it does.
+    fn primed_field_read(
+        &self,
+        l: TermRef<'m>,
+        r: TermRef<'m>,
+        updates: &mut BTreeMap<String, FieldNext>,
+    ) -> bool {
+        let found = [(l, r), (r, l)].into_iter().find_map(|(after, read)| {
+            let FieldRef::Field(name) = self.field_of_effect_place(after, true)? else {
+                return None;
+            };
+            let field = self.fields.values().find(|field| field.name == name)?;
+            let mut branches = Vec::new();
+            match field.values {
+                FieldValues::Bool => branches.push((self.lower_expr(read)?, "true")),
+                FieldValues::Named => {
+                    let read = self.finite_read(read)?;
+                    for value in field.domain.iter().skip(1) {
+                        branches.push((read.clone().equals(value.clone()), value));
+                    }
+                }
+                FieldValues::Count => return None,
+            }
+            let branches = (branches.into_iter())
+                .map(|(cond, value)| (cond, FieldNext::Set(value.to_owned())))
+                .collect();
+            let otherwise = Box::new(FieldNext::Set(field.domain.first()?.clone()));
+            Some((
+                name,
+                FieldNext::When {
+                    branches,
+                    otherwise,
+                },
+            ))
+        });
+        let Some((name, next)) = found else {
+            return false;
+        };
+        updates.insert(name, next);
+        true
     }
 
     fn primed_field_same(&self, l: TermRef<'m>, r: TermRef<'m>) -> Option<String> {
@@ -1581,7 +1806,7 @@ impl<'m> FiniteContext<'m> {
         mut partial: Option<&mut bool>,
         depth: usize,
     ) -> Option<StateExpr> {
-        let term = read_past(term);
+        let term = self.read_as_passed(term);
         let model = self.machine.model();
         match term.form() {
             Form::Known(Written::Truth(true)) => Some(StateExpr::True),
@@ -1648,7 +1873,7 @@ impl<'m> FiniteContext<'m> {
                 };
                 let mut alts = Vec::with_capacity(items.len());
                 for item in items {
-                    let val = const_value_of(item, model)?;
+                    let val = self.value_of(item)?;
                     alts.push(fref.clone().equals(val));
                 }
                 if alts.is_empty() {
@@ -1679,16 +1904,15 @@ impl<'m> FiniteContext<'m> {
         let Form::Op(Operation::Equal(_, _, [l, r])) = term.form() else {
             return None;
         };
-        let model = self.machine.model();
         [(l, r), (r, l)].into_iter().find_map(|(read, value)| {
             let fref = self.finite_read(read)?;
-            Some(fref.equals(const_value_of(value, model)?))
+            Some(fref.equals(self.value_of(value)?))
         })
     }
 
     /// The phase, finite field or input `term` reads.
     fn finite_read(&self, term: TermRef<'m>) -> Option<FieldRef> {
-        let input = match read_past(term).form() {
+        let input = match self.read_as_passed(term).form() {
             Form::Call(Callee::Fn(fn_id), _, args) if args.is_empty() => Some(self.input(fn_id)?),
             Form::Local(local) => (self.brought.iter())
                 .find(|(bound, _)| *bound == local)
@@ -1883,6 +2107,29 @@ fn const_value_of(term: TermRef<'_>, model: &super::Modelled) -> Option<String> 
                 .to_string(),
         ),
         _ => None,
+    }
+}
+
+/// `then` where `cond` holds, and `otherwise` where it does not.
+fn either(cond: &StateExpr, then: StateExpr, otherwise: StateExpr) -> StateExpr {
+    if then == otherwise {
+        return then;
+    }
+    let both = |cond: StateExpr, held: StateExpr| match held {
+        StateExpr::True => cond,
+        StateExpr::False => StateExpr::False,
+        held => StateExpr::And(vec![cond, held]),
+    };
+    let ways = [
+        both(cond.clone(), then),
+        both(negate_expr(cond.clone()), otherwise),
+    ];
+    let mut ways: Vec<StateExpr> = (ways.into_iter())
+        .filter(|way| *way != StateExpr::False)
+        .collect();
+    match ways.len() {
+        1 => ways.remove(0),
+        _ => StateExpr::Or(ways),
     }
 }
 

@@ -91,6 +91,12 @@ impl Footprint {
         todo!()
     }
 
+    /// The places it reads, through each call it makes.
+    #[must_use]
+    pub(crate) const fn reads(&self) -> &Reach {
+        todo!()
+    }
+
     /// The places it writes: those its line names, and those each call
     /// of its `do` list writes. A function writes nothing.
     #[must_use]
@@ -245,6 +251,16 @@ impl Site {
     /// `doer`, makes.
     #[must_use]
     pub fn of(model: &Modelled, (owner, doer): (Sym, &Place), call: CallRef<'_>) -> Option<Site> {
+        todo!()
+    }
+
+    /// The call of `callee` at `at` in a body whose instance is `doer`, each
+    /// thing it is given with its place of `args`, where it is one.
+    pub(crate) const fn given(
+        (callee, at): (Callee, NodeRef),
+        doer: Place,
+        args: Vec<(Passed, Option<Place>)>,
+    ) -> Site {
         todo!()
     }
 

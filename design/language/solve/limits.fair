@@ -24,6 +24,16 @@ enum Limit = branches | range | instances | members | search | shared_views | la
   op stops(self, reached: int) → Unanswered? = (
     match self.most() | none → none | @most when reached > most → out_of(self) | _ → none
   )
+const most_written: int = 131_072
+fn length_written(length: int) → Result[int?, Unanswered] = (
+  match (length > most_written, length < 0)
+  | (true, _) → Result.err { error = out_of(Limit.members) }
+  | (_, true) → Result.ok { value = none }
+  | (_, _) → Result.ok { value = length }
+)
+rule r_no_list_longer_than_the_most_is_written_out must then (
+  ∀ length ∈ int · length_written(length) = Result.ok { value = length } ⇒ length ≤ most_written
+)
 enum Flaw = unconfirmed | unbuilt { why: Error } | unjustified | unread | misshapen
 
 fn out_of(limit: Limit) → Unanswered = Unanswered.withheld {

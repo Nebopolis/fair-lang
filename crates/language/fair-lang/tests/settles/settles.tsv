@@ -7,6 +7,7 @@ b3_product_of_two_unknowns.t_least	size
 b5_rounding.t_pages	size
 b6_powers_and_remainders.t_odd	size
 b7_shares_of_a_total.t_share	size
+b8_a_ratio_among_the_ints_of_a_range.f_between	open	Each member of a long range is searched in turn.
 c2_text_joined_reads_one_way.t_one_way	size
 c3_text_within.t_passes_on	size
 c4_text_split_undoes_join.t_undoes	size
@@ -64,3 +65,5 @@ x6_a_step_that_calls_another_machine.t_tied	open	The step that calls an op and t
 x15_a_text_no_rule_reads.t_never	size
 x16_a_contract_along_a_run.t_least	size
 x7_two_machines_over_one_total.t_shut	given	a rule that no state it breaks from meets		rule r_low for server.gm must then total ≤ 3
+z4_a_call_that_needs_what_no_rule_states.t_go	given	no rule gives the value it leaves	k' = 0	k' = 0 ∧ n' = 5
+z5_a_call_that_a_choice_meets_or_what_no_rule_states.t_go	given	no rule gives the value it leaves	k' = 0	k' = 0 ∧ n'

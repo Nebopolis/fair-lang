@@ -773,3 +773,42 @@ fn a_pattern_after_an_error_leftover_fails_with_that_error_and_binds_no_name() {
         );
     });
 }
+
+#[test]
+fn a_field_of_a_shared_base_is_tested_on_each_record_that_has_it() {
+    let bases = "record base { a: int }\n\
+                 record one { ...base, c: bool }\n\
+                 record two { ...base, c: bool }\n";
+    let short = format!(
+        "{bases}fn f(x: one ∪ two) → int = (\n  match x\n  \
+           | base {{ c = true }} → 1\n  | one {{ c = false }} → 3\n)\n"
+    );
+    design(&short, |design| {
+        assert_eq!(
+            said(design),
+            ["matches.uncovered no case takes _ { `a.two.c` = false, etc }"]
+        );
+    });
+    let whole = format!(
+        "{bases}fn f(x: one ∪ two) → int = (\n  match x\n  \
+           | base {{ c = true }} → 1\n  | base {{ c = false }} → 3\n)\n"
+    );
+    design(&whole, |design| {
+        assert_eq!(said(design), Vec::<String>::new());
+    });
+}
+
+#[test]
+fn a_case_binds_what_every_case_above_it_leaves() {
+    let text = "enum hue = red { n: int } | green { t: text } | blue { b: bool }\n\
+                fn arms(x: int ∪ text ∪ bool) → bool = (\n  match x\n  \
+                  | ∈ int → true\n  | ∈ text → false\n  | @y → y\n)\n\
+                fn variants(h: hue) → bool = (\n  match h\n  \
+                  | red → true\n  | green → false\n  | @rest → rest.b\n)\n\
+                fn within(x: hue ∪ text ∪ bool) → bool = (\n  match x\n  \
+                  | red → true\n  | ∈ text → false\n  | green → true\n  | ∈ bool → false\n  \
+                  | @rest → rest.b\n)\n";
+    design(text, |design| {
+        assert_eq!(said(design), Vec::<String>::new());
+    });
+}

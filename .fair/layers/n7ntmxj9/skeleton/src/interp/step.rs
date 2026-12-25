@@ -12,7 +12,7 @@ use fair_syntax::NodeRef;
 
 use crate::limit::Limit;
 use crate::moment::Moment;
-use fair_names::symbols::{Callable, Doer, Group as _, OpId, Routine, RuleId};
+use fair_names::symbols::{AnswerId, Callable, Doer, Group as _, OpId, RuleId};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, Promised, kind};
 use fair_sema::model::handles::{
@@ -23,7 +23,7 @@ use fair_sema::model::machine::{Asked, Event, HeldWhen};
 use fair_sema::model::place::Place;
 use fair_sema::model::start::Start;
 use fair_sema::term::Contract;
-use fair_terms::{Callee, LocalRef, Logic, Passed, PlaceRef, ReadBy, StepMade, TermRef};
+use fair_terms::{CallRef, Callee, LocalRef, Logic, Passed, PlaceRef, ReadBy, TermRef};
 use fair_types::asks::Ask;
 use fair_types::kind::TyId;
 use fair_value::{Common, Interim, NoValue};
@@ -35,14 +35,14 @@ use super::laws::Defined;
 use super::machine::{guard_why, opened_rule};
 use super::parts::is_of_members;
 use super::plan::{Made, Planned, StepPlan};
-use super::precondition::{CallCheck, CallIndex, CallRule, contract_post_locals};
+use super::precondition::{CallCheck, CallIndex, CallRule, post_of};
 use super::readback::ReadBack;
 use super::session::{
     Across, BoundLocals, CallReading, Instance, Interpreting, Layer, LocalBound, MadeAt, Meaning,
-    Meant, Opening, Opens, Standing, StepGiven, Truthful, TypeIs,
+    Meant, Opening, Opens, Standing, StepGiven, Truthful, TypesAre,
 };
 use super::theory::{Readout, Theory, World};
-use super::truths::{self, Reach, both, either, then};
+use super::truths::{self, both, either, then};
 
 /// One event a step takes: that it is taken on it, and the rules of the
 /// calls it makes.
@@ -57,6 +57,8 @@ pub(super) struct Taking<'m, W: Theory<'m>> {
 pub(super) struct Called<'m, W: Theory<'m>> {
     pub(super) rule: RuleId,
     pub(super) run: Run,
+    /// What each type parameter the rule reads stands for.
+    types: TypesAre<'m, W>,
     pub(super) bound: BoundLocals<'m, W>,
     pub(super) moments: (Moment, Moment),
 }
@@ -88,7 +90,7 @@ struct LaterCall<'m, W: World<'m>> {
     arg_types: Vec<TyId>,
     site: Site,
     moments: (Moment, Moment),
-    types: Vec<(fair_names::symbols::TypeParamId, TypeIs<'m, W>)>,
+    types: TypesAre<'m, W>,
 }
 
 fn count_nested_calls(nested: &[Made<'_>]) -> usize {
@@ -129,16 +131,16 @@ enum CallStop<'m, W: World<'m>> {
 }
 
 /// What each part a step says is given as, with its truth.
-type Parts<'m, W> = Vec<(GivenOf, Truthful<'m, W>)>;
+pub(super) type Parts<'m, W> = Vec<(GivenOf, Truthful<'m, W>)>;
 
-/// What a call a rule names holds, as a copy of the call's record.
-struct Named<'m, W: Theory<'m>> {
-    callee: Callee,
-    args: Vec<Meaning<'m, W>>,
-    site: Site,
-    holds: W::Truth,
-    moments: (Moment, Moment),
-    types: Vec<(fair_names::symbols::TypeParamId, TypeIs<'m, W>)>,
+/// Binds the `result` of the rule `contract` of the call `site` to what the
+/// call gives.
+pub(super) fn bind_result<'m, W: Theory<'m>>(
+    contract: Contract<'m>,
+    site: &Site,
+    bound: &mut BoundLocals<'m, W>,
+) {
+    todo!()
 }
 
 /// What the inputs and `answer` of the rule `contract` stand for across a
@@ -216,11 +218,6 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
 
     /// How many calls the step has made.
     fn made_len(&self) -> usize {
-        todo!()
-    }
-
-    /// The `nth` call a rule named, where there is one.
-    fn named_at(&self, nth: usize) -> Option<Named<'m, W>> {
         todo!()
     }
 
@@ -357,11 +354,11 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         todo!()
     }
 
-    /// The meaning of each argument of the call `made`, read at the moment
-    /// it is made.
-    fn made_args(
+    /// The meaning of each argument of `call`, a call of a `do` list, read at
+    /// the moment it is made.
+    pub(super) fn made_args(
         &mut self,
-        made: &Made<'m>,
+        call: CallRef<'m>,
         (from, to): (Moment, Moment),
         w: &mut W,
     ) -> Result<Vec<Argued<'m, W>>, Why> {
@@ -385,7 +382,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     /// Tells a run's case, where it finds what the step leaves, what the rule
     /// `contract` of a call the step makes says of it in the frame headed
     /// `head` that binds `bound`.
-    fn find_left(
+    pub(super) fn find_left(
         &mut self,
         contract: Contract<'m>,
         (head, bound): (&Opening<'m, W>, &BoundLocals<'m, W>),
@@ -421,7 +418,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         made: &Made<'m>,
         doer: Doer,
         argued_ok: &[Argued<'m, W>],
-        types: &[(fair_names::symbols::TypeParamId, TypeIs<'m, W>)],
+        types: &TypesAre<'m, W>,
         (from, to): (Moment, Moment),
         (parts, calls): (&mut Parts<'m, W>, &mut Vec<Called<'m, W>>),
         cursor: &mut CallStop<'m, W>,
@@ -442,7 +439,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         arg_types: &[TyId],
         site: &Site,
         (from, to): (Moment, Moment),
-        types: &[(fair_names::symbols::TypeParamId, TypeIs<'m, W>)],
+        types: &TypesAre<'m, W>,
         cursor: &mut CallStop<'m, W>,
         w: &mut W,
     ) -> bool {
@@ -463,13 +460,6 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         todo!()
     }
 
-    /// Gives the rules of each call a rule of a call the step makes names,
-    /// from the `from`th, where that call is made. A rule given here may
-    /// name more, each call once at its moments.
-    fn named_calls(&mut self, from: usize, parts: &mut Parts<'m, W>, w: &mut W) {
-        todo!()
-    }
-
     /// Gives what the op a call on a value reads holds of the call, where a
     /// step makes it: each rule of the op's contract, with `this` and
     /// `input` what the call is given, read before and after it, and
@@ -477,14 +467,39 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     /// provider's definition where one gives a value and the call `term` is
     /// read; and, through the interface, each refinement the call leaves
     /// true of a place it writes.
-    fn answered(
+    pub(super) fn answered(
         &mut self,
         (callee, term, site): (Callee, Option<TermRef<'_>>, &Site),
-        argued: &[Argued<'m, W>],
+        (argued, types): (&[Argued<'m, W>], &TypesAre<'m, W>),
         (from, to): (Moment, Moment),
         (parts, calls): (&mut Parts<'m, W>, &mut Vec<Called<'m, W>>),
         w: &mut W,
     ) {
+        todo!()
+    }
+
+    /// A frame of the rule `contract` of the op the call `site` makes on a
+    /// value, from `now` to `to`: `this` and its inputs are what the call is
+    /// given, and `answer` is what it gives. A call that names `definition`
+    /// is given a value of the provider.
+    pub(super) fn op_rule_frame(
+        &mut self,
+        (contract, definition): (Contract<'m>, Option<AnswerId>),
+        (site, argued, types): (&Site, &[Argued<'m, W>], &TypesAre<'m, W>),
+        (now, to): (Moment, Moment),
+        w: &mut W,
+    ) -> Result<(Opening<'m, W>, BoundLocals<'m, W>), Why> {
+        todo!()
+    }
+
+    /// What `stands` for a value of the provider that states the definition
+    /// `answer`, read as a value of its interface, of the type `to`.
+    fn as_interface(
+        &mut self,
+        stands: LocalBound<'m, W>,
+        (answer, to): (AnswerId, TyId),
+        w: &mut W,
+    ) -> Result<LocalBound<'m, W>, Why> {
         todo!()
     }
 
@@ -494,24 +509,12 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     fn left_typed(
         &mut self,
         (callee, op): (Callee, OpId),
-        argued: &[Argued<'m, W>],
+        (argued, types): (&[Argued<'m, W>], &TypesAre<'m, W>),
         (from, to): (Moment, Moment),
         at: NodeRef,
         parts: &mut Parts<'m, W>,
         w: &mut W,
     ) {
-        todo!()
-    }
-
-    /// Binds the `result` of the rule `contract` of the call `site` to what
-    /// the call gives.
-    pub(super) fn bind_result(
-        &mut self,
-        contract: Contract<'m>,
-        site: &Site,
-        bound: &mut BoundLocals<'m, W>,
-        w: &mut W,
-    ) -> Result<(), Why> {
         todo!()
     }
 

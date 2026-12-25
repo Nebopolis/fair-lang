@@ -345,6 +345,9 @@ pub(crate) enum LevelsCode {
     /// A `world` folder referencing a non-outside component from a lower level.
     #[codes(code = "reach", severity = Error)]
     Reach,
+    /// A folder's level that did not compute, so the folder was read as detail.
+    #[codes(code = "undecided", severity = Warning)]
+    Undecided,
 }
 
 /// The codes of the `refinement` kind (`std.world.part_of`): component boundary flow conservation.
@@ -363,6 +366,9 @@ pub(crate) enum RefinementCode {
     /// A refining part has an external flow with an outside component unlisted on the refined component.
     #[codes(code = "unlisted_boundary", severity = Error)]
     UnlistedBoundary,
+    /// A component whose `world.part_of` did not compute, so what it refines was not checked.
+    #[codes(code = "undecided", severity = Warning)]
+    Undecided,
 }
 
 /// The codes of the `journeys` kind (`std.world.journey`): end-to-end reachability.
@@ -372,6 +378,9 @@ pub(crate) enum JourneysCode {
     /// A declared journey has no directed flow or step path from `from` to `to`.
     #[codes(code = "broken", severity = Error)]
     Broken,
+    /// A journey that did not compute, so its path was not looked for.
+    #[codes(code = "undecided", severity = Warning)]
+    Undecided,
 }
 
 /// The codes of the `process` kind, std.process's: an op made by exec ends

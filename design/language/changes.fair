@@ -147,19 +147,27 @@ fn unread_of(design: Design, written: WrittenText) → set[path] = (
   Design { std = design.std, files = written.fair.onto(design.files) }.unread()
   ∩ sets.keys(written.fair.written)
 )
+fn tables_read(design: Design, ids: WrittenIds) → bool = (
+  ∀ table ∈ { ids.over, ids.now, lookup(design.files, ids_table) } · ids_read(with_table(table))
+)
+fn with_table(table: text?) → DesignFiles = match table | none → {} | @raw → { ids_table: raw }
 fn taken_text(design: Design, written: WrittenText) → Result[Taken, Error] = (
   match (
+    written.ids,
     unread_of(design, written),
     unminted_keys(design, written),
-    written.ids ≠ none ∨ ids_read(design.files)
+    ids_read(design.files)
   )
-  | (@paths, _, _) when paths ≠ {} → Result.ok {
+  | (@ids, _, _, _) when ids ≠ none ∧ ¬ tables_read(design, ids) → Result.ok {
+    value = Taken.refused { why = Untaken.unread { paths = { ids_table } } }
+  }
+  | (_, @paths, _, _) when paths ≠ {} → Result.ok {
     value = Taken.refused { why = Untaken.unread { paths } }
   }
-  | (_, @keys, _) when keys ≠ {} → Result.ok {
+  | (_, _, @keys, _) when keys ≠ {} → Result.ok {
     value = Taken.refused { why = Untaken.unminted { keys } }
   }
-  | (_, _, false) → Result.err { error = Error.unread { paths = { ids_table } } }
+  | (_, _, _, false) → Result.err { error = Error.unread { paths = { ids_table } } }
   | _ → Result.ok {
     value = Taken.edit {
       edit = Edit {
@@ -183,6 +191,19 @@ fn files_taken(design: Design, written: WrittenText) → DesignFiles ∈ DesignF
     )
   )
 )
+rule r_no_edit_is_taken_over_a_table_that_does_not_read must then (
+  ∀ d ∈ Design
+  · (
+    ∀ w ∈ WrittenText
+    · (
+      w.ids ≠ none ∧ ¬ tables_read(d, w.ids)
+      ⇒ (
+        taken_text(d, w)
+        = Result.ok { value = Taken.refused { why = Untaken.unread { paths = { ids_table } } } }
+      )
+    )
+  )
+)
 rule r_a_taken_text_leaves_every_other_file_alone must then (
   ∀ d ∈ Design
   · (
@@ -199,8 +220,11 @@ rule r_a_taken_text_leaves_every_other_file_alone must then (
 
 section what_a_change_leaves_said
 
+fn read_anew(design: Design, base: Design) → set[NodeKey] ∈ set[NodeKey] where (
+  self ⊆ nodes_of(design) ∩ nodes_of(base) ∧ (design = base ⇒ self = {})
+)
 fn changed_nodes(design: Design, base: Design) → set[NodeKey] ∈ set[NodeKey] where (
-  design.files = base.files ⇒ self = {}
+  match design.files = base.files | true → self = {} | false → read_anew(design, base) ⊆ self
 )
 fn readers_of(design: Design, key: NodeKey) → set[NodeKey] ∈ set[NodeKey] where key ∉ self
 
@@ -222,15 +246,26 @@ fn keyed_whole(design: Design, since: Design) → Design ∈ Design where (
 fn owner_of(design: Design, base: Design, key: NodeKey) → NodeKey ∈ NodeKey where (
   self ∈ nodes_of(design) ∪ nodes_of(base) ∪ { key }
 )
+pub enum Compares = earlier | later
+
+fn has_row_in_doubt(design: Design) → bool ∈ bool where design.files = {} ⇒ ¬ self
 fn same_nodes(design: Design, base: Design) → Result[list[SameNode], Error] ∈ Result[
   list[SameNode],
   Error
 ] where (
   match self
-  | Result.err { @error } → error = Error.base_not_keyed ⇒ ¬ is_keyed(base)
+  | Result.err { error = Error.base_not_keyed } → ¬ is_keyed(base)
+  | Result.err { error = Error.row_in_doubt { of = Compares.earlier } } → has_row_in_doubt(base)
+  | Result.err { error = Error.row_in_doubt { of = Compares.later } } → has_row_in_doubt(
+    keyed_whole(design, base)
+  )
+  | Result.err → true
   | Result.ok { value = @nodes } → (
     is_keyed(base)
     ∧ design.unread() = {}
+    ∧ ¬ has_row_in_doubt(base)
+    ∧ ¬ has_row_in_doubt(keyed_whole(design, base))
+    ∧ (∀ key ∈ read_anew(keyed_whole(design, base), base) · ∃ n ∈ nodes · n.key = key)
     ∧ (∀ n ∈ nodes · stands_as_said(keyed_whole(design, base), base, n))
     ∧ (
       ∀ key ∈ nodes_of(keyed_whole(design, base)) ∪ nodes_of(base)

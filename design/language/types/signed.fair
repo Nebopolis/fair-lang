@@ -1,4 +1,5 @@
 # fair
+use std.graph
 use std.sets
 use language.names { DeclaredFiles, Name, NodeKind, Reported, Sym }
 
@@ -219,12 +220,36 @@ fn walked_as(ty: Ty) → Ty
   | Ty.variants { @of_sym, @args } → Ty.variants { of_sym, args, held = {}, whole = true }
   | _ → ty
 
+fn holder_of(ty: Ty) → Sym?
+  | Ty.holder { @of_sym } → of_sym
+  | Ty.variants { @of_sym } → of_sym
+  | _ → none
+
+record GivenFor { from: Sym, to: Sym, is_wrapped: bool }
+fn given_in(files: SignedFiles, holder: Sym) → set[GivenFor] ∈ set[GivenFor]
+fn grows(files: SignedFiles, holder: Sym) → bool = (
+  match (each one ∈ given_in(files, holder) · graph.edge { from = one.from, to = one.to })
+  | @edges → (
+    ∃ one ∈ given_in(files, holder) · one.is_wrapped ∧ one.from ∈ graph.reach(edges, { one.to })
+  )
+)
+
+fn is_read_above(files: SignedFiles, reading: set[Ty], ty: Ty) → bool = (
+  walked_as(ty) ∈ reading
+  ∨ (
+    match holder_of(ty)
+    | none → false
+    | @holder → grows(files, holder) ∧ (∃ had ∈ reading · holder_of(had) = holder)
+  )
+)
+  rule a_type_is_read_once_at_its_own_arguments must then walked_as(ty) ∈ reading ⇒ result
+
 fn asks_within(files: SignedFiles, reading: set[Ty], ty: Ty) → set[Ask] ∈ set[Ask] where (
-  match (ty, walked_as(ty) ∈ reading)
+  match (ty, is_read_above(files, reading, ty))
   | (Ty.refined { @inner, @refine }, _) → (
     self = { Ask { what = Asked.holds { refine }, path = [] } } ∪ asks_within(files, reading, inner)
   )
-  | (_, true) → self = own_asks(files, ty)
+  | (_, true) → own_asks(files, ty) ⊆ self
   | _ → (
     self
     = (

@@ -19,9 +19,9 @@ use fair_sema::form::KeptRule;
 use fair_sema::model::declared::{Any, Declared, kind};
 pub use fair_sema::model::finite::{
     Between, FieldNext, FieldValues, MachineInvariant, ModelLoss, ReadUpdate, StateExpr,
-    StateFieldSpec, VarOut,
+    StateFieldSpec, VarOut, each_value,
 };
-use fair_sema::model::finite::{FiniteContext, FiniteStep, MOST_VALUES, each_value};
+use fair_sema::model::finite::{FiniteContext, FiniteStep, MOST_VALUES};
 pub use fair_sema::model::handles::UntakenPair;
 use fair_sema::model::handles::{StepRef, StepTaking};
 use fair_sema::term::Opened;
@@ -237,8 +237,8 @@ pub struct MachineSpec {
     /// Modeled finite-domain fields on the state record, then the design vars beside it that the
     /// machine's steps alone write.
     pub finite_fields: Vec<StateFieldSpec>,
-    /// The inputs its guards read, each named by its fn's path: a value of a finite type the
-    /// design leaves to the world, which may differ at each step.
+    /// The inputs its guards and updates read, each named by its fn's path: a value of a finite
+    /// type the design leaves to the world, which may differ at each step.
     pub inputs: Vec<StateFieldSpec>,
     /// All state variant names in declaration order.
     pub states: Vec<String>,
@@ -284,7 +284,8 @@ pub(crate) fn rule_statement_id(rule: &str) -> String {
 
 impl MachineTransition {
     /// This transition with each conjunct of its guard that reads an input left out, binding only
-    /// where its guard reads none: the reading its id is numbered by.
+    /// where its guard reads none, and each update that reads one free: the reading its id is
+    /// numbered by.
     fn read_without_inputs(&self) -> MachineTransition {
         let guard_expr = self.guard_expr.as_ref().and_then(|guard| match guard {
             StateExpr::And(items) => {
@@ -300,9 +301,22 @@ impl MachineTransition {
             }
             one => (!one.reads_input()).then(|| one.clone()),
         });
+        let field_updates = (self.field_updates.iter())
+            .map(|(field, next)| {
+                let mut read = BTreeSet::new();
+                next.referenced_inputs(&mut read);
+                let next = if read.is_empty() {
+                    next.clone()
+                } else {
+                    FieldNext::Any
+                };
+                (field.clone(), next)
+            })
+            .collect();
         MachineTransition {
             binds: self.binds && !self.guard_expr.as_ref().is_some_and(StateExpr::reads_input),
             guard_expr,
+            field_updates,
             ..self.clone()
         }
     }
@@ -767,9 +781,7 @@ impl Design {
             steps.losses.extend(finite_machine.losses);
             (steps.losses).extend(unstated.iter().cloned().chain(errors));
 
-            let rules: Vec<MachineRule> = model
-                .declared_by_design::<kind::Rule>()
-                .filter(|r| r.machine() == Some(machine))
+            let rules: Vec<MachineRule> = (machine.rules())
                 .map(|r| {
                     let wf = fact_mark.is_some_and(|mark| r.carries(mark));
                     MachineRule {

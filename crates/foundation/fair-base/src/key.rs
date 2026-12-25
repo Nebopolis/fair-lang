@@ -111,7 +111,9 @@ impl ShortHash {
     }
 
     /// The top 32 bits of the 128-bit FNV-1a hash of `text`, which spreads a
-    /// long text's tokens further than [`ShortHash::of`].
+    /// long text's tokens further than [`ShortHash::of`]. The tables of every
+    /// design store it, so its values never change. A change of the last
+    /// letter does not reach it, so `text` ends in a mark that closes it.
     #[must_use]
     pub fn wide(text: &str) -> ShortHash {
         const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;

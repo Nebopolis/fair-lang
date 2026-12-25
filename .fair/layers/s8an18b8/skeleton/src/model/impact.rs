@@ -12,13 +12,14 @@ use fair_names::language::{OwnEnum as _, ProcessEvent};
 use fair_names::layer::DeclaredFiles;
 use fair_names::layout::LaidOut as _;
 use fair_names::symbols::{
-    AliasId, AnswerId, ComponentId, ConstId, EffectId, FieldId, FieldOwner, FnId, Group as _,
-    Holder, InterfaceId, LineAt, MachineId, MethodId, ModuleId, OpId, ParamId, RecordId, Routine,
-    RuleId, SectionId, SubsetId, Sym, Symbols, VarId, VariantId,
+    AliasId, AnswerId, ComponentId, ConstId, EffectId, EnumId, FieldId, FieldOwner, FnId,
+    Group as _, Holder, InterfaceId, LineAt, MachineId, MethodId, ModuleId, OpId, ParamId,
+    RecordId, Routine, RuleId, SectionId, SubsetId, Sym, Symbols, ValueId, VarId, VariantId,
 };
 use fair_syntax::{FlowDecl, NodeId, NodeRef};
-use fair_terms::{Callee, TermRef, Terms};
+use fair_terms::{CallRef, Callee, Form, LocalRef, Operation, TermRef, Terms};
 use fair_types::StateSet;
+use fair_types::fit::Coercion;
 use fair_types::kind::TyId;
 
 use super::HasMachines as _;
@@ -28,9 +29,11 @@ use super::handles::MachineRef;
 use super::machine::{Across, Event, Home};
 use super::place::Place;
 use super::{Modelled, declared::kind};
-use crate::elaborated::HasTerms as _;
+use crate::elaborated::{HasTerms as _, calls_reading_design, reads_nodes};
 use crate::flow::FlowItem;
 use crate::form::{AttrSite, BodyKey, StepLine, StepOn};
+use crate::std_items::GivenFn;
+use crate::std_items::role::ModelFn;
 
 /// Per-file span entries sorted by `(start, Reverse(end))` with a binary
 /// max-end segment tree for `O(depth * log N)` innermost lookup (skipping all
@@ -127,6 +130,13 @@ impl SpanSet {
 pub struct ImpactGraph {
     /// Directed impact edges: if `key` changes, every symbol in `edges[key]` may change.
     edges: BTreeMap<Sym, BTreeSet<Sym>>,
+    /// If `key` changes, the goals of each symbol in `asked_with[key]` are asked again, though it says
+    /// what it said, so nothing that only reads it is.
+    asked_with: BTreeMap<Sym, BTreeSet<Sym>>,
+    /// The definitions of each op with a rule: a finding of one is keyed by that rule, as the others' are.
+    answers_ruled: BTreeMap<Sym, BTreeSet<Sym>>,
+    /// The rules each machine takes as holding because no step changes what they read.
+    at_rest: BTreeMap<Sym, Box<[Sym]>>,
     /// Direct children under each `Holder::parent` (`Module -> Section/Decl`, `Section -> Decl`, `Decl -> Decl`).
     holder_children: BTreeMap<Sym, Vec<Sym>>,
     /// Flow targets owned by each `Module` or `Section` holder so reaching attributes propagate to flows.
@@ -157,6 +167,8 @@ pub struct ImpactGraph {
     can_take_answers: BTreeSet<Sym>,
     /// Design machines that ask `CanTake` with per-step `Subject::step`.
     can_take_machines: BTreeSet<Sym>,
+    /// The owner of each body that reads more of the design than edges can name.
+    reads_design: BTreeSet<Sym>,
 }
 
 impl ImpactGraph {
@@ -264,6 +276,28 @@ impl ImpactGraph {
         todo!()
     }
 
+    fn add_asked(&mut self, from: Sym, to: Sym) {
+        todo!()
+    }
+
+    /// Each declaration whose own goals are asked again when those of `affected`
+    /// are, though it says what it said.
+    pub fn asked_beside(&self, affected: impl Iterator<Item = Sym>) -> BTreeSet<Sym> {
+        todo!()
+    }
+
+    /// Each machine with the rules it takes as holding because no step changes
+    /// what they read, which a change of any other machine can change.
+    pub fn at_rest(&self) -> impl Iterator<Item = (Sym, &[Sym])> {
+        todo!()
+    }
+
+    /// The rules `machine` takes as holding because no step changes what they read.
+    #[must_use]
+    pub fn at_rest_of(&self, machine: Sym) -> &[Sym] {
+        todo!()
+    }
+
     fn add_call_edge(&mut self, from: Sym, to: Sym) {
         todo!()
     }
@@ -285,6 +319,19 @@ impl ImpactGraph {
     }
 
     fn index_names_and_bodies(&mut self, model: &Modelled) {
+        todo!()
+    }
+
+    /// Links each body to what it reads with no name of it written, and marks
+    /// each that reads the design whole.
+    fn index_unnamed_reads(&mut self, model: &Modelled) {
+        todo!()
+    }
+
+    /// What the attribute at `site` changes: its holder, the machine of its
+    /// transition, or the ends of its flow line, its folder where they do not
+    /// read.
+    fn attribute_targets(&self, site: AttrSite, model: &Modelled) -> Vec<Sym> {
         todo!()
     }
 
@@ -350,11 +397,34 @@ impl ImpactGraph {
     }
 }
 
-/// Every declaration that directly or transitively reflects on the design
-/// (via `reads_design` functions/ops, `node_role` fields, quantifiers over
-/// std records via `declared_of`, or inherited reflecting `via` attributes).
+/// Each value the design or std declares of each std record, by that record:
+/// what listing its values reads.
+fn declared_values(model: &Modelled) -> BTreeMap<RecordId, Vec<Sym>> {
+    todo!()
+}
+
+/// Each declaration the body `key` reads with no name of it written: the enum
+/// of a value whose case it names by `name_of`, and each of the values
+/// `declared` of a std record it lists. None where it reads the design whole.
+fn unnamed_reads(
+    key: BodyKey,
+    terms: &Terms,
+    model: &Modelled,
+    declared: &BTreeMap<RecordId, Vec<Sym>>,
+) -> Option<BTreeSet<Sym>> {
+    todo!()
+}
+
+/// The enum whose variants alone `call` can name: a `name_of` of a value of
+/// one enum. None for every other call, and for a `name_of` of a node.
+fn enum_named(call: CallRef<'_>, model: &Modelled) -> Option<Sym> {
+    todo!()
+}
+
+/// Every declaration that reads the design whole, by itself or through what it
+/// reads, or under an attribute that does.
 #[must_use]
-pub(super) fn reflecting_syms(model: &Modelled, graph: &ImpactGraph) -> BTreeSet<Sym> {
+pub(super) fn reflecting_syms(graph: &ImpactGraph) -> BTreeSet<Sym> {
     todo!()
 }
 

@@ -17,14 +17,14 @@ use crate::term::{Opened, Viewed};
 use fair_names::layout::LaidOut;
 use fair_names::scope::occurs::NameWritten;
 use fair_names::symbols::{
-    Callable, ConstId, Doer, EnumId, FieldId, FieldOwner, Group, Holder, InterfaceId, ModuleId,
-    OpId, Routine, RuleId, Sym, SymbolKind, VariantId,
+    Callable, ConstId, Doer, EnumId, FieldId, FieldOwner, Group, Holder, InterfaceId, MachineId,
+    ModuleId, OpId, Routine, RuleId, Sym, SymbolKind, VariantId,
 };
 use fair_names::with_kinds;
 use fair_terms::{Callee, Owed, ReadBy, Terms};
 use fair_types::asks::Ask;
 use fair_types::taken::Headed as _;
-use fair_types::{OpSig, fewer};
+use fair_types::{OpSig, within};
 use fair_value::EvalValue;
 
 use super::applied::HasAttrs as _;
@@ -35,7 +35,7 @@ use super::lines::AttrRef;
 use super::place::{Place, PlaceAt, Reach, ReachAt, Root};
 use super::reach::Reaching;
 use super::value::ModelValue;
-use super::{HasMachines as _, Modelled};
+use super::{GivesAnew, HasMachines as _, Modelled};
 use fair_names::symbols::forms::StatePlace;
 
 /// The kind of a declaration that is any kind.
@@ -500,6 +500,7 @@ impl Modelled {
             let mut routines = BTreeSet::new();
             let mut nontrivial_routines = BTreeSet::new();
             let mut by_doer: BTreeMap<Doer, Vec<RuleId>> = BTreeMap::new();
+            let mut by_machine: BTreeMap<MachineId, Vec<RuleId>> = BTreeMap::new();
             for rule in self
                 .declared::<kind::Rule>()
                 .filter(|rule| rule.view().is_some())
@@ -522,11 +523,15 @@ impl Modelled {
                     }
                     by_doer.entry(doer.id()).or_default().push(rule.id());
                 }
+                if let Some(machine) = rule.machine() {
+                    by_machine.entry(machine.id()).or_default().push(rule.id());
+                }
             }
             RulesUnder {
                 routines,
                 nontrivial_routines,
                 by_doer,
+                by_machine,
             }
         })
     }
@@ -1209,6 +1214,16 @@ impl<'m> Declared<'m, kind::DoerDecl> {
     }
 }
 
+impl<'m> Declared<'m, kind::Machine> {
+    /// The rules that stand on it where the checks of steps and runs ask
+    /// them, in the order declared.
+    pub fn rules(&self) -> impl Iterator<Item = Declared<'m, kind::Rule>> + use<'m> {
+        let model = self.model;
+        let rules = model.rules_under().by_machine.get(&self.id());
+        (rules.into_iter().flatten()).map(move |id| Declared::of(model, Sym::from(*id)))
+    }
+}
+
 impl Declared<'_, kind::RoutineDecl> {
     /// Whether some rule of the design's own stands under it, as a
     /// function or definition or as an effect or definition with a frame.
@@ -1232,7 +1247,8 @@ impl Declared<'_, kind::RoutineDecl> {
 }
 
 /// The design's own rules by the routine each stands under, as its callable
-/// and as its doer: the rules with a view, built on the first ask.
+/// and as its doer, and by the machine each stands on: the rules with a view,
+/// built on the first ask.
 #[derive(Debug)]
 pub(crate) struct RulesUnder {
     /// Each routine some rule stands under, as callable or as doer.
@@ -1241,6 +1257,8 @@ pub(crate) struct RulesUnder {
     pub(crate) nontrivial_routines: BTreeSet<Routine>,
     /// The rules under each doer, in the order declared.
     pub(crate) by_doer: BTreeMap<Doer, Vec<RuleId>>,
+    /// The rules [`Declared::machine`] gives each machine, in the order declared.
+    by_machine: BTreeMap<MachineId, Vec<RuleId>>,
 }
 
 impl Declared<'_, kind::Effect> {
@@ -1659,8 +1677,8 @@ impl<'m> CallOutsideFrame<'m> {
 impl<'m> Declared<'m, Any> {
     /// How it, an export of this design, changed against `was` of the
     /// design it is compared with, each declaration of that design read as
-    /// the one of this design `paired` says: it takes fewer values, by a
-    /// parameter gained or lost or one narrower, or it gives more. None
+    /// the one of this design `paired` says, and one of std as itself: whether
+    /// it takes each value it took, and what it gives that it did not. None
     /// where it is no function, effect or op, or a signature does not
     /// compute.
     #[must_use]
@@ -1671,15 +1689,23 @@ impl<'m> Declared<'m, Any> {
     ) -> Option<super::ExportChange> {
         let base = was.model;
         let kept: &dyn Fn(Sym) -> Option<Sym> = &Some;
-        let paired = |sym| paired(Declared::of(base, sym)).map(|now| now.sym());
-        let (new_takes, new_gives) = self.model.compared(self.sym(), kept)?;
-        let (old_takes, old_gives) = base.compared(was.sym(), &paired)?;
+        let paired = |sym| {
+            if !base.signed().names().symbols().is_design(sym) {
+                return Some(sym);
+            }
+            paired(Declared::of(base, sym)).map(|now| now.sym())
+        };
+        let (new_takes, new_gives) = self.model.compared((self.sym(), true), kept)?;
+        let (old_takes, old_gives) = base.compared((was.sym(), false), &paired)?;
         let narrowed = new_takes.len() != old_takes.len()
-            || (new_takes.iter().zip(&old_takes)).any(|(new, old)| fewer(*new, *old));
-        let widened = new_gives
-            .zip(old_gives)
-            .is_some_and(|(new, old)| fewer(old, new));
-        Some(super::ExportChange { narrowed, widened })
+            || !(old_takes.iter().zip(&new_takes)).all(|(old, new)| within(*old, *new));
+        let gives = match (new_gives, old_gives) {
+            (None, None) => None,
+            (Some(new), Some(old)) => (!within(new, old)).then_some(GivesAnew::Values),
+            (Some(_), None) => Some(GivesAnew::Result),
+            (None, Some(_)) => Some(GivesAnew::Nothing),
+        };
+        Some(super::ExportChange { narrowed, gives })
     }
 }
 

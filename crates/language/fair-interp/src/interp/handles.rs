@@ -1310,6 +1310,9 @@ pub(super) enum Why {
     /// A function or a definition no body gives that promises something of
     /// another the goal reads, which the goal is not given.
     LeftOut(fair_names::symbols::Callable),
+    /// A record or an enum the goal reads that holds itself at types that
+    /// grow without end, so its values have no sort.
+    Grows(fair_names::symbols::Generic),
 }
 
 impl Why {
@@ -1324,6 +1327,7 @@ impl Why {
             Why::Nested(at) | Why::QuantifiedSend(at, _) => NoValue::Undecided(at),
             Why::Unused(rule) => NoValue::Model(rule.symbol()),
             Why::LeftOut(by) => NoValue::Model(by.symbol()),
+            Why::Grows(of) => NoValue::Model(of.symbol()),
         }
     }
 }
@@ -1389,7 +1393,8 @@ impl<'m> Unmeant<'m> {
             | Why::Unprovided(_)
             | Why::Nested(_)
             | Why::QuantifiedSend(..)
-            | Why::Unused(_) => UnmeantKind::Unlowered(words),
+            | Why::Unused(_)
+            | Why::Grows(_) => UnmeantKind::Unlowered(words),
             Why::LeftOut(_) => UnmeantKind::LeftOut(words),
         }
     }
@@ -1418,6 +1423,10 @@ impl<'m> Unmeant<'m> {
             Why::LeftOut(by) => CitedText::new().cite(symbols.path(by.symbol())).text(
                 " promises something of a function it reads, in a form the check does not use \
                  here: state it of that function, in its contract or a rule",
+            ),
+            Why::Grows(of) => CitedText::new().cite(symbols.path(of.symbol())).text(
+                " holds itself at a type that grows each time, so its values have no end the \
+                 check can read",
             ),
         }
     }

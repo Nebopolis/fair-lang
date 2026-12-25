@@ -239,18 +239,31 @@ fn scc_terminates(n: usize, arities: &[usize], edges: &[SccEdge]) -> bool {
     todo!()
 }
 
+/// The most choices of a parameter one group of functions is tried at.
+const MOST_CHOICES: usize = 1 << 14;
+
+/// The functions of a group, each after one that calls it or that it calls,
+/// so a choice is held to the ones before it whatever order the design
+/// declares them in.
+fn joined_order(n: usize, edges: &[SccEdge]) -> Vec<usize> {
+    todo!()
+}
+
+/// Whether the functions of `order` can each be given one of their
+/// `candidates` beside those `chosen`.
 fn assign_params(
-    u: usize,
+    order: &[usize],
     candidates: &[Vec<usize>],
     edges: &[SccEdge],
-    chosen: &mut [usize],
+    chosen: &mut [Option<usize>],
     budget: &mut usize,
 ) -> bool {
     todo!()
 }
 
-/// Whether the subgraph of `Equal`-only call edges under `chosen` is a DAG.
-fn equal_edges_acyclic(n: usize, edges: &[SccEdge], chosen: &[usize]) -> bool {
+/// Whether the subgraph of `Equal`-only call edges between the functions
+/// `chosen` gives a parameter is a DAG.
+fn equal_edges_acyclic(edges: &[SccEdge], chosen: &[Option<usize>]) -> bool {
     todo!()
 }
 

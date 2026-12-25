@@ -175,13 +175,15 @@ A node is one declaration of a design, such as a type, a function or a rule. `fa
 | `resolve(&name)` | The key of the node with this name |
 | `check(base, stated)` | Runs every check |
 | `check_with_limits(base, stated, limits)` | Runs every check with your own prover limits |
-| `checking(limits)` | Gives the check in pieces, to [decide its goals on several threads](#goals-on-several-threads) |
+| `check_on(&path, base, stated)` | Runs every check for the findings on one node or folder, and decides no other goal |
 | `ledger()` | The answer to each [goal](#prover-limits-and-goals) |
 | `ask(&query, &notes)` | Answers one question about the design |
 | `edit(&request)` | Makes one edit in memory, such as a rename |
 | `taken(&written)` | Takes in text that a person or a program wrote |
 | `fmt(since)` | Formats the design and gives each new node a key. `since` is an older version, or `None` |
-| `changes(&before)` | The nodes that differ from an older version |
+| `changes(&before)` | The parts whose text differs from an older version |
+| `changed_nodes(&before)` | The keys of the changed nodes, also of those that are gone. A node also counts as changed when a name in it now stands for something else, for example because a `use` line takes the name from another folder |
+| `sameness(&before)` | Each changed node, with whether it still says the same, as [`fair same`](usage.md#fair-same-dir---base-dir) prints it |
 | `compared(&after)` | The findings a newer version adds and takes away |
 | `costs(region)` | The cost of each command that has a cost budget. `region` is `None` for the whole design, or what `Design::region(words)` gives for a folder or a node |
 | `machines()` | Each state machine as a `MachineSpec` |
@@ -200,7 +202,17 @@ let design = Design::read_in(&std, &tree, &top)?;
 
 `reload` always reads the folder `design`. Read a design from another folder again with `read_in`.
 
-The first argument of `check` is an older version of the design. If you give it, the findings also say what changed in the public declarations of each folder. Give `None` to check the design alone. The second argument holds [findings of your own](#findings-of-your-own).
+The first argument of `check` is an older version of the design. If you give it, the findings also say what changed in the exports, which are the declarations marked `pub`. Give `None` to check the design alone. The second argument holds [findings of your own](#findings-of-your-own).
+
+These findings are errors:
+
+| Code | The export |
+|---|---|
+| `interfaces.removed` | is gone, or is no longer `pub` |
+| `interfaces.narrowed` | does not take each value it took |
+| `interfaces.widened` | gives values it did not give, or has gained or lost its result |
+
+The check finds an export in both versions by its key, so run `fair fmt` on both first. It does not compare two conditions on the same type. If `self ≥ 0` becomes `self ≥ 10`, it reports nothing.
 
 ## Check results
 
@@ -256,17 +268,15 @@ The `kind` of `Holds` is an `EvidenceKind`. Its `shows()` is false where the goa
 
 ### Goals on several threads
 
-`check` decides one goal after another on the thread that calls it. To use more cores, take the check in pieces and decide them with `side_by_side` of `fair-os`:
+fair-lang starts no thread, so it decides one goal after another on the thread that calls it. To use more cores, give the `Std` what runs the goals:
 
 ```rust
-let checking = design.checking(ProverLimits::defaults());
-let goals: Vec<usize> = (0..checking.count()).collect();
-let at_once = NonZeroUsize::new(4).unwrap();
-let answers = side_by_side(&goals, at_once, |nth| checking.answer(*nth));
-let checked = checking.checked(answers.into_iter().flatten().collect());
+let std = Std::load(&declarations)?.deciding_by(fair_os::on_each_core);
 ```
 
-`checked` is what `check(None, Vec::new())` gives, in the same order, however many threads decide the goals. Each goal decided at once adds to the memory the check needs. `fair check` decides up to 8 goals at once.
+Each design you load over this `Std` then decides its goals that way, in a check, in what an edit adds and clears, and in `same`. `on_each_core` of `fair-os` decides one goal on each core, up to 16 at once. You can also write your own: it is a function that takes a count and a piece of work, and runs the work for each number below the count.
+
+A check gives the same findings in the same order however its goals are run. Each goal decided at once adds to the memory the check needs. `fair` uses `on_each_core`.
 
 ## Findings of your own
 
@@ -409,7 +419,7 @@ refund.fair:7 refund refundable
 
 For `Query::Render`, `unfound()` gives an error for each node you asked for that the design does not have. The [language reference](../crates/language/fair-lang/LANGUAGE.md) explains components, attributes and exports.
 
-`Design::edit` takes an `EditRequest`: `Rename`, `Move`, `Add`, `Export`, `Unexport`, `Resolve`, `Set`, `SplitFile`, `SplitAt`, `MergeFiles`, `MergeSections`, `Remove` or `Settle`. `Resolve` fills a hole with a value, and `Settle` chooses the key of a node that could have several. `edit` gives an `Edit` and writes nothing.
+`Design::edit` takes an `EditRequest`: `Rename`, `Move`, `Add`, `Export`, `Unexport`, `Resolve`, `Set`, `SplitFile`, `SplitAt`, `MergeFiles`, `MergeSections`, `Remove` or `Settle`. `Resolve` fills a hole with a value. `Settle` gives a key to a node that `fmt` left without one, because several nodes could own the key. The check reports such a node as `names.row_ambiguous`. `Design::doubted` takes its file and line, such as `"a/x.fair:3".parse()?`, and gives the `file` and the `line` for `Settle`. Set `row` to the key, or to `None` for a new one. `Settle` refuses if another node beside it has the same text and would take the key instead. Settle that node, or change the text of one of them first. `edit` gives an `Edit` and writes nothing.
 
 | Method of `Edit` | What it gives |
 |---|---|
@@ -421,7 +431,7 @@ For `Query::Render`, `unfound()` gives an error for each node you asked for that
 
 A `DesignChange` holds the new text of each file, or `None` for a file it removes. `files()` lists them, `is_empty()` is true where there is nothing to write, and `write_to(&tree)` writes them. `Design::fmt` gives a `DesignChange` too.
 
-Use `Design::taken` for text that a person or another program wrote. Read each file with `Disk::read::<DesignText>`, and collect the texts in a `WrittenText` with `fair(path, Some(text))`. The answer is a `Taken`. `Taken::Edit` holds an `Edit` in the language's own spelling, with a key for each new node. `Taken::Refused` holds the reason, and then no file is taken, not even a correct one.
+Use `Design::taken` for text that a person or another program wrote. Read each file with `Disk::read::<DesignText>`, and collect the texts in a `WrittenText` with `fair(path, Some(text))`. If the writer changed `ids.tsv` too, add it with `ids(over, text)`, where `over` is the table before that change. Both are `None` where there is no table. The answer is a `Taken`. `Taken::Edit` holds an `Edit` in the language's own spelling, with a key for each new node. `Taken::Refused` holds the reason, such as a file or a row of `ids.tsv` that does not read. Then no file is taken, not even a correct one.
 
 ## State machines
 
@@ -551,11 +561,11 @@ A trace has one JSON object a line, one for each step a program took. The header
 
 Build an event with `TraceEvent::step(machine, instance, state, event, next)`. The event `INIT` states the first state of a run, which must be an initial state. Without it, the first step must leave an initial state. Steps with the same `instance` must follow on from each other. Give the full path of the machine, such as `FOLDER.MACHINE`. The last name is enough while only one machine has it. If machines in two folders have it, it names neither, and the step is an `UnknownMachine`.
 
-A step on which the machine stays as it is, by `otherwise stay`, is allowed. It has the same `state` and `next`, it leaves each recorded field as it was, and it covers no transition. The report does not say whether a transition with a guard was open at that step.
+A step on which the machine stays as it is, by `otherwise stay`, is allowed. It has the same `state` and `next`, it leaves each recorded field as it was, and it covers no transition. The recorded values must not make the guard of a transition true.
 
 `with_field(name, value)` records a field of the machine's state record as it is after the step. The report compares the value with what the step may give it, for each field that `finite_fields` of the `LoweredMachine` lists. These are the fields with few values, such as a `bool` or an enum, that a step or a rule of the machine uses. It also compares the values recorded before the step with the guard of the transition.
 
-`with_input(name, value)` records a value the step took in: one its event brings, by the name the event gives it, or a function the design leaves to the world, by its path. The report compares it with the guard of the transition, for each of the `inputs` of the `LoweredMachine`. These are the values of a `bool` or an enum that a guard uses.
+`with_input(name, value)` records a value the step took in: one its event brings, by the name the event gives it, or a function the design leaves to the world, by its path. The report compares it with the guard of the transition, and with each field that an effect of the transition sets from it, for each of the `inputs` of the `LoweredMachine`. These are the values of a `bool` or an enum that a guard or such an effect uses.
 
 A step can also list its actions, the operations and effects of the design that the program ran. Add them with `with_actions`. `TraceActions::Observed` compares the actions a step lists, and accepts a step that lists none. `TraceActions::ExplicitAdapter` also requires each operation and effect that the design declares for the step.
 
@@ -732,7 +742,7 @@ Each error of `fair-lang`, `fair-base`, `fair-os` and `fair-model` prints a sent
 
 | Error | Crate | When you meet it |
 |---|---|---|
-| `Error` | `fair-lang` | The standard library does not load, two codes clash, a name matches no node, a query does not fit its node, or an edit or `fmt` cannot be made |
+| `Error` | `fair-lang` | The standard library does not load, two codes clash, a name matches no node, a query does not fit its node, an edit or `fmt` cannot be made, or `sameness` cannot compare the designs. That is so if a file does not read, if several nodes could own one key, or if a node of the older version has no key |
 | `KindError` | `fair-lang` | `Kinds::new` gets two kinds with one name, or a kind that names one field twice |
 | `NoDesign` | `fair-lang` | You asked `NoDesign::of`, and the folder holds no design |
 | `Untaken` | `fair-lang` | `Design::taken` refuses text. It is the value in `Taken::Refused` |
@@ -753,6 +763,7 @@ You cannot match on the cases of `fair_lang::Error`. Show it to the person who g
 the check's ledger holds no row of `payment`
 the node is named `refund` already
 fmt writes nothing while a file does not read: `design/a.fair`
+the design after the change holds a node whose row in the ids table is in doubt: say which row it takes with settle first
 ```
 
 Note three more things:

@@ -75,3 +75,23 @@ fn a_record_invariant_whose_calls_give_its_own_record_is_read_to_an_end() {
 fn recursive_tree_functions_prove_by_induction_inside_sum_each_and_mutual_sccs() {
     todo!()
 }
+
+/// The codes the check finds in `text`.
+fn codes(text: &str) -> Vec<String> {
+    todo!()
+}
+
+#[test]
+fn a_long_circle_that_swaps_its_arguments_ends_in_every_order_of_its_functions() {
+    todo!()
+}
+
+#[test]
+fn an_order_is_promised_only_where_the_edges_have_no_cycle() {
+    todo!()
+}
+
+#[test]
+fn an_interim_is_one_of_the_values_its_hole_may_take() {
+    todo!()
+}

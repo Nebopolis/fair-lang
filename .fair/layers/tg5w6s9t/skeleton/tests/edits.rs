@@ -105,6 +105,36 @@ fn settle_resolves_a_named_doubted_node_by_name_and_refuses_invalid_rows() {
     todo!()
 }
 
+/// The key of the node written at `at`, a file and a line.
+fn key_at(design: &Design, at: &str) -> Option<NodeKey> {
+    todo!()
+}
+
+const PORTS: &str = "# fair
+pub interface Api
+  op A(text) → int
+  op B(text) → int
+pub component client
+pub component server
+flow client → server { Api.A }
+flow client → server { Api.B }
+";
+
+#[test]
+fn a_move_keeps_the_key_of_a_node_without_a_name() {
+    todo!()
+}
+
+#[test]
+fn an_edit_onto_a_name_in_use_leaves_each_node_its_own_key() {
+    todo!()
+}
+
+#[test]
+fn settle_gives_the_row_to_the_node_asked_for_or_refuses() {
+    todo!()
+}
+
 #[test]
 fn a_removal_takes_the_node_with_its_lines_and_its_ids_row() {
     todo!()

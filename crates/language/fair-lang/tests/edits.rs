@@ -396,6 +396,134 @@ fn settle_resolves_a_named_doubted_node_by_name_and_refuses_invalid_rows() {
     );
 }
 
+/// The key of the node written at `at`, a file and a line.
+fn key_at(design: &Design, at: &str) -> Option<NodeKey> {
+    let mut parts = design.parts().iter();
+    parts.find_map(|part| {
+        let node = part.as_node()?;
+        (part.at().to_string() == at).then_some(node.key)
+    })
+}
+
+const PORTS: &str = "# fair
+pub interface Api
+  op A(text) → int
+  op B(text) → int
+pub component client
+pub component server
+flow client → server { Api.A }
+flow client → server { Api.B }
+";
+
+#[test]
+fn a_move_keeps_the_key_of_a_node_without_a_name() {
+    // The target folder holds nothing, or a flow of its own.
+    for held in [
+        "# fair\nconst n: int = 1\n",
+        "# fair\nuse a { Api, client, server }\nflow server → client { Api.B }\n",
+    ] {
+        let design = keyed_of(&[("a/x.fair", PORTS), ("b/y.fair", held)]);
+        let moved = key_at(&design, "a/x.fair:7").expect("the flow has a key");
+        let stayed = [key_at(&design, "a/x.fair:8"), key_at(&design, "b/y.fair:3")];
+        let request = EditRequest::Move {
+            node: NodeName::from(moved),
+            to: path("b/y.fair"),
+        };
+        let after = design.edit(&request).expect("the edit is made");
+        let now = (after.after().parts().iter())
+            .find(|part| part.as_node().is_some_and(|node| node.key == moved))
+            .expect("the flow keeps its key");
+        assert_eq!(now.file, path("b/y.fair"));
+        assert_eq!(key_at(after.after(), "a/x.fair:7"), stayed[0]);
+        if stayed[1].is_some() {
+            assert_eq!(key_at(after.after(), "b/y.fair:3"), stayed[1]);
+        }
+    }
+}
+
+#[test]
+fn an_edit_onto_a_name_in_use_leaves_each_node_its_own_key() {
+    let (one, two) = ("const one: int = 1\n", "const two: int = 2\n");
+    let design = keyed_of(&[
+        ("p/x.fair", &format!("# fair\n{one}{two}")),
+        ("q/x.fair", "# fair\nconst one: int = 3\n"),
+    ]);
+    let (own, beside, other) = (
+        key(&design, "p.one"),
+        key(&design, "p.two"),
+        key(&design, "q.one"),
+    );
+
+    let moved = EditRequest::Move {
+        node: NodeName::from(own),
+        to: path("q/x.fair"),
+    };
+    let after = design.edit(&moved).expect("the edit is made");
+    assert_eq!(key_at(after.after(), "q/x.fair:2"), Some(other));
+    assert_eq!(key_at(after.after(), "q/x.fair:3"), Some(own));
+
+    let renamed = EditRequest::Rename {
+        node: NodeName::from(own),
+        to: "two".parse().expect("a name"),
+    };
+    let after = design.edit(&renamed).expect("the edit is made");
+    assert_eq!(key_at(after.after(), "p/x.fair:2"), Some(own));
+    assert_eq!(key_at(after.after(), "p/x.fair:3"), Some(beside));
+}
+
+#[test]
+fn settle_gives_the_row_to_the_node_asked_for_or_refuses() {
+    let design = keyed_of(&[("a/x.fair", PORTS)]);
+    let ids = design.files().ids().expect("ids table").clone();
+    let rows = ["a/x.fair:7", "a/x.fair:8"].map(|at| key_at(&design, at).expect("a key"));
+    let doubted = |text: &str| {
+        let files = [
+            (DesignFile::fair(path("a/x.fair")), design_text(text)),
+            (DesignFile::IDS, ids.clone()),
+        ];
+        Design::load(design.std(), files.into_iter().collect())
+    };
+    let ask = |design: &Design, line: &str, row| {
+        let target: DoubtedTarget = line.parse().expect("target");
+        let (file, line) = design.doubted(&target).expect("node in doubt");
+        design.edit(&EditRequest::Settle { file, line, row })
+    };
+
+    // Both flows were edited to one text, so no row can say which of the two it is of.
+    let twins = doubted(
+        &PORTS
+            .replace("Api.B }", "Api.A }")
+            .replace("{ Api.A }", "{ Api.A, Api.B }"),
+    );
+    let mut given = 0;
+    for (at, row) in [
+        ("a/x.fair:7", rows[0]),
+        ("a/x.fair:7", rows[1]),
+        ("a/x.fair:8", rows[0]),
+        ("a/x.fair:8", rows[1]),
+    ] {
+        match ask(&twins, at, Some(row)) {
+            Ok(edit) => {
+                assert_eq!(key_at(edit.after(), at), Some(row), "{at}");
+                given += 1;
+            }
+            Err(why) => assert!(why.to_string().contains("reads as another"), "{why}"),
+        }
+    }
+    assert!(given > 0, "a node of the two can be settled");
+
+    // Two flows edited apart: each takes the row asked for.
+    let apart = doubted(
+        &PORTS
+            .replace("{ Api.A }", "{ Api.A, Api.B }")
+            .replace("{ Api.B }", "{ Api.B, Api.A }"),
+    );
+    for (at, row) in [("a/x.fair:7", rows[1]), ("a/x.fair:8", rows[0])] {
+        let edit = ask(&apart, at, Some(row)).expect("the row is given");
+        assert_eq!(key_at(edit.after(), at), Some(row), "{at}");
+    }
+}
+
 #[test]
 fn a_removal_takes_the_node_with_its_lines_and_its_ids_row() {
     let design = keyed();

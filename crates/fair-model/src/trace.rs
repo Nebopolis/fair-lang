@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use fair_lang::MachineTransition;
 
-use crate::fields::{Around, Gap, Known, Taken, known, taken, taken_in};
+use crate::fields::{Around, Gap, Known, Taken, known, may_stay, taken, taken_in};
 use crate::lower::LoweredMachine;
 
 /// Exact-match version for the `# fair-trace <version>` JSONL trace header.
@@ -648,12 +648,15 @@ impl TraceState {
             .map(|(i, _)| i)
             .collect();
 
-        // A machine that stays leaves each field as it was.
+        // A machine that stays leaves each field as it was, where no case has to take the step.
         let Around { before, after, .. } = around;
-        let stays = ev.state == ev.next
+        let stay = (ev.state == ev.next
             && (machine.stays.iter())
                 .any(|pair| pair.state == ev.state && path_matches(&pair.event, &ev.event))
-            && (before.iter()).all(|(name, had)| after.get(name).is_none_or(|now| now == had));
+            && (before.iter()).all(|(name, had)| after.get(name).is_none_or(|now| now == had)))
+        .then(|| may_stay(machine, (&ev.state, &ev.event), around))
+        .flatten();
+        let stays = stay.is_some();
 
         if matching.is_empty() && !stays {
             self.mismatches.push(step.departs(
@@ -666,6 +669,11 @@ impl TraceState {
             return;
         }
         let matching = self.allowed(step, (matching, stays, around));
+        if matching.is_empty() {
+            for gap in stay.into_iter().flatten() {
+                *self.gaps.entry((m_idx, gap)).or_default() += 1;
+            }
+        }
         if !matching.is_empty() || stays {
             self.covered_states[m_idx].insert(ev.state.clone());
             self.covered_states[m_idx].insert(ev.next.clone());
@@ -1495,7 +1503,196 @@ machine m over look.phase on event initial checking otherwise stay
                 vec![],
                 vec![(
                     TraceGapKind::NotDecided,
-                    "no guard the model reads takes `rows` of `landed`",
+                    "no guard and no update the model reads takes `rows` of `landed`",
+                    1
+                )]
+            )
+        );
+    }
+
+    const HEARD: &str = "\
+# fair
+enum phase = checking | settled
+enum reason = lapsed | moved | asked
+enum event = heard { passed: bool, why: reason } | landed { late: bool }
+record look { phase: phase, failed: bool, last: reason, owing: bool }
+effect hear(passed: bool, why: reason) writes failed, last
+  rule r_hear must then (failed' ⇔ failed ∨ ¬ passed) ∧ last' = why
+effect stand(owes: bool) writes owing
+  rule r_stand must then owing' = owes
+machine m over look.phase on event initial checking terminal settled otherwise stay
+  checking on heard { @passed, @why } → stay do hear(passed, why)
+  checking on landed { @late } when late → settled do stand(late)
+  rule r_owing must when phase = settled then owing
+";
+
+    #[test]
+    fn a_field_an_effect_sets_from_what_its_event_brings_is_held_to_it() {
+        let heard = |values: &[(&str, TraceFieldValue)], failed: bool, last: &str| {
+            let step = |event: &str, failed: bool, last: &str| {
+                TraceEvent::step("m.m", Some("g"), "checking", event, "checking")
+                    .with_field("failed", TraceFieldValue::Bool(failed))
+                    .with_field("last", word(last))
+                    .with_field("owing", NO)
+            };
+            let found = (values.iter()).fold(step("heard", failed, last), |step, (name, value)| {
+                step.with_input(*name, value.clone())
+            });
+            traced_events(HEARD, &[step("INIT", false, "lapsed"), found])
+        };
+        let brought = [("passed", NO), ("why", word("moved"))];
+        let good = heard(&brought, true, "moved");
+        assert_eq!((kinds(&good), gaps(&good)), (vec![], vec![]));
+
+        assert_eq!(
+            kinds(&heard(&brought, false, "moved")),
+            [(3, wrong("failed", "false", "true"))]
+        );
+        assert_eq!(
+            kinds(&heard(&brought, true, "asked")),
+            [(3, wrong("last", "asked", "moved"))]
+        );
+
+        // What the trace leaves out may have been any value.
+        let part = heard(&brought[1..], true, "moved");
+        let field = "m.event.heard.passed".to_owned();
+        assert_eq!(
+            (kinds(&part), gaps(&part)),
+            (
+                vec![],
+                vec![(
+                    TraceGapKind::NotRecorded { field },
+                    "`failed` is not checked: the trace leaves out `m.event.heard.passed`",
+                    1
+                )]
+            )
+        );
+    }
+
+    #[test]
+    fn the_guard_and_the_updates_of_one_step_read_one_value_of_its_event() {
+        let lowered = crate::lower::lower_design(&load_design(HEARD));
+        let found = crate::checker::BuiltinChecker.check(&lowered[0]);
+        assert!(
+            matches!(found, crate::checker::CheckOutcome::Passed { .. }),
+            "{found:?}"
+        );
+        let chosen = "\\E in_m_event_landed_late \\in BOOLEAN : \
+                      (in_m_event_landed_late = TRUE) /\\ \
+                      ((IF in_m_event_landed_late = TRUE THEN (f_owing' = TRUE) ELSE (f_owing' = FALSE)))";
+        assert!(lowered[0].tla.contains(chosen), "{}", lowered[0].tla);
+    }
+
+    #[test]
+    fn a_call_reads_the_state_the_calls_before_it_in_its_step_left() {
+        let design = "\
+# fair
+enum phase = idle | busy
+enum event = go
+type natural = int where self ≥ 0
+record lamp { phase: phase, lit: bool, seen: bool, turns: natural }
+effect turn writes turns
+  rule r_turn must then turns' = turns + 1
+effect light writes lit
+  rule r_light must then lit'
+effect look writes seen
+  rule r_look must when lit then seen'
+  rule r_dark must when ¬ lit then ¬ seen'
+machine m over lamp.phase on event initial idle otherwise stay
+  idle on go when turns < 3 → busy do turn, turn, light, look
+";
+        let went = |seen: bool, turns: i64| {
+            let held = |lit: bool, seen: bool, turns: i64| {
+                [
+                    ("lit", TraceFieldValue::Bool(lit)),
+                    ("seen", TraceFieldValue::Bool(seen)),
+                    ("turns", TraceFieldValue::Int(turns)),
+                ]
+            };
+            let (start, after) = (held(false, false, 0), held(true, seen, turns));
+            traced(
+                design,
+                &[
+                    ("idle", "INIT", "idle", &start),
+                    ("idle", "go", "busy", &after),
+                ],
+            )
+        };
+        let good = went(true, 2);
+        assert_eq!((kinds(&good), gaps(&good)), (vec![], vec![]));
+        assert_eq!(
+            kinds(&went(false, 2)),
+            [(3, wrong("seen", "false", "true"))]
+        );
+        assert_eq!(kinds(&went(true, 1)), [(3, wrong("turns", "1", "2"))]);
+    }
+
+    #[test]
+    fn an_update_that_reads_another_field_after_the_step_is_not_read() {
+        let design = "\
+# fair
+enum phase = idle | busy
+enum event = go
+record lamp { phase: phase, lit: bool, seen: bool }
+effect light writes lit, seen
+  rule r_light must then lit' ⇔ seen'
+machine m over lamp.phase on event initial idle otherwise stay
+  idle on go → busy do light
+";
+        let start = ("idle", "INIT", "idle", &[("lit", NO), ("seen", NO)][..]);
+        let went = ("idle", "go", "busy", &[("lit", YES), ("seen", YES)][..]);
+        let report = traced(design, &[start, went]);
+        assert_eq!(
+            (kinds(&report), gaps(&report)),
+            (
+                vec![],
+                vec![(
+                    TraceGapKind::NotDecided,
+                    "the model does not read all of `m.light.r_light`",
+                    1
+                )]
+            )
+        );
+    }
+
+    #[test]
+    fn a_machine_stays_only_where_the_values_recorded_leave_the_step_to_no_case() {
+        let design = "\
+# fair
+enum phase = checking | settled
+enum event = found { late: bool }
+record look { phase: phase, failed: bool }
+machine m over look.phase on event initial checking otherwise stay
+  checking on found { @late } when late ∧ failed → settled
+";
+        let stayed = |failed: bool, late: Option<bool>| {
+            let step = |event| {
+                TraceEvent::step("m.m", Some("g"), "checking", event, "checking")
+                    .with_field("failed", TraceFieldValue::Bool(failed))
+            };
+            let found = match late {
+                Some(late) => step("found").with_input("late", TraceFieldValue::Bool(late)),
+                None => step("found"),
+            };
+            traced_events(design, &[step("INIT"), found])
+        };
+        for (failed, late) in [(false, true), (true, false), (false, false)] {
+            let report = stayed(failed, Some(late));
+            assert_eq!((kinds(&report), gaps(&report)), (vec![], vec![]));
+        }
+        assert_eq!(
+            kinds(&stayed(true, Some(true))),
+            [(3, TraceMismatchKind::IllegalTransition)]
+        );
+        let unsaid = stayed(true, None);
+        let field = "m.event.found.late".to_owned();
+        assert_eq!(
+            (kinds(&unsaid), gaps(&unsaid)),
+            (
+                vec![],
+                vec![(
+                    TraceGapKind::NotRecorded { field },
+                    "a guard is not checked: the trace leaves out `m.event.found.late`",
                     1
                 )]
             )

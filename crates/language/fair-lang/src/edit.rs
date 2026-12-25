@@ -337,7 +337,10 @@ impl Design {
             .map(|(path, text)| (TextFile::Fair(path.clone()), text.clone()))
             .collect();
         if let Some(ids) = &written.ids {
-            let table = self.files().ids_onto(ids.over.as_ref(), ids.text.as_ref());
+            let (over, text) = (ids.over.as_ref(), ids.text.as_ref());
+            let Some(table) = self.files().ids_onto(over, text) else {
+                return Ok(Taken::Refused(Untaken::of_unread_ids()));
+            };
             files.insert(TextFile::Ids, table);
         }
         let read = self.load_again(DesignChange(files).onto(self.files()));
@@ -410,7 +413,7 @@ impl Design {
     #[must_use]
     pub fn reach(&self, before: &Design) -> EditReach {
         let changes = self.changes(before);
-        let moved: BTreeSet<NodeKey> = (changes.iter()).filter_map(Described::node_key).collect();
+        let moved = self.changed_nodes(before);
         let mut reached = self.resting_on(&moved);
         reached.extend(before.resting_on(&moved));
         let shown = |key: NodeKey| {

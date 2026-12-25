@@ -30,6 +30,11 @@ fn a_secret_given_to_a_set_that_does_not_compute_is_no_leak() {
 }
 
 #[test]
+fn a_level_a_part_and_a_journey_that_do_not_compute_are_said_not_to_be_checked() {
+    todo!()
+}
+
+#[test]
 fn a_fact_whose_outside_is_a_hole_is_said_not_to_be_checked() {
     todo!()
 }

@@ -14,7 +14,6 @@ use fair_base::{
     Cited, CitedText, DesignPath, Files, FolderPath, Located, Name, NodeKey, NodePath, PartKey,
     RepoDir, StatedFinding, TiedNode, Unreadable,
 };
-use fair_check::ModelCheck;
 use fair_deliver::{Deliverables, DeliveredDesign};
 use fair_edit::{Described, DoubtedTarget, Keyed};
 use fair_interp::interp::interpreted::Interpreted;
@@ -29,8 +28,8 @@ use crate::declares::Declares;
 use crate::uses::Uses;
 use crate::{
     Checked, DesignChange, DesignFiles, DesignParts, DesignText, Error, Finding, FindingCites,
-    FixedValue, Formatted, Ledger, LedgerRow, Modelled, NodeLabel, NodeName, OpenItem, Part, Sheet,
-    Std, costs, found, views,
+    FixedValue, Formatted, Ledger, Modelled, NodeLabel, NodeName, OpenItem, Part, Sheet, Std,
+    costs, found, views,
 };
 
 /// One literal value stated by a `const` node.
@@ -348,13 +347,15 @@ impl Design {
         keyed.changes(|| self.modelled(), &before.read.keyed, || before.modelled())
     }
 
-    /// The nodes added, changed or removed from `before` to this design: the keys of [`Design::changes`].
+    /// The nodes added, changed or removed from `before` to this design: the keys of [`Design::changes`], and each node with a name that stands for something else now, such as one a `use` line brings from another folder.
     #[must_use]
     pub fn changed_nodes(&self, before: &Design) -> std::collections::BTreeSet<NodeKey> {
-        self.changes(before)
-            .iter()
-            .filter_map(Described::node_key)
-            .collect()
+        if self.files() == before.files() {
+            return std::collections::BTreeSet::new();
+        }
+        let mut changed = crate::same::read_anew(before, self);
+        changed.extend(self.changes(before).iter().filter_map(Described::node_key));
+        changed
     }
 
     /// Whether the edit from `before` to this design changes the settings of its deliverables alone: both read whole, some part changed, and each part that changed is a node that declares a deliverable in one of the two.
@@ -371,6 +372,7 @@ impl Design {
         !changes.is_empty()
             && (changes.iter())
                 .all(|change| change.node_key().is_some_and(|key| declares.contains(&key)))
+            && crate::same::read_anew(before, self).is_subset(&declares)
     }
 
     /// Whether this design's model has been built.
@@ -752,11 +754,49 @@ impl Design {
         stated: Vec<StatedFinding<FindingCites>>,
         limits: crate::ProverLimits,
     ) -> Checked {
-        let mut found = if limits.is_default() {
+        let found = if limits.is_default() {
             self.unjoined().clone()
         } else {
             self.compute_found(limits).0
         };
+        self.checked(found, base, stated)
+    }
+
+    /// The design's check of the node or folder `path` names alone: of the
+    /// findings of [`Design::check`], those [`Checked::scope`] of `path` gives
+    /// and those that keep a file from being read. It decides only the goals
+    /// such a finding can come from, and says nothing of what the design leaves
+    /// open. Of a path that names nothing it finds nothing, and its
+    /// [`Checked::scope`] says so.
+    #[must_use]
+    pub fn check_on(
+        &self,
+        path: &NodePath,
+        base: Option<&Design>,
+        stated: Vec<StatedFinding<FindingCites>>,
+    ) -> Checked {
+        let Ok(region) = self.region_of(path) else {
+            let nothing = LanguageFindings::of(self, Vec::new());
+            return Unjoined::new(nothing, Vec::new()).joined(self, Vec::new());
+        };
+        let lines = self.lines_of(&region);
+        let checked = if self.has_found() || lines.is_empty() {
+            self.check(base, stated)
+        } else {
+            let selection = fair_check::GoalSelection::PlacesOnly(lines);
+            let [found] = Design::findings_selected([(self, &selection)]);
+            self.checked(Unjoined::new(found, Vec::new()), base, stated)
+        };
+        checked.on(&region)
+    }
+
+    /// The check that `found` makes with what `base` and `stated` add to it.
+    fn checked(
+        &self,
+        mut found: Unjoined,
+        base: Option<&Design>,
+        stated: Vec<StatedFinding<FindingCites>>,
+    ) -> Checked {
         if let Some(base) = base {
             let paired = Pairs { base, now: self };
             let changed = fair_check::interfaces(base, self, &paired);
@@ -826,7 +866,7 @@ impl Design {
         filter: Option<&str>,
         limits: crate::ProverLimits,
     ) -> Result<Vec<found::ProfileRow>, Error> {
-        let checked = fair_check::check_profiled(self, limits, |span| {
+        let checked = fair_check::check_profiled(self, limits, fair_check::one_by_one, |span| {
             filter.is_none_or(|needle| found::matches_filter(self, span, needle))
         })
         .map_err(|err| Error(crate::error::Failed::Std(err)))?;
@@ -882,58 +922,51 @@ impl Design {
         self.read.std.same(&other.read.std)
     }
 
-    /// Runs the language check proving only goals matched by `selection`, returning
-    /// only language findings without open items, ledger rows, or cost tables.
-    pub(crate) fn findings_selected(
-        &self,
-        selection: &fair_check::GoalSelection,
-    ) -> LanguageFindings {
-        let findings = match fair_check::findings_selected(self, selection) {
-            Ok(core) => core.iter().map(|one| found::finding(&one)).collect(),
-            Err(why) => {
-                let _ = self.read.fault.set(why);
-                Vec::new()
-            }
-        };
-        self.finalize_findings(findings)
+    /// Runs the language check of each design of `asked`, proving only goals
+    /// matched by its selection, returning only language findings without open
+    /// items, ledger rows, or cost tables. The std of the first decides the
+    /// goals of all.
+    pub(crate) fn findings_selected<const N: usize>(
+        asked: [(&Design, &fair_check::GoalSelection); N],
+    ) -> [LanguageFindings; N] {
+        let each = (asked.first()).map_or(fair_check::one_by_one as _, |(one, _)| one.std().each());
+        let mut designs = asked.into_iter().map(|(design, _)| design);
+        fair_check::findings_selected(asked, each).map(|found| {
+            let Some(design) = designs.next() else {
+                unreachable!("one is found for each design asked")
+            };
+            let findings = match found {
+                Ok(core) => core.iter().map(|one| found::finding(&one)).collect(),
+                Err(why) => {
+                    let _ = design.read.fault.set(why);
+                    Vec::new()
+                }
+            };
+            design.finalize_findings(findings)
+        })
     }
 
     /// Computes the language check and ledger under `limits`.
     fn compute_found(&self, limits: crate::ProverLimits) -> (Unjoined, Ledger) {
-        match fair_check::check_with_limits(self, limits) {
-            Ok(core) => self.found_of(&core),
-            Err(why) => {
-                let _ = self.read.fault.set(why);
-                self.found_with(Vec::new(), Vec::new(), Vec::new())
-            }
-        }
-    }
-
-    /// The check `core` of this design and its ledger as the facade's values.
-    pub(crate) fn found_of(&self, core: &ModelCheck<'_, Design>) -> (Unjoined, Ledger) {
-        let _ = self.read.costs.get_or_init(|| {
-            (core.costs().iter())
-                .filter_map(|cost| costs::placed(self, cost))
-                .collect()
-        });
-        self.found_with(
-            core.findings().map(|one| found::finding(&one)).collect(),
-            core.open().map(|item| found::open(&item)).collect(),
-            core.rows().map(|row| found::row(&row)).collect(),
-        )
-    }
-
-    /// Keeps `found`, the default-limits full check of this design, where it has none.
-    pub(crate) fn keep_found(&self, found: (Unjoined, Ledger)) {
-        let _ = self.read.found.set(found);
-    }
-
-    fn found_with(
-        &self,
-        findings: Vec<Finding>,
-        mut open: Vec<OpenItem>,
-        rows: Vec<LedgerRow>,
-    ) -> (Unjoined, Ledger) {
+        let (findings, mut open, rows) =
+            match fair_check::check_with_limits(self, limits, self.std().each()) {
+                Ok(core) => {
+                    let _ = self.read.costs.get_or_init(|| {
+                        (core.costs().iter())
+                            .filter_map(|cost| costs::placed(self, cost))
+                            .collect()
+                    });
+                    (
+                        core.findings().map(|one| found::finding(&one)).collect(),
+                        core.open().map(|item| found::open(&item)).collect(),
+                        core.rows().map(|row| found::row(&row)).collect(),
+                    )
+                }
+                Err(why) => {
+                    let _ = self.read.fault.set(why);
+                    (Vec::new(), Vec::new(), Vec::new())
+                }
+            };
         open.extend(self.holes());
         open.sort_by(|a, b| {
             (b.nodes.cmp(&a.nodes))

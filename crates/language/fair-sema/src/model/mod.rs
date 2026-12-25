@@ -115,10 +115,22 @@ impl<R: 'static> Ground<SignedFiles> for StdModel<R> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub struct ExportChange {
-    /// It takes fewer values: a parameter gained or lost, or one narrower.
+    /// It does not take each value it took: a parameter gained or lost, or one of
+    /// a type that leaves out some.
     pub narrowed: bool,
-    /// It gives more values.
-    pub widened: bool,
+    /// What it gives that it did not, none where it gives no more.
+    pub gives: Option<GivesAnew>,
+}
+
+/// What an export gives that it did not give before.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum GivesAnew {
+    /// Values that are none of those it gave.
+    Values,
+    /// A result, where it gave none.
+    Result,
+    /// No result, where it gave one.
+    Nothing,
 }
 
 /// A layer that has what each step reads and writes: the signature of
@@ -426,10 +438,11 @@ impl Modelled {
 
     /// What the function, effect or op `sym` takes and gives, each type
     /// read through `paired`, a function's result read as refined where
-    /// a contract each call assumes narrows it.
+    /// a contract each call assumes narrows it. `is_now` where this is the
+    /// design now, and not the base it is compared with.
     fn compared<'t>(
         &'t self,
-        sym: Sym,
+        (sym, is_now): (Sym, bool),
         paired: &'t dyn Fn(Sym) -> Option<Sym>,
     ) -> Option<(Vec<Compared<'t>>, Option<Compared<'t>>)> {
         // A definition is compared with its provision, not by a signature of its own.
@@ -442,9 +455,9 @@ impl Modelled {
         }
         let sigs = self.signed().sigs();
         let sig = Callee::of(sym)?.sig(sigs).ok()?;
-        let types = self.signed().types();
+        let design = (self.signed(), is_now);
         let takes = (sig.takes(sigs).into_iter())
-            .map(|ty| Compared::of(types, ty, paired, false))
+            .map(|ty| Compared::of(design, ty, paired, false))
             .collect();
         let contracted = FnId::of(sym).is_some_and(|of| {
             self.promised(ReadBy::Fn(of))
@@ -455,7 +468,7 @@ impl Modelled {
         });
         let gives = sig
             .gives()
-            .map(|ty| Compared::of(types, ty, paired, contracted));
+            .map(|ty| Compared::of(design, ty, paired, contracted));
         Some((takes, gives))
     }
 
@@ -508,7 +521,7 @@ impl Modelled {
     #[must_use]
     pub fn reflecting_syms(&self) -> &BTreeSet<Sym> {
         self.reflecting_syms
-            .get_or_init(|| impact::reflecting_syms(self, self.impact_graph()))
+            .get_or_init(|| impact::reflecting_syms(self.impact_graph()))
     }
 
     /// The effect footprint of `of`, of this layer or std's.

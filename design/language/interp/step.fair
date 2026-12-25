@@ -1,11 +1,22 @@
 # fair
-use language.sema { Place, Reach, Root, Whose }
+use language.sema { Place, Reach, Root, Whose, joined, no_place }
 
 section step_plan
 
-pub record Made { writes: Reach, nested: list[Made] }
+pub record Made { writes: Reach, nested: list[Made], named: Reach = no_place }
+  op done(self) → Reach = joined(each inner ∈ self.nested · inner.writes)
+  op written_again(self) → set[Place] = (
+    match self.done()
+    | Reach.everything { etc } → {}
+    | Reach.places { each = @places } → (
+      each place ∈ places where self.named.meets_place(place) · place
+    )
+  )
+    rule only_what_a_nested_call_wrote_is_written_again must then (
+      ∀ place ∈ result · self.done().covers(place) ∧ self.named.meets_place(place)
+    )
 
-record Stretch { all: Reach, left_to: list[Made] }
+record Stretch { all: Reach, left_to: list[Made], named: Reach = no_place }
   op is_left_whole(self, place: Place) → bool = ∃ made ∈ self.left_to · made.writes.covers(place)
   op is_left_to_them(self, place: Place) → bool = (
     self.is_left_whole(place)
@@ -18,10 +29,11 @@ record Stretch { all: Reach, left_to: list[Made] }
     )
   )
   op changes(self, place: Place) → language.sema.Frame = (
-    match self.is_left_to_them(place)
+    match self.is_left_to_them(place) ∧ ¬ self.named.meets_place(place)
     | true → language.sema.Frame.kept
     | false → self.all.changes(place)
   )
+    rule a_place_a_named_call_may_write_is_written_whoever_wrote_it_before must when self.named.meets_place(place) then result = self.all.changes(place)
     rule a_part_a_nested_call_writes_leaves_the_rest_to_the_call must then (
       ∀ one ∈ Place
       · (
@@ -35,7 +47,7 @@ record Stretch { all: Reach, left_to: list[Made] }
 
 fn stretches(made: Made) → list[Stretch] = (
   flatten(each inner ∈ made.nested · stretches(inner))
-  ++ [Stretch { all = made.writes, left_to = made.nested }]
+  ++ [Stretch { all = made.writes, left_to = made.nested, named = made.named }]
 )
   rule what_a_call_writes_is_written_by_it_or_a_nested_call must then (
     ∀ place ∈ Place
@@ -52,7 +64,7 @@ fn stretches(made: Made) → list[Stretch] = (
       )
     )
   )
-  rule the_call_itself_writes_last_and_only_what_its_nested_calls_leave must then (
+  rule the_call_itself_writes_last_what_is_left_to_it_or_written_again must then (
     match nth(result, length(result) - 1)
     | none → false
     | @own → (
@@ -61,7 +73,7 @@ fn stretches(made: Made) → list[Stretch] = (
         own.changes(place) ≠ language.sema.Frame.kept
         ⇒ (
           own.changes(place) = made.writes.changes(place)
-          ∧ (∀ inner ∈ made.nested · ¬ inner.writes.covers(place))
+          ∧ (made.named.meets_place(place) ∨ (∀ inner ∈ made.nested · ¬ inner.writes.covers(place)))
         )
       )
     )
