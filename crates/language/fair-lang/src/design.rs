@@ -487,7 +487,9 @@ impl Design {
                 crate::RowOutcome::Breaks => "breaks",
                 crate::RowOutcome::Undecided(_) => "undecided",
                 crate::RowOutcome::Faulted => "faulted",
-                crate::RowOutcome::Assumed | crate::RowOutcome::NotAsked => "not asked",
+                crate::RowOutcome::Assumed
+                | crate::RowOutcome::OfCall
+                | crate::RowOutcome::NotAsked => "not asked",
             };
             goal.verdict = vec![verdict.to_owned()];
         }

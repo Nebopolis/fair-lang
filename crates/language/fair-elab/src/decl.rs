@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fair_base::Name;
+use fair_base::{CitedText, Name};
 use fair_lang_base::{FileId, Reported, error_code};
 use fair_names::declare::ReachedScopes;
 use fair_names::language::Discharge;
@@ -155,7 +155,7 @@ fn instance_of(of: Routine, machines: &[MachineId], at: NodeRef, reader: &Reader
         };
     }
     let symbols = reader.layer().names().symbols();
-    let mut what = fair_base::CitedText::new()
+    let mut what = CitedText::new()
         .cite(symbols.path(of.symbol()))
         .text(" is reached from machines over different instances: ");
     for (at, (machine, ty, _)) in over.iter().enumerate() {
@@ -1315,6 +1315,28 @@ impl<'a> Elab<'_, 'a> {
         })
     }
 
+    /// The error of a transition of `machine` on an event, `event` where its
+    /// pattern names one, where the machine's line names no type of events.
+    fn no_event_type(&self, machine: MachineId, at: NodeRef, event: Option<VariantId>) -> Reported {
+        let names = self.types.tables().0.names();
+        let symbols = names.symbols();
+        let mut what = CitedText::new()
+            .text(
+                "a transition takes an event only where its machine's line names their type, and ",
+            )
+            .cite(symbols.path(machine.symbol()))
+            .text(" names none: write `on` with ");
+        what = match event.and_then(|event| symbols.enum_of(event)) {
+            Some(of) => what.cite(symbols.path(of.symbol())),
+            None => what.text("the enum of its events"),
+        };
+        Reported::new(
+            error_code!(TypesCode::Form),
+            names.files().span(at),
+            what.into(),
+        )
+    }
+
     fn step_answer(&mut self, expr: Node<'a, Expr>, ops: &[OpId]) -> DraftTerm {
         let at = expr.at();
         if ops.is_empty() {
@@ -1369,6 +1391,10 @@ impl<'a> Elab<'_, 'a> {
                     }
                 }
                 OnPattern::Event(matched) => {
+                    if event.is_none() && matched.failed.is_none() {
+                        let why = self.no_event_type(machine, pat.at(), matched.event);
+                        self.draft.build.note_error(why);
+                    }
                     names.extend(matched.binds);
                     on.push(StepOn::Event(matched.id));
                 }
@@ -1497,7 +1523,7 @@ impl<'a> Elab<'_, 'a> {
             return;
         }
         let symbols = self.types.tables().0.names().symbols();
-        let what = fair_base::CitedText::new()
+        let what = CitedText::new()
             .text("no field of this value says the type argument ")
             .cite(symbols.path(param.symbol()))
             .text(" of ")

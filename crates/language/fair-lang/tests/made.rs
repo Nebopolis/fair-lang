@@ -5,7 +5,7 @@
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![allow(clippy::expect_used, reason = "test helpers fail loudly")]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{
     DesignFile, DesignHome, DesignPath, FolderPath, Name, NodePath, RepoDir, TextFile,
@@ -473,6 +473,92 @@ rule r_broken must then ∀ n ∈ int · twice(n) = n
     assert!(
         stated.contains("not shown: ") && stated.contains("a.weigh"),
         "a rule nothing shows says what it states: {stated}"
+    );
+}
+
+#[test]
+fn each_rule_has_an_outcome_and_one_nothing_is_asked_of_says_so() {
+    let std = std_loaded();
+    let text = "\
+# fair
+enum st = idle | busy
+enum ev = go | stop
+enum other = halt
+record task { state: st, count: int }
+var t: task
+interface Desk
+  op Take(task) → int
+component desk
+  rule r_op must when Desk.Take then answer ≥ input.count
+effect add(n: int) writes t.count
+  rule r_effect must then t'.count = t.count + n
+machine m over t.state on ev initial idle
+  idle on go → busy do add(1)
+rule r_held for m must then t.state = st.idle ∨ t.state = st.busy
+rule r_taken_never for m must when stop then t.state' = idle
+rule r_of_another for m must when other.halt then t.state' = busy
+rule r_given must by assumption then t.count ≥ 0
+rule r_allowed may when go then t.state' = busy
+";
+    let files: BTreeMap<DesignFile, DesignText> =
+        [(DesignFile::fair(design_path("a/x.fair")), design_text(text))].into();
+    let design = Design::load(&std, files.into_iter().collect());
+    let minted = design.keyed_whole(None).expect("keyed").expect("minted");
+    let checked = minted.check(None, Vec::new());
+    let standings: Vec<String> = (minted.obligations(&checked).iter())
+        .map(|one| format!("{} {}", one.rule, one.status))
+        .collect();
+    assert_eq!(
+        standings,
+        [
+            "a.desk.r_op of a call",
+            "a.add.r_effect of a call",
+            "a.r_held discharged",
+            "a.r_taken_never open",
+            "a.r_of_another open",
+            "a.r_given assumption",
+            "a.r_allowed open",
+        ]
+    );
+    let unasked: Vec<String> = (checked.findings().iter())
+        .filter(|found| found.key().code.to_string() == "steps.unasked")
+        .map(|found| fair_base::Plainly(found.text()).to_string())
+        .collect();
+    assert_eq!(
+        unasked,
+        [
+            "nothing is asked of this rule: no step takes a.ev.stop",
+            "nothing is asked of this rule: no step takes a.other.halt",
+        ]
+    );
+}
+
+#[test]
+fn a_machine_that_takes_events_names_their_type() {
+    let std = std_loaded();
+    let of = |on: &str| {
+        let text = format!(
+            "# fair\nenum st = idle | busy\nenum ev = go | stop\nrecord task {{ state: st }}\n\
+             var t: task\nmachine m over t.state{on} initial idle\n  idle on go → busy\n  \
+             busy on stop → idle\nrule r_state for m must then t.state = idle\n"
+        );
+        let files: BTreeMap<DesignFile, DesignText> = [(
+            DesignFile::fair(design_path("a/x.fair")),
+            design_text(&text),
+        )]
+        .into();
+        let design = Design::load(&std, files.into_iter().collect());
+        let checked = design.check(None, Vec::new());
+        let codes = checked.findings().iter();
+        codes
+            .map(|one| one.key().code.to_string())
+            .collect::<BTreeSet<_>>()
+    };
+    assert!(of(" on ev").contains("steps.breaks"));
+    let unnamed = of("");
+    assert!(
+        unnamed.contains("types.form") && unnamed.contains("steps.undecided"),
+        "{unnamed:?}"
     );
 }
 

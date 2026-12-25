@@ -198,6 +198,10 @@ pub(crate) enum StepsCode {
     /// A rule the checker cannot decide after a step.
     #[codes(code = "undecided", severity = Warning)]
     Undecided,
+    /// A rule nothing is asked of: no step takes what its `when` names, or
+    /// no check reads it.
+    #[codes(code = "unasked", severity = Warning)]
+    Unasked,
     /// A law that states what a function or an op with no body gives, which
     /// no body of the design shows, and in which the search found no
     /// contradiction with what else the design states.

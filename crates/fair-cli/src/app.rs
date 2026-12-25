@@ -600,6 +600,10 @@ fn run_check(
             "summary: {errors} errors, {warnings} warnings, {notes} notes in {}",
             files_read(&design)
         )?;
+        // The rules' standings are those of a check with the usual limits.
+        if matches!(scope, None | Some(".")) && limits == ProverLimits::defaults() {
+            writeln!(out, "{}", design.audit(&checked).rules_said())?;
+        }
     }
 
     Ok(if ok { Outcome::Pass } else { Outcome::Fail })
@@ -688,15 +692,7 @@ fn run_audit(designs: &Designs, dir: &Path, out: &mut dyn Write) -> Result<Outco
     let (design, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
     let checked = checked(&design, ProverLimits::defaults());
     let summary = design.audit(&checked);
-    writeln!(
-        out,
-        "rules: {} total ({} proved, {} not shown, {} assumptions, {} failed)",
-        summary.total_rules,
-        summary.proved_rules,
-        summary.open_rules.len(),
-        summary.assumptions.len(),
-        summary.failed_rules.len()
-    )?;
+    writeln!(out, "{}", summary.rules_said())?;
     writeln!(
         out,
         "machines: {} total ({} transitions)",
@@ -706,6 +702,15 @@ fn run_audit(designs: &Designs, dir: &Path, out: &mut dyn Write) -> Result<Outco
         writeln!(out, "\nrules not shown:")?;
         for open in &summary.open_rules {
             writeln!(out, "  - {open}")?;
+        }
+    }
+    if !summary.call_rules.is_empty() {
+        writeln!(
+            out,
+            "\nrules of what calls do, which the code alone can show:"
+        )?;
+        for of_call in &summary.call_rules {
+            writeln!(out, "  - {of_call}")?;
         }
     }
     if !summary.assumptions.is_empty() {
