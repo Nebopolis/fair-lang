@@ -309,6 +309,11 @@ impl Effects {
         let mut drafts: Vec<(Callee, Drafted)> = callees
             .map(|callee| (callee, Drafted::of(layer, callee)))
             .collect();
+        for (callee, drafted) in &mut drafts {
+            if let Some(stated) = Drafted::stated(layer, applied, *callee, rules.get(callee)) {
+                *drafted = stated;
+            }
+        }
         let index: BTreeMap<Callee, usize> = (drafts.iter().enumerate())
             .map(|(at, (id, _))| (*id, at))
             .collect();
@@ -469,6 +474,48 @@ impl Drafted {
             walker.out.reads.join(given());
         }
         walker.out
+    }
+
+    /// What a function with no body that its own rules `rules` state reads:
+    /// its arguments, and what those rules read. None for any other callee,
+    /// and for one the world gives, whose value a step may change.
+    fn stated<L: HasTerms>(
+        layer: &L,
+        applied: &Applied,
+        callee: Callee,
+        rules: Option<&Vec<RuleId>>,
+    ) -> Option<Drafted> {
+        let Callee::Fn(function) = callee else {
+            return None;
+        };
+        let (symbol, bodies) = (callee.symbol(), layer.bodies());
+        let vocab = layer.vocab();
+        let observed = |of| applied.carries(Holder::Decl(symbol), of);
+        if !matches!(bodies.open(function), Ok(None))
+            || vocab.observed.is_some_and(observed)
+            || vocab.gives.function(function).is_some()
+            || vocab.ops.role(symbol).is_some()
+        {
+            return None;
+        }
+        let sig = layer.signed().sigs().of(function).ok()?;
+        let mut walker = Walker::new(layer, symbol, &Place::doer());
+        for param in &sig.params {
+            walker.out.reads.add(Place::param(*param));
+        }
+        let mut promised = false;
+        for rule in rules? {
+            let viewed = bodies.view(*rule)?;
+            if bodies.route(viewed).promises().is_empty() {
+                continue;
+            }
+            let contract = bodies.sound(*rule)?;
+            for term in contract.when().into_iter().chain([contract.then()]) {
+                walker.value(term);
+            }
+            promised = true;
+        }
+        promised.then_some(walker.out)
     }
 
     /// What `callee`'s own line and body read and write, and the calls they make.
