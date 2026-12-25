@@ -3541,7 +3541,7 @@ dq3xszcs	fn	language/types		whole_of	f9d7a8a8
 dqd6t72n	rule	language/sema		r_a_rule_of_no_event_is_asked_on_each	dacb96cf
 dqdg6q4v	record	language/syntax		OpResult	e10f8bda
 dqeyw1cz	fn	language/edits		fmt_of	0975c940
-dqk83wsf	fn	model		stays_on	0f7f8bfe
+dqk83wsf	fn	model		stays_on	b0b62f5e
 dqmr0wgj	op	language/base	1jsfr6bh	text	0581e469
 dqpjrf8d	rule	language/value	0m2thz5z	what_is_read_starts_with_its_dir	bb909cc6
 dqt9n1fs	interface	language/core_ids		MapStageId	bd320b1b
@@ -4883,6 +4883,7 @@ jvr11ken	fn	language/terms		all_missing_told	eb3ddc8d
 jvs9fzzz	op	language/deliverables	ynzhpdp8	of	f9eb2870
 jw1chpsf	record	language/sema		StepParts	49353ccb
 jw1y28k9	case	docs/usage	vy11sgre		e8aa56eb
+jw5w0911	fn	model		a_case_has_to_take	d0803995
 jw6kt7mk	section	language/sema		laws_of_routes_and_holding	a2facb69
 jwk6c89r	fn	language/base		without_line_end	5b743236
 jwngq3pt	const	foundation/form		empty_map	0697d1b5

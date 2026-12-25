@@ -529,7 +529,7 @@ A trace has one JSON object a line, one for each step a program took. Compare it
 
 Build an event with `TraceEvent::step(machine, instance, state, event, next)`. The event `INIT` states the first state of a run, which must be an initial state. Without it, the first step must leave an initial state. Steps with the same `instance` must follow on from each other. Give the full path of the machine, such as `FOLDER.MACHINE`. The last name is enough while only one machine has it. If machines in two folders have it, it names neither, and the step is an `UnknownMachine`.
 
-A step on which the machine stays as it is, by `otherwise stay`, is allowed. It has the same `state` and `next`, it leaves each recorded field as it was, and it covers no transition. The report does not say whether a transition with a guard was open at that step.
+A step on which the machine stays as it is, by `otherwise stay`, is allowed. It has the same `state` and `next`, it leaves each recorded field as it was, and it covers no transition. The recorded values must not make the guard of a transition true.
 
 `with_field(name, value)` records a field of the machine's state record as it is after the step. The report compares the value with what the step may give it, for each field that `finite_fields` of the `LoweredMachine` lists. These are the fields with few values, such as a `bool` or an enum, that a step or a rule of the machine uses. It also compares the values recorded before the step with the guard of the transition.
 

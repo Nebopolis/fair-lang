@@ -11886,6 +11886,8 @@ dqdg6q4v	qg8jwzjv:src/forms.rs	OpResult	19660da5
 
 dqdg6q4v	qg8jwzjv:src/forms.rs	OpTyped	4db0e848
 
+dqk83wsf	m18fgyva:src/fields.rs	may_stay	853c2307
+
 dqk83wsf	m18fgyva:src/trace.rs	tests::a_trace_may_stay_only_where_the_machine_does	2f33b2cc
 
 dqmr0wgj	46e774mr:src/words.rs	Render::text	8426660f
@@ -12492,7 +12494,7 @@ eanvvt4q	nx80506c:src/called.rs	ReadBy::callee	d6aa7d92
 
 eb46pg2m	s8an18b8:src/model/fixed.rs	Declared<kind::CallableDecl>::unknowns	6fbc786c
 
-ebdeawgt	m18fgyva:src/trace.rs	TraceState::check_transition	a9bdea38
+ebdeawgt	m18fgyva:src/trace.rs	TraceState::check_transition	ecd2f1c7
 
 ebdeawgt	m18fgyva:src/trace.rs	tests::a_recorded_field_holds_what_the_effects_of_its_step_allow	df279128
 
@@ -17450,9 +17452,11 @@ jex55g3z	m18fgyva:src/fields.rs	Around	e7352675
 
 jex55g3z	m18fgyva:src/fields.rs	Taken	89deb762
 
-jex55g3z	m18fgyva:src/fields.rs	guard_holds	20888e41
+jex55g3z	m18fgyva:src/fields.rs	guard_holds	d1aee4b1
 
-jex55g3z	m18fgyva:src/fields.rs	taken	0c93c9d2
+jex55g3z	m18fgyva:src/fields.rs	read_at	080a4016
+
+jex55g3z	m18fgyva:src/fields.rs	taken	1ff33349
 
 jeysrt2s	e1xj4csb:src/numbers.rs	Clash	ad9f365f
 
@@ -17863,6 +17867,8 @@ jw1chpsf	s8an18b8:src/form.rs	StepOn::op	bef3005e
 jw1chpsf	s8an18b8:src/form.rs	StepOn::view	e79e77de
 
 jw1chpsf	s8an18b8:src/form.rs	StepParts	b90ceb7e
+
+jw5w0911	m18fgyva:src/fields.rs	may_stay	853c2307
 
 jwk6c89r	46e774mr:src/repo.rs	ConflictMarker::of	850133c1
 
@@ -31224,7 +31230,7 @@ ea2x9ryf	6933494b
 
 eanvvt4q	fe96ddef
 
-ebdeawgt	d02b96ba
+ebdeawgt	ed8b7812
 
 ebnasszr	bca2bea9
 
@@ -31886,7 +31892,7 @@ jepxa6bm	e68cacff
 
 jer65kn5	1b5d83f4
 
-jex55g3z	a26675bf
+jex55g3z	7cd5ad72
 
 jfa6yhdm	d44f50ab
 
