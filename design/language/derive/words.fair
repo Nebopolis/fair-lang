@@ -1,0 +1,174 @@
+# fair
+use language.base { NonNeg }
+use std.sets
+use std.strings
+
+section saved_forms
+
+pub enum Says = word | word_and_own_phrase | phrase_alone
+pub enum SavedForm = serialize | deserialize | display
+
+section an_ids_word
+
+pub type IdPrefix = text where (
+  ∀ c ∈ strings.chars(self) · strings.contains("abcdefghijklmnopqrstuvwxyz", c)
+)
+pub record Numbering { prefix: IdPrefix }
+  pub op word(self, number: NonNeg) → text = self.prefix ++ strings.decimal(number)
+  pub op read(self, raw: text, most: NonNeg) → NonNeg?
+    rule only_the_text_an_id_shows_reads_as_it must then (
+      ∀ number ∈ NonNeg · result = number ⇔ number ≤ most ∧ raw = self.word(number)
+    )
+
+section fields_apart_by_a_separator
+
+pub record FieldsSpelling { sep: text, fields: list[Field], from_end: bool }
+  pub op word(self, words: list[text]) → text = strings.join(words, self.sep)
+  pub op read(self, raw: text) → list[text]? = (
+    match self.from_end
+    | false → cut(raw, self.sep, self.fields)
+    | true → cut_from_end(raw, self.sep, self.fields)
+  )
+
+fn cut(raw: text, sep: text, fields: list[Field]) → list[text]?
+  | _, _, [] → none
+  | _, _, [_] → [raw]
+  | _, _, [_, ...@rest] → (
+    match split_once(raw, sep)
+    | none → none
+    | (@word, @more) → (match cut(more, sep, rest) | none → none | @words → [word] ++ words)
+  )
+  rule fields_read_only_the_text_they_show must then (
+    match result
+    | none → true
+    | @words → strings.join(words, sep) = raw ∧ length(words) = length(fields)
+  )
+    via upto { size = 2 }
+fn cut_from_end(raw: text, sep: text, fields: list[Field]) → list[text]? ∈ list[text]? where (
+  (self ≠ none ⇒ is_cut_from_end(raw, sep, fields, self))
+  ∧ ((∃ words ∈ list[text] · is_cut_from_end(raw, sep, fields, words)) ⇒ self ≠ none)
+)
+fn is_cut_from_end(raw: text, sep: text, fields: list[Field], words: list[text]) → bool = (
+  strings.join(words, sep) = raw
+  ∧ length(words) = length(fields)
+  ∧ (∀ word ∈ drop(words, 1) · ¬ strings.contains(word, sep))
+)
+rule two_fields_read_back_where_the_first_holds_no_separator must then (
+  ∀ first, last ∈ text
+  · (
+    ∀ sep ∈ single
+    · (
+      ∀ one, other ∈ Field
+      · (
+        ¬ strings.contains(first, sep)
+        ⇒ cut(first ++ sep ++ last, sep, [one, other]) = [first, last]
+      )
+    )
+  )
+)
+  via upto { size = 3 }
+type single = text where length(self) = 1
+
+section a_variants_word
+
+pub record Spelled { word: text, fields: NonNeg, texts: set[text] }
+pub record Shown { word: text, payload: text? }
+pub enum EnumSpelling = tagged { sep: text } | untagged | words
+pub enum Projected = whether | by_reference | by_value | refused { why: Refused }
+pub record VariantsAsked {
+  tag: bool,
+  const_str: bool,
+  changes_the_tag: bool,
+  spelling: EnumSpelling?,
+  projected: list[Projected]
+}
+pub fn projection(fields: NonNeg, copied: bool) → Projected
+  | 0, false → Projected.whether
+  | 1, false → Projected.by_reference
+  | 1, true → Projected.by_value
+  | _, _ → Projected.refused { why = Refused.projects_no_one_field }
+pub record VariantsImpl { tag: bool, spelling: EnumSpelling?, variants: list[Spelled] }
+  pub op word(self, value: Shown) → text = (
+    match value.payload
+    | none → value.word
+    | @payload → (
+      match self.spelling
+      | EnumSpelling.tagged { @sep } → value.word ++ sep ++ payload
+      | _ → payload
+    )
+  )
+  pub op read(self, raw: text) → Shown? = (
+    match self.spelling
+    | none → none
+    | EnumSpelling.tagged { @sep } → read_tagged(self.variants, sep, raw)
+    | _ → read_first(self.variants, raw)
+  )
+
+fn has_tag(asked: VariantsAsked) → bool = (
+  asked.tag ∨ asked.const_str ∨ (match asked.spelling | EnumSpelling.tagged → true | _ → false)
+)
+fn words_told_apart(asked: VariantsAsked, all: list[Spelled]) → list[text] = (
+  match asked.spelling
+  | EnumSpelling.tagged → (each v ∈ all · v.word)
+  | _ → (each v ∈ all where v.fields = 0 · v.word)
+)
+fn variants_refused(asked: VariantsAsked, all: list[Spelled]) → Refused? = (
+  match asked.spelling
+  | _ when asked.changes_the_tag ∧ ¬ has_tag(asked) → Refused.asks_of_a_tag_it_has_not
+  | _ when (∃ p ∈ asked.projected · p is refused) → Refused.projects_no_one_field
+  | none → none
+  | _ when (∃ v ∈ all · v.fields > 1) → Refused.several_fields_in_a_variant
+  | EnumSpelling.tagged { @sep } when (
+    sep = "" ∨ (∃ v ∈ all · strings.contains(v.word, sep))
+  ) → Refused.word_holds_the_separator
+  | EnumSpelling.words when (∃ v ∈ all · v.fields > 0) → Refused.names_no_one_spelling
+  | _ when ¬ sets.distinct(words_told_apart(asked, all)) → Refused.a_word_twice
+  | _ → none
+)
+fn reads_as(v: Spelled, shown: Shown) → bool = (
+  match shown.payload
+  | none → v.fields = 0 ∧ v.word = shown.word
+  | @payload → v.fields = 1 ∧ v.word = shown.word ∧ payload ∈ v.texts
+)
+fn read_tagged(all: list[Spelled], sep: text, raw: text) → Shown? = (
+  match split_once(raw, sep)
+  | none → known(all, Shown { word = raw, payload = none })
+  | (@word, @payload) → known(all, Shown { word, payload })
+)
+fn known(all: list[Spelled], shown: Shown) → Shown? = (
+  match (∃ v ∈ all · reads_as(v, shown)) | true → shown | false → none
+)
+fn read_first(all: list[Spelled], raw: text) → Shown?
+  | [], _ → none
+  | [@v, ...@rest], _ → (
+    match v
+    | _ when v.fields = 0 ∧ v.word = raw → Shown { word = v.word, payload = none }
+    | _ when v.fields = 1 ∧ raw ∈ v.texts → Shown { word = v.word, payload = raw }
+    | _ → read_first(rest, raw)
+  )
+  rule an_untagged_text_reads_as_a_variant_that_takes_it must then (
+    match result
+    | none → (∀ v ∈ all · ¬ (v.fields = 0 ∧ v.word = raw) ∧ ¬ (v.fields = 1 ∧ raw ∈ v.texts))
+    | @shown → (∃ v ∈ all · reads_as(v, shown))
+  )
+rule a_tagged_value_reads_back_across_one_character must then (
+  ∀ all ∈ list[Spelled]
+  · (
+    ∀ shown ∈ Shown
+    · (
+      ∀ sep ∈ single
+      · (
+        ¬ strings.contains(shown.word, sep) ∧ (∃ v ∈ all · reads_as(v, shown))
+        ⇒ (
+          read_tagged(
+            all,
+            sep,
+            match shown.payload | none → shown.word | @p → shown.word ++ sep ++ p
+          )
+          = shown
+        )
+      )
+    )
+  )
+)
+  via upto { size = 1 }

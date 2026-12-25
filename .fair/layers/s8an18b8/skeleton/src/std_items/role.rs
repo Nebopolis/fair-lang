@@ -1,0 +1,281 @@
+//! The roles the core reads std's declarations by, each a word a declaration
+//! of std carries as `given <word>`.
+
+use fair_lang_base::{Diagnosed, Leaf};
+use fair_lang_derive::Role;
+
+/// The functions of std that read the design's own nodes, each a row of the
+/// checker's `model_call`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, Leaf, Role)]
+#[role(fn)]
+pub enum ModelFn {
+    /// Every op of the design.
+    Ops,
+    /// The ops of one interface.
+    OpsOf,
+    /// Every flow of the design.
+    Flows,
+    /// Every component of the design.
+    #[role(optional)]
+    Components,
+    /// Every machine of the design.
+    #[role(optional)]
+    Machines,
+    /// The components that refine a given component.
+    #[role(optional)]
+    RefinedBy,
+    /// Every rule carrying `observed.fact`.
+    #[role(optional)]
+    WorldFacts,
+    /// The fields of a record.
+    Fields,
+    /// The states of a machine.
+    States,
+    /// The types a type names.
+    Types,
+    /// The attribute of a type that a node carries in effect.
+    AttrOf,
+    /// The name of a member as the wire spells it.
+    NameOf,
+    /// The lines a view's layout writes of a list of values.
+    ViewLines,
+}
+
+/// The functions of std that read when an occasion last took place.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Role)]
+#[role(fn)]
+pub enum HistoryFn {
+    /// The time since an occasion last took place.
+    Since,
+    /// The moment an occasion last took place.
+    Last,
+}
+
+/// What the model of a design reads of std: the attribute records, the
+/// records and fields that mark what a library fills, and the functions the
+/// library gives.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Role)]
+pub enum ModelRole {
+    /// The mark of a record that is an attribute type.
+    #[role(record)]
+    Attr,
+    /// The kinds of node an attribute type may stand on.
+    #[role(field)]
+    AttrOn,
+    /// Whether a node may carry more than one attribute of a type.
+    #[role(field)]
+    AttrRepeatable,
+    /// The attribute types an attribute type may not share a node with.
+    #[role(field)]
+    AttrConflicts,
+    /// Whether an attribute of a type reaches the nodes under its node.
+    #[role(field)]
+    AttrReaches,
+    /// The mark of an effect whose call is a step of a machine.
+    #[role(record)]
+    StepOf,
+    /// The machine an effect marked `step_of` steps.
+    #[role(field)]
+    StepOfMachine,
+    /// The event a call of an effect marked `step_of` takes.
+    #[role(field)]
+    StepOfOn,
+    /// The mark of a flow that delivers the newest item of each key.
+    #[role(record)]
+    Latest,
+    /// The effect that sends a value along the flows from its component.
+    #[role(effect)]
+    Send,
+    /// The moment of the step being taken.
+    #[role(var)]
+    Now,
+    /// A function of the library whose value the run gives of its arguments.
+    #[role(fn, many, optional)]
+    Run,
+    /// The mark of a fact the world decides.
+    #[role(record, optional)]
+    Observed,
+    /// The channel a fact the world decides arrives through.
+    #[role(field, optional)]
+    ObservedBy,
+    /// What a fact or an observed value names as the outside.
+    #[role(field, optional)]
+    ObservedOf,
+    /// The mark of a component that is the outside.
+    #[role(record, optional)]
+    Outside,
+    /// The version of the outside a component stands for.
+    #[role(field, optional)]
+    OutsideVersion,
+    /// The mark of a world fact about an outside component (`std.observed.fact`).
+    #[role(record, optional)]
+    Fact,
+    /// Declares a component refines a higher-level component (`std.world.part_of`).
+    #[role(record, optional)]
+    ComponentRefines,
+    /// The target component field of `std.world.part_of`.
+    #[role(field, optional)]
+    RefinesOf,
+    /// The mark of an event its own component's timer raises.
+    #[role(record, optional)]
+    Timer,
+    /// How long a timer waits before it raises its event.
+    #[role(field, optional)]
+    TimerAfter,
+    /// The mark of an op, effect, function, flow or folder whose call is
+    /// given up after a time.
+    #[role(record, optional)]
+    Limit,
+    /// How long a caller waits before it gives a call up.
+    #[role(field, optional)]
+    LimitMost,
+    /// The mark of an op, effect or function whose program is not waited for.
+    #[role(record, optional)]
+    Detached,
+    /// The mark of an effect whose call blocks the caller.
+    #[role(record, optional)]
+    Blocking,
+    /// The node an edge of a graph leads from.
+    #[role(field, optional)]
+    EdgeFrom,
+    /// The node an edge of a graph leads to.
+    #[role(field, optional)]
+    EdgeTo,
+    /// The mark of an enum or interface whose variants or ops are a
+    /// program's commands.
+    #[role(record, optional)]
+    CliProgram,
+    /// The record whose fields every command of a program takes.
+    #[role(field, optional)]
+    CliProgramOptions,
+    /// The mark of a field that is an argument written by its place.
+    #[role(record, optional)]
+    CliPositional,
+    /// The mark of a field whose record's fields are the command's
+    /// arguments.
+    #[role(record, optional)]
+    CliGroup,
+    /// Whether a group's options are written with its field's name before
+    /// theirs.
+    #[role(field, optional)]
+    CliGroupPrefixed,
+    /// The mark of a field that takes an environment variable's value where
+    /// it is not written.
+    #[role(record, optional)]
+    CliEnv,
+    /// The name of the environment variable.
+    #[role(field, optional)]
+    CliEnvName,
+    /// The mark of an interface whose ops are served over HTTP.
+    #[role(record, optional)]
+    HttpService,
+    /// The mark of an interface or a flow whose calls carry a record's
+    /// fields as headers.
+    #[role(record, optional)]
+    HttpHeaders,
+    /// The record whose fields are those headers.
+    #[role(field, optional)]
+    HttpHeadersFrom,
+    /// The mark of an op served over HTTP at one route.
+    #[role(record, optional)]
+    HttpRoute,
+    /// The template a route's op is served at.
+    #[role(field, optional)]
+    HttpRoutePath,
+    /// The method a route's op is served by.
+    #[role(field, optional)]
+    HttpRouteMethod,
+    /// The mark of a method that sends no body.
+    #[role(record, optional)]
+    HttpBodiless,
+    /// The mark of a field that is a query parameter.
+    #[role(record, optional)]
+    HttpQuery,
+    /// The mark of a field that is a request header.
+    #[role(record, optional)]
+    HttpHeader,
+    /// The name a header is written under.
+    #[role(field, optional)]
+    HttpHeaderName,
+    /// The mark of a field whose value is the whole body.
+    #[role(record, optional)]
+    HttpBody,
+    /// The mark of a result variant that answers with a status.
+    #[role(record, optional)]
+    HttpStatus,
+    /// The status a result variant answers with.
+    #[role(field, optional)]
+    HttpStatusCode,
+    /// The mark of a view.
+    #[role(record)]
+    View,
+    /// The surface a view is at.
+    #[role(field)]
+    ViewAt,
+    /// The members a view shows.
+    #[role(field)]
+    ViewShows,
+    /// How a command writes the elements of its answer as lines.
+    #[role(field)]
+    ViewLayout,
+    /// The type a view shows the values of.
+    #[role(field)]
+    ViewOf,
+    /// The mark of a variant written on a command line as a word of its own.
+    #[role(record, optional)]
+    CliWord,
+    /// That word.
+    #[role(field, optional)]
+    CliWordName,
+}
+
+/// The core's functions std's natives compute, each by its word.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, Role)]
+pub enum CoreNative {
+    /// The function that gives every node a path of edges leads to.
+    #[role(fn, optional)]
+    Reach,
+    /// The function that spells a name as a wire case does, which `name_of`
+    /// calls.
+    #[role(fn)]
+    SpellWire,
+}
+
+impl CoreNative {
+    /// Whether this core native reads the design being evaluated, decided for each.
+    #[must_use]
+    pub const fn reads_design(self) -> bool {
+        todo!()
+    }
+}
+
+/// What the interpretation reads of std: the marks of laws and uniqueness,
+/// and the wire's spelling.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Role)]
+pub(crate) enum InterpRole {
+    /// The mark of a function whose body holds for every value of its
+    /// parameters.
+    #[role(record)]
+    Law,
+    /// The spelling a format writes the members of a record or enum in.
+    #[role(record)]
+    Wire,
+    /// The case a wire spells names in.
+    #[role(field)]
+    WireCaseField,
+    /// The one spelling an outside format writes a member in.
+    #[role(record)]
+    WireName,
+    /// That spelling.
+    #[role(field)]
+    WireNameText,
+    /// The mark of a field no two elements of a collection share.
+    #[role(record)]
+    Unique,
+    /// The mark of a rule or a law checked at each value up to a size.
+    #[role(record)]
+    Upto,
+    /// That size.
+    #[role(field)]
+    UptoSize,
+}

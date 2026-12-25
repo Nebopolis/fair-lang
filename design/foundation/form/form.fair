@@ -1,0 +1,146 @@
+# fair
+via deliver.code {
+  path = "../crates/foundation/fair-form",
+  adopted = true,
+  lang = rust,
+  owns = { "serde_json::Value" }
+}
+use std.strings
+use std.world { below }
+
+section reading_an_input_as_a_form
+
+pub interface Format[F, E]
+  op read(Raw) → Result[F, E]
+
+pub opaque record Raw { lent: Bytes }
+  via reject { kind = compile_fail }
+  pub op bytes(self) → Bytes = self.lent
+  pub op text(self) → Result[text, Fault] = (
+    match decoded(self.lent)
+    | none → Result.err { error = Fault { cause = Cause.not_text { at = text_end(self.lent) } } }
+    | @t → Result.ok { value = t }
+  )
+  pub op lossy(self) → text = lossy_text(self.lent)
+
+pub opaque record Sink { handed: list[Bytes] = [] }
+  via reject { kind = compile_fail }
+  pub op take(self, bytes: Bytes) → Sink = Sink { handed = self.handed ++ [bytes] }
+
+pub record Opening[H] { sink: Sink, answer: Result[bool, H] }
+
+pub fn read_bytes[F, E](form: Format[F, E], b: Bytes) → Result[F, E] = form.read(Raw { lent = b })
+
+pub fn read_by[F, E, H](form: Format[F, E], open: Opening[H]) → Result[FileOf[F, E], H] = (
+  match open.answer
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { value = false } → Result.ok { value = FileOf.absent }
+  | Result.ok { etc } → (
+    match first(open.sink.handed)
+    | none → Result.ok { value = FileOf.absent }
+    | @b → Result.ok { value = FileOf.from(read_bytes(form, b)) }
+  )
+)
+
+pub enum FileOf[F, E] = absent | read { value: F } | malformed { fault: E }
+  pub op present(self) → Result[F?, E]
+    | FileOf.absent → Result.ok { value = none }
+    | FileOf.read { @value } → Result.ok { value }
+    | FileOf.malformed { @fault } → Result.err { error = fault }
+  pub op from(read: Result[F, E]) → FileOf[F, E]
+    | Result.ok { @value } → FileOf.read { value }
+    | Result.err { @error } → FileOf.malformed { fault = error }
+
+section printing_a_value_whole
+
+pub interface Print
+  op print() → Result[Bytes, IoError]
+
+pub opaque record Printout { printed: Bytes, at: NonNeg = 0 } where at ≤ length(printed)
+  provides Print
+    op print = Result.ok { value = printed }
+  provides Format[Printout, Fault]
+    op read = Result.ok { value = Printout { printed = input.bytes() } }
+  pub op `of`(value: Print) → Result[Printout, IoError] = (
+    match value.print()
+    | Result.ok { value = @b } → Result.ok { value = Printout { printed = b } }
+    | Result.err { @error } → Result.err { error }
+  )
+  pub op open(self, into: Sink) → Sink = into.take(self.printed)
+  pub op same(self, other: Printout) → bool = self.printed = other.printed
+  pub op read_next(self, room: NonNeg) → (Bytes, Printout) = (
+    take(drop(self.printed, self.at), room),
+    Printout { ...self, at = self.at + length(take(drop(self.printed, self.at), room)) }
+  )
+
+section the_forms
+
+pub record Json[T] { value: T }
+  provides Format[Json[T], Fault]
+    op read = json_read(input.bytes())
+  provides Print
+    op print = json_bytes(value)
+
+pub record JsonLine[T] { value: T }
+  provides Print
+    op print = json_line_bytes(value)
+
+pub record Toml[T] { value: T }
+  provides Format[Toml[T], Fault]
+    op read = toml_read(input)
+  provides Print
+    op print = (
+      match toml_text(value)
+      | Result.ok { value = @t } → Result.ok { value = encoded(t) }
+      | Result.err { @error } → Result.err { error }
+    )
+
+pub opaque record UnreadJson { kept: Bytes = [] }
+  pub op serialized(self) → Bytes = match self.kept | [] → empty_map | @b → b
+  pub op deserialized(b: Bytes) → UnreadJson ∈ UnreadJson where (
+    self.kept ≠ [] ∧ json_tree(self.kept) = json_tree(b)
+  )
+
+pub interface Spells[T]
+  op from_str(text) → Result[T, text]
+
+pub opaque record Spelt[T] { value: T }
+  pub op of_os(form: Spells[T], b: Bytes) → Result[T, Fault] = spelled_in(form, Raw { lent = b })
+
+pub opaque record OneLine[T] { value: T }
+  pub op read(form: Spells[T], raw: Raw) → Result[T, Fault] = (
+    match raw.text()
+    | Result.err { @error } → Result.err { error }
+    | Result.ok { value = @t } → spelled_in(form, Raw { lent = encoded(trim(t)) })
+  )
+
+pub opaque record Ascii { chars: Bytes } where ∀ b ∈ chars · b < ascii_end
+  pub op new(bytes: Bytes) → Ascii? = (
+    match (∀ b ∈ bytes · b < ascii_end) | true → Ascii { chars = bytes } | false → none
+  )
+
+section why_an_input_does_not_read
+
+pub opaque record Fault { cause: Cause }
+  pub op misspelled(why: text) → Fault = Fault { cause = Cause.misspelled { words = why } }
+  pub op torn(self) → bool = (
+    match self.cause | Cause.json { @refusal } → refusal.category = JsonCategory.eof | _ → false
+  )
+  pub op io_kind(self) → ErrorKind = (
+    match self.torn() | true → ErrorKind.unexpected_eof | false → ErrorKind.invalid_data
+  )
+  pub op is_io(self) → bool = (
+    match self.cause | Cause.json { @refusal } → refusal.category = JsonCategory.io | _ → false
+  )
+  pub op span(self) → Span? = match self.cause | Cause.toml { @refusal } → refusal.span | _ → none
+  pub op summary(self) → text = (
+    match self.cause
+    | Cause.not_text { @at } → utf8_words(at)
+    | Cause.json { @refusal } → json_said {
+      how = phrase(refusal.category),
+      line = refusal.line,
+      column = refusal.column
+    }
+    | Cause.toml { @refusal } → refusal.message
+    | Cause.misspelled { @words } → words
+  )

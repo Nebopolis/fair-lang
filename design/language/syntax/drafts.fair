@@ -1,0 +1,502 @@
+# fair
+use std.sets
+use language.base { FolderPath, Name, NonNeg }
+use language.lang_base { FileId, Reported }
+
+section why_an_edit_is_refused
+
+enum Refusal =
+  | unread { faults: list[Reported] }
+  | not_one
+  | missing
+  | form
+  | head_unread
+  | unchanged
+  | no_hole
+  | hole
+  subset of_a_text = unread | not_one
+pub opaque record Error { why: Refusal }
+enum Edit = add { member: text } | export | unexport | set { value: text } | resolve { value: text }
+pub opaque record EditRefused { edit: Edit, why: Error }
+
+enum Binds = nothing | value | hole | free
+record EditedNode { arena: Arena, head_reads: bool, binds: Binds, holes: NonNeg, exported: bool? }
+
+fn refusal(edit: Edit, node: EditedNode, fault: Refusal?) → Refusal? = (
+  match edit
+  | Edit.export → marking_refusal(node, true)
+  | Edit.unexport → marking_refusal(node, false)
+  | Edit.add { etc } → (
+    match (node.arena ∈ { Arena.record, Arena.enum }, node.head_reads)
+    | (false, _) → Refusal.form
+    | (true, false) → Refusal.head_unread
+    | (true, true) → fault
+  )
+  | Edit.resolve { etc } → (match node.holes | 0 → Refusal.no_hole | _ → fault)
+  | Edit.set { etc } → (
+    match (node.arena, node.head_reads, node.binds)
+    | (Arena.const, false, _) → Refusal.head_unread
+    | (Arena.const, true, Binds.hole) → Refusal.hole
+    | (Arena.const, true, Binds.value) → fault
+    | _ → Refusal.form
+  )
+)
+fn marking_refusal(node: EditedNode, exported: bool) → Refusal? = (
+  match node.exported
+  | none → Refusal.missing
+  | @marked when marked = exported → Refusal.unchanged
+  | _ → none
+)
+
+rule a_hole_is_resolved_and_never_set must then (
+  ∀ node ∈ EditedNode
+  · ∀ value ∈ text · node.binds = Binds.hole ⇒ refusal(Edit.set { value }, node, none) ≠ none
+)
+rule a_text_that_does_not_read_changes_nothing must then (
+  ∀ node ∈ EditedNode
+  · (
+    ∀ written ∈ text
+    · (
+      ∀ fault ∈ Refusal
+      · (
+        refusal(Edit.add { member = written }, node, fault) ≠ none
+        ∧ refusal(Edit.set { value = written }, node, fault) ≠ none
+        ∧ refusal(Edit.resolve { value = written }, node, fault) ≠ none
+      )
+    )
+  )
+)
+
+section runs_of_lines
+
+pub type SectionAt = Slot where self.arena = Arena.section
+pub enum TopRun =
+  | node { node: NodeRef }
+  | whole_section { at: SectionAt }
+  | members { at: SectionAt }
+  | body
+  | imports
+pub enum PutAt = start | end | end_of { at: SectionAt }
+
+fn is_import(line: Line[Top]) → bool = (
+  match line.read | Result.ok { value = @top } → top.line is `use` | _ → false
+)
+fn is_section(line: Line[Top]) → bool = (
+  match top_slot(line) | none → false | @slot → slot.arena = Arena.section
+)
+fn place_of(lines: list[Line[Top]], slot: Slot) → NonNeg? ∈ NonNeg? where (
+  match self
+  | none → (∀ line ∈ lines · top_slot(line) ≠ slot)
+  | @at → at < length(lines) ∧ slot_at(lines, at) = slot
+)
+fn slot_at(lines: list[Line[Top]], at: int) → Slot? = (
+  match nth(lines, at) | none → none | @line → top_slot(line)
+)
+fn section_end(lines: list[Line[Top]], start: NonNeg) → NonNeg ∈ NonNeg where (
+  start < self
+  ∧ self ≤ length(lines)
+  ∧ (∀ at ∈ start + 1 .. self - 1 · ¬ section_at(lines, at))
+  ∧ (self < length(lines) ⇒ section_at(lines, self))
+)
+fn section_at(lines: list[Line[Top]], at: int) → bool = (
+  match nth(lines, at) | none → false | @line → is_section(line)
+)
+
+fn places(tree: FileTree, run: TopRun) → set[int]? = run_places(tree.lines, tree.file, run)
+fn run_places(lines: list[Line[Top]], file: FileId, run: TopRun) → set[int]? = (
+  match run
+  | TopRun.body → (each at ∈ 0 .. length(lines) - 1 where ¬ import_at(lines, at) · at)
+  | TopRun.imports → (each at ∈ 0 .. length(lines) - 1 where import_at(lines, at) · at)
+  | TopRun.node { @node } → (
+    match node.file = file
+    | false → none
+    | true → (match place_of(lines, node.slot) | none → none | @at → { at })
+  )
+  | TopRun.whole_section { @at } → (
+    match place_of(lines, at) | none → none | @start → start .. section_end(lines, start) - 1
+  )
+  | TopRun.members { @at } → (
+    match place_of(lines, at) | none → none | @start → start + 1 .. section_end(lines, start) - 1
+  )
+)
+fn own_place(tree: FileTree, node: NodeRef) → NonNeg? = (
+  match node.file = tree.file | true → place_of(tree.lines, node.slot) | false → none
+)
+fn import_at(lines: list[Line[Top]], at: int) → bool = (
+  match nth(lines, at) | none → false | @line → is_import(line)
+)
+fn put_place(lines: list[Line[Top]], place: PutAt) → NonNeg? = (
+  match place
+  | PutAt.start → after_imports(lines)
+  | PutAt.end → length(lines)
+  | PutAt.end_of { @at } → (
+    match place_of(lines, at) | none → none | @start → section_end(lines, start)
+  )
+)
+fn after_imports(lines: list[Line[Top]]) → NonNeg ∈ NonNeg where (
+  self ≤ length(lines)
+  ∧ (∀ at ∈ self .. length(lines) - 1 · ¬ import_at(lines, at))
+  ∧ (self > 0 ⇒ import_at(lines, self - 1))
+)
+rule imports_and_body_are_the_whole_file must then (
+  ∀ lines ∈ list[Line[Top]]
+  · (
+    ∀ file ∈ FileId
+    · (
+      match (run_places(lines, file, TopRun.body), run_places(lines, file, TopRun.imports))
+      | (@body ∈ set[int], @imports ∈ set[int]) → (
+        body ∪ imports = all_places(lines) ∧ body ∩ imports = {}
+      )
+      | _ → false
+    )
+  )
+)
+
+section drafts
+
+pub opaque record Lines { run: list[Line[Top]], nodes: Store, tail: list[Trivia] }
+
+pub opaque record Draft { pragma: Result[Pragma, Reported], tree: FileTree }
+  pub op write(self) → Result[text, Error] = write_whole(self.pragma, self.tree)
+  pub op mark(self, node: NodeRef, exported: bool) → Result[bool, EditRefused] writes self.tree
+    rule mark_changes_the_mark_alone must then (
+      answered(self.tree, node, marking(exported), none, self.tree', result)
+      ∧ (
+        result is ok
+        ⇒ (
+          is_marked(self.tree', node.slot) = exported
+          ∧ other_marks_stay(self.tree, self.tree', node.slot)
+        )
+      )
+    )
+  pub op add(self, node: NodeRef, member: text) → Result[bool, EditRefused] writes self.tree
+    rule add_puts_one_member_last must then (
+      answered(self.tree, node, Edit.add { member }, member_fault(node, member), self.tree', result)
+      ∧ (
+        result is ok
+        ⇒ (
+          length(members(self.tree.store', node.slot))
+          = length(members(self.tree.store, node.slot)) + 1
+          ∧ (
+            take(members(self.tree.store', node.slot), length(members(self.tree.store, node.slot)))
+            = members(self.tree.store, node.slot)
+            ∧ one_text(member) ∈ members(self.tree.store', node.slot)
+          )
+        )
+      )
+    )
+  pub op resolve(self, node: NodeRef, value: text) → Result[bool, EditRefused] writes self.tree
+    rule resolve_fills_the_first_hole must then (
+      answered(self.tree, node, Edit.resolve { value }, value_fault(value), self.tree', result)
+      ∧ (
+        result is ok
+        ⇒ (
+          edited_node(self.tree', node.slot).holes
+          = edited_node(self.tree, node.slot).holes - 1 + holes_in(value)
+        )
+      )
+    )
+  pub op set_value(self, node: NodeRef, value: text) → Result[bool, EditRefused] writes self.tree
+    rule set_changes_a_const_that_binds_a_value must then (
+      answered(self.tree, node, Edit.set { value }, value_fault(value), self.tree', result)
+      ∧ (result is ok ⇒ value_text(self.tree.store', node.slot) = one_text(value))
+    )
+  pub op inline(self, name: NodeRef, value: text) → Result[bool, EditRefused] writes self.tree
+    rule inline_puts_the_value_where_the_name_stood must then (
+      match result
+      | Result.err { etc } → unchanged(self.tree, self.tree')
+      | _ → (
+        name.file = self.tree.file
+        ∧ value_fault(value) = none
+        ∧ nodes_but_one_stay(self.tree.store, self.tree.store', Arena.expr, one_text(value))
+      )
+    )
+  pub op rename(self, name: NodeRef, to: Name) → Result[bool, Error] writes self.tree
+    rule rename_changes_one_name must then (
+      match name.file = self.tree.file ∧ lookup(self.tree.store.names, name.slot) ≠ none
+      | false → result is err ∧ self.tree' = self.tree
+      | true → (
+        result is ok
+        ∧ lookup(self.tree.store.names', name.slot) = to
+        ∧ others_stay(self.tree.store, self.tree.store', name.slot)
+        ∧ self.tree.lines' = self.tree.lines
+      )
+    )
+  pub op unqualify(self, name: NodeRef) → Result[bool, Error] writes self.tree.store
+    rule unqualify_leaves_a_bare_name_as_it_is must then (
+      match (name.file = self.tree.file, name.slot.arena)
+      | (false, _) → result is err ∧ self.tree.store' = self.tree.store
+      | (true, Arena.member) → (
+        result is ok
+        ⇒ (
+          ∃ slot ∈ sets.keys(self.tree.store.origins')
+          · (
+            slot.arena = Arena.name
+            ∧ lookup(self.tree.store.origins', slot) = Origin.made
+            ∧ lookup(self.tree.store.names', slot) = lookup(self.tree.store.names, name.slot)
+          )
+        )
+      )
+      | _ → result is ok ∧ self.tree.store' = self.tree.store
+    )
+  pub op lines(self, run: TopRun) → Result[Lines, Error]
+    rule lines_gives_a_copy_and_leaves_the_file must then (
+      match (result, places(self.tree, run))
+      | (Result.ok { @value }, @at ∈ set[int]) → value.tail = [] ∧ same_lines(self.tree, at, value)
+      | (Result.err { etc }, none) → true
+      | _ → false
+    )
+  pub op take(self, run: TopRun) → Result[Lines, Error] writes self.tree
+    rule take_moves_the_lines_and_no_other must then (
+      match (result, places(self.tree, run))
+      | (Result.ok { @value }, @at ∈ set[int]) → (
+        same_lines(self.tree, at, value)
+        ∧ self.tree.store' = self.tree.store
+        ∧ self.tree.lines' = lines_at(self.tree.lines, all_places(self.tree.lines) ∖ at)
+        ∧ (
+          match reaches_the_end(self.tree.lines, at)
+          | true → value.tail = self.tree.tail ∧ self.tree.tail' = []
+          | false → value.tail = [] ∧ self.tree.tail' = self.tree.tail
+        )
+      )
+      | (Result.err { etc }, none) → self.tree' = self.tree
+      | _ → false
+    )
+  pub op put(self, place: PutAt, lines: Lines) → Result[bool, Error] writes self.tree
+    rule put_copies_each_line_and_no_import_twice must then (
+      match put_place(self.tree.lines, place)
+      | none → result is err ∧ self.tree' = self.tree
+      | @at → (
+        result is ok
+        ∧ put_in(self.tree, at, new_lines(self.tree.lines, lines.run), lines.nodes, self.tree')
+        ∧ (
+          self.tree.tail'
+          = (match place | PutAt.end → self.tree.tail ++ lines.tail | _ → self.tree.tail)
+        )
+      )
+    )
+  pub op import(self, folder: FolderPath, name: Name?) writes self.tree
+    rule import_brings_the_name_once must then (
+      match folder.names
+      | [] → self.tree' = self.tree
+      | _ → import_step(self.tree, folder.names, name, self.tree')
+    )
+  pub op unuse(self, name: Name) writes self.tree
+    rule unuse_drops_the_name_and_no_other must then (
+      nodes_stay(self.tree, self.tree')
+      ∧ self.tree.tail' = self.tree.tail
+      ∧ body_of(self.tree.lines') = body_of(self.tree.lines)
+      ∧ (
+        ∀ path ∈ list[Name]
+        · (
+          ¬ imported(self.tree.lines', path, name)
+          ∧ (
+            ∀ other ∈ Name?
+            · (
+              other ≠ name
+              ⇒ imported(self.tree.lines', path, other)
+              ⇔ imported(self.tree.lines, path, other)
+            )
+          )
+        )
+      )
+    )
+  pub op `section`(self, node: NodeRef, name: Name) → Result[bool, Error] writes self.tree
+    rule section_starts_at_the_line_of_the_node must then (
+      match own_place(self.tree, node)
+      | none → result is err ∧ self.tree' = self.tree
+      | @at → (
+        result is ok
+        ∧ nodes_stay(self.tree, self.tree')
+        ∧ self.tree.tail' = self.tree.tail
+        ∧ section_at(self.tree.lines', at)
+        ∧ declared(self.tree.store', slot_at(self.tree.lines', at)) = name
+        ∧ take(self.tree.lines', at) = take(self.tree.lines, at)
+        ∧ drop(self.tree.lines', at + 1) = drop(self.tree.lines, at)
+      )
+    )
+  pub op append(self, made: MadeLine) writes self.tree
+    rule append_puts_a_declaration_last must then append_step(self.tree, made, self.tree')
+
+fn append_step(was: FileTree, made: MadeLine, now: FileTree) → bool = (
+  match (made.line, made.line_use())
+  | (none, _) → now = was
+  | (_, @decl ∈ UseDecl) → import_step(was, decl.path, none, now)
+  | (@line ∈ Line[Top], none) → (
+    put_in(was, length(was.lines), [line], made.store, now) ∧ now.tail = was.tail
+  )
+)
+fn marking(exported: bool) → Edit = match exported | true → Edit.export | false → Edit.unexport
+fn edited_node(tree: FileTree, slot: Slot) → EditedNode ∈ EditedNode where (
+  self.arena = slot.arena
+  ∧ self.exported = is_marked(tree, slot)
+  ∧ (self.binds = Binds.hole ⇒ self.holes > 0)
+  ∧ (
+    match lookup(tree.store.forms, slot)
+    | Form.const { @decl } → (
+      match decl.head
+      | Result.err { etc } → ¬ self.head_reads
+      | Result.ok { value = @head } → self.head_reads ∧ self.binds = binds_of(head.bound)
+    )
+    | _ → true
+  )
+)
+fn binds_of(bound: BoundTo) → Binds
+  | BoundTo.value { value = ValueExpr.expr { etc } } → Binds.value
+  | BoundTo.value { value = ValueExpr.hole { etc } } → Binds.hole
+  | _ → Binds.free
+fn member_fault(node: NodeRef, member: text) → Refusal? ∈ Refusal? where (
+  self = none ∨ self ∈ Refusal.of_a_text
+)
+fn value_fault(value: text) → Refusal? ∈ Refusal? where self = none ∨ self ∈ Refusal.of_a_text
+fn members(store: Store, slot: Slot) → list[text] ∈ list[text] where (
+  slot.arena ∉ { Arena.record, Arena.enum } ⇒ self = []
+)
+fn value_text(store: Store, slot: Slot) → text? ∈ text? where slot.arena ≠ Arena.const ⇒ self = none
+fn one_text(value: text) → text ∈ text where one_text(self) = self
+fn nodes_but_one_stay(was: Store, now: Store, arena: Arena, holds: text) → bool = (
+  ∃ slot ∈ sets.keys(was.origins)
+  · slot.arena = arena ∧ others_stay(was, now, slot) ∧ node_text(now, slot) = holds
+)
+fn holes_in(value: text) → NonNeg ∈ NonNeg where self ≤ 1
+fn answered(
+  was: FileTree,
+  node: NodeRef,
+  edit: Edit,
+  fault: Refusal?,
+  now: FileTree,
+  result: Result[bool, EditRefused]
+) → bool = (
+  match (node.file = was.file, refusal(edit, edited_node(was, node.slot), fault))
+  | (true, none) → (
+    result is ok
+    ∧ others_stay(was.store, now.store, node.slot)
+    ∧ now.file = was.file
+    ∧ now.tail = was.tail
+    ∧ length(now.lines) = length(was.lines)
+    ∧ (∀ k ∈ all_places(was.lines) · same_place(nth(was.lines, k), nth(now.lines, k)))
+  )
+  | (true, @why ∈ Refusal) → (
+    unchanged(was, now) ∧ result = Result.err { error = EditRefused { edit, why = Error { why } } }
+  )
+  | (false, _) → (
+    now = was
+    ∧ result = Result.err { error = EditRefused { edit, why = Error { why = Refusal.missing } } }
+  )
+)
+fn same_place(was: Line[Top]?, now: Line[Top]?) → bool = (
+  match (was, now)
+  | (@a ∈ Line[Top], @b ∈ Line[Top]) → (
+    top_slot(a) = top_slot(b) ∧ a.before = b.before ∧ a.comment = b.comment
+  )
+  | _ → false
+)
+fn all_places(lines: list[Line[Top]]) → set[int] = 0 .. length(lines) - 1
+fn reaches_the_end(lines: list[Line[Top]], at: set[int]) → bool = (
+  length(lines) - 1 ∈ at ∨ lines = []
+)
+fn lines_at(lines: list[Line[Top]], at: set[int]) → list[Line[Top]] ∈ list[Line[Top]] where (
+  length(self) = length(at) ∧ (∀ k ∈ at · nth(self, count j ∈ at · j < k) = nth(lines, k))
+)
+fn same_line(was: Line[Top]?, from: Store, now: Line[Top]?, to: Store) → bool = (
+  match (was, now)
+  | (@a ∈ Line[Top], @b ∈ Line[Top]) → (
+    a.before = b.before
+    ∧ a.comment = b.comment
+    ∧ unread_why(a) = unread_why(b)
+    ∧ line_text(from, a) = line_text(to, b)
+  )
+  | _ → false
+)
+fn same_lines(tree: FileTree, at: set[int], taken: Lines) → bool = (
+  length(taken.run) = length(at)
+  ∧ (
+    ∀ k ∈ at
+    · same_line(nth(tree.lines, k), tree.store, nth(taken.run, count j ∈ at · j < k), taken.nodes)
+  )
+)
+fn put_in(was: FileTree, at: NonNeg, lines: list[Line[Top]], from: Store, now: FileTree) → bool = (
+  nodes_stay(was, now)
+  ∧ length(now.lines) = length(was.lines) + length(lines)
+  ∧ take(now.lines, at) = take(was.lines, at)
+  ∧ drop(now.lines, at + length(lines)) = drop(was.lines, at)
+  ∧ (
+    ∀ k ∈ 0 .. length(lines) - 1 · same_line(nth(lines, k), from, nth(now.lines, at + k), now.store)
+  )
+)
+fn use_of(line: Line[Top]) → UseDecl? = (
+  match line.read
+  | Result.ok { value = @top } → (match top.line | TopLine.use { @decl, etc } → decl | _ → none)
+  | _ → none
+)
+fn covers(old: UseDecl, new: UseDecl) → bool = (
+  old.path = new.path
+  ∧ (
+    match (old.names, new.names)
+    | (none, none) → true
+    | (@a, @b) when a ≠ none ∧ b ≠ none → old.brings(b.first) ∧ (∀ n ∈ b.rest · old.brings(n))
+    | _ → false
+  )
+)
+fn new_lines(had: list[Line[Top]], run: list[Line[Top]]) → list[Line[Top]] = (
+  each line ∈ run where ¬ had_already(had, line) · line
+)
+fn had_already(had: list[Line[Top]], line: Line[Top]) → bool = (
+  match use_of(line)
+  | none → false
+  | @new → (∃ old ∈ had · match use_of(old) | none → false | @decl → covers(decl, new))
+)
+fn body_of(lines: list[Line[Top]]) → list[Line[Top]] = (
+  each line ∈ lines where ¬ is_import(line) · line
+)
+fn imported(lines: list[Line[Top]], path: list[Name], name: Name?) → bool = (
+  ∃ line ∈ lines
+  · (
+    match use_of(line)
+    | none → false
+    | @decl → decl.path = path ∧ (match name | none → decl.names = none | @n → decl.brings(n))
+  )
+)
+fn import_step(was: FileTree, path: list[Name], name: Name?, now: FileTree) → bool = (
+  match imported(was.lines, path, name) ∧ each_import_brings(was.lines, path, name)
+  | true → now = was
+  | false → (
+    imported(now.lines, path, name)
+    ∧ nodes_stay(was, now)
+    ∧ body_of(now.lines) = body_of(was.lines)
+    ∧ now.tail = was.tail
+    ∧ (
+      ∀ other ∈ list[Name]
+      · ∀ n ∈ Name? · imported(was.lines, other, n) ⇒ imported(now.lines, other, n)
+    )
+  )
+)
+fn each_import_brings(lines: list[Line[Top]], path: list[Name], name: Name?) → bool = (
+  ∀ line ∈ lines
+  · (
+    match (use_of(line), name)
+    | (@decl ∈ UseDecl, @n ∈ Name) when decl.path = path → decl.names = none ∨ decl.brings(n)
+    | _ → true
+  )
+)
+fn declared(store: Store, slot: Slot?) → Name? ∈ Name? where slot = none ⇒ self = none
+fn is_marked(tree: FileTree, slot: Slot) → bool? ∈ bool? where (
+  ∀ line ∈ tree.lines
+  · (
+    top_slot(line) = slot
+    ⇒ (
+      self
+      = (
+        match line.read
+        | Result.ok { value = Top { line = TopLine.decl { @exported, etc } } } → exported
+        | _ → none
+      )
+    )
+  )
+)
+fn other_marks_stay(was: FileTree, now: FileTree, but: Slot) → bool = (
+  ∀ slot ∈ Slot · slot ≠ but ⇒ is_marked(was, slot) = is_marked(now, slot)
+)
+rule a_line_that_is_no_import_is_always_put must then (
+  ∀ had, run ∈ list[Line[Top]] · ∀ line ∈ run · ¬ is_import(line) ⇒ line ∈ new_lines(had, run)
+)

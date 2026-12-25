@@ -1,0 +1,338 @@
+# fair
+use std.strings
+
+section folders_and_nodes_of_a_design
+
+const design_folder_name: text = "design"
+const fair_extension: text = ".fair"
+
+pub record FolderPath { names: list[Name] }
+  provides Word
+    op word = strings.join(spelled(this.names), "/")
+  pub op top() → FolderPath = FolderPath { names = [] }
+  pub op parse(raw: text) → Result[FolderPath, Unparsed] = read_as(
+    raw,
+    "design folder",
+    match raw
+    | "" → FolderPath.top()
+    | _ → (match names_of(parts(raw, "/")) | none → none | @names → FolderPath { names })
+  )
+  pub op lies_in(self, base: FolderPath) → bool = take(self.names, length(base.names)) = base.names
+  pub op name(self) → Name = (
+    match nth(self.names, length(self.names) - 1)
+    | none → Name { text = design_folder_name }
+    | @own → own
+  )
+  pub op dir(self) → RepoDir = dir_at([design_folder_name] ++ spelled(self.names))
+  pub op in_repo(dir: RepoDir) → FolderPath? = (
+    match steps_of(dir.steps)
+    | [@top, ...@rest] when top = design_folder_name → (
+      match names_of(rest) | none → none | @names → FolderPath { names }
+    )
+    | _ → none
+  )
+  pub op shown(self) → text = (
+    match self.names | [] → design_folder_name | _ → strings.join(spelled(self.names), ".")
+  )
+
+fn spelled(names: list[Name]) → list[text] = each name ∈ names · name.text
+
+fn names_of(steps: list[text]) → list[Name]? = (
+  match (∀ step ∈ steps · is_name(step))
+  | true → (each step ∈ steps · Name { text = step })
+  | false → none
+)
+
+pub record NodePath { steps: (list[Name] where self ≠ []) }
+  provides Word
+    op word = strings.join(spelled(this.steps), ".")
+  provides CitationMark
+  provides Citation
+    op kind = CiteKind { spelled = "node" }
+    op link = Cited.node { path = this }
+    op phrase = this.word()
+  pub op parse(raw: text) → Result[NodePath, Unparsed] = read_as(
+    raw,
+    "node's path",
+    match names_of(parts(raw, "."))
+    | none → none
+    | @steps when steps ≠ [] → NodePath { steps }
+    | _ → none
+  )
+  pub op scope(raw: text) → Result[NodePath?, Unparsed] = (
+    match (raw, NodePath.parse(raw))
+    | (".", _) → Result.ok { value = none }
+    | (_, Result.ok { @value }) → Result.ok { value }
+    | _ → refused_read("design scope", raw)
+  )
+  pub op last(self) → Name
+    rule its_own_name_is_its_last_step must then nth(self.steps, length(self.steps) - 1) = result
+
+section files_of_a_design
+
+pub const ids_table: path = "meta/ids.tsv"
+pub const ties_table: path = "meta/ties.tsv"
+pub const settings_table: path = "meta/settings.toml"
+pub const design_check_name: text = "design"
+
+pub record DesignPath { path: RepoPath, folder: FolderPath } where is_design_path(path, folder)
+  provides Word
+    op word = this.path.steps
+  pub op `of`(folder: FolderPath, stem: Name) → DesignPath ∈ DesignPath where (
+    self.folder = folder ∧ self.path.file_name() = stem.text ++ fair_extension
+  )
+  pub op parse(raw: text) → Result[DesignPath, Unparsed] = read_as(
+    raw,
+    "design file's path",
+    match (RepoPath.parse(raw), FolderPath.parse(strings.join(but_last(parts(raw, "/")), "/")))
+    | (Result.ok { value = @path }, Result.ok { value = @folder }) when is_design_path(
+      path,
+      folder
+    ) → DesignPath { path, folder }
+    | _ → none
+  )
+  pub op is_project(self) → bool = self.path.steps = "project.fair"
+
+fn is_design_path(path: RepoPath, folder: FolderPath) → bool = (
+  strings.ends_with(path.file_name(), fair_extension)
+  ∧ path.file_name() ≠ fair_extension
+  ∧ but_last(parts(path.steps, "/")) = spelled(folder.names)
+)
+
+pub enum TextFile = fair { path: DesignPath } | ids
+  provides Word
+    op word = (
+      match this | TextFile.fair { @path } → path.word() | TextFile.ids → path_text(ids_table)
+    )
+
+pub enum DesignFile = text { file: TextFile } | ties | settings
+  provides Word
+    op word = (
+      match this
+      | DesignFile.text { @file } → file.word()
+      | DesignFile.ties → path_text(ties_table)
+      | DesignFile.settings → path_text(settings_table)
+    )
+  pub op parse(raw: text) → Result[DesignFile, Unparsed] = read_as(
+    raw,
+    "design file",
+    match (raw, DesignPath.parse(raw))
+    | ("meta/ids.tsv", _) → DesignFile.text { file = TextFile.ids }
+    | ("meta/ties.tsv", _) → DesignFile.ties
+    | ("meta/settings.toml", _) → DesignFile.settings
+    | (_, Result.ok { @value }) → DesignFile.text { file = TextFile.fair { path = value } }
+    | _ → none
+  )
+  pub op as_fair(self) → DesignPath? = (
+    match self | DesignFile.text { file = TextFile.fair { @path } } → path | _ → none
+  )
+  pub op in_repo(path: RepoPath) → DesignFile? = (
+    match kept_design.holds(path)
+    | none → none
+    | @under → (match DesignFile.parse(under.steps) | Result.ok { @value } → value | _ → none)
+  )
+  pub op repo_path(self) → RepoPath
+    rule its_place_is_under_the_design_folder must then (
+      result.steps = design_folder_name ++ "/" ++ self.word()
+    )
+  pub op merges_as_rows(path: RepoPath) → bool = (
+    DesignFile.in_repo(path) ∈ [DesignFile.ties, DesignFile.text { file = TextFile.ids }]
+  )
+
+pub opaque record PlainPath { pub path: RepoPath } where DesignFile.in_repo(path) = none
+  pub op try_from(path: RepoPath) → Result[PlainPath, DesignFile] = (
+    match DesignFile.in_repo(path)
+    | none → Result.ok { value = PlainPath { path } }
+    | @file → Result.err { error = file }
+  )
+
+pub record Located { file: DesignFile, line: (int where self ≥ 1)? }
+  pub op phrase(self) → text = (
+    self.file.word() ++ (match self.line | none → "" | @line → ":" ++ strings.decimal(line))
+  )
+
+pub enum PartKey = `section` { node: NodeKey } | folder { path: FolderPath }
+  provides Word
+    op word = (
+      match this | PartKey.section { @node } → node | PartKey.folder { @path } → path.dir().word()
+    )
+  pub op parse(raw: text) → Result[PartKey, Unparsed] = read_as(
+    raw,
+    "part's key",
+    match (is_node_key(raw), RepoDir.parse(raw))
+    | (true, _) → PartKey.section { node = raw }
+    | (_, Result.ok { @value }) → (
+      match FolderPath.in_repo(value) | none → none | @path → PartKey.folder { path }
+    )
+    | _ → none
+  )
+  pub op phrase(self) → text = (
+    match self
+    | PartKey.section { @node } → "part " ++ node
+    | PartKey.folder { @path } → "folder `" ++ path.shown() ++ "`"
+  )
+
+pub record Outlined { of: RepoPath, sections: text, states: set[PartKey] }
+
+pub record TiedNode { fingerprint: ShortHash, within: NodeKey? }
+
+const no_design_files: list[text] = [
+  "a\tb.fair",
+  "my-folder/b.fair",
+  ".fair",
+  "a/b.txt",
+  "a//b.fair"
+]
+const jobs_folder: FolderPath = FolderPath {
+  names = [Name { text = "jobs" }, Name { text = "runs" }]
+}
+
+rule r_a_design_file_lies_in_named_folders must then (
+  (
+    ∀ raw ∈ no_design_files
+    · (
+      DesignPath.parse(raw) = refused_read("design file's path", raw)
+      ∧ DesignFile.parse(raw) = refused_read("design file", raw)
+    )
+  )
+  ∧ (
+    match DesignPath.parse(jobs_folder.word() ++ "/my-runner.fair")
+    | Result.ok { @value } → (
+      value.folder = jobs_folder
+      ∧ ¬ value.is_project()
+      ∧ value.word() = "jobs/runs/my-runner.fair"
+      ∧ (
+        DesignFile.parse(value.word())
+        = Result.ok { value = DesignFile.text { file = TextFile.fair { path = value } } }
+      )
+    )
+    | _ → false
+  )
+)
+
+rule r_a_folder_reads_back_and_shows_dotted must then (
+  FolderPath.parse(jobs_folder.word()) = Result.ok { value = jobs_folder }
+  ∧ FolderPath.parse("") = Result.ok { value = FolderPath.top() }
+  ∧ FolderPath.parse("jobs/") = refused_read("design folder", "jobs/")
+  ∧ jobs_folder.shown() = "jobs.runs"
+  ∧ FolderPath.top().shown() = design_folder_name
+  ∧ jobs_folder.name() = Name { text = "runs" }
+  ∧ FolderPath.top().name() = Name { text = design_folder_name }
+  ∧ jobs_folder.lies_in(FolderPath.top())
+  ∧ ¬ FolderPath.top().lies_in(jobs_folder)
+)
+
+rule r_a_part_reads_back_from_its_key_or_folder must then (
+  (
+    ∀ part ∈ [PartKey.folder { path = jobs_folder }, PartKey.section { node = "00000001" }]
+    · PartKey.parse(part.word()) = Result.ok { value = part }
+  )
+  ∧ PartKey.parse("docs/jobs/") = refused_read("part's key", "docs/jobs/")
+  ∧ FolderPath.in_repo(jobs_folder.dir()) = jobs_folder
+  ∧ PartKey.folder { path = jobs_folder }.phrase() = "folder `jobs.runs`"
+  ∧ Located { file = DesignFile.ties, line = 1 }.phrase() = "meta/ties.tsv:1"
+)
+
+rule r_a_node_path_reads_back must then (
+  NodePath.parse(jobs_folder.shown()) = Result.ok { value = NodePath { steps = jobs_folder.names } }
+  ∧ NodePath.parse("") = refused_read("node's path", "")
+  ∧ NodePath.scope(".") = Result.ok { value = none }
+  ∧ (
+    NodePath.scope(jobs_folder.shown())
+    = Result.ok { value = NodePath { steps = jobs_folder.names } }
+  )
+  ∧ NodePath.scope("a..b") = refused_read("design scope", "a..b")
+)
+
+pub rule r_only_the_two_tables_merge_as_rows must then (
+  ∀ raw ∈ design_places
+  · (
+    DesignFile.merges_as_rows(RepoPath { steps = raw })
+    ⇔ raw ∈ ["design/meta/ids.tsv", "design/meta/ties.tsv"]
+  )
+)
+
+pub rule r_no_file_of_the_top_design_is_written_as_a_plain_one must then (
+  ∀ raw ∈ design_places
+  · (
+    match PlainPath.try_from(RepoPath { steps = raw })
+    | Result.ok { @value } → raw = "crates/a/meta/ids.tsv" ∧ value.path.steps = raw
+    | Result.err { @error } → starts_with(raw, "design/") ∧ raw = "design/" ++ error.word()
+  )
+)
+
+const design_places: list[PlainSteps] = [
+  "design/meta/ids.tsv",
+  "design/meta/ties.tsv",
+  "design/meta/settings.toml",
+  "design/a/b.fair",
+  "crates/a/meta/ids.tsv"
+]
+
+section git_objects
+
+enum GitObject = commit | tree | blob
+
+pub opaque record ObjectKind { object: GitObject }
+  pub op phrase(self) → text = name_of(self.object)
+
+pub interface IdKind
+  op kind() → ObjectKind?
+
+pub record Commit {}
+  provides IdKind
+    op kind = ObjectKind { object = GitObject.commit }
+pub record Tree {}
+  provides IdKind
+    op kind = ObjectKind { object = GitObject.tree }
+pub record Blob {}
+  provides IdKind
+    op kind = ObjectKind { object = GitObject.blob }
+pub record Object {}
+  provides IdKind
+    op kind = none
+
+pub record Oid[K] { hex: (text where is_hex(self, 40)) }
+  provides Word
+    op word = this.hex
+  pub op object(self) → Oid[Object] = Oid { hex = self.hex }
+  pub op parse(raw: text) → Result[Oid[K], Unparsed] = read_as(
+    raw,
+    "git object id",
+    match is_hex(raw, 40) | true → Oid { hex = raw } | false → none
+  )
+
+pub type CommitId = Oid[Commit]
+pub type TreeId = Oid[Tree]
+pub type BlobId = Oid[Blob]
+pub type ObjectId = Oid[Object]
+
+pub rule r_an_id_names_its_object_whatever_its_kind must then (
+  (∀ c ∈ CommitId · c.object().word() = c.word())
+  ∧ (∀ t ∈ TreeId · t.object().word() = t.word())
+  ∧ (∀ b ∈ BlobId · b.object().word() = b.word())
+)
+
+section walks
+
+pub interface Parts[P]
+  op parts() → list[P]
+
+pub interface Text
+
+pub interface Leaf
+  ...Text
+
+section variants_as_types
+
+pub interface Is[E]
+
+pub interface IsUnit[E]
+  ...Is[E]
+  op value() → E
+
+pub interface Has[T]
+  op facts() → T
+
+pub interface All[E]
+  op all() → list[E]

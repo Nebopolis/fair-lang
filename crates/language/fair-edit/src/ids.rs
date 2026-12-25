@@ -1,4 +1,4 @@
-//! `design/meta/ids.tsv`: one row per node, its key, kind, folder, parent,
+//! The design's `meta/ids.tsv`: one row per node, its key, kind, folder, parent,
 //! name and a fingerprint, each cell read as its column says. fmt mints a
 //! row for a node with none, and follows a move, a hand rename and an edit
 //! to the old row as [`follow`] says. A node whose old row is not certain
@@ -65,7 +65,7 @@ impl IdsRow {
     }
 }
 
-/// The exact-match first-line version header of `design/meta/ids.tsv`.
+/// The exact-match first-line version header of the design's `meta/ids.tsv`.
 const HEADER: &str = "# fair-ids 1";
 
 /// Why a line of the table does not read.

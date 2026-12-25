@@ -1,0 +1,115 @@
+# fair
+via deliver.code { path = "../crates/fair-model", adopted = true, lang = rust }
+use std.graph
+use std.sets
+use std.strings
+use language { Design, MachineInvariant, MachineSpec, MachineTransition, StateFieldSpec, machines }
+
+section lowering
+
+pub record LoweredMachine {
+  source_name: (text where self ≠ ""),
+  module_name: (text where is_tla_name(self)),
+  states: list[text],
+  initial: list[text],
+  terminal: list[text],
+  events: list[text],
+  transitions: list[MachineTransition],
+  finite_fields: list[StateFieldSpec],
+  inputs: list[StateFieldSpec],
+  invariants: list[MachineInvariant],
+  state_fields: list[text],
+  refines: text?,
+  tla: text,
+  cfg: text
+}
+pub fn lower_machine(spec: MachineSpec) → LoweredMachine = LoweredMachine {
+  source_name = spec.name,
+  module_name = tla_ident(spec.name),
+  states = spec.states,
+  initial = spec.initial,
+  terminal = spec.terminal,
+  events = spec.events,
+  transitions = spec.transitions,
+  finite_fields = spec.finite_fields,
+  inputs = spec.inputs,
+  invariants = spec.invariants,
+  state_fields = spec.state_fields,
+  refines = spec.refines,
+  tla = tla_text(spec),
+  cfg = cfg_text(spec)
+}
+pub fn lower_design(design: Design) → list[LoweredMachine] = (
+  each spec ∈ machines(design) · lower_machine(spec)
+)
+pub fn emit_lowered(lowered: list[LoweredMachine]) → list[text] = flatten(
+  each m ∈ lowered · [m.module_name ++ ".tla", m.module_name ++ ".cfg"]
+)
+fn tla_ident(raw: text) → (text where is_tla_name(self)) ∈ text where is_tla_name(raw) ⇒ self = raw
+const tla_letters: set[text] = sets.set_of(
+  strings.chars("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
+)
+fn is_tla_name(raw: text) → bool = raw ≠ "" ∧ ¬ starts_with_digit(raw) ∧ is_word_run(raw)
+fn starts_with_digit(raw: text) → bool = (
+  ∃ d ∈ ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"] · starts_with(raw, d)
+)
+fn is_word_run(raw: text) → bool = ∀ c ∈ strings.chars(raw) · c ∈ tla_letters
+fn tla_text(spec: MachineSpec) → text ∈ text where starts_with(
+  self,
+  "---- MODULE " ++ tla_ident(spec.name) ++ " ----\n"
+)
+fn cfg_text(spec: MachineSpec) → text ∈ text where starts_with(self, "SPECIFICATION Spec\n")
+
+section checking_one_machine
+
+pub interface ModelChecker
+  op check(LoweredMachine) → CheckOutcome
+
+pub record BuiltinChecker {}
+  provides ModelChecker
+    op check
+      rule r_the_search_answers_for_the_whole_space must then found_by_search(input, answer)
+
+pub record TlcChecker { jar: path? }
+  provides ModelChecker
+    op check = tlc_outcome(tlc_end(this.jar, input))
+
+pub record Cut { states: bool, successors: bool } where states ∨ successors
+pub record TraceStep { state: text, event: text }
+
+pub enum CheckOutcome =
+  | passed {
+    distinct_states: (int where self ≥ 0),
+    unreachable_states: set[text],
+    trap_cycles: set[set[text]],
+    cut: Cut?
+  }
+  | deadlock { state: text, trace: list[TraceStep] }
+  | violation { property: text, trace: list[TraceStep] }
+  | unavailable { reason: (text where self ≠ "") }
+
+pub fn check_design(design: Design, checker: ModelChecker) → list[
+  (LoweredMachine, CheckOutcome)
+] = each m ∈ lower_design(design) · (m, checker.check(m))
+
+const MAX_FIELD_BFS_STATES: int = 10_000
+const MAX_MOVE_SUCCESSORS: int = 64
+
+section checking_machines_together
+
+pub enum ProductOutcome =
+  | passed { distinct_states: (int where self ≥ 0), truncated: bool }
+  | deadlock { states: list[(text, text)] }
+pub fn check_product(
+  machines: list[LoweredMachine],
+  max_states: int
+) → ProductOutcome ∈ ProductOutcome where product_found(machines, max_states, self)
+pub fn check_interacting_products(machines: list[LoweredMachine], max_states: int) → list[
+  (list[text], ProductOutcome)
+] ∈ list[(list[text], ProductOutcome)] where (
+  ∀ found ∈ self
+  · (
+    ∃ cluster ∈ clusters(machines)
+    · found = (each m ∈ cluster · m.source_name, check_product(cluster, max_states))
+  )
+)

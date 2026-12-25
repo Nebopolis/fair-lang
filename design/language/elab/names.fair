@@ -1,0 +1,162 @@
+# fair
+use language.lang_base { Reported }
+use language.names { FieldId, Sym }
+
+section what_a_name_reaches
+
+enum Events = no | `on` | `when`
+  op named(self) → bool = self ≠ Events.no
+
+enum Reached =
+  | symbol { sym: Sym }
+  | value { base: Sym, members: (list[text] where self ≠ []) }
+  | local { sym: Sym }
+  | own { field: FieldId }
+  | instance
+  | two_ways { why: Reported }
+  | missed { why: Reported }
+
+record Seen {
+  local: Sym?,
+  event: Sym?,
+  own: FieldId?,
+  scoped: Sym?,
+  scoped_is_variant: bool,
+  asks: bool,
+  asked: set[Sym]
+} where (asked ≠ {} ⇒ asks) ∧ (scoped_is_variant ⇒ scoped ≠ none)
+
+fn two_ways_said(asked: set[Sym]) → Reported ∈ Reported
+fn missed_said(asks: bool) → Reported ∈ Reported
+
+fn or_two_ways(seen: Seen, found: Reached) → Reached = (
+  match seen.asked = {}
+  | true → found
+  | false → Reached.two_ways { why = two_ways_said(seen.asked) }
+)
+
+fn reached_alone(seen: Seen, events: Events) → Reached = (
+  match seen
+  | Seen { local = @sym, etc } when sym ≠ none → or_two_ways(seen, Reached.local { sym })
+  | Seen { event = @sym, @scoped, etc } when sym ≠ none ∧ events.named() → (
+    match events = Events.when ∧ scoped ≠ none
+    | true → or_two_ways(seen, Reached.symbol { sym })
+    | false → Reached.symbol { sym }
+  )
+  | Seen { own = @field, etc } when field ≠ none → or_two_ways(seen, Reached.own { field })
+  | Seen { scoped = @sym, etc } when sym ≠ none ∧ ¬ seen.scoped_is_variant → or_two_ways(
+    seen,
+    Reached.symbol { sym }
+  )
+  | Seen { asks = true, etc } → the_one_asked(seen.asked)
+  | Seen { scoped = @sym, etc } when sym ≠ none → Reached.symbol { sym }
+  | _ → Reached.missed { why = missed_said(seen.asks) }
+)
+fn the_one_asked(asked: set[Sym]) → Reached ∈ Reached where (
+  match self
+  | Reached.symbol { @sym } → asked = { sym }
+  | Reached.missed { etc } → asked = {}
+  | Reached.two_ways { etc } → length(asked) > 1
+  | _ → false
+)
+
+rule r_a_name_that_reads_two_ways_is_never_picked_in_silence must then (
+  ∀ seen ∈ Seen
+  · (
+    seen.asked ≠ {}
+    ∧ (seen.local ≠ none ∨ seen.own ≠ none ∨ (seen.scoped ≠ none ∧ ¬ seen.scoped_is_variant))
+    ⇒ (
+      reached_alone(seen, Events.no) is two_ways
+      ∧ (seen.own = none ⇒ reached_alone(seen, Events.when) is two_ways)
+    )
+  )
+)
+rule r_a_local_hides_every_other_meaning must then (
+  ∀ seen ∈ Seen
+  · (
+    ∀ events ∈ Events
+    · (
+      seen.asked = {} ∧ seen.local ≠ none
+      ⇒ reached_alone(seen, events) = Reached.local { sym = seen.local }
+    )
+  )
+)
+rule r_an_event_is_named_only_where_an_event_stands must then (
+  ∀ seen ∈ Seen
+  · (
+    seen.local = none ∧ seen.event ≠ none
+    ⇒ (
+      reached_alone(seen, Events.on) = Reached.symbol { sym = seen.event }
+      ∧ (
+        seen.scoped = none ⇒ reached_alone(seen, Events.when) = Reached.symbol { sym = seen.event }
+      )
+      ∧ reached_alone(seen, Events.no) = reached_alone(Seen { ...seen, event = none }, Events.no)
+    )
+  )
+)
+rule r_a_variant_in_scope_stands_where_no_enum_is_asked must then (
+  ∀ seen ∈ Seen
+  · (
+    match seen.scoped
+    | none → true
+    | @sym → (
+      seen.local = none ∧ seen.own = none ∧ seen.scoped_is_variant ∧ ¬ seen.asks
+      ⇒ reached_alone(seen, Events.no) = Reached.symbol { sym }
+    )
+  )
+)
+rule r_one_enum_asked_says_the_variant_and_two_do_not must then (
+  ∀ a, b ∈ Sym
+  · (
+    the_one_asked({ a }) = Reached.symbol { sym = a }
+    ∧ (a ≠ b ⇒ the_one_asked({ a, b }) is two_ways)
+    ∧ the_one_asked({}) is missed
+  )
+)
+rule r_a_variant_is_read_of_the_enum_its_place_asks must then (
+  ∀ seen ∈ Seen
+  · (
+    ∀ asked ∈ seen.asked
+    · (
+      seen.local = none ∧ seen.own = none ∧ (seen.scoped = none ∨ seen.scoped_is_variant)
+      ⇒ (
+        match reached_alone(seen, Events.no)
+        | Reached.symbol { @sym } → sym ∈ seen.asked
+        | Reached.two_ways { etc } → true
+        | _ → false
+      )
+    )
+  )
+)
+
+section what_the_machines_that_reach_a_name_say
+
+type InstanceType
+enum Instance = unheld | held { ty: InstanceType } | mixed
+
+fn instance_of(machines: set[InstanceType?]) → Instance ∈ Instance where (
+  match self
+  | unheld → (∀ ty ∈ machines · ty = none)
+  | held { @ty } → ty ∈ machines ∧ (∀ other ∈ machines · other = none ∨ other = ty)
+  | mixed → (∃ a, b ∈ machines · a ≠ none ∧ b ≠ none ∧ a ≠ b)
+)
+rule r_machines_over_two_types_give_no_instance must then (
+  ∀ a, b ∈ InstanceType
+  · instance_of({ a, b }) = (match a = b | true → Instance.held { ty = a } | false → Instance.mixed)
+)
+rule r_a_machine_that_failed_to_read_changes_no_instance must then (
+  ∀ a ∈ InstanceType · instance_of({ a, none }) = instance_of({ a })
+)
+
+fn carried_event(events: set[Sym], in_scope: bool, alone: bool) → Sym? ∈ Sym? where (
+  match self
+  | none → in_scope ∨ ¬ alone ∨ length(events) ≠ 1
+  | @one → ¬ in_scope ∧ alone ∧ events = { one }
+)
+rule r_a_flow_names_the_one_event_its_receiver_has_of_a_name_no_scope_gives must then (
+  ∀ a, b ∈ Sym
+  · (
+    carried_event({ a, b }, false, true) = (match a = b | true → a | false → none)
+    ∧ carried_event({ a }, true, true) = none
+  )
+)

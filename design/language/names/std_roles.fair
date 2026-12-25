@@ -1,0 +1,176 @@
+# fair
+use std.sets
+
+section finding_codes
+
+pub enum NamesCode =
+  | unresolved
+  | private
+  | twice
+  | clash
+  | cycle
+  | no_row
+  | row_ambiguous
+  | shared_id
+  | stale_row
+  | renamed
+  | internal
+  | left
+  | mark
+  | check
+  | ambiguous
+  | instances
+  | `interface`
+
+pub fn code_of(miss: Miss, alone: bool) → NamesCode
+  | Miss.private, _ → NamesCode.private
+  | Miss.twice, _ → NamesCode.twice
+  | Miss.ambiguous, true → NamesCode.ambiguous
+  | Miss.ambiguous, false → NamesCode.clash
+  | Miss.clash, _ → NamesCode.clash
+  | Miss.core, _ → NamesCode.clash
+  | _, _ → NamesCode.unresolved
+
+pub enum CheckCode = every_of { word: Name } | one { word: Name, code: Name }
+  pub op takes(self, word: Name, code: Name) → bool
+    | CheckCode.every_of { word = @own }, _, _ → own = word
+    | CheckCode.one { word = @own, code = @only }, _, _ → own = word ∧ only = code
+
+section roles_of_std
+
+pub enum StdError =
+  | no_module { name: Name }
+  | duplicate_module { name: Name }
+  | missing { word: Name, wants: SymbolKind }
+  | missing_variant { word: Name, variant: Name }
+  | extra { word: Name, variant: Name }
+  | shadows { module: Name, declaration: Name }
+  | marks { faults: list[Reported] }
+  | faults { faults: list[Reported] }
+
+pub record Word { spelling: Name, kind: SymbolKind, many: bool, optional: bool }
+pub record Mark { sym: Sym, word: Name }
+
+fn marked(marks: list[Mark], word: Word) → list[Sym] = (
+  each m ∈ marks
+  where (
+    m.word = word.spelling
+    ∧ m.sym.kind = word.kind
+    ∧ first(each o ∈ marks where o.sym = m.sym · o) = m
+  )
+  · m.sym
+)
+
+pub fn given_by(marks: list[Mark], words: list[Word]) → Result[
+  map[Name, list[Sym]],
+  StdError
+] ∈ Result[map[Name, list[Sym]], StdError] where (
+  match self
+  | Result.err { error = StdError.missing { word = @lacking, @wants } } → (
+    ∃ w ∈ words · w.spelling = lacking ∧ w.kind = wants ∧ ¬ w.optional ∧ marked(marks, w) = []
+  )
+  | Result.err → false
+  | Result.ok { value = @table } → (
+    ∀ w ∈ words
+    · lookup(table, w.spelling) = marked(marks, w) ∧ (w.optional ∨ marked(marks, w) ≠ [])
+  )
+)
+
+fn mark_reads(mark: Mark, earlier: list[Mark], known: list[Word]) → bool = (
+  (count w ∈ known · w.spelling = mark.word) = 1
+  ∧ (
+    ∀ w ∈ known
+    · (
+      w.spelling = mark.word
+      ⇒ w.kind = mark.sym.kind ∧ (w.many ∨ (∀ m ∈ earlier · m.word ≠ mark.word))
+    )
+  )
+  ∧ (∀ m ∈ earlier · m.sym ≠ mark.sym)
+)
+
+fn faults_after(earlier: list[Mark], marks: list[Mark], known: list[Word]) → list[Mark]
+  | _, [], _ → []
+  | _, [@mark, ...@later], _ → (
+    (each m ∈ [mark] where ¬ mark_reads(m, earlier, known) · m)
+    ++ faults_after(earlier ++ [mark], later, known)
+  )
+
+pub fn mark_faults(marks: list[Mark], known: list[Word]) → list[Mark] = faults_after(
+  [],
+  marks,
+  known
+)
+
+pub rule r_a_role_filled_twice_faults_the_second must then (
+  ∀ a, b ∈ Sym
+  · (
+    ∀ word ∈ Word
+    · (
+      a ≠ b ∧ a.kind = word.kind ∧ b.kind = word.kind ∧ ¬ word.many
+      ⇒ (
+        mark_faults(
+          [Mark { sym = a, word = word.spelling }, Mark { sym = b, word = word.spelling }],
+          [word]
+        )
+        = [Mark { sym = b, word = word.spelling }]
+      )
+    )
+  )
+)
+
+pub rule r_a_word_no_vocabulary_claims_is_a_fault must then (
+  ∀ sym ∈ Sym · ∀ word ∈ Name · mark_faults([Mark { sym, word }], []) = [Mark { sym, word }]
+)
+
+pub fn cases_found(declared: list[Name], decided: set[Name]) → bool = (
+  sets.set_of(declared) = decided
+)
+
+section std_as_it_is_read
+
+const language: Name = "language"
+
+pub opaque record StdFiles {
+  files: set[Name],
+  extra: set[Name] = {},
+  imported: set[Name] = {},
+  bare: Name
+} where language ∈ files ∧ sets.disjoint(extra, imported)
+  pub op new(bare: Name) → StdFiles = StdFiles { files = { language }, bare }
+  pub op module(self, name: Name) → Result[StdFiles, StdError] = (
+    match name ∈ self.files
+    | true → Result.err { error = StdError.duplicate_module { name } }
+    | false → Result.ok { value = StdFiles { ...self, files = self.files ∪ { name } } }
+  )
+  pub op extra_module(self, name: Name) → Result[StdFiles, StdError] = (
+    match name ∈ self.extra ∪ self.imported
+    | true → Result.err { error = StdError.duplicate_module { name } }
+    | false → Result.ok { value = StdFiles { ...self, extra = self.extra ∪ { name } } }
+  )
+  pub op import(self, name: Name) → Result[StdFiles, StdError] = (
+    match name ∈ self.extra ∪ self.imported
+    | true → Result.err { error = StdError.duplicate_module { name } }
+    | false → Result.ok { value = StdFiles { ...self, imported = self.imported ∪ { name } } }
+  )
+  pub op read_order(self) → list[Name]
+    rule the_language_is_read_first_and_the_bare_module_last must then (
+      sets.set_of(result) = self.files
+      ∧ sets.distinct(result)
+      ∧ first(result) = language
+      ∧ (
+        self.bare ∈ self.files ∧ self.bare ≠ language
+        ⇒ (∀ n ∈ result · n ≠ self.bare ⇒ sets.precedes(result, n, self.bare))
+      )
+    )
+
+pub rule r_a_module_added_twice_is_refused must then (
+  ∀ std ∈ StdFiles
+  · (
+    ∀ name ∈ Name
+    · (
+      match std.module(name)
+      | Result.ok { @value } → value.module(name) is err
+      | _ → name ∈ std.files
+    )
+  )
+)

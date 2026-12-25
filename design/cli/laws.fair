@@ -1,0 +1,361 @@
+# fair
+use language { Design, DesignAudit, Finding, NoDesign, Query, ReadAnswer, audit }
+use model {
+  BuiltinChecker,
+  CheckOutcome,
+  Crossing,
+  ProbeCoverage,
+  ProbeObservation,
+  ProductOutcome,
+  Stands
+}
+use model { TraceReport }
+
+section when_a_command_fails
+
+rule r_reference_and_version_need_no_design must then (
+  ∀ c ∈ Command
+  · (
+    ∀ why ∈ NoDesign
+    · c is reference ∨ c is version ⇒ outcome_of(c, why, [Seen.told]) = Outcome.passed
+  )
+)
+rule r_one_part_gone_wrong_fails_the_command must then (
+  ∀ c ∈ Command
+  · (
+    ∀ bad ∈ list[text]
+    · (
+      bad ≠ []
+      ⇒ (
+        outcome_of(c, none, [Seen.told, Seen.misfits { lines = bad }])
+        = (match clashes(c) | true → Outcome.refused | false → Outcome.failed)
+      )
+    )
+  )
+)
+rule r_fmt_check_fails_exactly_where_fmt_fails_or_would_write must then (
+  ∀ c ∈ Command
+  · (
+    ∀ is_refused ∈ bool
+    · (
+      ∀ changed ∈ set[path]
+      · (
+        ∀ doubts ∈ list[Finding]
+        · (
+          part_of(c, Seen.formatted { is_check = true, is_refused, changed, doubts }) = Part.well
+          ⇔ (
+            changed = {}
+            ∧ (
+              part_of(c, Seen.formatted { is_check = false, is_refused, changed, doubts })
+              = Part.well
+            )
+          )
+        )
+      )
+    )
+  )
+)
+rule r_fmt_fails_where_it_is_refused_and_on_a_doubt must then (
+  ∀ c ∈ Command
+  · (
+    ∀ is_refused ∈ bool
+    · (
+      ∀ changed ∈ set[path]
+      · (
+        ∀ doubts ∈ list[Finding]
+        · (
+          part_of(c, Seen.formatted { is_check = false, is_refused, changed, doubts }) = Part.wrong
+          ⇔ is_refused ∨ doubts ≠ []
+        )
+      )
+    )
+  )
+)
+rule r_a_name_that_names_nothing_fails_a_read must then (
+  ∀ c ∈ Command
+  · ∀ answer ∈ ReadAnswer · part_of(c, Seen.answer { answer }) = Part.wrong ⇔ answer.unfound ≠ []
+)
+rule r_audit_fails_on_a_failed_rule_alone must then (
+  ∀ c ∈ Command
+  · (
+    ∀ audit ∈ DesignAudit
+    · part_of(c, Seen.audited { audit }) = Part.wrong ⇔ audit.failed_rules ≠ []
+  )
+)
+rule r_machines_that_stop_together_fail must then (
+  ∀ c ∈ Command
+  · (
+    ∀ outcomes ∈ list[ProductOutcome]
+    · part_of(c, Seen.products { outcomes }) = Part.well ⇔ (∀ o ∈ outcomes · o is passed)
+  )
+)
+
+section what_a_command_must_have_seen
+
+fn asked_query(c: Command) → Query? = (
+  match c
+  | Command.show { @node, etc } → Query.show { node }
+  | Command.refs { @node, etc } → Query.refs { node }
+  | Command.grants { @`component`, etc } → Query.grants { node = `component` }
+  | Command.explain { @`rule`, etc } → Query.explain { node = `rule` }
+  | Command.render { @nodes, etc } → Query.render { nodes, is_review = false }
+  | Command.untyped { etc } → Query.untyped
+  | Command.open { etc } → Query.open
+  | Command.profile { @filter, etc } → Query.profile { filter }
+  | _ → none
+)
+fn read_answer(design: Design, query: Query) → Seen = (
+  match design.ask(query)
+  | Result.ok { value = @answer } → Seen.answer { answer }
+  | Result.err { @error } → Seen.faulted { why = Fault.language { error } }
+)
+fn findings_of(design: Design, part: text?) → Seen = (
+  match part
+  | none → Seen.findings { found = design.check(none, []).findings }
+  | "." → Seen.findings { found = design.check(none, []).findings }
+  | @words → (
+    match design.check(none, []).scope(words)
+    | Result.ok { @value } → Seen.findings { found = value.findings }
+    | Result.err { @error } → Seen.faulted { why = Fault.language { error } }
+  )
+)
+fn answers_asked(c: Command, d: Design) → list[Seen] = (
+  match asked_query(c) | none → [] | @query → [read_answer(d, query)]
+)
+fn files_left_out(d: Design) → list[Seen] = (
+  match d.unread() | @files when files ≠ {} → [Seen.left_out { files }] | _ → []
+)
+fn is_work_of(c: Command, d: Design, seen: list[Seen]) → bool = (
+  match c
+  | Command.check { @at, etc } → seen = [findings_of(d, part_asked(at))]
+  | Command.audit { etc } → (
+    seen = [Seen.audited { audit = audit(d.check(none, [])) }] ++ files_left_out(d)
+  )
+  | Command.fmt { @check, etc } → (∃ s ∈ seen · is_fmt_of(d, check, s))
+  | Command.verify { etc } → (
+    (∀ s ∈ machines_seen(c, d) ++ files_left_out(d) · s ∈ seen) ∧ does_what_verify_is_asked(c, seen)
+  )
+  | Command.reference { etc } → seen ≠ []
+  | Command.version → seen = [Seen.told]
+  | _ → seen ≠ [] ∧ (∀ s ∈ answers_asked(c, d) ++ files_left_out(d) · s ∈ seen)
+)
+fn is_fmt_of(d: Design, check: bool, seen: Seen) → bool = (
+  match (seen, d.fmt(none))
+  | (Seen.formatted { @is_check, @is_refused, etc }, Result.err { etc }) → (
+    is_check = check ∧ is_refused
+  )
+  | (Seen.formatted { @is_check, @is_refused, @changed, etc }, Result.ok { @value }) → (
+    is_check = check ∧ ¬ is_refused ∧ (changed = {} ⇔ value.is_empty())
+  )
+  | _ → false
+)
+fn does_what_verify_is_asked(c: Command, seen: list[Seen]) → bool = (
+  match c
+  | Command.verify { @traces, @z3, etc } → (
+    (traces ≠ none ⇒ (∃ s ∈ seen · s is trace ∨ s is faulted))
+    ∧ (z3 ⇒ (∃ s ∈ seen · s is crossed ∨ s is faulted))
+    ∧ (runs_probes(c) ⇒ (∃ s ∈ seen · s is probes ∨ s is faulted))
+  )
+  | _ → true
+)
+
+fn ran(c: Command, d: Design) → list[Seen] ∈ list[Seen] where is_work_of(c, d, self)
+
+rule r_a_command_that_answers_has_done_its_work must then (
+  ∀ d ∈ Design · ∀ c ∈ Command · is_work_of(c, d, ran(c, d))
+)
+rule r_a_file_that_does_not_read_fails_check must then (
+  ∀ d ∈ Design · ∀ c ∈ Command · d.unread() ≠ {} ⇒ part_of(c, findings_of(d, none)) = Part.wrong
+)
+rule r_a_file_that_does_not_read_fails_fmt must then (
+  ∀ d ∈ Design
+  · (
+    ∀ c ∈ Command
+    · (
+      ∀ check ∈ bool
+      · ∀ seen ∈ Seen · d.unread() ≠ {} ∧ is_fmt_of(d, check, seen) ⇒ part_of(c, seen) = Part.wrong
+    )
+  )
+)
+rule r_a_word_that_names_nothing_is_refused_by_check must then (
+  ∀ d ∈ Design
+  · (
+    ∀ words ∈ text
+    · (
+      words ≠ "." ∧ d.check(none, []).scope(words) is err
+      ⇒ part_of(Command.version, findings_of(d, words)) = Part.nothing_there
+    )
+  )
+)
+rule r_tlc_that_is_not_there_fails_nothing must then (
+  ∀ c ∈ Command
+  · (
+    ∀ reason ∈ (text where self ≠ "")
+    · part_of(c, Seen.machines { outcomes = [CheckOutcome.unavailable { reason }] }) = Part.well
+  )
+)
+rule r_options_that_clash_are_refused must then (
+  ∀ c ∈ Command · ∀ seen ∈ list[Seen] · clashes(c) ⇒ outcome_of(c, none, seen) = Outcome.refused
+)
+
+rule r_fair_check_passes_exactly_where_the_check_does must then (
+  ∀ d ∈ Design
+  · (
+    ∀ dir ∈ text
+    · (
+      outcome_of(Command.check { at = [dir] }, none, ran(Command.check { at = [dir] }, d))
+      = Outcome.passed
+      ⇔ d.check(none, []).passes()
+    )
+  )
+)
+rule r_fair_fmt_passes_only_where_every_file_reads must then (
+  ∀ d ∈ Design
+  · outcome_of(Command.fmt {}, none, ran(Command.fmt {}, d)) = Outcome.passed ⇒ d.unread() = {}
+)
+rule r_fair_fmt_check_passes_only_where_fmt_would_write_nothing must then (
+  ∀ d ∈ Design
+  · (
+    ∀ c ∈ { Command.fmt { check = true } }
+    · (
+      outcome_of(c, none, ran(c, d)) = Outcome.passed
+      ⇒ (match d.fmt(none) | Result.err { etc } → false | Result.ok { @value } → value.is_empty())
+    )
+  )
+)
+rule r_fair_audit_passes_exactly_where_no_rule_failed must then (
+  ∀ d ∈ Design
+  · (
+    outcome_of(Command.audit {}, none, ran(Command.audit {}, d)) = Outcome.passed
+    ⇔ audit(d.check(none, [])).failed_rules = [] ∧ d.unread() = {}
+  )
+)
+rule r_fair_verify_passes_only_where_no_machine_stops_or_breaks must then (
+  ∀ d ∈ Design
+  · (
+    ∀ o ∈ outcomes_by(d, BuiltinChecker {})
+    · (
+      outcome_of(Command.verify {}, none, ran(Command.verify {}, d)) = Outcome.passed
+      ⇒ ¬ (o is deadlock ∨ o is violation)
+    )
+  )
+)
+rule r_fair_show_passes_only_where_the_node_is_there must then (
+  ∀ d ∈ Design
+  · (
+    ∀ node ∈ text
+    · (
+      outcome_of(Command.show { node }, none, ran(Command.show { node }, d)) = Outcome.passed
+      ⇒ d.ask(Query.show { node }) is ok ∧ d.unread() = {}
+    )
+  )
+)
+
+section when_verify_has_nothing_to_do
+
+rule r_what_reads_a_machine_is_refused_where_there_is_none must then (
+  ∀ c ∈ Command
+  · (
+    c is verify { z3 = false, tlc = true }
+    ∨ c is verify { z3 = false, product = true }
+    ∨ (match c | Command.verify { z3 = false, @emit, etc } → emit ≠ none | _ → false)
+    ∨ (match c | Command.verify { z3 = false, @traces, etc } → traces ≠ none | _ → false)
+    ∨ (match c | Command.verify { z3 = false, @witnesses, etc } → witnesses ≠ none | _ → false)
+    ⇒ part_of(c, Seen.machines { outcomes = [] }) = Part.nothing_there
+  )
+)
+rule r_probes_alone_and_z3_need_no_machine must then (
+  ∀ c ∈ Command
+  · (
+    c is verify { z3 = true }
+    ∨ (
+      c
+      is verify {
+        probes = true,
+        emit = none,
+        traces = none,
+        witnesses = none,
+        product = false,
+        tlc = false
+      }
+    )
+    ⇒ part_of(c, Seen.machines { outcomes = [] }) = Part.well
+  )
+)
+rule r_a_folder_of_probes_or_a_carry_back_runs_them must then (
+  ∀ c ∈ Command
+  · (
+    match c
+    | Command.verify { @probes, @probes_dir, @write_probes, etc } → (
+      runs_probes(c) ⇔ probes ∨ probes_dir ≠ none ∨ write_probes
+    )
+    | _ → ¬ runs_probes(c)
+  )
+)
+rule r_an_empty_trace_no_probe_and_no_question_are_refused must then (
+  ∀ c ∈ Command
+  · (
+    ∀ coverage ∈ ProbeCoverage
+    · (
+      ∀ report ∈ TraceReport
+      · (
+        (
+          report.events_checked = 0 ∧ report.mismatches = []
+          ⇒ part_of(c, Seen.trace { report }) = Part.nothing_there
+        )
+        ∧ part_of(c, Seen.probes { seen = [], coverage }) = Part.nothing_there
+        ∧ (
+          part_of(c, Seen.crossed { crossing = Crossing { goals = [], unasked = {} } })
+          = Part.nothing_there
+        )
+      )
+    )
+  )
+)
+rule r_a_failed_probe_fails must then (
+  ∀ c ∈ Command
+  · (
+    ∀ seen ∈ list[ProbeObservation]
+    · (
+      ∀ coverage ∈ ProbeCoverage
+      · ∀ o ∈ seen · o.status.is_failure() ⇒ part_of(c, Seen.probes { seen, coverage }) = Part.wrong
+    )
+  )
+)
+rule r_coverage_is_asked_only_where_required must then (
+  ∀ c ∈ Command
+  · (
+    ∀ o ∈ ProbeObservation
+    · (
+      ∀ coverage ∈ ProbeCoverage
+      · (
+        ¬ o.status.is_failure()
+        ⇒ part_of(c, Seen.probes { seen = [o], coverage }) = Part.wrong
+        ⇔ asks_coverage(c) ∧ coverage.uncovered ≠ []
+      )
+    )
+  )
+)
+rule r_a_prover_that_says_otherwise_fails must then (
+  ∀ c ∈ Command
+  · (
+    ∀ crossing ∈ Crossing
+    · (
+      ∀ g ∈ crossing.goals
+      · g.stands() = Stands.otherwise_said ⇒ part_of(c, Seen.crossed { crossing }) = Part.wrong
+    )
+  )
+)
+rule r_each_file_asked_for_is_written must then (
+  ∀ c ∈ Command
+  · (
+    match c
+    | Command.verify { @emit, @witnesses, @write_probes, @z3, etc } → (
+      (Written.solver_scripts ∈ written_by(c) ⇔ z3 ∧ emit ≠ none)
+      ∧ (Written.lowered_files ∈ written_by(c) ⇔ emit ≠ none)
+      ∧ (Written.witness_file ∈ written_by(c) ⇔ witnesses ≠ none)
+      ∧ (Written.probe_tables ∈ written_by(c) ⇔ write_probes)
+    )
+    | _ → true
+  )
+)

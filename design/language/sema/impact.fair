@@ -1,0 +1,70 @@
+# fair
+use language.names { RuleId, Sym }
+use std.graph
+use std.sets
+
+section what_an_edit_may_affect
+
+pub record ImpactGraph {
+  edges: set[graph.edge[Sym]],
+  under: set[graph.edge[Sym]],
+  carried_by: set[graph.edge[Sym]],
+  reaches_holders: set[Sym],
+  design_laws: set[Sym],
+  writes_everything: set[Sym],
+  calls: set[graph.edge[Sym]],
+  callee_rules: map[Sym, set[RuleId]],
+  rule_calls: set[graph.edge[Sym]]
+}
+  op couples_all(self, sym: Sym) → bool = sym ∈ self.design_laws ∪ self.writes_everything
+  op descendants(self, holder: Sym) → set[Sym] = (
+    match graph.reach(self.under, { holder })
+    | @inside → (
+      inside ∖ { holder } ∪ sets.union_all(each one ∈ inside · graph.next_of(self.carried_by, one))
+    )
+  )
+  op affects(self, forced: set[Sym]) → set[graph.edge[Sym]] = (
+    self.edges
+    ∪ sets.union_all(
+      each holder ∈ self.reaches_holders ∪ forced
+      · each inside ∈ self.descendants(holder) · graph.edge { from = holder, to = inside }
+    )
+  )
+  pub op closure(self, seeds: set[Sym], forced: set[Sym]) → set[Sym]? = (
+    match graph.reach(self.affects(forced), seeds)
+    | @affected when (∃ sym ∈ affected · self.couples_all(sym)) → none
+    | @affected → affected
+  )
+  pub op reachable_call_rules(self, root: Sym) → set[RuleId] = sets.union_all(
+    each sym ∈ graph.reach(self.calls ∪ self.rule_calls, { root })
+    · match lookup(self.callee_rules, sym) | none → {} | @rules → rules
+  )
+
+pub rule r_an_edit_affects_what_it_seeds must then (
+  ∀ impact ∈ ImpactGraph
+  · (
+    ∀ seeds, forced ∈ set[Sym]
+    · match impact.closure(seeds, forced) | none → true | @affected → seeds ⊆ affected
+  )
+)
+pub rule r_what_is_affected_affects_its_readers must then (
+  ∀ impact ∈ ImpactGraph
+  · (
+    ∀ seeds, forced ∈ set[Sym]
+    · (
+      ∀ edge ∈ impact.edges
+      · (
+        match impact.closure(seeds, forced)
+        | none → true
+        | @affected → edge.from ∈ affected ⇒ edge.to ∈ affected
+      )
+    )
+  )
+)
+pub rule r_an_edited_law_has_no_bounded_effect must then (
+  ∀ impact ∈ ImpactGraph
+  · (
+    ∀ seeds, forced ∈ set[Sym]
+    · ∀ law ∈ impact.design_laws · law ∈ seeds ⇒ impact.closure(seeds, forced) = none
+  )
+)

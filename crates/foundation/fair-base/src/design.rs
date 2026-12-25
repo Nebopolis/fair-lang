@@ -22,12 +22,12 @@ pub use part::{Outlined, PartKey};
 /// The name of the folder a design lives in, at the repository's top.
 pub(crate) const DESIGN: &str = "design";
 
-/// The path of a `.fair` file from `design/`: its folder, then one plain
+/// The path of a `.fair` file from the design folder: its folder, then one plain
 /// step, its file, that ends in `.fair` after a stem. Its order is its
 /// text's.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Leaf, SavedWord)]
 pub struct DesignPath {
-    /// The path under `design/`, which orders it.
+    /// The path under the design folder, which orders it.
     path: RepoPath,
     /// The folder it lies in, read once from `path`.
     folder: FolderPath,
@@ -63,13 +63,13 @@ impl DesignPath {
         self.path.as_str() == "project.fair"
     }
 
-    /// The path under `design/`, as a repository path from there.
+    /// The path under the design folder, as a repository path from there.
     pub(crate) fn under_design(&self) -> &RepoPath {
         &self.path
     }
 }
 
-/// The path `text` spells from `design/`: each folder a name, and a last
+/// The path `text` spells from the design folder: each folder a name, and a last
 /// step [`crate::repo`]'s rule takes that ends in `.fair` after a stem.
 impl FromStr for DesignPath {
     type Err = Unparsed;
@@ -90,20 +90,20 @@ impl FromStr for DesignPath {
     }
 }
 
-/// Its path under `design/`.
+/// Its path under the design folder.
 impl crate::Word for DesignPath {
     fn word(&self) -> impl fmt::Display + '_ {
         crate::Word::word(&self.path)
     }
 }
 
-/// A design folder from `design/`: its folders' names from the top one
-/// down, none for the top folder, `design/` itself.
+/// A folder of the design, by its path in it: its folders' names from the top one
+/// down, none for the top folder, the whole design.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Leaf, SavedWord)]
 pub struct FolderPath(Box<[Name]>);
 
 impl FolderPath {
-    /// The design's top folder, `design/` itself.
+    /// The design's top folder, which holds all the others.
     #[must_use]
     pub fn top() -> FolderPath {
         FolderPath(Box::new([]))
@@ -137,7 +137,7 @@ impl FolderPath {
     }
 
     /// The design folder that the repository directory `dir` is, or `None`
-    /// when `dir` is no folder under `design/`: `design/` itself or a
+    /// when `dir` is no folder under the design's top folder: the top folder itself or a
     /// directory under it whose every step is a name.
     #[must_use]
     pub(crate) fn in_repo(dir: &RepoDir) -> Option<FolderPath> {
@@ -209,7 +209,7 @@ impl crate::Word for FolderPath {
     }
 }
 
-/// A node's path from `design/`: its folders, then the names of the nodes
+/// A node's path from the design folder: its folders, then the names of the nodes
 /// from the top-level one down, `jobs.runners.job.key`. Every step is a
 /// name, and there is at least one.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Leaf, SavedWord)]
@@ -241,7 +241,7 @@ impl NodePath {
         &self.0[self.0.len().saturating_sub(1)]
     }
 
-    /// The scope `words` spell, as a person or a worker writes one: none for `.`, `design/` itself, else the path of a folder or a node. The one reader of `.` as the whole design.
+    /// The scope `words` spell, as a person or a worker writes one: none for `.`, the design folder itself, else the path of a folder or a node. The one reader of `.` as the whole design.
     ///
     /// # Errors
     /// The words are neither `.` nor a path.
@@ -314,7 +314,7 @@ impl Located {
 }
 
 impl fmt::Display for Located {
-    /// Its file's path under `design/`, and `:` and the line where it is one.
+    /// Its file's path under the design folder, and `:` and the line where it is one.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.file.fmt(f)?;
         match self.line {

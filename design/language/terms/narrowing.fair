@@ -1,0 +1,53 @@
+# fair
+use language.types { TyId }
+use std.observed
+use std.sets
+
+section what_a_condition_tells_of_a_place
+
+pub record Narrowed { place: TermRef, ty: TyId }
+fn within_pattern(subject: TyId, pat: Pat) → TyId? ∈ TyId?
+  via observed.observed
+fn outside_pattern(subject: TyId, pat: Pat) → TyId? ∈ TyId?
+  via observed.observed
+fn compared_with(place: TermRef, other: TermRef, same: bool) → TyId? ∈ TyId?
+  via observed.observed
+fn within_type(elem: TyId, asked: TyId, held: bool) → TyId? ∈ TyId?
+  via observed.observed
+pub fn narrows(cond: TermRef, holds: bool) → set[Narrowed]
+  | TermRef { form = narrowed, parts = [@inner], etc }, @h → narrows(inner, h)
+  | TermRef { form = operation { how = coerce { etc } }, parts = [@inner], etc }, @h → narrows(
+    inner,
+    h
+  )
+  | TermRef { form = operation { how = negation { etc } }, parts = [@inner], etc }, @h → narrows(
+    inner,
+    ¬ h
+  )
+  | TermRef { form = operation { how = logic { @join } }, parts = [@l, @r], etc }, @h → (
+    match sides_when(join, h)
+    | @sides when sides ≠ none → narrows(l, sides.0) ∪ narrows(r, sides.1)
+    | _ → {}
+  )
+  | TermRef { form = operation { how = equal }, parts = [@l, @r], etc }, @h → (
+    told_of(l, compared_with(l, r, h)) ∪ told_of(r, compared_with(r, l, h))
+  )
+  | TermRef { form = takes { pats = [@pat] }, parts = [@subject], etc }, @h → told_of(
+    subject,
+    match h | true → within_pattern(subject.ty, pat) | false → outside_pattern(subject.ty, pat)
+  )
+  | TermRef { form = operation { how = in_type { @ty } }, parts = [@elem], etc }, @h → told_of(
+    elem,
+    within_type(bare(elem).ty, ty, h)
+  )
+  | _, _ → {}
+  rule a_choice_that_holds_tells_nothing must then (
+    ∀ join ∈ Logic
+    · (
+      cond.form = Form.operation { how = logic { join } } ∧ sides_when(join, holds) = none
+      ⇒ result = {}
+    )
+  )
+fn told_of(place: TermRef, ty: TyId?) → set[Narrowed] = (
+  match ty | none → {} | @narrower → { Narrowed { place, ty = narrower } }
+)

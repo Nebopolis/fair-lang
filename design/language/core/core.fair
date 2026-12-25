@@ -1,0 +1,77 @@
+# fair
+via deliver.code { path = "../crates/language/fair-core", adopted = true, lang = rust }
+use std.sets
+
+section the_questions_of_a_design
+
+pub record Questions {
+  families: list[Family],
+  functions: list[Function],
+  facts: list[Shared],
+  clashes: list[text],
+  machines: list[Machine],
+  goals: list[Goal]
+}
+  pub op script(self, question: Question, aim: Aim) → Result[Script, text] = write_script(
+    self,
+    question,
+    aim
+  )
+
+pub record Goal { about: text, at: text, form: text, step: text?, verdict: text?, asked: Asked }
+
+pub enum Asked =
+  | questions { each: list[Question] }
+  | computed
+  | reached { machine: text, state: text }
+  | left { machine: text, state: text }
+  | runs
+  | gap { why: text }
+  subset settled_elsewhere = computed | runs | gap
+
+pub record Question {
+  part: text,
+  asks: Asks,
+  values: list[Named],
+  functions: list[Function],
+  given: list[Fact],
+  shares: list[text],
+  claim: Term,
+  notes: list[text],
+  lacks: list[text]
+}
+
+pub enum Asks = always | sometimes | kept | takes | stated | condition
+
+pub record Fact { from: text, footing: Footing, of_call: bool, sorts: list[text], holds: Term }
+pub enum Footing = stated | defines | owed
+pub record Shared { name: text, fact: Fact }
+
+pub record Function { name: text, sorts: list[text], takes: list[Named], gives: Sort, body: Term? }
+pub record Family { name: text, of: (int where self ≥ 0), arms: list[ArmDecl] }
+pub record ArmDecl { name: text, parts: list[Named] }
+
+pub record Machine { name: text, initial: list[AtState], cases: list[Case], gap: text? }
+pub record Case { from: list[AtState], to: list[AtState], exits: bool, guard: Question? }
+pub record AtState { state: text, chosen: Question? }
+
+section what_may_be_done_with_an_answer
+
+pub enum Aim = fails | holds | `given` | given_bare
+
+pub record Script { body: text, open: set[text], free: set[text] }
+
+pub rule r_a_script_says_all_the_design_said_that_it_lacks must then (
+  ∀ questions ∈ Questions
+  · (
+    ∀ question ∈ Question
+    · (
+      ∀ aim ∈ Aim
+      · (
+        match questions.script(question, aim)
+        | Result.err { etc } → true
+        | Result.ok { value = @script } → sets.set_of(question.lacks) ⊆ script.open
+      )
+    )
+  )
+)

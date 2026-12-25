@@ -1,0 +1,66 @@
+# fair
+use language.base { NonNeg }
+
+section stated_laws
+
+enum Sought = cannot_hold | holds_there | unsettled | out_of_work
+
+record StatedLaw {
+  implied: Result[Verdict, DesignError],
+  with_bodies: Sought,
+  with_other_laws: Sought,
+  clashes_with_itself: bool
+}
+
+fn searched_law(goal: Goal, work: NonNeg) → StatedLaw ∈ StatedLaw where (
+  work = 0 ⇒ self.with_bodies = Sought.out_of_work
+)
+
+fn stated_law_verdict(law: StatedLaw) → Result[Verdict, DesignError] = (
+  match (law.implied, law.with_bodies, law.with_other_laws)
+  | (Result.err { @error }, _, _) → Result.err { error }
+  | (Result.ok { value = @value }, _, _) when value is holds ∨ value is faulted → Result.ok {
+    value
+  }
+  | (_, Sought.cannot_hold, _) → Result.ok { value = Verdict.breaks }
+  | (_, Sought.out_of_work, _) → Result.ok { value = left_open(BlockerKind.solver) }
+  | (_, _, Sought.cannot_hold) → Result.ok { value = Verdict.breaks }
+  | (_, _, Sought.out_of_work) → Result.ok { value = left_open(BlockerKind.solver) }
+  | (_, Sought.holds_there, Sought.holds_there) → Result.ok {
+    value = stated_as(EvidenceKind.stated)
+  }
+  | (_, _, _) when law.clashes_with_itself → Result.ok { value = Verdict.breaks }
+  | (_, _, _) → Result.ok { value = stated_as(EvidenceKind.stated_undecided) }
+)
+  rule a_law_no_body_shows_is_never_said_to_be_shown must then (
+    match (law.implied, result)
+    | (
+      Result.ok { value = Verdict.undecided { etc } },
+      Result.ok { value = Verdict.holds { @evidence } }
+    ) → ¬ evidence.kind.shows()
+    | (_, _) → true
+  )
+  rule a_search_with_no_work_left_says_so must then (
+    law.implied = Result.ok { value = left_open(BlockerKind.solver) }
+    ∧ law.with_bodies = Sought.out_of_work
+    ⇒ result = Result.ok { value = left_open(BlockerKind.solver) }
+  )
+
+fn stated_as(kind: EvidenceKind) → Verdict = Verdict.holds { evidence = Evidence { kind } }
+
+enum Tabled = fits { at_every_value: bool, to: NonNeg, asked_to: Size? } | none_fit | others_clash
+
+fn tabled(goal: Goal) → Tabled? ∈ Tabled? where goal.form ≠ GoalForm.holds ⇒ self = none
+rule results_that_cannot_be_found_break_the_law must by assumption then (
+  ∀ goal ∈ Goal · tabled(goal) = Tabled.none_fit ⇒ ¬ is_true(goal)
+)
+
+fn with_results(goal: Goal, verdict: Verdict) → Verdict = (
+  match (is_open(verdict) ∧ is_stated(verdict), tabled(goal))
+  | (true, Tabled.none_fit) → Verdict.breaks
+  | (true, Tabled.fits { @at_every_value, to = @reached, @asked_to }) when (
+    at_every_value ∨ reached = asked_to
+  ) → stated_as(EvidenceKind.stated)
+  | (_, _) → verdict
+)
+  rule only_a_law_left_undecided_moves must then ¬ is_open(verdict) ⇒ result = verdict

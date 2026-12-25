@@ -1,0 +1,192 @@
+# fair
+use std.strings
+use language.base { DeliverablePlace, DesignHome, KeptFolder, PathRefused, Refusing }
+use language.base { RepoDir, RepoEntry, RepoPath }
+
+section what_a_path_names
+
+pub enum Form =
+  | code_folder
+  | plain_folder
+  | headed_file { extensions: set[Extension] }
+  | headed_target { extensions: set[Extension] }
+  op ships(self, written: text, from: RepoDir) → Ships? = shipped_as(
+    self,
+    named(self, path_read(written, from))
+  )
+
+record PathRead[D, F] { dir: D?, file: FileRead[F]?, ends_in_slash: bool }
+record FileRead[F] { file: F, extension: text? }
+enum Named[D, F] = folder { dir: D } | file { file: F }
+
+fn path_read(written: text, from: RepoDir) → PathRead[RepoDir, RepoPath] = PathRead {
+  dir = match from.resolve(written) | Result.ok { @value } → value | _ → none,
+  file = (
+    match from.resolve_file(written)
+    | none → none
+    | @file → FileRead { file = file, extension = file.extension() }
+  ),
+  ends_in_slash = strings.ends_with(written, "/")
+}
+
+fn extension_of[D, F](read: PathRead[D, F]) → text? = (
+  match read.file | none → none | @file → file.extension
+)
+fn named[D, F](form: Form, read: PathRead[D, F]) → Named[D, F]?
+  | Form.headed_file { @extensions }, _ → headed(read, extensions)
+  | Form.headed_target { @extensions }, _ when (
+    ¬ read.ends_in_slash ∧ extension_of(read) ≠ none
+  ) → headed(read, extensions)
+  | _, _ → (match read.dir | none → none | @dir → Named.folder { dir })
+fn headed[D, F](read: PathRead[D, F], extensions: set[Extension]) → Named[D, F]? = (
+  match read.file
+  | none → none
+  | @file → (
+    match ends_in_one_of(file.extension, extensions)
+    | true → Named.file { file = file.file }
+    | false → none
+  )
+)
+fn ends_in_one_of(extension: text?, extensions: set[Extension]) → bool = (
+  match extension
+  | none → false
+  | @had → (∃ ends ∈ extensions · strings.lower(ends) = strings.lower(had))
+)
+
+fn shipped_as(form: Form, found: Named[RepoDir, RepoPath]?) → Ships? = (
+  match (form, found)
+  | (Form.code_folder, Named.folder { @dir }) → Ships.code_folder { dir }
+  | (Form.plain_folder, Named.folder { @dir }) → Ships.plain_folder { dir }
+  | (Form.headed_file { etc }, Named.file { @file }) → Ships.headed_file { file }
+  | (Form.headed_target { etc }, Named.folder { @dir }) → Ships.headed_target {
+    path = HeadedPath.folder { dir }
+  }
+  | (Form.headed_target { etc }, Named.file { @file }) → Ships.headed_target {
+    path = HeadedPath.file { file }
+  }
+  | _ → none
+)
+  rule r_a_deliverable_ships_what_its_kinds_form_says must then (
+    result = none ∨ shipped_by(form, result)
+  )
+
+fn shipped_by(form: Form, ships: Ships) → bool = (
+  match (form, ships)
+  | (Form.code_folder, Ships.code_folder { etc }) → true
+  | (Form.plain_folder, Ships.plain_folder { etc }) → true
+  | (Form.headed_file { etc }, Ships.headed_file { etc }) → true
+  | (Form.headed_target { etc }, Ships.headed_target { etc }) → true
+  | _ → false
+)
+
+rule r_a_headed_file_ends_in_one_of_its_kinds_extensions must then (
+  ∀ read ∈ PathRead
+  · (
+    ∀ ends ∈ Extension
+    · (
+      match named(Form.headed_file { extensions = { ends } }, read)
+      | none → true
+      | @found → (
+        found is file
+        ∧ (
+          match extension_of(read) | none → false | @had → strings.lower(had) = strings.lower(ends)
+        )
+      )
+    )
+  )
+)
+rule r_a_headed_target_with_no_extension_is_a_folder must then (
+  ∀ read ∈ PathRead
+  · (
+    ∀ extensions ∈ set[Extension]
+    · (
+      match named(Form.headed_target { extensions }, read)
+      | none → true
+      | @found → found is folder ⇔ read.ends_in_slash ∨ extension_of(read) = none
+    )
+  )
+)
+
+pub enum HeadedPath = file { file: RepoPath } | folder { dir: RepoDir }
+
+pub enum Ships =
+  | code_folder { dir: RepoDir }
+  | headed_file { file: RepoPath }
+  | headed_target { path: HeadedPath }
+  | plain_folder { dir: RepoDir }
+  op place(self) → Place
+    | Ships.code_folder { etc } → Place.code_files
+    | Ships.plain_folder { etc } → Place.nothing
+    | _ → Place.headings
+  op places_as(self, other: Ships) → bool = places_match(self.place(), other.place())
+  op lies_at(self) → DeliverablePlace
+    | Ships.code_folder { @dir } → DeliverablePlace.code_folder { dir }
+    | Ships.headed_file { @file } → DeliverablePlace.file { path = file }
+    | Ships.headed_target { path = HeadedPath.file { @file } } → DeliverablePlace.file {
+      path = file
+    }
+    | Ships.headed_target { path = HeadedPath.folder { @dir } } → DeliverablePlace.plain_folder {
+      dir
+    }
+    | Ships.plain_folder { @dir } → DeliverablePlace.plain_folder { dir }
+  op entry(self) → RepoEntry = (
+    match self.lies_at()
+    | DeliverablePlace.file { @path } → RepoEntry.file { path }
+    | DeliverablePlace.code_folder { @dir } → RepoEntry.dir { dir }
+    | DeliverablePlace.plain_folder { @dir } → RepoEntry.dir { dir }
+  )
+
+pub enum Place = code_files | headings | nothing
+
+rule r_only_a_plain_folder_holds_no_place must then (
+  ∀ a, b ∈ Ships
+  · (
+    (a is plain_folder ⇒ ¬ a.places_as(b))
+    ∧ (a is code_folder ⇒ a.places_as(b) ⇔ b is code_folder)
+    ∧ (
+      a is headed_file ∨ a is headed_target ⇒ a.places_as(b) ⇔ b is headed_file ∨ b is headed_target
+    )
+  )
+)
+
+rule r_only_headed_files_lie_at_a_file must then (
+  ∀ ships ∈ Ships
+  · (
+    match ships
+    | Ships.headed_file { @file } → ships.entry() = RepoEntry.file { path = file }
+    | Ships.headed_target { path = HeadedPath.file { @file } } → (
+      ships.entry() = RepoEntry.file { path = file }
+    )
+    | Ships.code_folder { @dir } → ships.lies_at() = DeliverablePlace.code_folder { dir }
+    | _ → ships.lies_at() is plain_folder ∧ ships.entry() is dir
+  )
+)
+
+section where_a_path_may_lie
+
+pub enum Unshipped =
+  | outside { why: PathRefused }
+  | form { file: RepoPath? }
+  | kept { why: Refusing }
+
+pub fn path_ships(form: Form, written: text, ephemeral: bool, home: DesignHome) → Result[
+  Ships,
+  Unshipped
+] = (
+  match form.ships(written, home.dir)
+  | none → (
+    match home.dir.resolve(written)
+    | Result.err { @error } → Result.err { error = Unshipped.outside { why = error } }
+    | _ → Result.err { error = Unshipped.form { file = home.dir.resolve_file(written) } }
+  )
+  | @ships → (
+    match KeptFolder.refuses(ships.lies_at(), ephemeral, home)
+    | none → Result.ok { value = ships }
+    | @why → Result.err { error = Unshipped.kept { why } }
+  )
+)
+
+pub fn deliverable_path(home: DesignHome, dir: RepoDir) → text
+  rule r_a_path_written_for_a_folder_reads_back_as_it must then (
+    home.dir.resolve(result) = Result.ok { value = dir }
+  )

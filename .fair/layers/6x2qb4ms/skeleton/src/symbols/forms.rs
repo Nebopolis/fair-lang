@@ -1,0 +1,125 @@
+//! How a name is read where a type or a value is asked, each a public
+//! enum: a stage that translates the form matches it.
+
+use fair_lang_base::{Diagnosed, Leaf};
+
+use super::{
+    AliasId, BoundName, ConstId, EachId, EffectId, EnumId, FieldId, FnId, Group, InterfaceId,
+    MachineId, MethodId, OpId, ParamId, RecordId, SubsetId, TypeParamId, UnitId, ValueId, VarId,
+    VariantId,
+};
+
+/// What a step changes and a term reads.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Diagnosed, Leaf, Group)]
+pub enum StatePlace {
+    /// A var.
+    Var(VarId),
+    /// The one instance of a machine whose state is no var's field.
+    Instance(MachineId),
+    /// What a file, a dir or a log of the store, declared by a value
+    /// line, holds.
+    Store(ValueId),
+}
+
+/// A form's own local, which no line of the design declares. Its name is
+/// the name the form binds it by.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Diagnosed)]
+pub enum FormLocal {
+    /// `self`: the value a `where` is asked of.
+    SelfValue,
+    /// `result`: what a function gives, in its rule.
+    Result,
+    /// The `nth` parameter an op takes (`0` is `input` when unnamed).
+    Input(usize),
+    /// `answer`: what an op answers with, in a rule over it or in a
+    /// provider's definition of it.
+    Answer,
+    /// `this`: the value that answers an op, in a rule over it or in a
+    /// provider's definition of it.
+    This,
+    /// The instance a machine runs over, where no var of the design is
+    /// it: its fields are read by their names alone.
+    Instance,
+}
+
+impl From<FormLocal> for &'static str {
+    fn from(local: FormLocal) -> &'static str {
+        todo!()
+    }
+}
+
+/// What a name with no argument calls: a function, an effect, or an op
+/// asked with no input.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Diagnosed, Leaf, Group)]
+pub enum ValueCall {
+    /// A function.
+    Fn(FnId),
+    /// An effect.
+    Effect(EffectId),
+    /// An op.
+    Op(OpId),
+    /// An inherent op on a record, enum, or type.
+    Method(MethodId),
+}
+
+/// How a name that names a type is read as one, with the id of what it
+/// names as its kind's own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Group)]
+pub enum TypeForm {
+    /// A record, with its type arguments.
+    Record(RecordId),
+    /// An enum, with its type arguments.
+    Enum(EnumId),
+    /// The variants of a subset, of its enum.
+    Subset(SubsetId),
+    /// What an alias stands for, at its arguments.
+    Alias(AliasId),
+    /// A unit's quantity.
+    Unit(UnitId),
+    /// A type parameter.
+    Param(TypeParamId),
+    /// An interface, with its type arguments.
+    Interface(InterfaceId),
+}
+
+impl TypeForm {
+    /// The record, none for another form.
+    #[must_use]
+    pub(crate) const fn as_record(self) -> Option<RecordId> {
+        todo!()
+    }
+}
+
+/// A declaration read as a value by the type it states: a const, a var or
+/// a declared value.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Group)]
+pub enum StatedId {
+    /// A const.
+    Const(ConstId),
+    /// A var.
+    Var(VarId),
+    /// A declared value of a record.
+    Value(ValueId),
+}
+
+/// How a name is read where a value is asked, with the id of what it
+/// names as its kind's own. A symbol of no form is no value: the name of
+/// its node, where one is asked.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Group)]
+pub enum ValueForm {
+    /// A parameter of the declaration read.
+    Param(ParamId),
+    /// A const, a var or a declared value, by the type it states.
+    Stated(StatedId),
+    /// A function or an effect, called where it takes no argument, or an
+    /// op, asked with no input.
+    Called(ValueCall),
+    /// A variant, of no field.
+    Variant(VariantId),
+    /// A field of the instance read.
+    Field(FieldId),
+    /// The member a machine runs an instance for.
+    Each(EachId),
+    /// A name bound in another expression.
+    Bound(BoundName),
+}

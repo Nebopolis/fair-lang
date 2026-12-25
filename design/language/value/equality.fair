@@ -1,0 +1,45 @@
+# fair
+use language.names { FieldId }
+use language.types { TyId }
+use std.sets
+
+section equality_with_templates
+
+pub enum Common = at { ty: TyId } | fields { ty: TyId, compared: list[FieldId] }
+
+pub fn same(l: Value, r: Value, how: Common) → Result[bool, NoValue]
+  | @l, @r, at { etc } → same_value(l, r)
+  | @l, @r, Common.fields { @ty, @compared } → (
+    match first_unequal(l, r, ty, compared) | none → Result.ok { value = true } | @found → found
+  )
+pub fn is_member(one: Value, held_in: Value, how: Common, ty: TyId) → Result[
+  bool,
+  NoValue
+] ∈ Result[bool, NoValue] where (
+  match members(held_in)
+  | none → self = Result.err { error = NoValue.unread { ty } }
+  | @all → told_of_any(self, each m ∈ sets.set_of(all) · same(one, m, how))
+)
+fn told_of_any(told: Result[bool, NoValue], each_one: set[Result[bool, NoValue]]) = (
+  match told
+  | ok { value = false } → each_one ⊆ { Result.ok { value = false } }
+  | ok { value = true } → told ∈ each_one
+  | err { error = @why } → told ∈ each_one ∧ (why is holed ⇒ Result.ok { value = true } ∉ each_one)
+)
+
+fn first_unequal(l: Value, r: Value, ty: TyId, compared: list[FieldId]) → Result[bool, NoValue]?
+  | _, _, _, [] → none
+  | @l, @r, @ty, [@field, ...@rest] → (
+    match (field_of(l, field), field_of(r, field))
+    | (@a, @b) when a ≠ none ∧ b ≠ none → (
+      match same_value(a, b) | ok { value = true } → first_unequal(l, r, ty, rest) | @found → found
+    )
+    | _ → Result.err { error = NoValue.unread { ty } }
+  )
+fn is_template(v: Value) = match v | ValueOf.text { @t } → t.repr is holed | _ → false
+fn same_value(l: Value, r: Value) → Result[bool, NoValue] ∈ Result[bool, NoValue] where (
+  (self = Result.ok { value = true } ⇔ l = r)
+  ∧ (holes(l) = {} ∧ holes(r) = {} ⇒ self is ok)
+  ∧ ((is_template(l) ⇔ ¬ is_template(r)) ⇒ self is err)
+  ∧ (match self | ok { etc } → true | err { error = @why } → why is holed)
+)

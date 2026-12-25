@@ -1,0 +1,270 @@
+# fair
+use language.base { Name, NodeKey }
+use std.observed { observed }
+use std.sets
+
+section the_row_a_node_takes
+
+record NodeAt { meta: RowMeta, place: int }
+
+enum Pass = in_place | same_text | respelled | read_in_place | near_name | unnamed | moved
+  subset of_the_named = same_text | respelled | read_in_place | near_name | moved
+
+fn stands_under(meta: RowMeta) → NodeKey ∪ list[Name] = (
+  match meta.parent | none → meta.folder.names | @key → key
+)
+
+fn fits(pass: Pass, node: RowMeta, row: RowMeta) → bool = (
+  node.kind = row.kind
+  ∧ (node.name = none ⇔ row.name = none)
+  ∧ (pass ∈ Pass.of_the_named ⇒ node.name ≠ none)
+  ∧ (
+    match pass
+    | Pass.moved → (
+      node.name = row.name ∧ (node.fingerprint = row.fingerprint ∨ node.folder = row.folder)
+    )
+    | Pass.in_place → (
+      stands_under(node) = stands_under(row)
+      ∧ node.name = row.name
+      ∧ (node.name ≠ none ∨ node.fingerprint = row.fingerprint)
+    )
+    | Pass.same_text → stands_under(node) = stands_under(row) ∧ node.fingerprint = row.fingerprint
+    | Pass.unnamed → stands_under(node) = stands_under(row) ∧ node.name = none
+    | _ → stands_under(node) = stands_under(row)
+  )
+)
+  rule fits_a_named_node_and_an_unnamed_one_apart must when result ∧ pass ≠ Pass.in_place then (
+    pass = Pass.unnamed ⇔ node.name = none
+  )
+  rule fits_only_its_own_kind must when result then node.kind = row.kind
+  rule fits_no_unnamed_node_to_a_named_row must when result then node.name = none ⇔ row.name = none
+  rule fits_in_place_by_name_or_text must when result ∧ pass = Pass.in_place then (
+    node.name = row.name ∧ (node.name = none ⇒ node.fingerprint = row.fingerprint)
+  )
+  rule fits_by_text_alone_after_a_rename must when result ∧ pass = Pass.same_text then (
+    node.fingerprint = row.fingerprint
+  )
+  rule fits_a_move_by_its_text_or_its_folder must when result ∧ pass = Pass.moved then (
+    node.fingerprint = row.fingerprint ∨ node.folder = row.folder
+  )
+  rule fits_elsewhere_only_by_its_name must when (
+    result ∧ stands_under(node) ≠ stands_under(row)
+  ) then node.name ≠ none ∧ node.name = row.name
+
+rule r_a_node_as_it_was_takes_its_row must then ∀ meta ∈ RowMeta · fits(Pass.in_place, meta, meta)
+
+rule r_a_hand_rename_is_followed must then (
+  ∀ node, row ∈ RowMeta
+  · (
+    node.kind = row.kind
+    ∧ node.name ≠ none
+    ∧ row.name ≠ none
+    ∧ node.parent = row.parent
+    ∧ node.folder = row.folder
+    ∧ node.fingerprint = row.fingerprint
+    ⇒ fits(Pass.same_text, node, row)
+  )
+)
+
+rule r_an_edited_node_keeps_its_row_by_its_name must then (
+  ∀ node, row ∈ RowMeta
+  · (
+    node.kind = row.kind
+    ∧ node.name ≠ none
+    ∧ node.name = row.name
+    ∧ node.parent = row.parent
+    ∧ node.folder = row.folder
+    ⇒ fits(Pass.in_place, node, row)
+  )
+)
+
+rule r_a_move_is_followed must then (
+  ∀ node, row ∈ RowMeta
+  · (
+    node.kind = row.kind
+    ∧ node.name ≠ none
+    ∧ node.name = row.name
+    ∧ (node.fingerprint = row.fingerprint ∨ node.folder = row.folder)
+    ⇒ fits(Pass.moved, node, row)
+  )
+)
+
+rule r_nodes_of_two_parents_stand_apart must then (
+  ∀ a, b ∈ RowMeta · stands_under(a) = stands_under(b) ⇒ a.parent = b.parent
+)
+
+section one_node_from_left_to_settled
+
+enum Fate = left | doubt | row | new
+enum FollowStep =
+  | beside { near: set[int], claimed_twice: bool, known: bool, doubts: bool } via observed
+  | unmatched via observed
+record Following { fate: Fate, taken: int?, free: set[int] }
+
+effect take_row(near: set[int]) writes taken, free
+  rule take_row_spends_it must then taken' ∈ near ∧ free' = free ∖ near
+effect let_go(near: set[int]) writes free
+  rule let_go_spends_them_for_no_one must then free' = free ∖ near
+
+machine following over Following.fate on FollowStep initial left terminal doubt, row, new
+  left on beside { @near, @claimed_twice, @known, @doubts }
+    | length(near) = 1 ∧ ¬ claimed_twice → row do take_row(near)
+    | ¬ doubts → stay
+    | ¬ known → stay do let_go(near)
+    | else → doubt
+  left on unmatched → new
+  rule r_only_a_row_settled_on_is_taken must then taken ≠ none ⇔ fate = row
+  rule r_a_row_goes_to_one_node must when fate = row then taken ∉ free
+  rule r_a_row_two_nodes_could_take_goes_to_neither must when (
+    beside { @near, @claimed_twice } ∧ fate' = row
+  ) then length(near) = 1 ∧ ¬ claimed_twice
+  rule r_evidence_that_may_mislead_leaves_no_doubt must when (
+    beside { doubts = false } ∧ fate = left
+  ) then fate' ≠ doubt ∧ (fate' = left ⇒ free' = free)
+  rule r_a_known_row_goes_only_by_being_taken must when beside { known = true } then (
+    free' = free ∨ fate' = row
+  )
+
+section the_table_followed
+
+record Follow {
+  rows: set[IdsRow],
+  keys: map[NodeAt, NodeKey],
+  doubted: set[NodeAt],
+  below_doubt: set[NodeAt]
+} where doubted = {} ⇒ below_doubt = {}
+
+fn ids_of(rows: set[IdsRow]) → set[NodeKey] = each r ∈ rows · r.id
+
+fn is_as_written(row: RowMeta, node: RowMeta) → bool = (
+  row.kind = node.kind
+  ∧ row.folder = node.folder
+  ∧ row.name = node.name
+  ∧ row.fingerprint = node.fingerprint
+  ∧ (node.parent ≠ none ⇒ row.parent = node.parent)
+)
+  rule is_as_written_of_itself must when row = node then result
+  rule is_as_written_only_of_one_like_it must when result then (
+    row.kind = node.kind
+    ∧ row.folder = node.folder
+    ∧ row.name = node.name
+    ∧ row.fingerprint = node.fingerprint
+    ∧ (node.parent = none ∨ row.parent = node.parent)
+  )
+
+fn is_sole(pass: Pass, at: NodeAt, row: IdsRow, nodes: set[NodeAt], rows: set[IdsRow]) → bool = (
+  fits(pass, at.meta, row.meta)
+  ∧ (∀ other ∈ rows · fits(pass, at.meta, other.meta) ⇒ other = row)
+  ∧ (∀ twin ∈ nodes · fits(pass, twin.meta, row.meta) ⇒ twin = at)
+)
+
+fn follow(
+  rows: set[IdsRow],
+  nodes: set[NodeAt],
+  since: set[NodeAt]?,
+  mints: bool,
+  named: set[NodeKey]?
+) → Follow
+  rule follow_settles_every_node must when mints then (
+    sets.keys(result.keys) = nodes ∖ (result.doubted ∪ result.below_doubt)
+  )
+  rule follow_keys_only_the_designs_nodes must then (
+    sets.keys(result.keys) ⊆ nodes ∖ (result.doubted ∪ result.below_doubt)
+  )
+  rule follow_writes_a_row_for_each_key must then (
+    ∀ at ∈ sets.keys(result.keys)
+    · ∃ r ∈ result.rows · lookup(result.keys, at) = r.id ∧ is_as_written(r.meta, at.meta)
+  )
+  rule follow_takes_no_row_that_does_not_fit must then (
+    ∀ at ∈ sets.keys(result.keys)
+    · (
+      lookup(result.keys, at) ∈ ids_of(rows)
+      ⇒ (
+        ∃ r ∈ rows · lookup(result.keys, at) = r.id ∧ (∃ pass ∈ Pass · fits(pass, at.meta, r.meta))
+      )
+    )
+  )
+  rule follow_keeps_the_key_of_a_node_in_its_place must then (
+    ∀ at ∈ nodes ∖ result.below_doubt
+    · ∀ r ∈ rows · is_sole(Pass.in_place, at, r, nodes, rows) ⇒ lookup(result.keys, at) = r.id
+  )
+  rule follow_keeps_the_key_of_a_node_renamed_alone must then (
+    ∀ at ∈ nodes ∖ result.below_doubt
+    · (
+      ∀ r ∈ rows
+      · (
+        is_sole(Pass.same_text, at, r, nodes, rows)
+        ∧ (∀ other ∈ rows · ¬ fits(Pass.in_place, at.meta, other.meta))
+        ∧ (∀ twin ∈ nodes · ¬ fits(Pass.in_place, twin.meta, r.meta))
+        ⇒ lookup(result.keys, at) = r.id
+      )
+    )
+  )
+  rule follow_makes_no_key_of_its_own must when ¬ mints then ids_of(result.rows) ⊆ ids_of(rows)
+  rule follow_gives_a_key_to_one_node must when length(ids_of(rows)) = length(rows) then (
+    ∀ a, b ∈ sets.keys(result.keys) · lookup(result.keys, a) = lookup(result.keys, b) ⇒ a = b
+  )
+  rule follow_drops_no_row_in_doubt must when result.doubted ≠ {} then (
+    ∀ r ∈ rows · r.id ∈ ids_of(result.rows) ∨ (named ≠ none ∧ r.id ∉ named)
+  )
+
+section what_following_finds
+
+pub enum Followed = renamed | no_row | ambiguous | unpaired | shared_id | stale_row | unread_row
+  subset of_doubt = ambiguous | unpaired
+  pub op code(self) → text
+    | Followed.renamed → "names.renamed"
+    | Followed.no_row → "names.no_row"
+    | Followed.ambiguous → "names.row_ambiguous"
+    | Followed.unpaired → "names.row_ambiguous"
+    | Followed.shared_id → "names.shared_id"
+    | Followed.stale_row → "names.stale_row"
+    | Followed.unread_row → "parse.table"
+
+rule r_two_findings_of_one_code_are_both_of_doubt must then (
+  ∀ a, b ∈ Followed · a ≠ b ∧ a.code() = b.code() ⇒ a ∈ Followed.of_doubt ∧ b ∈ Followed.of_doubt
+)
+
+fn place_of(d: Keyed, key: NodeKey) → NodeAt? = sole(
+  each at ∈ d.nodes
+  where lookup(follow(d.table.rows, d.nodes, none, false, none).keys, at) = key
+  · at
+)
+
+fn kept_places(d: Keyed, base: Keyed) → map[NodeAt, NodeKey] = follow(
+  base.table.rows,
+  d.nodes,
+  base.nodes,
+  false,
+  none
+).keys
+  rule kept_places_are_nodes_of_the_design must then sets.keys(result) ⊆ d.nodes
+
+fn nodes_of(files: DesignFiles) → set[NodeAt] ∈ set[NodeAt]
+  via observed
+
+fn key_after_fmt(d: Keyed, at: NodeAt) → NodeKey? = lookup(
+  follow(d.table.rows, d.nodes, none, true, none).keys,
+  at
+)
+  rule an_untouched_node_keeps_its_key must then (
+    ∀ r ∈ IdsRow
+    · (
+      d.nodes = { at }
+      ∧ d.table.rows = { r }
+      ∧ r.meta = at.meta
+      ∧ follow(d.table.rows, d.nodes, none, true, none).doubted = {}
+      ⇒ result = r.id
+    )
+  )
+  rule a_node_renamed_by_hand_keeps_its_key must then (
+    ∀ r ∈ IdsRow
+    · (
+      d.nodes = { at }
+      ∧ d.table.rows = { r }
+      ∧ fits(Pass.same_text, at.meta, r.meta)
+      ∧ r.meta.name ≠ at.meta.name
+      ∧ follow(d.table.rows, d.nodes, none, true, none).doubted = {}
+      ⇒ result = r.id
+    )
+  )

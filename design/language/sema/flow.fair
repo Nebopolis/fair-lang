@@ -1,0 +1,211 @@
+# fair
+use language.syntax { NodeRef }
+use language.names { ComponentId, MachineId, OpId, RecordId, Sym, VariantId }
+use std.sets
+
+section what_a_flow_carries
+
+pub enum FlowItem = `op` { id: OpId } | event { id: VariantId } | data { id: RecordId }
+  op refusal(self) → NotTaken
+    | FlowItem.op { etc } → NotTaken.unserved
+    | _ → NotTaken.untaken
+pub enum NotTaken = unserved | untaken
+
+record FlowLine {
+  at: NodeRef,
+  from: ComponentId,
+  to: ComponentId,
+  items: set[FlowItem],
+  more: bool
+}
+  op may_carry(self, item: FlowItem) → bool = item ∈ self.items ∨ self.more
+
+enum Home = `component` { id: ComponentId } | folder { id: Sym }
+
+fn home(stands_in: ComponentId?, folder: Sym) → Home = (
+  match stands_in | none → Home.folder { id = folder } | @id → Home.component { id }
+)
+
+section who_takes_what_arrives
+
+enum Server = home { home: Home } | carried
+enum Takes = yes | no | unread
+
+record MachineTakes { id: MachineId, home: Home, events: set[VariantId]?, taken: set[FlowItem] }
+record DataFlow {
+  lines: list[FlowLine],
+  outside: set[ComponentId],
+  machines: list[MachineTakes],
+  servers: map[OpId, set[Server]],
+  timed: set[VariantId],
+  observed: set[VariantId],
+  sent: list[Sent]
+}
+  op serves(self, id: OpId, at: Home) → bool = (
+    match lookup(self.servers, id)
+    | none → false
+    | @servers → Server.carried ∈ servers ∨ Server.home { home = at } ∈ servers
+  )
+  op takes(self, to: ComponentId, item: FlowItem) → Takes = (
+    match (to ∈ self.outside, item)
+    | (true, _) → Takes.yes
+    | (_, FlowItem.data { etc }) → Takes.yes
+    | (_, FlowItem.op { @id }) → (
+      match self.serves(id, Home.component { id = to }) | true → Takes.yes | false → Takes.no
+    )
+    | (_, FlowItem.event { @id }) → (
+      match (
+        ∃ one ∈ self.machines_at(Home.component { id = to }) · one.events ≠ none ∧ id ∈ one.events
+      )
+      | true → Takes.yes
+      | false → (
+        match (∃ one ∈ self.machines_at(Home.component { id = to }) · one.events = none)
+        | true → Takes.unread
+        | false → Takes.no
+      )
+    )
+  )
+  op machines_at(self, at: Home) → list[MachineTakes] = (
+    each one ∈ self.machines where one.home = at · one
+  )
+  op line_carries(self, line: FlowLine, id: OpId) → bool = (
+    FlowItem.op { id } ∈ line.items
+    ∨ (line.more ∧ self.takes(line.to, FlowItem.op { id }) = Takes.yes)
+  )
+  op arrives(self, makes: Makes, from: Home, to: Home, item: FlowItem) → bool = (
+    (
+      ∃ line ∈ self.lines
+      · (
+        Home.component { id = line.from } = from
+        ∧ Home.component { id = line.to } = to
+        ∧ (
+          match makes
+          | Makes.call { @id } → item = FlowItem.op { id } ∧ self.line_carries(line, id)
+          | Makes.send { @items } → item ∈ items ∧ line.may_carry(item)
+        )
+      )
+    )
+    ∨ (
+      from = to
+      ∧ to is folder
+      ∧ item is event
+      ∧ (match makes | Makes.send { @items } → item ∈ items | _ → false)
+      ∧ (∃ one ∈ self.machines_at(to) · item ∈ one.taken)
+    )
+  )
+  op brings(self, to: Home, event: Event, folder: set[ComponentId]) → bool = (
+    match event
+    | Event.op { @id } → (∃ line ∈ self.lines_to(to) · FlowItem.op { id } ∈ line.items)
+    | Event.variant { @id } → (
+      id ∈ self.timed
+      ∨ id ∈ self.observed
+      ∨ (
+        ∃ one ∈ self.sent
+        · one.made ∧ one.makes is Makes.send { @items } ∧ FlowItem.event { id } ∈ items
+      )
+      ∨ (
+        ∃ line ∈ self.lines_to(to)
+        · FlowItem.event { id } ∈ line.items ∧ (line.from ∈ self.outside ∨ line.from ∉ folder)
+      )
+    )
+  )
+  op lines_to(self, to: Home) → list[FlowLine] = (
+    each line ∈ self.lines where Home.component { id = line.to } = to · line
+  )
+
+section what_a_step_sends
+
+enum Makes = send { items: set[FlowItem] } | call { id: OpId }
+record Sent { at: NodeRef, makes: Makes, made: bool, case: int?, from: set[Home] }
+  op crosses_with(self, case: int?) → bool = self.made ∧ (self.case = none ∨ self.case = case)
+
+rule r_the_outside_takes_whatever_comes must then (
+  ∀ flows ∈ DataFlow
+  · ∀ to ∈ ComponentId · ∀ item ∈ FlowItem · to ∈ flows.outside ⇒ flows.takes(to, item) = Takes.yes
+)
+rule r_an_unread_machine_is_no_refusal must then (
+  ∀ flows ∈ DataFlow
+  · (
+    ∀ to ∈ ComponentId
+    · (
+      ∀ item ∈ FlowItem
+      · (
+        ∀ one ∈ flows.machines
+        · (
+          one.home = Home.component { id = to } ∧ one.events = none ∧ item is event
+          ⇒ flows.takes(to, item) ≠ Takes.no
+        )
+      )
+    )
+  )
+)
+rule r_more_on_a_line_is_only_what_its_receiver_serves must then (
+  ∀ flows ∈ DataFlow
+  · (
+    ∀ line ∈ FlowLine
+    · (
+      ∀ id ∈ OpId
+      · (
+        flows.line_carries(line, id) ∧ FlowItem.op { id } ∉ line.items
+        ⇒ flows.takes(line.to, FlowItem.op { id }) = Takes.yes
+      )
+    )
+  )
+)
+rule r_no_call_arrives_without_a_line must then (
+  ∀ flows ∈ DataFlow
+  · (
+    ∀ id ∈ OpId
+    · (
+      ∀ from, to ∈ Home
+      · ∀ item ∈ FlowItem · flows.lines = [] ⇒ ¬ flows.arrives(Makes.call { id }, from, to, item)
+    )
+  )
+)
+rule r_a_call_read_and_not_made_brings_nothing must then (
+  ∀ sent ∈ Sent · ∀ case ∈ int · ¬ sent.made ⇒ ¬ sent.crosses_with(case)
+)
+rule r_a_flow_inside_the_folder_raises_no_event must then (
+  ∀ flows ∈ DataFlow
+  · (
+    ∀ to ∈ Home
+    · (
+      ∀ id ∈ VariantId
+      · (
+        ∀ folder ∈ set[ComponentId]
+        · (
+          flows.brings(to, Event.variant { id }, folder) ∧ flows.sent = []
+          ⇒ (
+            id ∈ flows.timed ∪ flows.observed
+            ∨ (∃ line ∈ flows.lines · line.from ∈ flows.outside ∨ line.from ∉ folder)
+          )
+        )
+      )
+    )
+  )
+)
+rule r_a_machine_of_no_component_belongs_to_its_folder must then (
+  ∀ stands_in ∈ ComponentId?
+  · ∀ module ∈ Sym · home(stands_in, module) is Home.folder ⇔ stands_in = none
+)
+
+section how_an_event_may_come
+
+enum Comes = freely | sent { by: set[MachineId] } | unsaid
+record Raised { by_world: bool, unread: bool, apart: bool, unsaid: bool, by: set[MachineId] }
+  op comes(self) → Comes = (
+    match self
+    | Raised { by_world = true, etc } → Comes.freely
+    | Raised { unread = true, etc } → Comes.unsaid
+    | Raised { apart = true, etc } → Comes.freely
+    | Raised { unsaid = true, etc } → Comes.unsaid
+    | Raised { @`by`, etc } → (match `by` = {} | true → Comes.freely | false → Comes.sent { `by` })
+  )
+
+rule r_a_step_sent_what_comes_only_by_a_send must then (
+  ∀ raised ∈ Raised
+  · match raised.comes() | Comes.sent { @`by` } → `by` = raised.by ∧ `by` ≠ {} | _ → true
+)
+rule r_what_the_world_raises_comes_at_any_time must then (
+  ∀ raised ∈ Raised · raised.by_world ⇒ raised.comes() = Comes.freely
+)

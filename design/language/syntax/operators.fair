@@ -1,0 +1,112 @@
+# fair
+section levels
+
+enum Tightness = loose | impl | `or` | and | not | cmp | range | add | mul | neg | operand
+enum Grouping = left | right | neither
+enum Side = left | right | under
+
+type InfixOp = Punct.infix ∪ Kw.infix
+type PrefixOp = Punct.prefix ∪ Kw.prefix
+
+fn infix_level(sign: InfixOp) → Tightness
+  | { Punct.implies, Punct.iff } → Tightness.impl
+  | Punct.or_ → Tightness.or
+  | Punct.and → Tightness.and
+  | ∈ Punct.comparisons ∪ Kw.infix → Tightness.cmp
+  | Punct.range → Tightness.range
+  | ∈ Punct.sums → Tightness.add
+  | ∈ Punct.products → Tightness.mul
+fn prefix_level(sign: PrefixOp) → Tightness
+  | Punct.minus → Tightness.neg
+  | _ → Tightness.not
+
+fn grouping(level: Tightness) → Grouping
+  | Tightness.impl → Grouping.right
+  | { Tightness.or, Tightness.and, Tightness.add, Tightness.mul } → Grouping.left
+  | _ → Grouping.neither
+fn rank(level: Tightness) → int
+  | Tightness.loose → 0
+  | Tightness.impl → 1
+  | Tightness.or → 2
+  | Tightness.and → 3
+  | Tightness.not → 4
+  | Tightness.cmp → 5
+  | Tightness.range → 6
+  | Tightness.add → 7
+  | Tightness.mul → 8
+  | Tightness.neg → 9
+  | Tightness.operand → 10
+
+section where_parentheses_stand
+
+fn stands_bare(child: Tightness, parent: Tightness, side: Side) → bool = (
+  match side
+  | Side.under → child ∈ { parent, Tightness.operand }
+  | Side.left → binds_tighter(child, parent) ∨ (child = parent ∧ grouping(parent) = Grouping.left)
+  | Side.right → binds_tighter(child, parent) ∨ (child = parent ∧ grouping(parent) = Grouping.right)
+)
+fn binds_tighter(child: Tightness, parent: Tightness) → bool = (
+  rank(child) > rank(parent) ∧ ¬ (child = Tightness.and ∧ parent = Tightness.or)
+)
+
+rule a_row_with_no_parentheses_reads_one_way must then (
+  ∀ a, b ∈ Tightness · ¬ (stands_bare(a, b, Side.left) ∧ stands_bare(b, a, Side.right))
+)
+rule and_and_or_never_mix must then (
+  ∀ side ∈ Side
+  · (
+    ¬ stands_bare(Tightness.and, Tightness.or, side)
+    ∧ ¬ stands_bare(Tightness.or, Tightness.and, side)
+  )
+)
+rule a_comparison_takes_two_operands must then (
+  ∀ sign ∈ InfixOp
+  · (
+    ∀ side ∈ Side
+    · (
+      infix_level(sign) ∈ { Tightness.cmp, Tightness.range } ∧ side ≠ Side.under
+      ⇒ ¬ stands_bare(infix_level(sign), infix_level(sign), side)
+    )
+  )
+)
+rule a_choice_or_a_binder_stands_alone_or_in_parentheses must then (
+  ∀ parent ∈ Tightness
+  · ∀ side ∈ Side · parent ≠ Tightness.loose ⇒ ¬ stands_bare(Tightness.loose, parent, side)
+)
+rule a_negation_before_a_comparison_takes_parentheses must then (
+  ∀ sign ∈ PrefixOp
+  · ∀ cmp ∈ InfixOp · ¬ stands_bare(infix_level(cmp), prefix_level(sign), Side.under)
+)
+fn scopes_right(sign: InfixOp) → bool = sign ∈ { Punct.and, Punct.implies }
+rule what_a_test_binds_is_read_only_past_logic must then (
+  ∀ sign ∈ InfixOp · scopes_right(sign) ⇒ infix_level(sign) ∈ { Tightness.and, Tightness.impl }
+)
+rule a_tighter_level_needs_no_parentheses must then (
+  ∀ side ∈ { Side.left, Side.right }
+  · (
+    stands_bare(Tightness.or, Tightness.impl, side)
+    ∧ stands_bare(Tightness.and, Tightness.impl, side)
+    ∧ stands_bare(Tightness.not, Tightness.or, side)
+    ∧ stands_bare(Tightness.not, Tightness.and, side)
+    ∧ stands_bare(Tightness.cmp, Tightness.and, side)
+    ∧ stands_bare(Tightness.range, Tightness.cmp, side)
+    ∧ stands_bare(Tightness.add, Tightness.range, side)
+    ∧ stands_bare(Tightness.mul, Tightness.add, side)
+    ∧ stands_bare(Tightness.neg, Tightness.mul, side)
+    ∧ stands_bare(Tightness.operand, Tightness.neg, side)
+  )
+)
+rule a_row_of_one_level_repeats_on_one_side must then (
+  ∀ level ∈ Tightness
+  · (
+    grouping(level) ≠ Grouping.neither
+    ⇔ stands_bare(level, level, Side.left) ∨ stands_bare(level, level, Side.right)
+  )
+)
+rule an_implication_repeats_to_the_right must then (
+  stands_bare(Tightness.impl, Tightness.impl, Side.right)
+  ∧ (
+    ∀ level ∈ { Tightness.or, Tightness.and, Tightness.add, Tightness.mul }
+    · stands_bare(level, level, Side.left)
+  )
+)

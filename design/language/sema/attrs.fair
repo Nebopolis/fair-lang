@@ -1,0 +1,93 @@
+# fair
+use language.lang_base { Reported }
+use language.syntax { NodeRef }
+use language.names { FieldId, Holder, NodeKind, RecordId }
+use std.sets
+
+section what_is_written_after_via
+
+pub record AttrSite { at: NodeRef, on: Holder }
+record WrittenAttr { site: AttrSite, record_id: RecordId, given: set[FieldId] }
+
+record AttrVia {
+  mark: AttrSite,
+  on: set[NodeKind],
+  repeatable: bool,
+  conflicts: set[RecordId],
+  reaches: bool
+}
+
+enum AttrType =
+  | described { via_attr: AttrVia }
+  | not_attr
+  | failed { error: Reported }
+  | uncomputed { site: AttrSite }
+  | faulted { site: AttrSite }
+  op misuse(self, kind: NodeKind?) → AttrMisuse? = (
+    match (self, kind)
+    | (AttrType.described { @via_attr }, none) → AttrMisuse.misplaced { allowed = via_attr.on }
+    | (AttrType.described { @via_attr }, @kind) → (
+      match kind ∈ via_attr.on
+      | true → none
+      | false → AttrMisuse.misplaced { allowed = via_attr.on }
+    )
+    | (AttrType.not_attr, _) → AttrMisuse.not_attr
+    | _ → none
+  )
+
+enum AttrMisuse = not_attr | misplaced { allowed: set[NodeKind] }
+
+section what_is_in_effect_on_a_node
+
+record AttrsOn { node: Holder, kind: NodeKind, around: list[Holder], writes: list[WrittenAttr] }
+  op reaching(self, types: map[RecordId, AttrType], id: RecordId) → list[WrittenAttr] = (
+    match lookup(types, id)
+    | AttrType.described { @via_attr } when self.kind ∈ via_attr.on → flatten(
+      each holder ∈ [self.node] ++ self.around
+      · (
+        each one ∈ self.writes
+        where one.record_id = id ∧ one.site.on = holder ∧ (via_attr.reaches ∨ holder = self.node)
+        · one
+      )
+    )
+    | _ → []
+  )
+  op chains(self, types: map[RecordId, AttrType], id: RecordId) → list[list[WrittenAttr]] = (
+    match (lookup(types, id), self.reaching(types, id))
+    | (_, []) → []
+    | (AttrType.described { via_attr = AttrVia { repeatable = true, etc } }, @found) → (
+      each one ∈ found · [one]
+    )
+    | (_, @found) → [found]
+  )
+
+rule r_an_attribute_out_of_place_has_no_effect must then (
+  ∀ here ∈ AttrsOn
+  · (
+    ∀ types ∈ map[RecordId, AttrType]
+    · (
+      ∀ id ∈ RecordId
+      · (
+        match lookup(types, id)
+        | none → here.chains(types, id) = []
+        | @of_type → of_type.misuse(here.kind) ≠ none ⇒ here.chains(types, id) = []
+      )
+    )
+  )
+)
+rule r_one_that_does_not_reach_stays_on_its_own_node must then (
+  ∀ here ∈ AttrsOn
+  · (
+    ∀ via_attr ∈ AttrVia
+    · (
+      ∀ id ∈ RecordId
+      · (
+        ¬ via_attr.reaches
+        ⇒ (
+          ∀ one ∈ here.reaching({ id: AttrType.described { via_attr } }, id)
+          · one.site.on = here.node
+        )
+      )
+    )
+  )
+)

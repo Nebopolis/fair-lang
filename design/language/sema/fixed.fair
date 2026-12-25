@@ -1,0 +1,82 @@
+# fair
+use language.syntax { NodeRef }
+use language.names { Callable, FieldId, RecordId }
+use language.terms { TermId }
+use std.sets
+
+section what_a_statement_fixes
+
+pub enum Unknown = result | field { id: FieldId } | next { id: FieldId }
+
+pub enum Fixes =
+  | equals { unknown: Unknown, term: TermId }
+  | flag { field: FieldId, holds: bool }
+  | built { of: RecordId, fields: Fixes }
+  | guarded { cases: list[GuardedFixes], uncovered: NodeRef? }
+  | in_turn { parts: list[Fixes] }
+  | split { arms: list[Fixes] }
+  | through { inner: Fixes }
+  pub op unknowns(self) → set[Unknown] = (
+    match self
+    | Fixes.equals { @unknown, etc } → { unknown }
+    | Fixes.flag { @field, etc } → { Unknown.field { id = field } }
+    | Fixes.built { etc } → { Unknown.result }
+    | Fixes.guarded { @cases, etc } → sets.union_all(each one ∈ cases · one.fixes.unknowns())
+    | Fixes.in_turn { @parts } → sets.union_all(each one ∈ parts · one.unknowns())
+    | Fixes.split { @arms } → sets.union_all(each one ∈ arms · one.unknowns())
+    | Fixes.through { @inner } → inner.unknowns()
+  )
+  op covers_every_input(self) → bool = (
+    match self
+    | Fixes.built { @fields, etc } → fields.covers_every_input()
+    | Fixes.guarded { @cases, @uncovered } → (
+      uncovered = none ∧ (∀ one ∈ cases · one.fixes.covers_every_input())
+    )
+    | Fixes.in_turn { @parts } → (∀ one ∈ parts · one.covers_every_input())
+    | Fixes.split { @arms } → (∀ one ∈ arms · one.covers_every_input())
+    | Fixes.through { @inner } → inner.covers_every_input()
+    | _ → true
+  )
+  op arms_agree(self) → bool = (
+    match self
+    | Fixes.built { @fields, etc } → fields.arms_agree()
+    | Fixes.guarded { @cases, etc } → (
+      ∀ a, b ∈ cases · a.fixes.arms_agree() ∧ a.fixes.unknowns() = b.fixes.unknowns()
+    )
+    | Fixes.in_turn { @parts } → (∀ one ∈ parts · one.arms_agree())
+    | Fixes.split { @arms } → (∀ a, b ∈ arms · a.arms_agree() ∧ a.unknowns() = b.unknowns())
+    | Fixes.through { @inner } → inner.arms_agree()
+    | _ → true
+  )
+
+pub enum GuardForm = holds { term: TermId } | first_member { among: TermId, meets: TermId }
+pub record GuardedFixes { guard: GuardForm, fixes: Fixes }
+
+pub record Fixed { asked: set[Unknown], fixes: Fixes } where (
+  asked ⊆ fixes.unknowns() ∧ fixes.arms_agree()
+)
+  pub op covered(self) → bool = self.fixes.covers_every_input()
+
+pub enum Unfixed =
+  | unstated
+  | frame
+  | not_an_equation { at: NodeRef }
+  | leaves { unknown: Unknown }
+  | uncovered { at: NodeRef }
+
+rule r_a_guard_not_shown_to_cover_leaves_inputs_unanswered must then (
+  ∀ at ∈ NodeRef
+  · (
+    ∀ cases ∈ list[GuardedFixes]
+    · ¬ Fixes.through { inner = Fixes.guarded { cases, uncovered = at } }.covers_every_input()
+  )
+)
+rule r_a_built_record_fixes_the_whole_result must then (
+  ∀ `of` ∈ RecordId
+  · ∀ fields ∈ Fixes · Fixes.built { `of`, fields }.unknowns() = { Unknown.result }
+)
+
+pub fn fixed(`of`: Callable, asked: set[Unknown]) → Result[Fixed, Unfixed] ∈ Result[
+  Fixed,
+  Unfixed
+] where match self | Result.ok { @value } → value.asked = asked | _ → true

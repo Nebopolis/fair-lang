@@ -1,0 +1,160 @@
+# fair
+use std.observed { fact, observed, outside }
+use std.strings
+use std.world { below }
+
+section bytes_and_text
+
+pub type NonNeg = int where self ≥ 0
+pub type Byte = int where self ∈ 0 .. 255
+pub type Bytes = list[Byte]
+pub enum ErrorKind = unexpected_eof | invalid_data | other
+  via below
+pub record IoError { kind: ErrorKind, etc }
+  via below
+
+const line_feed: Byte = 10
+const ascii_end: Byte = 128
+const replacement: text = "�"
+
+component utf8
+  via outside { version = "RFC 3629" }
+
+pub fn encoded(t: text) → Bytes ∈ Bytes where decoded(self) = t
+  via fact { of = utf8, source = "RFC 3629, section 3" }
+fn decoded(b: Bytes) → text? ∈ text? where (
+  (self = none ∨ encoded(self) = b) ∧ ((∀ x ∈ b · x < ascii_end) ⇒ self ≠ none)
+)
+  via fact { of = utf8, source = "RFC 3629, section 3" }
+fn lossy_text(b: Bytes) → text ∈ text where (
+  match decoded(b) | none → strings.contains(self, replacement) | @t → self = t
+)
+fn text_end(b: Bytes) → NonNeg ∈ NonNeg where self ≤ length(b)
+fn utf8_words(at: NonNeg) → text ∈ text where self ≠ ""
+
+section json_and_toml
+
+component serde_json
+  via outside { version = "1" }
+component toml
+  via outside
+
+const empty_map: Bytes = [123, 125]
+
+enum JsonCategory = io | syntax | data | eof
+record JsonRefusal { category: JsonCategory, line: NonNeg, column: NonNeg }
+record JsonTree { compact: text }
+
+fn json_tree(b: Bytes) → Result[JsonTree, JsonRefusal] ∈ Result[JsonTree, JsonRefusal] where (
+  match self
+  | Result.err { @error } → (
+    error.category ∈ { JsonCategory.syntax, JsonCategory.eof }
+    ∧ (b = [] ⇒ error.category = JsonCategory.eof)
+  )
+  | Result.ok { etc } → b ≠ []
+)
+  via fact { of = serde_json, source = "serde_json::from_slice, Error::classify" }
+fn json_value[T](b: Bytes) → Result[T, JsonRefusal] ∈ Result[T, JsonRefusal] where (
+  match self
+  | Result.ok { etc } → json_tree(b) is ok
+  | Result.err { @error } → (
+    error.category ≠ JsonCategory.io
+    ∧ (b = [] ⇒ error.category = JsonCategory.eof)
+    ∧ (json_tree(b) is ok ⇒ error.category = JsonCategory.data)
+  )
+)
+  via fact { of = serde_json, source = "serde_json::Error::classify" }
+fn faithful[T](v: T) → bool ∈ bool
+  via observed { by = client }
+fn json_bytes[T](v: T) → Result[Bytes, IoError] ∈ Result[Bytes, IoError] where (
+  match self
+  | Result.ok { value = @b } → (
+    line_feed ∉ b ∧ (faithful(v) ⇒ json_value(b) = Result.ok { value = v })
+  )
+  | Result.err { etc } → true
+)
+  via fact { of = serde_json, source = "serde_json::to_writer, compact" }
+fn json_line_bytes[T](v: T) → Result[Bytes, IoError] = (
+  match json_bytes(v)
+  | Result.ok { value = @b } → Result.ok { value = b ++ [line_feed] }
+  | Result.err { @error } → Result.err { error }
+)
+fn json_read[T](b: Bytes) → Result[Json[T], Fault] = (
+  match json_value(b)
+  | Result.ok { value = @v } → Result.ok { value = Json { value = v } }
+  | Result.err { @error } → Result.err { error = Fault { cause = Cause.json { refusal = error } } }
+)
+
+pub record Span { start: NonNeg, end: NonNeg } where start ≤ end
+record TomlRefusal { message: text, span: Span? }
+
+fn toml_value[T](t: text) → Result[T, TomlRefusal] ∈ Result[T, TomlRefusal] where (
+  match self
+  | Result.err { error = @e } when e.span ≠ none → e.span.end ≤ length(encoded(t))
+  | _ → true
+)
+  via fact { of = toml, source = "toml::de::Error::span" }
+fn toml_text[T](v: T) → Result[text, IoError] ∈ Result[text, IoError] where (
+  match self
+  | Result.ok { value = @t } → faithful(v) ⇒ toml_value(t) = Result.ok { value = v }
+  | Result.err { etc } → true
+)
+  via fact { of = toml, source = "toml::to_string" }
+fn toml_read[T](raw: Raw) → Result[Toml[T], Fault] = (
+  match raw.text()
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { value = @t } → (
+    match toml_value(t)
+    | Result.ok { value = @v } → Result.ok { value = Toml { value = v } }
+    | Result.err { @error } → Result.err {
+      error = Fault { cause = Cause.toml { refusal = error } }
+    }
+  )
+)
+
+section spelled_values
+
+fn spelled_in[T](form: Spells[T], raw: Raw) → Result[T, Fault] = (
+  match raw.text()
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { value = @t } → (
+    match form.from_str(t)
+    | Result.ok { @value } → Result.ok { value }
+    | Result.err { @error } → Result.err { error = Fault.misspelled(error) }
+  )
+)
+
+record PathBuf { bytes: Bytes }
+  provides Format[PathBuf, Fault]
+    op read = Result.ok { value = PathBuf { bytes = input.bytes() } }
+
+record Whole { words: text }
+  provides Format[Whole, Fault]
+    op read = (
+      match input.text()
+      | Result.ok { value = @t } → Result.ok { value = Whole { words = t } }
+      | Result.err { @error } → Result.err { error }
+    )
+  provides Print
+    op print = Result.ok { value = encoded(words) }
+
+section what_a_fault_holds
+
+enum Cause =
+  | not_text { at: NonNeg }
+  | json { refusal: JsonRefusal }
+  | toml { refusal: TomlRefusal }
+  | misspelled { words: text }
+
+record JsonSaid { how: text, line: int, column: int }
+const json_said: template[JsonSaid] = "{how}, at line {line} column {column}"
+fn phrase(category: JsonCategory) → text
+  | JsonCategory.io → "the stream failed"
+  | JsonCategory.syntax → "it is no JSON"
+  | JsonCategory.data → "its JSON holds no value of the form asked"
+  | JsonCategory.eof → "it ends early"
+pub fn json_reads_as(b: Bytes) → Fault? = (
+  match json_tree(b)
+  | Result.ok { etc } → none
+  | Result.err { @error } → Fault { cause = Cause.json { refusal = error } }
+)

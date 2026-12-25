@@ -1,0 +1,114 @@
+# fair
+use std.sets
+use std.strings
+
+section goals_gathered_one_by_one
+
+pub enum Stated =
+  | asked { wrote: list[Result[Question, text]] }
+  | unmeant { why: text }
+  | computed
+  | runs
+  | reached { machine: text, state: text }
+  | left { machine: text, state: text }
+
+pub record Place { about: text, at: text, form: text, step: text? }
+
+pub record Tables {
+  families: map[text, Family],
+  functions: map[text, Function],
+  facts: map[text, Fact],
+  clashes: list[text]
+}
+
+record Held[T] { table: map[text, T], clashes: list[text] }
+
+fn hold[T](table: map[text, T], clashes: list[text], name: text, one: T) → Held[T] = (
+  match lookup(table, name)
+  | none → Held { table = with_key(table, name, one), clashes }
+  | @held when held = one → Held { table, clashes }
+  | _ → Held { table, clashes = clashes ++ [name] }
+)
+
+fn with_key[T](table: map[text, T], name: text, one: T) → map[text, T] ∈ map[text, T] where (
+  sets.keys(self) = sets.keys(table) ∪ { name }
+  ∧ lookup(self, name) = one
+  ∧ (∀ key ∈ sets.keys(table) · key ≠ name ⇒ lookup(self, key) = lookup(table, key))
+)
+
+fn first_fault(wrote: list[Result[Question, text]]) → text ∈ text where (
+  ∀ one ∈ wrote · one is ok ∨ (∃ other ∈ wrote · other = Result.err { error = self })
+)
+
+fn asked_of(stated: Stated) → Asked
+  | Stated.asked { @wrote } when (∃ one ∈ wrote · one is err) → Asked.gap {
+    why = first_fault(wrote)
+  }
+  | Stated.asked { @wrote } → Asked.questions {
+    each = flatten(each one ∈ wrote · match one | Result.ok { @value } → [value] | _ → [])
+  }
+  | Stated.unmeant { @why } → Asked.gap { why }
+  | Stated.computed → Asked.computed
+  | Stated.runs → Asked.runs
+  | Stated.reached { @`machine`, @state } → Asked.reached { `machine`, state }
+  | Stated.left { @`machine`, @state } → Asked.left { `machine`, state }
+
+pub record Recorder { tables: Tables, machines: map[text, Machine], goals: list[Goal] }
+  pub op goal(self, stated: Stated, place: Place) writes self.goals
+    rule goals_stay_in_the_order_asked must then (
+      self.goals'
+      = (
+        self.goals
+        ++ [
+          Goal {
+            about = place.about,
+            at = place.at,
+            form = place.form,
+            step = place.step,
+            verdict = none,
+            asked = asked_of(stated)
+          }
+        ]
+      )
+    )
+  op `machine`(self, one: Machine) writes self.machines
+    rule a_machine_is_written_once must then (
+      match lookup(self.machines, one.name)
+      | none → self.machines' = with_key(self.machines, one.name, one)
+      | _ → self.machines' = self.machines
+    )
+
+pub fn recorded(recorder: Recorder) → Questions ∈ Questions where (
+  self.goals = recorder.goals
+  ∧ self.clashes = recorder.tables.clashes
+  ∧ sets.set_of(self.functions) = sets.set_of(sets.values(recorder.tables.functions))
+  ∧ sets.set_of(self.families) = sets.set_of(sets.values(recorder.tables.families))
+  ∧ sets.set_of(self.machines) = sets.set_of(sets.values(recorder.machines))
+  ∧ (
+    ∀ name ∈ text
+    · (
+      match lookup(recorder.tables.facts, name)
+      | none → ¬ (∃ one ∈ self.facts · one.name = name)
+      | @fact → Shared { name, fact } ∈ self.facts
+    )
+  )
+)
+
+rule r_the_first_of_two_functions_by_one_name_stays must then (
+  ∀ table ∈ map[text, text]
+  · (
+    ∀ name, one ∈ text
+    · (
+      match lookup(table, name)
+      | none → lookup(hold(table, [], name, one).table, name) = one
+      | @held → (
+        lookup(hold(table, [], name, one).table, name) = held
+        ∧ (hold(table, [], name, one).clashes = [name] ⇔ held ≠ one)
+      )
+    )
+  )
+)
+rule r_one_part_that_is_not_written_leaves_a_gap must then (
+  ∀ wrote ∈ list[Result[Question, text]]
+  · asked_of(Stated.asked { wrote }) is gap ⇔ (∃ one ∈ wrote · one is err)
+)

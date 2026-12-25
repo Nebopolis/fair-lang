@@ -1,0 +1,229 @@
+//! The language's own enums: the ones Rust decides by, whose declaration
+//! the language writes from their Rust variants into `std.language`, the
+//! module every file sees unqualified.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::hash::Hash;
+
+use fair_base::Name;
+use fair_lang_base::{Diagnosed, Diags, Id, Leaf};
+use fair_lang_derive::OwnEnum;
+use fair_syntax::{FlowDecl, MadeLine, NodeId, Transition};
+
+use crate::marks::{Marks, Words};
+use crate::standard::StdError;
+use crate::symbols::{
+    AnswerId, AnyOp, ComponentId, Constant, EffectId, EnumId, FieldId, FnId, Group as _,
+    InterfaceId, MachineId, ModuleId, ProvisionId, RecordId, RuleId, SectionId, SymbolKind,
+    Symbols, UnitId, VarId, VariantId,
+};
+
+/// The name of std's module of the language's own enums.
+pub(crate) const LANGUAGE: &str = "language";
+
+/// An enum whose variants Rust decides by: its Rust variants are its only
+/// list, and its owner writes its declaration from them. Derived.
+pub trait OwnEnum: Copy + Ord + Hash + fmt::Debug + 'static {
+    /// The enum's word: its Rust name in snake case.
+    const WORD: &'static str;
+    /// The enum's word as a validated identifier.
+    const NAME: Name;
+    /// The enum's word as a mark: the one a declaration of it carries as
+    /// `given <word>`.
+    const WORDS: Words;
+    /// Every variant, in the order of the enum.
+    const VARIANTS: &'static [Self];
+
+    /// The variant's word: its Rust name in snake case.
+    fn word(self) -> &'static str;
+
+    /// The variant's word as a validated identifier.
+    fn name(self) -> Name;
+
+    /// `enum <word> = <variant> | ...`, built as a syntax tree and printed by
+    /// `fair-syntax`'s printer, with `given <word>`.
+    #[must_use]
+    fn declaration() -> String {
+        todo!()
+    }
+}
+
+/// An [`OwnEnum`] declared by a library module rather than `std.language`,
+/// whose [`Cases`] table is found on demand through
+/// [`DeclaredFiles::library_cases`](crate::layer::DeclaredFiles::library_cases).
+/// The language's own enums ([`Discharge`], [`NodeKind`], [`ProcessEvent`]) do
+/// not implement this trait: their tables are built once when std is declared.
+pub trait LibraryEnum: OwnEnum {}
+
+/// How a rule is shown to hold: the name after its `by`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, Leaf, OwnEnum)]
+pub enum Discharge {
+    /// A check of the checker.
+    Check,
+    /// Nothing: it is assumed.
+    Assumption,
+}
+
+impl Discharge {
+    /// Whether the checker decides a rule shown so, which it cannot do for
+    /// a rule stated in prose.
+    #[must_use]
+    pub const fn checks(self) -> bool {
+        todo!()
+    }
+
+    /// Whether a rule discharged this way is assumed without proof or evidence.
+    #[must_use]
+    pub const fn is_assumed(self) -> bool {
+        todo!()
+    }
+}
+
+/// The words a trace says of who shows a rule.
+impl fmt::Display for Discharge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        todo!()
+    }
+}
+
+/// What happens to the process of a component, which a rule's `when` names
+/// as an occasion.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, OwnEnum)]
+pub enum ProcessEvent {
+    /// The process starts again.
+    Restarted,
+    /// The process stops part way through a step.
+    Crashed,
+}
+
+impl ProcessEvent {
+    /// Whether the process stops part way through a step, after any of the
+    /// calls it makes.
+    #[must_use]
+    pub const fn stops_mid_step(self) -> bool {
+        todo!()
+    }
+}
+
+/// One of the language's own enums, found by its mark, with the variant of
+/// each of its cases.
+#[derive(Clone, Debug)]
+pub struct Cases<E: OwnEnum> {
+    of: EnumId,
+    by_variant: BTreeMap<VariantId, E>,
+    by_case: BTreeMap<E, VariantId>,
+}
+
+impl<E: OwnEnum> Diagnosed for Cases<E> {
+    fn diags<'a>(&'a self, _: &mut Diags<'a>) {
+        todo!()
+    }
+}
+
+impl<E: OwnEnum> Cases<E> {
+    /// The enum.
+    #[must_use]
+    pub const fn enumeration(&self) -> EnumId {
+        todo!()
+    }
+
+    /// The case `of` is, where it is a variant of the enum.
+    #[must_use]
+    pub fn case(&self, of: VariantId) -> Option<E> {
+        todo!()
+    }
+
+    /// The variant of `of`.
+    ///
+    /// # Panics
+    /// Never: the table has a variant for every case, or std did not load.
+    #[must_use]
+    pub fn variant(&self, of: E) -> VariantId {
+        todo!()
+    }
+
+    /// The enum marked `given <E::WORD>`, with the variant of each case and no
+    /// other variant.
+    pub(crate) fn find(symbols: &Symbols, marks: &Marks) -> Result<Cases<E>, StdError> {
+        todo!()
+    }
+}
+
+/// The kinds of node an attribute may stand on, each with the payload a
+/// [`Holder`](crate::symbols::Holder) of that kind narrows to: the enum
+/// `NodeKind` and `Holder::kind`.
+macro_rules! nodes {
+    ($($(#[$doc:meta])* $kind:ident($payload:ty),)*) => {
+        /// The kinds of node an attribute may stand on, in the order of
+        /// std's `node_kind`.
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, Leaf, OwnEnum)]
+        pub enum NodeKind {
+            $( $(#[$doc])* $kind, )*
+        }
+
+        impl crate::symbols::Holder {
+            /// The kind of node it is, where std names a kind it is one of.
+            #[must_use]
+            pub fn kind(self) -> Option<NodeKind> {
+                $(if <$payload as crate::symbols::OfHolder>::of_holder(self).is_some() {
+                    return Some(NodeKind::$kind);
+                })*
+                None
+            }
+        }
+    };
+}
+
+nodes! {
+    /// A record.
+    Record(RecordId),
+    /// A field.
+    Field(FieldId),
+    /// An enum.
+    Enum(EnumId),
+    /// A variant.
+    Variant(VariantId),
+    /// A function.
+    Fn(FnId),
+    /// An effect.
+    Effect(EffectId),
+    /// A machine.
+    Machine(MachineId),
+    /// A transition of a machine.
+    Transition(NodeId<Id<Transition>>),
+    /// A rule.
+    Rule(RuleId),
+    /// An interface.
+    Interface(InterfaceId),
+    /// An op.
+    Op(AnyOp),
+    /// An interface a type provides.
+    Provision(ProvisionId),
+    /// A provider's definition of an op.
+    Provided(AnswerId),
+    /// A flow.
+    Flow(NodeId<Id<FlowDecl>>),
+    /// A component.
+    Component(ComponentId),
+    /// A var.
+    Var(VarId),
+    /// A const or a declared value.
+    Const(Constant),
+    /// A section.
+    Section(SectionId),
+    /// A folder, or a module of std.
+    Folder(ModuleId),
+    /// A unit.
+    Unit(UnitId),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Discharge, NodeKind, OwnEnum, ProcessEvent};
+
+    #[test]
+    fn a_declaration_spells_each_keyword_in_backticks() {
+        todo!()
+    }
+}

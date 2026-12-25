@@ -1,0 +1,113 @@
+# fair
+use std.sets
+
+section terms_with_one_meaning_each
+
+pub record Named { name: text, sort: Sort }
+
+pub enum Sort =
+  | truth
+  | whole
+  | exact
+  | texts
+  | list_of { of: Sort }
+  | set_of { of: Sort }
+  | map_of { key: Sort, held: Sort }
+  | data { family: text, args: list[Sort] }
+  | opaque_named { name: text }
+  op at(self, with: map[text, Sort]) → Sort = (
+    match self
+    | Sort.list_of { @`of` } → Sort.list_of { of = `of`.at(with) }
+    | Sort.set_of { @`of` } → Sort.set_of { of = `of`.at(with) }
+    | Sort.map_of { @key, @held } → Sort.map_of { key = key.at(with), held = held.at(with) }
+    | Sort.data { @family, @args } → Sort.data { family, args = each arg ∈ args · arg.at(with) }
+    | Sort.opaque_named { @name } → (
+      match lookup(with, name) | none → Sort.opaque_named { name } | @sort → sort
+    )
+    | _ → self
+  )
+
+pub record Arm { nth: (int where self ≥ 0), name: text }
+
+pub enum LoopKind =
+  | every
+  | some
+  | counted
+  | summed
+  | listed
+  | set_made
+  | least
+  | greatest
+  | first_by
+  | last_by
+
+pub enum Over =
+  | members { of: Term }
+  | matching { value: Named, holds: Term }
+  | between { low: Term, high: Term }
+
+pub record Choice { taken: Term, value: Term }
+
+pub enum Term =
+  | known { value: bool }
+  | num { value: ratio }
+  | written_text { value: text }
+  | atom { of: text, id: text }
+  | named { name: text }
+  | operation { name: text, args: list[Term] }
+  | written { sort: Sort, args: list[Term] }
+  | make { arm: Arm, sort: Sort, args: list[Term] }
+  | part { arm: Arm, nth: (int where self ≥ 0), of: Term }
+  | is_arm { arm: Arm, of: Term }
+  | choose { cases: list[Choice], covers: bool }
+  | call { of: text, sorts: list[Sort], args: list[Term] }
+  | loop {
+    what: LoopKind,
+    vars: list[Named],
+    ranges: Over,
+    taken: Term?,
+    then_terms: list[Term],
+    greatest_first: list[bool]
+  }
+  | let_in { name: text, value: Term, then_term: Term }
+  pub op inside(self) → list[Term] = (
+    match self
+    | Term.operation { @args, etc } → args
+    | Term.written { @args, etc } → args
+    | Term.make { @args, etc } → args
+    | Term.call { @args, etc } → args
+    | Term.part { @`of`, etc } → [`of`]
+    | Term.is_arm { @`of`, etc } → [`of`]
+    | Term.choose { @cases, etc } → flatten(each one ∈ cases · [one.taken, one.value])
+    | Term.loop { @ranges, @taken, @then_terms, etc } → (
+      (
+        match ranges
+        | Over.members { @`of` } → [`of`]
+        | Over.matching { @holds, etc } → [holds]
+        | Over.between { @low, @high } → [low, high]
+      )
+      ++ (match taken | none → [] | @term → [term])
+      ++ then_terms
+    )
+    | Term.let_in { @value, @then_term, etc } → [value, then_term]
+    | _ → []
+  )
+
+const deepest: int = 1000
+
+pub fn deep(term: Term) → int ∈ int where self ≥ 1 ∧ (∀ one ∈ term.inside() · deep(one) < self)
+
+rule r_a_sort_is_itself_where_nothing_stands_for_it must then (
+  ∀ name ∈ text
+  · (
+    Sort.list_of { of = Sort.opaque_named { name } }.at({})
+    = Sort.list_of { of = Sort.opaque_named { name } }
+  )
+)
+rule r_naming_a_value_makes_a_term_deeper_than_it must then (
+  ∀ name ∈ text
+  · ∀ value, then_term ∈ Term · deep(Term.let_in { name, value, then_term }) > deep(value)
+)
+rule r_the_deepest_term_written_has_room_below_it must then (
+  ∀ term ∈ Term · ∀ one ∈ term.inside() · deep(term) ≤ deepest ⇒ deep(one) < deepest
+)

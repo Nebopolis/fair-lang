@@ -1,0 +1,41 @@
+# fair
+
+section what_holds_across_the_crate
+
+rule an_op_on_a_value_is_passed_the_value_first must then (
+  ∀ p ∈ Provided
+  · (
+    ∀ is_made ∈ bool
+    · (
+      ∀ n ∈ (int where self ≥ 0)
+      · (
+        first(passes(callee_of(p, is_made), n)) = Passed.the_answering
+        ∧ length(passes(callee_of(p, is_made), n)) = n + 1
+      )
+    )
+  )
+)
+rule a_term_reads_as_much_of_a_run_as_its_parts must then (
+  ∀ t ∈ TermRef
+  · (
+    ¬ (t.form is error) ∧ (∃ part ∈ t.parts · extent(part) = ReadDepth.run)
+    ⇒ extent(t) = ReadDepth.run
+  )
+)
+rule a_call_a_step_makes_reads_more_than_one_state must then (
+  ∀ t ∈ TermRef · made_here(t) ≠ {} ⇒ extent(t) ≠ ReadDepth.state
+)
+rule a_body_with_an_error_is_never_pure must then (
+  ∀ t ∈ Terms · body_error(t) ≠ none ⇒ pure_deps(t) = none
+)
+rule a_call_that_gets_smaller_is_not_reported must then (
+  ∀ c ∈ RecursionCall
+  · (
+    ∀ own ∈ Callee
+    · unshortened_recursions([c], own) = [] ⇔ c.callee ≠ own ∨ ArgRelation.strict_part ∈ c.flows
+  )
+)
+rule a_term_is_structurally_itself must then ∀ t ∈ TermRef · structurally_eq(t, t)
+rule a_condition_settled_by_its_shape_is_a_constant_guard must then (
+  ∀ t ∈ TermRef · root_truth(t) ≠ none ⇒ is_constant_guard(t)
+)

@@ -1,0 +1,46 @@
+# fair
+use std.sets
+
+section what_is_said_of_every_value
+
+type Val
+
+enum Every =
+  | every { ranged: set[Val], meets: set[Val] }
+  | no_one { ranged: set[Val], meets: set[Val] }
+  | same_set { a: set[Val], b: set[Val] }
+  | same_map { a: map[Val, Val], b: map[Val, Val] }
+  | within { a: set[Val], b: set[Val] }
+  | no_members { held: set[Val] }
+  | not_held { map: map[Val, Val], value: Val }
+  | in_none { ranged: set[Val], inside: map[Val, set[Val]], value: Val }
+
+fn said_of(said: Every, one: Val) → bool = (
+  match said
+  | Every.every { @ranged, @meets } → one ∈ ranged ⇒ one ∈ meets
+  | Every.no_one { @ranged, @meets } → ¬ (one ∈ ranged ∧ one ∈ meets)
+  | Every.same_set { @a, @b } → one ∈ a ⇔ one ∈ b
+  | Every.same_map { @a, @b } → lookup(a, one) = lookup(b, one)
+  | Every.within { @a, @b } → one ∈ a ⇒ one ∈ b
+  | Every.no_members { @held } → one ∉ held
+  | Every.not_held { @map, @value } → lookup(map, one) ≠ value
+  | Every.in_none { @ranged, @inside, @value } → (
+    one ∈ ranged ⇒ (match lookup(inside, one) | none → true | @members → value ∉ members)
+  )
+)
+
+fn is_fact(said: Every) → bool = (
+  match said
+  | Every.every { @ranged, @meets } → ranged ⊆ meets
+  | Every.no_one { @ranged, @meets } → ranged ∩ meets = {}
+  | Every.same_set { @a, @b } → a = b
+  | Every.same_map { @a, @b } → a = b
+  | Every.within { @a, @b } → a ⊆ b
+  | Every.no_members { @held } → held = {}
+  | Every.not_held { @map, @value } → ¬ (∃ k ∈ sets.keys(map) · lookup(map, k) = value)
+  | Every.in_none { @ranged, @inside, @value } → ¬ (
+    ∃ one ∈ ranged · match lookup(inside, one) | none → false | @members → value ∈ members
+  )
+)
+  rule is_fact_at_each_value_that_comes_up must when result then ∀ one ∈ Val · said_of(said, one)
+  rule is_fact_unless_some_value_fails_it must when ¬ result then ∃ one ∈ Val · ¬ said_of(said, one)

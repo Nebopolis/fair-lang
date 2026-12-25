@@ -1,0 +1,102 @@
+# fair
+use language.base { NonNeg }
+use std.sets
+
+section what_a_walk_meets
+
+enum Walked[D] =
+  | leaf
+  | reported { diag: D }
+  | row { ids: TableIds, at: NonNeg }
+  | held { fields: list[Walked[D]] }
+
+fn diags_in[D](v: Walked[D]) → list[D]
+  | Walked.reported { @diag } → [diag]
+  | Walked.held { @fields } → diags_of_run(fields)
+  | _ → []
+fn diags_of_run[D](fields: list[Walked[D]]) → list[D]
+  | [] → []
+  | [@field, ...@rest] → diags_in(field) ++ diags_of_run(rest)
+
+fn parts_in[D](v: Walked[D]) → list[NonNeg]
+  | Walked.row { ids = TableIds.carried, @at } → [at]
+  | Walked.held { @fields } → parts_of_run(fields)
+  | _ → []
+fn parts_of_run[D](fields: list[Walked[D]]) → list[NonNeg]
+  | [] → []
+  | [@field, ...@rest] → parts_in(field) ++ parts_of_run(rest)
+
+fn mapped[D](v: Walked[D], moves: map[NonNeg, NonNeg]) → Result[Walked[D], NonNeg] = (
+  match v
+  | Walked.row { ids = TableIds.carried, @at } → (
+    match lookup(moves, at)
+    | none → Result.err { error = at }
+    | @to → Result.ok { value = Walked.row { ids = TableIds.carried, at = to } }
+  )
+  | Walked.held { @fields } → (
+    match mapped_run(fields, moves)
+    | Result.err { @error } → Result.err { error }
+    | Result.ok { @value } → Result.ok { value = Walked.held { fields = value } }
+  )
+  | _ → Result.ok { value = v }
+)
+  rule a_map_stops_at_a_part_it_cannot_carry must then (
+    match result | Result.err { @error } → error ∈ parts_in(v) ∧ error ∉ sets.keys(moves) | _ → true
+  )
+  rule a_map_that_ends_carried_every_part must then (
+    result is ok ⇒ (∀ part ∈ parts_in(v) · part ∈ sets.keys(moves))
+  )
+  rule a_map_leaves_what_has_no_part must then parts_in(v) = [] ⇒ result = Result.ok { value = v }
+  rule a_map_changes_no_diagnostic must then (
+    match result | Result.ok { @value } → diags_in(value) = diags_in(v) | _ → true
+  )
+fn mapped_run[D](fields: list[Walked[D]], moves: map[NonNeg, NonNeg]) → Result[
+  list[Walked[D]],
+  NonNeg
+]
+  | [], _ → Result.ok { value = [] }
+  | [@field, ...@rest], _ → (
+    match mapped(field, moves)
+    | Result.err { @error } → Result.err { error }
+    | Result.ok { value = @first } → (
+      match mapped_run(rest, moves)
+      | Result.err { @error } → Result.err { error }
+      | Result.ok { value = @others } → Result.ok { value = [first] ++ others }
+    )
+  )
+  rule a_run_stops_at_a_part_it_cannot_carry must then (
+    match result
+    | Result.err { @error } → error ∈ parts_of_run(fields) ∧ error ∉ sets.keys(moves)
+    | _ → true
+  )
+  rule a_run_that_ends_carried_every_part must then (
+    result is ok ⇒ (∀ part ∈ parts_of_run(fields) · part ∈ sets.keys(moves))
+  )
+  rule a_run_leaves_what_has_no_part must then (
+    parts_of_run(fields) = [] ⇒ result = Result.ok { value = fields }
+  )
+  rule a_run_changes_no_diagnostic must then (
+    match result | Result.ok { @value } → diags_of_run(value) = diags_of_run(fields) | _ → true
+  )
+
+section containers_sorted_by_key
+
+fn rekeyed[V](entries: map[NonNeg, V], moves: map[NonNeg, NonNeg]) → map[NonNeg, V] ∈ map[
+  NonNeg,
+  V
+] where (
+  ∀ to ∈ NonNeg · to ∈ sets.keys(self) ⇔ (∃ from ∈ sets.keys(entries) · lookup(moves, from) = to)
+)
+rule two_keys_moved_to_one_leave_one_entry must then (
+  ∀ entries ∈ map[NonNeg, int]
+  · (
+    ∀ moves ∈ map[NonNeg, NonNeg]
+    · (
+      ∀ from, to ∈ NonNeg
+      · (
+        from ∈ sets.keys(entries) ∧ lookup(moves, from) = to
+        ⇒ to ∈ sets.keys(rekeyed(entries, moves))
+      )
+    )
+  )
+)

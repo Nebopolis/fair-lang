@@ -1,0 +1,83 @@
+# fair
+use language.syntax { NodeRef }
+use std.sets
+
+section folds_of_a_binder
+
+pub fn counted(truths: list[Result[bool, NoValue]]) → Result[Value, NoValue] = (
+  match first_untold(truths)
+  | none → Result.ok {
+    value = ValueOf.num { n = count t ∈ truths · t = Result.ok { value = true } }
+  }
+  | @why → Result.err { error = why }
+)
+fn first_untold(truths: list[Result[bool, NoValue]]) → NoValue?
+  | [] → none
+  | [err { error = @why }, etc] → why
+  | [_, ...@rest] → first_untold(rest)
+pub fn summed(values: list[Value], at: NodeRef) → Result[Value, NoValue] ∈ Result[
+  Value,
+  NoValue
+] where (
+  match self
+  | ok { @value } → (
+    (∀ v ∈ values · v is num)
+    ∧ value = ValueOf.num { n = sum v ∈ values · match v | num { @n } → n | _ → 0 }
+  )
+  | err { error = @why } → (
+    (why = NoValue.outside { at } ∧ (∃ v ∈ values · ¬ (v is num)))
+    ∨ (why = NoValue.arith { why = out_of_range, at } ∧ values ≠ [])
+  )
+)
+
+section extremes_of_a_binder
+
+pub enum ExtremeOrder = least | greatest
+pub enum KeyOrder = ascending | descending
+pub record Keyed { member: Value, keys: list[Value] }
+
+fn ranks_below[T](a: ValueOf[T], b: ValueOf[T]) → bool ∈ bool where (
+  (self ⇒ ¬ ranks_below(b, a))
+  ∧ (a ≠ b ⇒ self ∨ ranks_below(b, a))
+  ∧ (∀ c ∈ ValueOf[T] · self ∧ ranks_below(b, c) ⇒ ranks_below(a, c))
+  ∧ (match less(a, b) | @told when told ≠ none ∧ a is num ∧ b is num → self = told | _ → true)
+)
+fn beats(a: list[Value], b: list[Value], keys: list[KeyOrder], order: ExtremeOrder) → bool
+  | [@x, ...@xs], [@y, ...@ys], [@key, ...@rest], @order when x = y → beats(xs, ys, rest, order)
+  | [@x, etc], [@y, etc], [@key, etc], @order → (
+    match (order = least) = (key = ascending) | true → ranks_below(x, y) | false → ranks_below(y, x)
+  )
+  | _, _, _, _ → false
+pub fn first_by(
+  members: list[Keyed],
+  keys: list[KeyOrder],
+  order: ExtremeOrder
+) → Value ∈ Value where (
+  match members
+  | [] → self = ValueOf.absent
+  | _ when (∃ one ∈ members · length(one.keys) ≠ length(keys)) → true
+  | _ → (
+    ∃ one ∈ members
+    · (
+      self = one.member
+      ∧ (
+        ∀ other ∈ members
+        · (
+          ¬ beats(other.keys, one.keys, keys, order)
+          ∧ (sets.precedes(members, other, one) ⇒ beats(one.keys, other.keys, keys, order))
+        )
+      )
+    )
+  )
+)
+pub fn extreme(values: list[Value], order: ExtremeOrder) → Value ∈ Value where (
+  match values
+  | [] → self = ValueOf.absent
+  | _ → (
+    self ∈ values
+    ∧ (
+      ∀ v ∈ values
+      · match order | least → ¬ ranks_below(v, self) | greatest → ¬ ranks_below(self, v)
+    )
+  )
+)

@@ -31,7 +31,7 @@ fn std_with(codes: Vec<&'static [&'static DeclaredCode]>) -> Std {
     Std::load(&declarations).expect("std loads")
 }
 
-/// The design of `files`, each a path under `design/` and its text, with
+/// The design of `files`, each a path under the design folder and its text, with
 /// no ids table.
 fn unkeyed(std: &Std, files: &[(&str, &str)]) -> Design {
     let fair = (files.iter()).map(|(path, text)| {
@@ -64,7 +64,7 @@ fn codes(design: &Design) -> Vec<String> {
     each.filter(|code| code != "names.no_row").collect()
 }
 
-/// The folder at `path` under `design/`.
+/// The folder at `path` under the design folder.
 fn folder(path: &str) -> FolderPath {
     path.parse::<FolderPath>().expect("a folder path")
 }

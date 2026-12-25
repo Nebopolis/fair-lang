@@ -631,7 +631,7 @@ impl FindingPlace {
     }
 }
 
-/// A key, a file's path from `design/` escaped, an unkeyed node as
+/// A key, a file's path from the design folder escaped, an unkeyed node as
 /// `under/kind#position`, a part within one as `of@line.column`, a
 /// diagnostic's bytes as `of@line.column-line.column`, or std's item as its path from `std`.
 impl Word for FindingPlace {

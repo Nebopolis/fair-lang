@@ -1,0 +1,201 @@
+# fair
+via deliver.code { path = "../crates/language/fair-deliver", adopted = true, lang = rust }
+use std.observed
+use std.sets
+use language.base { FolderPath, Located, Name, NodeKey, PartKey, RepoEntry }
+use language.interp { Interpreted }
+use language.sema { Modelled }
+
+section what_a_design_ships
+
+pub record Deliverable {
+  key: NodeKey,
+  kind: Kind,
+  folder: FolderPath,
+  at: Located,
+  ships: Ships,
+  scope: Scope,
+  fields: map[Name, FieldValue]
+}
+  pub op holds(self, folder: FolderPath) → bool = self.scope.holds(folder)
+  pub op entry(self) → RepoEntry = self.ships.entry()
+  pub op field(self, field: KindField) → FieldValue = field.ty.held(lookup(self.fields, field.name))
+  pub op covered(self) → Covered? = (
+    match self.scope
+    | Scope.covering { @scope } → Covered { folder = self.folder, scope = scope }
+    | _ → none
+  )
+
+pub enum Scope = grouping { scope: GroupingScope } | covering { scope: CoveringScope }
+  pub op holds(self, folder: FolderPath) → bool = (
+    match self
+    | Scope.grouping { @scope } → folder ∈ scope.folders
+    | Scope.covering { @scope } → PartKey.folder { path = folder } ∈ scope.parts
+  )
+
+pub record GroupingScope {
+  folders: set[FolderPath],
+  members: set[NodeKey],
+  public: set[FolderPath]
+}
+pub record CoveringScope { parts: set[PartKey], reach: DeliverReach, ephemeral: bool }
+pub enum DeliverReach = public | internals
+
+pub record Covered { folder: FolderPath, scope: CoveringScope }
+  pub op sees(self, folder: FolderPath, exported: bool) → bool = (
+    self.scope.reach = DeliverReach.internals ∨ folder = self.folder ∨ exported
+  )
+  pub op shows_provisional(self, is_hole: bool) → bool = (
+    self.scope.reach = DeliverReach.internals ∨ is_hole
+  )
+
+rule r_a_public_reader_sees_its_own_folder_and_what_others_export must then (
+  ∀ c ∈ Covered
+  · (
+    ∀ folder ∈ FolderPath
+    · (
+      c.sees(folder, true)
+      ∧ c.sees(c.folder, false)
+      ∧ (c.scope.reach = DeliverReach.public ∧ folder ≠ c.folder ⇒ ¬ c.sees(folder, false))
+      ∧ (c.scope.reach = DeliverReach.internals ⇒ c.sees(folder, false))
+    )
+  )
+)
+rule r_a_public_reader_sees_no_provisional_mark_but_a_holes must then (
+  ∀ c ∈ Covered
+  · (
+    c.shows_provisional(true)
+    ∧ (c.shows_provisional(false) ⇔ c.scope.reach = DeliverReach.internals)
+  )
+)
+
+section what_a_design_declares
+
+pub record Deliverables {
+  all: set[Deliverable],
+  declared_on: set[NodeKey],
+  checks: set[DeclaredCheck],
+  reserved: set[WrittenCheck],
+  left_out: set[LeftOut],
+  failed: set[NodeKey],
+  unread: set[UnreadValue],
+  check_nodes: set[NodeKey]
+}
+  pub op unplaced(self) → set[NodeKey] = (
+    (each one ∈ self.left_out · one.key) ∪ self.failed ∪ unread_keys(self.unread)
+  )
+  pub op declares(self, key: NodeKey) → bool = (
+    (∃ one ∈ self.all · one.key = key) ∨ key ∈ self.check_nodes ∪ self.unplaced()
+  )
+  pub op `on`(self, folder: FolderPath, form: Form) → Deliverable?
+    rule r_the_first_of_the_form_on_the_folder_is_found must then first_on(
+      each one ∈ self.all
+      where one.key ∈ self.declared_on ∧ one.folder = folder ∧ shipped_by(form, one.ships)
+      · one,
+      result
+    )
+  pub op ephemeral_folders(self) → set[RepoEntry] = (
+    each one ∈ self.all where keeps_out_of_git(one) · one.entry()
+  )
+  pub op uncoded_entries(self) → set[RepoEntry] = (
+    each one ∈ self.all
+    where (
+      one.scope is covering
+      ∧ ¬ (one.ships is code_folder)
+      ∧ (one.entry() is file ∨ one.entry() ∉ self.ephemeral_folders())
+    )
+    · one.entry()
+  )
+  pub op group_of(self, folder: FolderPath) → Deliverable? = nearest(
+    each one ∈ self.all where one.scope is grouping · one,
+    folder
+  )
+  pub op member_of(self, folder: FolderPath) → Deliverable?
+    rule r_the_member_is_of_the_folders_group must then is_member_of(
+      self,
+      folder,
+      self.group_of(folder),
+      result
+    )
+
+fn unread_keys(unread: set[UnreadValue]) → set[NodeKey] = sets.union_all(
+  each one ∈ unread · match one.key | none → {} | @key → { key }
+)
+fn keeps_out_of_git(one: Deliverable) → bool = (
+  match one.scope | Scope.covering { @scope } → scope.ephemeral | _ → false
+)
+fn first_on(among: set[Deliverable], found: Deliverable?) → bool = (
+  match found
+  | none → among = {}
+  | @one → one ∈ among ∧ (∀ other ∈ among · line_of(one.at) ≤ line_of(other.at))
+)
+rule r_an_ephemeral_page_is_uncoded_and_an_ephemeral_folder_is_not must then (
+  ∀ all ∈ Deliverables
+  · (
+    ∀ one ∈ all.all
+    · (
+      one.scope is covering ∧ keeps_out_of_git(one)
+      ⇒ (
+        one.entry() ∈ all.ephemeral_folders()
+        ∧ (one.ships is headed_file ⇒ one.entry() ∈ all.uncoded_entries())
+        ∧ (one.ships is plain_folder ⇒ one.entry() ∉ all.uncoded_entries())
+      )
+    )
+  )
+)
+
+pub fn resolve(
+  folders: set[FolderPath],
+  lines: set[DeliverLine],
+  checks: set[WrittenCheck]
+) → Deliverables = Deliverables {
+  all = resolved(folders, kept(written_in(lines))),
+  declared_on = each one ∈ kept(written_in(lines)) where one.on_folder() · one.key,
+  checks = sets.union_all(
+    each check ∈ checks · owned_check(check, resolved(folders, kept(written_in(lines))))
+  ),
+  reserved = each check ∈ checks where CheckName.of(check.path) = none · check,
+  left_out = left_out(written_in(lines)),
+  failed = sets.union_all(
+    each line ∈ lines · match line | DeliverLine.failed { @key } → { key } | _ → {}
+  ),
+  unread = sets.union_all(
+    each line ∈ lines · match line | DeliverLine.unread { @value } → { value } | _ → {}
+  ),
+  check_nodes = sets.union_all(each check ∈ checks · match check.key | none → {} | @key → { key })
+}
+  rule r_every_deliverable_written_ships_or_is_left_out must then (
+    ∀ one ∈ written_in(lines)
+    · (∃ ships ∈ result.all · ships.key = one.key) ∨ (∃ out ∈ result.left_out · out.key = one.key)
+  )
+  rule r_what_is_delivered_is_a_line_that_ships must then (
+    ∀ one ∈ result.all
+    · ∃ line ∈ written_in(lines) · line.key = one.key ∧ line.ships = Result.ok { value = one.ships }
+  )
+  rule r_every_line_that_failed_or_was_not_read_is_kept_as_such must then (
+    ∀ line ∈ lines
+    · (
+      match line
+      | DeliverLine.written { etc } → true
+      | DeliverLine.failed { @key } → key ∈ result.failed
+      | DeliverLine.unread { @value } → value ∈ result.unread
+    )
+  )
+  rule r_every_check_is_declared_or_reserved must then (
+    ∀ check ∈ checks
+    · check ∈ result.reserved ∨ (∃ one ∈ result.checks · one.name.path = check.path)
+  )
+
+pub record DeliveredDesign { interpreted: Interpreted, deliverables: Deliverables } where (
+  read_over(interpreted) = deliverables
+)
+pub fn delivered(
+  bare: Interpreted,
+  deliverables: Deliverables
+) → DeliveredDesign ∈ DeliveredDesign where (
+  self.deliverables = deliverables ∧ model_of(self.interpreted) = model_of(bare)
+)
+fn read_over(interpreted: Interpreted) → Deliverables ∈ Deliverables
+  via observed.observed
+fn model_of(interpreted: Interpreted) → Modelled ∈ Modelled
+  via observed.observed

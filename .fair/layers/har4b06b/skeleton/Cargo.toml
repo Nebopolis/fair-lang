@@ -1,0 +1,35 @@
+[package]
+name = "fair-prove"
+description = "The checkable form of the .fair core: goals in, verdicts out, with the table of which theory decides each core type and operation, the lowering and the readback"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Exact numbers, ids, the error a failed body holds, and the derives of a goal's and a verdict's tags.
+fair-base = { path = "../../foundation/fair-base" }
+# Arenas, spans, diagnostics, error codes, id maps and exact rationals.
+fair-lang-base = { path = "../fair-lang-base" }
+# The model a goal reads and its handles.
+fair-sema = { path = "../fair-sema" }
+# Interpretation sessions, domain traits, evaluator and readback.
+fair-interp = { path = "../fair-interp" }
+# The `TermRef` handle a goal or a run claim holds.
+fair-terms = { path = "../fair-terms" }
+# The values the evaluator confirms a goal by and the solver reads back.
+fair-value = { path = "../fair-value" }
+# The solver and its theories, which decide the lowered goal.
+fair-solve = { path = "../fair-solve" }
+# The list of the levels a machine's reach is read at, so no table lists them by hand.
+strum = { workspace = true }
+# The tables a goal's lowering reads by key, kept in the order they were made.
+indexmap = "2.14"
+
+[dev-dependencies]
+# The language's own test kinds and shared std/design fixture harness.
+fair-deliver = { path = "../fair-deliver", features = ["fixture"] }
+
+[lints]
+workspace = true

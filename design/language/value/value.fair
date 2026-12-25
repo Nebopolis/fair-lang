@@ -1,0 +1,93 @@
+# fair
+via deliver.code { path = "../crates/language/fair-value", adopted = true, lang = rust }
+use language.lang_base { Reported }
+use language.names { FieldId, Layouts, RecordId, Sym, VariantId }
+use language.syntax { NodeRef, TextOf }
+use language.types { TyId }
+
+section value_forms
+
+pub enum ValueOf[T] =
+  | truth { holds: bool }
+  | num { n: ratio }
+  | text { t: T }
+  | absent
+  | `record` { fields: FieldValues[RecordId, ValueOf[T]] }
+  | variant { fields: FieldValues[VariantId, ValueOf[T]] }
+  | list { items: list[ValueOf[T]] }
+  | set { items: set[ValueOf[T]] }
+  | map { pairs: (set[MapPair[T]] where one_value_a_key(self)) }
+  | tuple { items: list[ValueOf[T]] }
+  | node { of: Sym }
+  | member { path: MemberPath }
+  | ty { of: TyId }
+  | check { code: text }
+  | `opaque` { of: Opaque }
+  | provided { of: ProvidedValue[T] }
+  | answerer { nth: NonNeg }
+pub type NonNeg = int where self ≥ 0
+pub opaque record FieldValues[K, V] { of: K, fields: list[FieldHeld[V]] }
+pub record FieldHeld[V] { field: FieldId, value: V }
+pub record MapPair[T] { key: ValueOf[T], value: ValueOf[T] }
+pub opaque record MemberPath { steps: list[Sym] } where steps ≠ []
+pub opaque record Opaque { of: Sym, nth: NonNeg }
+pub type Provisions
+pub record ProvidedValue[T] { through: Provisions, value: ValueOf[T] }
+
+section readers_of_a_value
+
+pub type EvalValue = ValueOf[text]
+pub type Value = ValueOf[HeldText]
+pub opaque record HeldText { repr: TextRepr }
+pub type Evaluated = Result[EvalValue, NoValue]
+
+section missing_values
+
+pub enum NoValue =
+  | error { why: Reported }
+  | unread { ty: TyId }
+  | arith { why: NumError, at: NodeRef }
+  | `opaque` { callee: Sym, at: NodeRef }
+  | outside { at: NodeRef }
+  | holed { at: NodeRef }
+  | unbound { of: Sym }
+  | undecided { at: NodeRef }
+  | state
+  | unmade { callee: Sym, at: NodeRef }
+  | model { of: Sym }
+  | temporal { at: NodeRef }
+  | past { bound: Bound, at: NodeRef }
+  | fault { of: CheckerFault }
+pub enum NumError = out_of_range | zero_divisor
+pub enum CheckerFault =
+  | mislaid { of: Sym }
+  | missing_for { of: Sym }
+  | unbound_env
+  | unexpected_form
+  | malformed_term
+  | finite_domain
+pub enum Culprit = erred { why: Reported } | range | checker { fault: CheckerFault } | open
+pub fn culprit(why: NoValue) → Culprit
+  | error { @why } → Culprit.erred { why }
+  | arith { why = out_of_range, etc } → Culprit.range
+  | fault { of = @fault } → Culprit.checker { fault }
+  | _ → Culprit.open
+  rule only_a_fault_blames_the_checker must then result is checker ⇔ why is fault
+  rule only_an_error_or_a_range_blames_the_design must then (
+    result = Culprit.open
+    ⇔ ¬ (
+      why is error
+      ∨ why is fault
+      ∨ (match why | arith { why = out_of_range, etc } → true | _ → false)
+    )
+  )
+
+section bounds
+
+pub enum Bound = depth | size | work
+pub fn most(b: Bound) → NonNeg
+  | depth → 48
+  | size → 10_000
+  | work → 1_000_000
+
+fn one_value_a_key[T](pairs: set[MapPair[T]]) = ∀ a, b ∈ pairs · a.key = b.key ⇒ a = b

@@ -1,0 +1,209 @@
+# fair
+use std.sets
+use std.strings
+
+section what_a_solver_is_asked
+
+fn write_script(questions: Questions, question: Question, aim: Aim) → Result[Script, text] ∈ Result[
+  Script,
+  text
+] where (
+  match self
+  | Result.err { etc } → true
+  | Result.ok { value = @script } → (
+    script.body
+    = script_text(
+      claim_said(aim),
+      question.claim,
+      each fact ∈ question.given where is_given(aim, fact) · fact
+    )
+    ∧ sets.set_of(question.lacks) ⊆ script.open
+    ∧ (∀ name ∈ script.free · has_no_body(questions.functions ++ question.functions, name))
+    ∧ (
+      ∀ form ∈ forms_in(question.claim) · is_opaque_to_a_solver(form) ⇒ name_of(form) ∈ script.open
+    )
+  )
+)
+
+fn script_text(says: Said, claim: Term, facts: list[Fact]) → text ∈ text where strings.ends_with(
+  self,
+  "(check-sat)\n"
+)
+
+fn own_form(term: Term) → set[OpenForm] = (
+  match term
+  | Term.loop { @what, etc } → (
+    match what
+    | LoopKind.every → { OpenForm.quantified }
+    | LoopKind.some → { OpenForm.quantified }
+    | LoopKind.set_made → { OpenForm.set_built }
+    | LoopKind.counted → { OpenForm.counted_or_summed }
+    | LoopKind.summed → { OpenForm.counted_or_summed }
+    | _ → { OpenForm.listed_or_picked }
+  )
+  | Term.choose { covers = false, etc } → { OpenForm.no_case_taken }
+  | _ → {}
+)
+
+fn forms_in(term: Term) → set[OpenForm] ∈ set[OpenForm] where (
+  own_form(term) ⊆ self ∧ (∀ one ∈ term.inside() · forms_in(one) ⊆ self)
+)
+
+rule r_only_a_loop_a_solver_quantifies_over_goes_unmentioned must then (
+  ∀ term ∈ Term
+  · (
+    match term
+    | Term.loop { @what, etc } → (
+      what ∈ { LoopKind.every, LoopKind.some, LoopKind.set_made }
+      ⇔ ¬ (∃ form ∈ own_form(term) · is_opaque_to_a_solver(form))
+    )
+    | Term.choose { covers = false, etc } → OpenForm.no_case_taken ∈ own_form(term)
+    | _ → own_form(term) = {}
+  )
+)
+
+enum OpenForm =
+  | quantified
+  | set_built
+  | counted_or_summed
+  | listed_or_picked
+  | no_case_taken
+  | divided_by_what_may_be_zero
+  | size_of_a_set
+  | order_of_data
+  | outside_the_table
+fn is_opaque_to_a_solver(form: OpenForm) → bool = form ∉ { OpenForm.quantified, OpenForm.set_built }
+
+fn has_no_body(functions: list[Function], name: text) → bool = (
+  ∃ one ∈ functions · one.name = name ∧ one.body = none
+)
+
+enum Said = claim_holds | claim_fails | nothing_of_it
+
+fn claim_said(aim: Aim) → Said
+  | Aim.fails → Said.claim_fails
+  | Aim.holds → Said.claim_holds
+  | _ → Said.nothing_of_it
+
+fn is_given(aim: Aim, fact: Fact) → bool = aim ≠ Aim.given_bare ∨ ¬ fact.of_call
+
+rule r_every_other_script_is_given_what_calls_say must then (
+  ∀ aim ∈ Aim · ∀ fact ∈ Fact · fact.of_call ⇒ is_given(aim, fact) ⇔ aim ≠ Aim.given_bare
+)
+rule r_a_script_with_nothing_open_reads_no_form_a_solver_does_not must then (
+  ∀ questions ∈ Questions
+  · (
+    ∀ question ∈ Question
+    · (
+      ∀ aim ∈ Aim
+      · (
+        ∀ form ∈ forms_in(question.claim)
+        · (
+          match questions.script(question, aim)
+          | Result.err { etc } → true
+          | Result.ok { value = @script } → script.open = {} ⇒ ¬ is_opaque_to_a_solver(form)
+        )
+      )
+    )
+  )
+)
+
+section which_shared_facts_bear_on_it
+
+record SharedFact { name: text, footing: Footing, reads: set[text] }
+
+fn says_of(fact: SharedFact, heads: set[text], bodiless: set[text]) → bool = (
+  match fact.footing
+  | Footing.owed → fact.reads ∩ heads ≠ {}
+  | _ → fact.reads ∩ bodiless = {} ∨ fact.reads ∩ bodiless ∩ heads ≠ {}
+)
+
+fn closed_choice(
+  picked: set[SharedFact],
+  shared: set[SharedFact],
+  heads: set[text],
+  bodiless: set[text]
+) → bool = (
+  ∀ fact ∈ shared
+  · says_of(fact, heads ∪ sets.union_all(each one ∈ picked · one.reads), bodiless) ⇒ fact ∈ picked
+)
+
+fn chosen(shared: set[SharedFact], heads: set[text], bodiless: set[text]) → set[SharedFact] ∈ set[
+  SharedFact
+] where (
+  self ⊆ shared
+  ∧ closed_choice(self, shared, heads, bodiless)
+  ∧ (∀ other ∈ set[SharedFact] · closed_choice(other, shared, heads, bodiless) ⇒ self ⊆ other)
+)
+
+rule r_a_stated_fact_of_no_open_function_binds_every_question must then (
+  ∀ fact ∈ SharedFact
+  · (
+    ∀ heads, bodiless ∈ set[text]
+    · (
+      fact.footing = Footing.stated ∧ fact.reads ∩ bodiless = {}
+      ⇒ fact ∈ chosen({ fact }, heads, bodiless)
+    )
+  )
+)
+
+section what_no_solver_form_says
+
+const rounds: int = 3
+const most_instances: int = 16
+
+enum InstanceFate = said | left_open | left_out
+
+fn instance_fate(round: int, at: int, footing: Footing) → InstanceFate = (
+  match (round < rounds ∧ at < most_instances, footing)
+  | (true, _) → InstanceFate.said
+  | (false, Footing.owed) → InstanceFate.left_out
+  | _ → InstanceFate.left_open
+)
+
+rule r_a_fact_dropped_in_silence_is_one_still_owed must then (
+  ∀ round, at ∈ int
+  · (
+    ∀ footing ∈ Footing
+    · instance_fate(round, at, footing) = InstanceFate.left_out ⇒ footing = Footing.owed
+  )
+)
+
+enum BodyForm = defined | declared_free | stated_as_a_fact | left_unsaid
+
+fn body_form(has_body: bool, readable: bool, recursive: bool) → BodyForm
+  | false, _, _ → BodyForm.declared_free
+  | true, false, _ → BodyForm.left_unsaid
+  | true, true, true → BodyForm.stated_as_a_fact
+  | true, true, false → BodyForm.defined
+
+section names_and_sorts_a_solver_can_read
+
+fn quoted(name: text) → text ∈ text where (
+  starts_with(self, "|")
+  ∧ strings.ends_with(self, "|")
+  ∧ length(self) ≥ 2
+  ∧ (∀ other ∈ text · other ≠ name ⇒ self ≠ quoted(other))
+)
+
+enum Fit = as_it_is | as_a_ratio | no_fit
+
+fn fit(have: Sort, want: Sort) → Fit = (
+  match (have = want, have, want)
+  | (true, _, _) → Fit.as_it_is
+  | (_, Sort.whole, Sort.exact) → Fit.as_a_ratio
+  | _ → Fit.no_fit
+)
+
+rule r_a_name_in_a_script_is_one_name must then ∀ a, b ∈ text · quoted(a) = quoted(b) ⇒ a = b
+rule r_no_number_loses_its_fraction must then ∀ want ∈ Sort · fit(Sort.exact, want) ≠ Fit.as_a_ratio
+rule r_a_body_the_script_cannot_say_is_left_unsaid must then (
+  ∀ has_body, recursive ∈ bool
+  · body_form(has_body, false, recursive) ∈ { BodyForm.declared_free, BodyForm.left_unsaid }
+)
+rule r_a_body_that_calls_itself_is_never_a_definition must then (
+  ∀ readable ∈ bool · body_form(true, readable, true) ≠ BodyForm.defined
+)
+rule r_each_aim_says_its_own_of_the_claim must then (
+  ∀ aim ∈ Aim · claim_said(aim) = Said.claim_fails ⇔ aim = Aim.fails
+)

@@ -1,0 +1,174 @@
+# fair
+use std.observed
+use std.sets
+
+section state_of_each_written_name
+
+pub type ScopeId = int
+
+pub enum Named =
+  | declares { sym: Sym }
+  | names { sym: Sym }
+  | missed { why: Reported }
+  | unread
+  | code
+  | form
+  | check { check: CheckCode }
+  | fault { why: Reported }
+  pub op found(self) → Resolution[Sym, Reported]
+    | Named.declares { @sym } → Resolution.names { found = sym }
+    | Named.names { @sym } → Resolution.names { found = sym }
+    | Named.missed { @why } → Resolution.missed { why }
+    | Named.fault { @why } → Resolution.missed { why }
+    | _ → Resolution.later
+
+pub enum Occurrence = settled { named: Named } | later { scope: ScopeId } | of_value
+  pub op open(self) → bool = ¬ (self is settled)
+
+fn still_open(met: Occurrence?) → bool = match met | none → true | @is_met → is_met.open()
+
+const two_states: Reported = "the checker gave this name two states"
+
+pub opaque record Occurrences {
+  below: map[NodeRef, Occurrence],
+  own: map[NodeRef, Occurrence] = {}
+}
+  pub op get(self, node: NodeRef) → Occurrence? = (
+    match lookup(self.own, node) | none → lookup(self.below, node) | @met → met
+  )
+  pub op kept(self, node: NodeRef, value: Occurrence) → Occurrence = (
+    match lookup(self.own, node) = none ∧ still_open(lookup(self.below, node))
+    | true → value
+    | false → Occurrence.settled { named = Named.fault { why = two_states } }
+  )
+  pub op settle(self, node: NodeRef, value: Occurrence) writes self.own
+    rule settle_changes_one_name must then (
+      ∀ other ∈ NodeRef
+      · (
+        lookup(self.own', other)
+        = (match other = node | true → self.kept(node, value) | false → lookup(self.own, other))
+      )
+    )
+  pub op with_layer(self) → Occurrences
+    rule a_new_layer_reads_the_same must then (
+      result.own = {} ∧ (∀ node ∈ NodeRef · result.get(node) = self.get(node))
+    )
+
+pub rule r_an_answer_given_again_is_a_fault must then (
+  ∀ names ∈ Occurrences
+  · (
+    ∀ node ∈ NodeRef
+    · (
+      ∀ value ∈ Occurrence
+      · (
+        match names.get(node)
+        | @met when met ≠ none ∧ ¬ met.open() → (
+          names.kept(node, value) = Occurrence.settled { named = Named.fault { why = two_states } }
+        )
+        | _ → true
+      )
+    )
+  )
+)
+
+pub rule r_one_layer_answers_a_name_once must then (
+  ∀ names ∈ Occurrences
+  · (
+    ∀ node ∈ NodeRef
+    · (
+      ∀ value ∈ Occurrence
+      · (
+        lookup(names.own, node) ≠ none
+        ⇒ names.kept(node, value) = Occurrence.settled { named = Named.fault { why = two_states } }
+      )
+    )
+  )
+)
+
+section states_along_a_path
+
+pub fn path_states(
+  settled: list[Sym],
+  last: Resolution[Sym, Reported],
+  after: list[Name],
+  scope: ScopeId
+) → list[Occurrence] = (
+  match last
+  | Resolution.names { @found } → (
+    (each s ∈ settled · Occurrence.settled { named = Named.names { sym = s } })
+    ++ [Occurrence.settled { named = Named.names { sym = found } }]
+  )
+  | Resolution.missed { @why } → (
+    (each s ∈ settled · Occurrence.settled { named = Named.names { sym = s } })
+    ++ [Occurrence.settled { named = Named.missed { why } }]
+    ++ (each n ∈ after · Occurrence.settled { named = Named.missed { why } })
+  )
+  | Resolution.later → (
+    match settled = []
+    | true → [Occurrence.later { scope }] ++ (each n ∈ after · Occurrence.later { scope })
+    | false → (
+      (each s ∈ settled · Occurrence.settled { named = Named.names { sym = s } })
+      ++ [Occurrence.of_value]
+      ++ (each n ∈ after · Occurrence.of_value)
+    )
+  )
+)
+  rule one_fault_of_a_path_is_one_error must then (
+    ∀ a, b ∈ result
+    · (
+      match (a, b)
+      | (
+        Occurrence.settled { named = Named.missed { why = @x } },
+        Occurrence.settled { named = Named.missed { why = @y } }
+      ) → x = y
+      | _ → true
+    )
+  )
+
+section life_of_one_name
+
+enum NameState = unwritten | left_here | left_below | answered | faulted
+enum Stage =
+  | gives_answer
+  | gives_fault
+  | leaves_open
+  | declaring_ends { file_reads: bool }
+  | layer_added
+  | last_stage_ends
+
+record NameLife { state: NameState }
+
+pub component names_table
+pub component later_stages
+  via observed.outside
+
+flow later_stages → names_table {
+  Stage.gives_answer,
+  Stage.gives_fault,
+  Stage.leaves_open,
+  Stage.declaring_ends,
+  Stage.layer_added,
+  Stage.last_stage_ends
+}
+
+machine name_life of names_table over NameLife.state on Stage initial unwritten terminal faulted
+  unwritten on gives_answer → answered
+  unwritten, left_here, left_below, answered on gives_fault → faulted
+  unwritten on leaves_open → left_here
+  unwritten on declaring_ends { @file_reads }
+    | file_reads → faulted
+    | else → answered
+  unwritten on layer_added, last_stage_ends → stay
+  left_here on gives_answer, leaves_open, last_stage_ends → faulted
+  left_here on layer_added → left_below
+  left_below on gives_answer → answered
+  left_below on leaves_open → left_here
+  left_below on last_stage_ends → faulted
+  answered on gives_answer, leaves_open → faulted
+  left_here, left_below, answered on declaring_ends → stay
+  left_below, answered on layer_added → stay
+  answered on last_stage_ends → stay
+  rule every_name_has_a_state_once_declaring_ends must when declaring_ends then state' ≠ unwritten
+  rule no_name_is_left_once_the_last_stage_ends must when last_stage_ends ∧ state ≠ unwritten then (
+    state' ∈ { answered, faulted }
+  )

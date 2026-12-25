@@ -1,0 +1,106 @@
+# fair
+use language { RowOutcome, verdict_word }
+
+section what_a_second_prover_finds
+
+pub enum Found = holds | breaks | open { why: text }
+pub enum Stands = same | otherwise_said | unmatched | further | neither
+enum Verdict = shown | along_runs | broken | left
+
+pub record CrossedGoal { goal: text, verdict: text, found: Found, contradicts: text? }
+  pub op stands(self) → Stands = stands_of(verdict_of(self.verdict), self.found)
+
+pub record Z3 { seconds: (int where self ≥ 0), std: bool, at_once: (int where self ≥ 1) }
+pub record Crossing { goals: list[CrossedGoal], unasked: map[text, int] }
+
+const law_taken: text = "taken"
+const along_every_run: text = "holds along every run"
+fn verdict_of(word: text) → Verdict = (
+  match word
+  | "holds" → Verdict.shown
+  | law_taken → Verdict.shown
+  | along_every_run → Verdict.along_runs
+  | "breaks" → Verdict.broken
+  | _ → Verdict.left
+)
+rule r_the_checkers_own_words_are_read_as_it_means_them must then (
+  ∀ o ∈ RowOutcome
+  · (
+    (verdict_of(verdict_word(o)) ∈ { Verdict.shown, Verdict.along_runs } ⇔ o is holds)
+    ∧ (verdict_of(verdict_word(o)) = Verdict.broken ⇔ o = RowOutcome.breaks)
+  )
+)
+fn stands_of(verdict: Verdict, found: Found) → Stands
+  | Verdict.left, Found.open { etc } → Stands.neither
+  | Verdict.left, _ → Stands.further
+  | _, Found.open { etc } → Stands.unmatched
+  | Verdict.shown, Found.holds → Stands.same
+  | Verdict.along_runs, Found.holds → Stands.same
+  | Verdict.along_runs, Found.breaks → Stands.unmatched
+  | Verdict.broken, Found.breaks → Stands.same
+  | _, _ → Stands.otherwise_said
+rule r_a_prover_that_finds_nothing_contradicts_nothing must then (
+  ∀ v ∈ Verdict · ∀ why ∈ text · stands_of(v, Found.open { why }) ≠ Stands.otherwise_said
+)
+
+section what_one_script_answers
+
+enum Answer = unsat | sat { open: list[text] } | unknown { why: text }
+fn is_model(a: Answer) → bool = a = Answer.sat { open = [] }
+fn unshown(a: Answer) → Found
+  | Answer.unsat → Found.open { why = "nothing holds with it" }
+  | Answer.unknown { @why } → Found.open { why }
+  | Answer.sat { etc } → Found.open { why = "a model" }
+
+fn found_always(fails: Answer) → Found = (
+  match (fails = Answer.unsat, is_model(fails))
+  | (true, _) → Found.holds
+  | (_, true) → Found.breaks
+  | _ → unshown(fails)
+)
+fn found_sometimes(holds: Answer) → Found = (
+  match (holds = Answer.unsat, is_model(holds))
+  | (true, _) → Found.breaks
+  | (_, true) → Found.holds
+  | _ → unshown(holds)
+)
+fn first_left_open(each_found: list[Found]) → text ∈ text where (
+  (∃ f ∈ each_found · f is open) ⇒ Found.open { why = self } ∈ each_found
+)
+fn found_of(each_found: list[Found]) → Found = (
+  match (Found.breaks ∈ each_found, ∃ f ∈ each_found · f ≠ Found.holds)
+  | (true, _) → Found.breaks
+  | (_, true) → Found.open { why = first_left_open(each_found) }
+  | _ → Found.holds
+)
+rule r_a_goal_holds_only_where_each_question_does must then (
+  ∀ each_found ∈ list[Found]
+  · found_of(each_found) = Found.holds ⇔ (∀ f ∈ each_found · f = Found.holds)
+)
+rule r_a_model_that_leaves_something_open_decides_nothing must then (
+  ∀ left ∈ list[text]
+  · (
+    left ≠ []
+    ⇒ (
+      found_always(Answer.sat { open = left }) is open
+      ∧ found_sometimes(Answer.sat { open = left }) is open
+    )
+  )
+)
+
+section what_a_goal_over_a_machine_finds
+
+fn found_between(strict: Found, loose: Found) → Found = (
+  match (strict, loose)
+  | (Found.holds, _) → Found.holds
+  | (_, Found.breaks) → Found.breaks
+  | (_, Found.holds) → Found.open { why = "whether a guard on the way can hold" }
+  | (_, @left) → left
+)
+rule r_a_guard_nobody_decides_leaves_the_goal_open must then (
+  ∀ strict ∈ Found
+  · (
+    strict ≠ Found.holds
+    ⇒ found_between(strict, Found.holds) is open ∧ found_between(strict, Found.breaks) is breaks
+  )
+)

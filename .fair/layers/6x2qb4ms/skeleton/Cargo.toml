@@ -1,0 +1,25 @@
+[package]
+name = "fair-names"
+description = "What each name of a .fair design names: its symbols, kinds and groups, scopes, the one resolver, occurrences, the declaring walk, layouts, cycles, the marks and roles, and the language's own enums"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Ids and their arena, names, spans and the error a failed lookup holds.
+fair-base = { path = "../../foundation/fair-base" }
+# Arenas, spans, diagnostics, error codes, id maps and exact rationals.
+fair-lang-base = { path = "../fair-lang-base" }
+# The core's identity space: the layered tables of the symbols and scopes,
+# and the facts settled once per written position.
+fair-core-ids = { path = "../fair-core-ids" }
+# The derives of a group of symbol kinds' narrowing, of a layered table, of
+# a role vocabulary and of an enum the language owns.
+fair-lang-derive = { path = "../fair-lang-derive" }
+# The trees a design's files read into, which the symbols are declared from.
+fair-syntax = { path = "../fair-syntax" }
+
+[lints]
+workspace = true

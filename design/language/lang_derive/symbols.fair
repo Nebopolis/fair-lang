@@ -1,0 +1,161 @@
+# fair
+use language.base { NonNeg }
+use std.sets
+use std.strings
+
+section the_order_of_a_group
+
+record Grouped { symbol: int, variant: NonNeg, payload: int }
+pub record GroupImpl { variants: NonNeg }
+  pub op `of`(self, narrows: set[NonNeg]) → NonNeg? = (
+    match (∃ v ∈ narrows · v < self.variants)
+    | false → none
+    | true → (min v ∈ narrows where v < self.variants · v)
+  )
+fn group_before(a: Grouped, b: Grouped) → bool = (
+  a.symbol < b.symbol
+  ∨ (a.symbol = b.symbol ∧ a.variant = b.variant ∧ a.payload < b.payload)
+  ∨ (a.symbol = b.symbol ∧ a.variant < b.variant)
+)
+rule two_values_of_a_group_have_one_order must then (
+  ∀ a, b ∈ Grouped
+  · (a = b ∨ group_before(a, b) ∨ group_before(b, a)) ∧ ¬ (group_before(a, b) ∧ group_before(b, a))
+)
+
+section words_of_unit_variants
+
+pub record UnitVariant { ident: text, unit: bool }
+pub record Words { word: text, words: list[text] }
+
+fn snake(ident: text) → text = strings.join(spelled(strings.chars(ident), true), "")
+fn spelled(chars: list[text], at_start: bool) → list[text]
+  | [], _ → []
+  | [@c, ...@rest], _ when strings.lower(c) = c → [c] ++ spelled(rest, false)
+  | [@c, ...@rest], true → [strings.lower(c)] ++ spelled(rest, false)
+  | [@c, ...@rest], false → ["_", strings.lower(c)] ++ spelled(rest, false)
+const capitals: text = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+const letters: text = "abcdefghijklmnopqrstuvwxyz" ++ capitals
+fn is_name(word: text) → bool = (
+  match strings.chars(word)
+  | [] → false
+  | [@c, ...@rest] → (
+    strings.contains(letters, c) ∧ (∀ r ∈ rest · strings.contains(letters ++ "0123456789_", r))
+  )
+)
+fn own_words(variants: list[UnitVariant]) → list[text] = each v ∈ variants · snake(v.ident)
+fn words_refused(ident: text, generic: bool, variants: list[UnitVariant]) → Refused? = (
+  match generic
+  | true → Refused.a_parameter
+  | _ when (∃ v ∈ variants · ¬ v.unit) → Refused.not_a_unit
+  | _ when (
+    ¬ is_name(snake(ident)) ∨ (∃ word ∈ own_words(variants) · ¬ is_name(word))
+  ) → Refused.not_a_name
+  | _ when ¬ sets.distinct(own_words(variants)) → Refused.a_word_twice
+  | _ → none
+)
+
+section roles_std_fills
+
+pub enum RoleKind =
+  | module
+  | `section`
+  | `record`
+  | `enum`
+  | variant
+  | `subset`
+  | field
+  | alias
+  | `unit`
+  | `const`
+  | `var`
+  | `fn`
+  | `effect`
+  | `machine`
+  | `rule`
+  | `interface`
+  | `op`
+  | provision
+  | answer
+  | `component`
+  | value
+  | type_param
+  | param
+  | `each`
+  | ranged
+  | bind
+  | form_name
+pub record RoleSpec { kind: RoleKind?, many: bool, optional: bool }
+pub record RoleVariant { ident: text, unit: bool, word: text?, own: RoleSpec }
+pub record RoleAsked { defaults: RoleSpec, find: bool, generic: bool }
+pub enum Reader = one | at_most_one | each_one
+pub record RoleRow { word: text, kind: RoleKind, reader: Reader, optional: bool }
+pub record RoleImpl { rows: list[RoleRow], uniform: bool, has_readers: bool, has_find: bool }
+
+fn spec_of(asked: RoleAsked, v: RoleVariant) → RoleSpec = RoleSpec {
+  kind = match v.own.kind | none → asked.defaults.kind | @kind → kind,
+  many = asked.defaults.many ∨ v.own.many,
+  optional = asked.defaults.optional ∨ v.own.optional
+}
+fn word_of(v: RoleVariant) → text = match v.word | none → snake(v.ident) | @word → word
+fn reader_of(spec: RoleSpec) → Reader = (
+  match (spec.many, spec.optional)
+  | (true, _) → Reader.each_one
+  | (_, true) → Reader.at_most_one
+  | _ → Reader.one
+)
+fn is_uniform(asked: RoleAsked, variants: list[RoleVariant]) → bool = (
+  match variants
+  | [] → false
+  | [@head, etc] → (
+    ∀ v ∈ variants
+    · match spec_of(asked, v) | @s → s.kind = spec_of(asked, head).kind ∧ reader_of(s) = Reader.one
+  )
+)
+fn role_refused(asked: RoleAsked, variants: list[RoleVariant]) → Refused? = (
+  match asked.generic
+  | true → Refused.a_parameter
+  | _ when (∃ v ∈ variants · ¬ v.unit) → Refused.not_a_unit
+  | _ when (∃ v ∈ variants · ¬ is_name(word_of(v))) → Refused.not_a_name
+  | _ when ¬ sets.distinct(each v ∈ variants · word_of(v)) → Refused.a_word_twice
+  | _ when (∃ v ∈ variants · spec_of(asked, v).kind = none) → Refused.no_kind
+  | _ when (
+    (asked.find ∨ ¬ is_uniform(asked, variants)) ∧ (∃ v ∈ variants · word_of(v) ∈ keywords)
+  ) → Refused.a_keyword
+  | _ when asked.find ∧ variants = [] → Refused.finds_no_role
+  | _ → none
+)
+const keywords: list[text] = strings.words(
+  "abstract as async await become box break const continue crate do dyn else enum extern false final fn for if impl in let loop macro match mod move mut override priv pub ref return Self self static struct super trait true try type typeof unsafe unsized use virtual where while yield"
+)
+fn role_rows(asked: RoleAsked, variants: list[RoleVariant]) → list[RoleRow] = (
+  each v ∈ variants where spec_of(asked, v).kind ≠ none · role_row(spec_of(asked, v), word_of(v))
+)
+fn role_row(spec: RoleSpec, word: text) → RoleRow = RoleRow {
+  word,
+  kind = match spec.kind | none → RoleKind.value | @kind → kind,
+  reader = reader_of(spec),
+  optional = spec.optional
+}
+fn role_impl(asked: RoleAsked, variants: list[RoleVariant]) → RoleImpl = RoleImpl {
+  rows = role_rows(asked, variants),
+  uniform = is_uniform(asked, variants),
+  has_readers = asked.find ∨ ¬ is_uniform(asked, variants),
+  has_find = asked.find
+}
+  rule one_id_type_serves_only_roles_each_filled_once must then (
+    result.uniform ⇒ (∀ v ∈ variants · reader_of(spec_of(asked, v)) = Reader.one)
+  )
+rule a_variant_narrows_no_default must then (
+  ∀ asked ∈ RoleAsked
+  · (
+    ∀ v ∈ RoleVariant
+    · (
+      (asked.defaults.many ⇒ spec_of(asked, v).many)
+      ∧ (asked.defaults.optional ⇒ spec_of(asked, v).optional)
+    )
+  )
+)
+
+section one_layered_field
+
+pub enum LayerMethods = start | start_and_on
