@@ -20,11 +20,10 @@ use fair_terms::{
 use fair_types::asks::RefineId;
 use fair_types::fit::{Coercion, Wrap, coercion};
 use fair_types::kind::{ArmPattern, TyId};
-use fair_types::provide::Provisions;
 use fair_types::ways::{ListValues, Plain};
 use fair_value::{
-    CheckerFault, Common, EvalValue, ExtremeOrder, Interim, KeyOrder, NoValue, ProvidedValue,
-    Value, counted, extreme, first_by, imaged, summed,
+    CheckerFault, Common, EvalValue, ExtremeOrder, Interim, KeyOrder, NoValue, Value, counted,
+    extreme, first_by, imaged, summed,
 };
 
 use super::atom::Atom;
@@ -2124,7 +2123,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         match how {
             Coercion::Same(_) | Coercion::WrittenTextAsPath(_) => self.read_at(value, to),
             Coercion::IntToRatio(_) => self.fitted_to(value, to, w),
-            Coercion::Provides(by) => self.read_provided(value, by, (from, to), w),
+            Coercion::Provides(by) => self.provided_value(value, by, (from, to), w),
             Coercion::Absent(_) => self.optional_made(None, to, w),
             Coercion::Wrap(coercion::Wrapped(wrap, then)) => {
                 self.wrapped(wrap, then, value, (from, to), at, w)
@@ -2233,28 +2232,6 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             Some(how) => self.coerced(&how, part, (from, to), at, w),
             None => self.fitted_to(part, to, w),
         }
-    }
-
-    /// `value`, of the provider type `from`, read as a value of the interface
-    /// `to` through the provisions `by`.
-    pub(super) fn read_provided(
-        &mut self,
-        value: Meant<'m, W>,
-        by: &Provisions,
-        (from, to): (TyId, TyId),
-        w: &mut W,
-    ) -> Meaning<'m, W> {
-        let fold = match value.whole() {
-            Some(known) => {
-                let provided = ProvidedValue {
-                    through: by.clone(),
-                    value: Box::new(known.clone()),
-                };
-                Fold::Known(known_of(Value::Provided(provided), to))
-            }
-            None => Fold::Unfolded,
-        };
-        fold.or_ask(|| self.provided_value(value, by, (from, to), w))
     }
 
     /// `value` read through the wrap `wrap`, then as `then` says.

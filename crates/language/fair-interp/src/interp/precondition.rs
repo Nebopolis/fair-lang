@@ -13,14 +13,14 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use fair_base::{Cited, CitedText};
 use fair_lang_base::Rational;
-use fair_names::symbols::{Callable, Doer, FieldId, FnId, Generic, Routine, RuleId, TypeParamId};
+use fair_names::symbols::{Callable, Doer, FieldId, FnId, Generic, RuleId};
 use fair_sema::model::Modelled;
 use fair_sema::model::place::Root;
 use fair_sema::term::Contract;
 use fair_syntax::NodeRef;
 use fair_terms::{
     Arm, Binder, Binding, Callee, Domain, FieldSource, Form, HoleLimit, LocalRef, Logic, MemberIn,
-    Operation, Ordered, PlaceRoot, StepMade, TermRef, Undecided, Viewed, Written,
+    Operation, Ordered, PlaceRoot, TermRef, Undecided, Viewed, Written,
 };
 use fair_types::kind::TyId;
 use fair_types::num::{NumBase, NumKind};
@@ -31,11 +31,11 @@ use super::handles::Why;
 use super::machine::opened_rule;
 use super::plan::{Made, Planned, StepPlan};
 use super::session::{
-    Across, BoundLocals, CallReading, Interpreting, LocalBound, MadeAt, Meant, Opening, Opens,
-    Repr, Truthful, TypeIs,
+    Across, BoundLocals, CallReading, Interpreting, LocalBound, MadeAt, Meant, Opening, Repr,
+    Truthful, TypesAre,
 };
 use super::sorts::Shape;
-use super::step::Argued;
+use super::step::{Argued, bind_result};
 use super::theory::{Readout, World};
 use super::truths::{self, both, either, then};
 
@@ -1060,12 +1060,8 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         if depth >= MAX_NAMED_DEPTH {
             return Ok(());
         }
-        if let Some(routine) = match callee {
-            Callee::Made(StepMade::Effect(effect)) => Some(Routine::Effect(effect)),
-            Callee::Made(StepMade::Method(method)) => Some(Routine::Method(method)),
-            _ => None,
-        } && self.model.is_recursive(routine)
-        {
+        let doer = callee.doer();
+        if doer.is_some_and(|doer| self.model.is_recursive(doer.into())) {
             return Ok(());
         }
         if args
@@ -1092,23 +1088,10 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 place,
             });
         }
-        let doer = match callee {
-            Callee::Made(StepMade::Effect(effect)) => Some(Doer::Effect(effect)),
-            Callee::Made(StepMade::Method(method)) => Some(Doer::Method(method)),
-            _ => None,
-        };
-        let types: Vec<(TypeParamId, TypeIs<'m, W>)> = doer.map_or_else(Vec::new, |doer| {
-            let params = self
-                .model
-                .signed()
-                .names()
-                .symbols()
-                .type_params_of(Routine::from(doer).into());
-            self.type_args(&params, t)
-        });
+        let types = self.call_types(callee, t);
         let site = self.head().site(t.at());
-        let nested_rules =
-            self.build_call_rules((callee, &site), &rule_ids, &argued, (now, next), &types)?;
+        let call = ((callee, &site), &*rule_ids);
+        let nested_rules = self.build_call_rules(call, (&argued, &types), (now, next), w)?;
         if let Some(precond) = self.extract_call_precondition(nested_rules, depth + 1, w)? {
             scope.truths.push(guard_truth(guard, precond, w));
         }
@@ -1116,22 +1099,19 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     }
 
     pub(super) fn build_call_rules(
-        &self,
-        (callee, site): (Callee, &Site),
-        effect_rules: &[RuleId],
-        argued: &[Argued<'m, W>],
+        &mut self,
+        ((callee, site), effect_rules): ((Callee, &Site), &[RuleId]),
+        (argued, types): (&[Argued<'m, W>], &TypesAre<'m, W>),
         (from, to): (crate::moment::Moment, crate::moment::Moment),
-        types: &[(TypeParamId, TypeIs<'m, W>)],
+        w: &mut W,
     ) -> Result<Vec<CallRule<'m, W>>, Why> {
         let mut out = Vec::new();
         for &rule in effect_rules {
             let contract = opened_rule(self.model, rule)?;
             let (mut head, mut bound) =
                 self.callee_frame_of(site, &contract.params(), argued, (from, to))?;
-            head.types = types.to_vec();
-            if let Some(local) = contract.result() {
-                bound.push((local, LocalBound::Place(site.result())));
-            }
+            head.types.clone_from(types);
+            bind_result(contract, site, &mut bound);
             let post_locals = contract_post_locals(contract);
             out.push(CallRule {
                 contract,
@@ -1140,21 +1120,12 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 post_locals,
             });
         }
-        if let Some((op, _)) = callee.stepped_on_value(self.model.signed().sigs()) {
+        if let Some((op, definition)) = callee.stepped_on_value(self.model.signed().sigs()) {
             for (rule, _) in self.model.promised(fair_terms::ReadBy::Op(op)) {
                 let contract = opened_rule(self.model, rule)?;
-                let ans = contract.answering();
-                let mut bound: BoundLocals<'m, W> = Vec::new();
-                let locals = std::iter::once(ans.this).chain(ans.inputs);
-                for (local, one) in locals.zip(argued) {
-                    let stands = one.bound()?;
-                    bound.extend(local.map(|local| (local, stands)));
-                }
-                if let Some(answer) = ans.answer {
-                    bound.push((answer, LocalBound::Place(site.result())));
-                }
-                let head = self.head().over(Opens::Callee, (from, Some(to)));
-                let head = head.of_call(site.clone());
+                let given = (site, argued, types);
+                let (head, bound) =
+                    self.op_rule_frame((contract, definition), given, (from, to), w)?;
                 let post_locals = contract_post_locals(contract);
                 out.push(CallRule {
                     contract,

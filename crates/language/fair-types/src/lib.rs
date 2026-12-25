@@ -860,6 +860,18 @@ impl SignedFiles {
         self.provided(sig.provider, sig.interface)
     }
 
+    /// What each type parameter of the provider that states the definition
+    /// `answer` stands for where a value of `ty` answers by it, none where no
+    /// value of `ty` does.
+    #[must_use]
+    pub fn answers_at(&self, answer: AnswerId, ty: TyId) -> Option<Vec<(TypeParamId, TyId)>> {
+        let provision = self.names().symbols().owner(answer);
+        let relation = fit::Relation::new(self.types(), self.records());
+        let mut each = relation.provisions_of(ty).into_iter();
+        let found = each.find(|one| one.by == provision)?;
+        Some(found.params.into_iter().zip(found.args).collect())
+    }
+
     /// Walks the listed values of `ty` (CR110) through `with`, matching
     /// [`Listing`] in this one place.
     ///

@@ -57,14 +57,16 @@ pub fn is_of[T](v: ValueOf[T], ty: TyId) → Result[bool, NoValue] ∈ Result[bo
   | (texts, ValueOf.text { etc }) → self = Result.ok { value = true }
   | (only_none, absent) → self = Result.ok { value = true }
   | (opaques { @inner }, ValueOf.opaque { of = @held_as }) → (
-    self = Result.ok { value = held_as.of = inner }
+    self = Result.ok { value = held_as.of = OpaqueKind.ty { of = inner } }
   )
   | (nodes, node { etc }) → self = Result.ok { value = true }
   | (member_paths, ValueOf.member { etc }) → self = Result.ok { value = true }
   | (types_as_values, ValueOf.ty { etc }) → self = Result.ok { value = true }
   | (checks, ValueOf.check { etc }) → self = Result.ok { value = true }
   | (interfaces, provided { etc }) → self = Result.ok { value = true }
-  | (interfaces, answerer { etc }) → self = Result.ok { value = true }
+  | (interfaces, ValueOf.opaque { of = @held_as }) → (
+    self = Result.ok { value = held_as.of = OpaqueKind.interface }
+  )
   | (lists { @inner }, ValueOf.list { @items }) → told_of_all(
     self,
     each one ∈ sets.set_of(items) · is_of(one, inner)

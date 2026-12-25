@@ -53,7 +53,6 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         {
             return Ok(Meant::known(Interim::from(value), self.resolved(ty)));
         }
-        self.stated(atom, w);
         if let Some((value, ty)) = self.found_atom(atom) {
             return Meant::answer(value, ty, w);
         }
@@ -104,7 +103,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         if let Some((why, before)) = opened {
             let place = atom.at(Moment::Before);
             let open = ReadOpen::new(OpenOf::Reaches(why), Some(place), self.model);
-            if self.inside() {
+            if self.inside() || why.undoes() {
                 w.read_open(open, None);
             } else {
                 let was = self.atom(&atom.at(before), ty, at, w)?;
@@ -128,47 +127,6 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             ty = self.field_ty(*field, ty).ok()?;
         }
         Some(ty)
-    }
-
-    /// Where `atom` is a place a call of the step writes: stated when the
-    /// call's own frame reads it as the call leaves it, and else read open
-    /// where no such frame read it.
-    fn stated(&mut self, atom: &Atom, w: &mut W) {
-        let (Some((root, moment)), Some(plan)) = (atom.held_at(), self.plan()) else {
-            return;
-        };
-        if moment.between().is_none() {
-            return;
-        }
-        // A record written only below is made of its parts, each read on its own.
-        let place = Place::at(root, &atom.fields);
-        if !plan.frame(moment, &place).written() || plan.below(moment, &place) {
-            return;
-        }
-        let Some(by) = plan.writer(moment) else {
-            return;
-        };
-        let under = |one: &Atom| one.root == atom.root && atom.fields.starts_with(&one.fields);
-        if self
-            .head()
-            .next
-            .is_some_and(|next| plan.covers(next, moment))
-        {
-            let layer = self.innermost_mut();
-            if !layer.stated.iter().any(under) {
-                layer.stated.push(atom.clone());
-            }
-            return;
-        }
-        let stated = self.layers().any(|layer| layer.stated.iter().any(under));
-        if !stated {
-            let open = ReadOpen::new(
-                OpenOf::Unstated(by),
-                Some(atom.at(Moment::Before)),
-                self.model,
-            );
-            w.read_unstated(open);
-        }
     }
 
     /// Keeps `value` as what `atom` stands for, with nothing given but that
@@ -261,9 +219,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     ) -> Result<W::Value, Why> {
         let sort = self.sort_of(ty, w)?;
         let now = self.model.vocab().now();
-        let unstated = (atom.is_written())
-            .then(|| self.plan().and_then(|plan| plan.first_callee()))
-            .flatten()
+        let written = atom.held_at().filter(|_| atom.is_written());
+        let unstated = written
+            .zip(self.plan())
+            .and_then(|((_, moment), plan)| plan.writer(moment).or_else(|| plan.first_callee()))
             .map(|by| {
                 ReadOpen::new(
                     OpenOf::Unstated(by),

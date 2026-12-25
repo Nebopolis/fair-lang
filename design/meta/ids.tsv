@@ -2449,7 +2449,7 @@
 9ctxzzkc	record	language/core		Recorder	164a85c1
 9d0er95c	fn	language/check		crosses_out	2089a0d1
 9d1r5yps	rule	language/edits	gwqywkdd	a_member_is_renamed_where_a_provision_has_its_path	b811a532
-9de75x1d	record	language/value		Opaque	918d0472
+9de75x1d	record	language/value		Opaque	4851c336
 9dpz4tar	section	language/core		the_questions_of_a_design	a2facb69
 9dsgjtsz	rule	language/prove	ws0fvc6f	what_a_cycle_left_unshown_is_not_learnt	bd2c9b6d
 9dtvt5cc	enum	language		Taken	34ef7745
@@ -3022,7 +3022,7 @@ bmb3n2f7	section	model		machines_that_share_events	a2facb69
 bmc3acbj	op	foundation/os	g5k5psk8	write_whole	ed540b7f
 bmfb6mq0	fn	language/lang_base		numer_of	fc3b30d6
 bmht8abr	interface	language/base		Numbered	8ae20ffa
-bmjsr8f0	fn	language/value		is_of	9c648a2c
+bmjsr8f0	fn	language/value		is_of	50c390d7
 bmr8ya7c	rule	language/derive		an_enum_that_asks_nothing_more_is_taken	5aca6732
 bmxx42gj	provision	language/base	4qdvcge7		6ceafec2
 bn43g83k	const	language/deliverables		crate_order	880b04f7
@@ -3425,7 +3425,7 @@ d91dcgf8	case	docs/usage	vy11sgre		ea8ebcad
 d920zdw4	record	language		CostEntry	5b0b2eb4
 d92kh6b1	case	foundation/os	w0cfhp7f		17845761
 d95z94vb	rule	language/interp	sjw16p9m	a_part_with_no_truth_leaves_the_step_uncomputed	9a5aa42d
-d961kawq	fn	language/value		held	952dfc69
+d961kawq	fn	language/value		held	e74c0316
 d976vgfb	op	language/sema	vqr9evmb	stands_under	79e80ae3
 d9ajrw5q	case	language/syntax	qfbt4eft		8fd83699
 d9dkewqr	fn	language/terms		compares	1c7ab0ef
@@ -4255,7 +4255,7 @@ gejxyyzf	case	language/terms	a1jswzex		b5331f95
 gew9g185	record	language/check		Shape	1aab58aa
 gexxzjtm	case	language/types	ymh1p11z		88ad3469
 geyfncsy	transition	language/names	c0xpjnj1		89e163e6
-gf1cj7m1	enum	language/value		ValueOf	94e9ce5e
+gf1cj7m1	enum	language/value		ValueOf	67e92382
 gf3zaxdn	fn	language/sema		written_by	b43c76fc
 gf5jjytd	fn	foundation/os		starts_line	ba36a7f5
 gf956swr	section	language/terms		how_much_of_a_run_a_term_reads	a2facb69
@@ -4475,6 +4475,7 @@ ha7f64v6	case	language/base	fevzzd0a		9ac9d95b
 ha7jqw95	case	language/syntax	henwg2bw		69ee8546
 haas2v9x	case	language/syntax	7my7nmyt		6fb95108
 hagn54pm	fn	language/elab		left_out	3da047d9
+hak8ykkb	enum	language/value		OpaqueKind	b0b2f9d3
 hakef76w	fn	model		covers	9341b01d
 hamnzhkt	transition	language/interp/stepping	4ta4ddqn		12b3a13c
 har4b06b	via	language/prove			ec116804
@@ -7771,7 +7772,7 @@ xx2rbt37	const	language/compare		steps_a_choice	840afeab
 xx557g5j	case	language/sema	jfb54767		31f12207
 xx7rvryv	record	language/solve		SearchStats	52d13c3a
 xxs9d253	fn	language/terms		pure_deps	52078d86
-xxv0g6v4	enum	language/sema		ReachesAll	10f7328d
+xxv0g6v4	enum	language/sema		ReachesAll	e17c79bd
 xy4bh1yq	provision	language/base	9a9471mf		1ef73a03
 xy87qnnr	enum	language/interp		Said	27ca630a
 xyf4edpr	case	language/std_lib	1tcqnzgj		0099f1a2
