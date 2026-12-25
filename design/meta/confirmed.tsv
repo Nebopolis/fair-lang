@@ -12176,6 +12176,8 @@ e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::lower_expr	fc2b7faf
 
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::lower_expr_depth	045108c4
 
+e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::lower_failed	64ccda6a
+
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::lower_state	48b5e271
 
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::of	456115e9
@@ -12186,7 +12188,7 @@ e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::primed_field_same	ece72ded
 
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::step	60965784
 
-e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::step_guard	91df30d1
+e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::step_guard	2651d002
 
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::step_updates	7b5e6a57
 
@@ -31175,6 +31177,8 @@ dz5g157r	99c45ef1
 dz5hn349	85b4a6ef
 
 dz8h1g99	96a92ae2
+
+e01mxc6n	a8a293dc
 
 e0rryyhg	a62ec49e
 
