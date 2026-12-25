@@ -1768,3 +1768,21 @@ component client
 flow client → server { go, both, Jobs.Lift }
 rule r_lift for server.m must when Jobs.Lift then server.power' = high
 use std.observed
+
+=== x25_a_value_of_a_wider_generic_type
+record leaf { n: int }
+record pair { a: int, b: leaf? }
+record box[T] { value: T }
+enum way[T, E] = made { value: T } | failed { why: E }
+fn small(n: int) → box[leaf?]? = match n = 0 | true → none | false → box { value = leaf { n } }
+fn picked(n: int) → pair? = match n = 0 | true → none | false → pair { a = n, b = none }
+fn boxed(n: int) → box[pair?]? = match picked(n) | none → none | @p → box { value = p }
+fn opened(n: int) → pair? = match boxed(n) | none → none | @b → b.value
+fn tried(n: int) → way[pair?, int] = match picked(n) | none → way.failed { why = n } | @p → way.made { value = p }
+rule t_small must then ∀ n ∈ int · n ≠ 0 ⇒ small(n) = box { value = leaf { n } }
+rule f_small must then ∀ n ∈ int · n ≠ 0 ⇒ small(n) = box { value = leaf { n = 1 } }
+rule t_boxed must then ∀ n ∈ int · n ≠ 0 ⇒ boxed(n) = box { value = pair { a = n, b = none } }
+rule t_opened must then ∀ n ∈ int · opened(n) = picked(n)
+rule t_made must then ∀ n ∈ int · n ≠ 0 ⇒ tried(n) = way.made { value = pair { a = n, b = none } }
+rule t_failed must then ∀ n ∈ int · tried(n) is failed ⇔ n = 0
+rule f_made must then ∀ n ∈ int · tried(n) is made
