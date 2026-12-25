@@ -349,7 +349,7 @@ fn per_instance_machine_decides_identically_with_4_or_24_invariants_and_rotated_
              record command_queue {{ commands: list[command] }}\n\
              component node\n\
              \x20 var queue: command_queue\n\
-             \x20 machine lifecycle over command.state on command_event initial idle otherwise stay for c ∈ queue.commands\n\
+             \x20 machine lifecycle over command.state on command_event initial done otherwise stay for c ∈ queue.commands\n\
              \x20   done on fail → stay do roll_back, finish\n\
              {rules_body}\
              effect roll_back writes committed\n\
@@ -499,15 +499,15 @@ rule r_one_busy for server.m must then ∀ a, b ∈ tasks · a ≠ b ∧ a.state
         "counterexample exceeded 1 KB ({} bytes): {shown}",
         shown.len()
     );
+    for unread in ["task.note", "task.retries", "task.active"] {
+        assert!(
+            !shown.contains(unread),
+            "counterexample must leave out what nothing reads: {shown}"
+        );
+    }
     assert!(
-        !shown.contains("server.tasks` = ["),
-        "counterexample must not dump whole collection: {shown}"
-    );
-    assert!(
-        shown.contains("task.state")
-            && shown.contains("r_one_busy.a")
-            && shown.contains("r_one_busy.b"),
-        "counterexample should name stepped instance and read members: {shown}"
+        shown.contains("task.key") && shown.contains("task.state"),
+        "counterexample should show what tells the two members apart and what the rule reads: {shown}"
     );
     assert!(
         shown.contains("state.idle") && shown.contains("event.go"),
@@ -1298,14 +1298,14 @@ fn a_recursive_function_that_reads_the_instance_is_a_value_of_its_own_at_each_mo
             "before a step and after it",
             "fn deep(xs: list[int]) → bool\n  | [] → full\n  | [_, ...@rest] → deep(rest)\n\
              machine life over door.state on ev initial open otherwise stay\n\
-             \x20 shut on close → stay do empty\n\
+             \x20 open on close → shut\n\x20 shut on close → stay do empty\n\
              rule r_deep for life must when state = shut then deep(log)\n",
         ),
         (
             "after a call of the step and after the step",
             "fn left(xs: list[int]) → bool\n  | [] → full'\n  | [_, ...@rest] → left(rest)\n\
              effect fill writes full\n  rule r_fill must then left(log)\n\
-             machine life over door.state on ev initial open otherwise stay\n\
+             machine life over door.state on ev initial shut otherwise stay\n\
              \x20 shut on close → stay do fill, empty\n\
              rule r_left for life must when close then left(log)\n",
         ),

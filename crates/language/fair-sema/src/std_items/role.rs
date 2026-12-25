@@ -44,7 +44,7 @@ pub enum ModelFn {
 /// The functions of std that read when an occasion last took place.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Role)]
 #[role(fn)]
-pub(crate) enum HistoryFn {
+pub enum HistoryFn {
     /// The time since an occasion last took place.
     Since,
     /// The moment an occasion last took place.

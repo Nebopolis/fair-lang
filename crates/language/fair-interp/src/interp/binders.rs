@@ -2812,7 +2812,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let truth_ty = self.truth_ty()?;
         let written = match written {
             Written::Truth(holds) => Meant::known(Interim::from(Value::Truth(*holds)), ty),
-            Written::Text(text) => Meant::known(Interim::from(Value::text(text.clone())), ty),
+            Written::Text(text) => {
+                let text = Value::text(text.clone());
+                self.wrote(&text);
+                Meant::known(Interim::from(text), ty)
+            }
             Written::Number(number) => self.pattern_number(false, number.value, number.unit, ty)?,
             // A value of no optional is never `none`.
             Written::None => {
@@ -2859,10 +2863,9 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 None => return Err(Why::Fault(CheckerFault::MalformedTerm)),
             },
         };
-        Ok(Meant::known(
-            Interim::from(Value::Num(n)),
-            self.resolved(ty),
-        ))
+        let n = Value::Num(n);
+        self.wrote(&n);
+        Ok(Meant::known(Interim::from(n), self.resolved(ty)))
     }
 
     /// That the number test `(low, high)` takes `subject`.
@@ -3516,6 +3519,18 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     ) -> Option<Truthful<'m, W>> {
         let element = self.shape(ty).ok()?.element()?;
         let fields = self.unique_fields(element)?;
+        // A case holds the members, and has none that a value picks beside them.
+        if self.case.is_some()
+            && let Some(members) = value.known_members()
+        {
+            let is_unique = (members.iter().enumerate()).all(|(nth, one)| {
+                (members[..nth].iter()).all(|other| {
+                    let shares = |field: &FieldId| one.field(*field) == other.field(*field);
+                    one == other || !fields.iter().any(shares)
+                })
+            });
+            return Some(Ok(w.truth_of(is_unique)));
+        }
         Some(self.each_unique(value, (ty, element), &fields, at, w))
     }
 
@@ -3565,6 +3580,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             all.push(self.equal(picked, member.clone(), at, w)?);
         }
         Ok(truths::all(all, w))
+    }
+
+    /// Whether no two members of a collection share the value of `field`.
+    pub(crate) fn is_unique(&self, field: FieldId) -> bool {
+        self.within.laws().unique(field)
     }
 
     /// The fields of the record `element` marks `via unique`, where it is

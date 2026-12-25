@@ -1220,6 +1220,15 @@ impl<'b> TermRef<'b> {
             .any(|t| matches!(t.raw_kind(), Form::Undecided(Undecided::Hole { .. })))
     }
 
+    /// Whether any subterm of `self` is left to choose: a hole, a member of a set, or one of the
+    /// first by a key.
+    #[must_use]
+    pub fn has_choice(self) -> bool {
+        self.descendants()
+            .into_iter()
+            .any(|t| matches!(t.raw_kind(), Form::Undecided(_)))
+    }
+
     /// Whether any subterm of `self` is a `where`-constrained choice (`∈ T where (...)` or
     /// `? where (...)`).
     #[must_use]

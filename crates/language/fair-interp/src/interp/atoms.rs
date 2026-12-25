@@ -78,7 +78,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                             let part = atom.with(field);
                             let kept = Place::at(root, &part.fields);
                             let value = match plan.frame(moment, &kept) {
-                                Frame::Kept => self.read_field(was.clone(), field, ty, w)?,
+                                Frame::Kept => self.carried_field(was.clone(), field, ty, w)?,
                                 Frame::Written | Frame::Open(_) => {
                                     let field_ty = self.field_ty(field, ty)?;
                                     self.atom(&part, field_ty, at, w)?
@@ -267,7 +267,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                     self.model,
                 )
             });
-        let entity = Entity::new(atom.clone(), atom.is_input(now), unstated, at);
+        let entity = Entity::new(atom.clone(), atom.is_input(now), unstated, (at, Some(ty)));
         Ok(w.fresh(&sort, entity))
     }
 

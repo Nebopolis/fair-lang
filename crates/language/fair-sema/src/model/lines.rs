@@ -568,6 +568,21 @@ impl<'m> LineRef<'m> {
         self.line().may_carry(item.id())
     }
 
+    /// Whether what it carries comes from the outside.
+    #[must_use]
+    pub(crate) fn is_from_outside(&self) -> bool {
+        let from = self.model.flows().component(self.line().from);
+        from.is_some_and(|from| from.side.is_outside())
+    }
+
+    /// Whether `machine` is of the component it leaves.
+    #[must_use]
+    pub(crate) fn is_from(&self, machine: Declared<'_, kind::Machine>) -> bool {
+        machine
+            .home()
+            .is_some_and(|home| home.id() == self.line().from)
+    }
+
     /// Whether it crosses from another folder or the outside.
     #[must_use]
     pub fn crosses(&self) -> bool {
@@ -855,6 +870,24 @@ impl<'m> Crossing<'m> {
             by,
             waited,
         }
+    }
+
+    /// Whether it is a send, and not the call of an op.
+    #[must_use]
+    pub fn is_send(&self) -> bool {
+        self.row.sent.makes.call().is_none()
+    }
+
+    /// Whether it arrives at the home of `machine`.
+    #[must_use]
+    pub fn reaches(&self, machine: MachineRef<'m>) -> bool {
+        self.arrivals().any(|arrival| arrival.reaches(machine))
+    }
+
+    /// Whether it brings `item` to `machine`.
+    pub(crate) fn brings(&self, item: FlowItem, machine: MachineRef<'m>) -> bool {
+        let mut arrivals = self.arrivals();
+        arrivals.any(|arrival| arrival.landing.item == item && arrival.reaches(machine))
     }
 
     /// The underlying sent/call row this crossing makes.

@@ -149,6 +149,21 @@ fn field_arms(shape: &Shape, field: FieldId) -> Vec<ArmOf> {
 }
 
 impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+    /// The field `field` of `value`, of the type `holder`, to go on from or to
+    /// carry over as it is, which reads nothing for the question.
+    pub(super) fn carried_field(
+        &mut self,
+        value: Meant<'m, W>,
+        field: FieldId,
+        holder: TyId,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let case = self.case.take();
+        let part = self.read_field(value, field, holder, w);
+        self.case = case;
+        part
+    }
+
     /// The field `field` of `value`, of the type `holder`.
     pub(super) fn read_field(
         &mut self,
@@ -903,11 +918,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             PartStep::Field(field) => {
                 let field_ty = self.field_ty(*field, ty)?;
                 let value = self.read_at(value, ty)?;
-                // Reaching a part its type asks something of reads nothing for the question.
-                let case = self.case.take();
-                let part = self.read_field(value, *field, ty, w);
-                self.case = case;
-                self.walked(part?, field_ty, on, w)
+                let part = self.carried_field(value, *field, ty, w)?;
+                self.walked(part, field_ty, on, w)
             }
             PartStep::TupleIndex(index) => {
                 let Some(elems) = shape.tuple_elems() else {

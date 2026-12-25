@@ -514,25 +514,32 @@ pub struct Entity<'m> {
     atom: Atom,
     input: bool,
     unstated: Option<ReadOpen<'m>>,
-    /// The node of the read that first asked for it.
+    /// The node of the read that first asked for it, and its type.
     at: NodeRef,
+    ty: Option<TyId>,
 }
 
 impl<'m> Entity<'m> {
-    /// The entity of `atom`, first read at `at`, an input where `input`,
-    /// and where it is a written place, the read no rule states.
+    /// The entity of `atom`, first read at `at` as a value of `ty`, an input
+    /// where `input`, and where it is a written place, the read no rule states.
     pub(super) const fn new(
         atom: Atom,
         input: bool,
         unstated: Option<ReadOpen<'m>>,
-        at: NodeRef,
+        (at, ty): (NodeRef, Option<TyId>),
     ) -> Entity<'m> {
         Entity {
             atom,
             input,
             unstated,
             at,
+            ty,
         }
+    }
+
+    /// Its type, none for which of its events a step takes.
+    pub(super) const fn ty(&self) -> Option<TyId> {
+        self.ty
     }
 
     /// Why evaluation that reads no run has no value of it, by what it

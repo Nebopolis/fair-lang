@@ -683,7 +683,7 @@ pub(crate) fn clock<L: HasTerms + ?Sized>(layer: &L) -> Reach {
 
 /// The places the terms `terms` of `body` read after the step: each place
 /// they prime.
-fn primed<P: ?Sized>(body: Viewed<'_, P>, doer: &Place, terms: &[TermId]) -> Reach {
+pub(super) fn primed<P: ?Sized>(body: Viewed<'_, P>, doer: &Place, terms: &[TermId]) -> Reach {
     let Viewing::Sound(opened) = body.0 else {
         return Reach::NOTHING;
     };
