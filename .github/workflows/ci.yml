@@ -66,6 +66,10 @@ jobs:
         run: cargo deny check
       - name: Verify bundled plugin LANGUAGE.md matches spec
         run: diff -u crates/language/fair-lang/LANGUAGE.md plugin/skills/fair-compact/LANGUAGE.md
+      - name: Check the design of the crates
+        run: |
+          cargo run -p fair-cli -- fmt --check design
+          cargo run -p fair-cli -- check design
       - name: Verify example design
         run: |
           cargo run -p fair-cli -- fmt --check examples/todo/design

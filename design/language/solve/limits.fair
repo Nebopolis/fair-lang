@@ -1,0 +1,32 @@
+# fair
+
+section solve_why_there_is_no_answer
+
+const most_rounds: int = 96
+const most_computed: int = 24
+const most_branches: int = 512
+const most_members: int = 32
+const most_instances: int = 512
+const most_give_ups: int = 16
+const most_digits: int = 18
+const most_range: int = 4096
+
+enum Withheld = nonlinear | limit { limit: Limit } | unsettled { by: FnSym } | circular
+enum Limit = branches | range | instances | members | search | shared_views | laws | digits
+  op most(self) → int?
+    | branches → most_branches
+    | { instances, shared_views } → most_rounds
+    | members → most_members
+    | search → default_budget
+    | laws → most_instances
+    | digits → most_digits
+    | range → most_range
+  op stops(self, reached: int) → Unanswered? = (
+    match self.most() | none → none | @most when reached > most → out_of(self) | _ → none
+  )
+enum Flaw = unconfirmed | unbuilt { why: Error } | unjustified | unread | misshapen
+
+fn out_of(limit: Limit) → Unanswered = Unanswered.withheld {
+  why = Unknown { cause = Withheld.limit { limit } }
+}
+fn fault(flaw: Flaw) → Unanswered = Unanswered.faulted { why = Defect { flaw } }

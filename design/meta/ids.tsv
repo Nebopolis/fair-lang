@@ -1,0 +1,325 @@
+# fair-ids 1
+004s1gkn	case	language/solve	dnmthnxa		04ee70a0
+04sdbyr8	record	language/solve		Closed	457a6105
+08mxxcnn	rule	language/solve	xejc9cec	no_model_of_what_holds_everywhere_is_a_proof	979849ff
+0aqq9efh	enum	language/solve		Proof	3af0bf39
+0bgs01mv	transition	language/solve	wxqxffbf		4aeb2483
+0evmvbzs	type	language/solve		Table	485e7586
+0j9d2gw0	op	language/solve	fnqs1337	evaluates	e58ecf47
+0kfy7dkw	rule	language/solve	7pzbptqj	a_true_reading_ends_in_what_is_so	feb24303
+0rmstm5s	rule	language/solve	y70fkrpg	each_try_keeps_the_answer_true	161545e4
+0wp7jwtr	fn	language/solve		out_of	c867043f
+0ztbtpe1	const	language/solve		most_rounds	f842cb8e
+1316zdem	rule	language/solve	32nscdea	an_ended_search_has_an_answer	93b52bfe
+18mrgcef	case	language/solve	9rr2ctfr		4cac5220
+1agnjsm8	case	language/solve	b5at8sdw		96c56509
+1txtxn3m	enum	language/solve		Deciding	defee358
+1xj1w8y5	const	language/solve		default_budget	d10d2ea7
+23f0fsmg	record	language/solve		Error	1905dcd9
+24cd2c3b	rule	language/solve	7v17ekpj	it_is_the_lower_of_the_two	06e1c53d
+284jj5nk	enum	language/solve		Found	3012875a
+2905cmev	case	language/solve	hxzrz3s5		bc887e5c
+2jrxty2e	case	language/solve	k4hpjs7s		291ee8aa
+2k30jzg6	rule	language/solve	y70fkrpg	no_try_that_answered_is_lost	c5eebf47
+2kk19v2k	const			fair_solve_lint	635af95a
+2vz0cjk8	record	language/solve		Reading	5e6c704e
+2wnbmekc	case	language/solve	7pzbptqj		f1bd289a
+32nscdea	machine	language/solve		solve_search	61725538
+33ztt0r6	op	language/solve	a4ekv55n	a_term_writes_it	f0197f18
+38yyby6b	rule	language/solve	dnmthnxa	an_instance_is_stated_only_within_its_bounds	bf45a9f8
+3azcd486	section	language/solve		solve_ask	a2facb69
+3nhyq87f	case	language/solve	7pzbptqj		8cba53be
+3tcgcehx	case	language/solve	x6zkx9gn		42eddfe1
+3w7e0emq	via	language/solve			39185a77
+3zbp2sn6	rule	language/solve	fgwqj548	a_checked_conflict_holds_wherever_the_rest_does	cb804215
+3zm13e1e	case	language/solve	sg5esdx2		df2619ae
+417yh21t	rule	language/solve	v3kcq76h	only_a_run_batsat_accepted_gives_a_model	401d8b88
+4425mc4k	component	language/solve		batsat	66e64116
+4b4se77d	enum	language/solve		NotBuilt	183ad691
+4db744pe	enum	language/solve		Blame	3a2a3e5a
+4f8d75cr	enum	language/solve		Batsat	ad6d7425
+4ts2gtgg	rule	language/solve	cxzqt5cx	only_what_a_term_writes_is_corrected	592586f0
+4wg942ds	transition	language/solve	32nscdea		b441558f
+4yb03pwk	op	language/solve	fdr33fgv	with_limit	46cee510
+5672y9kk	case	language/solve	akb2bd0h		1212c98f
+58jcfs1b	record	language/solve		Call	dae35bf7
+5cs9wt1q	case	language/solve	6zs35ev6		379b382f
+5nn2rq2q	case	language/solve	sg5esdx2		4a47ff7b
+5ny5rthw	fn	language/solve		read_truly	f6796200
+5pc5emmn	case	language/solve	b5at8sdw		ad7137c6
+656vpqdx	enum	language/solve		SearchEvent	19991202
+66xn08at	section	language/solve		solve_few_givens	a2facb69
+6adw7ajf	case	language/solve	v3kcq76h		0bd78e25
+6en9z9g8	case	language/solve	7pzbptqj		87c5940d
+6jrragrc	rule	language/solve	v3kcq76h	only_a_run_batsat_refused_shows_no_model	060306bc
+6n2jf4ty	case	language/solve	hxzrz3s5		8497c69f
+6rbwsycq	rule	language/solve	32nscdea	a_run_that_goes_on_leaves_less_work	52126459
+6wa0z7xt	case	language/solve	cxzqt5cx		5f1d16b4
+6zs35ev6	op	language/solve	w1anx7zh	most	548401a2
+709jjf0s	enum	language/solve		Instance	a97d531a
+71xentr2	record	language/solve		Told	a9afbc2a
+74k6natk	fn	language/solve		last_halted	98ce4809
+77yezgq5	type	language/solve		Parts	7b789a81
+7frghk0v	rule	language/solve	7pzbptqj	a_model_is_confirmed_and_owes_nothing	3a0b2ec8
+7fz7d9hb	case	language/solve	33ztt0r6		01f00033
+7hnwr0xz	enum	language/solve		Assumed	d1114aca
+7hvhh0g8	fn	language/solve		checked	f6d1361b
+7mf1h07z	op	language/solve	kycqdyrh	own_share	8acf6cd2
+7pzbptqj	fn	language/solve		read_as	7beb0bb7
+7v17ekpj	fn	language/solve		least	41bd1bbd
+7vyq2e11	op	language/solve	jkahv6r1	facts_against	d7b38434
+7z994jgv	record	language/solve		Defect	a7878125
+7zvwf6mp	section	language/solve		solve_values	a2facb69
+857hk8zc	rule	language/solve	7pzbptqj	a_theory_past_its_limit_gives_no_model	5d1c01f2
+85vkp0w7	case	language/solve	4wg942ds		49307266
+86xmsjgp	fn	language/solve		holds_at	6b1d05aa
+88ja18p2	section	language/solve		solve_why_there_is_no_answer	a2facb69
+8a0wqe8m	case	language/solve	v3kcq76h		53f8376c
+8adfcw2n	fn	language/solve		prove	1c02863f
+8f7n613w	const	language/solve		most_range	c909353a
+8fhrafkm	rule	language/solve	wxqxffbf	a_failed_addition_adds_no_given	7d719099
+8hey6gja	rule	language/solve	wxqxffbf	a_sound_session_was_told_every_given	4494c43d
+8tqf20vm	case	language/solve	hxzrz3s5		a93ed0dd
+8tw32dhn	rule	language/solve	kqdwbs25	a_law_with_an_instance_left_out_is_never_settled	e39e5c22
+8w9d1cv1	op	language/solve	kycqdyrh	is_poisoned	e1c401c0
+99r5bvez	case	language/solve	zvc7cya1		cea0ac99
+9gx3fnez	rule	language/solve	xr86ym44	only_numbers_meet_across_sorts	a8264254
+9jz3ds5d	section	language/solve		solve_laws	a2facb69
+9k4rv144	fn	language/solve		first_stop	26e61356
+9q75cdbr	transition	language/solve	wxqxffbf		692a5dce
+9rr2ctfr	op	language/solve	4b4se77d	halted	f4a6f6e4
+9wkfe3dh	enum	language/solve		Unfolds	9d3887b8
+a2spc8qx	enum	language/solve		SessionEvent	08a94efa
+a4ekv55n	enum	language/solve		Value	ba35bd73
+a6tmxgjy	rule	language/solve	b52vt6d0	one_of_a_gap_and_its_negation_holds	e351c3cc
+abkkfawp	fn	language/solve		less	d105947b
+ajcb01zp	section	language/solve		solve_run	a2facb69
+ajg57tdx	op	language/solve	fdr33fgv	set_step_cap	74516902
+akb2bd0h	transition	language/solve	32nscdea		fde09fa5
+an8vmw5a	section	language/solve		solve_clauses	a2facb69
+anh1v1hj	record	language/solve		Unknown	525859cb
+anjtg1q2	transition	language/solve	wxqxffbf		4086cd4e
+antraz0g	case	language/solve	xvf3yzjb		987faf87
+aq7ssj8p	fn	language/solve		fits_where	66c00d87
+b12vv5ry	case	language/solve	7pzbptqj		b2da7548
+b52vt6d0	op	language/solve	vqheea1z	negated	60ce3dc5
+b5at8sdw	fn	language/solve		table_read	98c52c3a
+bbv02x9e	fn	language/solve		diagram	9438476f
+bfnffssh	fn	language/solve		takes	ff8f4d87
+bg0m6q4q	fn	language/solve		part_of	5dec352c
+bg7cvsw8	effect	language/solve		lose_what_was_told	944fae10
+bp7km8gv	op	language/solve	fdr33fgv	spent	d07da00a
+bq33zwje	rule	language/solve		r_no_proof_meets_a_refutation	720d0fa4
+bx3kegxs	fn	language/solve		woken	02d83bd5
+bya082bf	record	language/solve		FnSym	e4c6a619
+c52c7knv	const			fmt	eb72de78
+c8rqf2cz	rule	language/solve	vns2ytdd	givens_are_added_or_the_caller_is_told_why	6085a3ca
+caaj9x81	rule	language/solve	jr9w5xyn	the_work_is_taken	fec721a5
+cdaetpmn	record	language/solve		TheoryWork	b5caa1ab
+cp25a0wp	op	language/solve	9wkfe3dh	keeps	d17e3354
+cxzqt5cx	op	language/solve	zvkyb3b2	corrected	e694194b
+cykb3pfe	fn	language/solve		left_untold	3464df81
+czwcztvk	case	language/solve	4wg942ds		a2352167
+d09j9frq	record	language/solve		TimeUnit	e175ba23
+d0dr67gp	fn	language/solve		closed	ee574145
+d0gvwq59	case	language/solve	6zs35ev6		efc2519d
+d3fmsbks	case	language/solve	4wg942ds		e3f8c8e4
+d3k9f8at	transition	language/solve	32nscdea		d2e9e63e
+d4jsg7x4	const	language/solve		most_instances	3a79a83b
+d8vfdrq3	enum	language/solve		SearchAt	803e4d7b
+de0tfqec	case	language/solve	9q75cdbr		17845761
+df4dj2eb	case	language/solve	k4hpjs7s		80b5c4ac
+dnmthnxa	op	language/solve	9wkfe3dh	instance	de1f7796
+dwhxq0ax	enum	language/solve		TableRead	b022efe9
+dyk4erdf	fn	language/solve		take_search_stats	48bc057e
+e0rryyhg	op	language/solve	fdr33fgv	spend	38711a9f
+e2fdxmkj	case	language/solve	fgwqj548		64200108
+e8a171pv	op	language/solve	w8f4rxqw	work	6ad966ce
+ea5agxmj	rule	language/solve	hwgzbdb2	a_bound_is_scaled_and_never_rounded	7efaa2e6
+ec4rr22r	fn	language/solve		givens_in	e5062b06
+ef1h06s5	section	language/solve		solve_budget	a2facb69
+efh0xqnc	case	language/solve	7pzbptqj		b62e8fa7
+etqr27yc	const	language/solve		most_branches	3a79a83b
+ex2xaxgv	record	language/solve		Wait	7c828106
+exrqhtnq	fn	language/solve		question	5a16f57e
+f1hek422	fn	language/solve		fault	7a273017
+f3excxek	rule	language/solve	fgwqj548	a_conflict_adds_to_what_was_told	11be5ac2
+f9r2j5g2	record	language/solve		Diagram	30a8e61b
+fbt4cedk	op	language/solve	sg7d3ss3	dominant_theory	0c48f401
+fdr33fgv	record	language/solve		Budget	28f7452f
+fgwqj548	op	language/solve	71xentr2	raise	7850218b
+fnqs1337	record	language/solve		Model	626017f7
+fvx82365	const	language/solve		most_told	840afeab
+g4vx960h	case	language/solve	0bgs01mv		7f6bdf9f
+g7qnx0zs	fn	language/solve		searched	a2274181
+gdghkpkn	case	language/solve	dnmthnxa		5ac24a30
+gdp60t8t	rule	language/solve	r1a7s491	a_check_keeps_within_its_step	8afeaf67
+gj83cp3h	case	language/solve	vxjksdz7		1e977446
+gny6t8g8	case	language/solve	4wg942ds		2af58c26
+gp42zd7k	case	language/solve	fgwqj548		2b91289c
+grycwven	section	language/solve		solve_profile	a2facb69
+gyd1ggnz	fn	language/solve		agrees	ea860f1f
+gzshbcxs	case	language/solve	zvc7cya1		266625d5
+h0b9hvhr	effect	language/solve		answer_with	9944dbb7
+h7gcnj0d	op	language/solve	vqheea1z	holds	98f2ab2e
+h8qnddpv	enum	language/solve		Owing	b21dfb27
+he9q8ckj	op	language/solve	rmwt19q2	compute	e2a9d8b8
+hm29rj7y	rule	language/solve	ztshjb6b	an_answer_from_few_givens_is_one_from_all	253aceeb
+hq0n6rfz	record	language/solve		Term	78e12baa
+hsacd4c1	op	language/solve	9wkfe3dh	withholds	9189cd0a
+hwgzbdb2	op	language/solve	d09j9frq	whole	5401c3ca
+hwqmn2ng	section	language/solve		solve_what_an_answer_means	a2facb69
+hxzrz3s5	fn	language/solve		theory_ends	395ce0a8
+hzv7s888	case	language/solve	dnmthnxa		f270d4b1
+j1r2vf69	case	language/solve	9rr2ctfr		53bf0261
+j4bazbrf	case	language/solve	0bgs01mv		15ebefcf
+jfqv7fxe	op	language/solve	w8f4rxqw	told_next	60fd7f6e
+jjfwgx6e	const	language/solve		round_work	93d25d14
+jkahv6r1	enum	language/solve		Theory	d2ee3629
+jm689kbt	rule	language/solve	yez8q355	each_given_is_told	e0ed8df3
+jr9w5xyn	op	language/solve	kycqdyrh	deduct_budget	651f60e6
+jtdd4hs5	rule	language/solve	h0b9hvhr	the_answer_is_kept	ef1a1b33
+k4hpjs7s	op	language/solve	9wkfe3dh	generations	c5140529
+k7fewmmv	case	language/solve	cxzqt5cx		7e6784a2
+kb8e4j07	case	language/solve	33ztt0r6		626fa60d
+kf790efq	rule	language/solve	r2acm8fr	a_run_is_paid_for	01b840e7
+kqdwbs25	op	language/solve	71xentr2	settle_laws	54d7476b
+krnbnbjr	op	language/solve	anh1v1hj	is_search_limit	07c80087
+kycqdyrh	record	language/solve		Question	981686f3
+kzkmjp1f	const	language/solve		most_members	745b93a8
+m1b820nn	case	language/solve	33ztt0r6		2ded88e2
+m3akcv7c	rule	language/solve	abkkfawp	what_is_left_is_never_below_zero	e8b6ae8b
+m3ewx339	case	language/solve	fgwqj548		1ae20a22
+m3neh6z0	enum	language/solve		RunEnd	4bf3b2dc
+mgg1c895	record	language/solve		Run	f0c75054
+mj7mbb5y	case	language/solve	4wg942ds		63ba9664
+mqztjmj0	case	language/solve	xvf3yzjb		15261c8f
+mw30w8q8	op	language/solve	anh1v1hj	was_unsettled	2e9d0f3e
+mye52xqr	enum	language/solve		Consistency	d2be79ca
+n1cx56qn	case	language/solve	33ztt0r6		90ddda2e
+n38j5753	rule	language/solve	8adfcw2n	what_is_proved_or_refuted_is_so	5247fefa
+n3rqbb59	fn	language/solve		prove_budget	3d125e90
+n9bnv94g	transition	language/solve	32nscdea		a3486ba9
+n9p1zd4r	fn	language/solve		valid	75b140d6
+ndv0zmw9	const	language/solve		most_digits	f25649d4
+nehkvsdg	section	language/solve		solve_answers	a2facb69
+nnr7s8xg	case	language/solve	zvc7cya1		eefe514a
+nx097q05	case	language/solve	rv421ne3		db569888
+nxekcdwy	effect	language/solve		tell_all_again	944fae10
+nxjke23y	fn	language/solve		holds_in	5b8654c9
+p8gds04t	enum	language/solve		Unanswered	6986b204
+p9anf1xk	fn	language/solve		same	c0147db5
+pabzjmgr	rule	language/solve	0j9d2gw0	a_model_evaluates_as_its_world_but_for_laws	9e1167e8
+pbx31xsv	rule	language/solve		r_what_a_theory_states_holds_in_every_world	3b847f4d
+pfbc0y98	enum	language/solve		Raised	75c69e61
+pmhgwdzf	enum	language/solve		SessionAt	080eb194
+ps5xrnm2	case	language/solve	v24e3cnj		6aeaabed
+pwjy6y8e	enum	language/solve		Flaw	54bd7ab4
+pzt0qqe5	case	language/solve	v3kcq76h		07cbbfd1
+q1eyn3jf	fn	language/solve		law_term	df12109c
+q34kne5p	case	language/solve	v3kcq76h		a14c4e0e
+qd06azts	section	language/solve		solve_session	a2facb69
+qh0jwzfk	case	language/solve	v3kcq76h		a935261a
+qh8qe3f9	record	language/solve		Search	7b67e625
+qm47z9q4	const	language/solve		most_computed	785dd88b
+qx6yxcze	fn	language/solve		cause_named	df91ebf4
+qy5x0ds6	case	language/solve	fgwqj548		85a0ef56
+qz7avz4g	section	language/solve		solve_time	a2facb69
+r1a7s491	op	language/solve	kycqdyrh	check	f9a53ba9
+r25dkrd7	rule	language/solve	0j9d2gw0	a_law_evaluates_true_whatever_the_model	ec4418fb
+r2acm8fr	effect	language/solve		spend	5d8f3b9d
+r3gm8edj	section	language/solve		solve_terms	a2facb69
+r3vztwhb	type	language/solve		Work	7a7898ee
+rcbx72zh	enum	language/solve		Withheld	d2d86f44
+re44qmps	record	language/solve		World	1c82d5e1
+rj2eshtr	record	language/solve		Counts	6df9445b
+rk16hv84	case	language/solve	4wg942ds		a13f342f
+rmwt19q2	interface	language/solve		Computes	e60307b8
+rqmkx3hf	case	language/solve	x6zkx9gn		f994b9bd
+rv421ne3	op	language/solve	4db744pe	ends	f4a6f6e4
+rv4xdzgh	case	language/solve	33ztt0r6		548f8c3f
+s2k586bf	effect	language/solve		state_branch	138e0a40
+s9vrcg55	case	language/solve	b5at8sdw		f80be222
+sarsr6vg	enum	language/solve		Answer	d72b6d6c
+sg5esdx2	fn	language/solve		fits	16113023
+sg7d3ss3	record	language/solve		SearchTrace	a991d888
+sgjp0q6b	case	language/solve	6zs35ev6		030f2fb0
+sq86j387	rule	language/solve	s2k586bf	a_branch_is_no_round	a4d096dd
+ssn596mg	case	language/solve	d0dr67gp		575f0d94
+ssy0vj6h	op	language/solve	kycqdyrh	remaining_budget	4a3396a9
+sya7a7v4	const			fair_solve_test	bb291d0b
+t47hhw72	rule	language/solve	r1a7s491	the_answer_is_of_every_given	c8f8c742
+t5gkb4ve	fn	language/solve		follows	87d38b52
+t83j4hq5	case	language/solve	4wg942ds		1d5d7bcc
+t8qhecrt	op	language/solve	w1anx7zh	stops	a32d757b
+t96vw9b3	section	language/solve		solve_one_search	a2facb69
+t9n5yrvm	transition	language/solve	wxqxffbf		b7c3e954
+tabq6tq8	case	language/solve	vxjksdz7		cd4cf941
+tavk5v6j	case	language/solve	6zs35ev6		d47b3aa0
+tcba9k0k	case	language/solve	q1eyn3jf		6c6f7a3e
+td4c0cqz	enum	language/solve		Refusal	7aaa2865
+te1f8hxj	fn	language/solve		first_unsettled	2fd1b7e0
+tet33ky3	record	language/solve		Lit	fe20900c
+tfbrwtw3	fn	language/solve		batsat_ran	0a03d12d
+tfrhdkgw	rule	language/solve	wcq4j62h	a_round_states_its_facts	11481c48
+th8g4ghk	case	language/solve	6zs35ev6		b9cc238c
+tp1wxkmk	case	language/solve	9q75cdbr		ab1f550b
+tr2dpnay	case	language/solve	cxzqt5cx		15261c8f
+tyga4t8v	case	language/solve	sg5esdx2		2aa42551
+tyw64vc7	rule	language/solve	fbt4cedk	no_theory_did_more	d825a057
+v24e3cnj	fn	language/solve		fits_told	201ead4c
+v3kcq76h	fn	language/solve		run_end	d87f9d99
+v9hvzz85	op	language/solve	fdr33fgv	goal_spent	2c2517cb
+vdr5qmrv	case	language/solve	7pzbptqj		deac5654
+vns2ytdd	op	language/solve	kycqdyrh	add_givens	f18a9fe4
+vqheea1z	record	language/solve		Gap	1211ea57
+vxjksdz7	op	language/solve	p8gds04t	owing_more_may_answer	f0197f18
+w1anx7zh	enum	language/solve		Limit	ac09b073
+w28c1rnn	fn	language/solve		apply	9426dbb9
+w8493fzn	rule	language/solve	ajg57tdx	a_step_cap_never_adds_work	05669ce6
+w8f4rxqw	record	language/solve		Round	96e2625f
+w96knvck	op	language/solve	p8gds04t	withheld_by_laws	e239a644
+wa4dzgka	case	language/solve	v24e3cnj		e14b29b4
+wcq4j62h	effect	language/solve		state_facts	d6ef15e5
+wfh71vkw	section	language/solve		solve_model_reading	a2facb69
+wjjermcp	case	language/solve	q1eyn3jf		12beebcc
+wv4dbyd5	fn	language/solve		all_in	542c9032
+wxqxffbf	machine	language/solve		question_session	928e9a1d
+wyjxmdkt	case	language/solve	rv421ne3		ade83768
+x1tj85wb	rule	language/solve	nxekcdwy	every_given_is_told_again	3dd92c55
+x3epz3qf	rule	language/solve	dnmthnxa	only_a_definition_leaves_one_out_unsaid	885f87cf
+x6zkx9gn	op	language/solve	1txtxn3m	unconfirmed	7c8b6522
+x8yp7jpa	case	language/solve	v3kcq76h		437e7ab1
+x94c84h1	case	language/solve	4wg942ds		c1b893da
+xejc9cec	op	language/solve	mgg1c895	end	01537ec8
+xr86ym44	fn	language/solve		meets	442ccbcb
+xt5cc0hy	case	language/solve	v3kcq76h		2aaa5f0d
+xvf3yzjb	op	language/solve	w8f4rxqw	answer	02aa1189
+xw55sscb	case	language/solve	7pzbptqj		4f5e2518
+xx7rvryv	record	language/solve		SearchStats	52d13c3a
+xyy9q2ns	case	language/solve	v24e3cnj		33c7987e
+y4gkh08r	case	language/solve	rv421ne3		1cbcb032
+y70fkrpg	fn	language/solve		check_in_turn	f8f61cde
+y7h8h645	fn	language/solve		fitting	4a8345e2
+y9d2z9tz	fn	language/solve		value_in	a8d1cac5
+ybejs1r7	case	language/solve	akb2bd0h		5395e320
+yd5319c5	case	language/solve	6zs35ev6		acee3845
+yez8q355	effect	language/solve		tell	5f24e1b5
+yfpp41fm	section	language/solve		solve_theories	a2facb69
+ymnt08vh	op	language/solve	fnqs1337	keeps_what_is_computed	ffd0802c
+yqa58ytk	case	language/solve	d0dr67gp		9f7d9066
+yzfm2db9	case	language/solve	xvf3yzjb		5a8a4cbd
+yzsd4eah	case	language/solve	6zs35ev6		0c3fc943
+z659wdzc	case	language/solve	7pzbptqj		ddd18253
+z6kw4knk	op	language/solve	71xentr2	holds_in	f8b14fc1
+z7r48k3s	rule	language/solve	e0rryyhg	spending_takes_from_both	709e29ce
+z93dj2rf	section	language/solve		solve_building	a2facb69
+zc5dgbrx	fn	language/solve		work_each	77332879
+zcfnjpc5	case	language/solve	4wg942ds		7da8b1f3
+zcsv37we	enum	language/solve		Sort	8ba3cfc1
+zdnwr52d	const	language/solve		most_give_ups	e8563a16
+ztshjb6b	fn	language/solve		few_givens_answer	8c614419
+zvc7cya1	fn	language/solve		assumed_in	4599c94a
+zvkyb3b2	record	language/solve		Row	fd7961dc
+zwfwa3pd	rule	language/solve		r_no_work_left_stops_the_step	c0a2a89f
+zwsx0vf2	fn	language/solve		lit_in	d748aad6

@@ -1,0 +1,1463 @@
+# fair-ties 2
+04sdbyr8	3w7e0emq:src/build.rs	Closed	carries	worker	457a6105.0f1eb57b
+04sdbyr8	3w7e0emq:src/build.rs	Engine::is_open	carries	worker	457a6105.27d784cc
+04sdbyr8	3w7e0emq:src/engine.rs	Asks	carries	worker	457a6105.903724eb
+04sdbyr8	3w7e0emq:src/engine.rs	Engine	carries	worker	457a6105.ba0b21b2
+04sdbyr8	3w7e0emq:src/engine.rs	Engine::with	carries	worker	457a6105.9d339671
+04sdbyr8	3w7e0emq:src/engine.rs	Only	carries	worker	457a6105.ad1cb113
+08mxxcnn	3w7e0emq:src/questions_tests.rs	givens_that_only_a_stated_fact_shows_absurd_prove	tests	worker	979849ff.b93ec94e	the proof names exactly the givens it rests on
+0aqq9efh	3w7e0emq:src/arith.rs	<Arith as Steps>::explain	carries	worker	3af0bf39.50ce276a
+0aqq9efh	3w7e0emq:src/arith.rs	Arith::divided	carries	worker	3af0bf39.dcffc156
+0aqq9efh	3w7e0emq:src/arith.rs	Why	carries	worker	3af0bf39.d9af7667
+0aqq9efh	3w7e0emq:src/arith.rs	Why::hyp	carries	worker	3af0bf39.4a933e63
+0aqq9efh	3w7e0emq:src/arith.rs	bounds	carries	worker	3af0bf39.a7d8034a
+0aqq9efh	3w7e0emq:src/difference.rs	<Differences as Steps>::explain	carries	worker	3af0bf39.50ce276a
+0aqq9efh	3w7e0emq:src/equal.rs	<Equality as Steps>::explain	carries	worker	3af0bf39.79718d91
+0aqq9efh	3w7e0emq:src/equal.rs	Equality::chain	carries	worker	3af0bf39.94e7e1e3
+0aqq9efh	3w7e0emq:src/proof.rs	By	carries	worker	3af0bf39.2100ac0c
+0aqq9efh	3w7e0emq:src/proof.rs	Chain	carries	worker	3af0bf39.08ed0af7
+0aqq9efh	3w7e0emq:src/proof.rs	Hyp	carries	worker	3af0bf39.f5c4bb5e
+0aqq9efh	3w7e0emq:src/proof.rs	Link	carries	worker	3af0bf39.68faeef1
+0aqq9efh	3w7e0emq:src/proof.rs	Pinned	carries	worker	3af0bf39.ee9d2fa4
+0aqq9efh	3w7e0emq:src/proof.rs	Proof	carries	worker	3af0bf39.adbd3b97
+0aqq9efh	3w7e0emq:src/proof.rs	Under	carries	worker	3af0bf39.6c46bced
+0aqq9efh	3w7e0emq:src/proof.rs	Whole	carries	worker	3af0bf39.6e85e7cc
+0evmvbzs	3w7e0emq:src/model.rs	RowAt	carries	worker	485e7586.0f7440e7
+0j9d2gw0	3w7e0emq:src/build.rs	Engine::read	carries	worker	e58ecf47.157c640c
+0j9d2gw0	3w7e0emq:src/build.rs	Engine::value	carries	worker	e58ecf47.ff9c438d
+0j9d2gw0	3w7e0emq:src/model.rs	<Members as Truths<bool>>::and	carries	worker	e58ecf47.f210e199
+0j9d2gw0	3w7e0emq:src/model.rs	<Members as Truths<bool>>::and_not	carries	worker	e58ecf47.92a8fcd6
+0j9d2gw0	3w7e0emq:src/model.rs	<Members as Truths<bool>>::or	carries	worker	e58ecf47.0504363e
+0j9d2gw0	3w7e0emq:src/model.rs	Eval	carries	worker	e58ecf47.8ee64abe
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::alike	carries	worker	e58ecf47.2398fc93
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::alike_below	carries	worker	e58ecf47.8a0cca63
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::app	carries	worker	e58ecf47.fdedbc82
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::applied	carries	worker	e58ecf47.bfbf0c3a
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::count	carries	worker	e58ecf47.7679db19
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::decimal_applied	carries	worker	e58ecf47.214d4fc4
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::evaluate	carries	worker	e58ecf47.4ad7da7d
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::fields	carries	worker	e58ecf47.867f24b0
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::fold	carries	worker	e58ecf47.f08a610b
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::folded	carries	worker	e58ecf47.83d32071
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::held	carries	worker	e58ecf47.58558b18
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::holds_at	carries	worker	e58ecf47.81e487a7
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::int	carries	worker	e58ecf47.684beef8
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::junction	carries	worker	e58ecf47.8fae708a
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::known	carries	worker	e58ecf47.383f7370
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::made_set	carries	worker	e58ecf47.317c36e3
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::make	carries	worker	e58ecf47.51522154
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::map_applied	carries	worker	e58ecf47.fa90fbd7
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::new	carries	worker	e58ecf47.85e1e800
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::numbers	carries	worker	e58ecf47.b8d43e8a
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::of	carries	worker	e58ecf47.6a62a4b2
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::open_frame	carries	worker	e58ecf47.eff5500e
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::put	carries	worker	e58ecf47.336fd422
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::read_of	carries	worker	e58ecf47.34be6a20
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::seq_applied	carries	worker	e58ecf47.24894895
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::unknown	carries	worker	e58ecf47.f2fefcda
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::value	carries	worker	e58ecf47.f6fe013f
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::valued	carries	worker	e58ecf47.54ae106e
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::values	carries	worker	e58ecf47.fefd30d1
+0j9d2gw0	3w7e0emq:src/model.rs	Eval::whole	carries	worker	e58ecf47.17973893
+0j9d2gw0	3w7e0emq:src/model.rs	Members	carries	worker	e58ecf47.e701647f
+0j9d2gw0	3w7e0emq:src/model.rs	Model::applied	carries	worker	e58ecf47.9df955b3
+0j9d2gw0	3w7e0emq:src/model.rs	Model::at	carries	worker	e58ecf47.d7e2d2ba
+0j9d2gw0	3w7e0emq:src/model.rs	Model::atom_terms	carries	worker	e58ecf47.2a4f115b
+0j9d2gw0	3w7e0emq:src/model.rs	Model::read_data	carries	worker	e58ecf47.ee1e48f5
+0j9d2gw0	3w7e0emq:src/model.rs	Model::row	carries	worker	e58ecf47.ccb05363
+0j9d2gw0	3w7e0emq:src/model.rs	OpenFrame	carries	worker	e58ecf47.6d517506
+0j9d2gw0	3w7e0emq:src/model.rs	Reader	carries	worker	e58ecf47.a087fd61
+0j9d2gw0	3w7e0emq:src/model.rs	Reader::alike	carries	worker	e58ecf47.0be93fca
+0j9d2gw0	3w7e0emq:src/model.rs	Reader::applied	carries	worker	e58ecf47.dbfffb94
+0j9d2gw0	3w7e0emq:src/model.rs	Reader::class	carries	worker	e58ecf47.4b743164
+0j9d2gw0	3w7e0emq:src/model.rs	Reader::extents	carries	worker	e58ecf47.c90cc378
+0j9d2gw0	3w7e0emq:src/model.rs	Reader::held	carries	worker	e58ecf47.10bbbc09
+0j9d2gw0	3w7e0emq:src/model.rs	Reader::holds	carries	worker	e58ecf47.5a4dd0ec
+0j9d2gw0	3w7e0emq:src/model.rs	Reader::members	carries	worker	e58ecf47.82bf6431
+0j9d2gw0	3w7e0emq:src/model.rs	Reader::number	carries	worker	e58ecf47.936d2898
+0j9d2gw0	3w7e0emq:src/model.rs	Reader::one	carries	worker	e58ecf47.e4deecc4
+0j9d2gw0	3w7e0emq:src/model.rs	Reader::store	carries	worker	e58ecf47.668a5915
+0j9d2gw0	3w7e0emq:src/model.rs	Reader::terms	carries	worker	e58ecf47.d1b727ef
+0j9d2gw0	3w7e0emq:src/model.rs	Reader::truth	carries	worker	e58ecf47.b26bde5b
+0j9d2gw0	3w7e0emq:src/model.rs	at	carries	worker	e58ecf47.003bdb05
+0j9d2gw0	3w7e0emq:src/theory.rs	<(A, B) as TheorySet>::read	carries	worker	e58ecf47.38557994
+0j9d2gw0	3w7e0emq:src/theory.rs	<T as Reads>::read	carries	worker	e58ecf47.37eff886
+0j9d2gw0	3w7e0emq:src/theory.rs	<T as TheorySet>::read	carries	worker	e58ecf47.2ef26654
+0j9d2gw0	3w7e0emq:src/theory.rs	Reads	carries	worker	e58ecf47.4dabb711
+0j9d2gw0	3w7e0emq:src/theory.rs	Reads::read	carries	worker	e58ecf47.b0af2813
+0j9d2gw0	3w7e0emq:src/theory.rs	TheorySet::read	carries	worker	e58ecf47.b0af2813
+0rmstm5s	3w7e0emq:src/questions_tests.rs	a_question_searched_again_is_searched_as_owing_every_term_alone	tests	worker	161545e4.c4f495d9	a second search answers as it would alone
+0wp7jwtr	3w7e0emq:src/answer.rs	<Unknown as From<OutOfRange>>::from	carries	worker	c867043f.b5134794
+0ztbtpe1	3w7e0emq:src/search.rs	MOST_ROUNDS	carries	worker	f842cb8e.e2b0f366
+1txtxn3m	3w7e0emq:src/relevant.rs	Assigned	carries	worker	defee358.8e521df8
+1txtxn3m	3w7e0emq:src/relevant.rs	Assigned::holds	carries	worker	defee358.4cb31003
+1txtxn3m	3w7e0emq:src/relevant.rs	READS_A_WORK	carries	worker	defee358.e71670ba
+1txtxn3m	3w7e0emq:src/relevant.rs	Relevant	carries	worker	defee358.6dc819a4
+1txtxn3m	3w7e0emq:src/relevant.rs	Relevant::ask	carries	worker	defee358.dc984fcc
+1txtxn3m	3w7e0emq:src/relevant.rs	Relevant::gate	carries	worker	defee358.fa984cf0
+1txtxn3m	3w7e0emq:src/relevant.rs	Relevant::gate_of	carries	worker	defee358.cea4cf93
+1txtxn3m	3w7e0emq:src/relevant.rs	Relevant::is_settled	carries	worker	defee358.522eb504
+1txtxn3m	3w7e0emq:src/relevant.rs	Relevant::need	carries	worker	defee358.122f9079
+1txtxn3m	3w7e0emq:src/relevant.rs	Relevant::next	carries	worker	defee358.fa50b5c9
+1txtxn3m	3w7e0emq:src/relevant.rs	Relevant::one	carries	worker	defee358.bd38dcee
+1txtxn3m	3w7e0emq:src/relevant.rs	Relevant::pop	carries	worker	defee358.3d927723
+1txtxn3m	3w7e0emq:src/relevant.rs	Relevant::push	carries	worker	defee358.f6e15966
+1txtxn3m	3w7e0emq:src/relevant.rs	Relevant::span	carries	worker	defee358.f4fa8aa8
+1txtxn3m	3w7e0emq:src/relevant.rs	Relevant::state	carries	worker	defee358.a8032261
+1txtxn3m	3w7e0emq:src/relevant.rs	Relevant::take_work	carries	worker	defee358.654df1e3
+1txtxn3m	3w7e0emq:src/relevant.rs	Span	carries	worker	defee358.8db08833
+1txtxn3m	3w7e0emq:src/search.rs	<Search as batsat::Theory>::decide	carries	worker	defee358.30dae97b
+1txtxn3m	3w7e0emq:src/search.rs	Deciding	carries	worker	defee358.e385e588
+1xj1w8y5	3w7e0emq:src/theory.rs	DEFAULT_BUDGET	carries	worker	d10d2ea7.ac2df44c
+23f0fsmg	3w7e0emq:src/answer.rs	<Error as From<WrongSort>>::from	carries	worker	1905dcd9.6b231f18
+23f0fsmg	3w7e0emq:src/answer.rs	Checked	carries	worker	1905dcd9.4ccdd089
+23f0fsmg	3w7e0emq:src/answer.rs	Error	carries	worker	1905dcd9.341f99b2
+23f0fsmg	3w7e0emq:src/answer.rs	WrongSort	carries	worker	1905dcd9.0d9a59ff
+23f0fsmg	3w7e0emq:src/answer.rs	WrongSort::new	carries	worker	1905dcd9.19236614
+284jj5nk	3w7e0emq:src/search.rs	Searched	carries	worker	3012875a.124c237f
+2vz0cjk8	3w7e0emq:src/model.rs	Apart	carries	worker	5e6c704e.68a0ec54
+2vz0cjk8	3w7e0emq:src/model.rs	Conflict	carries	worker	5e6c704e.4da7435b
+2vz0cjk8	3w7e0emq:src/model.rs	Read	carries	worker	5e6c704e.77f91691
+2vz0cjk8	3w7e0emq:src/model.rs	Reader::apart	carries	worker	5e6c704e.c6d9fe43
+2vz0cjk8	3w7e0emq:src/model.rs	Reader::data_getter_apps	carries	worker	5e6c704e.651d28dd
+2vz0cjk8	3w7e0emq:src/model.rs	Reader::instance	carries	worker	5e6c704e.81893136
+2vz0cjk8	3w7e0emq:src/model.rs	Reader::instances	carries	worker	5e6c704e.df0547f0
+2vz0cjk8	3w7e0emq:src/model.rs	Reader::read_by	carries	worker	5e6c704e.c4c3878a
+2vz0cjk8	3w7e0emq:src/model.rs	Reader::read_extensional_fields	carries	worker	5e6c704e.d81ac9ab
+2vz0cjk8	3w7e0emq:src/model.rs	Reader::read_with	carries	worker	5e6c704e.eb04dc1c
+2vz0cjk8	3w7e0emq:src/model.rs	Reader::reads	carries	worker	5e6c704e.755a807a
+2vz0cjk8	3w7e0emq:src/model.rs	Reads	carries	worker	5e6c704e.2fc7b3ce
+2vz0cjk8	3w7e0emq:src/model.rs	Reads::every	carries	worker	5e6c704e.5a18dd87
+2vz0cjk8	3w7e0emq:src/model.rs	Reads::holds	carries	worker	5e6c704e.20087d30
+2vz0cjk8	3w7e0emq:src/model.rs	Reads::none	carries	worker	5e6c704e.f820c0ff
+2vz0cjk8	3w7e0emq:src/model.rs	Reads::owed	carries	worker	5e6c704e.92cbd657
+2vz0cjk8	3w7e0emq:src/model.rs	Reads::term	carries	worker	5e6c704e.89fc8b66
+2vz0cjk8	3w7e0emq:src/model.rs	Sources	carries	worker	5e6c704e.f671b03e
+2vz0cjk8	3w7e0emq:src/search.rs	Needed	carries	worker	5e6c704e.9d119991
+2vz0cjk8	3w7e0emq:src/search.rs	Search::define	carries	worker	5e6c704e.8aef81c0
+2vz0cjk8	3w7e0emq:src/search.rs	Search::needed	carries	worker	5e6c704e.ba275d01
+2vz0cjk8	3w7e0emq:src/search.rs	needs	carries	worker	5e6c704e.6e72f874
+2vz0cjk8	3w7e0emq:src/theory.rs	<(A, B) as TheorySet>::split	carries	worker	5e6c704e.11ddaeb8
+2vz0cjk8	3w7e0emq:src/theory.rs	<T as Splits>::split	carries	worker	5e6c704e.6557e9e8
+2vz0cjk8	3w7e0emq:src/theory.rs	<T as TheorySet>::split	carries	worker	5e6c704e.a8828e60
+2vz0cjk8	3w7e0emq:src/theory.rs	Splits	carries	worker	5e6c704e.508dc0a0
+2vz0cjk8	3w7e0emq:src/theory.rs	Splits::split	carries	worker	5e6c704e.341248c9
+2vz0cjk8	3w7e0emq:src/theory.rs	TheorySet::split	carries	worker	5e6c704e.341248c9
+32nscdea	3w7e0emq:src/engine.rs	Question::run_search_loop	carries	worker	56a090ec.4e4d982d
+33ztt0r6	3w7e0emq:src/store/term.rs	<Resort as Rewrite<K>>::done	carries	worker	2f4af9eb.457cc13c
+33ztt0r6	3w7e0emq:src/store/term.rs	<Resort as Rewrite<K>>::head	carries	worker	2f4af9eb.260631d6
+33ztt0r6	3w7e0emq:src/store/term.rs	<Resort as Rewrite<K>>::whole	carries	worker	2f4af9eb.78476751
+33ztt0r6	3w7e0emq:src/store/term.rs	<Subst as Rewrite<K>>::done	carries	worker	2f4af9eb.457cc13c
+33ztt0r6	3w7e0emq:src/store/term.rs	<Subst as Rewrite<K>>::head	carries	worker	2f4af9eb.1bb067ba
+33ztt0r6	3w7e0emq:src/store/term.rs	<Subst as Rewrite<K>>::whole	carries	worker	2f4af9eb.c954d92c
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteBuild as ValueWriter<K>>::Out	carries	worker	2f4af9eb.15c37003
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteBuild as ValueWriter<K>>::char	carries	worker	2f4af9eb.6e60874b
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteBuild as ValueWriter<K>>::fin	carries	worker	2f4af9eb.7471c22d
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteBuild as ValueWriter<K>>::int	carries	worker	2f4af9eb.7cecb664
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteBuild as ValueWriter<K>>::listed	carries	worker	2f4af9eb.ec117493
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteBuild as ValueWriter<K>>::made	carries	worker	2f4af9eb.8a0a056b
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteBuild as ValueWriter<K>>::number	carries	worker	2f4af9eb.0124c7b0
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteBuild as ValueWriter<K>>::set	carries	worker	2f4af9eb.4360ca7b
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteBuild as ValueWriter<K>>::store	carries	worker	2f4af9eb.d3322215
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteBuild as ValueWriter<K>>::truth	carries	worker	2f4af9eb.7e7dadf9
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteCheck as ValueWriter<K>>::Out	carries	worker	2f4af9eb.853224a0
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteCheck as ValueWriter<K>>::char	carries	worker	2f4af9eb.26d21fdf
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteCheck as ValueWriter<K>>::fin	carries	worker	2f4af9eb.68e19d3e
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteCheck as ValueWriter<K>>::int	carries	worker	2f4af9eb.48e7efc5
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteCheck as ValueWriter<K>>::listed	carries	worker	2f4af9eb.7f213d5f
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteCheck as ValueWriter<K>>::made	carries	worker	2f4af9eb.d848069d
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteCheck as ValueWriter<K>>::number	carries	worker	2f4af9eb.a499320c
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteCheck as ValueWriter<K>>::set	carries	worker	2f4af9eb.866be059
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteCheck as ValueWriter<K>>::store	carries	worker	2f4af9eb.d3322215
+33ztt0r6	3w7e0emq:src/store/term.rs	<WriteCheck as ValueWriter<K>>::truth	carries	worker	2f4af9eb.4ff07465
+33ztt0r6	3w7e0emq:src/store/term.rs	Rewrite	carries	worker	2f4af9eb.944384ce
+33ztt0r6	3w7e0emq:src/store/term.rs	Rewrite::done	carries	worker	2f4af9eb.95587df0
+33ztt0r6	3w7e0emq:src/store/term.rs	Rewrite::head	carries	worker	2f4af9eb.3bb6bd37
+33ztt0r6	3w7e0emq:src/store/term.rs	Rewrite::whole	carries	worker	2f4af9eb.741dc0df
+33ztt0r6	3w7e0emq:src/store/term.rs	Store::rewrite	carries	worker	2f4af9eb.16bbdf1a
+33ztt0r6	3w7e0emq:src/store/term.rs	Store::rewrite_sum	carries	worker	2f4af9eb.7ba13262
+33ztt0r6	3w7e0emq:src/store/term.rs	Store::value_term	carries	worker	2f4af9eb.f944e7f6
+33ztt0r6	3w7e0emq:src/store/term.rs	Store::writes_value	carries	worker	2f4af9eb.0114e2a9
+33ztt0r6	3w7e0emq:src/store/term.rs	ValueWriter	carries	worker	2f4af9eb.8ca86531
+33ztt0r6	3w7e0emq:src/store/term.rs	ValueWriter::Out	carries	worker	2f4af9eb.ab1d046f
+33ztt0r6	3w7e0emq:src/store/term.rs	ValueWriter::char	carries	worker	2f4af9eb.4531b555
+33ztt0r6	3w7e0emq:src/store/term.rs	ValueWriter::fin	carries	worker	2f4af9eb.f4c601a9
+33ztt0r6	3w7e0emq:src/store/term.rs	ValueWriter::int	carries	worker	2f4af9eb.a00a22aa
+33ztt0r6	3w7e0emq:src/store/term.rs	ValueWriter::listed	carries	worker	2f4af9eb.928ba59a
+33ztt0r6	3w7e0emq:src/store/term.rs	ValueWriter::made	carries	worker	2f4af9eb.a326403c
+33ztt0r6	3w7e0emq:src/store/term.rs	ValueWriter::number	carries	worker	2f4af9eb.771a35e2
+33ztt0r6	3w7e0emq:src/store/term.rs	ValueWriter::set	carries	worker	2f4af9eb.a9306a11
+33ztt0r6	3w7e0emq:src/store/term.rs	ValueWriter::store	carries	worker	2f4af9eb.e82f39a7
+33ztt0r6	3w7e0emq:src/store/term.rs	ValueWriter::truth	carries	worker	2f4af9eb.21f2da25
+33ztt0r6	3w7e0emq:src/store/term.rs	WriteBuild	carries	worker	2f4af9eb.87561c4a
+33ztt0r6	3w7e0emq:src/store/term.rs	WriteCheck	carries	worker	2f4af9eb.0570baf2
+33ztt0r6	3w7e0emq:src/store/term.rs	write	carries	worker	2f4af9eb.a45498d7
+4425mc4k	3w7e0emq:src/search.rs	<Sat as Clauses>::clause	carries	worker	66e64116.038a5992
+4425mc4k	3w7e0emq:src/search.rs	<Sat as Clauses>::fresh_trying	carries	worker	66e64116.17122a83
+4425mc4k	3w7e0emq:src/search.rs	Clauses	carries	worker	66e64116.d7786cd7
+4425mc4k	3w7e0emq:src/search.rs	Clauses::clause	carries	worker	66e64116.22ac3d4e
+4425mc4k	3w7e0emq:src/search.rs	Clauses::fresh	carries	worker	66e64116.b20b99f3
+4425mc4k	3w7e0emq:src/search.rs	Clauses::fresh_trying	carries	worker	66e64116.8a02cbee
+4425mc4k	3w7e0emq:src/search.rs	Sat	carries	worker	66e64116.e38f500d
+4425mc4k	3w7e0emq:src/search.rs	sat	carries	worker	66e64116.b356210b
+4b4se77d	3w7e0emq:src/answer.rs	<NotBuilt as From<Error>>::from	carries	worker	183ad691.6cdb4efc
+4b4se77d	3w7e0emq:src/answer.rs	<NotBuilt as From<OutOfRange>>::from	carries	worker	183ad691.8c70dd1f
+4b4se77d	3w7e0emq:src/answer.rs	<NotBuilt as From<Unknown>>::from	carries	worker	183ad691.0c522486
+4b4se77d	3w7e0emq:src/answer.rs	NotBuilt	carries	worker	183ad691.56a4fcd9
+4db744pe	3w7e0emq:src/theory.rs	Refined	carries	worker	3a2a3e5a.a2df6017
+4f8d75cr	3w7e0emq:src/search.rs	Search::run	carries	worker	ad6d7425.ba2353bc
+4ts2gtgg	3w7e0emq:src/questions_tests.rs	a_computed_function_holds_the_value_computed_at_its_arguments	tests	worker	592586f0.42ef17e2	a computed int is corrected until the rounds run out
+4yb03pwk	3w7e0emq:src/theory.rs	Budget::full	carries	worker	46cee510.c95929aa
+4yb03pwk	3w7e0emq:src/theory.rs	Budget::with_limit	carries	worker	46cee510.17e010bb
+58jcfs1b	3w7e0emq:src/axiom.rs	ComputedFact	carries	worker	dae35bf7.a5872df1
+5ny5rthw	3w7e0emq:src/model.rs	Valuation::read	carries	worker	f6796200.c07b8e82
+656vpqdx	3w7e0emq:src/search.rs	Run	carries	worker	19991202.fc94cc0a
+6rbwsycq	3w7e0emq:tests/solve_invariants.rs	lowering_respects_work_budget_instead_of_running_unbounded	tests	worker	52126459.fde6c791	work runs out rather than the search running on
+6zs35ev6	3w7e0emq:src/search.rs	MOST_ROUNDS	carries	worker	799e9016.e2b0f366
+709jjf0s	3w7e0emq:src/laws.rs	<Instances as Enters>::applied	carries	worker	a97d531a.68c43e39
+709jjf0s	3w7e0emq:src/laws.rs	<Instances as Enters>::leaf	carries	worker	a97d531a.b51ebc24
+709jjf0s	3w7e0emq:src/laws.rs	<Instances as Steps>::explain	carries	worker	a97d531a.50ce276a
+709jjf0s	3w7e0emq:src/laws.rs	<Instances as Steps>::step	carries	worker	a97d531a.a8c9b23b
+709jjf0s	3w7e0emq:src/laws.rs	<Instances as Steps>::work	carries	worker	a97d531a.6aee0d15
+709jjf0s	3w7e0emq:src/laws.rs	<Instances as Theory>::TheoryLeaf	carries	worker	a97d531a.072e0bdb
+709jjf0s	3w7e0emq:src/laws.rs	<Instances as Theory>::watch	carries	worker	a97d531a.299bc515
+709jjf0s	3w7e0emq:src/laws.rs	<Instances as Told>::assert	carries	worker	a97d531a.947a1d5f
+709jjf0s	3w7e0emq:src/laws.rs	<Instances as Told>::pop	carries	worker	a97d531a.b8c0191b
+709jjf0s	3w7e0emq:src/laws.rs	<Instances as Told>::push	carries	worker	a97d531a.5430e4b8
+709jjf0s	3w7e0emq:src/laws.rs	Binding	carries	worker	a97d531a.e39a5b61
+709jjf0s	3w7e0emq:src/laws.rs	Binding::instance	carries	worker	a97d531a.4f68f706
+709jjf0s	3w7e0emq:src/laws.rs	Instances	carries	worker	a97d531a.aa731afb
+709jjf0s	3w7e0emq:src/laws.rs	Instances::match_trigger	carries	worker	a97d531a.0d1af50d
+709jjf0s	3w7e0emq:src/laws.rs	Instances::resolve_trigger_slots	carries	worker	a97d531a.7d968917
+709jjf0s	3w7e0emq:src/laws.rs	MatchOut	carries	worker	a97d531a.0d9573c0
+709jjf0s	3w7e0emq:src/laws.rs	MatchTarget	carries	worker	a97d531a.5dfe2dc7
+709jjf0s	3w7e0emq:src/laws.rs	Over	carries	worker	a97d531a.2d67bb0c
+709jjf0s	3w7e0emq:src/laws.rs	Over::bind	carries	worker	a97d531a.2b162c3e
+709jjf0s	3w7e0emq:src/laws.rs	TriggerKey	carries	worker	a97d531a.2c388f72
+709jjf0s	3w7e0emq:src/laws.rs	TriggerKey::of_term	carries	worker	a97d531a.1bf67f61
+709jjf0s	3w7e0emq:src/laws.rs	TriggerSlot	carries	worker	a97d531a.00f3242a
+71xentr2	3w7e0emq:src/engine.rs	Lower	carries	worker	a9afbc2a.bb47d09f
+71xentr2	3w7e0emq:src/engine.rs	Lower::all	carries	worker	a9afbc2a.b945d609
+71xentr2	3w7e0emq:src/engine.rs	Lower::equality	carries	worker	a9afbc2a.ba32a649
+71xentr2	3w7e0emq:src/engine.rs	Lower::equation	carries	worker	a9afbc2a.01dc3d51
+71xentr2	3w7e0emq:src/engine.rs	Lower::fresh	carries	worker	a9afbc2a.17a40166
+71xentr2	3w7e0emq:src/engine.rs	Lower::leaf	carries	worker	a9afbc2a.fc9f0e26
+71xentr2	3w7e0emq:src/engine.rs	Lower::leaf_trying	carries	worker	a9afbc2a.9dc85588
+71xentr2	3w7e0emq:src/engine.rs	Lower::lit	carries	worker	a9afbc2a.9fffa1cc
+71xentr2	3w7e0emq:src/engine.rs	Lower::new	carries	worker	a9afbc2a.f826a1fc
+71xentr2	3w7e0emq:src/engine.rs	Lower::node	carries	worker	a9afbc2a.d4e90427
+71xentr2	3w7e0emq:src/engine.rs	Lower::reach	carries	worker	a9afbc2a.5b693aab
+71xentr2	3w7e0emq:src/engine.rs	Lower::reach_sums	carries	worker	a9afbc2a.bbf83c57
+71xentr2	3w7e0emq:src/engine.rs	Lower::share	carries	worker	a9afbc2a.5ecf32e3
+71xentr2	3w7e0emq:src/engine.rs	Lower::upper_on_measure	carries	worker	a9afbc2a.065c4a72
+71xentr2	3w7e0emq:src/engine.rs	Lower::valued	carries	worker	a9afbc2a.59390629
+71xentr2	3w7e0emq:src/engine.rs	Place	carries	worker	a9afbc2a.ceb03238
+71xentr2	3w7e0emq:src/engine.rs	QuestionTree	carries	worker	a9afbc2a.e7e5dd24
+71xentr2	3w7e0emq:src/engine.rs	QuestionTree::equality	carries	worker	a9afbc2a.0ac4e76c
+71xentr2	3w7e0emq:src/engine.rs	QuestionTree::new	carries	worker	a9afbc2a.2aa2be16
+71xentr2	3w7e0emq:src/engine.rs	Slot	carries	worker	a9afbc2a.178fd115
+71xentr2	3w7e0emq:src/engine.rs	Slot::is_argument	carries	worker	a9afbc2a.0163acc7
+71xentr2	3w7e0emq:src/engine.rs	Theories	carries	worker	a9afbc2a.d2f54a04
+71xentr2	3w7e0emq:src/engine.rs	has::theory	carries	worker	a9afbc2a.13b902fb
+71xentr2	3w7e0emq:src/engine.rs	has::theory_mut	carries	worker	a9afbc2a.f7eed9cc
+71xentr2	3w7e0emq:src/search.rs	<Search as batsat::Theory>::create_level	carries	worker	a9afbc2a.21975555
+71xentr2	3w7e0emq:src/search.rs	<Search as batsat::Theory>::n_levels	carries	worker	a9afbc2a.6b2f6496
+71xentr2	3w7e0emq:src/search.rs	<Search as batsat::Theory>::pop_levels	carries	worker	a9afbc2a.ee731ee4
+71xentr2	3w7e0emq:src/search.rs	Search::tell	carries	worker	a9afbc2a.0d1ef331
+74k6natk	3w7e0emq:src/build.rs	Engine::last_halted	carries	worker	98ce4809.8ba26308
+77yezgq5	3w7e0emq:src/build.rs	Engine::prove_part	carries	worker	7b789a81.125a785d
+7frghk0v	3w7e0emq:src/questions_tests.rs	a_held_definition_enters_a_question_only_where_its_goal_rests_on_it	tests	worker	3a0b2ec8.9ca6671d	a definition the model needs enters before it refutes
+7hnwr0xz	3w7e0emq:src/computed.rs	Computed::kept	carries	worker	d1114aca.f472c891
+7hnwr0xz	3w7e0emq:src/computed.rs	Computed::kept_at	carries	worker	d1114aca.3f243b68
+7hvhh0g8	3w7e0emq:src/proof.rs	Classes	carries	worker	f6d1361b.3d0e5679
+7hvhh0g8	3w7e0emq:src/proof.rs	Classes::find	carries	worker	f6d1361b.0859de31
+7hvhh0g8	3w7e0emq:src/proof.rs	Classes::join	carries	worker	f6d1361b.a54e4372
+7hvhh0g8	3w7e0emq:src/proof.rs	Clause	carries	worker	f6d1361b.2dd4c490
+7hvhh0g8	3w7e0emq:src/proof.rs	Clause::len	carries	worker	f6d1361b.3de33d42
+7hvhh0g8	3w7e0emq:src/proof.rs	Clause::said	carries	worker	f6d1361b.d39ef0fb
+7hvhh0g8	3w7e0emq:src/proof.rs	ProofReads	carries	worker	f6d1361b.c94b59ec
+7hvhh0g8	3w7e0emq:src/proof.rs	ProofReads::bound	carries	worker	f6d1361b.f80d3928
+7hvhh0g8	3w7e0emq:src/proof.rs	ProofReads::bounds	carries	worker	f6d1361b.81236bf6
+7hvhh0g8	3w7e0emq:src/proof.rs	ProofReads::congruent	carries	worker	f6d1361b.9ab83f6f
+7hvhh0g8	3w7e0emq:src/proof.rs	ProofReads::divisible	carries	worker	f6d1361b.56a85fe4
+7hvhh0g8	3w7e0emq:src/proof.rs	ProofReads::joins	carries	worker	f6d1361b.498a5ca9
+7hvhh0g8	3w7e0emq:src/proof.rs	ProofReads::refutes	carries	worker	f6d1361b.38c660fb
+7hvhh0g8	3w7e0emq:src/proof.rs	ProofReads::said_one	carries	worker	f6d1361b.28686648
+7hvhh0g8	3w7e0emq:src/proof.rs	ProofReads::stated	carries	worker	f6d1361b.d03933af
+7hvhh0g8	3w7e0emq:src/proof.rs	check	carries	worker	f6d1361b.2ad60f2c
+7hvhh0g8	3w7e0emq:src/search.rs	<Search as batsat::Theory>::explain_propagation	carries	worker	f6d1361b.151c62a1
+7hvhh0g8	3w7e0emq:src/search.rs	Search::checked	carries	worker	f6d1361b.04f064ee
+7mf1h07z	3w7e0emq:src/build.rs	WHOLE_PART	carries	worker	8acf6cd2.4ed91d4e
+7pzbptqj	3w7e0emq:src/search.rs	Search::against	carries	worker	23d4c449.38cb3344
+7pzbptqj	3w7e0emq:src/search.rs	Search::refine	carries	worker	23d4c449.26dcb44b
+7v17ekpj	3w7e0emq:src/theory.rs	Budget::set_step_cap	carries	worker	832c5f9c.bfa12b3a
+7vyq2e11	3w7e0emq:src/arith.rs	<Arith as Refines>::Differs	carries	worker	d7b38434.eaf8a016
+7vyq2e11	3w7e0emq:src/arith.rs	<Arith as Refines>::differs	carries	worker	d7b38434.b2a357dc
+7vyq2e11	3w7e0emq:src/arith.rs	<Arith as Refines>::lemmas	carries	worker	d7b38434.32d87a65
+7vyq2e11	3w7e0emq:src/arith.rs	<Arith as Splits>::split	carries	worker	d7b38434.2df2931b
+7vyq2e11	3w7e0emq:src/arith.rs	MOST_DIVE	carries	worker	d7b38434.68e6787e
+7vyq2e11	3w7e0emq:src/axiom.rs	<Terms as Truths<TermId>>::and	carries	worker	d7b38434.f026cf3a
+7vyq2e11	3w7e0emq:src/axiom.rs	<Terms as Truths<TermId>>::and_not	carries	worker	d7b38434.b1095e97
+7vyq2e11	3w7e0emq:src/axiom.rs	<Terms as Truths<TermId>>::or	carries	worker	d7b38434.723c806f
+7vyq2e11	3w7e0emq:src/axiom.rs	Axiom	carries	worker	d7b38434.625828ab
+7vyq2e11	3w7e0emq:src/axiom.rs	Axiom::kind	carries	worker	d7b38434.35bc7a37
+7vyq2e11	3w7e0emq:src/axiom.rs	Axiom::splits	carries	worker	d7b38434.80c1672c
+7vyq2e11	3w7e0emq:src/axiom.rs	Axiom::term	carries	worker	d7b38434.d54f60d9
+7vyq2e11	3w7e0emq:src/axiom.rs	Axiom::tried	carries	worker	d7b38434.88a89e02
+7vyq2e11	3w7e0emq:src/axiom.rs	ComputedFact	carries	worker	d7b38434.a5872df1
+7vyq2e11	3w7e0emq:src/axiom.rs	Contained	carries	worker	d7b38434.fe66bf32
+7vyq2e11	3w7e0emq:src/axiom.rs	DataRank	carries	worker	d7b38434.9178bf12
+7vyq2e11	3w7e0emq:src/axiom.rs	Elements	carries	worker	d7b38434.3f10912c
+7vyq2e11	3w7e0emq:src/axiom.rs	Elements::dropped	carries	worker	d7b38434.4bb2a3ad
+7vyq2e11	3w7e0emq:src/axiom.rs	Elements::inserted	carries	worker	d7b38434.83d3d5ae
+7vyq2e11	3w7e0emq:src/axiom.rs	Elements::joined	carries	worker	d7b38434.6aff42a9
+7vyq2e11	3w7e0emq:src/axiom.rs	Elements::moved	carries	worker	d7b38434.1bb20e22
+7vyq2e11	3w7e0emq:src/axiom.rs	Elements::of	carries	worker	d7b38434.5e9dd689
+7vyq2e11	3w7e0emq:src/axiom.rs	Elements::replaced	carries	worker	d7b38434.66fc2718
+7vyq2e11	3w7e0emq:src/axiom.rs	Elements::was	carries	worker	d7b38434.44525567
+7vyq2e11	3w7e0emq:src/axiom.rs	Factors	carries	worker	d7b38434.ddeebf98
+7vyq2e11	3w7e0emq:src/axiom.rs	Holder	carries	worker	d7b38434.3ba1835f
+7vyq2e11	3w7e0emq:src/axiom.rs	Holder::term	carries	worker	d7b38434.fe4bcf83
+7vyq2e11	3w7e0emq:src/axiom.rs	Indexed	carries	worker	d7b38434.bd6b0d07
+7vyq2e11	3w7e0emq:src/axiom.rs	OpSet	carries	worker	d7b38434.0b3a2bfb
+7vyq2e11	3w7e0emq:src/axiom.rs	SeqMoved	carries	worker	d7b38434.3691cf57
+7vyq2e11	3w7e0emq:src/axiom.rs	SubtermStep	carries	worker	d7b38434.20ff98c0
+7vyq2e11	3w7e0emq:src/axiom.rs	Terms	carries	worker	d7b38434.4c797a15
+7vyq2e11	3w7e0emq:src/axiom.rs	Trimmed	carries	worker	d7b38434.4e969ae0
+7vyq2e11	3w7e0emq:src/axiom.rs	at	carries	worker	d7b38434.3bd45fb3
+7vyq2e11	3w7e0emq:src/axiom.rs	count_indicator	carries	worker	d7b38434.42d3a69b
+7vyq2e11	3w7e0emq:src/axiom.rs	cut	carries	worker	d7b38434.5d0f0ae5
+7vyq2e11	3w7e0emq:src/axiom.rs	data_rank	carries	worker	d7b38434.a5eabf42
+7vyq2e11	3w7e0emq:src/axiom.rs	decimal_digits	carries	worker	d7b38434.da432f05
+7vyq2e11	3w7e0emq:src/axiom.rs	decimal_length	carries	worker	d7b38434.6a026194
+7vyq2e11	3w7e0emq:src/axiom.rs	decimal_range	carries	worker	d7b38434.32ac223f
+7vyq2e11	3w7e0emq:src/axiom.rs	extensional_differs	carries	worker	d7b38434.6c17a110
+7vyq2e11	3w7e0emq:src/axiom.rs	held_from	carries	worker	d7b38434.147274f4
+7vyq2e11	3w7e0emq:src/axiom.rs	length	carries	worker	d7b38434.5aa44164
+7vyq2e11	3w7e0emq:src/axiom.rs	lengths	carries	worker	d7b38434.953a31bb
+7vyq2e11	3w7e0emq:src/axiom.rs	member_of	carries	worker	d7b38434.d22f38ca
+7vyq2e11	3w7e0emq:src/axiom.rs	members	carries	worker	d7b38434.8427fef7
+7vyq2e11	3w7e0emq:src/axiom.rs	misshapen	carries	worker	d7b38434.88888b2e
+7vyq2e11	3w7e0emq:src/axiom.rs	of_variant	carries	worker	d7b38434.0d1e7fa6
+7vyq2e11	3w7e0emq:src/axiom.rs	plus	carries	worker	d7b38434.8f3ae615
+7vyq2e11	3w7e0emq:src/axiom.rs	seq_count_at	carries	worker	d7b38434.9152a4a7
+7vyq2e11	3w7e0emq:src/axiom.rs	seq_count_listed	carries	worker	d7b38434.2478e9f9
+7vyq2e11	3w7e0emq:src/axiom.rs	seq_count_moved	carries	worker	d7b38434.e1604f57
+7vyq2e11	3w7e0emq:src/axiom.rs	seq_count_unroll	carries	worker	d7b38434.afdda2d8
+7vyq2e11	3w7e0emq:src/axiom.rs	seq_count_witness	carries	worker	d7b38434.572e9639
+7vyq2e11	3w7e0emq:src/axiom.rs	seq_element	carries	worker	d7b38434.e767c409
+7vyq2e11	3w7e0emq:src/axiom.rs	seq_flatten	carries	worker	d7b38434.c2b0d303
+7vyq2e11	3w7e0emq:src/axiom.rs	seq_flatten_unroll	carries	worker	d7b38434.b80f0e4e
+7vyq2e11	3w7e0emq:src/axiom.rs	seq_length	carries	worker	d7b38434.ac45f0fa
+7vyq2e11	3w7e0emq:src/axiom.rs	unlike	carries	worker	d7b38434.5302a825
+7vyq2e11	3w7e0emq:src/axiom.rs	within	carries	worker	d7b38434.e9e89e78
+7vyq2e11	3w7e0emq:src/data.rs	<DataTheory as Enters>::applied	carries	worker	d7b38434.260f2c7c
+7vyq2e11	3w7e0emq:src/data.rs	<DataTheory as Enters>::axioms	carries	worker	d7b38434.be846731
+7vyq2e11	3w7e0emq:src/data.rs	<DataTheory as Enters>::leaf	carries	worker	d7b38434.b51ebc24
+7vyq2e11	3w7e0emq:src/data.rs	<DataTheory as Refines>::BINDS	carries	worker	d7b38434.b2ab2345
+7vyq2e11	3w7e0emq:src/data.rs	<DataTheory as Refines>::Differs	carries	worker	d7b38434.83c81311
+7vyq2e11	3w7e0emq:src/data.rs	<DataTheory as Refines>::differs	carries	worker	d7b38434.406556a0
+7vyq2e11	3w7e0emq:src/data.rs	<DataTheory as Refines>::lemmas	carries	worker	d7b38434.acbca85c
+7vyq2e11	3w7e0emq:src/data.rs	BrokenMade	carries	worker	d7b38434.8be36c56
+7vyq2e11	3w7e0emq:src/data.rs	CycleEdge	carries	worker	d7b38434.21a6d3af
+7vyq2e11	3w7e0emq:src/data.rs	CycleIndex	carries	worker	d7b38434.8dee7d7f
+7vyq2e11	3w7e0emq:src/data.rs	CycleIndex::build	carries	worker	d7b38434.de8ec102
+7vyq2e11	3w7e0emq:src/data.rs	CycleIndex::collect_field_edges	carries	worker	d7b38434.aef22133
+7vyq2e11	3w7e0emq:src/data.rs	CycleIndex::collect_map_edges	carries	worker	d7b38434.e21e656c
+7vyq2e11	3w7e0emq:src/data.rs	CycleIndex::edges_for	carries	worker	d7b38434.6bee8385
+7vyq2e11	3w7e0emq:src/data.rs	CycleStep	carries	worker	d7b38434.ba7798b0
+7vyq2e11	3w7e0emq:src/data.rs	Data::reading	carries	worker	d7b38434.4afdbe86
+7vyq2e11	3w7e0emq:src/data.rs	DataDiffers	carries	worker	d7b38434.4005917e
+7vyq2e11	3w7e0emq:src/data.rs	DataReading	carries	worker	d7b38434.3c3dc49d
+7vyq2e11	3w7e0emq:src/data.rs	DataReading::each	carries	worker	d7b38434.cdadc916
+7vyq2e11	3w7e0emq:src/data.rs	DataTheory	carries	worker	d7b38434.4775dcbe
+7vyq2e11	3w7e0emq:src/data.rs	DataTheory::broken_made	carries	worker	d7b38434.6d797709
+7vyq2e11	3w7e0emq:src/data.rs	DataTheory::extensional_pairs	carries	worker	d7b38434.389b5363
+7vyq2e11	3w7e0emq:src/data.rs	DataTheory::has_collapsed_extensional	carries	worker	d7b38434.c79cd375
+7vyq2e11	3w7e0emq:src/data.rs	DataTheory::made_lemmas	carries	worker	d7b38434.6dcf918e
+7vyq2e11	3w7e0emq:src/data.rs	DataTheory::rank	carries	worker	d7b38434.91c81a9c
+7vyq2e11	3w7e0emq:src/data.rs	EAGER_MADE_FIELDS	carries	worker	d7b38434.a13c728a
+7vyq2e11	3w7e0emq:src/data.rs	MadeTerm	carries	worker	d7b38434.30223685
+7vyq2e11	3w7e0emq:src/data.rs	cyclic_edges	carries	worker	d7b38434.2212f307
+7vyq2e11	3w7e0emq:src/decimal.rs	<Decimals as Enters>::applied	carries	worker	d7b38434.63785a98
+7vyq2e11	3w7e0emq:src/decimal.rs	<Decimals as Enters>::axioms	carries	worker	d7b38434.7e9df01f
+7vyq2e11	3w7e0emq:src/decimal.rs	<Decimals as Enters>::leaf	carries	worker	d7b38434.b51ebc24
+7vyq2e11	3w7e0emq:src/decimal.rs	<Decimals as Reads>::read	carries	worker	d7b38434.37eff886
+7vyq2e11	3w7e0emq:src/decimal.rs	<Decimals as Refines>::Differs	carries	worker	d7b38434.b362f6aa
+7vyq2e11	3w7e0emq:src/decimal.rs	<Decimals as Refines>::differs	carries	worker	d7b38434.fcb8da47
+7vyq2e11	3w7e0emq:src/decimal.rs	<Decimals as Refines>::lemmas	carries	worker	d7b38434.b74d281c
+7vyq2e11	3w7e0emq:src/decimal.rs	Decimals	carries	worker	d7b38434.a2164dee
+7vyq2e11	3w7e0emq:src/decimal.rs	Decimals::text_of	carries	worker	d7b38434.0df9773c
+7vyq2e11	3w7e0emq:src/extensional.rs	Alike	carries	worker	d7b38434.0ec19151
+7vyq2e11	3w7e0emq:src/extensional.rs	Extensional	carries	worker	d7b38434.093b0366
+7vyq2e11	3w7e0emq:src/extensional.rs	Extensional::meet	carries	worker	d7b38434.131955c8
+7vyq2e11	3w7e0emq:src/extensional.rs	Extensional::pairs	carries	worker	d7b38434.e8fee40f
+7vyq2e11	3w7e0emq:src/extensional.rs	Extensional::tie	carries	worker	d7b38434.10a299cb
+7vyq2e11	3w7e0emq:src/extensional.rs	Met	carries	worker	d7b38434.34028aa6
+7vyq2e11	3w7e0emq:src/extensional.rs	Met::alike	carries	worker	d7b38434.05a883ab
+7vyq2e11	3w7e0emq:src/maps.rs	<Maps as Enters>::applied	carries	worker	d7b38434.c2c12ec8
+7vyq2e11	3w7e0emq:src/maps.rs	<Maps as Enters>::axioms	carries	worker	d7b38434.efb7811a
+7vyq2e11	3w7e0emq:src/maps.rs	<Maps as Enters>::leaf	carries	worker	d7b38434.b51ebc24
+7vyq2e11	3w7e0emq:src/maps.rs	<Maps as Reads>::read	carries	worker	d7b38434.56b3fabb
+7vyq2e11	3w7e0emq:src/maps.rs	<Maps as Refines>::Differs	carries	worker	d7b38434.7bdab4b8
+7vyq2e11	3w7e0emq:src/maps.rs	<Maps as Refines>::differs	carries	worker	d7b38434.63b2d063
+7vyq2e11	3w7e0emq:src/maps.rs	<Maps as Refines>::lemmas	carries	worker	d7b38434.39e568eb
+7vyq2e11	3w7e0emq:src/maps.rs	Differs	carries	worker	d7b38434.9cbc53da
+7vyq2e11	3w7e0emq:src/maps.rs	Maps	carries	worker	d7b38434.8750ec6a
+7vyq2e11	3w7e0emq:src/maps.rs	Maps::view	carries	worker	d7b38434.b451f53b
+7vyq2e11	3w7e0emq:src/sequences.rs	<Sequences as Enters>::applied	carries	worker	d7b38434.11321d6e
+7vyq2e11	3w7e0emq:src/sequences.rs	<Sequences as Enters>::axioms	carries	worker	d7b38434.be846731
+7vyq2e11	3w7e0emq:src/sequences.rs	<Sequences as Enters>::leaf	carries	worker	d7b38434.68429b70
+7vyq2e11	3w7e0emq:src/sequences.rs	<Sequences as Reads>::read	carries	worker	d7b38434.0bb7a614
+7vyq2e11	3w7e0emq:src/sequences.rs	<Sequences as Refines>::Differs	carries	worker	d7b38434.7bdab4b8
+7vyq2e11	3w7e0emq:src/sequences.rs	<Sequences as Refines>::differs	carries	worker	d7b38434.bb494270
+7vyq2e11	3w7e0emq:src/sequences.rs	<Sequences as Refines>::lemmas	carries	worker	d7b38434.0224add8
+7vyq2e11	3w7e0emq:src/sequences.rs	Differs	carries	worker	d7b38434.81ba492c
+7vyq2e11	3w7e0emq:src/sequences.rs	MOST_COUNT_UNROLL	carries	worker	d7b38434.28bb198d
+7vyq2e11	3w7e0emq:src/sequences.rs	Sequences	carries	worker	d7b38434.4a1e3ad8
+7vyq2e11	3w7e0emq:src/sequences.rs	Sequences::count_applied	carries	worker	d7b38434.ca785c2b
+7vyq2e11	3w7e0emq:src/sequences.rs	Sequences::differs_count_algebraic	carries	worker	d7b38434.a4225604
+7vyq2e11	3w7e0emq:src/sequences.rs	Sequences::differs_count_model	carries	worker	d7b38434.857587e1
+7vyq2e11	3w7e0emq:src/sequences.rs	Sequences::differs_counts	carries	worker	d7b38434.3791ed88
+7vyq2e11	3w7e0emq:src/sequences.rs	Sequences::member_applied	carries	worker	d7b38434.5fd576d5
+7vyq2e11	3w7e0emq:src/sequences.rs	Sequences::view	carries	worker	d7b38434.944a6160
+7vyq2e11	3w7e0emq:src/sequences.rs	View	carries	worker	d7b38434.8c0c91ef
+7vyq2e11	3w7e0emq:src/sequences.rs	args_of	carries	worker	d7b38434.c2753851
+7vyq2e11	3w7e0emq:src/sequences.rs	length	carries	worker	d7b38434.76d242dc
+7vyq2e11	3w7e0emq:src/sequences.rs	place	carries	worker	d7b38434.c5bbc5dd
+7vyq2e11	3w7e0emq:src/sequences.rs	symbolic_place	carries	worker	d7b38434.0340d2d3
+7vyq2e11	3w7e0emq:src/sequences.rs	symbolic_place_moved	carries	worker	d7b38434.62dd42de
+7vyq2e11	3w7e0emq:src/sets.rs	<Every as TheoryLeaf>::Of	carries	worker	d7b38434.4fa500d8
+7vyq2e11	3w7e0emq:src/sets.rs	<Sets as Enters>::applied	carries	worker	d7b38434.566fde04
+7vyq2e11	3w7e0emq:src/sets.rs	<Sets as Enters>::axioms	carries	worker	d7b38434.e927b922
+7vyq2e11	3w7e0emq:src/sets.rs	<Sets as Enters>::leaf	carries	worker	d7b38434.6ec75b18
+7vyq2e11	3w7e0emq:src/sets.rs	<Sets as Reads>::read	carries	worker	d7b38434.82409e94
+7vyq2e11	3w7e0emq:src/sets.rs	<Sets as Refines>::Differs	carries	worker	d7b38434.7bdab4b8
+7vyq2e11	3w7e0emq:src/sets.rs	<Sets as Refines>::differs	carries	worker	d7b38434.cb59fe07
+7vyq2e11	3w7e0emq:src/sets.rs	<Sets as Refines>::is_binding	carries	worker	d7b38434.8bafe677
+7vyq2e11	3w7e0emq:src/sets.rs	<Sets as Refines>::lemmas	carries	worker	d7b38434.7a9ac867
+7vyq2e11	3w7e0emq:src/sets.rs	<Sets as Theory>::TheoryLeaf	carries	worker	d7b38434.e606f349
+7vyq2e11	3w7e0emq:src/sets.rs	<Sets as Theory>::watch	carries	worker	d7b38434.337003bb
+7vyq2e11	3w7e0emq:src/sets.rs	<Sets as Told>::assert	carries	worker	d7b38434.ecf65f09
+7vyq2e11	3w7e0emq:src/sets.rs	<Sets as Told>::pop	carries	worker	d7b38434.feecc587
+7vyq2e11	3w7e0emq:src/sets.rs	<Sets as Told>::push	carries	worker	d7b38434.d378d743
+7vyq2e11	3w7e0emq:src/sets.rs	Differs	carries	worker	d7b38434.d8bd5a3f
+7vyq2e11	3w7e0emq:src/sets.rs	Every	carries	worker	d7b38434.694709fd
+7vyq2e11	3w7e0emq:src/sets.rs	Inside	carries	worker	d7b38434.efe74318
+7vyq2e11	3w7e0emq:src/sets.rs	Sets	carries	worker	d7b38434.912eee1a
+7vyq2e11	3w7e0emq:src/sets.rs	Sets::every_differs	carries	worker	d7b38434.c0eab489
+7vyq2e11	3w7e0emq:src/sets.rs	Sets::made_differs	carries	worker	d7b38434.45c4d883
+7vyq2e11	3w7e0emq:src/sets.rs	Sets::read	carries	worker	d7b38434.00854360
+7vyq2e11	3w7e0emq:src/sets.rs	Sets::sized_differs	carries	worker	d7b38434.c37bde6d
+7vyq2e11	3w7e0emq:src/sets.rs	Sets::tried_as	carries	worker	d7b38434.e3cc2400
+7vyq2e11	3w7e0emq:src/sets.rs	SetsSame	carries	worker	d7b38434.456f268c
+7vyq2e11	3w7e0emq:src/sets.rs	SizeTerm	carries	worker	d7b38434.8675003a
+7vyq2e11	3w7e0emq:src/sets.rs	Within	carries	worker	d7b38434.23cfd2e5
+7vyq2e11	3w7e0emq:src/sets.rs	holding	carries	worker	d7b38434.549ff90a
+7vyq2e11	3w7e0emq:src/sets.rs	made_by	carries	worker	d7b38434.978ea8d1
+7vyq2e11	3w7e0emq:src/theory.rs	<(A, B) as TheorySet>::Differs	carries	worker	d7b38434.ebe05498
+7vyq2e11	3w7e0emq:src/theory.rs	<(A, B) as TheorySet>::axioms	carries	worker	d7b38434.1d2dd18b
+7vyq2e11	3w7e0emq:src/theory.rs	<(A, B) as TheorySet>::binds	carries	worker	d7b38434.602178ca
+7vyq2e11	3w7e0emq:src/theory.rs	<(A, B) as TheorySet>::differs	carries	worker	d7b38434.c1150fd6
+7vyq2e11	3w7e0emq:src/theory.rs	<(A, B) as TheorySet>::lemmas	carries	worker	d7b38434.ed04856d
+7vyq2e11	3w7e0emq:src/theory.rs	<Differences as Enters>::axioms	carries	worker	d7b38434.efb7811a
+7vyq2e11	3w7e0emq:src/theory.rs	<T as Refines>::Differs	carries	worker	d7b38434.484d9807
+7vyq2e11	3w7e0emq:src/theory.rs	<T as Refines>::differs	carries	worker	d7b38434.893954fe
+7vyq2e11	3w7e0emq:src/theory.rs	<T as Refines>::lemmas	carries	worker	d7b38434.f5051e44
+7vyq2e11	3w7e0emq:src/theory.rs	<T as TheorySet>::Differs	carries	worker	d7b38434.bef30da1
+7vyq2e11	3w7e0emq:src/theory.rs	<T as TheorySet>::axioms	carries	worker	d7b38434.df15b6f0
+7vyq2e11	3w7e0emq:src/theory.rs	<T as TheorySet>::binds	carries	worker	d7b38434.6aeffa06
+7vyq2e11	3w7e0emq:src/theory.rs	<T as TheorySet>::differs	carries	worker	d7b38434.cdd4bd73
+7vyq2e11	3w7e0emq:src/theory.rs	<T as TheorySet>::lemmas	carries	worker	d7b38434.8b468e2b
+7vyq2e11	3w7e0emq:src/theory.rs	Enters::axioms	carries	worker	d7b38434.151f9169
+7vyq2e11	3w7e0emq:src/theory.rs	Refines	carries	worker	d7b38434.79a3108b
+7vyq2e11	3w7e0emq:src/theory.rs	Refines::BINDS	carries	worker	d7b38434.94f34e8f
+7vyq2e11	3w7e0emq:src/theory.rs	Refines::Differs	carries	worker	d7b38434.1cc8cf31
+7vyq2e11	3w7e0emq:src/theory.rs	Refines::differs	carries	worker	d7b38434.b8b297a2
+7vyq2e11	3w7e0emq:src/theory.rs	Refines::is_binding	carries	worker	d7b38434.56f2c4fa
+7vyq2e11	3w7e0emq:src/theory.rs	Refines::lemmas	carries	worker	d7b38434.89baab32
+7vyq2e11	3w7e0emq:src/theory.rs	TheorySet::Differs	carries	worker	d7b38434.1cc8cf31
+7vyq2e11	3w7e0emq:src/theory.rs	TheorySet::axioms	carries	worker	d7b38434.443932cf
+7vyq2e11	3w7e0emq:src/theory.rs	TheorySet::binds	carries	worker	d7b38434.51362471
+7vyq2e11	3w7e0emq:src/theory.rs	TheorySet::differs	carries	worker	d7b38434.7f2b1048
+7vyq2e11	3w7e0emq:src/theory.rs	TheorySet::lemmas	carries	worker	d7b38434.845612f1
+7z994jgv	3w7e0emq:src/answer.rs	<Defect as fmt::Display>::fmt	carries	worker	a7878125.d202c23b
+7z994jgv	3w7e0emq:src/answer.rs	Defect	carries	worker	a7878125.921b1db5
+86xmsjgp	3w7e0emq:src/answer.rs	Answer	carries	worker	6b1d05aa.5f1e32a7
+8adfcw2n	3w7e0emq:src/answer.rs	Unanswered::promotes_from_read	carries	worker	1c02863f.13ff69ba
+8adfcw2n	3w7e0emq:src/build.rs	Engine::prove	carries	worker	1c02863f.0453aea9
+8adfcw2n	3w7e0emq:src/build.rs	Engine::prove_part	carries	worker	1c02863f.125a785d
+8adfcw2n	3w7e0emq:src/engine.rs	Engine::ask_part	carries	worker	1c02863f.ba261798
+8adfcw2n	3w7e0emq:src/engine.rs	FIRST_PART	carries	worker	1c02863f.f1cbe370
+8adfcw2n	3w7e0emq:src/store/term.rs	Store::back_to	carries	worker	1c02863f.f299b29d
+8adfcw2n	3w7e0emq:src/store/term.rs	Store::mark	carries	worker	1c02863f.f7ccccdb
+8adfcw2n	3w7e0emq:src/store/term.rs	StoreMark	carries	worker	1c02863f.35c700d2
+8f7n613w	3w7e0emq:src/model.rs	MOST_RANGE	carries	worker	c909353a.fe982b79
+8fhrafkm	3w7e0emq:tests/solve_invariants.rs	lowering_respects_work_budget_instead_of_running_unbounded	tests	worker	7d719099.fde6c791	givens the budget stops are not added
+8hey6gja	3w7e0emq:tests/solve_invariants.rs	mid_lowering_step_cap_abort_rebuilds_cleanly_without_unsound_refutation	tests	worker	4494c43d.8ec7315a	a poisoned session is told again before it answers
+8tw32dhn	3w7e0emq:tests/solve_invariants.rs	late_watched_forall_law_matches_earlier_terms	tests	worker	e39e5c22.4d34d926	a law met late is still instantiated
+8w9d1cv1	3w7e0emq:src/engine.rs	Question::is_poisoned	carries	worker	e1c401c0.5ea83bff
+9gx3fnez	3w7e0emq:src/questions_tests.rs	an_int_and_a_rational_meet_as_numbers	tests	worker	a8264254.fe22e547	an int and a rational compare
+9k4rv144	3w7e0emq:src/theory.rs	Splits::split	carries	worker	26e61356.341248c9
+9rr2ctfr	3w7e0emq:src/answer.rs	NotBuilt::halted	carries	worker	bf4ab68a.18491f07
+9wkfe3dh	3w7e0emq:src/store/node.rs	Unfolds	carries	worker	9d3887b8.9c63e0fe
+a2spc8qx	3w7e0emq:src/engine.rs	Question	carries	worker	08a94efa.24595467
+a4ekv55n	3w7e0emq:src/model.rs	Model::whole	carries	worker	ba35bd73.ba8cdbb1
+a4ekv55n	3w7e0emq:src/model.rs	Model::whole_value	carries	worker	ba35bd73.1733dd9e
+a4ekv55n	3w7e0emq:src/store/term.rs	Store::finite	carries	worker	ba35bd73.e43dbbac
+a4ekv55n	3w7e0emq:src/store/term.rs	Store::whole	carries	worker	ba35bd73.ee65e86d
+a4ekv55n	3w7e0emq:src/store/term.rs	Store::whole_below	carries	worker	ba35bd73.fab4c081
+a4ekv55n	3w7e0emq:src/store/value.rs	DataValue	carries	worker	ba35bd73.344bdd05
+a4ekv55n	3w7e0emq:src/store/value.rs	FIRST_UNWRITTEN	carries	worker	ba35bd73.a22873a8
+a4ekv55n	3w7e0emq:src/store/value.rs	LAST_UNWRITTEN	carries	worker	ba35bd73.ca1d5e4d
+a4ekv55n	3w7e0emq:src/store/value.rs	Opaque	carries	worker	ba35bd73.f5b590ea
+a4ekv55n	3w7e0emq:src/store/value.rs	Opaque::lone	carries	worker	ba35bd73.8f1bf8ea
+a4ekv55n	3w7e0emq:src/store/value.rs	Opaque::of	carries	worker	ba35bd73.45760f59
+a4ekv55n	3w7e0emq:src/store/value.rs	Token	carries	worker	ba35bd73.4d4832b8
+a4ekv55n	3w7e0emq:src/store/value.rs	Value	carries	worker	ba35bd73.7fd2d9dc
+a4ekv55n	3w7e0emq:src/store/value.rs	Value::as_char	carries	worker	ba35bd73.6ccb41b1
+a4ekv55n	3w7e0emq:src/store/value.rs	Value::as_int	carries	worker	ba35bd73.2447cbad
+a4ekv55n	3w7e0emq:src/store/value.rs	Value::as_num	carries	worker	ba35bd73.18edfb9f
+a4ekv55n	3w7e0emq:src/store/value.rs	Value::as_seq	carries	worker	ba35bd73.d93bd7b7
+a4ekv55n	3w7e0emq:src/store/value.rs	Value::as_set	carries	worker	ba35bd73.fc8c132d
+a4ekv55n	3w7e0emq:src/store/value.rs	Value::default	carries	worker	ba35bd73.5ac29b11
+a4ekv55n	3w7e0emq:src/store/value.rs	Value::holds_number	carries	worker	ba35bd73.fa15a4ab
+a4ekv55n	3w7e0emq:src/store/value.rs	Value::int	carries	worker	ba35bd73.570ba485
+a4ekv55n	3w7e0emq:src/store/value.rs	Value::opaque	carries	worker	ba35bd73.4aa1d3c7
+a4ekv55n	3w7e0emq:src/store/value.rs	Value::seq_text	carries	worker	ba35bd73.1cd78de9
+a4ekv55n	3w7e0emq:src/store/value.rs	Value::unknown	carries	worker	ba35bd73.d05423de
+a4ekv55n	3w7e0emq:src/store/value.rs	Value::unwritten	carries	worker	ba35bd73.b37c2405
+a4ekv55n	3w7e0emq:src/store/value.rs	unwritten	carries	worker	ba35bd73.49da3430
+a4ekv55n	3w7e0emq:src/store/value.rs	unwritten::COUNT	carries	worker	ba35bd73.cda2ae6c
+a6tmxgjy	3w7e0emq:src/questions_tests.rs	two_tasks_on_one_resource_go_before_or_after_each_other	tests	worker	e351c3cc.46a5da7f	one gap or its negation is always decided
+abkkfawp	3w7e0emq:src/theory.rs	Budget::spend	carries	worker	861b0212.8c088adf
+ajg57tdx	3w7e0emq:src/theory.rs	Budget::set_step_cap	carries	worker	9314fcd9.bfa12b3a
+anh1v1hj	3w7e0emq:src/answer.rs	<Unknown as fmt::Display>::fmt	carries	worker	525859cb.4c828641
+anh1v1hj	3w7e0emq:src/answer.rs	Unknown	carries	worker	525859cb.c19dd216
+aq7ssj8p	3w7e0emq:src/store/sort.rs	Sort::fits	carries	worker	66c00d87.0d1dc19c
+b52vt6d0	3w7e0emq:src/difference.rs	Gap::negated	carries	worker	60ce3dc5.c3bb0728
+b5at8sdw	3w7e0emq:src/model.rs	RowAt	carries	worker	6af0ba91.0f7440e7
+b5at8sdw	3w7e0emq:src/model.rs	Valuation::read	carries	worker	6af0ba91.c07b8e82
+bbv02x9e	3w7e0emq:src/build.rs	Engine::diagram	carries	worker	9438476f.667c8a8f
+bbv02x9e	3w7e0emq:src/store/term.rs	Store::diagram	carries	worker	9438476f.e24850e0
+bfnffssh	3w7e0emq:src/store/sort.rs	sealed::SortKind::value	carries	worker	ff8f4d87.578c5cd7
+bg0m6q4q	3w7e0emq:src/theory.rs	Budget::part	carries	worker	5dec352c.05bc18cc
+bg7cvsw8	3w7e0emq:src/engine.rs	Question::push_givens	carries	worker	944fae10.194ca539
+bp7km8gv	3w7e0emq:src/theory.rs	<Budget as batsat::Callbacks>::stop	carries	worker	d07da00a.29c11402
+bp7km8gv	3w7e0emq:src/theory.rs	Budget::spent	carries	worker	d07da00a.14086e97
+bq33zwje	3w7e0emq:src/questions_tests.rs	givens_that_only_a_stated_fact_shows_absurd_prove	tests	worker	720d0fa4.b93ec94e	the same givens refute without the one that breaks them and prove with it
+bx3kegxs	3w7e0emq:src/search.rs	Search::enter	carries	worker	02d83bd5.3d8e4987
+bx3kegxs	3w7e0emq:src/waits.rs	Waits::woken	carries	worker	02d83bd5.a243f359
+bya082bf	3w7e0emq:src/build.rs	Engine::family	carries	worker	e4c6a619.7e879119
+bya082bf	3w7e0emq:src/build.rs	Engine::function	carries	worker	e4c6a619.8e21ab27
+bya082bf	3w7e0emq:src/store/sort.rs	FnSym	carries	worker	e4c6a619.dcab423d
+bya082bf	3w7e0emq:src/store/sort.rs	FnSym::held	carries	worker	e4c6a619.ecb30cee
+bya082bf	3w7e0emq:src/store/sort.rs	FnSym::new	carries	worker	e4c6a619.fa29bae2
+bya082bf	3w7e0emq:src/store/sort.rs	FnSym::result	carries	worker	e4c6a619.3a05ba66
+bya082bf	3w7e0emq:src/store/sort.rs	FnSym::untyped	carries	worker	e4c6a619.c8c364c2
+bya082bf	3w7e0emq:src/store/sort.rs	held::FnSym	carries	worker	e4c6a619.b941937e
+bya082bf	3w7e0emq:src/store/term.rs	Function	carries	worker	e4c6a619.61eee8cb
+bya082bf	3w7e0emq:src/store/term.rs	Store::function	carries	worker	e4c6a619.0fd9bb22
+bya082bf	3w7e0emq:src/store/term.rs	Store::function_at	carries	worker	e4c6a619.a7210ade
+c8rqf2cz	3w7e0emq:tests/solve_invariants.rs	lowering_respects_work_budget_instead_of_running_unbounded	tests	worker	6085a3ca.fde6c791	the caller gets the limit where the givens do not fit
+cdaetpmn	3w7e0emq:src/search.rs	SearchState	carries	worker	b5caa1ab.e089c2f0
+cp25a0wp	3w7e0emq:src/store/node.rs	Unfolds::keeps	carries	worker	d17e3354.c5603e9a
+cxzqt5cx	3w7e0emq:src/computed.rs	Computed	carries	worker	2607daea.0b208e43
+cxzqt5cx	3w7e0emq:src/computed.rs	Computed::differs	carries	worker	2607daea.3df46f6e
+cxzqt5cx	3w7e0emq:src/computed.rs	Computed::new	carries	worker	2607daea.1bc9f32d
+cykb3pfe	3w7e0emq:src/narrow.rs	untold	carries	worker	3464df81.aeac387f
+d09j9frq	3w7e0emq:src/build.rs	TimeUnit	carries	worker	e175ba23.c72fbbbd
+d0dr67gp	3w7e0emq:src/build.rs	Engine::closed	carries	worker	38201a74.89ab9c95
+d0dr67gp	3w7e0emq:src/questions_tests.rs	a_term_of_a_binder_read_outside_it_is_refused_where_made_closed	tests	worker	38201a74.a4769c48	a bound variable outside its binder is refused
+d0dr67gp	3w7e0emq:src/store/term.rs	Store::close	carries	worker	38201a74.d637b31a
+d0dr67gp	3w7e0emq:src/store/term.rs	Store::is_open	carries	worker	38201a74.ce75d61a
+d0dr67gp	3w7e0emq:src/store/term.rs	Store::open	carries	worker	38201a74.6b142ecc
+d0dr67gp	3w7e0emq:src/store/term.rs	Store::reads_bound	carries	worker	38201a74.b8f13126
+d4jsg7x4	3w7e0emq:src/laws.rs	MOST_INSTANCES	carries	worker	3a79a83b.e203e4b0
+d8vfdrq3	3w7e0emq:src/search.rs	Search	carries	worker	803e4d7b.6600c977
+dnmthnxa	3w7e0emq:src/laws.rs	<Instances as Enters>::axioms	carries	worker	3d0f3083.510ff893
+dnmthnxa	3w7e0emq:src/laws.rs	BOUND	carries	worker	3d0f3083.594abdb9
+dnmthnxa	3w7e0emq:src/laws.rs	Instance	carries	worker	3d0f3083.45e787bf
+dnmthnxa	3w7e0emq:src/laws.rs	Instances::bring	carries	worker	3d0f3083.e97bcd00
+dnmthnxa	3w7e0emq:src/laws.rs	Instances::kept	carries	worker	3d0f3083.b761bebc
+dwhxq0ax	3w7e0emq:src/model.rs	Valuation::read	carries	worker	b022efe9.c07b8e82
+dyk4erdf	3w7e0emq:src/build.rs	Engine::enable_profiling	carries	worker	48bc057e.a40de6a9
+dyk4erdf	3w7e0emq:src/build.rs	Engine::take_search_stats	carries	worker	48bc057e.b0f9f5c7
+e0rryyhg	3w7e0emq:src/engine.rs	LOWER_WORK	carries	worker	38711a9f.96c891b3
+e0rryyhg	3w7e0emq:src/engine.rs	Lower::charge	carries	worker	38711a9f.b6022b26
+e0rryyhg	3w7e0emq:src/engine.rs	Lower::charge_built	carries	worker	38711a9f.e2a29be2
+e0rryyhg	3w7e0emq:src/theory.rs	<Budget as batsat::Callbacks>::on_gc	carries	worker	38711a9f.dcc3e6cc
+e0rryyhg	3w7e0emq:src/theory.rs	<Budget as batsat::Callbacks>::on_new_clause	carries	worker	38711a9f.48cd1838
+e0rryyhg	3w7e0emq:src/theory.rs	<T as Steps>::work	carries	worker	38711a9f.6e90dcb9
+e0rryyhg	3w7e0emq:src/theory.rs	Budget::spend	carries	worker	38711a9f.8c088adf
+e0rryyhg	3w7e0emq:src/theory.rs	Steps::work	carries	worker	38711a9f.ffe5fb16
+e8a171pv	3w7e0emq:src/narrow.rs	Question::round	carries	worker	6ad966ce.f5bc1cf0
+ea5agxmj	3w7e0emq:src/questions_tests.rs	a_bound_the_unit_does_not_fit_is_out_of_range	tests	worker	7efaa2e6.9d73af53	a bound the unit does not fit is refused
+ec4rr22r	3w7e0emq:src/engine.rs	Question::run_phase	carries	worker	e5062b06.2b215635
+etqr27yc	3w7e0emq:src/arith.rs	MOST_BRANCHES	carries	worker	3a79a83b.2fe90224
+ex2xaxgv	3w7e0emq:src/engine.rs	Entry	carries	worker	7c828106.36768fd6
+ex2xaxgv	3w7e0emq:src/engine.rs	Implication	carries	worker	7c828106.16bc46b1
+ex2xaxgv	3w7e0emq:src/engine.rs	Lower::choice	carries	worker	7c828106.037f5da2
+ex2xaxgv	3w7e0emq:src/engine.rs	Lower::enter	carries	worker	7c828106.27f67e67
+ex2xaxgv	3w7e0emq:src/engine.rs	Lower::implication	carries	worker	7c828106.2ae71ce3
+ex2xaxgv	3w7e0emq:src/engine.rs	Lower::implied	carries	worker	7c828106.54d3279c
+ex2xaxgv	3w7e0emq:src/waits.rs	Wait	carries	worker	7c828106.2d6c1956
+ex2xaxgv	3w7e0emq:src/waits.rs	Waits	carries	worker	7c828106.bbd113be
+ex2xaxgv	3w7e0emq:src/waits.rs	Waits::add	carries	worker	7c828106.4d2e566d
+exrqhtnq	3w7e0emq:src/build.rs	Engine::question	carries	worker	5a16f57e.0d5321c3
+exrqhtnq	3w7e0emq:src/engine.rs	Engine::open_question	carries	worker	5a16f57e.30866166
+exrqhtnq	3w7e0emq:src/engine.rs	Engine::open_question_with_budget	carries	worker	5a16f57e.5f15130e
+f1hek422	3w7e0emq:src/answer.rs	Defect::MISSHAPEN	carries	worker	7a273017.80008a96
+f1hek422	3w7e0emq:src/answer.rs	Defect::UNCONFIRMED	carries	worker	7a273017.09aa8aa8
+f1hek422	3w7e0emq:src/answer.rs	Defect::UNJUSTIFIED	carries	worker	7a273017.c64854e5
+f1hek422	3w7e0emq:src/answer.rs	Defect::UNREAD	carries	worker	7a273017.7ec986b0
+f1hek422	3w7e0emq:src/answer.rs	Defect::unbuilt	carries	worker	7a273017.5ba5a30d
+f9r2j5g2	3w7e0emq:src/build.rs	Diagram	carries	worker	30a8e61b.576edd88
+fbt4cedk	3w7e0emq:src/profile.rs	SearchTrace::dominant_theory	carries	worker	1d03fc17.ec555f28
+fdr33fgv	3w7e0emq:src/theory.rs	Budget	carries	worker	28f7452f.1d7d6b8a
+fgwqj548	3w7e0emq:src/search.rs	<Search as batsat::Theory>::final_check	carries	worker	31065df4.b62de14c
+fgwqj548	3w7e0emq:src/search.rs	<Search as batsat::Theory>::partial_check	carries	worker	31065df4.ab4e0b72
+fgwqj548	3w7e0emq:src/search.rs	Search::act	carries	worker	31065df4.aec5dc83
+fnqs1337	3w7e0emq:src/model.rs	Model	carries	worker	626017f7.6ebb6b4d
+fnqs1337	3w7e0emq:src/model.rs	Valuation	carries	worker	626017f7.5a8e27a4
+fvx82365	3w7e0emq:src/narrow.rs	MOST_TOLD	carries	worker	840afeab.8d7b1591
+g7qnx0zs	3w7e0emq:src/engine.rs	Engine::search	carries	worker	a2274181.42874bca
+gyd1ggnz	3w7e0emq:src/build.rs	Computes	carries	worker	ea860f1f.e88bd2a7
+h0b9hvhr	3w7e0emq:src/engine.rs	Engine::search	carries	worker	fe0b011e.42874bca
+h7gcnj0d	3w7e0emq:src/difference.rs	Gap::holds	carries	worker	98f2ab2e.054a4e13
+h8qnddpv	3w7e0emq:src/model.rs	Owing	carries	worker	b21dfb27.21eef443
+he9q8ckj	3w7e0emq:src/build.rs	Computes::compute	carries	worker	e2a9d8b8.3a664ee7
+hm29rj7y	3w7e0emq:src/questions_tests.rs	a_goal_that_fails_is_refuted_by_a_model_of_every_given	tests	worker	253aceeb.e6c40ade	a refutation from few givens holds in every given
+hq0n6rfz	3w7e0emq:src/build.rs	<Engine as Builds<'s, K>>::engine	carries	worker	78e12baa.66f11443
+hq0n6rfz	3w7e0emq:src/build.rs	Builds	carries	worker	78e12baa.38027b9e
+hq0n6rfz	3w7e0emq:src/build.rs	Builds::engine	carries	worker	78e12baa.6b1836e7
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::add	carries	worker	78e12baa.caf4df4c
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::and	carries	worker	78e12baa.99958f4b
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::at	carries	worker	78e12baa.e81e7b12
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::char	carries	worker	78e12baa.be6e1670
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::combined	carries	worker	78e12baa.b08b88c8
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::conjuncts	carries	worker	78e12baa.5ee393ac
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::const_truth	carries	worker	78e12baa.ef644ade
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::contains	carries	worker	78e12baa.88fd648a
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::count	carries	worker	78e12baa.75d73218
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::decimal	carries	worker	78e12baa.bfa78c92
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::drop	carries	worker	78e12baa.31dc76f5
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::empty_map	carries	worker	78e12baa.8d963bcf
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::ends_with	carries	worker	78e12baa.c28e8522
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::every	carries	worker	78e12baa.5e113db1
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::every_each	carries	worker	78e12baa.8545f55a
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::fin	carries	worker	78e12baa.9688f859
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::fitting	carries	worker	78e12baa.9d15da93
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::flatten	carries	worker	78e12baa.77bd9426
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::get	carries	worker	78e12baa.36f46edf
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::has_quantifier	carries	worker	78e12baa.c770d4f7
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::implies	carries	worker	78e12baa.5863edc3
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::index	carries	worker	78e12baa.d0e7b292
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::inputs	carries	worker	78e12baa.ca350f7a
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::insert_at	carries	worker	78e12baa.f7ec0c05
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::int	carries	worker	78e12baa.bd24b873
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::inter	carries	worker	78e12baa.020127ef
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::is	carries	worker	78e12baa.84685c1c
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::is_constructed	carries	worker	78e12baa.453623a0
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::is_pure_structural	carries	worker	78e12baa.01b1389b
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::join	carries	worker	78e12baa.0d9648e0
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::keys	carries	worker	78e12baa.af0544f0
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::last_index	carries	worker	78e12baa.ff558aa9
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::le	carries	worker	78e12baa.8ac4d430
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::length	carries	worker	78e12baa.58c1fef5
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::list	carries	worker	78e12baa.d861d007
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::lt	carries	worker	78e12baa.f6c91682
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::made	carries	worker	78e12baa.07b8f16f
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::made_fields	carries	worker	78e12baa.e3420d71
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::make	carries	worker	78e12baa.9e543b24
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::member	carries	worker	78e12baa.f373077b
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::member_set	carries	worker	78e12baa.52223f68
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::members	carries	worker	78e12baa.b3f65c02
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::mul	carries	worker	78e12baa.975f864f
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::not	carries	worker	78e12baa.199bb4b9
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::or	carries	worker	78e12baa.8daa072e
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::range	carries	worker	78e12baa.d14d6cb4
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::rat	carries	worker	78e12baa.89435564
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::reads	carries	worker	78e12baa.ee45208d
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::replace_at	carries	worker	78e12baa.a2e4c3d9
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::scale	carries	worker	78e12baa.a3c7240d
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::scaled	carries	worker	78e12baa.da454848
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::seq	carries	worker	78e12baa.09ee4e87
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::seq_count	carries	worker	78e12baa.041cbaca
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::seq_items	carries	worker	78e12baa.7be03fc6
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::set_filter	carries	worker	78e12baa.b193338f
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::set_items	carries	worker	78e12baa.69b49406
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::set_of	carries	worker	78e12baa.217fcceb
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::size	carries	worker	78e12baa.b2bc2dbe
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::starts_with	carries	worker	78e12baa.0d05648d
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::store_terms	carries	worker	78e12baa.853e09bd
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::sub	carries	worker	78e12baa.22776b55
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::summed	carries	worker	78e12baa.dd75035b
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::take	carries	worker	78e12baa.911d22fa
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::text	carries	worker	78e12baa.3eaaee9b
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::trim_end	carries	worker	78e12baa.3dd5d67e
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::truth	carries	worker	78e12baa.0720924b
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::union	carries	worker	78e12baa.ea56f2f3
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::var	carries	worker	78e12baa.69f9ab18
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::with_element	carries	worker	78e12baa.8316d1b6
+hq0n6rfz	3w7e0emq:src/build.rs	Engine::without	carries	worker	78e12baa.d333f7d3
+hq0n6rfz	3w7e0emq:src/build.rs	SeqCounted	carries	worker	78e12baa.610b0dcc
+hq0n6rfz	3w7e0emq:src/build.rs	SetFiltered	carries	worker	78e12baa.4418dfde
+hq0n6rfz	3w7e0emq:src/store/handle.rs	<Number as FromTerm<'s>>::from_term	carries	worker	78e12baa.32954ed6
+hq0n6rfz	3w7e0emq:src/store/handle.rs	<Term as From<Number<'s>>>::from	carries	worker	78e12baa.8789345b
+hq0n6rfz	3w7e0emq:src/store/handle.rs	<Term as From<Sx<'s, S>>>::from	carries	worker	78e12baa.cecfd996
+hq0n6rfz	3w7e0emq:src/store/handle.rs	<Term as Handle>::at	carries	worker	78e12baa.10b101dd
+hq0n6rfz	3w7e0emq:src/store/handle.rs	<Term as Like>::like	carries	worker	78e12baa.02cb5d82
+hq0n6rfz	3w7e0emq:src/store/handle.rs	Narrow	carries	worker	78e12baa.824414fc
+hq0n6rfz	3w7e0emq:src/store/handle.rs	Term	carries	worker	78e12baa.96a3acf9
+hq0n6rfz	3w7e0emq:src/store/handle.rs	Term::id	carries	worker	78e12baa.e113d30c
+hq0n6rfz	3w7e0emq:src/store/handle.rs	Term::narrow	carries	worker	78e12baa.a41fb2fc
+hq0n6rfz	3w7e0emq:src/store/handle.rs	Term::of	carries	worker	78e12baa.1340d8e9
+hq0n6rfz	3w7e0emq:src/store/handle.rs	Typed	carries	worker	78e12baa.48fe98c1
+hq0n6rfz	3w7e0emq:src/store/handle.rs	narrowed::from_term	carries	worker	78e12baa.1793567d
+hq0n6rfz	3w7e0emq:src/store/head.rs	Combine	carries	worker	78e12baa.e13ecaa8
+hq0n6rfz	3w7e0emq:src/store/head.rs	Combine::holds	carries	worker	78e12baa.21e6190d
+hq0n6rfz	3w7e0emq:src/store/head.rs	DecimalHead	carries	worker	78e12baa.459cac51
+hq0n6rfz	3w7e0emq:src/store/head.rs	DecimalOp	carries	worker	78e12baa.d7bb8913
+hq0n6rfz	3w7e0emq:src/store/head.rs	Listed	carries	worker	78e12baa.6b3f5bce
+hq0n6rfz	3w7e0emq:src/store/head.rs	MakeHead	carries	worker	78e12baa.24b01b4d
+hq0n6rfz	3w7e0emq:src/store/head.rs	MapHead	carries	worker	78e12baa.cec1526b
+hq0n6rfz	3w7e0emq:src/store/head.rs	MapOp	carries	worker	78e12baa.c9dc1793
+hq0n6rfz	3w7e0emq:src/store/head.rs	Moving	carries	worker	78e12baa.88047172
+hq0n6rfz	3w7e0emq:src/store/head.rs	Range	carries	worker	78e12baa.4a0c0c79
+hq0n6rfz	3w7e0emq:src/store/head.rs	SeqHead	carries	worker	78e12baa.6d0b9f44
+hq0n6rfz	3w7e0emq:src/store/head.rs	SeqOp	carries	worker	78e12baa.b6e97d29
+hq0n6rfz	3w7e0emq:src/store/head.rs	SeqOp::moving	carries	worker	78e12baa.41892273
+hq0n6rfz	3w7e0emq:src/store/head.rs	SeqOp::reads_place	carries	worker	78e12baa.28e368c2
+hq0n6rfz	3w7e0emq:src/store/head.rs	SeqOp::reads_second	carries	worker	78e12baa.0a547417
+hq0n6rfz	3w7e0emq:src/store/head.rs	SeqOp::tabled	carries	worker	78e12baa.bbf3abaa
+hq0n6rfz	3w7e0emq:src/store/head.rs	SetOp	carries	worker	78e12baa.8819fe7a
+hq0n6rfz	3w7e0emq:src/store/head.rs	SetOp::listed	carries	worker	78e12baa.84f5226b
+hq0n6rfz	3w7e0emq:src/store/head.rs	SetOp::range	carries	worker	78e12baa.a36420ba
+hq0n6rfz	3w7e0emq:src/store/head.rs	Symbol	carries	worker	78e12baa.c2cd3737
+hq0n6rfz	3w7e0emq:src/store/head.rs	Symbol::shared	carries	worker	78e12baa.862e7a90
+hq0n6rfz	3w7e0emq:src/store/head.rs	Symbol::tabled	carries	worker	78e12baa.c813c6c1
+hq0n6rfz	3w7e0emq:src/store/head.rs	Symbol::triggers	carries	worker	78e12baa.a307e4ae
+hq0n6rfz	3w7e0emq:src/store/head.rs	Tabled	carries	worker	78e12baa.9af986bc
+hq0n6rfz	3w7e0emq:src/store/head.rs	Tabled::symbol	carries	worker	78e12baa.3d29b0e1
+hq0n6rfz	3w7e0emq:src/store/head.rs	Truths	carries	worker	78e12baa.05912a54
+hq0n6rfz	3w7e0emq:src/store/head.rs	Truths::and	carries	worker	78e12baa.5277bd98
+hq0n6rfz	3w7e0emq:src/store/head.rs	Truths::and_not	carries	worker	78e12baa.94ead2c4
+hq0n6rfz	3w7e0emq:src/store/head.rs	Truths::or	carries	worker	78e12baa.f7bf8eb1
+hq0n6rfz	3w7e0emq:src/store/node.rs	Chosen	carries	worker	78e12baa.03af3479
+hq0n6rfz	3w7e0emq:src/store/node.rs	Constant::constant	carries	worker	78e12baa.52a281dc
+hq0n6rfz	3w7e0emq:src/store/node.rs	ConstantValue	carries	worker	78e12baa.37168dfc
+hq0n6rfz	3w7e0emq:src/store/node.rs	ConstantValue::truth	carries	worker	78e12baa.67bd04ea
+hq0n6rfz	3w7e0emq:src/store/node.rs	ConstantValue::value	carries	worker	78e12baa.31d6ff47
+hq0n6rfz	3w7e0emq:src/store/node.rs	EqualityLeaf	carries	worker	78e12baa.0da658cd
+hq0n6rfz	3w7e0emq:src/store/node.rs	Node	carries	worker	78e12baa.111e6a92
+hq0n6rfz	3w7e0emq:src/store/node.rs	Node::equality_leaf	carries	worker	78e12baa.8b3cf7c5
+hq0n6rfz	3w7e0emq:src/store/node.rs	Node::triggers	carries	worker	78e12baa.6c448e6c
+hq0n6rfz	3w7e0emq:src/store/node.rs	Node::valued_as_variable	carries	worker	78e12baa.2ce10680
+hq0n6rfz	3w7e0emq:src/store/node.rs	Own::fails_witness_of	carries	worker	78e12baa.d99d891b
+hq0n6rfz	3w7e0emq:src/store/node.rs	Own::is_witness	carries	worker	78e12baa.355e4bfc
+hq0n6rfz	3w7e0emq:src/store/node.rs	Owned	carries	worker	78e12baa.7c037144
+hq0n6rfz	3w7e0emq:src/store/node.rs	Owned::sort	carries	worker	78e12baa.0561e828
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::And	carries	worker	78e12baa.3229f9b8
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::And::parts	carries	worker	78e12baa.108821bc
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::App	carries	worker	78e12baa.7fab2f37
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::App::args	carries	worker	78e12baa.9bab65a4
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::App::head	carries	worker	78e12baa.6a635686
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::App::leaf	carries	worker	78e12baa.40127d40
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::AtMost	carries	worker	78e12baa.8a41c7e8
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::AtMost::sides	carries	worker	78e12baa.6e274b92
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Constant	carries	worker	78e12baa.7ab42e40
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Every	carries	worker	78e12baa.f40d45e3
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Every::body	carries	worker	78e12baa.377b01f8
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Every::set	carries	worker	78e12baa.1d6d5316
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Every::var	carries	worker	78e12baa.c7670152
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Ite	carries	worker	78e12baa.fee231a4
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Ite::parts	carries	worker	78e12baa.2fe7e3db
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Local	carries	worker	78e12baa.e7e2738d
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Not	carries	worker	78e12baa.4cdc2f11
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Not::of	carries	worker	78e12baa.314651ea
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Or	carries	worker	78e12baa.77f4ac88
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Or::parts	carries	worker	78e12baa.108821bc
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Own	carries	worker	78e12baa.daa722ef
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Product	carries	worker	78e12baa.ccef7dfc
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Product::factors	carries	worker	78e12baa.8935fd8b
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Same	carries	worker	78e12baa.0865e39f
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Same::leaf	carries	worker	78e12baa.a83eac65
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Same::sides	carries	worker	78e12baa.396dfea9
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Sum	carries	worker	78e12baa.39757f9e
+hq0n6rfz	3w7e0emq:src/store/node.rs	forms::Sum::sum	carries	worker	78e12baa.5ec5a2ff
+hq0n6rfz	3w7e0emq:src/store/sort.rs	<Number as Handle>::at	carries	worker	78e12baa.76232dae
+hq0n6rfz	3w7e0emq:src/store/sort.rs	<Number as Numeric>::numbered	carries	worker	78e12baa.e42c9bff
+hq0n6rfz	3w7e0emq:src/store/sort.rs	<Sort as SortHandle<'s>>::Made	carries	worker	78e12baa.8db5b137
+hq0n6rfz	3w7e0emq:src/store/sort.rs	<Sort as SortHandle<'s>>::handle	carries	worker	78e12baa.b9d92441
+hq0n6rfz	3w7e0emq:src/store/sort.rs	<Sx as Handle>::at	carries	worker	78e12baa.ae9e3fc5
+hq0n6rfz	3w7e0emq:src/store/sort.rs	<Sx as Like>::like	carries	worker	78e12baa.84f3995e
+hq0n6rfz	3w7e0emq:src/store/sort.rs	<Sx<IntS> as Numeric>::numbered	carries	worker	78e12baa.60ba4741
+hq0n6rfz	3w7e0emq:src/store/sort.rs	Choice	carries	worker	78e12baa.7b511e91
+hq0n6rfz	3w7e0emq:src/store/sort.rs	Collection	carries	worker	78e12baa.1e8c0b92
+hq0n6rfz	3w7e0emq:src/store/sort.rs	Number	carries	worker	78e12baa.8885bc4f
+hq0n6rfz	3w7e0emq:src/store/sort.rs	Operand	carries	worker	78e12baa.762a1a10
+hq0n6rfz	3w7e0emq:src/store/sort.rs	Sx	carries	worker	78e12baa.4b2ef487
+hq0n6rfz	3w7e0emq:src/store/sort.rs	Sx::id	carries	worker	78e12baa.ddce842d
+hq0n6rfz	3w7e0emq:src/store/sort.rs	Sx::new	carries	worker	78e12baa.22045222
+hq0n6rfz	3w7e0emq:src/store/sort.rs	Sx::of	carries	worker	78e12baa.fbf2051c
+hq0n6rfz	3w7e0emq:src/store/sort.rs	Sx::sort	carries	worker	78e12baa.6080b320
+hq0n6rfz	3w7e0emq:src/store/sort.rs	Sx::sorted	carries	worker	78e12baa.d465ced7
+hq0n6rfz	3w7e0emq:src/store/sort.rs	TermId	carries	worker	78e12baa.f630c976
+hq0n6rfz	3w7e0emq:src/store/sort.rs	sealed::At	carries	worker	78e12baa.e05796d9
+hq0n6rfz	3w7e0emq:src/store/sort.rs	sealed::Handle	carries	worker	78e12baa.7d299fba
+hq0n6rfz	3w7e0emq:src/store/sort.rs	sealed::Handle::at	carries	worker	78e12baa.7557309f
+hq0n6rfz	3w7e0emq:src/store/sort.rs	sealed::Like	carries	worker	78e12baa.7cf8592d
+hq0n6rfz	3w7e0emq:src/store/sort.rs	sealed::Like::like	carries	worker	78e12baa.e9f450b5
+hq0n6rfz	3w7e0emq:src/store/sort.rs	sealed::Made	carries	worker	78e12baa.f88530ea
+hq0n6rfz	3w7e0emq:src/store/sort.rs	sealed::Numbered	carries	worker	78e12baa.6208d657
+hq0n6rfz	3w7e0emq:src/store/sort.rs	sealed::Numeric	carries	worker	78e12baa.c5b7314b
+hq0n6rfz	3w7e0emq:src/store/sort.rs	sealed::Numeric::numbered	carries	worker	78e12baa.f6bb86ed
+hq0n6rfz	3w7e0emq:src/store/sort.rs	sealed::SortHandle	carries	worker	78e12baa.0e86f6c3
+hq0n6rfz	3w7e0emq:src/store/sort.rs	sealed::SortHandle::Made	carries	worker	78e12baa.12f4071d
+hq0n6rfz	3w7e0emq:src/store/sort.rs	sealed::SortHandle::handle	carries	worker	78e12baa.97778533
+hq0n6rfz	3w7e0emq:src/store/term.rs	Entry	carries	worker	78e12baa.29c46790
+hq0n6rfz	3w7e0emq:src/store/term.rs	Folded	carries	worker	78e12baa.2bbbb4a9
+hq0n6rfz	3w7e0emq:src/store/term.rs	Join	carries	worker	78e12baa.f314f1bc
+hq0n6rfz	3w7e0emq:src/store/term.rs	Piece	carries	worker	78e12baa.b5dda8a2
+hq0n6rfz	3w7e0emq:src/store/term.rs	SeqCount	carries	worker	78e12baa.26d02a1a
+hq0n6rfz	3w7e0emq:src/store/term.rs	SeqOp::folded	carries	worker	78e12baa.2a625bc1
+hq0n6rfz	3w7e0emq:src/store/term.rs	SortUniverse	carries	worker	78e12baa.858afe0a
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store	carries	worker	78e12baa.d24c07d7
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::and	carries	worker	78e12baa.f7756d87
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::app	carries	worker	78e12baa.1e713c34
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::at_most	carries	worker	78e12baa.9de313cb
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::below	carries	worker	78e12baa.8187acf3
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::bound	carries	worker	78e12baa.1fc71674
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::built	carries	worker	78e12baa.3f3ac531
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::char	carries	worker	78e12baa.b8c84c5c
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::compare	carries	worker	78e12baa.3ff64c5f
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::conjuncts	carries	worker	78e12baa.6dd07a87
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::constant	carries	worker	78e12baa.96d2a0dc
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::contains_universe	carries	worker	78e12baa.41e828ed
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::count_of	carries	worker	78e12baa.8347a335
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::decimal_built	carries	worker	78e12baa.8a493a91
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::element_of	carries	worker	78e12baa.e1d51791
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::empty_map	carries	worker	78e12baa.1cda4a99
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::entries_of	carries	worker	78e12baa.2524cf56
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::every	carries	worker	78e12baa.119dac76
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::get	carries	worker	78e12baa.9b3cc676
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::get_at	carries	worker	78e12baa.37afcd1a
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::has_quantifier	carries	worker	78e12baa.f4b3076d
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::hidden_pred	carries	worker	78e12baa.5fea0a66
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::implies	carries	worker	78e12baa.111cb5a4
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::in_set	carries	worker	78e12baa.e154ea6d
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::inputs	carries	worker	78e12baa.c2e7db33
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::int	carries	worker	78e12baa.4de2aed3
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::int_of	carries	worker	78e12baa.8ebbcd55
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::intern	carries	worker	78e12baa.23cfd0ef
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::is	carries	worker	78e12baa.b2e7ec09
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::is_constant	carries	worker	78e12baa.51102717
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::is_constructed	carries	worker	78e12baa.a9239f72
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::is_pure_structural	carries	worker	78e12baa.03f705e9
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::ite	carries	worker	78e12baa.bc0f4940
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::join	carries	worker	78e12baa.466c3ecf
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::joined	carries	worker	78e12baa.e9420e37
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::junction	carries	worker	78e12baa.d3cde6b5
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::keys	carries	worker	78e12baa.0f446b03
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::konst	carries	worker	78e12baa.8c5d4177
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::length_of	carries	worker	78e12baa.15512678
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::linear	carries	worker	78e12baa.cda9433c
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::listed	carries	worker	78e12baa.2894888c
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::local_of	carries	worker	78e12baa.93d605cd
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::make	carries	worker	78e12baa.a5ea6b62
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::member	carries	worker	78e12baa.eb505a28
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::member_of	carries	worker	78e12baa.edf6a1c3
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::mentions	carries	worker	78e12baa.9fa4d06d
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::new	carries	worker	78e12baa.48aa283f
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::not	carries	worker	78e12baa.a9088828
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::num	carries	worker	78e12baa.6e96017d
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::number	carries	worker	78e12baa.2840724e
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::one_form	carries	worker	78e12baa.3ae0b7e4
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::one_head	carries	worker	78e12baa.c7a81b72
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::or	carries	worker	78e12baa.3d926d37
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::parts	carries	worker	78e12baa.0237dd8e
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::pieces	carries	worker	78e12baa.feb9d8fd
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::pred_only_inputs	carries	worker	78e12baa.32ac34f2
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::product	carries	worker	78e12baa.f62c9a27
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::reads	carries	worker	78e12baa.c5c98f89
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::reads_data	carries	worker	78e12baa.83c2c07f
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::rebuilt	carries	worker	78e12baa.4f9055a5
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::seq_app	carries	worker	78e12baa.6f7db740
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::seq_built	carries	worker	78e12baa.9c56de34
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::seq_count_apply	carries	worker	78e12baa.11fff7eb
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::seq_count_fn	carries	worker	78e12baa.848863dc
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::seq_count_of	carries	worker	78e12baa.6f168e95
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::seq_op	carries	worker	78e12baa.0dcbe7c0
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::set_filter_apply	carries	worker	78e12baa.b4a88549
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::set_filter_fn	carries	worker	78e12baa.180b7f57
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::set_op	carries	worker	78e12baa.24f6be29
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::size	carries	worker	78e12baa.892ff5a8
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::subst	carries	worker	78e12baa.0024f87f
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::term_count	carries	worker	78e12baa.39502f25
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::text	carries	worker	78e12baa.730b85dd
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::truth_of	carries	worker	78e12baa.7240fe00
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::truth_term	carries	worker	78e12baa.4e024542
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::value	carries	worker	78e12baa.17f366ae
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::var	carries	worker	78e12baa.82235195
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::variant_tag	carries	worker	78e12baa.48cd01c6
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::with_parts	carries	worker	78e12baa.30ea2800
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::witness	carries	worker	78e12baa.a3dd648c
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::written	carries	worker	78e12baa.936bd0fb
+hq0n6rfz	3w7e0emq:src/store/term.rs	Store::written_set	carries	worker	78e12baa.108b4d3a
+hq0n6rfz	3w7e0emq:src/store/term.rs	applied	carries	worker	78e12baa.098c83d5
+hq0n6rfz	3w7e0emq:src/store/term.rs	clamp	carries	worker	78e12baa.ed2539d2
+hq0n6rfz	3w7e0emq:src/store/term.rs	constant	carries	worker	78e12baa.c944dfd0
+hq0n6rfz	3w7e0emq:src/store/term.rs	element	carries	worker	78e12baa.74f40a86
+hq0n6rfz	3w7e0emq:src/store/term.rs	of_form	carries	worker	78e12baa.0f75c85e
+hq0n6rfz	3w7e0emq:src/store/term.rs	seq_head	carries	worker	78e12baa.4d392f91
+hsacd4c1	3w7e0emq:src/store/node.rs	Unfolds::withholds	carries	worker	9189cd0a.ba68a20b
+hwgzbdb2	3w7e0emq:src/build.rs	TimeUnit::whole	carries	worker	5401c3ca.25a043c3
+hxzrz3s5	3w7e0emq:src/arith.rs	<Arith as Refines>::ENDS	carries	worker	00f42a1c.32919667
+hxzrz3s5	3w7e0emq:src/data.rs	<DataTheory as Refines>::ENDS	carries	worker	00f42a1c.37dec6b8
+hxzrz3s5	3w7e0emq:src/decimal.rs	<Decimals as Refines>::ENDS	carries	worker	00f42a1c.4993968e
+hxzrz3s5	3w7e0emq:src/maps.rs	<Maps as Refines>::ENDS	carries	worker	00f42a1c.37dec6b8
+hxzrz3s5	3w7e0emq:src/sequences.rs	<Sequences as Refines>::ENDS	carries	worker	00f42a1c.37dec6b8
+hxzrz3s5	3w7e0emq:src/sets.rs	<Sets as Refines>::ENDS	carries	worker	00f42a1c.37dec6b8
+hxzrz3s5	3w7e0emq:src/theory.rs	<T as Refines>::ENDS	carries	worker	00f42a1c.8e187264
+hxzrz3s5	3w7e0emq:src/theory.rs	Refined	carries	worker	00f42a1c.a2df6017
+hxzrz3s5	3w7e0emq:src/theory.rs	Refines::ENDS	carries	worker	00f42a1c.fd7d16bf
+jfqv7fxe	3w7e0emq:src/narrow.rs	cone	carries	worker	60fd7f6e.5ed31c08
+jfqv7fxe	3w7e0emq:src/narrow.rs	nearest	carries	worker	60fd7f6e.5d20b0a5
+jjfwgx6e	3w7e0emq:src/narrow.rs	ROUND_WORK	carries	worker	93d25d14.c3c08a2d
+jkahv6r1	3w7e0emq:src/arith.rs	<Arith as Enters>::applied	carries	worker	d2ee3629.070e6055
+jkahv6r1	3w7e0emq:src/arith.rs	<Arith as Enters>::axioms	carries	worker	d2ee3629.efb7811a
+jkahv6r1	3w7e0emq:src/arith.rs	<Arith as Enters>::leaf	carries	worker	d2ee3629.b51ebc24
+jkahv6r1	3w7e0emq:src/arith.rs	<Arith as Reads>::read	carries	worker	d2ee3629.09e25b6f
+jkahv6r1	3w7e0emq:src/arith.rs	<Arith as Steps>::settle	carries	worker	d2ee3629.85e35182
+jkahv6r1	3w7e0emq:src/arith.rs	<Arith as Steps>::step	carries	worker	d2ee3629.05dbe6e3
+jkahv6r1	3w7e0emq:src/arith.rs	<Arith as Steps>::work	carries	worker	d2ee3629.189823ea
+jkahv6r1	3w7e0emq:src/arith.rs	<Arith as Theory>::TheoryLeaf	carries	worker	d2ee3629.d951a695
+jkahv6r1	3w7e0emq:src/arith.rs	<Arith as Theory>::watch	carries	worker	d2ee3629.46066fbd
+jkahv6r1	3w7e0emq:src/arith.rs	<Arith as Told>::assert	carries	worker	d2ee3629.495b84a8
+jkahv6r1	3w7e0emq:src/arith.rs	<Arith as Told>::pop	carries	worker	d2ee3629.9af703f3
+jkahv6r1	3w7e0emq:src/arith.rs	<Arith as Told>::push	carries	worker	d2ee3629.2b61c07a
+jkahv6r1	3w7e0emq:src/arith.rs	<Sides as TheoryLeaf>::Of	carries	worker	d2ee3629.664e1784
+jkahv6r1	3w7e0emq:src/arith.rs	Arith	carries	worker	d2ee3629.30292ed5
+jkahv6r1	3w7e0emq:src/arith.rs	Arith::col	carries	worker	d2ee3629.cb8d0948
+jkahv6r1	3w7e0emq:src/arith.rs	Arith::dive	carries	worker	d2ee3629.791caa1a
+jkahv6r1	3w7e0emq:src/arith.rs	Arith::found	carries	worker	d2ee3629.d3a5c728
+jkahv6r1	3w7e0emq:src/arith.rs	Arith::ints	carries	worker	d2ee3629.1a141ab4
+jkahv6r1	3w7e0emq:src/arith.rs	Arith::rationals	carries	worker	d2ee3629.c5dc55fa
+jkahv6r1	3w7e0emq:src/arith.rs	Arith::side	carries	worker	d2ee3629.a740ad06
+jkahv6r1	3w7e0emq:src/arith.rs	Arith::value	carries	worker	d2ee3629.f1f4eb55
+jkahv6r1	3w7e0emq:src/arith.rs	Dived	carries	worker	d2ee3629.9c05ecb2
+jkahv6r1	3w7e0emq:src/arith.rs	Stuck	carries	worker	d2ee3629.0e5e51b5
+jkahv6r1	3w7e0emq:src/arith.rs	Watched	carries	worker	d2ee3629.45b2a05f
+jkahv6r1	3w7e0emq:src/difference.rs	<Differences as Reads>::read	carries	worker	d2ee3629.8c550d67
+jkahv6r1	3w7e0emq:src/difference.rs	<Differences as Steps>::settle	carries	worker	d2ee3629.e83671f0
+jkahv6r1	3w7e0emq:src/difference.rs	<Differences as Steps>::step	carries	worker	d2ee3629.a9be37a8
+jkahv6r1	3w7e0emq:src/difference.rs	<Differences as Steps>::work	carries	worker	d2ee3629.6aee0d15
+jkahv6r1	3w7e0emq:src/difference.rs	<Differences as Theory>::TheoryLeaf	carries	worker	d2ee3629.3f436f0c
+jkahv6r1	3w7e0emq:src/difference.rs	<Differences as Theory>::watch	carries	worker	d2ee3629.1a62e579
+jkahv6r1	3w7e0emq:src/difference.rs	<Differences as Told>::assert	carries	worker	d2ee3629.02a5fd05
+jkahv6r1	3w7e0emq:src/difference.rs	<Differences as Told>::pop	carries	worker	d2ee3629.d4819568
+jkahv6r1	3w7e0emq:src/difference.rs	<Differences as Told>::push	carries	worker	d2ee3629.5430e4b8
+jkahv6r1	3w7e0emq:src/difference.rs	<Gaps as TheoryLeaf>::Of	carries	worker	d2ee3629.324379d5
+jkahv6r1	3w7e0emq:src/difference.rs	Differences	carries	worker	d2ee3629.834661b6
+jkahv6r1	3w7e0emq:src/difference.rs	Differences::meet	carries	worker	d2ee3629.2633145b
+jkahv6r1	3w7e0emq:src/difference.rs	Edge	carries	worker	d2ee3629.e9d92928
+jkahv6r1	3w7e0emq:src/equal.rs	<Equality as Enters>::applied	carries	worker	d2ee3629.43a2fe7e
+jkahv6r1	3w7e0emq:src/equal.rs	<Equality as Enters>::axioms	carries	worker	d2ee3629.be846731
+jkahv6r1	3w7e0emq:src/equal.rs	<Equality as Enters>::leaf	carries	worker	d2ee3629.b51ebc24
+jkahv6r1	3w7e0emq:src/equal.rs	<Equality as Reads>::read	carries	worker	d2ee3629.199c1ced
+jkahv6r1	3w7e0emq:src/equal.rs	<Equality as Steps>::settle	carries	worker	d2ee3629.2e9b3a41
+jkahv6r1	3w7e0emq:src/equal.rs	<Equality as Steps>::step	carries	worker	d2ee3629.64d963c6
+jkahv6r1	3w7e0emq:src/equal.rs	<Equality as Steps>::work	carries	worker	d2ee3629.657425ea
+jkahv6r1	3w7e0emq:src/equal.rs	<Equality as Theory>::TheoryLeaf	carries	worker	d2ee3629.75743942
+jkahv6r1	3w7e0emq:src/equal.rs	<Equality as Theory>::watch	carries	worker	d2ee3629.c3c1d220
+jkahv6r1	3w7e0emq:src/equal.rs	<Equality as Told>::assert	carries	worker	d2ee3629.cef49910
+jkahv6r1	3w7e0emq:src/equal.rs	<Equality as Told>::pop	carries	worker	d2ee3629.8f0a1884
+jkahv6r1	3w7e0emq:src/equal.rs	<Equality as Told>::push	carries	worker	d2ee3629.9e667107
+jkahv6r1	3w7e0emq:src/equal.rs	<Equation as TheoryLeaf>::Of	carries	worker	d2ee3629.6acb5756
+jkahv6r1	3w7e0emq:src/equal.rs	Equality	carries	worker	d2ee3629.f5804fee
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::add	carries	worker	d2ee3629.3b189ae2
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::app	carries	worker	d2ee3629.7955090b
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::check	carries	worker	d2ee3629.69d121ac
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::class	carries	worker	d2ee3629.211efc7a
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::close	carries	worker	d2ee3629.f8b9d4f3
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::constant_of	carries	worker	d2ee3629.2f582ca8
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::enqueue_due	carries	worker	d2ee3629.60d771b3
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::find	carries	worker	d2ee3629.285ec47b
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::follows	carries	worker	d2ee3629.f74506cf
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::look	carries	worker	d2ee3629.9d1d548e
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::merge	carries	worker	d2ee3629.85445704
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::merged	carries	worker	d2ee3629.f9cd5d09
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::new	carries	worker	d2ee3629.f27bdf87
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::node	carries	worker	d2ee3629.0dff310d
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::node_of	carries	worker	d2ee3629.53e4c4f5
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::path	carries	worker	d2ee3629.5f757a42
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::sides	carries	worker	d2ee3629.3cd0e27c
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::terms	carries	worker	d2ee3629.bbacb5e9
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::wake	carries	worker	d2ee3629.b714bf4b
+jkahv6r1	3w7e0emq:src/equal.rs	Equality::yes	carries	worker	d2ee3629.16764635
+jkahv6r1	3w7e0emq:src/equal.rs	Equation	carries	worker	d2ee3629.fb4f3b04
+jkahv6r1	3w7e0emq:src/equal.rs	Follows	carries	worker	d2ee3629.20354efa
+jkahv6r1	3w7e0emq:src/equal.rs	Follows::holds	carries	worker	d2ee3629.8d68c712
+jkahv6r1	3w7e0emq:src/equal.rs	Level	carries	worker	d2ee3629.7e94796a
+jkahv6r1	3w7e0emq:src/equal.rs	Merge	carries	worker	d2ee3629.788321d1
+jkahv6r1	3w7e0emq:src/equal.rs	NodeId	carries	worker	d2ee3629.80896d9e
+jkahv6r1	3w7e0emq:src/equal.rs	Signature	carries	worker	d2ee3629.18265443
+jkahv6r1	3w7e0emq:src/linear.rs	<Rational as Scales>::plus	carries	worker	d2ee3629.f33f15e8
+jkahv6r1	3w7e0emq:src/linear.rs	<Rational as Scales>::zero	carries	worker	d2ee3629.75becad0
+jkahv6r1	3w7e0emq:src/linear.rs	ArithVar	carries	worker	d2ee3629.9c0a0b63
+jkahv6r1	3w7e0emq:src/linear.rs	ArithVar::of	carries	worker	d2ee3629.58020613
+jkahv6r1	3w7e0emq:src/linear.rs	Compared	carries	worker	d2ee3629.4f66d899
+jkahv6r1	3w7e0emq:src/linear.rs	Form	carries	worker	d2ee3629.f8dc27d1
+jkahv6r1	3w7e0emq:src/linear.rs	Form::coeff	carries	worker	d2ee3629.4d9d9495
+jkahv6r1	3w7e0emq:src/linear.rs	Form::coprime	carries	worker	d2ee3629.d429faa6
+jkahv6r1	3w7e0emq:src/linear.rs	Form::is_zero	carries	worker	d2ee3629.b9e87e40
+jkahv6r1	3w7e0emq:src/linear.rs	Form::of	carries	worker	d2ee3629.dc1a22b6
+jkahv6r1	3w7e0emq:src/linear.rs	Form::of_all	carries	worker	d2ee3629.73865dce
+jkahv6r1	3w7e0emq:src/linear.rs	Form::only	carries	worker	d2ee3629.667e108a
+jkahv6r1	3w7e0emq:src/linear.rs	Form::place	carries	worker	d2ee3629.4fd7cb95
+jkahv6r1	3w7e0emq:src/linear.rs	Form::plus	carries	worker	d2ee3629.8e1d794f
+jkahv6r1	3w7e0emq:src/linear.rs	Form::terms	carries	worker	d2ee3629.071ae133
+jkahv6r1	3w7e0emq:src/linear.rs	Form::times	carries	worker	d2ee3629.a6ccecb7
+jkahv6r1	3w7e0emq:src/linear.rs	Form::value	carries	worker	d2ee3629.9ea8a97e
+jkahv6r1	3w7e0emq:src/linear.rs	Form::without	carries	worker	d2ee3629.adc69ba0
+jkahv6r1	3w7e0emq:src/linear.rs	Form::zero	carries	worker	d2ee3629.caab78b0
+jkahv6r1	3w7e0emq:src/linear.rs	Form<ArithVar>::integral	carries	worker	d2ee3629.93f09059
+jkahv6r1	3w7e0emq:src/linear.rs	Form<ArithVar>::whole	carries	worker	d2ee3629.44c2c80d
+jkahv6r1	3w7e0emq:src/linear.rs	Linear	carries	worker	d2ee3629.43b20524
+jkahv6r1	3w7e0emq:src/linear.rs	Linear::as_var	carries	worker	d2ee3629.6c6570f5
+jkahv6r1	3w7e0emq:src/linear.rs	Linear::constant	carries	worker	d2ee3629.46e135c5
+jkahv6r1	3w7e0emq:src/linear.rs	Linear::constant_value	carries	worker	d2ee3629.e9c4ddce
+jkahv6r1	3w7e0emq:src/linear.rs	Linear::k	carries	worker	d2ee3629.c897d082
+jkahv6r1	3w7e0emq:src/linear.rs	Linear::numbers	carries	worker	d2ee3629.2ca71ce9
+jkahv6r1	3w7e0emq:src/linear.rs	Linear::of	carries	worker	d2ee3629.63cc4e0f
+jkahv6r1	3w7e0emq:src/linear.rs	Linear::plus	carries	worker	d2ee3629.bb07711e
+jkahv6r1	3w7e0emq:src/linear.rs	Linear::terms	carries	worker	d2ee3629.d23ba6e3
+jkahv6r1	3w7e0emq:src/linear.rs	Linear::times	carries	worker	d2ee3629.9e7cf819
+jkahv6r1	3w7e0emq:src/linear.rs	Linear::value	carries	worker	d2ee3629.11869b85
+jkahv6r1	3w7e0emq:src/linear.rs	Linear::var	carries	worker	d2ee3629.d11a0811
+jkahv6r1	3w7e0emq:src/linear.rs	Linear::whole	carries	worker	d2ee3629.b8da7ca1
+jkahv6r1	3w7e0emq:src/linear.rs	LinearBound	carries	worker	d2ee3629.8c295cc9
+jkahv6r1	3w7e0emq:src/linear.rs	LinearBound::at_most	carries	worker	d2ee3629.b0ac9746
+jkahv6r1	3w7e0emq:src/linear.rs	LinearBound::form	carries	worker	d2ee3629.74c30204
+jkahv6r1	3w7e0emq:src/linear.rs	LinearBound::holds	carries	worker	d2ee3629.cdb2f441
+jkahv6r1	3w7e0emq:src/linear.rs	LinearBound::integral	carries	worker	d2ee3629.ea342b4d
+jkahv6r1	3w7e0emq:src/linear.rs	LinearBound::leads_down	carries	worker	d2ee3629.44defde0
+jkahv6r1	3w7e0emq:src/linear.rs	LinearBound::limit	carries	worker	d2ee3629.9b771ea8
+jkahv6r1	3w7e0emq:src/linear.rs	LinearBound::linear	carries	worker	d2ee3629.088375f8
+jkahv6r1	3w7e0emq:src/linear.rs	LinearBound::negated	carries	worker	d2ee3629.23d29746
+jkahv6r1	3w7e0emq:src/linear.rs	LinearBound::normal	carries	worker	d2ee3629.e551ecdd
+jkahv6r1	3w7e0emq:src/linear.rs	LinearBound::of	carries	worker	d2ee3629.4911b5ab
+jkahv6r1	3w7e0emq:src/linear.rs	LinearBound::order	carries	worker	d2ee3629.d6792b4e
+jkahv6r1	3w7e0emq:src/linear.rs	LinearBound::vars	carries	worker	d2ee3629.89ae1a4a
+jkahv6r1	3w7e0emq:src/linear.rs	Order	carries	worker	d2ee3629.2822cfee
+jkahv6r1	3w7e0emq:src/linear.rs	Order::holds	carries	worker	d2ee3629.92379375
+jkahv6r1	3w7e0emq:src/linear.rs	Order::is_strict	carries	worker	d2ee3629.47d9dede
+jkahv6r1	3w7e0emq:src/linear.rs	Order::turned	carries	worker	d2ee3629.be8d9998
+jkahv6r1	3w7e0emq:src/linear.rs	Polarity	carries	worker	d2ee3629.de27f677
+jkahv6r1	3w7e0emq:src/linear.rs	Polarity::negated	carries	worker	d2ee3629.d39afc9d
+jkahv6r1	3w7e0emq:src/linear.rs	Scales	carries	worker	d2ee3629.0b0fbb01
+jkahv6r1	3w7e0emq:src/linear.rs	Scales::plus	carries	worker	d2ee3629.7a826ce6
+jkahv6r1	3w7e0emq:src/linear.rs	Scales::zero	carries	worker	d2ee3629.b08ce694
+jkahv6r1	3w7e0emq:src/linear.rs	Sides	carries	worker	d2ee3629.5584b254
+jkahv6r1	3w7e0emq:src/linear.rs	Sides::linear	carries	worker	d2ee3629.ed34d631
+jkahv6r1	3w7e0emq:src/linear.rs	Sides::of	carries	worker	d2ee3629.0c092300
+jkahv6r1	3w7e0emq:src/linear.rs	zero	carries	worker	d2ee3629.f394447b
+jkahv6r1	3w7e0emq:src/simplex.rs	<Delta as Scales>::plus	carries	worker	d2ee3629.68993f18
+jkahv6r1	3w7e0emq:src/simplex.rs	<Delta as Scales>::zero	carries	worker	d2ee3629.c208d484
+jkahv6r1	3w7e0emq:src/simplex.rs	<Simplex as Default>::default	carries	worker	d2ee3629.3bb11fc5
+jkahv6r1	3w7e0emq:src/simplex.rs	Both	carries	worker	d2ee3629.ec88a1cb
+jkahv6r1	3w7e0emq:src/simplex.rs	Col	carries	worker	d2ee3629.a8bebcde
+jkahv6r1	3w7e0emq:src/simplex.rs	Col::place	carries	worker	d2ee3629.da6771e5
+jkahv6r1	3w7e0emq:src/simplex.rs	Column	carries	worker	d2ee3629.7b1be962
+jkahv6r1	3w7e0emq:src/simplex.rs	Column::fixed	carries	worker	d2ee3629.f10738ab
+jkahv6r1	3w7e0emq:src/simplex.rs	Column::limit	carries	worker	d2ee3629.0ce6c4cf
+jkahv6r1	3w7e0emq:src/simplex.rs	Column::room	carries	worker	d2ee3629.755c6d90
+jkahv6r1	3w7e0emq:src/simplex.rs	Column::set	carries	worker	d2ee3629.fa1e9b46
+jkahv6r1	3w7e0emq:src/simplex.rs	Column::span	carries	worker	d2ee3629.27b88c83
+jkahv6r1	3w7e0emq:src/simplex.rs	Column::unlimited	carries	worker	d2ee3629.aad9a129
+jkahv6r1	3w7e0emq:src/simplex.rs	Delta	carries	worker	d2ee3629.66736434
+jkahv6r1	3w7e0emq:src/simplex.rs	Delta::above	carries	worker	d2ee3629.5e1f14ff
+jkahv6r1	3w7e0emq:src/simplex.rs	Delta::at	carries	worker	d2ee3629.166689bb
+jkahv6r1	3w7e0emq:src/simplex.rs	Delta::below	carries	worker	d2ee3629.ba9c572b
+jkahv6r1	3w7e0emq:src/simplex.rs	Delta::floor	carries	worker	d2ee3629.fd6af9d1
+jkahv6r1	3w7e0emq:src/simplex.rs	Delta::grained	carries	worker	d2ee3629.145d3272
+jkahv6r1	3w7e0emq:src/simplex.rs	Delta::with	carries	worker	d2ee3629.4399e6d3
+jkahv6r1	3w7e0emq:src/simplex.rs	Divided	carries	worker	d2ee3629.dc69f5fe
+jkahv6r1	3w7e0emq:src/simplex.rs	Row	carries	worker	d2ee3629.39c3891a
+jkahv6r1	3w7e0emq:src/simplex.rs	Side	carries	worker	d2ee3629.e76b44e0
+jkahv6r1	3w7e0emq:src/simplex.rs	Side::other	carries	worker	d2ee3629.2c550a05
+jkahv6r1	3w7e0emq:src/simplex.rs	Side::past	carries	worker	d2ee3629.73811fdc
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex	carries	worker	d2ee3629.cf5cb5c1
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::add	carries	worker	d2ee3629.2aee6cc5
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::check	carries	worker	d2ee3629.26dce324
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::column	carries	worker	d2ee3629.bdeb4f03
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::congruent	carries	worker	d2ee3629.57a67fde
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::congruent::MOST_STEPS	carries	worker	d2ee3629.551b3386
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::fraction	carries	worker	d2ee3629.00465882
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::gains	carries	worker	d2ee3629.17ff753a
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::grain	carries	worker	d2ee3629.2e98dca2
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::indivisible	carries	worker	d2ee3629.8c971407
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::limit	carries	worker	d2ee3629.56d07648
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::minimize_positive	carries	worker	d2ee3629.6ac39732
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::moved	carries	worker	d2ee3629.fefab50e
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::nudge_free	carries	worker	d2ee3629.8a8d7e89
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::own_fractions	carries	worker	d2ee3629.119a2312
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::patch	carries	worker	d2ee3629.30e9c98b
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::patch::MOST_STEP	carries	worker	d2ee3629.0e9e3341
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::pivot	carries	worker	d2ee3629.aaf86978
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::pop	carries	worker	d2ee3629.02c9edb0
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::push	carries	worker	d2ee3629.e243eb9c
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::put	carries	worker	d2ee3629.23557a46
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::read_row	carries	worker	d2ee3629.0b61f0f1
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::room_steps	carries	worker	d2ee3629.89846fc5
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::shift	carries	worker	d2ee3629.88581f50
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::spend	carries	worker	d2ee3629.6b59d9b8
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::sum	carries	worker	d2ee3629.f29a8151
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::values	carries	worker	d2ee3629.7179f10e
+jkahv6r1	3w7e0emq:src/simplex.rs	Simplex::work	carries	worker	d2ee3629.b2214137
+jkahv6r1	3w7e0emq:src/simplex.rs	SimplexLimit	carries	worker	d2ee3629.15ebdba9
+jkahv6r1	3w7e0emq:src/theory.rs	<(A, B) as TheorySet>::applied	carries	worker	d2ee3629.15092f00
+jkahv6r1	3w7e0emq:src/theory.rs	<(A, B) as TheorySet>::leaf	carries	worker	d2ee3629.551b511f
+jkahv6r1	3w7e0emq:src/theory.rs	<Differences as Enters>::applied	carries	worker	d2ee3629.57cc9c95
+jkahv6r1	3w7e0emq:src/theory.rs	<Differences as Enters>::leaf	carries	worker	d2ee3629.b51ebc24
+jkahv6r1	3w7e0emq:src/theory.rs	<NoLeaf as TheoryLeaf>::Of	carries	worker	d2ee3629.11e22064
+jkahv6r1	3w7e0emq:src/theory.rs	<T as Theory>::TheoryLeaf	carries	worker	d2ee3629.3d4c5d7b
+jkahv6r1	3w7e0emq:src/theory.rs	<T as Theory>::watch	carries	worker	d2ee3629.dc35a0ac
+jkahv6r1	3w7e0emq:src/theory.rs	<T as TheorySet>::applied	carries	worker	d2ee3629.ef18ff50
+jkahv6r1	3w7e0emq:src/theory.rs	<T as TheorySet>::leaf	carries	worker	d2ee3629.3c7d1798
+jkahv6r1	3w7e0emq:src/theory.rs	Enters	carries	worker	d2ee3629.46502f0c
+jkahv6r1	3w7e0emq:src/theory.rs	Enters::applied	carries	worker	d2ee3629.2ec7ec37
+jkahv6r1	3w7e0emq:src/theory.rs	Enters::leaf	carries	worker	d2ee3629.3046f8c2
+jkahv6r1	3w7e0emq:src/theory.rs	HoldsTheory	carries	worker	d2ee3629.899d295a
+jkahv6r1	3w7e0emq:src/theory.rs	HoldsTheory::theory	carries	worker	d2ee3629.b0c160b2
+jkahv6r1	3w7e0emq:src/theory.rs	HoldsTheory::theory_mut	carries	worker	d2ee3629.be376232
+jkahv6r1	3w7e0emq:src/theory.rs	NoLeaf	carries	worker	d2ee3629.f02a1015
+jkahv6r1	3w7e0emq:src/theory.rs	NoLeaf::never	carries	worker	d2ee3629.ad9eaf83
+jkahv6r1	3w7e0emq:src/theory.rs	Theory	carries	worker	d2ee3629.dca5b85b
+jkahv6r1	3w7e0emq:src/theory.rs	Theory::TheoryLeaf	carries	worker	d2ee3629.81e84f6b
+jkahv6r1	3w7e0emq:src/theory.rs	Theory::watch	carries	worker	d2ee3629.1b8f9fe2
+jkahv6r1	3w7e0emq:src/theory.rs	TheoryLeaf	carries	worker	d2ee3629.5d420440
+jkahv6r1	3w7e0emq:src/theory.rs	TheoryLeaf::Of	carries	worker	d2ee3629.2d4cbde7
+jkahv6r1	3w7e0emq:src/theory.rs	TheorySet	carries	worker	d2ee3629.6e502126
+jkahv6r1	3w7e0emq:src/theory.rs	TheorySet::applied	carries	worker	d2ee3629.2ec7ec37
+jkahv6r1	3w7e0emq:src/theory.rs	TheorySet::leaf	carries	worker	d2ee3629.3046f8c2
+jkahv6r1	3w7e0emq:src/theory.rs	Whole	carries	worker	d2ee3629.1c1af948
+jr9w5xyn	3w7e0emq:src/engine.rs	Question::deduct_budget	carries	worker	8274bf32.9721bf9a
+k4hpjs7s	3w7e0emq:src/store/node.rs	Unfolds::generations	carries	worker	68993158.5b2883aa
+kqdwbs25	3w7e0emq:src/laws.rs	<Instances as Steps>::settle	carries	worker	54d7476b.aac042b8
+krnbnbjr	3w7e0emq:src/answer.rs	Unknown::is_search_limit	carries	worker	07c80087.38fbf9be
+kycqdyrh	3w7e0emq:src/engine.rs	Question	carries	worker	981686f3.24595467
+kzkmjp1f	3w7e0emq:src/sets.rs	MOST_MEMBERS	carries	worker	745b93a8.096e72cb
+m3neh6z0	3w7e0emq:src/search.rs	Run	carries	worker	4bf3b2dc.fc94cc0a
+mgg1c895	3w7e0emq:src/search.rs	Search	carries	worker	f0c75054.6600c977
+mw30w8q8	3w7e0emq:src/answer.rs	Unknown::was_unsettled	carries	worker	2e9d0f3e.a68265a9
+mye52xqr	3w7e0emq:src/theory.rs	<(A, B) as TheorySet>::assert	carries	worker	d2be79ca.c9e64a3f
+mye52xqr	3w7e0emq:src/theory.rs	<(A, B) as TheorySet>::explain	carries	worker	d2be79ca.e67dba3f
+mye52xqr	3w7e0emq:src/theory.rs	<(A, B) as TheorySet>::pop	carries	worker	d2be79ca.d6a0fd25
+mye52xqr	3w7e0emq:src/theory.rs	<(A, B) as TheorySet>::push	carries	worker	d2be79ca.286b077c
+mye52xqr	3w7e0emq:src/theory.rs	<(A, B) as TheorySet>::settle	carries	worker	d2be79ca.7f38b52a
+mye52xqr	3w7e0emq:src/theory.rs	<(A, B) as TheorySet>::step	carries	worker	d2be79ca.a4786ba5
+mye52xqr	3w7e0emq:src/theory.rs	<ByAtom as Default>::default	carries	worker	d2be79ca.e16dda48
+mye52xqr	3w7e0emq:src/theory.rs	<Levels as Default>::default	carries	worker	d2be79ca.b381ae78
+mye52xqr	3w7e0emq:src/theory.rs	<T as Steps>::explain	carries	worker	d2be79ca.50ce276a
+mye52xqr	3w7e0emq:src/theory.rs	<T as Steps>::settle	carries	worker	d2be79ca.e83671f0
+mye52xqr	3w7e0emq:src/theory.rs	<T as Steps>::step	carries	worker	d2be79ca.a8c9b23b
+mye52xqr	3w7e0emq:src/theory.rs	<T as TheorySet>::assert	carries	worker	d2be79ca.49db3d1b
+mye52xqr	3w7e0emq:src/theory.rs	<T as TheorySet>::explain	carries	worker	d2be79ca.cf66c360
+mye52xqr	3w7e0emq:src/theory.rs	<T as TheorySet>::pop	carries	worker	d2be79ca.f23ee2e0
+mye52xqr	3w7e0emq:src/theory.rs	<T as TheorySet>::push	carries	worker	d2be79ca.89077a54
+mye52xqr	3w7e0emq:src/theory.rs	<T as TheorySet>::settle	carries	worker	d2be79ca.4ad429e5
+mye52xqr	3w7e0emq:src/theory.rs	<T as TheorySet>::step	carries	worker	d2be79ca.0c48b279
+mye52xqr	3w7e0emq:src/theory.rs	<T as Told>::assert	carries	worker	d2be79ca.45b55e05
+mye52xqr	3w7e0emq:src/theory.rs	<T as Told>::pop	carries	worker	d2be79ca.6df2d4d9
+mye52xqr	3w7e0emq:src/theory.rs	<T as Told>::push	carries	worker	d2be79ca.3c6eff0b
+mye52xqr	3w7e0emq:src/theory.rs	ByAtom	carries	worker	d2be79ca.021297e3
+mye52xqr	3w7e0emq:src/theory.rs	ByAtom::at	carries	worker	d2be79ca.0a353d12
+mye52xqr	3w7e0emq:src/theory.rs	ByAtom::contains	carries	worker	d2be79ca.7ecc14fc
+mye52xqr	3w7e0emq:src/theory.rs	ByAtom::get	carries	worker	d2be79ca.f8a4f841
+mye52xqr	3w7e0emq:src/theory.rs	ByAtom::insert	carries	worker	d2be79ca.3833e9a9
+mye52xqr	3w7e0emq:src/theory.rs	ByAtom::remove	carries	worker	d2be79ca.00ee23c0
+mye52xqr	3w7e0emq:src/theory.rs	Consistency	carries	worker	d2be79ca.5300c14b
+mye52xqr	3w7e0emq:src/theory.rs	Consistency::then	carries	worker	d2be79ca.1ac715e6
+mye52xqr	3w7e0emq:src/theory.rs	Levels	carries	worker	d2be79ca.abc60bfb
+mye52xqr	3w7e0emq:src/theory.rs	Levels::forget	carries	worker	d2be79ca.8b244bd2
+mye52xqr	3w7e0emq:src/theory.rs	Levels::open	carries	worker	d2be79ca.3e8ea580
+mye52xqr	3w7e0emq:src/theory.rs	Levels::tell	carries	worker	d2be79ca.d097e268
+mye52xqr	3w7e0emq:src/theory.rs	Levels::told	carries	worker	d2be79ca.ad65be3a
+mye52xqr	3w7e0emq:src/theory.rs	Steps	carries	worker	d2be79ca.eac436dd
+mye52xqr	3w7e0emq:src/theory.rs	Steps::explain	carries	worker	d2be79ca.bcc6dc80
+mye52xqr	3w7e0emq:src/theory.rs	Steps::settle	carries	worker	d2be79ca.e832276e
+mye52xqr	3w7e0emq:src/theory.rs	Steps::step	carries	worker	d2be79ca.32e11bbf
+mye52xqr	3w7e0emq:src/theory.rs	TheorySet::assert	carries	worker	d2be79ca.dee2641c
+mye52xqr	3w7e0emq:src/theory.rs	TheorySet::explain	carries	worker	d2be79ca.bcc6dc80
+mye52xqr	3w7e0emq:src/theory.rs	TheorySet::pop	carries	worker	d2be79ca.16f4a311
+mye52xqr	3w7e0emq:src/theory.rs	TheorySet::push	carries	worker	d2be79ca.6e91e71b
+mye52xqr	3w7e0emq:src/theory.rs	TheorySet::settle	carries	worker	d2be79ca.e832276e
+mye52xqr	3w7e0emq:src/theory.rs	TheorySet::step	carries	worker	d2be79ca.32e11bbf
+mye52xqr	3w7e0emq:src/theory.rs	Told	carries	worker	d2be79ca.ea5169d2
+mye52xqr	3w7e0emq:src/theory.rs	Told::assert	carries	worker	d2be79ca.dee2641c
+mye52xqr	3w7e0emq:src/theory.rs	Told::pop	carries	worker	d2be79ca.16f4a311
+mye52xqr	3w7e0emq:src/theory.rs	Told::push	carries	worker	d2be79ca.6e91e71b
+n38j5753	3w7e0emq:tests/solve_invariants.rs	time_unit_and_basic_proving_and_refutation_invariants	tests	worker	5247fefa.5bd93cb5	one goal that follows and one that does not
+n3rqbb59	3w7e0emq:src/build.rs	Engine::prove_budget	carries	worker	3d125e90.4a520b94
+n3rqbb59	3w7e0emq:src/engine.rs	Engine::ask_budget	carries	worker	3d125e90.63005d6e
+n9p1zd4r	3w7e0emq:src/axiom.rs	Axiom	carries	worker	75b140d6.625828ab
+ndv0zmw9	3w7e0emq:src/decimal.rs	DigitCase	carries	worker	f25649d4.71beaf44
+ndv0zmw9	3w7e0emq:src/decimal.rs	DigitCase::of	carries	worker	f25649d4.11c3ccbc
+ndv0zmw9	3w7e0emq:src/decimal.rs	MOST_DIGITS	carries	worker	f25649d4.3e95b784
+nxekcdwy	3w7e0emq:src/engine.rs	Question::rebuild	carries	worker	934ae68e.9ec9ba93
+nxjke23y	3w7e0emq:src/model.rs	Eval	carries	worker	5b8654c9.8ee64abe
+p8gds04t	3w7e0emq:src/answer.rs	<Unanswered as From<Defect>>::from	carries	worker	6986b204.d9862dfc
+p8gds04t	3w7e0emq:src/answer.rs	<Unanswered as From<OutOfRange>>::from	carries	worker	6986b204.8c70dd1f
+p8gds04t	3w7e0emq:src/answer.rs	<Unanswered as From<Unknown>>::from	carries	worker	6986b204.0c522486
+p8gds04t	3w7e0emq:src/answer.rs	Unanswered	carries	worker	6986b204.83b88e58
+p9anf1xk	3w7e0emq:src/build.rs	Engine::same	carries	worker	c0147db5.40b3b889
+p9anf1xk	3w7e0emq:src/build.rs	Engine::same_sort	carries	worker	c0147db5.71494ff4
+p9anf1xk	3w7e0emq:src/store/term.rs	Store::iff	carries	worker	c0147db5.fd072c87
+p9anf1xk	3w7e0emq:src/store/term.rs	Store::known_same	carries	worker	c0147db5.ab396592
+p9anf1xk	3w7e0emq:src/store/term.rs	Store::same	carries	worker	c0147db5.2fda1075
+p9anf1xk	3w7e0emq:src/store/term.rs	Store::same_any	carries	worker	c0147db5.bf78dd6b
+p9anf1xk	3w7e0emq:src/store/term.rs	Store::same_leaf	carries	worker	c0147db5.d7fc5bd0
+p9anf1xk	3w7e0emq:src/store/term.rs	Store::same_listed_set_size	carries	worker	c0147db5.131d3f7e
+p9anf1xk	3w7e0emq:src/store/term.rs	Store::same_seqs	carries	worker	c0147db5.4dc0faa5
+pabzjmgr	3w7e0emq:src/questions_tests.rs	a_model_keeps_each_instance_of_a_law_whose_condition_the_goal_does_not_read	tests	worker	9e1167e8.c3c8b902	a model of a law is held only to the instances met
+pfbc0y98	3w7e0emq:src/search.rs	Search::act	carries	worker	75c69e61.aec5dc83
+pmhgwdzf	3w7e0emq:src/engine.rs	Question::is_poisoned	carries	worker	080eb194.5ea83bff
+pwjy6y8e	3w7e0emq:src/answer.rs	Flaw	carries	worker	54bd7ab4.9b534c1a
+q1eyn3jf	3w7e0emq:src/build.rs	Engine::law	carries	worker	1f69a3ab.f83619e8
+q1eyn3jf	3w7e0emq:src/build.rs	Stated	carries	worker	1f69a3ab.0546bb18
+q1eyn3jf	3w7e0emq:src/laws.rs	<Quantified as TheoryLeaf>::Of	carries	worker	1f69a3ab.2dde456b
+q1eyn3jf	3w7e0emq:src/laws.rs	Quantified	carries	worker	1f69a3ab.c95f29c8
+q1eyn3jf	3w7e0emq:src/store/node.rs	forms::Forall	carries	worker	1f69a3ab.b1d66a02
+q1eyn3jf	3w7e0emq:src/store/node.rs	forms::Forall::params	carries	worker	1f69a3ab.bf34fc7e
+q1eyn3jf	3w7e0emq:src/store/node.rs	forms::Forall::triggers	carries	worker	1f69a3ab.4a50c119
+q1eyn3jf	3w7e0emq:src/store/node.rs	forms::Forall::unfolds	carries	worker	1f69a3ab.d3c7771c
+q1eyn3jf	3w7e0emq:src/store/node.rs	forms::Forall::vars	carries	worker	1f69a3ab.50aa5976
+q1eyn3jf	3w7e0emq:src/store/term.rs	Resort	carries	worker	1f69a3ab.06ba0763
+q1eyn3jf	3w7e0emq:src/store/term.rs	Store::forall	carries	worker	1f69a3ab.0bb02921
+q1eyn3jf	3w7e0emq:src/store/term.rs	Store::instance	carries	worker	1f69a3ab.66f63e14
+q1eyn3jf	3w7e0emq:src/store/term.rs	Store::resorted	carries	worker	1f69a3ab.ef0f7d75
+q1eyn3jf	3w7e0emq:src/store/term.rs	Store::resorted_data	carries	worker	1f69a3ab.62076566
+q1eyn3jf	3w7e0emq:src/store/term.rs	Store::resorted_fn	carries	worker	1f69a3ab.9f0ea505
+q1eyn3jf	3w7e0emq:src/store/term.rs	Store::resorted_head	carries	worker	1f69a3ab.d1832808
+q1eyn3jf	3w7e0emq:src/store/term.rs	Subst	carries	worker	1f69a3ab.3901a3de
+qh8qe3f9	3w7e0emq:src/search.rs	Search	carries	worker	7b67e625.6600c977
+qh8qe3f9	3w7e0emq:src/search.rs	Search::new	carries	worker	7b67e625.729248ac
+qh8qe3f9	3w7e0emq:src/search.rs	SearchState	carries	worker	7b67e625.e089c2f0
+qm47z9q4	3w7e0emq:src/answer.rs	MOST_COMPUTED	carries	worker	785dd88b.a21c2d21
+qx6yxcze	3w7e0emq:src/laws.rs	<Instances as Steps>::settle	carries	worker	df91ebf4.aac042b8
+qx6yxcze	3w7e0emq:src/laws.rs	Instances::withhold	carries	worker	df91ebf4.2a620971
+r1a7s491	3w7e0emq:src/build.rs	Question::check	carries	worker	4451f1e9.976f0bb5
+r1a7s491	3w7e0emq:src/engine.rs	Question::check_budgeted	carries	worker	4451f1e9.db204623
+r1a7s491	3w7e0emq:src/engine.rs	Question::run_phase	carries	worker	4451f1e9.2b215635
+r1a7s491	3w7e0emq:src/engine.rs	READ_PART	carries	worker	4451f1e9.d1b63676
+r25dkrd7	3w7e0emq:src/questions_tests.rs	a_model_keeps_each_instance_of_a_law_whose_condition_the_goal_does_not_read	tests	worker	ec4418fb.c3c8b902	only the stated instances of a law hold a model to it
+r2acm8fr	3w7e0emq:src/theory.rs	Budget::spend	carries	worker	a476a793.8c088adf
+r3vztwhb	3w7e0emq:src/theory.rs	Budget	carries	worker	7a7898ee.1d7d6b8a
+rcbx72zh	3w7e0emq:src/answer.rs	Unsettled	carries	worker	d2d86f44.460fb80c
+rcbx72zh	3w7e0emq:src/answer.rs	Withheld	carries	worker	d2d86f44.21ab7cb3
+rcbx72zh	3w7e0emq:src/questions_tests.rs	a_question_no_theory_decides_is_unknown_and_stays_alone	tests	worker	d2d86f44.48c3495a	an undecided product is named and leaves the next question alone
+re44qmps	3w7e0emq:src/model.rs	Model	carries	worker	1c82d5e1.6ebb6b4d
+rj2eshtr	3w7e0emq:src/profile.rs	SearchTrace	carries	worker	6df9445b.6c44106a
+rmwt19q2	3w7e0emq:src/build.rs	<() as Computes<'_>>::compute	carries	worker	e60307b8.a7bdc0f4
+rmwt19q2	3w7e0emq:src/build.rs	<Caller as Computing>::again	carries	worker	e60307b8.628f6331
+rmwt19q2	3w7e0emq:src/build.rs	<Caller as Computing>::compute	carries	worker	e60307b8.8773d316
+rmwt19q2	3w7e0emq:src/build.rs	Caller	carries	worker	e60307b8.4f177a69
+rmwt19q2	3w7e0emq:src/build.rs	Computes	carries	worker	e60307b8.e88bd2a7
+rmwt19q2	3w7e0emq:src/build.rs	Computes::again	carries	worker	e60307b8.50df19c6
+rmwt19q2	3w7e0emq:src/build.rs	Computes::compute	carries	worker	e60307b8.3a664ee7
+rmwt19q2	3w7e0emq:src/build.rs	Engine::computed	carries	worker	e60307b8.f681f1cb
+rmwt19q2	3w7e0emq:src/build.rs	Engine::held	carries	worker	e60307b8.9e05a656
+rmwt19q2	3w7e0emq:src/computed.rs	Computed::checks	carries	worker	e60307b8.dc95e5c1
+rmwt19q2	3w7e0emq:src/computed.rs	Computed::value	carries	worker	e60307b8.be44fc26
+rmwt19q2	3w7e0emq:src/computed.rs	Computing	carries	worker	e60307b8.89fcf86e
+rmwt19q2	3w7e0emq:src/computed.rs	Computing::again	carries	worker	e60307b8.2b0973ad
+rmwt19q2	3w7e0emq:src/computed.rs	Computing::compute	carries	worker	e60307b8.5613d64e
+rmwt19q2	3w7e0emq:src/store/term.rs	Store::compute	carries	worker	e60307b8.d308ebf1
+rmwt19q2	3w7e0emq:src/store/term.rs	Store::computes	carries	worker	e60307b8.f8a5633c
+rmwt19q2	3w7e0emq:src/store/term.rs	Store::held	carries	worker	e60307b8.5129d4de
+rmwt19q2	3w7e0emq:src/store/term.rs	Store::held_count	carries	worker	e60307b8.d610630e
+rmwt19q2	3w7e0emq:src/store/term.rs	Store::hold_back	carries	worker	e60307b8.9d8f2eec
+rv421ne3	3w7e0emq:src/computed.rs	Computed::most	carries	worker	f4ba8f23.3f6cab05
+s2k586bf	3w7e0emq:src/search.rs	Search::state	carries	worker	f0050121.43da1c82
+sarsr6vg	3w7e0emq:src/answer.rs	Answer	carries	worker	d72b6d6c.5f1e32a7
+sg5esdx2	3w7e0emq:src/answer.rs	Answer	carries	worker	bd243eb8.5f1e32a7
+sg7d3ss3	3w7e0emq:src/engine.rs	Question::record_lowering_failure	carries	worker	a991d888.ccc23c6b
+sg7d3ss3	3w7e0emq:src/engine.rs	TraceDelta	carries	worker	a991d888.a8c10b54
+sg7d3ss3	3w7e0emq:src/engine.rs	TraceDelta::from_state	carries	worker	a991d888.08085934
+sg7d3ss3	3w7e0emq:src/engine.rs	build_trace	carries	worker	a991d888.27f5bb97
+sg7d3ss3	3w7e0emq:src/profile.rs	SearchTrace	carries	worker	a991d888.6c44106a
+ssy0vj6h	3w7e0emq:src/engine.rs	Question::asked	carries	worker	4a3396a9.9f794b23
+ssy0vj6h	3w7e0emq:src/engine.rs	Question::remaining_budget	carries	worker	4a3396a9.41b8bd4f
+ssy0vj6h	3w7e0emq:src/theory.rs	Budget::remaining	carries	worker	4a3396a9.93d6fd0f
+t47hhw72	3w7e0emq:tests/solve_invariants.rs	mid_lowering_step_cap_abort_rebuilds_cleanly_without_unsound_refutation	tests	worker	c8f8c742.8ec7315a	an aborted lowering never refutes
+t5gkb4ve	3w7e0emq:src/answer.rs	Answer	carries	worker	87d38b52.5f1e32a7
+t8qhecrt	3w7e0emq:src/arith.rs	MOST_BRANCHES	carries	worker	a32d757b.2fe90224
+td4c0cqz	3w7e0emq:src/answer.rs	Refusal	carries	worker	7aaa2865.3bf67e5d
+te1f8hxj	3w7e0emq:src/computed.rs	Computed::differs	carries	worker	2fd1b7e0.3df46f6e
+tet33ky3	3w7e0emq:src/theory.rs	Consistency	carries	worker	fe20900c.5300c14b
+tfbrwtw3	3w7e0emq:src/engine.rs	Lower::lower_assumed	carries	worker	fd285685.4a1dd806
+v24e3cnj	3w7e0emq:src/narrow.rs	Question::asked_of_few	carries	worker	5a2ecb9a.9453c036
+v3kcq76h	3w7e0emq:src/search.rs	Search::run	carries	worker	2695870c.ba2353bc
+v3kcq76h	3w7e0emq:src/search.rs	fails	carries	worker	2695870c.62525d83
+v9hvzz85	3w7e0emq:src/theory.rs	Budget::goal_spent	carries	worker	2c2517cb.5aaed97a
+vns2ytdd	3w7e0emq:src/build.rs	Question::add_givens	carries	worker	f18a9fe4.3f0c18b1
+vqheea1z	3w7e0emq:src/build.rs	Engine::within	carries	worker	1211ea57.e96d4fa5
+vqheea1z	3w7e0emq:src/build.rs	Engine::within_in	carries	worker	1211ea57.23c65cdb
+vqheea1z	3w7e0emq:src/difference.rs	Gap	carries	worker	1211ea57.906ed34e
+vqheea1z	3w7e0emq:src/difference.rs	Gap::bound	carries	worker	1211ea57.d959972b
+vqheea1z	3w7e0emq:src/difference.rs	Gap::over	carries	worker	1211ea57.8327754f
+vqheea1z	3w7e0emq:src/difference.rs	Gap::points	carries	worker	1211ea57.59e275d7
+vqheea1z	3w7e0emq:src/difference.rs	Gaps	carries	worker	1211ea57.d097ea49
+vqheea1z	3w7e0emq:src/difference.rs	Gaps::of	carries	worker	1211ea57.5554cc76
+vqheea1z	3w7e0emq:src/difference.rs	Gaps::said	carries	worker	1211ea57.efbb8876
+vqheea1z	3w7e0emq:src/store/term.rs	Store::gaps_leaf	carries	worker	1211ea57.d96e2e50
+vqheea1z	3w7e0emq:src/store/term.rs	Store::within	carries	worker	1211ea57.478dc2f7
+vxjksdz7	3w7e0emq:src/answer.rs	Unanswered::promotes_from_read	carries	worker	70e8973c.13ff69ba
+w1anx7zh	3w7e0emq:src/answer.rs	Limit	carries	worker	ac09b073.e6b3bc36
+w28c1rnn	3w7e0emq:src/build.rs	Engine::apply	carries	worker	9426dbb9.466df970
+w28c1rnn	3w7e0emq:src/store/term.rs	Store::applied_sort	carries	worker	9426dbb9.8d169d38
+w28c1rnn	3w7e0emq:src/store/term.rs	Store::apply	carries	worker	9426dbb9.98a49690
+w28c1rnn	3w7e0emq:src/store/term.rs	Store::fits	carries	worker	9426dbb9.934e294f
+w8f4rxqw	3w7e0emq:src/engine.rs	Question::last_read	carries	worker	96e2625f.7162aef9
+w8f4rxqw	3w7e0emq:src/engine.rs	Question::over	carries	worker	96e2625f.c7e1c86e
+w8f4rxqw	3w7e0emq:src/narrow.rs	Untold	carries	worker	96e2625f.579e3c10
+w8f4rxqw	3w7e0emq:src/narrow.rs	untold	carries	worker	96e2625f.aeac387f
+w96knvck	3w7e0emq:src/answer.rs	Unanswered::withheld_by_laws	carries	worker	e239a644.46ece6db
+wcq4j62h	3w7e0emq:src/engine.rs	Lower::axioms	carries	worker	8e81d252.16b76446
+wcq4j62h	3w7e0emq:src/engine.rs	Lower::hold	carries	worker	8e81d252.56ccf37d
+wcq4j62h	3w7e0emq:src/engine.rs	Lower::state	carries	worker	8e81d252.2688ad51
+wcq4j62h	3w7e0emq:src/engine.rs	Lower::state_clause	carries	worker	8e81d252.dd40e77a
+wcq4j62h	3w7e0emq:src/search.rs	Facts	carries	worker	8e81d252.b6c88bb2
+wcq4j62h	3w7e0emq:src/search.rs	Search::state	carries	worker	8e81d252.43da1c82
+wv4dbyd5	3w7e0emq:src/proof.rs	check	carries	worker	542c9032.2ad60f2c
+wxqxffbf	3w7e0emq:src/engine.rs	Question::rebuild	carries	worker	c4291b5c.9ec9ba93
+x6zkx9gn	3w7e0emq:src/search.rs	<Search as batsat::Theory>::final_check	carries	worker	7a37d91a.b62de14c
+xejc9cec	3w7e0emq:src/search.rs	Search::run	carries	worker	01537ec8.ba2353bc
+xr86ym44	3w7e0emq:src/build.rs	Engine::fit	carries	worker	442ccbcb.cd6bba08
+xr86ym44	3w7e0emq:src/build.rs	Engine::ite	carries	worker	442ccbcb.95e6d6c2
+xr86ym44	3w7e0emq:src/store/sort.rs	Sort::meet	carries	worker	442ccbcb.4ed29edc
+xr86ym44	3w7e0emq:src/store/sort.rs	Sort::meets	carries	worker	442ccbcb.bf90e27d
+xvf3yzjb	3w7e0emq:src/narrow.rs	failing	carries	worker	53fadd0c.09514324
+xx7rvryv	3w7e0emq:src/engine.rs	StatsSummary	carries	worker	52d13c3a.8a104ef5
+xx7rvryv	3w7e0emq:src/engine.rs	finish_stats	carries	worker	52d13c3a.a8829f0e
+xx7rvryv	3w7e0emq:src/profile.rs	SearchStats	carries	worker	52d13c3a.20c30f05
+y70fkrpg	3w7e0emq:src/build.rs	Question::check	carries	worker	35da515b.976f0bb5
+y7h8h645	3w7e0emq:src/build.rs	TimeUnit::fitting	carries	worker	4a8345e2.29cbd569
+y9d2z9tz	3w7e0emq:src/model.rs	Eval::value	carries	worker	a8d1cac5.f6fe013f
+yez8q355	3w7e0emq:src/build.rs	Question::add_givens	carries	worker	73055ac2.3f0c18b1
+yez8q355	3w7e0emq:src/engine.rs	Question::push_givens	carries	worker	73055ac2.194ca539
+ymnt08vh	3w7e0emq:src/computed.rs	Computed::differs	carries	worker	ffd0802c.3df46f6e
+z6kw4knk	3w7e0emq:src/engine.rs	Lower::hold	carries	worker	f8b14fc1.56ccf37d
+z7r48k3s	3w7e0emq:tests/solve_invariants.rs	incremental_question_preserves_unsat_core_and_shared_budget	tests	worker	709e29ce.8caecdea	work comes off the one budget the session shares
+zc5dgbrx	3w7e0emq:src/profile.rs	SearchTrace::dominant_theory	carries	worker	77332879.ec555f28
+zcsv37we	3w7e0emq:src/build.rs	Engine::data	carries	worker	8ba3cfc1.43384989
+zcsv37we	3w7e0emq:src/build.rs	Engine::data_at	carries	worker	8ba3cfc1.85403119
+zcsv37we	3w7e0emq:src/build.rs	Engine::data_family	carries	worker	8ba3cfc1.a44c6a74
+zcsv37we	3w7e0emq:src/build.rs	Engine::finite_sort	carries	worker	8ba3cfc1.bb23badb
+zcsv37we	3w7e0emq:src/build.rs	Engine::map_sort	carries	worker	8ba3cfc1.98847671
+zcsv37we	3w7e0emq:src/build.rs	Engine::of_sort	carries	worker	8ba3cfc1.9de749e5
+zcsv37we	3w7e0emq:src/build.rs	Engine::opaque_sort	carries	worker	8ba3cfc1.2c87e263
+zcsv37we	3w7e0emq:src/build.rs	Engine::seq_sort	carries	worker	8ba3cfc1.5c396e72
+zcsv37we	3w7e0emq:src/build.rs	Engine::set_sort	carries	worker	8ba3cfc1.e7d267ba
+zcsv37we	3w7e0emq:src/build.rs	Engine::sort_universe	carries	worker	8ba3cfc1.5766422c
+zcsv37we	3w7e0emq:src/build.rs	Engine::text_sort	carries	worker	8ba3cfc1.f27b8fbe
+zcsv37we	3w7e0emq:src/store/data.rs	Data	carries	worker	8ba3cfc1.93a9bba9
+zcsv37we	3w7e0emq:src/store/data.rs	Data::fields_of	carries	worker	8ba3cfc1.22e4b372
+zcsv37we	3w7e0emq:src/store/data.rs	Data::held	carries	worker	8ba3cfc1.309bac57
+zcsv37we	3w7e0emq:src/store/data.rs	Data::map	carries	worker	8ba3cfc1.d6697044
+zcsv37we	3w7e0emq:src/store/data.rs	Data::place	carries	worker	8ba3cfc1.1d2006e0
+zcsv37we	3w7e0emq:src/store/data.rs	Data::tag	carries	worker	8ba3cfc1.39a081ef
+zcsv37we	3w7e0emq:src/store/data.rs	Data::tagged	carries	worker	8ba3cfc1.817e3637
+zcsv37we	3w7e0emq:src/store/data.rs	Data::variants	carries	worker	8ba3cfc1.9345358c
+zcsv37we	3w7e0emq:src/store/num.rs	NumSort	carries	worker	8ba3cfc1.2ab0bdb7
+zcsv37we	3w7e0emq:src/store/num.rs	NumSort::meet	carries	worker	8ba3cfc1.ccbe337b
+zcsv37we	3w7e0emq:src/store/num.rs	NumSort::number	carries	worker	8ba3cfc1.fd6e00e3
+zcsv37we	3w7e0emq:src/store/sort.rs	<Sort as From<AnySort<'s>>>::from	carries	worker	8ba3cfc1.0367a669
+zcsv37we	3w7e0emq:src/store/sort.rs	<Sort as From<FinSort<'s>>>::from	carries	worker	8ba3cfc1.fbb9b567
+zcsv37we	3w7e0emq:src/store/sort.rs	<Sort as Sorted<'s>>::Term	carries	worker	8ba3cfc1.99cb9272
+zcsv37we	3w7e0emq:src/store/sort.rs	<Sort as Sorted<'s>>::sort	carries	worker	8ba3cfc1.4d0a4918
+zcsv37we	3w7e0emq:src/store/sort.rs	FinSort	carries	worker	8ba3cfc1.2607c1d4
+zcsv37we	3w7e0emq:src/store/sort.rs	FinSort::held	carries	worker	8ba3cfc1.f803a008
+zcsv37we	3w7e0emq:src/store/sort.rs	FinSort::new	carries	worker	8ba3cfc1.57db3a73
+zcsv37we	3w7e0emq:src/store/sort.rs	FinSort::value	carries	worker	8ba3cfc1.2a7909bb
+zcsv37we	3w7e0emq:src/store/sort.rs	FinSort::values	carries	worker	8ba3cfc1.dc7a351e
+zcsv37we	3w7e0emq:src/store/sort.rs	FinValue	carries	worker	8ba3cfc1.a21e30f3
+zcsv37we	3w7e0emq:src/store/sort.rs	FinValue::held	carries	worker	8ba3cfc1.cf81445f
+zcsv37we	3w7e0emq:src/store/sort.rs	Of	carries	worker	8ba3cfc1.08afba51
+zcsv37we	3w7e0emq:src/store/sort.rs	Sort	carries	worker	8ba3cfc1.4549fcbd
+zcsv37we	3w7e0emq:src/store/sort.rs	Sort::INT	carries	worker	8ba3cfc1.f00cb044
+zcsv37we	3w7e0emq:src/store/sort.rs	Sort::RAT	carries	worker	8ba3cfc1.3f714df6
+zcsv37we	3w7e0emq:src/store/sort.rs	Sort::alone	carries	worker	8ba3cfc1.11d29220
+zcsv37we	3w7e0emq:src/store/sort.rs	Sort::held	carries	worker	8ba3cfc1.4b623091
+zcsv37we	3w7e0emq:src/store/sort.rs	Sort::is_num	carries	worker	8ba3cfc1.1dc0487a
+zcsv37we	3w7e0emq:src/store/sort.rs	Sort::of_values	carries	worker	8ba3cfc1.48f574d7
+zcsv37we	3w7e0emq:src/store/sort.rs	Sort::param_in	carries	worker	8ba3cfc1.12369163
+zcsv37we	3w7e0emq:src/store/sort.rs	SortForm	carries	worker	8ba3cfc1.ad244446
+zcsv37we	3w7e0emq:src/store/sort.rs	SortTag	carries	worker	8ba3cfc1.0f393fd7
+zcsv37we	3w7e0emq:src/store/sort.rs	SortTag::Sorted	carries	worker	8ba3cfc1.7470d81f
+zcsv37we	3w7e0emq:src/store/sort.rs	SortTag::Value	carries	worker	8ba3cfc1.18a5e1a7
+zcsv37we	3w7e0emq:src/store/sort.rs	Sorted	carries	worker	8ba3cfc1.8dc8484d
+zcsv37we	3w7e0emq:src/store/sort.rs	Sorted::Term	carries	worker	8ba3cfc1.9217e85b
+zcsv37we	3w7e0emq:src/store/sort.rs	Sorted::sort	carries	worker	8ba3cfc1.24bedb8b
+zcsv37we	3w7e0emq:src/store/sort.rs	held::AnySort	carries	worker	8ba3cfc1.ce1b2444
+zcsv37we	3w7e0emq:src/store/sort.rs	held::Data	carries	worker	8ba3cfc1.e10906e5
+zcsv37we	3w7e0emq:src/store/sort.rs	held::Family	carries	worker	8ba3cfc1.4f0ebfb8
+zcsv37we	3w7e0emq:src/store/sort.rs	held::FinSort	carries	worker	8ba3cfc1.382249fc
+zcsv37we	3w7e0emq:src/store/sort.rs	held::FinValue	carries	worker	8ba3cfc1.693b119b
+zcsv37we	3w7e0emq:src/store/sort.rs	held::MapSort	carries	worker	8ba3cfc1.878ae9d4
+zcsv37we	3w7e0emq:src/store/sort.rs	held::SeqSort	carries	worker	8ba3cfc1.62de3771
+zcsv37we	3w7e0emq:src/store/sort.rs	held::SetSort	carries	worker	8ba3cfc1.9f4239ae
+zcsv37we	3w7e0emq:src/store/sort.rs	held::Sort	carries	worker	8ba3cfc1.39b8348f
+zcsv37we	3w7e0emq:src/store/sort.rs	numbered::held	carries	worker	8ba3cfc1.e4556169
+zcsv37we	3w7e0emq:src/store/sort.rs	numbered::new	carries	worker	8ba3cfc1.c077c75c
+zcsv37we	3w7e0emq:src/store/sort.rs	sealed::FromTerm	carries	worker	8ba3cfc1.f6cfbd97
+zcsv37we	3w7e0emq:src/store/sort.rs	sealed::FromTerm::from_term	carries	worker	8ba3cfc1.d0cfc1de
+zcsv37we	3w7e0emq:src/store/sort.rs	sealed::Sealed	carries	worker	8ba3cfc1.3ccc9910
+zcsv37we	3w7e0emq:src/store/sort.rs	sealed::SortKind	carries	worker	8ba3cfc1.a284599f
+zcsv37we	3w7e0emq:src/store/sort.rs	sealed::SortKind::Of	carries	worker	8ba3cfc1.8d9de91c
+zcsv37we	3w7e0emq:src/store/sort.rs	sealed::SortKind::TagSorted	carries	worker	8ba3cfc1.83f8a90c
+zcsv37we	3w7e0emq:src/store/sort.rs	sealed::SortKind::TagValue	carries	worker	8ba3cfc1.976fcb18
+zcsv37we	3w7e0emq:src/store/sort.rs	sealed::SortKind::sorted	carries	worker	8ba3cfc1.b0963a13
+zcsv37we	3w7e0emq:src/store/sort.rs	sealed::SortKind::term	carries	worker	8ba3cfc1.de18c98f
+zcsv37we	3w7e0emq:src/store/sort.rs	sealed::SortKind::value	carries	worker	8ba3cfc1.578c5cd7
+zcsv37we	3w7e0emq:src/store/sort.rs	sort_narrowed::try_from	carries	worker	8ba3cfc1.e6c93b87
+zcsv37we	3w7e0emq:src/store/sort.rs	sorted_handles::handle	carries	worker	8ba3cfc1.e69aa6e3
+zcsv37we	3w7e0emq:src/store/sort.rs	sorted_handles::sort	carries	worker	8ba3cfc1.558bf779
+zcsv37we	3w7e0emq:src/store/sort.rs	sorted_tags::handle	carries	worker	8ba3cfc1.9a4dfc09
+zcsv37we	3w7e0emq:src/store/sort.rs	sorted_tags::sort	carries	worker	8ba3cfc1.60ae93f8
+zcsv37we	3w7e0emq:src/store/sort.rs	tags::sorted	carries	worker	8ba3cfc1.07f12e31
+zcsv37we	3w7e0emq:src/store/sort.rs	tags::term	carries	worker	8ba3cfc1.cf76e3db
+zcsv37we	3w7e0emq:src/store/sort.rs	tags::value	carries	worker	8ba3cfc1.da95269f
+zcsv37we	3w7e0emq:src/store/term.rs	Store::data	carries	worker	8ba3cfc1.2af1bab9
+zcsv37we	3w7e0emq:src/store/term.rs	Store::data_at	carries	worker	8ba3cfc1.810d3080
+zcsv37we	3w7e0emq:src/store/term.rs	Store::data_family	carries	worker	8ba3cfc1.103e47c9
+zcsv37we	3w7e0emq:src/store/term.rs	Store::data_form	carries	worker	8ba3cfc1.355ac4bf
+zcsv37we	3w7e0emq:src/store/term.rs	Store::declare	carries	worker	8ba3cfc1.755e5427
+zcsv37we	3w7e0emq:src/store/term.rs	Store::declare_instance	carries	worker	8ba3cfc1.58f13134
+zcsv37we	3w7e0emq:src/store/term.rs	Store::declared	carries	worker	8ba3cfc1.afa05f83
+zcsv37we	3w7e0emq:src/store/term.rs	Store::element_sort	carries	worker	8ba3cfc1.f6a1c279
+zcsv37we	3w7e0emq:src/store/term.rs	Store::entry_sorts	carries	worker	8ba3cfc1.4d5477db
+zcsv37we	3w7e0emq:src/store/term.rs	Store::family	carries	worker	8ba3cfc1.55366638
+zcsv37we	3w7e0emq:src/store/term.rs	Store::family_at	carries	worker	8ba3cfc1.63b1f370
+zcsv37we	3w7e0emq:src/store/term.rs	Store::fresh_sort	carries	worker	8ba3cfc1.b290de66
+zcsv37we	3w7e0emq:src/store/term.rs	Store::map_sort	carries	worker	8ba3cfc1.65f6fccf
+zcsv37we	3w7e0emq:src/store/term.rs	Store::member_sort	carries	worker	8ba3cfc1.b4ea5546
+zcsv37we	3w7e0emq:src/store/term.rs	Store::register_universe	carries	worker	8ba3cfc1.e339013a
+zcsv37we	3w7e0emq:src/store/term.rs	Store::seq_sort	carries	worker	8ba3cfc1.df175128
+zcsv37we	3w7e0emq:src/store/term.rs	Store::set_sort	carries	worker	8ba3cfc1.884bad57
+zcsv37we	3w7e0emq:src/store/term.rs	Store::set_sorts	carries	worker	8ba3cfc1.0757450e
+zcsv37we	3w7e0emq:src/store/term.rs	Store::sort	carries	worker	8ba3cfc1.bdc8d285
+zcsv37we	3w7e0emq:src/store/term.rs	Store::sort_named	carries	worker	8ba3cfc1.e8a27b9e
+zcsv37we	3w7e0emq:src/store/term.rs	Store::sort_of	carries	worker	8ba3cfc1.f641709e
+zcsv37we	3w7e0emq:src/store/term.rs	Store::sort_parts	carries	worker	8ba3cfc1.a0701b44
+zcsv37we	3w7e0emq:src/store/term.rs	Store::unify	carries	worker	8ba3cfc1.ba3b5aad
+zcsv37we	3w7e0emq:src/store/term.rs	Store::universe_of	carries	worker	8ba3cfc1.4adac705
+zdnwr52d	3w7e0emq:src/search.rs	MOST_GIVE_UPS	carries	worker	e8563a16.8771b099
+ztshjb6b	3w7e0emq:src/narrow.rs	Question::asked_of_few	carries	worker	8c614419.9453c036
+ztshjb6b	3w7e0emq:src/questions_tests.rs	a_goal_is_proved_from_the_few_givens_it_rests_on	tests	worker	8c614419.f214b536	a proof from few givens names them by their places among all
+zvc7cya1	3w7e0emq:src/engine.rs	Engine::search	carries	worker	fd3cb192.42874bca
+zvkyb3b2	3w7e0emq:src/model.rs	Row	carries	worker	fd7961dc.20eaa99c
+zwfwa3pd	3w7e0emq:src/theory.rs	Budget::spent	carries	worker	c0a2a89f.14086e97	one call answers for the goal and the step
+zwsx0vf2	3w7e0emq:src/proof.rs	Clause::said	carries	worker	d748aad6.d39ef0fb

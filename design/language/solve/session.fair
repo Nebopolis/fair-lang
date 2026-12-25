@@ -1,0 +1,139 @@
+# fair
+use std.observed { observed }
+use std.sets
+
+section solve_session
+
+pub opaque record Question {
+  at: SessionAt,
+  givens: list[Closed],
+  told: list[Closed],
+  goal: Closed,
+  budget: Budget
+}
+  pub op is_poisoned(self) → bool = self.at = SessionAt.poisoned
+  pub op remaining_budget(self) → Work = self.budget.goal
+  pub op deduct_budget(self, work: Work) writes self.budget
+    rule the_work_is_taken must then self.budget'.goal = less(self.budget.goal, work)
+  pub op add_givens(self, extra: list[Closed]) → Unanswered? writes self.givens
+    rule givens_are_added_or_the_caller_is_told_why must then (
+      match result | none → self.givens' = self.givens ++ extra | _ → self.givens' = self.givens
+    )
+  op own_share(self, most: Work) → Work ∈ Work where self ≤ most ∧ most ≤ 4 × self
+  pub op check(self, c: Computes, step_cap: Work) → Answer writes self.budget
+    rule the_answer_is_of_every_given must then fits(c, self.givens, self.goal, result)
+    rule a_check_keeps_within_its_step must then (
+      self.budget'.goal ≤ self.budget.goal
+      ∧ (
+        less(self.budget.goal, step_cap) ≤ self.budget'.goal
+        ∨ result is Answer.unanswered { why = faulted }
+      )
+    )
+pub fn question(givens: list[Closed], goal: Closed, budget: Work) → Question = Question {
+  at = SessionAt.sound,
+  givens,
+  told = givens,
+  goal,
+  budget = Budget.with_limit(budget)
+}
+enum SessionAt = sound | poisoned
+enum SessionEvent =
+  | givens_lowered { extra: list[Closed] } via observed
+  | givens_not_lowered { any_work_was_left: bool } via observed
+  | phase_ended { lowering_broke: bool, a_theory_gave_up: bool } via observed
+  | rebuilt via observed
+  | not_rebuilt via observed
+
+effect tell(extra: list[Closed]) writes givens, told
+  rule each_given_is_told must then givens' = givens ++ extra ∧ told' = told ++ extra
+effect tell_all_again writes told
+  rule every_given_is_told_again must then told' = givens
+effect lose_what_was_told writes told
+
+machine question_session over Question.at on SessionEvent initial sound otherwise stay
+  sound on givens_lowered { @extra } → sound do tell(extra)
+  sound on givens_not_lowered { @any_work_was_left }
+    | any_work_was_left → poisoned do lose_what_was_told
+    | else → stay
+  sound on phase_ended { @lowering_broke, @a_theory_gave_up }
+    | lowering_broke ∨ a_theory_gave_up → poisoned do lose_what_was_told
+    | else → sound
+  poisoned on rebuilt → sound do tell_all_again
+  rule a_sound_session_was_told_every_given must when at = sound then told = givens
+  rule a_failed_addition_adds_no_given must when givens_not_lowered then givens' = givens
+
+section solve_few_givens
+
+const most_told: int = 4
+const round_work: int = 1_000_000
+
+pub fn check_in_turn(
+  c: Computes,
+  givens: list[Closed],
+  goal: Closed,
+  owing_what_is_read: Answer,
+  owing_every_term: Answer,
+  from_few: Answer?
+) → Answer = (
+  match (
+    match owing_what_is_read
+    | Answer.unanswered { @why } when why.owing_more_may_answer() → owing_every_term
+    | _ → owing_what_is_read
+  )
+  | Answer.unanswered { @why } → (
+    match from_few | none → Answer.unanswered { why } | @answer → answer
+  )
+  | @own → own
+)
+  rule no_try_that_answered_is_lost must then (
+    result is Answer.unanswered
+    ⇒ owing_what_is_read is Answer.unanswered ∧ (from_few = none ∨ from_few = result)
+  )
+  rule each_try_keeps_the_answer_true must then (
+    fits(c, givens, goal, owing_what_is_read)
+    ∧ fits(c, givens, goal, owing_every_term)
+    ∧ (match from_few | none → true | @few → fits(c, givens, goal, few))
+    ⇒ fits(c, givens, goal, result)
+  )
+
+record Round { told: list[int], untold: set[Closed] }
+  op work(self, left: Work) → Work = (
+    match self.untold = {} | true → left | false → least(left, round_work)
+  )
+  op told_next(self, unmet: list[int]) → list[int] ∈ list[int] where (
+    (length(self) ≤ most_told ∨ self = unmet) ∧ sets.set_of(self) ⊆ sets.set_of(unmet)
+  )
+  op answer(self, found: Answer) → Answer?
+    | _, Answer.proved { @used } → Answer.proved {
+      used = each at ∈ sets.set_of(self.told) where index(self.told, at) ∈ used · at
+    }
+    | _, Answer.refuted { @model } when (
+      ∀ g ∈ self.untold · ¬ g.term.states_a_law ∧ model.evaluates(g)
+    ) → Answer.refuted { model }
+    | _, _ → none
+fn left_untold(told: list[int], givens: list[Closed]) → set[Closed] ∈ set[Closed] where (
+  ∀ g ∈ givens · g ∈ self ∨ index(givens, g) ∈ told
+)
+fn fits_told(c: Computes, givens: list[Closed], told: list[int], goal: Closed, a: Answer) → bool
+  | _, _, _, _, Answer.proved { @used } → follows(
+    c,
+    givens,
+    each at ∈ sets.set_of(told) where index(told, at) ∈ used · at,
+    goal
+  )
+  | _, _, _, _, Answer.refuted { @model } → (
+    (∀ g ∈ givens · index(givens, g) ∈ told ⇒ model.evaluates(g))
+    ∧ ¬ model.evaluates(goal)
+    ∧ model.keeps_what_is_computed(c)
+  )
+  | _, _, _, _, _ → true
+pub fn few_givens_answer(
+  c: Computes,
+  givens: list[Closed],
+  told: list[int],
+  goal: Closed,
+  found: Answer
+) → Answer? = Round { told, untold = left_untold(told, givens) }.answer(found)
+  rule an_answer_from_few_givens_is_one_from_all must then (
+    fits_told(c, givens, told, goal, found) ∧ result ≠ none ⇒ fits(c, givens, goal, result)
+  )
