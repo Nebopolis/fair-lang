@@ -164,6 +164,11 @@ impl Place {
         }
     }
 
+    /// Any one member of those `machine` runs an instance for.
+    pub(crate) fn any_member(machine: MachineId) -> Place {
+        Place::at(Root::instance(Whose::AnyMember(machine)), &[])
+    }
+
     /// The instance `machine`, whose line is `line`, runs over.
     pub(crate) fn over(machine: MachineId, line: &MachineLine) -> Place {
         match line.runs_over() {
@@ -486,6 +491,12 @@ impl Root {
         }
     }
 
+    /// Whether it is any one member of those a machine runs an instance for.
+    #[must_use]
+    pub const fn is_any_member(self) -> bool {
+        matches!(self.0, RootOf::Instance(Whose::AnyMember(_)))
+    }
+
     /// Whether it is the doer's instance, which a call puts its caller's
     /// instance in place of.
     pub(crate) const fn is_doer(self) -> bool {
@@ -573,19 +584,20 @@ impl Root {
             RootOf::Held(var) => of.cite(symbols.path(var)),
             RootOf::Store(value) => of.cite(symbols.path(value)),
             RootOf::Param(param) => of.cite(symbols.path(param)),
-            RootOf::Instance(_) => of.text("the instance"),
+            RootOf::Instance(Whose::AnyMember(_)) => of.text("a member"),
+            RootOf::Instance(Whose::Doer | Whose::Machine(_)) => of.text("the instance"),
             RootOf::Answering => of.text(FormLocal::This.into()),
             RootOf::Input(0) => of.text(FormLocal::Input(0).into()),
             RootOf::Input(index) => of.text(&format!("input#{index}")),
         }
     }
     /// What `self` followed by `fields` reads, as a message says it: a field of
-    /// an instance omits "the instance".
+    /// the machine's instance omits "the instance".
     #[must_use]
     pub fn said_fields(self, fields: &[FieldId], symbols: &Symbols) -> CitedText<Cited> {
         use fair_names::symbols::Group as _;
 
-        let root = if self.is_instance() && !fields.is_empty() {
+        let root = if self.is_instance() && !self.is_any_member() && !fields.is_empty() {
             CitedText::new()
         } else {
             self.said(symbols)

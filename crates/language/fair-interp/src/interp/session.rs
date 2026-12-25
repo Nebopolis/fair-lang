@@ -225,6 +225,29 @@ pub(super) enum CallReading<'m> {
     Quantified(TermRef<'m>),
 }
 
+/// The instance a frame's body reads.
+pub(super) struct Instance<'m, W: Theory<'m>> {
+    /// The place it is held in.
+    pub(super) place: Place,
+    /// Its value, where a binder gives it.
+    pub(super) value: Option<Meant<'m, W>>,
+}
+
+impl<'m, W: Theory<'m>> Clone for Instance<'m, W> {
+    fn clone(&self) -> Self {
+        Instance {
+            place: self.place.clone(),
+            value: self.value.clone(),
+        }
+    }
+}
+
+impl<'m, W: Theory<'m>> From<Place> for Instance<'m, W> {
+    fn from(place: Place) -> Self {
+        Instance { place, value: None }
+    }
+}
+
 /// The header of the frame of one body being interpreted: how it opens,
 /// and the moments its reads read.
 pub(super) struct Opening<'m, W: Theory<'m>> {
@@ -236,7 +259,7 @@ pub(super) struct Opening<'m, W: Theory<'m>> {
     /// The moment a primed read reads, where the goal is asked across a step.
     pub(super) next: Option<Moment>,
     /// The instance the frame's body reads.
-    pub(super) instance: Place,
+    pub(super) instance: Instance<'m, W>,
     /// The run the frame's body is read in, which tells apart the calls it
     /// names from those another run of the body names.
     pub(super) run: Run,
@@ -273,7 +296,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             types: Vec::new(),
             now: Moment::Before,
             next: None,
-            instance,
+            instance: instance.into(),
             run: Run::Step,
             reading: CallReading::Make,
             gives: None,
@@ -1229,7 +1252,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     where
         Over: Clone,
     {
-        let root = self.env.root().instance.clone();
+        let root = self.env.root().instance.place.clone();
         Interpreting::open_checked(self.within, root, None, self.over.clone())
             .of_a_goal()
             .at_case(self.case.clone())

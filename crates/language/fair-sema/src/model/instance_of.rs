@@ -15,6 +15,9 @@ pub(crate) enum Whose {
     Doer,
     /// The one a machine runs over.
     Machine(MachineId),
+    /// Any one member of those a machine runs an instance for, whichever
+    /// takes a step.
+    AnyMember(MachineId),
 }
 
 impl Whose {
@@ -27,14 +30,14 @@ impl Whose {
     pub(crate) const fn is_doer(self) -> bool {
         match self {
             Whose::Doer => true,
-            Whose::Machine(_) => false,
+            Whose::Machine(_) | Whose::AnyMember(_) => false,
         }
     }
 
     /// The type of the instance, `doer` being the type of the doer's.
     pub(crate) fn ty(self, sigs: Signatures<'_>, doer: Option<TyId>) -> Option<TyId> {
         match self {
-            Whose::Machine(machine) => sigs.of(machine).ok()?.instance,
+            Whose::Machine(machine) | Whose::AnyMember(machine) => sigs.of(machine).ok()?.instance,
             Whose::Doer => doer,
         }
     }
