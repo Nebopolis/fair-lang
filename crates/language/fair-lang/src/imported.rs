@@ -88,7 +88,8 @@ impl Design {
             })
             .flat_map(|node| node.own_spans().iter().copied())
             .collect();
-        let found = self.findings_selected(&GoalSelection::PlacesOnly(spans));
+        let selection = GoalSelection::PlacesOnly(spans);
+        let [found] = Design::findings_selected([(self, &selection)]);
         Ok(self.on_nodes(found.as_slice(), &reached))
     }
 }

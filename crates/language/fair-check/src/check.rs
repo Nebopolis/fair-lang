@@ -97,7 +97,7 @@ impl HoldsDelivered for fair_deliver::DeliveredDesign {
 /// or places.
 pub struct ModelFindings<'m, D: ?Sized> {
     design: &'m D,
-    pub(crate) findings: Findings<'m>,
+    findings: Findings<'m>,
 }
 
 impl<'m, D: HoldsModel + ?Sized> ModelFindings<'m, D> {

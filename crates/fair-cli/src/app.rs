@@ -15,8 +15,8 @@ use fair_base::{
     DesignFile, Files as _, FilesWrite as _, FolderPath, RepoDir, RepoPath, Severity, Word as _,
 };
 use fair_lang::{
-    Checked, Declarations, Design, Exports, Finding, Kinds, LanguageVersion, NoDesign, Notes,
-    ProverLimits, Query, Sameness, Std, View,
+    Declarations, Design, Exports, Finding, Kinds, LanguageVersion, NoDesign, Notes, ProverLimits,
+    Query, Sameness, Std, View,
 };
 use fair_model::{
     BuiltinChecker, CheckOutcome, Found, LoweredMachine, ModelChecker as _, ProductOutcome, Stands,
@@ -110,7 +110,7 @@ fn tell(told: &clap::Error) -> ExitCode {
 fn load_std() -> Result<Std, AppError> {
     let kinds = Kinds::new(Vec::new()).map_err(|why| AppError(why.to_string()))?;
     let declarations = Declarations::new(kinds, Vec::new())?;
-    Ok(Std::load(&declarations)?)
+    Ok(Std::load(&declarations)?.deciding_by(fair_os::on_each_core))
 }
 
 fn resolve_dir(path: &Path) -> Result<PathBuf, AppError> {
@@ -300,7 +300,7 @@ fn answer(
                     z3: z3.then_some(Z3 {
                         seconds: z3_seconds,
                         std: z3_std,
-                        at_once: cores(),
+                        at_once: fair_os::cores(),
                     }),
                     probes: probe_args,
                     deliverables: DeliverableMode::from_strict(strict_deliverables),
@@ -518,18 +518,6 @@ fn print_answer(
     })
 }
 
-/// The most goals decided at once, which bounds the memory a check takes.
-const AT_ONCE: usize = 8;
-
-/// The check of `design` under `limits`, several goals decided at once.
-fn checked(design: &Design, limits: ProverLimits) -> Checked {
-    let checking = design.checking(limits);
-    let each: Vec<usize> = (0..checking.count()).collect();
-    let at_once = NonZeroUsize::new(AT_ONCE).map_or(NonZeroUsize::MIN, |most| cores().min(most));
-    let answers = fair_os::side_by_side(&each, at_once, |nth| checking.answer(*nth));
-    checking.checked(answers.into_iter().flatten().collect())
-}
-
 fn run_check(
     designs: &Designs,
     dir: &Path,
@@ -540,7 +528,7 @@ fn run_check(
     out: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
     let (design, _, _) = designs.load(dir, mode)?;
-    let checked = checked(&design, limits);
+    let checked = design.check_with_limits(None, Vec::new(), limits);
     let scoped_findings: Vec<Finding>;
     let findings: &[Finding] = match scope {
         None | Some(".") => checked.findings(),
@@ -686,7 +674,7 @@ fn run_obligations(
 
 fn run_audit(designs: &Designs, dir: &Path, out: &mut dyn Write) -> Result<Outcome, AppError> {
     let (design, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
-    let checked = checked(&design, ProverLimits::defaults());
+    let checked = design.check(None, Vec::new());
     let summary = design.audit(&checked);
     writeln!(
         out,
@@ -797,12 +785,6 @@ fn run_blind(
     Ok(Outcome::Pass)
 }
 
-/// How many cores this process may use. Each may run as two.
-fn cores() -> NonZeroUsize {
-    let threads = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
-    NonZeroUsize::new(threads.div_ceil(2)).unwrap_or(NonZeroUsize::MIN)
-}
-
 fn run_poke(
     designs: &Designs,
     dir: &Path,
@@ -820,7 +802,7 @@ fn run_poke(
         )));
     }
     let each: Vec<usize> = (0..poking.count()).collect();
-    let met = fair_os::side_by_side(&each, cores(), |nth| poking.poke(*nth));
+    let met = fair_os::side_by_side(&each, fair_os::cores(), |nth| poking.poke(*nth));
     let met: Vec<_> = met.into_iter().collect::<Result<_, _>>()?;
     let report = poking.reported(met.into_iter().flatten().collect());
     writeln!(out, "{report}")?;

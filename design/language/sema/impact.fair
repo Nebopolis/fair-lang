@@ -14,7 +14,11 @@ pub record ImpactGraph {
   writes_everything: set[Sym],
   calls: set[graph.edge[Sym]],
   callee_rules: map[Sym, set[RuleId]],
-  rule_calls: map[RuleId, set[Sym]]
+  rule_calls: map[RuleId, set[Sym]],
+  asked_with: set[graph.edge[Sym]],
+  answers_ruled: set[graph.edge[Sym]],
+  at_rest: map[Sym, set[Sym]],
+  reads_design: set[Sym]
 }
   op couples_all(self, sym: Sym) → bool = sym ∈ self.design_laws ∪ self.writes_everything
   op descendants(self, holder: Sym) → set[Sym] = (
@@ -54,6 +58,14 @@ pub record ImpactGraph {
     each sym ∈ graph.reach(self.calls ∪ self.through_rules(), { root })
     · match lookup(self.callee_rules, sym) | none → {} | @rules → rules
   )
+  pub op asked_beside(self, affected: set[Sym]) → set[Sym] = (
+    match sets.union_all(each sym ∈ affected · graph.next_of(self.asked_with, sym))
+    | @direct → direct ∪ sets.union_all(each one ∈ direct · graph.next_of(self.answers_ruled, one))
+  )
+  pub op at_rest_of(self, held: Sym) → set[Sym] = (
+    match lookup(self.at_rest, held) | none → {} | @rules → rules
+  )
+  pub op reflecting(self) → set[Sym] = graph.reach(self.affects({}), self.reads_design)
 
 pub rule r_an_edit_affects_what_it_seeds must then (
   ∀ impact ∈ ImpactGraph
@@ -75,6 +87,16 @@ pub rule r_what_is_affected_affects_its_readers must then (
       )
     )
   )
+)
+pub rule r_what_rests_on_a_change_is_asked_again_and_changes_nothing_else must then (
+  ∀ impact ∈ ImpactGraph
+  · (
+    ∀ affected ∈ set[Sym]
+    · ∀ edge ∈ impact.asked_with · edge.from ∈ affected ⇒ edge.to ∈ impact.asked_beside(affected)
+  )
+)
+pub rule r_what_reads_the_design_whole_is_always_asked must then (
+  ∀ impact ∈ ImpactGraph · impact.reads_design ⊆ impact.reflecting()
 )
 pub rule r_an_edited_law_has_no_bounded_effect must then (
   ∀ impact ∈ ImpactGraph

@@ -508,7 +508,7 @@ impl Modelled {
     #[must_use]
     pub fn reflecting_syms(&self) -> &BTreeSet<Sym> {
         self.reflecting_syms
-            .get_or_init(|| impact::reflecting_syms(self, self.impact_graph()))
+            .get_or_init(|| impact::reflecting_syms(self.impact_graph()))
     }
 
     /// The effect footprint of `of`, of this layer or std's.

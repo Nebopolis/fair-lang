@@ -726,9 +726,9 @@ impl SignedFiles {
         todo!()
     }
 
-    /// Whether listing values of `ty` enumerates declared values of a std record.
+    /// Each std record whose declared values are among the listed values of `ty`.
     #[must_use]
-    pub fn lists_declared_record(&self, ty: TyId) -> bool {
+    pub fn declared_records_listed(&self, ty: TyId) -> Vec<RecordId> {
         todo!()
     }
 

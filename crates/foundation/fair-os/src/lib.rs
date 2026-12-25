@@ -63,7 +63,7 @@ mod socket;
 /// A working tree on disk implementing the files read/write pathway.
 mod tree;
 
-pub use beside::side_by_side;
+pub use beside::{cores, on_each_core, side_by_side};
 pub use disk::{Entry, Facts};
 pub use edge::Chunk;
 pub use edge::{Disk, Emitted, Env, FileStream, LinesOf, NextLine, Stdin, WakingLines};

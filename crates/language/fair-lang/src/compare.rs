@@ -127,8 +127,10 @@ fn compare_inner(before: &Design, after: &Design) -> (Compared, ComparePath) {
         if (changed_spans_before.is_empty() && changed_spans_after.is_empty())
             || before.deliverables().same_as(after.deliverables())
         {
-            let was = before.findings_selected(&GoalSelection::PlacesOnly(changed_spans_before));
-            let now = after.findings_selected(&GoalSelection::PlacesOnly(changed_spans_after));
+            let [was, now] = Design::findings_selected([
+                (before, &GoalSelection::PlacesOnly(changed_spans_before)),
+                (after, &GoalSelection::PlacesOnly(changed_spans_after)),
+            ]);
             return (
                 diff_findings(was.as_slice(), now.as_slice()),
                 ComparePath::places_only(),
@@ -143,8 +145,10 @@ fn compare_inner(before: &Design, after: &Design) -> (Compared, ComparePath) {
         ) else {
             return (full_compare(before, after), ComparePath::full());
         };
-        let was = before.findings_selected(&GoalSelection::Impact(sel_before));
-        let now = after.findings_selected(&GoalSelection::Impact(sel_after));
+        let [was, now] = Design::findings_selected([
+            (before, &GoalSelection::Impact(sel_before)),
+            (after, &GoalSelection::Impact(sel_after)),
+        ]);
         return (
             diff_findings(was.as_slice(), now.as_slice()),
             ComparePath::deliverables(),
@@ -153,8 +157,13 @@ fn compare_inner(before: &Design, after: &Design) -> (Compared, ComparePath) {
     let Some((parts_before, parts_after)) = build_impact(before, after, &changed_fair) else {
         return (full_compare(before, after), ComparePath::full());
     };
-    let was = before.findings_selected(&GoalSelection::Impact(parts_before.into_selection()));
-    let now = after.findings_selected(&GoalSelection::Impact(parts_after.into_selection()));
+    let [was, now] = Design::findings_selected([
+        (
+            before,
+            &GoalSelection::Impact(parts_before.into_selection()),
+        ),
+        (after, &GoalSelection::Impact(parts_after.into_selection())),
+    ]);
     (
         diff_findings(was.as_slice(), now.as_slice()),
         ComparePath::impact(),
@@ -176,21 +185,13 @@ pub(crate) fn impact(before: &Design, after: &Design) -> Option<ImpactSelection>
 }
 
 fn full_compare(before: &Design, after: &Design) -> Compared {
-    let was_owned;
-    let was = if before.has_found() {
-        before.unjoined().findings_slice()
-    } else {
-        was_owned = before.findings_selected(&GoalSelection::All);
-        was_owned.as_slice()
-    };
-    let now_owned;
-    let now = if after.has_found() {
-        after.unjoined().findings_slice()
-    } else {
-        now_owned = after.findings_selected(&GoalSelection::All);
-        now_owned.as_slice()
-    };
-    diff_findings(was, now)
+    if !before.has_found() && !after.has_found() {
+        let [was, now] =
+            Design::findings_selected([before, after].map(|one| (one, &GoalSelection::All)));
+        return diff_findings(was.as_slice(), now.as_slice());
+    }
+    let (was, now) = (before.unjoined(), after.unjoined());
+    diff_findings(was.findings_slice(), now.findings_slice())
 }
 
 fn diff_findings(was: &[Finding], now: &[Finding]) -> Compared {
@@ -218,6 +219,7 @@ fn diff_findings(was: &[Finding], now: &[Finding]) -> Compared {
 /// Internal scoped impact outputs before building [`ImpactSelection`].
 struct ImpactParts {
     affected_syms: BTreeSet<Sym>,
+    asked_beside: BTreeSet<Sym>,
     reflecting_syms: BTreeSet<Sym>,
     can_take_roots: BTreeSet<Sym>,
     call_rules: BTreeSet<Sym>,
@@ -229,6 +231,7 @@ impl ImpactParts {
     fn into_selection(self) -> ImpactSelection {
         ImpactSelection::new()
             .with_affected_syms(self.affected_syms)
+            .with_asked_beside(self.asked_beside)
             .with_reflecting_syms(self.reflecting_syms)
             .with_can_take_roots(self.can_take_roots)
             .with_call_rules(self.call_rules)
@@ -394,14 +397,21 @@ fn build_deliverables_impact(
         (&right, &|sym| refl_after.contains(&sym)),
         changed_fair,
     );
+    let (beside_before, beside_after) = asked_beside(
+        (&left, &[refl_before]),
+        (&right, &[refl_after]),
+        changed_fair,
+    );
     Some((
         ImpactSelection::new()
+            .with_asked_beside(beside_before)
             .with_reflecting_syms(refl_before.clone())
             .with_can_take_roots(ct_before)
             .with_call_rules(rules_before)
             .with_start_rules(starts_before)
             .with_changed_spans(left.changed_spans),
         ImpactSelection::new()
+            .with_asked_beside(beside_after)
             .with_reflecting_syms(refl_after.clone())
             .with_can_take_roots(ct_after)
             .with_call_rules(rules_after)
@@ -470,6 +480,7 @@ fn build_impact(
     left.seed_unkeyed_in_changed(changed_fair);
     right.seed_unkeyed_in_changed(changed_fair);
     seed_order_section_use_and_layout_diffs(&mut left, &mut right, changed_fair);
+    seed_rest_diffs(&mut left, &mut right, changed_fair);
 
     let (aff_before, aff_after) = symmetric_closure(&left, &right, changed_fair)?;
     let refl_before = before.modelled().reflecting_syms();
@@ -477,6 +488,11 @@ fn build_impact(
     if left.graph.contains_design_law(refl_before) || right.graph.contains_design_law(refl_after) {
         return None;
     }
+    let (beside_before, beside_after) = asked_beside(
+        (&left, &[&aff_before, refl_before]),
+        (&right, &[&aff_after, refl_after]),
+        changed_fair,
+    );
     let (ct_before, rules_before, ct_after, rules_after) = close_can_take_collisions(
         &left,
         &right,
@@ -499,6 +515,7 @@ fn build_impact(
     Some((
         ImpactParts {
             affected_syms: aff_before,
+            asked_beside: beside_before,
             reflecting_syms: refl_before.clone(),
             can_take_roots: ct_before,
             call_rules: rules_before,
@@ -507,6 +524,7 @@ fn build_impact(
         },
         ImpactParts {
             affected_syms: aff_after,
+            asked_beside: beside_after,
             reflecting_syms: refl_after.clone(),
             can_take_roots: ct_after,
             call_rules: rules_after,
@@ -564,6 +582,56 @@ fn symmetric_closure(
         }
     }
     Some((close_before.into_affected(), close_after.into_affected()))
+}
+
+/// What is asked again beside the declarations asked for themselves on each
+/// side, on both.
+fn asked_beside(
+    (before, asked_before): (&Side<'_>, &[&BTreeSet<Sym>]),
+    (after, asked_after): (&Side<'_>, &[&BTreeSet<Sym>]),
+    changed_fair: &BTreeSet<DesignPath>,
+) -> (BTreeSet<Sym>, BTreeSet<Sym>) {
+    let beside = |side: &Side<'_>, asked: &[&BTreeSet<Sym>]| {
+        (side.graph).asked_beside(asked.iter().copied().flatten().copied())
+    };
+    let (mut was, mut now) = (beside(before, asked_before), beside(after, asked_after));
+    let there = |asked: &BTreeSet<Sym>, from: &Side<'_>, to: &Side<'_>| -> Vec<Sym> {
+        (asked.iter())
+            .filter_map(|&sym| counterpart_sym(sym, from, to, changed_fair))
+            .collect()
+    };
+    let (from_was, from_now) = (there(&was, before, after), there(&now, after, before));
+    was.extend(from_now);
+    now.extend(from_was);
+    (was, now)
+}
+
+/// Seeds each machine that takes other rules as holding before its steps in
+/// one design than in the other: what a step of any machine writes decides
+/// which rules those are.
+fn seed_rest_diffs(
+    before: &mut Side<'_>,
+    after: &mut Side<'_>,
+    changed_fair: &BTreeSet<DesignPath>,
+) {
+    let mut differ = Vec::new();
+    for (machine, was) in before.graph.at_rest() {
+        let Some(other) = counterpart_sym(machine, before, after, changed_fair) else {
+            continue;
+        };
+        let now = after.graph.at_rest_of(other);
+        let kept = |rule: &Sym| {
+            counterpart_sym(*rule, before, after, changed_fair)
+                .is_some_and(|rule| now.contains(&rule))
+        };
+        if was.len() != now.len() || !was.iter().all(kept) {
+            differ.push((machine, other));
+        }
+    }
+    for (machine, other) in differ {
+        before.seeds.insert(machine);
+        after.seeds.insert(other);
+    }
 }
 
 /// Symmetrically closes `CanTake` collision peers (`AnswerId`s with `Subject::WHOLE`),

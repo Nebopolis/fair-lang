@@ -12,7 +12,7 @@ use fair_base::{
     DeclaredCode, DesignPath, FolderPath, Has, Located, Name, NodeKey, NodePath, PartKey,
 };
 use fair_edit::{Described, NodePart};
-use fair_lang_base::Diags;
+use fair_lang_base::{Diags, Span};
 use fair_names::symbols::{Group as _, RecordId};
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::flow::NotTaken;
@@ -901,6 +901,27 @@ impl Design {
         Scoped {
             nodes: reached.iter().map(|at| self.node_at(*at)).collect(),
             findings: self.on_nodes(checked.findings(), &reached),
+        }
+    }
+
+    /// The bytes of each line a finding on `region` is on, as [`Design::scope`]
+    /// finds them.
+    pub(crate) fn lines_of(&self, region: &Region) -> BTreeSet<Span> {
+        let sheets = self.sheets();
+        match &region.0 {
+            Regions::Folder(folder) => sheets
+                .filter(|sheet| sheet.path.folder().lies_in(folder))
+                .map(|sheet| sheet.whole())
+                .collect(),
+            Regions::Node(key) => {
+                let reached = self.uses().reached(self.under(*key));
+                let parts: Vec<&Part> = (reached.iter())
+                    .filter_map(|at| self.part(&PartKey::Section(*at)))
+                    .collect();
+                sheets
+                    .flat_map(|sheet| parts.iter().filter_map(move |part| sheet.lines_of(part)))
+                    .collect()
+            }
         }
     }
 
