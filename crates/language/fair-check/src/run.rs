@@ -12,6 +12,7 @@ use fair_sema::model::impact::SpanSet;
 use fair_syntax::NodeRef;
 
 use crate::any_size::AnySize;
+use crate::asking::Asking;
 use crate::check::{HoldsDelivered, ModelCheck, ModelFindings};
 use crate::cost::CommandCost;
 use crate::deliver::Deliver;
@@ -115,7 +116,7 @@ pub(crate) enum GoalFilter<'a> {
 /// The model's std marks no declaration for a role the checks read, which
 /// the load of std rules out.
 pub fn check<D: HoldsDelivered + ?Sized>(design: &D) -> Result<ModelCheck<'_, D>, StdError> {
-    check_with(design, false, ProverLimits::defaults(), GoalFilter::All)
+    check_with_limits(design, ProverLimits::defaults())
 }
 
 /// Runs only the cost check of `design`, skipping the full design check and
@@ -143,7 +144,9 @@ pub fn check_with_limits<D: HoldsDelivered + ?Sized>(
     design: &D,
     limits: ProverLimits,
 ) -> Result<ModelCheck<'_, D>, StdError> {
-    check_with(design, false, limits, GoalFilter::All)
+    let asking = Asking::of(design)?;
+    let by = asking.decider(limits);
+    Ok(asking.checked(&by, Vec::new()))
 }
 
 /// Runs the checks of `design`, proving only goals matched by `selection`, and
@@ -175,16 +178,7 @@ pub fn check_profiled<D: HoldsDelivered + ?Sized>(
     limits: ProverLimits,
     keep: impl Fn(Span) -> bool,
 ) -> Result<ModelCheck<'_, D>, StdError> {
-    check_with(design, true, limits, GoalFilter::Span(&keep))
-}
-
-fn check_with<'d, D: HoldsDelivered + ?Sized>(
-    design: &'d D,
-    profiling: bool,
-    limits: ProverLimits,
-    filter: GoalFilter<'_>,
-) -> Result<ModelCheck<'d, D>, StdError> {
-    let (findings, open, ledger, costs) = run_check(design, profiling, limits, filter)?;
+    let (findings, open, ledger, costs) = run_check(design, true, limits, GoalFilter::Span(&keep))?;
     Ok(ModelCheck {
         findings: ModelFindings::of(design, findings),
         open,

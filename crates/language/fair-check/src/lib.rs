@@ -51,7 +51,7 @@ mod world;
 #[cfg(test)]
 mod tests;
 
-pub use asking::{AskedGoal, Asking, goals};
+pub use asking::{Answered, AskedGoal, Asking, Decider, goals};
 pub use at::PlacesOf;
 pub use awaiting::Awaits;
 pub use check::{

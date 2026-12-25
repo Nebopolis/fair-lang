@@ -14,6 +14,7 @@ use fair_base::{
     Cited, CitedText, DesignPath, Files, FolderPath, Located, Name, NodeKey, NodePath, PartKey,
     RepoDir, StatedFinding, TiedNode, Unreadable,
 };
+use fair_check::ModelCheck;
 use fair_deliver::{Deliverables, DeliveredDesign};
 use fair_edit::{Described, DoubtedTarget, Keyed};
 use fair_interp::interp::interpreted::Interpreted;
@@ -28,8 +29,8 @@ use crate::declares::Declares;
 use crate::uses::Uses;
 use crate::{
     Checked, DesignChange, DesignFiles, DesignParts, DesignText, Error, Finding, FindingCites,
-    FixedValue, Formatted, Ledger, Modelled, NodeLabel, NodeName, OpenItem, Part, Sheet, Std,
-    costs, found, views,
+    FixedValue, Formatted, Ledger, LedgerRow, Modelled, NodeLabel, NodeName, OpenItem, Part, Sheet,
+    Std, costs, found, views,
 };
 
 /// One literal value stated by a `const` node.
@@ -897,24 +898,40 @@ impl Design {
 
     /// Computes the language check and ledger under `limits`.
     fn compute_found(&self, limits: crate::ProverLimits) -> (Unjoined, Ledger) {
-        let (findings, mut open, rows) = match fair_check::check_with_limits(self, limits) {
-            Ok(core) => {
-                let _ = self.read.costs.get_or_init(|| {
-                    (core.costs().iter())
-                        .filter_map(|cost| costs::placed(self, cost))
-                        .collect()
-                });
-                (
-                    core.findings().map(|one| found::finding(&one)).collect(),
-                    core.open().map(|item| found::open(&item)).collect(),
-                    core.rows().map(|row| found::row(&row)).collect(),
-                )
-            }
+        match fair_check::check_with_limits(self, limits) {
+            Ok(core) => self.found_of(&core),
             Err(why) => {
                 let _ = self.read.fault.set(why);
-                (Vec::new(), Vec::new(), Vec::new())
+                self.found_with(Vec::new(), Vec::new(), Vec::new())
             }
-        };
+        }
+    }
+
+    /// The check `core` of this design and its ledger as the facade's values.
+    pub(crate) fn found_of(&self, core: &ModelCheck<'_, Design>) -> (Unjoined, Ledger) {
+        let _ = self.read.costs.get_or_init(|| {
+            (core.costs().iter())
+                .filter_map(|cost| costs::placed(self, cost))
+                .collect()
+        });
+        self.found_with(
+            core.findings().map(|one| found::finding(&one)).collect(),
+            core.open().map(|item| found::open(&item)).collect(),
+            core.rows().map(|row| found::row(&row)).collect(),
+        )
+    }
+
+    /// Keeps `found`, the default-limits full check of this design, where it has none.
+    pub(crate) fn keep_found(&self, found: (Unjoined, Ledger)) {
+        let _ = self.read.found.set(found);
+    }
+
+    fn found_with(
+        &self,
+        findings: Vec<Finding>,
+        mut open: Vec<OpenItem>,
+        rows: Vec<LedgerRow>,
+    ) -> (Unjoined, Ledger) {
         open.extend(self.holes());
         open.sort_by(|a, b| {
             (b.nodes.cmp(&a.nodes))
