@@ -15,8 +15,8 @@ use fair_base::{
     DesignFile, Files as _, FilesWrite as _, FolderPath, RepoDir, RepoPath, Severity, Word as _,
 };
 use fair_lang::{
-    Declarations, Design, Exports, Finding, Kinds, LanguageVersion, NoDesign, Notes, ProverLimits,
-    Query, Sameness, Std, View,
+    Checked, Declarations, Design, Exports, Finding, Kinds, LanguageVersion, NoDesign, Notes,
+    ProverLimits, Query, Sameness, Std, View,
 };
 use fair_model::{
     BuiltinChecker, CheckOutcome, Found, LoweredMachine, ModelChecker as _, ProductOutcome, Stands,
@@ -518,6 +518,18 @@ fn print_answer(
     })
 }
 
+/// The most goals decided at once, which bounds the memory a check takes.
+const AT_ONCE: usize = 8;
+
+/// The check of `design` under `limits`, several goals decided at once.
+fn checked(design: &Design, limits: ProverLimits) -> Checked {
+    let checking = design.checking(limits);
+    let each: Vec<usize> = (0..checking.count()).collect();
+    let at_once = NonZeroUsize::new(AT_ONCE).map_or(NonZeroUsize::MIN, |most| cores().min(most));
+    let answers = fair_os::side_by_side(&each, at_once, |nth| checking.answer(*nth));
+    checking.checked(answers.into_iter().flatten().collect())
+}
+
 fn run_check(
     designs: &Designs,
     dir: &Path,
@@ -528,7 +540,7 @@ fn run_check(
     out: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
     let (design, _, _) = designs.load(dir, mode)?;
-    let checked = design.check_with_limits(None, Vec::new(), limits);
+    let checked = checked(&design, limits);
     let scoped_findings: Vec<Finding>;
     let findings: &[Finding] = match scope {
         None | Some(".") => checked.findings(),
@@ -674,7 +686,7 @@ fn run_obligations(
 
 fn run_audit(designs: &Designs, dir: &Path, out: &mut dyn Write) -> Result<Outcome, AppError> {
     let (design, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
-    let checked = design.check(None, Vec::new());
+    let checked = checked(&design, ProverLimits::defaults());
     let summary = design.audit(&checked);
     writeln!(
         out,

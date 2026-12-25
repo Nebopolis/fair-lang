@@ -1233,7 +1233,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
 }
 
 /// What shows that a goal holds where the solver does not decide it.
-pub trait Shows<'m> {
+pub trait Shows<'m>: Sync {
     /// What of all `goal` is given shows it in at most `steps` steps, none
     /// where nothing does.
     fn shows(&self, goal: &Goal<'m>, steps: u64) -> Option<Vec<Given<'m>>>;
