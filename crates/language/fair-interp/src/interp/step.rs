@@ -16,16 +16,19 @@ use fair_names::symbols::{Callable, Doer, Group as _, OpId, Routine, RuleId};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, Promised, kind};
 use fair_sema::model::handles::{
-    DefinitionRefinement, Graded as _, Kept, MachineRef, Refinement, StepGuard, StepRef, StepTaking,
+    DefinitionRefinement, Graded as _, Kept, MachineRef, Refinement, StepGuard, StepRef,
+    StepTaking, Stepping,
 };
 use fair_sema::model::machine::{Asked, Event, HeldWhen};
 use fair_sema::model::place::Place;
 use fair_sema::term::Contract;
-use fair_terms::{Callee, LocalRef, Logic, Passed, ReadBy, StepMade, TermRef};
+use fair_terms::{Callee, LocalRef, Logic, Passed, PlaceRef, ReadBy, StepMade, TermRef};
 use fair_types::asks::Ask;
 use fair_types::kind::TyId;
+use fair_value::NoValue;
 
 use super::atom::{Atom, AtomOf, Run, Site};
+use super::case::Case;
 use super::handles::{DeferredAction, Entity, Given, GivenOf, HeldRule, Why};
 use super::laws::Defined;
 use super::machine::{guard_why, opened_rule};
@@ -287,7 +290,11 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         self.pending_replaced = plan.step().is_some_and(|step| step.writes_member());
         let was_recording = self.recording;
         self.recording = false;
-        self.assume_step_laws(w);
+        // A run gives those that say something of what its steps read, once it
+        // knows what that is.
+        if !self.in_run() {
+            self.assume_step_laws(|_, _| true, w);
+        }
         self.recording = was_recording;
         let (taking, asked) = self.take(&plan, cursor, w);
         // Each read of a call made that waited is tied to every call now.
@@ -304,9 +311,39 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         asked
     }
 
+    /// Gives each law of every step that reads a place something else reads,
+    /// another such law included.
+    pub(super) fn assume_step_laws_read(&mut self, w: &mut W) {
+        loop {
+            let had = self.atom_count();
+            self.assume_step_laws(Self::is_read_beside, w);
+            if self.atom_count() == had {
+                return;
+            }
+        }
+    }
+
+    /// Whether something read so far reads a place that `law` does, or may.
+    fn is_read_beside(&self, law: TermRef<'m>) -> bool {
+        let reads = law.reads();
+        if reads.all.is_some() || !reads.calls.is_empty() {
+            return true;
+        }
+        let is_read = |place: &PlaceRef<'m>| {
+            let of = self.place_at(place, Moment::Before);
+            let of = of.and_then(|atom| Some(atom.held_at()?.0));
+            of.is_none_or(|root| {
+                let atoms = self.layers().flat_map(|layer| &layer.atoms);
+                let mut roots = atoms.filter_map(|(atom, ..)| Some(atom.held_at()?.0));
+                roots.any(|one| one == root)
+            })
+        };
+        reads.places.iter().chain(&reads.after).any(is_read)
+    }
+
     /// Gives each law std or the design states of every step, such as
-    /// that time does not go back.
-    fn assume_step_laws(&mut self, w: &mut W) {
+    /// that time does not go back, that `picks` takes.
+    fn assume_step_laws(&mut self, picks: fn(&Self, TermRef<'m>) -> bool, w: &mut W) {
         let layer: &'m Modelled = self.model;
         let within = self.within;
         for law in within.laws().steps() {
@@ -314,6 +351,9 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 continue;
             };
             let root = callable.root();
+            if !picks(self, root) {
+                continue;
+            }
             let head = self
                 .head()
                 .over(Opens::Goal, (Moment::Before, Some(Moment::After)));
@@ -355,7 +395,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         }
         let sort = w.int_sort();
         let atom = Atom::of(AtomOf::Taken);
-        let entity = Entity::new(atom.clone(), true, None, at);
+        let entity = Entity::new(atom.clone(), true, None, (at, None));
         let Ok(var) = self.once(
             |memo| &mut memo.fresh,
             atom,
@@ -591,6 +631,12 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 return (Vec::new(), None);
             }
         };
+        // A run takes the step on one event.
+        let taken = self.case.as_ref().and_then(Case::event);
+        let events = match taken.and_then(|nth| events.get(nth..=nth)) {
+            Some(one) => one,
+            None => events,
+        };
         let mut each = Vec::with_capacity(events.len());
         let mut whole: Vec<Parts<'m, W>> = Vec::with_capacity(events.len());
         let mut event_asks: Vec<(W::Truth, Option<Truthful<'m, W>>)> =
@@ -611,7 +657,12 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 *extracted = None;
                 later.clear();
             }
-            let left = self.state_left(step, Moment::Before, w);
+            // One that serves an op leaves each state, and may be of no instance.
+            let left = if self.in_run() && step.serves_op() {
+                Ok(w.truth_of(true))
+            } else {
+                self.state_left(step, Moment::Before, w)
+            };
             let mut parts: Parts<'m, W> = vec![(GivenOf::Step, left.clone())];
             let mut taken: Vec<Truthful<'m, W>> = vec![left];
             taken.extend(tag.map(Ok));
@@ -690,6 +741,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                         let frame = self
                             .head()
                             .over(Opens::Callee, (moments.0, Some(moments.1)));
+                        self.find_left(contract, (&frame, &bound), w);
                         self.rule_in(contract, (frame, bound), w)
                     });
                     parts.push((GivenOf::Rule(rule, None), holds));
@@ -900,10 +952,13 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                     let place = arg
                         .place()
                         .and_then(|path| session.place_at(&path, Moment::Before));
-                    argued.push(Argued {
-                        value: session.meant(arg, w),
-                        place,
-                    });
+                    // A run gives a value to what is read of it alone.
+                    let value = if session.in_run() && place.is_some() {
+                        Err(Why::from(NoValue::State))
+                    } else {
+                        session.meant(arg, w)
+                    };
+                    argued.push(Argued { value, place });
                 }
                 Ok(argued)
             },
@@ -1003,6 +1058,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                     bound: bound.clone(),
                     moments: (from, to),
                 });
+                self.find_left(contract, (&head, &bound), w);
                 self.rule_in(contract, (head, bound), w)
             });
             parts.push((given(rule), holds));
@@ -1014,6 +1070,28 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             let stepped = self.stepped(step, argued_ok.first(), (from, to), at, w);
             parts.push((GivenOf::Step, stepped));
         }
+    }
+
+    /// Tells a run's case, where it finds what the step leaves, what the rule
+    /// `contract` of a call the step makes says of it in the frame headed
+    /// `head` that binds `bound`.
+    fn find_left(
+        &mut self,
+        contract: Contract<'m>,
+        (head, bound): (&Opening<'m, W>, &BoundLocals<'m, W>),
+        w: &mut W,
+    ) {
+        let Some(case) = self.case.clone().filter(Case::finds) else {
+            return;
+        };
+        let head = Opening {
+            instance: self.standing_of(contract),
+            ..head.clone()
+        };
+        let said = self.framed(head, bound.clone(), |session| {
+            session.left_said(contract, w)
+        });
+        case.leaves(said);
     }
 
     #[expect(
@@ -1448,6 +1526,81 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     }
 }
 
+/// Whether an event takes an occasion, with whether what a rule states holds
+/// then: none where the occasion does not name the event.
+type Occurs<T> = Option<(T, T)>;
+
+impl<'m, W: World<'m>, H: Stepping<'m>> Interpreting<'m, W, Across<'m, H>> {
+    /// Whether the step takes the occasion of `contract`, which names steps,
+    /// and whether each of `now`, terms the rule states, holds across it then.
+    pub(super) fn occasion(
+        &mut self,
+        contract: Contract<'m>,
+        now: &[TermRef<'m>],
+        w: &mut W,
+    ) -> (W::Truth, W::Truth) {
+        self.ensure_taking(w);
+        let step = Stepping::step(&self.over.of);
+        let events: Vec<Event> = (self.given.takings().iter()).map(|one| one.event).collect();
+        let (mut on, mut asks) = (Vec::new(), Vec::new());
+        for event in events {
+            let said = self.occasion_on(contract, (step, event), now, w);
+            match said {
+                Ok(None) => {}
+                Ok(Some((holds, asked))) => {
+                    asks.push(then(holds.clone(), &asked, w));
+                    on.push(holds);
+                }
+                Err(why) => {
+                    let failed = self.truth_or_failed(Err(why), w);
+                    asks.push(failed.clone());
+                    on.push(failed);
+                }
+            }
+        }
+        (truths::any(on, w), truths::all(asks, w))
+    }
+
+    /// Whether `step`, taken on `event`, takes the occasion of `contract`,
+    /// with whether each of `now` holds across it: none where the occasion
+    /// does not name the event.
+    fn occasion_on(
+        &mut self,
+        contract: Contract<'m>,
+        (step, event): (StepRef<'m>, Event),
+        now: &[TermRef<'m>],
+        w: &mut W,
+    ) -> Result<Occurs<W::Truth>, Why> {
+        let mut bound = taken_op(step, contract);
+        let carried = match contract.asked(step.machine(), event) {
+            Asked::No => return Ok(None),
+            Asked::Plain => w.truth_of(true),
+            Asked::Matching(pat) => {
+                let (carried, binds) = self.event_fields(step, (pat, event), w)?;
+                bound.extend(binds);
+                carried
+            }
+        };
+        let head = self.head();
+        let head = Opening {
+            instance: self.standing_of(contract),
+            ..head.over(Opens::Goal, (Moment::Before, Some(Moment::After)))
+        };
+        self.framed(head, bound, |session| {
+            let when = match contract.when() {
+                Some(when) => session.truth_term(when, w)?,
+                None => w.truth_of(true),
+            };
+            let mut all = Vec::new();
+            for term in now {
+                all.push(session.truth_term(*term, w)?);
+            }
+            let all = truths::all(all, w);
+            Ok(Some((both(carried, &when, w), all)))
+        })
+    }
+}
+
 impl<'m, W: World<'m>, H: Kept<'m>> Interpreting<'m, W, Across<'m, H>> {
     /// Where the rule it was opened from serves the op the step takes, so
     /// the step states it, the given it was given as; none where it serves
@@ -1848,6 +2001,32 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         self.truth_or_failed(holds, w)
     }
 
+    /// Whether the rule `rule` of a state holds before any step, as what is
+    /// stated of the calls it reads allows.
+    pub(super) fn state_rule(&mut self, rule: RuleId, w: &mut W) -> W::Truth {
+        let holds = self.held_rule_truth(HeldRule::new(rule, self.model), w);
+        self.give_laws(w);
+        holds
+    }
+
+    /// Whether `term` of the rule `contract` holds before any step, as what is
+    /// stated of the calls it reads allows.
+    pub(super) fn state_term(
+        &mut self,
+        contract: Contract<'m>,
+        term: TermRef<'m>,
+        w: &mut W,
+    ) -> W::Truth {
+        let head = Opening {
+            instance: self.standing_of(contract),
+            ..self.head().over(Opens::Goal, (Moment::Before, None))
+        };
+        let holds = self.framed(head, Vec::new(), |session| session.truth_term(term, w));
+        let holds = self.truth_or_failed(holds, w);
+        self.give_laws(w);
+        holds
+    }
+
     /// Assumes the deferred state rules `rules` before the step and drops them
     /// from the pending list.
     pub(super) fn activate_held(&mut self, rules: &[HeldRule<'m>], w: &mut W) {
@@ -1971,6 +2150,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// That the stepping instance belongs to the machine's collection before
     /// the step, used when probing deferred state rules over the collection.
     fn step_replaced_before(&mut self, machine: MachineRef<'m>, w: &mut W) -> Truthful<'m, W> {
+        // A run takes the instance from the collection.
+        if self.in_run() {
+            return Ok(w.truth_of(true));
+        }
         let at = machine.at();
         let (Some(each), Some(member)) = (machine.collection(), machine.instance_ty()) else {
             return Ok(w.truth_of(true));
@@ -1991,6 +2174,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// the step, and after it holds the instance as the step leaves it in
     /// its place, with every other member as it was.
     fn step_replaced(&mut self, machine: MachineRef<'m>, w: &mut W) -> Truthful<'m, W> {
+        // A run makes the collection after the step of the one before it.
+        if self.in_run() {
+            return Ok(w.truth_of(true));
+        }
         let at = machine.at();
         let (Some(each), Some(member)) = (machine.collection(), machine.instance_ty()) else {
             return Ok(w.truth_of(true));

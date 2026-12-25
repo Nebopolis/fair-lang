@@ -297,7 +297,7 @@ impl Interpreted {
                 && !laws.observed(callable)
                 && !matches!(
                     self.model.vocab().given_fn(fn_id),
-                    Some(GivenFn::Arguments | GivenFn::History)
+                    Some(GivenFn::Arguments | GivenFn::History(_))
                 )
         };
         if !fn_is_pure(root_fn) {

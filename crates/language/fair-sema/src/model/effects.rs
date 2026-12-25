@@ -454,6 +454,23 @@ impl Drafted {
         walker.out
     }
 
+    /// What a callable whose body is `body` reads, and the calls it makes. A
+    /// value the body leaves to choose is one for each set of arguments, so
+    /// such a body reads each of them whole, which `given` lists.
+    fn of_body<L: HasTerms + ?Sized>(
+        layer: &L,
+        symbol: Sym,
+        body: TermRef<'_>,
+        given: impl FnOnce() -> Reach,
+    ) -> Drafted {
+        let mut walker = Walker::new(layer, symbol, &Place::doer());
+        walker.value(body);
+        if body.has_choice() {
+            walker.out.reads.join(given());
+        }
+        walker.out
+    }
+
     /// What `callee`'s own line and body read and write, and the calls they make.
     fn of<L: HasTerms + ?Sized>(layer: &L, callee: Callee) -> Drafted {
         let symbol = callee.symbol();
@@ -473,9 +490,7 @@ impl Drafted {
                         return Drafted::leaf(failed, Reach::NOTHING);
                     }
                 };
-                let mut walker = Walker::new(layer, symbol, &Place::doer());
-                walker.value(callable.root());
-                walker.out
+                Drafted::of_body(layer, symbol, callable.root(), || own(&sig.params))
             }
             Callee::Method(method) => {
                 let failed = Reach::all(ReachesAll::failed(symbol));
@@ -484,22 +499,12 @@ impl Drafted {
                 };
                 let callable = match layer.bodies().open(Callable::Method(method)) {
                     Ok(Some(callable)) => callable,
-                    Ok(None) => {
-                        let reads = Reach::of_places(
-                            sig.params
-                                .iter()
-                                .map(|param| Place::param(*param))
-                                .collect(),
-                        );
-                        return Drafted::leaf(reads, Reach::NOTHING);
-                    }
+                    Ok(None) => return Drafted::leaf(own(&sig.params), Reach::NOTHING),
                     Err(_) => {
                         return Drafted::leaf(failed, Reach::NOTHING);
                     }
                 };
-                let mut walker = Walker::new(layer, symbol, &Place::doer());
-                walker.value(callable.root());
-                walker.out
+                Drafted::of_body(layer, symbol, callable.root(), || own(&sig.params))
             }
             Callee::Made(made) => match made {
                 StepMade::Op(op) => Drafted::leaf(Reach::all(ReachesAll::op(op)), Reach::NOTHING),
@@ -527,9 +532,8 @@ impl Drafted {
                 };
                 match layer.bodies().open(Callable::Answer(answer)) {
                     Ok(Some(callable)) => {
-                        let mut walker = Walker::new(layer, symbol, &Place::doer());
-                        walker.value(callable.root());
-                        walker.out
+                        let given = || contract(layer, provided, symbol).reads;
+                        Drafted::of_body(layer, symbol, callable.root(), given)
                     }
                     Ok(None) => contract(layer, provided, symbol),
                     Err(_) => Drafted::leaf(Reach::all(ReachesAll::failed(symbol)), Reach::NOTHING),
@@ -565,9 +569,14 @@ impl Place {
     }
 }
 
+/// Each of the parameters `params`, read whole.
+fn own(params: &[ParamId]) -> Reach {
+    Reach::of_places(params.iter().copied().map(Place::param).collect())
+}
+
 /// What a function with no body reads: what the checker gives says.
 fn leaf(vocab: &Vocab, function: FnId, params: &[ParamId]) -> Reach {
-    let own_params = || Reach::of_places(params.iter().copied().map(Place::param).collect());
+    let own_params = || own(params);
     if vocab.ops.role(function.symbol()).is_some() {
         return own_params();
     }
@@ -575,7 +584,7 @@ fn leaf(vocab: &Vocab, function: FnId, params: &[ParamId]) -> Reach {
         // A function computed from its arguments, or giving them, reads its parameters.
         Some(GivenFn::CoreNative(_) | GivenFn::Native { .. } | GivenFn::Arguments) => own_params(),
         Some(GivenFn::Model(_)) => Reach::NOTHING,
-        Some(GivenFn::History) => Reach::all(ReachesAll::history(function)),
+        Some(GivenFn::History(_)) => Reach::all(ReachesAll::history(function)),
         None => Reach::all(ReachesAll::undescribed(function)),
     }
 }

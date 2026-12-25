@@ -10,13 +10,15 @@ use fair_syntax::NodeRef;
 
 use crate::eval::{DesignStated, Evaluator, FRAMES};
 use crate::library::NativeCall;
+use fair_names::symbols::forms::StatePlace;
 use fair_names::symbols::{
     Callable, FnId, Generic, Group as _, OfHolder as _, OpId, RuleId, Sym, TypeParamId,
 };
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
+use fair_sema::model::place::Root;
 use fair_sema::std_items::GivenFn;
-use fair_sema::std_items::role::CoreNative;
+use fair_sema::std_items::role::{CoreNative, HistoryFn};
 use fair_sema::term::Contract;
 use fair_terms::{Callee, Form, LocalRef, Op, Provided, ReadBy, TermRef};
 use fair_types::kind::TyId;
@@ -26,7 +28,7 @@ use super::atom::{Atom, AtomOf};
 use super::fold::{self, Fold};
 use super::forms::{UndecidedBounds, undecided_limits};
 use super::interpreted::{Computed, Kept, KnownAs, Once};
-use fair_value::{EvalValue, Evaluated, Interim, NoValue, Value};
+use fair_value::{EvalValue, Evaluated, Interim, NoValue, Value, ValueOf};
 
 use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, Why};
 use super::laws::{Defined, Head, Injection, Moments};
@@ -625,6 +627,47 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         Some(Ok(Meant::known(Interim::from(value), ty)))
     }
 
+    /// What the run the goal is asked along gives the call `t` of `of`, where
+    /// that says when an event came last: none anywhere else.
+    fn given_in_run(
+        &mut self,
+        t: TermRef<'m>,
+        of: ReadBy,
+        args: &Passed<'m, W>,
+        w: &mut W,
+    ) -> Option<Meaning<'m, W>> {
+        let case = self.case.clone().filter(|_| self.in_run())?;
+        let ReadBy::Fn(function) = of else {
+            return None;
+        };
+        let GivenFn::History(asked) = self.model.vocab().given_fn(function)? else {
+            return None;
+        };
+        let [event] = &known_args(args)?[..] else {
+            return None;
+        };
+        let event = match event {
+            ValueOf::Node(node) => node.declaration()?,
+            _ => return None,
+        };
+        let (moment, _) = self.moments();
+        let last = case.last(event, !moment.is_before())?;
+        let ty = self.resolved(t.ty());
+        let when = match asked {
+            _ if last == EvalValue::None => last,
+            HistoryFn::Last => last,
+            HistoryFn::Since => {
+                let now = Root::of(StatePlace::Var(self.model.vocab().now()));
+                let time = now.ty(self.model.signed().sigs(), None)?;
+                let now = Atom::of(AtomOf::Held(now, moment));
+                let now = self.atom(&now, time, t.at(), w).ok()?;
+                let passed = now.whole()?.as_num()?.checked_sub(last.as_num()?);
+                ValueOf::Num(passed.ok()?)
+            }
+        };
+        Some(Ok(Meant::known(Interim::from(when), ty)))
+    }
+
     /// Gives each rule under `of` that holds at every call of it, of the
     /// call `t` at `args` whose value is `value`. Such a rule's own call of
     /// `of` is its application alone.
@@ -1215,6 +1258,9 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         if let Some(given) = self.given_at_case(t, of, args) {
             return given;
         }
+        if let Some(when) = self.given_in_run(t, of, args, w) {
+            return when;
+        }
         let at = t.at();
         // What an op on a value promises is given of each call alone.
         let by_law = of.callable().filter(|of| self.reads_by_law(*of, w));
@@ -1760,7 +1806,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 let args: Vec<Interim> = known.iter().cloned().map(Interim::from).collect();
                 return Some(self.model_call(of, read, &args, at, w));
             }
-            GivenFn::Model(_) | GivenFn::Arguments | GivenFn::History => return None,
+            GivenFn::Model(_) | GivenFn::Arguments | GivenFn::History(_) => return None,
         };
         Some(evaluated_meaning(value, ty))
     }

@@ -663,7 +663,11 @@ impl Design {
         match NodePath::scope(words) {
             Ok(None) => Ok(Region(Regions::Folder(FolderPath::top()))),
             Ok(Some(path)) => self.region_of(&path),
-            Err(_) => Err(Error(crate::error::Failed::NoRegion(words.to_owned()))),
+            // A key may start with a digit, which no name does.
+            Err(_) => (words.parse::<NodeName>().ok())
+                .and_then(|name| self.resolve(&name).ok())
+                .map(|key| Region(Regions::Node(key)))
+                .ok_or_else(|| Error(crate::error::Failed::NoRegion(words.to_owned()))),
         }
     }
 

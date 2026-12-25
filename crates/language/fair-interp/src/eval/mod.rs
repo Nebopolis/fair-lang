@@ -3,7 +3,7 @@
 //! each of its answers is a value, a [`Partial`] or a truth, in which a
 //! template with a hole has no value.
 
-use fair_names::symbols::{FnId, Sym};
+use fair_names::symbols::{FieldId, FnId, Sym};
 use fair_sema::model::declared::{Any, Declared, ObligationRef, kind};
 use fair_syntax::NodeRef;
 
@@ -184,6 +184,11 @@ impl<'m> Eval<'m> {
     /// Whether `ty` says something of its values whole.
     pub(crate) fn asks_whole(&self, ty: TyId) -> bool {
         self.session.asks_whole(ty)
+    }
+
+    /// Whether no two members of a collection share the value of `field`.
+    pub(crate) fn is_unique(&self, field: FieldId) -> bool {
+        self.session.is_unique(field)
     }
 
     /// The ends `ty` states of its values whole.

@@ -3,17 +3,22 @@
 //! takes the next step.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::rc::Rc;
 
 use fair_lang_base::Rational;
-use fair_names::symbols::{FieldId, Sym, VariantId};
+use fair_names::symbols::{FieldId, RuleId, Sym, VarId, VariantId};
 use fair_sema::model::Modelled;
+use fair_sema::model::place::Root;
 use fair_syntax::{CollectionKind, NodeRef};
+use fair_terms::ReadBy;
 use fair_types::kind::{Base, EnumHeld, TyForm, TyId, kinds};
 use fair_types::num::NumBase;
 use fair_value::{EvalValue, Opaque, ValueOf};
 
+use super::along::{Along, Claim, Graph};
+use super::mail::Mail;
+use super::run::{At, Far, Held, Kept, Running};
 use super::{Cut, Input, Reads, Stand, for_each_leaf};
 use crate::eval::Eval;
 use crate::interp::ends::Ends;
@@ -24,6 +29,12 @@ const EVERY: usize = 4096;
 /// The most ints a type holds that are each tried of one input or member
 /// among others.
 const FEW: usize = 256;
+
+/// The most states of runs that are kept.
+const STATES: usize = 20_000;
+
+/// How many types within one another are read for how many values one has.
+const NESTED: usize = 4;
 
 /// How deep a value nests before each part of it is its least.
 const DEEP: usize = 12;
@@ -110,12 +121,22 @@ struct Learned {
     written: BTreeSet<EvalValue>,
     /// The texts its functions look for.
     sought: BTreeSet<&'static str>,
+    /// The machines beside its own a run takes steps of.
+    machines: BTreeSet<usize>,
+    /// The rules of states a run is given.
+    rules: BTreeSet<RuleId>,
+    /// Whether runs note when each event comes.
+    timed: bool,
+    /// Whether what a step sends comes once, and in turn.
+    ordered: bool,
 }
 
 impl Learned {
     /// How much it holds, which only grows.
     fn count(&self) -> usize {
-        self.fields.len() + self.inside.len() + self.written.len() + self.sought.len()
+        let read = self.fields.len() + self.inside.len() + self.written.len() + self.sought.len();
+        let runs = usize::from(self.timed) + usize::from(self.ordered);
+        read + self.machines.len() + self.rules.len() + runs
     }
 }
 
@@ -169,8 +190,17 @@ struct Small {
     cut: Option<Cut>,
 }
 
+/// What the value a case makes is.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Makes {
+    /// What a place holds before a step of a run.
+    Before,
+    #[default]
+    Other,
+}
+
 /// What one case holds.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Now {
     /// Each input the case read, with its value, or none where it has none.
     pub(super) inputs: Vec<(Input, Option<EvalValue>)>,
@@ -180,7 +210,7 @@ pub(super) struct Now {
     /// The type each was made of.
     made_of: Vec<(EvalValue, TyId)>,
     /// Each way the fields a type's values are only compared by were filled.
-    rests: Vec<((TyId, Option<VariantId>), usize)>,
+    rests: Vec<(Holder, usize)>,
     /// The value of each input that is no text, number or opaque value, by
     /// its type with no refinement.
     wholes: Vec<(TyId, EvalValue)>,
@@ -207,6 +237,82 @@ pub(super) struct Now {
     pub(super) places: usize,
     /// Whether small values stand for each in such a binder.
     pub(super) stand: Stand,
+    makes: Makes,
+    /// Where the run it takes stands, where it takes one.
+    pub(super) run: Option<Running>,
+}
+
+/// A call of what no body computes, at its arguments.
+type Call = (ReadBy, Box<[EvalValue]>);
+
+/// All that what comes after a state of a run reads of what was before.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct State {
+    /// What each place read or written so far holds there.
+    held: BTreeMap<At, Option<EvalValue>>,
+    /// What each call gave, the same all along the run.
+    calls: BTreeMap<Call, Option<EvalValue>>,
+    kept: Kept,
+}
+
+/// The places and the calls a state says something of.
+type SaysOf = (Box<[At]>, Box<[Call]>);
+
+/// The states runs reached.
+#[derive(Default)]
+struct Reached {
+    /// Each with its place in the graph, where a rule asks for one.
+    each: HashMap<State, usize>,
+    /// What each says something of.
+    said: BTreeSet<SaysOf>,
+}
+
+impl Reached {
+    /// Whether what may come after `state` may come after one already reached:
+    /// one that says the same of less, as what it does not say may be anything.
+    fn covers(&self, state: &State) -> bool {
+        let sure = state.kept.as_sure();
+        self.said.iter().any(|(places, calls)| {
+            let held = places
+                .iter()
+                .map(|at| Some((at.clone(), state.held.get(at)?.clone())));
+            let gave = calls
+                .iter()
+                .map(|call| Some((call.clone(), state.calls.get(call)?.clone())));
+            let (Some(held), Some(calls)) = (held.collect(), gave.collect()) else {
+                return false;
+            };
+            let kept = state.kept.clone();
+            let mut less = State { held, calls, kept };
+            self.each.contains_key(&less)
+                || sure.as_ref().is_some_and(|sure| {
+                    less.kept.clone_from(sure);
+                    self.each.contains_key(&less)
+                })
+        })
+    }
+
+    /// Adds `state`, with its place in the graph.
+    fn adds(&mut self, state: State, at: usize) {
+        let said = (
+            state.held.keys().cloned().collect(),
+            state.calls.keys().cloned().collect(),
+        );
+        self.said.insert(said);
+        self.each.insert(state, at);
+    }
+}
+
+/// A record or a variant, by its type with no refinement.
+type Holder = (TyId, Option<VariantId>);
+
+/// What values hold.
+#[derive(Default)]
+struct Had {
+    /// The texts, numbers and opaque values, by their type with no refinement.
+    met: Vec<(TyId, EvalValue)>,
+    /// How the fields nothing reads were filled.
+    rests: BTreeSet<(Holder, usize)>,
 }
 
 /// The values of the cases of one size.
@@ -236,7 +342,7 @@ pub(super) struct Values<'m> {
     /// Values that differ of each type the question does not read.
     ways: HashMap<TyId, Ways<EvalValue>>,
     /// The ways to fill the fields the question does not read.
-    rests: HashMap<(TyId, Option<VariantId>), Ways<Filled>>,
+    rests: HashMap<Holder, Ways<Filled>>,
     /// The small values of each type read inside.
     smalls: HashMap<TyId, Rc<Small>>,
     /// The results a call is given one of, by its type, where the case fills a
@@ -252,6 +358,16 @@ pub(super) struct Values<'m> {
     pub(super) cut: BTreeSet<Cut>,
     /// The first type of which too few values were found.
     pub(super) unmade: Option<TyId>,
+    reached: Reached,
+    pub(super) graph: Graph,
+    /// Those the cases to come go on from, the nearest to a start first.
+    from: VecDeque<Now>,
+    /// What each case starts with: the state it goes on from, where it is of a
+    /// run that started.
+    root: Now,
+    /// Whether runs go on from there, the same for each step they may take:
+    /// none until one is asked for.
+    goes_on: Option<bool>,
     pub(super) now: Now,
 }
 
@@ -288,6 +404,11 @@ impl<'m> Values<'m> {
             leaves_some: false,
             cut: BTreeSet::new(),
             unmade: None,
+            reached: Reached::default(),
+            graph: Graph::default(),
+            from: VecDeque::new(),
+            root: Now::default(),
+            goes_on: None,
             now: Now::default(),
         }
     }
@@ -304,11 +425,26 @@ impl<'m> Values<'m> {
             self.smalls.clear();
             self.rests.clear();
             self.cut.clear();
+            self.reached = Reached::default();
+            self.graph = Graph::default();
+            self.from.clear();
+            (self.root, self.goes_on) = (Now::default(), None);
         } else if !self.path.again(0) {
-            return false;
+            // Each step from one state was taken, so runs go on from the next.
+            let Some(state) = self.from.pop_front() else {
+                return false;
+            };
+            (self.root, self.goes_on) = (state, None);
+            self.path = Path::default();
         }
-        self.now = Now::default();
+        self.now = self.root.clone();
         true
+    }
+
+    /// Takes the case from its first choice again.
+    pub(super) fn again(&mut self) {
+        self.path.at = 0;
+        self.now = self.root.clone();
     }
 
     /// Takes in what evaluation was found to read.
@@ -339,6 +475,291 @@ impl<'m> Values<'m> {
         }
     }
 
+    /// The choice this case takes of `count` things that are no value.
+    pub(super) fn choose(&mut self, count: usize) -> usize {
+        self.path.of(count)
+    }
+
+    /// std's `now`.
+    pub(super) fn now_var(&self) -> VarId {
+        self.model.vocab().now()
+    }
+
+    /// The type of what the place at `path` of `root` holds, through the
+    /// fields of records.
+    pub(super) fn place_ty(&self, root: Root, path: &[FieldId]) -> Option<TyId> {
+        let signed = self.model.signed();
+        let whole = root.ty(signed.sigs(), None)?;
+        path.iter()
+            .try_fold(whole, |ty, field| signed.field_ty(self.bare(ty), *field))
+    }
+
+    /// The fields of a record of `ty`, none for any other type.
+    pub(super) fn fields_of(&self, ty: TyId) -> Option<Vec<FieldId>> {
+        let signed = self.model.signed();
+        let TyForm::Record(form) = signed.types().kind(self.bare(ty)) else {
+            return None;
+        };
+        Some(signed.names().layouts().fields_of(form.of)?.ok()?.collect())
+    }
+
+    /// The record of `ty` whose fields hold `each`: none, which refuses the
+    /// case, where `ty` has none such.
+    pub(super) fn record(&mut self, ty: TyId, each: Filled) -> Option<EvalValue> {
+        let signed = self.model.signed();
+        let TyForm::Record(form) = signed.types().kind(self.bare(ty)) else {
+            return None;
+        };
+        let made = ValueOf::record(form.of, signed.names().layouts(), each).ok()?;
+        let allows = self.allows(ty, &made);
+        self.now.refused |= !allows;
+        allows.then_some(made)
+    }
+
+    /// Which machines beside its own a run takes steps of, among those of the
+    /// design, and the rules of states it is given.
+    pub(super) fn needed(&self) -> (BTreeSet<usize>, BTreeSet<RuleId>) {
+        (self.learned.machines.clone(), self.learned.rules.clone())
+    }
+
+    /// How much runs were found to need.
+    pub(super) fn needs(&self) -> usize {
+        let runs = usize::from(self.learned.timed) + usize::from(self.learned.ordered);
+        self.learned.machines.len() + self.learned.rules.len() + runs
+    }
+
+    /// Notes that runs take steps of `machines` too.
+    pub(super) fn joins(&mut self, machines: Vec<usize>) {
+        self.learned.machines.extend(machines);
+    }
+
+    /// Notes that `rule` is given of each state of a run.
+    pub(super) fn gives(&mut self, rule: RuleId) {
+        self.learned.rules.insert(rule);
+    }
+
+    /// Whether runs note when each event comes.
+    pub(super) const fn is_timed(&self) -> bool {
+        self.learned.timed
+    }
+
+    /// Notes that runs note when each event comes: whether that is new.
+    pub(super) const fn times(&mut self) -> bool {
+        !std::mem::replace(&mut self.learned.timed, true)
+    }
+
+    /// Whether what a step sends comes once, and in turn.
+    pub(super) const fn is_ordered(&self) -> bool {
+        self.learned.ordered
+    }
+
+    /// Notes that what a step sends is to come once, and in turn.
+    pub(super) const fn orders(&mut self) {
+        self.learned.ordered = true;
+    }
+
+    /// Whether runs may take more steps than `far` says each does: as long as
+    /// they are all there is left to ask.
+    pub(super) fn may_go_on(&mut self, taken: usize, far: Far) -> bool {
+        let grows = || self.cut.iter().any(|cut| cut.grows());
+        let goes_on = || taken < far.each || taken < far.most && !grows();
+        *self.goes_on.get_or_insert_with(goes_on)
+    }
+
+    /// Has cases go on from the state the run stands in, after those from each
+    /// state reached before.
+    pub(super) fn goes_on_from(&mut self) {
+        let mut state = self.now.clone();
+        state.inputs.retain(|(input, _)| !input.is_of_run());
+        self.from.push_back(state);
+        if self.reached.each.len() > STATES {
+            self.left.set(0);
+        }
+    }
+
+    /// Notes that runs go on from the state the run stands in that are not
+    /// followed.
+    pub(super) fn leaves_off(&mut self) {
+        self.cut.insert(Cut::Steps);
+        if let Some(at) = self.now.run.as_ref().and_then(|run| run.from) {
+            self.graph.leaves_off(at);
+        }
+    }
+
+    /// Whether some run reached a state.
+    pub(super) fn has_reached(&self) -> bool {
+        !self.reached.each.is_empty()
+    }
+
+    /// Whether a run, along which `along` is asked where some rule is, is the
+    /// first to reach the state it stands in: another that does goes on as it
+    /// did.
+    pub(super) fn reaches(&mut self, along: Option<&Along<'_>>) -> bool {
+        let Some(run) = &self.now.run else {
+            return true;
+        };
+        let calls = self
+            .now
+            .inputs
+            .iter()
+            .filter_map(|(input, value)| match input {
+                Input::Call(of, args) => Some(((*of, args.clone()), value.clone())),
+                Input::Atom(_) | Input::At(..) => None,
+            });
+        let (held, kept) = run.stands();
+        let state = State {
+            held: held.clone(),
+            calls: calls.collect(),
+            kept: kept.clone(),
+        };
+        let Some(along) = along.filter(|along| along.waits()) else {
+            let is_first = !self.reached.covers(&state);
+            if is_first {
+                self.reached.adds(state, 0);
+            }
+            return is_first;
+        };
+        // What a run comes to in the end is asked of each state alone.
+        let known = self.reached.each.get(&state).copied();
+        let at = known.unwrap_or_else(|| {
+            let at = self.graph.adds();
+            self.reached.adds(state, at);
+            at
+        });
+        if let Some(run) = &mut self.now.run {
+            let is_later =
+                |nth: &usize| matches!(along.claims[*nth], Claim::Eventually(_) | Claim::Until(..));
+            let owes = run.kept.carried.owes.iter().copied();
+            let waits = owes.filter(is_later).collect();
+            self.graph.stands(at, run.came(), run.started(), waits);
+            run.from = Some(at);
+        }
+        known.is_none()
+    }
+
+    /// Forgets each value the run met that no place holds any more, nor what
+    /// was sent, nor a call that has its result: what it takes from here on may
+    /// be it as well as any other new one.
+    pub(super) fn forget(&mut self, held: &Held, mail: &Mail) {
+        let mut had = Had::default();
+        let mut wholes = Vec::new();
+        let places = held.iter().filter_map(|((root, path), value)| {
+            Some((self.place_ty(*root, path)?, value.as_ref()?))
+        });
+        for (ty, value) in mail.each().chain(places) {
+            self.holds(ty, value, &mut had);
+            let bare = self.bare(ty);
+            if !self.is_leaf(bare) {
+                wholes.push((bare, value.clone()));
+            }
+        }
+        // The types of what a call is at are not known here, so all that was
+        // met of what it holds is kept.
+        let mut of_calls = Vec::new();
+        for (input, value) in &self.now.inputs {
+            if let Input::Call(_, args) = input {
+                of_calls.extend(args.iter().chain(value));
+            }
+        }
+        let mut leaves = BTreeSet::new();
+        for value in &of_calls {
+            for_each_leaf(value, &mut |one| {
+                leaves.insert(one.clone());
+            });
+        }
+        let is_plain = |one: &&EvalValue| match one {
+            ValueOf::Text(_)
+            | ValueOf::Num(_)
+            | ValueOf::Opaque(_)
+            | ValueOf::Truth(_)
+            | ValueOf::None => true,
+            ValueOf::Variant(fields) => fields.iter().next().is_none(),
+            _ => false,
+        };
+        if !of_calls.iter().all(is_plain) {
+            had.rests.extend(self.now.rests.iter().copied());
+        }
+        wholes.extend(
+            { self.now.wholes.iter() }
+                .filter(|(_, one)| of_calls.contains(&one))
+                .cloned(),
+        );
+        had.met.extend(
+            { self.now.met.iter() }
+                .filter(|(_, one)| leaves.contains(one))
+                .cloned(),
+        );
+        for each in [&mut had.met, &mut wholes] {
+            each.sort();
+            each.dedup();
+        }
+        (self.now.met, self.now.wholes) = (had.met, wholes);
+        self.now.rests = had.rests.into_iter().collect();
+    }
+
+    /// Adds to `had` what `value`, of `ty`, holds.
+    fn holds(&self, ty: TyId, value: &EvalValue, had: &mut Had) {
+        let bare = self.bare(ty);
+        let signed = self.model.signed();
+        if self.is_leaf(bare) {
+            if self.is_leaf_of(bare, value) {
+                had.met.push((bare, value.clone()));
+            }
+            return;
+        }
+        match (signed.types().kind(bare), value) {
+            (_, ValueOf::Record(fields)) => {
+                self.filled((bare, None), value, had);
+                for (field, one) in fields.iter() {
+                    if let Some(ty) = signed.field_ty(bare, field) {
+                        self.holds(ty, one, had);
+                    }
+                }
+            }
+            (TyForm::Enum(_) | TyForm::Arm(_), ValueOf::Variant(fields)) => {
+                self.filled((bare, Some(fields.of())), value, had);
+                for (field, one) in fields.iter() {
+                    if let Some(ty) = signed.field_ty(bare, field) {
+                        self.holds(ty, one, had);
+                    }
+                }
+            }
+            (TyForm::Optional(kinds::Optional(of)), one) => self.holds(*of, one, had),
+            (TyForm::Listed(form), ValueOf::List(_) | ValueOf::Set(_)) => {
+                for one in value.members().unwrap_or_default() {
+                    self.holds(form.of, one, had);
+                }
+            }
+            (TyForm::Map(form), ValueOf::Map(pairs)) => {
+                for (key, held) in pairs {
+                    self.holds(form.key, key, had);
+                    self.holds(form.value, held, had);
+                }
+            }
+            (TyForm::Tuple(kinds::Tuple(types)), ValueOf::Tuple(items)) => {
+                for (ty, one) in types.iter().zip(items.iter()) {
+                    self.holds(*ty, one, had);
+                }
+            }
+            (TyForm::Sum(kinds::Sum(arms)), one) => {
+                arms.iter().for_each(|ty| self.holds(*ty, one, had));
+            }
+            _ => {}
+        }
+    }
+
+    /// Adds to `had` how the fields of `value`, of `holder`, that nothing reads
+    /// were filled.
+    fn filled(&self, holder: Holder, value: &EvalValue, had: &mut Had) {
+        let Some(ways) = self.rests.get(&holder) else {
+            return;
+        };
+        let is_way =
+            |way: &Filled| (way.iter()).all(|(field, one)| value.field(*field) == Some(one));
+        let nth = ways.each.iter().position(is_way);
+        had.rests.extend(nth.map(|nth| (holder, nth)));
+    }
+
     pub(super) fn bare(&self, ty: TyId) -> TyId {
         self.model.signed().types().unrefined(ty)
     }
@@ -348,6 +769,15 @@ impl<'m> Values<'m> {
         if let Some((_, known)) = self.now.inputs.iter().find(|(one, _)| *one == input) {
             return known.clone();
         }
+        self.now.makes = match &input {
+            Input::Atom(atom) | Input::At(_, atom)
+                if self.now.run.is_some()
+                    && atom.held_at().is_some_and(|(_, at)| at.is_before()) =>
+            {
+                Makes::Before
+            }
+            Input::Atom(_) | Input::At(..) | Input::Call(..) => Makes::Other,
+        };
         // Nothing after a refused value is worth a choice.
         let made = match &input {
             Input::Call(..) if self.fills() => Self::listed,
@@ -536,7 +966,7 @@ impl<'m> Values<'m> {
 
     /// Whether `value`, each part of which is of its type, meets all `ty`
     /// asks of its values.
-    fn allows(&mut self, ty: TyId, value: &EvalValue) -> bool {
+    pub(super) fn allows(&mut self, ty: TyId, value: &EvalValue) -> bool {
         if !self.asks_whole(ty) {
             return true;
         }
@@ -907,17 +1337,39 @@ impl<'m> Values<'m> {
         }
     }
 
+    /// Whether the question or a type reads `field` on its own, or no two
+    /// members of a collection share its value.
+    fn is_read(&self, field: FieldId) -> bool {
+        self.learned.fields.contains(&field) || self.typed.is_unique(field)
+    }
+
+    /// The fields the values `all` hold that nothing reads, where each holds
+    /// one value wherever it stands: which one says nothing.
+    pub(super) fn unread_in<'v>(
+        &self,
+        all: impl Iterator<Item = &'v EvalValue>,
+    ) -> BTreeSet<FieldId> {
+        let mut held: BTreeMap<FieldId, BTreeSet<&EvalValue>> = BTreeMap::new();
+        for value in all {
+            value.each_field(&mut |field, value| {
+                held.entry(field).or_default().insert(value);
+            });
+        }
+        held.retain(|field, each| each.len() == 1 && !self.is_read(*field));
+        held.into_keys().collect()
+    }
+
     /// The parts `fields` of a value of `holder`: each one the question or a
-    /// type reads on its own, and the others together, as filled before or in
-    /// a new way.
+    /// type reads on its own, one no two members of a collection share the
+    /// value of too, and the others together, as filled before or in a new way.
     fn fields(
         &mut self,
-        holder: (TyId, Option<VariantId>),
+        holder: Holder,
         fields: Vec<FieldId>,
         depth: usize,
     ) -> Option<Vec<(FieldId, EvalValue)>> {
         let (read, rest): (Vec<_>, Vec<_>) =
-            (fields.into_iter()).partition(|field| self.learned.fields.contains(field));
+            (fields.into_iter()).partition(|field| self.is_read(*field));
         let mut made = Vec::with_capacity(read.len() + rest.len());
         for field in read {
             let ty = self.model.signed().field_ty(holder.0, field)?;
@@ -931,8 +1383,7 @@ impl<'m> Values<'m> {
 
     /// The fields `fields` of a value of `holder`, which the question does not
     /// read, filled as in a value the case had or in a new way.
-    fn rest_of(&mut self, holder: (TyId, Option<VariantId>), fields: &[FieldId]) -> Option<Filled> {
-        self.cut.insert(Cut::Compared);
+    fn rest_of(&mut self, holder: Holder, fields: &[FieldId]) -> Option<Filled> {
         let ways = if let Some(known) = self.rests.get(&holder) {
             known.clone()
         } else {
@@ -940,18 +1391,23 @@ impl<'m> Values<'m> {
             self.rests.insert(holder, ways.clone());
             ways
         };
+        // Where these are all there are, any one not had is as good as another.
+        if !ways.whole {
+            self.cut.insert(Cut::Compared);
+        }
         let had = self.now.rests.iter().filter(|(of, _)| *of == holder);
-        let had = had.map(|(_, nth)| nth + 1).max().unwrap_or(0);
-        let new = had < ways.each.len();
-        if !new && !ways.whole {
+        let had: BTreeSet<usize> = had.map(|(_, nth)| *nth).collect();
+        let new = (0..ways.each.len()).find(|nth| !had.contains(nth));
+        if new.is_none() && !ways.whole {
             self.unmade.get_or_insert(holder.0);
         }
-        if !new && had == 0 {
+        if new.is_none() && had.is_empty() {
             self.now.refused = true;
             return None;
         }
-        let nth = self.path.of(had + usize::from(new));
-        self.now.new += usize::from(nth == had);
+        let at = self.path.of(had.len() + usize::from(new.is_some()));
+        self.now.new += usize::from(at == had.len());
+        let nth = had.into_iter().nth(at).or(new)?;
         self.now.rests.push((holder, nth));
         ways.each.get(nth).cloned()
     }
@@ -971,19 +1427,98 @@ impl<'m> Values<'m> {
         })
     }
 
-    /// The members of a collection: at most this size of them.
-    fn many(&mut self, ty: TyId, depth: usize) -> Option<Vec<EvalValue>> {
-        self.cut.insert(Cut::Members);
+    /// The members of a collection: at most this size of them, and at most
+    /// `all`, where it has no more.
+    fn many(&mut self, ty: TyId, depth: usize, all: Option<usize>) -> Option<Vec<EvalValue>> {
         let most = if depth >= DEEP { 0 } else { self.size };
+        let most = if let Some(all) = all.filter(|all| *all <= most) {
+            all
+        } else {
+            self.cut.insert(Cut::Members);
+            most
+        };
         let count = self.path.of(most + 1);
         (0..count).map(|_| self.value(ty, depth + 1)).collect()
+    }
+
+    /// How many values `ty` has at most, where its form alone says few, asked
+    /// `deep` types within another.
+    fn count_of(&mut self, ty: TyId, deep: usize) -> Option<usize> {
+        if deep > NESTED {
+            return None;
+        }
+        let bare = self.bare(ty);
+        let signed = self.model.signed();
+        let layouts = signed.names().layouts();
+        let held: Vec<Vec<FieldId>> = match signed.types().kind(bare) {
+            TyForm::Base(kinds::BaseOf(Base::Bool)) => return Some(2),
+            TyForm::Base(kinds::BaseOf(Base::Num(NumBase::Int))) => {
+                return self.between(ty)?.count().into();
+            }
+            TyForm::None(_) => return Some(1),
+            TyForm::Optional(kinds::Optional(of)) => {
+                return Some(self.count_of(*of, deep + 1)? + 1);
+            }
+            TyForm::Record(form) => vec![layouts.fields_of(form.of)?.ok()?.collect()],
+            TyForm::Enum(form) => {
+                let each = match &form.held {
+                    EnumHeld::All => signed.names().symbols().variants(form.of).to_vec(),
+                    EnumHeld::Only(some) => some.to_vec(),
+                };
+                let fields = |of: VariantId| Some(layouts.payload_fields(of)?.ok()?.collect());
+                each.into_iter().map(fields).collect::<Option<_>>()?
+            }
+            _ => return None,
+        };
+        let mut all = 0;
+        for fields in held {
+            let mut each = 1;
+            for field in fields {
+                let field_ty = signed.field_ty(bare, field)?;
+                each *= self.count_of(field_ty, deep + 1)?;
+                if each > FEW {
+                    return None;
+                }
+            }
+            all += each;
+        }
+        (all <= FEW).then_some(all)
+    }
+
+    /// The fields of `ty`, a record, no two members of a collection a step
+    /// starts from share the value of.
+    fn unique_of(&self, ty: TyId) -> Vec<FieldId> {
+        let mut fields = self.fields_of(ty).unwrap_or_default();
+        fields.retain(|field| self.typed.is_unique(*field));
+        fields
     }
 
     /// The members of a set, each once. Where none holds what is new, any
     /// other order of them is another case, and one of them does.
     fn many_apart(&mut self, ty: TyId, depth: usize) -> Option<Vec<EvalValue>> {
         let new = self.now.new;
-        let each = self.many(ty, depth)?;
+        let starts = depth == 0 && self.now.makes == Makes::Before;
+        let unique = if starts {
+            self.unique_of(ty)
+        } else {
+            Vec::new()
+        };
+        let mut all = self.count_of(ty, 0);
+        for field in &unique {
+            let ty = self.model.signed().field_ty(self.bare(ty), *field)?;
+            let of_field = self.count_of(ty, 0);
+            all = all.map_or(of_field, |all| {
+                Some(of_field.map_or(all, |one| all.min(one)))
+            });
+        }
+        let each = self.many(ty, depth, all)?;
+        let is_shared = |field: &FieldId| {
+            let values: BTreeSet<_> = each.iter().map(|one| one.field(*field)).collect();
+            values.len() < each.len()
+        };
+        if unique.iter().any(is_shared) {
+            return None;
+        }
         let apart = if self.now.new == new {
             each.is_sorted_by(|a, b| a < b)
         } else {
@@ -1045,7 +1580,7 @@ impl<'m> Values<'m> {
                 ValueOf::variant(*of, layouts, fields).ok()?
             }
             TyForm::Listed(form) => match form.kind {
-                CollectionKind::List => EvalValue::List(self.many(form.of, depth)?.into()),
+                CollectionKind::List => EvalValue::List(self.many(form.of, depth, None)?.into()),
                 CollectionKind::Set => {
                     EvalValue::Set(self.many_apart(form.of, depth)?.into_iter().collect())
                 }

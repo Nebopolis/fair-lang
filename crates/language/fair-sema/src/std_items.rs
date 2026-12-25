@@ -436,7 +436,7 @@ impl Gives {
         }
         for &role in HistoryFn::ALL {
             for function in history_fns.each(role) {
-                functions.entry(function).or_insert(GivenFn::History);
+                functions.entry(function).or_insert(GivenFn::History(role));
             }
         }
         for function in ModelRole::run(model) {
@@ -500,7 +500,7 @@ pub enum GivenFn {
     /// One that reads the design's own nodes.
     Model(ModelFn),
     /// One that reads when an occasion last took place.
-    History,
+    History(HistoryFn),
 }
 
 impl GivenFn {
@@ -510,7 +510,7 @@ impl GivenFn {
             GivenFn::Model(_) => true,
             GivenFn::CoreNative(native) => native.reads_design(),
             GivenFn::Native { reads_design } => reads_design,
-            GivenFn::Arguments | GivenFn::History => false,
+            GivenFn::Arguments | GivenFn::History(_) => false,
         }
     }
 }

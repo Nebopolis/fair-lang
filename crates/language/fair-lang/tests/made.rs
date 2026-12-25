@@ -315,7 +315,7 @@ component c
   effect bump writes cur.n
     rule r_bump must then cur.n' = cur.n + 1
   effect dec writes cur.n
-    rule r_dec must then cur.n' = cur.n - 1
+    rule r_dec must then cur.n' = cur.n - 2
   machine m over cur.state on ev initial idle otherwise stay
     idle on go → busy do bump
     busy on stop → idle do dec

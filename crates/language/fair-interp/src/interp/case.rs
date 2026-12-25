@@ -8,13 +8,13 @@
 //! a record, the letters of a text or the size of a number, is found as it
 //! is evaluated, and the cases then start again with that varied too.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use fair_base::{Cited, CitedText};
 use fair_names::symbols::{FieldId, RuleId, Sym};
-use fair_sema::model::declared::{ObligationRef, kind};
+use fair_sema::model::declared::{Declared, ObligationRef, kind};
 use fair_sema::model::value::{ModelPartial, ModelValue};
 use fair_sema::term::Contract;
 use fair_terms::{Op, ReadBy};
@@ -22,7 +22,7 @@ use fair_types::SignedFiles;
 use fair_types::kind::TyId;
 use fair_value::{EvalValue, NoValue, Partial, Value, ValueOf};
 
-use super::atom::Atom;
+use super::atom::{Atom, AtomOf};
 use super::forms::skolem_plan;
 use super::interpreted::{Computed, Interpreted, Once};
 use super::laws::Linked;
@@ -31,9 +31,16 @@ use super::session::{Interpreting, Trusted};
 use super::trial::{Trial, input_atom};
 use crate::eval::{DesignStated, Eval, Evaluator, GivenHolds, Met};
 
+mod along;
 mod made;
+mod mail;
+mod run;
 
+use along::Along;
+pub use along::Waited;
 use made::Values;
+use run::Runs;
+pub use run::{Far, OfRuns, Ran};
 
 /// What evaluation of a question read of the values it met.
 #[derive(Default)]
@@ -97,8 +104,13 @@ impl Case<'_> {
     /// The value of the input `atom`, of the type `ty`, the same at each
     /// read; none where the case makes none.
     pub(super) fn input(&self, atom: &Atom, ty: TyId) -> Option<EvalValue> {
-        let input = Input::Atom(atom.clone());
-        self.values.as_ref()?.borrow_mut().input(input, ty)
+        let mut values = self.values.as_ref()?.borrow_mut();
+        // What an op a step takes carries is each step's own.
+        let input = match (&atom.root, &values.now.run) {
+            (AtomOf::OpArg(..), Some(run)) => Input::At(run.taken(), atom.clone()),
+            _ => Input::Atom(atom.clone()),
+        };
+        values.input(input, ty)
     }
 
     /// The value of the call of `of`, which no body computes, at `args`, of
@@ -133,7 +145,7 @@ impl Case<'_> {
             .iter()
             .filter_map(|(input, _)| match input {
                 Input::Call(of, args) => Some((*of, args.clone())),
-                Input::Atom(_) => None,
+                Input::Atom(_) | Input::At(..) => None,
             });
         calls.collect()
     }
@@ -463,20 +475,32 @@ fn for_each_leaf<T: Ord>(value: &ValueOf<T>, each: &mut dyn FnMut(&ValueOf<T>)) 
 }
 
 /// What a case gives a value.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 enum Input {
     /// An input of the goal, or a choice of the design.
     Atom(Atom),
+    /// What the step a run takes after this many reads that is its own.
+    At(u32, Atom),
     /// A call at these arguments of what no body computes.
     Call(ReadBy, Box<[EvalValue]>),
 }
 
 impl Input {
+    /// Whether a run gives it in one of its states: what a place holds there,
+    /// or what is a step's own.
+    fn is_of_run(&self) -> bool {
+        match self {
+            Input::At(..) => true,
+            Input::Atom(atom) => atom.held_at().is_some(),
+            Input::Call(..) => false,
+        }
+    }
+
     /// It, as a message names it: `n`, `load(1)`.
     fn shown(&self, signed: &SignedFiles) -> CitedText<Cited> {
         let symbols = signed.names().symbols();
         match self {
-            Input::Atom(atom) => atom.shown(symbols),
+            Input::Atom(atom) | Input::At(_, atom) => atom.shown(symbols),
             Input::Call(of, args) => call_shown(*of, args, signed),
         }
     }
@@ -518,6 +542,8 @@ enum Cut {
     /// The small values of the type of this variable, of a `∀` or a `∃`,
     /// stand for every value of it.
     Stand(Sym),
+    /// A run may take more steps.
+    Steps,
 }
 
 /// Whether the small values of a type stand for every value of a variable of a
@@ -538,7 +564,9 @@ impl Cut {
     /// Whether a larger size has cases this one has not.
     const fn grows(self) -> bool {
         match self {
-            Cut::Members | Cut::Inside | Cut::Ends(_) | Cut::Depth | Cut::Stand(_) => true,
+            Cut::Members | Cut::Inside | Cut::Ends(_) | Cut::Depth | Cut::Stand(_) | Cut::Steps => {
+                true
+            }
             Cut::Compared | Cut::Called => false,
         }
     }
@@ -562,6 +590,9 @@ pub enum Asked<'q, 'm> {
     /// Whether all that is stated of these calls no body gives does, each with
     /// what it gave, but for this rule.
     Calls(&'q [Gave], Option<RuleId>),
+    /// This, of runs that start in an initial state and take at most this
+    /// many steps before the one asked last.
+    Run(OfRuns<'m>, Far),
 }
 
 /// A call no body gives at these arguments, and what it gave.
@@ -634,6 +665,13 @@ pub struct Cases<'q, 'm> {
     why: RefCell<Option<NoValue>>,
     case: Case<'m>,
     values: Rc<RefCell<Values<'m>>>,
+    /// Each machine whose steps a run may take, the goal's own first.
+    runs: OnceCell<Vec<Runs<'m>>>,
+    /// What the rule asked along each run asks of it: none within where that
+    /// is not read.
+    along: OnceCell<Option<Along<'m>>>,
+    /// What the rule read in the step of a run that breaks it.
+    read: RefCell<Vec<(Atom, EvalValue)>>,
 }
 
 impl std::fmt::Debug for Cases<'_, '_> {
@@ -684,6 +722,9 @@ impl<'q, 'm> Cases<'q, 'm> {
             why: RefCell::new(None),
             case,
             values,
+            runs: OnceCell::new(),
+            along: OnceCell::new(),
+            read: RefCell::default(),
         }
     }
 
@@ -707,8 +748,12 @@ impl<'q, 'm> Cases<'q, 'm> {
         self.case.calls.borrow_mut().clear();
         let seen = std::mem::take(&mut self.case.reads.borrow_mut().seen);
         {
-            let now = &mut self.values.borrow_mut().now;
-            (now.stand, now.fills) = (Stand::May, false);
+            let mut values = self.values.borrow_mut();
+            // A run takes its step again.
+            if matches!(self.asked, Asked::Run(..)) {
+                values.again();
+            }
+            (values.now.stand, values.now.fills) = (Stand::May, false);
         }
         let again = self.said();
         self.case.saw(seen);
@@ -728,9 +773,11 @@ impl<'q, 'm> Cases<'q, 'm> {
         let mut w = Evaluator::new(DesignStated);
         let trusted = match self.asked {
             Asked::Inputs(_, trusted) | Asked::Rule(_, trusted) => trusted,
-            Asked::Meets(_) | Asked::Table(_) | Asked::TableBesides(_) | Asked::Calls(..) => {
-                Trusted::All
-            }
+            Asked::Meets(_)
+            | Asked::Table(_)
+            | Asked::TableBesides(_)
+            | Asked::Calls(..)
+            | Asked::Run(..) => Trusted::All,
         };
         let mut s: Interpreting<'m, Evaluator<'m, DesignStated>> =
             Interpreting::over(self.within, trusted).at_case(Some(self.case.clone()));
@@ -758,13 +805,26 @@ impl<'q, 'm> Cases<'q, 'm> {
                 let linked = self.within.laws().linked(&of, but);
                 return linked.map_or(Said::Unread, |linked| self.filled(&linked, false));
             }
+            Asked::Run(asked, far) => return self.run_to(asked, far),
         };
         let was_read = !matches!(w.given_holds(), GivenHolds::Unread(_));
         s.give_laws(&mut w);
+        self.concluded(holds, (was_read, w.given_holds()), trusted)
+    }
+
+    /// What evaluation says of a question that `holds` or not at the case by
+    /// what it is given, and whether all it was given before the laws of its
+    /// calls was read.
+    fn concluded(
+        &self,
+        holds: Result<bool, Option<NoValue>>,
+        (was_read, given): (bool, &GivenHolds),
+        trusted: Trusted,
+    ) -> Said {
         if self.refused() {
             return Said::Refused;
         }
-        let why = match (w.given_holds(), holds) {
+        let why = match (given, holds) {
             (GivenHolds::Refused, _) => return Said::Refused,
             (_, Ok(true)) => return Said::Held,
             (given, Ok(false)) if was_read && self.case.leaves_calls_open() => {
@@ -781,6 +841,11 @@ impl<'q, 'm> Cases<'q, 'm> {
             (GivenHolds::Unread(why), Ok(false)) => why.clone(),
             (_, Err(why)) => why,
         };
+        self.no_answer(why)
+    }
+
+    /// That the case has no answer, for `why` where that is known.
+    fn no_answer(&self, why: Option<NoValue>) -> Said {
         if let Some(why) = why {
             self.why.borrow_mut().get_or_insert(why);
         }
@@ -888,7 +953,9 @@ impl<'q, 'm> Cases<'q, 'm> {
             Asked::Table(_) | Asked::TableBesides(_) | Asked::Calls(..) => {
                 !values.leaves_some && values.stood().is_none()
             }
-            Asked::Meets(_) | Asked::Inputs(..) | Asked::Rule(..) => values.cut.is_empty(),
+            Asked::Meets(_) | Asked::Inputs(..) | Asked::Rule(..) | Asked::Run(..) => {
+                values.cut.is_empty()
+            }
         }
     }
 
@@ -913,6 +980,53 @@ impl<'q, 'm> Cases<'q, 'm> {
         self.values.borrow().cut.iter().any(|cut| cut.grows())
     }
 
+    /// Whether these are runs up to a step, some of which start.
+    #[must_use]
+    pub fn runs_start(&self) -> bool {
+        self.is_to_step() && self.values.borrow().has_reached()
+    }
+
+    /// The rules of states that leave these, runs up to a step, no state to
+    /// start in.
+    #[must_use]
+    pub fn never_start(&self) -> Vec<Declared<'m, kind::Rule>> {
+        let values = self.values.borrow();
+        if !self.is_to_step() || values.has_reached() {
+            return Vec::new();
+        }
+        let rules = values.needed().1.into_iter();
+        rules.map(|rule| self.within.model().handle(rule)).collect()
+    }
+
+    /// Whether what is asked breaks where what a step sends comes again or out
+    /// of turn, so these are the runs where it does not.
+    #[must_use]
+    pub fn comes_in_turn(&self) -> bool {
+        self.values.borrow().is_ordered()
+    }
+
+    /// Whether what is asked says that something holds in the end.
+    #[must_use]
+    pub fn waits(&self) -> bool {
+        (self.along.get().and_then(Option::as_ref)).is_some_and(Along::waits)
+    }
+
+    /// Whether these are runs up to a step.
+    const fn is_to_step(&self) -> bool {
+        matches!(
+            self.asked,
+            Asked::Run(OfRuns::Step(_) | OfRuns::Member(_), _)
+        )
+    }
+
+    /// Whether runs that take more steps are all a larger size adds.
+    #[must_use]
+    pub fn goes_on(&self) -> bool {
+        let values = self.values.borrow();
+        let mut grows = values.cut.iter().filter(|cut| cut.grows());
+        grows.next() == Some(&Cut::Steps) && grows.next().is_none()
+    }
+
     /// The size at which these are every value of what the question reads,
     /// where the types of the ints it reads say all that is left.
     #[must_use]
@@ -925,7 +1039,8 @@ impl<'q, 'm> Cases<'q, 'm> {
             | Cut::Depth
             | Cut::Compared
             | Cut::Called
-            | Cut::Stand(_) => None,
+            | Cut::Stand(_)
+            | Cut::Steps => None,
         });
         each.collect::<Option<Vec<_>>>()?.into_iter().max()
     }
