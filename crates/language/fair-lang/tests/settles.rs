@@ -66,12 +66,16 @@ fn inset(line: &str) -> usize {
     line.len() - line.trim_start().len()
 }
 
-/// Each rule of `text`, with the 1-based lines of its first line and its last.
+/// Each rule of `text`, and each step by the event it is on, with the 1-based
+/// lines of its first line and its last. A step on an event named `t_` can
+/// always make its calls, and one on an event named `f_` cannot.
 fn rules(text: &str) -> Vec<(&str, usize, usize)> {
     let lines: Vec<&str> = text.lines().collect();
     let mut found = Vec::new();
     for (at, line) in lines.iter().enumerate() {
-        let Some(rest) = line.trim_start().strip_prefix("rule ") else {
+        let rule = line.trim_start().strip_prefix("rule ");
+        let step = line.split_once(" on ").map(|(_, rest)| rest);
+        let Some(rest) = rule.or(step) else {
             continue;
         };
         let name = rest.split_whitespace().next().unwrap_or(rest);
@@ -226,6 +230,11 @@ fn rules_that_rest_on_what_no_value_meets_settle() {
 #[test]
 fn rules_over_several_machines_and_what_else_changes_settle() {
     settle_as_the_table_says(&["x"]);
+}
+
+#[test]
+fn rules_over_calls_that_a_rule_names_settle() {
+    settle_as_the_table_says(&["y"]);
 }
 
 #[test]

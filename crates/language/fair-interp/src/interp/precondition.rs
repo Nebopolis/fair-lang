@@ -303,11 +303,11 @@ fn callee_may_ask(model: &Modelled, callee: Callee, depth: usize) -> bool {
     let Some(doer) = callee.doer() else {
         return false;
     };
-    let does = match model.effect_calls(doer) {
+    let calls = match model.effect_calls(doer) {
         EffectCalls::Calls(calls) => calls,
         EffectCalls::None | EffectCalls::Open(_) => Vec::new(),
     };
-    let mut done = does.into_iter().flatten();
+    let mut done = calls.into_iter().flatten();
     model.states_called(doer) || done.any(|(callee, _)| callee_may_ask(model, callee, depth + 1))
 }
 
@@ -658,7 +658,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// what a call it makes does, rather than what is there where it is made.
     #[must_use]
     pub fn is_left_by_asked(&self, entity: &Entity<'m>) -> bool {
-        (self.asked_call.as_ref()).is_some_and(|asked| asked.leaves(entity.atom()))
+        let asked = self.asked_call.as_ref().filter(|_| !entity.is_input());
+        asked.is_some_and(|asked| asked.leaves(entity.atom()))
     }
 }
 

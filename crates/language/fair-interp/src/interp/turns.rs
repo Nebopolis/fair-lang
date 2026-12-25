@@ -10,7 +10,7 @@ use fair_sema::model::machine::Frame;
 use fair_sema::model::place::{Place, Reach, ReachesAll};
 use fair_sema::model::{EffectCalls, Modelled};
 use fair_syntax::NodeRef;
-use fair_terms::{Binder, CallRef, Callee, StepMade, TermRef, Viewed};
+use fair_terms::{Binder, CallRef, Callee, Passed, StepMade, TermRef, Viewed};
 
 use crate::moment::Moment;
 
@@ -492,9 +492,8 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         let passes = passes.unwrap_or_default();
         let each = one.made.args.iter().zip(&one.places).enumerate();
         let argued = each.map(|(nth, (value, place))| {
-            let passed = passes.get(nth);
-            let is_place =
-                one.by_do || passed.is_some_and(|one| self.model.writes_given(callee, *one));
+            let is_written = |to: &Passed| self.model.writes_given(callee, *to);
+            let is_place = one.by_do || passes.get(nth).is_some_and(is_written);
             Argued {
                 value: value.clone(),
                 place: place.clone().filter(|_| is_place),

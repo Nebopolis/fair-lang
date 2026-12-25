@@ -892,23 +892,28 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         state: &mut RefuteState<'m, 's>,
     ) -> Result<Option<OpenInputsOutcome<'m, 's>>, NoTerm<'m>> {
         let domain = &mut self.domain;
+        // A place that a call only may write holds what it held.
+        let pins = domain.goal.pins.clone();
         let mut read = domain.cone(can, &state.active_goal_givens);
         read.push(asked);
-        let read: Vec<Term<'s>> = read.into_iter().map(Term::from).collect();
-        let is_before = |key: &SolverKey| {
-            (domain.entity(key)).is_some_and(|entity| !s.is_left_by_asked(entity))
-        };
+        let read = read.iter().chain(&pins).map(|truth| Term::from(*truth));
+        let read: Vec<Term<'s>> = read.collect();
+        // What the domain made of its own is a constant.
+        let is_before =
+            |key: &SolverKey| (domain.entity(key)).is_none_or(|entity| !s.is_left_by_asked(entity));
         let read = domain.engine.inputs(&read, &is_before);
-        let there = domain.engine.diagram(model, &read)?;
-        let Some(other) = self.met_at(&there.facts, can, state)? else {
+        let before = domain.engine.diagram(model, &read)?;
+        let mut facts = before.facts.clone();
+        facts.extend(pins);
+        let Some(other) = self.met_at(&facts, can, state)? else {
             return Ok(None);
         };
         let can = (can, &*state.active_goal_givens);
         let alike = (self.domain).kept_by(&other, can, |entity| s.is_left_by_asked(entity))?;
-        let these = self.domain.engine.and(&there.facts);
+        let these = self.domain.engine.and(&before.facts);
         Ok(Some(OpenInputsOutcome::Advance {
             next: Search::Free,
-            numbers: there.numbers,
+            numbers: before.numbers,
             past: vec![these, alike],
         }))
     }
@@ -1346,7 +1351,9 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         }
         let cone = self.cone(asked, given);
         let terms: Vec<Term<'s>> = cone.iter().map(|truth| Term::from(*truth)).collect();
-        let read = self.engine.inputs(&terms, &|key| self.is_input(key));
+        // What the domain made of its own is a constant.
+        let is_before = |key: &SolverKey| self.entity(key).is_none_or(Entity::is_input);
+        let read = self.engine.inputs(&terms, &is_before);
         let given = match self.engine.diagram(model, &read) {
             Ok(diagram) => diagram,
             Err(why) => return Some(Err(why.into())),
