@@ -42,14 +42,22 @@ pub(crate) fn known(
     machine: &LoweredMachine,
     next: &str,
     recorded: &BTreeMap<String, TraceFieldValue>,
-) -> (Known, Vec<String>) {
+) -> (Known, Vec<(TraceMismatchKind, String)>) {
     let mut known = Known::new();
     let mut wrong = Vec::new();
+    let is_not = |name: &String, value: &TraceFieldValue, allowed: Vec<String>| {
+        TraceMismatchKind::WrongField {
+            field: name.clone(),
+            recorded: value.to_string(),
+            allowed,
+        }
+    };
     for (name, value) in recorded {
         if machine.phase_field.as_ref() == Some(name) {
             if value.to_string() != next {
-                wrong.push(format!(
-                    "records `{name}` = `{value}` in the state `{next}`"
+                wrong.push((
+                    is_not(name, value, vec![next.to_owned()]),
+                    format!("records `{name}` = `{value}` in the state `{next}`"),
                 ));
             }
             continue;
@@ -61,16 +69,18 @@ pub(crate) fn known(
             Some(read) => {
                 known.insert(name.clone(), read.clone());
             }
-            None => wrong.push(format!(
-                "records `{name}` = `{value}`, which is none of its values"
+            None => wrong.push((
+                is_not(name, value, spec.domain.clone()),
+                format!("records `{name}` = `{value}`, which is none of its values"),
             )),
         }
     }
     (known, wrong)
 }
 
-fn not_recorded(why: String) -> Gap {
-    (TraceGapKind::NotRecorded, why)
+fn not_recorded(field: &str, why: String) -> Gap {
+    let field = field.to_owned();
+    (TraceGapKind::NotRecorded { field }, why)
 }
 
 fn not_decided(why: String) -> Gap {
@@ -92,9 +102,10 @@ fn unread(
         Some(var) => not_decided(format!(
             "{what} is not checked: it reads the var `{var}`, which a trace does not record"
         )),
-        None => not_recorded(format!(
-            "{what} is not checked: no step before records `{first}`"
-        )),
+        None => not_recorded(
+            first,
+            format!("{what} is not checked: no step before records `{first}`"),
+        ),
     })
 }
 
@@ -119,12 +130,14 @@ pub(crate) fn taken(
         if let Some(gap) = unread(machine, &env, "a guard", &read) {
             gaps.push(gap);
         } else if !guard.may_hold(&tr.from, &env, &machine.inputs) {
-            let held: Vec<String> = read
-                .iter()
-                .map(|name| format!("`{name}` = `{}`", env[name.as_str()]))
+            let held: BTreeMap<String, String> = (read.into_iter())
+                .map(|name| (name.clone(), env[name.as_str()].to_owned()))
                 .collect();
-            let why = format!("whose guard is false of {}", held.join(", "));
-            return Taken::Refused(TraceMismatchKind::FalseGuard, why);
+            let each: Vec<String> = (held.iter())
+                .map(|(name, value)| format!("`{name}` = `{value}`"))
+                .collect();
+            let why = format!("whose guard is false of {}", each.join(", "));
+            return Taken::Refused(TraceMismatchKind::FalseGuard { held }, why);
         } else if guard.reads_input() {
             let why = "a guard reads an input, which a trace does not record";
             gaps.push(not_decided(why.to_owned()));
@@ -151,7 +164,7 @@ pub(crate) fn taken(
             continue;
         }
         let Some(value) = after.get(name) else {
-            gaps.push(not_recorded(format!("the trace leaves out `{name}`")));
+            gaps.push(not_recorded(name, format!("the trace leaves out `{name}`")));
             continue;
         };
         if !written(name) {
@@ -173,9 +186,10 @@ pub(crate) fn taken(
         } else if let Some(kept) = env.get(name.as_str()) {
             vec![*kept]
         } else {
-            gaps.push(not_recorded(format!(
-                "`{name}` is not checked: no step before records `{name}`"
-            )));
+            gaps.push(not_recorded(
+                name,
+                format!("`{name}` is not checked: no step before records `{name}`"),
+            ));
             continue;
         };
         if !allowed.contains(&value.as_str()) {
@@ -183,7 +197,12 @@ pub(crate) fn taken(
                 "after which `{name}` is `{value}`, not {}",
                 said(spec, &allowed)
             );
-            return Taken::Refused(TraceMismatchKind::WrongField, why);
+            let kind = TraceMismatchKind::WrongField {
+                field: name.clone(),
+                recorded: value.clone(),
+                allowed: allowed.into_iter().map(str::to_owned).collect(),
+            };
+            return Taken::Refused(kind, why);
         }
     }
     let modelled = |name: &&String| {

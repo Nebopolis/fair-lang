@@ -431,7 +431,7 @@
 1k92zzm2	case	language/terms	624cctgs		8734520f
 1kfjjabr	case	language/types	vyy5rd95		e47c2261
 1krr2trw	rule	language/deliverables		r_an_extension_has_no_dot_and_is_not_empty	01de49b0
-1krvcgaf	rule	model		r_an_action_no_step_calls_is_told	3617ea88
+1krvcgaf	rule	model		r_an_action_no_step_calls_is_told	62719ee1
 1m4kvaeq	fn	language/sema		find	2e08e08a
 1m6hhm1k	case	language/value	yj08bcyf		d6280e32
 1mberk5t	case	language/check	vthzztzw		76f72819
@@ -509,7 +509,7 @@
 1xrghyt2	enum	language/prove		Refuting	83149209
 1y32k6pa	section	language/lang_derive		every_field_takes_part	a2facb69
 1y470d9x	op	language/types	k1z4efm0	field_ty	0925f666
-1y8bz9aj	fn	model		refusal	c9ccf3b1
+1y8bz9aj	fn	model		refusal	5b33a465
 1y8ta461	case	language/syntax	raapqjhp		5fcfadca
 1yd5pw1k	op	language/elab	75fz0jym	named	62792552
 1ydd0vcm	fn	language/check		is_tolerated	2902f6d0
@@ -2020,7 +2020,7 @@
 8hs4tmz9	case	language/prove	3v1vtxxs		2ec3f1fe
 8ht4p62z	case	language/types	nq64zspb		4802c8b4
 8j16ng96	op	language/base	djn18rty	all	f0987421
-8j3jpdwq	rule	model		r_an_undeclared_field_is_told	1094a1e7
+8j3jpdwq	rule	model		r_an_undeclared_field_is_told	421796be
 8j3nps7k	record	language/check		RouteField	607e73a8
 8j506d0j	record	language/sema		Place	2ded1332
 8jajcatx	rule	language/edits	ms35a4zx	two_files_merged_are_one	5fc23e6a
@@ -2391,7 +2391,7 @@ a4ekv55n	enum	language/solve		Value	ba35bd73
 a4gnpq2h	enum	foundation/os		RunPhase	f3452a2d
 a4v9xr0s	via	foundation/form			166bbfa0
 a4vtf3kc	const			fair_elab_lint	b4f50fc5
-a4xkryjr	enum	model		TraceMismatchKind	ef5d58b0
+a4xkryjr	enum	model		TraceMismatchKind	b8d89b8a
 a5cxq653	record	language/syntax		OpHead	9fc9eb3b
 a5dxqv6c	record	language		DerivedObligation	0aa15acb
 a5h6pd3y	section	language/edits		what_an_edit_leaves	a2facb69
@@ -2819,7 +2819,7 @@ c2c26k0v	enum	language/derive		SavedForm	e03bb258
 c2hdxtrf	provided	language/base	1hchn9jc		de4d80b4
 c2ky0ekj	section	foundation/form		printing_a_value_whole	a2facb69
 c2nax445	case	language/sema	22ftrdn1		9d487f5e
-c39qxnz8	fn	model		chain_faults	8ad6fe6f
+c39qxnz8	fn	model		chain_faults	de2fbbbd
 c3fbje5r	type	foundation/form		Bytes	296fda3e
 c3jzrcww	fn	model		tlc_end	0b83e513
 c3w8g6g3	type	language/names		Name	47efabc3
@@ -2969,6 +2969,7 @@ crdft2xg	rule	language/core		r_no_number_loses_its_fraction	d4109f3a
 crdgd5e7	op	language/base	ct40shr1	words	b0bf9969
 crf77vhy	fn	language/check		lies_in	64b2c9b1
 crhef1yf	case	language/lang_derive	p06w7wqe		af67bdb6
+crhghzq0	fn	model		is_of_no_step	73ae6bdc
 crjfraax	rule	language/lang_derive		a_name_starts_with_a_letter	3ee3ad45
 crmmvfwe	rule	language/prove	yystpf21	no_answer_is_taken_while_work_and_bodies_are_left	7c47144d
 crnmb8w6	rule	language/base		r_an_entry_s_file_stands_for_itself_where_it_is	fef94d55
@@ -3350,7 +3351,7 @@ ea7tss21	rule	language/interp		one_step_its_guard_lets_through_keeps_the_limit	5
 eangn4mk	const	model		init_event	64a244db
 eanvvt4q	fn	language/terms		callee_read	c67ab37f
 ebbryys8	fn	foundation/os		short_folder	d73d74a2
-ebdeawgt	fn	model		step_faults	fa2fbe34
+ebdeawgt	fn	model		step_faults	6e8bf993
 ebhqdt10	provision	language/base	3xjzgn9v		1ef73a03
 ebhwp815	op	foundation/os	etwkyba8	answer	4f922e3d
 ebmeabhb	fn	cli		dir_asked	345c0fc6
@@ -3609,7 +3610,7 @@ feecy3ya	case	language/core	hb5q5b0y		e486ad2f
 femkwhqx	record	language/base		NameWord	e9607b90
 fevzzd0a	fn	language/base		part_takes	d7fad451
 fexb9nqz	fn	language/edits		also_touched	b2b506da
-feyypzcp	enum	model		TraceGapKind	2d867c65
+feyypzcp	enum	model		TraceGapKind	5621e0d2
 ffg133j8	section	language/syntax		where_a_blank_stands	a2facb69
 ffka8b4z	const			fair_model_test	e0c8c1f5
 ffngck9y	enum	foundation/os		Holds	163d6945
@@ -4151,7 +4152,7 @@ hv3yg4hj	enum	docs/usage		ReadersMark	27ac4026
 hv544afp	op	language/lang_base	bex6pf1g	of	198623b6
 hv8twt9a	fn	language/elab		bodies_asked	2c17061c
 hvbg2f27	fn	language/terms		calls_that_recur	cb39f9ae
-hve40b0d	fn	model		trace_report	78b99bb9
+hve40b0d	fn	model		trace_report	e0dc343b
 hvmmxg73	record	language/deliverables		Covered	eec1aff0
 hvpb9x3s	interface	language/base		Fails	68042075
 hvz0492v	case	language/types	m0px9029		7ad24fb8
@@ -5658,7 +5659,7 @@ r6nzw3w2	fn	language/compare		read	54161d67
 r6re6b1s	rule	foundation/os		r_a_run_that_did_not_finish_gives_no_verdict	3e74ff71
 r6ttct7q	record	language/names		Symbols	15059f9c
 r7572z4g	type	language/elab		Val	d3e07f56
-r79db5ye	fn	model		field_faults	b5d646a5
+r79db5ye	fn	model		field_faults	d317fb62
 r7ba7tph	section	language/edits		the_table_followed	a2facb69
 r7bpjjt0	case	language/check	ahsf0mqm		bd03eeb5
 r7d58qjz	op	language/sema	k0kpvmhd	ops	7cb64ec0
@@ -5718,6 +5719,7 @@ rf67gx9p	rule	language/base		r_a_hash_tells_two_last_letters_apart	a7acc14d
 rfaj2jpm	fn	language/syntax		takes_a_mark	c5242597
 rfbgfz26	case	docs/usage	vy11sgre		40ced1c3
 rfrpe4qg	rule	language/lang_derive		only_one_layered_field_is_a_table	cc2426ea
+rfx3vnej	fn	model		values_of	c65cd8ca
 rg2q63nz	rule	language/sema		r_a_machine_of_no_component_belongs_to_its_folder	73183363
 rg6bcwa5	case	language/base	ggtq2npn		a1de009c
 rg76ttm3	record	language/sema		StepTake	c733b15f
@@ -6338,6 +6340,7 @@ v10zt05q	op	language	wg9dpyp8	missing	a6bc1c7e
 v1ay67ch	op	language/interp	8rebaqqn	call	27c412a3
 v1fk5sep	case	foundation/form	yag88k4n		365add52
 v1h4bt98	case	language/interp	rcmyj0hr		1213344e
+v1kv5ydh	fn	model		misread	a24aba8c
 v1qwdqez	case	language/edits	4zy5m022		c193c815
 v1vqvkn9	fn	language/value		unslashed	82d8c780
 v2376zkp	fn	language/base		whole_text	17365d2d
@@ -6657,7 +6660,7 @@ wjjermcp	case	language/solve	q1eyn3jf		12beebcc
 wjjpest8	enum	language/check		GoalSelection	94543509
 wjm52z9d	rule	language/elab	waf130jw	r_sound_parts_leave_what_is_built_as_it_is	29980be2
 wjmfjcmz	rule	language/edits	qgxcjwcv	fits_by_text_alone_after_a_rename	cbd624b5
-wjn3p3bs	record	model		TraceMismatch	d1561ccb
+wjn3p3bs	record	model		TraceMismatch	823e08fe
 wjr1efq9	case	language/types	gkxa366d		232301f9
 wk87tmzt	section	foundation/os		a_log_of_one_json_line_each	a2facb69
 wk9k2ygz	rule	model		r_a_table_of_another_version_stops_the_carry_back	1ee67229

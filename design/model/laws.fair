@@ -50,7 +50,7 @@ rule r_an_undeclared_field_is_told must then (
     ∀ ev ∈ TraceEvent
     · (
       ∀ f ∈ sets.keys(ev.fields)
-      · f ∉ m.state_fields ⇒ TraceMismatchKind.unknown_field ∈ field_faults(m, ev)
+      · f ∉ m.state_fields ⇒ TraceMismatchKind.unknown_field { field = f } ∈ field_faults(m, ev)
     )
   )
 )
@@ -68,7 +68,7 @@ rule r_an_action_no_step_calls_is_told must then (
             ev.event ≠ init_event
             ∧ steps_allowed(m, held, ev) ≠ []
             ∧ ¬ is_modeled(steps_allowed(m, held, ev), a)
-            ⇒ step_faults(m, held, ev, owed) = { TraceMismatchKind.unmodeled_action }
+            ⇒ TraceMismatchKind.unmodeled_action { action = a } ∈ step_faults(m, held, ev, owed)
           )
         )
       )
