@@ -1,0 +1,22 @@
+# fair 1.0
+use std.clock
+use std.observed
+
+const patience: duration = 10s
+enum login_state = signed_out | waiting | signed_in | failed
+enum login_event =
+  | submit via observed.observed
+  | accepted via observed.observed
+  | rejected via observed.observed
+  | no_answer via clock.timer { after = 8s }
+record session { state: login_state }
+var login: session
+
+machine login_flow over login.state on login_event initial signed_out terminal signed_in, failed
+  signed_out on submit → waiting
+  signed_out on accepted, rejected, no_answer → stay
+  waiting on submit → stay
+  waiting on accepted → signed_in
+  waiting on rejected → failed
+  waiting on no_answer → failed
+  rule every_attempt_ends must when submit then ◇≤ patience · state ∈ { signed_in, failed }

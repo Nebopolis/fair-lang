@@ -817,6 +817,16 @@ impl SignedFiles {
         (relation.apart(had, asked).disjoint() == Ok(true)).then_some(false)
     }
 
+    /// How a value of `had` is read as one of `asked`, where the types let
+    /// it be, with or without a refinement left to ask.
+    #[must_use]
+    pub fn read_as(&self, had: TyId, asked: TyId) -> Option<fit::Coercion> {
+        match fit::Relation::new(self.types(), self.records()).fit(had, asked) {
+            fit::Fit::Fits(how) | fit::Fit::Owed(how) => Some(how),
+            fit::Fit::No(_) | fit::Fit::Open(_) | fit::Fit::Error(_) => None,
+        }
+    }
+
     /// Every refinement `ty` asks of a value, each once.
     #[must_use]
     pub fn asks(&self, ty: TyId) -> Vec<Ask> {

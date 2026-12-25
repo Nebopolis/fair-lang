@@ -174,6 +174,7 @@ impl<'m> Decided<'m> {
                 | GoalForms::Disjoint(_)
                 | GoalForms::PairCovered(_)
                 | GoalForms::CaseTaken(_)
+                | GoalForms::Starts(_)
                 | GoalForms::Holds(_)
                 | GoalForms::OverModel(_)
                 | GoalForms::OverDeclared(_)
@@ -412,6 +413,7 @@ impl<'m> Witness<'m> {
             GoalForms::CaseTaken(_) => {
                 of.text("the cases above this one take every value it takes, so it is never taken")
             }
+            GoalForms::Starts(asked) => of.cite(asked.rule.path()).then(&shown),
             GoalForms::Reach(reach) => match reach {
                 ReachGoal::Reached(asked) => of
                     .cite(asked.state.path())
@@ -448,6 +450,9 @@ impl<'m> Witness<'m> {
             }
             GoalForms::Holds(asked) if matches!(self, Witness::Against(..)) => {
                 of.cite(asked.rule.path()).text(" cannot hold").then(&shown)
+            }
+            GoalForms::Holds(asked) if matches!(self, Witness::NoStart(_)) => {
+                of.cite(asked.rule.path()).then(&shown)
             }
             GoalForms::Holds(asked) if matches!(self, Witness::Run(_)) => {
                 of.cite(asked.rule.path()).text(" breaks").then(&shown)
@@ -593,15 +598,9 @@ impl Witness<'_> {
             Witness::Choices(reads) | Witness::Step(reads) => read_shown(" when ", reads),
             Witness::Run(ran) => run_shown(ran),
             Witness::Contradicts(rules) => {
-                let mut each = CitedText::new();
-                for (at, rule) in rules.iter().enumerate() {
-                    if at > 0 {
-                        each = each.text(", ");
-                    }
-                    each = each.cite(rule.path());
-                }
-                each
+                cited_list(CitedText::new(), rules.iter().map(Declared::path))
             }
+            Witness::NoStart(why) => unstarted(why),
             Witness::Against(stated, at) => against(stated, at),
             Witness::UnmetCalls { first, rest } => {
                 let mut out = first.shown();
@@ -702,6 +701,31 @@ fn readable(text: &str) -> String {
         }
     }
     out
+}
+
+/// Where no state is one a run starts in: ` is false in each state m starts in
+/// that keeps q, so no run starts`.
+fn unstarted(why: &NoStart<'_>) -> CitedText<Cited> {
+    let said = CitedText::new();
+    let mut said = match (why.is_one, why.of) {
+        (true, Some(machine)) => (said.text(" is false in each state "))
+            .cite(machine.path())
+            .text(" starts in"),
+        (true, None) => said.text(" is false in each state"),
+        (false, Some(machine)) => (said.text(" is asked of no state: "))
+            .cite(machine.path())
+            .text(" starts in none"),
+        (false, None) => said.text(" is asked of no state: there is none"),
+    };
+    if !why.beside.is_empty() {
+        let beside = why.beside.iter().map(Declared::path);
+        said = cited_list(said.text(" that keeps "), beside);
+    }
+    said.text(if why.is_instance {
+        ", so none of its instances starts"
+    } else {
+        ", so no run starts"
+    })
 }
 
 /// Where a law cannot hold, where it was asked at values of its variables
@@ -816,6 +840,20 @@ pub(crate) enum Fits<'m> {
     Undecided(Blocker<'m>),
 }
 
+/// Why no state is one a run starts in, asked of a rule.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct NoStart<'m> {
+    /// The machine that would start there, none where nothing changes what the
+    /// rules read.
+    pub(crate) of: Option<Declared<'m, kind::Machine>>,
+    /// The other rules that cannot all hold.
+    pub(crate) beside: Vec<Declared<'m, kind::Rule>>,
+    /// Whether the rule asked is one of those that cannot.
+    pub(crate) is_one: bool,
+    /// Whether it is one of the instances the machine runs that would.
+    pub(crate) is_instance: bool,
+}
+
 /// What shows that a goal breaks. Its tag is how the ledger says so.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Witness<'m> {
@@ -841,6 +879,8 @@ pub(crate) enum Witness<'m> {
     /// What the solver proved cannot all hold at once: the rules of the
     /// calls among it.
     Contradicts(Vec<Declared<'m, kind::Rule>>),
+    /// Why no state is one a run starts in.
+    NoStart(NoStart<'m>),
     /// What the solver proved a law cannot hold with: the rules, the laws
     /// and the functions, definitions and ops whose contracts it was
     /// given, then the values of its variables it cannot hold at, where it

@@ -663,7 +663,6 @@ rules__refined_text_types_hold_of_consts_and_of_a_rule_s_inputs__01	-	error[type
 rules__refined_text_types_hold_of_consts_and_of_a_rule_s_inputs__01	-	warning[steps.undecided]	1	baseline
 rules__rules_that_contradict_each_other_are_reported_not_taken_as_held__01	+	note[flows.unbrought]	1	baseline
 rules__rules_that_contradict_each_other_are_reported_not_taken_as_held__01	+	warning[composition.unreached]	2	unreached
-rules__rules_that_contradict_each_other_are_reported_not_taken_as_held__01	-	error[steps.breaks]	1	baseline
 rules__set_laws_compose_contracts__01	+	error[types.refinement]	3	dropped-law
 rules__set_laws_compose_contracts__01	+	error[shapes.degenerate_fn]	1	degenerate-fn
 rules__set_laws_compose_contracts__01	-	error[names.unresolved]	1	baseline

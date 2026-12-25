@@ -1,0 +1,9 @@
+# fair-ids 1
+4j49q1d9	transition		cvzpf61s		1e866e01
+aqzypnwr	enum			door_event	4680b816
+c6gwgdp5	transition		cvzpf61s		f5fb158b
+c7tbcqj2	transition		cvzpf61s		8db25464
+cvzpf61s	machine			door_life	f56d1a40
+jrfgxd40	var			front	09abd2cb
+vfewxr2v	enum			door_state	837e8a3e
+y79jvzjj	record			door	02c803dc

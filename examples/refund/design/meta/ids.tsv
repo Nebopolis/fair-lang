@@ -1,0 +1,7 @@
+# fair-ids 1
+0qcx3b3x	fn			refund	1cb0670e
+80wc3b1s	fn			refundable	d3c4ba1f
+c57fh3xq	type			cents	af17b5f3
+eybkzfjv	record			payment	1920e399
+qgd1bxtc	rule		0qcx3b3x	never_more_than_was_paid	d505847f
+wst5wbe4	rule		0qcx3b3x	never_takes_a_refund_back	03e1732c

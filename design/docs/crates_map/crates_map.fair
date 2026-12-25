@@ -1,0 +1,246 @@
+# fair
+use std.graph
+use std.sets
+
+section the_stages
+
+pub enum Stage = foundation | reading | meaning | proving | facade | machines | command
+pub enum Crate =
+  | fair_derive_names
+  | fair_derive
+  | fair_form
+  | fair_base
+  | fair_os
+  | fair_lang_derive
+  | fair_lang_base
+  | fair_syntax
+  | fair_core_ids
+  | fair_names
+  | fair_types
+  | fair_value
+  | fair_terms
+  | fair_sema
+  | fair_elab
+  | fair_interp
+  | fair_extra
+  | fair_std
+  | fair_solve
+  | fair_prove
+  | fair_core
+  | fair_compare
+  | fair_deliver
+  | fair_check
+  | fair_edit
+  | fair_lang
+  | fair_model
+  | fair_cli
+
+pub fn stage_of(c: Crate) → Stage
+  | fair_derive_names → Stage.foundation
+  | fair_derive → Stage.foundation
+  | fair_form → Stage.foundation
+  | fair_base → Stage.foundation
+  | fair_os → Stage.foundation
+  | fair_lang_derive → Stage.reading
+  | fair_lang_base → Stage.reading
+  | fair_syntax → Stage.reading
+  | fair_core_ids → Stage.reading
+  | fair_names → Stage.reading
+  | fair_edit → Stage.meaning
+  | fair_types → Stage.meaning
+  | fair_value → Stage.meaning
+  | fair_terms → Stage.meaning
+  | fair_sema → Stage.meaning
+  | fair_elab → Stage.meaning
+  | fair_interp → Stage.meaning
+  | fair_extra → Stage.meaning
+  | fair_std → Stage.meaning
+  | fair_deliver → Stage.meaning
+  | fair_solve → Stage.proving
+  | fair_prove → Stage.proving
+  | fair_core → Stage.proving
+  | fair_compare → Stage.proving
+  | fair_check → Stage.proving
+  | fair_lang → Stage.facade
+  | fair_model → Stage.machines
+  | fair_cli → Stage.command
+
+pub fn uses(c: Crate) → set[Crate]
+  | fair_derive_names → {}
+  | fair_derive → { Crate.fair_derive_names }
+  | fair_form → {}
+  | fair_base → { Crate.fair_derive, Crate.fair_derive_names, Crate.fair_form }
+  | fair_os → { Crate.fair_base, Crate.fair_form }
+  | fair_lang_derive → {}
+  | fair_lang_base → { Crate.fair_base, Crate.fair_lang_derive }
+  | fair_syntax → { Crate.fair_base, Crate.fair_lang_base, Crate.fair_lang_derive }
+  | fair_core_ids → { Crate.fair_base, Crate.fair_lang_base, Crate.fair_syntax }
+  | fair_names → {
+    Crate.fair_base,
+    Crate.fair_lang_base,
+    Crate.fair_core_ids,
+    Crate.fair_lang_derive,
+    Crate.fair_syntax
+  }
+  | fair_types → {
+    Crate.fair_base,
+    Crate.fair_lang_base,
+    Crate.fair_core_ids,
+    Crate.fair_lang_derive,
+    Crate.fair_names,
+    Crate.fair_syntax
+  }
+  | fair_value → {
+    Crate.fair_base,
+    Crate.fair_lang_base,
+    Crate.fair_names,
+    Crate.fair_types,
+    Crate.fair_syntax
+  }
+  | fair_terms → {
+    Crate.fair_base,
+    Crate.fair_lang_base,
+    Crate.fair_core_ids,
+    Crate.fair_lang_derive,
+    Crate.fair_names,
+    Crate.fair_syntax,
+    Crate.fair_types,
+    Crate.fair_value
+  }
+  | fair_sema → {
+    Crate.fair_base,
+    Crate.fair_lang_base,
+    Crate.fair_lang_derive,
+    Crate.fair_core_ids,
+    Crate.fair_names,
+    Crate.fair_types,
+    Crate.fair_value,
+    Crate.fair_terms,
+    Crate.fair_syntax
+  }
+  | fair_elab → {
+    Crate.fair_base,
+    Crate.fair_lang_base,
+    Crate.fair_core_ids,
+    Crate.fair_lang_derive,
+    Crate.fair_names,
+    Crate.fair_sema,
+    Crate.fair_syntax,
+    Crate.fair_terms,
+    Crate.fair_types,
+    Crate.fair_value
+  }
+  | fair_interp → {
+    Crate.fair_base,
+    Crate.fair_lang_base,
+    Crate.fair_lang_derive,
+    Crate.fair_names,
+    Crate.fair_sema,
+    Crate.fair_syntax,
+    Crate.fair_terms,
+    Crate.fair_types,
+    Crate.fair_value
+  }
+  | fair_extra → { Crate.fair_base }
+  | fair_std → {
+    Crate.fair_elab,
+    Crate.fair_extra,
+    Crate.fair_interp,
+    Crate.fair_sema,
+    Crate.fair_value,
+    Crate.fair_names,
+    Crate.fair_syntax,
+    Crate.fair_lang_derive,
+    Crate.fair_base
+  }
+  | fair_solve → { Crate.fair_base, Crate.fair_lang_base }
+  | fair_prove → {
+    Crate.fair_base,
+    Crate.fair_lang_base,
+    Crate.fair_sema,
+    Crate.fair_interp,
+    Crate.fair_terms,
+    Crate.fair_value,
+    Crate.fair_solve
+  }
+  | fair_core → {
+    Crate.fair_base,
+    Crate.fair_lang_base,
+    Crate.fair_names,
+    Crate.fair_value,
+    Crate.fair_terms,
+    Crate.fair_sema,
+    Crate.fair_interp,
+    Crate.fair_prove
+  }
+  | fair_compare → { Crate.fair_lang_base, Crate.fair_core }
+  | fair_deliver → {
+    Crate.fair_base,
+    Crate.fair_interp,
+    Crate.fair_lang_base,
+    Crate.fair_sema,
+    Crate.fair_names,
+    Crate.fair_std,
+    Crate.fair_syntax,
+    Crate.fair_lang_derive
+  }
+  | fair_check → {
+    Crate.fair_base,
+    Crate.fair_lang_base,
+    Crate.fair_syntax,
+    Crate.fair_sema,
+    Crate.fair_interp,
+    Crate.fair_names,
+    Crate.fair_types,
+    Crate.fair_prove,
+    Crate.fair_core,
+    Crate.fair_compare,
+    Crate.fair_deliver,
+    Crate.fair_lang_derive
+  }
+  | fair_edit → {
+    Crate.fair_base,
+    Crate.fair_lang_base,
+    Crate.fair_form,
+    Crate.fair_syntax,
+    Crate.fair_sema,
+    Crate.fair_names
+  }
+  | fair_lang → {
+    Crate.fair_base,
+    Crate.fair_lang_base,
+    Crate.fair_syntax,
+    Crate.fair_sema,
+    Crate.fair_terms,
+    Crate.fair_core,
+    Crate.fair_interp,
+    Crate.fair_elab,
+    Crate.fair_names,
+    Crate.fair_types,
+    Crate.fair_value,
+    Crate.fair_deliver,
+    Crate.fair_std,
+    Crate.fair_check,
+    Crate.fair_prove,
+    Crate.fair_edit,
+    Crate.fair_form
+  }
+  | fair_model → { Crate.fair_core, Crate.fair_form, Crate.fair_lang, Crate.fair_os }
+  | fair_cli → {
+    Crate.fair_base,
+    Crate.fair_form,
+    Crate.fair_lang,
+    Crate.fair_model,
+    Crate.fair_os
+  }
+
+fn stage_uses → set[graph.edge[Stage]] = sets.union_all(
+  each c ∈ Crate
+  · (
+    each u ∈ uses(c)
+    where stage_of(u) ≠ stage_of(c)
+    · graph.edge { from = stage_of(c), to = stage_of(u) }
+  )
+)
+rule r_no_stage_uses_one_that_uses_it must then graph.acyclic(stage_uses())
+rule r_only_the_command_stands_on_everything must then ∀ c ∈ Crate · Crate.fair_cli ∉ uses(c)

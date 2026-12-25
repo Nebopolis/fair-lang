@@ -868,6 +868,219 @@ machine m over task.s on ev initial idle
   lost on take, drop → idle do hurts
 rule t_kept for m must when s = lost then ¬ hurt'
 
+=== n4_false_together_where_it_starts
+enum st = idle | busy
+enum ev = take | drop
+record task { s: st, hurt: bool }
+machine m over task.s on ev initial idle otherwise stay
+  idle on take → busy
+  busy on drop → idle
+rule a_hurt for m must then s = idle ⇒ hurt
+rule f_unhurt for m must then ¬ hurt
+rule t_state for m must then s = idle ∨ s = busy ∨ hurt
+
+=== n5_false_where_two_machines_start
+enum ls = dark | lit
+enum rs = shut | open
+enum lv = press
+enum rv = turn
+record lamp { s: ls }
+record door { s: rs }
+component house
+  var l: lamp
+  var d: door
+  machine lm over l.s on lv initial dark otherwise stay
+    dark on press → lit
+  machine dm over d.s on rv initial shut otherwise stay
+    shut on turn → open
+component client
+  via observed.outside
+flow client → house { press, turn }
+rule f_either must then house.l.s = lit ∨ house.d.s = open
+use std.observed
+
+=== n6_false_of_each_instance_that_starts
+enum js = idle | busy
+enum ev = go | both
+enum id = a | b
+record job { key: id via unique, s: js }
+component server
+  var jobs: set[job]
+  machine m over job.s on ev initial idle otherwise stay for j ∈ jobs
+    idle on go → busy
+    busy on both → idle
+    rule f_busy must then j.s = busy
+    rule f_some must then (∃ k ∈ jobs · k.s = busy)
+    rule t_few must then length(jobs) ≤ 2
+component client
+  via observed.outside
+flow client → server { go, both }
+use std.observed
+
+=== n7_false_beside_the_instances_that_start
+enum js = idle | busy
+enum ls = dark | lit
+enum ev = go | both
+enum lv = press
+enum id = a | b
+record job { key: id via unique, s: js, x: bool }
+record lamp { s: ls }
+component server
+  var jobs: set[job]
+  var l: lamp
+  machine m over job.s on ev initial idle otherwise stay for j ∈ jobs
+    idle on go → busy
+    busy on both → idle
+    rule a_each must then j.x
+    rule f_none must then (∀ k ∈ jobs · ¬ k.x)
+  machine n over l.s on lv initial dark otherwise stay
+    dark on press → lit
+    rule f_some must then (∃ k ∈ jobs · ¬ k.x)
+component client
+  via observed.outside
+flow client → server { go, both, press }
+use std.observed
+
+=== n8_allowed_where_it_starts
+enum st = idle | busy
+enum ev = take | drop
+record task { s: st, hurt: bool }
+machine m over task.s on ev initial idle otherwise stay
+  idle on take → busy
+  busy on drop → idle
+rule a_hurt for m may then hurt
+rule t_unhurt for m must then ¬ hurt
+
+=== n9_false_once_there_is_an_instance
+enum js = idle | busy
+enum ls = dark | lit
+enum ev = go | both
+enum lv = press
+enum id = a | b
+record job { key: id via unique, s: js }
+record lamp { s: ls, on: bool }
+component server
+  var jobs: set[job]
+  var l: lamp
+  machine m over job.s on ev initial idle otherwise stay for j ∈ jobs
+    idle on go → busy
+    busy on both → idle
+    rule a_lit must then l.on ∨ j.s = busy
+  machine n over l.s on lv initial dark otherwise stay
+    dark on press → lit
+    rule f_unlit must then ¬ l.on
+component client
+  via observed.outside
+flow client → server { go, both, press }
+use std.observed
+
+=== n10_false_beside_what_is_assumed
+enum st = idle | busy
+enum ev = go
+record flags { s: st, x: bool }
+machine m over flags.s on ev initial idle terminal busy otherwise stay
+  idle on go → busy
+rule f_set for m must then x
+rule w_unset for m must by assumption then ¬ x
+
+=== n11_false_together_of_what_nothing_changes
+enum st = idle | busy
+enum ev = go
+record conf { lit: bool }
+record flags { s: st, x: bool }
+component house
+  var c: conf
+  var f: flags
+  machine m over f.s on ev initial idle terminal busy otherwise stay
+    idle on go → busy
+component client
+  via observed.outside
+flow client → house { go }
+rule a_lit must then house.c.lit
+rule f_unlit must then ¬ house.c.lit
+use std.observed
+
+=== n12_false_together_by_the_type_that_holds_them
+enum st = idle | busy
+enum ev = go
+record flags { x: bool, y: bool } where ¬ (x ∧ y)
+record task { s: st, f: flags }
+machine m over task.s on ev initial idle terminal busy otherwise stay
+  idle on go → busy
+rule a_x for m must then f.x
+rule f_y for m must then f.y
+
+=== n13_an_instance_a_step_adds
+enum ls = dark | lit
+enum lv = press
+enum js = idle | busy
+enum jv = go
+enum id = a | b
+record job { key: id via unique, s: js }
+record lamp { s: ls }
+component house
+  var jobs: set[job]
+  var l: lamp
+  effect add writes jobs
+    rule r_add must then jobs' = jobs ∪ { job { key = a, s = idle } }
+  machine n over l.s on lv initial dark otherwise stay
+    dark on press → lit do add
+  machine m over job.s on jv initial idle otherwise stay for j ∈ jobs
+    idle on go → busy
+    rule t_lit must when j.s = idle ∨ j.s = busy then l.s = lit
+    rule f_busy must then j.s = busy
+component client
+  via observed.outside
+flow client → house { press, go }
+rule t_empty for house.n must then house.l.s = dark ⇒ house.jobs = {}
+use std.observed
+
+=== n14_an_instance_no_step_adds
+enum ls = dark | lit
+enum lv = press
+enum js = idle | busy
+enum jv = go
+enum id = a | b
+record job { key: id via unique, s: js }
+record lamp { s: ls }
+component house
+  var jobs: set[job]
+  var l: lamp
+  machine n over l.s on lv initial dark otherwise stay
+    dark on press → lit
+  machine m over job.s on jv initial idle otherwise stay for j ∈ jobs
+    idle on go → busy
+    rule f_lit must when j.s = idle ∨ j.s = busy then l.s = lit
+component client
+  via observed.outside
+flow client → house { press, go }
+use std.observed
+
+=== n15_what_nothing_changes_beside_where_a_machine_starts
+enum st = idle | busy
+enum ev = go
+record task { s: st, x: bool } where s = idle ⇒ ¬ x
+component house
+  var t: task
+  machine m over t.s on ev initial idle terminal busy otherwise stay
+    idle on go → busy
+component client
+  via observed.outside
+flow client → house { go }
+rule f_on must then house.t.x
+use std.observed
+
+=== n16_a_state_that_is_assumed
+enum st = dark | lit
+enum ev = press
+record lamp { s: st, n: int }
+effect bump writes n
+  rule r_bump must then n' = 10
+machine m over lamp.s on ev initial dark terminal lit otherwise stay
+  dark on press → lit do bump
+rule f_low for m must then n ≤ 3
+rule w_lit for m must by assumption then s = lit
+
 === o1_file_content
 use std.store
 store.file saved { path = "s.txt", holds = text }
@@ -1767,4 +1980,60 @@ component client
   via observed.outside
 flow client → server { go, both, Jobs.Lift }
 rule r_lift for server.m must when Jobs.Lift then server.power' = high
+use std.observed
+
+=== x25_a_value_of_a_wider_generic_type
+record leaf { n: int }
+record pair { a: int, b: leaf? }
+record box[T] { value: T }
+enum way[T, E] = made { value: T } | failed { why: E }
+fn small(n: int) → box[leaf?]? = match n = 0 | true → none | false → box { value = leaf { n } }
+fn picked(n: int) → pair? = match n = 0 | true → none | false → pair { a = n, b = none }
+fn boxed(n: int) → box[pair?]? = match picked(n) | none → none | @p → box { value = p }
+fn opened(n: int) → pair? = match boxed(n) | none → none | @b → b.value
+fn tried(n: int) → way[pair?, int] = match picked(n) | none → way.failed { why = n } | @p → way.made { value = p }
+rule t_small must then ∀ n ∈ int · n ≠ 0 ⇒ small(n) = box { value = leaf { n } }
+rule f_small must then ∀ n ∈ int · n ≠ 0 ⇒ small(n) = box { value = leaf { n = 1 } }
+rule t_boxed must then ∀ n ∈ int · n ≠ 0 ⇒ boxed(n) = box { value = pair { a = n, b = none } }
+rule t_opened must then ∀ n ∈ int · opened(n) = picked(n)
+rule t_made must then ∀ n ∈ int · n ≠ 0 ⇒ tried(n) = way.made { value = pair { a = n, b = none } }
+rule t_failed must then ∀ n ∈ int · tried(n) is failed ⇔ n = 0
+rule f_made must then ∀ n ∈ int · tried(n) is made
+
+=== x26_an_effect_that_calls_another
+enum st = idle | busy
+enum ev = take | drop
+record task { s: st, seen: bool, owed: bool }
+effect mark writes seen
+  rule r_mark must then seen'
+effect owe writes seen, owed do mark
+  rule r_owe must then owed'
+effect clear writes seen, owed
+  rule r_clear must then ¬ seen' ∧ ¬ owed'
+machine m over task.s on ev initial idle otherwise stay
+  idle on take → busy do owe
+  busy on drop → idle do clear
+rule f_never_owed for m must then ¬ owed
+rule f_unseen for m must then ¬ seen
+rule t_both for m must when s = busy then seen ∧ owed
+rule t_only_busy for m must when owed then s = busy
+
+=== x27_a_step_only_a_broken_instance_allows
+enum js = idle | busy
+enum ev = go | both
+enum id = a | b
+record job { key: id via unique, s: js, hurt: bool }
+component server
+  var jobs: set[job]
+  effect harm(j: job) writes j.hurt
+    rule r_harm must then j.hurt'
+  machine m over job.s on ev initial idle otherwise stay for j ∈ jobs
+    idle on go
+      | (∃ k ∈ jobs · k.hurt) → stay do harm(j)
+      | else → stay
+    busy on both → idle
+    rule t_unhurt must then j.s = idle ⇒ ¬ j.hurt
+component client
+  via observed.outside
+flow client → server { go, both }
 use std.observed
