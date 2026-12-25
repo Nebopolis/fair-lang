@@ -27,6 +27,8 @@
 
 /// The design tool's reads of a design alone, and the views.
 mod ask;
+/// A design without the names, comments and texts of its writer.
+mod blind;
 /// What a design's check finds and leaves open, each keyed by what it is about.
 mod checked;
 /// Sound semantic comparison of two designs' findings.
@@ -61,6 +63,8 @@ mod obligations;
 mod open;
 /// What a command wrote, read as text.
 mod output;
+/// What a small change of each line of a design meets.
+mod poke;
 /// Concrete expressions elaborated in a folder's scope, through a copy of the design.
 mod probes;
 /// Text formatting for prover performance profile reports.
@@ -87,6 +91,8 @@ mod uses;
 mod vectors;
 /// What a design shows its readers beyond its parts.
 mod views;
+/// A design read from its entrypoints down, one layer at a time.
+mod walk;
 /// Where a reader finds what a check says.
 mod wherein;
 
@@ -95,6 +101,7 @@ pub use ask::{
     DuplicateStoreFile, Exports, Listed, NodeAt, NodeVia, Query, ReadAnswer, ScopeHygiene, Scoped,
     View,
 };
+pub use blind::Blinded;
 pub use costs::{CostEntry, Costs, WeighedCost};
 pub use region::Region;
 pub use topics::{Topic, TopicWord};
@@ -112,7 +119,9 @@ pub use checked::{Checked, Finding};
 pub use fair_check::{Became, ProverLimits, RowOutcome};
 pub use fair_prove::{BlockerKind, EvidenceKind};
 pub use open::OpenKind;
+pub use poke::{Met, Poked, Pokes, Poking};
 pub use same::{SameNode, Sameness};
+pub use walk::Walk;
 pub use wherein::Whereabouts;
 
 #[cfg(feature = "fixture")]

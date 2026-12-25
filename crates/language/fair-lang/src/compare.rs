@@ -161,6 +161,20 @@ fn compare_inner(before: &Design, after: &Design) -> (Compared, ComparePath) {
     )
 }
 
+/// What of `after` an edit from `before` can change the answers of, where the
+/// two differ in the text of their `.fair` files alone. None where it can
+/// change any.
+pub(crate) fn impact(before: &Design, after: &Design) -> Option<ImpactSelection> {
+    let changed: BTreeSet<DesignPath> = (DesignChange::between(before.files(), after.files()))
+        .files()
+        .keys()
+        .filter_map(TextFile::as_fair)
+        .cloned()
+        .collect();
+    let (_, parts) = build_impact(before, after, &changed)?;
+    Some(parts.into_selection())
+}
+
 fn full_compare(before: &Design, after: &Design) -> Compared {
     let was_owned;
     let was = if before.has_found() {

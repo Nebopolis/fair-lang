@@ -153,6 +153,12 @@ impl Design {
         Traced { node, rules, steps }
     }
 
+    /// How the keyed rule `key` is shown to hold, where its line reads.
+    pub(crate) fn discharged(&self, key: NodeKey) -> Option<Discharge> {
+        let rule = self.declared(key)?.as_kind::<kind::Rule>()?;
+        rule.discharge()
+    }
+
     /// How each keyed rule is shown to hold, where its line reads.
     fn shown_by(&self) -> BTreeMap<NodeKey, Discharge> {
         let model = self.modelled();

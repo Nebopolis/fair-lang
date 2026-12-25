@@ -139,22 +139,9 @@ impl<'m> Ledger<'m> {
     /// Proves `draft`: each goal it holds becomes one row, asked or not,
     /// each decided alone.
     pub(crate) fn prove(draft: GoalDraft<'m>, prover: &Prover<'m>) -> Ledger<'m> {
-        let row = |entry: Entry<'m>| {
-            // A goal that rests on a part that failed is not asked, and its row says why.
-            let outcome = match entry.asked {
-                Ok(Obliged { goal, breaks }) => match prover.decide(goal) {
-                    Ok(decided) => Outcome::Asked { decided, breaks },
-                    Err(why) => Outcome::NotAsked(Skip::failed(why)),
-                },
-                Err(why) => Outcome::NotAsked(why),
-            };
-            Row {
-                meta: entry.meta,
-                outcome,
-            }
-        };
+        let rows = draft.entries.into_iter();
         Ledger {
-            rows: draft.entries.into_iter().map(row).collect(),
+            rows: rows.map(|entry| Row::prove(entry, prover)).collect(),
         }
     }
 
@@ -178,6 +165,22 @@ impl<'m> Ledger<'m> {
 }
 
 impl<'m> Row<'m> {
+    /// The row of `entry`, its goal decided by `prover`.
+    pub(crate) fn prove(entry: Entry<'m>, prover: &Prover<'m>) -> Row<'m> {
+        // A goal that rests on a part that failed is not asked, and its row says why.
+        let outcome = match entry.asked {
+            Ok(Obliged { goal, breaks }) => match prover.decide(goal) {
+                Ok(decided) => Outcome::Asked { decided, breaks },
+                Err(why) => Outcome::NotAsked(Skip::failed(why)),
+            },
+            Err(why) => Outcome::NotAsked(why),
+        };
+        Row {
+            meta: entry.meta,
+            outcome,
+        }
+    }
+
     /// What became of it.
     #[cfg(test)]
     pub(crate) const fn outcome(&self) -> &Outcome<'m> {

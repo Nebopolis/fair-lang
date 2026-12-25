@@ -5,15 +5,14 @@
 mod walk;
 
 use std::collections::BTreeMap;
+use std::num::NonZeroUsize;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
 use fair_core::question::{Asked, Goal, Machine, Question, Questions, Shared, Term};
 use fair_core::smt::{Aim, Script};
-use fair_os::{Disk, Processes, Run, Runner as _, WholeFile as _};
+use fair_os::{Disk, Processes, Run, Runner as _, WholeFile as _, side_by_side};
 
 use crate::lower::RawText;
 use walk::{Can, Followed, Reach};
@@ -109,7 +108,7 @@ pub struct Z3 {
     /// Whether it is asked std's laws too, and not the design's alone.
     pub std: bool,
     /// How many scripts it is asked at a time.
-    pub at_once: usize,
+    pub at_once: NonZeroUsize,
 }
 
 /// What the second prover finds of a design.
@@ -161,34 +160,6 @@ fn laws(questions: &Questions, std: bool) -> Vec<(&str, Question)> {
     each.collect()
 }
 
-/// What `run` gives of each of `items`, in their order, `at_once` at a time.
-fn in_parallel<T: Sync, R: Send>(
-    items: &[T],
-    at_once: usize,
-    run: impl Fn(&T) -> R + Sync,
-) -> Vec<R> {
-    let next = AtomicUsize::new(0);
-    let done: Mutex<Vec<(usize, R)>> = Mutex::new(Vec::with_capacity(items.len()));
-    thread::scope(|scope| {
-        for _ in 0..at_once.max(1).min(items.len()) {
-            scope.spawn(|| {
-                loop {
-                    let nth = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(item) = items.get(nth) else {
-                        break;
-                    };
-                    let one = run(item);
-                    let mut done = done.lock().unwrap_or_else(PoisonError::into_inner);
-                    done.push((nth, one));
-                }
-            });
-        }
-    });
-    let mut done = done.into_inner().unwrap_or_else(PoisonError::into_inner);
-    done.sort_by_key(|(nth, _)| *nth);
-    done.into_iter().map(|(_, one)| one).collect()
-}
-
 /// One question as Z3 is asked it: where its scripts are written, and under
 /// what name.
 struct Asking<'a> {
@@ -211,7 +182,7 @@ impl Z3 {
         }
         self.runs()?;
         let laws = laws(questions, self.std);
-        let mut goals = in_parallel(&laws, self.at_once, |(name, law)| {
+        let mut goals = side_by_side(&laws, self.at_once, |(name, law)| {
             let (found, contradicts) = self.asked(questions, name, std::slice::from_ref(law), keep);
             CrossedGoal {
                 goal: format!("{name} (law)"),
@@ -221,7 +192,7 @@ impl Z3 {
             }
         });
         let machines: Vec<(usize, &Machine)> = questions.machines.iter().enumerate().collect();
-        let followed = in_parallel(&machines, self.at_once, |(nth, machine)| {
+        let followed = side_by_side(&machines, self.at_once, |(nth, machine)| {
             self.followed(questions, (*nth, machine), keep)
         });
         let followed: BTreeMap<&str, Followed<'_>> = (followed.into_iter())
@@ -241,7 +212,7 @@ impl Z3 {
             };
             *unasked.entry(why).or_default() += 1;
         }
-        goals.extend(in_parallel(&asked, self.at_once, |(nth, goal)| {
+        goals.extend(side_by_side(&asked, self.at_once, |(nth, goal)| {
             let name = nth.to_string();
             let reach = |machine: &str, asked: (Reach, &str)| {
                 let found = match followed.get(machine) {

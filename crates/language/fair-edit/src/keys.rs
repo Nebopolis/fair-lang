@@ -6,7 +6,7 @@ use std::num::NonZeroU32;
 
 use fair_base::{DesignPath, FolderPath, Located, Name, ShortHash};
 use fair_lang_base::{FileId, Span};
-use fair_syntax::{File, Node, NodeId, Origin, OwnLine, PartKind, UseDecl, Words, pieces};
+use fair_syntax::{Change, File, Node, NodeId, Origin, OwnLine, PartKind, UseDecl, Words, pieces};
 
 pub(crate) use fair_syntax::Spot;
 
@@ -54,7 +54,8 @@ impl<'d> Sheet<'d> {
     }
 
     /// The id of its file.
-    pub(crate) const fn id(&self) -> FileId {
+    #[must_use]
+    pub const fn id(&self) -> FileId {
         self.id
     }
 
@@ -146,6 +147,36 @@ impl<'d> Sheet<'d> {
     #[must_use]
     pub fn text_over(&self, span: Span) -> Option<&'d str> {
         self.text.get(span.start() as usize..span.end() as usize)
+    }
+
+    /// The line of the file the first byte of `span` is on.
+    #[must_use]
+    pub fn line_over(&self, span: Span) -> &'d str {
+        self.line_around(span.start() as usize).1
+    }
+
+    /// Each small change of the file, as [`File::changes`] lists them.
+    #[must_use]
+    pub fn changes(&self) -> Vec<Change> {
+        self.file.changes(self.text)
+    }
+
+    /// The file with no comment and with no field given or bound by its name
+    /// alone.
+    #[must_use]
+    pub fn plain(&self) -> Vec<Change> {
+        let comments = self.file.comments().iter().map(|at| Change {
+            at: *at,
+            becomes: String::new(),
+        });
+        comments.chain(self.file.shorthands(self.text)).collect()
+    }
+
+    /// The bytes of each run of letters in the file's texts, as
+    /// [`File::lettering`] finds them.
+    #[must_use]
+    pub fn lettering(&self) -> Vec<Span> {
+        self.file.lettering(self.text)
     }
 
     /// The raw source text of each top-level `use` line in this file, in file order.

@@ -31,6 +31,9 @@ Use `fair` on `PATH`. Most commands default to `design/` when `DIR` is omitted, 
 | Show what the step check said of a rule, or profile prover goals | `fair explain RULE`, `fair profile [FILTER]` |
 | Show a node rendered, or a folder's exported interface | `fair render NODE... [--annotated]`, `fair interface [FOLDER...] [--view]` |
 | Count how connected the design is and how much is prose, or what the typer gives no type | `fair shape [DIR] [REGION]`, `fair untyped [DIR]` |
+| List the small changes of a design, a folder or a node that no rule or type notices | `fair poke [DIR] [SCOPE]` |
+| Read a design from its entrypoints down, or one node with its rules, what it trusts and what to open next | `fair walk [DIR] [SCOPE]` |
+| Write a copy with opaque names and no comments, to see what the lines say alone | `fair blind DIR OUT` |
 | Print the derived surface projection, statement set, or audit summary | `fair surface [DIR]`, `fair obligations [DIR]`, `fair audit [DIR]` |
 | List every budgeted command costliest first, with its grade, worst product, factor count and regimes | `fair costs [DIR] [REGION] [--json]` |
 | Check a command's output against the layout of the view at that command | `fair view VIEW OUTPUT [--dir DIR]` (`-` reads standard input) |

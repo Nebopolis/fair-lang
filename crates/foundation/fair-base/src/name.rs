@@ -52,6 +52,12 @@ impl Name {
             .unwrap_or_default()
     }
 
+    /// This name with a number after it.
+    #[must_use]
+    pub fn numbered(&self, number: usize) -> Name {
+        Name(Cow::Owned(format!("{}{number}", self.0)))
+    }
+
     /// The word.
     #[must_use]
     pub fn as_str(&self) -> &str {
