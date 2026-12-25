@@ -183,12 +183,12 @@ pub enum TraceMismatchKind =
 | malformed_json
 | unknown_machine
 | invalid_initial
-| state_discontinuity
+| state_discontinuity { left: text }
 | illegal_transition
-| unknown_field
-| wrong_field
-| false_guard
-| unmodeled_action
+| unknown_field { field: text }
+| wrong_field { field: text, recorded: text, allowed: list[text] }
+| false_guard { held: map[text, text] }
+| unmodeled_action { action: text }
 ```
 tie: carries m18fgyva:src/trace.rs TraceMismatchKind
 

@@ -167,9 +167,9 @@ pub fn tool_for(c: Command) → set[Tool] = (
 )
 ```
 ```fair
-pub fn without_the_tool(tool: Tool) → Outcome
-  | z3 → Outcome.refused
-  | tlc → Outcome.passed
+pub fn without_the_tool(needed: set[Tool], there: set[Tool]) → Outcome? = (
+  match needed ⊆ there | true → none | false → Outcome.refused
+)
 ```
 ```fair
 rule r_only_verify_asks_another_program must then ∀ c ∈ Command · tool_for(c) ≠ {} ⇒ c is verify

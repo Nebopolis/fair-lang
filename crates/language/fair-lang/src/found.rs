@@ -98,6 +98,11 @@ pub(crate) fn row(row: &ShownRow<'_, '_, Design>) -> LedgerRow {
     Placer::of(row.design()).row(row)
 }
 
+/// The file and line `span` of `design` stands at.
+pub(crate) fn whereabouts(design: &Design, span: Span) -> Whereabouts {
+    Placer::of(design).written(span).at()
+}
+
 /// The facade's place of `node` in `design`, whether keyed or unkeyed.
 pub(crate) fn place(design: &Design, node: NodeRef) -> FindingPlace {
     Placer::of(design).place(node)

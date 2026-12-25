@@ -97,6 +97,7 @@ pub enum ModelLoss =
   | unanswered { state: text, event: text }
   | between { one: Between }
   | var_out { var: NodePath, why: VarOut, rules: list[NodePath] }
+  | rests_on { at: text, error: text }
 pub enum VarOut = shared | name_taken
 
 pub record Between { rule: NodePath, after: NodePath, next: NodePath }

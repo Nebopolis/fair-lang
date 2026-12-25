@@ -748,6 +748,10 @@ pub record MachineSpec {
             ∧ ¬ (∃ e ∈ self.exits · e.from = p.state ∧ e.event = p.event ∧ e.binds ∧ e.guard = none)
           )
         )
+  pub op errors(self) → list[text] = flatten(
+      each loss ∈ self.losses
+      · match loss | ModelLoss.rests_on { @at, @error } → [at ++ ": " ++ error] | _ → []
+    )
 ```
 tie: carries tg5w6s9t:src/obligations.rs MachinePair
 tie: carries tg5w6s9t:src/obligations.rs MachineRule
@@ -756,6 +760,7 @@ tie: carries tg5w6s9t:src/obligations.rs MachineSpec::transition_ids
 tie: carries tg5w6s9t:src/obligations.rs StateNodes
 tie: carries tg5w6s9t:src/obligations.rs MachineSpec::stays
 tie: carries tg5w6s9t:src/obligations.rs untaken
+tie: carries tg5w6s9t:src/obligations.rs MachineSpec::errors
 ```fair
 pub record LoweredMachine {
   source_name: (text where self ≠ ""),
@@ -774,6 +779,7 @@ pub record LoweredMachine {
   state_fields: list[text],
   phase_field: text?,
   refines: text?,
+  errors: list[text],
   tla: text,
   cfg: text
 }
@@ -901,6 +907,10 @@ pub fn trace_report(
   ∧ (each c ∈ self.coverage · c.machine) = (each m ∈ lowered · m.source_name)
   ∧ (∀ g ∈ self.gaps · ∃ m ∈ lowered · g.machine = m.source_name)
   ∧ (
+    ∀ wrong ∈ self.mismatches
+    · match wrong.step | none → true | @step → (∃ m ∈ lowered · step.machine = m.source_name)
+  )
+  ∧ (
     self.mismatches = []
     ⇔ (
       is_current(version)
@@ -958,7 +968,10 @@ pub fn trace_report(
                 | none → true
                 | @ev → (
                   machine_named(lowered, ev.machine) = m
-                  ∧ steps_allowed(m, fields_before(lowered, events, i), ev) ≠ []
+                  ∧ (
+                    steps_allowed(m, fields_before(lowered, events, i), ev) ≠ []
+                    ∨ stays_on(m, fields_before(lowered, events, i), ev)
+                  )
                   ⇒ c.observed
                 )
               )
