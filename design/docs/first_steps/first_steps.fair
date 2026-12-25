@@ -1,0 +1,53 @@
+# fair
+use std.sets
+
+section what_you_need
+
+pub enum InstallWay = release_archive | cargo_install | local_checkout | claude_code_plugin
+pub enum Platform = linux_x86_64 | macos_arm64 | other
+pub fn ways_on(platform: Platform) → set[InstallWay]
+  | linux_x86_64 → {
+    InstallWay.release_archive,
+    InstallWay.cargo_install,
+    InstallWay.local_checkout,
+    InstallWay.claude_code_plugin
+  }
+  | macos_arm64 → {
+    InstallWay.release_archive,
+    InstallWay.cargo_install,
+    InstallWay.local_checkout,
+    InstallWay.claude_code_plugin
+  }
+  | other → { InstallWay.cargo_install, InstallWay.local_checkout, InstallWay.claude_code_plugin }
+rule r_you_can_always_build_from_source must then (
+  ∀ p ∈ Platform · InstallWay.cargo_install ∈ ways_on(p)
+)
+
+section the_first_design
+
+pub enum Step =
+  | write_the_types
+  | format_it
+  | check_it
+  | break_it
+  | read_the_counterexample
+  | repair_it
+  | add_a_machine
+  | verify_the_machine
+  | check_a_trace
+pub const steps: list[Step] = [
+  Step.write_the_types,
+  Step.format_it,
+  Step.check_it,
+  Step.break_it,
+  Step.read_the_counterexample,
+  Step.repair_it,
+  Step.add_a_machine,
+  Step.verify_the_machine,
+  Step.check_a_trace
+]
+rule r_no_step_is_left_out must then ∀ s ∈ Step · s ∈ steps
+rule r_you_see_a_break_before_you_repair_it must then (
+  sets.precedes(steps, Step.break_it, Step.repair_it)
+  ∧ sets.precedes(steps, Step.add_a_machine, Step.verify_the_machine)
+)

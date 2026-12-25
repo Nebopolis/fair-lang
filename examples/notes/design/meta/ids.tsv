@@ -1,0 +1,14 @@
+# fair-ids 1
+0hqd3877	op		m4vm5pt0	Remove	1e1e6775
+1pbcashq	rule	search	vbzg3rx2	never_shows_more_than_the_most	ffb04c11
+35aqdn29	const			listed	9f406bbc
+8an1g478	component			web	47f556ad
+8jvzdr5x	fn			is_gone	04bb6bda
+8q6vv98h	component			store	47f556ad
+kqpj2hh2	flow				f548a4f6
+m4vm5pt0	interface			Notes	e60307b8
+mvtnv3we	record			note	362735c5
+nnrb64m8	op		m4vm5pt0	List	7ab9ccbe
+rp5rzz13	const	search		most_found	7c5dded7
+vbzg3rx2	fn	search		shown	30ed5e52
+yp7g6nfz	const			keep_removed	da953544

@@ -1,0 +1,12 @@
+# fair 1.0
+use std.observed { observed }
+
+enum door_state = closed | open | locked
+enum door_event = unlatch via observed | shut via observed | bolt via observed
+record door { state: door_state }
+var front: door
+
+machine door_life over front.state on door_event initial closed terminal locked otherwise stay
+  closed on unlatch → open
+  closed on bolt → locked
+  open on shut → closed
