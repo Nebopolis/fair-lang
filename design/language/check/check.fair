@@ -92,12 +92,15 @@ fn shown_of(found: map[Key, Finding]) → set[ShownFinding] = (
 
 section check_entries
 
+pub enum EachBelow = one_by_one | side_by_side
+
 pub fn check(design: HoldsDelivered) → Result[ModelCheck, StdError] = check_with_limits(
   design,
-  default_limits
+  default_limits,
+  EachBelow.one_by_one
 )
 
-pub fn check_with_limits(design: HoldsDelivered, limits: ProverLimits) → Result[
+pub fn check_with_limits(design: HoldsDelivered, limits: ProverLimits, runner: EachBelow) → Result[
   ModelCheck,
   StdError
 ] = (
@@ -138,6 +141,9 @@ pub fn check_with_limits(design: HoldsDelivered, limits: ProverLimits) → Resul
     | Result.ok { @value } → (∀ row ∈ value.ledger · is_shown_only_if_true(row.outcome))
     | _ → true
   )
+  rule who_decides_the_goals_changes_no_answer must then (
+    ∀ other ∈ EachBelow · result = check_with_limits(design, limits, other)
+  )
 
 pub fn costs(design: HoldsDelivered) → Result[list[CommandCost], StdError] = (
   match drafted(design.delivered())
@@ -148,7 +154,11 @@ pub fn costs(design: HoldsDelivered) → Result[list[CommandCost], StdError] = (
 pub opaque record ModelFindings { found: map[Key, Finding] }
   pub op iter(self) → set[ShownFinding] = shown_of(self.found)
 
-pub fn findings_selected(design: HoldsDelivered, selection: GoalSelection) → Result[
+pub fn findings_selected(asked: list[(HoldsDelivered, GoalSelection)]) → list[
+  Result[ModelFindings, StdError]
+] = each one ∈ asked · found_selected(one.0, one.1)
+
+fn found_selected(design: HoldsDelivered, selection: GoalSelection) → Result[
   ModelFindings,
   StdError
 ] = (

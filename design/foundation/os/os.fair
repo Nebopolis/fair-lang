@@ -6,6 +6,7 @@ via deliver.code {
   owns = { "std::fs::File", "dep:rustix", "dep:procfs" }
 }
 use std.clock
+use std.observed
 use std.process
 use std.sets
 use foundation.form { Bytes, Fault, FileOf, Format, NonNeg, Print, read_bytes }
@@ -386,6 +387,19 @@ pub opaque record Emitted { head: Bytes, tail: Bytes, left_out: NonNeg }
 
 pub fn side_by_side[T, R](items: list[T], done: map[T, R]) → list[R?] = (
   each item ∈ items · lookup(done, item)
+)
+
+pub fn cores → (int where self ≥ 1) ∈ int where self ≥ 1
+  via observed.observed
+const most_on_the_cores: int = 16
+pub fn on_each_core(jobs: (int where self ≥ 0)) → set[int] = 0 .. jobs - 1
+fn at_once_on_the_cores(cores: (int where self ≥ 1)) → int = (
+  match cores < most_on_the_cores | true → cores | false → most_on_the_cores
+)
+
+rule r_the_cores_and_a_most_bound_what_runs_at_once must then (
+  ∀ held ∈ int
+  · held ≥ 1 ⇒ at_once_on_the_cores(held) ≤ held ∧ at_once_on_the_cores(held) ≤ most_on_the_cores
 )
 
 section a_tree_of_files
