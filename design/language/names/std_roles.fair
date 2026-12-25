@@ -44,7 +44,7 @@ pub enum StdError =
   | missing { word: Name, wants: SymbolKind }
   | missing_variant { word: Name, variant: Name }
   | extra { word: Name, variant: Name }
-  | shadows { module: Name, declaration: Name }
+  | shadows { module: Name, declaration: Name, hidden_in: Name }
   | marks { faults: list[Reported] }
   | faults { faults: list[Reported] }
 
@@ -92,7 +92,11 @@ fn faults_after(earlier: list[Mark], marks: list[Mark], known: list[Word]) → l
   | _, [], _ → []
   | _, [@mark, ...@later], _ → (
     (each m ∈ [mark] where ¬ mark_reads(m, earlier, known) · m)
-    ++ faults_after(earlier ++ [mark], later, known)
+    ++ faults_after(
+      earlier ++ (each m ∈ [mark] where (∀ e ∈ earlier · e.sym ≠ m.sym) · m),
+      later,
+      known
+    )
   )
 
 pub fn mark_faults(marks: list[Mark], known: list[Word]) → list[Mark] = faults_after(
@@ -113,6 +117,31 @@ pub rule r_a_role_filled_twice_faults_the_second must then (
           [word]
         )
         = [Mark { sym = b, word = word.spelling }]
+      )
+    )
+  )
+)
+
+pub rule r_a_second_mark_of_one_declaration_fills_no_role must then (
+  ∀ a, b ∈ Sym
+  · (
+    ∀ one, other ∈ Word
+    · (
+      a ≠ b
+      ∧ one.spelling ≠ other.spelling
+      ∧ a.kind = one.kind
+      ∧ a.kind = other.kind
+      ∧ b.kind = other.kind
+      ⇒ (
+        mark_faults(
+          [
+            Mark { sym = a, word = one.spelling },
+            Mark { sym = a, word = other.spelling },
+            Mark { sym = b, word = other.spelling }
+          ],
+          [one, other]
+        )
+        = [Mark { sym = a, word = other.spelling }]
       )
     )
   )

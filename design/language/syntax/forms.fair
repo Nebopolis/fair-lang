@@ -144,7 +144,7 @@ enum Form =
   | `fn` { decl: ForkOver[Signature, BoundTo.of_a_fn?, Case, BodyLine] }
   | `effect` { decl: Over[EffectHead, BodyLine] }
   | `machine` { decl: Over[MachineHead, OwnedLine] }
-  | transition { decl: ForkOver[TransitionHead, Target, Branch, PartLine] }
+  | transition { decl: ForkOver[TransitionHead, Target, Over[Branch, PartLine], PartLine] }
   | `rule` { decl: Over[RuleHead, PartLine] }
   | `interface` { decl: Over[InterfaceHead, InterfaceChild] }
   | `op` { decl: Over[OpHead, PartLine] }
@@ -184,7 +184,9 @@ enum TypeChild =
   | `subset` { at: Slot }
   | part { part: PartLine }
   subset of_a_record = `provides` | method | part
-record AliasHead { name: Id[Name], params: Many[TypeParamDecl]?, names: Id[Expr]? }
+record AliasHead { name: Id[Name], params: Many[TypeParamDecl]?, names: Id[Expr]? } where (
+  params ≠ none ⇒ names ≠ none
+)
 record UnitHead { name: Id[Name], quantity: NumOf[Id[Name]]? }
 
 enum ValueExpr = expr { at: Id[Expr] } | hole { hole: ValueHole }
@@ -194,7 +196,7 @@ record ValueHole { bound: HoleBound?, interim: Id[Expr]? }
 enum BoundTo =
   | value { value: ValueExpr }
   | member { set: Id[Expr], refine: Id[Expr]? }
-  | extreme { over_set: Ranged, keys: Many[KeyBy] }
+  | extreme { quant: Quant.extreme, over_set: Ranged, keys: Many[KeyBy] }
   | frame { frame: Frame }
   subset of_a_fn = value | member | extreme
   subset of_an_answer = value | frame
@@ -246,7 +248,7 @@ record TransitionHead { grade: Grade, leaves: Many[Path], events: Many[Id[Pat]],
 enum GoesTo = state { path: Path } | leaves_the_machine | same_state | refused
 record Target { goes: GoesTo, calls: list[DoCall], answer: Id[Expr]? }
 enum CaseGuard = otherwise_case | independent | guarded { guard: Id[Expr] }
-record Branch { guard: CaseGuard, target: Target, parts: list[Line[PartLine]] }
+record Branch { guard: CaseGuard, target: Target }
 
 pub enum Grade = `must` | `should` | `may`
 pub fn weight(grade: Grade) → Severity?

@@ -1,6 +1,6 @@
 # fair
 use std.sets
-use language.names { DeclaredFiles, Name, Reported, Sym }
+use language.names { DeclaredFiles, Name, NodeKind, Reported, Sym }
 
 section what_each_declaration_states
 
@@ -21,30 +21,27 @@ pub opaque record SignedFiles {
   stated: map[Sym, Signature],
   relation: Relation,
   record_wheres: map[Sym, RefineId],
-  std_records: set[Sym]
+  std_records: set[Sym],
+  generic: set[Sym],
+  node_records: map[NodeKind, Sym]
 }
   pub op states(self, declared: Sym) → Result[Signature, Reported]? = (
-    match declared.broken
-    | none → (match lookup(self.stated, declared) | none → none | @sig → Result.ok { value = sig })
-    | @why → Result.err { error = why }
+    match lookup(self.stated, declared)
+    | none → (match declared.broken | none → none | @why → Result.err { error = why })
+    | @sig → Result.ok { value = sig }
   )
-  op field_ty(self, holder: Ty, field: Sym) → Ty ∈ Ty
-  op members_of(self, holder: Sym) → list[Sym] = self.relation.layouts.members_of(holder)
-  op carries_nothing(self, variant: Sym) → bool = self.members_of(variant) = []
-
-pub rule r_an_op_that_reads_its_provider_or_writes_is_made_by_a_step must then (
-  ∀ inputs ∈ list[Ty]
-  · (
-    ∀ reads_this ∈ bool
-    · (
-      ∀ writes_to ∈ list[OpPlace]
-      · (
-        Signature.an_op { inputs, result_ty = none, reads_this, writes_to }.made_by_a_step()
-        ⇔ reads_this ∨ writes_to ≠ []
+  op field_ty(self, holder: Ty, field: Sym) → Ty
+    rule an_own_field_has_the_type_its_line_states must then (
+      match (holder, lookup(self.stated, field))
+      | (Ty.holder { @of_sym, args = [] }, Signature.typed { @ty }) when field.owner = of_sym → (
+        result = ty
       )
+      | _ → true
     )
+  op members_of(self, holder: Sym) → list[Sym] = self.relation.layouts.members_of(holder)
+  op carries_nothing(self, variant: Sym) → bool = (
+    self.members_of(variant) = [] ∧ self.relation.layouts.unread(variant) = none
   )
-)
 
 section a_member_read_of_a_value
 
@@ -53,6 +50,7 @@ pub enum NoField =
   | an_interface
   | has_no_fields
   | not_solved
+  | no_node_record { kinds: set[NodeKind] }
   | lacking { arms: list[Ty] }
   | broken { why: Reported }
 
@@ -72,25 +70,65 @@ fn field_of(files: SignedFiles, one: Ty, name: Name) → list[Ty] = (
   | _ → []
 )
 
-fn as_the_record_it_names(value: Ty) → Ty = (
+fn unread_in(files: SignedFiles, one: Ty, name: Name) → Reported? = (
+  match one.bare()
+  | Ty.holder { @of_sym } when (
+    field_under(files, one, of_sym, name) = []
+  ) → files.relation.layouts.unread(of_sym)
+  | Ty.arm { @variant } → files.relation.layouts.unread(variant)
+  | Ty.variants { @held } → first(
+    flatten(
+      each v ∈ in_id_order(held) · match files.relation.layouts.unread(v) | none → [] | @why → [why]
+    )
+  )
+  | _ → none
+)
+
+fn first_unread(files: SignedFiles, arms: list[Ty], name: Name) → Reported?
+  | _, [], _ → none
+  | _, [@one, ...@others], _ → (
+    match unread_in(files, one, name) | none → first_unread(files, others, name) | @why → why
+  )
+
+fn as_the_record_it_names(files: SignedFiles, value: Ty) → Ty = (
   match value
   | Ty.node_name { records = @named_records } when named_records ≠ none → (
-    match in_id_order(named_records) | [@only] → Ty.holder { of_sym = only, args = [] } | _ → value
+    match in_id_order(named_records)
+    | [@only] when only ∉ files.generic → Ty.holder { of_sym = only, args = [] }
+    | _ → value
+  )
+  | Ty.kind_name { @kinds } → (
+    match in_id_order(kinds)
+    | [@only] → (
+      match lookup(files.node_records, only)
+      | none → value
+      | @node_record → Ty.holder { of_sym = node_record, args = [] }
+    )
+    | _ → value
   )
   | _ → value
 )
 
 pub fn fields_read(files: SignedFiles, value: Ty, name: Name) → Result[list[Ty], NoField] = (
-  match as_the_record_it_names(value.bare())
+  match as_the_record_it_names(files, value.bare())
   | Ty.optional → Result.err { error = NoField.may_be_none }
   | Ty.only_none → Result.err { error = NoField.may_be_none }
   | Ty.error { @why } → Result.err { error = NoField.broken { why } }
   | Ty.open_var → Result.err { error = NoField.not_solved }
   | Ty.met → Result.err { error = NoField.an_interface }
+  | Ty.kind_name { @kinds } when length(kinds) = 1 → Result.err {
+    error = NoField.no_node_record { kinds }
+  }
   | @whole when whole is Ty.sum ∨ whole is holder ∨ whole is variants ∨ whole is arm → (
-    match (∀ one ∈ arms_read(whole) · field_of(files, one, name) ≠ [])
-    | true → Result.ok { value = flatten(each one ∈ arms_read(whole) · field_of(files, one, name)) }
-    | false → Result.err {
+    match (
+      first_unread(files, arms_read(whole), name),
+      ∀ one ∈ arms_read(whole) · field_of(files, one, name) ≠ []
+    )
+    | (@why, _) when why ≠ none → Result.err { error = NoField.broken { why } }
+    | (_, true) → Result.ok {
+      value = flatten(each one ∈ arms_read(whole) · field_of(files, one, name))
+    }
+    | _ → Result.err {
       error = NoField.lacking {
         arms = each one ∈ arms_read(whole) where field_of(files, one, name) = [] · one
       }
@@ -123,61 +161,96 @@ pub enum PartStep =
   | key
   | value
   | arm { ty: Ty }
-  | variant { of_sym: Sym, field: Sym }
+  | variant { of_sym: Sym }
   | field { of_sym: Sym }
   | place { index: int }
-pub record Ask { refine: RefineId, path: list[PartStep] }
+pub enum Asked = holds { refine: RefineId } | one_of { variants: set[Sym] }
+pub record Ask { what: Asked, path: list[PartStep] }
 
-fn under_step(step: PartStep, asked: set[Ask]) → set[Ask] = (
-  each a ∈ asked · Ask { refine = a.refine, path = [step] ++ a.path }
+fn under_steps(steps: list[PartStep], asked: set[Ask]) → set[Ask] = (
+  each a ∈ asked · Ask { what = a.what, path = steps ++ a.path }
 )
 
-fn placed(elements: list[Ty], from: int) → list[(PartStep, Ty)]
+fn placed(elements: list[Ty], from: int) → list[(list[PartStep], Ty)]
   | [], _ → []
-  | [@one, ...@others], _ → [(PartStep.place { index = from }, one)] ++ placed(others, from + 1)
+  | [@one, ...@others], _ → [([PartStep.place { index = from }], one)] ++ placed(others, from + 1)
 
-fn parts_at(files: SignedFiles, whole: Ty) → list[(PartStep, Ty)]
-  | _, Ty.optional { @inner } → [(PartStep.present, inner)]
-  | _, Ty.list_of { @element } → [(PartStep.element, element)]
-  | _, Ty.set_of { @element } → [(PartStep.element, element)]
-  | _, Ty.map_of { key = @k, value = @v } → [(PartStep.key, k), (PartStep.value, v)]
+fn fields_at(files: SignedFiles, whole: Ty, holder: Sym) → list[(list[PartStep], Ty)] = (
+  each m ∈ files.members_of(holder) · ([PartStep.field { of_sym = m }], files.field_ty(whole, m))
+)
+
+fn parts_at(files: SignedFiles, whole: Ty) → list[(list[PartStep], Ty)]
+  | _, Ty.optional { @inner } → [([PartStep.present], inner)]
+  | _, Ty.list_of { @element } → [([PartStep.element], element)]
+  | _, Ty.set_of { @element } → [([PartStep.element], element)]
+  | _, Ty.map_of { key = @k, value = @v } → [([PartStep.key], k), ([PartStep.value], v)]
   | _, Ty.tuple { @elements } → placed(elements, 0)
-  | _, Ty.sum { @arms } → (each one ∈ arms · (PartStep.arm { ty = one }, one))
-  | _, Ty.holder { @of_sym } → (
-    each m ∈ files.members_of(of_sym) · (PartStep.field { of_sym = m }, files.field_ty(whole, m))
-  )
-  | _, Ty.arm { @variant } → (
-    each m ∈ files.members_of(variant) · (PartStep.field { of_sym = m }, files.field_ty(whole, m))
-  )
+  | _, Ty.sum { @arms } → (each one ∈ arms · ([PartStep.arm { ty = one }], one))
+  | _, Ty.holder { @of_sym } → fields_at(files, whole, of_sym)
+  | _, Ty.arm { @variant } → fields_at(files, whole, variant)
   | _, Ty.variants { @held } → flatten(
     each v ∈ in_id_order(held)
-    · (
-      each m ∈ files.members_of(v)
-      · (PartStep.variant { of_sym = v, field = m }, files.field_ty(whole, m))
-    )
+    · each part ∈ fields_at(files, whole, v) · ([PartStep.variant { of_sym = v }] ++ part.0, part.1)
   )
   | _, _ → []
 
-fn own_wheres(files: SignedFiles, ty: Ty) → set[Ask]
-  | _, Ty.holder { @of_sym } → (
-    match lookup(files.record_wheres, of_sym) | none → {} | @refine → { Ask { refine, path = [] } }
+fn where_of(files: SignedFiles, of_sym: Sym) → set[Ask] = (
+  match lookup(files.record_wheres, of_sym)
+  | none → {}
+  | @refine → { Ask { what = Asked.holds { refine }, path = [] } }
+)
+
+fn own_asks(files: SignedFiles, ty: Ty) → set[Ask]
+  | _, Ty.holder { @of_sym } → where_of(files, of_sym)
+  | _, Ty.variants { @held, whole = false } → {
+    Ask { what = Asked.one_of { variants = held }, path = [] }
+  }
+  | _, _ → {}
+
+fn taken_wheres(files: SignedFiles, ty: Ty) → set[Ask]
+  | _, Ty.holder { @of_sym } → sets.union_all(
+    each other ∈ sets.keys(files.record_wheres)
+    where files.relation.takes(of_sym, other)
+    · where_of(files, other)
   )
   | _, _ → {}
 
+fn walked_as(ty: Ty) → Ty
+  | Ty.variants { @of_sym, @args } → Ty.variants { of_sym, args, held = {}, whole = true }
+  | _ → ty
+
 fn asks_within(files: SignedFiles, reading: set[Ty], ty: Ty) → set[Ask] ∈ set[Ask] where (
-  match (ty, ty ∈ reading)
+  match (ty, walked_as(ty) ∈ reading)
   | (Ty.refined { @inner, @refine }, _) → (
-    self = { Ask { refine, path = [] } } ∪ asks_within(files, reading, inner)
+    self = { Ask { what = Asked.holds { refine }, path = [] } } ∪ asks_within(files, reading, inner)
   )
-  | (_, true) → self = own_wheres(files, ty)
+  | (_, true) → self = own_asks(files, ty)
   | _ → (
     self
     = (
-      own_wheres(files, ty)
+      own_asks(files, ty)
+      ∪ taken_wheres(files, ty)
       ∪ sets.union_all(
         sets.set_of(
           each part ∈ parts_at(files, ty)
-          · under_step(part.0, asks_within(files, reading ∪ { ty }, part.1))
+          · under_steps(part.0, asks_within(files, reading ∪ { walked_as(ty) }, part.1))
+        )
+      )
+    )
+  )
+)
+
+pub rule r_a_record_asks_the_where_of_each_it_takes_from must then (
+  ∀ files ∈ SignedFiles
+  · (
+    ∀ a, b ∈ Sym
+    · (
+      ∀ refine ∈ RefineId
+      · (
+        files.relation.takes(a, b) ∧ lookup(files.record_wheres, b) = refine
+        ⇒ (
+          Ask { what = Asked.holds { refine }, path = [] }
+          ∈ taken_wheres(files, Ty.holder { of_sym = a, args = [] })
         )
       )
     )
@@ -192,7 +265,7 @@ pub rule r_each_place_of_a_tuple_is_a_part must then (
     ∀ a, b ∈ Ty
     · (
       parts_at(files, Ty.tuple { elements = [a, b] })
-      = [(PartStep.place { index = 0 }, a), (PartStep.place { index = 1 }, b)]
+      = [([PartStep.place { index = 0 }], a), ([PartStep.place { index = 1 }], b)]
     )
   )
 )

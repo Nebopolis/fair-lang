@@ -24,7 +24,7 @@ use fair_sema::model::machine::Asked;
 use fair_sema::term::Contract;
 use fair_terms::{RunClaim, TermRef};
 
-use crate::lower::{Concluding, NoTerm};
+use crate::lower::{Concluding, NoTerm, Taken};
 use crate::prover::Prover;
 use crate::timeline::{Cut, Held, Walk};
 use crate::verdict::{Blocker, Concluded, Overrun, Stall, StallAt, StallsOmitted, Witness};
@@ -227,7 +227,9 @@ impl<'m> Runs<'_, 'm> {
     }
 
     /// `when P then once Q`: a search from the initial state that never
-    /// enters a state where Q holds finds no state where P holds.
+    /// enters a state where Q holds finds no state where P holds. It goes on
+    /// by each step that can be taken, and a state it finds only by a step
+    /// whose guard is not decided leaves the rule undecided.
     fn once(
         &self,
         rule: Declared<'m, kind::Rule>,
@@ -251,21 +253,39 @@ impl<'m> Runs<'_, 'm> {
                 Err(why) => return Some(Err(why.into())),
             };
             let initial = m.initial().ok()?;
-            let mut seen = m.per_state(|_| false);
-            let mut open: Vec<_> = initial.members().collect();
-            while let Some(state) = open.pop() {
-                let is_target = *passed.get(state);
-                let was_seen = std::mem::replace(seen.get_mut(state), true);
-                if is_target || was_seen {
-                    continue;
-                }
-                if *occasion.get(state) {
-                    return Some(Ok(Concluded::computed(within.model(), false)));
-                }
-                for step in m.steps() {
-                    if step.leaves(*state) {
+            let mut doubt = None;
+            // By the steps that can be taken, then by those not decided too.
+            for goes_by_doubted in [false, true] {
+                let mut seen = m.per_state(|_| false);
+                let mut open: Vec<_> = initial.members().collect();
+                while let Some(state) = open.pop() {
+                    let is_target = *passed.get(state);
+                    let was_seen = std::mem::replace(seen.get_mut(state), true);
+                    if is_target || was_seen {
+                        continue;
+                    }
+                    if *occasion.get(state) {
+                        return Some(match doubt {
+                            Some(why) if goes_by_doubted => Err(why),
+                            _ => Ok(Concluded::computed(within.model(), false)),
+                        });
+                    }
+                    for step in m.steps().filter(|step| step.leaves(*state)) {
+                        match self.prover.step_guard(*step) {
+                            Taken::Always | Taken::Can => {}
+                            Taken::Never => continue,
+                            Taken::Maybe(why) => {
+                                doubt.get_or_insert(why);
+                                if !goes_by_doubted {
+                                    continue;
+                                }
+                            }
+                        }
                         open.extend(step.target_set().into_iter().flat_map(|set| set.members()));
                     }
+                }
+                if doubt.is_none() {
+                    break;
                 }
             }
             Some(Ok(Concluded::computed(within.model(), true)))

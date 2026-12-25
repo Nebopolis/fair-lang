@@ -82,6 +82,7 @@ section where_a_line_breaks
 const WIDTH: int = 100
 
 record Cut {
+  around_a_row: bool,
   comment_inside: bool,
   opens: NonNeg,
   unbroken: NonNeg,
@@ -90,8 +91,12 @@ record Cut {
 }
 
 fn breaks_at(cut: Cut) → bool = (
-  cut.comment_inside
-  ∨ (cut.opens ≤ WIDTH ∧ (cut.unbroken > WIDTH ∨ cut.comment_ahead) ∧ cut.closes ≤ WIDTH)
+  (cut.comment_inside ∧ ¬ cut.around_a_row)
+  ∨ (
+    cut.opens ≤ WIDTH
+    ∧ (cut.unbroken > WIDTH ∨ cut.comment_ahead ∨ cut.comment_inside)
+    ∧ cut.closes ≤ WIDTH
+  )
 )
 fn one_line(depth: NonNeg, columns: NonNeg, comment_inside: bool) → bool = (
   ¬ comment_inside ∧ depth × INDENT + columns ≤ WIDTH
@@ -126,8 +131,11 @@ rule a_comment_inside_a_bracket_is_never_joined_to_one_line must then (
 rule a_long_line_breaks_where_both_sides_then_fit must then (
   ∀ cut ∈ Cut
   · (
-    (cut.comment_inside ⇒ breaks_at(cut))
-    ∧ (breaks_at(cut) ∧ ¬ cut.comment_inside ⇒ cut.opens ≤ WIDTH ∧ cut.closes ≤ WIDTH)
+    (cut.comment_inside ∧ ¬ cut.around_a_row ⇒ breaks_at(cut))
+    ∧ (
+      breaks_at(cut) ∧ (cut.around_a_row ∨ ¬ cut.comment_inside)
+      ⇒ cut.opens ≤ WIDTH ∧ cut.closes ≤ WIDTH
+    )
     ∧ (cut.unbroken = WIDTH + 1 ∧ cut.opens = WIDTH ∧ cut.closes = WIDTH ⇒ breaks_at(cut))
     ∧ (cut.comment_ahead ∧ cut.opens ≤ WIDTH ∧ cut.closes ≤ WIDTH ⇒ breaks_at(cut))
   )

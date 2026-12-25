@@ -38,7 +38,8 @@ pub struct AskedGoal<'c, 'm> {
     pub node: NodeRef,
     /// The bytes of that node, in its design's files.
     pub span: Span,
-    /// The step it is asked across, in words, where it is a step goal.
+    /// The step it is asked across, or the start it is asked of, in words, where
+    /// it is of one.
     pub step: Option<CitedText<Cited>>,
 }
 

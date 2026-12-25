@@ -5,7 +5,7 @@ use language.names { MachineId }
 section how_a_run_is_followed
 
 record Taken { machine: MachineId, step: (int where self ≥ 0), member: int? }
-record Far { each: (int where self ≥ 0), most: (int where self ≥ 0) }
+record Far { each: (int where self ≥ 0), most: int } where self.each ≤ self.most
 
 fn may_go_on(taken: int, far: Far, only_steps_are_left: bool) → bool = (
   taken < far.each ∨ (only_steps_are_left ∧ taken < far.most)
@@ -65,19 +65,11 @@ rule a_run_is_stuck_only_where_no_larger_size_may_free_it must then (
   · waited(surely, at_all, sure_run, more) = Waited.stuck ⇒ surely ∧ sure_run ∧ ¬ more
 )
 
-rule a_run_goes_no_further_than_the_most_it_may must then (
+rule a_run_never_takes_more_steps_than_the_most must then (
   ∀ steps ∈ list[Taken]
-  · (
-    ∀ far ∈ Far
-    · (
-      ∀ only_steps_are_left ∈ bool
-      · (
-        may_go_on(length(steps), far, only_steps_are_left)
-        ⇒ length(steps) < far.each ∨ length(steps) < far.most
-      )
-    )
-  )
+  · ∀ far ∈ Far · ∀ rest ∈ bool · may_go_on(length(steps), far, rest) ⇒ length(steps) < far.most
 )
-rule a_run_with_nothing_sent_in_turn_is_followed must then (
-  ∀ mail ∈ Mail · ∀ one ∈ Sent · mail.waits = [] ⇒ mail.adds(one, false).is_followed()
+rule a_run_is_left_off_once_too_many_wait must then (
+  ∀ mail ∈ Mail
+  · ∀ one ∈ Sent · length(mail.waits) = waiting_most ⇒ ¬ mail.adds(one, true).is_followed()
 )

@@ -11,7 +11,7 @@ use crate::HasTypes;
 use crate::elaborated::{Elaborated, HasTerms};
 use crate::flow::{FlowItem, FlowLineId};
 use crate::form::stands::RuleStands;
-use crate::form::{BodyKey, Does, RuleParts};
+use crate::form::{BodyKey, RuleParts};
 use crate::model::StageGround;
 use fair_base::{Cited, CitedText, Is, Name};
 use fair_core_ids::{LayerEntries, Layered};
@@ -76,6 +76,15 @@ impl UnmadeSend {
     }
 }
 
+/// One entry of the `do` lists of a transition's cases.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Diagnosed)]
+pub(crate) struct DoEntry {
+    /// The case, by its place among the transition's cases.
+    pub(crate) case: u32,
+    /// The entry, by its place in the case's list.
+    pub(crate) call: u32,
+}
+
 /// A `send` or a call of an op, with every home whose steps make it.
 #[derive(Clone, PartialEq, Eq, Debug, Diagnosed)]
 pub(crate) struct Sent {
@@ -92,9 +101,9 @@ pub(crate) struct Sent {
     pub(crate) unmade_send: Option<UnmadeSend>,
     /// The error of a send's value that does not read.
     pub(crate) unread: Option<Reported>,
-    /// The one case of its transition it is written in, where it is written in one case's
-    /// arm; none where every case makes it, and in a rule's or an effect's body.
-    pub(crate) case: Option<u32>,
+    /// The entry of its transition's `do` lists it is written in; none where every case
+    /// reads it, and in a rule's or an effect's body.
+    pub(crate) entry: Option<DoEntry>,
     /// Where it arrives, from each home whose body writes it.
     pub(crate) landings: Vec<Landing>,
     /// Each home whose body writes it, and whose steps make it where `made` holds: the
@@ -397,14 +406,14 @@ enum Makers {
 /// A body, whose steps make its calls, and each call written in it with whether it is made.
 type BodyCalls<'a> = (BodyKey, Makers, Vec<Written<'a>>);
 
-/// A call written in a body: whether a step makes it, and the one case of its transition whose
-/// `do` list makes it, none for any other call.
+/// A call written in a body: whether a step makes it, and the entry of its transition's `do`
+/// lists it is written in, none for any other call.
 #[derive(Clone, Copy)]
 struct Written<'a> {
     call: CallRef<'a>,
     made: bool,
     quantified: Option<TermRef<'a>>,
-    case: Option<u32>,
+    entry: Option<DoEntry>,
 }
 
 impl<'a> Written<'a> {
@@ -412,7 +421,7 @@ impl<'a> Written<'a> {
         call: CallRef<'a>,
         made: bool,
         quantified: Option<TermRef<'a>>,
-        case: Option<u32>,
+        entry: Option<DoEntry>,
     ) -> Written<'a> {
         todo!()
     }

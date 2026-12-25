@@ -1,7 +1,7 @@
 # fair
 use language.names { Sym }
 use language.syntax { NodeRef }
-use language.value { Bound, CheckerFault, EvalValue, Evaluated, NoValue, ValueOf, most }
+use language.value { Bound, CheckerFault, EvalValue, Evaluated, NoValue, NodeOf, ValueOf, most }
 use std.graph
 use std.sets
 
@@ -27,10 +27,6 @@ fn whole_path(entry: StoreEntry, steps_left: int, at: NodeRef) → Result[path, 
     )
   )
 )
-  rule a_path_of_no_dir_is_its_own must then (
-    entry.under_dir = none ∧ entry.own ≠ none ∧ steps_left > 0
-    ⇒ (match result | ok { @value } → value = entry.own | _ → false)
-  )
 
 fn lost_path(at: NodeRef) → Result[path, NoValue] = Result.err { error = NoValue.outside { at } }
 fn under_its_dir(own: path?, base: Result[path, NoValue], at: NodeRef) → Result[path, NoValue] = (
@@ -70,6 +66,26 @@ fn in_order(edges: set[graph.edge[EvalValue]], l: list[EvalValue]) → list[Eval
       )
     )
   )
+  ∧ (
+    ∀ placed ∈ list[EvalValue]
+    · (
+      self = placed
+      ⇒ (
+        ∀ i ∈ 0 .. length(placed) - 1
+        · (
+          ∀ later ∈ drop(placed, i + 1)
+          · (
+            match nth(placed, i)
+            | none → true
+            | @here → (
+              sets.precedes(l, later, here)
+              ⇒ (∃ e ∈ edges · e.from = later ∧ e.to ∈ drop(placed, i))
+            )
+          )
+        )
+      )
+    )
+  )
 )
 fn leads_back(edges: set[graph.edge[EvalValue]], among: set[EvalValue], x: EvalValue) → bool = (
   match (each e ∈ edges where e.from ∈ among ∧ e.to ∈ among · e)
@@ -78,6 +94,8 @@ fn leads_back(edges: set[graph.edge[EvalValue]], among: set[EvalValue], x: EvalV
 
 section the_designs_own_folders
 
+pub enum StdNative = path_of | topo_order | of_folders { asks: DeliverNative }
+pub fn reads_design(native: StdNative) → bool = native is of_folders
 pub enum DeliverNative = folders | imports | group_of | member_of | public_of
 pub record FolderFacts { all: set[Sym], imports: map[Sym, set[Sym]] }
 pub record Delivered { group: map[Sym, Sym], member: map[Sym, Sym], publics: map[Sym, set[Sym]] }
@@ -92,15 +110,17 @@ pub fn deliver_value(
   | folders → (match known | none → lost(at) | @facts → names_of(facts.all))
   | imports → (
     match (known, `of`)
-    | (@facts, @f) when facts ≠ none ∧ f ≠ none → names_of(held_under(facts.imports, f))
+    | (@facts, @f) when facts ≠ none ∧ f ≠ none ∧ f ∈ facts.all → names_of(
+      held_under(facts.imports, f)
+    )
     | _ → lost(at)
   )
   | public_of when `of` = none → names_of({})
-  | public_of when known = none → lost(at)
+  | public_of when ¬ of_the_design(known, `of`) → lost(at)
   | _ → (
     match (delivered, `of`)
     | (none, _) → Result.err { error = NoValue.fault { of = CheckerFault.unbound_env } }
-    | (@d, @f) when d ≠ none ∧ f ≠ none ∧ known ≠ none → (
+    | (@d, @f) when d ≠ none ∧ f ≠ none ∧ of_the_design(known, f) → (
       match native
       | group_of → name_or_absent(lookup(d.group, f))
       | member_of → name_or_absent(lookup(d.member, f))
@@ -109,15 +129,20 @@ pub fn deliver_value(
     | _ → lost(at)
   )
 )
+fn of_the_design(known: FolderFacts?, folder: Sym?) → bool = (
+  match (known, folder) | (@facts, @f) when facts ≠ none ∧ f ≠ none → f ∈ facts.all | _ → false
+)
 fn lost(at: NodeRef) → Evaluated = Result.err { error = NoValue.outside { at } }
 fn held_under(m: map[Sym, set[Sym]], key: Sym) → set[Sym] = (
   match lookup(m, key) | none → {} | @s → s
 )
 fn names_of(all: set[Sym]) → Evaluated = Result.ok {
-  value = ValueOf.set { items = each one ∈ all · ValueOf.node { of = one } }
+  value = ValueOf.set {
+    items = each one ∈ all · ValueOf.node { of = NodeOf.declared { of = one } }
+  }
 }
 fn name_or_absent(found: Sym?) → Evaluated = (
   match found
   | none → Result.ok { value = ValueOf.absent }
-  | @one → Result.ok { value = ValueOf.node { of = one } }
+  | @one → Result.ok { value = ValueOf.node { of = NodeOf.declared { of = one } } }
 )

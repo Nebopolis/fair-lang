@@ -39,6 +39,8 @@ pub struct Keyed {
     unread: Vec<DesignPath>,
     /// Whether `meta/ids.tsv` failed its exact-match version header check.
     ids_version_bad: bool,
+    /// Whether a line of `meta/ids.tsv` does not read.
+    ids_unread: bool,
     /// The ids table's rows as read.
     rows: Vec<IdsRow>,
     /// The key of each node the ids table has a row for, and the node of

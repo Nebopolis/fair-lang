@@ -117,11 +117,27 @@ opaque record FileTree {
   tail: list[Trivia]
 }
 
+fn parts_blanks(trivia: list[Trivia]) → bool = (
+  ∀ at ∈ 1 .. length(trivia) - 1
+  · ¬ (nth(trivia, at) = Trivia.blank ∧ nth(trivia, at - 1) = Trivia.blank)
+)
+fn is_tidy(tree: FileTree) → bool = (
+  parts_blanks(tree.tail)
+  ∧ nth(tree.tail, length(tree.tail) - 1) ≠ Trivia.blank
+  ∧ (∀ line ∈ tree.lines · parts_blanks(line.before))
+)
 fn unchanged(was: FileTree, now: FileTree) → bool = (
   now.file = was.file ∧ now.lines = was.lines ∧ now.tail = was.tail ∧ nodes_stay(was, now)
 )
 fn nodes_stay(was: FileTree, now: FileTree) → bool = (
   now.file = was.file ∧ (∀ slot ∈ sets.keys(was.store.origins) · stays(was.store, now.store, slot))
+)
+fn all_but_imports_stay(was: FileTree, now: FileTree) → bool = (
+  now.file = was.file
+  ∧ (
+    ∀ slot ∈ sets.keys(was.store.origins)
+    · slot.arena ≠ Arena.use ⇒ stays(was.store, now.store, slot)
+  )
 )
 
 section lines_stand_under_lines

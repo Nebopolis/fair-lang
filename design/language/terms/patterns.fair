@@ -1,6 +1,6 @@
 # fair
 use language.lang_base { Reported }
-use language.names { Sym, VariantId }
+use language.names { FieldId, Sym, VariantId }
 use language.types { TyId }
 use language.value { EvalValue }
 use std.observed
@@ -15,13 +15,14 @@ pub enum Pat =
   | failed { why: Reported }
   | test { how: Test, parts: list[Pat] }
 pub enum Test =
-  | builds { of: Constructed }
+  | builds { of: Constructed, fields: list[FieldId] }
   | value_named { of: Sym }
   | written_as { what: Written }
-  | numbered { low: ratio, high: ratio? }
-  | of_a_type { bound: LocalRef?, variants: set[VariantId], exact: bool }
+  | numbered { low: PatNum, high: PatNum? }
+  | of_a_type { ty: TyId, bound: LocalRef?, variants: set[VariantId], exact: bool }
   | listed { open_ended: bool }
   | tupled
+pub record PatNum { n: ratio, unit: Sym? }
 pub record Arm { pats: list[Pat], guarded: bool }
 
 pub fn binds(p: Pat) → set[LocalRef]
@@ -34,7 +35,7 @@ pub fn refutable(p: Pat) → Result[bool, Reported]
   | wild → Result.ok { value = false }
   | bind { etc } → Result.ok { value = false }
   | failed { @why } → Result.err { error = why }
-  | test { how = builds { of = a_record { etc } }, @parts } → any_refutable(parts)
+  | test { how = builds { of = a_record { etc }, etc }, @parts } → any_refutable(parts)
   | _ → Result.ok { value = true }
 fn any_refutable(parts: list[Pat]) → Result[bool, Reported]
   | [] → Result.ok { value = false }
@@ -50,7 +51,7 @@ pub fn takes_events(p: Pat, events: set[VariantId]) → Result[Taken, Reported]
   | wild, @all → Result.ok { value = Taken { events = all, can_fail = false } }
   | bind { etc }, @all → Result.ok { value = Taken { events = all, can_fail = false } }
   | failed { @why }, _ → Result.err { error = why }
-  | test { how = builds { of = a_variant { of = @v } }, @parts }, _ → (
+  | test { how = builds { of = a_variant { of = @v }, etc }, @parts }, _ → (
     match any_refutable(parts)
     | ok { @value } → Result.ok { value = Taken { events = { v }, can_fail = value } }
     | err { error = @why } → Result.err { error = why }
@@ -81,7 +82,10 @@ pub record Cover {
   unreached: set[int],
   undecided: int?
 } where undecided ≠ none ⇒ missing is ok ∧ missing ≠ Result.ok { value = [] }
-fn arm_takes(arm: Arm, values: list[EvalValue]) → bool ∈ bool where arm.pats = [] ⇒ self
+fn arm_takes(arm: Arm, values: list[EvalValue]) → bool ∈ bool where (
+  ((∀ p ∈ arm.pats · p = wild ∨ p is bind) ⇒ self)
+  ∧ (arm.guarded ⇒ self = arm_takes(Arm { pats = arm.pats, guarded = false }, values))
+)
   via observed.observed
 fn of_types(values: list[EvalValue], tys: list[TyId]) → bool ∈ bool where (
   self ⇒ length(values) = length(tys)
@@ -127,10 +131,17 @@ pub fn uncovered(tys: list[TyId], arms: list[Arm]) → Result[Cover, Reported] �
     )
     ∧ (
       match found.undecided
-      | none → true
+      | none → ¬ rests_on_a_part(found, tys, arms)
       | @place → (
         ∃ arm ∈ take(drop(arms, place), 1)
-        · ¬ arm.guarded ∧ (∃ p ∈ arm.pats · tests_part_of_a_type(p))
+        · (
+          ¬ arm.guarded
+          ∧ (∃ p ∈ arm.pats · tests_part_of_a_type(p))
+          ∧ (
+            ∀ above ∈ take(arms, place)
+            · above.guarded ∨ ¬ (∃ p ∈ above.pats · tests_part_of_a_type(p))
+          )
+        )
       )
     )
   )
@@ -144,7 +155,7 @@ fn all_missing_told(found: Cover, tys: list[TyId], arms: list[Arm]) → bool = (
   | ok { etc } → (
     ¬ (∃ arm ∈ arms · takes_all(arm))
     ∧ (
-      (∀ arm ∈ arms · ∀ p ∈ arm.pats · told_exactly(p))
+      (∀ ty ∈ tys · asks_of(ty) = []) ∧ (∀ arm ∈ arms · ∀ p ∈ arm.pats · told_exactly(p))
       ⇒ (
         ∃ vs ∈ list[EvalValue]
         · of_types(vs, tys) ∧ (∀ arm ∈ arms · arm.guarded ∨ ¬ arm_takes(arm, vs))
@@ -152,6 +163,26 @@ fn all_missing_told(found: Cover, tys: list[TyId], arms: list[Arm]) → bool = (
     )
   )
 )
+fn rests_on_a_part(found: Cover, tys: list[TyId], arms: list[Arm]) → bool = (
+  found.missing is ok
+  ∧ found.missing ≠ Result.ok { value = [] }
+  ∧ (∃ arm ∈ arms · ¬ arm.guarded ∧ (∃ p ∈ arm.pats · tests_part_of_a_type(p)))
+  ∧ (∀ ty ∈ tys · asks_of(ty) = [])
+  ∧ (∀ arm ∈ arms · ∀ p ∈ arm.pats · told_exactly(widened(p)))
+  ∧ all_missing_told(
+    Cover { missing = Result.ok { value = [] }, unreached = {}, undecided = none },
+    tys,
+    each arm ∈ arms · Arm { pats = each p ∈ arm.pats · widened(p), guarded = arm.guarded }
+  )
+)
+fn widened(p: Pat) → Pat
+  | any { @alts } → any { alts = each alt ∈ alts · widened(alt) }
+  | test { how = of_a_type { @ty, @bound, @variants, etc }, @parts } → test {
+    how = of_a_type { ty, bound, variants, exact = true },
+    parts
+  }
+  | test { @how, @parts } → test { how, parts = each part ∈ parts · widened(part) }
+  | @other → other
 fn is_shadowed(tys: list[TyId], arms: list[Arm], place: int) → bool = (
   ∀ vs ∈ list[EvalValue]
   · (
@@ -174,8 +205,8 @@ pub fn disjoint(a: Arm, b: Arm) → bool = ∃ pair ∈ zip(a.pats, b.pats) · a
 fn apart(a: Pat, b: Pat) → bool = (
   match (a, b)
   | (
-    test { how = builds { of = a_variant { of = @v } }, etc },
-    test { how = builds { of = a_variant { of = @w } }, etc }
+    test { how = builds { of = a_variant { of = @v }, etc }, etc },
+    test { how = builds { of = a_variant { of = @w }, etc }, etc }
   ) → v ≠ w
   | (
     test { how = written_as { what = truth { holds = @p } }, etc },

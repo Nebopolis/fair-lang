@@ -1,9 +1,9 @@
 # fair
-use std.observed { fact, observed, outside }
+use std.observed { observed }
 use std.sets
 use std.strings
-use foundation.form { NonNeg }
-use language.base { Failure }
+use foundation.form { encoded }
+use language.base { Digest, Failure }
 
 section who_holds_a_lock
 
@@ -32,6 +32,18 @@ fn holds_of(suffix: text) → Holds? = (
 )
 fn with_suffix(p: path, suffix: text) → path ∈ path where (
   path_text(self) = path_text(p) ++ suffix ∧ parent(self) = parent(p)
+)
+fn left_behind(t: map[path, Facts], held: map[path, Pid], folder: path, q: path) → bool = (
+  ∃ h ∈ Holds
+  · (
+    ∃ p ∈ path
+    · (
+      parent(p) = folder
+      ∧ with_suffix(p, holds_suffix(h)) ∈ sets.keys(t)
+      ∧ with_suffix(p, holds_suffix(h)) ∉ sets.keys(held)
+      ∧ (under(q, p) ∨ q = with_suffix(p, holds_suffix(h)))
+    )
+  )
 )
 rule r_a_lock_file_says_what_it_holds_and_sits_beside_it must then (
   (∀ h ∈ Holds · holds_of(holds_suffix(h)) = h)
@@ -83,61 +95,51 @@ machine held_path of path_holder over Hold.state on HoldEvent initial free
     lock_there ⇔ state ∈ { held, abandoned }
   )
 
-opaque record DirPrefix { word: (text where is_file_word(self, max_dir_prefix)) }
+pub opaque record DirPrefix { word: (text where is_file_word(self, max_dir_prefix)) }
 fn is_file_word(t: text, most: int) → bool ∈ bool where (
-  self ⇒ t ≠ "" ∧ t ≠ "." ∧ t ≠ ".." ∧ length(t) ≤ most ∧ ¬ strings.contains(t, "/")
+  self ⇒ t ≠ "" ∧ t ≠ "." ∧ t ≠ ".." ∧ length(encoded(t)) ≤ most ∧ ¬ strings.contains(t, "/")
 )
 
 section a_socket_one_user_speaks_on
 
 pub opaque record ShortPrefix { word: (text where is_file_word(self, max_short_prefix)) }
-const digest_digits: int = 16
 fn short_folder(prefix: ShortPrefix, owner: Uid) → text = (
   "/tmp/" ++ prefix.word ++ "-" ++ strings.decimal(owner)
 )
-component fnv_1a
-  via outside
-fn digest_word(p: path) → text ∈ text where (
-  length(self) = digest_digits ∧ ¬ strings.contains(self, "/")
-)
-rule r_two_long_paths_share_no_socket must by assumption then (
-  ∀ p, q ∈ path · digest_word(p) = digest_word(q) ⇒ p = q
-)
-  via fact {
-    of = fnv_1a,
-    source = "64-bit FNV-1a: two paths of one user meet by chance about once in 2^64, and by design easily"
-  }
+fn fits_an_address(p: path) → bool = length(encoded(path_text(p))) ≤ socket_path_most
 pub opaque record SocketAt { wanted: path, path: path, short: path, owner: Uid }
   pub op `of`(wanted: path, owner: Uid, prefix: ShortPrefix) → SocketAt = SocketAt {
     wanted,
     path = (
-      match length(path_text(wanted)) ≤ socket_path_most
+      match fits_an_address(wanted)
       | true → wanted
-      | false → path_of(short_folder(prefix, owner) ++ "/" ++ digest_word(wanted) ++ ".sock")
+      | false → path_of(
+        short_folder(prefix, owner) ++ "/" ++ Digest.of(path_text(wanted)).word() ++ ".sock"
+      )
     ),
     short = path_of(short_folder(prefix, owner)),
     owner
   }
 rule r_a_short_socket_path_always_fits_an_address must then (
-  length("/tmp/")
-  + max_short_prefix
-  + length("-" ++ strings.decimal(uid_most) ++ "/")
-  + digest_digits
-  + length(".sock")
-  = socket_path_most
+  ∀ d ∈ Digest
+  · (
+    length("/tmp/")
+    + max_short_prefix
+    + length("-" ++ strings.decimal(uid_most) ++ "/")
+    + length(d.word())
+    + length(".sock")
+    = socket_path_most
+  )
 )
 rule r_a_path_that_fits_is_bound_where_it_was_wanted must then (
   ∀ p ∈ path
   · (
     ∀ owner ∈ Uid
-    · (
-      ∀ prefix ∈ ShortPrefix
-      · length(path_text(p)) ≤ socket_path_most ⇒ SocketAt.of(p, owner, prefix).path = p
-    )
+    · ∀ prefix ∈ ShortPrefix · fits_an_address(p) ⇒ SocketAt.of(p, owner, prefix).path = p
   )
 )
 rule r_a_held_folder_name_always_fits must then (
-  ∀ d ∈ DirPrefix · length(d.word) + 6 + length(holds_suffix(Holds.dir)) ≤ name_most
+  ∀ d ∈ DirPrefix · length(encoded(d.word)) + 6 + length(holds_suffix(Holds.dir)) ≤ name_most
 )
 fn answered(user: Uid, at: SocketAt, server: Uid?) → Result[UserStream?, OsError] = (
   match server
@@ -152,6 +154,7 @@ fn connected(user: Uid, at: SocketAt, server: Result[Uid?, IoKind]) → Result[
   OsError
 ] = (
   match server
+  | Result.err { error = IoKind.not_found } → Result.ok { value = none }
   | Result.err { @error } → Result.err {
     error = OsError { failed = Failed.socket { path = at.path, kind = error } }
   }
@@ -176,8 +179,8 @@ rule r_a_socket_that_fails_is_told_from_one_no_one_serves must then (
       ∀ kind ∈ IoKind
       · (
         match connected(user, at, Result.err { error = kind })
-        | Result.err { @error } → error.io_kind() = kind
-        | _ → false
+        | Result.err { @error } → error.io_kind() = kind ∧ kind ≠ IoKind.not_found
+        | Result.ok { @value } → value = none ∧ kind = IoKind.not_found
       )
     )
   )

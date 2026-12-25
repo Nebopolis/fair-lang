@@ -1,0 +1,96 @@
+# fair
+use std.sets
+
+section one_type_in_two_versions_of_a_design
+
+fn some_refinement(ty: Ty) → Ty
+  | Ty.refined { @inner } → Ty.refined { inner = some_refinement(inner), refine = 0 }
+  | Ty.optional { @inner } → Ty.optional { inner = some_refinement(inner) }
+  | Ty.list_of { @element } → Ty.list_of { element = some_refinement(element) }
+  | Ty.set_of { @element } → Ty.set_of { element = some_refinement(element) }
+  | Ty.map_of { key = @k, value = @v } → Ty.map_of {
+    key = some_refinement(k),
+    value = some_refinement(v)
+  }
+  | Ty.tuple { @elements } → Ty.tuple { elements = each one ∈ elements · some_refinement(one) }
+  | Ty.sum { @arms } → Ty.sum { arms = each one ∈ arms · some_refinement(one) }
+  | Ty.holder { @of_sym, @args } → Ty.holder {
+    of_sym,
+    args = each one ∈ args · some_refinement(one)
+  }
+  | Ty.variants { @of_sym, @args, @held, @whole } → Ty.variants {
+    of_sym,
+    args = each one ∈ args · some_refinement(one),
+    held,
+    whole
+  }
+  | _ → ty
+
+fn same_values(a: Ty, b: Ty) → bool = some_refinement(a) = some_refinement(b)
+
+fn arms_within(some: list[Ty], more: list[Ty]) → bool = (
+  ∀ one ∈ some · ∃ other ∈ more · same_values(one, other)
+)
+
+pub fn takes_fewer(mine: Ty, wider: Ty) → bool ∈ bool where self = fewer_by_form(mine, wider)
+
+fn fewer_by_form(mine: Ty, wider: Ty) → bool
+  | Ty.refined { inner = @x }, Ty.refined { inner = @y } → takes_fewer(x, y)
+  | Ty.refined { inner = @x }, _ → same_values(x, wider) ∨ takes_fewer(x, wider)
+  | _, Ty.refined → false
+  | Ty.optional { inner = @x }, Ty.optional { inner = @y } → takes_fewer(x, y)
+  | _, Ty.optional { inner = @y } → same_values(mine, y) ∨ takes_fewer(mine, y)
+  | Ty.sum { arms = @xs }, Ty.sum { arms = @ys } → arms_within(xs, ys) ∧ ¬ arms_within(ys, xs)
+  | _, Ty.sum { arms = @ys } → (∃ one ∈ ys · same_values(mine, one))
+  | Ty.variants { of_sym = @a, held = @some, whole = @all_mine }, Ty.variants {
+    of_sym = @b,
+    held = @more,
+    whole = @all_wider,
+    @args
+  } → a = b ∧ ¬ all_mine ∧ (match all_wider | true → args = [] | false → some ⊆ more ∧ some ≠ more)
+  | _, _ → false
+
+pub rule r_a_refinement_an_option_and_an_arm_each_change_how_many_values_a_type_takes must then (
+  ∀ a, b ∈ Base
+  · (
+    ∀ refine ∈ RefineId
+    · (
+      match (Ty.base { base = a }, Ty.base { base = b })
+      | (@plain, @other) → (
+        takes_fewer(Ty.refined { inner = plain, refine }, plain)
+        ∧ ¬ takes_fewer(plain, Ty.refined { inner = plain, refine })
+        ∧ takes_fewer(plain, Ty.optional { inner = plain })
+        ∧ takes_fewer(plain, Ty.sum { arms = [plain, other] })
+        ∧ ¬ takes_fewer(plain, other)
+      )
+    )
+  )
+)
+
+pub rule r_a_change_of_one_refinement_to_another_is_not_told must then (
+  ∀ a ∈ Base
+  · (
+    ∀ p, q ∈ RefineId
+    · (
+      match (
+        Ty.refined { inner = Ty.base { base = a }, refine = p },
+        Ty.refined { inner = Ty.base { base = a }, refine = q }
+      )
+      | (@was, @is_now) → (
+        same_values(was, is_now) ∧ ¬ takes_fewer(was, is_now) ∧ ¬ takes_fewer(is_now, was)
+      )
+    )
+  )
+)
+
+section values_two_base_types_share
+
+pub enum Shared = never | whole | always
+
+pub fn shares_values(had: Base, asked: Base) → Shared
+  | _, _ when had = asked → Shared.always
+  | Base.int, Base.ratio → Shared.always
+  | Base.ratio, Base.int → Shared.whole
+  | Base.text, Base.path → Shared.always
+  | Base.path, Base.text → Shared.always
+  | _, _ → Shared.never

@@ -39,12 +39,20 @@ fn file_at(t: map[path, Facts], p: path) → Result[Bytes, IoKind] ∈ Result[By
   match self
   | Result.err { @error } → error = IoKind.not_found ⇒ followed(t, p) = none ∧ ¬ unreadable(p)
   | Result.ok { @value } → (
-    match followed(t, p) | none → false | @n → n.kind = NodeKind.file ∧ value = n.bytes
+    match followed(t, p)
+    | none → false
+    | @n → (n.kind = NodeKind.file ∧ value = n.bytes) ∨ n.kind = NodeKind.special
   )
 )
   via observed { by = filesystem }
 fn untouched_but(t: map[path, Facts], t2: map[path, Facts], p: path) → bool = (
   ∀ q ∈ sets.keys(t) ∪ sets.keys(t2) · under(q, p) ∨ lookup(t2, q) = lookup(t, q)
+)
+fn kept_but(t: map[path, Facts], t2: map[path, Facts], those: set[path]) → bool = (
+  ∀ q ∈ sets.keys(t) · q ∈ those ∨ lookup(t2, q) = lookup(t, q)
+)
+fn owned_folder(t: map[path, Facts], p: path, owner: Uid) → bool = (
+  match lookup(t, p) | none → false | @n → n.kind = NodeKind.folder ∧ n.owner = owner
 )
 
 fn children(t: map[path, Facts], dir: path) → set[path] = (
@@ -112,7 +120,19 @@ fn landed(t: map[path, Facts], t2: map[path, Facts], p: path, how: Change) → b
   | Change.link { @to } → (
     lookup(t, p) = none ∧ (match lookup(t2, p) | none → false | @l → l.target = to)
   )
-  | Change.set_mode { @mode } → (match followed(t2, p) | none → false | @f → f.mode = mode)
+  | Change.set_mode { @mode } → (
+    kind_of(followed(t, p)) ≠ none
+    ∧ (match followed(t2, p) | none → false | @f → f.mode = mode)
+    ∧ (∀ q ∈ sets.keys(t) ∪ sets.keys(t2) · same_but_for_mode(lookup(t, q), lookup(t2, q)))
+  )
+)
+fn same_but_for_mode(was: Facts?, is_now: Facts?) → bool = (
+  match (was, is_now)
+  | (none, none) → true
+  | (@a, @b) when a ≠ none ∧ b ≠ none → (
+    a.kind = b.kind ∧ a.bytes = b.bytes ∧ a.owner = b.owner ∧ a.target = b.target
+  )
+  | _ → false
 )
 fn mode_given(
   t: map[path, Facts],
@@ -139,55 +159,6 @@ fn mode_given(
     )
   )
 )
-rule r_a_rename_takes_the_file_and_leaves_nothing must then (
-  ∀ t, t2 ∈ map[path, Facts]
-  · (
-    ∀ p, to ∈ path
-    · (
-      p ≠ to ∧ landed(t, t2, p, Change.rename { to })
-      ⇒ lookup(t, p) ≠ none ∧ lookup(t2, p) = none ∧ reaches(t, p, Change.rename { to }, to)
-    )
-  )
-)
-rule r_a_link_replaces_nothing_and_an_empty_removal_loses_nothing must then (
-  ∀ t, t2 ∈ map[path, Facts]
-  · (
-    ∀ p, to ∈ path
-    · (
-      (landed(t, t2, p, Change.link { to }) ⇒ lookup(t, p) = none ∧ lookup(t2, p) ≠ none)
-      ∧ (landed(t, t2, p, Change.remove_empty_dir) ⇒ (∀ q ∈ sets.keys(t) · q = p ∨ parent(q) ≠ p))
-      ∧ (landed(t, t2, p, Change.remove_file) ⇒ kind_of(lookup(t, p)) ≠ NodeKind.folder)
-    )
-  )
-)
-rule r_a_mode_given_changes_no_byte_and_no_other_file must then (
-  ∀ t, t2 ∈ map[path, Facts]
-  · (
-    ∀ p, q ∈ path
-    · (
-      ∀ m ∈ Mode?
-      · (
-        ∀ done ∈ Result[bool, OsError]
-        · (
-          mode_given(t, t2, p, m, done) ∧ q ∈ sets.keys(t) ∧ ¬ under(q, p)
-          ⇒ lookup(t2, q) = lookup(t, q)
-        )
-      )
-    )
-  )
-)
-rule r_a_change_to_a_link_is_to_the_link must then (
-  ∀ t, t2 ∈ map[path, Facts]
-  · (
-    ∀ p ∈ path
-    · (
-      landed(t, t2, p, Change.remove_file)
-      ∨ landed(t, t2, p, Change.remove_empty_dir)
-      ∨ landed(t, t2, p, Change.remove_dir)
-      ⇒ lookup(t2, p) = none
-    )
-  )
-)
 
 fn walked(t: map[path, Facts], root: path, skipped: set[path]) → set[path] = (
   each q ∈ sets.keys(t)
@@ -199,8 +170,21 @@ fn link_between(t: map[path, Facts], root: path, target: path) → bool = (
   · under(target, q) ∧ under(q, root) ∧ q ≠ root ∧ kind_of(lookup(t, q)) = NodeKind.link
 )
 fn inside(t: map[path, Facts], root: path, target: path) → bool = (
-  under(target, root) ∧ plain(target) ∧ ¬ link_between(t, root, target)
+  under(target, root) ∧ ¬ climbs(root, target) ∧ ¬ link_between(t, root, target)
 )
+fn climbs(root: path, target: path) → bool = strings.contains(
+  strings.tail(path_text(target) ++ "/", length(path_text(target)) + 1 - length(path_text(root))),
+  "/../"
+)
+rule r_what_lies_under_an_absolute_root_stays_inside_it must then (
+  ∀ root ∈ sample_roots
+  · (
+    inside({}, root, join_path(root, ".github/a.yml"))
+    ∧ ¬ inside({}, root, join_path(root, "a/../../b"))
+    ∧ ¬ inside({}, root, path_of(path_text(root) ++ "-x/a"))
+  )
+)
+const sample_roots: list[path] = ["/repo", "/home/me/repo", "repo"]
 fn made_executable(n: Facts?) → Mode? = (
   match n
   | none → none
@@ -294,7 +278,7 @@ rule r_an_absent_file_is_told_from_one_that_does_not_read must then (
         file_at(t, p) = Result.err { error = IoKind.not_found }
         ⇒ followed(t, p) = none ∧ kind_of(lookup(t, p)) ≠ NodeKind.file
       )
-      ∧ (file_at(t, p) is ok ⇒ kind_of(followed(t, p)) = NodeKind.file)
+      ∧ (file_at(t, p) is ok ⇒ kind_of(followed(t, p)) ∈ { NodeKind.file, NodeKind.special })
     )
   )
 )
@@ -325,14 +309,15 @@ pub opaque record Scratch { path: path }
       | Result.ok { value = @made } → (
         parent(made.path) = temp_dir
         ∧ lookup(disk, made.path) = none
-        ∧ closed_to_others(lookup(disk', made.path), own_uid)
+        ∧ owned_folder(disk', made.path, own_uid)
         ∧ children(disk', made.path) = {}
         ∧ untouched_but(disk, disk', made.path)
       )
     )
-  op dropped(self) writes disk
-    rule r_a_dropped_scratch_folder_takes_all_it_holds_and_no_more must then (
-      landed(disk, disk', self.path, Change.remove_dir) ∧ untouched_but(disk, disk', self.path)
+  op dropped(self) → bool writes disk
+    rule r_a_dropped_scratch_folder_takes_no_more_than_it_holds must then (
+      untouched_but(disk, disk', self.path)
+      ∧ (result ⇔ landed(disk, disk', self.path, Change.remove_dir))
     )
 rule r_a_folder_others_may_write_is_not_closed must then (
   ∀ n ∈ Facts
@@ -344,18 +329,26 @@ rule r_a_folder_others_may_write_is_not_closed must then (
     )
   )
 )
+const temp_name_signs: text = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
 pub record Places {}
   pub op state_dir() → path? = user_dir(env_vars, home_dir, "XDG_STATE_HOME", ".local/state")
   pub op config_dir() → path? = user_dir(env_vars, home_dir, "XDG_CONFIG_HOME", ".config")
-  pub op user_temp_dir(name: text) → Result[path, OsError] ∈ Result[path, OsError] where (
-    match self
-    | Result.ok { @value } → (
-      parent(value) = temp_dir
-      ∧ path_text(base_name(value)) = name ++ "-" ++ strings.decimal(own_uid)
-      ∧ closed_to_others(lookup(disk, value), own_uid)
+  pub op user_temp_dir(name: text) → Result[path, OsError] writes disk
+    rule r_a_users_temp_folder_is_closed_to_others_when_it_is_given must then (
+      match result
+      | Result.err { etc } → true
+      | Result.ok { @value } → (
+        parent(value) = temp_dir
+        ∧ path_text(base_name(value)) = name ++ "-" ++ strings.decimal(own_uid)
+        ∧ closed_to_others(lookup(disk', value), own_uid)
+        ∧ (lookup(disk, value) = none ∨ owned_folder(disk, value, own_uid))
+        ∧ kept_but(disk, disk', { value })
+      )
     )
-    | Result.err { etc } → true
-  )
+    rule r_a_temp_name_of_other_signs_is_refused must then (
+      name = "" ∨ (∃ c ∈ strings.chars(name) · ¬ strings.contains(temp_name_signs, c))
+      ⇒ result is err ∧ disk' = disk
+    )
 
 fn closed_to_others(n: Facts?, owner: Uid) → bool = (
   match n

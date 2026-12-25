@@ -1,7 +1,7 @@
 # fair
 use language.names { Callable, FieldId, Sym, VariantId }
 use language.types { TyId }
-use language.value { held_whole, Arith, Interim, PartialOf, SetMade, ValueOf }
+use language.value { held_whole, Arith, Interim, NodeOf, PartialOf, SetMade, ValueOf }
 use std.sets
 
 section what_a_term_writes_or_names
@@ -23,6 +23,31 @@ pub fn written_value(t: TermRef) → Interim? ∈ Interim? where (
     )
     | known { written = Written.absent } → self = PartialOf.whole { value = ValueOf.absent }
     | known { written = empty_map } → self = PartialOf.whole { value = ValueOf.map { pairs = {} } }
+    | known { written = name { of = @it } } → (
+      self = PartialOf.whole { value = ValueOf.node { of = NodeOf.declared { of = it } } }
+    )
+    | operation { how = written_out { kind = a_list } } → (
+      match self
+      | PartialOf.whole { value = ValueOf.list { @items } } → (
+        length(items) = length(t.parts)
+        ∧ (
+          ∀ pair ∈ zip(t.parts, items) · written_value(pair.0) = PartialOf.whole { value = pair.1 }
+        )
+      )
+      | none → (∃ part ∈ t.parts · written_value(part) = none)
+      | _ → false
+    )
+    | operation { how = coerce { changes_value = false } } → (
+      self = (match t.parts | [@inner] → written_value(inner) | _ → none)
+    )
+    | operation { how = neg } → (
+      match (t.parts, self)
+      | ([@inner], PartialOf.whole { value = ValueOf.num { @n } }) → (
+        written_value(inner) = PartialOf.whole { value = ValueOf.num { n = -n } }
+      )
+      | (_, none) → true
+      | _ → false
+    )
     | _ → true
   )
 )
@@ -132,20 +157,17 @@ pub fn law_triggers(t: TermRef, params: list[LocalRef]) → set[LawTrigger] ∈ 
     ∀ d ∈ descendants(t)
     · (
       law_head(d.form) ≠ none ∧ (∀ part ∈ d.parts · ∃ p ∈ params · part.form = local { of = p })
-      ⇒ (∃ wakes ∈ self · wakes.head = law_head(d.form) ∧ length(wakes.places) = length(d.parts))
+      ⇒ (∃ wakes ∈ self · wakes_on(wakes, d, params))
     )
   )
-  ∧ (∀ wakes ∈ self · is_woken_in(wakes, t, params))
+  ∧ (∀ wakes ∈ self · ∃ d ∈ descendants(t) · wakes_on(wakes, d, params))
 )
-fn is_woken_in(wakes: LawTrigger, t: TermRef, params: list[LocalRef]) → bool = (
-  ∃ d ∈ descendants(t)
-  · (
-    law_head(d.form) = wakes.head
-    ∧ length(wakes.places) = length(d.parts)
-    ∧ (
-      ∀ pair ∈ zip(wakes.places, d.parts)
-      · ∃ p ∈ params · nth(params, pair.0) = p ∧ bare(pair.1).form = local { of = p }
-    )
+fn wakes_on(wakes: LawTrigger, d: TermRef, params: list[LocalRef]) → bool = (
+  law_head(d.form) = wakes.head
+  ∧ length(wakes.places) = length(d.parts)
+  ∧ (
+    ∀ pair ∈ zip(wakes.places, d.parts)
+    · ∃ p ∈ params · nth(params, pair.0) = p ∧ bare(pair.1).form = local { of = p }
   )
 )
 
@@ -163,9 +185,22 @@ fn keys_compared(body: TermRef, base: LocalRef, key: LocalRef) → list[LookupKe
 ] where (
   ∀ found ∈ self
   · (
-    ∃ d ∈ descendants(body)
-    · d.form = Form.operation { how = equal } ∧ compares(d.parts, found.field, key)
+    (
+      ∃ d ∈ descendants(body)
+      · d.form = Form.operation { how = equal } ∧ compares(d.parts, found.field, key)
+    )
+    ∧ (
+      ∃ m ∈ descendants(body)
+      · m.form is match_of ∧ (∃ s ∈ m.parts · reads_first_step(s, base, found.path))
+    )
   )
+)
+fn reads_first_step(subject: TermRef, base: LocalRef, path: list[LookupStep]) = (
+  match (place_of(subject), path)
+  | (@read, [@step, etc]) when read ≠ none → (
+    read.root = rooted_local { of = base } ∧ read.fields = [step.through]
+  )
+  | _ → false
 )
 fn compares(sides: list[TermRef], field: FieldId, key: LocalRef) = (
   (∃ side ∈ sides · bare(side).form = local { of = key })

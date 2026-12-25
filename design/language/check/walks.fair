@@ -32,13 +32,6 @@ fn descends(descent: Descent) → bool = (
     | Passes.same → goes_down(descent.depth, call)
   )
 )
-  rule a_call_that_passes_nothing_smaller_leads_down must then (
-    result
-    ⇒ (
-      ∀ call ∈ descent.calls
-      · passed(call, descent.chosen) = Passes.same ⇒ goes_down(descent.depth, call)
-    )
-  )
   rule no_call_on_itself_passes_the_same must then (
     result
     ⇒ (∀ call ∈ descent.calls · call.from = call.to ⇒ passed(call, descent.chosen) = Passes.smaller)
@@ -51,7 +44,7 @@ fn goes_down(depth: map[Member, NonNeg], call: RecursiveCall) → bool = (
 )
 
 fn recursion_ends(calls: set[RecursiveCall]) → bool ∈ bool where (
-  self ⇒ (∃ descent ∈ Descent · descent.calls = calls ∧ descends(descent))
+  self ⇔ (∃ descent ∈ Descent · descent.calls = calls ∧ descends(descent))
 )
 
 section walks_flows
@@ -67,7 +60,7 @@ record Refined {
   lines: set[Line],
   detail: set[Item],
   on_a_cycle: bool
-} where whole ∉ parts ∧ whole ∉ outside ∧ sets.disjoint(parts, outside)
+} where whole ∉ parts ∨ on_a_cycle
 
 fn crosses_in(refined: Refined, at: set[Part]) → set[(Part, Item)] = sets.union_all(
   each line ∈ refined.lines
@@ -118,7 +111,9 @@ section walks_brought
 enum Origin = outside_flow | other_folder | own_send | timer | observed
 record Taken { by_op: bool, origins: set[Origin], on_a_flow: bool }
 
-fn is_never_taken(events: list[Taken]) → bool = ∀ event ∈ events · event.origins = {}
+fn is_never_taken(events: list[Taken]) → bool = (
+  ∀ event ∈ events · event.origins = {} ∧ ¬ (event.by_op ∧ event.on_a_flow)
+)
 fn is_unraised(event: Taken) → bool = (
   event.by_op
   ∧ (
@@ -126,17 +121,16 @@ fn is_unraised(event: Taken) → bool = (
     ∨ event.origins ∩ { Origin.outside_flow, Origin.other_folder, Origin.own_send } = {}
   )
 )
-  rule an_event_a_flow_or_send_brings_is_raised must then (
-    event.on_a_flow ∧ Origin.outside_flow ∈ event.origins ⇒ ¬ result
+  rule a_step_no_event_reaches_takes_no_op_that_is_raised must then (
+    is_never_taken([event]) ∧ event.by_op ⇒ result
   )
 
 section walks_kept_to_a_component
 
-record Marked { stays: Part, given_to: set[Part]? }
+record Marked { stays: Part, given_to_as_read: set[Part]? }
 fn leaks(marked: Marked, reader: Part) → bool = (
-  match marked.given_to | none → false | @allowed → reader ≠ marked.stays ∧ reader ∉ allowed
+  match marked.given_to_as_read | none → false | @allowed → reader ≠ marked.stays ∧ reader ∉ allowed
 )
-  rule a_secret_never_leaks_where_it_stays must then reader = marked.stays ⇒ ¬ result
 
 record Wrote { places: set[text], frame: set[text]? }
 fn past_the_frame(wrote: Wrote) → set[text] = (

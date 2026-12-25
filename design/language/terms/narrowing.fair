@@ -10,7 +10,15 @@ fn within_pattern(subject: TyId, pat: Pat) → TyId? ∈ TyId?
   via observed.observed
 fn outside_pattern(subject: TyId, pat: Pat) → TyId? ∈ TyId?
   via observed.observed
-fn compared_with(place: TermRef, other: TermRef, same: bool) → TyId? ∈ TyId?
+fn compared_with(place: TermRef, other: TermRef, same: bool) → TyId? ∈ TyId? where (
+  self ≠ none
+  ⇒ (
+    match bare(other).form
+    | operation { how = make { of = a_variant { etc }, plain = true, etc } } → true
+    | known { written = Written.absent } → ¬ same
+    | _ → false
+  )
+)
   via observed.observed
 fn within_type(elem: TyId, asked: TyId, held: bool) → TyId? ∈ TyId?
   via observed.observed
@@ -51,3 +59,14 @@ pub fn narrows(cond: TermRef, holds: bool) → set[Narrowed]
 fn told_of(place: TermRef, ty: TyId?) → set[Narrowed] = (
   match ty | none → {} | @narrower → { Narrowed { place, ty = narrower } }
 )
+pub fn read_as(facts: list[Fact], place: Place, primed: bool) → TyId?
+  | [], _, _ → none
+  | [@one_fact, ...@later], @at, @after → (
+    match read_as(later, at, after)
+    | none → (
+      match one_fact
+      | place_reads { place = @told, primed = @moment, @ty } when told = at ∧ moment = after → ty
+      | _ → none
+    )
+    | @last → last
+  )

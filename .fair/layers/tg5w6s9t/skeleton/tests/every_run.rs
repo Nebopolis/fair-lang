@@ -46,6 +46,11 @@ impl Said {
         todo!()
     }
 
+    /// Whether it reads what `of` numbers.
+    fn reads(&self, of: usize) -> bool {
+        todo!()
+    }
+
     fn holds(&self, is: &dyn Fn(usize) -> bool) -> bool {
         todo!()
     }
@@ -59,12 +64,36 @@ enum Goes {
     Exits,
 }
 
+/// The bits a machine's effects set, by their number.
+const BITS: [&str; 2] = ["x", "y"];
+
 /// One case of a transition: where it goes, the bits it sets in turn, each to
 /// what a condition gives, and the event it sends.
 struct Case {
     goes: Goes,
     sets: Vec<(usize, Said)>,
+    /// Whether one call sets its two bits, the first by a call it makes.
+    as_one: bool,
     sends: Option<usize>,
+}
+
+impl Case {
+    /// `state` once it set its bits, where `is` says what holds in one and `set`
+    /// sets a bit of one.
+    fn set<S: Clone>(
+        &self,
+        state: &S,
+        is: impl Fn(&S, usize) -> bool,
+        set: impl Fn(&mut S, usize, bool),
+    ) -> S {
+        todo!()
+    }
+
+    /// The calls that set its bits, of the effects of the machine whose states
+    /// are `state`, each given `on` first.
+    fn calls(&self, state: &str, on: &str, names: &[String]) -> Vec<String> {
+        todo!()
+    }
 }
 
 /// What a machine does in one state on one event: the first case where its
@@ -119,6 +148,11 @@ impl Row {
         todo!()
     }
 
+    /// Whether a case of it exits.
+    fn exits(&self) -> bool {
+        todo!()
+    }
+
     /// Writes it after `text`.
     fn write(&self, text: &mut String, inset: &str, words: &Words<'_>) {
         todo!()
@@ -139,12 +173,28 @@ trait Drawing {
     /// `is_sure`, and else may.
     fn starts(&self) -> Vec<Self::State>;
 
-    /// Each step from `state`, with the state it leads to: none for a step
-    /// that no rule is asked across.
-    fn steps(&self, state: &Self::State, is_sure: bool) -> Vec<(Option<Step>, Self::State)>;
+    /// Each state an instance starts in, where a machine runs many: one the run
+    /// starts in, or any that a step may add it in.
+    fn comes(&self) -> Option<Vec<Self::State>> {
+        todo!()
+    }
+
+    /// Whether to check it: where no start meets every rule, one in four, as
+    /// little else is asked of it.
+    fn is_drawn(&self, dice: &mut Dice) -> bool {
+        todo!()
+    }
+
+    /// Each step from `state`, with the state it leads to.
+    fn steps(&self, state: &Self::State, is_sure: bool) -> Vec<(Step, Self::State)>;
 
     /// Whether each rule holds in `state`.
     fn holds(&self, state: &Self::State) -> Vec<bool>;
+
+    /// Whether `step` is asked to keep the rule `rule`, by its number.
+    fn asks(&self, _rule: usize, _step: Step) -> bool {
+        todo!()
+    }
 
     /// Whether a rule that no step breaks may be left undecided.
     fn may_stay_open(&self) -> bool {
@@ -195,7 +245,8 @@ impl Two {
 }
 
 /// The effects that set the bits `bits` of `place`, of the machine whose states
-/// are `state`, under `inset`. `takes` is what each takes first.
+/// are `state`, under `inset`, and those that set two, one by a call of another.
+/// `takes` is what each takes first.
 fn effects(state: &str, place: &str, bits: &[&str], takes: &str, inset: &str) -> String {
     todo!()
 }
@@ -211,7 +262,7 @@ impl Drawing for Two {
         todo!()
     }
 
-    fn steps(&self, state: &Stands, is_sure: bool) -> Vec<(Option<Step>, Stands)> {
+    fn steps(&self, state: &Stands, is_sure: bool) -> Vec<(Step, Stands)> {
         todo!()
     }
 
@@ -222,6 +273,8 @@ impl Drawing for Two {
 
 /// A rule over the jobs.
 enum OverJobs {
+    /// Of the one a machine runs over.
+    Own(Said),
     /// Of each.
     Each(Said),
     /// Where one is as the first says, none is as the other.
@@ -265,7 +318,11 @@ impl Drawing for Many {
         todo!()
     }
 
-    fn steps(&self, jobs: &Jobs, _: bool) -> Vec<(Option<Step>, Jobs)> {
+    fn comes(&self) -> Option<Vec<Jobs>> {
+        todo!()
+    }
+
+    fn steps(&self, jobs: &Jobs, _: bool) -> Vec<(Step, Jobs)> {
         todo!()
     }
 
@@ -285,7 +342,15 @@ struct Mixed {
     does: Does,
     /// Where the op is refused.
     refuses: Said,
-    rules: Vec<Said>,
+    rules: Vec<(Under, Said)>,
+}
+
+/// What a rule stands under.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Under {
+    Design,
+    Lone,
+    Jobs,
 }
 
 /// What the op does where it is not refused.
@@ -312,6 +377,9 @@ struct Mix {
 const CARRIES: usize = 6;
 const KNOWN: usize = 7;
 
+/// The number of the condition that the job a rule is of is busy.
+const BUSY: usize = 8;
+
 impl Mixed {
     fn any(dice: &mut Dice) -> Mixed {
         todo!()
@@ -332,7 +400,7 @@ impl Mixed {
     }
 
     /// Each step on the op, which carries `carries`.
-    fn serves(&self, state: &Mix, carries: bool) -> Vec<(Option<Step>, Mix)> {
+    fn serves(&self, state: &Mix, carries: bool) -> Vec<(Step, Mix)> {
         todo!()
     }
 }
@@ -348,11 +416,20 @@ impl Drawing for Mixed {
         todo!()
     }
 
-    fn steps(&self, state: &Mix, is_sure: bool) -> Vec<(Option<Step>, Mix)> {
+    fn comes(&self) -> Option<Vec<Mix>> {
+        todo!()
+    }
+
+    fn steps(&self, state: &Mix, is_sure: bool) -> Vec<(Step, Mix)> {
         todo!()
     }
 
     fn holds(&self, state: &Mix) -> Vec<bool> {
+        todo!()
+    }
+
+    /// One whose instance exits is asked to keep no rule that reads it.
+    fn asks(&self, rule: usize, (of, state, event, nth): Step) -> bool {
         todo!()
     }
 
@@ -362,11 +439,17 @@ impl Drawing for Mixed {
     }
 }
 
-/// Writes `rules` after `text`, each held where `over` says, and gives the
-/// 1-based line of each.
-fn write_rules(text: &mut String, over: &str, rules: impl Iterator<Item = String>) -> Vec<usize> {
+/// Writes `rules` after `text`, each held where the first of the two says, and
+/// gives the 1-based line of each.
+fn write_rules<'r>(
+    text: &mut String,
+    rules: impl Iterator<Item = (&'r str, String)>,
+) -> Vec<usize> {
     todo!()
 }
+
+/// What a finding says of a rule that leaves its machine no state to start in.
+const NEVER: &str = "is false in each state";
 
 /// Checks `design`, and says each answer that is wrong. `tally` counts them.
 fn check(std: &Std, design: &impl Drawing, tally: &mut BTreeMap<String, usize>) -> Vec<String> {

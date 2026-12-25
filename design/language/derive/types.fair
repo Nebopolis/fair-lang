@@ -31,27 +31,29 @@ pub record IsImpl { asked: IsAsked, variants: list[IsVariant] }
     self.asked.on = none ∨ v.built ∈ { Built.at_the_types_reach, Built.from_its_field }
   )
 
-fn is_refused(asked: IsAsked, variants: list[IsVariant]) → Refused? = (
-  match asked.on
-  | none when asked.generic → Refused.parameter_outside_a_newtype
-  | none when (
-    asked.no_eq ∨ asked.forward ≠ {} ∨ (∃ v ∈ variants · v.built ≠ Built.unmarked)
-  ) → Refused.asks_what_a_newtype_has
-  | _ when asked.narrowed ∧ ¬ asked.opens_types → Refused.narrows_nothing
-  | _ when asked.phrased ∧ Forwarded.word ∉ asked.forward → Refused.phrase_of_no_name
-  | _ when (
-    ¬ asked.phrased ∧ { Forwarded.word, Forwarded.display } ⊆ asked.forward
-  ) → Refused.display_twice
-  | _ when (
-    asked.generic ∧ Forwarded.json_schema ∈ asked.forward
-  ) → Refused.parameter_outside_a_newtype
-  | _ when (
+fn is_refused(asked: IsAsked, variants: list[IsVariant]) → Refused? ∈ Refused? where (
+  match self | none → is_taken(asked, variants) | @why → is_at_fault(asked, variants, why)
+)
+fn is_taken(asked: IsAsked, variants: list[IsVariant]) → bool = (
+  ∀ why ∈ Refused · ¬ is_at_fault(asked, variants, why)
+)
+fn is_at_fault(asked: IsAsked, variants: list[IsVariant], why: Refused) → bool = (
+  match why
+  | Refused.parameter_outside_a_newtype → (
+    asked.generic ∧ (asked.on = none ∨ Forwarded.json_schema ∈ asked.forward)
+  )
+  | Refused.asks_what_a_newtype_has → (
+    asked.on = none
+    ∧ (asked.no_eq ∨ asked.forward ≠ {} ∨ (∃ v ∈ variants · v.built ≠ Built.unmarked))
+  )
+  | Refused.narrows_nothing → asked.narrowed ∧ ¬ asked.opens_types
+  | Refused.phrase_of_no_name → asked.phrased ∧ Forwarded.word ∉ asked.forward
+  | Refused.display_twice → ¬ asked.phrased ∧ { Forwarded.word, Forwarded.display } ⊆ asked.forward
+  | Refused.every_value_of_no_plain_enum → (
     asked.named ∧ (¬ asked.facts ∨ asked.generic ∨ (∃ v ∈ variants · ¬ v.holds_nothing))
-  ) → Refused.every_value_of_no_plain_enum
-  | _ when (
-    ∃ v ∈ variants · v.built = Built.from_its_field ∧ v.fields ≠ 1
-  ) → Refused.payload_missing
-  | _ → none
+  )
+  | Refused.payload_missing → (∃ v ∈ variants · v.built = Built.from_its_field ∧ v.fields ≠ 1)
+  | _ → false
 )
 rule only_a_marked_variant_of_a_newtype_is_built_outside must then (
   ∀ made ∈ IsImpl
@@ -71,14 +73,28 @@ pub enum Held = nothing | one { ty: Ty } | several
 fn held_types(held: list[Held]) → list[Ty] = (
   each h ∈ held where h is one · match h | Held.one { @ty } → ty | _ → Ty.param { name = "" }
 )
-fn visit_refused(asked: VisitAsked, generic: bool, held: list[Held]) → Refused? = (
-  match asked
-  | VisitAsked.mixed → Refused.names_no_one_reading
-  | _ when Held.several ∈ held → Refused.several_fields_in_a_variant
-  | VisitAsked.facts when generic → Refused.parameter_outside_a_newtype
-  | VisitAsked.facts when Held.nothing ∈ held → Refused.payload_missing
-  | VisitAsked.each_reading when ¬ sets.distinct(held_types(held)) → Refused.a_payload_type_twice
-  | _ → none
+fn visit_refused(asked: VisitAsked, generic: bool, held: list[Held]) → Refused? ∈ Refused? where (
+  match self
+  | none → visit_is_taken(asked, generic, held)
+  | @why → visit_at_fault(asked, generic, held, why)
+)
+fn visit_is_taken(asked: VisitAsked, generic: bool, held: list[Held]) → bool = (
+  ∀ why ∈ Refused · ¬ visit_at_fault(asked, generic, held, why)
+)
+fn visit_at_fault(asked: VisitAsked, generic: bool, held: list[Held], why: Refused) → bool = (
+  match why
+  | Refused.names_no_one_reading → asked = VisitAsked.mixed
+  | Refused.several_fields_in_a_variant → Held.several ∈ held
+  | Refused.parameter_outside_a_newtype → asked = VisitAsked.facts ∧ generic
+  | Refused.payload_missing → asked = VisitAsked.facts ∧ Held.nothing ∈ held
+  | Refused.a_payload_type_twice → (
+    asked = VisitAsked.each_reading
+    ∧ (¬ sets.distinct(held_types(held)) ∨ is_any_type_beside_another(held_types(held)))
+  )
+  | _ → false
+)
+fn is_any_type_beside_another(held: list[Ty]) → bool = (
+  length(held) > 1 ∧ (∃ ty ∈ held · ty is param)
 )
 
 section facts_a_trait_states
@@ -123,6 +139,24 @@ fn accessors(items: list[Fact]) → list[Accessor] = (
     fact = f.name
   }
 )
+fn named_value(names: list[text], said: text) → int? = index(names, said)
+rule of_two_variants_with_one_name_the_first_is_read must then (
+  ∀ name ∈ text · named_value([name, name], name) = 0
+)
+rule names_that_differ_read_back must then (
+  ∀ names ∈ list[text]
+  · (
+    ∀ at ∈ 0 .. length(names) - 1
+    · (
+      match nth(names, at)
+      | none → false
+      | @said → (
+        named_value(names, said) ≠ none ∧ (sets.distinct(names) ⇒ named_value(names, said) = at)
+      )
+    )
+  )
+)
+  via upto { size = 3 }
 
 section codes_schemas_and_copies
 
@@ -139,11 +173,17 @@ pub enum SchemaImpl =
 fn unless_refused[T](why: Refused?, made: T) → Result[T, Refused] ∈ Result[T, Refused] where (
   match self | Result.ok { @value } → why = none ∧ value = made | Result.err → why ≠ none
 )
-fn codes_refused(variants: list[CodesVariant]) → Refused? = (
-  match sets.distinct(each v ∈ variants · v.code)
-  | _ when (∃ v ∈ variants · v.severity ≠ none ⇔ v.graded) → Refused.weighs_both_or_neither
-  | false → Refused.a_code_twice
-  | true → none
+fn codes_refused(variants: list[CodesVariant]) → Refused? ∈ Refused? where (
+  match self | none → codes_are_taken(variants) | @why → codes_at_fault(variants, why)
+)
+fn codes_are_taken(variants: list[CodesVariant]) → bool = (
+  ∀ why ∈ Refused · ¬ codes_at_fault(variants, why)
+)
+fn codes_at_fault(variants: list[CodesVariant], why: Refused) → bool = (
+  match why
+  | Refused.weighs_both_or_neither → (∃ v ∈ variants · v.severity ≠ none ⇔ v.graded)
+  | Refused.a_code_twice → ¬ sets.distinct(each v ∈ variants · v.code)
+  | _ → false
 )
 fn declared(word: text, variants: list[CodesVariant]) → list[Code] = (
   each v ∈ variants · Code { spelled = word ++ "." ++ v.code, severity = v.severity, says = v.doc }

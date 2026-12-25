@@ -346,12 +346,14 @@ impl<'a> VerifiedReturns<'a> {
     }
 }
 
-/// Whether a `Meets` verdict holds unconditionally without relying on any
-/// design-level law or rule-by-assumption.
+/// Whether a `Meets` verdict is shown without any law or rule the design
+/// states and no goal shows.
 fn is_unconditionally_verified(res: &Concluding<'_>) -> bool {
     match res {
         Ok(Concluded::Holds(evidence)) => {
-            evidence.assumed().is_empty()
+            evidence.kind().shows()
+                && evidence.assumed().is_empty()
+                && evidence.stated().is_empty()
                 && evidence.laws().iter().all(|law| law.at_design().is_none())
         }
         Ok(Concluded::Breaks(_)) | Err(_) => false,
