@@ -221,6 +221,7 @@ struct ImpactParts {
     reflecting_syms: BTreeSet<Sym>,
     can_take_roots: BTreeSet<Sym>,
     call_rules: BTreeSet<Sym>,
+    start_rules: BTreeSet<Sym>,
     changed_spans: BTreeSet<Span>,
 }
 
@@ -231,6 +232,7 @@ impl ImpactParts {
             .with_reflecting_syms(self.reflecting_syms)
             .with_can_take_roots(self.can_take_roots)
             .with_call_rules(self.call_rules)
+            .with_start_rules(self.start_rules)
             .with_changed_spans(self.changed_spans)
     }
 }
@@ -387,18 +389,66 @@ fn build_deliverables_impact(
         refl_after,
         changed_fair,
     );
+    let (starts_before, starts_after) = changed_starts(
+        (&left, &|sym| refl_before.contains(&sym)),
+        (&right, &|sym| refl_after.contains(&sym)),
+        changed_fair,
+    );
     Some((
         ImpactSelection::new()
             .with_reflecting_syms(refl_before.clone())
             .with_can_take_roots(ct_before)
             .with_call_rules(rules_before)
+            .with_start_rules(starts_before)
             .with_changed_spans(left.changed_spans),
         ImpactSelection::new()
             .with_reflecting_syms(refl_after.clone())
             .with_can_take_roots(ct_after)
             .with_call_rules(rules_after)
+            .with_start_rules(starts_after)
             .with_changed_spans(right.changed_spans),
     ))
+}
+
+/// Each rule asked of the states a run starts in, on each side, where a change
+/// reaches a part of what it is asked with, or where the two sides ask it with
+/// other parts. The closure beside each side says what a change reaches.
+fn changed_starts(
+    (before, hits_before): (&Side<'_>, &dyn Fn(Sym) -> bool),
+    (after, hits_after): (&Side<'_>, &dyn Fn(Sym) -> bool),
+    changed_fair: &BTreeSet<DesignPath>,
+) -> (BTreeSet<Sym>, BTreeSet<Sym>) {
+    let starts = |side: &Side<'_>| -> BTreeMap<Sym, Vec<(Sym, [bool; 2])>> {
+        let each = side.design.modelled().starts();
+        each.map(|(rule, start)| (rule.sym(), start.parts().collect()))
+            .collect()
+    };
+    let (was, now) = (starts(before), starts(after));
+    let is_hit = |parts: &[(Sym, [bool; 2])], hits: &dyn Fn(Sym) -> bool| {
+        parts.iter().any(|(part, _)| hits(*part))
+    };
+    let (mut left, mut same) = (BTreeSet::new(), BTreeSet::new());
+    for (rule, parts) in &was {
+        let to = |sym| counterpart_sym(sym, before, after, changed_fair);
+        let there: Option<Vec<_>> = (parts.iter())
+            .map(|(part, how)| Some((to(*part)?, *how)))
+            .collect();
+        let other = to(*rule).and_then(|rule| now.get_key_value(&rule));
+        match other {
+            Some((other, now))
+                if there.as_ref() == Some(now)
+                    && !is_hit(parts, hits_before)
+                    && !is_hit(now, hits_after) =>
+            {
+                same.insert(*other);
+            }
+            _ => {
+                left.insert(*rule);
+            }
+        }
+    }
+    let right = now.into_keys().filter(|rule| !same.contains(rule));
+    (left, right.collect())
 }
 
 fn build_impact(
@@ -436,6 +486,15 @@ fn build_impact(
         refl_after,
         changed_fair,
     );
+    let (starts_before, starts_after) = changed_starts(
+        (&left, &|sym| {
+            aff_before.contains(&sym) || refl_before.contains(&sym)
+        }),
+        (&right, &|sym| {
+            aff_after.contains(&sym) || refl_after.contains(&sym)
+        }),
+        changed_fair,
+    );
 
     Some((
         ImpactParts {
@@ -443,6 +502,7 @@ fn build_impact(
             reflecting_syms: refl_before.clone(),
             can_take_roots: ct_before,
             call_rules: rules_before,
+            start_rules: starts_before,
             changed_spans: left.changed_spans,
         },
         ImpactParts {
@@ -450,6 +510,7 @@ fn build_impact(
             reflecting_syms: refl_after.clone(),
             can_take_roots: ct_after,
             call_rules: rules_after,
+            start_rules: starts_after,
             changed_spans: right.changed_spans,
         },
     ))

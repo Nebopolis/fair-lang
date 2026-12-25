@@ -1,13 +1,13 @@
 //! What is to be shown, sealed.
 
-use fair_base::Is;
+use fair_base::{Cited, CitedText, Is};
 use fair_lang_base::Reported;
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::handles::Graded as _;
 
 use super::{
     Answers, CanTake, CaseTaken, Describes, Disjoint, ForInputs, Holds, LeftWithin, Meets, Narrows,
-    OverDeclared, OverModel, PairCovered, ReachGoal, StepGoal, Taken,
+    OverDeclared, OverModel, PairCovered, ReachGoal, Starts, StepGoal, Taken,
 };
 
 #[derive(Clone, PartialEq, Eq, Debug, Is)]
@@ -34,6 +34,9 @@ pub(crate) enum GoalForms<'m> {
     /// A case below others takes some value they do not.
     #[is(ty = "CaseTaken<'m>", built(from))]
     CaseTaken(CaseTaken<'m>),
+    /// A rule of a state leaves its machine a state to start in.
+    #[is(ty = "Starts<'m>", built(from))]
+    Starts(Starts<'m>),
     /// A place a call of a writing definition writes meets a refinement
     /// after it.
     #[is(ty = "LeftWithin<'m>", built(from))]
@@ -68,6 +71,26 @@ pub(crate) enum GoalForms<'m> {
 pub struct Goal<'m>(pub(crate) GoalForms<'m>);
 
 impl<'m> Goal<'m> {
+    /// The start it is asked of, in words, where it is of the states a machine
+    /// starts in.
+    #[must_use]
+    pub fn start(&self) -> Option<CitedText<Cited>> {
+        let GoalForms::Starts(asked) = &self.0 else {
+            return None;
+        };
+        Some((CitedText::new().text("the start of ")).cite(asked.machine.path()))
+    }
+
+    /// The rule it asks of the states a run may start in.
+    #[must_use]
+    pub const fn rule_at_start(&self) -> Option<Declared<'m, kind::Rule>> {
+        match &self.0 {
+            GoalForms::Starts(asked) => Some(asked.rule),
+            GoalForms::Holds(asked) => Some(asked.rule),
+            _ => None,
+        }
+    }
+
     /// The law of the design it asks hold for every input, none for any
     /// other goal.
     #[must_use]
@@ -82,6 +105,7 @@ impl<'m> Goal<'m> {
             | GoalForms::Disjoint(_)
             | GoalForms::PairCovered(_)
             | GoalForms::CaseTaken(_)
+            | GoalForms::Starts(_)
             | GoalForms::Holds(_)
             | GoalForms::OverModel(_)
             | GoalForms::OverDeclared(_)
@@ -108,6 +132,7 @@ impl<'m> Goal<'m> {
             GoalForms::Step(step) => step.step().failure(),
             GoalForms::Describes(_)
             | GoalForms::CaseTaken(_)
+            | GoalForms::Starts(_)
             | GoalForms::Holds(_)
             | GoalForms::OverModel(_)
             | GoalForms::Answers(_) => None,
@@ -136,6 +161,7 @@ impl<'m> Goal<'m> {
             GoalForms::Disjoint(_) => "disjoint",
             GoalForms::PairCovered(_) => "pair_covered",
             GoalForms::CaseTaken(_) => "case_taken",
+            GoalForms::Starts(_) => "starts",
             GoalForms::LeftWithin(_) => "left_within",
             GoalForms::CanTake(_) => "can_take",
             GoalForms::Holds(_) => "holds",
@@ -200,6 +226,7 @@ impl<'m> Goal<'m> {
                 None,
             ],
             GoalForms::CaseTaken(asked) => [Some(asked.step.machine().declared().any()), None],
+            GoalForms::Starts(asked) => [Some(asked.machine.any()), Some(asked.rule.any())],
             GoalForms::LeftWithin(asked) => [
                 Some(asked.refinement.definition().any()),
                 Some(asked.refinement.written().stated_by()),

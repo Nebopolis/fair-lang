@@ -274,7 +274,7 @@ impl Place {
 
     /// Whether writing one of the two changes what the other holds.
     #[must_use]
-    pub(crate) fn meets(&self, other: &Place) -> bool {
+    pub fn meets(&self, other: &Place) -> bool {
         self.holds(other) || other.holds(self)
     }
 }
@@ -396,6 +396,22 @@ impl Reach {
                 .into_iter()
                 .fold(false, |grew, place| self.add(place) | grew),
         }
+    }
+
+    /// Each of `among` whose `reads` meet what it reaches, or what one so found
+    /// reads, which it reaches afterwards.
+    pub(crate) fn gather<'a, T>(
+        &mut self,
+        mut among: Vec<&'a T>,
+        reads: impl Fn(&'a T) -> &'a Reach,
+    ) -> Vec<&'a T> {
+        let mut found = Vec::new();
+        while let Some(at) = among.iter().position(|one| reads(one).meets(self)) {
+            let one = among.swap_remove(at);
+            self.join(reads(one).clone());
+            found.push(one);
+        }
+        found
     }
 }
 

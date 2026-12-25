@@ -1290,6 +1290,105 @@ machine m over item.state on event initial idle
 }
 
 #[test]
+fn a_rule_that_leaves_no_start_through_another_is_reached_and_matches_full() {
+    let flags = "# fair\npub record flags { x: bool, y: bool }\npub var f: flags\n";
+    let machine = |rule: &str| {
+        format!(
+            "# fair\nuse base {{ f }}\nenum st = idle | busy\nenum ev = go\nvar v: st\n\
+             machine m over v on ev initial idle otherwise stay\n  idle on go → busy\n\
+             rule r for m must then {rule}\n"
+        )
+    };
+    let (is_unset, is_set) = (machine("¬ f.x"), machine("f.x"));
+    let (through, last) = (machine("f.x ⇒ f.y"), machine("¬ f.y"));
+    let before = keyed_of(&[
+        ("base/base.fair", flags),
+        ("a/a.fair", &is_unset),
+        ("b/b.fair", &through),
+        ("c/c.fair", &last),
+    ]);
+    // The rule edited shares no place with the one it leaves no start.
+    let after = apply_written(&before, &[("a/a.fair", &is_set)]);
+    let cmp = assert_scoped(&before, &after);
+    assert!(
+        has_file_code(&cmp.refused, "c/c.fair", "steps.breaks"),
+        "{cmp:?}"
+    );
+    let cmp = assert_scoped(&after, &before);
+    assert!(
+        has_file_code(&cmp.cleared, "c/c.fair", "steps.breaks"),
+        "{cmp:?}"
+    );
+}
+
+#[test]
+fn a_rule_that_leaves_no_start_with_or_without_the_one_edited_matches_full() {
+    let flags = "# fair\npub record flags { x: bool, z: bool }\npub var f: flags\n";
+    let machine = |rule: &str| {
+        format!(
+            "# fair\nuse base {{ f }}\nenum st = idle | busy\nenum ev = go\nvar v: st\n\
+             machine m over v on ev initial idle otherwise stay\n  idle on go → busy\n\
+             rule r for m must then {rule}\n"
+        )
+    };
+    let (is_set, is_unset, other) = (machine("f.x"), machine("¬ f.x"), machine("f.z"));
+    let with = |first: &str| {
+        keyed_of(&[
+            ("base/base.fair", flags),
+            ("a/a.fair", first),
+            ("b/b.fair", &is_set),
+            ("c/c.fair", &is_unset),
+        ])
+    };
+    let before = with(&is_set);
+    // The rule edited reads what the last does on one side alone.
+    let after = apply_written(&before, &[("a/a.fair", &other)]);
+    for (was, now) in [(&before, &after), (&after, &before)] {
+        let cmp = assert_scoped(was, now);
+        assert!(cmp.refused.is_empty() && cmp.cleared.is_empty(), "{cmp:?}");
+    }
+}
+
+#[test]
+fn a_rule_broken_alone_that_another_comes_to_bear_on_matches_full() {
+    let base = "# fair\npub record conf { z: bool, n: (int where 0 ≤ self ∧ self ≤ 3) }\npub var c: conf\n";
+    let rule = |then: &str| format!("# fair\nuse base {{ c }}\nrule r must then {then}\n");
+    let before = keyed_of(&[
+        ("base/base.fair", base),
+        ("a/a.fair", &rule("c.z")),
+        ("b/b.fair", &rule("c.n > 5")),
+    ]);
+    let after = apply_written(&before, &[("a/a.fair", &rule("c.n > 1"))]);
+    for (was, now) in [(&before, &after), (&after, &before)] {
+        let cmp = assert_scoped(was, now);
+        assert!(!has_file(&cmp.refused, "b/b.fair"), "{cmp:?}");
+        assert!(!has_file(&cmp.cleared, "b/b.fair"), "{cmp:?}");
+    }
+}
+
+#[test]
+fn a_place_a_step_comes_to_write_is_no_longer_one_nothing_changes_and_matches_full() {
+    let base = |field: &str| {
+        format!(
+            "# fair\npub record flags {{ x: bool, y: bool }}\npub var f: flags\n\
+             pub effect set writes f.{field}\n  rule r_set must then f.{field}'\n"
+        )
+    };
+    let machine = "# fair\nuse base { set }\nenum st = idle | busy\nenum ev = go\nvar v: st\n\
+                   machine m over v on ev initial idle otherwise stay\n  idle on go → busy do set\n";
+    let rule = |then: &str| format!("# fair\nuse base {{ f }}\nrule r must then {then}\n");
+    let before = keyed_of(&[
+        ("base/base.fair", &base("y")),
+        ("a/a.fair", machine),
+        ("b/b.fair", &rule("f.x")),
+        ("c/c.fair", &rule("¬ f.x")),
+    ]);
+    let after = apply_written(&before, &[("base/base.fair", &base("x"))]);
+    assert_scoped(&before, &after);
+    assert_scoped(&after, &before);
+}
+
+#[test]
 fn machine_transitive_callee_rule_can_take_ids_and_layout_edits_match_full() {
     let effs_src = "\
 # fair

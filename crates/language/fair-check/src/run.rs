@@ -44,6 +44,7 @@ pub struct ImpactSelection {
     reflecting_syms: BTreeSet<Sym>,
     can_take_roots: BTreeSet<Sym>,
     call_rules: BTreeSet<Sym>,
+    start_rules: BTreeSet<Sym>,
     changed_spans: BTreeSet<Span>,
 }
 
@@ -79,6 +80,13 @@ impl ImpactSelection {
     #[must_use]
     pub fn with_call_rules(mut self, call_rules: BTreeSet<Sym>) -> ImpactSelection {
         self.call_rules = call_rules;
+        self
+    }
+
+    /// Sets the rules asked of the states a run starts in with rules that changed.
+    #[must_use]
+    pub fn with_start_rules(mut self, start_rules: BTreeSet<Sym>) -> ImpactSelection {
+        self.start_rules = start_rules;
         self
     }
 
@@ -360,6 +368,11 @@ impl<'a> Reach<'a> {
         };
         let mut direct = obliged.goal.direct_decls().into_iter().flatten();
         if direct.any(|decl| hits_sym(decl.sym())) {
+            return true;
+        }
+        if let Some(rule) = obliged.goal.rule_at_start()
+            && impact.start_rules.contains(&rule.sym())
+        {
             return true;
         }
         if let Some(step) = entry.meta.step {

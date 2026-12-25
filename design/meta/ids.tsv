@@ -815,7 +815,7 @@
 3ah3pj7x	fn	language/edits		write_ids	29c8962a
 3at9r55j	rule	language/elab	k1v34afz	r_what_no_type_shows_is_owed	0e0b901d
 3av5grfb	op	language/core	7azc4gd2	values_read	98fcd170
-3aw606qh	enum	language/prove		GoalForm	f9889032
+3aw606qh	enum	language/prove		GoalForm	9b733c1b
 3azcd486	section	language/solve		solve_ask	a2facb69
 3bdxcw0p	section	model		what_a_whole_trace_shows	a2facb69
 3bg53mjt	op	language/sema	pghewhgn	join	f93c2cad
@@ -5645,7 +5645,7 @@ rpqwbmrp	case	language/edits	4zy5m022		e78553c8
 rpyb0vbh	rule	foundation/os	2e860xs6	r_a_run_ends_soon_after_its_program_exits	070a6b48
 rq1em6qm	fn	model		product_found	16eb109c
 rq768mcg	const			fair_form_lint	461a84f8
-rq9k2aa2	case	language/check	vthzztzw		0dcfe97b
+rq9k2aa2	case	language/check	vthzztzw		49575403
 rqmkx3hf	case	language/solve	x6zkx9gn		f994b9bd
 rqngbacp	provision	language/base	08k4xbdh		1ef73a03
 rqv2ckep	record	language/base		EntrySet	07fd99c2
@@ -6341,7 +6341,7 @@ vnm043x9	fn	language		said_by	4f2ded9f
 vnmkzf67	rule	language/base		r_a_row_key_is_one_line	39dd72e6
 vns2ytdd	op	language/solve	kycqdyrh	add_givens	f18a9fe4
 vp12r2ej	type	language/base		PartVersion	f1dafbff
-vp5625e1	case	language/check	dz5g157r		3f9506f8
+vp5625e1	case	language/check	dz5g157r		0b0d7440
 vp6jpvrq	case	language/check	dz5g157r		b8aa9f18
 vpabtayv	op	language/interp	h6ygd7pf	held_since	cb648387
 vpdefpdn	op	language/base	ek2zt0qb	weigh	7fe3f170
