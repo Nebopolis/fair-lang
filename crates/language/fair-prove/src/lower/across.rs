@@ -143,7 +143,7 @@ pub(crate) fn call_precondition<'m, 'e, 's, H: Clone>(
     let Some(asked) = s.call_precondition(check, w.domain()) else {
         return Ok(Concluded::Holds(Evidence::Satisfied));
     };
-    w.decide(s, asked, |read, _| {
+    w.decide_call(s, asked, |read, _| {
         let assumed = confirmed_taking(read.taken_for_call(check))?;
         confirmed(read.breaks_call_precondition(check), true)?;
         Ok(Witness::UnmetCalls {

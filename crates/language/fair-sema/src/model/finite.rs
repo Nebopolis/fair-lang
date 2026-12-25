@@ -11,8 +11,8 @@ use fair_base::NodePath;
 use fair_names::symbols::{FnId, Group as _, Routine};
 use fair_syntax::NodeRef;
 use fair_terms::{
-    Arith, Atom, Callee, Constructed, Domain, Form, Logic, MemberIn, Operation, Ordered, PlaceRoot,
-    TermRef, Undecided, Written,
+    Arith, Atom, Callee, Constructed, Domain, Form, LocalRef, Logic, MemberIn, Operation, Ordered,
+    Pat, PlaceRoot, TermRef, Test, Undecided, Written,
 };
 use fair_types::kind::{Base, TyForm, TyId, kinds};
 use fair_types::num::NumBase;
@@ -22,7 +22,7 @@ use super::handles::{MachineRef, StepGuard, StepRef};
 use super::place::{Place, Root};
 use crate::calls::Caller;
 use crate::elaborated::HasTerms as _;
-use crate::form::{ValueParts, Valued};
+use crate::form::{StepOn, ValueParts, Valued};
 use crate::term::{Opened, read_past};
 
 /// What values a field of the model, or an input, takes.
@@ -42,7 +42,8 @@ pub enum FieldValues {
 /// input its guards read.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct StateFieldSpec {
-    /// Field name on the state record, or the input's fn path.
+    /// Field name on the state record, or the input's path: its fn's, or its event's with the name
+    /// the event gives it.
     pub name: String,
     /// What values it takes.
     pub values: FieldValues,
@@ -103,9 +104,10 @@ pub enum StateExpr {
         /// Expected value name.
         value: String,
     },
-    /// The step's input, a value the design leaves to the world, equals `value`.
+    /// The step's input, a value the design leaves to the world or the step's event brings,
+    /// equals `value`.
     InputIs {
-        /// The path of the fn that names the input.
+        /// The input's path, as [`StateFieldSpec::name`] gives it.
         input: String,
         /// Expected value name.
         value: String,
@@ -129,7 +131,7 @@ impl StateExpr {
     }
 
     /// Evaluates this expression against a concrete `(phase, fields)` state and the `inputs` of
-    /// one step, each by its fn's path.
+    /// one step, each by its path.
     #[must_use]
     pub fn eval_in(
         &self,
@@ -500,8 +502,9 @@ pub struct FiniteMachine {
     /// Modeled finite-domain state fields (only those with defaults or referenced by guards,
     /// updates, or invariants).
     pub fields: Vec<StateFieldSpec>,
-    /// The inputs its guards read: each call of a fn with no argument whose value is any of a
-    /// finite type, which the world gives afresh at each step.
+    /// The inputs its guards read, which the world gives afresh at each step: each call of a fn
+    /// with no argument whose value is any of a finite type, and each value of a finite type the
+    /// step's event brings.
     pub inputs: Vec<StateFieldSpec>,
     /// Lowered `rule ... for M` state invariants.
     pub invariants: Vec<MachineInvariant>,
@@ -591,6 +594,64 @@ pub struct FiniteContext<'m> {
     vars_out: Vec<ModelLoss>,
     /// Each input a guard may read, by its fn: see [`world_inputs`].
     inputs: BTreeMap<FnId, StateFieldSpec>,
+    /// Each input a guard may read of its step's event, by the name its case binds: see
+    /// [`event_values`].
+    brought: Vec<(LocalRef<'m>, StateFieldSpec)>,
+}
+
+/// Each name a case of `machine` binds to a field of its event or an input of its op, where that
+/// value is one of a finite type, which a guard reads as an input of its step. One event's value
+/// is one input whatever each case names it.
+fn event_values(machine: MachineRef<'_>) -> Vec<(LocalRef<'_>, StateFieldSpec)> {
+    let model = machine.model();
+    let symbols = model.signed().names().symbols();
+    let mut brought: Vec<(LocalRef<'_>, StateFieldSpec)> = Vec::new();
+    for step in machine.steps() {
+        let Ok(StepGuard::Case(case)) = step.step_guard() else {
+            continue;
+        };
+        let bound: Vec<(LocalRef<'_>, String)> = match case.on() {
+            StepOn::Event(pat) => {
+                let Pat::Test(Test::Arm(Constructed::Variant(event), fields), _) = pat.form()
+                else {
+                    continue;
+                };
+                let event = symbols.path(event.symbol());
+                (fields.iter())
+                    .filter_map(|(field, pat)| {
+                        let Pat::Bind(local) = pat.form() else {
+                            return None;
+                        };
+                        let name = symbols.get(field.symbol()).name();
+                        Some((local, format!("{event}.{name}")))
+                    })
+                    .collect()
+            }
+            StepOn::Op(served) => {
+                let op = symbols.path(served.op.symbol());
+                (served.inputs.iter())
+                    .filter_map(|bound| bound.local())
+                    .map(|local| (local, format!("{op}.{}", local.name())))
+                    .collect()
+            }
+        };
+        for (local, name) in bound {
+            if brought.iter().any(|(known, _)| *known == local) {
+                continue;
+            }
+            if let Some((values, domain)) = finite_domain(model, local.ty()) {
+                let spec = StateFieldSpec {
+                    name,
+                    values,
+                    domain,
+                    default: None,
+                    var: None,
+                };
+                brought.push((local, spec));
+            }
+        }
+    }
+    brought
 }
 
 /// Each fn of `model` with no parameter whose value is any of a finite type, with no `where`
@@ -843,6 +904,7 @@ impl<'m> FiniteContext<'m> {
             fields,
             vars_out,
             inputs: world_inputs(model),
+            brought: event_values(machine),
         };
         let lasts = context.count_lasts();
         for (place, (least, default)) in counts {
@@ -922,6 +984,11 @@ impl<'m> FiniteContext<'m> {
         self.inputs.get(&function)
     }
 
+    /// Each input a guard may read, as many times as a case binds it.
+    fn any_inputs(&self) -> impl Iterator<Item = &StateFieldSpec> {
+        (self.inputs.values()).chain(self.brought.iter().map(|(_, spec)| spec))
+    }
+
     /// Lowers one step's finite guard and effect postcondition updates.
     #[must_use]
     pub fn step(&self, step: StepRef<'m>) -> FiniteStep {
@@ -982,10 +1049,12 @@ impl<'m> FiniteContext<'m> {
             .collect();
         fields.sort_by_key(|field| field.var.is_some());
         losses.extend(self.vars_out.iter().cloned());
-        let inputs = (self.inputs.values())
-            .filter(|input| read.contains(&input.name))
-            .cloned()
-            .collect();
+        let mut inputs: Vec<StateFieldSpec> = Vec::new();
+        for input in self.any_inputs() {
+            if read.contains(&input.name) && !inputs.contains(input) {
+                inputs.push(input.clone());
+            }
+        }
 
         FiniteMachine {
             fields,
@@ -1508,13 +1577,9 @@ impl<'m> FiniteContext<'m> {
         match term.form() {
             Form::Known(Written::Truth(true)) => Some(StateExpr::True),
             Form::Known(Written::Truth(false)) => Some(StateExpr::False),
-            Form::Call(Callee::Fn(fn_id), _, args) if args.is_empty() && depth < 8 => {
-                if let Some(input) = self.input(fn_id) {
-                    return (input.values == FieldValues::Bool).then(|| StateExpr::InputIs {
-                        input: input.name.clone(),
-                        value: "true".to_owned(),
-                    });
-                }
+            Form::Call(Callee::Fn(fn_id), _, args)
+                if args.is_empty() && depth < 8 && self.input(fn_id).is_none() =>
+            {
                 let Ok(Some(callable)) = model.bodies().open(fn_id) else {
                     return None;
                 };
@@ -1583,13 +1648,16 @@ impl<'m> FiniteContext<'m> {
                     Some(StateExpr::Or(alts))
                 }
             }
-            _ => match self.field_of_machine_place(term)? {
-                FieldRef::Field(name) if self.is_bool_field(&name) => Some(StateExpr::FieldIs {
-                    field: name,
-                    value: "true".to_owned(),
-                }),
-                FieldRef::Phase | FieldRef::Field(_) | FieldRef::Input(_) => None,
-            },
+            _ => {
+                let read = self.finite_read(term)?;
+                let is_bool = match &read {
+                    FieldRef::Phase => false,
+                    FieldRef::Field(name) => self.is_bool_field(name),
+                    FieldRef::Input(name) => (self.any_inputs())
+                        .any(|input| input.name == *name && input.values == FieldValues::Bool),
+                };
+                is_bool.then(|| read.equals("true".to_owned()))
+            }
         }
     }
 
@@ -1611,12 +1679,17 @@ impl<'m> FiniteContext<'m> {
 
     /// The phase, finite field or input `term` reads.
     fn finite_read(&self, term: TermRef<'m>) -> Option<FieldRef> {
-        if let Form::Call(Callee::Fn(fn_id), _, args) = read_past(term).form()
-            && args.is_empty()
-        {
-            return Some(FieldRef::Input(self.input(fn_id)?.name.clone()));
+        let input = match read_past(term).form() {
+            Form::Call(Callee::Fn(fn_id), _, args) if args.is_empty() => Some(self.input(fn_id)?),
+            Form::Local(local) => (self.brought.iter())
+                .find(|(bound, _)| *bound == local)
+                .map(|(_, spec)| spec),
+            _ => None,
+        };
+        match input {
+            Some(input) => Some(FieldRef::Input(input.name.clone())),
+            None => self.field_of_machine_place(term),
         }
-        self.field_of_machine_place(term)
     }
 
     fn field_of_place(&self, place: &Place) -> Option<FieldRef> {
@@ -1764,7 +1837,7 @@ fn written_only_by(machine: MachineRef<'_>, var: Declared<'_, kind::Var>) -> boo
 enum FieldRef {
     Phase,
     Field(String),
-    /// An input, by its fn's path.
+    /// An input, by its path.
     Input(String),
 }
 

@@ -450,6 +450,7 @@
 1gndkqam	provision	language/base	8xyp6yv0		9ed4a3a4
 1gp0x94y	rule	language/compare		r_a_number_between_two_whole_ones_is_given_by_no_range	2b0f8431
 1gs90hfq	enum	language/names		Wants	bab285ca
+1gwbpjt2	fn	model		inputs_named	abb25698
 1hcexzbx	rule	language/deliverables		r_only_headed_files_lie_at_a_file	114f85e1
 1hchn9jc	provision	language/base	qjxm5wyf		1ef73a03
 1hfzm2my	case	language/syntax	7my7nmyt		a16ffd0d
@@ -1589,7 +1590,7 @@
 602n9gq1	fn	foundation/os		kind_of_fault	91fa8af9
 6077eb2r	fn	language/elab		match_read	75f02992
 609xe905	op	language/base	9hrczjvp	facts	6ff5621a
-60aztvhy	record	model		TraceEvent	7ab96260
+60aztvhy	record	model		TraceEvent	c789de95
 60bjssvt	fn	language/syntax		says	21d4227c
 60fzr03g	record	foundation/os		ShortPrefix	2f0d01b3
 60kjhjry	case	language/syntax	raapqjhp		d708bba9
@@ -1776,7 +1777,7 @@
 6qbqdzkf	fn	language/check		shown_of	702e041a
 6qe79bzb	fn	language/elab		binder_fault	0f76dabb
 6qf1xfer	enum	cli		Outcome	06a7a7fb
-6qgwjner	fn	model		event_faults	0b851bfb
+6qgwjner	fn	model		event_faults	eae7152c
 6qsdk3ys	case	docs/crates_map	6vaeye98		fc890548
 6qvtvc7r	type	language/check		PlainCode	5a4679e1
 6r1nasg4	const	language/base		under_shared	e4ffa676
@@ -4795,7 +4796,7 @@ jektq3q2	rule	language/edits		r_a_node_as_it_was_takes_its_row	e0ba475c
 jep31ezq	fn	language/syntax		member_fault	4956db61
 jepxa6bm	fn	language/terms		step_effects	9405a9dd
 jer65kn5	record	language/prove		NoStart	a0376760
-jex55g3z	fn	model		fields_allow	736aa4c4
+jex55g3z	fn	model		fields_allow	edee7d0e
 jeysrt2s	fn	language/compare		is_below_nothing	37d650af
 jeyy7yv6	op	language/sema	ajjd90pg	is_bound	d536540b
 jf4ye0r5	rule	foundation/os	zjta5656	r_no_file_changes_until_every_write_is_staged	b55afefd
@@ -7602,6 +7603,7 @@ x5n21jcw	fn	language/elab		first_to_refuse	4189a576
 x5r1ga6z	record	language		BlindName	d4adf62f
 x5samcny	fn	language		rules_at	a44696da
 x5vfhfbv	fn	cli		verify_ran	3dbaabb4
+x60tcfq0	fn	model		input_faults	465f835f
 x6473za7	rule	foundation/os	c795pm6n	r_a_bind_replaces_nothing_but_what_stood_at_its_path	770c0f91
 x65gc3dp	rule	language		r_each_rule_is_counted_in_one_list	dbb8003c
 x6hdehrk	case	language/terms	72gh7mn5		942dc1d1

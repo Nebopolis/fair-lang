@@ -553,6 +553,8 @@ A step on which the machine stays as it is, by `otherwise stay`, is allowed. It 
 
 `with_field(name, value)` records a field of the machine's state record as it is after the step. The report compares the value with what the step may give it, for each field that `finite_fields` of the `LoweredMachine` lists. These are the fields with few values, such as a `bool` or an enum, that a step or a rule of the machine uses. It also compares the values recorded before the step with the guard of the transition.
 
+`with_input(name, value)` records a value the step took in: one its event brings, by the name the event gives it, or a function the design leaves to the world, by its path. The report compares it with the guard of the transition, for each of the `inputs` of the `LoweredMachine`. These are the values of a `bool` or an enum that a guard uses.
+
 A step can also list its actions, the operations and effects of the design that the program ran. Add them with `with_actions`. `TraceActions::Observed` compares the actions a step lists, and accepts a step that lists none. `TraceActions::ExplicitAdapter` also requires each operation and effect that the design declares for the step.
 
 A `TraceReport` has `events_checked`, `mismatches`, `gaps` and `coverage`. `is_complete()` is true where nothing mismatches and the trace covers every state and transition. It does not look at the gaps.
@@ -568,11 +570,11 @@ A mismatch is a value in the report and not an error. It has a `line`, a `messag
 | `StateDiscontinuity { left }` | The step does not start in `left`, where the last step of the instance ended. |
 | `IllegalTransition` | The machine has no such transition and does not stay as it is there. With `ExplicitAdapter`, also a step whose actions do not name each operation and effect that the design declares, each by a name that fits only one. |
 | `UnknownField { field }` | The machine's record has no such field. |
-| `WrongField { field, recorded, allowed }` | The step does not give `field` the value `recorded`. `allowed` lists the values that the design allows there. |
+| `WrongField { field, recorded, allowed }` | The step does not give `field` the value `recorded`, or no input `field` has that value. `allowed` lists the values that the design allows there. |
 | `FalseGuard { held }` | The guard of the transition is false of the recorded values `held`. |
 | `UnmodeledAction { action }` | The design declares no `action` for the step. |
 
-A gap names something that was not checked, with its `machine`, its `reason` and the number of `steps` it concerns. A trace with a gap is not shown to follow the design. The `kind` of a gap is a `TraceGapKind`. It is `NotRecorded { field }` where a fuller trace can close the gap. Record that field in each step, and give each step an `instance`, since the fields of steps without one are not compared with each other. It is `NotDecided` where no trace can close the gap.
+A gap names something that was not checked, with its `machine`, its `reason` and the number of `steps` it concerns. A trace with a gap is not shown to follow the design. The `kind` of a gap is a `TraceGapKind`. It is `NotRecorded { field }` where a fuller trace can close the gap. Record that field or input in each step, and give each step an `instance`, since the fields of steps without one are not compared with each other. It is `NotDecided` where no trace can close the gap.
 
 ## Probes
 
