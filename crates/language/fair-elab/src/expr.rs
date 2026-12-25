@@ -45,8 +45,18 @@ pub(super) type DraftTerm = Built;
 
 struct OpOn {
     op: OpId,
-    answer: Option<AnswerId>,
+    /// The provider's definition of the op, where it states one, with what
+    /// each of the provider's type parameters stands for.
+    answer: Option<(AnswerId, Box<[TypeArg<Building>]>)>,
     interface: OpenTy,
+}
+
+/// What an op's line reads as on a value of its interface.
+struct OpTypes {
+    /// What each type parameter of the interface that states it stands for.
+    given: Vec<OpenTy>,
+    inputs: Vec<OpenTy>,
+    result: Option<OpenTy>,
 }
 
 enum NoOpOn {
@@ -1837,10 +1847,16 @@ impl<'a> Elab<'_, 'a> {
                 return failed;
             }
         };
-        let (inputs, result) = self.op_types(op, interface);
-        let receiver = match answer {
-            Some(_) => value,
-            None => self.coerce(value, interface),
+        let OpTypes {
+            given: of_interface,
+            inputs,
+            result,
+        } = self.op_types(op, interface);
+        let (receiver, answer, types) = if let Some((answer, of_provider)) = answer {
+            (value, Some(answer), of_provider)
+        } else {
+            let types = of_interface.into_iter().map(TypeArg::Is).collect();
+            (self.coerce(value, interface), None, types)
         };
         let mut terms = vec![receiver];
         if args.is_none() && sig.made() {
@@ -1858,22 +1874,12 @@ impl<'a> Elab<'_, 'a> {
             parts.extend(unasked(self));
             return self.op_arity_error((at, member), op, inputs.len(), given.len(), parts);
         }
-        self.op_call((at, member), (op, answer), (sig.made(), result), &terms)
-    }
-
-    fn op_call(
-        &mut self,
-        (at, member): (NodeRef, NodeRef),
-        (op, answer): (OpId, Option<AnswerId>),
-        (made, result): (bool, Option<OpenTy>),
-        terms: &[DraftTerm],
-    ) -> DraftTerm {
-        let callee = Provided::through(op, answer).callee(made);
+        let callee = Provided::through(op, answer).callee(sig.made());
         let ty = match result {
-            Some(result) if !made => result,
+            Some(result) if !sig.made() => result,
             _ => self.types.open_mut().base(Base::Bool),
         };
-        let term = self.lower_call(callee, Box::default(), terms, ty, at);
+        let term = self.lower_call(callee, types, &terms, ty, at);
         self.named(term, vec![(member, Named::Names(op.symbol()))]);
         term
     }
@@ -1888,7 +1894,7 @@ impl<'a> Elab<'_, 'a> {
         self.types.included((iface, &given), owner)
     }
 
-    fn op_types(&mut self, op: OpId, interface: OpenTy) -> (Vec<OpenTy>, Option<OpenTy>) {
+    fn op_types(&mut self, op: OpId, interface: OpenTy) -> OpTypes {
         let owner = self.types.tables().0.names().symbols().owner(op);
         let declares = self.declares(op, interface);
         let (iface, given) =
@@ -1916,7 +1922,11 @@ impl<'a> Elab<'_, 'a> {
                 .collect()
         });
         let result = (sig.as_ref()).and_then(|sig| sig.result.map(|result| read(result.ty)));
-        (inputs, result)
+        OpTypes {
+            given,
+            inputs,
+            result,
+        }
     }
 
     fn names_place(&self, node: Node<'a, Expr>) -> bool {
@@ -1967,7 +1977,7 @@ impl<'a> Elab<'_, 'a> {
     }
 
     fn takes(&mut self, on: &OpOn, arity: Option<usize>, settled: &[Option<DraftTerm>]) -> bool {
-        let (inputs, _) = self.op_types(on.op, on.interface);
+        let OpTypes { inputs, .. } = self.op_types(on.op, on.interface);
         if let Some(arity) = arity
             && inputs.len() != arity
         {
@@ -2060,7 +2070,16 @@ impl<'a> Elab<'_, 'a> {
             else {
                 continue;
             };
-            let answer = self.types.tables().0.sigs().answer(provided.by, op);
+            let layer = self.types.tables().0;
+            let answer = layer.sigs().answer(provided.by, op).map(|answer| {
+                let of = layer.names().symbols().type_params_of(answer.into());
+                let given = of.iter().map(|param| {
+                    let bound = provided.params.iter().zip(&provided.args);
+                    let mut found = bound.filter(|(one, _)| *one == param);
+                    (found.next()).map_or(TypeArg::Unread, |(_, ty)| TypeArg::Is(*ty))
+                });
+                (answer, given.collect())
+            });
             let on = OpOn {
                 op,
                 answer,
@@ -2104,16 +2123,17 @@ impl<'a> Elab<'_, 'a> {
             return Err(self.fail(error_code!(TypesCode::Form), at, what, parts));
         };
         let symbols = self.types.tables().0.names().symbols();
-        let of = (callee.generic()).map_or_else(Vec::new, |of| symbols.type_params_of(of));
+        let generic = callee.generic(symbols);
+        let of = generic.map_or_else(Vec::new, |of| symbols.type_params_of(of));
         let given: Vec<OpenTy> = if written.is_empty() {
-            (callee.generic()).map_or_else(Vec::new, |generic| self.types.args_of(generic))
+            generic.map_or_else(Vec::new, |generic| self.types.args_of(generic))
         } else {
             let ctx = Ctx {
                 file: self.draft.file,
                 scope: self.draft.scope,
                 owner: self.draft.owner,
             };
-            self.types.read_type_args(callee.generic(), written, ctx)
+            self.types.read_type_args(generic, written, ctx)
         };
         if given.len() != of.len() || args.len() != params.len() {
             let parts = self.unasked(args);

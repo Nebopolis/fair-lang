@@ -14,7 +14,7 @@ use crate::env::{Binds, Env, Header, Lookup, Owner, Through};
 use crate::interp::case::Case;
 use crate::moment::Moment;
 use fair_names::symbols::{
-    Callable, ConstId, Generic, RecordId, RuleId, Sym, TypeParamId, ValueId,
+    AnswerId, Callable, ConstId, Generic, InterfaceId, RecordId, RuleId, Sym, TypeParamId, ValueId,
 };
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, ObligationRef, kind};
@@ -25,6 +25,7 @@ use fair_terms::{Callee, Form, LocalRef, ReadBy, TermRef};
 use fair_types::asks::RefineId;
 use fair_types::kind::TyId;
 use fair_types::provide::Provisions;
+use fair_types::taken::Headed as _;
 use fair_value::{CheckerFault, EvalValue, Interim, NoValue, Value, ValueOf};
 
 use super::atom::{Atom, Run, Site};
@@ -200,6 +201,9 @@ pub(super) enum TypeIs<'m, W: Theory<'m>> {
     Sort(W::Sort),
 }
 
+/// Type parameters, each with what it stands for.
+pub(super) type TypesAre<'m, W> = Vec<(TypeParamId, TypeIs<'m, W>)>;
+
 impl<'m, W: Theory<'m>> Clone for TypeIs<'m, W> {
     fn clone(&self) -> Self {
         match self {
@@ -253,7 +257,7 @@ impl<'m, W: Theory<'m>> From<Place> for Instance<'m, W> {
 pub(super) struct Opening<'m, W: Theory<'m>> {
     pub(super) opens: Opens,
     /// What each type parameter of the body stands for.
-    pub(super) types: Vec<(TypeParamId, TypeIs<'m, W>)>,
+    pub(super) types: TypesAre<'m, W>,
     /// The moment a read reads.
     pub(super) now: Moment,
     /// The moment a primed read reads, where the goal is asked across a step.
@@ -746,7 +750,7 @@ pub(super) struct NamedCall<'m, W: Theory<'m>> {
     pub(super) holds: W::Truth,
     pub(super) moments: (Moment, Moment),
     /// What each type parameter of a generic effect called stands for.
-    pub(super) types: Vec<(TypeParamId, TypeIs<'m, W>)>,
+    pub(super) types: TypesAre<'m, W>,
 }
 
 /// A read of what a call of `callee` with `args` gave, at `at`, which is
@@ -799,8 +803,6 @@ pub(super) struct Layer<'m, W: Theory<'m>> {
     pub(super) inlined: Vec<Inlined<'m, W>>,
     /// Each call read by its contract alone, which a readback reads.
     pub(super) applied: Vec<super::calls::Applied<'m, W>>,
-    /// Each place a call writes that a rule of the call reads as it leaves it.
-    pub(super) stated: Vec<Atom>,
     /// Each call the step the goal is asked across makes.
     pub(super) made: Vec<MadeAt<'m, W>>,
     /// Each call of `made` a rule names.
@@ -821,7 +823,6 @@ impl<'m, W: Theory<'m>> Layer<'m, W> {
             atoms: Vec::new(),
             inlined: Vec::new(),
             applied: Vec::new(),
-            stated: Vec::new(),
             made: Vec::new(),
             named: Vec::new(),
             gaves: Vec::new(),
@@ -1578,8 +1579,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let site = self.head().site(t.at());
         let mut head = self.env.head().under(Opens::Callee).of_call(site);
         head.gives = gives;
-        let type_params = self.model.signed().names().symbols().type_params_of(of);
-        head.types = self.type_args(&type_params, t);
+        head.types = if let Form::Call(callee, ..) = t.form() {
+            self.call_types(callee, t)
+        } else {
+            self.type_args(of, t)
+        };
         self.framed(head, bound, with)
     }
 
@@ -1625,19 +1629,62 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             .unwrap_or(ty)
     }
 
-    /// The frame bindings of the type parameters `params` to the type
+    /// What each type parameter that the body and the rules of `callee` read
+    /// stands for at the call `t` of it. A provider's definition reads its
+    /// provider's, and the rules of its op the interface's.
+    pub(super) fn call_types(&self, callee: Callee, t: TermRef<'_>) -> TypesAre<'m, W> {
+        let symbols = self.model.signed().names().symbols();
+        let Some(of) = callee.generic(symbols) else {
+            return Vec::new();
+        };
+        let mut types = self.type_args(of, t);
+        if let Generic::Answer(answer) = of {
+            types.extend(self.interface_types(answer, &types));
+        }
+        types
+    }
+
+    /// The frame bindings of the type parameters of `of` to the type
     /// arguments of the call `t`, each read in the frames around it.
-    pub(super) fn type_args(
-        &self,
-        params: &[TypeParamId],
-        t: TermRef<'_>,
-    ) -> Vec<(TypeParamId, TypeIs<'m, W>)> {
+    fn type_args(&self, of: Generic, t: TermRef<'_>) -> TypesAre<'m, W> {
         let form = t.form();
         let (Form::Call(_, types, _) | Form::Computed(_, types, _)) = &form else {
             return Vec::new();
         };
-        let each = params.iter().zip(types.iter());
-        each.filter_map(|(param, arg)| arg.ty().map(|ty| (*param, TypeIs::Ty(self.resolved(ty)))))
+        let params = self.model.signed().names().symbols().type_params_of(of);
+        let each = params.into_iter().zip(types.iter());
+        each.filter_map(|(param, arg)| arg.ty().map(|ty| (param, TypeIs::Ty(self.resolved(ty)))))
+            .collect()
+    }
+
+    /// What each type parameter of the interface that the provision of the
+    /// definition `answer` states stands for, where those of its provider
+    /// stand for `provider`.
+    pub(super) fn interface_types(
+        &self,
+        answer: AnswerId,
+        provider: &[(TypeParamId, TypeIs<'m, W>)],
+    ) -> TypesAre<'m, W> {
+        let signed = self.model.signed();
+        let (symbols, types) = (signed.names().symbols(), signed.types());
+        let Ok(sig) = signed.sigs().of(symbols.owner(answer)) else {
+            return Vec::new();
+        };
+        let Some((interface, stated)) = InterfaceId::headed(types.ty(sig.interface)) else {
+            return Vec::new();
+        };
+        let mut params = Vec::new();
+        let mut args = Vec::new();
+        for (param, is) in provider {
+            if let TypeIs::Ty(ty) = is {
+                params.push(*param);
+                args.push(*ty);
+            }
+        }
+        let each = symbols.type_params_of(Generic::Interface(interface));
+        let read = |ty: &TyId| types.found_subst(*ty, &params, &args).unwrap_or(*ty);
+        (each.into_iter().zip(stated))
+            .map(|(param, ty)| (param, TypeIs::Ty(read(ty))))
             .collect()
     }
 

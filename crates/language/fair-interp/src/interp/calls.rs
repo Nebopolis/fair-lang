@@ -11,9 +11,7 @@ use fair_syntax::NodeRef;
 use crate::eval::{DesignStated, Evaluator, FRAMES};
 use crate::library::NativeCall;
 use fair_names::symbols::forms::StatePlace;
-use fair_names::symbols::{
-    Callable, FnId, Generic, Group as _, OfHolder as _, OpId, RuleId, Sym, TypeParamId,
-};
+use fair_names::symbols::{Callable, FnId, Generic, Group as _, OfHolder as _, OpId, RuleId, Sym};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
 use fair_sema::model::place::Root;
@@ -28,7 +26,7 @@ use super::atom::{Atom, AtomOf};
 use super::fold::{self, Fold};
 use super::forms::{UndecidedBounds, undecided_limits};
 use super::interpreted::{Computed, Kept, KnownAs, Once};
-use fair_value::{EvalValue, Evaluated, Interim, NoValue, Value, ValueOf};
+use fair_value::{EvalValue, Evaluated, Interim, NoValue, ProvidedValue, Value, ValueOf};
 
 use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, Why};
 use super::laws::{Defined, Head, Injection, Moments};
@@ -366,6 +364,13 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             from: self.resolved(from),
             to: self.resolved(to),
         };
+        if let Some(known) = value.whole() {
+            let provided = Value::Provided(ProvidedValue {
+                through: provisions.clone(),
+                value: Box::new(known.clone()),
+            });
+            return Ok(Meant::known(Interim::Whole(provided), through.to));
+        }
         let (from_sort, to_sort) = (self.sort_of(through.from, w)?, self.sort_of(through.to, w)?);
         let value = self.value(value, w)?;
         let injected = w.inject(value, &from_sort, &to_sort);
@@ -1955,16 +1960,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                             types,
                             site,
                         };
-                        let model = self.model;
-                        let effect = callee.effect();
-                        let types = effect.map_or_else(Vec::new, |effect| {
-                            let params = model
-                                .signed()
-                                .names()
-                                .symbols()
-                                .under::<TypeParamId>(effect);
-                            self.type_args(params, t)
-                        });
+                        let types = self.call_types(callee, t);
                         let layer = self.innermost_mut();
                         layer.named.push(NamedCall {
                             made: made_copy(&made),

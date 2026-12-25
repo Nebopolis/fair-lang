@@ -274,8 +274,6 @@ struct Doubts<'m> {
     sort_universe: bool,
     /// Each read of a place a call may write, and whether it was pinned.
     reaching: Vec<(ReadOpen<'m>, bool)>,
-    /// Each read of a place written by a step's call that no rule states.
-    unstated: Vec<ReadOpen<'m>>,
 }
 
 impl<'m> Doubts<'m> {
@@ -318,11 +316,6 @@ impl<'m, 's> Scope<'m, 's> {
         self.doubts.reaching.push((why, pinned));
     }
 
-    /// A read of a place written by a step's call that no rule of the call states.
-    pub(crate) fn unstated(&mut self, why: ReadOpen<'m>) {
-        self.doubts.unstated.push(why);
-    }
-
     /// What a call's body whose givens are held back was given, with its
     /// pins and its doubts taken into `around`.
     pub(crate) fn release(self, around: &mut Scope<'m, 's>) -> Vec<(Source<'m>, Sx<'s, BoolS>)> {
@@ -332,7 +325,6 @@ impl<'m, 's> Scope<'m, 's> {
         doubts.loose |= self.doubts.loose;
         doubts.sort_universe |= self.doubts.sort_universe;
         doubts.reaching.extend(self.doubts.reaching);
-        doubts.unstated.extend(self.doubts.unstated);
         self.givens
     }
 
@@ -365,7 +357,6 @@ impl<'m, 's> Scope<'m, 's> {
             .into_iter()
             .map(|(why, _)| (why, false));
         around.doubts.reaching.extend(unpinned);
-        around.doubts.unstated.extend(self.doubts.unstated);
         Ok(self.givens.into_iter().map(|(_, holds)| holds).collect())
     }
 
@@ -386,7 +377,6 @@ impl<'m, 's> Scope<'m, 's> {
             .into_iter()
             .map(|(why, _)| (why, false));
         around.doubts.reaching.extend(unpinned);
-        around.doubts.unstated.extend(self.doubts.unstated);
         let (mut core, mut nested) = (Vec::new(), Vec::new());
         for (source, holds) in self.givens {
             if source.is_nested_ask() {
@@ -406,6 +396,8 @@ struct Inputs<'s> {
     /// Whether a given states something of a value the step makes that the
     /// goal reads.
     stated: bool,
+    /// The goal and each given it depends on.
+    cone: Vec<Term<'s>>,
 }
 
 /// What a refutation asks of the givens: a model of every given where the
@@ -877,7 +869,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             q.deduct_budget(budget_before.saturating_sub(self.domain.work_budget));
         }
         let open = match &other {
-            Some(other) => ModelRead::of(&self.domain, model).left_open(other)?,
+            Some(other) => ModelRead::of(&self.domain, model).left_open(other, &inputs.cone)?,
             None => None,
         };
         let next = match refuting {
@@ -1112,10 +1104,10 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                     OpenInputsOutcome::Confirmed => {}
                 }
             }
-            return self.domain.confirmed_by(refuting, confirmed);
+            return self.domain.confirmed_by(confirmed);
         }
         match lacked {
-            Some(why) => self.domain.confirmed_by(refuting, Err(why)),
+            Some(why) => self.domain.confirmed_by(Err(why)),
             None => search.exhausted(),
         }
     }
@@ -1231,7 +1223,8 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         let reads: Vec<Vec<&SolverKey>> = (given.iter())
             .map(|one| self.engine.reads(&[Term::from(*one)]))
             .collect();
-        let made = |key: &&SolverKey| self.entity(key).is_some_and(|entity| !entity.is_input());
+        // What the domain made of its own may rest on what the step makes.
+        let made = |key: &&SolverKey| !self.is_input(key);
         let seed = self.engine.reads(&[Term::from(asked)]);
         let mut made_read: HashSet<&SolverKey> = seed.into_iter().filter(made).collect();
         let mut cone = vec![Term::from(asked)];
@@ -1275,25 +1268,16 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         Some(Ok(Inputs {
             given,
             stated: cone.len() > 1,
+            cone,
         }))
     }
 
     /// What a confirmation comes to. Where evaluation shows the model of
     /// the goal itself is none and a call was read only by its contract
-    /// because its body did not lower, that is why. A model that reads a write no rule gives
-    /// breaks nothing of a rule, and shows the givens of a stated question
-    /// hold, since that write may take any value.
-    fn confirmed_by(
-        &self,
-        refuting: Refuting,
-        confirmed: Result<Witness<'m>, NoTerm<'m>>,
-    ) -> Concluding<'m> {
+    /// because its body did not lower, that is why.
+    fn confirmed_by(&self, confirmed: Result<Witness<'m>, NoTerm<'m>>) -> Concluding<'m> {
         match confirmed {
-            Ok(witness) => match (refuting, self.goal.doubts.unstated.first()) {
-                (Refuting::Rule, Some(why)) => Err(Blocker::Unstated(why.words()).into()),
-                (Refuting::Stated, Some(_)) => Ok(Concluded::Holds(Evidence::Kept)),
-                (Refuting::Rule | Refuting::Stated, None) => Ok(Concluded::Breaks(witness)),
-            },
+            Ok(witness) => Ok(Concluded::Breaks(witness)),
             Err(why) => Err(why.unconfirmed_by(self.goal.doubts.loose)),
         }
     }

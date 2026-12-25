@@ -648,9 +648,7 @@ impl FlowTable {
                 Served::Component(home) => {
                     (Server::Home(home), Makers::Homes(BTreeSet::from([home])))
                 }
-                // A rule on ops a step makes on a value is made by each step that calls one
-                // through its interface.
-                Served::Carried(_) if on_values(typed, rule) => (Server::Carried, Makers::Reached),
+                Served::OnValues => (Server::Carried, Makers::Reached),
                 Served::Carried(homes) => (Server::Carried, Makers::Homes(homes)),
             },
         };
@@ -669,6 +667,9 @@ impl FlowTable {
 pub(crate) enum Served {
     /// Its component's.
     Component(Home),
+    /// None: a step makes each on a value, and the step that calls one
+    /// through its interface makes the rule's calls.
+    OnValues,
     /// Each home's a flow carries one of them to, else its folder's.
     Carried(BTreeSet<Home>),
 }
@@ -678,6 +679,7 @@ impl Served {
     pub(crate) fn homes(self) -> BTreeSet<Home> {
         match self {
             Served::Component(home) => BTreeSet::from([home]),
+            Served::OnValues => BTreeSet::new(),
             Served::Carried(homes) => homes,
         }
     }
@@ -691,6 +693,10 @@ pub(crate) fn served_by<L: HasTerms + ?Sized>(layer: &L, rule: &RuleParts, owner
         return Served::Component(Home::Component(component));
     }
     let ops: Vec<OpId> = rule.ops().collect();
+    let sigs = layer.signed().sigs();
+    if !ops.is_empty() && (ops.iter()).all(|op| sigs.of(*op).is_ok_and(OpSig::made)) {
+        return Served::OnValues;
+    }
     let folder = Home::Folder(symbols.module_of(owner));
     Served::Carried(carried_to(layer, &ops, folder))
 }
@@ -741,14 +747,6 @@ impl FlowTable {
             | BodyKey::Attribute(_) => Some(Makers::None),
         }
     }
-}
-
-/// Whether each op the rule `rule` is on, of which it has one at least, is made by a step on
-/// a value, so no flow carries it.
-fn on_values(typed: &Elaborated, rule: &RuleParts) -> bool {
-    let sigs = typed.signed().sigs();
-    let mut ops = rule.ops().peekable();
-    ops.peek().is_some() && ops.all(|op| sigs.of(op).is_ok_and(OpSig::made))
 }
 
 /// Whose steps a body's calls are made in.

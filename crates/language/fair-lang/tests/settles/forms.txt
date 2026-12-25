@@ -421,17 +421,30 @@ fn two(x: Sized, y: Sized) → int = x.Size() + y.Size()
 
 === i6_op_that_changes_its_value
 interface Stack
-  op Push(int) writes this
-record pile { items: list[int] }
+  op Push(int) → bool writes this
+record pile { items: list[int], total: int }
   provides Stack
-    op Push writes items
+    op Push writes items, total do bump(this, input)
       rule r_push must then items' = items ++ [input]
-enum st = idle
-enum ev = go
-record box { s: st, p: pile }
+      rule r_full must then answer = (length(items) > 3)
+effect bump(p: pile, n: int) writes p.total
+  rule r_bump must then p.total' = p.total + n
+enum st = idle | busy
+enum ev = go | back
+record box { s: st, p: pile, q: pile }
 machine m over box.s on ev initial idle
-  idle on go → stay do p.Push(3)
-rule t_grew for m must when go then length(p'.items) = length(p.items) + 1
+  idle on go → busy do p.Push(3), p.Push(4)
+  idle on back → stay
+  busy on back → idle do q.Push(1)
+  busy on go → stay
+rule t_grew for m must when s = idle ∧ s' = busy then p'.items = p.items ++ [3, 4]
+rule f_grew for m must when s = idle ∧ s' = busy then p'.items = p.items ++ [4, 3]
+rule t_total for m must when s = idle ∧ s' = busy then p'.total = p.total + 7
+rule f_total for m must when s = idle ∧ s' = busy then p'.total = p.total + 6
+rule t_other for m must when s = idle ∧ s' = busy then q' = q
+rule f_other for m must when s = busy ∧ s' = idle then q' = q
+rule t_full for m must when s = busy ∧ back then q.Push(1).answer = (length(q.items) > 3)
+rule f_full for m must when s = busy ∧ back then ¬ q.Push(1).answer
 
 === i7_op_that_changes_its_value_through_the_interface
 interface Stack
@@ -444,6 +457,105 @@ machine m over box.s on ev initial idle
   idle on go → stay do p.Push(3)
 rule t_more for m must when go then p.Push(3).answer > 3
 rule f_more for m must when go then p.Push(3).answer > 4
+
+=== i8_op_of_a_generic_provider
+interface Table[K]
+  op Set(K) → bool writes this
+  op Last() → K
+rule t_answer must when Table.Set then answer = (input = this.Last())
+rule t_kept must when Table.Set then this'.Last() = input
+rule f_always must when Table.Set then this.Last() = input
+record row[K] { last: K, n: int }
+  provides Table[K]
+    op Last = last
+    op Set writes last, n
+      rule r_set must then last' = input ∧ answer = (last = input) ∧ n' = n + 1
+
+=== i8b_op_of_a_generic_provider_that_a_step_calls
+interface Table[K]
+  op Set(K) → bool writes this
+  op Last() → K
+rule r_kept must when Table.Set then this'.Last() = input
+record row[K] { all: list[K], n: int }
+  provides Table[list[K]]
+    op Last = all
+    op Set writes all, n
+      rule r_set must then all' = input ∧ answer = (all = input) ∧ n' = n + 1
+enum st = idle
+enum ev = go
+record box { s: st, r: row[int] }
+machine m over box.s on ev initial idle
+  idle on go → stay do r.Set([3])
+rule t_all for m must when go then r'.all = [3] ∧ r'.n = r.n + 1
+rule f_all for m must when go then r'.all = [4]
+rule t_last for m must when go then r'.Last() = [3]
+rule f_last for m must when go then r'.Last() = [4]
+rule t_same for m must when go then r.Set([3]).answer = (r.all = [3])
+rule f_same for m must when go then r.Set([3]).answer
+
+=== i8c_op_of_a_generic_interface
+interface Table[K]
+  op Set(K) → bool writes this
+  op Last() → K
+rule r_answer must when Table.Set then answer = (input = this.Last())
+rule r_kept must when Table.Set then this'.Last() = input
+enum st = idle
+enum ev = go
+record box { s: st, r: Table[int] }
+machine m over box.s on ev initial idle
+  idle on go → stay do r.Set(3)
+rule t_last for m must when go then r'.Last() = 3
+rule f_last for m must when go then r'.Last() = 4
+rule t_same for m must when go then r.Set(3).answer = (r.Last() = 3)
+rule f_same for m must when go then r.Set(3).answer
+
+=== i8d_read_of_a_generic_provider
+interface Holds[K]
+  op First(K) → K
+rule t_again must when Holds.First then answer = this.First(input)
+record cell[K] { got: K, full: bool }
+  provides Holds[K]
+    op First = (match full | true → got | false → input)
+fn read(c: cell[int], d: int) → int = c.First(d)
+  rule t_read must then c.full ⇒ result = c.got
+  rule f_read must then result = c.got
+
+fn through(h: Holds[int], d: int) → int = h.First(d)
+  rule t_through must then result = h.First(d)
+  rule f_through must then result = d
+
+fn both(c: cell[int], d: int) → bool = through(c, d) = c.First(d)
+  rule t_both must then result
+  rule f_both must then ¬ result
+
+=== i8e_a_word_of_a_rule_that_a_variant_is_named_by
+enum said = nothing | result | answer | input | failed
+fn big(n: int) → bool = n > 3
+  rule t_big must when result then n > 3
+  rule f_big must when result then n > 4
+
+interface Up
+  op Raise(bool) → bool
+rule t_given must when Up.Raise ∧ input then answer
+rule t_gives must when Up.Raise ∧ answer then input
+rule f_gives must when Up.Raise ∧ answer then ¬ input
+record sure { on: bool }
+  provides Up
+    op Raise = input
+
+=== i9_an_answer_beside_a_write_no_rule_states
+interface Stack
+  op Push(int) → int writes this
+rule r_push must when Stack.Push then answer > input
+enum st = idle
+enum ev = go
+record box { s: st, p: Stack, n: int }
+effect add(p: Stack, n: int) writes p, n do p.Push(3)
+  rule r_n must then n' = p.Push(3).answer
+machine m over box.s on ev initial idle
+  idle on go → stay do add(p, n)
+rule t_n for m must when go then n' > 3
+rule f_n for m must when go then n' > 4
 
 === j1_one_step
 enum st = low | high
@@ -2037,3 +2149,16 @@ component client
   via observed.outside
 flow client → server { go, both }
 use std.observed
+
+=== x28_a_rule_no_unstated_write_could_keep
+enum st = idle | busy
+enum ev = go
+record box { s: st, xs: set[int], n: int }
+effect touch(b: box) writes b.xs, b.n
+  rule r_n must then b.n' = b.n + 1
+var held: box
+machine m over held.s on ev initial idle
+  idle on go → busy do touch(held)
+  busy on go → stay
+rule t_n for m must when s = idle ∧ s' = busy then n' = n + 1
+rule f_both for m must when s = idle ∧ s' = busy then xs' = xs ∧ n' = n

@@ -146,7 +146,6 @@ pub enum ReachesAll =
   | undescribed { id: FnId }
   | `op` { id: OpId }
   | history { id: FnId }
-  | answers { id: OpId }
   | term { all: ReadsAll, owner: Sym }
   | failed { owner: Sym }
   | not_a_place { at: NodeRef }
