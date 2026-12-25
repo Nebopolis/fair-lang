@@ -1,0 +1,29 @@
+# fair
+section solve_budget
+
+const default_budget: int = 20_000_000
+
+pub type Work = int where self ≥ 0
+fn less(a: Work, b: Work) → Work = match a ≥ b | true → a - b | false → 0
+  rule what_is_left_is_never_below_zero must then (
+    result ≤ a ∧ a ≤ result + b ∧ (result = 0 ∨ result + b = a)
+  )
+fn least(a: Work, b: Work) → Work = match a ≤ b | true → a | false → b
+  rule it_is_the_lower_of_the_two must then result ∈ { a, b } ∧ result ≤ a ∧ result ≤ b
+record Budget { goal: Work, step: Work } where step ≤ goal
+  op with_limit(limit: Work) → Budget = Budget { goal = limit, step = limit }
+  op spent(self) → bool = self.step = 0
+  op goal_spent(self) → bool = self.goal = 0
+  op spend(self, work: Work) writes self.goal, self.step
+    rule spending_takes_from_both must then (
+      self.goal' = less(self.goal, work) ∧ self.step' = less(self.step, work)
+    )
+  op set_step_cap(self, most: Work) writes self.step
+    rule a_step_cap_never_adds_work must then self.step' = least(most, self.goal)
+
+rule r_no_work_left_stops_the_step must then ∀ b ∈ Budget · b.goal_spent() ⇒ b.spent()
+
+pub type Parts = int where self ≥ 1
+fn part_of(parts: Parts) → Work ∈ Work where (
+  self × parts ≤ default_budget ∧ default_budget < (self + 1) × parts
+)

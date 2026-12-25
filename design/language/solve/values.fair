@@ -1,0 +1,56 @@
+# fair
+
+section solve_values
+
+pub enum Value =
+  | truth { holds: bool }
+  | number { n: ratio }
+  | finite { place: int }
+  | opaque_token { token: int }
+  | char { written: text }
+  | members { each_once: set[Value] }
+  | elements { in_order: list[Value] }
+  | entries { held: list[(Value, Value)] }
+  | data { variant: int, fields: list[Value] }
+  op a_term_writes_it(self) → bool
+    | { Value.opaque_token, Value.entries } → false
+    | Value.members { @each_once } → (∀ v ∈ each_once · v.a_term_writes_it())
+    | Value.elements { @in_order } → (∀ v ∈ in_order · v.a_term_writes_it())
+    | Value.data { @fields, etc } → (∀ v ∈ fields · v.a_term_writes_it())
+    | _ → true
+
+fn takes(sort: Sort, value: Value) → bool = (
+  match (sort, value)
+  | (Sort.bool_sort, Value.truth) → true
+  | (Sort.int_sort, Value.number { @n }) → n ∈ int
+  | (Sort.rational_sort, Value.number) → true
+  | (Sort.time_sort, Value.number) → true
+  | (Sort.char_sort, Value.char) → true
+  | (Sort.finite { @size }, Value.finite { @place }) → place ∈ 0 .. size - 1
+  | (Sort.opaque_values, { Value.opaque_token, Value.data }) → true
+  | (Sort.set_of, Value.members) → true
+  | (Sort.seq_of, Value.elements) → true
+  | (Sort.map_of, Value.entries) → true
+  | _ → false
+)
+
+record Row { call: Call, gives: Value }
+  op corrected(self, computed: Value?) → Value?
+    | _, none → none
+    | _, @value when (
+      value ≠ none
+      ∧ value ≠ self.gives
+      ∧ value.a_term_writes_it()
+      ∧ (∀ arg ∈ self.call.args · arg.a_term_writes_it())
+    ) → value
+    | _, _ → none
+    rule only_what_a_term_writes_is_corrected must then (
+      result ≠ none ⇒ result = computed ∧ result ≠ self.gives
+    )
+
+type Table = map[Call, Value]
+enum TableRead = settled | read_again | circular
+fn table_read(earlier: list[Table], next: Table) → TableRead
+  | [@last, ...@rest], @now when now = last → settled
+  | @seen, @now when now ∈ seen → circular
+  | _, _ → read_again

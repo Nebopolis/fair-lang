@@ -1,0 +1,7 @@
+# fair 1.0
+deliver.check fmt { program = "cargo", args = ["fmt", "--all", "--", "--check"] }
+deliver.check fair_solve_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-solve", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_solve_test { program = "cargo", args = ["test", "-p", "fair-solve"] }

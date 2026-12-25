@@ -1,0 +1,20 @@
+[package]
+name = "fair-solve"
+description = "The solver of the .fair core: sorted terms, one boolean tree per question, and the theories that decide its leaves"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Exact numbers, ids and their arena.
+fair-base = { path = "../../foundation/fair-base" }
+# Arenas, spans, diagnostics, error codes, id maps and exact rationals.
+fair-lang-base = { path = "../fair-lang-base" }
+# The CDCL search over the boolean tree. It calls the theories through its
+# `Theory` trait, so no clause learning or backjumping is written by hand.
+batsat.workspace = true
+
+[lints]
+workspace = true
