@@ -11,9 +11,10 @@
 //! without reaching into internal language crates.
 
 use fair_base::{NodeKey, NodePath, Parts as _, ShortHash};
+use fair_lang_base::Diag;
 use fair_names::language::Discharge;
 use fair_names::symbols::Group as _;
-use fair_names::symbols::{FieldId, RecordId};
+use fair_names::symbols::{FieldId, MachineId, RecordId};
 use fair_sema::form::KeptRule;
 use fair_sema::model::declared::{Any, Declared, kind};
 pub use fair_sema::model::finite::{
@@ -197,7 +198,8 @@ pub struct StateNodes {
     pub states: Option<NodeKey>,
 }
 
-/// A finite state machine specification exported from a [`Design`].
+/// A finite state machine specification exported from a [`Design`]. One whose machine cannot be
+/// read holds its name and, in `losses`, the errors that say why.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct MachineSpec {
     /// Machine path.
@@ -468,6 +470,40 @@ impl MachineSpec {
             (&self.finite_fields, &self.inputs),
         )
     }
+
+    /// Each error of the design the machine rests on, after its place. Where there is one, this
+    /// spec holds only what reads of the machine.
+    pub fn errors(&self) -> impl Iterator<Item = String> + '_ {
+        self.losses.iter().filter_map(|loss| match loss {
+            ModelLoss::Error { at, error } => Some(format!("{at}: {error}")),
+            _ => None,
+        })
+    }
+}
+
+/// The spec of `machine`, whose model does not read: its name and the errors `losses`.
+fn unmodelled(machine: Declared<'_, kind::Machine>, losses: Vec<ModelLoss>) -> MachineSpec {
+    MachineSpec {
+        name: machine.path(),
+        component: machine.home().map(|c| Declared::path(&c)),
+        refines: machine.refines().map(|p| p.path()),
+        state_fields: Vec::new(),
+        phase_field: None,
+        finite_fields: Vec::new(),
+        inputs: Vec::new(),
+        states: Vec::new(),
+        initial: Vec::new(),
+        terminal: Vec::new(),
+        events: Vec::new(),
+        transitions: Vec::new(),
+        refusals: Vec::new(),
+        exits: Vec::new(),
+        pairs: Vec::new(),
+        rules: Vec::new(),
+        invariants: Vec::new(),
+        losses,
+        unstated: Vec::new(),
+    }
 }
 
 /// Whether one of `guards` holds in `state` for every value of the finite `fields` and `inputs`
@@ -618,15 +654,30 @@ impl Design {
             .collect()
     }
 
+    /// The errors each machine rests on, for each that rests on one.
+    fn machine_errors(&self) -> BTreeMap<MachineId, Vec<ModelLoss>> {
+        let loss = |error: &Diag| ModelLoss::Error {
+            at: crate::found::whereabouts(self, error.at()).to_string(),
+            error: fair_base::Plainly(error.what()).to_string(),
+        };
+        (self.modelled().machine_errors().into_iter())
+            .map(|(machine, errors)| (machine, errors.into_iter().map(loss).collect()))
+            .collect()
+    }
+
     /// Every state machine declared by this design, with what each of its transitions is of (its
     /// event, its calls, and what holds the machine's state, [`machine_state`]) and its step.
     fn machines_of(&self) -> Vec<(Option<NodeKey>, MachineSpec, Vec<MadeBy<'_>>)> {
         let model = self.modelled();
         let fact_mark = model.fact_mark();
+        let mut errors = self.machine_errors();
         let mut specs = Vec::new();
 
         for machine in model.declared_by_design::<kind::Machine>() {
+            let machine_key = machine.at().and_then(|node| self.key_at(node));
+            let errors = errors.remove(&machine.id()).unwrap_or_default();
             let Ok(Some(m)) = machine.model().transpose() else {
+                specs.push((machine_key, unmodelled(machine, errors), Vec::new()));
                 continue;
             };
             let states: Vec<String> = m.states().map(|s| s.name().to_string()).collect();
@@ -683,7 +734,7 @@ impl Design {
                     })
                     .unzip();
             steps.losses.extend(finite_machine.losses);
-            steps.losses.extend(unstated.iter().cloned());
+            (steps.losses).extend(unstated.iter().cloned().chain(errors));
 
             let rules: Vec<MachineRule> = (machine.rules())
                 .map(|r| {
@@ -717,7 +768,6 @@ impl Design {
                 losses: steps.losses.into_iter().collect(),
                 unstated: unstated.into_iter().collect(),
             };
-            let machine_key = machine.at().and_then(|node| self.key_at(node));
             specs.push((machine_key, spec, of));
         }
 
