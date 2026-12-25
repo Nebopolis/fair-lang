@@ -12,7 +12,7 @@ use fair_types::codes::TypesCode;
 const STEPS: &str = "\
 use std.store
 enum st = idle | busy
-enum ev = go_left_out | go_deeper | go_denied | go_files | go_flagged | go_saved | go_twice
+enum ev = go_left_out | go_deeper | go_denied | go_files | go_flagged | go_told | go_filled | go_saved | go_twice
 store.file fa { path = \"a.txt\", holds = text }
 store.file fb { path = \"b.txt\", holds = text }
 record task { state: st, ok: bool, was: bool }
@@ -22,6 +22,8 @@ machine m over task.state on ev initial idle otherwise stay
   idle on go_denied → busy do denied
   idle on go_files → busy do files
   idle on go_flagged → busy do flagged
+  idle on go_told → busy do told
+  idle on go_filled → busy do filled
   idle on go_saved → busy do saved
   idle on go_twice → busy do twice
 effect mark(v: bool) writes ok
@@ -41,6 +43,15 @@ effect files writes fa, fb
   rule r_files must then ∀ f ∈ { fa, fb } · fill(f, \"x\")
 effect flagged writes ok, fa, fb
   rule r_flagged must then mark(true) ∧ (∀ f ∈ { fa, fb } · fill(f, \"x\"))
+fn heard(v: bool) → bool
+effect hear writes was
+  rule r_hear must then was' = heard(true)
+effect told writes ok, was
+  rule r_told must then mark(true) ∧ hear()
+effect fill_one writes fa
+  rule r_fill_one must then fill(fa, \"x\")
+effect filled writes ok, fa
+  rule r_filled must then mark(true) ∧ fill_one()
 effect saved writes ok, was
   rule r_saved must then mark(true) ∧ save()
 effect twice writes fa

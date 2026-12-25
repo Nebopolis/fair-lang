@@ -182,8 +182,8 @@ pub struct Modelled {
     reflecting_syms: OnceLock<BTreeSet<Sym>>,
     /// What the rules of an op no machine takes write, built on the first ask.
     beside_steps: OnceLock<place::Reach>,
-    /// What the rules of each callee that a rule names a call of read.
-    stated_reads: OnceLock<BTreeMap<Callee, Reach>>,
+    /// What is named of the state by each callee that a rule names a call of.
+    named_reads: OnceLock<BTreeMap<Callee, Reach>>,
     /// The rules of what no step changes that each machine's steps start by,
     /// built on the first ask.
     at_rest: OnceLock<BTreeMap<MachineId, Box<[RuleId]>>>,
@@ -250,7 +250,7 @@ impl Modelled {
             impact_graph: OnceLock::new(),
             reflecting_syms: OnceLock::new(),
             beside_steps: OnceLock::new(),
-            stated_reads: OnceLock::new(),
+            named_reads: OnceLock::new(),
             at_rest: OnceLock::new(),
             at_start: OnceLock::new(),
         }
@@ -914,53 +914,29 @@ impl Modelled {
         terms.flat_map(move |term| rule.built().term(term).step_effects(self.signed()).0)
     }
 
-    /// What the rules that say what a call of `callee` does read, and those of
-    /// each call it makes, as its body names each place. None where no rule
-    /// names a call of it.
-    fn stated_reads(&self, callee: Callee) -> Option<&Reach> {
-        let table = self.stated_reads.get_or_init(|| self.every_stated_read());
+    /// The places that what is said of a call of `callee` names, through each
+    /// call it makes or reads. None where no rule names a call of it.
+    fn named_reads(&self, callee: Callee) -> Option<&Reach> {
+        let table = self.named_reads.get_or_init(|| self.every_named_read());
         table.get(&callee)
     }
 
     /// The least that grows no more, over each callee that a rule names a call
     /// of and those such a call leads to.
-    fn every_stated_read(&self) -> BTreeMap<Callee, Reach> {
-        let named = (self.bodies().every::<RuleId>()).flat_map(|(_, rule)| {
-            self.calls_named(rule)
-                .map(|call| call.callee)
-                .collect::<Vec<_>>()
-        });
-        let named: BTreeSet<Callee> = named.collect();
-        let within = named.iter().flat_map(|callee| self.calls_within(*callee));
-        let every: BTreeSet<Callee> = within.chain(named.iter().copied()).collect();
+    fn every_named_read(&self) -> BTreeMap<Callee, Reach> {
+        let mut open: Vec<Callee> = Vec::new();
+        for (_, rule) in self.bodies().every::<RuleId>() {
+            open.extend(self.calls_named(rule).map(|call| call.callee));
+        }
         let mut reads = BTreeMap::new();
         let mut sites = Vec::new();
-        for callee in every {
-            let mut own = Reach::NOTHING;
-            for rule in self.stated_of(callee) {
-                let Some(viewed) = self.bodies().view(rule) else {
-                    continue;
-                };
-                let parts = &viewed.parts().parts;
-                let terms: Vec<_> = parts.when.into_iter().chain([parts.then]).collect();
-                let ours = (viewed.built().owner(), &Place::doer());
-                own.join(self.model.effects.reads(self, viewed, ours, &terms));
-                let calls = self.calls_named(viewed);
-                sites.extend(
-                    calls.filter_map(|call| Some((callee, effects::Site::of(self, ours, call)?))),
-                );
+        while let Some(callee) = open.pop() {
+            if reads.contains_key(&callee) {
+                continue;
             }
-            if let Some(doer) = callee.doer()
-                && let EffectCalls::Calls(calls) = self.effect_calls(doer)
-            {
-                let ours = (doer.symbol(), &Place::doer());
-                let calls = calls.into_iter().flatten();
-                sites.extend(
-                    calls.filter_map(|(_, call)| {
-                        Some((callee, effects::Site::of(self, ours, call)?))
-                    }),
-                );
-            }
+            let (own, calls) = effects::named(self, callee, self.stated_of(callee));
+            open.extend(calls.iter().map(effects::Site::callee));
+            sites.extend(calls.into_iter().map(|site| (callee, site)));
             reads.insert(callee, own);
         }
         loop {
@@ -1043,11 +1019,9 @@ impl Modelled {
         };
         let given = passes.iter().copied().zip(given.iter().cloned());
         let site = effects::Site::given((callee, at), doer.clone(), given.collect());
-        let mut reads = site.touches(footprint.reads());
-        let stated = self.stated_reads(callee).into_iter();
-        reads.extend(stated.flat_map(|stated| site.touches(stated)));
+        let named = self.named_reads(callee).into_iter();
         let touches = Touches {
-            reads,
+            reads: named.flat_map(|named| site.touches(named)).collect(),
             writes: site.touches(footprint.writes()),
         };
         (site.carry(footprint.writes(), true), touches)

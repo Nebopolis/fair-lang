@@ -18,7 +18,7 @@ use fair_names::symbols::{
     Callable, Doer, FnId, Group, Holder, MachineId, ParamId, RuleId, Sym, ValueId, VariantId,
 };
 use fair_syntax::NodeRef;
-use fair_terms::{CallRef, Callee, Passed, Provided, StepMade, TermId, TermRef, Terms};
+use fair_terms::{CallRef, Callee, Passed, Provided, ReadsAll, StepMade, TermId, TermRef, Terms};
 use fair_types::OpPlace;
 
 use super::applied::Applied;
@@ -106,12 +106,6 @@ impl Footprint {
     #[must_use]
     pub const fn step(&self) -> Option<StepOf> {
         self.step
-    }
-
-    /// The places it reads, through each call it makes.
-    #[must_use]
-    pub(crate) const fn reads(&self) -> &Reach {
-        &self.reads
     }
 
     /// The places it writes: those its line names, and those each call
@@ -700,6 +694,52 @@ impl Place {
     }
 }
 
+/// The places that a call of `callee`, of which `rules` say what it does,
+/// names, and each call it makes or reads. A function that nothing describes
+/// is a value of what it is given, and what an op of another component reads
+/// is no place of the caller's.
+pub(crate) fn named<L: HasTerms + ?Sized>(
+    layer: &L,
+    callee: Callee,
+    rules: impl Iterator<Item = RuleId>,
+) -> (Reach, Vec<Site>) {
+    let symbol = callee.symbol();
+    let mut walker = Walker::new(layer, symbol, &Place::doer());
+    walker.by_name = true;
+    if matches!(callee, Callee::Made(StepMade::Op(_))) {
+        return (Reach::NOTHING, Vec::new());
+    }
+    if callee.makes_step() {
+        for viewed in rules.filter_map(|rule| layer.bodies().view(rule)) {
+            let parts = &viewed.parts().parts;
+            for term in parts.when.into_iter().chain([parts.then]) {
+                walker.value(viewed.built().term(term));
+            }
+        }
+        if let Some(Ok(Some(opened))) = callee.doer().map(|doer| layer.bodies().open(doer)) {
+            for term in opened.parts.does.iter().filter_map(Does::call) {
+                walker.value(opened.terms.term(term));
+            }
+        }
+        return (walker.out.reads, walker.out.sites);
+    }
+    match callee.callable().map(|of| layer.bodies().open(of)) {
+        Some(Ok(Some(body))) => walker.value(body.root()),
+        Some(Err(_)) => return (Reach::all(ReachesAll::failed(symbol)), Vec::new()),
+        Some(Ok(None)) | None => {
+            let history =
+                |of| matches!(layer.vocab().gives.function(of), Some(GivenFn::History(_)));
+            if let Some(of) = callee.fn_id().filter(|of| history(*of)) {
+                return (Reach::all(ReachesAll::history(of)), Vec::new());
+            }
+            for passed in callee.passes(layer.signed().sigs()).unwrap_or_default() {
+                walker.out.reads.add(Place::passed(passed));
+            }
+        }
+    }
+    (walker.out.reads, walker.out.sites)
+}
+
 /// Each of the parameters `params`, read whole.
 fn own(params: &[ParamId]) -> Reach {
     Reach::of_places(params.iter().copied().map(Place::param).collect())
@@ -741,6 +781,9 @@ struct Walker<'l, L: ?Sized> {
     owner: Sym,
     /// The instance the body reads.
     doer: Place,
+    /// Whether a call that a step makes is read as one that names what it is
+    /// given, and not as one that may read every place.
+    by_name: bool,
     out: Drafted,
 }
 
@@ -750,6 +793,7 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
             layer,
             owner,
             doer: doer.clone(),
+            by_name: false,
             out: Drafted::leaf(Reach::NOTHING, Reach::NOTHING),
         }
     }
@@ -864,8 +908,17 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
         for call in reads.calls {
             self.call(call);
         }
-        if let Some(all) = reads.all {
-            self.out.reads.everything(ReachesAll::term(all, self.owner));
+        match reads.all {
+            Some(ReadsAll::Made(_)) if self.by_name => {
+                let calls = term.calls_made(self.layer.signed()).into_iter();
+                for (call, ..) in calls.filter(|(call, ..)| call.callee.makes_step()) {
+                    self.call(call);
+                }
+            }
+            Some(all) => {
+                self.out.reads.everything(ReachesAll::term(all, self.owner));
+            }
+            None => {}
         }
     }
 }
