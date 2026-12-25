@@ -226,3 +226,40 @@ fn doc_diagrams_extracts_machines_type_relations_and_flows() {
         diagrams.flows
     );
 }
+
+#[test]
+fn a_page_marks_what_rests_on_a_hole() {
+    let std = doc_std();
+    let design = load_minted(
+        &std,
+        &[
+            (
+                "project.fair",
+                concat!(
+                    "# fair 1.0\n",
+                    "deliver.page guide { path = \"../docs/guide.md\", covers = { core } }\n",
+                ),
+            ),
+            (
+                "core/core.fair",
+                concat!(
+                    "# fair\n",
+                    "pub const quota: int = ?\n",
+                    "pub fn is_over(used: int) → bool = used > quota\n",
+                    "pub fn next(used: int) → int = used + 1\n",
+                ),
+            ),
+        ],
+    );
+    let guide = design.deliverables().of(&DOC_TARGET).next().expect("guide");
+    let items = design
+        .covered_items(guide.covered(), &BTreeSet::new(), &Notes::default())
+        .expect("items");
+    let marks: Vec<(String, Vec<String>)> = (items.iter())
+        .map(|item| {
+            let marks = design.provisional(item, guide.covered());
+            (item.name.to_string(), marks)
+        })
+        .collect();
+    assert_eq!(marks, Vec::new());
+}
