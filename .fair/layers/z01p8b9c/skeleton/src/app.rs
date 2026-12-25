@@ -20,7 +20,7 @@ use fair_lang::{
 };
 use fair_model::{
     BuiltinChecker, CheckOutcome, Found, LoweredMachine, ModelChecker as _, ProductOutcome, Stands,
-    TlcChecker, Z3, carry_back_observations, check_design, check_interacting_products,
+    TlcChecker, TraceStep, Z3, carry_back_observations, check_design, check_interacting_products,
     covering_traces, emit_lowered, load_probes_dir, probe_coverage, run_probe, uncovered_reachable,
     verify_jsonl_trace_file_report, write_jsonl_trace_file,
 };
@@ -283,11 +283,6 @@ fn run_blind(
     todo!()
 }
 
-/// How many cores this process may use. Each may run as two.
-fn cores() -> NonZeroUsize {
-    todo!()
-}
-
 fn run_poke(
     designs: &Designs,
     dir: &Path,
@@ -386,8 +381,8 @@ fn report_crossed(
     todo!()
 }
 
-/// Reports what `backend` found of `machine`, and whether it passed. A backend that did not run
-/// found nothing, so its machine is a fault.
+/// Reports what `backend` found of `machine`, and whether it passed. A search that stopped at a
+/// limit did not pass, and a backend that did not run found nothing, so its machine is a fault.
 fn report_machine(
     backend: &str,
     machine: &LoweredMachine,

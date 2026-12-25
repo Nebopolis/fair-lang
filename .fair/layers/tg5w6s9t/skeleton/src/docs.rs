@@ -46,8 +46,6 @@ pub struct DocItem {
     pub member_keys: Vec<NodeKey>,
     /// Full `.fair` text of this item and its nested children, with `#` comments stripped.
     pub written: String,
-    /// Provisional or open-item notes visible under the deliverable's reach, if any.
-    pub provisional: Vec<String>,
     /// External notes (such as code ties) attached to this item or its nested children.
     pub notes: Vec<String>,
     /// Constants on or nested under this item whose values docs must state accurately.
@@ -128,6 +126,14 @@ impl Design {
         todo!()
     }
 
+    /// What each member of `item` rests on that the design leaves open, as the
+    /// reader of `covered` is shown it. Asking decides every goal of the
+    /// design.
+    #[must_use]
+    pub fn provisional(&self, item: &DocItem, covered: Covered<'_>) -> Vec<String> {
+        todo!()
+    }
+
     /// Extracts structured state machine, type relation, and interaction flow facts for the
     /// covered node keys `covered_keys` (expanding to include nested descendants such as
     /// component-hosted machines).
@@ -161,7 +167,6 @@ impl Design {
         key: NodeKey,
         member_keys: Vec<NodeKey>,
         group_hint: Option<String>,
-        covered: Covered<'_>,
         notes: &Notes,
         owner_of: &BTreeMap<NodeKey, NodeKey>,
     ) -> Option<DocItem> {

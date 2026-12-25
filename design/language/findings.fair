@@ -57,6 +57,7 @@ fn own_findings(design: Design) → list[Finding] ∈ list[Finding] where (
     ∀ p ∈ design.unread()
     · ∃ f ∈ self · f.file = p ∧ f.key.code.kind.spelled = parse_word ∧ f.fails()
   )
+  ∧ (∀ f ∈ design.errors() · f ∈ shown_of(design, self))
   ∧ (
     ∀ name ∈ must_rules(design)
     · RowOutcome.breaks ∈ rows_about(design, name) ⇒ (∃ f ∈ self · f.severity = Severity.error)
@@ -112,6 +113,9 @@ fn kept_place(stated: StatedFinding) → FindingPlace = (
 
 rule r_an_unread_file_fails_the_check must then (
   ∀ d ∈ Design · d.unread() ≠ {} ⇒ ¬ d.check(none, []).passes()
+)
+rule r_an_error_of_the_design_fails_the_check must then (
+  ∀ d ∈ Design · d.errors() ≠ [] ⇒ ¬ d.check(none, []).passes()
 )
 rule r_a_stated_finding_is_never_dropped must then (
   ∀ d ∈ Design

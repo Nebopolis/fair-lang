@@ -11,17 +11,16 @@
 //! without reaching into internal language crates.
 
 use fair_base::{NodeKey, NodePath, Parts as _, ShortHash};
-use fair_lang_base::Diag;
 use fair_names::language::Discharge;
 use fair_names::symbols::Group as _;
-use fair_names::symbols::{FieldId, MachineId, RecordId};
+use fair_names::symbols::{FieldId, RecordId};
 use fair_sema::form::KeptRule;
 use fair_sema::model::declared::{Any, Declared, kind};
 pub use fair_sema::model::finite::{
     Between, FieldNext, FieldValues, MachineInvariant, ModelLoss, ReadUpdate, StateExpr,
-    StateFieldSpec, VarOut,
+    StateFieldSpec, VarOut, each_value,
 };
-use fair_sema::model::finite::{FiniteContext, FiniteStep, MOST_VALUES, each_value};
+use fair_sema::model::finite::{FiniteContext, FiniteStep, MOST_VALUES};
 pub use fair_sema::model::handles::UntakenPair;
 use fair_sema::model::handles::{StepRef, StepTaking};
 use fair_sema::term::Opened;
@@ -124,8 +123,6 @@ pub struct MachineTransition {
     pub guarded: bool,
     /// Declared calls (ops, effects, or routines) made during this step.
     pub calls: Vec<String>,
-    /// Whether this step ends the machine run (`exit` / `fail`).
-    pub exits: bool,
     /// Lowered finite-state guard predicate for this step, if any.
     pub guard_expr: Option<StateExpr>,
     /// Whether the implementation must take it wherever `guard_expr` holds: its transition is
@@ -139,6 +136,8 @@ pub struct MachineTransition {
     /// The `must` rules of the step's `do` calls whose update the model does not read whole, or
     /// cannot hold after the step.
     pub lost_updates: Vec<NodePath>,
+    /// Whether `guard_expr` is the step's whole guard.
+    pub guard_whole: bool,
 }
 
 /// A case of a machine that lands in no state: one written `→ refuse` or `→ exit`.
@@ -206,9 +205,14 @@ pub struct MachineSpec {
     /// Modeled finite-domain fields on the state record, then the design vars beside it that the
     /// machine's steps alone write.
     pub finite_fields: Vec<StateFieldSpec>,
-    /// The inputs its guards read, each named by its fn's path: a value of a finite type the
-    /// design leaves to the world, which may differ at each step.
+    /// The inputs its guards and updates read, each named by its fn's path: a value of a finite
+    /// type the design leaves to the world, which may differ at each step.
     pub inputs: Vec<StateFieldSpec>,
+    /// What the state record states of itself, each part a predicate over the phase and the
+    /// finite fields that holds in every state.
+    pub within: Vec<StateExpr>,
+    /// Whether `within` is all the record states of the finite fields.
+    pub within_whole: bool,
     /// All state variant names in declaration order.
     pub states: Vec<String>,
     /// Initial state names.
@@ -253,7 +257,8 @@ pub(crate) fn rule_statement_id(rule: &str) -> String {
 
 impl MachineTransition {
     /// This transition with each conjunct of its guard that reads an input left out, binding only
-    /// where its guard reads none: the reading its id is numbered by.
+    /// where its guard reads none, and each update that reads one free: the reading its id is
+    /// numbered by.
     fn read_without_inputs(&self) -> MachineTransition {
         todo!()
     }
@@ -317,8 +322,8 @@ impl MachineSpec {
         todo!()
     }
 
-    /// Each error of the design the machine rests on, after its place. Where there is one, this
-    /// spec holds only what reads of the machine.
+    /// Each error of the machine's design, after its place ([`Design::errors`]). Where there is
+    /// one, this spec holds only what reads of the machine.
     pub fn errors(&self) -> impl Iterator<Item = String> + '_ {
         todo!()
     }
@@ -378,8 +383,9 @@ impl Design {
         todo!()
     }
 
-    /// The errors each machine rests on, for each that rests on one.
-    fn machine_errors(&self) -> BTreeMap<MachineId, Vec<ModelLoss>> {
+    /// The design's errors as what the model of each of its machines leaves out. An error hides
+    /// what it breaks, so nobody can tell which machines read it.
+    fn errors_as_losses(&self) -> Vec<ModelLoss> {
         todo!()
     }
 

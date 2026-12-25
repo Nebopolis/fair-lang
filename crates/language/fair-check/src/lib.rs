@@ -66,7 +66,7 @@ pub use items::{declared, words};
 pub use ledger::{Became, RowOutcome};
 pub use run::{
     EachBelow, GoalSelection, ImpactSelection, check, check_profiled, check_with_limits, costs,
-    findings_selected, one_by_one,
+    findings_selected, one_by_one, staged,
 };
 pub use shapes::RuleShape;
 pub use within::Subject;

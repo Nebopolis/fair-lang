@@ -194,7 +194,7 @@ pub(crate) fn read_anew(before: &Design, after: &Design) -> BTreeSet<NodeKey> {
 
 /// The nodes whose own lines differ between the two or are [`read_anew`], or
 /// that only one holds.
-fn changed_keys(before: &Design, after: &Design) -> BTreeSet<NodeKey> {
+pub(crate) fn changed_keys(before: &Design, after: &Design) -> BTreeSet<NodeKey> {
     todo!()
 }
 

@@ -1,15 +1,27 @@
-//! What the fields a trace records around a step say of a transition: whether its guard holds
-//! before the step, and whether its effects allow what each field holds after it.
+//! What the values a trace records around a step say of a transition: whether its guard holds of
+//! the fields before the step and of what its event brought, and whether its effects allow what
+//! each field holds after it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fair_lang::{FieldValues, MachineTransition, StateFieldSpec};
+use fair_lang::{FieldValues, MachineTransition, StateExpr, StateFieldSpec};
 
 use crate::lower::LoweredMachine;
-use crate::trace::{TraceFieldValue, TraceGapKind, TraceMismatchKind};
+use crate::trace::{TraceFieldValue, TraceGapKind, TraceMismatchKind, path_matches};
 
-/// The value recorded of each finite field, as the model names it.
+/// The value recorded of each finite field, or of each input, as the model names it.
 pub(crate) type Known = BTreeMap<String, String>;
+
+/// What a trace records around one step.
+#[derive(Clone, Copy)]
+pub(crate) struct Around<'t> {
+    /// The fields before it.
+    pub(crate) before: &'t Known,
+    /// The fields after it.
+    pub(crate) after: &'t Known,
+    /// The inputs it took.
+    pub(crate) inputs: &'t Known,
+}
 
 /// What a step leaves unchecked: whether a fuller trace would close it, and the reason.
 pub(crate) type Gap = (TraceGapKind, String);
@@ -27,6 +39,10 @@ fn read_as<'s>(spec: &'s StateFieldSpec, recorded: &TraceFieldValue) -> Option<&
     todo!()
 }
 
+fn is_not(name: &str, value: &TraceFieldValue, allowed: Vec<String>) -> TraceMismatchKind {
+    todo!()
+}
+
 /// The fields `machine` holds values of among those `recorded`, with each recorded value that is
 /// none of its field's.
 pub(crate) fn known(
@@ -34,6 +50,16 @@ pub(crate) fn known(
     next: &str,
     recorded: &BTreeMap<String, TraceFieldValue>,
 ) -> (Known, Vec<(TraceMismatchKind, String)>) {
+    todo!()
+}
+
+/// The inputs `machine` reads among those `recorded` of a step on `event`, with each recorded
+/// value that is none of its input's, and a gap for each name that is no input it reads.
+pub(crate) fn taken_in(
+    machine: &LoweredMachine,
+    event: &str,
+    recorded: &BTreeMap<String, TraceFieldValue>,
+) -> (Known, Vec<(TraceMismatchKind, String)>, Vec<Gap>) {
     todo!()
 }
 
@@ -55,12 +81,54 @@ fn unread(
     todo!()
 }
 
-/// What the fields recorded `before` and `after` a step say of `tr`, a transition of `machine`.
-pub(crate) fn taken(
+/// The fields as a guard of `machine` reads them at a step: those before it, and each no step
+/// writes as it is after it, since the world may set it between two steps.
+fn read_at<'t>(
     machine: &LoweredMachine,
-    tr: &MachineTransition,
-    (before, after): (&Known, &Known),
-) -> Taken {
+    Around { before, after, .. }: Around<'t>,
+) -> BTreeMap<&'t str, &'t str> {
+    todo!()
+}
+
+/// What the values recorded around a step from `state` on `event` leave unchecked of `machine`
+/// staying there, which it does where no case takes the step; none where they make the guard of a
+/// case true.
+pub(crate) fn may_stay(
+    machine: &LoweredMachine,
+    (state, event): (&str, &str),
+    around: Around<'_>,
+) -> Option<Vec<Gap>> {
+    todo!()
+}
+
+fn partly_read() -> Gap {
+    todo!()
+}
+
+/// Each input of `machine` as a trace that records `inputs` leaves it: one the trace leaves out may
+/// have been any of its values.
+fn may_be(machine: &LoweredMachine, inputs: &Known) -> Vec<StateFieldSpec> {
+    todo!()
+}
+
+/// The gap `what` leaves, which reads the inputs `read`, where the trace does not record one.
+fn left_out(what: &str, read: &BTreeSet<String>, inputs: &Known) -> Option<Gap> {
+    todo!()
+}
+
+/// Whether `guard`, of a step from `state`, may hold where the fields hold `env` and the step took
+/// `inputs`: what of it is not checked, or why it is false.
+fn guard_holds(
+    machine: &LoweredMachine,
+    (state, guard): (&str, &StateExpr),
+    env: &BTreeMap<&str, &str>,
+    inputs: &Known,
+) -> Result<Option<Gap>, (TraceMismatchKind, String)> {
+    todo!()
+}
+
+/// What is recorded around a step says of `tr`, a transition of `machine`.
+pub(crate) fn taken(machine: &LoweredMachine, tr: &MachineTransition, around: Around<'_>) -> Taken {
     todo!()
 }
 

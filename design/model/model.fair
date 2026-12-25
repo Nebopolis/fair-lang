@@ -149,6 +149,7 @@ section checking_machines_together
 pub enum ProductOutcome =
   | passed { distinct_states: (int where self ≥ 0), truncated: bool }
   | deadlock { states: list[(text, text)] }
+  | unavailable { reason: (text where self ≠ "") }
 pub fn check_product(
   machines: list[LoweredMachine],
   max_states: int
@@ -156,6 +157,6 @@ pub fn check_product(
 pub fn check_interacting_products(machines: list[LoweredMachine], max_states: int) → list[
   (list[text], ProductOutcome)
 ] = (
-  each cluster ∈ clusters(machines)
+  each cluster ∈ searched_together(machines)
   · (each m ∈ cluster · m.source_name, check_product(cluster, max_states))
 )

@@ -510,6 +510,41 @@ impl Design {
         todo!()
     }
 
+    /// The design's check of the node or folder `path` names alone: of the
+    /// findings of [`Design::check`], those [`Checked::scope`] of `path` gives
+    /// and those that keep a file from being read. It decides only the goals
+    /// such a finding can come from, and says nothing of what the design leaves
+    /// open. Of a path that names nothing it finds nothing, and its
+    /// [`Checked::scope`] says so.
+    #[must_use]
+    pub fn check_on(
+        &self,
+        path: &NodePath,
+        base: Option<&Design>,
+        stated: Vec<StatedFinding<FindingCites>>,
+    ) -> Checked {
+        todo!()
+    }
+
+    /// The check that `found` makes with what `base` and `stated` add to it.
+    fn checked(
+        &self,
+        mut found: Unjoined,
+        base: Option<&Design>,
+        stated: Vec<StatedFinding<FindingCites>>,
+    ) -> Checked {
+        todo!()
+    }
+
+    /// Each error of what the design says that is found with no goal asked of the prover: what does
+    /// not read, name, type or fit together. A design with none can still break a rule. A node
+    /// with no key and a fault of the ids table are not among them, as neither changes what the
+    /// design says.
+    #[must_use]
+    pub fn errors(&self) -> Vec<Finding> {
+        todo!()
+    }
+
     /// The findings a crate above the language stated, each placed in this design, keyed and weighed, with no other check's findings and no accept or expect applied.
     #[must_use]
     pub fn placed(&self, stated: Vec<StatedFinding<FindingCites>>) -> Vec<Finding> {
@@ -587,12 +622,13 @@ impl Design {
         todo!()
     }
 
-    /// Runs the language check proving only goals matched by `selection`, returning
-    /// only language findings without open items, ledger rows, or cost tables.
-    pub(crate) fn findings_selected(
-        &self,
-        selection: &fair_check::GoalSelection,
-    ) -> LanguageFindings {
+    /// Runs the language check of each design of `asked`, proving only goals
+    /// matched by its selection, returning only language findings without open
+    /// items, ledger rows, or cost tables. The std of the first decides the
+    /// goals of all.
+    pub(crate) fn findings_selected<const N: usize>(
+        asked: [(&Design, &fair_check::GoalSelection); N],
+    ) -> [LanguageFindings; N] {
         todo!()
     }
 

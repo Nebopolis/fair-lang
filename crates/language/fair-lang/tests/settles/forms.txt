@@ -149,6 +149,14 @@ fn n_words(a: text, b: text) → int = length(strings.words(a ++ " " ++ b))
   rule t_adds must then result = length(strings.words(a)) + length(strings.words(b))
   rule f_two must then result = 2
 
+=== c9_the_number_a_text_was_made_of
+use std.strings
+type nat = int where self ≥ 0
+fn digits(n: nat) → text ∈ text where n < 10 ⇒ self = strings.decimal(n)
+rule f_named must then (
+  ∀ id ∈ text · starts_with(id, "ext-") ⇒ (∃ n ∈ nat · id = "ext-" ++ digits(n))
+)
+
 === d1_list_by_place
 fn rest(a: list[int], b: list[int]) → list[int] = drop(a ++ b, length(a))
   rule t_rest must then result = b
