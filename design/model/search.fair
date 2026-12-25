@@ -26,6 +26,10 @@ fn may_start(m: LoweredMachine, s: ConcreteState) → bool = (
       | (@default, @value) → value = default
     )
   )
+  ∧ is_within(m, s)
+)
+fn is_within(m: LoweredMachine, s: ConcreteState) → bool = (
+  ∀ stated ∈ m.within · stated.eval(s.phase, s.values, {})
 )
 fn first_states(m: LoweredMachine) → set[ConcreteState] ∈ set[ConcreteState] where (
   ∀ s ∈ ConcreteState · s ∈ self ⇔ may_start(m, s)
@@ -39,7 +43,13 @@ fn seeds(m: LoweredMachine) → set[ConcreteState] = (
   | false → (each s ∈ first_states(m) where keeps_invariants(m, s) · s)
 )
 
-fn leaves(m: LoweredMachine, t: MachineTransition, s: ConcreteState, n: ConcreteState) → bool = (
+fn leaves(
+  m: LoweredMachine,
+  t: MachineTransition,
+  s: ConcreteState,
+  n: ConcreteState,
+  brought: list[map[text, text]]?
+) → bool = (
   n.phase = t.to
   ∧ sets.keys(n.values) = sets.keys(s.values)
   ∧ (
@@ -50,28 +60,48 @@ fn leaves(m: LoweredMachine, t: MachineTransition, s: ConcreteState, n: Concrete
       | @next → (
         match lookup(n.values, f.name)
         | none → false
-        | @value → value ∈ next.values(f, s.phase, s.values)
+        | @value → value ∈ next.values_over(f, s.phase, s.values, brought)
       )
     )
   )
 )
-fn moves(m: LoweredMachine, t: MachineTransition, s: ConcreteState) → set[ConcreteState] ∈ set[
+fn reads_what_came(t: MachineTransition) → bool = (
+  ∃ name ∈ sets.keys(t.updates)
+  · match lookup(t.updates, name) | none → false | @next → next.reads_input()
+)
+fn reaches(m: LoweredMachine, t: MachineTransition, s: ConcreteState, n: ConcreteState) → bool = (
+  t.from = s.phase
+  ∧ (
+    match worlds(m.inputs)
+    | none → opens(t.guard, s, none) ∧ leaves(m, t, s, n, none)
+    | @listed when reads_what_came(t) → (
+      ∃ world ∈ listed · opens(t.guard, s, [world]) ∧ leaves(m, t, s, n, [world])
+    )
+    | @listed → opens(t.guard, s, listed) ∧ leaves(m, t, s, n, listed)
+  )
+)
+fn outcomes(m: LoweredMachine, t: MachineTransition, s: ConcreteState) → set[ConcreteState] ∈ set[
   ConcreteState
 ] where (
-  (∀ n ∈ ConcreteState · n ∈ self ⇔ leads(m, t, s) ∧ leaves(m, t, s, n))
+  (∀ n ∈ ConcreteState · n ∈ self ⇔ reaches(m, t, s, n))
   ∧ (leads(m, t, s) ∧ t.updates = {} ⇒ ConcreteState { ...s, phase = t.to } ∈ self)
+)
+fn moves(m: LoweredMachine, t: MachineTransition, s: ConcreteState) → set[ConcreteState] = (
+  match (∃ n ∈ outcomes(m, t, s) · is_within(m, n))
+  | true → (each n ∈ outcomes(m, t, s) where is_within(m, n) · n)
+  | false → outcomes(m, t, s)
 )
 fn successors(m: LoweredMachine, s: ConcreteState) → set[ConcreteState] = sets.union_all(
   each t ∈ sets.set_of(m.transitions) · moves(m, t, s)
 )
 fn leads(m: LoweredMachine, t: MachineTransition, s: ConcreteState) → bool = (
-  t.from = s.phase ∧ opens(m, t.guard, s)
+  t.from = s.phase ∧ opens(t.guard, s, worlds(m.inputs))
 )
 fn may_exit(m: LoweredMachine, s: ConcreteState) → bool = (
-  ∃ e ∈ m.exits · e.from = s.phase ∧ opens(m, e.guard, s)
+  ∃ e ∈ m.exits · e.from = s.phase ∧ opens(e.guard, s, worlds(m.inputs))
 )
-fn opens(m: LoweredMachine, guard: StateExpr?, s: ConcreteState) → bool = (
-  match guard | none → true | @asked → asked.may_hold(s.phase, s.values, worlds(m.inputs))
+fn opens(guard: StateExpr?, s: ConcreteState, brought: list[map[text, text]]?) → bool = (
+  match guard | none → true | @asked → asked.may_hold(s.phase, s.values, brought)
 )
 fn worlds(inputs: list[StateFieldSpec]) → list[map[text, text]]? ∈ list[map[text, text]]? where (
   match self
@@ -98,6 +128,30 @@ fn is_stuck(m: LoweredMachine, s: ConcreteState) → bool = (
   m.transitions ≠ [] ∧ s.phase ∉ m.terminal ∧ successors(m, s) = {} ∧ ¬ may_exit(m, s)
 )
 
+section what_the_design_has_for_sure
+
+fn reads_whole(m: LoweredMachine, t: MachineTransition) → bool = (
+  t.guard_whole
+  ∧ t.lost = []
+  ∧ (
+    m.within_whole
+    ∨ (
+      ∀ name ∈ sets.keys(t.updates)
+      · match lookup(t.updates, name) | none → true | @next → next.leaves_one()
+    )
+  )
+)
+fn reads_starts(m: LoweredMachine) → bool = m.within_whole ∨ all_defaulted(m)
+fn reads_all(m: LoweredMachine) → bool = reads_starts(m) ∧ (∀ t ∈ m.transitions · reads_whole(m, t))
+fn is_closed_for_sure(m: LoweredMachine, held: set[ConcreteState]) → bool = (
+  (reads_starts(m) ⇒ seeds(m) ⊆ held)
+  ∧ (∀ s ∈ held · ∀ t ∈ m.transitions · reads_whole(m, t) ⇒ moves(m, t, s) ⊆ held)
+)
+fn sure_space(m: LoweredMachine) → set[ConcreteState] ∈ set[ConcreteState] where (
+  is_closed_for_sure(m, self)
+  ∧ (∀ held ∈ set[ConcreteState] · is_closed_for_sure(m, held) ⇒ self ⊆ held)
+)
+
 section what_a_search_may_answer
 
 fn searched(m: LoweredMachine) → set[ConcreteState] ∈ set[ConcreteState] where self ⊆ space(m)
@@ -113,6 +167,7 @@ fn found_by_search(m: LoweredMachine, outcome: CheckOutcome) → bool = (
       | none → (
         searched(m) = space(m)
         ∧ phases(first_states(m)) = phases(seeds(m))
+        ∧ (first_states(m) = {} ⇒ starts(m) = [])
         ∧ fits_the_bounds(m)
         ∧ tells_traps(m, trap_cycles)
       )
@@ -120,9 +175,12 @@ fn found_by_search(m: LoweredMachine, outcome: CheckOutcome) → bool = (
     )
   )
   | CheckOutcome.deadlock { @state, @trace } → (
-    (∃ s ∈ space(m) · is_stuck(m, s) ∧ starts_with(state, s.phase)) ∧ ends_at(trace, state)
+    (∃ s ∈ sure_space(m) · is_stuck(m, s) ∧ starts_with(state, s.phase)) ∧ ends_at(trace, state)
   )
-  | CheckOutcome.violation { @trace, etc } → is_unsound(m) ∧ trace ≠ []
+  | CheckOutcome.violation { @trace, etc } → is_unsound(m, sure_space(m)) ∧ trace ≠ []
+  | CheckOutcome.undecided { @trace, etc } → (
+    ¬ reads_all(m) ∧ (is_unsound(m, space(m)) ∨ (∃ s ∈ space(m) · is_stuck(m, s))) ∧ trace ≠ []
+  )
   | CheckOutcome.unavailable { etc } → false
 )
 fn ends_at(trace: list[TraceStep], state: text) → bool = (
@@ -130,7 +188,16 @@ fn ends_at(trace: list[TraceStep], state: text) → bool = (
 )
 fn fits_the_bounds(m: LoweredMachine) → bool = (
   length(space(m)) ≤ MAX_FIELD_BFS_STATES
-  ∧ (∀ s ∈ space(m) · ∀ t ∈ m.transitions · length(moves(m, t, s)) ≤ MAX_MOVE_SUCCESSORS)
+  ∧ (
+    ∀ s ∈ space(m)
+    · (
+      ∀ t ∈ m.transitions
+      · (
+        length(moves(m, t, s)) ≤ MAX_MOVE_SUCCESSORS
+        ∧ length(outcomes(m, t, s)) ≤ MAX_FIELD_BFS_STATES
+      )
+    )
+  )
 )
 fn met_a_bound(m: LoweredMachine, cut: Cut) → bool = (
   length(searched(m)) ≤ MAX_FIELD_BFS_STATES
@@ -140,11 +207,21 @@ fn met_a_bound(m: LoweredMachine, cut: Cut) → bool = (
   )
   ∧ (
     cut.successors
-    ⇒ (∃ s ∈ searched(m) · ∃ t ∈ m.transitions · length(moves(m, t, s)) > MAX_MOVE_SUCCESSORS)
+    ⇒ (
+      ∃ s ∈ searched(m)
+      · (
+        ∃ t ∈ m.transitions
+        · (
+          length(moves(m, t, s)) > MAX_MOVE_SUCCESSORS
+          ∨ length(outcomes(m, t, s)) > MAX_FIELD_BFS_STATES
+        )
+      )
+    )
   )
 )
-fn is_unsound(m: LoweredMachine) → bool = (
-  (∃ s ∈ space(m) · ¬ is_sound(m, s))
+fn is_unsound(m: LoweredMachine, reached: set[ConcreteState]) → bool = (
+  (∃ s ∈ reached · ¬ is_sound(m, s))
+  ∨ (first_states(m) = {} ∧ starts(m) ≠ [])
   ∨ (∃ p ∈ starts(m) · p ∉ m.states)
   ∨ (∃ s ∈ first_states(m) · s.phase ∉ phases(seeds(m)))
   ∨ length(first_states(m)) > MAX_FIELD_BFS_STATES
@@ -187,6 +264,10 @@ rule r_a_phase_with_no_sound_start_never_passes_whole must then (
   )
 )
 
+rule r_a_machine_read_whole_is_decided must then (
+  ∀ m ∈ LoweredMachine · reads_all(m) ⇒ ¬ (BuiltinChecker {}.check(m) is undecided)
+)
+
 section what_tlc_says
 
 component tlc
@@ -201,7 +282,7 @@ fn tlc_end(jar: path?, m: LoweredMachine, most: duration) → TlcEnd ∈ TlcEnd 
   | TlcEnd.printed { @out } → ¬ (strings.contains(out, tlc_done) ∧ strings.contains(out, tlc_stuck))
 )
   via observed { of = tlc }
-fn tlc_outcome(end: TlcEnd) → CheckOutcome = (
+fn tlc_outcome(m: LoweredMachine, end: TlcEnd) → CheckOutcome = (
   match end
   | TlcEnd.unstarted { @why } → CheckOutcome.unavailable { reason = why }
   | TlcEnd.printed { @out } → (
@@ -216,8 +297,12 @@ fn tlc_outcome(end: TlcEnd) → CheckOutcome = (
       trap_cycles = {},
       cut = none
     }
-    | (_, true, _) → CheckOutcome.deadlock { state = "TLC deadlock", trace = [] }
-    | (_, _, true) → CheckOutcome.violation { property = tlc_error(out), trace = [] }
+    | (_, true, _) when reads_all(m) → CheckOutcome.deadlock { state = "TLC deadlock", trace = [] }
+    | (_, true, _) → CheckOutcome.undecided { found = "deadlock at `TLC deadlock`", trace = [] }
+    | (_, _, true) when (
+      reads_all(m) ∨ ¬ strings.contains(tlc_error(out), "is violated")
+    ) → CheckOutcome.violation { property = tlc_error(out), trace = [] }
+    | (_, _, true) → CheckOutcome.undecided { found = tlc_error(out), trace = [] }
     | _ → CheckOutcome.unavailable { reason = "TLC exited unexpectedly" }
   )
 )
@@ -230,7 +315,10 @@ rule r_a_machine_tlc_finds_stuck_never_passes must then (
     · (
       match tlc_end(jar, m, tlc_wait)
       | TlcEnd.printed { @out } when strings.contains(out, tlc_stuck) → (
-        tlc_outcome(tlc_end(jar, m, tlc_wait)) is deadlock
+        match tlc_outcome(m, tlc_end(jar, m, tlc_wait))
+        | CheckOutcome.deadlock { etc } → true
+        | CheckOutcome.undecided { etc } → ¬ reads_all(m)
+        | _ → false
       )
       | _ → true
     )
