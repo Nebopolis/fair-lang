@@ -495,7 +495,7 @@ rules__a_rule_over_either_op_serves_each__01	+	note[flows.unbrought]	1	baseline
 rules__a_rule_over_either_op_serves_each__01	+	note[flows.unsent]	1	one-weight
 rules__a_rule_over_either_op_serves_each__01	+	warning[composition.unraised]	1	served-step
 rules__a_rule_over_either_op_serves_each__01	+	warning[composition.unreached]	2	unreached
-rules__a_rule_over_either_op_serves_each__01	+	warning[steps.undecided]	2	unasked
+rules__a_rule_over_either_op_serves_each__01	+	warning[steps.undecided]	5	unasked
 rules__a_rule_over_either_op_serves_each__01	-	error[steps.breaks]	1	baseline
 rules__a_rule_over_either_op_serves_each__01	-	error[types.field]	1	baseline
 rules__a_rule_over_what_the_check_cannot_read_is_undecided_and_its_clauses_explain_it__01	+	note[flows.unbrought]	1	baseline

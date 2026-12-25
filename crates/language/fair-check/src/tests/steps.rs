@@ -204,11 +204,11 @@ fn a_held_rules_goal_stays_at_the_rule_while_the_goal_of_a_steps_calls_moves_to_
     let text = "enum stage = idle | sending | done\nenum signal = go | sent\n\
          record parcel { stage: stage, weight: int }\n\
          pub interface Courier\n  op Ship(int) → bool\n\
-         fn heavy(p: parcel) → bool\n\
+         fn heavy(p: parcel) → bool\nfn far(n: int) → int = far(n + 1)\n\
          component desk\n  var p: parcel\n\
          \x20 machine shipping over p.stage on signal initial idle terminal done otherwise stay\n\
          \x20   idle on go → sending do dispatch\n    sending on sent → done\n\
-         \x20 effect dispatch writes p\n    rule d_heavy must when heavy(p) then Courier.Ship\n\
+         \x20 effect dispatch writes p\n    rule d_heavy must then p.weight' = far(p.weight)\n\
          rule r_held for desk.shipping must when heavy(p) then p.weight ≥ 0\n";
     let design = Design::load(text);
     let checked = design.checked();
@@ -255,11 +255,11 @@ fn an_undecided_goal_of_a_steps_calls_names_the_one_call_rule_and_two_open_rules
     let one = "enum stage = idle | sending | done\nenum signal = go | sent\n\
          record parcel { stage: stage, weight: int }\n\
          pub interface Courier\n  op Ship(int) → bool\n\
-         fn heavy(p: parcel) → bool\n\
+         fn far(n: int) → int = far(n + 1)\n\
          component desk\n  var p: parcel\n\
          \x20 machine shipping over p.stage on signal initial idle terminal done otherwise stay\n\
          \x20   idle on go → sending do dispatch\n    sending on sent → done\n\
-         effect dispatch reads p\n  rule d_heavy must when heavy(p) then Courier.Ship\n";
+         effect dispatch writes p\n  rule d_heavy must then p.weight' = far(p.weight)\n";
     let said = undecided_words_and_nodes(one);
     let [(words, _)] = said.as_slice() else {
         panic!("one undecided goal, not {said:?}");
@@ -270,7 +270,7 @@ fn an_undecided_goal_of_a_steps_calls_names_the_one_call_rule_and_two_open_rules
     );
 
     let two = format!(
-        "{}effect notify reads p\n  rule n_heavy must when heavy(p) then Courier.Ship\n",
+        "{}effect notify writes p\n  rule n_heavy must then p.weight' = far(p.weight)\n",
         one.replace("do dispatch", "do dispatch, notify")
     );
     let said = undecided_words_and_nodes(&two);
