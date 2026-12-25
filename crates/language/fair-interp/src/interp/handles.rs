@@ -16,7 +16,9 @@ use fair_names::symbols::{
 };
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Any, Declared, kind};
+use fair_sema::model::handles::MachineRef;
 use fair_sema::model::place::ReachesAll;
+use fair_sema::model::start::Start;
 use fair_terms::{Callee, ReadBy};
 use fair_types::asks::RefineId;
 use fair_types::kind::TyId;
@@ -941,38 +943,43 @@ impl<'m> Given<'m> {
 }
 
 /// A state rule of a machine held back until a candidate model needs it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct HeldRule<'m> {
     rule: RuleId,
-    of_every: bool,
-    model: std::marker::PhantomData<&'m Modelled>,
+    every: Option<MachineRef<'m>>,
 }
 
 impl<'m> HeldRule<'m> {
     /// The rule `rule`, of the one instance a step is asked of.
-    pub(super) const fn new(rule: RuleId, _model: &'m Modelled) -> Self {
-        Self {
-            rule,
-            of_every: false,
-            model: std::marker::PhantomData,
-        }
+    pub(super) const fn new(rule: RuleId) -> Self {
+        Self { rule, every: None }
     }
 
-    /// It, of every instance of the machine it stands under.
-    pub(super) const fn every(self) -> Self {
-        Self {
-            of_every: true,
-            ..self
-        }
+    /// The rule `rule`, of every instance of `of`, the machine it stands under.
+    pub(super) const fn of_every(rule: RuleId, of: MachineRef<'m>) -> Self {
+        let every = Some(of);
+        Self { rule, every }
+    }
+
+    /// The rules of `start`, each of every instance of the machine it is of,
+    /// then of the one that `start` has there. So the rule asked comes last.
+    pub(super) fn at_start(start: &Start<'m>) -> Vec<Self> {
+        let each = start.rules.iter().flat_map(|given| {
+            let every = given.each.map(|of| Self::of_every(given.rule, of));
+            let is_there = given.each.is_none_or(|of| start.there.contains(&of));
+            let one = is_there.then_some(Self::new(given.rule));
+            every.into_iter().chain(one)
+        });
+        each.collect()
     }
 
     pub(super) const fn id(self) -> RuleId {
         self.rule
     }
 
-    /// Whether it is of every instance of the machine it stands under.
-    pub(super) const fn is_of_every(self) -> bool {
-        self.of_every
+    /// The machine it stands under, where it is of every instance of that.
+    pub(super) const fn every(self) -> Option<MachineRef<'m>> {
+        self.every
     }
 }
 

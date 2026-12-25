@@ -10,8 +10,8 @@ use fair_interp::range::RangeAt;
 use fair_lang_base::Reported;
 pub(crate) use fair_prove::{
     Answers, CanTake, CaseTaken, Describes, Disjoint, ForInputs, Goal, Holds, Instances, Keeps,
-    Leaves, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, Reached, StillMeets,
-    Taken,
+    Leaves, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, Reached, Starts,
+    StillMeets, Taken,
 };
 use fair_sema::model::handles::{Graded, StepRef};
 use fair_sema::route::DeclaredRange;

@@ -41,7 +41,6 @@ l5_messages_in_order.t_behind	size
 l8_a_message_that_comes_again.t_once	open	No design says that what a flow carries comes once and in turn.
 m2_calendar.t_order	given	std.clock.local_day		rule days_in_order must by assumption then ∀ x, y ∈ time · x ≤ y ⇒ clock.local_day(x) ≤ clock.local_day(y)
 n1_undo.t_clean	open	`unwind` is not read.
-n2_false_where_it_starts.f_busy	given	is false in each state the machine starts in	then s = busy	then s = idle
 o2_function_std_does_not_compute.t_joins	given	std.git.ancestor		rule one_way must by assumption then ∀ x, y ∈ git.object_id · git.ancestor(x, y) ∧ git.ancestor(y, x) ⇒ x = y
 p3_a_silent_function.f_busy	given	state what it gives	fn load(n: int) → int	fn load(n: int) → int ∈ int
 s2_whole_history_of_edits.t_any_order	size
