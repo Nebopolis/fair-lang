@@ -66,7 +66,7 @@ impl IdsRow {
 }
 
 /// The exact-match first-line version header of the design's `meta/ids.tsv`.
-const HEADER: &str = "# fair-ids 1";
+pub(crate) const HEADER: &str = "# fair-ids 1";
 
 /// Why a line of the table does not read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,27 +105,41 @@ fair_base::error!(RowFault: fair_base::Cited {
 pub(crate) fn read(text: &str) -> (Vec<IdsRow>, Vec<Followed>, bool) {
     let mut rows = Vec::new();
     let mut unread = Vec::new();
-    if text.trim().is_empty() {
-        return (rows, unread, false);
-    }
-    let mut all_lines = (1..).filter_map(NonZeroU32::new).zip(text.lines());
-    let Some((first_line, first)) = all_lines.next() else {
-        return (rows, unread, false);
-    };
-    if first != HEADER {
-        unread.push(Followed::unread(UnreadRow {
-            line: first_line,
-            why: RowFault::Version,
-        }));
-        return (rows, unread, true);
-    }
-    for (line, l) in all_lines.filter(|(_, l)| !l.trim().is_empty()) {
-        match row(l) {
+    let mut version_bad = false;
+    for (line, read) in lines(text) {
+        match read {
             Ok(row) => rows.push(row),
-            Err(why) => unread.push(Followed::unread(UnreadRow { line, why })),
+            Err(why) => {
+                version_bad |= why == RowFault::Version;
+                unread.push(Followed::unread(UnreadRow { line, why }));
+            }
         }
     }
-    (rows, unread, false)
+    (rows, unread, version_bad)
+}
+
+/// Each line below the table's header, as the row it spells or why it does not read; the first line alone where it is no such header.
+pub(crate) fn lines(
+    text: &str,
+) -> impl Iterator<Item = (NonZeroU32, Result<IdsRow, RowFault>)> + '_ {
+    let text = if text.trim().is_empty() { "" } else { text };
+    let headed = text.lines().next() == Some(HEADER);
+    (1..)
+        .filter_map(NonZeroU32::new)
+        .zip(text.lines())
+        .skip(usize::from(headed))
+        .take(if headed { usize::MAX } else { 1 })
+        .filter(move |(_, line)| !headed || !line.trim().is_empty())
+        .map(move |(at, line)| {
+            (
+                at,
+                if headed {
+                    row(line)
+                } else {
+                    Err(RowFault::Version)
+                },
+            )
+        })
 }
 
 /// The row a line of the table spells.
@@ -164,20 +178,25 @@ pub(crate) fn write(rows: &[IdsRow]) -> String {
     sorted.sort_by_key(|row| row.id);
     let mut out = SavedText::new();
     out.fixed(HEADER).fixed("\n");
-    for r in sorted {
-        (out.add(&r.id).fixed("\t").add(&r.meta.kind).fixed("\t"))
-            .add(&r.meta.folder)
-            .fixed("\t");
-        if let Some(parent) = &r.meta.parent {
-            out.add(parent);
-        }
-        out.fixed("\t");
-        if let Some(name) = &r.meta.name {
-            out.add(name);
-        }
-        out.fixed("\t").add(&r.meta.fingerprint).fixed("\n");
+    for row in sorted {
+        add_row(&mut out, row.id, &row.meta);
     }
     fair_base::Word::word(&out).to_string()
+}
+
+/// Adds the line of one row to `out`.
+pub(crate) fn add_row(out: &mut SavedText, id: NodeKey, row: &RowMeta) {
+    (out.add(&id).fixed("\t").add(&row.kind).fixed("\t"))
+        .add(&row.folder)
+        .fixed("\t");
+    if let Some(parent) = &row.parent {
+        out.add(parent);
+    }
+    out.fixed("\t");
+    if let Some(name) = &row.name {
+        out.add(name);
+    }
+    out.fixed("\t").add(&row.fingerprint).fixed("\n");
 }
 
 /// `written`, rows written over the table `over`, as they reach the table

@@ -25,5 +25,9 @@ serde = { workspace = true, features = ["std", "derive"] }
 # The schema of a node's name where a protocol call names one.
 schemars = { workspace = true, features = ["std"] }
 
+[dev-dependencies]
+# The whole text of a table a test prints.
+fair-form = { path = "../../foundation/fair-form", features = ["fixtures"] }
+
 [lints]
 workspace = true
