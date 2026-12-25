@@ -11,6 +11,10 @@ record Told { stated: set[Closed], ruled_out: set[set[Lit]] }
   op holds_in(self, w: World) → bool = (
     (∀ f ∈ self.stated · holds_in(f, w)) ∧ (∀ lits ∈ self.ruled_out · ¬ all_in(lits, w))
   )
+  op and_stated(self, facts: set[Closed]) → Told = Told {
+    stated = self.stated ∪ facts,
+    ruled_out = self.ruled_out
+  }
   op raise(self, found: Consistency, give_ups: int) → Raised
     | _, Consistency.consistent, _ → Raised.nothing
     | _, Consistency.conflict { @proof }, _ → (
@@ -55,28 +59,25 @@ enum Raised =
 
 section solve_run
 
+record Asked { computes: Computes, givens: list[Closed], goal: Closed }
 enum Assumed = given_at { at: int } | against_goal | guard | tried { nth: int }
 enum Batsat = accepted | refused { core: set[Assumed] } | stopped
-fn assumed_in(a: Assumed, givens: list[Closed], goal: Closed, w: World) → bool
-  | Assumed.given_at { @at }, _, _, _ → holds_at(givens, at, w)
-  | Assumed.against_goal, _, _, _ → ¬ holds_in(goal, w)
-  | _, _, _, _ → true
+fn assumed_in(a: Assumed, asked: Asked, w: World) → bool
+  | Assumed.given_at { @at }, _, _ → holds_at(asked.givens, at, w)
+  | Assumed.against_goal, _, _ → ¬ holds_in(asked.goal, w)
+  | _, _, _ → true
 
-fn batsat_ran(told: Told, givens: list[Closed], goal: Closed) → Batsat ∈ Batsat where (
+fn batsat_ran(told: Told, asked: Asked) → Batsat ∈ Batsat where (
   match self
   | Batsat.refused { @core } when guard ∉ core ∧ ¬ (∃ a ∈ core · a is tried) → (
-    ∀ w ∈ World · told.holds_in(w) ⇒ (∃ a ∈ core · ¬ assumed_in(a, givens, goal, w))
+    ∀ w ∈ World · told.holds_in(w) ⇒ (∃ a ∈ core · ¬ assumed_in(a, asked, w))
   )
   | _ → true
 )
   via observed { of = batsat }
   via fact { of = batsat, source = "the unsat core of solve_limited_th" }
 
-enum Found =
-  | nothing_read
-  | full { reading: Reading }
-  | undecided_assignment
-  | halted { why: Unanswered }
+enum Found = nothing_read | full { reading: Reading } | halted { why: Unanswered }
 enum RunEnd =
   | model { model: Model }
   | no_model { used: set[int] }
@@ -106,31 +107,87 @@ fn run_end(found: Found, ran: Batsat, gave_up: Unanswered?) → RunEnd
   rule only_a_run_batsat_accepted_gives_a_model must then (
     result is RunEnd.model ⇒ ran = Batsat.accepted ∧ found is Found.full
   )
+  rule a_run_stopped_at_its_budget_decides_nothing must when ran = Batsat.stopped then (
+    result is RunEnd.no_answer
+  )
 fn givens_in(core: set[Assumed]) → set[int] ∈ set[int] where (
   ∀ at ∈ int · at ∈ self ⇔ Assumed.given_at { at } ∈ core
 )
 
-record Run {
-  computes: Computes,
-  givens: list[Closed],
-  goal: Closed,
-  told: Told,
-  found: Found,
-  gave_up: Unanswered?
-}
-  op end(self) → RunEnd = run_end(
-    self.found,
-    batsat_ran(self.told, self.givens, self.goal),
-    self.gave_up
+fn holds_everywhere(c: Computes, told: Told) → bool = ∀ w ∈ World · agrees(c, w) ⇒ told.holds_in(w)
+
+section solve_turns
+
+enum Stop = nothing_read | full { said: set[Lit] } | halted { why: Unanswered }
+enum Turn = theories_found { found: Consistency } | ran { stop: Stop, gave_up: Unanswered? }
+
+fn ended(asked: Asked, told: Told, nth: int, stop: Stop, gave_up: Unanswered?) → RunEnd = run_end(
+  match stop
+  | Stop.nothing_read → Found.nothing_read
+  | Stop.full { @said } → Found.full { reading = reading_of(asked, nth, said) }
+  | Stop.halted { @why } → Found.halted { why },
+  batsat_ran(told, asked),
+  gave_up
+)
+  rule no_model_of_what_holds_everywhere_is_a_proof must when holds_everywhere(
+    asked.computes,
+    told
+  ) then (
+    match result
+    | RunEnd.no_model { @used } → follows(asked.computes, asked.givens, used, asked.goal)
+    | _ → true
   )
-    rule no_model_of_what_holds_everywhere_is_a_proof must then (
-      match result
-      | RunEnd.no_model { @used } → (
-        (∀ w ∈ World · agrees(self.computes, w) ⇒ self.told.holds_in(w))
-        ⇒ follows(self.computes, self.givens, used, self.goal)
-      )
-      | _ → true
+  rule what_a_run_reads_is_so must then (
+    match result
+    | RunEnd.model { @model } → fits(
+      asked.computes,
+      asked.givens,
+      asked.goal,
+      Answer.refuted { model }
     )
+    | RunEnd.facts { @stated, etc } → (∀ f ∈ stated · valid(asked.computes, f))
+    | RunEnd.branch { @stated } → (∀ f ∈ stated · valid(asked.computes, f))
+    | _ → true
+  )
+
+fn answer_at(end: RunEnd) → Answer?
+  | RunEnd.model { @model } → Answer.refuted { model }
+  | RunEnd.no_model { @used } → Answer.proved { used }
+  | RunEnd.no_answer { @why } → Answer.unanswered { why }
+  | _ → none
+fn adds(end: RunEnd) → set[Closed]
+  | RunEnd.facts { @stated, etc } → stated
+  | RunEnd.branch { @stated } → stated
+  | _ → {}
+
+record Known { asked: Asked, told: Told } where holds_everywhere(asked.computes, told)
+  op learns(self, found: Consistency) → Known = (
+    match self.told.raise(found, 0)
+    | Raised.told { told = @more } → Known { asked = self.asked, told = more }
+    | _ → self
+  )
+  op ran(self, nth: int, stop: Stop, gave_up: Unanswered?) → Known = Known {
+    asked = self.asked,
+    told = self.told.and_stated(adds(ended(self.asked, self.told, nth, stop, gave_up)))
+  }
+fn answer_of(known: Known, turns: list[Turn]) → Answer
+  | _, [] → Answer.unanswered { why = out_of(Limit.search) }
+  | @known, [Turn.theories_found { @found }, ...@rest] → (
+    match known.told.raise(found, 0)
+    | Raised.halt { @why } → Answer.unanswered { why }
+    | _ → answer_of(known.learns(found), rest)
+  )
+  | @known, [Turn.ran { @stop, @gave_up }, ...@rest] → (
+    match answer_at(ended(known.asked, known.told, length(rest), stop, gave_up))
+    | none → answer_of(known.ran(length(rest), stop, gave_up), rest)
+    | @answer → answer
+  )
+  rule an_answer_fits_what_was_asked must then fits(
+    known.asked.computes,
+    known.asked.givens,
+    known.asked.goal,
+    result
+  )
 
 section solve_model_reading
 
@@ -143,9 +200,6 @@ fn woken(waits: set[Wait], said: set[Lit]) → set[Term] = (
   each wait ∈ waits where wait.guard ∈ said · wait.part
 )
 record Reading {
-  computes: Computes,
-  givens: list[Closed],
-  goal: Closed,
   model: Model,
   holds: Result[bool, Unanswered],
   tables: list[Table],
@@ -160,12 +214,17 @@ record Reading {
   counted: set[(Limit, int)],
   corrected: set[(FnSym, int)]
 }
-fn read_truly(r: Reading) → bool = (
-  (∀ f ∈ r.split ∪ r.broken · valid(r.computes, f))
+fn reading_of(asked: Asked, nth: int, said: set[Lit]) → Reading ∈ Reading where read_truly(
+  self,
+  asked
+)
+fn read_truly(r: Reading, asked: Asked) → bool = (
+  (∀ f ∈ r.split ∪ r.broken · may_be_stated(asked.computes, r.model, f))
   ∧ table_read(r.tables, r.table) ≠ TableRead.read_again
+  ∧ (r.broken = {} ⇒ r.model.keeps_what_is_computed(asked.computes))
   ∧ (
     r.holds = Result.ok { value = true }
-    ⇒ (∀ g ∈ r.givens · r.model.evaluates(g)) ∧ ¬ r.model.evaluates(r.goal)
+    ⇒ (∀ g ∈ asked.givens · r.model.evaluates(g)) ∧ ¬ r.model.evaluates(asked.goal)
   )
 )
 enum Blame = theory { theory: Theory.refining } | shared_views | computed { row: Row }
@@ -217,26 +276,13 @@ fn read_as(r: Reading) → RunEnd
       ∧ table_read(r.tables, r.table) ≠ TableRead.circular
     )
   )
-  rule a_true_reading_ends_in_what_is_so must then (
-    read_truly(r)
-    ⇒ (
-      match result
-      | RunEnd.facts { @stated, etc } → (∀ f ∈ stated · valid(r.computes, f))
-      | RunEnd.branch { @stated } → (∀ f ∈ stated · valid(r.computes, f))
-      | RunEnd.model { @model } → (∀ g ∈ r.givens · model.evaluates(g)) ∧ ¬ model.evaluates(r.goal)
-      | _ → true
-    )
-  )
   rule a_theory_past_its_limit_gives_no_model must then (
     (∃ one ∈ r.counted · one.0.stops(one.1) ≠ none) ⇒ ¬ (result is RunEnd.model)
   )
 section solve_one_search
 
 record Search {
-  computes: Computes,
   at: SearchAt,
-  givens: list[Closed],
-  goal: Closed,
   stated: set[Closed],
   rounds: int,
   left: Work,
@@ -246,14 +292,12 @@ enum SearchAt = lowering | running | answered
 enum SearchEvent =
   | lowered via observed
   | not_lowered { why: Unanswered } via observed
-  | ran { end: RunEnd, run: Run, spent: (int where self ≥ 1) } via observed
-  | tries_were_dropped via observed
+  | ran { end: RunEnd, spent: (int where self ≥ 1) } via observed
 
 effect answer_with(a: Answer) writes answer
   rule the_answer_is_kept must then answer' = a
 effect state_facts(facts: set[Closed]) writes stated, rounds
   rule a_round_states_its_facts must then stated' = stated ∪ facts ∧ rounds' = rounds + 1
-
 effect state_branch(facts: set[Closed]) writes stated
   rule a_branch_is_no_round must then stated' = stated ∪ facts
 effect spend(work: Work) writes left
@@ -264,19 +308,29 @@ machine solve_search over Search.at on SearchEvent initial lowering terminal ans
     | left = 0 → answered do answer_with(Answer.unanswered { why = out_of(Limit.search) })
     | else → running
   lowering on not_lowered { @why } → answered do answer_with(Answer.unanswered { why })
-  running on tries_were_dropped → stay
-  running on ran { @end, @spent, etc }
-    | end is RunEnd.model { @model } → answered do answer_with(Answer.refuted { model })
-    | end is RunEnd.no_model { @used } → answered do answer_with(Answer.proved { used })
-    | end is RunEnd.no_answer { @why } → answered do answer_with(Answer.unanswered { why })
+  running on ran { @end, @spent }
+    | answer_at(end) is Answer.proved { @used } → answered do answer_with(Answer.proved { used })
+    | answer_at(end) is Answer.refuted { @model } → answered do answer_with(
+      Answer.refuted { model }
+    )
+    | answer_at(end) is Answer.unanswered { @why } → answered do answer_with(
+      Answer.unanswered { why }
+    )
     | end is RunEnd.facts { @ends } ∧ rounds = most_rounds → answered do answer_with(
       Answer.unanswered { why = ends }
     )
     | spent ≥ left → answered do answer_with(Answer.unanswered { why = out_of(Limit.search) })
-    | end is RunEnd.branch { @stated } → lowering do state_branch(stated), spend(spent)
-    | end is RunEnd.facts { @stated } → lowering do state_facts(stated), spend(spent)
+    | end is RunEnd.branch → lowering do state_branch(adds(end)), spend(spent)
+    | end is RunEnd.facts → lowering do state_facts(adds(end)), spend(spent)
     | end is RunEnd.parts_to_enter → lowering do spend(spent)
     | else → stay do spend(spent)
+  rule a_search_ends_as_its_run_did_or_with_no_answer must when at = running ∧ ran { @end } then (
+    at' = answered
+    ⇒ answer' = answer_at(end) ∨ (answer_at(end) = none ∧ answer' is Answer.unanswered)
+  )
+  rule a_search_with_no_work_left_only_says_so must when lowered ∧ left = 0 then (
+    at = lowering ⇒ answer' = Answer.unanswered { why = out_of(Limit.search) }
+  )
   rule a_run_that_goes_on_leaves_less_work must when at = running ∧ ran then (
     at' = answered ∨ left' < left
   )

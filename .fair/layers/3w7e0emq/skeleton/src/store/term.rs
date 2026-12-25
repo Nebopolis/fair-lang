@@ -442,7 +442,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
     }
 
     /// What `valued` gives each term, as terms: each truth, number and
-    /// value of a finite sort, each char, sequence and data value written
+    /// value of a finite sort, each char, sequence, set and data value written
     /// out, and of the other values and sets, which two are one and which
     /// set holds which value, and of the time points, the two gaps against
     /// the first that fix each difference. Whether one is or holds a number or is
@@ -456,6 +456,16 @@ impl<K: Clone + Eq + Hash> Store<K> {
 
     /// The keys of the variables the terms read, each once.
     pub(crate) fn reads(&self, terms: &[TermId]) -> Vec<&K> {
+        todo!()
+    }
+
+    /// The variables the terms read whose key `picks` holds of, each once.
+    pub(crate) fn vars(&self, terms: &[TermId], picks: &dyn Fn(&K) -> bool) -> Vec<TermId> {
+        todo!()
+    }
+
+    /// The variables the terms read, each once, with its key.
+    fn vars_read(&self, terms: &[TermId]) -> impl Iterator<Item = (TermId, &K)> {
         todo!()
     }
 

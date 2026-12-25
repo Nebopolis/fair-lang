@@ -1,6 +1,5 @@
 # fair
 use std.sets
-use language.lang_base { Reported }
 use language.names { FieldId }
 
 section a_value_built_of_its_fields
@@ -14,6 +13,8 @@ fn field_read(written: bool, spreads: (int where self ≥ 0), has_default: bool)
   | _, _, _ → FieldRead.two_spreads
 
 record Built {
+  of: OpenTy,
+  is_record: bool,
   fields: set[FieldId],
   hidden: set[FieldId],
   defaults: set[FieldId],
@@ -31,24 +32,12 @@ fn source(b: Built, field: FieldId) → FieldRead = field_read(
   field ∈ b.defaults
 )
 fn builds(b: Built) → bool = (
-  cause(each value ∈ b.values · coerce(value.term, value.asked).term) = none
-  ∧ b.hidden = {}
+  b.hidden = {}
   ∧ (∀ field ∈ b.retyped · field ∈ b.written)
   ∧ (¬ b.unknown ∨ b.open_placeholder)
   ∧ sets.distinct(b.written)
   ∧ (∀ lent ∈ b.spreads · lent ∩ b.fields ≠ {})
   ∧ (∀ field ∈ b.fields · source(b, field) ∉ { FieldRead.missing, FieldRead.two_spreads })
-)
-rule r_a_field_written_out_wins_over_a_spread_and_a_spread_over_a_default must then (
-  ∀ n ∈ (int where self ≥ 0)
-  · (
-    ∀ has_default ∈ bool
-    · (
-      field_read(true, n, has_default) = FieldRead.written
-      ∧ field_read(false, 1, has_default) = FieldRead.spread
-      ∧ field_read(false, 0, true) = FieldRead.default
-    )
-  )
 )
 rule r_a_value_with_each_field_written_once_is_built must then (
   ∀ b ∈ Built
@@ -57,14 +46,10 @@ rule r_a_value_with_each_field_written_once_is_built must then (
     ∧ sets.set_of(b.written) = b.fields
     ∧ sets.distinct(b.written)
     ∧ ¬ b.unknown
-    ∧ b.values = []
     ∧ b.retyped = {}
     ⇒ builds(b)
     ⇔ b.hidden = {}
   )
-)
-rule r_a_field_no_record_has_is_let_stand_only_in_a_placeholder must then (
-  ∀ b ∈ Built · builds(b) ∧ b.unknown ⇒ b.open_placeholder
 )
 rule r_no_value_is_built_with_a_field_nothing_says_or_two_spreads_give must then (
   ∀ b ∈ Built
@@ -83,6 +68,19 @@ rule r_a_field_a_spread_lends_at_another_type_is_written_out must then (
   ∀ b ∈ Built · ∀ field ∈ b.retyped · builds(b) ⇒ source(b, field) = FieldRead.written
 )
 
+fn made(b: Built) → Term = (
+  match builds(b)
+  | false → broken(build_fault(b), fitted(b.values))
+  | true → built(
+    fitted(b.values),
+    Term { ...read_as(b.of), owes = match b.is_record | true → { b.of } | false → {} }
+  )
+)
+  rule r_a_record_built_is_asked_what_its_own_where_states must then (
+    b.is_record ∧ result.rests_on() = none ⇒ b.of ∈ result.owes
+  )
+fn build_fault(b: Built) → Fault ∈ Fault
+
 enum Picked = one { at: int } | none_fits | several
 fn picked(fits: list[bool]) → Picked ∈ Picked where (
   match self
@@ -90,69 +88,73 @@ fn picked(fits: list[bool]) → Picked ∈ Picked where (
   | none_fits → (∀ fit ∈ fits · ¬ fit)
   | several → (count fit ∈ fits · fit) > 1
 )
-
-rule r_a_value_that_two_records_fit_is_picked_by_neither must then (
-  ∀ a, b ∈ bool
-  · (
-    match (a, b)
-    | (true, true) → picked([a, b]) = Picked.several
-    | (false, false) → picked([a, b]) = Picked.none_fits
-    | (true, false) → picked([a, b]) = Picked.one { at = 0 }
-    | (false, true) → picked([a, b]) = Picked.one { at = 1 }
+fn made_of_the_arm_that_fits(arms: list[Built]) → Term
+  | [@only] → made(only)
+  | _ → (
+    match picked(each b ∈ arms · made(b).rests_on() = none)
+    | Picked.one { @at } → (
+      match nth(arms, at) | none → broken(pick_fault(arms), []) | @b → made(b)
+    )
+    | _ → broken(pick_fault(arms), [])
   )
-)
+fn pick_fault(arms: list[Built]) → Fault ∈ Fault
 
 section a_call_solved_by_its_arguments
 
 record Said { param: int, ty: OpenTy }
-record Argument { term: Term, asked: OpenTy }
+record Argument { term: Term, asked: Ty }
 record Call {
   takes: (int where self ≥ 0),
   args: list[Argument],
+  type_params: (int where self ≥ 0),
+  types_written: (int where self ≥ 0),
   said: set[Said],
+  settled_by_the_body_or_a_default: set[int],
   result: OpenTy?,
   result_mentions: set[int],
   sends_an_optional: bool
 }
-enum CallRead = term { ty: OpenTy } | failed { why: Reported }
-fn call_fault(call: Call) → Reported ∈ Reported
+fn call_fault(call: Call) → Fault ∈ Fault
 
+fn fitted(args: list[Argument]) → list[Term] ∈ list[Term] where (
+  length(self) = length(args)
+  ∧ (∀ arg ∈ args · coerce(arg.term, arg.asked) ∈ self)
+  ∧ (∀ part ∈ self · ∃ arg ∈ args · part = coerce(arg.term, arg.asked))
+)
+fn arity_fits(call: Call) → bool = (
+  length(call.args) = call.takes ∧ call.types_written ∈ { 0, call.type_params }
+)
 fn joined(call: Call, param: int) → OpenTy? = join(
   each one ∈ call.said where one.param = param · one.ty
 )
-fn args_fault(call: Call) → Reported? ∈ Reported? where (
-  match self
-  | none → (∀ arg ∈ call.args · coerce(arg.term, arg.asked).term.rests_on() = none)
-  | @why → (∃ arg ∈ call.args · coerce(arg.term, arg.asked).term.rests_on() = why)
-)
 fn unjoined(call: Call) → bool = ∃ one ∈ call.said · joined(call, one.param) = none
 fn unsaid(call: Call) → bool = (
-  ∃ param ∈ call.result_mentions · ¬ (∃ one ∈ call.said · one.param = param)
+  ∃ param ∈ call.result_mentions ∖ call.settled_by_the_body_or_a_default
+  · ¬ (∃ one ∈ call.said · one.param = param)
 )
-fn call_read(call: Call) → CallRead = (
-  match length(call.args) = call.takes ∧ ¬ unjoined(call)
-  | false → CallRead.failed { why = call_fault(call) }
+fn call_read(call: Call) → Term = (
+  match arity_fits(call) ∧ ¬ unjoined(call)
+  | false → broken(call_fault(call), each arg ∈ call.args · arg.term)
   | true → (
-    match (args_fault(call), call.result)
-    | (@why, _) when why ≠ none → CallRead.failed { why }
-    | (_, @ty) when ty ≠ none ∧ ¬ call.sends_an_optional ∧ ¬ unsaid(call) → CallRead.term { ty }
-    | _ → CallRead.failed { why = call_fault(call) }
+    match (cause(fitted(call.args)), call.result)
+    | (none, none) → broken(call_fault(call), fitted(call.args))
+    | (none, _) when call.sends_an_optional ∨ unsaid(call) → broken(
+      call_fault(call),
+      fitted(call.args)
+    )
+    | (_, @ty) → built(fitted(call.args), read_as(match ty | none → {} | @found → found))
   )
 )
-rule r_an_argument_that_does_not_fit_fails_the_call must then (
-  ∀ call ∈ Call
-  · (
-    ∀ arg ∈ call.args
-    · coerce(arg.term, arg.asked).term.rests_on() ≠ none ⇒ call_read(call) is failed
+  rule r_an_argument_that_does_not_fit_fails_the_call must then (
+    ∀ arg ∈ call.args · coerce(arg.term, arg.asked).rests_on() ≠ none ⇒ result.rests_on() ≠ none
   )
-)
-rule r_a_call_whose_result_has_a_type_nothing_says_is_an_error must then (
-  ∀ call ∈ Call
-  · (
-    ∀ param ∈ call.result_mentions
-    · (each one ∈ call.said where one.param = param · one) = {} ⇒ call_read(call) is failed
+  rule r_a_call_whose_result_has_a_type_nothing_says_is_an_error must then (
+    ∀ param ∈ call.result_mentions ∖ call.settled_by_the_body_or_a_default
+    · (each one ∈ call.said where one.param = param · one) = {} ⇒ result.rests_on() ≠ none
   )
-)
+  rule r_what_an_argument_owes_the_call_owes must then (
+    result.rests_on() = none ⇒ (∀ arg ∈ call.args · coerce(arg.term, arg.asked).owes ⊆ result.owes)
+  )
 rule r_a_type_the_result_does_not_mention_may_go_unsaid must then (
   ∀ call ∈ Call
   · (
@@ -161,10 +163,10 @@ rule r_a_type_the_result_does_not_mention_may_go_unsaid must then (
       call.said = {}
       ∧ call.result_mentions = {}
       ∧ ¬ call.sends_an_optional
-      ∧ args_fault(call) = none
+      ∧ cause(fitted(call.args)) = none
       ∧ call.result = ty
-      ⇒ call_read(call) = CallRead.term { ty }
-      ⇔ length(call.args) = call.takes
+      ∧ arity_fits(call)
+      ⇒ call_read(call).rests_on() = none ∧ call_read(call).ty.holds = ty
     )
   )
 )

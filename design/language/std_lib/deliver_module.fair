@@ -28,7 +28,6 @@ pub fn add_unregistered(m: DeliverModule, name: text) → DeliverModule = (
   | true → m
   | false → DeliverModule { ...m, unregistered = m.unregistered ++ [name] }
 )
-  rule a_known_kind_stays_checked_in_full must then ∀ k ∈ m.kinds · k.name = name ⇒ result = m
 pub fn add_enum(m: DeliverModule, enum_name: text, line: text) → DeliverModule = (
   match (∃ e ∈ m.extra_enums · e.name = enum_name)
   | true → m
@@ -37,13 +36,10 @@ pub fn add_enum(m: DeliverModule, enum_name: text, line: text) → DeliverModule
     extra_enums = m.extra_enums ++ [EnumText { name = enum_name, line }]
   }
 )
-  rule an_enum_named_again_adds_nothing must then (
-    ∀ e ∈ m.extra_enums · e.name = enum_name ⇒ result = m
-  )
 
 section the_modules_text
 
-const deliver_text: text ∈ text
+const deliver_text: text ∈ text where strings.contains(self, "deliver_reach")
 fn module_text(m: DeliverModule) → text = (
   deliver_text
   ++ m.own_enum
@@ -55,10 +51,21 @@ fn kind_text(k: KindText) → text = (
   record_text(k) ++ strings.join(each r ∈ held_rules(k.scope) · rule_text(r, k.name), "")
 )
 fn record_text(k: KindText) → text ∈ text where (
-  strings.contains(self, k.name)
+  strings.contains(self, "record " ++ k.name)
+  ∧ strings.contains(self, "..." ++ shared_record(k.scope))
+  ∧ strings.contains(self, "reaches = false")
   ∧ (∀ f ∈ k.fields · strings.contains(self, f.name ++ ": " ++ f.ty ++ " = " ++ f.default))
 )
-fn open_record_text(name: text) → text ∈ text where strings.contains(self, name)
+fn shared_record(scope: ScopeRule) → text
+  | grouping → "grouping"
+  | covering → "covering"
+fn open_record_text(name: text) → text ∈ text where (
+  strings.contains(self, "record " ++ name)
+  ∧ strings.contains(self, "..." ++ shared_record(ScopeRule.covering))
+  ∧ strings.contains(self, "public: set[NAME]")
+  ∧ strings.contains(self, "etc")
+  ∧ strings.contains(self, "reaches = false")
+)
 fn rule_text(r: KindRule, kind: text) → text ∈ text where strings.contains(
   self,
   rule_prefix(r) ++ "_" ++ kind

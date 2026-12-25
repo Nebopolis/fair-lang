@@ -81,22 +81,34 @@ fn mapped_run[D](fields: list[Walked[D]], moves: map[NonNeg, NonNeg]) → Result
 
 section containers_sorted_by_key
 
-fn rekeyed[V](entries: map[NonNeg, V], moves: map[NonNeg, NonNeg]) → map[NonNeg, V] ∈ map[
-  NonNeg,
-  V
-] where (
-  ∀ to ∈ NonNeg · to ∈ sets.keys(self) ⇔ (∃ from ∈ sets.keys(entries) · lookup(moves, from) = to)
-)
-rule two_keys_moved_to_one_leave_one_entry must then (
-  ∀ entries ∈ map[NonNeg, int]
-  · (
-    ∀ moves ∈ map[NonNeg, NonNeg]
-    · (
-      ∀ from, to ∈ NonNeg
+fn rekeyed[V](entries: map[NonNeg, V], moves: map[NonNeg, NonNeg]) → Result[
+  map[NonNeg, V],
+  NonNeg
+] ∈ Result[map[NonNeg, V], NonNeg] where (
+  match self
+  | Result.err { @error } → error ∈ sets.keys(entries) ∧ error ∉ sets.keys(moves)
+  | Result.ok { @value } → (
+    (∀ from ∈ sets.keys(entries) · from ∈ sets.keys(moves))
+    ∧ (
+      ∀ to ∈ NonNeg
+      · to ∈ sets.keys(value) ⇔ (∃ from ∈ sets.keys(entries) · lookup(moves, from) = to)
+    )
+    ∧ (
+      ∀ from ∈ sets.keys(entries)
       · (
-        from ∈ sets.keys(entries) ∧ lookup(moves, from) = to
-        ⇒ to ∈ sets.keys(rekeyed(entries, moves))
+        match lookup(moves, from)
+        | none → false
+        | @to when (∃ later ∈ sets.keys(entries) · from < later ∧ lookup(moves, later) = to) → true
+        | @to → lookup(value, to) = lookup(entries, from)
       )
     )
+  )
+)
+rule of_two_keys_moved_to_one_the_later_stays must then (
+  ∀ was, later ∈ int
+  · (
+    match rekeyed({ 1: was, 2: later }, { 1: 7, 2: 7 })
+    | Result.ok { @value } → lookup(value, 7) = later
+    | _ → false
   )
 )

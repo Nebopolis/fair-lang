@@ -864,16 +864,21 @@ impl Design {
 
     /// The findings of `checked`, this design's own check, on the node
     /// `region` names and what it reads, or on the files of the folder it
-    /// names, with the nodes in that region.
+    /// names, with the nodes in that region. Each node takes its key from the ids table, so a row
+    /// of it that does not read is in every region.
     pub(crate) fn scope(&self, checked: &super::Checked, region: &Region) -> Scoped {
-        match &region.0 {
+        let mut scoped = match &region.0 {
             Regions::Folder(folder) => self.folder_scope(checked, folder),
             Regions::Node(key) => self.node_scope(checked, *key),
-        }
+        };
+        let unread = fair_syntax::ParseCode::Table.declared();
+        let rows = (checked.findings().iter()).filter(|one| one.key().code == unread);
+        scoped.findings.extend(rows.cloned());
+        scoped
     }
 
-    /// The findings of `checked` on the files of `folder`, with the nodes
-    /// at its top.
+    /// The findings of `checked` on the files of `folder` and of the folders inside it, with the
+    /// nodes at its top.
     fn folder_scope(&self, checked: &super::Checked, folder: &FolderPath) -> Scoped {
         let (mut nodes, mut findings) = (Vec::new(), Vec::new());
         for part in self.top_parts(folder) {
@@ -881,7 +886,7 @@ impl Design {
         }
         for finding in checked.findings() {
             if let Some(path) = finding.at().as_design().and_then(|at| at.file.as_fair())
-                && path.folder() == folder
+                && path.folder().lies_in(folder)
             {
                 findings.push(finding.clone());
             }

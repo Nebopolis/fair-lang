@@ -3,12 +3,13 @@
 section solve_terms
 
 pub opaque record Term {
+  id: int,
   sort: Sort,
   is_a_law: bool,
   states_a_law: bool,
   reads_an_open_variable: bool
 }
-pub opaque record FnSym { takes: list[Sort], gives: Sort }
+pub opaque record FnSym { at: int, takes: list[Sort], gives: Sort }
 pub enum Sort =
   | bool_sort
   | int_sort
@@ -83,6 +84,9 @@ pub fn apply(f: FnSym, args: list[Term]) → Result[Term, Error] ∈ Result[Term
   | Result.err { @error } → error.refusal ∈ { Refusal.wrong_sort, Refusal.wrong_count }
 )
 pub fn closed(truth: Term, open_binders: int) → Result[Closed, Error]
+  | @t, _ when t.sort ≠ Sort.bool_sort → Result.err {
+    error = Error { refusal = Refusal.wrong_sort }
+  }
   | @t, 0 when ¬ t.reads_an_open_variable → Result.ok { value = Closed { term = t } }
   | _, _ → Result.err { error = Error { refusal = Refusal.unbound } }
 

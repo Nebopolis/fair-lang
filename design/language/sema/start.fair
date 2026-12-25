@@ -1,0 +1,311 @@
+# fair
+use language.names { MachineId, RuleId }
+use std.sets
+
+section the_rules_a_run_starts_by
+
+enum GivenTo = every | later | later_of_machines
+
+record AtStart { rule: RuleId, of_each: MachineId?, reads: Reach, to: GivenTo, ends: bool }
+
+fn is_at_start(one: Holding, stated: StatedRule) → bool = (
+  one.holds(stated)
+  ∧ stated.is_assumed_before_a_step()
+  ∧ (one.is_own(stated) ∨ stated.route.rule.stands = RuleStands.design)
+)
+
+fn may_end(one: Holding) → bool = (
+  one.model.collection = none ∧ (∃ step ∈ one.model.steps · step.exits())
+)
+
+fn may_gain(design: EveryStep, one: Holding) → bool = (
+  match one.model.collection
+  | none → false
+  | @many → (
+    design.beside.covers(many)
+    ∨ (∃ other ∈ design.machines · ∃ step ∈ other.model.steps · step.writes.covers(many))
+  )
+)
+
+fn tied(`reads`: Reach, conditions: set[Place]) → Reach = (
+  match `reads`
+  | Reach.everything { etc } → `reads`
+  | Reach.places { each = @places } → Reach.places {
+    each = places ∪ (each one ∈ conditions where (∃ place ∈ places · one.holds(place)) · one)
+  }
+)
+  rule what_a_condition_reads_is_read_with_each_part_of_it must then (
+    ∀ one ∈ conditions
+    · (
+      ∀ place, other ∈ Place
+      · (
+        `reads` = Reach.places { each = { place } } ∧ one.holds(place) ∧ one.holds(other)
+        ⇒ result.covers(other)
+      )
+    )
+  )
+
+fn given_to(stated: StatedRule, asked: GivenTo) → GivenTo = (
+  match stated.route.not_asked() | NotAsked.assumed → GivenTo.every | _ → asked
+)
+
+fn at_start_of(one: Holding, stated: StatedRule, conditions: set[Place]) → AtStart = (
+  match one.is_own(stated) ∧ one.one_of_many(stated) ≠ none
+  | @of_each → AtStart {
+    rule = stated.route.rule.rule,
+    of_each = match of_each | true → one.model.id | false → none,
+    reads = tied(stated.reads, conditions).join(
+      match (of_each, one.model.collection)
+      | (true, @many) when many ≠ none → Reach.places { each = { many } }
+      | _ → Reach.places { each = {} }
+    ),
+    to = given_to(stated, GivenTo.later_of_machines),
+    ends = one.is_own(stated) ∧ may_end(one)
+  }
+)
+
+fn at_rest(stated: StatedRule, conditions: set[Place]) → AtStart = AtStart {
+  rule = stated.route.rule.rule,
+  of_each = none,
+  reads = tied(stated.reads, conditions),
+  to = given_to(stated, GivenTo.later),
+  ends = false
+}
+
+fn every_at_start(design: EveryStep, rules: set[StatedRule], conditions: set[Place]) → list[
+  AtStart
+] ∈ list[AtStart] where (
+  sets.distinct(self)
+  ∧ (
+    sets.set_of(self)
+    = (
+      (each stated ∈ rules where design.leaves_at_rest(stated) · at_rest(stated, conditions))
+      ∪ sets.union_all(
+        each one ∈ design.machines
+        · each stated ∈ rules where is_at_start(one, stated) · at_start_of(one, stated, conditions)
+      )
+    )
+  )
+)
+
+section what_a_rule_is_asked_with_where_a_run_starts
+
+pub record Starter { id: MachineId, stands: Place, is_many: bool, gains: bool, ends: bool } where (
+  (gains ⇒ is_many) ∧ (ends ⇒ ¬ is_many)
+)
+
+fn starter_of(design: EveryStep, one: Holding) → Starter = Starter {
+  id = one.model.id,
+  stands = match one.model.collection | none → one.model.state | @many → many,
+  is_many = one.model.collection ≠ none,
+  gains = may_gain(design, one),
+  ends = may_end(one)
+}
+
+pub record StartRule { rule: RuleId, of_each: MachineId?, is_asked: bool, ends: bool }
+
+fn start_rule(one: AtStart) → StartRule = StartRule {
+  rule = one.rule,
+  of_each = one.of_each,
+  is_asked = one.to ≠ GivenTo.every,
+  ends = one.ends
+}
+
+fn is_given(all: list[AtStart], one: AtStart, asked: AtStart, starter: Starter?) → bool = (
+  one ≠ asked
+  ∧ (
+    match one.to
+    | GivenTo.every → true
+    | GivenTo.later → starter ≠ none ∨ sets.precedes(all, one, asked)
+    | GivenTo.later_of_machines → starter ≠ none ∧ sets.precedes(all, one, asked)
+  )
+)
+
+fn gathered(first: Reach, among: set[AtStart]) → set[AtStart] ∈ set[AtStart] where (
+  is_gathered(first, among, self)
+  ∧ (∀ other ∈ set[AtStart] · is_gathered(first, among, other) ⇒ self ⊆ other)
+)
+fn is_gathered(first: Reach, among: set[AtStart], found: set[AtStart]) → bool = (
+  found ⊆ among ∧ (∀ one ∈ among · bears_on(first, found, one.reads) ⇒ one ∈ found)
+)
+fn bears_on(first: Reach, found: set[AtStart], `reads`: Reach) → bool = (
+  `reads`.meets(first) ∨ (∃ one ∈ found · `reads`.meets(one.reads))
+)
+
+fn read_first(asked: AtStart, starter: Starter?) → Reach = (
+  match starter
+  | none → asked.reads
+  | @one → asked.reads.join(Reach.places { each = { one.stands } })
+)
+
+pub record Start {
+  first: list[Starter],
+  there: list[Starter],
+  rules: (list[StartRule] where self ≠ []),
+  machines: list[Starter]
+}
+  op many(self) → list[Starter] = each one ∈ self.machines where one.is_many · one
+  op asked(self) → StartRule? = nth(self.rules, length(self.rules) - 1)
+  pub op at_once(self) → Start = _ { ...self, there = self.many() }
+  pub op states(self) → list[Start] = (
+    [self]
+    ++ (each one ∈ self.many() where ¬ one.gains · _ { ...self, there = [one] })
+    ++ self.later_states()
+  )
+    rule each_machine_that_runs_many_has_one_there must then (
+      ∀ one ∈ self.many() · ¬ one.gains ⇒ (∃ state ∈ result · state.there = [one])
+    )
+    rule the_first_is_the_state_a_run_starts_in must then nth(result, 0) = self
+  op lasting(self) → list[StartRule] = each one ∈ self.rules where ¬ one.ends · one
+    rule nothing_that_may_end_is_among_them must then ∀ one ∈ result · ¬ one.ends
+  op later_states(self) → list[Start] = (
+    match self.asked()
+    | @asked when asked ≠ none ∧ ¬ asked.ends ∧ self.lasting() ≠ [] → (
+      each one ∈ self.many()
+      where one.gains
+      · Start { first = [], there = [one], rules = self.lasting(), machines = self.machines }
+    )
+    | _ → []
+  )
+    rule an_instance_that_may_come_later_starts_with_what_still_holds must then (
+      ∀ state ∈ result · state.first = [] ∧ state.rules = self.lasting()
+    )
+  pub op is_alone(self) → bool = length(self.rules) < 2 ∧ self.machines = []
+  pub op is_asked_apart(self, id: RuleId) → bool = (
+    ∃ one ∈ take(self.rules, length(self.rules) - 1) · one.rule = id ∧ one.is_asked
+  )
+
+fn start_of(
+  all: list[AtStart],
+  asked: AtStart,
+  starter: Starter?,
+  machines: list[Starter]
+) → Start = (
+  match gathered(
+    read_first(asked, starter),
+    each one ∈ sets.set_of(all) where is_given(all, one, asked, starter) · one
+  )
+  | @found → (
+    match (
+      (match starter | none → [] | @one → [one])
+      ++ (
+        each other ∈ machines
+        where (
+          other ≠ starter
+          ∧ bears_on(read_first(asked, starter), found, Reach.places { each = { other.stands } })
+        )
+        · other
+      )
+    )
+    | @read → Start {
+      first = read,
+      there = [],
+      rules = (each one ∈ all where one ∈ found · start_rule(one)) ++ [start_rule(asked)],
+      machines = read
+    }
+  )
+)
+  rule the_rule_asked_comes_last must then result.asked() = start_rule(asked)
+  rule the_machine_it_starts_is_read_first must then starter ≠ none ⇒ nth(result.first, 0) = starter
+
+section what_a_start_guarantees
+
+rule r_a_state_rule_of_a_machine_is_asked_where_its_run_starts must then (
+  ∀ one ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      one.is_own(stated)
+      ∧ stated.is_assumed_before_a_step()
+      ∧ stated.route.rule.reads = RuleReads.values
+      ⇒ is_at_start(one, stated)
+    )
+  )
+)
+rule r_a_rule_of_another_machine_is_not_asked_where_this_one_starts must then (
+  ∀ one ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · stated.route.rule.stands is `machine` ∧ ¬ one.is_own(stated) ⇒ ¬ is_at_start(one, stated)
+  )
+)
+rule r_each_state_rule_of_the_design_is_among_those_a_run_starts_by must then (
+  ∀ design ∈ EveryStep
+  · (
+    ∀ rules ∈ set[StatedRule]
+    · (
+      ∀ conditions ∈ set[Place]
+      · (
+        ∀ stated ∈ rules
+        · (
+          (
+            design.leaves_at_rest(stated)
+            ⇒ at_rest(stated, conditions) ∈ every_at_start(design, rules, conditions)
+          )
+          ∧ (
+            ∀ one ∈ design.machines
+            · (
+              is_at_start(one, stated)
+              ⇒ at_start_of(one, stated, conditions) ∈ every_at_start(design, rules, conditions)
+            )
+          )
+        )
+      )
+    )
+  )
+)
+rule r_a_rule_over_what_nothing_changes_is_given_before_any_of_a_machine must then (
+  ∀ one ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ conditions ∈ set[Place]
+      · (
+        at_start_of(one, stated, conditions).to ≠ GivenTo.later
+        ∧ at_rest(stated, conditions).to ≠ GivenTo.later_of_machines
+      )
+    )
+  )
+)
+rule r_an_instance_may_come_where_a_step_writes_the_whole_of_the_many must then (
+  ∀ design ∈ EveryStep
+  · (
+    ∀ one ∈ Holding
+    · (
+      ∀ other ∈ design.machines
+      · (
+        ∀ step ∈ other.model.steps
+        · (
+          ∀ many ∈ Place
+          · one.model.collection = many ∧ step.writes.covers(many) ⇒ starter_of(design, one).gains
+        )
+      )
+    )
+  )
+)
+rule r_no_two_rules_that_are_asked_are_each_given_to_the_other must then (
+  ∀ all ∈ list[AtStart]
+  · (
+    ∀ one, other ∈ AtStart
+    · (
+      ∀ of_one, of_other ∈ Starter?
+      · (
+        one.to ≠ GivenTo.every
+        ∧ other.to ≠ GivenTo.every
+        ∧ (of_one ≠ none ⇔ one.to = GivenTo.later_of_machines)
+        ∧ (of_other ≠ none ⇔ other.to = GivenTo.later_of_machines)
+        ⇒ ¬ (is_given(all, one, other, of_other) ∧ is_given(all, other, one, of_one))
+      )
+    )
+  )
+)
+rule r_a_rule_taken_by_assumption_is_given_to_each_other must then (
+  ∀ all ∈ list[AtStart]
+  · (
+    ∀ one, asked ∈ AtStart
+    · (
+      ∀ starter ∈ Starter?
+      · one.to = GivenTo.every ∧ one ≠ asked ⇒ is_given(all, one, asked, starter)
+    )
+  )
+)

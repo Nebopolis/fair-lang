@@ -1,5 +1,7 @@
 # fair
-use language { Design, ProverLimits }
+use std.observed { observed }
+use language { Design }
+use language.prove { ProverLimits, default_limits }
 use model { BuiltinChecker, CheckOutcome, Crossing, LoweredMachine, ModelChecker, ProbeCoverage }
 use model { ProbeObservation, ProductOutcome, Stands, TlcChecker, TraceReport, Z3 }
 use model { check_design, check_interacting_products, lower_design }
@@ -18,13 +20,13 @@ fn runs_probes(c: Command) → bool = (
 fn needs_machine(c: Command) → bool = (
   match c
   | Command.verify { @emit, @traces, @witnesses, @product, @tlc, @z3, etc } → (
-    ¬ z3 ∧ (¬ runs_probes(c) ∨ emit ≠ none ∨ traces ≠ none ∨ witnesses ≠ none ∨ product ∨ tlc)
+    traces ≠ none ∨ witnesses ≠ none ∨ product ∨ tlc ∨ (¬ z3 ∧ (¬ runs_probes(c) ∨ emit ≠ none))
   )
   | _ → false
 )
 fn asks_coverage(c: Command) → bool = c is verify { require_coverage = true }
 fn machines_part(c: Command, outcomes: list[CheckOutcome]) → Part = (
-  match needs_machine(c) ∧ outcomes = []
+  match (needs_machine(c) ∧ outcomes = []) ∨ (∃ o ∈ outcomes · o is unavailable)
   | true → Part.nothing_there
   | false → part_where(∀ o ∈ outcomes · ¬ (o is deadlock ∨ o is violation))
 )
@@ -77,27 +79,18 @@ fn second_prover(c: Command, cores: (int where self ≥ 1)) → Z3? = (
   }
   | _ → none
 )
-const default_work: int = 20_000_000
-const default_timeline: int = 2048
-fn limits_asked(work: int?, timeline: int?) → ProverLimits = (
-  match (work, timeline)
-  | (none, none) → ProverLimits.default
-  | (@w, @t) → ProverLimits.chosen {
-    work = match w | none → default_work | @most → most,
-    timeline = match t | none → default_timeline | @most → most
-  }
+fn cores → (int where self ≥ 1) ∈ int where self ≥ 1
+  via observed
+fn with_work(limits: ProverLimits, asked: (int where self ≥ 1)?) → ProverLimits = (
+  match asked | none → limits | @most → limits.with_work_budget(most)
 )
-rule r_a_command_with_no_limit_option_gets_the_kept_answer must then (
-  ∀ work, timeline ∈ int?
-  · limits_asked(work, timeline) = ProverLimits.default ⇔ work = none ∧ timeline = none
+fn with_timeline(limits: ProverLimits, asked: (int where self ≥ 1)?) → ProverLimits = (
+  match asked | none → limits | @most → limits.with_timeline_points(most)
 )
-rule r_an_option_left_out_keeps_its_own_default must then (
-  ∀ n ∈ int
-  · (
-    limits_asked(n, none) = ProverLimits.chosen { work = n, timeline = default_timeline }
-    ∧ limits_asked(none, n) = ProverLimits.chosen { work = default_work, timeline = n }
-  )
-)
+fn limits_asked(
+  work: (int where self ≥ 1)?,
+  timeline: (int where self ≥ 1)?
+) → ProverLimits = with_timeline(with_work(default_limits, work), timeline)
 rule r_a_second_prover_is_asked_only_by_verify_with_z3 must then (
   ∀ c ∈ Command · second_prover(c, 1) ≠ none ⇒ c is verify { z3 = true }
 )
@@ -117,7 +110,7 @@ rule r_a_machine_found_stuck_or_unsound_fails must then (
     ∀ outcomes ∈ list[CheckOutcome]
     · (
       ∀ o ∈ outcomes
-      · o is deadlock ∨ o is violation ⇒ part_of(c, Seen.machines { outcomes }) = Part.wrong
+      · o is deadlock ∨ o is violation ⇒ part_of(c, Seen.machines { outcomes }) ≠ Part.well
     )
   )
 )

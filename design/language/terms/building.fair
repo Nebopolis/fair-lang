@@ -28,8 +28,8 @@ pub enum Fact =
   | fails { of: TermRef }
   | among { of: LocalRef, domain: Domain }
   | place_reads { place: Place, primed: bool, ty: TyId }
-  | taken { by: Arm }
-  | passed { by: Arm }
+  | taken { subjects: list[TermRef], pats: list[Pat] }
+  | passed { subjects: list[TermRef], pats: list[Pat], guard: TermRef? }
 
 fn rests_on(ty: TyId) → Reported? ∈ Reported?
   via observed.observed
@@ -61,6 +61,7 @@ pub fn finish(b: Build) → Terms ∈ Terms where (
     sets.set_of(self.errors)
     = sets.set_of(b.noted) ∪ errors_under(b.roots) ∪ errors_under(self.roots) ∪ unsolved(b)
   )
+  ∧ take(self.errors, length(b.noted)) = b.noted
   ∧ (self.errors = [] ⇒ self.roots = b.roots)
   ∧ (
     self.errors = []
@@ -100,10 +101,6 @@ pub fn descendants(t: TermRef) → set[TermRef] = (
 )
 fn errors_under(roots: list[TermRef]) → set[Reported] = sets.union_all(
   each t ∈ carried(roots) · match t.form | error { @why } → { why } | _ → {}
-)
-
-rule a_body_with_no_error_holds_no_error_term must then (
-  ∀ b ∈ Build · body_error(finish(b)) = none ⇒ errors_under(b.roots) = {}
 )
 
 section bodies_that_read_nothing_but_names

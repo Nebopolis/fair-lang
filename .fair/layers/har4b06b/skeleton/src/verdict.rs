@@ -287,6 +287,12 @@ fn readable(text: &str) -> String {
     todo!()
 }
 
+/// Where no state is one a run starts in: ` is false in each state m starts in
+/// that keeps q, so no run starts`.
+fn unstarted(why: &NoStart<'_>) -> CitedText<Cited> {
+    todo!()
+}
+
 /// Where a law cannot hold, where it was asked at values of its variables
 /// alone, and what it cannot hold with: ` where n = 10 with what f states`.
 fn against(stated: &[Declared<'_, Any>], at: &ModelReads<'_>) -> CitedText<Cited> {
@@ -374,6 +380,20 @@ pub(crate) enum Fits<'m> {
     Undecided(Blocker<'m>),
 }
 
+/// Why no state is one a run starts in, asked of a rule.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct NoStart<'m> {
+    /// The machine that would start there, none where nothing changes what the
+    /// rules read.
+    pub(crate) of: Option<Declared<'m, kind::Machine>>,
+    /// The other rules that cannot all hold.
+    pub(crate) beside: Vec<Declared<'m, kind::Rule>>,
+    /// Whether the rule asked is one of those that cannot.
+    pub(crate) is_one: bool,
+    /// Whether it is one of the instances the machine runs that would.
+    pub(crate) is_instance: bool,
+}
+
 /// What shows that a goal breaks. Its tag is how the ledger says so.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Witness<'m> {
@@ -399,6 +419,8 @@ pub(crate) enum Witness<'m> {
     /// What the solver proved cannot all hold at once: the rules of the
     /// calls among it.
     Contradicts(Vec<Declared<'m, kind::Rule>>),
+    /// Why no state is one a run starts in.
+    NoStart(NoStart<'m>),
     /// What the solver proved a law cannot hold with: the rules, the laws
     /// and the functions, definitions and ops whose contracts it was
     /// given, then the values of its variables it cannot hold at, where it

@@ -81,16 +81,29 @@ impl From<fair_os::OsError> for AppError {
 }
 
 pub(crate) fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(told) => return tell(&told),
+    };
     let mut out = io::stdout().lock();
     let mut err = io::stderr().lock();
-    match run(cli.command, &mut out, &mut err) {
+    let ran = run(cli.command, &mut out, &mut err);
+    match ran.and_then(|outcome| Ok(out.flush().map(|()| outcome)?)) {
         Ok(Outcome::Pass) => ExitCode::SUCCESS,
         Ok(Outcome::Fail) => ExitCode::from(1),
         Err(why) => {
             let _ = writeln!(err, "error: {why}");
             ExitCode::from(2)
         }
+    }
+}
+
+/// Prints the help, the version or the fault of a command line that asks for no command.
+fn tell(told: &clap::Error) -> ExitCode {
+    let printed = told.print().and_then(|()| io::stdout().flush());
+    match (printed, u8::try_from(told.exit_code())) {
+        (Ok(()), Ok(code)) => ExitCode::from(code),
+        _ => ExitCode::from(2),
     }
 }
 
@@ -244,6 +257,7 @@ fn answer(
             timeline_limit,
             strict_deliverables,
         } => run_check(
+            designs,
             &dir,
             scope.as_deref(),
             json,
@@ -289,7 +303,7 @@ fn answer(
                         at_once: cores(),
                     }),
                     probes: probe_args,
-                    mode: DeliverableMode::from_strict(strict_deliverables),
+                    deliverables: DeliverableMode::from_strict(strict_deliverables),
                 },
                 out,
                 err,
@@ -517,6 +531,7 @@ fn checked(design: &Design, limits: ProverLimits) -> Checked {
 }
 
 fn run_check(
+    designs: &Designs,
     dir: &Path,
     scope: Option<&str>,
     json: bool,
@@ -524,7 +539,7 @@ fn run_check(
     mode: DeliverableMode,
     out: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
-    let (design, _, _) = read_design(dir, mode)?;
+    let (design, _, _) = designs.load(dir, mode)?;
     let checked = checked(&design, limits);
     let scoped_findings: Vec<Finding>;
     let findings: &[Finding] = match scope {
@@ -846,7 +861,7 @@ struct VerifyArgs<'a> {
     tlc: bool,
     z3: Option<Z3>,
     probes: Option<ProbeArgs<'a>>,
-    mode: DeliverableMode,
+    deliverables: DeliverableMode,
 }
 
 fn run_verify(
@@ -856,33 +871,39 @@ fn run_verify(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
-    let (design, _, resolved_dir) = designs.load(dir, args.mode)?;
+    let (design, _, resolved_dir) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
+    // What a file that does not read says of a machine, its rules or its steps is not known.
+    if !design.unread().is_empty() {
+        let why = "nothing is verified while a file of the design does not read";
+        return Err(AppError(why.to_owned()));
+    }
     let results = check_design(&design, &BuiltinChecker);
     let lowered: Vec<LoweredMachine> = results.iter().map(|(m, _)| m.clone()).collect();
     let mut ok = true;
+    if matches!(args.deliverables, DeliverableMode::Strict) {
+        for kind in design.unregistered_deliverables() {
+            ok = false;
+            writeln!(err, "`deliver.{kind}` is no registered deliverable kind")?;
+        }
+    }
 
-    let needs_machine = args.probes.is_none()
-        || args.emit.is_some()
-        || args.traces.is_some()
-        || args.witnesses.is_some()
-        || args.product
-        || args.tlc;
-    if lowered.is_empty() && needs_machine && args.z3.is_none() {
+    let reads_machine =
+        args.traces.is_some() || args.witnesses.is_some() || args.product || args.tlc;
+    let has_other_work = args.z3.is_some() || (args.probes.is_some() && args.emit.is_none());
+    if lowered.is_empty() && (reads_machine || !has_other_work) {
         return Err(AppError(format!(
             "the design in {} declares no state machine, so there is nothing to verify",
             dir.display()
         )));
     }
 
-    if let Some(emit_dir) = args.emit {
-        let written = emit_lowered(emit_dir, &lowered).map_err(|why| AppError(why.to_string()))?;
-        writeln!(
-            out,
-            "emitted {} files into {}",
-            written.len(),
-            emit_dir.display()
-        )?;
-    }
+    let mut emitted = match args.emit {
+        Some(emit_dir) => {
+            let written = emit_lowered(emit_dir, &lowered);
+            written.map_err(|why| AppError(why.to_string()))?.len()
+        }
+        None => 0,
+    };
 
     if let Some(witness_path) = args.witnesses {
         let events: Vec<_> = lowered.iter().flat_map(covering_traces).flatten().collect();
@@ -895,17 +916,23 @@ fn run_verify(
         )?;
     }
 
-    let tlc = TlcChecker::default();
     for (machine, outcome) in &results {
         ok &= report_machine("builtin-bfs", machine, outcome, out, err)?;
-        if args.tlc {
-            let tlc_out = tlc.check(machine);
-            ok &= report_machine("tlc", machine, &tlc_out, out, err)?;
+    }
+    if args.tlc {
+        let tlc = TlcChecker::default();
+        for machine in &lowered {
+            ok &= report_machine("tlc", machine, &tlc.check(machine), out, err)?;
         }
     }
 
     if let Some(z3) = args.z3 {
-        ok &= report_crossed(&design, z3, args.emit, out, err)?;
+        let (agrees, kept) = report_crossed(&design, z3, args.emit, out, err)?;
+        ok &= agrees;
+        emitted += kept;
+    }
+    if let Some(emit_dir) = args.emit {
+        writeln!(out, "emitted {emitted} files into {}", emit_dir.display())?;
     }
 
     if args.product {
@@ -1000,14 +1027,14 @@ fn run_questions(
 }
 
 /// Reports how Z3 answers each goal the checker was asked, against what the
-/// checker decided.
+/// checker decided: whether none contradicts it, and how many scripts it kept.
 fn report_crossed(
     design: &Design,
     z3: Z3,
     keep: Option<&Path>,
     out: &mut dyn Write,
     err: &mut dyn Write,
-) -> Result<bool, AppError> {
+) -> Result<(bool, usize), AppError> {
     let questions = design.judged_questions()?;
     let crossed = z3.cross(&questions, keep).map_err(AppError)?;
     if questions.goals.is_empty() {
@@ -1047,16 +1074,18 @@ fn report_crossed(
         count(Stands::Further),
         count(Stands::Neither),
     )?;
-    Ok(count(Stands::Otherwise) == 0)
+    Ok((count(Stands::Otherwise) == 0, crossed.kept))
 }
 
+/// Reports what `backend` found of `machine`, and whether it passed. A backend that did not run
+/// found nothing, so its machine is a fault.
 fn report_machine(
     backend: &str,
     machine: &LoweredMachine,
     outcome: &CheckOutcome,
     out: &mut dyn Write,
     err: &mut dyn Write,
-) -> io::Result<bool> {
+) -> Result<bool, AppError> {
     let name = &machine.source_name;
     match outcome {
         CheckOutcome::Passed {
@@ -1110,10 +1139,9 @@ fn report_machine(
             )?;
             Ok(false)
         }
-        CheckOutcome::Unavailable { reason } => {
-            writeln!(err, "[{backend}] {name}: unavailable ({reason})")?;
-            Ok(true)
-        }
+        CheckOutcome::Unavailable { reason } => Err(AppError(format!(
+            "[{backend}] {name}: unavailable ({reason})"
+        ))),
     }
 }
 
@@ -1255,7 +1283,6 @@ fn run_probes(
         )));
     }
     let mut observations = Vec::with_capacity(specs.len());
-    let mut successful_specs = Vec::new();
     let mut ok = true;
     for spec in &specs {
         let obs = run_probe(spec, working_dir);
@@ -1263,8 +1290,6 @@ fn run_probes(
         if obs.status.is_failure() {
             ok = false;
             writeln!(err, "[probe] failed: {obs}")?;
-        } else {
-            successful_specs.push(spec.clone());
         }
         observations.push(obs);
     }
@@ -1273,7 +1298,7 @@ fn run_probes(
         .iter()
         .map(|path| path.word().to_string())
         .collect();
-    let cov = probe_coverage(&observed, &successful_specs);
+    let cov = probe_coverage(&observed, &observations);
     writeln!(
         out,
         "[probe] grounded {}/{} observed nodes",

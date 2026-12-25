@@ -15,13 +15,25 @@ pub opaque record Question {
   pub op remaining_budget(self) → Work = self.budget.goal
   pub op deduct_budget(self, work: Work) writes self.budget
     rule the_work_is_taken must then self.budget'.goal = less(self.budget.goal, work)
-  pub op add_givens(self, extra: list[Closed]) → Unanswered? writes self.givens
+  pub op add_givens(
+    self,
+    extra: list[Closed]
+  ) → Unanswered? writes self.givens, self.told, self.at, self.budget
     rule givens_are_added_or_the_caller_is_told_why must then (
       match result | none → self.givens' = self.givens ++ extra | _ → self.givens' = self.givens
     )
+    rule an_addition_that_worked_leaves_every_given_told must when result = none then (
+      extra ≠ [] ⇒ self.at' = SessionAt.sound ∧ self.told' = self.givens'
+    )
   op own_share(self, most: Work) → Work ∈ Work where self ≤ most ∧ most ≤ 4 × self
-  pub op check(self, c: Computes, step_cap: Work) → Answer writes self.budget
+  pub op check(self, c: Computes, step_cap: Work) → Answer writes self.budget, self.told, self.at
     rule the_answer_is_of_every_given must then fits(c, self.givens, self.goal, result)
+    rule a_session_left_sound_still_holds_every_given must then (
+      self.at' = SessionAt.sound ⇒ self.told' = self.givens
+    )
+    rule a_check_with_no_work_answers_nothing must when self.budget.goal = 0 ∨ step_cap = 0 then (
+      result = Answer.unanswered { why = out_of(Limit.search) }
+    )
     rule a_check_keeps_within_its_step must then (
       self.budget'.goal ≤ self.budget.goal
       ∧ (
@@ -29,13 +41,20 @@ pub opaque record Question {
         ∨ result is Answer.unanswered { why = faulted }
       )
     )
-pub fn question(givens: list[Closed], goal: Closed, budget: Work) → Question = Question {
-  at = SessionAt.sound,
-  givens,
-  told = givens,
-  goal,
-  budget = Budget.with_limit(budget)
-}
+pub fn question(givens: list[Closed], goal: Closed, budget: Work) → Result[
+  Question,
+  Unanswered
+] ∈ Result[Question, Unanswered] where (
+  match self
+  | Result.ok { @value } → (
+    value.at = SessionAt.sound
+    ∧ value.givens = givens
+    ∧ value.told = givens
+    ∧ value.goal = goal
+    ∧ value.budget.goal ≤ Budget.with_limit(budget).goal
+  )
+  | Result.err → true
+)
 enum SessionAt = sound | poisoned
 enum SessionEvent =
   | givens_lowered { extra: list[Closed] } via observed
@@ -85,9 +104,15 @@ pub fn check_in_turn(
   )
   | @own → own
 )
-  rule no_try_that_answered_is_lost must then (
-    result is Answer.unanswered
-    ⇒ owing_what_is_read is Answer.unanswered ∧ (from_few = none ∨ from_few = result)
+  rule no_try_that_answered_is_lost must when result is Answer.unanswered then (
+    (
+      match owing_what_is_read
+      | Answer.unanswered { @why } → (
+        why.owing_more_may_answer() ⇒ owing_every_term is Answer.unanswered
+      )
+      | _ → false
+    )
+    ∧ (from_few = none ∨ from_few = result)
   )
   rule each_try_keeps_the_answer_true must then (
     fits(c, givens, goal, owing_what_is_read)

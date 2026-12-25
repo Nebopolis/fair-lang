@@ -125,6 +125,11 @@ impl Place {
         todo!()
     }
 
+    /// Any one member of those `machine` runs an instance for.
+    pub(crate) fn any_member(machine: MachineId) -> Place {
+        todo!()
+    }
+
     /// The instance `machine`, whose line is `line`, runs over.
     pub(crate) fn over(machine: MachineId, line: &MachineLine) -> Place {
         todo!()
@@ -194,7 +199,7 @@ impl Place {
 
     /// Whether writing one of the two changes what the other holds.
     #[must_use]
-    pub(crate) fn meets(&self, other: &Place) -> bool {
+    pub fn meets(&self, other: &Place) -> bool {
         todo!()
     }
 }
@@ -277,6 +282,16 @@ impl Reach {
     pub fn join(&mut self, other: Reach) -> bool {
         todo!()
     }
+
+    /// Each of `among` whose `reads` meet what it reaches, or what one so found
+    /// reads, which it reaches afterwards.
+    pub(crate) fn gather<'a, T>(
+        &mut self,
+        mut among: Vec<&'a T>,
+        reads: impl Fn(&'a T) -> &'a Reach,
+    ) -> Vec<&'a T> {
+        todo!()
+    }
 }
 
 // The places of `places`, each kept once, none another holds.
@@ -354,6 +369,12 @@ impl Root {
         todo!()
     }
 
+    /// Whether it is any one member of those a machine runs an instance for.
+    #[must_use]
+    pub const fn is_any_member(self) -> bool {
+        todo!()
+    }
+
     /// Whether it is the doer's instance, which a call puts its caller's
     /// instance in place of.
     pub(crate) const fn is_doer(self) -> bool {
@@ -403,7 +424,7 @@ impl Root {
         todo!()
     }
     /// What `self` followed by `fields` reads, as a message says it: a field of
-    /// an instance omits "the instance".
+    /// the machine's instance omits "the instance".
     #[must_use]
     pub fn said_fields(self, fields: &[FieldId], symbols: &Symbols) -> CitedText<Cited> {
         todo!()

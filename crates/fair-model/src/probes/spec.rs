@@ -4,6 +4,8 @@ use fair_form::Toml;
 use fair_os::Disk;
 use serde::Deserialize;
 
+use super::runner::ProbeObservation;
+
 /// Which evidence table of the design's `meta/` a probe carries its observation into.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -75,25 +77,19 @@ impl ProbeSpec {
             || self.expect_min.is_some()
             || self.expect_max.is_some()
     }
-
-    /// Whether this probe covers the design node path `target` via its `node` or `rule` field.
-    #[must_use]
-    pub fn covers(&self, target: &str) -> bool {
-        self.node == target || self.rule.as_deref() == Some(target)
-    }
 }
 
-/// Coverage of `via observed` / `via observed.fact` design nodes by declared probes.
+/// Coverage of `via observed` / `via observed.fact` design nodes by what probes observed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProbeCoverage {
-    /// Observed design node paths grounded by at least one probe spec.
+    /// Observed design node paths grounded by at least one observation.
     pub covered: Vec<String>,
-    /// Observed design node paths with no covering probe spec.
+    /// Observed design node paths no observation grounds.
     pub uncovered: Vec<String>,
 }
 
 impl ProbeCoverage {
-    /// Whether every observed node has at least one covering probe.
+    /// Whether every observed node has at least one covering observation.
     #[must_use]
     pub fn is_complete(&self) -> bool {
         self.uncovered.is_empty()
@@ -106,13 +102,13 @@ impl ProbeCoverage {
     }
 }
 
-/// Computes probe coverage for the observed design node paths `observed` against `specs`.
+/// Which of the design node paths `observed` the probes that made `observations` ground.
 #[must_use]
-pub fn probe_coverage(observed: &[String], specs: &[ProbeSpec]) -> ProbeCoverage {
+pub fn probe_coverage(observed: &[String], observations: &[ProbeObservation]) -> ProbeCoverage {
     let mut covered = Vec::new();
     let mut uncovered = Vec::new();
     for path in observed {
-        if specs.iter().any(|spec| spec.covers(path)) {
+        if observations.iter().any(|one| one.covers(path)) {
             covered.push(path.clone());
         } else {
             uncovered.push(path.clone());
@@ -154,42 +150,47 @@ pub fn load_probes_dir(dir: &Path) -> Result<Vec<ProbeSpec>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProbeSpec, ProbeTable, probe_coverage};
+    use super::{ProbeTable, probe_coverage};
+    use crate::probes::{ProbeObservation, ProbeStatus};
 
     #[test]
-    fn probe_coverage_matches_node_and_rule_fields() {
-        let spec = |name: &str, node: &str, rule: Option<&str>| ProbeSpec {
-            name: name.to_owned(),
+    fn probe_coverage_matches_node_and_rule_fields_of_what_probes_observed() {
+        let seen = |status: ProbeStatus, node: &str, rule: &str| ProbeObservation {
+            probe: "p".to_owned(),
             node: node.to_owned(),
-            rule: rule.map(str::to_owned),
-            source: None,
+            rule: rule.to_owned(),
+            source: String::new(),
             metric: "m".to_owned(),
+            value: String::new(),
             unit: String::new(),
             table: ProbeTable::Probes,
-            command: "true".to_owned(),
-            args: Vec::new(),
-            expect_equals: None,
-            expect_contains: None,
-            expect_not_contains: None,
-            expect_min: None,
-            expect_max: None,
-            allow_unavailable: false,
-            timeout_secs: 5,
+            status,
+            detail: None,
         };
-        let specs = vec![
-            spec("p1", "claude_code.mcp_server_at_session_end", None),
-            spec(
-                "p2",
-                "claude_code.claude_code",
-                Some("claude_code.r_bg_trust"),
+        let observations = [
+            seen(
+                ProbeStatus::Measured,
+                "claude_code.mcp_server_at_session_end",
+                "",
             ),
+            seen(
+                ProbeStatus::Verified,
+                "claude_code.claude_code",
+                "claude_code.r_bg_trust",
+            ),
+            seen(
+                ProbeStatus::Unavailable,
+                "claude_code.session_keeps_model",
+                "",
+            ),
+            seen(ProbeStatus::Failed, "claude_code.session_keeps_model", ""),
         ];
         let observed = vec![
             "claude_code.mcp_server_at_session_end".to_owned(),
             "claude_code.r_bg_trust".to_owned(),
             "claude_code.session_keeps_model".to_owned(),
         ];
-        let cov = probe_coverage(&observed, &specs);
+        let cov = probe_coverage(&observed, &observations);
         assert_eq!(cov.total(), 3);
         assert_eq!(
             cov.covered,

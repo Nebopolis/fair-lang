@@ -1,17 +1,19 @@
 # fair
 use std.sets
-use language.names { Layouts, Reported, Sym }
+use language.names { Layouts, NodeKind, Reported, Sym }
 
 section whether_a_value_stands_where_a_type_is_asked
 
 pub enum Fit = fits | owed | no | open | error { why: Reported }
   subset stands = fits | owed
 
-pub record Relation { layouts: Layouts, carrying_enums: set[Sym] }
+pub record Relation { layouts: Layouts, carrying_enums: set[Sym], variants_of: map[Sym, set[Sym]] }
   op takes(self, had: Sym, asked: Sym) → bool = self.layouts.takes(had, asked)
   op args_through(self, had: Ty, asked: Sym) → list[Ty] ∈ list[Ty]
-  op provisions_for(self, had: Ty, interface_ty: Ty) → list[Sym] ∈ list[Sym]
-  op includes(self, wider: Ty, interface_ty: Ty) → bool ∈ bool where wider = interface_ty ⇒ self
+  op provisions_for(self, had: Ty) → list[Ty] ∈ list[Ty]
+  op includes(self, wider: Ty, interface_ty: Ty) → Fit ∈ Fit where (
+    (wider = interface_ty ⇒ self = Fit.fits) ∧ self ≠ Fit.owed
+  )
   op names_its_variant(self, of_enum: Sym) → bool = of_enum ∉ self.carrying_enums
   op names_related(self, some: set[Sym]?, others: set[Sym]?) → bool = (
     some = none
@@ -54,18 +56,47 @@ fn base_fit(had: Base, asked: Base) → Fit = (
   match had = asked ∨ (had = Base.int ∧ asked = Base.ratio) | true → Fit.fits | false → Fit.no
 )
 
+fn first_that_may(answers: list[Fit]) → Fit = (
+  match first(each a ∈ answers where a ≠ Fit.no · a) | none → Fit.no | @found → found
+)
+
+fn the_one_that_does(answers: list[Fit]) → Fit = (
+  match first(each a ∈ answers where a is Fit.open ∨ a is Fit.error · a)
+  | none → (
+    match length(each a ∈ answers where a = Fit.fits · a) = 1 | true → Fit.fits | _ → Fit.no
+  )
+  | @held → held
+)
+
+fn one_interface(a: Ty, b: Ty) → bool
+  | Ty.holder { of_sym = @x }, Ty.holder { of_sym = @y } → x = y
+  | _, _ → false
+
 fn provided(relation: Relation, have: Ty, interfaces: list[Ty]) → Fit = (
   match have
-  | Ty.met { interfaces = @had } → (
-    match (∀ asked ∈ interfaces · ∃ i ∈ had · relation.includes(i, asked))
-    | true → Fit.fits
-    | false → Fit.no
+  | Ty.met { interfaces = @had } → every(
+    each asked ∈ interfaces · first_that_may(each i ∈ had · relation.includes(i, asked))
   )
-  | _ → (
-    match (∀ asked ∈ interfaces · length(relation.provisions_for(have, asked)) = 1)
-    | true → Fit.fits
-    | false → Fit.no
+  | _ → every(
+    each asked ∈ interfaces
+    · the_one_that_does(
+      each i ∈ relation.provisions_for(have)
+      where one_interface(i, asked)
+      · relation.includes(i, asked)
+    )
   )
+)
+
+fn one_type(there: Fit, back: Fit) → Fit
+  | Fit.error, _ → there
+  | _, Fit.error → back
+  | Fit.open, _ → there
+  | _, Fit.open → back
+  | Fit.fits, Fit.fits → Fit.fits
+  | _, _ → Fit.no
+
+fn name_of_a_const(named: set[Sym]?, kinds: set[NodeKind]) → bool = (
+  named ≠ none ∧ NodeKind.const ∈ kinds
 )
 
 pub fn fit(relation: Relation, have: Ty, want: Ty) → Fit ∈ Fit where (
@@ -138,6 +169,22 @@ fn fit_by_form(relation: Relation, have: Ty, want: Ty) → Fit
   | _, Ty.variants { of_sym = @a }, Ty.node_name { records = none } → (
     match relation.names_its_variant(a) | true → Fit.fits | false → Fit.no
   )
+  | _, Ty.kind_name, Ty.node_name { records = none } → Fit.fits
+  | _, Ty.member_name, Ty.node_name { records = none } → Fit.fits
+  | _, Ty.kind_name { kinds = @had }, Ty.kind_name { kinds = @asked } → (
+    match had ⊆ asked | true → Fit.fits | false → Fit.no
+  )
+  | _, Ty.node_name { records = @had }, Ty.kind_name { @kinds } → (
+    match name_of_a_const(had, kinds) | true → Fit.fits | false → Fit.no
+  )
+  | _, Ty.type_name, Ty.type_name { named = none } → Fit.fits
+  | _, Ty.type_name { named = @had }, Ty.type_name { named = @asked } when (
+    had ≠ none ∧ asked ≠ none
+  ) → one_type(fit(relation, had, asked), fit(relation, asked, had))
+  | _, Ty.template, Ty.template { holes = none } → Fit.fits
+  | _, Ty.template { holes = @had }, Ty.template { holes = @asked } when (
+    had ≠ none ∧ asked ≠ none
+  ) → (match fit(relation, asked, had) | Fit.owed → Fit.no | @holes_fit → holes_fit)
   | _, Ty.node_name { records = @had }, Ty.node_name { records = @asked } → (
     match asked = none ∨ (had ≠ none ∧ (∀ r ∈ had · ∃ to ∈ asked · r = to ∨ relation.takes(r, to)))
     | true → Fit.fits
@@ -151,12 +198,12 @@ fn fit_by_form(relation: Relation, have: Ty, want: Ty) → Fit
   | _, _, _ → Fit.no
 
 fn fit_each(relation: Relation, had: list[Ty], asked: list[Ty]) → Fit
-  | _, [], [] → Fit.fits
+  | _, _, _ when length(had) ≠ length(asked) → Fit.no
   | _, [@h, ...@had_after], [@a, ...@asked_after] → both(
     fit(relation, h, a),
     fit_each(relation, had_after, asked_after)
   )
-  | _, _, _ → Fit.no
+  | _, _, _ → Fit.fits
 
 section what_the_relation_promises
 
@@ -361,9 +408,31 @@ fn apart_by_form(relation: Relation, a: Ty, b: Ty) → Apart
   | _, Ty.node_name { records = @some }, Ty.node_name { records = @others } → (
     match relation.names_related(some, others) | true → Apart.meet | false → Apart.disjoint
   )
+  | _, Ty.kind_name { kinds = @some }, Ty.kind_name { kinds = @others } → (
+    match some ∩ others ≠ {} | true → Apart.meet | false → Apart.disjoint
+  )
+  | _, Ty.node_name { records = @named }, Ty.kind_name { @kinds } → (
+    match named = none ∨ NodeKind.const ∈ kinds | true → Apart.meet | false → Apart.disjoint
+  )
+  | _, Ty.kind_name { @kinds }, Ty.node_name { records = @named } → (
+    match named = none ∨ NodeKind.const ∈ kinds | true → Apart.meet | false → Apart.disjoint
+  )
+  | _, Ty.kind_name, Ty.member_name → Apart.meet
+  | _, Ty.member_name, Ty.kind_name → Apart.meet
+  | _, Ty.type_name { named = @x }, Ty.type_name { named = @y } → (
+    match (x, y)
+    | (none, _) → Apart.meet
+    | (_, none) → Apart.meet
+    | (Ty.open_var, _) → Apart.open
+    | (_, Ty.open_var) → Apart.open
+    | (Ty.param, _) → Apart.meet
+    | (_, Ty.param) → Apart.meet
+    | _ → Apart.disjoint
+  )
+  | _, Ty.template, Ty.template → Apart.meet
   | _, _, _ → Apart.disjoint
 
-pub rule r_none_and_an_empty_list_tell_no_types_apart must then (
+pub rule r_lists_of_types_apart_are_apart must then (
   ∀ relation ∈ Relation
   · (
     ∀ a, b ∈ Base
@@ -399,28 +468,148 @@ section the_type_two_types_both_fit
 
 pub enum Joined = one { ty: Ty } | none_fits | waits | failed { why: Reported }
 
-fn takes_all(relation: Relation, types: set[Ty], ty: Ty) → bool = (
-  ∀ one ∈ types · fit(relation, one, ty) = Fit.fits
+fn as_optional(joined: Joined) → Joined
+  | Joined.one { @ty } → Joined.one { ty = optional_type(ty) }
+  | _ → joined
+
+fn first_short(parts: list[Joined]) → Joined? = first(each p ∈ parts where ¬ (p is one) · p)
+
+fn joined_types(parts: list[Joined]) → list[Ty] = flatten(
+  each p ∈ parts · match p | Joined.one { @ty } → [ty] | _ → []
 )
 
-fn both_fit(relation: Relation, types: set[Ty]) → Joined ∈ Joined where (
-  match (∃ t ∈ types · t.is_error(), ∃ t ∈ types · takes_all(relation, types, t))
-  | (true, _) → self is failed
-  | (_, true) → (
-    match self | Joined.one { @ty } → ty ∈ types ∧ takes_all(relation, types, ty) | _ → false
+fn join_arms(relation: Relation, arms: list[Ty], other: Ty) → Joined = (
+  match first(
+    each p ∈ joined_with(relation, arms, other) where p is Joined.waits ∨ p is Joined.failed · p
   )
-  | _ → (
-    match self
-    | Joined.one { @ty } → (
-      takes_all(relation, types, ty) ∧ (ty.bare() is Ty.sum ⇒ (∃ t ∈ types · t.bare() is Ty.sum))
+  | none → (
+    match joined_types(joined_with(relation, arms, other))
+    | [] → Joined.one { ty = sum_type(sets.set_of(arms) ∪ { other }) }
+    | @widened → Joined.one {
+      ty = sum_type(
+        sets.set_of(widened)
+        ∪ sets.set_of(each one ∈ arms where join(relation, one, other) = Joined.none_fits · one)
+      )
+    }
+  )
+  | @held → held
+)
+
+fn joined_with(relation: Relation, arms: list[Ty], other: Ty) → list[Joined] = (
+  each one ∈ arms · join(relation, one, other)
+)
+
+fn where_they_meet(answer: Apart, joined: Joined) → Joined
+  | Apart.meet, _ → joined
+  | Apart.disjoint, _ → Joined.none_fits
+  | Apart.open, _ → Joined.waits
+  | Apart.error { @why }, _ → Joined.failed { why }
+
+fn join_each(relation: Relation, xs: list[Ty], ys: list[Ty]) → list[Joined] = (
+  each pair ∈ zip(xs, ys) · join(relation, pair.0, pair.1)
+)
+
+fn every_variant(relation: Relation, of_enum: Sym, held: set[Sym]) → set[Sym] = (
+  match lookup(relation.variants_of, of_enum) | none → held | @all → all
+)
+
+fn join_by_form(relation: Relation, a: Ty, b: Ty) → Joined
+  | _, Ty.open_var, _ → Joined.waits
+  | _, _, Ty.open_var → Joined.waits
+  | _, Ty.refined { inner = @x }, Ty.refined { inner = @y } → join(relation, x, y)
+  | _, Ty.refined { inner = @x }, _ → join(relation, x, b)
+  | _, _, Ty.refined { inner = @y } → join(relation, a, y)
+  | _, Ty.optional { inner = @x }, Ty.optional { inner = @y } → as_optional(join(relation, x, y))
+  | _, Ty.optional { inner = @x }, _ → as_optional(join(relation, x, b))
+  | _, _, Ty.optional { inner = @y } → as_optional(join(relation, a, y))
+  | _, Ty.only_none, _ → Joined.one { ty = optional_type(b) }
+  | _, _, Ty.only_none → Joined.one { ty = optional_type(a) }
+  | _, Ty.sum { arms = @xs }, Ty.sum { arms = @ys } → where_they_meet(
+    apart(relation, a, b),
+    Joined.one { ty = sum_type(sets.set_of(xs) ∪ sets.set_of(ys)) }
+  )
+  | _, Ty.sum { arms = @xs }, _ → where_they_meet(apart(relation, a, b), join_arms(relation, xs, b))
+  | _, _, Ty.sum { arms = @ys } → where_they_meet(apart(relation, b, a), join_arms(relation, ys, a))
+  | _, Ty.list_of { element = @x }, Ty.list_of { element = @y } → (
+    match join(relation, x, y)
+    | Joined.one { @ty } → Joined.one { ty = list_type(ty) }
+    | @short → short
+  )
+  | _, Ty.set_of { element = @x }, Ty.set_of { element = @y } → (
+    match join(relation, x, y)
+    | Joined.one { @ty } → Joined.one { ty = set_type(ty) }
+    | @short → short
+  )
+  | _, Ty.map_of { key = @xk, value = @x }, Ty.map_of { key = @yk, value = @y } → (
+    match (join(relation, xk, yk), join(relation, x, y))
+    | (Joined.one { ty = @key }, Joined.one { ty = @value }) → Joined.one {
+      ty = map_type(key, value)
+    }
+    | (Joined.one, @short) → short
+    | (@short, _) → short
+  )
+  | _, Ty.tuple { elements = @xs }, Ty.tuple { elements = @ys } when length(xs) = length(ys) → (
+    match first_short(join_each(relation, xs, ys))
+    | none → Joined.one { ty = tuple_type(joined_types(join_each(relation, xs, ys))) }
+    | @short → short
+  )
+  | _, Ty.holder { of_sym = @x, args = @xs }, Ty.holder { of_sym = @y, args = @ys } when x = y → (
+    match first_short(join_each(relation, xs, ys))
+    | none → Joined.one { ty = holder_type(x, joined_types(join_each(relation, xs, ys))) }
+    | @short → short
+  )
+  | _, Ty.variants { of_sym = @x, args = @xs, held = @some }, Ty.variants {
+    of_sym = @y,
+    args = @ys,
+    held = @others
+  } when x = y → (
+    match first_short(join_each(relation, xs, ys))
+    | none → Joined.one {
+      ty = variants_type(
+        x,
+        joined_types(join_each(relation, xs, ys)),
+        some ∪ others,
+        every_variant(relation, x, some ∪ others)
+      )
+    }
+    | @short → short
+  )
+  | _, _, _ → Joined.none_fits
+
+pub fn join(relation: Relation, a: Ty, b: Ty) → Joined ∈ Joined where (
+  match (fit(relation, a, b), fit(relation, b, a))
+  | (Fit.error { @why }, _) → self = Joined.failed { why }
+  | (_, Fit.error { @why }) → self = Joined.failed { why }
+  | (Fit.fits, _) → self = Joined.one { ty = b }
+  | (_, Fit.fits) → self = Joined.one { ty = a }
+  | _ → self = join_by_form(relation, a, b)
+)
+
+pub rule r_two_types_with_nothing_in_common_join_to_none must then (
+  ∀ relation ∈ Relation
+  · join(relation, Ty.base { base = Base.int }, Ty.base { base = Base.text }) = Joined.none_fits
+)
+
+pub rule r_two_refinements_of_one_type_join_to_it must then (
+  ∀ relation ∈ Relation
+  · (
+    ∀ ty ∈ Ty
+    · (
+      ∀ p, q ∈ RefineId
+      · (
+        ¬ ty.is_error()
+        ⇒ (
+          join_by_form(
+            relation,
+            Ty.refined { inner = ty, refine = p },
+            Ty.refined { inner = ty, refine = q }
+          )
+          = Joined.one { ty }
+        )
+      )
     )
-    | Joined.failed → false
-    | Joined.waits → (∃ t ∈ types · ∃ id ∈ VarId · holds_var(t, id))
-    | Joined.none_fits → Ty.only_none ∉ types
   )
 )
-
-pub fn join(relation: Relation, a: Ty, b: Ty) → Joined = both_fit(relation, { a, b })
 
 pub rule r_an_int_and_a_ratio_join_to_a_ratio must then (
   ∀ relation ∈ Relation
@@ -439,12 +628,18 @@ fn plain_arms(ty: Ty) → list[Ty] = (
   | @whole → [whole]
 )
 
+fn may_be_interface(ty: Ty) → bool = ∃ one ∈ plain_arms(ty) · one.bare() is met
+
 fn read_as_interface(relation: Relation, side: Ty, at: Ty) → bool = (
-  ∃ one ∈ plain_arms(side)
-  · (
-    ¬ (one is only_none)
-    ∧ (∃ i ∈ plain_arms(at) · i.bare() is met)
-    ∧ ¬ (∃ p ∈ plain_arms(at) · ¬ (p.bare() is met) ∧ fit(relation, one, p) = Fit.fits)
+  may_be_interface(at)
+  ∧ (
+    ∃ one ∈ plain_arms(side)
+    · (
+      ¬ (one is only_none)
+      ∧ ¬ (
+        ∃ p ∈ plain_arms(at) · ¬ may_be_interface(p) ∧ (one = p ∨ fit(relation, one, p) = Fit.fits)
+      )
+    )
   )
 )
 
@@ -466,6 +661,43 @@ pub rule r_two_interface_values_have_no_equality must then (
         ¬ comparable(relation, shown, shown, shown, Compared.values)
         ∧ comparable(relation, shown, shown, shown, Compared.a_test)
       )
+    )
+  )
+)
+
+fn first_unequal(relation: Relation, parts: list[Ty]) → Ty?
+  | _, [] → none
+  | _, [@one, ...@others] → (
+    match unequal_key(relation, one) | none → first_unequal(relation, others) | @found → found
+  )
+
+pub fn unequal_key(relation: Relation, ty: Ty) → Ty?
+  | _, Ty.set_of { @element } when ¬ comparable(
+    relation,
+    element,
+    element,
+    element,
+    Compared.values
+  ) → element
+  | _, Ty.map_of { key = @k } when ¬ comparable(relation, k, k, k, Compared.values) → k
+  | _, Ty.set_of { @element } → unequal_key(relation, element)
+  | _, Ty.list_of { @element } → unequal_key(relation, element)
+  | _, Ty.optional { @inner } → unequal_key(relation, inner)
+  | _, Ty.refined { @inner } → unequal_key(relation, inner)
+  | _, Ty.map_of { key = @k, value = @v } → (
+    match unequal_key(relation, k) | none → unequal_key(relation, v) | @found → found
+  )
+  | _, Ty.tuple { @elements } → first_unequal(relation, elements)
+  | _, Ty.sum { @arms } → first_unequal(relation, arms)
+  | _, _ → none
+
+pub rule r_no_set_holds_interface_values must then (
+  ∀ relation ∈ Relation
+  · (
+    ∀ interfaces ∈ list[Ty]
+    · (
+      match Ty.met { interfaces }
+      | @shown → unequal_key(relation, Ty.set_of { element = shown }) = shown
     )
   )
 )

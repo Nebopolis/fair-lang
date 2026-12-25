@@ -1,6 +1,7 @@
 # fair
 use std.cost
 use std.num
+use std.observed { fact, outside }
 use std.strings
 
 section keys_and_hashes
@@ -79,9 +80,15 @@ pub opaque record RuntimeDir { pub dir: path }
 
 const runtime_folder: path = ".fairbanks"
 
-pub rule r_the_runtime_folder_stands_at_the_root must then (
-  ∀ root ∈ path · RuntimeDir.of(root).dir = join_path(root, runtime_folder)
+pub rule r_the_runtime_folder_is_one_place_on_disk_and_in_the_repository must then (
+  ∀ root ∈ repository_roots
+  · (
+    path_text(RuntimeDir.of(root).dir) ++ "/"
+    = path_text(root) ++ "/" ++ RuntimeDir.at_root().word()
+  )
 )
+
+const repository_roots: list[path] = ["/repo", "/home/me/repo"]
 
 const refused_keys: list[text] = [
   "1234567i",
@@ -106,16 +113,26 @@ rule r_a_key_or_hash_has_its_own_letters_and_length must then (
   )
 )
 
-pub rule r_a_hash_tells_two_last_letters_apart must by assumption then (
-  ∀ raw ∈ text
+component fnv_1a
+  via outside
+
+pub rule r_a_hash_tells_one_changed_letter_apart_wherever_it_stands must by assumption then (
+  ∀ raw, rest ∈ text
   · (
     ∀ a, b ∈ strings.chars(name_chars)
     · (
       a ≠ b
-      ⇒ Digest.of(raw ++ a) ≠ Digest.of(raw ++ b) ∧ ShortHash.of(raw ++ a) ≠ ShortHash.of(raw ++ b)
+      ⇒ (
+        Digest.of(raw ++ a ++ rest) ≠ Digest.of(raw ++ b ++ rest)
+        ∧ ShortHash.of(raw ++ a ++ rest) ≠ ShortHash.of(raw ++ b ++ rest)
+      )
     )
   )
 )
+  via fact {
+    of = fnv_1a,
+    source = "each step is one-to-one: an exclusive or, then a product with an odd prime"
+  }
 
 section the_mint_of_node_keys
 

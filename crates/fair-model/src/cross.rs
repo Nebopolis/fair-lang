@@ -4,9 +4,10 @@
 
 mod walk;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -118,6 +119,40 @@ pub struct Crossing {
     pub goals: Vec<CrossedGoal>,
     /// How many goals it is not asked, by what they are.
     pub unasked: BTreeMap<&'static str, usize>,
+    /// How many scripts it wrote where they are kept.
+    pub kept: usize,
+}
+
+/// Where each script Z3 is asked is written, with the names written and the first that was not.
+struct Kept<'a> {
+    dir: &'a Path,
+    scripts: Mutex<(BTreeSet<String>, Option<String>)>,
+}
+
+impl Kept<'_> {
+    /// Writes `script` as the file `name`.
+    fn write(&self, name: String, script: &Script) {
+        let path = self.dir.join(&name);
+        let written = path.write_whole(&RawText(&script.text));
+        let mut scripts = self.scripts.lock().unwrap_or_else(PoisonError::into_inner);
+        match written {
+            Ok(()) => {
+                scripts.0.insert(name);
+            }
+            Err(why) => {
+                scripts.1.get_or_insert(why.to_string());
+            }
+        }
+    }
+
+    /// How many scripts it wrote.
+    ///
+    /// # Errors
+    /// One was not written.
+    fn count(self) -> Result<usize, String> {
+        let (written, fault) = (self.scripts.into_inner()).unwrap_or_else(PoisonError::into_inner);
+        fault.map_or(Ok(written.len()), Err)
+    }
 }
 
 /// The verdict of a law: the checker takes it as true where it reads it.
@@ -166,7 +201,7 @@ struct Asking<'a> {
     z3: Z3,
     questions: &'a Questions,
     question: &'a Question,
-    keep: Option<&'a Path>,
+    keep: Option<&'a Kept<'a>>,
     name: String,
 }
 
@@ -175,11 +210,16 @@ impl Z3 {
     /// Writes each script it asks into `keep`, where it is given.
     ///
     /// # Errors
-    /// Z3 does not run, or the folder is not made.
+    /// Z3 does not run, or the folder or a script in it is not written.
     pub fn cross(self, questions: &Questions, keep: Option<&Path>) -> Result<Crossing, String> {
         if let Some(keep) = keep {
             Disk::make_dir(keep).map_err(|why| why.to_string())?;
         }
+        let kept = keep.map(|dir| Kept {
+            dir,
+            scripts: Mutex::default(),
+        });
+        let keep = kept.as_ref();
         self.runs()?;
         let laws = laws(questions, self.std);
         let mut goals = side_by_side(&laws, self.at_once, |(name, law)| {
@@ -241,7 +281,11 @@ impl Z3 {
                 contradicts,
             }
         }));
-        Ok(Crossing { goals, unasked })
+        Ok(Crossing {
+            goals,
+            unasked,
+            kept: kept.map_or(Ok(0), Kept::count)?,
+        })
     }
 
     /// `machine` with whether the guard of each case can hold, as Z3 finds.
@@ -249,7 +293,7 @@ impl Z3 {
         self,
         questions: &Questions,
         (nth, machine): (usize, &'q Machine),
-        keep: Option<&Path>,
+        keep: Option<&Kept<'_>>,
     ) -> Followed<'q> {
         let can = machine.cases.iter().enumerate().map(|(place, case)| {
             let Some(question) = case.guard.first() else {
@@ -282,7 +326,7 @@ impl Z3 {
         (questions, followed): (&Questions, &Followed<'_>),
         name: &str,
         (asked, state): (Reach, &str),
-        keep: Option<&Path>,
+        keep: Option<&Kept<'_>>,
     ) -> Found {
         if let Some(why) = followed.machine.gap.first() {
             return Found::Open(why.clone());
@@ -331,7 +375,7 @@ impl Z3 {
         questions: &Questions,
         name: &str,
         each: &[Question],
-        keep: Option<&Path>,
+        keep: Option<&Kept<'_>>,
     ) -> (Found, Option<String>) {
         let mut open = None;
         let mut breaks = false;
@@ -459,10 +503,7 @@ impl Asking<'_> {
             Err(why) => return Answer::Unknown(format!("not written: {why}")),
         };
         if let Some(keep) = self.keep {
-            let path = keep.join(format!("{}-{part}.smt2", self.name));
-            if let Err(why) = path.write_whole(&RawText(&script.text)) {
-                return Answer::Unknown(format!("not kept: {why}"));
-            }
+            keep.write(format!("{}-{part}.smt2", self.name), &script);
         }
         match self.z3.ask(&script) {
             // What a law or a known call says of a function no body gives states it, and

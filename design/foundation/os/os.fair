@@ -60,7 +60,11 @@ pub record Disk {}
       result is err ∧ ¬ (how is Change.remove_dir ∨ how is Change.make_dir) ⇒ disk' = disk
     )
     rule r_a_removal_of_nothing_is_done must then (
-      how ∈ Change.removal ∧ lookup(disk, p) = none ⇒ result is ok
+      how ∈ Change.removal
+      ∧ lookup(disk, p) = none
+      ∧ ¬ unreadable(p)
+      ∧ kind_of(followed(disk, parent(p))) = NodeKind.folder
+      ⇒ result is ok
     )
   pub op ensure_executable(p: path) → Result[bool, OsError] writes disk
     rule r_a_file_that_none_may_run_is_made_runnable must then mode_given(
@@ -86,18 +90,15 @@ pub opaque record WholeFile { at: path }
   pub op write_whole(self, value: Print) → Result[none, OsError] writes disk
     rule r_the_new_file_whole_or_the_old_one must then (
       match value.print()
-      | Result.err { etc } → is_refused(result, self.at) ∧ disk' = disk
-      | Result.ok { value = @b } → (
-        (is_refused(result, self.at) ∧ disk' = disk)
-        ∨ (
-          (result is ok ∨ is_unsynced(result, self.at))
-          ∧ ¬ (kind_of(lookup(disk, self.at)) = NodeKind.link)
-          ∧ lookup(disk', self.at) = written_file(lookup(disk, self.at), b, own_uid)
-          ∧ (
-            ∀ q ∈ sets.keys(disk) ∪ sets.keys(disk')
-            · q = self.at ∨ lookup(disk', q) = lookup(disk, q)
-          )
-        )
+      | Result.err { etc } → (
+        error_of(result) is Failed.unwritten { path = self.at, etc } ∧ disk' = disk
+      )
+      | Result.ok { value = @b } → whole_or_as_it_was(
+        disk,
+        disk',
+        self.at,
+        written_file(lookup(disk, self.at), b, own_uid),
+        error_of(result)
       )
     )
   pub op read_record(self) → Result[Bytes?, OsError] = record_in(self.at, file_at(disk, self.at))
@@ -121,13 +122,28 @@ pub opaque record LineLog { at: path }
       )
     )
     rule r_no_append_loses_what_the_log_held must then (
-      untouched_but(disk, disk', self.at)
+      (kind_of(lookup(disk, self.at)) = NodeKind.link ∨ untouched_but(disk, disk', self.at))
       ∧ (
         match (file_at(disk, self.at), file_at(disk', self.at))
         | (Result.ok { value = @was }, Result.ok { value = @is_now }) → (
           take(is_now, length(was)) = was
         )
         | (Result.ok { etc }, _) → false
+        | _ → true
+      )
+    )
+  pub op replace_lines(self, lines: list[LogRecord]) → Result[NonNeg, OsError] writes disk
+    rule r_a_log_is_replaced_whole_or_not_at_all must then (
+      whole_or_as_it_was(
+        disk,
+        disk',
+        self.at,
+        written_file(lookup(disk, self.at), log_bytes(LogText { lines }), own_uid),
+        error_of(result)
+      )
+      ∧ (
+        match result
+        | Result.ok { @value } → value = length(log_bytes(LogText { lines }))
         | _ → true
       )
     )
@@ -139,13 +155,18 @@ pub opaque record LineLog { at: path }
 section paths_held_while_a_process_lives
 
 pub opaque record FileLock { at: path }
-  pub op take(p: path, wait: duration) → Result[FileLock?, OsError] writes locks
+  pub op take(p: path, wait: duration) → Result[FileLock?, OsError] writes locks, disk
+    rule r_a_lock_makes_its_file_and_changes_none_that_stands must then (
+      kept_but(disk, disk', {}) ∧ (result is ok ⇒ followed(disk', p) ≠ none)
+    )
     rule r_one_holder_at_a_time must then (
       match result
       | Result.err { @error } → error.failed is Failed.unlocked { path = p, etc } ∧ locks' = locks
       | Result.ok { value = none } → p ∈ sets.keys(locks) ∧ locks' = locks
       | Result.ok { value = @lock } → (
-        lock = FileLock { at = p } ∧ p ∉ sets.keys(locks) ∧ taken(locks, locks', p, own_pid)
+        lock = FileLock { at = p }
+        ∧ (wait = 0ms ⇒ p ∉ sets.keys(locks))
+        ∧ taken(locks, locks', p, own_pid)
       )
     )
     via clock.blocking
@@ -156,7 +177,11 @@ pub opaque record FileLock { at: path }
   pub op is_held(p: path) → bool = p ∈ sets.keys(locks)
 
 pub opaque record HeldPath { path: path, holds: Holds }
-  pub op claim(p: path) → Result[HeldPath?, OsError] writes locks
+  pub op claim(p: path) → Result[HeldPath?, OsError] writes locks, disk
+    rule r_a_claim_leaves_the_path_as_its_last_holder_left_it must then (
+      kept_but(disk, disk', { with_suffix(p, holds_suffix(Holds.file)) })
+      ∧ lookup(disk', p) = lookup(disk, p)
+    )
     rule r_one_live_process_holds_a_path must then (
       match result
       | Result.err { @error } → (
@@ -178,15 +203,48 @@ pub opaque record HeldPath { path: path, holds: Holds }
     )
     via clock.blocking
     via clock.limit { most = held_wait }
+  pub op make_dir(folder: path, prefix: DirPrefix) → Result[HeldPath, OsError] writes locks, disk
+    rule r_a_held_folder_is_new_and_empty_and_held must then (
+      kept_but(disk, disk', {})
+      ∧ (
+        match result
+        | Result.err { etc } → locks' = locks
+        | Result.ok { value = @held } → (
+          held.holds = Holds.dir
+          ∧ parent(held.path) = folder
+          ∧ starts_with(path_text(base_name(held.path)), prefix.word)
+          ∧ lookup(disk, held.path) = none
+          ∧ owned_folder(disk', held.path, own_uid)
+          ∧ children(disk', held.path) = {}
+          ∧ taken(locks, locks', held.lock_file(), own_pid)
+        )
+      )
+    )
+    via clock.blocking
+    via clock.limit { most = held_wait }
+  pub op sweep(folder: path) writes disk
+    rule r_a_sweep_takes_only_what_an_ended_holder_left must then (
+      ∀ q ∈ sets.keys(disk)
+      · lookup(disk', q) = lookup(disk, q) ∨ left_behind(disk, locks, folder, q)
+    )
   pub op lock_file(self) → path = with_suffix(self.path, holds_suffix(self.holds))
 
 pub opaque record UserSocket { at: SocketAt, user: Uid, held: HeldPath }
-  pub op bind(at: SocketAt) → Result[UserSocket?, OsError] writes locks
+  pub op bind(at: SocketAt) → Result[UserSocket?, OsError] writes locks, disk
+    rule r_a_short_folder_another_user_made_is_refused_as_it_is must then (
+      at.path ≠ at.wanted ∧ lookup(disk, at.short) ≠ none ∧ ¬ owned_folder(disk, at.short, at.owner)
+      ⇒ result is err ∧ disk' = disk
+    )
+    rule r_a_bind_replaces_nothing_but_what_stood_at_its_path must then kept_but(
+      disk,
+      disk',
+      { at.path, at.short, with_suffix(at.path, holds_suffix(Holds.file)) }
+    )
     rule r_one_process_serves_a_socket_from_a_closed_folder must then (
       match result
       | Result.err { @error } → locks' = locks ∧ error.failure() ∈ { Failure.refused, Failure.io }
       | Result.ok { @value } → (
-        (at.path ≠ at.wanted ⇒ closed_to_others(lookup(disk, at.short), at.owner))
+        (at.path ≠ at.wanted ⇒ closed_to_others(lookup(disk', at.short), at.owner))
         ∧ (
           match value
           | none → with_suffix(at.path, ".held") ∈ sets.keys(locks) ∧ locks' = locks
@@ -200,6 +258,17 @@ pub opaque record UserSocket { at: SocketAt, user: Uid, held: HeldPath }
             ∧ with_suffix(at.path, ".held") ∉ sets.keys(locks)
             ∧ taken(locks, locks', with_suffix(at.path, ".held"), own_pid)
           )
+        )
+      )
+    )
+  pub op sweep(at: SocketAt) writes disk
+    rule r_a_short_folder_others_may_open_is_never_swept must then (
+      ∀ q ∈ sets.keys(disk)
+      · (
+        lookup(disk', q) = lookup(disk, q)
+        ∨ left_behind(disk, locks, parent(at.wanted), q)
+        ∨ (
+          closed_to_others(lookup(disk, at.short), at.owner) ∧ left_behind(disk, locks, at.short, q)
         )
       )
     )
@@ -231,6 +300,15 @@ pub opaque record Run {
     stop = none,
     reach = Reach.group
   }
+  pub op stdin(self, input: Print) → Result[Run, OsError]
+    rule r_a_run_whose_input_does_not_print_never_starts must then (
+      match (input.print(), result)
+      | (Result.ok { value = @b }, Result.ok { value = @run }) → run = Run { ...self, fed = b }
+      | (Result.err { etc }, Result.err { @error }) → (
+        error.failed is Failed.spawn { program = self.program, etc }
+      )
+      | _ → false
+    )
   pub op `until`(self, start: LineStart) → Run = Run { ...self, awaits = start }
   pub op stopped_by(self, stop: Stop) → Run = Run { ...self, stop }
   pub op leaving(self) → Run = Run { ...self, reach = Reach.program }
@@ -249,6 +327,24 @@ pub record Processes {}
   provides Runner
     op wait = run_end(input)
     op detach = run_started(input)
+  pub op `stream`(run: Run, declined: Bytes) → Result[End, OsError]
+    rule r_a_streamed_run_keeps_only_the_stdout_its_reader_declined must then (
+      match result
+      | Result.err { @error } → error.failed is Failed.spawn ∧ ¬ stopped_before(run)
+      | Result.ok { value = @end } → (
+        match stopped_before(run)
+        | true → end = unstarted
+        | false → (
+          is_kept_of(declined, end.out)
+          ∧ is_kept_of(heard_on(run, Stream.err), end.err)
+          ∧ (
+            match end.ended_by
+            | By.Line { @line } → within(line, declined) ∨ within(line, heard_on(run, Stream.err))
+            | _ → true
+          )
+        )
+      )
+    )
   pub op exec(program: path) → OsError ∈ OsError where (
     self.failed is Failed.spawn { program = program, etc }
   )

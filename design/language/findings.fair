@@ -1,21 +1,23 @@
 # fair
 use std.sets
-use language.base { NodeKey, Severity }
+use language.base { CodeKind, DeclaredCode, NodeKey, Severity, Twice, Weight }
+use language.check { RowOutcome }
 
 section findings_of_a_design
 
 const ids_table: path = "meta/ids.tsv"
 const undeclared: DeclaredCode = DeclaredCode {
-  word = "std",
-  name = "undeclared",
-  severity = Severity.error
+  kind = CodeKind { spelled = "std" },
+  code = "undeclared",
+  weight = Weight.fixed { severity = Severity.error },
+  says = "A finding a crate stated under a code none of the declarations std was loaded over holds."
 }
 const parse_word: text = "parse"
 
 fn language_kinds → list[list[DeclaredCode]] ∈ list[list[DeclaredCode]] where (
-  apart(self)
+  DeclaredCode.twice(self) = none
   ∧ undeclared ∈ flatten(self)
-  ∧ (∃ c ∈ flatten(self) · c.word = parse_word ∧ c.severity = Severity.error)
+  ∧ (∃ c ∈ flatten(self) · c.kind.spelled = parse_word ∧ c.is_always_error())
 )
 fn module_names(std: Std) → set[text] ∈ set[text] where "core" ∈ self ∧ "deliver" ∈ self
 
@@ -34,67 +36,73 @@ fn unknown_kinds(std: Std, files: DesignFiles) → list[text] ∈ list[text] whe
 
 fn codes_of(lists: list[list[DeclaredCode]]) → set[DeclaredCode] = sets.set_of(flatten(lists))
 
-enum Clash =
-  | spelled_twice { code: DeclaredCode }
-  | language_word { code: DeclaredCode }
-  | word_twice { code: DeclaredCode }
+fn clash_error(clash: Twice) → Error
+  | Twice.spelled { @code } → Error.two_codes { code }
+  | Twice.word { @code } when is_own_kind(code) → Error.language_word { code }
+  | Twice.word { @code } → Error.two_words { code }
+  | Twice.mixed { @code } → Error.two_words { code }
+fn is_own_kind(code: DeclaredCode) → bool = ∃ c ∈ flatten(language_kinds) · c.kind = code.kind
 
-fn first_clash(lists: list[list[DeclaredCode]]) → Clash? ∈ Clash? where self = none ⇔ apart(lists)
-fn apart(lists: list[list[DeclaredCode]]) → bool = (
-  sets.distinct(each c ∈ flatten(lists) · (c.word, c.name))
-  ∧ (∀ l ∈ lists · ∀ a, b ∈ l · a.word = b.word)
+fn ids_are_single(files: DesignFiles) → bool ∈ { true, false } where (
+  lookup(files, ids_table) = none ⇒ self = true
+)
+fn own_findings(design: Design) → list[Finding] ∈ list[Finding] where (
+  (ids_are_single(design.files) ⇒ sets.distinct(each f ∈ self · f.key))
+  ∧ (∀ f ∈ self · f.key.code ∈ codes_of(language_kinds) ∪ design.std.declared)
   ∧ (
-    ∀ i, j ∈ 0 .. length(lists) - 1
-    · i ≠ j ⇒ sets.disjoint(words_of(nth(lists, i)), words_of(nth(lists, j)))
+    ∀ f ∈ self
+    · match f.key.code.weight | Weight.fixed { @severity } → f.severity = severity | _ → true
+  )
+  ∧ (
+    ∀ p ∈ design.unread()
+    · ∃ f ∈ self · f.file = p ∧ f.key.code.kind.spelled = parse_word ∧ f.fails()
+  )
+  ∧ (
+    ∀ name ∈ must_rules(design)
+    · RowOutcome.breaks ∈ rows_about(design, name) ⇒ (∃ f ∈ self · f.severity = Severity.error)
   )
 )
-fn words_of(codes: list[DeclaredCode]?) → set[text] = (
-  match codes | none → {} | @l → sets.set_of(each c ∈ l · c.word)
-)
-fn clash_error(clash: Clash) → Error
-  | spelled_twice { @code } → Error.two_codes { code }
-  | language_word { @code } → Error.language_word { code }
-  | word_twice { @code } → Error.two_words { code }
-
-fn own_findings(design: Design) → list[Finding] ∈ list[Finding] where (
-  sets.distinct(each f ∈ self · f.key)
-  ∧ (∀ f ∈ self · f.key.code ∈ codes_of(language_kinds) ∪ design.std.declared)
-  ∧ (∀ p ∈ design.unread() · ∃ f ∈ self · f.file = p ∧ f.key.code.word = parse_word ∧ f.fails())
-)
 fn interface_findings(design: Design, base: Design?) → list[Finding] ∈ list[Finding] where (
-  base = none ∨ base = design ⇒ self = []
+  base = none ∨ (base = design ∧ is_keyed(design)) ⇒ self = []
 )
 fn shown_of(design: Design, found: list[Finding]) → list[Finding] = (
-  each f ∈ found where f.file ∉ design.unread() ∨ f.key.code.word = parse_word · f
+  each f ∈ found where f.file ∉ design.unread() ∨ f.key.code.kind.spelled = parse_word · f
 )
-fn placed(std: Std, stated: list[StatedFinding]) → list[Finding] = (
-  each s ∈ stated · place_one(std, s)
+fn home_of(design: Design, key: NodeKey) → path ∈ path where (
+  key ∉ nodes_of(design) ⇒ self = ids_table
 )
-fn place_one(std: Std, stated: StatedFinding) → Finding = (
-  match stated.code ∈ std.declared
-  | true → Finding {
-    key = FindingKey {
-      code = stated.code,
-      place = kept_place(stated),
-      subject = match stated.row | none → "whole" | @row → "stated " ++ row
-    },
-    severity = stated.code.severity,
-    file = stated.file,
-    text = stated.text
-  }
-  | false → Finding {
-    key = FindingKey {
-      code = undeclared,
-      place = kept_place(stated),
-      subject = match stated.row | none → "whole" | @row → "stated " ++ row
-    },
-    severity = undeclared.severity,
-    file = stated.file,
-    text = undeclared_words(stated.code)
-  }
+fn file_at(design: Design, place: FindingPlace) → path? = (
+  match place
+  | FindingPlace.file { @file } → file
+  | FindingPlace.line { @file, etc } → file
+  | FindingPlace.node { @key } → home_of(design, key)
+  | FindingPlace.std { etc } → none
 )
+fn placed(design: Design, stated: list[StatedFinding]) → list[Finding] = (
+  each s ∈ stated · place_one(design, s)
+)
+fn place_one(design: Design, stated: StatedFinding) → Finding = (
+  match stated.code ∈ design.std.declared
+  | true → stated_as(design, stated, stated.code, stated.text)
+  | false → stated_as(design, stated, undeclared, undeclared_words(stated.code))
+)
+fn stated_as(
+  design: Design,
+  stated: StatedFinding,
+  code: DeclaredCode,
+  words: text
+) → Finding = Finding {
+  key = FindingKey {
+    code,
+    place = kept_place(stated),
+    subject = match stated.row | none → "whole" | @row → "stated " ++ row
+  },
+  severity = code.weigh(none),
+  file = file_at(design, stated.place),
+  text = words
+}
 fn undeclared_words(code: DeclaredCode) → text = (
-  "the stated code " ++ code.word ++ "." ++ code.name ++ " is none the language was loaded over"
+  "the stated code " ++ code.word() ++ " is none the language was loaded over"
 )
 fn kept_place(stated: StatedFinding) → FindingPlace = (
   match stated.place
@@ -112,13 +120,20 @@ rule r_a_stated_finding_is_never_dropped must then (
     · length(d.check(none, stated).findings) = length(d.check(none, []).findings) + length(stated)
   )
 )
+rule r_a_broken_must_rule_fails_the_check must then (
+  ∀ d ∈ Design
+  · (
+    ∀ name ∈ must_rules(d)
+    · d.unread() = {} ∧ RowOutcome.breaks ∈ rows_about(d, name) ⇒ ¬ d.check(none, []).passes()
+  )
+)
 rule r_a_declared_finding_keeps_its_words_and_weight must then (
-  ∀ std ∈ Std
+  ∀ d ∈ Design
   · (
     ∀ s ∈ StatedFinding
     · (
-      s.code ∈ std.declared
-      ⇒ place_one(std, s).text = s.text ∧ place_one(std, s).severity = s.code.severity
+      s.code ∈ d.std.declared
+      ⇒ place_one(d, s).text = s.text ∧ place_one(d, s).severity = s.code.weigh(none)
     )
   )
 )
@@ -126,22 +141,22 @@ rule r_a_finding_no_crate_declared_is_an_error must then (
   ∀ d ∈ Design · ∀ s ∈ StatedFinding · s.code ∉ d.std.declared ⇒ ¬ d.check(none, [s]).passes()
 )
 rule r_a_row_finding_keeps_its_key_when_its_line_moves must then (
-  ∀ std ∈ Std
+  ∀ d ∈ Design
   · (
     ∀ s ∈ StatedFinding
     · (
-      ∀ n ∈ int
+      ∀ file ∈ path
       · (
-        n ≥ 1 ∧ s.row ≠ none
-        ⇒ (
-          place_one(
-            std,
-            StatedFinding { ...s, place = FindingPlace.line { file = s.file, line = n } }
-          ).key
-          = place_one(
-            std,
-            StatedFinding { ...s, place = FindingPlace.line { file = s.file, line = 1 } }
-          ).key
+        ∀ was, now ∈ (int where self ≥ 1)
+        · (
+          s.row ≠ none
+          ⇒ (
+            place_one(d, StatedFinding { ...s, place = FindingPlace.line { file, line = was } }).key
+            = place_one(
+              d,
+              StatedFinding { ...s, place = FindingPlace.line { file, line = now } }
+            ).key
+          )
         )
       )
     )
