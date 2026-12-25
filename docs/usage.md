@@ -1,0 +1,462 @@
+# Using the `fair` command
+
+`fair` reads a design, which is a folder of `.fair` files, and each command answers one question about it. Use this page to look up what a command takes, prints, writes and exits with. If you have not written a design yet, start with [Getting started](getting-started.md).
+
+## Commands by purpose
+
+| Purpose | Command | What it does |
+|---|---|---|
+| Check and format | [`fair check`](#fair-check-dir-scope) | Checks the whole design and prints what is wrong |
+| | [`fair fmt`](#fair-fmt-dir) | Puts the files in their standard form and gives each new node a key |
+| Ask why | [`fair explain`](#ask-why) | Prints how the check decided one rule, step by step |
+| | [`fair profile`](#ask-why) | Prints which goals took the most work |
+| | [`fair audit`](#ask-why) | Counts the rules that are proved, not shown, assumed and failed |
+| | [`fair open`](#ask-why) | Lists what the design leaves open |
+| | [`fair costs`](#ask-why) | Lists the functions that have a cost budget, costliest first |
+| | [`fair untyped`](#ask-why) | Counts the expressions that have no type |
+| Run the machines | [`fair verify`](#fair-verify-dir) | Walks the state machines, checks traces and runs probes |
+| | [`fair view`](#fair-view-view-output) | Compares the output of a program with a layout the design declares |
+| Compare and test the design | [`fair same`](#fair-same-dir---base-dir) | Says which changed nodes still mean the same as before |
+| | [`fair poke`](#fair-poke-dir-scope) | Makes small changes and lists those that no rule notices |
+| | [`fair blind`](#fair-blind-dir-out) | Writes a copy of the design with meaningless names |
+| Read a design | [`fair walk`](#read-a-design) | Shows the design from its entrypoints down |
+| | [`fair show`](#read-a-design) | Shows one node |
+| | [`fair refs`](#read-a-design) | Lists where a node is used |
+| | [`fair render`](#read-a-design) | Prints the text of one or more nodes |
+| | [`fair interface`](#read-a-design) | Shows what a folder exports |
+| | [`fair grants`](#read-a-design) | Lists the operations a component may call |
+| | [`fair shape`](#read-a-design) | Counts nodes by how the rest of the design reaches them |
+| | [`fair surface`](#read-a-design) | Prints every declaration without its body |
+| | [`fair obligations`](#read-a-design) | Lists every statement the design makes |
+| Look things up | [`fair reference`](#look-things-up) | Prints the grammar, the finding codes or the standard library |
+| | [`fair questions`](#look-things-up) | Prints the goals of the check as JSON, for another prover |
+| | [`fair version`](#look-things-up) | Prints the version of `fair` and of the language |
+
+`fair COMMAND --help` prints the options of one command.
+
+Five words come up in most sections:
+
+- A **node** is one named declaration in the design, such as a function, a record, a rule or a state machine.
+- A **rule** is a statement that must hold. A `may` rule is different: it only allows something.
+- The **prover** is the part of `fair` that shows whether a rule is true for every input.
+- A **goal** is one question the check asks the prover. A rule can need several goals.
+- A **finding** is one problem or note that `check` prints. See [Read a finding](#read-a-finding).
+
+The runs on this page start in a scratch folder that holds a copy of the repository's [examples](../examples/), which [Worked examples](examples.md) explains. To make one, run this at the top of a checkout:
+
+```bash
+mkdir ~/fair-scratch
+cp -r examples ~/fair-scratch/
+cd ~/fair-scratch
+```
+
+## Name the design and a part of it
+
+`DIR` is the folder that holds the `.fair` files, not the project folder above it. Without `DIR`, a command reads the folder `design` below the current folder. If you give the project folder by mistake, the error names the design folder inside it.
+
+`show`, `refs`, `render`, `interface`, `grants`, `explain`, `profile` and `view` take the folder as `--dir DIR`. Every other command that reads a design takes `DIR` as its first word.
+
+`check`, `poke`, `walk`, `costs` and `shape` take a second word, the scope. It picks one part of the design: a folder, a section or a node.
+
+- One word alone is always `DIR`. To give a scope, write both words: `fair check design limits`.
+- Join the steps of a scope with dots, as in `search.shown`, not with slashes.
+- `.` is the whole design.
+- The name of a file is not a scope. Name a node or a section inside the file.
+- `check` and `shape` leave out the folders inside the folder you name. `poke` includes them.
+
+Commands that take a node accept its name, its full path or its key. If two nodes have the same name, give the full path, such as `search.shown`. A key is a short code, such as `80wc3b1s`, that stays with a node when you rename it. Run `fair fmt` after a rename and before you change the node further, or the node gets a new key.
+
+## Check and format
+
+Run `fair fmt` after you write or change a design, then `fair check`. A new node has no key before `fmt` gives it one, and `check` reports a node without a key as an error.
+
+### `fair check [DIR] [SCOPE]`
+
+`check` reads the whole design, looks for faults in it and tries to prove its rules.
+
+| Option | Default | Effect |
+|---|---|---|
+| `--json` | off | Prints one JSON object in place of lines |
+| `--work-limit N` | 20000000 | The work the prover may spend on one goal |
+| `--timeline-limit N` | 2048 | How many points in time the check may follow from one start, for rules about what happens later |
+| `--strict-deliverables` | off | A design can declare outputs for another tool with `via deliver.KIND`. This makes a kind that `fair` does not know an error, in place of a note |
+
+It prints one line for each finding, then a summary:
+
+```console
+$ fair check examples/notes/design
+note[flows.unserved] notes.fair:11: Notes.List flows to store, which takes it in no transition, rule or machine
+note[flows.unserved] notes.fair:11: Notes.Remove flows to store, which takes it in no transition, rule or machine
+summary: 0 errors, 0 warnings, 2 notes in 2 .fair files
+```
+
+`check` exits 0 when there is no error and no warning. Notes do not fail it.
+
+The JSON object has the fields `ok`, `files`, `errors`, `warnings`, `notes` and `findings`. Each finding has a `severity`, a `code`, the place in `at`, and a `message`.
+
+### `fair fmt [DIR]`
+
+`fmt` rewrites the `.fair` files in their standard form and keeps the keys in `meta/ids.tsv`. Commit that table with the design.
+
+| Option | Default | Effect |
+|---|---|---|
+| `--check` | off | Writes nothing, prints each file that would change and exits 1 if there is one |
+
+`fmt` writes nothing while a file does not parse, and exits 1. If the design has a table `meta/ties.tsv`, which links nodes to code, `fmt` also exits 1 when it cannot tell which old key belongs to a changed node.
+
+## Ask why
+
+| Command | Options and defaults | What it prints |
+|---|---|---|
+| `explain RULE` | `--dir design`, `--work-limit`, `--timeline-limit` | A line for each goal of the rule: `holds`, `breaks` with the values that break it, `undecided`, `not shown` or `not asked` with the reason |
+| `profile [FILTER]` | `--dir design`, `--top 20`, `--all`, `--undecided`, `--min-ms 0`, `--work-limit`, `--timeline-limit` | The goals that took the most work |
+| `audit [DIR]` | none | Counts of rules and machines, and the names of the rules that are not proved |
+| `open [DIR]` | none | Each hole, debt and question, the most used first. It prints nothing when nothing is open |
+| `costs [DIR] [SCOPE]` | `--json` | Each function with a `cost.budget`, and the product that costs it most |
+| `untyped [DIR]` | `--list` | How many expressions have no type, by finding code. `--list` prints each one |
+
+A hole is a value the design leaves undecided, written `?`. A debt is a rule that a test, a person or a proof outside `fair` must still show. The two limits have the same defaults as in `check`.
+
+In `profile`, `FILTER` is part of a file place or of a node path. `--all` prints every goal in place of the top 20. `--undecided` keeps the goals the prover did not decide. `--min-ms` hides the detail of a decided goal that took less time. It has no effect with a `FILTER`.
+
+```console
+$ fair explain --dir examples/refund/design refund.never_more_than_was_paid
+refund.fair:9 holds
+$ fair open examples/notes/design
+hole keep_removed notes.fair:13 ?; 1 nodes rest on it, 0 of them must rules
+```
+
+The message of the hole counts the nodes that use the value, and those of them that are `must` rules. `explain` exits 0 even when the rule breaks, so use `check` to pass or fail a build.
+
+## Run the machines
+
+### `fair verify [DIR]`
+
+A state machine declares states, events and the transitions between them. `verify` walks every state each machine can reach. It reports a deadlock, which is a state that the design does not call terminal and that has no way out. It also reports a step that breaks a rule, but only for rules over fields with few values, such as a `bool`.
+
+```console
+$ fair verify examples/todo/design
+[builtin-bfs] item_lifecycle: passed (5 states, 25 transitions, diameter 2)
+checked 1 machines in 4 .fair files
+```
+
+The diameter is the largest number of steps from a first state to any other state.
+
+> [!WARNING]
+> `verify` does not replace `check`. A machine can pass `verify` while one of its rules fails in `check`. Run `check` first.
+
+These options check what a program did:
+
+| Option | Default | Effect |
+|---|---|---|
+| `--traces FILE` | none | Checks a [trace](#check-a-trace-your-own-program-wrote), which lists the steps a program took, against the machines |
+| `--witnesses FILE` | none | Writes traces that together take every transition |
+| `--probes` | off | Runs the probes in `verify/probes`, next to the design folder |
+| `--probes-dir DIR` | none | Runs the probes in `DIR`. You do not need `--probes` with it |
+| `--write-probes` | off | Runs the probes and replaces `meta/probes.tsv` and `meta/sizes.tsv` in the design with the results. `sizes.tsv` gets the probes that set `table = "sizes"` |
+| `--require-coverage` | off | Fails when the trace misses a state or transition of a machine it names, or when an `observed` node has no probe. It needs `--traces` or `--probes` |
+
+These options search further or ask another program:
+
+| Option | Default | Effect |
+|---|---|---|
+| `--product` | off | Also walks machines that share events as one |
+| `--tlc` | off | Also checks each machine with TLC, the TLA+ model checker |
+| `--z3` | off | Asks Z3, another prover, the goals of the check and compares the answers |
+| `--z3-seconds N` | 5 | The time Z3 has for one question. Needs `--z3` |
+| `--z3-std` | off | Also asks Z3 about the laws of the standard library. Needs `--z3` |
+| `--emit DIR` | none | Writes a `.tla` and a `.cfg` file for each machine. With `--z3`, also writes the scripts that Z3 gets |
+| `--strict-deliverables` | off | Changes nothing in `verify`. Pass it to `fair check`, which refuses the kinds that `fair` does not know |
+
+A design without a state machine has nothing to verify, so `verify` exits 2, unless you ask for probes or `--z3`.
+
+Some functions and rules state a fact that the design cannot prove, such as the version of a tool. The marks `via observed` and `via observed.fact` say so, and `fair reference std.observed` explains them. A probe tests such a fact. It is a `.toml` file that names a program and the output you expect. This is `examples/todo/verify/probes/01_toolchain_version.toml`:
+
+```toml
+name = "rustc_version"
+node = "toolchain"
+source = "https://www.rust-lang.org/"
+metric = "rustc_version"
+unit = "version"
+command = "rustc"
+args = ["--version"]
+expect_contains = "rustc 1."
+```
+
+A probe can also expect `expect_equals`, `expect_not_contains`, `expect_min` or `expect_max`. It stops after `timeout_secs`, 10 by default. With `allow_unavailable = true`, a program that is missing or exits with an error does not fail the run.
+
+> [!WARNING]
+> A probe runs any program its file names, in the folder above the design. Read the probes of a design you did not write before you run them.
+
+### `fair view VIEW OUTPUT`
+
+A view is a layout that the design declares for the output of a program. `OUTPUT` is a file that holds the output, or `-` for standard input. `view` takes `--dir`. It prints each line that does not fit and exits 1, or prints nothing and exits 0.
+
+```console
+$ fair view listed examples/notes/listed-wrong.txt --dir examples/notes/design
+line 2: the value of `words` does not start at its column
+```
+
+## Compare and test the design
+
+### `fair same [DIR] --base DIR`
+
+`--base` is required. It names the design before the change, such as the one in another checkout. Run `fair fmt` on both designs first, since `same` finds each node by its key.
+
+`same` prints a line for each node the change reached:
+
+| Word | Meaning |
+|---|---|
+| `same` | Only names changed, or the check shows the old and new node equal for every input |
+| `look` | The check does not show them equal. The line gives the reason. Read this node yourself |
+| `new` | The node is only in the new design |
+| `gone` | The node is only in the old design |
+
+To see two of them, copy an example with `cp -r examples/refund changed`. In `changed/design/refund.fair`, write `= 0 + p.paid - p.refunded` in place of `= p.paid - p.refunded`, and `refunded = p.refunded }` in place of `refunded = p.refunded + asked }`:
+
+```console
+$ fair same changed/design --base examples/refund/design
+look refund: it says something else where `same_all_0` breaks it for `same_all_0.p` = `payment` { `payment.paid` = 2, `payment.refunded` = 1 }, `same_all_0.asked` = 1
+same refundable: shown equal for every input
+summary: 2 nodes changed: 1 same, 1 to look at, 0 new, 0 gone
+```
+
+The values after `for` are an input for which the two designs differ.
+
+### `fair poke [DIR] [SCOPE]`
+
+`poke` makes one small change at a time and checks the design again. If nothing notices a change, no rule rests on what it changed. Add a rule there, or accept that the design leaves it free.
+
+```console
+$ fair poke examples/refund/design
+refund.fair refund: 2 of 4 changes go unnoticed
+  7: with `<` for `≤` in `match asked ≤ refundable(p) | true → payment { ...p, refunded = p.refunded + asked } | false → p`
+  7: with `p` for `payment { ...p, refunded = p.refunded + asked }` in `match asked ≤ refundable(p) | true → payment { ...p, refunded = p.refunded + asked } | false → p`
+8 changes: 6 break a rule or a type, 0 leave a goal undecided, 0 are refused before any goal is asked, 2 go unnoticed, 0 of them where no goal reads
+```
+
+The last of the two changes shows a real gap. With `p` in that place, a refund pays nothing back, and still every rule holds. In the summary, each of the 8 changes counts once, and those that go unnoticed are the ones to read. `poke` does not change rules or attributes. It runs a check for each change, so give a scope in a large design.
+
+### `fair blind DIR OUT`
+
+`blind` needs both folders. It writes a copy of the design into `OUT` with meaningless names and no comments. Give the copy to a reader to find out how much the rules say without the names. `OUT` must be new or empty, and outside the design. `blind` prints each new name, the old name and where it stands.
+
+## Read a design
+
+| Command | Options | What it prints |
+|---|---|---|
+| `walk [DIR] [SCOPE]` | none | A folder: its nodes in layers, first those that no other node reads. A node: its text, its rules, the assumptions it rests on and what to read next |
+| `show NODE` | `--dir` | The node with its kind, key, place and the attributes in effect |
+| `refs NODE` | `--dir` | Each place that names the node |
+| `render NODE...` | `--dir`, `--annotated` | The text of the nodes. `--annotated` adds their marks and attributes |
+| `interface [FOLDER...]` | `--dir`, `--view` | What each folder exports. Without a folder, the top one. `--view` leaves out kinds, keys and places |
+| `grants COMPONENT` | `--dir` | The operations that the flows of the design let the component call |
+| `shape [DIR] [SCOPE]` | `--list off_path`, `--list unreferenced` | Counts of nodes by how others reach them, and the size of each file. `--list` names the nodes of one count |
+| `surface [DIR]` | none | Each declaration without its body |
+| `obligations [DIR]` | none | A table of every statement with its kind and condition, then a count by kind |
+
+```console
+$ fair show --dir examples/refund/design refundable
+fn refundable 80wc3b1s refund.fair:5
+fn refundable(p: payment) → cents = p.paid - p.refunded
+```
+
+The first line gives the kind of the node, its name, its key and its place.
+
+## Look things up
+
+`fair reference [TOPIC]` lists the topics when you give none. The topics are `grammar`, `kinds` for the finding codes, `std` for the standard library, and `std.MODULE` for one module, such as `std.view`. The [language reference](../crates/language/fair-lang/LANGUAGE.md) explains the language in full.
+
+`fair questions [DIR]` prints the goals of a design as JSON, for a prover outside `fair`:
+
+| Option | Effect |
+|---|---|
+| `--judged` | Adds what the check decides of each goal |
+| `--known CALLS` | Prints questions whose answer is known to be yes, from up to that many calls of each function. Use them to test a prover |
+| `--std` | With `--known`, also calls the functions of the standard library |
+| `--laws` | Prints the laws of the standard library that a question may use |
+
+Use only one of `--judged`, `--known` and `--laws`.
+
+`fair version` prints the version of the program and of the language. `fair --version` prints only the first.
+
+## Read a finding
+
+To see an error, copy the todo example with `cp -r examples/todo broken`. Then open `broken/design/items.fair` and remove `do clear_blocker` from line 24, so that it reads:
+
+```fair
+  blocked on unblock → active
+```
+
+Check the rule that this breaks:
+
+```console
+$ fair check broken/design item_lifecycle.r_others_unblocked
+error[steps.breaks] items.fair:35 item_lifecycle.r_others_unblocked: step item_state.blocked on item_event.unblock → item_state.active of item_lifecycle breaks item_lifecycle.r_others_unblocked when item.state = item_state.blocked, item.state' = item_state.active, item.blocker = "", item.blocker' = ""
+summary: 1 errors, 0 warnings, 0 notes in 4 .fair files
+```
+
+A finding has these parts, in this order:
+
+| Part | Here | Meaning |
+|---|---|---|
+| Severity | `error` | `error` and `warning` fail the check. `note`, `gap` and `expected` do not. A `gap` is something the check could not show, and the summary does not count it |
+| Code | `steps.breaks` | The kind of finding. `fair reference kinds` explains each code |
+| Place | `items.fair:35` | The file, from the design folder, and the line |
+| Node | `item_lifecycle.r_others_unblocked` | The node it is about. Some findings name none |
+| Message | the rest | What is wrong, with values that show it |
+
+A name with `'` is the value after the step. The same name without it is the value before. Here the item leaves `blocked`, but its blocker is still the text `""`, not `none`.
+
+These words say how far the check came with a rule:
+
+| Word | Where you see it | Meaning | Exit code |
+|---|---|---|---|
+| `holds`, proved | `explain`, `audit` | The rule is true for every input | 0 |
+| `breaks`, failed | `check`, `explain`, `audit` | The rule is false for the values shown, or the rule itself has an error | `check` and `audit` exit 1 |
+| undecided | `check`, `explain`, `profile` | The prover stopped without an answer. The rule may be true or false | `check` exits 1, since this is a warning |
+| not shown | `audit`, `explain` | The check gives no proof. The list below gives the causes | `audit` exits 0 |
+| assumption | `audit` | The design takes the rule as true, without proof | `audit` exits 0 |
+
+`audit` calls a rule not shown when the rule:
+
+- is undecided
+- is checked only up to a size
+- states what an operation without a body does
+- is a `may` rule
+- is used in the goals of other nodes, and has no goal of its own
+
+So `audit` can exit 0 for a design that `check` fails.
+
+To act on a finding, look up its code with `fair reference kinds`. For a rule, run `fair explain RULE` to see which step breaks. Correct the rule or the rest of the design, then run `fair fmt` and `fair check` again.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | The command did its work and found nothing wrong |
+| 1 | It found something wrong, or it answered without a file that does not parse |
+| 2 | It could not do its work, or there was nothing to do. A wrong command line also exits 2 |
+
+Some commands only report. `same`, `poke`, `explain`, `profile`, `open`, `untyped`, `shape` and `costs` exit 0 whatever they list, as long as every file parses. `walk`, `same` and `blind` need every file to parse, and exit 2 if one does not.
+
+`verify` also exits 0 in two cases that you should read the output for. With `--tlc` but no TLC, it prints `unavailable`. When it stops a search at its bounds, it prints `[bounded: ...]` after the result.
+
+## Which commands write files
+
+| Command | What it writes |
+|---|---|
+| `fmt` | The `.fair` files and `meta/ids.tsv` |
+| `blind DIR OUT` | The copy in `OUT` |
+| `verify --emit DIR` | `.tla` and `.cfg` files, and with `--z3` also `.smt2` scripts |
+| `verify --witnesses FILE` | The traces |
+| `verify --write-probes` | `meta/probes.tsv` and `meta/sizes.tsv` in the design |
+
+No other command writes a file, and neither does `fmt --check`. A probe runs a program, which can write what it likes.
+
+## Common tasks
+
+### Check one folder only
+
+Give the folder as the [scope](#name-the-design-and-a-part-of-it):
+
+```console
+$ fair check examples/notes/design search
+summary: 0 errors, 0 warnings, 0 notes in 2 .fair files
+```
+
+`fair` still checks the whole design and prints only the findings of that folder. It leaves out the folders inside it, so name those in runs of their own, as in `fair check design search.deep`.
+
+### Make CI fail
+
+Run these as separate steps. Each one fails the job when it exits 1 or 2.
+
+```bash
+fair fmt --check design
+fair check design
+fair verify design
+```
+
+Leave out `fair verify` if the design has no state machine.
+
+### Find out why a command exits 2
+
+The line that starts with `error:` gives the reason:
+
+| Message | What to do |
+|---|---|
+| `no design in ...` | Give the folder that holds the `.fair` files |
+| `... names no node or folder of the design` | Check the name, and use dots, not slashes. `fair walk DIR` lists the nodes |
+| `invalid scope path ...` | Use dots, not slashes |
+| `... says nothing that a small change can make say something else` | `poke` has nothing to change in this scope. Name a larger one |
+| `... declares no state machine, so there is nothing to verify` | Leave out `verify` for this design |
+| `no trace event in ...` | The trace holds no step. Check that your program wrote it |
+| `no probe in ...` | Put a `.toml` file in the folder, or give another with `--probes-dir` |
+| `... holds a node with no row in its ids table` | Run `fair fmt` on that design |
+| `Z3 is not available on PATH ...` | Install Z3, or leave out `--z3` |
+
+### Give the prover more work
+
+A finding with the code `steps.undecided` or `types.undecided` says which limit stopped the prover. Raise that limit. For `--work-limit`, give a number above the default of 20000000. If the finding names the timeline, raise `--timeline-limit`. To try one rule, use `fair explain RULE --work-limit N`.
+
+More work does not decide every rule. If the message says that the rule holds up to a size, you can write `via upto { size = 7 }` on the rule to accept a check up to that size. `check` then prints a `gap` in place of the warning, and passes. This is not a proof.
+
+### Check a trace your own program wrote
+
+A trace is a file with one line for each step a program took. The example `examples/door/door.py` writes one:
+
+```console
+$ python3 examples/door/door.py
+$ cat door.jsonl
+# fair-trace 1
+{"machine": "door_life", "instance": "front", "state": "closed", "event": "INIT", "next": "closed"}
+{"machine": "door_life", "instance": "front", "state": "closed", "event": "unlatch", "next": "open"}
+{"machine": "door_life", "instance": "front", "state": "open", "event": "shut", "next": "closed"}
+{"machine": "door_life", "instance": "front", "state": "closed", "event": "bolt", "next": "locked"}
+```
+
+The first line gives the version of the format. Each other line is a JSON object:
+
+| Field | Needed | Meaning |
+|---|---|---|
+| `machine` | yes | The state machine. Its last name is enough if no other machine has it |
+| `state` | yes | The state before the step |
+| `event` | yes | The event, as `bolt` or `door_event.bolt`. `INIT` states the first state and takes no transition. You can leave the `INIT` line out |
+| `next` | yes | The state after the step |
+| `instance` | no | Which door, order or session this is. Each step of an instance must start where its last one ended |
+| `fields` | no | The values of the state record's fields. `verify` refuses a field that the record does not have |
+| `actions` | no | The calls the step made. `verify` refuses a call that the transition does not declare |
+| `span_ms` | no | How long the step took, in milliseconds |
+
+```console
+$ fair verify examples/door/design --traces door.jsonl
+[builtin-bfs] door_life: passed (3 states, 3 transitions, diameter 1)
+[trace] door.jsonl: conformant (4 events, states 3/3, transitions 3/3)
+  door_life: states 3/3, transitions 3/3
+checked 1 machines in 1 .fair files
+```
+
+Now change `"next": "closed"` to `"next": "locked"` in the `shut` line, and `verify` exits 1:
+
+```console
+$ fair verify examples/door/design --traces door.jsonl
+[builtin-bfs] door_life: passed (3 states, 3 transitions, diameter 1)
+[trace] line 4: machine `door_life` has no transition `open` on `shut` → `locked`
+[trace] line 5: machine `door_life` instance `front` jumped from `locked` to `closed` before `bolt`
+[trace] door_life: uncovered reachable transition `open --(door_event.shut)--> closed`
+checked 1 machines in 1 .fair files
+```
+
+A trace that takes only some transitions passes, and `verify` lists the others. Add `--require-coverage` to make it fail.
+
+## What `fair` needs
+
+`fair` is one program, and most commands need nothing else. [The README](../README.md) says how to install it. It lists the systems with a prebuilt program and what a build from source needs.
+
+Only `verify` starts other programs:
+
+| Option | Program on `PATH` | Without it |
+|---|---|---|
+| `--z3` | `z3` | `verify` exits 2 |
+| `--tlc` | `tlc` | `verify` prints `unavailable` and goes on |
+| `--probes` | The programs that the probes name | The probe fails, unless it sets `allow_unavailable = true` |

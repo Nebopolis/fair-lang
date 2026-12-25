@@ -1,0 +1,10 @@
+# fair 1.0
+type cents = int where self ≥ 0
+record payment { paid: cents, refunded: cents } where refunded ≤ paid
+
+fn refundable(p: payment) → cents = p.paid - p.refunded
+fn refund(p: payment, asked: cents) → payment = (
+  match asked ≤ refundable(p) | true → payment { ...p, refunded = p.refunded + asked } | false → p
+)
+  rule never_more_than_was_paid must then result.refunded ≤ p.paid
+  rule never_takes_a_refund_back must then p.refunded ≤ result.refunded
