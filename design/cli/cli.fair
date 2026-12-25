@@ -1,0 +1,200 @@
+# fair
+via deliver.code { path = "../crates/fair-cli", adopted = true, lang = rust }
+use std.cli { `exit`, positional, program }
+use language { DesignAudit, Error, Finding, NoDesign, ReadAnswer }
+use language.base { Severity }
+use model { CheckOutcome, Crossing, ProbeCoverage, ProbeObservation, ProductOutcome, TableError }
+use model { TraceFileFault, TraceReport }
+
+section the_commands_of_fair
+
+enum Command =
+  | check {
+    at: DirThenPart = [] via positional,
+    json: bool = false,
+    work_limit: (int where self > 0)? = none,
+    timeline_limit: (int where self > 0)? = none,
+    strict_deliverables: bool = false
+  }
+  | fmt { dir: path = "design" via positional, check: bool = false }
+  | verify {
+    dir: path = "design" via positional,
+    emit: path? = none,
+    traces: path? = none,
+    witnesses: path? = none,
+    require_coverage: bool = false,
+    product: bool = false,
+    tlc: bool = false,
+    z3: bool = false,
+    z3_seconds: (int where self ≥ 0) = 5,
+    z3_std: bool = false,
+    probes: bool = false,
+    probes_dir: path? = none,
+    write_probes: bool = false,
+    strict_deliverables: bool = false
+  }
+  | surface { dir: path = "design" via positional }
+  | questions {
+    dir: path = "design" via positional,
+    known: (int where self ≥ 0)? = none,
+    std: bool = false,
+    laws: bool = false,
+    judged: bool = false
+  }
+  | obligations { dir: path = "design" via positional }
+  | audit { dir: path = "design" via positional }
+  | same { dir: path = "design" via positional, base: path }
+  | walk { at: DirThenPart = [] via positional }
+  | blind { dir: path via positional, out: path via positional }
+  | poke { at: DirThenPart = [] via positional }
+  | view { view: text via positional, output: text via positional, dir: path = "design" }
+  | reference { topic: text? = none via positional }
+  | costs { at: DirThenPart = [] via positional, json: bool = false }
+  | show { node: text via positional, dir: path = "design" }
+  | refs { node: text via positional, dir: path = "design" }
+  | `interface` {
+    folders: list[text] = [] via positional,
+    view: bool = false,
+    dir: path = "design"
+  }
+  | grants { component: text via positional, dir: path = "design" }
+  | shape { at: DirThenPart = [] via positional, list: Listed? = none }
+  | untyped { dir: path = "design" via positional, list: bool = false }
+  | open { dir: path = "design" via positional }
+  | explain {
+    rule: text via positional,
+    dir: path = "design",
+    work_limit: (int where self > 0)? = none,
+    timeline_limit: (int where self > 0)? = none
+  }
+  | profile {
+    filter: text? = none via positional,
+    dir: path = "design",
+    top: (int where self ≥ 0) = 20,
+    all: bool = false,
+    undecided: bool = false,
+    min_ms: (int where self ≥ 0) = 0,
+    work_limit: (int where self > 0)? = none,
+    timeline_limit: (int where self > 0)? = none
+  }
+  | render { nodes: list[text] = [] via positional, annotated: bool = false, dir: path = "design" }
+  | version
+  via program { name = "fair" }
+
+type DirThenPart = list[text] where length(self) ≤ 2
+fn part_asked(at: DirThenPart) → text? = nth(at, 1)
+fn dir_asked(at: DirThenPart) → text = match first(at) | none → "design" | @dir → dir
+rule r_one_place_alone_is_the_folder must then (
+  ∀ word ∈ text · dir_asked([word]) = word ∧ part_asked([word]) = none
+)
+
+enum Listed = off_path | unreferenced
+fn clashes(c: Command) → bool = (
+  match c
+  | Command.verify { z3 = false, z3_std = true, etc } → true
+  | Command.questions { known = none, std = true, etc } → true
+  | Command.questions { @known, laws = true, @judged, etc } → known ≠ none ∨ judged
+  | Command.questions { @known, judged = true, etc } → known ≠ none
+  | _ → false
+)
+fn reads_a_design(c: Command) → bool = ¬ (c is reference ∨ c is version)
+
+section how_a_command_ends
+
+enum Outcome =
+  | passed via `exit` { code = 0 }
+  | failed via `exit` { code = 1 }
+  | refused via `exit` { code = 2 }
+
+enum Part = well | wrong | nothing_there
+enum Fault =
+  | language { error: Error }
+  | trace_file { fault: TraceFileFault }
+  | probe_table { error: TableError }
+
+enum Seen =
+  | findings { found: list[Finding] }
+  | formatted { is_check: bool, is_refused: bool, changed: set[path], doubts: list[Finding] }
+  | answer { answer: ReadAnswer }
+  | audited { audit: DesignAudit }
+  | misfits { lines: list[text] }
+  | poked { changes: int }
+  | machines { outcomes: list[CheckOutcome] }
+  | products { outcomes: list[ProductOutcome] }
+  | trace { report: TraceReport }
+  | probes { seen: list[ProbeObservation], coverage: ProbeCoverage }
+  | crossed { crossing: Crossing }
+  | left_out { files: (set[path] where self ≠ {}) }
+  | told
+  | faulted { why: Fault }
+
+fn part_where(is_well: bool) → Part = match is_well | true → Part.well | false → Part.wrong
+fn part_of(c: Command, seen: Seen) → Part = (
+  match seen
+  | Seen.findings { @found } → part_where(¬ (∃ f ∈ found · f.fails()))
+  | Seen.formatted { @is_check, @is_refused, @changed, @doubts } → part_where(
+    ¬ is_refused ∧ (is_check ⇒ changed = {}) ∧ doubts = []
+  )
+  | Seen.answer { @answer } → part_where(answer.unfound = [])
+  | Seen.audited { @audit } → part_where(audit.failed_rules = [])
+  | Seen.misfits { @lines } → part_where(lines = [])
+  | Seen.poked { changes = 0 } → Part.nothing_there
+  | Seen.machines { @outcomes } → machines_part(c, outcomes)
+  | Seen.products { @outcomes } → part_where(∀ o ∈ outcomes · ¬ (o is deadlock))
+  | Seen.trace { @report } → trace_part(report, asks_coverage(c))
+  | Seen.probes { @seen, @coverage } → probes_part(seen, coverage, asks_coverage(c))
+  | Seen.crossed { @crossing } → crossed_part(crossing)
+  | Seen.faulted { etc } → Part.nothing_there
+  | Seen.left_out { etc } → Part.wrong
+  | _ → Part.well
+)
+
+fn outcome_of(c: Command, no_design: NoDesign?, seen: list[Seen]) → Outcome = (
+  match (
+    clashes(c)
+    ∨ (reads_a_design(c) ∧ no_design ≠ none)
+    ∨ (∃ s ∈ seen · part_of(c, s) = Part.nothing_there),
+    ∃ s ∈ seen · part_of(c, s) = Part.wrong
+  )
+  | (true, _) → Outcome.refused
+  | (_, true) → Outcome.failed
+  | _ → Outcome.passed
+)
+rule r_no_command_answers_for_a_folder_that_holds_no_design must then (
+  ∀ c ∈ Command
+  · (
+    ∀ why ∈ NoDesign
+    · ∀ seen ∈ list[Seen] · reads_a_design(c) ⇒ outcome_of(c, why, seen) = Outcome.refused
+  )
+)
+rule r_a_command_that_could_not_do_its_work_never_passes must then (
+  ∀ c ∈ Command
+  · (
+    ∀ why ∈ Fault
+    · (
+      ∀ seen ∈ list[Seen]
+      · Seen.faulted { why } ∈ seen ⇒ outcome_of(c, none, seen) = Outcome.refused
+    )
+  )
+)
+rule r_an_answer_that_leaves_out_a_file_never_passes must then (
+  ∀ c ∈ Command
+  · (
+    ∀ files ∈ (set[path] where self ≠ {})
+    · (
+      ∀ seen ∈ list[Seen]
+      · Seen.left_out { files } ∈ seen ⇒ outcome_of(c, none, seen) ≠ Outcome.passed
+    )
+  )
+)
+rule r_a_check_passes_only_with_no_error_and_no_warning must then (
+  ∀ c ∈ Command
+  · (
+    ∀ found ∈ list[Finding]
+    · (
+      ¬ clashes(c)
+      ⇒ outcome_of(c, none, [Seen.findings { found }]) = Outcome.passed
+      ⇔ (∀ f ∈ found · f.severity ∉ { Severity.error, Severity.warning })
+    )
+  )
+)

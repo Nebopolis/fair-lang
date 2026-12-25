@@ -1,0 +1,55 @@
+# fair
+use language.names { FnId, Sym }
+use std.sets
+
+section what_std_must_declare
+
+pub enum ModelRole =
+  | now
+  | sends
+  | attr
+  | step_of
+  | latest
+  | wire
+  | law
+  | unique
+  | upto
+  | observed
+  | outside
+  | fact
+  | component_refines
+  | timer
+  | limit
+  | detached
+  | blocking
+  | graph_edge
+  | cli
+  | http
+  | views
+  subset required = now | sends | attr | step_of | latest | wire | law | unique | upto | views
+
+pub record Vocab { found: map[ModelRole, Sym], gives: map[FnId, GivenFn] } where (
+  ∀ role ∈ ModelRole.required · role ∈ sets.keys(found)
+)
+
+pub enum StdError = lacks { role: ModelRole }
+
+pub fn find(`given`: map[ModelRole, Sym], `gives`: map[FnId, GivenFn]) → Result[Vocab, StdError] = (
+  match (min role ∈ ModelRole.required where role ∉ sets.keys(`given`) by name_of(role))
+  | none → Result.ok { value = Vocab { found = `given`, `gives` } }
+  | @role → Result.err { error = StdError.lacks { role } }
+)
+
+pub enum GivenFn = core_native | native { reads_design: bool } | arguments | model | history
+  pub op reads_design(self) → bool
+    | GivenFn.model → true
+    | GivenFn.native { @reads_design } → reads_design
+    | _ → false
+  pub op computes(self) → bool
+    | GivenFn.core_native → true
+    | GivenFn.native { etc } → true
+    | _ → false
+
+pub rule r_std_that_lacks_a_role_stops_the_load must then (
+  ∀ `gives` ∈ map[FnId, GivenFn] · find({}, `gives`) is err
+)

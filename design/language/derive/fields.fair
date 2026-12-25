@@ -1,0 +1,88 @@
+# fair
+use std.sets
+
+section what_a_derive_reads
+
+pub enum Ty = param { name: text } | path { name: text, args: list[Ty] }
+pub record Field { ty: Ty, is_text: bool = false }
+pub record DeriveInput { ident: text, params: list[text], shapes: list[list[Field]]? }
+
+pub enum Refused =
+  | a_union
+  | names_no_parameter
+  | text_and_version
+  | prefix_not_letters
+  | fewer_than_two_fields_or_no_separator
+  | asks_of_a_tag_it_has_not
+  | projects_no_one_field
+  | several_fields_in_a_variant
+  | word_holds_the_separator
+  | a_word_twice
+  | names_no_one_spelling
+  | parameter_outside_a_newtype
+  | asks_what_a_newtype_has
+  | narrows_nothing
+  | display_twice
+  | every_value_of_no_plain_enum
+  | payload_missing
+  | a_payload_type_twice
+  | names_no_one_reading
+  | no_fact_of_its_kind
+  | phrase_of_no_name
+  | weighs_both_or_neither
+  | a_code_twice
+  | a_form_misses_a_value
+  | not_a_plain_unit_enum
+
+section one_bound_a_field
+
+pub enum FieldTrait = parts | leaf | text
+pub record Bound { ty: Ty, is: FieldTrait }
+pub record WalkImpl { bounds: set[Bound], walked: list[list[Field]] }
+
+fn is_version(ty: Ty, version: text?) → bool = version ≠ none ∧ ty = Ty.param { name = version }
+fn holds_self(ty: Ty, ident: text) → bool
+  | Ty.param, _ → false
+  | Ty.path { @name, @args }, _ → (
+    name = ident ∨ name = "Self" ∨ (∃ arg ∈ args · holds_self(arg, ident))
+  )
+fn beside_self(ty: Ty, ident: text) → set[Ty]
+  | Ty.path { @name, @args }, _ when holds_self(ty, ident) → (
+    match name = ident ∨ name = "Self"
+    | true → {}
+    | false → sets.union_all(each arg ∈ args · beside_self(arg, ident))
+  )
+  | @whole, _ → { whole }
+  rule no_bound_asks_the_impl_being_written must then ∀ bound ∈ result · ¬ holds_self(bound, ident)
+  rule a_type_apart_from_self_is_bound_whole must then ¬ holds_self(ty, ident) ⇒ result = { ty }
+
+fn bounded(ty: Ty, ident: text, version: text?) → set[Ty] = (
+  each part ∈ beside_self(ty, ident) where ¬ is_version(part, version) · part
+)
+fn field_walk(ident: text, version: text?, fallback: FieldTrait, field: Field) → set[Bound] = (
+  match (field.is_text, is_version(field.ty, version))
+  | (_, true) → {}
+  | (true, false) → (
+    each ty ∈ bounded(field.ty, ident, version) · Bound { ty, is = FieldTrait.text }
+  )
+  | (false, false) → (each ty ∈ bounded(field.ty, ident, version) · Bound { ty, is = fallback })
+)
+fn walk_of(ident: text, shapes: list[list[Field]], version: text?, fallback: FieldTrait) → Result[
+  WalkImpl,
+  Refused
+] = (
+  match (∃ shape ∈ shapes · ∃ f ∈ shape · f.is_text ∧ is_version(f.ty, version))
+  | true → Result.err { error = Refused.text_and_version }
+  | false → Result.ok {
+    value = WalkImpl {
+      bounds = sets.union_all(
+        each shape ∈ sets.set_of(shapes)
+        · sets.union_all(each f ∈ sets.set_of(shape) · field_walk(ident, version, fallback, f))
+      ),
+      walked = match fallback | FieldTrait.parts → walked_fields(shapes, version) | _ → []
+    }
+  }
+)
+fn walked_fields(shapes: list[list[Field]], version: text?) → list[list[Field]] = (
+  each shape ∈ shapes · each f ∈ shape where ¬ f.is_text ∧ ¬ is_version(f.ty, version) · f
+)

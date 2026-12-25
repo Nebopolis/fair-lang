@@ -63,6 +63,7 @@ kind	prose-comment	A `#` prose comment outside the leading `# fair` file pragma 
 kind	writing-contract	Right in the new core: a provider's definition of an op that writes is asked each rule of its op across one call of it, as a step of its own, and the rules under it say what it does, as an effect's do, so neither is undecided (LANGUAGE.md section 12).
 kind	definition-calls	Right in the new core: each writing definition is asked once whether the rules of its calls can all hold, whatever rules its op has, an op with none included (LANGUAGE.md section 12). Here a rule under the definition primes `input.f`, which its op does not write, so a call keeps `input.f` and the rule cannot hold.
 kind	call-precondition	Right in the new core: a step calling an effect checks that the effect's rules can hold from every state where the step reaches it (LANGUAGE.md section 12). Here the break is reported on the calling transition's line, whereas the old core reported it on a store declaration line or a different converted line.
+kind	out-of-reach	Right in the new core: a step breaks the rule only from a state no run of the machine comes to, so it breaks nothing (LANGUAGE.md section 14, Runs). The old core asked each step from every state the rules allow.
 behaviour__a_guard_narrows_through_a_function_of_no_parameters__01	+	error[shapes.prose_comment]	2	prose-comment
 reading__a_pub_node_and_its_catalog_entry_agree__01	+	error[shapes.prose_comment]	2	prose-comment
 reading__a_std_line_form_reads_into_its_const_and_fmt_prints_it_from_the_form__02	+	error[shapes.prose_comment]	4	prose-comment
@@ -120,6 +121,7 @@ compose__a_rule_that_refuses_an_op_keeps_a_rule_over_two_instances__02	+	error[s
 compose__a_rule_that_refuses_an_op_keeps_a_rule_over_two_instances__02	-	error[names.no_row]	2	converted-lines
 compose__a_rule_that_refuses_an_op_keeps_a_rule_over_two_instances__02	-	warning[steps.undecided]	1	d1-decided
 compose__a_send_to_another_machine_of_the_component_reads_the_receivers_own_instance__01	+	note[flows.unsent]	1	one-weight
+compose__a_send_to_another_machine_of_the_component_reads_the_receivers_own_instance__01	-	error[steps.breaks]	1	out-of-reach
 compose__a_send_to_another_machine_of_the_component_reads_the_receivers_own_instance__01	-	note[flows.unraised]	1	one-weight
 compose__an_event_sent_to_its_own_instance_reaches_only_the_states_it_leaves_it_in__01	-	warning[composition.unreached]	1	baseline
 compose__an_item_from_a_component_of_another_folder_arrives_as_from_the_outside__01	+	note[flows.unbrought]	1	baseline
@@ -516,7 +518,7 @@ rules__a_spread_of_a_record_with_no_declared_relation_is_an_error__01	+	error[na
 rules__a_std_function_of_the_world_is_read_by_its_contract_or_undecided__01	+	error[steps.breaks]	1	d1-decided
 rules__a_std_function_of_the_world_is_read_by_its_contract_or_undecided__01	-	warning[steps.undecided]	1	d1-decided
 rules__a_step_finding_names_its_step__01	+	error[names.no_row]	6	new-case
-rules__a_step_finding_names_its_step__01	+	error[steps.breaks]	1	new-case
+rules__a_step_finding_names_its_step__01	+	warning[steps.undecided]	1	new-case
 rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	+	error[names.no_row]	3	converted-lines
 rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	+	error[steps.breaks]	2	d1-decided
 rules__a_step_is_asked_each_refinement_of_the_value_it_writes__01	+	error[types.refinement]	2	d1-decided

@@ -353,14 +353,14 @@ impl crate::Word for NamedPath {
     }
 }
 
-/// A `.fair` file's path in the repository: its path under `design/`.
+/// A `.fair` file's path in the repository: its path under the design folder.
 impl From<&DesignPath> for RepoPath {
     fn from(path: &DesignPath) -> RepoPath {
         RepoDir::from(&FolderPath::top()).join(path.under_design())
     }
 }
 
-/// A file under `design/`'s path in the repository.
+/// The path in the repository of a file under the design folder.
 impl From<&DesignFile> for RepoPath {
     fn from(file: &DesignFile) -> RepoPath {
         RepoDir::from(&FolderPath::top()).join(&file.under_design())
@@ -388,7 +388,7 @@ impl From<&NodeKey> for RepoDir {
     }
 }
 
-/// A design folder's directory in the repository, `design/` then its
+/// A design folder's directory in the repository, the design folder then its
 /// names: the one way from a folder to a directory, the design folder's
 /// own among them.
 impl From<&FolderPath> for RepoDir {

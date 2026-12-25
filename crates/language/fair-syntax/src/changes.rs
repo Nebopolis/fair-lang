@@ -4,16 +4,17 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
+use fair_base::Name;
 use fair_lang_base::{Id, Span};
 
 use crate::expression::{Expr, ExprKind, Quant};
 use crate::file::File;
 use crate::forms::{AnswerDecl, FnDecl, MethodDecl, RuleDecl};
-use crate::lex::{LexLine, Lexed};
+use crate::lex::{LexLine, Lexed, offset};
 use crate::ops::Prefixing;
 use crate::pattern::{Case, Truth};
 use crate::store::Slot;
-use crate::token::{Tok, Token};
+use crate::token::{ESCAPE, NAME_QUOTE, Tok, Token};
 use crate::tree::Line;
 use crate::{Kw, Punct, Spelling as _};
 
@@ -59,6 +60,65 @@ impl File {
         (out.into_iter())
             .filter(|change| !states.iter().any(|states| holds(*states, change.at)))
             .collect()
+    }
+
+    /// Each name that `text`, the text this file was read from, writes: a name
+    /// by itself, the unit of a number, and the field a hole of a text names.
+    #[must_use]
+    pub fn names_spelled(&self, text: &str) -> Vec<(Span, Name)> {
+        let tokens = Tokens::of(self, text);
+        let mut out = Vec::new();
+        for token in tokens.lines().flatten() {
+            let at = token.span();
+            match token.kind() {
+                Tok::Name(name) => out.push((at, name.clone())),
+                Tok::Number(number) => {
+                    let Some(unit) = number.unit() else { continue };
+                    let written = tokens.text(at);
+                    let marks = if written.ends_with(NAME_QUOTE) { 2 } else { 0 };
+                    let long = unit.as_str().len().saturating_add(marks);
+                    let from = at.end().saturating_sub(offset(long));
+                    out.push((Span::between(at.file(), from, at.end()), unit.clone()));
+                }
+                Tok::Text(literal) => {
+                    out.extend(literal.holes().map(|(name, hole)| (*hole, name.clone())));
+                }
+                Tok::Kw(_) | Tok::Sym(_) | Tok::Above(_) | Tok::Beside(_) | Tok::Bad(_) => {}
+            }
+        }
+        out
+    }
+
+    /// The bytes of each run of letters in the texts of `text`, the text this
+    /// file was read from: none in an escape, and none in a hole.
+    #[must_use]
+    pub fn lettering(&self, text: &str) -> Vec<Span> {
+        let tokens = Tokens::of(self, text);
+        let mut out = Vec::new();
+        for token in tokens.lines().flatten() {
+            let Tok::Text(literal) = token.kind() else {
+                continue;
+            };
+            let at = token.span();
+            let holes: Vec<Span> = literal.holes().map(|(_, hole)| *hole).collect();
+            let mut run: Option<u32> = None;
+            let mut escaped = false;
+            for (nth, letter) in tokens.text(at).char_indices() {
+                let here = at.start().saturating_add(offset(nth));
+                let in_hole = (holes.iter()).any(|hole| hole.start() <= here && here < hole.end());
+                let is_run = letter.is_alphabetic() && !escaped && !in_hole;
+                escaped = letter == ESCAPE && !escaped;
+                match (run, is_run) {
+                    (None, true) => run = Some(here),
+                    (Some(from), false) => {
+                        out.push(Span::between(at.file(), from, here));
+                        run = None;
+                    }
+                    (None, false) | (Some(_), true) => {}
+                }
+            }
+        }
+        out
     }
 
     fn bytes(&self, expr: Id<Expr>) -> Option<Span> {

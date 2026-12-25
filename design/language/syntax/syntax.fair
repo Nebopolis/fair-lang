@@ -1,0 +1,309 @@
+# fair
+via deliver.code { path = "../crates/language/fair-syntax", adopted = true, lang = rust }
+use std.strings
+use std.sets
+use language.base { Count32, FolderPath, Name, NonNeg }
+use language.lang_base { FileId, Reported, Span }
+
+section the_language
+
+pub enum ParseCode = syntax | table | place | version
+
+pub record LanguageVersion { major: Count32, minor: Count32 }
+  pub op phrase(self) → text = strings.decimal(self.major) ++ "." ++ strings.decimal(self.minor)
+  pub op parse(raw: text) → LanguageVersion? ∈ LanguageVersion? where (
+    (match self | none → true | @v → v.phrase() = raw)
+    ∧ (∀ v ∈ LanguageVersion · v.phrase() = raw ⇒ self = v)
+  )
+pub const CURRENT: LanguageVersion = LanguageVersion { major = 1, minor = 0 }
+
+enum Pragma = plain | versioned { version: LanguageVersion }
+  op heading(self) → text
+    | Pragma.plain → "fair"
+    | Pragma.versioned { @version } → "fair " ++ version.phrase()
+
+fn pragma_of(said: text?, project: bool) → Result[Pragma, ParseCode] = (
+  match said
+  | none → Result.err { error = ParseCode.syntax }
+  | "fair" → (
+    match project
+    | true → Result.err { error = ParseCode.version }
+    | false → Result.ok { value = Pragma.plain }
+  )
+  | @line when starts_with(line, "fair ") → (
+    match LanguageVersion.parse(trim(strings.tail(line, length(line) - 5)))
+    | CURRENT → Result.ok { value = Pragma.versioned { version = CURRENT } }
+    | _ → Result.err { error = ParseCode.version }
+  )
+  | _ → Result.err { error = ParseCode.syntax }
+)
+fn below_the_first_line(raw: text) → text = (
+  match first_line_says(raw)
+  | @said ∈ text when said = "fair" ∨ starts_with(said, "fair ") → strings.tail(
+    raw,
+    length(raw) - length(strings.first_line(raw)) - 1
+  )
+  | _ → raw
+)
+fn first_line_says(raw: text) → text? = (
+  match strings.first_line(raw)
+  | @line when starts_with(line, "#") → trim(strings.tail(line, length(line) - 1))
+  | _ → none
+)
+
+pub opaque record Language {}
+  pub op new() → Language = Language {}
+  pub op read(file: FileId, raw: text) → File = read_file(file, raw, false)
+  pub op read_project(file: FileId, raw: text) → File = read_file(file, raw, true)
+  pub op write(file: File) → Result[text, Error] = write_whole(file.pragma, file.tree)
+  pub op edit(file: File) → Draft = Draft {
+    pragma = file.pragma,
+    tree = FileTree { ...file.tree, is_read = false }
+  }
+  pub op blank(file: FileId) → Draft = Draft {
+    pragma = Result.ok { value = Pragma.plain },
+    tree = no_lines(file)
+  }
+  pub op blank_project(file: FileId) → Draft = Draft {
+    pragma = Result.ok { value = Pragma.versioned { version = CURRENT } },
+    tree = no_lines(file)
+  }
+  pub op reference() → text ∈ text where (
+    starts_with(self, "# lines\n")
+    ∧ (∀ entry ∈ sets.keys(language_rules) · strings.contains(self, "\n" ++ entry ++ " = "))
+  )
+
+pub opaque record File {
+  pragma: Result[Pragma, Reported],
+  tree: FileTree,
+  word_count: Words,
+  comment_spans: list[Span]
+}
+  pub op version(self) → LanguageVersion? = (
+    match self.pragma | Result.ok { value = Pragma.versioned { @version } } → version | _ → none
+  )
+  pub op words(self) → Words = self.word_count
+  pub op comments(self) → list[Span] = self.comment_spans
+  pub op line_count(self) → NonNeg = length(self.tree.lines)
+  pub op at(self, slot: Slot) → NodeRef = NodeId { file = self.tree.file, slot }
+  pub op name_at(self, slot: Slot) → Name? = lookup(self.tree.store.names, slot)
+  pub op path_step(self, slot: Slot) → Name?
+    rule path_step_is_the_name_where_one_is_declared must then (
+      declared(self.tree.store, slot) ≠ none ⇒ result = declared(self.tree.store, slot)
+    )
+  pub op changes(self, raw: text) → list[Change]
+    rule changes_are_of_this_file must then ∀ change ∈ result · change.at.file = self.tree.file
+  pub op names_spelled(self, raw: text) → list[(Span, Name)]
+    rule each_name_of_the_tree_is_spelled must then (
+      ∀ slot ∈ sets.keys(self.tree.store.names)
+      · (
+        match (slot.arena, lookup(self.tree.store.origins, slot))
+        | (Arena.name, Origin.read { etc }) → (
+          ∃ spelling ∈ result · spelling.1 = lookup(self.tree.store.names, slot)
+        )
+        | _ → true
+      )
+    )
+  pub op lettering(self, raw: text) → list[Span]
+    rule no_letter_of_a_name_is_lettering must then (
+      ∀ letters ∈ result
+      · (
+        letters.file = self.tree.file
+        ∧ (
+          ∀ spelling ∈ self.names_spelled(raw)
+          · letters.end ≤ spelling.0.start ∨ spelling.0.end ≤ letters.start
+        )
+      )
+    )
+pub opaque record Words { tokens: NonNeg }
+  pub op add(self, other: Words) → Words = Words { tokens = self.tokens + other.tokens }
+  pub op is_empty(self) → bool = self.tokens = 0
+
+section what_reading_and_writing_promise
+
+fn read_file(file: FileId, raw: text, project: bool) → File = File {
+  pragma = (
+    match pragma_of(first_line_says(raw), project)
+    | Result.ok { @value } → Result.ok { value }
+    | Result.err { error = @code } → Result.err { error = reported(code, Span.point(file, 0)) }
+  ),
+  tree = tree_of(file, below_the_first_line(raw), length(raw) - length(below_the_first_line(raw))),
+  word_count = words_of(below_the_first_line(raw)),
+  comment_spans = comments_of(file, raw)
+}
+fn write_whole(pragma: Result[Pragma, Reported], tree: FileTree) → Result[text, Error] = (
+  match (pragma, faults_of(tree), too_deep(tree))
+  | (Result.err { error = @why }, _, _) → refused([why])
+  | (_, [@first, etc], _) → refused([first])
+  | (_, [], true) → refused([reported(ParseCode.syntax, Span.point(tree.file, 0))])
+  | (Result.ok { value = @heads }, [], false) → Result.ok { value = text_of(heads, tree) }
+)
+  rule what_is_written_reads_with_no_error must then (
+    match result
+    | Result.ok { etc } → faults_of(tree_of(tree.file, lines_text(tree), 0)) = []
+    | _ → true
+  )
+fn refused(faults: list[Reported]) → Result[text, Error] = Result.err {
+  error = Error { why = Refusal.unread { faults } }
+}
+fn text_of(heads: Pragma, tree: FileTree) → text = (
+  "# " ++ heads.heading() ++ "\n" ++ lines_text(tree)
+)
+fn no_lines(file: FileId) → FileTree = FileTree {
+  file,
+  is_read = false,
+  store = Store { origins = {}, names = {}, forms = {}, faults = {} },
+  lines = [],
+  tail = []
+}
+fn reported(code: ParseCode, at: Span) → Reported ∈ Reported
+fn words_of(raw: text) → Words ∈ Words where self.tokens ≤ length(raw)
+fn comments_of(file: FileId, raw: text) → list[Span] ∈ list[Span] where ∀ at ∈ self · at.file = file
+fn tree_of(file: FileId, below: text, skipped: NonNeg) → FileTree ∈ FileTree where (
+  self.file = file
+  ∧ self.is_read
+  ∧ ¬ too_deep(self)
+  ∧ (self.lines = [] ⇔ words_of(below).tokens = 0)
+  ∧ (faults_of(self) = [] ⇔ errors_of(rows_of(below)) = 0)
+  ∧ (∀ slot ∈ Slot · starts_past(lookup(self.store.origins, slot), file, skipped))
+)
+fn rows_of(below: text) → list[CursorRow] ∈ list[CursorRow] where (
+  words_of(below).tokens = 0 ⇔ self = []
+)
+fn starts_past(at: Origin?, file: FileId, skipped: NonNeg) → bool = (
+  match at | Origin.read { @span } → span.file = file ∧ skipped ≤ span.start | _ → true
+)
+fn too_deep(tree: FileTree) → bool ∈ bool where tree.lines = [] ⇒ ¬ self
+fn lines_text(tree: FileTree) → text ∈ text where (
+  (self = "" ∨ strings.ends_with(self, "\n"))
+  ∧ (
+    faults_of(tree) = [] ∧ ¬ too_deep(tree)
+    ⇒ (
+      faults_of(tree_of(tree.file, self, 0)) = []
+      ∧ lines_text(tree_of(tree.file, self, 0)) = self
+      ∧ reads_back_as(tree, tree_of(tree.file, self, 0))
+    )
+  )
+)
+fn reads_back_as(was: FileTree, now: FileTree) → bool = (
+  length(now.lines) = length(was.lines)
+  ∧ now.tail = was.tail
+  ∧ (
+    ∀ k ∈ 0 .. length(was.lines) - 1
+    · same_line(nth(was.lines, k), was.store, nth(now.lines, k), now.store)
+  )
+  ∧ (was.is_read ⇒ same_but_places(was, now))
+)
+fn faults_of(tree: FileTree) → list[Reported] ∈ list[Reported] where (
+  ∀ why ∈ Reported
+  · (
+    why ∈ self
+    ⇔ (
+      (∃ line ∈ tree.lines · unread_why(line) = why)
+      ∨ (∃ slot ∈ held(tree) · why ∈ node_faults(tree.store, slot))
+    )
+  )
+)
+fn unread_why(line: Line[Top]) → Reported? = (
+  match line.read | Result.err { error = @unread } → unread.why | _ → none
+)
+fn held(tree: FileTree) → set[Slot] ∈ set[Slot] where (
+  (tree.is_read ⇒ self = sets.keys(tree.store.origins))
+  ∧ (∀ line ∈ tree.lines · match top_slot(line) | none → true | @slot → slot ∈ self)
+  ∧ (∀ slot ∈ self · ∀ under ∈ slots_under(tree.store, slot) · under ∈ self)
+)
+fn slots_under(store: Store, slot: Slot) → list[Slot] ∈ list[Slot] where (
+  ∀ under ∈ self · lookup(store.origins, under) ≠ none
+)
+
+fn same_but_places(was: FileTree, now: FileTree) → bool = (
+  length(was.lines) = length(now.lines)
+  ∧ was.store.names = now.store.names
+  ∧ (
+    ∀ slot ∈ Slot
+    · slot.arena ∈ Arena.meaning ⇒ lookup(was.store.forms, slot) = lookup(now.store.forms, slot)
+  )
+)
+rule a_first_line_reads_back must then (
+  ∀ project ∈ bool
+  · (
+    pragma_of(Pragma.versioned { version = CURRENT }.heading(), project)
+    = Result.ok { value = Pragma.versioned { version = CURRENT } }
+  )
+)
+pub rule a_file_that_did_not_read_is_not_written must then (
+  ∀ file ∈ File · faults_of(file.tree) ≠ [] ⇒ Language.write(file) is err
+)
+rule a_project_file_states_its_version must then (
+  ∀ said ∈ text
+  · match pragma_of(said, true) | Result.ok { value = Pragma.plain } → false | _ → true
+)
+rule no_other_version_reads must then (
+  ∀ said ∈ text?
+  · (
+    ∀ project ∈ bool
+    · (
+      match pragma_of(said, project)
+      | Result.ok { value = Pragma.versioned { @version } } → version = CURRENT
+      | _ → true
+    )
+  )
+)
+
+section files_of_one_set
+
+pub opaque record FileIds[K] { ids: map[K, FileId], next: FileId } where (
+  (∀ a, b ∈ sets.keys(ids) · lookup(ids, a) = lookup(ids, b) ⇒ a = b)
+  ∧ (∀ key ∈ sets.keys(ids) · lookup(ids, key) ≠ next)
+)
+  pub op std() → FileIds[K] = FileIds { ids = {}, next = FileId.of_std(0) }
+  pub op design() → FileIds[K] = FileIds { ids = {}, next = FileId.of_design(0) }
+  pub op id(self, key: K) → FileId? = lookup(self.ids, key)
+  op `of`(self, key: K) → FileId writes self
+    rule a_key_keeps_the_id_it_first_took must then (
+      lookup(self.ids', key) = result
+      ∧ (
+        match lookup(self.ids, key)
+        | none → result = self.next ∧ self.next' = self.next.after()
+        | @held → result = held ∧ self' = self
+      )
+      ∧ (∀ other ∈ K · other ≠ key ⇒ lookup(self.ids', other) = lookup(self.ids, other))
+    )
+
+pub opaque record Source { folder: FolderPath, file: File }
+pub opaque record Parsed { root: Name, files: map[FileId, Source] }
+  pub op holds(self, id: FileId) → bool = lookup(self.files, id) ≠ none
+  pub op file(self, id: FileId) → File? = (
+    match lookup(self.files, id) | none → none | @source → source.file
+  )
+  pub op span(self, node: NodeRef) → Span? = (
+    match self.file(node.file)
+    | none → none
+    | @file → (
+      match lookup(file.tree.store.origins, node.slot) | none → none | @origin → origin.span()
+    )
+  )
+  pub op name_at(self, node: NodeRef) → Name? = (
+    match self.file(node.file) | none → none | @file → file.name_at(node.slot)
+  )
+
+pub fn read_set[K](ids: FileIds[K], root: Name, files: map[K, (FolderPath, bool, text)]) → (
+  Parsed,
+  FileIds[K]
+) ∈ (Parsed, FileIds[K]) where (
+  self.0.root = root
+  ∧ (∀ key ∈ sets.keys(ids.ids) · self.1.id(key) = ids.id(key))
+  ∧ (
+    ∀ key ∈ sets.keys(files)
+    · (
+      match (self.1.id(key), lookup(files, key))
+      | (@id ∈ FileId, (@folder, @project, @raw)) → (
+        lookup(self.0.files, id) = Source { folder, file = read_file(id, raw, project) }
+      )
+      | _ → false
+    )
+  )
+)
+pub fn code_of_first_line(raw: text, project: bool) → ParseCode? = (
+  match pragma_of(first_line_says(raw), project) | Result.err { @error } → error | _ → none
+)

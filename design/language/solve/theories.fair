@@ -1,0 +1,82 @@
+# fair
+
+section solve_theories
+
+enum Theory = equality | arithmetic | time_gaps | sets | data | sequences | decimals | maps | laws
+  subset at_each_step = equality | arithmetic | time_gaps
+  subset refining = arithmetic | sets | data | sequences | decimals | maps
+  op facts_against(self, c: Computes, model: Model) → set[Closed] ∈ set[Closed] where (
+    ∀ f ∈ self · valid(c, f)
+  )
+fn theory_ends(t: Theory.refining) → Unanswered
+  | arithmetic → Unanswered.withheld { why = Unknown { cause = Withheld.nonlinear } }
+  | decimals → out_of(Limit.digits)
+  | { sets, data, sequences, maps } → out_of(Limit.instances)
+
+fn valid(c: Computes, fact: Closed) → bool = ∀ w ∈ World · agrees(c, w) ⇒ holds_in(fact, w)
+record Lit { leaf: Closed, said: bool }
+fn lit_in(l: Lit, w: World) → bool = holds_in(l.leaf, w) = l.said
+fn all_in(lits: set[Lit], w: World) → bool = ∀ l ∈ lits · lit_in(l, w)
+
+enum Proof =
+  | equal_terms_said_apart { links: list[Lit], apart: Lit }
+  | two_constants_made_one { links: list[Lit] }
+  | bounds_that_sum_below_zero { bounds: list[(Lit, ratio)], gaps: list[Gap] }
+  | no_int_on_either_side { at: int, below: Proof, above: Proof }
+  | multiples_that_miss { forms: list[Lit] }
+enum Consistency =
+  | consistent
+  | conflict { proof: Proof }
+  | gave_up { why: Unanswered, lits: set[Lit] }
+fn checked(proof: Proof) → set[Lit]? ∈ set[Lit]? where (
+  self ≠ none ⇒ (∀ w ∈ World · ¬ all_in(self, w))
+)
+
+section solve_laws
+
+pub enum Unfolds = kept | every | reached
+  op generations(self) → int
+    | reached → 1
+    | { kept, every } → 8
+  op keeps(self) → bool = self = kept
+  op withholds(self) → bool = self ≠ reached
+
+  op instance(self, generation: int, stated: int, built: Result[Closed, NotBuilt]) → Instance
+    | _, @deep, @made, _ when deep > self.generations() ∨ made ≥ most_instances → (
+      match self.withholds()
+      | true → Instance.left_out { why = out_of(Limit.laws) }
+      | false → Instance.unasked
+    )
+    | _, _, _, Result.ok { @value } → Instance.stated { fact = value }
+    | _, _, _, Result.err { @error } → Instance.left_out { why = error.halted() }
+    rule an_instance_is_stated_only_within_its_bounds must then (
+      result is Instance.stated ⇒ generation ≤ self.generations() ∧ stated < most_instances
+    )
+    rule only_a_definition_leaves_one_out_unsaid must then (
+      result = Instance.unasked ⇒ self = reached
+    )
+enum Instance = stated { fact: Closed } | left_out { why: Unanswered } | unasked
+fn cause_named(left_out: set[Unanswered]) → Unanswered? ∈ Unanswered? where (
+  (self = none ⇔ left_out = {})
+  ∧ (self ≠ none ⇒ self ∈ left_out)
+  ∧ (self = out_of(Limit.laws) ⇒ left_out = { out_of(Limit.laws) })
+)
+pub fn law_term(body: Term, variables: int, sort_params: int, unfolds: Unfolds) → Term
+  | @t, 0, 0, _ → t
+  | _, _, _, _ → Term {
+    sort = Sort.bool_sort,
+    is_a_law = true,
+    states_a_law = true,
+    reads_an_open_variable = false
+  }
+
+rule r_what_a_theory_states_holds_in_every_world must then (
+  ∀ t ∈ Theory
+  · (
+    ∀ c ∈ Computes
+    · (
+      ∀ model ∈ Model
+      · ∀ w ∈ World · agrees(c, w) ⇒ (∀ f ∈ t.facts_against(c, model) · holds_in(f, w))
+    )
+  )
+)

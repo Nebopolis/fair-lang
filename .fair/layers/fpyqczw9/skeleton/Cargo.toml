@@ -1,0 +1,31 @@
+[package]
+name = "fair-core"
+description = "The questions the checks ask of a .fair design, as plain data in one small set of term forms, which a prover outside the checker reads"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The digests shared names are made of.
+fair-base = { path = "../../foundation/fair-base" }
+# Exact numbers.
+fair-lang-base = { path = "../fair-lang-base" }
+# The declarations a design makes, by their ids.
+fair-names = { path = "../fair-names" }
+# The values a literal writes.
+fair-value = { path = "../fair-value" }
+# The operations the language computes.
+fair-terms = { path = "../fair-terms" }
+# The machines whose states' reach a goal asks about.
+fair-sema = { path = "../fair-sema" }
+# The one interpretation, which the writer is a domain of.
+fair-interp = { path = "../fair-interp" }
+# What each goal asks, stated to any domain.
+fair-prove = { path = "../fair-prove" }
+# Writes the questions as data.
+serde = { workspace = true, features = ["std", "derive"] }
+
+[lints]
+workspace = true

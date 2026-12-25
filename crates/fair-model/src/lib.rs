@@ -5,7 +5,7 @@
 //!   composition checking, covering witness traces, and optional TLC oracle execution.
 //! - Language-agnostic `# fair-trace 1` JSONL execution trace conformance checking.
 //! - Declarative TOML real-world fact-finding probes and `# fair-probes 1` / `# fair-sizes 1`
-//!   evidence tables under `design/meta/`.
+//!   evidence tables under the design's `meta/`.
 
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![forbid(unsafe_code)]
@@ -19,7 +19,7 @@ mod cross;
 mod fields;
 /// Deterministic `.fair` machine specification to TLA+ (`.tla` + `.cfg`) lowering.
 mod lower;
-/// Declarative real-world fact-finding probes and `design/meta/` evidence tables.
+/// Declarative real-world fact-finding probes and the design's `meta/` evidence tables.
 mod probes;
 /// Language-agnostic JSONL execution trace conformance checker.
 mod trace;

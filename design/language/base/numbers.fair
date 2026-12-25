@@ -1,0 +1,313 @@
+# fair
+use std.cost
+use std.num
+use std.strings
+
+section keys_and_hashes
+
+pub type NonNeg = int where self ≥ 0
+
+const crockford: text = "0123456789abcdefghjkmnpqrstvwxyz"
+const lower_hex: text = "0123456789abcdef"
+
+fn is_hex(raw: text, digits: int) → bool = length(raw) = digits ∧ all_in(raw, lower_hex)
+
+pub type NodeKey = text where is_node_key(self)
+pub const node_key_mark: text = "^"
+
+pub fn is_node_key(raw: text) → bool = length(raw) = 8 ∧ all_in(raw, crockford)
+
+pub fn parse_node_key(raw: text) → Result[NodeKey, Unparsed] = (
+  match is_node_key(raw) | true → Result.ok { value = raw } | false → refused_read("node key", raw)
+)
+
+pub record ShortHash { hex: (text where is_hex(self, 8)) }
+  provides Word
+    op word = this.hex
+  pub op `of`(bytes: text) → ShortHash ∈ ShortHash where (
+    (bytes = "" ⇒ self.hex = "811c9dc5") ∧ (bytes = "hello" ⇒ self.hex = "4f9f2cab")
+  )
+  pub op wide(raw: text) → ShortHash ∈ ShortHash where (
+    (raw = "" ⇒ self.hex = "6c62272e")
+    ∧ (raw = "a" ⇒ self.hex = "d228cb69")
+    ∧ (raw = "hello" ⇒ self.hex = "e3e1efd5")
+  )
+  pub op top(digest: Digest) → ShortHash ∈ ShortHash where starts_with(digest.hex, self.hex)
+  pub op parse(raw: text) → Result[ShortHash, Unparsed] = read_as(
+    raw,
+    "short hash",
+    match is_hex(raw, 8) | true → ShortHash { hex = raw } | false → none
+  )
+
+pub record Digest { hex: (text where is_hex(self, 16)) }
+  provides Word
+    op word = this.hex
+  pub op `of`(bytes: text) → Digest ∈ Digest where (
+    (bytes = "" ⇒ self.hex = "cbf29ce484222325") ∧ (bytes = "a" ⇒ self.hex = "af63dc4c8601ec8c")
+  )
+  pub op of_saved(saved: SavedText) → Digest = Digest.of(saved.text)
+  pub op parse(raw: text) → Result[Digest, Unparsed] = read_as(
+    raw,
+    "digest",
+    match is_hex(raw, 16) | true → Digest { hex = raw } | false → none
+  )
+
+pub record JobHash { hash: ShortHash }
+  provides Word
+    op word = this.hash.hex
+  pub op `of`(root: Resolved) → JobHash = JobHash {
+    hash = spread(Digest.of(path_text(root.found)))
+  }
+  pub op parse(raw: text) → Result[JobHash, Unparsed] = read_as(
+    raw,
+    "job",
+    match ShortHash.parse(raw) | Result.ok { @value } → JobHash { hash = value } | _ → none
+  )
+
+fn spread(digest: Digest) → ShortHash ∈ ShortHash where (
+  (digest.hex = "cbf29ce484222325" ⇒ self.hex = "efd01f60")
+  ∧ (digest.hex = "af63dc4c8601ec8c" ⇒ self.hex = "82a2a958")
+)
+
+pub opaque record Resolved { pub found: path }
+  pub op read_off_disk(found: path) → Resolved = Resolved { found = found }
+    via restrict { callers = { "foundation.os" } }
+
+pub opaque record RuntimeDir { pub dir: path }
+  pub op `of`(root: path) → RuntimeDir = RuntimeDir { dir = join_path(root, runtime_folder) }
+  pub op at_root() → RepoDir = dir_at([path_text(runtime_folder)])
+
+const runtime_folder: path = ".fairbanks"
+
+pub rule r_the_runtime_folder_stands_at_the_root must then (
+  ∀ root ∈ path · RuntimeDir.of(root).dir = join_path(root, runtime_folder)
+)
+
+const refused_keys: list[text] = [
+  "1234567i",
+  "1234567l",
+  "1234567o",
+  "1234567u",
+  "0000000",
+  "000000000"
+]
+const refused_hashes: list[text] = ["", "ABCDEF01", "abcdef0", "abcdef012"]
+
+rule r_a_key_or_hash_has_its_own_letters_and_length must then (
+  (∀ raw ∈ refused_keys · parse_node_key(raw) = refused_read("node key", raw))
+  ∧ (
+    ∀ raw ∈ refused_hashes
+    · (
+      ShortHash.parse(raw) = refused_read("short hash", raw)
+      ∧ Digest.parse(raw) = refused_read("digest", raw)
+      ∧ JobHash.parse(raw) = refused_read("job", raw)
+      ∧ Oid.parse[Commit](raw) = refused_read("git object id", raw)
+    )
+  )
+)
+
+pub rule r_a_hash_tells_two_last_letters_apart must by assumption then (
+  ∀ raw ∈ text
+  · (
+    ∀ a, b ∈ strings.chars(name_chars)
+    · (
+      a ≠ b
+      ⇒ Digest.of(raw ++ a) ≠ Digest.of(raw ++ b) ∧ ShortHash.of(raw ++ a) ≠ ShortHash.of(raw ++ b)
+    )
+  )
+)
+
+section the_mint_of_node_keys
+
+pub opaque record KeyMint { seed: Digest, minted: NonNeg, taken: set[NodeKey] }
+  via cost.table
+  pub op seeded(seed: Digest, taken: set[NodeKey]) → KeyMint = KeyMint { seed, minted = 0, taken }
+  pub op mint(self) → NodeKey writes self.minted, self.taken
+    rule mint_takes_the_next_free_key must then (
+      self.minted' = next_free(self.seed, self.minted, self.taken)
+      ∧ result = sequence_key(self.seed, self.minted')
+      ∧ self.taken' = self.taken ∪ { result }
+    )
+
+fn sequence_key(seed: Digest, at: NonNeg) → NodeKey ∈ NodeKey where (
+  (seed.hex = "f3158283461f6d87" ∧ at = 1 ⇒ self = "fwzz6ns7")
+  ∧ (seed.hex = "f3158283461f6d87" ∧ at = 2 ⇒ self = "6fmtakry")
+)
+
+fn next_free(seed: Digest, minted: NonNeg, taken: set[NodeKey]) → NonNeg ∈ NonNeg where (
+  self > minted
+  ∧ sequence_key(seed, self) ∉ taken
+  ∧ (∀ at ∈ minted + 1 .. self - 1 · sequence_key(seed, at) ∈ taken)
+)
+
+section written_numbers
+
+const u32_most: int = 4_294_967_295
+
+pub record OutOfRange {}
+
+pub enum Sign = plus | minus
+  pub op split(raw: text) → (Sign, text) = (
+    match (split_once(raw, "-"), split_once(raw, "+"))
+    | (("", @rest), _) → (Sign.minus, rest)
+    | (_, ("", @rest)) → (Sign.plus, rest)
+    | _ → (Sign.plus, raw)
+  )
+
+pub opaque record Digits { value: NonNeg, count: (int where self ≥ 1) } where (
+  fits(value) ∧ `count` ≤ u32_most
+)
+  pub op start(c: text) → Digits? = (
+    match digit_of(c) | none → none | @digit → Digits { value = digit, count = 1 }
+  )
+  pub op `then`(self, c: text) → Result[Digits, OutOfRange]? = (
+    match digit_of(c)
+    | none → none
+    | @digit when fits(self.value × 10 + digit) ∧ self.count < u32_most → Result.ok {
+      value = Digits { value = self.value × 10 + digit, count = self.count + 1 }
+    }
+    | _ → Result.err { error = OutOfRange {} }
+  )
+  pub op read(raw: text) → Result[Digits, OutOfRange]? = (
+    match strings.chars(raw)
+    | [] → none
+    | [@c, ...@rest] → (
+      match Digits.start(c) | none → none | @run → read_on(rest, Result.ok { value = run })
+    )
+  )
+
+fn digit_of(c: text) → (int where self ∈ 0 .. 9)?
+  | "0" → 0
+  | "1" → 1
+  | "2" → 2
+  | "3" → 3
+  | "4" → 4
+  | "5" → 5
+  | "6" → 6
+  | "7" → 7
+  | "8" → 8
+  | "9" → 9
+  | _ → none
+
+fn read_on(rest: list[text], run: Result[Digits, OutOfRange]) → Result[Digits, OutOfRange]?
+  | [], _ → run
+  | [@c, ...@more], Result.ok { @value } → (
+    match value.then(c) | none → none | @longer → read_on(more, longer)
+  )
+  | [@c, ...@more], _ → (match digit_of(c) | none → none | _ → read_on(more, run))
+
+fn fits(n: NonNeg) → bool ∈ bool where n < 1_000_000_000_000_000_000_000_000_000_000 ⇒ self
+
+pub record Decimal {
+  digits: NonNeg,
+  places: NonNeg,
+  exponent: (int where self ∈ -2_147_483_648 .. 2_147_483_647)?
+} where fits(digits) ∧ places ≤ u32_most
+  pub op whole(value: (NonNeg where fits(self))) → Decimal = Decimal {
+    digits = value,
+    places = 0,
+    exponent = none
+  }
+  pub op written(whole: Digits, fraction: Digits?, exponent: (Sign, Digits)?) → Result[
+    Decimal,
+    OutOfRange
+  ]
+    rule it_keeps_each_part_or_says_it_is_too_long must then (
+      match result
+      | Result.ok { @value } → (
+        value.digits = joined_digits(whole, fraction)
+        ∧ value.places = (match fraction | none → 0 | @f → f.count)
+        ∧ value.exponent = signed(exponent)
+      )
+      | _ → (
+        ¬ fits(joined_digits(whole, fraction))
+        ∨ (match signed(exponent) | none → false | @e → e < -2_147_483_648 ∨ 2_147_483_647 < e)
+      )
+    )
+  pub op phrase(self) → text = (
+    pointed(strings.decimal(self.digits), self.places)
+    ++ (match self.exponent | none → "" | @e → "e" ++ strings.decimal(e))
+  )
+
+fn joined_digits(whole: Digits, fraction: Digits?) → NonNeg ∈ NonNeg where (
+  match fraction
+  | none → self = whole.value
+  | @f → self = whole.value × num.round(pow(10, f.count)) + f.value
+)
+
+fn signed(exponent: (Sign, Digits)?) → int? = (
+  match exponent | none → none | (Sign.minus, @e) → 0 - e.value | (Sign.plus, @e) → e.value
+)
+
+fn pointed(digits: text, places: NonNeg) → text = (
+  match places
+  | 0 → digits
+  | _ → (
+    match length(digits) > places
+    | true → strings.head(digits, length(digits) - places) ++ "." ++ strings.tail(digits, places)
+    | false → "0." ++ zeros(places - length(digits)) ++ digits
+  )
+)
+
+fn zeros(n: NonNeg) → text ∈ text where length(self) = n ∧ all_in(self, "0")
+
+const not_digits: list[text] = ["", "1_0", "+1", "1.0"]
+
+rule r_only_digits_make_a_run must then (
+  (∀ raw ∈ not_digits · Digits.read(raw) = none)
+  ∧ Digits.read("07") = Result.ok { value = Digits { value = 7, count = 2 } }
+)
+
+rule r_a_run_past_the_range_says_so_while_digits_go_on must then (
+  read_on(strings.chars(decimal_digits), Result.err { error = OutOfRange {} })
+  = Result.err { error = OutOfRange {} }
+  ∧ read_on(strings.chars(heads), Result.err { error = OutOfRange {} }) = none
+  ∧ (∀ run ∈ Digits · run.count = u32_most ⇒ run.then("0") = Result.err { error = OutOfRange {} })
+)
+
+const written_half: Decimal = Decimal { digits = 250, places = 2, exponent = -3 }
+
+rule r_a_number_shows_its_point_and_exponent must then (
+  written_half.phrase() = "2.50e-3"
+  ∧ pointed("50", 2) = "0.50"
+  ∧ (∀ c ∈ strings.chars(decimal_digits) · digit_of(c) = index(strings.chars(decimal_digits), c))
+  ∧ (
+    ∀ run ∈ Digits
+    · signed((Sign.minus, run)) = 0 - run.value ∧ signed((Sign.plus, run)) = run.value
+  )
+  ∧ Decimal.whole(written_half.digits).phrase() = "250"
+  ∧ (
+    ∀ digits ∈ [decimal_digits]
+    · (
+      Sign.split("+" ++ digits) = (Sign.plus, digits)
+      ∧ Sign.split("-" ++ digits) = (Sign.minus, digits)
+      ∧ Sign.split(digits) = (Sign.plus, digits)
+    )
+  )
+)
+
+section versions
+
+pub type PartVersion = NonNeg
+
+pub record Clock { now: PartVersion = 0 }
+
+pub record Versioned[T] { at: PartVersion, value: T }
+  pub op restored(value: T) → Versioned[T] = Versioned { at = Clock {}.now, value }
+  pub op new(value: T, clock: Clock) → Versioned[T] writes clock.now
+    rule new_is_a_move must then (
+      clock.now' = clock.now + 1 ∧ result.at = clock.now' ∧ result.value = value
+    )
+  pub op edit(self, value: T, clock: Clock) writes self, clock.now
+    rule edit_is_always_a_move must then (
+      clock.now' = clock.now + 1 ∧ self.at' = clock.now' ∧ self.value' = value
+    )
+  pub op set(self, value: T, clock: Clock) writes self, clock.now
+    rule set_moves_only_to_another_value must then (
+      self.value' = value
+      ∧ (
+        match self.value = value
+        | true → self.at' = self.at ∧ clock.now' = clock.now
+        | false → self.at' = clock.now' ∧ clock.now' = clock.now + 1
+      )
+    )

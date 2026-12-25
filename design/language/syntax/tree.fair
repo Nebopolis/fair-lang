@@ -1,0 +1,188 @@
+# fair
+use std.sets
+use language.base { Name, NonNeg }
+use language.lang_base { FileId, Id, Reported, Span }
+
+section where_a_node_is
+
+pub enum Origin = read { span: Span } | made
+  pub op span(self) → Span? = match self | Origin.read { @span } → span | Origin.made → none
+
+enum Arena =
+  | name
+  | member
+  | expr
+  | pat
+  | `use`
+  | `section`
+  | `record`
+  | `enum`
+  | `subset`
+  | alias
+  | `unit`
+  | `const`
+  | `var`
+  | `fn`
+  | `effect`
+  | `machine`
+  | transition
+  | `rule`
+  | `interface`
+  | `op`
+  | method
+  | provision
+  | answer
+  | `component`
+  | `flow`
+  | value
+  subset written = name | member
+  subset meaning = expr | pat
+  subset inner = written | expr | pat | `use` | `subset`
+
+pub opaque record Slot { arena: Arena, index: NonNeg }
+pub record NodeId[K] { file: FileId, slot: K }
+pub type NodeRef = NodeId[Slot]
+
+opaque record Store {
+  origins: map[Slot, Origin],
+  names: map[Slot, Name],
+  forms: map[Slot, Form],
+  faults: map[Slot, list[Reported]]
+} where ∀ slot ∈ Slot · lookup(names, slot) ≠ none ⇒ slot.arena ∈ Arena.written
+  op copy(self, source: Store, slot: Slot) → Slot writes self
+    rule a_copy_keeps_the_name_and_the_origin must then (
+      result.arena = slot.arena
+      ∧ lookup(self.origins, result) = none
+      ∧ lookup(self.origins', result) = lookup(source.origins, slot)
+      ∧ lookup(self.names', result) = lookup(source.names, slot)
+      ∧ same_text(source, slot, self', result)
+      ∧ others_stay(self, self', result)
+    )
+  op replace(self, slot: Slot, name: Name) writes self
+    rule a_name_put_in_place_is_made must then (
+      lookup(self.names', slot) = name
+      ∧ lookup(self.origins', slot) = Origin.made
+      ∧ others_stay(self, self', slot)
+    )
+
+fn stays(was: Store, now: Store, slot: Slot) → bool = (
+  lookup(now.origins, slot) = lookup(was.origins, slot)
+  ∧ lookup(now.names, slot) = lookup(was.names, slot)
+  ∧ lookup(now.forms, slot) = lookup(was.forms, slot)
+  ∧ lookup(now.faults, slot) = lookup(was.faults, slot)
+)
+fn others_stay(was: Store, now: Store, but: Slot) → bool = (
+  ∀ slot ∈ sets.keys(was.origins) · slot ≠ but ⇒ stays(was, now, slot)
+)
+fn node_text(store: Store, slot: Slot) → text? ∈ text? where (
+  self = none ⇔ lookup(store.origins, slot) = none
+)
+fn same_text(was: Store, at: Slot, now: Store, to: Slot) → bool = (
+  node_text(was, at) = node_text(now, to) ∧ node_faults(was, at) = node_faults(now, to)
+)
+fn node_faults(store: Store, slot: Slot) → list[Reported] = (
+  match lookup(store.faults, slot) | none → [] | @faults → faults
+)
+
+section lines_of_a_file
+
+enum Trivia = blank | comment { text: text }
+opaque record Unread { why: Reported }
+record Line[T] { before: list[Trivia], read: Result[T, Unread], comment: text?, at: Origin }
+  op alone(self) → T? = (
+    match self.read
+    | Result.ok { @value } when self.before = [] ∧ self.comment = none → value
+    | _ → none
+  )
+record Many[T] { first: T, rest: list[T] }
+record Noted[T] { before: list[text], item: T, comment: text? }
+record FailedHead { why: Reported, name: Id[Name]? }
+
+record Over[H, C] { head: Result[H, FailedHead], under: list[Line[C]] }
+enum Forks[H, A, C] =
+  | line { head: H, end: A }
+  | under { head: H, cases: Many[Line[C]] }
+  | failed { failed: FailedHead, lines: list[Line[C]] }
+record ForkOver[H, A, C, R] { head: Forks[H, A, C], under: list[Line[R]] }
+enum Listing[H, I] =
+  | items { head: H, items: Many[Line[I]] }
+  | failed { failed: FailedHead, lines: list[Line[I]] }
+record ListOver[H, I, R] { head: Listing[H, I], under: list[Line[R]] }
+
+opaque record FileTree {
+  file: FileId,
+  is_read: bool,
+  store: Store,
+  lines: list[Line[Top]],
+  tail: list[Trivia]
+}
+
+fn unchanged(was: FileTree, now: FileTree) → bool = (
+  now.file = was.file ∧ now.lines = was.lines ∧ now.tail = was.tail ∧ nodes_stay(was, now)
+)
+fn nodes_stay(was: FileTree, now: FileTree) → bool = (
+  now.file = was.file ∧ (∀ slot ∈ sets.keys(was.store.origins) · stays(was.store, now.store, slot))
+)
+
+section lines_stand_under_lines
+
+const LINE_DEPTH: int = 32
+
+fn line_above(nearest_first: list[NonNeg], depth: NonNeg) → NonNeg? ∈ NonNeg? where (
+  match self
+  | none → (∀ d ∈ nearest_first · d ≥ depth)
+  | @above → (
+    above < depth
+    ∧ (
+      ∃ at ∈ 0 .. length(nearest_first) - 1
+      · nth(nearest_first, at) = above ∧ (∀ d ∈ take(nearest_first, at) · d ≥ depth)
+    )
+  )
+)
+fn stands(nearest_first: list[NonNeg], depth: NonNeg, has_deeper: bool) → bool = (
+  depth ≤ LINE_DEPTH
+  ∧ (depth = LINE_DEPTH ⇒ ¬ has_deeper)
+  ∧ (match line_above(nearest_first, depth) | none → depth = 0 | @above → depth = above + 1)
+)
+  rule a_line_under_another_is_one_level_deeper must then (
+    result ∧ depth > 0 ⇒ depth - 1 ∈ nearest_first
+  )
+
+section one_fault_is_one_error
+
+enum LineReads = whole | head_failed | nothing
+record CursorRow {
+  placed: bool,
+  reading: LineReads,
+  takes_lines: bool,
+  under: list[CursorRow]
+} where reading = LineReads.head_failed ⇒ takes_lines
+
+fn errors(row: CursorRow) → NonNeg = (
+  match row
+  | CursorRow { placed = false, etc } → 1
+  | CursorRow { reading = LineReads.nothing, etc } → 1
+  | CursorRow { takes_lines = false, under = [_, etc], etc } → 1
+  | CursorRow { @reading, @under, etc } → own_errors(reading) + errors_of(under)
+)
+fn errors_of(rows: list[CursorRow]) → NonNeg = (
+  match rows | [] → 0 | [@row, ...@rest] → errors(row) + errors_of(rest)
+)
+fn own_errors(reading: LineReads) → NonNeg = match reading | LineReads.whole → 0 | _ → 1
+rule a_line_no_form_reads_costs_one_error must then (
+  ∀ row ∈ CursorRow · ¬ row.placed ∨ row.reading = LineReads.nothing ⇒ errors(row) = 1
+)
+rule a_line_under_one_that_takes_none_costs_one_error must then (
+  ∀ under ∈ list[CursorRow]
+  · (
+    under ≠ []
+    ⇒ errors(CursorRow { placed = true, reading = LineReads.whole, takes_lines = false, under }) = 1
+  )
+)
+rule a_head_that_does_not_read_costs_its_lines_nothing must then (
+  ∀ row ∈ CursorRow
+  · (
+    row.placed ∧ row.takes_lines ∧ row.reading = LineReads.head_failed
+    ⇒ errors(row) = 1 + errors(CursorRow { ...row, reading = LineReads.whole })
+  )
+)

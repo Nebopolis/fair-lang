@@ -1,0 +1,75 @@
+# fair
+use std.observed
+use std.sets
+use language.syntax { NodeRef, Parsed }
+use language.types { RefineId }
+use language.sema { Modelled }
+use language.names { StdFiles }
+
+section what_has_a_body
+
+record Body { at: NodeRef, is: Defined }
+enum Defined = line | value | frame
+
+enum Declared =
+  | routine { has_frame: bool, has_body: bool }
+  | value_line
+  | one_value
+  | parts { stated: set[NodeRef] }
+  | no_body
+record Written { at: NodeRef, is: Declared, attributes: set[NodeRef], reads: bool }
+
+fn written_in(parsed: Parsed) → set[Written] ∈ set[Written]
+  via observed.observed
+fn bodies_of(model: Modelled) → set[Body] ∈ set[Body]
+  via observed.observed
+fn refined_in(parsed: Parsed) → set[NodeRef] ∈ set[NodeRef]
+  via observed.observed
+
+fn bodies_asked(parsed: Parsed) → set[Body] = (
+  sets.union_all(each one ∈ written_in(parsed) · bodies_of_one(one))
+  ∪ (each at ∈ refined_in(parsed) · Body { at, is = Defined.value })
+)
+fn bodies_of_one(one: Written) → set[Body] = (
+  (match one.reads ∨ one.is is parts | true → own_bodies(one) | false → {})
+  ∪ (each at ∈ one.attributes · Body { at, is = Defined.value })
+)
+fn own_bodies(one: Written) → set[Body] = (
+  match one.is
+  | Declared.routine { has_frame = true, etc } → { Body { at = one.at, is = Defined.frame } }
+  | Declared.routine { has_body = true, etc } → { Body { at = one.at, is = Defined.value } }
+  | Declared.value_line → { Body { at = one.at, is = Defined.line } }
+  | Declared.one_value → { Body { at = one.at, is = Defined.value } }
+  | Declared.parts { @stated } → (each at ∈ stated · Body { at, is = Defined.value })
+  | _ → {}
+)
+rule r_a_head_that_does_not_read_leaves_only_attributes_and_stated_parts must then (
+  ∀ one ∈ Written
+  · (
+    ∀ body ∈ bodies_of_one(one)
+    · body.at ∈ one.attributes ∨ (body ∈ own_bodies(one) ∧ (one.reads ∨ one.is is parts))
+  )
+)
+rule r_a_routine_is_read_by_its_frame_where_it_has_one must then (
+  ∀ one ∈ Written
+  · (
+    match one.is
+    | Declared.routine { @has_frame, @has_body } → (
+      (own_bodies(one) = {} ⇔ ¬ has_frame ∧ ¬ has_body)
+      ∧ (∀ body ∈ own_bodies(one) · body.at = one.at ∧ (body.is = Defined.frame ⇔ has_frame))
+    )
+    | _ → true
+  )
+)
+
+section the_order_bodies_are_read_in
+
+fn read_before(a: Defined, b: Defined) → bool = a = Defined.line ∧ b ≠ Defined.line
+rule r_the_lines_whose_values_type_others_are_read_first must then (
+  ∀ kind ∈ Defined
+  · ¬ read_before(kind, Defined.line) ∧ (kind ≠ Defined.line ⇒ read_before(Defined.line, kind))
+)
+
+fn unread(signed: set[RefineId], done: set[RefineId]) → set[RefineId] = signed ∖ done
+  rule r_a_refinement_is_read_once must then result ∩ done = {}
+  rule r_a_round_reads_every_refinement_signed_since must then signed ⊆ done ∪ result

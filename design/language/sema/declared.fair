@@ -1,0 +1,134 @@
+# fair
+use language.names { Sym, VariantId }
+use language.syntax { Grade }
+use language.terms { ReadBy }
+use language.types { TyId }
+use std.sets
+
+section what_a_design_states_of_what_no_body_gives
+
+record OpenReads { route: Route, open: set[ReadBy], says_of: set[ReadBy] }
+  op stated_law(self) → bool = (
+    self.route.rule.stands = RuleStands.design
+    ∧ self.route.not_asked() = none
+    ∧ ¬ self.route.rule.reads_state
+    ∧ ¬ self.route.over_run()
+    ∧ self.open ≠ {}
+  )
+  op given_law(self) → bool = (
+    self.stated_law()
+    ∨ (
+      self.route.rule.stands = RuleStands.design
+      ∧ self.route.not_asked() = NotAsked.assumed
+      ∧ self.route.rule.error = none
+      ∧ ¬ self.route.rule.reads_state
+      ∧ ¬ self.route.over_run()
+      ∧ self.says_of ≠ {}
+    )
+  )
+
+rule r_a_law_goals_are_given_is_one_the_design_answers_for must then (
+  ∀ `reads` ∈ OpenReads
+  · (
+    `reads`.given_law()
+    ⇒ `reads`.route.rule.stands = RuleStands.design ∧ `reads`.route.rule.grade ≠ Grade.may
+  )
+)
+
+section how_an_export_changed
+
+pub record ExportChange { narrowed: bool, widened: bool }
+pub record Signature { takes: list[TyId], gives: TyId? }
+
+fn fewer(narrow: TyId, wide: TyId) → bool ∈ bool where narrow = wide ⇒ ¬ self
+
+pub fn changed_from(now: Signature, was: Signature) → ExportChange = ExportChange {
+  narrowed = (
+    length(now.takes) ≠ length(was.takes)
+    ∨ (
+      ∃ at ∈ 0 .. length(was.takes) - 1
+      · (
+        match (nth(now.takes, at), nth(was.takes, at))
+        | (@new, @old) when new ≠ none ∧ old ≠ none → fewer(new, old)
+        | _ → true
+      )
+    )
+  ),
+  widened = (
+    match (now.gives, was.gives)
+    | (@new, @old) when new ≠ none ∧ old ≠ none → fewer(old, new)
+    | _ → false
+  )
+}
+
+pub rule r_an_unchanged_export_changed_nothing must then (
+  ∀ now ∈ Signature · changed_from(now, now) = ExportChange { narrowed = false, widened = false }
+)
+pub rule r_a_parameter_gained_narrows must then (
+  ∀ was ∈ Signature
+  · (
+    ∀ more ∈ TyId
+    · changed_from(Signature { takes = was.takes ++ [more], gives = was.gives }, was).narrowed
+  )
+)
+
+section how_long_a_call_may_take
+
+pub fn least_limit(on_op: duration?, on_line: duration?) → duration?
+  | none, @line → line
+  | @op_limit, none → op_limit
+  | @op_limit, @line when op_limit ≠ none ∧ line ≠ none → (
+    match op_limit ≤ line | true → op_limit | false → line
+  )
+  | _, _ → none
+  rule never_more_than_either must then (
+    (on_op ≠ none ∧ result ≠ none ⇒ result ≤ on_op)
+    ∧ (on_line ≠ none ∧ result ≠ none ⇒ result ≤ on_line)
+    ∧ (result = none ⇔ on_op = none ∧ on_line = none)
+  )
+
+section a_handle_of_a_declaration
+
+pub enum Layer = of_std | of_design
+pub record Declared { model: int, layer: Layer, id: Sym }
+  pub op held(self) → Held? = (
+    match self.layer | Layer.of_std → Held { id = self.id } | Layer.of_design → none
+  )
+  pub op std(self, held: Held) → Declared = Declared {
+    model = self.model,
+    layer = Layer.of_std,
+    id = held.id
+  }
+
+pub opaque record Held { id: Sym }
+
+pub record ModelValue[T] { model: int, value: T }
+
+pub rule r_what_is_held_past_a_model_is_the_same_node_in_the_next must then (
+  ∀ was, other ∈ Declared
+  · (
+    match was.held()
+    | none → was.layer = Layer.of_design
+    | @held → other.std(held).id = was.id ∧ other.std(held).model = other.model
+  )
+)
+
+section functions_that_state_no_domain
+
+pub enum ParamShape = flag | domain | plain
+
+pub fn is_detached_bool_table(
+  params: list[ParamShape],
+  gives_bool: bool,
+  given_elsewhere: bool
+) → bool = (
+  ¬ given_elsewhere
+  ∧ gives_bool
+  ∧ ParamShape.domain ∉ params
+  ∧ (count at ∈ 0 .. length(params) - 1 · nth(params, at) = ParamShape.flag) ≥ 3
+)
+
+pub rule r_a_function_over_a_domain_is_no_flag_table must then (
+  ∀ params ∈ list[ParamShape]
+  · ParamShape.domain ∈ params ⇒ ¬ is_detached_bool_table(params, true, false)
+)

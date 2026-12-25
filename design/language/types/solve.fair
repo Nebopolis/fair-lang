@@ -1,0 +1,93 @@
+# fair
+use std.sets
+
+section what_a_body_solves_its_types_to
+
+pub type VarId = int
+fn holds_var(ty: Ty, id: VarId) → bool
+  | Ty.open_var { id = @own }, _ → own = id
+  | Ty.optional { @inner }, _ → holds_var(inner, id)
+  | Ty.refined { @inner }, _ → holds_var(inner, id)
+  | Ty.list_of { @element }, _ → holds_var(element, id)
+  | Ty.set_of { @element }, _ → holds_var(element, id)
+  | Ty.map_of { key = @k, value = @v }, _ → holds_var(k, id) ∨ holds_var(v, id)
+  | Ty.tuple { @elements }, _ → (∃ one ∈ elements · holds_var(one, id))
+  | Ty.sum { @arms }, _ → (∃ one ∈ arms · holds_var(one, id))
+  | Ty.holder { @args }, _ → (∃ one ∈ args · holds_var(one, id))
+  | Ty.variants { @args }, _ → (∃ one ∈ args · holds_var(one, id))
+  | Ty.met { @interfaces }, _ → (∃ one ∈ interfaces · holds_var(one, id))
+  | _, _ → false
+
+fn rebuilt(bound: map[VarId, Ty], ty: Ty) → Ty ∈ Ty where (
+  (∀ id ∈ sets.keys(bound) · ¬ holds_var(self, id))
+  ∧ ((∀ id ∈ sets.keys(bound) · ¬ holds_var(ty, id)) ⇒ self = ty)
+)
+
+pub opaque record Bindings {
+  bound: map[VarId, Ty] = {},
+  trail: list[VarId] = [],
+  trials: (int where self ≥ 0) = 0
+}
+  pub op settled(self, ty: Ty) → Ty = rebuilt(self.bound, ty)
+  pub op may_bind(self, id: VarId, to: Ty) → bool = (
+    lookup(self.bound, id) = none ∧ ¬ holds_var(self.settled(to), id)
+  )
+  pub op bind(self, id: VarId, to: Ty) → bool writes self.bound, self.trail
+    rule a_variable_is_solved_once_and_never_by_a_type_that_holds_it must then (
+      match (self.settled(to) = Ty.open_var { id }, self.may_bind(id, to))
+      | (false, true) → (
+        result = true
+        ∧ solves(self.bound, self.bound', id, self.settled(to))
+        ∧ self.trail' = (match self.trials > 0 | true → self.trail ++ [id] | false → self.trail)
+      )
+      | (@itself, _) → result = itself ∧ self.bound' = self.bound ∧ self.trail' = self.trail
+    )
+  pub op open_trial(self) writes self.trials
+    rule a_trial_nests_in_the_one_around_it must then self.trials' = self.trials + 1
+  pub op keep_trial(self) writes self.trials, self.trail
+    rule the_outermost_trial_forgets_its_trail must then (
+      self.trials ≥ 1
+      ∧ self.trials' = self.trials - 1
+      ∧ self.trail' = (match self.trials = 1 | true → [] | false → self.trail)
+    )
+  pub op rolled_back(self, mark: int) → Bindings
+    rule only_what_the_trial_solved_is_undone must then (
+      result.trail = take(self.trail, mark)
+      ∧ result.trials = self.trials
+      ∧ (
+        ∀ id ∈ VarId
+        · (
+          lookup(result.bound, id)
+          = (match id ∈ drop(self.trail, mark) | true → none | false → lookup(self.bound, id))
+        )
+      )
+    )
+
+fn solves(was: map[VarId, Ty], now_bound: map[VarId, Ty], id: VarId, to: Ty) → bool = (
+  ∀ other ∈ VarId
+  · lookup(now_bound, other) = (match other = id | true → to | false → lookup(was, other))
+)
+
+pub rule r_a_dropped_trial_leaves_what_stood_before_it must then (
+  ∀ was, tried ∈ Bindings
+  · (
+    ∀ id, other ∈ VarId
+    · (
+      ∀ to ∈ Ty
+      · (
+        lookup(was.bound, id) = none
+        ∧ solves(was.bound, tried.bound, id, to)
+        ∧ tried.trail = was.trail ++ [id]
+        ⇒ lookup(tried.rolled_back(length(was.trail)).bound, other) = lookup(was.bound, other)
+      )
+    )
+  )
+)
+
+pub rule r_a_type_holds_the_variables_of_its_parts must then (
+  ∀ id, other ∈ VarId
+  · (
+    holds_var(Ty.optional { inner = Ty.list_of { element = Ty.open_var { id } } }, other)
+    ⇔ id = other
+  )
+)

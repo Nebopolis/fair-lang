@@ -1,0 +1,162 @@
+# fair
+use language.value { NoValue }
+
+section truths
+
+enum Logic = conj | disj | implies | iff
+
+pub enum Side = known { holds: bool } | open | without { why: NoValue }
+
+pub fn side_of(answered: Readout[bool], unread: NoValue) → Side
+  | Readout.known { @value }, _ → Side.known { holds = value }
+  | Readout.without { @why }, _ → Side.without { why }
+  | Readout.unread, @why → Side.without { why }
+  | Readout.own, _ → Side.open
+
+fn apply(how: Logic, left: bool, right: bool) → bool
+  | conj, _, _ → left ∧ right
+  | disj, _, _ → left ∨ right
+  | implies, _, _ → left ⇒ right
+  | iff, _, _ → left ⇔ right
+
+fn settled_left(how: Logic, left: Side) → bool?
+  | conj, Side.known { holds = false } → false
+  | disj, Side.known { holds = true } → true
+  | implies, Side.known { holds = false } → true
+  | _, _ → none
+
+fn settled_right(how: Logic, right: Side) → bool?
+  | conj, Side.known { holds = false } → false
+  | disj, Side.known { holds = true } → true
+  | implies, Side.known { holds = true } → true
+  | _, _ → none
+
+fn reads_right(how: Logic, left: Side) → bool = settled_left(how, left) = none
+
+fn join(how: Logic, left: Side, right: Side) → Side = (
+  match (settled_left(how, left), settled_right(how, right), left, right)
+  | (@l, _, _, _) when l ≠ none → Side.known { holds = l }
+  | (_, @r, _, _) when r ≠ none → Side.known { holds = r }
+  | (_, _, Side.without { @why }, _) → Side.without { why }
+  | (_, _, _, Side.without { @why }) → Side.without { why }
+  | (_, _, Side.known { holds = @l }, Side.known { holds = @r }) → Side.known {
+    holds = apply(how, l, r)
+  }
+  | _ → Side.open
+)
+  rule a_known_join_holds_whatever_the_other_side_is must then (
+    ∀ l ∈ bool
+    · (
+      ∀ r ∈ bool
+      · result is known { @holds } ∧ may_be(left, l) ∧ may_be(right, r) ⇒ holds = apply(how, l, r)
+    )
+  )
+  rule an_unread_right_side_changes_nothing must when ¬ reads_right(how, left) then (
+    ∀ other ∈ Side · join(how, left, other) = result
+  )
+  rule a_side_that_settles_wins_over_one_with_no_truth must when (
+    (∃ l ∈ bool · left = Side.known { holds = l } ∧ apply(how, l, true) = apply(how, l, false))
+    ∨ (∃ r ∈ bool · right = Side.known { holds = r } ∧ apply(how, true, r) = apply(how, false, r))
+  ) then result is known
+  rule the_left_reason_is_told_first must when result is without ∧ left is without then (
+    result = left
+  )
+  rule two_known_sides_are_known must when left is known ∧ right is known then result is known
+
+fn may_be(side: Side, holds: bool) → bool
+  | Side.known { holds = @h }, _ → h = holds
+  | _, _ → true
+
+section quantifiers
+
+fn quantified(settles: bool, members: list[Side]) → Side
+  | @end, [] → Side.known { holds = ¬ end }
+  | _, [Side.open, ...@rest] → Side.open
+  | @end, [Side.known { @holds }, ...@rest] → (
+    match holds = end | true → Side.known { holds = end } | false → quantified(end, rest)
+  )
+  | @end, [Side.without { @why }, ...@rest] → (
+    match quantified(end, rest)
+    | Side.known { @holds } when holds = end → Side.known { holds }
+    | Side.open → Side.open
+    | _ → Side.without { why }
+  )
+  rule one_member_settles_a_quantifier must when result = Side.known { holds = settles } then (
+    ∃ member ∈ members · member = Side.known { holds = settles }
+  )
+  rule every_member_was_read_where_none_settles_it must when (
+    result = Side.known { holds = ¬ settles }
+  ) then ∀ member ∈ members · member = Side.known { holds = ¬ settles }
+  rule no_member_leaves_the_quantifier_unsettled must when members = [] then (
+    result = Side.known { holds = ¬ settles }
+  )
+  rule a_settling_member_wins_over_one_with_no_truth must when (
+    (∃ member ∈ members · member = Side.known { holds = settles })
+    ∧ (∀ member ∈ members · ¬ (member is open))
+  ) then result = Side.known { holds = settles }
+  rule an_open_member_leaves_it_to_the_domain must when (
+    (∃ member ∈ members · member is open)
+    ∧ (∀ member ∈ members · member ≠ Side.known { holds = settles })
+  ) then result = Side.open
+
+section refinement_answers
+
+pub type Answered = Side where ¬ (self is open)
+
+fn met_from(parts: list[Answered], at: int) → Met
+  | [], _ → Met.holds
+  | [Side.known { holds = false }, ...@rest], _ → Met.fails { part = at }
+  | [Side.without { @why }, ...@rest], _ → (
+    match met_from(rest, at + 1)
+    | Met.fails { @part } → Met.fails { part }
+    | _ → Met.not_computed { why }
+  )
+  | [_, ...@rest], _ → met_from(rest, at + 1)
+  rule a_failure_is_a_part_known_false must when result is fails then (
+    ∃ part ∈ parts · part = Side.known { holds = false }
+  )
+  rule the_part_told_is_one_that_fails must when result is fails then (
+    match result
+    | Met.fails { @part } → at ≤ part ∧ nth(parts, part - at) = Side.known { holds = false }
+    | _ → true
+  )
+  rule a_part_known_false_is_the_answer must when (
+    ∃ part ∈ parts · part = Side.known { holds = false }
+  ) then result is fails
+  rule holds_leaves_no_part_without_a_truth must when result is holds then (
+    ∀ part ∈ parts · ¬ (part is without)
+  )
+
+pub fn met_of(contradicted: int?, unread_fact: NoValue?, parts: list[Answered]) → Met = (
+  match contradicted
+  | none → (
+    match met_from(parts, 0)
+    | Met.fails { @part } → (
+      match unread_fact | none → Met.fails { part } | @why → Met.unreached { why }
+    )
+    | @met → met
+  )
+  | @fact → Met.vacuous { fact }
+)
+  rule a_break_stands_where_every_fact_is_known must when result is fails then (
+    contradicted = none ∧ unread_fact = none
+  )
+
+section step_answers
+
+pub record TakingPart { side: Answered, reads_unmade: NoValue? }
+
+pub fn taking_of(event: TakingPart, calls: list[TakingPart]) → Taking = taking_from(
+  [event] ++ calls
+)
+
+fn taking_from(parts: list[TakingPart]) → Taking
+  rule a_false_part_refuses_the_step must then (
+    result is refused ⇔ (∃ p ∈ parts · p.side = Side.known { holds = false })
+  )
+  rule a_part_with_no_truth_leaves_the_step_uncomputed must when ¬ (result is refused) then (
+    result is uncomputed ⇔ (∃ p ∈ parts · p.side is without)
+  )
+  rule a_read_of_an_unmade_call_is_only_assumed must when (
+    ¬ (result is refused) ∧ ¬ (result is uncomputed)
+  ) then result is assumed ⇔ (∃ p ∈ parts · p.reads_unmade ≠ none)

@@ -1,0 +1,120 @@
+# fair
+use language.names { ParamId }
+use language.types { TyId }
+use std.graph
+use std.observed
+use std.sets
+
+section calls_a_step_makes
+
+pub fn step_effects(t: TermRef) → set[TermRef] = (
+  match t.form
+  | error { etc } → {}
+  | gave → {}
+  | operation { how = negation { lowered = false } } → {}
+  | binder { @quant, @domain, etc } when ¬ asks_each(quant, domain, t.parts) → {}
+  | _ → made_here(t) ∪ sets.union_all(each part ∈ t.parts · step_effects(part))
+)
+  rule an_effect_is_a_call_a_step_makes must then (
+    t.parts = [] ⇒ (∀ c ∈ result · c = t ∧ made_here(c) = { c })
+  )
+  rule a_negated_call_is_only_read must then (
+    t.form = Form.operation { how = negation { lowered = false } } ⇒ result = {}
+  )
+  rule an_unequal_makes_what_it_compares must then (
+    t.form = Form.operation { how = negation { lowered = true } }
+    ⇒ (∀ part ∈ t.parts · step_effects(part) ⊆ result)
+  )
+fn made_here(t: TermRef) → set[TermRef] = (
+  match t.form | call { @callee, etc } when makes_step(callee) → { t } | _ → {}
+)
+
+pub fn made_by_do_entry(t: TermRef) → set[TermRef] = made_here(t)
+
+const most_range_instances: int = 64
+pub enum ExpandDomain = members | values { ty: TyId } | ints { low: int, high: int } | open
+pub enum KnownDomain =
+  | set_written_out
+  | a_collection { known: bool }
+  | a_type { ty: TyId }
+  | a_range { ty: TyId, low: int?, high: int? }
+fn lists_values(ty: TyId) → bool ∈ bool
+  via observed.observed
+fn holds_ints(ty: TyId) → bool ∈ bool
+  via observed.observed
+pub fn expand_domain(domain: KnownDomain) → ExpandDomain
+  | set_written_out → members
+  | a_collection { known = true } → members
+  | a_type { @ty } when lists_values(ty) → values { ty }
+  | a_range { @ty, @low, @high } when (
+    holds_ints(ty) ∧ low ≠ none ∧ high ≠ none ∧ high - low < most_range_instances
+  ) → ints { low, high }
+  | _ → open
+  rule a_range_expands_to_few_ints must then (
+    ∀ a, b ∈ int · result = ints { low = a, high = b } ⇒ length(a .. b) ≤ most_range_instances
+  )
+fn known_domain(domain: Domain, parts: list[TermRef]) → KnownDomain = (
+  match (domain, parts)
+  | (
+    collection,
+    [TermRef { form = operation { how = written_out { as_set = true } }, etc }, etc]
+  ) → set_written_out
+  | (collection, [@from, etc]) → a_collection { known = is_written_out(from) }
+  | (from_to { @ty }, [@low, @high, etc]) → a_range {
+    ty,
+    low = whole_number(low),
+    high = whole_number(high)
+  }
+  | (of_type { @ty }, _) → a_type { ty }
+  | _ → a_collection { known = false }
+)
+fn is_written_out(t: TermRef) = (
+  match t.form
+  | error { etc } → false
+  | @form → reads_nothing(form) ∧ (∀ part ∈ t.parts · is_written_out(part))
+)
+fn whole_number(t: TermRef) → int? ∈ int? where (
+  (self ≠ none ⇒ is_written_out(t))
+  ∧ (
+    match t.form
+    | known { written = number { @n, unit = none } } → (
+      (n ∈ int ⇒ self = n) ∧ (n ∉ int ⇒ self = none)
+    )
+    | _ → true
+  )
+)
+fn asks_each(quant: Binding, domain: Domain, parts: list[TermRef]) = (
+  quant ∈ { Binding.every, Binding.some } ∧ expand_domain(known_domain(domain, parts)) ≠ open
+)
+
+section arguments_that_get_smaller
+
+pub enum ArgRelation = strict_part | same
+pub record SubtermOf { child: LocalRef, whole: LocalRef, strict: bool }
+pub fn param_flow(
+  start: LocalRef,
+  projected: bool,
+  bound: set[SubtermOf],
+  param: LocalRef
+) → ArgRelation? = (
+  match (param ∈ graph.reach(edges_of(bound, false), { start }), projected)
+  | (true, false) → same
+  | (_, _) when param ∈ graph.reach(edges_of(bound, true), { start }) → strict_part
+  | _ → none
+)
+  rule a_name_that_may_be_the_whole_is_no_smaller must then (
+    start = param ∧ ¬ projected ⇒ result = same
+  )
+  rule a_part_of_it_is_smaller must then start = param ∧ projected ⇒ result = strict_part
+fn edges_of(bound: set[SubtermOf], strict_too: bool) → set[graph.edge[LocalRef]] = (
+  each b ∈ bound where strict_too ∨ ¬ b.strict · graph.edge { from = b.child, to = b.whole }
+)
+pub record RecursionCall { callee: Callee, flows: list[ArgRelation?] }
+pub fn unshortened_recursions(calls: list[RecursionCall], own: Callee) → list[RecursionCall] = (
+  each c ∈ calls where c.callee = own ∧ strict_part ∉ c.flows · c
+)
+pub fn calls_that_recur(body: TermRef) → set[TermRef] = (
+  match body.form
+  | undecided { how = { among, first_by_keys } } → {}
+  | _ → (each d ∈ descendants(body) where d.form is call · d)
+)

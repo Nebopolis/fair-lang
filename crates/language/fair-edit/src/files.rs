@@ -118,14 +118,22 @@ impl DesignFiles {
         (self.texts.iter()).filter_map(|(file, text)| Some((file.as_fair()?, text.0.as_str())))
     }
 
-    /// These files with `change`, one of [`File::changes`](fair_syntax::File::changes)
-    /// of the file at `path`, made there. None where no such file holds its bytes.
+    /// These files with each of `changes`, which overlap nowhere, made in the
+    /// `.fair` file at `path`. None where no such file holds the bytes of one.
     #[must_use]
-    pub fn changed(&self, path: &DesignPath, change: &Change) -> Option<DesignFiles> {
+    pub fn changed<'c>(
+        &self,
+        path: &DesignPath,
+        changes: impl IntoIterator<Item = &'c Change>,
+    ) -> Option<DesignFiles> {
         let mut text = self.fair_text(path)?.to_owned();
-        let at = change.at.start() as usize..change.at.end() as usize;
-        text.get(at.clone())?;
-        text.replace_range(at, &change.becomes);
+        let mut changes: Vec<&Change> = changes.into_iter().collect();
+        changes.sort_by_key(|change| std::cmp::Reverse(change.at.start()));
+        for change in changes {
+            let at = change.at.start() as usize..change.at.end() as usize;
+            text.get(at.clone())?;
+            text.replace_range(at, &change.becomes);
+        }
         let mut files = self.clone();
         files.put(&TextFile::Fair(path.clone()), DesignText(text));
         Some(files)
@@ -216,7 +224,7 @@ impl TextOfDesign for DesignText {
     }
 }
 
-/// The design files of `files`, each a text file with its text, of a design at `design/`.
+/// The design files of `files`, each a text file with its text, of a design at the repository's top.
 impl FromIterator<(TextFile, DesignText)> for DesignFiles {
     fn from_iter<I: IntoIterator<Item = (TextFile, DesignText)>>(files: I) -> DesignFiles {
         DesignFiles {

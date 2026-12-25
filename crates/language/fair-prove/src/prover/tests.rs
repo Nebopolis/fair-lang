@@ -785,6 +785,44 @@ effect bad writes x
 }
 
 #[test]
+fn a_rule_over_what_a_folder_states_of_its_own_function_is_given_to_no_other_folders_step() {
+    use crate::{CanTake, Taken};
+
+    let lamp = "\
+# fair
+enum lamp_at = off | lit
+enum pressed = on_pressed
+record lamp { at: lamp_at, times: int }
+effect count_one writes times
+  rule r_once_more must then times' = times + 1
+machine lamp_switch over lamp.at on pressed initial off terminal lit
+  off on on_pressed → lit do count_one
+";
+    let lines = "\
+# fair
+record line { n: int }
+fn earlier(a: line, b: line) → bool
+  rule r_passes_on must then result ⇒ (∀ c ∈ line · earlier(b, c) ⇒ earlier(a, c))
+rule r_strict must then ∀ a, b ∈ line · ¬ (earlier(a, b) ∧ earlier(b, a))
+";
+    let design = fixture::design(&[("a/x.fair", lamp), ("b/y.fair", lines)]);
+    let prover = Prover::over(&design.interpreted);
+    let machine = (design.model().declared_by_design::<kind::Machine>())
+        .find_map(|m| m.model()?.ok())
+        .expect("one machine");
+    assert_eq!(machine.state_rules().count(), 0, "it reads no other folder");
+    let decided: Vec<Decision> = (machine.steps())
+        .filter(|step| step.planned_calls().is_some())
+        .map(|step| {
+            let step = Taken::Machine(step);
+            let decided = prover.decide(Goal::from(CanTake { step }));
+            decided.expect("it decides without error").decision()
+        })
+        .collect();
+    assert_eq!(decided, [Decision::Holds]);
+}
+
+#[test]
 fn listed_collection_in_extremum_and_wide_quantifier_does_not_fault() {
     let text = "\
 # fair

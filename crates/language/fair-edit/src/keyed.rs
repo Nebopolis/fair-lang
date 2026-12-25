@@ -371,7 +371,7 @@ impl Keyed {
         &self.doubted
     }
 
-    /// Resolves `target` (as `FILE:LINE` under `design/`, or the path or name of
+    /// Resolves `target` (as `FILE:LINE` under the design folder, or the path or name of
     /// a doubted named node) to the file and line of a doubted node.
     ///
     /// # Errors

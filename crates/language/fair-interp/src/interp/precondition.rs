@@ -24,7 +24,7 @@ use fair_terms::{
 };
 use fair_types::kind::TyId;
 use fair_types::num::{NumBase, NumKind};
-use fair_value::{Interim, Value};
+use fair_value::{EvalValue, Interim, Value};
 
 use super::atom::{Atom, AtomOf, Site};
 use super::handles::Why;
@@ -36,7 +36,7 @@ use super::session::{
 };
 use super::sorts::Shape;
 use super::step::Argued;
-use super::theory::World;
+use super::theory::{Readout, World};
 use super::truths::{self, both, either, then};
 
 /// Maximum nesting depth when inlining rule-named call preconditions.
@@ -149,6 +149,11 @@ impl<'m, W: World<'m>> PreScope<'m, W> {
             rels: Vec::new(),
         }
     }
+}
+
+/// Whether `w` knows `truth` to be true.
+fn is_known<'m, W: World<'m>>(truth: &W::Truth, w: &W) -> bool {
+    matches!(w.answered_truth(truth), Readout::Known(true))
 }
 
 /// Whether `t`, as a rule that holds makes it, names a call of the step
@@ -629,6 +634,80 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             })?;
         }
         self.finish_pre_scope(scope, w)
+    }
+
+    /// Each place the step writes of which `contract`, a rule of a call it
+    /// makes read in the frame on top, says the value where it holds, with it.
+    pub(super) fn left_said(
+        &mut self,
+        contract: Contract<'m>,
+        w: &mut W,
+    ) -> Vec<(Atom, EvalValue)> {
+        let post_locals = contract_post_locals(contract);
+        if let Some(when) = contract.when() {
+            let holds = self.truth_term(when, w);
+            if !holds.is_ok_and(|holds| is_known(&holds, w)) {
+                return Vec::new();
+            }
+        }
+        let mut scope = PreScope::new();
+        // What it says beside a part that does not read stands.
+        let _ = self.collect_said(&mut scope, contract.then(), &post_locals, w);
+        let known = scope.defs.into_iter().filter_map(|def| {
+            if def.guard.is_some_and(|guard| !is_known(&guard, w)) {
+                return None;
+            }
+            let value = def.val.whole()?.clone().leave().ok()?;
+            Some((def.var.atom, value))
+        });
+        known.collect()
+    }
+
+    /// Collects the equations of `t`, which holds, those of the arm a
+    /// `match` takes included.
+    fn collect_said(
+        &mut self,
+        scope: &mut PreScope<'m, W>,
+        t: TermRef<'m>,
+        post_locals: &[LocalRef<'m>],
+        w: &mut W,
+    ) -> Result<(), Why> {
+        match t.form() {
+            Form::Narrowed(inner) => self.collect_said(scope, inner, post_locals, w),
+            Form::Op(Operation::Logic(Logic::And, [a, b])) => {
+                self.collect_said(scope, a, post_locals, w)?;
+                self.collect_said(scope, b, post_locals, w)
+            }
+            Form::Op(Operation::Logic(Logic::Implies, [when, then])) => {
+                let holds = self.truth_term(when, w)?;
+                if is_known(&holds, w) {
+                    self.collect_said(scope, then, post_locals, w)?;
+                }
+                Ok(())
+            }
+            Form::Match(subjects, arms) => {
+                let truth_ty = self.truth_ty()?;
+                // An arm whose test is not known is read as the next one is.
+                let mut read = 0;
+                let mut own = PreScope::new();
+                self.matched_with(
+                    &subjects,
+                    &arms,
+                    truth_ty,
+                    |session, body, w| {
+                        read += 1;
+                        session.collect_said(&mut own, body, post_locals, w)?;
+                        Ok(Meant::known(Interim::from(Value::Truth(true)), truth_ty))
+                    },
+                    w,
+                )?;
+                if read == 1 {
+                    scope.defs.append(&mut own.defs);
+                }
+                Ok(())
+            }
+            _ => self.collect_positive(scope, None, t, post_locals, 0, w),
+        }
     }
 
     fn resolve_post_var(

@@ -1,0 +1,94 @@
+# fair
+use language.names { Sym }
+
+section what_a_rules_when_reads_as
+
+record Named { sym: Sym, with_pattern: bool }
+enum OnRead = step { named: Named } | pattern { named: Named, binds: bool } | condition | refused
+enum Conjunct = steps { named: list[Named] } | condition | refused
+
+fn steps_named(any: list[OnRead]) → list[Named] = flatten(
+  each one ∈ any
+  · match one | OnRead.step { @named } → [named] | OnRead.pattern { @named, etc } → [named] | _ → []
+)
+fn matched_twice(named: list[Named]) → bool = (
+  ∃ one ∈ named · one.with_pattern ∧ (count other ∈ named · other.sym = one.sym) > 1
+)
+fn conjunct_read(any: list[OnRead], earlier: list[Named]) → Conjunct = (
+  match any
+  | _ when (∃ one ∈ any · one is refused) → Conjunct.refused
+  | _ when (∃ one ∈ any · one = OnRead.condition) → (
+    match (∃ one ∈ any · one is pattern) | true → Conjunct.refused | false → Conjunct.condition
+  )
+  | _ when matched_twice(earlier ++ steps_named(any)) → Conjunct.refused
+  | _ when length(any) > 1 ∧ (∃ one ∈ any · one is pattern { binds = true, etc }) → Conjunct.refused
+  | _ → Conjunct.steps { named = steps_named(any) }
+)
+rule r_a_pattern_among_conditions_is_refused_and_a_plain_step_there_is_a_condition must then (
+  ∀ sym ∈ Sym
+  · (
+    ∀ binds ∈ bool
+    · (
+      conjunct_read(
+        [OnRead.condition, OnRead.pattern { named = Named { sym, with_pattern = true }, binds }],
+        []
+      )
+      = Conjunct.refused
+      ∧ (
+        conjunct_read(
+          [OnRead.condition, OnRead.step { named = Named { sym, with_pattern = false } }],
+          []
+        )
+        = Conjunct.condition
+      )
+    )
+  )
+)
+rule r_an_event_with_a_pattern_is_named_once_in_the_whole_when must then (
+  ∀ sym ∈ Sym
+  · (
+    ∀ first, again ∈ bool
+    · (
+      conjunct_read(
+        [OnRead.step { named = Named { sym, with_pattern = again } }],
+        [Named { sym, with_pattern = first }]
+      )
+      = Conjunct.refused
+      ⇔ first ∨ again
+    )
+  )
+)
+rule r_a_pattern_binds_names_only_where_it_stands_alone must then (
+  ∀ a, b ∈ Sym
+  · (
+    ∀ binds ∈ bool
+    · (
+      a ≠ b
+      ⇒ (
+        conjunct_read(
+          [
+            OnRead.pattern { named = Named { sym = a, with_pattern = true }, binds },
+            OnRead.step { named = Named { sym = b, with_pattern = false } }
+          ],
+          []
+        )
+        = Conjunct.refused
+      )
+      ⇔ binds
+    )
+  )
+)
+
+section how_many_names_a_binder_takes
+
+enum Binding = every | some | `count` | `sum` | `each` | least | greatest
+fn binder_stands(binding: Binding, names: (int where self > 0)) → bool = (
+  names = 1 ∨ binding ∈ { Binding.every, Binding.some, Binding.count }
+)
+rule r_what_gives_a_value_of_each_member_ranges_one_name must then (
+  ∀ binding ∈ { Binding.sum, Binding.each, Binding.least, Binding.greatest }
+  · binder_stands(binding, 1) ∧ ¬ binder_stands(binding, 2)
+)
+rule r_a_test_of_members_ranges_any_number_of_names must then (
+  ∀ binding ∈ { Binding.every, Binding.some, Binding.count } · binder_stands(binding, 3)
+)

@@ -1,0 +1,161 @@
+# fair
+via deliver.code { path = "../crates/language/fair-check", adopted = true, lang = rust }
+use std.sets
+use language.base { NonNeg, Severity, Weight }
+use language.prove {
+  BlockerKind,
+  Decided,
+  DesignError,
+  EvidenceKind,
+  Goal,
+  ProverLimits,
+  default_limits
+}
+
+section check_what_is_checked
+
+pub opaque record Delivered {
+  seen: set[(Node, Seen)],
+  owed: list[Owed],
+  machines: set[MachineOwes] = {},
+  proposed_limits: set[Limit] = {},
+  steps: set[StepOfMachine] = {}
+} where ∀ one ∈ machines · is_owed_whole(one, owed)
+pub type Node
+pub type Decl
+pub type StdError
+
+pub interface HoldsDelivered
+  op delivered() → Delivered
+
+pub opaque record Code { word: text, code: text, weight: Weight }
+  pub op spelled(self) → text = self.word ++ "." ++ self.code
+
+pub enum Subject =
+  | whole
+  | name { path: text }
+  | node { at: text }
+  | pair { state: text, event: text }
+  | step { step: text }
+  | stated { path: text, after: text }
+  pub op word(self) → text = (
+    match self
+    | Subject.whole → "whole"
+    | Subject.name { @path } → "name:" ++ path
+    | Subject.node { @at } → "node:" ++ at
+    | Subject.pair { @state, @event } → "pair:" ++ state ++ ">" ++ event
+    | Subject.step { @step } → "step:" ++ step
+    | Subject.stated { @path, @after } → "rule:" ++ path ++ "@" ++ after
+  )
+
+section check_what_is_given
+
+pub opaque record ShownFinding { key: Key, finding: Finding }
+  pub op code(self) → Code = self.key.code
+  pub op severity(self) → Severity = self.finding.severity
+  pub op placed(self) → (Node, Subject) = (self.key.node, self.key.subject)
+
+pub enum Awaits = undecided | unproved_law
+
+pub opaque record ShownOpen { key: Key, whys: set[Awaits] } where whys ≠ {}
+  pub op awaits(self) → Awaits = (
+    match Awaits.unproved_law ∈ self.whys | true → Awaits.unproved_law | false → Awaits.undecided
+  )
+
+pub enum RowOutcome =
+  | holds { evidence: EvidenceKind }
+  | breaks
+  | undecided { blocker: BlockerKind }
+  | faulted
+  | assumed
+  | not_asked
+  pub op is_shown(self) → bool = (
+    match self | RowOutcome.holds { @evidence } → evidence.shows() | _ → false
+  )
+
+pub opaque record ShownRow { row: Row }
+  pub op outcome(self) → RowOutcome = row_outcome(self.row.outcome)
+
+pub opaque record ModelCheck {
+  found: map[Key, Finding],
+  left_open: map[Key, ShownOpen],
+  ledger: list[Row],
+  pub costs: list[CommandCost]
+}
+  pub op open(self) → set[ShownOpen] = sets.set_of(sets.values(self.left_open))
+  pub op rows(self) → list[ShownRow] = each row ∈ self.ledger · ShownRow { row }
+
+section check_entries
+
+pub fn check(design: HoldsDelivered) → Result[ModelCheck, StdError] = check_with_limits(
+  design,
+  default_limits
+)
+
+pub fn check_with_limits(design: HoldsDelivered, limits: ProverLimits) → Result[
+  ModelCheck,
+  StdError
+] = (
+  match drafted(design.delivered())
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { value = @draft } → Result.ok {
+    value = checked(draft, prover_with(design.delivered(), limits))
+  }
+)
+  rule a_clean_check_leaves_no_goal_unshown must then (
+    match result
+    | Result.ok { @value } → (
+      value.found = {}
+      ⇒ (∀ row ∈ value.ledger · code_of(row) = none ∧ row_outcome(row.outcome) ≠ RowOutcome.breaks)
+    )
+    | _ → true
+  )
+  rule what_a_check_sees_wrong_is_never_dropped must then (
+    match result
+    | Result.ok { @value } → (
+      ∀ at ∈ design.delivered().seen · found_of(at.1) ≠ {} ⇒ value.found ≠ {}
+    )
+    | _ → true
+  )
+  rule a_broken_must_rule_is_an_error must then (
+    match result
+    | Result.ok { @value } → (
+      ∀ row ∈ value.ledger
+      · (
+        severity_of(row) = Severity.error
+        ⇒ (∃ finding ∈ sets.values(value.found) · finding.severity = Severity.error)
+      )
+    )
+    | _ → true
+  )
+
+pub fn costs(design: HoldsDelivered) → Result[list[CommandCost], StdError] = (
+  match drafted(design.delivered())
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { value = @draft } → Result.ok { value = draft.costs }
+)
+
+pub opaque record ModelFindings { found: map[Key, Finding] }
+  pub op iter(self) → set[ShownFinding] = (
+    each entry ∈ sets.entries(self.found) · ShownFinding { key = entry.0, finding = entry.1 }
+  )
+
+pub fn findings_selected(design: HoldsDelivered, selection: GoalSelection) → Result[
+  ModelFindings,
+  StdError
+] = (
+  match drafted(design.delivered())
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { value = @draft } → Result.ok {
+    value = ModelFindings {
+      found = (
+        match changes_nothing(selection)
+        | true → {}
+        | false → checked(
+          selected(draft, selection),
+          prover_with(design.delivered(), default_limits)
+        ).found
+      )
+    }
+  }
+)

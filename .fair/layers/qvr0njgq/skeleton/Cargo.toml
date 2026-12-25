@@ -1,0 +1,15 @@
+[package]
+name = "fair-derive-names"
+description = "The names of the methods the foundation's derives write, which the derives write them by and the code reader reads them by"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The snake case of a variant's name, the one strum gives its tags, in place of a hand conversion.
+heck.workspace = true
+
+[lints]
+workspace = true

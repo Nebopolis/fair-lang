@@ -11,6 +11,7 @@ use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
 use fair_value::Culprit;
 
 use fair_interp::eval::Met;
+use fair_interp::interp::case::Ran;
 use fair_interp::interp::readback::{BreakingInputs, TakingParts};
 
 use crate::goal::{Goal, GoalForms, ReachGoal};
@@ -331,6 +332,7 @@ impl<'m> Evidence<'m> {
             Evidence::Unstated => EvidenceKind::Unstated,
             Evidence::Unwritten => EvidenceKind::Unwritten,
             Evidence::Kept => EvidenceKind::Kept,
+            Evidence::Runs => EvidenceKind::Runs,
             Evidence::Stated {
                 fits: Fits::Undecided(_),
                 ..
@@ -350,6 +352,7 @@ impl<'m> Evidence<'m> {
             | Evidence::Unstated
             | Evidence::Unwritten
             | Evidence::Kept
+            | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => Vec::new(),
         }
@@ -365,6 +368,7 @@ impl<'m> Evidence<'m> {
             | Evidence::Unstated
             | Evidence::Unwritten
             | Evidence::Kept
+            | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => Vec::new(),
         }
@@ -381,6 +385,7 @@ impl<'m> Evidence<'m> {
             | Evidence::Unstated
             | Evidence::Unwritten
             | Evidence::Kept
+            | Evidence::Runs
             | Evidence::Stated { .. }
             | Evidence::UpTo(_) => Vec::new(),
         }
@@ -443,6 +448,9 @@ impl<'m> Witness<'m> {
             }
             GoalForms::Holds(asked) if matches!(self, Witness::Against(..)) => {
                 of.cite(asked.rule.path()).text(" cannot hold").then(&shown)
+            }
+            GoalForms::Holds(asked) if matches!(self, Witness::Run(_)) => {
+                of.cite(asked.rule.path()).text(" breaks").then(&shown)
             }
             GoalForms::Holds(asked) => of
                 .cite(asked.rule.path())
@@ -583,6 +591,7 @@ impl Witness<'_> {
                 .text(")")
                 .then(&read_shown(" where ", reads)),
             Witness::Choices(reads) | Witness::Step(reads) => read_shown(" when ", reads),
+            Witness::Run(ran) => run_shown(ran),
             Witness::Contradicts(rules) => {
                 let mut each = CitedText::new();
                 for (at, rule) in rules.iter().enumerate() {
@@ -633,6 +642,27 @@ impl Witness<'_> {
         };
         Phrase::Of(of)
     }
+}
+
+/// What the rule reads where a run breaks it, then the run.
+fn run_shown(ran: &Ran<'_>) -> CitedText<Cited> {
+    let reads = each_shown(" when ", &ran.reads);
+    let calls = each_shown(", where ", &ran.calls);
+    if ran.steps.is_empty() && !ran.is_stuck {
+        return reads.text(", in the first step of a run").then(&calls);
+    }
+    let said = reads.text(if ran.reads.is_empty() { " in" } else { ", in" });
+    let mut said = said
+        .text(" a run that starts")
+        .then(&each_shown(" where ", &ran.start));
+    for (at, step) in ran.steps.iter().enumerate() {
+        said = said.text(if at == 0 { " and takes " } else { ", then " });
+        said = said.then(&step.said());
+    }
+    if ran.is_stuck {
+        said = said.text(", and goes on from there to no state that has it");
+    }
+    said.then(&calls)
 }
 
 /// Formats the sentence for [`Witness::Unsent`].
@@ -708,10 +738,19 @@ fn cited_list(
 /// What a model gives the values `reads` names, after `lead`, or nothing
 /// where there are none.
 fn read_shown(lead: &str, reads: &ModelReads<'_>) -> CitedText<Cited> {
+    let each = reads
+        .iter()
+        .map(|(named, value)| (named.clone(), value.said()));
+    each_shown(lead, &each.collect::<Vec<_>>())
+}
+
+/// Each of `reads`, a name and the words of its value, after `lead`, or
+/// nothing where there are none.
+fn each_shown(lead: &str, reads: &[(CitedText<Cited>, CitedText<Cited>)]) -> CitedText<Cited> {
     let mut out = CitedText::new();
     for (at, (named, value)) in reads.iter().enumerate() {
         out = out.text(if at == 0 { lead } else { ", " });
-        out = (out.then(named)).text(" = ").then(&value.said());
+        out = out.then(named).text(" = ").then(value);
     }
     out
 }
@@ -745,6 +784,9 @@ pub(crate) enum Evidence<'m> {
     /// Each model that breaks it rests on a value no rule of the step
     /// states, and such a value keeps what its type asks.
     Kept,
+    /// It breaks in no state a run comes to, and every such state was gone on
+    /// from.
+    Runs,
     /// It is a law the design states of ops with no body, which what else
     /// the design states does not imply, and which the search found no
     /// contradiction in.
@@ -791,6 +833,8 @@ pub(crate) enum Witness<'m> {
     /// A model of a step under which the goal breaks, which evaluation
     /// confirmed: what the goal and the step read.
     Step(ModelReads<'m>),
+    /// A run from a state its machine may start in that breaks the goal.
+    Run(Ran<'m>),
     /// What shows the goal breaks under a model whose step's calls' rules
     /// hold only as they read what a call the step does not make gave.
     Assuming(Box<Witness<'m>>, Assumed<'m>),

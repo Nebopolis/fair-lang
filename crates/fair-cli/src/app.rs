@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io::{self, Write};
@@ -124,7 +125,7 @@ impl DeliverableMode {
 }
 
 /// The design in the folder `dir`, refused where it holds none, so no command answers for a design it did not read.
-fn load_design(
+fn read_design(
     dir: &Path,
     mode: DeliverableMode,
 ) -> Result<(Design, WorkingTree, PathBuf), AppError> {
@@ -190,7 +191,50 @@ fn severity_str(severity: Severity) -> &'static str {
     }
 }
 
+/// The designs a command answers from, with each file of them its answer leaves out.
+#[derive(Default)]
+struct Designs(RefCell<BTreeSet<PathBuf>>);
+
+impl Designs {
+    /// The design in `dir`, as [`read_design`] reads it.
+    fn load(
+        &self,
+        dir: &Path,
+        mode: DeliverableMode,
+    ) -> Result<(Design, WorkingTree, PathBuf), AppError> {
+        let (design, tree, resolved) = read_design(dir, mode)?;
+        let unread = design.unread().iter();
+        let unread = unread.map(|file| resolved.join(file.to_string()));
+        self.0.borrow_mut().extend(unread);
+        Ok((design, tree, resolved))
+    }
+
+    /// Names each file left out, and whether there was any.
+    fn name_left_out(self, err: &mut dyn Write) -> io::Result<bool> {
+        let left_out = self.0.into_inner();
+        for file in &left_out {
+            writeln!(err, "left out, as it does not read: {}", file.display())?;
+        }
+        Ok(!left_out.is_empty())
+    }
+}
+
+/// Runs `command`. An answer that leaves out a file does not pass.
 fn run(command: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<Outcome, AppError> {
+    let designs = Designs::default();
+    let answer = answer(command, &designs, out, err);
+    match (designs.name_left_out(err)?, answer?) {
+        (false, outcome) => Ok(outcome),
+        (true, _) => Ok(Outcome::Fail),
+    }
+}
+
+fn answer(
+    command: Command,
+    designs: &Designs,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<Outcome, AppError> {
     match command {
         Command::Check {
             dir,
@@ -230,6 +274,7 @@ fn run(command: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
                     write: write_probes,
                 });
             run_verify(
+                designs,
                 &dir,
                 &VerifyArgs {
                     emit: emit.as_deref(),
@@ -250,30 +295,34 @@ fn run(command: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
                 err,
             )
         }
-        Command::Surface { dir } => {
-            let (design, _, _) = load_design(&dir, DeliverableMode::AllowUnregistered)?;
-            write!(out, "{}", design.project_surface())?;
-            Ok(Outcome::Pass)
-        }
         Command::Questions {
             dir,
             known,
             std,
             laws,
             judged,
-        } => run_questions(&dir, QuestionsOf::asked(known, std, laws, judged), out),
-        Command::Obligations { dir } => run_obligations(&dir, out),
-        Command::Audit { dir } => run_audit(&dir, out),
-        Command::Same { dir, base } => run_same(&dir, &base, out),
-        Command::Poke { dir, scope } => run_poke(&dir, scope.as_deref(), out),
-        Command::View { view, output, dir } => run_view(&dir, &view, &output, out),
+        } => run_questions(
+            designs,
+            &dir,
+            QuestionsOf::asked(known, std, laws, judged),
+            out,
+        ),
+        Command::Obligations { dir } => run_obligations(designs, &dir, out),
+        Command::Audit { dir } => run_audit(designs, &dir, out),
+        Command::Same { dir, base } => run_same(designs, &dir, &base, out),
+        Command::Walk { dir, scope } => run_walk(designs, &dir, scope.as_deref(), out),
+        Command::Blind { dir, out: to } => run_blind(designs, &dir, &to, out),
+        Command::Poke { dir, scope } => run_poke(designs, &dir, scope.as_deref(), out),
+        Command::View { view, output, dir } => run_view(designs, &dir, &view, &output, out),
         Command::Reference { topic } => {
             let std = load_std()?;
             let part = std.topic(topic.as_ref())?;
             write!(out, "{}", std.reference(&part))?;
             Ok(Outcome::Pass)
         }
-        Command::Costs { dir, region, json } => run_costs(&dir, region.as_deref(), json, out),
+        Command::Costs { dir, region, json } => {
+            run_costs(designs, &dir, region.as_deref(), json, out)
+        }
         Command::Version => {
             writeln!(
                 out,
@@ -283,22 +332,32 @@ fn run(command: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
             )?;
             Ok(Outcome::Pass)
         }
-        other => run_inspect(other, out, err),
+        other => run_inspect(other, designs, out, err),
     }
 }
 
 fn run_inspect(
     command: Command,
+    designs: &Designs,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
     match command {
-        Command::Show { node, dir } => run_query(&dir, &Query::Show(node), out, err),
-        Command::Refs { node, dir } => run_query(&dir, &Query::Refs(node), out, err),
-        Command::Interface { folders, view, dir } => run_interface(&dir, &folders, view, out, err),
-        Command::Grants { component, dir } => run_query(&dir, &Query::Grants(component), out, err),
+        Command::Surface { dir } => {
+            let (design, _, _) = designs.load(&dir, DeliverableMode::AllowUnregistered)?;
+            write!(out, "{}", design.project_surface())?;
+            Ok(Outcome::Pass)
+        }
+        Command::Show { node, dir } => run_query(designs, &dir, &Query::Show(node), out, err),
+        Command::Refs { node, dir } => run_query(designs, &dir, &Query::Refs(node), out, err),
+        Command::Interface { folders, view, dir } => {
+            run_interface(designs, &dir, &folders, view, out, err)
+        }
+        Command::Grants { component, dir } => {
+            run_query(designs, &dir, &Query::Grants(component), out, err)
+        }
         Command::Shape { dir, region, list } => {
-            let (design, _, _) = load_design(&dir, DeliverableMode::AllowUnregistered)?;
+            let (design, _, _) = designs.load(&dir, DeliverableMode::AllowUnregistered)?;
             let region = region
                 .as_deref()
                 .map(|words| design.region(words))
@@ -306,14 +365,17 @@ fn run_inspect(
             let answer = design.ask(&Query::Shape { region, list }, &Notes::default())?;
             print_answer(&answer, out, err)
         }
-        Command::Untyped { dir, list } => run_query(&dir, &Query::Untyped { list }, out, err),
-        Command::Open { dir } => run_query(&dir, &Query::Open, out, err),
+        Command::Untyped { dir, list } => {
+            run_query(designs, &dir, &Query::Untyped { list }, out, err)
+        }
+        Command::Open { dir } => run_query(designs, &dir, &Query::Open, out, err),
         Command::Explain {
             rule,
             dir,
             work_limit,
             timeline_limit,
         } => run_query(
+            designs,
             &dir,
             &Query::Explain {
                 rule,
@@ -332,6 +394,7 @@ fn run_inspect(
             work_limit,
             timeline_limit,
         } => run_query(
+            designs,
             &dir,
             &Query::Profile {
                 filter,
@@ -349,6 +412,7 @@ fn run_inspect(
             annotated,
             dir,
         } => run_query(
+            designs,
             &dir,
             &Query::Render {
                 nodes,
@@ -364,12 +428,13 @@ fn run_inspect(
         Command::Check { .. }
         | Command::Fmt { .. }
         | Command::Verify { .. }
-        | Command::Surface { .. }
         | Command::Questions { .. }
         | Command::Obligations { .. }
         | Command::Audit { .. }
         | Command::Same { .. }
         | Command::Poke { .. }
+        | Command::Blind { .. }
+        | Command::Walk { .. }
         | Command::View { .. }
         | Command::Reference { .. }
         | Command::Costs { .. }
@@ -378,13 +443,14 @@ fn run_inspect(
 }
 
 fn run_interface(
+    designs: &Designs,
     dir: &Path,
     folders: &[String],
     view: bool,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
-    let (design, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+    let (design, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
     let resolved: Vec<FolderPath> = if folders.is_empty() {
         vec![FolderPath::top()]
     } else {
@@ -405,12 +471,13 @@ fn run_interface(
 }
 
 fn run_query(
+    designs: &Designs,
     dir: &Path,
     query: &Query,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
-    let (design, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+    let (design, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
     let answer = design.ask(query, &Notes::default())?;
     print_answer(&answer, out, err)
 }
@@ -445,7 +512,7 @@ fn run_check(
     mode: DeliverableMode,
     out: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
-    let (design, _, _) = load_design(dir, mode)?;
+    let (design, _, _) = read_design(dir, mode)?;
     let checked = design.check_with_limits(None, Vec::new(), limits);
     let scoped_findings: Vec<Finding>;
     let findings: &[Finding] = match scope {
@@ -517,7 +584,7 @@ fn run_fmt(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
-    let (design, tree, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+    let (design, tree, _) = read_design(dir, DeliverableMode::AllowUnregistered)?;
     // A design with no ties table has nothing that knows a node by its key.
     let ties = RepoPath::from(&DesignFile::Ties);
     let written = if tree.is_file(&ties)? {
@@ -564,8 +631,12 @@ fn run_fmt(
     })
 }
 
-fn run_obligations(dir: &Path, out: &mut dyn Write) -> Result<Outcome, AppError> {
-    let (design, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+fn run_obligations(
+    designs: &Designs,
+    dir: &Path,
+    out: &mut dyn Write,
+) -> Result<Outcome, AppError> {
+    let (design, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
     let set = design.derived_obligations(&BTreeSet::new());
     let mut by_kind: BTreeMap<fair_lang::ObligationKind, usize> = BTreeMap::new();
     writeln!(out, "{}", fair_lang::DerivedObligation::COLUMNS)?;
@@ -586,8 +657,8 @@ fn run_obligations(dir: &Path, out: &mut dyn Write) -> Result<Outcome, AppError>
     Ok(Outcome::Pass)
 }
 
-fn run_audit(dir: &Path, out: &mut dyn Write) -> Result<Outcome, AppError> {
-    let (design, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+fn run_audit(designs: &Designs, dir: &Path, out: &mut dyn Write) -> Result<Outcome, AppError> {
+    let (design, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
     let checked = design.check(None, Vec::new());
     let summary = design.audit(&checked);
     writeln!(
@@ -629,9 +700,14 @@ fn run_audit(dir: &Path, out: &mut dyn Write) -> Result<Outcome, AppError> {
     })
 }
 
-fn run_same(dir: &Path, base: &Path, out: &mut dyn Write) -> Result<Outcome, AppError> {
-    let (after, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
-    let (before, _, _) = load_design(base, DeliverableMode::AllowUnregistered)?;
+fn run_same(
+    designs: &Designs,
+    dir: &Path,
+    base: &Path,
+    out: &mut dyn Write,
+) -> Result<Outcome, AppError> {
+    let (after, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
+    let (before, _, _) = designs.load(base, DeliverableMode::AllowUnregistered)?;
     let nodes = after.sameness(&before)?;
     for node in &nodes {
         writeln!(out, "{node}")?;
@@ -649,14 +725,64 @@ fn run_same(dir: &Path, base: &Path, out: &mut dyn Write) -> Result<Outcome, App
     Ok(Outcome::Pass)
 }
 
+fn run_walk(
+    designs: &Designs,
+    dir: &Path,
+    scope: Option<&str>,
+    out: &mut dyn Write,
+) -> Result<Outcome, AppError> {
+    let (design, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
+    // A walk names each node by its key, so new nodes get one here.
+    let design = design.keyed_whole(None)?.unwrap_or(design);
+    let region = scope.map(|words| design.region(words)).transpose()?;
+    writeln!(out, "{}", design.walk_from(region.as_ref()))?;
+    Ok(Outcome::Pass)
+}
+
+fn run_blind(
+    designs: &Designs,
+    dir: &Path,
+    to: &Path,
+    out: &mut dyn Write,
+) -> Result<Outcome, AppError> {
+    let (design, _, resolved) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
+    let whole = Places::working()?.join(to);
+    for above in whole.ancestors() {
+        if let Some(there) = Disk::resolved(above)? {
+            if there.starts_with(&resolved) {
+                let why = format!("{} is inside the design", to.display());
+                return Err(AppError(why));
+            }
+            break;
+        }
+    }
+    let blinded = design.blinded()?;
+    if Disk::list(to)?.is_some_and(|entries| !entries.is_empty()) {
+        return Err(AppError(format!("{} is not empty", to.display())));
+    }
+    Disk::make_dir(to)?;
+    let top = RepoDir::from(&FolderPath::top());
+    let tree = WorkingTree::mounted(None, top, Places::working()?.join(to));
+    tree.write_files(&blinded.copy.file_writes()?)?;
+    for name in &blinded.key {
+        writeln!(out, "{name}")?;
+    }
+    Ok(Outcome::Pass)
+}
+
 /// How many cores this process may use. Each may run as two.
 fn cores() -> NonZeroUsize {
     let threads = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
     NonZeroUsize::new(threads.div_ceil(2)).unwrap_or(NonZeroUsize::MIN)
 }
 
-fn run_poke(dir: &Path, scope: Option<&str>, out: &mut dyn Write) -> Result<Outcome, AppError> {
-    let (design, _, resolved) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+fn run_poke(
+    designs: &Designs,
+    dir: &Path,
+    scope: Option<&str>,
+    out: &mut dyn Write,
+) -> Result<Outcome, AppError> {
+    let (design, _, resolved) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
     let region = scope.map(|words| design.region(words)).transpose()?;
     let poking = design.poking(region.as_ref())?;
     if poking.count() == 0 {
@@ -675,12 +801,13 @@ fn run_poke(dir: &Path, scope: Option<&str>, out: &mut dyn Write) -> Result<Outc
 }
 
 fn run_view(
+    designs: &Designs,
     dir: &Path,
     view: &fair_lang::NodeName,
     output: &OutputFrom,
     out: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
-    let (design, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+    let (design, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
     let rendered = output.read()?;
     let misfits = design.view_output(view, &rendered)?;
     for misfit in &misfits {
@@ -711,12 +838,13 @@ struct VerifyArgs<'a> {
 }
 
 fn run_verify(
+    designs: &Designs,
     dir: &Path,
     args: &VerifyArgs<'_>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
-    let (design, _, resolved_dir) = load_design(dir, args.mode)?;
+    let (design, _, resolved_dir) = designs.load(dir, args.mode)?;
     let results = check_design(&design, &BuiltinChecker);
     let lowered: Vec<LoweredMachine> = results.iter().map(|(m, _)| m.clone()).collect();
     let mut ok = true;
@@ -798,12 +926,13 @@ fn run_verify(
 }
 
 fn run_costs(
+    designs: &Designs,
     dir: &Path,
     region: Option<&str>,
     json: bool,
     out: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
-    let (design, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+    let (design, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
     let region = region.map(|words| design.region(words)).transpose()?;
     let costs = design.costs(region.as_ref());
     if json {
@@ -841,8 +970,13 @@ impl QuestionsOf {
 }
 
 /// Prints the questions `of` the design in `dir`.
-fn run_questions(dir: &Path, of: QuestionsOf, out: &mut dyn Write) -> Result<Outcome, AppError> {
-    let (design, _, _) = load_design(dir, DeliverableMode::AllowUnregistered)?;
+fn run_questions(
+    designs: &Designs,
+    dir: &Path,
+    of: QuestionsOf,
+    out: &mut dyn Write,
+) -> Result<Outcome, AppError> {
+    let (design, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
     let questions = match of {
         QuestionsOf::Goals => design.questions()?,
         QuestionsOf::Judged => design.judged_questions()?,

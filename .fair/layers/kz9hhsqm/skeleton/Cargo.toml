@@ -1,0 +1,22 @@
+[package]
+name = "fair-lang-derive"
+description = "The derives of the .fair language crates' own traits: diagnostics and id maps, a syntax node's pieces, a choice of shapes and the name a line declares, a group of symbol kinds, and a layered table"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+# The token type the generated impl is built in.
+proc-macro2.workspace = true
+# Writes the generated impl as Rust source instead of token-by-token.
+quote.workspace = true
+# Parses the struct or enum a derive is given; its visitors walk and rewrite a type, and its equality compares types and predicates.
+syn = { workspace = true, features = ["clone-impls", "derive", "extra-traits", "parsing", "printing", "proc-macro", "visit", "visit-mut"] }
+
+[lints]
+workspace = true

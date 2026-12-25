@@ -21,7 +21,7 @@ pub mod surface;
 pub mod value;
 pub mod view;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
 use std::sync::{Arc, OnceLock};
 
@@ -166,6 +166,11 @@ pub struct Modelled {
     impact_graph: OnceLock<impact::ImpactGraph>,
     /// Declarations that directly or transitively reflect on the design, built once.
     reflecting_syms: OnceLock<BTreeSet<Sym>>,
+    /// What the rules of an op no machine takes write, built on the first ask.
+    beside_steps: OnceLock<place::Reach>,
+    /// The rules of what no step changes that each machine's steps start by,
+    /// built on the first ask.
+    at_rest: OnceLock<BTreeMap<MachineId, Box<[RuleId]>>>,
 }
 
 impl Diagnosed for Modelled {
@@ -225,7 +230,121 @@ impl Modelled {
             promises: OnceLock::new(),
             impact_graph: OnceLock::new(),
             reflecting_syms: OnceLock::new(),
+            beside_steps: OnceLock::new(),
+            at_rest: OnceLock::new(),
         }
+    }
+
+    /// Each rule of a state over places that nothing in the design changes,
+    /// some of which a step or a rule of `machine` reads: it holds before each
+    /// step, as no step is asked to keep it.
+    pub(crate) fn rules_at_rest(&self, machine: MachineId) -> &[RuleId] {
+        let each = self.at_rest.get_or_init(|| self.every_at_rest());
+        each.get(&machine).map_or(&[], AsRef::as_ref)
+    }
+
+    fn every_at_rest(&self) -> BTreeMap<MachineId, Box<[RuleId]>> {
+        let machines: Vec<_> = (self.model.machines.modelled(machine::Within::Every)).collect();
+        let rules = machines.iter().flat_map(|(_, model)| &model.rules);
+        let held: BTreeSet<RuleId> = rules.map(|held| held.rule).collect();
+        let changes = |place: &place::Place| {
+            let is_written = |(_, model): &(MachineId, &machine::MachineModel)| {
+                let mut steps = model.steps.ids().map(|id| model.steps.get(id));
+                model.state.meets(place)
+                    || steps.any(|step| step.writes.touches(|one| one.meets(place)))
+            };
+            place.root().is_instance()
+                || self.changes_beside_steps(place)
+                || machines.iter().any(is_written)
+        };
+        let clock = machine::clock(self);
+        let mut rest = Vec::new();
+        for (rule, viewed) in self.bodies().every::<RuleId>() {
+            let parts = &viewed.parts().parts;
+            let route = self.bodies().route(viewed);
+            let is_state = route
+                .held_depth()
+                .is_some_and(fair_terms::ReadDepth::one_state)
+                && !parts.names_steps()
+                && parts.ops().next().is_none();
+            let is_allowed = route.asked().is_err_and(|not| not.allowed());
+            if held.contains(&rule) || !is_state || is_allowed || viewed.opened().is_err() {
+                continue;
+            }
+            let terms: Vec<_> = parts.when.into_iter().chain([parts.then]).collect();
+            let ours = (viewed.built().owner(), &place::Place::doer());
+            let reads = self.model.effects.reads(self, viewed, ours, &terms);
+            let is_fixed =
+                (reads.places()).is_some_and(|each| !each.is_empty() && !each.iter().any(changes));
+            if is_fixed && !reads.meets(&clock) {
+                rest.push((rule, reads));
+            }
+        }
+        let of = |(machine, model): &(MachineId, &machine::MachineModel)| {
+            let mut read: place::Reach = [model.state.clone()].into_iter().collect();
+            for step in model.steps.ids().map(|id| model.steps.get(id)) {
+                read.join(step.reads.clone());
+            }
+            for held in &model.rules {
+                read.join(held.reads.clone());
+            }
+            let mut left: Vec<_> = rest.iter().collect();
+            let mut found = Vec::new();
+            // One given says of the others what they read together.
+            while let Some(at) = left.iter().position(|(_, reads)| reads.meets(&read)) {
+                let (rule, reads) = left.swap_remove(at);
+                read.join(reads.clone());
+                found.push(*rule);
+            }
+            found.sort_unstable();
+            (*machine, found.into())
+        };
+        machines.iter().map(of).collect()
+    }
+
+    /// Whether what `place` holds may change at no step of a machine: where a
+    /// component's rules serve an op that none of its machines takes, and they
+    /// write some of it.
+    #[must_use]
+    pub fn changes_beside_steps(&self, place: &place::Place) -> bool {
+        let written = self
+            .beside_steps
+            .get_or_init(|| self.written_beside_steps());
+        (written.places()).is_none_or(|each| each.iter().any(|one| one.meets(place)))
+    }
+
+    fn written_beside_steps(&self) -> place::Reach {
+        let symbols = self.signed().names().symbols();
+        let mut taken = BTreeSet::new();
+        for (machine, model) in self.model.machines.modelled(machine::Within::Every) {
+            let home = self.model.flows.home(machine);
+            let events = MachineRef::of(self, model)
+                .steps()
+                .flat_map(|step| step.events());
+            let ops = events.filter_map(|event| match event.id() {
+                machine::Event::Op(op) => Some(op),
+                machine::Event::Variant(_) => None,
+            });
+            taken.extend(ops.map(|op| (home, op)));
+        }
+        let mut out = place::Reach::NOTHING;
+        for (rule, viewed) in self.bodies().every::<RuleId>() {
+            let parts = &viewed.parts().parts;
+            let home = symbols.component_of(rule).map(machine::Home::Component);
+            let is_taken =
+                |op| (taken.iter()).any(|(at, one)| *one == op && (home.is_none() || *at == home));
+            // One with an error states nothing a step does, and that is its finding.
+            let is_read = viewed.opened().is_ok() && parts.doer().is_none();
+            if is_read && !{ parts.ops() }.all(is_taken) {
+                let owner = viewed.built().owner();
+                let terms: Vec<_> = parts.when.into_iter().chain([parts.then]).collect();
+                let doer = place::Place::doer();
+                let effects = &self.model.effects;
+                out.join(effects.writes(self, viewed, (owner, &doer), &terms));
+                out.join(machine::primed(viewed, &doer, &terms));
+            }
+        }
+        out
     }
 
     /// The model, every stage's tables.
@@ -587,14 +706,16 @@ impl Modelled {
 
     /// Each function, definition and op no body gives that a rule outside it
     /// states something of. A rule under what a body gives is asked of the
-    /// body, and states nothing of what that calls.
+    /// body, and one that reads a state of the steps that lead there: neither
+    /// states anything of what it calls.
     #[must_use]
     pub fn stated_outside(&self) -> BTreeSet<Sym> {
         let mut stated = BTreeSet::new();
         for rule in self.every::<declared::kind::Rule>() {
             let under = rule.callable().map(|under| under.sym());
             let by_body = under.and_then(Callable::of);
-            if by_body.is_some_and(|of| self.bodies().gives_by_body(of)) {
+            let is_asked = by_body.is_some_and(|of| self.bodies().gives_by_body(of));
+            if is_asked || under.is_none() && rule.given_law().is_none() {
                 continue;
             }
             let open = rule.says_of().into_iter();

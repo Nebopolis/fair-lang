@@ -594,6 +594,23 @@ machine m over call.s on ev initial idle
   waiting on start → stay
 rule t_last for m must when s = waiting then last(start) ≤ now
 
+=== k7_ends_more_ways_than_one
+enum st = idle | busy | lost | done
+enum ev = start | stop | drop
+record job { s: st }
+machine m over job.s on ev initial idle terminal done, lost
+  idle on start → busy
+  busy on stop → done
+  busy on drop → lost
+  idle on stop, drop → stay
+  busy on start → stay
+rule t_ends for m must when s = busy then ◇ (s ∈ { done, lost })
+rule f_ends for m must when s = busy then ◇ (s = done)
+rule t_stays for m must when s = lost then □ (s = lost)
+rule f_stays for m must when s = busy then □ (s ≠ lost)
+rule t_until for m must when s = busy then (s = busy) until (s ∈ { done, lost })
+rule f_until for m must when s = busy then (s = busy) until (s = done)
+
 === l1_two_of_many
 enum st = idle | busy
 enum ev = take | drop
@@ -693,6 +710,104 @@ flow outer → left { go }
 flow left → right { put }
 rule t_behind must then right.q.n ≤ left.l.n
 
+=== l6_a_message_overtaken
+use std.observed
+enum st = dark | lit
+enum ev = go | off
+enum pt = away | here
+enum pv = told | gone
+record lamp { s: st }
+record panel { p: pt }
+component left
+  var l: lamp
+  machine lm over l.s on ev initial dark
+    dark on go → lit do send(told)
+    lit on off → dark do send(gone)
+    dark on off → stay
+    lit on go → stay
+component right
+  var q: panel
+  machine rm over q.p on pv initial away
+    away on told → here
+    here on gone → away
+    here on told → stay
+    away on gone → stay
+component outer
+  via observed.outside
+flow outer → left { go, off }
+flow left → right { told, gone }
+rule f_agree must then right.q.p = here ⇒ left.l.s = lit
+
+=== l7_a_message_a_rule_sends
+use std.observed
+enum st = dark | lit
+enum ev = go
+enum pt = away | here
+enum pv = told
+record lamp { s: st }
+record panel { p: pt }
+component left
+  var l: lamp
+  effect light writes l.s
+    rule r_light must then send(told) ∧ l.s' = lit
+  machine lm over l.s on ev initial dark
+    dark on go → lit do light
+    lit on go → stay
+component right
+  var q: panel
+  machine rm over q.p on pv initial away
+    away on told → here
+    here on told → stay
+component outer
+  via observed.outside
+flow outer → left { go }
+flow left → right { told }
+rule t_agree must then right.q.p = here ⇒ left.l.s = lit
+rule f_never must then right.q.p = away
+
+=== l8_a_message_that_comes_again
+use std.observed
+enum st = dark | lit
+enum ev = go
+enum pt = zero | one | two
+enum pv = told
+record lamp { s: st }
+record panel { p: pt }
+component left
+  var l: lamp
+  machine lm over l.s on ev initial dark
+    dark on go → lit do send(told)
+    lit on go → stay
+component right
+  var q: panel
+  machine rm over q.p on pv initial zero
+    zero on told → one
+    one on told → two
+    two on told → stay
+component outer
+  via observed.outside
+flow outer → left { go }
+flow left → right { told }
+rule t_once must then right.q.p ≠ two
+
+=== l9_as_many_as_there_are_keys
+enum st = idle | busy
+enum ev = take | drop
+enum id = one | two
+record task { key: id via unique, s: st, urgent: bool }
+var tasks: set[task]
+fn used → int = count t ∈ tasks · t.s = busy
+machine m over task.s on ev initial idle for t ∈ tasks
+  idle on take
+    | t.urgent ∨ used = 0 → busy
+    | else → stay
+  busy on drop → idle
+  idle on drop → stay
+  busy on take → stay
+rule t_both for m must then used ≤ 2
+rule t_one for m must then used = 2 ⇒ (∃ t ∈ tasks · t.urgent)
+rule f_one for m must then used ≤ 1
+
 === m1_time_passes
 use std.clock
 enum st = open | shut
@@ -727,6 +842,31 @@ machine m over held.s on ev initial idle terminal done
   half on fail → idle do unwind
   idle on fail → stay
 rule t_clean for m must when s = half ∧ s' = idle then ¬ marked'
+
+=== n2_false_where_it_starts
+enum st = idle | busy
+enum ev = take | drop
+record task { s: st }
+machine m over task.s on ev initial idle
+  idle on take → busy
+  busy on drop → idle
+  idle on drop → stay
+  busy on take → stay
+rule f_busy for m must then s = busy
+
+=== n3_a_step_no_run_takes
+enum st = idle | busy | lost
+enum ev = take | drop
+record task { s: st, n: int, hurt: bool }
+effect hurts writes hurt
+  rule r_hurts must then hurt'
+machine m over task.s on ev initial idle
+  idle on take → busy
+  busy on drop → idle
+  idle on drop → stay
+  busy on take → stay
+  lost on take, drop → idle do hurts
+rule t_kept for m must when s = lost then ¬ hurt'
 
 === o1_file_content
 use std.store
@@ -1080,3 +1220,365 @@ fn read(n: (int where self < 2)) → int = code(n)
 fn read(n: int, k: int) → int = match n > k ∧ n < k | true → 1 | false → 0
   rule t_read must then result = 0
   rule f_read must then result = 1
+
+=== x1_a_machine_over_many_beside_the_one_asked
+enum st = shut | half | bad
+enum js = idle | busy
+enum ev = look | grab | let_go
+type id = text
+record job { key: id via unique, s: js }
+record srv { state: st }
+component server
+  var s: srv
+  var jobs: set[job]
+  machine gm over srv.state on ev initial shut
+    shut on look
+      | (∃ j ∈ jobs · j.s = busy) → half
+      | else → stay
+    half on look
+      | (∀ j ∈ jobs · j.s = idle) → bad
+      | else → stay
+    bad on look → stay
+    rule f_never must then srv.state ≠ bad
+  machine cm over job.s on ev initial idle for j ∈ jobs
+    idle on grab → busy
+    busy on let_go → idle
+    idle on let_go → stay
+    busy on grab → stay
+component client
+  via observed.outside
+flow client → server { look, grab, let_go }
+use std.observed
+
+=== x2_a_machine_that_ends_as_it_sends
+enum lamp = dark | off
+enum lev = go
+enum st = idle | told_it
+enum pv = told
+record lsrv { state: lamp }
+record srv { state: st }
+component left
+  var l: lsrv
+  machine lm over lsrv.state on lev initial dark
+    dark on go → exit do send(told)
+    off on go → stay
+component right
+  var s: srv
+  machine rm over srv.state on pv initial idle
+    idle on told → told_it
+    told_it on told → stay
+    rule f_never must then srv.state ≠ told_it
+component client
+  via observed.outside
+flow client → left { go }
+flow left → right { told }
+use std.observed
+
+=== x3_once_in_a_condition
+enum st = idle | busy | bad
+enum ev = go
+record srv { state: st }
+component server
+  var s: srv
+  machine m over srv.state on ev initial idle
+    idle on go
+      | once (srv.state = busy) → bad
+      | else → busy
+    busy on go → idle
+    bad on go → stay
+    rule f_never must then srv.state ≠ bad
+component client
+  via observed.outside
+flow client → server { go }
+use std.observed
+
+=== x4_members_that_differ_in_what_is_not_read
+enum st = shut | open
+enum ev = go
+type id = text
+record job { hurt: bool, key: id via unique, big: bool }
+record srv { state: st }
+component server
+  var s: srv
+  var jobs: set[job]
+  machine m over srv.state on ev initial shut
+    shut on go
+      | (count j ∈ jobs · j.big) = 2 → open
+      | else → stay
+    open on go → stay
+    rule f_never must then srv.state ≠ open
+component client
+  via observed.outside
+flow client → server { go }
+use std.observed
+
+=== x5_what_an_earlier_event_carried
+enum st = shut | open
+enum ev = knock { who: text }
+record srv { state: st }
+var ok: bool
+fn known(one: text) → bool ∈ bool
+effect note(v: bool) writes ok
+  rule r_note must then ok' = v
+component server
+  var s: srv
+  machine m over srv.state on ev initial shut
+    shut on knock{@who}
+      | known(who) → open do note(true)
+      | else → stay
+    open on knock{@who} → stay do note(known(who))
+    rule f_ok must then srv.state = open ⇒ ok
+      via upto { size = 3 }
+component client
+  via observed.outside
+flow client → server { knock }
+use std.observed
+
+=== x6_a_step_that_calls_another_machine
+enum st = dark | lit
+enum pt = away | here
+enum ev = go
+record lamp { s: st }
+record panel { p: pt }
+record req { n: int }
+record ok { done: bool }
+interface Show
+  op Tell(req) → ok
+component left
+  var l: lamp
+  effect light writes l.s
+    rule r_light must then Show.Tell(req { n = 1 }) ∧ l.s' = lit
+  machine lm over l.s on ev initial dark
+    dark on go → lit do light
+    lit on go → stay
+component right
+  var q: panel
+  machine rm over q.p initial away
+    away on Show.Tell → here
+    here on Show.Tell → stay
+component outer
+  via observed.outside
+flow outer → left { go }
+flow left → right { Show.Tell }
+rule t_tied must then left.l.s = lit ⇔ right.q.p = here
+rule f_never must then right.q.p = away
+use std.observed
+
+=== x7_two_machines_over_one_total
+enum st = shut | open
+enum js = idle | busy
+enum ev = look | grab
+type id = text
+record job { key: id via unique, s: js }
+record srv { state: st }
+var total: int
+effect add_up(n: int) writes total
+  rule r_add_up must then total' = n
+component server
+  var s: srv
+  var jobs: set[job]
+  machine cm over job.s on ev initial idle otherwise stay for j ∈ jobs
+    idle on grab
+      | total < 3 → busy do add_up(total + 1)
+      | else → busy
+    busy on grab → stay
+    rule t_total must then total ≤ 3
+  machine gm over srv.state on ev initial shut otherwise stay
+    shut on look
+      | total > 3 → open
+      | else → stay
+    open on look → stay
+    rule t_shut must then srv.state = shut
+component client
+  via observed.outside
+flow client → server { look, grab }
+use std.observed
+
+=== x8_a_rule_over_what_no_step_changes
+enum st = shut | open
+enum ev = look
+record srv { state: st }
+var cap: int
+component server
+  var s: srv
+  machine gm over srv.state on ev initial shut
+    shut on look
+      | cap > 3 → open
+      | else → stay
+    open on look → stay
+    rule t_shut must then srv.state = shut
+rule r_cap must then cap ≤ 3
+component client
+  via observed.outside
+flow client → server { look }
+use std.observed
+
+=== x9_an_event_two_machines_take
+enum st = up | down
+enum ev = stop | go
+record lsrv { state: st }
+record rsrv { state: st }
+component server
+  var l: lsrv
+  var r: rsrv
+  machine lm over lsrv.state on ev initial up otherwise stay
+    up on stop → down
+    down on go → up
+    rule t_down must when stop then lsrv.state' = down ∧ □ (lsrv.state = down ∨ lsrv.state = up)
+  machine rm over rsrv.state on ev initial up otherwise stay
+    up on stop → down
+    down on go → up
+component client
+  via observed.outside
+flow client → server { stop, go }
+use std.observed
+
+=== x10_a_state_many_steps_away
+enum js = idle | hot | boil | gone
+enum ev = heat | grow { n: int }
+enum id = a | b | c
+record job { key: id via unique, s: js }
+component server
+  var jobs: set[job]
+  machine m over job.s on ev initial idle for j ∈ jobs
+    idle on heat → hot
+    hot on heat → boil
+    boil on heat → stay
+    gone on heat → stay
+    idle on grow → stay
+    hot on grow → stay
+    gone on grow → stay
+    boil on grow{@n}
+      | n > 3 → gone
+      | else → stay
+    rule f_gone must then j.s ≠ gone
+component client
+  via observed.outside
+flow client → server { heat, grow }
+use std.observed
+
+=== x11_a_step_that_empties_the_collection
+enum js = idle | busy | gone
+enum ev = grab | make | both
+enum id = a | b
+record job { key: id via unique, s: js }
+component server
+  var jobs: set[job]
+  effect clear writes jobs
+    rule r_clear must then jobs' = {}
+  machine m over job.s on ev initial idle otherwise stay for j ∈ jobs
+    idle on grab → busy
+    busy on make → stay do clear
+    busy on both → gone do clear
+    rule f_some must then length(jobs) ≥ 1
+    rule t_two must then length(jobs) ≤ 1
+component client
+  via observed.outside
+flow client → server { grab, make, both }
+use std.observed
+
+=== x12_an_op_rules_alone_serve
+enum st = idle | busy
+enum ev = go
+enum mode = calm | loud
+record req { m: mode }
+record ok { done: bool }
+record srv { state: st }
+var level: mode
+interface Server
+  op Set(req) → ok | refused { why: text }
+effect set_mode(m: mode) writes level
+  rule r_set must then level' = m
+component server
+  var s: srv
+  machine m over srv.state on ev initial idle
+    idle on go → busy
+    busy on go → idle
+    rule f_calm must then level = calm
+component client
+  via observed.outside
+flow client → server { go, Server.Set }
+rule r_sets must when Server.Set then set_mode(input.m)
+rule r_loud must when Server.Set ∧ input.m = loud then answer is refused { why = "loud" }
+use std.observed
+
+=== x13_an_op_that_adds_a_member
+enum state = idle | busy | done
+enum event = go
+enum id = one | two
+record task { key: id via unique, tag: id, state: state }
+component server
+  var tasks: list[task]
+  machine m over task.state on event initial idle terminal done for t ∈ tasks
+    idle on go → busy
+    busy on go → done
+component client
+  via observed.outside
+interface Tasks
+  op Make(make_req) → made | refused { why: text }
+record make_req { key: id, tag: id }
+record made { ok: bool }
+flow client → server { go, Tasks.Make }
+rule f_one_tag for server.m must then (
+  ∀ a, b ∈ tasks · a ≠ b ∧ a.state ≠ done ∧ b.state ≠ done ⇒ a.tag ≠ b.tag
+)
+rule r_make for server.m must when Tasks.Make ∧ ¬ (answer is refused) then (
+  ∃ k ∈ tasks' · k.key = input.key ∧ k.tag = input.tag ∧ k.state = idle
+)
+use std.observed
+
+=== x14_what_a_contract_alone_says_of_a_state
+enum st = idle | busy
+enum ev = go
+record srv { state: st }
+fn told(a: st) → bool ∈ bool
+fn big(a: st) → int ∈ int where self ≥ 1
+component server
+  var s: srv
+  machine m over s.state on ev initial idle
+    idle on go → busy
+    busy on go → stay
+    rule f_told must then told(srv.state)
+    rule f_big must then big(srv.state) ≥ 2
+    rule t_fine must then big(srv.state) ≥ 1
+component client
+  via observed.outside
+flow client → server { go }
+rule f_told_outside must then told(server.s.state)
+rule f_big_outside must then big(server.s.state) ≥ 2
+rule f_told_busy must when server.s.state = busy then told(server.s.state)
+use std.observed
+
+=== x15_a_text_no_rule_reads
+enum st = a | b | c
+enum ev = go { what: text, why: text }
+record srv { state: st, tag: text }
+effect keep(t: text) writes srv.tag
+  rule r_keep must then srv.tag' = t
+component server
+  var s: srv
+  machine m over srv.state on ev initial a
+    a on go{@what} → b do keep(what)
+    b on go → a
+    c on go → stay
+    rule t_never must then srv.state ≠ c ∧ □ (srv.state ≠ c)
+component client
+  via observed.outside
+flow client → server { go }
+use std.observed
+
+=== x16_a_contract_along_a_run
+enum st = a | b
+enum ev = go
+record srv { state: st }
+fn least(k: st) → int ∈ int where self ≥ 1
+component server
+  var s: srv
+  machine m over srv.state on ev initial a
+    a on go → b
+    b on go → a
+    rule t_least must then □ (least(srv.state) ≥ 1)
+component client
+  via observed.outside
+flow client → server { go }
+use std.observed

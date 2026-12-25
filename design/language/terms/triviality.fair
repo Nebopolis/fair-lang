@@ -1,0 +1,149 @@
+# fair
+use language.value { EvalValue }
+use std.observed
+use std.sets
+
+section what_a_shape_settles
+
+pub type Env
+fn holds_in(t: TermRef, env: Env) → bool? ∈ bool?
+  via observed.observed
+fn same_in(a: TermRef, b: TermRef, env: Env) → bool ∈ bool where shape_of(a) = shape_of(b) ⇒ self
+  via observed.observed
+record Shape { form: Form, parts: list[Shape] }
+fn shape_of(t: TermRef) → Shape
+  | TermRef { form = narrowed, parts = [@inner], etc } → shape_of(inner)
+  | TermRef { form = operation { how = coerce { etc } }, parts = [@inner], etc } → shape_of(inner)
+  | @t → Shape { form = t.form, parts = each part ∈ t.parts · shape_of(part) }
+fn is_closed_form(form: Form) = ¬ (
+  match form | { binder, match_of, temporal, undecided, error } → true | _ → false
+)
+pub fn structurally_eq(a: TermRef, b: TermRef) → bool ∈ bool where (
+  (a = b ⇒ self)
+  ∧ (shape_of(a) = shape_of(b) ∧ (∀ d ∈ descendants(a) · is_closed_form(d.form)) ⇒ self)
+  ∧ (self ⇒ (∀ env ∈ Env · same_in(a, b, env)))
+)
+pub fn bare(t: TermRef) → TermRef
+  | TermRef { form = narrowed, parts = [@inner], etc } → bare(inner)
+  | TermRef { form = operation { how = coerce { etc } }, parts = [@inner], etc } → bare(inner)
+  | @t → t
+  rule only_a_wrapper_is_peeled must then result ≠ t ⇒ t.parts = [] ∨ length(t.parts) = 1
+
+pub fn root_truth(t: TermRef) → bool? ∈ bool? where (
+  (self ≠ none ⇒ (∀ env ∈ Env · holds_in(t, env) = self ∨ holds_in(t, env) = none))
+  ∧ (
+    match (t.form, t.parts)
+    | (known { written = truth { @holds } }, _) → self = holds
+    | (operation { how = equal }, [@a, @b]) → structurally_eq(a, b) ⇒ self = true
+    | (operation { how = logic { @join } }, [@a, @b]) → (
+      match (root_truth(a), root_truth(b))
+      | (@l, @r) when l ≠ none ∧ r ≠ none → self = apply(join, l, r)
+      | (@l, _) when l ≠ none → settled_left(join, l) ≠ none ⇒ self = settled_left(join, l)
+      | _ → true
+    )
+    | _ → true
+  )
+)
+pub fn is_constant_guard(t: TermRef) → bool ∈ bool where (
+  (root_truth(t) ≠ none ⇒ self)
+  ∧ (self ⇒ (∃ b ∈ bool · ∀ env ∈ Env · holds_in(t, env) = b ∨ holds_in(t, env) = none))
+)
+pub fn has_reflexive_eq(t: TermRef) → bool ∈ bool where (
+  self
+  ⇔ (
+    ∃ one ∈ descendants(t)
+    · (
+      one.form = Form.operation { how = equal }
+      ∧ ¬ under_an_unequal(t, one)
+      ∧ (match one.parts | [@a, @b] → structurally_eq(a, b) | _ → false)
+    )
+  )
+)
+fn under_an_unequal(t: TermRef, one: TermRef) → bool = (
+  ∃ no ∈ descendants(t)
+  · no.form = Form.operation { how = negation { lowered = true } } ∧ no.parts = [one]
+)
+
+section bodies_that_say_nothing
+
+fn folded(t: TermRef) → EvalValue? ∈ EvalValue?
+  via observed.observed
+fn outputs(one: TermRef, arms: list[Arm]) → list[TermRef] ∈ list[TermRef] where (
+  length(self) = length(arms) ∧ (∀ o ∈ self · o ∈ one.parts)
+)
+pub fn has_constant_output_match(t: TermRef) → bool ∈ bool where (
+  self
+  ⇔ (
+    ∃ one ∈ descendants(t)
+    · match one.form | match_of { @arms } → gives_one_value(one, arms) | _ → false
+  )
+)
+fn gives_one_value(one: TermRef, arms: list[Arm]) → bool = (
+  arms ≠ []
+  ∧ (length(arms) = 1 ⇒ (∀ arm ∈ arms · takes_all(arm)))
+  ∧ (∃ v ∈ EvalValue · ∀ o ∈ outputs(one, arms) · folded(o) = v)
+)
+pub fn is_degenerate_fn(
+  body: TermRef,
+  params: list[LocalRef],
+  result_is_bool: bool,
+  check_unused_params: bool
+) → bool = (
+  match (bare(body).form, bare(body).parts)
+  | (undecided { how = among { etc } }, _) → false
+  | (known { written = truth { etc } }, _) → true
+  | _ when has_constant_output_match(body) → true
+  | (local { of = @read }, _) when result_is_bool ∧ params = [read] → true
+  | (operation { how = negation { etc } }, [@inner]) when (
+    result_is_bool ∧ (∃ p ∈ params · params = [p] ∧ bare(inner).form = local { of = p })
+  ) → true
+  | _ → check_unused_params ∧ (∃ p ∈ params · ¬ starts_with(p.name, "_") ∧ is_unread(p, body))
+)
+  rule a_choice_left_to_the_code_is_no_empty_body must then (
+    bare(body).form = undecided { how = among { it = none } } ⇒ ¬ result
+  )
+fn is_unread(p: LocalRef, body: TermRef) = (
+  match reads_locals(body) | none → false | @read → p ∉ read
+)
+pub fn reads_locals(t: TermRef) → set[LocalRef]? ∈ set[LocalRef]? where (
+  (self = none ⇔ (∃ d ∈ carried([t]) · binds_beside(d)))
+  ∧ (
+    ∀ read ∈ set[LocalRef]
+    · (
+      self = read
+      ⇒ (
+        ∀ one ∈ LocalRef
+        · (
+          one ∈ read
+          ⇔ (∃ d ∈ carried([t]) · reads_local(d, one)) ∧ ¬ (∃ d ∈ carried([t]) · one ∈ bound_by(d))
+        )
+      )
+    )
+  )
+)
+fn binds_beside(d: TermRef) = (
+  match d.form | takes { @pats } → (∃ p ∈ pats · binds(p) ≠ {}) | _ → false
+)
+fn bound_by(d: TermRef) → set[LocalRef] = (
+  match d.form
+  | binder { @vars, etc } → sets.set_of(vars)
+  | match_of { @arms } → sets.union_all(
+    each arm ∈ arms · sets.union_all(each p ∈ arm.pats · binds(p))
+  )
+  | undecided { how = hole { @it } } when it ≠ none → { it }
+  | undecided { how = among { @it } } when it ≠ none → { it }
+  | _ → {}
+)
+fn reads_local(d: TermRef, one: LocalRef) = (
+  match d.form
+  | local { of = @read } → read = one
+  | primed { @place } → place.root = rooted_local { of = one }
+  | _ → false
+)
+pub fn is_literal_only_rule_body(t: TermRef) → bool ∈ bool where (
+  self
+  ⇒ (
+    ∃ d ∈ descendants(t)
+    · match d.form | call { callee = function { etc }, etc } → d.parts ≠ [] | _ → false
+  )
+)

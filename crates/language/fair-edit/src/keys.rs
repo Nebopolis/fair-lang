@@ -28,7 +28,7 @@ impl Starts {
 /// tree.
 #[derive(Clone, Copy)]
 pub struct Sheet<'d> {
-    /// Its path under `design/`.
+    /// Its path under the design folder.
     pub path: &'d DesignPath,
     id: FileId,
     text: &'d str,
@@ -54,7 +54,8 @@ impl<'d> Sheet<'d> {
     }
 
     /// The id of its file.
-    pub(crate) const fn id(&self) -> FileId {
+    #[must_use]
+    pub const fn id(&self) -> FileId {
         self.id
     }
 
@@ -158,6 +159,29 @@ impl<'d> Sheet<'d> {
     #[must_use]
     pub fn changes(&self) -> Vec<Change> {
         self.file.changes(self.text)
+    }
+
+    /// Each comment of the file, taken out.
+    #[must_use]
+    pub fn comments(&self) -> Vec<Change> {
+        let comments = self.file.comments().iter().map(|at| Change {
+            at: *at,
+            becomes: String::new(),
+        });
+        comments.collect()
+    }
+
+    /// Each name the file writes, as [`File::names_spelled`] finds them.
+    #[must_use]
+    pub fn names_spelled(&self) -> Vec<(Span, Name)> {
+        self.file.names_spelled(self.text)
+    }
+
+    /// The bytes of each run of letters in the file's texts, as
+    /// [`File::lettering`] finds them.
+    #[must_use]
+    pub fn lettering(&self) -> Vec<Span> {
+        self.file.lettering(self.text)
     }
 
     /// The raw source text of each top-level `use` line in this file, in file order.

@@ -1,0 +1,132 @@
+# fair
+use std.strings
+use std.world { below }
+use language.base { Failure }
+
+section failures
+
+pub enum IoKind =
+  | not_found
+  | permission_denied
+  | would_block
+  | invalid_data
+  | invalid_input
+  | unexpected_eof
+  | is_a_directory
+  | other
+  via below
+pub type Uid = int where 0 ≤ self ∧ self ≤ uid_most
+const uid_most: int = 4_294_967_295
+
+enum Failed =
+  | spawn { program: path, kind: IoKind }
+  | unwritten { path: path, kind: IoKind }
+  | unsynced { path: path, kind: IoKind }
+  | unlocked { path: path, kind: IoKind }
+  | unread { path: path, kind: IoKind }
+  | wrong_line { path: path, line: (int where self ≥ 1) }
+  | unseen { path: path, kind: IoKind }
+  | socket { path: path, kind: IoKind }
+  | foreign_folder { dir: path, owner: Uid }
+  | busy { lock: path, path: path }
+  | foreign_peer { path: path, peer: Uid, user: Uid }
+
+fn failure_of(f: Failed) → Failure
+  | Failed.spawn { etc } → Failure.process
+  | Failed.foreign_folder { etc } → Failure.refused
+  | Failed.foreign_peer { etc } → Failure.refused
+  | Failed.busy { etc } → Failure.refused
+  | _ → Failure.io
+
+fn failed_path(f: Failed) → path
+  | Failed.spawn { @program, etc } → program
+  | Failed.unwritten { @path, etc } → path
+  | Failed.unsynced { @path, etc } → path
+  | Failed.unlocked { @path, etc } → path
+  | Failed.unread { @path, etc } → path
+  | Failed.wrong_line { @path, etc } → path
+  | Failed.unseen { @path, etc } → path
+  | Failed.socket { @path, etc } → path
+  | Failed.foreign_peer { @path, etc } → path
+  | Failed.busy { @path, etc } → path
+  | Failed.foreign_folder { @dir, etc } → dir
+
+fn failed_kind(f: Failed) → IoKind
+  | Failed.spawn { @kind, etc } → kind
+  | Failed.unwritten { @kind, etc } → kind
+  | Failed.unsynced { @kind, etc } → kind
+  | Failed.unlocked { @kind, etc } → kind
+  | Failed.unread { @kind, etc } → kind
+  | Failed.unseen { @kind, etc } → kind
+  | Failed.socket { @kind, etc } → kind
+  | Failed.wrong_line { etc } → IoKind.invalid_data
+  | Failed.busy { etc } → IoKind.would_block
+  | _ → IoKind.permission_denied
+
+fn kind_words(k: IoKind) → text ∈ text where self ≠ ""
+  via below
+fn failed_words(f: Failed) → text ∈ text where (
+  self ≠ ""
+  ∧ strings.contains(self, path_text(failed_path(f)))
+  ∧ (
+    match f
+    | Failed.unsynced { etc } → strings.contains(
+      self,
+      " was written, and its directory did not sync"
+    )
+    | Failed.busy { @lock, etc } → strings.contains(self, path_text(lock))
+    | Failed.foreign_folder { @owner, etc } → strings.contains(self, strings.decimal(owner))
+    | Failed.foreign_peer { @peer, @user, etc } → (
+      strings.contains(self, strings.decimal(peer)) ∧ strings.contains(self, strings.decimal(user))
+    )
+    | Failed.wrong_line { @line, etc } → strings.contains(self, strings.decimal(line))
+    | _ → strings.contains(self, kind_words(failed_kind(f)))
+  )
+)
+
+rule r_a_failure_keeps_the_kind_the_system_gave must then (
+  ∀ p ∈ path
+  · (
+    ∀ kind ∈ IoKind
+    · (
+      ∀ f ∈ {
+        Failed.spawn { program = p, kind },
+        Failed.unwritten { path = p, kind },
+        Failed.unsynced { path = p, kind },
+        Failed.unlocked { path = p, kind },
+        Failed.unread { path = p, kind },
+        Failed.unseen { path = p, kind },
+        Failed.socket { path = p, kind }
+      }
+      · failed_kind(f) = kind ∧ failed_path(f) = p ∧ failure_of(f) ≠ Failure.refused
+    )
+  )
+)
+rule r_what_another_user_or_holder_keeps_is_refused must then (
+  ∀ p ∈ path
+  · (
+    ∀ a, b ∈ Uid
+    · (
+      ∀ f ∈ {
+        Failed.foreign_folder { dir = p, owner = a },
+        Failed.foreign_peer { path = p, peer = a, user = b },
+        Failed.busy { lock = p, path = p }
+      }
+      · (
+        failure_of(f) = Failure.refused
+        ∧ (failed_kind(f) = IoKind.would_block ⇔ f is Failed.busy)
+        ∧ (failed_kind(f) = IoKind.permission_denied ⇔ ¬ (f is Failed.busy))
+      )
+    )
+  )
+)
+pub rule r_a_refusal_is_told_from_a_fault_of_the_disk must then (
+  ∀ e ∈ OsError
+  · (
+    (e.failure() = Failure.process ⇔ e.failed is Failed.spawn)
+    ∧ (
+      e.failure() = Failure.refused ⇒ e.io_kind() ∈ { IoKind.permission_denied, IoKind.would_block }
+    )
+    ∧ (e.failed is Failed.wrong_line ⇒ e.io_kind() = IoKind.invalid_data ∧ e.failure() = Failure.io)
+  )
+)

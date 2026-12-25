@@ -1,0 +1,300 @@
+# fair
+via deliver.code { path = "../crates/language/fair-edit", adopted = true, lang = rust }
+use language.base { DesignHome, DesignPath, Name, NodeKey, PathChange }
+use std.sets
+
+section a_design_with_its_keys
+
+pub opaque record DesignText { text: text }
+
+pub record DesignFiles {
+  fair: map[DesignPath, DesignText],
+  ids: DesignText? = none,
+  home: DesignHome
+}
+  pub op reload(
+    self,
+    changes: map[DesignPath, PathChange],
+    ids_changed: bool,
+    now: DesignFiles
+  ) → DesignFiles
+    rule reload_reads_only_what_changed must then (
+      ∀ p ∈ DesignPath
+      · (
+        lookup(result.fair, p)
+        = reloaded(lookup(self.fair, p), lookup(changes, p), lookup(now.fair, p))
+      )
+    )
+    rule reload_takes_the_table_that_changed must then (
+      result.home = self.home ∧ result.ids = (match ids_changed | true → now.ids | false → self.ids)
+    )
+  pub op ids_onto(self, `over`: set[IdsRow], written: set[IdsRow]) → set[IdsRow]
+    rule ids_onto_takes_each_key_alone must then (
+      ∀ k ∈ NodeKey
+      · (
+        row_of(result, k)
+        = row_onto(row_of(`over`, k), row_of(written, k), row_of(read_ids(self.ids).rows, k))
+      )
+    )
+
+pub opaque record Keyed {
+  files: DesignFiles,
+  unread: set[DesignPath],
+  nodes: set[NodeAt],
+  table: IdsRead,
+  parts: map[NodeKey, NodePart],
+  doubted: set[Doubted]
+} where table.version_bad ⇒ sets.keys(parts) = {}
+  pub op read(files: DesignFiles) → Keyed
+    rule read_keys_by_the_table must then (
+      result.files = files
+      ∧ result.table = read_ids(files.ids)
+      ∧ result.nodes = nodes_of(files)
+      ∧ (
+        ¬ result.table.version_bad
+        ⇒ (
+          ∀ at ∈ result.nodes
+          · (
+            match lookup(result.follows().keys, at)
+            | none → true
+            | @key → is_part_of(lookup(result.parts, key), at)
+          )
+        )
+      )
+      ∧ (∀ k ∈ sets.keys(result.parts) · ∃ r ∈ result.table.rows · r.id = k)
+      ∧ (result.doubted = {} ⇔ result.follows().doubted = {} ∨ result.table.version_bad)
+    )
+    rule read_tells_each_file_that_does_not_read must then (
+      ∀ p ∈ DesignPath
+      · (
+        p ∈ result.unread
+        ⇔ (match lookup(files.fair, p) | none → false | @held → spelled(held) = none)
+      )
+    )
+  op follows(self) → Follow = follow(self.table.rows, self.nodes, none, false, none)
+  pub op named(self, name: NodeName) → NodeKey?
+    rule named_is_the_key_of_the_one_picked must then (
+      match name.pick(each k ∈ sets.keys(self.parts) · named_node(k, lookup(self.parts, k)))
+      | none → result = none
+      | @n → result = n.key ∧ n.key ∈ sets.keys(self.parts)
+    )
+  pub op doubted_at(self, target: DoubtedTarget) → (DesignPath, int)?
+    rule doubted_at_gives_a_node_in_doubt must when result ≠ none then (
+      doubted_at(self.doubted, result.0, result.1) ≠ none
+      ∧ (target is at { @file, @line } ⇒ result = (file, line))
+    )
+  pub op followed(self) → set[Followed]
+    rule followed_tells_what_the_table_leaves_unsure must then (
+      (self.table.unread ≠ [] ⇔ Followed.unread_row ∈ result)
+      ∧ (self.doubted ≠ {} ⇔ (∃ one ∈ result · one ∈ Followed.of_doubt))
+    )
+  pub op unminted(self, base: Keyed) → set[NodeKey]
+    rule unminted_are_keys_written_by_hand must then (
+      result
+      = (
+        each k ∈ sets.keys(self.parts)
+        where k ∉ ids_of(base.table.rows) ∧ place_of(self, k) ∈ sets.keys(kept_places(self, base))
+        · k
+      )
+    )
+  pub op fmt(self, since: Keyed?, named: set[NodeKey]?) → Result[Formatted, Refusal]
+    rule fmt_writes_all_or_nothing must then fmt_matches(self, since, named, result)
+  pub op fmt_written(self, since: Keyed?, only: set[DesignPath]) → Result[Formatted, Refusal]
+    rule fmt_written_leaves_each_other_file must then (
+      match result
+      | Result.err { etc } → self.table.version_bad ∨ (∃ p ∈ only · p ∈ self.unread)
+      | Result.ok { @value } → (
+        ¬ self.table.version_bad
+        ∧ value.ids = follow(self.table.rows, self.nodes, nodes_since(since), true, none).rows
+        ∧ (
+          ∀ p ∈ DesignPath
+          · (
+            lookup(value.files, p)
+            = (match p ∈ only | true → fmt_of(lookup(self.files.fair, p)) | false → none)
+          )
+        )
+      )
+    )
+  pub op edit(self, namers: map[NodeName, set[DesignPath]], request: EditRequest) → Result[
+    DesignFiles,
+    Refusal
+  ]
+    rule edit_is_whole_or_refused must then edit_matches(self, namers, request, result)
+  pub op changes(self, was: Keyed) → set[Described]
+    rule changes_lists_each_part_that_differs must then (
+      ∀ k ∈ NodeKey
+      · (
+        ∀ change ∈ Change
+        · (
+          Described { key = k, change } ∈ result
+          ⇔ change_of(lookup(was.parts, k), lookup(self.parts, k)) = change
+        )
+      )
+    )
+
+pub record Formatted { files: map[DesignPath, DesignText], ids: set[IdsRow] }
+
+section what_a_caller_can_rely_on
+
+pub rule r_a_reload_lands_where_a_full_read_does must then (
+  ∀ held, now ∈ DesignText?
+  · (
+    ∀ change ∈ PathChange?
+    · (
+      (change = none ⇒ held = now) ∧ (change = PathChange.removed ⇒ now = none)
+      ⇒ reloaded(held, change, now) = now
+    )
+  )
+)
+
+pub rule r_a_table_written_over_ones_own_is_taken_as_written must then (
+  ∀ own, written ∈ IdsRow? · row_onto(own, written, own) = written
+)
+
+pub rule r_a_key_minted_since_stays must then (
+  ∀ own ∈ IdsRow? · ∀ kept ∈ IdsRow? · row_onto(kept, kept, own) = own
+)
+
+pub rule r_fmt_again_writes_no_file must then (
+  ∀ held ∈ DesignText · ∀ new ∈ DesignText · spelled(held) = new ⇒ file_written(new) = none
+)
+
+pub rule r_fmt_writes_nothing_while_a_file_does_not_read must then (
+  ∀ d ∈ Keyed · d.unread ≠ {} ∨ d.table.version_bad ⇔ d.fmt(none, none) is err
+)
+
+pub rule r_fmt_fails_for_what_does_not_read_alone must then (
+  ∀ d ∈ Keyed
+  · match d.fmt(none, none) | Result.err { @error } → error = Refusal.unformattable | _ → true
+)
+
+pub rule r_a_table_of_another_version_names_no_node must then (
+  ∀ d ∈ Keyed · ∀ name ∈ NodeName · d.table.version_bad ⇒ d.named(name) = none
+)
+
+pub rule r_fmt_leaves_a_design_that_is_written_so must then (
+  ∀ d ∈ Keyed
+  · (
+    ∀ p ∈ DesignPath
+    · (
+      match d.fmt(none, none)
+      | Result.err { etc } → true
+      | Result.ok { @value } → (
+        ∀ held ∈ DesignText
+        · lookup(d.files.fair, p) = held ∧ spelled(held) = held ⇒ lookup(value.files, p) = none
+      )
+    )
+  )
+)
+
+pub rule r_a_design_with_no_table_has_no_keys must then (
+  ∀ files ∈ DesignFiles · files.ids = none ⇒ sets.keys(Keyed.read(files).parts) = {}
+)
+
+pub rule r_a_table_reads_back_as_written must then (
+  ∀ rows ∈ set[IdsRow] · read_ids(write_ids(rows)).rows = rows
+)
+
+pub rule r_what_the_design_refuses_leaves_no_files must then (
+  ∀ d ∈ Keyed
+  · (
+    ∀ request ∈ EditRequest
+    · (
+      refusal_of(d, request) ≠ none
+      ⇒ (
+        match d.edit({}, request)
+        | Result.err { @error } → error = refusal_of(d, request)
+        | _ → false
+      )
+    )
+  )
+)
+
+pub rule r_what_the_design_does_not_refuse_fails_in_its_draft_alone must then (
+  ∀ d ∈ Keyed
+  · (
+    ∀ request ∈ EditRequest
+    · (
+      match d.edit({}, request)
+      | Result.err { @error } → refusal_of(d, request) ≠ none ∨ error ∈ Refusal.by_the_draft
+      | Result.ok { etc } → true
+    )
+  )
+)
+
+pub rule r_a_removal_keeps_the_key_of_each_other_top_level_node must then (
+  ∀ d ∈ Keyed
+  · (
+    ∀ node ∈ NodeName
+    · (
+      ∀ key ∈ sets.keys(d.parts)
+      · (
+        match d.edit({}, EditRequest.remove { node })
+        | Result.err { etc } → true
+        | Result.ok { @value } → (
+          d.named(node) = key
+          ∨ ¬ is_top(lookup(d.parts, key))
+          ∨ key ∈ ids_of(read_ids(value.ids).rows)
+        )
+      )
+    )
+  )
+)
+
+pub rule r_an_edit_of_one_node_writes_its_file_alone must then (
+  ∀ d ∈ Keyed
+  · (
+    ∀ node ∈ NodeName
+    · (
+      ∀ p ∈ DesignPath
+      · (
+        match d.edit({}, EditRequest.export { node })
+        | Result.err { etc } → true
+        | Result.ok { @value } → (
+          value.home = d.files.home
+          ∧ (p ∉ file_of(d, node) ⇒ lookup(value.fair, p) = lookup(d.files.fair, p))
+        )
+      )
+    )
+  )
+)
+
+pub rule r_a_part_as_it_was_is_no_change must then ∀ p ∈ NodePart? · change_of(p, p) = none
+
+pub rule r_a_part_with_no_change_is_as_it_was must then (
+  ∀ was, now ∈ NodePart
+  · (
+    change_of(was, now) = none
+    ⇒ (
+      was.file = now.file
+      ∧ was.parent = now.parent
+      ∧ was.own = now.own
+      ∧ (
+        was.is_provision()
+        ∨ now.is_provision()
+        ∨ was.last() = none
+        ∨ now.last() = none
+        ∨ was.last() = now.last()
+      )
+    )
+  )
+)
+
+pub rule r_an_edit_that_renames_a_node_leaves_it_so_named must then (
+  ∀ d ∈ Keyed
+  · (
+    ∀ node ∈ NodeName
+    · (
+      ∀ to ∈ Name
+      · (
+        match (d.named(node), d.edit({}, EditRequest.rename { node, to }))
+        | (@key, Result.ok { @value }) when key ≠ none → (
+          own_name(lookup(d.parts, key), none) = none
+          ∨ own_name(lookup(Keyed.read(value).parts, key), none) = to
+          ∨ is_provided(lookup(Keyed.read(value).parts, key))
+        )
+        | _ → true
+      )
+    )
+  )
+)

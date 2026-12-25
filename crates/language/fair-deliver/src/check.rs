@@ -8,7 +8,7 @@ use crate::scope::UnreadDeliverable;
 use fair_base::{FolderPath, Located, NodeKey, NodePath};
 use fair_syntax::NodeRef;
 
-/// A check's name: its path from `design/`, its folders and name, as a higher level names it, `code.gate`. It is saved as its text.
+/// A check's name: its path from the design folder, its folders and name, as a higher level names it, `code.gate`. It is saved as its text.
 #[derive(
     Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, fair_base::Leaf, fair_base::SavedWord,
 )]

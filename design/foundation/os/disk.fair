@@ -1,0 +1,489 @@
+# fair
+use std.observed { observed, outside }
+use std.sets
+use std.strings
+use std.world { below }
+use foundation.form { Bytes, NonNeg, Printout, read_bytes }
+
+section nodes_of_the_disk
+
+pub enum NodeKind = file | folder | link | special
+pub enum Who = owner | group | other
+pub record Mode { readers: set[Who], writers: set[Who], runners: set[Who] }
+pub record Facts { kind: NodeKind, bytes: Bytes, mode: Mode, owner: Uid, target: path? } where (
+  kind = NodeKind.link ⇔ target ≠ none
+)
+
+var disk: map[path, Facts]
+var own_uid: Uid
+
+const shebang: Bytes = [35, 33]
+
+fn kind_of(n: Facts?) → NodeKind? = match n | none → none | @node → node.kind
+
+fn hop(p: path, to: path) → path = match absolute(to) | true → to | false → join_path(parent(p), to)
+fn unreadable(p: path) → bool ∈ bool
+  via observed { by = filesystem }
+fn followed(t: map[path, Facts], p: path) → Facts? ∈ Facts? where (
+  match lookup(t, p)
+  | none → self = none
+  | @n → (
+    match n.target
+    | none → self = (match unreadable(p) | true → none | false → n)
+    | @to → self = none ∨ self = followed(t, hop(p, to))
+  )
+)
+  via observed { by = filesystem }
+
+fn file_at(t: map[path, Facts], p: path) → Result[Bytes, IoKind] ∈ Result[Bytes, IoKind] where (
+  match self
+  | Result.err { @error } → error = IoKind.not_found ⇒ followed(t, p) = none ∧ ¬ unreadable(p)
+  | Result.ok { @value } → (
+    match followed(t, p) | none → false | @n → n.kind = NodeKind.file ∧ value = n.bytes
+  )
+)
+  via observed { by = filesystem }
+fn untouched_but(t: map[path, Facts], t2: map[path, Facts], p: path) → bool = (
+  ∀ q ∈ sets.keys(t) ∪ sets.keys(t2) · under(q, p) ∨ lookup(t2, q) = lookup(t, q)
+)
+
+fn children(t: map[path, Facts], dir: path) → set[path] = (
+  each q ∈ sets.keys(t) where parent(q) = dir ∧ q ≠ dir · q
+)
+fn reached(t: map[path, Facts], root: path, skipped: set[path], q: path) → bool = (
+  under(q, root)
+  ∧ kind_of(lookup(t, root)) = NodeKind.folder
+  ∧ ¬ (
+    ∃ f ∈ sets.keys(t)
+    · (
+      under(q, f)
+      ∧ f ≠ q
+      ∧ under(f, root)
+      ∧ f ≠ root
+      ∧ (f ∈ skipped ∨ kind_of(lookup(t, f)) ≠ NodeKind.folder)
+    )
+  )
+)
+
+const everyone: set[Who] = { Who.owner, Who.group, Who.other }
+fn executable(m: Mode) → Mode = (
+  match m.readers = {}
+  | true → Mode { readers = everyone, writers = { Who.owner }, runners = everyone }
+  | false → Mode { ...m, runners = m.readers }
+)
+
+pub enum Change =
+  | make_dir
+  | remove_file
+  | remove_dir
+  | remove_empty_dir
+  | rename { to: path }
+  | link { to: path }
+  | set_mode { mode: Mode }
+  subset removal = remove_file | remove_dir | remove_empty_dir
+fn reaches(t: map[path, Facts], p: path, how: Change, q: path) → bool = (
+  match how
+  | Change.make_dir → under(p, q)
+  | Change.remove_dir → under(q, p)
+  | Change.rename { @to } → under(q, p) ∨ under(q, to)
+  | Change.set_mode { etc } → q = p ∨ kind_of(lookup(t, p)) = NodeKind.link
+  | _ → q = p
+)
+fn moved(from: path, to: path, q: path) → path ∈ path where (
+  ∀ rest ∈ text · path_text(q) = path_text(from) ++ rest ⇒ path_text(self) = path_text(to) ++ rest
+)
+fn landed(t: map[path, Facts], t2: map[path, Facts], p: path, how: Change) → bool = (
+  match how
+  | Change.make_dir → (
+    kind_of(followed(t2, p)) = NodeKind.folder ∧ (∀ q ∈ sets.keys(t) · lookup(t2, q) = lookup(t, q))
+  )
+  | Change.remove_file → lookup(t2, p) = none ∧ kind_of(lookup(t, p)) ≠ NodeKind.folder
+  | Change.remove_dir → (∀ q ∈ sets.keys(t2) · ¬ under(q, p))
+  | Change.remove_empty_dir → (
+    lookup(t2, p) = none
+    ∧ children(t, p) = {}
+    ∧ (lookup(t, p) = none ∨ kind_of(lookup(t, p)) = NodeKind.folder)
+  )
+  | Change.rename { @to } → (
+    lookup(t, p) ≠ none
+    ∧ (to ≠ p ⇒ lookup(t2, p) = none)
+    ∧ (∀ q ∈ sets.keys(t) · under(q, p) ⇒ lookup(t2, moved(p, to, q)) = lookup(t, q))
+  )
+  | Change.link { @to } → (
+    lookup(t, p) = none ∧ (match lookup(t2, p) | none → false | @l → l.target = to)
+  )
+  | Change.set_mode { @mode } → (match followed(t2, p) | none → false | @f → f.mode = mode)
+)
+fn mode_given(
+  t: map[path, Facts],
+  t2: map[path, Facts],
+  p: path,
+  mode: Mode?,
+  done: Result[bool, OsError]
+) → bool = (
+  match (mode, done)
+  | (_, Result.err { etc }) → t2 = t
+  | (none, Result.ok { @value }) → ¬ value ∧ t2 = t
+  | (@m, Result.ok { @value }) → (
+    value
+    ∧ untouched_but(t, t2, p)
+    ∧ (
+      match (lookup(t, p), lookup(t2, p))
+      | (@was, @is_now) when was ≠ none ∧ is_now ≠ none → (
+        is_now.mode = m
+        ∧ is_now.bytes = was.bytes
+        ∧ is_now.kind = was.kind
+        ∧ is_now.owner = was.owner
+      )
+      | _ → false
+    )
+  )
+)
+rule r_a_rename_takes_the_file_and_leaves_nothing must then (
+  ∀ t, t2 ∈ map[path, Facts]
+  · (
+    ∀ p, to ∈ path
+    · (
+      p ≠ to ∧ landed(t, t2, p, Change.rename { to })
+      ⇒ lookup(t, p) ≠ none ∧ lookup(t2, p) = none ∧ reaches(t, p, Change.rename { to }, to)
+    )
+  )
+)
+rule r_a_link_replaces_nothing_and_an_empty_removal_loses_nothing must then (
+  ∀ t, t2 ∈ map[path, Facts]
+  · (
+    ∀ p, to ∈ path
+    · (
+      (landed(t, t2, p, Change.link { to }) ⇒ lookup(t, p) = none ∧ lookup(t2, p) ≠ none)
+      ∧ (landed(t, t2, p, Change.remove_empty_dir) ⇒ (∀ q ∈ sets.keys(t) · q = p ∨ parent(q) ≠ p))
+      ∧ (landed(t, t2, p, Change.remove_file) ⇒ kind_of(lookup(t, p)) ≠ NodeKind.folder)
+    )
+  )
+)
+rule r_a_mode_given_changes_no_byte_and_no_other_file must then (
+  ∀ t, t2 ∈ map[path, Facts]
+  · (
+    ∀ p, q ∈ path
+    · (
+      ∀ m ∈ Mode?
+      · (
+        ∀ done ∈ Result[bool, OsError]
+        · (
+          mode_given(t, t2, p, m, done) ∧ q ∈ sets.keys(t) ∧ ¬ under(q, p)
+          ⇒ lookup(t2, q) = lookup(t, q)
+        )
+      )
+    )
+  )
+)
+rule r_a_change_to_a_link_is_to_the_link must then (
+  ∀ t, t2 ∈ map[path, Facts]
+  · (
+    ∀ p ∈ path
+    · (
+      landed(t, t2, p, Change.remove_file)
+      ∨ landed(t, t2, p, Change.remove_empty_dir)
+      ∨ landed(t, t2, p, Change.remove_dir)
+      ⇒ lookup(t2, p) = none
+    )
+  )
+)
+
+fn walked(t: map[path, Facts], root: path, skipped: set[path]) → set[path] = (
+  each q ∈ sets.keys(t)
+  where kind_of(lookup(t, q)) = NodeKind.file ∧ reached(t, root, skipped, q)
+  · q
+)
+fn link_between(t: map[path, Facts], root: path, target: path) → bool = (
+  ∃ q ∈ sets.keys(t)
+  · under(target, q) ∧ under(q, root) ∧ q ≠ root ∧ kind_of(lookup(t, q)) = NodeKind.link
+)
+fn inside(t: map[path, Facts], root: path, target: path) → bool = (
+  under(target, root) ∧ plain(target) ∧ ¬ link_between(t, root, target)
+)
+fn made_executable(n: Facts?) → Mode? = (
+  match n
+  | none → none
+  | @f → (
+    match f.kind = NodeKind.file ∧ f.mode.runners = {} | true → executable(f.mode) | false → none
+  )
+)
+fn script_made_executable(n: Facts?) → Mode? = (
+  match n
+  | none → none
+  | @f → (match take(f.bytes, 2) = shebang | true → made_executable(f) | false → none)
+)
+
+rule r_a_walk_gives_files_and_enters_no_link must then (
+  ∀ t ∈ map[path, Facts]
+  · (
+    ∀ root ∈ path
+    · (
+      ∀ skipped ∈ set[path]
+      · (
+        ∀ q ∈ walked(t, root, skipped)
+        · (
+          kind_of(lookup(t, q)) = NodeKind.file
+          ∧ kind_of(lookup(t, root)) = NodeKind.folder
+          ∧ ¬ link_between(t, root, q)
+        )
+      )
+    )
+  )
+)
+rule r_a_walk_misses_no_file_of_its_folder must then (
+  ∀ t ∈ map[path, Facts]
+  · (
+    ∀ root, q ∈ path
+    · (
+      ∀ skipped ∈ set[path]
+      · (
+        kind_of(lookup(t, root)) = NodeKind.folder
+        ∧ kind_of(lookup(t, q)) = NodeKind.file
+        ∧ under(q, root)
+        ∧ (
+          ∀ f ∈ sets.keys(t)
+          · (
+            f = q
+            ∨ f = root
+            ∨ ¬ under(q, f)
+            ∨ (kind_of(lookup(t, f)) = NodeKind.folder ∧ f ∉ skipped)
+          )
+        )
+        ⇒ q ∈ walked(t, root, skipped)
+      )
+    )
+  )
+)
+rule r_a_skipped_folder_hides_what_it_holds must then (
+  ∀ t ∈ map[path, Facts]
+  · (
+    ∀ root, q ∈ path
+    · (
+      ∀ skipped ∈ set[path]
+      · (
+        ∀ f ∈ skipped
+        · (
+          f ∈ sets.keys(t) ∧ f ≠ q ∧ f ≠ root ∧ under(q, f) ∧ under(f, root)
+          ⇒ q ∉ walked(t, root, skipped)
+        )
+      )
+    )
+  )
+)
+rule r_who_reads_may_run must then (
+  ∀ n ∈ Facts
+  · (
+    match made_executable(n)
+    | none → n.kind ≠ NodeKind.file ∨ n.mode.runners ≠ {}
+    | @m → (
+      m.runners = m.readers ∧ m.runners ≠ {} ∧ (n.mode.readers ≠ {} ⇒ m.readers = n.mode.readers)
+    )
+  )
+)
+rule r_only_a_script_is_marked must then (
+  ∀ n ∈ Facts
+  · script_made_executable(n) ≠ none ⇒ n.kind = NodeKind.file ∧ take(n.bytes, 2) = shebang
+)
+rule r_an_absent_file_is_told_from_one_that_does_not_read must then (
+  ∀ t ∈ map[path, Facts]
+  · (
+    ∀ p ∈ path
+    · (
+      (
+        file_at(t, p) = Result.err { error = IoKind.not_found }
+        ⇒ followed(t, p) = none ∧ kind_of(lookup(t, p)) ≠ NodeKind.file
+      )
+      ∧ (file_at(t, p) is ok ⇒ kind_of(followed(t, p)) = NodeKind.file)
+    )
+  )
+)
+
+section places_a_process_starts_with
+
+var env_vars: map[text, text]
+var home_dir: path?
+var temp_dir: path
+
+fn path_of(t: text) → path ∈ path where path_text(self) = t
+
+fn user_dir(vars: map[text, text], home: path?, variable: text, below_home: path) → path? = (
+  match lookup(vars, variable)
+  | none → home_below(home, below_home)
+  | @dir → (
+    match absolute(path_of(dir)) | true → path_of(dir) | false → home_below(home, below_home)
+  )
+)
+fn home_below(home: path?, below_home: path) → path? = (
+  match home | none → none | @h → join_path(h, below_home)
+)
+pub opaque record Scratch { path: path }
+  pub op new() → Result[Scratch, OsError] writes disk
+    rule r_a_scratch_folder_is_new_and_empty must then (
+      match result
+      | Result.err { @error } → error.failed is Failed.unwritten { path = temp_dir, etc }
+      | Result.ok { value = @made } → (
+        parent(made.path) = temp_dir
+        ∧ lookup(disk, made.path) = none
+        ∧ closed_to_others(lookup(disk', made.path), own_uid)
+        ∧ children(disk', made.path) = {}
+        ∧ untouched_but(disk, disk', made.path)
+      )
+    )
+  op dropped(self) writes disk
+    rule r_a_dropped_scratch_folder_takes_all_it_holds_and_no_more must then (
+      landed(disk, disk', self.path, Change.remove_dir) ∧ untouched_but(disk, disk', self.path)
+    )
+rule r_a_folder_others_may_write_is_not_closed must then (
+  ∀ n ∈ Facts
+  · (
+    ∀ who ∈ { Who.group, Who.other }
+    · (
+      who ∈ n.mode.readers ∨ who ∈ n.mode.writers ∨ who ∈ n.mode.runners
+      ⇒ ¬ closed_to_others(n, n.owner)
+    )
+  )
+)
+pub record Places {}
+  pub op state_dir() → path? = user_dir(env_vars, home_dir, "XDG_STATE_HOME", ".local/state")
+  pub op config_dir() → path? = user_dir(env_vars, home_dir, "XDG_CONFIG_HOME", ".config")
+  pub op user_temp_dir(name: text) → Result[path, OsError] ∈ Result[path, OsError] where (
+    match self
+    | Result.ok { @value } → (
+      parent(value) = temp_dir
+      ∧ path_text(base_name(value)) = name ++ "-" ++ strings.decimal(own_uid)
+      ∧ closed_to_others(lookup(disk, value), own_uid)
+    )
+    | Result.err { etc } → true
+  )
+
+fn closed_to_others(n: Facts?, owner: Uid) → bool = (
+  match n
+  | none → false
+  | @node → (
+    node.kind = NodeKind.folder
+    ∧ node.owner = owner
+    ∧ node.mode.readers ⊆ { Who.owner }
+    ∧ node.mode.writers ⊆ { Who.owner }
+    ∧ node.mode.runners ⊆ { Who.owner }
+  )
+)
+rule r_a_variable_that_is_no_absolute_path_is_ignored must then (
+  ∀ vars ∈ map[text, text]
+  · (
+    ∀ home ∈ path?
+    · (
+      ∀ v ∈ text
+      · (
+        ∀ b ∈ path
+        · (
+          match user_dir(vars, home, v, b)
+          | none → home = none
+          | @dir → absolute(dir) ∨ dir = home_below(home, b)
+        )
+      )
+    )
+  )
+)
+
+section lines_read_as_they_arrive
+
+const line_feed: int = 10
+const carriage_return: int = 13
+
+fn split_line(b: Bytes) → (Bytes, Bytes)? ∈ (Bytes, Bytes)? where (
+  match self | none → line_feed ∉ b | @cut → b = cut.0 ++ [line_feed] ++ cut.1 ∧ line_feed ∉ cut.0
+)
+fn without_return(line: Bytes) → Bytes = (
+  match nth(line, length(line) - 1) = carriage_return
+  | true → take(line, length(line) - 1)
+  | false → line
+)
+
+pub opaque record LinesOf { rest: Bytes, bytes: NonNeg = 0 }
+  pub op from_offset(b: Bytes, offset: NonNeg) → (LinesOf, bool) = (
+    match offset > length(b)
+    | true → (LinesOf { rest = b }, true)
+    | false → (LinesOf { rest = drop(b, offset) }, false)
+  )
+  pub op next(self) → (Bytes?, LinesOf) = (
+    match split_line(self.rest)
+    | none → (none, LinesOf { ...self, rest = [] })
+    | @cut → (
+      without_return(cut.0),
+      LinesOf { rest = cut.1, bytes = self.bytes + length(cut.0) + 1 }
+    )
+  )
+rule r_the_offset_after_a_line_starts_the_next must then (
+  ∀ b ∈ Bytes
+  · (
+    match LinesOf { rest = b }.next()
+    | (none, @after) → after.bytes = 0
+    | (_, @after) → LinesOf.from_offset(b, after.bytes) = (LinesOf { rest = after.rest }, false)
+  )
+)
+rule r_a_file_cut_short_is_read_from_its_start must then (
+  ∀ b ∈ Bytes
+  · ∀ n ∈ NonNeg · LinesOf.from_offset(b, length(b) + n + 1) = (LinesOf { rest = b }, true)
+)
+
+pub enum Came = bytes { bytes: Bytes } | waited | ended
+pub enum NextLine = line { line: Bytes } | waited { mid_line: bool } | ended
+pub opaque record WakingLines { part: Bytes = [] }
+  pub op next(self, came: Came) → (NextLine?, WakingLines) = (
+    match split_line(self.part)
+    | @cut when cut ≠ none → (
+      match trimmed(cut.0) | [] → none | @line → NextLine.line { line },
+      WakingLines { part = cut.1 ++ (match came | Came.bytes { @bytes } → bytes | _ → []) }
+    )
+    | _ → (
+      match came
+      | Came.bytes { @bytes } → (none, WakingLines { part = self.part ++ bytes })
+      | Came.waited → (NextLine.waited { mid_line = self.part ≠ [] }, self)
+      | Came.ended → (NextLine.ended, WakingLines {})
+    )
+  )
+fn trimmed(b: Bytes) → Bytes ∈ Bytes where (
+  (self = [] ⇔ (∀ x ∈ b · x ∈ blanks))
+  ∧ (self ≠ [] ⇒ nth(self, 0) ∉ blanks ∧ nth(self, length(self) - 1) ∉ blanks)
+  ∧ (
+    ∃ n ∈ 0 .. length(b)
+    · (
+      self = take(drop(b, n), length(self))
+      ∧ (∀ x ∈ take(b, n) ++ drop(b, n + length(self)) · x ∈ blanks)
+    )
+  )
+)
+rule r_one_carriage_return_goes_with_its_line must then (
+  without_return([97, carriage_return]) = [97]
+  ∧ without_return([97, carriage_return, carriage_return]) = [97, carriage_return]
+  ∧ without_return([97]) = [97]
+  ∧ without_return([]) = []
+)
+rule r_a_trimmed_line_keeps_what_stands_between_its_ends must then (
+  ∀ b ∈ blanks
+  · trimmed([b, 97, b, 98, b]) = [97, b, 98] ∧ trimmed([b, b]) = [] ∧ trimmed([97, b]) = [97]
+)
+rule r_a_blank_line_is_passed_over_and_a_cut_last_line_dropped must then (
+  ∀ w ∈ WakingLines
+  · (
+    (∀ line ∈ Bytes · w.next(Came.waited).0 = NextLine.line { line } ⇒ line ≠ [])
+    ∧ (split_line(w.part) = none ⇒ w.next(Came.ended) = (NextLine.ended, WakingLines {}))
+    ∧ (
+      ∀ more ∈ Bytes
+      · (
+        split_line(w.part) = none
+        ⇒ w.next(Came.bytes { bytes = more }) = (none, WakingLines { part = w.part ++ more })
+      )
+    )
+  )
+)
+rule r_a_wait_loses_nothing_of_a_line must then (
+  ∀ w ∈ WakingLines
+  · (
+    match w.next(Came.waited)
+    | (NextLine.waited { @mid_line }, @after) → after = w ∧ (mid_line ⇔ w.part ≠ [])
+    | (NextLine.ended, _) → false
+    | (_, @after) → length(after.part) < length(w.part)
+  )
+)

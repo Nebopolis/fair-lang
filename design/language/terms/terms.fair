@@ -1,0 +1,122 @@
+# fair
+via deliver.code { path = "../crates/language/fair-terms", adopted = true, lang = rust }
+use language.lang_base { Reported }
+use language.names { FieldId, ParamId, Sym, VariantId }
+use language.syntax { NodeRef, TextOf }
+use language.types { TyId }
+use language.value { Arith, EvalValue, Evaluated, MemberPath, NoValue, NumError, SetMade }
+use std.observed
+
+section a_term_where_it_is_read
+
+pub record TermRef { form: Form, parts: list[TermRef], ty: TyId, at: NodeRef }
+pub enum Form =
+  | known { written: Written }
+  | operation { how: Operation }
+  | computed { native: Op, types: list[TyId] }
+  | local { of: LocalRef }
+  | held { place: StatePlace }
+  | primed { place: Place }
+  | atom { of: Sym }
+  | call { callee: Callee, types: list[TyId] }
+  | gave
+  | binder { quant: Binding, vars: list[LocalRef], domain: Domain }
+  | match_of { arms: list[Arm] }
+  | takes { pats: list[Pat] }
+  | narrowed
+  | temporal { claim: TemporalOp }
+  | undecided { how: Undecided }
+  | error { why: Reported }
+pub enum Written =
+  | truth { holds: bool }
+  | number { n: ratio, unit: Sym? }
+  | words { t: text }
+  | absent
+  | template { parts: TextOf }
+  | name { of: Sym }
+  | member_path { path: MemberPath }
+  | a_type { ty: TyId }
+  | a_check { code: text }
+  | empty_map
+pub enum Operation =
+  | negation { lowered: bool }
+  | logic { join: Logic }
+  | equal
+  | order { by: Ordered }
+  | arith { by: Arith }
+  | neg
+  | set_op { by: SetMade }
+  | is_subset
+  | concat
+  | written_out { as_set: bool }
+  | range
+  | read_field { field: FieldId }
+  | tuple_index { place: int }
+  | arm_field { fields: list[FieldId] }
+  | fill
+  | coerce { changes_value: bool }
+  | make { of: Constructed, plain: bool, given_fields: list[FieldId], defaults: set[FieldId] }
+  | is_member
+  | in_type { ty: TyId }
+pub enum Constructed = a_variant { of: VariantId } | a_record { of: Sym }
+pub enum Binding = every | some | how_many | total | each_of | least | greatest
+pub enum Domain = collection | of_type { ty: TyId } | from_to { ty: TyId }
+pub enum TemporalOp = always | eventually | earlier | before_it | until_it | within
+pub enum Undecided = hole { it: LocalRef? } | among { it: LocalRef? } | first_by_keys
+pub enum PlaceRoot = rooted_local { of: LocalRef } | rooted_state { place: StatePlace }
+pub record Place { root: PlaceRoot, fields: list[FieldId] }
+pub type StatePlace
+pub record LocalRef { name: text, ty: TyId, stands_for: LocalRoot }
+pub fn may_change(root: PlaceRoot, of_an_effect: bool, writes_this: bool) → bool
+  | rooted_state { etc }, _, _ → true
+  | rooted_local { of = @l }, @of_an_effect, @writes_this → (
+    match l.stands_for
+    | instance → true
+    | param { etc } → of_an_effect
+    | { answering, input } → writes_this
+    | own → false
+  )
+pub enum LocalRoot = instance | param { of: ParamId } | answering | input { place: int } | own
+
+section how_much_of_a_run_a_term_reads
+
+pub enum ReadDepth = state | step | run
+pub fn extent(t: TermRef) → ReadDepth = deepest(
+  { depth(t.form) } ∪ (match t.form | error { etc } → {} | _ → (each part ∈ t.parts · extent(part)))
+)
+pub fn reads_state(t: TermRef) → bool = (
+  match t.form
+  | { held, primed } → true
+  | local { of = @l } → l.stands_for = LocalRoot.instance
+  | error { etc } → false
+  | _ → (∃ part ∈ t.parts · reads_state(part))
+)
+fn deepest(all: set[ReadDepth]) → ReadDepth = (
+  match all | @a when run ∈ a → run | @a when step ∈ a → step | _ → state
+)
+  rule nothing_in_it_reads_more must then (
+    (result = state ⇒ all ⊆ { ReadDepth.state }) ∧ (result = step ⇒ run ∉ all)
+  )
+fn depth(form: Form) → ReadDepth
+  | primed { etc } → step
+  | call { @callee, etc } when makes_step(callee) → step
+  | temporal { etc } → run
+  | _ → state
+
+section a_native_of_std
+
+pub type Op
+pub fn native_value(native: Op, args: list[EvalValue], at: NodeRef) → Evaluated ∈ Evaluated where (
+  match std_says(native, args)
+  | none → self is err
+  | @told → (
+    self = Result.ok { value = told }
+    ∨ self = Result.err { error = NoValue.arith { why = NumError.out_of_range, at } }
+  )
+)
+fn std_says(native: Op, args: list[EvalValue]) → EvalValue? ∈ EvalValue? where (
+  length(args) ≠ arity(native) ⇒ self = none
+)
+  via observed.observed
+fn arity(native: Op) → (int where self ≥ 1) ∈ int where self ≥ 1
+  via observed.observed

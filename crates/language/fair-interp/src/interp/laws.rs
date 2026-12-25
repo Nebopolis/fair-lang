@@ -1585,7 +1585,7 @@ fn declarative(
         !reading.contains(&of)
             && !observed.contains(&of)
             && !recursive.contains(&of)
-            && !matches!(given, Some(GivenFn::Arguments | GivenFn::History))
+            && !matches!(given, Some(GivenFn::Arguments | GivenFn::History(_)))
             && body_declared
     };
     (layer.every::<kind::Fn>())

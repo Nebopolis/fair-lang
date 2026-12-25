@@ -309,6 +309,11 @@ impl Effects {
         let mut drafts: Vec<(Callee, Drafted)> = callees
             .map(|callee| (callee, Drafted::of(layer, callee)))
             .collect();
+        for (callee, drafted) in &mut drafts {
+            if let Some(stated) = Drafted::stated(layer, applied, *callee, rules.get(callee)) {
+                *drafted = stated;
+            }
+        }
         let index: BTreeMap<Callee, usize> = (drafts.iter().enumerate())
             .map(|(at, (id, _))| (*id, at))
             .collect();
@@ -454,6 +459,65 @@ impl Drafted {
         walker.out
     }
 
+    /// What a callable whose body is `body` reads, and the calls it makes. A
+    /// value the body leaves to choose is one for each set of arguments, so
+    /// such a body reads each of them whole, which `given` lists.
+    fn of_body<L: HasTerms + ?Sized>(
+        layer: &L,
+        symbol: Sym,
+        body: TermRef<'_>,
+        given: impl FnOnce() -> Reach,
+    ) -> Drafted {
+        let mut walker = Walker::new(layer, symbol, &Place::doer());
+        walker.value(body);
+        if body.has_choice() {
+            walker.out.reads.join(given());
+        }
+        walker.out
+    }
+
+    /// What a function with no body that its own rules `rules` state reads:
+    /// its arguments, and what those rules read. None for any other callee,
+    /// and for one the world gives, whose value a step may change.
+    fn stated<L: HasTerms>(
+        layer: &L,
+        applied: &Applied,
+        callee: Callee,
+        rules: Option<&Vec<RuleId>>,
+    ) -> Option<Drafted> {
+        let Callee::Fn(function) = callee else {
+            return None;
+        };
+        let (symbol, bodies) = (callee.symbol(), layer.bodies());
+        let vocab = layer.vocab();
+        let observed = |of| applied.carries(Holder::Decl(symbol), of);
+        if !matches!(bodies.open(function), Ok(None))
+            || vocab.observed.is_some_and(observed)
+            || vocab.gives.function(function).is_some()
+            || vocab.ops.role(symbol).is_some()
+        {
+            return None;
+        }
+        let sig = layer.signed().sigs().of(function).ok()?;
+        let mut walker = Walker::new(layer, symbol, &Place::doer());
+        for param in &sig.params {
+            walker.out.reads.add(Place::param(*param));
+        }
+        let mut promised = false;
+        for rule in rules? {
+            let viewed = bodies.view(*rule)?;
+            if bodies.route(viewed).promises().is_empty() {
+                continue;
+            }
+            let contract = bodies.sound(*rule)?;
+            for term in contract.when().into_iter().chain([contract.then()]) {
+                walker.value(term);
+            }
+            promised = true;
+        }
+        promised.then_some(walker.out)
+    }
+
     /// What `callee`'s own line and body read and write, and the calls they make.
     fn of<L: HasTerms + ?Sized>(layer: &L, callee: Callee) -> Drafted {
         let symbol = callee.symbol();
@@ -473,9 +537,7 @@ impl Drafted {
                         return Drafted::leaf(failed, Reach::NOTHING);
                     }
                 };
-                let mut walker = Walker::new(layer, symbol, &Place::doer());
-                walker.value(callable.root());
-                walker.out
+                Drafted::of_body(layer, symbol, callable.root(), || own(&sig.params))
             }
             Callee::Method(method) => {
                 let failed = Reach::all(ReachesAll::failed(symbol));
@@ -484,22 +546,12 @@ impl Drafted {
                 };
                 let callable = match layer.bodies().open(Callable::Method(method)) {
                     Ok(Some(callable)) => callable,
-                    Ok(None) => {
-                        let reads = Reach::of_places(
-                            sig.params
-                                .iter()
-                                .map(|param| Place::param(*param))
-                                .collect(),
-                        );
-                        return Drafted::leaf(reads, Reach::NOTHING);
-                    }
+                    Ok(None) => return Drafted::leaf(own(&sig.params), Reach::NOTHING),
                     Err(_) => {
                         return Drafted::leaf(failed, Reach::NOTHING);
                     }
                 };
-                let mut walker = Walker::new(layer, symbol, &Place::doer());
-                walker.value(callable.root());
-                walker.out
+                Drafted::of_body(layer, symbol, callable.root(), || own(&sig.params))
             }
             Callee::Made(made) => match made {
                 StepMade::Op(op) => Drafted::leaf(Reach::all(ReachesAll::op(op)), Reach::NOTHING),
@@ -527,9 +579,8 @@ impl Drafted {
                 };
                 match layer.bodies().open(Callable::Answer(answer)) {
                     Ok(Some(callable)) => {
-                        let mut walker = Walker::new(layer, symbol, &Place::doer());
-                        walker.value(callable.root());
-                        walker.out
+                        let given = || contract(layer, provided, symbol).reads;
+                        Drafted::of_body(layer, symbol, callable.root(), given)
                     }
                     Ok(None) => contract(layer, provided, symbol),
                     Err(_) => Drafted::leaf(Reach::all(ReachesAll::failed(symbol)), Reach::NOTHING),
@@ -565,9 +616,14 @@ impl Place {
     }
 }
 
+/// Each of the parameters `params`, read whole.
+fn own(params: &[ParamId]) -> Reach {
+    Reach::of_places(params.iter().copied().map(Place::param).collect())
+}
+
 /// What a function with no body reads: what the checker gives says.
 fn leaf(vocab: &Vocab, function: FnId, params: &[ParamId]) -> Reach {
-    let own_params = || Reach::of_places(params.iter().copied().map(Place::param).collect());
+    let own_params = || own(params);
     if vocab.ops.role(function.symbol()).is_some() {
         return own_params();
     }
@@ -575,7 +631,7 @@ fn leaf(vocab: &Vocab, function: FnId, params: &[ParamId]) -> Reach {
         // A function computed from its arguments, or giving them, reads its parameters.
         Some(GivenFn::CoreNative(_) | GivenFn::Native { .. } | GivenFn::Arguments) => own_params(),
         Some(GivenFn::Model(_)) => Reach::NOTHING,
-        Some(GivenFn::History) => Reach::all(ReachesAll::history(function)),
+        Some(GivenFn::History(_)) => Reach::all(ReachesAll::history(function)),
         None => Reach::all(ReachesAll::undescribed(function)),
     }
 }

@@ -1,0 +1,146 @@
+# fair
+use language.lang_base { Reported }
+use language.names { FieldId, FnId, OpId, ParamId, Sym }
+use language.syntax { NodeRef }
+use language.types { TyId }
+use std.observed
+use std.sets
+
+section building_a_body
+
+pub record Build { owner: Sym, roots: list[TermRef], owed: list[OwesEntry], noted: list[Reported] }
+pub record OwesEntry { value: TermRef, want: TyId, owed: AskHow, facts: list[Fact], arose: Arose }
+pub enum AskHow = read { have: TyId, how: set[RefineId] } | whole
+pub type RefineId
+record Ask { refine: RefineId, path: list[FieldId] }
+pub enum Arose =
+  | argument { callee: Callee, param: ParamId }
+  | given_to_op { of: OpId }
+  | result_of { of: Callee }
+  | in_const { of: Sym }
+  | default_of { of: FieldId }
+  | in_field { of: FieldId }
+  | built { of: Sym }
+  | written_by_step
+  | within { of: Sym }
+pub enum Fact =
+  | holds { of: TermRef }
+  | fails { of: TermRef }
+  | among { of: LocalRef, domain: Domain }
+  | place_reads { place: Place, primed: bool, ty: TyId }
+  | taken { by: Arm }
+  | passed { by: Arm }
+
+fn rests_on(ty: TyId) → Reported? ∈ Reported?
+  via observed.observed
+fn asks_of(ty: TyId) → list[Ask] ∈ list[Ask]
+  via observed.observed
+
+pub fn built_term(form: Form, parts: list[TermRef], ty: TyId, at: NodeRef) → TermRef = (
+  match (form, rests_on(ty))
+  | (error { etc }, _) → TermRef { form, parts, ty, at }
+  | (_, @why) when why ≠ none → TermRef { form = error { why }, parts, ty, at }
+  | _ → TermRef { form, parts, ty, at }
+)
+  rule no_sound_term_has_an_error_type must then result.form is error ∨ rests_on(result.ty) = none
+  rule what_stood_under_it_is_kept must then result.parts = parts
+
+section finishing_a_body
+
+pub opaque record Terms {
+  owner: Sym,
+  roots: list[TermRef],
+  owes: list[Obligation],
+  errors: list[Reported]
+}
+record Obligation { value: TermRef, ask: Ask, facts: list[Fact], arose: Arose }
+pub fn finish(b: Build) → Terms ∈ Terms where (
+  self.owner = b.owner
+  ∧ length(self.roots) = length(b.roots)
+  ∧ (
+    sets.set_of(self.errors)
+    = sets.set_of(b.noted) ∪ errors_under(b.roots) ∪ errors_under(self.roots) ∪ unsolved(b)
+  )
+  ∧ (self.errors = [] ⇒ self.roots = b.roots)
+  ∧ (
+    self.errors = []
+    ⇒ (∀ entry ∈ b.owed · entry.value ∈ carried(b.roots) ⇒ owed_by(entry) ⊆ sets.set_of(self.owes))
+  )
+  ∧ (∀ one ∈ self.owes · ∃ entry ∈ b.owed · one ∈ owed_by(entry))
+)
+fn unsolved(b: Build) → set[Reported] ∈ set[Reported]
+  via observed.observed
+pub fn body_error(t: Terms) → Reported? = first(t.errors)
+
+fn owed_by(entry: OwesEntry) → set[Obligation] = (
+  match entry.value.form is error
+  | true → {}
+  | false → (
+    each ask ∈ sets.set_of(asked_of(entry.owed, entry.want))
+    · Obligation { value = entry.value, ask, facts = entry.facts, arose = entry.arose }
+  )
+)
+fn asked_of(owed: AskHow, want: TyId) → list[Ask]
+  | read { @have, @how }, @want → (
+    each ask ∈ asks_of(want) where ask.refine ∈ how ∧ ask ∉ asks_of(have) · ask
+  )
+  | whole, @want → (each ask ∈ asks_of(want) where ask.path = [] · ask)
+  rule reading_a_value_at_its_own_type_owes_nothing must then (
+    ∀ ty ∈ TyId · ∀ how ∈ set[RefineId] · owed = read { have = ty, how } ∧ want = ty ⇒ result = []
+  )
+fn carried(roots: list[TermRef]) → set[TermRef] = sets.union_all(each t ∈ roots · all_under(t))
+fn all_under(t: TermRef) → set[TermRef] = (
+  { t } ∪ sets.union_all(each part ∈ t.parts · all_under(part))
+)
+pub fn descendants(t: TermRef) → set[TermRef] = (
+  { t }
+  ∪ (
+    match t.form | error { etc } → {} | _ → sets.union_all(each part ∈ t.parts · descendants(part))
+  )
+)
+fn errors_under(roots: list[TermRef]) → set[Reported] = sets.union_all(
+  each t ∈ carried(roots) · match t.form | error { @why } → { why } | _ → {}
+)
+
+rule a_body_with_no_error_holds_no_error_term must then (
+  ∀ b ∈ Build · body_error(finish(b)) = none ⇒ errors_under(b.roots) = {}
+)
+
+section bodies_that_read_nothing_but_names
+
+pub record PureBodyDeps { fns: set[FnId], atoms: set[Sym], defaults: set[FieldId] }
+pub fn pure_deps(t: Terms) → PureBodyDeps? = (
+  match t.errors = [] ∧ (∀ d ∈ carried(t.roots) · is_pure(d.form))
+  | false → none
+  | true → PureBodyDeps {
+    fns = sets.union_all(each d ∈ carried(t.roots) · fns_named(d.form)),
+    atoms = sets.union_all(each d ∈ carried(t.roots) · atoms_named(d.form)),
+    defaults = sets.union_all(each d ∈ carried(t.roots) · defaults_of(d.form))
+  }
+)
+fn is_pure(form: Form) = (
+  match form
+  | call { callee = function { etc }, etc } → true
+  | { call, held, primed, gave, temporal, undecided, error } → false
+  | _ → true
+)
+fn defaults_of(form: Form) → set[FieldId] = (
+  match form | operation { how = make { @defaults, etc } } → defaults | _ → {}
+)
+fn fns_named(form: Form) → set[FnId] = (
+  match form | call { callee = function { of = @f }, etc } → { f } | _ → {}
+)
+fn atoms_named(form: Form) → set[Sym] = (
+  match form
+  | atom { of = @named } → { named }
+  | match_of { @arms } → sets.union_all(
+    each arm ∈ arms · sets.union_all(each p ∈ arm.pats · values_named(p))
+  )
+  | takes { @pats } → sets.union_all(each p ∈ pats · values_named(p))
+  | _ → {}
+)
+fn values_named(p: Pat) → set[Sym]
+  | test { how = value_named { of = @named }, etc } → { named }
+  | test { @parts, etc } → sets.union_all(each part ∈ parts · values_named(part))
+  | any { @alts } → sets.union_all(each alt ∈ alts · values_named(alt))
+  | _ → {}

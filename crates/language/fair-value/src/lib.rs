@@ -283,6 +283,47 @@ impl EvalValue {
         collect(self, &mut out)?;
         Some(out)
     }
+
+    /// Gives `each` every field of a record or a variant the value is or holds,
+    /// with what it holds.
+    pub fn each_field<'v>(&'v self, each: &mut impl FnMut(FieldId, &'v EvalValue)) {
+        match self {
+            ValueOf::Record(FieldValues { fields, .. })
+            | ValueOf::Variant(FieldValues { fields, .. }) => {
+                for (field, value) in fields {
+                    each(*field, value);
+                    value.each_field(each);
+                }
+            }
+            ValueOf::List(items) | ValueOf::Tuple(items) => {
+                for item in items {
+                    item.each_field(each);
+                }
+            }
+            ValueOf::Set(items) => {
+                for item in items {
+                    item.each_field(each);
+                }
+            }
+            ValueOf::Map(pairs) => {
+                for (key, value) in pairs {
+                    key.each_field(each);
+                    value.each_field(each);
+                }
+            }
+            ValueOf::Provided(provided) => provided.value.each_field(each),
+            ValueOf::Truth(_)
+            | ValueOf::Num(_)
+            | ValueOf::Text(_)
+            | ValueOf::None
+            | ValueOf::Node(_)
+            | ValueOf::Member(_)
+            | ValueOf::Type(_)
+            | ValueOf::Check(_)
+            | ValueOf::Opaque(_)
+            | ValueOf::Answerer(_) => {}
+        }
+    }
 }
 
 /// The fields of the record or the variant `K`, each once and in the order
@@ -741,37 +782,36 @@ impl EvalValue {
     /// The value as a message says it, each design name cited.
     #[must_use]
     pub fn said(&self, signed: &SignedFiles) -> CitedText<Cited> {
+        self.said_but(signed, &BTreeSet::new())
+    }
+
+    /// The value as a message says it, with `...` in place of the fields `left`
+    /// of each record and variant.
+    #[must_use]
+    pub fn said_but(&self, signed: &SignedFiles, left: &BTreeSet<FieldId>) -> CitedText<Cited> {
         let (symbols, types) = (signed.names().symbols(), signed.types());
+        let one = |value: &EvalValue| value.said_but(signed, left);
+        let field = |(field, value): &(FieldId, EvalValue)| {
+            (*field, (!left.contains(field)).then(|| one(value)))
+        };
         match self {
             ValueOf::Truth(truth) => CitedText::new().text(if *truth { "true" } else { "false" }),
             ValueOf::Num(n) => CitedText::new().text(&n.to_string()),
             ValueOf::Text(text) => CitedText::new().text(&format!("{text:?}")),
             ValueOf::None => CitedText::new().text("none"),
             ValueOf::Record(given) => {
-                let fields = given
-                    .fields
-                    .iter()
-                    .map(|(field, value)| (*field, value.said(signed)));
-                said_fields(given.of.symbol(), fields, symbols)
+                said_fields(given.of.symbol(), given.fields.iter().map(field), symbols)
             }
             ValueOf::Variant(given) => {
-                let fields = given
-                    .fields
-                    .iter()
-                    .map(|(field, value)| (*field, value.said(signed)));
-                said_fields(given.of.symbol(), fields, symbols)
+                said_fields(given.of.symbol(), given.fields.iter().map(field), symbols)
             }
-            ValueOf::List(items) => said_each("[", items.iter().map(|item| item.said(signed)), "]"),
-            ValueOf::Set(items) => said_each("{", items.iter().map(|item| item.said(signed)), "}"),
+            ValueOf::List(items) => said_each("[", items.iter().map(one), "]"),
+            ValueOf::Set(items) => said_each("{", items.iter().map(one), "}"),
             ValueOf::Map(pairs) => {
-                let pair = |(k, v): (&EvalValue, &EvalValue)| {
-                    k.said(signed).text(": ").then(&v.said(signed))
-                };
+                let pair = |(k, v): (&EvalValue, &EvalValue)| one(k).text(": ").then(&one(v));
                 said_each("{", pairs.iter().map(pair), "}")
             }
-            ValueOf::Tuple(items) => {
-                said_each("(", items.iter().map(|item| item.said(signed)), ")")
-            }
+            ValueOf::Tuple(items) => said_each("(", items.iter().map(one), ")"),
             ValueOf::Node(node) => node.as_value(symbols),
             ValueOf::Member(path) => path.said(symbols),
             ValueOf::Type(ty) => types.said(*ty, symbols),
@@ -779,7 +819,7 @@ impl EvalValue {
             ValueOf::Opaque(opaque) => (CitedText::new().cite(symbols.path(opaque.of.symbol())))
                 .text("#")
                 .text(&opaque.nth.to_string()),
-            ValueOf::Provided(provided) => provided.value.said(signed),
+            ValueOf::Provided(provided) => one(&provided.value),
             ValueOf::Answerer(answerer) => CitedText::new()
                 .text("provider#")
                 .text(&answerer.0.to_string()),
@@ -788,21 +828,30 @@ impl EvalValue {
 }
 
 /// `of`, cited, with each of `fields` and the words of its value, or `of`
-/// alone where it has none.
+/// alone where it has none. Those with no words are left out, as `...` says.
 fn said_fields(
     of: Sym,
-    fields: impl ExactSizeIterator<Item = (FieldId, CitedText<Cited>)>,
+    fields: impl ExactSizeIterator<Item = (FieldId, Option<CitedText<Cited>>)>,
     symbols: &Symbols,
 ) -> CitedText<Cited> {
-    let mut out = CitedText::new().cite(symbols.path(of));
+    let out = CitedText::new().cite(symbols.path(of));
     if fields.len() == 0 {
         return out;
     }
-    for (at, (field, value)) in fields.enumerate() {
-        out = out.text(if at == 0 { " { " } else { ", " });
-        out = out.cite(symbols.path(field)).text(" = ").then(&value);
+    let mut is_whole = true;
+    let shown = fields.filter_map(|(field, value)| {
+        is_whole &= value.is_some();
+        Some(
+            (CitedText::new().cite(symbols.path(field)))
+                .text(" = ")
+                .then(&value?),
+        )
+    });
+    let mut each: Vec<_> = shown.collect();
+    if !is_whole {
+        each.push(CitedText::new().text("..."));
     }
-    out.text(" }")
+    out.then(&said_each(" { ", each.into_iter(), " }"))
 }
 
 /// Each of `items`, between commas, inside `open` and `close`.
@@ -2358,7 +2407,7 @@ impl Partial {
                     let said = value
                         .as_ref()
                         .map_or_else(|_| CitedText::new().text("?"), |value| value.said(signed));
-                    (*field, said)
+                    (*field, Some(said))
                 });
                 said_fields(given.of.symbol(), fields, symbols)
             }

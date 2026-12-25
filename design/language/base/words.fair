@@ -1,0 +1,376 @@
+# fair
+use std.strings
+
+section citations
+
+pub interface Citation
+  op kind() → CiteKind
+  op link() → Cited?
+  op phrase() → text
+
+pub interface CitationMark
+  ...Citation
+  ...Word
+
+pub record CiteKind { spelled: (text where self ≠ "" ∧ all_in(self, lower_letters)) }
+  provides Word
+    op word = this.spelled
+
+pub enum Cited =
+  | file { path: RepoPath }
+  | dir { dir: RepoDir }
+  | node { path: NodePath }
+  | key { key: NodeKey }
+  | commit { id: CommitId }
+  via wire { case = snake }
+  provides Word
+    op word = (
+      match this
+      | Cited.file { @path } → path.word()
+      | Cited.dir { @dir } → dir.word()
+      | Cited.node { @path } → path.word()
+      | Cited.key { @key } → key
+      | Cited.commit { @id } → id.word()
+    )
+  provides CitationMark
+  provides Citation
+    op kind = CiteKind {
+      spelled = (
+        match this
+        | Cited.file { etc } → "path"
+        | Cited.dir { etc } → "dir"
+        | Cited.node { etc } → "node"
+        | Cited.key { etc } → "key"
+        | Cited.commit { etc } → "commit"
+      )
+    }
+    op link = this
+    op phrase = this.word()
+  pub op unmark(kind: text, word: text) → Result[Cited, Unparsed] = (
+    match cited_by(kind, word)
+    | none → refused_read("reference's kind", kind)
+    | @cited → Result.ok { value = cited }
+  )
+
+fn cited_by(kind: text, word: text) → Cited? = (
+  match kind
+  | "path" → (
+    match RepoPath.parse(word) | Result.ok { @value } → Cited.file { path = value } | _ → none
+  )
+  | "dir" → (
+    match RepoDir.parse(word) | Result.ok { @value } → Cited.dir { dir = value } | _ → none
+  )
+  | "node" → (
+    match NodePath.parse(word) | Result.ok { @value } → Cited.node { path = value } | _ → none
+  )
+  | "key" → (match is_node_key(word) | true → Cited.key { key = word } | false → none)
+  | "commit" → (
+    match Oid.parse(word) | Result.ok { @value } → Cited.commit { id = value } | _ → none
+  )
+  | _ → none
+)
+
+pub record Uncited {} where false
+  provides Citation
+    op kind = CiteKind { spelled = "uncited" }
+    op link = none
+    op phrase = ""
+
+section text_with_references
+
+pub enum Piece[R = Cited] = text { text: (text where self ≠ "") } | ref { to: R }
+
+pub type PieceText = text
+
+pub interface Render[R]
+  op text(PieceText) writes this
+  op reference(R) writes this
+
+pub interface TypedText[R]
+  op render() → list[Piece[R]]
+
+pub record CitedText[R = Cited] { pieces: list[Piece[R]] } where joined(pieces) = pieces
+  provides TypedText[R]
+    op render = this.pieces
+  pub op text(self, added: text) → CitedText[R]
+    rule it_adds_text must then result.pieces = joined(self.pieces ++ text_piece(added))
+  pub op cite(self, to: R) → CitedText[R]
+    rule it_adds_a_reference must then result.pieces = self.pieces ++ [Piece.ref { to }]
+  pub op `then`(self, more: TypedText[R]) → CitedText[R]
+    rule it_adds_each_piece must then result.pieces = joined(self.pieces ++ more.render())
+  pub op refit(self, room: NonNeg) → CitedText[R]
+    rule it_stops_where_the_room_ends must then result.pieces = fitted(self.pieces, room)
+
+fn text_piece[R](text: text) → list[Piece[R]] = match text | "" → [] | _ → [Piece.text { text }]
+
+fn joined[R](pieces: list[Piece[R]]) → list[Piece[R]]
+  | [] → []
+  | [@piece, ...@rest] → put_first(piece, joined(rest))
+
+fn put_first[R](piece: Piece[R], rest: list[Piece[R]]) → list[Piece[R]]
+  | Piece.text { text = @a }, [Piece.text { text = @b }, ...@more] → (
+    [Piece.text { text = a ++ b }] ++ more
+  )
+  | _, _ → [piece] ++ rest
+
+fn fitted[R](pieces: list[Piece[R]], room: int) → list[Piece[R]]
+  | [], _ → []
+  | [@piece, ...@rest], _ when length(piece_text(piece)) ≤ room → (
+    [piece] ++ fitted(rest, room - length(piece_text(piece)))
+  )
+  | [Piece.text { @text }, etc], _ → text_piece(strings.head(text, room))
+  | _, _ → []
+
+fn piece_text[R](piece: Piece[R]) → text
+  | Piece.text { @text } → text
+  | Piece.ref { @to } → "`" ++ phrase_of(to) ++ "`"
+
+fn phrase_of[R](to: R) → text ∈ text
+
+pub record Plainly[R] { of: TypedText[R] }
+  pub op phrase(self) → text = strings.join(each piece ∈ self.of.render() · piece_text(piece), "")
+
+const split_text: list[Piece[Cited]] = [
+  Piece.text { text = "a" },
+  Piece.text { text = "b" },
+  Piece.ref { to = Cited.key { key = "00000001" } },
+  Piece.text { text = "c" }
+]
+
+rule r_words_hold_no_empty_or_split_text must then (
+  joined(split_text) = [Piece.text { text = "ab" }] ++ drop(split_text, 2)
+  ∧ joined(drop(split_text, 2)) = drop(split_text, 2)
+)
+
+rule r_words_cut_to_a_room_keep_what_fits must then (
+  ∀ words ∈ [joined(split_text)]
+  · (
+    fitted(words, 0) = []
+    ∧ fitted(words, 1) = [Piece.text { text = "a" }]
+    ∧ fitted(words, 2) = [Piece.text { text = "ab" }]
+  )
+)
+
+section words_and_their_author
+
+pub interface OwnWords[R]
+  op words() → WordsOf[R, OwnCrate]
+
+pub record WordsOf[R = Cited, A = OwnCrate] { author: A, text: CitedText[R] }
+  provides TypedText[R]
+    op render = this.text.pieces
+  pub op retold(self, text: CitedText[R]) → WordsOf[R, A] = WordsOf { author = self.author, text }
+  pub op from_sent(sent: SentWords) → WordsOf[R, Sent] = WordsOf {
+    author = Sent {},
+    text = CitedText { pieces = text_piece(sent.text) }
+  }
+  pub op from_saved(author: A, pieces: list[Piece[R]]) → WordsOf[R, A] = WordsOf {
+    author,
+    text = whole_text(pieces)
+  }
+
+pub type CrateWords = WordsOf[Cited, OwnCrate]
+
+fn whole_text[R](pieces: list[Piece[R]]) → CitedText[R] ∈ CitedText[R] where (
+  self.pieces = joined(pieces)
+)
+
+pub opaque record OwnCrate { pub crate_name: CrateName }
+  provides Word
+    op word = this.crate_name.rust
+  provides CitationMark
+  provides Citation
+    op kind = CiteKind { spelled = "crate" }
+    op link = none
+    op phrase = this.word()
+  pub op unmark(kind: text, word: text) → Result[OwnCrate, Unparsed] = (
+    match (kind, CrateName.parse(word))
+    | ("crate", Result.ok { @value }) → Result.ok { value = OwnCrate { crate_name = value } }
+    | ("crate", Result.err { @error }) → Result.err { error = error }
+    | _ → refused_read("crate's mark", kind)
+  )
+
+pub fn this_crate → OwnCrate ∈ OwnCrate where self.crate_name.written = self.crate_name.rust
+
+pub fn said(text: CitedText[Cited]) → CrateWords = WordsOf { author = this_crate, text }
+
+fn crate_words[R](pieces: list[Piece[R]]) → WordsOf[R, OwnCrate] = WordsOf {
+  author = this_crate,
+  text = whole_text(pieces)
+}
+
+pub record SentWords { text: text = "" }
+  pub op is_blank(self) → bool = trim(self.text) = ""
+
+pub opaque record Sent {}
+  provides Word
+    op word = "sent"
+  provides CitationMark
+  provides Citation
+    op kind = CiteKind { spelled = "sender" }
+    op link = none
+    op phrase = "the sender"
+  pub op unmark(kind: text, word: text) → Result[Sent, Unparsed] = (
+    match (kind, word)
+    | ("sender", "sent") → Result.ok { value = Sent {} }
+    | _ → refused_read("sender's mark", word)
+  )
+
+section what_goes_in_a_table_of_words
+
+pub enum WordsPart = cite | text | `then` | source | foreign
+pub enum ValueKind = plain | citation | typed_words | own_error | library_error | design_name
+
+pub fn part_takes(part: WordsPart, value: ValueKind) → bool
+  | WordsPart.text, _ → value = ValueKind.plain
+  | WordsPart.cite, _ → value = ValueKind.citation
+  | WordsPart.then, _ → value = ValueKind.typed_words
+  | WordsPart.source, _ → value = ValueKind.own_error
+  | WordsPart.foreign, _ → value = ValueKind.library_error
+  via reject { kind = compile_fail }
+
+pub fn passes_on(part: WordsPart) → bool = part ∈ [WordsPart.source, WordsPart.foreign]
+
+pub rule r_each_value_goes_in_one_part_and_an_error_is_passed_on must then (
+  ∀ value ∈ ValueKind
+  · (
+    (count part ∈ WordsPart · part_takes(part, value))
+    = (match value | ValueKind.design_name → 0 | _ → 1)
+    ∧ (
+      (∃ part ∈ WordsPart · part_takes(part, value) ∧ passes_on(part))
+      ⇔ value ∈ [ValueKind.own_error, ValueKind.library_error]
+    )
+  )
+)
+
+pub record Foreign { message: text }
+  provides TypedText[Uncited]
+    op render = text_piece(this.message)
+
+section the_marked_form
+
+const open_mark: text = "⟦"
+const close_mark: text = "⟧"
+
+pub record Mark { cited: Cited }
+  provides Word
+    op word = mark_of(this.cited.kind(), this.cited.word())
+  pub op read(raw: text) → Result[Cited, Unparsed] = (
+    match marked_pieces(raw)
+    | [Piece.ref { @to }] → Result.ok { value = to }
+    | _ → refused_read("reference's mark", raw)
+  )
+
+fn mark_of(kind: CiteKind, word: text) → text = (
+  open_mark
+  ++ kind.spelled
+  ++ " "
+  ++ replaced(word, close_mark, close_mark ++ close_mark)
+  ++ close_mark
+)
+
+pub record MarkedWords[A] { words: WordsOf[Cited, A] }
+  provides Word
+    op word = strings.join(each piece ∈ this.words.text.pieces · marked(piece), "")
+  pub op read_marked(author: A, raw: text) → Result[WordsOf[Cited, A], Unparsed] = (
+    match marked_pieces(raw)
+    | none → refused_read("marked words", raw)
+    | @pieces → Result.ok { value = WordsOf { author, text = whole_text(pieces) } }
+  )
+
+fn marked(piece: Piece[Cited]) → text
+  | Piece.text { @text } → replaced(
+    replaced(text, open_mark, open_mark ++ open_mark),
+    close_mark,
+    open_mark ++ close_mark
+  )
+  | Piece.ref { @to } → mark_of(to.kind(), to.word())
+
+enum Reading = plain | opened | kind { kind: text } | word { kind: text, word: text }
+
+fn marked_pieces(raw: text) → list[Piece[Cited]]? = (
+  match read_marks(strings.chars(raw), Reading.plain) | none → none | @pieces → joined(pieces)
+)
+
+fn read_marks(chars: list[text], at: Reading) → list[Piece[Cited]]?
+  | [], Reading.plain → []
+  | [], _ → none
+  | [@c, ...@rest], Reading.plain when c = open_mark → read_marks(rest, Reading.opened)
+  | [@c, ...@rest], Reading.plain → after_text(c, read_marks(rest, Reading.plain))
+  | [@c, ...@rest], Reading.opened when c ∈ [open_mark, close_mark] → after_text(
+    c,
+    read_marks(rest, Reading.plain)
+  )
+  | [@c, ...@rest], Reading.opened → read_marks(rest, Reading.kind { kind = c })
+  | [" ", ...@rest], Reading.kind { @kind } → read_marks(rest, Reading.word { kind, word = "" })
+  | [@c, ...@rest], Reading.kind { @kind } → read_marks(rest, Reading.kind { kind = kind ++ c })
+  | [@c, @next, ...@rest], Reading.word { @kind, @word } when (
+    c = close_mark ∧ next = close_mark
+  ) → read_marks(rest, Reading.word { kind, word = word ++ close_mark })
+  | [@c, ...@rest], Reading.word { @kind, @word } when c = close_mark → (
+    match (cited_by(kind, word), read_marks(rest, Reading.plain))
+    | (@to, @pieces) when to ≠ none ∧ pieces ≠ none → [Piece.ref { to }] ++ pieces
+    | _ → none
+  )
+  | [@c, ...@rest], Reading.word { @kind, @word } → read_marks(
+    rest,
+    Reading.word { kind, word = word ++ c }
+  )
+
+fn after_text(c: text, pieces: list[Piece[Cited]]?) → list[Piece[Cited]]? = (
+  match pieces | none → none | @rest → text_piece(c) ++ rest
+)
+
+const marked_file: Cited = Cited.file { path = RepoPath { steps = "a⟦b⟧" } }
+const marked_sample: list[Piece[Cited]] = [
+  Piece.text { text = "⟦ ⟧" },
+  Piece.ref { to = marked_file }
+]
+const unread_marks: list[text] = ["⟦x y⟧", "⟦path ..⟧", "⟦path a", "⟦path a⟧⟧", "⟦", "⟦ path a⟧"]
+
+rule r_a_mark_doubles_the_signs_it_is_written_with must then (
+  strings.join(each piece ∈ marked_sample · marked(piece), "|") = "⟦⟦ ⟦⟧|⟦path a⟦b⟧⟧⟧"
+  ∧ Mark { cited = marked_file }.word() = "⟦path a⟦b⟧⟧⟧"
+)
+
+pub rule r_marked_words_read_back_with_each_reference_typed must then (
+  marked_pieces("⟦⟦ ⟦⟧" ++ Mark { cited = marked_file }.word()) = marked_sample
+)
+
+pub rule r_a_mark_that_names_nothing_does_not_read must then (
+  (
+    ∀ raw ∈ unread_marks
+    · marked_pieces(raw) = none ∧ Mark.read(raw) = refused_read("reference's mark", raw)
+  )
+  ∧ Mark.read(Mark { cited = marked_file }.word()) = Result.ok { value = marked_file }
+  ∧ Mark.read("x" ++ Mark { cited = marked_file }.word()) is err
+)
+
+const one_of_each: list[Cited] = [
+  marked_file,
+  Cited.dir { dir = crate_dir },
+  Cited.node { path = NodePath { steps = jobs_folder.names } },
+  Cited.key { key = "00000001" },
+  Cited.commit { id = Oid { hex = "0123456789abcdef0123456789abcdef01234567" } }
+]
+
+pub rule r_each_kind_of_reference_reads_back_by_its_kind must then (
+  (
+    ∀ cited ∈ one_of_each
+    · Cited.unmark(cited.kind().spelled, cited.word()) = Result.ok { value = cited }
+  )
+  ∧ strings.join(each cited ∈ one_of_each · cited.kind().spelled, " ") = "path dir node key commit"
+)
+
+rule r_an_author_reads_back_by_its_kind must then (
+  Sent.unmark("sender", "sent") = Result.ok { value = Sent {} }
+  ∧ Sent.unmark("sender", not_a_word) = refused_read("sender's mark", not_a_word)
+  ∧ (
+    ∀ name ∈ own_library
+    · match OwnCrate.unmark("crate", name) | Result.ok { @value } → value.word() = name | _ → false
+  )
+  ∧ OwnCrate.unmark("crate", "") = refused_read("crate name", "")
+  ∧ OwnCrate.unmark(not_a_word, "a") = refused_read("crate's mark", not_a_word)
+  ∧ SentWords { text = " \t\n" }.is_blank()
+  ∧ ¬ SentWords { text = not_a_word }.is_blank()
+)

@@ -1,0 +1,185 @@
+# fair
+use language.names { Callable, FieldId, Sym, VariantId }
+use language.types { TyId }
+use language.value { held_whole, Arith, Interim, PartialOf, SetMade, ValueOf }
+use std.sets
+
+section what_a_term_writes_or_names
+
+pub fn written_value(t: TermRef) → Interim? ∈ Interim? where (
+  (self ≠ none ⇒ is_written_out(t))
+  ∧ (
+    match t.form
+    | known { written = truth { @holds } } → (
+      self = PartialOf.whole { value = ValueOf.truth { holds } }
+    )
+    | known { written = words { @t } } → (
+      match self
+      | PartialOf.whole { value = ValueOf.text { t = @read } } → held_whole(read) = t
+      | _ → false
+    )
+    | known { written = number { @n, unit = none } } → (
+      self = PartialOf.whole { value = ValueOf.num { n } }
+    )
+    | known { written = Written.absent } → self = PartialOf.whole { value = ValueOf.absent }
+    | known { written = empty_map } → self = PartialOf.whole { value = ValueOf.map { pairs = {} } }
+    | _ → true
+  )
+)
+fn reads_nothing(form: Form) = (
+  match form
+  | known { etc } → true
+  | operation { how = neg } → true
+  | operation { how = written_out { etc } } → true
+  | operation { how = coerce { @changes_value } } → ¬ changes_value
+  | operation { how = make { @plain, etc } } → plain
+  | _ → false
+)
+pub fn place_of(t: TermRef) → Place?
+  | TermRef { form = local { of = @read }, etc } → Place {
+    root = rooted_local { of = read },
+    fields = []
+  }
+  | TermRef { form = held { @place }, etc } → Place { root = rooted_state { place }, fields = [] }
+  | TermRef { form = narrowed, parts = [@inner], etc } → place_of(inner)
+  | TermRef { form = operation { how = coerce { etc } }, parts = [@inner], etc } → place_of(inner)
+  | TermRef { form = operation { how = read_field { @field } }, parts = [@inner], etc } → (
+    match place_of(inner)
+    | @base when base ≠ none → Place { root = base.root, fields = base.fields ++ [field] }
+    | _ → none
+  )
+  | _ → none
+  rule a_field_of_a_place_is_the_place_and_the_field must then (
+    ∀ f ∈ FieldId
+    · t.form = Form.operation { how = read_field { field = f } } ∧ result ≠ none ⇒ f ∈ result.fields
+  )
+pub fn refers(t: TermRef) → Named? = (
+  match bare(t).form
+  | atom { of = @named } → by_name { of = named }
+  | call { @callee, etc } → by_call { callee }
+  | operation { how = read_field { @field } } → by_field { field }
+  | _ → none
+)
+pub enum Named = by_name { of: Sym } | by_call { callee: Callee } | by_field { field: FieldId }
+pub fn conjuncts(t: TermRef) → list[TermRef]
+  | TermRef { form = operation { how = logic { join = and } }, parts = [@a, @b], etc } → (
+    conjuncts(a) ++ conjuncts(b)
+  )
+  | @t → [t]
+  rule there_is_always_one must then result ≠ []
+
+section what_a_term_reads
+
+pub enum ReadsAll = a_step { callee: Callee } | over_a_run | failed
+pub record Reads { places: set[Place], calls: set[TermRef], after: set[Place], all: ReadsAll? }
+pub fn reads_of(t: TermRef) → Reads = Reads {
+  places = places_read(t),
+  calls = calls_read(t),
+  after = after_places(t),
+  all = first(reaches_all(t))
+}
+fn is_read_whole(form: Form) = (
+  match form | { local, held, primed, atom, call, temporal, error } → true | _ → false
+)
+fn places_read(t: TermRef) → set[Place] = (
+  match place_of(t)
+  | none → (
+    match t.form
+    | primed { @place } → { place }
+    | { atom, call, temporal, error } → {}
+    | _ → sets.union_all(each part ∈ t.parts · places_read(part))
+  )
+  | @told → { told }
+)
+fn calls_read(t: TermRef) → set[TermRef] = (
+  match t.form
+  | call { @callee, etc } → (match makes_step(callee) | true → {} | false → { t })
+  | @form when is_read_whole(form) → {}
+  | _ → sets.union_all(each part ∈ t.parts · calls_read(part))
+)
+fn reaches_all(t: TermRef) → list[ReadsAll] = (
+  match t.form
+  | call { @callee, etc } → (match makes_step(callee) | true → [a_step { callee }] | false → [])
+  | temporal { etc } → [over_a_run]
+  | error { etc } → [failed]
+  | @form when is_read_whole(form) → []
+  | _ → flatten(each part ∈ t.parts · reaches_all(part))
+)
+fn after_places(t: TermRef) → set[Place] = sets.union_all(
+  each d ∈ descendants(t) · match d.form | primed { @place } → { place } | _ → {}
+)
+
+section what_wakes_a_law
+
+pub enum LawHead =
+  | product
+  | quotient
+  | of_sets { made: SetMade }
+  | joining
+  | of_call { of: Callable }
+  | of_native { native: Op }
+pub fn law_head(form: Form) → LawHead?
+  | operation { how = arith { by = Arith.mul } } → product
+  | operation { how = arith { by = Arith.div } } → quotient
+  | operation { how = set_op { by = @made } } → of_sets { made }
+  | operation { how = concat } → joining
+  | call { @callee, etc } → (match callable(callee) | none → none | @of_it → of_call { of = of_it })
+  | computed { @native, etc } → of_native { native }
+  | _ → none
+pub record LawTrigger { head: LawHead, places: list[int] }
+pub fn law_triggers(t: TermRef, params: list[LocalRef]) → set[LawTrigger] ∈ set[LawTrigger] where (
+  (
+    ∀ d ∈ descendants(t)
+    · (
+      law_head(d.form) ≠ none ∧ (∀ part ∈ d.parts · ∃ p ∈ params · part.form = local { of = p })
+      ⇒ (∃ wakes ∈ self · wakes.head = law_head(d.form) ∧ length(wakes.places) = length(d.parts))
+    )
+  )
+  ∧ (∀ wakes ∈ self · is_woken_in(wakes, t, params))
+)
+fn is_woken_in(wakes: LawTrigger, t: TermRef, params: list[LocalRef]) → bool = (
+  ∃ d ∈ descendants(t)
+  · (
+    law_head(d.form) = wakes.head
+    ∧ length(wakes.places) = length(d.parts)
+    ∧ (
+      ∀ pair ∈ zip(wakes.places, d.parts)
+      · ∃ p ∈ params · nth(params, pair.0) = p ∧ bare(pair.1).form = local { of = p }
+    )
+  )
+)
+
+section lookups_by_a_key
+
+pub record LookupStep { through: FieldId, tag: VariantId, part: FieldId }
+pub record LookupKey {
+  field: FieldId,
+  record_ty: TyId,
+  member: FieldId,
+  path: list[LookupStep]
+} where path ≠ []
+fn keys_compared(body: TermRef, base: LocalRef, key: LocalRef) → list[LookupKey] ∈ list[
+  LookupKey
+] where (
+  ∀ found ∈ self
+  · (
+    ∃ d ∈ descendants(body)
+    · d.form = Form.operation { how = equal } ∧ compares(d.parts, found.field, key)
+  )
+)
+fn compares(sides: list[TermRef], field: FieldId, key: LocalRef) = (
+  (∃ side ∈ sides · bare(side).form = local { of = key })
+  ∧ (∃ side ∈ sides · side.form = Form.operation { how = read_field { field } })
+)
+pub fn lookup_key(body: TermRef, params: list[LocalRef]) → LookupKey? = (
+  match params
+  | [@base, @key] → (match keys_compared(body, base, key) | [@only] → only | _ → none)
+  | _ → none
+)
+
+section ends_a_comparison_gives
+
+pub record Threshold { by: Ordered, local_first: bool, guards: bool }
+pub fn requires_below(t: Threshold, below: bool) → bool = (
+  t.guards ∧ strict(t.by) ∧ (below ⇔ t.local_first ⇔ t.by = less)
+)

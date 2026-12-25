@@ -1,0 +1,315 @@
+# fair
+use std.sets
+
+section scopes_around_a_name
+
+pub enum Names =
+  | bound { names: map[Name, Sym] }
+  | locals { names: set[Name] }
+  | instance_unread
+  | instance_failed { why: Reported }
+  | instances_mixed { fields: set[Name], why: Reported }
+  | link_failed { why: Reported }
+  pub op answers(self, name: Name) → Resolution?
+    | Names.bound { @names }, _ → (
+      match lookup(names, name) | none → none | @found → Resolution.names { found }
+    )
+    | Names.locals { @names }, _ when name ∈ names → Resolution.missed { why = Miss.unknown }
+    | Names.instance_unread, _ → Resolution.later
+    | Names.instances_mixed { @fields, @why }, _ when name ∈ fields → Resolution.missed {
+      why = Miss.broken { why }
+    }
+    | Names.link_failed { @why }, _ → Resolution.missed { why = Miss.broken { why } }
+    | _, _ → none
+
+fn scoped(outward: list[Names], name: Name) → Resolution?
+  | [], _ → none
+  | [@nearest, ...@around], _ → (
+    match nearest.answers(name) | none → scoped(around, name) | @found → found
+  )
+
+fn failed_instance(outward: list[Names]) → Reported?
+  | [] → none
+  | [Names.instance_failed { @why }, ...@around] → why
+  | [_, ...@around] → failed_instance(around)
+
+fn among_variants(variants: list[Sym], failed: Reported?) → Resolution
+  | [], _ → Resolution.missed {
+    why = match failed | none → Miss.unknown | @why → Miss.broken { why }
+  }
+  | [@only], _ → Resolution.names { found = only }
+  | _, _ → Resolution.missed { why = Miss.ambiguous { among = sets.set_of(variants) } }
+
+pub fn head(
+  outward: list[Names],
+  variants: (list[Sym] where sets.distinct(self)),
+  name: Name,
+  asker: Asker
+) → Resolution = (
+  match scoped(outward, name)
+  | none → among_variants(variants, failed_instance(outward))
+  | Resolution.names { @found } → visible(found, asker)
+  | @other → other
+)
+
+enum Members = exported | owned | variants | laid | instance | of_value | nothing
+
+fn members_of(kind: SymbolKind) → Members
+  | { SymbolKind.module, SymbolKind.component } → Members.exported
+  | { SymbolKind.record, variant, SymbolKind.interface } → Members.laid
+  | SymbolKind.enum → Members.variants
+  | SymbolKind.machine → Members.instance
+  | {
+    SymbolKind.fn,
+    SymbolKind.effect,
+    SymbolKind.op,
+    method,
+    provision,
+    answer,
+    alias
+  } → Members.owned
+  | {
+    field,
+    SymbolKind.const,
+    SymbolKind.var,
+    value,
+    param,
+    SymbolKind.each,
+    ranged,
+    bind,
+    form_name
+  } → Members.of_value
+  | {
+    SymbolKind.section,
+    SymbolKind.subset,
+    SymbolKind.unit,
+    SymbolKind.rule,
+    type_param
+  } → Members.nothing
+
+fn declared_member(
+  table: Symbols,
+  layouts: Layouts,
+  holder: Sym,
+  name: Name,
+  asker: Asker
+) → Resolution = (
+  match members_of(holder.kind)
+  | Members.of_value → Resolution.later
+  | Members.nothing → Resolution.missed { why = Miss.no_members { of_sym = holder } }
+  | @how → (
+    match layouts.under(table, holder, name)
+    | Resolution.names { @found } → (
+      match (
+        how = Members.exported ∨ holder.kind = SymbolKind.record ∨ found.kind = SymbolKind.method
+      )
+      | true → visible(found, asker)
+      | false → Resolution.names { found }
+    )
+    | Resolution.missed when how = Members.instance → Resolution.later
+    | @other → other
+  )
+)
+
+fn member_read(
+  table: Symbols,
+  layouts: Layouts,
+  holder: Sym,
+  name: Name,
+  asker: Asker
+) → Resolution = (
+  match (holder.kind = SymbolKind.alias, table.child(holder, name))
+  | (false, _) → declared_member(table, layouts, holder, name, asker)
+  | (true, @own) when own ≠ none → visible(own, asker)
+  | _ → (
+    match named(layouts.aliases, holder)
+    | Result.err { @error } → Resolution.missed { why = Miss.broken { why = error } }
+    | Result.ok { value = @to } when to.kind = SymbolKind.alias → Resolution.later
+    | Result.ok { value = @to } → declared_member(table, layouts, to, name, asker)
+  )
+)
+
+fn walk(
+  table: Symbols,
+  layouts: Layouts,
+  reached: Resolution,
+  after: list[Name],
+  asker: Asker
+) → Resolution
+  | _, _, Resolution.names { @found }, [@name, ...@rest], _ → walk(
+    table,
+    layouts,
+    member_read(table, layouts, found, name, asker),
+    rest,
+    asker
+  )
+  | _, _, _, _, _ → reached
+
+pub fn taken(last: Resolution, wants: Wants) → Resolution = (
+  match last
+  | Resolution.names { @found } when found.broken ≠ none → Resolution.missed {
+    why = Miss.broken { why = found.broken }
+  }
+  | Resolution.names { @found } when ¬ wants.admits(found) → Resolution.missed {
+    why = Miss.not_a { found, wants }
+  }
+  | _ → last
+)
+
+pub fn resolve(
+  table: Symbols,
+  layouts: Layouts,
+  outward: list[Names],
+  variants: (list[Sym] where sets.distinct(self)),
+  first_name: Name,
+  after: list[Name],
+  wants: Wants,
+  asker: Asker
+) → Resolution = taken(
+  walk(table, layouts, head(outward, variants, first_name, asker), after, asker),
+  wants
+)
+
+section what_a_use_line_brings
+
+pub fn bound_by_use(
+  imports: map[Name, Sym],
+  own: Sym?,
+  folder_seen: Sym?,
+  name: Name,
+  brings: Sym
+) → Resolution = (
+  match (
+    own,
+    brings.kind = SymbolKind.module ∧ brings.realm ≠ Realm.design,
+    folder_seen,
+    lookup(imports, name)
+  )
+  | (@seen, _, _, _) when seen ≠ none ∧ seen ≠ brings → Resolution.missed {
+    why = Miss.clash { with = seen }
+  }
+  | (_, true, @seen, _) when seen ≠ none ∧ seen ≠ brings → Resolution.missed {
+    why = Miss.clash { with = seen }
+  }
+  | (_, _, _, @seen) when seen ≠ none ∧ seen ≠ brings → Resolution.missed {
+    why = Miss.clash { with = seen }
+  }
+  | _ → Resolution.names { found = brings }
+)
+
+pub rule r_a_use_line_takes_no_name_the_file_has must then (
+  ∀ own, brings ∈ Sym
+  · (
+    ∀ name ∈ Name
+    · bound_by_use({}, own, none, name, brings) = Resolution.names { found = brings } ⇔ own = brings
+  )
+)
+
+pub rule r_two_use_lines_bring_one_thing_by_a_name must then (
+  ∀ first_one, brings ∈ Sym
+  · (
+    ∀ name ∈ Name
+    · (
+      bound_by_use({ name: first_one }, none, none, name, brings)
+      = Resolution.names { found = brings }
+      ⇔ first_one = brings
+    )
+  )
+)
+
+section what_a_lookup_promises
+
+pub rule r_the_nearest_declaration_is_what_a_name_means must then (
+  ∀ names ∈ map[Name, Sym]
+  · (
+    ∀ around ∈ list[Names]
+    · (
+      ∀ name ∈ Name
+      · (
+        ∀ asker ∈ Asker
+        · (
+          match lookup(names, name)
+          | none → true
+          | @found → (
+            head([Names.bound { names }] ++ around, [], name, asker) = visible(found, asker)
+          )
+        )
+      )
+    )
+  )
+)
+
+pub rule r_a_local_hides_every_declaration_around_it must then (
+  ∀ bound ∈ set[Name]
+  · (
+    ∀ around ∈ list[Names]
+    · (
+      ∀ name ∈ bound
+      · (
+        ∀ asker ∈ Asker
+        · (
+          head([Names.locals { names = bound }] ++ around, [], name, asker)
+          = Resolution.missed { why = Miss.unknown }
+        )
+      )
+    )
+  )
+)
+
+pub rule r_a_variant_is_read_only_where_no_scope_answers must then (
+  ∀ names ∈ map[Name, Sym]
+  · (
+    ∀ name ∈ Name
+    · (
+      ∀ a, b ∈ Sym
+      · (
+        ∀ asker ∈ Asker
+        · (
+          lookup(names, name) = none ∧ a ≠ b
+          ⇒ (
+            head([Names.bound { names }], [a], name, asker) = Resolution.names { found = a }
+            ∧ (
+              head([Names.bound { names }], [a, b], name, asker)
+              = Resolution.missed { why = Miss.ambiguous { among = { a, b } } }
+            )
+          )
+        )
+      )
+    )
+  )
+)
+
+pub rule r_a_failed_scope_blames_its_own_error must then (
+  ∀ around ∈ list[Names]
+  · (
+    ∀ name ∈ Name
+    · (
+      ∀ asker ∈ Asker
+      · (
+        ∀ why ∈ Reported
+        · (
+          head([Names.link_failed { why }] ++ around, [], name, asker)
+          = Resolution.missed { why = Miss.broken { why } }
+          ∧ (
+            head([Names.instance_failed { why }], [], name, asker)
+            = Resolution.missed { why = Miss.broken { why } }
+          )
+        )
+      )
+    )
+  )
+)
+
+pub rule r_a_broken_declaration_blames_its_own_line must then (
+  ∀ found ∈ Sym
+  · (
+    ∀ wants ∈ Wants
+    · (
+      found.broken ≠ none
+      ⇒ (
+        taken(Resolution.names { found }, wants)
+        = Resolution.missed { why = Miss.broken { why = found.broken } }
+      )
+    )
+  )
+)

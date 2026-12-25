@@ -1,0 +1,28 @@
+[package]
+name = "fair-derive"
+description = "The foundation's derives of field walks and of enum variants, exported by fair-base"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+# Reads each derive's attributes into a typed struct, in place of a hand parser per attribute.
+darling.workspace = true
+# The name of each method a derive writes, which the code reader reads by the same rule.
+fair-derive-names = { path = "../fair-derive-names" }
+# The snake case of a variant's name, the one strum gives its tags, in place of a hand conversion.
+heck.workspace = true
+# The token type the generated impl is built in.
+proc-macro2.workspace = true
+# Writes the generated impl as Rust source instead of token-by-token.
+quote.workspace = true
+# Parses the struct or enum a derive is given, and the trait `facts` is given; its visitors walk and rewrite a type, and its equality compares types and predicates, in place of walks and keys over their text.
+syn = { workspace = true, features = ["clone-impls", "derive", "extra-traits", "full", "parsing", "printing", "proc-macro", "visit", "visit-mut"] }
+
+[lints]
+workspace = true

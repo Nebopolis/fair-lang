@@ -528,9 +528,16 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             }
             Operation::Range([low, high]) => self.ranged(t, low, high, w),
             Operation::Field(field, of) => {
-                let value = self.meant(of, w)?;
                 let (now, _) = self.moments();
-                if let Some(atom) = t.place().and_then(|path| self.place_at(&path, now)) {
+                let atom = t.place().and_then(|path| self.place_at(&path, now));
+                // A run gives a value to what is read alone.
+                if let Some(atom) = &atom
+                    && self.in_run()
+                {
+                    return self.atom(atom, t.ty(), t.at(), w);
+                }
+                let value = self.meant(of, w)?;
+                if let Some(atom) = atom {
                     return self.atom(&atom, t.ty(), t.at(), w);
                 }
                 self.read_field(value, field, of.ty(), w)

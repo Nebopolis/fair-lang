@@ -1,0 +1,41 @@
+[package]
+name = "fair-elab"
+description = "Elaborating a .fair design: typing, lowering into core terms, control-flow narrowing, and reading std and a design into finished models"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Ids, names, spans, diagnostics and parts traits.
+fair-base = { path = "../../foundation/fair-base" }
+# Arenas, spans, diagnostics, error codes, id maps and exact rationals.
+fair-lang-base = { path = "../fair-lang-base" }
+# Ground trait for reading a design over std's tables.
+fair-core-ids = { path = "../fair-core-ids" }
+# Group derive for private pattern-kind dispatch.
+fair-lang-derive = { path = "../fair-lang-derive" }
+# What each name of a design names: symbols, scopes, layouts, files and selections.
+fair-names = { path = "../fair-names" }
+# The model and elaborated form parts built from elaboration's outputs.
+fair-sema = { path = "../fair-sema" }
+# The trees and syntax folds elaboration reads from.
+fair-syntax = { path = "../fair-syntax" }
+# The core term builder, forms, patterns, coverage and computed operations.
+fair-terms = { path = "../fair-terms" }
+# Signatures, open types, unification, closing and the type relation.
+fair-types = { path = "../fair-types" }
+# Common comparison type classification shared with evaluation.
+fair-value = { path = "../fair-value" }
+
+[dev-dependencies]
+# The language's own test kinds, whose module std is read with.
+fair-deliver = { path = "../fair-deliver", features = ["fixture"] }
+# Std as it ships, and core text fixture for custom-core std tests.
+fair-std = { path = "../fair-std", features = ["fixture"] }
+# Term tree dump for elaboration and reading tests.
+fair-terms = { path = "../fair-terms", features = ["fixture"] }
+
+[lints]
+workspace = true

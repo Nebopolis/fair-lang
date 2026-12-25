@@ -1,0 +1,157 @@
+# fair
+use std.observed
+use language.base { NonNeg }
+
+section search_passes
+
+enum NoTerm = undecided { why: Blocker } | faulted | failed { error: DesignError }
+enum Holding = untried | tried | held
+record PassSaid { said: Result[Verdict, NoTerm], holding: Holding, left: NonNeg }
+
+fn settles(said: Result[Verdict, NoTerm]) → bool
+  | Result.ok { etc } → true
+  | Result.err { @error } → error is failed
+
+fn in_passes(bodies_held: PassSaid, bodies_in_place: PassSaid) → PassSaid = (
+  match bodies_held.holding
+  | Holding.untried → bodies_held
+  | Holding.held when settles(bodies_held.said) → bodies_held
+  | _ → (match bodies_held.left = 0 | true → bodies_held | false → bodies_in_place)
+)
+  rule no_answer_is_taken_while_work_and_bodies_are_left must then (
+    ¬ settles(result.said)
+    ⇒ result = bodies_in_place ∨ result.left = 0 ∨ result.holding = Holding.untried
+  )
+
+fn verdict_of(said: Result[Verdict, NoTerm]) → Result[Verdict, DesignError]
+  | Result.ok { @value } → Result.ok { value }
+  | Result.err { error = NoTerm.undecided { @why } } → Result.ok {
+    value = Verdict.undecided { why }
+  }
+  | Result.err { error = NoTerm.faulted } → Result.ok { value = Verdict.faulted }
+  | Result.err { error = NoTerm.failed { @error } } → Result.err { error }
+  rule a_missing_term_concludes_nothing must then (
+    match (said, result)
+    | (Result.err { etc }, Result.ok { @value }) → value ∉ settled
+    | (_, _) → true
+  )
+
+section search_returns
+
+type Callable
+record Returns { known: map[Callable, bool] }
+  op learn(self, callable: Callable, said: Verdict, came_back: bool) writes self.known
+    rule what_a_cycle_left_unshown_is_not_learnt must then (
+      self.known'
+      = (
+        match may_assume_return(said) ∨ ¬ came_back
+        | true → sets_at(self.known, callable, may_assume_return(said))
+        | false → self.known
+      )
+    )
+
+fn sets_at(known: map[Callable, bool], callable: Callable, shown: bool) → map[Callable, bool] ∈ map[
+  Callable,
+  bool
+] where (
+  lookup(self, callable) = shown
+  ∧ (∀ other ∈ Callable · other ≠ callable ⇒ lookup(self, other) = lookup(known, other))
+)
+
+fn may_assume_return(shown: Verdict) → bool
+  | Verdict.holds { @evidence } → (
+    evidence.kind.shows() ∧ (∀ law ∈ evidence.laws · law.origin = LawOrigin.of_std)
+  )
+  | _ → false
+
+section search_questions
+
+enum Refuting = by_rule | by_stated_facts
+enum SearchState = asking | proved | kept | broken | left_open | stopped
+enum Passed = fresh | past_an_unstated_write | past_a_free_value
+
+enum SolverSays =
+  | proves { unmet: bool } via observed.observed
+  | gives_no_answer via observed.observed
+  | faults via observed.observed
+  | model_breaks_it via observed.observed
+  | model_is_refused via observed.observed
+  | model_lacks_a_call via observed.observed
+  | same_inputs_may_keep_it { reads_a_number: bool } via observed.observed
+  | facts_leave_it_free via observed.observed
+
+record Search {
+  state: SearchState,
+  refuting: Refuting,
+  asks: NonNeg = 1,
+  numbers_passed: NonNeg = 0,
+  passed: Passed = Passed.fresh,
+  evaluated_false: bool = false,
+  definitions_wait: bool
+}
+
+const most_refined: int = 8
+const most_numbered: int = 1
+
+fn may_ask_again(asks: NonNeg) → bool = asks ≤ most_refined
+
+effect ask_again writes asks
+  rule one_more_ask must then asks' = asks + 1
+
+effect go_past(reads_a_number: bool) writes passed, numbers_passed
+  rule the_first_break_passed_stays must then (
+    passed'
+    = (
+      match (passed, refuting)
+      | (Passed.fresh, Refuting.by_rule) → Passed.past_an_unstated_write
+      | (Passed.fresh, Refuting.by_stated_facts) → Passed.past_a_free_value
+      | (_, _) → passed
+    )
+  )
+  rule a_number_passed_counts must then (
+    numbers_passed' = (match reads_a_number | true → numbers_passed + 1 | false → numbers_passed)
+  )
+
+effect read_definitions writes definitions_wait
+  rule no_definition_waits_any_more must then ¬ definitions_wait'
+
+effect confirm writes evaluated_false
+  rule evaluation_computes_it_false must then evaluated_false'
+
+machine searching over Search.state on SolverSays initial asking terminal proved, kept, broken, left_open, stopped
+  asking on proves { @unmet }
+    | refuting = Refuting.by_rule ∧ unmet → left_open
+    | passed = Passed.fresh → proved
+    | passed = Passed.past_a_free_value → kept
+    | else → left_open
+  asking on model_breaks_it → broken do confirm
+  asking on faults → stopped
+  asking on gives_no_answer
+    | definitions_wait → asking do read_definitions
+    | else → left_open
+  asking on model_is_refused
+    | definitions_wait ∧ may_ask_again(asks) → asking do ask_again, read_definitions
+    | else → left_open
+  asking on model_lacks_a_call
+    | may_ask_again(asks) → asking do ask_again
+    | else → left_open
+  asking on facts_leave_it_free
+    | refuting = Refuting.by_stated_facts → kept
+    | else → left_open
+  asking on same_inputs_may_keep_it { @reads_a_number }
+    | (
+      may_ask_again(asks) ∧ (¬ reads_a_number ∨ numbers_passed < most_numbered)
+    ) → asking do ask_again, go_past(reads_a_number)
+    | else → left_open
+  rule only_evaluation_breaks_a_goal must when state = broken then evaluated_false
+  rule a_rule_is_never_kept_by_its_type must when refuting = Refuting.by_rule then (
+    state ≠ kept ∧ passed ≠ Passed.past_a_free_value
+  )
+  rule a_proof_past_a_model_is_no_proof must when proves ∧ passed ≠ Passed.fresh then (
+    state' ≠ proved
+  )
+  rule what_is_kept_has_no_model_left must when state' = kept ∧ state ≠ kept then (
+    refuting = Refuting.by_stated_facts
+  )
+  rule the_asks_are_bounded must then asks ≤ most_refined + 1
+  rule the_numbers_passed_are_bounded must then numbers_passed ≤ most_numbered

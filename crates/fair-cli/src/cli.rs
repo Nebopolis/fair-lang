@@ -204,6 +204,27 @@ pub(crate) enum Command {
         /// The folder or node to change (`.` for the design root).
         scope: Option<String>,
     },
+    /// Read a design from its entrypoints down, one layer at a time.
+    ///
+    /// A folder prints its nodes by layer: first those that no other reads, then what each layer
+    /// reads. A node prints its lines, the rules it is held to, what it trusts, and what to open
+    /// next.
+    Walk {
+        /// The design folder.
+        #[arg(default_value = "design")]
+        dir: PathBuf,
+        /// The folder or node to read (`.` for the design root).
+        scope: Option<String>,
+    },
+    /// Write a copy of a design that explains nothing: opaque names, other letters in each text, and no comment.
+    ///
+    /// Prints what each name of the copy stands for. Exits 2 when the folder to write holds anything.
+    Blind {
+        /// The design folder.
+        dir: PathBuf,
+        /// The folder to write the copy into, a new or an empty one.
+        out: PathBuf,
+    },
     /// Compare a command's rendered output against a declared view layout.
     View {
         /// The view node name or path.

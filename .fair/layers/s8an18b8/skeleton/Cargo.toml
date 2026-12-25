@@ -1,0 +1,37 @@
+[package]
+name = "fair-sema"
+description = "What a .fair design means: its elaborated bodies and the model of its components, machines, attributes, footprints and flows"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Ids and their arena, names, spans and the error a failed lookup holds.
+fair-base = { path = "../../foundation/fair-base" }
+# Arenas, spans, diagnostics, error codes, id maps and exact rationals.
+fair-lang-base = { path = "../fair-lang-base" }
+# The derives of a layered table, which expand to fair-core-ids' traits, and
+# of a role vocabulary, which expand to fair-names'.
+fair-lang-derive = { path = "../fair-lang-derive" }
+# The core's identity space: the layered tables of the stages that follow the types, and the facts
+# settled once per written position.
+fair-core-ids = { path = "../fair-core-ids" }
+# What each name of a design names: the stage below the model's.
+fair-names = { path = "../fair-names" }
+# The types of what each name names: the stage below the model's.
+fair-types = { path = "../fair-types" }
+# The values a design's terms compute: the stage below the model's.
+fair-value = { path = "../fair-value" }
+# The core terms of a design's bodies: the stage below the model's.
+fair-terms = { path = "../fair-terms" }
+# The trees a design's bodies read from.
+fair-syntax = { path = "../fair-syntax" }
+
+[dev-dependencies]
+# The language's own test kinds and shared std/design fixture harness.
+fair-deliver = { path = "../fair-deliver", features = ["fixture"] }
+
+[lints]
+workspace = true

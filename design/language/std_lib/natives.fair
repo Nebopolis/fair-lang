@@ -1,0 +1,123 @@
+# fair
+use language.names { Sym }
+use language.syntax { NodeRef }
+use language.value { Bound, CheckerFault, EvalValue, Evaluated, NoValue, ValueOf, most }
+use std.graph
+use std.sets
+
+section a_path_in_the_store
+
+pub record StoreEntry { own: path?, under_dir: StoreEntry? }
+pub fn path_of(entry: StoreEntry, at: NodeRef) → Evaluated = (
+  match whole_path(entry, most(Bound.depth), at)
+  | ok { value = @found } → Result.ok { value = ValueOf.text { t = path_text(found) } }
+  | err { error = @why } → Result.err { error = why }
+)
+fn whole_path(entry: StoreEntry, steps_left: int, at: NodeRef) → Result[path, NoValue] = (
+  match steps_left ≤ 0
+  | true → Result.err { error = NoValue.past { bound = Bound.depth, at } }
+  | false → (
+    match (entry.own, entry.under_dir)
+    | (@own, none) when own ≠ none → Result.ok { value = own }
+    | (none, _) → Result.err { error = NoValue.outside { at } }
+    | _ → under_its_dir(
+      entry.own,
+      match entry.under_dir | none → lost_path(at) | @dir → whole_path(dir, steps_left - 1, at),
+      at
+    )
+  )
+)
+  rule a_path_of_no_dir_is_its_own must then (
+    entry.under_dir = none ∧ entry.own ≠ none ∧ steps_left > 0
+    ⇒ (match result | ok { @value } → value = entry.own | _ → false)
+  )
+
+fn lost_path(at: NodeRef) → Result[path, NoValue] = Result.err { error = NoValue.outside { at } }
+fn under_its_dir(own: path?, base: Result[path, NoValue], at: NodeRef) → Result[path, NoValue] = (
+  match (base, own)
+  | (ok { value = @dir }, @step) when step ≠ none → Result.ok { value = join_path(dir, step) }
+  | (err { etc }, _) → base
+  | _ → lost_path(at)
+)
+
+section order_over_edges
+
+pub fn reach_value(
+  edges: set[graph.edge[EvalValue]],
+  from: set[EvalValue]
+) → EvalValue = ValueOf.set { items = graph.reach(edges, from) }
+pub fn topo_value(
+  edges: set[graph.edge[EvalValue]],
+  l: list[EvalValue],
+  at: NodeRef
+) → Evaluated = (
+  match in_order(edges, l)
+  | none → Result.err { error = NoValue.outside { at } }
+  | @items → Result.ok { value = ValueOf.list { items } }
+)
+fn in_order(edges: set[graph.edge[EvalValue]], l: list[EvalValue]) → list[EvalValue]? ∈ list[
+  EvalValue
+]? where (
+  (self = none ⇔ (∃ x ∈ l · leads_back(edges, sets.set_of(l), x)))
+  ∧ (
+    ∀ placed ∈ list[EvalValue]
+    · (
+      self = placed
+      ⇒ (
+        sets.set_of(placed) = sets.set_of(l)
+        ∧ sets.distinct(placed)
+        ∧ (∀ e ∈ edges · e.from ∈ placed ∧ e.to ∈ placed ⇒ sets.precedes(placed, e.to, e.from))
+      )
+    )
+  )
+)
+fn leads_back(edges: set[graph.edge[EvalValue]], among: set[EvalValue], x: EvalValue) → bool = (
+  match (each e ∈ edges where e.from ∈ among ∧ e.to ∈ among · e)
+  | @inner → (∃ e ∈ inner · e.from = x ∧ x ∈ graph.reach(inner, { e.to }))
+)
+
+section the_designs_own_folders
+
+pub enum DeliverNative = folders | imports | group_of | member_of | public_of
+pub record FolderFacts { all: set[Sym], imports: map[Sym, set[Sym]] }
+pub record Delivered { group: map[Sym, Sym], member: map[Sym, Sym], publics: map[Sym, set[Sym]] }
+pub fn deliver_value(
+  native: DeliverNative,
+  `of`: Sym?,
+  known: FolderFacts?,
+  delivered: Delivered?,
+  at: NodeRef
+) → Evaluated = (
+  match native
+  | folders → (match known | none → lost(at) | @facts → names_of(facts.all))
+  | imports → (
+    match (known, `of`)
+    | (@facts, @f) when facts ≠ none ∧ f ≠ none → names_of(held_under(facts.imports, f))
+    | _ → lost(at)
+  )
+  | public_of when `of` = none → names_of({})
+  | public_of when known = none → lost(at)
+  | _ → (
+    match (delivered, `of`)
+    | (none, _) → Result.err { error = NoValue.fault { of = CheckerFault.unbound_env } }
+    | (@d, @f) when d ≠ none ∧ f ≠ none ∧ known ≠ none → (
+      match native
+      | group_of → name_or_absent(lookup(d.group, f))
+      | member_of → name_or_absent(lookup(d.member, f))
+      | _ → names_of(held_under(d.publics, f))
+    )
+    | _ → lost(at)
+  )
+)
+fn lost(at: NodeRef) → Evaluated = Result.err { error = NoValue.outside { at } }
+fn held_under(m: map[Sym, set[Sym]], key: Sym) → set[Sym] = (
+  match lookup(m, key) | none → {} | @s → s
+)
+fn names_of(all: set[Sym]) → Evaluated = Result.ok {
+  value = ValueOf.set { items = each one ∈ all · ValueOf.node { of = one } }
+}
+fn name_or_absent(found: Sym?) → Evaluated = (
+  match found
+  | none → Result.ok { value = ValueOf.absent }
+  | @one → Result.ok { value = ValueOf.node { of = one } }
+)

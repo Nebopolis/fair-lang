@@ -1,0 +1,284 @@
+# fair
+use std.sets
+use language.names { DeclaredFiles, Name, Reported, Sym }
+
+section what_each_declaration_states
+
+pub enum OpPlace = this_value | input { index: (int where self ≥ 0), fields: list[Sym] }
+
+pub enum Signature =
+  | typed { ty: Ty }
+  | routine { params: list[Sym], result_ty: Ty? }
+  | an_op { inputs: list[Ty], result_ty: Ty?, reads_this: bool, writes_to: list[OpPlace] }
+  | provision { interface_ty: Ty, provider: Ty }
+  | a_machine { states: Sym, instance: Ty? }
+  pub op made_by_a_step(self) → bool
+    | Signature.an_op { @reads_this, @writes_to } → reads_this ∨ writes_to ≠ []
+    | _ → false
+
+pub opaque record SignedFiles {
+  names: DeclaredFiles,
+  stated: map[Sym, Signature],
+  relation: Relation,
+  record_wheres: map[Sym, RefineId],
+  std_records: set[Sym]
+}
+  pub op states(self, declared: Sym) → Result[Signature, Reported]? = (
+    match declared.broken
+    | none → (match lookup(self.stated, declared) | none → none | @sig → Result.ok { value = sig })
+    | @why → Result.err { error = why }
+  )
+  op field_ty(self, holder: Ty, field: Sym) → Ty ∈ Ty
+  op members_of(self, holder: Sym) → list[Sym] = self.relation.layouts.members_of(holder)
+  op carries_nothing(self, variant: Sym) → bool = self.members_of(variant) = []
+
+pub rule r_an_op_that_reads_its_provider_or_writes_is_made_by_a_step must then (
+  ∀ inputs ∈ list[Ty]
+  · (
+    ∀ reads_this ∈ bool
+    · (
+      ∀ writes_to ∈ list[OpPlace]
+      · (
+        Signature.an_op { inputs, result_ty = none, reads_this, writes_to }.made_by_a_step()
+        ⇔ reads_this ∨ writes_to ≠ []
+      )
+    )
+  )
+)
+
+section a_member_read_of_a_value
+
+pub enum NoField =
+  | may_be_none
+  | an_interface
+  | has_no_fields
+  | not_solved
+  | lacking { arms: list[Ty] }
+  | broken { why: Reported }
+
+fn field_under(files: SignedFiles, one: Ty, holder: Sym, name: Name) → list[Ty] = (
+  each m ∈ files.members_of(holder) where m.name = name · files.field_ty(one, m)
+)
+
+fn field_of(files: SignedFiles, one: Ty, name: Name) → list[Ty] = (
+  match one.bare()
+  | Ty.holder { @of_sym } → field_under(files, one, of_sym, name)
+  | Ty.arm { @variant } → field_under(files, one, variant, name)
+  | Ty.variants { @held } → (
+    match (∀ v ∈ held · field_under(files, one, v, name) ≠ [])
+    | true → flatten(each v ∈ in_id_order(held) · field_under(files, one, v, name))
+    | false → []
+  )
+  | _ → []
+)
+
+fn as_the_record_it_names(value: Ty) → Ty = (
+  match value
+  | Ty.node_name { records = @named_records } when named_records ≠ none → (
+    match in_id_order(named_records) | [@only] → Ty.holder { of_sym = only, args = [] } | _ → value
+  )
+  | _ → value
+)
+
+pub fn fields_read(files: SignedFiles, value: Ty, name: Name) → Result[list[Ty], NoField] = (
+  match as_the_record_it_names(value.bare())
+  | Ty.optional → Result.err { error = NoField.may_be_none }
+  | Ty.only_none → Result.err { error = NoField.may_be_none }
+  | Ty.error { @why } → Result.err { error = NoField.broken { why } }
+  | Ty.open_var → Result.err { error = NoField.not_solved }
+  | Ty.met → Result.err { error = NoField.an_interface }
+  | @whole when whole is Ty.sum ∨ whole is holder ∨ whole is variants ∨ whole is arm → (
+    match (∀ one ∈ arms_read(whole) · field_of(files, one, name) ≠ [])
+    | true → Result.ok { value = flatten(each one ∈ arms_read(whole) · field_of(files, one, name)) }
+    | false → Result.err {
+      error = NoField.lacking {
+        arms = each one ∈ arms_read(whole) where field_of(files, one, name) = [] · one
+      }
+    }
+  )
+  | _ → Result.err { error = NoField.has_no_fields }
+)
+
+fn arms_read(whole: Ty) → list[Ty] = match whole | Ty.sum { @arms } → arms | _ → [whole]
+
+pub rule r_a_field_is_read_only_where_every_arm_has_it must then (
+  ∀ files ∈ SignedFiles
+  · (
+    ∀ arms ∈ list[Ty]
+    · (
+      ∀ name ∈ Name
+      · (
+        fields_read(files, Ty.sum { arms }, name) is ok
+        ⇒ (∀ one ∈ arms · field_of(files, one, name) ≠ [])
+      )
+    )
+  )
+)
+
+section what_a_type_asks_of_a_value
+
+pub enum PartStep =
+  | present
+  | element
+  | key
+  | value
+  | arm { ty: Ty }
+  | variant { of_sym: Sym, field: Sym }
+  | field { of_sym: Sym }
+  | place { index: int }
+pub record Ask { refine: RefineId, path: list[PartStep] }
+
+fn under_step(step: PartStep, asked: set[Ask]) → set[Ask] = (
+  each a ∈ asked · Ask { refine = a.refine, path = [step] ++ a.path }
+)
+
+fn placed(elements: list[Ty], from: int) → list[(PartStep, Ty)]
+  | [], _ → []
+  | [@one, ...@others], _ → [(PartStep.place { index = from }, one)] ++ placed(others, from + 1)
+
+fn parts_at(files: SignedFiles, whole: Ty) → list[(PartStep, Ty)]
+  | _, Ty.optional { @inner } → [(PartStep.present, inner)]
+  | _, Ty.list_of { @element } → [(PartStep.element, element)]
+  | _, Ty.set_of { @element } → [(PartStep.element, element)]
+  | _, Ty.map_of { key = @k, value = @v } → [(PartStep.key, k), (PartStep.value, v)]
+  | _, Ty.tuple { @elements } → placed(elements, 0)
+  | _, Ty.sum { @arms } → (each one ∈ arms · (PartStep.arm { ty = one }, one))
+  | _, Ty.holder { @of_sym } → (
+    each m ∈ files.members_of(of_sym) · (PartStep.field { of_sym = m }, files.field_ty(whole, m))
+  )
+  | _, Ty.arm { @variant } → (
+    each m ∈ files.members_of(variant) · (PartStep.field { of_sym = m }, files.field_ty(whole, m))
+  )
+  | _, Ty.variants { @held } → flatten(
+    each v ∈ in_id_order(held)
+    · (
+      each m ∈ files.members_of(v)
+      · (PartStep.variant { of_sym = v, field = m }, files.field_ty(whole, m))
+    )
+  )
+  | _, _ → []
+
+fn own_wheres(files: SignedFiles, ty: Ty) → set[Ask]
+  | _, Ty.holder { @of_sym } → (
+    match lookup(files.record_wheres, of_sym) | none → {} | @refine → { Ask { refine, path = [] } }
+  )
+  | _, _ → {}
+
+fn asks_within(files: SignedFiles, reading: set[Ty], ty: Ty) → set[Ask] ∈ set[Ask] where (
+  match (ty, ty ∈ reading)
+  | (Ty.refined { @inner, @refine }, _) → (
+    self = { Ask { refine, path = [] } } ∪ asks_within(files, reading, inner)
+  )
+  | (_, true) → self = own_wheres(files, ty)
+  | _ → (
+    self
+    = (
+      own_wheres(files, ty)
+      ∪ sets.union_all(
+        sets.set_of(
+          each part ∈ parts_at(files, ty)
+          · under_step(part.0, asks_within(files, reading ∪ { ty }, part.1))
+        )
+      )
+    )
+  )
+)
+
+pub fn asks(files: SignedFiles, ty: Ty) → set[Ask] = asks_within(files, {}, ty)
+
+pub rule r_each_place_of_a_tuple_is_a_part must then (
+  ∀ files ∈ SignedFiles
+  · (
+    ∀ a, b ∈ Ty
+    · (
+      parts_at(files, Ty.tuple { elements = [a, b] })
+      = [(PartStep.place { index = 0 }, a), (PartStep.place { index = 1 }, b)]
+    )
+  )
+)
+
+section types_whose_values_are_listed
+
+pub fn lists_values(files: SignedFiles, ty: Ty) → bool
+  | _, Ty.refined { @inner } → lists_values(files, inner)
+  | _, Ty.base { base = Base.bool } → true
+  | _, Ty.only_none → true
+  | _, Ty.optional { @inner } → lists_values(files, inner)
+  | _, Ty.sum { @arms } → (∀ one ∈ arms · lists_values(files, one))
+  | _, Ty.variants { @held } → (∀ v ∈ held · files.carries_nothing(v))
+  | _, Ty.arm { @variant } → files.carries_nothing(variant)
+  | _, Ty.holder { @of_sym } → of_sym ∈ files.std_records
+  | _, Ty.error → true
+  | _, _ → false
+
+pub rule r_a_number_or_a_text_has_too_many_values_to_list must then (
+  ∀ files ∈ SignedFiles
+  · (
+    ∀ base ∈ Base
+    · (
+      (lists_values(files, Ty.base { base }) ⇔ base = Base.bool)
+      ∧ (lists_values(files, Ty.optional { inner = Ty.base { base } }) ⇔ base = Base.bool)
+    )
+  )
+)
+
+section the_one_provision_a_value_reads
+
+pub record Provision { by: Sym, interface_ty: Ty, provider: Ty }
+
+pub fn only_one[T](found: list[T]) → Result[T?, (T, T)]
+  | [] → Result.ok { value = none }
+  | [@only] → Result.ok { value = only }
+  | [@one, @other, etc] → Result.err { error = (one, other) }
+
+fn overlap(a: Ty, b: Ty) → bool
+  | Ty.param, _ → true
+  | _, Ty.param → true
+  | Ty.holder { of_sym = @x, args = @xs }, Ty.holder { of_sym = @y, args = @ys } → (
+    x = y ∧ overlap_each(xs, ys)
+  )
+  | Ty.variants { of_sym = @x, args = @xs }, Ty.variants { of_sym = @y, args = @ys } → (
+    x = y ∧ overlap_each(xs, ys)
+  )
+  | Ty.met { interfaces = [@x] }, Ty.met { interfaces = [@y] } → overlap(x, y)
+  | Ty.list_of { element = @x }, Ty.list_of { element = @y } → overlap(x, y)
+  | Ty.set_of { element = @x }, Ty.set_of { element = @y } → overlap(x, y)
+  | Ty.optional { inner = @x }, Ty.optional { inner = @y } → overlap(x, y)
+  | Ty.map_of { key = @xk, value = @x }, Ty.map_of { key = @yk, value = @y } → (
+    overlap(xk, yk) ∧ overlap(x, y)
+  )
+  | Ty.tuple { elements = @xs }, Ty.tuple { elements = @ys } → overlap_each(xs, ys)
+  | _, _ → a = b
+
+fn overlap_each(xs: list[Ty], ys: list[Ty]) → bool
+  | [], [] → true
+  | [@x, ...@xs_after], [@y, ...@ys_after] → overlap(x, y) ∧ overlap_each(xs_after, ys_after)
+  | _, _ → false
+
+fn clashes(one: Provision, other: Provision) → bool = (
+  overlap(one.interface_ty, other.interface_ty) ∧ overlap(one.provider, other.provider)
+)
+
+pub fn refused(kept: list[Provision], next: Provision) → Provision? = first(
+  each p ∈ kept where clashes(p, next) · p
+)
+
+pub rule r_a_provider_at_any_type_answers_for_each must then (
+  ∀ param ∈ Sym
+  · (
+    ∀ a, b ∈ Base
+    · (
+      overlap(
+        Ty.list_of { element = Ty.param { param } },
+        Ty.list_of { element = Ty.base { base = a } }
+      )
+      ∧ (
+        overlap(
+          Ty.list_of { element = Ty.base { base = a } },
+          Ty.list_of { element = Ty.base { base = b } }
+        )
+        ⇔ a = b
+      )
+    )
+  )
+)

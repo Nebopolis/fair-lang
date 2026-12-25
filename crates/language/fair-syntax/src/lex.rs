@@ -580,7 +580,7 @@ fn exponent(text: &str) -> Option<(Sign, Run)> {
     Some((sign, (value, marks.saturating_add(taken))))
 }
 
-fn offset(at: usize) -> u32 {
+pub(crate) fn offset(at: usize) -> u32 {
     u32::try_from(at).unwrap_or(u32::MAX)
 }
 

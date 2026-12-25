@@ -224,6 +224,11 @@ fn rules_that_rest_on_what_no_value_meets_settle() {
 }
 
 #[test]
+fn rules_over_several_machines_and_what_else_changes_settle() {
+    settle_as_the_table_says(&["x"]);
+}
+
+#[test]
 fn each_row_names_a_rule() {
     let every: Vec<String> = (FORMS.split("=== ").skip(1))
         .filter_map(|form| form.split_once('\n'))

@@ -1,0 +1,259 @@
+# fair
+use language.lang_base { Reported }
+use language.names { AnswerId, Callable, Discharge, Doer, EffectId, MachineId, MethodId, OpId }
+use language.names { RecordId, RuleId, SubsetId, VariantId }
+use language.syntax { Grade }
+use language.terms { PatId, ReadBy, ReadDepth }
+
+use std.sets
+
+section what_a_rule_is
+
+pub enum RuleStands =
+  | function { of: Callable }
+  | `effect` { of: EffectId }
+  | method_frame { of: MethodId }
+  | `writes` { of: AnswerId }
+  | `machine` { of: MachineId }
+  | design
+
+pub enum Occasion = `op` { id: OpId } | event { id: VariantId } | events { of: SubsetId }
+  op named_events(self, held: map[SubsetId, set[VariantId]]) → set[Event] = (
+    match self
+    | Occasion.op { @id } → { Event.op { id } }
+    | Occasion.event { @id } → { Event.variant { id } }
+    | Occasion.events { @`of` } → (
+      match lookup(held, `of`) | none → {} | @variants → (each id ∈ variants · Event.variant { id })
+    )
+  )
+
+pub record Taken { occasion: Occasion, fields: PatId? }
+
+pub record KeptRule {
+  rule: RuleId,
+  stands: RuleStands,
+  on: list[Taken],
+  grade: Grade,
+  by: Result[Discharge, Reported],
+  error: Reported?,
+  reads: RuleReads,
+  depth: ReadDepth,
+  reads_state: bool
+}
+  op ops(self) → set[OpId] = sets.union_all(
+    each taken ∈ sets.set_of(self.on) · match taken.occasion | Occasion.op { @id } → { id } | _ → {}
+  )
+  op named(self, event: Event, held: map[SubsetId, set[VariantId]]) → list[Taken] = (
+    each taken ∈ self.on where event ∈ taken.occasion.named_events(held) · taken
+  )
+  pub op asked_on(self, event: Event, held: map[SubsetId, set[VariantId]]) → Asked = (
+    match (self.on, self.named(event, held))
+    | ([], _) → Asked.plain
+    | (_, []) → Asked.no
+    | (_, [@taken, etc]) → (
+      match taken.fields
+      | @pat when (
+        pat ≠ none ∧ (∀ other ∈ self.named(event, held) · other.fields ≠ none)
+      ) → Asked.matching { pat }
+      | _ → Asked.plain
+    )
+  )
+
+pub enum Asked = no | plain | matching { pat: PatId }
+
+pub enum RuleReads = model | declared { of: RecordId } | values
+
+fn rule_reads(
+  bare: bool,
+  stands: RuleStands,
+  over_declared: RecordId?,
+  reflects_design: bool
+) → RuleReads
+  | true, RuleStands.design, @`of`, _ when `of` ≠ none → RuleReads.declared { `of` }
+  | _, _, _, true → RuleReads.model
+  | _, _, _, false → RuleReads.values
+
+section the_one_check_that_asks_it
+
+enum AskingCheck =
+  | model
+  | declared { of: RecordId }
+  | function { of: Callable }
+  | doer { of: Doer }
+  | `op` { depth: ReadDepth, machine: MachineId? }
+  | steps { depth: ReadDepth, machine: MachineId? }
+
+pub record Route { rule: KeptRule }
+  op asked_by(self) → AskingCheck = (
+    match (self.rule.stands, self.rule.reads)
+    | (RuleStands.function { @`of` }, _) → AskingCheck.function { `of` }
+    | (RuleStands.writes { @`of` }, _) → AskingCheck.doer { of = Doer.answer { id = `of` } }
+    | (RuleStands.method_frame { @`of` }, _) → AskingCheck.doer { of = Doer.method { id = `of` } }
+    | (_, RuleReads.model) → AskingCheck.model
+    | (_, RuleReads.declared { @`of` }) → AskingCheck.declared { `of` }
+    | (RuleStands.effect { @`of` }, _) → AskingCheck.doer { of = Doer.effect { id = `of` } }
+    | (RuleStands.machine { @`of` }, _) → self.over_steps(`of`)
+    | (RuleStands.design, _) → self.over_steps(none)
+  )
+  op over_steps(self, `machine`: MachineId?) → AskingCheck = (
+    match self.rule.ops() = {}
+    | true → AskingCheck.steps { depth = self.depth(), `machine` }
+    | false → AskingCheck.op { depth = self.depth(), `machine` }
+  )
+  op depth(self) → ReadDepth = match self.rule.error | none → self.rule.depth | _ → ReadDepth.state
+  pub op not_asked(self) → NotAsked? = (
+    match (self.rule.grade, self.rule.by)
+    | (Grade.may, _) → NotAsked.may
+    | (_, Result.err { @error }) → NotAsked.failed { error }
+    | (_, Result.ok { value = Discharge.assumption }) → NotAsked.assumed
+    | (_, Result.ok { value = Discharge.check }) → (
+      match self.rule.error | none → none | @error → NotAsked.failed { error }
+    )
+  )
+  op for_inputs(self) → Callable? = (
+    match self.asked_by() | AskingCheck.function { @`of` } → `of` | _ → none
+  )
+  op held_depth(self) → ReadDepth? = (
+    match self.asked_by()
+    | AskingCheck.op { @depth, etc } → depth
+    | AskingCheck.steps { @depth, etc } → depth
+    | _ → none
+  )
+  pub op over_run(self) → bool = self.held_depth() = ReadDepth.run
+  pub op over_model(self) → bool = (
+    match self.asked_by()
+    | AskingCheck.model → true
+    | AskingCheck.declared { etc } → true
+    | _ → false
+  )
+  op in_any_state(self, held: bool) → bool = (
+    match self.asked_by()
+    | AskingCheck.op { @depth, etc } → depth = ReadDepth.run
+    | AskingCheck.steps { @depth, @`machine` } → depth = ReadDepth.run ∨ (¬ held ∧ `machine` = none)
+    | _ → false
+  )
+  op promises(self, bodied: set[Callable]) → set[Promise] = (
+    match (self.rule.error, self.rule.stands, self.at_calls())
+    | (none, RuleStands.function { @`of` }, @at) when at ≠ none → { self.promise(`of`, at, bodied) }
+    | (none, RuleStands.writes { @`of` }, @at) when at ≠ none → {
+      self.promise(Callable.answer { id = `of` }, at, bodied)
+    }
+    | (none, RuleStands.design, @at) when at ≠ none ∧ ¬ self.rule.reads_state → (
+      each id ∈ self.rule.ops()
+      · Promise {
+        rule = self.rule.rule,
+        of = ReadBy.from_op { of = id },
+        kept = KeptBy.calls { at }
+      }
+    )
+    | _ → {}
+  )
+  op at_calls(self) → AtCalls? = (
+    match self.not_asked()
+    | none → AtCalls.contract
+    | NotAsked.assumed → AtCalls.assumption
+    | _ → none
+  )
+  op promise(self, `of`: Callable, at: AtCalls, bodied: set[Callable]) → Promise = Promise {
+    rule = self.rule.rule,
+    of = read_of(`of`),
+    kept = (
+      match at = AtCalls.contract ∧ `of` ∈ bodied | true → KeptBy.body | false → KeptBy.calls { at }
+    )
+  }
+
+pub enum NotAsked = `may` | assumed | failed { error: Reported }
+
+section what_a_call_assumes
+
+fn read_of(callable: Callable) → ReadBy
+  | Callable.fn { @id } → ReadBy.from_function { of = id }
+  | Callable.method { @id } → ReadBy.from_method { of = id }
+  | Callable.answer { @id } → ReadBy.from_answer { of = id }
+
+record Promise { rule: RuleId, of: ReadBy, kept: KeptBy }
+enum KeptBy = calls { at: AtCalls } | body
+pub enum AtCalls = assumption | contract
+
+section what_the_route_promises
+
+pub rule r_one_check_asks_each_rule must then (
+  ∀ route ∈ Route
+  · (
+    match (route.for_inputs(), route.over_model(), route.held_depth())
+    | (none, false, none) → route.asked_by() is doer
+    | (@callable, false, none) → callable ≠ none
+    | (none, true, none) → true
+    | (none, false, @depth) → depth ≠ none
+    | _ → false
+  )
+)
+pub rule r_a_routines_rule_is_never_asked_of_a_step must then (
+  ∀ route ∈ Route
+  · (
+    match route.rule.stands
+    | RuleStands.machine { etc } → true
+    | RuleStands.design → true
+    | _ → route.held_depth() = none ∧ ¬ route.in_any_state(false)
+  )
+)
+pub rule r_a_rule_with_an_error_reads_no_run must then (
+  ∀ route ∈ Route · route.rule.error ≠ none ⇒ ¬ route.over_run()
+)
+pub rule r_what_nothing_asks_promises_only_by_assumption must then (
+  ∀ route ∈ Route
+  · (
+    ∀ bodied ∈ set[Callable]
+    · (
+      ∀ promise ∈ route.promises(bodied)
+      · (
+        route.rule.error = none
+        ∧ route.rule.grade ≠ Grade.may
+        ∧ (promise.kept = KeptBy.calls { at = AtCalls.assumption } ⇔ route.not_asked() is assumed)
+      )
+    )
+  )
+)
+pub rule r_a_body_keeps_only_its_own_checked_rules must then (
+  ∀ route ∈ Route
+  · (
+    ∀ bodied ∈ set[Callable]
+    · (
+      ∀ promise ∈ route.promises(bodied)
+      · promise.kept = KeptBy.body ⇒ (∃ callable ∈ bodied · promise.of = read_of(callable))
+    )
+  )
+)
+pub rule r_what_a_step_holds_is_no_ops_contract must then (
+  ∀ route ∈ Route
+  · route.rule.stands = RuleStands.design ∧ route.rule.reads_state ⇒ route.promises({}) = {}
+)
+pub rule r_a_plain_mention_of_an_event_wins must then (
+  ∀ one ∈ KeptRule
+  · (
+    ∀ event ∈ Event
+    · (
+      ∀ held ∈ map[SubsetId, set[VariantId]]
+      · (
+        (∃ taken ∈ one.named(event, held) · taken.fields = none)
+        ⇒ one.asked_on(event, held) = Asked.plain
+      )
+    )
+  )
+)
+pub rule r_a_rule_of_no_event_is_asked_on_each must then (
+  ∀ one ∈ KeptRule · ∀ event ∈ Event · one.on = [] ⇒ one.asked_on(event, {}) = Asked.plain
+)
+rule r_only_a_bare_rule_of_the_design_ranges_over_declared_values must then (
+  ∀ bare, reflects ∈ bool
+  · (
+    ∀ stands ∈ RuleStands
+    · (
+      ∀ `of` ∈ RecordId?
+      · (
+        rule_reads(bare, stands, `of`, reflects) is declared
+        ⇒ bare ∧ stands = RuleStands.design ∧ `of` ≠ none
+      )
+    )
+  )
+)

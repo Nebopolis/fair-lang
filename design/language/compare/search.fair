@@ -1,0 +1,37 @@
+# fair
+use std.observed { observed }
+
+section the_rounds_of_a_search
+
+enum Found = looking | nothing | candidate | spent
+  subset ended = nothing | candidate | spent
+enum Round = broken | near | whole
+enum SearchStep = turned { unread: bool, stands: bool?, round: Round } via observed
+record Search { found: Found, far: (int where self ∈ 2 .. 8) = 2, left: int }
+
+effect read_more writes left
+  rule read_more_costs_a_step must then left' < left
+effect look_further writes far, left
+  rule look_further_by_one must then far < 8 ∧ far' = far + 1 ∧ left' ≤ left
+
+machine searching over Search.found on SearchStep initial looking terminal nothing, candidate, spent
+  looking on turned { @unread, @stands, @round }
+    | unread → candidate
+    | left < 0 ∨ stands = none → spent
+    | stands = false → nothing
+    | round = Round.broken → stay do read_more
+    | round = Round.near ∧ far < 8 → stay do look_further
+    | else → candidate
+  rule r_nothing_is_left_only_where_all_was_read must when (
+    turned { @unread, @stands } ∧ found' = nothing
+  ) then ¬ unread ∧ stands = false
+  rule r_a_search_cut_short_shows_nothing must when left < 0 then found' ≠ nothing
+  rule r_a_candidate_that_may_yet_break_is_read_further must when (
+    turned { unread = false, @round } ∧ found' = candidate
+  ) then round = Round.whole ∨ (round = Round.near ∧ far = 8)
+  rule r_a_search_that_goes_on_moves must when turned ∧ found' = looking then (
+    left' < left ∨ far' > far
+  )
+  rule r_a_search_past_its_steps_is_spent must when (
+    turned { unread = false } ∧ found = looking ∧ left < 0
+  ) then found' = spent

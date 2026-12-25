@@ -1,0 +1,40 @@
+[package]
+name = "fair-std"
+description = "Std of the .fair language: every module's text, the core types' and the library's, which fill the role kinds the core reads, with the natives of the functions they compute"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Elaboration and std reading entry point.
+fair-elab = { path = "../fair-elab" }
+# Built-in third-party world models (`extra.*`), versioned independently of std.
+fair-extra = { path = "../fair-extra" }
+# Interpretation, natives contract, and std's interpreted handle.
+fair-interp = { path = "../fair-interp" }
+# The role kinds the library fills and std's handle.
+fair-sema = { path = "../fair-sema" }
+# The values a native computes.
+fair-value = { path = "../fair-value" }
+# The roles the library marks, the language's own enums, the texts std is laid out in, and why a read of std fails.
+fair-names = { path = "../fair-names" }
+# The language std is read by, the files a test design is read into, how the `deliver` module's text spells a kind's name and prose, and the lines `wire_marks` marks.
+fair-syntax = { path = "../fair-syntax" }
+# The derive of the roles the library's own marks fill.
+fair-lang-derive = { path = "../fair-lang-derive" }
+# The rows that state where the library fills each role kind, and the names
+# a test design's folder and top are read by, and the names `wire_marks` takes.
+fair-base = { path = "../../foundation/fair-base" }
+
+[dev-dependencies]
+# The language's own test kinds, whose module std is read with in the tests.
+fair-deliver = { path = "../fair-deliver", features = ["fixture"] }
+
+[features]
+# The core types' modules for tests that read a custom core; no shipped crate enables it.
+fixture = []
+
+[lints]
+workspace = true

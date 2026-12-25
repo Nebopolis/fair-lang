@@ -1,4 +1,4 @@
-//! A file under a repository's `design/`, and the file of the design's text
+//! A file under a repository's design folder, and the file of the design's text
 //! it may be.
 
 use std::fmt;
@@ -6,15 +6,15 @@ use std::str::FromStr;
 
 use crate::{DesignPath, FolderPath, Leaf, RepoDir, RepoPath, Unparsed};
 
-/// The ids table's path under `design/`.
+/// The ids table's path under the design folder.
 const IDS: &str = "meta/ids.tsv";
-/// The ties table's path under `design/`.
+/// The ties table's path under the design folder.
 const TIES: &str = "meta/ties.tsv";
-/// The settings' path under `design/`.
+/// The settings' path under the design folder.
 const SETTINGS: &str = "meta/settings.toml";
 
 /// A file of the design's text, which the language reads: a `.fair` file
-/// or the ids table. It shows as its path under `design/`.
+/// or the ids table. It shows as its path under the design folder.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Leaf)]
 pub enum TextFile {
     /// A `.fair` file.
@@ -39,7 +39,7 @@ impl TextFile {
         matches!(self, TextFile::Ids)
     }
 
-    /// Its path under `design/`.
+    /// Its path under the design folder.
     pub(crate) fn under_design(&self) -> RepoPath {
         match self {
             TextFile::Fair(path) => path.under_design().clone(),
@@ -48,7 +48,7 @@ impl TextFile {
     }
 }
 
-/// Its path under `design/`.
+/// Its path under the design folder.
 impl crate::Word for TextFile {
     fn word(&self) -> impl fmt::Display + '_ {
         fmt::from_fn(move |f| match self {
@@ -64,9 +64,9 @@ impl fmt::Display for TextFile {
     }
 }
 
-/// A file under a repository's `design/`: a file of the design's text, the
+/// A file under a repository's design folder: a file of the design's text, the
 /// ties table, which is read on its own, or the tool's settings. It shows,
-/// reads and saves as its path under `design/`.
+/// reads and saves as its path under the design folder.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Leaf, crate::SavedWord)]
 pub enum DesignFile {
     /// A file of the design's text.
@@ -127,7 +127,7 @@ impl DesignFile {
     }
 
     /// The file at the repository path `path`, or `None` when it is no file
-    /// under `design/`.
+    /// under the design folder.
     #[must_use]
     pub fn in_repo(path: &RepoPath) -> Option<DesignFile> {
         RepoDir::from(&FolderPath::top())
@@ -148,7 +148,7 @@ impl DesignFile {
         })
     }
 
-    /// Its path under `design/`.
+    /// Its path under the design folder.
     pub(crate) fn under_design(&self) -> RepoPath {
         match self {
             DesignFile::Text(text) => text.under_design(),
@@ -168,7 +168,7 @@ impl crate::Word for DesignFile {
     }
 }
 
-/// The file its path under `design/` spells: a `.fair` file's path, or a
+/// The file its path under the design folder spells: a `.fair` file's path, or a
 /// meta table's.
 impl FromStr for DesignFile {
     type Err = Unparsed;

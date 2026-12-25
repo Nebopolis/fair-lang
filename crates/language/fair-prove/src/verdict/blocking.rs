@@ -148,6 +148,17 @@ pub(crate) enum Blocker<'m> {
         /// Why it is not shown past it.
         why: CitedText<Cited>,
     },
+    /// No run of up to this many steps over values up to this size breaks it,
+    /// and longer ones may, for this reason: where it is asked of a step, from
+    /// a state none of them reached.
+    Runs {
+        /// How many, and how large.
+        size: usize,
+        /// Whether it is asked of a step.
+        of_step: bool,
+        /// Why it is not shown past it.
+        why: CitedText<Cited>,
+    },
     /// Results of the ops with no body that meet all that is stated of them
     /// are found at each value up to this size, and are not shown past it for
     /// this reason.
@@ -196,7 +207,10 @@ impl<'m> Blocker<'m> {
             Blocker::Rounds(_) => BlockerKind::Rounds,
             Blocker::Unwitnessed => BlockerKind::Unwitnessed,
             Blocker::Clashing => BlockerKind::Clashing,
-            Blocker::UpTo { .. } | Blocker::Fitting(..) | Blocker::Short(..) => BlockerKind::UpTo,
+            Blocker::UpTo { .. }
+            | Blocker::Runs { .. }
+            | Blocker::Fitting(..)
+            | Blocker::Short(..) => BlockerKind::UpTo,
             Blocker::Unsized(..) => BlockerKind::Unsized,
             Blocker::Unmet(_) => BlockerKind::Unmet,
         }
@@ -229,6 +243,7 @@ impl<'m> Blocker<'m> {
             | Blocker::Unwitnessed
             | Blocker::Clashing
             | Blocker::UpTo { .. }
+            | Blocker::Runs { .. }
             | Blocker::Fitting(..)
             | Blocker::Unsized(..)
             | Blocker::Unmet(_)
@@ -280,6 +295,7 @@ impl<'m> Blocker<'m> {
                     ))
                     .then(why)
             }
+            Blocker::Runs { size, of_step, why } => no_run(*size, *of_step).then(why),
             Blocker::Fitting(size, why) => CitedText::new()
                 .text(&format!(
                     "results that meet all of it are found at every value up to size {size}, and are not shown past it: state `via upto {{ size = {size} }}` to check it that far alone; "
@@ -330,6 +346,20 @@ impl<'m> Blocker<'m> {
             }
         }
     }
+}
+
+/// That no run of up to `size` steps breaks a rule, and what to state then:
+/// of a rule asked across a step, where `of_step`, one that rules out what
+/// breaks it too.
+fn no_run(size: usize, of_step: bool) -> CitedText<Cited> {
+    let state = if of_step {
+        ", or a rule that no state it breaks from meets"
+    } else {
+        ""
+    };
+    CitedText::new().text(&format!(
+        "no run of up to {size} steps over values up to size {size} breaks it: state `via upto {{ size = {size} }}` to check it that far alone{state}; "
+    ))
 }
 
 /// Why a goal that rests on what `by` state, which no value meets, is not

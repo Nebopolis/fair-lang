@@ -1,0 +1,150 @@
+# fair
+use language.lang_base { Reported }
+use language.syntax { NodeRef }
+use language.types { TyId }
+use std.sets
+use std.strings
+
+section arguments_of_a_native
+
+enum Asked = as_text | as_number | as_count | as_place | as_list | as_map
+fn asked(v: EvalValue, how: Asked, at: NodeRef) → Evaluated ∈ Evaluated where (
+  match (how, v)
+  | (as_text, ValueOf.text { etc }) → self = Result.ok { value = v }
+  | (as_number, num { etc }) → self = Result.ok { value = v }
+  | (as_list, ValueOf.list { etc }) → self = Result.ok { value = v }
+  | (as_map, ValueOf.map { etc }) → self = Result.ok { value = v }
+  | (as_count, num { n = @n }) when n ∈ int → (
+    self = Result.ok { value = ValueOf.num { n = max one ∈ { 0, n } · one } }
+  )
+  | (as_place, num { n = @n }) when n ∈ int ∧ n ≥ 0 → self = Result.ok { value = v }
+  | (as_place, num { n = @n }) when n ∈ int → self = Result.ok { value = ValueOf.absent }
+  | (_, _) → self = Result.err { error = NoValue.outside { at } }
+)
+
+section list_natives
+
+pub fn insert_at_value(l: EvalValue, i: EvalValue, x: EvalValue, at: NodeRef) → Evaluated = (
+  match (asked(l, as_list, at), asked(i, as_count, at))
+  | (ok { value = ValueOf.list { @items } }, ok { value = num { n = @from } }) when (
+    from ∈ int
+  ) → Result.ok { value = ValueOf.list { items = put_in(items, from, x) } }
+  | _ → Result.err { error = NoValue.outside { at } }
+)
+pub fn replace_at_value(l: EvalValue, i: EvalValue, x: EvalValue, at: NodeRef) → Evaluated = (
+  match (asked(l, as_list, at), asked(i, as_place, at))
+  | (ok { value = ValueOf.list { @items } }, ok { value = num { n = @from } }) when (
+    from ∈ int
+  ) → Result.ok { value = ValueOf.list { items = put_over(items, from, x) } }
+  | (ok { @value }, ok { etc }) → Result.ok { value }
+  | _ → Result.err { error = NoValue.outside { at } }
+)
+pub fn nth_value(l: EvalValue, i: EvalValue, at: NodeRef) → Evaluated = (
+  match (asked(l, as_list, at), asked(i, as_place, at))
+  | (_, err { etc }) → Result.err { error = NoValue.outside { at } }
+  | (ok { value = ValueOf.list { @items } }, ok { value = num { n = @from } }) when (
+    from ∈ int
+  ) → Result.ok { value = or_absent(nth(items, from)) }
+  | _ → Result.ok { value = ValueOf.absent }
+)
+pub fn median_value(l: EvalValue, at: NodeRef) → Evaluated = (
+  match asked(l, as_list, at)
+  | ok { value = ValueOf.list { @items } } → Result.ok {
+    value = or_absent(middle(in_rank_order(items)))
+  }
+  | _ → Result.err { error = NoValue.outside { at } }
+)
+fn or_absent(v: EvalValue?) → EvalValue = match v | none → ValueOf.absent | @found → found
+fn in_rank_order(l: list[EvalValue]) → list[EvalValue] ∈ list[EvalValue] where (
+  length(self) = length(l)
+  ∧ sets.set_of(self) = sets.set_of(l)
+  ∧ (∀ x ∈ l · (count y ∈ self · y = x) = (count y ∈ l · y = x))
+  ∧ (∀ a, b ∈ self · sets.precedes(self, a, b) ⇒ ¬ ranks_below(b, a))
+)
+fn put_in[T](l: list[T], from: int, x: T) → list[T] = (
+  match from > length(l) | true → l ++ [x] | false → take(l, from) ++ [x] ++ drop(l, from)
+)
+  rule putting_in_keeps_every_member must when 0 ≤ from then (
+    length(result) = length(l) + 1 ∧ (∀ y ∈ l · y ∈ result) ∧ x ∈ result
+  )
+fn put_over[T](l: list[T], from: int, x: T) → list[T] = (
+  match 0 ≤ from ∧ from < length(l) | true → take(l, from) ++ [x] ++ drop(l, from + 1) | false → l
+)
+  rule putting_over_keeps_the_length must then length(result) = length(l)
+fn middle[T](sorted: list[T]) → T? ∈ T? where (
+  match sorted
+  | [] → self = none
+  | _ → (
+    ∃ i ∈ 0 .. length(sorted) - 1
+    · self = nth(sorted, i) ∧ i + i ≤ length(sorted) ∧ length(sorted) < i + i + 2
+  )
+)
+
+section path_natives
+
+pub fn under_value(p: EvalValue, q: EvalValue, at: NodeRef) → Evaluated = (
+  match (p, q)
+  | (ValueOf.text { t = @a }, ValueOf.text { t = @b }) → Result.ok {
+    value = truth { holds = is_under(a, b) }
+  }
+  | _ → Result.err { error = NoValue.outside { at } }
+)
+pub fn join_path_value(p: EvalValue, q: EvalValue, at: NodeRef) → Evaluated = (
+  match (p, q)
+  | (ValueOf.text { t = @a }, ValueOf.text { t = @b }) → Result.ok {
+    value = ValueOf.text { t = read_from(a, b) }
+  }
+  | _ → Result.err { error = NoValue.outside { at } }
+)
+fn unslashed(p: text) → text ∈ text where (
+  ¬ strings.ends_with(self, "/")
+  ∧ (¬ strings.ends_with(p, "/") ⇒ self = p)
+  ∧ (∃ rest ∈ text · p = self ++ rest ∧ only_slashes(rest))
+)
+fn only_slashes(t: text) → bool ∈ bool where (
+  (t = "" ⇒ self)
+  ∧ (t ≠ "" ∧ ¬ starts_with(t, "/") ⇒ ¬ self)
+  ∧ (t ≠ "" ∧ ¬ strings.ends_with(t, "/") ⇒ ¬ self)
+  ∧ (∀ rest ∈ text · t = "/" ++ rest ⇒ self = only_slashes(rest))
+)
+fn is_under(p: text, q: text) → bool = (
+  match (q, unslashed(q))
+  | ("", _) → p = ""
+  | (_, "") → starts_with(p, "/")
+  | (_, @top) → unslashed(p) = top ∨ starts_with(unslashed(p), top ++ "/")
+)
+  rule every_path_is_under_itself must then p = q ⇒ result
+  rule a_step_below_a_path_is_under_it must then (
+    q ≠ "" ∧ ¬ strings.ends_with(q, "/") ∧ p = q ++ "/a" ⇒ result
+  )
+  rule nothing_else_is_under_the_empty_path must then q = "" ∧ p ≠ "" ⇒ ¬ result
+fn read_from(p: text, q: text) → text = (
+  match starts_with(q, "/") ∨ p = "" | true → q | false → unslashed(p) ++ "/" ++ q
+)
+  rule an_absolute_path_reads_from_nowhere must then starts_with(q, "/") ⇒ result = q
+  rule what_is_read_from_the_root_lies_under_it must when (
+    p ≠ "" ∧ unslashed(p) = "" ∧ ¬ starts_with(q, "/")
+  ) then is_under(result, p)
+  rule what_is_read_starts_with_its_dir must when p ≠ "" ∧ ¬ starts_with(q, "/") then starts_with(
+    result,
+    unslashed(p) ++ "/"
+  )
+
+section a_value_held_by_no_member
+
+pub fn fresh_value(among: EvalValue, numbers: bool?, at: NodeRef) → Evaluated ∈ Evaluated where (
+  match (members(among), self)
+  | (none, _) → self = Result.err { error = NoValue.outside { at } }
+  | (@held_in, ok { @value }) → (
+    (held_in = none ∨ value ∉ held_in)
+    ∧ (
+      match value
+      | num { @n } → numbers ≠ false ∧ n ∈ int ∧ 0 ≤ n ∧ (held_in ≠ none ⇒ n ≤ length(held_in))
+      | ValueOf.text { etc } → numbers ≠ true
+      | _ → false
+    )
+  )
+  | (@held_in, err { error = @why }) → (
+    why = NoValue.outside { at } ∧ (numbers = none ∨ held_in ≠ [])
+  )
+)

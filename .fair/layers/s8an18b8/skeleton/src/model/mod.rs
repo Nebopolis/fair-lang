@@ -1,0 +1,649 @@
+//! The model of a design: its files through every stage, from declaring
+//! to the data flow. [`Modelled`] is the last layer and the only one a
+//! caller holds of a design, read over std through `fair-elab`.
+
+pub mod applied;
+mod called_at;
+pub mod declared;
+pub mod effects;
+pub mod finite;
+pub mod fixed;
+pub mod flow;
+pub mod handles;
+pub mod impact;
+mod instance_of;
+pub mod lines;
+pub mod machine;
+pub mod place;
+mod reach;
+pub mod roles;
+pub mod surface;
+pub mod value;
+pub mod view;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::marker::PhantomData;
+use std::sync::{Arc, OnceLock};
+
+use fair_base::{Name, NodePath};
+use fair_lang_base::{Diagnosed, Diags, Reported, Span};
+use fair_syntax::{NodeRef, Parsed};
+
+use declared::{Any, Declarations, Declared, Kind};
+use fair_names::scope::occurs::NameWritten;
+
+use applied::{Applied, HasAttrs};
+use effects::{Effects, Footprint};
+use flow::{DataFlow, HasFlows};
+use handles::MachineRef;
+use lines::LineRef;
+use machine::{MachineModels, Within};
+use place::{Place, Reach, ReachesAll};
+
+use crate::HasTypes;
+use crate::calls::Caller;
+use crate::elaborated::{Bodies, DesignElaborated, Elaborated, HasTerms, StdElaborated};
+use crate::form::AttrSite;
+use crate::route::{AtCalls, Promise};
+use crate::std_items::Vocab;
+use crate::term::{Contract, Viewed};
+use fair_core_ids::{Ground, TableBase};
+use fair_names::layer::DeclaredFiles;
+use fair_names::symbols::{
+    Callable, Doer, EffectId, FieldId, FnId, Group as _, Holder, MachineId, MethodId,
+    OfHolder as _, OpId, RecordId, Routine, RuleId, Sym,
+};
+use fair_terms::{CallRef, Callee, PlaceRef, ReadBy};
+use fair_types::{Compared, SignedFiles};
+
+/// Each function a `via law` attribute marks, in the order of the sites,
+/// the same as a set, and those that are assumed.
+#[derive(Debug)]
+struct LawMarks {
+    in_order: Vec<FnId>,
+    marked: BTreeSet<FnId>,
+    assumed: BTreeSet<FnId>,
+}
+
+/// What the stages of std or of a design stand on: the ground for std
+/// itself, and std's model for a design.
+pub(crate) type StageGround = TableBase<Modelled>;
+
+/// Std's model, which only [`Modelled::over_std`] makes: the one ground a
+/// design is read over, so no design is ever read over another design.
+/// Parameterized by the native role vocabulary `R` whose claims marked std's
+/// functions.
+pub struct StdModel<R>(pub(crate) Arc<Modelled>, PhantomData<fn() -> R>);
+
+impl<R> std::fmt::Debug for StdModel<R> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        todo!()
+    }
+}
+
+impl<R> Clone for StdModel<R> {
+    fn clone(&self) -> StdModel<R> {
+        todo!()
+    }
+}
+
+impl<R> StdModel<R> {
+    /// Std's finished model.
+    #[must_use]
+    pub const fn model(&self) -> &Arc<Modelled> {
+        todo!()
+    }
+}
+
+/// What a design's names stand on: std's last layer of names.
+impl<R: 'static> Ground<DeclaredFiles> for StdModel<R> {
+    fn ground(&self) -> &DeclaredFiles {
+        todo!()
+    }
+}
+
+/// What a design's types stand on: std's last layer of types.
+impl<R: 'static> Ground<SignedFiles> for StdModel<R> {
+    fn ground(&self) -> &SignedFiles {
+        todo!()
+    }
+}
+
+/// How an export changed against the design it is compared with.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[non_exhaustive]
+pub struct ExportChange {
+    /// It takes fewer values: a parameter gained or lost, or one narrower.
+    pub narrowed: bool,
+    /// It gives more values.
+    pub widened: bool,
+}
+
+/// A layer that has what each step reads and writes: the signature of
+/// every function, effect and op, and the step model of every machine.
+pub(crate) trait HasMachines: HasAttrs {
+    /// The signature of `of`, of this layer or of std's.
+    fn signature(&self, of: Callee) -> &Footprint;
+
+    /// The signature of `of`, if `of` is a modelled callee of this layer or std's.
+    fn try_signature(&self, of: Callee) -> Option<&Footprint>;
+
+    /// The model of each of the layer's own machines.
+    fn machines(&self) -> &MachineModels;
+}
+
+/// Files with every expression elaborated, the attributes in effect on
+/// each node applied, the signature of every function, effect and op
+/// computed, every machine modelled and the data flow read: the last
+/// layer, of std or of a design. Built over the stage ground carried by its
+/// elaborated layer, so a design's stages all continue one std.
+#[derive(Debug, Diagnosed)]
+pub(crate) struct Model {
+    pub(crate) elaborated: Elaborated,
+    attrs: Applied,
+    effects: Effects,
+    machines: MachineModels,
+    flows: DataFlow,
+}
+
+/// A design's or std's model: the last layer of a design, and the only
+/// one a caller holds. Its tables go on from its std's, and its calls of
+/// std's read std's.
+#[derive(Debug)]
+pub struct Modelled {
+    model: Model,
+    /// Where each declaration is declared and named, built on the first ask.
+    declarations: OnceLock<Declarations>,
+    /// The design's own rules by the routine each stands under, built on
+    /// the first ask.
+    pub(crate) rules_under: OnceLock<declared::RulesUnder>,
+    /// The functions a `via law` attribute marks, built on the first ask.
+    law_marks: OnceLock<LawMarks>,
+    /// Each promise of every layer's rules, indexed by the target it holds on,
+    /// built on the first ask.
+    promises: OnceLock<std::collections::BTreeMap<ReadBy, Vec<Promise>>>,
+    /// Semantic impact graph for incremental design comparisons, built once.
+    impact_graph: OnceLock<impact::ImpactGraph>,
+    /// Declarations that directly or transitively reflect on the design, built once.
+    reflecting_syms: OnceLock<BTreeSet<Sym>>,
+    /// What the rules of an op no machine takes write, built on the first ask.
+    beside_steps: OnceLock<place::Reach>,
+    /// The rules of what no step changes that each machine's steps start by,
+    /// built on the first ask.
+    at_rest: OnceLock<BTreeMap<MachineId, Box<[RuleId]>>>,
+}
+
+impl Diagnosed for Modelled {
+    fn diags<'a>(&'a self, out: &mut Diags<'a>) {
+        todo!()
+    }
+}
+
+/// The viewed nested calls of an effect's `do` list.
+#[derive(Debug)]
+pub enum EffectCalls<'m> {
+    /// The effect makes no nested calls.
+    None,
+    /// The effect's body cannot be opened, so its calls may touch any place.
+    Open(ReachesAll),
+    /// The viewed call entries of its `do` list, in order.
+    Calls(Vec<Result<(Callee, CallRef<'m>), ReachesAll>>),
+}
+
+impl Modelled {
+    /// The module of std named `name`, where std has one: std's own model's,
+    /// or the one a design's model stands on.
+    #[must_use]
+    pub fn std_module(
+        &self,
+        name: &fair_base::Name,
+    ) -> Option<Declared<'_, crate::model::declared::kind::Module>> {
+        todo!()
+    }
+
+    /// Builds std's model over its elaborated layer.
+    #[must_use]
+    pub fn over_std<R>(elaborated: StdElaborated<R>) -> StdModel<R> {
+        todo!()
+    }
+
+    /// Builds a design's model over its elaborated layer, continuing the std
+    /// ground carried by `elaborated`.
+    #[must_use]
+    pub fn over(elaborated: DesignElaborated) -> Modelled {
+        todo!()
+    }
+
+    /// The last layer of `model`, std's or a design's.
+    pub(crate) fn of(model: Model) -> Modelled {
+        todo!()
+    }
+
+    /// Each rule of a state over places that nothing in the design changes,
+    /// some of which a step or a rule of `machine` reads: it holds before each
+    /// step, as no step is asked to keep it.
+    pub(crate) fn rules_at_rest(&self, machine: MachineId) -> &[RuleId] {
+        todo!()
+    }
+
+    fn every_at_rest(&self) -> BTreeMap<MachineId, Box<[RuleId]>> {
+        todo!()
+    }
+
+    /// Whether what `place` holds may change at no step of a machine: where a
+    /// component's rules serve an op that none of its machines takes, and they
+    /// write some of it.
+    #[must_use]
+    pub fn changes_beside_steps(&self, place: &place::Place) -> bool {
+        todo!()
+    }
+
+    fn written_beside_steps(&self) -> place::Reach {
+        todo!()
+    }
+
+    /// The model, every stage's tables.
+    pub(crate) const fn model(&self) -> &Model {
+        todo!()
+    }
+
+    /// Whether `self` and `other` are the same model instance.
+    #[must_use]
+    pub fn is(&self, other: &Modelled) -> bool {
+        todo!()
+    }
+
+    /// The bytes a diagnostic about `node` points at, in the files of
+    /// the model or of std's under them.
+    #[must_use]
+    pub fn span(&self, node: NodeRef) -> Span {
+        todo!()
+    }
+
+    /// The model's own files.
+    #[must_use]
+    pub fn parsed(&self) -> &Parsed {
+        todo!()
+    }
+
+    /// The declaration that the node `node` declares, where it declares
+    /// one.
+    #[must_use]
+    pub fn declared_at(&self, node: NodeRef) -> Option<Declared<'_, Any>> {
+        todo!()
+    }
+
+    /// Any declaration at `node`, including unnamed declarations (`provides` and its `op` answers).
+    #[must_use]
+    pub fn any_declared_at(&self, node: NodeRef) -> Option<Declared<'_, Any>> {
+        todo!()
+    }
+
+    /// The declaration the name or member written at `node` names, where
+    /// it names one.
+    #[must_use]
+    pub fn named_at(&self, node: NodeRef) -> Option<Declared<'_, Any>> {
+        todo!()
+    }
+
+    /// The index of declarations, built once.
+    pub(crate) fn declarations(&self) -> &Declarations {
+        todo!()
+    }
+
+    /// Resolves `place` as a place bound to this model, none where its root
+    /// is not a placed variable, instance, or store.
+    #[must_use]
+    pub fn place(&self, place: &PlaceRef<'_>) -> Option<place::PlaceAt<'_>> {
+        todo!()
+    }
+
+    /// The declared value whose store `root` names, none for any other root.
+    #[must_use]
+    pub fn store_of(&self, root: place::Root) -> Option<Declared<'_, declared::kind::Value>> {
+        todo!()
+    }
+
+    /// What the function, effect or op `sym` takes and gives, each type
+    /// read through `paired`, a function's result read as refined where
+    /// a contract each call assumes narrows it.
+    fn compared<'t>(
+        &'t self,
+        sym: Sym,
+        paired: &'t dyn Fn(Sym) -> Option<Sym>,
+    ) -> Option<(Vec<Compared<'t>>, Option<Compared<'t>>)> {
+        todo!()
+    }
+
+    /// Every name and member of the design's own files that names a
+    /// declaration, each with the declaration it names and the place that
+    /// writes it.
+    pub fn names_written(&self) -> impl Iterator<Item = (Declared<'_, Any>, NameWritten)> {
+        todo!()
+    }
+
+    /// The node the path of names `path` selects, from the top folder down,
+    /// and the member of it the path ends at, where the path names one: the
+    /// rule a line's path is read by.
+    #[must_use]
+    pub fn selected(&self, path: &NodePath) -> Option<(NodeRef, Option<Name>)> {
+        todo!()
+    }
+
+    /// The signed types and names layers under this model.
+    #[must_use]
+    pub fn signed(&self) -> &SignedFiles {
+        todo!()
+    }
+
+    /// The elaborated bodies of std and this design.
+    #[must_use]
+    pub fn bodies(&self) -> &Bodies {
+        todo!()
+    }
+
+    /// Std's declarations resolved by core role vocabulary.
+    #[must_use]
+    pub fn vocab(&self) -> &Vocab {
+        todo!()
+    }
+
+    /// The semantic impact graph over this model's declarations, attributes,
+    /// machines, flows, provisions, and stated laws, built once.
+    #[must_use]
+    pub fn impact_graph(&self) -> &impact::ImpactGraph {
+        todo!()
+    }
+
+    /// Every declaration that directly or transitively reflects on the design,
+    /// computed once per model.
+    #[must_use]
+    pub fn reflecting_syms(&self) -> &BTreeSet<Sym> {
+        todo!()
+    }
+
+    /// The effect footprint of `of`, of this layer or std's.
+    #[must_use]
+    pub fn footprint(&self, of: Callee) -> &Footprint {
+        todo!()
+    }
+
+    /// The model of `id`, of the layer that declares it, or why it has none;
+    /// none where no layer declares it.
+    #[must_use]
+    pub fn machine(&self, id: MachineId) -> Option<Result<MachineRef<'_>, &Reported>> {
+        todo!()
+    }
+
+    /// The walk of what a call reaches, over this model's effects, attributes and bodies.
+    fn reaching(&self) -> reach::Reaching<'_> {
+        todo!()
+    }
+
+    /// Each machine of the design and of std that has a model.
+    pub fn modelled_machines(&self) -> impl Iterator<Item = MachineRef<'_>> {
+        todo!()
+    }
+
+    /// The clock reach every step advances.
+    #[must_use]
+    pub fn clock(&self) -> Reach {
+        todo!()
+    }
+
+    /// A typed declaration handle for `id`.
+    #[must_use]
+    pub fn handle<K: Kind>(&self, id: K::Id) -> Declared<'_, K> {
+        todo!()
+    }
+
+    /// An untyped declaration handle for `sym`.
+    #[must_use]
+    pub const fn declaration(&self, sym: Sym) -> Declared<'_, Any> {
+        todo!()
+    }
+
+    /// The attribute sites of `record` in effect on `node`, nearest first.
+    #[must_use]
+    pub fn attr_chain(&self, node: Holder, record: RecordId) -> Vec<AttrSite> {
+        todo!()
+    }
+
+    /// Functions marked with the optional `observed` attribute.
+    pub fn observed_fns(&self) -> impl Iterator<Item = FnId> + '_ {
+        todo!()
+    }
+
+    /// Callables (`fn` or inherent `op`) marked with the optional `observed` attribute.
+    pub fn observed_callables(&self) -> impl Iterator<Item = Callable> + '_ {
+        todo!()
+    }
+
+    /// Fields marked with the `unique` attribute.
+    pub fn unique_fields(&self) -> impl Iterator<Item = FieldId> + '_ {
+        todo!()
+    }
+
+    /// Each function a `via law` attribute marks, read once of the model.
+    fn law_marks(&self) -> &LawMarks {
+        todo!()
+    }
+
+    /// Whether the law `of` is of a function that no body gives and the
+    /// checker does not compute: it is assumed, as nothing shows it.
+    #[must_use]
+    pub fn assumes(&self, of: FnId) -> bool {
+        todo!()
+    }
+
+    /// Each function a `via law` attribute marks, in the order of the sites.
+    #[must_use]
+    pub fn law_marked_fns(&self) -> &[FnId] {
+        todo!()
+    }
+
+    /// Whether a `via law` attribute marks the function `of`.
+    pub(crate) fn law_marked(&self, of: FnId) -> bool {
+        todo!()
+    }
+
+    /// Every promise of every layer's rules, indexed by the target it holds on,
+    /// read once of the model.
+    pub(crate) fn promises(&self) -> &std::collections::BTreeMap<ReadBy, Vec<Promise>> {
+        todo!()
+    }
+
+    /// Each rule a call of `of` assumes, with what it is to the call.
+    pub fn promised(&self, of: ReadBy) -> impl Iterator<Item = (RuleId, AtCalls)> + '_ {
+        todo!()
+    }
+
+    /// Each checked rule under `of`, assumed at recursive calls of `of` for
+    /// simultaneous structural induction.
+    pub fn inductive_rules(&self, of: ReadBy) -> impl Iterator<Item = RuleId> + '_ {
+        todo!()
+    }
+
+    /// Whether `routine` lies on a call cycle.
+    #[must_use]
+    pub fn is_recursive(&self, routine: Routine) -> bool {
+        todo!()
+    }
+
+    /// Every callable mutually reachable with `of` on a call cycle, or empty
+    /// when `of` does not lie on any cycle.
+    #[must_use]
+    pub fn recursion_scc(&self, of: Callable) -> BTreeSet<Callable> {
+        todo!()
+    }
+
+    /// Every function reachable from `of` through calls.
+    pub fn functions_reached(&self, of: FnId) -> impl Iterator<Item = FnId> + '_ {
+        todo!()
+    }
+
+    /// Every callable (`fn`, inherent `op`, or `provides` answer) reachable from `of` through calls.
+    pub fn callables_reached(&self, of: Callable) -> impl Iterator<Item = Callable> + '_ {
+        todo!()
+    }
+
+    /// Each function, definition and op of the design whose value `terms`
+    /// read that no body of the design gives, directly or through the
+    /// bodies they call: one with no body, one whose body leaves its value
+    /// open, and an op called on a value of its interface.
+    #[must_use]
+    pub fn open_reads<'t>(
+        &self,
+        terms: impl IntoIterator<Item = fair_terms::TermRef<'t>>,
+    ) -> Vec<Declared<'_, Any>> {
+        todo!()
+    }
+
+    /// Each function, definition and op whose value `terms` read that no body
+    /// gives, as [`Self::open_reads`] says: the design's, and std's too where
+    /// `with_std`.
+    pub fn given_reads<'t>(
+        &self,
+        terms: impl IntoIterator<Item = fair_terms::TermRef<'t>>,
+        with_std: bool,
+    ) -> BTreeSet<Sym> {
+        todo!()
+    }
+
+    /// Each function, definition and op no body gives that a rule outside it
+    /// states something of. A rule under what a body gives is asked of the
+    /// body, and one that reads a state of the steps that lead there: neither
+    /// states anything of what it calls.
+    #[must_use]
+    pub fn stated_outside(&self) -> BTreeSet<Sym> {
+        todo!()
+    }
+
+    /// Whether a call of `of` reads one of `open`, which no body gives, as
+    /// [`Self::open_reads`] reads one.
+    #[must_use]
+    pub fn reads_one(&self, of: Callable, open: &BTreeSet<Sym>) -> bool {
+        todo!()
+    }
+
+    /// Each function, definition and op whose value the calls `calls` read
+    /// that no body gives, std's among them.
+    fn open_called(&self, mut calls: Vec<Callee>) -> BTreeSet<Sym> {
+        todo!()
+    }
+
+    /// The flow line held by `node`, where `node` is a flow line holder.
+    #[must_use]
+    pub fn line_of(&self, node: Holder) -> Option<LineRef<'_>> {
+        todo!()
+    }
+
+    /// The instance `machine` runs over.
+    #[must_use]
+    pub fn machine_instance(&self, machine: MachineId) -> Place {
+        todo!()
+    }
+
+    /// The machine `rule` stands on where the checks of steps and runs ask it,
+    /// none for any other rule.
+    #[must_use]
+    pub fn rule_machine(&self, rule: Contract<'_>) -> Option<MachineId> {
+        todo!()
+    }
+
+    /// The viewed calls of the `do` list of `doer`, an effect or a writing
+    /// definition.
+    #[must_use]
+    pub fn effect_calls(&self, of: Doer) -> EffectCalls<'_> {
+        todo!()
+    }
+}
+
+impl HasTypes for Modelled {
+    fn signed(&self) -> &SignedFiles {
+        todo!()
+    }
+}
+
+impl HasTerms for Modelled {
+    fn elaborated(&self) -> &Elaborated {
+        todo!()
+    }
+}
+
+impl HasMachines for Modelled {
+    fn signature(&self, of: Callee) -> &Footprint {
+        todo!()
+    }
+
+    fn try_signature(&self, of: Callee) -> Option<&Footprint> {
+        todo!()
+    }
+
+    fn machines(&self) -> &MachineModels {
+        todo!()
+    }
+}
+
+impl HasAttrs for Modelled {
+    fn applied(&self) -> &Applied {
+        todo!()
+    }
+}
+
+impl HasFlows for Modelled {
+    fn flows(&self) -> &DataFlow {
+        todo!()
+    }
+}
+
+impl Model {
+    /// Builds the model stages over `elaborated` and `base`.
+    fn over(elaborated: Elaborated, base: &StageGround) -> Model {
+        todo!()
+    }
+
+    /// The bytes a diagnostic about `node` points at, in the own files
+    /// or std's.
+    pub(crate) fn span(&self, node: NodeRef) -> Span {
+        todo!()
+    }
+}
+
+impl HasTypes for Model {
+    fn signed(&self) -> &SignedFiles {
+        todo!()
+    }
+}
+
+impl HasTerms for Model {
+    fn elaborated(&self) -> &Elaborated {
+        todo!()
+    }
+}
+
+impl HasMachines for Model {
+    fn signature(&self, of: Callee) -> &Footprint {
+        todo!()
+    }
+
+    fn try_signature(&self, of: Callee) -> Option<&Footprint> {
+        todo!()
+    }
+
+    fn machines(&self) -> &MachineModels {
+        todo!()
+    }
+}
+
+impl HasAttrs for Model {
+    fn applied(&self) -> &Applied {
+        todo!()
+    }
+}
+
+impl HasFlows for Model {
+    fn flows(&self) -> &DataFlow {
+        todo!()
+    }
+}

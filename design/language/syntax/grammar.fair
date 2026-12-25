@@ -1,0 +1,151 @@
+# fair
+use std.sets
+use language.base { Name, NonNeg }
+
+section what_a_part_starts_with
+
+enum TokClass =
+  | name
+  | number
+  | quantity
+  | text
+  | above
+  | beside
+  | kw { word: Kw }
+  | sym { mark: Punct }
+  subset comments = above | beside
+
+record Start { first: set[TokClass], nullable: bool }
+  op `or`(self, other: Start) → Start = Start {
+    first = self.first ∪ other.first,
+    nullable = self.nullable ∨ other.nullable
+  }
+  op `then`(self, next: Start) → Start = (
+    match self.nullable
+    | true → Start { first = self.first ∪ next.first, nullable = next.nullable }
+    | false → self
+  )
+  op optional(self) → Start = Start { ...self, nullable = true }
+
+enum Gram =
+  | tok { class: TokClass }
+  | seq { a: Gram, b: Gram }
+  | choice { arms: list[Gram] }
+  | opt { part: Gram }
+  | rep { part: Gram }
+  | items { item: Gram, sep: TokClass, last: Gram? }
+  | named { entry: text }
+  | block { head: Gram, under: Gram }
+  | fork { head: Gram, tail: Gram, arm: Gram, rest: Gram }
+
+const no_start: Start = Start { first = {}, nullable = false }
+
+fn start_of(part: Gram, known: map[text, Start]) → Start = (
+  match part
+  | Gram.tok { @class } → Start { first = { class }, nullable = false }
+  | Gram.seq { @a, @b } → start_of(a, known).then(start_of(b, known))
+  | Gram.choice { @arms } → start_of_any(arms, known)
+  | Gram.opt { part = @inner } → start_of(inner, known).optional()
+  | Gram.rep { part = @inner } → start_of(inner, known).optional()
+  | Gram.items { @item, last = none, etc } → start_of(item, known)
+  | Gram.items { @item, last = @end ∈ Gram, etc } → start_of(item, known).or(start_of(end, known))
+  | Gram.named { @entry } → (match lookup(known, entry) | none → no_start | @start → start)
+  | Gram.block { @head, etc } → Start { ...start_of(head, known), nullable = false }
+  | Gram.fork { @head, @tail, etc } → Start {
+    ...start_of(head, known).then(start_of(tail, known)),
+    nullable = false
+  }
+)
+fn start_of_any(arms: list[Gram], known: map[text, Start]) → Start
+  | [], _ → no_start
+  | [@arm, ...@rest], @known → start_of(arm, known).or(start_of_any(rest, known))
+
+section a_grammar_reads_one_way
+
+enum Conflict = start | follow | empty | fuses | left_recursive | after_block | unbalanced | unheld
+  subset by_first_token = start | follow | empty | after_block
+
+fn in_conflict(
+  conflict: Conflict.by_first_token,
+  part: Gram,
+  after: set[TokClass],
+  known: map[text, Start]
+) → bool = (
+  match (conflict, part)
+  | (Conflict.start, Gram.choice { @arms }) → (
+    ∃ i, j ∈ 0 .. length(arms) - 1 · i < j ∧ both_start(nth(arms, i), nth(arms, j), known)
+  )
+  | (Conflict.start, Gram.items { @item, @last, etc }) → both_start(item, last, known)
+  | (Conflict.start, Gram.fork { @arm, @rest, etc }) → both_start(arm, rest, known)
+  | (Conflict.empty, Gram.choice { @arms }) → (∃ arm ∈ arms · start_of(arm, known).nullable)
+  | (Conflict.empty, Gram.opt { part = @inner }) → start_of(inner, known).nullable
+  | (Conflict.empty, Gram.rep { part = @inner }) → start_of(inner, known).nullable
+  | (Conflict.empty, Gram.items { @item, @last, etc }) → (
+    start_of(item, known).nullable
+    ∨ (match last | none → false | @end ∈ Gram → start_of(end, known).nullable)
+  )
+  | (Conflict.follow, Gram.opt { part = @inner }) → start_of(inner, known).first ∩ after ≠ {}
+  | (Conflict.follow, Gram.rep { part = @inner }) → start_of(inner, known).first ∩ after ≠ {}
+  | (Conflict.follow, Gram.items { @sep, etc }) → sep ∈ after
+  | (Conflict.after_block, Gram.block { etc }) → after ≠ {}
+  | (Conflict.after_block, Gram.fork { etc }) → after ≠ {}
+  | _ → false
+)
+fn both_start(a: Gram?, b: Gram?, known: map[text, Start]) → bool = (
+  match (a, b)
+  | (@x ∈ Gram, @y ∈ Gram) → start_of(x, known).first ∩ start_of(y, known).first ≠ {}
+  | _ → false
+)
+
+rule the_next_token_picks_one_arm must then (
+  ∀ arms ∈ list[Gram]
+  · (
+    ∀ after ∈ set[TokClass]
+    · (
+      ∀ known ∈ map[text, Start]
+      · (
+        ¬ in_conflict(Conflict.start, Gram.choice { arms }, after, known)
+        ⇒ (
+          ∀ class ∈ TokClass
+          · (
+            ∀ i, j ∈ 0 .. length(arms) - 1
+            · (
+              i < j ∧ may_start(nth(arms, i), class, known)
+              ⇒ ¬ may_start(nth(arms, j), class, known)
+            )
+          )
+        )
+      )
+    )
+  )
+)
+fn may_start(part: Gram?, class: TokClass, known: map[text, Start]) → bool = (
+  match part | none → false | @some → class ∈ start_of(some, known).first
+)
+
+fn starts_of(rules: map[text, Gram]) → map[text, Start] ∈ map[text, Start] where (
+  ∀ entry ∈ sets.keys(rules)
+  · match lookup(rules, entry) | none → true | @part → lookup(self, entry) = start_of(part, self)
+)
+fn conflicts_of(rules: map[text, Gram]) → set[Conflict] ∈ set[Conflict] where (
+  ∀ part ∈ sets.values(rules)
+  · (
+    ∀ conflict ∈ { Conflict.start, Conflict.empty }
+    · in_conflict(conflict, part, {}, starts_of(rules)) ⇒ conflict ∈ self
+  )
+)
+const language_rules: map[text, Gram] ∈ map[text, Gram] where (
+  conflicts_of(self) = {} ∧ lookup(self, "top") ≠ none
+)
+
+section how_deep_a_line_nests
+
+const RULE_DEPTH: int = 512
+const GROUP_DEPTH: int = 16
+
+record Room { left: (int where self ∈ 0 .. RULE_DEPTH) }
+  op deeper(self) → Room? = match self.left | 0 → none | @left → Room { left = left - 1 }
+rule a_line_is_read_no_deeper_than_its_room must then (
+  ∀ room ∈ Room · match room.deeper() | none → room.left = 0 | @under → under.left < room.left
+)
+fn spare_for_a_group(spare: Room, added: NonNeg) → bool = spare.left ≥ (added + 1) × GROUP_DEPTH

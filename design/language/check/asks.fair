@@ -1,0 +1,199 @@
+# fair
+use std.sets
+use language.base { NonNeg, Severity, Weight }
+use language.prove { Claim, DesignError, Goal, GoalForm, ProverLimits }
+
+section asks_codes
+
+fn breaks_under(form: GoalForm) → text?
+  | GoalForm.meets → "types.refinement"
+  | GoalForm.reached → "machines.unreachable"
+  | GoalForm.leaves → "machines.dead_end"
+  | GoalForm.case_taken → "machines.shadowed"
+  | GoalForm.disjoint → "machines.overlap"
+  | GoalForm.pair_covered → "machines.unhandled"
+  | GoalForm.narrows → "attrs.widens"
+  | GoalForm.describes → "attrs.undecided"
+  | { GoalForm.over_model, GoalForm.over_declared } → "model.breaks"
+  | GoalForm.answers → "waits.late"
+  | GoalForm.instances → "composition.breaks"
+  | {
+    GoalForm.for_inputs,
+    GoalForm.left_within,
+    GoalForm.can_take,
+    GoalForm.holds,
+    GoalForm.keeps,
+    GoalForm.still_meets
+  } → "steps.breaks"
+  | GoalForm.keeps_limit → none
+
+fn undecided_under(form: GoalForm) → text?
+  | GoalForm.meets → "types.undecided"
+  | {
+    GoalForm.reached,
+    GoalForm.leaves,
+    GoalForm.case_taken,
+    GoalForm.disjoint,
+    GoalForm.pair_covered
+  } → "machines.undecided"
+  | { GoalForm.narrows, GoalForm.describes } → "attrs.undecided"
+  | { GoalForm.over_model, GoalForm.over_declared } → "model.undecided"
+  | GoalForm.instances → "composition.undecided"
+  | {
+    GoalForm.for_inputs,
+    GoalForm.left_within,
+    GoalForm.can_take,
+    GoalForm.holds,
+    GoalForm.keeps,
+    GoalForm.still_meets,
+    GoalForm.answers
+  } → "steps.undecided"
+  | GoalForm.keeps_limit → none
+
+record Owed {
+  node: Node,
+  subject: Subject,
+  goal: Goal,
+  asks: MachineGoal? = none,
+  excused: Skip?,
+  grade: Severity?,
+  read: Reads,
+  call_rules: map[Claim, Node]
+} where node ∈ read.spans
+
+fn is_filed(owed: Owed, obliged: Obliged, undecided: Code) → bool = (
+  obliged.goal = owed.goal
+  ∧ obliged.grade = owed.grade
+  ∧ breaks_under(owed.goal.form) = obliged.breaks.spelled()
+  ∧ undecided_under(owed.goal.form) = undecided.spelled()
+  ∧ undecided.weight = Weight.fixed { severity = Severity.warning }
+  ∧ (
+    match owed.grade
+    | none → weigh(obliged.breaks, none) ∈ { Severity.error, Severity.warning, Severity.note }
+    | _ → obliged.breaks.weight = Weight.graded
+  )
+)
+
+section asks_machines
+
+type StateName
+type Case
+record MachineOwes {
+  states: set[StateName],
+  terminal: set[StateName],
+  lower_cases: set[Case],
+  overlaps: set[(Case, Case)],
+  open_pairs: set[(StateName, text)]
+} where `terminal` ⊆ states
+
+enum MachineGoal =
+  | state_reached { state: StateName }
+  | state_left { state: StateName }
+  | lower_case_taken { case: Case }
+  | cases_apart { both: (Case, Case) }
+  | pair_taken { pair: (StateName, text) }
+
+fn machine_goals(owes: MachineOwes) → set[MachineGoal] = (
+  (each state ∈ owes.states · MachineGoal.state_reached { state })
+  ∪ (each state ∈ owes.states ∖ owes.terminal · MachineGoal.state_left { state })
+  ∪ (each case ∈ owes.lower_cases · MachineGoal.lower_case_taken { case })
+  ∪ (each both ∈ owes.overlaps · MachineGoal.cases_apart { both })
+  ∪ (each pair ∈ owes.open_pairs · MachineGoal.pair_taken { pair })
+)
+  rule only_a_terminal_state_may_be_a_dead_end must then (
+    ∀ state ∈ owes.states · MachineGoal.state_left { state } ∈ result ⇔ state ∉ owes.terminal
+  )
+
+fn form_of(goal: MachineGoal) → GoalForm
+  | MachineGoal.state_reached { etc } → GoalForm.reached
+  | MachineGoal.state_left { etc } → GoalForm.leaves
+  | MachineGoal.lower_case_taken { etc } → GoalForm.case_taken
+  | MachineGoal.cases_apart { etc } → GoalForm.disjoint
+  | MachineGoal.pair_taken { etc } → GoalForm.pair_covered
+
+fn is_owed_whole(owes: MachineOwes, owed: list[Owed]) → bool = (
+  ∀ goal ∈ machine_goals(owes) · ∃ one ∈ owed · one.asks = goal ∧ one.goal.form = form_of(goal)
+)
+
+section asks_chosen
+
+pub enum GoalSelection = every | places_only { spans: set[Node] } | impact { of: ImpactSelection }
+
+pub record ImpactSelection {
+  affected: set[Decl] = {},
+  reflecting: set[Decl] = {},
+  can_take_roots: set[Decl] = {},
+  call_rules: set[Decl] = {},
+  changed_spans: set[Node] = {}
+}
+
+fn changes_nothing(selection: GoalSelection) → bool = (
+  match selection | GoalSelection.places_only { @spans } → spans = {} | _ → false
+)
+
+record Reads {
+  spans: set[Node],
+  decls: set[Decl],
+  can_take_root: Decl?,
+  root_call_rules: set[Node],
+  by_evaluation: bool
+}
+
+fn keeps(selection: GoalSelection, entry: Entry) → bool = (
+  match (selection, entry.asked)
+  | (GoalSelection.every, _) → true
+  | (_, Result.err { etc }) → true
+  | (GoalSelection.places_only { @spans }, _) → (
+    spans ∩ (entry.owed.read.spans ∪ entry.owed.read.root_call_rules) ≠ {}
+  )
+  | (GoalSelection.impact { of = @change }, _) → (
+    entry.owed.read.by_evaluation ∨ reaches(change, entry.owed.read)
+  )
+)
+  rule a_goal_left_out_reads_nothing_that_changed must then (
+    match selection
+    | GoalSelection.impact { of = @change } → (
+      ¬ result
+      ⇒ (
+        entry.owed.read.decls ∩ (change.affected ∪ change.reflecting) = {}
+        ∧ entry.owed.read.spans ∩ change.changed_spans = {}
+      )
+    )
+    | GoalSelection.places_only { @spans } → ¬ result ⇒ entry.owed.node ∉ spans
+    | GoalSelection.every → result
+  )
+
+fn reaches(change: ImpactSelection, read: Reads) → bool = (
+  read.decls ∩ (change.affected ∪ change.reflecting ∪ change.call_rules) ≠ {}
+  ∨ read.spans ∩ change.changed_spans ≠ {}
+  ∨ (match read.can_take_root | none → false | @root → root ∈ change.can_take_roots)
+)
+
+fn selected(draft: Draft, selection: GoalSelection) → Draft = _ {
+  ...draft,
+  entries = each entry ∈ draft.entries where keeps(selection, entry) · entry
+}
+
+pub opaque record Asking { found: map[Key, Finding], entries: list[Entry] }
+  pub op goals(self) → list[Goal] = self.asked(GoalSelection.every)
+  pub op reached(self, change: ImpactSelection) → list[Goal] = flatten(
+    each entry ∈ self.entries
+    · (
+      match entry.asked
+      | Result.ok { value = @obliged } when reaches(change, entry.owed.read) → [obliged.goal]
+      | _ → []
+    )
+  )
+  op asked(self, selection: GoalSelection) → list[Goal] = flatten(
+    each entry ∈ self.entries
+    where keeps(selection, entry)
+    · match entry.asked | Result.ok { value = @obliged } → [obliged.goal] | _ → []
+  )
+
+pub fn goals(design: HoldsDelivered) → Result[list[Goal], StdError] = (
+  match drafted(design.delivered())
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { value = @draft } → Result.ok {
+    value = Asking { found = draft.found, entries = draft.entries }.goals()
+  }
+)

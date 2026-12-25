@@ -1,0 +1,97 @@
+# fair
+via deliver.code { path = "../crates/foundation/fair-derive", adopted = true, lang = rust }
+use std.sets
+use std.strings
+
+section walks_of_a_types_fields
+
+pub fn parts(input: DeriveInput, version: text?) → Result[WalkImpl, Refused] = (
+  match input.shapes
+  | _ when version ≠ none ∧ version ∉ input.params → Result.err {
+    error = Refused.names_no_parameter
+  }
+  | none → Result.err { error = Refused.a_union }
+  | @shapes → walk_of(input.ident, shapes, version, FieldTrait.parts)
+)
+pub fn leaf(input: DeriveInput) → Result[WalkImpl, Refused] = (
+  match input.shapes
+  | none → Result.err { error = Refused.a_union }
+  | @shapes → walk_of(input.ident, shapes, none, FieldTrait.leaf)
+)
+
+section words_that_read_back
+
+pub fn numbered(prefix: text) → Result[Numbering, Refused] = (
+  match prefix ∈ IdPrefix
+  | true → Result.ok { value = Numbering { prefix } }
+  | false → Result.err { error = Refused.prefix_not_letters }
+)
+pub fn spelled(sep: text, fields: list[Field], from_end: bool) → Result[FieldsSpelling, Refused] = (
+  match length(fields) < 2 ∨ sep = ""
+  | true → Result.err { error = Refused.fewer_than_two_fields_or_no_separator }
+  | false → Result.ok { value = FieldsSpelling { sep, fields, from_end } }
+)
+pub fn variants(asked: VariantsAsked, all: list[Spelled]) → Result[
+  VariantsImpl,
+  Refused
+] = unless_refused(
+  variants_refused(asked, all),
+  VariantsImpl { tag = has_tag(asked), spelling = asked.spelling, variants = all }
+)
+pub fn saved_form(says: Says) → set[SavedForm]
+  | Says.word → { SavedForm.serialize, SavedForm.deserialize, SavedForm.display }
+  | Says.word_and_own_phrase → { SavedForm.serialize, SavedForm.deserialize }
+  | Says.phrase_alone → { SavedForm.serialize }
+
+section variants_as_types
+
+pub fn `is`(asked: IsAsked, variants: list[IsVariant]) → Result[IsImpl, Refused] = unless_refused(
+  is_refused(asked, variants),
+  IsImpl { asked, variants }
+)
+pub fn visit(asked: VisitAsked, generic: bool, held: list[Held]) → Result[
+  list[Held],
+  Refused
+] = unless_refused(visit_refused(asked, generic, held), held)
+pub fn facts(asked: FactsAsked, items: list[Fact]) → Result[
+  list[Accessor],
+  Refused
+] = unless_refused(facts_refused(asked, items), accessors(items))
+
+section codes_of_findings
+
+pub fn codes(word: text, variants: list[CodesVariant]) → Result[
+  list[Code],
+  Refused
+] = unless_refused(codes_refused(variants), declared(word, variants))
+
+section one_item_for_several_forms
+
+pub fn alike(names: list[text], forms: list[list[text]], item: list[text]) → Result[
+  list[list[text]],
+  Refused
+] = (
+  match names = [] ∨ forms = [] ∨ (∃ values ∈ forms · length(values) ≠ length(names))
+  | true → Result.err { error = Refused.a_form_misses_a_value }
+  | false → Result.ok { value = copies(item, names, forms) }
+)
+
+section schemas_a_tool_reads
+
+pub fn text_schema(input: DeriveInput, serde: SerdeText) → Result[SchemaImpl, Refused] = (
+  match input.shapes
+  | none → Result.err { error = Refused.a_union }
+  | _ → Result.ok { value = SchemaImpl.a_string { proven_by = serde } }
+)
+pub fn word_schema(generic: bool, variants: list[WordVariant]) → Result[SchemaImpl, Refused] = (
+  match generic ∨ (∃ v ∈ variants · ¬ v.unit)
+  | true → Result.err { error = Refused.not_a_plain_unit_enum }
+  | false → Result.ok { value = SchemaImpl.one_of { words = variants } }
+)
+pub fn fields_schema(input: DeriveInput, attrs: list[text]) → Result[SchemaImpl, Refused] = (
+  match input.shapes
+  | none → Result.err { error = Refused.a_union }
+  | _ → Result.ok {
+    value = SchemaImpl.of_a_copy { name = input.ident, attrs = read_by_schemars(attrs) }
+  }
+)

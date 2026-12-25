@@ -1,0 +1,50 @@
+# fair
+use std.sets
+
+section the_node_written_over_a_place
+
+pub record Written { from: int, to: int } where from ≤ to
+
+fn covers(one: Written, at: int) → bool = one.from ≤ at ∧ at < one.to
+
+pub fn innermost(spans: list[Written], at: int) → Written? ∈ Written? where (
+  (self = none ⇔ (∀ one ∈ spans · ¬ covers(one, at)))
+  ∧ (
+    self ≠ none
+    ⇒ (
+      self ∈ spans
+      ∧ covers(self, at)
+      ∧ (
+        ∀ one ∈ spans
+        · covers(one, at) ⇒ one.from < self.from ∨ (one.from = self.from ∧ self.to ≤ one.to)
+      )
+    )
+  )
+)
+
+pub rule r_a_node_inside_another_is_the_one_found must then (
+  ∀ outer, inner ∈ Written
+  · (
+    ∀ at ∈ int
+    · (
+      outer.from < inner.from ∧ inner.to ≤ outer.to ∧ covers(inner, at)
+      ⇒ innermost([outer, inner], at) = inner
+    )
+  )
+)
+
+pub rule r_past_every_node_none_is_found must then (
+  ∀ one ∈ Written · ∀ at ∈ int · at ≥ one.to ⇒ innermost([one], at) = none
+)
+
+pub rule r_a_node_is_found_from_its_first_place_on must then (
+  ∀ one ∈ Written · ∀ at ∈ int · innermost([one], at) = one ⇔ one.from ≤ at ∧ at < one.to
+)
+
+pub rule r_the_narrower_of_two_that_start_together_is_found must then (
+  ∀ wide, narrow ∈ Written
+  · (
+    wide.from = narrow.from ∧ narrow.from < narrow.to ∧ narrow.to < wide.to
+    ⇒ innermost([wide, narrow], narrow.from) = narrow
+  )
+)

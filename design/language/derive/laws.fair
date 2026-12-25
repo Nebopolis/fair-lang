@@ -1,0 +1,285 @@
+# fair
+use std.sets
+
+section what_an_accepted_derive_holds
+
+rule an_accepted_walk_is_of_a_known_shape_and_version must then (
+  ∀ input ∈ DeriveInput
+  · (
+    ∀ version ∈ text?
+    · (
+      match parts(input, version)
+      | Result.err → true
+      | Result.ok → input.shapes ≠ none ∧ (version = none ∨ version ∈ input.params)
+    )
+  )
+)
+rule a_field_is_walked_or_says_why_not must then (
+  ∀ ident ∈ text
+  · (
+    ∀ version ∈ text?
+    · (
+      ∀ shape ∈ list[Field]
+      · (
+        match walk_of(ident, [shape], version, FieldTrait.parts)
+        | Result.err → true
+        | Result.ok { @value } → (
+          ∀ f ∈ shape · f.is_text ∨ is_version(f.ty, version) ∨ (∃ run ∈ value.walked · f ∈ run)
+        )
+      )
+    )
+  )
+)
+rule an_accepted_newtype_ask_agrees_with_itself must then (
+  ∀ asked ∈ IsAsked
+  · (
+    ∀ variants ∈ list[IsVariant]
+    · (
+      is_refused(asked, variants) = none
+      ⇒ (
+        (asked.on = none ⇒ ¬ asked.generic ∧ ¬ asked.no_eq ∧ asked.forward = {})
+        ∧ (asked.narrowed ⇒ asked.opens_types)
+        ∧ (asked.phrased ⇒ Forwarded.word ∈ asked.forward)
+        ∧ (Forwarded.word ∈ asked.forward ∧ Forwarded.display ∈ asked.forward ⇒ asked.phrased)
+        ∧ (asked.generic ⇒ Forwarded.json_schema ∉ asked.forward)
+      )
+    )
+  )
+)
+rule an_accepted_variant_is_built_as_it_can_be must then (
+  ∀ asked ∈ IsAsked
+  · (
+    ∀ variants ∈ list[IsVariant]
+    · (
+      is_refused(asked, variants) = none
+      ⇒ (
+        ∀ v ∈ variants
+        · (
+          (asked.on = none ⇒ v.built = Built.unmarked)
+          ∧ (v.built = Built.from_its_field ⇒ v.fields = 1)
+          ∧ (asked.named ⇒ asked.facts ∧ v.holds_nothing)
+        )
+      )
+    )
+  )
+)
+rule a_reading_of_each_payload_tells_them_apart must then (
+  ∀ generic ∈ bool
+  · (
+    ∀ held ∈ list[Held]
+    · (
+      visit_refused(VisitAsked.each_reading, generic, held) = none
+      ⇒ sets.distinct(held_types(held)) ∧ Held.several ∉ held
+    )
+  )
+)
+rule a_reading_by_facts_meets_a_payload_in_every_variant must then (
+  ∀ generic ∈ bool
+  · (
+    ∀ held ∈ list[Held]
+    · (
+      (visit_refused(VisitAsked.facts, generic, held) = none ⇔ ¬ generic ∧ (∀ h ∈ held · h is one))
+      ∧ visit_refused(VisitAsked.mixed, generic, held) ≠ none
+    )
+  )
+)
+rule an_accepted_trait_of_facts_is_read_by_one_form must then (
+  ∀ asked ∈ FactsAsked
+  · (
+    ∀ items ∈ list[Fact]
+    · (
+      facts_refused(asked, items) = none
+      ⇒ (
+        (
+          ∀ f ∈ items
+          · (asked.of_payload ⇔ receiver_of(f) = Receiver.shared_self) ∧ f.form ≠ FactForm.other
+        )
+        ∧ (asked.phrased ⇒ ¬ asked.of_payload ∧ (∃ f ∈ items · is_name(f)))
+      )
+    )
+  )
+)
+rule an_accepted_spelling_holds_one_payload_at_most must then (
+  ∀ asked ∈ VariantsAsked
+  · (
+    ∀ all ∈ list[Spelled]
+    · (
+      variants_refused(asked, all) = none
+      ⇒ (
+        (asked.changes_the_tag ⇒ has_tag(asked))
+        ∧ (∀ p ∈ asked.projected · ¬ (p is refused))
+        ∧ (asked.spelling = EnumSpelling.words ⇒ (∀ v ∈ all · v.fields = 0))
+        ∧ (asked.spelling ≠ none ⇒ (∀ v ∈ all · v.fields ≤ 1))
+      )
+    )
+  )
+)
+rule an_accepted_spelling_gives_no_two_variants_one_word must then (
+  ∀ asked ∈ VariantsAsked
+  · (
+    ∀ all ∈ list[Spelled]
+    · (
+      variants_refused(asked, all) = none ∧ asked.spelling ≠ none
+      ⇒ sets.distinct(words_told_apart(asked, all))
+    )
+  )
+)
+rule an_accepted_kind_of_codes_weighs_each_once must then (
+  ∀ word ∈ text
+  · (
+    ∀ variants ∈ list[CodesVariant]
+    · (
+      match codes(word, variants)
+      | Result.err → true
+      | Result.ok { @value } → (
+        length(value) = length(variants)
+        ∧ sets.distinct(each v ∈ variants · v.code)
+        ∧ (∀ v ∈ variants · v.graded ⇔ v.severity = none)
+      )
+    )
+  )
+)
+rule an_accepted_copy_gives_one_item_a_form must then (
+  ∀ names, item ∈ list[text]
+  · (
+    ∀ forms ∈ list[list[text]]
+    · (
+      match alike(names, forms, item)
+      | Result.err → true
+      | Result.ok { @value } → (
+        names ≠ []
+        ∧ value ≠ []
+        ∧ length(value) = length(forms)
+        ∧ (∀ values ∈ forms · length(values) = length(names))
+      )
+    )
+  )
+)
+rule a_schema_of_words_is_of_units_alone must then (
+  ∀ generic ∈ bool
+  · (
+    ∀ variants ∈ list[WordVariant]
+    · (
+      match word_schema(generic, variants)
+      | Result.err → true
+      | Result.ok → ¬ generic ∧ (∀ v ∈ variants · v.unit)
+    )
+  )
+)
+rule only_the_phrase_alone_is_not_read_back must then (
+  ∀ says ∈ Says
+  · (
+    (SavedForm.deserialize ∈ saved_form(says) ⇔ says ≠ Says.phrase_alone)
+    ∧ (SavedForm.display ∈ saved_form(says) ⇔ says = Says.word)
+    ∧ SavedForm.serialize ∈ saved_form(says)
+  )
+)
+
+section what_a_derive_takes
+
+rule a_type_names_itself_by_name_or_as_self must then (
+  ∀ ident ∈ text
+  · (
+    ∀ args ∈ list[Ty]
+    · (
+      beside_self(Ty.path { name = ident, args }, ident) = {}
+      ∧ beside_self(Ty.path { name = "Self", args }, ident) = {}
+    )
+  )
+)
+rule a_type_beside_self_is_bound must then (
+  ∀ ident, outer, other ∈ text
+  · (
+    outer ≠ ident ∧ outer ≠ "Self"
+    ⇒ (
+      beside_self(
+        Ty.path {
+          name = outer,
+          args = [Ty.path { name = "Self", args = [] }, Ty.param { name = other }]
+        },
+        ident
+      )
+      = { Ty.param { name = other } }
+    )
+  )
+)
+rule a_bare_version_marked_text_is_refused must then (
+  ∀ ident ∈ text
+  · (
+    ∀ version ∈ text
+    · (
+      ∀ is_text ∈ bool
+      · (
+        match walk_of(
+          ident,
+          [[Field { ty = Ty.param { name = version }, is_text }]],
+          version,
+          FieldTrait.parts
+        )
+        | Result.err → is_text
+        | Result.ok { @value } → ¬ is_text ∧ value.bounds = {} ∧ value.walked = [[]]
+      )
+    )
+  )
+)
+rule a_leaf_walks_nothing must then (
+  ∀ input ∈ DeriveInput
+  · match leaf(input) | Result.err → true | Result.ok { @value } → value.walked = []
+)
+rule an_enum_that_asks_nothing_more_is_taken must then (
+  ∀ asked ∈ IsAsked
+  · (
+    ∀ variants ∈ list[IsVariant]
+    · (
+      asked.on = none
+      ∧ ¬ asked.generic
+      ∧ ¬ asked.named
+      ∧ ¬ asked.narrowed
+      ∧ ¬ asked.phrased
+      ∧ ¬ asked.no_eq
+      ∧ asked.forward = {}
+      ∧ (∀ v ∈ variants · v.built = Built.unmarked)
+      ⇒ is_refused(asked, variants) = none
+    )
+  )
+)
+rule a_constant_of_a_newtype_stands_for_a_unit_variant must then (
+  ∀ made ∈ IsImpl
+  · (
+    ∀ v ∈ IsVariant
+    · (
+      (v.built = Built.at_the_types_reach ⇒ made.is_unit(v) ⇔ v.holds_nothing)
+      ∧ (made.asked.on = none ∧ v.built = Built.unmarked ⇒ made.is_unit(v) ⇔ v.holds_nothing)
+      ∧ (made.asked.generic ⇒ ¬ made.lists_all())
+    )
+  )
+)
+rule a_name_is_a_constant_or_a_function_of_nothing must then (
+  ∀ fact ∈ Fact
+  · (
+    (fact.form = FactForm.constant ⇒ is_name(fact) ⇔ fact.name = "NAME")
+    ∧ (
+      fact.form = FactForm.function { receiver = Receiver.no_self, args = 0 }
+      ⇒ is_name(fact)
+      ⇔ fact.name = "name"
+    )
+    ∧ (is_name(fact) ⇒ fact.name ∈ { "NAME", "name" })
+  )
+)
+rule a_spelled_struct_needs_two_fields_and_a_separator must then (
+  ∀ sep ∈ text
+  · (
+    ∀ fields ∈ list[Field]
+    · (
+      ∀ from_end ∈ bool
+      · (
+        match spelled(sep, fields, from_end)
+        | Result.ok → length(fields) ≥ 2 ∧ sep ≠ ""
+        | Result.err → length(fields) < 2 ∨ sep = ""
+      )
+    )
+  )
+)
+rule a_name_is_replaced_by_its_value must then (
+  ∀ name, value ∈ text · replaced([name], [name], [value]) = [value]
+)

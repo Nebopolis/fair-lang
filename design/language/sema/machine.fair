@@ -1,0 +1,381 @@
+# fair
+use language.lang_base { Reported }
+use language.names { ConstId, MachineId, OpId, ProcessEvent, VariantId }
+use language.syntax { Grade, NodeRef }
+use language.terms { Callee, PatId, TermId }
+use language.types { StateSet }
+use std.sets
+
+section what_a_step_is
+
+pub enum Event = variant { id: VariantId } | `op` { id: OpId }
+record StepTake { guard: Event, taken: Event }
+
+pub enum Goes = state { states: StateSet } | `exit` | `stay` | `refuse`
+  op moves(self) → bool = self is state ∨ self is `exit`
+  op moves_out_of(self, state: VariantId) → bool = (
+    match self
+    | Goes.state { @states } → (∃ to ∈ each_state(states) · to ≠ state)
+    | Goes.exit → true
+    | _ → false
+  )
+  op exits_or_refuses(self) → bool = self is `exit` ∨ self is `refuse`
+
+fn each_state(states: StateSet) → list[VariantId]
+  | StateSet.are { @`each` } → `each`
+  | StateSet.choice { @`each`, etc } → `each`
+
+enum Guard = always | untaken | asks { asks: CaseAsks }
+record CaseAsks { holds: set[TermId], fails: set[TermId], pattern: PatId? }
+  op taken_where(self, holding: set[TermId]) → bool = (
+    self.holds ⊆ holding ∧ self.fails ∩ holding = {}
+  )
+
+record CallReach { callee: Callee, reads: Reach, writes: Reach }
+
+enum StepBy =
+  | case { nth: (int where self ≥ 0) }
+  | `otherwise`
+  | restart
+  | crash { of: (int where self ≥ 0), after: (int where self ≥ 0) }
+  | served { op: OpId }
+  subset takers = case | served
+
+record Step {
+  by: StepBy,
+  at: NodeRef,
+  from: Result[list[VariantId], Reported],
+  on: Result[list[StepTake], Reported],
+  guard: Result[Guard, Reported],
+  calls: list[CallReach],
+  reads: Reach,
+  writes: Reach,
+  to: Result[Goes, Reported],
+  shadowed: bool
+}
+  op moves(self) → bool = match self.to | Result.ok { value = @to } → to.moves() | _ → true
+  op frame(self, state: Place, place: Place) → Frame = (
+    match self.moves() ∧ state.meets(place)
+    | true → Frame.written
+    | false → self.writes.changes(place)
+  )
+  op takes(self) → list[StepTake] = match self.on | Result.ok { @value } → value | _ → []
+  op leaves(self) → list[VariantId] = match self.from | Result.ok { @value } → value | _ → []
+  op ends(self) → bool = (
+    match self.to | Result.ok { value = @to } → to.exits_or_refuses() | _ → false
+  )
+  op ends_run(self, `terminal`: set[VariantId]) → bool = (
+    match self.to
+    | Result.ok { value = Goes.exit } → true
+    | Result.ok { value = Goes.state { @states } } → (∀ to ∈ each_state(states) · to ∈ `terminal`)
+    | _ → false
+  )
+  op always_taken(self) → bool = (
+    match self.guard
+    | Result.ok { value = Guard.always } → true
+    | Result.ok { value = Guard.asks { @asks } } → (
+      asks.holds = {} ∧ asks.fails = {} ∧ asks.pattern = none
+    )
+    | _ → false
+  )
+
+rule r_a_step_that_moves_writes_the_state must then (
+  ∀ step ∈ Step · ∀ state ∈ Place · step.moves() ⇒ step.frame(state, state) = Frame.written
+)
+rule r_a_target_that_does_not_read_may_move must then (
+  ∀ step ∈ Step · step.to is err ⇒ step.moves() ∧ ¬ step.ends()
+)
+
+section the_cases_of_a_transition
+
+record CaseParts {
+  guard: TermId?,
+  nondet: bool,
+  to: Result[Goes, Reported],
+  calls: list[CallReach]
+}
+record StepParts { when: TermId?, cases: list[CaseParts] }
+  op above(self, nth: int) → list[CaseParts] = (
+    each part ∈ take(self.cases, nth) where ¬ part.nondet · part
+  )
+  op asks(self, nth: int, part: CaseParts, pattern: PatId?) → CaseAsks = CaseAsks {
+    holds = given_terms([self.when, part.guard]),
+    fails = given_terms(each one ∈ self.above(nth) · one.guard),
+    pattern
+  }
+  op shadowed(self, nth: int, part: CaseParts) → bool = (
+    ¬ part.nondet ∧ (∃ one ∈ self.above(nth) · one.guard = none)
+  )
+
+fn given_terms(terms: list[TermId?]) → set[TermId] = sets.union_all(
+  each term ∈ sets.set_of(terms) · match term | none → {} | @term → { term }
+)
+
+rule r_the_first_case_that_holds_is_the_one_taken must then (
+  ∀ parts ∈ StepParts
+  · (
+    ∀ holding ∈ set[TermId]
+    · (
+      ∀ i, j ∈ 0 .. 2
+      · (
+        match (nth(parts.cases, i), nth(parts.cases, j))
+        | (@one, @two) when one ≠ none ∧ two ≠ none ∧ i < j ∧ ¬ one.nondet ∧ ¬ two.nondet → (
+          parts.asks(i, one, none).taken_where(holding)
+          ∧ parts.asks(j, two, none).taken_where(holding)
+          ⇒ parts.shadowed(j, two)
+        )
+        | _ → true
+      )
+    )
+  )
+)
+
+section the_steps_a_line_implies
+
+record Otherwise { stays: bool, refuses: bool }
+
+fn otherwise_steps(model: MachineModel, ops: list[OpId], events: list[VariantId]) → list[
+  Step
+] = flatten(
+  [
+    match model.otherwise.refuses
+    | true → [
+      implied_step(
+        model,
+        StepBy.otherwise,
+        each id ∈ ops · Event.op { id },
+        Guard.untaken,
+        Goes.refuse
+      )
+    ]
+    | false → [],
+    match model.otherwise.stays
+    | true → [
+      implied_step(
+        model,
+        StepBy.otherwise,
+        each id ∈ events · Event.variant { id },
+        Guard.untaken,
+        Goes.stay
+      )
+    ]
+    | false → []
+  ]
+)
+
+fn process_steps(
+  model: MachineModel,
+  named: set[ProcessEvent],
+  restarted: VariantId,
+  crashed: VariantId
+) → set[Step] = (
+  (match ProcessEvent.restarted ∈ named | true → { restart_step(model, restarted) } | false → {})
+  ∪ (match ProcessEvent.crashed ∈ named | true → crash_steps(model, crashed) | false → {})
+)
+
+rule r_no_machine_restarts_unless_a_rule_asks must then (
+  ∀ model ∈ MachineModel
+  · ∀ restarted, crashed ∈ VariantId · process_steps(model, {}, restarted, crashed) = {}
+)
+
+fn restart_step(model: MachineModel, restarted: VariantId) → Step = implied_step(
+  model,
+  StepBy.restart,
+  [Event.variant { id = restarted }],
+  Guard.always,
+  Goes.state { states = model.initial }
+)
+
+fn crash_steps(model: MachineModel, crashed: VariantId) → set[Step] = sets.union_all(
+  each at ∈ 0 .. length(model.steps) - 1
+  · (
+    match nth(model.steps, at)
+    | @step when step ≠ none ∧ step.by is case → (
+      each after ∈ 0 .. length(step.calls) - 1 · crash_step(step, at, after, crashed, model.initial)
+    )
+    | _ → {}
+  )
+)
+
+fn crash_step(
+  step: Step,
+  at: (int where self ≥ 0),
+  after: (int where self ≥ 0),
+  crashed: VariantId,
+  first_states: StateSet
+) → Step = Step {
+  ...step,
+  by = StepBy.crash { of = at, after },
+  on = (
+    match step.on
+    | Result.ok { @value } → Result.ok {
+      value = (
+        each one ∈ value · StepTake { guard = one.guard, taken = Event.variant { id = crashed } }
+      )
+    }
+    | Result.err { @error } → Result.err { error }
+  ),
+  calls = take(step.calls, after + 1),
+  writes = written_by(take(step.calls, after + 1)),
+  to = Result.ok { value = Goes.state { states = first_states } }
+}
+
+fn implied_step(
+  model: MachineModel,
+  `by`: StepBy,
+  events: list[Event],
+  guard: Guard,
+  to: Goes
+) → Step = Step {
+  `by`,
+  at = model.at,
+  from = Result.ok { value = model.sort },
+  on = Result.ok { value = each event ∈ events · StepTake { guard = event, taken = event } },
+  guard = Result.ok { value = guard },
+  calls = [],
+  reads = Reach.places { each = {} },
+  writes = Reach.places { each = {} },
+  to = Result.ok { value = to },
+  shadowed = false
+}
+
+fn written_by(calls: list[CallReach]) → Reach
+  | [] → Reach.places { each = {} }
+  | [@call, ...@rest] → call.writes.join(written_by(rest))
+
+rule r_otherwise_changes_nothing must then (
+  ∀ model ∈ MachineModel
+  · (
+    ∀ ops ∈ list[OpId]
+    · (
+      ∀ events ∈ list[VariantId]
+      · (
+        ∀ step ∈ otherwise_steps(model, ops, events)
+        · ¬ step.moves() ∧ step.writes = Reach.places { each = {} } ∧ ¬ step.always_taken()
+      )
+    )
+  )
+)
+rule r_a_crash_starts_again_under_the_guard_of_its_case must then (
+  ∀ step ∈ Step
+  · (
+    ∀ at, after ∈ (int where self ≥ 0)
+    · (
+      ∀ crashed ∈ VariantId
+      · (
+        ∀ first_states ∈ StateSet
+        · (
+          match crash_step(step, at, after, crashed, first_states)
+          | @crash → crash.moves() ∧ crash.guard = step.guard ∧ crash.from = step.from
+        )
+      )
+    )
+  )
+)
+rule r_rules_see_a_crash_as_crashed must then (
+  ∀ step ∈ Step
+  · (
+    ∀ crashed ∈ VariantId
+    · (
+      ∀ first_states ∈ StateSet
+      · (
+        ∀ one ∈ crash_step(step, 0, 0, crashed, first_states).takes()
+        · one.taken = Event.variant { id = crashed }
+      )
+    )
+  )
+)
+
+fn served_step(model: MachineModel, id: OpId, `reads`: Reach, `writes`: Reach) → Step = Step {
+  ...implied_step(model, StepBy.served { op = id }, [Event.op { id }], Guard.always, Goes.stay),
+  reads = `reads`,
+  writes = `writes`
+}
+
+record Serving { ruling: set[MachineId], at_home: set[MachineId], taken_at_home: bool }
+  op serves_by(self, own: bool) → set[MachineId]? = (
+    match (own, self.taken_at_home, self.ruling)
+    | (true, _, _) → self.ruling
+    | (_, true, _) → none
+    | (_, _, @ruling) when ruling ≠ {} → (match length(ruling) = 1 | true → ruling | false → none)
+    | _ → (match length(self.at_home) = 1 | true → self.at_home | false → none)
+  )
+
+rule r_an_op_rules_serve_is_taken_in_every_state must then (
+  ∀ model ∈ MachineModel
+  · (
+    ∀ id ∈ OpId
+    · (
+      ∀ `reads`, `writes` ∈ Reach
+      · (
+        match served_step(model, id, `reads`, `writes`)
+        | @step → step.always_taken() ∧ step.leaves() = model.sort ∧ ¬ step.moves()
+      )
+    )
+  )
+)
+
+section what_a_machine_is
+
+record MachineModel {
+  id: MachineId,
+  at: NodeRef,
+  state: Place,
+  instance: Place,
+  collection: Place?,
+  sort: list[VariantId],
+  initial: StateSet,
+  terminal: set[VariantId],
+  otherwise: Otherwise,
+  steps: list[Step]
+}
+  op takers(self, state: VariantId, event: Event) → list[Step] = (
+    each step ∈ self.steps
+    where (
+      step.by ∈ StepBy.takers
+      ∧ state ∈ self.sort
+      ∧ state ∈ step.leaves()
+      ∧ (∃ one ∈ step.takes() · one.guard = event)
+    )
+    · step
+  )
+  op overlaps(self, step: Step, other: Step, state: VariantId, event: Event) → bool = (
+    step.at ≠ other.at ∧ step ∈ self.takers(state, event) ∧ other ∈ self.takers(state, event)
+  )
+  op untaken(self, state: VariantId, event: Event, brought: bool) → UntakenPair = (
+    match (event, self.otherwise, state ∈ self.terminal, brought)
+    | (Event.variant { etc }, Otherwise { stays = true, etc }, _, _) → UntakenPair.stays
+    | (Event.op { etc }, Otherwise { refuses = true, etc }, _, _) → UntakenPair.refused
+    | (_, _, true, _) → UntakenPair.kept
+    | (_, _, _, false) → UntakenPair.not_brought
+    | _ → UntakenPair.owed
+  )
+
+enum UntakenPair = stays | refused | kept | not_brought | owed
+
+rule r_only_what_something_brings_is_owed must then (
+  ∀ model ∈ MachineModel
+  · (
+    ∀ state ∈ VariantId
+    · (
+      ∀ event ∈ Event
+      · (
+        ∀ brought ∈ bool
+        · model.untaken(state, event, brought) = UntakenPair.owed ⇒ brought ∧ state ∉ model.terminal
+      )
+    )
+  )
+)
+rule r_what_the_line_implies_takes_no_pair must then (
+  ∀ model ∈ MachineModel
+  · (
+    ∀ state ∈ VariantId
+    · (
+      ∀ event ∈ Event
+      · (
+        ∀ step ∈ model.takers(state, event)
+        · step.by ≠ StepBy.otherwise ∧ step.by ≠ StepBy.restart ∧ ¬ (step.by is crash)
+      )
+    )
+  )
+)

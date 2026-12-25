@@ -1,0 +1,68 @@
+# fair
+use language.base { DesignPath, FolderPath, Name, NodeKey, PathChange, ShortHash }
+use std.observed { observed }
+use std.language { node_kind }
+
+section ids_table
+
+pub record RowMeta {
+  kind: node_kind,
+  folder: FolderPath,
+  parent: NodeKey?,
+  name: Name?,
+  fingerprint: ShortHash
+}
+pub record IdsRow { id: NodeKey, meta: RowMeta }
+
+pub enum RowFault = version | cells | key | kind | folder | parent | name | fingerprint
+pub record UnreadRow { line: int, why: RowFault }
+pub record IdsRead { rows: set[IdsRow], unread: list[UnreadRow], version_bad: bool }
+
+fn row_of(rows: set[IdsRow], id: NodeKey) → IdsRow? = sole(each r ∈ rows where r.id = id · r)
+  rule row_of_has_the_key must when result ≠ none then result ∈ rows ∧ result.id = id
+
+const ids_header: text = "# fair-ids 1"
+
+fn read_ids(table: DesignText?) → IdsRead ∈ IdsRead where (
+  (table = none ⇒ self = IdsRead { rows = {}, unread = [], version_bad = false })
+  ∧ (
+    table ≠ none ∧ self.rows = {} ∧ self.unread = [] ∧ ¬ self.version_bad
+    ⇒ trim(table.text) ∈ { "", ids_header }
+  )
+)
+
+fn write_ids(rows: set[IdsRow]) → DesignText? ∈ DesignText? where (
+  read_ids(self) = IdsRead { rows, unread = [], version_bad = false }
+)
+
+section writes_that_meet
+
+fn row_onto(`over`: IdsRow?, written: IdsRow?, own: IdsRow?) → IdsRow? = (
+  match written = `over` | true → own | false → written
+)
+
+fn reloaded(held: DesignText?, change: PathChange?, now: DesignText?) → DesignText? = (
+  match change | none → held | PathChange.removed → none | _ → now
+)
+
+type Meaning
+fn meaning_of(held: DesignText) → Meaning ∈ Meaning
+  via observed
+
+fn spelled(held: DesignText) → DesignText? ∈ DesignText? where (
+  self ≠ none ⇒ spelled(self) = self ∧ meaning_of(self) = meaning_of(held)
+)
+
+fn file_written(held: DesignText) → DesignText? = (
+  match spelled(held) = held | true → none | false → spelled(held)
+)
+  rule file_written_says_what_the_file_said must when result ≠ none then (
+    meaning_of(result) = meaning_of(held)
+  )
+
+fn reads_as_nothing(table: DesignText) → bool = (
+  read_ids(table) = IdsRead { rows = {}, unread = [], version_bad = false }
+)
+  rule reads_as_nothing_only_where_nothing_is_written must when result then (
+    trim(table.text) = "" ∨ trim(table.text) = ids_header
+  )

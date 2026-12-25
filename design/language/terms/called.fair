@@ -1,0 +1,66 @@
+# fair
+use language.names { AnswerId, Callable, EffectId, FnId, MethodId, OpId, ParamId }
+
+section what_a_call_calls
+
+pub enum Callee =
+  | function { of: FnId }
+  | method { of: MethodId }
+  | made { of: StepMade }
+  | on_value { of: Provided }
+pub enum StepMade =
+  | by_effect { of: EffectId }
+  | by_method { of: MethodId }
+  | by_op { of: OpId }
+  | by_provider { of: Provided }
+pub enum Provided = answer { of: AnswerId } | contract { of: OpId }
+pub enum ReadBy =
+  | from_function { of: FnId }
+  | from_method { of: MethodId }
+  | from_answer { of: AnswerId }
+  | from_op { of: OpId }
+
+pub fn makes_step(c: Callee) = c is made
+pub fn through(called: OpId, stated: AnswerId?) → Provided = (
+  match stated | none → contract { of = called } | @found → answer { of = found }
+)
+pub fn callee_of(p: Provided, is_made: bool) → Callee = (
+  match is_made | true → made { of = by_provider { of = p } } | false → on_value { of = p }
+)
+  rule only_what_a_step_makes_makes_a_step must then makes_step(result) = is_made
+pub fn read_by(c: Callee) → ReadBy?
+  | function { of = @f } → from_function { of = f }
+  | method { of = @m } → from_method { of = m }
+  | on_value { of = answer { of = @a } } → from_answer { of = a }
+  | on_value { of = contract { of = @o } } → from_op { of = o }
+  | made { etc } → none
+  rule a_contract_is_read_of_no_step must then result = none ⇔ makes_step(c)
+pub fn callable(c: Callee) → Callable?
+  | function { of = @f } → Callable.fn { id = f }
+  | method { of = @m } → Callable.method { id = m }
+  | on_value { of = answer { of = @a } } → Callable.answer { id = a }
+  | made { of = by_provider { of = answer { of = @a } } } → Callable.answer { id = a }
+  | _ → none
+  rule a_provider_gives_one_body_made_or_not must then (
+    ∀ p ∈ Provided · c = callee_of(p, true) ⇒ result = callable(callee_of(p, false))
+  )
+pub fn callee_read(r: ReadBy) → Callee
+  | from_function { of = @f } → function { of = f }
+  | from_method { of = @m } → method { of = m }
+  | from_answer { of = @a } → on_value { of = answer { of = a } }
+  | from_op { of = @o } → on_value { of = contract { of = o } }
+  rule it_reads_back_as_itself must then read_by(result) = r
+
+section what_a_call_passes
+
+pub enum Passed = a_param { id: ParamId } | the_answering | an_input { place: int }
+pub fn passes(c: Callee, takes: (int where self ≥ 0)) → list[Passed] ∈ list[Passed] where (
+  match c
+  | on_value { etc } → self = [the_answering] ++ inputs(takes)
+  | made { of = by_provider { etc } } → self = [the_answering] ++ inputs(takes)
+  | made { of = by_op { etc } } → self = []
+  | _ → length(self) = takes ∧ (∀ i ∈ 0 .. takes - 1 · nth(self, i) is a_param)
+)
+fn inputs(n: (int where self ≥ 0)) → list[Passed] ∈ list[Passed] where (
+  length(self) = n ∧ (∀ i ∈ 0 .. n - 1 · nth(self, i) = an_input { place = i })
+)

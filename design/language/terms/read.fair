@@ -1,0 +1,6 @@
+# fair
+
+section read_by_sema
+pub type LocalId
+pub type PatId
+pub type TermId
