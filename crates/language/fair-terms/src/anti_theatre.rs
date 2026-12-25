@@ -1097,6 +1097,8 @@ pub(crate) fn literal_rule_parts(term: TermRef<'_>) -> (bool, bool) {
     let vals = fold_constants(body, &post_order(body, term.id));
 
     while let Some(tid) = stack.pop() {
+        // A variant's name is the design's own text, as any other name is.
+        has_domain_or_var |= body.term(tid).is_variants_name();
         if has_domain_or_var {
             break;
         }

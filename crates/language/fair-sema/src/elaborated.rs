@@ -13,10 +13,11 @@ use fair_names::layer::Files;
 use fair_names::marks::Role;
 use fair_names::scope::ScopeId;
 use fair_names::standard::StdError;
-use fair_names::symbols::{AnswerId, Callable, Doer, FieldId, Group as _, RecordId};
+use fair_names::symbols::{AnswerId, Callable, Doer, EnumId, FieldId, Group as _, RecordId};
 use fair_syntax::NodeRef;
-use fair_terms::{CallRef, Callee, Op, Terms};
+use fair_terms::{CallRef, Callee, Op, Operation, Terms};
 use fair_types::SignedFiles;
+use fair_types::fit::Coercion;
 use fair_types::read::Reader;
 
 use crate::HasTypes;
@@ -29,7 +30,8 @@ use crate::form::{
     StepParts, ValueParts,
 };
 use crate::model::{Modelled, StageGround, StdModel};
-use crate::std_items::{Claims, Vocab};
+use crate::std_items::role::ModelFn;
+use crate::std_items::{Claims, GivenFn, Vocab};
 use crate::term::{Body, BodyId, Keyed, Opened, Opens, Viewed};
 
 /// Every body of std or of a design, each by the declaration whose line
@@ -510,6 +512,22 @@ pub(crate) fn calls_reading_design<'t>(
     })
 }
 
+/// The enum whose variants alone `call` can name: a `name_of` of a value of
+/// one enum. None for every other call, and for a `name_of` of a node.
+pub(crate) fn enum_named(call: CallRef<'_>, signed: &SignedFiles, vocab: &Vocab) -> Option<EnumId> {
+    let given = vocab.given_fn(call.callee.fn_id()?);
+    if !matches!(given, Some(GivenFn::Model(ModelFn::NameOf))) {
+        return None;
+    }
+    let named = call.args().next()?;
+    let of = match named.form() {
+        fair_terms::Form::Op(Operation::Coerce(Coercion::Variant(_), of)) => of,
+        _ => named,
+    };
+    let heads = signed.types().ty(of.ty()).head_syms();
+    heads.into_iter().find_map(EnumId::of)
+}
+
 /// Whether `terms` reads the design's nodes by a computed operation, or by the
 /// fields of a std record that hold a node's.
 pub(crate) fn reads_nodes(terms: &Terms, signed: &SignedFiles) -> bool {
@@ -520,8 +538,10 @@ pub(crate) fn reads_nodes(terms: &Terms, signed: &SignedFiles) -> bool {
 }
 
 fn rule_reads(terms: &Terms, rule: &RuleParts, signed: &SignedFiles, vocab: &Vocab) -> RuleReads {
+    let mut calls = calls_reading_design(terms, vocab);
+    // The name of a value of an enum is a value, as the value itself is.
     let reflects =
-        calls_reading_design(terms, vocab).next().is_some() || reads_nodes(terms, signed);
+        calls.any(|call| enum_named(call, signed, vocab).is_none()) || reads_nodes(terms, signed);
     if rule.when.is_none()
         && rule.on.is_empty()
         && rule.stands.in_design()
