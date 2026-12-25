@@ -20,7 +20,9 @@ pub enum Fixes =
     match self
     | Fixes.equals { @unknown, etc } → { unknown }
     | Fixes.flag { @field, etc } → { Unknown.field { id = field } }
-    | Fixes.built { etc } → { Unknown.result }
+    | Fixes.built { @fields, etc } → (
+      { Unknown.result } ∪ (each one ∈ fields.unknowns() where one is next · one)
+    )
     | Fixes.guarded { @cases, etc } → sets.union_all(each one ∈ cases · one.fixes.unknowns())
     | Fixes.in_turn { @parts } → sets.union_all(each one ∈ parts · one.unknowns())
     | Fixes.split { @arms } → sets.union_all(each one ∈ arms · one.unknowns())
@@ -71,12 +73,29 @@ rule r_a_guard_not_shown_to_cover_leaves_inputs_unanswered must then (
     · ¬ Fixes.through { inner = Fixes.guarded { cases, uncovered = at } }.covers_every_input()
   )
 )
-rule r_a_built_record_fixes_the_whole_result must then (
+rule r_a_built_record_fixes_the_result_whole_and_what_is_written_beside_it must then (
   ∀ `of` ∈ RecordId
-  · ∀ fields ∈ Fixes · Fixes.built { `of`, fields }.unknowns() = { Unknown.result }
+  · (
+    ∀ fields ∈ Fixes
+    · (
+      ∀ one ∈ Fixes.built { `of`, fields }.unknowns()
+      · one = Unknown.result ∨ (one is next ∧ one ∈ fields.unknowns())
+    )
+  )
 )
 
-pub fn fixed(`of`: Callable, asked: set[Unknown]) → Result[Fixed, Unfixed] ∈ Result[
-  Fixed,
-  Unfixed
-] where match self | Result.ok { @value } → value.asked = asked | _ → true
+enum AskedOf = a_where | a_rule { has_result: bool, written: set[FieldId] }
+  op asked(self) → set[Unknown] = (
+    match self
+    | AskedOf.a_where → { Unknown.result }
+    | AskedOf.a_rule { @has_result, @written } → (
+      (match has_result | true → { Unknown.result } | false → {})
+      ∪ (each id ∈ written · Unknown.next { id })
+    )
+  )
+
+fn asked_of(`of`: Callable) → AskedOf ∈ AskedOf
+
+pub fn fixed(`of`: Callable) → Result[Fixed, Unfixed] ∈ Result[Fixed, Unfixed] where (
+  match self | Result.ok { @value } → value.asked = asked_of(`of`).asked() | _ → true
+)

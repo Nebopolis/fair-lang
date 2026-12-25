@@ -2,6 +2,7 @@
 use std.sets
 use language.names { Sym }
 use language.syntax { NodeRef }
+use language.types { TyId }
 use language.value { EvalValue, NoValue, depth_most, work_most }
 
 section locals
@@ -40,7 +41,10 @@ rule as_many_frames_as_the_bound_open_above_the_goals_own must then (
 
 type Bodies = int where self ≥ 0
 
-enum Kept = call { function: Sym, args: list[EvalValue] } | declared { of: Sym }
+enum Kept =
+  | call { function: Sym, args: list[EvalValue] }
+  | declared { of: Sym }
+  | picks { nth: int }
 
 record GoalWork { left: (int where self ∈ 0 .. work_most) = work_most, charged: set[Kept] = {} }
   op take(self, bodies: Bodies) → bool writes self.left
@@ -49,8 +53,8 @@ record GoalWork { left: (int where self ∈ 0 .. work_most) = work_most, charged
       | true → result ∧ self.left' = self.left - bodies
       | false → ¬ result ∧ self.left' = 0
     )
-  op refused(self, open: int, bodies: Bodies, at: NodeRef) → NoValue? = (
-    match (past_frames(open), bodies ≤ self.left)
+  op refused(self, open: int, computed_apart: bool, bodies: Bodies, at: NodeRef) → NoValue? = (
+    match (past_frames(open) ∧ ¬ computed_apart, bodies ≤ self.left)
     | (true, _) → NoValue.past { bound = language.value.Bound.depth, at }
     | (_, false) → NoValue.past { bound = language.value.Bound.work, at }
     | _ → none
@@ -59,10 +63,27 @@ record GoalWork { left: (int where self ∈ 0 .. work_most) = work_most, charged
       open ≤ frames_most ∧ bodies ≤ self.left
     ) then result = none
   op owed(self, kept: Kept, bodies: Bodies) → Bodies writes self.charged
-    rule a_goal_pays_once_for_what_any_goal_computed must then (
-      self.charged' = self.charged ∪ { kept }
-      ∧ (match kept ∈ self.charged | true → result = 0 | false → result = bodies)
+    rule a_goal_pays_once_for_a_value_or_an_index_and_for_each_call must then (
+      match kept
+      | Kept.call → result = bodies ∧ self.charged' = self.charged
+      | _ → (
+        self.charged' = self.charged ∪ { kept }
+        ∧ (match kept ∈ self.charged | true → result = 0 | false → result = bodies)
+      )
     )
+
+section a_value_made_again_at_a_wider_type
+
+record Widening { from: TyId, to: TyId }
+
+fn widening_inside(outer: list[Widening], next: Widening) → Result[list[Widening], NoValue] = (
+  match next ∈ outer
+  | true → Result.err { error = NoValue.unread { ty = next.from } }
+  | false → Result.ok { value = outer ++ [next] }
+)
+  rule no_type_is_made_again_inside_itself must when sets.distinct(outer) then (
+    match result | Result.ok { @value } → sets.distinct(value) | _ → true
+  )
 
 section kept_for_every_goal
 

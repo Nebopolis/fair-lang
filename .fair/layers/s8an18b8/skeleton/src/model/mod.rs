@@ -17,6 +17,7 @@ pub mod machine;
 pub mod place;
 mod reach;
 pub mod roles;
+pub mod start;
 pub mod surface;
 pub mod value;
 pub mod view;
@@ -171,6 +172,9 @@ pub struct Modelled {
     /// The rules of what no step changes that each machine's steps start by,
     /// built on the first ask.
     at_rest: OnceLock<BTreeMap<MachineId, Box<[RuleId]>>>,
+    /// The rules of a state each state a run starts in meets, by name, built on
+    /// the first ask.
+    at_start: OnceLock<Vec<start::AtStart>>,
 }
 
 impl Diagnosed for Modelled {
@@ -226,6 +230,12 @@ impl Modelled {
         todo!()
     }
 
+    /// Each rule of a state over places that nothing in the design changes,
+    /// with the places it reads.
+    fn resting(&self) -> Vec<(RuleId, place::Reach)> {
+        todo!()
+    }
+
     fn every_at_rest(&self) -> BTreeMap<MachineId, Box<[RuleId]>> {
         todo!()
     }
@@ -235,6 +245,11 @@ impl Modelled {
     /// write some of it.
     #[must_use]
     pub fn changes_beside_steps(&self, place: &place::Place) -> bool {
+        todo!()
+    }
+
+    /// What may change at no step of a machine.
+    fn beside_steps(&self) -> &place::Reach {
         todo!()
     }
 

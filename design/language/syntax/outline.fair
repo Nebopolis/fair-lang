@@ -11,7 +11,11 @@ pub opaque record Spot { spot: Spotted }
     | Spotted.case { etc } → PartKind.case
     | Spotted.via { etc } → PartKind.via
   )
-enum Spotted = node { at: Slot } | case { of_node: Slot, at: NonNeg } | `via` { line: NonNeg }
+    rule every_spot_has_a_kind must then result ≠ none
+enum Spotted =
+  | node { at: (Slot where self.arena ∉ Arena.inner) }
+  | case { of_node: Slot, at: NonNeg }
+  | `via` { line: NonNeg }
 
 pub opaque record OwnLine { at: Origin, comment: Origin?, exported: bool }
   pub op bare(self) → Span? = (
@@ -98,10 +102,10 @@ fn agrees(said_by: SaysBy, bound: BoundTo?, has_cases: bool) → bool = (
 )
 fn says_what_is_bound(said: Says?, form: Form?) → bool = (
   match (said, form)
-  | (none, Form.rule { etc }) → false
+  | (none, Form.rule { @decl }) → decl.head is err
   | (none, @some ∈ Form) → bound_of(some) = none
   | (none, none) → true
-  | (@one ∈ Says, Form.rule { etc }) → one.said_by ∈ SaysBy.of_a_value
+  | (@one ∈ Says, Form.rule { @decl }) → decl.head is ok ∧ one.said_by ∈ SaysBy.of_a_value
   | (@one ∈ Says, @some ∈ Form) → (
     match bound_of(some)
     | (@bound, @has_cases) → agrees(one.said_by, bound, has_cases)

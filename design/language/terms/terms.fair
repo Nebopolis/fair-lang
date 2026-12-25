@@ -48,7 +48,7 @@ pub enum Operation =
   | set_op { by: SetMade }
   | is_subset
   | concat
-  | written_out { as_set: bool }
+  | written_out { kind: WrittenKind }
   | range
   | read_field { field: FieldId }
   | tuple_index { place: int }
@@ -58,6 +58,7 @@ pub enum Operation =
   | make { of: Constructed, plain: bool, given_fields: list[FieldId], defaults: set[FieldId] }
   | is_member
   | in_type { ty: TyId }
+pub enum WrittenKind = a_list | a_set | a_map | a_tuple
 pub enum Constructed = a_variant { of: VariantId } | a_record { of: Sym }
 pub enum Binding = every | some | how_many | total | each_of | least | greatest
 pub enum Domain = collection | of_type { ty: TyId } | from_to { ty: TyId }
@@ -66,7 +67,7 @@ pub enum Undecided = hole { it: LocalRef? } | among { it: LocalRef? } | first_by
 pub enum PlaceRoot = rooted_local { of: LocalRef } | rooted_state { place: StatePlace }
 pub record Place { root: PlaceRoot, fields: list[FieldId] }
 pub type StatePlace
-pub record LocalRef { name: text, ty: TyId, stands_for: LocalRoot }
+pub record LocalRef { id: LocalId, name: text, ty: TyId, stands_for: LocalRoot }
 pub fn may_change(root: PlaceRoot, of_an_effect: bool, writes_this: bool) → bool
   | rooted_state { etc }, _, _ → true
   | rooted_local { of = @l }, @of_an_effect, @writes_this → (
@@ -86,7 +87,12 @@ pub fn extent(t: TermRef) → ReadDepth = deepest(
 )
 pub fn reads_state(t: TermRef) → bool = (
   match t.form
-  | { held, primed } → true
+  | held { etc } → true
+  | primed { @place } → (
+    match place.root
+    | rooted_state { etc } → true
+    | rooted_local { of = @l } → l.stands_for = LocalRoot.instance
+  )
   | local { of = @l } → l.stands_for = LocalRoot.instance
   | error { etc } → false
   | _ → (∃ part ∈ t.parts · reads_state(part))
@@ -110,10 +116,13 @@ pub fn native_value(native: Op, args: list[EvalValue], at: NodeRef) → Evaluate
   match std_says(native, args)
   | none → self is err
   | @told → (
-    self = Result.ok { value = told }
-    ∨ self = Result.err { error = NoValue.arith { why = NumError.out_of_range, at } }
+    match stays_in_range(native, args)
+    | true → self = Result.ok { value = told }
+    | false → self = Result.err { error = NoValue.arith { why = NumError.out_of_range, at } }
   )
 )
+fn stays_in_range(native: Op, args: list[EvalValue]) → bool ∈ bool
+  via observed.observed
 fn std_says(native: Op, args: list[EvalValue]) → EvalValue? ∈ EvalValue? where (
   length(args) ≠ arity(native) ⇒ self = none
 )

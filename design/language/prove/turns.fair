@@ -5,8 +5,13 @@ section turns_verdicts
 
 enum Verdict = holds { evidence: Evidence } | breaks | undecided { why: Blocker } | faulted
 
-record Evidence { kind: EvidenceKind, laws: set[Law] = {}, size: Size = 1 }
-record Blocker { kind: BlockerKind, call: Law? = none, left_out: bool = false }
+record Evidence { kind: EvidenceKind, laws: set[Law] = {}, size: Size = 1 } where (
+  laws ≠ {} ⇒ kind = EvidenceKind.proved
+)
+record Blocker { kind: BlockerKind, call: Claim? = none, left_out: bool = false } where (
+  (left_out ⇒ kind = BlockerKind.unmeant)
+  ∧ (call ≠ none ⇒ kind ∈ { BlockerKind.unconfirmed, BlockerKind.uncomputed })
+)
 
 fn ruling_of(verdict: Verdict) → Ruling
   | Verdict.holds { @evidence } → Ruling.holds { evidence = evidence.kind }
@@ -20,15 +25,22 @@ fn laws_of(verdict: Verdict) → set[Law]
 
 fn is_sound(goal: Goal, verdict: Verdict) → bool
   | _, Verdict.holds { @evidence } → (
-    (evidence.kind.shows() ⇒ is_true(goal))
+    (evidence.kind.shows() ∧ are_so(evidence.laws) ⇒ is_true(goal))
+    ∧ (evidence.kind = EvidenceKind.satisfied ⇒ goal.holds_where_one_state_does)
     ∧ (
       evidence.kind = EvidenceKind.up_to
-      ⇒ goal.marked = evidence.size ∧ is_true_to(goal, evidence.size)
+      ⇒ goal.marked = evidence.size ∧ is_kept_to(goal, evidence.size)
     )
     ∧ (is_stated(verdict) ⇒ goal.law = LawOrigin.stated)
   )
-  | _, Verdict.breaks → ¬ is_true(goal)
+  | _, Verdict.breaks → (
+    match goal.form ∈ GoalForm.over_runs
+    | true → may_break_from_an_allowed_state(goal)
+    | false → ¬ is_true(goal)
+  )
   | _, _ → true
+
+fn is_kept_to(goal: Goal, size: Size) → bool = goal.law = LawOrigin.stated ∨ is_true_to(goal, size)
 
 fn is_stated(verdict: Verdict) → bool = (
   match verdict
@@ -51,11 +63,27 @@ section turns_tactics
 
 enum Trusted = every_law | promises
 
-record Ruled { said: Result[Verdict, DesignError], left: NonNeg }
+record Ruled {
+  said: Result[Verdict, DesignError],
+  left: NonNeg,
+  names_unmet_calls: bool = false
+} where names_unmet_calls ⇒ said = Result.ok { value = Verdict.breaks }
 
 fn ruled(goal: Goal, work: NonNeg, trusted: Trusted) → Ruled ∈ Ruled where (
   self.left ≤ work
+  ∧ (self.names_unmet_calls ⇒ goal.form = GoalForm.can_take)
   ∧ (goal.law = LawOrigin.stated ⇒ self.said = stated_law_verdict(searched_law(goal, work)))
+  ∧ (
+    match run_question(goal)
+    | none → true
+    | @asked → says_no_other_than(self.said, run_decision(asked))
+  )
+)
+
+fn says_no_other_than(said: Result[Verdict, DesignError], decision: Decision) → bool = (
+  match said
+  | Result.ok { @value } → is_open(value) ∨ ruling_of(value).decision() = decision
+  | _ → true
 )
 
 rule what_the_tactics_say_is_so must by assumption then (
@@ -77,7 +105,8 @@ fn ruled_in(goal: Goal, work: NonNeg) → Ruled = (
   match ruled(goal, work, Trusted.every_law)
   | Ruled {
     said = Result.ok { value = Verdict.undecided { @why } },
-    @left
+    @left,
+    etc
   } when why.left_out → ruled(goal, left, Trusted.promises)
   | @first → first
 )
@@ -104,6 +133,10 @@ fn is_settled(first: Ruled) → bool = (
 fn in_turn(prover: Prover, goal: Goal) → Result[Verdict, DesignError] = (
   match (prover.shower, ruled_in(goal, first_share(prover.limits.work_budget)))
   | (none, _) → ruled_in(goal, prover.limits.work_budget).said
+  | (_, @first) when first.names_unmet_calls ∧ first.left = 0 → ruled_in(
+    goal,
+    prover.limits.work_budget
+  ).said
   | (_, @first) when is_settled(first) → first.said
   | (_, _) → (
     match compared(prover, goal)
@@ -113,10 +146,6 @@ fn in_turn(prover: Prover, goal: Goal) → Result[Verdict, DesignError] = (
     }
   )
 )
-  rule what_the_first_share_settles_stands must then (
-    prover.shower ≠ none ∧ is_settled(ruled_in(goal, first_share(prover.limits.work_budget)))
-    ⇒ result = ruled_in(goal, first_share(prover.limits.work_budget)).said
-  )
 
 fn is_unmet(verdict: Verdict) → bool = (
   match verdict | Verdict.undecided { @why } → why.kind = BlockerKind.unmet | _ → false
@@ -126,12 +155,17 @@ section turns_sizes
 
 enum Small = concluded { verdict: Verdict } | up_to { size: Size } | unfollowed | silent
 
-fn small(goal: Goal, most: Size?) → Small ∈ Small where (
-  match self
-  | Small.concluded { @verdict } → verdict ∈ settled
-  | Small.up_to { @size } → most = none ∨ size ≤ most
-  | Small.unfollowed → true
-  | Small.silent → true
+const largest_size: Size = 8
+
+fn small(goal: Goal, most: Size?, work: NonNeg) → Small ∈ Small where (
+  (goal.form ∉ GoalForm.tried_at_values ⇒ self = Small.silent)
+  ∧ (
+    match self
+    | Small.concluded { @verdict } → verdict ∈ settled ∧ laws_of(verdict) = {}
+    | Small.up_to { @size } → size ≤ (match most | none → largest_size | @asked → asked)
+    | Small.unfollowed → true
+    | Small.silent → true
+  )
 )
 
 rule what_the_small_values_say_is_so must by assumption then (
@@ -139,44 +173,45 @@ rule what_the_small_values_say_is_so must by assumption then (
   · (
     ∀ most ∈ Size?
     · (
-      match small(goal, most)
-      | Small.concluded { @verdict } → is_sound(goal, verdict) ∧ laws_of(verdict) = {}
-      | Small.up_to { @size } → is_true_to(goal, size)
-      | Small.unfollowed → true
-      | Small.silent → true
+      ∀ work ∈ NonNeg
+      · (
+        match small(goal, most, work)
+        | Small.concluded { @verdict } → is_sound(goal, verdict)
+        | Small.up_to { @size } → is_kept_to(goal, size)
+        | Small.unfollowed → true
+        | Small.silent → true
+      )
     )
   )
 )
 
-fn at_stated_size(goal: Goal, size: Size) → Verdict? = (
-  match small(goal, size)
+fn at_stated_size(goal: Goal, size: Size, work: NonNeg) → Verdict? = (
+  match small(goal, size, work)
   | Small.concluded { @verdict } → verdict
   | Small.up_to { size = @reached } → (
     match reached = size
     | true → Verdict.holds { evidence = Evidence { kind = EvidenceKind.up_to, size } }
-    | false → Verdict.undecided { why = Blocker { kind = BlockerKind.up_to } }
+    | false → left_open(BlockerKind.up_to)
   )
   | Small.unfollowed → none
   | Small.silent → none
 )
 
-fn at_small_values(goal: Goal, verdict: Verdict) → Verdict = (
+fn at_small_values(goal: Goal, verdict: Verdict, work: NonNeg) → Verdict = (
   match verdict
   | ∈ settled → verdict
   | _ when is_unmet(verdict) → verdict
   | _ → (
-    match (goal.marked, small(goal, none))
+    match (goal.marked, small(goal, none, work))
     | (none, Small.concluded { verdict = @said }) → said
     | (none, Small.up_to { etc }) → left_open(BlockerKind.up_to)
-    | (none, Small.unfollowed) → left_open(BlockerKind.unsized)
     | (none, Small.silent) → verdict
     | (_, _) → (match verdict | Verdict.faulted → verdict | _ → left_open(BlockerKind.unsized))
   )
 )
-  rule small_values_never_move_what_is_settled must then verdict ∈ settled ⇒ result = verdict
 fn left_open(kind: BlockerKind) → Verdict = Verdict.undecided { why = Blocker { kind } }
 
-fn kept_by_runs(goal: Goal, verdict: Verdict) → Verdict = (
+fn kept_by_runs(goal: Goal, verdict: Verdict, work: NonNeg) → Verdict = (
   match verdict
   | Verdict.holds { etc } → verdict
   | Verdict.faulted → verdict
@@ -184,23 +219,22 @@ fn kept_by_runs(goal: Goal, verdict: Verdict) → Verdict = (
   | _ → (
     match goal.marked
     | none → (
-      match small(goal, none)
+      match small(goal, none, work)
       | Small.concluded { verdict = @said } → said
       | Small.up_to { etc } → left_open(BlockerKind.up_to)
       | Small.unfollowed → left_open(BlockerKind.unsized)
       | Small.silent → verdict
     )
     | @size → (
-      match at_stated_size(goal, size) | none → left_open(BlockerKind.unsized) | @said → said
+      match at_stated_size(goal, size, work) | none → left_open(BlockerKind.unsized) | @said → said
     )
   )
 )
-  rule what_the_step_alone_shows_stands must then verdict is holds ⇒ result = verdict
 
 type settled = Verdict where self is holds ∨ self is breaks
 
 fn decided(prover: Prover, goal: Goal) → Result[Decided, DesignError] = (
-  match (goal.unwritten, goal.rests_on, marked(goal))
+  match (goal.unwritten, goal.rests_on, marked(goal, prover.limits.work_budget))
   | (true, _, _) → Result.ok {
     value = Decided {
       goal,
@@ -213,20 +247,19 @@ fn decided(prover: Prover, goal: Goal) → Result[Decided, DesignError] = (
     match in_turn(prover, goal)
     | Result.err { @error } → Result.err { error }
     | Result.ok { @value } → Result.ok {
-      value = Decided {
-        goal,
-        verdict = (
-          match goal.form ∈ GoalForm.over_runs
-          | true → kept_by_runs(goal, value)
-          | false → at_small_values(goal, with_results(goal, value))
-        )
-      }
+      value = Decided { goal, verdict = at_values(goal, value, prover.limits.work_budget) }
     }
   )
 )
 
-fn marked(goal: Goal) → Verdict? = (
+fn at_values(goal: Goal, verdict: Verdict, work: NonNeg) → Verdict = (
+  match goal.form ∈ GoalForm.over_runs
+  | true → kept_by_runs(goal, verdict, work)
+  | false → at_small_values(goal, with_results(goal, verdict, work), work)
+)
+
+fn marked(goal: Goal, work: NonNeg) → Verdict? = (
   match goal.marked
-  | @size when size ≠ none ∧ goal.form ∉ GoalForm.over_runs → at_stated_size(goal, size)
+  | @size when size ≠ none ∧ goal.form ∉ GoalForm.over_runs → at_stated_size(goal, size, work)
   | _ → none
 )

@@ -150,7 +150,7 @@ impl<'m> StepPlan<'m> {
     }
 
     /// Whether a call of an effect's `do` list, whose stretches are
-    /// `calls`, writes `place`.
+    /// `calls`, writes the whole of `place`.
     fn inner_writes(&self, calls: &Range<usize>, place: &Place) -> bool {
         todo!()
     }

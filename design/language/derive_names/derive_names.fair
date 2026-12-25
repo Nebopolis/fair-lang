@@ -23,4 +23,4 @@ fn to_snake_case(name: text) → text ∈ text where (
 )
   via observed { of = heck }
   via fact { of = heck, source = "heck::ToSnakeCase" }
-fn letters_of(name: text) → list[text] = each c ∈ strings.chars(name) where c ≠ "_" · c
+fn letters_of(name: text) → list[text] = each c ∈ strings.chars(name) where c ∉ { "_", "#" } · c

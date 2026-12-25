@@ -1,7 +1,7 @@
 # fair
 via deliver.code { path = "../crates/language/fair-types", adopted = true, lang = rust }
 use std.sets
-use language.names { DeclaredFiles, Layouts, Reported, Resolution, StdError, Sym }
+use language.names { DeclaredFiles, Layouts, NodeKind, Reported, Resolution, StdError, Sym }
 
 section what_a_type_is
 
@@ -25,6 +25,12 @@ pub enum Ty =
   | refined { inner: Ty, refine: RefineId }
   | met { interfaces: list[Ty] }
   | node_name { records: set[Sym]? }
+  | kind_name { kinds: set[NodeKind] }
+  | member_name { field: Sym }
+  | type_name { named: Ty? }
+  | template { holes: Ty? }
+  | condition
+  | check_code
   | open_var { id: int }
   | error { why: Reported }
   pub op bare(self) → Ty = match self | Ty.refined { @inner } → inner.bare() | _ → self

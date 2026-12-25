@@ -1,6 +1,6 @@
 # fair
 via deliver.code { path = "../crates/language/fair-compare", adopted = true, lang = rust }
-use language.core { Asks, Fact, Question, Term }
+use language.core { Asks, Fact, Question, Questions, Term }
 use std.observed { observed }
 use std.sets
 
@@ -8,7 +8,17 @@ section what_a_reading_says
 
 pub enum Answer = holds { from: set[text] } | open | spent
 
-pub fn read(question: Question, shared: set[Fact], steps: int) → Answer = (
+pub fn read(
+  design: (Questions where self.clashes = []),
+  question: Question,
+  steps: (int where self ≥ 0)
+) → Answer = read_with(question, shared_by(design, question), steps)
+
+fn shared_by(design: Questions, question: Question) → set[Fact] = (
+  each shared ∈ sets.set_of(design.facts) where shared.name ∈ question.shares · shared.fact
+)
+
+fn read_with(question: Question, shared: set[Fact], steps: int) → Answer = (
   match question.asks ∈ asks_that_a_claim_holds
   | false → Answer.open
   | true → (
@@ -30,22 +40,12 @@ pub fn read(question: Question, shared: set[Fact], steps: int) → Answer = (
   rule read_rests_on_what_was_given must when result is Answer.holds { @from } then (
     ∀ name ∈ from · ∃ f ∈ sets.set_of(question.given) ∪ shared · f.from = name
   )
-  rule read_says_nothing_of_another_ask must when (
-    question.asks ∉ { Asks.always, Asks.stated, Asks.kept }
-  ) then result = Answer.open
-  rule read_is_spent_only_where_the_search_was must when result = Answer.spent then (
-    search(readable(question, shared), question.claim, steps).found = Found.spent
-  )
 
 const asks_that_a_claim_holds: set[Asks] = { Asks.always, Asks.stated, Asks.kept }
 
 fn readable(question: Question, shared: set[Fact]) → set[Fact] = (
   each f ∈ sets.set_of(question.given) ∪ shared where f.sorts = [] · f
 )
-  rule readable_passes_over_a_fact_of_any_sorts must then ∀ f ∈ result · f.sorts = []
-  rule readable_keeps_each_other_fact must then (
-    ∀ f ∈ sets.set_of(question.given) ∪ shared · f.sorts = [] ⇒ f ∈ result
-  )
 
 fn rests_on(facts: set[Fact], claim: Term, steps: int) → set[Fact] = (
   match search(search(facts, claim, steps).used, claim, steps).found
@@ -55,7 +55,7 @@ fn rests_on(facts: set[Fact], claim: Term, steps: int) → set[Fact] = (
 
 section what_a_search_shows
 
-pub record Valuation { so: set[Term] }
+record Valuation { so: set[Term] }
 
 fn is_of_real_values(all: Valuation) → bool ∈ bool
   via observed

@@ -122,6 +122,7 @@ struct ImpactParts {
     reflecting_syms: BTreeSet<Sym>,
     can_take_roots: BTreeSet<Sym>,
     call_rules: BTreeSet<Sym>,
+    start_rules: BTreeSet<Sym>,
     changed_spans: BTreeSet<Span>,
 }
 
@@ -188,6 +189,17 @@ fn build_deliverables_impact(
     spans_before: BTreeSet<Span>,
     spans_after: BTreeSet<Span>,
 ) -> Option<(ImpactSelection, ImpactSelection)> {
+    todo!()
+}
+
+/// Each rule asked of the states a run starts in, on each side, where a change
+/// reaches a part of what it is asked with, or where the two sides ask it with
+/// other parts. The closure beside each side says what a change reaches.
+fn changed_starts(
+    (before, hits_before): (&Side<'_>, &dyn Fn(Sym) -> bool),
+    (after, hits_after): (&Side<'_>, &dyn Fn(Sym) -> bool),
+    changed_fair: &BTreeSet<DesignPath>,
+) -> (BTreeSet<Sym>, BTreeSet<Sym>) {
     todo!()
 }
 

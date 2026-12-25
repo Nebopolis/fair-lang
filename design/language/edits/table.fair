@@ -16,20 +16,38 @@ pub record IdsRow { id: NodeKey, meta: RowMeta }
 
 pub enum RowFault = version | cells | key | kind | folder | parent | name | fingerprint
 pub record UnreadRow { line: int, why: RowFault }
-pub record IdsRead { rows: set[IdsRow], unread: list[UnreadRow], version_bad: bool }
+pub record IdsRead { rows: set[IdsRow], unread: list[UnreadRow], version_bad: bool } where (
+  version_bad ⇒ unread ≠ []
+)
 
 fn row_of(rows: set[IdsRow], id: NodeKey) → IdsRow? = sole(each r ∈ rows where r.id = id · r)
-  rule row_of_has_the_key must when result ≠ none then result ∈ rows ∧ result.id = id
 
 const ids_header: text = "# fair-ids 1"
 
 fn read_ids(table: DesignText?) → IdsRead ∈ IdsRead where (
   (table = none ⇒ self = IdsRead { rows = {}, unread = [], version_bad = false })
   ∧ (
-    table ≠ none ∧ self.rows = {} ∧ self.unread = [] ∧ ¬ self.version_bad
-    ⇒ trim(table.text) ∈ { "", ids_header }
+    self.version_bad
+    ⇔ table ≠ none ∧ trim(table.text) ≠ "" ∧ nth(split_lines(table.text), 0) ≠ ids_header
+  )
+  ∧ (
+    table ≠ none ∧ ¬ self.version_bad
+    ⇒ (
+      (∀ r ∈ IdsRow · r ∈ self.rows ⇔ (∃ l ∈ drop(split_lines(table.text), 1) · row_on(l) = r))
+      ∧ (
+        self.unread = []
+        ⇔ (∀ l ∈ drop(split_lines(table.text), 1) · trim(l) = "" ∨ row_on(l) ≠ none)
+      )
+    )
+  )
+  ∧ (
+    self.version_bad
+    ⇒ self.rows = {} ∧ self.unread = [UnreadRow { line = 1, why = RowFault.version }]
   )
 )
+
+fn row_on(line: text) → IdsRow? ∈ IdsRow?
+  via observed
 
 fn write_ids(rows: set[IdsRow]) → DesignText? ∈ DesignText? where (
   read_ids(self) = IdsRead { rows, unread = [], version_bad = false }
@@ -58,11 +76,4 @@ fn file_written(held: DesignText) → DesignText? = (
 )
   rule file_written_says_what_the_file_said must when result ≠ none then (
     meaning_of(result) = meaning_of(held)
-  )
-
-fn reads_as_nothing(table: DesignText) → bool = (
-  read_ids(table) = IdsRead { rows = {}, unread = [], version_bad = false }
-)
-  rule reads_as_nothing_only_where_nothing_is_written must when result then (
-    trim(table.text) = "" ∨ trim(table.text) = ids_header
   )

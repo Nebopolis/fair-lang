@@ -1,9 +1,9 @@
 # fair
 via deliver.code { path = "../crates/language/fair-deliver", adopted = true, lang = rust }
-use std.observed
 use std.sets
 use language.base { FolderPath, Located, Name, NodeKey, PartKey, RepoEntry }
-use language.interp { Interpreted }
+use language.interp { Delivered, Interpreted }
+use language.names { CheckCode }
 use language.sema { Modelled }
 
 section what_a_design_ships
@@ -20,6 +20,10 @@ pub record Deliverable {
   pub op holds(self, folder: FolderPath) → bool = self.scope.holds(folder)
   pub op entry(self) → RepoEntry = self.ships.entry()
   pub op field(self, field: KindField) → FieldValue = field.ty.held(lookup(self.fields, field.name))
+  pub op shown_checks(self) → set[CheckCode] = sets.union_all(
+    each name ∈ sets.keys(self.fields)
+    · match lookup(self.fields, name) | FieldValue.checks { @are } → are | _ → {}
+  )
   pub op covered(self) → Covered? = (
     match self.scope
     | Scope.covering { @scope } → Covered { folder = self.folder, scope = scope }
@@ -49,26 +53,6 @@ pub record Covered { folder: FolderPath, scope: CoveringScope }
     self.scope.reach = DeliverReach.internals ∨ is_hole
   )
 
-rule r_a_public_reader_sees_its_own_folder_and_what_others_export must then (
-  ∀ c ∈ Covered
-  · (
-    ∀ folder ∈ FolderPath
-    · (
-      c.sees(folder, true)
-      ∧ c.sees(c.folder, false)
-      ∧ (c.scope.reach = DeliverReach.public ∧ folder ≠ c.folder ⇒ ¬ c.sees(folder, false))
-      ∧ (c.scope.reach = DeliverReach.internals ⇒ c.sees(folder, false))
-    )
-  )
-)
-rule r_a_public_reader_sees_no_provisional_mark_but_a_holes must then (
-  ∀ c ∈ Covered
-  · (
-    c.shows_provisional(true)
-    ∧ (c.shows_provisional(false) ⇔ c.scope.reach = DeliverReach.internals)
-  )
-)
-
 section what_a_design_declares
 
 pub record Deliverables {
@@ -87,13 +71,11 @@ pub record Deliverables {
   pub op declares(self, key: NodeKey) → bool = (
     (∃ one ∈ self.all · one.key = key) ∨ key ∈ self.check_nodes ∪ self.unplaced()
   )
-  pub op `on`(self, folder: FolderPath, form: Form) → Deliverable?
-    rule r_the_first_of_the_form_on_the_folder_is_found must then first_on(
-      each one ∈ self.all
-      where one.key ∈ self.declared_on ∧ one.folder = folder ∧ shipped_by(form, one.ships)
-      · one,
-      result
-    )
+  pub op `on`(self, folder: FolderPath, form: Form) → Deliverable? = the_first(
+    each one ∈ self.all
+    where one.key ∈ self.declared_on ∧ one.folder = folder ∧ shipped_by(form, one.ships)
+    · one
+  )
   pub op ephemeral_folders(self) → set[RepoEntry] = (
     each one ∈ self.all where keeps_out_of_git(one) · one.entry()
   )
@@ -106,16 +88,32 @@ pub record Deliverables {
     )
     · one.entry()
   )
-  pub op group_of(self, folder: FolderPath) → Deliverable? = nearest(
-    each one ∈ self.all where one.scope is grouping · one,
-    folder
-  )
-  pub op member_of(self, folder: FolderPath) → Deliverable?
-    rule r_the_member_is_of_the_folders_group must then is_member_of(
-      self,
-      folder,
-      self.group_of(folder),
+  pub op same_as(self, other: Deliverables) → bool
+    rule r_what_is_the_same_declares_the_same_and_reserves_no_check must then (
       result
+      ⇒ (
+        self.all = other.all
+        ∧ self.declared_on = other.declared_on
+        ∧ self.checks = other.checks
+        ∧ self.check_nodes = other.check_nodes
+        ∧ self.left_out = other.left_out
+        ∧ self.failed = other.failed
+        ∧ unread_keys(self.unread) = unread_keys(other.unread)
+        ∧ self.reserved ∪ other.reserved = {}
+      )
+    )
+  op groups(self) → set[Deliverable] = each one ∈ self.all where one.scope is grouping · one
+  op group_holding(self, folder: FolderPath) → Deliverable? = nearest(self.groups(), folder)
+  op member_holding(self, folder: FolderPath) → Deliverable? = (
+    match self.group_holding(folder)
+    | none → none
+    | @group → the_first(each one ∈ members(self, group) where one.holds(folder) · one)
+  )
+  provides Delivered
+    op group_of = folder_of(this.group_holding(input))
+    op member_of = folder_of(this.member_holding(input))
+    op public_of = listed(
+      public_in(the_first(each one ∈ this.groups() where one.folder = input · one))
     )
 
 fn unread_keys(unread: set[UnreadValue]) → set[NodeKey] = sets.union_all(
@@ -124,10 +122,36 @@ fn unread_keys(unread: set[UnreadValue]) → set[NodeKey] = sets.union_all(
 fn keeps_out_of_git(one: Deliverable) → bool = (
   match one.scope | Scope.covering { @scope } → scope.ephemeral | _ → false
 )
-fn first_on(among: set[Deliverable], found: Deliverable?) → bool = (
-  match found
+fn the_first(among: set[Deliverable]) → Deliverable? ∈ Deliverable? where (
+  match self
   | none → among = {}
   | @one → one ∈ among ∧ (∀ other ∈ among · line_of(one.at) ≤ line_of(other.at))
+)
+fn listed(folders: set[FolderPath]) → list[FolderPath] ∈ list[FolderPath] where (
+  sets.set_of(self) = folders ∧ sets.distinct(self)
+)
+fn folder_of(found: Deliverable?) → FolderPath? = match found | none → none | @one → one.folder
+fn public_in(found: Deliverable?) → set[FolderPath] = (
+  match found
+  | none → {}
+  | @one → (match one.scope | Scope.grouping { @scope } → scope.public | _ → {})
+)
+rule r_a_folders_group_and_its_public_members_are_of_one_deliverable must then (
+  ∀ all ∈ Deliverables
+  · (
+    ∀ folder ∈ FolderPath
+    · (
+      match all.group_holding(folder)
+      | none → true
+      | @group → (
+        (∀ other ∈ all.groups() · other.folder = group.folder ⇒ other = group)
+        ⇒ (
+          public_in(the_first(each one ∈ all.groups() where one.folder = group.folder · one))
+          = public_in(group)
+        )
+      )
+    )
+  )
 )
 rule r_an_ephemeral_page_is_uncoded_and_an_ephemeral_folder_is_not must then (
   ∀ all ∈ Deliverables
@@ -172,30 +196,27 @@ pub fn resolve(
     ∀ one ∈ result.all
     · ∃ line ∈ written_in(lines) · line.key = one.key ∧ line.ships = Result.ok { value = one.ships }
   )
-  rule r_every_line_that_failed_or_was_not_read_is_kept_as_such must then (
+  rule r_no_line_that_failed_or_was_not_read_goes_silent must then (
     ∀ line ∈ lines
     · (
       match line
       | DeliverLine.written { etc } → true
-      | DeliverLine.failed { @key } → key ∈ result.failed
+      | DeliverLine.failed { @key } → result.declares(key)
       | DeliverLine.unread { @value } → value ∈ result.unread
     )
   )
-  rule r_every_check_is_declared_or_reserved must then (
-    ∀ check ∈ checks
-    · check ∈ result.reserved ∨ (∃ one ∈ result.checks · one.name.path = check.path)
+  rule r_every_check_written_is_known_by_its_key must then (
+    ∀ check ∈ checks · match check.key | none → true | @key → result.declares(key)
   )
 
-pub record DeliveredDesign { interpreted: Interpreted, deliverables: Deliverables } where (
-  read_over(interpreted) = deliverables
-)
+pub opaque record DeliveredDesign { pub interpreted: Interpreted, pub deliverables: Deliverables }
 pub fn delivered(
   bare: Interpreted,
   deliverables: Deliverables
-) → DeliveredDesign ∈ DeliveredDesign where (
-  self.deliverables = deliverables ∧ model_of(self.interpreted) = model_of(bare)
-)
-fn read_over(interpreted: Interpreted) → Deliverables ∈ Deliverables
-  via observed.observed
-fn model_of(interpreted: Interpreted) → Modelled ∈ Modelled
-  via observed.observed
+) → DeliveredDesign = DeliveredDesign {
+  interpreted = Interpreted.design(bare, deliverables),
+  deliverables
+}
+  rule r_a_design_delivered_is_still_the_design_modelled must then (
+    ∀ model ∈ Modelled · result.interpreted.owns(model) ⇔ bare.owns(model)
+  )

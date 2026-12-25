@@ -63,6 +63,7 @@ pub fn excerpt(e: End, head: NonNeg, tail: NonNeg) → PrintedExcerpt ∈ Printe
   ∧ self.left ≥ e.out.left_out + e.err.left_out
   ∧ (self.left = 0 ⇒ self.front ++ self.back = trimmed(joined(e)))
   ∧ (self.left > 0 ⇒ length(self.front) ≤ head ∧ length(self.back) ≤ tail)
+  ∧ (e.out.left_out + e.err.left_out = 0 ∧ length(trimmed(joined(e))) ≤ head + tail ⇒ self.left = 0)
 )
 
 section how_a_run_ended
@@ -151,7 +152,8 @@ fn run_end(run: Run) → Result[End, OsError] ∈ Result[End, OsError] where (
     match stopped_before(run)
     | true → end = unstarted
     | false → (
-      is_kept_of(heard_on(run, Stream.out), end.out)
+      ran_for(run) ≤ run.bound + trail
+      ∧ is_kept_of(heard_on(run, Stream.out), end.out)
       ∧ is_kept_of(heard_on(run, Stream.err), end.err)
       ∧ (
         match end.ended_by

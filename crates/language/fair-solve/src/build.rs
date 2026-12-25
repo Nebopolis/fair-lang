@@ -1536,6 +1536,31 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         Ok(<S as SortKind>::value(self.value(model, a.into())?).ok_or(Defect::UNREAD)?)
     }
 
+    /// The truths with each variable whose key `put` picks put as the value the
+    /// model gives it. One whose value no term writes stays a variable.
+    ///
+    /// # Errors
+    /// A number is out of range, or the solver's
+    /// own fault.
+    pub fn at_values(
+        &mut self,
+        model: &Model<'s>,
+        truths: &[Sx<'s, BoolS>],
+        put: &dyn Fn(&K) -> bool,
+    ) -> Result<Vec<Sx<'s, BoolS>>, Unanswered> {
+        let mut at: Vec<_> = truths.iter().map(|truth| truth.id()).collect();
+        for var in self.store.vars(&at, put) {
+            let value = model.whole_value(self.store, var)?;
+            let Some(value) = self.store.value_term(&value, self.store.sort(var)) else {
+                continue;
+            };
+            for truth in &mut at {
+                *truth = self.store.subst(*truth, var, value)?;
+            }
+        }
+        Ok(at.into_iter().map(Sx::new).collect())
+    }
+
     /// What the model gives each of the terms, as a [`Diagram`].
     ///
     /// # Errors

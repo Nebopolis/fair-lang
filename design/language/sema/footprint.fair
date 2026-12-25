@@ -91,36 +91,52 @@ rule r_a_caller_writes_what_its_callee_writes must then (
 
 section what_a_body_reaches_before_its_calls_are_followed
 
-enum BodyFound = sound | failed | stated | absent
+enum BodyFound = sound | unwinds | failed | stated | absent
 
-fn found_of(body_reads: bool?, observed: bool, rules_state_it: bool) → BodyFound
-  | true, _, _ → BodyFound.sound
-  | false, _, _ → BodyFound.failed
-  | none, false, true → BodyFound.stated
-  | none, _, _ → BodyFound.absent
+record NoBody { given_fn: GivenFn?, observed: bool, stated: bool }
 
-enum RoutineKind = function | doer | served_op
+fn is_described(no_body: NoBody) → bool = (
+  match no_body.given_fn
+  | none → no_body.stated ∧ ¬ no_body.observed
+  | GivenFn.history → false
+  | _ → true
+)
+
+fn found_of(body_reads: bool?, unwinds: bool, no_body: NoBody) → BodyFound = (
+  match (body_reads, unwinds, is_described(no_body))
+  | (true, true, _) → BodyFound.unwinds
+  | (true, false, _) → BodyFound.sound
+  | (false, _, _) → BodyFound.failed
+  | (none, _, true) → BodyFound.stated
+  | (none, _, false) → BodyFound.absent
+)
+
+enum RoutineKind = function | on_a_value | doer | served_op
 
 fn reaches_all(kind: RoutineKind, body: BodyFound) → (bool, bool)
   | RoutineKind.served_op, _ → (true, false)
-  | RoutineKind.function, { BodyFound.sound, BodyFound.stated } → (false, false)
-  | RoutineKind.function, _ → (true, false)
-  | RoutineKind.doer, BodyFound.failed → (true, true)
-  | RoutineKind.doer, _ → (false, false)
+  | RoutineKind.doer, { BodyFound.failed, BodyFound.unwinds } → (true, true)
+  | RoutineKind.function, BodyFound.absent → (true, false)
+  | _, BodyFound.failed → (true, false)
+  | _, _ → (false, false)
 
 rule r_a_function_the_world_gives_or_nothing_describes_reads_every_place must then (
-  ∀ observed, rules_state_it ∈ bool
+  ∀ no_body ∈ NoBody
   · (
-    reaches_all(RoutineKind.function, found_of(none, observed, rules_state_it)).0
-    ⇔ observed ∨ ¬ rules_state_it
+    no_body.given_fn = none
+    ⇒ reaches_all(RoutineKind.function, found_of(none, false, no_body)).0
+    ⇔ no_body.observed ∨ ¬ no_body.stated
   )
 )
 
-rule r_only_a_failed_doer_may_write_anywhere_by_itself must then (
+rule r_only_a_doer_that_failed_or_unwinds_may_write_anywhere_by_itself must then (
   ∀ kind ∈ RoutineKind
   · (
     ∀ body ∈ BodyFound
-    · reaches_all(kind, body).1 ⇔ kind = RoutineKind.doer ∧ body = BodyFound.failed
+    · (
+      reaches_all(kind, body).1
+      ⇔ kind = RoutineKind.doer ∧ body ∈ { BodyFound.failed, BodyFound.unwinds }
+    )
   )
 )
 

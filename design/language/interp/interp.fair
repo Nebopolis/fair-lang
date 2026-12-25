@@ -3,8 +3,9 @@ via deliver.code { path = "../crates/language/fair-interp", adopted = true, lang
 use language.base { FolderPath }
 use language.names { RuleId, Sym }
 use language.sema { Modelled }
-use language.terms { TermRef }
-use language.value { CheckerFault, EvalValue, NoValue }
+use language.terms { Form, Logic, Operation, TermRef, Written }
+use language.types { TyId }
+use language.value { CheckerFault, EvalValue, NoValue, ValueOf }
 
 section interpretation
 
@@ -92,6 +93,64 @@ fn meaning_of(within: Interpreted, term: TermRef) → Result[EvalValue, NoValue]
   EvalValue,
   NoValue
 ]
+rule a_term_means_what_its_form_makes_of_its_parts must by assumption then (
+  ∀ within ∈ Interpreted
+  · (
+    ∀ term ∈ TermRef
+    · (
+      match made_of(term.form, term.ty, each part ∈ term.parts · meaning_of(within, part))
+      | none → true
+      | @made → meaning_of(within, term) = made
+    )
+  )
+)
+
+fn made_of(form: Form, ty: TyId, parts: list[Result[EvalValue, NoValue]]) → Result[
+  EvalValue,
+  NoValue
+]? = (
+  match (form, parts)
+  | (Form.known { written = Written.truth { @holds } }, _) → truth_value(holds)
+  | (Form.known { written = Written.number { @n, unit = none } }, _) → Result.ok {
+    value = ValueOf.num { n }
+  }
+  | (Form.operation { how = Operation.negation }, [@one]) → (
+    match truth_in(one, ty)
+    | Side.known { @holds } → truth_value(¬ holds)
+    | Side.without { @why } → Result.err { error = why }
+    | _ → none
+  )
+  | (Form.operation { how = Operation.logic { join = @how } }, [@l, @r]) → (
+    match join(how, truth_in(l, ty), truth_in(r, ty))
+    | Side.known { @holds } → truth_value(holds)
+    | Side.without { @why } → Result.err { error = why }
+    | _ → none
+  )
+  | _ → none
+)
+  rule a_join_that_one_side_settles_has_a_truth_though_the_other_has_none must then (
+    match (form, parts)
+    | (Form.operation { how = Operation.logic { join = Logic.and } }, [@l, @r]) → (
+      l = truth_value(false) ∨ r = truth_value(false) ⇒ result = truth_value(false)
+    )
+    | _ → true
+  )
+  rule a_negated_truth_is_never_the_truth_itself must then (
+    match (form, parts)
+    | (Form.operation { how = Operation.negation }, [Result.ok { @value }]) → (
+      result ≠ Result.ok { value }
+    )
+    | _ → true
+  )
+
+fn truth_value(holds: bool) → Result[EvalValue, NoValue] = Result.ok {
+  value = ValueOf.truth { holds }
+}
+
+fn truth_in(meaning: Result[EvalValue, NoValue], ty: TyId) → Side
+  | Result.ok { value = ValueOf.truth { @holds } }, _ → Side.known { holds }
+  | Result.err { error = @why }, _ → Side.without { why }
+  | _, @ty → Side.without { why = NoValue.unread { ty } }
 
 pub enum Over = design | one_machine { model: Modelled } | step { model: Modelled }
 
@@ -144,21 +203,29 @@ pub opaque record Interpreting { within: Interpreted, trusted: Trusted?, stands:
     )
 
 pub record Trial { function: Sym, asks: RuleId, mutual: set[Sym] } where function ∈ mutual
-  op given_at(self, called: Sym, inside_the_body: bool) → bool = (
-    inside_the_body ∧ called ∈ self.mutual
+  op given_at(self, within: Sym, called: Sym, in_a_law: bool, under_it: set[RuleId]) → set[
+    RuleId
+  ] = (
+    match ¬ in_a_law ∧ within ∈ self.mutual ∧ called ∈ self.mutual
+    | false → {}
+    | true → under_it ∪ (match called = self.function | true → { self.asks } | false → {})
   )
-    rule a_rule_is_given_only_inside_at_a_shorter_value must when result then (
-      inside_the_body ∧ passes_a_shorter_value(called, self.mutual)
+    rule a_rule_is_given_only_at_a_call_that_asks_less must when result ≠ {} then asks_less(
+      within,
+      called,
+      self.mutual
     )
-    rule the_function_is_given_its_own_rule must when called = self.function then (
-      result = inside_the_body
-    )
+    rule the_function_is_given_its_own_rule must when (
+      called = self.function ∧ within ∈ self.mutual ∧ ¬ in_a_law
+    ) then self.asks ∈ result
+    rule a_function_outside_the_group_is_given_none must when called ∉ self.mutual then result = {}
 
-fn passes_a_shorter_value(called: Sym, mutual: set[Sym]) → bool ∈ bool
+fn asks_less(within: Sym, called: Sym, mutual: set[Sym]) → bool ∈ bool
 
-rule a_recursive_call_passes_a_shorter_value must by assumption then (
-  ∀ trial ∈ Trial · ∀ called ∈ trial.mutual · passes_a_shorter_value(called, trial.mutual)
+rule the_recursion_check_leaves_no_call_that_asks_as_much must by assumption then (
+  ∀ trial ∈ Trial · ∀ within, called ∈ trial.mutual · asks_less(within, called, trial.mutual)
 )
+
 section answers
 
 pub enum Readout[K] = known { value: K } | without { why: NoValue } | unread | own

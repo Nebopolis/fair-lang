@@ -14,7 +14,7 @@ pub record ImpactGraph {
   writes_everything: set[Sym],
   calls: set[graph.edge[Sym]],
   callee_rules: map[Sym, set[RuleId]],
-  rule_calls: set[graph.edge[Sym]]
+  rule_calls: map[RuleId, set[Sym]]
 }
   op couples_all(self, sym: Sym) → bool = sym ∈ self.design_laws ∪ self.writes_everything
   op descendants(self, holder: Sym) → set[Sym] = (
@@ -35,8 +35,23 @@ pub record ImpactGraph {
     | @affected when (∃ sym ∈ affected · self.couples_all(sym)) → none
     | @affected → affected
   )
+  op through_rules(self) → set[graph.edge[Sym]] = sets.union_all(
+    each sym ∈ sets.keys(self.callee_rules)
+    · (
+      match lookup(self.callee_rules, sym)
+      | none → {}
+      | @rules → sets.union_all(
+        each one ∈ rules
+        · (
+          match lookup(self.rule_calls, one)
+          | none → {}
+          | @called → (each to ∈ called · graph.edge { from = sym, to })
+        )
+      )
+    )
+  )
   pub op reachable_call_rules(self, root: Sym) → set[RuleId] = sets.union_all(
-    each sym ∈ graph.reach(self.calls ∪ self.rule_calls, { root })
+    each sym ∈ graph.reach(self.calls ∪ self.through_rules(), { root })
     · match lookup(self.callee_rules, sym) | none → {} | @rules → rules
   )
 
@@ -66,5 +81,20 @@ pub rule r_an_edited_law_has_no_bounded_effect must then (
   · (
     ∀ seeds, forced ∈ set[Sym]
     · ∀ law ∈ impact.design_laws · law ∈ seeds ⇒ impact.closure(seeds, forced) = none
+  )
+)
+pub rule r_a_rule_of_what_a_rule_calls_is_reached must then (
+  ∀ impact ∈ ImpactGraph
+  · (
+    ∀ root, called ∈ Sym
+    · (
+      ∀ one, other ∈ RuleId
+      · (
+        lookup(impact.callee_rules, root) = { one }
+        ∧ lookup(impact.rule_calls, one) = { called }
+        ∧ lookup(impact.callee_rules, called) = { other }
+        ⇒ other ∈ impact.reachable_call_rules(root)
+      )
+    )
   )
 )

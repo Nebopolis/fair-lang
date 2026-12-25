@@ -1,17 +1,18 @@
 # fair
 via deliver.code { path = "../crates/language/fair-lang", adopted = true, lang = rust }
 use std.sets
-use language.base { NodeKey, Severity }
+use language.base { DeclaredCode, NodeKey, Severity }
+use language.check { RowOutcome }
+use language.prove { ProverLimits, default_limits }
 
 section language_loading
 
 pub type DesignFiles = map[path, text]
-pub record DeclaredCode { word: text, name: text, severity: Severity }
 pub record Kinds { names: set[text], codes: list[list[DeclaredCode]] }
 
 pub opaque record Declarations { kinds: Kinds, codes: list[list[DeclaredCode]] }
   pub op new(kinds: Kinds, codes: list[list[DeclaredCode]]) → Result[Declarations, Error] = (
-    match first_clash(language_kinds ++ kinds.codes ++ codes)
+    match DeclaredCode.twice(language_kinds ++ kinds.codes ++ codes)
     | none → Result.ok { value = Declarations { kinds, codes } }
     | @clash → Result.err { error = clash_error(clash) }
   )
@@ -52,7 +53,7 @@ pub opaque record Std {
     match word
     | none → Result.ok { value = Topic.index }
     | TopicWord.module { @name } when name ∉ module_names(self) → Result.err {
-      error = Error.no_topic { word = name }
+      error = Error.no_topic { word = "std." ++ name }
     }
     | @known → Result.ok { value = Topic.named { word = known } }
   )
@@ -71,24 +72,32 @@ pub opaque record Design { std: Std, files: DesignFiles }
     | Result.err { @error } → Result.err { error }
   )
   pub op texts(self) → DesignFiles = self.files
+  pub op unregistered_deliverables(self) → list[text] = self.std.unregistered_kinds()
   pub op unread(self) → set[path] = (
     each p ∈ fair_files(self.files) where ¬ text_reads(self.files, p) · p
   )
   pub op fmt(self, since: Design?) → Result[DesignChange, Error] = (
-    match (self.unread(), ids_read(self.files))
-    | (@paths, _) when paths ≠ {} → Result.err { error = Error.unread { paths } }
-    | (_, false) → Result.err {
-      error = Error.refused { why = "the ids table is of another version" }
-    }
+    match files_in_the_way(self)
+    | @paths when paths ≠ {} → Result.err { error = Error.unread { paths } }
     | _ → Result.ok { value = change_between(self.files, formatted(self.files, since)) }
   )
   pub op check(self, base: Design?, stated: list[StatedFinding]) → Checked = Checked {
     design = self,
     findings = (
-      shown_of(self, own_findings(self) ++ interface_findings(self, base))
-      ++ placed(self.std, stated)
+      shown_of(self, own_findings(self) ++ interface_findings(self, base)) ++ placed(self, stated)
     )
   }
+  pub op check_with_limits(
+    self,
+    base: Design?,
+    stated: list[StatedFinding],
+    limits: ProverLimits
+  ) → Checked
+    rule r_the_limits_change_only_what_is_decided must then (
+      result.design = self
+      ∧ (limits = default_limits ⇒ result = self.check(base, stated))
+      ∧ (self.unread() ≠ {} ⇒ ¬ result.passes())
+    )
   pub op compared(self, after: Design) → Compared = impact_compared(self, after)
   pub op edit(self, request: EditRequest) → Result[Edit, Error]
     rule r_an_edit_is_of_this_design must then (
@@ -124,7 +133,9 @@ pub opaque record Design { std: Std, files: DesignFiles }
       ∀ a, b ∈ result · sets.precedes(result, a, b) ⇒ a.nodes ≥ b.nodes
     )
   pub op statements(self, scope: set[NodeKey]) → list[DerivedObligation]
-    rule r_an_empty_scope_is_the_whole_design must then ∀ s ∈ result · scope = {} ∨ s.node ∈ scope
+    rule r_an_empty_scope_is_the_whole_design must then (
+      ∀ s ∈ result · scope = {} ∨ (match s.key | none → false | @key → key ∈ scope)
+    )
   pub op eval_exprs_in(self, folder: path, exprs: list[text]) → list[Result[text, text]]
     rule r_each_expression_has_its_own_answer must then length(result) = length(exprs)
   pub op view_output(self, view: text, output: text) → Result[list[OutputMisfit], Error]
@@ -132,6 +143,10 @@ pub opaque record Design { std: Std, files: DesignFiles }
       node_named(self, view) = none ⇒ result is err
     )
 
+  pub op trace(self, key: NodeKey) → list[TracedStep]
+    rule r_a_trace_breaks_only_where_no_rule_reads_the_node must then (
+      result ≠ [] ∧ (∀ step ∈ result · step.holds ∨ (result = [step] ∧ step.subject = key))
+    )
   pub op walk_from(self, region: Region?) → Walk
     rule r_a_walk_reads_each_node_in_one_layer must then sets.distinct(flatten(result.layers))
   pub op blinded(self) → Result[Blinded, Error]
@@ -147,12 +162,12 @@ pub opaque record Design { std: Std, files: DesignFiles }
     )
   pub op deliverables(self) → list[Deliverable]
     rule r_a_deliverable_is_of_a_kind_the_language_was_loaded_over must then (
-      ∀ d ∈ result · d.kind ∈ self.std.kinds.names ∪ sets.set_of(self.std.unregistered)
+      ∀ d ∈ result · d.kind ∈ self.std.kinds.names
     )
   pub op judged_questions(self) → Result[list[JudgedGoal], Error]
     rule r_each_goal_carries_what_the_checker_decided must then (
       match result
-      | Result.err { @error } → error is std_broken
+      | Result.err { @error } → error is std_broken ∨ error = Error.no_row
       | Result.ok { @value } → (∀ g ∈ value · g.verdict = verdict_word(g.outcome))
     )
   pub op costs(self, region: Region?) → list[CostEntry]
@@ -196,6 +211,7 @@ pub record ScopeHygiene {
 
 pub record Deliverable { node: NodeKey, kind: text, path: path }
 pub record JudgedGoal { goal: text, outcome: RowOutcome, verdict: text }
+pub record TracedStep { holds: bool, subject: NodeKey, what: text }
 pub record Walk { layers: list[list[NodeKey]] }
 pub record BlindName { name: text, word: text, stands_for: list[text] }
 pub record Blinded { copy: DesignChange, key: list[BlindName] }
@@ -219,20 +235,15 @@ pub opaque record Finding {
 }
   pub op fails(self) → bool = self.severity.fails()
 
-pub record StatedFinding {
-  code: DeclaredCode,
-  place: FindingPlace,
-  file: path,
-  row: text?,
-  text: text
-}
+pub record StatedFinding { code: DeclaredCode, place: FindingPlace, row: text?, text: text }
 
 pub opaque record Checked { design: Design, pub findings: list[Finding] }
   pub op passes(self) → bool = ¬ (∃ f ∈ self.findings · f.fails())
   pub op scope(self, words: text) → Result[Scoped, Error] = (
-    match region_of(self.design, words)
-    | Result.ok { value = @region } → Result.ok { value = scoped(self, region) }
-    | Result.err { @error } → Result.err { error }
+    match (is_path_of_names(words), region_of(self.design, words))
+    | (true, Result.ok { value = @region }) → Result.ok { value = scoped(self, region) }
+    | (true, Result.err { @error }) → Result.err { error }
+    | _ → Result.err { error = Error.no_region { words } }
   )
 
 pub enum Error =
@@ -244,6 +255,8 @@ pub enum Error =
   | no_region { words: text }
   | no_topic { word: text }
   | none_named
+  | base_not_keyed
+  | no_row
   | refused { why: text }
 
 pub enum Lack = no_folder | no_files | is_project { design: path }

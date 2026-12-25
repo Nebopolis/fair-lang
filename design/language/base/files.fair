@@ -16,13 +16,9 @@ pub rule r_a_listing_holds_what_lies_under_the_dir must when Files.paths then (
   match answer | Result.ok { @value } → (∀ path ∈ value · input.holds(path) ≠ none) | _ → true
 )
 
-pub rule r_a_listing_leaves_no_file_out must by assumption when Files.paths then (
-  match answer
-  | Result.ok { @value } → (
-    ∀ path ∈ RepoPath
-    · this.is_file(path) = Result.ok { value = true } ∧ input.holds(path) ≠ none ⇒ path ∈ value
-  )
-  | _ → true
+rule r_a_listing_in_memory_leaves_no_file_out must then (
+  ∀ held ∈ set[RepoPath]
+  · ∀ dir ∈ RepoDir · ∀ path ∈ held · dir.holds(path) ≠ none ⇒ path ∈ dir.within(held)
 )
 
 pub rule r_a_file_opens_where_one_is must by assumption when Files.open then (

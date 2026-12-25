@@ -13,6 +13,13 @@ fn theory_ends(t: Theory.refining) → Unanswered
   | decimals → out_of(Limit.digits)
   | { sets, data, sequences, maps } → out_of(Limit.instances)
 
+fn computed_facts(c: Computes, model: Model) → set[Closed] ∈ set[Closed] where (
+  ∀ f ∈ self · valid(c, f)
+)
+fn may_be_stated(c: Computes, model: Model, f: Closed) → bool = (
+  (∃ t ∈ Theory · f ∈ t.facts_against(c, model)) ∨ f ∈ computed_facts(c, model)
+)
+  rule what_may_be_stated_holds_in_every_world must when result then valid(c, f)
 fn valid(c: Computes, fact: Closed) → bool = ∀ w ∈ World · agrees(c, w) ⇒ holds_in(fact, w)
 record Lit { leaf: Closed, said: bool }
 fn lit_in(l: Lit, w: World) → bool = holds_in(l.leaf, w) = l.said
@@ -61,22 +68,13 @@ fn cause_named(left_out: set[Unanswered]) → Unanswered? ∈ Unanswered? where 
   ∧ (self ≠ none ⇒ self ∈ left_out)
   ∧ (self = out_of(Limit.laws) ⇒ left_out = { out_of(Limit.laws) })
 )
-pub fn law_term(body: Term, variables: int, sort_params: int, unfolds: Unfolds) → Term
-  | @t, 0, 0, _ → t
-  | _, _, _, _ → Term {
-    sort = Sort.bool_sort,
-    is_a_law = true,
-    states_a_law = true,
-    reads_an_open_variable = false
-  }
-
-rule r_what_a_theory_states_holds_in_every_world must then (
-  ∀ t ∈ Theory
-  · (
-    ∀ c ∈ Computes
-    · (
-      ∀ model ∈ Model
-      · ∀ w ∈ World · agrees(c, w) ⇒ (∀ f ∈ t.facts_against(c, model) · holds_in(f, w))
-    )
-  )
+pub fn law_term(
+  body: Term,
+  variables: int,
+  sort_params: int,
+  unfolds: Unfolds
+) → Term ∈ Term where (
+  match variables = 0 ∧ sort_params = 0
+  | true → self = body
+  | false → self.is_a_law ∧ self.states_a_law ∧ self.sort = Sort.bool_sort
 )
