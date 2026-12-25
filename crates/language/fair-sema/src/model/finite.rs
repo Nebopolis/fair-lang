@@ -23,7 +23,7 @@ use super::handles::{MachineRef, StepGuard, StepRef};
 use super::place::{Place, Root};
 use crate::calls::Caller;
 use crate::elaborated::HasTerms as _;
-use crate::form::{StepOn, ValueParts, Valued};
+use crate::form::{CondParts, StepOn, ValueParts, Valued};
 use crate::term::{Opened, read_past};
 
 /// What values a field of the model, or an input, takes.
@@ -378,6 +378,19 @@ impl FieldNext {
         !matches!(self, FieldNext::When { otherwise, .. } if **otherwise == FieldNext::Any)
     }
 
+    /// Whether it leaves one value in each state for each value of the inputs it reads.
+    #[must_use]
+    pub fn leaves_one(&self) -> bool {
+        match self {
+            FieldNext::Set(_) => true,
+            FieldNext::Exclude(_) | FieldNext::Among(_) | FieldNext::Any => false,
+            FieldNext::When {
+                branches,
+                otherwise,
+            } => otherwise.leaves_one() && branches.iter().all(|(_, next)| next.leaves_one()),
+        }
+    }
+
     /// Where a field this updates holds `value` after it, over the state before it; none where
     /// it leaves more than one value.
     fn gives(&self, value: &str) -> Option<StateExpr> {
@@ -613,6 +626,10 @@ pub struct FiniteMachine {
     /// call of a fn with no argument whose value is any of a finite type, and each value of a
     /// finite type the step's event brings.
     pub inputs: Vec<StateFieldSpec>,
+    /// What the state record states of itself (`record ... where`), as far as it lowers.
+    pub within: Vec<StateExpr>,
+    /// Whether `within` is all the record states of the fields the model holds.
+    pub within_whole: bool,
     /// Lowered `rule ... for M` state invariants.
     pub invariants: Vec<MachineInvariant>,
     /// The `must` rules of the machine that do not lower to invariants.
@@ -707,6 +724,16 @@ pub struct FiniteContext<'m> {
     /// What the call whose rule is read passes, by the parameter the rule reads it as: see
     /// [`FiniteContext::passing`].
     passed: Vec<(LocalRef<'m>, TermRef<'m>)>,
+    /// What the state record states of itself, where it does.
+    condition: Option<Opened<'m, CondParts>>,
+}
+
+/// What the record that holds the state of `machine` states of itself, where it does.
+fn record_condition(machine: MachineRef<'_>) -> Option<Opened<'_, CondParts>> {
+    let model = machine.model();
+    let record = machine.state_record()?;
+    let stated = model.signed().shapes().invariant(record.id())?;
+    model.bodies().open(stated).ok().flatten()
 }
 
 /// Each name a case of `machine` binds to a field of its event or an input of its op, where that
@@ -933,7 +960,6 @@ impl<'m> FiniteContext<'m> {
         let state_place = machine.state().clone();
         let state_field = state_place.path().last().copied();
         let mut fields = BTreeMap::new();
-        // Each count by its place, with its least value and its default.
         let mut counts = BTreeMap::new();
         let model = machine.model();
         let sigs = model.signed().sigs();
@@ -1016,10 +1042,17 @@ impl<'m> FiniteContext<'m> {
             inputs: Arc::new(world_inputs(model)),
             brought: Arc::new(event_values(machine)),
             passed: Vec::new(),
+            condition: record_condition(machine),
         };
-        let lasts = context.count_lasts();
+        context.bound_counts(counts);
+        context
+    }
+
+    /// Gives each count its values, from its least to the last the design tells apart, and drops one with too many. `counts` holds each by its place, with its least value and its default.
+    fn bound_counts(&mut self, counts: BTreeMap<Place, (i128, Option<i128>)>) {
+        let lasts = self.count_lasts();
         for (place, (least, default)) in counts {
-            let Some(spec) = context.fields.get_mut(&place) else {
+            let Some(spec) = self.fields.get_mut(&place) else {
                 continue;
             };
             match lasts.get(&spec.name) {
@@ -1028,11 +1061,10 @@ impl<'m> FiniteContext<'m> {
                     spec.default = default.and_then(|n| spec.count_read_as(n).cloned());
                 }
                 _ => {
-                    context.fields.remove(&place);
+                    self.fields.remove(&place);
                 }
             }
         }
-        context
     }
 
     /// The last value of each count that a comparison of it with a number tells apart, over the
@@ -1061,6 +1093,7 @@ impl<'m> FiniteContext<'m> {
                 }
             }
         }
+        read.extend(self.condition.map(|stated| stated.root()));
         for rule in self.machine.declared().rules() {
             if let Ok(Some(contract)) = model.bodies().open(rule.id()) {
                 let claim = contract.premised();
@@ -1201,12 +1234,41 @@ impl<'m> FiniteContext<'m> {
             }
         }
 
+        let (within, within_whole) = self.within(&used);
         FiniteMachine {
             fields,
             inputs,
+            within,
+            within_whole,
             invariants,
             losses,
         }
+    }
+
+    /// Each part of what the state record states of itself that lowers and reads only fields among
+    /// `used`, and whether no other part reads one of them.
+    fn within(&self, used: &BTreeSet<String>) -> (Vec<StateExpr>, bool) {
+        let (mut within, mut whole) = (Vec::new(), true);
+        for part in (self.condition.iter()).flat_map(|stated| stated.root().conjuncts()) {
+            let mut read = BTreeSet::new();
+            let expr = self.lower_state(part);
+            if let Some(expr) = &expr {
+                expr.referenced_fields(&mut read);
+            }
+            match expr {
+                Some(expr) if read.is_subset(used) => push_conjunct(&mut within, expr),
+                _ => {
+                    whole &= !(part.descendants().iter()).any(|under| {
+                        match self.field_of_machine_place(*under) {
+                            Some(FieldRef::Field(name)) => used.contains(&name),
+                            Some(FieldRef::Phase) => true,
+                            Some(FieldRef::Input(_)) | None => false,
+                        }
+                    });
+                }
+            }
+        }
+        (within, whole)
     }
 
     /// Lowers `term` as a predicate of the state alone, none where it reads an input, which no
@@ -1934,13 +1996,19 @@ impl<'m> FiniteContext<'m> {
     }
 
     fn field_of_machine_place(&self, term: TermRef<'m>) -> Option<FieldRef> {
-        let term = read_past(term);
-        let path = term.place()?;
-        let place = Place::of(&path, &self.doer)?;
-        self.field_of_place(&place)
+        self.field_of_effect_place(term, false)
     }
 
     fn field_of_effect_place(&self, term: TermRef<'m>, primed: bool) -> Option<FieldRef> {
+        let itself = self.condition.and_then(|stated| stated.itself());
+        // The record's own condition reads each field of the record as one of `self`.
+        if !primed
+            && let Some(path) = read_past(term).place().map(|read| read.viewed())
+            && let PlaceRoot::Local(local) = path.root
+            && itself == Some(local)
+        {
+            return self.field_of_place(&self.doer.under(&path.fields));
+        }
         self.field_of_place(&effect_place(&self.doer, term, primed)?)
     }
 }
