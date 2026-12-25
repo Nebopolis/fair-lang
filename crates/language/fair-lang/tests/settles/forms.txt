@@ -2000,6 +2000,79 @@ rule t_made must then ∀ n ∈ int · n ≠ 0 ⇒ tried(n) = way.made { value =
 rule t_failed must then ∀ n ∈ int · tried(n) is failed ⇔ n = 0
 rule f_made must then ∀ n ∈ int · tried(n) is made
 
+=== y1_a_variant_named_as_what_a_function_gives
+enum returns = result | read
+fn takes(m: int, outside: bool) → bool = outside ∧ m = 1
+  rule t_took_one must when outside ∧ result then m = 1
+  rule t_takes_one must when outside ∧ m = 1 then result
+  rule f_took_two must when result then m = 2
+
+=== y2_a_variant_named_as_what_an_assumed_rule_reads
+enum returns = result | read
+fn is_one(m: int) → bool
+  rule r_is_one must when result then m = 1
+fn asks(m: int) → bool = is_one(m)
+  rule t_one must when is_one(m) then m = 1
+  rule f_always_one must then m = 1
+
+=== y3_a_variant_named_as_what_an_effect_gives
+enum returns = result | read
+enum st = idle | ready
+enum ev = go
+record bin { state: st, used: int }
+var front: bin
+effect clear → bool writes front.used
+  rule r_only_low must then result ⇔ front.used < 3
+  rule r_cleared must when result then front.used' = 0
+  rule r_kept must when ¬ result then front.used' = front.used
+machine m over front.state on ev initial idle
+  idle, ready on go → ready do clear
+rule t_no_other_value for m must when go then front.used' = 0 ∨ front.used' = front.used
+rule f_always_cleared for m must when go then front.used' = 0
+
+=== y4_variants_named_as_the_words_of_an_op
+enum word = answer | input | this | other
+interface Files
+  op Has(int) → bool
+  op Is(input: bool) → bool
+rule t_has must when Files.Has ∧ answer then input = 1
+rule t_is must when Files.Is ∧ input then answer
+rule f_is_not must when Files.Is ∧ input then ¬ answer
+record memory { n: int }
+  provides Files
+    op Has = input = 1
+      rule t_one must when answer then input = 1
+      rule f_two must when answer then input = 2
+    op Is = input
+fn asks(f: Files, m: int) → bool = f.Has(m)
+  rule t_asked must when f.Has(m) then m = 1
+  rule f_always must then m = 1
+
+=== y5_an_event_named_as_the_answer_of_an_op_no_machine_takes
+enum st = idle | ready
+enum ev = answer | halt
+var it: st
+machine m over it on ev initial idle
+  idle on answer → ready
+  ready on answer → stay
+  idle, ready on halt → idle
+interface Files
+  op Has(int) → bool
+rule r_has must when Files.Has ∧ answer then input = 1
+fn asks(f: Files, m: int) → bool = f.Has(m)
+  rule t_asked must when f.Has(m) then m = 1
+  rule f_always must then m = 1
+
+=== y6_an_enum_named_as_what_a_function_gives
+enum result = one | two | three
+  subset items = one | two
+const uno: result = result.one
+const due: result = result.two
+record page { items: set[result] }
+fn made → page = page { items = { uno } }
+  rule t_first must then uno ∈ result.items
+  rule f_second must then due ∈ result.items
+
 === x26_an_effect_that_calls_another
 enum st = idle | busy
 enum ev = take | drop

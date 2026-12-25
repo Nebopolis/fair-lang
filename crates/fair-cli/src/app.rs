@@ -891,10 +891,27 @@ fn run_verify(
         args.traces.is_some() || args.witnesses.is_some() || args.product || args.tlc;
     let has_other_work = args.z3.is_some() || (args.probes.is_some() && args.emit.is_none());
     if lowered.is_empty() && (reads_machine || !has_other_work) {
-        return Err(AppError(format!(
+        let why = format!(
             "the design in {} declares no state machine, so there is nothing to verify",
             dir.display()
-        )));
+        );
+        if ok {
+            return Err(AppError(why));
+        }
+        writeln!(err, "{why}")?;
+        return Ok(Outcome::Fail);
+    }
+
+    let mut unread = false;
+    for machine in &lowered {
+        for error in &machine.errors {
+            unread = true;
+            writeln!(err, "`{}` rests on an error: {error}", machine.source_name)?;
+        }
+    }
+    if unread {
+        let why = "nothing is verified while a machine of the design rests on an error";
+        return Err(AppError(why.to_owned()));
     }
 
     let mut emitted = match args.emit {

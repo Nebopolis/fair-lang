@@ -108,7 +108,7 @@ The JSON object has the fields `ok`, `files`, `errors`, `warnings`, `notes` and 
 
 | Command | Options and defaults | What it prints |
 |---|---|---|
-| `explain RULE` | `--dir design`, `--work-limit`, `--timeline-limit` | A line for each goal of the rule: `holds`, `breaks` with the values that break it, `undecided`, `not shown` or `not asked` with the reason |
+| `explain RULE` | `--dir design`, `--work-limit`, `--timeline-limit` | A line for each goal of the rule: `holds`, `breaks` with the values that break it or another reason, `undecided`, `not shown` or `not asked` with the reason. It exits 2 for a rule that has no goal of its own |
 | `profile [FILTER]` | `--dir design`, `--top 20`, `--all`, `--undecided`, `--min-ms 0`, `--work-limit`, `--timeline-limit` | The goals that took the most work |
 | `audit [DIR]` | none | Counts of rules and machines, and the names of the rules that are not proved |
 | `open [DIR]` | none | Each hole, debt and question, the most used first. It prints nothing when nothing is open |
@@ -166,11 +166,11 @@ These options search further or ask another program:
 | `--z3-seconds N` | 5 | The time Z3 has for one question. Needs `--z3` |
 | `--z3-std` | off | Also asks Z3 about the laws of the standard library. Needs `--z3` |
 | `--emit DIR` | none | Writes a `.tla` and a `.cfg` file for each machine. With `--z3`, also writes the scripts that Z3 gets. The line `emitted N files` counts both |
-| `--strict-deliverables` | off | Fails for each `deliver.KIND` whose kind `fair` does not know |
+| `--strict-deliverables` | off | Fails with exit code 1 for a `deliver.KIND` whose kind `fair` does not know, also in a design without a state machine |
 
-`verify` needs every file of the design to parse. If one does not, it verifies nothing and exits 2.
+`verify` needs every file of the design to parse. If one does not, it verifies nothing and exits 2. It does the same when a state machine rests on an error of the design, whatever options you give. Such an error is a name that stands for nothing, for example, or a type that does not fit. It can stand in the lines of the machine, in a rule under the machine or `for` it, or in anything that these name. `verify` then names the machine, the place and the error. It does not look for the other errors of the design, so run `fair check` too.
 
-A design without a state machine has nothing to verify, so `verify` exits 2, unless you ask for probes or `--z3`. `--traces`, `--witnesses`, `--product` and `--tlc` always need a state machine.
+A design without a state machine has nothing to verify, so `verify` exits 2, unless you ask for probes or `--z3`. If `--strict-deliverables` finds an unknown kind there, it exits 1. `--traces`, `--witnesses`, `--product` and `--tlc` always need a state machine.
 
 Some functions and rules state a fact that the design cannot prove, such as the version of a tool. The marks `via observed` and `via observed.fact` say so, and `fair reference std.observed` explains them. A probe tests such a fact. It is a `.toml` file that names a program and the output you expect. This is `examples/todo/verify/probes/01_toolchain_version.toml`:
 
@@ -315,7 +315,7 @@ These words say how far the check came with a rule:
 | Word | Where you see it | Meaning | Exit code |
 |---|---|---|---|
 | `holds`, proved | `explain`, `audit` | The rule is true for every input | 0 |
-| `breaks`, failed | `check`, `explain`, `audit` | The rule is false for the values shown, or the rule itself has an error | `check` and `audit` exit 1 |
+| `breaks`, failed | `check`, `explain`, `audit` | The rule is false for the values shown, no run can start with the rule, or the rule itself has an error. For such an error, `explain` prints `not asked` | `check` and `audit` exit 1 |
 | undecided | `check`, `explain`, `profile` | The prover stopped without an answer. The rule may be true or false | `check` exits 1, since this is a warning |
 | not shown | `audit`, `explain` | The check gives no proof. The list below gives the causes | `audit` exits 0 |
 | assumption | `audit` | The design takes the rule as true, without proof | `audit` exits 0 |
@@ -332,6 +332,8 @@ So `audit` can exit 0 for a design that `check` fails.
 
 To act on a finding, look up its code with `fair reference kinds`. For a rule, run `fair explain RULE` to see which step breaks. Correct the rule or the rest of the design, then run `fair fmt` and `fair check` again.
 
+A finding that ends in `so no run starts` shows no values. No state in which its machine can start meets the rule, or meets it together with the rules that the finding names. Correct one of these rules, or the `initial` state of the machine. Until then, `check` can also leave steps of that machine undecided.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -340,7 +342,7 @@ To act on a finding, look up its code with `fair reference kinds`. For a rule, r
 | 1 | It found something wrong, or it answered without a file that does not parse |
 | 2 | It could not do its work, or there was nothing to do. A wrong command line also exits 2 |
 
-Some commands only report. `same`, `poke`, `explain`, `profile`, `open`, `untyped`, `shape` and `costs` exit 0 whatever they list, as long as every file parses. `verify`, `walk`, `same` and `blind` need every file to parse, and exit 2 if one does not.
+Some commands only report. `same`, `poke`, `explain`, `profile`, `open`, `untyped`, `shape` and `costs` exit 0 whatever they list, as long as every file parses. For a rule that has no goal of its own, `explain` exits 2. `verify`, `walk`, `same` and `blind` need every file to parse, and exit 2 if one does not. `verify` also exits 2 when a state machine rests on an error of the design.
 
 `verify` can also exit 0 without having looked at everything, so read its output. When it stops a search at its bounds, it prints `[bounded: ...]` after the result. When it cannot check every part of a trace, it prints `no mismatch, but not all is checked` and a line for each part.
 
@@ -391,8 +393,9 @@ The line that starts with `error:` gives the reason:
 | `... names no node or folder of the design` | Check the name, and use dots, not slashes. `fair walk DIR` lists the nodes |
 | `invalid scope path ...` | Use dots, not slashes |
 | `... says nothing that a small change can make say something else` | `poke` has nothing to change in this scope. Name a larger one |
-| `... declares no state machine, so there is nothing to verify` | If the design has a machine, run `fair check` and correct its errors. If not, leave out `verify`, or the option that needs a machine |
+| `... declares no state machine, so there is nothing to verify` | Leave out `verify`, or the option that needs a machine |
 | `nothing is verified while a file of the design does not read` | Run `fair check`, and correct the file it names |
+| `nothing is verified while a machine of the design rests on an error` | Correct the errors that the lines above this one name |
 | `[tlc] ... unavailable ...` | Install TLC, or leave out `--tlc` |
 | `no trace event in ...` | The trace holds no step. Check that your program wrote it |
 | `no probe in ...` | Put a `.toml` file in the folder, or give another with `--probes-dir` |
@@ -401,7 +404,7 @@ The line that starts with `error:` gives the reason:
 
 ### Give the prover more work
 
-A finding with the code `steps.undecided` or `types.undecided` says which limit stopped the prover. Raise that limit. For `--work-limit`, give a number above the default of 20000000. If the finding names the timeline, raise `--timeline-limit`. To try one rule, use `fair explain RULE --work-limit N`.
+A finding with the code `steps.undecided` or `types.undecided` says why the prover has no answer. If it says `no run starts`, correct the rules it names, since more work does not help. If it says that the rule rests on an error, correct that error first. If it names a limit, raise that limit. For `--work-limit`, give a number above the default of 20000000. If the finding names the timeline, raise `--timeline-limit`. To try one rule, use `fair explain RULE --work-limit N`.
 
 More work does not decide every rule. If the message says that the rule holds up to a size, you can write `via upto { size = 7 }` on the rule to accept a check up to that size. `check` then prints a `gap` in place of the warning, and passes. This is not a proof.
 

@@ -19,7 +19,8 @@ use fair_names::symbols::{
 };
 use fair_syntax::{
     Case, CollectionKind, Each, Expr, ExprFold, Extremum, InStore, InfixOp, InlineParts, Item, Key,
-    Member, Node, NodeRef, Num, Pat, PrefixOp, Quant, Ranged, Slot, TextNode, TypeInValue,
+    Member, Node, NodeRef, Num, Pat, PrefixOp, Quant, Ranged, Slot, TextNode, TypeFold,
+    TypeInValue,
 };
 use fair_terms::{
     Arose, AskHow, Building, Built, BuiltLocal, Callee, Place, PlaceRoot, Provided, StepMade,
@@ -70,6 +71,56 @@ struct CallSig {
     given: Vec<OpenTy>,
     params: Vec<ParamId>,
     result: Option<OpenTy>,
+}
+
+/// Whether an expression that has a type's form is headed by the name of a
+/// local, which is a value and names no type.
+struct HeadedByLocal<'f, 'e, 'a> {
+    elab: &'f Elab<'e, 'a>,
+}
+
+impl<'p> TypeFold<'p> for HeadedByLocal<'_, '_, '_> {
+    type Out = bool;
+
+    fn type_path(&mut self, whole: Node<'p, Expr>) -> bool {
+        let head = whole.path().and_then(|mut steps| steps.next());
+        head.is_some_and(|(_, head)| self.elab.local_named(head).is_some())
+    }
+    fn type_applied(&mut self, head: Node<'p, Expr>, _: Each<'p, Expr>) -> bool {
+        head.as_type(self)
+    }
+    fn type_none(&mut self) -> bool {
+        false
+    }
+    fn type_optional(&mut self, of: Node<'p, Expr>) -> bool {
+        of.as_type(self)
+    }
+    fn type_tuple(&mut self, mut items: Each<'p, Expr>) -> bool {
+        items.any(|item| item.as_type(self))
+    }
+    fn type_refined(&mut self, of: Node<'p, Expr>, _: Node<'p, Expr>) -> bool {
+        of.as_type(self)
+    }
+    fn type_union(&mut self, left: Node<'p, Expr>, right: Node<'p, Expr>) -> bool {
+        left.as_type(self) || right.as_type(self)
+    }
+    fn type_meet(&mut self, left: Node<'p, Expr>, right: Node<'p, Expr>) -> bool {
+        left.as_type(self) || right.as_type(self)
+    }
+    fn untyped(&mut self, _: Node<'p, Expr>) -> bool {
+        false
+    }
+}
+
+/// How a finding on a name that reads two ways starts where the form read
+/// gives it the meaning `word`.
+fn said_of_word(name: &Name, word: FormLocal) -> CitedText<Cited> {
+    CitedText::new()
+        .text("`")
+        .text(name.as_str())
+        .text("` is both the word for ")
+        .text(word.stands_for())
+        .text(" and the ")
 }
 
 impl<'a> Elab<'_, 'a> {
@@ -183,9 +234,47 @@ impl<'a> Elab<'_, 'a> {
         nearest.map(|(_, local)| *local)
     }
 
-    pub(super) fn names_local(&self, node: Node<'a, Expr>) -> bool {
-        let name = node.name();
-        name.is_some_and(|name| self.local_named(name.name()).is_some())
+    /// The word of the language that `local` binds under the name `name`: none
+    /// where the design chose the name, as an op's parameter.
+    fn word_of(&self, name: &Name, local: BuiltLocal) -> Option<FormLocal> {
+        let word = self.draft.build.local_word(local)?;
+        (name.as_str() == <&str>::from(word)).then_some(word)
+    }
+
+    /// The error of the name `name` at `node` where it is a word of the form
+    /// read, as `result` in a rule, and also a parameter, a machine's member,
+    /// a binder's name or a pattern's: none of them has another spelling, so
+    /// none hides another.
+    fn word_bound_again(&mut self, name: &Name, node: NodeRef) -> Option<Reported> {
+        let build = &self.draft.build;
+        let symbols = self.types.tables().0.names().symbols();
+        let mut bound = self.draft.env.iter().rev().filter(|(one, _)| one == name);
+        let word = (bound.clone()).find_map(|(_, local)| self.word_of(name, *local))?;
+        // An op's receiver is `self` itself, which a `where` inside it reads anew.
+        let of_line = (self.draft.params.iter().map(|(of, _)| of.symbol()))
+            .chain(self.draft.each.keys().map(|of| of.symbol()))
+            .filter(|_| word != FormLocal::SelfValue);
+        let other = (bound.find(|(_, local)| build.local_word(*local).is_none()))
+            .map(|(_, local)| build.local_symbol(*local))
+            .or_else(|| {
+                of_line
+                    .into_iter()
+                    .find(|of| symbols.get(*of).name() == name)
+            })?;
+        let kind = other.kind().text();
+        let what = said_of_word(name, word)
+            .text(kind)
+            .text(" ")
+            .cite(symbols.path(other))
+            .text(": rename the ")
+            .text(kind);
+        let span = self.types.tables().0.names().files().span(node);
+        let why = || Reported::new(error_code!(NamesCode::Ambiguous), span, what.into());
+        Some(
+            (self.draft.beside_word.entry(other))
+                .or_insert_with(why)
+                .clone(),
+        )
     }
 
     fn own_field(&mut self, name: &Name) -> Result<Option<FieldId>, Reported> {
@@ -333,7 +422,7 @@ impl<'a> Elab<'_, 'a> {
             scope: self.draft.scope,
             owner: self.draft.owner,
         };
-        if self.names_local(node) {
+        if node.as_type(&mut HeadedByLocal { elab: self }) {
             return None;
         }
         self.types.as_type(node, ctx)
@@ -771,21 +860,30 @@ impl<'a> Elab<'_, 'a> {
     ) -> Option<Reported> {
         let (among, _) = self.members_asked(name, hint)?;
         let member = *among.first()?;
+        let word = (self.local_named(name)).and_then(|local| self.word_of(name, local));
         let symbols = self.types.tables().0.names().symbols();
-        let what = CitedText::new()
-            .text("`")
-            .text(name.as_str())
-            .text("` is both the ")
-            .text(scoped.kind().text())
-            .text(" ")
-            .cite(symbols.path(scoped))
-            .text(" and the ")
+        let first = match word {
+            Some(word) => said_of_word(name, word),
+            None => CitedText::new()
+                .text("`")
+                .text(name.as_str())
+                .text("` is both the ")
+                .text(scoped.kind().text())
+                .text(" ")
+                .cite(symbols.path(scoped))
+                .text(" and the "),
+        };
+        let what = first
             .text(member.kind().text())
             .text(" ")
             .cite(symbols.path(member))
             .text(" asked here: write the ")
             .text(member.kind().text())
-            .text(" by its enum's path, or rename the other");
+            .text(" by its enum's path")
+            .text(match word {
+                Some(_) => ", or rename the variant where the word is meant",
+                None => ", or rename the other",
+            });
         let span = self.types.tables().0.names().files().span(node);
         Some(Reported::new(
             error_code!(NamesCode::Ambiguous),
@@ -945,6 +1043,31 @@ impl<'a> Elab<'_, 'a> {
         .of(reached)
     }
 
+    /// What `path` reaches where `local` is the nearest local its first
+    /// name names.
+    fn local_reached(
+        &mut self,
+        local: BuiltLocal,
+        path: &PathAt,
+        hint: Option<OpenTy>,
+    ) -> (Vec<(NodeRef, Named)>, Reached) {
+        let (head_slot, head) = path.head();
+        let head_node = self.at(head_slot);
+        let symbol = self.draft.build.local_symbol(local);
+        let mut names = vec![(head_node, Named::Names(symbol))];
+        if let Some(why) = self.word_bound_again(head, head_node) {
+            let members = path.members().iter();
+            names.extend(members.map(|(slot, _)| (self.at(*slot), Named::Missed(why.clone()))));
+            return (names, Reached::of_two_ways(why));
+        }
+        if path.alone().is_some()
+            && let Some(why) = self.two_ways(head, symbol, head_node, hint)
+        {
+            return (names, Reached::of_two_ways(why));
+        }
+        (names, Reached::of_local(local))
+    }
+
     pub(super) fn resolve(
         &mut self,
         at: NodeRef,
@@ -964,12 +1087,7 @@ impl<'a> Elab<'_, 'a> {
             return not_left(self.types.tables().0.names().files());
         }
         if let Some(local) = self.local_named(head) {
-            let symbol = self.draft.build.local_symbol(local);
-            let names = vec![(head_node, Named::Names(symbol))];
-            if alone && let Some(why) = self.two_ways(head, symbol, head_node, hint) {
-                return (names, Reached::of_two_ways(why));
-            }
-            return (names, Reached::of_local(local));
+            return self.local_reached(local, path, hint);
         }
         if let (true, Some(found)) = (alone, self.event_named(head, hint)) {
             return self.event(head, found, head_node, hint);

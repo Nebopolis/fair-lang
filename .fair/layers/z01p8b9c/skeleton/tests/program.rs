@@ -53,6 +53,16 @@ fn an_emit_counts_each_script_it_keeps_for_z3() {
     todo!()
 }
 
+#[test]
+fn a_verify_stops_at_a_machine_that_rests_on_an_error() {
+    todo!()
+}
+
+#[test]
+fn a_strict_verify_fails_on_an_unknown_kind_with_no_machine_there() {
+    todo!()
+}
+
 /// `/dev/full` takes no byte.
 #[cfg(target_os = "linux")]
 #[test]
