@@ -63,9 +63,6 @@ struct Occasions<'p> {
     conditions: Vec<Condition<'p>>,
 }
 
-/// A conjunct of a rule's `when`, and each of its disjuncts as it reads.
-type ReadConjunct<'p> = (Node<'p, Expr>, Vec<(Node<'p, Expr>, OnRead)>);
-
 enum Condition<'p> {
     Read(Node<'p, Expr>),
     /// A conjunct refused as an occasion, with the error its term states.
@@ -657,41 +654,16 @@ impl<'a> Elab<'_, 'a> {
         answering
     }
 
-    /// Each conjunct of a rule's `when`, with what each of its disjuncts reads
-    /// as where the rule binds no name.
-    fn read_occasions(
-        &mut self,
-        when: Option<Node<'a, Expr>>,
-        event: Option<OpenTy>,
-    ) -> Vec<ReadConjunct<'a>> {
-        let conjuncts = when.map_or_default(Node::conjuncts);
-        let each = conjuncts.into_iter().map(|conjunct| {
-            let any = conjunct.disjuncts().into_iter();
-            let named = any.map(|one| (one, self.occasion(one, event)));
-            (conjunct, named.collect())
-        });
-        each.collect()
-    }
-
-    /// The occasions and the conditions of the conjuncts `read` of a rule
-    /// that binds `names`, each of which names what the rule binds and no
-    /// event.
-    fn occasions(&mut self, read: Vec<ReadConjunct<'a>>, names: &FormLocals) -> Occasions<'a> {
+    fn occasions(&mut self, when: Option<Node<'a, Expr>>, event: Option<OpenTy>) -> Occasions<'a> {
         let mut found = Occasions::default();
-        let is_bound = |one: Node<'a, Expr>| {
-            let path = one.path().map(PathAt::steps);
-            path.is_some_and(|path| names.iter().any(|(name, _)| name == path.head().1))
-        };
-        for (conjunct, any) in read {
-            let each = any.into_iter().map(|(one, read)| match read {
-                OnRead::Step(..) | OnRead::Refused(..) if is_bound(one) => OnRead::Condition,
-                read => read,
-            });
-            let each: Vec<OnRead> = each.collect();
-            if let Some(why) = self.refusal(conjunct, &each, &found.on) {
+        let conjuncts = when.map_or_default(Node::conjuncts);
+        for conjunct in conjuncts {
+            let any = conjunct.disjuncts();
+            let named: Vec<OnRead> = any.iter().map(|one| self.occasion(*one, event)).collect();
+            if let Some(why) = self.refusal(conjunct, &named, &found.on) {
                 // A refused occasion settles the names its disjuncts resolved,
                 // and what its patterns bind is read, so no error joins its own.
-                for one in each {
+                for one in named {
                     match one {
                         OnRead::Step(_, read) => self.draft.build.settle_loose(read),
                         OnRead::Refused(_, read, binds) => {
@@ -705,11 +677,11 @@ impl<'a> Elab<'_, 'a> {
                 found.conditions.push(Condition::Refused(why, conjunct));
                 continue;
             }
-            if each.iter().any(|one| matches!(one, OnRead::Condition)) {
+            if named.iter().any(|one| matches!(one, OnRead::Condition)) {
                 found.conditions.push(Condition::Read(conjunct));
                 continue;
             }
-            for one in each {
+            for one in named {
                 match one {
                     OnRead::Step(occasion, read) => {
                         let fields = None;
@@ -790,12 +762,15 @@ impl<'a> Elab<'_, 'a> {
     ) -> RuleParts<Building> {
         let truth = self.types.open_mut().base(Base::Bool);
         let (stands, mut names, event) = self.stands(rule, job, head);
-        let read = self.read_occasions(head.when(), event);
-        let ops: Vec<OpId> = (read.iter().flat_map(|(_, any)| any))
-            .filter_map(|(_, one)| match one {
-                OnRead::Step(occasion, _) => OpId::of(occasion.symbol()),
-                OnRead::Pattern(..) | OnRead::Condition | OnRead::Refused(..) => None,
-            })
+        let Occasions {
+            on,
+            binds,
+            conditions,
+        } = self.occasions(head.when(), event);
+        names.extend(binds);
+        let ops: Vec<OpId> = on
+            .iter()
+            .filter_map(|taken| OpId::of(taken.occasion.symbol()))
             .collect();
         let (mut inputs, mut answer, mut this) = (Vec::new(), None, None);
         let stated = head.then();
@@ -807,12 +782,6 @@ impl<'a> Elab<'_, 'a> {
             names.extend(answer.clone());
             names.extend(this.clone());
         }
-        let Occasions {
-            on,
-            binds,
-            conditions,
-        } = self.occasions(read, &names);
-        names.extend(binds);
         let (mut when, mut facts) = (None, Vec::new());
         for condition in conditions {
             let (term, bound, condition) = match condition {

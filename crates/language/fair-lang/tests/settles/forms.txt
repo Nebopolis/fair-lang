@@ -528,21 +528,6 @@ fn both(c: cell[int], d: int) → bool = through(c, d) = c.First(d)
   rule t_both must then result
   rule f_both must then ¬ result
 
-=== i8e_a_word_of_a_rule_that_a_variant_is_named_by
-enum said = nothing | result | answer | input | failed
-fn big(n: int) → bool = n > 3
-  rule t_big must when result then n > 3
-  rule f_big must when result then n > 4
-
-interface Up
-  op Raise(bool) → bool
-rule t_given must when Up.Raise ∧ input then answer
-rule t_gives must when Up.Raise ∧ answer then input
-rule f_gives must when Up.Raise ∧ answer then ¬ input
-record sure { on: bool }
-  provides Up
-    op Raise = input
-
 === i9_an_answer_beside_a_write_no_rule_states
 interface Stack
   op Push(int) → int writes this
