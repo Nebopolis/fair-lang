@@ -18,13 +18,16 @@ enum Reached =
 
 record Seen {
   local: Sym?,
+  beside_a_word: Sym?,
   event: Sym?,
   own: FieldId?,
   scoped: Sym?,
   scoped_is_variant: bool,
   asks: bool,
   asked: set[Sym]
-} where (asked ≠ {} ⇒ asks) ∧ (scoped_is_variant ⇒ scoped ≠ none)
+} where (
+  (asked ≠ {} ⇒ asks) ∧ (scoped_is_variant ⇒ scoped ≠ none) ∧ (beside_a_word ≠ none ⇒ local ≠ none)
+)
 
 fn two_ways_said(asked: set[Sym]) → Reported ∈ Reported
 fn missed_said(asks: bool) → Reported ∈ Reported
@@ -37,6 +40,9 @@ fn or_two_ways(seen: Seen, found: Reached) → Reached = (
 
 fn reached_alone(seen: Seen, events: Events) → Reached = (
   match seen
+  | Seen { beside_a_word = @sym, etc } when sym ≠ none → Reached.two_ways {
+    why = two_ways_said({ sym })
+  }
   | Seen { local = @sym, etc } when sym ≠ none → or_two_ways(seen, Reached.local { sym })
   | Seen { event = @sym, @scoped, etc } when sym ≠ none ∧ events.named() → (
     match events = Events.when ∧ scoped ≠ none
@@ -71,12 +77,16 @@ rule r_a_name_that_reads_two_ways_is_never_picked_in_silence must then (
     )
   )
 )
+rule r_a_word_hides_no_name_bound_beside_it must then (
+  ∀ seen ∈ Seen
+  · ∀ events ∈ Events · seen.beside_a_word ≠ none ⇒ reached_alone(seen, events) is two_ways
+)
 rule r_a_local_hides_every_other_meaning must then (
   ∀ seen ∈ Seen
   · (
     ∀ events ∈ Events
     · (
-      seen.asked = {} ∧ seen.local ≠ none
+      seen.asked = {} ∧ seen.local ≠ none ∧ seen.beside_a_word = none
       ⇒ reached_alone(seen, events) = Reached.local { sym = seen.local }
     )
   )

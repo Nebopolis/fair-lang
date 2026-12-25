@@ -225,6 +225,69 @@ fn a_name_that_is_a_scope_name_and_a_variant_asked_is_an_error_that_names_both()
 }
 
 #[test]
+fn a_name_bound_beside_a_word_of_the_same_spelling_is_an_error_that_names_both() {
+    let text = "interface Files\n  op Has(int) → bool\n\
+                fn takes(result: bool) → bool = result\n  rule r_param must then result\n\
+                fn whole(m: int?) → int = 0\n\
+                \x20 rule r_bind must then (match m | none → true | @result → result = 0)\n\
+                \x20 rule r_unread must then (match m | none → true | @result → m ≠ none)\n\
+                rule r_binder must when Files.Has then ∃ input ∈ int · input = 0\n";
+    design(text, |design| {
+        let both = |name: &str, word: &str, kind: &str, path: &str| {
+            format!(
+                "names.ambiguous `{name}` is both the word for {word} and the {kind} `{path}`: \
+                 rename the {kind}"
+            )
+        };
+        let given = "the value given";
+        let expected = [
+            both("result", given, "parameter", "a.takes.result"),
+            both("result", given, "binding", "a.whole.r_bind.result"),
+            both("input", "the op's input", "bound name", "a.r_binder.input"),
+        ];
+        assert_eq!(said(design), expected);
+    });
+}
+
+#[test]
+fn a_word_that_is_a_variant_asked_there_is_an_error_that_names_both() {
+    let text = "enum st = idle\nenum ev = answer\nvar it: st\n\
+                enum returns = result | read\n\
+                interface Files\n  op Has(int) → bool\n\
+                machine m over it on ev initial idle\n  idle on answer, Files.Has → stay\n\
+                \x20 rule r_event must when answer then it' = idle\n\
+                \x20 rule r_answer must when Files.Has ∧ answer then it' = idle\n\
+                fn made → returns = returns.read\n  rule r_asked must then returns.read = result\n";
+    design(text, |design| {
+        let both = |name: &str, word: &str, variant: &str| {
+            format!(
+                "names.ambiguous `{name}` is both the word for {word} and the variant \
+                 `{variant}` asked here: write the variant by its enum's path"
+            )
+        };
+        let expected = [
+            both("answer", "the op's answer", "a.ev.answer"),
+            both("result", "the value given", "a.returns.result"),
+        ];
+        assert_eq!(said(design), expected);
+    });
+}
+
+#[test]
+fn a_variant_no_machine_takes_is_a_value_in_a_when_and_no_step() {
+    let text = "enum light = lit | dark\n\
+                interface Files\n  op Has(int) → bool\n\
+                rule r_op must when Files.Has ∧ lit then answer\n\
+                fn asks(m: int) → bool\n  rule r_fn must when lit then result\n";
+    design(text, |design| {
+        let diags = said(design);
+        assert_eq!(diags.len(), 2, "{diags:?}");
+        let asked = |diag: &String| diag.starts_with("types.mismatch a bool is asked here");
+        assert!(diags.iter().all(asked), "{diags:?}");
+    });
+}
+
+#[test]
 fn a_comparison_of_two_types_no_type_holds_is_an_error_and_no_term() {
     let text = "fn eq(t: text, p: path) = t = p\n\
                 fn among(t: text, l: list[path]) = t ∈ l\n\

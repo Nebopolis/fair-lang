@@ -7,6 +7,40 @@ record Named { sym: Sym, with_pattern: bool }
 enum OnRead = step { named: Named } | pattern { named: Named, binds: bool } | condition | refused
 enum Conjunct = steps { named: list[Named] } | condition | refused
 
+enum Names = an_op | a_variant { taken_by_a_machine: bool } | another
+record WrittenAlone { sym: Sym, names: Names, is_a_word: bool, is_the_machines_event: bool }
+
+fn read_alone(one: WrittenAlone, under_a_routine: bool) → OnRead = (
+  match (under_a_routine, one)
+  | (true, _) → OnRead.condition
+  | (_, WrittenAlone { is_a_word = true, is_the_machines_event = true, etc }) → OnRead.refused
+  | (_, WrittenAlone { is_a_word = true, etc }) → OnRead.condition
+  | (_, WrittenAlone { names = Names.an_op, @sym, etc }) → OnRead.step {
+    named = Named { sym, with_pattern = false }
+  }
+  | (
+    _,
+    WrittenAlone { names = Names.a_variant { taken_by_a_machine = true }, @sym, etc }
+  ) → OnRead.step { named = Named { sym, with_pattern = false } }
+  | _ → OnRead.condition
+)
+rule r_a_rule_under_a_routine_drops_no_condition must then (
+  ∀ one ∈ WrittenAlone · read_alone(one, true) = OnRead.condition
+)
+rule r_a_word_is_never_taken_for_a_step must then (
+  ∀ one ∈ WrittenAlone · ∀ under ∈ bool · one.is_a_word ⇒ ¬ (read_alone(one, under) is step)
+)
+rule r_only_an_op_or_an_event_some_machine_takes_is_a_step must then (
+  ∀ one ∈ WrittenAlone
+  · (
+    ∀ under ∈ bool
+    · (
+      read_alone(one, under) is step
+      ⇒ one.names = Names.an_op ∨ one.names = Names.a_variant { taken_by_a_machine = true }
+    )
+  )
+)
+
 fn steps_named(any: list[OnRead]) → list[Named] = flatten(
   each one ∈ any
   · match one | OnRead.step { @named } → [named] | OnRead.pattern { @named, etc } → [named] | _ → []

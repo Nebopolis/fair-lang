@@ -80,6 +80,29 @@ enum OnRead {
     Refused(Reported, Vec<(NodeRef, Named)>, FormLocals),
 }
 
+/// What a rule's `when` may name as the step the rule is asked on.
+#[derive(Clone, Copy)]
+enum Steps {
+    /// None: the rule is of each call of the routine it stands under, and
+    /// its `when` is a condition alone.
+    No,
+    /// An op or an event, of this type where the rule is one machine's.
+    Of(Option<OpenTy>),
+}
+
+impl Steps {
+    /// The type of the events it may name, where one machine takes them.
+    const fn event(self) -> Option<OpenTy> {
+        match self {
+            Steps::No => None,
+            Steps::Of(event) => event,
+        }
+    }
+}
+
+/// A conjunct of a rule's `when`, with how each of its disjuncts reads.
+type ConjunctRead<'p> = (Node<'p, Expr>, Vec<(Node<'p, Expr>, OnRead)>);
+
 type OpEvent<'p> = (OpId, Vec<(NodeRef, Named)>, Option<InStore<'p, FieldPats>>);
 
 /// A pattern of a transition's `on` or a rule's occasion, its path resolved
@@ -193,17 +216,17 @@ fn stands_under<'a>(
     job: &Job<Defined<'a>>,
     head: InStore<'a, RuleHead>,
     of: Routine,
-) -> (RuleStands<Building>, FormLocals, Option<OpenTy>) {
+) -> (RuleStands<Building>, FormLocals) {
     match of {
         Routine::Fn(of) => {
             let bool = |elab: &mut Elab<'_, '_>| Some(elab.types.open_mut().base(Base::Bool));
             let (under, bound): (Under<Callable, _>, _) = elab.under_body(of, (job, head), bool);
-            (RuleStands::Function(under), bound, None)
+            (RuleStands::Function(under), bound)
         }
         Routine::Effect(of) => {
             let (under, bound): (Under<EffectId, _>, _) =
                 elab.under_body(of, (job, head), |_| None);
-            (RuleStands::Effect(under), bound, None)
+            (RuleStands::Effect(under), bound)
         }
         Routine::Method(of) => {
             let framed = elab
@@ -216,16 +239,29 @@ fn stands_under<'a>(
             if framed {
                 let (under, bound): (Under<MethodId, _>, _) =
                     elab.under_body(of, (job, head), |_| None);
-                (RuleStands::MethodFrame(under), bound, None)
+                (RuleStands::MethodFrame(under), bound)
             } else {
                 let bool = |elab: &mut Elab<'_, '_>| Some(elab.types.open_mut().base(Base::Bool));
                 let (under, bound): (Under<Callable, _>, _) =
                     elab.under_body(of, (job, head), bool);
-                (RuleStands::Function(under), bound, None)
+                (RuleStands::Function(under), bound)
             }
         }
         Routine::Answer(of) => elab.under_answer(of, job, head),
     }
+}
+
+/// Each op that a conjunct of steps alone in `read` names.
+fn ops_named(read: &[ConjunctRead<'_>]) -> Vec<OpId> {
+    let step = |(_, is): &(Node<'_, Expr>, OnRead)| match is {
+        OnRead::Step(occasion, _) => Some(OpId::of(occasion.symbol())),
+        OnRead::Pattern(..) => Some(None),
+        OnRead::Condition | OnRead::Refused(..) => None,
+    };
+    let steps = read
+        .iter()
+        .filter_map(|(_, any)| any.iter().map(step).collect::<Option<Vec<_>>>());
+    steps.flatten().flatten().collect()
 }
 
 impl Doers {
@@ -361,7 +397,8 @@ impl<'a> Elab<'_, 'a> {
         Reported::new(error_code!(TypesCode::Form), span, what.into())
     }
 
-    fn occasion(&mut self, expr: Node<'a, Expr>, event: Option<OpenTy>) -> OnRead {
+    fn occasion(&mut self, expr: Node<'a, Expr>, steps: Steps) -> OnRead {
+        let event = steps.event();
         if let Some(pat) = expr.event_pattern() {
             return self.occasion_pattern(pat, event);
         }
@@ -381,20 +418,44 @@ impl<'a> Elab<'_, 'a> {
                 None => OnRead::Condition,
             };
         }
-        let Some(steps) = expr.path() else {
+        let (Steps::Of(_), Some(path)) = (steps, expr.path()) else {
             return OnRead::Condition;
         };
-        let path = PathAt::steps(steps);
+        let path = PathAt::steps(path);
         self.draft.events = Events::When;
         let (names, reached) = self.resolve(expr.at(), &path, event);
         self.draft.events = Events::No;
         if let Some(found) = reached.symbol() {
             return Occasion::of(found)
+                .filter(|_| self.is_step(found))
                 .map_or(OnRead::Condition, |occasion| OnRead::Step(occasion, names));
         }
         reached.two_ways().map_or(OnRead::Condition, |why| {
             OnRead::Refused(why, names, Vec::new())
         })
+    }
+
+    /// Whether a step takes the op, variant or subset `found`: a variant is
+    /// an event only of the enum some machine takes events of, or of what
+    /// happens to a process, and a value of its enum anywhere else.
+    fn is_step(&self, found: Sym) -> bool {
+        let layer = self.types.tables().0;
+        let (names, symbols) = (layer.names(), layer.names().symbols());
+        let process = |one| names.process_events().case(one).is_some();
+        if OpId::of(found).is_some() || VariantId::of(found).is_some_and(process) {
+            return true;
+        }
+        let name = symbols.get(found).name();
+        let takes = |machine: MachineId| match layer.sigs().of(machine).map(|sig| sig.on) {
+            Ok(Some(on)) => {
+                let on = layer.types().ty(on);
+                on.rests_on().is_some() || on.state_named(name, symbols) == Some(found)
+            }
+            Ok(None) => false,
+            // The error of a machine's own line is the one shown.
+            Err(_) => true,
+        };
+        symbols.ids().filter_map(MachineId::of).any(takes)
     }
 
     /// The pattern `pat` a disjunct of a rule's `when` is written as, read
@@ -514,14 +575,17 @@ impl<'a> Elab<'_, 'a> {
         rule: RuleId,
         job: &Job<Defined<'a>>,
         head: InStore<'a, RuleHead>,
-    ) -> (RuleStands<Building>, FormLocals, Option<OpenTy>) {
+    ) -> (RuleStands<Building>, FormLocals, Steps) {
         match self.types.tables().0.names().stands_in(rule) {
-            StandsIn::Routine(reached) => stands_under(self, job, head, reached),
+            StandsIn::Routine(reached) => {
+                let (stands, names) = stands_under(self, job, head, reached);
+                (stands, names, Steps::No)
+            }
             StandsIn::Machine(machine) => {
                 let event = self.enter_machine(machine, job.at);
-                (RuleStands::Machine(machine), Vec::new(), event)
+                (RuleStands::Machine(machine), Vec::new(), Steps::Of(event))
             }
-            StandsIn::Design => (RuleStands::Design, Vec::new(), None),
+            StandsIn::Design => (RuleStands::Design, Vec::new(), Steps::Of(None)),
         }
     }
 
@@ -564,7 +628,7 @@ impl<'a> Elab<'_, 'a> {
         answer: AnswerId,
         _job: &Job<Defined<'a>>,
         head: InStore<'a, RuleHead>,
-    ) -> (RuleStands<Building>, FormLocals, Option<OpenTy>) {
+    ) -> (RuleStands<Building>, FormLocals) {
         let at = head.then().at();
         let answering = self.answering(answer);
         let mut names = answering.names.clone();
@@ -584,7 +648,7 @@ impl<'a> Elab<'_, 'a> {
                 result,
             })
         };
-        (stands, names, None)
+        (stands, names)
     }
 
     pub(super) fn answering(&mut self, answer: AnswerId) -> Answering {
@@ -654,12 +718,34 @@ impl<'a> Elab<'_, 'a> {
         answering
     }
 
-    fn occasions(&mut self, when: Option<Node<'a, Expr>>, event: Option<OpenTy>) -> Occasions<'a> {
-        let mut found = Occasions::default();
+    /// Each conjunct of a rule's `when`, read for the steps it names before
+    /// the words an op binds are known.
+    fn when_read(&mut self, when: Option<Node<'a, Expr>>, steps: Steps) -> Vec<ConjunctRead<'a>> {
         let conjuncts = when.map_or_default(Node::conjuncts);
-        for conjunct in conjuncts {
-            let any = conjunct.disjuncts();
-            let named: Vec<OnRead> = any.iter().map(|one| self.occasion(*one, event)).collect();
+        let read = conjuncts.into_iter().map(|conjunct| {
+            let any = conjunct.disjuncts().into_iter();
+            let any = any.map(|one| (one, self.occasion(one, steps)));
+            (conjunct, any.collect())
+        });
+        read.collect()
+    }
+
+    /// Reads again each name alone that `read` takes for a step, where a
+    /// word the rule's ops bind is spelled as it is: the word hides every
+    /// declaration of its name.
+    fn read_with_words(&mut self, read: &mut [ConjunctRead<'a>], steps: Steps) {
+        for (one, is) in read.iter_mut().flat_map(|(_, any)| any) {
+            let word = (one.name()).is_some_and(|name| self.local_named(name.name()).is_some());
+            if word && matches!(is, OnRead::Step(..)) {
+                *is = self.occasion(*one, steps);
+            }
+        }
+    }
+
+    fn occasions(&mut self, read: Vec<ConjunctRead<'a>>) -> Occasions<'a> {
+        let mut found = Occasions::default();
+        for (conjunct, any) in read {
+            let named: Vec<OnRead> = any.into_iter().map(|(_, is)| is).collect();
             if let Some(why) = self.refusal(conjunct, &named, &found.on) {
                 // A refused occasion settles the names its disjuncts resolved,
                 // and what its patterns bind is read, so no error joins its own.
@@ -761,27 +847,28 @@ impl<'a> Elab<'_, 'a> {
         head: InStore<'a, RuleHead>,
     ) -> RuleParts<Building> {
         let truth = self.types.open_mut().base(Base::Bool);
-        let (stands, mut names, event) = self.stands(rule, job, head);
-        let Occasions {
-            on,
-            binds,
-            conditions,
-        } = self.occasions(head.when(), event);
-        names.extend(binds);
-        let ops: Vec<OpId> = on
-            .iter()
-            .filter_map(|taken| OpId::of(taken.occasion.symbol()))
-            .collect();
+        let (stands, mut names, steps) = self.stands(rule, job, head);
+        let mut read = self.when_read(head.when(), steps);
+        let ops = ops_named(&read);
         let (mut inputs, mut answer, mut this) = (Vec::new(), None, None);
         let stated = head.then();
         if let Some(when) = head.when() {
             inputs = self.carried_inputs(&ops, when.at());
             answer = self.carried_answer(&ops, job.at);
             this = self.answerer(&ops, stated.at());
-            names.extend(inputs.iter().flatten().cloned());
-            names.extend(answer.clone());
-            names.extend(this.clone());
         }
+        let words = (inputs.iter().flatten().chain(&answer).chain(&this)).cloned();
+        let words: FormLocals = words.collect();
+        self.scoped(words.clone(), Vec::new(), |elab| {
+            elab.read_with_words(&mut read, steps);
+        });
+        let Occasions {
+            on,
+            binds,
+            conditions,
+        } = self.occasions(read);
+        names.extend(binds);
+        names.extend(words);
         let (mut when, mut facts) = (None, Vec::new());
         for condition in conditions {
             let (term, bound, condition) = match condition {
