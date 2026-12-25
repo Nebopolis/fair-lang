@@ -71,28 +71,34 @@ impl Kept {
         Ok(Build::this()?.map(|build| Kept { dir, build }))
     }
 
-    /// What the check that read the text nearest to that of `design` showed.
-    /// One whose record does not read may be another build's, and is passed over.
+    /// What the check that read the text nearest to that of `design` showed,
+    /// the last of those as near. One whose record does not read may be another
+    /// build's, and is passed over.
     ///
     /// # Errors
-    /// The folder, or what that check showed, does not read.
+    /// The folder, or what that check showed, does not read. What does not read
+    /// is dropped, so the next check does not meet it.
     pub(super) fn nearest(&self, design: &Design) -> Result<Option<Shown>, OsError> {
         let sums = TextSums::of(design);
         let mut nearest: Option<(usize, PathBuf)> = None;
-        for folder in self.folders()? {
+        for folder in self.oldest_first()? {
             let Ok(Some(read)) = folder.join(READ).read_record::<Read>() else {
                 continue;
             };
             let alike = read.sums.alike(&sums);
-            let is_nearer = nearest.as_ref().is_none_or(|(most, _)| alike > *most);
+            let is_nearer = nearest.as_ref().is_none_or(|(most, _)| alike >= *most);
             if read.build == self.build && alike > 0 && is_nearer {
                 nearest = Some((alike, folder));
             }
         }
-        match nearest {
-            Some((_, folder)) => folder.join(SHOWN).read_record(),
-            None => Ok(None),
+        let Some((_, folder)) = nearest else {
+            return Ok(None);
+        };
+        let shown = folder.join(SHOWN).read_record();
+        if shown.is_err() {
+            Disk::remove_dir(&folder)?;
         }
+        shown
     }
 
     /// Keeps `shown`, what a check of `design` showed, and drops the oldest
@@ -110,23 +116,25 @@ impl Kept {
         Disk::make_dir(&folder)?;
         folder.join(SHOWN).write_record(shown)?;
         folder.join(READ).write_record(&read)?;
-        let mut each: Vec<(Option<SystemTime>, PathBuf)> = Vec::new();
-        for folder in self.folders()? {
-            let facts = Disk::facts(&folder.join(READ))?;
-            each.push((facts.map(|facts| facts.modified()), folder));
-        }
-        each.sort();
+        let each = self.oldest_first()?;
         let past = each.len().saturating_sub(MOST);
-        for (_, folder) in each.into_iter().take(past) {
+        for folder in each.into_iter().take(past) {
             Disk::remove_dir(&folder)?;
         }
         Ok(())
     }
 
-    /// The folder of each check.
-    fn folders(&self) -> Result<Vec<PathBuf>, OsError> {
-        let entries = Disk::list(&self.dir)?.unwrap_or_default();
-        let folders = entries.into_iter().map(|entry| entry.path().to_path_buf());
-        Ok(folders.collect())
+    /// The folder of each check, one that is not whole before the rest.
+    fn oldest_first(&self) -> Result<Vec<PathBuf>, OsError> {
+        let mut each: Vec<(Option<SystemTime>, PathBuf)> = Vec::new();
+        for entry in Disk::list(&self.dir)?.unwrap_or_default() {
+            let folder = entry.path().to_path_buf();
+            if Disk::is_folder(&folder) {
+                let read = Disk::facts(&folder.join(READ))?;
+                each.push((read.map(|facts| facts.modified()), folder));
+            }
+        }
+        each.sort();
+        Ok(each.into_iter().map(|(_, folder)| folder).collect())
     }
 }

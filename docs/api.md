@@ -277,7 +277,7 @@ let taken = shown.map_or(0, |shown| changed.check_since(&shown));
 let checked = changed.check(None, Vec::new());
 ```
 
-`check_since` asks only the goals that did not hold there and those that the change reaches. It returns how many goals it took from `shown`. The findings, `open()` and `ledger()` are those of a check that asks every goal. Read a `Shown` only with the build that wrote it. `check_shown` gives `None` when a file of the design does not parse.
+`check_since` asks only the goals that did not hold there and those that the change reaches. It returns how many goals it took from `shown`. The findings, `open()` and `ledger()` are those of a check that asks every goal. Read a `Shown` only with the build that wrote it. `check_shown` gives `None` when a file of the design does not parse, or its language version is not the one this build reads.
 
 ## Findings of your own
 

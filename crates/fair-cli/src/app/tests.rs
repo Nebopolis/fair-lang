@@ -168,10 +168,16 @@ fn a_check_starts_from_what_an_earlier_one_of_nearly_the_same_text_showed() {
     for record in fair_os::Disk::list(&records).unwrap().unwrap() {
         write(&record.path().join("shown.json"), "{");
     }
+    write(&records.join("stray"), "");
     let (passed, said) = check(&["check", "@"], &first);
     assert!(passed && said.contains("every goal is asked"), "{said}");
     let (_, said) = check(&["check", "@"], &first);
     assert!(said.contains("\n2 of "), "{said}");
+    // The record of the copy goes once a check meets it.
+    let (_, said) = check(&["check", "@"], &copy);
+    assert!(said.contains("every goal is asked"), "{said}");
+    let (_, said) = check(&["check", "@"], &copy);
+    assert!(said.contains("\n1 of "), "{said}");
 }
 
 #[test]

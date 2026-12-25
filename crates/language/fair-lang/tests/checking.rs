@@ -10,7 +10,7 @@ use std::cell::Cell;
 use std::num::{NonZeroU64, NonZeroUsize};
 
 use fair_base::DesignFile;
-use fair_edit::DesignTexts as _;
+use fair_edit::{DesignTexts as _, TextOfDesign as _};
 use fair_form::Format as _;
 use fair_lang::{
     Declarations, Design, DesignFiles, DesignText, EachBelow, ProverLimits, Std, fixture,
@@ -114,6 +114,18 @@ const CHANGES: &[(&str, &str)] = &[
     ("\nrule", "\nconst before: int = 7\nrule"),
 ];
 
+/// Holds the check of `now` to the same from what the one of `was` showed as
+/// from nothing. How many goals it took.
+fn is_the_same_since(was: &Design, now: &Design, name: &str) -> usize {
+    let [after, fresh] = [(); 2].map(|()| Design::load(was.std(), now.files().clone()));
+    let taken = after.check_since(&was.check_shown().expect("it reads"));
+    assert_eq!(after.ledger(), fresh.ledger(), "{name}");
+    assert_eq!(after.open(), fresh.open(), "{name}");
+    let [found, whole] = [&after, &fresh].map(|one| one.check(None, Vec::new()));
+    assert_eq!(found.findings(), whole.findings(), "{name}");
+    taken
+}
+
 /// Holds each small change of a form whose name starts with one of `names`,
 /// beside the form after it, to the same check from what one before the change
 /// showed as from nothing, and back.
@@ -134,19 +146,13 @@ fn is_the_same_since_a_change(names: &[&str]) {
             if changed == *text {
                 continue;
             }
-            let (fresh, after) = (of(&changed), of(&changed));
-            all += after.check_since(&shown);
-            assert_eq!(after.ledger(), fresh.ledger(), "{name}: {changed}");
-            assert_eq!(after.open(), fresh.open(), "{name}: {changed}");
-            let [found, whole] = [&after, &fresh].map(|one| one.check(None, Vec::new()));
-            assert_eq!(found.findings(), whole.findings(), "{name}: {changed}");
+            all += is_the_same_since(&first, &of(&changed), &format!("{name}: {changed}"));
             // Then back, from a check that took goals from another itself.
-            let Some(after) = after.check_shown() else {
-                continue;
-            };
-            let back = of(text);
-            all += back.check_since(&after);
-            assert_eq!(back.ledger(), first.ledger(), "{name}: back");
+            let after = of(&changed);
+            all += after.check_since(&shown);
+            if after.check_shown().is_some() {
+                all += is_the_same_since(&after, &first, &format!("{name}: back"));
+            }
         }
     }
     assert!(all > 0, "no check took a goal from an earlier one");
@@ -155,6 +161,51 @@ fn is_the_same_since_a_change(names: &[&str]) {
 #[test]
 fn a_check_from_what_one_before_a_change_showed_is_the_same() {
     is_the_same_since_a_change(&["a", "w"]);
+}
+
+#[test]
+fn a_goal_takes_nothing_from_another_that_had_its_name() {
+    let std = std_loaded().deciding_by(four_at_once);
+    let [holds, breaks] = ["n + 1 > n", "n > 2"]
+        .map(|then| format!("# fair\nrule r_RULE must then ∀ n ∈ int · {then}\n"));
+    let holds = holds.replace("RULE", "holds");
+    let breaks = breaks.replace("RULE", "breaks");
+    let [first, second] = [[&holds, &breaks], [&breaks, &holds]]
+        .map(|[a, b]| load(&std, &[("one/a.fair", a), ("one/b.fair", b)]));
+    is_the_same_since(&first, &second, "two files trade their names");
+
+    let keyed = first.keyed_whole(None).expect("it reads");
+    let keyed = keyed.expect("fmt mints its keys");
+    let table = keyed.files().ids().expect("a table of keys").text();
+    let row = |rule: &str| table.lines().find(|line| line.contains(rule));
+    let [one, other] = ["r_holds", "r_breaks"].map(|rule| {
+        let row = row(rule).expect("each rule has a key");
+        row.split_once('\t').expect("a key comes first").0
+    });
+    let swapped = (table.replace(one, "KEY").replace(other, one)).replace("KEY", other);
+    let texts = keyed.files().texts().iter();
+    let mut files: Vec<(DesignFile, DesignText)> = texts
+        .map(|(file, text)| (file.clone().into(), text.clone()))
+        .collect();
+    files.retain(|(file, _)| *file != DesignFile::IDS);
+    let swapped = DesignText::read_bytes(swapped.as_bytes()).expect("a table is text");
+    files.push((DesignFile::IDS, swapped));
+    let swapped = Design::load(&std, files.into_iter().collect());
+    is_the_same_since(&keyed, &swapped, "two rules trade their keys");
+
+    // Which of the three calls a goal is about shifts with the types of the
+    // parameters, and neither the line they stand on nor their count changes.
+    let calls = |first: &str, last: &str| {
+        let text = format!(
+            "# fair\ntype Few = int where self ≥ 0\nfn one(n: {first}) → int = n\n\
+             fn two(n: Few) → int = n\nfn three(n: {last}) → int = n\n\
+             const total: int = one(1) + two(0 - 5) + three(0 - 7)\n"
+        );
+        load(&std, &[("a.fair", &text)])
+    };
+    let [before, after] = [calls("Few", "int"), calls("int", "Few")];
+    is_the_same_since(&before, &after, "the first call asks nothing now");
+    is_the_same_since(&after, &before, "the last call asks nothing now");
 }
 
 #[test]

@@ -187,10 +187,14 @@ impl Shown {
         let quick: BTreeSet<usize> = quick.map(|goal| goal.row).collect();
         let now = named(design, asking).map(|(goal, name)| (goal.row, name));
         let now: BTreeMap<usize, GoalName> = now.collect();
+        // Goals that share a name are told apart by their order alone, so they
+        // are taken where all of them stand as they did.
         let (counted_before, counted) = (counts(&before), counts(&now));
+        let moved = reached.iter().filter_map(|row| Some(&now.get(row)?.0));
+        let moved: BTreeSet<&Alike> = moved.collect();
         let still = now.iter().filter_map(|(row, name)| {
             let alike = &name.0;
-            let is_kept = !reached.contains(row)
+            let is_kept = !moved.contains(alike)
                 && !quick.contains(row)
                 && counted_before.get(alike) == counted.get(alike);
             let held = held.get(name).filter(|_| is_kept)?;
