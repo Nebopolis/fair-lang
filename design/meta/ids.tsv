@@ -405,6 +405,7 @@
 1gk6jsq5	case	language/names	6e51mnmm		498e2ac1
 1gndkqam	provision	language/base	8xyp6yv0		9ed4a3a4
 1gs90hfq	enum	language/names		Wants	bab285ca
+1gwbpjt2	fn	model		inputs_named	abb25698
 1hcexzbx	rule	language/deliverables		r_only_headed_files_lie_at_a_file	114f85e1
 1hchn9jc	provision	language/base	qjxm5wyf		1ef73a03
 1hfzm2my	case	language/syntax	7my7nmyt		a16ffd0d
@@ -1433,7 +1434,7 @@
 5zyv3ys7	fn	foundation/os		closed_to_others	8e77db34
 602n9gq1	fn	foundation/os		kind_of_fault	91fa8af9
 609xe905	op	language/base	9hrczjvp	facts	6ff5621a
-60aztvhy	record	model		TraceEvent	7ab96260
+60aztvhy	record	model		TraceEvent	c789de95
 60bjssvt	fn	language/syntax		says	21d4227c
 60fzr03g	record	foundation/os		ShortPrefix	2f0d01b3
 60kjhjry	case	language/syntax	raapqjhp		d708bba9
@@ -1594,7 +1595,7 @@
 6q46dew6	rule	language/value	dc692430	only_a_fault_blames_the_checker	3fb38821
 6q7g36c0	rule	model		r_what_only_one_decides_is_told_by_which	28aba30b
 6qf1xfer	enum	cli		Outcome	06a7a7fb
-6qgwjner	fn	model		event_faults	0b851bfb
+6qgwjner	fn	model		event_faults	eae7152c
 6qsdk3ys	case	docs/crates_map	6vaeye98		fc890548
 6qvtvc7r	type	language/check		PlainCode	5a4679e1
 6r1nasg4	const	language/base		under_shared	e4ffa676
@@ -4307,7 +4308,7 @@ jejx830v	case	language/names	p5xjcmea		d9a766d3
 jektq3q2	rule	language/edits		r_a_node_as_it_was_takes_its_row	e0ba475c
 jep31ezq	fn	language/syntax		member_fault	4956db61
 jepxa6bm	fn	language/terms		step_effects	9405a9dd
-jex55g3z	fn	model		fields_allow	5d89fd01
+jex55g3z	fn	model		fields_allow	51261ab7
 jeysrt2s	fn	language/compare		is_below_nothing	37d650af
 jeyy7yv6	op	language/sema	ajjd90pg	is_bound	d536540b
 jf4ye0r5	rule	foundation/os	zjta5656	r_no_file_changes_until_every_write_is_staged	b55afefd
@@ -6809,6 +6810,7 @@ x5hrf3h3	record	language		DesignChange	6dc08dd2
 x5n21jcw	fn	language/elab		first_to_refuse	4189a576
 x5r1ga6z	record	language		BlindName	d4adf62f
 x5samcny	fn	language		rules_at	a44696da
+x60tcfq0	fn	model		input_faults	465f835f
 x65gc3dp	rule	language		r_each_rule_is_counted_in_one_list	dbb8003c
 x6v33nx8	section	language/base		kinds_of_finding	a2facb69
 x6z7ccaw	rule	language/sema		r_the_first_case_that_holds_is_the_one_taken	19e3a0c2

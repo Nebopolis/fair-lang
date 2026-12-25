@@ -533,6 +533,8 @@ A step can also list its actions, the operations the program called. Add them wi
 
 A step can also list the fields of the machine's record as they stand after it. Add each with `with_field`. A field has to hold a value the step's effects allow, a field no effect of the step writes has to keep its value, and the guard of the step has to hold of the fields before it.
 
+A step can also list the values it took in. Add each with `with_input`: a value its event brings, by the name the event gives it, or a function the design leaves to the world, by its path. The guard of the step has to hold of them too. The model reads a value of type `bool` or of an enum whose variants carry nothing.
+
 A `TraceReport` has `events_checked`, `mismatches`, `gaps` and `coverage`. `is_complete()` is true where nothing mismatches and the trace covers every state and transition. It does not look at the gaps.
 
 A mismatch is a value in the report and not an error. It has a `line`, a `message`, the `step` as recorded and a `kind`. The `step` is `None` where the line is no step of a machine.
@@ -546,11 +548,11 @@ A mismatch is a value in the report and not an error. It has a `line`, a `messag
 | `StateDiscontinuity { left }` | The step does not start in `left`, where the last step of the instance ended. |
 | `IllegalTransition` | The machine has no such transition. |
 | `UnknownField { field }` | The machine's record has no such field. |
-| `WrongField { field, recorded, allowed }` | The step does not give `field` the value `recorded`. |
+| `WrongField { field, recorded, allowed }` | The step does not give `field` the value `recorded`, or no input `field` has that value. |
 | `FalseGuard { held }` | The guard of the step is false of the values `held`. |
 | `UnmodeledAction { action }` | The step does not call `action`. |
 
-A gap says what part of the steps was not checked, with its `machine`, `reason` and number of `steps`. A trace with a gap is not shown to follow the design. The `kind` is `NotRecorded { field }` where the trace could record the field, and `NotDecided` where the model cannot judge it.
+A gap says what part of the steps was not checked, with its `machine`, `reason` and number of `steps`. A trace with a gap is not shown to follow the design. The `kind` is `NotRecorded { field }` where the trace could record the field or input, and `NotDecided` where the model cannot judge it.
 
 ## Probes
 

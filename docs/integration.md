@@ -213,7 +213,8 @@ The first line, `# fair-trace 1`, names the version of the format. Each line aft
 | `event` | yes | The event, or `INIT` for a line that only states the first state |
 | `next` | yes | The state after the step |
 | `instance` | no, but always write it | Which object took the step, such as one door of many. Without it, `fair` does not check that a step starts in the state where the last step ended. |
-| `fields` | no | Fields of the machine's state record with their values. `fair` checks that the record has a field of each name. It does not check the value. |
+| `fields` | no | Fields of the machine's state record with their values. `fair` checks that the record has a field of each name, that the step's effects allow each value, and that the step's guard holds of the values before it. |
+| `inputs` | no | The values the step's event brought, by the name the event gives each, such as `{"late": true}`. `fair` checks that the step's guard holds of them. |
 | `actions` | no | The calls your program made in the step. The design must declare each one on that transition. |
 | `span_ms` | no | How long the step took, in whole milliseconds. `fair` does not judge it. |
 
