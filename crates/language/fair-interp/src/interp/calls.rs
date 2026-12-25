@@ -148,17 +148,6 @@ fn args_as_read<'m, W: Theory<'m>>(
         .collect()
 }
 
-/// A copy of a call the step makes.
-fn made_copy<'m, W: Theory<'m>>(made: &MadeAt<'m, W>) -> MadeAt<'m, W> {
-    MadeAt {
-        callee: made.callee,
-        taken: made.taken.clone(),
-        args: made.args.clone(),
-        types: made.types.clone(),
-        site: made.site.clone(),
-    }
-}
-
 /// The values of `args`, where each is known.
 fn known_args<'m, W: World<'m>>(args: &Passed<'m, W>) -> Option<Vec<EvalValue>> {
     let known: Option<Vec<Value>> = args.iter().map(|(_, arg)| arg.whole().cloned()).collect();
@@ -245,7 +234,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let made: Vec<MadeAt<'m, W>> = (self.layers())
             .flat_map(|layer| layer.made.iter())
             .filter(|made| made.callee == callee)
-            .map(made_copy)
+            .cloned()
             .collect();
         let mut all = Vec::with_capacity(made.len());
         for one in made {
@@ -279,7 +268,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 .filter(|(made, call)| {
                     call.callee == read.callee && !layer.tied.contains(&(nth, *made))
                 })
-                .map(|(made, call)| (made, made_copy(call)))
+                .map(|(made, call)| (made, call.clone()))
                 .collect();
             for (made, call) in calls {
                 self.innermost_mut().tied.push((nth, made));
@@ -313,7 +302,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let made: Vec<MadeAt<'m, W>> = (self.layers())
             .flat_map(|layer| layer.made.iter())
             .filter(|made| made.callee == read.callee)
-            .map(made_copy)
+            .cloned()
             .collect();
         let tied = made
             .iter()
@@ -1960,15 +1949,16 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                             types,
                             site,
                         };
-                        let types = self.call_types(callee, t);
-                        let layer = self.innermost_mut();
-                        layer.named.push(NamedCall {
-                            made: made_copy(&made),
-                            holds,
-                            moments: (now, next),
-                            types,
+                        let places = args.iter().map(|arg| {
+                            let place = arg.place()?;
+                            self.place_at(&place, now)
                         });
-                        layer.made.push(made);
+                        let places = places.collect();
+                        let types = self.call_types(callee, t);
+                        let named = self.named_call(made, (holds, types), places, (now, next));
+                        let layer = self.innermost_mut();
+                        layer.made.push(named.made.clone());
+                        layer.named.push(named);
                         return Ok(own);
                     }
                 }

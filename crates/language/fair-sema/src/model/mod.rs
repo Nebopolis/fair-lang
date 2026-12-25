@@ -44,7 +44,7 @@ use place::{Place, Reach, ReachesAll};
 use crate::HasTypes;
 use crate::calls::Caller;
 use crate::elaborated::{Bodies, DesignElaborated, Elaborated, HasTerms, StdElaborated};
-use crate::form::AttrSite;
+use crate::form::{AttrSite, KeptRule};
 use crate::route::{AtCalls, Promise};
 use crate::std_items::Vocab;
 use crate::term::{Contract, Viewed};
@@ -54,7 +54,7 @@ use fair_names::symbols::{
     Callable, Doer, EffectId, FieldId, FnId, Group as _, Holder, MachineId, MethodId,
     OfHolder as _, OpId, RecordId, Routine, RuleId, Sym,
 };
-use fair_terms::{CallRef, Callee, PlaceRef, ReadBy};
+use fair_terms::{CallRef, Callee, Passed, PlaceRef, ReadBy, TermId};
 use fair_types::{Compared, SignedFiles};
 
 /// Each function a `via law` attribute marks, in the order of the sites,
@@ -824,6 +824,80 @@ impl Modelled {
             Ok(None) => EffectCalls::None,
             Err(_) => EffectCalls::Open(ReachesAll::failed(owner)),
         }
+    }
+
+    /// What the calls that the rules of `doer`, an effect or a writing
+    /// definition, name write, as its body names each place.
+    #[must_use]
+    pub fn named_writes(&self, doer: Doer) -> Reach {
+        self.of_rules(doer, |rule, ours, terms| {
+            self.model.effects.writes(self, rule, ours, terms)
+        })
+    }
+
+    /// Whether a rule of `doer` states what a call of its `do` list, or one
+    /// its rules name, leaves of a place the call writes.
+    #[must_use]
+    pub fn states_called(&self, doer: Doer) -> bool {
+        let states = self.of_rules(doer, |rule, (_, place), terms| {
+            machine::primed(rule, place, terms)
+        });
+        let mut writes = self.named_writes(doer);
+        if let EffectCalls::Calls(calls) = self.effect_calls(doer) {
+            let ours = (doer.symbol(), &Place::doer());
+            for (callee, call) in calls.into_iter().flatten() {
+                if let Some(site) = effects::Site::of(self, ours, call) {
+                    writes.join(site.carry(self.footprint(callee).writes(), true));
+                }
+            }
+        }
+        states.meets(&writes)
+    }
+
+    /// What `reach` gives of the `then` of each rule of `doer`, joined.
+    fn of_rules(
+        &self,
+        doer: Doer,
+        reach: impl Fn(Viewed<'_, KeptRule>, (Sym, &Place), &[TermId]) -> Reach,
+    ) -> Reach {
+        let mut out = Reach::NOTHING;
+        for rule in self.footprint(Callee::from(doer)).rules() {
+            if let Some(viewed) = self.bodies().view(*rule) {
+                let ours = (viewed.built().owner(), &Place::doer());
+                out.join(reach(viewed, ours, &[viewed.parts().parts.then]));
+            }
+        }
+        out
+    }
+
+    /// What a call of `callee` at `at` reads and what it writes, made where the
+    /// instance is `doer` and each thing it is given is at its place of
+    /// `given`, where it has one.
+    #[must_use]
+    pub fn call_reach(
+        &self,
+        (callee, at): (Callee, NodeRef),
+        doer: &Place,
+        given: &[Option<Place>],
+    ) -> (Reach, Reach) {
+        let footprint = self.footprint(callee);
+        let Ok(passes) = callee.passes(self.signed().sigs()) else {
+            let all = Reach::all(ReachesAll::failed(callee.symbol()));
+            return (all.clone(), all);
+        };
+        let given = passes.iter().copied().zip(given.iter().cloned());
+        let site = effects::Site::given((callee, at), doer.clone(), given.collect());
+        (
+            site.carry(footprint.reads(), false),
+            site.carry(footprint.writes(), true),
+        )
+    }
+
+    /// Whether a call of `callee` writes some of what it is given as `passed`.
+    #[must_use]
+    pub fn writes_given(&self, callee: Callee, passed: Passed) -> bool {
+        let writes = self.footprint(callee).writes().places();
+        writes.is_some_and(|each| each.iter().any(|one| one.root().passed() == Some(passed)))
     }
 }
 

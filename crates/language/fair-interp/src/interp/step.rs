@@ -23,7 +23,7 @@ use fair_sema::model::machine::{Asked, Event, HeldWhen};
 use fair_sema::model::place::Place;
 use fair_sema::model::start::Start;
 use fair_sema::term::Contract;
-use fair_terms::{Callee, LocalRef, Logic, Passed, PlaceRef, ReadBy, TermRef};
+use fair_terms::{CallRef, Callee, LocalRef, Logic, Passed, PlaceRef, ReadBy, TermRef};
 use fair_types::asks::Ask;
 use fair_types::kind::TyId;
 use fair_value::{Common, Interim, NoValue};
@@ -35,7 +35,7 @@ use super::laws::Defined;
 use super::machine::{guard_why, opened_rule};
 use super::parts::is_of_members;
 use super::plan::{Made, Planned, StepPlan};
-use super::precondition::{CallCheck, CallIndex, CallRule, contract_post_locals};
+use super::precondition::{CallCheck, CallIndex, CallRule, post_of};
 use super::readback::ReadBack;
 use super::session::{
     Across, BoundLocals, CallReading, Instance, Interpreting, Layer, LocalBound, MadeAt, Meaning,
@@ -157,17 +157,7 @@ enum CallStop<'m, W: World<'m>> {
 }
 
 /// What each part a step says is given as, with its truth.
-type Parts<'m, W> = Vec<(GivenOf, Truthful<'m, W>)>;
-
-/// What a call a rule names holds, as a copy of the call's record.
-struct Named<'m, W: Theory<'m>> {
-    callee: Callee,
-    args: Vec<Meaning<'m, W>>,
-    site: Site,
-    holds: W::Truth,
-    moments: (Moment, Moment),
-    types: TypesAre<'m, W>,
-}
+pub(super) type Parts<'m, W> = Vec<(GivenOf, Truthful<'m, W>)>;
 
 /// Binds the `result` of the rule `contract` of the call `site` to what the
 /// call gives.
@@ -389,22 +379,6 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         self.layers().map(|layer| layer.made.len()).sum()
     }
 
-    /// The `nth` call a rule named, where there is one.
-    fn named_at(&self, nth: usize) -> Option<Named<'m, W>> {
-        let named = self
-            .layers()
-            .flat_map(|layer| layer.named.iter())
-            .nth(nth)?;
-        Some(Named {
-            callee: named.made.callee,
-            args: named.made.args.clone(),
-            site: named.made.site.clone(),
-            holds: named.holds.clone(),
-            moments: named.moments,
-            types: named.types.clone(),
-        })
-    }
-
     /// The truths that say which of `count` events a step takes, each
     /// where it takes several: one whole number among them.
     fn event_tags(&mut self, count: usize, at: NodeRef, w: &mut W) -> Vec<Option<W::Truth>> {
@@ -488,7 +462,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         let mut calls = Vec::new();
         let init_bound = passed_locals(&given_at, op, &params, None);
         self.framed(goal, init_bound, |session| {
-            let named = session.layers().map(|layer| layer.named.len()).sum();
+            let named = session.named_len();
             for made in &plan.calls {
                 session.made_call(plan, made, (&mut parts, &mut calls), cursor, w);
             }
@@ -616,12 +590,12 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 Ok(contract) => {
                     let bound = passed_locals(given_at, op, &contract.params(), contract.result());
                     let frame = (self.head()).over(Opens::Callee, (moments.0, Some(moments.1)));
-                    let post_locals = contract_post_locals(contract);
+                    let post = post_of(contract);
                     def_rules.push(CallRule {
                         contract,
                         frame,
                         bound,
-                        post_locals,
+                        post,
                     });
                 }
                 Err(why) => {
@@ -694,7 +668,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 let guard = session.step_guard(step, take.guard, w);
                 taken.push(guard.clone());
                 parts.push((GivenOf::Step, guard));
-                let named = session.layers().map(|layer| layer.named.len()).sum();
+                let named = session.named_len();
                 for made in &plan.calls {
                     session.made_call(plan, made, (&mut parts, &mut calls), cursor, w);
                 }
@@ -798,14 +772,13 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     }
 
     fn has_unkept_atoms_since(&self, before_atoms: usize, target_from: Moment) -> bool {
-        let plan = &self.over.plan;
         self.layers()
             .flat_map(|layer| layer.atoms.iter())
             .skip(before_atoms)
             .any(|(atom, ..)| {
                 atom.held_at().is_some_and(|(root, moment)| {
                     let place = Place::at(root, &atom.fields);
-                    !plan.kept_between(target_from, moment, &place)
+                    !self.kept_between(target_from, moment, &place)
                 })
             })
     }
@@ -944,16 +917,15 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         Ok(truths::all(all, w))
     }
 
-    /// The meaning of each argument of the call `made`, read at the moment
-    /// it is made.
-    fn made_args(
+    /// The meaning of each argument of `call`, a call of a `do` list, read at
+    /// the moment it is made.
+    pub(super) fn made_args(
         &mut self,
-        made: &Made<'m>,
+        call: CallRef<'m>,
         (from, to): (Moment, Moment),
         w: &mut W,
     ) -> Result<Vec<Argued<'m, W>>, Why> {
         let layer: &'m Modelled = self.model;
-        let call = made.call;
         let params: Result<usize, Why> = match call.callee.passes(layer.signed().sigs()) {
             Ok(passes) => Ok(passes.len()),
             Err(why) => Err(Why::Error(why.clone())),
@@ -1001,7 +973,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         let term = call.term;
         let callee = call.callee;
         let at = term.at();
-        let argued = self.made_args(made, (from, to), w);
+        let argued = self.made_args(call, (from, to), w);
         let given = |rule: &RuleId| GivenOf::Rule(*rule, Some(at));
         let site = self.head().site(at);
         // The body of a generic one is read at the types the call gives.
@@ -1085,7 +1057,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     /// Tells a run's case, where it finds what the step leaves, what the rule
     /// `contract` of a call the step makes says of it in the frame headed
     /// `head` that binds `bound`.
-    fn find_left(
+    pub(super) fn find_left(
         &mut self,
         contract: Contract<'m>,
         (head, bound): (&Opening<'m, W>, &BoundLocals<'m, W>),
@@ -1323,53 +1295,6 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         Ok(truths::all(all, w))
     }
 
-    /// Gives the rules of each call a rule of a call the step makes names,
-    /// from the `from`th, where that call is made. A rule given here may
-    /// name more, each call once at its moments.
-    fn named_calls(&mut self, from: usize, parts: &mut Parts<'m, W>, w: &mut W) {
-        let layer: &'m Modelled = self.model;
-        let mut next = from;
-        while let Some(named) = self.named_at(next) {
-            next += 1;
-            // Doers that call each other are an error of their own: what their
-            // rules name says nothing more here.
-            if (named.callee.doer()).is_some_and(|doer| layer.is_recursive(doer.into())) {
-                continue;
-            }
-            let argued: Vec<Argued<'m, W>> = (named.args.iter())
-                .map(|value| Argued {
-                    value: value.clone(),
-                    place: None,
-                })
-                .collect();
-            for rule in layer.footprint(named.callee).rules() {
-                let holds = self.reached_by(Reach::Opening(named.holds.clone()), w, |s, w| {
-                    let contract = opened_rule(s.model, *rule)?;
-                    let site = &named.site;
-                    let (mut head, mut bound) =
-                        s.callee_frame_of(site, &contract.params(), &argued, named.moments)?;
-                    head.types.clone_from(&named.types);
-                    bind_result(contract, site, &mut bound);
-                    s.rule_in(contract, (head, bound), w)
-                });
-                let holds = holds.map(|holds| then(named.holds.clone(), &holds, w));
-                parts.push((GivenOf::Rule(*rule, Some(named.site.at)), holds));
-            }
-            let (mut answered, mut unasked) = (Vec::new(), Vec::new());
-            self.answered(
-                (named.callee, None, &named.site),
-                (&argued, &named.types),
-                named.moments,
-                (&mut answered, &mut unasked),
-                w,
-            );
-            for (given, holds) in answered {
-                let holds = holds.map(|holds| then(named.holds.clone(), &holds, w));
-                parts.push((given, holds));
-            }
-        }
-    }
-
     /// Gives what the op a call on a value reads holds of the call, where a
     /// step makes it: each rule of the op's contract, with `this` and
     /// `input` what the call is given, read before and after it, and
@@ -1377,7 +1302,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     /// provider's definition where one gives a value and the call `term` is
     /// read; and, through the interface, each refinement the call leaves
     /// true of a place it writes.
-    fn answered(
+    pub(super) fn answered(
         &mut self,
         (callee, term, site): (Callee, Option<TermRef<'_>>, &Site),
         (argued, types): (&[Argued<'m, W>], &TypesAre<'m, W>),

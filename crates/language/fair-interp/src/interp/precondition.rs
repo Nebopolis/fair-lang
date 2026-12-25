@@ -89,7 +89,7 @@ pub(super) struct CallRule<'m, W: World<'m>> {
     pub(super) contract: Contract<'m>,
     pub(super) frame: Opening<'m, W>,
     pub(super) bound: BoundLocals<'m, W>,
-    pub(super) post_locals: Vec<LocalRef<'m>>,
+    pub(super) post: Post<'m>,
 }
 
 /// A resolved post-state variable (primed place or call result/answer).
@@ -197,6 +197,16 @@ enum SynthPostKey {
     Local(NodeRef, Vec<FieldId>),
 }
 
+impl SynthPostKey {
+    /// The key of the primed place `place`.
+    fn of(place: &fair_terms::Place<Viewed<'_>>) -> SynthPostKey {
+        match place.root {
+            PlaceRoot::Held(held) => SynthPostKey::Held(held, place.fields.clone()),
+            PlaceRoot::Local(local) => SynthPostKey::Local(local.at(), place.fields.clone()),
+        }
+    }
+}
+
 /// Collects every call site in `plan` whose rules may impose a precondition.
 pub(super) fn collect_plan_checks<'m>(
     model: &'m Modelled,
@@ -253,11 +263,11 @@ fn rules_may_have_precondition(model: &Modelled, rules: &[RuleId], depth: usize)
         let Ok(contract) = opened_rule(model, rule) else {
             return true;
         };
-        let post_locals = contract_post_locals(contract);
+        let post = post_of(contract);
         if scan_term_for_precondition(
             model,
             contract.then(),
-            &post_locals,
+            &post,
             &mut post_counts,
             depth,
         ) {
@@ -270,37 +280,37 @@ fn rules_may_have_precondition(model: &Modelled, rules: &[RuleId], depth: usize)
 fn scan_term_for_precondition(
     model: &Modelled,
     t: TermRef<'_>,
-    post_locals: &[LocalRef<'_>],
+    post: &Post<'_>,
     post_counts: &mut BTreeMap<SynthPostKey, usize>,
     depth: usize,
 ) -> bool {
-    if !term_touches_post(t, post_locals, true) {
+    if !term_touches_post(t, post, true) {
         return !matches!(t.form(), Form::Known(Written::Truth(true)));
     }
     match t.form() {
         Form::Narrowed(inner) => {
-            scan_term_for_precondition(model, inner, post_locals, post_counts, depth)
+            scan_term_for_precondition(model, inner, post, post_counts, depth)
         }
         Form::Op(Operation::Logic(Logic::And, [a, b])) => {
-            scan_term_for_precondition(model, a, post_locals, post_counts, depth)
-                || scan_term_for_precondition(model, b, post_locals, post_counts, depth)
+            scan_term_for_precondition(model, a, post, post_counts, depth)
+                || scan_term_for_precondition(model, b, post, post_counts, depth)
         }
         Form::Op(Operation::Logic(Logic::Implies, [ant, cons])) => {
-            !term_touches_post(ant, post_locals, false)
-                && scan_term_for_precondition(model, cons, post_locals, post_counts, depth)
+            !term_touches_post(ant, post, false)
+                && scan_term_for_precondition(model, cons, post, post_counts, depth)
         }
         Form::Op(Operation::Logic(Logic::Or, [a, b])) => {
             let mut left = BTreeMap::new();
             let mut right = BTreeMap::new();
-            let l_has = scan_term_for_precondition(model, a, post_locals, &mut left, depth)
+            let l_has = scan_term_for_precondition(model, a, post, &mut left, depth)
                 || left.values().any(|&c| c >= 2);
-            let r_has = scan_term_for_precondition(model, b, post_locals, &mut right, depth)
+            let r_has = scan_term_for_precondition(model, b, post, &mut right, depth)
                 || right.values().any(|&c| c >= 2);
             l_has && r_has
         }
         Form::Match(_, arms) => arms.iter().any(|arm| {
             let mut branch = BTreeMap::new();
-            scan_term_for_precondition(model, arm.value, post_locals, &mut branch, depth)
+            scan_term_for_precondition(model, arm.value, post, &mut branch, depth)
                 || branch.values().any(|&c| c >= 2)
         }),
         Form::Call(callee, _, _) if matches!(callee, Callee::Made(_)) => {
@@ -314,25 +324,25 @@ fn scan_term_for_precondition(
             ..
         }) => {
             let mut member = BTreeMap::new();
-            scan_term_for_precondition(model, body, post_locals, &mut member, depth)
+            scan_term_for_precondition(model, body, post, &mut member, depth)
                 || !member.is_empty()
         }
         Form::Op(Operation::Equal(_, _, [l, r]) | Operation::Order(_, _, [l, r])) => {
-            count_post_constraint(l, r, post_locals, post_counts);
+            count_post_constraint(l, r, post, post_counts);
             false
         }
         Form::Op(Operation::Not { of, .. }) => {
             if let Form::Op(Operation::Equal(_, _, [l, r]) | Operation::Order(_, _, [l, r])) =
                 of.form()
             {
-                count_post_constraint(l, r, post_locals, post_counts);
-            } else if let Some(key) = synth_post_key(of, post_locals) {
+                count_post_constraint(l, r, post, post_counts);
+            } else if let Some(key) = synth_post_key(of, post) {
                 *post_counts.entry(key).or_insert(0) += 1;
             }
             false
         }
         _ => {
-            if let Some(key) = synth_post_key(t, post_locals) {
+            if let Some(key) = synth_post_key(t, post) {
                 *post_counts.entry(key).or_insert(0) += 1;
             }
             false
@@ -343,39 +353,36 @@ fn scan_term_for_precondition(
 fn count_post_constraint(
     l: TermRef<'_>,
     r: TermRef<'_>,
-    post_locals: &[LocalRef<'_>],
+    post: &Post<'_>,
     post_counts: &mut BTreeMap<SynthPostKey, usize>,
 ) {
     match (
-        synth_post_key(l, post_locals),
-        synth_post_key(r, post_locals),
+        synth_post_key(l, post),
+        synth_post_key(r, post),
     ) {
         (Some(lk), Some(rk)) => {
             *post_counts.entry(lk).or_insert(0) += 1;
             *post_counts.entry(rk).or_insert(0) += 1;
         }
-        (Some(k), None) if !term_touches_post(r, post_locals, false) => {
+        (Some(k), None) if !term_touches_post(r, post, false) => {
             *post_counts.entry(k).or_insert(0) += 1;
         }
-        (None, Some(k)) if !term_touches_post(l, post_locals, false) => {
+        (None, Some(k)) if !term_touches_post(l, post, false) => {
             *post_counts.entry(k).or_insert(0) += 1;
         }
         _ => {}
     }
 }
 
-fn synth_post_key(t: TermRef<'_>, post_locals: &[LocalRef<'_>]) -> Option<SynthPostKey> {
+fn synth_post_key(t: TermRef<'_>, post: &Post<'_>) -> Option<SynthPostKey> {
     match t.form() {
-        Form::Narrowed(inner) => synth_post_key(inner, post_locals),
-        Form::Primed(place) => Some(match place.root {
-            PlaceRoot::Held(held) => SynthPostKey::Held(held, place.fields.clone()),
-            PlaceRoot::Local(local) => SynthPostKey::Local(local.at(), place.fields.clone()),
-        }),
-        Form::Local(local) if post_locals.contains(&local) => {
+        Form::Narrowed(inner) => synth_post_key(inner, post),
+        Form::Primed(place) => post.is_left(&place).then(|| SynthPostKey::of(&place)),
+        Form::Local(local) if post.is_given(local) => {
             Some(SynthPostKey::Local(local.at(), Vec::new()))
         }
         Form::Op(Operation::Field(field, base)) => {
-            let mut key = synth_post_key(base, post_locals)?;
+            let mut key = synth_post_key(base, post)?;
             match &mut key {
                 SynthPostKey::Held(_, fields) | SynthPostKey::Local(_, fields) => {
                     fields.push(field);
@@ -387,17 +394,41 @@ fn synth_post_key(t: TermRef<'_>, post_locals: &[LocalRef<'_>]) -> Option<SynthP
     }
 }
 
-pub(super) fn contract_post_locals(contract: Contract<'_>) -> Vec<LocalRef<'_>> {
-    let mut out = Vec::new();
-    if let Some(result) = contract.result() {
-        out.push(result);
+/// What a rule of a call reads that the call gives a value: each local that
+/// stands for its result, and each place it primes but those `settled`, which
+/// the calls it made before hold already.
+#[derive(Clone, Default)]
+pub(super) struct Post<'m> {
+    locals: Vec<LocalRef<'m>>,
+    settled: Vec<SynthPostKey>,
+}
+
+impl<'m> Post<'m> {
+    /// Whether the call gives `local` its value.
+    fn is_given(&self, local: LocalRef<'_>) -> bool {
+        self.locals.contains(&local)
     }
-    if let Some(answer) = contract.answering().answer
-        && !out.contains(&answer)
-    {
-        out.push(answer);
+
+    /// Whether the call gives the primed place `place` its value.
+    fn is_left(&self, place: &fair_terms::Place<Viewed<'_>>) -> bool {
+        self.settled.is_empty() || !self.settled.contains(&SynthPostKey::of(place))
     }
-    out
+
+    /// It with each of `locals` given by the call too.
+    fn with(&self, locals: impl IntoIterator<Item = LocalRef<'m>>) -> Post<'m> {
+        let mut post = self.clone();
+        post.locals.extend(locals);
+        post
+    }
+}
+
+pub(super) fn post_of(contract: Contract<'_>) -> Post<'_> {
+    let answer = contract.answering().answer;
+    let answer = answer.filter(|answer| Some(*answer) != contract.result());
+    Post {
+        locals: contract.result().into_iter().chain(answer).collect(),
+        settled: Vec::new(),
+    }
 }
 
 fn callee_rules_for(model: &Modelled, callee: Callee) -> Vec<RuleId> {
@@ -414,56 +445,57 @@ fn callee_rules_for(model: &Modelled, callee: Callee) -> Vec<RuleId> {
 /// `.result`/`.answer`, or a made call in positive making position).
 pub(super) fn term_touches_post(
     t: TermRef<'_>,
-    post_locals: &[LocalRef<'_>],
+    post: &Post<'_>,
     call_reading_is_make: bool,
 ) -> bool {
     match t.form() {
-        Form::Primed(_) | Form::Gave(_) => true,
-        Form::Local(local) => post_locals.contains(&local),
+        Form::Primed(place) => post.is_left(&place),
+        Form::Gave(_) => true,
+        Form::Local(local) => post.is_given(local),
         Form::Call(callee, _, args) => {
             if matches!(callee, Callee::Made(_)) && call_reading_is_make {
                 return true;
             }
             args.iter()
-                .any(|arg| term_touches_post(*arg, post_locals, false))
+                .any(|arg| term_touches_post(*arg, post, false))
         }
-        Form::Op(op) => op_touches_post(&op, post_locals, call_reading_is_make),
+        Form::Op(op) => op_touches_post(&op, post, call_reading_is_make),
         Form::Computed(_, _, args) | Form::Error(_, args) => args
             .iter()
-            .any(|arg| term_touches_post(*arg, post_locals, false)),
+            .any(|arg| term_touches_post(*arg, post, false)),
         Form::Match(subjects, arms) => {
             subjects
                 .iter()
-                .any(|s| term_touches_post(*s, post_locals, false))
+                .any(|s| term_touches_post(*s, post, false))
                 || arms.iter().any(|arm| {
                     arm.when
-                        .is_some_and(|w| term_touches_post(w, post_locals, false))
-                        || term_touches_post(arm.value, post_locals, call_reading_is_make)
+                        .is_some_and(|w| term_touches_post(w, post, false))
+                        || term_touches_post(arm.value, post, call_reading_is_make)
                 })
         }
         Form::Takes(cases) => cases
             .iter()
-            .any(|(s, _)| term_touches_post(*s, post_locals, false)),
-        Form::Narrowed(inner) => term_touches_post(inner, post_locals, call_reading_is_make),
-        Form::Binder(binder) => binder_touches_post(&binder, post_locals, call_reading_is_make),
-        Form::Undecided(undecided) => undecided_touches_post(&undecided, post_locals),
+            .any(|(s, _)| term_touches_post(*s, post, false)),
+        Form::Narrowed(inner) => term_touches_post(inner, post, call_reading_is_make),
+        Form::Binder(binder) => binder_touches_post(&binder, post, call_reading_is_make),
+        Form::Undecided(undecided) => undecided_touches_post(&undecided, post),
         Form::Known(_) | Form::Held(_) | Form::Atom(_) | Form::Temporal(_) => false,
     }
 }
 
 fn op_touches_post(
     op: &Operation<Viewed<'_>>,
-    post_locals: &[LocalRef<'_>],
+    post: &Post<'_>,
     call_reading_is_make: bool,
 ) -> bool {
     match op {
         Operation::Logic(Logic::And | Logic::Or, [a, b]) => {
-            term_touches_post(*a, post_locals, call_reading_is_make)
-                || term_touches_post(*b, post_locals, call_reading_is_make)
+            term_touches_post(*a, post, call_reading_is_make)
+                || term_touches_post(*b, post, call_reading_is_make)
         }
         Operation::Logic(Logic::Implies, [ant, cons]) => {
-            term_touches_post(*ant, post_locals, false)
-                || term_touches_post(*cons, post_locals, call_reading_is_make)
+            term_touches_post(*ant, post, false)
+                || term_touches_post(*cons, post, call_reading_is_make)
         }
         Operation::Logic(Logic::Iff, [a, b])
         | Operation::Equal(_, _, [a, b])
@@ -474,38 +506,38 @@ fn op_touches_post(
         | Operation::Concat([a, b])
         | Operation::Range([a, b])
         | Operation::Fill([a, b]) => {
-            term_touches_post(*a, post_locals, false) || term_touches_post(*b, post_locals, false)
+            term_touches_post(*a, post, false) || term_touches_post(*b, post, false)
         }
         Operation::Not { of, .. }
         | Operation::Neg(_, of)
         | Operation::Field(_, of)
         | Operation::TupleIndex(_, of)
         | Operation::ArmField(_, of)
-        | Operation::Coerce(_, of) => term_touches_post(*of, post_locals, false),
+        | Operation::Coerce(_, of) => term_touches_post(*of, post, false),
         Operation::List(items) | Operation::Set(items) | Operation::Tuple(items) => items
             .iter()
-            .any(|item| term_touches_post(*item, post_locals, false)),
+            .any(|item| term_touches_post(*item, post, false)),
         Operation::Map(entries) => entries.iter().any(|(k, v)| {
-            term_touches_post(*k, post_locals, false) || term_touches_post(*v, post_locals, false)
+            term_touches_post(*k, post, false) || term_touches_post(*v, post, false)
         }),
         Operation::Make {
             spreads, fields, ..
         } => {
             spreads
                 .iter()
-                .any(|s| term_touches_post(*s, post_locals, false))
+                .any(|s| term_touches_post(*s, post, false))
                 || fields.iter().any(|(_, src)| match src {
-                    FieldSource::Given { term, .. } => term_touches_post(*term, post_locals, false),
+                    FieldSource::Given { term, .. } => term_touches_post(*term, post, false),
                     FieldSource::Spread { .. } | FieldSource::Default => false,
                 })
         }
         Operation::Member { elem, of, .. } => {
-            term_touches_post(*elem, post_locals, false)
+            term_touches_post(*elem, post, false)
                 || match of {
-                    MemberIn::Collection(c, _) => term_touches_post(*c, post_locals, false),
+                    MemberIn::Collection(c, _) => term_touches_post(*c, post, false),
                     MemberIn::Range(r) => {
-                        term_touches_post(r.low, post_locals, false)
-                            || term_touches_post(r.high, post_locals, false)
+                        term_touches_post(r.low, post, false)
+                            || term_touches_post(r.high, post, false)
                     }
                     MemberIn::Type(..) => false,
                 }
@@ -513,12 +545,12 @@ fn op_touches_post(
     }
 }
 
-fn domain_touches_post(domain: &Domain<Viewed<'_>>, post_locals: &[LocalRef<'_>]) -> bool {
+fn domain_touches_post(domain: &Domain<Viewed<'_>>, post: &Post<'_>) -> bool {
     match domain {
-        Domain::Collection(c) => term_touches_post(*c, post_locals, false),
+        Domain::Collection(c) => term_touches_post(*c, post, false),
         Domain::Range(r) => {
-            term_touches_post(r.low, post_locals, false)
-                || term_touches_post(r.high, post_locals, false)
+            term_touches_post(r.low, post, false)
+                || term_touches_post(r.high, post, false)
         }
         Domain::Type(_) => false,
     }
@@ -526,42 +558,42 @@ fn domain_touches_post(domain: &Domain<Viewed<'_>>, post_locals: &[LocalRef<'_>]
 
 fn binder_touches_post(
     binder: &Binder<Viewed<'_>>,
-    post_locals: &[LocalRef<'_>],
+    post: &Post<'_>,
     call_reading_is_make: bool,
 ) -> bool {
     match binder {
         Binder::Value {
             over, filter, body, ..
         } => {
-            domain_touches_post(over, post_locals)
-                || filter.is_some_and(|f| term_touches_post(f, post_locals, false))
-                || term_touches_post(*body, post_locals, call_reading_is_make)
+            domain_touches_post(over, post)
+                || filter.is_some_and(|f| term_touches_post(f, post, false))
+                || term_touches_post(*body, post, call_reading_is_make)
         }
         Binder::ByKeys {
             over, filter, keys, ..
         } => {
-            domain_touches_post(over, post_locals)
-                || filter.is_some_and(|f| term_touches_post(f, post_locals, false))
+            domain_touches_post(over, post)
+                || filter.is_some_and(|f| term_touches_post(f, post, false))
                 || keys
                     .iter()
-                    .any(|(k, _)| term_touches_post(*k, post_locals, false))
+                    .any(|(k, _)| term_touches_post(*k, post, false))
         }
     }
 }
 
-fn undecided_touches_post(undecided: &Undecided<Viewed<'_>>, post_locals: &[LocalRef<'_>]) -> bool {
+fn undecided_touches_post(undecided: &Undecided<Viewed<'_>>, post: &Post<'_>) -> bool {
     match undecided {
         Undecided::Hole { bound, interim } => {
             bound.is_some_and(|b| match b {
-                HoleLimit::In(d) => domain_touches_post(&d, post_locals),
-                HoleLimit::Where(c) => term_touches_post(c.holds, post_locals, false),
-            }) || interim.is_some_and(|t| term_touches_post(t, post_locals, false))
+                HoleLimit::In(d) => domain_touches_post(&d, post),
+                HoleLimit::Where(c) => term_touches_post(c.holds, post, false),
+            }) || interim.is_some_and(|t| term_touches_post(t, post, false))
         }
         Undecided::Among { of, holds } => {
-            domain_touches_post(of, post_locals)
-                || holds.is_some_and(|c| term_touches_post(c.holds, post_locals, false))
+            domain_touches_post(of, post)
+                || holds.is_some_and(|c| term_touches_post(c.holds, post, false))
         }
-        Undecided::Extreme(t) => term_touches_post(*t, post_locals, false),
+        Undecided::Extreme(t) => term_touches_post(*t, post, false),
     }
 }
 
@@ -590,9 +622,56 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         collect_plan_checks(self.model, &self.over.plan)
     }
 
+    /// What `rules`, those of one call of the step or of a definition, ask of
+    /// the state it is made in, so that some values of what it leaves at `to`
+    /// meet them beside what the calls it makes leave. None where they ask
+    /// nothing.
+    pub(super) fn call_asks(
+        &mut self,
+        rules: Vec<CallRule<'m, W>>,
+        to: Moment,
+        w: &mut W,
+    ) -> Result<Option<W::Truth>, Why> {
+        let was_recording = std::mem::replace(&mut self.recording, false);
+        let read = self.turns_of(&rules, to, w);
+        self.recording = was_recording;
+        let outer = self.turns_read.replace(Rc::new(read));
+        let asked = self.extract_call_precondition(rules, 0, w);
+        self.turns_read = outer;
+        asked
+    }
+
+    /// What the calls say that the body of `rules`, which leaves `to`, makes.
+    fn turns_of(&mut self, rules: &[CallRule<'m, W>], to: Moment, w: &mut W) -> TurnsRead<'m, W> {
+        let mut read = TurnsRead::new();
+        if (rules.iter()).any(|rule| names_calls(self.model, rule.contract.then())) {
+            let layer = self.innermost();
+            let calls = (layer.made.len(), layer.named.len());
+            let first = self.named_len();
+            let each = rules.iter().filter_map(|rule| {
+                let opens = (rule.frame.clone(), rule.bound.clone());
+                self.rule_in(rule.contract, opens, w).ok()
+            });
+            let rules = each.collect();
+            read = self.named_calls(first, &mut Vec::new(), w);
+            read.rules = rules;
+            self.innermost_mut().forget_calls(calls);
+        }
+        let done = self.over.plan.done(to);
+        let holds = |place: &Place| self.does_to(to, place).kept() || !read.stays.is_empty();
+        let done: Vec<Place> = (done.places().into_iter().flatten())
+            .filter(|place| holds(place))
+            .cloned()
+            .collect();
+        let always = w.truth_of(true);
+        read.written
+            .extend(done.into_iter().map(|place| (place, always.clone())));
+        read
+    }
+
     /// Extracts the symbolic precondition of `rules` for one call site.
     /// Returns `Ok(None)` when every rule is trivially satisfiable from any pre-state.
-    pub(super) fn extract_call_precondition(
+    fn extract_call_precondition(
         &mut self,
         rules: Vec<CallRule<'m, W>>,
         depth: usize,
@@ -609,7 +688,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             self.framed(frame, rule.bound, |session| -> Result<(), Why> {
                 let guard = match rule.contract.when() {
                     Some(when) => {
-                        if term_touches_post(when, &rule.post_locals, false) {
+                        if term_touches_post(when, &rule.post, false) {
                             return Ok(());
                         }
                         let meant = session.meant(when, w)?;
@@ -627,7 +706,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                     &mut scope,
                     guard,
                     rule.contract.then(),
-                    &rule.post_locals,
+                    &rule.post,
                     depth,
                     w,
                 )
@@ -643,7 +722,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         contract: Contract<'m>,
         w: &mut W,
     ) -> Vec<(Atom, EvalValue)> {
-        let post_locals = contract_post_locals(contract);
+        let post = post_of(contract);
         if let Some(when) = contract.when() {
             let holds = self.truth_term(when, w);
             if !holds.is_ok_and(|holds| is_known(&holds, w)) {
@@ -652,7 +731,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         }
         let mut scope = PreScope::new();
         // What it says beside a part that does not read stands.
-        let _ = self.collect_said(&mut scope, contract.then(), &post_locals, w);
+        let _ = self.collect_said(&mut scope, contract.then(), &post, w);
         let known = scope.defs.into_iter().filter_map(|def| {
             if def.guard.is_some_and(|guard| !is_known(&guard, w)) {
                 return None;
@@ -669,19 +748,19 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         &mut self,
         scope: &mut PreScope<'m, W>,
         t: TermRef<'m>,
-        post_locals: &[LocalRef<'m>],
+        post: &Post<'m>,
         w: &mut W,
     ) -> Result<(), Why> {
         match t.form() {
-            Form::Narrowed(inner) => self.collect_said(scope, inner, post_locals, w),
+            Form::Narrowed(inner) => self.collect_said(scope, inner, post, w),
             Form::Op(Operation::Logic(Logic::And, [a, b])) => {
-                self.collect_said(scope, a, post_locals, w)?;
-                self.collect_said(scope, b, post_locals, w)
+                self.collect_said(scope, a, post, w)?;
+                self.collect_said(scope, b, post, w)
             }
             Form::Op(Operation::Logic(Logic::Implies, [when, then])) => {
                 let holds = self.truth_term(when, w)?;
                 if is_known(&holds, w) {
-                    self.collect_said(scope, then, post_locals, w)?;
+                    self.collect_said(scope, then, post, w)?;
                 }
                 Ok(())
             }
@@ -696,7 +775,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                     truth_ty,
                     |session, body, w| {
                         read += 1;
-                        session.collect_said(&mut own, body, post_locals, w)?;
+                        session.collect_said(&mut own, body, post, w)?;
                         Ok(Meant::known(Interim::from(Value::Truth(true)), truth_ty))
                     },
                     w,
@@ -706,18 +785,18 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 }
                 Ok(())
             }
-            _ => self.collect_positive(scope, None, t, post_locals, 0, w),
+            _ => self.collect_positive(scope, None, t, post, 0, w),
         }
     }
 
     fn resolve_post_var(
         &self,
         t: TermRef<'m>,
-        post_locals: &[LocalRef<'m>],
+        post: &Post<'m>,
     ) -> Option<(PostVar, TyId)> {
         match t.form() {
-            Form::Narrowed(inner) => self.resolve_post_var(inner, post_locals),
-            Form::Primed(place) => {
+            Form::Narrowed(inner) => self.resolve_post_var(inner, post),
+            Form::Primed(place) if post.is_left(&place) => {
                 let (_, to) = self.moments();
                 let to = to?;
                 let root = match place.root {
@@ -736,7 +815,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 ))
             }
             Form::Op(Operation::Field(field, base)) => {
-                let (PostVar { atom }, _) = self.resolve_post_var(base, post_locals)?;
+                let (PostVar { atom }, _) = self.resolve_post_var(base, post)?;
                 Some((
                     PostVar {
                         atom: atom.with(field),
@@ -744,7 +823,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                     t.ty(),
                 ))
             }
-            Form::Local(local) if post_locals.contains(&local) => match self.stands(local) {
+            Form::Local(local) if post.is_given(local) => match self.stands(local) {
                 Ok(LocalBound::Place(atom)) => Some((PostVar { atom }, t.ty())),
                 Ok(LocalBound::Value(_) | LocalBound::Provided(..)) | Err(_) => None,
             },
@@ -757,11 +836,11 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         scope: &mut PreScope<'m, W>,
         guard: Option<W::Truth>,
         t: TermRef<'m>,
-        post_locals: &[LocalRef<'m>],
+        post: &Post<'m>,
         depth: usize,
         w: &mut W,
     ) -> Result<(), Why> {
-        if !term_touches_post(t, post_locals, true) && !names_calls(self.model, t) {
+        if !term_touches_post(t, post, true) && !names_calls(self.model, t) {
             if matches!(t.form(), Form::Known(Written::Truth(true))) {
                 return Ok(());
             }
@@ -771,14 +850,14 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         }
         match t.form() {
             Form::Narrowed(inner) => {
-                self.collect_positive(scope, guard, inner, post_locals, depth, w)
+                self.collect_positive(scope, guard, inner, post, depth, w)
             }
             Form::Op(Operation::Logic(Logic::And, [a, b])) => {
-                self.collect_positive(scope, guard.clone(), a, post_locals, depth, w)?;
-                self.collect_positive(scope, guard, b, post_locals, depth, w)
+                self.collect_positive(scope, guard.clone(), a, post, depth, w)?;
+                self.collect_positive(scope, guard, b, post, depth, w)
             }
             Form::Op(Operation::Logic(Logic::Implies, [ant, cons])) => {
-                if term_touches_post(ant, post_locals, false) {
+                if term_touches_post(ant, post, false) {
                     return Ok(());
                 }
                 let ant_m = self.meant(ant, w)?;
@@ -790,16 +869,16 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 }
                 let ant_t = ant_m.into_truth(w)?;
                 let sub = join_guard(guard, Some(ant_t), w);
-                self.collect_positive(scope, sub, cons, post_locals, depth, w)
+                self.collect_positive(scope, sub, cons, post, depth, w)
             }
             Form::Op(Operation::Logic(Logic::Or, [a, b])) => {
                 let mut left_scope = PreScope::new();
-                self.collect_positive(&mut left_scope, None, a, post_locals, depth, w)?;
+                self.collect_positive(&mut left_scope, None, a, post, depth, w)?;
                 let Some(left_t) = self.finish_pre_scope(left_scope, w)? else {
                     return Ok(());
                 };
                 let mut right_scope = PreScope::new();
-                self.collect_positive(&mut right_scope, None, b, post_locals, depth, w)?;
+                self.collect_positive(&mut right_scope, None, b, post, depth, w)?;
                 let Some(right_t) = self.finish_pre_scope(right_scope, w)? else {
                     return Ok(());
                 };
@@ -808,7 +887,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 Ok(())
             }
             Form::Match(subjects, arms) => {
-                self.collect_match(scope, guard, &subjects, &arms, post_locals, depth, w)
+                self.collect_match(scope, guard, &subjects, &arms, post, depth, w)
             }
             Form::Call(callee, _, args) if matches!(callee, Callee::Made(_)) => self
                 .collect_named_call_precondition(
@@ -817,26 +896,100 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                     t,
                     callee,
                     &args,
-                    post_locals,
+                    post,
                     depth,
                     w,
                 ),
             Form::Call(Callee::Fn(of), _, args) => {
-                self.collect_body(scope, guard, (t, of, &args), post_locals, depth, w)
+                self.collect_body(scope, guard, (t, of, &args), post, depth, w)
             }
             Form::Binder(binder) => {
-                self.collect_members(scope, guard, (t, &binder), post_locals, depth, w)
+                self.collect_members(scope, guard, (t, &binder), post, depth, w)
             }
+            _ => {
+                let Some((settled, made)) = self.settled_in(t, post, w) else {
+                    return self.collect_left(scope, guard, t, post, w);
+                };
+                // Where they are made, it is held to what each says it leaves.
+                let said = self.said_of_turns(usize::MAX, w);
+                let there = join_guard(guard.clone(), Some(both(made.clone(), &said, w)), w);
+                self.collect_left(scope, there, t, &settled, w)?;
+                if is_known(&made, w) {
+                    return Ok(());
+                }
+                let not = w.not(made);
+                let elsewhere = join_guard(guard, Some(not), w);
+                self.collect_left(scope, elsewhere, t, post, w)
+            }
+        }
+    }
+
+    /// What the calls that were read in turn say where they are made, those
+    /// before the `count`th, and that each place they write holds what the last
+    /// of them leaves.
+    fn said_of_turns(&self, count: usize, w: &mut W) -> W::Truth {
+        let Some(read) = self.turns_read.clone() else {
+            return w.truth_of(true);
+        };
+        let mut all = read.stays.clone();
+        all.extend((read.calls.iter().take(count)).flat_map(|one| one.says.iter().cloned()));
+        truths::all(all, w)
+    }
+
+    /// `post` where the calls the rule's body makes write some place that `t`
+    /// primes, and so hold it, with the truth that they are made. None where
+    /// they write none.
+    fn settled_in(
+        &mut self,
+        t: TermRef<'m>,
+        post: &Post<'m>,
+        w: &mut W,
+    ) -> Option<(Post<'m>, W::Truth)> {
+        let read = self.turns_read.clone()?;
+        let (_, next) = self.moments();
+        let (_, primed) = t.step_effects(self.model.signed());
+        let mut settled = post.clone();
+        let mut all = Vec::new();
+        for place in primed {
+            let Some(held) = self.place_at(&place, next?).and_then(|atom| atom.place()) else {
+                continue;
+            };
+            let by = read.written.iter().filter(|(one, _)| one.holds(&held));
+            let by: Vec<W::Truth> = by.map(|(_, holds)| holds.clone()).collect();
+            if !by.is_empty() {
+                settled.settled.push(SynthPostKey::of(&place.viewed()));
+                all.push(truths::any(by, w));
+            }
+        }
+        (!all.is_empty()).then(|| (settled, truths::all(all, w)))
+    }
+
+    /// Collects what `t`, which holds, asks of what the call leaves: no join
+    /// of parts, and no call.
+    fn collect_left(
+        &mut self,
+        scope: &mut PreScope<'m, W>,
+        guard: Option<W::Truth>,
+        t: TermRef<'m>,
+        post: &Post<'m>,
+        w: &mut W,
+    ) -> Result<(), Why> {
+        if !term_touches_post(t, post, true) {
+            let truth = self.truth_term(t, w)?;
+            scope.truths.push(guard_truth(guard, truth, w));
+            return Ok(());
+        }
+        match t.form() {
             Form::Op(Operation::Equal(_, _, [l, r])) => {
-                self.collect_equal(scope, guard, t.at(), l, r, false, post_locals, w)
+                self.collect_equal(scope, guard, t.at(), l, r, false, post, w)
             }
             Form::Op(Operation::Order(op, kind, [l, r])) => {
-                self.collect_order(scope, guard, op, kind, l, r, post_locals, w)
+                self.collect_order(scope, guard, op, kind, l, r, post, w)
             }
             Form::Op(Operation::Not { of, .. }) => {
-                self.collect_negated(scope, guard, of, post_locals, w)
+                self.collect_negated(scope, guard, of, post, w)
             }
-            _ => self.collect_bool_post(scope, guard, t, true, post_locals),
+            _ => self.collect_bool_post(scope, guard, t, true, post),
         }
     }
 
@@ -848,11 +1001,11 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         scope: &mut PreScope<'m, W>,
         guard: Option<W::Truth>,
         (t, of, args): (TermRef<'m>, FnId, &[TermRef<'m>]),
-        post_locals: &[LocalRef<'m>],
+        post: &Post<'m>,
         depth: usize,
         w: &mut W,
     ) -> Result<(), Why> {
-        let touches = |arg: &TermRef<'m>| term_touches_post(*arg, post_locals, false);
+        let touches = |arg: &TermRef<'m>| term_touches_post(*arg, post, false);
         if depth >= MAX_NAMED_DEPTH || args.iter().any(touches) {
             return Ok(());
         }
@@ -865,7 +1018,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             bound.push((*param, LocalBound::Value(self.meant(*arg, w)?)));
         }
         self.call_frame((Generic::Fn(of), t), None, bound, |session| {
-            session.collect_positive(scope, guard, body.root(), &[], depth + 1, w)
+            session.collect_positive(scope, guard, body.root(), &Post::default(), depth + 1, w)
         })
     }
 
@@ -878,7 +1031,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         scope: &mut PreScope<'m, W>,
         guard: Option<W::Truth>,
         (t, binder): (TermRef<'m>, &Binder<Viewed<'m>>),
-        post_locals: &[LocalRef<'m>],
+        post: &Post<'m>,
         depth: usize,
         w: &mut W,
     ) -> Result<(), Why> {
@@ -893,8 +1046,8 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             return Ok(());
         };
         if t.quantified_collection(self.model.signed()).is_some()
-            || domain_touches_post(over, post_locals)
-            || filter.is_some_and(|filter| term_touches_post(filter, post_locals, false))
+            || domain_touches_post(over, post)
+            || filter.is_some_and(|filter| term_touches_post(filter, post, false))
         {
             return Ok(());
         }
@@ -910,11 +1063,11 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                     .transpose()?;
                 if every {
                     let guard = join_guard(guard.clone(), taken, w);
-                    session.collect_positive(scope, guard, *body, post_locals, depth, w)?;
+                    session.collect_positive(scope, guard, *body, post, depth, w)?;
                     return Ok(None);
                 }
                 let mut own = PreScope::new();
-                session.collect_positive(&mut own, None, *body, post_locals, depth, w)?;
+                session.collect_positive(&mut own, None, *body, post, depth, w)?;
                 let asked = session.finish_pre_scope(own, w)?;
                 Ok(join_guard(taken, asked, w))
             })?;
@@ -937,17 +1090,17 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         scope: &mut PreScope<'m, W>,
         guard: Option<W::Truth>,
         of: TermRef<'m>,
-        post_locals: &[LocalRef<'m>],
+        post: &Post<'m>,
         w: &mut W,
     ) -> Result<(), Why> {
         match of.form() {
             Form::Op(Operation::Equal(_, _, [l, r])) => {
-                self.collect_equal(scope, guard, of.at(), l, r, true, post_locals, w)
+                self.collect_equal(scope, guard, of.at(), l, r, true, post, w)
             }
             Form::Op(Operation::Order(op, kind, [l, r])) => {
-                self.collect_order(scope, guard, flip_order(op), kind, l, r, post_locals, w)
+                self.collect_order(scope, guard, flip_order(op), kind, l, r, post, w)
             }
-            _ => self.collect_bool_post(scope, guard, of, false, post_locals),
+            _ => self.collect_bool_post(scope, guard, of, false, post),
         }
     }
 
@@ -957,9 +1110,9 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         guard: Option<W::Truth>,
         t: TermRef<'m>,
         value: bool,
-        post_locals: &[LocalRef<'m>],
+        post: &Post<'m>,
     ) -> Result<(), Why> {
-        if let Some((var, ty)) = self.resolve_post_var(t, post_locals)
+        if let Some((var, ty)) = self.resolve_post_var(t, post)
             && matches!(&*self.shape(ty)?, Shape::Truth)
         {
             let truth_ty = self.truth_ty()?;
@@ -983,16 +1136,16 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         guard: Option<W::Truth>,
         subjects: &[TermRef<'m>],
         arms: &[Arm<Viewed<'m>>],
-        post_locals: &[LocalRef<'m>],
+        post: &Post<'m>,
         depth: usize,
         w: &mut W,
     ) -> Result<(), Why> {
         let subjects_pre = subjects
             .iter()
-            .all(|s| !term_touches_post(*s, post_locals, false))
+            .all(|s| !term_touches_post(*s, post, false))
             && arms.iter().all(|arm| {
                 arm.when
-                    .is_none_or(|g| !term_touches_post(g, post_locals, false))
+                    .is_none_or(|g| !term_touches_post(g, post, false))
             });
         if subjects_pre {
             let truth_ty = self.truth_ty()?;
@@ -1002,7 +1155,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 truth_ty,
                 |session, body, w| {
                     let mut arm_scope = PreScope::new();
-                    session.collect_positive(&mut arm_scope, None, body, post_locals, depth, w)?;
+                    session.collect_positive(&mut arm_scope, None, body, post, depth, w)?;
                     match session.finish_pre_scope(arm_scope, w)? {
                         Some(truth) => Meant::answer_truth(truth, truth_ty, w),
                         None => Ok(Meant::known(Interim::from(Value::Truth(true)), truth_ty)),
@@ -1024,10 +1177,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         // any arm may hold, so require the disjunction of arm preconditions.
         let mut disjuncts = Vec::with_capacity(arms.len());
         for arm in arms {
-            let mut arm_post = post_locals.to_vec();
-            for pat in &arm.pats {
-                arm_post.extend(pat.binds());
-            }
+            let arm_post = post.with(arm.pats.iter().flat_map(|pat| pat.binds()));
             let mut arm_scope = PreScope::new();
             self.collect_positive(&mut arm_scope, None, arm.value, &arm_post, depth, w)?;
             let Some(arm_t) = self.finish_pre_scope(arm_scope, w)? else {
@@ -1053,7 +1203,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         t: TermRef<'m>,
         callee: Callee,
         args: &[TermRef<'m>],
-        post_locals: &[LocalRef<'m>],
+        post: &Post<'m>,
         depth: usize,
         w: &mut W,
     ) -> Result<(), Why> {
@@ -1066,7 +1216,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         }
         if args
             .iter()
-            .any(|arg| term_touches_post(*arg, post_locals, false))
+            .any(|arg| term_touches_post(*arg, post, false))
         {
             return Ok(());
         }
@@ -1112,12 +1262,12 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 self.callee_frame_of(site, &contract.params(), argued, (from, to))?;
             head.types.clone_from(types);
             bind_result(contract, site, &mut bound);
-            let post_locals = contract_post_locals(contract);
+            let post = post_of(contract);
             out.push(CallRule {
                 contract,
                 frame: head,
                 bound,
-                post_locals,
+                post,
             });
         }
         if let Some((op, definition)) = callee.stepped_on_value(self.model.signed().sigs()) {
@@ -1126,12 +1276,12 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 let given = (site, argued, types);
                 let (head, bound) =
                     self.op_rule_frame((contract, definition), given, (from, to), w)?;
-                let post_locals = contract_post_locals(contract);
+                let post = post_of(contract);
                 out.push(CallRule {
                     contract,
                     frame: head,
                     bound,
-                    post_locals,
+                    post,
                 });
             }
         }
@@ -1150,15 +1300,15 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         l: TermRef<'m>,
         r: TermRef<'m>,
         negated: bool,
-        post_locals: &[LocalRef<'m>],
+        post: &Post<'m>,
         w: &mut W,
     ) -> Result<(), Why> {
-        let target = if let Some((var, _)) = self.resolve_post_var(l, post_locals)
-            && !term_touches_post(r, post_locals, false)
+        let target = if let Some((var, _)) = self.resolve_post_var(l, post)
+            && !term_touches_post(r, post, false)
         {
             Some((var, r))
-        } else if let Some((var, _)) = self.resolve_post_var(r, post_locals)
-            && !term_touches_post(l, post_locals, false)
+        } else if let Some((var, _)) = self.resolve_post_var(r, post)
+            && !term_touches_post(l, post, false)
         {
             Some((var, l))
         } else {
@@ -1193,7 +1343,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         kind: NumKind,
         l: TermRef<'m>,
         r: TermRef<'m>,
-        post_locals: &[LocalRef<'m>],
+        post: &Post<'m>,
         w: &mut W,
     ) -> Result<(), Why> {
         // Optional comparisons require presence checks; keep numeric elimination to plain numbers.
@@ -1204,8 +1354,8 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         let (low, high) = op.ordered(l, r);
         let gap = i128::from(strict);
         match (
-            self.resolve_post_var(low, post_locals),
-            self.resolve_post_var(high, post_locals),
+            self.resolve_post_var(low, post),
+            self.resolve_post_var(high, post),
         ) {
             (Some((left, _)), Some((right, _))) => {
                 scope.rels.push(PostOrderRel {
@@ -1217,7 +1367,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                     kind,
                 });
             }
-            (Some((var, _)), None) if !term_touches_post(high, post_locals, false) => {
+            (Some((var, _)), None) if !term_touches_post(high, post, false) => {
                 let bound = self.meant(high, w)?;
                 scope.uppers.push(PostBound {
                     guard,
@@ -1229,7 +1379,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                     from_def: None,
                 });
             }
-            (None, Some((var, _))) if !term_touches_post(low, post_locals, false) => {
+            (None, Some((var, _))) if !term_touches_post(low, post, false) => {
                 let bound = self.meant(low, w)?;
                 scope.lowers.push(PostBound {
                     guard,
@@ -1419,14 +1569,14 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             let _ = self.framed(frame, rule.bound.clone(), |session| -> Result<(), Why> {
                 let guard = match rule.contract.when() {
                     Some(when) => {
-                        if term_touches_post(when, &rule.post_locals, false) {
+                        if term_touches_post(when, &rule.post, false) {
                             return Ok(());
                         }
                         Some(session.truth_term(when, w)?)
                     }
                     None => None,
                 };
-                session.register_made_in_term(guard, rule.contract.then(), &rule.post_locals, w);
+                session.register_made_in_term(guard, rule.contract.then(), &rule.post, w);
                 Ok(())
             });
         }
@@ -1436,29 +1586,29 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         &mut self,
         guard: Option<W::Truth>,
         t: TermRef<'m>,
-        post_locals: &[LocalRef<'m>],
+        post: &Post<'m>,
         w: &mut W,
     ) {
         match t.form() {
-            Form::Narrowed(inner) => self.register_made_in_term(guard, inner, post_locals, w),
+            Form::Narrowed(inner) => self.register_made_in_term(guard, inner, post, w),
             Form::Op(Operation::Logic(Logic::And, [a, b])) => {
-                self.register_made_in_term(guard.clone(), a, post_locals, w);
-                self.register_made_in_term(guard, b, post_locals, w);
+                self.register_made_in_term(guard.clone(), a, post, w);
+                self.register_made_in_term(guard, b, post, w);
             }
             Form::Op(Operation::Logic(Logic::Implies, [ant, cons])) => {
-                if term_touches_post(ant, post_locals, false) {
+                if term_touches_post(ant, post, false) {
                     return;
                 }
                 if let Ok(ant_t) = self.truth_term(ant, w) {
                     let sub = join_guard(guard, Some(ant_t), w);
-                    self.register_made_in_term(sub, cons, post_locals, w);
+                    self.register_made_in_term(sub, cons, post, w);
                 }
             }
             Form::Call(callee, _, args) if matches!(callee, Callee::Made(_)) => {
                 let mut vals = Vec::with_capacity(args.len());
                 let mut types = Vec::with_capacity(args.len());
                 for arg in &args {
-                    if term_touches_post(*arg, post_locals, false) {
+                    if term_touches_post(*arg, post, false) {
                         return;
                     }
                     vals.push(self.meant(*arg, w));

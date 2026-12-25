@@ -286,7 +286,7 @@ impl Reach {
 
     /// The places, none where it reaches every place.
     #[must_use]
-    pub(crate) const fn places(&self) -> Option<&BTreeSet<Place>> {
+    pub const fn places(&self) -> Option<&BTreeSet<Place>> {
         match &self.0 {
             ReachOf::Places(places) => Some(places),
             ReachOf::Everything(_) => None,
@@ -329,7 +329,7 @@ impl Reach {
 
     /// Whether a place one reaches meets a place the other does.
     #[must_use]
-    pub(crate) fn meets(&self, other: &Reach) -> bool {
+    pub fn meets(&self, other: &Reach) -> bool {
         match (&self.0, &other.0) {
             (ReachOf::Everything(_), ReachOf::Places(_) | ReachOf::Everything(_))
             | (ReachOf::Places(_), ReachOf::Everything(_)) => true,
