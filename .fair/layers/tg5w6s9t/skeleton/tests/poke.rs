@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 
 use fair_base::{DesignFile, DesignPath};
+use fair_edit::DesignTexts as _;
 use fair_form::Format as _;
 use fair_lang::{Declarations, Design, DesignText, Met, Pokes, Std, fixture};
 
@@ -28,6 +29,11 @@ machine m over it.state on ev initial idle otherwise refuse
 ";
 
 fn unkeyed(text: &str) -> Design {
+    todo!()
+}
+
+/// The design of `text` over the ids table of `since`.
+fn over(text: &str, since: Option<&Design>) -> Design {
     todo!()
 }
 
@@ -56,6 +62,21 @@ fn a_design_with_no_ids_table_leaves_the_same_changes_unnoticed() {
 
 #[test]
 fn a_scope_leaves_the_lines_outside_it_as_they_are() {
+    todo!()
+}
+
+/// What the change from `before` to `after` left unnoticed, by line and what is changed there.
+fn left(before: &str, after: &str) -> Vec<String> {
+    todo!()
+}
+
+#[test]
+fn a_change_that_takes_a_rule_away_leaves_what_the_rule_noticed() {
+    todo!()
+}
+
+#[test]
+fn a_change_is_told_only_what_it_left_unnoticed_itself() {
     todo!()
 }
 

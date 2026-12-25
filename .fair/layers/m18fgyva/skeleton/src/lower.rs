@@ -26,8 +26,12 @@ pub struct LoweredMachine {
     pub phase_field: Option<String>,
     /// Modeled finite-domain fields (`bool` and payloadless `enum`) on the state record.
     pub finite_fields: Vec<StateFieldSpec>,
-    /// The inputs its guards read, each a value the world gives afresh at each step.
+    /// The inputs its guards and updates read, each a value the world gives afresh at each step.
     pub inputs: Vec<StateFieldSpec>,
+    /// What the state record states of itself, which holds in every state.
+    pub within: Vec<StateExpr>,
+    /// Whether `within` is all the record states of `finite_fields`.
+    pub within_whole: bool,
     /// Lowered finite-state invariants (`rule ... for M`).
     pub invariants: Vec<MachineInvariant>,
     /// Generated TLA+2 specification (`<module_name>.tla`).
@@ -48,9 +52,19 @@ pub struct LoweredMachine {
     pub exits: Vec<MachineCase>,
     /// The pairs of a state and an event that may leave the machine as it is by `otherwise stay`.
     pub stays: Vec<MachinePair>,
-    /// Each error of the design the machine rests on, after its place. Where there is one, the
-    /// other fields hold only what reads, and no checker answers for the machine.
+    /// Each error of the machine's design, after its place. Where there is one, the other fields
+    /// hold only what reads, and no check answers for the machine.
     pub errors: Vec<String>,
+}
+
+impl LoweredMachine {
+    /// Its inputs, where each that `took` gives a value of has that one alone.
+    pub(crate) fn inputs_as<'v>(
+        &self,
+        took: impl Fn(&str) -> Option<&'v str>,
+    ) -> Vec<StateFieldSpec> {
+        todo!()
+    }
 }
 
 /// Converts a `.fair` node path into a deterministic valid TLA+ identifier.
@@ -89,11 +103,13 @@ fn tla_field_next(
     todo!()
 }
 
-/// Emits the conjunct of the action of a case of `spec` that holds where its `guard` does.
+/// Emits the conjunct of the action of a case of `spec` that holds where its `guard` does and
+/// where the fields change as `updates` say, each a TLA+ predicate with the update it is of. The
+/// guard and the updates read one value of each input.
 fn emit_tla_guard(
     tla: &mut String,
     spec: &MachineSpec,
-    guard: Option<&StateExpr>,
+    (guard, updates): (Option<&StateExpr>, &[(&FieldNext, String)]),
     field_vars: &BTreeMap<&str, (String, bool)>,
 ) {
     todo!()
@@ -108,7 +124,7 @@ fn emit_tla_actions(
     todo!()
 }
 
-/// Emits the TLA+ module header, variables, domains, `TypeOK`, and `Init`.
+/// Emits the TLA+ module header, variables, domains, `TypeOK`, the invariants, and `Init`.
 fn emit_tla_preamble(
     tla: &mut String,
     module_name: &str,
@@ -116,6 +132,11 @@ fn emit_tla_preamble(
     spec: &MachineSpec,
     field_vars: &BTreeMap<&str, (String, bool)>,
 ) {
+    todo!()
+}
+
+/// The name of `inv` in its TLA+ module.
+fn invariant_name(inv: &MachineInvariant) -> String {
     todo!()
 }
 

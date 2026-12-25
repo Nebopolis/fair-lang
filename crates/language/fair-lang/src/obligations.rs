@@ -11,10 +11,9 @@
 //! without reaching into internal language crates.
 
 use fair_base::{NodeKey, NodePath, Parts as _, ShortHash};
-use fair_lang_base::Diag;
 use fair_names::language::Discharge;
 use fair_names::symbols::Group as _;
-use fair_names::symbols::{FieldId, MachineId, RecordId};
+use fair_names::symbols::{FieldId, RecordId};
 use fair_sema::form::KeptRule;
 use fair_sema::model::declared::{Any, Declared, kind};
 pub use fair_sema::model::finite::{
@@ -489,8 +488,8 @@ impl MachineSpec {
         )
     }
 
-    /// Each error of the design the machine rests on, after its place. Where there is one, this
-    /// spec holds only what reads of the machine.
+    /// Each error of the machine's design, after its place ([`Design::errors`]). Where there is
+    /// one, this spec holds only what reads of the machine.
     pub fn errors(&self) -> impl Iterator<Item = String> + '_ {
         self.losses.iter().filter_map(|loss| match loss {
             ModelLoss::Error { at, error } => Some(format!("{at}: {error}")),
@@ -674,14 +673,14 @@ impl Design {
             .collect()
     }
 
-    /// The errors each machine rests on, for each that rests on one.
-    fn machine_errors(&self) -> BTreeMap<MachineId, Vec<ModelLoss>> {
-        let loss = |error: &Diag| ModelLoss::Error {
-            at: crate::found::whereabouts(self, error.at()).to_string(),
-            error: fair_base::Plainly(error.what()).to_string(),
-        };
-        (self.modelled().machine_errors().into_iter())
-            .map(|(machine, errors)| (machine, errors.into_iter().map(loss).collect()))
+    /// The design's errors as what the model of each of its machines leaves out. An error hides
+    /// what it breaks, so nobody can tell which machines read it.
+    fn errors_as_losses(&self) -> Vec<ModelLoss> {
+        (self.errors().iter())
+            .map(|one| ModelLoss::Error {
+                at: one.at().to_string(),
+                error: fair_base::Plainly(one.text()).to_string(),
+            })
             .collect()
     }
 
@@ -690,14 +689,13 @@ impl Design {
     fn machines_of(&self) -> Vec<(Option<NodeKey>, MachineSpec, Vec<MadeBy<'_>>)> {
         let model = self.modelled();
         let fact_mark = model.fact_mark();
-        let mut errors = self.machine_errors();
+        let errors = self.errors_as_losses();
         let mut specs = Vec::new();
 
         for machine in model.declared_by_design::<kind::Machine>() {
             let machine_key = machine.at().and_then(|node| self.key_at(node));
-            let errors = errors.remove(&machine.id()).unwrap_or_default();
             let Ok(Some(m)) = machine.model().transpose() else {
-                specs.push((machine_key, unmodelled(machine, errors), Vec::new()));
+                specs.push((machine_key, unmodelled(machine, errors.clone()), Vec::new()));
                 continue;
             };
             let states: Vec<String> = m.states().map(|s| s.name().to_string()).collect();
@@ -754,7 +752,7 @@ impl Design {
                     })
                     .unzip();
             steps.losses.extend(finite_machine.losses);
-            (steps.losses).extend(unstated.iter().cloned().chain(errors));
+            (steps.losses).extend(unstated.iter().chain(&errors).cloned());
 
             let rules: Vec<MachineRule> = (machine.rules())
                 .map(|r| {

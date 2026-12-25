@@ -956,8 +956,8 @@ impl Symbols {
         todo!()
     }
 
-    /// All type parameters in scope for `of`, in order. For an inherent op,
-    /// includes its owning type's type parameters before its own.
+    /// All type parameters in scope for `of`, in order. An inherent op and a
+    /// provider's definition of an op have their type's before their own.
     #[must_use]
     pub fn type_params_of(&self, of: Generic) -> Vec<TypeParamId> {
         todo!()

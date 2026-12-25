@@ -28,7 +28,7 @@ fn asks_coverage(c: Command) → bool = c is verify { require_coverage = true }
 fn machines_part(c: Command, outcomes: list[CheckOutcome]) → Part = (
   match (needs_machine(c) ∧ outcomes = []) ∨ (∃ o ∈ outcomes · o is unavailable)
   | true → Part.nothing_there
-  | false → part_where(∀ o ∈ outcomes · ¬ (o is deadlock ∨ o is violation))
+  | false → part_where(∀ o ∈ outcomes · o is passed { cut = none } ∨ o is undecided)
 )
 fn trace_part(report: TraceReport, strict: bool) → Part = (
   match report.events_checked = 0 ∧ report.mismatches = []
@@ -109,6 +109,29 @@ rule r_a_machine_found_stuck_or_unsound_fails must then (
     · (
       ∀ o ∈ outcomes
       · o is deadlock ∨ o is violation ⇒ part_of(c, Seen.machines { outcomes }) ≠ Part.well
+    )
+  )
+)
+rule r_a_search_that_stops_at_a_limit_never_passes must then (
+  ∀ c ∈ Command
+  · (
+    ∀ outcomes ∈ list[CheckOutcome]
+    · (
+      ∀ o ∈ outcomes
+      · (
+        o is passed ∧ ¬ (o is passed { cut = none })
+        ⇒ part_of(c, Seen.machines { outcomes }) ≠ Part.well
+      )
+    )
+  )
+)
+rule r_a_product_that_stops_at_a_limit_fails must then (
+  ∀ c ∈ Command
+  · (
+    ∀ outcomes ∈ list[ProductOutcome]
+    · (
+      ∀ o ∈ outcomes
+      · o is passed { truncated = true } ⇒ part_of(c, Seen.products { outcomes }) = Part.wrong
     )
   )
 )

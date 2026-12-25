@@ -112,6 +112,11 @@ impl LanguageFindings {
     pub(crate) fn as_slice(&self) -> &[Finding] {
         &self.0
     }
+
+    /// Every shown finding of the language, taken.
+    pub(crate) fn into_vec(self) -> Vec<Finding> {
+        self.0
+    }
 }
 
 impl Unjoined {
