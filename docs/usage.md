@@ -352,7 +352,7 @@ A finding that ends in `so no run starts` shows no values. No state in which its
 
 Some commands only report. `same`, `poke`, `explain`, `profile`, `open`, `untyped`, `shape` and `costs` exit 0 whatever they list, as long as every file parses. For a rule that has no goal of its own, `explain` exits 2. `verify`, `walk`, `same` and `blind` need every file to parse, and exit 2 if one does not. `verify` also exits 2 when a state machine rests on an error of the design, and `same` when it cannot tell which key a node has.
 
-`verify` can also exit 0 without having looked at everything, so read its output. When it stops a search at its bounds, it prints `[bounded: ...]` after the result. When it cannot check every part of a trace, it prints `no mismatch, but not all is checked` and a line for each part.
+`verify` can also exit 0 without having looked at everything, so read its output. When it stops a search at its bounds, it prints `[bounded: ...]` after the result. When it finds a deadlock or a broken rule only through a guard, an update or a record's `where` that it does not read whole, it prints `not decided: ...`, since the design may not have it. `check` decides that rule. When it cannot check every part of a trace, it prints `no mismatch, but not all is checked` and a line for each part.
 
 ## Which commands write files
 
