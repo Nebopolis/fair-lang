@@ -660,6 +660,13 @@ impl SignedFiles {
         todo!()
     }
 
+    /// How a value of `had` is read as one of `asked`, where the types let
+    /// it be, with or without a refinement left to ask.
+    #[must_use]
+    pub fn read_as(&self, had: TyId, asked: TyId) -> Option<fit::Coercion> {
+        todo!()
+    }
+
     /// Every refinement `ty` asks of a value, each once.
     #[must_use]
     pub fn asks(&self, ty: TyId) -> Vec<Ask> {

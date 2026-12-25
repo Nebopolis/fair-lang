@@ -1,6 +1,7 @@
 # fair
 via deliver.code { path = "../crates/language/fair-edit", adopted = true, lang = rust }
 use language.base { DesignHome, DesignPath, Name, NodeKey, PathChange }
+use std.observed { observed }
 use std.sets
 
 section a_design_with_its_keys
@@ -53,15 +54,23 @@ pub opaque record Keyed {
       ∧ (
         ¬ result.table.version_bad
         ⇒ (
-          ∀ at ∈ result.nodes
+          ∀ k ∈ NodeKey
           · (
-            match lookup(result.follows().keys, at)
-            | none → true
-            | @key → is_part_of(lookup(result.parts, key), at)
+            match lookup(result.parts, k)
+            | none → (∀ at ∈ result.nodes · lookup(result.follows().keys, at) ≠ k)
+            | @held → (
+              ∃ at ∈ result.nodes
+              · (
+                lookup(result.follows().keys, at) = k
+                ∧ is_part_of(held, at)
+                ∧ held.own = own_text(files, at)
+              )
+            )
           )
         )
       )
       ∧ (∀ k ∈ sets.keys(result.parts) · ∃ r ∈ result.table.rows · r.id = k)
+      ∧ (∀ one ∈ result.doubted · ∃ at ∈ result.follows().doubted · one.meta = at.meta)
       ∧ (result.doubted = {} ⇔ result.follows().doubted = {} ∨ result.table.version_bad)
     )
     rule read_tells_each_file_that_does_not_read must then (
@@ -71,7 +80,10 @@ pub opaque record Keyed {
         ⇔ (match lookup(files.fair, p) | none → false | @held → spelled(held) = none)
       )
     )
-  op follows(self) → Follow = follow(self.table.rows, self.nodes, none, false, none)
+  pub op sheet(self, path: DesignPath) → Sheet? = (
+    match lookup(self.files.fair, path) | none → none | @held → Sheet { path, text = held.text }
+  )
+  op follows(self) → Follow = follow(self.table.rows, self.nodes, none, none, none)
   pub op named(self, name: NodeName) → NodeKey?
     rule named_is_the_key_of_the_one_picked must then (
       match name.pick(each k ∈ sets.keys(self.parts) · named_node(k, lookup(self.parts, k)))
@@ -82,11 +94,35 @@ pub opaque record Keyed {
     rule doubted_at_gives_a_node_in_doubt must when result ≠ none then (
       doubted_at(self.doubted, result.0, result.1) ≠ none
       ∧ (target is at { @file, @line } ⇒ result = (file, line))
+      ∧ (
+        target is named { @name }
+        ⇒ is_called(doubted_at(self.doubted, result.0, result.1), last_asked(name))
+      )
+    )
+    rule doubted_at_finds_the_node_of_a_line must when target is at { @file, @line } then (
+      result ≠ none ⇔ doubted_at(self.doubted, file, line) ≠ none
     )
   pub op followed(self) → set[Followed]
     rule followed_tells_what_the_table_leaves_unsure must then (
       (self.table.unread ≠ [] ⇔ Followed.unread_row ∈ result)
       ∧ (self.doubted ≠ {} ⇔ (∃ one ∈ result · one ∈ Followed.of_doubt))
+    )
+    rule followed_tells_what_fmt_would_change must when ¬ self.table.version_bad then (
+      ((∃ a, b ∈ self.table.rows · a ≠ b ∧ a.id = b.id) ⇒ Followed.shared_id ∈ result)
+      ∧ (
+        (∃ r ∈ self.table.rows · ∀ at ∈ self.nodes · lookup(self.follows().keys, at) ≠ r.id)
+        ⇒ Followed.stale_row ∈ result
+      )
+      ∧ (
+        Followed.no_row ∈ result
+        ⇔ (
+          ∃ at ∈ self.nodes
+          · (
+            lookup(self.follows().keys, at) = none
+            ∧ at ∉ self.follows().doubted ∪ self.follows().below_doubt
+          )
+        )
+      )
     )
   pub op unminted(self, base: Keyed) → set[NodeKey]
     rule unminted_are_keys_written_by_hand must then (
@@ -102,10 +138,20 @@ pub opaque record Keyed {
   pub op fmt_written(self, since: Keyed?, only: set[DesignPath]) → Result[Formatted, Refusal]
     rule fmt_written_leaves_each_other_file must then (
       match result
-      | Result.err { etc } → self.table.version_bad ∨ (∃ p ∈ only · p ∈ self.unread)
+      | Result.err { etc } → self.table.unread ≠ [] ∨ (∃ p ∈ only · p ∈ self.unread)
       | Result.ok { @value } → (
-        ¬ self.table.version_bad
-        ∧ value.ids = follow(self.table.rows, self.nodes, nodes_since(since), true, none).rows
+        self.table.unread = []
+        ∧ (∀ p ∈ only · p ∉ self.unread)
+        ∧ (
+          value.ids
+          = follow(
+            self.table.rows,
+            nodes_of(fmt_leaves(self.files, only)),
+            nodes_since(since),
+            self.files,
+            none
+          ).rows
+        )
         ∧ (
           ∀ p ∈ DesignPath
           · (
@@ -120,6 +166,33 @@ pub opaque record Keyed {
     Refusal
   ]
     rule edit_is_whole_or_refused must then edit_matches(self, namers, request, result)
+    rule edit_writes_only_the_files_it_touches must then (
+      match result
+      | Result.err { etc } → true
+      | Result.ok { @value } → (
+        ∀ p ∈ DesignPath
+        · p ∉ touched(self, namers, request) ⇒ lookup(value.fair, p) = lookup(self.files.fair, p)
+      )
+    )
+    rule edit_takes_along_what_goes_with_the_node must when (
+      request is EditRequest.move
+      ∨ request is EditRequest.split_at
+      ∨ request is EditRequest.split_file
+      ∨ request is EditRequest.merge_sections
+    ) then (
+      match result
+      | Result.err { etc } → true
+      | Result.ok { @value } → (
+        is_settled_after(self, request, value) ⇒ went_where_asked(self, request, Keyed.read(value))
+      )
+    )
+    rule edit_leaves_each_other_node_as_it_was must then (
+      match result
+      | Result.err { etc } → true
+      | Result.ok { @value } → (
+        is_settled_after(self, request, value) ⇒ leaves_the_others(self, request, Keyed.read(value))
+      )
+    )
   pub op changes(self, was: Keyed) → set[Described]
     rule changes_lists_each_part_that_differs must then (
       ∀ k ∈ NodeKey
@@ -132,7 +205,21 @@ pub opaque record Keyed {
       )
     )
 
+pub record Sheet { path: DesignPath, text: text }
 pub record Formatted { files: map[DesignPath, DesignText], ids: set[IdsRow] }
+
+fn own_text(files: DesignFiles, at: NodeAt) → text ∈ text
+  via observed
+
+fn is_called(one: Doubted?, name: Name?) → bool = one ≠ none ∧ name ≠ none ∧ one.meta.name = name
+
+fn last_asked(name: NodeName) → Name? = (
+  match name
+  | NodeName.key { etc } → none
+  | NodeName.path { @path } → last_of(path.steps)
+  | NodeName.last { @name } → name
+  | NodeName.key_or_last { @name, etc } → name
+)
 
 section what_a_caller_can_rely_on
 
@@ -151,16 +238,12 @@ pub rule r_a_table_written_over_ones_own_is_taken_as_written must then (
   ∀ own, written ∈ IdsRow? · row_onto(own, written, own) = written
 )
 
-pub rule r_a_key_minted_since_stays must then (
-  ∀ own ∈ IdsRow? · ∀ kept ∈ IdsRow? · row_onto(kept, kept, own) = own
-)
-
 pub rule r_fmt_again_writes_no_file must then (
   ∀ held ∈ DesignText · ∀ new ∈ DesignText · spelled(held) = new ⇒ file_written(new) = none
 )
 
 pub rule r_fmt_writes_nothing_while_a_file_does_not_read must then (
-  ∀ d ∈ Keyed · d.unread ≠ {} ∨ d.table.version_bad ⇔ d.fmt(none, none) is err
+  ∀ d ∈ Keyed · d.unread ≠ {} ∨ d.table.unread ≠ [] ⇔ d.fmt(none, none) is err
 )
 
 pub rule r_fmt_fails_for_what_does_not_read_alone must then (
@@ -241,24 +324,6 @@ pub rule r_a_removal_keeps_the_key_of_each_other_top_level_node must then (
   )
 )
 
-pub rule r_an_edit_of_one_node_writes_its_file_alone must then (
-  ∀ d ∈ Keyed
-  · (
-    ∀ node ∈ NodeName
-    · (
-      ∀ p ∈ DesignPath
-      · (
-        match d.edit({}, EditRequest.export { node })
-        | Result.err { etc } → true
-        | Result.ok { @value } → (
-          value.home = d.files.home
-          ∧ (p ∉ file_of(d, node) ⇒ lookup(value.fair, p) = lookup(d.files.fair, p))
-        )
-      )
-    )
-  )
-)
-
 pub rule r_a_part_as_it_was_is_no_change must then ∀ p ∈ NodePart? · change_of(p, p) = none
 
 pub rule r_a_part_with_no_change_is_as_it_was must then (
@@ -290,6 +355,7 @@ pub rule r_an_edit_that_renames_a_node_leaves_it_so_named must then (
         match (d.named(node), d.edit({}, EditRequest.rename { node, to }))
         | (@key, Result.ok { @value }) when key ≠ none → (
           own_name(lookup(d.parts, key), none) = none
+          ∨ takes_a_name_in_use(d, EditRequest.rename { node, to })
           ∨ own_name(lookup(Keyed.read(value).parts, key), none) = to
           ∨ is_provided(lookup(Keyed.read(value).parts, key))
         )

@@ -62,7 +62,7 @@ cd ~/fair-scratch
 - Join the steps of a scope with dots, as in `search.shown`, not with slashes.
 - `.` is the whole design.
 - The name of a file is not a scope. Name a node or a section inside the file.
-- `check` and `shape` leave out the folders inside the folder you name. `poke` includes them.
+- `check` and `poke` include the folders inside the folder you name. `shape` leaves them out, also where you give `.`.
 
 Commands that take a node accept its name, its full path or its key. If two nodes have the same name, give the full path, such as `search.shown`. A key is a short code, such as `80wc3b1s`, that stays with a node when you rename it. Run `fair fmt` after a rename and before you change the node further, or the node gets a new key.
 
@@ -102,7 +102,7 @@ The JSON object has the fields `ok`, `files`, `errors`, `warnings`, `notes` and 
 |---|---|---|
 | `--check` | off | Writes nothing, prints each file that would change and exits 1 if there is one |
 
-`fmt` writes nothing while a file does not parse, and exits 1. If the design has a table `meta/ties.tsv`, which links nodes to code, `fmt` also exits 1 when it cannot tell which old key belongs to a changed node.
+`fmt` writes nothing while a file or a row of `meta/ids.tsv` does not parse, and exits 1. `fair check` names the bad row. Put it right by hand or restore the table from your version control, because a node that loses its row gets a new key. If the design has a table `meta/ties.tsv`, which links nodes to code, `fmt` also exits 1 when it cannot tell which old key belongs to a changed node.
 
 ## Ask why
 
@@ -154,21 +154,23 @@ These options check what a program did:
 | `--probes` | off | Runs the probes in `verify/probes`, next to the design folder |
 | `--probes-dir DIR` | none | Runs the probes in `DIR`. You do not need `--probes` with it |
 | `--write-probes` | off | Runs the probes and replaces `meta/probes.tsv` and `meta/sizes.tsv` in the design with the results. `sizes.tsv` gets the probes that set `table = "sizes"` |
-| `--require-coverage` | off | Fails when the trace misses a state or transition of a machine it names, or when an `observed` node has no probe. It needs `--traces` or `--probes` |
+| `--require-coverage` | off | Fails when the trace misses a state or transition of a machine it names, or when no probe that ran covers a node marked `via observed`, which the text below explains. Without `--traces` or one of the probe options, it is refused with exit code 2 |
 
 These options search further or ask another program:
 
 | Option | Default | Effect |
 |---|---|---|
 | `--product` | off | Also walks machines that share events as one |
-| `--tlc` | off | Also checks each machine with TLC, the TLA+ model checker |
+| `--tlc` | off | Also checks each machine with TLC, the TLA+ model checker. If TLC does not run, `verify` exits 2 |
 | `--z3` | off | Asks Z3, another prover, the goals of the check and compares the answers |
 | `--z3-seconds N` | 5 | The time Z3 has for one question. Needs `--z3` |
 | `--z3-std` | off | Also asks Z3 about the laws of the standard library. Needs `--z3` |
-| `--emit DIR` | none | Writes a `.tla` and a `.cfg` file for each machine. With `--z3`, also writes the scripts that Z3 gets |
-| `--strict-deliverables` | off | Changes nothing in `verify`. Pass it to `fair check`, which refuses the kinds that `fair` does not know |
+| `--emit DIR` | none | Writes a `.tla` and a `.cfg` file for each machine. With `--z3`, also writes the scripts that Z3 gets. The line `emitted N files` counts both |
+| `--strict-deliverables` | off | Fails for each `deliver.KIND` whose kind `fair` does not know |
 
-A design without a state machine has nothing to verify, so `verify` exits 2, unless you ask for probes or `--z3`.
+`verify` needs every file of the design to parse. If one does not, it verifies nothing and exits 2.
+
+A design without a state machine has nothing to verify, so `verify` exits 2, unless you ask for probes or `--z3`. `--traces`, `--witnesses`, `--product` and `--tlc` always need a state machine.
 
 Some functions and rules state a fact that the design cannot prove, such as the version of a tool. The marks `via observed` and `via observed.fact` say so, and `fair reference std.observed` explains them. A probe tests such a fact. It is a `.toml` file that names a program and the output you expect. This is `examples/todo/verify/probes/01_toolchain_version.toml`:
 
@@ -183,7 +185,7 @@ args = ["--version"]
 expect_contains = "rustc 1."
 ```
 
-A probe can also expect `expect_equals`, `expect_not_contains`, `expect_min` or `expect_max`. It stops after `timeout_secs`, 10 by default. With `allow_unavailable = true`, a program that is missing or exits with an error does not fail the run.
+A probe can also expect `expect_equals`, `expect_not_contains`, `expect_min` or `expect_max`. It stops after `timeout_secs`, 10 by default. With `allow_unavailable = true`, a program that is missing or exits with an error does not fail the run. Such a probe covers no node, so `--require-coverage` can still fail.
 
 > [!WARNING]
 > A probe runs any program its file names, in the folder above the design. Read the probes of a design you did not write before you run them.
@@ -338,9 +340,9 @@ To act on a finding, look up its code with `fair reference kinds`. For a rule, r
 | 1 | It found something wrong, or it answered without a file that does not parse |
 | 2 | It could not do its work, or there was nothing to do. A wrong command line also exits 2 |
 
-Some commands only report. `same`, `poke`, `explain`, `profile`, `open`, `untyped`, `shape` and `costs` exit 0 whatever they list, as long as every file parses. `walk`, `same` and `blind` need every file to parse, and exit 2 if one does not.
+Some commands only report. `same`, `poke`, `explain`, `profile`, `open`, `untyped`, `shape` and `costs` exit 0 whatever they list, as long as every file parses. `verify`, `walk`, `same` and `blind` need every file to parse, and exit 2 if one does not.
 
-`verify` also exits 0 in two cases that you should read the output for. With `--tlc` but no TLC, it prints `unavailable`. When it stops a search at its bounds, it prints `[bounded: ...]` after the result.
+`verify` can also exit 0 without having looked at everything, so read its output. When it stops a search at its bounds, it prints `[bounded: ...]` after the result. When it cannot check every part of a trace, it prints `no mismatch, but not all is checked` and a line for each part.
 
 ## Which commands write files
 
@@ -365,7 +367,7 @@ $ fair check examples/notes/design search
 summary: 0 errors, 0 warnings, 0 notes in 2 .fair files
 ```
 
-`fair` still checks the whole design and prints only the findings of that folder. It leaves out the folders inside it, so name those in runs of their own, as in `fair check design search.deep`.
+`fair` still checks the whole design and prints only the findings of that folder and of the folders inside it. The run also fails when any file of the design does not parse, and names that file.
 
 ### Make CI fail
 
@@ -389,7 +391,9 @@ The line that starts with `error:` gives the reason:
 | `... names no node or folder of the design` | Check the name, and use dots, not slashes. `fair walk DIR` lists the nodes |
 | `invalid scope path ...` | Use dots, not slashes |
 | `... says nothing that a small change can make say something else` | `poke` has nothing to change in this scope. Name a larger one |
-| `... declares no state machine, so there is nothing to verify` | Leave out `verify` for this design |
+| `... declares no state machine, so there is nothing to verify` | If the design has a machine, run `fair check` and correct its errors. If not, leave out `verify`, or the option that needs a machine |
+| `nothing is verified while a file of the design does not read` | Run `fair check`, and correct the file it names |
+| `[tlc] ... unavailable ...` | Install TLC, or leave out `--tlc` |
 | `no trace event in ...` | The trace holds no step. Check that your program wrote it |
 | `no probe in ...` | Put a `.toml` file in the folder, or give another with `--probes-dir` |
 | `... holds a node with no row in its ids table` | Run `fair fmt` on that design |
@@ -419,12 +423,12 @@ The first line gives the version of the format. Each other line is a JSON object
 
 | Field | Needed | Meaning |
 |---|---|---|
-| `machine` | yes | The state machine. Its last name is enough if no other machine has it |
+| `machine` | yes | The state machine. Its last name is enough if no other machine has it. Otherwise give the full path |
 | `state` | yes | The state before the step |
 | `event` | yes | The event, as `bolt` or `door_event.bolt`. `INIT` states the first state and takes no transition. You can leave the `INIT` line out |
 | `next` | yes | The state after the step |
 | `instance` | no | Which door, order or session this is. Each step of an instance must start where its last one ended |
-| `fields` | no | The values of the state record's fields. `verify` refuses a field that the record does not have |
+| `fields` | no | The values of the state record's fields after the step. `verify` refuses a field that the record does not have. For a `bool` or an enum that a step or a rule of the machine uses, it also refuses a value that the step cannot give |
 | `actions` | no | The calls the step made. `verify` refuses a call that the transition does not declare |
 | `span_ms` | no | How long the step took, in milliseconds |
 
@@ -458,5 +462,5 @@ Only `verify` starts other programs:
 | Option | Program on `PATH` | Without it |
 |---|---|---|
 | `--z3` | `z3` | `verify` exits 2 |
-| `--tlc` | `tlc` | `verify` prints `unavailable` and goes on |
+| `--tlc` | `tlc` | `verify` prints `unavailable` and exits 2 |
 | `--probes` | The programs that the probes name | The probe fails, unless it sets `allow_unavailable = true` |

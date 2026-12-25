@@ -203,7 +203,7 @@ The first argument of `check` is an older version of the design. If you give it,
 
 ## Check results
 
-`Design::check` gives a `Checked`. `findings()` lists every finding. `files_read()` counts the `.fair` files. `open()` lists what the design does not know yet, such as a hole, written `?`, which stands for a value nobody has decided. `scope(&path)` gives a `Scoped`, whose field `findings` holds those on one folder, or on one node and what it reads.
+`Design::check` gives a `Checked`. `findings()` lists every finding. `files_read()` counts the `.fair` files. `open()` lists what the design does not know yet, such as a hole, written `?`, which stands for a value nobody has decided. `scope(&path)` gives a `Scoped`, whose field `findings` holds the findings on one folder and the folders inside it, or on one node and what it reads. A row of `ids.tsv` that does not read is in every scope.
 
 A `Finding` prints as one report line. Its parts are:
 
@@ -410,7 +410,7 @@ Use `Design::taken` for text that a person or another program wrote. Read each f
 
 ## State machines
 
-A machine is a set of states and the steps between them. `Design::machines` gives each machine as a `MachineSpec`, with its states, its events, its transitions, their guards (the conditions they need), its rules and its exits (the steps that end a run). `lower_design` of `fair-model` turns each into a `LoweredMachine`, which the checkers read. A `LoweredMachine` also holds the machine as text for TLA+, a specification language: the module in `tla`, and in `cfg` the configuration for its model checker TLC.
+A machine is a set of states and the steps between them. `Design::machines` gives each machine as a `MachineSpec`, with its states, its events, its transitions, their guards (the conditions they need), its rules and its exits (the steps that end a run). `lower_design(&design)` of `fair-model` gives each machine as a `LoweredMachine`, which the checkers read. Its field `stays` lists each state and event on which `otherwise stay` may leave the machine as it is. A `LoweredMachine` also holds the machine as text for TLA+, a specification language: the module in `tla`, and in `cfg` the configuration for its model checker TLC.
 
 These functions check only the machines. Call `Design::check` first to check the rest of the design.
 
@@ -505,12 +505,12 @@ The last two lines are about the wrong step, which has two faults. Its run does 
 
 | `CheckOutcome` | Meaning |
 |---|---|
-| `Passed { .. }` | No reachable state is wrong or stuck. Look at three fields before you rely on it: `unreachable_states`, `trap_cycles` (loops that never reach a `terminal` state), and `cut`, which is not `None` where the search stopped at a limit. |
-| `Deadlock { state, trace }` | The machine is stuck in a state the design does not mark as `terminal`. `trace` leads to it. |
+| `Passed { .. }` | No reachable state is wrong or stuck. Look at three fields before you rely on it: `unreachable_states`, `trap_cycles` (loops that reach neither a `terminal` state nor an exit, looked for only where the machine has a `terminal` state), and `cut`, which is not `None` where the search stopped at a limit. |
+| `Deadlock { state, trace }` | The machine is stuck in a state the design does not mark as `terminal`: no transition and no exit is open there. `trace` leads to it. A machine that has exits and no transition is not looked at for this. |
 | `Violation { property, trace }` | A rule breaks. `trace` leads to the state. |
 | `Unavailable { reason }` | The checker did not run, for example because TLC is not installed. |
 
-`BuiltinChecker` also reports `Deadlock` for a state whose only way out is `→ exit`, which ends the run on purpose. Before you report a deadlock, look for its state in the `exits` of the machine's `MachineSpec`. If it is there, it is no fault.
+`Unavailable` is not a pass. `fair verify --tlc` exits 2 for it.
 
 ### Machines that share events
 
@@ -527,11 +527,13 @@ A trace has one JSON object a line, one for each step a program took. Compare it
 | `trace_report(&machines, text, actions)` | Compares trace text with the machines |
 | `verify_jsonl_trace_file_report(&machines, path)` | Does the same for a file |
 
-Build an event with `TraceEvent::step(machine, instance, state, event, next)`. The event `INIT` states the first state of a run. Without it, the first step must leave an initial state. Steps with the same `instance` must follow on from each other. Give the full path of the machine, such as `FOLDER.MACHINE`. If two machines have the same last name, that name alone stands for only one of them.
+Build an event with `TraceEvent::step(machine, instance, state, event, next)`. The event `INIT` states the first state of a run, which must be an initial state. Without it, the first step must leave an initial state. Steps with the same `instance` must follow on from each other. Give the full path of the machine, such as `FOLDER.MACHINE`. The last name is enough while only one machine has it. If machines in two folders have it, it names neither, and the step is an `UnknownMachine`.
+
+A step on which the machine stays as it is, by `otherwise stay`, is allowed. It has the same `state` and `next`, it leaves each recorded field as it was, and it covers no transition. The report does not say whether a transition with a guard was open at that step.
+
+`with_field(name, value)` records a field of the machine's state record as it is after the step. The report compares the value with what the step may give it, for each field that `finite_fields` of the `LoweredMachine` lists. These are the fields with few values, such as a `bool` or an enum, that a step or a rule of the machine uses. It also compares the values recorded before the step with the guard of the transition.
 
 A step can also list its actions, the operations the program called. Add them with `with_actions`. `TraceActions::Observed` compares the actions a step lists, and accepts a step that lists none. `TraceActions::ExplicitAdapter` also requires each call the design declares for the step.
-
-A step can also list the fields of the machine's record as they stand after it. Add each with `with_field`. A field has to hold a value the step's effects allow, a field no effect of the step writes has to keep its value, and the guard of the step has to hold of the fields before it.
 
 A `TraceReport` has `events_checked`, `mismatches`, `gaps` and `coverage`. `is_complete()` is true where nothing mismatches and the trace covers every state and transition. It does not look at the gaps.
 
@@ -541,10 +543,10 @@ A mismatch is a value in the report and not an error. It has a `line`, a `messag
 |---|---|
 | `VersionMismatch` | The first line does not name this version of the format. |
 | `MalformedJson` | The line does not read. |
-| `UnknownMachine` | The design has no such machine. |
+| `UnknownMachine` | The design has no such machine, or several whose name ends so. |
 | `InvalidInitial` | The run does not start in an initial state. |
 | `StateDiscontinuity { left }` | The step does not start in `left`, where the last step of the instance ended. |
-| `IllegalTransition` | The machine has no such transition. |
+| `IllegalTransition` | The machine has no such transition, and does not stay on that event. |
 | `UnknownField { field }` | The machine's record has no such field. |
 | `WrongField { field, recorded, allowed }` | The step does not give `field` the value `recorded`. |
 | `FalseGuard { held }` | The guard of the step is false of the values `held`. |
@@ -601,13 +603,15 @@ wrote 1 probe rows and 0 size rows
 
 `run_probe(&spec, folder)` runs the command in `folder` and always gives a `ProbeObservation`. A command may run for 10 seconds, or for the `timeout_secs` of its file. The `status` of the observation is one of these:
 
-| `ProbeStatus` | Meaning | `is_failure()` |
-|---|---|---|
-| `Verified` | The output is as expected | false |
-| `Measured` | The file has no `expect_...` field, so the value is only recorded | false |
-| `Contradicted` | The output is not as expected | true |
-| `Unavailable` | The command failed as for `Failed`, but the file sets `allow_unavailable = true` | false |
-| `Failed` | The command did not start, ran out of time or gave an error code | true |
+| `ProbeStatus` | Meaning | `is_failure()` | `grounds()` |
+|---|---|---|---|
+| `Verified` | The output is as expected | false | true |
+| `Measured` | The file has no `expect_...` field, so the value is only recorded | false | true |
+| `Contradicted` | The output is not as expected | true | false |
+| `Unavailable` | The command failed as for `Failed`, but the file sets `allow_unavailable = true` | false | false |
+| `Failed` | The command did not start, ran out of time or gave an error code | true | false |
+
+`grounds()` is true where the probe ran and showed what it states. `probe_coverage(&observed, &seen)` takes the names of the observed nodes and the observations, and gives the nodes that some observation grounds as `covered` and the others as `uncovered`. `Design::observed_nodes` gives the paths of those nodes. Turn each into a `String` first.
 
 `carry_back_observations` writes `probes.tsv` and `sizes.tsv` in the folder `meta` of the design. It replaces each table it writes, so pass the observations of every probe together. A probe with `table = "sizes"` goes into `sizes.tsv`, and every other probe into `probes.tsv`.
 
@@ -653,7 +657,7 @@ refund.fair:10 refund (for_inputs): holds, Same
 
 Each line names the place and the form of a goal, then the answer of the prover, then how Z3 agrees. `meets` asks whether a value fits its type, and `for_inputs` whether a rule holds for every input.
 
-`seconds` limits each run of Z3, and one goal can take several runs. `std` also asks about the standard library, and `at_once` is the number of goals asked side by side. The second argument of `cross` is a folder that keeps each script sent to Z3. `stands()` gives one of these:
+`seconds` limits each run of Z3, and one goal can take several runs. `std` also asks about the standard library, and `at_once` is the number of goals asked side by side. The second argument of `cross` is a folder that keeps each script sent to Z3. The field `kept` of the result counts those scripts, and a script that cannot be written is an error. `stands()` gives one of these:
 
 | `Stands` | Meaning |
 |---|---|

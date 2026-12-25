@@ -135,7 +135,14 @@ rule r_a_toml_table_reads_back must then (
 )
 rule r_an_unread_part_writes_back_the_tree_it_was must then (
   UnreadJson {}.serialized() = empty_map
-  ∧ (∀ b ∈ Bytes · json_tree(UnreadJson.deserialized(b).serialized()) = json_tree(b))
+  ∧ (
+    ∀ b ∈ Bytes
+    · (
+      match UnreadJson.deserialized(b)
+      | Result.ok { @value } → json_tree(value.serialized()) = json_tree(b)
+      | Result.err { etc } → json_reads_as(b) ≠ none
+    )
+  )
 )
 rule r_a_test_text_prints_and_reads_back must then (
   ∀ w ∈ Whole

@@ -1,4 +1,5 @@
 # fair
+use std.sets
 use std.strings
 
 section how_a_wire_spells_a_name
@@ -19,7 +20,16 @@ fn spell(case: WireCase, words: list[text]) → text
 fn capital(w: text) → text = (
   raised(strings.head(w, 1)) ++ strings.lower(strings.tail(w, length(w) - 1))
 )
-fn raised(t: text) → text ∈ text where strings.lower(self) = strings.lower(t)
+const small_letters: text = "abcdefghijklmnopqrstuvwxyz"
+const great_letters: text = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+fn raised(t: text) → text ∈ text where (
+  (t = "" ⇒ self = "")
+  ∧ (
+    ∀ pair ∈ zip(strings.chars(small_letters), strings.chars(great_letters))
+    · t = pair.0 ∨ t = pair.1 ⇒ self = pair.1
+  )
+  ∧ (∀ a, b ∈ text · t = a ++ b ⇒ self = raised(a) ++ raised(b))
+)
 
 pub record Spelt { words: list[text], wire: text? }
 pub record WireMarks { case: WireCase?, names: list[text?] }
@@ -27,13 +37,31 @@ pub fn wire_marks(spelt: list[Spelt]) → WireMarks = (
   match best_case(spelt)
   | @case → WireMarks {
     case = match case | snake → none | _ → case,
-    names = each s ∈ spelt · match s.wire = spell(case, s.words) | true → none | false → s.wire
+    names = each s ∈ spelt · name_mark(case, s)
   }
 )
-  rule each_member_is_told_apart_or_spelled must then length(result.names) = length(spelt)
+fn name_mark(case: WireCase, s: Spelt) → text? = (
+  match s.wire = spell(case, s.words) | true → none | false → s.wire
+)
+  rule a_case_and_a_mark_read_back_to_the_text_written must then (
+    s.wire ≠ none ⇒ s.wire = (match result | none → spell(case, s.words) | @name → name)
+  )
+const cases_in_order: list[WireCase] = [
+  snake,
+  kebab,
+  camel,
+  pascal,
+  screaming,
+  screaming_kebab,
+  WireCase.lower,
+  WireCase.upper
+]
 fn best_case(spelt: list[Spelt]) → WireCase ∈ WireCase where (
   (∀ other ∈ WireCase · spells(self, spelt) ≥ spells(other, spelt))
-  ∧ ((∀ other ∈ WireCase · spells(snake, spelt) ≥ spells(other, spelt)) ⇒ self = snake)
+  ∧ (
+    ∀ other ∈ WireCase
+    · spells(other, spelt) = spells(self, spelt) ⇒ ¬ sets.precedes(cases_in_order, other, self)
+  )
 )
 fn spells(case: WireCase, spelt: list[Spelt]) → int = (
   count s ∈ spelt · s.wire = spell(case, s.words)

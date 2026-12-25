@@ -116,9 +116,30 @@ record DataFlow {
 section what_a_step_sends
 
 enum Makes = send { items: set[FlowItem] } | call { id: OpId }
-record Sent { at: NodeRef, makes: Makes, made: bool, case: int?, from: set[Home] }
-  op crosses_with(self, case: int?) → bool = self.made ∧ (self.case = none ∨ self.case = case)
+record DoEntry { case: (int where self ≥ 0), call: (int where self ≥ 0) }
+record Sent { at: NodeRef, makes: Makes, made: bool, entry: DoEntry?, from: set[Home] }
+  op crosses_with(self, `by`: StepBy) → bool = (
+    self.made
+    ∧ (
+      match (self.entry, `by`)
+      | (none, _) → true
+      | (DoEntry { @case, etc }, StepBy.case { @nth }) → case = nth
+      | (DoEntry { @case, @call }, StepBy.crash { @nth, @after }) → case = nth ∧ call ≤ after
+      | _ → false
+    )
+  )
 
+rule r_a_crash_makes_no_call_after_the_one_it_stops_at must then (
+  ∀ sent ∈ Sent
+  · (
+    ∀ case, call, after ∈ (int where self ≥ 0)
+    · (
+      sent.made ∧ sent.entry = DoEntry { case, call }
+      ⇒ sent.crosses_with(StepBy.crash { nth = case, after })
+      ⇔ call ≤ after
+    )
+  )
+)
 rule r_the_outside_takes_whatever_comes must then (
   ∀ flows ∈ DataFlow
   · ∀ to ∈ ComponentId · ∀ item ∈ FlowItem · to ∈ flows.outside ⇒ flows.takes(to, item) = Takes.yes
@@ -163,7 +184,7 @@ rule r_no_call_arrives_without_a_line must then (
   )
 )
 rule r_a_call_read_and_not_made_brings_nothing must then (
-  ∀ sent ∈ Sent · ∀ case ∈ int · ¬ sent.made ⇒ ¬ sent.crosses_with(case)
+  ∀ sent ∈ Sent · ∀ `by` ∈ StepBy · ¬ sent.made ⇒ ¬ sent.crosses_with(`by`)
 )
 rule r_a_flow_inside_the_folder_raises_no_event must then (
   ∀ flows ∈ DataFlow

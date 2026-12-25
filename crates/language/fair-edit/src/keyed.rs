@@ -39,6 +39,8 @@ pub struct Keyed {
     unread: Vec<DesignPath>,
     /// Whether `meta/ids.tsv` failed its exact-match version header check.
     ids_version_bad: bool,
+    /// Whether a line of `meta/ids.tsv` does not read.
+    ids_unread: bool,
     /// The ids table's rows as read.
     rows: Vec<IdsRow>,
     /// The key of each node the ids table has a row for, and the node of
@@ -131,6 +133,7 @@ impl Keyed {
             starts,
             unread: Vec::new(),
             ids_version_bad,
+            ids_unread: !unread_rows.is_empty(),
             rows,
             keys: BTreeMap::new(),
             nodes: BTreeMap::new(),
@@ -788,7 +791,7 @@ impl Keyed {
                 }
             }
         }
-        if self.ids_version_bad {
+        if self.ids_unread {
             unread.insert(DesignFile::IDS);
         }
         if !unread.is_empty() {

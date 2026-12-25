@@ -284,7 +284,7 @@ pub opaque record Decided { pub goal: Goal, verdict: Verdict }
       | (_, Ruling.holds { @evidence }) → ¬ evidence.shows()
       | (_, _) → true
     )
-  pub op undecided_call(self) → Law? = (
+  pub op undecided_call(self) → Claim? = (
       match self.verdict
       | Verdict.undecided { @why } when self.goal.form = GoalForm.can_take → why.call
       | _ → none
@@ -318,16 +318,17 @@ tie: carries har4b06b:src/verdict.rs Decided::undecided_call
 
 ```fair
 machine found_stage over stage.state on StageAsk initial unasked terminal built
-  unasked on asked_by_default → built do keep_what_was_found
-  unasked on asked_with_limits → stay
+  unasked on asked { @limits }
+    | limits = default_limits → built do keep_what_was_found
+    | else → stay
+  built on asked → stay
   rule r_only_the_default_limits_give_the_answer_kept must then (
-      kept_from ≠ StageAsk.asked_with_limits
+      kept_from = none ∨ kept_from = default_limits
     )
   rule r_an_answer_is_kept_once_built must then state = StageState.built ⇒ kept_from ≠ none
 ```
 tie: carries tg5w6s9t:src/design.rs BareDesign
 tie: carries tg5w6s9t:src/design.rs Design::compute_found
-tie: carries tg5w6s9t:src/design.rs Design::costed
 tie: carries tg5w6s9t:src/design.rs Design::found
 tie: carries tg5w6s9t:src/design.rs Design::has_found
 tie: carries tg5w6s9t:src/design.rs Design::ledger_with_limits
@@ -337,9 +338,20 @@ tie: carries tg5w6s9t:src/design.rs DesignRead
 
 ```fair
 fn own_findings(design: Design) → list[Finding] ∈ list[Finding] where (
-  sets.distinct(each f ∈ self · f.key)
+  (ids_are_single(design.files) ⇒ sets.distinct(each f ∈ self · f.key))
   ∧ (∀ f ∈ self · f.key.code ∈ codes_of(language_kinds) ∪ design.std.declared)
-  ∧ (∀ p ∈ design.unread() · ∃ f ∈ self · f.file = p ∧ f.key.code.word = parse_word ∧ f.fails())
+  ∧ (
+    ∀ f ∈ self
+    · match f.key.code.weight | Weight.fixed { @severity } → f.severity = severity | _ → true
+  )
+  ∧ (
+    ∀ p ∈ design.unread()
+    · ∃ f ∈ self · f.file = p ∧ f.key.code.kind.spelled = parse_word ∧ f.fails()
+  )
+  ∧ (
+    ∀ name ∈ must_rules(design)
+    · RowOutcome.breaks ∈ rows_about(design, name) ⇒ (∃ f ∈ self · f.severity = Severity.error)
+  )
 )
 ```
 tie: carries tg5w6s9t:src/checked.rs LanguageFindings

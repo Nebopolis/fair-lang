@@ -4,62 +4,71 @@ use std.strings
 
 section what_a_solver_is_asked
 
+record Lines {
+  says: Said,
+  claim: Term,
+  values: list[Named],
+  families: list[Family],
+  functions: list[Function],
+  facts: list[Fact]
+}
+
+fn own_facts(question: Question, aim: Aim) → list[Fact] = (
+  each fact ∈ question.given where is_given(aim, fact) · fact
+)
+
+fn lines_of(questions: Questions, question: Question, aim: Aim) → Lines = (
+  match questions.functions ++ question.functions
+  | @functions → Lines {
+    says = claim_said(aim),
+    claim = question.claim,
+    values = question.values,
+    families = questions.families,
+    functions,
+    facts = (
+      own_facts(question, aim)
+      ++ shared_with(
+        questions,
+        question,
+        functions,
+        read_by_all(own_facts(question, aim), question.claim, functions)
+      )
+    )
+  }
+)
+
 fn write_script(questions: Questions, question: Question, aim: Aim) → Result[Script, text] ∈ Result[
   Script,
   text
 ] where (
-  match self
-  | Result.err { etc } → true
-  | Result.ok { value = @script } → (
-    script.body
-    = script_text(
-      claim_said(aim),
-      question.claim,
-      each fact ∈ question.given where is_given(aim, fact) · fact
-    )
+  match (self, lines_of(questions, question, aim))
+  | (Result.err { etc }, _) → true
+  | (Result.ok { value = @script }, @lines) → (
+    script.body = script_text(lines)
     ∧ sets.set_of(question.lacks) ⊆ script.open
-    ∧ (∀ name ∈ script.free · has_no_body(questions.functions ++ question.functions, name))
+    ∧ (∀ name ∈ script.free · has_no_body(lines.functions, name))
     ∧ (
-      ∀ form ∈ forms_in(question.claim) · is_opaque_to_a_solver(form) ⇒ name_of(form) ∈ script.open
+      ∀ said ∈ [question.claim] ++ (each fact ∈ lines.facts where fact.sorts = [] · fact.holds)
+      · (∃ term ∈ read_in(said) · leaves_open(term, lines)) ⇒ script.open ≠ {}
     )
   )
 )
 
-fn script_text(says: Said, claim: Term, facts: list[Fact]) → text ∈ text where strings.ends_with(
-  self,
-  "(check-sat)\n"
-)
+fn script_text(lines: Lines) → text ∈ text where strings.ends_with(self, "(check-sat)\n")
 
-fn own_form(term: Term) → set[OpenForm] = (
+section what_a_script_leaves_open
+
+fn read_of(term: Term) → list[Term] = (
   match term
-  | Term.loop { @what, etc } → (
-    match what
-    | LoopKind.every → { OpenForm.quantified }
-    | LoopKind.some → { OpenForm.quantified }
-    | LoopKind.set_made → { OpenForm.set_built }
-    | LoopKind.counted → { OpenForm.counted_or_summed }
-    | LoopKind.summed → { OpenForm.counted_or_summed }
-    | _ → { OpenForm.listed_or_picked }
+  | Term.choose { @cases, covers = true } → (
+    flatten(each one ∈ take(cases, length(cases) - 1) · [one.taken, one.value])
+    ++ (each one ∈ drop(cases, length(cases) - 1) · one.value)
   )
-  | Term.choose { covers = false, etc } → { OpenForm.no_case_taken }
-  | _ → {}
+  | _ → term.inside()
 )
 
-fn forms_in(term: Term) → set[OpenForm] ∈ set[OpenForm] where (
-  own_form(term) ⊆ self ∧ (∀ one ∈ term.inside() · forms_in(one) ⊆ self)
-)
-
-rule r_only_a_loop_a_solver_quantifies_over_goes_unmentioned must then (
-  ∀ term ∈ Term
-  · (
-    match term
-    | Term.loop { @what, etc } → (
-      what ∈ { LoopKind.every, LoopKind.some, LoopKind.set_made }
-      ⇔ ¬ (∃ form ∈ own_form(term) · is_opaque_to_a_solver(form))
-    )
-    | Term.choose { covers = false, etc } → OpenForm.no_case_taken ∈ own_form(term)
-    | _ → own_form(term) = {}
-  )
+fn read_in(term: Term) → set[Term] ∈ set[Term] where (
+  self = { term } ∪ sets.union_all(each one ∈ sets.set_of(read_of(term)) · read_in(one))
 )
 
 enum OpenForm =
@@ -73,6 +82,139 @@ enum OpenForm =
   | order_of_data
   | outside_the_table
 fn is_opaque_to_a_solver(form: OpenForm) → bool = form ∉ { OpenForm.quantified, OpenForm.set_built }
+
+const solver_table: set[text] = {
+  "not",
+  "and",
+  "or",
+  "implies",
+  "iff",
+  "eq",
+  "lt",
+  "le",
+  "add",
+  "sub",
+  "mul",
+  "div",
+  "neg",
+  "abs",
+  "whole_part",
+  "length",
+  "concat",
+  "starts_with",
+  "ends_with",
+  "contains",
+  "absolute",
+  "path_text",
+  "decimal",
+  "head",
+  "tail",
+  "member",
+  "union",
+  "inter",
+  "without",
+  "subset",
+  "set_of",
+  "union_all",
+  "range",
+  "lookup",
+  "keys",
+  "take",
+  "drop",
+  "insert_at",
+  "replace_at",
+  "first",
+  "nth",
+  "index"
+}
+
+fn form_of(term: Term, operand: Sort, families: list[Family]) → OpenForm? = (
+  match term
+  | Term.loop { then_terms = [], etc } → OpenForm.listed_or_picked
+  | Term.loop { @what, etc } → (
+    match what
+    | LoopKind.every → OpenForm.quantified
+    | LoopKind.some → OpenForm.quantified
+    | LoopKind.set_made → OpenForm.set_built
+    | LoopKind.counted → OpenForm.counted_or_summed
+    | LoopKind.summed → OpenForm.counted_or_summed
+    | _ → OpenForm.listed_or_picked
+  )
+  | Term.choose { covers = false, etc } → OpenForm.no_case_taken
+  | Term.operation { @name, @args } → form_of_operation(name, args, operand, families)
+  | _ → none
+)
+
+fn form_of_operation(
+  name: text,
+  args: list[Term],
+  operand: Sort,
+  families: list[Family]
+) → OpenForm? = (
+  match name
+  | "div" → (
+    match nth(args, 1)
+    | Term.num { @value } when value ≠ 0 → none
+    | _ → OpenForm.divided_by_what_may_be_zero
+  )
+  | "length" → (match operand | Sort.set_of { etc } → OpenForm.size_of_a_set | _ → none)
+  | "lt" → (match is_ordered(operand, families) | true → none | false → OpenForm.order_of_data)
+  | "le" → (match is_ordered(operand, families) | true → none | false → OpenForm.order_of_data)
+  | _ → (match name ∈ solver_table | true → none | false → OpenForm.outside_the_table)
+)
+
+fn is_ordered(sort: Sort, families: list[Family]) → bool = (
+  match sort
+  | Sort.truth → true
+  | Sort.whole → true
+  | Sort.exact → true
+  | Sort.texts → true
+  | Sort.data { @family, etc } → (
+    ∃ one ∈ families · one.name = family ∧ (∀ arm ∈ one.arms · arm.parts = [])
+  )
+  | _ → false
+)
+
+fn operand_sort(term: Term, lines: Lines) → Sort ∈ Sort
+
+fn leaves_open(term: Term, lines: Lines) → bool = (
+  match form_of(term, operand_sort(term, lines), lines.families)
+  | none → false
+  | @form → is_opaque_to_a_solver(form)
+)
+
+rule r_a_loop_that_makes_a_value_of_its_members_is_left_open must then (
+  ∀ term ∈ Term
+  · (
+    ∀ lines ∈ Lines
+    · (
+      match term
+      | Term.loop { @what, etc } → (
+        what ∉ { LoopKind.every, LoopKind.some, LoopKind.set_made } ⇒ leaves_open(term, lines)
+      )
+      | _ → true
+    )
+  )
+)
+rule r_a_quotient_by_what_may_be_zero_is_left_open must then (
+  ∀ a, b ∈ Term
+  · (
+    ∀ lines ∈ Lines
+    · (
+      leaves_open(Term.operation { name = "div", args = [a, b] }, lines)
+      ⇔ ¬ (b is num) ∨ b = Term.num { value = 0 }
+    )
+  )
+)
+rule r_an_operation_a_solver_is_not_told_of_is_left_open must then (
+  ∀ name ∈ text
+  · (
+    ∀ args ∈ list[Term]
+    · ∀ lines ∈ Lines · name ∉ solver_table ⇒ leaves_open(Term.operation { name, args }, lines)
+  )
+)
+
+section what_is_said_of_the_claim
 
 fn has_no_body(functions: list[Function], name: text) → bool = (
   ∃ one ∈ functions · one.name = name ∧ one.body = none
@@ -90,27 +232,91 @@ fn is_given(aim: Aim, fact: Fact) → bool = aim ≠ Aim.given_bare ∨ ¬ fact.
 rule r_every_other_script_is_given_what_calls_say must then (
   ∀ aim ∈ Aim · ∀ fact ∈ Fact · fact.of_call ⇒ is_given(aim, fact) ⇔ aim ≠ Aim.given_bare
 )
-rule r_a_script_with_nothing_open_reads_no_form_a_solver_does_not must then (
-  ∀ questions ∈ Questions
-  · (
-    ∀ question ∈ Question
-    · (
-      ∀ aim ∈ Aim
-      · (
-        ∀ form ∈ forms_in(question.claim)
+section which_shared_facts_bear_on_it
+
+const said_by_facts: set[text] = {
+  "mul",
+  "div",
+  "length",
+  "under",
+  "join_path",
+  "parent",
+  "base_name",
+  "stem",
+  "extension",
+  "plain",
+  "trim",
+  "trim_end",
+  "lines",
+  "split_lines",
+  "split_once",
+  "words",
+  "chars",
+  "lower",
+  "paragraphs",
+  "parse_decimal",
+  "flatten",
+  "zip",
+  "median",
+  "values",
+  "entries",
+  "dedupe",
+  "ordered_union",
+  "abs",
+  "keys"
+}
+
+fn heads_of(term: Term, functions: list[Function]) → set[text] ∈ set[text] where (
+  (∀ one ∈ term.inside() · heads_of(one, functions) ⊆ self)
+  ∧ (
+    match term
+    | Term.operation { @name, etc } → name ∈ said_by_facts ⇒ "op " ++ name ∈ self
+    | Term.call { @`of`, etc } → (
+      `of` ∈ self
+      ∧ (
+        ∀ one ∈ functions
         · (
-          match questions.script(question, aim)
-          | Result.err { etc } → true
-          | Result.ok { value = @script } → script.open = {} ⇒ ¬ is_opaque_to_a_solver(form)
+          one.name = `of`
+          ⇒ (match one.body | none → true | @body → heads_of(body, functions) ⊆ self)
         )
       )
     )
+    | _ → true
   )
 )
 
-section which_shared_facts_bear_on_it
+fn read_by_all(facts: list[Fact], claim: Term, functions: list[Function]) → set[text] = (
+  heads_of(claim, functions)
+  ∪ sets.union_all(each fact ∈ sets.set_of(facts) · heads_of(fact.holds, functions))
+)
 
 record SharedFact { name: text, footing: Footing, reads: set[text] }
+
+fn as_read(one: Shared, functions: list[Function]) → SharedFact = SharedFact {
+  name = one.name,
+  footing = one.fact.footing,
+  reads = heads_of(one.fact.holds, functions)
+}
+
+fn shared_with(
+  questions: Questions,
+  question: Question,
+  functions: list[Function],
+  heads: set[text]
+) → list[Fact] = (
+  match chosen(
+    each one ∈ sets.set_of(questions.facts)
+    where one.name ∈ question.shares
+    · as_read(one, functions),
+    heads,
+    each one ∈ sets.set_of(functions) where one.body = none · one.name
+  )
+  | @picked → (
+    each one ∈ questions.facts
+    where one.name ∈ question.shares ∧ as_read(one, functions) ∈ picked
+    · one.fact
+  )
+)
 
 fn says_of(fact: SharedFact, heads: set[text], bodiless: set[text]) → bool = (
   match fact.footing
@@ -136,6 +342,30 @@ fn chosen(shared: set[SharedFact], heads: set[text], bodiless: set[text]) → se
   ∧ (∀ other ∈ set[SharedFact] · closed_choice(other, shared, heads, bodiless) ⇒ self ⊆ other)
 )
 
+rule r_a_shared_fact_that_bears_on_a_question_is_given_to_it must then (
+  ∀ questions ∈ Questions
+  · (
+    ∀ question ∈ Question
+    · (
+      ∀ functions ∈ list[Function]
+      · (
+        ∀ heads ∈ set[text]
+        · (
+          ∀ one ∈ questions.facts
+          · (
+            one.name ∈ question.shares
+            ∧ says_of(
+              as_read(one, functions),
+              heads,
+              each other ∈ sets.set_of(functions) where other.body = none · other.name
+            )
+            ⇒ one.fact ∈ shared_with(questions, question, functions, heads)
+          )
+        )
+      )
+    )
+  )
+)
 rule r_a_stated_fact_of_no_open_function_binds_every_question must then (
   ∀ fact ∈ SharedFact
   · (
@@ -154,18 +384,22 @@ const most_instances: int = 16
 
 enum InstanceFate = said | left_open | left_out
 
-fn instance_fate(round: int, at: int, footing: Footing) → InstanceFate = (
-  match (round < rounds ∧ at < most_instances, footing)
-  | (true, _) → InstanceFate.said
-  | (false, Footing.owed) → InstanceFate.left_out
+fn instance_fate(round: int, at: int, writable: bool, footing: Footing) → InstanceFate = (
+  match (round < rounds ∧ at < most_instances, writable, footing)
+  | (true, true, _) → InstanceFate.said
+  | (true, false, _) → InstanceFate.left_open
+  | (false, _, Footing.owed) → InstanceFate.left_out
   | _ → InstanceFate.left_open
 )
 
 rule r_a_fact_dropped_in_silence_is_one_still_owed must then (
   ∀ round, at ∈ int
   · (
-    ∀ footing ∈ Footing
-    · instance_fate(round, at, footing) = InstanceFate.left_out ⇒ footing = Footing.owed
+    ∀ writable ∈ bool
+    · (
+      ∀ footing ∈ Footing
+      · instance_fate(round, at, writable, footing) = InstanceFate.left_out ⇒ footing = Footing.owed
+    )
   )
 )
 
@@ -183,6 +417,8 @@ fn quoted(name: text) → text ∈ text where (
   starts_with(self, "|")
   ∧ strings.ends_with(self, "|")
   ∧ length(self) ≥ 2
+  ∧ ¬ strings.contains(strings.head(strings.tail(self, length(self) - 1), length(self) - 2), "|")
+  ∧ ¬ strings.contains(self, "\\")
   ∧ (∀ other ∈ text · other ≠ name ⇒ self ≠ quoted(other))
 )
 

@@ -8,12 +8,14 @@ use fair_interp::interp::trial::Trial;
 use fair_interp::limit::Limit;
 use fair_interp::range::RangeAt;
 use fair_lang_base::Reported;
+use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Any, Declared, ObligationRef, Promised, Under, kind};
 use fair_sema::model::handles::Graded as _;
 use fair_sema::model::handles::{
     DefinitionRefinement, HeldRule, MemberRule, Overlap, Pair, Refinement, State, StepRef,
 };
 use fair_sema::model::lines::Narrowing;
+use fair_sema::model::start::Start;
 
 use crate::lower::NoTerm;
 
@@ -159,12 +161,31 @@ pub struct CaseTaken<'m> {
     pub step: StepRef<'m>,
 }
 
+/// A rule of a state a machine is held to: it holds in some state the machine
+/// starts in, with the rules that bear on it there. It holds in some with an
+/// instance of each other machine those read that runs many, too.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Starts<'m> {
+    /// The rule.
+    pub rule: Declared<'m, kind::Rule>,
+    /// The machine.
+    pub machine: Declared<'m, kind::Machine>,
+}
+
 /// A rule of the design that no step is held to, since no step writes what
 /// it reads: it holds of the values it reads in any state.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Holds<'m> {
     /// The rule.
     pub rule: Declared<'m, kind::Rule>,
+}
+
+impl<'m> Holds<'m> {
+    /// What it is asked with in `model` where other rules or where a machine
+    /// starts bear on it.
+    pub(crate) fn beside(&self, model: &'m Modelled) -> Option<Start<'m>> {
+        todo!()
+    }
 }
 
 /// An op whose `clock.limit` is a bound its server proves: every call of it

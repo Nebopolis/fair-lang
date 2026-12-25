@@ -22,6 +22,25 @@ rule no_group_names_no_member_public must then (
   ∀ known ∈ FolderFacts?
   · ∀ at ∈ NodeRef · deliver_value(public_of, none, known, none, at) = names_of({})
 )
+rule a_folder_of_std_has_no_answer must then (
+  ∀ facts ∈ FolderFacts
+  · (
+    ∀ folder ∈ Sym
+    · (
+      ∀ told ∈ Delivered
+      · (
+        ∀ at ∈ NodeRef
+        · (
+          ∀ native ∈ DeliverNative
+          · (
+            folder ∉ facts.all ∧ native ≠ DeliverNative.folders
+            ⇒ deliver_value(native, folder, facts, told, at) = lost(at)
+          )
+        )
+      )
+    )
+  )
+)
 rule a_kind_known_or_open_is_written_once must then (
   ∀ m ∈ DeliverModule
   · ∀ name ∈ text · add_unregistered(add_unregistered(m, name), name) = add_unregistered(m, name)

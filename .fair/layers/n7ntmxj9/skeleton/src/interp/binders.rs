@@ -32,7 +32,9 @@ use super::case::Seen;
 use super::compared::{Compares, ReadOver};
 use super::fold::{Case, Fold, all_known};
 use super::forms::known_of;
-use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Token, Why};
+use super::handles::{
+    ArmOf, CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, PartOf, Token, Why,
+};
 use super::parts::unread;
 use super::picks::{Picks, PicksOf};
 use super::session::{
@@ -917,6 +919,29 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         todo!()
     }
 
+    /// `value`, a record or an enum's value of the type `from`, made again
+    /// at `to` of its fields, each fitted to the type `to` holds it at.
+    fn widened(
+        &mut self,
+        value: &Meant<'m, W>,
+        (from, to): (TyId, TyId),
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        todo!()
+    }
+
+    /// `part`, one value a record or a variant carries, fitted to the type `to`.
+    fn part_widened(
+        &mut self,
+        part: Meant<'m, W>,
+        to: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        todo!()
+    }
+
     /// `value`, of the provider type `from`, read as a value of the interface
     /// `to` through the provisions `by`.
     pub(super) fn read_provided(
@@ -1263,7 +1288,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
 
     /// That `value` is a member of the collection `held`, where it and a
     /// member are compared as `common` says.
-    fn in_collection(
+    pub(super) fn in_collection(
         &mut self,
         value: Meant<'m, W>,
         held: Meant<'m, W>,

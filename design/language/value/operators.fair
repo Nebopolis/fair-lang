@@ -18,7 +18,11 @@ pub fn at_most[T](l: ValueOf[T], r: ValueOf[T]) → bool?
   | _, _ → none
 
 pub enum Arith = add | sub | mul | div
-fn exact(how: Arith, a: ratio, b: ratio) → bool ∈ bool
+const ints_always_exact: int = 1_000_000_000
+fn is_small(n: ratio) → bool = n ∈ int ∧ -ints_always_exact ≤ n ∧ n ≤ ints_always_exact
+fn exact(how: Arith, a: ratio, b: ratio) → bool ∈ bool where (
+  is_small(a) ∧ is_small(b) ∧ (how = div ⇒ b ≠ 0) ⇒ self
+)
   via observed.observed
 pub fn arithmetic[T](
   how: Arith,

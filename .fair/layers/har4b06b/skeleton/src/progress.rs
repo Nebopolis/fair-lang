@@ -24,7 +24,7 @@ use fair_sema::model::machine::Asked;
 use fair_sema::term::Contract;
 use fair_terms::{RunClaim, TermRef};
 
-use crate::lower::{Concluding, NoTerm};
+use crate::lower::{Concluding, NoTerm, Taken};
 use crate::prover::Prover;
 use crate::timeline::{Cut, Held, Walk};
 use crate::verdict::{Blocker, Concluded, Overrun, Stall, StallAt, StallsOmitted, Witness};
@@ -89,7 +89,9 @@ impl<'m> Runs<'_, 'm> {
     }
 
     /// `when P then once Q`: a search from the initial state that never
-    /// enters a state where Q holds finds no state where P holds.
+    /// enters a state where Q holds finds no state where P holds. It goes on
+    /// by each step that can be taken, and a state it finds only by a step
+    /// whose guard is not decided leaves the rule undecided.
     fn once(
         &self,
         rule: Declared<'m, kind::Rule>,

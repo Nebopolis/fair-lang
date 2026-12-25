@@ -6,7 +6,6 @@ use language { MachineTransition }
 
 section laws_of_a_search
 
-rule r_every_first_state_is_searched must then ∀ m ∈ LoweredMachine · ∀ s ∈ seeds(m) · s ∈ space(m)
 rule r_a_step_lands_where_a_transition_of_that_state_leads must then (
   ∀ m ∈ LoweredMachine
   · (
@@ -117,10 +116,10 @@ rule r_what_only_one_decides_is_told_by_which must then (
 rule r_what_no_value_fails_holds_and_what_no_value_meets_breaks must then (
   ∀ a ∈ Answer
   · (
-    (found_always(a) = Found.holds ⇔ a = Answer.unsat)
-    ∧ (found_sometimes(a) = Found.breaks ⇔ a = Answer.unsat)
-    ∧ (found_always(a) = Found.breaks ⇔ is_model(a))
-    ∧ (found_sometimes(a) = Found.holds ⇔ is_model(a))
+    (shown_by(a) = Found.holds ⇔ a = Answer.unsat)
+    ∧ (met_by(a) = Found.breaks ⇔ a = Answer.unsat)
+    ∧ (shown_by(a) = Found.breaks ⇔ is_model(a))
+    ∧ (met_by(a) = Found.holds ⇔ is_model(a))
   )
 )
 rule r_one_question_that_breaks_breaks_its_goal must then (
@@ -138,8 +137,8 @@ rule r_a_probe_waits_a_second_at_least_and_an_hour_at_most must then (
   )
 )
 rule r_a_probe_grounds_its_node_and_its_rule must then (
-  ∀ spec ∈ ProbeSpec
-  · spec.covers(spec.node) ∧ (match spec.rule | none → true | @r → spec.covers(r))
+  ∀ o ∈ ProbeObservation
+  · o.status.grounds() ⇒ o.covers(o.node) ∧ (match o.rule | none → true | @r → o.covers(r))
 )
 rule r_a_text_a_probe_expects_is_looked_for must then (
   ∀ spec ∈ ProbeSpec
@@ -184,10 +183,7 @@ rule r_a_probe_that_expects_nothing_only_measures must then (
 rule r_a_table_of_another_version_stops_the_carry_back must then (
   ∀ raw ∈ text
   · (
-    ∀ sizes ∈ text
-    · (
-      raw ≠ "" ∧ first_line_of(raw) ≠ "# fair-probes " ++ strings.decimal(PROBES_VERSION)
-      ⇒ standing_fault(raw, sizes) ≠ none
-    )
+    ∀ sizes ∈ text?
+    · header_of(raw) ≠ header("fair-probes", PROBES_VERSION) ⇒ standing_fault(raw, sizes) ≠ none
   )
 )

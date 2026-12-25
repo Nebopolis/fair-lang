@@ -1,19 +1,16 @@
 # fair
 via deliver.code { path = "../crates/language/fair-std", adopted = true, lang = rust }
 use language.extra { extra_modules }
-use language.lang_base { Reported }
+use language.names { StdError }
 use std.observed
 use std.sets
+use std.strings
 
 section std_as_a_design_reads_it
 
 pub opaque record Std { modules: list[StdModule] } where sets.distinct(each m ∈ modules · m.at)
 record StdModule { at: MountedAt, texts: list[text] }
 enum MountedAt = std_module { name: text } | extra_module { name: text } | bare_deliver
-pub enum StdError =
-  | faults { why: list[Reported] }
-  | lacks_a_role { word: text }
-  | name_taken { name: text }
 pub record ImportedProject { name: text, files: list[text] }
 
 pub fn read_std(deliver: DeliverModule, imports: list[ImportedProject]) → Result[
@@ -26,10 +23,10 @@ pub fn read_std(deliver: DeliverModule, imports: list[ImportedProject]) → Resu
     ∧ reads_clean(value.modules)
     ∧ sets.distinct(extra_names(imports))
   )
-  | err { error = name_taken { @name } } → (
-    name ∈ extra_names(imports) ∧ ¬ sets.distinct(extra_names(imports))
+  | err { error = StdError.duplicate_module { @name } } → (
+    (count taken ∈ extra_names(imports) · taken = name) ≥ 2
   )
-  | err { etc } → ¬ reads_clean(laid_out(deliver, imports))
+  | err { etc } → sets.distinct(extra_names(imports)) ∧ ¬ reads_clean(laid_out(deliver, imports))
 )
 fn extra_names(imports: list[ImportedProject]) → list[text] = (
   (each m ∈ extra_modules · m.name) ++ (each i ∈ imports · i.name)
@@ -74,7 +71,14 @@ const module_names: list[text] = [
 rule no_two_modules_of_std_share_a_name must then sets.distinct(module_names)
 fn own_modules → list[StdModule] ∈ list[StdModule] where (
   length(self) = length(module_names)
-  ∧ (∀ pair ∈ zip(self, module_names) · pair.0.at = std_module { name = pair.1 })
+  ∧ (
+    ∀ pair ∈ zip(self, module_names)
+    · pair.0.at = std_module { name = pair.1 } ∧ length(pair.0.texts) = 1
+  )
+  ∧ (
+    ∀ m ∈ self
+    · m.at = std_module { name = "core" } ⇒ (∃ t ∈ m.texts · strings.contains(t, "enum wire_case"))
+  )
 )
 pub fn module_texts(std_read: Std) → list[text] = flatten(
   each m ∈ std_read.modules where ¬ (m.at is extra_module) · m.texts

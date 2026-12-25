@@ -1,5 +1,6 @@
 # fair
 use language.names { AnswerId, Callable, EffectId, FnId, MethodId, OpId, ParamId }
+use std.observed
 
 section what_a_call_calls
 
@@ -50,17 +51,31 @@ pub fn callee_read(r: ReadBy) → Callee
   | from_answer { of = @a } → on_value { of = answer { of = a } }
   | from_op { of = @o } → on_value { of = contract { of = o } }
   rule it_reads_back_as_itself must then read_by(result) = r
+pub fn runs_a_body(c: Callee) → bool
+  | made { of = by_op { etc } } → false
+  | made { of = by_provider { of = contract { etc } } } → false
+  | on_value { of = contract { etc } } → false
+  | _ → true
+  rule what_another_can_call_has_a_body must then callable(c) ≠ none ⇒ result
+pub enum GivenAs = as_result | as_answer
+pub fn gives_after(c: Callee) → GivenAs?
+  | made { of = { by_effect, by_method } } → as_result
+  | made { etc } → as_answer
+  | _ → none
+  rule only_what_a_step_makes_gives_after_it must then result ≠ none ⇔ makes_step(c)
 
 section what_a_call_passes
 
 pub enum Passed = a_param { id: ParamId } | the_answering | an_input { place: int }
-pub fn passes(c: Callee, takes: (int where self ≥ 0)) → list[Passed] ∈ list[Passed] where (
+pub fn passes(c: Callee, takes: (int where self ≥ 0)) → list[Passed] = (
   match c
-  | on_value { etc } → self = [the_answering] ++ inputs(takes)
-  | made { of = by_provider { etc } } → self = [the_answering] ++ inputs(takes)
-  | made { of = by_op { etc } } → self = []
-  | _ → length(self) = takes ∧ (∀ i ∈ 0 .. takes - 1 · nth(self, i) is a_param)
+  | on_value { etc } → [the_answering] ++ inputs(takes)
+  | made { of = by_provider { etc } } → [the_answering] ++ inputs(takes)
+  | made { of = by_op { etc } } → []
+  | _ → (each p ∈ params_of(c) · a_param { id = p })
 )
+fn params_of(c: Callee) → list[ParamId] ∈ list[ParamId]
+  via observed.observed
 fn inputs(n: (int where self ≥ 0)) → list[Passed] ∈ list[Passed] where (
   length(self) = n ∧ (∀ i ∈ 0 .. n - 1 · nth(self, i) = an_input { place = i })
 )

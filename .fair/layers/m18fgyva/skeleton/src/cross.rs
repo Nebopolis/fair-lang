@@ -4,9 +4,10 @@
 
 mod walk;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -104,6 +105,29 @@ pub struct Crossing {
     pub goals: Vec<CrossedGoal>,
     /// How many goals it is not asked, by what they are.
     pub unasked: BTreeMap<&'static str, usize>,
+    /// How many scripts it wrote where they are kept.
+    pub kept: usize,
+}
+
+/// Where each script Z3 is asked is written, with the names written and the first that was not.
+struct Kept<'a> {
+    dir: &'a Path,
+    scripts: Mutex<(BTreeSet<String>, Option<String>)>,
+}
+
+impl Kept<'_> {
+    /// Writes `script` as the file `name`.
+    fn write(&self, name: String, script: &Script) {
+        todo!()
+    }
+
+    /// How many scripts it wrote.
+    ///
+    /// # Errors
+    /// One was not written.
+    fn count(self) -> Result<usize, String> {
+        todo!()
+    }
 }
 
 /// The verdict of a law: the checker takes it as true where it reads it.
@@ -131,7 +155,7 @@ struct Asking<'a> {
     z3: Z3,
     questions: &'a Questions,
     question: &'a Question,
-    keep: Option<&'a Path>,
+    keep: Option<&'a Kept<'a>>,
     name: String,
 }
 
@@ -140,7 +164,7 @@ impl Z3 {
     /// Writes each script it asks into `keep`, where it is given.
     ///
     /// # Errors
-    /// Z3 does not run, or the folder is not made.
+    /// Z3 does not run, or the folder or a script in it is not written.
     pub fn cross(self, questions: &Questions, keep: Option<&Path>) -> Result<Crossing, String> {
         todo!()
     }
@@ -150,7 +174,7 @@ impl Z3 {
         self,
         questions: &Questions,
         (nth, machine): (usize, &'q Machine),
-        keep: Option<&Path>,
+        keep: Option<&Kept<'_>>,
     ) -> Followed<'q> {
         todo!()
     }
@@ -163,7 +187,7 @@ impl Z3 {
         (questions, followed): (&Questions, &Followed<'_>),
         name: &str,
         (asked, state): (Reach, &str),
-        keep: Option<&Path>,
+        keep: Option<&Kept<'_>>,
     ) -> Found {
         todo!()
     }
@@ -180,7 +204,7 @@ impl Z3 {
         questions: &Questions,
         name: &str,
         each: &[Question],
-        keep: Option<&Path>,
+        keep: Option<&Kept<'_>>,
     ) -> (Found, Option<String>) {
         todo!()
     }

@@ -84,6 +84,11 @@ pub(crate) fn main() -> ExitCode {
     todo!()
 }
 
+/// Prints the help, the version or the fault of a command line that asks for no command.
+fn tell(told: &clap::Error) -> ExitCode {
+    todo!()
+}
+
 fn load_std() -> Result<Std, AppError> {
     todo!()
 }
@@ -219,6 +224,7 @@ fn print_answer(
 }
 
 fn run_check(
+    designs: &Designs,
     dir: &Path,
     scope: Option<&str>,
     json: bool,
@@ -315,7 +321,7 @@ struct VerifyArgs<'a> {
     tlc: bool,
     z3: Option<Z3>,
     probes: Option<ProbeArgs<'a>>,
-    mode: DeliverableMode,
+    deliverables: DeliverableMode,
 }
 
 fn run_verify(
@@ -369,24 +375,26 @@ fn run_questions(
 }
 
 /// Reports how Z3 answers each goal the checker was asked, against what the
-/// checker decided.
+/// checker decided: whether none contradicts it, and how many scripts it kept.
 fn report_crossed(
     design: &Design,
     z3: Z3,
     keep: Option<&Path>,
     out: &mut dyn Write,
     err: &mut dyn Write,
-) -> Result<bool, AppError> {
+) -> Result<(bool, usize), AppError> {
     todo!()
 }
 
+/// Reports what `backend` found of `machine`, and whether it passed. A backend that did not run
+/// found nothing, so its machine is a fault.
 fn report_machine(
     backend: &str,
     machine: &LoweredMachine,
     outcome: &CheckOutcome,
     out: &mut dyn Write,
     err: &mut dyn Write,
-) -> io::Result<bool> {
+) -> Result<bool, AppError> {
     todo!()
 }
 

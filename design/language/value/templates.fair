@@ -1,28 +1,26 @@
 # fair
 use language.names { FieldId }
-use language.syntax { TextOf }
+use language.base { Name }
+use language.syntax
+use language.syntax { LiteralPart, TextOf }
 use language.types { TyId }
 use std.observed
 use std.sets
+use std.strings
 
 section held_texts
 
 enum TextRepr = whole { t: text } | holed { template: HoledText }
 record HoledText { parts: TextOf } where whole_text(parts) = none
 
-fn whole_text(parts: TextOf) → text? ∈ text?
-  via observed.observed
-fn plain_parts(t: text) → TextOf ∈ TextOf where whole_text(self) = t
-fn joined_parts(l: TextOf, r: TextOf) → TextOf ∈ TextOf where (
-  match (whole_text(l), whole_text(r))
-  | (@a, @b) when a ≠ none ∧ b ≠ none → whole_text(self) = a ++ b
-  | _ → whole_text(self) = none ∧ hole_names(self) = hole_names(l) ∪ hole_names(r)
+fn whole_text(parts: TextOf) → text? = (
+  match parts.parts | [] → "" | [LiteralPart.text { @text }] → text | _ → none
 )
-fn hole_names(parts: TextOf) → set[text] ∈ set[text] where self = {} ⇔ whole_text(parts) ≠ none
+fn spelled_name(field: FieldId) → Name ∈ Name
   via observed.observed
 pub fn held_whole(told: HeldText) → text? = match told.repr | whole { @t } → t | _ → none
 fn parts_of(held: HeldText) → TextOf = (
-  match held.repr | whole { @t } → plain_parts(t) | holed { @template } → template.parts
+  match held.repr | whole { @t } → syntax.literal[Name](t) | holed { @template } → template.parts
 )
 fn held_text(parts: TextOf) → HeldText = (
   match whole_text(parts)
@@ -55,6 +53,14 @@ pub fn held(v: EvalValue) → Value ∈ Value where (
     | ValueOf.truth { @holds } → self = ValueOf.truth { holds }
     | ValueOf.num { @n } → self = ValueOf.num { n }
     | ValueOf.absent → self = ValueOf.absent
+    | ValueOf.list { @items } → self = ValueOf.list { items = each one ∈ items · held(one) }
+    | tuple { @items } → self = ValueOf.tuple { items = each one ∈ items · held(one) }
+    | ValueOf.set { @items } → self = ValueOf.set { items = each one ∈ items · held(one) }
+    | node { of = @it } → self = ValueOf.node { of = it }
+    | ValueOf.member { @path } → self = ValueOf.member { path }
+    | ValueOf.ty { of = @it } → self = ValueOf.ty { of = it }
+    | ValueOf.check { @code } → self = ValueOf.check { code }
+    | ValueOf.opaque { of = @it } → self = ValueOf.opaque { of = it }
     | _ → true
   )
 )
@@ -67,21 +73,28 @@ pub fn leave(v: Value) → Evaluated ∈ Evaluated where (
 pub fn joined(l: Value, r: Value, ty: TyId) → Result[Value, NoValue] = (
   match (l, r)
   | (ValueOf.text { t = @a }, ValueOf.text { t = @b }) → Result.ok {
-    value = ValueOf.text { t = held_text(joined_parts(parts_of(a), parts_of(b))) }
+    value = ValueOf.text { t = held_text(syntax.joined(parts_of(a), parts_of(b))) }
   }
   | (ValueOf.list { items = @a }, ValueOf.list { items = @b }) → Result.ok {
     value = ValueOf.list { items = a ++ b }
   }
   | _ → Result.err { error = NoValue.unread { ty } }
 )
-fn filled_parts(parts: TextOf, `given`: Value) → TextOf ∈ TextOf where (
-  match hole_names(parts) ⊆ names_told(`given`)
-  | true → whole_text(self) ≠ none
-  | false → self = parts
+fn filled_parts(parts: TextOf, `given`: Value) → TextOf = (
+  match syntax.filled(parts, texts_told(`given`)) | none → parts | @t → syntax.literal[Name](t)
 )
-fn names_told(`given`: Value) → set[text] ∈ set[text] where (
-  match `given` | ValueOf.record { etc } → true | _ → self = {}
+fn texts_told(`given`: Value) → map[Name, text] ∈ map[Name, text] where (
+  match `given`
+  | ValueOf.record { @fields } → (
+    (∀ f ∈ fields.fields · lookup(self, spelled_name(f.field)) = written_out(f.value))
+    ∧ (∀ name ∈ sets.keys(self) · ∃ f ∈ fields.fields · spelled_name(f.field) = name)
+  )
+  | _ → sets.keys(self) = {}
 )
+fn written_out(v: Value) → text?
+  | ValueOf.text { @t } → held_whole(t)
+  | num { @n } → (match n | @whole ∈ int → strings.decimal(whole) | _ → none)
+  | _ → none
 pub fn filled(held_in: Value, `given`: Value, ty: TyId) → Result[Value, NoValue] = (
   match held_in
   | ValueOf.text { @t } → Result.ok {

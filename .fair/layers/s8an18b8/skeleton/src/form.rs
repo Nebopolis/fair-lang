@@ -345,9 +345,9 @@ impl Goes {
         todo!()
     }
 
-    /// Whether it exits the machine or refuses the event.
+    /// Whether it refuses the event.
     #[must_use]
-    pub(crate) const fn exits_or_refuses(&self) -> bool {
+    pub(crate) const fn refuses(&self) -> bool {
         todo!()
     }
 

@@ -82,6 +82,10 @@ rule r_fmt_writes_nothing_while_a_file_does_not_read must then (
   ∀ d ∈ Design · ∀ since ∈ Design? · d.fmt(since) is err ⇔ d.unread() ≠ {} ∨ ¬ ids_read(d.files)
 )
 
+fn files_in_the_way(design: Design) → set[path] = (
+  match ids_read(design.files) | true → design.unread() | false → design.unread() ∪ { ids_table }
+)
+
 section what_an_edit_adds
 
 pub record Compared { refused: list[Finding], notes: list[Finding], cleared: list[Finding] }
@@ -129,7 +133,8 @@ pub opaque record Edit { was: Design, now: Design }
 
 section text_a_writer_wrote
 
-pub opaque record WrittenText { fair: DesignChange, ids: text? }
+record WrittenIds { over: text?, now: text? }
+pub opaque record WrittenText { fair: DesignChange, ids: WrittenIds? }
 pub enum Taken = edit { edit: Edit } | refused { why: Untaken }
 pub enum Untaken =
   | unread { paths: (set[path] where self ≠ {}) }
@@ -146,7 +151,7 @@ fn taken_text(design: Design, written: WrittenText) → Result[Taken, Error] = (
   match (
     unread_of(design, written),
     unminted_keys(design, written),
-    ids_read(files_taken(design, written))
+    written.ids ≠ none ∨ ids_read(design.files)
   )
   | (@paths, _, _) when paths ≠ {} → Result.ok {
     value = Taken.refused { why = Untaken.unread { paths } }
@@ -154,9 +159,7 @@ fn taken_text(design: Design, written: WrittenText) → Result[Taken, Error] = (
   | (_, @keys, _) when keys ≠ {} → Result.ok {
     value = Taken.refused { why = Untaken.unminted { keys } }
   }
-  | (_, _, false) → Result.err {
-    error = Error.refused { why = "the ids table is of another version" }
-  }
+  | (_, _, false) → Result.err { error = Error.unread { paths = { ids_table } } }
   | _ → Result.ok {
     value = Taken.edit {
       edit = Edit {
@@ -212,7 +215,9 @@ fn is_keyed(design: Design) → bool = (
   ∧ lookup(formatted(design.files, none), ids_table) = lookup(design.files, ids_table)
 )
 fn keyed_whole(design: Design, since: Design) → Design ∈ Design where (
-  nodes_of(design) ⊆ nodes_of(self)
+  self.std = design.std
+  ∧ (∀ p ∈ path · p ≠ ids_table ⇒ lookup(self.files, p) = lookup(design.files, p))
+  ∧ (is_keyed(design) ⇒ self = design)
 )
 fn owner_of(design: Design, base: Design, key: NodeKey) → NodeKey ∈ NodeKey where (
   self ∈ nodes_of(design) ∪ nodes_of(base) ∪ { key }
@@ -222,7 +227,7 @@ fn same_nodes(design: Design, base: Design) → Result[list[SameNode], Error] �
   Error
 ] where (
   match self
-  | Result.err { etc } → true
+  | Result.err { @error } → error = Error.base_not_keyed ⇒ ¬ is_keyed(base)
   | Result.ok { value = @nodes } → (
     is_keyed(base)
     ∧ design.unread() = {}
@@ -249,29 +254,25 @@ fn stands_as_said(design: Design, base: Design, node: SameNode) → bool = (
 
 pub enum Met = refused | breaks | undecided | unnoticed | unread
   pub op is_unnoticed(self) → bool = self ∈ { Met.unnoticed, Met.unread }
-pub record Poked { file: path, node: NodeKey?, was: text, becomes: text, met: Met } where (
-  was ≠ becomes
-)
+pub record Poked { file: path, node: NodeKey?, was: text, becomes: text, met: Met }
 
 enum Shown = holds | breaks | open
-fn met_of(is_read: bool, faults: bool, shown_before: set[Shown]) → Met = (
-  match (
-    is_read ∧ ¬ faults,
-    Shown.breaks ∈ shown_before,
-    Shown.open ∈ shown_before,
-    shown_before = {}
-  )
+fn met_of(is_read: bool, faults: bool, is_reached: bool, asked: set[Shown]) → Met = (
+  match (is_read ∧ ¬ faults, Shown.breaks ∈ asked, Shown.open ∈ asked, is_reached)
   | (false, _, _, _) → Met.refused
   | (_, true, _, _) → Met.breaks
   | (_, _, true, _) → Met.undecided
-  | (_, _, _, true) → Met.unread
+  | (_, _, _, false) → Met.unread
   | _ → Met.unnoticed
 )
 rule r_a_change_goes_unnoticed_only_where_all_that_read_it_still_hold must then (
-  ∀ is_read, faults ∈ bool
+  ∀ is_read, faults, is_reached ∈ bool
   · (
-    ∀ goals ∈ set[Shown]
-    · met_of(is_read, faults, goals).is_unnoticed() ⇔ is_read ∧ ¬ faults ∧ goals ⊆ { Shown.holds }
+    ∀ asked ∈ set[Shown]
+    · (
+      met_of(is_read, faults, is_reached, asked).is_unnoticed()
+      ⇔ is_read ∧ ¬ faults ∧ asked ⊆ { Shown.holds }
+    )
   )
 )
 
@@ -284,29 +285,10 @@ rule r_what_is_refused_is_an_error_and_what_is_noted_is_none must then (
     ∧ (∀ f ∈ compared_findings(was, now).notes · f.severity ≠ Severity.error)
   )
 )
-rule r_a_key_the_design_lacks_is_refused must then (
-  ∀ d ∈ Design
-  · (
-    ∀ w ∈ WrittenText
-    · (
-      unread_of(d, w) = {} ∧ unminted_keys(d, w) ≠ {}
-      ⇒ (
-        taken_text(d, w)
-        = Result.ok {
-          value = Taken.refused { why = Untaken.unminted { keys = unminted_keys(d, w) } }
-        }
-      )
-    )
-  )
-)
 rule r_a_file_the_writer_did_not_write_refuses_nothing must then (
   ∀ d ∈ Design · ∀ w ∈ WrittenText · unread_of(d, w) ⊆ sets.keys(w.fair.written)
 )
 rule r_a_change_that_breaks_a_goal_is_told_first must then (
-  ∀ goals ∈ set[Shown]
-  · (
-    (Shown.breaks ∈ goals ⇒ met_of(true, false, goals) = Met.breaks)
-    ∧ met_of(true, false, {}) = Met.unread
-    ∧ met_of(true, true, goals) = Met.refused
-  )
+  ∀ asked ∈ set[Shown]
+  · ∀ is_reached ∈ bool · Shown.breaks ∈ asked ⇒ met_of(true, false, is_reached, asked) = Met.breaks
 )

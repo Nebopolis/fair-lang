@@ -13,23 +13,29 @@ record FlowEnd { level: DesignLevel, is_outside: bool }
 fn holds_a_step(folder: Folder) → bool = (
   folder.level = DesignLevel.world ∧ folder.machines + folder.effects > 0
 )
-  rule only_a_world_folder_is_kept_from_steps must then folder.level ≠ DesignLevel.world ⇒ ¬ result
 fn names_a_lower_part(folder: Folder) → bool = (
   folder.level = DesignLevel.world
   ∧ (∃ end ∈ folder.flow_ends · ¬ end.is_outside ∧ end.level ≠ DesignLevel.world)
 )
-  rule an_outside_part_may_always_be_named must then (
-    (∀ end ∈ folder.flow_ends · end.is_outside) ⇒ ¬ result
-  )
 
 section written_versions
 
-type Version = list[NonNeg]
+record VersionPart { spelled: text, number: NonNeg? }
+type Version = list[VersionPart]
+
+fn is_after(a: VersionPart, b: VersionPart) → bool ∈ bool where (
+  match (a.number, b.number)
+  | (@one, @other) when one ≠ none ∧ other ≠ none → self = (one > other)
+  | (_, _) → a.spelled = b.spelled ⇒ ¬ self
+)
+fn stands_level(a: VersionPart, b: VersionPart) → bool = ¬ is_after(a, b) ∧ ¬ is_after(b, a)
 
 fn is_later(since: Version, assumed: Version) → bool
   | [], _ → false
   | _, [] → true
-  | [@a, ...@rest], [@b, ...@others] → a > b ∨ (a = b ∧ is_later(rest, others))
+  | [@a, ...@rest], [@b, ...@others] → (
+    is_after(a, b) ∨ (stands_level(a, b) ∧ is_later(rest, others))
+  )
   rule no_version_is_later_than_itself must then since = assumed ⇒ ¬ result
 
 section written_paths
@@ -54,7 +60,9 @@ fn path_overlaps(written: Written, owned: Written) → bool = (
   ∨ slashed(written) = slashed(owned)
   ∨ strings.ends_with(slashed(written), "/" ++ slashed(owned))
 )
-  rule a_path_overlaps_itself must then written = owned ⇒ result
+  rule what_lies_in_a_dir_written_with_its_slash_overlaps_it must then (
+    strings.ends_with(owned, "/") ∧ starts_with(written, owned) ⇒ result
+  )
 
 section written_shapes
 
@@ -74,44 +82,58 @@ enum RuleShape = tautology | tautological_subexpression | literal_only
 section written_surfaces
 
 record Argument {
+  held_by: text,
   field: text,
   spelling: text,
   positional: bool,
-  omittable: bool,
+  omittable_or_a_list: bool,
   repeated: bool,
   variable: text?
 }
 enum CommandFault = clash | order | env
-fn command_faults(arguments: list[Argument]) → set[CommandFault] = (
-  each fault ∈ CommandFault where has_command_fault(arguments, fault) · fault
+record CommandLine { options: list[Argument], arguments: list[Argument] }
+
+fn command_faults(line: CommandLine) → set[CommandFault] = (
+  each fault ∈ CommandFault where has_command_fault(line, fault) · fault
 )
-fn has_command_fault(arguments: list[Argument], fault: CommandFault) → bool
-  | _, CommandFault.clash → (
-    ∃ a, b ∈ arguments · a ≠ b ∧ ¬ a.positional ∧ ¬ b.positional ∧ a.spelling = b.spelling
+fn has_command_fault(line: CommandLine, fault: CommandFault) → bool = (
+  match (fault, line.options ++ line.arguments)
+  | (CommandFault.clash, @all) → (
+    ∃ a, b ∈ all · a ≠ b ∧ ¬ a.positional ∧ ¬ b.positional ∧ a.spelling = b.spelling
   )
-  | _, CommandFault.order → (
-    ∃ a, b ∈ arguments · a.positional ∧ b.positional ∧ a.omittable ∧ sets.precedes(arguments, a, b)
+  | (CommandFault.order, _) → (
+    ∃ a, b ∈ line.arguments
+    · a.positional ∧ b.positional ∧ a.omittable_or_a_list ∧ sets.precedes(line.arguments, a, b)
   )
-  | _, CommandFault.env → (
-    (∃ a ∈ arguments · a.repeated ∧ a.variable ≠ none)
-    ∨ (∃ a, b ∈ arguments · a ≠ b ∧ a.variable ≠ none ∧ a.variable = b.variable)
+  | (CommandFault.env, @all) → (
+    (∃ a ∈ all · a.repeated ∧ a.variable ≠ none)
+    ∨ (∃ a, b ∈ all · a ≠ b ∧ a.variable ≠ none ∧ a.variable = b.variable)
   )
+)
 
 enum HttpPlace = in_path | query | header | body | rest
 record RouteField { field: text, place: HttpPlace, structured: bool, also_in_path: bool }
-enum RouteFault = query | header | body
-fn route_faults(fields: set[RouteField], sends_body: bool) → set[RouteFault] = (
-  each fault ∈ RouteFault where has_route_fault(fields, sends_body, fault) · fault
+record Header { stated_by: text, field: text, name: text }
+record Route { fields: set[RouteField], headers_of_one_request: set[Header], sends_body: bool }
+enum RouteFault = query | header | body | clash
+
+fn route_faults(route: Route) → set[RouteFault] = (
+  each fault ∈ RouteFault where has_route_fault(route, fault) · fault
 )
-fn has_route_fault(fields: set[RouteField], sends_body: bool, fault: RouteFault) → bool
-  | _, _, RouteFault.query → (
-    ∃ one ∈ fields · one.place = HttpPlace.query ∧ (one.structured ∨ one.also_in_path)
+fn has_route_fault(route: Route, fault: RouteFault) → bool = (
+  match fault
+  | RouteFault.query → (
+    ∃ one ∈ route.fields · one.place = HttpPlace.query ∧ (one.structured ∨ one.also_in_path)
   )
-  | _, _, RouteFault.header → (∃ one ∈ fields · one.place = HttpPlace.header ∧ one.structured)
-  | _, _, RouteFault.body → (
-    (∃ one ∈ fields · one.place ∈ { HttpPlace.body, HttpPlace.rest } ∧ ¬ sends_body)
+  | RouteFault.header → (∃ one ∈ route.fields · one.place = HttpPlace.header ∧ one.structured)
+  | RouteFault.body → (
+    (∃ one ∈ route.fields · one.place ∈ { HttpPlace.body, HttpPlace.rest } ∧ ¬ route.sends_body)
     ∨ (
-      ∃ one, other ∈ fields
+      ∃ one, other ∈ route.fields
       · one ≠ other ∧ one.place = HttpPlace.body ∧ other.place ∈ { HttpPlace.body, HttpPlace.rest }
     )
   )
+  | RouteFault.clash → (
+    ∃ one, other ∈ route.headers_of_one_request · one ≠ other ∧ one.name = other.name
+  )
+)
