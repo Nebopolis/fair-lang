@@ -1,0 +1,79 @@
+# fair
+
+section logic_between_two_truths
+
+pub enum Logic = and | `or` | implies | iff
+pub fn apply(join: Logic, left: bool, right: bool) → bool
+  | and, @l, @r → l ∧ r
+  | `or`, @l, @r → l ∨ r
+  | implies, @l, @r → l ⇒ r
+  | iff, @l, @r → l ⇔ r
+pub fn settled_left(join: Logic, left: bool) → bool?
+  | and, false → false
+  | `or`, true → true
+  | implies, false → true
+  | _, _ → none
+  rule a_settled_join_ignores_its_right must then (
+    result ≠ none ⇔ apply(join, left, true) = apply(join, left, false)
+  )
+  rule a_settled_join_has_its_truth must then (
+    ∀ r ∈ bool · result ≠ none ⇒ result = apply(join, left, r)
+  )
+pub fn settled_right(join: Logic, right: bool) → bool?
+  | implies, @r → settled_left(`or`, r)
+  | @join, @r → settled_left(join, r)
+  rule a_settled_join_ignores_its_left must then (
+    result ≠ none ⇔ apply(join, true, right) = apply(join, false, right)
+  )
+  rule a_join_settled_from_its_right_has_its_truth must then (
+    ∀ l ∈ bool · result ≠ none ⇒ result = apply(join, l, right)
+  )
+pub fn negates_rest(join: Logic, known: bool) → bool
+  | iff, @k → ¬ k
+  | implies, @k → ¬ k
+  | _, _ → false
+  rule the_rest_is_what_a_known_left_leaves must when settled_left(join, known) = none then (
+    ∀ r ∈ bool · apply(join, known, r) = (r ≠ result)
+  )
+  rule the_rest_is_what_a_known_right_leaves must when settled_right(join, known) = none then (
+    ∀ l ∈ bool · apply(join, l, known) = (l ≠ result)
+  )
+pub fn left_known(join: Logic) → bool?
+  | and → true
+  | implies → true
+  | `or` → false
+  | iff → none
+  rule the_right_decides_only_past_that_left must then (
+    ∀ left ∈ bool · settled_left(join, left) = none ⇒ result = none ∨ result = left
+  )
+pub fn opens_right(join: Logic) → bool? = left_known(join)
+pub fn sides_when(join: Logic, holds: bool) → (bool, bool)?
+  | and, true → (true, true)
+  | `or`, false → (false, false)
+  | implies, false → (true, false)
+  | _, _ → none
+  rule the_sides_told_are_the_only_ones must then (
+    ∀ l, r ∈ bool · result ≠ none ⇒ apply(join, l, r) = holds ⇔ result = (l, r)
+  )
+
+section order_between_two_numbers
+
+pub enum Ordered = less | at_most | greater | at_least
+pub fn strict(o: Ordered) = o ∈ { less, greater }
+pub fn flipped(o: Ordered) → Ordered
+  | less → greater
+  | at_most → at_least
+  | greater → less
+  | at_least → at_most
+  rule a_flipped_order_reads_from_the_other_side must then (
+    ∀ a, b ∈ int · orders(result, b, a) = orders(o, a, b)
+  )
+pub fn ordered[T](o: Ordered, left: T, right: T) → (T, T)
+  | { less, at_most }, @l, @r → (l, r)
+  | _, @l, @r → (r, l)
+fn orders(o: Ordered, a: int, b: int) → bool = (
+  match ordered(o, a, b) | (@least, @most) → least < most ∨ (least = most ∧ ¬ strict(o))
+)
+  rule each_order_is_its_mark must then (
+    result = (match o | less → a < b | at_most → a ≤ b | greater → a > b | at_least → a ≥ b)
+  )

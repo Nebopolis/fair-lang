@@ -1,0 +1,40 @@
+[package]
+name = "fair-check"
+description = "The checks of the .fair core: what a check may read and write, the goals it asks, the ledger of their outcomes, and findings"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Spans, diagnostics and the check kinds with their codes.
+fair-base = { path = "../../foundation/fair-base" }
+# Arenas, spans, diagnostics, error codes, id maps and exact rationals.
+fair-lang-base = { path = "../fair-lang-base" }
+# The id of a node, which a finding and a goal are about.
+fair-syntax = { path = "../fair-syntax" }
+# The layers a check reads, and the ids of bodies, terms and symbols.
+fair-sema = { path = "../fair-sema" }
+# Interpretation, evaluation and declared-range handles.
+fair-interp = { path = "../fair-interp" }
+# The roles it reads std's marks by.
+fair-names = { path = "../fair-names" }
+# The codes of the types kind, which a check's goals are stated under.
+fair-types = { path = "../fair-types" }
+# The goals a check asks, and the prover that decides them.
+fair-prove = { path = "../fair-prove" }
+# A goal's questions as data, and what shows them for values of any size.
+fair-core = { path = "../fair-core" }
+fair-compare = { path = "../fair-compare" }
+# The kinds and the deliverables a design declares, which the deliverables check reads.
+fair-deliver = { path = "../fair-deliver" }
+# The derive of the roles the checks read std's marks by.
+fair-lang-derive = { path = "../fair-lang-derive" }
+
+[dev-dependencies]
+# The language's own test kinds and shared std/design fixture harness.
+fair-deliver = { path = "../fair-deliver", features = ["fixture"] }
+
+[lints]
+workspace = true

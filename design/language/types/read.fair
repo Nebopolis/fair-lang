@@ -1,0 +1,7 @@
+# fair
+
+use language.names { ConstId, VariantId }
+
+section read_by_elab
+pub enum StateSet = are { each: list[VariantId] } | choice { by: ConstId, each: list[VariantId] }
+pub type TyId

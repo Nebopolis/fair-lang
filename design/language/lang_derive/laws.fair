@@ -1,0 +1,158 @@
+# fair
+use std.sets
+use std.strings
+
+section what_an_accepted_derive_holds
+
+rule a_walk_takes_every_field_in_order must then (
+  ∀ item ∈ Item
+  · (
+    match (walk(item), item.shapes)
+    | (Result.ok { @value }, @shapes) when shapes ≠ none → length(value) = length(shapes)
+    | (Result.err, @shapes) → shapes = none
+    | _ → false
+  )
+)
+rule a_node_is_built_from_the_row_its_shape_reads must then (
+  ∀ fields ∈ list[Ty]
+  · (
+    ∀ store ∈ bool
+    · (
+      match build(fields, store)
+      | Result.err → ¬ store ∨ fields = []
+      | Result.ok → store ∧ fields ≠ []
+    )
+  )
+)
+rule an_accepted_choice_reads_each_variant_by_an_arm must then (
+  ∀ asked ∈ ChoiceAsked
+  · (
+    ∀ variants ∈ list[ChoiceVariant]
+    · (
+      choice_refused(asked, variants) = none
+      ⇒ (
+        ¬ asked.generic
+        ∧ asked.store
+        ∧ asked.shape
+        ∧ (
+          ∀ v ∈ variants
+          · v.arm ∧ (v.holds = Holds.one_value ∨ (asked.sealed ∧ v.holds = Holds.nothing))
+        )
+      )
+    )
+  )
+)
+rule a_line_declares_the_one_marked_name must then (
+  ∀ marked ∈ list[bool]
+  · match declared(marked) | Result.err → true | Result.ok { @value } → nth(marked, value) = true
+)
+rule an_accepted_group_holds_one_symbol_a_variant must then (
+  ∀ generic ∈ bool
+  · (
+    ∀ fields ∈ list[Holds]
+    · (
+      match group(generic, fields)
+      | Result.err → true
+      | Result.ok → ¬ generic ∧ (∀ held ∈ fields · held = Holds.one_value)
+    )
+  )
+)
+rule accepted_words_are_names_and_differ must then (
+  ∀ ident ∈ text
+  · (
+    ∀ generic ∈ bool
+    · (
+      ∀ variants ∈ list[UnitVariant]
+      · (
+        words_refused(ident, generic, variants) = none
+        ⇒ (
+          ¬ generic
+          ∧ (∀ v ∈ variants · v.unit)
+          ∧ is_name(snake(ident))
+          ∧ (∀ word ∈ own_words(variants) · is_name(word))
+          ∧ sets.distinct(own_words(variants))
+        )
+      )
+    )
+  )
+)
+rule an_accepted_role_has_a_kind_and_a_word_of_its_own must then (
+  ∀ asked ∈ RoleAsked
+  · (
+    ∀ variants ∈ list[RoleVariant]
+    · (
+      role_refused(asked, variants) = none
+      ⇒ (
+        ¬ asked.generic
+        ∧ (∀ v ∈ variants · v.unit ∧ is_name(word_of(v)) ∧ spec_of(asked, v).kind ≠ none)
+        ∧ sets.distinct(each v ∈ variants · word_of(v))
+        ∧ (asked.find ⇒ variants ≠ [])
+      )
+    )
+  )
+)
+rule a_role_read_by_a_method_is_no_keyword must then (
+  ∀ asked ∈ RoleAsked
+  · (
+    ∀ variants ∈ list[RoleVariant]
+    · (
+      role_refused(asked, variants) = none ∧ role_impl(asked, variants).has_readers
+      ⇒ (∀ v ∈ variants · word_of(v) ∉ keywords)
+    )
+  )
+)
+rule a_variants_own_kind_wins must then (
+  ∀ asked ∈ RoleAsked · ∀ v ∈ RoleVariant · v.own.kind ≠ none ⇒ spec_of(asked, v).kind = v.own.kind
+)
+rule a_role_many_fill_is_read_as_each must then (
+  ∀ spec ∈ RoleSpec
+  · (
+    (reader_of(spec) = Reader.each_one ⇔ spec.many)
+    ∧ (reader_of(spec) = Reader.at_most_one ⇔ spec.optional ∧ ¬ spec.many)
+  )
+)
+rule a_spec_adds_what_its_variant_asks must then (
+  ∀ asked ∈ RoleAsked
+  · (
+    ∀ v ∈ RoleVariant
+    · (v.own.many ⇒ spec_of(asked, v).many) ∧ (v.own.optional ⇒ spec_of(asked, v).optional)
+  )
+)
+rule roles_of_two_kinds_are_not_uniform must then (
+  ∀ asked ∈ RoleAsked
+  · (
+    ∀ a, b ∈ RoleVariant
+    · spec_of(asked, a).kind ≠ spec_of(asked, b).kind ⇒ ¬ is_uniform(asked, [a, b])
+  )
+)
+rule a_stated_word_is_the_word must then ∀ v ∈ RoleVariant · v.word ≠ none ⇒ word_of(v) = v.word
+rule a_bare_version_asks_the_mapper must then (
+  ∀ ident, version ∈ text
+  · (
+    field_map(ident, version, Ty.param { name = version }) = FieldMap.by_the_mapper
+    ∧ map_impl(
+      ident,
+      version,
+      [[Field { ty = Ty.param { name = version }, is_text = false }]]
+    ).asks_map_var()
+  )
+)
+rule only_one_layered_field_is_a_table must then (
+  ∀ fields ∈ list[text]
+  · (
+    ∀ keeps ∈ bool
+    · (
+      match layers(fields, keeps)
+      | Result.err → fields ≠ ["Layered"]
+      | Result.ok { @value } → fields = ["Layered"] ∧ (value = LayerMethods.start_and_on ⇔ keeps)
+    )
+  )
+)
+rule each_capital_starts_a_word must then (
+  ∀ c ∈ strings.chars(capitals)
+  · snake(c) = strings.lower(c) ∧ snake("a" ++ c) = "a_" ++ strings.lower(c)
+)
+rule a_name_starts_with_a_letter must then (
+  (∀ c ∈ strings.chars(capitals) · is_name(c ++ "_2"))
+  ∧ (∀ c ∈ strings.chars("_0123456789") · ¬ is_name(c ++ "a"))
+)

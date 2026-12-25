@@ -1,0 +1,30 @@
+[package]
+name = "fair-syntax"
+description = "The syntax of the .fair language: its tokens, its operators, its lexer and the shapes its grammar is composed of"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Spans, names, exact numbers and the error a bad token holds.
+fair-base = { path = "../../foundation/fair-base" }
+# Arenas, spans, diagnostics, error codes, id maps and exact rationals.
+fair-lang-base = { path = "../fair-lang-base" }
+# The derives of a choice of shapes, of a node's pieces and of the name a
+# line declares, which expand to this crate's traits.
+fair-lang-derive = { path = "../fair-lang-derive" }
+# The spellings and lists of the keywords and marks, so no table spells them by hand.
+strum = { workspace = true }
+# The serde form the facts derive writes for an open class from its name.
+serde = { workspace = true }
+
+[dev-dependencies]
+# The example's whole text of a file it reads and writes back.
+fair-form = { path = "../../foundation/fair-form", features = ["fixtures"] }
+# The example's reads and writes of the files it is given.
+fair-os = { path = "../../foundation/fair-os" }
+
+[lints]
+workspace = true

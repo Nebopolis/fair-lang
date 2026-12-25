@@ -1,0 +1,281 @@
+# fair
+use language.base { Name, Severity }
+use language.lang_base { Id, Reported, Span }
+
+section kinds_of_node
+
+pub enum PartKind =
+  | `section`
+  | `record`
+  | `enum`
+  | `type`
+  | `unit`
+  | `const`
+  | `var`
+  | `fn`
+  | `effect`
+  | `machine`
+  | transition
+  | case
+  | `rule`
+  | `interface`
+  | `op`
+  | provision
+  | provided
+  | `component`
+  | `flow`
+  | `via`
+  subset types = `record` | `enum` | `type` | `unit` | `interface`
+  subset called = `const` | `fn` | `effect` | provided
+  subset leaves = types | called | `var` | `op` | provision
+  subset on_path = `machine` | `component` | `flow`
+  subset declared = types | `section` | `const` | `var` | `fn` | `effect` | `machine` | `rule` | `component`
+  subset own_types = `record` | `enum` | `type`
+
+fn kind_of(arena: Arena) → PartKind?
+  | Arena.section → PartKind.section
+  | Arena.record → PartKind.record
+  | Arena.enum → PartKind.enum
+  | Arena.alias → PartKind.type
+  | Arena.unit → PartKind.unit
+  | { Arena.const, Arena.value } → PartKind.const
+  | Arena.var → PartKind.var
+  | Arena.fn → PartKind.fn
+  | Arena.effect → PartKind.effect
+  | Arena.machine → PartKind.machine
+  | Arena.transition → PartKind.transition
+  | Arena.rule → PartKind.rule
+  | Arena.interface → PartKind.interface
+  | { Arena.op, Arena.method } → PartKind.op
+  | Arena.provision → PartKind.provision
+  | Arena.answer → PartKind.provided
+  | Arena.component → PartKind.component
+  | Arena.flow → PartKind.flow
+  | ∈ Arena.inner → none
+
+fn holds(kind: PartKind) → set[PartKind]
+  | ∈ PartKind.own_types → { PartKind.provision, PartKind.op }
+  | PartKind.provision → { PartKind.provided }
+  | { PartKind.fn, PartKind.provided } → { PartKind.case, PartKind.rule }
+  | PartKind.op → { PartKind.case, PartKind.rule }
+  | PartKind.effect → { PartKind.rule }
+  | PartKind.machine → { PartKind.transition, PartKind.rule }
+  | PartKind.transition → { PartKind.case }
+  | PartKind.interface → { PartKind.op }
+  | PartKind.component → {
+    PartKind.var,
+    PartKind.machine,
+    PartKind.rule,
+    PartKind.fn,
+    PartKind.effect
+  }
+  | _ → {}
+
+fn takes_a_mark(kind: PartKind, holder: PartKind?) → bool = (
+  match holder
+  | none → kind ∈ PartKind.declared
+  | @under → (
+    kind ∈ holds(under)
+    ∧ (under = PartKind.component ∨ (under ∈ PartKind.own_types ∧ kind = PartKind.op))
+  )
+)
+
+rule every_node_with_an_arena_has_a_kind must then (
+  ∀ arena ∈ Arena · kind_of(arena) = none ⇔ arena ∈ Arena.inner
+)
+rule cases_and_folder_lines_have_no_arena must then (
+  ∀ kind ∈ PartKind
+  · ¬ (∃ arena ∈ Arena · kind_of(arena) = kind) ⇔ kind ∈ { PartKind.case, PartKind.via }
+)
+rule no_kind_stands_under_itself must then ∀ kind ∈ PartKind · kind ∉ holds(kind)
+rule only_a_named_node_is_exported must then (
+  ∀ kind ∈ PartKind
+  · (
+    ∀ holder ∈ PartKind?
+    · (
+      takes_a_mark(kind, holder)
+      ⇒ kind ∉ { PartKind.case, PartKind.transition, PartKind.provision, PartKind.provided }
+    )
+  )
+)
+section lines_under_no_other
+
+record Top { line: TopLine }
+enum TopLine =
+  | `use` { at: Slot, decl: UseDecl }
+  | part { part: PartLine }
+  | `flow` { at: Slot }
+  | decl { exported: bool, at: Slot }
+opaque record UseDecl { path: list[Name], names: Many[Name]? }
+  op brings(self, name: Name) → bool = (
+    match self.names | none → false | @names → name = names.first ∨ name ∈ names.rest
+  )
+record PartLine { part: PartIs }
+enum PartIs = `via` { attribute: Construct } | `given` { word: Id[Name] }
+  subset keyed = `via`
+opaque record Construct { head: Path, items: list[Noted[Item]] }
+
+fn top_slot(line: Line[Top]) → Slot? = (
+  match line.read
+  | Result.ok { value = @top } → (
+    match top.line
+    | TopLine.use { @at, etc } → at
+    | TopLine.flow { @at } → at
+    | TopLine.decl { @at, etc } → at
+    | _ → none
+  )
+  | _ → none
+)
+
+section heads
+
+enum Form =
+  | expr { expr: Expr }
+  | pat { pat: Pat }
+  | `use` { decl: UseDecl }
+  | `section` { decl: Over[SectionHead, PartLine] }
+  | `record` { decl: Over[RecordHead, TypeChild.of_a_record] }
+  | `enum` { decl: ListOver[EnumHead, VariantDecl, TypeChild] }
+  | `subset` { decl: Over[SubsetHead, PartLine] }
+  | alias { decl: Over[AliasHead, TypeChild.of_a_record] }
+  | `unit` { decl: Over[UnitHead, PartLine] }
+  | `const` { decl: Over[ConstHead, PartLine] }
+  | `var` { decl: Over[TypedName, PartLine] }
+  | `fn` { decl: ForkOver[Signature, BoundTo.of_a_fn?, Case, BodyLine] }
+  | `effect` { decl: Over[EffectHead, BodyLine] }
+  | `machine` { decl: Over[MachineHead, OwnedLine] }
+  | transition { decl: ForkOver[TransitionHead, Target, Branch, PartLine] }
+  | `rule` { decl: Over[RuleHead, PartLine] }
+  | `interface` { decl: Over[InterfaceHead, InterfaceChild] }
+  | `op` { decl: Over[OpHead, PartLine] }
+  | method { decl: ForkOver[MethodHead, BoundTo?, Case, BodyLine] }
+  | provision { decl: Over[ProvidesHead, OwnedLine] }
+  | answer { decl: ForkOver[AnswerHead, BoundTo.of_an_answer?, Case, BodyLine] }
+  | `component` { decl: Over[ComponentHead, OwnedLine] }
+  | `flow` { decl: Over[FlowHead, PartLine] }
+  | value { decl: Over[ValueHead, PartLine] }
+
+record TypeParamDecl { name: Id[Name], default: Id[Expr]? }
+record TypedName { name: Id[Name], ty: Id[Expr] }
+record SectionHead { name: Id[Name] }
+record FieldDecl {
+  exported: bool,
+  name: Id[Member],
+  ty: Id[Expr],
+  default: ValueExpr?,
+  attributes: list[Construct],
+  role: Id[Name]?
+}
+enum RecordSlot = field { decl: FieldDecl } | spread { base: Id[Expr] }
+record Slots { slots: list[Noted[RecordSlot]], more: bool }
+record RecordHead {
+  hides_fields: bool,
+  name: Id[Name],
+  params: Many[TypeParamDecl]?,
+  slots: Slots,
+  invariant: Id[Expr]?
+}
+record VariantDecl { name: Id[Name], fields: Slots?, attributes: list[Construct] }
+record EnumHead { name: Id[Name], params: Many[TypeParamDecl]? }
+record SubsetHead { name: Id[Name], members: Many[Id[Name]] }
+enum TypeChild =
+  | `provides` { at: Slot }
+  | method { exported: bool, at: Slot }
+  | `subset` { at: Slot }
+  | part { part: PartLine }
+  subset of_a_record = `provides` | method | part
+record AliasHead { name: Id[Name], params: Many[TypeParamDecl]?, names: Id[Expr]? }
+record UnitHead { name: Id[Name], quantity: NumOf[Id[Name]]? }
+
+enum ValueExpr = expr { at: Id[Expr] } | hole { hole: ValueHole }
+enum HoleBound = among { set: Id[Expr] } | holds { pred: Id[Expr] }
+record ValueHole { bound: HoleBound?, interim: Id[Expr]? }
+  op owes_interim(self) → bool = self.bound is among ∧ self.interim = none
+enum BoundTo =
+  | value { value: ValueExpr }
+  | member { set: Id[Expr], refine: Id[Expr]? }
+  | extreme { over_set: Ranged, keys: Many[KeyBy] }
+  | frame { frame: Frame }
+  subset of_a_fn = value | member | extreme
+  subset of_an_answer = value | frame
+record Frame {
+  reading: list[Path],
+  writing: list[Path],
+  undoing: Path?,
+  calls: list[DoCall]
+} where reading ≠ [] ∨ writing ≠ []
+record ConstHead { name: Id[Name], ty: Id[Expr], bound: BoundTo.of_a_fn }
+record Signature {
+  name: Id[Name],
+  types: Many[TypeParamDecl]?,
+  params: Many[TypedName]?,
+  result: Id[Expr]?
+}
+enum BodyLine = `rule` { at: Slot } | part { part: PartLine }
+enum DoCall = unwinds | call { callee: Path, args: list[Id[Expr]]? }
+record EffectHead {
+  sig: Signature,
+  reading: list[Path],
+  writing: list[Path],
+  undoing: Path?,
+  calls: list[DoCall]
+}
+  op in_prose(self) → bool = self.reading = [] ∧ self.writing = [] ∧ self.calls = []
+record MethodParam { name: Id[Name], ty: Id[Expr]? }
+record MethodHead {
+  name: Id[Name],
+  types: Many[TypeParamDecl]?,
+  params: list[MethodParam],
+  result: Id[Expr]?
+}
+
+record MachineHead {
+  name: Id[Name],
+  owner: Path?,
+  refined: Path?,
+  state: Path,
+  events: Id[Expr]?,
+  first_state: Id[Name],
+  terminals: list[Id[Name]],
+  rest: Otherwise?,
+  each_of: (Id[Name], Path)?
+}
+enum Otherwise = refuses | stays | refuses_and_stays
+enum OwnedLine = node { exported: bool, at: Slot } | part { part: PartLine }
+record TransitionHead { grade: Grade, leaves: Many[Path], events: Many[Id[Pat]], guard: Id[Expr]? }
+enum GoesTo = state { path: Path } | leaves_the_machine | same_state | refused
+record Target { goes: GoesTo, calls: list[DoCall], answer: Id[Expr]? }
+enum CaseGuard = otherwise_case | independent | guarded { guard: Id[Expr] }
+record Branch { guard: CaseGuard, target: Target, parts: list[Line[PartLine]] }
+
+pub enum Grade = `must` | `should` | `may`
+pub fn weight(grade: Grade) → Severity?
+  | Grade.must → Severity.error
+  | Grade.should → Severity.warning
+  | Grade.may → none
+record RuleHead {
+  name: Id[Name],
+  scope: Path?,
+  grade: Grade,
+  shown_by: Id[Name]?,
+  occasion: Id[Expr]?,
+  states: Id[Expr]
+}
+record InterfaceHead { name: Id[Name], params: Many[TypeParamDecl]? }
+enum InterfaceChild = `op` { at: Slot } | include { base: Id[Expr] } | part { part: PartLine }
+record OpInput { name: Id[Name]?, streams: bool, ty: Id[Expr] }
+record OpResult { streams: bool, ty: Id[Expr]?, variants: list[VariantDecl] } where (
+  ty ≠ none ∨ variants ≠ []
+)
+record OpHead {
+  name: Id[Name],
+  inputs: list[OpInput],
+  result: OpResult?,
+  reading: Path?,
+  writing: list[Path]
+}
+record ProvidesHead { base: Id[Expr] }
+record AnswerHead { name: Id[Name] }
+record ComponentHead { name: Id[Name] }
+record FlowHead { sender: Path, receiver: Path, carried: list[Path], more: bool }
+record ValueHead { name: Id[Name], value: Construct }

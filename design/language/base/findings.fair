@@ -1,0 +1,417 @@
+# fair
+use std.sets
+use std.strings
+
+section severities
+
+pub enum Severity = error | warning | note | expected | gap
+  provides Word
+    op word = name_of(this)
+  pub op fails(self) → bool = self ∈ [Severity.error, Severity.warning]
+  pub op is_error(self) → bool = self = Severity.error
+  pub op shown(self) → bool = self ≠ Severity.note
+  pub op parse(raw: text) → Result[Severity, Unparsed] = read_as(
+    raw,
+    "severity",
+    min s ∈ Severity where s.word() = raw by s.word()
+  )
+
+pub rule r_what_fails_is_shown must then (
+  (∀ s ∈ Severity · s.fails() ⇒ s.shown())
+  ∧ (each s ∈ Severity where s.fails() · s) = { Severity.error, Severity.warning }
+  ∧ (each s ∈ Severity where ¬ s.shown() · s) = { Severity.note }
+)
+
+pub const failing_first: list[Severity] = [
+  Severity.error,
+  Severity.warning,
+  Severity.note,
+  Severity.expected,
+  Severity.gap
+]
+
+pub rule r_a_failing_severity_sorts_first must then (
+  ∀ a, b ∈ Severity
+  · (a.fails() ∧ ¬ b.fails() ⇒ sets.precedes(failing_first, a, b)) ∧ a ∈ failing_first
+)
+
+pub type Count32 = int where self ∈ 0 .. 4_294_967_295
+
+pub record BySeverity {
+  error: Count32 = 0,
+  warning: Count32 = 0,
+  note: Count32 = 0,
+  expected: Count32 = 0,
+  gap: Count32 = 0
+}
+  pub op `of`(self, severity: Severity) → Count32
+    | _, Severity.error → self.error
+    | _, Severity.warning → self.warning
+    | _, Severity.note → self.note
+    | _, Severity.expected → self.expected
+    | _, Severity.gap → self.gap
+  pub op add(self, severity: Severity) writes self
+    rule it_counts_one_and_stops_at_the_most must then (
+      ∀ s ∈ Severity
+      · (
+        self'.of(s)
+        = (match s = severity ∧ self.of(s) < u32_most | true → self.of(s) + 1 | false → self.of(s))
+      )
+    )
+
+const tally: BySeverity = BySeverity { error = 1, warning = 2, note = 3, expected = 4, gap = 5 }
+
+rule r_each_severity_has_its_own_count must then (
+  (∀ s ∈ Severity · BySeverity {}.of(s) = 0)
+  ∧ strings.join(each s ∈ failing_first · strings.decimal(tally.of(s)), "") = "12345"
+)
+
+section finding_codes
+
+pub record CodeKind { spelled: (text where is_name(self)) }
+  provides Word
+    op word = this.spelled
+
+pub enum Weight = fixed { severity: Severity } | graded
+
+pub record DeclaredCode {
+  kind: CodeKind,
+  code: (text where is_name(self)),
+  weight: Weight,
+  says: text
+}
+  provides Word
+    op word = this.kind.spelled ++ "." ++ this.code
+  provides KindCode
+    op declared = this
+  pub op matches(self, word: Name, code: Name) → bool = (
+    self.kind.spelled = word.text ∧ self.code = code.text
+  )
+  pub op weigh(self, grade: Severity?) → Severity = (
+    match (self.weight, grade)
+    | (Weight.fixed { @severity }, _) → severity
+    | (Weight.graded, none) → Severity.error
+    | (Weight.graded, @graded ∈ Severity) → graded
+  )
+  pub op is_always_error(self) → bool = self.weight = Weight.fixed { severity = Severity.error }
+  pub op twice(lists: list[list[DeclaredCode]]) → Twice? = first(clashes(lists, []))
+
+pub interface KindCode
+  op declared() → DeclaredCode
+
+pub enum Twice =
+  | word { code: DeclaredCode }
+  | spelled { code: DeclaredCode }
+  | mixed { code: DeclaredCode }
+
+fn clashes(lists: list[list[DeclaredCode]], earlier: list[text]) → list[Twice]
+  | [], _ → []
+  | [@codes, ...@rest], _ → (
+    clashes_in(codes, codes, [], earlier)
+    ++ clashes(rest, earlier ++ (each code ∈ codes · code.kind.spelled))
+  )
+
+fn clashes_in(
+  codes: list[DeclaredCode],
+  whole: list[DeclaredCode],
+  prior: list[DeclaredCode],
+  earlier: list[text]
+) → list[Twice]
+  | [], _, _, _ → []
+  | [@code, ...@rest], _, _, _ → (
+    clash_of(code, whole, prior, earlier) ++ clashes_in(rest, whole, prior ++ [code], earlier)
+  )
+
+fn clash_of(
+  code: DeclaredCode,
+  whole: list[DeclaredCode],
+  prior: list[DeclaredCode],
+  earlier: list[text]
+) → list[Twice] = (
+  match (first(whole), code.kind.spelled ∈ earlier, ∃ held ∈ prior · held.word() = code.word())
+  | (@head, _, _) when head ≠ none ∧ head.kind ≠ code.kind → [Twice.mixed { code }]
+  | (_, true, _) → [Twice.word { code }]
+  | (_, _, true) → [Twice.spelled { code }]
+  | _ → []
+)
+
+const alpha_one: DeclaredCode = DeclaredCode {
+  kind = CodeKind { spelled = "alpha" },
+  code = "one",
+  weight = Weight.fixed { severity = Severity.note },
+  says = "a first code"
+}
+const alpha_two: DeclaredCode = DeclaredCode { ...alpha_one, code = "two", weight = Weight.graded }
+const beta_one: DeclaredCode = DeclaredCode { ...alpha_one, kind = CodeKind { spelled = "beta" } }
+
+pub rule r_one_kind_declares_a_word_and_spells_each_code_once must then (
+  DeclaredCode.twice([[alpha_one, alpha_two], [beta_one]]) = none
+  ∧ alpha_one.matches(Name { text = "alpha" }, Name { text = "one" })
+  ∧ ¬ alpha_one.matches(Name { text = "alpha" }, Name { text = "two" })
+  ∧ ¬ alpha_one.matches(Name { text = "beta" }, Name { text = "one" })
+  ∧ DeclaredCode.twice([[alpha_one], [], [beta_one, alpha_two]]) = Twice.mixed { code = alpha_two }
+  ∧ DeclaredCode.twice([[alpha_one], [alpha_two]]) = Twice.word { code = alpha_two }
+  ∧ DeclaredCode.twice([[alpha_two, alpha_one, alpha_two]]) = Twice.spelled { code = alpha_two }
+)
+
+pub rule r_only_a_graded_code_weighs_as_its_rule must then (
+  ∀ grade ∈ Severity
+  · (
+    alpha_one.weigh(grade) = Severity.note
+    ∧ alpha_one.weigh(none) = Severity.note
+    ∧ alpha_two.weigh(grade) = grade
+    ∧ alpha_two.weigh(none) = Severity.error
+    ∧ ¬ alpha_two.is_always_error()
+    ∧ (
+      DeclaredCode { ...alpha_one, weight = Weight.fixed { severity = grade } }.is_always_error()
+      ⇔ grade = Severity.error
+    )
+  )
+)
+
+section stated_findings
+
+pub record RowKey { text: text } where one_line(text) = text
+  provides Word
+    op word = this.text
+  pub op `of`(key: Word) → RowKey = row_named(key.word())
+
+fn row_named(raw: text) → RowKey ∈ RowKey where self.text = one_line(raw)
+
+fn one_line(raw: text) → text = replaced(replaced(raw, "\n", " "), carriage_return, " ")
+
+rule r_a_row_key_is_one_line must then one_line("a\nb" ++ carriage_return ++ "c") = "a b c"
+
+pub enum StatedAt = at { loc: Located } | node { key: NodeKey }
+
+pub record StatedSubject { row: RowKey? }
+
+pub record StatedFinding[R = Cited] {
+  code: DeclaredCode,
+  at: StatedAt,
+  subject: StatedSubject,
+  text: WordsOf[R, OwnCrate]
+}
+
+section kinds_of_finding
+
+pub enum ReportKind =
+  | disagreement
+  | major
+  | unsatisfiable
+  | kept_statement via wire_name { name = "kept statement" }
+  | concrete_edit_needed via wire_name { name = "concrete edit needed" }
+  | unchanged
+  provides Word
+    op word = name_of(this)
+  pub op disagrees(self) → bool = self ∈ [ReportKind.disagreement, ReportKind.major]
+  pub op parse(raw: text) → Result[ReportKind, Unparsed] = read_as(
+    raw,
+    "report kind",
+    min k ∈ ReportKind where k.word() = raw by k.word()
+  )
+
+pub enum FindingKind = reported { kind: ReportKind } | not_carried
+  provides Word
+    op word = (
+      match this
+      | FindingKind.reported { @kind } → kind.word()
+      | FindingKind.not_carried → "not carried"
+    )
+  pub op reports(self, asked: ReportKind) → bool = self = FindingKind.reported { kind = asked }
+  pub op disagrees(self) → bool = (
+    match self | FindingKind.reported { @kind } → kind.disagrees() | FindingKind.not_carried → false
+  )
+  pub op parse(raw: text) → Result[FindingKind, Unparsed] = (
+    match (raw, ReportKind.parse(raw))
+    | ("not carried", _) → Result.ok { value = FindingKind.not_carried }
+    | (_, Result.ok { @value }) → Result.ok { value = FindingKind.reported { kind = value } }
+    | _ → refused_read("finding kind", raw)
+  )
+
+pub rule r_only_a_worker_s_report_disagrees must then (
+  ∀ k ∈ FindingKind
+  · k.disagrees() ⇔ k.reports(ReportKind.disagreement) ∨ k.reports(ReportKind.major)
+)
+
+section edits_and_reads
+
+pub enum EditKind = instructions | technical_change | rewording
+  provides Word
+    op word = name_of(this)
+  pub op parse(raw: text) → Result[EditKind, Unparsed] = read_as(
+    raw,
+    "edit's kind",
+    min k ∈ EditKind where k.word() = raw by k.word()
+  )
+
+pub enum CommitOrigin = upstream | here
+  provides Word
+    op word = name_of(this)
+  pub op stands(self) → bool = self = CommitOrigin.upstream
+  pub op is_persons(self) → bool = self = CommitOrigin.here
+  pub op parse(raw: text) → Result[CommitOrigin, Unparsed] = read_as(
+    raw,
+    "commit's origin",
+    min o ∈ CommitOrigin where o.word() = raw by o.word()
+  )
+
+pub rule r_a_commit_stands_or_is_a_person_s must then (
+  ∀ o ∈ CommitOrigin · o.stands() ⇔ ¬ o.is_persons()
+)
+
+pub enum ReadKind =
+  | look
+  | reader
+  | reading
+  | follow
+  | plan
+  | step
+  | judge
+  | report
+  | build
+  | pass
+  | index
+  | settle
+  | under
+  via wire { case = snake }
+  pub op phrase(self) → text
+    | ReadKind.look → "the commits past the tip"
+    | ReadKind.reader → "the reader's start"
+    | ReadKind.reading → "a reading"
+    | ReadKind.follow → "the follow of the edit's commits"
+    | ReadKind.plan → "a change's plan"
+    | ReadKind.step → "a task's steps"
+    | ReadKind.judge → "a task's result"
+    | ReadKind.report → "a worker's report"
+    | ReadKind.build → "a commit of the job's own"
+    | ReadKind.pass → "the pass"
+    | ReadKind.index → "the tip's code index"
+    | ReadKind.settle → "a quiet tip"
+    | ReadKind.under → "the commits under the running change"
+
+section failures
+
+pub enum Failure =
+  | not_found
+  | refused
+  | stopped
+  | io
+  | git
+  | config
+  | invalid
+  | process
+  | worker
+  | broken
+  provides Word
+    op word = name_of(this)
+  pub op of_the_files(self) → bool = self ∈ [Failure.invalid, Failure.worker]
+  pub op phrase(self) → text
+    | Failure.not_found → "not found"
+    | Failure.refused → "refused"
+    | Failure.stopped → "stopped"
+    | Failure.io → "I/O failure"
+    | Failure.git → "git failure"
+    | Failure.config → "bad setting"
+    | Failure.invalid → "invalid"
+    | Failure.process → "process failure"
+    | Failure.worker → "worker failure"
+    | Failure.broken → "host fault"
+  pub op parse(raw: text) → Result[Failure, Unparsed] = read_as(
+    raw,
+    "kind of failure",
+    min f ∈ Failure where f.word() = raw by f.word()
+  )
+
+pub rule r_only_what_was_given_or_written_is_at_fault_for_its_files must then (
+  (each f ∈ Failure where f.of_the_files() · f) = { Failure.invalid, Failure.worker }
+)
+
+pub interface Fails[R = Cited]
+  ...OwnWords[R]
+  op failure() → Failure
+
+pub record SaidFailure[R = Cited] { kind: Failure, words: WordsOf[R, OwnCrate] }
+  provides TypedText[R]
+    op render = this.words.text.pieces
+  pub op `of`(error: Fails[R]) → SaidFailure[R] = SaidFailure {
+    kind = error.failure(),
+    words = error.words()
+  }
+
+section ends_of_a_check
+
+pub enum NoVerdict =
+  | stopped
+  | timed_out
+  | unrun
+  | pool_stopped
+  | `machine`
+  | unheard
+  | no_design
+  | no_scope
+  via wire { case = snake }
+  pub op is_lost(self) → bool = self ∈ [NoVerdict.machine, NoVerdict.unheard]
+  pub op retries(self) → bool = self.is_lost() ∨ self ∈ [NoVerdict.unrun, NoVerdict.timed_out]
+  pub op phrase(self) → text
+    | NoVerdict.stopped → "a person stopped it"
+    | NoVerdict.timed_out → "it still ran at the check timeout"
+    | NoVerdict.unrun → "it did not start"
+    | NoVerdict.pool_stopped → "the checks were stopping"
+    | NoVerdict.machine → "git or the disk failed reading the tree"
+    | NoVerdict.unheard → "its run ended with no word of how"
+    | NoVerdict.no_design → "it found no design"
+    | NoVerdict.no_scope → "its scope names no folder or node of the design"
+
+pub enum CheckEnd = passed | failed | no_verdict { why: NoVerdict }
+  via wire { case = snake }
+  pub op exit_code(self) → int
+    | CheckEnd.passed → 0
+    | CheckEnd.failed → 1
+    | CheckEnd.no_verdict { etc } → 2
+  pub op phrase(self) → text
+    | CheckEnd.passed → "passed"
+    | CheckEnd.failed → "failed"
+    | CheckEnd.no_verdict { @why } → "no verdict: " ++ why.phrase()
+  pub op of_tree(self) → bool
+    | CheckEnd.no_verdict { @why } → ¬ (why.is_lost() ∨ why = NoVerdict.pool_stopped)
+    | _ → true
+
+pub rule r_a_check_with_no_word_on_its_tree_is_run_again_or_was_stopped must then (
+  (
+    ∀ why ∈ NoVerdict
+    · CheckEnd.no_verdict { why }.of_tree() ∨ why.retries() ∨ why = NoVerdict.pool_stopped
+  )
+  ∧ (
+    (each why ∈ NoVerdict where why.retries() ∧ CheckEnd.no_verdict { why }.of_tree() · why)
+    = { NoVerdict.unrun, NoVerdict.timed_out }
+  )
+  ∧ ¬ CheckEnd.no_verdict { why = NoVerdict.pool_stopped }.of_tree()
+)
+
+pub rule r_only_a_pass_exits_with_success must then (
+  ∀ end ∈ CheckEnd
+  · (
+    (end.exit_code() = 0 ⇔ end = CheckEnd.passed)
+    ∧ (end.exit_code() = 1 ⇔ end = CheckEnd.failed)
+    ∧ (end.exit_code() = 2 ⇔ end is no_verdict)
+    ∧ (end.exit_code() ≠ 2 ⇒ end.of_tree())
+  )
+)
+
+pub rule r_a_person_reads_each_kind_by_its_own_words must then (
+  (∀ a, b ∈ ReadKind · a.phrase() = b.phrase() ⇒ a = b)
+  ∧ (∀ a, b ∈ Failure · a.phrase() = b.phrase() ⇒ a = b)
+  ∧ (∀ a, b ∈ NoVerdict · a.phrase() = b.phrase() ⇒ a = b)
+  ∧ (∀ a, b ∈ CheckEnd · a.phrase() = b.phrase() ⇒ a = b)
+)
+
+section names_other_designs_read
+
+pub fn check_of_tree(end: CheckEnd) → bool = end.of_tree()
+pub fn no_verdict_is_lost(why: NoVerdict) → bool = why.is_lost()
+pub fn failure_of_the_files(failure: Failure) → bool = failure.of_the_files()
+pub fn speaker_is_supervisor(speaker: Speaker) → bool = speaker.is_supervisor()
+pub fn sent_words_is_blank(sent: SentWords) → bool = sent.is_blank()
+pub fn design_file_merges_as_rows(path: RepoPath) → bool = DesignFile.merges_as_rows(path)
+pub fn is_conflict_marker_line(line: text) → bool = ConflictMarker.of(line) ≠ none

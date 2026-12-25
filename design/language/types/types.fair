@@ -1,0 +1,128 @@
+# fair
+via deliver.code { path = "../crates/language/fair-types", adopted = true, lang = rust }
+use std.sets
+use language.names { DeclaredFiles, Layouts, Reported, Resolution, StdError, Sym }
+
+section what_a_type_is
+
+pub enum Base = bool | int | ratio | time | duration | text | path
+
+pub enum Ty =
+  | base { base: Base }
+  | quantity { root: Sym }
+  | hidden { alias: Sym }
+  | holder { of_sym: Sym, args: list[Ty] }
+  | variants { of_sym: Sym, args: list[Ty], held: set[Sym], whole: bool }
+  | arm { variant: Sym }
+  | only_none
+  | optional { inner: Ty }
+  | list_of { element: Ty }
+  | set_of { element: Ty }
+  | map_of { key: Ty, value: Ty }
+  | tuple { elements: list[Ty] }
+  | `sum` { arms: list[Ty] }
+  | param { param: Sym }
+  | refined { inner: Ty, refine: RefineId }
+  | met { interfaces: list[Ty] }
+  | node_name { records: set[Sym]? }
+  | open_var { id: int }
+  | error { why: Reported }
+  pub op bare(self) → Ty = match self | Ty.refined { @inner } → inner.bare() | _ → self
+  pub op is_error(self) → bool = self is error
+  pub op holds_none(self) → bool = self.bare() is optional
+
+pub type RefineId = int
+
+section the_one_form_of_each_type
+
+fn or_first_error(built: Ty, parts: list[Ty]) → Ty = (
+  match first(each p ∈ parts where p.is_error() · p) | none → built | @why → why
+)
+
+pub fn list_type(element: Ty) → Ty = or_first_error(Ty.list_of { element }, [element])
+pub fn set_type(element: Ty) → Ty = or_first_error(Ty.set_of { element }, [element])
+pub fn map_type(key: Ty, value: Ty) → Ty = or_first_error(Ty.map_of { key, value }, [key, value])
+pub fn tuple_type(elements: list[Ty]) → Ty = or_first_error(Ty.tuple { elements }, elements)
+pub fn holder_type(of_sym: Sym, args: list[Ty]) → Ty = or_first_error(
+  Ty.holder { of_sym, args },
+  args
+)
+pub fn refined_type(inner: Ty, refine: RefineId) → Ty = or_first_error(
+  Ty.refined { inner, refine },
+  [inner]
+)
+pub fn variants_type(
+  of_sym: Sym,
+  args: list[Ty],
+  only: set[Sym],
+  all: set[Sym]
+) → Ty = or_first_error(Ty.variants { of_sym, args, held = only, whole = all ⊆ only }, args)
+
+pub fn optional_type(inner: Ty) → Ty = (
+  match inner.holds_none() ∨ inner.bare() is only_none ∨ inner.is_error()
+  | true → inner
+  | false → Ty.optional { inner }
+)
+
+fn arms_of_part(part: Ty) → set[Ty]
+  | Ty.sum { @arms } → sets.set_of(arms)
+  | Ty.optional { inner = Ty.sum { @arms } } → sets.set_of(arms)
+  | Ty.optional { @inner } → { inner }
+  | Ty.only_none → {}
+  | _ → { part }
+
+fn in_id_order[T](arms: set[T]) → list[T] ∈ list[T] where (
+  sets.set_of(self) = arms ∧ sets.distinct(self)
+)
+
+fn whole_of(arms: list[Ty]) → Ty
+  | [] → Ty.only_none
+  | [@only] → only
+  | _ → Ty.sum { arms }
+
+pub fn sum_type(parts: set[Ty]) → Ty = (
+  match in_id_order(each p ∈ parts where p.is_error() · p)
+  | [@why, ...@others] → why
+  | [] → (
+    match (∃ p ∈ parts · p is only_none ∨ p is optional)
+    | true → optional_type(whole_of(in_id_order(sets.union_all(each p ∈ parts · arms_of_part(p)))))
+    | false → whole_of(in_id_order(sets.union_all(each p ∈ parts · arms_of_part(p))))
+  )
+)
+
+pub rule r_an_error_takes_the_place_of_what_holds_it must then (
+  ∀ why ∈ Reported
+  · (
+    ∀ other ∈ Ty
+    · (
+      ∀ refine ∈ RefineId
+      · (
+        match Ty.error { why }
+        | @bad → (
+          list_type(bad) = bad
+          ∧ set_type(bad) = bad
+          ∧ optional_type(bad) = bad
+          ∧ refined_type(bad, refine) = bad
+          ∧ map_type(bad, other) = bad
+        )
+      )
+    )
+  )
+)
+
+pub rule r_an_error_arm_is_the_sum must then (
+  ∀ parts ∈ set[Ty]
+  · (∃ p ∈ parts · p.is_error()) ⇒ sum_type(parts).is_error() ∧ sum_type(parts) ∈ parts
+)
+
+pub rule r_an_optional_is_optional_once must then (
+  ∀ inner ∈ Ty · optional_type(optional_type(inner)) = optional_type(inner)
+)
+
+pub rule r_one_plain_arm_is_no_sum must then (
+  ∀ base ∈ Base · sum_type({ Ty.base { base } }) = Ty.base { base }
+)
+
+pub rule r_none_beside_an_arm_makes_it_optional must then (
+  ∀ base ∈ Base · sum_type({ Ty.base { base }, Ty.only_none }) = optional_type(Ty.base { base })
+)

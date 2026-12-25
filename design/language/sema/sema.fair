@@ -1,0 +1,83 @@
+# fair
+via deliver.code { path = "../crates/language/fair-sema", adopted = true, lang = rust }
+use language.lang_base { Reported }
+use language.names { ComponentId, Holder, MachineId, RecordId, RuleId, Sym }
+use language.terms { Callee }
+use std.sets
+
+section the_model_of_a_design
+
+pub opaque record Elaborated { bodies: Bodies, vocab: Vocab, lines: list[FlowLine] }
+
+pub opaque record StdModel { model: Modelled }
+
+pub opaque record Modelled {
+  elaborated: Elaborated,
+  attributes: map[RecordId, AttrType],
+  footprints: map[Callee, Footprint],
+  machines: map[MachineId, Result[MachineModel, Reported]],
+  flows: DataFlow
+}
+  pub op bodies(self) → Bodies = self.elaborated.bodies
+  pub op footprint(self, `of`: Callee) → Footprint? = lookup(self.footprints, `of`)
+  op goes_on_from(self, std: StageGround) → bool = (
+    match std.std
+    | none → true
+    | @below → (
+      (
+        ∀ `of` ∈ sets.keys(below.footprints)
+        · lookup(self.footprints, `of`) = lookup(below.footprints, `of`)
+      )
+      ∧ (∀ id ∈ sets.keys(below.machines) · lookup(self.machines, id) = lookup(below.machines, id))
+    )
+  )
+  op `machine`(self, id: MachineId) → Result[MachineModel, Reported]? = lookup(self.machines, id)
+
+fn drafts_of(elaborated: Elaborated, std: map[Callee, Footprint]) → Drafts ∈ Drafts where (
+  self.std = std
+)
+
+record StageGround { std: Modelled? }
+
+pub fn over_std(elaborated: Elaborated) → StdModel ∈ StdModel where (
+  self.model.elaborated = elaborated ∧ self.model.goes_on_from(StageGround { std = none })
+)
+
+pub fn `over`(elaborated: Elaborated, std: StdModel) → Modelled ∈ Modelled where (
+  self.elaborated = elaborated
+  ∧ self.goes_on_from(StageGround { std = std.model })
+  ∧ (
+    match drafts_of(elaborated, std.model.footprints)
+    | @drafts → (
+      ∀ `of` ∈ sets.keys(drafts.own) ∖ sets.keys(std.model.footprints)
+      · lookup(self.footprints, `of`) = lookup(effects_of(drafts), `of`)
+    )
+  )
+)
+
+pub rule r_a_design_reads_std_as_std_reads_itself must then (
+  ∀ elaborated ∈ Elaborated
+  · (
+    ∀ std ∈ StdModel
+    · (
+      ∀ `of` ∈ sets.keys(std.model.footprints)
+      · `over`(elaborated, std).footprint(`of`) = std.model.footprint(`of`)
+    )
+  )
+)
+
+section what_the_model_may_find_wrong_with_a_machine
+
+pub enum MachinesCode =
+  | shape
+  | unhandled
+  | overlap
+  | `terminal`
+  | shadowed
+  | unreachable
+  | dead_end
+  | `refines`
+  | undecided
+  subset errors = shape | overlap | `terminal` | `refines`
+
+pub fn machines_error(code: MachinesCode) → bool = code ∈ MachinesCode.errors

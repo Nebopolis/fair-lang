@@ -1,0 +1,19 @@
+[package]
+name = "fair-core-ids"
+description = "The language core's identity space: its ids, its tables in layers and the facts settled once per written position"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Ids and their arena, and the diagnostics a table folds.
+fair-base = { path = "../../foundation/fair-base" }
+# Arenas, spans, diagnostics, error codes, id maps and exact rationals.
+fair-lang-base = { path = "../fair-lang-base" }
+# The written position a settled fact is kept by (`NodeRef`).
+fair-syntax = { path = "../fair-syntax" }
+
+[lints]
+workspace = true

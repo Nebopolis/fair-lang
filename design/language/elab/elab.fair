@@ -1,0 +1,63 @@
+# fair
+via deliver.code { path = "../crates/language/fair-elab", adopted = true, lang = rust }
+use std.observed
+use language.lang_base { Reported }
+use language.names { StdError, StdFiles }
+use language.sema { Claims, Modelled, StdModel }
+use language.syntax { NodeRef, Parsed }
+
+section std_and_a_design_read_into_models
+
+pub fn std(files: StdFiles, claims: Claims) → Result[StdModel, StdError] ∈ Result[
+  StdModel,
+  StdError
+] where (
+  match self
+  | Result.err { @error } → (∃ stage ∈ Stage · first_to_refuse(stage, files, claims) = error)
+  | Result.ok { @value } → (
+    (∀ stage ∈ Stage · refusal(stage, files, claims) = none)
+    ∧ reads_whole(std_modelled(value), std_parsed(files))
+  )
+)
+pub fn design(std: StdModel, parsed: Parsed) → ModelledDesign ∈ ModelledDesign where reads_whole(
+  self.model,
+  parsed
+)
+pub record ModelledDesign { model: Modelled }
+
+pub enum Stage = names | signatures | roles
+fn refusal(stage: Stage, files: StdFiles, claims: Claims) → StdError? ∈ StdError?
+  via observed.observed
+fn first_to_refuse(stage: Stage, files: StdFiles, claims: Claims) → StdError?
+  | names, _, _ → refusal(Stage.names, files, claims)
+  | signatures, _, _ when refusal(Stage.names, files, claims) = none → refusal(
+    Stage.signatures,
+    files,
+    claims
+  )
+  | roles, _, _ when (
+    refusal(Stage.names, files, claims) = none ∧ refusal(Stage.signatures, files, claims) = none
+  ) → refusal(Stage.roles, files, claims)
+  | _, _, _ → none
+pub fn reads_whole(model: Modelled, parsed: Parsed) → bool = (
+  bodies_of(model) = bodies_asked(parsed)
+  ∧ (
+    ∀ body ∈ bodies_of(model)
+    · (
+      match term_of(model, body).rests_on()
+      | none → gives_what_is_asked(term_of(model, body), asked_of(parsed, body))
+      | @why → why ∈ faults_of(model)
+    )
+  )
+)
+fn gives_what_is_asked(term: Term, asked: OpenTy?) → bool = asked = none ∨ term.ty.holds = asked
+fn term_of(model: Modelled, body: Body) → Term ∈ Term
+  via observed.observed
+fn faults_of(model: Modelled) → set[Reported] ∈ set[Reported]
+  via observed.observed
+fn asked_of(parsed: Parsed, body: Body) → OpenTy? ∈ OpenTy?
+  via observed.observed
+fn std_parsed(files: StdFiles) → Parsed ∈ Parsed
+  via observed.observed
+fn std_modelled(std: StdModel) → Modelled ∈ Modelled
+  via observed.observed

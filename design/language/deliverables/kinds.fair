@@ -1,0 +1,165 @@
+# fair
+use std.sets
+use std.strings
+use language.base { Name, PartKey }
+use language.names { CheckCode }
+use language.std_lib { ScopeRule }
+
+section kinds_the_targets_declare
+
+pub type KindName = text where plain_word(self)
+pub type LayerName = text where plain_word(self)
+pub type Extension = text where is_extension(self)
+const letters: set[text] = sets.set_of(strings.chars("abcdefghijklmnopqrstuvwxyz"))
+const digits: set[text] = sets.set_of(strings.chars("0123456789"))
+fn plain_word(word: text) → bool = (
+  match strings.chars(word)
+  | [] → false
+  | [@head, ...@rest] → head ∈ letters ∧ (∀ c ∈ rest · c ∈ letters ∪ digits ∪ { "_" })
+)
+
+rule r_a_plain_word_is_lower_case_and_starts_with_a_letter must then (
+  (∀ word ∈ ["a", "module_map", "k9"] · plain_word(word))
+  ∧ (∀ word ∈ ["", "_a", "9k", "Code", "a-b", "aB"] · ¬ plain_word(word))
+)
+
+rule r_a_kinds_name_is_a_name_of_the_design must then (
+  ∀ word ∈ ["a", "module_map", "k9"] · Name.parse(word) is ok
+)
+
+fn is_extension(word: text) → bool = (
+  strings.chars(word) ≠ []
+  ∧ (∀ c ∈ strings.chars(word) · strings.lower(c) ∈ letters ∪ digits ∪ { "_", "-" })
+)
+rule r_an_extension_has_no_dot_and_is_not_empty must then (
+  (∀ word ∈ ["md", "MD", "mp4", "a_b-c"] · is_extension(word))
+  ∧ (∀ word ∈ ["", ".md", "tar.gz"] · ¬ is_extension(word))
+)
+
+pub record KindDecl {
+  name: KindName,
+  form: Form,
+  groups: KindDecl?,
+  fields: list[KindField]
+} where (
+  match groups | none → true | @grouped → grouped.form = Form.code_folder ∧ grouped.groups = none
+)
+  pub op scope(self) → ScopeRule = (
+    match self.groups | none → ScopeRule.covering | _ → ScopeRule.grouping
+  )
+pub record Kind { decl: KindDecl, layers: list[LayerName] }
+
+pub record Kinds { kinds: list[Kind] } where kinds_agree(kinds)
+  pub op new(declared: list[Kind]) → Result[Kinds, KindsFault] ∈ Result[Kinds, KindsFault] where (
+    match self
+    | Result.ok { @value } → value.kinds = declared
+    | Result.err { @error } → fault_stands(error, declared)
+  )
+pub enum KindsFault =
+  | field_twice { kind: KindName, field: Name }
+  | two_kinds { name: KindName }
+  | two_layers { name: LayerName }
+  | groups { kind: KindName, of: KindName }
+
+fn kinds_agree(kinds: list[Kind]) → bool = (
+  (∀ kind ∈ kinds · sets.distinct(each field ∈ kind.decl.fields · field.name))
+  ∧ sets.distinct(each kind ∈ kinds · kind.decl.name)
+  ∧ sets.distinct(flatten(each kind ∈ kinds · kind.layers))
+  ∧ (∀ kind ∈ kinds · kind.decl.groups = none ∨ (∃ other ∈ kinds · other.decl = kind.decl.groups))
+)
+fn fault_stands(fault: KindsFault, declared: list[Kind]) → bool = (
+  match fault
+  | KindsFault.field_twice { @kind, @field } → (
+    ∃ one ∈ declared · one.decl.name = kind ∧ (count had ∈ one.decl.fields · had.name = field) > 1
+  )
+  | KindsFault.two_kinds { @name } → (count one ∈ declared · one.decl.name = name) > 1
+  | KindsFault.two_layers { @name } → (
+    (count layer ∈ flatten(each one ∈ declared · one.layers) · layer = name) > 1
+  )
+  | KindsFault.groups { @kind, of = @grouped } → (
+    ∃ one ∈ declared
+    · (
+      one.decl.name = kind
+      ∧ (
+        match one.decl.groups
+        | none → false
+        | @lost → lost.name = grouped ∧ (∀ other ∈ declared · other.decl ≠ lost)
+      )
+    )
+  )
+)
+rule r_kinds_that_agree_share_no_name_and_group_only_a_kind_among_them must then (
+  ∀ a, b ∈ Kind
+  · (
+    kinds_agree([a, b])
+    ⇒ (
+      a.decl.name ≠ b.decl.name
+      ∧ (a.decl.groups = none ∨ (a.decl.groups = b.decl ∧ b.decl.form = Form.code_folder))
+    )
+  )
+)
+
+rule r_one_kind_names_no_field_and_no_layer_twice must then (
+  ∀ kind ∈ Kind
+  · (
+    kind.decl.groups = none
+    ⇒ kinds_agree([kind])
+    ⇔ sets.distinct(kind.layers) ∧ sets.distinct(each field ∈ kind.decl.fields · field.name)
+  )
+)
+
+section the_deliver_module
+
+pub record KindRecord { name: text, scope: ScopeRule?, fields: list[KindField] }
+pub fn deliver_module(kinds: Kinds, unregistered: list[Name]) → list[KindRecord] = (
+  (
+    each kind ∈ kinds.kinds
+    · KindRecord { name = kind.decl.name, scope = kind.decl.scope(), fields = kind.decl.fields }
+  )
+  ++ (each name ∈ unregistered · KindRecord { name = name.text, scope = none, fields = [] })
+)
+
+section fields_of_a_kind
+
+pub record KindField { name: Name, ty: FieldType }
+pub enum FieldType =
+  | truth { default: bool }
+  | checks
+  | choice { variants: list[Name], default: Name }
+  | texts
+  | word
+  | names
+  op empty(self) → FieldValue
+    | FieldType.truth { @default } → FieldValue.truth { is = default }
+    | FieldType.checks → FieldValue.checks { are = {} }
+    | FieldType.choice { @default, etc } → FieldValue.choice { is = default }
+    | FieldType.texts → FieldValue.texts { are = {} }
+    | FieldType.word → FieldValue.word { is = "" }
+    | FieldType.names → FieldValue.names { are = {} }
+  op held(self, value: FieldValue?) → FieldValue = (
+    match value
+    | none → self.empty()
+    | @had → (match had.fits(self) | true → had | false → self.empty())
+  )
+    rule r_a_field_reads_as_its_own_type must then result.fits(self)
+    rule r_a_field_of_its_type_reads_as_written must then (
+      match value | none → result = self.empty() | @had → had.fits(self) ⇒ result = had
+    )
+
+pub enum FieldValue =
+  | truth { is: bool }
+  | checks { are: set[CheckCode] }
+  | choice { is: Name }
+  | texts { are: set[text] }
+  | word { is: text }
+  | names { are: set[PartKey] }
+  op fits(self, ty: FieldType) → bool = (
+    match (self, ty)
+    | (FieldValue.truth { etc }, FieldType.truth { etc }) → true
+    | (FieldValue.checks { etc }, FieldType.checks) → true
+    | (FieldValue.choice { etc }, FieldType.choice { etc }) → true
+    | (FieldValue.texts { etc }, FieldType.texts) → true
+    | (FieldValue.word { etc }, FieldType.word) → true
+    | (FieldValue.names { etc }, FieldType.names) → true
+    | _ → false
+  )

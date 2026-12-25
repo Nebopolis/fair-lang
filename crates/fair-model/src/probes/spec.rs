@@ -4,14 +4,14 @@ use fair_form::Toml;
 use fair_os::Disk;
 use serde::Deserialize;
 
-/// Which `design/meta/` evidence table a probe carries its observation into.
+/// Which evidence table of the design's `meta/` a probe carries its observation into.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ProbeTable {
-    /// Carries back into `design/meta/probes.tsv`.
+    /// Carries back into the design's `meta/probes.tsv`.
     #[default]
     Probes,
-    /// Carries back into `design/meta/sizes.tsv`.
+    /// Carries back into the design's `meta/sizes.tsv`.
     Sizes,
 }
 
@@ -34,7 +34,7 @@ pub struct ProbeSpec {
     /// Unit label (e.g. `"bytes"`, `"count"`, `"version"`, `"bool"`).
     #[serde(default)]
     pub unit: String,
-    /// Target `design/meta/` evidence table (`probes` or `sizes`).
+    /// The evidence table of the design's `meta/` it targets (`probes` or `sizes`).
     #[serde(default)]
     pub table: ProbeTable,
     /// Executable program to invoke.

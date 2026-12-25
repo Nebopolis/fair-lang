@@ -1,0 +1,113 @@
+# fair
+use std.sets
+
+section how_a_command_writes_its_arguments
+
+pub enum FlatForm = single | listed | map | record_of
+pub record ArgumentField {
+  form: FlatForm,
+  optional: bool,
+  has_default: bool,
+  in_optional_group: bool,
+  has_variable: bool
+}
+  pub op omittable(self) → bool = (
+    self.optional
+    ∨ self.has_default
+    ∨ self.in_optional_group
+    ∨ self.has_variable
+    ∨ self.form = FlatForm.listed
+  )
+  pub op repeated(self) → bool = self.form ∈ { FlatForm.listed, FlatForm.map }
+
+record OptionSpelling { words: list[text] }
+
+fn spelled(prefixes: list[list[text]], name: list[text]) → OptionSpelling = OptionSpelling {
+  words = flatten(prefixes ++ [name])
+}
+
+rule r_a_groups_split_leaves_no_trace_in_the_option must then (
+  ∀ a, b ∈ text · spelled([[a]], [b]) = spelled([], [a, b])
+)
+
+section where_a_routes_fields_go
+
+pub enum Placement = hole | query { in_path: bool } | header | body | rest
+  pub op is_bound(self) → bool = self ∉ { Placement.body, Placement.rest }
+
+pub record Marks { query: bool, body: bool, header: bool }
+
+pub fn placement(marks: Marks, hole: bool, unmarked: Placement) → Placement
+  | Marks { query = true, etc }, @hole, _ → Placement.query { in_path = hole }
+  | Marks { body = true, etc }, _, _ → Placement.body
+  | _, true, _ → Placement.hole
+  | Marks { header = true, etc }, _, _ → Placement.header
+  | _, _, @unmarked → unmarked
+
+record Status { code: int }
+  op sends_body(self) → bool = (
+    ¬ (100 ≤ self.code ∧ self.code < 200) ∧ self.code ≠ 204 ∧ self.code ≠ 304
+  )
+
+pub rule r_a_hole_a_query_also_takes_is_never_hidden must then (
+  ∀ marks ∈ Marks
+  · (
+    ∀ unmarked ∈ Placement
+    · marks.query ⇒ placement(marks, true, unmarked) = Placement.query { in_path = true }
+  )
+)
+pub rule r_a_field_of_no_mark_and_no_hole_goes_where_the_reader_says must then (
+  ∀ unmarked ∈ Placement
+  · placement(Marks { query = false, body = false, header = false }, false, unmarked) = unmarked
+)
+
+section how_a_view_lays_out_its_lines
+
+pub enum LineLayout = fields | table
+pub record ViewLayout { layout: LineLayout, names: list[text] } where sets.distinct(names)
+  pub op lines(self, rows: list[list[text]]) → list[text] = (
+    match self.layout
+    | LineLayout.fields → self.field_lines(rows)
+    | LineLayout.table → table_lines([self.names] ++ rows)
+  )
+  op field_lines(self, rows: list[list[text]]) → list[text]
+    | _, [] → []
+    | @view, [@row] → view.element(row)
+    | @view, [@row, ...@rest] → view.element(row) ++ [""] ++ view.field_lines(rest)
+  op element(self, row: list[text]) → list[text] = (
+    each at ∈ zip(self.names, row) · match at.1 | "" → at.0 ++ ":" | @cell → at.0 ++ ": " ++ cell
+  )
+  pub op misfits(self, output: list[text]) → list[OutputMisfit]
+    rule nothing_misfits_only_what_the_layout_writes must then (
+      result = [] ⇔ (∃ rows ∈ list[list[text]] · output = self.lines(rows))
+    )
+
+pub record OutputMisfit { line: (int where self ≥ 1), how: Misfit }
+pub enum Misfit =
+  | unnamed
+  | repeated { member: text }
+  | misaligned { member: text }
+  | missing { member: text }
+  | extra
+  | otherwise_written { line: text }
+
+const gap: int = 2
+
+fn next_start(start: int, widest: int) → int = start + widest + gap
+
+fn table_lines(rows: list[list[text]]) → list[text] ∈ list[text] where length(self) = length(rows)
+
+rule r_no_two_columns_of_a_table_touch must then (
+  ∀ start, widest ∈ int
+  · ∀ cell ∈ (int where self ≥ 0) · cell ≤ widest ⇒ start + cell + 2 ≤ next_start(start, widest)
+)
+pub rule r_a_table_writes_its_names_and_a_line_for_each must then (
+  ∀ view ∈ ViewLayout
+  · (
+    ∀ rows ∈ list[list[text]]
+    · view.layout = LineLayout.table ⇒ length(view.lines(rows)) = length(rows) + 1
+  )
+)
+rule r_an_answer_before_the_last_has_no_body must then (
+  ∀ code ∈ (int where 100 ≤ self ∧ self < 200) · ¬ Status { code }.sends_body()
+)

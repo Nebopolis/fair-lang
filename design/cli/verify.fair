@@ -1,0 +1,179 @@
+# fair
+use language { Design, ProverLimits }
+use model { BuiltinChecker, CheckOutcome, Crossing, LoweredMachine, ModelChecker, ProbeCoverage }
+use model { ProbeObservation, ProductOutcome, Stands, TlcChecker, TraceReport, Z3 }
+use model { check_design, check_interacting_products, lower_design }
+
+section what_verify_asks
+
+const product_states: int = 50_000
+
+fn runs_probes(c: Command) → bool = (
+  match c
+  | Command.verify { @probes, @probes_dir, @write_probes, etc } → (
+    probes ∨ probes_dir ≠ none ∨ write_probes
+  )
+  | _ → false
+)
+fn needs_machine(c: Command) → bool = (
+  match c
+  | Command.verify { @emit, @traces, @witnesses, @product, @tlc, @z3, etc } → (
+    ¬ z3 ∧ (¬ runs_probes(c) ∨ emit ≠ none ∨ traces ≠ none ∨ witnesses ≠ none ∨ product ∨ tlc)
+  )
+  | _ → false
+)
+fn asks_coverage(c: Command) → bool = c is verify { require_coverage = true }
+fn machines_part(c: Command, outcomes: list[CheckOutcome]) → Part = (
+  match needs_machine(c) ∧ outcomes = []
+  | true → Part.nothing_there
+  | false → part_where(∀ o ∈ outcomes · ¬ (o is deadlock ∨ o is violation))
+)
+fn trace_part(report: TraceReport, strict: bool) → Part = (
+  match report.events_checked = 0 ∧ report.mismatches = []
+  | true → Part.nothing_there
+  | false → part_where(
+    report.mismatches = [] ∧ (strict ⇒ (∀ c ∈ report.coverage · c.observed ⇒ c.is_complete()))
+  )
+)
+fn probes_part(seen: list[ProbeObservation], coverage: ProbeCoverage, strict: bool) → Part = (
+  match seen = []
+  | true → Part.nothing_there
+  | false → part_where((∀ o ∈ seen · ¬ o.status.is_failure()) ∧ (strict ⇒ coverage.is_complete()))
+)
+fn crossed_part(crossing: Crossing) → Part = (
+  match crossing.goals = [] ∧ crossing.unasked = {}
+  | true → Part.nothing_there
+  | false → part_where(∀ g ∈ crossing.goals · g.stands() ≠ Stands.otherwise_said)
+)
+fn joint_outcomes(lowered: list[LoweredMachine]) → list[ProductOutcome] = (
+  each found ∈ check_interacting_products(lowered, product_states) · found.1
+)
+fn outcomes_by(design: Design, checker: ModelChecker) → list[CheckOutcome] = (
+  each found ∈ check_design(design, checker) · found.1
+)
+fn machines_seen(c: Command, design: Design) → list[Seen] = (
+  match c
+  | Command.verify { @tlc, @product, etc } → (
+    [Seen.machines { outcomes = outcomes_by(design, BuiltinChecker {}) }]
+    ++ (
+      match tlc
+      | true → [Seen.machines { outcomes = outcomes_by(design, TlcChecker { jar = none }) }]
+      | false → []
+    )
+    ++ (
+      match product
+      | true → [Seen.products { outcomes = joint_outcomes(lower_design(design)) }]
+      | false → []
+    )
+  )
+  | _ → []
+)
+fn second_prover(c: Command, cores: (int where self ≥ 1)) → Z3? = (
+  match c
+  | Command.verify { z3 = true, @z3_seconds, @z3_std, etc } → Z3 {
+    seconds = z3_seconds,
+    std = z3_std,
+    at_once = cores
+  }
+  | _ → none
+)
+const default_work: int = 20_000_000
+const default_timeline: int = 2048
+fn limits_asked(work: int?, timeline: int?) → ProverLimits = (
+  match (work, timeline)
+  | (none, none) → ProverLimits.default
+  | (@w, @t) → ProverLimits.chosen {
+    work = match w | none → default_work | @most → most,
+    timeline = match t | none → default_timeline | @most → most
+  }
+)
+rule r_a_command_with_no_limit_option_gets_the_kept_answer must then (
+  ∀ work, timeline ∈ int?
+  · limits_asked(work, timeline) = ProverLimits.default ⇔ work = none ∧ timeline = none
+)
+rule r_an_option_left_out_keeps_its_own_default must then (
+  ∀ n ∈ int
+  · (
+    limits_asked(n, none) = ProverLimits.chosen { work = n, timeline = default_timeline }
+    ∧ limits_asked(none, n) = ProverLimits.chosen { work = default_work, timeline = n }
+  )
+)
+rule r_a_second_prover_is_asked_only_by_verify_with_z3 must then (
+  ∀ c ∈ Command · second_prover(c, 1) ≠ none ⇒ c is verify { z3 = true }
+)
+rule r_verify_always_runs_the_search_of_its_own must then (
+  ∀ c ∈ Command
+  · (
+    ∀ d ∈ Design
+    · (
+      c is verify
+      ⇒ Seen.machines { outcomes = outcomes_by(d, BuiltinChecker {}) } ∈ machines_seen(c, d)
+    )
+  )
+)
+rule r_a_machine_found_stuck_or_unsound_fails must then (
+  ∀ c ∈ Command
+  · (
+    ∀ outcomes ∈ list[CheckOutcome]
+    · (
+      ∀ o ∈ outcomes
+      · o is deadlock ∨ o is violation ⇒ part_of(c, Seen.machines { outcomes }) = Part.wrong
+    )
+  )
+)
+rule r_a_trace_that_breaks_the_design_fails must then (
+  ∀ c ∈ Command
+  · ∀ report ∈ TraceReport · report.mismatches ≠ [] ⇒ part_of(c, Seen.trace { report }) = Part.wrong
+)
+rule r_verify_refuses_a_design_with_no_machine_and_nothing_else_asked must then (
+  ∀ c ∈ Command
+  · (
+    c is verify { z3 = false, probes = false, probes_dir = none, write_probes = false }
+    ⇒ outcome_of(c, none, [Seen.machines { outcomes = [] }]) = Outcome.refused
+  )
+)
+
+rule r_a_trace_that_leaves_an_observed_machine_uncovered_fails_where_required must then (
+  ∀ c ∈ Command
+  · (
+    ∀ report ∈ TraceReport
+    · (
+      part_of(c, Seen.trace { report }) = Part.well
+      ⇔ (
+        report.mismatches = []
+        ∧ report.events_checked ≠ 0
+        ∧ (asks_coverage(c) ⇒ (∀ one ∈ report.coverage · one.observed ⇒ one.is_complete()))
+      )
+    )
+  )
+)
+
+section what_a_command_writes
+
+enum Written =
+  | design_files
+  | lowered_files
+  | solver_scripts
+  | blind_copy
+  | witness_file
+  | probe_tables
+
+fn written_by(c: Command) → set[Written] = (
+  match c
+  | Command.fmt { check = false, etc } → { Written.design_files }
+  | Command.blind { etc } → { Written.blind_copy }
+  | Command.verify { @emit, @witnesses, @write_probes, @z3, etc } → (
+    (match z3 ∧ emit ≠ none | true → { Written.solver_scripts } | false → {})
+    ∪ (match emit = none | true → {} | false → { Written.lowered_files })
+    ∪ (match witnesses = none | true → {} | false → { Written.witness_file })
+    ∪ (match write_probes | true → { Written.probe_tables } | false → {})
+  )
+  | _ → {}
+)
+rule r_only_fmt_rewrites_a_design must then (
+  ∀ c ∈ Command · Written.design_files ∈ written_by(c) ⇒ c is Command.fmt
+)
+rule r_verify_writes_only_what_an_option_asks_for must then (
+  ∀ c ∈ Command
+  · c is verify { emit = none, witnesses = none, write_probes = false } ⇒ written_by(c) = {}
+)

@@ -1,0 +1,178 @@
+# fair
+use language.syntax { NodeRef }
+use language.names { EffectId, MachineId, OpId, RuleId, Sym, VariantId }
+use language.terms { Callee }
+use std.sets
+
+section what_each_routine_reads_and_writes
+
+record CalleeSite { callee: Callee, site: Site }
+record Drafted { reads: Reach, writes: Reach, sites: list[CalleeSite] }
+
+pub record Footprint { reads: Reach, writes: Reach, rules: list[RuleId], step: StepOf? }
+pub record StepOf { machine: MachineId, on: VariantId }
+
+record Drafts { own: map[Callee, Drafted], std: map[Callee, Footprint] }
+  op reads_through(self, found: map[Callee, Footprint], call: CalleeSite, place: Place) → bool = (
+    match self.known(found, call.callee)
+    | none → false
+    | @print → call.site.carry(print.reads, false).covers(place)
+  )
+  op writes_through(self, found: map[Callee, Footprint], call: CalleeSite, place: Place) → bool = (
+    match self.known(found, call.callee)
+    | none → false
+    | @print → call.site.carry(print.writes, true).covers(place)
+  )
+  op known(self, found: map[Callee, Footprint], callee: Callee) → Footprint? = (
+    match lookup(found, callee) | none → lookup(self.std, callee) | @print → print
+  )
+  op carries_all(self, found: map[Callee, Footprint]) → bool = (
+    sets.keys(found) = sets.keys(self.own)
+    ∧ (
+      ∀ callee ∈ sets.keys(self.own)
+      · (
+        match (lookup(self.own, callee), lookup(found, callee))
+        | (@draft, @print) when draft ≠ none ∧ print ≠ none → (
+          ∀ place ∈ Place
+          · (
+            (
+              draft.writes.covers(place)
+              ∨ (∃ call ∈ draft.sites · self.writes_through(found, call, place))
+              ⇒ print.writes.covers(place)
+            )
+            ∧ (
+              draft.reads.covers(place)
+              ∨ (∃ call ∈ draft.sites · self.reads_through(found, call, place))
+              ⇒ print.reads.covers(place)
+            )
+          )
+        )
+        | _ → false
+      )
+    )
+  )
+  op within(self, found: map[Callee, Footprint], other: map[Callee, Footprint]) → bool = (
+    ∀ callee ∈ sets.keys(self.own)
+    · (
+      match (lookup(found, callee), lookup(other, callee))
+      | (@least, @print) when least ≠ none ∧ print ≠ none → (
+        ∀ place ∈ Place
+        · (
+          (least.writes.covers(place) ⇒ print.writes.covers(place))
+          ∧ (least.reads.covers(place) ⇒ print.reads.covers(place))
+        )
+      )
+      | _ → false
+    )
+  )
+
+fn effects_of(drafts: Drafts) → map[Callee, Footprint] ∈ map[Callee, Footprint] where (
+  drafts.carries_all(self)
+  ∧ (∀ other ∈ map[Callee, Footprint] · drafts.carries_all(other) ⇒ drafts.within(self, other))
+)
+
+rule r_a_caller_writes_what_its_callee_writes must then (
+  ∀ drafts ∈ Drafts
+  · (
+    ∀ caller ∈ sets.keys(drafts.own)
+    · (
+      match (lookup(drafts.own, caller), lookup(effects_of(drafts), caller))
+      | (@draft, @print) when draft ≠ none ∧ print ≠ none → (
+        ∀ call ∈ draft.sites
+        · (
+          ∀ place ∈ Place
+          · drafts.writes_through(effects_of(drafts), call, place) ⇒ print.writes.covers(place)
+        )
+      )
+      | _ → true
+    )
+  )
+)
+
+section what_a_body_reaches_before_its_calls_are_followed
+
+enum BodyFound = sound | failed | stated | absent
+
+fn found_of(body_reads: bool?, observed: bool, rules_state_it: bool) → BodyFound
+  | true, _, _ → BodyFound.sound
+  | false, _, _ → BodyFound.failed
+  | none, false, true → BodyFound.stated
+  | none, _, _ → BodyFound.absent
+
+enum RoutineKind = function | doer | served_op
+
+fn reaches_all(kind: RoutineKind, body: BodyFound) → (bool, bool)
+  | RoutineKind.served_op, _ → (true, false)
+  | RoutineKind.function, { BodyFound.sound, BodyFound.stated } → (false, false)
+  | RoutineKind.function, _ → (true, false)
+  | RoutineKind.doer, BodyFound.failed → (true, true)
+  | RoutineKind.doer, _ → (false, false)
+
+rule r_a_function_the_world_gives_or_nothing_describes_reads_every_place must then (
+  ∀ observed, rules_state_it ∈ bool
+  · (
+    reaches_all(RoutineKind.function, found_of(none, observed, rules_state_it)).0
+    ⇔ observed ∨ ¬ rules_state_it
+  )
+)
+
+rule r_only_a_failed_doer_may_write_anywhere_by_itself must then (
+  ∀ kind ∈ RoutineKind
+  · (
+    ∀ body ∈ BodyFound
+    · reaches_all(kind, body).1 ⇔ kind = RoutineKind.doer ∧ body = BodyFound.failed
+  )
+)
+
+section what_a_step_waits_for
+
+record Times { waited: (int where self ≥ 0) = 0, unwaited: (int where self ≥ 0) = 0 }
+  op add(self, other: Times) → Times = Times {
+    waited = self.waited + other.waited,
+    unwaited = self.unwaited + other.unwaited
+  }
+  op inside(self, call: CallKind) → Times = (
+    match call
+    | CallKind.plain → self
+    | _ → Times { waited = 0, unwaited = self.waited + self.unwaited }
+  )
+
+enum CallKind = plain | blocking | detached | served { id: OpId }
+
+fn call_kind(detached: bool, blocking: bool) → CallKind
+  | true, _ → CallKind.detached
+  | false, true → CallKind.blocking
+  | false, false → CallKind.plain
+
+enum CallWait = not_waited | answered { id: OpId } | blocked { id: EffectId }
+
+fn waits_of(kind: CallKind, id: EffectId, inside: list[CallWait]) → list[CallWait]
+  | CallKind.detached, _, _ → []
+  | CallKind.blocking, @id, _ → [CallWait.blocked { id }]
+  | CallKind.served { @id }, _, _ → [CallWait.answered { id }]
+  | CallKind.plain, _, @inside → inside
+
+rule r_nothing_a_detached_call_makes_is_waited_for must then (
+  ∀ times ∈ Times
+  · (
+    ∀ blocking ∈ bool
+    · (
+      ∀ id ∈ EffectId
+      · (
+        ∀ inside ∈ list[CallWait]
+        · (
+          times.inside(call_kind(true, blocking)).waited = 0
+          ∧ waits_of(call_kind(true, blocking), id, inside) = []
+        )
+      )
+    )
+  )
+)
+rule r_no_call_is_lost_on_the_way_out must then (
+  ∀ times ∈ Times
+  · (
+    ∀ kind ∈ CallKind
+    · match times.inside(kind) | @seen → seen.waited + seen.unwaited = times.waited + times.unwaited
+  )
+)
+rule r_the_order_of_calls_changes_no_count must then ∀ a, b ∈ Times · a.add(b) = b.add(a)

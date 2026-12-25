@@ -1,0 +1,147 @@
+# fair
+use std.sets
+use language.base { NonNeg }
+
+section walks_recursion
+
+type Member
+enum Passes = smaller | same
+record RecursiveCall { from: Member, to: Member, passes: map[(NonNeg, NonNeg), Passes] }
+
+fn passed(call: RecursiveCall, chosen: map[Member, NonNeg]) → Passes? = (
+  match (lookup(chosen, call.from), lookup(chosen, call.to))
+  | (@given_at, @taken_at) when given_at ≠ none ∧ taken_at ≠ none → lookup(
+    call.passes,
+    (given_at, taken_at)
+  )
+  | (_, _) → none
+)
+
+record Descent {
+  calls: set[RecursiveCall],
+  chosen: map[Member, NonNeg],
+  depth: map[Member, NonNeg]
+}
+
+fn descends(descent: Descent) → bool = (
+  ∀ call ∈ descent.calls
+  · (
+    match passed(call, descent.chosen)
+    | none → false
+    | Passes.smaller → true
+    | Passes.same → goes_down(descent.depth, call)
+  )
+)
+  rule a_call_that_passes_nothing_smaller_leads_down must then (
+    result
+    ⇒ (
+      ∀ call ∈ descent.calls
+      · passed(call, descent.chosen) = Passes.same ⇒ goes_down(descent.depth, call)
+    )
+  )
+  rule no_call_on_itself_passes_the_same must then (
+    result
+    ⇒ (∀ call ∈ descent.calls · call.from = call.to ⇒ passed(call, descent.chosen) = Passes.smaller)
+  )
+
+fn goes_down(depth: map[Member, NonNeg], call: RecursiveCall) → bool = (
+  match (lookup(depth, call.from), lookup(depth, call.to))
+  | (@high, @low) when high ≠ none ∧ low ≠ none → low < high
+  | (_, _) → false
+)
+
+fn recursion_ends(calls: set[RecursiveCall]) → bool ∈ bool where (
+  self ⇒ (∃ descent ∈ Descent · descent.calls = calls ∧ descends(descent))
+)
+
+section walks_flows
+
+type Part
+type Item
+record Line { from: Part, to: Part, items: set[Item] }
+
+record Refined {
+  whole: Part,
+  parts: set[Part],
+  outside: set[Part],
+  lines: set[Line],
+  detail: set[Item],
+  on_a_cycle: bool
+} where whole ∉ parts ∧ whole ∉ outside ∧ sets.disjoint(parts, outside)
+
+fn crosses_in(refined: Refined, at: set[Part]) → set[(Part, Item)] = sets.union_all(
+  each line ∈ refined.lines
+  where line.to ∈ at ∧ line.from ∉ refined.parts ∧ line.from ≠ refined.whole
+  · each item ∈ line.items · (line.from, item)
+)
+fn crosses_out(refined: Refined, at: set[Part]) → set[(Part, Item)] = sets.union_all(
+  each line ∈ refined.lines
+  where line.from ∈ at ∧ line.to ∉ refined.parts ∧ line.to ≠ refined.whole
+  · each item ∈ line.items · (line.to, item)
+)
+fn unlisted(refined: Refined, by_parts: set[(Part, Item)], by_whole: set[(Part, Item)]) → set[
+  (Part, Item)
+] = each edge ∈ by_parts ∖ by_whole where edge.0 ∈ refined.outside ∧ edge.1 ∉ refined.detail · edge
+
+fn refinement_gaps(refined: Refined) → set[BoundaryGap] = (
+  match refined.on_a_cycle | true → { BoundaryGap.cycle } | false → boundary_gaps(refined)
+)
+
+fn boundary_gaps(refined: Refined) → set[BoundaryGap] = (
+  match (
+    (crosses_in(refined, { refined.whole }), crosses_in(refined, refined.parts)),
+    (crosses_out(refined, { refined.whole }), crosses_out(refined, refined.parts))
+  )
+  | ((@whole_takes, @parts_take), (@whole_gives, @parts_give)) → (
+    (each gap ∈ { BoundaryGap.uncovered_ingress } where ¬ (whole_takes ⊆ parts_take) · gap)
+    ∪ (each gap ∈ { BoundaryGap.uncovered_egress } where ¬ (whole_gives ⊆ parts_give) · gap)
+    ∪ (
+      each gap ∈ { BoundaryGap.unlisted_boundary }
+      where (
+        unlisted(refined, parts_take, whole_takes) ≠ {}
+        ∨ unlisted(refined, parts_give, whole_gives) ≠ {}
+      )
+      · gap
+    )
+  )
+)
+  rule no_gap_means_the_parts_give_what_the_whole_gives must then (
+    result = {} ⇒ crosses_out(refined, { refined.whole }) ⊆ crosses_out(refined, refined.parts)
+  )
+  rule no_gap_means_the_parts_take_what_the_whole_takes must then (
+    result = {} ⇒ crosses_in(refined, { refined.whole }) ⊆ crosses_in(refined, refined.parts)
+  )
+enum BoundaryGap = cycle | uncovered_ingress | uncovered_egress | unlisted_boundary
+
+section walks_brought
+
+enum Origin = outside_flow | other_folder | own_send | timer | observed
+record Taken { by_op: bool, origins: set[Origin], on_a_flow: bool }
+
+fn is_never_taken(events: list[Taken]) → bool = ∀ event ∈ events · event.origins = {}
+fn is_unraised(event: Taken) → bool = (
+  event.by_op
+  ∧ (
+    ¬ event.on_a_flow
+    ∨ event.origins ∩ { Origin.outside_flow, Origin.other_folder, Origin.own_send } = {}
+  )
+)
+  rule an_event_a_flow_or_send_brings_is_raised must then (
+    event.on_a_flow ∧ Origin.outside_flow ∈ event.origins ⇒ ¬ result
+  )
+
+section walks_kept_to_a_component
+
+record Marked { stays: Part, given_to: set[Part]? }
+fn leaks(marked: Marked, reader: Part) → bool = (
+  match marked.given_to | none → false | @allowed → reader ≠ marked.stays ∧ reader ∉ allowed
+)
+  rule a_secret_never_leaks_where_it_stays must then reader = marked.stays ⇒ ¬ result
+
+record Wrote { places: set[text], frame: set[text]? }
+fn past_the_frame(wrote: Wrote) → set[text] = (
+  match wrote.frame | none → {} | @frame → wrote.places ∖ frame
+)
+
+record Exec { calls_after: NonNeg, ends_the_machine: bool }
+fn is_last_act(step: Exec) → bool = step.calls_after = 0 ∧ step.ends_the_machine

@@ -1,0 +1,106 @@
+# fair
+use language.base { DesignPath, Name, NodeKey, NodePath }
+use std.language { node_kind }
+use std.sets
+
+section parts_of_a_design
+
+pub record NodePart {
+  kind: node_kind,
+  path: NodePath?,
+  file: DesignPath,
+  parent: NodeKey?,
+  in_section: NodeKey?,
+  text: text,
+  own: text,
+  members: map[Name, text],
+  exported: bool,
+  hole: bool,
+  is_case_or_via: bool
+}
+  pub op is_provision(self) → bool = self.kind ∈ { provision, provided }
+  pub op top_level(self) → bool = self.parent = none ∧ self.kind ≠ `section`
+  pub op last(self) → Name? = match self.path | none → none | @p → last_of(p.steps)
+
+fn is_part_of(part: NodePart?, at: NodeAt) → bool = (
+  part ≠ none
+  ∧ part.kind = at.meta.kind
+  ∧ part.parent = at.meta.parent
+  ∧ part.file.folder = at.meta.folder
+)
+  rule is_part_of_a_node_like_it must when result then (
+    part ≠ none
+    ∧ part.kind = at.meta.kind
+    ∧ part.parent = at.meta.parent
+    ∧ part.file.folder = at.meta.folder
+  )
+
+fn is_provided(part: NodePart?) → bool = part ≠ none ∧ part.is_provision()
+
+section what_changed
+
+pub enum Presence = added | removed | in_both
+pub enum Moved = stayed | file | under_another
+pub record Change {
+  presence: Presence,
+  content_changed: bool,
+  members: set[Name],
+  renamed: bool,
+  moved: Moved,
+  edited: bool
+}
+pub record Described { key: NodeKey, change: Change }
+
+fn change_of(was: NodePart?, now: NodePart?) → Change? = (
+  match was
+  | none → (match now | none → none | _ → whole_change(Presence.added))
+  | @old → (
+    match now
+    | none → whole_change(Presence.removed)
+    | @new → (
+      match change_between(old, new)
+      | @change when change = whole_change(Presence.in_both) → none
+      | @change → change
+    )
+  )
+)
+
+fn whole_change(presence: Presence) → Change = Change {
+  presence = presence,
+  content_changed = presence ≠ Presence.in_both,
+  members = {},
+  renamed = false,
+  moved = Moved.stayed,
+  edited = false
+}
+
+fn change_between(was: NodePart, now: NodePart) → Change = Change {
+  presence = Presence.in_both,
+  content_changed = was.text ≠ now.text,
+  members = (
+    each m ∈ sets.keys(was.members) ∪ sets.keys(now.members)
+    where lookup(was.members, m) ≠ lookup(now.members, m)
+    · m
+  ),
+  renamed = (
+    ¬ was.is_provision()
+    ∧ ¬ now.is_provision()
+    ∧ was.last() ≠ none
+    ∧ now.last() ≠ none
+    ∧ was.last() ≠ now.last()
+  ),
+  moved = moved(was, now),
+  edited = was.own ≠ now.own
+}
+  rule change_between_calls_no_provision_renamed must when (
+    was.kind = provision ∨ now.kind = provided
+  ) then ¬ result.renamed
+  rule change_between_calls_no_unnamed_node_renamed must when (
+    was.last() = none ∨ now.last() = none
+  ) then ¬ result.renamed
+
+fn moved(was: NodePart, now: NodePart) → Moved
+  | _, _ when was.file ≠ now.file → Moved.file
+  | _, _ when was.parent ≠ now.parent → Moved.under_another
+  | _, _ → Moved.stayed
+  rule moved_tells_the_file_first must then result = Moved.file ⇔ was.file ≠ now.file

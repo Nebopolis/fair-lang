@@ -1,0 +1,25 @@
+[package]
+name = "fair-form"
+description = "The forms of input: a type its owner reads an input straight into and prints a stored file from, with the JSON, TOML, spelled and ASCII forms and the one fault of a read"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# A record read straight into its type and printed from it, in place of each reader decoding JSON itself.
+serde = { workspace = true, features = ["std"] }
+# The JSON form of a record, decoded only here.
+serde_json.workspace = true
+# The TOML form of a table, decoded only here, in place of a hand reader of a TOML subset.
+toml.workspace = true
+# Moves the part of a record an owner keeps unread between serde's data model and its JSON bytes, in place of a JSON tree or a hand-written visitor.
+serde-transcode = "1"
+
+[features]
+# The literal input a test or a fixture writes. Every crate takes it only as a dev-dependency, so no library makes an input of a value it holds.
+fixtures = []
+
+[lints]
+workspace = true

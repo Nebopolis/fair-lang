@@ -1,0 +1,551 @@
+# fair
+use std.cost
+use std.sets
+use std.strings
+
+section steps_of_a_path
+
+enum StepKind = plain | here | up | refused
+
+fn step_kind(raw: text) → StepKind = (
+  match raw
+  | "" → StepKind.here
+  | "." → StepKind.here
+  | ".." → StepKind.up
+  | _ → (
+    match (∃ c ∈ ["/", "\t", "\n", carriage_return] · strings.contains(raw, c))
+    | true → StepKind.refused
+    | false → StepKind.plain
+  )
+)
+
+pub fn is_plain_step(raw: text) → bool = step_kind(raw) = StepKind.plain
+pub fn is_plain_steps(raw: text) → bool = ∀ step ∈ parts(raw, "/") · is_plain_step(step)
+pub type PlainSteps = text where is_plain_steps(self)
+
+pub record DirName { name: (text where is_plain_step(self)) }
+
+fn inside(steps: text, outer: text) → text? = (
+  match split_once(steps, outer ++ "/") | ("", @rest) → rest | _ → none
+)
+
+fn is_or_inside(steps: text, outer: text) → bool = steps = outer ∨ inside(steps, outer) ≠ none
+
+const refused_paths: list[text] = [
+  "",
+  "/a",
+  "a/",
+  "a//b",
+  "a/./b",
+  "a/../b",
+  "a\tb",
+  "a\nb",
+  "a" ++ carriage_return ++ "b"
+]
+
+pub rule r_no_path_leaves_the_repository must then (
+  ∀ raw ∈ refused_paths
+  · (
+    RepoPath.parse(raw) = refused_read("repository path", raw)
+    ∧ NamedPath.parse(raw) = refused_read("repository path", raw)
+    ∧ RepoDir.named(raw) = none
+    ∧ InDeliverable.parse(raw) = refused_read("repository path", raw)
+  )
+)
+
+section files_and_places
+
+pub record RepoPath { steps: PlainSteps }
+  provides Word
+    op word = this.steps
+  provides CitationMark
+  provides Citation
+    op kind = CiteKind { spelled = "path" }
+    op link = Cited.file { path = this }
+    op phrase = this.word()
+  pub op fixed(raw: PlainSteps) → RepoPath = RepoPath { steps = raw }
+    via reject { kind = compile_fail }
+  pub op parse(raw: text) → Result[RepoPath, Unparsed] = read_as(
+    raw,
+    "repository path",
+    match is_plain_steps(raw) | true → RepoPath { steps = raw } | false → none
+  )
+  pub op written(raw: text) → Result[RepoPath, Unparsed] = RepoPath.parse(from_outside(raw))
+  pub op file_name(self) → text = last_of(parts(self.steps, "/"))
+  pub op extension(self) → text? = (
+    match parts(self.file_name(), ".") | [_] → none | ["", _] → none | @named → last_of(named)
+  )
+  pub op dir(self) → RepoDir = dir_at(but_last(parts(self.steps, "/")))
+  pub op above(self) → list[NamedPath]
+    rule each_folder_that_holds_it_nearest_first must then (
+      length(result) = length(parts(self.steps, "/")) - 1
+      ∧ (
+        ∀ at ∈ 0 .. length(result) - 1
+        · (
+          match nth(result, at)
+          | none → false
+          | @place → place.covers(self) ∧ length(parts(place.steps, "/")) = length(result) - at
+        )
+      )
+    )
+
+fn from_outside(raw: text) → text = match split_once(raw, "./") | ("", @rest) → rest | _ → raw
+
+fn but_last(steps: list[text]) → list[text] = take(steps, length(steps) - 1)
+
+pub record NamedPath { steps: PlainSteps }
+  provides Word
+    op word = this.steps
+  pub op parse(raw: text) → Result[NamedPath, Unparsed] = read_as(
+    raw,
+    "repository path",
+    match is_plain_steps(raw) | true → NamedPath { steps = raw } | false → none
+  )
+  pub op written(raw: text) → Result[NamedPath, Unparsed] = NamedPath.parse(from_outside(raw))
+  pub op covers(self, path: RepoPath) → bool = is_or_inside(path.steps, self.steps)
+  pub op covers_dir(self, dir: RepoDir) → bool = (
+    dir.steps ≠ none ∧ is_or_inside(dir.steps, self.steps)
+  )
+  pub op lies_in(self, dir: RepoDir) → bool = dir.steps = none ∨ is_or_inside(self.steps, dir.steps)
+  pub op names(self, entry: RepoEntry) → bool = (
+    match entry
+    | RepoEntry.file { @path } → self.covers(path)
+    | RepoEntry.dir { @dir } → self.lies_in(dir) ∨ self.covers_dir(dir)
+  )
+
+pub record InDeliverable { path: RepoPath }
+  provides Word
+    op word = this.path.steps
+  pub op parse(raw: text) → Result[InDeliverable, Unparsed] = (
+    match RepoPath.parse(raw)
+    | Result.ok { @value } → Result.ok { value = InDeliverable { path = value } }
+    | Result.err { @error } → Result.err { error = error }
+  )
+  pub op within(folder: RepoDir, path: RepoPath) → InDeliverable? = (
+    match folder.holds(path) | none → none | @under → InDeliverable { path = under }
+  )
+  pub op under(self, folder: RepoDir) → RepoPath = folder.join(self.path)
+
+pub record Rename { from: RepoPath, to: RepoPath }
+
+section directories
+
+pub record RepoDir { steps: PlainSteps?, depth: NonNeg } where depth = length(steps_of(steps))
+  provides Word
+    op word = match this.steps | none → "" | @steps → steps ++ "/"
+  provides CitationMark
+  provides Citation
+    op kind = CiteKind { spelled = "dir" }
+    op link = Cited.dir { dir = this }
+    op phrase = this.word()
+  pub op top() → RepoDir = RepoDir { steps = none, depth = 0 }
+  pub op named(raw: text) → RepoDir? = (
+    match is_plain_steps(raw) | true → dir_at(parts(raw, "/")) | false → none
+  )
+  pub op parse(raw: text) → Result[RepoDir, Unparsed] = read_as(
+    raw,
+    "repository directory",
+    match (raw, last_of(parts(raw, "/")))
+    | ("", _) → RepoDir.top()
+    | (_, "") → RepoDir.named(strings.join(but_last(parts(raw, "/")), "/"))
+    | _ → none
+  )
+  pub op name(self) → text? = match self.steps | none → none | @steps → last_of(parts(steps, "/"))
+  pub op parent(self) → RepoDir? = (
+    match self.steps | none → none | @steps → dir_at(but_last(parts(steps, "/")))
+  )
+  pub op join(self, path: RepoPath) → RepoPath
+    rule the_dir_holds_it_as_the_path must then self.holds(result) = path
+  pub op below(self, dir: RepoDir) → RepoDir = dir_at(steps_of(self.steps) ++ steps_of(dir.steps))
+  pub op holds(self, file: RepoPath) → RepoPath? = (
+    match self.steps
+    | none → file
+    | @steps → (
+      match inside(file.steps, steps)
+      | @under when under ≠ none ∧ is_plain_steps(under) → RepoPath { steps = under }
+      | _ → none
+    )
+  )
+  pub op lies_in(self, dir: RepoDir) → bool = (
+    match dir.steps
+    | none → true
+    | @outer → (match self.steps | none → false | @inner → is_or_inside(inner, outer))
+  )
+  pub op holds_dir(self, dir: RepoDir) → RepoDir? = (
+    match dir.lies_in(self) | true → dir_at(drop(steps_of(dir.steps), self.depth)) | false → none
+  )
+  pub op within(self, paths: set[RepoPath]) → list[RepoPath] = (
+    each path ∈ in_path_order(paths) where self.holds(path) ≠ none · path
+  )
+    via cost.budget { all = true }
+  pub op resolve(self, written: text) → Result[RepoDir, PathRefused] = (
+    match starts_with(written, "/")
+    | true → Result.err { error = PathRefused { why = Refusal.absolute } }
+    | false → walked(steps_of(self.steps), [], parts(written, "/"))
+  )
+  pub op resolve_file(self, written: text) → RepoPath? = (
+    match self.resolve(written)
+    | Result.ok { value = RepoDir { steps = @steps, etc } } when steps ≠ none → RepoPath { steps }
+    | _ → none
+  )
+  pub op written_from(self, from: RepoDir) → text = written_between(
+    steps_of(from.steps),
+    steps_of(self.steps)
+  )
+
+fn steps_of(steps: PlainSteps?) → list[text] = match steps | none → [] | @s → parts(s, "/")
+
+fn dir_at(steps: list[text]) → RepoDir = (
+  match strings.join(steps, "/")
+  | @joined when is_plain_steps(joined) → RepoDir {
+    steps = joined,
+    depth = length(parts(joined, "/"))
+  }
+  | _ → RepoDir.top()
+)
+
+fn in_path_order(paths: set[RepoPath]) → list[RepoPath] ∈ list[RepoPath] where (
+  sets.set_of(self) = paths
+  ∧ sets.distinct(self)
+  ∧ (∀ a, b ∈ self · sets.precedes(self, a, b) ⇒ text_before(a.steps, b.steps))
+)
+  via cost.uses { n = length(paths) }
+
+fn text_before(a: text, b: text) → bool ∈ bool where (
+  (a = b ⇒ ¬ self) ∧ (a ≠ b ⇒ self ⇔ ¬ text_before(b, a)) ∧ (starts_with(b, a) ∧ a ≠ b ⇒ self)
+)
+
+section written_paths
+
+enum Refusal = absolute | above { ups: (list[text] where self ≠ []), after: list[text] } | step
+
+pub opaque record PathRefused { why: Refusal }
+  provides Word
+    op word = (
+      match this.why
+      | Refusal.absolute → "starts at /, outside the repository"
+      | Refusal.step → "holds a step no path holds"
+      | Refusal.above { @ups, @after } → (
+        "climbs above the repository's top to "
+        ++ strings.join(ups ++ after, "/")
+        ++ ", outside the repository"
+      )
+    )
+
+fn walked(at: list[text], past: list[text], written: list[text]) → Result[RepoDir, PathRefused]
+  | _, [], [] → Result.ok { value = dir_at(at) }
+  | _, _, [] → Result.err { error = PathRefused { why = Refusal.above { ups = past, after = at } } }
+  | _, _, [@step, ...@rest] → (
+    match step_kind(step)
+    | StepKind.here → walked(at, past, rest)
+    | StepKind.plain → walked(at ++ [step], past, rest)
+    | StepKind.refused → Result.err { error = PathRefused { why = Refusal.step } }
+    | StepKind.up when at = [] → walked(at, past ++ [".."], rest)
+    | StepKind.up → walked(but_last(at), past, rest)
+  )
+
+fn written_between(from: list[text], to: list[text]) → text
+  | [@a, ...@froms], [@b, ...@tos] when a = b → written_between(froms, tos)
+  | [], [] → "."
+  | _, _ → strings.join((each step ∈ from · "..") ++ to, "/")
+
+const crate_dir: RepoDir = dir_at(["crates", "base"])
+const crate_file: RepoPath = RepoPath { steps = "crates/base/src/lib.rs" }
+const beside_it: RepoPath = RepoPath { steps = "crates/base-x/lib.rs" }
+
+rule r_a_written_path_resolves_or_says_why must then (
+  crate_dir.resolve("../form/./src") = Result.ok { value = dir_at(["crates", "form", "src"]) }
+  ∧ crate_dir.resolve("../..") = Result.ok { value = RepoDir.top() }
+  ∧ crate_dir.resolve_file("src/lib.rs") = crate_file
+  ∧ crate_dir.resolve_file("../..") = none
+  ∧ why_refused("/etc/passwd") = "starts at /, outside the repository"
+  ∧ why_refused("a\tb") = "holds a step no path holds"
+  ∧ crate_dir.resolve("") = Result.ok { value = crate_dir }
+  ∧ crate_dir.written_from(crate_dir) = "."
+  ∧ (
+    why_refused("../../../x/../../y")
+    = "climbs above the repository's top to ../../y, outside the repository"
+  )
+)
+
+fn why_refused(written: text) → text = (
+  match crate_dir.resolve(written) | Result.err { @error } → error.word() | _ → ""
+)
+
+rule r_a_path_written_from_a_dir_resolves_from_it must then (
+  ∀ from ∈ [crate_dir, RepoDir.top(), dir_at(["crates", "form", "src"])]
+  · (
+    ∀ to ∈ [crate_dir, RepoDir.top(), dir_at(["docs"])]
+    · from.resolve(to.written_from(from)) = Result.ok { value = to }
+  )
+)
+
+rule r_a_folder_holds_what_starts_with_its_whole_name must then (
+  crate_dir.holds(crate_file) = RepoPath { steps = "src/lib.rs" }
+  ∧ crate_dir.holds(beside_it) = none
+  ∧ crate_dir.lies_in(RepoDir.top())
+  ∧ ¬ RepoDir.top().lies_in(crate_dir)
+  ∧ RepoDir.top().holds(crate_file) = crate_file
+  ∧ dir_at(["crates"]).holds_dir(crate_dir) = dir_at(["base"])
+  ∧ crate_dir.holds_dir(dir_at(["crates"])) = none
+  ∧ crate_dir.holds_dir(crate_dir) = RepoDir.top()
+  ∧ RepoDir.top().below(crate_dir) = crate_dir
+  ∧ crate_dir.parent() = dir_at(["crates"])
+  ∧ RepoDir.top().parent() = none
+  ∧ crate_dir.name() = "base"
+  ∧ RepoDir.top().name() = none
+)
+
+rule r_a_dir_reads_back_from_its_slashed_word must then (
+  (∀ dir ∈ [crate_dir, RepoDir.top()] · RepoDir.parse(dir.word()) = Result.ok { value = dir })
+  ∧ RepoDir.parse("crates") = refused_read("repository directory", "crates")
+  ∧ RepoDir.parse("/") = refused_read("repository directory", "/")
+  ∧ RepoDir.named(crate_file.steps) = dir_at(parts(crate_file.steps, "/"))
+)
+
+rule r_a_file_is_named_by_its_last_step must then (
+  crate_file.file_name() = "lib.rs"
+  ∧ crate_file.extension() = "rs"
+  ∧ RepoPath { steps = "a.b/.git" }.extension() = none
+  ∧ RepoPath { steps = "a.b/c" }.extension() = none
+  ∧ RepoPath { steps = "a/b.tar.gz" }.extension() = "gz"
+  ∧ beside_it.dir() = dir_at(["crates", "base-x"])
+  ∧ RepoPath.written("./" ++ crate_file.steps) = Result.ok { value = crate_file }
+  ∧ RepoPath.written(crate_file.steps) = Result.ok { value = crate_file }
+  ∧ NamedPath.written("./a") = Result.ok { value = NamedPath { steps = "a" } }
+)
+
+rule r_a_named_place_covers_itself_and_what_lies_under_it must then (
+  ∀ place ∈ [NamedPath { steps = "crates/base" }]
+  · (
+    place.covers(crate_file)
+    ∧ ¬ place.covers(beside_it)
+    ∧ place.covers_dir(crate_dir)
+    ∧ ¬ place.covers_dir(dir_at(["crates"]))
+    ∧ ¬ place.covers_dir(RepoDir.top())
+    ∧ place.lies_in(crate_dir)
+    ∧ place.lies_in(RepoDir.top())
+    ∧ ¬ place.lies_in(dir_at(["crates", "base", "src"]))
+    ∧ place.names(RepoEntry.file { path = crate_file })
+    ∧ place.names(RepoEntry.dir { dir = dir_at(["crates"]) })
+    ∧ place.names(RepoEntry.dir { dir = dir_at(["crates", "base", "src"]) })
+    ∧ ¬ place.names(RepoEntry.dir { dir = dir_at(["docs"]) })
+  )
+)
+
+section entries
+
+pub enum RepoEntry = file { path: RepoPath } | dir { dir: RepoDir }
+  provides Word
+    op word = (
+      match this | RepoEntry.file { @path } → path.word() | RepoEntry.dir { @dir } → dir.word()
+    )
+  pub op parse(raw: text) → Result[RepoEntry, Unparsed] = (
+    match (RepoPath.parse(raw), RepoDir.parse(raw))
+    | (Result.ok { @value }, _) → Result.ok { value = RepoEntry.file { path = value } }
+    | (_, Result.ok { @value }) → Result.ok { value = RepoEntry.dir { dir = value } }
+    | _ → refused_read("file or folder", raw)
+  )
+  pub op covers(self, path: RepoPath) → bool = (
+    match self
+    | RepoEntry.file { path = @held } → held = path
+    | RepoEntry.dir { @dir } → dir.holds(path) ≠ none
+  )
+  pub op lies_in(self, folder: RepoDir) → bool = (
+    match self
+    | RepoEntry.file { path = @held } → folder.holds(held) ≠ none
+    | RepoEntry.dir { @dir } → dir.lies_in(folder)
+  )
+
+pub record EntrySet { files: set[RepoPath], dirs: set[RepoDir] }
+  via cost.table
+  pub op with(self, entry: RepoEntry) → EntrySet = (
+    match entry
+    | RepoEntry.file { @path } → EntrySet { files = self.files ∪ { path }, dirs = self.dirs }
+    | RepoEntry.dir { @dir } → EntrySet { files = self.files, dirs = self.dirs ∪ { dir } }
+  )
+  pub op covers(self, path: RepoPath) → bool = (
+    path ∈ self.files ∨ (∃ dir ∈ self.dirs · dir.holds(path) ≠ none)
+  )
+    via cost.budget { all = true }
+
+pub rule r_a_set_covers_what_an_entry_of_it_covers must then (
+  ∀ held ∈ EntrySet
+  · (
+    ∀ entry ∈ RepoEntry
+    · ∀ path ∈ RepoPath · held.with(entry).covers(path) ⇔ held.covers(path) ∨ entry.covers(path)
+  )
+)
+
+rule r_an_entry_is_one_file_or_a_whole_folder must then (
+  ∀ folder ∈ [RepoEntry.dir { dir = crate_dir }]
+  · (
+    ∀ one ∈ [RepoEntry.file { path = crate_file }]
+    · (
+      RepoEntry.parse(folder.word()) = Result.ok { value = folder }
+      ∧ RepoEntry.parse(one.word()) = Result.ok { value = one }
+      ∧ RepoEntry.parse("a//") = refused_read("file or folder", "a//")
+      ∧ folder.covers(crate_file)
+      ∧ ¬ folder.covers(beside_it)
+      ∧ one.covers(crate_file)
+      ∧ ¬ one.covers(beside_it)
+      ∧ folder.lies_in(crate_dir)
+      ∧ one.lies_in(crate_dir)
+      ∧ ¬ folder.lies_in(dir_at(["docs"]))
+      ∧ ¬ one.lies_in(dir_at(["docs"]))
+    )
+  )
+)
+
+section kept_folders
+
+const kept_design: RepoDir = RepoDir { steps = design_folder_name, depth = 1 }
+const kept_shared: RepoDir = RepoDir { steps = ".fair", depth = 1 }
+
+pub enum KeptFolder = design | shared
+  pub op dir(self) → RepoDir
+    | KeptFolder.design → kept_design
+    | KeptFolder.shared → kept_shared
+  pub op of_dir(dir: RepoDir) → KeptFolder? = (
+    match (dir.lies_in(kept_design), dir.lies_in(kept_shared))
+    | (true, _) → KeptFolder.design
+    | (_, true) → KeptFolder.shared
+    | _ → none
+  )
+  pub op `of`(path: RepoPath) → KeptFolder? = (
+    match (kept_design.holds(path), kept_shared.holds(path))
+    | (none, none) → none
+    | (none, _) → KeptFolder.shared
+    | _ → KeptFolder.design
+  )
+  pub op refuses(place: DeliverablePlace, ephemeral: bool, home: DesignHome) → Refusing? = (
+    match (place, place.kept())
+    | (DeliverablePlace.plain_folder { @dir }, KeptFolder.shared) when (
+      ephemeral ∧ dir ≠ kept_shared
+    ) → none
+    | (_, @folder ∈ KeptFolder) → Refusing.kept { folder }
+    | _ → (match place.lies_in(home.dir) | true → Refusing.own_design | false → none)
+  )
+
+pub enum DeliverablePlace =
+  | code_folder { dir: RepoDir }
+  | file { path: RepoPath }
+  | plain_folder { dir: RepoDir }
+  op kept(self) → KeptFolder?
+    | DeliverablePlace.file { @path } → KeptFolder.of(path)
+    | DeliverablePlace.code_folder { @dir } → KeptFolder.of_dir(dir)
+    | DeliverablePlace.plain_folder { @dir } → KeptFolder.of_dir(dir)
+  op lies_in(self, folder: RepoDir) → bool
+    | DeliverablePlace.file { @path }, _ → folder.holds(path) ≠ none
+    | DeliverablePlace.code_folder { @dir }, _ → dir.lies_in(folder)
+    | DeliverablePlace.plain_folder { @dir }, _ → dir.lies_in(folder)
+
+pub enum Refusing = kept { folder: KeptFolder } | own_design
+
+pub record DesignHome { dir: RepoDir }
+  pub op default() → DesignHome = DesignHome { dir = kept_design }
+  pub op named_under(self) → RepoDir? = (
+    match self = DesignHome.default() | true → none | false → self.dir
+  )
+
+const under_shared: RepoDir = dir_at([".fair", "verify"])
+const own_home: DesignHome = DesignHome { dir = dir_at(["models", "design"]) }
+
+pub rule r_only_an_ephemeral_plain_folder_lies_under_the_shared_one must then (
+  ∀ ephemeral ∈ bool
+  · (
+    KeptFolder.refuses(DeliverablePlace.plain_folder { dir = under_shared }, ephemeral, own_home)
+    = (match ephemeral | true → none | false → Refusing.kept { folder = KeptFolder.shared })
+    ∧ (
+      ∀ place ∈ [
+        DeliverablePlace.code_folder { dir = under_shared },
+        DeliverablePlace.plain_folder { dir = kept_shared },
+        DeliverablePlace.file { path = RepoPath { steps = ".fair/guide.md" } }
+      ]
+      · (
+        KeptFolder.refuses(place, ephemeral, own_home)
+        = Refusing.kept { folder = KeptFolder.shared }
+      )
+    )
+    ∧ (
+      ∀ place ∈ [
+        DeliverablePlace.code_folder { dir = kept_design },
+        DeliverablePlace.plain_folder { dir = dir_at(["design", "docs"]) },
+        DeliverablePlace.file { path = RepoPath { steps = "design/guide.md" } }
+      ]
+      · (
+        KeptFolder.refuses(place, ephemeral, own_home)
+        = Refusing.kept { folder = KeptFolder.design }
+      )
+    )
+  )
+)
+
+pub rule r_a_design_refuses_a_deliverable_in_its_own_folder must then (
+  (
+    ∀ place ∈ [
+      DeliverablePlace.code_folder { dir = own_home.dir },
+      DeliverablePlace.plain_folder { dir = dir_at(["models", "design", "x"]) },
+      DeliverablePlace.file { path = RepoPath { steps = "models/design/guide.md" } }
+    ]
+    · KeptFolder.refuses(place, true, own_home) = Refusing.own_design
+  )
+  ∧ (
+    ∀ place ∈ [
+      DeliverablePlace.code_folder { dir = RepoDir.top() },
+      DeliverablePlace.plain_folder { dir = dir_at(["models"]) },
+      DeliverablePlace.file { path = RepoPath { steps = "guide.md" } }
+    ]
+    · KeptFolder.refuses(place, false, own_home) = none
+  )
+  ∧ own_home.named_under() = own_home.dir
+  ∧ DesignHome.default().named_under() = none
+)
+
+rule r_a_kept_folder_lies_in_itself_alone must then (
+  ∀ kept ∈ KeptFolder · KeptFolder.of_dir(kept.dir()) = kept
+)
+
+section conflict_markers
+
+pub enum ConflictMarker = ours | base | theirs | end
+  pub op `of`(line: text) → ConflictMarker? = (
+    match first(parts(without_line_end(line), " "))
+    | "<<<<<<<" → ConflictMarker.ours
+    | "|||||||" → ConflictMarker.base
+    | "=======" → ConflictMarker.theirs
+    | ">>>>>>>" → ConflictMarker.end
+    | _ → none
+  )
+  pub op held_in(raw: text) → bool = ∃ line ∈ split_lines(raw) · ConflictMarker.of(line) ≠ none
+
+fn without_line_end(line: text) → text = (
+  match strings.ends_with(line, carriage_return)
+  | true → strings.head(line, length(line) - 1)
+  | false → line
+)
+
+const no_markers: list[text] = [
+  "",
+  "========",
+  "<<<<<<<x",
+  " =======",
+  "<<<<<<",
+  "<<<<<<=",
+  "clean file"
+]
+
+rule r_a_marker_stands_alone_or_before_a_label must then (
+  (
+    ∀ label ∈ ["", " HEAD", carriage_return]
+    · (
+      ConflictMarker.of("<<<<<<<" ++ label) = ConflictMarker.ours
+      ∧ is_conflict_marker_line("<<<<<<<" ++ label)
+      ∧ ConflictMarker.of("|||||||" ++ label) = ConflictMarker.base
+      ∧ ConflictMarker.of("=======" ++ label) = ConflictMarker.theirs
+      ∧ ConflictMarker.of(">>>>>>>" ++ label) = ConflictMarker.end
+      ∧ ConflictMarker.held_in("ok\n=======" ++ label ++ "\nno")
+    )
+  )
+  ∧ (∀ line ∈ no_markers · ¬ is_conflict_marker_line(line) ∧ ¬ ConflictMarker.held_in(line))
+)

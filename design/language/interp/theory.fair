@@ -1,0 +1,31 @@
+# fair
+
+section domain
+
+pub interface Theory[T]
+  op known_truth(T) → bool?
+  op truth_of(bool) → T
+  op negation(T) → T
+  op conjunction(a: T, b: T) → T
+
+rule a_known_truth_reads_back must when Theory.truth_of then this.known_truth(answer) = input
+rule a_negation_of_a_known_truth_is_known must when Theory.negation then (
+  ∀ holds ∈ bool · this.known_truth(input) = holds ⇒ this.known_truth(answer) = (¬ holds)
+)
+rule a_conjunction_of_known_truths_is_known must when Theory.conjunction then (
+  ∀ x, y ∈ bool
+  · this.known_truth(a) = x ∧ this.known_truth(b) = y ⇒ this.known_truth(answer) = (x ∧ y)
+)
+
+rule a_conjunction_is_true_only_of_true_sides must when Theory.conjunction then (
+  this.known_truth(answer) = true ⇒ this.known_truth(a) = true ∧ this.known_truth(b) = true
+)
+fn all_of[T](domain: Theory[T], parts: list[T]) → T
+  | @domain, [] → domain.truth_of(true)
+  | @domain, [@one, ...@rest] → domain.conjunction(one, all_of(domain, rest))
+  rule parts_known_true_hold_together_in_every_domain must when (
+    ∀ part ∈ parts · domain.known_truth(part) = true
+  ) then domain.known_truth(result) = true
+  rule a_part_not_known_true_is_never_hidden must when domain.known_truth(result) = true then (
+    ∀ part ∈ parts · domain.known_truth(part) = true
+  )

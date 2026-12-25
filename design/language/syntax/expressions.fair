@@ -1,0 +1,141 @@
+# fair
+use std.sets
+use language.base { Name, NonNeg }
+use language.lang_base { Id, Reported }
+
+section expressions
+
+record Expr { kind: ExprKind }
+enum ExprKind =
+  | name { name: Id[Name] }
+  | `none`
+  | truth { value: bool }
+  | number { number: Num }
+  | text { text: TextOf[Id[Member]] }
+  | collection { kind: CollectionKind, items: list[Id[Expr]] }
+  | map { entries: list[MapEntry] }
+  | tuple { items: (list[Id[Expr]] where length(self) ≥ 2) }
+  | refine { base: Id[Expr], pred: Id[Expr] }
+  | field { base: Id[Expr], name: Id[Member] }
+  | tuple_index { base: Id[Expr], index: NonNeg }
+  | prime { base: Id[Expr] }
+  | optional { base: Id[Expr] }
+  | apply { head: Id[Expr], types: Many[Id[Expr]] }
+  | call { callee: Id[Expr], args: list[Id[Expr]] }
+  | build { head: Id[Expr]?, items: list[Noted[Item]] }
+  | prefix { sign: PrefixOp, base: Id[Expr] }
+  | within { bound: Id[Expr], base: Id[Expr] }
+  | infix { left: Id[Expr], sign: InfixOp, right: Id[Expr] }
+  | `is` { subject: Id[Expr], pat: Id[Pat] }
+  | binder { quant: Quant, over_set: Ranged, body: Id[Expr] }
+  | keyed { quant: Quant.extreme, over_set: Ranged, keys: Many[KeyBy] }
+  | `match` { subject: Id[Expr], arms: Many[Case] }
+  subset typed = name | field | apply | `none` | optional | tuple | refine
+
+record Member { name: Name }
+enum CollectionKind = list | set
+record MapEntry { key: Id[Expr], value: Id[Expr] }
+enum Quant = every | some | count_of | sum_of | each_of | least | greatest
+  subset extreme = least | greatest
+record Ranged { vars: Many[Id[Name]], set: Id[Expr], filter: Id[Expr]? }
+record KeyBy { base: Id[Expr], desc: bool }
+record Item { item: ItemIs }
+enum ItemIs =
+  | field { name: Id[Member], value: Id[Expr] }
+  | pun { name: Id[Name] }
+  | spread { base: Id[Expr] }
+  | bound { name: Id[Name] }
+
+fn is_type(kind: ExprKind) → bool = (
+  match kind
+  | ExprKind.infix { @sign, etc } → sign ∈ { Punct.union, Punct.inter }
+  | _ → kind ∈ ExprKind.typed
+)
+rule no_operator_but_a_join_or_a_meet_writes_a_type must then (
+  ∀ sign ∈ InfixOp
+  · (
+    ∀ side ∈ Id[Expr]
+    · (
+      is_type(ExprKind.infix { left = side, sign, right = side })
+      ⇔ infix_level(sign) ∈ { Tightness.add, Tightness.mul } ∧ sign ∈ { Punct.union, Punct.inter }
+    )
+  )
+)
+
+section patterns
+
+record Pat { pat: PatIs }
+enum PatIs =
+  | wild
+  | bind { name: Id[Name], type_of: Id[Expr]? }
+  | of_type { type_of: Id[Expr] }
+  | named { path: Path, fields: FieldPats? }
+  | number { low: Signed, high: Signed? }
+  | text { text: text }
+  | truth { value: bool }
+  | `none`
+  | set { items: Many[Id[Pat]] }
+  | list { items: list[Id[Pat]], rest: Rest? }
+  | tuple { items: (list[Id[Pat]] where length(self) ≥ 2) }
+record Signed { negative: bool, number: Num }
+record FieldPats { fields: list[FieldPat], more: bool }
+enum FieldPat = field { name: Id[Member], pat: Id[Pat] } | bind { name: Id[Name] }
+enum Rest = bind { name: Id[Name] } | unmatched
+record Path { head: Id[Name], rest: list[Id[Member]] }
+record Case { pats: list[Id[Pat]], guard: Id[Expr]?, value: Id[Expr] }
+
+section occasions
+
+enum FieldValue =
+  | plain
+  | list_of { values: list[FieldValue] }
+  | set_of { values: list[FieldValue] }
+  | construction { built: Built }
+  | unread
+enum FieldGiven = field { value: FieldValue } | bound | other
+enum HeadWritten = path | other_expression | asked
+record Built { head: HeadWritten, items: list[FieldGiven] }
+enum Occasion = pattern | refused | left_as_written | dropped
+
+fn value_reads(value: FieldValue) → bool = (
+  match value
+  | FieldValue.plain → true
+  | FieldValue.list_of { @values } → (∀ v ∈ values · value_reads(v))
+  | FieldValue.set_of { @values } → (∀ v ∈ values · value_reads(v)) ∧ values ≠ []
+  | FieldValue.construction { @built } → built_reads(built)
+  | FieldValue.unread → false
+)
+fn item_reads(item: FieldGiven) → bool = (
+  match item
+  | FieldGiven.field { @value } → value_reads(value)
+  | FieldGiven.bound → true
+  | FieldGiven.other → false
+)
+fn built_reads(built: Built) → bool = (
+  built.head = HeadWritten.path ∧ (∀ item ∈ built.items · item_reads(item))
+)
+
+fn occasion_of(built: Built) → Occasion = (
+  match (built_reads(built), FieldGiven.bound ∈ built.items, built.head)
+  | (true, _, _) → Occasion.pattern
+  | (false, true, _) → Occasion.refused
+  | (false, false, HeadWritten.asked) → Occasion.dropped
+  | (false, false, _) → Occasion.left_as_written
+)
+rule a_construction_that_binds_is_a_pattern_or_an_error must then (
+  ∀ built ∈ Built
+  · FieldGiven.bound ∈ built.items ⇒ occasion_of(built) ∈ { Occasion.pattern, Occasion.refused }
+)
+rule one_field_that_does_not_read_leaves_no_pattern must then (
+  ∀ built ∈ Built · FieldGiven.other ∈ built.items ⇒ occasion_of(built) ≠ Occasion.pattern
+)
+fn is_stray(among_a_rules_disjuncts: bool, taken_as: Occasion) → bool = (
+  ¬ among_a_rules_disjuncts ∨ taken_as ∈ { Occasion.left_as_written, Occasion.dropped }
+)
+rule a_bind_is_read_by_a_pattern_or_is_an_error must then (
+  ∀ built ∈ Built
+  · (
+    is_stray(false, occasion_of(built))
+    ∧ (is_stray(true, occasion_of(built)) ⇒ ¬ built_reads(built) ∧ FieldGiven.bound ∉ built.items)
+  )
+)

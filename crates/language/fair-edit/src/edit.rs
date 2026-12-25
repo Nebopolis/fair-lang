@@ -21,7 +21,7 @@ use crate::node::NodePart;
 use crate::refused::{Error, Refusal};
 
 /// An edit of the design tool, each node named as a person names it and
-/// each file by its path under `design/`.
+/// each file by its path under the design folder.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum EditRequest {
     /// Renames a node or a member, and every name of it.

@@ -1,0 +1,37 @@
+[package]
+name = "fair-deliver"
+description = "Deliverables of the .fair language: what a project ships, declared on the design's folders, with the kinds output targets declare, each deliverable's scope over the design, and its checks"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Names, paths, parts, keys, words, and the finding codes a kind declares.
+fair-base = { path = "../../foundation/fair-base" }
+# The interpretation handle, folders view, and delivered trait bound over resolved deliverables.
+fair-interp = { path = "../fair-interp" }
+# The error a line that declares no deliverable rests on.
+fair-lang-base = { path = "../fair-lang-base" }
+# The model handles deliverables and checks read from.
+fair-sema = { path = "../fair-sema" }
+# The roles the module's marks fill, its own enum, hold and accept selectors, and std load errors.
+fair-names = { path = "../fair-names" }
+# The `deliver` module builder, scope rules, attribute paths, and std loading for the fixture.
+fair-std = { path = "../fair-std" }
+# The syntax nodes, paths, made lines, and parser types used by deliverables and the fixture.
+fair-syntax = { path = "../fair-syntax" }
+# A kind's, layer's and check's names and a finding's citations are serialized.
+serde = { workspace = true, features = ["std", "derive"] }
+# The schema of a plain name, such as a kind's or layer's, where a call names one.
+schemars = { workspace = true, features = ["std"] }
+# The derives of the roles the module's marks fill and of its own enum.
+fair-lang-derive = { path = "../fair-lang-derive" }
+
+[features]
+# The language's own test kinds, for its cases and tests; no shipped crate enables it.
+fixture = []
+
+[lints]
+workspace = true

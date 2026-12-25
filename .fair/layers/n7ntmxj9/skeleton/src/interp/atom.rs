@@ -1,0 +1,154 @@
+//! What one value the session asks a domain for stands for: read of its
+//! root through these fields exactly. Within one goal, two reads of one
+//! thing are one value. Its fields are never cut as a [`Place`]'s are,
+//! since `a.next` and `a.next.next` are two values.
+
+use std::rc::Rc;
+
+use fair_base::{Cited, CitedText};
+use fair_syntax::NodeRef;
+
+use crate::moment::Moment;
+use fair_names::symbols::forms::FormLocal;
+use fair_names::symbols::{ConstId, FieldId, Group as _, OpId, Sym, Symbols, VarId};
+use fair_sema::model::machine::Event;
+use fair_sema::model::place::{Place, Root, said_through};
+
+/// The run a body is read in. A body a step reads more than once names a
+/// call of its own in each run, though its node is one.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(super) enum Run {
+    /// The step's own, or the goal's.
+    Step,
+    /// The body or the rules of what a call calls, as that call reads them.
+    Of(Rc<Site>),
+    /// The body of a binder that lists its members, as the run around the
+    /// binder reads it of the tuple at these places of the members listed.
+    Members(Rc<(Run, Box<[usize]>)>),
+}
+
+/// One call a body names, in one run of the body: its node there. Whether
+/// the step makes it and what it gives are its own.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(super) struct Site {
+    pub(super) run: Run,
+    pub(super) at: NodeRef,
+}
+
+impl Site {
+    /// What the call gives, an atom of its own.
+    pub(super) fn result(&self) -> Atom {
+        todo!()
+    }
+}
+
+/// What an atom's value is read of.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(super) enum AtomOf {
+    /// A local of a body the goal reads that nothing in the goal binds,
+    /// by its symbol.
+    Local(Sym),
+    /// A const whose value the check does not compute: a choice of the
+    /// design, with what bounds it assumed.
+    Const(ConstId),
+    /// What the root of a place holds at a moment of the step, which is
+    /// one value whichever body reads it.
+    Held(Root, Moment),
+    /// What the event a step takes carries: a variant's payload.
+    Event(Event),
+    /// The `0`-based input parameter carried by an op served by a step.
+    OpArg(OpId, usize),
+    /// A value the design leaves undecided, by the node of its term.
+    Undecided(NodeRef),
+    /// What an operator over the states of a run gives, by the node of
+    /// its term: any value of its type at one state.
+    Temporal(NodeRef),
+    /// That the step makes the call a rule of a call it makes names: the
+    /// rule's world may have it made or not.
+    Made(Site),
+    /// What the call the step makes gives: an effect's result or an op's
+    /// answer.
+    Result(Site),
+    /// What the step that serves the op answers it.
+    Answer(OpId),
+    /// Which of its events a step that takes several takes.
+    Taken,
+}
+
+/// One value, read of its root through its fields.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(super) struct Atom {
+    pub(super) root: AtomOf,
+    pub(super) fields: Box<[FieldId]>,
+}
+
+impl Atom {
+    /// The value `root` stands for itself.
+    pub(super) fn of(root: AtomOf) -> Atom {
+        todo!()
+    }
+
+    /// What `place` holds at `moment`.
+    pub(super) fn held(place: &Place, moment: Moment) -> Atom {
+        todo!()
+    }
+
+    /// Its field `field`.
+    pub(super) fn with(&self, field: FieldId) -> Atom {
+        todo!()
+    }
+
+    /// Its fields `path`, in turn.
+    pub(super) fn under(&self, path: &[FieldId]) -> Atom {
+        todo!()
+    }
+
+    /// The atom it is a field of, with that field.
+    pub(super) fn parent(&self) -> Option<(Atom, FieldId)> {
+        todo!()
+    }
+
+    /// The root and moment of a place's atom, none for any other.
+    pub(super) const fn held_at(&self) -> Option<(Root, Moment)> {
+        todo!()
+    }
+
+    /// Whether this atom reads `place`, a field under it, or an enclosing
+    /// record that contains it, at any moment.
+    pub(super) fn overlaps_place(&self, place: &Place) -> bool {
+        todo!()
+    }
+
+    /// What the same place holds at `moment`, where the atom is a place's:
+    /// any other atom is itself.
+    pub(super) fn at(&self, moment: Moment) -> Atom {
+        todo!()
+    }
+
+    /// Whether nothing the goal states decides it: a whole input, or a
+    /// choice of the design.
+    pub(super) fn is_free(&self) -> bool {
+        todo!()
+    }
+
+    /// Whether it is what a place holds once a call of the step wrote it.
+    pub(super) fn is_written(&self) -> bool {
+        todo!()
+    }
+
+    /// Whether it is an input of the step a goal is asked across: what a
+    /// place holds before it, what its event carries, which event it
+    /// takes, a const or a value the design leaves undecided, rather than
+    /// what the step's calls give. What `now` holds is an input at any
+    /// moment.
+    pub(super) fn is_input(&self, now: VarId) -> bool {
+        todo!()
+    }
+
+    /// What it stands for in a witness, each design name cited: its root
+    /// and the fields read of it, as a place says them, then the mark of
+    /// its moment.
+    pub(super) fn shown(&self, symbols: &Symbols) -> CitedText<Cited> {
+        todo!()
+    }
+}

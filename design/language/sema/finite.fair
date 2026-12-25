@@ -1,0 +1,140 @@
+# fair
+use language.names { NodePath }
+use std.sets
+
+section a_finite_model_of_a_machine
+
+pub enum FieldValues = truths | named | counts
+pub record StateFieldSpec {
+  name: text,
+  values: FieldValues,
+  domain: list[text],
+  numbers: list[int]
+}
+  op count_read_as(self, n: int) → int? = (
+    match (max at ∈ self.numbers where at ≤ n by at)
+    | none → none
+    | @last → (match last = n ∨ (∀ at ∈ self.numbers · at ≤ n) | true → last | false → none)
+  )
+
+pub enum StateExpr =
+  | always
+  | never
+  | phase_is { phase: text }
+  | field_is { field: text, value: text }
+  | input_is { input: text, value: text }
+  | negated { of: StateExpr }
+  | all { of: list[StateExpr] }
+  | any { of: list[StateExpr] }
+  | implied { lhs: StateExpr, rhs: StateExpr }
+  pub op eval(self, phase: text, fields: map[text, text], inputs: map[text, text]) → bool = (
+    match self
+    | StateExpr.always → true
+    | StateExpr.never → false
+    | StateExpr.phase_is { phase = @named } → phase = named
+    | StateExpr.field_is { @field, @value } → lookup(fields, field) = value
+    | StateExpr.input_is { @input, @value } → lookup(inputs, input) = value
+    | StateExpr.negated { @`of` } → ¬ `of`.eval(phase, fields, inputs)
+    | StateExpr.all { @`of` } → (∀ one ∈ `of` · one.eval(phase, fields, inputs))
+    | StateExpr.any { @`of` } → (∃ one ∈ `of` · one.eval(phase, fields, inputs))
+    | StateExpr.implied { @lhs, @rhs } → (
+      lhs.eval(phase, fields, inputs) ⇒ rhs.eval(phase, fields, inputs)
+    )
+  )
+  op reads_input(self) → bool = (
+    match self
+    | StateExpr.input_is { etc } → true
+    | StateExpr.negated { @`of` } → `of`.reads_input()
+    | StateExpr.all { @`of` } → (∃ one ∈ `of` · one.reads_input())
+    | StateExpr.any { @`of` } → (∃ one ∈ `of` · one.reads_input())
+    | StateExpr.implied { @lhs, @rhs } → lhs.reads_input() ∨ rhs.reads_input()
+    | _ → false
+  )
+  pub op may_hold(
+    self,
+    phase: text,
+    fields: map[text, text],
+    worlds: list[map[text, text]]?
+  ) → bool = (
+    match worlds | none → true | @listed → (∃ world ∈ listed · self.eval(phase, fields, world))
+  )
+
+const most_values: int = 4096
+
+fn worlds_listed(sizes: list[int], listed: int) → bool
+  | [], @listed → listed ≤ most_values
+  | [@size, ...@rest], @listed → listed × size ≤ most_values ∧ worlds_listed(rest, listed × size)
+  rule none_past_the_most must then result ∧ sizes = [] ⇒ listed ≤ most_values
+
+pub enum FieldNext =
+  | set_to { value: text }
+  | exclude { value: text }
+  | among { values: list[text] }
+  | `when` { holds: StateExpr, then_next: FieldNext, otherwise: FieldNext }
+  | anything
+  pub op values(self, field: StateFieldSpec, phase: text, known: map[text, text]) → list[text] = (
+    match self
+    | FieldNext.set_to { @value } → (
+      match value ∈ field.domain | true → [value] | false → field.domain
+    )
+    | FieldNext.exclude { @value } → (each one ∈ field.domain where one ≠ value · one)
+    | FieldNext.among { values = @listed } → (each one ∈ field.domain where one ∈ listed · one)
+    | FieldNext.when { @holds, @then_next, @`otherwise` } → (
+      match holds.eval(phase, known, {})
+      | true → then_next.values(field, phase, known)
+      | false → `otherwise`.values(field, phase, known)
+    )
+    | FieldNext.anything → field.domain
+  )
+
+section what_the_finite_model_leaves_out
+
+pub enum ModelLoss =
+  | guard { step: text }
+  | update { rule: NodePath }
+  | rule_unread { rule: NodePath }
+  | exits { step: text }
+  | unanswered { state: text, event: text }
+  | between { one: Between }
+  | var_out { var: NodePath, why: VarOut, rules: list[NodePath] }
+pub enum VarOut = shared | name_taken
+
+pub record Between { rule: NodePath, after: NodePath, next: NodePath }
+pub record FiniteStep {
+  guard: StateExpr?,
+  guard_whole: bool,
+  updates: map[text, FieldNext],
+  lost: list[NodePath],
+  between: list[Between],
+  said: text
+}
+  pub op losses(self) → list[ModelLoss] = (
+    (match self.guard_whole | true → [] | false → [ModelLoss.guard { step = self.said }])
+    ++ (each lost ∈ self.lost · ModelLoss.update { rule = lost })
+    ++ (each one ∈ self.between · ModelLoss.between { one })
+  )
+
+pub rule r_a_model_with_no_loss_read_the_whole_step must then (
+  ∀ step ∈ FiniteStep · step.losses() = [] ⇔ step.guard_whole ∧ step.lost = [] ∧ step.between = []
+)
+pub rule r_a_step_leaves_a_value_of_the_field must then (
+  ∀ field ∈ StateFieldSpec
+  · (
+    ∀ value ∈ text
+    · (
+      ∀ one ∈ (
+        FieldNext.set_to { value }.values(field, "", {})
+        ++ FieldNext.exclude { value }.values(field, "", {})
+      )
+      · one ∈ field.domain
+    )
+  )
+)
+pub rule r_too_many_worlds_may_hold must then ∀ expr ∈ StateExpr · expr.may_hold("", {}, none)
+pub rule r_a_count_past_the_last_reads_as_the_last must then (
+  ∀ field ∈ StateFieldSpec
+  · (
+    field.numbers = [0, 1, 2]
+    ⇒ field.count_read_as(7) = 2 ∧ field.count_read_as(1) = 1 ∧ field.count_read_as(-1) = none
+  )
+)

@@ -1,0 +1,222 @@
+# fair
+use std.graph
+use std.sets
+use language.names { FieldId, RecordId, Sym }
+
+section factors
+
+type Power = int where self > 0
+pub type Depth = int where self ≥ 0
+
+pub enum Factor =
+  | field { of: FieldId }
+  | key { by: FieldId, among: FieldId? }
+  | input { of: Sym }
+  | given_by { function: Sym, call: Depth }
+  | unnamed
+
+pub opaque record Monomial { powers: map[Factor, Power] }
+  pub op one() → Monomial = Monomial { powers = {} }
+  pub op of_factor(factor: Factor) → Monomial
+    rule a_factor_alone_has_power_one must then (
+      ∀ f ∈ Factor · match f = factor | true → result.power(f) = 1 | false → result.power(f) = 0
+    )
+  op power(self, factor: Factor) → Depth = (
+    match lookup(self.powers, factor) | none → 0 | @held → held
+  )
+  pub op times(self, other: Monomial) → Monomial
+    rule powers_add must then ∀ f ∈ Factor · result.power(f) = self.power(f) + other.power(f)
+  pub op divides(self, other: Monomial) → bool = (
+    ∀ f ∈ sets.keys(self.powers) · self.power(f) ≤ other.power(f)
+  )
+    rule no_smaller_power_is_enough_to_divide must when (
+      ∀ f ∈ Factor · self.power(f) ≤ other.power(f)
+    ) then result
+    rule dividing_both_ways_is_the_same_powers must when result ∧ other.divides(self) then (
+      ∀ f ∈ Factor · self.power(f) = other.power(f)
+    )
+  pub op without_part(self, part: Monomial) → Monomial
+    rule powers_subtract must when part.divides(self) then (
+      ∀ f ∈ Factor · result.power(f) = self.power(f) - part.power(f)
+    )
+  pub op highest(self) → Depth
+    rule highest_is_a_power_no_factor_passes must then (
+      (∀ f ∈ Factor · self.power(f) ≤ result)
+      ∧ (result = 0 ∨ (∃ f ∈ sets.keys(self.powers) · self.power(f) = result))
+    )
+
+section ownership
+
+pub enum Class = fixed | limited | growing
+
+enum Standing = limit | owned { by: RecordId } | unstructured
+
+pub opaque record Growth {
+  unions: map[FieldId, Joins],
+  owns: map[RecordId, set[RecordId]],
+  depth: map[RecordId, Depth],
+  standing: map[FieldId, Standing],
+  numbers: set[Sym]
+}
+  pub op size(self, factor: Factor) → Monomial
+    rule a_factor_that_joins_nothing_is_its_own_size must when (
+      match factor | Factor.field { of = @one } → lookup(self.unions, one) = none | _ → true
+    ) then result = Monomial.of_factor(factor)
+    rule a_union_is_its_owners_fan_out_times_each_members must when graph.acyclic(
+      self.joining()
+    ) then (
+      match factor
+      | Factor.field { of = @one } → (
+        match lookup(self.unions, one)
+        | none → true
+        | @joins → (
+          result
+          = self.size(Factor.field { of = joins.over }).times(
+            self.size(Factor.field { of = joins.of_each })
+          )
+        )
+      )
+      | _ → true
+    )
+  op joining(self) → set[graph.edge[FieldId]]
+    rule a_union_leads_to_both_fields_it_joins must then (
+      ∀ from_field, to_field ∈ FieldId
+      · (
+        graph.edge { from = from_field, to = to_field } ∈ result
+        ⇔ (
+          match lookup(self.unions, from_field)
+          | none → false
+          | @joins → to_field = joins.over ∨ to_field = joins.of_each
+        )
+      )
+    )
+  op stands(self, factor: Factor) → Standing
+    | _, Factor.field { of = @one } → self.field_stands(one)
+    | _, Factor.input { of = @one } when one ∈ self.numbers → Standing.limit
+    | _, Factor.key { among = @one, etc } when one ≠ none → (
+      match self.field_stands(one) | Standing.limit → Standing.unstructured | @same → same
+    )
+    | _, _ → Standing.unstructured
+  op field_stands(self, one: FieldId) → Standing = (
+    match lookup(self.standing, one) | none → Standing.unstructured | @known → known
+  )
+  op reads_as_wide(self, factor: Factor) → Width = (
+    match self.stands(factor)
+    | Standing.limit → Width { class = Class.limited, unowned = false, depth = 0 }
+    | Standing.owned { by = @record_id } → Width {
+      class = Class.growing,
+      unowned = false,
+      depth = match lookup(self.depth, record_id) | none → 0 | @deep → deep
+    }
+    | Standing.unstructured → Width { class = Class.growing, unowned = true, depth = 0 }
+  )
+    rule a_plain_number_reads_least must when self.stands(factor) = Standing.limit then (
+      ∀ other ∈ Factor · result.no_wider(self.reads_as_wide(other))
+    )
+    rule a_collection_no_owner_states_reads_widest must when (
+      self.stands(factor) = Standing.unstructured
+    ) then ∀ other ∈ Factor · self.reads_as_wide(other).no_wider(result)
+    rule only_a_plain_number_does_not_grow must then (
+      result.class = Class.growing ⇔ self.stands(factor) ≠ Standing.limit
+    )
+  pub op width(self, size: Monomial) → Width
+    rule the_widest_factor_says_the_width must then (
+      match size.powers = {}
+      | true → result = Width { class = Class.fixed, unowned = false, depth = 0 }
+      | false → (
+        (∃ f ∈ sets.keys(size.powers) · self.reads_as_wide(f) = result)
+        ∧ (∀ f ∈ sets.keys(size.powers) · self.reads_as_wide(f).no_wider(result))
+      )
+    )
+  pub op stands_for(self, factor: Factor, most: Monomial) → bool = (
+    match factor
+    | Factor.key → ¬ self.reads_as_wide(factor).no_wider(self.width(most))
+    | _ → self.width(most).no_wider(self.reads_as_wide(factor))
+  )
+    rule a_keyed_pick_never_stands_for_what_is_as_wide must when (
+      factor is Factor.key ∧ self.width(most) = self.reads_as_wide(factor)
+    ) then ¬ result
+    rule any_other_factor_stands_for_a_limit_as_wide must when (
+      ¬ (factor is Factor.key) ∧ self.width(most) = self.reads_as_wide(factor)
+    ) then result
+  pub op past(self, ceiling: Ceiling, size: Monomial) → Monomial
+    rule past_keeps_exactly_what_the_ceiling_refuses must then (
+      ∀ f ∈ Factor
+      · (
+        match size.power(f) > 0 ∧ ¬ self.admits(ceiling, f, size.power(f))
+        | true → result.power(f) = size.power(f)
+        | false → result.power(f) = 0
+      )
+    )
+  op admits(self, ceiling: Ceiling, factor: Factor, times: Power) → bool = (
+    match (ceiling, factor)
+    | (Ceiling.constant, _) → false
+    | (Ceiling.all, _) → times = 1
+    | (Ceiling.within { @size }, Factor.key { among = @among, etc }) when among ≠ none → (
+      times = 1 ∧ self.size(Factor.field { of = among }).divides(size)
+    )
+    | (Ceiling.within { @size }, _) → (
+      self.stands(factor) = Standing.limit ∨ times ≤ size.power(factor)
+    )
+    | (Ceiling.data_of { of = @top }, _) → (
+      match self.stands(factor)
+      | Standing.limit → true
+      | Standing.owned { by = @owner } → self.is_below(top, owner)
+      | Standing.unstructured → false
+    )
+  )
+    rule a_plain_budget_admits_no_factor must when ceiling = Ceiling.constant then ¬ result
+    rule a_budget_of_all_takes_each_factor_once must when ceiling = Ceiling.all then (
+      result ⇔ times = 1
+    )
+    rule a_size_fits_its_own_ceiling must when ¬ (factor is Factor.key) then (
+      ∀ size ∈ Monomial · ceiling = Ceiling.within { size } ∧ times = size.power(factor) ⇒ result
+    )
+    rule a_plain_number_fits_every_ceiling_that_names_data must when (
+      self.stands(factor) = Standing.limit ∧ (ceiling is within ∨ ceiling is data_of)
+    ) then result
+    rule a_collection_no_owner_states_is_no_records_data must when (
+      ceiling is data_of ∧ self.stands(factor) = Standing.unstructured
+    ) then ¬ result
+  op is_below(self, top: RecordId, owner: RecordId) → bool = (
+    owner ∈ graph.reach(self.ownership(), { top })
+  )
+    rule a_record_is_within_its_own_data must when owner = top then result
+  op ownership(self) → set[graph.edge[RecordId]]
+    rule each_owned_record_is_one_edge_below must then (
+      ∀ above, below ∈ RecordId
+      · (
+        graph.edge { from = above, to = below } ∈ result
+        ⇔ (match lookup(self.owns, above) | none → false | @held → below ∈ held)
+      )
+    )
+
+record Joins { over: FieldId, of_each: FieldId }
+
+pub opaque record Width { class: Class, unowned: bool, depth: Depth }
+  op no_wider(self, other: Width) → bool = (
+    match self.class = other.class
+    | false → self.class = Class.fixed ∨ other.class = Class.growing
+    | true → (
+      match self.unowned = other.unowned | false → other.unowned | true → self.depth ≥ other.depth
+    )
+  )
+
+pub enum Ceiling = constant | within { size: Monomial } | data_of { of: RecordId } | all
+
+rule widths_are_one_order must then (
+  ∀ a, b, c ∈ Width
+  · (
+    (a.no_wider(b) ∨ b.no_wider(a))
+    ∧ (a.no_wider(b) ∧ b.no_wider(a) ⇒ a = b)
+    ∧ (a.no_wider(b) ∧ b.no_wider(c) ⇒ a.no_wider(c))
+  )
+)
+
+rule a_keyed_pick_is_never_a_plain_number must then (
+  ∀ g ∈ Growth
+  · (
+    ∀ by_field ∈ FieldId
+    · ∀ among ∈ FieldId? · g.stands(Factor.key { by = by_field, among }) ≠ Standing.limit
+  )
+)

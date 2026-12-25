@@ -1,0 +1,40 @@
+# fair
+use std.strings
+
+section how_a_wire_spells_a_name
+
+pub enum WireCase = snake | kebab | camel | pascal | screaming | screaming_kebab | lower | upper
+fn spell(case: WireCase, words: list[text]) → text
+  | snake, @ws → strings.lower(strings.join(ws, "_"))
+  | kebab, @ws → strings.lower(strings.join(ws, "-"))
+  | camel, [] → ""
+  | camel, [@first_word, ...@rest] → (
+    strings.lower(first_word) ++ strings.join(each w ∈ rest · capital(w), "")
+  )
+  | pascal, @ws → strings.join(each w ∈ ws · capital(w), "")
+  | screaming, @ws → raised(strings.join(ws, "_"))
+  | screaming_kebab, @ws → raised(strings.join(ws, "-"))
+  | lower, @ws → strings.lower(strings.join(ws, ""))
+  | upper, @ws → raised(strings.join(ws, ""))
+fn capital(w: text) → text = (
+  raised(strings.head(w, 1)) ++ strings.lower(strings.tail(w, length(w) - 1))
+)
+fn raised(t: text) → text ∈ text where strings.lower(self) = strings.lower(t)
+
+pub record Spelt { words: list[text], wire: text? }
+pub record WireMarks { case: WireCase?, names: list[text?] }
+pub fn wire_marks(spelt: list[Spelt]) → WireMarks = (
+  match best_case(spelt)
+  | @case → WireMarks {
+    case = match case | snake → none | _ → case,
+    names = each s ∈ spelt · match s.wire = spell(case, s.words) | true → none | false → s.wire
+  }
+)
+  rule each_member_is_told_apart_or_spelled must then length(result.names) = length(spelt)
+fn best_case(spelt: list[Spelt]) → WireCase ∈ WireCase where (
+  (∀ other ∈ WireCase · spells(self, spelt) ≥ spells(other, spelt))
+  ∧ ((∀ other ∈ WireCase · spells(snake, spelt) ≥ spells(other, spelt)) ⇒ self = snake)
+)
+fn spells(case: WireCase, spelt: list[Spelt]) → int = (
+  count s ∈ spelt · s.wire = spell(case, s.words)
+)

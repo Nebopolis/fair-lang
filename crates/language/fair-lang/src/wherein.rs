@@ -33,7 +33,7 @@ impl Whereabouts {
 
 impl fmt::Display for Whereabouts {
     /// A design file's line as [`Located`] shows it, under the design's folder
-    /// where that is not `design/`, or the path of std's item.
+    /// where that is not the design folder, or the path of std's item.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.0 {
             Where::Design(at, home) => {

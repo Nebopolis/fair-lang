@@ -1,0 +1,170 @@
+# fair
+via deliver.code { path = "../crates/foundation/fair-base", adopted = true, lang = rust }
+use std.cost
+use std.strings
+
+section saved_words
+
+pub interface Word
+  op word() → text
+
+pub record Unparsed { what: text, text: text }
+  provides OwnWords[Uncited]
+    op words = crate_words([Piece.text { text = "no " ++ this.what ++ " `" ++ this.text ++ "`" }])
+  provides Fails[Uncited]
+    op failure = Failure.invalid
+
+pub opaque record SavedText { text: text = "" }
+  provides Word
+    op word = this.text
+  pub op `of`(value: Word) → SavedText = SavedText { text = value.word() }
+  pub op add(self, value: Word) → SavedText = SavedText { text = self.text ++ value.word() }
+  pub op fixed(self, piece: text) → SavedText = SavedText { text = self.text ++ piece }
+    via reject { kind = compile_fail }
+
+pub interface Numbered
+  ...Word
+  op prefix() → text
+  op number() → NonNeg
+
+pub rule r_an_id_is_spelled_as_its_prefix_then_its_number must when Numbered.number then (
+  this.word() = this.prefix() ++ strings.decimal(answer)
+)
+
+pub rule r_an_id_s_prefix_is_lower_case_letters must when Numbered.prefix then all_in(
+  answer,
+  lower_letters
+)
+
+pub fn numbered_digits(prefix: text, raw: text) → text? = (
+  match (starts_with(raw, prefix), strings.tail(raw, length(raw) - length(prefix)))
+  | (true, @digits) when digits = "0" ∨ is_plain_number(digits) → digits
+  | _ → none
+)
+
+fn is_plain_number(digits: text) → bool = (
+  digits ≠ "" ∧ all_in(digits, decimal_digits) ∧ ¬ starts_with(digits, "0")
+)
+
+const change_prefix: text = "c"
+
+rule r_an_id_is_its_prefix_and_plain_digits must then (
+  (∀ digits ∈ ["0", "12"] · numbered_digits(change_prefix, change_prefix ++ digits) = digits)
+  ∧ (
+    ∀ digits ∈ ["", "012", "00", "+1", "1x"]
+    · numbered_digits(change_prefix, change_prefix ++ digits) = none
+  )
+  ∧ numbered_digits(change_prefix, "12") = none
+  ∧ numbered_digits("", change_prefix) = none
+)
+
+pub record Separated { values: list[text], sep: (text where length(self) = 1) } where (
+  values ≠ [""] ∧ (∀ value ∈ values · ¬ strings.contains(value, sep))
+)
+  provides Word
+    op word = strings.join(this.values, this.sep)
+  pub op parse(raw: text, sep: (text where length(self) = 1)) → list[text] = (
+    match raw | "" → [] | _ → parts(raw, sep)
+  )
+
+section what_the_crate_promises
+
+pub rule r_text_reads_back_as_the_value_it_saves must then (
+  (∀ n ∈ Name · Name.parse(n.word()) = Result.ok { value = n })
+  ∧ (∀ c ∈ Cell · Cell.parse(c.word()) = Result.ok { value = c })
+  ∧ (∀ m ∈ ModelName · ModelName.parse(m.word()) = Result.ok { value = m })
+  ∧ (∀ b ∈ BranchName · BranchName.parse(b.word()) = Result.ok { value = b })
+)
+
+pub rule r_ids_read_back must then (
+  (∀ k ∈ NodeKey · parse_node_key(k) = Result.ok { value = k })
+  ∧ (∀ h ∈ ShortHash · ShortHash.parse(h.word()) = Result.ok { value = h })
+  ∧ (∀ d ∈ Digest · Digest.parse(d.word()) = Result.ok { value = d })
+  ∧ (∀ j ∈ JobHash · JobHash.parse(j.word()) = Result.ok { value = j })
+  ∧ (∀ o ∈ ObjectId · Oid.parse(o.word()) = Result.ok { value = o })
+)
+
+pub rule r_paths_read_back must then (
+  (∀ p ∈ RepoPath · RepoPath.parse(p.word()) = Result.ok { value = p })
+  ∧ (∀ n ∈ NamedPath · NamedPath.parse(n.word()) = Result.ok { value = n })
+  ∧ (∀ i ∈ InDeliverable · InDeliverable.parse(i.word()) = Result.ok { value = i })
+)
+
+pub rule r_kinds_read_back must then (
+  (∀ s ∈ Severity · Severity.parse(s.word()) = Result.ok { value = s })
+  ∧ (∀ f ∈ Failure · Failure.parse(f.word()) = Result.ok { value = f })
+  ∧ (∀ t ∈ Tier · Tier.parse(t.word()) = Result.ok { value = t })
+  ∧ (∀ s ∈ Speaker · Speaker.parse(s.word()) = Result.ok { value = s })
+  ∧ (∀ k ∈ EditKind · EditKind.parse(k.word()) = Result.ok { value = k })
+  ∧ (∀ o ∈ CommitOrigin · CommitOrigin.parse(o.word()) = Result.ok { value = o })
+)
+
+pub rule r_report_kinds_read_back must then (
+  ∀ k ∈ ReportKind · ReportKind.parse(k.word()) = Result.ok { value = k }
+)
+
+pub rule r_finding_kinds_read_back must then (
+  ∀ k ∈ FindingKind · FindingKind.parse(k.word()) = Result.ok { value = k }
+)
+
+pub rule r_a_word_no_kind_has_is_refused must then (
+  Severity.parse(not_a_word) = refused_read("severity", not_a_word)
+  ∧ Failure.parse(not_a_word) = refused_read("kind of failure", not_a_word)
+  ∧ Tier.parse(not_a_word) = refused_read("model's tier", not_a_word)
+  ∧ Speaker.parse(not_a_word) = refused_read("speaker", not_a_word)
+  ∧ EditKind.parse(not_a_word) = refused_read("edit's kind", not_a_word)
+  ∧ CommitOrigin.parse(not_a_word) = refused_read("commit's origin", not_a_word)
+  ∧ ReportKind.parse(not_a_word) = refused_read("report kind", not_a_word)
+  ∧ FindingKind.parse(not_a_word) = refused_read("finding kind", not_a_word)
+)
+
+const not_a_word: text = "no such word"
+
+section reading_text
+
+fn read_as[T](raw: text, what: text, held: T?) → Result[T, Unparsed] = (
+  match held | none → refused_read(what, raw) | @value → Result.ok { value = value }
+)
+
+fn refused_read[T](what: text, raw: text) → Result[T, Unparsed] = Result.err {
+  error = Unparsed { what = what, text = raw }
+}
+
+fn all_in(raw: text, allowed: text) → bool = ∀ c ∈ strings.chars(raw) · strings.contains(allowed, c)
+
+fn parts(raw: text, sep: text) → list[text] = split_at(strings.chars(raw), sep, "")
+
+fn split_at(chars: list[text], sep: text, held: text) → list[text]
+  | [], _, _ → [held]
+  | [@c, ...@rest], _, _ when c = sep → [held] ++ split_at(rest, sep, "")
+  | [@c, ...@rest], _, _ → split_at(rest, sep, held ++ c)
+  via cost.uses { n = 1 }
+
+fn replaced(raw: text, sign: text, into: text) → text = strings.join(parts(raw, sign), into)
+
+fn last_of(steps: list[text]) → text = match nth(steps, length(steps) - 1) | none → "" | @s → s
+
+const listed_sample: Separated = Separated { values = ["a", "b"], sep = " " }
+
+rule r_a_list_reads_back_from_its_word must then (
+  Separated.parse(listed_sample.word(), listed_sample.sep) = listed_sample.values
+  ∧ Separated.parse("", listed_sample.sep) = []
+)
+
+section what_the_programs_over_this_language_read
+
+pub rule r_each_call_to_make_again_has_its_own_word must then (
+  ∀ a, b ∈ CallAgain · name_of(a) = name_of(b) ⇒ a = b
+)
+
+pub rule r_a_librarys_own_words_name_nothing_of_a_design must then (
+  ∀ error ∈ Foreign · ∀ piece ∈ error.render() · piece is Piece.text
+)
+
+pub rule r_the_design_checks_name_is_a_name must then Name.parse(design_check_name) is ok
+
+pub rule r_a_rename_a_tied_node_and_an_outline_hold_what_they_name_alone must then (
+  (∀ a, b ∈ Rename · a.from = b.from ∧ a.to = b.to ⇒ a = b)
+  ∧ (∀ a, b ∈ TiedNode · a.fingerprint = b.fingerprint ∧ a.within = b.within ⇒ a = b)
+  ∧ (∀ a, b ∈ Outlined · a.of = b.of ∧ a.sections = b.sections ∧ a.states = b.states ⇒ a = b)
+)

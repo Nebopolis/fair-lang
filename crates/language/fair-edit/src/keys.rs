@@ -28,7 +28,7 @@ impl Starts {
 /// tree.
 #[derive(Clone, Copy)]
 pub struct Sheet<'d> {
-    /// Its path under `design/`.
+    /// Its path under the design folder.
     pub path: &'d DesignPath,
     id: FileId,
     text: &'d str,

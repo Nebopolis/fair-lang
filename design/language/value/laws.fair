@@ -1,0 +1,18 @@
+# fair
+use language.types { TyId }
+
+section what_holds_of_values
+
+rule none_is_below_nothing must then (
+  ∀ v ∈ EvalValue · less(ValueOf.absent, v) = false ∧ less(v, ValueOf.absent) = false
+)
+rule nothing_kept_of_the_left_is_in_the_right must then (
+  ∀ a, b ∈ EvalValue
+  · (
+    ∀ ty ∈ TyId
+    · (
+      is_subset(a, b, (ty, ty)) = Result.ok { value = true }
+      ⇔ set_made(SetMade.without, a, b, (ty, ty)) = Result.ok { value = ValueOf.set { items = {} } }
+    )
+  )
+)

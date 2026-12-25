@@ -1,0 +1,115 @@
+# fair
+use language.base { Name, NonNeg }
+use language.lang_base { Span }
+
+section what_a_person_names
+
+pub opaque record Spot { spot: Spotted }
+  pub op kind(self) → PartKind? = (
+    match self.spot
+    | Spotted.node { @at } → kind_of(at.arena)
+    | Spotted.case { etc } → PartKind.case
+    | Spotted.via { etc } → PartKind.via
+  )
+enum Spotted = node { at: Slot } | case { of_node: Slot, at: NonNeg } | `via` { line: NonNeg }
+
+pub opaque record OwnLine { at: Origin, comment: Origin?, exported: bool }
+  pub op bare(self) → Span? = (
+    match self.at
+    | Origin.made → none
+    | Origin.read { span = @line } → (
+      match self.comment | Origin.read { span = @said } → up_to(line, said) | _ → line
+    )
+  )
+fn up_to(line: Span, said: Span) → Span ∈ Span where (
+  self.file = line.file
+  ∧ self.start = line.start
+  ∧ (
+    self.end
+    = (
+      match (said.start < line.start, said.start > line.end)
+      | (true, _) → line.start
+      | (_, true) → line.end
+      | _ → said.start
+    )
+  )
+)
+pub opaque record Outline { own: list[OwnLine], under: list[(Spot, OwnLine)] }
+pub fn outline_of(file: File, spot: Spot) → Outline ∈ Outline where (
+  ∀ held ∈ self.under
+  · (
+    match (spot.kind(), held.0.kind())
+    | (@holder, @kind) when holder ≠ none ∧ kind ≠ none → kind ∈ holds(holder)
+    | _ → false
+  )
+)
+pub fn extent(own: Span, last: list[Span]) → Span ∈ Span where (
+  self.file = own.file
+  ∧ self.start = own.start
+  ∧ own.end ≤ self.end
+  ∧ (∀ under ∈ last · under.end ≤ self.end)
+  ∧ (self.end = own.end ∨ (∃ under ∈ last · self.end = under.end))
+)
+pub fn tops(file: File) → list[(Spot, OwnLine)] ∈ list[(Spot, OwnLine)] where (
+  length(self) = (count line ∈ file.tree.lines · holds_a_node(line))
+  ∧ (∀ top ∈ self · top.0.kind() ∈ PartKind.declared ∪ { PartKind.flow, PartKind.via })
+)
+fn holds_a_node(line: Line[Top]) → bool = (
+  (match top_slot(line) | none → false | @slot → slot.arena ∉ Arena.inner)
+  ∨ (
+    match line.read
+    | Result.ok { value = Top { line = TopLine.part { part = PartLine { @part } } } } → (
+      part ∈ PartIs.keyed
+    )
+    | _ → false
+  )
+)
+
+section where_a_declaration_states_its_value
+
+pub record Says { types: list[Name], params: list[SaysParam], result: Span?, said_by: SaysBy }
+pub record SaysParam { name: Name, at: Span, ty: Span? }
+pub enum SaysBy = value { at: Span } | member { set: Span, refine: Span? } | cases | nothing | other
+  subset of_a_value = value
+  subset of_a_member = member
+
+fn bound_of(form: Form) → (BoundTo?, bool)? = (
+  match form
+  | Form.fn { @decl } → fork_bound(decl.head)
+  | Form.method { @decl } → fork_bound(decl.head)
+  | Form.const { @decl } → (
+    match decl.head | Result.ok { value = @head } → (head.bound, false) | _ → none
+  )
+  | _ → none
+)
+fn fork_bound[H](head: Forks[H, BoundTo?, Case]) → (BoundTo?, bool)? = (
+  match head
+  | Forks.line { end = @bound, etc } → (bound, false)
+  | Forks.under { etc } → (none, true)
+  | Forks.failed { etc } → none
+)
+fn agrees(said_by: SaysBy, bound: BoundTo?, has_cases: bool) → bool = (
+  match (bound, has_cases)
+  | (_, true) → said_by = SaysBy.cases
+  | (none, false) → said_by = SaysBy.nothing
+  | (BoundTo.value { value = ValueExpr.expr { etc } }, false) → said_by ∈ SaysBy.of_a_value
+  | (BoundTo.member { etc }, false) → said_by ∈ SaysBy.of_a_member
+  | _ → said_by = SaysBy.other
+)
+fn says_what_is_bound(said: Says?, form: Form?) → bool = (
+  match (said, form)
+  | (none, Form.rule { etc }) → false
+  | (none, @some ∈ Form) → bound_of(some) = none
+  | (none, none) → true
+  | (@one ∈ Says, Form.rule { etc }) → one.said_by ∈ SaysBy.of_a_value
+  | (@one ∈ Says, @some ∈ Form) → (
+    match bound_of(some)
+    | (@bound, @has_cases) → agrees(one.said_by, bound, has_cases)
+    | none → false
+  )
+  | _ → false
+)
+pub fn says(file: File, at: Slot) → Says? ∈ Says? where says_what_is_bound(
+  self,
+  lookup(file.tree.store.forms, at)
+)

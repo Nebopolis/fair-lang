@@ -1,0 +1,165 @@
+# fair
+use language.base { NonNeg }
+use language.derive_names { derived_method }
+use std.sets
+
+section a_type_for_each_variant
+
+pub enum Built = unmarked | at_the_types_reach | at_a_narrower_reach | from_its_field
+pub record IsVariant { name: text, holds_nothing: bool, fields: NonNeg, built: Built } where (
+  holds_nothing ⇒ fields = 0
+)
+pub record IsAsked {
+  on: text?,
+  generic: bool,
+  facts: bool,
+  named: bool,
+  opens_types: bool,
+  narrowed: bool,
+  forward: set[Forwarded],
+  phrased: bool,
+  no_eq: bool
+}
+pub enum Forwarded = word | display | from_str | json_schema
+pub record IsImpl { asked: IsAsked, variants: list[IsVariant] }
+  pub op is_unit(self, v: IsVariant) → bool = (
+    v.holds_nothing
+    ∧ (v.built = Built.at_the_types_reach ∨ (self.asked.on = none ∧ v.built = Built.unmarked))
+  )
+  pub op lists_all(self) → bool = ¬ self.asked.generic ∧ (∀ v ∈ self.variants · self.is_unit(v))
+  pub op built_outside(self, v: IsVariant) → bool = (
+    self.asked.on = none ∨ v.built ∈ { Built.at_the_types_reach, Built.from_its_field }
+  )
+
+fn is_refused(asked: IsAsked, variants: list[IsVariant]) → Refused? = (
+  match asked.on
+  | none when asked.generic → Refused.parameter_outside_a_newtype
+  | none when (
+    asked.no_eq ∨ asked.forward ≠ {} ∨ (∃ v ∈ variants · v.built ≠ Built.unmarked)
+  ) → Refused.asks_what_a_newtype_has
+  | _ when asked.narrowed ∧ ¬ asked.opens_types → Refused.narrows_nothing
+  | _ when asked.phrased ∧ Forwarded.word ∉ asked.forward → Refused.phrase_of_no_name
+  | _ when (
+    ¬ asked.phrased ∧ { Forwarded.word, Forwarded.display } ⊆ asked.forward
+  ) → Refused.display_twice
+  | _ when (
+    asked.generic ∧ Forwarded.json_schema ∈ asked.forward
+  ) → Refused.parameter_outside_a_newtype
+  | _ when (
+    asked.named ∧ (¬ asked.facts ∨ asked.generic ∨ (∃ v ∈ variants · ¬ v.holds_nothing))
+  ) → Refused.every_value_of_no_plain_enum
+  | _ when (
+    ∃ v ∈ variants · v.built = Built.from_its_field ∧ v.fields ≠ 1
+  ) → Refused.payload_missing
+  | _ → none
+)
+rule only_a_marked_variant_of_a_newtype_is_built_outside must then (
+  ∀ made ∈ IsImpl
+  · (
+    ∀ v ∈ IsVariant
+    · made.asked.on ≠ none ∧ v.built = Built.unmarked ⇒ ¬ made.built_outside(v) ∧ ¬ made.is_unit(v)
+  )
+)
+rule a_listed_value_is_one_another_crate_may_build must then (
+  ∀ made ∈ IsImpl · made.lists_all() ⇒ (∀ v ∈ made.variants · made.built_outside(v))
+)
+
+section one_dispatch_over_payloads
+
+pub enum VisitAsked = each_reading | facts | mixed
+pub enum Held = nothing | one { ty: Ty } | several
+fn held_types(held: list[Held]) → list[Ty] = (
+  each h ∈ held where h is one · match h | Held.one { @ty } → ty | _ → Ty.param { name = "" }
+)
+fn visit_refused(asked: VisitAsked, generic: bool, held: list[Held]) → Refused? = (
+  match asked
+  | VisitAsked.mixed → Refused.names_no_one_reading
+  | _ when Held.several ∈ held → Refused.several_fields_in_a_variant
+  | VisitAsked.facts when generic → Refused.parameter_outside_a_newtype
+  | VisitAsked.facts when Held.nothing ∈ held → Refused.payload_missing
+  | VisitAsked.each_reading when ¬ sets.distinct(held_types(held)) → Refused.a_payload_type_twice
+  | _ → none
+)
+
+section facts_a_trait_states
+
+pub enum Receiver = no_self | shared_self | other_self
+pub enum FactForm =
+  | constant
+  | function { receiver: Receiver, args: NonNeg }
+  | associated_type
+  | other
+pub record Fact { name: text, form: FactForm }
+pub record FactsAsked { of_payload: bool, phrased: bool }
+pub record Accessor { method: text, fact: text }
+
+fn is_name(fact: Fact) → bool = (
+  (fact.form = FactForm.constant ∧ fact.name = "NAME")
+  ∨ (fact.form = FactForm.function { receiver = Receiver.no_self, args = 0 } ∧ fact.name = "name")
+)
+fn receiver_of(fact: Fact) → Receiver? = (
+  match fact.form | FactForm.function { @receiver, etc } → receiver | _ → none
+)
+fn facts_refused(asked: FactsAsked, items: list[Fact]) → Refused? = (
+  match asked.of_payload
+  | true when asked.phrased → Refused.phrase_of_no_name
+  | true when (∃ f ∈ items · receiver_of(f) ≠ Receiver.shared_self) → Refused.no_fact_of_its_kind
+  | false when (
+    ∃ f ∈ items
+    · (
+      f.form = FactForm.other
+      ∨ receiver_of(f) = Receiver.shared_self
+      ∨ receiver_of(f) = Receiver.other_self
+    )
+  ) → Refused.no_fact_of_its_kind
+  | false when asked.phrased ∧ ¬ (∃ f ∈ items · is_name(f)) → Refused.phrase_of_no_name
+  | _ → none
+)
+fn accessors(items: list[Fact]) → list[Accessor] = (
+  each f ∈ items
+  where f.form ≠ FactForm.associated_type
+  · Accessor {
+    method = match f.form | FactForm.constant → derived_method(f.name) | _ → f.name,
+    fact = f.name
+  }
+)
+
+section codes_schemas_and_copies
+
+pub enum CodeSeverity = error | warning | note | gap
+pub record CodesVariant { code: text, severity: CodeSeverity?, graded: bool, doc: text }
+pub record Code { spelled: text, severity: CodeSeverity?, says: text }
+pub record WordVariant { word: text, unit: bool, doc: text }
+pub enum SerdeText = from_string | try_from_string | transparent | by_its_word
+pub enum SchemaImpl =
+  | a_string { proven_by: SerdeText }
+  | one_of { words: list[WordVariant] }
+  | of_a_copy { name: text, attrs: list[text] }
+
+fn unless_refused[T](why: Refused?, made: T) → Result[T, Refused] ∈ Result[T, Refused] where (
+  match self | Result.ok { @value } → why = none ∧ value = made | Result.err → why ≠ none
+)
+fn codes_refused(variants: list[CodesVariant]) → Refused? = (
+  match sets.distinct(each v ∈ variants · v.code)
+  | _ when (∃ v ∈ variants · v.severity ≠ none ⇔ v.graded) → Refused.weighs_both_or_neither
+  | false → Refused.a_code_twice
+  | true → none
+)
+fn declared(word: text, variants: list[CodesVariant]) → list[Code] = (
+  each v ∈ variants · Code { spelled = word ++ "." ++ v.code, severity = v.severity, says = v.doc }
+)
+fn copies(item: list[text], names: list[text], forms: list[list[text]]) → list[list[text]] = (
+  each values ∈ forms · replaced(item, names, values)
+)
+fn replaced(item: list[text], names: list[text], values: list[text]) → list[text] = (
+  each token ∈ item
+  · (
+    match index(names, token)
+    | none → token
+    | @at → (match nth(values, at) | none → token | @value → value)
+  )
+)
+  rule only_a_name_is_replaced must then (∀ token ∈ item · token ∉ names) ⇒ result = item
+fn read_by_schemars(attrs: list[text]) → list[text] = (
+  each attr ∈ attrs where attr ∈ { "doc", "serde", "schemars" } · attr
+)

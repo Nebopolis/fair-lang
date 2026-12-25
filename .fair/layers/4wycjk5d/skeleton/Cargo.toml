@@ -1,0 +1,29 @@
+[package]
+name = "fair-edit"
+description = "Identity and change in a .fair design: the ids table, the key of each node, the diff between two designs, and the edits and fmt that keep the keys"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Names, paths, node keys and short hashes, which the ids table holds.
+fair-base = { path = "../../foundation/fair-base" }
+# Arenas, spans, diagnostics, error codes, id maps and exact rationals.
+fair-lang-base = { path = "../fair-lang-base" }
+# The form a design file is read into, the owner's one read of its text.
+fair-form = { path = "../../foundation/fair-form" }
+# The trees the table keys, their outline, and the drafts an edit writes.
+fair-syntax = { path = "../fair-syntax" }
+# The files read over std, and the names a rename follows.
+fair-sema = { path = "../fair-sema" }
+# The code a name no row of the ids table follows is shown under.
+fair-names = { path = "../fair-names" }
+# Writes a change's description as its own lines, which a tool's written answer holds.
+serde = { workspace = true, features = ["std", "derive"] }
+# The schema of a node's name where a protocol call names one.
+schemars = { workspace = true, features = ["std"] }
+
+[lints]
+workspace = true
