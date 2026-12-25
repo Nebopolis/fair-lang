@@ -5317,6 +5317,7 @@ kzfae6pb	case	language/interp	yjgdwmpt		b96489ba
 kzkmjp1f	const	language/solve		most_members	745b93a8
 kzqbdf7c	op	language/check	6h9jdgpy	severity	02e238bf
 kztpvzbc	op	language/lang_derive	n8myvrk7	asks_map_var	3ed4b057
+m01fb2ca	op	language	x4t569z6	poking_since	345c27f6
 m06657wa	enum	language/base		FoundPath	cadef7e5
 m0jebfq8	fn	language/derive		codes	a10297aa
 m0mqdd2s	op	language	wg9dpyp8	takes_a_design	004e7854
@@ -5501,6 +5502,7 @@ mnvbz29f	case	language/interp/stepping	t50rd8w2		c06eafdd
 mp1enp2t	rule	language/sema		r_a_rule_over_a_run_is_the_progress_checks	bc7fd654
 mp6w3jwe	fn	language/base		after_batch	32a10435
 mpbb5kwh	case	language/base	t1e6je8x		53405d49
+mpjxt1pt	rule	language	m01fb2ca	r_a_design_that_did_not_change_has_no_change_to_answer_for	b31b8532
 mpng3kng	case	language/syntax	7my7nmyt		2888b5d9
 mpq089y7	op	language	j3a3enc0	reference	f70324b9
 mpw5kh45	rule	language/interp	hcq6js37	a_keyed_pick_never_stands_for_what_is_as_wide	1e148863

@@ -635,6 +635,7 @@
 0v5y4qbt	fpyqczw9:src/record.rs	hold	carries	worker	06d3c33a.e3c19f32
 0vaa21h3	har4b06b:src/prover.rs	ProverLimits::with_timeline_points	carries	worker	2dc76a7d.f4b0ff80
 0vyww5wv	46e774mr:src/branch.rs	HEADS	carries	worker	9c8a0d5e.ef1a7f8b
+0wcpmmh9	s8an18b8:src/model/finite.rs	FiniteContext::bound_counts	carries	worker
 0wcpmmh9	s8an18b8:src/model/finite.rs	FiniteContext::count	carries	worker	eb777a98.ee45d8c3
 0wcpmmh9	s8an18b8:src/model/finite.rs	FiniteContext::count_compared	carries	worker	eb777a98.d1740d3f
 0wcpmmh9	s8an18b8:src/model/finite.rs	FiniteContext::count_holds	carries	worker	eb777a98.e136d7b5
@@ -646,7 +647,6 @@
 0wcpmmh9	s8an18b8:src/model/finite.rs	StateFieldSpec::last_count	carries	worker	eb777a98.9bccf792
 0wcpmmh9	s8an18b8:src/model/finite.rs	count_least	carries	worker	eb777a98.992e717b
 0wcpmmh9	s8an18b8:src/model/finite.rs	count_span_fits	carries	worker	eb777a98.43eb0dc1
-0wcpmmh9	s8an18b8:src/model/finite.rs	FiniteContext::bound_counts	carries	worker
 0wp7jwtr	3w7e0emq:src/answer.rs	<Unknown as From<OutOfRange>>::from	carries	worker	c867043f.b5134794
 0wsjfzkb	har4b06b:src/small.rs	Silence	carries	worker	f429a8a8.1f1be3e9
 0x8gh01z	n7ntmxj9:src/eval/mod.rs	Eval::apply	carries	worker	5dcb8e40.983ab6e7	the one meaning, evaluated
@@ -6403,6 +6403,7 @@ btqh3n5k	n7ntmxj9:src/interp/interpreted.rs	Kept	carries	worker	91a0248a.7b3c819
 btqh3n5k	n7ntmxj9:src/interp/interpreted.rs	Once	carries	worker	91a0248a.9510d13f	what is computed once
 btvd7rwq	tg5w6s9t:src/poke.rs	<Pokes as fmt::Display>::fmt	carries	worker	3c077b73.bb917a3f
 btvd7rwq	tg5w6s9t:src/poke.rs	Design::poking	carries	worker	3c077b73.c682285a
+btvd7rwq	tg5w6s9t:src/poke.rs	Design::poking_of	carries	worker
 btvd7rwq	tg5w6s9t:src/poke.rs	OfNode	carries	worker	3c077b73.0dc8ba03
 btvd7rwq	tg5w6s9t:src/poke.rs	OfNode::count	carries	worker	3c077b73.2c453452
 btvd7rwq	tg5w6s9t:src/poke.rs	Pokes	carries	worker	3c077b73.67660dac
@@ -6410,6 +6411,7 @@ btvd7rwq	tg5w6s9t:src/poke.rs	Poking	carries	worker	3c077b73.cca0b06e
 btvd7rwq	tg5w6s9t:src/poke.rs	Poking::count	carries	worker	3c077b73.8124ca01
 btvd7rwq	tg5w6s9t:src/poke.rs	Poking::poke	carries	worker	3c077b73.e1c48844
 btvd7rwq	tg5w6s9t:src/poke.rs	Poking::reported	carries	worker	3c077b73.04117ce5
+btvd7rwq	tg5w6s9t:src/poke.rs	Poking::told	carries	worker
 btvd7rwq	tg5w6s9t:src/poke.rs	one_line	carries	worker	3c077b73.44ccd1cf
 btvd7rwq	tg5w6s9t:src/poke.rs	std_fault	carries	worker	3c077b73.0a2986df
 bv3sbmp3	tsvfx1ns:src/deliver.rs	DeliverModule::text	carries	worker	0e0ee111.9cf638f3
@@ -7521,6 +7523,7 @@ e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::primed_field_same	carries	w
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::step	carries	worker	929ff0e8.cddd729d
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::step_guard	carries	worker	929ff0e8.c0b4b8d0
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::step_updates	carries	worker	929ff0e8.5340f7c8
+e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::within	carries	worker
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteMachine	carries	worker	929ff0e8.a9f1b068
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteStep	carries	worker	929ff0e8.63f527e7
 e01mxc6n	s8an18b8:src/model/finite.rs	ReadRule	carries	worker	929ff0e8.b9a72b61
@@ -7531,12 +7534,11 @@ e01mxc6n	s8an18b8:src/model/finite.rs	held_spec	carries	worker	929ff0e8.af804bfc
 e01mxc6n	s8an18b8:src/model/finite.rs	negate_expr	carries	worker	929ff0e8.a9ec19a5
 e01mxc6n	s8an18b8:src/model/finite.rs	primes_nothing	carries	worker	929ff0e8.807d17c0
 e01mxc6n	s8an18b8:src/model/finite.rs	push_conjunct	carries	worker	929ff0e8.afed9113
+e01mxc6n	s8an18b8:src/model/finite.rs	record_condition	carries	worker
 e01mxc6n	s8an18b8:src/model/finite.rs	rules_over	carries	worker	929ff0e8.d02f78cf
 e01mxc6n	s8an18b8:src/model/finite.rs	simplify_and	carries	worker	929ff0e8.7e772f38
 e01mxc6n	s8an18b8:src/model/finite.rs	written_only_by	carries	worker	929ff0e8.576d4293
 e01mxc6n	s8an18b8:tests/model/machine.rs	finite_context_tracks_var_backed_machine_effect_updates_and_true_and_true	tests	worker	929ff0e8.54d2b3b1	corner_case: a machine over a var reads its effects updates
-e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::within	carries	worker
-e01mxc6n	s8an18b8:src/model/finite.rs	record_condition	carries	worker
 e0rryyhg	3w7e0emq:src/engine.rs	LOWER_WORK	carries	worker	38711a9f.96c891b3
 e0rryyhg	3w7e0emq:src/engine.rs	Lower::charge	carries	worker	38711a9f.b6022b26
 e0rryyhg	3w7e0emq:src/engine.rs	Lower::charge_built	carries	worker	38711a9f.e2a29be2
@@ -11384,6 +11386,10 @@ kz8ktvjq	s8an18b8:src/model/machine.rs	Step::takes	carries	worker	818d25b0.88702
 kzc6m1mb	vmsscg2n:src/lib.rs	summed	carries	worker	a3640319.1e165854
 kzkmjp1f	3w7e0emq:src/sets.rs	MOST_MEMBERS	carries	worker	745b93a8.096e72cb
 kzqbdf7c	brwbsx4t:src/cost.rs	Breach::severity	carries	worker	02e238bf.aa26858a
+m01fb2ca	tg5w6s9t:src/poke.rs	Design::poking_since	carries	worker
+m01fb2ca	tg5w6s9t:src/poke.rs	Poking::leaves	carries	worker
+m01fb2ca	tg5w6s9t:tests/poke.rs	a_change_is_told_only_what_it_left_unnoticed_itself	tests	worker
+m01fb2ca	tg5w6s9t:tests/poke.rs	a_change_that_takes_a_rule_away_leaves_what_the_rule_noticed	tests	worker
 m06657wa	46e774mr:src/repo.rs	FoundPath	carries	worker	cadef7e5.2a138cf1
 m0jebfq8	tyxavpnq:src/codes.rs	CodesEnum	carries	worker	a10297aa.8ab4254c
 m0jebfq8	tyxavpnq:src/lib.rs	codes	carries	worker	a10297aa.25029810
@@ -16347,9 +16353,9 @@ xy87qnnr	n7ntmxj9:src/interp/case.rs	Cases::refused	carries	worker	27ca630a.7e0e
 xy87qnnr	n7ntmxj9:src/interp/case.rs	Cases::said	carries	worker	27ca630a.43358528	what evaluation says at a case
 xy87qnnr	n7ntmxj9:src/interp/case.rs	Said	carries	worker	27ca630a.b42cb7ad	what evaluation says at a case
 xyp8p2ag	m18fgyva:src/checker.rs	CheckOutcome	carries	worker	0a57d880.3e262e09
-xyp8p2ag	fk2ds5t3:State machines		page	worker
 xyp8p2ag	m18fgyva:src/checker.rs	CheckOutcome::is_fault	carries	worker
 xyp8p2ag	m18fgyva:src/checker.rs	CheckOutcome::not_decided	carries	worker
+xyp8p2ag	fk2ds5t3:State machines		page	worker
 xz0q5hxd	6x2qb4ms:src/layer.rs	DeclaredFiles::found_at	carries	worker	4f093024.448b2d26
 xz0q5hxd	6x2qb4ms:src/layer.rs	DeclaredFiles::occurrence	carries	worker	4f093024.51f68ab1
 xz0q5hxd	6x2qb4ms:src/layer.rs	DeclaredFiles::path_error	carries	worker	4f093024.4eab581a

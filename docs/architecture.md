@@ -266,7 +266,7 @@ While you work, test the crate you are changing, such as `cargo test -p fair-cor
 5. Check the dependencies with `cargo deny check`, which needs `cargo-deny`.
 6. Compare the two copies of the reference with `diff -u crates/language/fair-lang/LANGUAGE.md plugin/skills/fair-compact/LANGUAGE.md`.
 7. Check the design with `./target/debug/fair fmt --check design` and `./target/debug/fair check design`. The second takes a few minutes. It passes with 0 errors and 0 warnings. It also prints notes, which do not fail it.
-8. Check, verify and trace `examples/todo/design` with the commands at the end of the `check` job in `ci.yml`.
+8. Check, verify and trace `examples/todo/design` with the commands at the end of the `design` job in `ci.yml`.
 
 If you changed a term form, an operator, a law or std, also hold the checker against Z3 and Lean. You need `z3` and Lean's `lake` on your `PATH`:
 
