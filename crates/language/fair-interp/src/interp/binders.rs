@@ -32,7 +32,9 @@ use super::case::Seen;
 use super::compared::{Compares, ReadOver};
 use super::fold::{Case, Fold, all_known};
 use super::forms::known_of;
-use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Token, Why};
+use super::handles::{
+    ArmOf, CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, PartOf, Token, Why,
+};
 use super::parts::unread;
 use super::picks::{Picks, PicksOf};
 use super::session::{
@@ -2131,14 +2133,14 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 self.coerced_by_arm(each, &value, (from, to), at, w)
             }
             Coercion::Upcast(_) | Coercion::Args(_) => {
-                // A record read as another is made of the fields it reads.
-                let mut fields = Vec::new();
-                for field in self.fields_of(to)? {
-                    let read = self.read_field(value.clone(), field, from, w)?;
-                    let field_ty = self.field_ty(field, to)?;
-                    fields.push((field, self.fitted_to(read, field_ty, w)?));
+                // A type that holds itself would be made again without end.
+                if self.widening.contains(&(from, to)) {
+                    return Err(Why::from(NoValue::Unread(from)));
                 }
-                self.record_made(to, fields, w)
+                self.widening.push((from, to));
+                let made = self.widened(&value, (from, to), at, w);
+                self.widening.pop();
+                made
             }
             Coercion::Element(coercion::Element(how)) => {
                 let of = (self.element_of(from)?, self.element_of(to)?);
@@ -2162,6 +2164,74 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             }
             Coercion::Named(_) => Err(Why::Fault(CheckerFault::MalformedTerm)),
             Coercion::Variant(_) => self.coerced_variant(value, (from, to), w),
+        }
+    }
+
+    /// `value`, a record or an enum's value of the type `from`, made again
+    /// at `to` of its fields, each fitted to the type `to` holds it at.
+    fn widened(
+        &mut self,
+        value: &Meant<'m, W>,
+        (from, to): (TyId, TyId),
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let shape = self.shape(to)?;
+        let Shape::Data {
+            of: FamilyOf::Enum(_),
+            arms,
+            ..
+        } = &*shape
+        else {
+            let mut fields = Vec::new();
+            for field in self.fields_of(to)? {
+                let read = self.read_field(value.clone(), field, from, w)?;
+                let held_at = self.field_ty(field, to)?;
+                fields.push((field, self.part_widened(read, held_at, at, w)?));
+            }
+            return self.record_made(to, fields, w);
+        };
+        let mut arms = arms.iter();
+        let next = |s: &mut Self, w: &mut W| {
+            let (variant, parts) = arms.find_map(|(arm, parts)| match arm {
+                ArmOf::Variant(variant) => Some((*variant, parts)),
+                _ => None,
+            })?;
+            let is = s.is_variant(value.clone(), variant, from, w);
+            Some(is.and_then(|is| {
+                s.case_of(
+                    is,
+                    |s, w| {
+                        let mut fields = Vec::new();
+                        for (part, held_at) in parts {
+                            let PartOf::Field(field) = *part else {
+                                return Err(Why::Fault(CheckerFault::UnexpectedForm));
+                            };
+                            let of = (variant, field);
+                            let read = s.read_variant_field(value.clone(), from, of, w)?;
+                            fields.push((field, s.part_widened(read, *held_at, at, w)?));
+                        }
+                        s.variant_made(variant, to, fields, w)
+                    },
+                    w,
+                )
+            }))
+        };
+        self.first_holding(to, true, next, w)
+    }
+
+    /// `part`, one value a record or a variant carries, fitted to the type `to`.
+    fn part_widened(
+        &mut self,
+        part: Meant<'m, W>,
+        to: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let (from, to) = (self.resolved(part.ty), self.resolved(to));
+        match self.model.signed().read_as(from, to) {
+            Some(how) => self.coerced(&how, part, (from, to), at, w),
+            None => self.fitted_to(part, to, w),
         }
     }
 

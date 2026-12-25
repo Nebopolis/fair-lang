@@ -992,6 +992,9 @@ pub struct Interpreting<'m, W: World<'m>, Over: Standing<'m> = OverDesign> {
     /// The type of each value being read part by part, with the type of one
     /// declaration with it that it is read as, the outermost first.
     pub(super) parting: Vec<(TyId, TyId)>,
+    /// The type each value being made again at a wider one is read from and
+    /// made at, the outermost first.
+    pub(super) widening: Vec<(TyId, TyId)>,
     /// Recursive callables currently being unfolded one step on a constructed argument.
     pub(super) unfolding_recursive: Vec<Callable>,
     /// How many reads of whether the step makes a call the goal has read.
@@ -1080,6 +1083,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             uses_induction: false,
             refining: Vec::new(),
             parting: Vec::new(),
+            widening: Vec::new(),
             unfolding_recursive: Vec::new(),
             call_reads: 0,
             given: StepGiven::Before,
