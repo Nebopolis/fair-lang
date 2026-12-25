@@ -4749,7 +4749,6 @@
 81qndnea	6x2qb4ms:src/codes.rs	tests::takes_spelled_requires_single_non_empty_code_segment	tests	worker	7dbdfd70.a1ce9bf8
 824zt4vs	s8an18b8:src/model/machine.rs	Frame	carries	worker	261027f8.2b8e38fd
 824zt4vs	s8an18b8:src/model/machine.rs	Frame::kept	carries	worker	261027f8.8c54db7e
-824zt4vs	s8an18b8:src/model/machine.rs	Frame::written	carries	worker	261027f8.6aa60338
 828fsjfv	har4b06b:src/prover.rs	VerifiedReturns	carries	worker	d364f750.f5783574
 828fsjfv	har4b06b:src/prover.rs	VerifiedReturns::new	carries	worker	d364f750.63544e58
 828fsjfv	har4b06b:src/prover.rs	VerifiedReturns::obligation	carries	worker	d364f750.b93937f2
@@ -5352,7 +5351,6 @@
 9ctxzzkc	fpyqczw9:src/record.rs	Told	carries	worker	164a85c1.e923044c
 9d0er95c	brwbsx4t:src/refinement.rs	upper_boundary	carries	worker	2089a0d1.ff1ff24c
 9de75x1d	vmsscg2n:src/lib.rs	Opaque	carries	worker	918d0472.3be00c05
-9de75x1d	vmsscg2n:src/lib.rs	Opaque::declared	carries	worker	918d0472.75268a81
 9de75x1d	vmsscg2n:src/lib.rs	Opaque::new	carries	worker	918d0472.e1be8351
 9dtvt5cc	tg5w6s9t:src/edit.rs	Taken	carries	worker	34ef7745.ca9d5bc9
 9dtvt5cc	fk2ds5t3:Ask and edit		page	worker
@@ -6736,7 +6734,6 @@ cb9rvnad	s8an18b8:src/model/flow.rs	FlowTable::serve	carries	worker	e127f2e5.b47
 cb9rvnad	s8an18b8:src/model/flow.rs	Served	carries	worker	e127f2e5.ef2c5d0a
 cb9rvnad	s8an18b8:src/model/flow.rs	Served::homes	carries	worker	e127f2e5.9a423372
 cb9rvnad	s8an18b8:src/model/flow.rs	carried_to	carries	worker	e127f2e5.091807b3
-cb9rvnad	s8an18b8:src/model/flow.rs	on_values	carries	worker	e127f2e5.445f21fc
 cb9rvnad	s8an18b8:src/model/flow.rs	served_by	carries	worker	e127f2e5.6bb8be4d
 cbshztz3	szc3skfa:src/fit.rs	base_fit	carries	worker	06c29373.26f1c6ac
 cbshztz3	szc3skfa:src/num.rs	NumBase::widens_to	carries	worker	06c29373.c06fabba
@@ -7018,7 +7015,6 @@ d738we3k	nx80506c:src/called.rs	Callee::served	carries	worker	2f6f3763.cf9c7f0c
 d738we3k	nx80506c:src/called.rs	Callee::sig	carries	worker	2f6f3763.9e12adb9
 d738we3k	nx80506c:src/called.rs	Callee::stepped_on_value	carries	worker	2f6f3763.b981180c
 d738we3k	nx80506c:src/called.rs	Callee::symbol	carries	worker	2f6f3763.290eb110
-d738we3k	nx80506c:src/called.rs	Callee::writes_answering	carries	worker	2f6f3763.471d1019
 d738we3k	nx80506c:src/called.rs	SigOf	carries	worker	2f6f3763.c175f5e1
 d7t1z8c0	ym64b9sr:src/scope.rs	keep	carries	worker	9e1578e7.9112dd6f
 d8h94b3z	ym64b9sr:src/scope.rs	<Deliverables as Delivered>::public_of	carries	worker	cc91e13e.be4c4baf
@@ -7457,6 +7453,7 @@ e01mxc6n	s8an18b8:src/model/finite.rs	rules_over	carries	worker	929ff0e8.d02f78c
 e01mxc6n	s8an18b8:src/model/finite.rs	simplify_and	carries	worker	929ff0e8.7e772f38
 e01mxc6n	s8an18b8:src/model/finite.rs	written_only_by	carries	worker	929ff0e8.576d4293
 e01mxc6n	s8an18b8:tests/model/machine.rs	finite_context_tracks_var_backed_machine_effect_updates_and_true_and_true	tests	worker	929ff0e8.54d2b3b1	corner_case: a machine over a var reads its effects updates
+e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::lower_failed	carries	worker
 e0rryyhg	3w7e0emq:src/engine.rs	LOWER_WORK	carries	worker	38711a9f.96c891b3
 e0rryyhg	3w7e0emq:src/engine.rs	Lower::charge	carries	worker	38711a9f.b6022b26
 e0rryyhg	3w7e0emq:src/engine.rs	Lower::charge_built	carries	worker	38711a9f.e2a29be2
@@ -8462,7 +8459,6 @@ fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::plain_value	carries	worker
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::ranging	carries	worker	a86d8e81.d910cecd	the meaning of binders, patterns, coercions and membership
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::read_at	carries	worker	a86d8e81.bbe378d8	the meaning of binders, patterns, coercions and membership
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::read_of	carries	worker	a86d8e81.f0687daf	the meaning of binders, patterns, coercions and membership
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::read_provided	carries	worker	a86d8e81.c55ae049	the meaning of binders, patterns, coercions and membership
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::reads_kept	carries	worker	a86d8e81.55845b71	the meaning of binders, patterns, coercions and membership
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::record_binder_witnesses	carries	worker	a86d8e81.5db23fe8	the meaning of binders, patterns, coercions and membership
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::refined	carries	worker	a86d8e81.67e6c0c3	the meaning of binders, patterns, coercions and membership
@@ -9000,8 +8996,6 @@ gdp6mr1f	kz9hhsqm:src/syntax.rs	keys	carries	worker	a4e540b1.5c27d94c
 ge7z3b2m	ym64b9sr:src/scope.rs	Deliverable::shown_checks	carries	worker	107b1b17.0464f822
 gew9g185	brwbsx4t:src/shapes.rs	Shape	carries	worker	1aab58aa.b1510090
 gf1cj7m1	vmsscg2n:src/lib.rs	<Literal as std::fmt::Display>::fmt	carries	worker	94e9ce5e.25cf0d86
-gf1cj7m1	vmsscg2n:src/lib.rs	Answerer	carries	worker	94e9ce5e.07124920
-gf1cj7m1	vmsscg2n:src/lib.rs	Answerer::new	carries	worker	94e9ce5e.5507633c
 gf1cj7m1	vmsscg2n:src/lib.rs	EvalValue::each_field	carries	worker	94e9ce5e.5d72e72b
 gf1cj7m1	vmsscg2n:src/lib.rs	EvalValue::literals	carries	worker	94e9ce5e.25ad95f9
 gf1cj7m1	vmsscg2n:src/lib.rs	EvalValue::literals::collect	carries	worker	94e9ce5e.71648f26
@@ -9407,7 +9401,6 @@ h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::assume_even
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::assume_step_laws	carries	worker	30cd9294.6fa2b9f0	what a step says at each of its moments
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::assume_step_laws_read	carries	worker	30cd9294.f63e1973
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::atom_count	carries	worker	30cd9294.6b8719a9	what a step says at each of its moments
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::bind_result	carries	worker	30cd9294.8a230534	what a step says at each of its moments
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::callee_frame_of	carries	worker	30cd9294.b4c4c4fd	what a step says at each of its moments
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::definition_call_rules	carries	worker	30cd9294.4f7573b1	what a step says at each of its moments
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::event_tags	carries	worker	30cd9294.6e7e5dad	what a step says at each of its moments
@@ -13214,7 +13207,6 @@ r6k4j7n8	n7ntmxj9:src/interp/plan.rs	StepPlan::moment	carries	worker	7a7898ee.f7
 r6k4j7n8	n7ntmxj9:src/moment.rs	<Moment as std::fmt::Display>::fmt	carries	worker	7a7898ee.da8e9d99	when in a step a place is read
 r6k4j7n8	n7ntmxj9:src/moment.rs	Moment	carries	worker	7a7898ee.f1a4d5fc	when in a step a place is read
 r6k4j7n8	n7ntmxj9:src/moment.rs	Moment::at	carries	worker	7a7898ee.802f4154	when in a step a place is read
-r6k4j7n8	n7ntmxj9:src/moment.rs	Moment::between	carries	worker	7a7898ee.71d66099	when in a step a place is read
 r6k4j7n8	n7ntmxj9:src/moment.rs	Moment::index	carries	worker	7a7898ee.9c21e84b	when in a step a place is read
 r6k4j7n8	n7ntmxj9:src/moment.rs	Moment::is_before	carries	worker	7a7898ee.055d4fb2	when in a step a place is read
 r6nzw3w2	e1xj4csb:src/lib.rs	read	carries	worker	b47c5ed1.72d565e4
@@ -14809,7 +14801,6 @@ vnmkzf67	46e774mr:tests/base_invariants.rs	words_deserialize_normalizes_pieces_a
 vns2ytdd	3w7e0emq:src/build.rs	Question::add_givens	carries	worker	371f499a.3f0c18b1
 vp12r2ej	46e774mr:src/versioned.rs	PartVersion	carries	worker	f1dafbff.8abdd7fc
 vpabtayv	n7ntmxj9:src/interp/atoms.rs	Interpreting::atom	carries	worker	8748f650.84754d1b	a place read at a moment
-vpabtayv	n7ntmxj9:src/interp/atoms.rs	Interpreting::stated	carries	worker	8748f650.b435ad1e	a place read at a moment
 vpabtayv	n7ntmxj9:src/interp/handles.rs	CallAt::unmade	carries	worker	8748f650.336d3ad1	a read a call may have written
 vpabtayv	n7ntmxj9:src/interp/handles.rs	CallAt::unrun	carries	worker	8748f650.9424da2a	a read a call may have written
 vpabtayv	n7ntmxj9:src/interp/handles.rs	CallAt::unstated	carries	worker	8748f650.aeabd534	a read a call may have written
@@ -14819,7 +14810,6 @@ vpabtayv	n7ntmxj9:src/interp/handles.rs	ReadOpen::new	carries	worker	8748f650.e8
 vpabtayv	n7ntmxj9:src/interp/handles.rs	ReadOpen::words	carries	worker	8748f650.3a0b868a	a read a call may have written
 vpabtayv	n7ntmxj9:src/interp/plan.rs	StepPlan::before	carries	worker	8748f650.09babef2	which moment's value a place holds
 vpabtayv	n7ntmxj9:src/interp/plan.rs	StepPlan::below	carries	worker	8748f650.2dfe1c24	which moment's value a place holds
-vpabtayv	n7ntmxj9:src/interp/plan.rs	StepPlan::covers	carries	worker	8748f650.1d46b3d7	which moment's value a place holds
 vpabtayv	n7ntmxj9:src/interp/plan.rs	StepPlan::only_below	carries	worker	8748f650.cd33df29	which moment's value a place holds
 vpabtayv	n7ntmxj9:src/interp/plan.rs	StepPlan::writer	carries	worker	8748f650.49601d8c	which moment's value a place holds
 vpdefpdn	46e774mr:src/codes.rs	DeclaredCode::weigh	carries	worker	7fe3f170.01d6d836
@@ -16110,12 +16100,10 @@ xx7rvryv	3w7e0emq:src/engine.rs	finish_stats	carries	worker	52d13c3a.a8829f0e
 xx7rvryv	3w7e0emq:src/profile.rs	SearchStats	carries	worker	52d13c3a.20c30f05
 xxs9d253	nx80506c:src/handles.rs	Terms::pure_deps	carries	worker	52078d86.4ef34653
 xxv0g6v4	s8an18b8:src/model/place.rs	ReachesAll	carries	worker	10f7328d.26584354
-xxv0g6v4	s8an18b8:src/model/place.rs	ReachesAll::answering	carries	worker	10f7328d.1ab9ed7d
 xxv0g6v4	s8an18b8:src/model/place.rs	ReachesAll::failed	carries	worker	10f7328d.87444bf9
 xxv0g6v4	s8an18b8:src/model/place.rs	ReachesAll::history	carries	worker	10f7328d.d95ea1f0
 xxv0g6v4	s8an18b8:src/model/place.rs	ReachesAll::not_a_place	carries	worker	10f7328d.e2dbdd1a
 xxv0g6v4	s8an18b8:src/model/place.rs	ReachesAll::op	carries	worker	10f7328d.19c0664b
-xxv0g6v4	s8an18b8:src/model/place.rs	ReachesAll::said	carries	worker	10f7328d.91c9e686
 xxv0g6v4	s8an18b8:src/model/place.rs	ReachesAll::term	carries	worker	10f7328d.b08d19dd
 xxv0g6v4	s8an18b8:src/model/place.rs	ReachesAll::undescribed	carries	worker	10f7328d.8dc4a28b
 xxv0g6v4	s8an18b8:src/model/place.rs	ReachesAll::unwind	carries	worker	10f7328d.bb33dec4
@@ -16813,7 +16801,6 @@ z5xsfw24	har4b06b:src/lower/scope.rs	Scope::open	carries	worker	b610664b.d7133ad
 z5xsfw24	har4b06b:src/lower/scope.rs	Scope::premise	carries	worker	b610664b.504047f6
 z5xsfw24	har4b06b:src/lower/scope.rs	Scope::premises	carries	worker	b610664b.a8ec6c95
 z5xsfw24	har4b06b:src/lower/scope.rs	Scope::release	carries	worker	b610664b.1139db6e
-z5xsfw24	har4b06b:src/lower/scope.rs	Scope::unstated	carries	worker	b610664b.c22d71b0
 z5xsfw24	har4b06b:src/lower/scope.rs	Solving::cone	carries	worker	b610664b.f92e455b
 z5xsfw24	har4b06b:src/lower/scope.rs	Solving::entity	carries	worker	b610664b.5a571ae7
 z5xsfw24	har4b06b:src/lower/scope.rs	Solving::gives	carries	worker	b610664b.4e4847c0

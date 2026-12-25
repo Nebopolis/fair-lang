@@ -31,6 +31,8 @@ mod ask;
 mod blind;
 /// What a design's check finds and leaves open, each keyed by what it is about.
 mod checked;
+/// A design's check, its goals decided side by side.
+mod checking;
 /// Sound semantic comparison of two designs' findings.
 mod compare;
 /// What the cost check reads of each budgeted command, and the listing of them.
@@ -116,6 +118,7 @@ pub(crate) use checked::Spanned;
 pub(crate) use checked::SubjectKey;
 pub(crate) use checked::Unkeyed;
 pub use checked::{Checked, Finding};
+pub use checking::{Answer, Checking};
 pub use fair_check::{Became, ProverLimits, RowOutcome};
 pub use fair_prove::{BlockerKind, EvidenceKind};
 pub use open::OpenKind;

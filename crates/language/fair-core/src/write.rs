@@ -724,7 +724,6 @@ impl<'m> Writer<'m> {
             ValueOf::Check(code) => code.to_string().into(),
             ValueOf::Opaque(of) => format!("{of:?}").into(),
             ValueOf::Provided(_)
-            | ValueOf::Answerer(_)
             | ValueOf::Truth(_)
             | ValueOf::Num(_)
             | ValueOf::Text(_)
@@ -1847,11 +1846,6 @@ impl<'m> World<'m> for Writer<'m> {
     }
 
     fn read_open(&mut self, why: ReadOpen<'m>, _: Option<Written>) {
-        let said = Plainly(&why.words()).to_string();
-        self.notes.push(said);
-    }
-
-    fn read_unstated(&mut self, why: ReadOpen<'m>) {
         let said = Plainly(&why.words()).to_string();
         self.notes.push(said);
     }

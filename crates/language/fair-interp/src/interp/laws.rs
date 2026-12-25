@@ -998,8 +998,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 
     /// The frame the law `defined`, of `of`, is read in, at the moments it is
-    /// of: each of its type parameters is an opaque sort unlike every other,
-    /// which it gives too.
+    /// of. Each type parameter it holds at every type of is an opaque sort
+    /// unlike every other, which it gives too.
     fn law_frame(
         &mut self,
         defined: Defined,
@@ -1016,6 +1016,15 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         };
         head.sorts_by = Some(SortsBy::Law(self.law_number()));
         let mut params = Vec::new();
+        // The law of one injection is of the one type it injects.
+        if let Defined::Through(answer, through) = defined {
+            let at = self.model.signed().answers_at(answer, through.from);
+            let provider = at.into_iter().flatten();
+            head.types = provider
+                .map(|(param, ty)| (param, TypeIs::Ty(ty)))
+                .collect();
+            return (head, params);
+        }
         let symbols = self.model.signed().names().symbols();
         for (nth, param) in (symbols.type_params_of(of.into()).iter()).enumerate() {
             let sort = self.opaque_sort(OpaqueOf::LawParam(defined, nth), w);

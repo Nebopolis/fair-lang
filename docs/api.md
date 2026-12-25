@@ -175,6 +175,7 @@ A node is one declaration of a design, such as a type, a function or a rule. `fa
 | `resolve(&name)` | The key of the node with this name |
 | `check(base, stated)` | Runs every check |
 | `check_with_limits(base, stated, limits)` | Runs every check with your own prover limits |
+| `checking(limits)` | Gives the check in pieces, to [decide its goals on several threads](#goals-on-several-threads) |
 | `ledger()` | The answer to each [goal](#prover-limits-and-goals) |
 | `ask(&query, &notes)` | Answers one question about the design |
 | `edit(&request)` | Makes one edit in memory, such as a rename |
@@ -252,6 +253,20 @@ The default work budget is 20,000,000 for each goal. `with_timeline_points` take
 The `kind` of `Holds` is an `EvidenceKind`. Its `shows()` is false where the goal is only stated, or was tried up to a certain size. Do not report such a goal as proved.
 
 `ledger()` always uses the default limits, even after `check_with_limits`. To see the goals of one rule under other limits, ask `Query::Explain`.
+
+### Goals on several threads
+
+`check` decides one goal after another on the thread that calls it. To use more cores, take the check in pieces and decide them with `side_by_side` of `fair-os`:
+
+```rust
+let checking = design.checking(ProverLimits::defaults());
+let goals: Vec<usize> = (0..checking.count()).collect();
+let at_once = NonZeroUsize::new(4).unwrap();
+let answers = side_by_side(&goals, at_once, |nth| checking.answer(*nth));
+let checked = checking.checked(answers.into_iter().flatten().collect());
+```
+
+`checked` is what `check(None, Vec::new())` gives, in the same order, however many threads decide the goals. Each goal decided at once adds to the memory the check needs. `fair check` decides up to 8 goals at once.
 
 ## Findings of your own
 

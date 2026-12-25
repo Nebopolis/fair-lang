@@ -39,15 +39,6 @@ impl Moment {
         }
     }
 
-    /// The calls it follows, none before or after the step.
-    #[must_use]
-    pub(crate) const fn between(self) -> Option<u16> {
-        match self {
-            Moment::Between(calls) => Some(calls),
-            Moment::Before | Moment::After => None,
-        }
-    }
-
     /// Its index among a step's moments, which `calls` calls part.
     #[must_use]
     pub(crate) fn index(self, calls: usize) -> usize {

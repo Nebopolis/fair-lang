@@ -449,8 +449,6 @@ impl<'m, V: Vocabulary<'m>> World<'m> for Evaluator<'m, V> {
 
     fn read_open(&mut self, _: ReadOpen<'m>, _: Option<ReckonedTruth>) {}
 
-    fn read_unstated(&mut self, _: ReadOpen<'m>) {}
-
     fn callee(&mut self, _: Calling<'m>) {}
 
     fn computed_callee(&mut self, _: Calling<'m>) {}

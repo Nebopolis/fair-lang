@@ -14,7 +14,7 @@ use fair_syntax::{CollectionKind, NodeRef};
 use fair_terms::ReadBy;
 use fair_types::kind::{Base, EnumHeld, TyForm, TyId, kinds};
 use fair_types::num::NumBase;
-use fair_value::{EvalValue, Opaque, ValueOf};
+use fair_value::{EvalValue, Opaque, OpaqueKind, ValueOf};
 
 use super::along::{Along, Claim, Graph};
 use super::mail::Mail;
@@ -1013,7 +1013,7 @@ impl<'m> Values<'m> {
     pub(super) fn is_leaf(&self, bare: TyId) -> bool {
         match self.model.signed().types().kind(bare) {
             TyForm::Base(kinds::BaseOf(of)) => *of != Base::Bool,
-            TyForm::Quantity(_) | TyForm::Param(_) | TyForm::Opaque(_) => true,
+            TyForm::Quantity(_) | TyForm::Param(_) | TyForm::Opaque(_) | TyForm::Met(_) => true,
             _ => false,
         }
     }
@@ -1028,7 +1028,10 @@ impl<'m> Values<'m> {
             | (TyForm::Base(kinds::BaseOf(Base::Num(_))) | TyForm::Quantity(_), ValueOf::Num(_)) => {
                 true
             }
-            (TyForm::Opaque(kinds::OpaqueTy(of)), ValueOf::Opaque(one)) => one.declared() == *of,
+            (TyForm::Opaque(kinds::OpaqueTy(of)), ValueOf::Opaque(one)) => {
+                one.of() == OpaqueKind::Type(*of)
+            }
+            (TyForm::Met(_), ValueOf::Opaque(one)) => one.of() == OpaqueKind::Interface,
             _ => false,
         }
     }
@@ -1043,11 +1046,14 @@ impl<'m> Values<'m> {
         *self.type_reads.borrow_mut() = Reads::default();
         let kind = self.model.signed().types().kind(bare);
         let text = |text: String| ValueOf::Text(text.into_boxed_str());
+        let opaque = |of| {
+            let each = (0..OPAQUE).map(|nth| ValueOf::Opaque(Opaque::new(of, nth)));
+            each.collect()
+        };
         let mut each: Vec<EvalValue> = match kind {
             TyForm::Base(kinds::BaseOf(Base::Chars(_))) => plain_texts().map(text).collect(),
-            TyForm::Opaque(of) => (0..OPAQUE)
-                .map(|nth| ValueOf::Opaque(Opaque::new(of.0, nth)))
-                .collect(),
+            TyForm::Opaque(of) => opaque(OpaqueKind::Type(of.0)),
+            TyForm::Met(_) => opaque(OpaqueKind::Interface),
             _ => (NUMBERS.iter())
                 .map(|number| ValueOf::Num(Rational::from(*number)))
                 .collect(),
@@ -1554,9 +1560,11 @@ impl<'m> Values<'m> {
         }
         Some(match signed.types().kind(bare) {
             TyForm::Base(kinds::BaseOf(Base::Bool)) => EvalValue::Truth(self.path.of(2) == 1),
-            TyForm::Base(_) | TyForm::Quantity(_) | TyForm::Param(_) | TyForm::Opaque(_) => {
-                self.leaf(ty, bare)?
-            }
+            TyForm::Base(_)
+            | TyForm::Quantity(_)
+            | TyForm::Param(_)
+            | TyForm::Opaque(_)
+            | TyForm::Met(_) => self.leaf(ty, bare)?,
             TyForm::None(_) => EvalValue::None,
             TyForm::Optional(kinds::Optional(of)) => match self.path.of(2) {
                 0 => EvalValue::None,
@@ -1601,11 +1609,7 @@ impl<'m> Values<'m> {
                 let at = self.path.of(arms.len());
                 self.value(*arms.get(at)?, depth + 1)?
             }
-            TyForm::Refined(_)
-            | TyForm::Ref(_)
-            | TyForm::Met(_)
-            | TyForm::Var(_)
-            | TyForm::Error(_) => {
+            TyForm::Refined(_) | TyForm::Ref(_) | TyForm::Var(_) | TyForm::Error(_) => {
                 self.none_of(ty);
                 return None;
             }
@@ -1654,7 +1658,11 @@ impl<'m> Values<'m> {
             TyForm::Base(kinds::BaseOf(Base::Bool)) => {
                 (vec![EvalValue::Truth(false), EvalValue::Truth(true)], true)
             }
-            TyForm::Base(_) | TyForm::Quantity(_) | TyForm::Param(_) | TyForm::Opaque(_) => {
+            TyForm::Base(_)
+            | TyForm::Quantity(_)
+            | TyForm::Param(_)
+            | TyForm::Opaque(_)
+            | TyForm::Met(_) => {
                 let pool = self.pool(ty, bare);
                 (pool.each.to_vec(), pool.whole)
             }
@@ -1720,11 +1728,9 @@ impl<'m> Values<'m> {
                 }
                 (each.into_iter().collect(), whole)
             }
-            TyForm::Refined(_)
-            | TyForm::Ref(_)
-            | TyForm::Met(_)
-            | TyForm::Var(_)
-            | TyForm::Error(_) => return None,
+            TyForm::Refined(_) | TyForm::Ref(_) | TyForm::Var(_) | TyForm::Error(_) => {
+                return None;
+            }
         })
     }
 

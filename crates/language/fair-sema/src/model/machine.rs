@@ -1276,15 +1276,6 @@ impl Frame {
             Frame::Written | Frame::Open(_) => false,
         }
     }
-
-    /// Whether the step surely writes it, decided for each.
-    #[must_use]
-    pub const fn written(&self) -> bool {
-        match self {
-            Frame::Written => true,
-            Frame::Kept | Frame::Open(_) => false,
-        }
-    }
 }
 
 /// What a case of a transition asks: each of `holds` holds, each of

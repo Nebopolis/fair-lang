@@ -2076,8 +2076,7 @@ fn value_richness(model: &Modelled, val: &EvalValue) -> usize {
         | ValueOf::Type(_)
         | ValueOf::Check(_)
         | ValueOf::Opaque(_)
-        | ValueOf::Provided(_)
-        | ValueOf::Answerer(_) => 0,
+        | ValueOf::Provided(_) => 0,
     }
 }
 
@@ -2359,8 +2358,7 @@ fn contains_opaque_or_private_type(model: &Modelled, val: &EvalValue) -> bool {
         | ValueOf::Type(_)
         | ValueOf::Check(_)
         | ValueOf::Opaque(_)
-        | ValueOf::Provided(_)
-        | ValueOf::Answerer(_) => true,
+        | ValueOf::Provided(_) => true,
     }
 }
 

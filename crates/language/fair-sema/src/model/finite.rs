@@ -1051,10 +1051,8 @@ impl<'m> FiniteContext<'m> {
             }
         }
         for term in case.fails() {
-            // Only negate prior guards that lower completely to finite state predicates.
-            match self.lower_expr(term) {
-                Some(expr) => push_conjunct(&mut conjuncts, negate_expr(expr)),
-                None => whole = false,
+            if let Some(expr) = self.lower_failed(term, &mut whole) {
+                push_conjunct(&mut conjuncts, expr);
             }
         }
         if conjuncts.is_empty() {
@@ -1482,6 +1480,30 @@ impl<'m> FiniteContext<'m> {
     /// it drops one.
     fn lower_conjuncts(&self, term: TermRef<'m>, whole: &mut bool) -> Option<StateExpr> {
         self.lower_expr_depth(term, Some(whole), 0)
+    }
+
+    /// Lowers that `term` is false, as each part of that which lowers, and clears `whole` when
+    /// it drops one.
+    fn lower_failed(&self, term: TermRef<'m>, whole: &mut bool) -> Option<StateExpr> {
+        if let Some(expr) = self.lower_expr(term) {
+            return Some(negate_expr(expr));
+        }
+        *whole = false;
+        let parts = match read_past(term).form() {
+            Form::Op(Operation::Not { of, .. }) => [self.lower_conjuncts(of, whole), None],
+            Form::Op(Operation::Logic(Logic::Or, [l, r])) => {
+                [self.lower_failed(l, whole), self.lower_failed(r, whole)]
+            }
+            Form::Op(Operation::Logic(Logic::Implies, [l, r])) => {
+                [self.lower_conjuncts(l, whole), self.lower_failed(r, whole)]
+            }
+            _ => return None,
+        };
+        let mut conjuncts = Vec::new();
+        for part in parts.into_iter().flatten() {
+            push_conjunct(&mut conjuncts, part);
+        }
+        (!conjuncts.is_empty()).then(|| simplify_and(conjuncts))
     }
 
     fn lower_expr_depth(
