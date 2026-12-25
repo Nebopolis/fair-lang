@@ -280,10 +280,15 @@ impl<'m, 'c, D: HoldsModel + ?Sized> ShownRow<'m, 'c, D> {
             .span(self.row.about().node)
     }
 
-    /// The step the goal is asked across, in words, where it is a step goal.
+    /// The step the goal is asked across, or the start it is asked of, in words,
+    /// where it is of one.
     #[must_use]
     pub fn step(&self) -> Option<CitedText<Cited>> {
-        self.row.meta.step.map(|step| step.said_of_machine())
+        let step = self.row.meta.step.map(|step| step.said_of_machine());
+        step.or_else(|| match &self.row.outcome {
+            Outcome::Asked { decided, .. } => decided.goal().start(),
+            Outcome::NotAsked(_) => None,
+        })
     }
 
     /// What became of the goal.

@@ -17,6 +17,7 @@ pub mod machine;
 pub mod place;
 mod reach;
 pub mod roles;
+pub mod start;
 pub mod surface;
 pub mod value;
 pub mod view;
@@ -171,6 +172,9 @@ pub struct Modelled {
     /// The rules of what no step changes that each machine's steps start by,
     /// built on the first ask.
     at_rest: OnceLock<BTreeMap<MachineId, Box<[RuleId]>>>,
+    /// The rules of a state each state a run starts in meets, by name, built on
+    /// the first ask.
+    at_start: OnceLock<Vec<start::AtStart>>,
 }
 
 impl Diagnosed for Modelled {
@@ -232,6 +236,7 @@ impl Modelled {
             reflecting_syms: OnceLock::new(),
             beside_steps: OnceLock::new(),
             at_rest: OnceLock::new(),
+            at_start: OnceLock::new(),
         }
     }
 
@@ -243,7 +248,9 @@ impl Modelled {
         each.get(&machine).map_or(&[], AsRef::as_ref)
     }
 
-    fn every_at_rest(&self) -> BTreeMap<MachineId, Box<[RuleId]>> {
+    /// Each rule of a state over places that nothing in the design changes,
+    /// with the places it reads.
+    fn resting(&self) -> Vec<(RuleId, place::Reach)> {
         let machines: Vec<_> = (self.model.machines.modelled(machine::Within::Every)).collect();
         let rules = machines.iter().flat_map(|(_, model)| &model.rules);
         let held: BTreeSet<RuleId> = rules.map(|held| held.rule).collect();
@@ -280,7 +287,12 @@ impl Modelled {
                 rest.push((rule, reads));
             }
         }
-        let of = |(machine, model): &(MachineId, &machine::MachineModel)| {
+        rest
+    }
+
+    fn every_at_rest(&self) -> BTreeMap<MachineId, Box<[RuleId]>> {
+        let rest = self.resting();
+        let of = |(machine, model): (MachineId, &machine::MachineModel)| {
             let mut read: place::Reach = [model.state.clone()].into_iter().collect();
             for step in model.steps.ids().map(|id| model.steps.get(id)) {
                 read.join(step.reads.clone());
@@ -288,18 +300,14 @@ impl Modelled {
             for held in &model.rules {
                 read.join(held.reads.clone());
             }
-            let mut left: Vec<_> = rest.iter().collect();
-            let mut found = Vec::new();
-            // One given says of the others what they read together.
-            while let Some(at) = left.iter().position(|(_, reads)| reads.meets(&read)) {
-                let (rule, reads) = left.swap_remove(at);
-                read.join(reads.clone());
-                found.push(*rule);
-            }
+            let found = read.gather(rest.iter().collect(), |(_, reads)| reads);
+            let mut found: Vec<_> = found.into_iter().map(|(rule, _)| *rule).collect();
             found.sort_unstable();
-            (*machine, found.into())
+            (machine, found.into())
         };
-        machines.iter().map(of).collect()
+        (self.model.machines.modelled(machine::Within::Every))
+            .map(of)
+            .collect()
     }
 
     /// Whether what `place` holds may change at no step of a machine: where a
@@ -307,10 +315,12 @@ impl Modelled {
     /// write some of it.
     #[must_use]
     pub fn changes_beside_steps(&self, place: &place::Place) -> bool {
-        let written = self
-            .beside_steps
-            .get_or_init(|| self.written_beside_steps());
-        (written.places()).is_none_or(|each| each.iter().any(|one| one.meets(place)))
+        self.beside_steps().touches(|one| one.meets(place))
+    }
+
+    /// What may change at no step of a machine.
+    fn beside_steps(&self) -> &place::Reach {
+        (self.beside_steps).get_or_init(|| self.written_beside_steps())
     }
 
     fn written_beside_steps(&self) -> place::Reach {

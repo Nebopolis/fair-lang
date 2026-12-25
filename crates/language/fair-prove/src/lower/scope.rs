@@ -593,6 +593,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
     ) -> Result<bool, NoTerm<'m>> {
         let asks = &self.asks;
         let saved_inside_held = self.domain.inside_held;
+        let known = self.domain.goal.givens.len();
         s.refine_deferred(
             &mut self.domain,
             |session, domain, check| {
@@ -620,18 +621,16 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                 if !temp.doubts.dropped.is_empty() {
                     return Ok(DeferredAction::ActivateAll);
                 }
-                let distinct: Vec<Sx<'s, BoolS>> = domain
-                    .goal
-                    .givens
-                    .iter()
-                    .filter(|(from, _)| matches!(from, Source::Distinct))
-                    .map(|(_, truth)| *truth)
+                // What holds of a place the rules read first is given to the goal, in no scope.
+                let of_goal: Vec<Sx<'s, BoolS>> = (domain.goal.givens.iter().enumerate())
+                    .filter(|(at, (from, _))| *at >= known || matches!(from, Source::Distinct))
+                    .map(|(_, (_, truth))| *truth)
                     .collect();
                 let mut all_terms: Vec<Term<'s>> = temp_rules
                     .iter()
                     .map(|(_, truth)| Term::from(*truth))
                     .chain(temp.givens.iter().map(|(_, truth)| Term::from(*truth)))
-                    .chain(distinct.iter().map(|truth| Term::from(*truth)))
+                    .chain(of_goal.iter().map(|truth| Term::from(*truth)))
                     .collect();
                 let mut active_keys: HashSet<SolverKey> = domain
                     .entities
@@ -656,7 +655,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                     return Ok(DeferredAction::ActivateAll);
                 };
                 let mut sub_given = diagram.facts;
-                sub_given.extend(distinct);
+                sub_given.extend(of_goal);
                 sub_given.extend(temp.givens.iter().map(|(_, truth)| *truth));
                 let rules_start = sub_given.len();
                 sub_given.extend(temp_rules.iter().map(|(_, truth)| *truth));

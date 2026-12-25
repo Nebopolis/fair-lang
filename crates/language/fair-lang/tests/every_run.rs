@@ -92,12 +92,52 @@ enum Goes {
     Exits,
 }
 
+/// The bits a machine's effects set, by their number.
+const BITS: [&str; 2] = ["x", "y"];
+
 /// One case of a transition: where it goes, the bits it sets in turn, each to
 /// what a condition gives, and the event it sends.
 struct Case {
     goes: Goes,
     sets: Vec<(usize, Said)>,
+    /// Whether one call sets its two bits, the first by a call it makes.
+    as_one: bool,
     sends: Option<usize>,
+}
+
+impl Case {
+    /// `state` once it set its bits, where `is` says what holds in one and `set`
+    /// sets a bit of one.
+    fn set<S: Clone>(
+        &self,
+        state: &S,
+        is: impl Fn(&S, usize) -> bool,
+        set: impl Fn(&mut S, usize, bool),
+    ) -> S {
+        let mut after = state.clone();
+        for (bit, value) in &self.sets {
+            // What one call is given is read before it sets any.
+            let read = if self.as_one { state } else { &after };
+            let value = value.holds(&|at| is(read, at));
+            set(&mut after, *bit, value);
+        }
+        after
+    }
+
+    /// The calls that set its bits, of the effects of the machine whose states
+    /// are `state`, each given `on` first.
+    fn calls(&self, state: &str, on: &str, names: &[String]) -> Vec<String> {
+        if let ([(one, first), (other, then)], true) = (&self.sets[..], self.as_one) {
+            let (one, other) = (BITS[*one], BITS[*other]);
+            let (first, then) = (first.shown(names), then.shown(names));
+            return vec![format!("set_{state}_{one}{other}({on}{first}, {then})")];
+        }
+        let each = self.sets.iter().map(|(bit, value)| {
+            let value = value.shown(names);
+            format!("set_{state}_{}({on}{value})", BITS[*bit])
+        });
+        each.collect()
+    }
 }
 
 /// What a machine does in one state on one event: the first case where its
@@ -128,11 +168,18 @@ impl Drawn<'_> {
             1 if self.exits && dice.below(3) == 0 => Goes::Exits,
             _ => Goes::To(dice.below(self.states)),
         };
-        let sets = (0..dice.below(3))
+        let sets: Vec<_> = (0..dice.below(3))
             .map(|_| (dice.below(self.bits), Said::any(dice, self.values, 1)))
             .collect();
+        let are_two = matches!(&sets[..], [(one, _), (other, _)] if one != other);
+        let as_one = are_two && dice.below(2) == 0;
         let sends = (self.sends > 0 && dice.below(3) == 0).then(|| dice.below(self.sends));
-        Case { goes, sets, sends }
+        Case {
+            goes,
+            sets,
+            as_one,
+            sends,
+        }
     }
 
     fn rows(&self, dice: &mut Dice) -> Vec<Row> {
@@ -177,6 +224,13 @@ impl Row {
         }
     }
 
+    /// Whether a case of it exits.
+    fn exits(&self) -> bool {
+        let first = self.first.iter().map(|(_, case)| case);
+        let mut each = first.chain([&self.other]);
+        each.any(|case| matches!(case.goes, Goes::Exits))
+    }
+
     /// Writes it after `text`.
     fn write(&self, text: &mut String, inset: &str, words: &Words<'_>) {
         let Words {
@@ -193,15 +247,9 @@ impl Row {
                 Goes::To(to) => format!("→ {state}{to}"),
                 Goes::Exits => "→ exit".to_owned(),
             };
-            let sets = case.sets.iter().map(|(bit, value)| {
-                let bit = ["x", "y"][*bit];
-                format!("set_{state}_{bit}({on}{})", value.shown(names))
-            });
-            let sends = case
-                .sends
-                .iter()
-                .map(|sends| format!("send({sent}{sends})"));
-            let calls: Vec<String> = sets.chain(sends).collect();
+            let mut calls = case.calls(state, on, names);
+            let sends = case.sends.iter();
+            calls.extend(sends.map(|sends| format!("send({sent}{sends})")));
             if !calls.is_empty() {
                 write!(line, " do {}", calls.join(", ")).expect("a text is written");
             }
@@ -238,6 +286,19 @@ trait Drawing {
     /// Each state it starts in. What comes in any order is sure not to where
     /// `is_sure`, and else may.
     fn starts(&self) -> Vec<Self::State>;
+
+    /// Each state an instance starts in, where a machine runs many: one the run
+    /// starts in, or any that a step may add it in.
+    fn comes(&self) -> Option<Vec<Self::State>> {
+        None
+    }
+
+    /// Whether to check it: where no start meets every rule, one in four, as
+    /// little else is asked of it.
+    fn is_drawn(&self, dice: &mut Dice) -> bool {
+        let mut starts = self.starts().into_iter();
+        starts.any(|state| !self.holds(&state).contains(&false)) || dice.below(4) == 0
+    }
 
     /// Each step from `state`, with the state it leads to.
     fn steps(&self, state: &Self::State, is_sure: bool) -> Vec<(Step, Self::State)>;
@@ -334,8 +395,7 @@ impl Two {
                 .map(|_| Said::any(dice, &[0, 1, 2, 3, 4, 5, 7], 2))
                 .collect();
             let two = Two { left, right, rules };
-            // So is a rule that is false wherever a run starts.
-            if (two.starts().iter()).any(|state| !two.holds(state).contains(&false)) {
+            if two.is_drawn(dice) {
                 return two;
             }
         }
@@ -361,10 +421,8 @@ impl Two {
     /// Takes `row`, one of the machine `of`, from `state`.
     fn taken(of: usize, row: &Row, state: &Stands) -> (Step, Stands) {
         let (nth, case) = row.takes(&|at| Two::is(state, at));
-        let mut after = state.clone();
-        for (bit, value) in &case.sets {
-            after.bits[of][*bit] = value.holds(&|at| Two::is(&after, at));
-        }
+        let set = |state: &mut Stands, bit: usize, value| state.bits[of][bit] = value;
+        let mut after = case.set(state, Two::is, set);
         if let Some(sends) = case.sends {
             after.waits.push(sends);
             after.sent[sends] = true;
@@ -377,7 +435,8 @@ impl Two {
 }
 
 /// The effects that set the bits `bits` of `place`, of the machine whose states
-/// are `state`, under `inset`. `takes` is what each takes first.
+/// are `state`, under `inset`, and those that set two, one by a call of another.
+/// `takes` is what each takes first.
 fn effects(state: &str, place: &str, bits: &[&str], takes: &str, inset: &str) -> String {
     let each = bits.iter().map(|bit| {
         format!(
@@ -385,7 +444,19 @@ fn effects(state: &str, place: &str, bits: &[&str], takes: &str, inset: &str) ->
              {inset}  rule r_{state}_{bit} must then {place}.{bit}' = v\n"
         )
     });
-    each.collect()
+    let first = takes.split_once(':').map(|(name, _)| format!("{name}, "));
+    let first = first.unwrap_or_default();
+    let two = bits
+        .iter()
+        .flat_map(|one| bits.iter().map(move |other| (one, other)));
+    let two = two.filter(|(one, other)| one != other).map(|(one, other)| {
+        format!(
+            "{inset}effect set_{state}_{one}{other}({takes}v: bool, w: bool) \
+             writes {place}.{one}, {place}.{other} do set_{state}_{one}({first}v)\n\
+             {inset}  rule r_{state}_{one}{other} must then {place}.{other}' = w\n"
+        )
+    });
+    each.chain(two).collect()
 }
 
 impl Drawing for Two {
@@ -396,7 +467,7 @@ impl Drawing for Two {
              enum pt = pt0 | pt1\nenum pv = pv0 | pv1\nrecord one { s: st, x: bool, y: bool }\n\
              record two { p: pt, x: bool }\ncomponent left\n  var a: one\n"
             .to_owned();
-        text += &effects("st", "a", &["x", "y"], "", "  ");
+        text += &effects("st", "a", &BITS, "", "  ");
         text += "  machine lm over a.s on ev initial st0\n";
         let names = Two::names("", "");
         let words = |state, event, sent| Words {
@@ -511,10 +582,7 @@ impl Many {
         });
         let rules = rules.collect();
         let many = Many { rows, rules };
-        // Where no start meets every rule, no run starts, which is a question
-        // of its own.
-        let mut starts = many.starts().into_iter();
-        if starts.any(|jobs| !many.holds(&jobs).contains(&false)) {
+        if many.is_drawn(dice) {
             many
         } else {
             Many::any(dice)
@@ -551,7 +619,7 @@ impl Drawing for Many {
         let mut text = "# fair\nenum st = st0 | st1\nenum ev = ev0 | ev1\nenum id = one | two\n\
              record job { key: id via unique, s: st, x: bool, y: bool }\nvar jobs: set[job]\n"
             .to_owned();
-        text += &effects("st", "j", &["x", "y"], "j: job, ", "");
+        text += &effects("st", "j", &BITS, "j: job, ", "");
         text += "machine m over job.s on ev initial st0 for t ∈ jobs\n";
         let names = Many::names("t.");
         for row in &self.rows {
@@ -591,19 +659,24 @@ impl Drawing for Many {
         (0..25).map(|nth| [job(nth % 5), job(nth / 5)]).collect()
     }
 
+    fn comes(&self) -> Option<Vec<Jobs>> {
+        let mut each = self.starts();
+        each.retain(|jobs| jobs.iter().any(Option::is_some));
+        Some(each)
+    }
+
     fn steps(&self, jobs: &Jobs, _: bool) -> Vec<(Step, Jobs)> {
         let mut steps = Vec::new();
         for (of, job) in jobs.iter().enumerate() {
             let Some((state, _)) = job else { continue };
             for row in self.rows.iter().filter(|row| row.state == *state) {
                 let (nth, case) = row.takes(&|at| Many::is(jobs, of, at));
-                let mut after = *jobs;
-                for (bit, value) in &case.sets {
-                    let value = value.holds(&|at| Many::is(&after, of, at));
-                    if let Some((_, bits)) = &mut after[of] {
-                        bits[*bit] = value;
+                let set = |jobs: &mut Jobs, bit: usize, value| {
+                    if let Some((_, bits)) = &mut jobs[of] {
+                        bits[bit] = value;
                     }
-                }
+                };
+                let mut after = case.set(jobs, |jobs, at| Many::is(jobs, of, at), set);
                 match (case.goes, &mut after[of]) {
                     (Goes::To(to), Some((state, _))) => *state = to,
                     (Goes::Exits, own) => *own = None,
@@ -719,8 +792,7 @@ impl Mixed {
                     })
                     .collect(),
             };
-            let starts = mixed.starts();
-            if { starts.iter() }.any(|state| !mixed.holds(state).contains(&false)) {
+            if mixed.is_drawn(dice) {
                 return mixed;
             }
         }
@@ -750,10 +822,8 @@ impl Mixed {
     /// carries `carries`, with where it goes left for the machine to say.
     fn taken(of: usize, row: &Row, state: &Mix, carries: bool) -> (Step, Goes, Mix) {
         let (nth, case) = row.takes(&|at| Mixed::is(state, carries, at));
-        let mut after = state.clone();
-        for (bit, value) in &case.sets {
-            after.bits[*bit] = value.holds(&|at| Mixed::is(&after, carries, at));
-        }
+        let set = |state: &mut Mix, bit: usize, value| state.bits[bit] = value;
+        let after = case.set(state, |state, at| Mixed::is(state, carries, at), set);
         ((of, row.state, row.event, nth), case.goes, after)
     }
 
@@ -845,6 +915,31 @@ impl Drawing for Mixed {
             known: [is(nth, 4), is(nth, 5)],
         };
         (0..64).map(start).collect()
+    }
+
+    fn comes(&self) -> Option<Vec<Mix>> {
+        let mut each = self.starts();
+        if matches!(self.does, Does::Clears | Does::Leaves) {
+            let ends = self.lone.iter().any(Row::exits);
+            let stands = (0..3).flat_map(|lone| [(lone, false), (lone, ends)]);
+            let any = stands.flat_map(|(lone, gone)| {
+                each.iter().map(move |state| Mix {
+                    lone,
+                    gone,
+                    ..state.clone()
+                })
+            });
+            // The instance beside the one that comes is in any state.
+            let beside = any.flat_map(|state| {
+                [None, Some(0), Some(1)].map(|other| Mix {
+                    jobs: [Some(0), other],
+                    ..state.clone()
+                })
+            });
+            each = beside.collect();
+        }
+        each.retain(|state| state.jobs.contains(&Some(0)));
+        Some(each)
     }
 
     fn steps(&self, state: &Mix, is_sure: bool) -> Vec<(Step, Mix)> {
@@ -944,6 +1039,9 @@ fn write_rules<'r>(
     rules.enumerate().map(line).collect()
 }
 
+/// What a finding says of a rule that leaves its machine no state to start in.
+const NEVER: &str = "is false in each state";
+
 /// Checks `design`, and says each answer that is wrong. `tally` counts them.
 fn check(std: &Std, design: &impl Drawing, tally: &mut BTreeMap<String, usize>) -> Vec<String> {
     let (text, lines) = design.write();
@@ -960,6 +1058,25 @@ fn check(std: &Std, design: &impl Drawing, tally: &mut BTreeMap<String, usize>) 
         assert!(is_read || code == "names.no_row", "{code}: {said}\n{text}");
     }
     let mut wrong = Vec::new();
+    let keeps_all = |state: &_| !design.holds(state).contains(&false);
+    let starts: Vec<_> = { design.starts().into_iter() }.filter(keeps_all).collect();
+    let never: Vec<String> = (checked.findings().iter())
+        .filter(|found| found.key().code.to_string() == "steps.breaks")
+        .map(|found| Plainly(found.text()).to_string())
+        .filter(|words| words.contains(NEVER))
+        .collect();
+    let comes = design.comes();
+    let is_never = starts.is_empty() || comes.is_some_and(|each| !each.iter().any(keeps_all));
+    if is_never {
+        *tally.entry("never starts".to_owned()).or_default() += 1;
+    }
+    if never.is_empty() == is_never {
+        wrong.push(format!("never starts: {is_never}, said {never:#?}\n{text}"));
+    }
+    // Where no run starts, no step breaks a rule in one.
+    if starts.is_empty() {
+        return wrong;
+    }
     let families = ["steps.", "composition.breaks", "composition.undecided"];
     for ((line, sure), may) in lines.iter().zip(&sure).zip(&may) {
         let mut said: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -968,8 +1085,9 @@ fn check(std: &Std, design: &impl Drawing, tally: &mut BTreeMap<String, usize>) 
             let is_here = found
                 .line()
                 .is_some_and(|at| usize::try_from(at.get()) == Ok(*line));
-            if is_here && families.iter().any(|family| code.starts_with(family)) {
-                let words = Plainly(found.text()).to_string();
+            let words = Plainly(found.text()).to_string();
+            let is_step = families.iter().any(|family| code.starts_with(family));
+            if is_here && is_step && !never.contains(&words) {
                 said.entry(code).or_default().push(words);
             }
         }

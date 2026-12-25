@@ -329,8 +329,8 @@ flow client → c { go, stop }
     let design = Design::load(&std, files.into_iter().collect());
     let minted = design.keyed_whole(None).expect("keyed").expect("minted");
 
-    // `design explain` on r_pos yields two rows that differ in their step name,
-    // and the breaking row explains why it breaks.
+    // `design explain` on r_pos yields a row for where a run starts and two that
+    // differ in their step name, of which the breaking one explains why.
     let explain = minted
         .ask(
             &fair_lang::Query::Explain {
@@ -341,8 +341,10 @@ flow client → c { go, stop }
         )
         .expect("explain answers")
         .to_string();
-    let rows: Vec<&str> = explain.lines().collect();
-    assert_eq!(rows.len(), 2, "expected 2 explain rows: {explain}");
+    let (starts, rows): (Vec<&str>, Vec<&str>) =
+        { explain.lines() }.partition(|row| row.contains("the start of `a.c.m` holds"));
+    assert_eq!(starts.len(), 1, "expected one row of the start: {explain}");
+    assert_eq!(rows.len(), 2, "expected 2 rows of steps: {explain}");
     assert_ne!(rows[0], rows[1], "rows should differ by step: {explain}");
     assert!(
         rows.iter().any(|row| row.contains("a.st.idle")
