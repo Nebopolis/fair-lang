@@ -4,30 +4,38 @@ use std.sets
 
 section one_type_in_two_versions_of_a_design
 
-fn some_refinement(ty: Ty) → Ty
-  | Ty.refined { @inner } → Ty.refined { inner = some_refinement(inner), refine = 0 }
-  | Ty.optional { @inner } → Ty.optional { inner = some_refinement(inner) }
-  | Ty.list_of { @element } → Ty.list_of { element = some_refinement(element) }
-  | Ty.set_of { @element } → Ty.set_of { element = some_refinement(element) }
-  | Ty.map_of { key = @k, value = @v } → Ty.map_of {
-    key = some_refinement(k),
-    value = some_refinement(v)
+fn some_refinement(renamed: set[Sym], ty: Ty) → Ty
+  | _, Ty.refined { @inner } → Ty.refined { inner = some_refinement(renamed, inner), refine = 0 }
+  | _, Ty.optional { @inner } → Ty.optional { inner = some_refinement(renamed, inner) }
+  | _, Ty.list_of { @element } → Ty.list_of { element = some_refinement(renamed, element) }
+  | _, Ty.set_of { @element } → Ty.set_of { element = some_refinement(renamed, element) }
+  | _, Ty.map_of { key = @k, value = @v } → Ty.map_of {
+    key = some_refinement(renamed, k),
+    value = some_refinement(renamed, v)
   }
-  | Ty.tuple { @elements } → Ty.tuple { elements = each one ∈ elements · some_refinement(one) }
-  | Ty.sum { @arms } → Ty.sum { arms = each one ∈ arms · some_refinement(one) }
-  | Ty.holder { @of_sym, @args } → Ty.holder {
-    of_sym,
-    args = each one ∈ args · some_refinement(one)
+  | _, Ty.tuple { @elements } → Ty.tuple {
+    elements = each one ∈ elements · some_refinement(renamed, one)
   }
-  | Ty.variants { @of_sym, @args, @held, @whole } → Ty.variants {
+  | _, Ty.sum { @arms } → Ty.sum { arms = each one ∈ arms · some_refinement(renamed, one) }
+  | _, Ty.holder { @of_sym, @args } → Ty.holder {
     of_sym,
-    args = each one ∈ args · some_refinement(one),
+    args = each one ∈ args · some_refinement(renamed, one)
+  }
+  | _, Ty.variants { @of_sym, @args, @held, @whole } → Ty.variants {
+    of_sym,
+    args = each one ∈ args · some_refinement(renamed, one),
     held,
     whole
   }
-  | _ → ty
+  | _, Ty.met { @interfaces } → Ty.met {
+    interfaces = each one ∈ interfaces · some_refinement(renamed, one)
+  }
+  | _, Ty.param { @param } when param ∈ renamed → Ty.open_var { id = 0 }
+  | _, _ → ty
 
-fn same_values(a: Ty, b: Ty) → bool = some_refinement(a) = some_refinement(b)
+fn same_values(renamed: set[Sym], a: Ty, b: Ty) → bool = (
+  some_refinement(renamed, a) = some_refinement(renamed, b)
+)
 
 pub record Versions { now: Relation, own_params: set[Sym], renamed_params: set[Sym] }
 
@@ -63,6 +71,12 @@ fn within_by_form(versions: Versions, some: Ty, more: Ty) → bool
   | _, Ty.param { @param }, _ → param ∈ versions.own_params
   | _, _, Ty.param { @param } → param ∈ versions.own_params
   | _, Ty.refined { inner = @x }, Ty.refined { inner = @y } → is_within(versions, x, y)
+  | _, Ty.refined { inner = @x }, Ty.sum { @arms } → (
+    (∃ one ∈ arms · is_within(versions, some, one)) ∨ is_within(versions, x, more)
+  )
+  | _, Ty.refined { inner = @x }, Ty.optional { inner = @y } → (
+    is_within(versions, some, y) ∨ is_within(versions, x, more)
+  )
   | _, Ty.refined { inner = @x }, _ → is_within(versions, x, more)
   | _, _, Ty.refined → false
   | _, Ty.error, _ → true
@@ -101,7 +115,7 @@ fn within_by_form(versions: Versions, some: Ty, more: Ty) → bool
   ) → few ⊆ among
   | _, Ty.kind_name { kinds = @few }, Ty.kind_name { kinds = @among } → few ⊆ among
   | _, Ty.type_name, Ty.type_name { named = none } → true
-  | _, _, _ → same_values(some, more) ∨ stands_as(versions.now, some, more)
+  | _, _, _ → same_values(versions.renamed_params, some, more) ∨ stands_as(versions.now, some, more)
 
 pub rule r_a_refinement_an_option_and_an_arm_each_change_how_many_values_a_type_takes must then (
   ∀ versions ∈ Versions
@@ -118,6 +132,40 @@ pub rule r_a_refinement_an_option_and_an_arm_each_change_how_many_values_a_type_
           ∧ ¬ is_within(versions, Ty.optional { inner = plain }, plain)
           ∧ is_within(versions, plain, Ty.sum { arms = [plain, other] })
         )
+      )
+    )
+  )
+)
+
+pub rule r_a_refined_type_fits_an_option_and_an_arm_of_itself must then (
+  ∀ versions ∈ Versions
+  · (
+    ∀ a, b ∈ Base
+    · (
+      ∀ refine ∈ RefineId
+      · (
+        match (Ty.refined { inner = Ty.base { base = a }, refine }, Ty.base { base = b })
+        | (@small, @other) → (
+          is_within(versions, small, Ty.optional { inner = small })
+          ∧ is_within(versions, small, Ty.sum { arms = [small, other] })
+          ∧ is_within(versions, Ty.sum { arms = [small, other] }, Ty.sum { arms = [small, other] })
+          ∧ ¬ is_within(versions, Ty.base { base = a }, Ty.optional { inner = small })
+        )
+      )
+    )
+  )
+)
+
+pub rule r_an_interface_over_a_renamed_parameter_is_the_same must then (
+  ∀ versions ∈ Versions
+  · (
+    ∀ of_sym, x, y ∈ Sym
+    · (
+      x ∈ versions.renamed_params ∧ y ∈ versions.renamed_params
+      ⇒ is_within(
+        versions,
+        Ty.met { interfaces = [Ty.holder { of_sym, args = [Ty.param { param = x }] }] },
+        Ty.met { interfaces = [Ty.holder { of_sym, args = [Ty.param { param = y }] }] }
       )
     )
   )
