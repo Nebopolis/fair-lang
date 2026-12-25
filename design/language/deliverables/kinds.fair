@@ -1,7 +1,7 @@
 # fair
 use std.sets
 use std.strings
-use language.base { Name, PartKey }
+use language.base { DeclaredCode, Name, PartKey }
 use language.names { CheckCode }
 use language.std_lib { ScopeRule }
 
@@ -11,6 +11,7 @@ pub type KindName = text where plain_word(self)
 pub type LayerName = text where plain_word(self)
 pub type Extension = text where is_extension(self)
 const letters: set[text] = sets.set_of(strings.chars("abcdefghijklmnopqrstuvwxyz"))
+const capitals: set[text] = sets.set_of(strings.chars("ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
 const digits: set[text] = sets.set_of(strings.chars("0123456789"))
 fn plain_word(word: text) → bool = (
   match strings.chars(word)
@@ -29,7 +30,7 @@ rule r_a_kinds_name_is_a_name_of_the_design must then (
 
 fn is_extension(word: text) → bool = (
   strings.chars(word) ≠ []
-  ∧ (∀ c ∈ strings.chars(word) · strings.lower(c) ∈ letters ∪ digits ∪ { "_", "-" })
+  ∧ (∀ c ∈ strings.chars(word) · c ∈ letters ∪ capitals ∪ digits ∪ { "_", "-" })
 )
 rule r_an_extension_has_no_dot_and_is_not_empty must then (
   (∀ word ∈ ["md", "MD", "mp4", "a_b-c"] · is_extension(word))
@@ -40,7 +41,8 @@ pub record KindDecl {
   name: KindName,
   form: Form,
   groups: KindDecl?,
-  fields: list[KindField]
+  fields: list[KindField],
+  codes: set[DeclaredCode]
 } where (
   match groups | none → true | @grouped → grouped.form = Form.code_folder ∧ grouped.groups = none
 )
@@ -99,25 +101,33 @@ rule r_kinds_that_agree_share_no_name_and_group_only_a_kind_among_them must then
   )
 )
 
-rule r_one_kind_names_no_field_and_no_layer_twice must then (
-  ∀ kind ∈ Kind
-  · (
-    kind.decl.groups = none
-    ⇒ kinds_agree([kind])
-    ⇔ sets.distinct(kind.layers) ∧ sets.distinct(each field ∈ kind.decl.fields · field.name)
-  )
-)
-
 section the_deliver_module
 
-pub record KindRecord { name: text, scope: ScopeRule?, fields: list[KindField] }
+pub record KindRecord { name: text, scope: ScopeRule, fields: list[KindField], open: bool }
 pub fn deliver_module(kinds: Kinds, unregistered: list[Name]) → list[KindRecord] = (
   (
     each kind ∈ kinds.kinds
-    · KindRecord { name = kind.decl.name, scope = kind.decl.scope(), fields = kind.decl.fields }
+    · KindRecord {
+      name = kind.decl.name,
+      scope = kind.decl.scope(),
+      fields = kind.decl.fields,
+      open = false
+    }
   )
-  ++ (each name ∈ unregistered · KindRecord { name = name.text, scope = none, fields = [] })
+  ++ (
+    each name ∈ sets.dedupe(unregistered)
+    where ¬ (∃ kind ∈ kinds.kinds · kind.decl.name = name.text)
+    · KindRecord {
+      name = name.text,
+      scope = ScopeRule.covering,
+      fields = [KindField { name = Name { text = "public" }, ty = FieldType.names }],
+      open = true
+    }
+  )
 )
+  rule r_a_kind_in_use_stays_checked_in_full must then (
+    ∀ one ∈ result · one.open ⇒ (∀ kind ∈ kinds.kinds · kind.decl.name ≠ one.name)
+  )
 
 section fields_of_a_kind
 

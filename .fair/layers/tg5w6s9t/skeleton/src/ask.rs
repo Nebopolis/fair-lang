@@ -577,13 +577,14 @@ impl Design {
 
     /// The findings of `checked`, this design's own check, on the node
     /// `region` names and what it reads, or on the files of the folder it
-    /// names, with the nodes in that region.
+    /// names, with the nodes in that region. Each node takes its key from the ids table, so a row
+    /// of it that does not read is in every region.
     pub(crate) fn scope(&self, checked: &super::Checked, region: &Region) -> Scoped {
         todo!()
     }
 
-    /// The findings of `checked` on the files of `folder`, with the nodes
-    /// at its top.
+    /// The findings of `checked` on the files of `folder` and of the folders inside it, with the
+    /// nodes at its top.
     fn folder_scope(&self, checked: &super::Checked, folder: &FolderPath) -> Scoped {
         todo!()
     }

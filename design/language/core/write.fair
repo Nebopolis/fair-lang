@@ -68,7 +68,14 @@ section what_a_question_owns_and_what_it_shares
 
 record Reads { values: set[text], bodied: set[text], own_calls: set[text] }
 
-record Writer { bodies: map[text, Reads], placed: set[text] }
+enum ClaimRead = unmeant { why: text } | written { depth: int }
+
+record Writer {
+  bodies: map[text, Reads],
+  placed: set[text],
+  called_apart: set[text],
+  lost: list[text]
+}
   op values_read(self, name: text) → set[text] = sets.union_all(
     each one ∈ graph.reach(self.calls(), { name })
     · match lookup(self.bodies, one) | none → {} | @body → body.values
@@ -92,28 +99,55 @@ record Writer { bodies: map[text, Reads], placed: set[text] }
     ∨ fact.reads.own_calls ≠ {}
     ∨ (∃ name ∈ fact.reads.bodied · self.values_read(name) ≠ {})
   )
-  op wrote(self, given_facts: list[GivenFact], depth_left: bool) → Result[Split, WriteFault] = (
-    match (depth_left, ∃ name ∈ sets.keys(self.bodies) · self.body_fault(name))
-    | (false, _) → Result.err { error = WriteFault.too_deep }
-    | (_, true) → Result.err { error = WriteFault.a_body_reads_the_goal }
-    | _ → Result.ok {
+  op fault(self, claim: ClaimRead) → WriteFault? = (
+    match claim
+    | ClaimRead.unmeant { @why } → WriteFault.no_meaning { why }
+    | ClaimRead.written { @depth } when depth > deepest → WriteFault.too_deep
+    | _ when (
+      ∃ name ∈ sets.keys(self.bodies) · self.body_fault(name)
+    ) → WriteFault.a_body_reads_the_goal
+    | _ when self.called_apart ≠ {} → WriteFault.a_function_is_called_at_two_sorts
+    | _ → none
+  )
+  op wrote(self, claim: ClaimRead, given_facts: list[GivenFact]) → Result[Split, WriteFault] = (
+    match self.fault(claim)
+    | none → Result.ok {
       value = Split {
         given = each fact ∈ given_facts where self.is_own(fact) · fact,
-        shared = each fact ∈ given_facts where ¬ self.is_own(fact) · fact
+        shared = each fact ∈ given_facts where ¬ self.is_own(fact) · fact,
+        lacks = self.lost
       }
     }
+    | @error → Result.err { error }
   )
 
 record GivenFact { from: text, of_call: bool, reads: Reads }
-record Split { given: list[GivenFact], shared: list[GivenFact] }
-enum WriteFault = too_deep | a_body_reads_the_goal
+record Split { given: list[GivenFact], shared: list[GivenFact], lacks: list[text] }
+enum WriteFault =
+  | no_meaning { why: text }
+  | too_deep
+  | a_body_reads_the_goal
+  | a_function_is_called_at_two_sorts
 
+rule r_a_question_is_written_only_of_a_claim_with_a_meaning_and_room must then (
+  ∀ writer ∈ Writer
+  · (
+    ∀ claim ∈ ClaimRead
+    · (
+      ∀ facts ∈ list[GivenFact]
+      · (
+        writer.wrote(claim, facts) is ok
+        ⇒ (match claim | ClaimRead.written { @depth } → depth ≤ deepest | _ → false)
+      )
+    )
+  )
+)
 rule r_a_shared_fact_reads_nothing_of_one_question must then (
   ∀ writer ∈ Writer
   · (
     ∀ facts ∈ list[GivenFact]
     · (
-      match writer.wrote(facts, true)
+      match writer.wrote(ClaimRead.written { depth = 1 }, facts)
       | Result.err { etc } → true
       | Result.ok { value = @split } → (
         ∀ fact ∈ split.shared · fact.reads.values = {} ∧ fact.reads.own_calls = {} ∧ ¬ fact.of_call
@@ -126,7 +160,7 @@ rule r_a_function_every_question_shares_reads_no_goal must then (
   · (
     ∀ name ∈ sets.keys(writer.bodies)
     · (
-      match writer.wrote([], true)
+      match writer.wrote(ClaimRead.written { depth = 1 }, [])
       | Result.err { etc } → true
       | _ → name ∉ writer.placed ⇒ writer.values_read(name) = {}
     )

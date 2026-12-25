@@ -1,5 +1,5 @@
 # fair
-use language.names { Callable, ComponentId, Doer, MachineId }
+use language.names { Callable, ComponentId, EffectId, MachineId }
 use std.graph
 use std.sets
 
@@ -8,7 +8,7 @@ section who_calls_whom
 enum Caller =
   | `machine` { id: MachineId }
   | callable { of: Callable }
-  | doer { of: Doer }
+  | `effect` { id: EffectId }
   | `component` { id: ComponentId }
 
 record Calls { edges: set[graph.edge[Caller]] }
@@ -60,8 +60,27 @@ rule r_every_member_of_a_recursion_reaches_every_other must then (
   )
 )
 rule r_callers_in_two_components_give_no_one_component must then (
-  ∀ calls ∈ Calls · ∀ routine ∈ Caller · calls.component_reaching(routine, {}) = none
+  ∀ a, b, routine ∈ Caller
+  · (
+    ∀ one, other ∈ ComponentId
+    · (
+      match Calls {
+        edges = { graph.edge { from = a, to = routine }, graph.edge { from = b, to = routine } }
+      }
+      | @calls when a ≠ b ∧ a ≠ routine ∧ b ≠ routine → (
+        calls.component_reaching(routine, { a: one, b: other }) ≠ none ⇔ one = other
+      )
+      | _ → true
+    )
+  )
 )
-rule r_effects_that_call_each_other_are_no_recursion_to_descend must then (
-  ∀ calls ∈ Calls · ∀ `of` ∈ Doer · calls.recursion_scc(Caller.doer { `of` }) = {}
+rule r_an_effect_is_no_member_of_a_recursion must then (
+  ∀ calls ∈ Calls
+  · (
+    ∀ id ∈ EffectId
+    · (
+      calls.recursion_scc(Caller.effect { id }) = {}
+      ∧ (∀ `of` ∈ Caller · Caller.effect { id } ∉ calls.recursion_scc(`of`))
+    )
+  )
 )

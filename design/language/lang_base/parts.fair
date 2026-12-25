@@ -88,6 +88,13 @@ rule a_cut_keeps_every_value_before_it must then (
     )
   )
 )
+rule an_id_kept_past_a_cut_reads_the_value_that_took_its_place must then (
+  ∀ arena ∈ Arena[int]
+  · (
+    ∀ id ∈ Id[int]
+    · ∀ item ∈ int · arena.holds(id) ⇒ with_item(cut_at(arena, id.index), item).get(id) = item
+  )
+)
 rule an_arena_that_goes_on_shares_no_id must then (
   ∀ below, above ∈ Arena[int]
   · ∀ id ∈ Id[int] · below.next() ≤ above.first ∧ above.holds(id) ⇒ ¬ below.holds(id)

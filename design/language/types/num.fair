@@ -6,6 +6,18 @@ section numbers_an_operator_joins
 pub enum NumKind = int | ratio | time | duration | quantity { root: Sym }
   subset bare = int | ratio
 
+pub record Scaled { root: Sym, scale: ratio } where scale > 0
+
+pub fn unit_counts(own: Sym, how_many: ratio, counted: Scaled?) → Scaled? = (
+  match counted
+  | none → Scaled { root = own, scale = 1 }
+  | @base_unit when how_many > 0 → Scaled {
+    root = base_unit.root,
+    scale = how_many × base_unit.scale
+  }
+  | _ → none
+)
+
 pub enum NoRule = units | moment | dimension | kinds
 
 fn in_one_unit(a: Sym, b: Sym, gives_kind: NumKind) → Result[NumKind, NoRule] = (

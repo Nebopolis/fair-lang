@@ -25,6 +25,23 @@ pub fn variant_value[T](
   | ok { @value } → Result.ok { value = ValueOf.variant { fields = value } }
 )
 
+pub fn fieldless_value[T](`of`: VariantId, layouts: Layouts) → Result[ValueOf[T], NoValue] ∈ Result[
+  ValueOf[T],
+  NoValue
+] where (
+  match (payload_layout(layouts, `of`), self)
+  | (sound { order = [] }, ok { value = ValueOf.variant { @fields } }) → (
+    fields.of = `of` ∧ fields.fields = []
+  )
+  | (missing { etc }, ok { value = ValueOf.variant { @fields } }) → (
+    fields.of = `of` ∧ fields.fields = []
+  )
+  | (sound { order = [] }, _) → false
+  | (missing { etc }, _) → false
+  | (_, err { error = @why }) → why is fault
+  | _ → false
+)
+
 enum Layout =
   | sound { order: (list[FieldId] where sets.distinct(self)) }
   | broken { why: Reported }
@@ -71,6 +88,10 @@ pub fn field_of[T](v: ValueOf[T], field: FieldId) → ValueOf[T]?
 pub fn members[T](v: ValueOf[T]) → list[ValueOf[T]]? ∈ list[ValueOf[T]]? where (
   match v
   | ValueOf.list { @items } → self = items
-  | ValueOf.set { @items } → self ≠ none ∧ sets.distinct(self) ∧ sets.set_of(self) = items
+  | ValueOf.set { @items } → (
+    self ≠ none
+    ∧ sets.set_of(self) = items
+    ∧ (∀ next ∈ zip(self, drop(self, 1)) · ranks_below(next.0, next.1))
+  )
   | _ → self = none
 )

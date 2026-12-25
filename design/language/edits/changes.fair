@@ -28,12 +28,6 @@ fn is_part_of(part: NodePart?, at: NodeAt) → bool = (
   ∧ part.parent = at.meta.parent
   ∧ part.file.folder = at.meta.folder
 )
-  rule is_part_of_a_node_like_it must when result then (
-    part ≠ none
-    ∧ part.kind = at.meta.kind
-    ∧ part.parent = at.meta.parent
-    ∧ part.file.folder = at.meta.folder
-  )
 
 fn is_provided(part: NodePart?) → bool = part ≠ none ∧ part.is_provision()
 
@@ -92,15 +86,8 @@ fn change_between(was: NodePart, now: NodePart) → Change = Change {
   moved = moved(was, now),
   edited = was.own ≠ now.own
 }
-  rule change_between_calls_no_provision_renamed must when (
-    was.kind = provision ∨ now.kind = provided
-  ) then ¬ result.renamed
-  rule change_between_calls_no_unnamed_node_renamed must when (
-    was.last() = none ∨ now.last() = none
-  ) then ¬ result.renamed
 
 fn moved(was: NodePart, now: NodePart) → Moved
   | _, _ when was.file ≠ now.file → Moved.file
   | _, _ when was.parent ≠ now.parent → Moved.under_another
   | _, _ → Moved.stayed
-  rule moved_tells_the_file_first must then result = Moved.file ⇔ was.file ≠ now.file

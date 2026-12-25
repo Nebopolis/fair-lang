@@ -266,10 +266,15 @@ pub(super) type MoveKey<'s> = (&'s Name, &'s Name, GoesKey<'s>);
 pub(crate) struct MachineRule {
     /// The rule.
     pub(crate) rule: RuleId,
+    /// The machine it stands under, none for one of the design.
+    pub(crate) of: Option<MachineId>,
     /// When it is asked.
     pub(crate) over: HeldWhen,
     /// The places it reads.
     pub(crate) reads: Reach,
+    /// The places it reads as a step leaves them: all it reads where it is
+    /// over one state, else those it primes.
+    pub(crate) reads_after: Reach,
 }
 
 /// One machine as a transition system. Only the stage that models a
@@ -298,6 +303,12 @@ impl Step {
 
     /// Each event take of this step.
     pub(crate) fn takes(&self) -> &[StepTake] {
+        todo!()
+    }
+
+    /// Each event whose occasion it completes, as rules across it see it
+    /// taken: an op it refuses is not served.
+    pub(crate) fn completes(&self) -> impl Iterator<Item = Event> + '_ {
         todo!()
     }
 
@@ -452,6 +463,12 @@ pub(super) fn primed<P: ?Sized>(body: Viewed<'_, P>, doer: &Place, terms: &[Term
     todo!()
 }
 
+/// The collection `machine` runs an instance for each member of, none where it
+/// runs one.
+fn runs_for_each(layer: &(impl HasTerms + ?Sized), machine: MachineId) -> Option<Place> {
+    todo!()
+}
+
 /// What one machine's model is built from.
 struct Build<'a, L: ?Sized> {
     files: &'a Files,
@@ -467,7 +484,6 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
     fn model(
         &self,
         lines: &[(StepLine, Viewed<'_, StepParts>)],
-        process: &BTreeSet<ProcessEvent>,
         events: &Result<Option<FiniteSort>, Reported>,
         serving: &[Viewed<'_, KeptRule>],
     ) -> Result<MachineModel, Reported> {
@@ -482,17 +498,34 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
         todo!()
     }
 
-    /// The steps the machine's line and its rules imply after its cases
-    /// in `steps`: what `otherwise` answers, and a restart and each crash
-    /// where a rule names `process_event`'s, which go to `first`.
+    /// A step the machine makes with no transition, on each of `on` from
+    /// any state of `sort`, which calls nothing.
+    fn uncalled(
+        &self,
+        sort: &FiniteSort,
+        by: StepBy,
+        on: Vec<Event>,
+        guard: Guard,
+        to: Result<Goes, Reported>,
+    ) -> Step {
+        todo!()
+    }
+
+    /// Adds after the cases in `steps` what the line's `otherwise` answers.
     fn implied(
         &self,
         steps: &mut Arena<Step>,
         otherwise: Option<Otherwise>,
-        (sort, events): (&FiniteSort, Option<&FiniteSort>),
-        first: &Result<Goes, Reported>,
-        process: &BTreeSet<ProcessEvent>,
+        sort: &FiniteSort,
+        events: Option<&FiniteSort>,
     ) {
+        todo!()
+    }
+
+    /// Adds a restart and each crash of `model`, which go to its initial
+    /// state, where a rule of `process`, the rules on what happens to a
+    /// process, is under the machine or the machine is held to it.
+    fn stopped(&self, model: &mut MachineModel, process: &[Viewed<'_, KeptRule>]) {
         todo!()
     }
 
@@ -828,8 +861,13 @@ impl Across {
         todo!()
     }
 
-    /// Whether a step with `takes` asks it, decided for each.
-    pub(crate) fn takes(&self, takes: &[StepTake]) -> bool {
+    /// Whether a step that completes `events` asks it, decided for each.
+    pub(crate) fn takes(&self, mut events: impl Iterator<Item = Event>) -> bool {
+        todo!()
+    }
+
+    /// Whether it is across every step.
+    pub(crate) const fn is_every(&self) -> bool {
         todo!()
     }
 
@@ -838,6 +876,14 @@ impl Across {
     pub(crate) fn names(&self, event: Event) -> bool {
         todo!()
     }
+}
+
+/// What happens to a process that the occasion of `rule` names.
+fn process_events<'l, L: HasTerms + ?Sized>(
+    layer: &'l L,
+    rule: &'l KeptRule,
+) -> impl Iterator<Item = ProcessEvent> + 'l {
+    todo!()
 }
 
 /// The events of the subset `subset` of `machine`'s events, as `layer`

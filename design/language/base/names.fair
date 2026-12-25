@@ -151,12 +151,27 @@ fn branch_of(raw: text) → BranchName? = (
   match git_takes_branch(raw) | true → BranchName { name = raw } | false → none
 )
 
+const no_branch_holds: list[text] = [
+  "..",
+  "//",
+  "/.",
+  ".lock/",
+  " ",
+  "\t",
+  "\n",
+  "~",
+  "^",
+  ":",
+  "?",
+  "*",
+  "[",
+  "\\"
+]
+
 fn git_takes_branch(raw: text) → bool ∈ bool where (
-  (raw = "" ∨ starts_with(raw, "-") ∨ strings.ends_with(raw, ".lock") ⇒ ¬ self)
-  ∧ (
-    (∃ sign ∈ ["..", " ", "~", "^", ":", "?", "*", "[", "\\"] · strings.contains(raw, sign))
-    ⇒ ¬ self
-  )
+  (raw ∈ ["", "HEAD"] ∨ (∃ start ∈ ["-", ".", "/"] · starts_with(raw, start)) ⇒ ¬ self)
+  ∧ ((∃ end ∈ [".lock", ".", "/"] · strings.ends_with(raw, end)) ⇒ ¬ self)
+  ∧ ((∃ sign ∈ no_branch_holds · strings.contains(raw, sign)) ⇒ ¬ self)
   ∧ (literal_steps(raw) ≠ none ∧ ¬ starts_with(raw, "-") ⇒ self)
 )
   via observed { of = git }

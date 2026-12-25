@@ -81,13 +81,18 @@ pub(crate) enum Command {
     },
     /// Lower state machines, run explicit-state BFS model checking, verify JSONL traces, and run TOML probes.
     ///
-    /// Exits 2 when there is nothing to verify: a design with no state machine and no `--probes`,
-    /// a trace file with no event, or a probe directory with no probe.
+    /// Exits 2 when there is nothing to verify: a design with no state machine where nothing but
+    /// machines is asked about, a trace file with no event, or a probe directory with no probe. It
+    /// exits 2 too when it cannot do what it is asked: a file of the design does not read, or a
+    /// checker an option names does not run.
+    #[command(group = clap::ArgGroup::new("covering")
+        .args(["traces", "probes", "probes_dir", "write_probes"])
+        .multiple(true))]
     Verify {
         /// The design folder to verify.
         #[arg(default_value = "design")]
         dir: PathBuf,
-        /// Write lowered `.tla` and `.cfg` files into this directory.
+        /// Write lowered `.tla` and `.cfg` files into this directory, and with `--z3` its scripts.
         #[arg(long)]
         emit: Option<PathBuf>,
         /// Verify a `# fair-trace 1` JSONL trace file against the lowered machines.
@@ -96,16 +101,17 @@ pub(crate) enum Command {
         /// Write edge-covering `# fair-trace 1` witness traces to this file.
         #[arg(long)]
         witnesses: Option<PathBuf>,
-        /// Fail when `--traces` or `--probes` leaves any observed machine or node uncovered.
-        #[arg(long)]
+        /// Fail when `--traces` or `--probes`, one of which it needs, leaves any observed machine or
+        /// node uncovered. A probe that did not run covers nothing.
+        #[arg(long, requires = "covering")]
         require_coverage: bool,
         /// Run multi-machine product composition BFS over interacting machines.
         #[arg(long)]
         product: bool,
-        /// Also invoke official TLC as an oracle if installed on PATH.
+        /// Also invoke official TLC as an oracle, which has to be on PATH.
         #[arg(long)]
         tlc: bool,
-        /// Ask Z3, if installed on PATH, each goal the checker decided, and hold its answers
+        /// Ask Z3, which has to be on PATH, each goal the checker decided, and hold its answers
         /// against the checker's. `--emit` keeps the scripts it is asked.
         #[arg(long)]
         z3: bool,
@@ -125,7 +131,7 @@ pub(crate) enum Command {
         /// Carry probe observations back into `<dir>/meta/probes.tsv` and `<dir>/meta/sizes.tsv` (implies `--probes`).
         #[arg(long)]
         write_probes: bool,
-        /// Reject unregistered `deliver.<kind>` declarations instead of checking them as open placeholders.
+        /// Fail on each `deliver.<kind>` declaration whose kind is not registered.
         #[arg(long)]
         strict_deliverables: bool,
     },

@@ -18,12 +18,13 @@ pub enum ValueOf[T] =
   | set { items: set[ValueOf[T]] }
   | map { pairs: (set[MapPair[T]] where one_value_a_key(self)) }
   | tuple { items: list[ValueOf[T]] }
-  | node { of: Sym }
+  | node { of: NodeOf }
   | member { path: MemberPath }
   | ty { of: TyId }
   | check { code: text }
   | `opaque` { of: Opaque }
   | provided { of: ProvidedValue[T] }
+pub enum NodeOf = declared { of: Sym } | a_line { at: NodeRef }
 pub type NonNeg = int where self ≥ 0
 pub opaque record FieldValues[K, V] { of: K, fields: list[FieldHeld[V]] }
 pub record FieldHeld[V] { field: FieldId, value: V }
@@ -84,10 +85,12 @@ pub fn culprit(why: NoValue) → Culprit
 
 section bounds
 
+pub const depth_most: int = 48
+pub const work_most: int = 1_000_000
 pub enum Bound = depth | size | work
 pub fn most(b: Bound) → NonNeg
-  | depth → 48
+  | depth → depth_most
   | size → 10_000
-  | work → 1_000_000
+  | work → work_most
 
 fn one_value_a_key[T](pairs: set[MapPair[T]]) = ∀ a, b ∈ pairs · a.key = b.key ⇒ a = b

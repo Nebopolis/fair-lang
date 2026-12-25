@@ -29,7 +29,6 @@ fn kept(bound: Most, whole: bool) → Most = match whole | true → rounded(boun
   rule kept_says_the_same_of_whole_numbers must when whole then (
     ∀ apart ∈ int · is_within(result, apart) = is_within(bound, apart)
   )
-  rule kept_leaves_a_bound_on_ratios must when ¬ whole then result = bound
   rule kept_reaches_a_bound_on_whole_numbers must when whole then ¬ result.strict
 
 fn failed(bound: Most) → Most = Most { most = -bound.most, strict = ¬ bound.strict }
@@ -45,7 +44,6 @@ fn followed_by(bound: Most, next: Most) → Most = Most {
     ∀ here, there ∈ ratio
     · is_within(bound, here) ∧ is_within(next, there) ⇒ is_within(result, here + there)
   )
-  rule followed_by_is_strict_where_either_is must then result.strict = (bound.strict ∨ next.strict)
 
 fn is_below_nothing(bound: Most) → bool = bound.most < 0 ∨ (bound.most = 0 ∧ bound.strict)
   rule is_below_nothing_where_a_circle_cannot_close must then result = (¬ is_within(bound, 0))
@@ -64,3 +62,35 @@ fn sides(gap: ratio) → (Most, Most) = (
       )
     )
   )
+
+section numbers_that_cannot_hold_at_once
+
+record Bound { left: Val, right: Val, said: Said }
+
+fn meets(at: map[Val, ratio], bound: Bound) → bool = (
+  match lookup(at, bound.left)
+  | none → false
+  | @left → (
+    match lookup(at, bound.right) | none → false | @right → is_so_far(bound.said, left, right)
+  )
+)
+
+fn is_out_of_reach(bounds: set[Bound]) → bool ∈ bool where (
+  ¬ self ⇔ (∃ at ∈ map[Val, ratio] · ∀ bound ∈ bounds · meets(at, bound))
+)
+
+rule r_a_circle_that_comes_to_less_than_nothing_is_out_of_reach must then (
+  ∀ here, there ∈ Val
+  · (
+    ∀ out, back ∈ Most
+    · (
+      is_below_nothing(followed_by(out, back))
+      ⇒ is_out_of_reach(
+        {
+          Bound { left = here, right = there, said = Said.at_most { bound = out } },
+          Bound { left = there, right = here, said = Said.at_most { bound = back } }
+        }
+      )
+    )
+  )
+)

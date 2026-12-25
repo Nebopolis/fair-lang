@@ -17,9 +17,9 @@ section check_what_is_checked
 pub opaque record Delivered {
   seen: set[(Node, Seen)],
   owed: list[Owed],
-  machines: set[MachineOwes] = {},
-  proposed_limits: set[Limit] = {},
-  steps: set[StepOfMachine] = {}
+  machines: set[MachineOwes],
+  proposed_limits: set[Limit],
+  steps: set[StepOfMachine]
 } where ∀ one ∈ machines · is_owed_whole(one, owed)
 pub type Node
 pub type Decl
@@ -82,8 +82,13 @@ pub opaque record ModelCheck {
   ledger: list[Row],
   pub costs: list[CommandCost]
 }
+  pub op findings(self) → set[ShownFinding] = shown_of(self.found)
   pub op open(self) → set[ShownOpen] = sets.set_of(sets.values(self.left_open))
   pub op rows(self) → list[ShownRow] = each row ∈ self.ledger · ShownRow { row }
+
+fn shown_of(found: map[Key, Finding]) → set[ShownFinding] = (
+  each entry ∈ sets.entries(found) · ShownFinding { key = entry.0, finding = entry.1 }
+)
 
 section check_entries
 
@@ -113,7 +118,7 @@ pub fn check_with_limits(design: HoldsDelivered, limits: ProverLimits) → Resul
   rule what_a_check_sees_wrong_is_never_dropped must then (
     match result
     | Result.ok { @value } → (
-      ∀ at ∈ design.delivered().seen · found_of(at.1) ≠ {} ⇒ value.found ≠ {}
+      ∀ at ∈ design.delivered().seen · ∀ said ∈ found_of(at.1) · says(value.found, at.0, said)
     )
     | _ → true
   )
@@ -122,10 +127,15 @@ pub fn check_with_limits(design: HoldsDelivered, limits: ProverLimits) → Resul
     | Result.ok { @value } → (
       ∀ row ∈ value.ledger
       · (
-        severity_of(row) = Severity.error
+        row_outcome(row.outcome) = RowOutcome.breaks ∧ row.entry.owed.grade = Severity.error
         ⇒ (∃ finding ∈ sets.values(value.found) · finding.severity = Severity.error)
       )
     )
+    | _ → true
+  )
+  rule what_a_check_shows_is_true_where_its_laws_are must then (
+    match result
+    | Result.ok { @value } → (∀ row ∈ value.ledger · is_shown_only_if_true(row.outcome))
     | _ → true
   )
 
@@ -136,26 +146,21 @@ pub fn costs(design: HoldsDelivered) → Result[list[CommandCost], StdError] = (
 )
 
 pub opaque record ModelFindings { found: map[Key, Finding] }
-  pub op iter(self) → set[ShownFinding] = (
-    each entry ∈ sets.entries(self.found) · ShownFinding { key = entry.0, finding = entry.1 }
-  )
+  pub op iter(self) → set[ShownFinding] = shown_of(self.found)
 
 pub fn findings_selected(design: HoldsDelivered, selection: GoalSelection) → Result[
   ModelFindings,
   StdError
 ] = (
-  match drafted(design.delivered())
-  | Result.err { @error } → Result.err { error }
-  | Result.ok { value = @draft } → Result.ok {
+  match (changes_nothing(selection), drafted(design.delivered()))
+  | (true, _) → Result.ok { value = ModelFindings { found = {} } }
+  | (_, Result.err { @error }) → Result.err { error }
+  | (_, Result.ok { value = @draft }) → Result.ok {
     value = ModelFindings {
-      found = (
-        match changes_nothing(selection)
-        | true → {}
-        | false → checked(
-          selected(draft, selection),
-          prover_with(design.delivered(), default_limits)
-        ).found
-      )
+      found = checked(
+        selected(draft, selection),
+        prover_with(design.delivered(), default_limits)
+      ).found
     }
   }
 )

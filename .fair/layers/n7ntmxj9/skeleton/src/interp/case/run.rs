@@ -129,8 +129,9 @@ pub(super) struct Running {
     steps: Vec<Taken>,
     /// What each place held at the start, in the order read.
     start: Vec<(Atom, EvalValue)>,
-    /// What each place held before each step taken.
-    before: Vec<Rc<Held>>,
+    /// What each place held before each step taken, with each machine that had
+    /// exited.
+    before: Vec<(Rc<Held>, BTreeSet<usize>)>,
     /// The event of the step it takes, with when that comes.
     comes: Option<(Sym, EvalValue)>,
     /// The event a step sent that the step it takes is taken on.
@@ -235,12 +236,6 @@ fn is_around(at: &At, other: &At) -> bool {
 /// The place each instance of `machine` stands in while it is read, none where
 /// it runs over one alone.
 fn stands_in(machine: MachineRef<'_>) -> Option<At> {
-    todo!()
-}
-
-/// Whether `step` is of none of the instances of its machine, which has many:
-/// one on an op its rules serve that write no instance.
-fn is_of_none(step: StepRef<'_>) -> bool {
     todo!()
 }
 
@@ -475,13 +470,21 @@ impl<'m> Cases<'_, 'm> {
         todo!()
     }
 
-    /// Whether `rule`, one of a state of one of `machines`, holds where the run
-    /// stands, of each instance of its machine.
-    fn rule_holds(
-        &self,
-        rule: RuleId,
-        machines: &[(usize, MachineRef<'m>)],
-    ) -> Result<bool, Option<NoValue>> {
+    /// The machine of the design the rule `rule` stands under, with its place,
+    /// none where it stands under none.
+    fn stands_under(&self, rule: RuleId) -> Option<(usize, MachineRef<'m>)> {
+        todo!()
+    }
+
+    /// Whether the machine the rule `rule` stands under exited, so the rule says
+    /// nothing any more.
+    fn is_over(&self, rule: RuleId) -> bool {
+        todo!()
+    }
+
+    /// Whether `rule`, one of a state, holds where the run stands, of each
+    /// instance of its machine.
+    fn rule_holds(&self, rule: RuleId) -> Result<bool, Option<NoValue>> {
         todo!()
     }
 
@@ -495,9 +498,21 @@ impl<'m> Cases<'_, 'm> {
         todo!()
     }
 
-    /// What the instances of `machine` are once the one that takes its step is
-    /// `is`, or is none of them.
-    fn moved(&self, machine: MachineRef<'m>, is: Option<EvalValue>) -> Option<EvalValue> {
+    /// What the instances of `machine`, which the calls of its step left as
+    /// `each`, are once the one that takes it is `is`, or is none of them. The
+    /// step is none where it moves one the calls did not leave as it was.
+    fn moved(
+        &self,
+        machine: MachineRef<'m>,
+        mut each: EvalValue,
+        is: Option<&EvalValue>,
+    ) -> Result<Option<EvalValue>, Said> {
+        todo!()
+    }
+
+    /// The instance of `machine` that takes the step, with its place among
+    /// those there before it.
+    fn stood(&self, machine: MachineRef<'m>) -> Option<(usize, EvalValue)> {
         todo!()
     }
 
@@ -549,7 +564,7 @@ impl<'m> Cases<'_, 'm> {
         &self,
         step: StepRef<'m>,
         (s, w): (&mut Session<'m, H>, &mut Evaluator<'m, InRun<'m>>),
-    ) {
+    ) -> Result<(), Said> {
         todo!()
     }
 
@@ -575,6 +590,17 @@ impl<'m> Cases<'_, 'm> {
         (s, w): (&mut Session<'m, StepRef<'m>>, &mut Evaluator<'m, InRun<'m>>),
         held: &mut Held,
     ) -> Result<(), Said> {
+        todo!()
+    }
+
+    /// Has one of the many instances of `machine` there are after `step`, which
+    /// `s` is across, stand where a rule of any of them reads one: false where
+    /// there is none.
+    fn seats_any<H: Stepping<'m>>(
+        &self,
+        (machine, step): (MachineRef<'m>, StepRef<'m>),
+        (s, w): (&mut Session<'m, H>, &mut Evaluator<'m, InRun<'m>>),
+    ) -> Result<bool, Said> {
         todo!()
     }
 

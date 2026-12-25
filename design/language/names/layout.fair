@@ -97,9 +97,14 @@ pub fn lay(written: Written) → Layout = slots_laid(
   written.slots
 )
 
-pub opaque record Layouts { laid: map[Sym, Layout], aliases: map[Sym, AliasName] }
+pub opaque record Layouts { laid: map[Sym, Layout], aliases: map[Sym, AliasLine] }
   pub op members_of(self, holder: Sym) → list[Sym] = (
     match lookup(self.laid, holder) | none → [] | @laid → laid.members
+  )
+  pub op unread(self, holder: Sym) → Reported? = (
+    match lookup(self.laid, holder)
+    | none → none
+    | @laid → (match laid.rest | LayoutRest.unknown { @why } → why | _ → none)
   )
   pub op takes(self, holder: Sym, other: Sym) → bool = (
     match lookup(self.laid, holder) | none → false | @laid → (∃ t ∈ laid.takes · t.holder = other)
@@ -126,6 +131,26 @@ fn declared_under(table: Symbols, holder: Sym, name: Name) → Resolution = (
     | @why → Resolution.missed { why = Miss.broken { why } }
   )
   | @found → Resolution.names { found }
+)
+
+pub fn laid_out(
+  written: map[Sym, Written],
+  on_a_cycle: map[Sym, Reported],
+  aliases: map[Sym, AliasLine]
+) → Layouts ∈ Layouts where (
+  self.aliases = aliases
+  ∧ (
+    ∀ holder ∈ Sym
+    · (
+      match lookup(written, holder)
+      | none → lookup(self.laid, holder) = none
+      | @its_slots → (
+        match lookup(on_a_cycle, holder)
+        | none → lookup(self.laid, holder) = lay(its_slots)
+        | @why → self.unread(holder) = why
+      )
+    )
+  )
 )
 
 section what_a_layout_promises
@@ -262,28 +287,41 @@ fn closes[N](edges: set[graph.edge[N]], nodes: list[N]) → bool = (
 pub fn cycles[N](edges: set[graph.edge[N]], starts: list[N]) → list[list[N]] ∈ list[list[N]] where (
   (∀ c ∈ self · sets.distinct(c) ∧ closes(edges, c) ∧ (∃ s ∈ starts · first(c) = s))
   ∧ (∀ s ∈ starts · s ∈ graph.reach(edges, graph.next_of(edges, s)) ⇒ (∃ c ∈ self · s ∈ c))
-  ∧ (∀ c, d ∈ self · sets.set_of(c) = sets.set_of(d) ⇒ c = d)
+  ∧ (∀ c, d ∈ self · sets.set_of(c) = sets.set_of(d) ∨ first(c) = first(d) ⇒ c = d)
 )
 
 pub enum AliasName = path { to: Sym } | no_path | failed { why: Reported }
+pub record AliasLine { names: AliasName, mentions: set[Sym] }
 
-fn alias_edges(aliases: map[Sym, AliasName]) → set[graph.edge[Sym]] = sets.union_all(
+fn alias_edges(aliases: map[Sym, AliasLine]) → set[graph.edge[Sym]] = sets.union_all(
   each a ∈ sets.keys(aliases)
-  · match lookup(aliases, a) | AliasName.path { @to } → { graph.edge { from = a, to } } | _ → {}
+  · (
+    match lookup(aliases, a)
+    | none → {}
+    | @line → (each to ∈ line.mentions · graph.edge { from = a, to })
+  )
 )
 
-pub fn named(aliases: map[Sym, AliasName], at: Sym) → Result[Sym, Reported] ∈ Result[
+pub fn named(aliases: map[Sym, AliasLine], at: Sym) → Result[Sym, Reported] ∈ Result[
   Sym,
   Reported
 ] where (
-  match (
-    at ∈ graph.reach(alias_edges(aliases), graph.next_of(alias_edges(aliases), at)),
-    lookup(aliases, at)
+  match at ∈ graph.reach(alias_edges(aliases), graph.next_of(alias_edges(aliases), at))
+  | true → self is err
+  | false → (
+    match lookup(aliases, at)
+    | none → self = Result.ok { value = at }
+    | @line → (
+      match line.names
+      | AliasName.path { @to } → self = named(aliases, to)
+      | AliasName.failed { @why } → self = Result.err { error = why }
+      | AliasName.no_path → self = Result.ok { value = at }
+    )
   )
-  | (true, _) → self is err
-  | (_, AliasName.path { @to }) → self = named(aliases, to)
-  | (_, AliasName.failed { @why }) → self = Result.err { error = why }
-  | _ → self = Result.ok { value = at }
+)
+
+pub rule r_an_alias_that_holds_itself_is_a_cycle must then (
+  ∀ a ∈ Sym · named({ a: AliasLine { names = AliasName.no_path, mentions = { a } } }, a) is err
 )
 
 pub fn held(variants: list[Sym], names_of: set[graph.edge[Sym]], subset_sym: Sym) → list[Sym] = (

@@ -85,10 +85,23 @@ enum Binding = every | some | `count` | `sum` | `each` | least | greatest
 fn binder_stands(binding: Binding, names: (int where self > 0)) → bool = (
   names = 1 ∨ binding ∈ { Binding.every, Binding.some, Binding.count }
 )
-rule r_what_gives_a_value_of_each_member_ranges_one_name must then (
-  ∀ binding ∈ { Binding.sum, Binding.each, Binding.least, Binding.greatest }
-  · binder_stands(binding, 1) ∧ ¬ binder_stands(binding, 2)
+fn folds(binding: Binding, member: OpenTy) → bool = (
+  binding ∈ { Binding.sum, Binding.least, Binding.greatest } ⇒ a_number(member)
 )
-rule r_a_test_of_members_ranges_any_number_of_names must then (
-  ∀ binding ∈ { Binding.every, Binding.some, Binding.count } · binder_stands(binding, 3)
+fn a_number(ty: OpenTy) → bool ∈ bool
+enum Gives = truth | number | set_of_members | list_of_members
+fn binder_gives(binding: Binding, over_a_list: bool, list_asked: bool) → Gives
+  | { Binding.every, Binding.some }, _, _ → Gives.truth
+  | Binding.each, true, true → Gives.list_of_members
+  | Binding.each, _, _ → Gives.set_of_members
+  | _, _, _ → Gives.number
+rule r_a_binder_over_several_names_gives_no_value_of_a_member must then (
+  ∀ binding ∈ Binding
+  · (
+    ∀ over_a_list, list_asked ∈ bool
+    · (
+      binder_stands(binding, 2)
+      ⇒ binder_gives(binding, over_a_list, list_asked) = Gives.truth ∨ binding = Binding.count
+    )
+  )
 )

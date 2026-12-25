@@ -11,6 +11,7 @@ use fair_interp::interp::theory::{Theory, World};
 use fair_sema::model::handles::{
     Branded, MachineRef, Overlap, Own, Pair, State, States, StepRef, StepTaking, Taker,
 };
+use fair_sema::model::start::Start;
 
 use crate::goal::{
     self, CanTake, ForInputs, Goal, GoalForms, Holds, ReachGoal, ReachKind, StepGoal,
@@ -101,6 +102,9 @@ pub enum Part {
     /// Whether the rules of the nth call the step makes can hold where it is
     /// made.
     Call(usize),
+    /// Whether the rules hold in the nth state they have to hold in for a run
+    /// to start, after the first.
+    Start(usize),
     /// Whether the guard of a machine's case can hold.
     Guard,
     /// Whether a const takes the state it is asked of.
@@ -252,6 +256,11 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
     }
 
     fn for_inputs(&mut self, goal: &ForInputs<'m>) -> Result<OneAsked<'m, W>, NoTerm<'m>> {
+        todo!()
+    }
+
+    /// Whether the rules of `start` hold in each state they have to hold in.
+    fn starts(&mut self, start: &Start<'m>) -> Vec<OneAsked<'m, W>> {
         todo!()
     }
 

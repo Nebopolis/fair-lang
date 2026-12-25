@@ -1,10 +1,9 @@
 # fair
 via deliver.code { path = "../crates/language/fair-elab", adopted = true, lang = rust }
 use std.observed
-use language.lang_base { Reported }
 use language.names { StdError, StdFiles }
-use language.sema { Claims, Modelled, StdModel }
-use language.syntax { NodeRef, Parsed }
+use language.sema { BodyKey, Claims, Modelled, StdModel }
+use language.syntax { Parsed }
 
 section std_and_a_design_read_into_models
 
@@ -16,12 +15,13 @@ pub fn std(files: StdFiles, claims: Claims) → Result[StdModel, StdError] ∈ R
   | Result.err { @error } → (∃ stage ∈ Stage · first_to_refuse(stage, files, claims) = error)
   | Result.ok { @value } → (
     (∀ stage ∈ Stage · refusal(stage, files, claims) = none)
-    ∧ reads_whole(std_modelled(value), std_parsed(files))
+    ∧ reads_whole(std_modelled(value), std_parsed(files), none)
   )
 )
 pub fn design(std: StdModel, parsed: Parsed) → ModelledDesign ∈ ModelledDesign where reads_whole(
   self.model,
-  parsed
+  parsed,
+  std
 )
 pub record ModelledDesign { model: Modelled }
 
@@ -39,25 +39,73 @@ fn first_to_refuse(stage: Stage, files: StdFiles, claims: Claims) → StdError?
     refusal(Stage.names, files, claims) = none ∧ refusal(Stage.signatures, files, claims) = none
   ) → refusal(Stage.roles, files, claims)
   | _, _, _ → none
-pub fn reads_whole(model: Modelled, parsed: Parsed) → bool = (
-  bodies_of(model) = bodies_asked(parsed)
-  ∧ (
-    ∀ body ∈ bodies_of(model)
-    · (
-      match term_of(model, body).rests_on()
-      | none → gives_what_is_asked(term_of(model, body), asked_of(parsed, body))
-      | @why → why ∈ faults_of(model)
-    )
-  )
-)
-fn gives_what_is_asked(term: Term, asked: OpenTy?) → bool = asked = none ∨ term.ty.holds = asked
-fn term_of(model: Modelled, body: Body) → Term ∈ Term
-  via observed.observed
-fn faults_of(model: Modelled) → set[Reported] ∈ set[Reported]
-  via observed.observed
-fn asked_of(parsed: Parsed, body: Body) → OpenTy? ∈ OpenTy?
-  via observed.observed
 fn std_parsed(files: StdFiles) → Parsed ∈ Parsed
   via observed.observed
 fn std_modelled(std: StdModel) → Modelled ∈ Modelled
   via observed.observed
+
+section what_a_model_says_of_each_body
+
+fn reads_whole(model: Modelled, parsed: Parsed, std: StdModel?) → bool = (
+  ∀ body ∈ read_in_order(parsed)
+  · (
+    match model.bodies().view(key_of(body))
+    | none → false
+    | @held → (
+      match held.error
+      | none → body_read(parsed, std, body).rests_on() = none
+      | @why → body_read(parsed, std, body).rests_on() = fault_of(why)
+    )
+  )
+)
+fn body_read(parsed: Parsed, std: StdModel?, body: Body) → Term = (
+  match asked_of(parsed, std, body)
+  | none → reading(form_of(parsed, std, body))
+  | @want → coerce(reading(form_of(parsed, std, body)), want)
+)
+fn key_of(body: Body) → BodyKey ∈ BodyKey where ∀ other ∈ Body · other ≠ body ⇒ key_of(other) ≠ self
+fn asked_of(parsed: Parsed, std: StdModel?, body: Body) → Ty? ∈ Ty?
+  via observed.observed
+fn form_of(parsed: Parsed, std: StdModel?, body: Body) → Form ∈ Form
+  via observed.observed
+
+section what_a_written_form_reads_as
+
+enum Form =
+  | name { seen: Seen, events: Events }
+  | call { call: Call }
+  | made { arms: list[Built] }
+  | cases { asked: Ty?, tests: list[Term], values: list[Term], cases: Cases }
+  | compared { left: Term, right: Term }
+  | binder {
+    binding: Binding,
+    names: (int where self > 0),
+    over_a_list: bool,
+    list_asked: bool,
+    member: OpenTy,
+    parts: list[Term]
+  }
+  | plain { parts: list[Term], ty: OpenTy }
+
+fn reading(form: Form) → Term
+  | Form.name { @seen, @events } → reached_value(reached_alone(seen, events))
+  | Form.call { @call } → call_read(call)
+  | Form.made { @arms } → made_of_the_arm_that_fits(arms)
+  | Form.cases { @asked, @tests, @values, @cases } → match_read(asked, tests, values, cases)
+  | Form.compared { @left, @right } → compared(left, right)
+  | Form.binder { @binding, @names, @over_a_list, @list_asked, @member, @parts } → (
+    match cause(parts) ≠ none ∨ (binder_stands(binding, names) ∧ folds(binding, member))
+    | true → built(
+      parts,
+      read_as(type_given(binder_gives(binding, over_a_list, list_asked), member))
+    )
+    | false → broken(binder_fault(binding), parts)
+  )
+  | Form.plain { @parts, @ty } → built(parts, read_as(ty))
+fn reached_value(found: Reached) → Term
+  | Reached.two_ways { @why } → broken(why, [])
+  | Reached.missed { @why } → broken(why, [])
+  | _ → value_of(found)
+fn value_of(found: Reached) → Term ∈ Term
+fn type_given(gives_what: Gives, member: OpenTy) → OpenTy ∈ OpenTy
+fn binder_fault(binding: Binding) → Fault ∈ Fault

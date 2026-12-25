@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use fair_lang::{Design, MachineTransition, StateFieldSpec};
+use fair_lang::{Design, MachineTransition, StateExpr, StateFieldSpec};
 use fair_os::{End, Processes, Run, Runner as _, Scratch};
 
 use crate::lower::{LoweredMachine, emit_lowered, lower_design};
@@ -36,7 +36,7 @@ pub enum CheckOutcome {
         /// The bounds that cut states or successors off the search, so the pass covers only part of the space; none where it searched the whole space.
         cut: Option<Cut>,
     },
-    /// A reachable non-terminal state has zero outgoing transitions (deadlock).
+    /// A reachable non-terminal state that no transition and no exit leaves (deadlock).
     Deadlock {
         /// Deadlocked state name.
         state: String,
@@ -92,7 +92,7 @@ pub trait ModelChecker {
 /// Pure-Rust explicit-state BFS model checker over [`LoweredMachine`].
 ///
 /// Explores every reachable state from `initial`, checks state-set membership
-/// (`TypeOK` / `NoInvalidState`), detects non-terminal deadlocks, and computes
+/// (`TypeOK` / `NoInvalidState`), detects non-terminal deadlocks that no exit leaves, and computes
 /// shortest counterexample traces and unreachable states without any JVM.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BuiltinChecker;
@@ -177,18 +177,18 @@ fn transition_violation(
 
 /// Explicit-state BFS over `(phase, finite_fields)` checking all lowered `rule ... for M`
 /// invariants, state-set membership, deadlocks, unreachable phases, and non-terminal trap cycles.
-fn check_with_fields(machine: &LoweredMachine) -> CheckOutcome {
+fn search(machine: &LoweredMachine) -> CheckOutcome {
     todo!()
 }
 
 /// Computes strongly connected components (Tarjan's algorithm) over `reachable`
-/// and returns every bottom SCC whose states are all non-terminal and have at
-/// least one internal edge (a livelock / trap cycle that can never reach any
-/// terminal state).
+/// and returns every bottom SCC none of whose states is in `ends`, where a run
+/// ends, and that has at least one internal edge (a livelock / trap cycle that
+/// can never end).
 fn find_non_terminal_trap_cycles(
     reachable: &BTreeSet<&str>,
     outgoing: &BTreeMap<&str, Vec<(&str, &str)>>,
-    terminal: &BTreeSet<&str>,
+    ends: &BTreeSet<&str>,
 ) -> Vec<Vec<String>> {
     todo!()
 }
@@ -228,12 +228,16 @@ pub enum ProductOutcome {
     },
 }
 
-/// Builds initial product state tuples bounded by `limit`.
-fn product_initials(machines: &[LoweredMachine], limit: usize) -> Vec<Vec<&str>> {
+/// Where a machine stands in a product once an exit has ended its run, which no state's name spells.
+const ENDED: &str = "→ exit";
+
+/// Builds initial product state tuples up to `limit`, and whether the bound cut some.
+fn product_initials(machines: &[LoweredMachine], limit: usize) -> (Vec<Vec<&str>>, bool) {
     todo!()
 }
 
-/// Computes every enabled synchronized/interleaved move from `cur`.
+/// Computes every enabled synchronized/interleaved move from `cur`. A machine whose run has ended
+/// takes part in none, and one that stays on an event hears it with no move of its own.
 fn product_moves<'a>(
     machines: &'a [LoweredMachine],
     event_owners: &BTreeMap<&'a str, Vec<usize>>,

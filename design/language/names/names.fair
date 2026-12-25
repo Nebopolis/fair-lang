@@ -52,6 +52,7 @@ pub enum SymbolKind =
   | bind
   | form_name
   subset types = `record` | `enum` | alias | `unit` | `interface`
+  subset scoped = `section` | `record` | `enum` | alias | `unit` | `const` | `var` | `fn` | `effect` | `machine` | `rule` | `interface` | `component` | value
   subset unnamed = provision | answer | type_param | ranged | bind | form_name
 
 pub record Sym {
@@ -177,6 +178,18 @@ pub enum Miss =
   | broken { why: Reported }
   pub op shown(self, own: Reported) → Reported = match self | Miss.broken { @why } → why | _ → own
   pub op asked_enum_may_name(self) → bool = self is unknown ∨ self is ambiguous
+
+pub fn name_taken(kind: SymbolKind, realm: Realm, first: Sym?, core: Sym?) → Miss? = (
+  match (first, core)
+  | (@earlier, _) when earlier ≠ none ∧ kind ∉ SymbolKind.unnamed → Miss.twice { first = earlier }
+  | (_, @std_one) when (
+    std_one ≠ none
+    ∧ realm ≠ Realm.std
+    ∧ kind ∈ SymbolKind.scoped
+    ∧ (std_one.kind = SymbolKind.unit ⇒ kind = SymbolKind.unit)
+  ) → Miss.core { core = std_one }
+  | _ → none
+)
 
 pub enum Resolution[T = Sym, M = Miss] = names { found: T } | missed { why: M } | later
 

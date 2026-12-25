@@ -1032,8 +1032,21 @@ impl<K: Clone + Eq + Hash> Store<K> {
 
     /// The keys of the variables the terms read, each once.
     pub(crate) fn reads(&self, terms: &[TermId]) -> Vec<&K> {
+        self.vars_read(terms).map(|(_, key)| key).collect()
+    }
+
+    /// The variables the terms read whose key `picks` holds of, each once.
+    pub(crate) fn vars(&self, terms: &[TermId], picks: &dyn Fn(&K) -> bool) -> Vec<TermId> {
+        (self.vars_read(terms))
+            .filter(|(_, key)| picks(key))
+            .map(|(var, _)| var)
+            .collect()
+    }
+
+    /// The variables the terms read, each once, with its key.
+    fn vars_read(&self, terms: &[TermId]) -> impl Iterator<Item = (TermId, &K)> {
         let mut seen = std::collections::HashSet::new();
-        let mut keys = Vec::new();
+        let mut vars = Vec::new();
         let mut todo = terms.to_vec();
         while let Some(t) = todo.pop() {
             if !seen.insert(t) {
@@ -1041,14 +1054,14 @@ impl<K: Clone + Eq + Hash> Store<K> {
             }
             let node = &self.get(t).node;
             if let Node::Own(forms::Own(Owned::Var(_, at))) = node {
-                keys.extend(self.placed.get(*at));
+                vars.extend(self.placed.get(*at).map(|key| (t, key)));
             }
             todo.extend(Self::parts(node));
             if let Some((_, pred)) = self.hidden_pred(node) {
                 todo.push(pred);
             }
         }
-        keys
+        vars.into_iter()
     }
 
     /// Opens a binder: the variable it binds, numbered by how many binders
