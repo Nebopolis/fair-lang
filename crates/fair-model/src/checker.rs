@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use fair_lang::{Design, MachineTransition, StateExpr, StateFieldSpec, each_value};
+use fair_lang::{Design, FieldNext, MachineTransition, StateExpr, StateFieldSpec, each_value};
 use fair_os::{End, Processes, Run, Runner as _, Scratch};
 
 use crate::lower::{LoweredMachine, emit_lowered, lower_design};
@@ -50,12 +50,42 @@ pub enum CheckOutcome {
         /// Shortest counterexample trace from an initial state.
         trace: Vec<TraceStep>,
     },
+    /// A deadlock or a violation was found only through a step or a start that the model does not
+    /// read whole, which the design may not have.
+    Undecided {
+        /// What was found.
+        found: String,
+        /// Shortest trace from an initial state to it.
+        trace: Vec<TraceStep>,
+    },
     /// Nothing was found: the backend (such as TLC) could not run, or the machine rests on an
     /// error of its design.
     Unavailable {
         /// Why nothing was found.
         reason: String,
     },
+}
+
+impl CheckOutcome {
+    /// Whether it says that something is wrong with the machine.
+    fn is_fault(&self) -> bool {
+        matches!(
+            self,
+            CheckOutcome::Deadlock { .. } | CheckOutcome::Violation { .. }
+        )
+    }
+
+    /// The same finding as one the design may not have.
+    fn not_decided(self) -> CheckOutcome {
+        let (found, trace) = match self {
+            CheckOutcome::Deadlock { state, trace } => (format!("deadlock at `{state}`"), trace),
+            CheckOutcome::Violation { property, trace } => (property, trace),
+            CheckOutcome::Passed { .. }
+            | CheckOutcome::Undecided { .. }
+            | CheckOutcome::Unavailable { .. } => return self,
+        };
+        CheckOutcome::Undecided { found, trace }
+    }
 }
 
 /// The answer to a machine that rests on an error, none where it rests on none.
@@ -111,7 +141,50 @@ impl ModelChecker for BuiltinChecker {
     }
 
     fn check(&self, machine: &LoweredMachine) -> CheckOutcome {
-        unread(machine).unwrap_or_else(|| search(machine))
+        unread(machine).unwrap_or_else(|| {
+            let found = search(machine, Followed::All);
+            if !found.is_fault() || Followed::ReadWhole.is_all(machine) {
+                return found;
+            }
+            let sure = search(machine, Followed::ReadWhole);
+            if sure.is_fault() {
+                sure
+            } else {
+                found.not_decided()
+            }
+        })
+    }
+}
+
+/// Which starts and steps a search follows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Followed {
+    /// Each the model has.
+    All,
+    /// Each the design has for sure, since the model reads it whole.
+    ReadWhole,
+}
+
+impl Followed {
+    fn step(self, machine: &LoweredMachine, tr: &MachineTransition) -> bool {
+        self == Followed::All
+            || (tr.guard_whole
+                && tr.lost_updates.is_empty()
+                && (machine.within_whole || tr.field_updates.values().all(FieldNext::leaves_one)))
+    }
+
+    /// Whether it follows all that [`Followed::All`] does.
+    fn is_all(self, machine: &LoweredMachine) -> bool {
+        self.starts(machine) && machine.transitions.iter().all(|tr| self.step(machine, tr))
+    }
+
+    fn starts(self, machine: &LoweredMachine) -> bool {
+        self == Followed::All
+            || machine.within_whole
+            || machine
+                .finite_fields
+                .iter()
+                .all(|field| field.default.is_some())
     }
 }
 
@@ -150,28 +223,25 @@ impl ConcreteState {
     }
 }
 
-/// The first `limit` rows of the product of `choices`, each row holding one choice per field, and whether the bound cut rows off.
-fn bounded_product(choices: &[Vec<&str>], limit: usize) -> (Vec<Vec<String>>, bool) {
+/// The rows of the product of `choices`, each holding one choice per field, and how many there are.
+fn product(choices: &[Vec<&str>]) -> (impl Iterator<Item = Vec<String>>, usize) {
     let total = choices
         .iter()
-        .try_fold(1usize, |acc, c| acc.checked_mul(c.len()));
-    let kept = total.map_or(limit, |t| t.min(limit));
-    let rows = (0..kept)
-        .map(|mut at| {
-            let mut row: Vec<String> = choices
-                .iter()
-                .rev()
-                .map(|c| {
-                    let choice = c[at % c.len()];
-                    at /= c.len();
-                    choice.to_owned()
-                })
-                .collect();
-            row.reverse();
-            row
-        })
-        .collect();
-    (rows, total.is_none_or(|t| t > limit))
+        .fold(1usize, |all, some| all.saturating_mul(some.len()));
+    let rows = (0..total).map(move |mut at| {
+        let mut row: Vec<String> = choices
+            .iter()
+            .rev()
+            .map(|c| {
+                let choice = c[at % c.len()];
+                at /= c.len();
+                choice.to_owned()
+            })
+            .collect();
+        row.reverse();
+        row
+    });
+    (rows, total)
 }
 
 /// Expands the initial finite-field value combinations up to `limit`, and whether the bound cut some.
@@ -183,10 +253,21 @@ fn expand_initial_values(fields: &[StateFieldSpec], limit: usize) -> (Vec<Vec<St
             None => field.domain.iter().map(String::as_str).collect(),
         })
         .collect();
-    bounded_product(&choices, limit)
+    let (rows, total) = product(&choices);
+    (rows.take(limit).collect(), total > limit)
 }
 
-/// Computes the field-value vectors `tr` may leave after `cur`, up to `limit`, and whether the bound cut some: none where its guard is false there. Its guard and its updates read one value of each input, but where those inputs have more values than [`each_value`] lists.
+/// Whether the state record of `machine` can hold `values` in `phase`.
+fn is_within(machine: &LoweredMachine, phase: &str, values: &[String]) -> bool {
+    let names = machine
+        .finite_fields
+        .iter()
+        .map(|field| field.name.as_str());
+    let env = names.zip(values.iter().map(String::as_str)).collect();
+    machine.within.iter().all(|stated| stated.eval(phase, &env))
+}
+
+/// Computes the field-value vectors `tr` may leave after `cur`, up to `limit`, and whether the bound cut some: none where its guard is false there, and only those the state record can hold where it can hold one. Its guard and its updates read one value of each input, but where those inputs have more values than [`each_value`] lists.
 fn successors(
     machine: &LoweredMachine,
     cur: &ConcreteState,
@@ -207,7 +288,19 @@ fn successors(
                 None => vec![cur.values[idx].as_str()],
             })
             .collect();
-        bounded_product(&choices, limit)
+        let (rows, total) = product(&choices);
+        let mut held: Vec<_> = rows
+            .take(MAX_FIELD_BFS_STATES)
+            .filter(|values| is_within(machine, &tr.to, values))
+            .take(limit + 1)
+            .collect();
+        let cut = held.len() > limit || total > MAX_FIELD_BFS_STATES;
+        held.truncate(limit);
+        if held.is_empty() {
+            // The step itself breaks what the record states, which `fair check` reports.
+            held = product(&choices).0.take(limit).collect();
+        }
+        (held, cut)
     };
     let mut read = BTreeSet::new();
     for next in tr.field_updates.values() {
@@ -269,7 +362,7 @@ fn seed_initial_states(
     let mut visited: BTreeMap<ConcreteState, (usize, Vec<TraceStep>)> = BTreeMap::new();
     let mut queue: VecDeque<ConcreteState> = VecDeque::new();
 
-    for seed in seeds {
+    for &seed in &seeds {
         if !valid_states.contains(seed) {
             return Err(CheckOutcome::Violation {
                 property: format!("initial state `{seed}` is not in States"),
@@ -286,6 +379,9 @@ fn seed_initial_states(
                 phase: seed.to_owned(),
                 values: vals.clone(),
             };
+            if !is_within(machine, &state.phase, &state.values) {
+                continue;
+            }
             if let Some(inv_name) = violated_invariant(machine, &state) {
                 if all_have_defaults {
                     return Err(CheckOutcome::Violation {
@@ -327,6 +423,18 @@ fn seed_initial_states(
             });
         }
     }
+    if visited.is_empty()
+        && !cut
+        && let Some(seed) = seeds.first()
+    {
+        return Err(CheckOutcome::Violation {
+            property: "no initial state is one the state record can hold".to_owned(),
+            trace: vec![TraceStep {
+                state: (*seed).to_owned(),
+                event: "INIT".to_owned(),
+            }],
+        });
+    }
     Ok((visited, queue, cut))
 }
 
@@ -359,7 +467,7 @@ fn transition_violation(
 
 /// Explicit-state BFS over `(phase, finite_fields)` checking all lowered `rule ... for M`
 /// invariants, state-set membership, deadlocks, unreachable phases, and non-terminal trap cycles.
-fn search(machine: &LoweredMachine) -> CheckOutcome {
+fn search(machine: &LoweredMachine, followed: Followed) -> CheckOutcome {
     let valid_states: BTreeSet<&str> = machine.states.iter().map(String::as_str).collect();
     let terminal: BTreeSet<&str> = machine.terminal.iter().map(String::as_str).collect();
     let mut by_from: BTreeMap<&str, Vec<&MachineTransition>> = BTreeMap::new();
@@ -370,6 +478,7 @@ fn search(machine: &LoweredMachine) -> CheckOutcome {
     let mut successors_cut = false;
     let (mut visited, mut queue, mut states_cut) = match seed_initial_states(machine, &valid_states)
     {
+        Ok((_, _, cut)) if !followed.starts(machine) => (BTreeMap::new(), VecDeque::new(), cut),
         Ok(seeded) => seeded,
         Err(violation) => return violation,
     };
@@ -398,6 +507,9 @@ fn search(machine: &LoweredMachine) -> CheckOutcome {
             successors_cut |= cut_here;
             for vals in after {
                 enabled += 1;
+                if !followed.step(machine, tr) {
+                    continue;
+                }
                 transitions_explored += 1;
                 let next = ConcreteState {
                     phase: tr.to.clone(),
@@ -925,7 +1037,14 @@ impl ModelChecker for TlcChecker {
             }
         };
 
-        parse_tlc_output(&end)
+        let found = parse_tlc_output(&end);
+        // Each other error is one of TLC's run.
+        let run_failed = matches!(&found, CheckOutcome::Violation { property, .. } if !property.contains("is violated"));
+        if run_failed || Followed::ReadWhole.is_all(machine) {
+            found
+        } else {
+            found.not_decided()
+        }
     }
 }
 
@@ -1150,12 +1269,14 @@ fn find_env_witness(
                 }
             })
             .collect();
-        for vals in bounded_product(&choices, 256).0 {
+        for vals in product(&choices).0.take(256) {
             let cand = ConcreteState {
                 phase: base.phase.clone(),
                 values: vals,
             };
-            if violated_invariant(machine, &cand).is_some() {
+            if !is_within(machine, &cand.phase, &cand.values)
+                || violated_invariant(machine, &cand).is_some()
+            {
                 continue;
             }
             for next_vals in successors(machine, &cand, tr, 16).0 {

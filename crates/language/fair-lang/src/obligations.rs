@@ -155,8 +155,6 @@ pub struct MachineTransition {
     pub guarded: bool,
     /// Declared calls (ops, effects, or routines) made during this step.
     pub calls: Vec<String>,
-    /// Whether this step ends the machine run (`exit` / `fail`).
-    pub exits: bool,
     /// Lowered finite-state guard predicate for this step, if any.
     pub guard_expr: Option<StateExpr>,
     /// Whether the implementation must take it wherever `guard_expr` holds: its transition is
@@ -170,6 +168,8 @@ pub struct MachineTransition {
     /// The `must` rules of the step's `do` calls whose update the model does not read whole, or
     /// cannot hold after the step.
     pub lost_updates: Vec<NodePath>,
+    /// Whether `guard_expr` is the step's whole guard.
+    pub guard_whole: bool,
 }
 
 /// A case of a machine that lands in no state: one written `→ refuse` or `→ exit`.
@@ -240,6 +240,11 @@ pub struct MachineSpec {
     /// The inputs its guards and updates read, each named by its fn's path: a value of a finite
     /// type the design leaves to the world, which may differ at each step.
     pub inputs: Vec<StateFieldSpec>,
+    /// What the state record states of itself, each part a predicate over the phase and the
+    /// finite fields that holds in every state.
+    pub within: Vec<StateExpr>,
+    /// Whether `within` is all the record states of the finite fields.
+    pub within_whole: bool,
     /// All state variant names in declaration order.
     pub states: Vec<String>,
     /// Initial state names.
@@ -404,7 +409,6 @@ impl<'m> MachineSteps<'m> {
             .collect();
         let finite_step = finite.step(step);
         let guarded = matches!(step.taking(), StepTaking::Guarded);
-        let exits = step.ends_run();
         let binds = step.is_must() && finite_step.guard_whole;
         let called: BTreeMap<String, Declared<'m, Any>> = (step.calls())
             .map(|(callee, _, _)| (callee.path().to_string(), callee.declared()))
@@ -453,12 +457,12 @@ impl<'m> MachineSteps<'m> {
                         to: to.clone(),
                         guarded,
                         calls: calls.clone(),
-                        exits,
                         guard_expr: finite_step.guard.clone(),
                         binds,
                         field_updates: finite_step.updates.clone(),
                         reads: finite_step.reads.clone(),
                         lost_updates: finite_step.lost.clone(),
+                        guard_whole: finite_step.guard_whole,
                     };
                     self.transitions
                         .entry(transition)
@@ -527,6 +531,8 @@ fn unmodelled(machine: Declared<'_, kind::Machine>, losses: Vec<ModelLoss>) -> M
         phase_field: None,
         finite_fields: Vec::new(),
         inputs: Vec::new(),
+        within: Vec::new(),
+        within_whole: true,
         states: Vec::new(),
         initial: Vec::new(),
         terminal: Vec::new(),
@@ -800,6 +806,8 @@ impl Design {
                 phase_field: phase_field(machine),
                 finite_fields: finite_machine.fields,
                 inputs: finite_machine.inputs,
+                within: finite_machine.within,
+                within_whole: finite_machine.within_whole,
                 states,
                 initial,
                 terminal,
