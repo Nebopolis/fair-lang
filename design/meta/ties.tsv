@@ -1210,6 +1210,7 @@
 1gs90hfq	6x2qb4ms:src/scope.rs	PlaceTakes::take	carries	worker	bab285ca.231875e1
 1gs90hfq	6x2qb4ms:src/scope.rs	Wants	carries	worker	bab285ca.5a23eb19
 1gs90hfq	6x2qb4ms:src/scope.rs	Wants::as_str	carries	worker	bab285ca.9de11ce6
+1gwbpjt2	m18fgyva:src/fields.rs	taken_in	carries	worker
 1j4bwwrm	qg8jwzjv:src/file.rs	Language::new	carries	worker	3284fd2a.06c3fb35
 1j5z89ng	fpyqczw9:src/smt.rs	Writer::question	carries	worker	c59789ea.5d0f66ee
 1jd99t0c	6x2qb4ms:src/scope.rs	Finder::member	carries	worker	8afacc01.be6b35ee
@@ -3235,6 +3236,7 @@
 60aztvhy	m18fgyva:src/trace.rs	TraceEvent::step	carries	worker	7ab96260.db8254cb
 60aztvhy	m18fgyva:src/trace.rs	TraceEvent::with_actions	carries	worker	7ab96260.a62f4c1b
 60aztvhy	m18fgyva:src/trace.rs	TraceEvent::with_field	carries	worker	7ab96260.7f7f739f
+60aztvhy	m18fgyva:src/trace.rs	TraceEvent::with_input	carries	worker
 60aztvhy	m18fgyva:src/trace.rs	format_jsonl_trace	carries	worker	7ab96260.22a830a6
 60aztvhy	m18fgyva:src/trace.rs	verify_jsonl_trace	carries	worker	7ab96260.579b36fc
 60aztvhy	m18fgyva:src/trace.rs	write_jsonl_trace_file	carries	worker	7ab96260.5ec0f05a
@@ -5062,6 +5064,7 @@
 8pqhtshy	z01p8b9c:src/app.rs	AppError	carries	worker	e52a0da3.7ceb59ff
 8q64a530	brwbsx4t:src/asking.rs	goals	carries	worker	bc4ed06f.addbbff7
 8qmts0zf	s8an18b8:src/model/finite.rs	StateFieldSpec	carries	worker	f90fc21a.6a7badf0
+8qmts0zf	s8an18b8:src/model/finite.rs	event_values	carries	worker
 8qmts0zf	s8an18b8:src/model/finite.rs	finite_domain	carries	worker	f90fc21a.e1531147
 8qmts0zf	s8an18b8:src/model/finite.rs	number_of	carries	worker	f90fc21a.605c0e29
 8qmts0zf	s8an18b8:src/model/finite.rs	world_inputs	carries	worker	f90fc21a.2d07e9c5
@@ -7425,6 +7428,7 @@ e01mxc6n	s8an18b8:src/model/finite.rs	CountFrom	carries	worker	929ff0e8.0f709b77
 e01mxc6n	s8an18b8:src/model/finite.rs	FieldRef	carries	worker	929ff0e8.bd9c17f3
 e01mxc6n	s8an18b8:src/model/finite.rs	FieldRef::equals	carries	worker	929ff0e8.3d527faf
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext	carries	worker	929ff0e8.9dde5f3f
+e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::any_inputs	carries	worker
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::apply_effect_updates	carries	worker	929ff0e8.eb29024e
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::collect_primed_updates	carries	worker	929ff0e8.c314ceaf
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::field_of_effect_place	carries	worker	929ff0e8.07a54fcc
@@ -10275,7 +10279,9 @@ jepxa6bm	nx80506c:src/handles.rs	TermRef::written_effects	carries	worker	3f9b039
 jepxa6bm	nx80506c:src/handles.rs	WrittenCall	carries	worker	3f9b0392.536191b1
 jer65kn5	har4b06b:src/verdict.rs	NoStart	carries	worker	a0376760.2438f7fc
 jer65kn5	har4b06b:src/verdict.rs	unstarted	carries	worker	a0376760.e6771701
+jex55g3z	m18fgyva:src/fields.rs	Around	carries	worker
 jex55g3z	m18fgyva:src/fields.rs	Taken	carries	worker	736aa4c4.b75a0edf
+jex55g3z	m18fgyva:src/fields.rs	guard_holds	carries	worker
 jex55g3z	m18fgyva:src/fields.rs	taken	carries	worker	736aa4c4.99f08ccf
 jeysrt2s	e1xj4csb:src/numbers.rs	Clash	carries	worker	beb3e22c.9fa319a9
 jeysrt2s	e1xj4csb:src/numbers.rs	Most::is_below	carries	worker	beb3e22c.8dd30338
@@ -15748,6 +15754,8 @@ x5hrf3h3	fk2ds5t3:Ask and edit		page	worker
 x5n21jcw	k9fnwmfc:src/lib.rs	std	carries	worker	0ff007b8.f7538d79
 x5r1ga6z	tg5w6s9t:src/blind.rs	<BlindName as fmt::Display>::fmt	carries	worker	d4adf62f.09e2c900
 x5r1ga6z	tg5w6s9t:src/blind.rs	BlindName	carries	worker	d4adf62f.ad2708c3
+x60tcfq0	m18fgyva:src/fields.rs	is_not	carries	worker
+x60tcfq0	m18fgyva:src/fields.rs	taken_in	carries	worker
 x6zkx9gn	3w7e0emq:src/search.rs	<Search as batsat::Theory>::final_check	carries	worker	7a37d91a.b62de14c
 x7azhmwt	4wycjk5d:src/edit.rs	Keyed::remove	carries	worker	08595284.baa1905e
 x7qc0c4q	k9fnwmfc:src/pat.rs	Elab::arms	carries	worker	261d7cbd.4eb8c126

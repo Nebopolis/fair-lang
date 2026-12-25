@@ -17,6 +17,7 @@ pub record TraceEvent {
   event: text,
   next: text,
   fields: map[text, TraceFieldValue] = {},
+  inputs: map[text, TraceFieldValue] = {},
   actions: list[text] = []
 }
 pub enum TraceActions = observed | explicit_adapter
@@ -71,7 +72,7 @@ fn fields_allow(
   held: map[text, TraceFieldValue],
   ev: TraceEvent,
   t: MachineTransition
-) → bool ∈ bool where held = {} ∧ ev.fields = {} ∧ t.guard = none ⇒ self
+) → bool ∈ bool where held = {} ∧ ev.fields = {} ∧ ev.inputs = {} ∧ t.guard = none ⇒ self
 fn steps_allowed(m: LoweredMachine, held: map[text, TraceFieldValue], ev: TraceEvent) → list[
   MachineTransition
 ] = each t ∈ steps_taken(m, ev) where fields_allow(m, held, ev, t) · t
@@ -202,6 +203,27 @@ fn field_faults(m: LoweredMachine, ev: TraceEvent) → set[TraceMismatchKind] = 
     · misread(m, ev, f)
   )
 )
+fn inputs_named(m: LoweredMachine, ev: TraceEvent, name: text) → list[StateFieldSpec] = (
+  each i ∈ m.inputs
+  where (
+    i.name = name
+    ∨ (∃ event ∈ m.events · path_matches(event, ev.event) ∧ i.name = event ++ "." ++ name)
+  )
+  · i
+)
+fn input_faults(m: LoweredMachine, ev: TraceEvent) → set[TraceMismatchKind] = (
+  each name ∈ sets.keys(ev.inputs)
+  where (
+    match lookup(ev.inputs, name)
+    | none → false
+    | @value → (∃ i ∈ inputs_named(m, ev, name) · word_of(value) ∉ i.domain)
+  )
+  · TraceMismatchKind.wrong_field {
+    field = match inputs_named(m, ev, name) | [] → name | [@i, ...@rest] → i.name,
+    recorded = match lookup(ev.inputs, name) | none → "" | @value → word_of(value),
+    allowed = flatten(each i ∈ inputs_named(m, ev, name) · i.domain)
+  }
+)
 fn event_faults(
   m: LoweredMachine,
   was: text?,
@@ -209,7 +231,10 @@ fn event_faults(
   ev: TraceEvent,
   owed: TraceActions
 ) → set[TraceMismatchKind] = (
-  chain_faults(m, was, ev) ∪ step_faults(m, held, ev, owed) ∪ field_faults(m, ev)
+  chain_faults(m, was, ev)
+  ∪ step_faults(m, held, ev, owed)
+  ∪ field_faults(m, ev)
+  ∪ (match ev.event = init_event | true → {} | false → input_faults(m, ev))
 )
 
 rule r_a_step_no_transition_takes_never_conforms must then (

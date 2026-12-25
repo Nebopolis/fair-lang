@@ -1,15 +1,27 @@
-//! What the fields a trace records around a step say of a transition: whether its guard holds
-//! before the step, and whether its effects allow what each field holds after it.
+//! What the values a trace records around a step say of a transition: whether its guard holds of
+//! the fields before the step and of what its event brought, and whether its effects allow what
+//! each field holds after it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use fair_lang::{FieldValues, MachineTransition, StateFieldSpec};
 
 use crate::lower::LoweredMachine;
-use crate::trace::{TraceFieldValue, TraceGapKind, TraceMismatchKind};
+use crate::trace::{TraceFieldValue, TraceGapKind, TraceMismatchKind, path_matches};
 
-/// The value recorded of each finite field, as the model names it.
+/// The value recorded of each finite field, or of each input, as the model names it.
 pub(crate) type Known = BTreeMap<String, String>;
+
+/// What a trace records around one step.
+#[derive(Clone, Copy)]
+pub(crate) struct Around<'t> {
+    /// The fields before it.
+    pub(crate) before: &'t Known,
+    /// The fields after it.
+    pub(crate) after: &'t Known,
+    /// The inputs it took.
+    pub(crate) inputs: &'t Known,
+}
 
 /// What a step leaves unchecked: whether a fuller trace would close it, and the reason.
 pub(crate) type Gap = (TraceGapKind, String);
@@ -36,6 +48,14 @@ fn read_as<'s>(spec: &'s StateFieldSpec, recorded: &TraceFieldValue) -> Option<&
     })
 }
 
+fn is_not(name: &str, value: &TraceFieldValue, allowed: Vec<String>) -> TraceMismatchKind {
+    TraceMismatchKind::WrongField {
+        field: name.to_owned(),
+        recorded: value.to_string(),
+        allowed,
+    }
+}
+
 /// The fields `machine` holds values of among those `recorded`, with each recorded value that is
 /// none of its field's.
 pub(crate) fn known(
@@ -45,13 +65,6 @@ pub(crate) fn known(
 ) -> (Known, Vec<(TraceMismatchKind, String)>) {
     let mut known = Known::new();
     let mut wrong = Vec::new();
-    let is_not = |name: &String, value: &TraceFieldValue, allowed: Vec<String>| {
-        TraceMismatchKind::WrongField {
-            field: name.clone(),
-            recorded: value.to_string(),
-            allowed,
-        }
-    };
     for (name, value) in recorded {
         if machine.phase_field.as_ref() == Some(name) {
             if value.to_string() != next {
@@ -76,6 +89,39 @@ pub(crate) fn known(
         }
     }
     (known, wrong)
+}
+
+/// The inputs `machine` reads among those `recorded` of a step on `event`, with each recorded
+/// value that is none of its input's, and a gap for each name that is no input it reads.
+pub(crate) fn taken_in(
+    machine: &LoweredMachine,
+    event: &str,
+    recorded: &BTreeMap<String, TraceFieldValue>,
+) -> (Known, Vec<(TraceMismatchKind, String)>, Vec<Gap>) {
+    let (mut known, mut wrong, mut gaps) = (Known::new(), Vec::new(), Vec::new());
+    // An event's own name for a value stands under the event's path.
+    let events = || (machine.events.iter()).filter(|declared| path_matches(declared, event));
+    for (name, value) in recorded {
+        let is_it = |input: &&StateFieldSpec| {
+            input.name == *name || events().any(|event| input.name == format!("{event}.{name}"))
+        };
+        let Some(spec) = machine.inputs.iter().find(is_it) else {
+            gaps.push(not_decided(format!(
+                "no guard the model reads takes `{name}` of `{event}`"
+            )));
+            continue;
+        };
+        match read_as(spec, value) {
+            Some(read) => {
+                known.insert(spec.name.clone(), read.clone());
+            }
+            None => wrong.push((
+                is_not(&spec.name, value, spec.domain.clone()),
+                format!("takes in `{name}` = `{value}`, which is none of its values"),
+            )),
+        }
+    }
+    (known, wrong, gaps)
 }
 
 fn not_recorded(field: &str, why: String) -> Gap {
@@ -109,11 +155,61 @@ fn unread(
     })
 }
 
-/// What the fields recorded `before` and `after` a step say of `tr`, a transition of `machine`.
+/// Whether the guard of `tr` may hold where the fields hold `env` and the step took `inputs`: what
+/// of it is not checked, or why it is false.
+fn guard_holds(
+    machine: &LoweredMachine,
+    tr: &MachineTransition,
+    env: &BTreeMap<&str, &str>,
+    inputs: &Known,
+) -> Result<Option<Gap>, (TraceMismatchKind, String)> {
+    let Some(guard) = &tr.guard_expr else {
+        return Ok(None);
+    };
+    let (mut read, mut taken_in) = (BTreeSet::new(), BTreeSet::new());
+    guard.referenced_fields(&mut read);
+    guard.referenced_inputs(&mut taken_in);
+    if let Some(gap) = unread(machine, env, "a guard", &read) {
+        return Ok(Some(gap));
+    }
+    // An input the trace leaves out may have been any of its values.
+    let may_be: Vec<StateFieldSpec> = (machine.inputs.iter())
+        .map(|input| match inputs.get(&input.name) {
+            Some(value) => StateFieldSpec {
+                domain: vec![value.clone()],
+                ..input.clone()
+            },
+            None => input.clone(),
+        })
+        .collect();
+    if guard.may_hold(&tr.from, env, &may_be) {
+        let left = taken_in.iter().find(|name| !inputs.contains_key(*name));
+        return Ok(left.map(|left| {
+            let why = format!("a guard is not checked: the trace leaves out `{left}`");
+            not_recorded(left, why)
+        }));
+    }
+    let fields = (read.into_iter()).map(|name| (name.clone(), env[name.as_str()].to_owned()));
+    let took = (inputs.iter())
+        .filter(|(name, _)| taken_in.contains(*name))
+        .map(|(name, value)| (name.clone(), value.clone()));
+    let held: BTreeMap<String, String> = fields.chain(took).collect();
+    let each: Vec<String> = (held.iter())
+        .map(|(name, value)| format!("`{name}` = `{value}`"))
+        .collect();
+    let why = format!("whose guard is false of {}", each.join(", "));
+    Err((TraceMismatchKind::FalseGuard { held }, why))
+}
+
+/// What is recorded around a step says of `tr`, a transition of `machine`.
 pub(crate) fn taken(
     machine: &LoweredMachine,
     tr: &MachineTransition,
-    (before, after): (&Known, &Known),
+    Around {
+        before,
+        after,
+        inputs,
+    }: Around<'_>,
 ) -> Taken {
     let mut gaps = Vec::new();
     let written =
@@ -124,24 +220,9 @@ pub(crate) fn taken(
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
 
-    if let Some(guard) = &tr.guard_expr {
-        let mut read = BTreeSet::new();
-        guard.referenced_fields(&mut read);
-        if let Some(gap) = unread(machine, &env, "a guard", &read) {
-            gaps.push(gap);
-        } else if !guard.may_hold(&tr.from, &env, &machine.inputs) {
-            let held: BTreeMap<String, String> = (read.into_iter())
-                .map(|name| (name.clone(), env[name.as_str()].to_owned()))
-                .collect();
-            let each: Vec<String> = (held.iter())
-                .map(|(name, value)| format!("`{name}` = `{value}`"))
-                .collect();
-            let why = format!("whose guard is false of {}", each.join(", "));
-            return Taken::Refused(TraceMismatchKind::FalseGuard { held }, why);
-        } else if guard.reads_input() {
-            let why = "a guard reads an input, which a trace does not record";
-            gaps.push(not_decided(why.to_owned()));
-        }
+    match guard_holds(machine, tr, &env, inputs) {
+        Ok(gap) => gaps.extend(gap),
+        Err((kind, why)) => return Taken::Refused(kind, why),
     }
     if tr.guarded && !tr.binds {
         let why = "a guard may hold a condition the model does not read";

@@ -432,6 +432,7 @@ The first line gives the version of the format. Each other line is a JSON object
 | `next` | yes | The state after the step |
 | `instance` | no | Which door, order or session this is. Each step of an instance must start where its last one ended |
 | `fields` | no | The values of the state record's fields after the step. `verify` refuses a field that the record does not have. For a `bool` or an enum that a step or a rule of the machine uses, it also refuses a value that the step cannot give |
+| `inputs` | no | The values the event brought, by the name the event gives each. `verify` refuses a step whose guard is false of them |
 | `actions` | no | The calls the step made. `verify` refuses a call that the transition does not declare |
 | `span_ms` | no | How long the step took, in milliseconds |
 
