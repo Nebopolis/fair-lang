@@ -397,14 +397,21 @@ fn build_deliverables_impact(
         (&right, &|sym| refl_after.contains(&sym)),
         changed_fair,
     );
+    let (beside_before, beside_after) = asked_beside(
+        (&left, &[refl_before]),
+        (&right, &[refl_after]),
+        changed_fair,
+    );
     Some((
         ImpactSelection::new()
+            .with_asked_beside(beside_before)
             .with_reflecting_syms(refl_before.clone())
             .with_can_take_roots(ct_before)
             .with_call_rules(rules_before)
             .with_start_rules(starts_before)
             .with_changed_spans(left.changed_spans),
         ImpactSelection::new()
+            .with_asked_beside(beside_after)
             .with_reflecting_syms(refl_after.clone())
             .with_can_take_roots(ct_after)
             .with_call_rules(rules_after)
@@ -476,13 +483,16 @@ fn build_impact(
     seed_rest_diffs(&mut left, &mut right, changed_fair);
 
     let (aff_before, aff_after) = symmetric_closure(&left, &right, changed_fair)?;
-    let (beside_before, beside_after) =
-        asked_beside((&left, &aff_before), (&right, &aff_after), changed_fair);
     let refl_before = before.modelled().reflecting_syms();
     let refl_after = after.modelled().reflecting_syms();
     if left.graph.contains_design_law(refl_before) || right.graph.contains_design_law(refl_after) {
         return None;
     }
+    let (beside_before, beside_after) = asked_beside(
+        (&left, &[&aff_before, refl_before]),
+        (&right, &[&aff_after, refl_after]),
+        changed_fair,
+    );
     let (ct_before, rules_before, ct_after, rules_after) = close_can_take_collisions(
         &left,
         &right,
@@ -574,14 +584,17 @@ fn symmetric_closure(
     Some((close_before.into_affected(), close_after.into_affected()))
 }
 
-/// What is asked again beside the declarations affected on each side, on both.
+/// What is asked again beside the declarations asked for themselves on each
+/// side, on both.
 fn asked_beside(
-    (before, aff_before): (&Side<'_>, &BTreeSet<Sym>),
-    (after, aff_after): (&Side<'_>, &BTreeSet<Sym>),
+    (before, asked_before): (&Side<'_>, &[&BTreeSet<Sym>]),
+    (after, asked_after): (&Side<'_>, &[&BTreeSet<Sym>]),
     changed_fair: &BTreeSet<DesignPath>,
 ) -> (BTreeSet<Sym>, BTreeSet<Sym>) {
-    let mut was = before.graph.asked_beside(aff_before);
-    let mut now = after.graph.asked_beside(aff_after);
+    let beside = |side: &Side<'_>, asked: &[&BTreeSet<Sym>]| {
+        (side.graph).asked_beside(asked.iter().copied().flatten().copied())
+    };
+    let (mut was, mut now) = (beside(before, asked_before), beside(after, asked_after));
     let there = |asked: &BTreeSet<Sym>, from: &Side<'_>, to: &Side<'_>| -> Vec<Sym> {
         (asked.iter())
             .filter_map(|&sym| counterpart_sym(sym, from, to, changed_fair))

@@ -8592,11 +8592,97 @@
 
 9tek9vvz	s8an18b8:src/model/surface.rs	OptionSpelling::of	bdc2d055
 
-9v93f1pz	tg5w6s9t:src/compare.rs	asked_beside	10f63d41
+9v93f1pz	tg5w6s9t:src/compare.rs	CanTakeWork	f67b6413
+
+9v93f1pz	tg5w6s9t:src/compare.rs	CanTakeWork::enqueue_answer	09454919
+
+9v93f1pz	tg5w6s9t:src/compare.rs	CanTakeWork::enqueue_rule	bad893db
+
+9v93f1pz	tg5w6s9t:src/compare.rs	CanTakeWork::expand	df1ee5c4
+
+9v93f1pz	tg5w6s9t:src/compare.rs	CanTakeWork::has_pending	025c9842
+
+9v93f1pz	tg5w6s9t:src/compare.rs	CanTakeWork::new	2e3bd94c
+
+9v93f1pz	tg5w6s9t:src/compare.rs	ComparePath	bd29d5a3
+
+9v93f1pz	tg5w6s9t:src/compare.rs	ComparePath::deliverables	99ab4da9
+
+9v93f1pz	tg5w6s9t:src/compare.rs	ComparePath::full	6b9b1efe
+
+9v93f1pz	tg5w6s9t:src/compare.rs	ComparePath::impact	48dab29d
+
+9v93f1pz	tg5w6s9t:src/compare.rs	ComparePath::places_only	b828287e
+
+9v93f1pz	tg5w6s9t:src/compare.rs	ComparePath::unchanged	98632997
+
+9v93f1pz	tg5w6s9t:src/compare.rs	ImpactParts	661f9eda
+
+9v93f1pz	tg5w6s9t:src/compare.rs	ImpactParts::into_selection	0df57c96
+
+9v93f1pz	tg5w6s9t:src/compare.rs	Side	48ae54c9
+
+9v93f1pz	tg5w6s9t:src/compare.rs	Side::mark_key_spans_changed	a375ff2e
+
+9v93f1pz	tg5w6s9t:src/compare.rs	Side::new	11bbcd51
+
+9v93f1pz	tg5w6s9t:src/compare.rs	Side::seed_all_in_file	ca49a05f
+
+9v93f1pz	tg5w6s9t:src/compare.rs	Side::seed_initial_spans	0e7ce505
+
+9v93f1pz	tg5w6s9t:src/compare.rs	Side::seed_key	f3d1d1cf
+
+9v93f1pz	tg5w6s9t:src/compare.rs	Side::seed_outline_and_ancestors	22672941
+
+9v93f1pz	tg5w6s9t:src/compare.rs	Side::seed_span	d3af7beb
+
+9v93f1pz	tg5w6s9t:src/compare.rs	Side::seed_unkeyed_in_changed	7d0d06b6
+
+9v93f1pz	tg5w6s9t:src/compare.rs	Side::unchanged_syms	5b4cc63b
+
+9v93f1pz	tg5w6s9t:src/compare.rs	asked_beside	676ca9b4
+
+9v93f1pz	tg5w6s9t:src/compare.rs	build_deliverables_impact	4cbc0dc7
+
+9v93f1pz	tg5w6s9t:src/compare.rs	build_impact	295f750f
+
+9v93f1pz	tg5w6s9t:src/compare.rs	changed_span_rules	833bae66
 
 9v93f1pz	tg5w6s9t:src/compare.rs	changed_starts	be6f5ee3
 
+9v93f1pz	tg5w6s9t:src/compare.rs	child_keys	385f5729
+
+9v93f1pz	tg5w6s9t:src/compare.rs	close_can_take_collisions	9a75747f
+
+9v93f1pz	tg5w6s9t:src/compare.rs	compare	0b6ba23f
+
+9v93f1pz	tg5w6s9t:src/compare.rs	compare_inner	e3e77077
+
+9v93f1pz	tg5w6s9t:src/compare.rs	compare_with_path	81162e9d
+
+9v93f1pz	tg5w6s9t:src/compare.rs	counterpart_sym	b572c9aa
+
+9v93f1pz	tg5w6s9t:src/compare.rs	mirror_list	02253f19
+
+9v93f1pz	tg5w6s9t:src/compare.rs	raw_own_lines_shifted	78dca20a
+
+9v93f1pz	tg5w6s9t:src/compare.rs	raw_uses_in_file	8a5c79c9
+
+9v93f1pz	tg5w6s9t:src/compare.rs	reordered_keys	c3cf995e
+
+9v93f1pz	tg5w6s9t:src/compare.rs	seed_answer_roots	bc7cf383
+
+9v93f1pz	tg5w6s9t:src/compare.rs	seed_call_rules	b3485005
+
+9v93f1pz	tg5w6s9t:src/compare.rs	seed_order_section_use_and_layout_diffs	8f10e44d
+
 9v93f1pz	tg5w6s9t:src/compare.rs	seed_rest_diffs	d6b8af0d
+
+9v93f1pz	tg5w6s9t:src/compare.rs	symmetric_closure	56b65ec9
+
+9v93f1pz	tg5w6s9t:src/compare.rs	top_keys	39abc499
+
+9v93f1pz	tg5w6s9t:src/compare.rs	unchanged_file_place_diffs	552e4238
 
 9v93f1pz	tg5w6s9t:src/design.rs	Design::has_version_mismatch	de4d81bf
 
@@ -8607,6 +8693,8 @@
 9v93f1pz	tg5w6s9t:tests/compare.rs	a_rule_that_leaves_no_start_through_another_is_reached_and_matches_full	610db103
 
 9v93f1pz	tg5w6s9t:tests/compare.rs	a_rule_that_leaves_no_start_with_or_without_the_one_edited_matches_full	54c118af
+
+9v93f1pz	tg5w6s9t:tests/compare.rs	compared_matches_full_check_on_section_rename_and_cross_folder_rule	6f7fd83c
 
 9va1gpmb	tg5w6s9t:src/design.rs	Design::load	8faf4ef2
 
@@ -20002,7 +20090,7 @@ n9xgg5nx	z0ys07xq:src/disk.rs	Facts::target	f9a376a1
 
 na9c5eh5	tg5w6s9t:src/ask.rs	Design::in_region	72d7aaa1
 
-na9c5eh5	tg5w6s9t:src/ask.rs	Design::lines_of	3adf728a
+na9c5eh5	tg5w6s9t:src/ask.rs	Design::lines_of	8d77eb3e
 
 na9c5eh5	tg5w6s9t:src/ask.rs	InRegion	def336f0
 
@@ -25362,7 +25450,7 @@ w70gznem	e1xj4csb:src/collections.rs	Reader::ranges_over	070e795f
 
 w7c7rdwm	s8an18b8:src/model/impact.rs	ImpactGraph::add_asked	7bacf622
 
-w7c7rdwm	s8an18b8:src/model/impact.rs	ImpactGraph::asked_beside	cb6a5f20
+w7c7rdwm	s8an18b8:src/model/impact.rs	ImpactGraph::asked_beside	9c22a41d
 
 w7pse7y2	m18fgyva:src/cross.rs	Answer::is_model	aad20c26
 
@@ -30558,6 +30646,8 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 
 9sbwdaxz	bd486921
 
+9v93f1pz	d65c3ff1
+
 9va1gpmb	618c4d4e
 
 9vay4nh9	d8759517
@@ -32436,7 +32526,7 @@ n95aka47	a7cc7315
 
 n9xgg5nx	f46b4382
 
-na9c5eh5	719dc62b
+na9c5eh5	5d1aa6a2
 
 nambwxtw	a5dc1550
 
@@ -33591,6 +33681,8 @@ w6c548t3	71fb7e4c
 w6mz0wj3	729e89d2
 
 w733qqfm	aa067cd7
+
+w7c7rdwm	d5d5ab0d
 
 w7pse7y2	752dc0d0
 

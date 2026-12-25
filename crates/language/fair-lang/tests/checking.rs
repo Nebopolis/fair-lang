@@ -132,7 +132,11 @@ const UNREAD: (&str, &str) = ("bad/bad.fair", "# fair\nconst broken: int = = 2\n
 #[test]
 fn a_check_of_one_place_finds_there_what_the_whole_check_does() {
     let std = std_loaded().deciding_by(four_at_once);
-    let design = || load(&std, &CALLED);
+    let below = (
+        "two/below/below.fair",
+        "# fair\nconst low: int = 0\nrule r_low must then low > 0\n",
+    );
+    let design = || load(&std, &[CALLED.as_slice(), &[below]].concat());
     let keyed = design().keyed_whole(None).expect("fmt reads");
     let files = keyed.unwrap_or_else(design).files().clone();
     let unread = load(&std, &[UNREAD]).files().clone();
@@ -145,7 +149,9 @@ fn a_check_of_one_place_finds_there_what_the_whole_check_does() {
     let mut paths: Vec<_> = (design.parts().iter())
         .filter_map(|part| part.as_node()?.label.path().cloned())
         .collect();
-    paths.extend(["shared", "one", "two", "bad"].map(|name| name.parse().expect("a path")));
+    paths.extend(
+        ["shared", "one", "two", "two.below", "bad"].map(|name| name.parse().expect("a path")),
+    );
     for path in &paths {
         let alone = Design::load(&std, files.clone()).check_on(path, None, Vec::new());
         let scoped = whole.scope(path).expect("it names a part");

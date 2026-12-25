@@ -1690,6 +1690,98 @@ machine m over box.state on mev initial idle
     ));
 }
 
+/// An interface with a rule of its op, which `plain` breaks and `whole` breaks
+/// where the design it reads says so.
+fn two_providers<'a>(whole: &'a str, beside: &[(&'a str, &'a str)]) -> Design {
+    let tally = (
+        "tally/tally.fair",
+        "# fair\npub interface Tally\n  op told() → int\n\
+         pub rule r_none must when Tally.told then answer = 0\n",
+    );
+    let plain = (
+        "plain/plain.fair",
+        "# fair\nuse tally { Tally }\nrecord Plain { n: int }\n  provides Tally\n    \
+         op told = 1\n",
+    );
+    let files = [tally, plain, ("whole/whole.fair", whole)];
+    keyed_of(&files.iter().chain(beside).copied().collect::<Vec<_>>())
+}
+
+#[test]
+fn a_rule_a_definition_that_reads_the_design_shares_with_another_matches_full() {
+    let whole = "# fair\nuse std.world { machines }\nuse tally { Tally }\n\
+                 record Whole { n: int }\n  provides Tally\n    op told = length(machines)\n";
+    let machine = "# fair\nenum st = idle\nenum ev = go\nrecord box { state: st }\n\
+                   machine m over box.state on ev initial idle\n  idle on go → stay\n";
+    let before = two_providers(whole, &[("mach/mach.fair", machine)]);
+    let after = apply_written(&before, &[("mach/mach.fair", "# fair\nenum st = idle\n")]);
+    for (was, now) in [(&before, &after), (&after, &before)] {
+        assert!(has_file(
+            was.check(None, Vec::new()).findings(),
+            "tally/tally.fair"
+        ));
+        let compared = assert_scoped(was, now);
+        assert!(!has_file(&compared.cleared, "tally/tally.fair"));
+        assert!(!has_file(&compared.refused, "tally/tally.fair"));
+    }
+}
+
+#[test]
+fn a_rule_a_definition_that_reads_the_deliverables_shares_with_another_matches_full() {
+    let whole = "# fair\nuse std.deliver\nuse ws.priv_crate\nuse tally { Tally }\n\
+                 record Whole { n: int }\n  provides Tally\n    \
+                 op told = match deliver.group_of(ws.priv_crate) | none → 1 | _ → 0\n";
+    let before = two_providers(
+        whole,
+        &[
+            (
+                "ws/pub.fair",
+                "# fair\nvia deliver.workspace { path = \"../ws\", public = {} }\n",
+            ),
+            (
+                "ws/priv_crate/pub.fair",
+                "# fair\nvia deliver.crate { path = \"../ws/priv_crate\" }\n",
+            ),
+        ],
+    );
+    let after = with_ids_without(&before, "\tvia\tws\t");
+    assert_ne!(before.deliverables(), after.deliverables());
+    for (was, now) in [(&before, &after), (&after, &before)] {
+        assert!(has_file(
+            was.check(None, Vec::new()).findings(),
+            "tally/tally.fair"
+        ));
+        let compared = assert_matches_full(was, now, ComparePath::Deliverables);
+        assert!(!has_file(&compared.cleared, "tally/tally.fair"));
+        assert!(!has_file(&compared.refused, "tally/tally.fair"));
+    }
+}
+
+#[test]
+fn a_provider_given_where_its_interface_is_asked_for_matches_full() {
+    let word = "# fair\npub interface Word\n  op word() → text\n\
+                pub fn said(w: Word) → text = w.word()\n";
+    let provider = |says: &str| {
+        format!(
+            "# fair\nuse words {{ Word }}\npub record P {{ n: int }}\n  provides Word\n    \
+             op word = {says}\npub const one: P = P {{ n = 1 }}\n"
+        )
+    };
+    let before = keyed_of(&[
+        ("words/words.fair", word),
+        ("p/p.fair", &provider("\"a\"")),
+        (
+            "say/say.fair",
+            "# fair\nuse words { said }\nuse p { one }\nrule r_said must then said(one) = \"a\"\n",
+        ),
+    ]);
+    let after = apply_written(&before, &[("p/p.fair", &provider("\"b\""))]);
+    let refused = assert_scoped(&before, &after).refused;
+    assert!(has_file(&refused, "say/say.fair"), "{refused:?}");
+    let cleared = assert_scoped(&after, &before).cleared;
+    assert!(has_file(&cleared, "say/say.fair"), "{cleared:?}");
+}
+
 #[test]
 fn broken_flow_via_attr_matches_full() {
     let app_src = "\

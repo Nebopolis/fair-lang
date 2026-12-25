@@ -909,7 +909,8 @@ impl Design {
     pub(crate) fn lines_of(&self, region: &Region) -> BTreeSet<Span> {
         let sheets = self.sheets();
         match &region.0 {
-            Regions::Folder(folder) => (sheets.filter(|sheet| sheet.path.folder() == folder))
+            Regions::Folder(folder) => sheets
+                .filter(|sheet| sheet.path.folder().lies_in(folder))
                 .map(|sheet| sheet.whole())
                 .collect(),
             Regions::Node(key) => {

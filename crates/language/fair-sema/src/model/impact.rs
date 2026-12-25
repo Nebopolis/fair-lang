@@ -506,11 +506,10 @@ impl ImpactGraph {
         self.asked_with.entry(from).or_default().insert(to);
     }
 
-    /// Each declaration whose own goals are asked again when those in `affected`
-    /// change, though it says what it said.
-    #[must_use]
-    pub fn asked_beside(&self, affected: &BTreeSet<Sym>) -> BTreeSet<Sym> {
-        let direct = affected.iter().filter_map(|sym| self.asked_with.get(sym));
+    /// Each declaration whose own goals are asked again when those of `affected`
+    /// are, though it says what it said.
+    pub fn asked_beside(&self, affected: impl Iterator<Item = Sym>) -> BTreeSet<Sym> {
+        let direct = affected.filter_map(|sym| self.asked_with.get(&sym));
         let mut asked: BTreeSet<Sym> = direct.flatten().copied().collect();
         let shared = asked.iter().filter_map(|op| self.answers_ruled.get(op));
         let shared: Vec<Sym> = shared.flatten().copied().collect();
@@ -875,7 +874,7 @@ impl ImpactGraph {
                 && let Ok(sig) = sigs.of(id)
             {
                 let op_sym = Sym::from(sig.op);
-                // A call through the interface reads the op's line and rules, and no definition.
+                // A caller that names a provider reaches this definition through its record.
                 self.add_edge(op_sym, sym);
                 self.add_asked(sym, op_sym);
                 self.add_call_edge(op_sym, sym);
