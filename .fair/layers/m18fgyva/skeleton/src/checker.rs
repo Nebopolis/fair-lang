@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use fair_lang::{Design, MachineTransition, StateExpr, StateFieldSpec};
+use fair_lang::{Design, FieldNext, MachineTransition, StateExpr, StateFieldSpec, each_value};
 use fair_os::{End, Processes, Run, Runner as _, Scratch};
 
 use crate::lower::{LoweredMachine, emit_lowered, lower_design};
@@ -50,6 +50,14 @@ pub enum CheckOutcome {
         /// Shortest counterexample trace from an initial state.
         trace: Vec<TraceStep>,
     },
+    /// A deadlock or a violation was found only through a step or a start that the model does not
+    /// read whole, which the design may not have.
+    Undecided {
+        /// What was found.
+        found: String,
+        /// Shortest trace from an initial state to it.
+        trace: Vec<TraceStep>,
+    },
     /// Nothing was found: the backend (such as TLC) could not run, or the machine rests on an
     /// error of its design.
     Unavailable {
@@ -58,8 +66,20 @@ pub enum CheckOutcome {
     },
 }
 
-/// The answer to a machine that rests on an error, none where it rests on none.
-fn unread(machine: &LoweredMachine) -> Option<CheckOutcome> {
+impl CheckOutcome {
+    /// Whether it says that something is wrong with the machine.
+    fn is_fault(&self) -> bool {
+        todo!()
+    }
+
+    /// The same finding as one the design may not have.
+    fn not_decided(self) -> CheckOutcome {
+        todo!()
+    }
+}
+
+/// Why nothing is answered for `machine`, none where its design has no error.
+pub(crate) fn unread(machine: &LoweredMachine) -> Option<String> {
     todo!()
 }
 
@@ -113,6 +133,30 @@ impl ModelChecker for BuiltinChecker {
     }
 }
 
+/// Which starts and steps a search follows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Followed {
+    /// Each the model has.
+    All,
+    /// Each the design has for sure, since the model reads it whole.
+    ReadWhole,
+}
+
+impl Followed {
+    fn step(self, machine: &LoweredMachine, tr: &MachineTransition) -> bool {
+        todo!()
+    }
+
+    /// Whether it follows all that [`Followed::All`] does.
+    fn is_all(self, machine: &LoweredMachine) -> bool {
+        todo!()
+    }
+
+    fn starts(self, machine: &LoweredMachine) -> bool {
+        todo!()
+    }
+}
+
 /// Maximum concrete `(phase, fields)` states explored by finite-field BFS.
 pub const MAX_FIELD_BFS_STATES: usize = 10_000;
 
@@ -136,8 +180,8 @@ impl ConcreteState {
     }
 }
 
-/// The first `limit` rows of the product of `choices`, each row holding one choice per field, and whether the bound cut rows off.
-fn bounded_product(choices: &[Vec<&str>], limit: usize) -> (Vec<Vec<String>>, bool) {
+/// The rows of the product of `choices`, each holding one choice per field, and how many there are.
+fn product(choices: &[Vec<&str>]) -> (impl Iterator<Item = Vec<String>>, usize) {
     todo!()
 }
 
@@ -146,11 +190,16 @@ fn expand_initial_values(fields: &[StateFieldSpec], limit: usize) -> (Vec<Vec<St
     todo!()
 }
 
-/// Computes the successor field-value vectors produced by applying `tr` to `cur`, up to `limit`, and whether the bound cut some.
-fn apply_transition_updates(
+/// Whether the state record of `machine` can hold `values` in `phase`.
+fn is_within(machine: &LoweredMachine, phase: &str, values: &[String]) -> bool {
+    todo!()
+}
+
+/// Computes the field-value vectors `tr` may leave after `cur`, up to `limit`, and whether the bound cut some: none where its guard is false there, and only those the state record can hold where it can hold one. Its guard and its updates read one value of each input, but where those inputs have more values than [`each_value`] lists.
+fn successors(
+    machine: &LoweredMachine,
     cur: &ConcreteState,
     tr: &MachineTransition,
-    fields: &[StateFieldSpec],
     limit: usize,
 ) -> (Vec<Vec<String>>, bool) {
     todo!()
@@ -183,7 +232,7 @@ fn transition_violation(
 
 /// Explicit-state BFS over `(phase, finite_fields)` checking all lowered `rule ... for M`
 /// invariants, state-set membership, deadlocks, unreachable phases, and non-terminal trap cycles.
-fn search(machine: &LoweredMachine) -> CheckOutcome {
+fn search(machine: &LoweredMachine, followed: Followed) -> CheckOutcome {
     todo!()
 }
 
@@ -232,6 +281,11 @@ pub enum ProductOutcome {
         /// Shortest trace from an initial product state to the deadlock.
         trace: Vec<ProductStep>,
     },
+    /// Nothing was found: a machine rests on an error of its design.
+    Unavailable {
+        /// Why nothing was found.
+        reason: String,
+    },
 }
 
 /// Where a machine stands in a product once an exit has ended its run, which no state's name spells.
@@ -265,7 +319,9 @@ pub fn check_product(machines: &[LoweredMachine], max_states: usize) -> ProductO
 /// Partitions `machines` into connected interaction clusters (two machines are
 /// connected when they share an event or one machine's transition calls an
 /// event/op in the other's alphabet) and runs [`check_product`] on each
-/// multi-machine cluster so independent machines do not explode combinatorially.
+/// multi-machine cluster so independent machines do not explode combinatorially. Of a machine that
+/// rests on an error nobody can tell which others it meets, so those are one cluster, and the only
+/// one.
 #[must_use]
 pub fn check_interacting_products(
     machines: &[LoweredMachine],
@@ -374,7 +430,8 @@ fn find_env_witness(
 ///
 /// Each returned `Vec<TraceEvent>` is a self-contained instance run starting with `INIT`
 /// and chaining valid guarded transitions, suitable for formatting via [`crate::format_jsonl_trace`]
-/// or driving model-based conformance tests without adding scaffolding to production code.
+/// or driving model-based conformance tests without adding scaffolding to production code. A
+/// machine that rests on an error has none.
 #[must_use]
 pub fn covering_traces(machine: &LoweredMachine) -> Vec<Vec<TraceEvent>> {
     todo!()

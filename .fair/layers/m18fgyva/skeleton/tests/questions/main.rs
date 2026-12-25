@@ -106,6 +106,39 @@ fn questions_of(text: &str) -> Questions {
     todo!()
 }
 
+/// A rule of an order, beside a contract whose terms call a body that reads a
+/// value nothing states.
+const BESIDE_AN_UNWRITTEN_BODY: &str = r"# fair
+use std.sets
+
+section orders
+
+fn ahead(a: text, b: text) → bool ∈ bool where (
+  (self ⇒ a ≠ b ∧ ¬ ahead(b, a)) ∧ (∀ c ∈ text · self ∧ ahead(b, c) ⇒ ahead(a, c))
+)
+
+rule r_follows_on must then ∀ a, b, c ∈ text · ahead(a, b) ∧ ahead(b, c) ⇒ ahead(a, c)
+
+fn in_order(all: set[text]) → list[text] ∈ list[text] where (
+  ∀ a, b ∈ all · sets.precedes(self, a, b) ⇔ ahead(a, b)
+)
+
+fn told(held: map[text, text], from: text?) → list[text] = (
+  match (from, lookup(held, from))
+  | (@key, @own) when key ≠ none ∧ own ≠ none → in_order({ key, own })
+  | (_, _) → []
+)
+
+fn each_told(held: map[text, text]) → map[text, list[text]] ∈ map[text, list[text]] where (
+  ∀ key ∈ sets.keys(held) · lookup(self, key) = told(held, key)
+)
+";
+
+#[test]
+fn a_body_no_question_writes_is_left_out_and_the_rest_is_asked() {
+    todo!()
+}
+
 /// Claims of any values: what they are of, one that holds, and one much like
 /// it that does not.
 const CLAIMS: &[(&str, &str, &str)] = &[

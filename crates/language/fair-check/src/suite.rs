@@ -57,6 +57,7 @@ pub(crate) fn run<'m>(
     functions::ask(cx, &mut Asked::new::<StepsCode>(draft));
     steps::ask(cx, &mut Asked::new::<StepsCode>(draft));
     compose::member_rules(cx, &mut Asked::new::<CompositionCode>(draft));
+    Asked::new::<StepsCode>(draft).rest(cx);
     world::frames(cx, &mut report);
     world::waits(cx, &mut report);
     let (costs, handlers) = cost::check(cx, &mut report);

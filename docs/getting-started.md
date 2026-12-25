@@ -82,7 +82,7 @@ fair audit
 ```
 
 ```text
-rules: 2 total (2 proved, 0 not shown, 0 assumptions, 0 failed)
+rules: 2 total (2 proved, 0 not shown, 0 of what calls do, 0 assumptions, 0 failed)
 machines: 0 total (0 transitions)
 ```
 

@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use fair_lang::MachineTransition;
 
-use crate::fields::{Gap, Known, Taken, known, taken};
+use crate::checker::unread;
+use crate::fields::{Around, Gap, Known, Taken, known, may_stay, taken, taken_in};
 use crate::lower::LoweredMachine;
 
 /// Exact-match version for the `# fair-trace <version>` JSONL trace header.
@@ -55,8 +56,8 @@ impl std::fmt::Display for TraceFieldValue {
 /// `{"machine":"launch.launcher.launch_route","state":"idle","event":"route","next":"asking"}`
 ///
 /// Optional extended fields enable instance continuity checking (`instance`),
-/// state-record field validation (`fields`), unmodeled-action checking (`actions`),
-/// and step duration recording (`span_ms`).
+/// state-record field validation (`fields`), guard checking against what the event brought
+/// (`inputs`), unmodeled-action checking (`actions`), and step duration recording (`span_ms`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TraceEvent {
     /// Machine path or module name (matches `source_name`, its short leaf name, or `module_name`).
@@ -75,6 +76,11 @@ pub struct TraceEvent {
     /// step's effects allow, and one no effect of the step writes has to keep its value.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub fields: BTreeMap<String, TraceFieldValue>,
+    /// Optional values the step took in, which its guard has to hold of: each that its event
+    /// brought, by the name the event gives it, and each fn the design leaves to the world, by its
+    /// path.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub inputs: BTreeMap<String, TraceFieldValue>,
     /// Optional observed external calls/actions emitted during this step, checked against
     /// the matched transition's declared `calls`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -108,6 +114,12 @@ impl TraceEvent {
     pub fn with_field(mut self, name: impl Into<String>, value: TraceFieldValue) -> Self {
         todo!()
     }
+
+    /// Attaches one value the step took in to this trace step.
+    #[must_use]
+    pub fn with_input(mut self, name: impl Into<String>, value: TraceFieldValue) -> Self {
+        todo!()
+    }
 }
 
 /// Formats `events` as a `# fair-trace 1` JSONL document using `fair_form::Json`.
@@ -133,7 +145,8 @@ pub enum TraceMismatchKind {
     VersionMismatch,
     /// The JSONL line failed to parse.
     MalformedJson,
-    /// The trace named no one machine of the lowered design: none, or several that end in the name.
+    /// The trace named no one machine of the lowered design that a step can be held against: none,
+    /// several that end in the name, or one that rests on an error of its design.
     UnknownMachine,
     /// The initial state observed is not among the machine's declared `initial` states.
     InvalidInitial,
@@ -149,18 +162,19 @@ pub enum TraceMismatchKind {
         /// The field, as the trace names it.
         field: String,
     },
-    /// A recorded field holds a value that the step taken does not give it.
+    /// A recorded field holds a value that the step taken does not give it, or a recorded input one
+    /// it never has.
     WrongField {
-        /// The field.
+        /// The field, or the input by its path.
         field: String,
         /// The value the trace records.
         recorded: String,
         /// The values the model allows it there.
         allowed: Vec<String>,
     },
-    /// The guard of the step taken is false of the fields recorded before it.
+    /// The guard of the step taken is false of the fields recorded before it and the inputs it took.
     FalseGuard {
-        /// The value of each field the guard reads.
+        /// The value of each field the guard reads, and of each recorded input by its path.
         held: BTreeMap<String, String>,
     },
     /// The trace observed an external action/call not declared on the matched transition.
@@ -187,9 +201,9 @@ pub struct TraceMismatch {
 /// Whether a fuller trace would close a [`TraceGap`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TraceGapKind {
-    /// The trace leaves out a field it can record.
+    /// The trace leaves out a field or an input it can record.
     NotRecorded {
-        /// The field.
+        /// The field, or the input by its path.
         field: String,
     },
     /// The model does not decide it, or a trace has no place for it, so no trace closes it.
@@ -310,7 +324,7 @@ impl std::fmt::Display for TraceFileFault {
 impl std::error::Error for TraceFileFault {}
 
 /// Matches a trace event or action name against a declared `.fair` path (full path or leaf segment).
-fn path_matches(declared: &str, observed: &str) -> bool {
+pub(crate) fn path_matches(declared: &str, observed: &str) -> bool {
     todo!()
 }
 
@@ -392,18 +406,18 @@ impl TraceState {
         todo!()
     }
 
-    /// The transitions of `named` that the fields recorded around `step` allow, noting what they
+    /// The transitions of `named` that the values recorded around `step` allow, noting what they
     /// leave unchecked: none, with a mismatch unless the machine `stays`, where they allow no
     /// transition.
     fn allowed(
         &mut self,
         step: Recorded<'_>,
-        (named, stays, fields): (Vec<usize>, bool, (&Known, &Known)),
+        (named, stays, around): (Vec<usize>, bool, Around<'_>),
     ) -> Vec<usize> {
         todo!()
     }
 
-    fn check_transition(&mut self, step: Recorded<'_>, fields: (&Known, &Known)) {
+    fn check_transition(&mut self, step: Recorded<'_>, around: Around<'_>) {
         todo!()
     }
 
@@ -415,6 +429,12 @@ impl TraceState {
 /// Verifies a language-agnostic JSONL trace against `lowered` and computes coverage.
 #[must_use]
 pub fn verify_jsonl_trace_report(lowered: &[LoweredMachine], jsonl: &str) -> TraceReport {
+    todo!()
+}
+
+/// The one machine at `named`, those of `lowered` that go by `name`, or why no step can be held
+/// against one.
+fn one_known(lowered: &[LoweredMachine], named: &[usize], name: &str) -> Result<usize, String> {
     todo!()
 }
 
@@ -498,6 +518,10 @@ mod tests {
         todo!()
     }
 
+    fn traced_events(src: &str, events: &[TraceEvent]) -> TraceReport {
+        todo!()
+    }
+
     fn kinds(report: &TraceReport) -> Vec<(usize, TraceMismatchKind)> {
         todo!()
     }
@@ -520,6 +544,111 @@ mod tests {
 
     #[test]
     fn a_trace_says_what_of_its_steps_it_leaves_unchecked() {
+        todo!()
+    }
+
+    #[test]
+    fn a_case_is_held_to_each_part_of_a_failed_condition_the_model_reads() {
+        todo!()
+    }
+
+    const SETTLE: &str = "\
+# fair
+enum phase = checking | settled
+enum reason = lapsed | moved | asked
+enum event = landed { late: bool, why: reason, rows: int } | found { late: bool }
+record look { phase: phase, failed: bool }
+effect fail writes failed
+  rule r_fail must then failed'
+machine m over look.phase on event initial checking otherwise stay
+  checking on found { @late } when late → stay do fail
+  checking on landed { @late, @why, etc }
+    | failed ∨ late ∨ why = moved → stay
+    | else → settled
+";
+
+    /// The report of a trace that settles [`SETTLE`]'s look on `landed`, which brought `values`,
+    /// where nothing failed.
+    fn settled(values: &[(&str, TraceFieldValue)]) -> TraceReport {
+        todo!()
+    }
+
+    fn word(value: &str) -> TraceFieldValue {
+        todo!()
+    }
+
+    #[test]
+    fn a_guard_is_held_to_the_values_its_event_brings() {
+        todo!()
+    }
+
+    #[test]
+    fn a_value_an_event_brings_is_one_of_its_own_and_each_not_checked_is_said() {
+        todo!()
+    }
+
+    const HEARD: &str = "\
+# fair
+enum phase = checking | settled
+enum reason = lapsed | moved | asked
+enum event = heard { passed: bool, why: reason } | landed { late: bool }
+record look { phase: phase, failed: bool, last: reason, owing: bool }
+effect hear(passed: bool, why: reason) writes failed, last
+  rule r_hear must then (failed' ⇔ failed ∨ ¬ passed) ∧ last' = why
+effect stand(owes: bool) writes owing
+  rule r_stand must then owing' = owes
+machine m over look.phase on event initial checking terminal settled otherwise stay
+  checking on heard { @passed, @why } → stay do hear(passed, why)
+  checking on landed { @late } when late → settled do stand(late)
+  rule r_owing must when phase = settled then owing
+";
+
+    #[test]
+    fn a_field_an_effect_sets_from_what_its_event_brings_is_held_to_it() {
+        todo!()
+    }
+
+    #[test]
+    fn the_guard_and_the_updates_of_one_step_read_one_value_of_its_event() {
+        todo!()
+    }
+
+    fn checked(src: &str) -> crate::checker::CheckOutcome {
+        todo!()
+    }
+
+    #[test]
+    fn a_machine_starts_and_goes_on_only_where_its_record_can_be() {
+        todo!()
+    }
+
+    #[test]
+    fn a_step_to_more_states_than_are_followed_is_cut_where_its_record_holds_none_of_them() {
+        todo!()
+    }
+
+    #[test]
+    fn a_machine_whose_record_can_hold_no_start_is_told() {
+        todo!()
+    }
+
+    #[test]
+    fn a_violation_only_through_a_guard_the_model_does_not_read_is_not_decided() {
+        todo!()
+    }
+
+    #[test]
+    fn a_call_reads_the_state_the_calls_before_it_in_its_step_left() {
+        todo!()
+    }
+
+    #[test]
+    fn an_update_that_reads_another_field_after_the_step_is_not_read() {
+        todo!()
+    }
+
+    #[test]
+    fn a_machine_stays_only_where_the_values_recorded_leave_the_step_to_no_case() {
         todo!()
     }
 

@@ -5,7 +5,7 @@ use std.sets
 use std.strings
 use language { Design, MachineCase, MachineInvariant, MachinePair, MachineSpec, MachineTransition }
 use language { machines }
-use language.sema { StateFieldSpec }
+use language.sema { StateExpr, StateFieldSpec }
 
 section lowering
 
@@ -22,6 +22,8 @@ pub record LoweredMachine {
   finite_fields: list[StateFieldSpec],
   defaults: map[text, text],
   inputs: list[StateFieldSpec],
+  within: list[StateExpr],
+  within_whole: bool,
   invariants: list[MachineInvariant],
   state_fields: list[text],
   phase_field: text?,
@@ -47,6 +49,8 @@ fn lower_as(
   finite_fields = spec.finite_fields,
   defaults = spec.defaults,
   inputs = spec.inputs,
+  within = spec.within,
+  within_whole = spec.within_whole,
   invariants = spec.invariants,
   state_fields = spec.state_fields,
   phase_field = spec.phase_field,
@@ -102,7 +106,7 @@ pub record TlcChecker { jar: path? }
   provides ModelChecker
     op check = (
       match input.errors
-      | [] → tlc_outcome(tlc_end(this.jar, input, tlc_wait))
+      | [] → tlc_outcome(input, tlc_end(this.jar, input, tlc_wait))
       | @errors → CheckOutcome.unavailable {
         reason = "it rests on an error: " ++ strings.join(errors, "; ")
       }
@@ -120,6 +124,7 @@ pub enum CheckOutcome =
   }
   | deadlock { state: text, trace: list[TraceStep] }
   | violation { property: text, trace: list[TraceStep] }
+  | undecided { found: text, trace: list[TraceStep] }
   | unavailable { reason: (text where self ≠ "") }
 
 pub fn check_design(design: Design, checker: ModelChecker) → list[
@@ -144,6 +149,7 @@ section checking_machines_together
 pub enum ProductOutcome =
   | passed { distinct_states: (int where self ≥ 0), truncated: bool }
   | deadlock { states: list[(text, text)] }
+  | unavailable { reason: (text where self ≠ "") }
 pub fn check_product(
   machines: list[LoweredMachine],
   max_states: int
@@ -151,6 +157,6 @@ pub fn check_product(
 pub fn check_interacting_products(machines: list[LoweredMachine], max_states: int) → list[
   (list[text], ProductOutcome)
 ] = (
-  each cluster ∈ clusters(machines)
+  each cluster ∈ searched_together(machines)
   · (each m ∈ cluster · m.source_name, check_product(cluster, max_states))
 )

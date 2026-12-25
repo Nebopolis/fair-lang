@@ -119,6 +119,7 @@ fn diff_findings(was: &[Finding], now: &[Finding]) -> Compared {
 /// Internal scoped impact outputs before building [`ImpactSelection`].
 struct ImpactParts {
     affected_syms: BTreeSet<Sym>,
+    asked_beside: BTreeSet<Sym>,
     reflecting_syms: BTreeSet<Sym>,
     can_take_roots: BTreeSet<Sym>,
     call_rules: BTreeSet<Sym>,
@@ -216,6 +217,27 @@ fn symmetric_closure(
     after: &Side<'_>,
     changed_fair: &BTreeSet<DesignPath>,
 ) -> Option<(BTreeSet<Sym>, BTreeSet<Sym>)> {
+    todo!()
+}
+
+/// What is asked again beside the declarations asked for themselves on each
+/// side, on both.
+fn asked_beside(
+    (before, asked_before): (&Side<'_>, &[&BTreeSet<Sym>]),
+    (after, asked_after): (&Side<'_>, &[&BTreeSet<Sym>]),
+    changed_fair: &BTreeSet<DesignPath>,
+) -> (BTreeSet<Sym>, BTreeSet<Sym>) {
+    todo!()
+}
+
+/// Seeds each machine that takes other rules as holding before its steps in
+/// one design than in the other: what a step of any machine writes decides
+/// which rules those are.
+fn seed_rest_diffs(
+    before: &mut Side<'_>,
+    after: &mut Side<'_>,
+    changed_fair: &BTreeSet<DesignPath>,
+) {
     todo!()
 }
 
