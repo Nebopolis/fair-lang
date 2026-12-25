@@ -159,8 +159,8 @@ pub fn write_jsonl_trace_file(path: &Path, events: &[TraceEvent]) -> Result<(), 
         .map_err(|err| format!("failed to write trace `{}`: {err}", path.display()))
 }
 
-/// Category of a trace conformance mismatch.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Category of a trace conformance mismatch, with what departs from the model.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TraceMismatchKind {
     /// The `# fair-trace <version>` header does not match [`TRACE_VERSION`].
     VersionMismatch,
@@ -171,17 +171,36 @@ pub enum TraceMismatchKind {
     /// The initial state observed is not among the machine's declared `initial` states.
     InvalidInitial,
     /// Consecutive steps for the same `(machine, instance)` did not chain (`prev.next != curr.state`).
-    StateDiscontinuity,
+    StateDiscontinuity {
+        /// The state the instance's last step left it in.
+        left: String,
+    },
     /// The observed `(state, event, next)` transition is not permitted by the lowered machine.
     IllegalTransition,
     /// The trace reported a field key not declared on the machine's state record.
-    UnknownField,
+    UnknownField {
+        /// The field, as the trace names it.
+        field: String,
+    },
     /// A recorded field holds a value that the step taken does not give it.
-    WrongField,
+    WrongField {
+        /// The field.
+        field: String,
+        /// The value the trace records.
+        recorded: String,
+        /// The values the model allows it there.
+        allowed: Vec<String>,
+    },
     /// The guard of the step taken is false of the fields recorded before it.
-    FalseGuard,
+    FalseGuard {
+        /// The value of each field the guard reads.
+        held: BTreeMap<String, String>,
+    },
     /// The trace observed an external action/call not declared on the matched transition.
-    UnmodeledAction,
+    UnmodeledAction {
+        /// The action, as the trace names it.
+        action: String,
+    },
 }
 
 /// One trace conformance failure reported at its 1-based line number in the JSONL file.
@@ -191,15 +210,21 @@ pub struct TraceMismatch {
     pub line: usize,
     /// Mismatch kind.
     pub kind: TraceMismatchKind,
+    /// The step as recorded, with its machine's `.fair` path; none where the line is no step of a
+    /// machine.
+    pub step: Option<TraceEvent>,
     /// Human-readable explanation.
     pub message: String,
 }
 
 /// Whether a fuller trace would close a [`TraceGap`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TraceGapKind {
     /// The trace leaves out a field it can record.
-    NotRecorded,
+    NotRecorded {
+        /// The field.
+        field: String,
+    },
     /// The model does not decide it, or a trace has no place for it, so no trace closes it.
     NotDecided,
 }
@@ -429,6 +454,29 @@ impl TraceActions {
     }
 }
 
+/// One recorded step of a machine, at its line of the trace.
+#[derive(Clone, Copy)]
+struct Recorded<'t> {
+    line: usize,
+    m_idx: usize,
+    machine: &'t LoweredMachine,
+    ev: &'t TraceEvent,
+}
+
+impl Recorded<'_> {
+    fn departs(self, kind: TraceMismatchKind, message: String) -> TraceMismatch {
+        TraceMismatch {
+            line: self.line,
+            kind,
+            step: Some(TraceEvent {
+                machine: self.machine.source_name.clone(),
+                ..self.ev.clone()
+            }),
+            message,
+        }
+    }
+}
+
 /// Mutable tracking state across a JSONL trace verification pass.
 struct TraceState {
     actions: TraceActions,
@@ -443,31 +491,28 @@ struct TraceState {
 }
 
 impl TraceState {
-    fn check_event(&mut self, line: usize, m_idx: usize, machine: &LoweredMachine, ev: TraceEvent) {
-        if !ev.fields.is_empty() {
-            for key in ev.fields.keys() {
-                if !machine.state_fields.iter().any(|f| f == key) {
-                    self.mismatches.push(TraceMismatch {
-                        line,
-                        kind: TraceMismatchKind::UnknownField,
-                        message: format!(
-                            "machine `{}` has no declared state field `{key}` (declared: {:?})",
-                            machine.source_name, machine.state_fields
-                        ),
-                    });
-                }
+    fn check_event(&mut self, step: Recorded<'_>) {
+        let Recorded {
+            m_idx, machine, ev, ..
+        } = step;
+        for key in ev.fields.keys() {
+            if !machine.state_fields.iter().any(|f| f == key) {
+                self.mismatches.push(step.departs(
+                    TraceMismatchKind::UnknownField { field: key.clone() },
+                    format!(
+                        "machine `{}` has no declared state field `{key}` (declared: {:?})",
+                        machine.source_name, machine.state_fields
+                    ),
+                ));
             }
         }
 
         let stream_key = (m_idx, ev.instance.clone());
         let prev_state = self.last_state.get(&stream_key).cloned();
         let (after, wrong) = known(machine, &ev.next, &ev.fields);
-        for why in wrong {
-            self.mismatches.push(TraceMismatch {
-                line,
-                kind: TraceMismatchKind::WrongField,
-                message: format!("machine `{}` {why}", machine.source_name),
-            });
+        for (kind, why) in wrong {
+            let message = format!("machine `{}` {why}", machine.source_name);
+            self.mismatches.push(step.departs(kind, message));
         }
         let before = self.last_fields.insert(stream_key.clone(), after.clone());
         // Steps of no named instance, or apart, say nothing of each other's fields.
@@ -477,58 +522,56 @@ impl TraceState {
 
         if ev.event == "INIT" {
             if !machine.initial.is_empty() && !machine.initial.iter().any(|s| s == &ev.next) {
-                self.mismatches.push(TraceMismatch {
-                    line,
-                    kind: TraceMismatchKind::InvalidInitial,
-                    message: format!(
+                self.mismatches.push(step.departs(
+                    TraceMismatchKind::InvalidInitial,
+                    format!(
                         "machine `{}` started in `{}`, expected one of {:?}",
                         machine.source_name, ev.next, machine.initial
                     ),
-                });
+                ));
             }
             self.covered_states[m_idx].insert(ev.next.clone());
-            self.last_state.insert(stream_key, ev.next);
+            self.last_state.insert(stream_key, ev.next.clone());
             return;
         }
 
         if let Some(prev) = &prev_state {
             if ev.instance.is_some() && prev != &ev.state {
-                self.mismatches.push(TraceMismatch {
-                    line,
-                    kind: TraceMismatchKind::StateDiscontinuity,
-                    message: format!(
+                self.mismatches.push(step.departs(
+                    TraceMismatchKind::StateDiscontinuity { left: prev.clone() },
+                    format!(
                         "machine `{}` instance `{}` jumped from `{prev}` to `{}` before `{}`",
                         machine.source_name,
                         ev.instance.as_deref().unwrap_or(""),
                         ev.state,
                         ev.event
                     ),
-                });
+                ));
             }
         } else if !machine.initial.is_empty() && !machine.initial.iter().any(|s| s == &ev.state) {
-            self.mismatches.push(TraceMismatch {
-                line,
-                kind: TraceMismatchKind::InvalidInitial,
-                message: format!(
+            self.mismatches.push(step.departs(
+                TraceMismatchKind::InvalidInitial,
+                format!(
                     "machine `{}` first step left `{}`, which is not an initial state ({:?})",
                     machine.source_name, ev.state, machine.initial
                 ),
-            });
+            ));
         }
 
-        self.check_transition((line, m_idx), machine, &ev, (&before, &after));
-        self.last_state.insert(stream_key, ev.next);
+        self.check_transition(step, (&before, &after));
+        self.last_state.insert(stream_key, ev.next.clone());
     }
 
-    /// The transitions of `named` that the fields recorded around the step `ev` allow, noting what
-    /// they leave unchecked: none, with a mismatch, where they allow no transition.
+    /// The transitions of `named` that the fields recorded around `step` allow, noting what they
+    /// leave unchecked: none, with a mismatch, where they allow no transition.
     fn allowed(
         &mut self,
-        (line, m_idx): (usize, usize),
-        machine: &LoweredMachine,
-        ev: &TraceEvent,
+        step: Recorded<'_>,
         (named, fields): (Vec<usize>, (&Known, &Known)),
     ) -> Vec<usize> {
+        let Recorded {
+            m_idx, machine, ev, ..
+        } = step;
         let mut allowed = Vec::new();
         let mut unchecked: Option<Vec<Gap>> = None;
         let mut refused: Option<(TraceMismatchKind, String)> = None;
@@ -551,25 +594,21 @@ impl TraceState {
         if allowed.is_empty()
             && let Some((kind, why)) = refused
         {
-            self.mismatches.push(TraceMismatch {
-                line,
+            self.mismatches.push(step.departs(
                 kind,
-                message: format!(
+                format!(
                     "machine `{}` takes `{}` on `{}` → `{}`, {why}",
                     machine.source_name, ev.state, ev.event, ev.next
                 ),
-            });
+            ));
         }
         allowed
     }
 
-    fn check_transition(
-        &mut self,
-        (line, m_idx): (usize, usize),
-        machine: &LoweredMachine,
-        ev: &TraceEvent,
-        fields: (&Known, &Known),
-    ) {
+    fn check_transition(&mut self, step: Recorded<'_>, fields: (&Known, &Known)) {
+        let Recorded {
+            m_idx, machine, ev, ..
+        } = step;
         let matching: Vec<usize> = machine
             .transitions
             .iter()
@@ -581,17 +620,16 @@ impl TraceState {
             .collect();
 
         if matching.is_empty() {
-            self.mismatches.push(TraceMismatch {
-                line,
-                kind: TraceMismatchKind::IllegalTransition,
-                message: format!(
+            self.mismatches.push(step.departs(
+                TraceMismatchKind::IllegalTransition,
+                format!(
                     "machine `{}` has no transition `{}` on `{}` → `{}`",
                     machine.source_name, ev.state, ev.event, ev.next
                 ),
-            });
+            ));
             return;
         }
-        let matching = self.allowed((line, m_idx), machine, ev, (matching, fields));
+        let matching = self.allowed(step, (matching, fields));
         if !matching.is_empty() {
             self.covered_states[m_idx].insert(ev.state.clone());
             self.covered_states[m_idx].insert(ev.next.clone());
@@ -613,14 +651,15 @@ impl TraceState {
                         .is_some()
                 }) {
                     unmodeled = true;
-                    self.mismatches.push(TraceMismatch {
-                        line,
-                        kind: TraceMismatchKind::UnmodeledAction,
-                        message: format!(
+                    self.mismatches.push(step.departs(
+                        TraceMismatchKind::UnmodeledAction {
+                            action: action.clone(),
+                        },
+                        format!(
                             "machine `{}` transition `{}` on `{}` → `{}` observed unmodeled action `{action}`",
                             machine.source_name, ev.state, ev.event, ev.next
                         ),
-                    });
+                    ));
                 }
             }
 
@@ -630,14 +669,13 @@ impl TraceState {
                     .map(|&i| machine.transitions[i].calls.join(", "))
                     .collect::<Vec<_>>()
                     .join(" or ");
-                self.mismatches.push(TraceMismatch {
-                    line,
-                    kind: TraceMismatchKind::IllegalTransition,
-                    message: format!(
+                self.mismatches.push(step.departs(
+                    TraceMismatchKind::IllegalTransition,
+                    format!(
                         "machine `{}` transition `{}` on `{}` → `{}` observed actions {:?}, expected {alternatives}",
                         machine.source_name, ev.state, ev.event, ev.next, ev.actions
                     ),
-                });
+                ));
             }
         }
     }
@@ -719,6 +757,7 @@ pub fn trace_report(lowered: &[LoweredMachine], jsonl: &str, actions: TraceActio
                 state.mismatches.push(TraceMismatch {
                     line,
                     kind: TraceMismatchKind::VersionMismatch,
+                    step: None,
                     message: format!(
                         "trace header version `{ver}` does not match expected `# fair-trace {TRACE_VERSION}`"
                     ),
@@ -738,6 +777,7 @@ pub fn trace_report(lowered: &[LoweredMachine], jsonl: &str, actions: TraceActio
                 state.mismatches.push(TraceMismatch {
                     line,
                     kind: TraceMismatchKind::MalformedJson,
+                    step: None,
                     message: format!("invalid JSONL trace line: {err}"),
                 });
                 continue;
@@ -748,11 +788,17 @@ pub fn trace_report(lowered: &[LoweredMachine], jsonl: &str, actions: TraceActio
             state.mismatches.push(TraceMismatch {
                 line,
                 kind: TraceMismatchKind::UnknownMachine,
+                step: None,
                 message: format!("unknown machine `{}`", ev.machine),
             });
             continue;
         };
-        state.check_event(line, m_idx, &lowered[m_idx], ev);
+        state.check_event(Recorded {
+            line,
+            m_idx,
+            machine: &lowered[m_idx],
+            ev: &ev,
+        });
     }
 
     let coverage = state.build_coverage(lowered);
@@ -949,18 +995,44 @@ mod tests {
             "\n",
         );
         let errs = verify_jsonl_trace(&[lowered], bad_trace);
-        assert!(
-            errs.iter()
-                .any(|e| e.kind == TraceMismatchKind::UnknownField)
+        let field = "bogus".to_owned();
+        let action = "SecretWrite".to_owned();
+        let left = "open".to_owned();
+        for kind in [
+            TraceMismatchKind::UnknownField { field },
+            TraceMismatchKind::UnmodeledAction { action },
+            TraceMismatchKind::StateDiscontinuity { left },
+        ] {
+            assert!(errs.iter().any(|e| e.kind == kind), "{kind:?}: {errs:?}");
+        }
+    }
+
+    #[test]
+    fn a_mismatch_gives_its_step_by_the_path_of_its_machine() {
+        let lowered = [lower_machine(&sample_machine())];
+        let step = r#"{"machine":"life","instance":"d1","state":"closed","event":"unlock","next":"locked","fields":{"bolt":true}}"#;
+        let errs = verify_jsonl_trace(&lowered, step);
+        let at = TraceEvent::step("door.life", Some("d1"), "closed", "unlock", "locked")
+            .with_field("bolt", TraceFieldValue::Bool(true));
+        assert_eq!(
+            (errs.iter().map(|e| (&e.kind, &e.step))).collect::<Vec<_>>(),
+            [(&TraceMismatchKind::IllegalTransition, &Some(at))]
         );
-        assert!(
-            errs.iter()
-                .any(|e| e.kind == TraceMismatchKind::UnmodeledAction)
-        );
-        assert!(
-            errs.iter()
-                .any(|e| e.kind == TraceMismatchKind::StateDiscontinuity)
-        );
+
+        for (line, kind) in [
+            ("# fair-trace 0", TraceMismatchKind::VersionMismatch),
+            ("{", TraceMismatchKind::MalformedJson),
+            (
+                r#"{"machine":"gate","state":"closed","event":"unlock","next":"open"}"#,
+                TraceMismatchKind::UnknownMachine,
+            ),
+        ] {
+            let errs = verify_jsonl_trace(&lowered, line);
+            assert_eq!(
+                (errs.iter().map(|e| (&e.kind, &e.step))).collect::<Vec<_>>(),
+                [(&kind, &None)]
+            );
+        }
     }
 
     #[test]
@@ -1143,13 +1215,23 @@ machine m of gun over State.phase initial idle otherwise refuse
     }
 
     fn kinds(report: &TraceReport) -> Vec<(usize, TraceMismatchKind)> {
-        report.mismatches.iter().map(|m| (m.line, m.kind)).collect()
+        (report.mismatches.iter())
+            .map(|m| (m.line, m.kind.clone()))
+            .collect()
     }
 
     fn gaps(report: &TraceReport) -> Vec<(TraceGapKind, &str, usize)> {
         let gaps = report.gaps.iter();
-        gaps.map(|gap| (gap.kind, gap.reason.as_str(), gap.steps))
+        gaps.map(|gap| (gap.kind.clone(), gap.reason.as_str(), gap.steps))
             .collect()
+    }
+
+    fn wrong(field: &str, recorded: &str, allowed: &str) -> TraceMismatchKind {
+        TraceMismatchKind::WrongField {
+            field: field.to_owned(),
+            recorded: recorded.to_owned(),
+            allowed: vec![allowed.to_owned()],
+        }
     }
 
     const YES: TraceFieldValue = TraceFieldValue::Bool(true);
@@ -1166,16 +1248,17 @@ machine m of gun over State.phase initial idle otherwise refuse
         // The effect did nothing.
         let unarmed = ("idle", "arm", "idle", &[("armed", NO), ("safe", NO)][..]);
         let lost = gun("", &[start, unarmed]);
-        assert_eq!(kinds(&lost), [(3, TraceMismatchKind::WrongField)]);
+        assert_eq!(kinds(&lost), [(3, wrong("armed", "false", "true"))]);
 
         // A field another step writes changed with it.
         let moved = ("idle", "arm", "idle", &[("armed", YES), ("safe", YES)][..]);
         let beside = gun("", &[start, moved]);
-        assert_eq!(kinds(&beside), [(3, TraceMismatchKind::WrongField)]);
+        assert_eq!(kinds(&beside), [(3, wrong("safe", "true", "false"))]);
 
         // It fired with nothing armed.
         let early = gun("", &[start, fired]);
-        assert_eq!(kinds(&early), [(3, TraceMismatchKind::FalseGuard)]);
+        let held = BTreeMap::from([("armed".to_owned(), "false".to_owned())]);
+        assert_eq!(kinds(&early), [(3, TraceMismatchKind::FalseGuard { held })]);
     }
 
     #[test]
@@ -1185,15 +1268,18 @@ machine m of gun over State.phase initial idle otherwise refuse
         let fired = ("idle", "fire", "busy", &[("armed", NO), ("safe", NO)][..]);
         let report = gun(", owner: text = \"\"", &[start, bare, fired]);
         assert_eq!(kinds(&report), []);
+        let field = "armed".to_owned();
         assert_eq!(
             gaps(&report),
             [
                 (
-                    NotRecorded,
+                    NotRecorded {
+                        field: field.clone()
+                    },
                     "a guard is not checked: no step before records `armed`",
                     1
                 ),
-                (NotRecorded, "the trace leaves out `armed`", 1),
+                (NotRecorded { field }, "the trace leaves out `armed`", 1),
                 (NotDecided, "the model holds no values of `owner`", 2),
             ]
         );
@@ -1229,9 +1315,10 @@ machine m over look.phase on event initial checking otherwise stay
                 kinds(&traced(&design, &[start, land]))
             };
             assert_eq!(settled(settles_failed), [], "{stays}");
+            let held = [("failed".to_owned(), (!settles_failed).to_string())].into();
             assert_eq!(
                 settled(!settles_failed),
-                [(3, TraceMismatchKind::FalseGuard)],
+                [(3, TraceMismatchKind::FalseGuard { held })],
                 "{stays}"
             );
         }

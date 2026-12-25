@@ -2187,17 +2187,19 @@ impl<'m> StepRef<'m> {
             .map(move |id| Declared::of(machine.model, id.symbol()))
     }
 
-    /// Each refinement its writes may break, nearest first.
+    /// Each refinement its calls' writes or the move of its state may break,
+    /// nearest first.
     #[must_use]
     pub fn refinements(&self) -> Vec<Refinement<'m>> {
         let mut found = Vec::new();
         let Some(places) = self.step.writes.places() else {
             return found;
         };
+        let moved = self.moves().then_some(&self.machine.of.state);
         let mut seen: BTreeSet<(Place, RefineId)> = BTreeSet::new();
         let instance = self.machine.doer();
         let exits = self.exits();
-        for written in places {
+        for written in places.iter().chain(moved) {
             // An instance that exits holds nothing after.
             if exits && instance.holds(written) {
                 continue;
