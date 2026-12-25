@@ -10,15 +10,18 @@ use fair_sema::model::machine::Frame;
 use fair_sema::model::place::{Place, Reach, ReachesAll};
 use fair_sema::model::{EffectCalls, Modelled};
 use fair_syntax::NodeRef;
-use fair_terms::{CallRef, Callee, StepMade, TermRef};
+use fair_terms::{Binder, CallRef, Callee, StepMade, TermRef, Viewed};
 
 use crate::moment::Moment;
 
-use super::atom::{Atom, Run};
+use super::atom::{Atom, Site};
 use super::case::Case;
 use super::handles::{GivenOf, Why};
 use super::machine::opened_rule;
-use super::session::{Across, Interpreting, MadeAt, NamedCall, Standing, Truthful, TypesAre};
+use super::precondition::names_calls;
+use super::session::{
+    Across, Framing, Interpreting, MadeAt, NamedCall, Standing, Truthful, TypesAre,
+};
 use super::step::{Argued, Parts, bind_result};
 use super::theory::{Readout, Theory, World};
 use super::truths::{self, then};
@@ -33,9 +36,13 @@ pub(super) struct Turn<T> {
     holds: T,
 }
 
-/// What the calls a body makes say of the state they leave.
+/// What a body and the calls it makes say.
 pub(super) struct TurnsRead<'m, W: Theory<'m>> {
-    /// Each call, after those before it.
+    /// What its rules say, each true where the body is not run.
+    pub(super) rules: Vec<W::Truth>,
+    /// Whether each of its rules was read, so that `calls` lists every call.
+    pub(super) is_whole: bool,
+    /// Each call it makes, after those before it.
     pub(super) calls: Vec<TurnRead<'m, W>>,
     /// Each place one writes, with where that one is made.
     pub(super) written: Vec<(Place, W::Truth)>,
@@ -44,29 +51,94 @@ pub(super) struct TurnsRead<'m, W: Theory<'m>> {
     pub(super) stays: Vec<W::Truth>,
 }
 
-/// What one call a body makes says.
+/// One call a body makes.
 pub(super) struct TurnRead<'m, W: Theory<'m>> {
     pub(super) call: NamedCall<'m, W>,
     pub(super) moments: (Moment, Moment),
-    /// What its rules say, where it is made.
-    pub(super) says: Vec<W::Truth>,
+    /// What its own body says.
+    pub(super) body: Rc<TurnsRead<'m, W>>,
 }
 
 impl<'m, W: Theory<'m>> TurnsRead<'m, W> {
     pub(super) const fn new() -> Self {
         TurnsRead {
+            rules: Vec::new(),
+            is_whole: true,
             calls: Vec::new(),
             written: Vec::new(),
             stays: Vec::new(),
         }
     }
+
+    /// What its calls say, and what the body holds once they are made.
+    pub(super) fn left(&self) -> Vec<W::Truth> {
+        self.said_by(self.calls.len())
+    }
+
+    /// What is known where the `nth` of its calls is made, if its rules hold.
+    pub(super) fn before(&self, nth: usize) -> Vec<W::Truth> {
+        let mut all = self.rules.clone();
+        all.extend(self.said_by(nth));
+        all
+    }
+
+    fn said_by(&self, count: usize) -> Vec<W::Truth> {
+        let mut all = self.stays.clone();
+        for one in self.calls.iter().take(count) {
+            all.extend(one.body.before(one.body.calls.len()));
+        }
+        all
+    }
 }
 
-impl<'m, W: Theory<'m>> TurnRead<'m, W> {
-    /// Whether the `do` list of `other` makes it.
-    pub(super) fn is_done_by(&self, other: &Self) -> bool {
-        self.call.by_do
-            && matches!(&self.call.made.site.run, Run::Of(site) if **site == other.call.made.site)
+/// Which side of each `∨` and which member of each `∃` that names calls one
+/// reading of a body takes: the calls it names there are made, and no other of
+/// the `∨` or the `∃`.
+#[derive(Default)]
+pub(super) struct Choices {
+    /// Each `∨`, and each `∃` at each member, as the reading met it, with
+    /// whether its left side, or that member, is taken.
+    each: Vec<(Site, bool)>,
+}
+
+impl Choices {
+    /// Whether the left side of the `∨`, or the member of the `∃`, at `site` is
+    /// taken.
+    fn takes(&mut self, site: Site) -> bool {
+        if let Some((_, taken)) = self.each.iter().find(|(one, _)| *one == site) {
+            return *taken;
+        }
+        self.each.push((site, true));
+        true
+    }
+
+    /// The choices of the next reading: none after the last.
+    pub(super) fn next(mut self) -> Option<Choices> {
+        while let Some((site, taken)) = self.each.pop() {
+            if taken {
+                self.each.push((site, false));
+                return Some(self);
+            }
+        }
+        None
+    }
+}
+
+/// The member of an `∃` that a reading takes.
+pub(super) enum Taken<F> {
+    /// The body is read in this frame.
+    Member(F),
+    /// It takes none, so the `∃` does not hold.
+    Nothing,
+}
+
+impl<F> Taken<F> {
+    /// The frame of the member taken.
+    pub(super) fn member(self) -> Option<F> {
+        match self {
+            Taken::Member(frame) => Some(frame),
+            Taken::Nothing => None,
+        }
     }
 }
 
@@ -100,6 +172,38 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             return None;
         };
         self.turns.get(usize::try_from(nth).ok()?)
+    }
+
+    /// Whether this reading of its body takes the left side of the `∨` at `t`:
+    /// none where it names no call, or no choice is read.
+    pub(super) fn takes_left(&mut self, t: TermRef<'m>) -> Option<bool> {
+        let model = self.model;
+        self.choices.as_ref().filter(|_| names_calls(model, t))?;
+        let site = self.head().site(t.at());
+        Some(self.choices.as_mut()?.takes(site))
+    }
+
+    /// The member that this reading takes of those the `∃` of `t` lists: none
+    /// where it lists none or names no call, or no choice is read.
+    pub(super) fn member_taken(
+        &mut self,
+        t: TermRef<'m>,
+        binder: &Binder<Viewed<'m>>,
+        w: &mut W,
+    ) -> Result<Option<Taken<Framing<'m, W>>>, Why> {
+        if self.choices.is_none() || !names_calls(self.model, t) {
+            return Ok(None);
+        }
+        let Some(frames) = self.listed_frames(t, binder, w)? else {
+            return Ok(None);
+        };
+        for (head, bound) in frames {
+            let site = head.site(t.at());
+            if (self.choices.as_mut()).is_some_and(|choices| choices.takes(site)) {
+                return Ok(Some(Taken::Member((head, bound))));
+            }
+        }
+        Ok(Some(Taken::Nothing))
     }
 
     /// The moment of the step before `moment`.
@@ -332,10 +436,12 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         // Doers that call each other are an error of their own: what their
         // rules name says nothing more here.
         if (callee.doer()).is_some_and(|doer| layer.is_recursive(doer.into())) {
+            read.is_whole = false;
             return;
         }
         let argued = self.argued(one);
-        let done = self.does(one, &argued, moments, (&mut *parts, &mut *read), w);
+        let mut body = TurnsRead::new();
+        let done = self.does(one, &argued, moments, (&mut *parts, &mut body), w);
         let first = self.named_len();
         let site = &one.made.site;
         let mut said: Parts<'m, W> = Vec::new();
@@ -362,20 +468,20 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             (&mut said, &mut unasked),
             w,
         );
-        let mut says = Vec::with_capacity(said.len());
         for (given, holds) in said {
             let holds = holds.map(|holds| then(one.holds.clone(), &holds, w));
-            says.extend(holds.clone().ok());
+            body.is_whole &= holds.is_ok();
+            body.rules.extend(holds.clone().ok());
             parts.push((given, holds));
         }
+        let mut named = self.named_since(first);
+        named.retain(|call| call.moments == moments);
+        self.body_calls((moments, site.at), &named, done, (parts, &mut body), w);
         read.calls.push(TurnRead {
             call: one.clone(),
             moments,
-            says,
+            body: Rc::new(body),
         });
-        let mut named = self.named_since(first);
-        named.retain(|call| call.moments == moments);
-        self.body_calls((moments, site.at), &named, done, (parts, read), w);
     }
 
     /// What `one` is given: an argument it writes is the place it names, and
@@ -435,6 +541,8 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 Err(why) => (one.clone(), Some(why)),
             };
             let writes = why.map_or_else(|| call.writes.clone(), Reach::all);
+            let places = writes.places().into_iter().flatten().cloned();
+            (read.written).extend(places.map(|place| (place, call.holds.clone())));
             let left = self.turn_after(done.last, (call.made.callee, &writes, &call.holds));
             if why.is_none() {
                 self.call_says(&call, (done.last, left), (&mut *parts, &mut *read), w);
@@ -442,7 +550,13 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             done.writes.join(writes);
             done.last = left;
         }
-        done.again = done.writes.places().into_iter().flatten().cloned().collect();
+        done.again = done
+            .writes
+            .places()
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect();
         done
     }
 

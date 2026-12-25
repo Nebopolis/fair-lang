@@ -42,7 +42,7 @@ use super::session::{
     Meant, Opening, Opens, Standing, StepGiven, Truthful, TypesAre,
 };
 use super::theory::{Readout, Theory, World};
-use super::truths::{self, Reach, both, either, then};
+use super::truths::{self, both, either, then};
 
 /// One event a step takes: that it is taken on it, and the rules of the
 /// calls it makes.
@@ -544,7 +544,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 self.recording = *recording;
                 *extracted = Some(match err {
                     Some(why) => Err(why),
-                    None => self.extract_call_precondition(def_rules, 0, w),
+                    None => self.call_asks(def_rules, (None, moments.1), w),
                 });
                 self.recording = prev_recording;
             }
@@ -1213,7 +1213,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                     (from, to),
                     w,
                 )
-                .and_then(|rules| self.extract_call_precondition(rules, 0, w));
+                .and_then(|rules| self.call_asks(rules, (Some(site), to), w));
             self.recording = prev_recording;
             *extracted = Some(precond);
             return true;

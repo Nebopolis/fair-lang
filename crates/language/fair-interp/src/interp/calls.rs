@@ -24,7 +24,7 @@ use fair_types::provide::Provisions;
 
 use super::atom::{Atom, AtomOf};
 use super::fold::{self, Fold};
-use super::forms::{UndecidedBounds, undecided_limits};
+use super::forms::{UndecidedBounds, known_of, undecided_limits};
 use super::interpreted::{Computed, Kept, KnownAs, Once};
 use fair_value::{EvalValue, Evaluated, Interim, NoValue, ProvidedValue, Value, ValueOf};
 
@@ -34,7 +34,7 @@ use super::machine::opened_rule;
 use super::readback::Unstated;
 use super::session::{
     BoundLocals, GaveRead, Inlined, Interpreting, Keeps, LocalBound, MadeAt, MadeFunc, MadeRead,
-    Meaning, Meant, NamedCall, Opens, ReadAt, Standing, StepGiven, Truthful,
+    Meaning, Meant, Opens, ReadAt, Standing, StepGiven, Truthful,
 };
 use super::theory::{Sorts, Theory, World};
 use super::truths::{self, then};
@@ -1933,10 +1933,16 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 super::session::CallReading::Make | super::session::CallReading::Chosen => {
                     let site = self.head().site(at);
                     let own = Atom::of(AtomOf::Made(site.clone()));
+                    // A reading that takes one side of each `∨` makes each call it meets.
+                    let own = if self.choices.is_some() && !self.inside() {
+                        Ok(known_of(Value::Truth(true), t.ty()))
+                    } else {
+                        self.atom(&own, t.ty(), at, w)
+                    };
                     // Of two members listed that are one term, a readback has the
                     // first's call alone, and reads the other's by its arguments.
                     if let (now, Some(next)) = self.moments()
-                        && let Ok(own) = self.atom(&own, t.ty(), at, w)
+                        && let Ok(own) = own
                     {
                         // A call is made only where its site is reached.
                         let mut reached = self.reach.clone();

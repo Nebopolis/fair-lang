@@ -35,11 +35,12 @@ use super::interpreted::{Interpreted, Kept, KnownAs};
 use super::laws::Defined;
 use super::picks::Picks;
 use super::plan::StepPlan;
+use super::precondition::AskedCall;
 use super::readback::{FoundModel, ReadBack};
 use super::step::Taking;
 use super::theory::{Readout, Theory, World};
 use super::trial::Trial;
-use super::turns::{Turn, TurnsRead};
+use super::turns::{Choices, Turn, TurnsRead};
 
 /// Which laws a goal may rest on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1066,6 +1067,10 @@ pub struct Interpreting<'m, W: World<'m>, Over: Standing<'m> = OverDesign> {
     /// What the calls of the body say whose own rules are asked whether they
     /// can hold.
     pub(super) turns_read: Option<Rc<TurnsRead<'m, W>>>,
+    /// The call whose body that is.
+    pub(super) asked_call: Option<AskedCall<'m, W>>,
+    /// What this reading of that body takes, where it may choose what it calls.
+    pub(super) choices: Option<Choices>,
     /// The truths under which the part read now is reached, as evaluation
     /// reaches it: each case's test, each `when`, and each side of a join
     /// that leaves the other unsettled. A call is made only where reached.
@@ -1154,6 +1159,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             given: StepGiven::Before,
             turns: Vec::new(),
             turns_read: None,
+            asked_call: None,
+            choices: None,
             reach: Vec::new(),
             pending_held: Vec::new(),
             pending_replaced: false,

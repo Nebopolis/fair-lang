@@ -10,12 +10,13 @@
 //! - recursive precondition extraction for rule-named calls (`when c then inner`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
 use fair_base::{Cited, CitedText};
 use fair_lang_base::Rational;
 use fair_names::symbols::{Callable, Doer, FieldId, FnId, Generic, RuleId};
-use fair_sema::model::Modelled;
-use fair_sema::model::place::Root;
+use fair_sema::model::place::{Place, Root};
+use fair_sema::model::{EffectCalls, Modelled};
 use fair_sema::term::Contract;
 use fair_syntax::NodeRef;
 use fair_terms::{
@@ -24,26 +25,32 @@ use fair_terms::{
 };
 use fair_types::kind::TyId;
 use fair_types::num::{NumBase, NumKind};
-use fair_value::{EvalValue, Interim, Value};
+use fair_value::{Bound, EvalValue, Interim, NoValue, Value};
+
+use crate::moment::Moment;
 
 use super::atom::{Atom, AtomOf, Site};
-use super::handles::Why;
+use super::handles::{Entity, Why};
 use super::machine::opened_rule;
 use super::plan::{Made, Planned, StepPlan};
 use super::session::{
     Across, BoundLocals, CallReading, Interpreting, LocalBound, MadeAt, Meant, Opening, Repr,
-    Truthful, TypesAre,
+    Standing, Truthful, TypesAre,
 };
 use super::sorts::Shape;
 use super::step::{Argued, bind_result};
 use super::theory::{Readout, World};
 use super::truths::{self, both, either, then};
+use super::turns::{Choices, Taken, TurnsRead};
 
 /// Maximum nesting depth when inlining rule-named call preconditions.
 const MAX_NAMED_DEPTH: usize = 8;
 
 /// Maximum propagated lower bounds per post-variable to bound Fourier-Motzkin cost.
 const MAX_BOUNDS_PER_VAR: usize = 32;
+
+/// Most choices between the calls of one body that are read.
+const MOST_CHOICES: usize = 64;
 
 /// Identifies one call site in a step's execution order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -90,6 +97,39 @@ pub(super) struct CallRule<'m, W: World<'m>> {
     pub(super) frame: Opening<'m, W>,
     pub(super) bound: BoundLocals<'m, W>,
     pub(super) post: Post<'m>,
+}
+
+/// The call of the step, or the definition, that is asked whether its rules can
+/// hold where it is made.
+pub(super) struct AskedCall<'m, W: World<'m>> {
+    rules: Vec<CallRule<'m, W>>,
+    /// The moment it leaves.
+    to: Moment,
+    /// How many calls were made in turn before it.
+    turns: usize,
+    /// Each call the step made before it.
+    before: Vec<Site>,
+}
+
+impl<'m, W: World<'m>> AskedCall<'m, W> {
+    /// Whether `atom` is what it leaves or gives, or what a call it makes does.
+    fn leaves(&self, atom: &Atom) -> bool {
+        match &atom.root {
+            AtomOf::Held(_, Moment::Turn(nth)) => {
+                usize::try_from(*nth).is_ok_and(|nth| nth >= self.turns)
+            }
+            AtomOf::Held(_, moment) => *moment == self.to,
+            AtomOf::Made(site) | AtomOf::Result(site) => !self.before.contains(site),
+            AtomOf::Answer(_) => self.to == Moment::After,
+            AtomOf::Local(_)
+            | AtomOf::Const(_)
+            | AtomOf::Event(_)
+            | AtomOf::OpArg(..)
+            | AtomOf::Undecided(_)
+            | AtomOf::Temporal(_)
+            | AtomOf::Taken => false,
+        }
+    }
 }
 
 /// A resolved post-state variable (primed place or call result/answer).
@@ -158,7 +198,7 @@ fn is_known<'m, W: World<'m>>(truth: &W::Truth, w: &W) -> bool {
 
 /// Whether `t`, as a rule that holds makes it, names a call of the step
 /// through the body of a function it calls.
-fn names_calls(model: &Modelled, t: TermRef<'_>) -> bool {
+pub(super) fn names_calls(model: &Modelled, t: TermRef<'_>) -> bool {
     let mut seen = HashSet::new();
     let mut names = |t: TermRef<'_>| {
         let made = t.calls_made(model.signed()).into_iter();
@@ -218,10 +258,9 @@ pub(super) fn collect_plan_checks<'m>(
         collect_made_checks(model, made, &mut next_direct, &mut out);
     }
     if let Planned::Definition(answer, _) = plan.of {
-        let rules = model
-            .footprint(Callee::from(Doer::Answer(answer.id())))
-            .rules();
-        if rules_may_have_precondition(model, rules, 0) {
+        let doer = Doer::Answer(answer.id());
+        let rules = model.footprint(Callee::from(doer)).rules();
+        if model.states_called(doer) || rules_may_have_precondition(model, rules, 0) {
             out.push(CallCheck::new(CallIndex::Definition, None, model));
         }
     }
@@ -246,9 +285,30 @@ fn collect_made_checks<'m>(
             all_rules.push(rule);
         }
     }
-    if rules_may_have_precondition(model, &all_rules, 0) {
+    let states_called = (callee.doer()).is_some_and(|doer| model.states_called(doer));
+    if states_called || rules_may_have_precondition(model, &all_rules, 0) {
         out.push(CallCheck::new(CallIndex::Direct(idx), Some(callee), model));
     }
+}
+
+/// Whether a call of `callee` that a rule names may ask something of the state
+/// it is made in, itself or by a call its `do` list makes.
+fn callee_may_ask(model: &Modelled, callee: Callee, depth: usize) -> bool {
+    if depth > MAX_NAMED_DEPTH {
+        return false;
+    }
+    if rules_may_have_precondition(model, &callee_rules_for(model, callee), depth) {
+        return true;
+    }
+    let Some(doer) = callee.doer() else {
+        return false;
+    };
+    let does = match model.effect_calls(doer) {
+        EffectCalls::Calls(calls) => calls,
+        EffectCalls::None | EffectCalls::Open(_) => Vec::new(),
+    };
+    let mut done = does.into_iter().flatten();
+    model.states_called(doer) || done.any(|(callee, _)| callee_may_ask(model, callee, depth + 1))
 }
 
 /// Fast syntactic filter: returns `true` when `rules` may impose any non-trivial
@@ -264,13 +324,7 @@ fn rules_may_have_precondition(model: &Modelled, rules: &[RuleId], depth: usize)
             return true;
         };
         let post = post_of(contract);
-        if scan_term_for_precondition(
-            model,
-            contract.then(),
-            &post,
-            &mut post_counts,
-            depth,
-        ) {
+        if scan_term_for_precondition(model, contract.then(), &post, &mut post_counts, depth) {
             return true;
         }
     }
@@ -288,9 +342,7 @@ fn scan_term_for_precondition(
         return !matches!(t.form(), Form::Known(Written::Truth(true)));
     }
     match t.form() {
-        Form::Narrowed(inner) => {
-            scan_term_for_precondition(model, inner, post, post_counts, depth)
-        }
+        Form::Narrowed(inner) => scan_term_for_precondition(model, inner, post, post_counts, depth),
         Form::Op(Operation::Logic(Logic::And, [a, b])) => {
             scan_term_for_precondition(model, a, post, post_counts, depth)
                 || scan_term_for_precondition(model, b, post, post_counts, depth)
@@ -314,8 +366,7 @@ fn scan_term_for_precondition(
                 || branch.values().any(|&c| c >= 2)
         }),
         Form::Call(callee, _, _) if matches!(callee, Callee::Made(_)) => {
-            let callee_rules = callee_rules_for(model, callee);
-            rules_may_have_precondition(model, &callee_rules, depth + 1)
+            callee_may_ask(model, callee, depth + 1)
         }
         // What the body says of one member it may say again of another.
         Form::Binder(Binder::Value {
@@ -324,8 +375,7 @@ fn scan_term_for_precondition(
             ..
         }) => {
             let mut member = BTreeMap::new();
-            scan_term_for_precondition(model, body, post, &mut member, depth)
-                || !member.is_empty()
+            scan_term_for_precondition(model, body, post, &mut member, depth) || !member.is_empty()
         }
         Form::Op(Operation::Equal(_, _, [l, r]) | Operation::Order(_, _, [l, r])) => {
             count_post_constraint(l, r, post, post_counts);
@@ -356,10 +406,7 @@ fn count_post_constraint(
     post: &Post<'_>,
     post_counts: &mut BTreeMap<SynthPostKey, usize>,
 ) {
-    match (
-        synth_post_key(l, post),
-        synth_post_key(r, post),
-    ) {
+    match (synth_post_key(l, post), synth_post_key(r, post)) {
         (Some(lk), Some(rk)) => {
             *post_counts.entry(lk).or_insert(0) += 1;
             *post_counts.entry(rk).or_insert(0) += 1;
@@ -456,20 +503,16 @@ pub(super) fn term_touches_post(
             if matches!(callee, Callee::Made(_)) && call_reading_is_make {
                 return true;
             }
-            args.iter()
-                .any(|arg| term_touches_post(*arg, post, false))
+            args.iter().any(|arg| term_touches_post(*arg, post, false))
         }
         Form::Op(op) => op_touches_post(&op, post, call_reading_is_make),
-        Form::Computed(_, _, args) | Form::Error(_, args) => args
-            .iter()
-            .any(|arg| term_touches_post(*arg, post, false)),
+        Form::Computed(_, _, args) | Form::Error(_, args) => {
+            args.iter().any(|arg| term_touches_post(*arg, post, false))
+        }
         Form::Match(subjects, arms) => {
-            subjects
-                .iter()
-                .any(|s| term_touches_post(*s, post, false))
+            subjects.iter().any(|s| term_touches_post(*s, post, false))
                 || arms.iter().any(|arm| {
-                    arm.when
-                        .is_some_and(|w| term_touches_post(w, post, false))
+                    arm.when.is_some_and(|w| term_touches_post(w, post, false))
                         || term_touches_post(arm.value, post, call_reading_is_make)
                 })
         }
@@ -517,15 +560,13 @@ fn op_touches_post(
         Operation::List(items) | Operation::Set(items) | Operation::Tuple(items) => items
             .iter()
             .any(|item| term_touches_post(*item, post, false)),
-        Operation::Map(entries) => entries.iter().any(|(k, v)| {
-            term_touches_post(*k, post, false) || term_touches_post(*v, post, false)
-        }),
+        Operation::Map(entries) => entries
+            .iter()
+            .any(|(k, v)| term_touches_post(*k, post, false) || term_touches_post(*v, post, false)),
         Operation::Make {
             spreads, fields, ..
         } => {
-            spreads
-                .iter()
-                .any(|s| term_touches_post(*s, post, false))
+            spreads.iter().any(|s| term_touches_post(*s, post, false))
                 || fields.iter().any(|(_, src)| match src {
                     FieldSource::Given { term, .. } => term_touches_post(*term, post, false),
                     FieldSource::Spread { .. } | FieldSource::Default => false,
@@ -549,8 +590,7 @@ fn domain_touches_post(domain: &Domain<Viewed<'_>>, post: &Post<'_>) -> bool {
     match domain {
         Domain::Collection(c) => term_touches_post(*c, post, false),
         Domain::Range(r) => {
-            term_touches_post(r.low, post, false)
-                || term_touches_post(r.high, post, false)
+            term_touches_post(r.low, post, false) || term_touches_post(r.high, post, false)
         }
         Domain::Type(_) => false,
     }
@@ -574,9 +614,7 @@ fn binder_touches_post(
         } => {
             domain_touches_post(over, post)
                 || filter.is_some_and(|f| term_touches_post(f, post, false))
-                || keys
-                    .iter()
-                    .any(|(k, _)| term_touches_post(*k, post, false))
+                || keys.iter().any(|(k, _)| term_touches_post(*k, post, false))
         }
     }
 }
@@ -615,6 +653,15 @@ fn guard_truth<'m, W: World<'m>>(guard: Option<W::Truth>, truth: W::Truth, w: &m
     }
 }
 
+impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+    /// Whether `entity` is what the call last asked about leaves or gives, or
+    /// what a call it makes does, rather than what is there where it is made.
+    #[must_use]
+    pub fn is_left_by_asked(&self, entity: &Entity<'m>) -> bool {
+        (self.asked_call.as_ref()).is_some_and(|asked| asked.leaves(entity.atom()))
+    }
+}
+
 impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     /// Every call site of this step whose rules may impose a precondition.
     #[must_use]
@@ -622,23 +669,72 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         collect_plan_checks(self.model, &self.over.plan)
     }
 
+    /// That the rules of the call last asked about hold beside those of the
+    /// calls they name. None where they name none, or one does not read.
+    pub fn asked_can_hold(&mut self, w: &mut W) -> Option<W::Truth> {
+        let asked = self.asked_call.take()?;
+        let was_recording = std::mem::replace(&mut self.recording, false);
+        let read = self.turns_of(&asked.rules, asked.to, w);
+        self.recording = was_recording;
+        self.asked_call = Some(asked);
+        let holds = read.before(read.calls.len());
+        (read.is_whole && !read.calls.is_empty()).then(|| truths::all(holds, w))
+    }
+
     /// What `rules`, those of one call of the step or of a definition, ask of
     /// the state it is made in, so that some values of what it leaves at `to`
     /// meet them beside what the calls it makes leave. None where they ask
-    /// nothing.
+    /// nothing. Where the body may choose between calls, one choice that they
+    /// can hold by is enough.
     pub(super) fn call_asks(
         &mut self,
         rules: Vec<CallRule<'m, W>>,
+        (site, to): (Option<&Site>, Moment),
+        w: &mut W,
+    ) -> Result<Option<W::Truth>, Why> {
+        let made = self.layers().flat_map(|layer| &layer.made);
+        let before = made.map(|made| &made.site).filter(|one| Some(*one) != site);
+        let asked = AskedCall {
+            to,
+            turns: self.turns.len(),
+            before: before.cloned().collect(),
+            rules,
+        };
+        let asks = self.any_choice(&asked.rules, to, w);
+        self.asked_call = Some(asked);
+        asks
+    }
+
+    /// The same, by any choice between the calls that the body names.
+    fn any_choice(
+        &mut self,
+        rules: &[CallRule<'m, W>],
         to: Moment,
         w: &mut W,
     ) -> Result<Option<W::Truth>, Why> {
-        let was_recording = std::mem::replace(&mut self.recording, false);
-        let read = self.turns_of(&rules, to, w);
-        self.recording = was_recording;
-        let outer = self.turns_read.replace(Rc::new(read));
-        let asked = self.extract_call_precondition(rules, 0, w);
-        self.turns_read = outer;
-        asked
+        let mut any = Vec::new();
+        let mut next = Some(Choices::default());
+        while let Some(choices) = next {
+            if any.len() == MOST_CHOICES
+                && let Some(rule) = rules.first()
+            {
+                let past = NoValue::Past(Bound::Work, rule.contract.then().at());
+                return Err(Why::from(past));
+            }
+            let was_recording = std::mem::replace(&mut self.recording, false);
+            self.choices = Some(choices);
+            let read = self.turns_of(rules, to, w);
+            self.recording = was_recording;
+            self.turns_read = Some(Rc::new(read));
+            let asked = self.extract_call_precondition(rules, 0, w);
+            self.turns_read = None;
+            next = self.choices.take().and_then(Choices::next);
+            match asked? {
+                Some(asked) => any.push(asked),
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(truths::any(any, w)))
     }
 
     /// What the calls say that the body of `rules`, which leaves `to`, makes.
@@ -648,13 +744,14 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             let layer = self.innermost();
             let calls = (layer.made.len(), layer.named.len());
             let first = self.named_len();
-            let each = rules.iter().filter_map(|rule| {
+            let mut said = Vec::with_capacity(rules.len());
+            for rule in rules {
                 let opens = (rule.frame.clone(), rule.bound.clone());
-                self.rule_in(rule.contract, opens, w).ok()
-            });
-            let rules = each.collect();
+                said.extend(self.rule_in(rule.contract, opens, w).ok());
+            }
             read = self.named_calls(first, &mut Vec::new(), w);
-            read.rules = rules;
+            read.is_whole &= said.len() == rules.len();
+            read.rules = said;
             self.innermost_mut().forget_calls(calls);
         }
         let done = self.over.plan.done(to);
@@ -673,7 +770,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     /// Returns `Ok(None)` when every rule is trivially satisfiable from any pre-state.
     fn extract_call_precondition(
         &mut self,
-        rules: Vec<CallRule<'m, W>>,
+        rules: &[CallRule<'m, W>],
         depth: usize,
         w: &mut W,
     ) -> Result<Option<W::Truth>, Why> {
@@ -682,10 +779,11 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             let instance = self.standing_of(rule.contract);
             let mut frame = Opening {
                 instance,
-                ..rule.frame
+                ..rule.frame.clone()
             };
             frame.reading = CallReading::Read;
-            self.framed(frame, rule.bound, |session| -> Result<(), Why> {
+            let bound = rule.bound.clone();
+            self.framed(frame, bound, |session| -> Result<(), Why> {
                 let guard = match rule.contract.when() {
                     Some(when) => {
                         if term_touches_post(when, &rule.post, false) {
@@ -789,11 +887,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         }
     }
 
-    fn resolve_post_var(
-        &self,
-        t: TermRef<'m>,
-        post: &Post<'m>,
-    ) -> Option<(PostVar, TyId)> {
+    fn resolve_post_var(&self, t: TermRef<'m>, post: &Post<'m>) -> Option<(PostVar, TyId)> {
         match t.form() {
             Form::Narrowed(inner) => self.resolve_post_var(inner, post),
             Form::Primed(place) if post.is_left(&place) => {
@@ -849,9 +943,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             return Ok(());
         }
         match t.form() {
-            Form::Narrowed(inner) => {
-                self.collect_positive(scope, guard, inner, post, depth, w)
-            }
+            Form::Narrowed(inner) => self.collect_positive(scope, guard, inner, post, depth, w),
             Form::Op(Operation::Logic(Logic::And, [a, b])) => {
                 self.collect_positive(scope, guard.clone(), a, post, depth, w)?;
                 self.collect_positive(scope, guard, b, post, depth, w)
@@ -872,6 +964,17 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 self.collect_positive(scope, sub, cons, post, depth, w)
             }
             Form::Op(Operation::Logic(Logic::Or, [a, b])) => {
+                if let Some(is_left) = self.takes_left(t) {
+                    // The calls of the right side alone are made where the left one fails.
+                    if !is_left && !term_touches_post(a, post, true) && !names_calls(self.model, a)
+                    {
+                        let left = self.truth_term(a, w)?;
+                        let fails = w.not(left);
+                        scope.truths.push(guard_truth(guard.clone(), fails, w));
+                    }
+                    let taken = if is_left { a } else { b };
+                    return self.collect_positive(scope, guard, taken, post, depth, w);
+                }
                 let mut left_scope = PreScope::new();
                 self.collect_positive(&mut left_scope, None, a, post, depth, w)?;
                 let Some(left_t) = self.finish_pre_scope(left_scope, w)? else {
@@ -889,17 +992,9 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             Form::Match(subjects, arms) => {
                 self.collect_match(scope, guard, &subjects, &arms, post, depth, w)
             }
-            Form::Call(callee, _, args) if matches!(callee, Callee::Made(_)) => self
-                .collect_named_call_precondition(
-                    scope,
-                    guard,
-                    t,
-                    callee,
-                    &args,
-                    post,
-                    depth,
-                    w,
-                ),
+            Form::Call(callee, _, args) if matches!(callee, Callee::Made(_)) => {
+                self.collect_named_call_precondition(scope, guard, t, callee, &args, post, depth, w)
+            }
             Form::Call(Callee::Fn(of), _, args) => {
                 self.collect_body(scope, guard, (t, of, &args), post, depth, w)
             }
@@ -911,7 +1006,8 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                     return self.collect_left(scope, guard, t, post, w);
                 };
                 // Where they are made, it is held to what each says it leaves.
-                let said = self.said_of_turns(usize::MAX, w);
+                let said = (self.turns_read.as_ref()).map(|read| read.left());
+                let said = truths::all(said.unwrap_or_default(), w);
                 let there = join_guard(guard.clone(), Some(both(made.clone(), &said, w)), w);
                 self.collect_left(scope, there, t, &settled, w)?;
                 if is_known(&made, w) {
@@ -924,16 +1020,40 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         }
     }
 
-    /// What the calls that were read in turn say where they are made, those
-    /// before the `count`th, and that each place they write holds what the last
-    /// of them leaves.
-    fn said_of_turns(&self, count: usize, w: &mut W) -> W::Truth {
-        let Some(read) = self.turns_read.clone() else {
-            return w.truth_of(true);
+    /// What the `nth` of the calls that `read` lists asks of the state it is
+    /// made in, where the body's rules hold and the calls before it are made,
+    /// with what each call of its own `do` list asks.
+    fn turn_asks(
+        &mut self,
+        read: &TurnsRead<'m, W>,
+        nth: usize,
+        depth: usize,
+        w: &mut W,
+    ) -> Result<Option<W::Truth>, Why> {
+        let Some(one) = read.calls.get(nth) else {
+            return Ok(None);
         };
-        let mut all = read.stays.clone();
-        all.extend((read.calls.iter().take(count)).flat_map(|one| one.says.iter().cloned()));
-        truths::all(all, w)
+        let mut asks = Vec::new();
+        for (nth, done) in one.body.calls.iter().enumerate() {
+            if done.call.by_do {
+                asks.extend(self.turn_asks(&one.body, nth, depth + 1, w)?);
+            }
+        }
+        let callee = one.call.made.callee;
+        let rules = self.model.footprint(callee).rules();
+        let argued = self.argued(&one.call);
+        let call = ((callee, &one.call.made.site), rules);
+        let rules = self.build_call_rules(call, (&argued, &one.call.types), one.moments, w)?;
+        let outer = self.turns_read.replace(Rc::clone(&one.body));
+        let own = self.extract_call_precondition(&rules, depth + 1, w);
+        self.turns_read = outer;
+        asks.extend(own?);
+        if asks.is_empty() {
+            return Ok(None);
+        }
+        let before = truths::all(read.before(nth), w);
+        let asks = truths::all(asks, w);
+        Ok(Some(then(before, &asks, w)))
     }
 
     /// `post` where the calls the rule's body makes write some place that `t`
@@ -986,9 +1106,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             Form::Op(Operation::Order(op, kind, [l, r])) => {
                 self.collect_order(scope, guard, op, kind, l, r, post, w)
             }
-            Form::Op(Operation::Not { of, .. }) => {
-                self.collect_negated(scope, guard, of, post, w)
-            }
+            Form::Op(Operation::Not { of, .. }) => self.collect_negated(scope, guard, of, post, w),
             _ => self.collect_bool_post(scope, guard, t, true, post),
         }
     }
@@ -1051,10 +1169,24 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         {
             return Ok(());
         }
+        let every = matches!(quant, Binding::Every);
+        if !every && let Some(taken) = self.member_taken(t, binder, w)? {
+            let Taken::Member((head, bound)) = taken else {
+                let none = w.truth_of(false);
+                scope.truths.push(guard_truth(guard, none, w));
+                return Ok(());
+            };
+            return self.framed(head, bound, |session| {
+                if let Some(filter) = filter {
+                    let holds = session.truth_term(*filter, w)?;
+                    scope.truths.push(guard_truth(guard.clone(), holds, w));
+                }
+                session.collect_positive(scope, guard, *body, post, depth, w)
+            });
+        }
         let Some(frames) = self.listed_frames(t, binder, w)? else {
             return Ok(());
         };
-        let every = matches!(quant, Binding::Every);
         let mut any = Vec::with_capacity(frames.len());
         for (head, bound) in frames {
             let asked = self.framed(head, bound, |session| -> Result<_, Why> {
@@ -1140,13 +1272,10 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         depth: usize,
         w: &mut W,
     ) -> Result<(), Why> {
-        let subjects_pre = subjects
-            .iter()
-            .all(|s| !term_touches_post(*s, post, false))
-            && arms.iter().all(|arm| {
-                arm.when
-                    .is_none_or(|g| !term_touches_post(g, post, false))
-            });
+        let subjects_pre = subjects.iter().all(|s| !term_touches_post(*s, post, false))
+            && arms
+                .iter()
+                .all(|arm| arm.when.is_none_or(|g| !term_touches_post(g, post, false)));
         if subjects_pre {
             let truth_ty = self.truth_ty()?;
             let matched = self.matched_with(
@@ -1214,11 +1343,25 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         if doer.is_some_and(|doer| self.model.is_recursive(doer.into())) {
             return Ok(());
         }
-        if args
-            .iter()
-            .any(|arg| term_touches_post(*arg, post, false))
-        {
+        if args.iter().any(|arg| term_touches_post(*arg, post, false)) {
             return Ok(());
+        }
+        let site = self.head().site(t.at());
+        if let Some(read) = self.turns_read.clone() {
+            let nth = (read.calls.iter()).position(|one| one.call.made.site == site);
+            let asked = match nth {
+                Some(nth) if callee_may_ask(self.model, callee, depth + 1) => {
+                    self.turn_asks(&read, nth, depth, w)?
+                }
+                // It is not made where it is named.
+                None if read.is_whole => Some(w.truth_of(false)),
+                Some(_) | None => None,
+            };
+            if nth.is_some() || read.is_whole {
+                let asked = asked.map(|asked| guard_truth(guard, asked, w));
+                scope.truths.extend(asked);
+                return Ok(());
+            }
         }
         let rule_ids = callee_rules_for(self.model, callee);
         if !rules_may_have_precondition(self.model, &rule_ids, depth + 1) {
@@ -1242,7 +1385,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         let site = self.head().site(t.at());
         let call = ((callee, &site), &*rule_ids);
         let nested_rules = self.build_call_rules(call, (&argued, &types), (now, next), w)?;
-        if let Some(precond) = self.extract_call_precondition(nested_rules, depth + 1, w)? {
+        if let Some(precond) = self.extract_call_precondition(&nested_rules, depth + 1, w)? {
             scope.truths.push(guard_truth(guard, precond, w));
         }
         Ok(())

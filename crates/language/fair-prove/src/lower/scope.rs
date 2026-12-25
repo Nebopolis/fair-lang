@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashSet};
 use fair_base::{Cited, CitedText};
 use fair_interp::interp::handles::{DeferredAction, Entity, Given, ReadOpen};
 use fair_interp::interp::readback::{ReadBack, Unstated};
-use fair_interp::interp::session::{Interpreting, Standing};
+use fair_interp::interp::session::{Across, Interpreting, Standing};
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_solve::{Answer, Asks, BoolS, Closed, Diagram, Model, Question, Sx, Term, Unanswered};
 
@@ -56,6 +56,8 @@ struct RefuteState<'m, 's> {
     learnt: Vec<Sx<'s, BoolS>>,
     added_learnt: usize,
     defer_defines: bool,
+    /// Where the goal asks what a call needs, that the call can hold.
+    can: Option<Sx<'s, BoolS>>,
 }
 
 impl RefuteState<'_, '_> {
@@ -482,7 +484,24 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             ModelRead<'_, 'm, 'e, 's>,
         ) -> Result<Witness<'m>, NoTerm<'m>>,
     ) -> Concluding<'m> {
-        self.refute(s, Refuting::Rule, asked, confirm)
+        self.refute(s, Refuting::Rule, (asked, None), confirm)
+    }
+
+    /// The same, of what the call that `s` was last asked about needs. Where
+    /// the calls its rules name leave more than one state, `asked` can fail in
+    /// one of them: the call can still hold where some state that they leave
+    /// meets its rules.
+    pub(crate) fn decide_call<H: Clone>(
+        &mut self,
+        s: &mut Interpreting<'m, Solving<'m, 'e, 's>, Across<'m, H>>,
+        asked: Truth<'m, 's>,
+        confirm: impl FnMut(
+            &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Across<'m, H>>,
+            ModelRead<'_, 'm, 'e, 's>,
+        ) -> Result<Witness<'m>, NoTerm<'m>>,
+    ) -> Concluding<'m> {
+        let can = s.asked_can_hold(&mut self.domain);
+        self.refute(s, Refuting::Rule, (asked, can), confirm)
     }
 
     /// The same, of what the step's facts state alone: where a model of
@@ -497,7 +516,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             ModelRead<'_, 'm, 'e, 's>,
         ) -> Result<Witness<'m>, NoTerm<'m>>,
     ) -> Concluding<'m> {
-        self.refute(s, Refuting::Stated, asked, confirm)
+        self.refute(s, Refuting::Stated, (asked, None), confirm)
     }
 
     /// Whether the step's calls can all hold where `holds` does, as the
@@ -833,6 +852,67 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         }
     }
 
+    /// A model of every given and of `facts` that meets `kept`, where there is
+    /// one.
+    fn met_at(
+        &mut self,
+        facts: &[Sx<'s, BoolS>],
+        kept: Sx<'s, BoolS>,
+        state: &mut RefuteState<'m, 's>,
+    ) -> Result<Option<Model<'s>>, NoTerm<'m>> {
+        let mut pinned = state.active_all_givens.clone();
+        pinned.extend(facts);
+        let holds = self.domain.engine.not(kept);
+        let budget_before = self.domain.work_budget;
+        let met = match prove_budgeted(&mut self.domain, &self.asks, &pinned, holds, "inputs")? {
+            Answer::Refuted(met) => {
+                if self.domain.goal.doubts.sort_universe {
+                    // `SortUniverse` over-approximates SAT on infinite-sort quantifiers, so an
+                    // unconfirmed model of `pinned ∧ goal` cannot safely block this input tuple.
+                    return Err(NoTerm::UNCONFIRMED);
+                }
+                Some(met)
+            }
+            Answer::Proved(_) => None,
+            Answer::Unanswered(why) => return Err(self.domain.unanswered(why)),
+        };
+        if let Some(q) = &mut state.question {
+            q.deduct_budget(budget_before.saturating_sub(self.domain.work_budget));
+        }
+        Ok(met)
+    }
+
+    /// Where the call that `asked` is asked of can hold, as `can` says, after
+    /// what `model` gives all that is there before it: that, gone past.
+    fn held_by_choice<Over: Standing<'m> + Clone>(
+        &mut self,
+        s: &Interpreting<'m, Solving<'m, 'e, 's>, Over>,
+        model: &Model<'s>,
+        (asked, can): (Sx<'s, BoolS>, Sx<'s, BoolS>),
+        state: &mut RefuteState<'m, 's>,
+    ) -> Result<Option<OpenInputsOutcome<'m, 's>>, NoTerm<'m>> {
+        let domain = &mut self.domain;
+        let mut read = domain.cone(can, &state.active_goal_givens);
+        read.push(asked);
+        let read: Vec<Term<'s>> = read.into_iter().map(Term::from).collect();
+        let is_before = |key: &SolverKey| {
+            (domain.entity(key)).is_some_and(|entity| !s.is_left_by_asked(entity))
+        };
+        let read = domain.engine.inputs(&read, &is_before);
+        let there = domain.engine.diagram(model, &read)?;
+        let Some(other) = self.met_at(&there.facts, can, state)? else {
+            return Ok(None);
+        };
+        let can = (can, &*state.active_goal_givens);
+        let alike = (self.domain).kept_by(&other, can, |entity| s.is_left_by_asked(entity))?;
+        let these = self.domain.engine.and(&there.facts);
+        Ok(Some(OpenInputsOutcome::Advance {
+            next: Search::Free,
+            numbers: there.numbers,
+            past: vec![these, alike],
+        }))
+    }
+
     fn check_open_inputs<Over: Standing<'m> + Clone>(
         &mut self,
         s: &mut Interpreting<'m, Solving<'m, 'e, 's>, Over>,
@@ -841,9 +921,15 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         asked: Sx<'s, BoolS>,
         state: &mut RefuteState<'m, 's>,
     ) -> Result<OpenInputsOutcome<'m, 's>, NoTerm<'m>> {
+        if let Some(can) = state.can
+            && let Some(gone) = self.held_by_choice(s, model, (asked, can), state)?
+        {
+            return Ok(gone);
+        }
+        let kept = state.can.unwrap_or(asked);
         let Some(inputs) = self
             .domain
-            .inputs_of(s, model, asked, &state.active_goal_givens)
+            .inputs_of(s, model, kept, &state.active_goal_givens)
         else {
             return Ok(OpenInputsOutcome::Confirmed);
         };
@@ -851,25 +937,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         if refuting == Refuting::Stated && !inputs.stated {
             return Ok(OpenInputsOutcome::HoldsKept);
         }
-        let mut pinned = state.active_all_givens.clone();
-        pinned.extend(inputs.given.facts.iter().copied());
-        let holds = self.domain.engine.not(asked);
-        let budget_before = self.domain.work_budget;
-        let other = match prove_budgeted(&mut self.domain, &self.asks, &pinned, holds, "inputs")? {
-            Answer::Refuted(other) => {
-                if self.domain.goal.doubts.sort_universe {
-                    // `SortUniverse` over-approximates SAT on infinite-sort quantifiers, so an
-                    // unconfirmed model of `pinned ∧ goal` cannot safely block this input tuple.
-                    return Err(NoTerm::UNCONFIRMED);
-                }
-                Some(other)
-            }
-            Answer::Proved(_) => None,
-            Answer::Unanswered(why) => return Err(self.domain.unanswered(why)),
-        };
-        if let Some(q) = &mut state.question {
-            q.deduct_budget(budget_before.saturating_sub(self.domain.work_budget));
-        }
+        let other = self.met_at(&inputs.given.facts, kept, state)?;
         let open = match &other {
             Some(other) => ModelRead::of(&self.domain, model).left_open(other, &inputs.cone)?,
             None => None,
@@ -888,9 +956,9 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             // Wherever the facts allow what this model gives the values the step
             // makes, those inputs keep the goal as these do.
             (Refuting::Stated, Some(other)) => {
-                let alike = self
-                    .domain
-                    .kept_by(&other, asked, &state.active_goal_givens)?;
+                let asked = (kept, &*state.active_goal_givens);
+                let made = |entity: &Entity<'m>| !entity.is_input();
+                let alike = self.domain.kept_by(&other, asked, made)?;
                 OpenInputsOutcome::Advance {
                     next: Search::Free,
                     numbers,
@@ -1045,7 +1113,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         &mut self,
         s: &mut Interpreting<'m, Solving<'m, 'e, 's>, Over>,
         refuting: Refuting,
-        asked: Truth<'m, 's>,
+        (asked, can): (Truth<'m, 's>, Option<Truth<'m, 's>>),
         mut confirm: impl FnMut(
             &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Over>,
             ModelRead<'_, 'm, 'e, 's>,
@@ -1072,6 +1140,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             learnt: Vec::new(),
             added_learnt: 0,
             defer_defines: s.uses_induction(),
+            can: can.and_then(Result::ok),
         };
         let mut search = Search::Fresh;
         let mut numbered = 0;
@@ -1099,7 +1168,8 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             }
             if confirmed.is_ok() {
                 // A value that keeps the goal is one only where it meets every definition.
-                if refuting == Refuting::Stated && state.defer_defines {
+                let asks_kept = refuting == Refuting::Stated || state.can.is_some();
+                if asks_kept && state.defer_defines {
                     state.defer_defines = false;
                     continue;
                 }
@@ -1288,17 +1358,17 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         }))
     }
 
-    /// What must hold of the inputs for the values `model` gives what the
-    /// step makes to meet `asked` and each given in its cone.
+    /// What must hold of all else for the values `model` gives each entity that
+    /// is `made` to meet `asked` and each given in its cone.
     fn kept_by(
         &mut self,
         model: &Model<'s>,
-        asked: Sx<'s, BoolS>,
-        given: &[Sx<'s, BoolS>],
+        (asked, given): (Sx<'s, BoolS>, &[Sx<'s, BoolS>]),
+        made: impl Fn(&Entity<'m>) -> bool,
     ) -> Result<Sx<'s, BoolS>, NoTerm<'m>> {
         let truths = self.cone(asked, given);
         let entities = &self.entities;
-        let made = |key: &SolverKey| named_by(entities, key).is_some_and(|one| !one.is_input());
+        let made = |key: &SolverKey| named_by(entities, key).is_some_and(&made);
         let truths = self.engine.at_values(model, &truths, &made)?;
         Ok(self.engine.and(&truths))
     }
