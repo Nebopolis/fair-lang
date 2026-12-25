@@ -19,6 +19,7 @@ pub record job { ...base, title: text }
 pub record other { n: int }
 pub enum color = red | green | blue
   subset warm = red
+pub type small = int where 0 ≤ self
 ";
 
 fn std_loaded() -> Std {
@@ -78,6 +79,12 @@ const WIDER: &[(&str, &str)] = &[
     ("list[color.warm]", "list[color]"),
     ("job", "base"),
     ("job", "Named"),
+    ("small", "int"),
+    ("small", "small?"),
+    ("small", "small ∪ text"),
+    ("small ∪ text", "small ∪ text"),
+    ("small ∪ text", "small? ∪ text"),
+    ("list[small]", "list[small?]"),
 ];
 
 /// Two types of which neither holds each value of the other.
@@ -134,6 +141,19 @@ fn a_function_made_generic_still_takes_what_it_took() {
     let now = "pub fn f[T](x: list[T], y: T) → bool ∈ bool";
     assert_eq!(changed(&std, was, now), Vec::<String>::new());
     assert_eq!(changed(&std, now, was), ["interfaces.narrowed"]);
+}
+
+#[test]
+fn an_export_over_a_generic_interface_is_told_only_where_it_changed() {
+    let std = std_loaded();
+    let form = |takes: &str| {
+        format!(
+            "pub interface Form[T]\n  op read(text) → T\npub fn f[T](x: Form[{takes}]) → bool ∈ bool"
+        )
+    };
+    assert_eq!(changed(&std, &form("T"), &form("T")), Vec::<String>::new());
+    let was = changed(&std, &form("int"), &form("text"));
+    assert_eq!(was, ["interfaces.narrowed"]);
 }
 
 #[test]
