@@ -10358,6 +10358,8 @@ btvd7rwq	tg5w6s9t:src/poke.rs	<Pokes as fmt::Display>::fmt	dfa6d4eb
 
 btvd7rwq	tg5w6s9t:src/poke.rs	Design::poking	7011eff0
 
+btvd7rwq	tg5w6s9t:src/poke.rs	Design::poking_of	2a998c23
+
 btvd7rwq	tg5w6s9t:src/poke.rs	OfNode	b5b9709c
 
 btvd7rwq	tg5w6s9t:src/poke.rs	OfNode::count	cbb3424b
@@ -10371,6 +10373,8 @@ btvd7rwq	tg5w6s9t:src/poke.rs	Poking::count	a655c81c
 btvd7rwq	tg5w6s9t:src/poke.rs	Poking::poke	455e21a2
 
 btvd7rwq	tg5w6s9t:src/poke.rs	Poking::reported	bd40456c
+
+btvd7rwq	tg5w6s9t:src/poke.rs	Poking::told	6ecc69e0
 
 btvd7rwq	tg5w6s9t:src/poke.rs	one_line	cc9b47a3
 
@@ -19183,6 +19187,14 @@ kzc6m1mb	vmsscg2n:src/lib.rs	summed	c2d65061
 kzkmjp1f	3w7e0emq:src/sets.rs	MOST_MEMBERS	8a50485e
 
 kzqbdf7c	brwbsx4t:src/cost.rs	Breach::severity	511dd4e3
+
+m01fb2ca	tg5w6s9t:src/poke.rs	Design::poking_since	d815943f
+
+m01fb2ca	tg5w6s9t:src/poke.rs	Poking::leaves	c0ff0f89
+
+m01fb2ca	tg5w6s9t:tests/poke.rs	a_change_is_told_only_what_it_left_unnoticed_itself	fa836688
+
+m01fb2ca	tg5w6s9t:tests/poke.rs	a_change_that_takes_a_rule_away_leaves_what_the_rule_noticed	1f4f64bc
 
 m06657wa	46e774mr:src/repo.rs	FoundPath	88c56e33
 

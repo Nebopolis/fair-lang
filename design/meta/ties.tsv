@@ -6399,6 +6399,7 @@ btqh3n5k	n7ntmxj9:src/interp/interpreted.rs	Kept	carries	worker	91a0248a.7b3c819
 btqh3n5k	n7ntmxj9:src/interp/interpreted.rs	Once	carries	worker	91a0248a.9510d13f	what is computed once
 btvd7rwq	tg5w6s9t:src/poke.rs	<Pokes as fmt::Display>::fmt	carries	worker	3c077b73.bb917a3f
 btvd7rwq	tg5w6s9t:src/poke.rs	Design::poking	carries	worker	3c077b73.c682285a
+btvd7rwq	tg5w6s9t:src/poke.rs	Design::poking_of	carries	worker
 btvd7rwq	tg5w6s9t:src/poke.rs	OfNode	carries	worker	3c077b73.0dc8ba03
 btvd7rwq	tg5w6s9t:src/poke.rs	OfNode::count	carries	worker	3c077b73.2c453452
 btvd7rwq	tg5w6s9t:src/poke.rs	Pokes	carries	worker	3c077b73.67660dac
@@ -6406,6 +6407,7 @@ btvd7rwq	tg5w6s9t:src/poke.rs	Poking	carries	worker	3c077b73.cca0b06e
 btvd7rwq	tg5w6s9t:src/poke.rs	Poking::count	carries	worker	3c077b73.8124ca01
 btvd7rwq	tg5w6s9t:src/poke.rs	Poking::poke	carries	worker	3c077b73.e1c48844
 btvd7rwq	tg5w6s9t:src/poke.rs	Poking::reported	carries	worker	3c077b73.04117ce5
+btvd7rwq	tg5w6s9t:src/poke.rs	Poking::told	carries	worker
 btvd7rwq	tg5w6s9t:src/poke.rs	one_line	carries	worker	3c077b73.44ccd1cf
 btvd7rwq	tg5w6s9t:src/poke.rs	std_fault	carries	worker	3c077b73.0a2986df
 bv3sbmp3	tsvfx1ns:src/deliver.rs	DeliverModule::text	carries	worker	0e0ee111.9cf638f3
@@ -11377,6 +11379,10 @@ kz8ktvjq	s8an18b8:src/model/machine.rs	Step::takes	carries	worker	818d25b0.88702
 kzc6m1mb	vmsscg2n:src/lib.rs	summed	carries	worker	a3640319.1e165854
 kzkmjp1f	3w7e0emq:src/sets.rs	MOST_MEMBERS	carries	worker	745b93a8.096e72cb
 kzqbdf7c	brwbsx4t:src/cost.rs	Breach::severity	carries	worker	02e238bf.aa26858a
+m01fb2ca	tg5w6s9t:src/poke.rs	Design::poking_since	carries	worker
+m01fb2ca	tg5w6s9t:src/poke.rs	Poking::leaves	carries	worker
+m01fb2ca	tg5w6s9t:tests/poke.rs	a_change_is_told_only_what_it_left_unnoticed_itself	tests	worker
+m01fb2ca	tg5w6s9t:tests/poke.rs	a_change_that_takes_a_rule_away_leaves_what_the_rule_noticed	tests	worker
 m06657wa	46e774mr:src/repo.rs	FoundPath	carries	worker	cadef7e5.2a138cf1
 m0jebfq8	tyxavpnq:src/codes.rs	CodesEnum	carries	worker	a10297aa.8ab4254c
 m0jebfq8	tyxavpnq:src/lib.rs	codes	carries	worker	a10297aa.25029810

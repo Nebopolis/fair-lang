@@ -918,6 +918,8 @@ mod tests {
             phase_field: Some("state".into()),
             finite_fields: Vec::new(),
             inputs: Vec::new(),
+            within: Vec::new(),
+            within_whole: true,
             states: vec!["closed".into(), "open".into(), "locked".into()],
             initial: vec!["closed".into()],
             terminal: vec!["locked".into()],
@@ -929,12 +931,12 @@ mod tests {
                     to: "open".into(),
                     guarded: false,
                     calls: vec!["hw.Actuator.Release".into()],
-                    exits: false,
                     guard_expr: None,
                     binds: true,
                     field_updates: BTreeMap::new(),
                     reads: Vec::new(),
                     lost_updates: Vec::new(),
+                    guard_whole: true,
                 },
                 MachineTransition {
                     from: "open".into(),
@@ -942,12 +944,12 @@ mod tests {
                     to: "closed".into(),
                     guarded: false,
                     calls: Vec::new(),
-                    exits: false,
                     guard_expr: None,
                     binds: true,
                     field_updates: BTreeMap::new(),
                     reads: Vec::new(),
                     lost_updates: Vec::new(),
+                    guard_whole: true,
                 },
                 MachineTransition {
                     from: "closed".into(),
@@ -955,12 +957,12 @@ mod tests {
                     to: "locked".into(),
                     guarded: false,
                     calls: vec!["hw.Actuator.Engage".into()],
-                    exits: true,
                     guard_expr: None,
                     binds: true,
                     field_updates: BTreeMap::new(),
                     reads: Vec::new(),
                     lost_updates: Vec::new(),
+                    guard_whole: true,
                 },
             ],
             rules: Vec::new(),
@@ -1150,6 +1152,8 @@ mod tests {
             phase_field: None,
             finite_fields: Vec::new(),
             inputs: Vec::new(),
+            within: Vec::new(),
+            within_whole: true,
             states: vec!["ready".into(), "done".into()],
             initial: vec!["ready".into()],
             terminal: vec!["done".into()],
@@ -1160,12 +1164,12 @@ mod tests {
                 to: "done".into(),
                 guarded: false,
                 calls: Vec::new(),
-                exits: true,
                 guard_expr: None,
                 binds: true,
                 field_updates: BTreeMap::new(),
                 reads: Vec::new(),
                 lost_updates: Vec::new(),
+                guard_whole: true,
             }],
             rules: Vec::new(),
             invariants: Vec::new(),
@@ -1183,6 +1187,8 @@ mod tests {
             phase_field: None,
             finite_fields: Vec::new(),
             inputs: Vec::new(),
+            within: Vec::new(),
+            within_whole: true,
             states: vec!["idle".into(), "armed".into(), "done".into()],
             initial: vec!["idle".into()],
             terminal: vec!["done".into()],
@@ -1193,12 +1199,12 @@ mod tests {
                 to: "done".into(),
                 guarded: false,
                 calls: Vec::new(),
-                exits: true,
                 guard_expr: None,
                 binds: true,
                 field_updates: BTreeMap::new(),
                 reads: Vec::new(),
                 lost_updates: Vec::new(),
+                guard_whole: true,
             }],
             rules: Vec::new(),
             invariants: Vec::new(),
@@ -1581,6 +1587,102 @@ machine m over look.phase on event initial checking terminal settled otherwise s
                       (in_m_event_landed_late = TRUE) /\\ \
                       ((IF in_m_event_landed_late = TRUE THEN (f_owing' = TRUE) ELSE (f_owing' = FALSE)))";
         assert!(lowered[0].tla.contains(chosen), "{}", lowered[0].tla);
+    }
+
+    fn checked(src: &str) -> crate::checker::CheckOutcome {
+        let lowered = crate::lower::lower_design(&load_design(src));
+        crate::checker::BuiltinChecker.check(&lowered[0])
+    }
+
+    #[test]
+    fn a_machine_starts_and_goes_on_only_where_its_record_can_be() {
+        let design = |condition: &str| {
+            format!(
+                "\
+# fair
+enum phase = asked | settled
+enum event = answered | dropped
+type natural = int where self ≥ 0
+record look {{ phase: phase, fixes: natural, lost: bool }}{condition}
+effect drop writes lost, fixes
+  rule r_drop must then fixes' = 0
+machine m over look.phase on event initial asked terminal settled otherwise stay
+  asked on answered → settled
+  asked on dropped → settled do drop
+  rule r_unfixed must when phase = settled then fixes = 0 ∧ ¬ lost
+"
+            )
+        };
+        let within = " where fixes = 0 ∧ ¬ lost";
+        let found = checked(&design(within));
+        assert!(
+            matches!(found, crate::checker::CheckOutcome::Passed { .. }),
+            "{found:?}"
+        );
+        let found = checked(&design(""));
+        assert!(
+            matches!(found, crate::checker::CheckOutcome::Violation { .. }),
+            "{found:?}"
+        );
+        // TLC reads a variable only after the line that sets it.
+        let tla = &crate::lower::lower_design(&load_design(&design(within)))[0].tla;
+        let start = "  /\\ f_lost \\in BOOLEAN\n  /\\ Within\n  /\\ Inv_m_m_r_unfixed\n\n";
+        let step = "  /\\ UNCHANGED <<f_fixes, f_lost>>\n  /\\ Within'\n\n";
+        assert!(tla.contains(start) && tla.contains(step), "{tla}");
+    }
+
+    #[test]
+    fn a_machine_whose_record_can_hold_no_start_is_told() {
+        let found = checked(
+            "\
+# fair
+enum phase = asked | settled
+enum event = answered
+record look { phase: phase, lost: bool = true } where ¬ lost
+machine m over look.phase on event initial asked terminal settled otherwise stay
+  asked on answered → settled
+  rule r_found must when phase = settled then ¬ lost
+",
+        );
+        let crate::checker::CheckOutcome::Violation { property, .. } = &found else {
+            panic!("{found:?}");
+        };
+        assert_eq!(
+            property,
+            "no initial state is one the state record can hold"
+        );
+    }
+
+    #[test]
+    fn a_violation_only_through_a_guard_the_model_does_not_read_is_not_decided() {
+        let design = |more: &str| {
+            format!(
+                "\
+# fair
+enum phase = staging | done
+enum event = all_staged | broke
+type natural = int where self ≥ 0
+record batch {{ phase: phase, staged: natural, removed: natural, broken: bool = false }}
+effect brk writes broken
+  rule r_brk must then broken'
+machine m over batch.phase on event initial staging terminal done otherwise stay
+  staging on all_staged when staged + removed = 0 → done
+{more}  rule r_empty must when phase = done then staged = 0 ∧ ¬ broken
+"
+            )
+        };
+        let found = checked(&design(""));
+        assert!(
+            matches!(found, crate::checker::CheckOutcome::Undecided { .. }),
+            "{found:?}"
+        );
+        // A step it reads whole breaks the rule for sure.
+        let found = checked(&design("  staging on broke → done do brk\n"));
+        let crate::checker::CheckOutcome::Violation { trace, .. } = &found else {
+            panic!("{found:?}");
+        };
+        let events: Vec<&str> = trace.iter().map(|step| step.event.as_str()).collect();
+        assert_eq!(events, ["INIT", "m.event.broke"]);
     }
 
     #[test]
