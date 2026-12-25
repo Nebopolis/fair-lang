@@ -1,0 +1,306 @@
+# fair
+use std.sets
+use language.base { NonNeg, Severity, Weight }
+use language.prove { Claim, Decided, Decision, DesignError, EvidenceKind, Goal, Law, LawOrigin }
+use language.prove { GoalForm, Prover, ProverLimits, Ruling, Shows, is_true, may_rest_on }
+
+section ledger_rows
+
+record Entry { owed: Owed, undecided: Code, asked: Result[Obliged, Skip] }
+record Obliged { goal: Goal, breaks: Code, grade: Severity? }
+
+enum Skip =
+  | failed { error: DesignError }
+  | no_model { error: DesignError }
+  | contract
+  | `may`
+  | assumed
+  subset owes_nothing = contract | `may` | assumed
+
+record Draft { found: map[Key, Finding], entries: list[Entry], costs: list[CommandCost] }
+
+fn drafted(design: Delivered) → Result[Draft, StdError] ∈ Result[Draft, StdError] where (
+  match self
+  | Result.ok { value = @draft } → (
+    owed_by(draft.entries) = design.owed
+    ∧ (∀ entry ∈ draft.entries · is_well_filed(entry))
+    ∧ (∀ at ∈ design.seen · ∀ owed ∈ found_of(at.1) · says(draft.found, at.0, owed))
+    ∧ (∀ at ∈ design.seen · is_listed(draft.costs, at.0, at.1))
+    ∧ draft.costs = ranked(draft.costs)
+    ∧ (
+      kept_limits(design.proposed_limits, design.steps) = design.proposed_limits
+      ⇒ (∀ at ∈ design.seen · ¬ has_regime(at.1))
+    )
+  )
+  | _ → true
+)
+
+fn owed_by(entries: list[Entry]) → list[Owed] = each entry ∈ entries · entry.owed
+
+fn is_well_filed(entry: Entry) → bool = (
+  match entry.asked
+  | Result.ok { value = @obliged } → (
+    entry.owed.excused = none ∧ is_filed(entry.owed, obliged, entry.undecided)
+  )
+  | Result.err { error = @why } → entry.owed.excused = why
+)
+
+fn says(found: map[Key, Finding], node: Node, owed: SaidCode) → bool = (
+  ∃ key ∈ sets.keys(found)
+  · (
+    key.node = node
+    ∧ key.code.spelled() = owed.0
+    ∧ (match lookup(found, key) | none → false | @finding → rank(finding.severity) ≤ rank(owed.1))
+  )
+)
+
+fn is_listed(costs: list[CommandCost], node: Node, seen: Seen) → bool = (
+  match seen
+  | Seen.command { @reading, @covering } → (
+    ∃ cost ∈ costs
+    · (
+      cost.node = node
+      ∧ (match cost.weighed | none → true | @weighed → weighed.grade = grade_of(reading, covering))
+    )
+  )
+  | _ → true
+)
+
+fn has_regime(seen: Seen) → bool = (
+  match seen | Seen.command { @reading, etc } → reading.unbounded_regimes ≠ {} | _ → false
+)
+
+record Row { entry: Entry, outcome: Outcome }
+enum Outcome = asked { decided: Decided, obliged: Obliged } | not_asked { why: Skip }
+
+fn row_of(entry: Entry, prover: Prover) → Row = Row { entry, outcome = outcome_of(entry, prover) }
+
+fn rows_of(entries: list[Entry], prover: Prover) → list[Row] = (
+  each entry ∈ entries · row_of(entry, prover)
+)
+
+fn outcome_of(entry: Entry, prover: Prover) → Outcome = (
+  match entry.asked
+  | Result.err { error = @why } → Outcome.not_asked { why }
+  | Result.ok { value = @obliged } → (
+    match prover.decide(obliged.goal)
+    | Result.ok { value = @decided } → Outcome.asked { decided, obliged }
+    | Result.err { @error } → Outcome.not_asked { why = Skip.failed { error } }
+  )
+)
+
+fn row_outcome(outcome: Outcome) → RowOutcome = (
+  match outcome
+  | Outcome.not_asked { why = Skip.assumed } → RowOutcome.assumed
+  | Outcome.not_asked { etc } → RowOutcome.not_asked
+  | Outcome.asked { @decided, etc } → (
+    match decided.ruling()
+    | Ruling.holds { @evidence } → RowOutcome.holds { evidence }
+    | Ruling.breaks → RowOutcome.breaks
+    | Ruling.undecided { @blocker } → RowOutcome.undecided { blocker }
+    | Ruling.faulted → RowOutcome.faulted
+  )
+)
+
+section ledger_prover
+
+enum Compared = holds { used: set[Law] } | open | spent
+
+fn compared(goal: Goal, steps: NonNeg) → list[Compared] ∈ list[Compared] where (
+  self = []
+  ⇒ goal.is_fast_eval() ∨ goal.form ∈ { GoalForm.reached, GoalForm.leaves, GoalForm.answers }
+)
+rule every_question_that_holds_shows_the_goal must by assumption then (
+  ∀ goal ∈ Goal
+  · (
+    ∀ steps ∈ NonNeg
+    · compared(goal, steps) ≠ [] ∧ (∀ one ∈ compared(goal, steps) · one is holds) ⇒ is_true(goal)
+  )
+)
+rule a_question_uses_what_its_goal_may_rest_on must by assumption then (
+  ∀ goal ∈ Goal
+  · (
+    ∀ steps ∈ NonNeg
+    · (
+      ∀ one ∈ compared(goal, steps)
+      · match one | Compared.holds { @used } → (∀ law ∈ used · may_rest_on(goal, law)) | _ → true
+    )
+  )
+)
+
+fn used_by(one: Compared) → set[Law] = match one | Compared.holds { @used } → used | _ → {}
+
+record AnySize { design: Delivered }
+  provides Shows
+    op shows = (
+      match compared(goal, steps) ≠ [] ∧ (∀ one ∈ compared(goal, steps) · one is holds)
+      | true → sets.union_all(each one ∈ sets.set_of(compared(goal, steps)) · used_by(one))
+      | false → none
+    )
+
+fn prover_with(design: Delivered, limits: ProverLimits) → Prover = Prover.over().with_limits(
+  limits
+).shown_by(AnySize { design })
+
+section ledger_findings
+
+fn weigh(code: Code, grade: Severity?) → Severity = (
+  match code.weight
+  | Weight.fixed { @severity } → severity
+  | Weight.graded → (match grade | none → Severity.error | @severity → severity)
+)
+
+fn code_fixed(word: text, code: text, severity: Severity) → Code = Code {
+  word,
+  code,
+  weight = Weight.fixed { severity }
+}
+
+const fault_code: Code = code_fixed("checker", "fault", Severity.warning)
+const stated_code: Code = code_fixed("steps", "stated", Severity.gap)
+const stated_undecided_code: Code = code_fixed("steps", "stated_undecided", Severity.gap)
+const up_to_code: Code = code_fixed("steps", "up_to", Severity.gap)
+
+fn code_of(row: Row) → Code? = (
+  match row.outcome
+  | Outcome.not_asked { @why } → (
+    match why ∈ Skip.owes_nothing | true → none | false → row.entry.undecided
+  )
+  | Outcome.asked { @decided, @obliged } → (
+    match decided.ruling()
+    | Ruling.breaks → obliged.breaks
+    | Ruling.undecided { etc } → row.entry.undecided
+    | Ruling.faulted → fault_code
+    | Ruling.holds { evidence = EvidenceKind.stated } → stated_code
+    | Ruling.holds { evidence = EvidenceKind.stated_undecided } → stated_undecided_code
+    | Ruling.holds { evidence = EvidenceKind.up_to } → up_to_code
+    | Ruling.holds { etc } → none
+  )
+)
+  rule nothing_unshown_passes_in_silence must then (
+    result = none
+    ⇔ (
+      match row.outcome
+      | Outcome.not_asked { @why } → why ∈ Skip.owes_nothing
+      | _ → row_outcome(row.outcome).is_shown()
+    )
+  )
+
+fn severity_of(row: Row) → Severity? = (
+  match code_of(row)
+  | none → none
+  | @code → (
+    match row.outcome
+    | Outcome.asked { @decided, @obliged } when decided.decision() = Decision.breaks → weigh(
+      code,
+      obliged.grade
+    )
+    | _ → weigh(code, none)
+  )
+)
+
+fn waits_of(row: Row, unproved: set[Claim]) → Awaits? = (
+  match row.outcome
+  | Outcome.not_asked { etc } → none
+  | Outcome.asked { @decided, etc } → (
+    match decided.decision()
+    | Decision.undecided → Awaits.undecided
+    | Decision.holds when (
+      code_of(row) = none ∧ (∃ law ∈ decided.laws() · law.claim ∈ unproved)
+    ) → Awaits.unproved_law
+    | _ → none
+  )
+)
+  rule a_broken_goal_is_no_open_item must then (
+    row_outcome(row.outcome) = RowOutcome.breaks ⇒ result = none
+  )
+
+fn unproved_in(rows: list[Row]) → set[Claim] = sets.union_all(
+  each row ∈ sets.set_of(rows)
+  · (
+    match row.outcome
+    | Outcome.asked { @decided, etc } when decided.unproved_law() → { decided.goal.claimed() }
+    | _ → {}
+  )
+)
+
+section ledger_keys
+
+record Key { code: Code, node: Node, subject: Subject }
+type Said
+record Finding { severity: Severity, said: set[Said] } where said ≠ {}
+
+fn rank(severity: Severity) → NonNeg
+  | Severity.error → 0
+  | Severity.warning → 1
+  | Severity.note → 2
+  | Severity.expected → 3
+  | Severity.gap → 4
+
+fn graver(a: Severity, b: Severity) → Severity = match rank(a) ≤ rank(b) | true → a | false → b
+
+fn merged(first: Finding, second: Finding) → Finding = Finding {
+  severity = graver(first.severity, second.severity),
+  said = first.said ∪ second.said
+}
+  rule a_merge_hides_no_error must then (
+    first.severity = Severity.error ∨ second.severity = Severity.error
+    ⇒ result.severity = Severity.error
+  )
+  rule a_merge_keeps_every_sentence must then first.said ⊆ result.said ∧ second.said ⊆ result.said
+
+fn node_of(row: Row) → Node = (
+  match row.outcome
+  | Outcome.not_asked { etc } → row.entry.owed.node
+  | Outcome.asked { @decided, etc } → (
+    match decided.undecided_call()
+    | none → row.entry.owed.node
+    | @blocker → (
+      match lookup(row.entry.owed.call_rules, blocker.claim)
+      | none → row.entry.owed.node
+      | @node → node
+    )
+  )
+)
+
+fn key_at(row: Row, code: Code) → Key = Key {
+  code,
+  node = node_of(row),
+  subject = row.entry.owed.subject
+}
+fn key_of(row: Row) → Key? = match code_of(row) | none → none | @code → key_at(row, code)
+
+fn checked(draft: Draft, prover: Prover) → ModelCheck ∈ ModelCheck where (
+  self.costs = draft.costs
+  ∧ self.ledger = rows_of(draft.entries, prover)
+  ∧ (
+    ∀ row ∈ self.ledger
+    · is_said(self.found, row) ∧ is_left_open(self.left_open, row, unproved_in(self.ledger))
+  )
+  ∧ (∀ key ∈ sets.keys(draft.found) · is_kept_in(self.found, key, lookup(draft.found, key)))
+  ∧ (
+    ∀ key ∈ sets.keys(self.found)
+    · key ∈ sets.keys(draft.found) ∨ (∃ row ∈ self.ledger · key_of(row) = key)
+  )
+)
+
+fn is_said(found: map[Key, Finding], row: Row) → bool = (
+  match key_of(row)
+  | none → true
+  | @key → (
+    match lookup(found, key) | none → false | @finding → rank(finding.severity) ≤ row_rank(row)
+  )
+)
+fn is_left_open(open: map[Key, ShownOpen], row: Row, unproved: set[Claim]) → bool = (
+  match waits_of(row, unproved)
+  | none → true
+  | @awaits → (
+    match lookup(open, key_at(row, row.entry.undecided)) | none → false | @item → awaits ∈ item.whys
+  )
+)
+fn is_kept_in(found: map[Key, Finding], key: Key, first: Finding?) → bool = (
+  match first
+  | none → true
+  | @was → (match lookup(found, key) | none → false | @now → merged(was, now) = now)
+)
+fn row_rank(row: Row) → NonNeg = match severity_of(row) | none → 4 | @severity → rank(severity)

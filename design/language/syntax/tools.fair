@@ -1,0 +1,110 @@
+# fair
+use std.strings
+use language.lang_base { Id, Span }
+
+section made_lines
+
+pub opaque record MadeLine { store: Store, line: Line[Top]? }
+  pub op print(self) → text = match self.line | none → "" | @line → line_text(self.store, line)
+  op line_use(self) → UseDecl? = match self.line | none → none | @line → use_of(line)
+  pub op exported(self) → MadeLine = (
+    match self.line | none → self | @line → MadeLine { ...self, line = with_mark(line) }
+  )
+
+fn line_text(store: Store, line: Line[Top]) → text ∈ text where (
+  match line.read | Result.err { etc } → self = "" | _ → strings.ends_with(self, "\n")
+)
+fn with_mark(line: Line[Top]) → Line[Top] = (
+  match line.read
+  | Result.ok { value = @top } → (
+    match top.line
+    | TopLine.decl { @at, etc } → Line {
+      ...line,
+      read = Result.ok { value = Top { line = TopLine.decl { exported = true, at } } }
+    }
+    | _ → line
+  )
+  | _ → line
+)
+
+section small_changes
+
+pub record Change { at: Span, becomes: text }
+fn other_operator(sign: InfixOp) → InfixOp?
+  | Punct.implies → Punct.and
+  | Punct.iff → Punct.implies
+  | Punct.eq → Punct.ne
+  | Punct.ne → Punct.eq
+  | Punct.lt → Punct.le
+  | Punct.le → Punct.lt
+  | Punct.gt → Punct.ge
+  | Punct.ge → Punct.gt
+  | Punct.in → Punct.not_in
+  | Punct.not_in → Punct.in
+  | Punct.plus → Punct.minus
+  | Punct.minus → Punct.plus
+  | { Punct.union, Punct.without } → Punct.inter
+  | Punct.inter → Punct.union
+  | _ → none
+fn neutral(sign: InfixOp) → bool?
+  | Punct.and → true
+  | Punct.or_ → false
+  | _ → none
+rule a_swapped_operator_is_another_one must then ∀ sign ∈ InfixOp · other_operator(sign) ≠ sign
+rule a_row_loses_operands_and_keeps_its_operator must then (
+  ∀ sign ∈ InfixOp · neutral(sign) = none ∨ other_operator(sign) = none
+)
+
+section what_a_reader_is_shown
+
+pub enum DeclSurface = shown { text: text } | hidden
+pub fn surface(file: File, slot: Slot, exported: bool) → DeclSurface? ∈ DeclSurface? where (
+  match (kind_of(slot.arena), exported)
+  | (PartKind.provided, _) → self = DeclSurface.hidden
+  | ({ PartKind.fn, PartKind.op }, false) when slot.arena ≠ Arena.op → self = DeclSurface.hidden
+  | _ → (
+    self ≠ DeclSurface.hidden
+    ∧ (
+      match (self, lookup(file.tree.store.forms, slot))
+      | (
+        DeclSurface.shown { @text },
+        Form.record { decl = Over { head = Result.ok { value = @head }, etc } }
+      ) → strings.contains(text, head_text(file.tree.store, shown_head(head)))
+      | _ → true
+    )
+  )
+)
+fn head_text(store: Store, head: RecordHead) → text ∈ text where starts_with(
+  self,
+  match head.hides_fields | true → "opaque record " | false → "record "
+)
+fn shown_head(head: RecordHead) → RecordHead = (
+  match head.hides_fields
+  | false → head
+  | true → RecordHead {
+    ...head,
+    slots = Slots {
+      slots = (
+        each noted ∈ head.slots.slots
+        where is_shown(noted.item)
+        · Noted { before = [], item = noted.item, comment = none }
+      ),
+      more = head.slots.more ∨ (∃ noted ∈ head.slots.slots · ¬ is_shown(noted.item))
+    },
+    invariant = none
+  }
+)
+fn is_shown(slot: RecordSlot) → bool = (
+  match slot | RecordSlot.field { @decl } → decl.exported | RecordSlot.spread { etc } → false
+)
+rule an_opaque_record_shows_that_it_hides_and_not_what must then (
+  ∀ head ∈ RecordHead
+  · (
+    head.hides_fields
+    ⇒ (
+      (∀ noted ∈ shown_head(head).slots.slots · is_shown(noted.item))
+      ∧ shown_head(head).invariant = none
+      ∧ (¬ shown_head(head).slots.more ⇒ (∀ noted ∈ head.slots.slots · is_shown(noted.item)))
+    )
+  )
+)

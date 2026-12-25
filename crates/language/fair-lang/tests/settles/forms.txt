@@ -1583,7 +1583,193 @@ component client
 flow client → server { go }
 use std.observed
 
-=== x17_a_value_of_a_wider_generic_type
+=== x17_an_op_that_writes_every_instance
+enum js = idle | busy | gone
+enum ev = grab
+enum id = a | b
+record job { key: id via unique, s: js }
+record req { n: int }
+record ok { done: bool }
+interface Jobs
+  op Wipe(req) → ok
+component server
+  var jobs: set[job]
+  machine m over job.s on ev initial idle otherwise stay for j ∈ jobs
+    idle on grab → busy
+    rule f_gone must then j.s ≠ gone
+    rule f_all must then (∀ k ∈ jobs · k.s ≠ gone)
+    rule t_one must then (∀ k ∈ jobs · k.key = b ⇒ k.s ≠ gone)
+component client
+  via observed.outside
+flow client → server { grab, Jobs.Wipe }
+rule r_wipe for server.m must when Jobs.Wipe then jobs' = { job { key = a, s = gone } }
+use std.observed
+
+=== x18_an_op_that_leaves_some_instances
+enum js = idle | busy | gone
+enum ev = grab
+enum id = a | b
+record job { key: id via unique, s: js }
+record req { n: int }
+record ok { done: bool }
+interface Jobs
+  op Wipe(req) → ok
+  op Trim(req) → ok
+component server
+  var jobs: set[job]
+  machine m over job.s on ev initial idle otherwise stay for j ∈ jobs
+    idle on grab → busy
+    rule t_gone must then j.s ≠ gone
+    rule f_idle must then j.s = idle ∨ j.key = b
+component client
+  via observed.outside
+flow client → server { grab, Jobs.Wipe, Jobs.Trim }
+rule r_wipe for server.m must when Jobs.Wipe then jobs' = { job { key = a, s = idle } }
+rule r_trim for server.m must when Jobs.Trim then jobs' = (each k ∈ jobs where k.key = b · k)
+use std.observed
+
+=== x19_a_call_that_adds_an_instance
+enum js = idle | busy | gone
+enum ev = split | both
+enum id = a | b
+record job { key: id via unique, s: js }
+component server
+  var jobs: set[job]
+  effect spawn writes jobs
+    rule r_spawn must then jobs' = jobs ∪ { job { key = b, s = gone } }
+  machine m over job.s on ev initial idle otherwise stay for j ∈ jobs
+    idle on split → busy do spawn
+    busy on both → idle
+    gone on both → stay
+    rule f_gone must then j.s ≠ gone
+    rule f_all must then (∀ k ∈ jobs · k.s ≠ gone)
+    rule t_some must then length(jobs) ≥ 1
+component client
+  via observed.outside
+flow client → server { split, both }
+use std.observed
+
+=== x20_what_the_calls_of_an_exit_write
+enum js = idle | busy
+enum ev = go | both
+enum id = a | b
+record job { key: id via unique, s: js }
+component server
+  var jobs: set[job]
+  var total: int
+  effect add_up writes total
+    rule r_add must then total' = total + 1
+  machine m over job.s on ev initial idle otherwise stay for j ∈ jobs
+    idle on go → busy
+    busy on both → exit do add_up
+    rule f_mach must then total ≤ 1
+    rule f_mach_some must then length(jobs) ≥ 1
+    rule t_mach must then total ≥ 0
+  rule f_comp must then total ≤ 1
+  rule f_comp_some must then length(jobs) ≥ 1
+component client
+  via observed.outside
+flow client → server { go, both }
+rule f_low must then server.total ≤ 1
+rule f_some must then length(server.jobs) ≥ 1
+rule t_low must then server.total ≥ 0
+use std.observed
+
+=== x21_a_call_over_what_the_others_read
+enum js = idle | busy
+enum ev = go | both
+enum id = a | b
+enum level = low | high
+record job { key: id via unique, s: js }
+component server
+  var jobs: set[job]
+  var power: level
+  effect dim writes power
+    rule r_dim must then power' = low
+  effect lift writes power
+    rule r_lift must then power' = high
+  machine m over job.s on ev initial idle otherwise stay for j ∈ jobs
+    idle on go → busy do lift
+    busy on both → idle do dim
+    rule f_lit must then j.s = busy ⇒ power = high
+component client
+  via observed.outside
+flow client → server { go, both }
+use std.observed
+
+=== x22_another_machine_over_what_a_rule_reads
+enum js = idle | busy
+enum ev = go | both
+enum sw = flip
+enum side = up | down
+enum level = low | high
+record job { s: js }
+record lamp { at: side }
+component server
+  var power: level
+  effect dim writes power
+    rule r_dim must then power' = low
+  effect lift writes power
+    rule r_lift must then power' = high
+  machine m over job.s on ev initial idle otherwise stay
+    idle on go → busy do lift
+    busy on both → idle do dim
+    rule f_lit must then s = busy ⇒ power = high
+  machine n over lamp.at on sw initial up otherwise stay
+    up on flip → down do dim
+    down on flip → up do lift
+component client
+  via observed.outside
+flow client → server { go, both, flip }
+use std.observed
+
+=== x23_an_exit_of_what_the_others_rest_on
+enum js = idle | busy
+enum ev = go | both
+enum id = a | b
+enum level = low | high
+record job { key: id via unique, s: js }
+component server
+  var jobs: set[job]
+  var power: level
+  effect lift writes power
+    rule r_lift must then power' = high
+  machine m over job.s on ev initial idle otherwise stay for j ∈ jobs
+    idle on go → busy do lift
+    busy on both → exit
+    rule f_led must then j.s = busy ∨ (∃ k ∈ jobs · k.s = busy) ∨ power = low
+component client
+  via observed.outside
+flow client → server { go, both }
+use std.observed
+
+=== x24_a_step_that_rests_on_the_rule_of_another_instance
+enum js = idle | busy
+enum ev = go | both
+enum id = a | b | c
+enum level = low | high
+record job { key: id via unique, s: js }
+record req { n: int }
+record ok { done: bool }
+interface Jobs
+  op Lift(req) → ok
+component server
+  var jobs: set[job]
+  var power: level
+  machine m over job.s on ev initial idle otherwise stay for j ∈ jobs
+    idle on go
+      | (∃ k ∈ jobs · k.s = busy) → busy
+      | power = high → busy
+      | else → stay
+    busy on both → idle
+    rule t_lit must then j.s = busy ⇒ power = high
+component client
+  via observed.outside
+flow client → server { go, both, Jobs.Lift }
+rule r_lift for server.m must when Jobs.Lift then server.power' = high
+use std.observed
+
+=== x25_a_value_of_a_wider_generic_type
 record leaf { n: int }
 record pair { a: int, b: leaf? }
 record box[T] { value: T }

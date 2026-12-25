@@ -21,7 +21,7 @@ pub enum ProbeStatus {
 }
 
 impl ProbeStatus {
-    /// Wire spelling written into `design/meta/probes.tsv`.
+    /// Wire spelling written into the design's `meta/probes.tsv`.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {

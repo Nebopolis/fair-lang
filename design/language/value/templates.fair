@@ -1,0 +1,91 @@
+# fair
+use language.names { FieldId }
+use language.syntax { TextOf }
+use language.types { TyId }
+use std.observed
+use std.sets
+
+section held_texts
+
+enum TextRepr = whole { t: text } | holed { template: HoledText }
+record HoledText { parts: TextOf } where whole_text(parts) = none
+
+fn whole_text(parts: TextOf) → text? ∈ text?
+  via observed.observed
+fn plain_parts(t: text) → TextOf ∈ TextOf where whole_text(self) = t
+fn joined_parts(l: TextOf, r: TextOf) → TextOf ∈ TextOf where (
+  match (whole_text(l), whole_text(r))
+  | (@a, @b) when a ≠ none ∧ b ≠ none → whole_text(self) = a ++ b
+  | _ → whole_text(self) = none ∧ hole_names(self) = hole_names(l) ∪ hole_names(r)
+)
+fn hole_names(parts: TextOf) → set[text] ∈ set[text] where self = {} ⇔ whole_text(parts) ≠ none
+  via observed.observed
+pub fn held_whole(told: HeldText) → text? = match told.repr | whole { @t } → t | _ → none
+fn parts_of(held: HeldText) → TextOf = (
+  match held.repr | whole { @t } → plain_parts(t) | holed { @template } → template.parts
+)
+fn held_text(parts: TextOf) → HeldText = (
+  match whole_text(parts)
+  | none → HeldText { repr = holed { template = HoledText { parts } } }
+  | @t → HeldText { repr = whole { t } }
+)
+  rule a_filled_template_is_its_text must then result.repr is holed ⇔ whole_text(parts) = none
+
+fn holes(v: Value) → set[TextOf]
+  | ValueOf.text { t = @held } → (
+    match held.repr | holed { @template } → { template.parts } | _ → {}
+  )
+  | ValueOf.record { @fields } → sets.union_all(each f ∈ fields.fields · holes(f.value))
+  | ValueOf.variant { @fields } → sets.union_all(each f ∈ fields.fields · holes(f.value))
+  | ValueOf.list { @items } → sets.union_all(each one ∈ items · holes(one))
+  | ValueOf.set { @items } → sets.union_all(each one ∈ items · holes(one))
+  | tuple { @items } → sets.union_all(each one ∈ items · holes(one))
+  | ValueOf.map { @pairs } → sets.union_all(each p ∈ pairs · holes(p.key) ∪ holes(p.value))
+  | provided { of = @inner } → holes(inner.value)
+  | _ → {}
+
+section crossing_the_evaluators_edge
+
+pub fn held(v: EvalValue) → Value ∈ Value where (
+  holes(self) = {}
+  ∧ leave(self) = Result.ok { value = v }
+  ∧ (
+    match v
+    | ValueOf.text { @t } → self = ValueOf.text { t = HeldText { repr = whole { t } } }
+    | ValueOf.truth { @holds } → self = ValueOf.truth { holds }
+    | ValueOf.num { @n } → self = ValueOf.num { n }
+    | ValueOf.absent → self = ValueOf.absent
+    | _ → true
+  )
+)
+pub fn leave(v: Value) → Evaluated ∈ Evaluated where (
+  match self
+  | ok { value = @out } → held(out) = v
+  | err { error = @why } → holes(v) ≠ {} ∧ why is holed
+)
+
+pub fn joined(l: Value, r: Value, ty: TyId) → Result[Value, NoValue] = (
+  match (l, r)
+  | (ValueOf.text { t = @a }, ValueOf.text { t = @b }) → Result.ok {
+    value = ValueOf.text { t = held_text(joined_parts(parts_of(a), parts_of(b))) }
+  }
+  | (ValueOf.list { items = @a }, ValueOf.list { items = @b }) → Result.ok {
+    value = ValueOf.list { items = a ++ b }
+  }
+  | _ → Result.err { error = NoValue.unread { ty } }
+)
+fn filled_parts(parts: TextOf, `given`: Value) → TextOf ∈ TextOf where (
+  match hole_names(parts) ⊆ names_told(`given`)
+  | true → whole_text(self) ≠ none
+  | false → self = parts
+)
+fn names_told(`given`: Value) → set[text] ∈ set[text] where (
+  match `given` | ValueOf.record { etc } → true | _ → self = {}
+)
+pub fn filled(held_in: Value, `given`: Value, ty: TyId) → Result[Value, NoValue] = (
+  match held_in
+  | ValueOf.text { @t } → Result.ok {
+    value = ValueOf.text { t = held_text(filled_parts(parts_of(t), `given`)) }
+  }
+  | _ → Result.err { error = NoValue.unread { ty } }
+)

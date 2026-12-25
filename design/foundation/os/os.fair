@@ -1,0 +1,359 @@
+# fair
+via deliver.code {
+  path = "../crates/foundation/fair-os",
+  adopted = true,
+  lang = rust,
+  owns = { "std::fs::File", "dep:rustix", "dep:procfs" }
+}
+use std.clock
+use std.process
+use std.sets
+use foundation.form { Bytes, Fault, FileOf, Format, NonNeg, Print, read_bytes }
+use language.base { CheckEnd, DirName, Failure, Fails, FileChanges, FileWrites, Files }
+use language.base { Cited, FilesWrite, OwnWords, Piece, RepoDir, Unwritten, Word }
+
+section what_is_on_the_disk
+
+pub record Disk {}
+  pub op read[F](form: Format[F, Fault], p: path) → Result[FileOf[F, Fault], IoKind] = (
+    match file_at(disk, p)
+    | Result.err { error = IoKind.not_found } → Result.ok { value = FileOf.absent }
+    | Result.err { @error } → Result.err { error }
+    | Result.ok { value = @b } → Result.ok { value = FileOf.from(read_bytes(form, b)) }
+  )
+  pub op exists(p: path) → bool = followed(disk, p) ≠ none
+  pub op is_file(p: path) → bool = kind_of(followed(disk, p)) = NodeKind.file
+  pub op is_folder(p: path) → bool = kind_of(followed(disk, p)) = NodeKind.folder
+  pub op facts(p: path) → Result[Facts?, OsError] ∈ Result[Facts?, OsError] where (
+    match self
+    | Result.ok { @value } → value = lookup(disk, p)
+    | Result.err { @error } → error.failed is Failed.unseen { path = p, etc }
+  )
+  pub op list(p: path) → Result[set[path]?, OsError] ∈ Result[set[path]?, OsError] where (
+    match self
+    | Result.ok { value = none } → lookup(disk, p) = none ∨ followed(disk, p) = none
+    | Result.ok { @value } → (
+      Disk.is_folder(p) ∧ (kind_of(lookup(disk, p)) = NodeKind.folder ⇒ value = children(disk, p))
+    )
+    | Result.err { @error } → error.failed is Failed.unseen { path = p, etc }
+  )
+  pub op files_under(root: path, skipped: set[path]) → Result[set[path], OsError] ∈ Result[
+    set[path],
+    OsError
+  ] where (
+    match self
+    | Result.ok { @value } → value = walked(disk, root, skipped)
+    | Result.err { @error } → error.failed is Failed.unseen
+  )
+  pub op stays_inside(root: path, target: path) → bool = inside(disk, root, target)
+  pub op change(p: path, how: Change) → Result[none, OsError] writes disk
+    rule r_a_change_lands_or_names_its_path must then (
+      match result
+      | Result.err { @error } → error.failed is Failed.unwritten { path = p, etc }
+      | Result.ok { etc } → landed(disk, disk', p, how)
+    )
+    rule r_a_change_reaches_no_other_path must then (
+      ∀ q ∈ sets.keys(disk) ∪ sets.keys(disk')
+      · lookup(disk', q) = lookup(disk, q) ∨ reaches(disk, p, how, q)
+    )
+    rule r_only_a_folder_and_all_it_holds_can_change_in_part must then (
+      result is err ∧ ¬ (how is Change.remove_dir ∨ how is Change.make_dir) ⇒ disk' = disk
+    )
+    rule r_a_removal_of_nothing_is_done must then (
+      how ∈ Change.removal ∧ lookup(disk, p) = none ⇒ result is ok
+    )
+  pub op ensure_executable(p: path) → Result[bool, OsError] writes disk
+    rule r_a_file_that_none_may_run_is_made_runnable must then mode_given(
+      disk,
+      disk',
+      p,
+      made_executable(lookup(disk, p)),
+      result
+    )
+  pub op mark_shebang_executable(p: path) → Result[bool, OsError] writes disk
+    rule r_a_script_alone_is_made_runnable must then mode_given(
+      disk,
+      disk',
+      p,
+      script_made_executable(lookup(disk, p)),
+      result
+    )
+  pub op format_rust_file(source: Bytes, formatted: Bytes?) → Bytes? = (
+    match formatted = none ∨ formatted = source | true → none | false → formatted
+  )
+
+pub opaque record WholeFile { at: path }
+  pub op write_whole(self, value: Print) → Result[none, OsError] writes disk
+    rule r_the_new_file_whole_or_the_old_one must then (
+      match value.print()
+      | Result.err { etc } → is_refused(result, self.at) ∧ disk' = disk
+      | Result.ok { value = @b } → (
+        (is_refused(result, self.at) ∧ disk' = disk)
+        ∨ (
+          (result is ok ∨ is_unsynced(result, self.at))
+          ∧ ¬ (kind_of(lookup(disk, self.at)) = NodeKind.link)
+          ∧ lookup(disk', self.at) = written_file(lookup(disk, self.at), b, own_uid)
+          ∧ (
+            ∀ q ∈ sets.keys(disk) ∪ sets.keys(disk')
+            · q = self.at ∨ lookup(disk', q) = lookup(disk, q)
+          )
+        )
+      )
+    )
+  pub op read_record(self) → Result[Bytes?, OsError] = record_in(self.at, file_at(disk, self.at))
+
+pub opaque record LineLog { at: path }
+  pub op append_line(self, line: LogRecord) → Result[NonNeg, OsError] writes disk
+    rule r_a_log_gains_one_line must then (
+      match result
+      | Result.err { @error } → error.failed is Failed.unwritten { path = self.at, etc }
+      | Result.ok { value = @n } → (
+        match file_at(disk, self.at)
+        | Result.ok { value = @was } → (
+          n = length(appended_bytes(was, line)) - length(was)
+          ∧ file_at(disk', self.at) = Result.ok { value = appended_bytes(was, line) }
+        )
+        | Result.err { @error } → (
+          error = IoKind.not_found
+          ∧ n = length(line) + 1
+          ∧ file_at(disk', self.at) = Result.ok { value = line ++ [line_feed] }
+        )
+      )
+    )
+    rule r_no_append_loses_what_the_log_held must then (
+      untouched_but(disk, disk', self.at)
+      ∧ (
+        match (file_at(disk, self.at), file_at(disk', self.at))
+        | (Result.ok { value = @was }, Result.ok { value = @is_now }) → (
+          take(is_now, length(was)) = was
+        )
+        | (Result.ok { etc }, _) → false
+        | _ → true
+      )
+    )
+  pub op read_lines(self) → Result[list[Bytes], OsError] = records_in(
+    self.at,
+    file_at(disk, self.at)
+  )
+
+section paths_held_while_a_process_lives
+
+pub opaque record FileLock { at: path }
+  pub op take(p: path, wait: duration) → Result[FileLock?, OsError] writes locks
+    rule r_one_holder_at_a_time must then (
+      match result
+      | Result.err { @error } → error.failed is Failed.unlocked { path = p, etc } ∧ locks' = locks
+      | Result.ok { value = none } → p ∈ sets.keys(locks) ∧ locks' = locks
+      | Result.ok { value = @lock } → (
+        lock = FileLock { at = p } ∧ p ∉ sets.keys(locks) ∧ taken(locks, locks', p, own_pid)
+      )
+    )
+    via clock.blocking
+  op released(self) writes locks
+    rule r_a_lock_let_go_is_free_and_no_other_is must then (
+      sets.keys(locks') = sets.keys(locks) ∖ { self.at }
+    )
+  pub op is_held(p: path) → bool = p ∈ sets.keys(locks)
+
+pub opaque record HeldPath { path: path, holds: Holds }
+  pub op claim(p: path) → Result[HeldPath?, OsError] writes locks
+    rule r_one_live_process_holds_a_path must then (
+      match result
+      | Result.err { @error } → (
+        locks' = locks
+        ∧ (
+          error.failure() = Failure.io
+          ∨ error.failed = Failed.busy { lock = folder_lock_of(p), path = p }
+        )
+      )
+      | Result.ok { @value } → (
+        match value
+        | none → with_suffix(p, ".held") ∈ sets.keys(locks) ∧ locks' = locks
+        | @held → (
+          held = HeldPath { path = p, holds = Holds.file }
+          ∧ held.lock_file() ∉ sets.keys(locks)
+          ∧ taken(locks, locks', held.lock_file(), own_pid)
+        )
+      )
+    )
+    via clock.blocking
+    via clock.limit { most = held_wait }
+  pub op lock_file(self) → path = with_suffix(self.path, holds_suffix(self.holds))
+
+pub opaque record UserSocket { at: SocketAt, user: Uid, held: HeldPath }
+  pub op bind(at: SocketAt) → Result[UserSocket?, OsError] writes locks
+    rule r_one_process_serves_a_socket_from_a_closed_folder must then (
+      match result
+      | Result.err { @error } → locks' = locks ∧ error.failure() ∈ { Failure.refused, Failure.io }
+      | Result.ok { @value } → (
+        (at.path ≠ at.wanted ⇒ closed_to_others(lookup(disk, at.short), at.owner))
+        ∧ (
+          match value
+          | none → with_suffix(at.path, ".held") ∈ sets.keys(locks) ∧ locks' = locks
+          | @socket → (
+            socket
+            = UserSocket {
+              at,
+              user = own_uid,
+              held = HeldPath { path = at.path, holds = Holds.file }
+            }
+            ∧ with_suffix(at.path, ".held") ∉ sets.keys(locks)
+            ∧ taken(locks, locks', with_suffix(at.path, ".held"), own_pid)
+          )
+        )
+      )
+    )
+  pub op accept(self, waiting: list[Uid]) → UserStream? = (
+    match self.user ∈ waiting | true → UserStream { peer = self.user } | false → none
+  )
+  pub op connect(at: SocketAt, server: Result[Uid?, IoKind]) → Result[
+    UserStream?,
+    OsError
+  ] = connected(own_uid, at, server)
+
+pub opaque record UserStream { peer: Uid }
+
+section programs_run_to_a_bound
+
+pub opaque record Run {
+  program: path,
+  bound: duration,
+  awaits: LineStart?,
+  fed: Bytes?,
+  stop: Stop?,
+  reach: Reach
+}
+  pub op new(program: path, bound: duration) → Run = Run {
+    program,
+    bound,
+    awaits = none,
+    fed = none,
+    stop = none,
+    reach = Reach.group
+  }
+  pub op `until`(self, start: LineStart) → Run = Run { ...self, awaits = start }
+  pub op stopped_by(self, stop: Stop) → Run = Run { ...self, stop }
+  pub op leaving(self) → Run = Run { ...self, reach = Reach.program }
+
+pub interface Runner
+  op wait(Run) → Result[End, OsError]
+    via process.holds_pipes
+    via clock.blocking
+  op detach(Run) → Result[none, OsError]
+    via process.detached
+pub rule r_a_run_whose_stop_has_stopped_starts_nothing must when Runner.wait then (
+  stopped_before(input) ⇒ answer = Result.ok { value = unstarted }
+)
+
+pub record Processes {}
+  provides Runner
+    op wait = run_end(input)
+    op detach = run_started(input)
+  pub op exec(program: path) → OsError ∈ OsError where (
+    self.failed is Failed.spawn { program = program, etc }
+  )
+    via process.exec
+
+pub interface Script
+  op answer(Run) → Result[End, OsError]
+record Scripted { script: Script }
+  provides Runner
+    op wait = scripted(script, input)
+    op detach = (
+      match scripted(script, input)
+      | Result.ok { etc } → Result.ok { value = none }
+      | Result.err { @error } → Result.err { error }
+    )
+
+pub opaque record End { ended_by: By, out: Emitted, err: Emitted }
+  provides Word
+    op word = end_words(this)
+  pub op `by`(self) → By = self.ended_by
+  pub op succeeded(self) → bool = self.ended_by.verdict() = CheckEnd.passed
+  pub op whole_stdout(self) → Result[Emitted, NotWhole] = (
+    match (self.succeeded(), self.out.left_out)
+    | (false, _) → Result.err { error = NotWhole.failed }
+    | (true, 0) → Result.ok { value = self.out }
+    | (true, @left) → Result.err { error = NotWhole.cut { left } }
+  )
+
+pub enum By = `exit` { exit: Exit } | Line { line: Bytes } | stop | bound { running: list[Process] }
+  pub op verdict(self) → CheckEnd = verdict_of(self)
+
+pub enum Exit = code { code: int } | signal { signal: int } | unread
+pub enum NotWhole = failed | cut { left: NonNeg }
+
+pub opaque record Emitted { head: Bytes, tail: Bytes, left_out: NonNeg }
+  pub op read[F](self, form: Format[F, Fault]) → Result[F, Fault]? = (
+    match self.left_out | 0 → read_bytes(form, self.head ++ self.tail) | _ → none
+  )
+
+pub fn side_by_side[T, R](items: list[T], done: map[T, R]) → list[R?] = (
+  each item ∈ items · lookup(done, item)
+)
+
+section a_tree_of_files
+
+pub opaque record WorkingTree {
+  root: path?,
+  mount: Mount?,
+  skip_dirs: list[RepoDir] = [],
+  skip_names: list[DirName] = [],
+  changed: FileChanges? = none
+}
+  provides Files
+    op open = tree_opened(this, input)
+    op is_file = tree_holds(this, input)
+    op paths
+      rule r_what_is_listed_lies_under_the_dir must then (
+        match answer | Result.ok { @value } → (∀ path ∈ value · input.holds(path) ≠ none) | _ → true
+      )
+      rule r_a_listing_is_the_trees must then is_listing_of(this, input, answer)
+    op is_dir = dir_there(this.paths(input))
+    op changes = changed
+  provides FilesWrite[WorkingTree]
+    op write_files = tree_written(this, input)
+  pub op next(self, files: FileWrites) → WorkingTree = WorkingTree {
+    ...self,
+    changed = changes_of(self, disk, files)
+  }
+  pub op write_batch(self, files: FileWrites) → Result[WorkingTree, Unwritten] writes disk
+    rule r_a_batch_lands_whole_or_names_the_file_that_stopped_it must then (
+      match result
+      | Result.ok { @value } → (
+        value = self.next(files)
+        ∧ (∀ p ∈ sets.keys(files.writes) · file_landed(self, disk, disk', files, p))
+      )
+      | Result.err { error = @refused } → (∃ p ∈ sets.keys(files.writes) · stopped_at(refused, p))
+    )
+    rule r_each_file_of_a_batch_is_as_it_was_or_as_asked must then (
+      ∀ p ∈ sets.keys(files.writes)
+      · (
+        match on_disk(self, p)
+        | none → true
+        | @r → lookup(disk', r.at) = lookup(disk, r.at) ∨ file_landed(self, disk, disk', files, p)
+      )
+    )
+    rule r_a_batch_changes_only_the_files_it_names must then (
+      ∀ q ∈ sets.keys(disk) ∪ sets.keys(disk')
+      · (
+        lookup(disk', q) = lookup(disk, q)
+        ∨ (lookup(disk, q) = none ∧ kind_of(lookup(disk', q)) = NodeKind.folder)
+        ∨ (∃ p ∈ sets.keys(files.writes) · match on_disk(self, p) | none → false | @r → r.at = q)
+      )
+    )
+
+section why_the_system_refused
+
+pub opaque record OsError { failed: Failed }
+  provides Fails
+    op failure = failure_of(failed)
+  provides OwnWords[Cited]
+    op words
+      rule r_its_words_are_the_systems_as_this_crate_tells_them must then (
+        answer.text.pieces = [Piece.text { text = failed_words(failed) }]
+      )
+  provides Word
+    op word = failed_words(failed)
+  pub op path(self) → path = failed_path(self.failed)
+  pub op io_kind(self) → IoKind = failed_kind(self.failed)

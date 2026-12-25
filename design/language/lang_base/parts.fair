@@ -1,0 +1,149 @@
+# fair
+use language.base { Count32, Decimal, DeclaredCode, NonNeg, OutOfRange, Severity }
+use std.num
+use std.sets
+
+section places_in_order
+
+enum FileSet = std_set | design_set
+const index_most: int = 4_294_967_295
+const usize_most: int = 18_446_744_073_709_551_615
+fn index_after(index: Count32) → Count32 = min x ∈ { index + 1, index_most } · x
+
+fn file_before(a: FileId, b: FileId) → bool = (
+  (a.is_std() ∧ ¬ b.is_std()) ∨ (a.set = b.set ∧ a.index < b.index)
+)
+fn span_before(a: Span, b: Span) → bool = (
+  file_before(a.file, b.file)
+  ∨ (a.file = b.file ∧ (a.start < b.start ∨ (a.start = b.start ∧ a.end < b.end)))
+)
+fn shown_before(a: Diag?, b: Diag?) → bool = (
+  match (a, b)
+  | (@x ∈ Diag, @y ∈ Diag) → (
+    span_before(x.at, y.at) ∨ (x.at = y.at ∧ severity_rank(x.severity) ≤ severity_rank(y.severity))
+  )
+  | _ → false
+)
+fn severity_rank(s: Severity) → int
+  | Severity.error → 0
+  | Severity.warning → 1
+  | Severity.note → 2
+  | Severity.expected → 3
+  | Severity.gap → 4
+
+rule std_files_come_before_a_designs must then (
+  ∀ i, j ∈ Count32 · file_before(FileId.of_std(i), FileId.of_design(j))
+)
+rule the_file_after_stays_in_its_set must then (
+  ∀ f ∈ FileId
+  · (
+    f.after().set = f.set
+    ∧ (f.index < index_most ⇒ file_before(f, f.after()))
+    ∧ ¬ file_before(f.after(), f)
+  )
+)
+rule spans_have_one_order must then (
+  ∀ a, b ∈ Span
+  · (a = b ∨ span_before(a, b) ∨ span_before(b, a)) ∧ ¬ (span_before(a, b) ∧ span_before(b, a))
+)
+rule a_span_takes_its_ends_in_either_order must then (
+  ∀ f ∈ FileId · ∀ a, b ∈ Count32 · Span.between(f, a, b) = Span.between(f, b, a)
+)
+
+section arena_steps
+
+fn with_item[T](arena: Arena[T], item: T) → Arena[T] = Arena {
+  ...arena,
+  items = arena.items ++ [item]
+}
+fn cut_at[T](arena: Arena[T], next: NonNeg) → Arena[T] = Arena {
+  ...arena,
+  items = take(arena.items, max x ∈ { next - arena.first, 0 } · x)
+}
+fn lists_places[T](ids: list[Id[T]], from: int, next: int) → bool = (
+  length(ids) = (max x ∈ { next - from, 0 } · x)
+  ∧ (∀ at ∈ 0 .. length(ids) - 1 · index_at(ids, at) = from + at)
+)
+
+fn index_at[T](ids: list[Id[T]], at: int) → int? = match nth(ids, at) | none → none | @id → id.index
+
+rule an_id_is_held_exactly_where_it_reads_a_value must then (
+  ∀ arena ∈ Arena[int] · ∀ id ∈ Id[int] · arena.holds(id) ⇔ arena.get(id) ≠ none
+)
+rule a_new_value_is_read_by_the_id_it_gave must then (
+  ∀ arena ∈ Arena[int]
+  · ∀ item ∈ int · with_item(arena, item).get(Id { index = arena.next() }) = item
+)
+rule a_new_value_moves_no_other must then (
+  ∀ arena ∈ Arena[int]
+  · ∀ item ∈ int · ∀ id ∈ Id[int] · arena.holds(id) ⇒ with_item(arena, item).get(id) = arena.get(id)
+)
+rule a_cut_keeps_every_value_before_it must then (
+  ∀ arena ∈ Arena[int]
+  · (
+    ∀ next ∈ NonNeg
+    · (
+      ∀ id ∈ Id[int]
+      · cut_at(arena, next).get(id) = (match id.index < next | true → arena.get(id) | false → none)
+    )
+  )
+)
+rule an_arena_that_goes_on_shares_no_id must then (
+  ∀ below, above ∈ Arena[int]
+  · ∀ id ∈ Id[int] · below.next() ≤ above.first ∧ above.holds(id) ⇒ ¬ below.holds(id)
+)
+
+section codes_and_weight
+
+fn diag_of(code: DeclaredCode, at: Span, what: Message) → Diag = Diag {
+  at,
+  severity = code.weigh(none),
+  code,
+  what
+}
+section numbers
+
+enum Failed = out_of_range | divide_by_zero
+const i128_most: int = 170_141_183_460_469_231_731_687_303_715_884_105_727
+const u128_most: int = 340_282_366_920_938_463_463_374_607_431_768_211_455
+
+fn whole(v: ratio) → bool = num.floor(v) = v
+fn divides(k: int, n: int) → bool = whole(n / k)
+fn denom_of(v: ratio) → int ∈ int where (
+  self > 0
+  ∧ whole(v × self)
+  ∧ (whole(v) ⇒ self = 1)
+  ∧ (∀ k ∈ int · 0 < k ∧ k < self ⇒ ¬ whole(v × k))
+)
+fn numer_of(v: ratio) → int ∈ int where self = v × denom_of(v) ∧ (whole(v) ⇒ self = v)
+fn fits(v: ratio) → bool = numer_of(v) ∈ I128 ∧ denom_of(v) ≤ i128_most
+
+fn exactly(v: ratio) → Result[Rational, OutOfRange] = (
+  match fits(v)
+  | true → Result.ok { value = Rational { value = v } }
+  | false → Result.err { error = OutOfRange {} }
+)
+  rule what_fits_is_given_exactly must then (
+    match result | Result.ok { @value } → fits(v) ∧ value.value = v | Result.err → ¬ fits(v)
+  )
+fn or_num_error(made: Result[Rational, OutOfRange]) → Result[Rational, NumError]
+  | Result.ok { @value } → Result.ok { value }
+  | Result.err → Result.err { error = NumError { failed = Failed.out_of_range } }
+fn sum_of(a: Rational, b: ratio) → Result[Rational, OutOfRange] = (
+  match shared_denominator(a.value, b)
+  | @d when (
+    d ≤ u128_most
+    ∧ abs(a.value × d) ≤ u128_most
+    ∧ abs(b × d) ≤ u128_most
+    ∧ abs((a.value + b) × d) ≤ u128_most
+  ) → exactly(a.value + b)
+  | _ → Result.err { error = OutOfRange {} }
+)
+fn shared_denominator(a: ratio, b: ratio) → int = num.floor(
+  denom_of(a) × denom_of(b) / gcd(denom_of(a), denom_of(b))
+)
+fn decimal_value(written: Decimal) → ratio = (
+  match written.exponent
+  | none → written.digits × pow(10, -written.places)
+  | @e → written.digits × pow(10, e - written.places)
+)

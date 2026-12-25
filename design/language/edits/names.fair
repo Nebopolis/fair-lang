@@ -1,0 +1,97 @@
+# fair
+use language.base { DesignPath, Name, NodeKey, NodePath, is_node_key }
+
+section how_a_person_names_a_node
+
+pub enum NodeName =
+  | key { key: NodeKey }
+  | path { path: NodePath }
+  | last { name: Name }
+  | key_or_last { key: NodeKey, name: Name }
+  pub op written(path: NodePath) → NodeName = (
+    match path.steps
+    | [@only] when is_node_key(only.text) → NodeName.key_or_last { key = only.text, name = only }
+    | [@only] → NodeName.last { name = only }
+    | _ → NodeName.path { path }
+  )
+    rule written_leaves_eight_letters_to_the_design must then (
+      result is NodeName.key_or_last
+      ⇔ length(path.steps) = 1 ∧ (∀ only ∈ path.steps · is_node_key(only.text))
+    )
+    rule written_takes_any_other_step_as_a_last_name must then (
+      ∀ only ∈ Name
+      · path.steps = [only] ∧ ¬ is_node_key(only.text) ⇒ result = NodeName.last { name = only }
+    )
+    rule written_keeps_a_longer_path_whole must when length(path.steps) > 1 then (
+      result = NodeName.path { path }
+    )
+  pub op read_back(self) → NodeName = (
+    match self
+    | NodeName.path { @path } → NodeName.written(path)
+    | NodeName.last { @name } → NodeName.written(NodePath { steps = [name] })
+    | NodeName.key_or_last { @name, etc } → NodeName.written(NodePath { steps = [name] })
+    | NodeName.key { etc } → self
+  )
+  pub op pick(self, nodes: set[NamedNode]) → NamedNode? = (
+    match self
+    | NodeName.key { @key } → by_key(nodes, key)
+    | NodeName.path { @path } → sole(each n ∈ nodes where n.steps = path.steps · n)
+    | NodeName.last { @name } → by_last(nodes, name)
+    | NodeName.key_or_last { @key, @name } → (
+      match by_key(nodes, key) | none → by_last(nodes, name) | @n → n
+    )
+  )
+    rule pick_takes_a_key_first must when (
+      self is NodeName.key_or_last { @key } ∧ by_key(nodes, key) ≠ none
+    ) then result = by_key(nodes, key)
+    rule pick_reads_eight_letters_no_key_has_as_a_name must when (
+      self is NodeName.key_or_last { @key, @name } ∧ by_key(nodes, key) = none
+    ) then result = by_last(nodes, name)
+    rule pick_by_path_takes_the_whole_path must when (
+      self is NodeName.path { @path } ∧ result ≠ none
+    ) then result.steps = path.steps
+    rule pick_by_name_takes_the_last_step must when (
+      self is NodeName.last { @name } ∧ result ≠ none
+    ) then last_of(result.steps) = name
+
+pub record NamedNode { key: NodeKey, steps: list[Name], is_provision: bool }
+
+pub enum DoubtedTarget = at { file: DesignPath, line: int } | named { name: NodeName }
+
+fn sole[T](found: set[T]) → T? ∈ T? where (
+  (self ≠ none ⇒ self ∈ found) ∧ (self ≠ none ⇔ length(found) = 1)
+)
+
+fn by_key(nodes: set[NamedNode], key: NodeKey) → NamedNode? = sole(
+  each n ∈ nodes where n.key = key · n
+)
+  rule by_key_takes_the_key must when result ≠ none then result ∈ nodes ∧ result.key = key
+
+fn by_last(nodes: set[NamedNode], name: Name) → NamedNode? = (
+  match sole(each n ∈ nodes where n.steps = [name] · n)
+  | none → sole(each n ∈ nodes where ends_in(n, name) · n)
+  | @top → top
+)
+  rule by_last_gives_a_node_of_the_design must when result ≠ none then result ∈ nodes
+  rule by_last_takes_the_one_at_the_top must when (
+    length(each n ∈ nodes where n.steps = [name] · n) = 1 ∧ result ≠ none
+  ) then result.steps = [name]
+
+fn ends_in(node: NamedNode, name: Name) → bool = ¬ node.is_provision ∧ last_of(node.steps) = name
+  rule ends_in_passes_over_a_provision must when node.is_provision then ¬ result
+
+fn last_of(steps: list[Name]) → Name? = nth(steps, length(steps) - 1)
+
+rule r_the_last_step_is_the_nodes_own must then (
+  ∀ above ∈ list[Name] · ∀ own ∈ Name · last_of(above ++ [own]) = own
+)
+
+rule r_a_name_of_two_nodes_names_neither must then (
+  ∀ found ∈ set[NodeKey] · ∀ a, b ∈ found · a ≠ b ⇒ sole(found) = none
+)
+
+rule r_a_name_of_one_node_names_it must then ∀ k ∈ NodeKey · sole({ k }) = k
+
+rule r_a_name_as_written_reads_back must then (
+  ∀ path ∈ NodePath · NodeName.written(path).read_back() = NodeName.written(path)
+)

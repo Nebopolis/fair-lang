@@ -1,0 +1,39 @@
+# fair
+use language.base { OutOfRange, Severity }
+
+section what_is_shown
+
+rule a_kept_error_is_never_clean must then ∀ held ∈ Reported · ¬ Diags.of(held).clean()
+rule a_lone_diagnostic_is_clean_unless_an_error must then (
+  ∀ d ∈ Diag · Diags.of(d).clean() ⇔ ¬ d.severity.is_error()
+)
+rule an_error_shows_before_a_lesser_one_at_its_place must then (
+  ∀ a, b ∈ Diag
+  · (
+    a.at = b.at ∧ a.severity.is_error() ∧ ¬ b.severity.is_error()
+    ⇒ shown_before(a, b) ∧ ¬ shown_before(b, a)
+  )
+)
+
+section what_a_number_is
+
+rule a_number_lies_between_its_two_roundings must then (
+  ∀ r ∈ Rational
+  · r.floor() ≤ r.value ∧ r.value ≤ r.ceil() ∧ (r.as_int() ≠ none ⇔ r.floor() = r.ceil())
+)
+rule numbers_order_by_value must then (
+  ∀ a, b ∈ Rational
+  · (
+    (a.cmp(b) = 0 ⇔ a = b)
+    ∧ (a.cmp(b) = -1 ⇔ a.value < b.value)
+    ∧ (a.cmp(b) = 1 ⇔ a.value > b.value)
+  )
+)
+rule only_a_zero_divisor_is_no_overflow must then (
+  ∀ a, b ∈ Rational
+  · (
+    match a.checked_div(b)
+    | Result.ok → b.value ≠ 0
+    | Result.err { @error } → error.out_of_range() ⇔ b.value ≠ 0
+  )
+)

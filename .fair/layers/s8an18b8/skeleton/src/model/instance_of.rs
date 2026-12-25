@@ -1,0 +1,35 @@
+//! Whose instance a place is read of, sealed.
+
+use fair_lang_base::Diagnosed;
+
+use fair_names::symbols::MachineId;
+use fair_types::Signatures;
+use fair_types::kind::TyId;
+
+/// Whose instance a place is read of: the doer's, which a call puts its
+/// caller's in place of, or a machine's.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed)]
+pub(crate) enum Whose {
+    /// The machine's that does the function or effect whose signature
+    /// names the place. A call puts its caller's instance there.
+    Doer,
+    /// The one a machine runs over.
+    Machine(MachineId),
+}
+
+impl Whose {
+    /// The one `machine` runs over.
+    pub(crate) const fn of_machine(machine: MachineId) -> Whose {
+        todo!()
+    }
+
+    /// Whether it is the doer's, which a call puts its caller's in place of.
+    pub(crate) const fn is_doer(self) -> bool {
+        todo!()
+    }
+
+    /// The type of the instance, `doer` being the type of the doer's.
+    pub(crate) fn ty(self, sigs: Signatures<'_>, doer: Option<TyId>) -> Option<TyId> {
+        todo!()
+    }
+}

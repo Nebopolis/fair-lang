@@ -1,0 +1,77 @@
+# fair
+use std.sets
+use language.names { Sym }
+use language.syntax { NodeRef }
+use language.value { EvalValue, NoValue, depth_most, work_most }
+
+section locals
+
+type Bound
+
+record Frame { stops: bool, binds: map[Sym, Bound] }
+
+enum Lookup = bound { value: Bound } | stopped | out
+
+fn find(frames: list[Frame], local: Sym) → Lookup
+  | [], _ → Lookup.out
+  | [@top, ...@below], _ → (
+    match lookup(top.binds, local)
+    | none → (match top.stops | true → Lookup.stopped | false → find(below, local))
+    | @value → Lookup.bound { value }
+  )
+
+rule a_body_never_reads_a_local_of_its_caller must then (
+  ∀ top ∈ Frame
+  · (
+    ∀ one, other ∈ list[Frame]
+    · ∀ local ∈ Sym · top.stops ⇒ find([top] ++ one, local) = find([top] ++ other, local)
+  )
+)
+
+section bounds_of_a_goal
+
+const frames_most: int = depth_most + 1
+
+fn past_frames(open: int) → bool = open > frames_most
+
+rule as_many_frames_as_the_bound_open_above_the_goals_own must then (
+  ∀ above ∈ int · past_frames(above + 1) ⇔ above > depth_most
+)
+
+type Bodies = int where self ≥ 0
+
+enum Kept = call { function: Sym, args: list[EvalValue] } | declared { of: Sym }
+
+record GoalWork { left: (int where self ∈ 0 .. work_most) = work_most, charged: set[Kept] = {} }
+  op take(self, bodies: Bodies) → bool writes self.left
+    rule a_read_past_the_budget_is_refused_and_leaves_nothing must then (
+      match bodies ≤ self.left
+      | true → result ∧ self.left' = self.left - bodies
+      | false → ¬ result ∧ self.left' = 0
+    )
+  op refused(self, open: int, bodies: Bodies, at: NodeRef) → NoValue? = (
+    match (past_frames(open), bodies ≤ self.left)
+    | (true, _) → NoValue.past { bound = language.value.Bound.depth, at }
+    | (_, false) → NoValue.past { bound = language.value.Bound.work, at }
+    | _ → none
+  )
+    rule a_read_within_both_bounds_is_never_refused must when (
+      open ≤ frames_most ∧ bodies ≤ self.left
+    ) then result = none
+  op owed(self, kept: Kept, bodies: Bodies) → Bodies writes self.charged
+    rule a_goal_pays_once_for_what_any_goal_computed must then (
+      self.charged' = self.charged ∪ { kept }
+      ∧ (match kept ∈ self.charged | true → result = 0 | false → result = bodies)
+    )
+
+section kept_for_every_goal
+
+type Found
+
+record Memo { found: map[Kept, Found] }
+  op computed_once(self, kept: Kept, fresh: Found) → Found writes self.found
+    rule the_first_value_found_is_every_goals_value must then (
+      lookup(self.found', kept) = result
+      ∧ (match lookup(self.found, kept) | none → result = fresh | @was → result = was)
+      ∧ (∀ other ∈ Kept · other ≠ kept ⇒ lookup(self.found', other) = lookup(self.found, other))
+    )

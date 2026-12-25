@@ -1,0 +1,76 @@
+# fair
+use language.lang_base { Reported }
+use language.names { FieldId, Layouts, RecordId, Sym, VariantId }
+use std.observed
+use std.sets
+
+section laying_out
+
+pub fn record_value[T](
+  `of`: RecordId,
+  layouts: Layouts,
+  given_fields: list[FieldHeld[ValueOf[T]]]
+) → Result[ValueOf[T], NoValue] = (
+  match laid(`of`, record_layout(layouts, `of`), given_fields)
+  | err { error = @why } → Result.err { error = why }
+  | ok { @value } → Result.ok { value = ValueOf.record { fields = value } }
+)
+pub fn variant_value[T](
+  `of`: VariantId,
+  layouts: Layouts,
+  given_fields: list[FieldHeld[ValueOf[T]]]
+) → Result[ValueOf[T], NoValue] = (
+  match laid(`of`, payload_layout(layouts, `of`), given_fields)
+  | err { error = @why } → Result.err { error = why }
+  | ok { @value } → Result.ok { value = ValueOf.variant { fields = value } }
+)
+
+enum Layout =
+  | sound { order: (list[FieldId] where sets.distinct(self)) }
+  | broken { why: Reported }
+  | missing { of: Sym }
+fn record_layout(layouts: Layouts, `of`: RecordId) → Layout ∈ Layout
+  via observed.observed
+fn payload_layout(layouts: Layouts, `of`: VariantId) → Layout ∈ Layout
+  via observed.observed
+fn laid[K, V](`of`: K, layout: Layout, given_fields: list[FieldHeld[V]]) → Result[
+  FieldValues[K, V],
+  NoValue
+] ∈ Result[FieldValues[K, V], NoValue] where (
+  match layout
+  | broken { @why } → self = Result.err { error = NoValue.error { why } }
+  | missing { of = @lacking } → (
+    self = Result.err { error = NoValue.fault { of = CheckerFault.mislaid { of = lacking } } }
+  )
+  | sound { @order } → (
+    match self
+    | ok { @value } → (
+      value.of = `of`
+      ∧ (∀ pair ∈ zip(value.fields, order) · pair.0.field = pair.1)
+      ∧ length(value.fields) = length(order)
+      ∧ sets.set_of(value.fields) = sets.set_of(given_fields)
+      ∧ length(given_fields) = length(order)
+    )
+    | err { @error } → (
+      error is fault
+      ∧ ¬ (
+        length(given_fields) = length(order)
+        ∧ sets.set_of(each f ∈ given_fields · f.field) = sets.set_of(order)
+      )
+    )
+  )
+)
+fn field_in[K, V](fields: FieldValues[K, V], field: FieldId) → V? ∈ V? where (
+  (self = none ⇔ ¬ (∃ f ∈ fields.fields · f.field = field))
+  ∧ (∀ v ∈ V · self = v ⇒ (∃ f ∈ fields.fields · f.field = field ∧ f.value = v))
+)
+pub fn field_of[T](v: ValueOf[T], field: FieldId) → ValueOf[T]?
+  | ValueOf.record { @fields }, @field → field_in(fields, field)
+  | ValueOf.variant { @fields }, @field → field_in(fields, field)
+  | _, _ → none
+pub fn members[T](v: ValueOf[T]) → list[ValueOf[T]]? ∈ list[ValueOf[T]]? where (
+  match v
+  | ValueOf.list { @items } → self = items
+  | ValueOf.set { @items } → self ≠ none ∧ sets.distinct(self) ∧ sets.set_of(self) = items
+  | _ → self = none
+)

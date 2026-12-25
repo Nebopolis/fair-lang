@@ -172,10 +172,10 @@ impl Design {
         Ok(Design::of(std, keyed))
     }
 
-    /// Reads every `.fair` file and the ids table under `design/` from `files`.
+    /// Reads every `.fair` file and the ids table under the design folder from `files`.
     ///
     /// # Errors
-    /// A design file under `design/` does not read or is not UTF-8.
+    /// A design file under the design folder does not read or is not UTF-8.
     pub fn read(std: &Std, files: &(impl Files + ?Sized)) -> Result<Design, Unreadable> {
         Design::read_in(std, files, &RepoDir::from(&FolderPath::top()))
     }
@@ -218,7 +218,7 @@ impl Design {
     /// unchanged when no design text file changed.
     ///
     /// # Errors
-    /// A changed design file under `design/` does not read or is not UTF-8.
+    /// A changed design file under the design folder does not read or is not UTF-8.
     pub fn reload(&self, files: &(impl Files + ?Sized)) -> Result<Design, Unreadable> {
         let dir = RepoDir::from(&FolderPath::top());
         match self.files().reload(files, &dir)? {
@@ -1032,7 +1032,7 @@ impl Design {
         Ok((!minted.is_empty()).then(|| self.load_again(minted.onto(self.files()))))
     }
 
-    /// Resolves `target` (as `FILE:LINE` under `design/`, or the path or name of
+    /// Resolves `target` (as `FILE:LINE` under the design folder, or the path or name of
     /// a doubted named node) to the file and line of a node whose `ids.tsv` row
     /// is in doubt.
     ///

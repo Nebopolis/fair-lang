@@ -1,0 +1,471 @@
+# fair
+use std.sets
+use language.names { Layouts, Reported, Sym }
+
+section whether_a_value_stands_where_a_type_is_asked
+
+pub enum Fit = fits | owed | no | open | error { why: Reported }
+  subset stands = fits | owed
+
+pub record Relation { layouts: Layouts, carrying_enums: set[Sym] }
+  op takes(self, had: Sym, asked: Sym) → bool = self.layouts.takes(had, asked)
+  op args_through(self, had: Ty, asked: Sym) → list[Ty] ∈ list[Ty]
+  op provisions_for(self, had: Ty, interface_ty: Ty) → list[Sym] ∈ list[Sym]
+  op includes(self, wider: Ty, interface_ty: Ty) → bool ∈ bool where wider = interface_ty ⇒ self
+  op names_its_variant(self, of_enum: Sym) → bool = of_enum ∉ self.carrying_enums
+  op names_related(self, some: set[Sym]?, others: set[Sym]?) → bool = (
+    some = none
+    ∨ others = none
+    ∨ (∃ x ∈ some · ∃ y ∈ others · x = y ∨ self.takes(x, y) ∨ self.takes(y, x))
+  )
+
+fn owing(whole: Fit) → Fit = match whole | Fit.fits → Fit.owed | _ → whole
+
+fn least_owed(whole: Fit, under: Fit) → Fit
+  | Fit.no, _ → under
+  | Fit.owed, Fit.fits → Fit.fits
+  | _, _ → whole
+
+fn both(one: Fit, other: Fit) → Fit
+  | Fit.fits, _ → other
+  | Fit.owed, Fit.fits → Fit.owed
+  | Fit.owed, _ → other
+  | _, _ → one
+
+fn every(answers: list[Fit]) → Fit
+  | [] → Fit.fits
+  | [@one, ...@others] → both(one, every(others))
+
+fn any_arm(answers: list[Fit]) → Fit
+  | [] → Fit.no
+  | [@one, ...@others] → (
+    match (one, any_arm(others))
+    | (Fit.no, @rest) → rest
+    | (@here, Fit.no) → here
+    | (Fit.open, _) → Fit.open
+    | (Fit.error, _) → one
+    | (_, Fit.open) → Fit.open
+    | (_, @rest) when rest is error → rest
+    | (_, Fit.fits) → Fit.fits
+    | (@here, _) → here
+  )
+
+fn base_fit(had: Base, asked: Base) → Fit = (
+  match had = asked ∨ (had = Base.int ∧ asked = Base.ratio) | true → Fit.fits | false → Fit.no
+)
+
+fn provided(relation: Relation, have: Ty, interfaces: list[Ty]) → Fit = (
+  match have
+  | Ty.met { interfaces = @had } → (
+    match (∀ asked ∈ interfaces · ∃ i ∈ had · relation.includes(i, asked))
+    | true → Fit.fits
+    | false → Fit.no
+  )
+  | _ → (
+    match (∀ asked ∈ interfaces · length(relation.provisions_for(have, asked)) = 1)
+    | true → Fit.fits
+    | false → Fit.no
+  )
+)
+
+pub fn fit(relation: Relation, have: Ty, want: Ty) → Fit ∈ Fit where (
+  self = fit_by_form(relation, have, want)
+)
+
+fn fit_by_form(relation: Relation, have: Ty, want: Ty) → Fit
+  | _, Ty.error { @why }, _ → Fit.error { why }
+  | _, _, Ty.error { @why } → Fit.error { why }
+  | _, _, _ when have = want → Fit.fits
+  | _, Ty.open_var, _ → Fit.open
+  | _, _, Ty.open_var → Fit.open
+  | _, Ty.refined { inner = @had, refine = @a }, Ty.refined { inner = @asked, refine = @b } when (
+    a = b
+  ) → fit(relation, had, asked)
+  | _, Ty.sum { @arms }, _ → every(each one ∈ arms · fit(relation, one, want))
+  | _, Ty.refined { inner = @had }, Ty.refined { inner = @asked } → (
+    match fit(relation, had, want)
+    | Fit.fits → Fit.fits
+    | @under → (
+      match fit(relation, have, asked)
+      | Fit.no when under ∈ Fit.stands → under
+      | @whole → owing(whole)
+    )
+  )
+  | _, _, Ty.refined { inner = @asked } → owing(fit(relation, have, asked))
+  | _, Ty.refined { inner = @had }, Ty.sum { @arms } → (
+    match have ∈ arms
+    | true → Fit.fits
+    | false → least_owed(
+      any_arm(each one ∈ arms · fit(relation, have, one)),
+      fit(relation, had, want)
+    )
+  )
+  | _, _, Ty.sum { @arms } → (
+    match have ∈ arms
+    | true → Fit.fits
+    | false → any_arm(each one ∈ arms · fit(relation, have, one))
+  )
+  | _, Ty.refined { inner = @had }, Ty.optional { inner = @asked } → least_owed(
+    fit(relation, have, asked),
+    fit(relation, had, want)
+  )
+  | _, Ty.refined { inner = @had }, _ → fit(relation, had, want)
+  | _, Ty.only_none, Ty.optional → Fit.fits
+  | _, Ty.optional { inner = @had }, Ty.optional { inner = @asked } → fit(relation, had, asked)
+  | _, _, Ty.optional { inner = @asked } → fit(relation, have, asked)
+  | _, _, Ty.met { @interfaces } → provided(relation, have, interfaces)
+  | _, Ty.base { base = @had }, Ty.base { base = @asked } → base_fit(had, asked)
+  | _, Ty.list_of { element = @had }, Ty.list_of { element = @asked } → fit(relation, had, asked)
+  | _, Ty.set_of { element = @had }, Ty.set_of { element = @asked } → fit(relation, had, asked)
+  | _, Ty.map_of { key = @had_key, value = @had }, Ty.map_of {
+    key = @asked_key,
+    value = @asked
+  } → both(fit(relation, had_key, asked_key), fit(relation, had, asked))
+  | _, Ty.tuple { elements = @had }, Ty.tuple { elements = @asked } → fit_each(relation, had, asked)
+  | _, Ty.holder { of_sym = @a, args = @had }, Ty.holder { of_sym = @b, args = @asked } when (
+    a = b
+  ) → fit_each(relation, had, asked)
+  | _, Ty.holder { of_sym = @a }, Ty.holder { of_sym = @b, args = @asked } → (
+    match relation.takes(a, b)
+    | true → fit_each(relation, relation.args_through(have, b), asked)
+    | false → Fit.no
+  )
+  | _, Ty.variants { of_sym = @a, args = @had, held = @few }, Ty.variants {
+    of_sym = @b,
+    args = @asked,
+    held = @many
+  } → (match a = b ∧ few ⊆ many | true → fit_each(relation, had, asked) | false → Fit.no)
+  | _, Ty.variants { of_sym = @a }, Ty.node_name { records = none } → (
+    match relation.names_its_variant(a) | true → Fit.fits | false → Fit.no
+  )
+  | _, Ty.node_name { records = @had }, Ty.node_name { records = @asked } → (
+    match asked = none ∨ (had ≠ none ∧ (∀ r ∈ had · ∃ to ∈ asked · r = to ∨ relation.takes(r, to)))
+    | true → Fit.fits
+    | false → Fit.no
+  )
+  | _, Ty.node_name { records = @had }, Ty.holder { @of_sym, args = [] } → (
+    match had ≠ none ∧ (∀ r ∈ had · r = of_sym ∨ relation.takes(r, of_sym))
+    | true → Fit.fits
+    | false → Fit.no
+  )
+  | _, _, _ → Fit.no
+
+fn fit_each(relation: Relation, had: list[Ty], asked: list[Ty]) → Fit
+  | _, [], [] → Fit.fits
+  | _, [@h, ...@had_after], [@a, ...@asked_after] → both(
+    fit(relation, h, a),
+    fit_each(relation, had_after, asked_after)
+  )
+  | _, _, _ → Fit.no
+
+section what_the_relation_promises
+
+pub rule r_a_type_fits_itself must then (
+  ∀ relation ∈ Relation · ∀ ty ∈ Ty · ¬ ty.is_error() ⇒ fit(relation, ty, ty) = Fit.fits
+)
+
+pub rule r_only_an_int_reads_as_another_base must then (
+  ∀ relation ∈ Relation
+  · (
+    ∀ a, b ∈ Base
+    · (
+      fit(relation, Ty.base { base = a }, Ty.base { base = b }) = Fit.fits
+      ⇔ a = b ∨ (a = Base.int ∧ b = Base.ratio)
+    )
+  )
+)
+
+pub rule r_a_refinement_is_forgotten_free_and_asked_for must then (
+  ∀ relation ∈ Relation
+  · (
+    ∀ base ∈ Base
+    · (
+      ∀ refine ∈ RefineId
+      · (
+        match (Ty.base { base }, Ty.refined { inner = Ty.base { base }, refine })
+        | (@plain, @refined_one) → (
+          fit(relation, refined_one, plain) = Fit.fits
+          ∧ fit(relation, plain, refined_one) = Fit.owed
+        )
+      )
+    )
+  )
+)
+
+pub rule r_none_and_a_value_fit_an_optional_and_it_fits_neither must then (
+  ∀ relation ∈ Relation
+  · (
+    ∀ base ∈ Base
+    · (
+      match (Ty.base { base }, Ty.optional { inner = Ty.base { base } })
+      | (@plain, @maybe) → (
+        fit(relation, plain, maybe) = Fit.fits
+        ∧ fit(relation, Ty.only_none, maybe) = Fit.fits
+        ∧ fit(relation, maybe, plain) = Fit.no
+        ∧ fit(relation, maybe, Ty.only_none) = Fit.no
+      )
+    )
+  )
+)
+
+pub rule r_a_list_is_no_set must then (
+  ∀ relation ∈ Relation
+  · ∀ a, b ∈ Ty · fit(relation, Ty.list_of { element = a }, Ty.set_of { element = b }) = Fit.no
+)
+
+pub rule r_a_container_stands_as_what_it_holds_does must then (
+  ∀ relation ∈ Relation
+  · (
+    ∀ a, b ∈ Ty
+    · (
+      a ≠ b
+      ⇒ (
+        fit(relation, Ty.list_of { element = a }, Ty.list_of { element = b }) = fit(relation, a, b)
+        ∧ fit(relation, Ty.set_of { element = a }, Ty.set_of { element = b }) = fit(relation, a, b)
+        ∧ fit(relation, Ty.optional { inner = a }, Ty.optional { inner = b }) = fit(relation, a, b)
+        ∧ (
+          fit(relation, Ty.map_of { key = a, value = a }, Ty.map_of { key = b, value = a })
+          = fit(relation, a, b)
+        )
+      )
+    )
+  )
+)
+
+pub rule r_a_type_not_known_waits must then (
+  ∀ relation ∈ Relation
+  · (
+    ∀ base ∈ Base
+    · (
+      ∀ id ∈ VarId
+      · (
+        fit(relation, Ty.open_var { id }, Ty.base { base }) = Fit.open
+        ∧ fit(relation, Ty.base { base }, Ty.open_var { id }) = Fit.open
+        ∧ apart(relation, Ty.open_var { id }, Ty.base { base }) = Apart.open
+      )
+    )
+  )
+)
+
+pub rule r_a_record_stands_where_one_it_takes_from_is_asked must then (
+  ∀ relation ∈ Relation
+  · (
+    ∀ a, b ∈ Sym
+    · (
+      a ≠ b ∧ relation.args_through(Ty.holder { of_sym = a, args = [] }, b) = []
+      ⇒ (
+        fit(relation, Ty.holder { of_sym = a, args = [] }, Ty.holder { of_sym = b, args = [] })
+        = (match relation.takes(a, b) | true → Fit.fits | false → Fit.no)
+      )
+    )
+  )
+)
+
+pub rule r_fewer_variants_stand_for_more must then (
+  ∀ relation ∈ Relation
+  · (
+    ∀ of_sym ∈ Sym
+    · (
+      ∀ few, many ∈ set[Sym]
+      · (
+        few ≠ many
+        ⇒ (
+          match (
+            Ty.variants { of_sym, args = [], held = few, whole = false },
+            Ty.variants { of_sym, args = [], held = many, whole = false }
+          )
+          | (@x, @y) → (
+            (fit(relation, x, y) = Fit.fits ⇔ few ⊆ many)
+            ∧ (few ∩ many = {} ⇒ apart(relation, x, y) = Apart.disjoint ∨ few ⊆ many ∨ many ⊆ few)
+          )
+        )
+      )
+    )
+  )
+)
+
+section types_no_telling_value_is_of_both
+
+pub enum Apart = disjoint | meet | open | error { why: Reported }
+
+fn all_arms_apart(answers: list[Apart]) → Apart ∈ Apart where (
+  match (Apart.meet ∈ answers, ∃ a ∈ answers · a ≠ Apart.disjoint)
+  | (true, _) → self = Apart.meet
+  | (false, true) → self ∈ answers ∧ self ≠ Apart.disjoint
+  | (false, false) → self = Apart.disjoint
+)
+
+fn any_part_apart(answers: list[Apart]) → Apart ∈ Apart where (
+  match (Apart.disjoint ∈ answers, ∃ a ∈ answers · a ≠ Apart.meet)
+  | (true, _) → self = Apart.disjoint
+  | (false, true) → self ∈ answers ∧ self ≠ Apart.meet
+  | (false, false) → self = Apart.meet
+)
+
+pub fn apart(relation: Relation, a: Ty, b: Ty) → Apart ∈ Apart where (
+  match (fit(relation, a, b), fit(relation, b, a))
+  | (Fit.error { @why }, _) → self = Apart.error { why }
+  | (_, Fit.error { @why }) → self = Apart.error { why }
+  | (@there, @back) when there ∈ Fit.stands ∨ back ∈ Fit.stands → self = Apart.meet
+  | _ → self = apart_by_form(relation, a, b)
+)
+
+fn apart_by_form(relation: Relation, a: Ty, b: Ty) → Apart
+  | _, Ty.open_var, _ → Apart.open
+  | _, _, Ty.open_var → Apart.open
+  | _, Ty.sum { @arms }, _ → all_arms_apart(each one ∈ arms · apart(relation, one, b))
+  | _, _, Ty.sum { @arms } → all_arms_apart(each one ∈ arms · apart(relation, a, one))
+  | _, Ty.refined { @inner }, _ → apart(relation, inner, b)
+  | _, _, Ty.refined { @inner } → apart(relation, a, inner)
+  | _, Ty.param, _ → Apart.meet
+  | _, _, Ty.param → Apart.meet
+  | _, Ty.optional { inner = @x }, Ty.optional { inner = @y } → apart(relation, x, y)
+  | _, Ty.optional { @inner }, _ → apart(relation, inner, b)
+  | _, _, Ty.optional { @inner } → apart(relation, a, inner)
+  | _, Ty.met, _ → Apart.meet
+  | _, _, Ty.met → Apart.meet
+  | _, Ty.base { base = @x }, Ty.base { base = @y } → (
+    match { x, y } = { Base.text, Base.path } | true → Apart.meet | false → Apart.disjoint
+  )
+  | _, Ty.list_of { element = @x }, Ty.list_of { element = @y } → apart(relation, x, y)
+  | _, Ty.set_of { element = @x }, Ty.set_of { element = @y } → apart(relation, x, y)
+  | _, Ty.map_of { key = @xk, value = @x }, Ty.map_of { key = @yk, value = @y } → any_part_apart(
+    [apart(relation, xk, yk), apart(relation, x, y)]
+  )
+  | _, Ty.tuple { elements = @xs }, Ty.tuple { elements = @ys } when (
+    length(xs) = length(ys)
+  ) → any_part_apart(each pair ∈ zip(xs, ys) · apart(relation, pair.0, pair.1))
+  | _, Ty.holder { of_sym = @x, args = @xs }, Ty.holder { of_sym = @y, args = @ys } → (
+    match (x = y, relation.takes(x, y) ∨ relation.takes(y, x))
+    | (true, _) → any_part_apart(each pair ∈ zip(xs, ys) · apart(relation, pair.0, pair.1))
+    | (false, true) → (
+      match relation.takes(x, y)
+      | true → any_part_apart(
+        each pair ∈ zip(relation.args_through(a, y), ys) · apart(relation, pair.0, pair.1)
+      )
+      | false → any_part_apart(
+        each pair ∈ zip(relation.args_through(b, x), xs) · apart(relation, pair.0, pair.1)
+      )
+    )
+    | (false, false) → Apart.disjoint
+  )
+  | _, Ty.variants { of_sym = @x, args = @xs, held = @some }, Ty.variants {
+    of_sym = @y,
+    args = @ys,
+    held = @others
+  } → (
+    match x = y ∧ some ∩ others ≠ {}
+    | true → any_part_apart(each pair ∈ zip(xs, ys) · apart(relation, pair.0, pair.1))
+    | false → Apart.disjoint
+  )
+  | _, Ty.node_name { records = @some }, Ty.node_name { records = @others } → (
+    match relation.names_related(some, others) | true → Apart.meet | false → Apart.disjoint
+  )
+  | _, _, _ → Apart.disjoint
+
+pub rule r_none_and_an_empty_list_tell_no_types_apart must then (
+  ∀ relation ∈ Relation
+  · (
+    ∀ a, b ∈ Base
+    · (
+      a ≠ b ∧ { a, b } ≠ { Base.text, Base.path } ∧ { a, b } ≠ { Base.int, Base.ratio }
+      ⇒ (
+        apart(relation, Ty.base { base = a }, Ty.base { base = b }) = Apart.disjoint
+        ∧ (
+          apart(
+            relation,
+            Ty.list_of { element = Ty.base { base = a } },
+            Ty.list_of { element = Ty.base { base = b } }
+          )
+          = Apart.disjoint
+        )
+      )
+    )
+  )
+)
+
+pub rule r_types_one_of_which_fits_the_other_share_a_value must then (
+  ∀ relation ∈ Relation
+  · (
+    ∀ a, b ∈ Ty
+    · (
+      fit(relation, a, b) = Fit.fits ∧ ¬ (fit(relation, b, a) is error)
+      ⇒ apart(relation, a, b) = Apart.meet
+    )
+  )
+)
+
+section the_type_two_types_both_fit
+
+pub enum Joined = one { ty: Ty } | none_fits | waits | failed { why: Reported }
+
+fn takes_all(relation: Relation, types: set[Ty], ty: Ty) → bool = (
+  ∀ one ∈ types · fit(relation, one, ty) = Fit.fits
+)
+
+fn both_fit(relation: Relation, types: set[Ty]) → Joined ∈ Joined where (
+  match (∃ t ∈ types · t.is_error(), ∃ t ∈ types · takes_all(relation, types, t))
+  | (true, _) → self is failed
+  | (_, true) → (
+    match self | Joined.one { @ty } → ty ∈ types ∧ takes_all(relation, types, ty) | _ → false
+  )
+  | _ → (
+    match self
+    | Joined.one { @ty } → (
+      takes_all(relation, types, ty) ∧ (ty.bare() is Ty.sum ⇒ (∃ t ∈ types · t.bare() is Ty.sum))
+    )
+    | Joined.failed → false
+    | Joined.waits → (∃ t ∈ types · ∃ id ∈ VarId · holds_var(t, id))
+    | Joined.none_fits → Ty.only_none ∉ types
+  )
+)
+
+pub fn join(relation: Relation, a: Ty, b: Ty) → Joined = both_fit(relation, { a, b })
+
+pub rule r_an_int_and_a_ratio_join_to_a_ratio must then (
+  ∀ relation ∈ Relation
+  · (
+    join(relation, Ty.base { base = Base.int }, Ty.base { base = Base.ratio })
+    = Joined.one { ty = Ty.base { base = Base.ratio } }
+  )
+)
+
+section values_that_may_be_compared
+
+fn plain_arms(ty: Ty) → list[Ty] = (
+  match ty.bare()
+  | Ty.sum { @arms } → arms
+  | Ty.optional { @inner } → (match inner.bare() | Ty.sum { @arms } → arms | @held → [held])
+  | @whole → [whole]
+)
+
+fn read_as_interface(relation: Relation, side: Ty, at: Ty) → bool = (
+  ∃ one ∈ plain_arms(side)
+  · (
+    ¬ (one is only_none)
+    ∧ (∃ i ∈ plain_arms(at) · i.bare() is met)
+    ∧ ¬ (∃ p ∈ plain_arms(at) · ¬ (p.bare() is met) ∧ fit(relation, one, p) = Fit.fits)
+  )
+)
+
+pub enum Compared = values | a_test
+
+pub fn comparable(relation: Relation, have: Ty, other: Ty, at: Ty, compared: Compared) → bool = (
+  ¬ read_as_interface(relation, have, at)
+  ∨ ¬ read_as_interface(relation, other, at)
+  ∨ (compared = Compared.a_test ∧ other ∈ plain_arms(at))
+)
+
+pub rule r_two_interface_values_have_no_equality must then (
+  ∀ relation ∈ Relation
+  · (
+    ∀ interfaces ∈ list[Ty]
+    · (
+      match Ty.met { interfaces }
+      | @shown → (
+        ¬ comparable(relation, shown, shown, shown, Compared.values)
+        ∧ comparable(relation, shown, shown, shown, Compared.a_test)
+      )
+    )
+  )
+)

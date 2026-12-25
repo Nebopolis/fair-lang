@@ -1,0 +1,101 @@
+# fair
+via deliver.code { path = "../crates/language/fair-core-ids", adopted = true, lang = rust }
+use language.lang_base { Arena, Diag, Diagnosed, Id, Span, TableIds }
+
+use std.sets
+
+section ids_of_one_container
+
+pub opaque record StageId[C, K] { of: Id[K] }
+  pub op mint(arena: Arena[K], entry: K) → StageId[C, K] writes arena
+    via reject { kind = compile_fail }
+    rule mint_brands_the_arenas_own_id must then (
+      result.of.index = arena.next()
+      ∧ arena'.next() = arena.next() + 1
+      ∧ arena'.get(result.of) = entry
+      ∧ (∀ old ∈ Id[K] · arena.holds(old) ⇒ arena'.get(old) = arena.get(old))
+    )
+  pub op id(self) → Id[K] = self.of
+    via reject { kind = compile_fail }
+  pub op arena_ids(arena: Arena[K]) → list[StageId[C, K]] = (
+    each at ∈ arena.ids() · StageId { of = at }
+  )
+    via reject { kind = compile_fail }
+  pub op parts(self, ids: TableIds) → list[StageId[C, K]]
+    | _, TableIds.fixed → []
+    | @id, TableIds.carried → [id]
+  pub op try_map_parts[ToC, ToK, Err](
+    self,
+    ids: TableIds,
+    mapper: MapStageId[C, K, ToC, ToK, Err]
+  ) → Result[StageId[C, K] ∪ StageId[ToC, ToK], Err] = (
+    match ids
+    | TableIds.fixed → Result.ok { value = self }
+    | TableIds.carried → (
+      match mapper.id(self)
+      | Result.ok { @value } → Result.ok { value }
+      | Result.err { @error } → Result.err { error }
+    )
+  )
+
+pub interface MapStageId[C, K, ToC, ToK, Err]
+  op id(StageId[C, K]) → Result[StageId[ToC, ToK], Err]
+
+section layers
+
+pub interface LayerEntries[T]
+  op after(T) → T
+pub interface Owns[I]
+  op holds(I) → bool
+pub interface Ground[T]
+  op ground() → T
+
+pub opaque record TableBase[R] { base: R? }
+  pub op ground() → TableBase[R] = TableBase { base = none }
+  pub op `of`(root: R) → TableBase[R] = TableBase { base = root }
+
+pub opaque record Layered[T] { own: T, below: Below[T] }
+  pub op start(base: TableBase[Layered[T]], entries: LayerEntries[T], empty: T) → Layered[T] = (
+    match base.base
+    | none → Layered { own = empty, below = Below.ground }
+    | @root → Layered { own = entries.after(root.own), below = Below.read { table = root } }
+  )
+  pub op `on`(self, entries: LayerEntries[T]) → Layered[T] = Layered {
+    own = entries.after(self.own),
+    below = Below.kept { table = self }
+  }
+  pub op own_mut(self, own: T) writes self.own
+    rule own_mut_reaches_the_own_layer_alone must then self.own' = own
+  pub op layers(self) → list[T] = layers_of(self)
+  pub op kept(self) → list[T] = kept_of(self)
+
+pub fn holding[E](table: Layered[IdLayer[E]], id: Id[E]) → IdLayer[E] = holding_of(table, id)
+pub fn diags(table: Layered[Diagnosed]) → set[Diag] = sets.union_all(
+  each layer ∈ table.kept() · layer.diags()
+)
+
+section settled_facts
+
+pub interface Settles[V]
+  op open(V) → bool
+  op twice(met: V, later: V, at: Span) → V
+
+pub opaque record Settled[N, V] { table: Layered[map[N, V]] }
+  pub op start(base: TableBase[Settled[N, V]]) → Settled[N, V] = (
+    match base.base
+    | none → Settled { table = Layered { own = {}, below = Below.ground } }
+    | @root → Settled { table = Layered { own = {}, below = Below.read { table = root.table } } }
+  )
+  pub op `on`(self) → Settled[N, V] = Settled { table = laid_over(self.table) }
+  pub op get(self, node: N) → V? = nearest(self.table, node)
+  pub op iter(self) → set[(N, V)] = sets.union_all(
+    each node ∈ sets.keys(first_kept(self.table))
+    · match self.get(node) | none → {} | @met → { (node, met) }
+  )
+  pub op settle(self, rules: Settles[V], node: N, value: V, at: Span) writes self
+    rule settle_writes_one_fact_in_the_own_layer must then takes(
+      self.table,
+      self'.table,
+      node,
+      settled_as(self, rules, node, value, at)
+    )

@@ -10,7 +10,7 @@ use fair_base::{Cited, DesignPath, Is, Name, NodeKey, NodePath};
 enum Naming {
     /// By its key.
     Key(NodeKey),
-    /// By its path from `design/`.
+    /// By its path from the design folder.
     Path(NodePath),
     /// By its own name, which only one node may end in.
     Last(Name),
@@ -145,14 +145,14 @@ impl fair_base::Word for NodeName {
     }
 }
 
-/// How a person or a worker names a doubted node: `FILE:LINE` under `design/`,
+/// How a person or a worker names a doubted node: `FILE:LINE` under the design folder,
 /// or the path or name of a doubted named node.
 #[derive(Clone, PartialEq, Eq, Debug, fair_base::SavedWord, fair_base::TextSchema)]
 pub struct DoubtedTarget(pub(crate) DoubtedPick);
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum DoubtedPick {
-    /// A file and first line under `design/`.
+    /// A file and first line under the design folder.
     At(DesignPath, NonZeroU32),
     /// A node name or path.
     Named(NodeName),

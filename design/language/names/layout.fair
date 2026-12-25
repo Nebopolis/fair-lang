@@ -1,0 +1,302 @@
+# fair
+use std.graph
+use std.sets
+
+section what_a_holder_lays_out
+
+pub type NodeRef = int
+pub record Taken { holder: Sym, through: (list[NodeRef] where self ≠ []) }
+pub enum LayoutRest = closed | open | unknown { why: Reported }
+
+pub record Layout {
+  members: list[Sym],
+  rest: LayoutRest,
+  takes: list[Taken],
+  twice: set[Sym]
+} where ∀ a, b ∈ members · a.name = b.name ⇒ a = b
+  pub op home(self, member: Sym) → Taken? = first(
+    each t ∈ self.takes where t.holder = member.owner · t
+  )
+
+pub enum Slot =
+  | own { member: Sym }
+  | takes { node: NodeRef, from: Written }
+  | lost { why: Reported }
+pub record Written { holder: Sym, slots: list[Slot], etc_last: bool }
+
+fn rest_of(earlier: LayoutRest, later: LayoutRest) → LayoutRest
+  | _, LayoutRest.unknown → later
+  | LayoutRest.unknown, _ → earlier
+  | LayoutRest.open, _ → LayoutRest.open
+  | _, _ → later
+
+fn hidden_from(laid: Layout, folder: Sym) → bool = ∃ m ∈ laid.members · ¬ exported_to(m, folder)
+
+const private_spread: Reported = "has private fields and cannot be spread outside its folder"
+
+fn slot_laid(holder: Sym, slot: Slot) → Layout
+  | _, Slot.own { @member } → Layout {
+    members = [member],
+    rest = LayoutRest.closed,
+    takes = [],
+    twice = {}
+  }
+  | _, Slot.lost { @why } → Layout {
+    members = [],
+    rest = LayoutRest.unknown { why },
+    takes = [],
+    twice = {}
+  }
+  | _, Slot.takes { @node, @from } → (
+    match lay(from)
+    | @laid → Layout {
+      members = laid.members,
+      rest = (
+        match ¬ (laid.rest is unknown) ∧ hidden_from(laid, module_of(holder))
+        | true → LayoutRest.unknown { why = private_spread }
+        | false → laid.rest
+      ),
+      takes = (
+        [Taken { holder = from.holder, through = [node] }]
+        ++ (each t ∈ laid.takes · Taken { holder = t.holder, through = [node] ++ t.through })
+      ),
+      twice = {}
+    }
+  )
+
+fn followed(earlier: Layout, later: Layout) → Layout = Layout {
+  members = (
+    earlier.members
+    ++ (each m ∈ later.members where ¬ (∃ f ∈ earlier.members · f.name = m.name) · m)
+  ),
+  rest = rest_of(earlier.rest, later.rest),
+  takes = earlier.takes ++ later.takes,
+  twice = (
+    earlier.twice
+    ∪ later.twice
+    ∪ (
+      each m ∈ sets.set_of(later.members)
+      where (∃ f ∈ earlier.members · f.name = m.name ∧ f ≠ m)
+      · m
+    )
+  )
+}
+
+fn slots_laid(laid: Layout, holder: Sym, slots: list[Slot]) → Layout
+  | _, _, [] → laid
+  | _, _, [@slot, ...@after] → slots_laid(followed(laid, slot_laid(holder, slot)), holder, after)
+
+pub fn lay(written: Written) → Layout = slots_laid(
+  Layout {
+    members = [],
+    rest = match written.etc_last | true → LayoutRest.open | false → LayoutRest.closed,
+    takes = [],
+    twice = {}
+  },
+  written.holder,
+  written.slots
+)
+
+pub opaque record Layouts { laid: map[Sym, Layout], aliases: map[Sym, AliasName] }
+  pub op members_of(self, holder: Sym) → list[Sym] = (
+    match lookup(self.laid, holder) | none → [] | @laid → laid.members
+  )
+  pub op takes(self, holder: Sym, other: Sym) → bool = (
+    match lookup(self.laid, holder) | none → false | @laid → (∃ t ∈ laid.takes · t.holder = other)
+  )
+  pub op under(self, table: Symbols, holder: Sym, name: Name) → Resolution = (
+    match lookup(self.laid, holder)
+    | none → declared_under(table, holder, name)
+    | @laid → (
+      match first(each m ∈ laid.members where m.name = name · m)
+      | none → (
+        match laid.rest
+        | LayoutRest.unknown { @why } → Resolution.missed { why = Miss.broken { why } }
+        | _ → declared_under(table, holder, name)
+      )
+      | @found → Resolution.names { found }
+    )
+  )
+
+fn declared_under(table: Symbols, holder: Sym, name: Name) → Resolution = (
+  match table.child(holder, name)
+  | none → (
+    match holder.broken
+    | none → Resolution.missed { why = Miss.no_member { of_sym = holder } }
+    | @why → Resolution.missed { why = Miss.broken { why } }
+  )
+  | @found → Resolution.names { found }
+)
+
+section what_a_layout_promises
+
+pub rule r_a_member_given_twice_stays_the_first_and_is_a_fault must then (
+  ∀ holder, a, b ∈ Sym
+  · (
+    a.name = b.name ∧ a ≠ b
+    ⇒ (
+      match lay(
+        Written {
+          holder,
+          slots = [Slot.own { member = a }, Slot.own { member = b }],
+          etc_last = false
+        }
+      )
+      | @laid → laid.members = [a] ∧ laid.twice = { b }
+    )
+  )
+)
+
+pub rule r_a_spread_stands_where_it_is_written must then (
+  ∀ holder, from, a, b, c ∈ Sym
+  · (
+    ∀ node ∈ NodeRef
+    · (
+      a.name ≠ b.name ∧ b.name ≠ c.name ∧ a.name ≠ c.name ∧ exported_to(b, module_of(holder))
+      ⇒ (
+        lay(
+          Written {
+            holder,
+            slots = [
+              Slot.own { member = a },
+              Slot.takes {
+                node,
+                from = Written {
+                  holder = from,
+                  slots = [Slot.own { member = b }],
+                  etc_last = false
+                }
+              },
+              Slot.own { member = c }
+            ],
+            etc_last = false
+          }
+        ).members
+        = [a, b, c]
+      )
+    )
+  )
+)
+
+pub rule r_an_absent_member_is_said_only_where_every_member_is_known must then (
+  ∀ table ∈ Symbols
+  · (
+    ∀ layouts ∈ Layouts
+    · (
+      ∀ holder ∈ Sym
+      · (
+        ∀ name ∈ Name
+        · (
+          match (lookup(layouts.laid, holder), layouts.under(table, holder, name))
+          | (@laid, Resolution.missed { why = Miss.no_member }) when laid ≠ none → ¬ (
+            laid.rest is unknown
+          )
+          | _ → true
+        )
+      )
+    )
+  )
+)
+
+pub rule r_a_spread_that_did_not_read_leaves_the_rest_unknown must then (
+  ∀ holder, a ∈ Sym
+  · (
+    ∀ why ∈ Reported
+    · (
+      ∀ etc_last ∈ bool
+      · (
+        lay(Written { holder, slots = [Slot.lost { why }, Slot.own { member = a }], etc_last }).rest
+        = LayoutRest.unknown { why }
+        ∧ (
+          lay(Written { holder, slots = [Slot.own { member = a }], etc_last = true }).rest
+          = LayoutRest.open
+        )
+        ∧ (
+          lay(Written { holder, slots = [Slot.own { member = a }], etc_last = false }).rest
+          = LayoutRest.closed
+        )
+      )
+    )
+  )
+)
+
+pub rule r_a_spread_of_what_its_folder_hides_is_refused must then (
+  ∀ holder, from, hidden ∈ Sym
+  · (
+    ∀ node ∈ NodeRef
+    · (
+      match lay(
+        Written {
+          holder,
+          slots = [
+            Slot.takes {
+              node,
+              from = Written {
+                holder = from,
+                slots = [Slot.own { member = hidden }],
+                etc_last = false
+              }
+            }
+          ],
+          etc_last = false
+        }
+      )
+      | @laid → (
+        (laid.rest is unknown ⇔ ¬ exported_to(hidden, module_of(holder)))
+        ∧ laid.takes = [Taken { holder = from, through = [node] }]
+      )
+    )
+  )
+)
+
+section cycles_of_what_declarations_name
+
+fn closes[N](edges: set[graph.edge[N]], nodes: list[N]) → bool = (
+  nodes ≠ []
+  ∧ (
+    ∀ step ∈ zip(nodes, drop(nodes, 1) ++ take(nodes, 1))
+    · graph.edge { from = step.0, to = step.1 } ∈ edges
+  )
+)
+
+pub fn cycles[N](edges: set[graph.edge[N]], starts: list[N]) → list[list[N]] ∈ list[list[N]] where (
+  (∀ c ∈ self · sets.distinct(c) ∧ closes(edges, c) ∧ (∃ s ∈ starts · first(c) = s))
+  ∧ (∀ s ∈ starts · s ∈ graph.reach(edges, graph.next_of(edges, s)) ⇒ (∃ c ∈ self · s ∈ c))
+  ∧ (∀ c, d ∈ self · sets.set_of(c) = sets.set_of(d) ⇒ c = d)
+)
+
+pub enum AliasName = path { to: Sym } | no_path | failed { why: Reported }
+
+fn alias_edges(aliases: map[Sym, AliasName]) → set[graph.edge[Sym]] = sets.union_all(
+  each a ∈ sets.keys(aliases)
+  · match lookup(aliases, a) | AliasName.path { @to } → { graph.edge { from = a, to } } | _ → {}
+)
+
+pub fn named(aliases: map[Sym, AliasName], at: Sym) → Result[Sym, Reported] ∈ Result[
+  Sym,
+  Reported
+] where (
+  match (
+    at ∈ graph.reach(alias_edges(aliases), graph.next_of(alias_edges(aliases), at)),
+    lookup(aliases, at)
+  )
+  | (true, _) → self is err
+  | (_, AliasName.path { @to }) → self = named(aliases, to)
+  | (_, AliasName.failed { @why }) → self = Result.err { error = why }
+  | _ → self = Result.ok { value = at }
+)
+
+pub fn held(variants: list[Sym], names_of: set[graph.edge[Sym]], subset_sym: Sym) → list[Sym] = (
+  each v ∈ variants where v ∈ graph.reach(names_of, { subset_sym }) · v
+)
+
+pub rule r_a_subset_holds_its_variants_in_the_enums_order must then (
+  ∀ a, b, c, sub ∈ Sym
+  · (
+    sets.distinct([a, b, c, sub])
+    ⇒ (
+      held([a, b, c], { graph.edge { from = sub, to = c }, graph.edge { from = sub, to = a } }, sub)
+      = [a, c]
+    )
+  )
+)

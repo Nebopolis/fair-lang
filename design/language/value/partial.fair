@@ -1,0 +1,93 @@
+# fair
+use language.names { FieldId, Layouts, RecordId }
+use std.sets
+
+section values_as_far_as_they_compute
+
+pub enum PartialOf[T] =
+  | whole { value: ValueOf[T] }
+  | `record` {
+    fields: (FieldValues[RecordId, Result[PartialOf[T], NoValue]] where lacks_a_field(self))
+  }
+pub type Partial = PartialOf[text]
+pub type Interim = PartialOf[HeldText]
+
+fn lacks_a_field[T](fields: FieldValues[RecordId, Result[PartialOf[T], NoValue]]) = (
+  ∃ f ∈ fields.fields · ¬ is_whole(f.value)
+)
+fn is_whole[T](part: Result[PartialOf[T], NoValue]) = (
+  match part | ok { value = whole { etc } } → true | _ → false
+)
+pub fn into_whole[T](part: PartialOf[T]) → Result[ValueOf[T], NoValue] ∈ Result[
+  ValueOf[T],
+  NoValue
+] where (
+  match part
+  | whole { @value } → self = Result.ok { value }
+  | `record` { @fields } → (
+    ∃ f ∈ fields.fields
+    · (
+      (∀ g ∈ fields.fields · sets.precedes(fields.fields, g, f) ⇒ is_whole(g.value))
+      ∧ (
+        match f.value
+        | err { error = @why } → self = Result.err { error = why }
+        | ok { value = @inner } → into_whole(inner) is err ∧ into_whole(inner) = self
+      )
+    )
+  )
+)
+pub fn shown(part: Interim) → Result[Partial, NoValue] ∈ Result[Partial, NoValue] where (
+  match (part, self)
+  | (whole { @value }, ok { value = whole { value = @out } }) → (
+    leave(value) = Result.ok { value = out }
+  )
+  | (whole { @value }, err { error = @why }) → leave(value) = Result.err { error = why }
+  | (`record` { @fields }, ok { value = `record` { fields = @seen } }) → (
+    seen.of = fields.of
+    ∧ length(seen.fields) = length(fields.fields)
+    ∧ (∀ pair ∈ zip(seen.fields, fields.fields) · shows_field(pair.0, pair.1))
+  )
+  | (_, _) → false
+)
+fn shows_field(
+  seen: FieldHeld[Result[Partial, NoValue]],
+  had: FieldHeld[Result[Interim, NoValue]]
+) = (
+  seen.field = had.field
+  ∧ (
+    match had.value
+    | err { error = @why } → seen.value = Result.err { error = why }
+    | ok { value = @inner } → seen.value = shown(inner)
+  )
+)
+pub fn upcast[T](part: PartialOf[T], to: RecordId, layouts: Layouts) → Result[
+  PartialOf[T],
+  NoValue
+] ∈ Result[PartialOf[T], NoValue] where (
+  match self
+  | err { error = @why } → why is error ∨ why is fault
+  | ok { value = @out } → (
+    record_of(out) = to
+    ∧ (record_of(part) = to ⇒ out = part)
+    ∧ (
+      match record_layout(layouts, to)
+      | sound { @order } → (∀ field ∈ order · field_told(out, field) ≠ none)
+      | _ → false
+    )
+    ∧ (
+      ∀ field ∈ FieldId
+      · field_told(out, field) ≠ none ⇒ field_told(out, field) = field_told(part, field)
+    )
+  )
+)
+fn record_of[T](part: PartialOf[T]) → RecordId?
+  | `record` { @fields } → fields.of
+  | whole { value = ValueOf.record { @fields } } → fields.of
+  | _ → none
+fn field_told[T](part: PartialOf[T], field: FieldId) → Result[PartialOf[T], NoValue]?
+  | `record` { @fields }, @field → field_in(fields, field)
+  | whole { @value }, @field → (
+    match field_of(value, field)
+    | none → none
+    | @held_there → Result.ok { value = PartialOf.whole { value = held_there } }
+  )

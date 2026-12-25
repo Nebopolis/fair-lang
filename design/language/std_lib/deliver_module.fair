@@ -1,0 +1,76 @@
+# fair
+use std.sets
+use std.strings
+
+section kinds_a_target_declares
+
+pub enum ScopeRule = grouping | covering
+pub fn may_be_named(rule_of: ScopeRule) = rule_of = covering
+pub opaque record DeliverModule {
+  own_enum: text,
+  extra_enums: list[EnumText],
+  kinds: list[KindText],
+  unregistered: list[text]
+}
+record EnumText { name: text, line: text }
+pub record KindText { name: text, scope: ScopeRule, fields: list[KindField] }
+pub record KindField { name: text, ty: text, default: text }
+pub fn add_kind(m: DeliverModule, name: text, scope: ScopeRule) → DeliverModule = DeliverModule {
+  ...m,
+  kinds = m.kinds ++ [KindText { name, scope, fields = [] }]
+}
+pub fn with_field(k: KindText, field: KindField) → KindText = KindText {
+  ...k,
+  fields = k.fields ++ [field]
+}
+pub fn add_unregistered(m: DeliverModule, name: text) → DeliverModule = (
+  match (∃ k ∈ m.kinds · k.name = name) ∨ name ∈ m.unregistered
+  | true → m
+  | false → DeliverModule { ...m, unregistered = m.unregistered ++ [name] }
+)
+  rule a_known_kind_stays_checked_in_full must then ∀ k ∈ m.kinds · k.name = name ⇒ result = m
+pub fn add_enum(m: DeliverModule, enum_name: text, line: text) → DeliverModule = (
+  match (∃ e ∈ m.extra_enums · e.name = enum_name)
+  | true → m
+  | false → DeliverModule {
+    ...m,
+    extra_enums = m.extra_enums ++ [EnumText { name = enum_name, line }]
+  }
+)
+  rule an_enum_named_again_adds_nothing must then (
+    ∀ e ∈ m.extra_enums · e.name = enum_name ⇒ result = m
+  )
+
+section the_modules_text
+
+const deliver_text: text ∈ text
+fn module_text(m: DeliverModule) → text = (
+  deliver_text
+  ++ m.own_enum
+  ++ strings.join(each e ∈ m.extra_enums · e.line, "")
+  ++ strings.join(each k ∈ m.kinds · kind_text(k), "")
+  ++ strings.join(each name ∈ m.unregistered · open_record_text(name), "")
+)
+fn kind_text(k: KindText) → text = (
+  record_text(k) ++ strings.join(each r ∈ held_rules(k.scope) · rule_text(r, k.name), "")
+)
+fn record_text(k: KindText) → text ∈ text where (
+  strings.contains(self, k.name)
+  ∧ (∀ f ∈ k.fields · strings.contains(self, f.name ++ ": " ++ f.ty ++ " = " ++ f.default))
+)
+fn open_record_text(name: text) → text ∈ text where strings.contains(self, name)
+fn rule_text(r: KindRule, kind: text) → text ∈ text where strings.contains(
+  self,
+  rule_prefix(r) ++ "_" ++ kind
+)
+fn rule_prefix(r: KindRule) → text
+  | whole_folders → "d_whole_folders"
+  | covers_named → "d_covers_named"
+  | public_covers → "d_public_covers"
+enum KindRule = whole_folders | covers_named | public_covers
+fn held_rules(scope: ScopeRule) → list[KindRule]
+  | grouping → [whole_folders]
+  | covering → [covers_named, public_covers]
+  rule only_a_kind_that_may_be_named_says_what_it_covers must then (
+    covers_named ∈ result ⇔ may_be_named(scope)
+  )

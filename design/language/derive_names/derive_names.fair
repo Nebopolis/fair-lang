@@ -1,0 +1,26 @@
+# fair
+via deliver.code { path = "../crates/foundation/fair-derive-names", adopted = true, lang = rust }
+use std.observed { fact, observed, outside }
+use std.strings
+
+section method_names
+
+pub const RUST_KEYWORDS: list[text] = strings.words(
+  "abstract as async await become box break const continue crate do dyn else enum extern false final fn for gen if impl in let loop macro match mod move mut override priv pub ref return self static struct super trait true try type typeof unsafe unsized use virtual where while yield"
+)
+pub fn derived_method(name: text) → text = (
+  match to_snake_case(name) | @snake when snake ∈ RUST_KEYWORDS → snake ++ "_" | @snake → snake
+)
+  rule a_derived_method_is_no_keyword must then result ∉ RUST_KEYWORDS
+  rule only_a_keyword_takes_an_underscore must then (
+    result ≠ to_snake_case(name) ⇒ to_snake_case(name) ∈ RUST_KEYWORDS
+  )
+
+component heck
+  via outside
+fn to_snake_case(name: text) → text ∈ text where (
+  strings.lower(self) = self ∧ letters_of(self) = letters_of(strings.lower(name))
+)
+  via observed { of = heck }
+  via fact { of = heck, source = "heck::ToSnakeCase" }
+fn letters_of(name: text) → list[text] = each c ∈ strings.chars(name) where c ≠ "_" · c

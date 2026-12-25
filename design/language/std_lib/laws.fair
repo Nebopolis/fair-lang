@@ -1,0 +1,32 @@
+# fair
+use language.names { Sym }
+use language.syntax { NodeRef }
+use language.value { CheckerFault, NoValue }
+
+section what_holds_of_std
+
+rule a_design_with_no_deliverables_bound_is_the_checkers_fault must then (
+  ∀ facts ∈ FolderFacts
+  · (
+    ∀ folder ∈ Sym
+    · (
+      ∀ at ∈ NodeRef
+      · (
+        deliver_value(group_of, folder, facts, none, at)
+        = Result.err { error = NoValue.fault { of = CheckerFault.unbound_env } }
+      )
+    )
+  )
+)
+rule no_group_names_no_member_public must then (
+  ∀ known ∈ FolderFacts?
+  · ∀ at ∈ NodeRef · deliver_value(public_of, none, known, none, at) = names_of({})
+)
+rule a_kind_known_or_open_is_written_once must then (
+  ∀ m ∈ DeliverModule
+  · ∀ name ∈ text · add_unregistered(add_unregistered(m, name), name) = add_unregistered(m, name)
+)
+rule one_word_is_one_text_in_snake_kebab_and_lower must then (
+  ∀ w ∈ text
+  · spell(snake, [w]) = spell(kebab, [w]) ∧ spell(snake, [w]) = spell(WireCase.lower, [w])
+)

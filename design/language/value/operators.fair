@@ -1,0 +1,74 @@
+# fair
+use language.syntax { NodeRef }
+use language.types { TyId }
+use std.observed
+use std.sets
+
+section order_and_arithmetic
+
+pub fn less[T](l: ValueOf[T], r: ValueOf[T]) → bool?
+  | num { n = @a }, num { n = @b } → a < b
+  | @l, @r when l = ValueOf.absent ∨ r = ValueOf.absent → false
+  | _, _ → none
+  rule less_is_never_said_both_ways must then result = true ⇒ less(r, l) = false
+  rule what_is_less_is_no_more must then result = true ⇒ at_most(l, r) = true
+pub fn at_most[T](l: ValueOf[T], r: ValueOf[T]) → bool?
+  | num { n = @a }, num { n = @b } → a ≤ b
+  | @l, @r when l = ValueOf.absent ∨ r = ValueOf.absent → false
+  | _, _ → none
+
+pub enum Arith = add | sub | mul | div
+fn exact(how: Arith, a: ratio, b: ratio) → bool ∈ bool
+  via observed.observed
+pub fn arithmetic[T](
+  how: Arith,
+  l: ValueOf[T],
+  r: ValueOf[T],
+  tys: (TyId, TyId),
+  at: NodeRef
+) → Result[ValueOf[T], NoValue]
+  | @how, num { n = @a }, num { n = @b }, _, @at → (
+    match how
+    | add → in_range(a + b, exact(add, a, b), at)
+    | sub → in_range(a - b, exact(sub, a, b), at)
+    | mul → in_range(a × b, exact(mul, a, b), at)
+    | div when b = 0 → Result.err { error = NoValue.arith { why = zero_divisor, at } }
+    | div → in_range(a / b, exact(div, a, b), at)
+  )
+  | _, num { etc }, _, @tys, _ → Result.err { error = NoValue.unread { ty = tys.1 } }
+  | _, _, _, @tys, _ → Result.err { error = NoValue.unread { ty = tys.0 } }
+pub fn negated[T](v: ValueOf[T], ty: TyId, at: NodeRef) → Result[ValueOf[T], NoValue]
+  | num { @n }, _, @at → in_range(-n, exact(sub, 0, n), at)
+  | _, @ty, _ → Result.err { error = NoValue.unread { ty } }
+fn in_range[T](n: ratio, is_exact: bool, at: NodeRef) → Result[ValueOf[T], NoValue] = (
+  match is_exact
+  | true → Result.ok { value = ValueOf.num { n } }
+  | false → Result.err { error = NoValue.arith { why = out_of_range, at } }
+)
+
+section set_operators
+
+pub enum SetMade = union | inter | without
+pub fn set_made[T](how: SetMade, l: ValueOf[T], r: ValueOf[T], tys: (TyId, TyId)) → Result[
+  ValueOf[T],
+  NoValue
+] = (
+  match (members(l), members(r))
+  | (@a, @b) when a ≠ none ∧ b ≠ none → Result.ok {
+    value = ValueOf.set { items = joined_sets(how, sets.set_of(a), sets.set_of(b)) }
+  }
+  | (none, _) → Result.err { error = NoValue.unread { ty = tys.0 } }
+  | _ → Result.err { error = NoValue.unread { ty = tys.1 } }
+)
+fn joined_sets[T](how: SetMade, a: set[T], b: set[T]) → set[T]
+  | union, @a, @b → a ∪ b
+  | inter, @a, @b → a ∩ b
+  | without, @a, @b → a ∖ b
+pub fn is_subset[T](l: ValueOf[T], r: ValueOf[T], tys: (TyId, TyId)) → Result[bool, NoValue] = (
+  match set_made(without, l, r, tys)
+  | ok { @value } → Result.ok { value = value = ValueOf.set { items = {} } }
+  | err { error = @why } → Result.err { error = why }
+)
+pub fn within[T](l: ValueOf[T], r: ValueOf[T]) → bool
+  | ValueOf.set { items = @a }, ValueOf.set { items = @b } → a ⊆ b
+  | @l, @r → l = r

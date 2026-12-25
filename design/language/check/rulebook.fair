@@ -1,0 +1,197 @@
+# fair
+use std.graph
+use std.sets
+use language.base { NonNeg, Severity }
+
+section rulebook_what_the_checks_read
+
+enum Seen =
+  | command { reading: Reading, covering: set[Tolerance] }
+  | tolerance { tolerance: Tolerance, covered: set[Reading] }
+  | capacity { capacity: Capacity }
+  | recursion { calls: set[RecursiveCall] }
+  | refined { refined: Refined }
+  | transition { events: list[Taken] }
+  | op_taken { event: Taken }
+  | secret { marked: Marked, reader: Part }
+  | written_file { wrote: Wrote }
+  | exec { step: Exec }
+  | folder { folder: Folder }
+  | world_fact { since: Version, assumed: Version }
+  | owned_path { written: Written, owned: Written }
+  | shape_pair { a: Shape, b: Shape, one_imports_the_other: bool }
+  | rule_text { shape: RuleShape? }
+  | program { arguments: list[Argument] }
+  | route { fields: set[RouteField], sends_body: bool }
+  | journey { journey: Journey }
+  | unread { looking: Looking }
+  | carried_line { line: FlowLoad, meets_a_capacity_or_quota: bool }
+  | sent { sent: Sent }
+  | carried_item { is_op: bool, is_taken: bool }
+  | waiting_call { from_a_responsive_part: bool, waits: bool }
+  | routine { stated: bool }
+  | plain { code: PlainCode }
+
+record Sent { is_op: bool, has_a_server_or_flow: bool, flows_from_its_sender: bool }
+
+enum Looking = secrets | world | deliver | frames
+record Journey { from: Item, to: Item, hops: set[graph.edge[Item]] }
+fn arrives(journey: Journey) → bool = journey.to ∈ graph.reach(journey.hops, { journey.from })
+
+section rulebook_what_each_check_finds
+
+type SaidCode = (text, Severity)
+
+fn errs(when_found: bool, spelled: text) → set[SaidCode] = (
+  match when_found | true → { (spelled, Severity.error) } | false → {}
+)
+fn warns(when_found: bool, spelled: text) → set[SaidCode] = (
+  match when_found | true → { (spelled, Severity.warning) } | false → {}
+)
+
+fn found_of(seen: Seen) → set[SaidCode] = (
+  match seen
+  | Seen.command { @reading, @covering } → cost_found(reading, covering)
+  | Seen.tolerance { @tolerance, @covered } → warns(is_stale(tolerance, covered), "cost.undecided")
+  | Seen.capacity { @capacity } → errs(is_over(capacity), "load.over")
+  | Seen.recursion { @calls } → errs(¬ recursion_ends(calls), "types.recursion")
+  | Seen.refined { @refined } → (
+    each gap ∈ refinement_gaps(refined) · ("refinement." ++ name_of(gap), Severity.error)
+  )
+  | Seen.transition { @events } → warns(is_never_taken(events), "composition.unreached")
+  | Seen.op_taken { @event } → warns(is_unraised(event), "composition.unraised")
+  | Seen.secret { @marked, @reader } → errs(leaks(marked, reader), "secrets.leak")
+  | Seen.written_file { @wrote } → errs(past_the_frame(wrote) ≠ {}, "frames.writes")
+  | Seen.exec { @step } → errs(¬ is_last_act(step), "process.exec")
+  | Seen.folder { @folder } → (
+    errs(holds_a_step(folder), "levels.form") ∪ errs(names_a_lower_part(folder), "levels.reach")
+  )
+  | Seen.world_fact { @since, @assumed } → errs(is_later(since, assumed), "world.version")
+  | Seen.owned_path { @written, @owned } → errs(path_overlaps(written, owned), "world.clobbers")
+  | Seen.shape_pair { @a, @b, @one_imports_the_other } → warns(
+    is_copied(a, b, one_imports_the_other),
+    "shapes.duplicate"
+  )
+  | Seen.rule_text { @shape } → shape_found(shape)
+  | Seen.program { @arguments } → (
+    each fault ∈ command_faults(arguments) · ("surface." ++ name_of(fault), Severity.error)
+  )
+  | Seen.route { @fields, @sends_body } → (
+    each fault ∈ route_faults(fields, sends_body) · ("surface." ++ name_of(fault), Severity.error)
+  )
+  | Seen.journey { @journey } → errs(¬ arrives(journey), "journeys.broken")
+  | Seen.unread { @looking } → warns(true, name_of(looking) ++ ".undecided")
+  | Seen.carried_line { @line, @meets_a_capacity_or_quota } → (
+    errs(rate_of(line) = Rate.grows ∧ meets_a_capacity_or_quota, "load.unbounded")
+    ∪ warns(hides_growth(line) ∧ rate_of(line) = Rate.grows, "load.conflict")
+    ∪ warns(rate_of(line) = Rate.unknown ∧ meets_a_capacity_or_quota, "load.unknown")
+  )
+  | Seen.sent { @sent } → send_found(sent)
+  | Seen.carried_item { is_taken = true, etc } → {}
+  | Seen.carried_item { is_op = true, etc } → { ("flows.unserved", Severity.note) }
+  | Seen.carried_item { etc } → { ("flows.untaken", Severity.warning) }
+  | Seen.waiting_call { @from_a_responsive_part, @waits } → errs(
+    from_a_responsive_part ∧ waits,
+    "waits.blocks"
+  )
+  | Seen.plain { @code } → { plain_found(code) }
+  | Seen.routine { @stated } → (
+    each owed ∈ { ("open.silent", Severity.note) } where ¬ stated · owed
+  )
+)
+
+type PlainCode = text where self ∈ plain_errors ∪ plain_warnings ∪ plain_notes
+const plain_errors: set[text] = {
+  "attrs.no_type",
+  "attrs.place",
+  "attrs.repeated",
+  "attrs.conflicts",
+  "attrs.missing",
+  "secrets.logged",
+  "world.outside",
+  "types.law",
+  "types.writes",
+  "types.servers",
+  "types.mismatch",
+  "machines.terminal",
+  "machines.shape",
+  "machines.refines",
+  "flows.unnamed",
+  "open.interim",
+  "surface.ungrouped",
+  "surface.global",
+  "surface.empty",
+  "surface.unsent",
+  "shapes.degenerate_fn",
+  "shapes.bool_table",
+  "shapes.prose_comment",
+  "cost.unknown",
+  "deliver.place",
+  "deliver.path",
+  "deliver.check"
+}
+const plain_warnings: set[text] = {
+  "world.by",
+  "world.overlap",
+  "flows.unraised",
+  "shapes.open_record",
+  "shapes.unused_hole"
+}
+const plain_notes: set[text] = { "flows.unsent", "flows.unbrought" }
+
+fn plain_found(code: PlainCode) → SaidCode = (
+  match (code ∈ plain_errors, code ∈ plain_warnings)
+  | (true, _) → (code, Severity.error)
+  | (_, true) → (code, Severity.warning)
+  | (_, _) → (code, Severity.note)
+)
+  rule a_plain_code_is_said_as_it_is must then result.0 = code
+
+fn send_found(sent: Sent) → set[SaidCode] = (
+  match (sent.is_op, sent.has_a_server_or_flow, sent.flows_from_its_sender)
+  | (true, false, _) → { ("flows.unowned", Severity.warning) }
+  | (true, true, false) → { ("flows.unrouted", Severity.warning) }
+  | (false, _, false) → { ("flows.uncarried", Severity.warning) }
+  | (_, _, _) → {}
+)
+  rule a_send_a_flow_carries_is_fine must then (
+    sent.has_a_server_or_flow ∧ sent.flows_from_its_sender ⇒ result = {}
+  )
+
+fn cost_found(reading: Reading, covering: set[Tolerance]) → set[SaidCode] = (
+  match costliest(reading)
+  | none → {}
+  | @breach → (
+    match grade_severity(grade_of(reading, covering))
+    | none → {}
+    | @severity → { ("cost." ++ name_of(breach), severity) }
+  )
+)
+  rule a_tolerated_cost_is_still_said must then result = {} ⇔ costliest(reading) = none
+
+fn shape_found(shape: RuleShape?) → set[SaidCode] = (
+  match shape | none → {} | @found → { (found.code(), Severity.error) }
+)
+
+section rulebook_interfaces
+
+pub type Value
+pub record Export { takes: set[Value], gives: set[Value] }
+pub enum InterfaceChange = removed | narrowed | widened
+
+pub fn interfaces(was: Export, now: Export?) → set[InterfaceChange] = (
+  match now
+  | none → { InterfaceChange.removed }
+  | @kept → (
+    (match was.takes ⊆ kept.takes | true → {} | false → { InterfaceChange.narrowed })
+    ∪ (match kept.gives ⊆ was.gives | true → {} | false → { InterfaceChange.widened })
+  )
+)
+  rule a_caller_of_the_old_export_is_served_where_nothing_is_found must then (
+    result = {} ⇔ now ≠ none ∧ was.takes ⊆ now.takes ∧ now.gives ⊆ was.gives
+  )
+
+section rulebook_kinds
+
+pub const proved_kinds: set[text] = { "steps", "machines", "model", "composition" }
+pub fn is_proved_code(code: Code) → bool = code.word ∈ proved_kinds

@@ -39,7 +39,7 @@ impl PartKey {
     }
 }
 
-/// Its saved word: a node's key, or a folder's repository directory (`design/` or `design/jobs/`).
+/// Its saved word: a node's key, or a folder's repository directory (the design's own, or that of its folder `jobs`).
 impl crate::Word for PartKey {
     fn word(&self) -> impl fmt::Display + '_ {
         fmt::from_fn(move |f| match self {

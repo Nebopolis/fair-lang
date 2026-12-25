@@ -1,0 +1,623 @@
+# fair
+use language.names { ComponentId, EffectId, FieldId, MachineId, OpId, VariantId }
+use language.syntax { Grade }
+use language.terms { ReadDepth }
+use language.types { StateSet }
+use std.graph
+use std.sets
+
+section laws_of_places_and_steps
+
+rule r_a_path_is_cut_only_where_it_reads_a_field_again must then (
+  ∀ root ∈ Root
+  · (
+    ∀ a, b ∈ FieldId
+    · (
+      a ≠ b
+      ⇒ (
+        Place.at(root, [a, b]) = Place { root, path = [a, b] }
+        ∧ Place.at(root, [a, b, a]) = Place { root, path = [a, b] }
+      )
+    )
+  )
+)
+rule r_an_argument_is_read_where_its_parameter_was must then (
+  ∀ site ∈ Site
+  · (
+    ∀ given_place ∈ Place
+    · (
+      ∀ `writes` ∈ bool
+      · (
+        ∀ root ∈ Root
+        · (
+          match root.passed()
+          | none → true
+          | @passed → (
+            site.args = [Arg { of = passed, place = given_place }]
+            ⇒ (
+              Place.whole(root).called(site.doer, site.args)
+              = Called.at { place = given_place.under([]) }
+            )
+          )
+        )
+      )
+    )
+  )
+)
+rule r_only_a_step_that_asks_nothing_is_always_taken must then (
+  ∀ step ∈ Step
+  · (
+    ∀ asks ∈ CaseAsks
+    · (
+      step.guard = Result.ok { value = Guard.asks { asks } } ∧ step.always_taken()
+      ⇒ asks = CaseAsks { holds = {}, fails = {}, pattern = none }
+    )
+  )
+)
+rule r_a_case_that_asks_nothing_is_always_taken must then (
+  ∀ step ∈ Step
+  · (
+    (
+      step.guard
+      = Result.ok {
+        value = Guard.asks { asks = CaseAsks { holds = {}, fails = {}, pattern = none } }
+      }
+      ⇒ step.always_taken()
+    )
+    ∧ (step.guard = Result.ok { value = Guard.untaken } ⇒ ¬ step.always_taken())
+    ∧ (step.guard = Result.ok { value = Guard.always } ⇒ step.always_taken())
+  )
+)
+rule r_a_target_that_is_the_same_state_moves_out_of_nothing must then (
+  ∀ goes ∈ Goes
+  · (
+    ∀ state, other ∈ VariantId
+    · (
+      (
+        goes = Goes.state { states = StateSet.are { each = [other] } }
+        ⇒ goes.moves_out_of(state)
+        ⇔ other ≠ state
+      )
+      ∧ (goes = Goes.exit ⇒ goes.moves_out_of(state))
+      ∧ (goes = Goes.stay ∨ goes = Goes.refuse ⇒ ¬ goes.moves_out_of(state))
+    )
+  )
+)
+rule r_a_case_takes_each_pair_its_line_names must then (
+  ∀ model ∈ MachineModel
+  · (
+    ∀ step ∈ model.steps
+    · (
+      ∀ state ∈ step.leaves()
+      · (
+        ∀ one ∈ step.takes()
+        · step.by ∈ StepBy.takers ∧ state ∈ model.sort ⇒ step ∈ model.takers(state, one.guard)
+      )
+    )
+  )
+)
+rule r_otherwise_answers_events_by_staying_and_ops_by_refusing must then (
+  ∀ model ∈ MachineModel
+  · (
+    ∀ state ∈ VariantId
+    · (
+      ∀ id ∈ VariantId
+      · (
+        ∀ op_id ∈ OpId
+        · (
+          ∀ brought ∈ bool
+          · (
+            (
+              model.untaken(state, Event.variant { id }, brought) = UntakenPair.stays
+              ⇔ model.otherwise.stays
+            )
+            ∧ (
+              model.untaken(state, Event.op { id = op_id }, brought) = UntakenPair.refused
+              ⇔ model.otherwise.refuses
+            )
+          )
+        )
+      )
+    )
+  )
+)
+
+section laws_of_routes_and_holding
+
+rule r_a_rule_over_a_run_is_the_progress_checks must then (
+  ∀ route ∈ Route
+  · (
+    ∀ held ∈ bool
+    · (
+      (route.over_run() ⇒ route.in_any_state(held))
+      ∧ (route.in_any_state(true) ⇒ route.over_run())
+      ∧ (
+        route.asked_by() is steps ∧ route.rule.stands = RuleStands.design
+        ⇒ route.in_any_state(false)
+      )
+    )
+  )
+)
+rule r_a_rule_on_an_op_is_known_by_its_occasion must then (
+  ∀ route ∈ Route · route.asked_by() is AskingCheck.op ⇒ route.rule.ops() ≠ {}
+)
+rule r_another_machines_rule_over_its_instance_is_not_held must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ `of` ∈ MachineId
+      · (
+        stated.route.rule.stands = RuleStands.machine { `of` }
+        ∧ `of` ≠ holding.model.id
+        ∧ stated.reads.reads_instance()
+        ⇒ ¬ holding.holds(stated)
+      )
+    )
+  )
+)
+rule r_a_rule_nothing_touches_is_not_held must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      stated.route.rule.stands = RuleStands.design
+      ∧ ¬ holding.serves(stated)
+      ∧ ¬ stated.near
+      ∧ ¬ holding.is_written(stated.reads)
+      ⇒ ¬ holding.holds(stated)
+    )
+  )
+)
+rule r_a_rule_that_reads_the_clock_is_held_near_it must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      stated.route.rule.stands = RuleStands.design
+      ∧ stated.near
+      ∧ stated.route.held_depth() = ReadDepth.state
+      ∧ stated.reads.meets_place(holding.clock)
+      ⇒ holding.holds(stated)
+    )
+  )
+)
+rule r_each_step_may_change_the_clock_and_a_move_the_state must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ step ∈ Step
+    · (
+      ∀ `reads` ∈ Reach
+      · (
+        (`reads`.meets_place(holding.clock) ⇒ holding.may_change(step, `reads`))
+        ∧ (
+          step.moves() ∧ `reads`.meets_place(holding.model.state)
+          ⇒ holding.may_change(step, `reads`)
+        )
+      )
+    )
+  )
+)
+rule r_an_event_rule_is_asked_only_where_its_event_is_seen must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ step ∈ Step
+      · (
+        stated.route.rule.on ≠ [] ∧ holding.asks(step, stated)
+        ⇒ (∃ one ∈ step.takes() · one.taken ∈ stated.named_events(holding.held))
+      )
+    )
+  )
+)
+rule r_a_step_that_ends_writes_no_member must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ step ∈ Step
+    · (
+      (step.ends() ⇒ ¬ holding.writes_member(step))
+      ∧ (
+        step.moves() ∧ ¬ step.ends() ∧ holding.model.instance.holds(holding.model.state)
+        ⇒ holding.writes_member(step)
+      )
+    )
+  )
+)
+
+section laws_of_flows_and_calls
+
+rule r_an_op_is_served_at_its_home_or_anywhere_it_is_carried must then (
+  ∀ flows ∈ DataFlow
+  · (
+    ∀ id ∈ OpId
+    · (
+      ∀ at, other ∈ Home
+      · (
+        (lookup(flows.servers, id) = { Server.carried } ⇒ flows.serves(id, at))
+        ∧ (
+          lookup(flows.servers, id) = { Server.home { home = at } }
+          ⇒ flows.serves(id, at) ∧ (other ≠ at ⇒ ¬ flows.serves(id, other))
+        )
+      )
+    )
+  )
+)
+rule r_a_send_arrives_over_a_line_that_names_it must then (
+  ∀ flows ∈ DataFlow
+  · (
+    ∀ line ∈ flows.lines
+    · (
+      ∀ item ∈ line.items
+      · flows.arrives(
+        Makes.send { items = { item } },
+        Home.component { id = line.from },
+        Home.component { id = line.to },
+        item
+      )
+    )
+  )
+)
+rule r_only_an_event_a_machine_takes_arrives_inside_a_folder must then (
+  ∀ flows ∈ DataFlow
+  · (
+    ∀ makes ∈ Makes
+    · (
+      ∀ from, to ∈ Home
+      · (
+        ∀ item ∈ FlowItem
+        · (
+          flows.lines = [] ∧ flows.arrives(makes, from, to, item)
+          ⇒ (
+            from = to
+            ∧ to is folder
+            ∧ item is event
+            ∧ makes is Makes.send
+            ∧ (∃ one ∈ flows.machines · one.home = to ∧ item ∈ one.taken)
+          )
+        )
+      )
+    )
+  )
+)
+rule r_each_way_an_event_may_come_brings_it must then (
+  ∀ flows ∈ DataFlow
+  · (
+    ∀ to ∈ Home
+    · (
+      ∀ id ∈ VariantId
+      · (
+        (id ∈ flows.timed ∪ flows.observed ⇒ flows.brings(to, Event.variant { id }, {}))
+        ∧ (
+          ∀ one ∈ flows.sent
+          · (
+            one.made ∧ one.makes = Makes.send { items = { FlowItem.event { id } } }
+            ⇒ flows.brings(to, Event.variant { id }, {})
+          )
+        )
+      )
+    )
+  )
+)
+rule r_an_op_comes_only_over_a_line_to_its_machine must then (
+  ∀ flows ∈ DataFlow
+  · (
+    ∀ to ∈ Home
+    · (
+      ∀ id ∈ OpId
+      · (
+        ∀ folder_parts ∈ set[ComponentId]
+        · (
+          flows.brings(to, Event.op { id }, folder_parts)
+          ⇔ (
+            ∃ line ∈ flows.lines
+            · Home.component { id = line.to } = to ∧ FlowItem.op { id } ∈ line.items
+          )
+        )
+      )
+    )
+  )
+)
+rule r_a_call_of_one_case_is_not_anothers must then (
+  ∀ sent ∈ Sent
+  · (
+    ∀ nth, other ∈ int
+    · (
+      sent.made ∧ sent.case = nth
+      ⇒ sent.crosses_with(nth) ∧ (sent.crosses_with(other) ⇒ other = nth)
+    )
+  )
+)
+rule r_what_stands_under_a_holder_is_reached_from_it must then (
+  ∀ impact ∈ ImpactGraph
+  · ∀ edge ∈ impact.under · edge.to ≠ edge.from ⇒ edge.to ∈ impact.descendants(edge.from)
+)
+rule r_a_served_op_is_waited_for_by_its_answer_alone must then (
+  ∀ id ∈ OpId
+  · (
+    ∀ effect_id ∈ EffectId
+    · (
+      ∀ inside ∈ list[CallWait]
+      · waits_of(CallKind.served { id }, effect_id, inside) = [CallWait.answered { id }]
+    )
+  )
+)
+
+section laws_of_finite_models_and_statements
+
+rule r_an_implication_fails_only_where_its_premise_holds must then (
+  ∀ lhs, rhs ∈ StateExpr
+  · (
+    ∀ phase ∈ text
+    · (
+      ∀ fields, inputs ∈ map[text, text]
+      · (
+        StateExpr.implied { lhs, rhs }.eval(phase, fields, inputs)
+        ⇔ StateExpr.any { of = [StateExpr.negated { of = lhs }, rhs] }.eval(phase, fields, inputs)
+      )
+    )
+  )
+)
+rule r_all_holds_where_none_fails must then (
+  ∀ a, b ∈ StateExpr
+  · (
+    ∀ phase ∈ text
+    · (
+      ∀ fields, inputs ∈ map[text, text]
+      · (
+        StateExpr.all { of = [a, b] }.eval(phase, fields, inputs)
+        ⇔ a.eval(phase, fields, inputs) ∧ b.eval(phase, fields, inputs)
+      )
+    )
+  )
+)
+rule r_an_expression_reads_its_place_alone must then (
+  ∀ field, value, phase ∈ text
+  · (
+    ∀ fields, inputs ∈ map[text, text]
+    · (
+      StateExpr.phase_is { phase }.eval(phase, fields, inputs)
+      ∧ (
+        StateExpr.field_is { field, value }.eval(phase, fields, inputs)
+        ⇔ lookup(fields, field) = value
+      )
+      ∧ (
+        StateExpr.input_is { input = field, value }.eval(phase, fields, inputs)
+        ⇔ lookup(inputs, field) = value
+      )
+    )
+  )
+)
+rule r_an_input_is_read_wherever_it_stands must then (
+  ∀ expr, other ∈ StateExpr
+  · (
+    expr.reads_input()
+    ⇒ (
+      StateExpr.negated { of = expr }.reads_input()
+      ∧ StateExpr.any { of = [other, expr] }.reads_input()
+      ∧ StateExpr.all { of = [other, expr] }.reads_input()
+      ∧ StateExpr.implied { lhs = other, rhs = expr }.reads_input()
+      ∧ StateExpr.implied { lhs = expr, rhs = other }.reads_input()
+    )
+  )
+)
+rule r_an_excluded_value_is_the_only_one_left_out must then (
+  ∀ field ∈ StateFieldSpec
+  · (
+    ∀ value ∈ text
+    · (
+      ∀ one ∈ field.domain
+      · (
+        (one ∈ FieldNext.exclude { value }.values(field, "", {}) ⇔ one ≠ value)
+        ∧ (one ∈ FieldNext.among { values = [value] }.values(field, "", {}) ⇔ one = value)
+      )
+    )
+  )
+)
+rule r_arms_that_fix_different_unknowns_do_not_agree must then (
+  ∀ a, b ∈ Fixes
+  · (
+    Fixes.split { arms = [a, b] }.arms_agree()
+    ⇒ a.unknowns() = b.unknowns() ∧ a.arms_agree() ∧ b.arms_agree()
+  )
+)
+rule r_a_part_that_leaves_inputs_out_leaves_the_whole_open must then (
+  ∀ a, b ∈ Fixes
+  · (
+    ¬ a.covers_every_input()
+    ⇒ (
+      ¬ Fixes.split { arms = [b, a] }.covers_every_input()
+      ∧ ¬ Fixes.in_turn { parts = [b, a] }.covers_every_input()
+    )
+  )
+)
+rule r_an_argument_that_must_be_written_has_no_other_source must then (
+  ∀ field ∈ ArgumentField
+  · (
+    ¬ field.omittable()
+    ⇔ (
+      field
+      = ArgumentField {
+        form = field.form,
+        optional = false,
+        has_default = false,
+        in_optional_group = false,
+        has_variable = false
+      }
+      ∧ field.form ≠ FlatForm.listed
+    )
+  )
+)
+rule r_an_answer_with_no_content_has_no_body must then (
+  ∀ code ∈ { 199, 200, 204, 205, 304, 404 }
+  · Status { code }.sends_body() ⇔ code ∈ { 200, 205, 404 }
+)
+rule r_a_result_that_gives_more_is_widened must then (
+  ∀ was, now ∈ Signature
+  · changed_from(now, was).widened ⇒ was.gives ≠ none ∧ now.gives ≠ none ∧ was.gives ≠ now.gives
+)
+
+section laws_of_who_serves_and_who_ends
+
+rule r_no_op_a_transition_takes_is_served_by_a_rule must then (
+  ∀ serving ∈ Serving · ∀ own ∈ bool · serving.taken_at_home ∧ ¬ own ⇒ serving.serves_by(own) = none
+)
+rule r_two_machines_that_could_serve_an_op_leave_it_to_neither must then (
+  ∀ serving ∈ Serving · length(serving.ruling) > 1 ⇒ serving.serves_by(false) = none
+)
+rule r_a_refusal_ends_no_run must then (
+  ∀ step ∈ Step
+  · (
+    ∀ `terminal` ∈ set[VariantId]
+    · step.to = Result.ok { value = Goes.refuse } ⇒ step.ends() ∧ ¬ step.ends_run(`terminal`)
+  )
+)
+rule r_cases_of_one_transition_never_overlap must then (
+  ∀ model ∈ MachineModel
+  · (
+    ∀ step, other ∈ Step
+    · (
+      ∀ state ∈ VariantId
+      · ∀ event ∈ Event · model.overlaps(step, other, state, event) ⇒ step.at ≠ other.at
+    )
+  )
+)
+rule r_what_may_hold_is_assumed_before_no_step must then (
+  ∀ stated ∈ StatedRule · stated.route.rule.grade = Grade.may ⇒ ¬ stated.is_assumed_before_a_step()
+)
+
+section laws_of_what_is_left_silent_otherwise
+
+rule r_what_arrives_over_one_line_is_what_it_carries_between_its_ends must then (
+  ∀ flows ∈ DataFlow
+  · (
+    ∀ line ∈ FlowLine
+    · (
+      ∀ id ∈ OpId
+      · (
+        ∀ from, to ∈ Home
+        · (
+          ∀ item ∈ FlowItem
+          · (
+            flows.lines = [line] ∧ flows.arrives(Makes.call { id }, from, to, item)
+            ⇒ (
+              from = Home.component { id = line.from }
+              ∧ to = Home.component { id = line.to }
+              ∧ item = FlowItem.op { id }
+              ∧ flows.line_carries(line, id)
+            )
+          )
+        )
+      )
+    )
+  )
+)
+rule r_a_run_ends_where_its_step_exits_or_can_only_stop must then (
+  ∀ step ∈ Step
+  · (
+    ∀ state ∈ VariantId
+    · (
+      ∀ `terminal` ∈ set[VariantId]
+      · (
+        (step.to = Result.ok { value = Goes.exit } ⇒ step.ends_run(`terminal`))
+        ∧ (
+          step.to = Result.ok { value = Goes.state { states = StateSet.are { each = [state] } } }
+          ⇒ step.ends_run(`terminal`)
+          ⇔ state ∈ `terminal`
+        )
+      )
+    )
+  )
+)
+rule r_a_step_that_exits_or_refuses_is_asked_no_rule must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · ∀ step ∈ Step · holding.asks(step, stated) ⇒ holding.holds(stated) ∧ ¬ step.ends()
+  )
+)
+rule r_a_held_event_rule_is_asked_where_its_event_is_seen must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ step ∈ Step
+      · (
+        ∀ one ∈ step.takes()
+        · (
+          holding.holds(stated)
+          ∧ ¬ step.ends()
+          ∧ stated.route.rule.on ≠ []
+          ∧ one.taken ∈ stated.named_events(holding.held)
+          ⇒ holding.asks(step, stated)
+        )
+      )
+    )
+  )
+)
+rule r_a_step_rule_of_no_event_is_asked_across_each_step must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ step ∈ Step
+      · (
+        holding.holds(stated)
+        ∧ ¬ step.ends()
+        ∧ stated.route.rule.on = []
+        ∧ stated.route.held_depth() = ReadDepth.step
+        ⇒ holding.asks(step, stated)
+      )
+    )
+  )
+)
+rule r_a_footprint_covers_what_its_own_line_names must then (
+  ∀ drafts ∈ Drafts
+  · (
+    ∀ callee ∈ sets.keys(drafts.own)
+    · (
+      ∀ place ∈ Place
+      · (
+        match (lookup(drafts.own, callee), lookup(effects_of(drafts), callee))
+        | (@draft, @print) when draft ≠ none ∧ print ≠ none → (
+          (draft.writes.covers(place) ⇒ print.writes.covers(place))
+          ∧ (draft.reads.covers(place) ⇒ print.reads.covers(place))
+        )
+        | _ → false
+      )
+    )
+  )
+)
+rule r_a_line_that_says_nothing_otherwise_answers_nothing must then (
+  ∀ model ∈ MachineModel
+  · (
+    ∀ ops ∈ list[OpId]
+    · (
+      ∀ events ∈ list[VariantId]
+      · (
+        model.otherwise = Otherwise { stays = false, refuses = false }
+        ⇒ otherwise_steps(model, ops, events) = []
+      )
+    )
+  )
+)
+rule r_an_assumed_rule_is_given_only_where_it_says_something must then (
+  ∀ open ∈ OpenReads
+  · (
+    open.given_law()
+    ⇒ ¬ open.route.rule.reads_state ∧ ¬ open.route.over_run() ∧ (open.open ≠ {} ∨ open.says_of ≠ {})
+  )
+)
+rule r_a_rule_over_what_nothing_changes_holds_before_each_step must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ changed ∈ Reach
+      · (
+        (holding.is_at_rest(stated, changed) ⇒ holding.starts_by(stated, changed))
+        ∧ (changed is everything ⇒ ¬ holding.is_at_rest(stated, changed))
+      )
+    )
+  )
+)

@@ -1,0 +1,132 @@
+# fair
+use language.base { NonNeg }
+use std.sets
+use std.strings
+
+section what_a_derive_reads
+
+pub enum Ty = param { name: text } | path { name: text, args: list[Ty] }
+pub record Field { ty: Ty, is_text: bool }
+pub record Item { ident: text, params: list[text], shapes: list[list[Field]]? }
+pub enum Refused =
+  | a_union
+  | no_version_parameter
+  | a_key_missing
+  | no_field
+  | not_one_declared_name
+  | a_parameter
+  | not_one_payload
+  | not_a_name
+  | a_word_twice
+  | not_a_unit
+  | no_kind
+  | a_keyword
+  | finds_no_role
+  | not_one_layered_table
+
+fn unless_refused[T](why: Refused?, made: T) → Result[T, Refused] ∈ Result[T, Refused] where (
+  match self | Result.ok { @value } → why = none ∧ value = made | Result.err → why ≠ none
+)
+fn last_of[T](items: list[T]) → T? = nth(items, length(items) - 1)
+
+section every_field_takes_part
+
+fn every_field(item: Item) → Result[list[list[Ty]], Refused] = (
+  match item.shapes
+  | none → Result.err { error = Refused.a_union }
+  | @shapes → Result.ok { value = field_types(shapes) }
+)
+fn field_types(shapes: list[list[Field]]) → list[list[Ty]] = each shape ∈ shapes · types_of(shape)
+fn types_of(shape: list[Field]) → list[Ty] = each f ∈ shape · f.ty
+
+pub record LeafBound { ty: Ty, as_text: bool }
+fn holds_self(ty: Ty, ident: text) → bool
+  | Ty.param, _ → false
+  | Ty.path { @name, @args }, _ → (
+    name = ident ∨ name = "Self" ∨ (∃ arg ∈ args · holds_self(arg, ident))
+  )
+fn beside_self(ty: Ty, ident: text) → set[Ty]
+  | Ty.path { @name, @args }, _ when holds_self(ty, ident) → (
+    match name = ident ∨ name = "Self"
+    | true → {}
+    | false → sets.union_all(each arg ∈ args · beside_self(arg, ident))
+  )
+  | @whole, _ → { whole }
+  rule no_bound_asks_the_impl_being_written must then ∀ bound ∈ result · ¬ holds_self(bound, ident)
+fn leaf_bounds(ident: text, shapes: list[list[Field]]) → set[LeafBound] = sets.union_all(
+  each shape ∈ sets.set_of(shapes)
+  · sets.union_all(
+    each f ∈ sets.set_of(shape)
+    · each ty ∈ beside_self(f.ty, ident) · LeafBound { ty, as_text = f.is_text }
+  )
+)
+
+section a_form_at_another_version
+
+pub enum FieldMap = by_the_mapper | boxed_by_the_mapper | by_its_own_type { bounds: set[Ty] }
+pub record MapImpl { fields: list[list[FieldMap]] }
+  pub op asks_map_var(self) → bool = (
+    ∃ shape ∈ self.fields
+    · ∃ f ∈ shape · f = FieldMap.by_the_mapper ∨ f = FieldMap.boxed_by_the_mapper
+  )
+
+fn field_map(ident: text, version: text, ty: Ty) → FieldMap = (
+  match ty
+  | _ when ty = Ty.param { name = version } → FieldMap.by_the_mapper
+  | _ when (
+    ty = Ty.path { name = "Box", args = [Ty.param { name = version }] }
+  ) → FieldMap.boxed_by_the_mapper
+  | _ → FieldMap.by_its_own_type {
+    bounds = beside_self(ty, ident) ∖ { Ty.param { name = version } }
+  }
+)
+  rule the_bare_version_is_never_bound must then (
+    match result
+    | FieldMap.by_its_own_type { @bounds } → Ty.param { name = version } ∉ bounds
+    | _ → true
+  )
+fn map_impl(ident: text, version: text, shapes: list[list[Field]]) → MapImpl = MapImpl {
+  fields = each shape ∈ shapes · shape_map(ident, version, shape)
+}
+fn shape_map(ident: text, version: text, shape: list[Field]) → list[FieldMap] = (
+  each f ∈ shape · field_map(ident, version, f.ty)
+)
+
+section fields_as_a_row
+
+pub enum Row = one { ty: Ty } | pair { front: Row, last: Ty }
+fn row_of(fields: list[Ty]) → Row?
+  | [] → none
+  | [@only, ...@rest] → extended(Row.one { ty = only }, rest)
+  rule only_a_struct_with_no_field_has_no_row must then result = none ⇔ fields = []
+fn extended(row: Row, rest: list[Ty]) → Row
+  | _, [] → row
+  | _, [@next, ...@more] → extended(Row.pair { front = row, last = next }, more)
+  rule an_extended_row_adds_the_rest_after must then flat(result) = flat(row) ++ rest
+fn flat(row: Row) → list[Ty]
+  | Row.one { @ty } → [ty]
+  | Row.pair { @front, @last } → flat(front) ++ [last]
+
+section one_of_several_arms
+
+pub record ChoiceAsked { store: bool, shape: bool, sealed: bool, generic: bool }
+pub enum Holds = nothing | one_value | other
+pub record ChoiceVariant { name: text, holds: Holds, arm: bool }
+pub record ChoiceShape { sealed: bool, arms: list[ChoiceVariant] }
+  pub op read(self, starts: set[text]) → text? = first_started(self.arms, starts)
+
+fn choice_refused(asked: ChoiceAsked, variants: list[ChoiceVariant]) → Refused? = (
+  match asked.generic
+  | true → Refused.a_parameter
+  | _ when ¬ asked.store ∨ ¬ asked.shape ∨ (∃ v ∈ variants · ¬ v.arm) → Refused.a_key_missing
+  | _ when (
+    ∃ v ∈ variants · v.holds ≠ Holds.one_value ∧ ¬ (asked.sealed ∧ v.holds = Holds.nothing)
+  ) → Refused.not_one_payload
+  | _ → none
+)
+fn first_started(arms: list[ChoiceVariant], starts: set[text]) → text?
+  | [], _ → none
+  | [@arm, ...@rest], _ → (
+    match arm.name ∈ starts | true → arm.name | false → first_started(rest, starts)
+  )
+  rule a_miss_means_no_arm_starts must then result = none ⇔ (∀ arm ∈ arms · arm.name ∉ starts)

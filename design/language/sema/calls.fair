@@ -1,0 +1,67 @@
+# fair
+use language.names { Callable, ComponentId, Doer, MachineId }
+use std.graph
+use std.sets
+
+section who_calls_whom
+
+enum Caller =
+  | `machine` { id: MachineId }
+  | callable { of: Callable }
+  | doer { of: Doer }
+  | `component` { id: ComponentId }
+
+record Calls { edges: set[graph.edge[Caller]] }
+  op reach(self, from: Caller) → set[Caller] = graph.reach(self.edges, { from })
+  op on_cycle(self, `of`: Caller) → bool = (
+    `of` ∈ graph.reach(self.edges, graph.next_of(self.edges, `of`))
+  )
+  op recursion_scc(self, `of`: Caller) → set[Caller] = (
+    match `of` is callable ∧ self.on_cycle(`of`)
+    | false → {}
+    | true → (each one ∈ self.reach(`of`) where one is callable ∧ `of` ∈ self.reach(one) · one)
+  )
+  op component_reaching(
+    self,
+    routine: Caller,
+    stands_in: map[Caller, ComponentId]
+  ) → ComponentId? = (
+    match sets.union_all(
+      each edge ∈ self.edges
+      where edge.from ≠ routine ∧ routine ∈ self.reach(edge.from)
+      · match lookup(stands_in, edge.from) | none → {} | @id → { id }
+    )
+    | @found when length(found) = 1 → (match (min id ∈ found by true) | @id → id)
+    | _ → none
+  )
+
+rule r_a_routine_that_calls_itself_is_its_own_recursion must then (
+  ∀ callee ∈ Callable
+  · (
+    match (
+      Caller.callable { of = callee },
+      Calls {
+        edges = {
+          graph.edge {
+            from = Caller.callable { of = callee },
+            to = Caller.callable { of = callee }
+          }
+        }
+      }
+    )
+    | (@itself, @calls) → calls.on_cycle(itself) ∧ itself ∈ calls.recursion_scc(itself)
+  )
+)
+rule r_every_member_of_a_recursion_reaches_every_other must then (
+  ∀ calls ∈ Calls
+  · (
+    ∀ `of` ∈ Caller
+    · ∀ one ∈ calls.recursion_scc(`of`) · one ∈ calls.reach(`of`) ∧ `of` ∈ calls.reach(one)
+  )
+)
+rule r_callers_in_two_components_give_no_one_component must then (
+  ∀ calls ∈ Calls · ∀ routine ∈ Caller · calls.component_reaching(routine, {}) = none
+)
+rule r_effects_that_call_each_other_are_no_recursion_to_descend must then (
+  ∀ calls ∈ Calls · ∀ `of` ∈ Doer · calls.recursion_scc(Caller.doer { `of` }) = {}
+)

@@ -1,0 +1,320 @@
+# fair
+use std.git { git }
+use std.observed { fact, observed }
+use std.sets
+use std.strings
+
+section names
+
+const lower_letters: text = "abcdefghijklmnopqrstuvwxyz"
+const upper_letters: text = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+const decimal_digits: text = "0123456789"
+const carriage_return: text = ""
+
+pub record Name { text: (text where is_name(self)) }
+  provides Word
+    op word = this.text
+  pub op parse(raw: text) → Result[Name, Unparsed] = read_as(
+    raw,
+    "name",
+    match is_name(raw) | true → Name { text = raw } | false → none
+  )
+  pub op fixed(raw: (text where is_name(self))) → Name = Name { text = raw }
+    via reject { kind = compile_fail }
+  pub op numbered(self, number: NonNeg) → Name
+    rule the_name_then_the_number must then result.text = self.text ++ strings.decimal(number)
+  pub op run(raw: text) → text = strings.join(leading(strings.chars(raw)), "")
+
+fn leading(chars: list[text]) → list[text]
+  | [@c, ...@rest] when strings.contains(name_chars, c) → [c] ++ leading(rest)
+  | _ → []
+
+const name_chars: text = lower_letters ++ upper_letters ++ decimal_digits ++ "_"
+
+fn is_name(raw: text) → bool = (
+  all_in(raw, name_chars)
+  ∧ (
+    match strings.head(raw, 1)
+    | "" → false
+    | @c → strings.contains(lower_letters ++ upper_letters, c)
+  )
+)
+
+pub record Cell { text: (text where is_valid_cell(self)) }
+  provides Word
+    op word = this.text
+  pub op parse(raw: text) → Result[Cell, Unparsed] = read_as(
+    raw,
+    "cell",
+    match is_valid_cell(raw) | true → Cell { text = raw } | false → none
+  )
+
+pub fn is_valid_cell(raw: text) → bool = (
+  raw ≠ "" ∧ trim(raw) = raw ∧ ¬ (∃ c ∈ ["\t", "\n", carriage_return] · strings.contains(raw, c))
+)
+
+pub record ModelName { text: (text where self ≠ "") }
+  provides Word
+    op word = this.text
+  pub op parse(raw: text) → Result[ModelName, Unparsed] = read_as(
+    raw,
+    "model's name",
+    match raw | "" → none | _ → ModelName { text = raw }
+  )
+
+pub record CrateName { written: (text where self ≠ ""), rust: text } where (
+  rust = replaced(written, "-", "_")
+)
+  provides Word
+    op word = this.rust
+  pub op parse(raw: text) → Result[CrateName, Unparsed] = read_as(
+    raw,
+    "crate name",
+    match raw | "" → none | _ → CrateName { written = raw, rust = replaced(raw, "-", "_") }
+  )
+  pub op fixed(
+    raw: (text where self ≠ "" ∧ ¬ strings.contains(self, "-"))
+  ) → CrateName = CrateName { written = raw, rust = replaced(raw, "-", "_") }
+    via reject { kind = compile_fail }
+  pub op same(self, other: CrateName) → bool = self.rust = other.rust
+  pub op own(self) → bool = self.rust ∈ own_library
+
+pub const own_library: list[text] = ["std", "core", "alloc"]
+
+const refused_names: list[text] = ["2x", "_x", "a-b", ""]
+const refused_cells: list[text] = [
+  "",
+  " lead",
+  "trail ",
+  "a\tb",
+  "a\nb",
+  "a" ++ carriage_return ++ "b"
+]
+
+rule r_a_name_starts_with_a_letter must then (
+  (∀ raw ∈ refused_names · Name.parse(raw) = refused_read("name", raw))
+  ∧ (∀ raw ∈ ["held", "of_2", "X"] · Name.parse(raw) = Result.ok { value = Name { text = raw } })
+  ∧ (∀ raw ∈ ["", "(x)", " held"] · Name.run("of_2" ++ raw) = "of_2")
+)
+
+rule r_a_cell_is_one_trimmed_line must then (
+  (∀ raw ∈ refused_cells · Cell.parse(raw) = refused_read("cell", raw))
+  ∧ Cell.parse("valid cell") = Result.ok { value = Cell { text = "valid cell" } }
+  ∧ ModelName.parse("") = refused_read("model's name", "")
+  ∧ CrateName.parse("") = refused_read("crate name", "")
+)
+
+rule r_a_crate_is_one_crate_in_either_spelling must then (
+  ∀ name ∈ own_library
+  · (
+    match (CrateName.parse(name ++ "-x"), CrateName.parse(name ++ "_x"), CrateName.parse(name))
+    | (
+      Result.ok { value = @dashed },
+      Result.ok { value = @plain },
+      Result.ok { value = @library }
+    ) → (
+      dashed.same(plain)
+      ∧ dashed.word() = plain.written
+      ∧ dashed.written ≠ plain.written
+      ∧ library.own()
+      ∧ ¬ dashed.own()
+      ∧ ¬ dashed.same(library)
+    )
+    | _ → false
+  )
+)
+
+section branches
+
+const heads: text = "refs/heads/"
+
+pub record BranchName { name: (text where git_takes_branch(self)) }
+  provides Word
+    op word = this.name
+  pub op parse(raw: text) → Result[BranchName, Unparsed] = read_as(
+    raw,
+    "branch name",
+    branch_of(raw)
+  )
+  pub op fixed(
+    raw: (text where literal_steps(self) ≠ none ∧ ¬ starts_with(self, "-"))
+  ) → BranchName = BranchName { name = raw }
+    via reject { kind = compile_fail }
+  pub op dashed(self, next: BranchName) → BranchName
+    rule a_dash_parts_the_two must then result.name = self.name ++ "-" ++ next.name
+  pub op of_ref(full: text) → BranchName? = (
+    match split_once(full, heads) | ("", @name) → branch_of(name) | _ → none
+  )
+  pub op full_ref(self) → text = heads ++ self.name
+
+fn branch_of(raw: text) → BranchName? = (
+  match git_takes_branch(raw) | true → BranchName { name = raw } | false → none
+)
+
+fn git_takes_branch(raw: text) → bool ∈ bool where (
+  (raw = "" ∨ starts_with(raw, "-") ∨ strings.ends_with(raw, ".lock") ⇒ ¬ self)
+  ∧ (
+    (∃ sign ∈ ["..", " ", "~", "^", ":", "?", "*", "[", "\\"] · strings.contains(raw, sign))
+    ⇒ ¬ self
+  )
+  ∧ (literal_steps(raw) ≠ none ∧ ¬ starts_with(raw, "-") ⇒ self)
+)
+  via observed { of = git }
+  via fact { of = git, source = "git-check-ref-format(1)" }
+
+rule r_git_takes_two_branches_joined_by_a_dash must by assumption then (
+  ∀ a, b ∈ BranchName · git_takes_branch(a.name ++ "-" ++ b.name)
+)
+  via fact { of = git, source = "git-check-ref-format(1)" }
+
+pub fn literal_steps(raw: text) → NonNeg? = (
+  match (
+    ∀ step ∈ parts(raw, "/") · step ≠ "" ∧ all_in(step, lower_letters ++ decimal_digits ++ "-_")
+  )
+  | true → length(parts(raw, "/"))
+  | false → none
+)
+
+const option_like: text = "-bad"
+const literal_branch: text = "feature/one"
+
+rule r_git_takes_a_literal_and_no_option must then (
+  BranchName.parse(option_like) = refused_read("branch name", option_like)
+  ∧ BranchName.parse("") = refused_read("branch name", "")
+  ∧ BranchName.of_ref(heads ++ option_like) = none
+  ∧ BranchName.of_ref(literal_branch) = none
+  ∧ BranchName.of_ref(heads ++ literal_branch) = BranchName { name = literal_branch }
+  ∧ BranchName { name = literal_branch }.full_ref() = "refs/heads/feature/one"
+  ∧ literal_steps(literal_branch) = 2
+  ∧ literal_steps("a//b") = none
+  ∧ literal_steps("A") = none
+)
+
+pub opaque record NameWord { word: (text where is_name_word(self)) }
+  pub op fixed(raw: (text where is_name_word(self))) → NameWord = NameWord { word = raw }
+    via reject { kind = compile_fail }
+  pub op numbered(value: Numbered) → NameWord ∈ NameWord where self.word = value.word()
+  pub op from_job(job: JobHash) → NameWord ∈ NameWord where self.word = job.word()
+  pub op dashed(self, next: NameWord) → NameWord
+    rule a_dash_parts_the_two must then result.word = self.word ++ "-" ++ next.word
+  pub op as_branch(self) → BranchName
+    rule the_branch_of_the_same_text must then result.name = self.word
+
+fn is_name_word(raw: text) → bool = (
+  raw ≠ ""
+  ∧ all_in(raw, lower_letters ++ decimal_digits ++ "-")
+  ∧ ¬ (starts_with(raw, "-") ∨ strings.ends_with(raw, "-") ∨ strings.contains(raw, "--"))
+)
+
+const no_name_words: list[text] = ["", "-a", "a-", "a--b", "A", "a_b", "a/b"]
+
+rule r_a_name_word_has_single_dashes_inside must then (
+  (∀ raw ∈ no_name_words · ¬ is_name_word(raw)) ∧ (∀ raw ∈ ["fair-base", "3"] · is_name_word(raw))
+)
+
+pub rule r_a_name_word_is_a_branch_git_takes must then ∀ w ∈ NameWord · git_takes_branch(w.word)
+  via upto { size = 3 }
+
+section closed_choices
+
+pub enum Speaker = person | supervisor
+  provides Word
+    op word = name_of(this)
+  pub op is_supervisor(self) → bool = self = Speaker.supervisor
+  pub op phrase(self) → text
+    | Speaker.person → "a person"
+    | Speaker.supervisor → "the job's supervisor"
+  pub op parse(raw: text) → Result[Speaker, Unparsed] = read_as(
+    raw,
+    "speaker",
+    min s ∈ Speaker where s.word() = raw by s.word()
+  )
+
+pub enum CallAgain = start | finish | finish_or_drop
+  via wire { case = snake }
+
+pub enum Tier = light | standard | strong
+  provides Word
+    op word = name_of(this)
+  pub op next(self) → Tier?
+    | Tier.light → Tier.standard
+    | Tier.standard → Tier.strong
+    | Tier.strong → none
+  pub op parse(raw: text) → Result[Tier, Unparsed] = read_as(
+    raw,
+    "model's tier",
+    min t ∈ Tier where t.word() = raw by t.word()
+  )
+
+rule r_every_tier_climbs_to_strong must then (
+  ∀ t ∈ Tier
+  · (
+    (t.next() = none ⇔ t = Tier.strong)
+    ∧ (t.next() = Tier.strong ⇔ t = Tier.standard)
+    ∧ (t.next() = Tier.standard ⇔ t = Tier.light)
+  )
+)
+
+rule r_only_the_supervisor_speaks_as_one must then (
+  ∀ s ∈ Speaker · s.is_supervisor() ⇔ s ≠ Speaker.person
+)
+
+pub enum RustMap =
+  | b_tree via wire_name { name = "BTreeMap" }
+  | hash via wire_name { name = "HashMap" }
+
+pub enum NonZeroInt =
+  | u8 via wire_name { name = "NonZeroU8" }
+  | u16 via wire_name { name = "NonZeroU16" }
+  | u32 via wire_name { name = "NonZeroU32" }
+  | u64 via wire_name { name = "NonZeroU64" }
+  | u128 via wire_name { name = "NonZeroU128" }
+  | usize via wire_name { name = "NonZeroUsize" }
+  | i8 via wire_name { name = "NonZeroI8" }
+  | i16 via wire_name { name = "NonZeroI16" }
+  | i32 via wire_name { name = "NonZeroI32" }
+  | i64 via wire_name { name = "NonZeroI64" }
+  | i128 via wire_name { name = "NonZeroI128" }
+  | isize via wire_name { name = "NonZeroIsize" }
+
+pub rule r_rust_types_are_spelled_as_rust_names_them must then (
+  (∀ m ∈ RustMap · strings.ends_with(name_of(m), "Map"))
+  ∧ (∀ n ∈ NonZeroInt · starts_with(name_of(n), "NonZero"))
+)
+
+section nearness
+
+pub fn distance[T](a: list[T], b: list[T]) → NonNeg ∈ NonNeg where (
+  match (a, b)
+  | ([], _) → self = length(b)
+  | (_, []) → self = length(a)
+  | ([@x, ...@xs], [@y, ...@ys]) → (
+    match x = y
+    | true → self = distance(xs, ys)
+    | false → self = 1 + (min n ∈ [distance(xs, ys), distance(xs, b), distance(a, ys)] · n)
+  )
+)
+
+pub fn closest(name: list[text], candidates: list[list[text]]) → list[NonNeg] ∈ list[NonNeg] where (
+  sets.distinct(self)
+  ∧ (
+    ∀ at ∈ 0 .. length(candidates) - 1
+    · at ∈ self ⇔ is_nearest(name, candidates, nth(candidates, at))
+  )
+  ∧ (∀ at ∈ self · 0 ≤ at ∧ at < length(candidates))
+  ∧ (∀ a, b ∈ self · sets.precedes(self, a, b) ⇒ a < b)
+)
+
+fn is_nearest(name: list[text], candidates: list[list[text]], held: list[text]?) → bool = (
+  held ≠ none
+  ∧ near_enough(name, held)
+  ∧ (
+    ∀ other ∈ candidates
+    where near_enough(name, other)
+    · distance(name, held) ≤ distance(name, other)
+  )
+)
+
+fn near_enough(name: list[text], other: list[text]) → bool = (
+  distance(name, other) × 3 ≤ length(name) ∨ distance(name, other) × 3 ≤ length(other)
+)

@@ -1,0 +1,166 @@
+# fair
+use language.names { Sym }
+
+section numbers_an_operator_joins
+
+pub enum NumKind = int | ratio | time | duration | quantity { root: Sym }
+  subset bare = int | ratio
+
+pub enum NoRule = units | moment | dimension | kinds
+
+fn in_one_unit(a: Sym, b: Sym, gives_kind: NumKind) → Result[NumKind, NoRule] = (
+  match a = b
+  | true → Result.ok { value = gives_kind }
+  | false → Result.err { error = NoRule.units }
+)
+
+pub fn `sum`(left: NumKind, right: NumKind) → Result[NumKind, NoRule]
+  | NumKind.int, NumKind.int → Result.ok { value = NumKind.int }
+  | NumKind.bare, NumKind.bare → Result.ok { value = NumKind.ratio }
+  | NumKind.quantity { root = @a }, NumKind.quantity { root = @b } → in_one_unit(a, b, left)
+  | NumKind.duration, NumKind.duration → Result.ok { value = NumKind.duration }
+  | NumKind.time, NumKind.duration → Result.ok { value = NumKind.time }
+  | NumKind.duration, NumKind.time → Result.ok { value = NumKind.time }
+  | NumKind.time, NumKind.time → Result.err { error = NoRule.moment }
+  | _, _ → Result.err { error = NoRule.kinds }
+
+pub fn difference(left: NumKind, right: NumKind) → Result[NumKind, NoRule]
+  | NumKind.time, NumKind.time → Result.ok { value = NumKind.duration }
+  | NumKind.duration, NumKind.time → Result.err { error = NoRule.moment }
+  | _, _ → `sum`(left, right)
+
+pub fn product(left: NumKind, right: NumKind) → Result[NumKind, NoRule]
+  | NumKind.int, NumKind.int → Result.ok { value = NumKind.int }
+  | NumKind.bare, NumKind.bare → Result.ok { value = NumKind.ratio }
+  | NumKind.time, _ → Result.err { error = NoRule.moment }
+  | _, NumKind.time → Result.err { error = NoRule.moment }
+  | _, NumKind.bare → Result.ok { value = left }
+  | NumKind.bare, _ → Result.ok { value = right }
+  | _, _ → Result.err { error = NoRule.dimension }
+
+pub fn quotient(left: NumKind, right: NumKind) → Result[NumKind, NoRule]
+  | NumKind.bare, NumKind.bare → Result.ok { value = NumKind.ratio }
+  | NumKind.duration, NumKind.duration → Result.ok { value = NumKind.ratio }
+  | NumKind.quantity { root = @a }, NumKind.quantity { root = @b } → in_one_unit(
+    a,
+    b,
+    NumKind.ratio
+  )
+  | NumKind.time, _ → Result.err { error = NoRule.moment }
+  | _, NumKind.time → Result.err { error = NoRule.moment }
+  | _, NumKind.bare → Result.ok { value = left }
+  | NumKind.bare, _ → Result.err { error = NoRule.dimension }
+  | _, _ → Result.err { error = NoRule.kinds }
+
+pub fn negated(kind: NumKind) → Result[NumKind, NoRule] = (
+  match kind | NumKind.time → Result.err { error = NoRule.moment } | _ → Result.ok { value = kind }
+)
+
+pub fn ordered_at(left: NumKind, right: NumKind) → Result[NumKind, NoRule]
+  | NumKind.int, NumKind.int → Result.ok { value = NumKind.int }
+  | NumKind.bare, NumKind.bare → Result.ok { value = NumKind.ratio }
+  | NumKind.quantity { root = @a }, NumKind.quantity { root = @b } → in_one_unit(a, b, left)
+  | _, _ when left = right → Result.ok { value = left }
+  | _, _ → Result.err { error = NoRule.kinds }
+
+pub rule r_order_of_operands_changes_no_sum_or_product must then (
+  ∀ a, b ∈ NumKind
+  · (
+    (`sum`(a, b) is ok ⇔ `sum`(b, a) is ok)
+    ∧ (`sum`(a, b) is ok ⇒ `sum`(a, b) = `sum`(b, a))
+    ∧ (product(a, b) is ok ⇒ product(a, b) = product(b, a))
+  )
+)
+
+pub rule r_a_difference_undoes_a_sum must then (
+  ∀ a, b, c ∈ NumKind
+  · (
+    `sum`(a, b) = Result.ok { value = c } ∧ a ≠ NumKind.int ∧ b ≠ NumKind.time
+    ⇒ difference(c, b) = Result.ok { value = a }
+  )
+)
+
+pub rule r_an_operator_never_makes_a_unit must then (
+  ∀ a, b ∈ NumKind
+  · (
+    ∀ root ∈ Sym
+    · (
+      match (product(a, b), quotient(a, b))
+      | (Result.ok { value = @p }, _) when p = NumKind.quantity { root } → a = p ∨ b = p
+      | (_, Result.ok { value = @q }) when q = NumKind.quantity { root } → a = q
+      | _ → true
+    )
+  )
+)
+
+section what_the_table_promises
+
+pub rule r_a_bare_number_stays_whole_only_of_whole_ones must then (
+  ∀ a, b ∈ NumKind.bare
+  · (
+    (
+      match `sum`(a, b)
+      | Result.ok { @value } → (
+        (value = NumKind.int ⇔ a = NumKind.int ∧ b = NumKind.int) ∧ value ∈ NumKind.bare
+      )
+      | _ → false
+    )
+    ∧ product(a, b) = `sum`(a, b)
+    ∧ ordered_at(a, b) = `sum`(a, b)
+    ∧ quotient(a, b) = Result.ok { value = NumKind.ratio }
+  )
+)
+
+pub rule r_a_moment_joins_a_span_and_is_never_scaled must then (
+  ∀ kind ∈ NumKind
+  · (
+    `sum`(NumKind.time, NumKind.duration) = Result.ok { value = NumKind.time }
+    ∧ `sum`(NumKind.time, NumKind.time) = Result.err { error = NoRule.moment }
+    ∧ difference(NumKind.time, NumKind.time) = Result.ok { value = NumKind.duration }
+    ∧ difference(NumKind.duration, NumKind.time) = Result.err { error = NoRule.moment }
+    ∧ product(NumKind.time, kind) = Result.err { error = NoRule.moment }
+    ∧ product(kind, NumKind.time) = Result.err { error = NoRule.moment }
+    ∧ quotient(NumKind.time, kind) = Result.err { error = NoRule.moment }
+    ∧ quotient(kind, NumKind.time) = Result.err { error = NoRule.moment }
+    ∧ (negated(kind) = Result.err { error = NoRule.moment } ⇔ kind = NumKind.time)
+    ∧ (negated(kind) is ok ⇒ negated(kind) = Result.ok { value = kind })
+  )
+)
+
+pub rule r_a_measured_number_is_scaled_by_a_bare_one_and_divided_by_its_own must then (
+  ∀ root ∈ Sym
+  · (
+    ∀ by_kind ∈ NumKind.bare
+    · (
+      ∀ kind ∈ { NumKind.duration, NumKind.quantity { root } }
+      · (
+        product(kind, by_kind) = Result.ok { value = kind }
+        ∧ product(by_kind, kind) = Result.ok { value = kind }
+        ∧ quotient(kind, by_kind) = Result.ok { value = kind }
+        ∧ quotient(kind, kind) = Result.ok { value = NumKind.ratio }
+        ∧ product(kind, kind) = Result.err { error = NoRule.dimension }
+        ∧ quotient(by_kind, kind) = Result.err { error = NoRule.dimension }
+        ∧ `sum`(kind, by_kind) = Result.err { error = NoRule.kinds }
+      )
+    )
+  )
+)
+
+pub rule r_two_units_never_mix must then (
+  ∀ a, b ∈ Sym
+  · (
+    a ≠ b
+    ⇒ (
+      match (NumKind.quantity { root = a }, NumKind.quantity { root = b })
+      | (@x, @y) → (
+        `sum`(x, y) = Result.err { error = NoRule.units }
+        ∧ quotient(x, y) = Result.err { error = NoRule.units }
+        ∧ ordered_at(x, y) = Result.err { error = NoRule.units }
+      )
+    )
+  )
+)
+
+pub rule r_only_numbers_of_one_kind_have_an_order must then (
+  ∀ a, b ∈ NumKind · ordered_at(a, b) is ok ⇔ a = b ∨ (a ∈ NumKind.bare ∧ b ∈ NumKind.bare)
+)

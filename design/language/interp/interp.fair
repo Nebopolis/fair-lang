@@ -1,0 +1,173 @@
+# fair
+via deliver.code { path = "../crates/language/fair-interp", adopted = true, lang = rust }
+use language.base { FolderPath }
+use language.names { RuleId, Sym }
+use language.sema { Modelled }
+use language.terms { TermRef }
+use language.value { CheckerFault, EvalValue, NoValue }
+
+section interpretation
+
+pub type Native
+
+pub interface Natives
+  op reads_design(Native) → bool
+  op call(function: Native, args: list[EvalValue]) → Result[EvalValue, NoValue]
+
+pub interface Delivered
+  op group_of(FolderPath) → FolderPath?
+  op member_of(FolderPath) → FolderPath?
+  op public_of(FolderPath) → list[FolderPath]
+
+pub opaque record Interpreted { model: Modelled, natives: Natives, delivered: Delivered? }
+  pub op std(model: Modelled, natives: Natives) → Interpreted = Interpreted {
+    model,
+    natives,
+    delivered = none
+  }
+  pub op bare(model: Modelled, std: Interpreted) → Interpreted = Interpreted {
+    model,
+    natives = std.natives,
+    delivered = none
+  }
+  pub op design(bare: Interpreted, delivered: Delivered) → Interpreted = Interpreted {
+    ...bare,
+    delivered = delivered
+  }
+  pub op owns(self, model: Modelled) → bool = self.model = model
+
+pub enum Trusted = std | shown | besides { rule_id: RuleId } | all | promises
+  op rests_on(self, law: Stated, reads_by_law: bool) → bool
+    | _, Stated.of_std, _ → true
+    | _, Stated.promised, true → true
+    | Trusted.std, _, _ → false
+    | _, Stated.of_design, _ → true
+    | Trusted.shown, _, _ → false
+    | Trusted.besides { rule_id = @own }, Stated.by_rule { rule_id = @asked }, _ → asked ≠ own
+    | _, Stated.by_rule, _ → true
+    | Trusted.all, Stated.promised, _ → false
+    | _, Stated.promised, _ → true
+
+enum Stated = of_std | of_design | by_rule { rule_id: RuleId } | promised
+
+rule a_stated_rule_is_never_given_to_its_own_question must then (
+  ∀ rule_id ∈ RuleId
+  · (
+    ∀ by_law ∈ bool
+    · (
+      ¬ Trusted.rests_on(Trusted.shown, Stated.by_rule { rule_id }, by_law)
+      ∧ ¬ Trusted.rests_on(Trusted.besides { rule_id }, Stated.by_rule { rule_id }, by_law)
+    )
+  )
+)
+rule each_other_stated_rule_is_given_beside_it must then (
+  ∀ own, other ∈ RuleId
+  · (
+    own ≠ other
+    ⇒ Trusted.rests_on(Trusted.besides { rule_id = own }, Stated.by_rule { rule_id = other }, false)
+  )
+)
+rule more_trust_gives_every_law_less_trust_gives must then (
+  ∀ law ∈ Stated
+  · (
+    ∀ by_law ∈ bool
+    · (
+      (Trusted.rests_on(Trusted.std, law, by_law) ⇒ Trusted.rests_on(Trusted.shown, law, by_law))
+      ∧ (Trusted.rests_on(Trusted.shown, law, by_law) ⇒ Trusted.rests_on(Trusted.all, law, by_law))
+      ∧ (
+        Trusted.rests_on(Trusted.all, law, by_law) ⇒ Trusted.rests_on(Trusted.promises, law, by_law)
+      )
+    )
+  )
+)
+rule every_law_is_given_with_the_promises must then (
+  ∀ law ∈ Stated · Trusted.rests_on(Trusted.promises, law, false)
+)
+rule a_promise_is_a_doubt_unless_asked_for_or_read_by_law must then (
+  ¬ Trusted.rests_on(Trusted.all, Stated.promised, false)
+  ∧ (∀ trusted ∈ Trusted · Trusted.rests_on(trusted, Stated.promised, true))
+)
+
+fn meaning_of(within: Interpreted, term: TermRef) → Result[EvalValue, NoValue] ∈ Result[
+  EvalValue,
+  NoValue
+]
+
+pub enum Over = design | one_machine { model: Modelled } | step { model: Modelled }
+
+pub record OtherModel {}
+
+pub opaque record Interpreting { within: Interpreted, trusted: Trusted?, stands: Over }
+  pub op opened(within: Interpreted, stands: Over, trusted: Trusted?) → Result[
+    Interpreting,
+    OtherModel
+  ] = (
+    match stands
+    | Over.design → Result.ok { value = Interpreting { within, trusted, stands } }
+    | Over.one_machine { @model } when ¬ within.owns(model) → Result.err { error = OtherModel {} }
+    | Over.step { @model } when ¬ within.owns(model) → Result.err { error = OtherModel {} }
+    | _ → Result.ok { value = Interpreting { within, trusted, stands } }
+  )
+    rule a_session_reads_one_model must then (
+      match result
+      | Result.err → true
+      | Result.ok { @value } → (
+        match value.stands
+        | Over.design → true
+        | Over.one_machine { @model } → model = within.model
+        | Over.step { @model } → model = within.model
+      )
+    )
+    rule a_handle_of_the_model_always_opens must when (
+      match stands
+      | Over.design → true
+      | Over.one_machine { @model } → model = within.model
+      | Over.step { @model } → model = within.model
+    ) then result = Result.ok { value = Interpreting { within, trusted, stands } }
+  pub op read(self, term: TermRef) → Readout[EvalValue]
+    rule what_any_domain_knows_is_the_one_meaning must when result is known then (
+      meaning_of(self.within, term) = Result.ok { value = result.value }
+    )
+  pub op value(self, term: TermRef) → Result[EvalValue, NoValue] = (
+    match self.read(term)
+    | Readout.known { @value } → Result.ok { value }
+    | Readout.without { @why } → Result.err { error = why }
+    | Readout.unread → Result.err { error = NoValue.unread { ty = term.ty } }
+    | Readout.own → Result.err { error = NoValue.fault { of = CheckerFault.unexpected_form } }
+  )
+    rule a_value_given_is_the_terms_meaning must when result is Result.ok then (
+      result = meaning_of(self.within, term)
+    )
+  pub op readback(self) → Interpreting = Interpreting { ...self, trusted = none }
+    rule a_model_is_read_where_its_question_stood_and_by_no_law must then (
+      result.within = self.within ∧ result.stands = self.stands ∧ result.trusted = none
+    )
+
+pub record Trial { function: Sym, asks: RuleId, mutual: set[Sym] } where function ∈ mutual
+  op given_at(self, called: Sym, inside_the_body: bool) → bool = (
+    inside_the_body ∧ called ∈ self.mutual
+  )
+    rule a_rule_is_given_only_inside_at_a_shorter_value must when result then (
+      inside_the_body ∧ passes_a_shorter_value(called, self.mutual)
+    )
+    rule the_function_is_given_its_own_rule must when called = self.function then (
+      result = inside_the_body
+    )
+
+fn passes_a_shorter_value(called: Sym, mutual: set[Sym]) → bool ∈ bool
+
+rule a_recursive_call_passes_a_shorter_value must by assumption then (
+  ∀ trial ∈ Trial · ∀ called ∈ trial.mutual · passes_a_shorter_value(called, trial.mutual)
+)
+section answers
+
+pub enum Readout[K] = known { value: K } | without { why: NoValue } | unread | own
+
+pub enum Met =
+  | holds
+  | vacuous { fact: int }
+  | fails { part: int }
+  | unreached { why: NoValue }
+  | not_computed { why: NoValue }
+
+pub enum Taking = taken | refused | uncomputed { why: NoValue } | assumed { why: NoValue }

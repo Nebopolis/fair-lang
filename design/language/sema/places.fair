@@ -1,0 +1,200 @@
+# fair
+use language.names { FieldId, FnId, MachineId, OpId, ParamId, Sym, ValueId, VarId }
+use language.terms { Passed, ReadsAll }
+use language.syntax { NodeRef }
+use std.sets
+
+section what_a_step_touches
+
+pub enum Whose = doer | `machine` { id: MachineId }
+
+pub enum Root =
+  | held { id: VarId }
+  | param { id: ParamId }
+  | answering
+  | input { nth: (int where self ≥ 0) }
+  | instance { whose: Whose }
+  | store { id: ValueId }
+  pub op passed(self) → Passed? = (
+    match self
+    | Root.param { @id } → Passed.a_param { id }
+    | Root.answering → Passed.the_answering
+    | Root.input { @nth } → Passed.an_input { place = nth }
+    | _ → none
+  )
+
+pub record Place { root: Root, path: list[FieldId] } where sets.distinct(path)
+  pub op at(root: Root, path: list[FieldId]) → Place ∈ Place where (
+    self.root = root
+    ∧ self.path = take(path, length(self.path))
+    ∧ (length(self.path) = length(path) ∨ (∃ f ∈ self.path · nth(path, length(self.path)) = f))
+  )
+  pub op whole(root: Root) → Place = Place { root, path = [] }
+  pub op holds(self, other: Place) → bool = (
+    self.root = other.root ∧ take(other.path, length(self.path)) = self.path
+  )
+  pub op meets(self, other: Place) → bool = self.holds(other) ∨ other.holds(self)
+  op under(self, path: list[FieldId]) → Place = Place.at(self.root, self.path ++ path)
+  op called(self, doer: Place, args: list[Arg]) → Called = (
+    match self.root
+    | Root.instance { whose = Whose.doer } → Called.at { place = doer.under(self.path) }
+    | _ → (
+      match self.root.passed()
+      | none → Called.at { place = self }
+      | @passed → (
+        match first(each arg ∈ args where arg.of = passed · arg)
+        | none → Called.no_arg
+        | @arg → (
+          match arg.place
+          | none → Called.no_place
+          | @place → Called.at { place = place.under(self.path) }
+        )
+      )
+    )
+  )
+
+pub rule r_a_place_holds_itself must then ∀ p ∈ Place · p.holds(p)
+pub rule r_holding_passes_on must then ∀ a, b, c ∈ Place · a.holds(b) ∧ b.holds(c) ⇒ a.holds(c)
+pub rule r_places_that_hold_each_other_are_one must then (
+  ∀ a, b ∈ Place · a.holds(b) ∧ b.holds(a) ⇒ a = b
+)
+pub rule r_a_whole_holds_each_field_of_it must then (
+  ∀ root ∈ Root
+  · (
+    ∀ field, other ∈ FieldId
+    · (
+      match Place.whole(root).under([field])
+      | @part → (
+        Place.whole(root).holds(part)
+        ∧ ¬ part.holds(Place.whole(root))
+        ∧ (other ≠ field ⇒ ¬ part.meets(Place.whole(root).under([other])))
+      )
+    )
+  )
+)
+
+section what_a_call_reaches
+
+pub record Arg { of: Passed, place: Place? }
+
+enum Called = at { place: Place } | no_place | no_arg
+  op opens(self, `writes`: bool) → bool
+    | Called.at { etc }, _ → false
+    | Called.no_place, @`writes` → `writes`
+    | Called.no_arg, _ → true
+
+pub record Site { doer: Place, args: list[Arg], at: NodeRef }
+  pub op carry(self, callee: Reach, `writes`: bool) → Reach = (
+    match callee
+    | Reach.everything { etc } → callee
+    | Reach.places { each = @places } → (
+      match (∃ p ∈ places · p.called(self.doer, self.args).opens(`writes`))
+      | true → Reach.everything { why = ReachesAll.not_a_place { at = self.at } }
+      | false → Reach.places {
+        each = sets.union_all(
+          each p ∈ places
+          · match p.called(self.doer, self.args) | Called.at { @place } → { place } | _ → {}
+        )
+      }
+    )
+  )
+
+pub rule r_a_var_is_the_same_at_every_call must then (
+  ∀ site ∈ Site
+  · (
+    ∀ id ∈ VarId
+    · (
+      ∀ `writes` ∈ bool
+      · (
+        site.carry(Reach.places { each = { Place.whole(Root.held { id }) } }, `writes`)
+        = Reach.places { each = { Place.whole(Root.held { id }) } }
+      )
+    )
+  )
+)
+pub rule r_a_write_through_no_place_reaches_all must then (
+  ∀ site ∈ Site
+  · (
+    ∀ `writes` ∈ bool
+    · (
+      site.args = [Arg { of = Passed.the_answering, place = none }]
+      ⇒ site.carry(Reach.places { each = { Place.whole(Root.answering) } }, `writes`) is everything
+      ⇔ `writes`
+    )
+  )
+)
+pub rule r_a_missing_argument_reaches_all must then (
+  ∀ site ∈ Site
+  · (
+    ∀ `writes` ∈ bool
+    · (
+      ∀ id ∈ ParamId
+      · (
+        site.args = []
+        ⇒ (
+          site.carry(Reach.places { each = { Place.whole(Root.param { id }) } }, `writes`)
+          is everything
+        )
+      )
+    )
+  )
+)
+
+section what_a_signature_reaches
+
+pub enum ReachesAll =
+  | undescribed { id: FnId }
+  | `op` { id: OpId }
+  | history { id: FnId }
+  | answers { id: OpId }
+  | term { all: ReadsAll, owner: Sym }
+  | failed { owner: Sym }
+  | not_a_place { at: NodeRef }
+  | `unwind` { owner: Sym }
+
+pub enum Reach = places { each: set[Place] } | everything { why: ReachesAll }
+  pub op covers(self, place: Place) → bool
+    | Reach.everything { etc }, _ → true
+    | Reach.places { each = @places }, @place → (∃ one ∈ places · one.holds(place))
+  pub op join(self, other: Reach) → Reach
+    | Reach.everything { @why }, _ → Reach.everything { why }
+    | _, Reach.everything { @why } → Reach.everything { why }
+    | Reach.places { each = @one }, Reach.places { each = @two } → Reach.places { each = one ∪ two }
+  op touches_under(self, whole: Place) → bool
+    | Reach.places { each = @places }, @whole → (∃ one ∈ places · whole.holds(one))
+    | Reach.everything { etc }, _ → true
+  op meets_place(self, place: Place) → bool
+    | Reach.places { each = @places }, @place → (∃ one ∈ places · one.meets(place))
+    | Reach.everything { etc }, _ → true
+  op reads_instance(self) → bool
+    | Reach.places { each = @places } → (∃ one ∈ places · one.root is instance)
+    | Reach.everything { etc } → true
+  pub op meets(self, other: Reach) → bool
+    | Reach.places { each = @one }, Reach.places { each = @two } → (
+      ∃ a ∈ one · ∃ b ∈ two · a.meets(b)
+    )
+    | _, _ → true
+  pub op frame(self, place: Place) → Frame
+    | Reach.everything { @why }, _ → Frame.open { why }
+    | Reach.places { each = @places }, @place → (
+      match (∃ one ∈ places · one.holds(place)) | true → Frame.written | false → Frame.kept
+    )
+  pub op changes(self, place: Place) → Frame
+    | Reach.everything { @why }, _ → Frame.open { why }
+    | Reach.places { each = @places }, @place → (
+      match (∃ one ∈ places · one.meets(place)) | true → Frame.written | false → Frame.kept
+    )
+
+pub enum Frame = kept | written | open { why: ReachesAll }
+
+pub rule r_a_step_may_change_what_its_frame_writes must then (
+  ∀ reach ∈ Reach · ∀ p ∈ Place · reach.frame(p) = Frame.written ⇒ reach.changes(p) = Frame.written
+)
+pub rule r_nothing_a_step_may_write_lies_in_a_kept_place must then (
+  ∀ reach ∈ Reach
+  · ∀ kept, p ∈ Place · reach.changes(kept) = Frame.kept ∧ kept.holds(p) ⇒ ¬ reach.covers(p)
+)
+
+pub rule r_joining_covers_what_either_did must then (
+  ∀ one, two ∈ Reach · ∀ p ∈ Place · one.join(two).covers(p) ⇔ one.covers(p) ∨ two.covers(p)
+)

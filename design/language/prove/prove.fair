@@ -1,0 +1,182 @@
+# fair
+via deliver.code { path = "../crates/language/fair-prove", adopted = true, lang = rust }
+use std.observed
+use language.base { NonNeg }
+
+section prove_goals
+
+pub enum GoalForm =
+  | meets
+  | for_inputs
+  | narrows
+  | describes
+  | disjoint
+  | pair_covered
+  | case_taken
+  | left_within
+  | can_take
+  | holds
+  | over_model
+  | over_declared
+  | answers
+  | reached
+  | leaves
+  | keeps
+  | instances
+  | still_meets
+  | keeps_limit
+  subset computed = narrows | describes | over_model | over_declared
+  subset sizable = for_inputs | holds | keeps | instances
+  subset over_runs = keeps | instances
+
+pub type Claim
+pub type DesignError
+pub type Size = int where self ≥ 1
+
+pub opaque record Goal {
+  pub form: GoalForm,
+  claim: Claim,
+  rests_on: DesignError? = none,
+  unwritten: bool = false,
+  marked: Size? = none,
+  law: LawOrigin.asked? = none
+} where (
+  (unwritten ⇒ form = GoalForm.keeps_limit)
+  ∧ (marked ≠ none ⇒ form ∈ GoalForm.sizable)
+  ∧ (law ≠ none ⇒ form ∈ { GoalForm.for_inputs, GoalForm.holds })
+)
+  pub op claimed(self) → Claim = self.claim
+  pub op is_fast_eval(self) → bool = self.form ∈ GoalForm.computed
+
+pub fn least_break(goal: Goal) → Size? ∈ Size? where goal.unwritten ⇒ self = none
+  via observed.observed
+pub fn is_true(goal: Goal) → bool = least_break(goal) = none
+pub fn is_true_to(goal: Goal, size: Size) → bool = (
+  match least_break(goal) | none → true | @at → size < at
+)
+
+section prove_verdicts
+
+pub enum Decision = holds | breaks | undecided | faulted
+
+pub enum EvidenceKind =
+  | computed
+  | vacuous
+  | proved
+  | satisfied
+  | unstated
+  | unwritten
+  | kept
+  | runs
+  | stated
+  | stated_undecided
+  | up_to
+  subset unshown = stated | stated_undecided | up_to
+  pub op shows(self) → bool = self ∉ EvidenceKind.unshown
+
+pub enum BlockerKind =
+  | solver
+  | unlowered
+  | unmeant
+  | no_tactic
+  | uncomputed
+  | unconfirmed
+  | refinements
+  | unsettled
+  | open
+  | unstated
+  | timeline
+  | rounds
+  | unwitnessed
+  | clashing
+  | unmet
+  | up_to
+  | unsized
+
+pub enum Ruling =
+  | holds { evidence: EvidenceKind }
+  | breaks
+  | undecided { blocker: BlockerKind }
+  | faulted
+  pub op decision(self) → Decision
+    | Ruling.holds { etc } → Decision.holds
+    | Ruling.breaks → Decision.breaks
+    | Ruling.undecided { etc } → Decision.undecided
+    | Ruling.faulted → Decision.faulted
+  pub op word(self) → text = (
+    match self
+    | Ruling.holds { @evidence } when ¬ evidence.shows() → "not shown"
+    | _ → name_of(self.decision())
+  )
+
+pub opaque record Decided { pub goal: Goal, verdict: Verdict }
+  pub op ruling(self) → Ruling = ruling_of(self.verdict)
+  pub op decision(self) → Decision = self.ruling().decision()
+  pub op laws(self) → set[Law] = laws_of(self.verdict)
+  pub op unproved_law(self) → bool = (
+    match (self.goal.law, self.ruling())
+    | (none, _) → false
+    | (_, Ruling.holds { @evidence }) → ¬ evidence.shows()
+    | (_, _) → true
+  )
+  pub op undecided_call(self) → Law? = (
+    match self.verdict
+    | Verdict.undecided { @why } when self.goal.form = GoalForm.can_take → why.call
+    | _ → none
+  )
+
+pub enum LawOrigin = assumed | of_std | of_design | stated
+  subset asked = of_design | stated
+pub record Law { claim: Claim, origin: LawOrigin }
+
+pub fn may_rest_on(goal: Goal, law: Law) → bool = (
+  match goal.law | none → true | @origin → law_rank(law.origin) < law_rank(origin)
+)
+fn law_rank(origin: LawOrigin) → NonNeg
+  | LawOrigin.assumed → 0
+  | LawOrigin.of_std → 0
+  | LawOrigin.of_design → 1
+  | LawOrigin.stated → 2
+
+section prove_prover
+
+pub opaque record ProverLimits {
+  work_budget: (int where self ≥ 1),
+  timeline_points: (int where self ≥ 1)
+}
+  pub op with_work_budget(self, work_budget: (int where self ≥ 1)) → ProverLimits = _ {
+    ...self,
+    work_budget
+  }
+  pub op with_timeline_points(self, timeline_points: (int where self ≥ 1)) → ProverLimits = _ {
+    ...self,
+    timeline_points
+  }
+
+pub interface Shows
+  op shows(goal: Goal, steps: NonNeg) → set[Law]?
+
+rule what_shows_a_goal_shows_the_truth must when Shows.shows then (
+  answer ≠ none ⇒ is_true(goal) ∧ (∀ law ∈ answer · may_rest_on(goal, law))
+)
+
+pub opaque record Prover { limits: ProverLimits, shower: Shows? = none }
+  pub op `over`() → Prover = Prover { limits = default_limits }
+  pub op shown_by(self, shower: Shows) → Prover = _ { ...self, shower }
+  pub op with_limits(self, limits: ProverLimits) → Prover = _ { ...self, limits }
+  pub op decide(self, goal: Goal) → Result[Decided, DesignError] = decided(self, goal)
+    rule a_verdict_says_only_what_is_so must then (
+      match result
+      | Result.ok { value = @said } → is_sound(goal, said.verdict)
+      | Result.err { @error } → goal.rests_on = error
+    )
+    rule no_law_is_a_reason_for_itself must then (
+      match result
+      | Result.ok { value = @said } → (∀ law ∈ said.laws() · may_rest_on(goal, law))
+      | _ → true
+    )
+    rule the_goal_decided_is_the_goal_asked must then (
+      match result | Result.ok { value = @said } → said.goal = goal | _ → true
+    )
+
+pub const default_limits: ProverLimits ∈ ProverLimits where self.timeline_points ≥ 1

@@ -224,7 +224,7 @@ impl TextOfDesign for DesignText {
     }
 }
 
-/// The design files of `files`, each a text file with its text, of a design at `design/`.
+/// The design files of `files`, each a text file with its text, of a design at the repository's top.
 impl FromIterator<(TextFile, DesignText)> for DesignFiles {
     fn from_iter<I: IntoIterator<Item = (TextFile, DesignText)>>(files: I) -> DesignFiles {
         DesignFiles {

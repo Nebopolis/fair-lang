@@ -942,15 +942,37 @@ impl<'m> Given<'m> {
 
 /// A state rule of a machine held back until a candidate model needs it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct HeldRule<'m>(RuleId, std::marker::PhantomData<&'m Modelled>);
+pub struct HeldRule<'m> {
+    rule: RuleId,
+    of_every: bool,
+    model: std::marker::PhantomData<&'m Modelled>,
+}
 
 impl<'m> HeldRule<'m> {
+    /// The rule `rule`, of the one instance a step is asked of.
     pub(super) const fn new(rule: RuleId, _model: &'m Modelled) -> Self {
-        Self(rule, std::marker::PhantomData)
+        Self {
+            rule,
+            of_every: false,
+            model: std::marker::PhantomData,
+        }
+    }
+
+    /// It, of every instance of the machine it stands under.
+    pub(super) const fn every(self) -> Self {
+        Self {
+            of_every: true,
+            ..self
+        }
     }
 
     pub(super) const fn id(self) -> RuleId {
-        self.0
+        self.rule
+    }
+
+    /// Whether it is of every instance of the machine it stands under.
+    pub(super) const fn is_of_every(self) -> bool {
+        self.of_every
     }
 }
 

@@ -1,0 +1,81 @@
+# fair
+via deliver.code { path = "../crates/language/fair-std", adopted = true, lang = rust }
+use language.extra { extra_modules }
+use language.lang_base { Reported }
+use std.observed
+use std.sets
+
+section std_as_a_design_reads_it
+
+pub opaque record Std { modules: list[StdModule] } where sets.distinct(each m ∈ modules · m.at)
+record StdModule { at: MountedAt, texts: list[text] }
+enum MountedAt = std_module { name: text } | extra_module { name: text } | bare_deliver
+pub enum StdError =
+  | faults { why: list[Reported] }
+  | lacks_a_role { word: text }
+  | name_taken { name: text }
+pub record ImportedProject { name: text, files: list[text] }
+
+pub fn read_std(deliver: DeliverModule, imports: list[ImportedProject]) → Result[
+  Std,
+  StdError
+] ∈ Result[Std, StdError] where (
+  match self
+  | ok { @value } → (
+    value.modules = laid_out(deliver, imports)
+    ∧ reads_clean(value.modules)
+    ∧ sets.distinct(extra_names(imports))
+  )
+  | err { error = name_taken { @name } } → (
+    name ∈ extra_names(imports) ∧ ¬ sets.distinct(extra_names(imports))
+  )
+  | err { etc } → ¬ reads_clean(laid_out(deliver, imports))
+)
+fn extra_names(imports: list[ImportedProject]) → list[text] = (
+  (each m ∈ extra_modules · m.name) ++ (each i ∈ imports · i.name)
+)
+fn reads_clean(modules: list[StdModule]) → bool ∈ bool
+  via observed.observed
+fn laid_out(deliver: DeliverModule, imports: list[ImportedProject]) → list[StdModule] = (
+  own_modules
+  ++ (
+    each m ∈ extra_modules · StdModule { at = extra_module { name = m.name }, texts = [m.source] }
+  )
+  ++ (each i ∈ imports · StdModule { at = extra_module { name = i.name }, texts = i.files })
+  ++ [StdModule { at = bare_deliver, texts = [module_text(deliver)] }]
+)
+const module_names: list[text] = [
+  "cli",
+  "clock",
+  "core",
+  "cost",
+  "digest",
+  "formats",
+  "git",
+  "graph",
+  "http",
+  "infra",
+  "language",
+  "latch",
+  "load",
+  "lock",
+  "num",
+  "observed",
+  "process",
+  "proto",
+  "secret",
+  "sets",
+  "slot",
+  "store",
+  "strings",
+  "view",
+  "world"
+]
+rule no_two_modules_of_std_share_a_name must then sets.distinct(module_names)
+fn own_modules → list[StdModule] ∈ list[StdModule] where (
+  length(self) = length(module_names)
+  ∧ (∀ pair ∈ zip(self, module_names) · pair.0.at = std_module { name = pair.1 })
+)
+pub fn module_texts(std_read: Std) → list[text] = flatten(
+  each m ∈ std_read.modules where ¬ (m.at is extra_module) · m.texts
+)

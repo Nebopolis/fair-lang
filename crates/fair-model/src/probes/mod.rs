@@ -4,7 +4,7 @@
 mod runner;
 /// Declarative TOML probe specification format.
 mod spec;
-/// Versioned `design/meta/probes.tsv` and `design/meta/sizes.tsv` evidence tables.
+/// The design's versioned evidence tables, `meta/probes.tsv` and `meta/sizes.tsv`.
 mod tables;
 
 pub use runner::{ProbeObservation, ProbeStatus, run_probe, run_probes_dir};

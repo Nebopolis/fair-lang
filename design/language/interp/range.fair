@@ -1,0 +1,89 @@
+# fair
+use std.sets
+use language.names { Sym }
+
+section ranged_rules
+
+type Line = int
+record RangeValue { of: Sym, at: Line? }
+
+fn last_line(tuple: list[RangeValue]) → Line? = (
+  match (∃ v ∈ tuple · v.at ≠ none)
+  | false → none
+  | true → (max v ∈ tuple where v.at ≠ none · line_of(v))
+)
+  rule a_tuple_with_no_line_is_asked_apart must when result = none then ∀ v ∈ tuple · v.at = none
+  rule no_member_is_declared_later must then (
+    ∀ v ∈ tuple · v.at = none ∨ (result ≠ none ∧ line_of(v) ≤ result)
+  )
+  rule some_member_is_declared_there must when result ≠ none then (
+    ∃ v ∈ tuple · v.at ≠ none ∧ line_of(v) = result
+  )
+
+fn line_of(value: RangeValue) → Line = match value.at | none → 0 | @line → line
+
+record RangeAt { line: Line? }
+
+fn each_range(values: set[RangeValue]) → set[RangeAt] = (
+  (each v ∈ values where v.at ≠ none · RangeAt { line = v.at })
+  ∪ (
+    match values = {} ∨ (∃ v ∈ values · v.at = none)
+    | true → { RangeAt { line = none } }
+    | false → {}
+  )
+)
+
+fn asked_at(values: set[RangeValue], tuple: list[RangeValue], at: RangeAt) → bool = (
+  tuple ≠ [] ∧ (∀ v ∈ tuple · v ∈ values) ∧ last_line(tuple) = at.line
+)
+
+rule each_tuple_is_asked_at_some_line must then (
+  ∀ values ∈ set[RangeValue]
+  · (
+    ∀ tuple ∈ list[RangeValue]
+    · (
+      tuple ≠ [] ∧ (∀ v ∈ tuple · v ∈ values)
+      ⇒ (∃ at ∈ each_range(values) · asked_at(values, tuple, at))
+    )
+  )
+)
+rule no_tuple_is_asked_at_two_lines must then (
+  ∀ values ∈ set[RangeValue]
+  · (
+    ∀ tuple ∈ list[RangeValue]
+    · ∀ a, b ∈ RangeAt · asked_at(values, tuple, a) ∧ asked_at(values, tuple, b) ⇒ a = b
+  )
+)
+rule a_line_that_declares_no_value_is_not_asked must then (
+  ∀ values ∈ set[RangeValue]
+  · ∀ at ∈ each_range(values) · at.line = none ∨ (∃ v ∈ values · v.at = at.line)
+)
+
+section guard_limits
+
+enum GuardOrder = below | at_most
+
+record Limit { order: GuardOrder, most: int }
+  op lets(self, held: int) → bool = (
+    match self.order | below → held < self.most | at_most → held ≤ self.most
+  )
+  op bounds(self, held: int) → bool = (
+    match self.order | below → held ≤ self.most | at_most → held ≤ self.most + 1
+  )
+
+rule one_step_its_guard_lets_through_keeps_the_limit must then (
+  ∀ limit ∈ Limit · ∀ held ∈ int · limit.lets(held) ⇒ limit.bounds(held + 1)
+)
+rule a_limit_allows_no_more_than_such_a_step_reaches must then (
+  ∀ limit ∈ Limit · ∀ held ∈ int · limit.bounds(held) ⇒ limit.lets(held - 1)
+)
+
+section small_values
+
+pub enum Said = held | broke | refused | unread
+pub enum Cut = members | inside | ends | nesting | compared | called | stand | steps
+
+pub fn cases_are_complete(cuts: set[Cut]) → bool = cuts = {}
+pub fn a_larger_size_says_more(cuts: set[Cut]) → bool = (
+  ∃ cut ∈ cuts · cut ∉ { Cut.compared, Cut.called }
+)

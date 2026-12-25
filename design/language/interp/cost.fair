@@ -1,0 +1,153 @@
+# fair
+use std.sets
+use language.names { FieldId, Sym }
+
+section guards
+
+enum Choice = field { of: FieldId } | input { of: Sym }
+type Arm = int
+
+pub type State
+fn arm_in(state: State, choice: Choice) → Arm ∈ Arm
+
+enum Arms = among { arms: set[Arm] } | outside { arms: set[Arm] }
+  op allows(self, arm: Arm) → bool
+    | Arms.among { @arms }, _ → arm ∈ arms
+    | Arms.outside { @arms }, _ → arm ∉ arms
+  op both(self, other: Arms) → Arms
+    rule both_allows_what_each_allows must then (
+      ∀ arm ∈ Arm · result.allows(arm) = (self.allows(arm) ∧ other.allows(arm))
+    )
+  op either(self, other: Arms) → Arms
+    rule either_allows_what_one_allows must then (
+      ∀ arm ∈ Arm · result.allows(arm) = (self.allows(arm) ∨ other.allows(arm))
+    )
+  op within(self, other: Arms) → bool
+    | Arms.among { arms = @a }, Arms.among { arms = @b } → a ⊆ b
+    | Arms.among { arms = @a }, Arms.outside { arms = @b } → a ∩ b = {}
+    | Arms.outside, Arms.among → false
+    | Arms.outside { arms = @a }, Arms.outside { arms = @b } → b ⊆ a
+    rule within_is_never_wrongly_said must when result then (
+      ∀ arm ∈ Arm · self.allows(arm) ⇒ other.allows(arm)
+    )
+    rule what_is_not_within_shows_an_arm must when (
+      ¬ result ∧ ¬ (self is outside ∧ other is among)
+    ) then ∃ arm ∈ Arm · self.allows(arm) ∧ ¬ other.allows(arm)
+
+pub opaque record Guard { limits: map[Choice, Arms] }
+  op allows(self, state: State) → bool = (
+    ∀ c ∈ sets.keys(self.limits)
+    · match lookup(self.limits, c) | none → true | @arms → arms.allows(arm_in(state, c))
+  )
+  op both(self, other: Guard) → Guard
+    rule both_guards_hold_together must then (
+      ∀ s ∈ State · result.allows(s) = (self.allows(s) ∧ other.allows(s))
+    )
+  op either(self, other: Guard) → Guard
+    rule a_choice_both_limit_stays_limited must then (
+      ∀ c ∈ sets.keys(self.limits) ∩ sets.keys(other.limits)
+      · (
+        match (lookup(self.limits, c), lookup(other.limits, c))
+        | (@a, @b) when a ≠ none ∧ b ≠ none → lookup(result.limits, c) = a.either(b)
+        | _ → true
+      )
+    )
+    rule either_loses_no_state must then (
+      ∀ s ∈ State · self.allows(s) ∨ other.allows(s) ⇒ result.allows(s)
+    )
+  pub op within(self, other: Guard) → bool
+    rule a_guard_is_within_itself_and_within_no_limit must when (
+      other = self ∨ other.limits = {}
+    ) then result
+    rule a_guard_within_another_allows_no_more must when result then (
+      ∀ s ∈ State · self.allows(s) ⇒ other.allows(s)
+    )
+  pub op split(self, guards: set[Guard]) → set[Guard]?
+    rule nothing_to_tell_apart_is_always_split must when (
+      self.limits = {} ∧ (∀ guard ∈ guards · guard.limits = {})
+    ) then result ≠ none
+    rule split_gives_few_parts_within_it must when result ≠ none then (
+      length(result) ≤ most_states ∧ (∀ part ∈ result · part.within(self))
+    )
+    rule every_state_has_a_part_the_guards_read_alike must when result ≠ none then (
+      ∀ s ∈ State
+      · (
+        self.allows(s)
+        ⇒ (
+          ∃ part ∈ result
+          · (
+            ∃ like ∈ State
+            · part.allows(like) ∧ (∀ guard ∈ guards · guard.allows(like) = guard.allows(s))
+          )
+        )
+      )
+    )
+    rule no_part_holds_states_the_guards_tell_apart must when result ≠ none then (
+      ∀ part ∈ result
+      · (
+        ∀ guard ∈ guards
+        · ∀ a, b ∈ State · part.allows(a) ∧ part.allows(b) ⇒ guard.allows(a) = guard.allows(b)
+      )
+    )
+
+const most_states: int = 1024
+
+section sizes
+
+record Product { size: Monomial, when_in: Guard, inside: set[Sym] }
+  op within(self, other: Product) → bool = (
+    self.size.divides(other.size)
+    ∧ (other.when_in.limits = {} ∨ other.when_in = self.when_in)
+    ∧ other.inside ⊆ self.inside
+  )
+    rule what_stands_for_a_product_is_read_wherever_it_is must when result then (
+      (∀ state ∈ State · self.when_in.allows(state) ⇒ other.when_in.allows(state))
+      ∧ other.inside ⊆ self.inside
+      ∧ (∀ f ∈ Factor · self.size.power(f) ≤ other.size.power(f))
+    )
+    rule a_product_stands_for_itself must when other = self then result
+  op times(self, other: Product) → Product
+    rule a_product_of_two_is_read_where_both_are must then (
+      result.size = self.size.times(other.size)
+      ∧ result.when_in = self.when_in.both(other.when_in)
+      ∧ (
+        match (self.size.powers = {}, other.size.powers = {})
+        | (true, _) → result.inside = other.inside
+        | (_, true) → result.inside = self.inside
+        | _ → result.inside = self.inside ∩ other.inside
+      )
+    )
+
+record Magnitude { products: set[Product] }
+  op plus(self, other: Magnitude) → Magnitude
+    rule a_sum_keeps_only_what_nothing_larger_stands_for must then (
+      result.products ⊆ self.products ∪ other.products
+      ∧ (∀ p ∈ self.products ∪ other.products · ∃ kept ∈ result.products · p.within(kept))
+      ∧ (∀ a, b ∈ result.products · a.within(b) ⇒ a = b)
+    )
+  op looped(self, members: Magnitude) → Magnitude
+    rule a_loop_reads_each_product_once_per_member must then (
+      (
+        ∀ a ∈ self.products
+        · ∀ b ∈ members.products · ∃ kept ∈ result.products · a.times(b).within(kept)
+      )
+      ∧ (
+        ∀ kept ∈ result.products · ∃ a ∈ self.products · ∃ b ∈ members.products · kept = a.times(b)
+      )
+    )
+
+enum Measure = rows | calls { of_service: Sym }
+
+pub opaque record Work { measures: map[Measure, Magnitude] } where (
+  Measure.rows ∈ sets.keys(measures)
+)
+  op then_spends(self, other: Work) → Work
+    rule each_measure_is_summed_apart must then (
+      ∀ m ∈ Measure
+      · (
+        match (lookup(self.measures, m), lookup(other.measures, m))
+        | (@a, @b) when a ≠ none ∧ b ≠ none → lookup(result.measures, m) = a.plus(b)
+        | (none, @b) → lookup(result.measures, m) = b
+        | (@a, _) → lookup(result.measures, m) = a
+      )
+    )

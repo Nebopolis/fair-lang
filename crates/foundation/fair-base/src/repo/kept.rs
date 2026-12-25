@@ -25,9 +25,9 @@ pub enum DeliverablePlace<'a> {
 /// under the shared folder, which no stage writes into git.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeptFolder {
-    /// `design/`, the design's own files, which only the language's change of them writes.
+    /// The design folder: the design's own files, which only the language's change of them writes.
     Design,
-    /// `.fair/`, the shared folder: the engine's record and rows, and each kind's kept folder.
+    /// The shared folder: the engine's record and rows, and each kind's kept folder.
     Shared,
 }
 
@@ -63,9 +63,9 @@ impl KeptFolder {
     /// The folder that refuses a deliverable at `place` of the design at
     /// `home`, where `ephemeral` holds when the deliverable is declared
     /// `ephemeral`; none where the path may lie there. A deliverable's path
-    /// lies outside `design/`, `.fair/` and the design's own folder, except
+    /// lies outside the design folder, the shared folder and the folder the design has for itself, except
     /// an ephemeral plain folder (not a code folder or a file) strictly under
-    /// `.fair/`, which no stage writes into git.
+    /// the shared folder, which no stage writes into git.
     #[must_use]
     pub fn refuses(
         place: DeliverablePlace<'_>,

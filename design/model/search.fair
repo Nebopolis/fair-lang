@@ -1,0 +1,199 @@
+# fair
+use std.graph
+use std.observed { observed }
+use std.sets
+use std.strings
+use language { MachineTransition, StateExpr, StateFieldSpec }
+
+section the_space_a_search_covers
+
+record ConcreteState { phase: text, values: map[text, text] }
+
+fn starts(m: LoweredMachine) → list[text] = (
+  match m.initial = [] | true → m.states | false → m.initial
+)
+fn first_states(m: LoweredMachine) → set[ConcreteState] ∈ set[ConcreteState] where (
+  (
+    ∀ s ∈ self
+    · (
+      s.phase ∈ starts(m)
+      ∧ (
+        ∀ f ∈ m.finite_fields
+        · (
+          match f.default
+          | none → lookup(s.values, f.name) ≠ none
+          | @value → lookup(s.values, f.name) = value
+        )
+      )
+    )
+  )
+  ∧ (∀ p ∈ starts(m) · ∃ s ∈ self · s.phase = p)
+)
+fn seeds(m: LoweredMachine) → set[ConcreteState] = (
+  match all_defaulted(m)
+  | true → first_states(m)
+  | false → (each s ∈ first_states(m) where keeps_invariants(m, s) · s)
+)
+fn all_defaulted(m: LoweredMachine) → bool = ∀ f ∈ m.finite_fields · f.default ≠ none
+fn moves(m: LoweredMachine, t: MachineTransition, s: ConcreteState) → set[ConcreteState] ∈ set[
+  ConcreteState
+] where (
+  (∀ n ∈ self · n.phase = t.to)
+  ∧ (self ≠ {} ⇒ leads(m, t, s))
+  ∧ (
+    ∀ n ∈ self
+    · (
+      ∀ f ∈ m.finite_fields
+      · f.name ∉ sets.keys(t.updates) ⇒ lookup(n.values, f.name) = lookup(s.values, f.name)
+    )
+  )
+  ∧ (leads(m, t, s) ∧ t.updates = {} ⇒ self ≠ {})
+)
+fn successors(m: LoweredMachine, s: ConcreteState) → set[ConcreteState] = sets.union_all(
+  each t ∈ sets.set_of(m.transitions) · moves(m, t, s)
+)
+fn leads(m: LoweredMachine, t: MachineTransition, s: ConcreteState) → bool = (
+  t.from = s.phase
+  ∧ (match t.guard | none → true | @guard → ¬ has_bounds(m) ∨ may_hold(m.inputs, guard, s))
+)
+fn may_hold(inputs: list[StateFieldSpec], guard: StateExpr, s: ConcreteState) → bool ∈ bool where (
+  (∃ world ∈ map[text, text] · fits(inputs, world) ∧ guard.eval(s.phase, s.values, world))
+  ⇒ self = true
+)
+fn fits(inputs: list[StateFieldSpec], world: map[text, text]) → bool = (
+  ∀ i ∈ inputs · match lookup(world, i.name) | none → false | @v → v ∈ i.domain
+)
+fn space(m: LoweredMachine) → set[ConcreteState] ∈ set[ConcreteState] where (
+  seeds(m) ⊆ self
+  ∧ (∀ s ∈ self · successors(m, s) ⊆ self)
+  ∧ (∀ s ∈ self · s ∈ seeds(m) ∨ (∃ p ∈ self · s ∈ successors(m, p)))
+)
+fn keeps_invariants(m: LoweredMachine, s: ConcreteState) → bool = (
+  ∀ i ∈ m.invariants · i.holds.eval(s.phase, s.values, {})
+)
+fn is_sound(m: LoweredMachine, s: ConcreteState) → bool = (
+  s.phase ∈ m.states ∧ keeps_invariants(m, s)
+)
+fn is_stuck(m: LoweredMachine, s: ConcreteState) → bool = (
+  m.transitions ≠ [] ∧ s.phase ∉ m.terminal ∧ successors(m, s) = {}
+)
+fn has_bounds(m: LoweredMachine) → bool = m.finite_fields ≠ [] ∨ m.invariants ≠ []
+
+fn searched(m: LoweredMachine) → set[ConcreteState] ∈ set[ConcreteState] where (
+  self ⊆ space(m) ∧ (seeds(m) ≠ {} ⇒ self ≠ {})
+)
+fn found_by_search(m: LoweredMachine, outcome: CheckOutcome) → bool = (
+  match outcome
+  | CheckOutcome.passed { @distinct_states, @unreachable_states, @trap_cycles, @cut } → (
+    distinct_states = length(searched(m))
+    ∧ (∀ s ∈ searched(m) · is_sound(m, s) ∧ ¬ is_stuck(m, s))
+    ∧ unreachable_states = sets.set_of(m.states) ∖ (each s ∈ searched(m) · s.phase)
+    ∧ (has_bounds(m) ⇒ distinct_states ≤ MAX_FIELD_BFS_STATES)
+    ∧ (cut ≠ none ⇒ has_bounds(m))
+    ∧ (cut = none ⇒ searched(m) = space(m) ∧ (∀ cycle ∈ trap_cycles · traps(m, cycle)))
+    ∧ (
+      cut = none ∧ has_bounds(m)
+      ⇒ (∀ s ∈ space(m) · ∀ t ∈ m.transitions · length(moves(m, t, s)) ≤ MAX_MOVE_SUCCESSORS)
+    )
+  )
+  | CheckOutcome.deadlock { etc } → (∃ s ∈ space(m) · is_stuck(m, s))
+  | CheckOutcome.violation { etc } → (∃ s ∈ first_states(m) ∪ space(m) · ¬ is_sound(m, s))
+  | CheckOutcome.unavailable { etc } → false
+)
+fn traps(m: LoweredMachine, cycle: set[text]) → bool = (
+  cycle ≠ {}
+  ∧ sets.disjoint(cycle, sets.set_of(m.terminal))
+  ∧ m.terminal ≠ []
+  ∧ (∀ s ∈ space(m) · s.phase ∈ cycle ⇒ (∀ n ∈ successors(m, s) · n.phase ∈ cycle))
+)
+
+rule r_a_pass_with_nothing_cut_leaves_no_reachable_state_stuck_or_unsound must then (
+  ∀ m ∈ LoweredMachine
+  · (
+    ∀ s ∈ space(m)
+    · (
+      match BuiltinChecker {}.check(m)
+      | CheckOutcome.passed { cut = none, etc } → is_sound(m, s) ∧ ¬ is_stuck(m, s)
+      | _ → true
+    )
+  )
+)
+
+section what_tlc_says
+
+const tlc_done: text = "Model checking completed. No error has been found."
+const tlc_stuck: text = "Deadlock reached."
+enum TlcEnd = unstarted { why: (text where self ≠ "") } | printed { out: text }
+fn tlc_end(jar: path?, m: LoweredMachine) → TlcEnd ∈ TlcEnd where (
+  match self
+  | TlcEnd.unstarted { etc } → true
+  | TlcEnd.printed { @out } → ¬ (strings.contains(out, tlc_done) ∧ strings.contains(out, tlc_stuck))
+)
+  via observed
+fn tlc_outcome(end: TlcEnd) → CheckOutcome = (
+  match end
+  | TlcEnd.unstarted { @why } → CheckOutcome.unavailable { reason = why }
+  | TlcEnd.printed { @out } → (
+    match (
+      strings.contains(out, tlc_done),
+      strings.contains(out, tlc_stuck),
+      strings.contains(out, "Error:")
+    )
+    | (true, _, _) → CheckOutcome.passed {
+      distinct_states = tlc_count(out),
+      unreachable_states = {},
+      trap_cycles = {},
+      cut = none
+    }
+    | (_, true, _) → CheckOutcome.deadlock { state = "TLC deadlock", trace = [] }
+    | (_, _, true) → CheckOutcome.violation { property = tlc_error(out), trace = [] }
+    | _ → CheckOutcome.unavailable { reason = "TLC exited unexpectedly" }
+  )
+)
+fn tlc_count(out: text) → (int where self ≥ 0) ∈ int where self ≥ 0
+fn tlc_error(out: text) → text ∈ text where strings.contains(self, "Error:")
+rule r_a_machine_tlc_finds_stuck_never_passes must then (
+  ∀ jar ∈ path?
+  · (
+    ∀ m ∈ LoweredMachine
+    · (
+      match tlc_end(jar, m)
+      | TlcEnd.printed { @out } when strings.contains(out, tlc_stuck) → (
+        tlc_outcome(tlc_end(jar, m)) is deadlock
+      )
+      | _ → true
+    )
+  )
+)
+
+section machines_that_share_events
+
+fn interacts(a: LoweredMachine, b: LoweredMachine) → bool = (
+  (∃ e ∈ a.events · e ∈ b.events) ∨ calls_into(a, b) ∨ calls_into(b, a)
+)
+fn calls_into(a: LoweredMachine, b: LoweredMachine) → bool = (
+  ∃ t ∈ a.transitions · ∃ c ∈ t.calls · c ∈ b.events
+)
+fn links(ms: list[LoweredMachine]) → set[graph.edge[LoweredMachine]] = sets.union_all(
+  each a ∈ sets.set_of(ms)
+  · each b ∈ sets.set_of(ms) where a ≠ b ∧ interacts(a, b) · graph.edge { from = a, to = b }
+)
+fn clusters(ms: list[LoweredMachine]) → list[list[LoweredMachine]] ∈ list[
+  list[LoweredMachine]
+] where ∀ c ∈ self · length(c) ≥ 2 ∧ (∀ m ∈ c · sets.set_of(c) = graph.reach(links(ms), { m }))
+fn takes_event(m: LoweredMachine, state: text, event: text) → bool = (
+  event ∉ m.events ∨ (∃ t ∈ m.transitions · t.from = state ∧ t.event = event)
+)
+fn is_joint_stop(ms: list[LoweredMachine], at: list[(text, text)]) → bool = (
+  length(at) = length(ms)
+  ∧ (∃ pair ∈ zip(ms, at) · pair.1.1 ∉ pair.0.terminal)
+  ∧ (∀ m ∈ ms · ∀ event ∈ m.events · ∃ pair ∈ zip(ms, at) · ¬ takes_event(pair.0, pair.1.1, event))
+)
+fn product_found(ms: list[LoweredMachine], most: int, outcome: ProductOutcome) → bool = (
+  match outcome
+  | ProductOutcome.passed { @distinct_states, etc } → (
+    (distinct_states ≤ most ∨ distinct_states ≤ 1)
+    ∧ (ms ≠ [] ∧ (∀ m ∈ ms · starts(m) ≠ []) ⇒ 1 ≤ distinct_states)
+  )
+  | ProductOutcome.deadlock { @states } → is_joint_stop(ms, states)
+)

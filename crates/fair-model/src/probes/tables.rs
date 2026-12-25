@@ -8,13 +8,13 @@ use fair_os::{Disk, WholeFile as _};
 use super::runner::ProbeObservation;
 use super::spec::ProbeTable;
 
-/// Exact-match format version for `design/meta/probes.tsv`.
+/// Exact-match format version for the design's `meta/probes.tsv`.
 pub const PROBES_VERSION: u32 = 1;
 
-/// Exact-match format version for `design/meta/sizes.tsv`.
+/// Exact-match format version for the design's `meta/sizes.tsv`.
 pub const SIZES_VERSION: u32 = 1;
 
-/// One grounded probe row stored in `design/meta/probes.tsv`.
+/// One grounded probe row stored in the design's `meta/probes.tsv`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProbeRow {
     /// Probe identifier.
@@ -35,7 +35,7 @@ pub struct ProbeRow {
     pub source: String,
 }
 
-/// One grounded entity-size row stored in `design/meta/sizes.tsv`.
+/// One grounded entity-size row stored in the design's `meta/sizes.tsv`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SizeRow {
     /// Entity or record name.
@@ -46,7 +46,7 @@ pub struct SizeRow {
     pub source: String,
 }
 
-/// Why reading or writing a `design/meta/` evidence table failed.
+/// Why reading or writing an evidence table of the design's `meta/` failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TableError {
     /// Missing or mismatched exact version header (`# fair-probes 1` / `# fair-sizes 1`).
@@ -99,7 +99,7 @@ impl Print for RawText<'_> {
     }
 }
 
-/// Reads `design/meta/probes.tsv`, enforcing exact-match `# fair-probes 1`.
+/// Reads the design's `meta/probes.tsv`, enforcing exact-match `# fair-probes 1`.
 ///
 /// # Errors
 /// Returns [`TableError`] on version mismatch, malformed row, or read error.
@@ -154,7 +154,7 @@ pub fn read_probes_table(path: &Path) -> Result<Vec<ProbeRow>, TableError> {
     Ok(rows)
 }
 
-/// Atomically writes `design/meta/probes.tsv` with its `# fair-probes 1` header.
+/// Atomically writes the design's `meta/probes.tsv` with its `# fair-probes 1` header.
 ///
 /// # Errors
 /// Returns [`TableError::Io`] if writing fails.
@@ -178,7 +178,7 @@ pub fn write_probes_table(path: &Path, rows: &[ProbeRow]) -> Result<(), TableErr
         .map_err(|err| TableError::Io(err.to_string()))
 }
 
-/// Reads `design/meta/sizes.tsv`, enforcing exact-match `# fair-sizes 1`.
+/// Reads the design's `meta/sizes.tsv`, enforcing exact-match `# fair-sizes 1`.
 ///
 /// # Errors
 /// Returns [`TableError`] on version mismatch, malformed row, or read error.
@@ -228,7 +228,7 @@ pub fn read_sizes_table(path: &Path) -> Result<Vec<SizeRow>, TableError> {
     Ok(rows)
 }
 
-/// Atomically writes `design/meta/sizes.tsv` with its `# fair-sizes 1` header.
+/// Atomically writes the design's `meta/sizes.tsv` with its `# fair-sizes 1` header.
 ///
 /// # Errors
 /// Returns [`TableError::Io`] if writing fails.

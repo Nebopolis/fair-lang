@@ -1,0 +1,256 @@
+# fair
+use std.observed { observed }
+use std.sets
+use std.strings
+use foundation.form { NonNeg, encoded }
+use language.base {
+  CrateWords,
+  Failure,
+  FileChanges,
+  FileWrites,
+  PathChange,
+  RepoDir,
+  RepoPath,
+  Unreadable,
+  Unwritten
+}
+
+section where_a_tree_path_lies
+
+record Mount { prefix: RepoDir, dir: path }
+
+record Rooted { base: path, at: path }
+fn mounted(w: WorkingTree, p: RepoPath) → Rooted? = (
+  match w.mount
+  | none → none
+  | @m → (
+    match m.prefix.holds(p)
+    | none → none
+    | @t → Rooted { base = m.dir, at = join_path(m.dir, path_of(t.steps)) }
+  )
+)
+fn on_disk(w: WorkingTree, p: RepoPath) → Rooted? = (
+  match mounted(w, p)
+  | none → (
+    match w.root
+    | none → none
+    | @root → Rooted { base = root, at = join_path(root, path_of(p.steps)) }
+  )
+  | @m → m
+)
+fn plain_file(w: WorkingTree, t: map[path, Facts], p: RepoPath) → bool = (
+  match on_disk(w, p)
+  | none → false
+  | @r → inside(t, r.base, r.at) ∧ kind_of(lookup(t, r.at)) = NodeKind.file
+)
+fn tree_opened(w: WorkingTree, p: RepoPath) → Result[text?, Unreadable] ∈ Result[
+  text?,
+  Unreadable
+] where (
+  match self
+  | Result.err { etc } → on_disk(w, p) ≠ none
+  | Result.ok { @value } → (
+    (value ≠ none ⇔ plain_file(w, disk, p))
+    ∧ (
+      match on_disk(w, p)
+      | @r when r ≠ none ∧ plain_file(w, disk, p) → value = text_at(disk, r.at)
+      | _ → value = none
+    )
+  )
+)
+fn tree_holds(w: WorkingTree, p: RepoPath) → Result[bool, Unreadable] ∈ Result[
+  bool,
+  Unreadable
+] where (
+  match self
+  | Result.err { etc } → on_disk(w, p) ≠ none
+  | Result.ok { @value } → value = plain_file(w, disk, p)
+)
+fn is_skipped(w: WorkingTree, d: RepoPath) → bool = (
+  (match w.mount | none → false | @m → m.prefix.steps = d.steps)
+  ∨ (∃ s ∈ w.skip_dirs · s.steps = d.steps)
+  ∨ (∃ s ∈ w.skip_names · path_text(base_name(path_of(d.steps))) = s.name)
+)
+fn hidden(w: WorkingTree, listed: RepoDir, p: RepoPath) → bool = (
+  mounted(w, p) = none
+  ∧ (
+    ∃ d ∈ RepoPath
+    · starts_with(p.steps, d.steps ++ "/") ∧ listed.holds(d) ≠ none ∧ is_skipped(w, d)
+  )
+)
+fn is_listing_of(
+  w: WorkingTree,
+  listed: RepoDir,
+  said: Result[list[RepoPath], Unreadable]
+) → bool = (
+  match said
+  | Result.ok { value = @found } → (
+    sets.distinct(found)
+    ∧ (
+      ∀ p ∈ found
+      · (
+        listed.holds(p) ≠ none
+        ∧ ¬ hidden(w, listed, p)
+        ∧ (match on_disk(w, p) | none → false | @r → kind_of(followed(disk, r.at)) = NodeKind.file)
+      )
+    )
+    ∧ (
+      ∀ p ∈ RepoPath
+      · listed.holds(p) ≠ none ∧ ¬ hidden(w, listed, p) ∧ plain_file(w, disk, p) ⇒ p ∈ found
+    )
+  )
+  | _ → true
+)
+fn dir_there(listed: Result[list[RepoPath], Unreadable]) → Result[bool, Unreadable] ∈ Result[
+  bool,
+  Unreadable
+] where (
+  match (self, listed)
+  | (Result.ok { value = @there }, Result.ok { value = @found }) → there ⇔ found ≠ []
+  | _ → true
+)
+rule r_a_mounted_folder_hides_what_the_root_holds_there must then (
+  ∀ w ∈ WorkingTree
+  · (
+    ∀ p ∈ RepoPath
+    · (
+      match on_disk(w, p)
+      | none → w.root = none ∧ mounted(w, p) = none
+      | @r → r = mounted(w, p) ∨ (mounted(w, p) = none ∧ r.base = w.root)
+    )
+  )
+)
+
+section a_batch_of_writes
+
+fn text_at(t: map[path, Facts], p: path) → text? ∈ text? where (
+  match lookup(t, p)
+  | none → self = none
+  | @f → (
+    match f.kind = NodeKind.file
+    | true → (match self | none → false | @s → encoded(s) = f.bytes)
+    | false → self = none
+  )
+)
+fn file_landed(
+  w: WorkingTree,
+  t: map[path, Facts],
+  t2: map[path, Facts],
+  files: FileWrites,
+  p: RepoPath
+) → bool = (
+  match on_disk(w, p)
+  | none → false
+  | @r → inside(t, r.base, r.at) ∧ text_at(t2, r.at) = lookup(files.writes, p)
+)
+fn change_kind(prior: text?, wrote: text?) → PathChange? = (
+  match (prior, wrote)
+  | (none, none) → none
+  | (none, _) → PathChange.added
+  | (_, none) → PathChange.removed
+  | (@was, @now_there) → (match was = now_there | true → none | false → PathChange.changed)
+)
+fn changes_of(
+  w: WorkingTree,
+  t: map[path, Facts],
+  files: FileWrites
+) → FileChanges ∈ FileChanges where (
+  sets.keys(self.changes) ⊆ sets.keys(files.writes)
+  ∧ (
+    ∀ p ∈ sets.keys(files.writes)
+    · (
+      match on_disk(w, p)
+      | none → false
+      | @r → lookup(self.changes, p) = change_kind(text_at(t, r.at), lookup(files.writes, p))
+    )
+  )
+)
+fn stopped_at(refused: Unwritten, p: RepoPath) → bool = (
+  ∃ f ∈ Failure
+  · (
+    ∃ said ∈ CrateWords
+    · refused.alike(Unwritten.write(p, f, said)) ∨ refused.alike(Unwritten.remove(p, f, said))
+  )
+)
+fn tree_written(w: WorkingTree, files: FileWrites) → Result[WorkingTree, Unwritten] ∈ Result[
+  WorkingTree,
+  Unwritten
+] where (
+  match self
+  | Result.ok { @value } → (
+    value = w.next(files) ∧ (∀ p ∈ sets.keys(files.writes) · on_disk(w, p) ≠ none)
+  )
+  | Result.err { error = @refused } → (∃ p ∈ sets.keys(files.writes) · stopped_at(refused, p))
+)
+rule r_a_write_that_changes_nothing_is_no_change must then (
+  ∀ was, now_there ∈ text
+  · (
+    (change_kind(was, now_there) = none ⇔ was = now_there)
+    ∧ change_kind(none, now_there) = PathChange.added
+    ∧ change_kind(was, none) = PathChange.removed
+    ∧ change_kind(none, none) = none
+  )
+)
+
+enum BatchStep = staging | committing | refused | broken_off | done
+enum BatchEvent =
+  | file_staged { made_folder: bool } via observed { by = filesystem }
+  | removal_noted via observed { by = client }
+  | stage_failed { left_a_folder: bool } via observed { by = filesystem }
+  | all_staged via observed { by = client }
+  | file_put via observed { by = filesystem }
+  | file_put_unsynced via observed { by = filesystem }
+  | file_removed via observed { by = filesystem }
+  | failed via observed { by = filesystem }
+record Batch {
+  step: BatchStep,
+  staged: NonNeg,
+  to_remove: NonNeg,
+  changed: NonNeg,
+  new_folders: bool
+}
+fn less_one(n: NonNeg) → NonNeg = match n | 0 → 0 | _ → n - 1
+effect stage(made_folder: bool) writes staged, new_folders
+  rule r_one_more_part_waits must then (
+    staged' = staged + 1 ∧ new_folders' = (new_folders ∨ made_folder)
+  )
+effect note_removal writes to_remove
+  rule r_one_more_removal_waits must then to_remove' = to_remove + 1
+effect roll_back(left_a_folder: bool) writes staged, to_remove, new_folders
+  rule r_the_parts_go_and_the_folders_it_noted must then (
+    staged' = 0 ∧ to_remove' = 0 ∧ new_folders' = left_a_folder
+  )
+effect put_part writes staged, changed
+  rule r_a_part_becomes_its_file must then staged' = less_one(staged) ∧ changed' = changed + 1
+effect remove_one writes to_remove, changed
+  rule r_a_file_goes must then to_remove' = less_one(to_remove) ∧ changed' = changed + 1
+effect drop_the_rest writes staged, to_remove
+  rule r_what_was_not_reached_is_dropped must then staged' = 0 ∧ to_remove' = 0
+
+component tree_writer
+machine batch of tree_writer over Batch.step on BatchEvent initial staging terminal refused, broken_off, done otherwise stay
+  staging on file_staged { @made_folder } → stay do stage(made_folder)
+  staging on removal_noted → stay do note_removal
+  staging on stage_failed { @left_a_folder } → refused do roll_back(left_a_folder)
+  staging on all_staged
+    | staged + to_remove = 0 → done
+    | else → committing
+  committing on file_put
+    | staged = 0 → stay
+    | staged + to_remove = 1 → done do put_part
+    | else → stay do put_part
+  committing on file_removed
+    | staged > 0 ∨ to_remove = 0 → stay
+    | to_remove = 1 → done do remove_one
+    | else → stay do remove_one
+  committing on file_put_unsynced → broken_off do put_part, drop_the_rest
+  committing on failed → broken_off do drop_the_rest
+  rule r_no_file_changes_until_every_write_is_staged must when step ∈ { staging, refused } then (
+    changed = 0
+  )
+  rule r_no_file_goes_before_every_part_is_put must when file_removed ∧ staged > 0 then (
+    to_remove' = to_remove
+  )
+  rule r_a_batch_that_ends_leaves_nothing_waiting must when (
+    step ∈ { refused, broken_off, done }
+  ) then staged = 0 ∧ to_remove = 0
