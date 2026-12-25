@@ -402,7 +402,7 @@ pub(crate) fn read_anew(before: &Design, after: &Design) -> BTreeSet<NodeKey> {
 
 /// The nodes whose own lines differ between the two or are [`read_anew`], or
 /// that only one holds.
-fn changed_keys(before: &Design, after: &Design) -> BTreeSet<NodeKey> {
+pub(crate) fn changed_keys(before: &Design, after: &Design) -> BTreeSet<NodeKey> {
     let digests = |design: &Design| -> BTreeMap<NodeKey, fair_base::Digest> {
         (design.parts().iter())
             .filter_map(|part| Some((part.as_node()?.key, part.digest)))

@@ -9,12 +9,13 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::ops::ControlFlow;
 use std::sync::OnceLock;
 
-use fair_base::{DesignPath, NodeKey};
+use fair_base::{DesignPath, FolderPath, NodeKey};
 use fair_check::{AskedGoal, Asking};
 use fair_syntax::Change;
 
 use crate::checked::FindingPlace;
 use crate::region::Regions;
+use crate::same::changed_keys;
 use crate::{Design, Error, FindingKey, NodeName, ProverLimits, Region, RowOutcome};
 
 /// What the check of a design says of one small change of it.
@@ -238,6 +239,41 @@ impl Design {
     /// # Errors
     /// Std lacks a declaration the checks read.
     pub fn poking(&self, region: Option<&Region>) -> Result<Poking<'_>, Error> {
+        self.poking_of(self.changes_in(region))
+    }
+
+    /// The small changes that the change from `before` to this design may have
+    /// left unnoticed: those of the lines of each node that changed, and of each
+    /// node that one that changed or went read before it, through any number of
+    /// reads, in the folders the change is of. Of those, [`Poking::leaves`] over
+    /// `before` tells the ones that went unnoticed there too.
+    ///
+    /// # Errors
+    /// Std lacks a declaration the checks read.
+    pub fn poking_since(&self, before: &Design) -> Result<Poking<'_>, Error> {
+        let moved = changed_keys(before, self);
+        let places = |design: &Design| -> BTreeMap<NodeKey, FolderPath> {
+            (design.parts().iter())
+                .filter_map(|part| Some((part.as_node()?.key, part.file.folder().clone())))
+                .collect()
+        };
+        let (was, now) = (places(before), places(self));
+        let folder = |key: &NodeKey| now.get(key).or_else(|| was.get(key));
+        let folders: BTreeSet<&FolderPath> = moved.iter().filter_map(folder).collect();
+        let stood = moved.iter().flat_map(|key| before.under(*key));
+        let read = (before.uses().reached(stood).into_iter())
+            .filter(|key| folder(key).is_some_and(|folder| folders.contains(folder)));
+        let tried: BTreeSet<NodeKey> = (read.chain(moved.iter().copied()))
+            .flat_map(|key| self.under(key))
+            .collect();
+        let mut changes = self.changes_in(None);
+        changes.retain(|(_, change)| {
+            (self.keyed().keyed_around(change.at)).is_some_and(|node| tried.contains(&node))
+        });
+        self.poking_of(changes)
+    }
+
+    fn poking_of(&self, changes: Vec<(DesignPath, Change)>) -> Result<Poking<'_>, Error> {
         let asking = Asking::of(self).map_err(std_fault)?;
         let stands = named(self, &asking)
             .map(|(asked, goal)| {
@@ -247,7 +283,7 @@ impl Design {
             .collect();
         Ok(Poking {
             design: self,
-            changes: self.changes_in(region),
+            changes,
             found: found(&asking),
             asking,
             stands,
@@ -294,12 +330,15 @@ impl Poking<'_> {
             return Ok(None);
         };
         let met = self.met(path, change)?;
+        Ok(self.told(path, change, met))
+    }
+
+    /// `change` of the file `path` in words, with what the check says of it.
+    fn told(&self, path: &DesignPath, change: &Change, met: Met) -> Option<Poked> {
         let keyed = self.design.keyed();
-        let Some(sheet) = keyed.sheet(change.at.file()) else {
-            return Ok(None);
-        };
+        let sheet = keyed.sheet(change.at.file())?;
         let node = keyed.keyed_around(change.at);
-        Ok(Some(Poked {
+        Some(Poked {
             file: path.clone(),
             line: sheet.located(change.at.start() as usize).line,
             node: node.and_then(|key| Some((key, self.design.node_part(key)?.name()))),
@@ -307,7 +346,27 @@ impl Poking<'_> {
             was: one_line(sheet.text_over(change.at).unwrap_or_default()),
             becomes: one_line(&change.becomes),
             met,
-        }))
+        })
+    }
+
+    /// Whether this design leaves the change `poked` of another one unnoticed
+    /// too: it holds one that puts the same in the place of the same in the same
+    /// line of the same node, and nothing its check shows rests on that.
+    ///
+    /// # Errors
+    /// Std lacks a declaration the checks read.
+    pub fn leaves(&self, poked: &Poked) -> Result<bool, Error> {
+        let of = |one: &Poked| one.node.as_ref().map(|(key, _)| *key);
+        for (path, change) in &self.changes {
+            let is_alike = self.told(path, change, poked.met).is_some_and(|one| {
+                (of(&one), &one.says, &one.was, &one.becomes)
+                    == (of(poked), &poked.says, &poked.was, &poked.becomes)
+            });
+            if is_alike && self.met(path, change)?.is_unnoticed() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// `poked`, what [`Poking::poke`] gave of each change, as one report.
