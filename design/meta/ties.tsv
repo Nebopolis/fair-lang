@@ -7471,6 +7471,7 @@ e01mxc6n	s8an18b8:src/model/finite.rs	rules_over	carries	worker	929ff0e8.d02f78c
 e01mxc6n	s8an18b8:src/model/finite.rs	simplify_and	carries	worker	929ff0e8.7e772f38
 e01mxc6n	s8an18b8:src/model/finite.rs	written_only_by	carries	worker	929ff0e8.576d4293
 e01mxc6n	s8an18b8:tests/model/machine.rs	finite_context_tracks_var_backed_machine_effect_updates_and_true_and_true	tests	worker	929ff0e8.54d2b3b1	corner_case: a machine over a var reads its effects updates
+e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::lower_failed	carries	worker
 e0rryyhg	3w7e0emq:src/engine.rs	LOWER_WORK	carries	worker	38711a9f.96c891b3
 e0rryyhg	3w7e0emq:src/engine.rs	Lower::charge	carries	worker	38711a9f.b6022b26
 e0rryyhg	3w7e0emq:src/engine.rs	Lower::charge_built	carries	worker	38711a9f.e2a29be2
