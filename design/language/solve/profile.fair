@@ -1,0 +1,33 @@
+# fair
+
+section solve_profile
+
+pub record TheoryWork {
+  equality_work: Work,
+  arith_work: Work,
+  differences_work: Work,
+  instances_work: Work,
+  proof_work: Work
+}
+pub record Counts { rounds: Work, sat_runs: Work, theory_conflicts: Work, give_ups: Work }
+pub record SearchTrace { ...TheoryWork, ...Counts, budget_start: Work, work_spent: Work }
+  pub op dominant_theory(self) → Work?
+    rule no_theory_did_more must then (
+      match result
+      | none → (∀ work ∈ work_each(self) · work = 0)
+      | @most → most > 0 ∧ most ∈ work_each(self) ∧ (∀ work ∈ work_each(self) · work ≤ most)
+    )
+fn work_each(w: TheoryWork) → set[Work] = {
+  w.equality_work,
+  w.arith_work,
+  w.differences_work,
+  w.instances_work,
+  w.proof_work
+}
+pub record SearchStats { ...TheoryWork, ...Counts, outcome: Answer }
+pub fn last_halted(last: Answer, trace: SearchTrace) → SearchTrace? = (
+  match last | Answer.unanswered { etc } → trace | _ → none
+)
+pub fn take_search_stats(profiling: bool, searches: list[SearchStats]) → list[SearchStats] = (
+  match profiling | true → searches | false → []
+)

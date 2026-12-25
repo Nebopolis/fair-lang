@@ -1,0 +1,111 @@
+# fair
+via deliver.code { path = "../crates/language/fair-solve", adopted = true, lang = rust }
+
+use std.sets
+
+section solve_answers
+
+pub enum Answer =
+  | proved { used: set[int] }
+  | refuted { model: Model }
+  | unanswered { why: Unanswered }
+
+pub enum Unanswered = withheld { why: Unknown } | faulted { why: Defect }
+  op owing_more_may_answer(self) → bool
+    | Unanswered.withheld → true
+    | Unanswered.faulted { @why } → why.flaw = Flaw.unconfirmed
+  pub op withheld_by_laws(self) → bool = self = out_of(Limit.laws)
+
+pub opaque record Unknown { cause: Withheld }
+  pub op was_unsettled(self, f: FnSym) → bool = self.cause = Withheld.unsettled { by = f }
+  pub op is_search_limit(self) → bool = self.cause = Withheld.limit { limit = Limit.search }
+
+pub opaque record Defect { flaw: Flaw }
+
+section solve_ask
+
+pub fn prove(c: Computes, givens: list[Closed], goal: Closed, part: Parts) → Answer = (
+  match searched(c, givens, goal, Owing.what_evaluation_reads, part_of(4 × part))
+  | Answer.unanswered { etc } → searched(c, givens, goal, Owing.every_term, part_of(part))
+  | @answer → answer
+)
+  rule what_is_proved_or_refuted_is_so must then fits(c, givens, goal, result)
+fn searched(
+  c: Computes,
+  givens: list[Closed],
+  goal: Closed,
+  owing: Owing,
+  most: Work
+) → Answer ∈ Answer where fits(c, givens, goal, self)
+pub fn prove_budget(c: Computes, givens: list[Closed], goal: Closed, budget: Work) → (
+  Answer,
+  Work
+) ∈ (Answer, Work) where (
+  fits(c, givens, goal, self.0)
+  ∧ self.1 ≤ budget
+  ∧ (budget = 0 ⇒ self.0 = Answer.unanswered { why = out_of(Limit.search) })
+)
+enum Owing = what_evaluation_reads | every_term
+
+section solve_what_an_answer_means
+
+pub record Call { f: FnSym, args: list[Value] }
+pub interface Computes
+  op compute(Call) → Value?
+
+pub opaque record Closed { term: Term }
+pub record World { variables: map[Term, Value], giving: map[Call, Value] }
+pub fn value_in(t: Term, w: World) → Value ∈ Value where takes(t.sort, self)
+pub fn holds_in(t: Closed, w: World) → bool = value_in(t.term, w) = Value.truth { holds = true }
+pub fn agrees(c: Computes, w: World) → bool = (
+  ∀ call ∈ Call · c.compute(call) = none ∨ lookup(w.giving, call) = c.compute(call)
+)
+
+pub opaque record Model { world: World, rows_read: set[Row] }
+  pub op evaluates(self, t: Closed) → bool
+    rule a_model_evaluates_as_its_world_but_for_laws must then (
+      ¬ t.term.states_a_law ⇒ result = holds_in(t, self.world)
+    )
+    rule a_law_evaluates_true_whatever_the_model must then t.term.is_a_law ⇒ result
+  op keeps_what_is_computed(self, c: Computes) → bool = (
+    ∀ row ∈ self.rows_read · row.corrected(c.compute(row.call)) = none
+  )
+pub fn holds_at(givens: list[Closed], at: int, w: World) → bool = (
+  match nth(givens, at) | none → true | @g → holds_in(g, w)
+)
+pub record Diagram { facts: set[Closed], numbers: bool }
+pub fn diagram(model: Model, terms: list[Term]) → Diagram ∈ Diagram where (
+  ∀ f ∈ self.facts · model.evaluates(f)
+)
+pub fn follows(c: Computes, givens: list[Closed], used: set[int], goal: Closed) → bool = (
+  ∀ w ∈ World · agrees(c, w) ∧ (∀ at ∈ used · holds_at(givens, at, w)) ⇒ holds_in(goal, w)
+)
+pub fn fits(c: Computes, givens: list[Closed], goal: Closed, a: Answer) → bool
+  | _, _, _, Answer.proved { @used } → follows(c, givens, used, goal)
+  | _, _, _, Answer.refuted { @model } → (
+    (∀ g ∈ givens · model.evaluates(g)) ∧ ¬ model.evaluates(goal) ∧ model.keeps_what_is_computed(c)
+  )
+  | _, _, _, Answer.unanswered { etc } → true
+
+pub rule r_no_proof_meets_a_refutation must then (
+  ∀ c ∈ Computes
+  · (
+    ∀ givens ∈ list[Closed]
+    · (
+      ∀ goal ∈ Closed
+      · (
+        ∀ used ∈ set[int]
+        · (
+          ∀ model ∈ Model
+          · (
+            agrees(c, model.world)
+            ∧ ¬ goal.term.states_a_law
+            ∧ (∀ g ∈ givens · ¬ g.term.states_a_law)
+            ∧ fits(c, givens, goal, Answer.refuted { model })
+            ⇒ ¬ fits(c, givens, goal, Answer.proved { used })
+          )
+        )
+      )
+    )
+  )
+)

@@ -1,0 +1,103 @@
+# fair
+
+section solve_terms
+
+pub opaque record Term {
+  sort: Sort,
+  is_a_law: bool,
+  states_a_law: bool,
+  reads_an_open_variable: bool
+}
+pub opaque record FnSym { takes: list[Sort], gives: Sort }
+pub enum Sort =
+  | bool_sort
+  | int_sort
+  | rational_sort
+  | time_sort
+  | char_sort
+  | finite { size: int }
+  | opaque_values { nth: int }
+  | set_of { member: Sort }
+  | seq_of { member: Sort }
+  | map_of { key: Sort, value: Sort }
+
+pub opaque record Error { refusal: Refusal }
+enum Refusal =
+  | wrong_sort
+  | wrong_count
+  | key_taken
+  | misdeclared
+  | redeclared
+  | not_family
+  | no_variant
+  | unbound
+  | not_applied
+pub enum NotBuilt = refused { why: Error } | out_of_range
+  op halted(self) → Unanswered
+    | refused { @why } → fault(Flaw.unbuilt { why })
+    | out_of_range → out_of(Limit.range)
+
+section solve_building
+
+fn fits_where(sort: Sort, want: Sort) → bool = (
+  sort = want ∨ (sort = Sort.int_sort ∧ want = Sort.rational_sort)
+)
+fn meets(a: Sort, b: Sort) → bool = fits_where(a, b) ∨ fits_where(b, a)
+  rule only_numbers_meet_across_sorts must then (
+    result ⇔ a = b ∨ { a, b } = { Sort.int_sort, Sort.rational_sort }
+  )
+
+pub fn same(a: Term, b: Term) → Result[Term, NotBuilt] ∈ Result[Term, NotBuilt] where (
+  match self
+  | Result.ok { @value } → (
+    meets(a.sort, b.sort)
+    ∧ value.sort = Sort.bool_sort
+    ∧ (∀ w ∈ World · value_in(value, w) = Value.truth { holds = value_in(a, w) = value_in(b, w) })
+  )
+  | Result.err { @error } → (
+    error = NotBuilt.out_of_range ∨ (error is NotBuilt.refused ∧ ¬ meets(a.sort, b.sort))
+  )
+)
+pub fn apply(f: FnSym, args: list[Term]) → Result[Term, Error] ∈ Result[Term, Error] where (
+  match self
+  | Result.ok { @value } → (
+    value.sort = f.gives
+    ∧ (
+      ∀ w ∈ World
+      · (
+        match lookup(w.giving, Call { f, args = each a ∈ args · value_in(a, w) })
+        | @there when there ≠ none ∧ takes(f.gives, there) → value_in(value, w) = there
+        | _ → true
+      )
+    )
+    ∧ length(args) = length(f.takes)
+    ∧ (
+      ∀ at ∈ 0 .. length(args) - 1
+      · (
+        match (nth(args, at), nth(f.takes, at))
+        | (@a, @want) when a ≠ none ∧ want ≠ none → fits_where(a.sort, want)
+        | _ → false
+      )
+    )
+  )
+  | Result.err { @error } → error.refusal ∈ { Refusal.wrong_sort, Refusal.wrong_count }
+)
+pub fn closed(truth: Term, open_binders: int) → Result[Closed, Error]
+  | @t, 0 when ¬ t.reads_an_open_variable → Result.ok { value = Closed { term = t } }
+  | _, _ → Result.err { error = Error { refusal = Refusal.unbound } }
+
+section solve_time
+
+record Gap { earlier: Term, later: Term, most: int }
+  op holds(self, at_earlier: int, at_later: int) → bool = at_later - at_earlier ≤ self.most
+  op negated(self) → Gap = Gap { earlier = self.later, later = self.earlier, most = -self.most - 1 }
+    rule one_of_a_gap_and_its_negation_holds must then (
+      ∀ from, to ∈ int · result.holds(to, from) ⇔ ¬ self.holds(from, to)
+    )
+
+pub record TimeUnit { per: (int where self ≥ 1) }
+  pub op whole(self, bound: ratio) → int?
+    rule a_bound_is_scaled_and_never_rounded must then result ≠ none ⇒ result = bound × self.per
+pub fn fitting(bounds: list[ratio]) → TimeUnit? ∈ TimeUnit? where (
+  self ≠ none ⇒ (∀ bound ∈ bounds · self.whole(bound) ≠ none)
+)
