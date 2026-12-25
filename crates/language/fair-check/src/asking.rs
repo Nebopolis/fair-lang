@@ -10,7 +10,8 @@ use fair_prove::{Goal, Prover, ProverLimits};
 use fair_syntax::NodeRef;
 
 use crate::any_size::AnySize;
-use crate::check::{HoldsDelivered, ModelFindings, ShownRow};
+use crate::check::{HoldsDelivered, ModelCheck, ModelFindings, ShownRow};
+use crate::cost::CommandCost;
 use crate::deliver::Deliver;
 use crate::finding::Findings;
 use crate::items::CheckRoles;
@@ -25,6 +26,7 @@ pub struct Asking<'m, D: ?Sized> {
     design: &'m D,
     findings: ModelFindings<'m, D>,
     entries: Vec<Entry<'m>>,
+    costs: Vec<CommandCost>,
 }
 
 /// One goal the checks ask of a design, which nothing has decided.
@@ -58,11 +60,12 @@ impl<'m, D: HoldsDelivered + ?Sized> Asking<'m, D> {
         });
         let mut draft = GoalDraft::default();
         let mut findings = Findings::staged(within.model());
-        suite::run(&Cx::of(within, roles), deliver, &mut findings, &mut draft);
+        let costs = suite::run(&Cx::of(within, roles), deliver, &mut findings, &mut draft);
         Ok(Asking {
             design,
             findings: ModelFindings::of(design, findings),
             entries: draft.entries,
+            costs,
         })
     }
 
