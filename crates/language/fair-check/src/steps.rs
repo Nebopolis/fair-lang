@@ -36,7 +36,7 @@ pub(crate) fn ask<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
                 let goal = StillMeets { refinement };
                 out.oblige_step(about, taken, goal, StepsCode::Breaks);
             }
-            if taken.has_calls() {
+            if taken.may_be_ruled() {
                 let about = About {
                     node: taken.at(),
                     subject: Subject::step(named),

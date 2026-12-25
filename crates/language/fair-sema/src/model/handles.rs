@@ -1955,10 +1955,11 @@ impl<'m> StepRef<'m> {
         Some(Pair::of(state, event))
     }
 
-    /// Whether its list of calls holds any entry, a call or not.
+    /// Whether some rule may say what it does: one of an entry of its list of
+    /// calls, or one that serves its op.
     #[must_use]
-    pub fn has_calls(&self) -> bool {
-        !self.step.calls.is_empty()
+    pub fn may_be_ruled(&self) -> bool {
+        !self.step.calls.is_empty() || self.serves().next().is_some()
     }
 
     /// Each rule of its machine asked across it, in the machine's order.
