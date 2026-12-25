@@ -1,0 +1,24 @@
+# fair
+use docs.crates_map { Crate, Stage, stage_of }
+
+section which_crate_to_call
+
+pub enum Need =
+  | read_check_format_and_edit_a_design
+  | read_files_from_disk
+  | run_a_machine_or_check_a_trace
+  | run_a_probe
+  | ask_another_prover
+  | declare_a_deliverable_of_your_own
+  | prove_a_goal_that_is_no_design
+pub fn crate_for(need: Need) → Crate
+  | read_check_format_and_edit_a_design → Crate.fair_lang
+  | read_files_from_disk → Crate.fair_os
+  | run_a_machine_or_check_a_trace → Crate.fair_model
+  | run_a_probe → Crate.fair_model
+  | ask_another_prover → Crate.fair_core
+  | declare_a_deliverable_of_your_own → Crate.fair_deliver
+  | prove_a_goal_that_is_no_design → Crate.fair_solve
+rule r_nobody_needs_the_crates_that_only_give_meaning must then (
+  ∀ n ∈ Need · stage_of(crate_for(n)) = Stage.meaning ⇒ crate_for(n) = Crate.fair_deliver
+)

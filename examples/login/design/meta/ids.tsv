@@ -1,0 +1,14 @@
+# fair-ids 1
+6p21jgcn	transition		ek2vt8er		9dccc40a
+8jeggjvd	transition		ek2vt8er		888cd0ca
+9yfaw7kn	enum			login_event	aca598e0
+b8vmjym5	transition		ek2vt8er		ff8a0639
+cz27hg2t	var			login	4f65b835
+ek2vt8er	machine			login_flow	de13244a
+h1cc6txy	enum			login_state	d44b55df
+hyz347jx	const			patience	4f154dea
+nb44041w	record			session	fa552419
+pvf5e7mh	transition		ek2vt8er		f3453da0
+qwwxvdzm	rule		ek2vt8er	every_attempt_ends	94cbd2ed
+sh0a8wxk	transition		ek2vt8er		1aec15a8
+ys4k4cbs	transition		ek2vt8er		019866c0

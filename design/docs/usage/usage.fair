@@ -1,0 +1,64 @@
+# fair
+use cli { Command, Outcome }
+use std.sets
+
+section commands_by_purpose
+
+pub enum Purpose =
+  | check_and_format
+  | ask_why
+  | run_the_machines
+  | compare_and_test_the_design
+  | read_a_design
+  | look_things_up
+
+pub fn purpose_of(c: Command) → Purpose
+  | check { etc } → Purpose.check_and_format
+  | Command.fmt { etc } → Purpose.check_and_format
+  | explain { etc } → Purpose.ask_why
+  | profile { etc } → Purpose.ask_why
+  | audit { etc } → Purpose.ask_why
+  | open { etc } → Purpose.ask_why
+  | costs { etc } → Purpose.ask_why
+  | untyped { etc } → Purpose.ask_why
+  | verify { etc } → Purpose.run_the_machines
+  | view { etc } → Purpose.run_the_machines
+  | same { etc } → Purpose.compare_and_test_the_design
+  | poke { etc } → Purpose.compare_and_test_the_design
+  | blind { etc } → Purpose.compare_and_test_the_design
+  | walk { etc } → Purpose.read_a_design
+  | show { etc } → Purpose.read_a_design
+  | refs { etc } → Purpose.read_a_design
+  | render { etc } → Purpose.read_a_design
+  | `interface` { etc } → Purpose.read_a_design
+  | grants { etc } → Purpose.read_a_design
+  | shape { etc } → Purpose.read_a_design
+  | surface { etc } → Purpose.read_a_design
+  | obligations { etc } → Purpose.read_a_design
+  | questions { etc } → Purpose.look_things_up
+  | reference { etc } → Purpose.look_things_up
+  | version → Purpose.look_things_up
+
+section reading_a_finding
+
+pub record FindingLine { severity: text, code: text, place: text, node: text, message: text }
+pub const finding_line: template[FindingLine] = "{severity}[{code}] {place} {node}: {message}"
+pub enum ReadersMark = before_the_step | after_the_step
+pub fn mark_of(field: text, mark: ReadersMark) → text = (
+  match mark | ReadersMark.before_the_step → field | ReadersMark.after_the_step → field ++ "'"
+)
+
+section what_fair_needs
+
+pub enum Tool = z3 | tlc
+pub fn tool_for(c: Command) → set[Tool] = (
+  match c
+  | Command.verify { @z3, @tlc, etc } → (
+    (match z3 | true → { Tool.z3 } | false → {}) ∪ (match tlc | true → { Tool.tlc } | false → {})
+  )
+  | _ → {}
+)
+pub fn without_the_tool(tool: Tool) → Outcome
+  | z3 → Outcome.refused
+  | tlc → Outcome.passed
+rule r_only_verify_asks_another_program must then ∀ c ∈ Command · tool_for(c) ≠ {} ⇒ c is verify

@@ -1,0 +1,26 @@
+# fair
+use cli { Outcome }
+
+section where_fair_fits
+
+pub enum Place = ci | tests_of_a_program | the_machine_it_runs_on | a_tool_of_your_own
+pub enum Means = exit_code_and_json | trace_file | probe_file | the_library | your_own_deliverable
+pub fn means_of(place: Place) → Means
+  | ci → Means.exit_code_and_json
+  | tests_of_a_program → Means.trace_file
+  | the_machine_it_runs_on → Means.probe_file
+  | a_tool_of_your_own → Means.the_library
+
+section what_ci_does
+
+pub fn build_passes(formatted: Outcome, checked: Outcome, verified: Outcome) → bool = (
+  formatted = Outcome.passed ∧ checked = Outcome.passed ∧ verified = Outcome.passed
+)
+rule r_a_command_that_did_no_work_fails_the_build must then (
+  ∀ a, b ∈ Outcome
+  · (
+    ¬ build_passes(Outcome.refused, a, b)
+    ∧ ¬ build_passes(a, Outcome.refused, b)
+    ∧ ¬ build_passes(a, b, Outcome.refused)
+  )
+)

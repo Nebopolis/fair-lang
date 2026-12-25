@@ -1,0 +1,5 @@
+# fair
+
+const most_found: int = 20
+fn shown(found: list[text]) → list[text] = take(found, most_found)
+  rule never_shows_more_than_the_most must then length(result) ≤ most_found

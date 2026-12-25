@@ -1,0 +1,20 @@
+# fair 1.0
+use std.view
+
+pub record note { title: text, words: int }
+pub interface Notes
+  op List() → list[note]
+  op Remove(text)
+
+component web
+component store
+flow web → store { Notes.List, Notes.Remove }
+
+const keep_removed: duration = ? ∈ { 1d, 30d } interim 30d
+fn is_gone(removed_for: duration) → bool = removed_for > keep_removed
+
+view.view listed {
+  of = note,
+  at = command { program = "notes", words = ["list"], layout = view.line_layout.table },
+  shows = [title, words]
+}
