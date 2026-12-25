@@ -287,6 +287,12 @@ impl DeclaredFiles {
         todo!()
     }
 
+    /// Whether `rule` writes a `for` that names no machine.
+    #[must_use]
+    pub fn names_no_machine(&self, rule: RuleId) -> bool {
+        todo!()
+    }
+
     /// The component the machine `machine` stands in: the component it is
     /// declared `of` or under, or none where it stands in a folder.
     #[must_use]

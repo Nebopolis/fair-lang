@@ -11,9 +11,10 @@
 //! without reaching into internal language crates.
 
 use fair_base::{NodeKey, NodePath, Parts as _, ShortHash};
+use fair_lang_base::Diag;
 use fair_names::language::Discharge;
 use fair_names::symbols::Group as _;
-use fair_names::symbols::{FieldId, RecordId};
+use fair_names::symbols::{FieldId, MachineId, RecordId};
 use fair_sema::form::KeptRule;
 use fair_sema::model::declared::{Any, Declared, kind};
 pub use fair_sema::model::finite::{
@@ -188,7 +189,8 @@ pub struct StateNodes {
     pub states: Option<NodeKey>,
 }
 
-/// A finite state machine specification exported from a [`Design`].
+/// A finite state machine specification exported from a [`Design`]. One whose machine cannot be
+/// read holds its name and, in `losses`, the errors that say why.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct MachineSpec {
     /// Machine path.
@@ -314,6 +316,17 @@ impl MachineSpec {
     pub fn stays(&self) -> impl Iterator<Item = &MachinePair> {
         todo!()
     }
+
+    /// Each error of the design the machine rests on, after its place. Where there is one, this
+    /// spec holds only what reads of the machine.
+    pub fn errors(&self) -> impl Iterator<Item = String> + '_ {
+        todo!()
+    }
+}
+
+/// The spec of `machine`, whose model does not read: its name and the errors `losses`.
+fn unmodelled(machine: Declared<'_, kind::Machine>, losses: Vec<ModelLoss>) -> MachineSpec {
+    todo!()
 }
 
 /// Whether one of `guards` holds in `state` for every value of the finite `fields` and `inputs`
@@ -362,6 +375,11 @@ impl Design {
 
     /// Exports every keyed state machine declared by this design alongside its [`NodeKey`].
     pub(crate) fn keyed_machines(&self) -> Vec<(NodeKey, MachineSpec)> {
+        todo!()
+    }
+
+    /// The errors each machine rests on, for each that rests on one.
+    fn machine_errors(&self) -> BTreeMap<MachineId, Vec<ModelLoss>> {
         todo!()
     }
 

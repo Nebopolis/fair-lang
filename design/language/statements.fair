@@ -49,12 +49,32 @@ pub record MachineSpec {
         ∧ ¬ (∃ e ∈ self.exits · e.from = p.state ∧ e.event = p.event ∧ e.binds ∧ e.guard = none)
       )
     )
+  pub op errors(self) → list[text] = flatten(
+    each loss ∈ self.losses
+    · match loss | ModelLoss.rests_on { @at, @error } → [at ++ ": " ++ error] | _ → []
+  )
+fn machines_declared(design: Design) → set[text] ∈ set[text] where design.files = {} ⇒ self = {}
+fn errors_under(design: Design, `machine`: text) → set[text] ∈ set[text] where (
+  `machine` ∉ machines_declared(design) ⇒ self = {}
+)
 pub fn machines(design: Design) → list[MachineSpec] ∈ list[MachineSpec] where (
-  ∀ m ∈ self
+  (each m ∈ self · m.name) = machines_declared(design)
+  ∧ length(self) = length(machines_declared(design))
+  ∧ (
+    ∀ m ∈ self
+    · (
+      sets.set_of(m.errors()) = errors_under(design, m.name)
+      ∧ sets.set_of(m.initial ++ m.terminal) ⊆ sets.set_of(m.states)
+      ∧ (∀ t ∈ m.transitions · t.from ∈ m.states ∧ t.to ∈ m.states ∧ t.event ∈ m.events)
+      ∧ (∀ f ∈ m.finite_fields · match lookup(m.defaults, f.name) | none → true | @v → v ∈ f.domain)
+    )
+  )
+)
+rule r_a_machine_that_rests_on_an_error_is_exported_with_it must then (
+  ∀ design ∈ Design
   · (
-    sets.set_of(m.initial ++ m.terminal) ⊆ sets.set_of(m.states)
-    ∧ (∀ t ∈ m.transitions · t.from ∈ m.states ∧ t.to ∈ m.states ∧ t.event ∈ m.events)
-    ∧ (∀ f ∈ m.finite_fields · match lookup(m.defaults, f.name) | none → true | @v → v ∈ f.domain)
+    ∀ name ∈ machines_declared(design)
+    · errors_under(design, name) ≠ {} ⇒ (∃ m ∈ machines(design) · m.name = name ∧ m.errors() ≠ [])
   )
 )
 

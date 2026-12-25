@@ -175,6 +175,7 @@ A node is one declaration of a design, such as a type, a function or a rule. `fa
 | `resolve(&name)` | The key of the node with this name |
 | `check(base, stated)` | Runs every check |
 | `check_with_limits(base, stated, limits)` | Runs every check with your own prover limits |
+| `checking(limits)` | Gives the check in pieces, to [decide its goals on several threads](#goals-on-several-threads) |
 | `ledger()` | The answer to each [goal](#prover-limits-and-goals) |
 | `ask(&query, &notes)` | Answers one question about the design |
 | `edit(&request)` | Makes one edit in memory, such as a rename |
@@ -252,6 +253,20 @@ The default work budget is 20,000,000 for each goal. `with_timeline_points` take
 The `kind` of `Holds` is an `EvidenceKind`. Its `shows()` is false where the goal is only stated, or was tried up to a certain size. Do not report such a goal as proved.
 
 `ledger()` always uses the default limits, even after `check_with_limits`. To see the goals of one rule under other limits, ask `Query::Explain`.
+
+### Goals on several threads
+
+`check` decides one goal after another on the thread that calls it. To use more cores, take the check in pieces and decide them with `side_by_side` of `fair-os`:
+
+```rust
+let checking = design.checking(ProverLimits::defaults());
+let goals: Vec<usize> = (0..checking.count()).collect();
+let at_once = NonZeroUsize::new(4).unwrap();
+let answers = side_by_side(&goals, at_once, |nth| checking.answer(*nth));
+let checked = checking.checked(answers.into_iter().flatten().collect());
+```
+
+`checked` is what `check(None, Vec::new())` gives, in the same order, however many threads decide the goals. Each goal decided at once adds to the memory the check needs. `fair check` decides up to 8 goals at once.
 
 ## Findings of your own
 
@@ -412,7 +427,14 @@ Use `Design::taken` for text that a person or another program wrote. Read each f
 
 A machine is a set of states and the steps between them. `Design::machines` gives each machine as a `MachineSpec`, with its states, its events, its transitions, their guards (the conditions they need), its rules and its exits (the steps that end a run). `lower_design(&design)` of `fair-model` gives each machine as a `LoweredMachine`, which the checkers read. Its field `stays` lists each state and event on which `otherwise stay` may leave the machine as it is. A `LoweredMachine` also holds the machine as text for TLA+, a specification language: the module in `tla`, and in `cfg` the configuration for its model checker TLC.
 
-These functions check only the machines. Call `Design::check` first to check the rest of the design.
+`Design::machines` and `lower_design` also give a machine that rests on an error of the design, such as a name that stands for nothing or a type that does not fit. The error can stand in the lines of the machine, in a rule for it, or in anything that these name. The other fields then hold only what could be read.
+
+- `losses` of `MachineSpec` lists what the model of the machine leaves out, each as a `ModelLoss` of `fair-lang`. An error is a `ModelLoss::Error`, with its place in `at` and its text in `error`.
+- `errors()` of `MachineSpec` and the field `errors` of `LoweredMachine` give only the errors, as text.
+
+`covering_traces`, `trace_report` and `check_interacting_products` do not look at `errors`, so leave out a machine that has any.
+
+The checkers look only at the machines, and `errors` does not hold every error of the design. A file that does not parse is not in it, for example. So call `Design::check` first, and go on only where the design passes.
 
 This program checks each machine. It then writes a trace and compares it with the machine, as [Traces](#traces) explains. Copy [`examples/door`](../examples/door/) beside `refund`, and save the program as `src/bin/verify.rs`.
 
@@ -508,9 +530,9 @@ The last two lines are about the wrong step, which has two faults. Its run does 
 | `Passed { .. }` | No reachable state is wrong or stuck. Look at three fields before you rely on it: `unreachable_states`, `trap_cycles` (loops that reach neither a `terminal` state nor an exit, looked for only where the machine has a `terminal` state), and `cut`, which is not `None` where the search stopped at a limit. |
 | `Deadlock { state, trace }` | The machine is stuck in a state the design does not mark as `terminal`: no transition and no exit is open there. `trace` leads to it. A machine that has exits and no transition is not looked at for this. |
 | `Violation { property, trace }` | A rule breaks. `trace` leads to the state. |
-| `Unavailable { reason }` | The checker did not run, for example because TLC is not installed. |
+| `Unavailable { reason }` | The checker gave no answer, and `reason` says why. It could not run, for example because TLC is not installed, or the machine rests on an error of the design. |
 
-`Unavailable` is not a pass. `fair verify --tlc` exits 2 for it.
+`Unavailable` is not a pass. `fair verify` exits 2 for it.
 
 ### Machines that share events
 
@@ -518,7 +540,7 @@ The last two lines are about the wrong step, which has two faults. Its run does 
 
 ## Traces
 
-A trace has one JSON object a line, one for each step a program took. Compare it with the machine to see whether the program follows its design.
+A trace has one JSON object a line, one for each step a program took. The header line `# fair-trace 1` before them names the version of the format, and you can leave it out. Compare a trace with the machine to see whether the program follows its design.
 
 | Function | What it does |
 |---|---|
@@ -533,26 +555,26 @@ A step on which the machine stays as it is, by `otherwise stay`, is allowed. It 
 
 `with_field(name, value)` records a field of the machine's state record as it is after the step. The report compares the value with what the step may give it, for each field that `finite_fields` of the `LoweredMachine` lists. These are the fields with few values, such as a `bool` or an enum, that a step or a rule of the machine uses. It also compares the values recorded before the step with the guard of the transition.
 
-A step can also list its actions, the operations the program called. Add them with `with_actions`. `TraceActions::Observed` compares the actions a step lists, and accepts a step that lists none. `TraceActions::ExplicitAdapter` also requires each call the design declares for the step.
+A step can also list its actions, the operations and effects of the design that the program ran. Add them with `with_actions`. `TraceActions::Observed` compares the actions a step lists, and accepts a step that lists none. `TraceActions::ExplicitAdapter` also requires each operation and effect that the design declares for the step.
 
 A `TraceReport` has `events_checked`, `mismatches`, `gaps` and `coverage`. `is_complete()` is true where nothing mismatches and the trace covers every state and transition. It does not look at the gaps.
 
-A mismatch is a value in the report and not an error. It has a `line`, a `message`, the `step` as recorded and a `kind`. The `step` is `None` where the line is no step of a machine.
+A mismatch is a value in the report and not an error. It has a `line`, a `message`, a `kind` and a `step`. The `step` is the recorded event, with the full path of its machine. It is `None` for the first three kinds below, where the line gives no step of a machine.
 
 | `TraceMismatchKind` | Meaning |
 |---|---|
-| `VersionMismatch` | The first line does not name this version of the format. |
-| `MalformedJson` | The line does not read. |
-| `UnknownMachine` | The design has no such machine, or several whose name ends so. |
+| `VersionMismatch` | The header line names another version of the format. The report reads no further. |
+| `MalformedJson` | The line is not an event in JSON. |
+| `UnknownMachine` | The design has no machine of that name, or several machines have that last name. |
 | `InvalidInitial` | The run does not start in an initial state. |
 | `StateDiscontinuity { left }` | The step does not start in `left`, where the last step of the instance ended. |
-| `IllegalTransition` | The machine has no such transition, and does not stay on that event. |
+| `IllegalTransition` | The machine has no such transition and does not stay as it is there. With `ExplicitAdapter`, also a step whose actions do not name each operation and effect that the design declares, each by a name that fits only one. |
 | `UnknownField { field }` | The machine's record has no such field. |
-| `WrongField { field, recorded, allowed }` | The step does not give `field` the value `recorded`. |
-| `FalseGuard { held }` | The guard of the step is false of the values `held`. |
-| `UnmodeledAction { action }` | The step does not call `action`. |
+| `WrongField { field, recorded, allowed }` | The step does not give `field` the value `recorded`. `allowed` lists the values that the design allows there. |
+| `FalseGuard { held }` | The guard of the transition is false of the recorded values `held`. |
+| `UnmodeledAction { action }` | The design declares no `action` for the step. |
 
-A gap says what part of the steps was not checked, with its `machine`, `reason` and number of `steps`. A trace with a gap is not shown to follow the design. The `kind` is `NotRecorded { field }` where the trace could record the field, and `NotDecided` where the model cannot judge it.
+A gap names something that was not checked, with its `machine`, its `reason` and the number of `steps` it concerns. A trace with a gap is not shown to follow the design. The `kind` of a gap is a `TraceGapKind`. It is `NotRecorded { field }` where a fuller trace can close the gap. Record that field in each step, and give each step an `instance`, since the fields of steps without one are not compared with each other. It is `NotDecided` where no trace can close the gap.
 
 ## Probes
 

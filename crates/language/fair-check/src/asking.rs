@@ -1,6 +1,7 @@
 //! The goals the checks ask of one design, before any is decided, for a caller
 //! that decides which to ask and when it knows enough.
 
+use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 
 use fair_base::{Cited, CitedText};
@@ -10,12 +11,13 @@ use fair_prove::{Goal, Prover, ProverLimits};
 use fair_syntax::NodeRef;
 
 use crate::any_size::AnySize;
-use crate::check::{HoldsDelivered, ModelFindings, ShownRow};
+use crate::check::{HoldsDelivered, ModelCheck, ModelFindings, ShownRow};
+use crate::cost::CommandCost;
 use crate::deliver::Deliver;
-use crate::finding::Findings;
+use crate::finding::{Findings, OpenItems};
 use crate::items::CheckRoles;
 use crate::layer::Cx;
-use crate::ledger::Row;
+use crate::ledger::{Ledger, Row};
 use crate::oblige::{Entry, GoalDraft};
 use crate::run::{ImpactSelection, Reach};
 use crate::suite;
@@ -25,7 +27,15 @@ pub struct Asking<'m, D: ?Sized> {
     design: &'m D,
     findings: ModelFindings<'m, D>,
     entries: Vec<Entry<'m>>,
+    costs: Vec<CommandCost>,
 }
+
+/// What decides each goal of one check alone, so a caller may decide several
+/// at once.
+pub struct Decider<'m>(Prover<'m>);
+
+/// What became of one goal of a check, by the place of its row.
+pub struct Answered<'m>(usize, Row<'m>);
 
 /// One goal the checks ask of a design, which nothing has decided.
 #[derive(Debug)]
@@ -58,12 +68,58 @@ impl<'m, D: HoldsDelivered + ?Sized> Asking<'m, D> {
         });
         let mut draft = GoalDraft::default();
         let mut findings = Findings::staged(within.model());
-        suite::run(&Cx::of(within, roles), deliver, &mut findings, &mut draft);
+        let costs = suite::run(&Cx::of(within, roles), deliver, &mut findings, &mut draft);
         Ok(Asking {
             design,
             findings: ModelFindings::of(design, findings),
             entries: draft.entries,
+            costs,
         })
+    }
+
+    /// How many rows the ledger of the check has.
+    #[must_use]
+    pub const fn count(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// What decides the goals, with work and timeline `limits` for each.
+    #[must_use]
+    pub fn decider(&self, limits: ProverLimits) -> Decider<'m> {
+        let within = self.design.interpreted();
+        Decider((Prover::over(within).with_limits(limits)).shown_by(AnySize::over(within)))
+    }
+
+    /// What `by` decides of the goal of the ledger's row `nth`, none past the
+    /// last row.
+    #[must_use]
+    pub fn answer(&self, by: &Decider<'m>, nth: usize) -> Option<Answered<'m>> {
+        let entry = self.entries.get(nth)?;
+        Some(Answered(nth, Row::prove(entry.clone(), &by.0)))
+    }
+
+    /// The whole check, with each of `answers` its row. `by` decides each goal
+    /// they leave out.
+    #[must_use]
+    pub fn checked(self, by: &Decider<'m>, answers: Vec<Answered<'m>>) -> ModelCheck<'m, D> {
+        let mut answers: BTreeMap<usize, Row<'m>> = (answers.into_iter())
+            .map(|Answered(nth, row)| (nth, row))
+            .collect();
+        let rows = (self.entries.into_iter().enumerate())
+            .map(|(nth, entry)| match answers.remove(&nth) {
+                Some(row) => row,
+                None => Row::prove(entry, &by.0),
+            })
+            .collect();
+        let ledger = Ledger::of(rows);
+        let (mut findings, mut open) = (self.findings, OpenItems::default());
+        ledger.render(&mut findings.findings, &mut open);
+        ModelCheck {
+            findings,
+            open,
+            ledger,
+            costs: self.costs,
+        }
     }
 
     /// What the stages and the checks found with no goal decided.
