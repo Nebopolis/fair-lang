@@ -296,18 +296,25 @@ impl<'m> StepPlan<'m> {
     }
 
     fn stretch(&self, stretch: &Stretch, place: &Place) -> Frame {
-        match stretch {
-            Stretch::Writes(reach) => reach.changes(place),
-            Stretch::Rest { calls, .. } if self.inner_writes(calls, place) => Frame::Kept,
-            Stretch::Rest { all, .. } => all.changes(place),
+        let (all, calls) = match stretch {
+            Stretch::Writes(reach) => return reach.changes(place),
+            Stretch::Rest { all, calls } => (all, calls),
+        };
+        let is_left = |one: &Place| one.meets(place) && !self.inner_writes(calls, one);
+        if self.inner_writes(calls, place) || !all.touches(is_left) {
+            return Frame::Kept;
         }
+        all.changes(place)
     }
 
     /// Whether a call of an effect's `do` list, whose stretches are
-    /// `calls`, writes `place`.
+    /// `calls`, writes the whole of `place`.
     fn inner_writes(&self, calls: &Range<usize>, place: &Place) -> bool {
         let inner = self.stretches.get(calls.clone()).unwrap_or_default();
-        inner.iter().any(|one| !self.stretch(one, place).kept())
+        inner.iter().any(|one| {
+            let (Stretch::Writes(all) | Stretch::Rest { all, .. }) = one;
+            all.touches(|one| one.holds(place))
+        })
     }
 
     /// Whether the stretch that ends at `moment` writes only places

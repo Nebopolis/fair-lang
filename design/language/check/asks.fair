@@ -21,6 +21,7 @@ fn breaks_under(form: GoalForm) → text?
     GoalForm.for_inputs,
     GoalForm.left_within,
     GoalForm.can_take,
+    GoalForm.starts,
     GoalForm.holds,
     GoalForm.keeps,
     GoalForm.still_meets
@@ -43,6 +44,7 @@ fn undecided_under(form: GoalForm) → text?
     GoalForm.for_inputs,
     GoalForm.left_within,
     GoalForm.can_take,
+    GoalForm.starts,
     GoalForm.holds,
     GoalForm.keeps,
     GoalForm.still_meets,

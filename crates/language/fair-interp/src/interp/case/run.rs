@@ -1425,9 +1425,9 @@ impl<'m> Cases<'_, 'm> {
             return said;
         }
         let read = Self::read_of(&mut s);
-        // Asked of any one instance, it was given of that one alone.
+        // A rule of each of many instances was given of the one asked alone.
         let rule = goal.rule().id();
-        let own = (goal.step().asked_of_any(rule).is_none()).then_some(rule);
+        let own = (goal.step().given_of_every(rule).is_none()).then_some(rule);
         self.broke(own, machines, read)
     }
 

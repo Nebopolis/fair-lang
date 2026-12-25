@@ -21,6 +21,7 @@ use fair_sema::model::handles::{
 };
 use fair_sema::model::machine::{Asked, Event, HeldWhen};
 use fair_sema::model::place::Place;
+use fair_sema::model::start::Start;
 use fair_sema::term::Contract;
 use fair_terms::{Callee, LocalRef, Logic, Passed, PlaceRef, ReadBy, StepMade, TermRef};
 use fair_types::asks::Ask;
@@ -282,13 +283,11 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             .flat_map(|step| step.machine().state_rules())
             .collect();
         held.sort_by_key(|a| symbols.path(a.symbol()));
-        let model = self.model;
-        let held = held.into_iter().map(|id| HeldRule::new(id, model));
-        self.pending_held = held.collect();
+        self.pending_held = held.iter().map(|id| HeldRule::new(*id)).collect();
         if let Some(step) = plan.step() {
-            let every = self.pending_held.clone().into_iter();
-            let every = every.filter(|rule| step.given_of_every(rule.id()).is_some());
-            self.pending_held.extend(every.map(HeldRule::every));
+            let of_every = |id| Some(HeldRule::of_every(id, step.given_of_every(id)?));
+            self.pending_held
+                .extend(held.into_iter().filter_map(of_every));
         }
         self.pending_replaced = plan.step().is_some_and(|step| step.writes_member());
         let was_recording = self.recording;
@@ -1628,8 +1627,7 @@ impl<'m, W: World<'m>, H: Kept<'m>> Interpreting<'m, W, Across<'m, H>> {
             self.over.of.step().machine().held_when(id),
             Some(HeldWhen::State)
         ) {
-            let model = self.model;
-            self.activate_held(&[HeldRule::new(id, model)], w);
+            self.activate_held(&[HeldRule::new(id)], w);
         }
         self.recording = was_recording;
         let asked = self.kept_after(w);
@@ -1994,8 +1992,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         })?;
         if !violated.is_empty() {
             // One the instance asked of breaks says more than that some one does.
-            if violated.iter().any(|rule| !rule.is_of_every()) {
-                violated.retain(|rule| !rule.is_of_every());
+            if violated.iter().any(|rule| rule.every().is_none()) {
+                violated.retain(|rule| rule.every().is_none());
             }
             self.activate_held(&violated, w);
             return Ok(true);
@@ -2053,12 +2051,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// many instances of its machine, where none of them takes the step.
     fn rule_before(&mut self, rule: HeldRule<'m>, w: &mut W) -> Truthful<'m, W> {
         let contract = opened_rule(self.model, rule.id())?;
-        let step = self.plan().and_then(|plan| plan.step());
-        if rule.is_of_every() {
-            let of = step.and_then(|step| step.given_of_every(rule.id()));
-            let holds = of.map(|of| self.before_of_every(of, contract, w));
-            return holds.unwrap_or_else(|| Ok(w.truth_of(true)));
+        if let Some(of) = rule.every() {
+            return self.before_of_every(of, contract, w);
         }
+        let step = self.plan().and_then(|plan| plan.step());
         if let Some(of) = step.and_then(|step| step.given_of_any(rule.id())) {
             return self.before_of_any(of, contract, w);
         }
@@ -2092,13 +2088,6 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         contract: Contract<'m>,
         w: &mut W,
     ) -> Truthful<'m, W> {
-        let at = of.at();
-        let (Some(each), Some(member)) = (of.collection(), of.instance_ty()) else {
-            return Ok(w.truth_of(true));
-        };
-        let Some(ty) = of.place_ty(each) else {
-            return Ok(w.truth_of(true));
-        };
         let holds_of = |s: &mut Self, one: Meant<'m, W>, w: &mut W| {
             let instance = Instance {
                 place: of.any_member(),
@@ -2109,6 +2098,24 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 ..s.head().over(Opens::Callee, (Moment::Before, None))
             };
             s.framed(head, Vec::new(), |session| session.implied(contract, w))
+        };
+        self.of_each_instance(of, holds_of, w)
+    }
+
+    /// That `holds_of` says so, before any step, of each of the many instances
+    /// of the machine `of` there is.
+    fn of_each_instance(
+        &mut self,
+        of: MachineRef<'m>,
+        holds_of: impl Fn(&mut Self, Meant<'m, W>, &mut W) -> Truthful<'m, W>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let at = of.at();
+        let (Some(each), Some(member)) = (of.collection(), of.instance_ty()) else {
+            return Ok(w.truth_of(true));
+        };
+        let Some(ty) = of.place_ty(each) else {
+            return Ok(w.truth_of(true));
         };
         let member = self.resolved(member);
         let collection = self.atom(&Atom::held(each, Moment::Before), ty, at, w)?;
@@ -2134,10 +2141,77 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         Ok(w.every(over, 1, &mut each))
     }
 
+    /// Gives the domain that each machine `start` says is in an initial state
+    /// before any step, as is each instance of one that runs many, and the
+    /// instances it has there. Then that its rules hold, the last at once.
+    pub fn starts(&mut self, start: &Start<'m>, w: &mut W) {
+        let model = self.model;
+        for machine in &start.there {
+            let there = self.is_member(*machine, (&machine.doer(), Moment::Before), w);
+            let first = self.one_initial(*machine, w);
+            for given in [there, first] {
+                self.assume(given, Given::new(GivenOf::Step, None, model), w);
+            }
+        }
+        for machine in &start.first {
+            let first = self.in_initial(*machine, w);
+            self.assume(first, Given::new(GivenOf::Step, None, model), w);
+        }
+        let rules = HeldRule::at_start(start);
+        self.pending_held.extend_from_slice(&rules);
+        if let Some(asked) = rules.last() {
+            self.activate_held(&[*asked], w);
+        }
+    }
+
+    /// That `machine` is in an initial state before any step, as is each
+    /// instance of one that runs many.
+    fn in_initial(&mut self, machine: MachineRef<'m>, w: &mut W) -> Truthful<'m, W> {
+        if machine.collection().is_none() {
+            return self.one_initial(machine, w);
+        }
+        let of_one = |s: &mut Self, one: Meant<'m, W>, w: &mut W| {
+            let mut held = one;
+            for field in machine.state().path() {
+                let holder = held.ty;
+                held = s.carried_field(held, *field, holder, w)?;
+            }
+            s.is_initial(machine, &held, w)
+        };
+        self.of_each_instance(machine, of_one, w)
+    }
+
+    /// That the one instance of `machine` a step is asked of is in an initial
+    /// state before any step.
+    fn one_initial(&mut self, machine: MachineRef<'m>, w: &mut W) -> Truthful<'m, W> {
+        let held = self.state_meant(machine, Moment::Before, w)?;
+        self.is_initial(machine, &held, w)
+    }
+
+    /// Whether the state `held` is an initial one of `machine`.
+    fn is_initial(
+        &mut self,
+        machine: MachineRef<'m>,
+        held: &Meant<'m, W>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let first = machine.initial_states();
+        // One whose initial state did not read is a finding of its own.
+        if first.is_empty() {
+            return Ok(w.truth_of(true));
+        }
+        let mut any = Vec::with_capacity(first.len());
+        for state in first {
+            let is = self.fin(state.id(), held.ty)?;
+            any.push(self.equal(held.clone(), is, machine.at(), w)?);
+        }
+        Ok(truths::any(any, w))
+    }
+
     /// Whether the rule `rule` of a state holds before any step, as what is
     /// stated of the calls it reads allows.
     pub(super) fn state_rule(&mut self, rule: RuleId, w: &mut W) -> W::Truth {
-        let holds = self.held_rule_truth(HeldRule::new(rule, self.model), w);
+        let holds = self.held_rule_truth(HeldRule::new(rule), w);
         self.give_laws(w);
         holds
     }

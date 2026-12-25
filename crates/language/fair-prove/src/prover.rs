@@ -15,7 +15,8 @@ use fair_interp::interp::readback::{OpenValues, ReadBack};
 use fair_interp::interp::session::{Interpreting, OverDesign, OverMachine, SkolemPlan, Trusted};
 use fair_interp::interp::theory::{Theory as _, World};
 use fair_sema::model::declared::{Declared, ObligationRef, kind};
-use fair_sema::model::handles::{Branded, Own, State, StepRef, StepTaking};
+use fair_sema::model::handles::{Branded, MachineRef, Own, State, StepRef, StepTaking};
+use fair_sema::model::start::Start;
 use fair_sema::model::value::{ModelNoValue, ModelValue};
 use fair_sema::term::Contract;
 use fair_terms::TermRef;
@@ -23,14 +24,16 @@ use fair_value::EvalValue;
 
 use crate::goal::{
     self, CanTake, CaseTaken, Describes, Disjoint, ForInputs, Goal, GoalForms, Holds, LeftWithin,
-    Meets, Narrows, OverDeclared, OverModel, PairCovered, ReachGoal, StepGoal,
+    Meets, Narrows, OverDeclared, OverModel, PairCovered, ReachGoal, Starts, StepGoal,
 };
 use crate::lower::{
     self, Asking, Concluding, Guards, KeepsCalls, Machine, NoTerm, Satisfied, Solving, Source,
     Taken,
 };
 use crate::small::{self, Silence, Small, Tabled};
-use crate::verdict::{Blocker, Concluded, Decided, Evidence, Fits, ModelReads, Verdict, Witness};
+use crate::verdict::{
+    Blocker, Concluded, Decided, Evidence, Fits, ModelReads, NoStart, Verdict, Witness,
+};
 
 /// Decides a goal by computing it, with nothing beyond the design read.
 struct ByEval<'a> {
@@ -555,6 +558,74 @@ impl<'p, 'a> BySolver<'p, 'a> {
         })
     }
 
+    /// Whether the rule holds in some state its machine starts in, with the
+    /// rules that bear on it, and in some with an instance of each machine
+    /// those read that runs many.
+    fn starts(&self, goal: &Starts<'a>) -> Concluding<'a> {
+        let Some(Ok(machine)) = goal.machine.model() else {
+            return Err(NoTerm::NO_TACTIC);
+        };
+        self.starts_in(goal.rule, &machine.starts_with(goal.rule.id()))
+    }
+
+    /// Whether the rule `rule`, the one `start` asks, holds in each state it
+    /// has to hold in for a run to start.
+    fn starts_in(&self, rule: Declared<'a, kind::Rule>, start: &Start<'a>) -> Concluding<'a> {
+        let each = start.each();
+        // One state that is each of them is enough.
+        if each.len() > 1 {
+            let said = self.starts_so(rule, &start.at_once());
+            if matches!(said, Ok(Concluded::Holds(Evidence::Satisfied))) {
+                return said;
+            }
+        }
+        let mut said = Ok(Concluded::Holds(Evidence::Satisfied));
+        for one in &each {
+            let here = self.starts_so(rule, one);
+            if matches!(here, Ok(Concluded::Breaks(_))) {
+                return here;
+            }
+            said = said.and(here);
+        }
+        said
+    }
+
+    /// Whether the rule `rule` holds as `start` says. Where the others hold in
+    /// no state without it, the goal of the last of those that is asked says so.
+    fn starts_so(&self, rule: Declared<'a, kind::Rule>, start: &Start<'a>) -> Concluding<'a> {
+        self.solve(|w| {
+            let mut s: Interpreting<'a, _, OverDesign> =
+                Interpreting::over(self.within, self.trusted);
+            s.starts(start, w.domain());
+            let always = w.domain().truth_of(true);
+            let said = w.satisfy(&mut s, always, KeepsCalls::Kept, |read, _| {
+                if read.holds_at_start(start)? {
+                    Ok(())
+                } else {
+                    Err(NoTerm::UNCONFIRMED)
+                }
+            })?;
+            let used = match said {
+                Satisfied::Can => return Ok(Concluded::Holds(Evidence::Satisfied)),
+                Satisfied::Cannot(used) => used,
+            };
+            let mut beside: Vec<_> = used.iter().filter_map(Source::stated_rule).collect();
+            let is_one = beside.contains(&rule);
+            if !is_one && beside.iter().any(|one| start.is_asked_apart(one.id())) {
+                return Ok(Concluded::Holds(Evidence::proved(&used)));
+            }
+            beside.retain(|one| *one != rule);
+            let there = start.there.first();
+            let of = there.or(start.first.first());
+            Ok(Concluded::Breaks(Witness::NoStart(NoStart {
+                of: of.map(MachineRef::declared),
+                beside,
+                is_one,
+                is_instance: there.is_some(),
+            })))
+        })
+    }
+
     /// What `ask` says of `m` in a session over it, in an engine of
     /// its own.
     fn on_machine<'b>(
@@ -777,6 +848,9 @@ impl<'p, 'a> BySolver<'p, 'a> {
             .then(|| Interpreting::<Solving<'_, '_, '_>, OverDesign>::skolem_plan(contract))
             .flatten();
         if goal.rule.stated_law().is_none() {
+            if let Some(start) = goal.beside(self.within.model()) {
+                return self.starts_in(goal.rule, &start);
+            }
             return self.implied(contract, skolem.as_ref(), reads_state, self.trusted);
         }
         // A law of an op with no body is first asked whether bodies and contracts imply it.
@@ -1554,6 +1628,7 @@ impl<'a> Prover<'a> {
                 None => solver().case_taken(goal),
             },
             GoalForms::ForInputs(goal) => solver().for_inputs(goal),
+            GoalForms::Starts(goal) => solver().starts(goal),
             GoalForms::LeftWithin(goal) => solver().left_within(goal),
             GoalForms::CanTake(goal) => solver().can_take(goal),
             GoalForms::Reach(goal) => solver().reach(*goal),

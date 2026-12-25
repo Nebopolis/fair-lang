@@ -1078,6 +1078,14 @@ impl<'m> MachineRef<'m> {
         held.chain(at_rest)
     }
 
+    /// The state rules it is held to that are its own or of no machine, which
+    /// each state a run of it starts in has to meet.
+    pub fn start_rules(&self) -> impl Iterator<Item = Declared<'m, kind::Rule>> + use<'m> {
+        let (model, own) = (self.model, self.of.machine);
+        let ours = (self.of.rules.iter()).filter(move |held| held.is_at_start(own, model));
+        ours.map(move |held| Declared::of(model, held.rule.symbol()))
+    }
+
     /// When this machine is held to `rule`, none if `rule` is not held by it.
     #[must_use]
     pub fn held_when(&self, rule: RuleId) -> Option<&'m HeldWhen> {
@@ -2179,17 +2187,19 @@ impl<'m> StepRef<'m> {
             .map(move |id| Declared::of(machine.model, id.symbol()))
     }
 
-    /// Each refinement its writes may break, nearest first.
+    /// Each refinement its calls' writes or the move of its state may break,
+    /// nearest first.
     #[must_use]
     pub fn refinements(&self) -> Vec<Refinement<'m>> {
         let mut found = Vec::new();
         let Some(places) = self.step.writes.places() else {
             return found;
         };
+        let moved = self.moves().then_some(&self.machine.of.state);
         let mut seen: BTreeSet<(Place, RefineId)> = BTreeSet::new();
         let instance = self.machine.doer();
         let exits = self.exits();
-        for written in places {
+        for written in places.iter().chain(moved) {
             // An instance that exits holds nothing after.
             if exits && instance.holds(written) {
                 continue;
@@ -2414,7 +2424,7 @@ impl<'m> Declared<'m, kind::Answer> {
 
 /// The type of the part `path` names of a value of `ty`, through the
 /// record each field is read of.
-fn field_ty(layer: &Modelled, mut ty: TyId, path: &[FieldId]) -> Option<TyId> {
+pub(super) fn field_ty(layer: &Modelled, mut ty: TyId, path: &[FieldId]) -> Option<TyId> {
     for field in path {
         let record = layer.signed().types().ty(ty).laid_out_by()?;
         let laid = LaidOut::found(layer.signed().names().layouts(), record)?
@@ -2429,7 +2439,7 @@ fn field_ty(layer: &Modelled, mut ty: TyId, path: &[FieldId]) -> Option<TyId> {
 /// type asks it: each its own type asks, and each the type of a place
 /// that holds it asks of a part that holds it, each place's type as
 /// `place_ty` gives it. The nearest place comes first.
-fn asked(
+pub(super) fn asked(
     layer: &Modelled,
     written: &Place,
     place_ty: impl Fn(&Place) -> Option<TyId>,

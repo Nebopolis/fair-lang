@@ -15,6 +15,7 @@ pub enum GoalForm =
   | case_taken
   | left_within
   | can_take
+  | starts
   | holds
   | over_model
   | over_declared

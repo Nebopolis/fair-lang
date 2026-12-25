@@ -11,6 +11,7 @@ use fair_interp::interp::theory::{Theory, World};
 use fair_sema::model::handles::{
     Branded, MachineRef, Overlap, Own, Pair, State, States, StepRef, StepTaking, Taker,
 };
+use fair_sema::model::start::Start;
 
 use crate::goal::{
     self, CanTake, ForInputs, Goal, GoalForms, Holds, ReachGoal, ReachKind, StepGoal,
@@ -132,6 +133,9 @@ pub enum Part {
     /// Whether the rules of the nth call the step makes can hold where it is
     /// made.
     Call(usize),
+    /// Whether the rules hold in the nth state they have to hold in for a run
+    /// to start, after the first.
+    Start(usize),
     /// Whether the guard of a machine's case can hold.
     Guard,
     /// Whether a const takes the state it is asked of.
@@ -294,10 +298,15 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
                 question(WHOLE, (s, w), claim)
             }
             GoalForms::ForInputs(goal) => self.for_inputs(goal)?,
-            GoalForms::Holds(goal) => match self.holds(goal)? {
-                Some(one) => one,
-                None => return Ok(Stated::Runs),
-            },
+            GoalForms::Holds(goal) => {
+                if let Some(start) = goal.beside(self.within.model()) {
+                    return Ok(Stated::Asked(self.starts(&start)));
+                }
+                match self.holds(goal)? {
+                    Some(one) => one,
+                    None => return Ok(Stated::Runs),
+                }
+            }
             GoalForms::Disjoint(goal) => goal.overlap.branded(|m, overlap| {
                 let (mut s, mut w) = self.on_machine(m)?;
                 let (claim, _) = apart(&mut s, overlap, &mut w);
@@ -312,6 +321,13 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
             GoalForms::CaseTaken(goal) => goal
                 .step
                 .branded(|m, step| self.can_be_taken(Part::Goal, m, step))?,
+            GoalForms::Starts(goal) => {
+                let Some(Ok(machine)) = goal.machine.model() else {
+                    return Err(NoTerm::NO_TACTIC);
+                };
+                let start = machine.starts_with(goal.rule.id());
+                return Ok(Stated::Asked(self.starts(&start)));
+            }
             GoalForms::LeftWithin(goal) => {
                 let of = (goal.refinement.answer(), goal.refinement.clone());
                 let mut s = Interpreting::across_definition(self.within, of, Trusted::All)?
@@ -363,6 +379,24 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
         let mut w = (self.fresh)();
         let claim = s.inputs(&trial, &mut w);
         Ok(question(WHOLE, (s, w), claim))
+    }
+
+    /// Whether the rules of `start` hold in each state they have to hold in.
+    fn starts(&mut self, start: &Start<'m>) -> Vec<OneAsked<'m, W>> {
+        let each = start.each().into_iter().enumerate().map(|(nth, one)| {
+            let part = if nth == 0 {
+                Part::Goal
+            } else {
+                Part::Start(nth)
+            };
+            let mut w = (self.fresh)();
+            let mut s: Interpreting<'m, W, OverDesign> =
+                Interpreting::over(self.within, Trusted::All);
+            s.starts(&one, &mut w);
+            let claim = w.truth_of(true);
+            question((part, Asks::Sometimes), (s, w), claim)
+        });
+        each.collect()
     }
 
     /// What the rule no step is held to asks, none where it is a rule over a

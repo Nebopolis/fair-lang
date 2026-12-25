@@ -93,6 +93,41 @@ fn a_step_that_writes_a_field_no_rule_gives_keeps_its_type() {
     assert_eq!(decisions, [Decision::Holds], "{found:?}");
 }
 
+/// A lit lamp is wired. `on` is the step that lights one.
+fn lamp(on: &str) -> String {
+    format!(
+        "enum light = dark | lit\nenum press = go | rest\n\
+         record lamp {{ state: light, wired: bool, seen: bool }} where state = lit ⇒ wired\n\
+         record desk {{ lamp: lamp, open: bool }} where lamp.state = lit ⇒ open\n\
+         component room\n  var d: desk\n  \
+         machine m over d.lamp.state on press initial dark otherwise stay\n    \
+         {on}\n    lit on rest → dark\n  \
+         effect look writes d.lamp.seen\n    rule r_look must then d.lamp.seen'\n  \
+         effect connect writes d.lamp.wired\n    rule r_connect must then d.lamp.wired'\n"
+    )
+}
+
+#[test]
+fn a_step_that_moves_its_state_is_held_to_each_record_that_reads_it() {
+    let broken = |on: &str| {
+        let design = Design::load(&lamp(on));
+        let found = all_still_meets(&design);
+        let count = |of: Decision| found.iter().filter(|each| each.decision() == of).count();
+        (count(Decision::Breaks), count(Decision::Undecided))
+    };
+    for (on, breaks) in [
+        ("dark on go → lit", 2),
+        ("dark on go → lit do look", 2),
+        ("dark on go when d.open → lit do look", 1),
+        ("dark on go → lit do connect", 1),
+        ("dark on go when d.open → lit do connect", 0),
+        ("dark on go when d.lamp.wired ∧ d.open → lit", 0),
+        ("dark on go → stay do look", 0),
+    ] {
+        assert_eq!(broken(on), (breaks, 0), "{on}");
+    }
+}
+
 #[test]
 fn a_rule_a_step_keeps_holds() {
     let text = format!(
