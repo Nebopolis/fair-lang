@@ -3344,7 +3344,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
 
     /// That `value` is a member of the collection `held`, where it and a
     /// member are compared as `common` says.
-    fn in_collection(
+    pub(super) fn in_collection(
         &mut self,
         value: Meant<'m, W>,
         held: Meant<'m, W>,

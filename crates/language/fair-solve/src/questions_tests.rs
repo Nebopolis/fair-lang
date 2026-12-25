@@ -622,6 +622,39 @@ fn two_records_whose_fields_agree_are_one() -> Tested {
 }
 
 #[test]
+fn a_set_with_a_record_unlike_every_other_is_unlike_the_set_without_it() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let pools = e.opaque_sort();
+        let holding = e.family();
+        let held = e.function(holding, &[Sort::from(pools)], Sort::INT);
+        e.data(pools, &Data::Record(vec![held]))?;
+        let sets = e.set_sort(Sort::from(pools));
+        // `all` is `some`, which holds a pool of 1, and a pool of 2, which the
+        // model compares first.
+        let (one, two) = (e.int(1), e.int(2));
+        let written = e.make(pools, 0, &[two.into()])?;
+        let written = e.set_of(sets, &[written.into()])?;
+        let a = e.var(pools, Key::Owner(0));
+        let [some, all] = [1, 2].map(|i| e.var(sets, Key::Owner(i)));
+        let both = e.union(some, written)?;
+        let a_held = e.apply(held, &[a.into()])?;
+        let given = [
+            e.same(all, both)?,
+            e.member(a.into(), some)?,
+            e.member(a.into(), all)?,
+            e.same(a_held, one)?,
+        ];
+        let never = e.truth(false);
+        let answer = ask(e, &asks, &given, never, &mut ())?;
+        let Answer::Refuted(model) = answer else {
+            panic!("a model holds them all, and the answer is {answer:?}");
+        };
+        assert_eq!(e.read(&model, all)?.len(), 2);
+        Ok(())
+    })
+}
+
+#[test]
 fn a_row_read_at_a_choice_between_records_takes_the_fields_read_after_it() -> Tested {
     Engine::<Key>::with(|e, asks| {
         let pools = e.opaque_sort();

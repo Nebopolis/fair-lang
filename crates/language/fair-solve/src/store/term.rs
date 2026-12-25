@@ -949,7 +949,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
     }
 
     /// What `valued` gives each term, as terms: each truth, number and
-    /// value of a finite sort, each char, sequence and data value written
+    /// value of a finite sort, each char, sequence, set and data value written
     /// out, and of the other values and sets, which two are one and which
     /// set holds which value, and of the time points, the two gaps against
     /// the first that fix each difference. Whether one is or holds a number or is
@@ -987,7 +987,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
                     let value = fin.value(*index).ok_or(Defect::UNREAD)?;
                     facts.push(self.is(*t, value));
                 }
-                (SortForm::Any(_) | SortForm::Char | SortForm::Seq(_), _)
+                (SortForm::Any(_) | SortForm::Char | SortForm::Seq(_) | SortForm::Set(_), _)
                     if let Some(written) = self.value_term(value, sort) =>
                 {
                     numbers |= value.holds_number();

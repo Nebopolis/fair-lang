@@ -1047,6 +1047,13 @@ impl<'m> MachineRef<'m> {
         Place::over(self.of.machine, &self.of.line)
     }
 
+    /// Any one member of the collection it runs an instance for each of, which
+    /// no step writes: a rule asked of it is asked of every member.
+    #[must_use]
+    pub fn any_member(&self) -> Place {
+        Place::any_member(self.of.machine)
+    }
+
     /// The state rules that hold before each of its steps, skipping rules graded
     /// `may`: those it is held to, and those over what no step changes.
     pub fn state_rules(&self) -> impl Iterator<Item = RuleId> + use<'m> {
@@ -1076,6 +1083,15 @@ impl<'m> MachineRef<'m> {
     pub fn held_when(&self, rule: RuleId) -> Option<&'m HeldWhen> {
         let held = self.of.rules.iter().find(|held| held.rule == rule)?;
         Some(&held.over)
+    }
+
+    /// Whether the rule `rule`, which it is held to, reads the instance it runs
+    /// over.
+    #[must_use]
+    pub fn rule_reads_one(&self, rule: RuleId) -> bool {
+        let one = self.doer();
+        let mut rules = self.of.rules.iter().filter(|held| held.rule == rule);
+        rules.any(|held| held.reads.touches(|read| read.meets(&one)))
     }
 
     /// The place its state is held in.
@@ -1940,12 +1956,10 @@ impl<'m> StepRef<'m> {
     }
 
     /// Each rule of its machine asked across it, in the machine's order.
-    /// A step that exits or refuses takes no transition across which rules hold.
     pub fn held_rules(&self) -> impl Iterator<Item = HeldRule<'m>> + use<'m> {
         let step = *self;
-        let held = !step.goes().is_ok_and(Goes::exits_or_refuses);
         (step.machine.rules())
-            .filter(move |rule| held && step.asks(*rule))
+            .filter(move |rule| step.asks(*rule))
             .map(move |rule| StepRule::new(step, rule.id()))
     }
 
@@ -1966,7 +1980,7 @@ impl<'m> StepRef<'m> {
         let Some(each) = &self.machine.of.each else {
             return false;
         };
-        if self.goes().is_ok_and(Goes::exits_or_refuses) || !self.writes_member() {
+        if !self.writes_member() {
             return false;
         }
         let each: Reach = [each.clone()].into_iter().collect();
@@ -1975,9 +1989,30 @@ impl<'m> StepRef<'m> {
         (self.machine.of.rules.iter()).any(|held| {
             held.rule == id
                 && held.over.is_state()
+                && self.leaves_held(held)
                 && held.reads.meets(&each)
                 && !held.reads.meets(&written)
         })
+    }
+
+    /// Whether the rule `held` says something of what it leaves: nothing where
+    /// it refuses, and nothing of an instance that exits. A machine with one
+    /// instance is over then, with its state rules, and one with many has others.
+    fn leaves_held(&self, held: &super::machine::MachineRule) -> bool {
+        if self.refuses() || !self.exits() {
+            return !self.refuses();
+        }
+        let mine = self.machine.doer();
+        let reads_it = held.reads.touches(|place| place.meets(&mine));
+        if held.of != Some(self.machine.of.machine) {
+            return !reads_it;
+        }
+        let has_others = self.machine.of.each.is_some();
+        if reads_it {
+            has_others && self.asked_of_any(held.rule).is_some()
+        } else {
+            has_others || !held.over.is_state()
+        }
     }
 
     /// Whether `rule`, which its machine is held to, is asked across it.
@@ -1987,10 +2022,106 @@ impl<'m> StepRef<'m> {
         let Some(held) = self.machine.of.rules.iter().find(|held| held.rule == id) else {
             return false;
         };
-        match held.over.across() {
-            Some(across) => across.takes(self.step.takes()),
-            None => held.reads.meets(&self.written()),
-        }
+        let asked = match held.over.across() {
+            Some(across) if !(across.is_every() && self.exits()) => across.takes(self.step.takes()),
+            Some(_) | None => {
+                let changes = (self.runs_many(held)).is_some_and(|of| self.moves_any(held, of));
+                let is_written = if self.exits() {
+                    held.reads.meets(&self.step.writes)
+                } else {
+                    held.reads.meets(&self.written())
+                };
+                is_written || changes && !self.asks_of_members(rule)
+            }
+        };
+        asked && self.leaves_held(held)
+    }
+
+    /// The machine the rule `held`, which its machine is held to, stands under,
+    /// where that runs many instances and the rule reads the one it is of. One
+    /// that names the steps it is asked across names steps of that one.
+    fn runs_many(&self, held: &super::machine::MachineRule) -> Option<MachineRef<'m>> {
+        let of = self.machine.model.machine(held.of?)?.ok()?;
+        let one = of.doer();
+        let is_named = (held.over.across()).is_some_and(|across| !across.is_every());
+        let reads_one = held.reads.touches(|read| read.meets(&one));
+        (of.of.each.is_some() && reads_one && !is_named).then_some(of)
+    }
+
+    /// Whether it changes which instances the machine `of`, which runs many,
+    /// has, or what one that does not take it reads of the others in `held`.
+    fn moves_any(&self, held: &super::machine::MachineRule, of: MachineRef<'_>) -> bool {
+        let Some(each) = &of.of.each else {
+            return false;
+        };
+        let is_own = of.of.machine == self.machine.of.machine;
+        let mine = self.machine.of.each.as_ref();
+        let is_same = mine.is_some_and(|mine| mine.meets(each));
+        self.step.writes.touches(|place| place.meets(each))
+            || self.writes_member()
+                && is_same
+                && (!is_own || held.reads.touches(|read| read.meets(each)))
+    }
+
+    /// The machine the rule `rule`, which its machine is held to, stands under,
+    /// where it is asked across the step of any one of the many instances of
+    /// that machine: of another machine, or of its own where the instance that
+    /// takes the step exits, or the step changes what the others read.
+    #[must_use]
+    pub fn asked_of_any(&self, rule: RuleId) -> Option<MachineRef<'m>> {
+        let held = self
+            .machine
+            .of
+            .rules
+            .iter()
+            .find(|held| held.rule == rule)?;
+        let of = self.runs_many(held)?;
+        let one = of.doer();
+        let is_beside =
+            |place: &Place| !one.holds(place) && held.reads.touches(|read| read.meets(place));
+        let is_own = of.of.machine == self.machine.of.machine;
+        let is_asked = !is_own
+            || self.exits()
+            || self.moves_any(held, of)
+            || self.step.writes.touches(is_beside);
+        is_asked.then_some(of)
+    }
+
+    /// The machine the rule `rule`, which its machine is held to, stands under,
+    /// where it is given before the step of any one of the many instances of
+    /// that machine: it reads one, and none of them takes the step.
+    #[must_use]
+    pub fn given_of_any(&self, rule: RuleId) -> Option<MachineRef<'m>> {
+        let held = self
+            .machine
+            .of
+            .rules
+            .iter()
+            .find(|held| held.rule == rule)?;
+        let of = self.runs_many(held)?;
+        let is_own = of.of.machine == self.machine.of.machine;
+        (!is_own || self.is_of_none()).then_some(of)
+    }
+
+    /// The machine the rule `rule`, which its machine is held to, stands under,
+    /// where it is given before the step of every one of the many instances of
+    /// that machine.
+    #[must_use]
+    pub fn given_of_every(&self, rule: RuleId) -> Option<MachineRef<'m>> {
+        let held = self
+            .machine
+            .of
+            .rules
+            .iter()
+            .find(|held| held.rule == rule)?;
+        self.runs_many(held)
+    }
+
+    /// Whether it is of none of the many instances of its machine: one on an op
+    /// the machine's rules serve that writes no instance.
+    #[must_use]
+    pub fn is_of_none(&self) -> bool {
+        self.machine.of.each.is_some() && self.serves_op() && !self.writes_member()
     }
 
     /// Whether it makes a send of `record`, among its crossings.

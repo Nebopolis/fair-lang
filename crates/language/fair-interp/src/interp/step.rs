@@ -25,7 +25,7 @@ use fair_sema::term::Contract;
 use fair_terms::{Callee, LocalRef, Logic, Passed, PlaceRef, ReadBy, StepMade, TermRef};
 use fair_types::asks::Ask;
 use fair_types::kind::TyId;
-use fair_value::NoValue;
+use fair_value::{Common, Interim, NoValue};
 
 use super::atom::{Atom, AtomOf, Run, Site};
 use super::case::Case;
@@ -37,8 +37,8 @@ use super::plan::{Made, Planned, StepPlan};
 use super::precondition::{CallCheck, CallIndex, CallRule, contract_post_locals};
 use super::readback::ReadBack;
 use super::session::{
-    Across, BoundLocals, CallReading, Interpreting, Layer, LocalBound, MadeAt, Meaning, Opening,
-    Opens, Standing, StepGiven, Truthful, TypeIs,
+    Across, BoundLocals, CallReading, Instance, Interpreting, Layer, LocalBound, MadeAt, Meaning,
+    Meant, Opening, Opens, Standing, StepGiven, Truthful, TypeIs,
 };
 use super::theory::{Readout, Theory, World};
 use super::truths::{self, Reach, both, either, then};
@@ -283,10 +283,13 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             .collect();
         held.sort_by_key(|a| symbols.path(a.symbol()));
         let model = self.model;
-        self.pending_held = held
-            .into_iter()
-            .map(|id| HeldRule::new(id, model))
-            .collect();
+        let held = held.into_iter().map(|id| HeldRule::new(id, model));
+        self.pending_held = held.collect();
+        if let Some(step) = plan.step() {
+            let every = self.pending_held.clone().into_iter();
+            let every = every.filter(|rule| step.given_of_every(rule.id()).is_some());
+            self.pending_held.extend(every.map(HeldRule::every));
+        }
         self.pending_replaced = plan.step().is_some_and(|step| step.writes_member());
         let was_recording = self.recording;
         self.recording = false;
@@ -1636,6 +1639,42 @@ impl<'m, W: World<'m>, H: Kept<'m>> Interpreting<'m, W, Across<'m, H>> {
         self.truth_or_failed(asked, w)
     }
 
+    /// That the rule `contract` holds, between `moments`, of any one of the many
+    /// instances of the machine `of` there is once the step is taken.
+    fn kept_of_any(
+        &mut self,
+        (of, contract): (MachineRef<'m>, Contract<'m>),
+        moments: (Moment, Option<Moment>),
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let step = self.over.of.step();
+        let one = of.any_member();
+        let was_recording = self.recording;
+        self.recording = false;
+        // A run asks the rules of the states it stood in where it matters.
+        if !self.in_run() {
+            for id in of.state_rules() {
+                let held =
+                    opened_rule(self.model, id).and_then(|rule| self.before_of_any(of, rule, w));
+                // A rule with no truth is asked where it stands.
+                if held.is_ok() {
+                    let given = Given::new(GivenOf::Rule(id, None), None, self.model);
+                    self.assume(held, given, w);
+                }
+            }
+        }
+        let is = self.is_member(of, (&one, Moment::After), w);
+        self.recording = was_recording;
+        let is = is?;
+        let head = Opening {
+            instance: one.into(),
+            ..self.head().over(Opens::Goal, moments)
+        };
+        let bound = taken_op(step, contract);
+        let asked = self.framed(head, bound, |session| session.implied(contract, w))?;
+        Ok(then(is, &asked, w))
+    }
+
     fn kept_after(&mut self, w: &mut W) -> Truthful<'m, W> {
         let step = self.over.of.step();
         let id = self.over.of.rule().id();
@@ -1644,12 +1683,19 @@ impl<'m, W: World<'m>, H: Kept<'m>> Interpreting<'m, W, Across<'m, H>> {
         };
         let contract = opened_rule(self.model, id)?;
         let moments = (Moment::Before, Some(Moment::After));
-        match scope {
-            HeldWhen::State => {
+        let any = step.asked_of_any(id);
+        match (scope, any) {
+            (HeldWhen::State, Some(of)) => {
+                return self.kept_of_any((of, contract), (Moment::After, None), w);
+            }
+            (HeldWhen::State, None) => {
                 let goal = self.head().over(Opens::Goal, (Moment::After, None));
                 return self.rule_in(contract, (goal, taken_op(step, contract)), w);
             }
-            HeldWhen::Across(_) => {}
+            (HeldWhen::Across(_), Some(of)) => {
+                return self.kept_of_any((of, contract), moments, w);
+            }
+            (HeldWhen::Across(_), None) => {}
         }
         // A rule on some events is asked where the step takes one of them,
         // and where it matches an event's fields, with what its pattern binds.
@@ -1807,7 +1853,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         };
         let machine = limit.step().machine().declared().id();
         let head = Opening {
-            instance: self.model.machine_instance(machine),
+            instance: self.model.machine_instance(machine).into(),
             ..self.head().over(Opens::Goal, (moment, None))
         };
         self.framed(head, Vec::new(), |session| {
@@ -1885,9 +1931,9 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
 impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// The instance the bare names of the rule `contract` opens read: that
     /// of the machine it stands under, and else the frame's.
-    pub(super) fn standing_of(&self, contract: Contract<'_>) -> Place {
+    pub(super) fn standing_of(&self, contract: Contract<'_>) -> Instance<'m, W> {
         if let Some(machine) = self.model.rule_machine(contract) {
-            return self.model.machine_instance(machine);
+            return self.model.machine_instance(machine).into();
         }
         self.head().instance.clone()
     }
@@ -1947,6 +1993,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             }
         })?;
         if !violated.is_empty() {
+            // One the instance asked of breaks says more than that some one does.
+            if violated.iter().any(|rule| !rule.is_of_every()) {
+                violated.retain(|rule| !rule.is_of_every());
+            }
             self.activate_held(&violated, w);
             return Ok(true);
         }
@@ -1995,10 +2045,93 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
 
     /// The truth of a deferred state rule at the moment before the step.
     pub(super) fn held_rule_truth(&mut self, rule: HeldRule<'m>, w: &mut W) -> W::Truth {
-        let goal = self.head().over(Opens::Goal, (Moment::Before, None));
-        let holds = opened_rule(self.model, rule.id())
-            .and_then(|contract| self.rule_in(contract, (goal, Vec::new()), w));
+        let holds = self.rule_before(rule, w);
         self.truth_or_failed(holds, w)
+    }
+
+    /// That the rule of a state `rule` holds before any step: of any one of the
+    /// many instances of its machine, where none of them takes the step.
+    fn rule_before(&mut self, rule: HeldRule<'m>, w: &mut W) -> Truthful<'m, W> {
+        let contract = opened_rule(self.model, rule.id())?;
+        let step = self.plan().and_then(|plan| plan.step());
+        if rule.is_of_every() {
+            let of = step.and_then(|step| step.given_of_every(rule.id()));
+            let holds = of.map(|of| self.before_of_every(of, contract, w));
+            return holds.unwrap_or_else(|| Ok(w.truth_of(true)));
+        }
+        if let Some(of) = step.and_then(|step| step.given_of_any(rule.id())) {
+            return self.before_of_any(of, contract, w);
+        }
+        let goal = self.head().over(Opens::Goal, (Moment::Before, None));
+        self.rule_in(contract, (goal, Vec::new()), w)
+    }
+
+    /// That the rule of a state `contract` holds, before any step, of any one
+    /// of the many instances of the machine `of` there is.
+    fn before_of_any(
+        &mut self,
+        of: MachineRef<'m>,
+        contract: Contract<'m>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let one = of.any_member();
+        let was = self.is_member(of, (&one, Moment::Before), w)?;
+        let head = Opening {
+            instance: one.into(),
+            ..self.head().over(Opens::Goal, (Moment::Before, None))
+        };
+        let holds = self.framed(head, Vec::new(), |session| session.implied(contract, w))?;
+        Ok(then(was, &holds, w))
+    }
+
+    /// That the rule of a state `contract` holds, before any step, of each of
+    /// the many instances of the machine `of` there is.
+    fn before_of_every(
+        &mut self,
+        of: MachineRef<'m>,
+        contract: Contract<'m>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let at = of.at();
+        let (Some(each), Some(member)) = (of.collection(), of.instance_ty()) else {
+            return Ok(w.truth_of(true));
+        };
+        let Some(ty) = of.place_ty(each) else {
+            return Ok(w.truth_of(true));
+        };
+        let holds_of = |s: &mut Self, one: Meant<'m, W>, w: &mut W| {
+            let instance = Instance {
+                place: of.any_member(),
+                value: Some(one),
+            };
+            let head = Opening {
+                instance,
+                ..s.head().over(Opens::Callee, (Moment::Before, None))
+            };
+            s.framed(head, Vec::new(), |session| session.implied(contract, w))
+        };
+        let member = self.resolved(member);
+        let collection = self.atom(&Atom::held(each, Moment::Before), ty, at, w)?;
+        if let Some(known) = collection.known_members() {
+            let mut all = Vec::with_capacity(known.len());
+            for one in known {
+                let one = Meant::known(Interim::from(one.clone()), member);
+                all.push(holds_of(self, one, w)?);
+            }
+            return Ok(truths::all(all, w));
+        }
+        let over = self.over_whole(&collection, w)?;
+        let scope = self.plain_scope(at);
+        let mut each = |w: &mut W, members: &[W::Value]| -> W::Truth {
+            self.in_member_truth(&scope, &[], w, |s, w| {
+                let one = members
+                    .first()
+                    .ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))?;
+                let one = Meant::answer(one.clone(), member, w)?;
+                holds_of(s, one, w)
+            })
+        };
+        Ok(w.every(over, 1, &mut each))
     }
 
     /// Whether the rule `rule` of a state holds before any step, as what is
@@ -2036,9 +2169,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 continue;
             };
             self.pending_held.remove(pos);
-            let goal = self.head().over(Opens::Goal, (Moment::Before, None));
-            let holds = opened_rule(self.model, rule.id())
-                .and_then(|contract| self.rule_in(contract, (goal, Vec::new()), w));
+            let holds = self.rule_before(rule, w);
             let given = Given::new(GivenOf::Rule(rule.id(), None), None, self.model);
             self.assume(holds, given, w);
             activated = true;
@@ -2084,9 +2215,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         self.inner.push(Layer::new(true));
         let mut lowered = Vec::with_capacity(rules.len());
         for &rule in rules {
-            let goal = self.head().over(Opens::Goal, (Moment::Before, None));
-            let holds = opened_rule(self.model, rule.id())
-                .and_then(|contract| self.rule_in(contract, (goal, Vec::new()), w));
+            let holds = self.rule_before(rule, w);
             lowered.push((rule, self.truth_or_failed(holds, w)));
         }
         let step = self.plan().and_then(|plan| plan.step());
@@ -2154,6 +2283,17 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         if self.in_run() {
             return Ok(w.truth_of(true));
         }
+        self.is_member(machine, (&machine.doer(), Moment::Before), w)
+    }
+
+    /// That the collection `machine` runs over holds, at `moment`, what the
+    /// place `one` holds before the step.
+    fn is_member(
+        &mut self,
+        machine: MachineRef<'m>,
+        (one, moment): (&Place, Moment),
+        w: &mut W,
+    ) -> Truthful<'m, W> {
         let at = machine.at();
         let (Some(each), Some(member)) = (machine.collection(), machine.instance_ty()) else {
             return Ok(w.truth_of(true));
@@ -2161,18 +2301,71 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let Some(ty) = machine.place_ty(each) else {
             return Ok(w.truth_of(true));
         };
-        let sort = self.sort_of(ty, w)?;
-        let doer = machine.doer();
-        let collection = self.atom(&Atom::held(each, Moment::Before), ty, at, w)?;
-        let collection = self.value(collection, w)?;
-        let one = self.atom(&Atom::held(&doer, Moment::Before), member, at, w)?;
-        let one = self.value(one, w)?;
-        Ok(w.member(one, collection, &sort))
+        let collection = self.atom(&Atom::held(each, moment), ty, at, w)?;
+        let one = self.atom(&Atom::held(one, Moment::Before), member, at, w)?;
+        self.in_collection(one, collection, &Common::At(member), at, w)
+    }
+
+    /// That the collection `machine` runs over, `each` of the type `ty`, holds
+    /// the instance before the step, and after it holds what the calls left at
+    /// `called` without the instance.
+    fn step_removed(
+        &mut self,
+        machine: MachineRef<'m>,
+        (each, ty): (&Place, TyId),
+        called: Moment,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let at = machine.at();
+        let (doer, shape) = (machine.doer(), self.shape(ty)?);
+        let there = self.is_member(machine, (&doer, Moment::Before), w)?;
+        let left = self.is_member(machine, (&doer, called), w)?;
+        let member = machine.instance_ty().unwrap_or(ty);
+        let was = self.atom(&Atom::held(&doer, Moment::Before), member, at, w)?;
+        let was = self.value(was, w)?;
+        let mut sets = Vec::with_capacity(2);
+        for moment in [called, Moment::After] {
+            let collection = self.atom(&Atom::held(each, moment), ty, at, w)?;
+            sets.push(self.value(collection, w)?);
+        }
+        let (sort, int) = (self.sort_of(ty, w)?, w.int_sort());
+        let [old, new] = &sets[..] else {
+            return Ok(there);
+        };
+        let mut all = vec![there];
+        if matches!(&*shape, super::sorts::Shape::List(_)) {
+            for (from, to) in [(old, new), (new, old)] {
+                let ranges = w.over_collection(from.clone(), &sort);
+                let sort_of_one = self.sort_of(member, w)?;
+                all.push(w.every(ranges, 1, &mut |w, one| {
+                    let Some(one) = one.first() else {
+                        return w.truth_of(true);
+                    };
+                    let mine = w.equal(one.clone(), was.clone(), &sort_of_one);
+                    let there = w.member(one.clone(), to.clone(), &sort);
+                    either(mine, &there, w)
+                }));
+            }
+            let same = w.equal(old.clone(), new.clone(), &sort);
+            all.push(either(left.clone(), &same, w));
+        } else {
+            let mine = w.set(&sort, vec![was]);
+            let rest = w.without(old.clone(), mine, &sort);
+            all.push(w.equal(new.clone(), rest, &sort));
+        }
+        if let (Some(old), Some(new)) = (w.length(old.clone(), &int), w.length(new.clone(), &int)) {
+            let one = w.number(Rational::from(1), &int);
+            let more = w.add(new, one, &int);
+            let fewer = w.equal(old, more, &int);
+            all.push(then(left, &fewer, w));
+        }
+        Ok(truths::all(all, w))
     }
 
     /// That the collection the machine runs over holds the instance before
-    /// the step, and after it holds the instance as the step leaves it in
-    /// its place, with every other member as it was.
+    /// the step and once its calls are made, and after it holds the instance as
+    /// the step leaves it in its place, with every other member as the calls
+    /// left it.
     fn step_replaced(&mut self, machine: MachineRef<'m>, w: &mut W) -> Truthful<'m, W> {
         // A run makes the collection after the step of the one before it.
         if self.in_run() {
@@ -2193,17 +2386,25 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let member_sort = self.sort_of(member, w)?;
         let element_sort = self.sort_of(element, w)?;
         let doer = machine.doer();
+        let called = (self.plan()).map_or(Moment::Before, |plan| plan.before(Moment::After));
+        if (self.plan().and_then(|plan| plan.step())).is_some_and(|step| step.exits()) {
+            return self.step_removed(machine, (each, ty), called, w);
+        }
         let mut all = Vec::new();
         let mut sets = Vec::new();
-        for moment in [Moment::Before, Moment::After] {
+        for (moment, stood) in [
+            (Moment::Before, Moment::Before),
+            (called, Moment::Before),
+            (Moment::After, Moment::After),
+        ] {
             let collection = self.atom(&Atom::held(each, moment), ty, at, w)?;
             let collection = self.value(collection, w)?;
-            let one = self.atom(&Atom::held(&doer, moment), member, at, w)?;
+            let one = self.atom(&Atom::held(&doer, stood), member, at, w)?;
             let one = self.value(one, w)?;
             all.push(w.member(one.clone(), collection.clone(), &sort));
             sets.push((collection, one));
         }
-        let [(old, was), (new, is)] = &sets[..] else {
+        let [_, (old, was), (new, is)] = &sets[..] else {
             return Ok(w.truth_of(true));
         };
         if matches!(&*shape, super::sorts::Shape::List(_)) {
