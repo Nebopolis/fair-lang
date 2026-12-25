@@ -38,7 +38,8 @@ pub struct AskedGoal<'c, 'm> {
     pub node: NodeRef,
     /// The bytes of that node, in its design's files.
     pub span: Span,
-    /// The step it is asked across, in words, where it is a step goal.
+    /// The step it is asked across, or the start it is asked of, in words, where
+    /// it is of one.
     pub step: Option<CitedText<Cited>>,
 }
 
@@ -94,12 +95,14 @@ impl<'m, D: HoldsDelivered + ?Sized> Asking<'m, D> {
             .filter(move |(_, entry)| keep(entry))
             .filter_map(move |(row, entry)| {
                 let node = entry.meta.about.node;
+                let goal = &entry.asked.as_ref().ok()?.goal;
+                let step = entry.meta.step.map(|step| step.said_of_machine());
                 Some(AskedGoal {
-                    goal: &entry.asked.as_ref().ok()?.goal,
+                    goal,
                     row,
                     node,
                     span: model.span(node),
-                    step: entry.meta.step.map(|step| step.said_of_machine()),
+                    step: step.or_else(|| goal.start()),
                 })
             })
     }
