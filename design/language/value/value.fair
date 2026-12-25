@@ -24,14 +24,14 @@ pub enum ValueOf[T] =
   | check { code: text }
   | `opaque` { of: Opaque }
   | provided { of: ProvidedValue[T] }
-  | answerer { nth: NonNeg }
 pub enum NodeOf = declared { of: Sym } | a_line { at: NodeRef }
 pub type NonNeg = int where self ≥ 0
 pub opaque record FieldValues[K, V] { of: K, fields: list[FieldHeld[V]] }
 pub record FieldHeld[V] { field: FieldId, value: V }
 pub record MapPair[T] { key: ValueOf[T], value: ValueOf[T] }
 pub opaque record MemberPath { steps: list[Sym] } where steps ≠ []
-pub opaque record Opaque { of: Sym, nth: NonNeg }
+pub enum OpaqueKind = ty { of: Sym } | `interface`
+pub opaque record Opaque { of: OpaqueKind, nth: NonNeg }
 pub type Provisions
 pub record ProvidedValue[T] { through: Provisions, value: ValueOf[T] }
 

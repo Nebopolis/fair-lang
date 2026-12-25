@@ -1497,10 +1497,6 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         self.scope().open(why, pin);
     }
 
-    fn read_unstated(&mut self, why: ReadOpen<'m>) {
-        self.scope().unstated(why);
-    }
-
     fn callee(&mut self, of: Calling<'m>) -> Callee<'m, 's> {
         Callee {
             of,

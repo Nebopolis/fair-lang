@@ -26,9 +26,6 @@ enum ReachesAllOf {
     Op(OpId),
     /// `since` or `last`, which read what the run has done.
     History(FnId),
-    /// A step's call of this op, which writes, on a value of a provider:
-    /// its definition is read at no call yet.
-    Answering(OpId),
     /// Why a term's own read reaches every place, in the body of this declaration.
     Term(ReadsAll, Sym),
     /// The body of this declaration holds an error.
@@ -74,33 +71,11 @@ impl ReachesAll {
         ReachesAll(ReachesAllOf::Failed(of))
     }
 
-    /// A step's call of `op`, which writes, on a value of a provider.
+    /// Whether it undoes what the steps before it did, so that leaving every
+    /// place as it was is not one of the things it may do.
     #[must_use]
-    pub const fn answering(op: OpId) -> ReachesAll {
-        ReachesAll(ReachesAllOf::Answering(op))
-    }
-
-    /// Why a call may write any place, as a message says it, each name cited.
-    #[must_use]
-    pub fn said(&self, symbols: &Symbols) -> CitedText<Cited> {
-        match self.0 {
-            ReachesAllOf::Answering(op) => CitedText::new()
-                .text("the step calls ")
-                .cite(symbols.path(op))
-                .text(
-                    " on a value of a provider, whose definition writes and is read at no call \
-                     yet: a call on a value of the op's interface reads the op's rules",
-                ),
-            ReachesAllOf::Undescribed(_)
-            | ReachesAllOf::Op(_)
-            | ReachesAllOf::History(_)
-            | ReachesAllOf::Term(..)
-            | ReachesAllOf::Failed(_)
-            | ReachesAllOf::NotAPlace(_)
-            | ReachesAllOf::Unwind(_) => CitedText::new().text(
-                "the solver breaks it only where a call writes a place it may write whatever it does",
-            ),
-        }
+    pub const fn undoes(&self) -> bool {
+        matches!(self.0, ReachesAllOf::Unwind(_))
     }
 }
 

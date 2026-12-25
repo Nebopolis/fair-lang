@@ -4,7 +4,7 @@
 use std::num::NonZeroU32;
 
 use fair_base::{Cited, CitedText};
-use fair_lang_base::Reported;
+use fair_lang_base::{Rational, Reported};
 use fair_syntax::NodeRef;
 
 use crate::eval::Eval;
@@ -22,7 +22,7 @@ use fair_sema::model::start::Start;
 use fair_terms::{Callee, ReadBy};
 use fair_types::asks::RefineId;
 use fair_types::kind::TyId;
-use fair_value::{Answerer, CheckerFault, Culprit, EvalValue, Interim, NoValue, Opaque, Value};
+use fair_value::{CheckerFault, Culprit, EvalValue, Interim, NoValue, Opaque, OpaqueKind, Value};
 
 use super::atom::{Atom, AtomOf};
 use super::interpreted::Interpreted;
@@ -470,13 +470,14 @@ impl<'m> OpaqueSort<'m> {
     /// only the known ones.
     #[must_use]
     pub fn token(self, nth: u32) -> Option<EvalValue> {
-        let _ = self.model;
+        let opaque = |of| Some(EvalValue::Opaque(Opaque::new(of, nth)));
         match self.of {
-            OpaqueOf::Alias(of) => Some(EvalValue::Opaque(Opaque::new(of, nth))),
-            OpaqueOf::Interface => Some(EvalValue::Answerer(Answerer::new(nth))),
+            OpaqueOf::Alias(of) => opaque(OpaqueKind::Type(of)),
+            OpaqueOf::Interface => opaque(OpaqueKind::Interface),
             OpaqueOf::None => Some(EvalValue::None),
-            OpaqueOf::Param(_)
-            | OpaqueOf::Ref
+            // Its values only equal or differ, so numbers stand for them, as in a trial.
+            OpaqueOf::Param(_) => Some(EvalValue::Num(Rational::from(i128::from(nth)))),
+            OpaqueOf::Ref
             | OpaqueOf::Empty(_)
             | OpaqueOf::DataParam(..)
             | OpaqueOf::LawParam(..) => None,
@@ -1030,7 +1031,12 @@ impl<'m> ReadOpen<'m> {
     pub fn words(&self) -> CitedText<Cited> {
         let symbols = self.model.signed().names().symbols();
         match self.of {
-            OpenOf::Reaches(why) => why.said(symbols),
+            OpenOf::Reaches(why) if why.undoes() => CitedText::new().text(
+                "the step unwinds, and what that undoes rests on the steps the run took before",
+            ),
+            OpenOf::Reaches(_) => CitedText::new().text(
+                "the solver breaks it only where a call writes a place it may write whatever it does",
+            ),
             OpenOf::Unstated(by) => {
                 let place =
                     (self.place.as_ref()).map_or_else(CitedText::new, |one| one.shown(symbols));

@@ -61,7 +61,6 @@ pub fn held(v: EvalValue) → Value ∈ Value where (
     | ValueOf.ty { of = @it } → self = ValueOf.ty { of = it }
     | ValueOf.check { @code } → self = ValueOf.check { code }
     | ValueOf.opaque { of = @it } → self = ValueOf.opaque { of = it }
-    | answerer { @nth } → self = ValueOf.answerer { nth }
     | _ → true
   )
 )

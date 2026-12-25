@@ -55,26 +55,35 @@ impl<V> Common<V> {
     }
 }
 
-/// A value of an opaque type, which only equals or differs, by its
-/// place among the values of the type that one run holds.
+/// What a value that only equals or differs is a value of.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum OpaqueKind {
+    /// This opaque type.
+    Type(AliasId),
+    /// An interface, whichever it is, where no term says the provider: what
+    /// an op answers of it, the run gives.
+    Interface,
+}
+
+/// A value of an opaque type or of an interface, which only equals or
+/// differs, by its place among those values one run holds.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Opaque {
-    /// The opaque type.
-    of: AliasId,
-    /// Its place among the values of the type that one run holds.
+    of: OpaqueKind,
+    /// Its place among the values of `of` that one run holds.
     nth: u32,
 }
 
 impl Opaque {
-    /// The `nth` opaque value of `of` in one run.
+    /// The `nth` value of `of` in one run.
     #[must_use]
-    pub const fn new(of: AliasId, nth: u32) -> Opaque {
+    pub const fn new(of: OpaqueKind, nth: u32) -> Opaque {
         Opaque { of, nth }
     }
 
-    /// Its opaque type.
+    /// What it is a value of.
     #[must_use]
-    pub const fn declared(&self) -> AliasId {
+    pub const fn of(&self) -> OpaqueKind {
         self.of
     }
 }
@@ -133,20 +142,6 @@ impl MemberPath {
     }
 }
 
-/// A value of an interface whose provider no term says, which only
-/// equals or differs, by its place among the interface values one run
-/// holds: what an op answers of it, the run gives.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct Answerer(u32);
-
-impl Answerer {
-    /// The `nth` abstract interface value in one run.
-    #[must_use]
-    pub const fn new(nth: u32) -> Answerer {
-        Answerer(nth)
-    }
-}
-
 /// A value whose texts are `T`, in the one form it is. A number is one
 /// exact [`Rational`] whatever its type: a span of time and a quantity are
 /// counts of their root unit, and the unit and whether it is an int are the
@@ -187,12 +182,11 @@ pub enum ValueOf<T> {
     Type(TyId),
     /// A check kind or code as a value.
     Check(CheckCode),
-    /// A value of an opaque type.
+    /// A value of an opaque type, or of an interface whose provider no term
+    /// says.
     Opaque(Opaque),
     /// A provider's value read as a value of an interface.
     Provided(ProvidedValue<T>),
-    /// A value of an interface whose provider no term says.
-    Answerer(Answerer),
 }
 
 /// A value as a reader outside the evaluator meets it: its texts are texts.
@@ -240,8 +234,7 @@ impl EvalValue {
             | ValueOf::Type(_)
             | ValueOf::Check(_)
             | ValueOf::Opaque(_)
-            | ValueOf::Provided(_)
-            | ValueOf::Answerer(_) => None,
+            | ValueOf::Provided(_) => None,
         }
     }
 
@@ -274,8 +267,7 @@ impl EvalValue {
                 | ValueOf::Type(_)
                 | ValueOf::Check(_)
                 | ValueOf::Opaque(_)
-                | ValueOf::Provided(_)
-                | ValueOf::Answerer(_) => return None,
+                | ValueOf::Provided(_) => return None,
             }
             Some(())
         }
@@ -320,8 +312,7 @@ impl EvalValue {
             | ValueOf::Member(_)
             | ValueOf::Type(_)
             | ValueOf::Check(_)
-            | ValueOf::Opaque(_)
-            | ValueOf::Answerer(_) => {}
+            | ValueOf::Opaque(_) => {}
         }
     }
 }
@@ -420,8 +411,7 @@ impl<T> ValueOf<T> {
             | ValueOf::Member(_)
             | ValueOf::Type(_)
             | ValueOf::Opaque(_)
-            | ValueOf::Provided(_)
-            | ValueOf::Answerer(_) => None,
+            | ValueOf::Provided(_) => None,
         }
     }
 
@@ -444,8 +434,7 @@ impl<T> ValueOf<T> {
             | ValueOf::Type(_)
             | ValueOf::Check(_)
             | ValueOf::Opaque(_)
-            | ValueOf::Provided(_)
-            | ValueOf::Answerer(_) => None,
+            | ValueOf::Provided(_) => None,
         }
     }
 
@@ -468,8 +457,7 @@ impl<T> ValueOf<T> {
             | ValueOf::Type(_)
             | ValueOf::Check(_)
             | ValueOf::Opaque(_)
-            | ValueOf::Provided(_)
-            | ValueOf::Answerer(_) => None,
+            | ValueOf::Provided(_) => None,
         }
     }
 
@@ -478,7 +466,8 @@ impl<T> ValueOf<T> {
     #[must_use]
     pub(crate) const fn of_interface(&self) -> bool {
         match self {
-            ValueOf::Provided(_) | ValueOf::Answerer(_) => true,
+            ValueOf::Provided(_) => true,
+            ValueOf::Opaque(opaque) => matches!(opaque.of, OpaqueKind::Interface),
             ValueOf::Truth(_)
             | ValueOf::Num(_)
             | ValueOf::Text(_)
@@ -492,8 +481,7 @@ impl<T> ValueOf<T> {
             | ValueOf::Node(_)
             | ValueOf::Member(_)
             | ValueOf::Type(_)
-            | ValueOf::Check(_)
-            | ValueOf::Opaque(_) => false,
+            | ValueOf::Check(_) => false,
         }
     }
 
@@ -517,8 +505,7 @@ impl<T> ValueOf<T> {
             | ValueOf::Type(_)
             | ValueOf::Check(_)
             | ValueOf::Opaque(_)
-            | ValueOf::Provided(_)
-            | ValueOf::Answerer(_) => None,
+            | ValueOf::Provided(_) => None,
         }
     }
 
@@ -534,8 +521,7 @@ impl<T> ValueOf<T> {
             | ValueOf::Check(_)
             | ValueOf::None
             | ValueOf::Opaque(_)
-            | ValueOf::Provided(_)
-            | ValueOf::Answerer(_) => true,
+            | ValueOf::Provided(_) => true,
             ValueOf::Truth(_)
             | ValueOf::Num(_)
             | ValueOf::Text(_)
@@ -567,8 +553,7 @@ impl<T> ValueOf<T> {
             | ValueOf::Type(_)
             | ValueOf::Check(_)
             | ValueOf::Opaque(_)
-            | ValueOf::Provided(_)
-            | ValueOf::Answerer(_) => None,
+            | ValueOf::Provided(_) => None,
         }
     }
 
@@ -631,7 +616,6 @@ impl<T> ValueOf<T> {
                 through: provided.through,
                 value: Box::new(provided.value.texts(each)?),
             }),
-            ValueOf::Answerer(nth) => ValueOf::Answerer(nth),
         })
     }
 }
@@ -710,8 +694,7 @@ impl<T> ValueOf<T> {
             | ValueOf::Type(_)
             | ValueOf::Check(_)
             | ValueOf::Opaque(_)
-            | ValueOf::Provided(_)
-            | ValueOf::Answerer(_) => None,
+            | ValueOf::Provided(_) => None,
         }
     }
 
@@ -735,8 +718,7 @@ impl<T> ValueOf<T> {
             | ValueOf::Type(_)
             | ValueOf::Check(_)
             | ValueOf::Opaque(_)
-            | ValueOf::Provided(_)
-            | ValueOf::Answerer(_) => false,
+            | ValueOf::Provided(_) => false,
         }
     }
 }
@@ -772,8 +754,7 @@ impl<T: Ord> ValueOf<T> {
             | ValueOf::Type(_)
             | ValueOf::Check(_)
             | ValueOf::Opaque(_)
-            | ValueOf::Provided(_)
-            | ValueOf::Answerer(_) => None,
+            | ValueOf::Provided(_) => None,
         }
     }
 }
@@ -816,13 +797,14 @@ impl EvalValue {
             ValueOf::Member(path) => path.said(symbols),
             ValueOf::Type(ty) => types.said(*ty, symbols),
             ValueOf::Check(code) => CitedText::new().text(&code.to_string()),
-            ValueOf::Opaque(opaque) => (CitedText::new().cite(symbols.path(opaque.of.symbol())))
-                .text("#")
-                .text(&opaque.nth.to_string()),
+            ValueOf::Opaque(opaque) => {
+                let of = match opaque.of {
+                    OpaqueKind::Type(of) => CitedText::new().cite(symbols.path(of.symbol())),
+                    OpaqueKind::Interface => CitedText::new().text("provider"),
+                };
+                of.text("#").text(&opaque.nth.to_string())
+            }
             ValueOf::Provided(provided) => one(&provided.value),
-            ValueOf::Answerer(answerer) => CitedText::new()
-                .text("provider#")
-                .text(&answerer.0.to_string()),
         }
     }
 }
@@ -976,8 +958,7 @@ impl<T> ValueOf<T> {
             | ValueOf::Type(_)
             | ValueOf::Check(_)
             | ValueOf::Opaque(_)
-            | ValueOf::Provided(_)
-            | ValueOf::Answerer(_) => Err(NoValue::Unread(ty)),
+            | ValueOf::Provided(_) => Err(NoValue::Unread(ty)),
         }
     }
 
@@ -1076,7 +1057,7 @@ impl<T: PartialEq + Ord + Clone> ValueOf<T> {
             },
             TyForm::Quantity(_) => matches!(value, ValueOf::Num(_)),
             TyForm::Opaque(kinds::OpaqueTy(alias)) => {
-                matches!(value, ValueOf::Opaque(o) if o.of == *alias)
+                matches!(value, ValueOf::Opaque(o) if o.of == OpaqueKind::Type(*alias))
             }
             TyForm::None(_) => matches!(value, ValueOf::None),
             TyForm::Record(form) => record_of(value, form, (ty, signed))?,
@@ -2234,7 +2215,6 @@ impl Value {
             (ValueOf::Type(l), ValueOf::Type(r)) => Ok(l == r),
             (ValueOf::Check(l), ValueOf::Check(r)) => Ok(l == r),
             (ValueOf::Opaque(l), ValueOf::Opaque(r)) => Ok(l == r),
-            (ValueOf::Answerer(l), ValueOf::Answerer(r)) => Ok(l == r),
             (
                 ValueOf::Truth(_)
                 | ValueOf::Num(_)
@@ -2251,8 +2231,7 @@ impl Value {
                 | ValueOf::Type(_)
                 | ValueOf::Check(_)
                 | ValueOf::Opaque(_)
-                | ValueOf::Provided(_)
-                | ValueOf::Answerer(_),
+                | ValueOf::Provided(_),
                 ValueOf::Truth(_)
                 | ValueOf::Num(_)
                 | ValueOf::Text(_)
@@ -2268,8 +2247,7 @@ impl Value {
                 | ValueOf::Type(_)
                 | ValueOf::Check(_)
                 | ValueOf::Opaque(_)
-                | ValueOf::Provided(_)
-                | ValueOf::Answerer(_),
+                | ValueOf::Provided(_),
             ) => Ok(false),
         }
     }

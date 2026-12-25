@@ -6,7 +6,8 @@ use fair_lang_base::{Diagnosed, Leaf, Reported};
 
 use fair_names::symbols::forms::{FormLocal, ValueCall};
 use fair_names::symbols::{
-    AnswerId, Callable, Doer, EffectId, FnId, Generic, Group, MethodId, OpId, ParamId, Routine, Sym,
+    AnswerId, Callable, Doer, EffectId, FnId, Generic, Group, MethodId, OpId, ParamId, Routine,
+    Sym, Symbols,
 };
 use fair_types::kind::TyId;
 use fair_types::{FnSig, MethodSig, OpSig, Signatures};
@@ -261,6 +262,21 @@ impl Callee {
         }
     }
 
+    /// What a step's call of it runs, its frame, its `do` list and its rules: an
+    /// effect, a framed inherent op, or the provider's definition of an op.
+    #[must_use]
+    pub const fn doer(self) -> Option<Doer> {
+        match self {
+            Callee::Made(StepMade::Effect(of)) => Some(Doer::Effect(of)),
+            Callee::Made(StepMade::Method(of)) => Some(Doer::Method(of)),
+            Callee::Made(StepMade::Provided(Provided::Answer(of))) => Some(Doer::Answer(of)),
+            Callee::Made(StepMade::Op(_) | StepMade::Provided(Provided::Contract(_)))
+            | Callee::Fn(_)
+            | Callee::Method(_)
+            | Callee::Provided(_) => None,
+        }
+    }
+
     /// The op on a value called, whether a step makes the call or not.
     #[must_use]
     const fn on_value(self) -> Option<Provided> {
@@ -303,23 +319,23 @@ impl Callee {
         }
     }
 
-    /// The op a step's call on a value writes the answering value through,
-    /// where it does.
-    #[must_use]
-    pub fn writes_answering(self, sigs: Signatures<'_>) -> Option<OpId> {
-        let (op, _) = self.stepped_on_value(sigs)?;
-        sigs.of(op).is_ok_and(OpSig::writes).then_some(op)
-    }
-
     /// The declaration whose type parameters a call gives types: a function's,
-    /// an effect's, or an inherent op's; none for an interface op.
+    /// an effect's, an inherent op's, a provider's where a call on its value
+    /// names its definition, or the interface's where one names the op alone.
+    /// None for a served op.
     #[must_use]
-    pub const fn generic(self) -> Option<Generic> {
+    pub fn generic(self, symbols: &Symbols) -> Option<Generic> {
         match self {
             Callee::Fn(of) => Some(Generic::Fn(of)),
             Callee::Method(of) | Callee::Made(StepMade::Method(of)) => Some(Generic::Method(of)),
             Callee::Made(StepMade::Effect(of)) => Some(Generic::Effect(of)),
-            Callee::Made(StepMade::Op(_) | StepMade::Provided(_)) | Callee::Provided(_) => None,
+            Callee::Provided(Provided::Answer(of))
+            | Callee::Made(StepMade::Provided(Provided::Answer(of))) => Some(Generic::Answer(of)),
+            Callee::Provided(Provided::Contract(op))
+            | Callee::Made(StepMade::Provided(Provided::Contract(op))) => {
+                Some(Generic::Interface(symbols.owner(op)))
+            }
+            Callee::Made(StepMade::Op(_)) => None,
         }
     }
 

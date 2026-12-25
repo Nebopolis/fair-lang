@@ -469,8 +469,7 @@ fn for_each_leaf<T: Ord>(value: &ValueOf<T>, each: &mut dyn FnMut(&ValueOf<T>)) 
         | ValueOf::Node(_)
         | ValueOf::Member(_)
         | ValueOf::Type(_)
-        | ValueOf::Check(_)
-        | ValueOf::Answerer(_) => {}
+        | ValueOf::Check(_) => {}
     }
 }
 

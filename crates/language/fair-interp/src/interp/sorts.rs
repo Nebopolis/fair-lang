@@ -15,7 +15,7 @@ use super::handles::{
     ArmAt, ArmOf, DataShape, DeclaredData, Enumerated, OpaqueOf, OpaqueSort, PartAt, PartOf, Token,
     Why,
 };
-use super::session::{Interpreting, Opening, Opens, Standing, TypeIs};
+use super::session::{Interpreting, Opening, Opens, Standing, TypeIs, TypesAre};
 use super::theory::World;
 
 /// What names a type's sort in the session: the type, and what sorts its
@@ -668,7 +668,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         );
         let family = w.family(declared, &params);
         self.memo.families.push((of, Ok(family.clone())));
-        let types: Vec<(TypeParamId, TypeIs<'m, W>)> = match layout.generic {
+        let types: TypesAre<'m, W> = match layout.generic {
             Some(generic) => (self
                 .model
                 .signed()
