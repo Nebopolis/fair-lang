@@ -5545,7 +5545,6 @@ dz5g157r	brwbsx4t:src/codes.rs	GoalCode::UNDECIDED	258c1b75
 dz5hn349	qg8jwzjv:src/draft.rs	Draft::resolve	12f496bd
 dz5hn349	qg8jwzjv:src/draft.rs	Draft::resolving	a3fce456
 dz8h1g99	tg5w6s9t:src/design.rs	tests::a_file_that_reads_is_formatted_and_one_that_does_not_stops_fmt	fb86801a
-e01mxc6n	a8a293dc
 e01mxc6n	s8an18b8:src/model/finite.rs	Compared	4c42f002
 e01mxc6n	s8an18b8:src/model/finite.rs	Compared::holds	1a26586a
 e01mxc6n	s8an18b8:src/model/finite.rs	Compared::last	bb606edf
@@ -5567,13 +5566,11 @@ e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::lower_compared	861f78f7
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::lower_conjuncts	0ca1dbcc
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::lower_expr	fc2b7faf
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::lower_expr_depth	045108c4
-e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::lower_failed	64ccda6a
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::lower_state	48b5e271
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::of	456115e9
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::primed_field_eq	0713d004
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::primed_field_same	ece72ded
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::step	60965784
-e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::step_guard	2651d002
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::step_updates	7b5e6a57
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteMachine	bed60bfc
 e01mxc6n	s8an18b8:src/model/finite.rs	FiniteStep	670068c6
@@ -5589,6 +5586,9 @@ e01mxc6n	s8an18b8:src/model/finite.rs	rules_over	50b4ac1c
 e01mxc6n	s8an18b8:src/model/finite.rs	simplify_and	09d22b55
 e01mxc6n	s8an18b8:src/model/finite.rs	written_only_by	f400196e
 e01mxc6n	s8an18b8:tests/model/machine.rs	finite_context_tracks_var_backed_machine_effect_updates_and_true_and_true	610bb0f8
+e01mxc6n	a8a293dc
+e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::lower_failed	64ccda6a
+e01mxc6n	s8an18b8:src/model/finite.rs	FiniteContext::step_guard	2651d002
 e137eecy	brwbsx4t:src/attrs.rs	<Fault as Found>::code	37844a8f
 e137eecy	brwbsx4t:src/attrs.rs	Fault	22cbad91
 e137eecy	brwbsx4t:src/attrs.rs	check	ac6f2108
