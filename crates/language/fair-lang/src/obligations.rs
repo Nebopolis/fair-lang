@@ -685,9 +685,7 @@ impl Design {
             steps.losses.extend(finite_machine.losses);
             steps.losses.extend(unstated.iter().cloned());
 
-            let rules: Vec<MachineRule> = model
-                .declared_by_design::<kind::Rule>()
-                .filter(|r| r.machine() == Some(machine))
+            let rules: Vec<MachineRule> = (machine.rules())
                 .map(|r| {
                     let wf = fact_mark.is_some_and(|mark| r.carries(mark));
                     MachineRule {

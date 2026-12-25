@@ -9,8 +9,11 @@ use std::cell::Cell;
 use std::num::{NonZeroU64, NonZeroUsize};
 
 use fair_base::DesignFile;
+use fair_edit::DesignTexts as _;
 use fair_form::Format as _;
-use fair_lang::{Declarations, Design, DesignText, EachBelow, ProverLimits, Std, fixture};
+use fair_lang::{
+    Declarations, Design, DesignFiles, DesignText, EachBelow, ProverLimits, Std, fixture,
+};
 use fair_os::side_by_side;
 
 /// Small designs of every form of rule, each under a line of its name.
@@ -100,7 +103,7 @@ fn a_check_decides_the_goals_its_caller_leaves_out() {
 
 /// A rule of an effect that no goal about it breaks: the calls of two
 /// providers elsewhere leave it undecided, and a rule beside them breaks.
-const CALLED: [(&str, &str); 4] = [
+const CALLED: [(&str, &str); 3] = [
     (
         "shared/shared.fair",
         "# fair\npub record ticket { fee: int }\npub fn heavy(t: ticket) → bool\n\
@@ -121,8 +124,10 @@ const CALLED: [(&str, &str); 4] = [
         "# fair\nconst few: int = 2\nfn twice(n: int) → int = n + n\n\
          rule r_more must then ∀ n ∈ int · twice(n) > few\nrule r_few must then few = 2\n",
     ),
-    ("bad/bad.fair", "# fair\nconst broken: int = = 2\n"),
 ];
+
+/// A file that does not read, which may hold what bears on any part.
+const UNREAD: (&str, &str) = ("bad/bad.fair", "# fair\nconst broken: int = = 2\n");
 
 #[test]
 fn a_check_of_one_place_finds_there_what_the_whole_check_does() {
@@ -130,6 +135,10 @@ fn a_check_of_one_place_finds_there_what_the_whole_check_does() {
     let design = || load(&std, &CALLED);
     let keyed = design().keyed_whole(None).expect("fmt reads");
     let files = keyed.unwrap_or_else(design).files().clone();
+    let unread = load(&std, &[UNREAD]).files().clone();
+    let files: DesignFiles = (files.texts().iter().chain(unread.texts()))
+        .map(|(file, text)| (file.clone(), text.clone()))
+        .collect();
     let design = Design::load(&std, files.clone());
     let whole = design.check(None, Vec::new());
     let mut some = 0;
@@ -139,7 +148,6 @@ fn a_check_of_one_place_finds_there_what_the_whole_check_does() {
     paths.extend(["shared", "one", "two", "bad"].map(|name| name.parse().expect("a path")));
     for path in &paths {
         let alone = Design::load(&std, files.clone()).check_on(path, None, Vec::new());
-        let alone = alone.expect("it names a part");
         let scoped = whole.scope(path).expect("it names a part");
         assert_eq!(
             alone.scope(path).expect("it names a part"),
@@ -149,4 +157,8 @@ fn a_check_of_one_place_finds_there_what_the_whole_check_does() {
         some += scoped.findings.len();
     }
     assert!(some > 3, "the places have findings: {:?}", whole.findings());
+    let nowhere = "two.gone".parse().expect("a path");
+    let nothing = design.check_on(&nowhere, None, Vec::new());
+    assert_eq!(nothing.findings(), []);
+    assert!(nothing.scope(&nowhere).is_err());
 }

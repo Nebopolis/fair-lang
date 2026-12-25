@@ -761,17 +761,19 @@ impl Design {
     /// findings of [`Design::check`], those [`Checked::scope`] of `path` gives
     /// and those that keep a file from being read. It decides only the goals
     /// such a finding can come from, and says nothing of what the design leaves
-    /// open.
-    ///
-    /// # Errors
-    /// `path` names no folder or node of the design.
+    /// open. Of a path that names nothing it finds nothing, and its
+    /// [`Checked::scope`] says so.
+    #[must_use]
     pub fn check_on(
         &self,
         path: &NodePath,
         base: Option<&Design>,
         stated: Vec<StatedFinding<FindingCites>>,
-    ) -> Result<Checked, Error> {
-        let region = self.region_of(path)?;
+    ) -> Checked {
+        let Ok(region) = self.region_of(path) else {
+            let nothing = LanguageFindings::of(self, Vec::new());
+            return Unjoined::new(nothing, Vec::new()).joined(self, Vec::new());
+        };
         let lines = self.lines_of(&region);
         let checked = if self.has_found() || lines.is_empty() {
             self.check(base, stated)
@@ -780,7 +782,7 @@ impl Design {
             let [found] = Design::findings_selected([(self, &selection)]);
             self.checked(Unjoined::new(found, Vec::new()), base, stated)
         };
-        Ok(checked.on(&region))
+        checked.on(&region)
     }
 
     /// The check that `found` makes with what `base` and `stated` add to it.

@@ -879,11 +879,7 @@ impl<'m> FiniteContext<'m> {
                 }
             }
         }
-        let target = self.machine.declared();
-        for rule in model.declared_by_design::<kind::Rule>() {
-            if rule.machine() != Some(target) {
-                continue;
-            }
+        for rule in self.machine.declared().rules() {
             if let Ok(Some(contract)) = model.bodies().open(rule.id()) {
                 let claim = contract.premised();
                 read.push(claim.consequent);
@@ -938,15 +934,10 @@ impl<'m> FiniteContext<'m> {
     /// Lowers all `rule ... for M` state invariants and filters `fields` to those actively used.
     #[must_use]
     pub fn finish(&self, steps: &[FiniteStep]) -> FiniteMachine {
-        let model = self.machine.model();
-        let target = self.machine.declared();
         let mut invariants = Vec::new();
         let mut losses = Vec::new();
 
-        for rule in model.declared_by_design::<kind::Rule>() {
-            if rule.machine() != Some(target) || !rule.is_must() {
-                continue;
-            }
+        for rule in self.machine.declared().rules().filter(Declared::is_must) {
             match self.invariant(rule) {
                 Some((premise, consequent)) => invariants.push(MachineInvariant {
                     name: rule.path(),
