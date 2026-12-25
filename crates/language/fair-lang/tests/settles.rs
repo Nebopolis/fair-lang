@@ -229,6 +229,11 @@ fn rules_over_several_machines_and_what_else_changes_settle() {
 }
 
 #[test]
+fn rules_that_read_a_word_a_declaration_is_named_as_settle() {
+    settle_as_the_table_says(&["y"]);
+}
+
+#[test]
 fn each_row_names_a_rule() {
     let every: Vec<String> = (FORMS.split("=== ").skip(1))
         .filter_map(|form| form.split_once('\n'))
