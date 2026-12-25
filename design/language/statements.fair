@@ -51,9 +51,10 @@ pub record MachineSpec {
   inputs: list[StateFieldSpec],
   invariants: list[MachineInvariant],
   state_fields: list[text],
+  phase_field: text?,
   refines: text?,
   losses: list[text]
-}
+} where phase_field = none ∨ phase_field ∈ state_fields
 pub fn machines(design: Design) → list[MachineSpec] ∈ list[MachineSpec] where (
   ∀ m ∈ self · ∀ t ∈ m.transitions · t.from ∈ m.states ∧ t.to ∈ m.states ∧ t.event ∈ m.events
 )

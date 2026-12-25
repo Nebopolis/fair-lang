@@ -22,6 +22,8 @@ pub struct LoweredMachine {
     pub refines: Option<String>,
     /// Declared field names on the machine's state record, if any.
     pub state_fields: Vec<String>,
+    /// The one of `state_fields` that holds the machine's state, where it is a field of a record.
+    pub phase_field: Option<String>,
     /// Modeled finite-domain fields (`bool` and payloadless `enum`) on the state record.
     pub finite_fields: Vec<StateFieldSpec>,
     /// The inputs its guards read, each a value the world gives afresh at each step.
@@ -407,6 +409,7 @@ pub fn lower_machine(spec: &MachineSpec) -> LoweredMachine {
         module_name,
         refines: spec.refines.as_ref().map(ToString::to_string),
         state_fields: spec.state_fields.clone(),
+        phase_field: spec.phase_field.clone(),
         finite_fields: spec.finite_fields.clone(),
         inputs: spec.inputs.clone(),
         invariants: spec.invariants.clone(),
