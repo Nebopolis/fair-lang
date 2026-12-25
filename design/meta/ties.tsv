@@ -6568,6 +6568,7 @@ cqnsmbgy	4wycjk5d:src/keys.rs	OutlinedNode::written	carries	worker	1cc40e57.83fe
 cqxtgdw0	m18fgyva:src/trace.rs	TraceState	carries	worker
 crdgd5e7	46e774mr:src/words.rs	OwnWords::words	carries	worker	b0bf9969.5ad1218e
 crf77vhy	brwbsx4t:src/world.rs	path_overlaps	carries	worker	64b2c9b1.610a998b
+crhghzq0	m18fgyva:src/trace.rs	trace_report	carries	worker
 crmmvfwe	har4b06b:src/prover/tests.rs	a_goal_its_ask_with_bodies_held_leaves_undecided_is_asked_again_with_every_body_in_place	tests	worker	7c47144d.842bc286	decision: an open goal is asked again with every body in place
 crt5afgk	qg8jwzjv:src/tree.rs	Over	carries	worker	5912cde9.5cab1ff8
 cskr8jdx	har4b06b:src/goal.rs	CanTake::failure	carries	worker	26cfcf4b.e5062836
@@ -12967,6 +12968,7 @@ rf1x2zp8	n7ntmxj9:tests/eval/memo.rs	a_function_that_reads_a_var_or_now_is_compu
 rf1x2zp8	n7ntmxj9:tests/eval/memo.rs	a_records_declared_values_are_evaluated_once_through_the_range_memo	tests	worker	6e85c3ad.f6e5f991	decision: declared values are read once
 rf23npfz	tg5w6s9t:src/edit.rs	Edit::after	carries	worker	e3b73f36.f9487e75
 rf23npfz	tg5w6s9t:src/edit.rs	Edit::files	carries	worker	e3b73f36.245aa3b1
+rfx3vnej	m18fgyva:src/fields.rs	known	carries	worker
 rg76ttm3	s8an18b8:src/model/machine.rs	StepTake	carries	worker	c733b15f.82640402
 rg76ttm3	s8an18b8:src/model/machine.rs	StepTake::same	carries	worker	c733b15f.1ab0e4c9
 rgwexgwp	n7ntmxj9:src/cost.rs	Guard::and	carries	worker	b3d05eaf.1de3ba3e	both guards
@@ -14179,6 +14181,7 @@ v0sbt93b	vmsscg2n:src/lib.rs	PartialOf::lacking	carries	worker	3c0653e1.7428f0a9
 v0sbt93b	vmsscg2n:src/lib.rs	PartialOf::whole_field	carries	worker	3c0653e1.a5413670
 v0zez37d	szc3skfa:src/kind.rs	Types::tuple	carries	worker	c8468b0f.fe790a89
 v10zt05q	tg5w6s9t:src/no_design.rs	NoDesign::missing	carries	worker	a6bc1c7e.f20a4ad6
+v1kv5ydh	m18fgyva:src/fields.rs	known	carries	worker
 v24e3cnj	3w7e0emq:src/narrow.rs	Question::asked_of_few	carries	worker	5a2ecb9a.9453c036
 v2qdaqq0	a4v9xr0s:src/format.rs	Spelt	carries	worker	ec77f2ae.72977610
 v2qdaqq0	a4v9xr0s:src/format.rs	Spelt::into_inner	carries	worker	ec77f2ae.f163309e
@@ -15068,7 +15071,10 @@ whrbb0q3	m18fgyva:src/checker.rs	apply_transition_updates	carries	worker	09adee9
 whrbb0q3	m18fgyva:src/checker.rs	bounded_product	carries	worker	09adee99.eae71a47
 wjjpest8	brwbsx4t:src/run.rs	GoalFilter	carries	worker	94543509.992876ca
 wjjpest8	brwbsx4t:src/run.rs	GoalSelection	carries	worker	94543509.af86fca7
+wjn3p3bs	m18fgyva:src/trace.rs	Recorded	carries	worker
+wjn3p3bs	m18fgyva:src/trace.rs	Recorded::departs	carries	worker
 wjn3p3bs	m18fgyva:src/trace.rs	TraceMismatch	carries	worker	d1561ccb.ae1ad1f8
+wjn3p3bs	m18fgyva:src/trace.rs	tests::a_mismatch_gives_its_step_by_the_path_of_its_machine	tests	worker
 wka9hwng	pp3wztrb:src/lib.rs	Layered::on	carries	worker	7c1ce637.4c1570b5
 wm27y5xe	fyszkwej:src/num.rs	Rational::denom	carries	worker	73112840.34dda5be
 wmb92wph	46e774mr:src/design.rs	<Located as fmt::Display>::fmt	carries	worker	9415d309.b6c600a0

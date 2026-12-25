@@ -24,14 +24,26 @@ pub enum TraceMismatchKind =
   | malformed_json
   | unknown_machine
   | invalid_initial
-  | state_discontinuity
+  | state_discontinuity { left: text }
   | illegal_transition
-  | unknown_field
-  | wrong_field
-  | false_guard
-  | unmodeled_action
-pub record TraceMismatch { line: (int where self ≥ 1), kind: TraceMismatchKind }
-pub enum TraceGapKind = not_recorded | not_decided
+  | unknown_field { field: text }
+  | wrong_field { field: text, recorded: text, allowed: list[text] }
+  | false_guard { held: map[text, text] }
+  | unmodeled_action { action: text }
+fn is_of_no_step(kind: TraceMismatchKind) → bool = (
+  kind
+  ∈ {
+    TraceMismatchKind.version_mismatch,
+    TraceMismatchKind.malformed_json,
+    TraceMismatchKind.unknown_machine
+  }
+)
+pub record TraceMismatch {
+  line: (int where self ≥ 1),
+  kind: TraceMismatchKind,
+  step: TraceEvent?
+} where step = none ⇔ is_of_no_step(kind)
+pub enum TraceGapKind = not_recorded { field: text } | not_decided
 pub record TraceGap {
   machine: text,
   kind: TraceGapKind,
@@ -90,14 +102,14 @@ fn chain_faults(m: LoweredMachine, was: text?, ev: TraceEvent) → set[TraceMism
   | @last → (
     match ev.instance = none ∨ last = ev.state
     | true → {}
-    | false → { TraceMismatchKind.state_discontinuity }
+    | false → { TraceMismatchKind.state_discontinuity { left = last } }
   )
 )
 fn refusal(
   m: LoweredMachine,
   held: map[text, TraceFieldValue],
   ev: TraceEvent
-) → TraceMismatchKind ∈ { TraceMismatchKind.wrong_field, TraceMismatchKind.false_guard }
+) → TraceMismatchKind ∈ TraceMismatchKind where self is wrong_field ∨ self is false_guard
 fn step_faults(
   m: LoweredMachine,
   held: map[text, TraceFieldValue],
@@ -113,7 +125,11 @@ fn step_faults(
       ∃ a ∈ ev.actions · ¬ is_modeled(steps, a),
       owed = TraceActions.explicit_adapter ∧ ¬ (∃ t ∈ steps · makes_its_calls(t, ev))
     )
-    | (true, _) → { TraceMismatchKind.unmodeled_action }
+    | (true, _) → (
+      each a ∈ ev.actions
+      where ¬ is_modeled(steps, a)
+      · TraceMismatchKind.unmodeled_action { action = a }
+    )
     | (_, true) → { TraceMismatchKind.illegal_transition }
     | _ → {}
   )
@@ -131,16 +147,30 @@ fn holds_a_value_of(m: LoweredMachine, ev: TraceEvent, field: text) → bool ∈
   | @value when m.phase_field = field → self ⇔ word_of(value) = ev.next
   | @value → (∀ s ∈ m.finite_fields · s.name = field ⇒ word_of(value) ∈ s.domain) ⇒ self
 )
+fn values_of(m: LoweredMachine, ev: TraceEvent, field: text) → list[text] = (
+  match m.phase_field = field
+  | true → [ev.next]
+  | false → flatten(each s ∈ m.finite_fields where s.name = field · s.domain)
+)
+fn misread(
+  m: LoweredMachine,
+  ev: TraceEvent,
+  field: text
+) → TraceMismatchKind = TraceMismatchKind.wrong_field {
+  field = field,
+  recorded = match lookup(ev.fields, field) | none → "" | @value → word_of(value),
+  allowed = values_of(m, ev, field)
+}
 fn field_faults(m: LoweredMachine, ev: TraceEvent) → set[TraceMismatchKind] = (
   (
-    match (∀ f ∈ sets.keys(ev.fields) · f ∈ m.state_fields)
-    | true → {}
-    | false → { TraceMismatchKind.unknown_field }
+    each f ∈ sets.keys(ev.fields)
+    where f ∉ m.state_fields
+    · TraceMismatchKind.unknown_field { field = f }
   )
   ∪ (
-    match (∀ f ∈ sets.keys(ev.fields) · f ∈ m.state_fields ⇒ holds_a_value_of(m, ev, f))
-    | true → {}
-    | false → { TraceMismatchKind.wrong_field }
+    each f ∈ sets.keys(ev.fields)
+    where f ∈ m.state_fields ∧ ¬ holds_a_value_of(m, ev, f)
+    · misread(m, ev, f)
   )
 )
 fn event_faults(
@@ -264,6 +294,10 @@ pub fn trace_report(
   )
   ∧ (each c ∈ self.coverage · c.machine) = (each m ∈ lowered · m.source_name)
   ∧ (∀ g ∈ self.gaps · ∃ m ∈ lowered · g.machine = m.source_name)
+  ∧ (
+    ∀ wrong ∈ self.mismatches
+    · match wrong.step | none → true | @step → (∃ m ∈ lowered · step.machine = m.source_name)
+  )
   ∧ (
     self.mismatches = []
     ⇔ (
