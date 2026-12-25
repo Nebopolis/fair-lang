@@ -1018,7 +1018,7 @@ impl<'q, 'm> Cases<'q, 'm> {
     const fn is_to_step(&self) -> bool {
         matches!(
             self.asked,
-            Asked::Run(OfRuns::Step(_) | OfRuns::Member(_), _)
+            Asked::Run(OfRuns::Step(_) | OfRuns::Member(_) | OfRuns::Takes(_), _)
         )
     }
 

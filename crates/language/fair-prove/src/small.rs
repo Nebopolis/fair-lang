@@ -14,7 +14,7 @@ use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::session::Trusted;
 use fair_lang_base::Rational;
 use fair_sema::model::declared::{Any, Declared, kind};
-use fair_sema::model::handles::Graded as _;
+use fair_sema::model::handles::{Graded as _, StepRef};
 use fair_sema::model::value::ModelValue;
 use fair_terms::TermRef;
 
@@ -154,6 +154,21 @@ pub(crate) fn decide<'m>(
         },
     };
     asked(goal, within, bounds)
+}
+
+/// Whether a run over small values takes `step`, found in as many `steps` of
+/// evaluation, so all that says what it does can hold together.
+pub(crate) fn is_taken<'m>(step: StepRef<'m>, within: &'m Interpreted, steps: u64) -> bool {
+    let left = Rc::new(Cell::new(steps));
+    (1..=LARGEST).any(|size| {
+        let far = Far {
+            each: size,
+            most: size,
+        };
+        let asked = Asked::Run(OfRuns::Takes(step), far);
+        let mut cases = Cases::of(within, asked, size, &left);
+        std::iter::from_fn(|| cases.next_said()).any(|said| said == Said::Held)
+    })
 }
 
 /// What is decided of `goal`, stated to be checked at each value up to
