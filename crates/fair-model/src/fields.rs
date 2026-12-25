@@ -107,7 +107,7 @@ pub(crate) fn taken_in(
         };
         let Some(spec) = machine.inputs.iter().find(is_it) else {
             gaps.push(not_decided(format!(
-                "no guard the model reads takes `{name}` of `{event}`"
+                "no guard and no update the model reads takes `{name}` of `{event}`"
             )));
             continue;
         };
@@ -200,6 +200,19 @@ fn partly_read() -> Gap {
     not_decided("a guard may hold a condition the model does not read".to_owned())
 }
 
+/// Each input of `machine` as a trace that records `inputs` leaves it: one the trace leaves out may
+/// have been any of its values.
+fn may_be(machine: &LoweredMachine, inputs: &Known) -> Vec<StateFieldSpec> {
+    machine.inputs_as(|name| inputs.get(name).map(String::as_str))
+}
+
+/// The gap `what` leaves, which reads the inputs `read`, where the trace does not record one.
+fn left_out(what: &str, read: &BTreeSet<String>, inputs: &Known) -> Option<Gap> {
+    let left = read.iter().find(|name| !inputs.contains_key(*name))?;
+    let why = format!("{what} is not checked: the trace leaves out `{left}`");
+    Some(not_recorded(left, why))
+}
+
 /// Whether `guard`, of a step from `state`, may hold where the fields hold `env` and the step took
 /// `inputs`: what of it is not checked, or why it is false.
 fn guard_holds(
@@ -214,22 +227,8 @@ fn guard_holds(
     if let Some(gap) = unread(machine, env, "a guard", &read) {
         return Ok(Some(gap));
     }
-    // An input the trace leaves out may have been any of its values.
-    let may_be: Vec<StateFieldSpec> = (machine.inputs.iter())
-        .map(|input| match inputs.get(&input.name) {
-            Some(value) => StateFieldSpec {
-                domain: vec![value.clone()],
-                ..input.clone()
-            },
-            None => input.clone(),
-        })
-        .collect();
-    if guard.may_hold(state, env, &may_be) {
-        let left = taken_in.iter().find(|name| !inputs.contains_key(*name));
-        return Ok(left.map(|left| {
-            let why = format!("a guard is not checked: the trace leaves out `{left}`");
-            not_recorded(left, why)
-        }));
+    if guard.may_hold(state, env, &may_be(machine, inputs)) {
+        return Ok(left_out("a guard", &taken_in, inputs));
     }
     let fields = (read.into_iter()).map(|name| (name.clone(), env[name.as_str()].to_owned()));
     let took = (inputs.iter())
@@ -299,7 +298,13 @@ pub(crate) fn taken(machine: &LoweredMachine, tr: &MachineTransition, around: Ar
                 gaps.push(gap);
                 continue;
             }
-            next.values(spec, &tr.from, &env)
+            let allowed = next.values(spec, &tr.from, &env, &may_be(machine, inputs));
+            if allowed.len() > 1 {
+                let mut taken_in = BTreeSet::new();
+                next.referenced_inputs(&mut taken_in);
+                gaps.extend(left_out(&format!("`{name}`"), &taken_in, inputs));
+            }
+            allowed
         } else if let Some(kept) = env.get(name.as_str()) {
             vec![*kept]
         } else {
