@@ -17,7 +17,7 @@ pub(crate) use fair_prove::{
 };
 use fair_sema::model::declared::kind;
 use fair_sema::model::handles::{Graded, StepRef};
-use fair_sema::route::DeclaredRange;
+use fair_sema::route::{DeclaredRange, NotAsked};
 use fair_syntax::{GradeWeight, NodeRef};
 
 use crate::layer::Cx;
@@ -239,30 +239,31 @@ impl<'m> Asked<'_, 'm> {
     }
 
     /// Records why no goal is asked of each rule of `cx` that no entry is
-    /// about yet, so each rule has one.
+    /// about yet. One that rests on an error, which is shown as itself, has
+    /// none.
     pub(crate) fn rest(&mut self, cx: &Cx<'m>) {
         let entries = self.draft.entries.iter();
         let known: BTreeSet<NodeRef> = entries.map(|entry| entry.meta.about.node).collect();
         for rule in cx.model().declared::<kind::Rule>() {
-            // One that does not read is an error of its own.
             let (Some(node), Some(route)) = (rule.at(), rule.route()) else {
                 continue;
             };
-            if known.contains(&node) {
+            // A rule over declared values is asked where each value is.
+            if known.contains(&node) || rule.ranged().is_some() {
                 continue;
             }
+            let why = match rule.grade() {
+                None | Some(Err(NotAsked::Failed(_))) => continue,
+                Some(Err(why)) => Skip::unasked(why),
+                Some(Ok(_)) if route.says_of_a_call() => Skip::OF_CALL,
+                Some(Ok(_)) => {
+                    let named = rule.on_events().into_iter();
+                    Skip::nothing(named.map(|one| one.path()).collect())
+                }
+            };
             let about = About {
                 node,
                 subject: Subject::WHOLE,
-            };
-            let Some(ruled) = self.rule(about.clone(), rule) else {
-                continue;
-            };
-            let why = if route.says_of_a_call() {
-                Skip::OF_CALL
-            } else {
-                let named = ruled.of.on_events().into_iter();
-                Skip::nothing(named.map(|one| one.path()).collect())
             };
             self.push(about, None, Err(why));
         }
