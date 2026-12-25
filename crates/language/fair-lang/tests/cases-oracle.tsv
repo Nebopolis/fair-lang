@@ -63,6 +63,7 @@ kind	prose-comment	A `#` prose comment outside the leading `# fair` file pragma 
 kind	writing-contract	Right in the new core: a provider's definition of an op that writes is asked each rule of its op across one call of it, as a step of its own, and the rules under it say what it does, as an effect's do, so neither is undecided (LANGUAGE.md section 12).
 kind	definition-calls	Right in the new core: each writing definition is asked once whether the rules of its calls can all hold, whatever rules its op has, an op with none included (LANGUAGE.md section 12). Here a rule under the definition primes `input.f`, which its op does not write, so a call keeps `input.f` and the rule cannot hold.
 kind	call-precondition	Right in the new core: a step calling an effect checks that the effect's rules can hold from every state where the step reaches it (LANGUAGE.md section 12). Here the break is reported on the calling transition's line, whereas the old core reported it on a store declaration line or a different converted line.
+kind	calls-in-turn	Right in the new core: the calls a rule names are made one after another (LANGUAGE.md section 10), so `total` goes up by two. The rule at line 18 breaks, and those at lines 19 and 20 hold. The old core left all three undecided.
 kind	out-of-reach	Right in the new core: a step breaks the rule only from a state no run of the machine comes to, so it breaks nothing (LANGUAGE.md section 14, Runs). The old core asked each step from every state the rules allow.
 behaviour__a_guard_narrows_through_a_function_of_no_parameters__01	+	error[shapes.prose_comment]	2	prose-comment
 reading__a_pub_node_and_its_catalog_entry_agree__01	+	error[shapes.prose_comment]	2	prose-comment
@@ -152,6 +153,7 @@ interfaces__a_pure_op_in_do_whose_result_a_rule_reads_checks_clean__01	+	error[n
 interfaces__a_recursive_definition_and_op_rules_that_reach_their_own_op_finish__01	-	warning[steps.undecided]	1	decided-now
 interfaces__a_rule_over_the_answer_of_an_op_that_reads_its_provider_decides__01	+	error[types.form]	1	flow-item-form
 interfaces__a_rule_over_the_answer_of_an_op_that_reads_its_provider_decides__01	-	error[flows.item]	1	flow-item-form
+interfaces__a_rule_over_the_answer_of_an_op_that_reads_its_provider_decides__01	-	warning[steps.undecided]	1	decided-now
 interfaces__a_type_that_provides_one_interface_twice_reads_the_provision_its_value_was_made_from__01	+	error[names.ambiguous]	1	interface-names
 interfaces__a_step_reads_a_writing_ops_rules_and_each_definition_is_held_to_them__01	+	error[names.no_row]	14	new-case
 interfaces__a_step_reads_a_writing_ops_rules_and_each_definition_is_held_to_them__01	+	error[steps.breaks]	1	new-case
@@ -640,8 +642,8 @@ rules__an_op_written_with_fields_in_an_occasion_reads_as_an_expression__01	+	war
 rules__an_op_written_with_fields_in_an_occasion_reads_as_an_expression__01	+	warning[machines.dead_end]	1	new-case
 rules__an_op_written_with_fields_in_an_occasion_reads_as_an_expression__01	+	warning[steps.undecided]	3	new-case
 rules__an_open_forall_does_not_hide_the_other_rules_of_the_step__01	+	note[flows.unbrought]	1	baseline
-rules__an_open_forall_does_not_hide_the_other_rules_of_the_step__01	+	warning[steps.undecided]	1	binder-scope
-rules__an_open_forall_does_not_hide_the_other_rules_of_the_step__01	-	error[steps.breaks]	1	baseline
+rules__an_open_forall_does_not_hide_the_other_rules_of_the_step__01	+	error[steps.breaks]	1	calls-in-turn
+rules__an_open_forall_does_not_hide_the_other_rules_of_the_step__01	-	warning[steps.undecided]	3	calls-in-turn
 rules__an_undecided_goal_of_a_step_s_calls_is_about_the_call_rule_that_blocked_it__01	+	error[parse.syntax]	2	removed-prose
 rules__an_undecided_goal_of_a_step_s_calls_is_about_the_call_rule_that_blocked_it__01	+	error[parse.table]	1	removed-accept
 rules__calls_under_a_disjunction_split_the_step_into_worlds__01	+	error[names.unresolved]	4	baseline

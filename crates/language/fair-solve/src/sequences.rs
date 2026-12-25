@@ -34,6 +34,10 @@ use crate::theory::{Enters, Reads, Refines};
 /// Maximum concrete sequence length unrolled in one `SeqCountUnroll` axiom.
 const MOST_COUNT_UNROLL: usize = 128;
 
+/// The most elements of a sequence a model writes out: a longer one takes the
+/// memory of the machine.
+const MOST_WRITTEN: i128 = 1 << 17;
+
 /// The sequences in the tree, and the facts stated of them.
 #[derive(Default)]
 pub(crate) struct Sequences {
@@ -509,9 +513,21 @@ struct View {
 }
 
 /// The length arithmetic gives the sequence, where it has a length.
-fn length<K: Clone + Eq + Hash>(held: &Reader<'_, K>, t: TermId) -> Option<usize> {
-    let length = held.store().length_of(t)?;
-    usize::try_from(held.number(length).as_int()?).ok()
+///
+/// # Errors
+/// It is longer than a sequence a model writes out.
+fn length<K: Clone + Eq + Hash>(
+    held: &Reader<'_, K>,
+    t: TermId,
+) -> Result<Option<usize>, Unanswered> {
+    let length = held.store().length_of(t);
+    let Some(length) = length.and_then(|length| held.number(length).as_int()) else {
+        return Ok(None);
+    };
+    if length > MOST_WRITTEN {
+        return Err(Unknown::limit(Limit::Members).into());
+    }
+    Ok(usize::try_from(length).ok())
 }
 
 impl Sequences {
@@ -559,7 +575,7 @@ impl Sequences {
         }
         let anchor = alike.first().copied().unwrap_or(t);
         let (_, element) = store.element_sort(anchor).ok_or(Defect::UNREAD)?;
-        let length = length(held, anchor).unwrap_or(0);
+        let length = length(held, anchor)?.unwrap_or(0);
         let mut elements = vec![None; length];
         let ats = alike.iter().filter_map(|s| self.ats_of.get(s)).flatten();
         for &at in ats {
@@ -797,7 +813,7 @@ impl Refines for Sequences {
             let (a, b) = (view.anchor, t);
             // A sequence whose length arithmetic gives otherwise than its
             // class has is its class's length.
-            if a != b && length(held, t) != Some(view.elements.len()) {
+            if a != b && length(held, t)? != Some(view.elements.len()) {
                 out.push(Differs::Agree { a, b, place: None });
             }
             let Some((op, args)) = store.seq_app(t) else {

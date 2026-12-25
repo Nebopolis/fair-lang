@@ -262,6 +262,32 @@ fn calls_that_grow_with_a_factor_exhaust_each_capacity_and_quota_whatever_their_
 }
 
 #[test]
+fn growth_that_enters_a_circle_of_flows_is_found_in_every_order_of_the_flows() {
+    let hop = |from: &str, to: &str| {
+        format!("flow {from} → {to} {{ Rows.Get }}\n  via load.fan_out {{ calls = 1 }}\n")
+    };
+    let base =
+        handler(EACH_CARD, "") + "component b\ncomponent c\n  via load.capacity { most = 3 }\n";
+    let [ab, bc, ca] = [hop("api", "b"), hop("b", "c"), hop("c", "api")];
+    let orders = [[&ab, &bc, &ca], [&ca, &bc, &ab], [&bc, &ca, &ab]];
+    for order in orders {
+        let text = base.clone() + &order.map(String::as_str).concat();
+        let all = said(&text);
+        for flow in ["`a.front` to `a.api`", "`a.b` to `a.c`", "`a.c` to `a.api`"] {
+            let grows = format!("the calls over the flow from {flow} grow without bound");
+            assert!(
+                all.iter().any(|one| one.starts_with(&grows)),
+                "{grows}: {all:#?}"
+            );
+        }
+        assert!(
+            !all.iter().any(|one| one.contains("rests on itself")),
+            "{all:#?}"
+        );
+    }
+}
+
+#[test]
 fn a_handler_that_does_not_cancel_under_a_limit_adds_a_copy_for_each_retry() {
     let limited = EACH_CARD.replace(
         "calls_within = review }\n",

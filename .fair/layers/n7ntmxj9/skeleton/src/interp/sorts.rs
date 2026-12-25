@@ -15,7 +15,7 @@ use super::handles::{
     ArmAt, ArmOf, DataShape, DeclaredData, Enumerated, OpaqueOf, OpaqueSort, PartAt, PartOf, Token,
     Why,
 };
-use super::session::{Interpreting, Opening, Opens, Standing, TypeIs};
+use super::session::{Interpreting, Opening, Opens, Standing, TypeIs, TypesAre};
 use super::theory::World;
 
 /// What names a type's sort in the session: the type, and what sorts its

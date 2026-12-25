@@ -263,17 +263,18 @@ While you work, test the crate you are changing, such as `cargo test -p fair-cor
 
 1. Check the format with `cargo fmt --all -- --check`.
 2. Run the lints with `cargo clippy --workspace --all-targets -- -D warnings`.
-3. Run the tests with `cargo nextest run --workspace`, and the doc tests with `cargo test --workspace --doc`. The first needs `cargo-nextest`.
-4. Check the dependencies with `cargo deny check`, which needs `cargo-deny`.
-5. Compare the two copies of the reference with `diff -u crates/language/fair-lang/LANGUAGE.md plugin/skills/fair-compact/LANGUAGE.md`.
-6. Check the design with `cargo run -p fair-cli -- fmt --check design` and `cargo run -p fair-cli -- check design`. The second takes a few minutes. It passes with 0 errors and 0 warnings. It also prints notes, which do not fail it.
-7. Check, verify and trace `examples/todo/design` with the commands at the end of the `check` job in `ci.yml`.
+3. Check that the program compiles without the features only tests use, with `cargo check -p fair-cli`.
+4. Run the tests with `cargo nextest run --workspace`, and the doc tests with `cargo test --workspace --doc`. The first needs `cargo-nextest`. It also builds `target/debug/fair`, which the steps below run.
+5. Check the dependencies with `cargo deny check`, which needs `cargo-deny`.
+6. Compare the two copies of the reference with `diff -u crates/language/fair-lang/LANGUAGE.md plugin/skills/fair-compact/LANGUAGE.md`.
+7. Check the design with `./target/debug/fair fmt --check design` and `./target/debug/fair check design`. The second takes a few minutes. It passes with 0 errors and 0 warnings. It also prints notes, which do not fail it.
+8. Check, verify and trace `examples/todo/design` with the commands at the end of the `design` job in `ci.yml`.
 
 If you changed a term form, an operator, a law or std, also hold the checker against Z3 and Lean. You need `z3` and Lean's `lake` on your `PATH`:
 
 ```bash
 (cd lean && lake build)
-cargo test -p fair-model --test questions -- --ignored
+cargo test --workspace --test questions -- --ignored
 ```
 
 CI runs both commands for every pull request, whatever you changed.

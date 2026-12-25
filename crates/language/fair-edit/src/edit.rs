@@ -538,7 +538,7 @@ impl Keyed {
             }));
         };
         let mut rows = self.rows().to_vec();
-        if let Some(target) = row {
+        let given = if let Some(target) = row {
             if self.node_of(target).is_some() {
                 return Err(Error(Refusal::RowInUse(target)));
             }
@@ -557,16 +557,26 @@ impl Keyed {
                 }));
             }
             *existing = info.to_row(target);
+            target
         } else {
             let taken: BTreeSet<NodeKey> = rows.iter().map(|r| r.id).collect();
             let id = Seed::of(self.files()).mint(taken).mint();
             rows.push(info.to_row(id));
-        }
+            id
+        };
         let seed = Seed::of(self.files());
         let followed = ids::follow(&rows, &keys::folders(self.sheets()), Some(seed), None);
         let table = DesignText::from_written(ids::write(&followed.rows));
         let mut files = self.files().clone();
         files.put_ids(table);
+        // The table holds no place, so a row of two nodes that read alike goes to the first of them.
+        if self.again(files.clone()).key_at(info.at) != Some(given) {
+            return Err(Error(Refusal::ReadsAsAnother {
+                file: file.clone(),
+                line,
+                row: given,
+            }));
+        }
         Ok(files)
     }
 

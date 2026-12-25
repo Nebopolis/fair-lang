@@ -59,8 +59,13 @@ enum Stretch {
     /// What a call writes, or the target.
     Writes(Reach),
     /// What an effect writes, where the calls of its `do` list, which end
-    /// the stretches in the range, write none of it.
-    Rest { all: Reach, calls: Range<usize> },
+    /// the stretches in the range, write none of it, or the calls its rules
+    /// name, made after them, write it again.
+    Rest {
+        all: Reach,
+        calls: Range<usize>,
+        named: Reach,
+    },
 }
 
 impl<'m> StepPlan<'m> {
@@ -108,13 +113,6 @@ impl<'m> StepPlan<'m> {
         todo!()
     }
 
-    /// Whether a rule of the call ending at `caller` states what the stretch
-    /// ending at `moment` writes: `moment` is `caller` itself, or ends a
-    /// nested call within the `do` list of the call ending at `caller`.
-    pub(super) fn covers(&self, caller: Moment, moment: Moment) -> bool {
-        todo!()
-    }
-
     /// What the step's first call calls, where it makes one.
     pub(super) fn first_callee(&self) -> Option<Callee> {
         todo!()
@@ -125,8 +123,8 @@ impl<'m> StepPlan<'m> {
         todo!()
     }
 
-    /// The place of `moment` among the step's moments.
-    fn index(&self, moment: Moment) -> usize {
+    /// The place among the plan's stretches of the one that ends at `moment`.
+    fn ends_at(&self, moment: Moment) -> Option<usize> {
         todo!()
     }
 
@@ -140,8 +138,15 @@ impl<'m> StepPlan<'m> {
         todo!()
     }
 
-    /// Whether every stretch strictly after `from` up to and including `to` keeps `place`.
-    pub(super) fn kept_between(&self, from: Moment, to: Moment, place: &Place) -> bool {
+    /// What the calls of a body whose own stretch ends at `moment` write
+    /// before the calls its rules name are made.
+    pub(super) fn done(&self, moment: Moment) -> Reach {
+        todo!()
+    }
+
+    /// The places the `do` list of the body whose own stretch ends at `moment`
+    /// writes that a call its rules name may write again.
+    pub(super) fn written_again(&self, moment: Moment) -> Vec<Place> {
         todo!()
     }
 

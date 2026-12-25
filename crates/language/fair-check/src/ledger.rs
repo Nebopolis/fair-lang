@@ -104,7 +104,10 @@ pub enum RowOutcome {
     Faulted,
     /// A `by assumption` rule not asked of the prover.
     Assumed,
-    /// Not asked for another reason (for example an upstream failure or a bodyless contract).
+    /// A rule that says what a function with no body, an effect or an op does, which every goal
+    /// over its call takes as given and the code alone can show.
+    OfCall,
+    /// Not asked, as it rests on an error, requires nothing, or nothing reads it.
     NotAsked,
 }
 
@@ -130,6 +133,7 @@ impl Became {
             BecameKind::Asked(Ruling::Undecided(blocker)) => RowOutcome::Undecided(*blocker),
             BecameKind::Asked(Ruling::Faulted) => RowOutcome::Faulted,
             BecameKind::NotAsked(Skip(Skipped::Unasked(NotAsked::Assumed))) => RowOutcome::Assumed,
+            BecameKind::NotAsked(Skip(Skipped::Contract | Skipped::OfCall)) => RowOutcome::OfCall,
             BecameKind::NotAsked(_) => RowOutcome::NotAsked,
         }
     }
@@ -300,7 +304,7 @@ impl<'m> Row<'m> {
                 }
             },
             Outcome::Held { by, .. } => held(by, findings),
-            Outcome::NotAsked(Skip(skipped)) => match skipped {
+            Outcome::NotAsked(skip @ Skip(skipped)) => match skipped {
                 // A goal an error keeps from being asked is not decided, where it is about.
                 Skipped::Failed(error) | Skipped::NoModel(error) => {
                     let payload = Payload::Unasked {
@@ -311,7 +315,13 @@ impl<'m> Row<'m> {
                     findings.put(key(self.meta.undecided), found);
                     None
                 }
-                Skipped::Contract => None,
+                Skipped::Contract | Skipped::OfCall => None,
+                Skipped::Nothing(_) => {
+                    let code = StepsCode::Unasked.declared();
+                    let payload = Payload::Computed(CitedText::new().then(skip));
+                    findings.put(key(code), ModelFinding::new(code, None, payload));
+                    None
+                }
                 Skipped::Unasked(why) => match why {
                     NotAsked::Failed(error) => {
                         let payload = Payload::Unasked {
@@ -342,6 +352,7 @@ impl RowOutcome {
             | RowOutcome::Undecided(_)
             | RowOutcome::Faulted
             | RowOutcome::Assumed
+            | RowOutcome::OfCall
             | RowOutcome::NotAsked => false,
         }
     }

@@ -623,47 +623,101 @@ fn scc_terminates(n: usize, arities: &[usize], edges: &[SccEdge]) -> bool {
         }
         candidates.push(cands);
     }
-    let mut chosen = vec![0usize; n];
-    let mut budget = 1024usize;
-    assign_params(0, &candidates, edges, &mut chosen, &mut budget)
+    // A parameter that some call hands nothing on from, or takes nothing for,
+    // is no choice, whatever the others are.
+    loop {
+        let before: usize = candidates.iter().map(Vec::len).sum();
+        for e in edges {
+            let to = candidates[e.to].clone();
+            candidates[e.from].retain(|&p| to.iter().any(|&q| e.relation(p, q).is_some()));
+            let from = candidates[e.from].clone();
+            candidates[e.to].retain(|&q| from.iter().any(|&p| e.relation(p, q).is_some()));
+        }
+        if candidates.iter().any(Vec::is_empty) {
+            return false;
+        }
+        if candidates.iter().map(Vec::len).sum::<usize>() == before {
+            break;
+        }
+    }
+    let order = joined_order(n, edges);
+    let mut chosen = vec![None; n];
+    let mut budget = MOST_CHOICES;
+    assign_params(&order, &candidates, edges, &mut chosen, &mut budget)
 }
 
+/// The most choices of a parameter one group of functions is tried at.
+const MOST_CHOICES: usize = 1 << 14;
+
+/// The functions of a group, each after one that calls it or that it calls,
+/// so a choice is held to the ones before it whatever order the design
+/// declares them in.
+fn joined_order(n: usize, edges: &[SccEdge]) -> Vec<usize> {
+    let mut order = Vec::with_capacity(n);
+    for start in 0..n {
+        if order.contains(&start) {
+            continue;
+        }
+        let mut at = order.len();
+        order.push(start);
+        while let Some(&u) = order.get(at) {
+            at += 1;
+            for e in edges {
+                for (one, other) in [(e.from, e.to), (e.to, e.from)] {
+                    if one == u && !order.contains(&other) {
+                        order.push(other);
+                    }
+                }
+            }
+        }
+    }
+    order
+}
+
+/// Whether the functions of `order` can each be given one of their
+/// `candidates` beside those `chosen`.
 fn assign_params(
-    u: usize,
+    order: &[usize],
     candidates: &[Vec<usize>],
     edges: &[SccEdge],
-    chosen: &mut [usize],
+    chosen: &mut [Option<usize>],
     budget: &mut usize,
 ) -> bool {
-    if *budget == 0 {
-        return false;
-    }
-    *budget -= 1;
-    let n = candidates.len();
-    if u == n {
-        return equal_edges_acyclic(n, edges, chosen);
-    }
+    let Some((&u, rest)) = order.split_first() else {
+        return true;
+    };
     for &p in &candidates[u] {
-        chosen[u] = p;
-        let ok = edges.iter().all(|e| {
-            if (e.from == u && e.to <= u) || (e.to == u && e.from <= u) {
-                e.relation(chosen[e.from], chosen[e.to]).is_some()
-            } else {
-                true
+        if *budget == 0 {
+            return false;
+        }
+        *budget -= 1;
+        chosen[u] = Some(p);
+        let ok = edges.iter().filter(|e| e.from == u || e.to == u).all(|e| {
+            match (chosen[e.from], chosen[e.to]) {
+                (Some(from), Some(to)) => e.relation(from, to).is_some(),
+                (None, _) | (_, None) => true,
             }
         });
-        if ok && assign_params(u + 1, candidates, edges, chosen, budget) {
+        if ok
+            && equal_edges_acyclic(edges, chosen)
+            && assign_params(rest, candidates, edges, chosen, budget)
+        {
             return true;
         }
     }
+    chosen[u] = None;
     false
 }
 
-/// Whether the subgraph of `Equal`-only call edges under `chosen` is a DAG.
-fn equal_edges_acyclic(n: usize, edges: &[SccEdge], chosen: &[usize]) -> bool {
+/// Whether the subgraph of `Equal`-only call edges between the functions
+/// `chosen` gives a parameter is a DAG.
+fn equal_edges_acyclic(edges: &[SccEdge], chosen: &[Option<usize>]) -> bool {
+    let n = chosen.len();
     let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
     for e in edges {
-        if e.relation(chosen[e.from], chosen[e.to]) == Some(ArgRelation::Equal) {
+        if let (Some(from), Some(to)) = (chosen[e.from], chosen[e.to])
+            && e.relation(from, to) == Some(ArgRelation::Equal)
+        {
             adj[e.from].push(e.to);
         }
     }

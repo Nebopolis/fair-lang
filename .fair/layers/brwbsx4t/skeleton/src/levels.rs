@@ -1,7 +1,7 @@
 //! Design levels (`std.world.level`: `world`, `overview`, `detail`) and the
 //! form and cross-level reach constraints each folder level enforces.
 
-use fair_base::{DeclaredCode, NodePath};
+use fair_base::{CitedText, DeclaredCode, NodePath};
 use fair_interp::eval::Eval;
 use fair_sema::model::declared::{Declared, kind};
 
@@ -10,7 +10,9 @@ use crate::codes::LevelsCode;
 use crate::finding::Found;
 use crate::items::DesignLevel;
 use crate::layer::Cx;
+use crate::unread::{Looking, Unread};
 use crate::within::Subject;
+use crate::world::of_on;
 
 /// What the design-level check finds.
 #[derive(Clone, PartialEq, Eq, Debug)]

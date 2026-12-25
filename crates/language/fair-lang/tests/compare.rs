@@ -1783,6 +1783,47 @@ fn a_provider_given_where_its_interface_is_asked_for_matches_full() {
 }
 
 #[test]
+fn what_a_step_s_call_of_a_provider_leaves_is_reached_and_matches_full() {
+    let stack = |says: &str| {
+        format!(
+            "# fair\npub interface Stack\n  op Push(int) → bool writes this\n\
+             pub rule r_says must when Stack.Push then {says}\n"
+        )
+    };
+    let pile = |adds: &str, puts: &str| {
+        format!(
+            "# fair\nuse stack {{ Stack }}\npub record pile {{ items: list[int], total: int }}\n  \
+             provides Stack\n    op Push writes items, total do bump(this, input)\n      \
+             rule r_put must then items' = {puts} ∧ answer\n\
+             pub effect bump(p: pile, n: int) writes p.total\n  \
+             rule r_bump must then p.total' = p.total + {adds}\n"
+        )
+    };
+    let step = "# fair\nuse pile { pile }\nenum st = idle | busy\nenum ev = go\n\
+                record box { s: st, p: pile }\n\
+                machine m over box.s on ev initial idle otherwise stay\n  \
+                idle on go → busy do p.Push(3)\n\
+                rule r_total for m must when s = idle ∧ s' = busy then p'.total = p.total + 3\n\
+                rule r_items for m must when s = idle ∧ s' = busy then p'.items = p.items ++ [3]\n";
+    let before = keyed_of(&[
+        ("stack/stack.fair", &stack("answer")),
+        ("pile/pile.fair", &pile("n", "items ++ [input]")),
+        ("step/step.fair", step),
+    ]);
+    for (file, text) in [
+        ("pile/pile.fair", pile("n + 1", "items ++ [input]")),
+        ("pile/pile.fair", pile("n", "[input] ++ items ++ [input]")),
+        ("stack/stack.fair", stack("¬ answer")),
+    ] {
+        let after = apply_written(&before, &[(file, &text)]);
+        let refused = assert_scoped(&before, &after).refused;
+        let cleared = assert_scoped(&after, &before).cleared;
+        assert!(has_file(&refused, "step/step.fair"), "{text}: {refused:?}");
+        assert!(has_file(&cleared, "step/step.fair"), "{text}: {cleared:?}");
+    }
+}
+
+#[test]
 fn broken_flow_via_attr_matches_full() {
     let app_src = "\
 # fair

@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashSet};
 use fair_base::{Cited, CitedText};
 use fair_interp::interp::handles::{DeferredAction, Entity, Given, ReadOpen};
 use fair_interp::interp::readback::{ReadBack, Unstated};
-use fair_interp::interp::session::{Interpreting, Standing};
+use fair_interp::interp::session::{Across, Interpreting, Standing};
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_solve::{Answer, Asks, BoolS, Closed, Diagram, Model, Question, Sx, Term, Unanswered};
 
@@ -50,6 +50,8 @@ struct RefuteState<'m, 's> {
     learnt: Vec<Sx<'s, BoolS>>,
     added_learnt: usize,
     defer_defines: bool,
+    /// Where the goal asks what a call needs, that the call can hold.
+    can: Option<Sx<'s, BoolS>>,
 }
 
 impl RefuteState<'_, '_> {
@@ -188,8 +190,6 @@ struct Doubts<'m> {
     sort_universe: bool,
     /// Each read of a place a call may write, and whether it was pinned.
     reaching: Vec<(ReadOpen<'m>, bool)>,
-    /// Each read of a place written by a step's call that no rule states.
-    unstated: Vec<ReadOpen<'m>>,
 }
 
 impl<'m> Doubts<'m> {
@@ -222,11 +222,6 @@ impl<'m, 's> Scope<'m, 's> {
     /// A read of a place a call may write, with the truth that pins it where
     /// the goal's own scope made it.
     pub(crate) fn open(&mut self, why: ReadOpen<'m>, pin: Option<Sx<'s, BoolS>>) {
-        todo!()
-    }
-
-    /// A read of a place written by a step's call that no rule of the call states.
-    pub(crate) fn unstated(&mut self, why: ReadOpen<'m>) {
         todo!()
     }
 
@@ -270,6 +265,8 @@ struct Inputs<'s> {
     /// Whether a given states something of a value the step makes that the
     /// goal reads.
     stated: bool,
+    /// The goal and each given it depends on.
+    cone: Vec<Term<'s>>,
 }
 
 /// What a refutation asks of the givens: a model of every given where the
@@ -288,14 +285,16 @@ enum Refuting {
 enum Search<'m> {
     /// No break passed.
     Fresh,
-    /// The first break passed rested on a write no rule of the step gives.
+    /// A break passed rested on a write no rule of the step gives, the first
+    /// of them this one.
     Unstated(ReadOpen<'m>),
-    /// A break of a stated question passed whose value no fact states.
+    /// Each break passed was of a stated question, by a value no fact states,
+    /// or of a call that can hold by another choice of the calls it names.
     Free,
 }
 
 impl<'m> Search<'m> {
-    /// The search after it also passes `next`: the first break passed stays.
+    /// The search after it also passes `next`.
     fn past(self, next: Search<'m>) -> Search<'m> {
         todo!()
     }
@@ -337,6 +336,22 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         asked: Truth<'m, 's>,
         confirm: impl FnMut(
             &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Over>,
+            ModelRead<'_, 'm, 'e, 's>,
+        ) -> Result<Witness<'m>, NoTerm<'m>>,
+    ) -> Concluding<'m> {
+        todo!()
+    }
+
+    /// The same, of what the call that `s` was last asked about needs. Where
+    /// the calls its rules name leave more than one state, `asked` can fail in
+    /// one of them: the call can still hold where some state that they leave
+    /// meets its rules.
+    pub(crate) fn decide_call<H: Clone>(
+        &mut self,
+        s: &mut Interpreting<'m, Solving<'m, 'e, 's>, Across<'m, H>>,
+        asked: Truth<'m, 's>,
+        confirm: impl FnMut(
+            &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Across<'m, H>>,
             ModelRead<'_, 'm, 'e, 's>,
         ) -> Result<Witness<'m>, NoTerm<'m>>,
     ) -> Concluding<'m> {
@@ -446,6 +461,29 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         todo!()
     }
 
+    /// A model of every given and of `facts` that meets `kept`, where there is
+    /// one. It may be one the search went past.
+    fn met_at(
+        &mut self,
+        facts: &[Sx<'s, BoolS>],
+        kept: Sx<'s, BoolS>,
+        state: &mut RefuteState<'m, 's>,
+    ) -> Result<Option<Model<'s>>, NoTerm<'m>> {
+        todo!()
+    }
+
+    /// Where the call that `asked` is asked of can hold, as `can` says, after
+    /// what `model` gives all that is there before it: that, gone past.
+    fn held_by_choice<Over: Standing<'m> + Clone>(
+        &mut self,
+        s: &Interpreting<'m, Solving<'m, 'e, 's>, Over>,
+        model: &Model<'s>,
+        (asked, can): (Sx<'s, BoolS>, Sx<'s, BoolS>),
+        state: &mut RefuteState<'m, 's>,
+    ) -> Result<Option<OpenInputsOutcome<'m, 's>>, NoTerm<'m>> {
+        todo!()
+    }
+
     fn check_open_inputs<Over: Standing<'m> + Clone>(
         &mut self,
         s: &mut Interpreting<'m, Solving<'m, 'e, 's>, Over>,
@@ -485,7 +523,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         &mut self,
         s: &mut Interpreting<'m, Solving<'m, 'e, 's>, Over>,
         refuting: Refuting,
-        asked: Truth<'m, 's>,
+        (asked, can): (Truth<'m, 's>, Option<Truth<'m, 's>>),
         mut confirm: impl FnMut(
             &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Over>,
             ModelRead<'_, 'm, 'e, 's>,
@@ -537,11 +575,6 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         todo!()
     }
 
-    /// Whether the variable of `key` stands for a value the step makes.
-    fn is_made(&self, key: &SolverKey) -> bool {
-        todo!()
-    }
-
     /// The cone of `asked` among `given`: `asked`, and each given that
     /// reads a value the step makes which a term of the cone reads. A given
     /// outside it reads no value the step makes that the cone reads, so it
@@ -565,26 +598,21 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         todo!()
     }
 
-    /// What must hold of the inputs for the values `model` gives what the
-    /// step makes to meet `asked` and each given in its cone.
+    /// What must hold of all else for the values `model` gives each entity that
+    /// is `made` to meet `asked` and each given in its cone.
     fn kept_by(
         &mut self,
         model: &Model<'s>,
-        asked: Sx<'s, BoolS>,
-        given: &[Sx<'s, BoolS>],
+        (asked, given): (Sx<'s, BoolS>, &[Sx<'s, BoolS>]),
+        made: impl Fn(&Entity<'m>) -> bool,
     ) -> Result<Sx<'s, BoolS>, NoTerm<'m>> {
         todo!()
     }
 
     /// What a confirmation comes to. Where evaluation shows the model of
     /// the goal itself is none and a call was read only by its contract
-    /// because its body did not lower, that is why. A model that reads a write no rule gives
-    /// breaks nothing of a rule, since that write may take any value.
-    fn confirmed_by(
-        &self,
-        refuting: Refuting,
-        confirmed: Result<Witness<'m>, NoTerm<'m>>,
-    ) -> Concluding<'m> {
+    /// because its body did not lower, that is why.
+    fn confirmed_by(&self, confirmed: Result<Witness<'m>, NoTerm<'m>>) -> Concluding<'m> {
         todo!()
     }
 }

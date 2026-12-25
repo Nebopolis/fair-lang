@@ -4,7 +4,7 @@
 use std::num::NonZeroU32;
 
 use fair_base::{Cited, CitedText};
-use fair_lang_base::Reported;
+use fair_lang_base::{Rational, Reported};
 use fair_syntax::NodeRef;
 
 use crate::eval::Eval;
@@ -22,7 +22,7 @@ use fair_sema::model::start::Start;
 use fair_terms::{Callee, ReadBy};
 use fair_types::asks::RefineId;
 use fair_types::kind::TyId;
-use fair_value::{Answerer, CheckerFault, Culprit, EvalValue, Interim, NoValue, Opaque, Value};
+use fair_value::{CheckerFault, Culprit, EvalValue, Interim, NoValue, Opaque, OpaqueKind, Value};
 
 use super::atom::{Atom, AtomOf};
 use super::interpreted::Interpreted;
@@ -899,6 +899,9 @@ pub(super) enum Why {
     /// A function or a definition no body gives that promises something of
     /// another the goal reads, which the goal is not given.
     LeftOut(fair_names::symbols::Callable),
+    /// A record or an enum the goal reads that holds itself at types that
+    /// grow without end, so its values have no sort.
+    Grows(fair_names::symbols::Generic),
 }
 
 impl Why {

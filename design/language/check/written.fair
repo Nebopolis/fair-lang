@@ -20,15 +20,17 @@ fn names_a_lower_part(folder: Folder) → bool = (
 
 section written_versions
 
-record VersionPart { spelled: text, number: NonNeg? }
-type Version = list[VersionPart]
+enum Run = number { value: NonNeg } | letters { spelled: text }
+type Version = list[Run]
 
-fn is_after(a: VersionPart, b: VersionPart) → bool ∈ bool where (
-  match (a.number, b.number)
-  | (@one, @other) when one ≠ none ∧ other ≠ none → self = (one > other)
-  | (_, _) → a.spelled = b.spelled ⇒ ¬ self
+fn is_after(a: Run, b: Run) → bool ∈ bool where (
+  match (a, b)
+  | (Run.number { value = @one }, Run.number { value = @other }) → self = (one > other)
+  | (Run.number { etc }, Run.letters { etc }) → ¬ self
+  | (Run.letters { etc }, Run.number { etc }) → self
+  | (Run.letters { etc }, Run.letters { etc }) → a = b ⇒ ¬ self
 )
-fn stands_level(a: VersionPart, b: VersionPart) → bool = ¬ is_after(a, b) ∧ ¬ is_after(b, a)
+fn stands_level(a: Run, b: Run) → bool = ¬ is_after(a, b) ∧ ¬ is_after(b, a)
 
 fn is_later(since: Version, assumed: Version) → bool
   | [], _ → false
@@ -62,6 +64,25 @@ fn path_overlaps(written: Written, owned: Written) → bool = (
 )
   rule what_lies_in_a_dir_written_with_its_slash_overlaps_it must then (
     strings.ends_with(owned, "/") ∧ starts_with(written, owned) ⇒ result
+  )
+
+enum Place = root | repository | path { at: Written }
+fn lies_in_the_repository(place: Place) → bool = (
+  match place
+  | Place.root → false
+  | Place.repository → true
+  | Place.path { @at } → ¬ (starts_with(at, "/") ∨ starts_with(at, "~") ∨ starts_with(at, ".."))
+)
+fn place_overlaps(written: Place, owned: Place) → bool = (
+  match (written, owned)
+  | (Place.root, _) → true
+  | (_, Place.root) → true
+  | (Place.path { at = @one }, Place.path { at = @other }) → path_overlaps(one, other)
+  | (_, _) → lies_in_the_repository(written) ∧ lies_in_the_repository(owned)
+)
+  rule the_root_owns_every_path must then owned = Place.root ⇒ result
+  rule the_repository_owns_each_path_written_from_it must then (
+    owned = Place.repository ∧ lies_in_the_repository(written) ⇒ result
   )
 
 section written_shapes

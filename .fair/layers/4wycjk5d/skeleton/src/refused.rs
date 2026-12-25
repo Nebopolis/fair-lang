@@ -115,6 +115,15 @@ pub(crate) enum Refusal {
     NoSuchRow(NodeKey),
     /// The row is already owned by a settled node, or appears more than once.
     RowInUse(NodeKey),
+    /// The node has the text of another beside it, so the row would go to that one.
+    ReadsAsAnother {
+        /// The node's file.
+        file: DesignPath,
+        /// Its first line.
+        line: NonZeroU32,
+        /// The row asked for, or the new one.
+        row: NodeKey,
+    },
     /// The row's kind differs from the doubted node's kind.
     RowKindMismatch {
         /// The row key.
@@ -153,6 +162,10 @@ fair_base::error!(Error(Refusal): Cited {
     Refusal::NoDoubtedNode(name) => [cite(name), " names no node whose row is in doubt"],
     Refusal::NoSuchRow(row) => ["the ids table holds no row ", cite(row)],
     Refusal::RowInUse(row) => ["the row ", cite(row), " is already paired or duplicated in the ids table"],
+    Refusal::ReadsAsAnother { file, line, row } => [
+        cite(&RepoPath::from(file)), ":", text(line), " reads as another node beside it, so the row ",
+        cite(row), " would go to that one: settle that one, or change the text of one of them first",
+    ],
     Refusal::RowKindMismatch { row, row_kind, node_kind } => [
         "the row ", cite(row), " is a ", text(row_kind.name()),
         ", not a ", text(node_kind.name()),

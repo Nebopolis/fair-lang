@@ -872,6 +872,12 @@ impl LocalBinding {
         todo!()
     }
 
+    /// The word of its form that the local is bound by, where it is one.
+    #[must_use]
+    pub(crate) const fn word(self) -> Option<FormLocal> {
+        todo!()
+    }
+
     /// What the local stands for beyond the body that binds it.
     #[must_use]
     pub(crate) fn root(self) -> LocalRoot {

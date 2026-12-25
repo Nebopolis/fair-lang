@@ -59,8 +59,13 @@ enum Stretch {
     /// What a call writes, or the target.
     Writes(Reach),
     /// What an effect writes, where the calls of its `do` list, which end
-    /// the stretches in the range, write none of it.
-    Rest { all: Reach, calls: Range<usize> },
+    /// the stretches in the range, write none of it, or the calls its rules
+    /// name, made after them, write it again.
+    Rest {
+        all: Reach,
+        calls: Range<usize>,
+        named: Reach,
+    },
 }
 
 impl<'m> StepPlan<'m> {
@@ -123,7 +128,8 @@ impl<'m> StepPlan<'m> {
                     }
                 }
                 let calls = 0..plan.stretches.len();
-                plan.stretches.push(Stretch::Rest { all, calls });
+                let named = layer.named_writes(doer);
+                (plan.stretches).push(Stretch::Rest { all, calls, named });
             }
             EffectCalls::Open(why) => plan.open(why),
             EffectCalls::None => plan.stretches.push(Stretch::Writes(all)),
@@ -170,23 +176,10 @@ impl<'m> StepPlan<'m> {
             Some(outer) => here.through(outer),
             None => here,
         };
-        // A writing op called on a provider's value reads its definition, which
-        // no call reads yet; one called through its interface reads its rules
-        // and its `writes`, and one that only reads writes nothing.
-        if let Some(op) = callee.writes_answering(layer.signed().sigs())
-            && callee.body().is_some()
-        {
-            self.open(ReachesAll::answering(op));
-            return None;
-        }
         let signature = layer.footprint(callee);
         let from = self.stretches.len();
         let mut nested = Vec::new();
-        let doer = match callee {
-            Callee::Made(fair_terms::StepMade::Effect(effect)) => Some(Doer::Effect(effect)),
-            Callee::Made(fair_terms::StepMade::Method(method)) => Some(Doer::Method(method)),
-            _ => None,
-        };
+        let doer = callee.doer();
         let inner = doer.map_or(EffectCalls::None, |doer| layer.effect_calls(doer));
         let all = site.carry(signature.writes(), true);
         match inner {
@@ -201,7 +194,9 @@ impl<'m> StepPlan<'m> {
                     nested.extend(self.plan(layer, callee.symbol(), one, Some(&site), &within));
                 }
                 let calls = first..self.stretches.len();
-                self.stretches.push(Stretch::Rest { all, calls });
+                let named = doer.map_or(Reach::NOTHING, |doer| layer.named_writes(doer));
+                let named = site.carry(&named, true);
+                (self.stretches).push(Stretch::Rest { all, calls, named });
             }
             EffectCalls::Open(why) => self.open(why),
             EffectCalls::None => self.stretches.push(Stretch::Writes(all)),
@@ -226,7 +221,7 @@ impl<'m> StepPlan<'m> {
 
     /// What the call whose stretch ends at `moment` calls.
     pub(super) fn writer(&self, moment: Moment) -> Option<Callee> {
-        let at = self.index(moment);
+        let at = moment.index(self.stretches.len())?;
         let mut each: Vec<&Made<'_>> = self.calls.iter().collect();
         while let Some(made) = each.pop() {
             if made.to == at {
@@ -235,25 +230,6 @@ impl<'m> StepPlan<'m> {
             each.extend(&made.nested);
         }
         None
-    }
-
-    /// Whether a rule of the call ending at `caller` states what the stretch
-    /// ending at `moment` writes: `moment` is `caller` itself, or ends a
-    /// nested call within the `do` list of the call ending at `caller`.
-    pub(super) fn covers(&self, caller: Moment, moment: Moment) -> bool {
-        if caller == moment {
-            return true;
-        }
-        let target = self.index(moment);
-        let caller_at = self.index(caller);
-        let mut each: Vec<&Made<'_>> = self.calls.iter().collect();
-        while let Some(made) = each.pop() {
-            if made.to == caller_at {
-                return made.from < target && target <= made.to;
-            }
-            each.extend(&made.nested);
-        }
-        false
     }
 
     /// What the step's first call calls, where it makes one.
@@ -266,39 +242,60 @@ impl<'m> StepPlan<'m> {
         Moment::at(at, self.stretches.len())
     }
 
-    /// The place of `moment` among the step's moments.
-    fn index(&self, moment: Moment) -> usize {
-        moment.index(self.stretches.len())
+    /// The place among the plan's stretches of the one that ends at `moment`.
+    fn ends_at(&self, moment: Moment) -> Option<usize> {
+        moment.index(self.stretches.len())?.checked_sub(1)
     }
 
     /// The moment before `moment`.
     pub(super) fn before(&self, moment: Moment) -> Moment {
-        self.moment(self.index(moment).saturating_sub(1))
+        self.moment(self.ends_at(moment).unwrap_or(0))
     }
 
     /// What the stretch that ends at `moment` does to `place`.
     pub(super) fn frame(&self, moment: Moment, place: &Place) -> Frame {
-        let at = self.index(moment).checked_sub(1);
-        match at.and_then(|at| self.stretches.get(at)) {
-            Some(stretch) => self.stretch(stretch, place),
-            None => Frame::Kept,
-        }
+        let stretch = self.ends_at(moment).and_then(|at| self.stretches.get(at));
+        stretch.map_or(Frame::Kept, |stretch| self.stretch(stretch, place))
     }
 
-    /// Whether every stretch strictly after `from` up to and including `to` keeps `place`.
-    pub(super) fn kept_between(&self, from: Moment, to: Moment, place: &Place) -> bool {
-        let start = self.index(from);
-        let end = self.index(to);
-        if end <= start {
-            return true;
+    /// What the calls of a body whose own stretch ends at `moment` write
+    /// before the calls its rules name are made.
+    pub(super) fn done(&self, moment: Moment) -> Reach {
+        let ends = self.ends_at(moment);
+        let calls = match ends.and_then(|at| self.stretches.get(at)) {
+            Some(Stretch::Rest { calls, .. }) => calls.clone(),
+            // A step's own stretch is after every call it makes.
+            Some(Stretch::Writes(_)) if moment == Moment::After => 0..ends.unwrap_or(0),
+            Some(Stretch::Writes(_)) | None => 0..0,
+        };
+        let mut done = Reach::NOTHING;
+        for one in self.stretches.get(calls).unwrap_or_default() {
+            let (Stretch::Writes(all) | Stretch::Rest { all, .. }) = one;
+            done.join(all.clone());
         }
-        ((start + 1)..=end).all(|at| self.frame(self.moment(at), place).kept())
+        done
+    }
+
+    /// The places the `do` list of the body whose own stretch ends at `moment`
+    /// writes that a call its rules name may write again.
+    pub(super) fn written_again(&self, moment: Moment) -> Vec<Place> {
+        let stretch = self.ends_at(moment).and_then(|at| self.stretches.get(at));
+        let Some(Stretch::Rest { named, .. }) = stretch else {
+            return Vec::new();
+        };
+        let done = self.done(moment);
+        let done = done.places().into_iter().flatten();
+        let again = done.filter(|place| named.touches(|one| one.meets(place)));
+        again.cloned().collect()
     }
 
     fn stretch(&self, stretch: &Stretch, place: &Place) -> Frame {
         let (all, calls) = match stretch {
             Stretch::Writes(reach) => return reach.changes(place),
-            Stretch::Rest { all, calls } => (all, calls),
+            Stretch::Rest { all, named, .. } if named.touches(|one| one.meets(place)) => {
+                return all.changes(place);
+            }
+            Stretch::Rest { all, calls, .. } => (all, calls),
         };
         let is_left = |one: &Place| one.meets(place) && !self.inner_writes(calls, one);
         if self.inner_writes(calls, place) || !all.touches(is_left) {
@@ -320,9 +317,8 @@ impl<'m> StepPlan<'m> {
     /// Whether the stretch that ends at `moment` writes only places
     /// strictly below `place`, and neither it nor a place that holds it.
     pub(super) fn below(&self, moment: Moment, place: &Place) -> bool {
-        let at = self.index(moment).checked_sub(1);
-        at.and_then(|at| self.stretches.get(at))
-            .is_some_and(|stretch| self.only_below(stretch, place))
+        let stretch = self.ends_at(moment).and_then(|at| self.stretches.get(at));
+        stretch.is_some_and(|stretch| self.only_below(stretch, place))
     }
 
     fn only_below(&self, stretch: &Stretch, place: &Place) -> bool {

@@ -53,26 +53,35 @@ impl<V> Common<V> {
     }
 }
 
-/// A value of an opaque type, which only equals or differs, by its
-/// place among the values of the type that one run holds.
+/// What a value that only equals or differs is a value of.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum OpaqueKind {
+    /// This opaque type.
+    Type(AliasId),
+    /// An interface, whichever it is, where no term says the provider: what
+    /// an op answers of it, the run gives.
+    Interface,
+}
+
+/// A value of an opaque type or of an interface, which only equals or
+/// differs, by its place among those values one run holds.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Opaque {
-    /// The opaque type.
-    of: AliasId,
-    /// Its place among the values of the type that one run holds.
+    of: OpaqueKind,
+    /// Its place among the values of `of` that one run holds.
     nth: u32,
 }
 
 impl Opaque {
-    /// The `nth` opaque value of `of` in one run.
+    /// The `nth` value of `of` in one run.
     #[must_use]
-    pub const fn new(of: AliasId, nth: u32) -> Opaque {
+    pub const fn new(of: OpaqueKind, nth: u32) -> Opaque {
         todo!()
     }
 
-    /// Its opaque type.
+    /// What it is a value of.
     #[must_use]
-    pub const fn declared(&self) -> AliasId {
+    pub const fn of(&self) -> OpaqueKind {
         todo!()
     }
 }
@@ -126,20 +135,6 @@ impl MemberPath {
     }
 }
 
-/// A value of an interface whose provider no term says, which only
-/// equals or differs, by its place among the interface values one run
-/// holds: what an op answers of it, the run gives.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct Answerer(u32);
-
-impl Answerer {
-    /// The `nth` abstract interface value in one run.
-    #[must_use]
-    pub const fn new(nth: u32) -> Answerer {
-        todo!()
-    }
-}
-
 /// A value whose texts are `T`, in the one form it is. A number is one
 /// exact [`Rational`] whatever its type: a span of time and a quantity are
 /// counts of their root unit, and the unit and whether it is an int are the
@@ -180,12 +175,11 @@ pub enum ValueOf<T> {
     Type(TyId),
     /// A check kind or code as a value.
     Check(CheckCode),
-    /// A value of an opaque type.
+    /// A value of an opaque type, or of an interface whose provider no term
+    /// says.
     Opaque(Opaque),
     /// A provider's value read as a value of an interface.
     Provided(ProvidedValue<T>),
-    /// A value of an interface whose provider no term says.
-    Answerer(Answerer),
 }
 
 /// A value as a reader outside the evaluator meets it: its texts are texts.

@@ -26,8 +26,12 @@ pub struct LoweredMachine {
     pub phase_field: Option<String>,
     /// Modeled finite-domain fields (`bool` and payloadless `enum`) on the state record.
     pub finite_fields: Vec<StateFieldSpec>,
-    /// The inputs its guards read, each a value the world gives afresh at each step.
+    /// The inputs its guards and updates read, each a value the world gives afresh at each step.
     pub inputs: Vec<StateFieldSpec>,
+    /// What the state record states of itself, which holds in every state.
+    pub within: Vec<StateExpr>,
+    /// Whether `within` is all the record states of `finite_fields`.
+    pub within_whole: bool,
     /// Lowered finite-state invariants (`rule ... for M`).
     pub invariants: Vec<MachineInvariant>,
     /// Generated TLA+2 specification (`<module_name>.tla`).
@@ -51,6 +55,24 @@ pub struct LoweredMachine {
     /// Each error of the design the machine rests on, after its place. Where there is one, the
     /// other fields hold only what reads, and no checker answers for the machine.
     pub errors: Vec<String>,
+}
+
+impl LoweredMachine {
+    /// Its inputs, where each that `took` gives a value of has that one alone.
+    pub(crate) fn inputs_as<'v>(
+        &self,
+        took: impl Fn(&str) -> Option<&'v str>,
+    ) -> Vec<StateFieldSpec> {
+        (self.inputs.iter())
+            .map(|input| match took(&input.name) {
+                Some(value) => StateFieldSpec {
+                    domain: vec![value.to_owned()],
+                    ..input.clone()
+                },
+                None => input.clone(),
+            })
+            .collect()
+    }
 }
 
 /// Converts a `.fair` node path into a deterministic valid TLA+ identifier.
@@ -190,18 +212,32 @@ fn tla_field_next(
     }
 }
 
-/// Emits the conjunct of the action of a case of `spec` that holds where its `guard` does.
+/// Emits the conjunct of the action of a case of `spec` that holds where its `guard` does and
+/// where the fields change as `updates` say, each a TLA+ predicate with the update it is of. The
+/// guard and the updates read one value of each input.
 fn emit_tla_guard(
     tla: &mut String,
     spec: &MachineSpec,
-    guard: Option<&StateExpr>,
+    (guard, updates): (Option<&StateExpr>, &[(&FieldNext, String)]),
     field_vars: &BTreeMap<&str, (String, bool)>,
 ) {
-    let Some(guard) = guard else {
-        return;
-    };
     let mut read = BTreeSet::new();
-    guard.referenced_inputs(&mut read);
+    if let Some(guard) = guard {
+        guard.referenced_inputs(&mut read);
+    }
+    for (next, _) in updates {
+        next.referenced_inputs(&mut read);
+    }
+    let guard = guard.map(|guard| tla_state_expr(guard, field_vars));
+    let said: Vec<String> = match (guard, updates) {
+        (None, []) => return,
+        (Some(guard), []) => vec![guard],
+        (guard, updates) => (guard.into_iter())
+            .chain(updates.iter().map(|(_, said)| said.clone()))
+            .map(|one| format!("({one})"))
+            .collect(),
+    };
+    let said = said.join(" /\\ ");
     // The world gives each input it reads afresh at the step.
     let chosen: Vec<String> = (spec.inputs.iter())
         .filter(|input| read.contains(&input.name))
@@ -214,11 +250,10 @@ fn emit_tla_guard(
             format!("{} \\in {dom}", input_var(&input.name))
         })
         .collect();
-    let guard = tla_state_expr(guard, field_vars);
     if chosen.is_empty() {
-        let _ = writeln!(tla, "  /\\ {guard}");
+        let _ = writeln!(tla, "  /\\ {said}");
     } else {
-        let _ = writeln!(tla, "  /\\ \\E {} : {guard}", chosen.join(", "));
+        let _ = writeln!(tla, "  /\\ \\E {} : {said}", chosen.join(", "));
     }
 }
 
@@ -247,24 +282,37 @@ fn emit_tla_actions(
         }
         let _ = writeln!(tla, "{action} ==");
         let _ = writeln!(tla, "  /\\ state = \"{}\"", tr.from);
-        emit_tla_guard(tla, spec, tr.guard_expr.as_ref(), field_vars);
-        let _ = writeln!(tla, "  /\\ state' = \"{}\"", tr.to);
-        let _ = writeln!(tla, "  /\\ last_event' = \"{}\"", tr.event);
-        let mut unchanged = Vec::new();
+        let (mut unchanged, mut chosen, mut others) = (Vec::new(), Vec::new(), Vec::new());
         for f in &spec.finite_fields {
             let Some((var, is_bool)) = field_vars.get(f.name.as_str()) else {
                 continue;
             };
             match tr.field_updates.get(&f.name) {
                 Some(next) => {
-                    let expr = tla_field_next(var, *is_bool, &f.domain, next, field_vars);
-                    let _ = writeln!(tla, "  /\\ {expr}");
+                    let said = tla_field_next(var, *is_bool, &f.domain, next, field_vars);
+                    let mut read = BTreeSet::new();
+                    next.referenced_inputs(&mut read);
+                    if read.is_empty() {
+                        others.push(said);
+                    } else {
+                        chosen.push((next, said));
+                    }
                 }
                 None => unchanged.push(var.as_str()),
             }
         }
+        emit_tla_guard(tla, spec, (tr.guard_expr.as_ref(), &chosen), field_vars);
+        let _ = writeln!(tla, "  /\\ state' = \"{}\"", tr.to);
+        let _ = writeln!(tla, "  /\\ last_event' = \"{}\"", tr.event);
+        for said in others {
+            let _ = writeln!(tla, "  /\\ {said}");
+        }
         if !unchanged.is_empty() {
             let _ = writeln!(tla, "  /\\ UNCHANGED <<{}>>", unchanged.join(", "));
+        }
+        // TLC reads a primed variable only once the action has set it.
+        if !spec.within.is_empty() {
+            let _ = writeln!(tla, "  /\\ Within'");
         }
         let _ = writeln!(tla);
         action_names.push(action);
@@ -278,7 +326,7 @@ fn emit_tla_actions(
         );
         let _ = writeln!(tla, "{action} ==");
         let _ = writeln!(tla, "  /\\ state = \"{}\"", exit.from);
-        emit_tla_guard(tla, spec, exit.guard_expr.as_ref(), field_vars);
+        emit_tla_guard(tla, spec, (exit.guard_expr.as_ref(), &[]), field_vars);
         let _ = writeln!(tla, "  /\\ UNCHANGED vars");
         let _ = writeln!(tla);
         action_names.push(action);
@@ -286,7 +334,7 @@ fn emit_tla_actions(
     action_names
 }
 
-/// Emits the TLA+ module header, variables, domains, `TypeOK`, and `Init`.
+/// Emits the TLA+ module header, variables, domains, `TypeOK`, the invariants, and `Init`.
 fn emit_tla_preamble(
     tla: &mut String,
     module_name: &str,
@@ -346,6 +394,17 @@ fn emit_tla_preamble(
         }
     }
     let _ = writeln!(tla);
+    if !spec.within.is_empty() {
+        let within = StateExpr::And(spec.within.clone());
+        let _ = writeln!(tla, "Within == {}", tla_state_expr(&within, field_vars));
+        let _ = writeln!(tla);
+    }
+    let _ = writeln!(tla, "NoInvalidState == state \\in States");
+    for inv in &spec.invariants {
+        let said = tla_state_expr(&inv.expr(), field_vars);
+        let _ = writeln!(tla, "{} == {said}", invariant_name(inv));
+    }
+    let _ = writeln!(tla);
     let _ = writeln!(tla, "Init ==");
     if spec.initial.is_empty() {
         let _ = writeln!(tla, "  /\\ state \\in States");
@@ -367,7 +426,25 @@ fn emit_tla_preamble(
             }
         }
     }
+    if !spec.within.is_empty() {
+        let _ = writeln!(tla, "  /\\ Within");
+    }
+    // A field with no default starts at any value the rules allow.
+    if spec
+        .finite_fields
+        .iter()
+        .any(|field| field.default.is_none())
+    {
+        for inv in &spec.invariants {
+            let _ = writeln!(tla, "  /\\ {}", invariant_name(inv));
+        }
+    }
     let _ = writeln!(tla);
+}
+
+/// The name of `inv` in its TLA+ module.
+fn invariant_name(inv: &MachineInvariant) -> String {
+    format!("Inv_{}", tla_ident(&inv.name.to_string()))
 }
 
 /// Deterministically lowers a single [`MachineSpec`] to TLA+ (`.tla`) and TLC config (`.cfg`).
@@ -418,26 +495,14 @@ fn lower_as(spec: &MachineSpec, module_name: String) -> LoweredMachine {
     }
     let _ = writeln!(tla);
     let _ = writeln!(tla, "Spec == Init /\\ [][Next]_vars");
-    let _ = writeln!(tla);
-    let _ = writeln!(tla, "NoInvalidState == state \\in States");
-    let mut inv_names = Vec::new();
-    for inv in &spec.invariants {
-        let inv_id = format!("Inv_{}", tla_ident(&inv.name.to_string()));
-        let _ = writeln!(
-            tla,
-            "{inv_id} == {}",
-            tla_state_expr(&inv.expr(), &field_vars)
-        );
-        inv_names.push(inv_id);
-    }
     let _ = writeln!(tla, "====");
 
     let mut cfg = String::new();
     let _ = writeln!(cfg, "SPECIFICATION Spec");
     let _ = writeln!(cfg, "INVARIANT TypeOK");
     let _ = writeln!(cfg, "INVARIANT NoInvalidState");
-    for inv_id in &inv_names {
-        let _ = writeln!(cfg, "INVARIANT {inv_id}");
+    for inv in &spec.invariants {
+        let _ = writeln!(cfg, "INVARIANT {}", invariant_name(inv));
     }
 
     LoweredMachine {
@@ -448,6 +513,8 @@ fn lower_as(spec: &MachineSpec, module_name: String) -> LoweredMachine {
         phase_field: spec.phase_field.clone(),
         finite_fields: spec.finite_fields.clone(),
         inputs: spec.inputs.clone(),
+        within: spec.within.clone(),
+        within_whole: spec.within_whole,
         invariants: spec.invariants.clone(),
         tla,
         cfg,

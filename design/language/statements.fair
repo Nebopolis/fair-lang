@@ -2,6 +2,7 @@
 use std.sets
 use language.base { NodeKey, Severity }
 use language.check { RowOutcome }
+use language.names { NodePath }
 use language.prove { EvidenceKind }
 use language.syntax { Grade }
 use language.sema { FieldNext, ModelLoss, StateExpr, StateFieldSpec, UntakenPair }
@@ -14,8 +15,10 @@ pub record MachineTransition {
   to: text,
   calls: list[text],
   guard: StateExpr?,
+  guard_whole: bool,
   binds: bool,
-  updates: map[text, FieldNext]
+  updates: map[text, FieldNext],
+  lost: list[NodePath]
 }
 pub record MachineCase { from: text, event: text, guard: StateExpr?, binds: bool }
 pub record MachinePair { state: text, event: text, untaken: UntakenPair }
@@ -32,6 +35,8 @@ pub record MachineSpec {
   finite_fields: list[StateFieldSpec],
   defaults: map[text, text],
   inputs: list[StateFieldSpec],
+  within: list[StateExpr],
+  within_whole: bool,
   invariants: list[MachineInvariant],
   state_fields: list[text],
   phase_field: text?,
@@ -81,7 +86,7 @@ rule r_a_machine_that_rests_on_an_error_is_exported_with_it must then (
 section what_became_of_each_rule
 
 enum ObligationDischarge = check | assumption | open
-enum ObligationStatus = discharged | failed | open | assumption
+enum ObligationStatus = discharged | failed | open | of_call | assumption
 
 record Obligation {
   name: text,
@@ -103,7 +108,11 @@ fn status_of(
   | (true, _, _) → ObligationStatus.failed
   | (_, ObligationDischarge.assumption, _) → ObligationStatus.assumption
   | (_, ObligationDischarge.check, true) → ObligationStatus.discharged
-  | _ → ObligationStatus.open
+  | _ → (
+    match RowOutcome.of_call ∈ rows
+    | true → ObligationStatus.of_call
+    | false → ObligationStatus.open
+  )
 )
 rule r_a_rule_only_stated_or_tried_to_a_size_is_not_called_shown must then (
   ∀ how ∈ ObligationDischarge
@@ -144,6 +153,7 @@ pub record DesignAudit {
   total_rules: int,
   proved_rules: int,
   open_rules: list[text],
+  call_rules: list[text],
   assumptions: list[text],
   failed_rules: list[text],
   total_machines: (int where self ≥ 0),
@@ -156,6 +166,7 @@ fn audit_of(rows: list[Obligation], specs: list[MachineSpec]) → DesignAudit = 
   total_rules = length(rows),
   proved_rules = length(rules_at(rows, ObligationStatus.discharged)),
   open_rules = rules_at(rows, ObligationStatus.open),
+  call_rules = rules_at(rows, ObligationStatus.of_call),
   assumptions = rules_at(rows, ObligationStatus.assumption),
   failed_rules = rules_at(rows, ObligationStatus.failed),
   total_machines = length(specs),

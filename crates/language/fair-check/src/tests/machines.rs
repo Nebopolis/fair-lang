@@ -43,6 +43,24 @@ fn reaches<'m>(machine: MachineRef<'m>, state: Declared<'m, kind::Variant>) -> G
     Goal::from(Reached { state })
 }
 
+#[test]
+fn an_event_type_with_a_condition_on_a_field_does_not_handle_the_whole_variant() {
+    let text = |takes: &str| {
+        format!(
+            "use std.observed\nenum phase = idle | done\n\
+             enum ev = go {{ n: int }} via observed.observed\n\
+             type big = ev where match self | go {{ @n }} → n > 5\n\
+             type any_go = ev where match self | go → true\nrecord task {{ state: phase }}\n\
+             machine m over task.state on ev initial idle terminal done\n  \
+             idle on ∈ {takes} → done\n"
+        )
+    };
+    let (found, _) = machines(&text("big"));
+    assert_eq!(found, [MachinesCode::Unhandled.declared()]);
+    let (found, _) = machines(&text("any_go"));
+    assert_eq!(found, Vec::<&DeclaredCode>::new());
+}
+
 const STATES: &str = "enum state = idle | busy\nenum event = go | stop\n\
     record task { state: state }\n";
 

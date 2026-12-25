@@ -18,6 +18,8 @@ use fair_form::Format as _;
 use fair_lang_base::{FileId, Span};
 use fair_syntax::{NodeRef, PartKind, Says, SaysBy, pieces};
 
+use crate::error::Compares;
+use crate::uses::Use;
 use crate::{Design, DesignText, Error, NodeName, ProverLimits, RowOutcome};
 
 /// What a change leaves of what a changed node said.
@@ -69,13 +71,14 @@ impl fmt::Display for SameNode {
 
 impl Design {
     /// What the change from `before` to this design leaves of what each node
-    /// said whose own lines changed, or that only one of the two holds. A node
+    /// said whose own lines changed, or a name in them stands for something
+    /// else, or that only one of the two holds. A node
     /// with no row in this design's ids table is followed from `before` as
     /// [`Design::fmt`] follows it.
     ///
     /// # Errors
-    /// `before` holds a node its ids table has no row of, a file does not read,
-    /// or std lacks a declaration the checks read.
+    /// `before` holds a node its ids table has no row of, a node of either has
+    /// its row in doubt, a file does not read, or std lacks a declaration the checks read.
     pub fn sameness(&self, before: &Design) -> Result<Vec<SameNode>, Error> {
         todo!()
     }
@@ -149,6 +152,13 @@ enum Stands {
 /// Where each name of a design ends and what it stands for, by where it starts.
 struct Points(BTreeMap<(FileId, u32), (u32, Stands)>);
 
+impl Stands {
+    /// What `one`, a name `design` writes, stands for.
+    fn of(design: &Design, one: &Use) -> Stands {
+        todo!()
+    }
+}
+
 impl Points {
     fn of(design: &Design) -> Points {
         todo!()
@@ -174,7 +184,16 @@ impl Points {
 /// Why the old and the new of a node are not put to the check.
 type Unasked = String;
 
-/// The nodes whose own lines differ between the two, or that only one holds.
+/// The nodes both designs hold with a name in their own lines that stands for
+/// something else in the one than in the other, though it may be written alike:
+/// a `use` line brings it from another folder now, or another node took it. A
+/// node whose names are other ones or more is among them too.
+pub(crate) fn read_anew(before: &Design, after: &Design) -> BTreeSet<NodeKey> {
+    todo!()
+}
+
+/// The nodes whose own lines differ between the two or are [`read_anew`], or
+/// that only one holds.
 fn changed_keys(before: &Design, after: &Design) -> BTreeSet<NodeKey> {
     todo!()
 }

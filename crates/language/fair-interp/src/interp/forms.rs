@@ -1199,9 +1199,9 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// Whether the step keeps the place `atom` stands for to its moment,
     /// or the goal is asked across no step.
     fn kept_through(&self, atom: &Atom) -> bool {
-        match (atom.held_at(), self.plan()) {
-            (Some((root, moment)), Some(plan)) if !moment.is_before() => {
-                plan.frame(moment, &Place::at(root, &atom.fields)).kept()
+        match atom.held_at() {
+            Some((root, moment)) if !moment.is_before() => {
+                self.does_to(moment, &Place::at(root, &atom.fields)).kept()
             }
             _ => true,
         }
@@ -1363,6 +1363,13 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         right: TermRef<'m>,
         w: &mut W,
     ) -> Meaning<'m, W> {
+        if op == Logic::Or
+            && self.head().reading == CallReading::Make
+            && let Some(is_left) = self.takes_left(t)
+        {
+            let taken = self.meant(if is_left { left } else { right }, w)?;
+            return Ok(taken.retyped(t.ty()));
+        }
         let read = self.meant(left, w);
         let joined = self.joined(op, read.clone(), |s, w| s.meant(right, w), t.ty(), w);
         if op != Logic::Or || self.head().reading != CallReading::Chosen {

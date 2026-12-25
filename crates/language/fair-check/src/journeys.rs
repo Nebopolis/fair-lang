@@ -4,14 +4,16 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use fair_base::{DeclaredCode, NodePath};
+use fair_base::{CitedText, DeclaredCode, NodePath};
 use fair_sema::model::declared::{Any, Declared, kind};
 
 use crate::check::Report;
 use crate::codes::JourneysCode;
 use crate::finding::Found;
 use crate::layer::Cx;
+use crate::unread::{Looking, Unread};
 use crate::within::Subject;
+use crate::world::of_on;
 
 /// A declared journey whose `to` target is unreachable from its `from` start.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -101,6 +103,17 @@ pub(crate) fn check<'m>(cx: &'m Cx<'_>, out: &mut Report<'_, '_>) {
     }
 
     for (value_decl, result) in declared_journeys {
+        let is_end = |field| field == roles.journey_from || field == roles.journey_to;
+        let lacking = match &result {
+            Ok(part) => (part.lacking(is_end)).map(|(field, why)| (of_on(field, value_decl), why)),
+            Err(why) => Some((CitedText::new().cite(value_decl.path()), why.clone())),
+        };
+        if let Some((what, why)) = lacking
+            && let (Some(unread), Some(at)) =
+                (Unread::of(Looking::Journeys, what, &why), value_decl.at())
+        {
+            out.say((at, Subject::WHOLE), &unread);
+        }
         let Ok(part) = result else {
             continue;
         };

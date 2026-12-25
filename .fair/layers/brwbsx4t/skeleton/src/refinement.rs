@@ -14,7 +14,9 @@ use crate::finding::Found;
 use crate::items::DesignLevel;
 use crate::layer::Cx;
 use crate::levels::module_level;
+use crate::unread::{Looking, Unread};
 use crate::within::Subject;
+use crate::world::of_on;
 
 /// What the component refinement check finds.
 #[derive(Clone, PartialEq, Eq, Debug)]

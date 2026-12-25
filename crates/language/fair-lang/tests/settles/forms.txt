@@ -94,6 +94,11 @@ fn share(part: int, whole: int) → ratio = part / whole
   rule t_share must then 0 ≤ part ∧ part ≤ whole ∧ whole ≥ 1 ⇒ result ≤ 1
   rule f_share must then 0 ≤ part ∧ part ≤ whole ∧ whole ≥ 1 ⇒ result < 1
 
+=== b8_a_ratio_among_the_ints_of_a_range
+fn among(y: ratio) → bool = y ∈ (each i ∈ 1 .. 200 · i)
+  rule f_between must when 1 ≤ y ∧ y ≤ 200 then result
+  rule t_between must then result ⇒ 1 ≤ y ∧ y ≤ 200
+
 === c1_text_joined
 fn at(a: text, b: text) → text = a ++ "/" ++ b
   rule t_starts must then starts_with(result, a)
@@ -421,17 +426,30 @@ fn two(x: Sized, y: Sized) → int = x.Size() + y.Size()
 
 === i6_op_that_changes_its_value
 interface Stack
-  op Push(int) writes this
-record pile { items: list[int] }
+  op Push(int) → bool writes this
+record pile { items: list[int], total: int }
   provides Stack
-    op Push writes items
+    op Push writes items, total do bump(this, input)
       rule r_push must then items' = items ++ [input]
-enum st = idle
-enum ev = go
-record box { s: st, p: pile }
+      rule r_full must then answer = (length(items) > 3)
+effect bump(p: pile, n: int) writes p.total
+  rule r_bump must then p.total' = p.total + n
+enum st = idle | busy
+enum ev = go | back
+record box { s: st, p: pile, q: pile }
 machine m over box.s on ev initial idle
-  idle on go → stay do p.Push(3)
-rule t_grew for m must when go then length(p'.items) = length(p.items) + 1
+  idle on go → busy do p.Push(3), p.Push(4)
+  idle on back → stay
+  busy on back → idle do q.Push(1)
+  busy on go → stay
+rule t_grew for m must when s = idle ∧ s' = busy then p'.items = p.items ++ [3, 4]
+rule f_grew for m must when s = idle ∧ s' = busy then p'.items = p.items ++ [4, 3]
+rule t_total for m must when s = idle ∧ s' = busy then p'.total = p.total + 7
+rule f_total for m must when s = idle ∧ s' = busy then p'.total = p.total + 6
+rule t_other for m must when s = idle ∧ s' = busy then q' = q
+rule f_other for m must when s = busy ∧ s' = idle then q' = q
+rule t_full for m must when s = busy ∧ back then q.Push(1).answer = (length(q.items) > 3)
+rule f_full for m must when s = busy ∧ back then ¬ q.Push(1).answer
 
 === i7_op_that_changes_its_value_through_the_interface
 interface Stack
@@ -444,6 +462,90 @@ machine m over box.s on ev initial idle
   idle on go → stay do p.Push(3)
 rule t_more for m must when go then p.Push(3).answer > 3
 rule f_more for m must when go then p.Push(3).answer > 4
+
+=== i8_op_of_a_generic_provider
+interface Table[K]
+  op Set(K) → bool writes this
+  op Last() → K
+rule t_answer must when Table.Set then answer = (input = this.Last())
+rule t_kept must when Table.Set then this'.Last() = input
+rule f_always must when Table.Set then this.Last() = input
+record row[K] { last: K, n: int }
+  provides Table[K]
+    op Last = last
+    op Set writes last, n
+      rule r_set must then last' = input ∧ answer = (last = input) ∧ n' = n + 1
+
+=== i8b_op_of_a_generic_provider_that_a_step_calls
+interface Table[K]
+  op Set(K) → bool writes this
+  op Last() → K
+rule r_kept must when Table.Set then this'.Last() = input
+record row[K] { all: list[K], n: int }
+  provides Table[list[K]]
+    op Last = all
+    op Set writes all, n
+      rule r_set must then all' = input ∧ answer = (all = input) ∧ n' = n + 1
+enum st = idle
+enum ev = go
+record box { s: st, r: row[int] }
+machine m over box.s on ev initial idle
+  idle on go → stay do r.Set([3])
+rule t_all for m must when go then r'.all = [3] ∧ r'.n = r.n + 1
+rule f_all for m must when go then r'.all = [4]
+rule t_last for m must when go then r'.Last() = [3]
+rule f_last for m must when go then r'.Last() = [4]
+rule t_same for m must when go then r.Set([3]).answer = (r.all = [3])
+rule f_same for m must when go then r.Set([3]).answer
+
+=== i8c_op_of_a_generic_interface
+interface Table[K]
+  op Set(K) → bool writes this
+  op Last() → K
+rule r_answer must when Table.Set then answer = (input = this.Last())
+rule r_kept must when Table.Set then this'.Last() = input
+enum st = idle
+enum ev = go
+record box { s: st, r: Table[int] }
+machine m over box.s on ev initial idle
+  idle on go → stay do r.Set(3)
+rule t_last for m must when go then r'.Last() = 3
+rule f_last for m must when go then r'.Last() = 4
+rule t_same for m must when go then r.Set(3).answer = (r.Last() = 3)
+rule f_same for m must when go then r.Set(3).answer
+
+=== i8d_read_of_a_generic_provider
+interface Holds[K]
+  op First(K) → K
+rule t_again must when Holds.First then answer = this.First(input)
+record cell[K] { got: K, full: bool }
+  provides Holds[K]
+    op First = (match full | true → got | false → input)
+fn read(c: cell[int], d: int) → int = c.First(d)
+  rule t_read must then c.full ⇒ result = c.got
+  rule f_read must then result = c.got
+
+fn through(h: Holds[int], d: int) → int = h.First(d)
+  rule t_through must then result = h.First(d)
+  rule f_through must then result = d
+
+fn both(c: cell[int], d: int) → bool = through(c, d) = c.First(d)
+  rule t_both must then result
+  rule f_both must then ¬ result
+
+=== i9_an_answer_beside_a_write_no_rule_states
+interface Stack
+  op Push(int) → int writes this
+rule r_push must when Stack.Push then answer > input
+enum st = idle
+enum ev = go
+record box { s: st, p: Stack, n: int }
+effect add(p: Stack, n: int) writes p, n do p.Push(3)
+  rule r_n must then n' = p.Push(3).answer
+machine m over box.s on ev initial idle
+  idle on go → stay do add(p, n)
+rule t_n for m must when go then n' > 3
+rule f_n for m must when go then n' > 4
 
 === j1_one_step
 enum st = low | high
@@ -2110,3 +2212,188 @@ component client
   via observed.outside
 flow client → server { go, both }
 use std.observed
+
+=== x28_a_rule_no_unstated_write_could_keep
+enum st = idle | busy
+enum ev = go
+record box { s: st, xs: set[int], n: int }
+effect touch(b: box) writes b.xs, b.n
+  rule r_n must then b.n' = b.n + 1
+var held: box
+machine m over held.s on ev initial idle
+  idle on go → busy do touch(held)
+  busy on go → stay
+rule t_n for m must when s = idle ∧ s' = busy then n' = n + 1
+rule f_both for m must when s = idle ∧ s' = busy then xs' = xs ∧ n' = n
+
+=== z1_calls_a_rule_names_in_turn
+enum st = idle
+enum ev = two | same | every | fixed | copied | kept | deep | after_do | ends
+enum half = x | y
+record job { s: st, total: int, n: int }
+effect put(c: half) writes total
+  rule r_put must then total' = total + 1
+effect fix(v: int) writes total
+  rule r_fix must then total' = v
+effect copy reads total writes n
+  rule r_copy must then n' = total
+effect put_two writes total
+  rule r_two must then put(x) ∧ put(y)
+effect put_same writes total
+  rule r_a must then put(x)
+  rule r_b must then put(x)
+effect put_every writes total
+  rule r_every must then ∀ c ∈ half · put(c)
+effect fix_twice writes total
+  rule r_twice must then fix(1) ∧ fix(2)
+effect fix_copy reads total writes total, n
+  rule r_fix_copy must then fix(5) ∧ copy()
+effect copy_fix reads total writes total, n
+  rule r_copy_fix must then copy() ∧ fix(5)
+effect put_three writes total
+  rule r_three must then put_two() ∧ put(x)
+effect put_do writes total do put(x)
+  rule r_do must then put(y)
+effect put_told reads total writes total, n
+  rule r_put_told must then put(x) ∧ put(y)
+  rule r_told must then n' = total' - total
+machine m over job.s on ev initial idle
+  idle on two → idle do put_two
+  idle on same → idle do put_same
+  idle on every → idle do put_every
+  idle on fixed → idle do fix_twice
+  idle on copied → idle do fix_copy
+  idle on kept → idle do copy_fix
+  idle on deep → idle do put_three
+  idle on after_do → idle do put_do
+  idle on ends → idle do put_told
+rule t_two for m must when two then total' = total + 2
+rule f_two for m must when two then total' = total + 1
+rule t_same for m must when same then total' = total + 2
+rule t_every for m must when every then total' = total + 2
+rule f_every for m must when every then total' = total + 1
+rule t_last for m must when fixed then total' = 2
+rule f_last for m must when fixed then total' = 1
+rule t_copied for m must when copied then n' = 5
+rule f_copied for m must when copied then n' = total
+rule t_kept for m must when kept then n' = total ∧ total' = 5
+rule f_kept for m must when kept then n' = 5
+rule t_deep for m must when deep then total' = total + 3
+rule f_deep for m must when deep then total' = total + 2
+rule t_after_do for m must when after_do then total' = total + 2
+rule f_after_do for m must when after_do then total' = total + 1
+rule t_ends for m must when ends then n' = 2
+rule f_ends for m must when ends then n' = 1
+
+=== z2_calls_made_where_a_rule_says
+enum st = idle
+enum ev = implied | taken | either | one | said
+record job { s: st, total: int, flag: bool }
+effect put(v: int) writes total
+  rule r_put must then total' = total + v
+effect put_implied reads flag writes total
+  rule r_implied must then (flag ⇒ put(1)) ∧ put(10) ∧ put(100)
+effect put_taken reads flag writes total
+  rule r_taken must then (match flag | true → put(10) | false → put(1)) ∧ put(1)
+effect put_either writes total
+  rule r_either must then (put(1) ∨ put(10)) ∧ put(1)
+effect put_one writes total
+  rule r_one must then ∃ v ∈ { 1, 2, 3 } · put(v)
+effect put_said reads flag writes total
+  rule r_when must when flag then put(1) ∧ put(1)
+  rule r_else must when ¬ flag then total' = 7
+machine m over job.s on ev initial idle
+  idle on implied → idle do put_implied
+  idle on taken → idle do put_taken
+  idle on either → idle do put_either
+  idle on one → idle do put_one
+  idle on said → idle do put_said
+rule t_implied for m must when implied then total' = total + (match flag | true → 111 | false → 110)
+rule f_implied for m must when implied ∧ ¬ flag then total' = total + 111
+rule t_taken for m must when taken then total' = total + (match flag | true → 11 | false → 2)
+rule f_taken for m must when taken then total' = total + 2
+rule t_either for m must when either then total' = total + 2 ∨ total' = total + 11
+rule f_first for m must when either then total' = total + 2
+rule f_second for m must when either then total' = total + 11
+rule t_one for m must when one then total' ≥ total + 1 ∧ total' ≤ total + 3
+rule f_one for m must when one then total' ≠ total + 3
+rule t_said for m must when said then total' = (match flag | true → total + 2 | false → 7)
+rule f_said for m must when said then total' = 7
+
+=== z3_what_calls_a_rule_names_need
+enum st = own | after | later | deep | done_deep | either | one | grown | done
+enum ev = t_go | f_go
+record job { s: st, total: int }
+effect put(v: int) writes total
+  rule r_put must then total' = total + v
+effect dec(v: int) reads total writes total
+  rule r_dec must then total ≥ v ∧ total' = total - v
+effect grow writes total
+  rule r_grow must then total' ≥ total
+effect put_own reads total writes total
+  rule r_own must then put(1) ∧ total' = total + 1
+effect put_nine writes total
+  rule r_nine must then put(1) ∧ total' = 9
+effect put_do reads total writes total do put(1)
+  rule r_do must then total' = total + 1
+effect put_do_nine writes total do put(1)
+  rule r_do_nine must then total' = 9
+effect put_dec(v: int) reads total writes total
+  rule r_put_dec must when total ≥ 0 then put(v) ∧ dec(2)
+effect dec_two(v: int) reads total writes total
+  rule r_two must when total ≥ v then dec(2) ∧ dec(2)
+effect dec_done reads total writes total do dec(2), dec(2)
+effect dec_deep(v: int) reads total writes total
+  rule r_deep must when total ≥ v then dec_done()
+effect put_either(v: int) reads total writes total
+  rule r_either must then (put(1) ∨ put(2)) ∧ total' = total + v
+effect put_one(v: int) reads total writes total
+  rule r_one must then ∃ c ∈ { 1, 2, 3 } · put(c) ∧ total' = total + v
+effect grow_to(v: int) reads total writes total
+  rule r_to must when total ≤ v then grow() ∧ total' = 9
+machine m over job.s on ev initial own
+  own on t_go → done do put_own
+  own on f_go → done do put_nine
+  after on t_go → done do put_do
+  after on f_go → done do put_do_nine
+  later on t_go → done do put_dec(2)
+  later on f_go → done do put_dec(1)
+  deep on t_go → done do dec_two(4)
+  deep on f_go → done do dec_two(3)
+  done_deep on t_go → done do dec_deep(4)
+  done_deep on f_go → done do dec_deep(3)
+  either on t_go → done do put_either(2)
+  either on f_go → done do put_either(3)
+  one on t_go → done do put_one(3)
+  one on f_go → done do put_one(4)
+  grown on t_go → done do grow_to(9)
+  grown on f_go → done do grow_to(10)
+  done on t_go, f_go → refuse
+
+=== z4_a_call_that_needs_what_no_rule_states
+enum st = own | done
+enum ev = t_go
+record job { s: st, total: int, n: int, k: int, flag: bool }
+effect shake writes n, k
+  rule r_shake must then k' = 0
+effect grow reads total writes total
+  rule r_grow must then total' ≥ total
+effect needs reads flag, n, total writes total
+  rule r_needs must when flag then n ≥ 5 ∧ total' = total
+  rule r_free must when ¬ flag ∧ total ≤ 9 then grow() ∧ total' = 9
+machine m over job.s on ev initial own terminal done
+  own on t_go → done do shake, needs
+
+=== z5_a_call_that_a_choice_meets_or_what_no_rule_states
+enum st = own | done
+enum ev = t_go
+record job { s: st, b: bool, n: bool, k: int, flag: bool }
+effect shake writes n, k
+  rule r_shake must then k' = 0
+effect roll writes b
+  rule r_roll must then b' ∨ ¬ b'
+effect needs reads flag, n writes b
+  rule r_free must when ¬ flag then roll() ∧ b' = true
+  rule r_needs must when flag then n
+machine m over job.s on ev initial own terminal done
+  own on t_go → done do shake, needs

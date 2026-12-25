@@ -11,9 +11,7 @@ use fair_syntax::NodeRef;
 use crate::eval::{DesignStated, Evaluator, FRAMES};
 use crate::library::NativeCall;
 use fair_names::symbols::forms::StatePlace;
-use fair_names::symbols::{
-    Callable, FnId, Generic, Group as _, OfHolder as _, OpId, RuleId, Sym, TypeParamId,
-};
+use fair_names::symbols::{Callable, FnId, Generic, Group as _, OfHolder as _, OpId, RuleId, Sym};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
 use fair_sema::model::place::Root;
@@ -26,9 +24,9 @@ use fair_types::provide::Provisions;
 
 use super::atom::{Atom, AtomOf};
 use super::fold::{self, Fold};
-use super::forms::{UndecidedBounds, undecided_limits};
+use super::forms::{UndecidedBounds, known_of, undecided_limits};
 use super::interpreted::{Computed, Kept, KnownAs, Once};
-use fair_value::{EvalValue, Evaluated, Interim, NoValue, Value, ValueOf};
+use fair_value::{EvalValue, Evaluated, Interim, NoValue, ProvidedValue, Value, ValueOf};
 
 use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, Why};
 use super::laws::{Defined, Head, Injection, Moments};
@@ -36,7 +34,7 @@ use super::machine::opened_rule;
 use super::readback::Unstated;
 use super::session::{
     BoundLocals, GaveRead, Inlined, Interpreting, Keeps, LocalBound, MadeAt, MadeFunc, MadeRead,
-    Meaning, Meant, NamedCall, Opens, ReadAt, Standing, StepGiven, Truthful,
+    Meaning, Meant, Opens, ReadAt, Standing, StepGiven, Truthful,
 };
 use super::theory::{Sorts, Theory, World};
 use super::truths::{self, then};
@@ -130,11 +128,6 @@ fn args_as_read<'m, W: Theory<'m>>(
     values: &[W::Value],
     args: &Passed<'m, W>,
 ) -> Vec<ReadAt<'m, W>> {
-    todo!()
-}
-
-/// A copy of a call the step makes.
-fn made_copy<'m, W: Theory<'m>>(made: &MadeAt<'m, W>) -> MadeAt<'m, W> {
     todo!()
 }
 

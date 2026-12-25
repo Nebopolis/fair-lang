@@ -20,11 +20,10 @@ use fair_terms::{
 use fair_types::asks::RefineId;
 use fair_types::fit::{Coercion, Wrap, coercion};
 use fair_types::kind::{ArmPattern, TyId};
-use fair_types::provide::Provisions;
 use fair_types::ways::{ListValues, Plain};
 use fair_value::{
-    CheckerFault, Common, EvalValue, ExtremeOrder, Interim, KeyOrder, NoValue, ProvidedValue,
-    Value, counted, extreme, first_by, imaged, summed,
+    CheckerFault, Common, EvalValue, ExtremeOrder, Interim, KeyOrder, NoValue, Value, counted,
+    extreme, first_by, imaged, summed,
 };
 
 use super::atom::Atom;
@@ -37,9 +36,10 @@ use super::handles::{
 };
 use super::parts::unread;
 use super::picks::{Picks, PicksOf};
+use super::precondition::names_calls;
 use super::session::{
-    BoundLocals, Framing, Interpreting, Keeps, LocalBound, LongRanges, Meaning, Meant, Opening,
-    Opens, ReadAt, Repr, Standing, Truthful,
+    BoundLocals, CallReading, Framing, Interpreting, Keeps, LocalBound, LongRanges, Meaning, Meant,
+    Opening, Opens, ReadAt, Repr, Standing, Truthful,
 };
 use super::sorts::{FamilyOf, Shape};
 use super::theory::World;
@@ -438,6 +438,18 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         w: &mut W,
     ) -> Meaning<'m, W> {
         let (quant, vars, over, filter) = binder_common(binder);
+        if let (Binding::Some, Binder::Value { body, .. }) = (quant, binder)
+            && self.head().reading == CallReading::Make
+            && names_calls(self.model, t)
+        {
+            let frames = match self.member_taken(t, binder, w)? {
+                Some(taken) => Some(Vec::from_iter(taken.member())),
+                None => self.listed_frames(t, binder, w)?,
+            };
+            if let Some(frames) = frames {
+                return self.one_of(t, frames, (filter, *body), w);
+            }
+        }
         let members = self.members_of(over, w)?;
         let folded = self.folded_binder(t, binder, &members, w);
         let known = folded.map(|folded| Meant::known(Interim::from(folded), t.ty()));
@@ -453,6 +465,33 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             },
             Binder::ByKeys { greatest, .. } => self.extremum(t, binder, &members, *greatest, w),
         })
+    }
+
+    /// That `body` holds, where `filter` does, in one of `frames`, each of a
+    /// member that the `∃` of `t` lists: the calls that a member names are made
+    /// where no member before it holds, as those of a `∨` are.
+    fn one_of(
+        &mut self,
+        t: TermRef<'m>,
+        frames: Vec<Framing<'m, W>>,
+        (filter, body): (Option<TermRef<'m>>, TermRef<'m>),
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let ty = t.ty();
+        let mut any = Ok(known_of(Value::Truth(false), ty));
+        for (head, bound) in frames {
+            let member = |s: &mut Self, w: &mut W| {
+                s.framed(head, bound, |s| {
+                    let Some(filter) = filter else {
+                        return s.meant(body, w);
+                    };
+                    let taken = s.meant(filter, w);
+                    s.joined(Logic::And, taken, |s, w| s.meant(body, w), ty, w)
+                })
+            };
+            any = self.joined(Logic::Or, any, member, ty, w);
+        }
+        any
     }
 
     /// What a binder ranges over, `over`: members written out, or the
@@ -2124,7 +2163,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         match how {
             Coercion::Same(_) | Coercion::WrittenTextAsPath(_) => self.read_at(value, to),
             Coercion::IntToRatio(_) => self.fitted_to(value, to, w),
-            Coercion::Provides(by) => self.read_provided(value, by, (from, to), w),
+            Coercion::Provides(by) => self.provided_value(value, by, (from, to), w),
             Coercion::Absent(_) => self.optional_made(None, to, w),
             Coercion::Wrap(coercion::Wrapped(wrap, then)) => {
                 self.wrapped(wrap, then, value, (from, to), at, w)
@@ -2233,28 +2272,6 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             Some(how) => self.coerced(&how, part, (from, to), at, w),
             None => self.fitted_to(part, to, w),
         }
-    }
-
-    /// `value`, of the provider type `from`, read as a value of the interface
-    /// `to` through the provisions `by`.
-    pub(super) fn read_provided(
-        &mut self,
-        value: Meant<'m, W>,
-        by: &Provisions,
-        (from, to): (TyId, TyId),
-        w: &mut W,
-    ) -> Meaning<'m, W> {
-        let fold = match value.whole() {
-            Some(known) => {
-                let provided = ProvidedValue {
-                    through: by.clone(),
-                    value: Box::new(known.clone()),
-                };
-                Fold::Known(known_of(Value::Provided(provided), to))
-            }
-            None => Fold::Unfolded,
-        };
-        fold.or_ask(|| self.provided_value(value, by, (from, to), w))
     }
 
     /// `value` read through the wrap `wrap`, then as `then` says.

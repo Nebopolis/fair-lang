@@ -214,6 +214,7 @@ The first line, `# fair-trace 1`, names the version of the format. Each line aft
 | `next` | yes | The state after the step |
 | `instance` | no, but always write it | Which object took the step, such as one door of many. Without it, `fair` does not check that a step starts in the state where the last step ended. |
 | `fields` | no | Fields of the machine's state record with their values after the step. `fair` checks that the record has a field of each name. It also checks the value of a `bool` or an enum that a step or a rule of the machine uses. Other values can stay [not checked](#when-not-all-is-checked), and the run then says so. |
+| `inputs` | no | The values the step's event brought, by the name the event gives each, such as `{"late": true}`. `fair` checks that the step's guard holds of each `bool` or enum among them that a guard uses, and that each field an effect sets from one holds what it should. |
 | `actions` | no | The calls your program made in the step. The design must declare each one on that transition. |
 | `span_ms` | no | How long the step took, in whole milliseconds. `fair` does not judge it. |
 

@@ -457,9 +457,11 @@ impl<'m> Witness<'m> {
             GoalForms::Holds(asked) if matches!(self, Witness::Run(_)) => {
                 of.cite(asked.rule.path()).text(" breaks").then(&shown)
             }
-            GoalForms::Holds(asked) => of
-                .cite(asked.rule.path())
-                .text(" computes to ")
+            GoalForms::Holds(asked) => (of.cite(asked.rule.path()))
+                .text(match self.unassumed() {
+                    Witness::Computed(_) | Witness::Value(..) => " computes to ",
+                    _ => " computes to false",
+                })
                 .then(&shown)
                 .text(", and no step writes what it reads"),
             GoalForms::Step(goal) => goal.broken(&shown),
@@ -546,6 +548,14 @@ impl<'m> Assumed<'m> {
 }
 
 impl Witness<'_> {
+    /// It without what it assumes.
+    fn unassumed(&self) -> &Self {
+        match self {
+            Witness::Assuming(witness, _) => witness.unassumed(),
+            _ => self,
+        }
+    }
+
     /// What shows the goal breaks, each design name cited.
     fn shown(&self) -> Phrase {
         let of = match self {

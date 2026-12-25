@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use fair_lang::MachineTransition;
 
-use crate::fields::{Gap, Known, Taken, known, taken};
+use crate::fields::{Around, Gap, Known, Taken, known, may_stay, taken, taken_in};
 use crate::lower::LoweredMachine;
 
 /// Exact-match version for the `# fair-trace <version>` JSONL trace header.
@@ -61,8 +61,8 @@ impl std::fmt::Display for TraceFieldValue {
 /// `{"machine":"launch.launcher.launch_route","state":"idle","event":"route","next":"asking"}`
 ///
 /// Optional extended fields enable instance continuity checking (`instance`),
-/// state-record field validation (`fields`), unmodeled-action checking (`actions`),
-/// and step duration recording (`span_ms`).
+/// state-record field validation (`fields`), guard checking against what the event brought
+/// (`inputs`), unmodeled-action checking (`actions`), and step duration recording (`span_ms`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TraceEvent {
     /// Machine path or module name (matches `source_name`, its short leaf name, or `module_name`).
@@ -81,6 +81,11 @@ pub struct TraceEvent {
     /// step's effects allow, and one no effect of the step writes has to keep its value.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub fields: BTreeMap<String, TraceFieldValue>,
+    /// Optional values the step took in, which its guard has to hold of: each that its event
+    /// brought, by the name the event gives it, and each fn the design leaves to the world, by its
+    /// path.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub inputs: BTreeMap<String, TraceFieldValue>,
     /// Optional observed external calls/actions emitted during this step, checked against
     /// the matched transition's declared `calls`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -107,6 +112,7 @@ impl TraceEvent {
             event: event.into(),
             next: next.into(),
             fields: BTreeMap::new(),
+            inputs: BTreeMap::new(),
             actions: Vec::new(),
             span_ms: None,
         }
@@ -123,6 +129,13 @@ impl TraceEvent {
     #[must_use]
     pub fn with_field(mut self, name: impl Into<String>, value: TraceFieldValue) -> Self {
         self.fields.insert(name.into(), value);
+        self
+    }
+
+    /// Attaches one value the step took in to this trace step.
+    #[must_use]
+    pub fn with_input(mut self, name: impl Into<String>, value: TraceFieldValue) -> Self {
+        self.inputs.insert(name.into(), value);
         self
     }
 }
@@ -182,18 +195,19 @@ pub enum TraceMismatchKind {
         /// The field, as the trace names it.
         field: String,
     },
-    /// A recorded field holds a value that the step taken does not give it.
+    /// A recorded field holds a value that the step taken does not give it, or a recorded input one
+    /// it never has.
     WrongField {
-        /// The field.
+        /// The field, or the input by its path.
         field: String,
         /// The value the trace records.
         recorded: String,
         /// The values the model allows it there.
         allowed: Vec<String>,
     },
-    /// The guard of the step taken is false of the fields recorded before it.
+    /// The guard of the step taken is false of the fields recorded before it and the inputs it took.
     FalseGuard {
-        /// The value of each field the guard reads.
+        /// The value of each field the guard reads, and of each recorded input by its path.
         held: BTreeMap<String, String>,
     },
     /// The trace observed an external action/call not declared on the matched transition.
@@ -220,9 +234,9 @@ pub struct TraceMismatch {
 /// Whether a fuller trace would close a [`TraceGap`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TraceGapKind {
-    /// The trace leaves out a field it can record.
+    /// The trace leaves out a field or an input it can record.
     NotRecorded {
-        /// The field.
+        /// The field, or the input by its path.
         field: String,
     },
     /// The model does not decide it, or a trace has no place for it, so no trace closes it.
@@ -368,7 +382,7 @@ impl std::fmt::Display for TraceFileFault {
 impl std::error::Error for TraceFileFault {}
 
 /// Matches a trace event or action name against a declared `.fair` path (full path or leaf segment).
-fn path_matches(declared: &str, observed: &str) -> bool {
+pub(crate) fn path_matches(declared: &str, observed: &str) -> bool {
     declared == observed
         || declared
             .rsplit_once('.')
@@ -558,17 +572,30 @@ impl TraceState {
             ));
         }
 
-        self.check_transition(step, (&before, &after));
+        let (inputs, wrong, unread) = taken_in(machine, &ev.event, &ev.inputs);
+        for (kind, why) in wrong {
+            let message = format!("machine `{}` {why}", machine.source_name);
+            self.mismatches.push(step.departs(kind, message));
+        }
+        for gap in unread {
+            *self.gaps.entry((m_idx, gap)).or_default() += 1;
+        }
+        let around = Around {
+            before: &before,
+            after: &after,
+            inputs: &inputs,
+        };
+        self.check_transition(step, around);
         self.last_state.insert(stream_key, ev.next.clone());
     }
 
-    /// The transitions of `named` that the fields recorded around `step` allow, noting what they
+    /// The transitions of `named` that the values recorded around `step` allow, noting what they
     /// leave unchecked: none, with a mismatch unless the machine `stays`, where they allow no
     /// transition.
     fn allowed(
         &mut self,
         step: Recorded<'_>,
-        (named, stays, fields): (Vec<usize>, bool, (&Known, &Known)),
+        (named, stays, around): (Vec<usize>, bool, Around<'_>),
     ) -> Vec<usize> {
         let Recorded {
             m_idx, machine, ev, ..
@@ -577,7 +604,7 @@ impl TraceState {
         let mut unchecked: Option<Vec<Gap>> = None;
         let mut refused: Option<(TraceMismatchKind, String)> = None;
         for index in named {
-            match taken(machine, &machine.transitions[index], fields) {
+            match taken(machine, &machine.transitions[index], around) {
                 Taken::Allowed(gaps) => {
                     allowed.push(index);
                     if unchecked.as_ref().is_none_or(|had| gaps.len() < had.len()) {
@@ -607,7 +634,7 @@ impl TraceState {
         allowed
     }
 
-    fn check_transition(&mut self, step: Recorded<'_>, fields: (&Known, &Known)) {
+    fn check_transition(&mut self, step: Recorded<'_>, around: Around<'_>) {
         let Recorded {
             m_idx, machine, ev, ..
         } = step;
@@ -621,12 +648,15 @@ impl TraceState {
             .map(|(i, _)| i)
             .collect();
 
-        // A machine that stays leaves each field as it was.
-        let (before, after) = fields;
-        let stays = ev.state == ev.next
+        // A machine that stays leaves each field as it was, where no case has to take the step.
+        let Around { before, after, .. } = around;
+        let stay = (ev.state == ev.next
             && (machine.stays.iter())
                 .any(|pair| pair.state == ev.state && path_matches(&pair.event, &ev.event))
-            && (before.iter()).all(|(name, had)| after.get(name).is_none_or(|now| now == had));
+            && (before.iter()).all(|(name, had)| after.get(name).is_none_or(|now| now == had)))
+        .then(|| may_stay(machine, (&ev.state, &ev.event), around))
+        .flatten();
+        let stays = stay.is_some();
 
         if matching.is_empty() && !stays {
             self.mismatches.push(step.departs(
@@ -638,7 +668,12 @@ impl TraceState {
             ));
             return;
         }
-        let matching = self.allowed(step, (matching, stays, fields));
+        let matching = self.allowed(step, (matching, stays, around));
+        if matching.is_empty() {
+            for gap in stay.into_iter().flatten() {
+                *self.gaps.entry((m_idx, gap)).or_default() += 1;
+            }
+        }
         if !matching.is_empty() || stays {
             self.covered_states[m_idx].insert(ev.state.clone());
             self.covered_states[m_idx].insert(ev.next.clone());
@@ -883,6 +918,8 @@ mod tests {
             phase_field: Some("state".into()),
             finite_fields: Vec::new(),
             inputs: Vec::new(),
+            within: Vec::new(),
+            within_whole: true,
             states: vec!["closed".into(), "open".into(), "locked".into()],
             initial: vec!["closed".into()],
             terminal: vec!["locked".into()],
@@ -894,12 +931,12 @@ mod tests {
                     to: "open".into(),
                     guarded: false,
                     calls: vec!["hw.Actuator.Release".into()],
-                    exits: false,
                     guard_expr: None,
                     binds: true,
                     field_updates: BTreeMap::new(),
                     reads: Vec::new(),
                     lost_updates: Vec::new(),
+                    guard_whole: true,
                 },
                 MachineTransition {
                     from: "open".into(),
@@ -907,12 +944,12 @@ mod tests {
                     to: "closed".into(),
                     guarded: false,
                     calls: Vec::new(),
-                    exits: false,
                     guard_expr: None,
                     binds: true,
                     field_updates: BTreeMap::new(),
                     reads: Vec::new(),
                     lost_updates: Vec::new(),
+                    guard_whole: true,
                 },
                 MachineTransition {
                     from: "closed".into(),
@@ -920,12 +957,12 @@ mod tests {
                     to: "locked".into(),
                     guarded: false,
                     calls: vec!["hw.Actuator.Engage".into()],
-                    exits: true,
                     guard_expr: None,
                     binds: true,
                     field_updates: BTreeMap::new(),
                     reads: Vec::new(),
                     lost_updates: Vec::new(),
+                    guard_whole: true,
                 },
             ],
             rules: Vec::new(),
@@ -1115,6 +1152,8 @@ mod tests {
             phase_field: None,
             finite_fields: Vec::new(),
             inputs: Vec::new(),
+            within: Vec::new(),
+            within_whole: true,
             states: vec!["ready".into(), "done".into()],
             initial: vec!["ready".into()],
             terminal: vec!["done".into()],
@@ -1125,12 +1164,12 @@ mod tests {
                 to: "done".into(),
                 guarded: false,
                 calls: Vec::new(),
-                exits: true,
                 guard_expr: None,
                 binds: true,
                 field_updates: BTreeMap::new(),
                 reads: Vec::new(),
                 lost_updates: Vec::new(),
+                guard_whole: true,
             }],
             rules: Vec::new(),
             invariants: Vec::new(),
@@ -1148,6 +1187,8 @@ mod tests {
             phase_field: None,
             finite_fields: Vec::new(),
             inputs: Vec::new(),
+            within: Vec::new(),
+            within_whole: true,
             states: vec!["idle".into(), "armed".into(), "done".into()],
             initial: vec!["idle".into()],
             terminal: vec!["done".into()],
@@ -1158,12 +1199,12 @@ mod tests {
                 to: "done".into(),
                 guarded: false,
                 calls: Vec::new(),
-                exits: true,
                 guard_expr: None,
                 binds: true,
                 field_updates: BTreeMap::new(),
                 reads: Vec::new(),
                 lost_updates: Vec::new(),
+                guard_whole: true,
             }],
             rules: Vec::new(),
             invariants: Vec::new(),
@@ -1239,7 +1280,6 @@ machine m of gun over State.phase initial idle otherwise refuse
 
     /// The report of a trace of one instance of the machine `m` of the design `src`.
     fn traced(src: &str, steps: &[Step<'_>]) -> TraceReport {
-        let design = load_design(src);
         let events: Vec<TraceEvent> = steps
             .iter()
             .map(|(state, event, next, fields)| {
@@ -1249,7 +1289,12 @@ machine m of gun over State.phase initial idle otherwise refuse
                 })
             })
             .collect();
-        let text = format_jsonl_trace(&events).unwrap_or_else(|e| panic!("format failed: {e}"));
+        traced_events(src, &events)
+    }
+
+    fn traced_events(src: &str, events: &[TraceEvent]) -> TraceReport {
+        let design = load_design(src);
+        let text = format_jsonl_trace(events).unwrap_or_else(|e| panic!("format failed: {e}"));
         verify_jsonl_trace_report(&crate::lower::lower_design(&design), &text)
     }
 
@@ -1361,6 +1406,399 @@ machine m over look.phase on event initial checking otherwise stay
                 "{stays}"
             );
         }
+    }
+
+    const SETTLE: &str = "\
+# fair
+enum phase = checking | settled
+enum reason = lapsed | moved | asked
+enum event = landed { late: bool, why: reason, rows: int } | found { late: bool }
+record look { phase: phase, failed: bool }
+effect fail writes failed
+  rule r_fail must then failed'
+machine m over look.phase on event initial checking otherwise stay
+  checking on found { @late } when late → stay do fail
+  checking on landed { @late, @why, etc }
+    | failed ∨ late ∨ why = moved → stay
+    | else → settled
+";
+
+    /// The report of a trace that settles [`SETTLE`]'s look on `landed`, which brought `values`,
+    /// where nothing failed.
+    fn settled(values: &[(&str, TraceFieldValue)]) -> TraceReport {
+        let step = |event| TraceEvent::step("m.m", Some("g"), "checking", event, "checking");
+        let start = step("INIT").with_field("failed", NO);
+        let land = TraceEvent {
+            next: "settled".to_owned(),
+            ..step("landed").with_field("failed", NO)
+        };
+        let land = (values.iter()).fold(land, |land, (name, value)| {
+            land.with_input(*name, value.clone())
+        });
+        traced_events(SETTLE, &[start, land])
+    }
+
+    fn word(value: &str) -> TraceFieldValue {
+        TraceFieldValue::Text(value.to_owned())
+    }
+
+    #[test]
+    fn a_guard_is_held_to_the_values_its_event_brings() {
+        let good = settled(&[("late", NO), ("why", word("asked"))]);
+        assert_eq!((kinds(&good), gaps(&good)), (vec![], vec![]));
+
+        for (late, why, named) in [
+            (YES, "asked", ["late", "why"]),
+            (NO, "moved", ["m.event.landed.late", "m.event.landed.why"]),
+        ] {
+            let bad = settled(&[(named[0], late.clone()), (named[1], word(why))]);
+            let held = [
+                ("failed", "false"),
+                ("m.event.landed.late", &late.to_string()),
+                ("m.event.landed.why", why),
+            ];
+            let held = (held.iter())
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect();
+            assert_eq!(kinds(&bad), [(3, TraceMismatchKind::FalseGuard { held })]);
+        }
+    }
+
+    #[test]
+    fn a_value_an_event_brings_is_one_of_its_own_and_each_not_checked_is_said() {
+        let none = settled(&[("late", NO), ("why", word("late"))]);
+        assert_eq!(
+            kinds(&none),
+            [(
+                3,
+                TraceMismatchKind::WrongField {
+                    field: "m.event.landed.why".to_owned(),
+                    recorded: "late".to_owned(),
+                    allowed: ["lapsed", "moved", "asked"].map(str::to_owned).to_vec(),
+                }
+            )]
+        );
+
+        // One value the trace leaves out may still hold the guard; a recorded one still breaks it.
+        let part = settled(&[("why", word("asked"))]);
+        let field = "m.event.landed.late".to_owned();
+        assert_eq!(
+            (kinds(&part), gaps(&part)),
+            (
+                vec![],
+                vec![(
+                    TraceGapKind::NotRecorded { field },
+                    "a guard is not checked: the trace leaves out `m.event.landed.late`",
+                    1
+                )]
+            )
+        );
+        assert!(matches!(
+            kinds(&settled(&[("why", word("moved"))]))[..],
+            [(3, TraceMismatchKind::FalseGuard { .. })]
+        ));
+
+        let more = settled(&[
+            ("late", NO),
+            ("why", word("asked")),
+            ("rows", TraceFieldValue::Int(2)),
+        ]);
+        assert_eq!(
+            (kinds(&more), gaps(&more)),
+            (
+                vec![],
+                vec![(
+                    TraceGapKind::NotDecided,
+                    "no guard and no update the model reads takes `rows` of `landed`",
+                    1
+                )]
+            )
+        );
+    }
+
+    const HEARD: &str = "\
+# fair
+enum phase = checking | settled
+enum reason = lapsed | moved | asked
+enum event = heard { passed: bool, why: reason } | landed { late: bool }
+record look { phase: phase, failed: bool, last: reason, owing: bool }
+effect hear(passed: bool, why: reason) writes failed, last
+  rule r_hear must then (failed' ⇔ failed ∨ ¬ passed) ∧ last' = why
+effect stand(owes: bool) writes owing
+  rule r_stand must then owing' = owes
+machine m over look.phase on event initial checking terminal settled otherwise stay
+  checking on heard { @passed, @why } → stay do hear(passed, why)
+  checking on landed { @late } when late → settled do stand(late)
+  rule r_owing must when phase = settled then owing
+";
+
+    #[test]
+    fn a_field_an_effect_sets_from_what_its_event_brings_is_held_to_it() {
+        let heard = |values: &[(&str, TraceFieldValue)], failed: bool, last: &str| {
+            let step = |event: &str, failed: bool, last: &str| {
+                TraceEvent::step("m.m", Some("g"), "checking", event, "checking")
+                    .with_field("failed", TraceFieldValue::Bool(failed))
+                    .with_field("last", word(last))
+                    .with_field("owing", NO)
+            };
+            let found = (values.iter()).fold(step("heard", failed, last), |step, (name, value)| {
+                step.with_input(*name, value.clone())
+            });
+            traced_events(HEARD, &[step("INIT", false, "lapsed"), found])
+        };
+        let brought = [("passed", NO), ("why", word("moved"))];
+        let good = heard(&brought, true, "moved");
+        assert_eq!((kinds(&good), gaps(&good)), (vec![], vec![]));
+
+        assert_eq!(
+            kinds(&heard(&brought, false, "moved")),
+            [(3, wrong("failed", "false", "true"))]
+        );
+        assert_eq!(
+            kinds(&heard(&brought, true, "asked")),
+            [(3, wrong("last", "asked", "moved"))]
+        );
+
+        // What the trace leaves out may have been any value.
+        let part = heard(&brought[1..], true, "moved");
+        let field = "m.event.heard.passed".to_owned();
+        assert_eq!(
+            (kinds(&part), gaps(&part)),
+            (
+                vec![],
+                vec![(
+                    TraceGapKind::NotRecorded { field },
+                    "`failed` is not checked: the trace leaves out `m.event.heard.passed`",
+                    1
+                )]
+            )
+        );
+    }
+
+    #[test]
+    fn the_guard_and_the_updates_of_one_step_read_one_value_of_its_event() {
+        let lowered = crate::lower::lower_design(&load_design(HEARD));
+        let found = crate::checker::BuiltinChecker.check(&lowered[0]);
+        assert!(
+            matches!(found, crate::checker::CheckOutcome::Passed { .. }),
+            "{found:?}"
+        );
+        let chosen = "\\E in_m_event_landed_late \\in BOOLEAN : \
+                      (in_m_event_landed_late = TRUE) /\\ \
+                      ((IF in_m_event_landed_late = TRUE THEN (f_owing' = TRUE) ELSE (f_owing' = FALSE)))";
+        assert!(lowered[0].tla.contains(chosen), "{}", lowered[0].tla);
+    }
+
+    fn checked(src: &str) -> crate::checker::CheckOutcome {
+        let lowered = crate::lower::lower_design(&load_design(src));
+        crate::checker::BuiltinChecker.check(&lowered[0])
+    }
+
+    #[test]
+    fn a_machine_starts_and_goes_on_only_where_its_record_can_be() {
+        let design = |condition: &str| {
+            format!(
+                "\
+# fair
+enum phase = asked | settled
+enum event = answered | dropped
+type natural = int where self ≥ 0
+record look {{ phase: phase, fixes: natural, lost: bool }}{condition}
+effect drop writes lost, fixes
+  rule r_drop must then fixes' = 0
+machine m over look.phase on event initial asked terminal settled otherwise stay
+  asked on answered → settled
+  asked on dropped → settled do drop
+  rule r_unfixed must when phase = settled then fixes = 0 ∧ ¬ lost
+"
+            )
+        };
+        let within = " where fixes = 0 ∧ ¬ lost";
+        let found = checked(&design(within));
+        assert!(
+            matches!(found, crate::checker::CheckOutcome::Passed { .. }),
+            "{found:?}"
+        );
+        let found = checked(&design(""));
+        assert!(
+            matches!(found, crate::checker::CheckOutcome::Violation { .. }),
+            "{found:?}"
+        );
+        // TLC reads a variable only after the line that sets it.
+        let tla = &crate::lower::lower_design(&load_design(&design(within)))[0].tla;
+        let start = "  /\\ f_lost \\in BOOLEAN\n  /\\ Within\n  /\\ Inv_m_m_r_unfixed\n\n";
+        let step = "  /\\ UNCHANGED <<f_fixes, f_lost>>\n  /\\ Within'\n\n";
+        assert!(tla.contains(start) && tla.contains(step), "{tla}");
+    }
+
+    #[test]
+    fn a_machine_whose_record_can_hold_no_start_is_told() {
+        let found = checked(
+            "\
+# fair
+enum phase = asked | settled
+enum event = answered
+record look { phase: phase, lost: bool = true } where ¬ lost
+machine m over look.phase on event initial asked terminal settled otherwise stay
+  asked on answered → settled
+  rule r_found must when phase = settled then ¬ lost
+",
+        );
+        let crate::checker::CheckOutcome::Violation { property, .. } = &found else {
+            panic!("{found:?}");
+        };
+        assert_eq!(
+            property,
+            "no initial state is one the state record can hold"
+        );
+    }
+
+    #[test]
+    fn a_violation_only_through_a_guard_the_model_does_not_read_is_not_decided() {
+        let design = |more: &str| {
+            format!(
+                "\
+# fair
+enum phase = staging | done
+enum event = all_staged | broke
+type natural = int where self ≥ 0
+record batch {{ phase: phase, staged: natural, removed: natural, broken: bool = false }}
+effect brk writes broken
+  rule r_brk must then broken'
+machine m over batch.phase on event initial staging terminal done otherwise stay
+  staging on all_staged when staged + removed = 0 → done
+{more}  rule r_empty must when phase = done then staged = 0 ∧ ¬ broken
+"
+            )
+        };
+        let found = checked(&design(""));
+        assert!(
+            matches!(found, crate::checker::CheckOutcome::Undecided { .. }),
+            "{found:?}"
+        );
+        // A step it reads whole breaks the rule for sure.
+        let found = checked(&design("  staging on broke → done do brk\n"));
+        let crate::checker::CheckOutcome::Violation { trace, .. } = &found else {
+            panic!("{found:?}");
+        };
+        let events: Vec<&str> = trace.iter().map(|step| step.event.as_str()).collect();
+        assert_eq!(events, ["INIT", "m.event.broke"]);
+    }
+
+    #[test]
+    fn a_call_reads_the_state_the_calls_before_it_in_its_step_left() {
+        let design = "\
+# fair
+enum phase = idle | busy
+enum event = go
+type natural = int where self ≥ 0
+record lamp { phase: phase, lit: bool, seen: bool, turns: natural }
+effect turn writes turns
+  rule r_turn must then turns' = turns + 1
+effect light writes lit
+  rule r_light must then lit'
+effect look writes seen
+  rule r_look must when lit then seen'
+  rule r_dark must when ¬ lit then ¬ seen'
+machine m over lamp.phase on event initial idle otherwise stay
+  idle on go when turns < 3 → busy do turn, turn, light, look
+";
+        let went = |seen: bool, turns: i64| {
+            let held = |lit: bool, seen: bool, turns: i64| {
+                [
+                    ("lit", TraceFieldValue::Bool(lit)),
+                    ("seen", TraceFieldValue::Bool(seen)),
+                    ("turns", TraceFieldValue::Int(turns)),
+                ]
+            };
+            let (start, after) = (held(false, false, 0), held(true, seen, turns));
+            traced(
+                design,
+                &[
+                    ("idle", "INIT", "idle", &start),
+                    ("idle", "go", "busy", &after),
+                ],
+            )
+        };
+        let good = went(true, 2);
+        assert_eq!((kinds(&good), gaps(&good)), (vec![], vec![]));
+        assert_eq!(
+            kinds(&went(false, 2)),
+            [(3, wrong("seen", "false", "true"))]
+        );
+        assert_eq!(kinds(&went(true, 1)), [(3, wrong("turns", "1", "2"))]);
+    }
+
+    #[test]
+    fn an_update_that_reads_another_field_after_the_step_is_not_read() {
+        let design = "\
+# fair
+enum phase = idle | busy
+enum event = go
+record lamp { phase: phase, lit: bool, seen: bool }
+effect light writes lit, seen
+  rule r_light must then lit' ⇔ seen'
+machine m over lamp.phase on event initial idle otherwise stay
+  idle on go → busy do light
+";
+        let start = ("idle", "INIT", "idle", &[("lit", NO), ("seen", NO)][..]);
+        let went = ("idle", "go", "busy", &[("lit", YES), ("seen", YES)][..]);
+        let report = traced(design, &[start, went]);
+        assert_eq!(
+            (kinds(&report), gaps(&report)),
+            (
+                vec![],
+                vec![(
+                    TraceGapKind::NotDecided,
+                    "the model does not read all of `m.light.r_light`",
+                    1
+                )]
+            )
+        );
+    }
+
+    #[test]
+    fn a_machine_stays_only_where_the_values_recorded_leave_the_step_to_no_case() {
+        let design = "\
+# fair
+enum phase = checking | settled
+enum event = found { late: bool }
+record look { phase: phase, failed: bool }
+machine m over look.phase on event initial checking otherwise stay
+  checking on found { @late } when late ∧ failed → settled
+";
+        let stayed = |failed: bool, late: Option<bool>| {
+            let step = |event| {
+                TraceEvent::step("m.m", Some("g"), "checking", event, "checking")
+                    .with_field("failed", TraceFieldValue::Bool(failed))
+            };
+            let found = match late {
+                Some(late) => step("found").with_input("late", TraceFieldValue::Bool(late)),
+                None => step("found"),
+            };
+            traced_events(design, &[step("INIT"), found])
+        };
+        for (failed, late) in [(false, true), (true, false), (false, false)] {
+            let report = stayed(failed, Some(late));
+            assert_eq!((kinds(&report), gaps(&report)), (vec![], vec![]));
+        }
+        assert_eq!(
+            kinds(&stayed(true, Some(true))),
+            [(3, TraceMismatchKind::IllegalTransition)]
+        );
+        let unsaid = stayed(true, None);
+        let field = "m.event.found.late".to_owned();
+        assert_eq!(
+            (kinds(&unsaid), gaps(&unsaid)),
+            (
+                vec![],
+                vec![(
+                    TraceGapKind::NotRecorded { field },
+                    "a guard is not checked: the trace leaves out `m.event.found.late`",
+                    1
+                )]
+            )
+        );
     }
 
     #[test]

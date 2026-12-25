@@ -7,6 +7,7 @@ b3_product_of_two_unknowns.t_least	size
 b5_rounding.t_pages	size
 b6_powers_and_remainders.t_odd	size
 b7_shares_of_a_total.t_share	size
+b8_a_ratio_among_the_ints_of_a_range.f_between	open	Each member of a long range is searched in turn.
 c2_text_joined_reads_one_way.t_one_way	size
 c3_text_within.t_passes_on	size
 c4_text_split_undoes_join.t_undoes	size
@@ -31,8 +32,6 @@ h3_reach.t_passes_on	size
 h4_no_loop_kept.t_kept	size
 i1_contract_only_can_hold.t_rises	size
 i3_round_trip_of_two_functions.t_back	size
-i6_op_that_changes_its_value.t_grew	open	The provision's rule of the op is not read.
-i7_op_that_changes_its_value_through_the_interface.f_more	open	The op's rule is not read where it makes the rule false.
 k2_what_was_true_of_a_value.t_was	size
 k6_since.t_since	size
 k6_since_and_last.t_last	size
@@ -55,7 +54,6 @@ v12_a_fact_a_body_s_own_rule_states.t_read	given	state it of that function	fn to
 v13_a_fact_beside_one_that_cannot_hold.t_told	size
 v15_a_witness_that_is_read_inside.f_root	given	give the variable a range	∃ k ∈ int · k × k = n	∃ k ∈ 0 .. n · k × k = n
 v15_a_witness_that_is_read_inside.t_grows	size
-v16_an_op_under_a_binder.f_all	open	What an op gives under a binder is not read back from the solver's values.
 v18_a_fact_at_a_value_no_term_names.t_read	size
 v8_a_fact_that_reads_inside_a_new_value.t_any	size
 w1_a_contract_no_value_meets.f_read	given	states what no value meets	self > n ∧ self < n	self > n
@@ -67,3 +65,5 @@ x6_a_step_that_calls_another_machine.t_tied	open	The step that calls an op and t
 x15_a_text_no_rule_reads.t_never	size
 x16_a_contract_along_a_run.t_least	size
 x7_two_machines_over_one_total.t_shut	given	a rule that no state it breaks from meets		rule r_low for server.gm must then total ≤ 3
+z4_a_call_that_needs_what_no_rule_states.t_go	given	no rule gives the value it leaves	k' = 0	k' = 0 ∧ n' = 5
+z5_a_call_that_a_choice_meets_or_what_no_rule_states.t_go	given	no rule gives the value it leaves	k' = 0	k' = 0 ∧ n'

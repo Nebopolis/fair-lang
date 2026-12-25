@@ -1015,12 +1015,7 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ModelVocab<'r, 'm, W, Over> {
         args: &[EvalValue],
     ) -> Result<Option<&'r MadeAt<'m, W>>, NoValue> {
         let session = self.session;
-        let unread = || at.unrun();
-        let callee = at.callee().ok_or_else(unread)?;
-        match callee.sig(session.model.signed().sigs()) {
-            Ok(sig) if args.is_empty() || sig.arity() == args.len() => {}
-            _ => return Err(unread()),
-        }
+        let callee = at.callee().ok_or_else(|| at.unrun())?;
         let mut unknown = false;
         let made = session.layers().flat_map(|layer| layer.made.iter());
         for one in made.filter(|one| one.callee == callee) {

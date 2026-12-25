@@ -308,6 +308,9 @@ pub(crate) struct Writer<'m> {
     cases: Vec<Id>,
     notes: Vec<String>,
     lacks: Vec<String>,
+    /// Each function whose body is left out, as another question can give it
+    /// another: the question's own, with the sorts it is of.
+    bodiless: BTreeMap<Name, (Vec<Name>, Rc<FuncAt>)>,
 }
 
 fn said(why: Unmeant<'_>) -> Lacks {
@@ -392,6 +395,7 @@ impl<'m> Writer<'m> {
             cases: Vec::new(),
             notes: Vec::new(),
             lacks: Vec::new(),
+            bodiless: BTreeMap::new(),
         }
     }
 
@@ -767,7 +771,6 @@ impl<'m> Writer<'m> {
             ValueOf::Check(code) => code.to_string().into(),
             ValueOf::Opaque(of) => format!("{of:?}").into(),
             ValueOf::Provided(_)
-            | ValueOf::Answerer(_)
             | ValueOf::Truth(_)
             | ValueOf::Num(_)
             | ValueOf::Text(_)
@@ -834,16 +837,16 @@ impl<'m> Writer<'m> {
     /// question.
     ///
     /// # Errors
-    /// A function that rests on no place reads one, or a function reads what
-    /// the question's step calls, so another question can give it another
-    /// body.
-    fn lifted(&self) -> Result<BTreeMap<Name, Vec<VarId>>, String> {
+    /// The function another question can give another body, and why: it rests
+    /// on no place and reads one, or it reads what is the question's own.
+    fn lifted(&self) -> Result<BTreeMap<Name, Vec<VarId>>, (Name, String)> {
         let read: Vec<(Name, Reads)> = (self.functions.iter())
             .map(|(name, of)| (Rc::clone(name), self.reads_of(of.is)))
             .collect();
         for (name, reads) in &read {
-            if let Some(of) = reads.open.iter().find(|of| of.own) {
-                return Err(format!("the body of {name} reads {}", of.name));
+            if let Some(of) = reads.open.iter().find(|of| self.is_questions(of)) {
+                let why = format!("the body of {name}, which reads {}", of.name);
+                return Err((Rc::clone(name), why));
             }
         }
         let mut lifted: BTreeMap<Name, Vec<VarId>> = BTreeMap::new();
@@ -866,8 +869,38 @@ impl<'m> Writer<'m> {
         }
         lifted.retain(|_, values| !values.is_empty());
         match lifted.keys().find(|name| !self.placed.contains(*name)) {
-            Some(name) => Err(format!("the body of {name} reads a value of the goal")),
+            Some(name) => {
+                let why = format!("the body of {name}, which reads a value of the goal");
+                Err((Rc::clone(name), why))
+            }
             None => Ok(lifted),
+        }
+    }
+
+    /// Whether `of`, which no body here gives, is the question's own.
+    fn is_questions(&self, of: &FuncAt) -> bool {
+        of.own || self.bodiless.contains_key(&of.name)
+    }
+
+    /// The values each function reads, as [`Writer::lifted`] gives them, once
+    /// each body another question can give otherwise is left out. The question
+    /// lacks what those bodies say, so what it shows holds with them too.
+    fn lifted_or_left_out(&mut self) -> BTreeMap<Name, Vec<VarId>> {
+        loop {
+            let (name, why) = match self.lifted() {
+                Ok(lifted) => return lifted,
+                Err(left_out) => left_out,
+            };
+            self.lacks.push(why);
+            if let Some(Body { sorts, func, .. }) = self.functions.remove(&name) {
+                let own = Rc::new(FuncAt {
+                    name: Rc::clone(&func.name),
+                    takes: func.takes.clone(),
+                    gives: Rc::clone(&func.gives),
+                    own: true,
+                });
+                self.bodiless.insert(name, (sorts, own));
+            }
         }
     }
 
@@ -943,7 +976,7 @@ impl<'m> Writer<'m> {
         if self.deepest() > DEEPEST {
             return Err(format!("it is more than {DEEPEST} terms deep"));
         }
-        let lifted = self.lifted()?;
+        let lifted = self.lifted_or_left_out();
         let scope = std::mem::take(self.scope());
         let mut notes = std::mem::take(&mut self.notes);
         notes.sort();
@@ -1051,7 +1084,8 @@ impl<'m> Writer<'m> {
     fn open_called(&self, roots: impl Iterator<Item = Id>) -> Result<Vec<Declared>, String> {
         let mut found: BTreeMap<Name, Declared> = BTreeMap::new();
         for func in roots.flat_map(|root| self.reads_of(root).open) {
-            if let Some(stated) = self.declared.get(&func.name) {
+            let stated = self.bodiless.get(&func.name);
+            if let Some(stated) = stated.or_else(|| self.declared.get(&func.name)) {
                 found.insert(Rc::clone(&func.name), stated.clone());
                 continue;
             }
@@ -1178,7 +1212,9 @@ impl<'w, 'm> Showing<'w, 'm> {
     /// function it calls.
     fn is_own(&self, id: Id) -> bool {
         let reads = self.w.reads_of(id);
-        reads.own() || (reads.bodied.iter()).any(|name| self.lifted.contains_key(name))
+        reads.own()
+            || reads.open.iter().any(|of| self.w.is_questions(of))
+            || (reads.bodied.iter()).any(|name| self.lifted.contains_key(name))
     }
 
     fn name(&mut self, var: VarId) -> Named {
@@ -1813,11 +1849,6 @@ impl<'m> World<'m> for Writer<'m> {
     }
 
     fn read_open(&mut self, why: ReadOpen<'m>, _: Option<Written>) {
-        let said = Plainly(&why.words()).to_string();
-        self.notes.push(said);
-    }
-
-    fn read_unstated(&mut self, why: ReadOpen<'m>) {
         let said = Plainly(&why.words()).to_string();
         self.notes.push(said);
     }

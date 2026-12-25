@@ -18,6 +18,8 @@ use fair_form::Format as _;
 use fair_lang_base::{FileId, Span};
 use fair_syntax::{NodeRef, PartKind, Says, SaysBy, pieces};
 
+use crate::error::Compares;
+use crate::uses::Use;
 use crate::{Design, DesignText, Error, NodeName, ProverLimits, RowOutcome};
 
 /// What a change leaves of what a changed node said.
@@ -81,13 +83,14 @@ impl fmt::Display for SameNode {
 
 impl Design {
     /// What the change from `before` to this design leaves of what each node
-    /// said whose own lines changed, or that only one of the two holds. A node
+    /// said whose own lines changed, or a name in them stands for something
+    /// else, or that only one of the two holds. A node
     /// with no row in this design's ids table is followed from `before` as
     /// [`Design::fmt`] follows it.
     ///
     /// # Errors
-    /// `before` holds a node its ids table has no row of, a file does not read,
-    /// or std lacks a declaration the checks read.
+    /// `before` holds a node its ids table has no row of, a node of either has
+    /// its row in doubt, a file does not read, or std lacks a declaration the checks read.
     pub fn sameness(&self, before: &Design) -> Result<Vec<SameNode>, Error> {
         if !before.minted(None)?.is_empty() {
             return Err(Error(crate::error::Failed::BaseNotKeyed));
@@ -99,6 +102,11 @@ impl Design {
     }
 
     fn sameness_of_keyed(&self, before: &Design) -> Result<Vec<SameNode>, Error> {
+        for (design, of) in [(before, Compares::Before), (self, Compares::After)] {
+            if design.keyed().has_doubt() {
+                return Err(Error(crate::error::Failed::RowsInDoubt(of)));
+            }
+        }
         let changed = changed_keys(before, self);
         let mut owners: BTreeMap<NodeKey, Vec<NodeKey>> = BTreeMap::new();
         for key in changed {
@@ -309,22 +317,29 @@ enum Stands {
 /// Where each name of a design ends and what it stands for, by where it starts.
 struct Points(BTreeMap<(FileId, u32), (u32, Stands)>);
 
+impl Stands {
+    /// What `one`, a name `design` writes, stands for.
+    fn of(design: &Design, one: &Use) -> Stands {
+        let takes = |key: NodeKey| {
+            (design.node_part(key)).is_some_and(|part| {
+                matches!(part.kind, PartKind::Fn | PartKind::Op | PartKind::Rule)
+            }) && design.name_of(key).as_ref() != Some(&one.written)
+        };
+        match one.to {
+            None => (one.names.filter(|names| names.file.is_std()))
+                .map_or(Stands::Taken(None), Stands::Std),
+            Some(key) if takes(key) => Stands::Taken(Some(key)),
+            Some(key) => Stands::Node(key),
+        }
+    }
+}
+
 impl Points {
     fn of(design: &Design) -> Points {
         let model = design.modelled();
-        let takes = |key: NodeKey, written: &Name| {
-            (design.node_part(key)).is_some_and(|part| {
-                matches!(part.kind, PartKind::Fn | PartKind::Op | PartKind::Rule)
-            }) && design.name_of(key).as_ref() != Some(written)
-        };
         let each = design.uses().all().iter().map(|one| {
             let span = model.span(one.node);
-            let stands = match one.to {
-                None => (one.names.filter(|names| names.file.is_std()))
-                    .map_or(Stands::Taken(None), Stands::Std),
-                Some(key) if takes(key, &one.written) => Stands::Taken(Some(key)),
-                Some(key) => Stands::Node(key),
-            };
+            let stands = Stands::of(design, one);
             ((span.file(), span.start()), (span.end(), stands))
         });
         Points(each.collect())
@@ -362,18 +377,42 @@ impl Points {
 /// Why the old and the new of a node are not put to the check.
 type Unasked = String;
 
-/// The nodes whose own lines differ between the two, or that only one holds.
-fn changed_keys(before: &Design, after: &Design) -> BTreeSet<NodeKey> {
+/// The nodes both designs hold with a name in their own lines that stands for
+/// something else in the one than in the other, though it may be written alike:
+/// a `use` line brings it from another folder now, or another node took it. A
+/// node whose names are other ones or more is among them too.
+pub(crate) fn read_anew(before: &Design, after: &Design) -> BTreeSet<NodeKey> {
+    let read = |design: &Design| {
+        let mut read: BTreeMap<NodeKey, Vec<Stands>> = BTreeMap::new();
+        for one in design.uses().all() {
+            if let Some(within) = one.within {
+                let stands = Stands::of(design, one);
+                read.entry(within).or_default().push(stands);
+            }
+        }
+        read
+    };
+    let (was, now) = (read(before), read(after));
+    (was.keys().chain(now.keys()))
+        .filter(|key| was.get(key) != now.get(key))
+        .filter(|key| before.node_part(**key).is_some() && after.node_part(**key).is_some())
+        .copied()
+        .collect()
+}
+
+/// The nodes whose own lines differ between the two or are [`read_anew`], or
+/// that only one holds.
+pub(crate) fn changed_keys(before: &Design, after: &Design) -> BTreeSet<NodeKey> {
     let digests = |design: &Design| -> BTreeMap<NodeKey, fair_base::Digest> {
         (design.parts().iter())
             .filter_map(|part| Some((part.as_node()?.key, part.digest)))
             .collect()
     };
     let (was, now) = (digests(before), digests(after));
-    (was.keys().chain(now.keys()))
-        .filter(|key| was.get(key) != now.get(key))
-        .copied()
-        .collect()
+    let mut changed = read_anew(before, after);
+    let written = was.keys().chain(now.keys());
+    changed.extend(written.filter(|key| was.get(key) != now.get(key)));
+    changed
 }
 
 /// The node whose sameness answers for `key`: the function or op a case line

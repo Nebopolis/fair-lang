@@ -18,7 +18,7 @@ use super::atom::{Atom, AtomOf};
 use super::handles::{Entity, Given, GivenOf, OpenOf, ReadOpen, Why};
 use super::parts::Says;
 use super::session::{Interpreting, LocalBound, Meaning, Meant, Opens, Standing};
-use super::theory::World;
+use super::theory::{Readout, World};
 
 impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// What `atom` stands for in this scope or one around it, with its type.
@@ -53,19 +53,25 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         {
             return Ok(Meant::known(Interim::from(value), self.resolved(ty)));
         }
-        self.stated(atom, w);
         if let Some((value, ty)) = self.found_atom(atom) {
             return Meant::answer(value, ty, w);
         }
         // A place is one value of its own type, whatever type a reader of it asks.
         let ty = self.place_ty(atom).unwrap_or(ty);
         let mut opened: Option<(ReachesAll, Moment)> = None;
-        if let (Some((root, moment)), Some(plan)) = (atom.held_at(), self.plan())
+        if let Some((root, moment)) = atom.held_at()
             && !moment.is_before()
+            && self.plan().is_some()
         {
             let place = Place::at(root, &atom.fields);
-            let before = plan.before(moment);
-            match plan.frame(moment, &place) {
+            let before = self.moment_before(moment);
+            let made = self.made_where(moment);
+            let is_made = made.as_ref().map(|made| w.answered_truth(made));
+            let does = match is_made {
+                Some(Readout::Known(false)) => Frame::Kept,
+                _ => self.does_to(moment, &place),
+            };
+            match does {
                 Frame::Kept => {
                     let was = self.atom(&atom.at(before), ty, at, w)?;
                     let value = self.value(was, w)?;
@@ -74,14 +80,14 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 }
                 // A record written only below is made of its fields: one the
                 // stretch keeps is the field of what it held before.
-                Frame::Written if plan.below(moment, &place) => {
+                Frame::Written if self.writes_below(moment, &place) => {
                     if let Ok(each) = self.fields_of(ty) {
                         let was = self.atom(&atom.at(before), ty, at, w)?;
                         let mut fields = Vec::with_capacity(each.len());
                         for field in each {
                             let part = atom.with(field);
                             let kept = Place::at(root, &part.fields);
-                            let value = match plan.frame(moment, &kept) {
+                            let value = match self.does_to(moment, &kept) {
                                 Frame::Kept => self.carried_field(was.clone(), field, ty, w)?,
                                 Frame::Written | Frame::Open(_) => {
                                     let field_ty = self.field_ty(field, ty)?;
@@ -96,7 +102,20 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                         return Meant::answer(value, self.resolved(ty), w);
                     }
                 }
-                Frame::Written => {}
+                Frame::Written => {
+                    // Where the call that writes it is not made, it holds what it held.
+                    let is_open = !matches!(is_made, Some(Readout::Known(true)));
+                    if let Some(made) = made.filter(|_| is_open) {
+                        let was = self.atom(&atom.at(before), ty, at, w)?;
+                        let was = self.value(was, w)?;
+                        let left = self.fresh(atom, ty, at, w)?;
+                        let sort = self.sort_of(ty, w)?;
+                        let cases = vec![(made, left), (w.truth_of(true), was)];
+                        let value = w.choose(&sort, cases, true);
+                        self.keep(atom, value.clone(), ty, at, w);
+                        return Meant::answer(value, self.resolved(ty), w);
+                    }
+                }
                 Frame::Open(why) => opened = Some((why, before)),
             }
         }
@@ -104,7 +123,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         if let Some((why, before)) = opened {
             let place = atom.at(Moment::Before);
             let open = ReadOpen::new(OpenOf::Reaches(why), Some(place), self.model);
-            if self.inside() {
+            if self.inside() || why.undoes() {
                 w.read_open(open, None);
             } else {
                 let was = self.atom(&atom.at(before), ty, at, w)?;
@@ -120,7 +139,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
 
     /// The type of the place `atom` stands for, where the design states
     /// it: its root's, through the record each field is read of.
-    fn place_ty(&mut self, atom: &Atom) -> Option<TyId> {
+    pub(super) fn place_ty(&mut self, atom: &Atom) -> Option<TyId> {
         let (root, _) = atom.held_at()?;
         let mut ty = root.ty(self.model.signed().sigs(), self.instance_ty())?;
         for field in &atom.fields {
@@ -128,47 +147,6 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             ty = self.field_ty(*field, ty).ok()?;
         }
         Some(ty)
-    }
-
-    /// Where `atom` is a place a call of the step writes: stated when the
-    /// call's own frame reads it as the call leaves it, and else read open
-    /// where no such frame read it.
-    fn stated(&mut self, atom: &Atom, w: &mut W) {
-        let (Some((root, moment)), Some(plan)) = (atom.held_at(), self.plan()) else {
-            return;
-        };
-        if moment.between().is_none() {
-            return;
-        }
-        // A record written only below is made of its parts, each read on its own.
-        let place = Place::at(root, &atom.fields);
-        if !plan.frame(moment, &place).written() || plan.below(moment, &place) {
-            return;
-        }
-        let Some(by) = plan.writer(moment) else {
-            return;
-        };
-        let under = |one: &Atom| one.root == atom.root && atom.fields.starts_with(&one.fields);
-        if self
-            .head()
-            .next
-            .is_some_and(|next| plan.covers(next, moment))
-        {
-            let layer = self.innermost_mut();
-            if !layer.stated.iter().any(under) {
-                layer.stated.push(atom.clone());
-            }
-            return;
-        }
-        let stated = self.layers().any(|layer| layer.stated.iter().any(under));
-        if !stated {
-            let open = ReadOpen::new(
-                OpenOf::Unstated(by),
-                Some(atom.at(Moment::Before)),
-                self.model,
-            );
-            w.read_unstated(open);
-        }
     }
 
     /// Keeps `value` as what `atom` stands for, with nothing given but that
@@ -261,9 +239,9 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     ) -> Result<W::Value, Why> {
         let sort = self.sort_of(ty, w)?;
         let now = self.model.vocab().now();
-        let unstated = (atom.is_written())
-            .then(|| self.plan().and_then(|plan| plan.first_callee()))
-            .flatten()
+        let written = atom.held_at().filter(|_| atom.is_written());
+        let unstated = written
+            .and_then(|(_, moment)| self.writer(moment).or_else(|| self.plan()?.first_callee()))
             .map(|by| {
                 ReadOpen::new(
                     OpenOf::Unstated(by),

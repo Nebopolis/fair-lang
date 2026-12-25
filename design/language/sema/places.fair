@@ -149,7 +149,6 @@ pub enum ReachesAll =
   | undescribed { id: FnId }
   | `op` { id: OpId }
   | history { id: FnId }
-  | answers { id: OpId }
   | term { all: ReadsAll, owner: Sym }
   | failed { owner: Sym }
   | not_a_place { at: NodeRef }
@@ -166,7 +165,7 @@ pub enum Reach = places { each: set[Place] } | everything { why: ReachesAll }
   op touches_under(self, whole: Place) → bool
     | Reach.places { each = @places }, @whole → (∃ one ∈ places · whole.holds(one))
     | Reach.everything { etc }, _ → true
-  op meets_place(self, place: Place) → bool
+  pub op meets_place(self, place: Place) → bool
     | Reach.places { each = @places }, @place → (∃ one ∈ places · one.meets(place))
     | Reach.everything { etc }, _ → true
   op reads_instance(self) → bool
@@ -206,3 +205,12 @@ pub rule r_nothing_a_step_may_write_lies_in_a_kept_place must then (
 pub rule r_joining_covers_what_either_did must then (
   ∀ one, two ∈ Reach · ∀ p ∈ Place · one.join(two).covers(p) ⇔ one.covers(p) ∨ two.covers(p)
 )
+
+pub const no_place: Reach = Reach.places { each = {} }
+
+pub fn joined(parts: list[Reach]) → Reach
+  | [] → no_place
+  | [@one, ...@rest] → one.join(joined(rest))
+  rule the_whole_covers_what_any_part_does must then (
+    ∀ place ∈ Place · result.covers(place) ⇔ (∃ part ∈ parts · part.covers(place))
+  )

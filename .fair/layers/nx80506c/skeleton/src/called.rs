@@ -6,7 +6,8 @@ use fair_lang_base::{Diagnosed, Leaf, Reported};
 
 use fair_names::symbols::forms::{FormLocal, ValueCall};
 use fair_names::symbols::{
-    AnswerId, Callable, Doer, EffectId, FnId, Generic, Group, MethodId, OpId, ParamId, Routine, Sym,
+    AnswerId, Callable, Doer, EffectId, FnId, Generic, Group, MethodId, OpId, ParamId, Routine,
+    Sym, Symbols,
 };
 use fair_types::kind::TyId;
 use fair_types::{FnSig, MethodSig, OpSig, Signatures};
@@ -196,6 +197,13 @@ impl Callee {
         todo!()
     }
 
+    /// What a step's call of it runs, its frame, its `do` list and its rules: an
+    /// effect, a framed inherent op, or the provider's definition of an op.
+    #[must_use]
+    pub const fn doer(self) -> Option<Doer> {
+        todo!()
+    }
+
     /// The op on a value called, whether a step makes the call or not.
     #[must_use]
     const fn on_value(self) -> Option<Provided> {
@@ -217,17 +225,12 @@ impl Callee {
         todo!()
     }
 
-    /// The op a step's call on a value writes the answering value through,
-    /// where it does.
-    #[must_use]
-    pub fn writes_answering(self, sigs: Signatures<'_>) -> Option<OpId> {
-        todo!()
-    }
-
     /// The declaration whose type parameters a call gives types: a function's,
-    /// an effect's, or an inherent op's; none for an interface op.
+    /// an effect's, an inherent op's, a provider's where a call on its value
+    /// names its definition, or the interface's where one names the op alone.
+    /// None for a served op.
     #[must_use]
-    pub const fn generic(self) -> Option<Generic> {
+    pub fn generic(self, symbols: &Symbols) -> Option<Generic> {
         todo!()
     }
 

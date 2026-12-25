@@ -15,7 +15,7 @@ use super::handles::{
     ArmAt, ArmOf, DataShape, DeclaredData, Enumerated, OpaqueOf, OpaqueSort, PartAt, PartOf, Token,
     Why,
 };
-use super::session::{Interpreting, Opening, Opens, Standing, TypeIs};
+use super::session::{Interpreting, Opening, Opens, Standing, TypeIs, TypesAre};
 use super::theory::World;
 
 /// What names a type's sort in the session: the type, and what sorts its
@@ -654,6 +654,12 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// Makes the family `of`, then defines its parts.
     fn declare(&mut self, of: FamilyOf, w: &mut W) -> Result<W::Family, FamilyFailed<'m, W>> {
         let layout = self.layout(of)?;
+        // Its sort would be declared at one type after another, without end.
+        if let Some(generic) = layout.generic
+            && self.model.signed().grows(generic)
+        {
+            return Err(Why::Grows(generic).into());
+        }
         let params: Vec<W::Sort> = (0..layout.params)
             .map(|nth| self.opaque_sort(OpaqueOf::DataParam(of, nth), w))
             .collect();
@@ -668,7 +674,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         );
         let family = w.family(declared, &params);
         self.memo.families.push((of, Ok(family.clone())));
-        let types: Vec<(TypeParamId, TypeIs<'m, W>)> = match layout.generic {
+        let types: TypesAre<'m, W> = match layout.generic {
             Some(generic) => (self
                 .model
                 .signed()

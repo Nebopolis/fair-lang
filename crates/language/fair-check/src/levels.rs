@@ -1,7 +1,7 @@
 //! Design levels (`std.world.level`: `world`, `overview`, `detail`) and the
 //! form and cross-level reach constraints each folder level enforces.
 
-use fair_base::{DeclaredCode, NodePath};
+use fair_base::{CitedText, DeclaredCode, NodePath};
 use fair_interp::eval::Eval;
 use fair_sema::model::declared::{Declared, kind};
 
@@ -10,7 +10,9 @@ use crate::codes::LevelsCode;
 use crate::finding::Found;
 use crate::items::DesignLevel;
 use crate::layer::Cx;
+use crate::unread::{Looking, Unread};
 use crate::within::Subject;
+use crate::world::of_on;
 
 /// What the design-level check finds.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -80,6 +82,22 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     let is_outside = |component: Declared<'_, kind::Component>| {
         outside_mark.is_some_and(|mark| component.carries(mark))
     };
+
+    let roles = cx.roles();
+    for attr in cx.written() {
+        if attr.record() != roles.design_level_attr {
+            continue;
+        }
+        if let Err(why) = Eval::over(cx.within()).given(attr, roles.level_kind) {
+            let what = attr.on_declared().map_or_else(
+                || CitedText::new().text("the level of a folder"),
+                |on| of_on(roles.level_kind, on),
+            );
+            if let Some(unread) = Unread::of(Looking::Levels, what, &why) {
+                out.say((attr.at(), Subject::WHOLE), &unread);
+            }
+        }
+    }
 
     // Machines are disallowed inside `world`-level folders.
     for machine in cx.declared::<kind::Machine>() {

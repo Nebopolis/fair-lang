@@ -18,7 +18,7 @@ use super::atom::{Atom, AtomOf};
 use super::handles::{Entity, Given, GivenOf, OpenOf, ReadOpen, Why};
 use super::parts::Says;
 use super::session::{Interpreting, LocalBound, Meaning, Meant, Opens, Standing};
-use super::theory::World;
+use super::theory::{Readout, World};
 
 impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// What `atom` stands for in this scope or one around it, with its type.
@@ -42,14 +42,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
 
     /// The type of the place `atom` stands for, where the design states
     /// it: its root's, through the record each field is read of.
-    fn place_ty(&mut self, atom: &Atom) -> Option<TyId> {
-        todo!()
-    }
-
-    /// Where `atom` is a place a call of the step writes: stated when the
-    /// call's own frame reads it as the call leaves it, and else read open
-    /// where no such frame read it.
-    fn stated(&mut self, atom: &Atom, w: &mut W) {
+    pub(super) fn place_ty(&mut self, atom: &Atom) -> Option<TyId> {
         todo!()
     }
 

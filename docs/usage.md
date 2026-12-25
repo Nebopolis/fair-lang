@@ -10,7 +10,7 @@
 | | [`fair fmt`](#fair-fmt-dir) | Puts the files in their standard form and gives each new node a key |
 | Ask why | [`fair explain`](#ask-why) | Prints how the check decided one rule, step by step |
 | | [`fair profile`](#ask-why) | Prints which goals took the most work |
-| | [`fair audit`](#ask-why) | Counts the rules that are proved, not shown, assumed and failed |
+| | [`fair audit`](#ask-why) | Counts the rules that are proved, not shown, about what calls do, assumed and failed |
 | | [`fair open`](#ask-why) | Lists what the design leaves open |
 | | [`fair costs`](#ask-why) | Lists the functions that have a cost budget, costliest first |
 | | [`fair untyped`](#ask-why) | Counts the expressions that have no type |
@@ -109,9 +109,17 @@ The answers are in `fair/checks` in your cache folder, `$XDG_CACHE_HOME` or `~/.
 
 | Option | Default | Effect |
 |---|---|---|
-| `--check` | off | Writes nothing, prints each file that would change and exits 1 if there is one |
+| `--check` | off | Writes nothing and prints each file that would change. It exits 1 if there is one, or if a node is left without a key, as described below |
 
-`fmt` writes nothing while a file or a row of `meta/ids.tsv` does not parse, and exits 1. `fair check` names the bad row. Put it right by hand or restore the table from your version control, because a node that loses its row gets a new key. If the design has a table `meta/ties.tsv`, which links nodes to code, `fmt` also exits 1 when it cannot tell which old key belongs to a changed node.
+`fmt` writes nothing while a file or a row of `meta/ids.tsv` does not parse, and exits 1. `fair check` names the bad row. Put it right by hand or restore the table from your version control, because a node that loses its row gets a new key. The same happens when a merge leaves a conflict marker in the table.
+
+A node keeps its key when you rename it, move it or edit it, if you run `fair fmt` after each of these steps. A copy gets a new key, and the original keeps its own. If the original is gone and two copies have the same name and text, `fmt` cannot tell which of them it was. Each copy then gets a new key.
+
+If the design has a table `meta/ties.tsv`, which links nodes to code, a new key would lose those links. So `fmt` leaves such nodes without a key, prints `names.row_ambiguous` for each and exits 1. To choose the node that keeps the key:
+
+1. Change the text of each of the other nodes, such as a number in it.
+2. Run `fair fmt`. The node you left alone takes the old key, and the others get new ones.
+3. Change the text back and run `fair fmt` again. Each node keeps the key it has now.
 
 ## Ask why
 
@@ -214,7 +222,7 @@ line 2: the value of `words` does not start at its column
 
 `--base` is required. It names the design before the change, such as the one in another checkout. Run `fair fmt` on both designs first, since `same` finds each node by its key.
 
-`same` prints a line for each node the change reached:
+`same` prints a line for each node that changed. A node also counts as changed when a name in it now stands for something else, for example because a `use` line takes the name from another folder. The line starts with one of these words:
 
 | Word | Meaning |
 |---|---|
@@ -327,15 +335,16 @@ These words say how far the check came with a rule:
 | `breaks`, failed | `check`, `explain`, `audit` | The rule is false for the values shown, no run can start with the rule, or the rule itself has an error. For such an error, `explain` prints `not asked` | `check` and `audit` exit 1 |
 | undecided | `check`, `explain`, `profile` | The prover stopped without an answer. The rule may be true or false | `check` exits 1, since this is a warning |
 | not shown | `audit`, `explain` | The check gives no proof. The list below gives the causes | `audit` exits 0 |
+| of what calls do | `audit` | The rule says what an effect, an operation or a function without a body does. Other rules rest on it, and only the code can show that it is true | `audit` exits 0 |
 | assumption | `audit` | The design takes the rule as true, without proof | `audit` exits 0 |
 
 `audit` calls a rule not shown when the rule:
 
 - is undecided
 - is checked only up to a size
-- states what an operation without a body does
+- stands alone and states what a function without a body gives
 - is a `may` rule
-- is used in the goals of other nodes, and has no goal of its own
+- is asked of no step, which the warning `steps.unasked` reports
 
 So `audit` can exit 0 for a design that `check` fails.
 
@@ -351,9 +360,9 @@ A finding that ends in `so no run starts` shows no values. No state in which its
 | 1 | It found something wrong, or it answered without a file that does not parse |
 | 2 | It could not do its work, or there was nothing to do. A wrong command line also exits 2 |
 
-Some commands only report. `same`, `poke`, `explain`, `profile`, `open`, `untyped`, `shape` and `costs` exit 0 whatever they list, as long as every file parses. For a rule that has no goal of its own, `explain` exits 2. `verify`, `walk`, `same` and `blind` need every file to parse, and exit 2 if one does not. `verify` also exits 2 when a state machine rests on an error of the design.
+Some commands only report. `same`, `poke`, `explain`, `profile`, `open`, `untyped`, `shape` and `costs` exit 0 whatever they list, as long as every file parses. For a rule that has no goal of its own, `explain` exits 2. `verify`, `walk`, `same` and `blind` need every file to parse, and exit 2 if one does not. `verify` also exits 2 when a state machine rests on an error of the design, and `same` when it cannot tell which key a node has.
 
-`verify` can also exit 0 without having looked at everything, so read its output. When it stops a search at its bounds, it prints `[bounded: ...]` after the result. When it cannot check every part of a trace, it prints `no mismatch, but not all is checked` and a line for each part.
+`verify` can also exit 0 without having looked at everything, so read its output. When it stops a search at its bounds, it prints `[bounded: ...]` after the result. When it finds a deadlock or a broken rule only through a guard, an update or a record's `where` that it does not read whole, it prints `not decided: ...`, since the design may not have it. `check` decides that rule. When it cannot check every part of a trace, it prints `no mismatch, but not all is checked` and a line for each part.
 
 ## Which commands write files
 
@@ -409,13 +418,18 @@ The line that starts with `error:` gives the reason:
 | `no trace event in ...` | The trace holds no step. Check that your program wrote it |
 | `no probe in ...` | Put a `.toml` file in the folder, or give another with `--probes-dir` |
 | `... holds a node with no row in its ids table` | Run `fair fmt` on that design |
+| `... holds a node whose row in the ids table is in doubt ...` | Run `fair fmt` on that design. If `fmt` then prints `names.row_ambiguous`, choose the node that keeps the key, as [`fair fmt`](#fair-fmt-dir) describes. The `settle` in the message is an edit of the [Rust library](api.md#ask-and-edit), not a command of `fair` |
 | `Z3 is not available on PATH ...` | Install Z3, or leave out `--z3` |
 
 ### Give the prover more work
 
-A finding with the code `steps.undecided` or `types.undecided` says why the prover has no answer. If it says `no run starts`, correct the rules it names, since more work does not help. If it says that the rule rests on an error, correct that error first. If it names a limit, raise that limit. For `--work-limit`, give a number above the default of 20000000. If the finding names the timeline, raise `--timeline-limit`. To try one rule, use `fair explain RULE --work-limit N`.
+A finding with the code `steps.undecided` or `types.undecided` says why the prover has no answer. If it says `no run starts`, correct the rules it names, since more work does not help. If it says that the rule rests on an error, correct that error first. If it names the limit on work, give `--work-limit` a number above the default of 20000000. If it names the timeline, raise `--timeline-limit`. To try one rule, use `fair explain RULE --work-limit N`.
 
-More work does not decide every rule. If the message says that the rule holds up to a size, you can write `via upto { size = 7 }` on the rule to accept a check up to that size. `check` then prints a `gap` in place of the warning, and passes. This is not a proof.
+No option raises the other limits, such as the limit on members of a set or a list. Change what the rule asks, or accept a check up to a size, as the next paragraph describes. If the finding says that a type grows each time, `fair` cannot check a rule about that type, so change the type.
+
+If the message says that the rule holds up to a size, you can accept a check up to that size. Write the size that the message names under the rule, for example `via upto { size = 3 }`. If you ask for a larger size, the check can run out of work and leave the rule undecided. `check` then prints a `gap` in place of the warning, and passes. This is not a proof.
+
+A warning whose message starts with `not checked`, such as `levels.undecided` or `journeys.undecided`, is not about the prover. The check needed a value that the design does not give, for example because it is still a hole. Write that value.
 
 ### Check a trace your own program wrote
 
@@ -441,6 +455,7 @@ The first line gives the version of the format. Each other line is a JSON object
 | `next` | yes | The state after the step |
 | `instance` | no | Which door, order or session this is. Each step of an instance must start where its last one ended |
 | `fields` | no | The values of the state record's fields after the step. `verify` refuses a field that the record does not have. For a `bool` or an enum that a step or a rule of the machine uses, it also refuses a value that the step cannot give |
+| `inputs` | no | The values the event brought, by the name the event gives each. `verify` refuses a step whose guard is false of them, or whose effects set a field from them otherwise |
 | `actions` | no | The calls the step made. `verify` refuses a call that the transition does not declare |
 | `span_ms` | no | How long the step took, in milliseconds |
 

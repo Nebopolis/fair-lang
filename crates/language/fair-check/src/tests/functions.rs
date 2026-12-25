@@ -299,3 +299,65 @@ fn pong(x: int) → int = ping(x)
         "expected types.recursion on non-shortening mutual cycle, got: {codes:?}"
     );
 }
+
+/// The codes the check finds in `text`.
+fn codes(text: &str) -> Vec<String> {
+    let design = Design::load(text);
+    let checked = design.checked();
+    checked
+        .findings()
+        .map(|one| one.code().to_string())
+        .collect()
+}
+
+#[test]
+fn a_long_circle_that_swaps_its_arguments_ends_in_every_order_of_its_functions() {
+    const MANY: usize = 24;
+    let one = |at: usize| {
+        let next = (at + 1) % MANY;
+        let args = if at % 4 == 1 { "ys, xs" } else { "xs, ys" };
+        format!("fn g{at}(xs: list[int], ys: list[int]) → int = g{next}({args})\n")
+    };
+    let first = "fn g0(xs: list[int], ys: list[int]) → int\n  | [], _ → 0\n  | _, [] → 0\n  \
+        | [_, ...@r], [_, ...@q] → g1(r, q)\n";
+    let in_order: String = (1..MANY).map(one).collect();
+    let evens = (2..MANY).step_by(2);
+    let evens_first: String = evens.chain((1..MANY).step_by(2)).map(one).collect();
+    let recursion = fair_types::codes::TypesCode::Recursion
+        .declared()
+        .to_string();
+    for rest in [in_order, evens_first] {
+        let found = codes(&format!("{first}{rest}"));
+        assert!(!found.contains(&recursion), "{found:?}");
+    }
+}
+
+#[test]
+fn an_order_is_promised_only_where_the_edges_have_no_cycle() {
+    let text = "use std.graph\nuse std.sets\n\
+        fn placed(es: set[graph.edge[int]], l: list[int]) → list[int] = graph.topo_order(es, l)\n  \
+        rule r_circle must when graph.edge { from = 1, to = 2 } ∈ es \
+        ∧ graph.edge { from = 2, to = 1 } ∈ es ∧ l = [1, 2] then 1 = 2\n  \
+        rule r_order must when graph.acyclic(es) ∧ graph.edge { from = 1, to = 2 } ∈ es \
+        ∧ l = [1, 2] then sets.precedes(result, 2, 1)\n";
+    let design = Design::load(text);
+    let (circle, _, _) = asked(&design, "placed", Some("r_circle"));
+    assert_eq!(circle.decision(), Decision::Breaks, "{circle:?}");
+    let (order, _, _) = asked(&design, "placed", Some("r_order"));
+    assert_eq!(order.decision(), Decision::Holds, "{order:?}");
+}
+
+#[test]
+fn an_interim_is_one_of_the_values_its_hole_may_take() {
+    let holes = |[days, tries, big, listen]: [&str; 4]| {
+        codes(&format!(
+            "type port = int where self ≥ 1024\nrecord keeps {{ days: int = ? ∈ {{ 1, 30 }} interim {days} }}\n\
+             const tries: int = ? ∈ 1 .. 5 interim {tries}\n\
+             const big: int = ? where result > 3 interim {big}\n\
+             const listen: int = ? ∈ port interim {listen}\n"
+        ))
+    };
+    let interim = |codes: Vec<String>| codes.iter().filter(|code| *code == "open.interim").count();
+    assert_eq!(interim(holes(["7", "9", "3", "80"])), 4);
+    assert_eq!(interim(holes(["30", "5", "4", "8080"])), 0);
+}

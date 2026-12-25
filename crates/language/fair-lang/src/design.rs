@@ -348,13 +348,15 @@ impl Design {
         keyed.changes(|| self.modelled(), &before.read.keyed, || before.modelled())
     }
 
-    /// The nodes added, changed or removed from `before` to this design: the keys of [`Design::changes`].
+    /// The nodes added, changed or removed from `before` to this design: the keys of [`Design::changes`], and each node with a name that stands for something else now, such as one a `use` line brings from another folder.
     #[must_use]
     pub fn changed_nodes(&self, before: &Design) -> std::collections::BTreeSet<NodeKey> {
-        self.changes(before)
-            .iter()
-            .filter_map(Described::node_key)
-            .collect()
+        if self.files() == before.files() {
+            return std::collections::BTreeSet::new();
+        }
+        let mut changed = crate::same::read_anew(before, self);
+        changed.extend(self.changes(before).iter().filter_map(Described::node_key));
+        changed
     }
 
     /// Whether the edit from `before` to this design changes the settings of its deliverables alone: both read whole, some part changed, and each part that changed is a node that declares a deliverable in one of the two.
@@ -371,6 +373,7 @@ impl Design {
         !changes.is_empty()
             && (changes.iter())
                 .all(|change| change.node_key().is_some_and(|key| declares.contains(&key)))
+            && crate::same::read_anew(before, self).is_subset(&declares)
     }
 
     /// Whether this design's model has been built.
@@ -487,7 +490,9 @@ impl Design {
                 crate::RowOutcome::Breaks => "breaks",
                 crate::RowOutcome::Undecided(_) => "undecided",
                 crate::RowOutcome::Faulted => "faulted",
-                crate::RowOutcome::Assumed | crate::RowOutcome::NotAsked => "not asked",
+                crate::RowOutcome::Assumed
+                | crate::RowOutcome::OfCall
+                | crate::RowOutcome::NotAsked => "not asked",
             };
             goal.verdict = vec![verdict.to_owned()];
         }

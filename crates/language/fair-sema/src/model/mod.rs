@@ -45,7 +45,7 @@ use place::{Place, Reach, ReachesAll};
 use crate::HasTypes;
 use crate::calls::Caller;
 use crate::elaborated::{Bodies, DesignElaborated, Elaborated, HasTerms, StdElaborated};
-use crate::form::AttrSite;
+use crate::form::{AttrSite, KeptRule};
 use crate::route::{AtCalls, Promise};
 use crate::std_items::Vocab;
 use crate::term::{Contract, Viewed};
@@ -55,7 +55,7 @@ use fair_names::symbols::{
     Callable, Doer, EffectId, FieldId, FnId, Group as _, Holder, MachineId, MethodId,
     OfHolder as _, OpId, RecordId, Routine, RuleId, Sym,
 };
-use fair_terms::{CallRef, Callee, PlaceRef, ReadBy};
+use fair_terms::{CallRef, Callee, Passed, PlaceRef, ReadBy, TermId};
 use fair_types::{Compared, SignedFiles};
 
 /// Each function a `via law` attribute marks, in the order of the sites,
@@ -115,10 +115,22 @@ impl<R: 'static> Ground<SignedFiles> for StdModel<R> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub struct ExportChange {
-    /// It takes fewer values: a parameter gained or lost, or one narrower.
+    /// It does not take each value it took: a parameter gained or lost, or one of
+    /// a type that leaves out some.
     pub narrowed: bool,
-    /// It gives more values.
-    pub widened: bool,
+    /// What it gives that it did not, none where it gives no more.
+    pub gives: Option<GivesAnew>,
+}
+
+/// What an export gives that it did not give before.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum GivesAnew {
+    /// Values that are none of those it gave.
+    Values,
+    /// A result, where it gave none.
+    Result,
+    /// No result, where it gave one.
+    Nothing,
 }
 
 /// A layer that has what each step reads and writes: the signature of
@@ -426,10 +438,11 @@ impl Modelled {
 
     /// What the function, effect or op `sym` takes and gives, each type
     /// read through `paired`, a function's result read as refined where
-    /// a contract each call assumes narrows it.
+    /// a contract each call assumes narrows it. `is_now` where this is the
+    /// design now, and not the base it is compared with.
     fn compared<'t>(
         &'t self,
-        sym: Sym,
+        (sym, is_now): (Sym, bool),
         paired: &'t dyn Fn(Sym) -> Option<Sym>,
     ) -> Option<(Vec<Compared<'t>>, Option<Compared<'t>>)> {
         // A definition is compared with its provision, not by a signature of its own.
@@ -442,9 +455,9 @@ impl Modelled {
         }
         let sigs = self.signed().sigs();
         let sig = Callee::of(sym)?.sig(sigs).ok()?;
-        let types = self.signed().types();
+        let design = (self.signed(), is_now);
         let takes = (sig.takes(sigs).into_iter())
-            .map(|ty| Compared::of(types, ty, paired, false))
+            .map(|ty| Compared::of(design, ty, paired, false))
             .collect();
         let contracted = FnId::of(sym).is_some_and(|of| {
             self.promised(ReadBy::Fn(of))
@@ -455,7 +468,7 @@ impl Modelled {
         });
         let gives = sig
             .gives()
-            .map(|ty| Compared::of(types, ty, paired, contracted));
+            .map(|ty| Compared::of(design, ty, paired, contracted));
         Some((takes, gives))
     }
 
@@ -825,6 +838,80 @@ impl Modelled {
             Ok(None) => EffectCalls::None,
             Err(_) => EffectCalls::Open(ReachesAll::failed(owner)),
         }
+    }
+
+    /// What the calls that the rules of `doer`, an effect or a writing
+    /// definition, name write, as its body names each place.
+    #[must_use]
+    pub fn named_writes(&self, doer: Doer) -> Reach {
+        self.of_rules(doer, |rule, ours, terms| {
+            self.model.effects.writes(self, rule, ours, terms)
+        })
+    }
+
+    /// Whether a rule of `doer` states what a call of its `do` list, or one
+    /// its rules name, leaves of a place the call writes.
+    #[must_use]
+    pub fn states_called(&self, doer: Doer) -> bool {
+        let states = self.of_rules(doer, |rule, (_, place), terms| {
+            machine::primed(rule, place, terms)
+        });
+        let mut writes = self.named_writes(doer);
+        if let EffectCalls::Calls(calls) = self.effect_calls(doer) {
+            let ours = (doer.symbol(), &Place::doer());
+            for (callee, call) in calls.into_iter().flatten() {
+                if let Some(site) = effects::Site::of(self, ours, call) {
+                    writes.join(site.carry(self.footprint(callee).writes(), true));
+                }
+            }
+        }
+        states.meets(&writes)
+    }
+
+    /// What `reach` gives of the `then` of each rule of `doer`, joined.
+    fn of_rules(
+        &self,
+        doer: Doer,
+        reach: impl Fn(Viewed<'_, KeptRule>, (Sym, &Place), &[TermId]) -> Reach,
+    ) -> Reach {
+        let mut out = Reach::NOTHING;
+        for rule in self.footprint(Callee::from(doer)).rules() {
+            if let Some(viewed) = self.bodies().view(*rule) {
+                let ours = (viewed.built().owner(), &Place::doer());
+                out.join(reach(viewed, ours, &[viewed.parts().parts.then]));
+            }
+        }
+        out
+    }
+
+    /// What a call of `callee` at `at` reads and what it writes, made where the
+    /// instance is `doer` and each thing it is given is at its place of
+    /// `given`, where it has one.
+    #[must_use]
+    pub fn call_reach(
+        &self,
+        (callee, at): (Callee, NodeRef),
+        doer: &Place,
+        given: &[Option<Place>],
+    ) -> (Reach, Reach) {
+        let footprint = self.footprint(callee);
+        let Ok(passes) = callee.passes(self.signed().sigs()) else {
+            let all = Reach::all(ReachesAll::failed(callee.symbol()));
+            return (all.clone(), all);
+        };
+        let given = passes.iter().copied().zip(given.iter().cloned());
+        let site = effects::Site::given((callee, at), doer.clone(), given.collect());
+        (
+            site.carry(footprint.reads(), false),
+            site.carry(footprint.writes(), true),
+        )
+    }
+
+    /// Whether a call of `callee` writes some of what it is given as `passed`.
+    #[must_use]
+    pub fn writes_given(&self, callee: Callee, passed: Passed) -> bool {
+        let writes = self.footprint(callee).writes().places();
+        writes.is_some_and(|each| each.iter().any(|one| one.root().passed() == Some(passed)))
     }
 }
 

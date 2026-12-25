@@ -12,6 +12,9 @@ pub(crate) enum Moment {
     /// After this many of the step's calls, counted at any depth, and
     /// before the next.
     Between(u16),
+    /// After the call a rule of the step's calls names that is this one of
+    /// those the session made in turn, from 0.
+    Turn(u32),
     /// After the step.
     After,
 }
@@ -35,26 +38,19 @@ impl Moment {
     pub(crate) const fn is_before(self) -> bool {
         match self {
             Moment::Before => true,
-            Moment::Between(_) | Moment::After => false,
+            Moment::Between(_) | Moment::Turn(_) | Moment::After => false,
         }
     }
 
-    /// The calls it follows, none before or after the step.
+    /// Its index among a step's moments, which `calls` calls part: none after
+    /// a call a rule names.
     #[must_use]
-    pub(crate) const fn between(self) -> Option<u16> {
+    pub(crate) fn index(self, calls: usize) -> Option<usize> {
         match self {
-            Moment::Between(calls) => Some(calls),
-            Moment::Before | Moment::After => None,
-        }
-    }
-
-    /// Its index among a step's moments, which `calls` calls part.
-    #[must_use]
-    pub(crate) fn index(self, calls: usize) -> usize {
-        match self {
-            Moment::Before => 0,
-            Moment::Between(at) => usize::from(at),
-            Moment::After => calls,
+            Moment::Before => Some(0),
+            Moment::Between(at) => Some(usize::from(at)),
+            Moment::Turn(_) => None,
+            Moment::After => Some(calls),
         }
     }
 }
@@ -66,6 +62,7 @@ impl std::fmt::Display for Moment {
         match self {
             Moment::Before => Ok(()),
             Moment::Between(calls) => write!(f, " after call {calls}"),
+            Moment::Turn(nth) => write!(f, " after named call {}", nth.saturating_add(1)),
             Moment::After => f.write_str("'"),
         }
     }

@@ -41,6 +41,9 @@ pub(crate) enum Failed {
     NoRows(Labelled),
     /// The design before a change holds a node its ids table has no row of.
     BaseNotKeyed,
+    /// A design of the two compared holds a node that could own any of several
+    /// rows, so it has no key to be compared by.
+    RowsInDoubt(Compares),
     /// The profile's filter matches no goal of the check.
     NoGoals(String),
     /// A read of nodes or folders names none.
@@ -55,6 +58,25 @@ pub(crate) enum Failed {
     NoListed(String),
     /// The design refuses an edit, or fmt writes nothing.
     Edit(EditError),
+}
+
+/// Which of two designs compared.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Compares {
+    /// The one before the change.
+    Before,
+    /// The one after it.
+    After,
+}
+
+impl Compares {
+    /// The word for it beside the change.
+    const fn words(self) -> &'static str {
+        match self {
+            Compares::Before => "before",
+            Compares::After => "after",
+        }
+    }
 }
 
 /// Every error fair-lang returns: why the language does not load, or why a
@@ -96,6 +118,10 @@ fair_base::error!(Error(Failed): crate::FindingCites {
     Failed::NotLaidOut(node) => [cite(&node.key), " is no view laid out at a command"],
     Failed::UnreadLayout(node, why) => ["the layout of ", cite(&node.key), " does not read: ", text(why)],
     Failed::BaseNotKeyed => ["the design before the change holds a node with no row in its ids table: run fmt on it first"],
+    Failed::RowsInDoubt(of) => [
+        "the design ", text(of.words()),
+        " the change holds a node whose row in the ids table is in doubt: say which row it takes with settle first",
+    ],
     Failed::NoRows(rule) => ["the check's ledger holds no row of ", then(rule)],
     Failed::NoGoals(filter) => ["`", text(filter), "` matches the file, line or node of no goal the check asks"],
     Failed::NoneNamed => ["no node or folder is named, so there is nothing to show"],

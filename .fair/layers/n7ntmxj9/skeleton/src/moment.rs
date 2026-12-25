@@ -12,6 +12,9 @@ pub(crate) enum Moment {
     /// After this many of the step's calls, counted at any depth, and
     /// before the next.
     Between(u16),
+    /// After the call a rule of the step's calls names that is this one of
+    /// those the session made in turn, from 0.
+    Turn(u32),
     /// After the step.
     After,
 }
@@ -30,15 +33,10 @@ impl Moment {
         todo!()
     }
 
-    /// The calls it follows, none before or after the step.
+    /// Its index among a step's moments, which `calls` calls part: none after
+    /// a call a rule names.
     #[must_use]
-    pub(crate) const fn between(self) -> Option<u16> {
-        todo!()
-    }
-
-    /// Its index among a step's moments, which `calls` calls part.
-    #[must_use]
-    pub(crate) fn index(self, calls: usize) -> usize {
+    pub(crate) fn index(self, calls: usize) -> Option<usize> {
         todo!()
     }
 }

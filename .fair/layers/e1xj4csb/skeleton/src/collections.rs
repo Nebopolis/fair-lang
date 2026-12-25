@@ -7,9 +7,10 @@ use std::rc::Rc;
 use batsat::Lit;
 use fair_core::question::Over;
 
+use crate::equal::RATIO;
 use crate::facts::Said;
 use crate::read::{Names, Reader, WRITTEN};
-use crate::values::{Form, Kind, LoopId, SortId, Val};
+use crate::values::{Form, Giver, Kind, LoopId, SortId, Val};
 
 /// How many collections deep in one another a member is looked for.
 const NESTED: usize = 12;
@@ -86,6 +87,12 @@ impl<'q> Reader<'q> {
 
     /// Whether `member` is one of `of`.
     pub(crate) fn is_member(&mut self, member: Val, of: Val) -> Lit {
+        todo!()
+    }
+
+    /// Whether `member` is a whole number, with that number, where it is a
+    /// ratio and `of` holds whole numbers alone: a fraction is no member.
+    fn whole_member(&mut self, member: Val, of: Val) -> Option<(Lit, Val)> {
         todo!()
     }
 

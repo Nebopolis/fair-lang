@@ -167,6 +167,16 @@ fn a_test_no_type_decides_is_left_undecided() {
 }
 
 #[test]
+fn a_part_of_a_generic_type_keeps_the_conditions_of_each_argument() {
+    todo!()
+}
+
+#[test]
+fn a_generic_type_that_holds_itself_keeps_the_conditions_of_the_values_it_holds() {
+    todo!()
+}
+
+#[test]
 fn a_case_for_a_generic_type_leaves_the_values_its_arguments_rule_out() {
     todo!()
 }

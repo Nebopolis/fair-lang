@@ -582,7 +582,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let value = value.retyped(had);
         let read = match self.kin(had, asked)? {
             Kin::Each => self.fitted_to(value, asked, w)?,
-            Kin::Provides(by) => self.read_provided(value, &by, (had, asked), w)?,
+            Kin::Provides(by) => self.provided_value(value, &by, (had, asked), w)?,
             Kin::Never => return Err(Why::Fault(CheckerFault::UnexpectedForm)),
             Kin::Unsaid => return Err(Why::from(NoValue::Unread(asked))),
             Kin::Whole => self.folded(

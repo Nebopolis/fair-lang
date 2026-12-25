@@ -4,7 +4,7 @@
 use std::num::NonZeroU32;
 
 use fair_base::{Cited, CitedText};
-use fair_lang_base::Reported;
+use fair_lang_base::{Rational, Reported};
 use fair_syntax::NodeRef;
 
 use crate::eval::Eval;
@@ -22,7 +22,7 @@ use fair_sema::model::start::Start;
 use fair_terms::{Callee, ReadBy};
 use fair_types::asks::RefineId;
 use fair_types::kind::TyId;
-use fair_value::{Answerer, CheckerFault, Culprit, EvalValue, Interim, NoValue, Opaque, Value};
+use fair_value::{CheckerFault, Culprit, EvalValue, Interim, NoValue, Opaque, OpaqueKind, Value};
 
 use super::atom::{Atom, AtomOf};
 use super::interpreted::Interpreted;
@@ -470,13 +470,14 @@ impl<'m> OpaqueSort<'m> {
     /// only the known ones.
     #[must_use]
     pub fn token(self, nth: u32) -> Option<EvalValue> {
-        let _ = self.model;
+        let opaque = |of| Some(EvalValue::Opaque(Opaque::new(of, nth)));
         match self.of {
-            OpaqueOf::Alias(of) => Some(EvalValue::Opaque(Opaque::new(of, nth))),
-            OpaqueOf::Interface => Some(EvalValue::Answerer(Answerer::new(nth))),
+            OpaqueOf::Alias(of) => opaque(OpaqueKind::Type(of)),
+            OpaqueOf::Interface => opaque(OpaqueKind::Interface),
             OpaqueOf::None => Some(EvalValue::None),
-            OpaqueOf::Param(_)
-            | OpaqueOf::Ref
+            // Its values only equal or differ, so numbers stand for them, as in a trial.
+            OpaqueOf::Param(_) => Some(EvalValue::Num(Rational::from(i128::from(nth)))),
+            OpaqueOf::Ref
             | OpaqueOf::Empty(_)
             | OpaqueOf::DataParam(..)
             | OpaqueOf::LawParam(..) => None,
@@ -1030,7 +1031,12 @@ impl<'m> ReadOpen<'m> {
     pub fn words(&self) -> CitedText<Cited> {
         let symbols = self.model.signed().names().symbols();
         match self.of {
-            OpenOf::Reaches(why) => why.said(symbols),
+            OpenOf::Reaches(why) if why.undoes() => CitedText::new().text(
+                "the step unwinds, and what that undoes rests on the steps the run took before",
+            ),
+            OpenOf::Reaches(_) => CitedText::new().text(
+                "the solver breaks it only where a call writes a place it may write whatever it does",
+            ),
             OpenOf::Unstated(by) => {
                 let place =
                     (self.place.as_ref()).map_or_else(CitedText::new, |one| one.shown(symbols));
@@ -1304,6 +1310,9 @@ pub(super) enum Why {
     /// A function or a definition no body gives that promises something of
     /// another the goal reads, which the goal is not given.
     LeftOut(fair_names::symbols::Callable),
+    /// A record or an enum the goal reads that holds itself at types that
+    /// grow without end, so its values have no sort.
+    Grows(fair_names::symbols::Generic),
 }
 
 impl Why {
@@ -1318,6 +1327,7 @@ impl Why {
             Why::Nested(at) | Why::QuantifiedSend(at, _) => NoValue::Undecided(at),
             Why::Unused(rule) => NoValue::Model(rule.symbol()),
             Why::LeftOut(by) => NoValue::Model(by.symbol()),
+            Why::Grows(of) => NoValue::Model(of.symbol()),
         }
     }
 }
@@ -1383,7 +1393,8 @@ impl<'m> Unmeant<'m> {
             | Why::Unprovided(_)
             | Why::Nested(_)
             | Why::QuantifiedSend(..)
-            | Why::Unused(_) => UnmeantKind::Unlowered(words),
+            | Why::Unused(_)
+            | Why::Grows(_) => UnmeantKind::Unlowered(words),
             Why::LeftOut(_) => UnmeantKind::LeftOut(words),
         }
     }
@@ -1412,6 +1423,10 @@ impl<'m> Unmeant<'m> {
             Why::LeftOut(by) => CitedText::new().cite(symbols.path(by.symbol())).text(
                 " promises something of a function it reads, in a form the check does not use \
                  here: state it of that function, in its contract or a rule",
+            ),
+            Why::Grows(of) => CitedText::new().cite(symbols.path(of.symbol())).text(
+                " holds itself at a type that grows each time, so its values have no end the \
+                 check can read",
             ),
         }
     }

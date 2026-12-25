@@ -2047,8 +2047,6 @@ impl<'m> World<'m> for Gauge<'m> {
 
     fn read_open(&mut self, _: ReadOpen<'m>, _: Option<Box<Checked>>) {}
 
-    fn read_unstated(&mut self, _: ReadOpen<'m>) {}
-
     fn callee(&mut self, _: Calling<'m>) {}
 
     fn computed_callee(&mut self, _: Calling<'m>) {}

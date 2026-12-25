@@ -72,7 +72,32 @@ pub enum FieldNext =
   | among { values: list[text] }
   | `when` { holds: StateExpr, then_next: FieldNext, otherwise: FieldNext }
   | anything
-  pub op values(self, field: StateFieldSpec, phase: text, known: map[text, text]) → list[text] = (
+  pub op values(self, field: StateFieldSpec, phase: text, known: map[text, text]) → list[
+    text
+  ] = self.values_over(field, phase, known, none)
+  pub op values_over(
+    self,
+    field: StateFieldSpec,
+    phase: text,
+    known: map[text, text],
+    worlds: list[map[text, text]]?
+  ) → list[text] = (
+    match worlds
+    | _ when ¬ self.reads_input() → self.values_in(field, phase, known, {})
+    | none → field.domain
+    | @listed → (
+      each one ∈ field.domain
+      where (∃ world ∈ listed · one ∈ self.values_in(field, phase, known, world))
+      · one
+    )
+  )
+  op values_in(
+    self,
+    field: StateFieldSpec,
+    phase: text,
+    known: map[text, text],
+    world: map[text, text]
+  ) → list[text] = (
     match self
     | FieldNext.set_to { @value } → (
       match value ∈ field.domain | true → [value] | false → field.domain
@@ -80,11 +105,26 @@ pub enum FieldNext =
     | FieldNext.exclude { @value } → (each one ∈ field.domain where one ≠ value · one)
     | FieldNext.among { values = @listed } → (each one ∈ field.domain where one ∈ listed · one)
     | FieldNext.when { @holds, @then_next, @`otherwise` } → (
-      match holds.eval(phase, known, {})
-      | true → then_next.values(field, phase, known)
-      | false → `otherwise`.values(field, phase, known)
+      match holds.eval(phase, known, world)
+      | true → then_next.values_in(field, phase, known, world)
+      | false → `otherwise`.values_in(field, phase, known, world)
     )
     | FieldNext.anything → field.domain
+  )
+  pub op reads_input(self) → bool = (
+    match self
+    | FieldNext.when { @holds, @then_next, @`otherwise` } → (
+      holds.reads_input() ∨ then_next.reads_input() ∨ `otherwise`.reads_input()
+    )
+    | _ → false
+  )
+  pub op leaves_one(self) → bool = (
+    match self
+    | FieldNext.set_to { etc } → true
+    | FieldNext.when { @then_next, @`otherwise`, etc } → (
+      then_next.leaves_one() ∧ `otherwise`.leaves_one()
+    )
+    | _ → false
   )
 
 section what_the_finite_model_leaves_out

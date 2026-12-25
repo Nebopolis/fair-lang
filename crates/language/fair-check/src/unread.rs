@@ -4,7 +4,9 @@
 use fair_base::{Cited, CitedText, DeclaredCode};
 use fair_sema::model::value::ModelNoValue;
 
-use crate::codes::{DeliverCode, FramesCode, SecretsCode, WorldCode};
+use crate::codes::{
+    DeliverCode, FramesCode, JourneysCode, LevelsCode, RefinementCode, SecretsCode, WorldCode,
+};
 use crate::finding::Found;
 
 /// The check that did not look, whose kind says the finding.
@@ -14,6 +16,9 @@ pub(crate) enum Looking {
     World,
     Deliver,
     Frames,
+    Levels,
+    Refinement,
+    Journeys,
 }
 
 /// That the value `what` names was not read, for `why`.
@@ -47,6 +52,9 @@ impl Found for Unread {
             Looking::World => WorldCode::Undecided.declared(),
             Looking::Deliver => DeliverCode::Undecided.declared(),
             Looking::Frames => FramesCode::Undecided.declared(),
+            Looking::Levels => LevelsCode::Undecided.declared(),
+            Looking::Refinement => RefinementCode::Undecided.declared(),
+            Looking::Journeys => JourneysCode::Undecided.declared(),
         }
     }
 }

@@ -19,9 +19,9 @@ use fair_sema::form::KeptRule;
 use fair_sema::model::declared::{Any, Declared, kind};
 pub use fair_sema::model::finite::{
     Between, FieldNext, FieldValues, MachineInvariant, ModelLoss, ReadUpdate, StateExpr,
-    StateFieldSpec, VarOut,
+    StateFieldSpec, VarOut, each_value,
 };
-use fair_sema::model::finite::{FiniteContext, FiniteStep, MOST_VALUES, each_value};
+use fair_sema::model::finite::{FiniteContext, FiniteStep, MOST_VALUES};
 pub use fair_sema::model::handles::UntakenPair;
 use fair_sema::model::handles::{StepRef, StepTaking};
 use fair_sema::term::Opened;
@@ -68,9 +68,12 @@ pub enum ObligationStatus {
     Discharged,
     /// One or more checker findings failed on this rule.
     Failed,
-    /// The check does not show it: it is undecided, stated of an op with no body, checked up to
-    /// a size, a `may`, or not asked.
+    /// The check does not show it: it is undecided, states what a function with no body gives, is
+    /// checked up to a size, is a `may`, or is not asked.
     Open,
+    /// It says what a call of an effect, an op or a function with no body does. Every goal over
+    /// the call takes it as given, and the code alone can show it.
+    OfCall,
     /// Declared as an explicit external assumption.
     Assumption,
 }
@@ -81,6 +84,7 @@ impl fmt::Display for ObligationStatus {
             ObligationStatus::Discharged => "discharged",
             ObligationStatus::Failed => "failed",
             ObligationStatus::Open => "open",
+            ObligationStatus::OfCall => "of a call",
             ObligationStatus::Assumption => "assumption",
         })
     }
@@ -110,6 +114,8 @@ pub struct DesignAudit {
     pub proved_rules: usize,
     /// Rules the check neither shows nor finds broken.
     pub open_rules: Vec<NodePath>,
+    /// Rules that say what a call does, which the code alone can show.
+    pub call_rules: Vec<NodePath>,
     /// Rules discharged `by assumption` or marked `observed.fact`.
     pub assumptions: Vec<NodePath>,
     /// Failed rules.
@@ -118,6 +124,22 @@ pub struct DesignAudit {
     pub total_machines: usize,
     /// Total transitions across all declared machines.
     pub total_transitions: usize,
+}
+
+impl DesignAudit {
+    /// How many rules there are, and what became of them, in words.
+    #[must_use]
+    pub fn rules_said(&self) -> String {
+        format!(
+            "rules: {} total ({} proved, {} not shown, {} of what calls do, {} assumptions, {} failed)",
+            self.total_rules,
+            self.proved_rules,
+            self.open_rules.len(),
+            self.call_rules.len(),
+            self.assumptions.len(),
+            self.failed_rules.len()
+        )
+    }
 }
 
 /// One directed transition edge of a state machine.
@@ -133,8 +155,6 @@ pub struct MachineTransition {
     pub guarded: bool,
     /// Declared calls (ops, effects, or routines) made during this step.
     pub calls: Vec<String>,
-    /// Whether this step ends the machine run (`exit` / `fail`).
-    pub exits: bool,
     /// Lowered finite-state guard predicate for this step, if any.
     pub guard_expr: Option<StateExpr>,
     /// Whether the implementation must take it wherever `guard_expr` holds: its transition is
@@ -148,6 +168,8 @@ pub struct MachineTransition {
     /// The `must` rules of the step's `do` calls whose update the model does not read whole, or
     /// cannot hold after the step.
     pub lost_updates: Vec<NodePath>,
+    /// Whether `guard_expr` is the step's whole guard.
+    pub guard_whole: bool,
 }
 
 /// A case of a machine that lands in no state: one written `→ refuse` or `→ exit`.
@@ -215,9 +237,14 @@ pub struct MachineSpec {
     /// Modeled finite-domain fields on the state record, then the design vars beside it that the
     /// machine's steps alone write.
     pub finite_fields: Vec<StateFieldSpec>,
-    /// The inputs its guards read, each named by its fn's path: a value of a finite type the
-    /// design leaves to the world, which may differ at each step.
+    /// The inputs its guards and updates read, each named by its fn's path: a value of a finite
+    /// type the design leaves to the world, which may differ at each step.
     pub inputs: Vec<StateFieldSpec>,
+    /// What the state record states of itself, each part a predicate over the phase and the
+    /// finite fields that holds in every state.
+    pub within: Vec<StateExpr>,
+    /// Whether `within` is all the record states of the finite fields.
+    pub within_whole: bool,
     /// All state variant names in declaration order.
     pub states: Vec<String>,
     /// Initial state names.
@@ -262,7 +289,8 @@ pub(crate) fn rule_statement_id(rule: &str) -> String {
 
 impl MachineTransition {
     /// This transition with each conjunct of its guard that reads an input left out, binding only
-    /// where its guard reads none: the reading its id is numbered by.
+    /// where its guard reads none, and each update that reads one free: the reading its id is
+    /// numbered by.
     fn read_without_inputs(&self) -> MachineTransition {
         let guard_expr = self.guard_expr.as_ref().and_then(|guard| match guard {
             StateExpr::And(items) => {
@@ -278,9 +306,22 @@ impl MachineTransition {
             }
             one => (!one.reads_input()).then(|| one.clone()),
         });
+        let field_updates = (self.field_updates.iter())
+            .map(|(field, next)| {
+                let mut read = BTreeSet::new();
+                next.referenced_inputs(&mut read);
+                let next = if read.is_empty() {
+                    next.clone()
+                } else {
+                    FieldNext::Any
+                };
+                (field.clone(), next)
+            })
+            .collect();
         MachineTransition {
             binds: self.binds && !self.guard_expr.as_ref().is_some_and(StateExpr::reads_input),
             guard_expr,
+            field_updates,
             ..self.clone()
         }
     }
@@ -368,7 +409,6 @@ impl<'m> MachineSteps<'m> {
             .collect();
         let finite_step = finite.step(step);
         let guarded = matches!(step.taking(), StepTaking::Guarded);
-        let exits = step.ends_run();
         let binds = step.is_must() && finite_step.guard_whole;
         let called: BTreeMap<String, Declared<'m, Any>> = (step.calls())
             .map(|(callee, _, _)| (callee.path().to_string(), callee.declared()))
@@ -417,12 +457,12 @@ impl<'m> MachineSteps<'m> {
                         to: to.clone(),
                         guarded,
                         calls: calls.clone(),
-                        exits,
                         guard_expr: finite_step.guard.clone(),
                         binds,
                         field_updates: finite_step.updates.clone(),
                         reads: finite_step.reads.clone(),
                         lost_updates: finite_step.lost.clone(),
+                        guard_whole: finite_step.guard_whole,
                     };
                     self.transitions
                         .entry(transition)
@@ -491,6 +531,8 @@ fn unmodelled(machine: Declared<'_, kind::Machine>, losses: Vec<ModelLoss>) -> M
         phase_field: None,
         finite_fields: Vec::new(),
         inputs: Vec::new(),
+        within: Vec::new(),
+        within_whole: true,
         states: Vec::new(),
         initial: Vec::new(),
         terminal: Vec::new(),
@@ -573,10 +615,14 @@ impl Design {
             .map(|found| found.key().place.owner())
             .collect();
         let mut shown_places: BTreeMap<_, bool> = BTreeMap::new();
+        let mut call_places = BTreeSet::new();
         for row in self.ledger().rows() {
             let owner = row.place.owner();
             if row.outcome() == RowOutcome::Breaks {
                 failed_places.insert(owner);
+            }
+            if row.outcome() == RowOutcome::OfCall {
+                call_places.insert(owner);
             }
             *shown_places.entry(owner).or_insert(true) &= row.outcome().is_shown();
         }
@@ -595,6 +641,8 @@ impl Design {
                 ObligationStatus::Assumption
             } else if discharge == ObligationDischarge::Check && shown && !rule.is_may() {
                 ObligationStatus::Discharged
+            } else if place.as_ref().is_some_and(|p| call_places.contains(p)) {
+                ObligationStatus::OfCall
             } else {
                 ObligationStatus::Open
             };
@@ -617,12 +665,14 @@ impl Design {
         let obligations = self.obligations(checked);
         let machines = self.machines();
         let mut proved_rules = 0usize;
-        let (mut assumptions, mut failed_rules, mut open_rules) = (vec![], vec![], vec![]);
+        let (mut assumptions, mut failed_rules) = (vec![], vec![]);
+        let (mut open_rules, mut call_rules) = (vec![], vec![]);
         for ob in &obligations {
             match ob.status {
                 ObligationStatus::Discharged => proved_rules += 1,
                 ObligationStatus::Failed => failed_rules.push(ob.rule.clone()),
                 ObligationStatus::Open => open_rules.push(ob.rule.clone()),
+                ObligationStatus::OfCall => call_rules.push(ob.rule.clone()),
                 ObligationStatus::Assumption => assumptions.push(ob.rule.clone()),
             }
         }
@@ -632,6 +682,7 @@ impl Design {
             total_rules: obligations.len(),
             proved_rules,
             open_rules,
+            call_rules,
             assumptions,
             failed_rules,
             total_machines: machines.len(),
@@ -755,6 +806,8 @@ impl Design {
                 phase_field: phase_field(machine),
                 finite_fields: finite_machine.fields,
                 inputs: finite_machine.inputs,
+                within: finite_machine.within,
+                within_whole: finite_machine.within_whole,
                 states,
                 initial,
                 terminal,

@@ -30,6 +30,11 @@ fn reaches<'m>(machine: MachineRef<'m>, state: Declared<'m, kind::Variant>) -> G
     todo!()
 }
 
+#[test]
+fn an_event_type_with_a_condition_on_a_field_does_not_handle_the_whole_variant() {
+    todo!()
+}
+
 const STATES: &str = "enum state = idle | busy\nenum event = go | stop\n\
     record task { state: state }\n";
 
