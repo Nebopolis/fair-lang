@@ -11,24 +11,20 @@ pub fn counted(truths: list[Result[bool, NoValue]]) → Result[Value, NoValue] =
   }
   | @why → Result.err { error = why }
 )
+pub fn imaged(values: list[Value]) → Value = ValueOf.set { items = sets.set_of(values) }
 fn first_untold(truths: list[Result[bool, NoValue]]) → NoValue?
   | [] → none
   | [err { error = @why }, etc] → why
   | [_, ...@rest] → first_untold(rest)
-pub fn summed(values: list[Value], at: NodeRef) → Result[Value, NoValue] ∈ Result[
-  Value,
-  NoValue
-] where (
-  match self
-  | ok { @value } → (
-    (∀ v ∈ values · v is num)
-    ∧ value = ValueOf.num { n = sum v ∈ values · match v | num { @n } → n | _ → 0 }
+pub fn summed(values: list[Value], at: NodeRef) → Result[Value, NoValue] = totalled(values, 0, at)
+fn totalled(values: list[Value], so_far: ratio, at: NodeRef) → Result[Value, NoValue]
+  | [], @total, _ → Result.ok { value = ValueOf.num { n = total } }
+  | [num { @n }, ...@rest], @total, @at → (
+    match exact(Arith.add, total, n)
+    | true → totalled(rest, total + n, at)
+    | false → Result.err { error = NoValue.arith { why = out_of_range, at } }
   )
-  | err { error = @why } → (
-    (why = NoValue.outside { at } ∧ (∃ v ∈ values · ¬ (v is num)))
-    ∨ (why = NoValue.arith { why = out_of_range, at } ∧ values ≠ [])
-  )
-)
+  | _, _, @at → Result.err { error = NoValue.outside { at } }
 
 section extremes_of_a_binder
 

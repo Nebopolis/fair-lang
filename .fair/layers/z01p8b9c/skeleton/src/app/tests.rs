@@ -17,7 +17,8 @@ const READERS: &[&[&str]] = &[
     &["questions", "@"],
     &["obligations", "@"],
     &["audit", "@"],
-    &["view", "v", "-", "--dir", "@"],
+    // This crate's manifest stands for a command's output.
+    &["view", "v", "Cargo.toml", "--dir", "@"],
     &["costs", "@"],
     &["show", "m", "--dir", "@"],
     &["refs", "m", "--dir", "@"],
@@ -74,5 +75,45 @@ fn a_command_that_read_a_design_says_how_much() {
 
 #[test]
 fn an_argument_that_matches_nothing_is_refused() {
+    todo!()
+}
+
+/// A design in a folder of its own that adds `more` to [`DESIGN`], with the folder that holds it.
+fn design_with(more: &str) -> (Scratch, std::path::PathBuf) {
+    todo!()
+}
+
+#[test]
+fn a_verify_that_rejects_unregistered_deliverables_fails_on_one() {
+    todo!()
+}
+
+#[test]
+fn coverage_is_required_only_of_what_can_cover() {
+    todo!()
+}
+
+#[test]
+fn a_probe_that_did_not_run_covers_no_node() {
+    todo!()
+}
+
+#[test]
+fn a_verify_says_nothing_of_a_design_with_a_file_that_does_not_read() {
+    todo!()
+}
+
+#[test]
+fn what_reads_a_machine_is_refused_with_z3_too() {
+    todo!()
+}
+
+#[test]
+fn a_scoped_check_fails_on_what_lies_below_its_folder_and_on_a_file_left_out() {
+    todo!()
+}
+
+#[test]
+fn a_row_of_the_ids_table_that_does_not_read_is_neither_lost_nor_passed_over() {
     todo!()
 }

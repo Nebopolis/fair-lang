@@ -4,13 +4,21 @@ use std.strings
 
 section goals_gathered_one_by_one
 
+pub record Wrote {
+  question: Question,
+  families: list[Family],
+  functions: list[Function],
+  shared: list[Shared]
+}
+pub record Followed { machine: Machine, wrote: list[Result[Wrote, text]] }
+
 pub enum Stated =
-  | asked { wrote: list[Result[Question, text]] }
+  | asked { wrote: list[Result[Wrote, text]] }
   | unmeant { why: text }
   | computed
   | runs
-  | reached { machine: text, state: text }
-  | left { machine: text, state: text }
+  | reached { followed: Followed, state: text }
+  | left { followed: Followed, state: text }
 
 pub record Place { about: text, at: text, form: text, step: text? }
 
@@ -36,25 +44,78 @@ fn with_key[T](table: map[text, T], name: text, one: T) → map[text, T] ∈ map
   ∧ (∀ key ∈ sets.keys(table) · key ≠ name ⇒ lookup(self, key) = lookup(table, key))
 )
 
-fn first_fault(wrote: list[Result[Question, text]]) → text ∈ text where (
-  ∀ one ∈ wrote · one is ok ∨ (∃ other ∈ wrote · other = Result.err { error = self })
+fn tables_with(tables: Tables, wrote: Wrote) → Tables ∈ Tables where (
+  sets.set_of(tables.clashes) ⊆ sets.set_of(self.clashes)
+  ∧ (
+    ∀ name ∈ sets.keys(tables.functions)
+    · lookup(self.functions, name) = lookup(tables.functions, name)
+  )
+  ∧ (∀ name ∈ sets.keys(tables.facts) · lookup(self.facts, name) = lookup(tables.facts, name))
+  ∧ (
+    ∀ name ∈ sets.keys(tables.families)
+    · lookup(self.families, name) = lookup(tables.families, name)
+  )
+  ∧ (
+    ∀ one ∈ wrote.functions
+    · (
+      one.name ∈ sets.keys(self.functions)
+      ∧ (lookup(self.functions, one.name) = one ∨ one.name ∈ self.clashes)
+    )
+  )
+  ∧ (
+    ∀ one ∈ wrote.shared
+    · (
+      one.name ∈ sets.keys(self.facts)
+      ∧ (lookup(self.facts, one.name) = one.fact ∨ one.name ∈ self.clashes)
+    )
+  )
+  ∧ (∀ one ∈ wrote.families · one.name ∈ sets.keys(self.families))
 )
 
+fn tables_of(tables: Tables, wrote: list[Result[Wrote, text]]) → Tables
+  | @tables, [Result.ok { @value }, ...@rest] → tables_of(tables_with(tables, value), rest)
+  | @tables, _ → tables
+
+fn first_fault(wrote: list[Result[Wrote, text]]) → text?
+  | [] → none
+  | [Result.err { @error }, etc] → error
+  | [_, ...@rest] → first_fault(rest)
+
 fn asked_of(stated: Stated) → Asked
-  | Stated.asked { @wrote } when (∃ one ∈ wrote · one is err) → Asked.gap {
-    why = first_fault(wrote)
-  }
-  | Stated.asked { @wrote } → Asked.questions {
-    each = flatten(each one ∈ wrote · match one | Result.ok { @value } → [value] | _ → [])
-  }
+  | Stated.asked { @wrote } → (
+    match first_fault(wrote)
+    | none → Asked.questions {
+      each = flatten(
+        each one ∈ wrote · match one | Result.ok { @value } → [value.question] | _ → []
+      )
+    }
+    | @why → Asked.gap { why }
+  )
   | Stated.unmeant { @why } → Asked.gap { why }
   | Stated.computed → Asked.computed
   | Stated.runs → Asked.runs
-  | Stated.reached { @`machine`, @state } → Asked.reached { `machine`, state }
-  | Stated.left { @`machine`, @state } → Asked.left { `machine`, state }
+  | Stated.reached { @followed, @state } → Asked.reached { machine = followed.machine.name, state }
+  | Stated.left { @followed, @state } → Asked.left { machine = followed.machine.name, state }
+
+fn machine_of(followed: Followed) → Machine = (
+  match first_fault(followed.wrote)
+  | none → followed.machine
+  | @why → Machine { name = followed.machine.name, initial = [], cases = [], gap = why }
+)
 
 pub record Recorder { tables: Tables, machines: map[text, Machine], goals: list[Goal] }
-  pub op goal(self, stated: Stated, place: Place) writes self.goals
+  op is_new(self, followed: Followed) → bool = followed.machine.name ∉ sets.keys(self.machines)
+  op machines_with(self, followed: Followed) → map[text, Machine] = (
+    match self.is_new(followed)
+    | true → with_key(self.machines, followed.machine.name, machine_of(followed))
+    | false → self.machines
+  )
+  op tables_followed(self, followed: Followed) → Tables = (
+    match self.is_new(followed)
+    | true → tables_of(self.tables, followed.wrote)
+    | false → self.tables
+  )
+  pub op goal(self, stated: Stated, place: Place) writes self.goals, self.tables, self.machines
     rule goals_stay_in_the_order_asked must then (
       self.goals'
       = (
@@ -71,11 +132,20 @@ pub record Recorder { tables: Tables, machines: map[text, Machine], goals: list[
         ]
       )
     )
-  op `machine`(self, one: Machine) writes self.machines
-    rule a_machine_is_written_once must then (
-      match lookup(self.machines, one.name)
-      | none → self.machines' = with_key(self.machines, one.name, one)
-      | _ → self.machines' = self.machines
+    rule what_a_goal_reads_is_held_with_it must then (
+      match stated
+      | Stated.asked { @wrote } → (
+        self.tables' = tables_of(self.tables, wrote) ∧ self.machines' = self.machines
+      )
+      | Stated.reached { @followed, etc } → (
+        self.tables' = self.tables_followed(followed)
+        ∧ self.machines' = self.machines_with(followed)
+      )
+      | Stated.left { @followed, etc } → (
+        self.tables' = self.tables_followed(followed)
+        ∧ self.machines' = self.machines_with(followed)
+      )
+      | _ → self.tables' = self.tables ∧ self.machines' = self.machines
     )
 
 pub fn recorded(recorder: Recorder) → Questions ∈ Questions where (
@@ -89,7 +159,10 @@ pub fn recorded(recorder: Recorder) → Questions ∈ Questions where (
     · (
       match lookup(recorder.tables.facts, name)
       | none → ¬ (∃ one ∈ self.facts · one.name = name)
-      | @fact → Shared { name, fact } ∈ self.facts
+      | @fact → (
+        Shared { name, fact } ∈ self.facts
+        ∧ (∀ one ∈ self.facts · one.name = name ⇒ one.fact = fact)
+      )
     )
   )
 )
@@ -109,6 +182,50 @@ rule r_the_first_of_two_functions_by_one_name_stays must then (
   )
 )
 rule r_one_part_that_is_not_written_leaves_a_gap must then (
-  ∀ wrote ∈ list[Result[Question, text]]
-  · asked_of(Stated.asked { wrote }) is gap ⇔ (∃ one ∈ wrote · one is err)
+  ∀ one ∈ Wrote
+  · (
+    ∀ why, other ∈ text
+    · (
+      asked_of(
+        Stated.asked {
+          wrote = [
+            Result.ok { value = one },
+            Result.err { error = why },
+            Result.err { error = other }
+          ]
+        }
+      )
+      = Asked.gap { why }
+    )
+  )
+)
+rule r_each_fact_a_question_shares_is_held must then (
+  ∀ tables ∈ Tables
+  · (
+    ∀ one ∈ Wrote
+    · (
+      ∀ shared ∈ one.shared
+      · (
+        tables_of(tables, [Result.ok { value = one }]).clashes = []
+        ⇒ lookup(tables_of(tables, [Result.ok { value = one }]).facts, shared.name) = shared.fact
+      )
+    )
+  )
+)
+rule r_a_machine_that_does_not_read_is_held_with_its_gap must then (
+  ∀ recorder ∈ Recorder
+  · (
+    ∀ followed ∈ Followed
+    · (
+      ∀ why ∈ text
+      · (
+        followed.wrote = [Result.err { error = why }] ∧ recorder.is_new(followed)
+        ⇒ (
+          match lookup(recorder.machines_with(followed), followed.machine.name)
+          | none → false
+          | @held → held.gap = why ∧ held.cases = []
+        )
+      )
+    )
+  )
 )

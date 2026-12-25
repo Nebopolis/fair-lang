@@ -29,6 +29,9 @@ pub enum GoalForm =
   subset computed = narrows | describes | over_model | over_declared
   subset sizable = for_inputs | holds | keeps | instances
   subset over_runs = keeps | instances
+  subset tried_at_values = meets | for_inputs | holds | keeps | instances
+  subset of_some_state = case_taken | can_take | starts | holds
+  subset refuted_by_stated_facts = left_within | still_meets
 
 pub type Claim
 pub type DesignError
@@ -38,13 +41,15 @@ pub opaque record Goal {
   pub form: GoalForm,
   claim: Claim,
   rests_on: DesignError? = none,
-  unwritten: bool = false,
+  pub unwritten: bool = false,
   marked: Size? = none,
-  law: LawOrigin.asked? = none
+  law: LawOrigin.asked? = none,
+  pub holds_where_one_state_does: bool = false
 } where (
   (unwritten ⇒ form = GoalForm.keeps_limit)
   ∧ (marked ≠ none ⇒ form ∈ GoalForm.sizable)
-  ∧ (law ≠ none ⇒ form ∈ { GoalForm.for_inputs, GoalForm.holds })
+  ∧ (law ≠ none ⇒ form ∈ { GoalForm.for_inputs, GoalForm.holds } ∧ ¬ holds_where_one_state_does)
+  ∧ (holds_where_one_state_does ⇒ form ∈ GoalForm.of_some_state)
 )
   pub op claimed(self) → Claim = self.claim
   pub op is_fast_eval(self) → bool = self.form ∈ GoalForm.computed
@@ -55,6 +60,8 @@ pub fn is_true(goal: Goal) → bool = least_break(goal) = none
 pub fn is_true_to(goal: Goal, size: Size) → bool = (
   match least_break(goal) | none → true | @at → size < at
 )
+pub fn may_break_from_an_allowed_state(goal: Goal) → bool ∈ bool where ¬ is_true(goal) ⇒ self
+  via observed.observed
 
 section prove_verdicts
 
@@ -120,7 +127,7 @@ pub opaque record Decided { pub goal: Goal, verdict: Verdict }
     | (_, Ruling.holds { @evidence }) → ¬ evidence.shows()
     | (_, _) → true
   )
-  pub op undecided_call(self) → Law? = (
+  pub op undecided_call(self) → Claim? = (
     match self.verdict
     | Verdict.undecided { @why } when self.goal.form = GoalForm.can_take → why.call
     | _ → none
@@ -130,8 +137,13 @@ pub enum LawOrigin = assumed | of_std | of_design | stated
   subset asked = of_design | stated
 pub record Law { claim: Claim, origin: LawOrigin }
 
+pub fn is_so(law: Law) → bool ∈ bool where law.origin = LawOrigin.of_std ⇒ self
+  via observed.observed
+pub fn are_so(laws: set[Law]) → bool = ∀ law ∈ laws · is_so(law)
+
 pub fn may_rest_on(goal: Goal, law: Law) → bool = (
-  match goal.law | none → true | @origin → law_rank(law.origin) < law_rank(origin)
+  law.claim ≠ goal.claim
+  ∧ (match goal.law | none → true | @origin → law_rank(law.origin) < law_rank(origin))
 )
 fn law_rank(origin: LawOrigin) → NonNeg
   | LawOrigin.assumed → 0
@@ -158,7 +170,9 @@ pub interface Shows
   op shows(goal: Goal, steps: NonNeg) → set[Law]?
 
 rule what_shows_a_goal_shows_the_truth must when Shows.shows then (
-  answer ≠ none ⇒ is_true(goal) ∧ (∀ law ∈ answer · may_rest_on(goal, law))
+  match answer
+  | none → true
+  | @laws → (are_so(laws) ⇒ is_true(goal)) ∧ (∀ law ∈ laws · may_rest_on(goal, law))
 )
 
 pub opaque record Prover { limits: ProverLimits, shower: Shows? = none }
@@ -173,11 +187,25 @@ pub opaque record Prover { limits: ProverLimits, shower: Shows? = none }
     )
     rule no_law_is_a_reason_for_itself must then (
       match result
-      | Result.ok { value = @said } → (∀ law ∈ said.laws() · may_rest_on(goal, law))
+      | Result.ok { value = @said } → (
+        ∀ law ∈ said.laws() · law.claim ≠ goal.claimed() ∧ may_rest_on(goal, law)
+      )
+      | _ → true
+    )
+    rule a_goal_shown_is_true_where_its_laws_are must then (
+      match result
+      | Result.ok { value = @said } → (
+        match said.ruling()
+        | Ruling.holds { @evidence } when evidence.shows() → are_so(said.laws()) ⇒ is_true(goal)
+        | _ → true
+      )
       | _ → true
     )
     rule the_goal_decided_is_the_goal_asked must then (
       match result | Result.ok { value = @said } → said.goal = goal | _ → true
     )
 
-pub const default_limits: ProverLimits ∈ ProverLimits where self.timeline_points ≥ 1
+pub const default_limits: ProverLimits = ProverLimits {
+  work_budget = 20_000_000,
+  timeline_points = 2048
+}

@@ -13,6 +13,7 @@ enum Every =
   | within { a: set[Val], b: set[Val] }
   | no_members { held: set[Val] }
   | not_held { map: map[Val, Val], value: Val }
+  | not_given { ranged: set[Val], made: map[Val, Val], value: Val }
   | in_none { ranged: set[Val], inside: map[Val, set[Val]], value: Val }
 
 fn said_of(said: Every, one: Val) → bool = (
@@ -24,6 +25,7 @@ fn said_of(said: Every, one: Val) → bool = (
   | Every.within { @a, @b } → one ∈ a ⇒ one ∈ b
   | Every.no_members { @held } → one ∉ held
   | Every.not_held { @map, @value } → lookup(map, one) ≠ value
+  | Every.not_given { @ranged, @made, @value } → one ∈ ranged ⇒ lookup(made, one) ≠ value
   | Every.in_none { @ranged, @inside, @value } → (
     one ∈ ranged ⇒ (match lookup(inside, one) | none → true | @members → value ∉ members)
   )
@@ -38,9 +40,42 @@ fn is_fact(said: Every) → bool = (
   | Every.within { @a, @b } → a ⊆ b
   | Every.no_members { @held } → held = {}
   | Every.not_held { @map, @value } → ¬ (∃ k ∈ sets.keys(map) · lookup(map, k) = value)
+  | Every.not_given { @ranged, @made, @value } → ¬ (∃ one ∈ ranged · lookup(made, one) = value)
   | Every.in_none { @ranged, @inside, @value } → ¬ (
     ∃ one ∈ ranged · match lookup(inside, one) | none → false | @members → value ∈ members
   )
 )
   rule is_fact_at_each_value_that_comes_up must when result then ∀ one ∈ Val · said_of(said, one)
   rule is_fact_unless_some_value_fails_it must when ¬ result then ∃ one ∈ Val · ¬ said_of(said, one)
+
+section what_a_collection_has
+
+enum Joined = in_either | in_both | in_the_first_alone
+
+fn joined(how: Joined, a: set[Val], b: set[Val]) → set[Val] = (
+  match how | Joined.in_either → a ∪ b | Joined.in_both → a ∩ b | Joined.in_the_first_alone → a ∖ b
+)
+
+fn is_in_joined(how: Joined, one: Val, a: set[Val], b: set[Val]) → bool = (
+  match how
+  | Joined.in_either → one ∈ a ∨ one ∈ b
+  | Joined.in_both → one ∈ a ∧ one ∈ b
+  | Joined.in_the_first_alone → one ∈ a ∧ one ∉ b
+)
+  rule is_in_joined_is_membership must then result = (one ∈ joined(how, a, b))
+
+fn held_last(pairs: list[(Val, Val)], key: Val) → Val?
+  | [], _ → none
+  | [@first, ...@rest], _ → (
+    match held_last(rest, key)
+    | none → (match first.0 = key | true → first.1 | false → none)
+    | @held → held
+  )
+  rule held_last_is_there_where_a_pair_has_the_key must then (
+    result = none ⇔ ¬ (∃ pair ∈ pairs · pair.0 = key)
+  )
+
+fn is_given_by_a_range(one: ratio, low: int, high: int) → bool = one ∈ int ∧ low ≤ one ∧ one ≤ high
+rule r_a_number_between_two_whole_ones_is_given_by_no_range must then (
+  ∀ low, high ∈ int · ¬ is_given_by_a_range(low + 1 / 2, low, high)
+)

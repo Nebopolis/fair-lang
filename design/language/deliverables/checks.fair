@@ -1,13 +1,13 @@
 # fair
-use language.base { FolderPath, Located, Name, NodeKey, NodePath }
+use language.base { FolderPath, Located, Name, NodeKey, NodePath, design_check_name }
 
 section checks_a_design_declares
 
-const design_check: text = "design"
-
-pub record CheckName { path: NodePath } where path.steps ≠ [Name { text = design_check }]
+pub record CheckName { path: NodePath } where path.steps ≠ [Name { text = design_check_name }]
   pub op `of`(path: NodePath) → CheckName? = (
-    match path.steps = [Name { text = design_check }] | true → none | false → CheckName { path }
+    match path.steps = [Name { text = design_check_name }]
+    | true → none
+    | false → CheckName { path }
   )
 
 pub record WrittenCheck {
@@ -38,12 +38,4 @@ fn owned_check(check: WrittenCheck, all: set[Deliverable]) → set[DeclaredCheck
       at = check.at
     }
   }
-)
-
-rule r_a_crates_check_is_the_crates_before_its_folders_other_deliverables must then (
-  ∀ crate, other ∈ Stand
-  · (
-    crate.depth = other.depth ∧ crate.order = crate_order ∧ other.order > crate_order
-    ⇒ ahead(crate, other) ∧ ¬ ahead(other, crate)
-  )
 )

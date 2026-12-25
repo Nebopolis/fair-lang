@@ -1,5 +1,8 @@
 # fair
-use language { RowOutcome, verdict_word }
+use language { JudgedGoal, verdict_word }
+use std.observed { observed, outside }
+use std.sets
+use language.check { RowOutcome }
 
 section what_a_second_prover_finds
 
@@ -10,8 +13,24 @@ enum Verdict = shown | along_runs | broken | left
 pub record CrossedGoal { goal: text, verdict: text, found: Found, contradicts: text? }
   pub op stands(self) → Stands = stands_of(verdict_of(self.verdict), self.found)
 
+pub record Crossing {
+  goals: list[CrossedGoal],
+  unasked: map[text, (int where self ≥ 0)],
+  kept: (int where self ≥ 0)
+}
+component z3
+  via outside
 pub record Z3 { seconds: (int where self ≥ 0), std: bool, at_once: (int where self ≥ 1) }
-pub record Crossing { goals: list[CrossedGoal], unasked: map[text, int] }
+  pub op cross(self, judged: list[JudgedGoal]) → Result[Crossing, text]
+    rule r_each_goal_is_asked_or_counted_as_not_asked must then (
+      match result
+      | Result.err { etc } → true
+      | Result.ok { @value } → (
+        length(value.goals) + (sum n ∈ sets.values(value.unasked) · n) ≥ length(judged)
+        ∧ (∀ g ∈ value.goals · g.verdict = law_taken ∨ (∃ j ∈ judged · j.verdict = g.verdict))
+      )
+    )
+    via observed { of = z3 }
 
 const law_taken: text = "taken"
 const along_every_run: text = "holds along every run"
@@ -52,17 +71,36 @@ fn unshown(a: Answer) → Found
   | Answer.unknown { @why } → Found.open { why }
   | Answer.sat { etc } → Found.open { why = "a model" }
 
-fn found_always(fails: Answer) → Found = (
-  match (fails = Answer.unsat, is_model(fails))
+enum Asks = always | sometimes | stated | takes | kept
+record Answers { fails: Answer, holds: Answer, given: Answer, bare: Answer }
+fn shown_by(refuted: Answer) → Found = (
+  match (refuted = Answer.unsat, is_model(refuted))
   | (true, _) → Found.holds
   | (_, true) → Found.breaks
-  | _ → unshown(fails)
+  | _ → unshown(refuted)
 )
-fn found_sometimes(holds: Answer) → Found = (
-  match (holds = Answer.unsat, is_model(holds))
+fn met_by(met: Answer) → Found = (
+  match (met = Answer.unsat, is_model(met))
   | (true, _) → Found.breaks
   | (_, true) → Found.holds
-  | _ → unshown(holds)
+  | _ → unshown(met)
+)
+fn found(asks: Asks, a: Answers) → Found = (
+  match asks
+  | Asks.always → shown_by(a.fails)
+  | Asks.sometimes → met_by(a.holds)
+  | Asks.stated → (
+    match met_by(a.holds) is open ∧ a.fails = Answer.unsat
+    | true → Found.holds
+    | false → met_by(a.holds)
+  )
+  | Asks.takes → (match a.given = Answer.unsat | true → shown_by(a.bare) | false → met_by(a.given))
+  | Asks.kept → (
+    match (a.fails = Answer.unsat, a.holds = Answer.unsat)
+    | (true, _) → Found.holds
+    | (_, true) → shown_by(a.given)
+    | _ → Found.open { why = "some values it leaves meet the claim, and some may not" }
+  )
 )
 fn first_left_open(each_found: list[Found]) → text ∈ text where (
   (∃ f ∈ each_found · f is open) ⇒ Found.open { why = self } ∈ each_found
@@ -77,14 +115,36 @@ rule r_a_goal_holds_only_where_each_question_does must then (
   ∀ each_found ∈ list[Found]
   · found_of(each_found) = Found.holds ⇔ (∀ f ∈ each_found · f = Found.holds)
 )
+rule r_an_answer_that_says_nothing_decides_nothing must then (
+  ∀ asks ∈ Asks
+  · (
+    ∀ why ∈ text
+    · (
+      found(
+        asks,
+        Answers {
+          fails = Answer.unknown { why },
+          holds = Answer.unknown { why },
+          given = Answer.unknown { why },
+          bare = Answer.unknown { why }
+        }
+      )
+      is open
+    )
+  )
+)
+rule r_a_goal_breaks_only_where_a_model_or_a_refutation_says_so must then (
+  ∀ asks ∈ Asks
+  · (
+    ∀ a ∈ Answers
+    · found(asks, a) = Found.breaks ⇒ is_model(a.fails) ∨ a.holds = Answer.unsat ∨ is_model(a.bare)
+  )
+)
 rule r_a_model_that_leaves_something_open_decides_nothing must then (
   ∀ left ∈ list[text]
   · (
     left ≠ []
-    ⇒ (
-      found_always(Answer.sat { open = left }) is open
-      ∧ found_sometimes(Answer.sat { open = left }) is open
-    )
+    ⇒ shown_by(Answer.sat { open = left }) is open ∧ met_by(Answer.sat { open = left }) is open
   )
 )
 

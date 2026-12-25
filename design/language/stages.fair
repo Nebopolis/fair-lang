@@ -1,24 +1,24 @@
 # fair
 use std.observed { observed }
+use language.prove { ProverLimits, default_limits }
 
 section what_a_design_builds_once
 
-pub enum ProverLimits = default | chosen { work: int, timeline: int }
 enum StageState = unasked | built
-enum StageAsk = asked_by_default via observed | asked_with_limits via observed
+enum StageAsk = asked { limits: ProverLimits } via observed
 
-record Stage { state: StageState, kept_from: StageAsk? }
+record Stage { state: StageState, kept_from: ProverLimits? }
 var stage: Stage
 
 effect keep_what_was_found writes stage.kept_from
-  rule r_what_is_kept_is_what_default_limits_found must then (
-    stage.kept_from' = StageAsk.asked_by_default
-  )
+  rule r_what_is_kept_is_what_default_limits_found must then stage.kept_from' = default_limits
 
 machine found_stage over stage.state on StageAsk initial unasked terminal built
-  unasked on asked_by_default → built do keep_what_was_found
-  unasked on asked_with_limits → stay
+  unasked on asked { @limits }
+    | limits = default_limits → built do keep_what_was_found
+    | else → stay
+  built on asked → stay
   rule r_only_the_default_limits_give_the_answer_kept must then (
-    kept_from ≠ StageAsk.asked_with_limits
+    kept_from = none ∨ kept_from = default_limits
   )
   rule r_an_answer_is_kept_once_built must then state = StageState.built ⇒ kept_from ≠ none

@@ -17,7 +17,8 @@ const READERS: &[&[&str]] = &[
     &["questions", "@"],
     &["obligations", "@"],
     &["audit", "@"],
-    &["view", "v", "-", "--dir", "@"],
+    // This crate's manifest stands for a command's output.
+    &["view", "v", "Cargo.toml", "--dir", "@"],
     &["costs", "@"],
     &["show", "m", "--dir", "@"],
     &["refs", "m", "--dir", "@"],
@@ -171,4 +172,144 @@ fn an_argument_that_matches_nothing_is_refused() {
     }
     let why = fair(&["verify", "@"], &scratch.path().join("still")).unwrap_err();
     assert!(why.contains("declares no state machine"), "{why}");
+}
+
+/// A design in a folder of its own that adds `more` to [`DESIGN`], with the folder that holds it.
+fn design_with(more: &str) -> (Scratch, std::path::PathBuf) {
+    let scratch = Scratch::new().unwrap();
+    let design = scratch.path().join("design");
+    write(&design.join("x.fair"), &format!("{DESIGN}{more}"));
+    (scratch, design)
+}
+
+#[test]
+fn a_verify_that_rejects_unregistered_deliverables_fails_on_one() {
+    let (_scratch, design) = design_with("deliver.service api { path = \"../api\" }\n");
+    let (passed, said) = fair(&["verify", "@"], &design).unwrap();
+    assert!(passed, "{said}");
+    let (passed, said) = fair(&["verify", "@", "--strict-deliverables"], &design).unwrap();
+    assert!(!passed && said.contains("deliver.service"), "{said}");
+}
+
+#[test]
+fn coverage_is_required_only_of_what_can_cover() {
+    let parsed = |more: &[&str]| {
+        let words = ["fair", "verify", "design", "--require-coverage"];
+        Cli::try_parse_from(words.iter().chain(more)).map(|_| ())
+    };
+    let why = parsed(&[]).unwrap_err().to_string();
+    assert!(
+        why.contains("--traces") && why.contains("--probes"),
+        "{why}"
+    );
+    for covers in [
+        &["--traces", "t.jsonl"][..],
+        &["--probes"],
+        &["--probes-dir", "probes"],
+        &["--write-probes"],
+    ] {
+        assert!(parsed(covers).is_ok(), "{covers:?}");
+    }
+}
+
+#[test]
+fn a_probe_that_did_not_run_covers_no_node() {
+    let (scratch, design) = design_with(
+        "use std.observed { observed, outside }\ncomponent host\n  via outside\n\
+         fn seen → int ∈ int where self ≥ 1\n  via observed { of = host }\n",
+    );
+    let probe = |command: &str| {
+        write(
+            &scratch.path().join("verify/probes/one.toml"),
+            &format!(
+                "name = \"p\"\nnode = \"seen\"\nmetric = \"m\"\n\
+                 command = \"{command}\"\nallow_unavailable = true\n"
+            ),
+        );
+        fair(&["verify", "@", "--probes", "--require-coverage"], &design).unwrap()
+    };
+    let (passed, said) = probe("true");
+    assert!(passed && said.contains("grounded 1/1"), "{said}");
+    for absent in ["no-such-program", "false"] {
+        let (passed, said) = probe(absent);
+        let uncovered = said.contains("uncovered observed node `seen`");
+        assert!(!passed && uncovered, "{absent}: {said}");
+    }
+}
+
+#[test]
+fn a_verify_says_nothing_of_a_design_with_a_file_that_does_not_read() {
+    let (_scratch, design) = design_with("fn (\n");
+    let why = fair(&["verify", "@"], &design).unwrap_err();
+    assert!(why.contains("x.fair"), "{why}");
+}
+
+#[test]
+fn what_reads_a_machine_is_refused_with_z3_too() {
+    let scratch = Scratch::new().unwrap();
+    let still = scratch.path().join("design");
+    write(&still.join("x.fair"), "# fair 1.0\nenum st = idle | busy\n");
+    let file = scratch.path().join("w.jsonl");
+    let named = file.display().to_string();
+    for asked in [
+        &["--witnesses", &named][..],
+        &["--traces", &named],
+        &["--product"],
+        &["--tlc"],
+    ] {
+        let words = [&["verify", "@", "--z3"], asked].concat();
+        let why = fair(&words, &still).unwrap_err();
+        assert!(
+            why.contains("declares no state machine"),
+            "{asked:?}: {why}"
+        );
+    }
+    assert!(!fair_os::Disk::exists(&file));
+}
+
+#[test]
+fn a_scoped_check_fails_on_what_lies_below_its_folder_and_on_a_file_left_out() {
+    let (_scratch, design) = design_with("");
+    write(
+        &design.join("jobs/jobs.fair"),
+        "# fair\nenum a = one | two\n",
+    );
+    write(
+        &design.join("jobs/runners/r.fair"),
+        "# fair\nconst n: int = missing\n",
+    );
+    fair(&["fmt", "@"], &design).unwrap();
+    let (passed, said) = fair(&["check", "@", "jobs"], &design).unwrap();
+    assert!(!passed && said.contains("missing"), "{said}");
+    let (passed, said) = fair(&["check", "@", "m"], &design).unwrap();
+    assert!(passed, "{said}");
+    write(&design.join("jobs/runners/r.fair"), "# fair\nfn (\n");
+    let (passed, said) = fair(&["check", "@", "m"], &design).unwrap();
+    assert!(!passed && said.contains("r.fair"), "{said}");
+}
+
+#[test]
+fn a_row_of_the_ids_table_that_does_not_read_is_neither_lost_nor_passed_over() {
+    let (_scratch, design) = design_with("");
+    fair(&["fmt", "@"], &design).unwrap();
+    let ids = design.join("meta/ids.tsv");
+    let read = || {
+        let Whole(text) = fair_os::Disk::read::<Whole>(&ids)
+            .unwrap()
+            .present()
+            .unwrap()
+            .unwrap();
+        text
+    };
+    let broken = read().replacen("\trecord\t", "\trecrod\t", 1);
+    write(&ids, &broken);
+    for words in [
+        &["fmt", "@"][..],
+        &["fmt", "@", "--check"],
+        &["check", "@", "m"],
+    ] {
+        let (passed, said) = fair(words, &design).unwrap();
+        assert!(!passed && said.contains("ids.tsv"), "{words:?}: {said}");
+    }
+    assert_eq!(read(), broken);
 }

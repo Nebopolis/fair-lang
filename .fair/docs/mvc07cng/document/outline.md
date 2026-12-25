@@ -37,7 +37,7 @@ tie: carries m18fgyva:src/trace.rs write_jsonl_trace_file
 pub enum RowOutcome =
 | holds { evidence: EvidenceKind }
 | breaks
-| undecided
+| undecided { blocker: BlockerKind }
 | faulted
 | assumed
 | not_asked
@@ -45,21 +45,10 @@ pub enum RowOutcome =
       match self | RowOutcome.holds { @evidence } → evidence.shows() | _ → false
     )
 ```
-tie: carries tg5w6s9t:src/checked.rs <LedgerRow as fmt::Display>::fmt
-tie: carries tg5w6s9t:src/checked.rs Ledger
-tie: carries tg5w6s9t:src/checked.rs Ledger::rows
-tie: carries tg5w6s9t:src/checked.rs LedgerRow
-tie: carries tg5w6s9t:src/checked.rs LedgerRow::assumed
-tie: carries tg5w6s9t:src/checked.rs LedgerRow::became
-tie: carries tg5w6s9t:src/checked.rs LedgerRow::design_file
-tie: carries tg5w6s9t:src/checked.rs LedgerRow::is_assumption
-tie: carries tg5w6s9t:src/checked.rs LedgerRow::node
-tie: carries tg5w6s9t:src/checked.rs LedgerRow::outcome
-tie: carries tg5w6s9t:src/checked.rs LedgerRow::reason
-tie: carries tg5w6s9t:src/checked.rs LedgerRow::step
-tie: carries tg5w6s9t:src/design.rs Design::ledger
-tie: carries tg5w6s9t:src/found.rs Placer::row
-tie: carries tg5w6s9t:src/found.rs row
+tie: carries brwbsx4t:src/ledger.rs <Became as fmt::Display>::fmt
+tie: carries brwbsx4t:src/ledger.rs Became::is_assumption
+tie: carries brwbsx4t:src/ledger.rs RowOutcome
+tie: carries brwbsx4t:src/ledger.rs RowOutcome::is_shown
 
 ## Write your first design
 

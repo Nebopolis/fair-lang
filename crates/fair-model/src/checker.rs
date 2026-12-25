@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use fair_lang::{Design, MachineTransition, StateFieldSpec};
+use fair_lang::{Design, MachineTransition, StateExpr, StateFieldSpec};
 use fair_os::{End, Processes, Run, Runner as _, Scratch};
 
 use crate::lower::{LoweredMachine, emit_lowered, lower_design};
@@ -36,7 +36,7 @@ pub enum CheckOutcome {
         /// The bounds that cut states or successors off the search, so the pass covers only part of the space; none where it searched the whole space.
         cut: Option<Cut>,
     },
-    /// A reachable non-terminal state has zero outgoing transitions (deadlock).
+    /// A reachable non-terminal state that no transition and no exit leaves (deadlock).
     Deadlock {
         /// Deadlocked state name.
         state: String,
@@ -92,7 +92,7 @@ pub trait ModelChecker {
 /// Pure-Rust explicit-state BFS model checker over [`LoweredMachine`].
 ///
 /// Explores every reachable state from `initial`, checks state-set membership
-/// (`TypeOK` / `NoInvalidState`), detects non-terminal deadlocks, and computes
+/// (`TypeOK` / `NoInvalidState`), detects non-terminal deadlocks that no exit leaves, and computes
 /// shortest counterexample traces and unreachable states without any JVM.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BuiltinChecker;
@@ -103,111 +103,7 @@ impl ModelChecker for BuiltinChecker {
     }
 
     fn check(&self, machine: &LoweredMachine) -> CheckOutcome {
-        if !machine.finite_fields.is_empty() || !machine.invariants.is_empty() {
-            return check_with_fields(machine);
-        }
-        let valid_states: BTreeSet<&str> = machine.states.iter().map(String::as_str).collect();
-        let terminal: BTreeSet<&str> = machine.terminal.iter().map(String::as_str).collect();
-
-        let mut outgoing: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
-        for tr in &machine.transitions {
-            outgoing
-                .entry(tr.from.as_str())
-                .or_default()
-                .push((tr.event.as_str(), tr.to.as_str()));
-        }
-
-        let seeds: Vec<&str> = if machine.initial.is_empty() {
-            machine.states.iter().map(String::as_str).collect()
-        } else {
-            machine.initial.iter().map(String::as_str).collect()
-        };
-
-        let mut visited: BTreeMap<&str, (usize, Vec<TraceStep>)> = BTreeMap::new();
-        let mut queue: VecDeque<&str> = VecDeque::new();
-        for seed in seeds {
-            if !valid_states.contains(seed) {
-                return CheckOutcome::Violation {
-                    property: format!("initial state `{seed}` is not in States"),
-                    trace: vec![TraceStep {
-                        state: seed.to_owned(),
-                        event: "INIT".to_owned(),
-                    }],
-                };
-            }
-            if !visited.contains_key(seed) {
-                let trace = vec![TraceStep {
-                    state: seed.to_owned(),
-                    event: "INIT".to_owned(),
-                }];
-                visited.insert(seed, (0, trace));
-                queue.push_back(seed);
-            }
-        }
-
-        let mut transitions_explored = 0usize;
-        let mut diameter = 0usize;
-
-        while let Some(cur) = queue.pop_front() {
-            let (depth, trace) = match visited.get(cur) {
-                Some((d, t)) => (*d, t.clone()),
-                None => continue,
-            };
-            diameter = diameter.max(depth);
-            let edges = outgoing.get(cur).map_or(&[][..], Vec::as_slice);
-            if edges.is_empty() && !terminal.contains(cur) && !machine.transitions.is_empty() {
-                return CheckOutcome::Deadlock {
-                    state: cur.to_owned(),
-                    trace,
-                };
-            }
-            for &(ev, next) in edges {
-                transitions_explored += 1;
-                if !valid_states.contains(next) {
-                    let mut bad_trace = trace.clone();
-                    bad_trace.push(TraceStep {
-                        state: next.to_owned(),
-                        event: ev.to_owned(),
-                    });
-                    return CheckOutcome::Violation {
-                        property: format!("state `{next}` reached via `{ev}` is not in States"),
-                        trace: bad_trace,
-                    };
-                }
-                if !visited.contains_key(next) {
-                    let mut next_trace = trace.clone();
-                    next_trace.push(TraceStep {
-                        state: next.to_owned(),
-                        event: ev.to_owned(),
-                    });
-                    visited.insert(next, (depth + 1, next_trace));
-                    queue.push_back(next);
-                }
-            }
-        }
-
-        let unreachable_states: Vec<String> = machine
-            .states
-            .iter()
-            .filter(|s| !visited.contains_key(s.as_str()))
-            .cloned()
-            .collect();
-
-        let reachable: BTreeSet<&str> = visited.keys().copied().collect();
-        let trap_cycles = if terminal.is_empty() {
-            Vec::new()
-        } else {
-            find_non_terminal_trap_cycles(&reachable, &outgoing, &terminal)
-        };
-
-        CheckOutcome::Passed {
-            distinct_states: visited.len(),
-            transitions_explored,
-            diameter,
-            unreachable_states,
-            trap_cycles,
-            cut: None,
-        }
+        search(machine)
     }
 }
 
@@ -421,7 +317,7 @@ fn transition_violation(
 
 /// Explicit-state BFS over `(phase, finite_fields)` checking all lowered `rule ... for M`
 /// invariants, state-set membership, deadlocks, unreachable phases, and non-terminal trap cycles.
-fn check_with_fields(machine: &LoweredMachine) -> CheckOutcome {
+fn search(machine: &LoweredMachine) -> CheckOutcome {
     let valid_states: BTreeSet<&str> = machine.states.iter().map(String::as_str).collect();
     let terminal: BTreeSet<&str> = machine.terminal.iter().map(String::as_str).collect();
     let mut by_from: BTreeMap<&str, Vec<&MachineTransition>> = BTreeMap::new();
@@ -439,6 +335,8 @@ fn check_with_fields(machine: &LoweredMachine) -> CheckOutcome {
     let mut transitions_explored = 0usize;
     let mut diameter = 0usize;
     let mut phase_edges: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
+    // The phases a run ends in: the terminal ones, and each an exit leaves.
+    let mut ends = terminal.clone();
 
     while let Some(cur) = queue.pop_front() {
         let Some((depth, trace)) = visited.get(&cur).map(|(d, t)| (*d, t.clone())) else {
@@ -446,17 +344,14 @@ fn check_with_fields(machine: &LoweredMachine) -> CheckOutcome {
         };
         diameter = diameter.max(depth);
         let env = cur.field_map(&machine.finite_fields);
-        let candidates = by_from
-            .get(cur.phase.as_str())
-            .map_or(&[][..], Vec::as_slice);
         let mut enabled = 0usize;
 
-        for tr in candidates {
-            if let Some(guard) = &tr.guard_expr
-                && !guard.may_hold(&cur.phase, &env, &machine.inputs)
-            {
-                continue;
-            }
+        let opens = |guard: Option<&StateExpr>| {
+            guard.is_none_or(|guard| guard.may_hold(&cur.phase, &env, &machine.inputs))
+        };
+
+        let steps = by_from.get(cur.phase.as_str()).into_iter().flatten();
+        for tr in steps.filter(|tr| opens(tr.guard_expr.as_ref())) {
             let (successors, cut_here) =
                 apply_transition_updates(&cur, tr, &machine.finite_fields, MAX_MOVE_SUCCESSORS);
             successors_cut |= cut_here;
@@ -492,8 +387,11 @@ fn check_with_fields(machine: &LoweredMachine) -> CheckOutcome {
             }
         }
 
-        if enabled == 0 && !terminal.contains(cur.phase.as_str()) && !machine.transitions.is_empty()
-        {
+        let mut exits = machine.exits.iter().filter(|exit| exit.from == cur.phase);
+        let exit = exits.find(|exit| opens(exit.guard_expr.as_ref()));
+        ends.extend(exit.map(|exit| exit.from.as_str()));
+        let ended = exit.is_some() || terminal.contains(cur.phase.as_str());
+        if enabled == 0 && !ended && !machine.transitions.is_empty() {
             return CheckOutcome::Deadlock {
                 state: cur.label(&machine.finite_fields),
                 trace,
@@ -511,7 +409,7 @@ fn check_with_fields(machine: &LoweredMachine) -> CheckOutcome {
     let trap_cycles = if terminal.is_empty() {
         Vec::new()
     } else {
-        find_non_terminal_trap_cycles(&reachable_phases, &phase_edges, &terminal)
+        find_non_terminal_trap_cycles(&reachable_phases, &phase_edges, &ends)
     };
 
     CheckOutcome::Passed {
@@ -528,13 +426,13 @@ fn check_with_fields(machine: &LoweredMachine) -> CheckOutcome {
 }
 
 /// Computes strongly connected components (Tarjan's algorithm) over `reachable`
-/// and returns every bottom SCC whose states are all non-terminal and have at
-/// least one internal edge (a livelock / trap cycle that can never reach any
-/// terminal state).
+/// and returns every bottom SCC none of whose states is in `ends`, where a run
+/// ends, and that has at least one internal edge (a livelock / trap cycle that
+/// can never end).
 fn find_non_terminal_trap_cycles(
     reachable: &BTreeSet<&str>,
     outgoing: &BTreeMap<&str, Vec<(&str, &str)>>,
-    terminal: &BTreeSet<&str>,
+    ends: &BTreeSet<&str>,
 ) -> Vec<Vec<String>> {
     struct Tarjan<'a> {
         index: usize,
@@ -609,7 +507,7 @@ fn find_non_terminal_trap_cycles(
 
     let mut traps = Vec::new();
     for scc in tarjan.sccs {
-        if scc.iter().any(|s| terminal.contains(s)) {
+        if scc.iter().any(|s| ends.contains(s)) {
             continue;
         }
         let members: BTreeSet<&str> = scc.iter().copied().collect();
@@ -669,9 +567,13 @@ pub enum ProductOutcome {
     },
 }
 
-/// Builds initial product state tuples bounded by `limit`.
-fn product_initials(machines: &[LoweredMachine], limit: usize) -> Vec<Vec<&str>> {
+/// Where a machine stands in a product once an exit has ended its run, which no state's name spells.
+const ENDED: &str = "→ exit";
+
+/// Builds initial product state tuples up to `limit`, and whether the bound cut some.
+fn product_initials(machines: &[LoweredMachine], limit: usize) -> (Vec<Vec<&str>>, bool) {
     let mut tuples: Vec<Vec<&str>> = vec![Vec::new()];
+    let mut cut = false;
     for m in machines {
         let seeds: Vec<&str> = if m.initial.is_empty() {
             m.states.iter().map(String::as_str).collect()
@@ -682,6 +584,7 @@ fn product_initials(machines: &[LoweredMachine], limit: usize) -> Vec<Vec<&str>>
         for prefix in &tuples {
             for &s in &seeds {
                 if next.len() >= limit {
+                    cut = true;
                     break;
                 }
                 let mut tuple = prefix.clone();
@@ -691,10 +594,11 @@ fn product_initials(machines: &[LoweredMachine], limit: usize) -> Vec<Vec<&str>>
         }
         tuples = next;
     }
-    tuples
+    (tuples, cut)
 }
 
-/// Computes every enabled synchronized/interleaved move from `cur`.
+/// Computes every enabled synchronized/interleaved move from `cur`. A machine whose run has ended
+/// takes part in none, and one that stays on an event hears it with no move of its own.
 fn product_moves<'a>(
     machines: &'a [LoweredMachine],
     event_owners: &BTreeMap<&'a str, Vec<usize>>,
@@ -702,32 +606,41 @@ fn product_moves<'a>(
 ) -> Vec<(&'a str, Vec<&'a str>)> {
     let mut next_moves: Vec<(&'a str, Vec<&'a str>)> = Vec::new();
     for (&ev, owners) in event_owners {
-        let mut per_owner_targets: Vec<Vec<&'a str>> = Vec::with_capacity(owners.len());
+        let mut hearing: Vec<(usize, Vec<&'a str>)> = Vec::with_capacity(owners.len());
+        let mut moves = false;
         let mut all_enabled = true;
         for &m_idx in owners {
             let s = cur[m_idx];
-            let targets: Vec<&'a str> = machines[m_idx]
-                .transitions
-                .iter()
+            if s == ENDED {
+                continue;
+            }
+            let machine = &machines[m_idx];
+            let steps = (machine.transitions.iter())
                 .filter(|tr| tr.from == s && tr.event == ev)
-                .map(|tr| tr.to.as_str())
-                .collect();
+                .map(|tr| tr.to.as_str());
+            let exits = (machine.exits.iter())
+                .filter(|exit| exit.from == s && exit.event == ev)
+                .map(|_| ENDED);
+            let mut targets: Vec<&'a str> = steps.chain(exits).collect();
+            moves |= !targets.is_empty();
+            let stays = (machine.stays.iter()).any(|pair| pair.state == s && pair.event == ev);
+            targets.extend(stays.then_some(s));
             if targets.is_empty() {
                 all_enabled = false;
                 break;
             }
-            per_owner_targets.push(targets);
+            hearing.push((m_idx, targets));
         }
-        if !all_enabled {
+        if !all_enabled || !moves {
             continue;
         }
         let mut combos: Vec<Vec<&'a str>> = vec![cur.to_vec()];
-        for (&m_idx, targets) in owners.iter().zip(per_owner_targets.iter()) {
+        for (m_idx, targets) in &hearing {
             let mut expanded = Vec::new();
             for base in &combos {
                 for &to in targets {
                     let mut next_state = base.clone();
-                    next_state[m_idx] = to;
+                    next_state[*m_idx] = to;
                     expanded.push(next_state);
                 }
             }
@@ -779,7 +692,8 @@ pub fn check_product(machines: &[LoweredMachine], max_states: usize) -> ProductO
 
     let mut visited: BTreeMap<Vec<&str>, (usize, Vec<ProductStep>)> = BTreeMap::new();
     let mut queue: VecDeque<Vec<&str>> = VecDeque::new();
-    for init in product_initials(machines, limit) {
+    let (initials, mut truncated) = product_initials(machines, limit);
+    for init in initials {
         if !visited.contains_key(&init) {
             let step = ProductStep {
                 event: "INIT".to_owned(),
@@ -793,7 +707,6 @@ pub fn check_product(machines: &[LoweredMachine], max_states: usize) -> ProductO
     let any_has_transitions = machines.iter().any(|m| !m.transitions.is_empty());
     let mut transitions_explored = 0usize;
     let mut diameter = 0usize;
-    let mut truncated = false;
 
     while let Some(cur) = queue.pop_front() {
         let Some((depth, trace)) = visited.get(&cur).map(|(d, t)| (*d, t.clone())) else {
@@ -804,7 +717,7 @@ pub fn check_product(machines: &[LoweredMachine], max_states: usize) -> ProductO
         let all_terminal = cur
             .iter()
             .enumerate()
-            .all(|(i, s)| terminals[i].contains(s));
+            .all(|(i, s)| *s == ENDED || terminals[i].contains(s));
 
         if next_moves.is_empty() && !all_terminal && any_has_transitions {
             return ProductOutcome::Deadlock {

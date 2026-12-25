@@ -1,0 +1,75 @@
+# fair
+use language.names { MachineId, RuleId }
+use language.sema { Start }
+
+section starts_a_rule_leaves
+
+fn asked_as_start(rests: Start?) → Start? = (
+  match rests | @start when start ≠ none ∧ ¬ start.is_alone() → start | _ → none
+)
+  rule a_rule_nothing_bears_on_is_asked_of_any_state must then (
+    rests = none ∨ rests.is_alone() ⇒ result = none
+  )
+
+enum FirstFound = can | cannot { used: set[RuleId] } | unsaid
+
+record NoStart {
+  asked: RuleId,
+  of: MachineId?,
+  beside: set[RuleId],
+  is_one: bool,
+  is_instance: bool
+} where asked ∉ beside
+
+enum SaidAtStart = holds | left_to_another | breaks { why: NoStart } | undecided
+  subset well = holds | left_to_another
+
+fn first_state_of(start: Start, asked: RuleId, found: FirstFound) → SaidAtStart = (
+  match found
+  | FirstFound.can → SaidAtStart.holds
+  | FirstFound.unsaid → SaidAtStart.undecided
+  | FirstFound.cannot { @used } → (
+    match asked ∉ used ∧ (∃ one ∈ used · start.is_asked_apart(one))
+    | true → SaidAtStart.left_to_another
+    | false → SaidAtStart.breaks { why = no_start(start, asked, used) }
+  )
+)
+  rule what_is_left_to_another_goal_is_asked_there must then (
+    result = SaidAtStart.left_to_another
+    ⇒ (
+      match found
+      | FirstFound.cannot { @used } → (∃ one ∈ used · start.is_asked_apart(one))
+      | _ → false
+    )
+  )
+  rule a_clash_the_rule_asked_has_a_part_in_is_told must then (
+    match found | FirstFound.cannot { @used } → asked ∈ used ⇒ result is breaks | _ → true
+  )
+
+fn no_start(start: Start, asked: RuleId, used: set[RuleId]) → NoStart = NoStart {
+  asked,
+  of = (
+    match (nth(start.there, 0), nth(start.first, 0))
+    | (@one, _) when one ≠ none → one.id
+    | (_, @one) when one ≠ none → one.id
+    | _ → none
+  ),
+  beside = used ∖ { asked },
+  is_one = asked ∈ used,
+  is_instance = start.there ≠ []
+}
+
+fn start_decision(at_once: SaidAtStart, apart: list[SaidAtStart]) → Decision = (
+  match length(apart) > 1 ∧ at_once = SaidAtStart.holds
+  | true → Decision.holds
+  | false when (∃ said ∈ apart · said is breaks) → Decision.breaks
+  | _ when SaidAtStart.undecided ∈ apart → Decision.undecided
+  | _ → Decision.holds
+)
+  rule a_rule_holds_only_where_each_state_it_is_asked_of_is_left must then (
+    result = Decision.holds
+    ⇒ at_once = SaidAtStart.holds ∨ (∀ said ∈ apart · said ∈ SaidAtStart.well)
+  )
+  rule one_state_no_run_starts_in_breaks_it must then (
+    (∃ said ∈ apart · said is breaks) ∧ at_once ≠ SaidAtStart.holds ⇒ result = Decision.breaks
+  )

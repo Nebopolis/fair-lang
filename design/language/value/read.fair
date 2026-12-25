@@ -1,6 +1,0 @@
-# fair
-
-section value_read
-
-pub const depth_most: int = 48
-pub const work_most: int = 1_000_000

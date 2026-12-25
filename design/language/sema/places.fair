@@ -6,7 +6,7 @@ use std.sets
 
 section what_a_step_touches
 
-pub enum Whose = doer | `machine` { id: MachineId }
+pub enum Whose = doer | `machine` { id: MachineId } | any_member { of: MachineId }
 
 pub enum Root =
   | held { id: VarId }
@@ -57,6 +57,9 @@ pub rule r_a_place_holds_itself must then ∀ p ∈ Place · p.holds(p)
 pub rule r_holding_passes_on must then ∀ a, b, c ∈ Place · a.holds(b) ∧ b.holds(c) ⇒ a.holds(c)
 pub rule r_places_that_hold_each_other_are_one must then (
   ∀ a, b ∈ Place · a.holds(b) ∧ b.holds(a) ⇒ a = b
+)
+pub rule r_what_holds_a_place_meets_all_it_meets must then (
+  ∀ whole, part, other ∈ Place · whole.holds(part) ∧ part.meets(other) ⇒ whole.meets(other)
 )
 pub rule r_a_whole_holds_each_field_of_it must then (
   ∀ root ∈ Root
@@ -169,6 +172,11 @@ pub enum Reach = places { each: set[Place] } | everything { why: ReachesAll }
   op reads_instance(self) → bool
     | Reach.places { each = @places } → (∃ one ∈ places · one.root is instance)
     | Reach.everything { etc } → true
+  op touches_beside(self, one: Place, `reads`: Reach) → bool
+    | Reach.places { each = @places }, @one, @`reads` → (
+      ∃ place ∈ places · ¬ one.holds(place) ∧ `reads`.meets_place(place)
+    )
+    | Reach.everything { etc }, _, _ → true
   pub op meets(self, other: Reach) → bool
     | Reach.places { each = @one }, Reach.places { each = @two } → (
       ∃ a ∈ one · ∃ b ∈ two · a.meets(b)

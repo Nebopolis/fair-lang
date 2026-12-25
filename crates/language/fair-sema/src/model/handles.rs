@@ -27,11 +27,11 @@ use fair_types::StateSet;
 use fair_types::asks::{Ask, RefineId};
 
 use super::declared::{Any, CalleeRef, Declared};
-use super::flow::{EventSource, HasFlows as _, UnmadeSend};
+use super::flow::{DoEntry, EventSource, HasFlows as _, UnmadeSend};
 use super::lines::{Crossing, LineRef, Reply, SentRef};
 use super::machine::{
-    Crash, Event, Frame, Guard, GuardOf, HeldWhen, Home, MachineModel, MachineMove, MoveKey,
-    NamedStep, Naming, StateNth, Step, StepBy, StepId, StepTake, TakerId, Within, clock, stood,
+    Event, Frame, Guard, GuardOf, HeldWhen, Home, MachineModel, MachineMove, MoveKey, NamedStep,
+    Naming, StateNth, Step, StepBy, StepId, StepTake, TakerId, Within, clock, stood,
 };
 use super::place::{Place, Reach, ReachAt, ReachesAll};
 use super::reach::Times;
@@ -1647,10 +1647,7 @@ impl<'m> StepRef<'m> {
     /// Whether its target refuses what it takes.
     #[must_use]
     pub fn refuses(&self) -> bool {
-        self.step
-            .to
-            .as_ref()
-            .is_ok_and(|to| to.exits_or_refuses() && !to.exits())
+        self.step.to.as_ref().is_ok_and(Goes::refuses)
     }
 
     /// The states its target names, none for exit, stay or refuse.
@@ -1661,8 +1658,8 @@ impl<'m> StepRef<'m> {
     }
 
     /// Each send and op call it makes, as the flow tables hold them: those written in its own
-    /// case of its transition, in the rules it serves and in the effects those reach, at any
-    /// depth. Each arrives only from the home of its machine, with how many times the step
+    /// case of its transition, up to the call it stops after where it is a crash, in the rules
+    /// it serves and in the effects those reach, at any depth. Each arrives only from the home of its machine, with how many times the step
     /// makes it: each is waited for in turn where the step waits for it.
     ///
     /// # Errors
@@ -1672,7 +1669,6 @@ impl<'m> StepRef<'m> {
     ) -> Result<impl Iterator<Item = (Crossing<'m>, NonZeroU32)> + use<'m>, &'m Reported> {
         let model = self.machine.model;
         let written = self.written_in()?;
-        let case = self.case();
         let mut rows = Vec::new();
         // A machine with no home makes no call that crosses.
         let Some(home) = model.flows().home(self.machine.of.machine) else {
@@ -1681,7 +1677,7 @@ impl<'m> StepRef<'m> {
         for (body, times) in written {
             let sent = model.flows().written(body);
             let own = sent.filter(|(_, sent)| sent.made);
-            let own = own.filter(|(_, sent)| sent.case.is_none() || sent.case == case);
+            let own = own.filter(|(_, sent)| sent.entry.is_none_or(|entry| self.comes_to(entry)));
             let made: Vec<SentRef<'m>> = own.map(|(_, sent)| SentRef::of(model, sent)).collect();
             // One row for the calls of the body the step waits for, and one for those it does not.
             for (waited, calls) in [(true, times.waited), (false, times.unwaited)] {
@@ -1695,11 +1691,13 @@ impl<'m> StepRef<'m> {
         Ok(rows.into_iter())
     }
 
-    /// The place of the case of its transition it is a step of.
-    fn case(&self) -> Option<u32> {
+    /// Whether it makes the call at `entry` of its transition's `do` lists: one of its own
+    /// case, and none after the call it stops after where it is a crash.
+    fn comes_to(&self, entry: DoEntry) -> bool {
         match self.step.by {
-            StepBy::Case(case) | StepBy::Crash(Crash { case, .. }) => Some(case),
-            StepBy::Otherwise | StepBy::Restart | StepBy::Served(_) => None,
+            StepBy::Case(case) => entry.case == case,
+            StepBy::Crash(crash) => entry.case == crash.case && entry.call <= crash.call,
+            StepBy::Otherwise | StepBy::Restart | StepBy::Served(_) => false,
         }
     }
 
@@ -2003,15 +2001,15 @@ impl<'m> StepRef<'m> {
         })
     }
 
-    /// Whether the rule `held` says something of what it leaves: nothing where
-    /// it refuses, and nothing of an instance that exits. A machine with one
+    /// Whether the rule `held` says something of what it leaves: nothing of an
+    /// instance that exits. A machine with one
     /// instance is over then, with its state rules, and one with many has others.
     fn leaves_held(&self, held: &super::machine::MachineRule) -> bool {
-        if self.refuses() || !self.exits() {
-            return !self.refuses();
+        if !self.exits() {
+            return true;
         }
         let mine = self.machine.doer();
-        let reads_it = held.reads.touches(|place| place.meets(&mine));
+        let reads_it = held.reads_after.touches(|place| place.meets(&mine));
         if held.of != Some(self.machine.of.machine) {
             return !reads_it;
         }
@@ -2030,8 +2028,14 @@ impl<'m> StepRef<'m> {
         let Some(held) = self.machine.of.rules.iter().find(|held| held.rule == id) else {
             return false;
         };
+        // An op that `otherwise refuse` answers takes no step.
+        if self.refuses() && self.step.by == StepBy::Otherwise {
+            return false;
+        }
         let asked = match held.over.across() {
-            Some(across) if !(across.is_every() && self.exits()) => across.takes(self.step.takes()),
+            Some(across) if !(across.is_every() && self.exits()) => {
+                across.takes(self.step.completes())
+            }
             Some(_) | None => {
                 let changes = (self.runs_many(held)).is_some_and(|of| self.moves_any(held, of));
                 let is_written = if self.exits() {
@@ -2157,11 +2161,10 @@ impl<'m> StepRef<'m> {
     ) -> Result<Option<UnmadeSend>, &'m Reported> {
         let model = self.machine.model;
         let written = self.written_in()?;
-        let case = self.case();
         let item = FlowItem::Data(record.id());
         for (body, _) in written {
             for (_, sent) in model.flows().written(body) {
-                if sent.made || (sent.case.is_some() && sent.case != case) {
+                if sent.made || sent.entry.is_some_and(|entry| !self.comes_to(entry)) {
                     continue;
                 }
                 let Some(unmade) = &sent.unmade_send else {

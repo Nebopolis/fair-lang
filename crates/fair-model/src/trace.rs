@@ -166,7 +166,7 @@ pub enum TraceMismatchKind {
     VersionMismatch,
     /// The JSONL line failed to parse.
     MalformedJson,
-    /// The trace named no machine present in the lowered design.
+    /// The trace named no one machine of the lowered design: none, or several that end in the name.
     UnknownMachine,
     /// The initial state observed is not among the machine's declared `initial` states.
     InvalidInitial,
@@ -175,7 +175,7 @@ pub enum TraceMismatchKind {
         /// The state the instance's last step left it in.
         left: String,
     },
-    /// The observed `(state, event, next)` transition is not permitted by the lowered machine.
+    /// The lowered machine neither permits the observed `(state, event, next)` transition nor stays on it.
     IllegalTransition,
     /// The trace reported a field key not declared on the machine's state record.
     UnknownField {
@@ -563,11 +563,12 @@ impl TraceState {
     }
 
     /// The transitions of `named` that the fields recorded around `step` allow, noting what they
-    /// leave unchecked: none, with a mismatch, where they allow no transition.
+    /// leave unchecked: none, with a mismatch unless the machine `stays`, where they allow no
+    /// transition.
     fn allowed(
         &mut self,
         step: Recorded<'_>,
-        (named, fields): (Vec<usize>, (&Known, &Known)),
+        (named, stays, fields): (Vec<usize>, bool, (&Known, &Known)),
     ) -> Vec<usize> {
         let Recorded {
             m_idx, machine, ev, ..
@@ -592,6 +593,7 @@ impl TraceState {
             *self.gaps.entry((m_idx, gap)).or_default() += 1;
         }
         if allowed.is_empty()
+            && !stays
             && let Some((kind, why)) = refused
         {
             self.mismatches.push(step.departs(
@@ -619,7 +621,14 @@ impl TraceState {
             .map(|(i, _)| i)
             .collect();
 
-        if matching.is_empty() {
+        // A machine that stays leaves each field as it was.
+        let (before, after) = fields;
+        let stays = ev.state == ev.next
+            && (machine.stays.iter())
+                .any(|pair| pair.state == ev.state && path_matches(&pair.event, &ev.event))
+            && (before.iter()).all(|(name, had)| after.get(name).is_none_or(|now| now == had));
+
+        if matching.is_empty() && !stays {
             self.mismatches.push(step.departs(
                 TraceMismatchKind::IllegalTransition,
                 format!(
@@ -629,11 +638,12 @@ impl TraceState {
             ));
             return;
         }
-        let matching = self.allowed(step, (matching, fields));
-        if !matching.is_empty() {
+        let matching = self.allowed(step, (matching, stays, fields));
+        if !matching.is_empty() || stays {
             self.covered_states[m_idx].insert(ev.state.clone());
             self.covered_states[m_idx].insert(ev.next.clone());
-            let mut covered = false;
+            // A machine that stays owes no call.
+            let mut covered = stays && ev.actions.is_empty();
             for &index in &matching {
                 if self
                     .actions
@@ -726,12 +736,15 @@ pub fn verify_jsonl_trace_report(lowered: &[LoweredMachine], jsonl: &str) -> Tra
 #[must_use]
 pub fn trace_report(lowered: &[LoweredMachine], jsonl: &str, actions: TraceActions) -> TraceReport {
     let mut by_name: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut by_leaf: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     for (idx, m) in lowered.iter().enumerate() {
-        by_name.insert(m.source_name.as_str(), idx);
         by_name.insert(m.module_name.as_str(), idx);
         if let Some((_, leaf)) = m.source_name.rsplit_once('.') {
-            by_name.entry(leaf).or_insert(idx);
+            by_leaf.entry(leaf).or_default().push(idx);
         }
+    }
+    for (idx, m) in lowered.iter().enumerate() {
+        by_name.insert(m.source_name.as_str(), idx);
     }
 
     let mut state = TraceState {
@@ -784,12 +797,22 @@ pub fn trace_report(lowered: &[LoweredMachine], jsonl: &str, actions: TraceActio
             }
         };
 
-        let Some(&m_idx) = by_name.get(ev.machine.as_str()) else {
+        let named = (by_name.get(ev.machine.as_str()).map(std::slice::from_ref))
+            .or_else(|| by_leaf.get(ev.machine.as_str()).map(Vec::as_slice))
+            .unwrap_or_default();
+        let &[m_idx] = named else {
+            let each: Vec<&str> = (named.iter())
+                .map(|idx| lowered[*idx].source_name.as_str())
+                .collect();
             state.mismatches.push(TraceMismatch {
                 line,
                 kind: TraceMismatchKind::UnknownMachine,
                 step: None,
-                message: format!("unknown machine `{}`", ev.machine),
+                message: if each.is_empty() {
+                    format!("unknown machine `{}`", ev.machine)
+                } else {
+                    format!("`{}` may be each of {}", ev.machine, each.join(", "))
+                },
             });
             continue;
         };
@@ -832,6 +855,22 @@ mod tests {
     use crate::lower::lower_machine;
     use fair_base::NodePath;
     use fair_lang::{MachineSpec, MachineTransition};
+
+    /// The machines of a design of one file, `m/m.fair`, that says `src`.
+    fn lowered(src: &str) -> Vec<LoweredMachine> {
+        let kinds =
+            fair_lang::Kinds::new(Vec::new()).unwrap_or_else(|e| panic!("kinds failed: {e:?}"));
+        let decls = fair_lang::Declarations::new(kinds, Vec::new())
+            .unwrap_or_else(|e| panic!("decls failed: {e:?}"));
+        let std = fair_lang::Std::load(&decls).unwrap_or_else(|e| panic!("std load failed: {e:?}"));
+        let path: fair_base::DesignPath = "m/m.fair".parse().unwrap_or_else(|_| unreachable!());
+        let text = fair_lang::DesignText::read_bytes(src.as_bytes())
+            .unwrap_or_else(|e| panic!("text failed: {e:?}"));
+        let files: fair_lang::DesignFiles = [(fair_base::DesignFile::fair(path), text)]
+            .into_iter()
+            .collect();
+        crate::lower::lower_design(&fair_lang::Design::load(&std, files))
+    }
 
     fn sample_machine() -> MachineSpec {
         MachineSpec {
@@ -1392,8 +1431,7 @@ machine m of srv over State.phase initial free otherwise refuse
 rule r_held for m must when phase = held then (ready ∧ locked)
 rule r_free for m must when phase = free then ¬ locked
 ";
-        let good_design = load_design(good_src);
-        let lowered = crate::lower::lower_design(&good_design);
+        let lowered = lowered(good_src);
         assert_eq!(lowered.len(), 1);
         assert!(
             lowered[0]
@@ -1417,8 +1455,7 @@ rule r_free for m must when phase = free then ¬ locked
 
         // Remove `prepare` from the `¬ ready` branch so `ready` stays false in `held`.
         let bad_src = good_src.replace("do prepare, acquire", "do acquire");
-        let bad_design = load_design(&bad_src);
-        let bad_lowered = crate::lower::lower_design(&bad_design);
+        let bad_lowered = self::lowered(&bad_src);
         match BuiltinChecker.check(&bad_lowered[0]) {
             CheckOutcome::Violation { property, trace } => {
                 assert!(
@@ -1482,5 +1519,200 @@ rule r_free for m must when phase = free then ¬ locked
         assert_eq!(partial.mismatches, Vec::new());
         assert!(!partial.is_complete());
         assert_eq!(partial.coverage[0].uncovered_transitions.len(), 1);
+    }
+
+    /// The head of a small machine over `st` that hears `ev`, for its transitions to follow.
+    fn small(more: &str, head: &str) -> String {
+        format!(
+            "# fair\nenum st = idle | busy | done\nenum ev = go | stop\n{more}\n\
+             machine m over it.state on ev initial idle {head}\n"
+        )
+    }
+
+    #[test]
+    fn a_state_left_by_exit_alone_is_no_deadlock_and_no_trap() {
+        let var = "record item { state: st }\nvar it: item";
+        let with_field = "record item { state: st, lit: bool = false }\nvar it: item\n\
+                          rule r for m must when state = idle then ¬ lit";
+        for more in [var, with_field] {
+            for head in [
+                "otherwise refuse\n  idle on go → busy\n  busy on stop → exit",
+                "terminal done otherwise refuse\n  idle on go → busy\n  busy on go → idle\n  \
+                 busy on stop → exit",
+            ] {
+                let machine = &lowered(&small(more, head))[0];
+                match BuiltinChecker.check(machine) {
+                    CheckOutcome::Passed { trap_cycles, .. } => {
+                        assert_eq!(trap_cycles, Vec::<Vec<String>>::new(), "{head}");
+                    }
+                    other => panic!("{head}: {other:?}"),
+                }
+                assert!(machine.tla.contains("Exit_busy_"), "{}", machine.tla);
+            }
+        }
+    }
+
+    #[test]
+    fn a_state_whose_only_way_out_never_opens_is_a_deadlock() {
+        let var = "record item { state: st }\nvar it: item";
+        for way in ["→ done", "→ exit"] {
+            let head = format!(
+                "terminal done otherwise refuse\n  idle on go → busy\n  \
+                 busy on stop\n    | state = idle {way}"
+            );
+            let machine = &lowered(&small(var, &head))[0];
+            let outcome = BuiltinChecker.check(machine);
+            assert!(
+                matches!(&outcome, CheckOutcome::Deadlock { state, .. } if state == "busy"),
+                "{way}: {outcome:?} of {:?}",
+                machine.transitions
+            );
+        }
+    }
+
+    #[test]
+    fn an_exit_open_at_one_value_of_a_field_leaves_the_other_stuck() {
+        let more = "record item { state: st, lit: bool }\nvar it: item";
+        let head = "otherwise refuse\n  idle on go → busy\n  busy on stop\n    | lit → exit";
+        let outcome = BuiltinChecker.check(&lowered(&small(more, head))[0]);
+        assert!(
+            matches!(&outcome, CheckOutcome::Deadlock { state, .. } if state == "busy (lit=false)"),
+            "{outcome:?}"
+        );
+    }
+
+    #[test]
+    fn machines_that_end_together_do_not_stop() {
+        let two = "# fair\nenum st = idle | busy\nenum ev = go | stop\nenum other = tick\n\
+                   record a { state: st }\nrecord b { state: st }\nvar x: a\nvar y: b\n\
+                   machine m over x.state on ev initial idle otherwise refuse\n  \
+                   idle on go → busy\n  busy on stop → exit\n\
+                   machine n over y.state on ev initial idle otherwise refuse\n  \
+                   idle on go → busy\n  busy on stop → exit\n";
+        let outcome = check_product(&lowered(two), 1000);
+        assert!(
+            matches!(
+                outcome,
+                ProductOutcome::Passed {
+                    distinct_states: 3,
+                    ..
+                }
+            ),
+            "{outcome:?}"
+        );
+    }
+
+    #[test]
+    fn a_product_with_more_first_states_than_its_bound_says_it_was_cut() {
+        // Each machine only stays, so no step finds a state the bound left out.
+        let staying = |event: &str| {
+            let mut spec = sample_machine();
+            spec.initial.clone_from(&spec.states);
+            spec.events = vec![event.to_owned()];
+            for (step, state) in spec.transitions.iter_mut().zip(&spec.states) {
+                step.from.clone_from(state);
+                step.to.clone_from(state);
+                event.clone_into(&mut step.event);
+            }
+            lower_machine(&spec)
+        };
+        let outcome = check_product(&[staying("a.one"), staying("b.two")], 4);
+        assert!(
+            matches!(
+                outcome,
+                ProductOutcome::Passed {
+                    truncated: true,
+                    ..
+                }
+            ),
+            "{outcome:?}"
+        );
+    }
+
+    #[test]
+    fn a_trace_may_stay_only_where_the_machine_does() {
+        let var = "record item { state: st, lit: bool = false }\nvar it: item";
+        let head = "terminal done otherwise stay\n  idle on go → busy\n  busy on go\n    \
+                    | lit → done";
+        let machines = lowered(&small(var, head));
+        let kinds = |event: &str| {
+            let line = format!("{{\"machine\":\"m\",\"instance\":\"1\",{event}}}");
+            let first = "{\"machine\":\"m\",\"instance\":\"1\",\"state\":\"idle\",\"event\":\"go\",\"next\":\"busy\"}\n";
+            let whole = if event.contains("\"state\":\"busy\"") {
+                format!("{first}{line}")
+            } else {
+                line
+            };
+            let found = verify_jsonl_trace(&machines, &whole);
+            found.iter().map(|one| one.kind.clone()).collect::<Vec<_>>()
+        };
+        // `stop` moves neither, and the guard of `busy on go` may not hold.
+        for stays in [
+            r#""state":"idle","event":"stop","next":"idle""#,
+            r#""state":"busy","event":"stop","next":"busy""#,
+            r#""state":"busy","event":"go","next":"busy""#,
+            r#""state":"busy","event":"stop","next":"busy","fields":{"lit":false}"#,
+        ] {
+            assert_eq!(kinds(stays), [], "{stays}");
+        }
+        let lit = |now: bool| {
+            let step = |from: &str, on: &str, lit: bool| {
+                format!(
+                    "{{\"machine\":\"m\",\"instance\":\"1\",\"state\":\"{from}\",\"event\":\"{on}\",\"next\":\"busy\",\"fields\":{{\"lit\":{lit}}}}}"
+                )
+            };
+            let found = verify_jsonl_trace(
+                &machines,
+                &format!(
+                    "{}\n{}",
+                    step("idle", "go", false),
+                    step("busy", "stop", now)
+                ),
+            );
+            found.iter().map(|one| one.kind.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(lit(false), []);
+        // A machine that stays writes no field.
+        assert_eq!(lit(true), [TraceMismatchKind::IllegalTransition]);
+        for wrong in [
+            r#""state":"idle","event":"go","next":"idle""#,
+            r#""state":"idle","event":"stop","next":"busy""#,
+            r#""state":"idle","event":"none","next":"idle""#,
+        ] {
+            assert_eq!(
+                kinds(wrong),
+                [TraceMismatchKind::IllegalTransition],
+                "{wrong}"
+            );
+        }
+        assert_eq!(
+            kinds(r#""state":"idle","event":"stop","next":"idle","actions":["act"]"#),
+            [TraceMismatchKind::UnmodeledAction {
+                action: "act".to_owned()
+            }]
+        );
+        let refusing = lowered(&small(
+            var,
+            &head.replace("otherwise stay", "otherwise refuse"),
+        ));
+        let line = r#"{"machine":"m","state":"idle","event":"stop","next":"idle"}"#;
+        assert_eq!(verify_jsonl_trace(&refusing, line).len(), 1);
+    }
+
+    #[test]
+    fn a_name_that_two_machines_end_in_names_neither() {
+        let mut other = sample_machine();
+        other.name = "gate.life".parse().unwrap_or_else(|_| unreachable!());
+        let machines = [lower_machine(&sample_machine()), lower_machine(&other)];
+        let line = r#"{"machine":"life","state":"closed","event":"unlock","next":"open"}"#;
+        let found = verify_jsonl_trace(&machines, line);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].kind, TraceMismatchKind::UnknownMachine);
+        assert!(
+            found[0].message.contains("door.life") && found[0].message.contains("gate.life"),
+            "{found:?}"
+        );
+        let whole = line.replace("\"life\"", "\"gate.life\"");
+        assert_eq!(verify_jsonl_trace(&machines, &whole), Vec::new());
     }
 }

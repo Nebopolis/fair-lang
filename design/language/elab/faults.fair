@@ -1,76 +1,105 @@
 # fair
+use std.sets
 use language.lang_base { Reported }
+use language.types { Fit }
 
 section one_fault_is_one_error
 
+type Fault
+fn fault_of(why: Reported) → Fault ∈ Fault
+fn fault_named(why: language.names.Reported) → Fault ∈ Fault
+
 type Val
 type OpenTy = set[Val]
-record Ty { holds: OpenTy, error: Reported? }
-record Term { ty: Ty, declared: OpenTy, error: Reported? }
-  op rests_on(self) → Reported? = match self.error | none → self.ty.error | @why → why
+record Ty { holds: OpenTy, error: Fault? }
+record Term {
+  ty: Ty,
+  declared: OpenTy,
+  error: Fault?,
+  under: set[Fault],
+  owes: set[OpenTy]
+} where error = none ∧ ty.error = none ⇒ under = {}
+  op rests_on(self) → Fault? = match self.error | none → self.ty.error | @why → why
+  op says(self) → set[Fault] = self.under ∪ (match self.rests_on() | none → {} | @why → { why })
 
-fn cause(parts: list[Term]) → Reported? ∈ Reported? where (
+fn cause(parts: list[Term]) → Fault? ∈ Fault? where (
   match self
   | none → (∀ part ∈ parts · part.rests_on() = none)
   | @why → (∃ part ∈ parts · part.rests_on() = why)
 )
+fn said_by(parts: list[Term]) → set[Fault] = sets.union_all(
+  each part ∈ sets.set_of(parts) · part.says()
+)
 
-fn broken(why: Reported) → Term = Term {
+fn broken(why: Fault, parts: list[Term]) → Term = Term {
   ty = Ty { holds = {}, error = why },
   declared = {},
-  error = why
+  error = why,
+  under = said_by(parts),
+  owes = {}
 }
 fn built(parts: list[Term], sound: Term) → Term = (
-  match cause(parts) | none → sound | @why → broken(why)
+  match cause(parts)
+  | none → Term {
+    ...sound,
+    owes = sound.owes ∪ sets.union_all(each part ∈ sets.set_of(parts) · part.owes)
+  }
+  | @why → broken(why, parts)
 )
   rule r_what_is_built_of_a_failed_part_states_that_parts_error must then (
     (∃ part ∈ parts · part.rests_on() ≠ none)
-    ⇒ result.error ≠ none ∧ (∃ part ∈ parts · part.rests_on() = result.error)
+    ⇒ result.rests_on() ≠ none ∧ result.rests_on() = cause(parts)
   )
-  rule r_sound_parts_leave_what_is_built_as_it_is must then (
-    (∀ part ∈ parts · part.rests_on() = none) ⇒ result = sound
+  rule r_no_fault_of_a_part_is_lost_and_none_is_added must then (
+    (∃ part ∈ parts · part.rests_on() ≠ none) ⇒ result.says() = said_by(parts)
+  )
+  rule r_what_sound_parts_owe_is_owed_by_what_is_built must then (
+    (∀ part ∈ parts · part.rests_on() = none) ⇒ (∀ part ∈ parts · part.owes ⊆ result.owes)
   )
 
 section a_value_where_a_type_is_asked
 
-enum Fit = same | fits | owed | no | open | failed { why: Reported }
-fn fit(have: OpenTy, want: OpenTy) → Fit ∈ Fit where (
+fn fit(have: OpenTy, want: Ty) → Fit ∈ Fit where (
   match self
-  | same → have = want
-  | fits → have ⊆ want
-  | owed → have ≠ want
-  | no → ¬ (have ⊆ want)
-  | open → have ≠ want
-  | failed { etc } → true
+  | Fit.error { @why } → want.error = fault_named(why)
+  | Fit.fits → want.error = none ∧ have ⊆ want.holds
+  | Fit.no → want.error = none ∧ ¬ may_hold(want.holds, have)
+  | Fit.owed → want.error = none ∧ have ≠ want.holds ∧ may_hold(want.holds, have)
+  | _ → want.error = none ∧ have ≠ want.holds
 )
-fn stated(have: Term, want: OpenTy) → Reported ∈ Reported
+fn may_hold(asked: OpenTy, have: OpenTy) → bool ∈ bool where have ⊆ asked ⇒ self
+fn stated(have: Term, want: Ty) → Fault ∈ Fault
 
-record Fitted { term: Term, owed: bool }
-fn coerce(term: Term, want: OpenTy) → Fitted = (
-  match term.rests_on()
-  | none → (
-    match fit(term.ty.holds, want)
-    | same → Fitted { term = term, owed = false }
-    | fits → Fitted { term = read_as(want), owed = false }
-    | owed → Fitted { term = read_as(want), owed = true }
-    | { no, open } → Fitted { term = broken(stated(term, want)), owed = false }
-    | failed { @why } → Fitted { term = broken(why), owed = false }
+fn coerce(term: Term, want: Ty) → Term = (
+  match (term.rests_on(), fit(term.ty.holds, want))
+  | (@why, _) when why ≠ none → term
+  | (_, Fit.error { @why }) → broken(fault_named(why), [term])
+  | (_, Fit.fits) → (
+    match term.ty.holds = want.holds
+    | true → term
+    | false → Term { ...read_as(want.holds), owes = term.owes }
   )
-  | _ → Fitted { term = term, owed = false }
+  | (_, Fit.owed) → Term { ...read_as(want.holds), owes = term.owes ∪ { want.holds } }
+  | _ → broken(stated(term, want), [term])
 )
   rule r_a_value_reads_as_the_type_asked_or_is_an_error must then (
-    result.term.rests_on() ≠ none ∨ result.term.ty.holds = want
+    result.rests_on() ≠ none ∨ result.ty.holds = want.holds
+  )
+  rule r_a_value_the_type_asked_may_not_hold_is_an_error must then (
+    ¬ may_hold(want.holds, term.ty.holds) ⇒ result.rests_on() ≠ none
   )
   rule r_what_no_type_shows_is_owed must then (
-    result.term.rests_on() = none ⇒ term.ty.holds ⊆ want ∨ result.owed
+    result.rests_on() = none ⇒ term.ty.holds ⊆ want.holds ∨ want.holds ∈ result.owes
   )
   rule r_a_failed_value_owes_nothing_and_says_nothing_more must then (
-    term.rests_on() ≠ none ⇒ result = Fitted { term = term, owed = false }
+    term.rests_on() ≠ none ⇒ result = term
   )
 fn read_as(want: OpenTy) → Term = Term {
   ty = Ty { holds = want, error = none },
   declared = want,
-  error = none
+  error = none,
+  under = {},
+  owes = {}
 }
 
 section values_compared
@@ -80,23 +109,37 @@ fn join(types: set[OpenTy]) → OpenTy? ∈ OpenTy? where (
   | none → length(types) ≠ 1
   | @one → (∀ ty ∈ types · ty ⊆ one) ∧ (length(types) = 1 ⇒ one ∈ types)
 )
-
-fn compared_at(left: Term, right: Term) → OpenTy? = (
-  match cause([left, right]) | none → join({ left.declared, right.declared }) | _ → none
-)
-rule r_the_order_of_two_sides_changes_no_comparison must then (
-  ∀ left, right ∈ Term · compared_at(left, right) = compared_at(right, left)
-)
 rule r_a_type_alone_joins_as_itself must then ∀ ty ∈ OpenTy · join({ ty }) = ty
+
+const truths: OpenTy ∈ OpenTy
+fn never_equal(left: Term, right: Term) → Fault ∈ Fault
+fn comparable(at: OpenTy?) → bool ∈ bool where at = none ⇒ ¬ self
+fn compared(left: Term, right: Term) → Term = (
+  match comparable(join({ left.declared, right.declared })) ∨ cause([left, right]) ≠ none
+  | true → built([left, right], read_as(truths))
+  | false → broken(never_equal(left, right), [left, right])
+)
 
 fn narrowed(place: Term, told: OpenTy?) → Term = (
   match told | none → place | @ty → Term { ...place, ty = Ty { ...place.ty, holds = ty } }
 )
-rule r_what_a_test_told_of_a_side_changes_no_comparison must then (
+rule r_what_a_test_told_of_a_side_makes_no_comparison_an_error must then (
   ∀ left, right ∈ Term
-  · ∀ told ∈ OpenTy? · compared_at(narrowed(left, told), right) = compared_at(left, right)
+  · (
+    ∀ told ∈ OpenTy?
+    · (
+      compared(narrowed(left, told), right).rests_on() = none
+      ⇔ compared(left, right).rests_on() = none
+    )
+  )
 )
-rule r_a_value_narrowed_is_asked_as_what_was_told must then (
+rule r_a_value_narrowed_stands_where_what_was_told_is_asked must then (
   ∀ place ∈ Term
-  · ∀ told ∈ OpenTy · place.rests_on() = none ⇒ coerce(narrowed(place, told), told).owed = false
+  · (
+    ∀ told ∈ OpenTy
+    · (
+      place.rests_on() = none
+      ⇒ coerce(narrowed(place, told), Ty { holds = told, error = none }) = narrowed(place, told)
+    )
+  )
 )

@@ -1,42 +1,98 @@
 # fair
-use std.sets
-use language.sema { Place }
+use language.sema { Place, Reach, Root, Whose }
 
 section step_plan
 
-pub record Made { writes: set[Place], nested: list[Made] }
+pub record Made { writes: Reach, nested: list[Made] }
 
-fn stretches(made: Made) → list[set[Place]] = (
-  flatten(each inner ∈ made.nested · stretches(inner)) ++ [made.writes ∖ writes_of(made.nested)]
+record Stretch { all: Reach, left_to: list[Made] }
+  op is_left_whole(self, place: Place) → bool = ∃ made ∈ self.left_to · made.writes.covers(place)
+  op is_left_to_them(self, place: Place) → bool = (
+    self.is_left_whole(place)
+    ∨ (
+      match self.all
+      | Reach.everything { etc } → false
+      | Reach.places { each = @places } → (
+        ∀ one ∈ places · one.meets(place) ⇒ self.is_left_whole(one)
+      )
+    )
+  )
+  op changes(self, place: Place) → language.sema.Frame = (
+    match self.is_left_to_them(place)
+    | true → language.sema.Frame.kept
+    | false → self.all.changes(place)
+  )
+    rule a_part_a_nested_call_writes_leaves_the_rest_to_the_call must then (
+      ∀ one ∈ Place
+      · (
+        self.all = Reach.places { each = { one } }
+        ∧ one.meets(place)
+        ∧ ¬ self.is_left_whole(one)
+        ∧ ¬ self.is_left_whole(place)
+        ⇒ result = language.sema.Frame.written
+      )
+    )
+
+fn stretches(made: Made) → list[Stretch] = (
+  flatten(each inner ∈ made.nested · stretches(inner))
+  ++ [Stretch { all = made.writes, left_to = made.nested }]
 )
-  rule nothing_a_call_writes_is_lost must then (
-    ∀ place ∈ made.writes · place ∈ writes_of(made.nested) ∨ (∃ part ∈ result · place ∈ part)
+  rule what_a_call_writes_is_written_by_it_or_a_nested_call must then (
+    ∀ place ∈ Place
+    · (
+      made.writes.changes(place) = language.sema.Frame.kept
+      ∨ (∃ part ∈ result · part.changes(place) = made.writes.changes(place))
+      ∨ (∃ inner ∈ made.nested · inner.writes.covers(place))
+      ∨ (
+        match made.writes
+        | Reach.everything { etc } → false
+        | Reach.places { each = @places } → (
+          ∃ one ∈ places · one.meets(place) ∧ (∃ inner ∈ made.nested · inner.writes.covers(one))
+        )
+      )
+    )
   )
   rule the_call_itself_writes_last_and_only_what_its_nested_calls_leave must then (
     match nth(result, length(result) - 1)
     | none → false
-    | @own → own ∩ writes_of(made.nested) = {} ∧ own ⊆ made.writes
+    | @own → (
+      ∀ place ∈ Place
+      · (
+        own.changes(place) ≠ language.sema.Frame.kept
+        ⇒ (
+          own.changes(place) = made.writes.changes(place)
+          ∧ (∀ inner ∈ made.nested · ¬ inner.writes.covers(place))
+        )
+      )
+    )
   )
 
-fn writes_of(calls: list[Made]) → set[Place] = sets.union_all(each made ∈ calls · made.writes)
-
-pub record StepPlan { calls: list[Made], target: set[Place] }
-  op moments(self) → list[set[Place]] = (
-    flatten(each made ∈ self.calls · stretches(made)) ++ [self.target]
+pub record StepPlan { calls: list[Made], target: Reach }
+  op moments(self) → list[Stretch] = (
+    flatten(each made ∈ self.calls · stretches(made))
+    ++ [Stretch { all = self.target, left_to = [] }]
   )
-    rule the_step_goes_where_it_goes_last must then nth(result, length(result) - 1) = self.target
-  pub op held_since(self, now: Moment, place: Place) → Moment = writer(self.moments(), now, place)
+    rule the_step_goes_where_it_goes_last must then (
+      match nth(result, length(result) - 1)
+      | none → false
+      | @last → (∀ place ∈ Place · last.changes(place) = self.target.changes(place))
+    )
+  pub op held_since(self, now: Moment, place: Place) → Moment = (
+    match place.root
+    | Root.instance { whose = Whose.any_member { etc } } → 0
+    | _ → writer(self.moments(), now, place)
+  )
 
 pub type Moment = int where self ≥ 0
 
-fn wrote(moments: list[set[Place]], at: int, place: Place) → bool = (
-  match nth(moments, at - 1) | none → false | @written → place ∈ written
+fn wrote(moments: list[Stretch], at: int, place: Place) → bool = (
+  match nth(moments, at - 1) | none → false | @part → part.changes(place) ≠ language.sema.Frame.kept
 )
   rule the_first_call_writes_the_first_moment must when at = 1 ∧ moments ≠ [] then (
-    result = (∃ written ∈ take(moments, 1) · place ∈ written)
+    result = (∃ part ∈ take(moments, 1) · part.changes(place) ≠ language.sema.Frame.kept)
   )
 
-fn writer(moments: list[set[Place]], now: Moment, place: Place) → Moment = (
+fn writer(moments: list[Stretch], now: Moment, place: Place) → Moment = (
   match (∃ at ∈ 1 .. now · wrote(moments, at, place))
   | false → 0
   | true → (max at ∈ 1 .. now where wrote(moments, at, place) · at)
@@ -48,8 +104,29 @@ fn writer(moments: list[set[Place]], now: Moment, place: Place) → Moment = (
     ∀ later ∈ 1 .. now · wrote(moments, later, place) ⇒ later ≤ result
   )
   rule a_place_no_call_writes_reads_as_before_the_step must when (
-    ∀ written ∈ moments · place ∉ written
+    ∀ part ∈ moments · part.changes(place) = language.sema.Frame.kept
   ) then result = 0
+
+section what_a_step_leaves_of_the_many
+
+type Member
+
+fn moved(left: set[Member], was: Member, into: Member?) → set[Member]? = (
+  match into
+  | none → left ∖ { was }
+  | @now → (match was ∈ left | true → left ∖ { was } ∪ { now } | false → none)
+)
+  rule every_other_member_is_as_the_calls_left_it must when result ≠ none then (
+    ∀ one ∈ Member · one ≠ was ∧ one ≠ into ⇒ one ∈ result ⇔ one ∈ left
+  )
+  rule no_step_moves_an_instance_its_own_calls_took_out must when into ≠ none then (
+    result = none ⇔ was ∉ left
+  )
+  rule an_instance_that_exits_is_none_of_them must when into = none then (
+    result ≠ none ∧ was ∉ result
+  )
+
+section what_a_call_assumes_of_a_step
 
 pub record CallCheck { at: Moment }
   op assumes(self, call: Moment) → bool = call < self.at

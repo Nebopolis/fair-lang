@@ -19,7 +19,7 @@ pub use asked::{Asks, AtState, Case, Followed, Part, Question, Reach, Stated, fo
 pub use goal::{
     Answers, CanTake, CaseTaken, Describes, Disjoint, ForInputs, Goal, Holds, Instances, Keeps,
     KeepsLimit, Leaves, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, Reached,
-    StillMeets, Taken,
+    Starts, StillMeets, Taken,
 };
 pub use profile::{AttemptProfile, GoalProfile, SearchStats, SizeProfile};
 pub use prover::{Prover, ProverLimits, Shows};

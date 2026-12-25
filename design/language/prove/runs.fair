@@ -29,6 +29,9 @@ fn reached_verdict(m: Followed, state: State) → Decision = (
   | (_, false) → Decision.breaks
   | (_, _) → Decision.undecided
 )
+  rule what_every_guard_decides_is_decided must then (
+    sure_arcs(m) = possible_arcs(m) ⇒ result ≠ Decision.undecided
+  )
   rule a_reach_stands_whatever_an_open_guard_turns_out must then (
     ∀ taken ∈ set[Arc]
     · (
@@ -47,16 +50,58 @@ fn left_verdict(m: Followed, state: State) → Decision = (
   | (_, true) when (∀ arc ∈ possible_arcs(m) · ¬ leaves(arc, state)) → Decision.breaks
   | (_, _) → Decision.undecided
 )
-  rule a_dead_end_is_surely_reached_and_never_left must then (
-    result = Decision.breaks
-    ⇒ state ∈ reach_by(sure_arcs(m), m.initial) ∧ (∀ arc ∈ possible_arcs(m) · ¬ leaves(arc, state))
+  rule what_every_guard_decides_is_decided must then (
+    sure_arcs(m) = possible_arcs(m) ⇒ result ≠ Decision.undecided
+  )
+  rule a_dead_end_stands_whatever_an_open_guard_turns_out must then (
+    ∀ taken ∈ set[Arc]
+    · (
+      sure_arcs(m) ⊆ taken ∧ taken ⊆ possible_arcs(m)
+      ⇒ (
+        (
+          result = Decision.holds
+          ⇒ state ∉ reach_by(taken, m.initial) ∨ (∃ arc ∈ taken · leaves(arc, state))
+        )
+        ∧ (
+          result = Decision.breaks
+          ⇒ state ∈ reach_by(taken, m.initial) ∧ (∀ arc ∈ taken · ¬ leaves(arc, state))
+        )
+      )
+    )
   )
 
-fn passed_once(m: Followed, occasion: set[State], passed: set[State]) → bool = (
-  reach_by(each arc ∈ m.arcs where arc.to ∉ passed · arc, m.initial ∖ passed) ∩ occasion = {}
+fn arcs_past(arcs: set[Arc], passed: set[State]) → set[Arc] = (
+  each arc ∈ arcs where arc.to ≠ none ∧ arc.to ∉ passed · arc
 )
+fn reach_unpassed(m: Followed, arcs: set[Arc], passed: set[State]) → set[State] = reach_by(
+  arcs_past(arcs, passed),
+  m.initial ∖ passed
+)
+
+fn once_verdict(m: Followed, occasion: set[State], passed: set[State]) → Decision = (
+  match (
+    reach_unpassed(m, sure_arcs(m), passed) ∩ occasion = {},
+    reach_unpassed(m, possible_arcs(m), passed) ∩ occasion = {}
+  )
+  | (_, true) → Decision.holds
+  | (false, _) → Decision.breaks
+  | (_, _) → Decision.undecided
+)
+  rule what_every_guard_decides_is_decided must then (
+    sure_arcs(m) = possible_arcs(m) ⇒ result ≠ Decision.undecided
+  )
   rule a_start_on_the_occasion_has_passed_it must then (
-    result ⇒ (∀ state ∈ m.initial · state ∈ occasion ⇒ state ∈ passed)
+    result = Decision.holds ⇒ (∀ state ∈ m.initial · state ∈ occasion ⇒ state ∈ passed)
+  )
+  rule a_passing_stands_whatever_an_open_guard_turns_out must then (
+    ∀ taken ∈ set[Arc]
+    · (
+      sure_arcs(m) ⊆ taken ∧ taken ⊆ possible_arcs(m)
+      ⇒ (
+        (result = Decision.holds ⇒ reach_unpassed(m, taken, passed) ∩ occasion = {})
+        ∧ (result = Decision.breaks ⇒ reach_unpassed(m, taken, passed) ∩ occasion ≠ {})
+      )
+    )
   )
 
 section runs_waits
@@ -66,6 +111,37 @@ type Span = ratio where self ≥ 0
 fn sooner(a: Span?, b: Span?) → Span? = (
   match (a, b) | (none, _) → b | (_, none) → a | (@x, @y) → (match x ≤ y | true → x | false → y)
 )
+fn later(a: Span?, b: Span?) → Span? = (
+  match (a, b)
+  | (none, _) → none
+  | (_, none) → none
+  | (@x, @y) → (match x ≤ y | true → y | false → x)
+)
+  rule the_order_of_waits_says_nothing must then result = later(b, a)
+
+fn soonest(waits: list[Span]) → Span?
+  | [] → none
+  | [@wait, ...@rest] → sooner(wait, soonest(rest))
+  rule no_wait_is_shorter_than_the_soonest must then (
+    waits ≠ [] ⇒ result ≠ none ∧ (∀ wait ∈ waits · result ≤ wait)
+  )
+fn slowest(waits: list[Span?]) → Span?
+  | [] → 0
+  | [none, etc] → none
+  | [@wait, ...@rest] → later(wait, slowest(rest))
+  rule one_wait_with_no_bound_leaves_none must then none ∈ waits ⇒ result = none
+  rule no_wait_is_longer_than_the_slowest must then (
+    result ≠ none ⇒ (∀ wait ∈ waits · wait ≠ none ∧ wait ≤ result)
+  )
+fn one_after(first: Span?, then_waits: Span?) → Span? = (
+  match first | none → none | @x → (match then_waits | none → none | @y → x + y)
+)
+fn added(waits: list[Span?]) → Span?
+  | [] → 0
+  | [@wait, ...@rest] → one_after(wait, added(rest))
+  rule no_wait_is_longer_than_their_sum must then (
+    result ≠ none ⇒ (∀ wait ∈ waits · wait ≠ none ∧ wait ≤ result)
+  )
 
 record Answering { limit: Span?, takers: list[Span?] }
 
@@ -79,38 +155,22 @@ fn call_wait(call: Answering) → Span? = (
     call.limit = none ∧ call.takers = [] ⇒ result = none
   )
 
-fn slowest(waits: list[Span?]) → Span?
-  | [] → 0
-  | [none, etc] → none
-  | [@wait, ...@rest] → later(wait, slowest(rest))
-  rule one_wait_with_no_bound_leaves_none must then none ∈ waits ⇒ result = none
-  rule no_wait_is_longer_than_the_slowest must then (
-    result ≠ none ⇒ (∀ wait ∈ waits · wait ≠ none ∧ wait ≤ result)
-  )
-
-fn later(a: Span?, b: Span?) → Span? = (
-  match (a, b)
-  | (none, _) → none
-  | (_, none) → none
-  | (@x, @y) → (match x ≤ y | true → y | false → x)
-)
-  rule the_order_of_waits_says_nothing must then result = later(b, a)
-
-record TimerArm { after: Span, leaves: bool? }
+record TimerArm { after: Span, some_move_always_leaves: bool? }
 enum TimerWait = timed { within: Span } | untimed | guarded | undecided
 
 fn timer_wait(arms: list[TimerArm]) → TimerWait
   | [] → TimerWait.untimed
   | [@arm, ...@rest] → with_arm(arm, timer_wait(rest))
   rule an_arm_that_may_not_leave_bounds_nothing must then (
-    (∀ arm ∈ arms · arm.leaves ≠ true) ⇒ ¬ (result is timed)
+    (∀ arm ∈ arms · arm.some_move_always_leaves ≠ true) ⇒ ¬ (result is timed)
   )
   rule a_guard_not_decided_is_never_taken_as_failing must then (
-    (∃ arm ∈ arms · arm.leaves = none) ⇒ result ≠ TimerWait.guarded ∧ result ≠ TimerWait.untimed
+    (∃ arm ∈ arms · arm.some_move_always_leaves = none)
+    ⇒ result ≠ TimerWait.guarded ∧ result ≠ TimerWait.untimed
   )
 
 fn with_arm(arm: TimerArm, wait: TimerWait) → TimerWait = (
-  match (arm.leaves, wait)
+  match (arm.some_move_always_leaves, wait)
   | (true, TimerWait.timed { @within }) → TimerWait.timed {
     within = match arm.after ≤ within | true → arm.after | false → within
   }
@@ -120,12 +180,10 @@ fn with_arm(arm: TimerArm, wait: TimerWait) → TimerWait = (
   | (_, TimerWait.undecided) → TimerWait.undecided
   | (_, _) → TimerWait.guarded
 )
-  rule one_more_arm_never_takes_a_bound_away must then wait is timed ⇒ with_arm(arm, wait) is timed
 
 enum Stall =
   | `terminal`
   | `exit`
-  | unsorted
   | untimed
   | guarded_timer
   | loop
@@ -144,32 +202,30 @@ record WaitingState {
   overrun: Stall?
 }
 
+fn waits_on_timers_alone(waiting: WaitingState) → bool = (
+  waiting.call_limits = [] ∧ waiting.replies = []
+)
+fn is_open_wait(waiting: WaitingState) → bool = (
+  waiting.leaving_steps > 0
+  ∧ waits_on_timers_alone(waiting)
+  ∧ timer_wait(waiting.arms) = TimerWait.undecided
+)
+
 fn state_stall(waiting: WaitingState) → Stall? = (
   match (waiting.leaving_steps = 0, wait_stall(waiting))
   | (true, _) → Stall.terminal
   | (_, none) → (
-    match (waiting.may_exit, waiting.moves_that_can_be_taken = 0)
-    | (true, _) → Stall.exit
-    | (_, true) → Stall.terminal
-    | (_, _) → none
+    match (waiting.may_exit, waiting.moves_that_can_be_taken = 0, timer_wait(waiting.arms))
+    | (true, _, _) → Stall.exit
+    | (_, true, TimerWait.guarded) → Stall.guarded_timer
+    | (_, true, _) → Stall.terminal
+    | (_, _, _) → none
   )
   | (_, @stall) → stall
 )
-  rule a_state_that_does_not_stall_is_left_in_time must then (
-    result = none
-    ⇒ (
-      waiting.moves_that_can_be_taken > 0
-      ∧ ¬ waiting.may_exit
-      ∧ (
-        waiting.call_limits ≠ []
-        ∨ waiting.replies ≠ []
-        ∨ timer_wait(waiting.arms) ∉ { TimerWait.untimed, TimerWait.guarded }
-      )
-    )
-  )
 
 fn wait_stall(waiting: WaitingState) → Stall? = (
-  match (waiting.call_limits = [] ∧ waiting.replies = [], timer_wait(waiting.arms))
+  match (waits_on_timers_alone(waiting), timer_wait(waiting.arms))
   | (true, TimerWait.untimed) → (match waiting.overrun | none → Stall.untimed | @overrun → overrun)
   | (true, TimerWait.guarded) → (
     match waiting.overrun | none → Stall.guarded_timer | @overrun → overrun
@@ -177,33 +233,83 @@ fn wait_stall(waiting: WaitingState) → Stall? = (
   | (_, _) → none
 )
 
+fn state_wait(waiting: WaitingState) → Span? = (
+  match timer_wait(waiting.arms)
+  | TimerWait.timed { @within } → sooner(within, reply_wait(waiting))
+  | _ → reply_wait(waiting)
+)
+  rule a_state_that_does_not_stall_is_left_in_time must then (
+    state_stall(waiting) = none ∧ ¬ is_open_wait(waiting) ⇒ result ≠ none
+  )
+fn reply_wait(waiting: WaitingState) → Span? = sooner(
+  soonest(waiting.call_limits),
+  soonest(waiting.replies)
+)
+
+record StartRun {
+  states: list[WaitingState],
+  calls: list[Answering],
+  comes_back: bool,
+  has_an_unread_timer: bool,
+  is_surely_taken: bool
+}
+
+fn run_stall(run: StartRun) → Stall? ∈ Stall? where (
+  self = none
+  ⇔ (
+    ¬ run.comes_back
+    ∧ (∀ call ∈ run.calls · call_wait(call) ≠ none)
+    ∧ (∀ waiting ∈ run.states · is_open_wait(waiting) ∨ state_stall(waiting) = none)
+  )
+)
+fn run_wait(run: StartRun) → Span? = added(
+  (each call ∈ run.calls · call_wait(call)) ++ (each waiting ∈ run.states · state_wait(waiting))
+)
+
 enum StartSaid = in_time | stalls { why: Stall } | unread | open_walk
 
-fn state_said(waiting: WaitingState) → StartSaid = (
-  match state_stall(waiting)
-  | none → (
-    match (waiting.call_limits = [] ∧ waiting.replies = [], timer_wait(waiting.arms))
-    | (true, TimerWait.undecided) → StartSaid.open_walk
-    | (_, _) → StartSaid.in_time
-  )
-  | @why → StartSaid.stalls { why }
+fn said_within(
+  stall: Stall?,
+  unread: bool,
+  is_open: bool,
+  waited: Span?,
+  bound: Span
+) → StartSaid = (
+  match (stall, unread, is_open)
+  | (@why, _, _) when why ≠ none → StartSaid.stalls { why }
+  | (_, true, _) → StartSaid.unread
+  | (_, _, true) → StartSaid.open_walk
+  | (_, _, _) when waited ≠ none ∧ waited ≤ bound → StartSaid.in_time
+  | (_, _, _) → StartSaid.stalls { why = Stall.late }
 )
-  rule a_wait_said_to_end_has_a_bound must then (
-    result = StartSaid.in_time ∧ waiting.call_limits = [] ∧ waiting.replies = []
-    ⇒ timer_wait(waiting.arms) is timed
+  rule what_is_in_time_waits_no_longer_than_its_bound must then (
+    result = StartSaid.in_time ⇒ waited ≠ none ∧ waited ≤ bound
   )
+fn start_said(run: StartRun, bound: Span) → StartSaid = said_within(
+  run_stall(run),
+  run.has_an_unread_timer,
+  ∃ waiting ∈ run.states · is_open_wait(waiting),
+  run_wait(run),
+  bound
+)
 
-fn bounded_verdict(starts: list[StartSaid], occasion_undecided: bool) → Decision = (
-  match (∃ start ∈ starts · start is stalls)
-  | true → (match occasion_undecided | true → Decision.undecided | false → Decision.breaks)
+fn bounded_verdict(runs: list[StartRun], bound: Span) → Decision = (
+  match (∃ run ∈ runs · run.is_surely_taken ∧ start_said(run, bound) is stalls)
+  | true → Decision.breaks
   | false → (
-    match (∃ start ∈ starts · start ≠ StartSaid.in_time)
+    match (∃ run ∈ runs · start_said(run, bound) ≠ StartSaid.in_time)
     | true → Decision.undecided
     | false → Decision.holds
   )
 )
-  rule every_start_ends_in_time must then (
-    result = Decision.holds ⇒ (∀ start ∈ starts · start = StartSaid.in_time)
+  rule every_run_ends_within_the_bound must then (
+    result = Decision.holds ⇒ (∀ run ∈ runs · run_wait(run) ≠ none ∧ run_wait(run) ≤ bound)
+  )
+  rule a_run_that_may_not_be_taken_breaks_nothing must then (
+    (∀ run ∈ runs · ¬ run.is_surely_taken) ⇒ result ≠ Decision.breaks
+  )
+  rule runs_that_all_end_in_time_keep_the_rule must then (
+    (∀ run ∈ runs · start_said(run, bound) = StartSaid.in_time) ⇒ result = Decision.holds
   )
 
 section runs_copies
@@ -222,3 +328,43 @@ fn catches_up(copy: Copied) → Decision = (
     result = Decision.holds
     ⇔ copy.carried_by_a_latest_flow ∧ (∀ change ∈ copy.changes · change = ChangeSends.sends)
   )
+
+section runs_asked
+
+enum RunQuestion =
+  | reached { choices: list[Followed], state: State }
+  | left { choices: list[Followed], state: State }
+  | passed_before { m: Followed, occasion: set[State], passed: set[State] }
+  | within { runs: list[StartRun], bound: Span }
+  | latest { copy: Copied }
+
+fn whatever_is_chosen(said: list[Decision]) → Decision = (
+  match (Decision.breaks ∈ said, ∀ one ∈ said · one = Decision.holds)
+  | (true, _) → Decision.breaks
+  | (_, true) → Decision.holds
+  | (_, _) → Decision.undecided
+)
+
+fn run_decision(asked: RunQuestion) → Decision
+  | RunQuestion.reached { @choices, @state } → whatever_is_chosen(
+    each m ∈ choices · reached_verdict(m, state)
+  )
+  | RunQuestion.left { @choices, @state } → whatever_is_chosen(
+    each m ∈ choices · left_verdict(m, state)
+  )
+  | RunQuestion.passed_before { @m, @occasion, @passed } → once_verdict(m, occasion, passed)
+  | RunQuestion.within { @runs, @bound } → bounded_verdict(runs, bound)
+  | RunQuestion.latest { @copy } → catches_up(copy)
+
+fn run_question(goal: Goal) → RunQuestion? ∈ RunQuestion? where (
+  (goal.form = GoalForm.reached ⇔ self is RunQuestion.reached)
+  ∧ (goal.form = GoalForm.leaves ⇔ self is RunQuestion.left)
+  ∧ (goal.form = GoalForm.answers ⇒ self is RunQuestion.within)
+  ∧ (
+    self ≠ none
+    ⇒ (
+      goal.form ∈ { GoalForm.reached, GoalForm.leaves, GoalForm.answers, GoalForm.holds }
+      ∧ goal.law = none
+    )
+  )
+)

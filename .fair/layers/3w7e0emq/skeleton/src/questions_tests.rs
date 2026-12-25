@@ -186,6 +186,11 @@ fn two_records_whose_fields_agree_are_one() -> Tested {
 }
 
 #[test]
+fn a_set_with_a_record_unlike_every_other_is_unlike_the_set_without_it() -> Tested {
+    todo!()
+}
+
+#[test]
 fn a_row_read_at_a_choice_between_records_takes_the_fields_read_after_it() -> Tested {
     todo!()
 }

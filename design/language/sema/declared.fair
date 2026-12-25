@@ -38,7 +38,11 @@ rule r_a_law_goals_are_given_is_one_the_design_answers_for must then (
 section how_an_export_changed
 
 pub record ExportChange { narrowed: bool, widened: bool }
-pub record Signature { takes: list[TyId], gives: TyId? }
+pub record Gives { ty: TyId, by_contract: bool }
+  op is_fewer(self, wide: Gives) → bool = (
+    fewer(self.ty, wide.ty) ∨ (self.ty = wide.ty ∧ self.by_contract ∧ ¬ wide.by_contract)
+  )
+pub record Signature { takes: list[TyId], gives: Gives? }
 
 fn fewer(narrow: TyId, wide: TyId) → bool ∈ bool where narrow = wide ⇒ ¬ self
 
@@ -56,13 +60,23 @@ pub fn changed_from(now: Signature, was: Signature) → ExportChange = ExportCha
   ),
   widened = (
     match (now.gives, was.gives)
-    | (@new, @old) when new ≠ none ∧ old ≠ none → fewer(old, new)
+    | (@new, @old) when new ≠ none ∧ old ≠ none → old.is_fewer(new)
     | _ → false
   )
 }
 
 pub rule r_an_unchanged_export_changed_nothing must then (
   ∀ now ∈ Signature · changed_from(now, now) = ExportChange { narrowed = false, widened = false }
+)
+pub rule r_a_contract_taken_away_widens_the_result must then (
+  ∀ takes ∈ list[TyId]
+  · (
+    ∀ ty ∈ TyId
+    · changed_from(
+      Signature { takes, gives = Gives { ty, by_contract = false } },
+      Signature { takes, gives = Gives { ty, by_contract = true } }
+    ).widened
+  )
 )
 pub rule r_a_parameter_gained_narrows must then (
   ∀ was ∈ Signature
@@ -86,6 +100,14 @@ pub fn least_limit(on_op: duration?, on_line: duration?) → duration?
     ∧ (on_line ≠ none ∧ result ≠ none ⇒ result ≤ on_line)
     ∧ (result = none ⇔ on_op = none ∧ on_line = none)
   )
+
+pub fn limit_of_call(waited: bool, on_op: duration?, on_line: duration?) → duration?
+  | false, _, _ → none
+  | true, @on_op, @on_line → least_limit(on_op, on_line)
+
+pub rule r_a_call_nobody_waits_for_has_no_limit must then (
+  ∀ on_op, on_line ∈ duration? · limit_of_call(false, on_op, on_line) = none
+)
 
 section a_handle_of_a_declaration
 

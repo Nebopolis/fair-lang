@@ -9,6 +9,7 @@ pub enum Region = folder { folder: path } | node { key: NodeKey }
   pub op is_whole(self) → bool = self = Region.folder { folder = "" }
 pub record Scoped { nodes: set[NodeKey], findings: list[Finding] }
 
+fn is_path_of_names(words: text) → bool ∈ { true, false } where words = "." ⇒ self = false
 fn dotted(folder: path) → text ∈ text where (
   ¬ strings.contains(self, "/")
   ∧ (folder = "" ⇔ self = ".")
@@ -51,31 +52,42 @@ fn lies_on(design: Design, found: Finding, keys: set[NodeKey]) → bool ∈ { tr
   (found.file = none ⇒ self = false)
   ∧ (
     match found.key.place
-    | FindingPlace.node { @key } → found.file ≠ none ∧ key ∈ keys ∩ nodes_of(design) ⇒ self = true
+    | FindingPlace.node { @key } → (
+      found ∈ own_findings(design) ∧ found.file ≠ none ∧ key ∈ keys ∩ nodes_of(design) ⇒ self = true
+    )
     | _ → true
   )
+)
+fn lies_in(found: Finding, folder: path) → bool = (
+  match found.file | none → false | @file → file ≠ ids_table ∧ (folder = "" ∨ under(file, folder))
+)
+fn is_unread_row(found: Finding) → bool = (
+  found.key.code.kind.spelled = parse_word ∧ found.key.code.code = "table"
 )
 fn scoped(checked: Checked, region: Region) → Scoped = (
   match region
   | Region.folder { @folder } → Scoped {
     nodes = nodes_at_top_of(checked.design, folder),
-    findings = (
-      each f ∈ checked.findings
-      where (match f.file | none → false | @file → parent(file) = folder)
-      · f
-    )
+    findings = each f ∈ checked.findings where is_unread_row(f) ∨ lies_in(f, folder) · f
   }
   | Region.node { @key } → Scoped {
     nodes = nodes_read_by(checked.design, key),
     findings = (
       each f ∈ checked.findings
-      where lies_on(checked.design, f, nodes_read_by(checked.design, key))
+      where is_unread_row(f) ∨ lies_on(checked.design, f, nodes_read_by(checked.design, key))
       · f
     )
   }
 )
 rule r_a_scope_adds_no_finding must then (
   ∀ c ∈ Checked · ∀ r ∈ Region · ∀ f ∈ scoped(c, r).findings · f ∈ c.findings
+)
+rule r_a_row_of_the_ids_table_that_does_not_read_is_in_every_scope must then (
+  ∀ c ∈ Checked · ∀ r ∈ Region · ∀ f ∈ c.findings · is_unread_row(f) ⇒ f ∈ scoped(c, r).findings
+)
+rule r_a_folder_holds_what_the_folders_inside_it_do must then (
+  ∀ f ∈ Finding
+  · ∀ outer, inner ∈ path · inner ≠ "" ∧ under(inner, outer) ∧ lies_in(f, inner) ⇒ lies_in(f, outer)
 )
 
 section what_a_reader_asks
@@ -95,15 +107,25 @@ pub enum Query =
 
 pub opaque record ReadAnswer { pub text: text, pub unfound: list[text] }
 
-fn missing(design: Design, query: Query) → list[text] = (
+fn has_files(design: Design, words: text) → bool = (
+  match folder_named(design, words)
+  | none → false
+  | @folder → (∃ p ∈ fair_files(design.files) · parent(p) = folder)
+)
+fn asked_for(query: Query) → list[text] = (
   match query
-  | Query.show { @node } → (each n ∈ [node] where node_named(design, n) = none · n)
-  | Query.refs { @node } → (each n ∈ [node] where node_named(design, n) = none · n)
-  | Query.grants { @node } → (each n ∈ [node] where node_named(design, n) = none · n)
-  | Query.explain { @node } → (each n ∈ [node] where node_named(design, n) = none · n)
-  | Query.render { @nodes, etc } → (each n ∈ nodes where node_named(design, n) = none · n)
-  | Query.interface { @folders, etc } → (each f ∈ folders where folder_named(design, f) = none · f)
+  | Query.show { @node } → [node]
+  | Query.refs { @node } → [node]
+  | Query.grants { @node } → [node]
+  | Query.explain { @node } → [node]
+  | Query.render { @nodes, etc } → nodes
+  | Query.interface { @folders, etc } → folders
   | _ → []
+)
+fn missing(design: Design, query: Query) → list[text] = (
+  match query is Query.interface
+  | true → (each f ∈ asked_for(query) where ¬ has_files(design, f) · f)
+  | false → (each n ∈ asked_for(query) where node_named(design, n) = none · n)
 )
 fn asks_nothing(query: Query) → bool = (
   match query
@@ -117,16 +139,23 @@ fn tells_what_it_misses(query: Query) → bool = (
   | Query.interface { as_view = true, etc } → true
   | _ → false
 )
+fn may_refuse(query: Query) → bool = query is grants ∨ query is explain ∨ query is profile
 fn answered(design: Design, query: Query) → Result[ReadAnswer, Error] ∈ Result[
   ReadAnswer,
   Error
 ] where (
   match self
-  | Result.err { @error } → asks_nothing(query) ⇒ error = Error.none_named
+  | Result.err { @error } → (
+    (asks_nothing(query) ∨ missing(design, query) ≠ [] ∨ may_refuse(query))
+    ∧ (asks_nothing(query) ⇒ error = Error.none_named)
+  )
   | Result.ok { @value } → (
     ¬ asks_nothing(query)
     ∧ value.unfound = missing(design, query)
-    ∧ (value.unfound = [] ∨ tells_what_it_misses(query))
+    ∧ (
+      value.unfound = []
+      ∨ (tells_what_it_misses(query) ∧ length(value.unfound) < length(asked_for(query)))
+    )
   )
 )
 rule r_a_read_of_one_node_that_is_not_there_is_refused must then (
@@ -137,10 +166,11 @@ rule r_a_folder_is_read_before_a_node_of_its_name must then (
   · (
     ∀ words ∈ text
     · (
-      match (folder_named(d, words), node_named(d, words))
-      | (none, none) → region_of(d, words) = Result.err { error = Error.no_region { words } }
-      | (none, @key) → region_of(d, words) is ok
-      | (@folder, _) → region_of(d, words) is ok
+      match folder_named(d, words)
+      | @folder when folder ≠ none → (
+        region_of(d, words) = Result.ok { value = Region.folder { folder } }
+      )
+      | _ → region_of(d, words) is ok ⇔ node_named(d, words) ≠ none
     )
   )
 )
@@ -151,7 +181,8 @@ rule r_a_finding_on_a_node_is_in_its_scope must then (
     · (
       match f.key.place
       | FindingPlace.node { @key } → (
-        f.file ≠ none ∧ key ∈ nodes_of(c.design) ⇒ f ∈ scoped(c, Region.node { key }).findings
+        f ∈ own_findings(c.design) ∧ f.file ≠ none ∧ key ∈ nodes_of(c.design)
+        ⇒ f ∈ scoped(c, Region.node { key }).findings
       )
       | _ → true
     )

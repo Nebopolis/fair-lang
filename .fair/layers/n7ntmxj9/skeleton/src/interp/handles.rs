@@ -16,7 +16,9 @@ use fair_names::symbols::{
 };
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Any, Declared, kind};
+use fair_sema::model::handles::MachineRef;
 use fair_sema::model::place::ReachesAll;
+use fair_sema::model::start::Start;
 use fair_terms::{Callee, ReadBy};
 use fair_types::asks::RefineId;
 use fair_types::kind::TyId;
@@ -638,15 +640,35 @@ impl<'m> Given<'m> {
 }
 
 /// A state rule of a machine held back until a candidate model needs it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct HeldRule<'m>(RuleId, std::marker::PhantomData<&'m Modelled>);
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct HeldRule<'m> {
+    rule: RuleId,
+    every: Option<MachineRef<'m>>,
+}
 
 impl<'m> HeldRule<'m> {
-    pub(super) const fn new(rule: RuleId, _model: &'m Modelled) -> Self {
+    /// The rule `rule`, of the one instance a step is asked of.
+    pub(super) const fn new(rule: RuleId) -> Self {
+        todo!()
+    }
+
+    /// The rule `rule`, of every instance of `of`, the machine it stands under.
+    pub(super) const fn of_every(rule: RuleId, of: MachineRef<'m>) -> Self {
+        todo!()
+    }
+
+    /// The rules of `start`, each of every instance of the machine it is of,
+    /// then of the one that `start` has there. So the rule asked comes last.
+    pub(super) fn at_start(start: &Start<'m>) -> Vec<Self> {
         todo!()
     }
 
     pub(super) const fn id(self) -> RuleId {
+        todo!()
+    }
+
+    /// The machine it stands under, where it is of every instance of that.
+    pub(super) const fn every(self) -> Option<MachineRef<'m>> {
         todo!()
     }
 }

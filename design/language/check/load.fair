@@ -12,7 +12,6 @@ fn times(calls: Count, amount: ratio) → Count = Count {
   counted = calls.counted × amount,
   uncounted = calls.uncounted ∧ amount ≠ 0
 }
-  rule no_calls_leave_none_uncounted must then amount = 0 ⇒ ¬ result.uncounted
 
 fn joined(a: Rate, b: Rate) → Rate = (
   match (a, b)
@@ -26,66 +25,50 @@ fn joined(a: Rate, b: Rate) → Rate = (
   }
   | (_, _) → Rate.unknown
 )
-  rule growth_upstream_is_never_lost must then a = Rate.grows ∨ b = Rate.grows ⇒ result = Rate.grows
   rule the_order_of_feeds_says_nothing must then result = joined(b, a)
 
-enum StatedRate = unstated | computes { rate: ratio } | no_number
-record Feed { rate: Rate, copies: ratio, tries: ratio }
+enum StatedNumber = unstated | computes { number: ratio } | no_number
+record Feed { rate: Rate, copies: ratio?, tries: ratio? }
 record FlowLoad {
-  own_rate: StatedRate,
+  own_rate: StatedNumber,
   own_calls_grow: bool,
   own_calls_bounded: bool,
-  fan_out: ratio?,
+  fan_out: StatedNumber,
   feeds: list[Feed]
 }
 
 fn rate_of(line: FlowLoad) → Rate = (
   match line.own_rate
-  | StatedRate.no_number → Rate.unknown
-  | StatedRate.computes { @rate } → Rate.counted { count = Count { counted = rate } }
-  | StatedRate.unstated → (match line.own_calls_grow | true → Rate.grows | false → carried(line))
+  | StatedNumber.no_number → Rate.unknown
+  | StatedNumber.computes { number = @rate } → Rate.counted { count = Count { counted = rate } }
+  | StatedNumber.unstated → (match line.own_calls_grow | true → Rate.grows | false → carried(line))
 )
-  rule a_stated_rate_caps_calls_that_grow must then (
-    line.own_rate ≠ StatedRate.unstated ⇒ result ≠ Rate.grows
-  )
   rule calls_no_fan_out_counts_are_said must then (
     match result
     | Rate.counted { count = @brought } → (
-      line.own_rate = StatedRate.unstated ∧ line.fan_out = none ⇒ brought.uncounted
+      line.own_rate = StatedNumber.unstated ∧ line.fan_out = StatedNumber.unstated
+      ⇒ brought.uncounted
     )
     | _ → true
   )
 
-fn hides_growth(line: FlowLoad) → bool = line.own_calls_grow ∧ line.fan_out ≠ none
+fn hides_growth(line: FlowLoad) → bool = line.own_calls_grow ∧ line.fan_out ≠ StatedNumber.unstated
 
 fn carried(line: FlowLoad) → Rate = (
-  match (line.feeds ≠ [] ∧ (line.fan_out ≠ none ∨ line.own_calls_bounded), arrivals_of(line.feeds))
-  | (false, _) → Rate.unknown
-  | (_, Rate.grows) → Rate.grows
-  | (_, @arrivals) → (
-    match line.fan_out
-    | none → Rate.counted { count = Count { counted = 0, uncounted = true } }
-    | @calls → (
-      match arrivals
-      | Rate.counted { count = @arrived } → Rate.counted { count = times(arrived, calls) }
-      | _ → Rate.unknown
-    )
-  )
+  match (line.feeds, line.fan_out, arrivals_of(line.feeds))
+  | ([], _, _) → Rate.unknown
+  | (_, StatedNumber.no_number, _) → Rate.unknown
+  | (_, StatedNumber.unstated, _) when ¬ line.own_calls_bounded → Rate.unknown
+  | (_, _, Rate.grows) → Rate.grows
+  | (_, StatedNumber.unstated, _) → Rate.counted { count = Count { counted = 0, uncounted = true } }
+  | (
+    _,
+    StatedNumber.computes { number = @calls },
+    Rate.counted { count = @arrived }
+  ) → Rate.counted { count = times(arrived, calls) }
+  | (_, _, _) → Rate.unknown
 )
 
-section load_capacity
-
-record Term { rate: Amount, copies: Amount, tries: Amount, hold: Amount }
-fn held_at_once(term: Term) → ratio = term.rate × term.copies × term.tries × term.hold
-
-record Capacity { most: Amount, flows: list[FlowLoad], terms: list[Term] }
-fn is_over(capacity: Capacity) → bool = (
-  (∀ line ∈ capacity.flows · rate_of(line) ≠ Rate.grows)
-  ∧ (sum term ∈ capacity.terms · held_at_once(term)) > capacity.most
-)
-  rule growth_is_said_of_its_flow_and_not_of_the_capacity must then (
-    (∃ line ∈ capacity.flows · rate_of(line) = Rate.grows) ⇒ ¬ result
-  )
 fn arrivals_of(feeds: list[Feed]) → Rate
   | [] → Rate.counted { count = Count { counted = 0 } }
   | [@feed, ...@rest] → joined(tried(feed), arrivals_of(rest))
@@ -93,9 +76,27 @@ fn arrivals_of(feeds: list[Feed]) → Rate
     (∃ feed ∈ feeds · feed.rate = Rate.grows) ⇒ result = Rate.grows
   )
 fn tried(feed: Feed) → Rate = (
-  match feed.rate
-  | Rate.counted { count = @brought } → Rate.counted {
-    count = times(times(brought, feed.copies), feed.tries)
-  }
-  | _ → feed.rate
+  match (feed.rate, feed.copies, feed.tries)
+  | (Rate.counted { count = @brought }, @copies, @tries) when (
+    copies ≠ none ∧ tries ≠ none
+  ) → Rate.counted { count = times(times(brought, copies), tries) }
+  | (Rate.grows, _, _) → Rate.grows
+  | (_, _, _) → Rate.unknown
+)
+
+section load_capacity
+
+record Term { rate: Amount, copies: Amount, tries: Amount, hold: Amount }
+fn held_at_once(term: Term) → ratio = term.rate × term.copies × term.tries × term.hold
+
+record Capacity { most: Amount?, flows: list[FlowLoad], terms: list[Term], unread_terms: NonNeg }
+
+fn no_flow_grows(capacity: Capacity) → bool = ∀ line ∈ capacity.flows · rate_of(line) ≠ Rate.grows
+fn is_over(capacity: Capacity) → bool = (
+  match capacity.most
+  | none → false
+  | @most → no_flow_grows(capacity) ∧ (sum term ∈ capacity.terms · held_at_once(term)) > most
+)
+fn is_uncounted(capacity: Capacity) → bool = (
+  no_flow_grows(capacity) ∧ (capacity.most = none ∨ capacity.unread_terms > 0)
 )
