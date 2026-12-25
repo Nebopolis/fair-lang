@@ -42,6 +42,7 @@ pub enum GoalSelection {
 #[derive(Clone, Debug, Default)]
 pub struct ImpactSelection {
     affected_syms: BTreeSet<Sym>,
+    asked_beside: BTreeSet<Sym>,
     reflecting_syms: BTreeSet<Sym>,
     can_take_roots: BTreeSet<Sym>,
     call_rules: BTreeSet<Sym>,
@@ -60,6 +61,14 @@ impl ImpactSelection {
     #[must_use]
     pub fn with_affected_syms(mut self, affected_syms: BTreeSet<Sym>) -> ImpactSelection {
         self.affected_syms = affected_syms;
+        self
+    }
+
+    /// Sets the declarations that say what they said, and whose goals of their
+    /// own rest on others that do not, or share a finding with theirs.
+    #[must_use]
+    pub fn with_asked_beside(mut self, asked_beside: BTreeSet<Sym>) -> ImpactSelection {
+        self.asked_beside = asked_beside;
         self
     }
 
@@ -433,10 +442,13 @@ impl<'a> Reach<'a> {
         {
             return true;
         }
+        // A goal across a step reads the step's own machine, and its finding names it.
+        let is_own = entry.meta.step.is_none();
         let hits_sym = |sym: Sym| {
             impact.reflecting_syms.contains(&sym)
                 || impact.affected_syms.contains(&sym)
                 || impact.call_rules.contains(&sym)
+                || (is_own && impact.asked_beside.contains(&sym))
         };
         let mut direct = obliged.goal.direct_decls().into_iter().flatten();
         if direct.any(|decl| hits_sym(decl.sym())) {

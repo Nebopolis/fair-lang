@@ -219,6 +219,7 @@ fn diff_findings(was: &[Finding], now: &[Finding]) -> Compared {
 /// Internal scoped impact outputs before building [`ImpactSelection`].
 struct ImpactParts {
     affected_syms: BTreeSet<Sym>,
+    asked_beside: BTreeSet<Sym>,
     reflecting_syms: BTreeSet<Sym>,
     can_take_roots: BTreeSet<Sym>,
     call_rules: BTreeSet<Sym>,
@@ -230,6 +231,7 @@ impl ImpactParts {
     fn into_selection(self) -> ImpactSelection {
         ImpactSelection::new()
             .with_affected_syms(self.affected_syms)
+            .with_asked_beside(self.asked_beside)
             .with_reflecting_syms(self.reflecting_syms)
             .with_can_take_roots(self.can_take_roots)
             .with_call_rules(self.call_rules)
@@ -474,6 +476,8 @@ fn build_impact(
     seed_rest_diffs(&mut left, &mut right, changed_fair);
 
     let (aff_before, aff_after) = symmetric_closure(&left, &right, changed_fair)?;
+    let (beside_before, beside_after) =
+        asked_beside((&left, &aff_before), (&right, &aff_after), changed_fair);
     let refl_before = before.modelled().reflecting_syms();
     let refl_after = after.modelled().reflecting_syms();
     if left.graph.contains_design_law(refl_before) || right.graph.contains_design_law(refl_after) {
@@ -501,6 +505,7 @@ fn build_impact(
     Some((
         ImpactParts {
             affected_syms: aff_before,
+            asked_beside: beside_before,
             reflecting_syms: refl_before.clone(),
             can_take_roots: ct_before,
             call_rules: rules_before,
@@ -509,6 +514,7 @@ fn build_impact(
         },
         ImpactParts {
             affected_syms: aff_after,
+            asked_beside: beside_after,
             reflecting_syms: refl_after.clone(),
             can_take_roots: ct_after,
             call_rules: rules_after,
@@ -565,20 +571,26 @@ fn symmetric_closure(
             }
         }
     }
-    let mut aff_before = close_before.into_affected();
-    let mut aff_after = close_after.into_affected();
-    let asked_before = before.graph.asked_beside(&aff_before);
-    let asked_after = after.graph.asked_beside(&aff_after);
-    let across = |asked: &BTreeSet<Sym>, from: &Side<'_>, to: &Side<'_>| -> Vec<Sym> {
+    Some((close_before.into_affected(), close_after.into_affected()))
+}
+
+/// What is asked again beside the declarations affected on each side, on both.
+fn asked_beside(
+    (before, aff_before): (&Side<'_>, &BTreeSet<Sym>),
+    (after, aff_after): (&Side<'_>, &BTreeSet<Sym>),
+    changed_fair: &BTreeSet<DesignPath>,
+) -> (BTreeSet<Sym>, BTreeSet<Sym>) {
+    let mut was = before.graph.asked_beside(aff_before);
+    let mut now = after.graph.asked_beside(aff_after);
+    let there = |asked: &BTreeSet<Sym>, from: &Side<'_>, to: &Side<'_>| -> Vec<Sym> {
         (asked.iter())
             .filter_map(|&sym| counterpart_sym(sym, from, to, changed_fair))
             .collect()
     };
-    aff_after.extend(across(&asked_before, before, after));
-    aff_before.extend(across(&asked_after, after, before));
-    aff_before.extend(asked_before);
-    aff_after.extend(asked_after);
-    Some((aff_before, aff_after))
+    let (from_was, from_now) = (there(&was, before, after), there(&now, after, before));
+    was.extend(from_now);
+    now.extend(from_was);
+    (was, now)
 }
 
 /// Seeds each machine that takes other rules as holding before its steps in

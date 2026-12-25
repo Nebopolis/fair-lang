@@ -5,7 +5,26 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
-/// What `with` gives of each of `items`, in their order, `at_once` at a time.
+/// The stack of each thread, as much as a process's first one gets, so that
+/// work goes as deep in either.
+const STACK: usize = 8 << 20;
+
+/// How many cores this process may use. Each may run as two threads, and the
+/// second slows the first.
+#[must_use]
+pub fn cores() -> NonZeroUsize {
+    let threads = thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    NonZeroUsize::new(threads.div_ceil(2)).unwrap_or(NonZeroUsize::MIN)
+}
+
+/// Runs `one` for each number below `count`, one on each core.
+pub fn on_each_core(count: usize, one: &(dyn Fn(usize) + Sync)) {
+    let each: Vec<usize> = (0..count).collect();
+    side_by_side(&each, cores(), |nth| one(*nth));
+}
+
+/// What `with` gives of each of `items`, in their order, `at_once` at a time,
+/// this thread doing its share.
 pub fn side_by_side<T: Sync, R: Send>(
     items: &[T],
     at_once: NonZeroUsize,
@@ -13,20 +32,26 @@ pub fn side_by_side<T: Sync, R: Send>(
 ) -> Vec<R> {
     let next = AtomicUsize::new(0);
     let done: Mutex<Vec<(usize, R)>> = Mutex::new(Vec::with_capacity(items.len()));
-    thread::scope(|scope| {
-        for _ in 0..at_once.get().min(items.len()) {
-            scope.spawn(|| {
-                loop {
-                    let nth = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(item) = items.get(nth) else {
-                        break;
-                    };
-                    let one = with(item);
-                    let mut done = done.lock().unwrap_or_else(PoisonError::into_inner);
-                    done.push((nth, one));
-                }
-            });
+    let work = || {
+        loop {
+            let nth = next.fetch_add(1, Ordering::Relaxed);
+            let Some(item) = items.get(nth) else {
+                break;
+            };
+            let one = with(item);
+            let mut done = done.lock().unwrap_or_else(PoisonError::into_inner);
+            done.push((nth, one));
         }
+    };
+    thread::scope(|scope| {
+        for _ in 1..at_once.get().min(items.len()) {
+            let helper = thread::Builder::new().stack_size(STACK);
+            // Where the system gives no more threads, those there are do the work.
+            if helper.spawn_scoped(scope, work).is_err() {
+                break;
+            }
+        }
+        work();
     });
     let mut done = done.into_inner().unwrap_or_else(PoisonError::into_inner);
     done.sort_by_key(|(nth, _)| *nth);

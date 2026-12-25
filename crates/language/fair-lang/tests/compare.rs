@@ -6,6 +6,7 @@
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![expect(clippy::expect_used, reason = "test helpers fail loudly")]
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{DesignFile, DesignPath, NodeKey, TextFile};
@@ -145,10 +146,10 @@ fn apply_written(base: &Design, edits: &[(&str, &str)]) -> Design {
     for &(file, text) in edits {
         written.fair(path(file), Some(design_text(text)));
     }
-    let Taken::Edit(edit) = base.taken(&written).expect("taken") else {
-        panic!("expected taken edit");
-    };
-    edit.after().clone()
+    match base.taken(&written).expect("taken") {
+        Taken::Edit(edit) => edit.after().clone(),
+        Taken::Refused(why) => panic!("{edits:?} is not taken: {why:?}"),
+    }
 }
 
 fn full_compared(before: &Design, after: &Design) -> Compared {
@@ -2255,4 +2256,186 @@ flow store → disk { Disk.Fetch }
             "expected {label} default field restore to clear types.refinement: {cmp_rev:?}"
         );
     }
+}
+
+thread_local! {
+    /// How many goals this test's comparisons decided.
+    static ASKED: Cell<usize> = const { Cell::new(0) };
+}
+
+fn counted(count: usize, one: &(dyn Fn(usize) + Sync)) {
+    ASKED.set(ASKED.get() + count);
+    (0..count).for_each(one);
+}
+
+/// How many goals the comparison of `before` with its `edits` decides, held to
+/// the full check first.
+fn goals_asked(before: &Design, edits: &[(&str, &str)]) -> usize {
+    let after = apply_written(before, edits);
+    assert_scoped(before, &after);
+    let std = std_loaded().deciding_by(counted);
+    let [cold_before, cold_after] =
+        [before, &after].map(|design| Design::load(&std, design.files().clone()));
+    ASKED.set(0);
+    let _ = cold_before.compared_with_path(&cold_after);
+    ASKED.get()
+}
+
+#[test]
+fn a_case_given_by_name_is_reached_through_each_wire_over_it_and_matches_full() {
+    let kinds = |over: &str, on: &str| {
+        format!("# fair\nsection tones{over}\npub enum tone = dark_red | light{on}\n")
+    };
+    let wire = |indent: &str| format!("\n{indent}via wire {{ case = kebab }}");
+    let plain = kinds("", "");
+    let before = keyed_of(&[
+        ("kinds/kinds.fair", &plain),
+        (
+            "say/say.fair",
+            "# fair\nuse kinds { tone }\nfn said(t: tone) → text = name_of(t)\n\
+             rule r_said must then said(tone.dark_red) = \"dark_red\"\n",
+        ),
+    ]);
+    let moved = [
+        ("kinds/kinds.fair", kinds(&wire("  "), "")),
+        ("kinds/kinds.fair", kinds("", &wire("  "))),
+        (
+            "kinds/kinds.fair",
+            plain.replace("dark_red", "dark_red via wire_name { name = \"red\" }"),
+        ),
+        ("kinds/pub.fair", format!("# fair{}\n", wire(""))),
+    ];
+    for (file, text) in moved {
+        let after = apply_written(&before, &[(file, &text)]);
+        let refused = assert_scoped(&before, &after).refused;
+        assert!(has_file(&refused, "say/say.fair"), "{text}: {refused:?}");
+        let cleared = assert_scoped(&after, &before).cleared;
+        assert!(has_file(&cleared, "say/say.fair"), "{text}: {cleared:?}");
+    }
+}
+
+#[test]
+fn a_listed_value_that_comes_changes_or_goes_is_reached_and_matches_full() {
+    let values = |more: &str| format!("# fair\nuse std.clock\nconst quiet: int = 1\n{more}");
+    let (none, long, short) = (
+        values(""),
+        values("const tick: clock.limit = _ { most = 9s }\n"),
+        values("const tick: clock.limit = _ { most = 1s }\n"),
+    );
+    let with = |text: &str| {
+        keyed_of(&[
+            (
+                "refl/refl.fair",
+                "# fair\nuse std.clock\nrule r_short must then ∀ x ∈ clock.limit · x.most < 5s\n",
+            ),
+            ("vals/vals.fair", text),
+        ])
+    };
+    let before = with(&none);
+    for (was, now) in [(&none, &long), (&short, &long)] {
+        let was = apply_written(&before, &[("vals/vals.fair", was)]);
+        let now = apply_written(&was, &[("vals/vals.fair", now)]);
+        let refused = assert_scoped(&was, &now).refused;
+        assert!(has_code(&refused, "model.breaks"), "{refused:?}");
+        let cleared = assert_scoped(&now, &was).cleared;
+        assert!(has_code(&cleared, "model.breaks"), "{cleared:?}");
+    }
+}
+
+/// `count` folders with `machine` in each, over a design with a rule of `f.x`.
+fn beside_a_rule_at_rest(count: usize, machine: &str) -> Design {
+    let base = "# fair\npub record flags { x: bool, y: bool }\npub var f: flags\n\
+                pub rule r_rest must then f.x\n\
+                pub effect set_y writes f.y\n  rule r_y must then f.y'\n\
+                pub effect set_x writes f.x\n  rule r_x must then ¬ f.x'\n";
+    let machines: Vec<(String, String)> = (0..count)
+        .map(|nth| (format!("m{nth}/m{nth}.fair"), machine.to_owned()))
+        .collect();
+    let files = (machines.iter()).map(|(file, text)| (file.as_str(), text.as_str()));
+    keyed_of(&files.chain([("base/base.fair", base)]).collect::<Vec<_>>())
+}
+
+fn machine_beside(does: &str) -> String {
+    format!(
+        "# fair\nuse base {{ f, set_x, set_y }}\nenum st = idle | busy\nenum ev = go\nvar v: st\n\
+         machine m over v on ev initial idle otherwise stay\n  idle on go → busy{does}\n\
+         rule r_own for m must then v = st.busy ⇒ f.x\n"
+    )
+}
+
+#[test]
+fn a_step_that_comes_to_change_what_was_at_rest_is_reached_everywhere_and_matches_full() {
+    let before = beside_a_rule_at_rest(3, &machine_beside(" do set_y"));
+    let after = apply_written(&before, &[("m0/m0.fair", &machine_beside(" do set_x"))]);
+    for (was, now) in [(&before, &after), (&after, &before)] {
+        let _ = assert_scoped(was, now);
+    }
+    let compared = assert_scoped(&before, &after);
+    assert!(
+        has_file(&compared.refused, "m1/m1.fair") || has_file(&compared.notes, "m1/m1.fair"),
+        "the rule the others rest on is no longer at rest: {compared:?}"
+    );
+}
+
+#[test]
+fn an_edit_of_one_machine_asks_nothing_more_of_a_design_with_more_beside_it() {
+    // Each reads `f.x` where it steps and in no rule of its own.
+    let machine = (machine_beside(""))
+        .replace("go → busy", "go\n    | f.x → busy\n    | ¬ f.x → stay")
+        .replace("⇒ f.x", "⇒ v ≠ st.idle");
+    let edit = machine.replace("| ¬ f.x → stay", "| ¬ f.x → busy");
+    let asked = |count| {
+        goals_asked(
+            &beside_a_rule_at_rest(count, &machine),
+            &[("m0/m0.fair", &edit)],
+        )
+    };
+    assert_eq!(asked(2), asked(9));
+}
+
+#[test]
+fn an_edit_of_one_provider_asks_nothing_more_of_a_design_with_more_beside_it() {
+    let provider = |name: &str, says: &str| {
+        format!(
+            "# fair\nuse words {{ Word }}\npub record {name} {{ n: int }}\n  provides Word\n    \
+             op word = {says}\nfn of_{name}(x: {name}) → text = x.word()\n\
+             rule r_{name} must then ∀ x ∈ {name} · of_{name}(x) ≠ \"\"\n"
+        )
+    };
+    let design = |count: usize| {
+        let each: Vec<(String, String)> = (0..count)
+            .map(|nth| {
+                (
+                    format!("p{nth}/p{nth}.fair"),
+                    provider(&format!("P{nth}"), "\"a\""),
+                )
+            })
+            .collect();
+        let files = (each.iter()).map(|(file, text)| (file.as_str(), text.as_str()));
+        let word = (
+            "words/words.fair",
+            "# fair\npub interface Word\n  op word() → text\n",
+        );
+        keyed_of(&files.chain([word]).collect::<Vec<_>>())
+    };
+    let edit = provider("P0", "\"\"");
+    let asked = |count| goals_asked(&design(count), &[("p0/p0.fair", &edit)]);
+    assert_eq!(asked(2), asked(9));
+}
+
+#[test]
+fn the_answer_is_the_same_however_the_goals_are_run() {
+    fn backwards_and_not_all(count: usize, one: &(dyn Fn(usize) + Sync)) {
+        (0..count).rev().step_by(2).for_each(one);
+    }
+    let std = std_loaded().deciding_by(backwards_and_not_all);
+    let before = beside_a_rule_at_rest(3, &machine_beside(" do set_y"));
+    let after = apply_written(&before, &[("m0/m0.fair", &machine_beside(" do set_x"))]);
+    let [was, now] = [&before, &after].map(|design| Design::load(&std, design.files().clone()));
+    let (compared, _) = was.compared_with_path(&now);
+    assert_eq!(compared, full_compared(&before, &after));
+    assert_eq!(
+        now.check(None, Vec::new()).findings(),
+        after.check(None, Vec::new()).findings()
+    );
 }

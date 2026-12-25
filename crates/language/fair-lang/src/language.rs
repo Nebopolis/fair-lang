@@ -194,12 +194,13 @@ impl Std {
         if *imports == *self.imports {
             return Ok(self.clone());
         }
-        Self::load_with(
+        let std = Self::load_with(
             &self.language,
             &self.declarations,
             &imports,
             &self.unregistered,
-        )
+        )?;
+        Ok(std.deciding_by(self.each))
     }
 
     /// Returns a copy of this std allowing the named unregistered deliverable kinds as open

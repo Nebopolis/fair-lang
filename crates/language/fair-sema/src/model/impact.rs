@@ -219,8 +219,8 @@ impl SpanSet {
 pub struct ImpactGraph {
     /// Directed impact edges: if `key` changes, every symbol in `edges[key]` may change.
     edges: BTreeMap<Sym, BTreeSet<Sym>>,
-    /// If `key` changes, the goals about each symbol in `asked_with[key]` are asked again, though it
-    /// says what it said, so nothing that only reads it is.
+    /// If `key` changes, the goals of each symbol in `asked_with[key]` are asked again, though it says
+    /// what it said, so nothing that only reads it is.
     asked_with: BTreeMap<Sym, BTreeSet<Sym>>,
     /// The definitions of each op with a rule: a finding of one is keyed by that rule, as the others' are.
     answers_ruled: BTreeMap<Sym, BTreeSet<Sym>>,
@@ -505,7 +505,7 @@ impl ImpactGraph {
         self.asked_with.entry(from).or_default().insert(to);
     }
 
-    /// Each declaration whose goals are asked again when those in `affected`
+    /// Each declaration whose own goals are asked again when those in `affected`
     /// change, though it says what it said.
     #[must_use]
     pub fn asked_beside(&self, affected: &BTreeSet<Sym>) -> BTreeSet<Sym> {

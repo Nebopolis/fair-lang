@@ -183,6 +183,14 @@ impl Node {
     }
 }
 
+/// What a node and all it reads hold, once each is written.
+struct Below {
+    /// The names it reads that a binder around it binds.
+    open: Rc<BTreeSet<VarId>>,
+    /// How many nodes it is written out.
+    size: u64,
+}
+
 /// A name, with its sort.
 struct Var {
     /// The name, where the question is of it. One a binder or a function
@@ -273,6 +281,8 @@ pub(crate) struct Wrote<'m> {
 pub(crate) struct Writer<'m> {
     within: &'m Interpreted,
     nodes: Vec<Node>,
+    /// What is below each node.
+    below: Vec<Below>,
     ids: HashMap<Node, Id>,
     vars: Vec<Var>,
     names: HashMap<String, u32>,
@@ -366,6 +376,7 @@ impl<'m> Writer<'m> {
         Writer {
             within,
             nodes: Vec::new(),
+            below: Vec::new(),
             ids: HashMap::new(),
             vars: Vec::new(),
             names: HashMap::new(),
@@ -389,9 +400,45 @@ impl<'m> Writer<'m> {
             return *id;
         }
         let id = Id::try_from(self.nodes.len()).unwrap_or(Id::MAX);
+        self.below.push(self.below(&node));
         self.nodes.push(node.clone());
         self.ids.insert(node, id);
         id
+    }
+
+    /// What is below `node`, from what is below those it reads.
+    fn below(&self, node: &Node) -> Below {
+        let mut size = 1_u64;
+        let mut open: Rc<BTreeSet<VarId>> = Rc::default();
+        node.children(&mut |child| {
+            let Some(one) = self.below.get(index(child)) else {
+                return;
+            };
+            size = size.saturating_add(one.size);
+            if open.is_empty() {
+                open = Rc::clone(&one.open);
+            } else if !Rc::ptr_eq(&open, &one.open) && !one.open.is_subset(&open) {
+                Rc::make_mut(&mut open).extend(one.open.iter());
+            }
+        });
+        match node {
+            Node::Var(var) if self.vars.get(index(*var)).is_some_and(|v| v.name.is_none()) => {
+                Rc::make_mut(&mut open).insert(*var);
+            }
+            Node::Loop(of) => {
+                let over = match &of.over {
+                    OverOf::Values(var, _) => Some(var),
+                    OverOf::Members(_) | OverOf::Range(..) => None,
+                };
+                for var in of.vars.iter().chain(over) {
+                    if open.contains(var) {
+                        Rc::make_mut(&mut open).remove(var);
+                    }
+                }
+            }
+            _ => {}
+        }
+        Below { open, size }
     }
 
     /// How many terms deep the deepest one written is.
@@ -1103,10 +1150,6 @@ struct Showing<'w, 'm> {
     /// The values of the question each function that reads any is given
     /// after its own arguments.
     lifted: BTreeMap<Name, Vec<VarId>>,
-    /// For each node, the names it reads that a binder around it binds.
-    open: Vec<Rc<BTreeSet<VarId>>>,
-    /// For each node, how many nodes it is written out.
-    size: Vec<u64>,
     /// The nodes named where a term is now being written.
     named: HashMap<Id, String>,
     /// The names the term now being written binds, in the order it meets
@@ -1122,46 +1165,9 @@ fn index(id: u32) -> usize {
 
 impl<'w, 'm> Showing<'w, 'm> {
     fn of(w: &'w Writer<'m>, lifted: BTreeMap<Name, Vec<VarId>>) -> Showing<'w, 'm> {
-        let none = Rc::new(BTreeSet::new());
-        let mut open: Vec<Rc<BTreeSet<VarId>>> = Vec::with_capacity(w.nodes.len());
-        let mut size: Vec<u64> = Vec::with_capacity(w.nodes.len());
-        for node in &w.nodes {
-            let mut own = 1_u64;
-            let mut reads: BTreeSet<VarId> = BTreeSet::new();
-            node.children(&mut |child| {
-                own = own.saturating_add(size.get(index(child)).copied().unwrap_or(0));
-                reads.extend(
-                    open.get(index(child))
-                        .into_iter()
-                        .flat_map(|one| one.iter()),
-                );
-            });
-            match node {
-                Node::Var(var) if w.vars.get(index(*var)).is_some_and(|v| v.name.is_none()) => {
-                    reads.insert(*var);
-                }
-                Node::Loop(of) => {
-                    for var in &of.vars {
-                        reads.remove(var);
-                    }
-                    if let OverOf::Values(var, _) = &of.over {
-                        reads.remove(var);
-                    }
-                }
-                _ => {}
-            }
-            size.push(own);
-            open.push(if reads.is_empty() {
-                Rc::clone(&none)
-            } else {
-                Rc::new(reads)
-            });
-        }
         Showing {
             w,
             lifted,
-            open,
-            size,
             named: HashMap::new(),
             binds: HashMap::new(),
             next: 0,
@@ -1202,7 +1208,7 @@ impl<'w, 'm> Showing<'w, 'm> {
     /// The name bound innermost of those `id` reads: where that is bound,
     /// all it reads is.
     fn home(&self, id: Id) -> Option<VarId> {
-        self.open.get(index(id))?.last().copied()
+        self.w.below.get(index(id))?.open.last().copied()
     }
 
     /// The closed term of `id`, or the one over the names `vars`, with those.
@@ -1241,10 +1247,7 @@ impl<'w, 'm> Showing<'w, 'm> {
         let shared: Vec<Id> = (uses.into_iter())
             .filter(|(at, count)| {
                 *count > 1
-                    && self
-                        .size
-                        .get(index(*at))
-                        .is_some_and(|n| *n >= WORTH_NAMING)
+                    && (self.w.below.get(index(*at))).is_some_and(|one| one.size >= WORTH_NAMING)
                     && !self.named.contains_key(at)
                     && here(self.home(*at))
             })

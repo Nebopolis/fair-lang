@@ -97,7 +97,7 @@ pub(crate) fn main() -> ExitCode {
 fn load_std() -> Result<Std, AppError> {
     let kinds = Kinds::new(Vec::new()).map_err(|why| AppError(why.to_string()))?;
     let declarations = Declarations::new(kinds, Vec::new())?;
-    Ok(Std::load(&declarations)?)
+    Ok(Std::load(&declarations)?.deciding_by(fair_os::on_each_core))
 }
 
 fn resolve_dir(path: &Path) -> Result<PathBuf, AppError> {
@@ -286,7 +286,7 @@ fn answer(
                     z3: z3.then_some(Z3 {
                         seconds: z3_seconds,
                         std: z3_std,
-                        at_once: cores(),
+                        at_once: fair_os::cores(),
                     }),
                     probes: probe_args,
                     mode: DeliverableMode::from_strict(strict_deliverables),
@@ -770,12 +770,6 @@ fn run_blind(
     Ok(Outcome::Pass)
 }
 
-/// How many cores this process may use. Each may run as two.
-fn cores() -> NonZeroUsize {
-    let threads = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
-    NonZeroUsize::new(threads.div_ceil(2)).unwrap_or(NonZeroUsize::MIN)
-}
-
 fn run_poke(
     designs: &Designs,
     dir: &Path,
@@ -793,7 +787,7 @@ fn run_poke(
         )));
     }
     let each: Vec<usize> = (0..poking.count()).collect();
-    let met = fair_os::side_by_side(&each, cores(), |nth| poking.poke(*nth));
+    let met = fair_os::side_by_side(&each, fair_os::cores(), |nth| poking.poke(*nth));
     let met: Vec<_> = met.into_iter().collect::<Result<_, _>>()?;
     let report = poking.reported(met.into_iter().flatten().collect());
     writeln!(out, "{report}")?;
