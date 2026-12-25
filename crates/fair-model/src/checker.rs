@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use fair_lang::{Design, MachineTransition, StateExpr, StateFieldSpec};
+use fair_lang::{Design, MachineTransition, StateExpr, StateFieldSpec, each_value};
 use fair_os::{End, Processes, Run, Runner as _, Scratch};
 
 use crate::lower::{LoweredMachine, emit_lowered, lower_design};
@@ -186,23 +186,57 @@ fn expand_initial_values(fields: &[StateFieldSpec], limit: usize) -> (Vec<Vec<St
     bounded_product(&choices, limit)
 }
 
-/// Computes the successor field-value vectors produced by applying `tr` to `cur`, up to `limit`, and whether the bound cut some.
-fn apply_transition_updates(
+/// Computes the field-value vectors `tr` may leave after `cur`, up to `limit`, and whether the bound cut some: none where its guard is false there. Its guard and its updates read one value of each input, but where those inputs have more values than [`each_value`] lists.
+fn successors(
+    machine: &LoweredMachine,
     cur: &ConcreteState,
     tr: &MachineTransition,
-    fields: &[StateFieldSpec],
     limit: usize,
 ) -> (Vec<Vec<String>>, bool) {
+    let fields = &machine.finite_fields;
     let env = cur.field_map(fields);
-    let choices: Vec<Vec<&str>> = fields
-        .iter()
-        .enumerate()
-        .map(|(idx, field)| match tr.field_updates.get(&field.name) {
-            Some(next) => next.values(field, &cur.phase, &env),
-            None => vec![cur.values[idx].as_str()],
-        })
-        .collect();
-    bounded_product(&choices, limit)
+    let given = |inputs: &[StateFieldSpec]| {
+        if !(tr.guard_expr.as_ref()).is_none_or(|guard| guard.may_hold(&cur.phase, &env, inputs)) {
+            return (Vec::new(), false);
+        }
+        let choices: Vec<Vec<&str>> = fields
+            .iter()
+            .enumerate()
+            .map(|(idx, field)| match tr.field_updates.get(&field.name) {
+                Some(next) => next.values(field, &cur.phase, &env, inputs),
+                None => vec![cur.values[idx].as_str()],
+            })
+            .collect();
+        bounded_product(&choices, limit)
+    };
+    let mut read = BTreeSet::new();
+    for next in tr.field_updates.values() {
+        next.referenced_inputs(&mut read);
+    }
+    if read.is_empty() {
+        return given(&machine.inputs);
+    }
+    if let Some(guard) = &tr.guard_expr {
+        guard.referenced_inputs(&mut read);
+    }
+    let Some(worlds) = each_value(machine.inputs.iter().filter(|i| read.contains(&i.name))) else {
+        return given(&machine.inputs);
+    };
+    let (mut rows, mut cut) = (Vec::new(), false);
+    for world in worlds {
+        let (more, cut_here) = given(&machine.inputs_as(|name| world.get(name).copied()));
+        cut |= cut_here;
+        for row in more {
+            if rows.contains(&row) {
+                continue;
+            }
+            if rows.len() == limit {
+                return (rows, true);
+            }
+            rows.push(row);
+        }
+    }
+    (rows, cut)
 }
 
 /// Returns the name of the first violated invariant on `state`, if any.
@@ -359,11 +393,10 @@ fn search(machine: &LoweredMachine) -> CheckOutcome {
         };
 
         let steps = by_from.get(cur.phase.as_str()).into_iter().flatten();
-        for tr in steps.filter(|tr| opens(tr.guard_expr.as_ref())) {
-            let (successors, cut_here) =
-                apply_transition_updates(&cur, tr, &machine.finite_fields, MAX_MOVE_SUCCESSORS);
+        for tr in steps {
+            let (after, cut_here) = successors(machine, &cur, tr, MAX_MOVE_SUCCESSORS);
             successors_cut |= cut_here;
-            for vals in successors {
+            for vals in after {
                 enabled += 1;
                 transitions_explored += 1;
                 let next = ConcreteState {
@@ -1032,19 +1065,11 @@ fn explore_covering_graph(machine: &LoweredMachine) -> Option<CoveringGraph> {
     let mut first_witness: BTreeMap<usize, (ConcreteState, ConcreteState)> = BTreeMap::new();
 
     while let Some(cur) = queue.pop_front() {
-        let env = cur.field_map(&machine.finite_fields);
         let candidates = by_from
             .get(cur.phase.as_str())
             .map_or(&[][..], Vec::as_slice);
         for &(tr_idx, tr) in candidates {
-            if let Some(guard) = &tr.guard_expr
-                && !guard.may_hold(&cur.phase, &env, &machine.inputs)
-            {
-                continue;
-            }
-            for vals in
-                apply_transition_updates(&cur, tr, &machine.finite_fields, MAX_MOVE_SUCCESSORS).0
-            {
+            for vals in successors(machine, &cur, tr, MAX_MOVE_SUCCESSORS).0 {
                 let next = ConcreteState {
                     phase: tr.to.clone(),
                     values: vals,
@@ -1133,13 +1158,7 @@ fn find_env_witness(
             if violated_invariant(machine, &cand).is_some() {
                 continue;
             }
-            let env = cand.field_map(&machine.finite_fields);
-            if let Some(guard) = &tr.guard_expr
-                && !guard.may_hold(&cand.phase, &env, &machine.inputs)
-            {
-                continue;
-            }
-            for next_vals in apply_transition_updates(&cand, tr, &machine.finite_fields, 16).0 {
+            for next_vals in successors(machine, &cand, tr, 16).0 {
                 let next = ConcreteState {
                     phase: tr.to.clone(),
                     values: next_vals,

@@ -565,7 +565,7 @@ A step on which the machine stays as it is, by `otherwise stay`, is allowed. It 
 
 `with_field(name, value)` records a field of the machine's state record as it is after the step. The report compares the value with what the step may give it, for each field that `finite_fields` of the `LoweredMachine` lists. These are the fields with few values, such as a `bool` or an enum, that a step or a rule of the machine uses. It also compares the values recorded before the step with the guard of the transition.
 
-`with_input(name, value)` records a value the step took in: one its event brings, by the name the event gives it, or a function the design leaves to the world, by its path. The report compares it with the guard of the transition, for each of the `inputs` of the `LoweredMachine`. These are the values of a `bool` or an enum that a guard uses.
+`with_input(name, value)` records a value the step took in: one its event brings, by the name the event gives it, or a function the design leaves to the world, by its path. The report compares it with the guard of the transition, and with each field that an effect of the transition sets from it, for each of the `inputs` of the `LoweredMachine`. These are the values of a `bool` or an enum that a guard or such an effect uses.
 
 A step can also list its actions, the operations and effects of the design that the program ran. Add them with `with_actions`. `TraceActions::Observed` compares the actions a step lists, and accepts a step that lists none. `TraceActions::ExplicitAdapter` also requires each operation and effect that the design declares for the step.
 

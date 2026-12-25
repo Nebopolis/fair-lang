@@ -164,6 +164,7 @@ pub use obligations::{
     FieldValues, MachineCase, MachineInvariant, MachinePair, MachineRule, MachineSpec,
     MachineTransition, ModelLoss, Obligation, ObligationDischarge, ObligationKind,
     ObligationStatus, ReadUpdate, StateExpr, StateFieldSpec, StateNodes, UntakenPair, VarOut,
+    each_value,
 };
 pub use sorted::{Class, Named, Sorted, Standing};
 pub use trace::{Traced, TracedStep};
