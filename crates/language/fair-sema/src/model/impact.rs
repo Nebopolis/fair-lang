@@ -11,13 +11,14 @@ use fair_lang_base::{FileId, Id, Span};
 use fair_names::layer::DeclaredFiles;
 use fair_names::layout::LaidOut as _;
 use fair_names::symbols::{
-    AliasId, AnswerId, ComponentId, ConstId, EffectId, FieldId, FieldOwner, FnId, Group as _,
-    Holder, InterfaceId, LineAt, MachineId, MethodId, ModuleId, OpId, ParamId, RecordId, Routine,
-    RuleId, SectionId, SubsetId, Sym, Symbols, VarId, VariantId,
+    AliasId, AnswerId, ComponentId, ConstId, EffectId, EnumId, FieldId, FieldOwner, FnId,
+    Group as _, Holder, InterfaceId, LineAt, MachineId, MethodId, ModuleId, OpId, ParamId,
+    RecordId, Routine, RuleId, SectionId, SubsetId, Sym, Symbols, ValueId, VarId, VariantId,
 };
 use fair_syntax::{FlowDecl, NodeId, NodeRef};
-use fair_terms::{Callee, TermRef, Terms};
+use fair_terms::{CallRef, Callee, Form, LocalRef, Operation, TermRef, Terms};
 use fair_types::StateSet;
+use fair_types::fit::Coercion;
 use fair_types::kind::TyId;
 
 use super::HasMachines as _;
@@ -27,9 +28,11 @@ use super::handles::MachineRef;
 use super::machine::Home;
 use super::place::Place;
 use super::{Modelled, declared::kind};
-use crate::elaborated::HasTerms as _;
+use crate::elaborated::{HasTerms as _, calls_reading_design, reads_nodes};
 use crate::flow::FlowItem;
 use crate::form::{AttrSite, BodyKey, StepLine, StepOn};
+use crate::std_items::GivenFn;
+use crate::std_items::role::ModelFn;
 
 /// Per-file span entries sorted by `(start, Reverse(end))` with a binary
 /// max-end segment tree for `O(depth * log N)` innermost lookup (skipping all
@@ -216,6 +219,13 @@ impl SpanSet {
 pub struct ImpactGraph {
     /// Directed impact edges: if `key` changes, every symbol in `edges[key]` may change.
     edges: BTreeMap<Sym, BTreeSet<Sym>>,
+    /// If `key` changes, the goals about each symbol in `asked_with[key]` are asked again, though it
+    /// says what it said, so nothing that only reads it is.
+    asked_with: BTreeMap<Sym, BTreeSet<Sym>>,
+    /// The definitions of each op with a rule: a finding of one is keyed by that rule, as the others' are.
+    answers_ruled: BTreeMap<Sym, BTreeSet<Sym>>,
+    /// The rules each machine takes as holding because no step changes what they read.
+    at_rest: BTreeMap<Sym, Box<[Sym]>>,
     /// Direct children under each `Holder::parent` (`Module -> Section/Decl`, `Section -> Decl`, `Decl -> Decl`).
     holder_children: BTreeMap<Sym, Vec<Sym>>,
     /// Flow targets owned by each `Module` or `Section` holder so reaching attributes propagate to flows.
@@ -246,6 +256,8 @@ pub struct ImpactGraph {
     can_take_answers: BTreeSet<Sym>,
     /// Design machines that ask `CanTake` with per-step `Subject::step`.
     can_take_machines: BTreeSet<Sym>,
+    /// The owner of each body that reads more of the design than edges can name.
+    reads_design: BTreeSet<Sym>,
 }
 
 impl ImpactGraph {
@@ -254,6 +266,9 @@ impl ImpactGraph {
     pub(super) fn build(model: &Modelled) -> ImpactGraph {
         let mut graph = ImpactGraph {
             edges: BTreeMap::new(),
+            asked_with: BTreeMap::new(),
+            answers_ruled: BTreeMap::new(),
+            at_rest: BTreeMap::new(),
             holder_children: BTreeMap::new(),
             holder_flow_targets: BTreeMap::new(),
             reaches_holders: BTreeSet::new(),
@@ -269,11 +284,13 @@ impl ImpactGraph {
             all_callee_rules: BTreeSet::new(),
             can_take_answers: BTreeSet::new(),
             can_take_machines: BTreeSet::new(),
+            reads_design: BTreeSet::new(),
         };
         let flow_targets_by_node = build_flow_targets_index(model);
         graph.index_spans_and_hierarchy(model, &flow_targets_by_node);
         graph.index_layouts(model);
         graph.index_names_and_bodies(model);
+        graph.index_unnamed_reads(model);
         graph.index_signatures(model);
         graph.index_attributes(model, &flow_targets_by_node);
         graph.index_machines(model);
@@ -482,6 +499,34 @@ impl ImpactGraph {
     fn add_bi_edge(&mut self, a: Sym, b: Sym) {
         self.add_edge(a, b);
         self.add_edge(b, a);
+    }
+
+    fn add_asked(&mut self, from: Sym, to: Sym) {
+        self.asked_with.entry(from).or_default().insert(to);
+    }
+
+    /// Each declaration whose goals are asked again when those in `affected`
+    /// change, though it says what it said.
+    #[must_use]
+    pub fn asked_beside(&self, affected: &BTreeSet<Sym>) -> BTreeSet<Sym> {
+        let direct = affected.iter().filter_map(|sym| self.asked_with.get(sym));
+        let mut asked: BTreeSet<Sym> = direct.flatten().copied().collect();
+        let shared = asked.iter().filter_map(|op| self.answers_ruled.get(op));
+        let shared: Vec<Sym> = shared.flatten().copied().collect();
+        asked.extend(shared);
+        asked
+    }
+
+    /// Each machine with the rules it takes as holding because no step changes
+    /// what they read, which a change of any other machine can change.
+    pub fn at_rest(&self) -> impl Iterator<Item = (Sym, &[Sym])> {
+        (self.at_rest.iter()).map(|(machine, rules)| (*machine, &**rules))
+    }
+
+    /// The rules `machine` takes as holding because no step changes what they read.
+    #[must_use]
+    pub fn at_rest_of(&self, machine: Sym) -> &[Sym] {
+        self.at_rest.get(&machine).map_or(&[], |rules| rules)
     }
 
     fn add_call_edge(&mut self, from: Sym, to: Sym) {
@@ -711,6 +756,50 @@ impl ImpactGraph {
         }
     }
 
+    /// Links each body to what it reads with no name of it written, and marks
+    /// each that reads the design whole.
+    fn index_unnamed_reads(&mut self, model: &Modelled) {
+        let symbols = model.signed().names().symbols();
+        let declared = declared_values(model);
+        for (key, body) in model.bodies().every::<BodyKey>() {
+            let terms = body.built();
+            let owners = match key {
+                BodyKey::Attribute(site) => self.attribute_targets(site, model),
+                _ => vec![body_owner(key, terms.owner(), symbols)],
+            };
+            match unnamed_reads(key, terms, model, &declared) {
+                Some(read) => {
+                    for (&from, &owner) in
+                        (read.iter()).flat_map(|from| owners.iter().map(move |owner| (from, owner)))
+                    {
+                        self.add_edge(from, owner);
+                    }
+                }
+                None => self.reads_design.extend(owners),
+            }
+        }
+    }
+
+    /// What the attribute at `site` changes: its holder, the machine of its
+    /// transition, or the ends of its flow line, its folder where they do not
+    /// read.
+    fn attribute_targets(&self, site: AttrSite, model: &Modelled) -> Vec<Sym> {
+        let symbols = model.signed().names().symbols();
+        match site.on {
+            Holder::Decl(sym) => vec![sym],
+            Holder::Line(LineAt::Transition(_)) => site.on.parent(symbols).into_iter().collect(),
+            Holder::Line(LineAt::Flow(at)) => {
+                let targets = self.flow_line_targets_around(model.span(NodeRef::from(at)));
+                if targets.is_empty() {
+                    (site.on.parent(symbols))
+                        .map_or_default(|parent| vec![symbols.module_of(parent)])
+                } else {
+                    targets.to_vec()
+                }
+            }
+        }
+    }
+
     fn link_state_set(&mut self, set: &StateSet, machine: Sym) {
         if let StateSet::Choice(const_id, _) = set {
             self.add_edge(Sym::from(*const_id), machine);
@@ -785,9 +874,9 @@ impl ImpactGraph {
                 && let Ok(sig) = sigs.of(id)
             {
                 let op_sym = Sym::from(sig.op);
-                // Bi-directional so fixing one provider's answer reaches sibling
-                // providers sharing the op's rule `FindingKey` (including via `...Base`).
-                self.add_bi_edge(op_sym, sym);
+                // A call through the interface reads the op's line and rules, and no definition.
+                self.add_edge(op_sym, sym);
+                self.add_asked(sym, op_sym);
                 self.add_call_edge(op_sym, sym);
             }
         }
@@ -960,11 +1049,15 @@ impl ImpactGraph {
     ) {
         let m_sym = machine.declared().sym();
         for rule_id in machine.state_rules() {
-            self.add_bi_edge(m_sym, Sym::from(rule_id));
+            self.add_edge(Sym::from(rule_id), m_sym);
+            self.add_asked(m_sym, Sym::from(rule_id));
         }
         for held in &machine.of.rules {
-            self.add_edge(m_sym, Sym::from(held.rule));
+            self.add_asked(m_sym, Sym::from(held.rule));
         }
+        let at_rest = model.rules_at_rest(machine.of.machine).iter();
+        self.at_rest
+            .insert(m_sym, at_rest.copied().map(Sym::from).collect());
         if let Some(root_sym) = place_root_sym(&machine.of.state) {
             self.add_edge(m_sym, root_sym);
         }
@@ -1116,7 +1209,8 @@ impl ImpactGraph {
             let p_sym = provision.sym();
             if let Ok(sig) = sigs.of(provision.id()) {
                 for iface_sym in types.ty(sig.interface).head_syms() {
-                    self.add_bi_edge(p_sym, iface_sym);
+                    self.add_edge(iface_sym, p_sym);
+                    self.add_asked(p_sym, iface_sym);
                 }
                 for provider_sym in types.ty(sig.provider).head_syms() {
                     self.add_bi_edge(p_sym, provider_sym);
@@ -1161,6 +1255,7 @@ impl ImpactGraph {
                 && let Ok(sig) = sigs.of(answer)
                 && let Some(op_rules) = self.callee_rules.get(&Sym::from(sig.op)).cloned()
             {
+                (self.answers_ruled.entry(Sym::from(sig.op)).or_default()).insert(sym);
                 for rule in op_rules {
                     self.record_callee_rule(sym, rule);
                 }
@@ -1169,58 +1264,75 @@ impl ImpactGraph {
     }
 }
 
-/// Every declaration that directly or transitively reflects on the design
-/// (via `reads_design` functions/ops, `node_role` fields, quantifiers over
-/// std records via `declared_of`, or inherited reflecting `via` attributes).
-#[must_use]
-pub(super) fn reflecting_syms(model: &Modelled, graph: &ImpactGraph) -> BTreeSet<Sym> {
+/// Each value the design or std declares of each std record, by that record:
+/// what listing its values reads.
+fn declared_values(model: &Modelled) -> BTreeMap<RecordId, Vec<Sym>> {
     let signed = model.signed();
-    let symbols = signed.names().symbols();
-    let vocab = model.vocab();
-    let mut reflecting = BTreeSet::new();
-    let mut queue = VecDeque::new();
-    for (key, body) in model.bodies().every::<BodyKey>() {
-        let terms = body.built();
-        let reads_design = crate::elaborated::terms_reflect_design(terms, signed, vocab)
-            || terms
-                .domain_types()
-                .any(|ty| signed.lists_declared_record(ty))
-            || (matches!(key, BodyKey::Rule(rule) if symbols.is_design(rule))
-                && terms
-                    .locals()
-                    .any(|local| signed.lists_declared_record(local.ty())));
-        if reads_design {
-            if let BodyKey::Attribute(site) = key {
-                let targets = match site.on {
-                    Holder::Decl(sym) => vec![sym],
-                    Holder::Line(LineAt::Transition(_)) => {
-                        site.on.parent(symbols).into_iter().collect()
-                    }
-                    Holder::Line(LineAt::Flow(at)) => {
-                        let flow_targets =
-                            graph.flow_line_targets_around(model.span(NodeRef::from(at)));
-                        if flow_targets.is_empty() {
-                            site.on
-                                .parent(symbols)
-                                .map_or_default(|parent| vec![symbols.module_of(parent)])
-                        } else {
-                            flow_targets.to_vec()
-                        }
-                    }
-                };
-                for target in targets {
-                    if reflecting.insert(target) {
-                        queue.push_back(target);
-                    }
-                }
-            } else {
-                let owner = body_owner(key, terms.owner(), symbols);
-                if reflecting.insert(owner) {
-                    queue.push_back(owner);
-                }
-            }
+    let (sigs, types) = (signed.sigs(), signed.types());
+    let mut declared: BTreeMap<RecordId, Vec<Sym>> = BTreeMap::new();
+    for sym in signed.names().symbols().ids() {
+        let ty = match (ValueId::of(sym), ConstId::of(sym)) {
+            (Some(value), _) => sigs.value(value),
+            (_, Some(constant)) => sigs.of(constant).ok().copied(),
+            (None, None) => None,
+        };
+        if let Some(record) = ty.and_then(|ty| types.ty(ty).laid_out_by()) {
+            declared.entry(record).or_default().push(sym);
         }
     }
+    declared
+}
+
+/// Each declaration the body `key` reads with no name of it written: the enum
+/// of a value whose case it names by `name_of`, and each of the values
+/// `declared` of a std record it lists. None where it reads the design whole.
+fn unnamed_reads(
+    key: BodyKey,
+    terms: &Terms,
+    model: &Modelled,
+    declared: &BTreeMap<RecordId, Vec<Sym>>,
+) -> Option<BTreeSet<Sym>> {
+    let signed = model.signed();
+    if reads_nodes(terms, signed) {
+        return None;
+    }
+    let mut read = BTreeSet::new();
+    for call in calls_reading_design(terms, model.vocab()) {
+        read.insert(enum_named(call, model)?);
+    }
+    // A rule of the design is asked at every value of its locals.
+    let is_asked = matches!(key, BodyKey::Rule(rule) if signed.names().symbols().is_design(rule));
+    let locals = terms.locals().filter(|_| is_asked).map(LocalRef::ty);
+    for ty in terms.domain_types().chain(locals) {
+        for record in signed.declared_records_listed(ty) {
+            read.extend(declared.get(&record).into_iter().flatten());
+        }
+    }
+    Some(read)
+}
+
+/// The enum whose variants alone `call` can name: a `name_of` of a value of
+/// one enum. None for every other call, and for a `name_of` of a node.
+fn enum_named(call: CallRef<'_>, model: &Modelled) -> Option<Sym> {
+    let given = model.vocab().given_fn(call.callee.fn_id()?);
+    if !matches!(given, Some(GivenFn::Model(ModelFn::NameOf))) {
+        return None;
+    }
+    let named = call.args().next()?;
+    let of = match named.form() {
+        Form::Op(Operation::Coerce(Coercion::Variant(_), of)) => of,
+        _ => named,
+    };
+    let types = model.signed().types();
+    (types.ty(of.ty()).head_syms().into_iter()).find(|sym| EnumId::of(*sym).is_some())
+}
+
+/// Every declaration that reads the design whole, by itself or through what it
+/// reads, or under an attribute that does.
+#[must_use]
+pub(super) fn reflecting_syms(graph: &ImpactGraph) -> BTreeSet<Sym> {
+    let mut reflecting = graph.reads_design.clone();
+    let mut queue: VecDeque<Sym> = reflecting.iter().copied().collect();
     let mut expanded = BTreeSet::new();
     let mut ignored = Vec::new();
     while let Some(sym) = queue.pop_front() {

@@ -156,8 +156,9 @@ impl Design {
             .filter_map(|at| Some(at.span()?.file()))
             .collect();
         let limits = ProverLimits::defaults().with_work_budget(WORK_A_CLAIM);
+        let each = beside.std().each();
         let checked =
-            fair_check::check_profiled(&beside, limits, |span| ids.contains(&span.file()))
+            fair_check::check_profiled(&beside, limits, each, |span| ids.contains(&span.file()))
                 .map_err(|why| Error(crate::error::Failed::Std(why)))?;
         let points = Points::of(&beside);
         let mut faults: BTreeMap<DesignPath, String> = BTreeMap::new();

@@ -1,6 +1,7 @@
 //! The checks run over a design, or over std's own text.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
 
 use fair_interp::interp::interpreted::Interpreted;
 use fair_lang_base::Span;
@@ -18,7 +19,7 @@ use crate::deliver::Deliver;
 use crate::finding::{Findings, OpenItems};
 use crate::items::CheckRoles;
 use crate::layer::Cx;
-use crate::ledger::Ledger;
+use crate::ledger::{Ledger, Row};
 use crate::oblige::{Entry, GoalDraft};
 use crate::suite;
 
@@ -90,12 +91,40 @@ impl ImpactSelection {
     }
 }
 
-/// Internal policy governing which prover goals are retained in [`over_with`].
+/// Internal policy governing which prover goals are retained in [`Drafted::of`].
 #[derive(Clone, Copy)]
 pub(crate) enum GoalFilter<'a> {
     All,
     Span(&'a dyn Fn(Span) -> bool),
     Selection(&'a GoalSelection),
+}
+
+/// Runs the work it is given for each number below a count, in any order and as
+/// many at once as it likes, and returns when all have run. A goal reads no
+/// other goal's answer, so what a check says is the same whichever it is.
+pub type EachBelow = fn(usize, &(dyn Fn(usize) + Sync));
+
+/// The [`EachBelow`] that runs one after another.
+pub fn one_by_one(count: usize, one: &(dyn Fn(usize) + Sync)) {
+    (0..count).for_each(one);
+}
+
+/// How the goals of a check are decided.
+#[derive(Clone, Copy)]
+pub(crate) struct Proving {
+    profiled: bool,
+    limits: ProverLimits,
+    each: EachBelow,
+}
+
+impl Proving {
+    const fn within(limits: ProverLimits, each: EachBelow) -> Proving {
+        Proving {
+            profiled: false,
+            limits,
+            each,
+        }
+    }
 }
 
 /// Shows every diagnostic the stages of `design`'s model hold, runs every
@@ -107,7 +136,7 @@ pub(crate) enum GoalFilter<'a> {
 /// The model's std marks no declaration for a role the checks read, which
 /// the load of std rules out.
 pub fn check<D: HoldsDelivered + ?Sized>(design: &D) -> Result<ModelCheck<'_, D>, StdError> {
-    check_with(design, false, ProverLimits::defaults(), GoalFilter::All)
+    check_with_limits(design, ProverLimits::defaults(), one_by_one)
 }
 
 /// Runs only the cost check of `design`, skipping the full design check and
@@ -126,7 +155,8 @@ pub fn costs<D: HoldsDelivered + ?Sized>(design: &D) -> Result<Vec<CommandCost>,
     Ok(costs)
 }
 
-/// Runs the checks of `design` with custom prover work and timeline limits.
+/// Runs the checks of `design` with custom prover work and timeline limits,
+/// its goals decided by `each`.
 ///
 /// # Errors
 /// The model's std marks no declaration for a role the checks read, which
@@ -134,30 +164,57 @@ pub fn costs<D: HoldsDelivered + ?Sized>(design: &D) -> Result<Vec<CommandCost>,
 pub fn check_with_limits<D: HoldsDelivered + ?Sized>(
     design: &D,
     limits: ProverLimits,
+    each: EachBelow,
 ) -> Result<ModelCheck<'_, D>, StdError> {
-    check_with(design, false, limits, GoalFilter::All)
+    check_with(design, Proving::within(limits, each), GoalFilter::All)
 }
 
-/// Runs the checks of `design`, proving only goals matched by `selection`, and
-/// returns only the rendered findings without open-item, ledger, or cost tables.
+/// Runs the checks of each design of `asked`, all their goals decided by one
+/// run of `each`, proving only goals matched by its selection, and gives only
+/// the rendered findings without open-item, ledger, or cost tables.
 ///
 /// # Errors
 /// The model's std marks no declaration for a role the checks read, which
 /// the load of std rules out.
-pub fn findings_selected<'d, D: HoldsDelivered + ?Sized>(
-    design: &'d D,
-    selection: &GoalSelection,
-) -> Result<ModelFindings<'d, D>, StdError> {
-    let filter = match selection {
-        GoalSelection::All => GoalFilter::All,
-        GoalSelection::PlacesOnly(_) | GoalSelection::Impact(_) => GoalFilter::Selection(selection),
+pub fn findings_selected<'d, D: HoldsDelivered + Sync + ?Sized, const N: usize>(
+    asked: [(&'d D, &GoalSelection); N],
+    each: EachBelow,
+) -> [Result<ModelFindings<'d, D>, StdError>; N] {
+    let proving = Proving::within(ProverLimits::defaults(), each);
+    let drafts = [const { OnceLock::new() }; N];
+    let draft = |nth: usize| {
+        let (Some((design, selection)), Some(draft)) = (asked.get(nth), drafts.get(nth)) else {
+            return;
+        };
+        draft.get_or_init(|| match selection {
+            GoalSelection::PlacesOnly(spans) if spans.is_empty() => Ok(None),
+            _ => drafted(*design, proving, GoalFilter::Selection(selection)).map(Some),
+        });
     };
-    let (findings, _, _, _) = run_check(design, false, ProverLimits::defaults(), filter)?;
-    Ok(ModelFindings::of(design, findings))
+    each(N, &draft);
+    (0..N).for_each(draft);
+    let goals: Vec<(&Drafted<'d>, usize)> = (drafts.iter())
+        .filter_map(|draft| draft.get()?.as_ref().ok()?.as_ref())
+        .flat_map(|draft| (0..draft.entries.len()).map(move |nth| (draft, nth)))
+        .collect();
+    each(goals.len(), &|at| {
+        if let Some((draft, nth)) = goals.get(at) {
+            draft.decide(*nth);
+        }
+    });
+    let mut designs = asked.into_iter().map(|(design, _)| design);
+    drafts.map(|draft| {
+        let (Some(design), Some(draft)) = (designs.next(), draft.into_inner()) else {
+            unreachable!("each design was drafted above")
+        };
+        let findings = draft?.map_or_else(Findings::default, |draft| draft.proved().0);
+        Ok(ModelFindings::of(design, findings))
+    })
 }
 
 /// Runs the checks of `design` with per-goal prover profiling enabled and
-/// custom prover limits, proving only goals whose source span matches `keep`.
+/// custom prover limits, proving only goals whose source span matches `keep`,
+/// decided by `each`.
 ///
 /// # Errors
 /// The model's std marks no declaration for a role the checks read, which
@@ -165,18 +222,24 @@ pub fn findings_selected<'d, D: HoldsDelivered + ?Sized>(
 pub fn check_profiled<D: HoldsDelivered + ?Sized>(
     design: &D,
     limits: ProverLimits,
+    each: EachBelow,
     keep: impl Fn(Span) -> bool,
 ) -> Result<ModelCheck<'_, D>, StdError> {
-    check_with(design, true, limits, GoalFilter::Span(&keep))
+    let proving = Proving {
+        profiled: true,
+        ..Proving::within(limits, each)
+    };
+    check_with(design, proving, GoalFilter::Span(&keep))
 }
 
 fn check_with<'d, D: HoldsDelivered + ?Sized>(
     design: &'d D,
-    profiling: bool,
-    limits: ProverLimits,
+    proving: Proving,
     filter: GoalFilter<'_>,
 ) -> Result<ModelCheck<'d, D>, StdError> {
-    let (findings, open, ledger, costs) = run_check(design, profiling, limits, filter)?;
+    let draft = drafted(design, proving, filter)?;
+    (proving.each)(draft.entries.len(), &|nth| draft.decide(nth));
+    let (findings, open, ledger, costs) = draft.proved();
     Ok(ModelCheck {
         findings: ModelFindings::of(design, findings),
         open,
@@ -185,24 +248,11 @@ fn check_with<'d, D: HoldsDelivered + ?Sized>(
     })
 }
 
-fn run_check<'d, D: HoldsDelivered + ?Sized>(
+fn drafted<'d, D: HoldsDelivered + ?Sized>(
     design: &'d D,
-    profiling: bool,
-    limits: ProverLimits,
+    proving: Proving,
     filter: GoalFilter<'_>,
-) -> Result<(Findings<'d>, OpenItems<'d>, Ledger<'d>, Vec<CommandCost>), StdError> {
-    if matches!(
-        filter,
-        GoalFilter::Selection(GoalSelection::PlacesOnly(changed_spans))
-            if changed_spans.is_empty()
-    ) {
-        return Ok((
-            Findings::default(),
-            OpenItems::default(),
-            Ledger::default(),
-            Vec::new(),
-        ));
-    }
+) -> Result<Drafted<'d>, StdError> {
     let stage = design.delivered();
     let within = stage.interpreted();
     let model: &Modelled = within.model();
@@ -211,9 +261,7 @@ fn run_check<'d, D: HoldsDelivered + ?Sized>(
         delivered: stage.deliverables(),
     });
     let staged = Findings::staged(model);
-    Ok(over_with(
-        within, roles, deliver, staged, profiling, limits, filter,
-    ))
+    Ok(Drafted::of(within, roles, deliver, staged, proving, filter))
 }
 
 /// Runs every check over the own text of the model `within` interprets
@@ -227,39 +275,63 @@ pub(crate) fn over<'m>(
     design: Option<Deliver<'_>>,
     findings: Findings<'m>,
 ) -> (Findings<'m>, OpenItems<'m>, Ledger<'m>, Vec<CommandCost>) {
-    over_with(
-        within,
-        roles,
-        design,
-        findings,
-        false,
-        ProverLimits::defaults(),
-        GoalFilter::All,
-    )
+    let proving = Proving::within(ProverLimits::defaults(), one_by_one);
+    Drafted::of(within, roles, design, findings, proving, GoalFilter::All).proved()
 }
 
-fn over_with<'m>(
-    within: &'m Interpreted,
-    roles: CheckRoles<'m>,
-    design: Option<Deliver<'_>>,
-    mut findings: Findings<'m>,
-    profiling: bool,
-    limits: ProverLimits,
-    filter: GoalFilter<'_>,
-) -> (Findings<'m>, OpenItems<'m>, Ledger<'m>, Vec<CommandCost>) {
-    let mut draft = GoalDraft::default();
-    let costs = suite::run(&Cx::of(within, roles), design, &mut findings, &mut draft);
-    apply_filter(&mut draft, within.model(), filter);
-    let prover = if profiling {
-        Prover::profiling(within)
-    } else {
-        Prover::over(within)
-    };
-    let prover = (prover.with_limits(limits)).shown_by(AnySize::over(within));
-    let ledger = Ledger::prove(draft, &prover);
-    let mut open = OpenItems::default();
-    ledger.render(&mut findings, &mut open);
-    (findings, open, ledger, costs)
+/// What the checks of one design found by themselves, with the goals they ask
+/// and the row of each that is decided.
+struct Drafted<'m> {
+    findings: Findings<'m>,
+    costs: Vec<CommandCost>,
+    prover: Prover<'m>,
+    entries: Vec<Entry<'m>>,
+    rows: Vec<OnceLock<Row<'m>>>,
+}
+
+impl<'m> Drafted<'m> {
+    fn of(
+        within: &'m Interpreted,
+        roles: CheckRoles<'m>,
+        design: Option<Deliver<'_>>,
+        mut findings: Findings<'m>,
+        proving: Proving,
+        filter: GoalFilter<'_>,
+    ) -> Drafted<'m> {
+        let mut draft = GoalDraft::default();
+        let costs = suite::run(&Cx::of(within, roles), design, &mut findings, &mut draft);
+        apply_filter(&mut draft, within.model(), filter);
+        let prover = if proving.profiled {
+            Prover::profiling(within)
+        } else {
+            Prover::over(within)
+        };
+        Drafted {
+            findings,
+            costs,
+            prover: (prover.with_limits(proving.limits)).shown_by(AnySize::over(within)),
+            rows: draft.entries.iter().map(|_| OnceLock::new()).collect(),
+            entries: draft.entries,
+        }
+    }
+
+    /// Decides the goal `nth`, alone.
+    fn decide(&self, nth: usize) {
+        if let (Some(entry), Some(row)) = (self.entries.get(nth), self.rows.get(nth)) {
+            row.get_or_init(|| Row::prove(entry.clone(), &self.prover));
+        }
+    }
+
+    /// The findings, open items and ledger with every goal decided.
+    fn proved(self) -> (Findings<'m>, OpenItems<'m>, Ledger<'m>, Vec<CommandCost>) {
+        let rows = (self.entries.into_iter().zip(self.rows)).map(|(entry, row)| {
+            (row.into_inner()).unwrap_or_else(|| Row::prove(entry, &self.prover))
+        });
+        let ledger = Ledger::of(rows.collect());
+        let (mut findings, mut open) = (self.findings, OpenItems::default());
+        ledger.render(&mut findings, &mut open);
+        (findings, open, ledger, self.costs)
+    }
 }
 
 pub(crate) fn apply_filter(draft: &mut GoalDraft<'_>, model: &Modelled, filter: GoalFilter<'_>) {

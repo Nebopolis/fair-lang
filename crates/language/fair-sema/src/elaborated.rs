@@ -15,7 +15,7 @@ use fair_names::scope::ScopeId;
 use fair_names::standard::StdError;
 use fair_names::symbols::{AnswerId, Callable, Doer, FieldId, Group as _, RecordId};
 use fair_syntax::NodeRef;
-use fair_terms::{Callee, Op, Terms};
+use fair_terms::{CallRef, Callee, Op, Terms};
 use fair_types::SignedFiles;
 use fair_types::read::Reader;
 
@@ -499,21 +499,29 @@ impl<K> Elaborating<K> {
     }
 }
 
-/// Whether `terms` directly reflects on the design via `reads_design` calls,
-/// `reads_design` computed operations, or `node_role` field reads.
-pub(crate) fn terms_reflect_design(terms: &Terms, signed: &SignedFiles, vocab: &Vocab) -> bool {
-    terms.calls_written().any(|(callee, _)| {
-        callee
-            .fn_id()
-            .is_some_and(|function| vocab.reads_design(function))
-    }) || terms.computed_ops().any(Op::reads_design)
+/// Each call of `terms` of a function that reads the design being evaluated.
+pub(crate) fn calls_reading_design<'t>(
+    terms: &'t Terms,
+    vocab: &'t Vocab,
+) -> impl Iterator<Item = CallRef<'t>> {
+    terms.calls().filter(|call| {
+        let function = call.callee.fn_id();
+        function.is_some_and(|function| vocab.reads_design(function))
+    })
+}
+
+/// Whether `terms` reads the design's nodes by a computed operation, or by the
+/// fields of a std record that hold a node's.
+pub(crate) fn reads_nodes(terms: &Terms, signed: &SignedFiles) -> bool {
+    terms.computed_ops().any(Op::reads_design)
         || terms
             .fields_read()
             .any(|field| signed.roles().node_role(field).is_some())
 }
 
 fn rule_reads(terms: &Terms, rule: &RuleParts, signed: &SignedFiles, vocab: &Vocab) -> RuleReads {
-    let reflects = terms_reflect_design(terms, signed, vocab);
+    let reflects =
+        calls_reading_design(terms, vocab).next().is_some() || reads_nodes(terms, signed);
     if rule.when.is_none()
         && rule.on.is_empty()
         && rule.stands.in_design()

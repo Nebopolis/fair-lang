@@ -11,7 +11,7 @@ use fair_sema::route::NotAsked;
 use crate::at::FoundAt;
 use crate::codes::{CheckerCode, StepsCode};
 use crate::finding::{Findings, ModelFinding, ModelKey, ModelOpen, OpenItems, OpenWhy, Payload};
-use crate::oblige::{About, Breaks, Entry, GoalDraft, GoalMeta, Obliged};
+use crate::oblige::{About, Breaks, Entry, GoalMeta, Obliged};
 use crate::skipped::{Skip, Skipped};
 
 /// What became of one goal a check wrote.
@@ -136,13 +136,9 @@ pub(crate) struct Ledger<'m> {
 }
 
 impl<'m> Ledger<'m> {
-    /// Proves `draft`: each goal it holds becomes one row, asked or not,
-    /// each decided alone.
-    pub(crate) fn prove(draft: GoalDraft<'m>, prover: &Prover<'m>) -> Ledger<'m> {
-        let rows = draft.entries.into_iter();
-        Ledger {
-            rows: rows.map(|entry| Row::prove(entry, prover)).collect(),
-        }
+    /// The ledger of `rows`, one for each goal of a draft.
+    pub(crate) const fn of(rows: Vec<Row<'m>>) -> Ledger<'m> {
+        Ledger { rows }
     }
 
     /// Every row.

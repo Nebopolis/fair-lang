@@ -823,7 +823,7 @@ impl Design {
         filter: Option<&str>,
         limits: crate::ProverLimits,
     ) -> Result<Vec<found::ProfileRow>, Error> {
-        let checked = fair_check::check_profiled(self, limits, |span| {
+        let checked = fair_check::check_profiled(self, limits, fair_check::one_by_one, |span| {
             filter.is_none_or(|needle| found::matches_filter(self, span, needle))
         })
         .map_err(|err| Error(crate::error::Failed::Std(err)))?;
@@ -879,42 +879,51 @@ impl Design {
         self.read.std.same(&other.read.std)
     }
 
-    /// Runs the language check proving only goals matched by `selection`, returning
-    /// only language findings without open items, ledger rows, or cost tables.
-    pub(crate) fn findings_selected(
-        &self,
-        selection: &fair_check::GoalSelection,
-    ) -> LanguageFindings {
-        let findings = match fair_check::findings_selected(self, selection) {
-            Ok(core) => core.iter().map(|one| found::finding(&one)).collect(),
-            Err(why) => {
-                let _ = self.read.fault.set(why);
-                Vec::new()
-            }
-        };
-        self.finalize_findings(findings)
+    /// Runs the language check of each design of `asked`, proving only goals
+    /// matched by its selection, returning only language findings without open
+    /// items, ledger rows, or cost tables. The std of the first decides the
+    /// goals of all.
+    pub(crate) fn findings_selected<const N: usize>(
+        asked: [(&Design, &fair_check::GoalSelection); N],
+    ) -> [LanguageFindings; N] {
+        let each = (asked.first()).map_or(fair_check::one_by_one as _, |(one, _)| one.std().each());
+        let mut designs = asked.into_iter().map(|(design, _)| design);
+        fair_check::findings_selected(asked, each).map(|found| {
+            let Some(design) = designs.next() else {
+                unreachable!("one is found for each design asked")
+            };
+            let findings = match found {
+                Ok(core) => core.iter().map(|one| found::finding(&one)).collect(),
+                Err(why) => {
+                    let _ = design.read.fault.set(why);
+                    Vec::new()
+                }
+            };
+            design.finalize_findings(findings)
+        })
     }
 
     /// Computes the language check and ledger under `limits`.
     fn compute_found(&self, limits: crate::ProverLimits) -> (Unjoined, Ledger) {
-        let (findings, mut open, rows) = match fair_check::check_with_limits(self, limits) {
-            Ok(core) => {
-                let _ = self.read.costs.get_or_init(|| {
-                    (core.costs().iter())
-                        .filter_map(|cost| costs::placed(self, cost))
-                        .collect()
-                });
-                (
-                    core.findings().map(|one| found::finding(&one)).collect(),
-                    core.open().map(|item| found::open(&item)).collect(),
-                    core.rows().map(|row| found::row(&row)).collect(),
-                )
-            }
-            Err(why) => {
-                let _ = self.read.fault.set(why);
-                (Vec::new(), Vec::new(), Vec::new())
-            }
-        };
+        let (findings, mut open, rows) =
+            match fair_check::check_with_limits(self, limits, self.std().each()) {
+                Ok(core) => {
+                    let _ = self.read.costs.get_or_init(|| {
+                        (core.costs().iter())
+                            .filter_map(|cost| costs::placed(self, cost))
+                            .collect()
+                    });
+                    (
+                        core.findings().map(|one| found::finding(&one)).collect(),
+                        core.open().map(|item| found::open(&item)).collect(),
+                        core.rows().map(|row| found::row(&row)).collect(),
+                    )
+                }
+                Err(why) => {
+                    let _ = self.read.fault.set(why);
+                    (Vec::new(), Vec::new(), Vec::new())
+                }
+            };
         open.extend(self.holes());
         open.sort_by(|a, b| {
             (b.nodes.cmp(&a.nodes))

@@ -7,6 +7,7 @@ use std::fmt::{self, Write as _};
 use std::sync::Arc;
 
 use fair_base::{DeclaredCode, Name, NodePath, Twice};
+use fair_check::EachBelow;
 use fair_deliver::Kinds;
 use fair_edit::{DesignFiles, DesignTexts as _, SpanIndex, TextOfDesign as _};
 use fair_lang_base::{FileId, Span};
@@ -135,6 +136,7 @@ pub struct Std {
     imports: Arc<[ImportedProject]>,
     unregistered: Arc<[Name]>,
     places: Arc<StdPlaces>,
+    each: EachBelow,
 }
 
 /// The words of every vocabulary a mark of std or of a design may carry: the
@@ -216,7 +218,8 @@ impl Std {
         if combined.len() == self.unregistered.len() {
             return Ok(self.clone());
         }
-        Self::load_with(&self.language, &self.declarations, &self.imports, &combined)
+        let std = Self::load_with(&self.language, &self.declarations, &self.imports, &combined)?;
+        Ok(std.deciding_by(self.each))
     }
 
     /// Unregistered deliverable kind names allowed by this std instance.
@@ -262,7 +265,22 @@ impl Std {
             declarations: declarations.clone(),
             imports: imports.into(),
             unregistered: unregistered.into(),
+            each: fair_check::one_by_one,
         })
+    }
+
+    /// This std, with the goals of each design read over it decided by `each`.
+    /// The language starts no thread, so they are decided one after another
+    /// where nothing is given.
+    #[must_use]
+    pub fn deciding_by(mut self, each: EachBelow) -> Std {
+        self.each = each;
+        self
+    }
+
+    /// What decides the goals of a design read over it.
+    pub(crate) const fn each(&self) -> EachBelow {
+        self.each
     }
 
     /// Std as read, which every design is read over.
