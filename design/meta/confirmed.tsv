@@ -3432,7 +3432,7 @@
 
 2thmc16q	46e774mr:src/key.rs	ShortHash::top	b2c13fe3
 
-2thmc16q	46e774mr:tests/base_invariants.rs	key_mint_skips_taken_keys_and_hashes_round_trip	e1c1c334
+2thmc16q	46e774mr:tests/base_invariants.rs	key_mint_skips_taken_keys_and_hashes_round_trip	430a62d6
 
 2tn0z16j	46e774mr:src/base_tests.rs	kept_folder_of_dir_checks_design_and_shared	d31bf21b
 
@@ -4598,7 +4598,7 @@
 
 4fbs1qw7	46e774mr:tests/base_invariants.rs	identifiers_enums_edit_distance_and_oid	0be01d60
 
-4fbs1qw7	46e774mr:tests/base_invariants.rs	key_mint_skips_taken_keys_and_hashes_round_trip	e1c1c334
+4fbs1qw7	46e774mr:tests/base_invariants.rs	key_mint_skips_taken_keys_and_hashes_round_trip	430a62d6
 
 4fj9wr2t	qg8jwzjv:src/file.rs	<Words as std::fmt::Display>::fmt	95c01e8c
 
@@ -7604,7 +7604,7 @@
 
 82hxtrsf	46e774mr:src/repo.rs	RepoDir::name	8b4cb123
 
-82jtef0c	46e774mr:tests/base_invariants.rs	key_mint_skips_taken_keys_and_hashes_round_trip	e1c1c334
+82jtef0c	46e774mr:tests/base_invariants.rs	key_mint_skips_taken_keys_and_hashes_round_trip	430a62d6
 
 82pgsd3r	m18fgyva:src/probes/tables.rs	SIZES_VERSION	3056088f
 
@@ -12156,7 +12156,7 @@ dp18q29a	a4v9xr0s:tests/form.rs	printer_text_spells_generic_and_one_shot_sink_co
 
 dpjfmq9j	46e774mr:src/key.rs	KeyMint::mint	ed8b3ec4
 
-dpjfmq9j	46e774mr:tests/base_invariants.rs	key_mint_skips_taken_keys_and_hashes_round_trip	e1c1c334
+dpjfmq9j	46e774mr:tests/base_invariants.rs	key_mint_skips_taken_keys_and_hashes_round_trip	430a62d6
 
 dqdg6q4v	qg8jwzjv:src/fold.rs	InStore<OpGives>::ty	9f37c6d9
 
@@ -17470,7 +17470,7 @@ hzeneqhh	6x2qb4ms:src/layout.rs	Layouts::take_laid	6c53c4fe
 
 hzf6f2bx	k9fnwmfc:src/decl.rs	Elab::refusal	62c8ab62
 
-j09vyg54	46e774mr:src/key.rs	ShortHash::wide	cc50ba1c
+j09vyg54	46e774mr:src/key.rs	ShortHash::wide	0152ab7e
 
 j09vyg54	46e774mr:src/key.rs	ShortHash::wide::OFFSET	0408b1d0
 
@@ -22420,7 +22420,7 @@ qjxm5wyf	46e774mr:src/words.rs	CiteKind	a5c69818
 
 qjxm5wyf	46e774mr:src/words.rs	CiteKind::__fixed	c90285cd
 
-qjypq6tq	46e774mr:tests/base_invariants.rs	key_mint_skips_taken_keys_and_hashes_round_trip	e1c1c334
+qjypq6tq	46e774mr:tests/base_invariants.rs	key_mint_skips_taken_keys_and_hashes_round_trip	430a62d6
 
 qk2hxqzt	a4v9xr0s:src/format/fault.rs	<Fault as fmt::Display>::fmt	42414c28
 
@@ -24604,9 +24604,7 @@ t3nyctv6	46e774mr:src/read.rs	unsigned::wide	bf69dd1d
 
 t3r8zn44	kz9hhsqm:src/syntax.rs	choice	a7b7fe4c
 
-t3zp6npk	46e774mr:src/key.rs	ShortHash::mixed	c9a51d2a
-
-t3zp6npk	46e774mr:src/key.rs	ShortHash::spread	99eb5d12
+t3zp6npk	46e774mr:src/key.rs	ShortHash::spread	480521ce
 
 t4bryxyh	kz9hhsqm:src/lib.rs	declared	eb7efbba
 
@@ -30376,7 +30374,7 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 
 2t9kc0cg	8fbdc010
 
-2thmc16q	2f47d4a0
+2thmc16q	ce30e3c3
 
 2tn0z16j	8608da62
 
@@ -30630,7 +30628,7 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 
 4eeb0rep	29e6c6b1
 
-4fbs1qw7	b60e3e8e
+4fbs1qw7	8345c8d9
 
 4fj9wr2t	0d25a440
 
@@ -31288,7 +31286,7 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 
 82hxtrsf	1064e8cb
 
-82jtef0c	ed0cf6b4
+82jtef0c	18b93cd4
 
 82pgsd3r	f5cfee68
 
@@ -32276,7 +32274,7 @@ dnpb328c	94a35d71
 
 dp18q29a	591d5840
 
-dpjfmq9j	0a8f6130
+dpjfmq9j	7d5c6f13
 
 dqdg6q4v	7b0aaee8
 
@@ -33026,7 +33024,7 @@ hz5ettwv	a7d09e16
 
 hzf6f2bx	e61ef6b1
 
-j09vyg54	a14f7972
+j09vyg54	3a26279a
 
 j0g1qgs7	c237ac26
 
@@ -33998,7 +33996,7 @@ qj79pcm7	2b524875
 
 qjxm5wyf	ff0a1095
 
-qjypq6tq	98242a97
+qjypq6tq	bbe62729
 
 qk2hxqzt	0f1f4ebb
 
@@ -34432,7 +34430,7 @@ t3nyctv6	38d45df0
 
 t3r8zn44	b480a4d7
 
-t3zp6npk	df9369a7
+t3zp6npk	b2ac5f51
 
 t4bryxyh	284f4ac3
 
