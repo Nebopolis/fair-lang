@@ -68,6 +68,11 @@ pub(crate) fn row(row: &ShownRow<'_, '_, Design>) -> LedgerRow {
     todo!()
 }
 
+/// The file and line `span` of `design` stands at.
+pub(crate) fn whereabouts(design: &Design, span: Span) -> Whereabouts {
+    todo!()
+}
+
 /// The facade's place of `node` in `design`, whether keyed or unkeyed.
 pub(crate) fn place(design: &Design, node: NodeRef) -> FindingPlace {
     todo!()

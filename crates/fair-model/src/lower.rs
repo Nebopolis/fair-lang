@@ -48,6 +48,9 @@ pub struct LoweredMachine {
     pub exits: Vec<MachineCase>,
     /// The pairs of a state and an event that may leave the machine as it is by `otherwise stay`.
     pub stays: Vec<MachinePair>,
+    /// Each error of the design the machine rests on, after its place. Where there is one, the
+    /// other fields hold only what reads, and no checker answers for the machine.
+    pub errors: Vec<String>,
 }
 
 /// Converts a `.fair` node path into a deterministic valid TLA+ identifier.
@@ -455,6 +458,7 @@ fn lower_as(spec: &MachineSpec, module_name: String) -> LoweredMachine {
         transitions: spec.transitions.clone(),
         exits: spec.exits.clone(),
         stays: spec.stays().cloned().collect(),
+        errors: spec.errors().collect(),
     }
 }
 
