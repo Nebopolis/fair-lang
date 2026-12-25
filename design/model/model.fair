@@ -26,6 +26,7 @@ pub record LoweredMachine {
   state_fields: list[text],
   phase_field: text?,
   refines: text?,
+  errors: list[text],
   tla: text,
   cfg: text
 }
@@ -50,6 +51,7 @@ fn lower_as(
   state_fields = spec.state_fields,
   phase_field = spec.phase_field,
   refines = spec.refines,
+  errors = spec.errors(),
   tla = tla_text(spec, module_name),
   cfg = cfg_text(spec)
 }
@@ -92,11 +94,19 @@ pub interface ModelChecker
 pub record BuiltinChecker {}
   provides ModelChecker
     op check
-      rule r_the_search_answers_for_the_whole_space must then found_by_search(input, answer)
+      rule r_the_search_answers_for_the_whole_space must then (
+        match input.errors | [] → found_by_search(input, answer) | _ → answer is unavailable
+      )
 
 pub record TlcChecker { jar: path? }
   provides ModelChecker
-    op check = tlc_outcome(tlc_end(this.jar, input, tlc_wait))
+    op check = (
+      match input.errors
+      | [] → tlc_outcome(tlc_end(this.jar, input, tlc_wait))
+      | @errors → CheckOutcome.unavailable {
+        reason = "it rests on an error: " ++ strings.join(errors, "; ")
+      }
+    )
 
 pub record Cut { states: bool, successors: bool } where states ∨ successors
 pub record TraceStep { state: text, event: text }
@@ -115,6 +125,16 @@ pub enum CheckOutcome =
 pub fn check_design(design: Design, checker: ModelChecker) → list[
   (LoweredMachine, CheckOutcome)
 ] = each m ∈ lower_design(design) · (m, checker.check(m))
+rule r_no_checker_answers_for_a_machine_that_rests_on_an_error must then (
+  ∀ m ∈ LoweredMachine
+  · (
+    m.errors ≠ []
+    ⇒ (
+      BuiltinChecker {}.check(m) is unavailable
+      ∧ (∀ jar ∈ path? · TlcChecker { jar }.check(m) is unavailable)
+    )
+  )
+)
 
 const MAX_FIELD_BFS_STATES: int = 10_000
 const MAX_MOVE_SUCCESSORS: int = 64

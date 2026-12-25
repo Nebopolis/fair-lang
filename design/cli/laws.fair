@@ -278,9 +278,10 @@ fn asked_of_verify(c: Command, d: Design) → list[Seen] = (
 
 fn fmt_seen(d: Design, check: bool) → Seen ∈ Seen where is_fmt_of(d, check, self)
 fn verify_ran(c: Command, d: Design) → list[Seen] ∈ list[Seen] where (
-  match d.unread() = {}
-  | false → self = [Seen.faulted { why = Fault.unread_design }] ++ files_left_out(d)
-  | true → (
+  match (d.unread() = {}, kinds_unknown(c, d))
+  | (false, _) → self = [Seen.faulted { why = Fault.unread_design }] ++ files_left_out(d)
+  | (true, @unknown) when unknown ≠ [] ∧ needs_machine(c) ∧ lower_design(d) = [] → self = unknown
+  | _ → (
     (∃ s ∈ self · part_of(c, s) = Part.nothing_there)
     ∨ (∀ s ∈ machines_seen(c, d) ++ asked_of_verify(c, d) ++ kinds_unknown(c, d) · s ∈ self)
   )
@@ -346,6 +347,31 @@ rule r_an_unknown_kind_fails_a_strict_verify must then (
     · (
       c is verify { strict_deliverables = true } ∧ d.unregistered_deliverables() ≠ []
       ⇒ outcome_of(c, none, ran(c, d)) ≠ Outcome.passed
+    )
+  )
+)
+rule r_an_unknown_kind_fails_a_strict_verify_of_a_design_with_no_machine must then (
+  ∀ d ∈ Design
+  · (
+    ∀ c ∈ Command
+    · (
+      c is verify { strict_deliverables = true }
+      ∧ ¬ clashes(c)
+      ∧ needs_machine(c)
+      ∧ d.unread() = {}
+      ∧ d.unregistered_deliverables() ≠ []
+      ∧ lower_design(d) = []
+      ⇒ outcome_of(c, none, ran(c, d)) = Outcome.failed
+    )
+  )
+)
+rule r_fair_verify_is_refused_where_a_machine_gets_no_answer must then (
+  ∀ d ∈ Design
+  · (
+    ∀ o ∈ outcomes_by(d, BuiltinChecker {})
+    · (
+      o is unavailable
+      ⇒ outcome_of(Command.verify {}, none, ran(Command.verify {}, d)) = Outcome.refused
     )
   )
 )

@@ -50,11 +50,19 @@ pub enum CheckOutcome {
         /// Shortest counterexample trace from an initial state.
         trace: Vec<TraceStep>,
     },
-    /// The external checker backend (such as TLC) is unavailable on this machine.
+    /// Nothing was found: the backend (such as TLC) could not run, or the machine rests on an
+    /// error of its design.
     Unavailable {
-        /// Reason the backend could not run.
+        /// Why nothing was found.
         reason: String,
     },
+}
+
+/// The answer to a machine that rests on an error, none where it rests on none.
+fn unread(machine: &LoweredMachine) -> Option<CheckOutcome> {
+    (!machine.errors.is_empty()).then(|| CheckOutcome::Unavailable {
+        reason: format!("it rests on an error: {}", machine.errors.join("; ")),
+    })
 }
 
 /// Which bounds of the built-in search cut part of a machine's space off, which only the verdict words.
@@ -103,7 +111,7 @@ impl ModelChecker for BuiltinChecker {
     }
 
     fn check(&self, machine: &LoweredMachine) -> CheckOutcome {
-        search(machine)
+        unread(machine).unwrap_or_else(|| search(machine))
     }
 }
 
@@ -834,6 +842,9 @@ impl ModelChecker for TlcChecker {
     }
 
     fn check(&self, machine: &LoweredMachine) -> CheckOutcome {
+        if let Some(unread) = unread(machine) {
+            return unread;
+        }
         let Ok(scratch) = Scratch::new() else {
             return CheckOutcome::Unavailable {
                 reason: "could not create temporary scratch directory for TLC".to_owned(),
