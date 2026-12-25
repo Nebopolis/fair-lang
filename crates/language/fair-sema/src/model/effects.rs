@@ -108,6 +108,12 @@ impl Footprint {
         self.step
     }
 
+    /// The places it reads, through each call it makes.
+    #[must_use]
+    pub(crate) const fn reads(&self) -> &Reach {
+        &self.reads
+    }
+
     /// The places it writes: those its line names, and those each call
     /// of its `do` list writes. A function writes nothing.
     #[must_use]
@@ -374,6 +380,21 @@ impl Site {
         let mut walker = Walker::new(model, owner, doer);
         walker.call(call);
         walker.out.sites.pop()
+    }
+
+    /// The call of `callee` at `at` in a body whose instance is `doer`, each
+    /// thing it is given with its place of `args`, where it is one.
+    pub(crate) const fn given(
+        (callee, at): (Callee, NodeRef),
+        doer: Place,
+        args: Vec<(Passed, Option<Place>)>,
+    ) -> Site {
+        Site {
+            callee,
+            args,
+            doer,
+            at,
+        }
     }
 
     /// The call, made where the parameters of the body it is written in

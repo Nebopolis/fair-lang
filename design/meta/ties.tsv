@@ -7099,7 +7099,6 @@ daby7v4z	n7ntmxj9:src/interp/calls.rs	Interpreting::gave_tied	carries	worker	2ce
 daby7v4z	n7ntmxj9:src/interp/calls.rs	Interpreting::made_with	carries	worker	2ce4297d.d6578df6	what a call the step makes gave
 daby7v4z	n7ntmxj9:src/interp/calls.rs	Interpreting::tie_gaves	carries	worker	2ce4297d.008010c7	what a call the step makes gave
 daby7v4z	n7ntmxj9:src/interp/calls.rs	Interpreting::tie_made_read	carries	worker	2ce4297d.332c84bf	what a call the step makes gave
-daby7v4z	n7ntmxj9:src/interp/calls.rs	made_copy	carries	worker	2ce4297d.8c4c26ab	what a call the step makes gave
 dat2ebm5	tyxavpnq:src/codes.rs	<CodeSeverity as FromMeta>::from_expr	carries	worker	7911dfdb.5ef12ec0
 dat2ebm5	tyxavpnq:src/codes.rs	CodeSeverity	carries	worker	7911dfdb.2b7898bf
 dawvcb6w	n7ntmxj9:src/cost.rs	Choice	carries	worker	9251003a.c4937226	what a guard tells states apart by
@@ -7817,7 +7816,6 @@ exrqhtnq	3w7e0emq:src/engine.rs	Engine::open_question_with_budget	carries	worker
 eydh5ww8	k9fnwmfc:src/elab.rs	BodyRead	carries	worker	d613ecc1.06ca5336
 eym7ytb4	k9fnwmfc:tests/std/terms.rs	a_variant_written_alone_is_read_against_the_enum_its_place_asks	tests	worker	7c87e666.db4e1292	decision: a bare variant is of the enum asked
 ez1k9yhc	har4b06b:src/timeline.rs	Walk::state_wait_groups	carries	worker	dad0d3d3.e05a0864
-eza6y0xy	n7ntmxj9:src/interp/plan.rs	StepPlan::kept_between	carries	worker	bf62e975.c56f6d4d	whether a stretch wrote a place
 ezbq4w15	k9fnwmfc:src/expr.rs	<Forming as ExprFold<'p>>::Out	carries	worker	0aa6f868.646512d0
 ezbq4w15	k9fnwmfc:src/expr.rs	<Forming as ExprFold<'p>>::binder	carries	worker	0aa6f868.a8bf9f55
 ezbq4w15	k9fnwmfc:src/expr.rs	<Forming as ExprFold<'p>>::build_asked	carries	worker	0aa6f868.f510475f
@@ -9424,8 +9422,6 @@ h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::made_call	c
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::made_call_failed	carries	worker	30cd9294.a85568ec	what a step says at each of its moments
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::made_len	carries	worker	30cd9294.0b9550d3	what a step says at each of its moments
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::made_nested_calls	carries	worker	30cd9294.38547d28	what a step says at each of its moments
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::named_at	carries	worker	30cd9294.c877af5f	what a step says at each of its moments
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::named_calls	carries	worker	30cd9294.f02df30b	what a step says at each of its moments
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::occasion	carries	worker	30cd9294.6e3048f4
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::occasion_on	carries	worker	30cd9294.f07fa8af
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::register_later_calls	carries	worker	30cd9294.9e8dcd95	what a step says at each of its moments
@@ -9443,7 +9439,6 @@ h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, Promised<'m>>>::
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, Promised<'m>>>::op_rule_after	carries	worker	30cd9294.6572bf2e	what a step says at each of its moments
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, Refinement<'m>>>::still_meets	carries	worker	30cd9294.d9a130f1	what a step says at each of its moments
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	LaterCall	carries	worker	30cd9294.0599fece	what a step says at each of its moments
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Named	carries	worker	30cd9294.e42c64cd	what a step says at each of its moments
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Occurs	carries	worker	30cd9294.6e232622
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Parts	carries	worker	30cd9294.a966acb1	what a step says at each of its moments
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	combine_event_asks	carries	worker	30cd9294.7e24be70	what a step says at each of its moments
@@ -13206,7 +13201,6 @@ r6k4j7n8	n7ntmxj9:src/interp/atom.rs	AtomOf	carries	worker	7a7898ee.4a2d27c6	a p
 r6k4j7n8	n7ntmxj9:src/interp/atom.rs	Run	carries	worker	7a7898ee.48b12481	a place at a moment
 r6k4j7n8	n7ntmxj9:src/interp/atom.rs	Site	carries	worker	7a7898ee.a93a71b8	a place at a moment
 r6k4j7n8	n7ntmxj9:src/interp/atom.rs	Site::result	carries	worker	7a7898ee.0d480ac3	a place at a moment
-r6k4j7n8	n7ntmxj9:src/interp/plan.rs	StepPlan::index	carries	worker	7a7898ee.c7ec8396	the moments of a step
 r6k4j7n8	n7ntmxj9:src/interp/plan.rs	StepPlan::moment	carries	worker	7a7898ee.f77ae204	the moments of a step
 r6k4j7n8	n7ntmxj9:src/moment.rs	<Moment as std::fmt::Display>::fmt	carries	worker	7a7898ee.da8e9d99	when in a step a place is read
 r6k4j7n8	n7ntmxj9:src/moment.rs	Moment	carries	worker	7a7898ee.f1a4d5fc	when in a step a place is read
