@@ -1286,6 +1286,44 @@ machine m of gun over State.phase initial idle otherwise refuse
     }
 
     #[test]
+    fn a_case_is_held_to_each_part_of_a_failed_condition_the_model_reads() {
+        // The model holds no values of `asked`, so it reads only `failed` of each condition.
+        for (stays, settles_failed) in [
+            ("seen < asked ∨ failed", false),
+            ("¬ (seen ≥ asked ∧ ¬ failed)", false),
+            ("failed ⇒ seen < asked", true),
+        ] {
+            let design = format!(
+                "\
+# fair
+enum phase = checking | settled
+enum event = result | landed
+record look {{ phase: phase, seen: int, asked: int, failed: bool }}
+effect hear writes failed
+  rule r_hear must then failed'
+machine m over look.phase on event initial checking otherwise stay
+  checking on result → stay do hear
+  checking on landed
+    | {stays} → stay
+    | else → settled
+"
+            );
+            let settled = |failed: bool| {
+                let held = [("failed", TraceFieldValue::Bool(failed))];
+                let start = ("checking", "INIT", "checking", &held[..]);
+                let land = ("checking", "landed", "settled", &held[..]);
+                kinds(&traced(&design, &[start, land]))
+            };
+            assert_eq!(settled(settles_failed), [], "{stays}");
+            assert_eq!(
+                settled(!settles_failed),
+                [(3, TraceMismatchKind::FalseGuard)],
+                "{stays}"
+            );
+        }
+    }
+
+    #[test]
     fn a_guard_over_a_var_is_no_gap_a_fuller_trace_closes() {
         let design = "\
 # fair
