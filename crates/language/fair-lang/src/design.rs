@@ -480,6 +480,8 @@ impl Design {
                 return Err(Error(crate::error::Failed::NoRow { decided, recorded }));
             };
             let verdict = match row.outcome() {
+                // Its questions ask of every state the rules allow.
+                crate::RowOutcome::Holds(crate::EvidenceKind::Runs) => "holds along every run",
                 crate::RowOutcome::Holds(_) => "holds",
                 crate::RowOutcome::Breaks => "breaks",
                 crate::RowOutcome::Undecided(_) => "undecided",

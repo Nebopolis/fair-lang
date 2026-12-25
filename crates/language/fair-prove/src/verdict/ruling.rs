@@ -83,6 +83,8 @@ pub enum EvidenceKind {
     Unwritten,
     /// Each breaking model rests on an unstated value kept by its type.
     Kept,
+    /// It breaks in no state a run comes to.
+    Runs,
     /// It is a law of ops with no body that what else is stated does not
     /// imply, and the search found no contradiction with what else is stated.
     Stated,
@@ -107,7 +109,8 @@ impl EvidenceKind {
             | EvidenceKind::Satisfied
             | EvidenceKind::Unstated
             | EvidenceKind::Unwritten
-            | EvidenceKind::Kept => true,
+            | EvidenceKind::Kept
+            | EvidenceKind::Runs => true,
             EvidenceKind::Stated | EvidenceKind::StatedUndecided | EvidenceKind::UpTo => false,
         }
     }
@@ -124,6 +127,7 @@ impl fmt::Display for EvidenceKind {
             EvidenceKind::Unstated => "unstated",
             EvidenceKind::Unwritten => "unwritten",
             EvidenceKind::Kept => "kept",
+            EvidenceKind::Runs => "runs",
             EvidenceKind::Stated => "stated",
             EvidenceKind::StatedUndecided => "stated_undecided",
             EvidenceKind::UpTo => "up_to",

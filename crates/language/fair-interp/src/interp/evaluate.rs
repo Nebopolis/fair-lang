@@ -270,6 +270,22 @@ impl<'m, V: Vocabulary<'m>, Over: Standing<'m>> Interpreting<'m, Evaluator<'m, V
         read
     }
 
+    /// Each value a `send` of the step sends, of its type as written, with the
+    /// call: none for one whose value, or whether the step makes it, is not
+    /// known.
+    pub(super) fn sent(&self) -> Vec<(NodeRef, Option<(TyId, EvalValue)>)> {
+        let made = self.layers().flat_map(|layer| layer.made.iter());
+        let sends = made.filter(|made| self.model.vocab().is_send(made.callee));
+        let sends = sends.filter(|made| made.taken != Some(Ok(false)));
+        let sent = sends.map(|made| {
+            let is_made = made.taken.as_ref().is_none_or(Result::is_ok);
+            let value = made.args.first().filter(|_| is_made);
+            let value = value.and_then(|value| Self::whole_of(value.clone()).ok());
+            (made.site.at, made.types.first().copied().zip(value))
+        });
+        sent.collect()
+    }
+
     /// Whether `value`, read at `at`, each part of which is a value of its
     /// type, is one of `ty`: each thing the type says of it whole holds.
     ///

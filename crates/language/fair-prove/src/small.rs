@@ -9,15 +9,16 @@ use std::time::Instant;
 
 use fair_base::{Cited, CitedText};
 use fair_interp::eval::Eval;
-use fair_interp::interp::case::{Asked, Cases, Said};
+use fair_interp::interp::case::{Asked, Cases, Far, OfRuns, Said, Waited};
 use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::session::Trusted;
 use fair_lang_base::Rational;
-use fair_sema::model::declared::{Any, Declared};
+use fair_sema::model::declared::{Any, Declared, kind};
+use fair_sema::model::handles::Graded as _;
 use fair_sema::model::value::ModelValue;
 use fair_terms::TermRef;
 
-use crate::goal::{Goal, GoalForms};
+use crate::goal::{Goal, GoalForms, StepGoal};
 use crate::profile::SizeProfile;
 use crate::prover::{ProverLimits, contract};
 use crate::verdict::{Blocker, Concluded, Evidence, Fits, Verdict, Witness};
@@ -27,6 +28,10 @@ const UNREAD: usize = 64;
 
 /// The largest size a goal the solver leaves open is computed at.
 const LARGEST: usize = 8;
+
+/// The most steps a run takes to the step a goal is asked of, where longer
+/// runs are all that is left to ask.
+const LONGEST: usize = 64;
 
 /// What the small values say of a goal.
 pub(crate) enum Small<'m> {
@@ -46,6 +51,21 @@ pub(crate) enum Silence {
     NoSize,
     /// None of them up to this size meets what the goal is given.
     NoneMeet(usize),
+    /// No run of up to this many steps over values up to this size takes the
+    /// step it is asked of, and longer ones may.
+    NoRun(usize),
+    /// These rules, held before each step, are not all true in any state the
+    /// machine starts in, so no run starts.
+    NoStart(Vec<CitedText<Cited>>),
+    /// It breaks where what a step sends comes again or out of turn, and is
+    /// found to break nowhere else.
+    OutOfTurn,
+    /// What it says comes in the end is found to where what a step sends comes
+    /// once and in turn, and the design does not say that it does.
+    InTurn,
+    /// What it says comes in the end comes only by a step that rests on what
+    /// the design does not say.
+    Unsaid,
     /// Those of the least size are more than the check computes.
     TooMany,
     /// Too few values are found of this type.
@@ -69,6 +89,34 @@ impl Silence {
             Silence::NoneMeet(size) => text.text(&format!(
                 "no value up to size {size} meets what it is given"
             )),
+            Silence::NoRun(size) => text.text(&format!(
+                "no run of up to {size} steps over values up to size {size} takes the step: state `via upto` with a larger size, or a rule that no state it breaks from meets"
+            )),
+            Silence::NoStart(rules) => {
+                let mut said = text.text("no run starts: ");
+                for (nth, rule) in rules.iter().enumerate() {
+                    let join = match nth {
+                        0 => "",
+                        _ if nth + 1 == rules.len() => " and ",
+                        _ => ", ",
+                    };
+                    said = said.text(join).then(rule);
+                }
+                said.text(if rules.len() == 1 {
+                    " is false in each state the machine starts in"
+                } else {
+                    " are not all true in any state the machine starts in"
+                })
+            }
+            Silence::OutOfTurn => text.text(
+                "it breaks in a run where an event a step sent comes again or before one sent first, and in none found where each comes once and in turn"
+            ),
+            Silence::InTurn => text.text(
+                "a run always goes on to a state that has it where each event a step sends comes once and in turn, and no line says how they come"
+            ),
+            Silence::Unsaid => text.text(
+                "a run goes on to a state that has it only by a step that rests on what the design does not say, such as what an effect with no rule leaves"
+            ),
             Silence::TooMany => text.text("the values of size 1 are too many to check"),
             Silence::Few(of) => text.text("too few values are found of ").then(of),
             Silence::Unread(None) => text.text("it has no answer at some values"),
@@ -91,10 +139,19 @@ pub(crate) fn decide<'m>(
     within: &'m Interpreted,
     limits: ProverLimits,
 ) -> Small<'m> {
+    let of_runs = match &goal.0 {
+        GoalForms::Holds(goal) => goal.rule.route().is_some_and(|route| route.over_run()),
+        GoalForms::Step(_) => true,
+        _ => false,
+    };
     let bounds = Bounds {
         most: LARGEST,
         every: true,
-        steps: limits.steps(),
+        steps: if of_runs {
+            limits.run_steps()
+        } else {
+            limits.steps()
+        },
     };
     asked(goal, within, bounds)
 }
@@ -197,6 +254,8 @@ pub(crate) fn stated_by<'m>(goal: &Goal<'m>) -> Option<Declared<'m, Any>> {
     match &goal.0 {
         GoalForms::ForInputs(goal) => Some(goal.stated_by()),
         GoalForms::Holds(goal) => Some(goal.rule.any()),
+        GoalForms::Step(StepGoal::Keeps(goal)) => Some(goal.held.rule().any()),
+        GoalForms::Step(StepGoal::Instances(goal)) => Some(goal.member.rule().any()),
         _ => None,
     }
 }
@@ -247,12 +306,17 @@ fn asked<'m>(goal: &Goal<'m>, within: &'m Interpreted, bounds: Bounds) -> Small<
             Err(_) => Small::Silent(Silence::Unread(None)),
         },
         GoalForms::Holds(goal) => {
-            let over_run = goal.rule.route().is_some_and(|route| route.over_run());
             let Ok(rule) = contract(goal.rule) else {
                 return Small::Silent(Silence::Unread(None));
             };
+            if goal.rule.route().is_some_and(|route| route.over_run()) {
+                let machine = goal.rule.machine().and_then(|one| one.model()?.ok());
+                return machine.map_or(Small::Silent(Silence::OfRun), |machine| {
+                    of_runs(OfRuns::Along(rule, machine), within, bounds)
+                });
+            }
             let mut said = rule.when().into_iter().chain([rule.then()]);
-            if over_run || said.any(TermRef::reads_state) {
+            if said.any(TermRef::reads_state) {
                 return Small::Silent(Silence::OfRun);
             }
             // A law of what no body gives is no reason for itself.
@@ -267,7 +331,64 @@ fn asked<'m>(goal: &Goal<'m>, within: &'m Interpreted, bounds: Bounds) -> Small<
                 said => said,
             }
         }
+        GoalForms::Step(StepGoal::Keeps(goal)) => of_runs(OfRuns::Step(goal.held), within, bounds),
+        GoalForms::Step(StepGoal::Instances(goal)) => {
+            of_runs(OfRuns::Member(goal.member), within, bounds)
+        }
         _ => Small::Silent(Silence::OfRun),
+    }
+}
+
+/// What runs say of `of`: at each size within `bounds`, those of as many
+/// steps, and longer ones where the values of the size are all there are.
+fn of_runs<'m>(of: OfRuns<'m>, within: &'m Interpreted, bounds: Bounds) -> Small<'m> {
+    let shown = |cases: &Cases<'_, 'm>| Some(Witness::Run(cases.ran()));
+    let left = Rc::new(Cell::new(bounds.steps));
+    let (mut upto, mut untaken) = (0, 0);
+    // How it depends on when what is sent comes, as the last size says.
+    let mut in_turn = None;
+    for size in 1..=bounds.most {
+        let far = Far {
+            each: size,
+            most: if bounds.every { LONGEST } else { size },
+        };
+        match at_size(Asked::Run(of, far), within, (size, &left), &shown) {
+            AtSize::Said(said) => return said,
+            AtSize::Unsettled(why @ Silence::Unsettled(..)) => return Small::Silent(why),
+            AtSize::Unsettled(why) => in_turn = Some(why),
+            AtSize::Spent if upto > 0 || untaken > 0 || in_turn.is_some() => break,
+            AtSize::Spent => return Small::Silent(Silence::TooMany),
+            AtSize::Unbroken {
+                held: true,
+                grows: false,
+                ..
+            } => return Small::UpTo(bounds.most),
+            AtSize::Unbroken {
+                held,
+                untaken: is_untaken,
+                grows,
+                goes_on,
+                ..
+            } => {
+                if held {
+                    upto = size;
+                } else if is_untaken {
+                    untaken = size;
+                }
+                // A larger size has no other run, or longer ones alone.
+                if !grows || goes_on && bounds.every {
+                    break;
+                }
+            }
+        }
+    }
+    if let Some(why) = in_turn {
+        return Small::Silent(why);
+    }
+    match (upto, untaken) {
+        (0, 0) => Small::Silent(Silence::NoneMeet(bounds.most)),
+        (0, untaken) => Small::Silent(Silence::NoRun(untaken)),
+        (upto, _) => Small::UpTo(upto),
     }
 }
 
@@ -309,8 +430,13 @@ enum AtSize<'m> {
     Unbroken {
         /// Whether it holds at one, and what it is given is not false at each.
         held: bool,
+        /// Whether they are runs that start, none of which takes the step it
+        /// is asked of.
+        untaken: bool,
         /// Whether a larger size has others.
         grows: bool,
+        /// Whether those are longer runs alone.
+        goes_on: bool,
         /// The size that has every one, where its types have few.
         every_at: Option<usize>,
     },
@@ -329,6 +455,7 @@ fn at_size<'q, 'm>(
     shown: &impl Fn(&Cases<'q, 'm>) -> Option<Witness<'m>>,
 ) -> AtSize<'m> {
     let silent = |why| AtSize::Said(Small::Silent(why));
+    let of_runs = matches!(asked, Asked::Run(..));
     let mut cases = Cases::of(within, asked, size, left);
     let mut told = Told::at(size, left);
     while let Some(said) = cases.next_said() {
@@ -366,13 +493,50 @@ fn at_size<'q, 'm>(
             None => silent(Silence::Unread(cases.unread())),
         };
     }
-    let held = told.size.held > 0;
-    if held && cases.complete() {
-        return AtSize::Said(Small::Concluded(Concluded::Holds(Evidence::Computed)));
+    let is_seen = match cases.waited() {
+        Waited::Ends => true,
+        Waited::Unseen => false,
+        Waited::Stuck(ran) => {
+            return AtSize::Said(Small::Concluded(Concluded::Breaks(Witness::Run(ran))));
+        }
+    };
+    if cases.comes_in_turn() {
+        let why = match cases.waits() {
+            true if is_seen => Silence::InTurn,
+            true => Silence::Unsaid,
+            false => Silence::OutOfTurn,
+        };
+        // A larger size may break it in turn too.
+        return if cases.grows() {
+            AtSize::Unsettled(why)
+        } else {
+            silent(why)
+        };
+    }
+    if !is_seen && !cases.grows() {
+        return silent(Silence::Unsaid);
+    }
+    let stopped = cases.never_start();
+    if !stopped.is_empty() && cases.complete() {
+        let named = |rule: Declared<'m, kind::Rule>| CitedText::new().cite(rule.path());
+        return silent(Silence::NoStart(stopped.into_iter().map(named).collect()));
+    }
+    let held = told.size.held > 0 && is_seen;
+    let untaken = told.size.held == 0 && cases.runs_start();
+    // A step no run takes breaks nothing.
+    if (held || untaken) && cases.complete() {
+        let by = if of_runs {
+            Evidence::Runs
+        } else {
+            Evidence::Computed
+        };
+        return AtSize::Said(Small::Concluded(Concluded::Holds(by)));
     }
     AtSize::Unbroken {
         held,
+        untaken,
         grows: cases.grows(),
+        goes_on: cases.goes_on(),
         every_at: cases.every_at(),
     }
 }
@@ -396,6 +560,7 @@ fn at_sizes<'q, 'm>(
                 held,
                 grows,
                 every_at,
+                ..
             } => (held, grows, every_at),
             AtSize::Unsettled(why) => {
                 unsettled = Some(why);

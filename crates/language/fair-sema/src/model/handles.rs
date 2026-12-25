@@ -158,6 +158,18 @@ pub struct States<'m> {
     pub(crate) set: &'m StateSet,
 }
 
+/// How an event may come to a machine, by what the design says raises it.
+#[derive(Clone, Debug)]
+pub enum Comes<'m> {
+    /// At any time: the world raises it, it comes from the outside, or nothing
+    /// of the design raises it.
+    Freely,
+    /// Where a step of one of these machines sent it.
+    Sent(Vec<Declared<'m, kind::Machine>>),
+    /// As a timer, a call or a send says that no step of a machine makes.
+    Unsaid,
+}
+
 /// What a machine's design says of a pair where no case takes it.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum UntakenPair {
@@ -953,17 +965,95 @@ impl<'m> MachineRef<'m> {
         (origins.into_iter()).map(move |origin| origin.flow().map(|flow| LineRef::of(model, flow)))
     }
 
+    /// How `event` may come to it.
+    #[must_use]
+    pub fn comes(&self, event: Event) -> Comes<'m> {
+        let model = self.model;
+        let sources = self.declared().sources(event);
+        let is_free = |one: &EventSource| match one {
+            EventSource::Observed => true,
+            EventSource::Flow(line) => LineRef::of(model, *line).is_from_outside(),
+            EventSource::Timer | EventSource::Send(_) => false,
+        };
+        if sources.iter().any(is_free) {
+            return Comes::Freely;
+        }
+        let (mut by, mut made) = (Vec::new(), BTreeSet::new());
+        let each = model.every::<kind::Machine>();
+        for machine in each.filter_map(|one| one.model()?.ok()) {
+            for step in machine.steps() {
+                // One whose calls do not read may send it.
+                let Ok(crossings) = step.crossings() else {
+                    return Comes::Unsaid;
+                };
+                let brings = crossings.filter(|(one, _)| one.brings(event.item(), *self));
+                let sites: Vec<NodeRef> = brings.map(|(one, _)| one.sent().at()).collect();
+                if !sites.is_empty() && by.last() != Some(&machine.declared()) {
+                    by.push(machine.declared());
+                }
+                made.extend(sites);
+            }
+        }
+        // A component of another folder is read through its interface, where no
+        // machine of it is seen to send the event.
+        let is_apart = |one: &EventSource| match one {
+            EventSource::Flow(line) => {
+                let line = LineRef::of(model, *line);
+                line.crosses() && !by.iter().any(|one| line.is_from(*one))
+            }
+            EventSource::Observed | EventSource::Timer | EventSource::Send(_) => false,
+        };
+        if sources.iter().any(is_apart) {
+            return Comes::Freely;
+        }
+        let home = model.flows().home(self.of.machine);
+        let is_unsaid = |one: &EventSource| match one {
+            EventSource::Timer => true,
+            EventSource::Send(id) => model.flows().sent().any(|(sent, row)| {
+                let lands = row.landings.iter().any(|landing| Some(landing.to) == home);
+                sent == *id && lands && !made.contains(&row.at)
+            }),
+            EventSource::Observed | EventSource::Flow(_) => false,
+        };
+        let is_open = match event {
+            // It is taken as a part of the step that calls it.
+            Event::Op(_) => !by.is_empty(),
+            // A flow says something sends it, and nothing does yet.
+            Event::Variant(_) => by.is_empty() && !sources.is_empty(),
+        };
+        // A call of an effect may stand for its step on it.
+        let is_called = || {
+            let mut each = model.every::<kind::Effect>();
+            each.any(|effect| {
+                let effect = Callee::Made(fair_terms::StepMade::Effect(effect.id()));
+                let step = model.footprint(effect).step();
+                step.is_some_and(|step| {
+                    step.machine == self.of.machine && Event::Variant(step.on) == event
+                })
+            })
+        };
+        if is_open || sources.iter().any(is_unsaid) || is_called() {
+            Comes::Unsaid
+        } else if by.is_empty() {
+            Comes::Freely
+        } else {
+            Comes::Sent(by)
+        }
+    }
+
     /// The instance its bodies read by their bare names.
     #[must_use]
     pub fn doer(&self) -> Place {
         Place::over(self.of.machine, &self.of.line)
     }
 
-    /// The state rules this machine is held to, skipping rules graded `may`.
+    /// The state rules that hold before each of its steps, skipping rules graded
+    /// `may`: those it is held to, and those over what no step changes.
     pub fn state_rules(&self) -> impl Iterator<Item = RuleId> + use<'m> {
         let model = self.model;
         let rules = &self.of.rules;
-        rules.iter().filter_map(move |held| {
+        let at_rest = model.rules_at_rest(self.of.machine).iter().copied();
+        let held = rules.iter().filter_map(move |held| {
             if !held.over.is_state() {
                 return None;
             }
@@ -977,7 +1067,8 @@ impl<'m> MachineRef<'m> {
                 return None;
             }
             Some(held.rule)
-        })
+        });
+        held.chain(at_rest)
     }
 
     /// When this machine is held to `rule`, none if `rule` is not held by it.

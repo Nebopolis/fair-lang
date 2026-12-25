@@ -179,11 +179,9 @@ fn a_type_with_few_plain_values_is_tried_at_each_that_differs() {
     ] {
         assert_eq!(held(ty, 2), ["steps.breaks"], "{ty}");
     }
-    // A type that has no more is tried whole, and one that may is not.
-    assert_eq!(
-        held("type Kind = int where 1 ≤ self ∧ self ≤ 2", 2),
-        ["steps.up_to"]
-    );
+    // A type that has no more is tried whole, which shows the rule at every size.
+    let whole = held("type Kind = int where 1 ≤ self ∧ self ≤ 2", 2);
+    assert!(whole.is_empty(), "{whole:?}");
 }
 
 #[test]

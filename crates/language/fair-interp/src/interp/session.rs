@@ -1103,6 +1103,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         Interpreting { case, ..self }
     }
 
+    /// Whether it is over a step or a state of a run a case takes.
+    pub(super) fn in_run(&self) -> bool {
+        self.case.as_ref().and_then(Case::event).is_some()
+    }
+
     /// Notes for the case that evaluation reads inside each of `operands`
     /// that is a known text or number.
     pub(super) fn reads_into<const N: usize>(&self, operands: [&Meant<'m, W>; N]) {

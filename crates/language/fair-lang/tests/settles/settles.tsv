@@ -33,19 +33,15 @@ i1_contract_only_can_hold.t_rises	size
 i3_round_trip_of_two_functions.t_back	size
 i6_op_that_changes_its_value.t_grew	open	The provision's rule of the op is not read.
 i7_op_that_changes_its_value_through_the_interface.f_more	open	The op's rule is not read where it makes the rule false.
-j2_true_only_along_a_run.t_seen	open	No run reaches the state the step breaks it from.
-k2_what_was_true_of_a_value.f_was	open	`once` of a value is not read.
-k2_what_was_true_of_a_value.t_was	open	`once` of a value is not read.
-k3_happens_in_the_end.t_ends	open	`◇` with no deadline is not read.
-k4_always_and_until.t_stays	open	`□` and `until` are not read.
-k4_always_and_until.t_until	open	`□` and `until` are not read.
-k6_since.t_since	open	`since` and `last` have no value.
-k6_since_and_last.t_last	open	`since` and `last` have no value.
-l3_total_of_many.t_cap	open	A total over instances is not read across a step.
-l4_two_machines_agree.t_agree	open	The step of one machine that sends is not joined with the other's.
-l5_messages_in_order.t_behind	open	The step of one machine that sends is not joined with the other's.
+k2_what_was_true_of_a_value.t_was	size
+k6_since.t_since	size
+k6_since_and_last.t_last	size
+l3_total_of_many.t_cap	size
+l5_messages_in_order.t_behind	size
+l8_a_message_that_comes_again.t_once	open	No design says that what a flow carries comes once and in turn.
 m2_calendar.t_order	given	std.clock.local_day		rule days_in_order must by assumption then ∀ x, y ∈ time · x ≤ y ⇒ clock.local_day(x) ≤ clock.local_day(y)
 n1_undo.t_clean	open	`unwind` is not read.
+n2_false_where_it_starts.f_busy	given	is false in each state the machine starts in	then s = busy	then s = idle
 o2_function_std_does_not_compute.t_joins	given	std.git.ancestor		rule one_way must by assumption then ∀ x, y ∈ git.object_id · git.ancestor(x, y) ∧ git.ancestor(y, x) ⇒ x = y
 p3_a_silent_function.f_busy	given	state what it gives	fn load(n: int) → int	fn load(n: int) → int ∈ int
 s2_whole_history_of_edits.t_any_order	size
@@ -68,3 +64,7 @@ w2_rules_of_a_function_no_value_meets.f_read	given	state together what no value 
 w3_a_type_no_value_is_of.f_read	given	states what no value meets	self > 3 ∧ self < 3	self > 3
 w4_assumptions_that_cannot_both_hold.f_read	given	state together what no value meets	code(n) < n	code(n) ≠ n
 w5_an_input_whose_type_a_contract_rules_out.f_read	given	state together what no value meets	int where self < 2	int where self > 2
+x6_a_step_that_calls_another_machine.t_tied	open	The step that calls an op and the step of the machine that serves it are asked apart.
+x15_a_text_no_rule_reads.t_never	size
+x16_a_contract_along_a_run.t_least	size
+x7_two_machines_over_one_total.t_shut	given	a rule that no state it breaks from meets		rule r_low for server.gm must then total ≤ 3

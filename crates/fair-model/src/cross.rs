@@ -63,9 +63,12 @@ impl CrossedGoal {
     #[must_use]
     pub fn stands(&self) -> Stands {
         match (self.verdict.as_str(), &self.found) {
-            ("holds" | TAKEN, Found::Holds) | ("breaks", Found::Breaks) => Stands::Same,
+            ("holds" | TAKEN | ALONG_RUNS, Found::Holds) | ("breaks", Found::Breaks) => {
+                Stands::Same
+            }
             ("holds" | TAKEN, Found::Breaks) | ("breaks", Found::Holds) => Stands::Otherwise,
-            ("holds" | TAKEN | "breaks", Found::Open(_)) => Stands::Unmatched,
+            (ALONG_RUNS, Found::Breaks | Found::Open(_))
+            | ("holds" | TAKEN | "breaks", Found::Open(_)) => Stands::Unmatched,
             (_, Found::Holds | Found::Breaks) => Stands::Further,
             (_, Found::Open(_)) => Stands::Neither,
         }
@@ -120,6 +123,10 @@ pub struct Crossing {
 
 /// The verdict of a law: the checker takes it as true where it reads it.
 const TAKEN: &str = "taken";
+
+/// The verdict of a rule no state a run comes to breaks. The second prover is
+/// asked of every state the rules allow, one no run comes to among them.
+const ALONG_RUNS: &str = "holds along every run";
 
 /// The part of a question that asks a law.
 const LAW: &str = "law";

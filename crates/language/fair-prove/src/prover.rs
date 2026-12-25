@@ -244,6 +244,12 @@ impl ProverLimits {
         self.work_budget() / 64
     }
 
+    /// The most it takes to ask such a goal of the runs of a machine, each of
+    /// whose states is gone on from.
+    pub(crate) const fn run_steps(self) -> u64 {
+        self.work_budget() / 16
+    }
+
     /// The most steps it takes for a goal stated to be checked up to a size.
     pub(crate) const fn stated_steps(self) -> u64 {
         self.work_budget() / 4
@@ -1308,6 +1314,10 @@ impl<'a> Prover<'a> {
         if let Some(why) = goal.failure() {
             return Err(why.clone());
         }
+        if let GoalForms::Step(StepGoal::Keeps(_) | StepGoal::Instances(_)) = &goal.0 {
+            let verdict = self.kept(&goal)?;
+            return Ok(Decided::of(goal, verdict));
+        }
         let sized = small::stated_size(&goal, self.within)
             .map(|size| small::up_to(&goal, self.within, size?, self.limits));
         let unsized_for = match sized {
@@ -1333,6 +1343,41 @@ impl<'a> Prover<'a> {
         }
         let verdict = self.at_small_values(&goal, verdict, unsized_for);
         Ok(Decided::of(goal, verdict))
+    }
+
+    /// What is decided of `goal`, that a step keeps a rule: what the step alone
+    /// shows of it from every state the rules allow, and where it may break it
+    /// from one, what the runs that reach the step show.
+    fn kept(&self, goal: &Goal<'a>) -> Result<Verdict<'a>, Reported> {
+        let verdict = self.in_turn(goal)?;
+        let why = match &verdict {
+            Verdict::Concluded(Concluded::Breaks(broken)) => broken.words(goal),
+            Verdict::Undecided(why) if !matches!(why, Blocker::Unmet(_)) => why.reason(),
+            _ => return Ok(verdict),
+        };
+        let said = match small::stated_size(goal, self.within) {
+            Some(size) => {
+                let said = size.and_then(|size| small::up_to(goal, self.within, size, self.limits));
+                said.unwrap_or_else(|silence| {
+                    let said = fair_base::CitedText::new().text("`via upto` cannot check it: ");
+                    Verdict::Undecided(Blocker::Unsized(said.then(&silence.said()), why))
+                })
+            }
+            None => match small::decide(goal, self.within, self.limits) {
+                Small::Concluded(concluded) => Verdict::Concluded(concluded),
+                Small::UpTo(size) => Verdict::Undecided(Blocker::Runs {
+                    size,
+                    of_step: true,
+                    why,
+                }),
+                Small::Silent(
+                    silence @ (Silence::NoRun(_) | Silence::NoStart(_) | Silence::OutOfTurn),
+                ) => Verdict::Undecided(Blocker::Unsized(silence.said(), why)),
+                Small::Silent(_) => return Ok(verdict),
+            },
+        };
+        crate::profile::set_tactic("small");
+        Ok(said)
     }
 
     /// What the tactics say of `goal`: the solver in a share of its work, then
@@ -1394,6 +1439,10 @@ impl<'a> Prover<'a> {
         unsized_for: Option<Silence>,
     ) -> Verdict<'a> {
         let is_unmet = matches!(verdict, Verdict::Undecided(Blocker::Unmet(_)));
+        let over_run = match &goal.0 {
+            GoalForms::Holds(goal) => goal.rule.route().is_some_and(|route| route.over_run()),
+            _ => false,
+        };
         if matches!(verdict, Verdict::Concluded(_)) || is_unmet {
             return verdict;
         }
@@ -1406,6 +1455,11 @@ impl<'a> Prover<'a> {
                 crate::profile::set_tactic("small");
                 Verdict::Concluded(concluded)
             }
+            (Small::UpTo(size), verdict) if over_run => Verdict::Undecided(Blocker::Runs {
+                size,
+                of_step: false,
+                why: verdict.unsaid().unwrap_or_default(),
+            }),
             (Small::UpTo(size), verdict) => Verdict::Undecided(Blocker::UpTo {
                 size,
                 sizable: small::stated_by(goal).is_some(),
@@ -1417,9 +1471,15 @@ impl<'a> Prover<'a> {
                 let said = fair_base::CitedText::new().text("`via upto` cannot check it: ");
                 Verdict::Undecided(Blocker::Unsized(said.then(&silence.said()), why.reason()))
             }
-            (Small::Silent(silence @ Silence::Unsettled(..)), Verdict::Undecided(why)) => {
-                Verdict::Undecided(Blocker::Unsized(silence.said(), why.reason()))
-            }
+            (
+                Small::Silent(
+                    silence @ (Silence::Unsettled(..)
+                    | Silence::OutOfTurn
+                    | Silence::InTurn
+                    | Silence::Unsaid),
+                ),
+                Verdict::Undecided(why),
+            ) => Verdict::Undecided(Blocker::Unsized(silence.said(), why.reason())),
             (_, verdict) => verdict,
         }
     }
