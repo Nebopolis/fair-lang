@@ -2151,6 +2151,7 @@
 390t00wd	n7ntmxj9:src/cost.rs	Unit::ALL	carries	worker	58b94a10.6a565e3a	what a budget counts in
 39as8kgy	46e774mr:src/read.rs	hex	carries	worker	58074c5a.01f7bcdc
 39f798qz	tg5w6s9t:src/obligations.rs	DesignAudit	carries	worker	9776b526.d1608d43
+39f798qz	tg5w6s9t:src/obligations.rs	DesignAudit::rules_said	carries	worker
 3a57m33p	m18fgyva:src/checker.rs	violated_invariant	carries	worker	9d5a41c1.3805f1a4
 3a975tat	s8an18b8:src/model/handles.rs	StepRef::frame	carries	worker	aaedc7b3.6b5652ff
 3a975tat	s8an18b8:src/model/machine.rs	Step::frame	carries	worker	aaedc7b3.e36289bf
@@ -6917,6 +6918,8 @@ cqnsmbgy	4wycjk5d:src/keys.rs	OutlinedNode::row_fingerprint	carries	worker	1cc40
 cqnsmbgy	4wycjk5d:src/keys.rs	OutlinedNode::written	carries	worker	1cc40e57.83fed7b5
 cqxtgdw0	m18fgyva:src/trace.rs	TraceState	carries	worker	d913e211.aa0ba64a
 crdgd5e7	46e774mr:src/words.rs	OwnWords::words	carries	worker	b0bf9969.5ad1218e
+cremjftf	brwbsx4t:src/oblige.rs	Asked::rest	carries	worker
+cremjftf	tg5w6s9t:tests/made.rs	each_rule_has_an_outcome_and_one_nothing_is_asked_of_says_so	tests	worker		relied_on: a rule nothing asks is a finding, and never looks like one that holds
 crf77vhy	brwbsx4t:src/world.rs	path_overlaps	carries	worker	64b2c9b1.080b9cf9
 crhghzq0	m18fgyva:src/trace.rs	trace_report	carries	worker	73ae6bdc.c4bfd641
 crmmvfwe	har4b06b:src/prover/tests.rs	a_goal_its_ask_with_bodies_held_leaves_undecided_is_asked_again_with_every_body_in_place	tests	worker	7c47144d.842bc286	decision: an open goal is asked again with every body in place
@@ -8062,6 +8065,7 @@ f3n8qsgk	tyxavpnq:src/is.rs	sealed	carries	worker	36e10be0.013ff570
 f3n8qsgk	tyxavpnq:src/lib.rs	tests::is_variants_visit_facts_codes_and_alike_reject_invalid_combinations	tests	worker	36e10be0.575ab8a6	relied_on: asks that contradict each other are refused at the derive
 f3v5p3h9	s8an18b8:src/model/machine.rs	Event	carries	worker	b95fb79f.ab372a30
 f3v5p3h9	s8an18b8:src/model/machine.rs	Event::item	carries	worker	b95fb79f.3452e1e4
+f40q7h7v	s8an18b8:src/route.rs	Route::says_of_a_call	carries	worker
 f445cydg	tg5w6s9t:src/design.rs	Design::errors	carries	worker	01bb8ead.8a82ce86
 f4aevkpx	m18fgyva:src/checker.rs	check_design	carries	worker	1ee03d35.a74814c6
 f4gxk9t4	har4b06b:src/progress.rs	Runs::catches_up	carries	worker	7fcedb3b.fe2e2160
@@ -10854,6 +10858,9 @@ jqz8mqb5	4wycjk5d:src/outline.rs	<SpanIndex as Default>::default	carries	worker	
 jqz8mqb5	4wycjk5d:src/outline.rs	SpanIndex	carries	worker	c2366b78.84a6c09e
 jqz8mqb5	4wycjk5d:src/outline.rs	SpanIndex::build	carries	worker	c2366b78.9fecb9e8
 jqz8mqb5	4wycjk5d:src/outline.rs	SpanIndex::innermost	carries	worker	c2366b78.57310627
+jr0mxsjj	k9fnwmfc:src/decl.rs	Elab::no_event_type	carries	worker
+jr0mxsjj	k9fnwmfc:src/decl.rs	Elab::transition	carries	worker
+jr0mxsjj	tg5w6s9t:tests/made.rs	a_machine_that_takes_events_names_their_type	tests	worker		corner_case: a step on an event that the machine's line does not type is an error
 jr9w5xyn	3w7e0emq:src/engine.rs	Question::deduct_budget	carries	worker	8274bf32.9721bf9a
 jrsdghwt	har4b06b:src/asked.rs	Stating::starts	carries	worker	8c840b1d.61b571ce
 jrsdghwt	har4b06b:src/prover.rs	BySolver::starts	carries	worker	8c840b1d.9a41f241
@@ -11418,8 +11425,10 @@ kxppy8mg	brwbsx4t:src/oblige.rs	Asked::rule_step	carries	worker	4c6b927f.f8578f2
 kxppy8mg	brwbsx4t:src/oblige.rs	Asked::rule_with	carries	worker	4c6b927f.2344ea1d
 kxppy8mg	brwbsx4t:src/skipped.rs	Skip	carries	worker	4c6b927f.3d36ef0e
 kxppy8mg	brwbsx4t:src/skipped.rs	Skip::CONTRACT	carries	worker	4c6b927f.516014a6
+kxppy8mg	brwbsx4t:src/skipped.rs	Skip::OF_CALL	carries	worker
 kxppy8mg	brwbsx4t:src/skipped.rs	Skip::failed	carries	worker	4c6b927f.f41e2d40
 kxppy8mg	brwbsx4t:src/skipped.rs	Skip::no_model	carries	worker	4c6b927f.704640c8
+kxppy8mg	brwbsx4t:src/skipped.rs	Skip::nothing	carries	worker
 kxppy8mg	brwbsx4t:src/skipped.rs	Skip::unasked	carries	worker	4c6b927f.bcc02f80
 kxppy8mg	brwbsx4t:src/skipped.rs	Skipped	carries	worker	4c6b927f.4db3c425
 kycqdyrh	3w7e0emq:src/engine.rs	Question	carries	worker	981686f3.24595467
