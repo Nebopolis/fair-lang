@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use fair_lang::MachineTransition;
 
-use crate::fields::{Around, Gap, Known, Taken, known, taken, taken_in};
+use crate::fields::{Around, Gap, Known, Taken, known, may_stay, taken, taken_in};
 use crate::lower::LoweredMachine;
 
 /// Exact-match version for the `# fair-trace <version>` JSONL trace header.
@@ -648,12 +648,15 @@ impl TraceState {
             .map(|(i, _)| i)
             .collect();
 
-        // A machine that stays leaves each field as it was.
+        // A machine that stays leaves each field as it was, where no case has to take the step.
         let Around { before, after, .. } = around;
-        let stays = ev.state == ev.next
+        let stay = (ev.state == ev.next
             && (machine.stays.iter())
                 .any(|pair| pair.state == ev.state && path_matches(&pair.event, &ev.event))
-            && (before.iter()).all(|(name, had)| after.get(name).is_none_or(|now| now == had));
+            && (before.iter()).all(|(name, had)| after.get(name).is_none_or(|now| now == had)))
+        .then(|| may_stay(machine, (&ev.state, &ev.event), around))
+        .flatten();
+        let stays = stay.is_some();
 
         if matching.is_empty() && !stays {
             self.mismatches.push(step.departs(
@@ -666,6 +669,11 @@ impl TraceState {
             return;
         }
         let matching = self.allowed(step, (matching, stays, around));
+        if matching.is_empty() {
+            for gap in stay.into_iter().flatten() {
+                *self.gaps.entry((m_idx, gap)).or_default() += 1;
+            }
+        }
         if !matching.is_empty() || stays {
             self.covered_states[m_idx].insert(ev.state.clone());
             self.covered_states[m_idx].insert(ev.next.clone());
@@ -1496,6 +1504,50 @@ machine m over look.phase on event initial checking otherwise stay
                 vec![(
                     TraceGapKind::NotDecided,
                     "no guard the model reads takes `rows` of `landed`",
+                    1
+                )]
+            )
+        );
+    }
+
+    #[test]
+    fn a_machine_stays_only_where_the_values_recorded_leave_the_step_to_no_case() {
+        let design = "\
+# fair
+enum phase = checking | settled
+enum event = found { late: bool }
+record look { phase: phase, failed: bool }
+machine m over look.phase on event initial checking otherwise stay
+  checking on found { @late } when late ∧ failed → settled
+";
+        let stayed = |failed: bool, late: Option<bool>| {
+            let step = |event| {
+                TraceEvent::step("m.m", Some("g"), "checking", event, "checking")
+                    .with_field("failed", TraceFieldValue::Bool(failed))
+            };
+            let found = match late {
+                Some(late) => step("found").with_input("late", TraceFieldValue::Bool(late)),
+                None => step("found"),
+            };
+            traced_events(design, &[step("INIT"), found])
+        };
+        for (failed, late) in [(false, true), (true, false), (false, false)] {
+            let report = stayed(failed, Some(late));
+            assert_eq!((kinds(&report), gaps(&report)), (vec![], vec![]));
+        }
+        assert_eq!(
+            kinds(&stayed(true, Some(true))),
+            [(3, TraceMismatchKind::IllegalTransition)]
+        );
+        let unsaid = stayed(true, None);
+        let field = "m.event.found.late".to_owned();
+        assert_eq!(
+            (kinds(&unsaid), gaps(&unsaid)),
+            (
+                vec![],
+                vec![(
+                    TraceGapKind::NotRecorded { field },
+                    "a guard is not checked: the trace leaves out `m.event.found.late`",
                     1
                 )]
             )

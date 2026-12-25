@@ -7286,6 +7286,7 @@ dqdg6q4v	qg8jwzjv:src/forms.rs	OpGives	carries	worker	e10f8bda.861499bc
 dqdg6q4v	qg8jwzjv:src/forms.rs	OpResult	carries	worker	e10f8bda.22d0c3a1
 dqdg6q4v	qg8jwzjv:src/forms.rs	OpTyped	carries	worker	e10f8bda.bf787d25
 dqk83wsf	m18fgyva:src/trace.rs	tests::a_trace_may_stay_only_where_the_machine_does	tests	worker	0f7f8bfe.b81c6763
+dqk83wsf	m18fgyva:src/fields.rs	may_stay	carries	worker
 dqmr0wgj	46e774mr:src/words.rs	Render::text	carries	worker	0581e469.22e8d582
 dqt9n1fs	pp3wztrb:src/stage_id.rs	MapStageId	carries	worker	6a513795.f30ec370
 dqt9n1fs	pp3wztrb:src/stage_id.rs	MapStageId::Err	carries	worker	6a513795.3b4c6bc2
@@ -10294,6 +10295,7 @@ jex55g3z	m18fgyva:src/fields.rs	Taken	carries	worker	736aa4c4.b75a0edf
 jex55g3z	m18fgyva:src/fields.rs	taken	carries	worker	736aa4c4.99f08ccf
 jex55g3z	m18fgyva:src/fields.rs	Around	carries	worker
 jex55g3z	m18fgyva:src/fields.rs	guard_holds	carries	worker
+jex55g3z	m18fgyva:src/fields.rs	read_at	carries	worker
 jeysrt2s	e1xj4csb:src/numbers.rs	Clash	carries	worker	beb3e22c.9fa319a9
 jeysrt2s	e1xj4csb:src/numbers.rs	Most::is_below	carries	worker	beb3e22c.8dd30338
 jeysrt2s	e1xj4csb:src/numbers.rs	Sums::of	carries	worker	beb3e22c.517fdfdd
@@ -10734,6 +10736,7 @@ jw1chpsf	s8an18b8:src/form.rs	StepOn	carries	worker	49353ccb.480bd5f5
 jw1chpsf	s8an18b8:src/form.rs	StepOn::op	carries	worker	49353ccb.e7239b45
 jw1chpsf	s8an18b8:src/form.rs	StepOn::view	carries	worker	49353ccb.6d792c46
 jw1chpsf	s8an18b8:src/form.rs	StepParts	carries	worker	49353ccb.293240ba
+jw5w0911	m18fgyva:src/fields.rs	may_stay	carries	worker
 jwk6c89r	46e774mr:src/repo.rs	ConflictMarker::of	carries	worker	5b743236.682fd5f0
 jwnkd1h1	46e774mr:tests/base_invariants.rs	a_refused_path_says_why_it_is_refused	tests	worker	31d000d8.35657988	relied_on: a refused path names the place outside the repository it reaches
 jwnkd1h1	46e774mr:tests/base_invariants.rs	commit_origin_design_files_repo_dir_resolve_and_memory_files	tests	worker	31d000d8.e73877d1	relied_on: a write gives the next revision with exactly the paths that changed

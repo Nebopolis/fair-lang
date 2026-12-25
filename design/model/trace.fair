@@ -76,6 +76,11 @@ fn fields_allow(
 fn steps_allowed(m: LoweredMachine, held: map[text, TraceFieldValue], ev: TraceEvent) → list[
   MachineTransition
 ] = each t ∈ steps_taken(m, ev) where fields_allow(m, held, ev, t) · t
+fn a_case_has_to_take(
+  m: LoweredMachine,
+  held: map[text, TraceFieldValue],
+  ev: TraceEvent
+) → bool ∈ bool where held = {} ∧ ev.fields = {} ∧ ev.inputs = {} ⇒ ¬ self
 fn stays_on(m: LoweredMachine, held: map[text, TraceFieldValue], ev: TraceEvent) → bool = (
   ev.state = ev.next
   ∧ (∃ p ∈ m.stays · p.state = ev.state ∧ path_matches(p.event, ev.event))
@@ -87,6 +92,7 @@ fn stays_on(m: LoweredMachine, held: map[text, TraceFieldValue], ev: TraceEvent)
       ∨ known_of(f, held) = known_of(f, ev.fields)
     )
   )
+  ∧ ¬ a_case_has_to_take(m, held, ev)
 )
 fn known_of(field: StateFieldSpec, recorded: map[text, TraceFieldValue]) → text? = (
   match lookup(recorded, field.name) | none → none | @value → read_as(field, value)
