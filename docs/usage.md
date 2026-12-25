@@ -10,7 +10,7 @@
 | | [`fair fmt`](#fair-fmt-dir) | Puts the files in their standard form and gives each new node a key |
 | Ask why | [`fair explain`](#ask-why) | Prints how the check decided one rule, step by step |
 | | [`fair profile`](#ask-why) | Prints which goals took the most work |
-| | [`fair audit`](#ask-why) | Counts the rules that are proved, not shown, assumed and failed |
+| | [`fair audit`](#ask-why) | Counts the rules that are proved, not shown, about what calls do, assumed and failed |
 | | [`fair open`](#ask-why) | Lists what the design leaves open |
 | | [`fair costs`](#ask-why) | Lists the functions that have a cost budget, costliest first |
 | | [`fair untyped`](#ask-why) | Counts the expressions that have no type |
@@ -326,15 +326,16 @@ These words say how far the check came with a rule:
 | `breaks`, failed | `check`, `explain`, `audit` | The rule is false for the values shown, no run can start with the rule, or the rule itself has an error. For such an error, `explain` prints `not asked` | `check` and `audit` exit 1 |
 | undecided | `check`, `explain`, `profile` | The prover stopped without an answer. The rule may be true or false | `check` exits 1, since this is a warning |
 | not shown | `audit`, `explain` | The check gives no proof. The list below gives the causes | `audit` exits 0 |
+| of what calls do | `audit` | The rule says what an effect, an operation or a function without a body does. Other rules rest on it, and only the code can show that it is true | `audit` exits 0 |
 | assumption | `audit` | The design takes the rule as true, without proof | `audit` exits 0 |
 
 `audit` calls a rule not shown when the rule:
 
 - is undecided
 - is checked only up to a size
-- states what an operation without a body does
+- stands alone and states what a function without a body gives
 - is a `may` rule
-- is used in the goals of other nodes, and has no goal of its own
+- is asked of no step, which the warning `steps.unasked` reports
 
 So `audit` can exit 0 for a design that `check` fails.
 

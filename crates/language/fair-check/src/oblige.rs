@@ -3,6 +3,8 @@
 //! forms and their words, and the ledger reads every goal: a check
 //! supplies no proof of its own.
 
+use std::collections::BTreeSet;
+
 use crate::codes::GoalCode;
 use fair_base::{DeclaredCode, KindCode};
 use fair_interp::interp::interpreted::Interpreted;
@@ -13,10 +15,12 @@ pub(crate) use fair_prove::{
     Leaves, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, Reached, Starts,
     StillMeets, Taken,
 };
+use fair_sema::model::declared::kind;
 use fair_sema::model::handles::{Graded, StepRef};
-use fair_sema::route::DeclaredRange;
+use fair_sema::route::{DeclaredRange, NotAsked};
 use fair_syntax::{GradeWeight, NodeRef};
 
+use crate::layer::Cx;
 use crate::skipped::Skip;
 use crate::within::Subject;
 
@@ -232,6 +236,37 @@ impl<'m> Asked<'_, 'm> {
             },
             asked,
         });
+    }
+
+    /// Records why no goal is asked of each rule of `cx` that no entry is
+    /// about yet. One that rests on an error, which is shown as itself, has
+    /// none.
+    pub(crate) fn rest(&mut self, cx: &Cx<'m>) {
+        let entries = self.draft.entries.iter();
+        let known: BTreeSet<NodeRef> = entries.map(|entry| entry.meta.about.node).collect();
+        for rule in cx.declared_by_design::<kind::Rule>() {
+            let (Some(node), Some(route)) = (rule.at(), rule.route()) else {
+                continue;
+            };
+            // A rule over declared values is asked where each value is.
+            if known.contains(&node) || rule.ranged().is_some() {
+                continue;
+            }
+            let why = match rule.grade() {
+                None | Some(Err(NotAsked::Failed(_))) => continue,
+                Some(Err(why)) => Skip::unasked(why),
+                Some(Ok(_)) if route.says_of_a_call() => Skip::OF_CALL,
+                Some(Ok(_)) => {
+                    let named = rule.on_events().into_iter();
+                    Skip::nothing(named.map(|one| one.path()).collect())
+                }
+            };
+            let about = About {
+                node,
+                subject: Subject::WHOLE,
+            };
+            self.push(about, None, Err(why));
+        }
     }
 
     /// Records that the rule `ruled`, under a function with no body, is a

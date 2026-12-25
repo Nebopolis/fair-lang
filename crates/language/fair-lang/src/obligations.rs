@@ -67,9 +67,12 @@ pub enum ObligationStatus {
     Discharged,
     /// One or more checker findings failed on this rule.
     Failed,
-    /// The check does not show it: it is undecided, stated of an op with no body, checked up to
-    /// a size, a `may`, or not asked.
+    /// The check does not show it: it is undecided, states what a function with no body gives, is
+    /// checked up to a size, is a `may`, or is not asked.
     Open,
+    /// It says what a call of an effect, an op or a function with no body does. Every goal over
+    /// the call takes it as given, and the code alone can show it.
+    OfCall,
     /// Declared as an explicit external assumption.
     Assumption,
 }
@@ -80,6 +83,7 @@ impl fmt::Display for ObligationStatus {
             ObligationStatus::Discharged => "discharged",
             ObligationStatus::Failed => "failed",
             ObligationStatus::Open => "open",
+            ObligationStatus::OfCall => "of a call",
             ObligationStatus::Assumption => "assumption",
         })
     }
@@ -109,6 +113,8 @@ pub struct DesignAudit {
     pub proved_rules: usize,
     /// Rules the check neither shows nor finds broken.
     pub open_rules: Vec<NodePath>,
+    /// Rules that say what a call does, which the code alone can show.
+    pub call_rules: Vec<NodePath>,
     /// Rules discharged `by assumption` or marked `observed.fact`.
     pub assumptions: Vec<NodePath>,
     /// Failed rules.
@@ -117,6 +123,22 @@ pub struct DesignAudit {
     pub total_machines: usize,
     /// Total transitions across all declared machines.
     pub total_transitions: usize,
+}
+
+impl DesignAudit {
+    /// How many rules there are, and what became of them, in words.
+    #[must_use]
+    pub fn rules_said(&self) -> String {
+        format!(
+            "rules: {} total ({} proved, {} not shown, {} of what calls do, {} assumptions, {} failed)",
+            self.total_rules,
+            self.proved_rules,
+            self.open_rules.len(),
+            self.call_rules.len(),
+            self.assumptions.len(),
+            self.failed_rules.len()
+        )
+    }
 }
 
 /// One directed transition edge of a state machine.
@@ -592,10 +614,14 @@ impl Design {
             .map(|found| found.key().place.owner())
             .collect();
         let mut shown_places: BTreeMap<_, bool> = BTreeMap::new();
+        let mut call_places = BTreeSet::new();
         for row in self.ledger().rows() {
             let owner = row.place.owner();
             if row.outcome() == RowOutcome::Breaks {
                 failed_places.insert(owner);
+            }
+            if row.outcome() == RowOutcome::OfCall {
+                call_places.insert(owner);
             }
             *shown_places.entry(owner).or_insert(true) &= row.outcome().is_shown();
         }
@@ -614,6 +640,8 @@ impl Design {
                 ObligationStatus::Assumption
             } else if discharge == ObligationDischarge::Check && shown && !rule.is_may() {
                 ObligationStatus::Discharged
+            } else if place.as_ref().is_some_and(|p| call_places.contains(p)) {
+                ObligationStatus::OfCall
             } else {
                 ObligationStatus::Open
             };
@@ -636,12 +664,14 @@ impl Design {
         let obligations = self.obligations(checked);
         let machines = self.machines();
         let mut proved_rules = 0usize;
-        let (mut assumptions, mut failed_rules, mut open_rules) = (vec![], vec![], vec![]);
+        let (mut assumptions, mut failed_rules) = (vec![], vec![]);
+        let (mut open_rules, mut call_rules) = (vec![], vec![]);
         for ob in &obligations {
             match ob.status {
                 ObligationStatus::Discharged => proved_rules += 1,
                 ObligationStatus::Failed => failed_rules.push(ob.rule.clone()),
                 ObligationStatus::Open => open_rules.push(ob.rule.clone()),
+                ObligationStatus::OfCall => call_rules.push(ob.rule.clone()),
                 ObligationStatus::Assumption => assumptions.push(ob.rule.clone()),
             }
         }
@@ -651,6 +681,7 @@ impl Design {
             total_rules: obligations.len(),
             proved_rules,
             open_rules,
+            call_rules,
             assumptions,
             failed_rules,
             total_machines: machines.len(),
