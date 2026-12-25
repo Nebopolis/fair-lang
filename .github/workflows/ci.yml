@@ -19,7 +19,18 @@ env:
   CARGO_PROFILE_TEST_DEBUG: 0
 
 jobs:
+  # Merging needs `check`. GitHub counts a skipped check as passed, so this job always runs.
   check:
+    if: always()
+    needs: [lints, tests, z3-lean, design]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every Linux job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<< "$NEEDS"
+
+  lints:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -29,18 +40,36 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
         with:
-          tool: cargo-nextest, cargo-deny
+          tool: cargo-deny
       - name: Format check
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Check the program without the test features
-        run: cargo check -p fair-cli
-      # The tests turn on the test features, and a build with `-p` turns some off and compiles most crates again, so the steps below use this build.
+      - name: Cargo deny
+        run: cargo deny check
+      - name: Verify bundled plugin LANGUAGE.md matches spec
+        run: diff -u crates/language/fair-lang/LANGUAGE.md plugin/skills/fair-compact/LANGUAGE.md
+
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
+        with:
+          tool: cargo-nextest
       - name: Unit and integration tests
         run: cargo nextest run --workspace
       - name: Doc tests
         run: cargo test --workspace --doc
+
+  z3-lean:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Install Z3
         env:
           Z3: z3-4.16.0-x64-glibc-2.39
@@ -65,10 +94,15 @@ jobs:
         run: lake build
       - name: Hold the checker against Z3 and the Lean model
         run: cargo test --workspace --test questions -- --ignored
-      - name: Cargo deny
-        run: cargo deny check
-      - name: Verify bundled plugin LANGUAGE.md matches spec
-        run: diff -u crates/language/fair-lang/LANGUAGE.md plugin/skills/fair-compact/LANGUAGE.md
+
+  design:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Build the program without the test features
+        run: cargo build -p fair-cli
       - name: Check the design of the crates
         run: |
           ./target/debug/fair fmt --check design
@@ -82,6 +116,7 @@ jobs:
           ./target/debug/fair verify examples/todo/design --traces /tmp/todo.jsonl --require-coverage
 
   check-macos:
+    if: github.event_name != 'push'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -89,6 +124,8 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: check-macos
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
         with:
           tool: cargo-nextest
@@ -96,6 +133,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Check the program without the test features
         run: cargo check -p fair-cli
+      # The tests turn on the test features, and a build with `-p` turns some off and compiles most crates again, so the steps below use this build.
       - name: Unit and integration tests
         run: cargo nextest run --workspace
       - name: Doc tests
@@ -107,3 +145,23 @@ jobs:
           ./target/debug/fair verify examples/todo/design --probes --require-coverage
           ./target/debug/fair verify examples/todo/design --witnesses /tmp/todo.jsonl
           ./target/debug/fair verify examples/todo/design --traces /tmp/todo.jsonl --require-coverage
+
+  # A pull request merges only when it is up to date, so `check-macos` has already passed on what main now holds. Main only fills the cache that pull requests read.
+  cache-macos:
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        id: cache
+        with:
+          shared-key: check-macos
+      - name: Compile what `check-macos` compiles
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          cargo clippy --workspace --all-targets
+          cargo check -p fair-cli
+          cargo test --workspace --no-run

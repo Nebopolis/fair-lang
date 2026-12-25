@@ -28,6 +28,10 @@ pub struct LoweredMachine {
     pub finite_fields: Vec<StateFieldSpec>,
     /// The inputs its guards and updates read, each a value the world gives afresh at each step.
     pub inputs: Vec<StateFieldSpec>,
+    /// What the state record states of itself, which holds in every state.
+    pub within: Vec<StateExpr>,
+    /// Whether `within` is all the record states of `finite_fields`.
+    pub within_whole: bool,
     /// Lowered finite-state invariants (`rule ... for M`).
     pub invariants: Vec<MachineInvariant>,
     /// Generated TLA+2 specification (`<module_name>.tla`).
@@ -306,6 +310,10 @@ fn emit_tla_actions(
         if !unchanged.is_empty() {
             let _ = writeln!(tla, "  /\\ UNCHANGED <<{}>>", unchanged.join(", "));
         }
+        // TLC reads a primed variable only once the action has set it.
+        if !spec.within.is_empty() {
+            let _ = writeln!(tla, "  /\\ Within'");
+        }
         let _ = writeln!(tla);
         action_names.push(action);
     }
@@ -326,7 +334,7 @@ fn emit_tla_actions(
     action_names
 }
 
-/// Emits the TLA+ module header, variables, domains, `TypeOK`, and `Init`.
+/// Emits the TLA+ module header, variables, domains, `TypeOK`, the invariants, and `Init`.
 fn emit_tla_preamble(
     tla: &mut String,
     module_name: &str,
@@ -386,6 +394,17 @@ fn emit_tla_preamble(
         }
     }
     let _ = writeln!(tla);
+    if !spec.within.is_empty() {
+        let within = StateExpr::And(spec.within.clone());
+        let _ = writeln!(tla, "Within == {}", tla_state_expr(&within, field_vars));
+        let _ = writeln!(tla);
+    }
+    let _ = writeln!(tla, "NoInvalidState == state \\in States");
+    for inv in &spec.invariants {
+        let said = tla_state_expr(&inv.expr(), field_vars);
+        let _ = writeln!(tla, "{} == {said}", invariant_name(inv));
+    }
+    let _ = writeln!(tla);
     let _ = writeln!(tla, "Init ==");
     if spec.initial.is_empty() {
         let _ = writeln!(tla, "  /\\ state \\in States");
@@ -407,7 +426,25 @@ fn emit_tla_preamble(
             }
         }
     }
+    if !spec.within.is_empty() {
+        let _ = writeln!(tla, "  /\\ Within");
+    }
+    // A field with no default starts at any value the rules allow.
+    if spec
+        .finite_fields
+        .iter()
+        .any(|field| field.default.is_none())
+    {
+        for inv in &spec.invariants {
+            let _ = writeln!(tla, "  /\\ {}", invariant_name(inv));
+        }
+    }
     let _ = writeln!(tla);
+}
+
+/// The name of `inv` in its TLA+ module.
+fn invariant_name(inv: &MachineInvariant) -> String {
+    format!("Inv_{}", tla_ident(&inv.name.to_string()))
 }
 
 /// Deterministically lowers a single [`MachineSpec`] to TLA+ (`.tla`) and TLC config (`.cfg`).
@@ -458,26 +495,14 @@ fn lower_as(spec: &MachineSpec, module_name: String) -> LoweredMachine {
     }
     let _ = writeln!(tla);
     let _ = writeln!(tla, "Spec == Init /\\ [][Next]_vars");
-    let _ = writeln!(tla);
-    let _ = writeln!(tla, "NoInvalidState == state \\in States");
-    let mut inv_names = Vec::new();
-    for inv in &spec.invariants {
-        let inv_id = format!("Inv_{}", tla_ident(&inv.name.to_string()));
-        let _ = writeln!(
-            tla,
-            "{inv_id} == {}",
-            tla_state_expr(&inv.expr(), &field_vars)
-        );
-        inv_names.push(inv_id);
-    }
     let _ = writeln!(tla, "====");
 
     let mut cfg = String::new();
     let _ = writeln!(cfg, "SPECIFICATION Spec");
     let _ = writeln!(cfg, "INVARIANT TypeOK");
     let _ = writeln!(cfg, "INVARIANT NoInvalidState");
-    for inv_id in &inv_names {
-        let _ = writeln!(cfg, "INVARIANT {inv_id}");
+    for inv in &spec.invariants {
+        let _ = writeln!(cfg, "INVARIANT {}", invariant_name(inv));
     }
 
     LoweredMachine {
@@ -488,6 +513,8 @@ fn lower_as(spec: &MachineSpec, module_name: String) -> LoweredMachine {
         phase_field: spec.phase_field.clone(),
         finite_fields: spec.finite_fields.clone(),
         inputs: spec.inputs.clone(),
+        within: spec.within.clone(),
+        within_whole: spec.within_whole,
         invariants: spec.invariants.clone(),
         tla,
         cfg,

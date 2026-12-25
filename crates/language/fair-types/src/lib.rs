@@ -1184,7 +1184,7 @@ fn same(a: Compared<'_>, b: Compared<'_>) -> bool {
         (kind::TyForm::Quantity(x), kind::TyForm::Quantity(y)) => a.named(x.0) == b.named(y.0),
         (kind::TyForm::Opaque(x), kind::TyForm::Opaque(y)) => a.named(x.0) == b.named(y.0),
         (kind::TyForm::Arm(x), kind::TyForm::Arm(y)) => a.named(x.0) == b.named(y.0),
-        (kind::TyForm::Param(x), kind::TyForm::Param(y)) => a.named(x.0) == b.named(y.0),
+        (kind::TyForm::Param(x), kind::TyForm::Param(y)) => same_param(a.named(x.0), b.named(y.0)),
         (kind::TyForm::Record(x), kind::TyForm::Record(y)) => {
             a.named(x.of) == b.named(y.of) && each(&x.args, &y.args)
         }
@@ -1308,7 +1308,15 @@ pub fn within(some: Compared<'_>, more: Compared<'_>) -> bool {
     }
     match (some.refined(), more.refined()) {
         (Some(some), Some(more)) => return within(some, more),
-        (Some(some), None) => return within(some, more),
+        (Some(bare), None) => {
+            // An arm that is refined takes `some` and not each value under its refinement.
+            let arms = match more.types.kind(more.ty) {
+                kind::TyForm::Sum(sum) => &sum.0[..],
+                kind::TyForm::Optional(optional) => std::slice::from_ref(&optional.0),
+                _ => &[],
+            };
+            return arms.iter().any(|arm| within(some, more.at(*arm))) || within(bare, more);
+        }
         (None, Some(_)) => return false,
         (None, None) => {}
     }
@@ -1373,11 +1381,16 @@ fn within_param(some: Compared<'_>, more: Compared<'_>) -> Option<bool> {
     match (param(some), param(more)) {
         (None, None) => None,
         (Some((_, is_now)), None) | (None, Some((_, is_now))) => Some(is_now),
-        // A parameter with no name of the other's was renamed, and has no key to say to what.
-        (Some((x, _)), Some((y, _))) => Some(match (some.named(x), more.named(y)) {
-            (Some(x), Some(y)) => x == y,
-            (None, _) | (_, None) => true,
-        }),
+        (Some((x, _)), Some((y, _))) => Some(same_param(some.named(x), more.named(y))),
+    }
+}
+
+/// Whether two type parameters are one: a parameter with no name of the other's was renamed, and
+/// has no key to say to what.
+fn same_param(x: Option<Sym>, y: Option<Sym>) -> bool {
+    match (x, y) {
+        (Some(x), Some(y)) => x == y,
+        (None, _) | (_, None) => true,
     }
 }
 

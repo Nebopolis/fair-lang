@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 
 use fair_base::{DesignFile, DesignPath};
+use fair_edit::DesignTexts as _;
 use fair_form::Format as _;
 use fair_lang::{Declarations, Design, DesignText, Met, Pokes, Std, fixture};
 
@@ -28,12 +29,20 @@ machine m over it.state on ev initial idle otherwise refuse
 ";
 
 fn unkeyed(text: &str) -> Design {
+    over(text, None)
+}
+
+/// The design of `text` over the ids table of `since`.
+fn over(text: &str, since: Option<&Design>) -> Design {
     let kinds = fixture::kinds().expect("fixture kinds");
     let declarations = Declarations::new(kinds, Vec::new()).expect("declarations");
     let std = Std::load(&declarations).expect("std loads");
     let path = "rows/rows.fair".parse::<DesignPath>().expect("design path");
     let text = DesignText::read_bytes(text.as_bytes()).expect("design text");
-    let read = Design::load(&std, [(DesignFile::fair(path), text)].into_iter().collect());
+    let ids = since.and_then(|design| design.files().ids());
+    let files = (ids.map(|ids| (DesignFile::IDS, ids.clone())).into_iter())
+        .chain([(DesignFile::fair(path), text)]);
+    let read = Design::load(&std, files.collect());
     assert_eq!(read.unread(), [] as [DesignPath; 0], "the file reads");
     read
 }
@@ -111,6 +120,51 @@ fn a_scope_leaves_the_lines_outside_it_as_they_are() {
     assert_eq!(lines("rows.left"), [5]);
     assert_eq!(lines("rows.r_is_two"), [] as [u32; 0]);
     assert_eq!(lines("rows").len(), poke(&design, None).poked.len());
+}
+
+/// What the change from `before` to `after` left unnoticed, by line and what is changed there.
+fn left(before: &str, after: &str) -> Vec<String> {
+    let before = design(before);
+    let read = over(after, Some(&before));
+    let after = read.keyed_whole(Some(&before)).expect("keyed");
+    let after = after.unwrap_or(read);
+    let now = after
+        .poking_since(&before)
+        .expect("std holds what the checks read");
+    let was = before.poking(None).expect("std holds what the checks read");
+    (0..now.count())
+        .filter_map(|nth| now.poke(nth).expect("a verdict"))
+        .filter(|one| one.met.is_unnoticed() && !was.leaves(one).expect("a verdict"))
+        .map(|one| one.to_string())
+        .collect()
+}
+
+#[test]
+fn a_change_that_takes_a_rule_away_leaves_what_the_rule_noticed() {
+    let gone = TEXT.replace(
+        "rule r_is_two must then ∀ n ∈ int? · is_two(n) ⇔ n = 2\n",
+        "",
+    );
+    let line = "`fn is_two(n: int?) → bool = match n | none → false | @at → at = 2`";
+    let expected = [
+        format!("6: with `true` for `false` in {line}"),
+        format!("6: with `≠` for `=` in {line}"),
+        format!("6: with `3` for `2` in {line}"),
+    ];
+    assert_eq!(left(TEXT, &gone), expected);
+}
+
+#[test]
+fn a_change_is_told_only_what_it_left_unnoticed_itself() {
+    assert_eq!(left(TEXT, TEXT), [] as [String; 0]);
+    let moved = TEXT.replace("most: int = 20", "most: int = 30");
+    let line = "`const most: int = 30`";
+    let expected = [format!("2: with `31` for `30` in {line}")];
+    assert_eq!(
+        left(TEXT, &moved),
+        expected,
+        "what stood unnoticed is not told again"
+    );
 }
 
 #[test]

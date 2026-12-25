@@ -20,7 +20,7 @@ use fair_lang::{
 };
 use fair_model::{
     BuiltinChecker, CheckOutcome, Found, LoweredMachine, ModelChecker as _, ProductOutcome, Stands,
-    TlcChecker, Z3, carry_back_observations, check_design, check_interacting_products,
+    TlcChecker, TraceStep, Z3, carry_back_observations, check_design, check_interacting_products,
     covering_traces, emit_lowered, load_probes_dir, probe_coverage, run_probe, uncovered_reachable,
     verify_jsonl_trace_file_report, write_jsonl_trace_file,
 };
@@ -1087,6 +1087,11 @@ fn report_machine(
     err: &mut dyn Write,
 ) -> Result<bool, AppError> {
     let name = &machine.source_name;
+    // TLC's findings have no trace.
+    let after = |trace: &[TraceStep]| match trace.len() {
+        0 => String::new(),
+        steps => format!(" after {} steps", steps - 1),
+    };
     match outcome {
         CheckOutcome::Passed {
             distinct_states,
@@ -1126,18 +1131,26 @@ fn report_machine(
         CheckOutcome::Deadlock { state, trace } => {
             writeln!(
                 err,
-                "[{backend}] {name}: deadlock at state `{state}` after {} steps",
-                trace.len().saturating_sub(1)
+                "[{backend}] {name}: deadlock at state `{state}`{}",
+                after(trace)
             )?;
             Ok(false)
         }
         CheckOutcome::Violation { property, trace } => {
             writeln!(
                 err,
-                "[{backend}] {name}: violation of `{property}` after {} steps",
-                trace.len().saturating_sub(1)
+                "[{backend}] {name}: violation of `{property}`{}",
+                after(trace)
             )?;
             Ok(false)
+        }
+        CheckOutcome::Undecided { found, trace } => {
+            writeln!(
+                out,
+                "[{backend}] {name}: not decided: {found}{}, through what the model does not read whole",
+                after(trace)
+            )?;
+            Ok(true)
         }
         CheckOutcome::Unavailable { reason } => Err(AppError(format!(
             "[{backend}] {name}: unavailable ({reason})"
