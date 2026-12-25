@@ -57,14 +57,19 @@ rule r_an_undeclared_field_is_told must then (
 rule r_an_action_no_step_calls_is_told must then (
   ∀ m ∈ LoweredMachine
   · (
-    ∀ ev ∈ TraceEvent
+    ∀ held ∈ map[text, TraceFieldValue]
     · (
-      ∀ owed ∈ TraceActions
+      ∀ ev ∈ TraceEvent
       · (
-        ∀ a ∈ ev.actions
+        ∀ owed ∈ TraceActions
         · (
-          ev.event ≠ init_event ∧ steps_taken(m, ev) ≠ [] ∧ ¬ is_modeled(steps_taken(m, ev), a)
-          ⇒ step_faults(m, ev, owed) = { TraceMismatchKind.unmodeled_action }
+          ∀ a ∈ ev.actions
+          · (
+            ev.event ≠ init_event
+            ∧ steps_allowed(m, held, ev) ≠ []
+            ∧ ¬ is_modeled(steps_allowed(m, held, ev), a)
+            ⇒ step_faults(m, held, ev, owed) = { TraceMismatchKind.unmodeled_action }
+          )
         )
       )
     )
