@@ -131,7 +131,31 @@ fn conflicts_of(rules: map[text, Gram]) → set[Conflict] ∈ set[Conflict] wher
   ∀ part ∈ sets.values(rules)
   · (
     ∀ conflict ∈ { Conflict.start, Conflict.empty }
-    · in_conflict(conflict, part, {}, starts_of(rules)) ⇒ conflict ∈ self
+    · holds_conflict(part, conflict, starts_of(rules)) ⇒ conflict ∈ self
+  )
+)
+fn holds_conflict(part: Gram, conflict: Conflict.by_first_token, known: map[text, Start]) → bool = (
+  in_conflict(conflict, part, {}, known)
+  ∨ (
+    match part
+    | Gram.seq { @a, @b } → holds_conflict(a, conflict, known) ∨ holds_conflict(b, conflict, known)
+    | Gram.choice { @arms } → (∃ arm ∈ arms · holds_conflict(arm, conflict, known))
+    | Gram.opt { part = @inner } → holds_conflict(inner, conflict, known)
+    | Gram.rep { part = @inner } → holds_conflict(inner, conflict, known)
+    | Gram.items { @item, @last, etc } → (
+      holds_conflict(item, conflict, known)
+      ∨ (match last | none → false | @end ∈ Gram → holds_conflict(end, conflict, known))
+    )
+    | Gram.block { @head, @under } → (
+      holds_conflict(head, conflict, known) ∨ holds_conflict(under, conflict, known)
+    )
+    | Gram.fork { @head, @tail, @arm, @rest } → (
+      holds_conflict(head, conflict, known)
+      ∨ holds_conflict(tail, conflict, known)
+      ∨ holds_conflict(arm, conflict, known)
+      ∨ holds_conflict(rest, conflict, known)
+    )
+    | _ → false
   )
 )
 const language_rules: map[text, Gram] ∈ map[text, Gram] where (

@@ -13,6 +13,7 @@ mod functions;
 mod laws;
 mod load;
 mod machines;
+mod passes;
 mod shapes;
 mod small;
 mod solve;

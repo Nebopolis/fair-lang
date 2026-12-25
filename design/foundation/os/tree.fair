@@ -2,7 +2,7 @@
 use std.observed { observed }
 use std.sets
 use std.strings
-use foundation.form { NonNeg, encoded }
+use foundation.form { Bytes, NonNeg, encoded }
 use language.base {
   CrateWords,
   Failure,
@@ -67,7 +67,14 @@ fn tree_holds(w: WorkingTree, p: RepoPath) → Result[bool, Unreadable] ∈ Resu
   | Result.ok { @value } → value = plain_file(w, disk, p)
 )
 fn is_skipped(w: WorkingTree, d: RepoPath) → bool = (
-  (match w.mount | none → false | @m → m.prefix.steps = d.steps)
+  (
+    match w.mount
+    | none → false
+    | @m → (
+      m.prefix.steps = d.steps
+      ∨ (match w.root | none → false | @r → join_path(r, path_of(d.steps)) = m.dir)
+    )
+  )
   ∨ (∃ s ∈ w.skip_dirs · s.steps = d.steps)
   ∨ (∃ s ∈ w.skip_names · path_text(base_name(path_of(d.steps))) = s.name)
 )
@@ -128,9 +135,15 @@ fn text_at(t: map[path, Facts], p: path) → text? ∈ text? where (
   | none → self = none
   | @f → (
     match f.kind = NodeKind.file
-    | true → (match self | none → false | @s → encoded(s) = f.bytes)
+    | true → self ≠ none ∧ (∀ s ∈ text · encoded(s) = f.bytes ⇒ self = s)
     | false → self = none
   )
+)
+fn bytes_at(t: map[path, Facts], p: path) → Bytes? = (
+  match lookup(t, p) | @f when f ≠ none ∧ f.kind = NodeKind.file → f.bytes | _ → none
+)
+fn bytes_asked(files: FileWrites, p: RepoPath) → Bytes? = (
+  match lookup(files.writes, p) | none → none | @s → encoded(s)
 )
 fn file_landed(
   w: WorkingTree,
@@ -141,9 +154,9 @@ fn file_landed(
 ) → bool = (
   match on_disk(w, p)
   | none → false
-  | @r → inside(t, r.base, r.at) ∧ text_at(t2, r.at) = lookup(files.writes, p)
+  | @r → inside(t, r.base, r.at) ∧ bytes_at(t2, r.at) = bytes_asked(files, p)
 )
-fn change_kind(prior: text?, wrote: text?) → PathChange? = (
+fn change_kind(prior: Bytes?, wrote: Bytes?) → PathChange? = (
   match (prior, wrote)
   | (none, none) → none
   | (none, _) → PathChange.added
@@ -160,8 +173,8 @@ fn changes_of(
     ∀ p ∈ sets.keys(files.writes)
     · (
       match on_disk(w, p)
-      | none → false
-      | @r → lookup(self.changes, p) = change_kind(text_at(t, r.at), lookup(files.writes, p))
+      | none → lookup(self.changes, p) = none
+      | @r → lookup(self.changes, p) = change_kind(bytes_at(t, r.at), bytes_asked(files, p))
     )
   )
 )
@@ -183,7 +196,7 @@ fn tree_written(w: WorkingTree, files: FileWrites) → Result[WorkingTree, Unwri
   | Result.err { error = @refused } → (∃ p ∈ sets.keys(files.writes) · stopped_at(refused, p))
 )
 rule r_a_write_that_changes_nothing_is_no_change must then (
-  ∀ was, now_there ∈ text
+  ∀ was, now_there ∈ Bytes
   · (
     (change_kind(was, now_there) = none ⇔ was = now_there)
     ∧ change_kind(none, now_there) = PathChange.added
@@ -192,7 +205,17 @@ rule r_a_write_that_changes_nothing_is_no_change must then (
   )
 )
 
-enum BatchStep = staging | committing | refused | broken_off | done
+rule r_a_mounted_folder_is_listed_under_its_prefix_alone must then (
+  is_skipped(mounted_sample, RepoPath { steps = "design" })
+  ∧ is_skipped(mounted_sample, RepoPath { steps = "my-design" })
+  ∧ ¬ is_skipped(mounted_sample, RepoPath { steps = "src" })
+)
+const mounted_sample: WorkingTree = WorkingTree {
+  root = "/repo",
+  mount = Mount { prefix = RepoDir { steps = "design", depth = 1 }, dir = "/repo/my-design" }
+}
+
+enum BatchStep = staging | committing | refused | broken_off | cut_off | done
 enum BatchEvent =
   | file_staged { made_folder: bool } via observed { by = filesystem }
   | removal_noted via observed { by = client }
@@ -202,6 +225,7 @@ enum BatchEvent =
   | file_put_unsynced via observed { by = filesystem }
   | file_removed via observed { by = filesystem }
   | failed via observed { by = filesystem }
+  | writer_ended via observed { by = system }
 record Batch {
   step: BatchStep,
   staged: NonNeg,
@@ -228,7 +252,7 @@ effect drop_the_rest writes staged, to_remove
   rule r_what_was_not_reached_is_dropped must then staged' = 0 ∧ to_remove' = 0
 
 component tree_writer
-machine batch of tree_writer over Batch.step on BatchEvent initial staging terminal refused, broken_off, done otherwise stay
+machine batch of tree_writer over Batch.step on BatchEvent initial staging terminal refused, broken_off, cut_off, done otherwise stay
   staging on file_staged { @made_folder } → stay do stage(made_folder)
   staging on removal_noted → stay do note_removal
   staging on stage_failed { @left_a_folder } → refused do roll_back(left_a_folder)
@@ -245,6 +269,10 @@ machine batch of tree_writer over Batch.step on BatchEvent initial staging termi
     | else → stay do remove_one
   committing on file_put_unsynced → broken_off do put_part, drop_the_rest
   committing on failed → broken_off do drop_the_rest
+  staging, committing on writer_ended → cut_off
+  rule r_a_batch_whose_writer_ends_stays_as_far_as_it_came must when writer_ended then (
+    changed' = changed ∧ staged' = staged
+  )
   rule r_no_file_changes_until_every_write_is_staged must when step ∈ { staging, refused } then (
     changed = 0
   )

@@ -1,18 +1,99 @@
 # fair
 use std.observed
 use std.sets
-use language.names { RuleId, Sym }
+use language.names { MachineId, RuleId, Sym }
+use language.sema { Start, StartRule }
 
 section rules_held_back
+
+record HeldRule { of: RuleId, of_every: MachineId? }
+
+fn held_back(rules: set[RuleId], of_many: map[RuleId, MachineId]) → set[HeldRule] = (
+  (each `of` ∈ rules · HeldRule { `of`, of_every = none })
+  ∪ (
+    each `of` ∈ rules
+    where lookup(of_many, `of`) ≠ none
+    · HeldRule { `of`, of_every = lookup(of_many, `of`) }
+  )
+)
+  rule a_rule_of_one_of_many_is_given_of_each_beside_the_one_that_steps must then (
+    ∀ `of` ∈ rules
+    · ∀ of_every ∈ { none, lookup(of_many, `of`) } · HeldRule { `of`, of_every } ∈ result
+  )
+
+fn given_first(broken: set[HeldRule]) → set[HeldRule] = (
+  match (∃ one ∈ broken · one.of_every = none)
+  | true → (each one ∈ broken where one.of_every = none · one)
+  | false → broken
+)
+  rule some_broken_rule_is_given must when broken ≠ {} then result ≠ {} ∧ result ⊆ broken
+  rule one_of_the_instance_that_steps_never_waits must then (
+    ∀ one ∈ broken · one.of_every = none ⇒ one ∈ result
+  )
+
+section what_is_given_where_a_run_starts
+
+enum Initially =
+  | `machine` { id: MachineId }
+  | each_instance { of: MachineId }
+  | one_instance { of: MachineId }
+
+fn given_at_start(start: Start) → list[Initially] = (
+  (each one ∈ start.there · Initially.one_instance { of = one.id })
+  ++ (
+    each one ∈ start.first
+    · (
+      match one.is_many
+      | true → Initially.each_instance { of = one.id }
+      | false → Initially.machine { id = one.id }
+    )
+  )
+)
+  rule an_instance_that_comes_later_says_nothing_of_the_others must when start.first = [] then (
+    ∀ one ∈ result · one is one_instance
+  )
+
+fn held_of(start: Start, one: StartRule) → list[HeldRule] = (
+  (match one.of_each | none → [] | @many → [HeldRule { of = one.rule, of_every = many }])
+  ++ (
+    match one.of_each = none ∨ (∃ there ∈ start.there · there.id = one.of_each)
+    | true → [HeldRule { of = one.rule, of_every = none }]
+    | false → []
+  )
+)
+  rule a_rule_of_one_of_many_is_held_of_each_of_them must then (
+    one.of_each ≠ none ⇒ HeldRule { of = one.rule, of_every = one.of_each } ∈ result
+  )
+  rule a_rule_is_held_somewhere must then result ≠ []
+
+fn held_at_start(start: Start) → list[HeldRule] = flatten(
+  each one ∈ start.rules · held_of(start, one)
+)
+  rule each_rule_the_start_gives_is_held must then (
+    ∀ one ∈ start.rules · ∀ held ∈ held_of(start, one) · held ∈ result
+  )
+
+enum Computed = `true` | `false` | nothing { why: text }
+
+fn holds_at_start(given_rules: list[Computed], asked: Computed) → Computed = (
+  match Computed.false ∈ given_rules | true → Computed.false | false → asked
+)
+  rule a_given_rule_that_does_not_compute_is_left_to_the_solver must then (
+    result is nothing ⇒ asked is nothing
+  )
+
+section a_step_session
 
 enum StepPhase = unasked | taking | asking | probing | settled
 
 record StepSession {
   phase: StepPhase,
-  held: set[RuleId],
-  pending: set[RuleId] = {},
-  assumed: set[RuleId] = {},
-  unread: set[RuleId] = {},
+  rules: set[RuleId],
+  of_many: map[RuleId, MachineId],
+  held: set[HeldRule] = {},
+  pending: set[HeldRule] = {},
+  assumed: set[HeldRule] = {},
+  unread: set[HeldRule] = {},
   waiting: set[Sym] = {},
   tied: set[Sym] = {},
   writes_member: bool,
@@ -23,11 +104,12 @@ enum StepEvent =
   | step_asked
   | call_read { read: Sym }
   | calls_known via observed.observed
-  | model_read { broken: set[RuleId], unread: set[RuleId] }
+  | model_read { met: set[HeldRule], broken: set[HeldRule], unread: set[HeldRule] }
   | probe_satisfied
   | conflict_found
   | conflict_unnamed { reads_member: bool }
-  | probe_undecided
+  | probe_not_lowered { reads_member: bool }
+  | probe_undecided { reads_member: bool }
   | goal_rule_wanted { asked: RuleId }
   | all_wanted
   | member_read via observed.observed
@@ -42,12 +124,13 @@ flow domain → session {
   StepEvent.probe_satisfied,
   StepEvent.conflict_found,
   StepEvent.conflict_unnamed,
+  StepEvent.probe_not_lowered,
   StepEvent.probe_undecided,
   StepEvent.goal_rule_wanted,
   StepEvent.all_wanted
 }
 
-fn conflict_of(probed: set[RuleId]) → set[RuleId] ∈ set[RuleId] where (
+fn conflict_of(probed: set[HeldRule]) → set[HeldRule] ∈ set[HeldRule] where (
   self ⊆ probed ∧ (probed ≠ {} ⇒ self ≠ {})
 )
   via observed.observed { of = domain }
@@ -56,9 +139,12 @@ fn conflict_of(probed: set[RuleId]) → set[RuleId] ∈ set[RuleId] where (
     source = "the solver's core: which of the probed rules it used to rule the model out"
   }
 
-effect hold_back writes pending, assumed, member_pending
+effect hold_back writes held, pending, assumed, member_pending
   rule every_rule_starts_held_back must then (
-    pending' = held ∧ assumed' = {} ∧ member_pending' = writes_member
+    held' = held_back(rules, of_many)
+    ∧ pending' = held'
+    ∧ assumed' = {}
+    ∧ member_pending' = writes_member
   )
 effect wait_for(read: Sym) writes waiting
   rule a_read_waits must then waiting' = waiting ∪ { read }
@@ -66,12 +152,21 @@ effect tie_waiting writes waiting, tied
   rule every_waiting_read_is_tied must then waiting' = {} ∧ tied' = tied ∪ waiting
 effect tie(read: Sym) writes tied
   rule a_later_read_is_tied_at_once must then tied' = tied ∪ { read }
-effect activate(rules: set[RuleId]) writes pending, assumed
+effect activate(chosen: set[HeldRule]) writes pending, assumed
   rule a_rule_moves_from_pending_to_assumed must then (
-    pending' = pending ∖ rules ∧ assumed' = assumed ∪ (pending ∖ pending')
+    pending' = pending ∖ chosen ∧ assumed' = assumed ∪ (pending ∖ pending')
   )
-effect probe(rules: set[RuleId]) writes unread
-  rule only_what_the_model_left_unread_is_probed must then unread' = rules ∩ pending
+effect probe(left_unread: set[HeldRule]) writes unread
+  rule only_what_the_model_left_unread_is_probed must then unread' = left_unread ∩ pending
+fn not_lowered_of(probed: set[HeldRule]) → set[HeldRule] ∈ set[HeldRule] where (
+  self ⊆ probed ∧ (probed ≠ {} ⇒ self ≠ {})
+)
+  via observed.observed { of = domain }
+  via observed.fact { of = domain, source = "the probed rules the domain could give no truth" }
+effect replace_if_read(reads_member: bool) writes member_pending
+  rule a_member_the_probe_read_is_replaced must then (
+    member_pending' = (member_pending ∧ ¬ reads_member)
+  )
 effect replace_member writes member_pending
   rule the_member_is_replaced_once must then ¬ member_pending'
 
@@ -81,17 +176,25 @@ machine step_session of session over StepSession.phase on StepEvent initial unas
   taking on call_read { @read } → taking do wait_for(read)
   taking on calls_known → asking do tie_waiting
   asking, probing, settled on call_read { @read } → stay do tie(read)
-  asking, settled on goal_rule_wanted { @asked } → asking do activate({ asked })
-  asking, settled on model_read { @broken, @unread }
-    | broken ∩ pending ≠ {} → asking do activate(broken)
-    | unread ∩ pending = {} → settled
-    | else → probing do probe(unread)
+  asking, settled on goal_rule_wanted { @asked } → asking do activate(
+    { HeldRule { of = asked, of_every = none } }
+  )
+  asking, settled on model_read { @met, @broken, @unread }
+    | broken ∩ pending ≠ {} → asking do activate(given_first(broken ∩ pending))
+    | unread ∩ pending ≠ {} → probing do probe(unread)
+    | pending ⊆ met → settled
+    | else → refuse
   probing on probe_satisfied → settled
   probing on conflict_found → asking do activate(conflict_of(unread))
   probing on conflict_unnamed { @reads_member }
     | reads_member ∧ member_pending → asking do replace_member
     | else → asking do activate(unread)
-  probing on probe_undecided → asking do activate(unread)
+  probing on probe_not_lowered { @reads_member } → asking do activate(
+    not_lowered_of(unread)
+  ), replace_if_read(reads_member)
+  probing on probe_undecided { @reads_member } → asking do activate(unread), replace_if_read(
+    reads_member
+  )
   asking, settled on all_wanted → asking do activate(pending)
   taking, asking, settled on member_read → stay do replace_member
   rule every_held_rule_is_pending_or_assumed_and_never_both must when phase ≠ unasked then (
@@ -103,8 +206,25 @@ machine step_session of session over StepSession.phase on StepEvent initial unas
   rule a_model_that_breaks_a_pending_rule_never_settles must when model_read { @broken } then (
     phase' = settled ∧ phase ∈ { asking, settled } ⇒ broken ∩ pending = {}
   )
-  rule a_broken_rule_is_assumed_at_once must when model_read { @broken } then (
-    phase ∈ { asking, settled } ⇒ broken ∩ pending' = {}
+  rule a_model_settles_only_what_it_was_read_to_meet must when model_read { @met } then (
+    phase = asking ∧ phase' = settled ⇒ pending ⊆ met
+  )
+  rule a_settled_session_stays_so_only_on_a_model_that_meets_what_it_tells_of must when model_read {
+    @met,
+    @broken,
+    @unread
+  } then phase = settled ∧ phase' = settled ∧ pending ⊆ met ∪ broken ∪ unread ⇒ pending ⊆ met
+  rule a_broken_rule_is_assumed_at_once_or_waits_for_one_of_the_instance must when model_read {
+    @broken
+  } then (
+    phase ∈ { asking, settled }
+    ⇒ (
+      ∀ one ∈ broken ∩ pending
+      · (
+        one ∈ assumed'
+        ∨ (one.of_every ≠ none ∧ (∃ other ∈ broken ∩ assumed' · other.of_every = none))
+      )
+    )
   )
   rule only_unread_pending_rules_are_probed must when phase = probing then (
     unread ≠ {} ∧ unread ⊆ pending
@@ -118,7 +238,7 @@ machine step_session of session over StepSession.phase on StepEvent initial unas
   rule a_read_is_never_lost must when call_read { @read } then read ∈ waiting' ∪ tied'
   rule a_tied_read_stays_tied must then tied ⊆ tied'
   rule the_goals_own_rule_is_assumed_when_asked must when goal_rule_wanted { @asked } then (
-    phase ∈ { asking, settled } ⇒ asked ∉ pending'
+    phase ∈ { asking, settled } ⇒ HeldRule { of = asked, of_every = none } ∉ pending'
   )
   rule a_member_read_is_replaced must when member_read then (
     phase ∈ { taking, asking, settled } ⇒ ¬ member_pending'

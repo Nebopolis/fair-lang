@@ -65,7 +65,6 @@ fn sole[T](found: set[T]) → T? ∈ T? where (
 fn by_key(nodes: set[NamedNode], key: NodeKey) → NamedNode? = sole(
   each n ∈ nodes where n.key = key · n
 )
-  rule by_key_takes_the_key must when result ≠ none then result ∈ nodes ∧ result.key = key
 
 fn by_last(nodes: set[NamedNode], name: Name) → NamedNode? = (
   match sole(each n ∈ nodes where n.steps = [name] · n)

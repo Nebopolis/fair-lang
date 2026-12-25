@@ -1,13 +1,19 @@
 # fair
 via deliver.code { path = "../crates/language/fair-sema", adopted = true, lang = rust }
 use language.lang_base { Reported }
-use language.names { ComponentId, Holder, MachineId, RecordId, RuleId, Sym }
-use language.terms { Callee }
+use language.names { Callable, ComponentId, Doer, Holder, MachineId, RecordId, RuleId, Sym }
+use language.syntax { NodeRef }
+use language.terms { Callee, StepMade }
 use std.sets
 
 section the_model_of_a_design
 
-pub opaque record Elaborated { bodies: Bodies, vocab: Vocab, lines: list[FlowLine] }
+pub opaque record Elaborated {
+  bodies: Bodies,
+  vocab: Vocab,
+  lines: list[FlowLine],
+  transitions: map[MachineId, set[NodeRef]]
+}
 
 pub opaque record StdModel { model: Modelled }
 
@@ -33,8 +39,35 @@ pub opaque record Modelled {
   )
   op `machine`(self, id: MachineId) → Result[MachineModel, Reported]? = lookup(self.machines, id)
 
+fn callee_of(key: BodyKey) → Callee?
+  | BodyKey.callable { of = Callable.fn { @id } } → Callee.function { of = id }
+  | BodyKey.callable { of = Callable.method { @id } } → Callee.method { of = id }
+  | BodyKey.doer { of = Doer.effect { @id } } → Callee.made { of = StepMade.by_effect { of = id } }
+  | BodyKey.doer { of = Doer.method { @id } } → Callee.made { of = StepMade.by_method { of = id } }
+  | _ → none
+
 fn drafts_of(elaborated: Elaborated, std: map[Callee, Footprint]) → Drafts ∈ Drafts where (
   self.std = std
+  ∧ (
+    ∀ key ∈ sets.keys(elaborated.bodies.own)
+    · match callee_of(key) | none → true | @callee → callee ∈ sets.keys(self.own)
+  )
+)
+
+fn source_of(elaborated: Elaborated, prints: map[Callee, Footprint], id: MachineId) → Result[
+  MachineSource,
+  Reported
+] ∈ Result[MachineSource, Reported] where (
+  match self
+  | Result.err { etc } → true
+  | Result.ok { @value } → (
+    value.bare.model.id = id
+    ∧ lookup(elaborated.transitions, id) = (each parts ∈ value.transitions · parts.at)
+    ∧ (
+      ∀ parts ∈ value.transitions
+      · ∀ part ∈ parts.cases · ∀ call ∈ part.calls · call.follows(prints)
+    )
+  )
 )
 
 record StageGround { std: Modelled? }
@@ -45,7 +78,16 @@ pub fn over_std(elaborated: Elaborated) → StdModel ∈ StdModel where (
 
 pub fn `over`(elaborated: Elaborated, std: StdModel) → Modelled ∈ Modelled where (
   self.elaborated = elaborated
+  ∧ self.flows.lines = elaborated.lines
   ∧ self.goes_on_from(StageGround { std = std.model })
+  ∧ (
+    ∀ id ∈ sets.keys(elaborated.transitions) ∖ sets.keys(std.model.machines)
+    · (
+      match source_of(elaborated, self.footprints, id)
+      | Result.ok { @value } → self.machine(id) = Result.ok { value = value.modelled() }
+      | Result.err { @error } → self.machine(id) = Result.err { error }
+    )
+  )
   ∧ (
     match drafts_of(elaborated, std.model.footprints)
     | @drafts → (

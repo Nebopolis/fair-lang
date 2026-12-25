@@ -253,6 +253,26 @@ fn instance_machine_edit_and_addition_reach_catches_up_rule_and_match_full() {
 }
 
 #[test]
+fn a_rule_that_leaves_no_start_through_another_is_reached_and_matches_full() {
+    todo!()
+}
+
+#[test]
+fn a_rule_that_leaves_no_start_with_or_without_the_one_edited_matches_full() {
+    todo!()
+}
+
+#[test]
+fn a_rule_broken_alone_that_another_comes_to_bear_on_matches_full() {
+    todo!()
+}
+
+#[test]
+fn a_place_a_step_comes_to_write_is_no_longer_one_nothing_changes_and_matches_full() {
+    todo!()
+}
+
+#[test]
 fn machine_transitive_callee_rule_can_take_ids_and_layout_edits_match_full() {
     todo!()
 }

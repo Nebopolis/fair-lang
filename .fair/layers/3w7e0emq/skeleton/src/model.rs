@@ -474,13 +474,15 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
     /// compared, as rows that hold a cycle of data values meet it before
     /// the data theory rules the cycle out, and each field read on the way
     /// back to it agreed, so reading further repeats those reads. Or it was
-    /// found alike, since a pair found unlike ends the comparison unlike.
+    /// found alike. A pair found unlike is none of them, and neither is one met
+    /// since, which may rest on it: a member of a set unlike one of another is
+    /// compared with the rest.
     fn alike_below(
         &self,
         sort: Sort,
         x: &Value,
         y: &Value,
-        met: &mut HashSet<(Sort, Value, Value)>,
+        met: &mut Vec<(Sort, Value, Value)>,
     ) -> bool {
         todo!()
     }

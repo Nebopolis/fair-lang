@@ -30,13 +30,26 @@ pub fn prove(c: Computes, givens: list[Closed], goal: Closed, part: Parts) → A
   | @answer → answer
 )
   rule what_is_proved_or_refuted_is_so must then fits(c, givens, goal, result)
+  rule a_part_that_holds_no_work_answers_nothing must when (
+    part_of(4 × part) = 0 ∧ part_of(part) = 0
+  ) then result = Answer.unanswered { why = out_of(Limit.search) }
 fn searched(
   c: Computes,
   givens: list[Closed],
   goal: Closed,
   owing: Owing,
   most: Work
-) → Answer ∈ Answer where fits(c, givens, goal, self)
+) → Answer ∈ Answer where (
+  self = answer_of(asked_first(c, givens, goal), turns_taken(c, givens, goal, owing, most))
+  ∧ fits(c, givens, goal, self)
+)
+fn asked_first(c: Computes, givens: list[Closed], goal: Closed) → Known = Known {
+  asked = Asked { computes = c, givens, goal },
+  told = Told { stated = {}, ruled_out = {} }
+}
+fn turns_taken(c: Computes, givens: list[Closed], goal: Closed, owing: Owing, most: Work) → list[
+  Turn
+] ∈ list[Turn] where length(self) ≤ most
 pub fn prove_budget(c: Computes, givens: list[Closed], goal: Closed, budget: Work) → (
   Answer,
   Work
@@ -53,7 +66,9 @@ pub record Call { f: FnSym, args: list[Value] }
 pub interface Computes
   op compute(Call) → Value?
 
-pub opaque record Closed { term: Term }
+pub opaque record Closed { term: Term } where (
+  term.sort = Sort.bool_sort ∧ ¬ term.reads_an_open_variable
+)
 pub record World { variables: map[Term, Value], giving: map[Call, Value] }
 pub fn value_in(t: Term, w: World) → Value ∈ Value where takes(t.sort, self)
 pub fn holds_in(t: Closed, w: World) → bool = value_in(t.term, w) = Value.truth { holds = true }
@@ -68,11 +83,13 @@ pub opaque record Model { world: World, rows_read: set[Row] }
     )
     rule a_law_evaluates_true_whatever_the_model must then t.term.is_a_law ⇒ result
   op keeps_what_is_computed(self, c: Computes) → bool = (
-    ∀ row ∈ self.rows_read · row.corrected(c.compute(row.call)) = none
+    ∀ row ∈ self.rows_read
+    · lookup(self.world.giving, row.call) = row.gives ∧ row.corrected(c.compute(row.call)) = none
   )
 pub fn holds_at(givens: list[Closed], at: int, w: World) → bool = (
   match nth(givens, at) | none → true | @g → holds_in(g, w)
 )
+  rule a_place_holds_where_every_given_does must when (∀ g ∈ givens · holds_in(g, w)) then result
 pub record Diagram { facts: set[Closed], numbers: bool }
 pub fn diagram(model: Model, terms: list[Term]) → Diagram ∈ Diagram where (
   ∀ f ∈ self.facts · model.evaluates(f)
@@ -86,6 +103,15 @@ pub fn fits(c: Computes, givens: list[Closed], goal: Closed, a: Answer) → bool
     (∀ g ∈ givens · model.evaluates(g)) ∧ ¬ model.evaluates(goal) ∧ model.keeps_what_is_computed(c)
   )
   | _, _, _, Answer.unanswered { etc } → true
+  rule a_refutation_of_no_law_is_a_world_that_breaks_the_goal must when (
+    result ∧ ¬ goal.term.states_a_law ∧ (∀ g ∈ givens · ¬ g.term.states_a_law)
+  ) then (
+    match a
+    | Answer.refuted { @model } → (
+      (∀ g ∈ givens · holds_in(g, model.world)) ∧ ¬ holds_in(goal, model.world)
+    )
+    | _ → true
+  )
 
 pub rule r_no_proof_meets_a_refutation must then (
   ∀ c ∈ Computes

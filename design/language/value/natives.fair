@@ -59,7 +59,7 @@ fn in_rank_order(l: list[EvalValue]) → list[EvalValue] ∈ list[EvalValue] whe
   length(self) = length(l)
   ∧ sets.set_of(self) = sets.set_of(l)
   ∧ (∀ x ∈ l · (count y ∈ self · y = x) = (count y ∈ l · y = x))
-  ∧ (∀ a, b ∈ self · sets.precedes(self, a, b) ⇒ ¬ ranks_below(b, a))
+  ∧ (∀ next ∈ zip(self, drop(self, 1)) · ¬ ranks_below(next.1, next.0))
 )
 fn put_in[T](l: list[T], from: int, x: T) → list[T] = (
   match from > length(l) | true → l ++ [x] | false → take(l, from) ++ [x] ++ drop(l, from)
@@ -133,18 +133,26 @@ fn read_from(p: text, q: text) → text = (
 section a_value_held_by_no_member
 
 pub fn fresh_value(among: EvalValue, numbers: bool?, at: NodeRef) → Evaluated ∈ Evaluated where (
-  match (members(among), self)
-  | (none, _) → self = Result.err { error = NoValue.outside { at } }
-  | (@held_in, ok { @value }) → (
-    (held_in = none ∨ value ∉ held_in)
-    ∧ (
-      match value
-      | num { @n } → numbers ≠ false ∧ n ∈ int ∧ 0 ≤ n ∧ (held_in ≠ none ⇒ n ≤ length(held_in))
-      | ValueOf.text { etc } → numbers ≠ true
-      | _ → false
-    )
+  match members(among)
+  | none → self = Result.err { error = NoValue.outside { at } }
+  | @all → (
+    match (numbers ≠ false ∧ (∀ v ∈ all · v is num), numbers ≠ true ∧ (∀ v ∈ all · is_text(v)))
+    | (true, false) → is_first_free(self, all, true)
+    | (false, true) → is_first_free(self, all, false)
+    | _ → self = Result.err { error = NoValue.outside { at } }
   )
-  | (@held_in, err { error = @why }) → (
-    why = NoValue.outside { at } ∧ (numbers = none ∨ held_in ≠ [])
+)
+fn is_text(v: EvalValue) = match v | ValueOf.text { etc } → true | _ → false
+fn is_first_free(got: Evaluated, all: list[EvalValue], numbers: bool) → bool = (
+  ∃ n ∈ 0 .. length(all)
+  · (
+    got = Result.ok { value = nth_fresh(n, numbers) }
+    ∧ nth_fresh(n, numbers) ∉ all
+    ∧ (∀ i ∈ 0 .. n - 1 · nth_fresh(i, numbers) ∈ all)
   )
+)
+fn nth_fresh(n: int, numbers: bool) → EvalValue = (
+  match numbers
+  | true → ValueOf.num { n }
+  | false → ValueOf.text { t = "fresh" ++ strings.decimal(n) }
 )

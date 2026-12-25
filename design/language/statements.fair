@@ -1,31 +1,12 @@
 # fair
 use std.sets
 use language.base { NodeKey, Severity }
+use language.check { RowOutcome }
 use language.prove { EvidenceKind }
+use language.syntax { Grade }
+use language.sema { FieldNext, ModelLoss, StateExpr, StateFieldSpec, UntakenPair }
 
 section machines_a_design_exports
-
-pub record StateFieldSpec { name: text, domain: list[text], default: text? } where (
-  default = none ∨ default ∈ domain
-)
-pub enum StateExpr =
-  | truth { value: bool }
-  | phase_is { phase: text }
-  | field_is { field: text, value: text }
-  | input_is { name: text, value: text }
-  | negated { inner: StateExpr }
-  | every { items: list[StateExpr] }
-  | some { items: list[StateExpr] }
-  pub op eval(self, phase: text, fields: map[text, text], inputs: map[text, text]) → bool = (
-    match self
-    | StateExpr.truth { @value } → value
-    | StateExpr.phase_is { phase = @named } → phase = named
-    | StateExpr.field_is { @field, @value } → lookup(fields, field) = value
-    | StateExpr.input_is { @name, @value } → lookup(inputs, name) = value
-    | StateExpr.negated { @inner } → ¬ inner.eval(phase, fields, inputs)
-    | StateExpr.every { @items } → (∀ e ∈ items · e.eval(phase, fields, inputs))
-    | StateExpr.some { @items } → (∃ e ∈ items · e.eval(phase, fields, inputs))
-  )
 
 pub record MachineTransition {
   from: text,
@@ -34,9 +15,10 @@ pub record MachineTransition {
   calls: list[text],
   guard: StateExpr?,
   binds: bool,
-  updates: map[text, list[text]]
+  updates: map[text, FieldNext]
 }
-pub record MachineCase { from: text, event: text, guard: StateExpr? }
+pub record MachineCase { from: text, event: text, guard: StateExpr?, binds: bool }
+pub record MachinePair { state: text, event: text, untaken: UntakenPair }
 pub record MachineInvariant { name: text, holds: StateExpr }
 
 pub record MachineSpec {
@@ -48,35 +30,42 @@ pub record MachineSpec {
   transitions: list[MachineTransition],
   exits: list[MachineCase],
   finite_fields: list[StateFieldSpec],
+  defaults: map[text, text],
   inputs: list[StateFieldSpec],
   invariants: list[MachineInvariant],
   state_fields: list[text],
   phase_field: text?,
   refines: text?,
-  losses: list[text]
+  losses: list[ModelLoss]
 } where phase_field = none ∨ phase_field ∈ state_fields
+  pub op stays(self) → list[MachinePair]
+    rule r_a_pair_a_case_always_takes_is_no_stay must then (
+      ∀ p ∈ result
+      · (
+        p.untaken = UntakenPair.stays
+        ∧ ¬ (
+          ∃ t ∈ self.transitions · t.from = p.state ∧ t.event = p.event ∧ t.binds ∧ t.guard = none
+        )
+        ∧ ¬ (∃ e ∈ self.exits · e.from = p.state ∧ e.event = p.event ∧ e.binds ∧ e.guard = none)
+      )
+    )
 pub fn machines(design: Design) → list[MachineSpec] ∈ list[MachineSpec] where (
-  ∀ m ∈ self · ∀ t ∈ m.transitions · t.from ∈ m.states ∧ t.to ∈ m.states ∧ t.event ∈ m.events
+  ∀ m ∈ self
+  · (
+    sets.set_of(m.initial ++ m.terminal) ⊆ sets.set_of(m.states)
+    ∧ (∀ t ∈ m.transitions · t.from ∈ m.states ∧ t.to ∈ m.states ∧ t.event ∈ m.events)
+    ∧ (∀ f ∈ m.finite_fields · match lookup(m.defaults, f.name) | none → true | @v → v ∈ f.domain)
+  )
 )
 
 section what_became_of_each_rule
 
-pub enum RowOutcome =
-  | holds { evidence: EvidenceKind }
-  | breaks
-  | undecided
-  | faulted
-  | assumed
-  | not_asked
-  pub op is_shown(self) → bool = (
-    match self | RowOutcome.holds { @evidence } → evidence.shows() | _ → false
-  )
 enum ObligationDischarge = check | assumption | open
 enum ObligationStatus = discharged | failed | open | assumption
 
 record Obligation {
   name: text,
-  is_may: bool,
+  grade: Grade,
   discharge: ObligationDischarge,
   status: ObligationStatus
 }
@@ -153,11 +142,12 @@ fn audit_of(rows: list[Obligation], specs: list[MachineSpec]) → DesignAudit = 
   total_transitions = length(flatten(each m ∈ specs · m.transitions))
 }
 fn rules_of(design: Design) → list[text] ∈ list[text] where design.files = {} ⇒ self = []
-fn rows_about(checked: Checked, name: text) → list[RowOutcome] ∈ list[RowOutcome] where (
-  name ∉ rules_of(checked.design) ⇒ self = []
+fn must_rules(design: Design) → set[text] ∈ set[text] where self ⊆ sets.set_of(rules_of(design))
+fn rows_about(design: Design, name: text) → list[RowOutcome] ∈ list[RowOutcome] where (
+  name ∉ rules_of(design) ⇒ self = []
 )
 fn has_error_on(checked: Checked, name: text) → bool ∈ { true, false } where (
-  checked.findings = [] ⇒ self = false
+  self = true ⇒ (∃ f ∈ checked.findings · f.severity = Severity.error)
 )
 fn obligations(checked: Checked) → list[Obligation] ∈ list[Obligation] where (
   (each o ∈ sets.set_of(self) · o.name) = sets.set_of(rules_of(checked.design))
@@ -165,8 +155,16 @@ fn obligations(checked: Checked) → list[Obligation] ∈ list[Obligation] where
   ∧ (
     ∀ o ∈ self
     · (
-      o.status
-      = status_of(o.discharge, o.is_may, has_error_on(checked, o.name), rows_about(checked, o.name))
+      (o.grade = Grade.must ⇔ o.name ∈ must_rules(checked.design))
+      ∧ (
+        o.status
+        = status_of(
+          o.discharge,
+          o.grade = Grade.may,
+          has_error_on(checked, o.name),
+          rows_about(checked.design, o.name)
+        )
+      )
     )
   )
 )
@@ -185,7 +183,7 @@ pub fn verdict_word(outcome: RowOutcome) → text
   | RowOutcome.holds { evidence = EvidenceKind.runs } → "holds along every run"
   | RowOutcome.holds { etc } → "holds"
   | RowOutcome.breaks → "breaks"
-  | RowOutcome.undecided → "undecided"
+  | RowOutcome.undecided { etc } → "undecided"
   | RowOutcome.faulted → "faulted"
   | _ → "not asked"
 
@@ -222,7 +220,8 @@ pub enum ObligationKind =
   )
 pub record DerivedObligation {
   id: text,
-  node: NodeKey,
+  node: text,
+  key: NodeKey?,
   kind: ObligationKind,
   condition: list[text],
   statement: text
@@ -258,32 +257,5 @@ rule r_what_the_surface_shows_names_no_private_thing must then (
   · (
     class_of(w, false) = Class.surface
     ⇒ w.reads_code ∧ Standing.helper ∉ w.names ∧ Standing.state ∉ w.names
-  )
-)
-
-section laws_of_a_guard
-
-rule r_a_guard_reads_as_logic_does must then (
-  ∀ e, f ∈ StateExpr
-  · (
-    ∀ phase ∈ text
-    · (
-      ∀ fields, inputs ∈ map[text, text]
-      · (
-        (
-          StateExpr.negated { inner = e }.eval(phase, fields, inputs)
-          ⇔ ¬ e.eval(phase, fields, inputs)
-        )
-        ∧ (
-          StateExpr.every { items = [e, f] }.eval(phase, fields, inputs)
-          ⇔ e.eval(phase, fields, inputs) ∧ f.eval(phase, fields, inputs)
-        )
-        ∧ (
-          StateExpr.some { items = [e, f] }.eval(phase, fields, inputs)
-          ⇔ e.eval(phase, fields, inputs) ∨ f.eval(phase, fields, inputs)
-        )
-        ∧ StateExpr.phase_is { phase }.eval(phase, fields, inputs)
-      )
-    )
   )
 )

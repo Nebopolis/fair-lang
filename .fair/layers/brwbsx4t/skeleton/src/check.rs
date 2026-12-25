@@ -254,7 +254,8 @@ impl<'m, 'c, D: HoldsModel + ?Sized> ShownRow<'m, 'c, D> {
         todo!()
     }
 
-    /// The step the goal is asked across, in words, where it is a step goal.
+    /// The step the goal is asked across, or the start it is asked of, in words,
+    /// where it is of one.
     #[must_use]
     pub fn step(&self) -> Option<CitedText<Cited>> {
         todo!()

@@ -40,6 +40,16 @@ fn a_step_that_writes_a_field_no_rule_gives_keeps_its_type() {
     todo!()
 }
 
+/// A lit lamp is wired. `on` is the step that lights one.
+fn lamp(on: &str) -> String {
+    todo!()
+}
+
+#[test]
+fn a_step_that_moves_its_state_is_held_to_each_record_that_reads_it() {
+    todo!()
+}
+
 #[test]
 fn a_rule_a_step_keeps_holds() {
     todo!()

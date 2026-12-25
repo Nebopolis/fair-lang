@@ -431,43 +431,42 @@ impl<'m> MachineSteps<'m> {
         self.losses.extend(finite_step.losses());
         self.finite.push(finite_step);
     }
+}
 
-    /// Each pair of `pairs` the design owes an answer to that no case which binds answers for
-    /// every value of the finite `fields` and of the `inputs` its guards read, where the model
-    /// asks nothing.
-    fn open_pairs(
-        &self,
-        pairs: &[MachinePair],
-        (fields, inputs): (&[StateFieldSpec], &[StateFieldSpec]),
-    ) -> Vec<ModelLoss> {
-        let transitions = self.transitions.keys().map(|t| {
-            let case = (&t.from, &t.event, t.binds);
-            (case, t.guard_expr.as_ref())
-        });
-        let cases = (self.refusals.iter().chain(&self.exits)).map(|c| {
-            let case = (&c.from, &c.event, c.binds);
-            (case, c.guard_expr.as_ref())
-        });
-        let answering: Vec<((&String, &String), Option<&StateExpr>)> = transitions
-            .chain(cases)
-            .filter(|((_, _, answers), _)| *answers)
-            .map(|((from, event, _), guard)| ((from, event), guard))
+/// Each of `pairs` whose answer where no case takes it is `untaken`, and that no case of
+/// `transitions` and `cases` which binds takes for every value of the finite `fields` and of the
+/// `inputs` its guards read.
+fn untaken<'p>(
+    (pairs, untaken): (&'p [MachinePair], UntakenPair),
+    transitions: impl Iterator<Item = &'p MachineTransition>,
+    cases: impl Iterator<Item = &'p MachineCase>,
+    of: (&'p [StateFieldSpec], &'p [StateFieldSpec]),
+) -> impl Iterator<Item = &'p MachinePair> {
+    let transitions = transitions.map(|t| (&t.from, &t.event, t.binds, t.guard_expr.as_ref()));
+    let cases = cases.map(|c| (&c.from, &c.event, c.binds, c.guard_expr.as_ref()));
+    let taking: Vec<_> = (transitions.chain(cases))
+        .filter(|(_, _, binds, _)| *binds)
+        .collect();
+    let pairs = pairs.iter().filter(move |pair| pair.untaken == untaken);
+    pairs.filter(move |pair| {
+        let guards: Vec<Option<&StateExpr>> = (taking.iter())
+            .filter(|(from, event, _, _)| **from == pair.state && **event == pair.event)
+            .map(|(_, _, _, guard)| *guard)
             .collect();
-        let owed = pairs
-            .iter()
-            .filter(|pair| pair.untaken == UntakenPair::Owed);
-        owed.filter(|pair| {
-            let guards: Vec<Option<&StateExpr>> = (answering.iter())
-                .filter(|((from, ev), _)| **from == pair.state && **ev == pair.event)
-                .map(|(_, guard)| *guard)
-                .collect();
-            !answers_every_value(&pair.state, &guards, (fields, inputs))
-        })
-        .map(|pair| ModelLoss::Open {
-            state: pair.state.clone(),
-            event: pair.event.clone(),
-        })
-        .collect()
+        !answers_every_value(&pair.state, &guards, of)
+    })
+}
+
+impl MachineSpec {
+    /// The pairs the machine may stay on by `otherwise stay`: those some value of its fields and
+    /// inputs leaves to no case.
+    pub fn stays(&self) -> impl Iterator<Item = &MachinePair> {
+        untaken(
+            (&self.pairs, UntakenPair::Stays),
+            self.transitions.iter(),
+            self.refusals.iter().chain(&self.exits),
+            (&self.finite_fields, &self.inputs),
+        )
     }
 }
 
@@ -648,13 +647,6 @@ impl Design {
                     .collect()
             });
 
-            let state_at = m.state().path().last().copied();
-            let phase_field = m.state_record().and_then(|rec| {
-                (rec.members().filter_map(Declared::as_kind::<kind::Field>))
-                    .find(|field| Some(field.id()) == state_at)
-                    .map(|field| field.name().to_string())
-            });
-
             let finite_ctx = FiniteContext::of(m);
             let mut steps = MachineSteps {
                 events: m.events().map(|ev| ev.path().to_string()).collect(),
@@ -672,8 +664,16 @@ impl Design {
                 })
                 .collect();
             let mut unstated = std::mem::take(&mut steps.exit_losses);
-            unstated
-                .extend(steps.open_pairs(&pairs, (&finite_machine.fields, &finite_machine.inputs)));
+            let owed = untaken(
+                (&pairs, UntakenPair::Owed),
+                steps.transitions.keys(),
+                steps.refusals.iter().chain(&steps.exits),
+                (&finite_machine.fields, &finite_machine.inputs),
+            );
+            unstated.extend(owed.map(|pair| ModelLoss::Open {
+                state: pair.state.clone(),
+                event: pair.event.clone(),
+            }));
             let state = machine_state(machine);
             let (transitions, of): (Vec<MachineTransition>, Vec<_>) =
                 (std::mem::take(&mut steps.transitions).into_iter())
@@ -703,7 +703,7 @@ impl Design {
                 component: machine.home().map(|c| Declared::path(&c)),
                 refines: machine.refines().map(|p| p.path()),
                 state_fields,
-                phase_field,
+                phase_field: phase_field(machine),
                 finite_fields: finite_machine.fields,
                 inputs: finite_machine.inputs,
                 states,
@@ -1938,6 +1938,16 @@ fn put_stated<'b>(out: &mut Set<'b>, stated: Option<(DerivedObligation, Option<T
     if let Some((statement, term)) = stated {
         put(out, statement, term);
     }
+}
+
+/// The field of the state record that holds the state of `machine`, where a record does.
+fn phase_field(machine: Declared<'_, kind::Machine>) -> Option<String> {
+    let m = machine.model().and_then(Result::ok)?;
+    let state_at = m.state().path().last().copied();
+    (m.state_record()?.members())
+        .filter_map(Declared::as_kind::<kind::Field>)
+        .find(|field| Some(field.id()) == state_at)
+        .map(|field| field.name().to_string())
 }
 
 /// What holds the state of `machine`: the record its state is a field of, else its one instance.

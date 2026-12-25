@@ -1,9 +1,10 @@
 # fair
-use std.observed
 use std.sets
 use language.lang_base { Reported }
+use language.terms { Arm, Cover, uncovered }
+use language.types { TyId }
 
-section what_a_case_leaves
+section what_a_case_leaves_of_the_one_value_matched
 
 enum Leaves = nothing | `is` { ty: OpenTy } | unsaid
   op total(self) → bool = self = Leaves.nothing
@@ -21,17 +22,15 @@ record CaseRead {
   ∧ (
     match leaves
     | Leaves.nothing → subject ⊆ surely
-    | Leaves.is { @ty } → ty ⊆ subject ∧ subject ⊆ surely ∪ ty
+    | Leaves.is { @ty } → subject ⊆ surely ∪ ty
     | Leaves.unsaid → true
   )
 )
 
-fn left_after(case: CaseRead, left: OpenTy?) → OpenTy? = (
-  match case.guarded | true → left | false → (match case.leaves.rest() | none → left | @rest → rest)
-)
 fn left_of(above: list[CaseRead], left: OpenTy?) → OpenTy?
   | [], _ → left
-  | [@case, ...@later], _ → left_of(later, left_after(case, left))
+  | [@case, ...@later], _ when case.guarded ∨ case.leaves.rest() = none → left_of(later, left)
+  | [@case, ...@later], _ → left_of(later, case.leaves.rest())
   rule r_a_value_no_case_above_takes_is_among_what_is_left must then (
     ∀ v ∈ Val
     · (
@@ -40,17 +39,6 @@ fn left_of(above: list[CaseRead], left: OpenTy?) → OpenTy?
       ⇒ (match result | none → true | @rest → v ∈ rest)
     )
   )
-rule r_a_guarded_case_leaves_what_it_found must then (
-  ∀ case ∈ CaseRead
-  · (
-    ∀ left ∈ OpenTy?
-    · (
-      match (case.guarded, case.leaves)
-      | (false, Leaves.is { @ty }) → left_after(case, left) = ty
-      | _ → left_after(case, left) = left
-    )
-  )
-)
 
 fn read_in_case(left: OpenTy?, case: CaseRead) → OpenTy = (
   match (case.leaves.total(), left) | (true, @rest) when rest ≠ none → rest | _ → case.takes
@@ -65,86 +53,113 @@ rule r_a_case_reads_its_value_as_a_type_that_holds_it must then (
     )
   )
 )
+fn read_below(above: list[CaseRead], case: CaseRead) → OpenTy = read_in_case(
+  left_of(above, none),
+  case
+)
+rule r_a_case_below_reads_what_the_case_above_leaves must then (
+  ∀ first, last ∈ CaseRead
+  · (
+    last.leaves.total() ∧ ¬ first.guarded ∧ first.leaves.rest() ≠ none
+    ⇒ read_below([first], last) = first.leaves.rest()
+  )
+)
 
 section what_the_cases_cover
 
-enum MatchesCode = uncovered | shadowed | undecided
-record Cover { missing: bool, undecided: bool, unreached: bool } where undecided ⇒ missing
-fn surely_taken(cases: list[CaseRead]) → OpenTy = sets.union_all(
-  each case ∈ sets.set_of(cases) where ¬ case.guarded · case.surely
+record Cases { declared: list[TyId], told: list[TyId], arms: list[Arm] }
+enum Coverage =
+  | whole { shadowed: set[int], undecided: int? }
+  | short { left: (list[text] where self ≠ []) }
+  | failed { why: Fault }
+  | unasked
+
+fn coverage(cases: Cases) → Coverage = (
+  match uncovered(cases.told, cases.arms)
+  | Result.err { @error } → Coverage.failed { why = fault_of(error) }
+  | Result.ok { value = @found } → covered(found, shadowed(uncovered(cases.declared, cases.arms)))
 )
-fn uncovered(subject: OpenTy, cases: list[CaseRead]) → Cover ∈ Cover where (
-  (¬ self.missing ⇒ subject ⊆ surely_taken(cases))
-  ∧ (self.missing ∧ ¬ self.undecided ⇒ ¬ (subject ⊆ surely_taken(cases)))
-  ∧ (self.unreached ⇒ (∃ case ∈ cases · case.takes ⊆ surely_taken(cases)))
+fn covered(found: Cover, shadowed: set[int]) → Coverage = (
+  match (found.missing, found.undecided)
+  | (Result.err { @error }, _) → Coverage.failed { why = fault_of(error) }
+  | (Result.ok { value = @left }, none) when left ≠ [] → Coverage.short { left }
+  | (_, @undecided) → Coverage.whole { shadowed, undecided }
 )
-  via observed.observed
-rule r_a_match_that_may_miss_a_value_says_so must then (
-  ∀ subject ∈ OpenTy
+fn shadowed(stated: Result[Cover, Reported]) → set[int] = (
+  match stated | Result.ok { @value } → value.unreached | _ → {}
+)
+rule r_what_a_test_told_makes_no_case_a_shadowed_one must then (
+  ∀ cases ∈ Cases
   · (
-    ∀ cases ∈ list[CaseRead]
+    ∀ told ∈ list[TyId]
     · (
-      ¬ (subject ⊆ surely_taken(cases))
-      ⇒ (
-        codes_of(uncovered(subject, cases), false)
-        ∩ { MatchesCode.uncovered, MatchesCode.undecided }
-        ≠ {}
+      match (coverage(cases), coverage(Cases { ...cases, told }))
+      | (Coverage.whole { shadowed = @one, etc }, Coverage.whole { shadowed = @other, etc }) → (
+        one = other
       )
-    )
-  )
-)
-fn codes_of(cover: Cover, a_part_failed: bool) → set[MatchesCode] = (
-  match (a_part_failed, cover.missing ∧ ¬ cover.undecided)
-  | (true, _) → {}
-  | (_, true) → { MatchesCode.uncovered }
-  | _ → (
-    (match cover.unreached | true → { MatchesCode.shadowed } | false → {})
-    ∪ (match cover.undecided | true → { MatchesCode.undecided } | false → {})
-  )
-)
-rule r_a_match_that_misses_a_value_states_that_alone must then (
-  ∀ cover ∈ Cover
-  · (
-    codes_of(cover, true) = {}
-    ∧ (
-      match cover.missing ∧ ¬ cover.undecided
-      | true → codes_of(cover, false) = { MatchesCode.uncovered }
-      | false → (
-        MatchesCode.uncovered ∉ codes_of(cover, false)
-        ∧ (MatchesCode.undecided ∈ codes_of(cover, false) ⇔ cover.undecided)
-        ∧ (MatchesCode.shadowed ∈ codes_of(cover, false) ⇔ cover.unreached)
-      )
+      | _ → true
     )
   )
 )
 
-fn cases_give(asked: OpenTy?, values: list[Term]) → Term = (
-  match asked
-  | none → (
-    match (cause(values), join(each v ∈ sets.set_of(values) · v.ty.holds))
-    | (none, @both) when both ≠ none → read_as(both)
-    | _ → broken(cases_fault(values))
+enum MatchesCode = uncovered | shadowed | undecided
+fn codes_of(coverage: Coverage) → set[MatchesCode]
+  | Coverage.short { etc } → { MatchesCode.uncovered }
+  | Coverage.failed { etc } → {}
+  | Coverage.unasked → {}
+  | Coverage.whole { @shadowed, @undecided } → (
+    (match shadowed = {} | true → {} | false → { MatchesCode.shadowed })
+    ∪ (match undecided | none → {} | _ → { MatchesCode.undecided })
   )
-  | @want → built(each v ∈ values · coerce(v, want).term, read_as(want))
-)
-fn cases_fault(values: list[Term]) → Reported ∈ Reported where (
-  match cause(values) | none → true | @why → self = why
-)
-rule r_the_type_the_cases_give_holds_what_each_gives must then (
-  ∀ a, b ∈ Term
+
+rule r_cases_that_may_miss_a_value_say_so must then (
+  ∀ found ∈ Cover
   · (
-    match cases_give(none, [a, b]).rests_on()
-    | none → (
-      a.ty.holds ⊆ cases_give(none, [a, b]).ty.holds
-      ∧ b.ty.holds ⊆ cases_give(none, [a, b]).ty.holds
+    ∀ shadowed ∈ set[int]
+    · (
+      found.missing is ok ∧ codes_of(covered(found, shadowed)) ⊆ { MatchesCode.shadowed }
+      ⇒ found.missing = Result.ok { value = [] }
     )
-    | _ → true
   )
 )
-rule r_a_case_that_gives_another_type_than_asked_fails_the_match must then (
-  ∀ value ∈ Term
-  · (
-    ∀ want ∈ OpenTy
-    · coerce(value, want).term.rests_on() ≠ none ⇒ cases_give(want, [value]).rests_on() ≠ none
-  )
+
+section what_the_cases_give
+
+fn match_read(asked: Ty?, tests: list[Term], values: list[Term], cases: Cases) → Term = (
+  match cause(tests)
+  | none → tested(tests, cases_give(asked, values, coverage(cases)))
+  | _ → tested(tests, cases_give(asked, values, Coverage.unasked))
 )
+fn tested(tests: list[Term], told: Term) → Term = built(tests ++ [told], told)
+  rule r_a_test_that_fails_fails_the_match must then (
+    ∀ one ∈ tests · one.rests_on() ≠ none ⇒ result.rests_on() ≠ none
+  )
+  rule r_a_match_that_fails_stays_failed_whatever_its_tests_say must then (
+    told.rests_on() ≠ none ⇒ result.rests_on() ≠ none
+  )
+fn cases_give(asked: Ty?, values: list[Term], covers: Coverage) → Term = (
+  match (asked, join(each v ∈ sets.set_of(values) where v.rests_on() = none · v.ty.holds))
+  | (@want, _) when want ≠ none → covered_values(coerced(values, want), want, covers)
+  | (_, @both) when both ≠ none → covered_values(values, Ty { holds = both, error = none }, covers)
+  | _ when values = [] ∨ (∃ v ∈ values · v.rests_on() = none) → broken(cases_fault(values), values)
+  | _ → built(values, read_as({}))
+)
+fn covered_values(values: list[Term], want: Ty, covers: Coverage) → Term = (
+  match (cause(values), covers)
+  | (none, Coverage.failed { @why }) → broken(why, values)
+  | (none, Coverage.short { @left }) → broken(left_out(left), values)
+  | _ → built(coerced(values, want), read_as(want.holds))
+)
+  rule r_a_match_that_leaves_a_value_out_is_an_error must then (
+    covers is short ⇒ result.rests_on() ≠ none
+  )
+  rule r_a_case_whose_value_does_not_fit_fails_the_match must then (
+    ∀ v ∈ values · coerce(v, want).rests_on() ≠ none ⇒ result.rests_on() ≠ none
+  )
+fn coerced(values: list[Term], want: Ty) → list[Term] ∈ list[Term] where (
+  length(self) = length(values)
+  ∧ (∀ v ∈ values · coerce(v, want) ∈ self)
+  ∧ (∀ part ∈ self · ∃ v ∈ values · part = coerce(v, want))
+)
+fn left_out(left: list[text]) → Fault ∈ Fault
+fn cases_fault(values: list[Term]) → Fault ∈ Fault

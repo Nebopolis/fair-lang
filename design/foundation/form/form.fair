@@ -97,8 +97,12 @@ pub record Toml[T] { value: T }
 
 pub opaque record UnreadJson { kept: Bytes = [] }
   pub op serialized(self) → Bytes = match self.kept | [] → empty_map | @b → b
-  pub op deserialized(b: Bytes) → UnreadJson ∈ UnreadJson where (
-    self.kept ≠ [] ∧ json_tree(self.kept) = json_tree(b)
+  pub op deserialized(b: Bytes) → Result[UnreadJson, Fault] ∈ Result[UnreadJson, Fault] where (
+    match self
+    | Result.ok { @value } → (
+      value.kept ≠ [] ∧ json_tree(b) is ok ∧ json_tree(value.kept) = json_tree(b)
+    )
+    | Result.err { etc } → json_tree(b) is err
   )
 
 pub interface Spells[T]

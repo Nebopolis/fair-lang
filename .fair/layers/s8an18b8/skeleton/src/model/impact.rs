@@ -8,6 +8,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use fair_lang_base::{FileId, Id, Span};
+use fair_names::language::{OwnEnum as _, ProcessEvent};
 use fair_names::layer::DeclaredFiles;
 use fair_names::layout::LaidOut as _;
 use fair_names::symbols::{
@@ -24,7 +25,7 @@ use super::HasMachines as _;
 use super::applied::{AttrType, HasAttrs as _};
 use super::flow::{DataFlow, HasFlows as _};
 use super::handles::MachineRef;
-use super::machine::Home;
+use super::machine::{Across, Event, Home};
 use super::place::Place;
 use super::{Modelled, declared::kind};
 use crate::elaborated::HasTerms as _;

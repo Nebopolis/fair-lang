@@ -27,11 +27,11 @@ use fair_types::StateSet;
 use fair_types::asks::{Ask, RefineId};
 
 use super::declared::{Any, CalleeRef, Declared};
-use super::flow::{EventSource, HasFlows as _, UnmadeSend};
+use super::flow::{DoEntry, EventSource, HasFlows as _, UnmadeSend};
 use super::lines::{Crossing, LineRef, Reply, SentRef};
 use super::machine::{
-    Crash, Event, Frame, Guard, GuardOf, HeldWhen, Home, MachineModel, MachineMove, MoveKey,
-    NamedStep, Naming, StateNth, Step, StepBy, StepId, StepTake, TakerId, Within, clock, stood,
+    Event, Frame, Guard, GuardOf, HeldWhen, Home, MachineModel, MachineMove, MoveKey, NamedStep,
+    Naming, StateNth, Step, StepBy, StepId, StepTake, TakerId, Within, clock, stood,
 };
 use super::place::{Place, Reach, ReachAt, ReachesAll};
 use super::reach::Times;
@@ -808,15 +808,35 @@ impl<'m> MachineRef<'m> {
         todo!()
     }
 
+    /// Any one member of the collection it runs an instance for each of, which
+    /// no step writes: a rule asked of it is asked of every member.
+    #[must_use]
+    pub fn any_member(&self) -> Place {
+        todo!()
+    }
+
     /// The state rules that hold before each of its steps, skipping rules graded
     /// `may`: those it is held to, and those over what no step changes.
     pub fn state_rules(&self) -> impl Iterator<Item = RuleId> + use<'m> {
         todo!()
     }
 
+    /// The state rules it is held to that are its own or of no machine, which
+    /// each state a run of it starts in has to meet.
+    pub fn start_rules(&self) -> impl Iterator<Item = Declared<'m, kind::Rule>> + use<'m> {
+        todo!()
+    }
+
     /// When this machine is held to `rule`, none if `rule` is not held by it.
     #[must_use]
     pub fn held_when(&self, rule: RuleId) -> Option<&'m HeldWhen> {
+        todo!()
+    }
+
+    /// Whether the rule `rule`, which it is held to, reads the instance it runs
+    /// over.
+    #[must_use]
+    pub fn rule_reads_one(&self, rule: RuleId) -> bool {
         todo!()
     }
 
@@ -1184,8 +1204,8 @@ impl<'m> StepRef<'m> {
     }
 
     /// Each send and op call it makes, as the flow tables hold them: those written in its own
-    /// case of its transition, in the rules it serves and in the effects those reach, at any
-    /// depth. Each arrives only from the home of its machine, with how many times the step
+    /// case of its transition, up to the call it stops after where it is a crash, in the rules
+    /// it serves and in the effects those reach, at any depth. Each arrives only from the home of its machine, with how many times the step
     /// makes it: each is waited for in turn where the step waits for it.
     ///
     /// # Errors
@@ -1196,8 +1216,9 @@ impl<'m> StepRef<'m> {
         todo!()
     }
 
-    /// The place of the case of its transition it is a step of.
-    fn case(&self) -> Option<u32> {
+    /// Whether it makes the call at `entry` of its transition's `do` lists: one of its own
+    /// case, and none after the call it stops after where it is a crash.
+    fn comes_to(&self, entry: DoEntry) -> bool {
         todo!()
     }
 
@@ -1341,7 +1362,6 @@ impl<'m> StepRef<'m> {
     }
 
     /// Each rule of its machine asked across it, in the machine's order.
-    /// A step that exits or refuses takes no transition across which rules hold.
     pub fn held_rules(&self) -> impl Iterator<Item = HeldRule<'m>> + use<'m> {
         todo!()
     }
@@ -1360,9 +1380,61 @@ impl<'m> StepRef<'m> {
         todo!()
     }
 
+    /// Whether the rule `held` says something of what it leaves: nothing of an
+    /// instance that exits. A machine with one
+    /// instance is over then, with its state rules, and one with many has others.
+    fn leaves_held(&self, held: &super::machine::MachineRule) -> bool {
+        todo!()
+    }
+
     /// Whether `rule`, which its machine is held to, is asked across it.
     #[must_use]
     pub(crate) fn asks(&self, rule: Declared<'_, kind::Rule>) -> bool {
+        todo!()
+    }
+
+    /// The machine the rule `held`, which its machine is held to, stands under,
+    /// where that runs many instances and the rule reads the one it is of. One
+    /// that names the steps it is asked across names steps of that one.
+    fn runs_many(&self, held: &super::machine::MachineRule) -> Option<MachineRef<'m>> {
+        todo!()
+    }
+
+    /// Whether it changes which instances the machine `of`, which runs many,
+    /// has, or what one that does not take it reads of the others in `held`.
+    fn moves_any(&self, held: &super::machine::MachineRule, of: MachineRef<'_>) -> bool {
+        todo!()
+    }
+
+    /// The machine the rule `rule`, which its machine is held to, stands under,
+    /// where it is asked across the step of any one of the many instances of
+    /// that machine: of another machine, or of its own where the instance that
+    /// takes the step exits, or the step changes what the others read.
+    #[must_use]
+    pub fn asked_of_any(&self, rule: RuleId) -> Option<MachineRef<'m>> {
+        todo!()
+    }
+
+    /// The machine the rule `rule`, which its machine is held to, stands under,
+    /// where it is given before the step of any one of the many instances of
+    /// that machine: it reads one, and none of them takes the step.
+    #[must_use]
+    pub fn given_of_any(&self, rule: RuleId) -> Option<MachineRef<'m>> {
+        todo!()
+    }
+
+    /// The machine the rule `rule`, which its machine is held to, stands under,
+    /// where it is given before the step of every one of the many instances of
+    /// that machine.
+    #[must_use]
+    pub fn given_of_every(&self, rule: RuleId) -> Option<MachineRef<'m>> {
+        todo!()
+    }
+
+    /// Whether it is of none of the many instances of its machine: one on an op
+    /// the machine's rules serve that writes no instance.
+    #[must_use]
+    pub fn is_of_none(&self) -> bool {
         todo!()
     }
 
@@ -1391,7 +1463,8 @@ impl<'m> StepRef<'m> {
         todo!()
     }
 
-    /// Each refinement its writes may break, nearest first.
+    /// Each refinement its calls' writes or the move of its state may break,
+    /// nearest first.
     #[must_use]
     pub fn refinements(&self) -> Vec<Refinement<'m>> {
         todo!()
@@ -1565,7 +1638,7 @@ impl<'m> Declared<'m, kind::Answer> {
 
 /// The type of the part `path` names of a value of `ty`, through the
 /// record each field is read of.
-fn field_ty(layer: &Modelled, mut ty: TyId, path: &[FieldId]) -> Option<TyId> {
+pub(super) fn field_ty(layer: &Modelled, mut ty: TyId, path: &[FieldId]) -> Option<TyId> {
     todo!()
 }
 
@@ -1573,7 +1646,7 @@ fn field_ty(layer: &Modelled, mut ty: TyId, path: &[FieldId]) -> Option<TyId> {
 /// type asks it: each its own type asks, and each the type of a place
 /// that holds it asks of a part that holds it, each place's type as
 /// `place_ty` gives it. The nearest place comes first.
-fn asked(
+pub(super) fn asked(
     layer: &Modelled,
     written: &Place,
     place_ty: impl Fn(&Place) -> Option<TyId>,

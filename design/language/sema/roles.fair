@@ -32,11 +32,20 @@ pub record Vocab { found: map[ModelRole, Sym], gives: map[FnId, GivenFn] } where
   ∀ role ∈ ModelRole.required · role ∈ sets.keys(found)
 )
 
-pub enum StdError = lacks { role: ModelRole }
+pub enum StdError = lacks { role: ModelRole } | lacks_word { name: text }
 
-pub fn find(`given`: map[ModelRole, Sym], `gives`: map[FnId, GivenFn]) → Result[Vocab, StdError] = (
-  match (min role ∈ ModelRole.required where role ∉ sets.keys(`given`) by name_of(role))
-  | none → Result.ok { value = Vocab { found = `given`, `gives` } }
+pub record StdWords { needed: set[text], declared: set[text] }
+
+pub fn find(`given`: map[ModelRole, Sym], words: StdWords, `gives`: map[FnId, GivenFn]) → Result[
+  Vocab,
+  StdError
+] = (
+  match (min role ∈ ModelRole.required where role ∉ sets.keys(`given`) by role)
+  | none → (
+    match (min name ∈ words.needed ∖ words.declared by name)
+    | none → Result.ok { value = Vocab { found = `given`, `gives` } }
+    | @name → Result.err { error = StdError.lacks_word { name } }
+  )
   | @role → Result.err { error = StdError.lacks { role } }
 )
 
@@ -51,5 +60,15 @@ pub enum GivenFn = core_native | native { reads_design: bool } | arguments | mod
     | _ → false
 
 pub rule r_std_that_lacks_a_role_stops_the_load must then (
-  ∀ `gives` ∈ map[FnId, GivenFn] · find({}, `gives`) is err
+  ∀ `gives` ∈ map[FnId, GivenFn]
+  · (
+    ∀ words ∈ StdWords
+    · (
+      find({}, words, `gives`) = Result.err { error = StdError.lacks { role = ModelRole.now } }
+      ∧ (
+        ∀ `given` ∈ map[ModelRole, Sym]
+        · find(`given`, words, `gives`) is ok ⇒ words.needed ⊆ words.declared
+      )
+    )
+  )
 )

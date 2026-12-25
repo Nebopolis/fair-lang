@@ -21,6 +21,36 @@ pub enum Names =
     }
     | Names.link_failed { @why }, _ → Resolution.missed { why = Miss.broken { why } }
     | _, _ → none
+  op binds(self, node: Sym) → bool
+    | Names.bound { @names }, _ → lookup(names, node.name) = node
+    | _, _ → false
+
+pub record Around {
+  own: map[Name, Sym],
+  imports: map[Name, Sym],
+  top: map[Name, Sym],
+  bare: map[Name, Sym],
+  core: map[Name, Sym],
+  language: map[Name, Sym]
+}
+
+pub fn file_scopes(realm: Realm, around: Around) → list[Names] = (
+  match realm
+  | Realm.std → [
+    Names.bound { names = around.own },
+    Names.bound { names = around.imports },
+    Names.bound { names = around.core },
+    Names.bound { names = around.language }
+  ]
+  | _ → [
+    Names.bound { names = around.own },
+    Names.bound { names = around.imports },
+    Names.bound { names = around.top },
+    Names.bound { names = around.bare },
+    Names.bound { names = around.core },
+    Names.bound { names = around.language }
+  ]
+)
 
 fn scoped(outward: list[Names], name: Name) → Resolution?
   | [], _ → none
@@ -52,6 +82,36 @@ pub fn head(
   | @other → other
 )
 
+fn variants_named(table: Symbols, outward: list[Names], name: Name, asker: Asker) → list[
+  Sym
+] ∈ list[Sym] where (
+  sets.distinct(self)
+  ∧ (
+    ∀ v ∈ Sym
+    · (
+      v ∈ self
+      ⇔ (
+        v ∈ table.all
+        ∧ v.kind = SymbolKind.variant
+        ∧ v.owner ≠ none
+        ∧ table.child(v.owner, name) = v
+        ∧ v.owner.kind = SymbolKind.enum
+        ∧ visible(v.owner, asker) is Resolution.names
+        ∧ (∃ around ∈ outward · around.binds(v.owner))
+      )
+    )
+  )
+)
+
+pub fn unit_named(outward: list[Names], name: Name, asker: Asker) → Resolution
+  | [], _, _ → Resolution.missed { why = Miss.no_unit }
+  | [Names.link_failed { @why }, ...@around], _, _ → Resolution.missed { why = Miss.broken { why } }
+  | [@nearest, ...@around], _, _ → (
+    match nearest.answers(name)
+    | Resolution.names { @found } when found.kind = SymbolKind.unit → visible(found, asker)
+    | _ → unit_named(around, name, asker)
+  )
+
 enum Members = exported | owned | variants | laid | instance | of_value | nothing
 
 fn members_of(kind: SymbolKind) → Members
@@ -59,17 +119,10 @@ fn members_of(kind: SymbolKind) → Members
   | { SymbolKind.record, variant, SymbolKind.interface } → Members.laid
   | SymbolKind.enum → Members.variants
   | SymbolKind.machine → Members.instance
-  | {
-    SymbolKind.fn,
-    SymbolKind.effect,
-    SymbolKind.op,
-    method,
-    provision,
-    answer,
-    alias
-  } → Members.owned
+  | { SymbolKind.fn, SymbolKind.effect, SymbolKind.op, method, provision, answer } → Members.owned
   | {
     field,
+    alias,
     SymbolKind.const,
     SymbolKind.var,
     value,
@@ -124,8 +177,11 @@ fn member_read(
   | _ → (
     match named(layouts.aliases, holder)
     | Result.err { @error } → Resolution.missed { why = Miss.broken { why = error } }
-    | Result.ok { value = @to } when to.kind = SymbolKind.alias → Resolution.later
-    | Result.ok { value = @to } → declared_member(table, layouts, to, name, asker)
+    | Result.ok { value = @to } → (
+      match (to.kind = SymbolKind.alias, table.child(to, name))
+      | (true, @its_op) when its_op ≠ none → visible(its_op, asker)
+      | _ → declared_member(table, layouts, to, name, asker)
+    )
   )
 )
 
@@ -160,13 +216,18 @@ pub fn resolve(
   table: Symbols,
   layouts: Layouts,
   outward: list[Names],
-  variants: (list[Sym] where sets.distinct(self)),
   first_name: Name,
   after: list[Name],
   wants: Wants,
   asker: Asker
 ) → Resolution = taken(
-  walk(table, layouts, head(outward, variants, first_name, asker), after, asker),
+  walk(
+    table,
+    layouts,
+    head(outward, variants_named(table, outward, first_name, asker), first_name, asker),
+    after,
+    asker
+  ),
   wants
 )
 
@@ -218,6 +279,48 @@ pub rule r_two_use_lines_bring_one_thing_by_a_name must then (
 )
 
 section what_a_lookup_promises
+
+pub rule r_a_declaration_of_another_kind_hides_no_unit must then (
+  ∀ unit_sym, other ∈ Sym
+  · (
+    ∀ name ∈ Name
+    · (
+      ∀ asker ∈ Asker
+      · (
+        unit_sym.kind = SymbolKind.unit ∧ other.kind ≠ SymbolKind.unit
+        ⇒ (
+          unit_named(
+            [Names.bound { names = { name: other } }, Names.bound { names = { name: unit_sym } }],
+            name,
+            asker
+          )
+          = visible(unit_sym, asker)
+        )
+      )
+    )
+  )
+)
+
+pub rule r_only_a_file_outside_std_sees_the_top_folder must then (
+  ∀ name ∈ Name
+  · (
+    ∀ found ∈ Sym
+    · (
+      match Around {
+        own = {},
+        imports = {},
+        top = { name: found },
+        bare = {},
+        core = {},
+        language = {}
+      }
+      | @around → (
+        scoped(file_scopes(Realm.design, around), name) = Resolution.names { found }
+        ∧ scoped(file_scopes(Realm.std, around), name) = none
+      )
+    )
+  )
+)
 
 pub rule r_the_nearest_declaration_is_what_a_name_means must then (
   ∀ names ∈ map[Name, Sym]

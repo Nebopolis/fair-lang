@@ -12,6 +12,22 @@ pub enum PartialOf[T] =
 pub type Partial = PartialOf[text]
 pub type Interim = PartialOf[HeldText]
 
+pub fn partial_record[T](
+  `of`: RecordId,
+  layouts: Layouts,
+  given_fields: list[FieldHeld[Result[PartialOf[T], NoValue]]]
+) → Result[PartialOf[T], NoValue] = (
+  match laid(`of`, record_layout(layouts, `of`), given_fields)
+  | err { error = @why } → Result.err { error = why }
+  | ok { @value } → Result.ok { value = whole_if_each_is(value) }
+)
+fn whole_if_each_is[T](fields: FieldValues[RecordId, Result[PartialOf[T], NoValue]]) → PartialOf[
+  T
+] ∈ PartialOf[T] where (
+  record_of(self) = fields.of
+  ∧ (self is whole ⇔ (∀ f ∈ fields.fields · is_whole(f.value)))
+  ∧ (∀ f ∈ fields.fields · field_told(self, f.field) = field_in(fields, f.field))
+)
 fn lacks_a_field[T](fields: FieldValues[RecordId, Result[PartialOf[T], NoValue]]) = (
   ∃ f ∈ fields.fields · ¬ is_whole(f.value)
 )
@@ -65,7 +81,19 @@ pub fn upcast[T](part: PartialOf[T], to: RecordId, layouts: Layouts) → Result[
   NoValue
 ] ∈ Result[PartialOf[T], NoValue] where (
   match self
-  | err { error = @why } → why is error ∨ why is fault
+  | err { error = @why } → (
+    (why is error ∨ why is fault)
+    ∧ (
+      match record_layout(layouts, to)
+      | sound { @order } → (
+        record_of(part) = none ∨ (∃ field ∈ order · field_told(part, field) = none)
+      )
+      | broken { why = @said } → why = NoValue.error { why = said }
+      | missing { of = @lacking } → (
+        why = NoValue.fault { of = CheckerFault.mislaid { of = lacking } }
+      )
+    )
+  )
   | ok { value = @out } → (
     record_of(out) = to
     ∧ (record_of(part) = to ⇒ out = part)

@@ -127,7 +127,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 
     /// The atom of what `local` holds at `moment`, where it stands for the
-    /// instance: a parameter of a body the goal reads is a local of it.
+    /// instance and no binder gives its value: a parameter of a body the goal
+    /// reads is a local of it.
     pub(super) fn held_atom(&self, local: LocalRef<'_>, moment: Moment) -> Option<Atom> {
         todo!()
     }

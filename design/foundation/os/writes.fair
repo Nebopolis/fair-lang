@@ -10,22 +10,35 @@ fn written_file(was: Facts?, b: Bytes, writer: Uid) → Facts = Facts {
   bytes = b,
   mode = (
     match was
-    | none → Mode { readers = { Who.owner }, writers = { Who.owner }, runners = {} }
-    | @old → old.mode
+    | @old when old ≠ none ∧ old.kind = NodeKind.file → old.mode
+    | _ → Mode { readers = { Who.owner }, writers = { Who.owner }, runners = {} }
   ),
   owner = writer,
   target = none
 }
-fn is_refused(r: Result[none, OsError], at: path) → bool = (
-  match r | Result.err { @error } → error.failed is Failed.unwritten { path = at, etc } | _ → false
+fn error_of[T](r: Result[T, OsError]) → Failed? = (
+  match r | Result.err { @error } → error.failed | _ → none
 )
-fn is_unsynced(r: Result[none, OsError], at: path) → bool = (
-  match r | Result.err { @error } → error.failed is Failed.unsynced { path = at, etc } | _ → false
+fn whole_or_as_it_was(
+  t: map[path, Facts],
+  t2: map[path, Facts],
+  at: path,
+  whole: Facts,
+  why: Failed?
+) → bool = (
+  match why
+  | @e when e is Failed.unwritten { path = at, etc } → t2 = t
+  | @e when e ≠ none ∧ ¬ (e is Failed.unsynced { path = at, etc }) → false
+  | _ → (
+    kind_of(lookup(t, at)) ∉ { NodeKind.link, NodeKind.folder }
+    ∧ lookup(t2, at) = whole
+    ∧ (∀ q ∈ sets.keys(t) ∪ sets.keys(t2) · q = at ∨ lookup(t2, q) = lookup(t, q))
+  )
 )
 
-enum WriteStep = looking | writing | staged | moved | refused | unsynced | done
+enum WriteStep = looking | writing | staged | moved | refused | unsynced | done | cut_off
   subset replaced = moved | unsynced | done
-  subset with_part = writing | staged
+  subset with_part = writing | staged | cut_off
 enum WriteEvent =
   | link_found via observed { by = filesystem }
   | part_opened via observed { by = filesystem }
@@ -35,6 +48,7 @@ enum WriteEvent =
   | put_moved via observed { by = filesystem }
   | folder_synced via observed { by = filesystem }
   | folder_not_synced via observed { by = filesystem }
+  | writer_ended via observed { by = system }
 record WholeWrite { step: WriteStep, holds_new: bool, part_left: bool }
 
 effect make_part writes part_left
@@ -45,7 +59,7 @@ effect move_over writes part_left, holds_new
   rule r_the_part_becomes_the_file must then ¬ part_left' ∧ holds_new'
 
 component file_writer
-machine whole_write of file_writer over WholeWrite.step on WriteEvent initial looking terminal refused, unsynced, done otherwise stay
+machine whole_write of file_writer over WholeWrite.step on WriteEvent initial looking terminal refused, unsynced, done, cut_off otherwise stay
   looking on link_found, failed → refused
   looking on part_opened → writing do make_part
   writing on part_synced → staged
@@ -53,10 +67,13 @@ machine whole_write of file_writer over WholeWrite.step on WriteEvent initial lo
   staged on put_moved → moved do move_over
   moved on folder_synced → done
   moved on folder_not_synced → unsynced
+  looking on writer_ended → refused
+  writing, staged on writer_ended → cut_off
+  moved on writer_ended → unsynced
   rule r_a_reader_finds_the_old_file_or_the_new_one_whole must then (
     holds_new ⇔ step ∈ WriteStep.replaced
   )
-  rule r_an_ended_write_leaves_no_part must then part_left ⇔ step ∈ WriteStep.with_part
+  rule r_only_a_writer_cut_off_leaves_its_part must then part_left ⇔ step ∈ WriteStep.with_part
   rule r_nothing_is_written_where_a_link_stands must when (
     link_found ∧ step = WriteStep.looking
   ) then step' = WriteStep.refused ∧ ¬ part_left' ∧ ¬ holds_new'
@@ -71,7 +88,7 @@ fn record_in(at: path, found: Result[Bytes, IoKind]) → Result[Bytes?, OsError]
   }
   | Result.ok { value = [] } → Result.ok { value = none }
   | Result.ok { value = @b } → (
-    match json_reads_as(b)
+    match fault_as_asked(b)
     | none → Result.ok { value = b }
     | @fault → Result.err {
       error = OsError { failed = Failed.unread { path = at, kind = kind_of_fault(fault) } }
@@ -114,16 +131,9 @@ fn appended(log: LogText, line: LogRecord) → LogText = (
 )
 fn appended_bytes(was: Bytes, line: LogRecord) → Bytes = log_bytes(appended(log_text(was), line))
 
-fn whole_lines(lines: list[LogRecord]) → list[LogRecord]
-  | [] → []
-  | [@b, ...@rest] → (
-    match log_line_of(b) = LogLine.whole
-    | true → [b] ++ whole_lines(rest)
-    | false → whole_lines(rest)
-  )
-  rule r_each_whole_line_is_given_and_no_other must then (
-    ∀ b ∈ LogRecord · b ∈ result ⇔ b ∈ lines ∧ log_line_of(b) = LogLine.whole
-  )
+fn whole_lines(lines: list[LogRecord]) → list[LogRecord] = (
+  each b ∈ lines where log_line_of(b) = LogLine.whole · b
+)
 fn records(log: LogText) → Result[list[LogRecord], NonNeg] ∈ Result[list[LogRecord], NonNeg] where (
   match self
   | Result.ok { @value } → (

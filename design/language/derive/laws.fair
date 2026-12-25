@@ -35,7 +35,7 @@ rule an_accepted_newtype_ask_agrees_with_itself must then (
   · (
     ∀ variants ∈ list[IsVariant]
     · (
-      is_refused(asked, variants) = none
+      is_taken(asked, variants)
       ⇒ (
         (asked.on = none ⇒ ¬ asked.generic ∧ ¬ asked.no_eq ∧ asked.forward = {})
         ∧ (asked.narrowed ⇒ asked.opens_types)
@@ -51,7 +51,7 @@ rule an_accepted_variant_is_built_as_it_can_be must then (
   · (
     ∀ variants ∈ list[IsVariant]
     · (
-      is_refused(asked, variants) = none
+      is_taken(asked, variants)
       ⇒ (
         ∀ v ∈ variants
         · (
@@ -68,7 +68,7 @@ rule a_reading_of_each_payload_tells_them_apart must then (
   · (
     ∀ held ∈ list[Held]
     · (
-      visit_refused(VisitAsked.each_reading, generic, held) = none
+      visit_is_taken(VisitAsked.each_reading, generic, held)
       ⇒ sets.distinct(held_types(held)) ∧ Held.several ∉ held
     )
   )
@@ -78,8 +78,8 @@ rule a_reading_by_facts_meets_a_payload_in_every_variant must then (
   · (
     ∀ held ∈ list[Held]
     · (
-      (visit_refused(VisitAsked.facts, generic, held) = none ⇔ ¬ generic ∧ (∀ h ∈ held · h is one))
-      ∧ visit_refused(VisitAsked.mixed, generic, held) ≠ none
+      (visit_is_taken(VisitAsked.facts, generic, held) ⇔ ¬ generic ∧ (∀ h ∈ held · h is one))
+      ∧ ¬ visit_is_taken(VisitAsked.mixed, generic, held)
     )
   )
 )
@@ -104,7 +104,7 @@ rule an_accepted_spelling_holds_one_payload_at_most must then (
   · (
     ∀ all ∈ list[Spelled]
     · (
-      variants_refused(asked, all) = none
+      variants_are_taken(asked, all)
       ⇒ (
         (asked.changes_the_tag ⇒ has_tag(asked))
         ∧ (∀ p ∈ asked.projected · ¬ (p is refused))
@@ -119,7 +119,7 @@ rule an_accepted_spelling_gives_no_two_variants_one_word must then (
   · (
     ∀ all ∈ list[Spelled]
     · (
-      variants_refused(asked, all) = none ∧ asked.spelling ≠ none
+      variants_are_taken(asked, all) ∧ asked.spelling ≠ none
       ⇒ sets.distinct(words_told_apart(asked, all))
     )
   )
@@ -239,7 +239,7 @@ rule an_enum_that_asks_nothing_more_is_taken must then (
       ∧ ¬ asked.no_eq
       ∧ asked.forward = {}
       ∧ (∀ v ∈ variants · v.built = Built.unmarked)
-      ⇒ is_refused(asked, variants) = none
+      ⇒ is_taken(asked, variants)
     )
   )
 )
@@ -282,4 +282,32 @@ rule a_spelled_struct_needs_two_fields_and_a_separator must then (
 )
 rule a_name_is_replaced_by_its_value must then (
   ∀ name, value ∈ text · replaced([name], [name], [value]) = [value]
+)
+rule a_payload_of_any_type_stands_alone must then (
+  ∀ name ∈ text
+  · (
+    ∀ ty ∈ Ty
+    · ¬ visit_is_taken(
+      VisitAsked.each_reading,
+      true,
+      [Held.one { ty = Ty.param { name } }, Held.one { ty }]
+    )
+  )
+)
+rule a_name_given_to_a_variant_is_read must then (
+  ∀ asked ∈ VariantsAsked
+  · (
+    ∀ all ∈ list[Spelled]
+    · (
+      variants_are_taken(asked, all) ∧ asked.names_a_variant
+      ⇒ has_tag(asked) ∨ asked.spelling ≠ none
+    )
+  )
+)
+rule codes_that_are_taken_weigh_each_once must then (
+  ∀ variants ∈ list[CodesVariant]
+  · (
+    codes_are_taken(variants)
+    ⇒ sets.distinct(each v ∈ variants · v.code) ∧ (∀ v ∈ variants · v.graded ⇔ v.severity = none)
+  )
 )

@@ -44,6 +44,7 @@ pub struct ImpactSelection {
     reflecting_syms: BTreeSet<Sym>,
     can_take_roots: BTreeSet<Sym>,
     call_rules: BTreeSet<Sym>,
+    start_rules: BTreeSet<Sym>,
     changed_spans: BTreeSet<Span>,
 }
 
@@ -75,6 +76,12 @@ impl ImpactSelection {
     /// Sets the callee rules whose `ForInputs`/`Holds` goals can collide with `CanTake`.
     #[must_use]
     pub fn with_call_rules(mut self, call_rules: BTreeSet<Sym>) -> ImpactSelection {
+        todo!()
+    }
+
+    /// Sets the rules asked of the states a run starts in with rules that changed.
+    #[must_use]
+    pub fn with_start_rules(mut self, start_rules: BTreeSet<Sym>) -> ImpactSelection {
         todo!()
     }
 
