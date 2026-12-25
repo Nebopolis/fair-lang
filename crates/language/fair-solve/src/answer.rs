@@ -134,7 +134,8 @@ pub(crate) enum Limit {
     /// rounds one question may take: a body that names a new member for
     /// each member, or sizes of sets that overlap.
     Instances,
-    /// A set's size took more members than one set is given by name.
+    /// A set's size took more members than one set is given by name, or a
+    /// list's length more than a model writes out.
     Members,
     /// The boolean search had the theories do more work than one question
     /// may.
@@ -164,7 +165,7 @@ impl fmt::Display for Unknown {
             Withheld::Limit(Limit::Branches) => "the limit on branches over ints",
             Withheld::Limit(Limit::Range) => "a number out of the range the check computes",
             Withheld::Limit(Limit::Instances) => "the limit on rounds of facts about collections",
-            Withheld::Limit(Limit::Members) => "the limit on members a set is given by name",
+            Withheld::Limit(Limit::Members) => "the limit on members a set or a list is given by",
             Withheld::Limit(Limit::Search) => {
                 "the limit on work of the boolean search: the question reads more facts of its calls than one search weighs, so a rule over fewer calls, or calls that state less, may be decided"
             }

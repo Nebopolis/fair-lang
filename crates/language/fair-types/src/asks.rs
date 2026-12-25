@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use fair_base::Parts as _;
 use fair_lang_base::{Arena, Diagnosed, Fixed, Id, Rational, Reported, Table};
 use fair_lang_derive::Layers;
 use fair_syntax::NodeRef;
@@ -17,10 +18,10 @@ use crate::provide::ProvisionTable;
 use crate::provide::heads::ProviderHead;
 use crate::role::TypeRoles;
 use fair_core_ids::{LayerEntries, Layered, Owns};
-use fair_names::layout::{LaidOut, Layout, Layouts};
+use fair_names::layout::{LaidOut, Layout, Layouts, Taken};
 use fair_names::scope::ScopeId;
 use fair_names::symbols::{
-    FieldId, InterfaceId, ProvisionId, RecordId, Sym, TypeParamId, UnitId, VariantId,
+    FieldId, Generic, InterfaceId, ProvisionId, RecordId, Sym, TypeParamId, UnitId, VariantId,
 };
 
 /// The id of a refinement.
@@ -277,6 +278,90 @@ impl<'a> Records<'a> {
     pub(crate) fn laid<H: LaidOut>(self, of: H) -> Option<&'a Layout<H::Member, H>> {
         LaidOut::found(self.layouts, of)?.as_ref().ok()
     }
+
+    /// The types the lines of the record or enum `of` give, with its own
+    /// type parameters: each field's, and each record's it takes fields from.
+    fn held_by(self, of: Generic) -> Vec<TyId> {
+        match of {
+            Generic::Record(record) => {
+                let Some(laid) = self.laid(record) else {
+                    return Vec::new();
+                };
+                let own = (laid.members().iter()).filter(|member| member.is_own());
+                let fields = own.filter_map(|member| self.sigs.of(member.member).ok().copied());
+                let taken = laid.takes().iter().filter_map(Taken::direct);
+                fields
+                    .chain(taken.filter_map(|spread| self.sigs.spread(spread)))
+                    .collect()
+            }
+            Generic::Enum(of) => {
+                let variants = self.sigs.symbols.variants(of).iter();
+                variants
+                    .filter_map(|variant| self.sigs.payload(*variant).ok())
+                    .flatten()
+                    .map(|(_, ty)| ty)
+                    .collect()
+            }
+            Generic::Alias(_)
+            | Generic::Fn(_)
+            | Generic::Effect(_)
+            | Generic::Interface(_)
+            | Generic::Answer(_)
+            | Generic::Method(_) => Vec::new(),
+        }
+    }
+
+    /// Whether the record or enum `of` holds itself, or another that does,
+    /// at types that grow without end, as `nest[T]` with a field of type
+    /// `nest[list[T]]`. Its type parameters then stand for one another in a
+    /// circle, and one of them stands inside the type given for the next.
+    pub(crate) fn grows(self, types: &Types, of: Generic) -> bool {
+        // Each parameter that stands in the type given for another, and
+        // whether that type is more than the parameter.
+        let mut given: Vec<(TypeParamId, TypeParamId, bool)> = Vec::new();
+        let mut seen = vec![of];
+        let mut at = 0;
+        while let Some(holder) = seen.get(at).copied() {
+            at += 1;
+            let mut open = self.held_by(holder);
+            while let Some(ty) = open.pop() {
+                let parts: Vec<TyId> = types.kind(ty).all_parts();
+                open.extend(parts);
+                let ty = types.ty(ty);
+                let record = (ty.as_record()).map(|held| (Generic::Record(held.of), &held.args));
+                let held = record.or_else(|| {
+                    let held = ty.as_enum()?;
+                    Some((Generic::Enum(held.of), &held.args))
+                });
+                let Some((of, args)) = held else {
+                    continue;
+                };
+                if !seen.contains(&of) {
+                    seen.push(of);
+                }
+                let params = self.sigs.symbols.under::<TypeParamId>(of);
+                for (param, arg) in params.iter().zip(args) {
+                    let arg = types.ty(*arg);
+                    let wrapped = arg.as_param().is_none();
+                    let within = arg.params().into_iter();
+                    given.extend(within.map(|from| (from, *param, wrapped)));
+                }
+            }
+        }
+        (given.iter()).any(|&(from, to, wrapped)| {
+            let mut met = vec![to];
+            let mut at = 0;
+            while let Some(one) = met.get(at).copied() {
+                at += 1;
+                for &(had, next, _) in &given {
+                    if had == one && !met.contains(&next) {
+                        met.push(next);
+                    }
+                }
+            }
+            wrapped && met.contains(&from)
+        })
+    }
 }
 
 /// The walk of [`SignedFiles::said_of`](crate::SignedFiles::said_of).
@@ -284,9 +369,34 @@ pub(crate) struct Asking<'a> {
     records: Records<'a>,
     types: &'a Types,
     path: Vec<PartStep>,
-    /// The record and enum instantiations being read, so a recursive type ends.
-    within: Vec<(Sym, Vec<TyId>)>,
+    /// The record and enum instantiations being read, so a recursive type
+    /// ends: each with its arguments as its line writes them, and as
+    /// [`closed`] does.
+    within: Vec<(Generic, Vec<TyId>, Vec<TyId>)>,
     found: Said,
+}
+
+/// Writes to `out` what `ty` is where `env` reads it: the type, and what each
+/// type parameter in it stands for, in order. Two types that write alike
+/// are one type.
+fn closed(
+    types: &Types,
+    ty: TyId,
+    env: Option<&TypeFrame<'_, crate::kind::NoVar>>,
+    out: &mut Vec<TyId>,
+) {
+    let read = types.ty(ty);
+    let bound = |param| env.and_then(|frame| frame.bound(param));
+    if let Some((bound, outer)) = read.as_param().and_then(bound) {
+        closed(types, bound, outer, out);
+        return;
+    }
+    out.push(ty);
+    for param in read.params() {
+        if let Some((bound, outer)) = bound(param) {
+            closed(types, bound, outer, out);
+        }
+    }
 }
 
 impl<'a> Asking<'a> {
@@ -351,18 +461,15 @@ impl Asking<'_> {
             }
             TyForm::Record(kinds::RecordOf { of, args }) => self.record(*of, args, env),
             TyForm::Enum(kinds::Enum { of, args, held: only }) => {
-                use fair_names::symbols::Group;
                 self.found
                     .among
                     .extend(only.only().map(|variants| Among {
                         variants: variants.into(),
                         path: self.path.clone(),
                     }));
-                let key = (of.symbol(), args.to_vec());
-                if self.within.contains(&key) {
+                if !self.enters(Generic::Enum(*of), args, env) {
                     return;
                 }
-                self.within.push(key);
                 let symbols = self.records.sigs.symbols;
                 let frame = TypeFrame {
                     params: symbols.under::<TypeParamId>(*of),
@@ -405,6 +512,31 @@ impl Asking<'_> {
         }
     }
 
+    /// Opens `of` at `args` to be read, where it is not being read at them,
+    /// written alike and standing for the same types. What a type that grows
+    /// as it nests is given stands for another type each time, so there the
+    /// writing alone decides.
+    fn enters(
+        &mut self,
+        of: Generic,
+        args: &[TyId],
+        env: Option<&TypeFrame<'_, crate::kind::NoVar>>,
+    ) -> bool {
+        let mut stands_for = Vec::new();
+        for arg in args {
+            closed(self.types, *arg, env, &mut stands_for);
+        }
+        let open = self.within.iter();
+        let alike = open.filter(|(one, written, _)| *one == of && written.as_slice() == args);
+        let alike: Vec<_> = alike.map(|(.., had)| had).collect();
+        if !alike.is_empty() && (alike.contains(&&stands_for) || self.records.grows(self.types, of))
+        {
+            return false;
+        }
+        self.within.push((of, args.to_vec(), stands_for));
+        true
+    }
+
     fn fields(&mut self, fields: &[(FieldId, TyId)], frame: &TypeFrame<'_, crate::kind::NoVar>) {
         for (field, ty) in fields {
             self.part(PartStep::Field(*field), *ty, Some(frame));
@@ -419,22 +551,19 @@ impl Asking<'_> {
         args: &[TyId],
         env: Option<&TypeFrame<'_, crate::kind::NoVar>>,
     ) {
-        use fair_names::symbols::Group;
         let records = self.records;
         let Some(laid) = records.laid(of) else {
             return;
         };
-        let key = (of.symbol(), args.to_vec());
         self.found
             .refines
             .extend(records.shapes.invariant(of).map(|refine| Ask {
                 refine,
                 path: self.path.clone(),
             }));
-        if self.within.contains(&key) {
+        if !self.enters(Generic::Record(of), args, env) {
             return;
         }
-        self.within.push(key);
         let frame = TypeFrame {
             params: records.sigs.symbols.under::<TypeParamId>(of),
             args,

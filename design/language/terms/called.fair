@@ -1,5 +1,5 @@
 # fair
-use language.names { AnswerId, Callable, EffectId, FnId, MethodId, OpId, ParamId }
+use language.names { AnswerId, Callable, Doer, EffectId, FnId, MethodId, OpId, ParamId }
 use std.observed
 
 section what_a_call_calls
@@ -57,6 +57,25 @@ pub fn runs_a_body(c: Callee) → bool
   | on_value { of = contract { etc } } → false
   | _ → true
   rule what_another_can_call_has_a_body must then callable(c) ≠ none ⇒ result
+pub fn doer(c: Callee) → Doer?
+  | made { of = by_effect { of = @e } } → Doer.effect { id = e }
+  | made { of = by_method { of = @m } } → Doer.method { id = m }
+  | made { of = by_provider { of = answer { of = @a } } } → Doer.answer { id = a }
+  | _ → none
+  rule a_steps_call_runs_whatever_has_a_body must then (
+    result ≠ none ⇔ makes_step(c) ∧ runs_a_body(c)
+  )
+pub enum TypesOf = itself | its_provider | its_interface
+pub fn typed_by(c: Callee) → TypesOf?
+  | made { of = by_op { etc } } → none
+  | on_value { of = answer { etc } } → its_provider
+  | made { of = by_provider { of = answer { etc } } } → its_provider
+  | on_value { of = contract { etc } } → its_interface
+  | made { of = by_provider { of = contract { etc } } } → its_interface
+  | _ → itself
+  rule a_step_reads_a_provider_at_the_types_any_call_does must then (
+    ∀ p ∈ Provided · c = callee_of(p, true) ⇒ result = typed_by(callee_of(p, false))
+  )
 pub enum GivenAs = as_result | as_answer
 pub fn gives_after(c: Callee) → GivenAs?
   | made { of = { by_effect, by_method } } → as_result

@@ -427,10 +427,6 @@ impl<'m, V: Vocabulary<'m>> World<'m> for Evaluator<'m, V> {
         todo!()
     }
 
-    fn read_unstated(&mut self, _: ReadOpen<'m>) {
-        todo!()
-    }
-
     fn callee(&mut self, _: Calling<'m>) {
         todo!()
     }

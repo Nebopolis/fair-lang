@@ -1,11 +1,12 @@
 //! The interfaces check, over two designs: what each folder exports at the
 //! base design against what it exports now. An export gone is a removal,
-//! an input that takes fewer values a narrowing, and a result that gives
-//! more a widening. Which node of one design is which of the other is the
+//! an input that does not take each value it took a narrowing, and a result
+//! that gives what it did not a widening. Which node of one design is which of the other is the
 //! caller's to say, by the ids table that keys both.
 
 use crate::codes::InterfacesCode;
 use fair_base::{DeclaredCode, NodePath};
+use fair_sema::model::GivesAnew;
 use fair_sema::model::declared::{Any, Declared};
 
 use crate::check::{HoldsModel, ModelFindings, Report, ShownFinding};
@@ -41,26 +42,47 @@ impl<'a, D: HoldsModel + ?Sized> Interfaces<'a, 'a, D> {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Changed {
     /// How it changed.
-    how: InterfacesCode,
+    how: Change,
     /// The export.
     of: NodePath,
 }
 
+/// How an export changed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Change {
+    /// It is gone.
+    Removed,
+    /// It does not take each value it took.
+    Narrowed,
+    /// It gives what it did not give.
+    Widened(GivesAnew),
+}
+
 impl Found for Changed {
     fn code(&self) -> &'static DeclaredCode {
-        self.how.declared()
+        match self.how {
+            Change::Removed => InterfacesCode::Removed.declared(),
+            Change::Narrowed => InterfacesCode::Narrowed.declared(),
+            Change::Widened(_) => InterfacesCode::Widened.declared(),
+        }
     }
 }
 
 fair_base::words!(Changed: fair_deliver::FindingCites {
-    Changed { how: InterfacesCode::Removed, of } => [
+    Changed { how: Change::Removed, of } => [
         cite(of), " was an export at the base and is no export now",
     ],
-    Changed { how: InterfacesCode::Narrowed, of } => [
-        cite(of), " takes fewer values than it took at the base",
+    Changed { how: Change::Narrowed, of } => [
+        cite(of), " does not take each value it took at the base",
     ],
-    Changed { how: InterfacesCode::Widened, of } => [
+    Changed { how: Change::Widened(GivesAnew::Values), of } => [
         cite(of), " gives values it did not give at the base",
+    ],
+    Changed { how: Change::Widened(GivesAnew::Result), of } => [
+        cite(of), " gives a result, and gave none at the base",
+    ],
+    Changed { how: Change::Widened(GivesAnew::Nothing), of } => [
+        cite(of), " gives no result, and gave one at the base",
     ],
 });
 
@@ -78,17 +100,17 @@ pub fn interfaces<'b, 'n, D: HoldsModel + ?Sized>(
     for export in base.declared::<Any>().filter(Declared::exported) {
         let kept = paired.now(export).filter(Declared::exported);
         let Some(kept) = kept else {
-            say(&mut was_out, InterfacesCode::Removed, export);
+            say(&mut was_out, Change::Removed, export);
             continue;
         };
         let Some(change) = kept.changed_from(export, &|was| paired.now(was)) else {
             continue;
         };
         if change.narrowed {
-            say(&mut is_out, InterfacesCode::Narrowed, kept);
+            say(&mut is_out, Change::Narrowed, kept);
         }
-        if change.widened {
-            say(&mut is_out, InterfacesCode::Widened, kept);
+        if let Some(gives) = change.gives {
+            say(&mut is_out, Change::Widened(gives), kept);
         }
     }
     Interfaces {
@@ -98,7 +120,7 @@ pub fn interfaces<'b, 'n, D: HoldsModel + ?Sized>(
 }
 
 /// Reports that `of`, of `model`, changed `how`, at its node.
-fn say(out: &mut Report<'_, '_>, how: InterfacesCode, of: Declared<'_, Any>) {
+fn say(out: &mut Report<'_, '_>, how: Change, of: Declared<'_, Any>) {
     if let Some(node) = of.at() {
         out.say((node, Subject::WHOLE), &Changed { how, of: of.path() });
     }

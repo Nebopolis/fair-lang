@@ -729,6 +729,23 @@ impl<V: TyVar> Types<V> {
         self.known(&TyForm::Record(kinds::RecordOf { of, args }))
     }
 
+    /// The type the record, enum, opaque type or interface `of` declares with no
+    /// type arguments, where a line of the design is of it.
+    pub(crate) fn declared_ty(&self, of: Sym) -> Option<TyId<V>> {
+        let args = || Vec::new().into();
+        if let Some(of) = RecordId::of(of) {
+            return self.record_ty(of);
+        }
+        if let Some(of) = InterfaceId::of(of) {
+            return self.known(&TyForm::Met(kinds::Met([(of, args())].into())));
+        }
+        if let Some(of) = AliasId::of(of) {
+            return self.known(&TyForm::Opaque(kinds::OpaqueTy(of)));
+        }
+        let (args, held) = (args(), EnumHeld::All);
+        EnumId::of(of).and_then(|of| self.known(&TyForm::Enum(kinds::Enum { of, args, held })))
+    }
+
     /// The type each arm of the interface or meet `ty` is, alone: each was
     /// built before the meet that holds it.
     pub(crate) fn arms(&self, ty: TyId<V>) -> Vec<TyId<V>> {
@@ -1585,11 +1602,20 @@ impl<'t, V: TyVar> Ty<'t, V> {
             || (form.all_parts().into_iter()).any(|part| self.at(part).reads_param())
     }
 
+    /// Each type parameter that stands in it, in order, as often as it does.
+    pub(crate) fn params(self) -> Vec<TypeParamId> {
+        if let Some(param) = self.as_param() {
+            return vec![param];
+        }
+        let parts = self.types.kind(self.id).all_parts().into_iter();
+        parts.flat_map(|part| self.at(part).params()).collect()
+    }
+
     /// Whether a refinement stands in it: itself, or a type it is built
     /// of. A refinement inside `TYPE[P]` or `template[R]` belongs to the
     /// type it names, so it refines no reference type.
     #[must_use]
-    pub(crate) fn refined_within(self) -> bool {
+    pub fn refined_within(self) -> bool {
         match self.types.kind(self.id) {
             TyForm::Refined(_) => true,
             TyForm::Ref(_) => false,

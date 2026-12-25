@@ -29,12 +29,19 @@ pub record DesignFiles {
     rule reload_takes_the_table_that_changed must then (
       result.home = self.home ∧ result.ids = (match ids_changed | true → now.ids | false → self.ids)
     )
-  pub op ids_onto(self, `over`: set[IdsRow], written: set[IdsRow]) → set[IdsRow]
-    rule ids_onto_takes_each_key_alone must then (
+  pub op ids_onto(self, `over`: DesignText?, written: DesignText?) → set[IdsRow]?
+    rule ids_onto_takes_no_table_with_a_line_that_does_not_read must then (
+      result = none ⇔ (∃ one ∈ [`over`, written, self.ids] · read_ids(one).unread ≠ [])
+    )
+    rule ids_onto_takes_each_key_alone must when result ≠ none then (
       ∀ k ∈ NodeKey
       · (
         row_of(result, k)
-        = row_onto(row_of(`over`, k), row_of(written, k), row_of(read_ids(self.ids).rows, k))
+        = row_onto(
+          row_of(read_ids(`over`).rows, k),
+          row_of(read_ids(written).rows, k),
+          row_of(read_ids(self.ids).rows, k)
+        )
       )
     )
 
@@ -293,13 +300,17 @@ pub rule r_what_the_design_refuses_leaves_no_files must then (
   )
 )
 
-pub rule r_what_the_design_does_not_refuse_fails_in_its_draft_alone must then (
+pub rule r_what_the_design_does_not_refuse_fails_in_its_draft_or_reads_as_another must then (
   ∀ d ∈ Keyed
   · (
     ∀ request ∈ EditRequest
     · (
       match d.edit({}, request)
-      | Result.err { @error } → refusal_of(d, request) ≠ none ∨ error ∈ Refusal.by_the_draft
+      | Result.err { @error } → (
+        refusal_of(d, request) ≠ none
+        ∨ error ∈ Refusal.by_the_draft
+        ∨ (error = Refusal.reads_as_another ∧ request is EditRequest.settle)
+      )
       | Result.ok { etc } → true
     )
   )

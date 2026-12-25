@@ -299,11 +299,37 @@ struct Fan {
     /// Why its calls grow, for each op whose function makes calls over it
     /// that grow with a factor.
     grows: Vec<CitedText<Cited>>,
-    /// Whether such a function makes calls over it that a constant bounds.
-    bounded: bool,
     /// The quotas the calls that grow draw on.
     quotas: Vec<Quota>,
 }
+
+/// How many calls a flow makes for each that arrives at its sender.
+#[derive(Clone, Copy)]
+enum Carries {
+    /// As many as its `load.fan_out` states.
+    Stated(Rational),
+    /// A number the cost check bounds and no `load.fan_out` counts.
+    Bounded,
+}
+
+impl Carries {
+    /// The number in words.
+    fn said(self) -> String {
+        match self {
+            Carries::Stated(calls) => calls.to_string(),
+            Carries::Bounded => "a bounded number of".to_owned(),
+        }
+    }
+}
+
+/// The calls the function of an op that arrives over a flow makes over
+/// another.
+type MadeOver<'m> = (
+    LineRef<'m>,
+    Declared<'m, kind::Op>,
+    &'m Handler,
+    Vec<&'m Site>,
+);
 
 /// The rates of the design's flows, computed from the flows to each sender.
 struct Rates<'m> {
@@ -424,29 +450,90 @@ impl<'m> Rates<'m> {
                 own: true,
             }));
         }
-        let stated = cx.model().nearest(line.at(), roles.fan_out);
-        let feeds = line.feeds();
-        if feeds.is_empty() || (stated.is_none() && !fan.bounded) {
+        let Some(carries) = self.carries_on(line)? else {
             return Err(Gap::of(line, Why::Rate));
-        }
-        let Some(stated) = stated else {
-            // Calls a constant bounds carry on growth upstream, and are otherwise a number not counted.
-            return Ok(match self.arrivals(&feeds) {
-                Ok(Rate::Grows(upstream)) => {
-                    Rate::Grows(self.carried(line, upstream, "a bounded number of"))
-                }
-                Ok(Rate::Counted(_)) | Err(_) => Rate::Counted(Count::uncounted()),
-            });
         };
-        let calls = self.number(line, stated, roles.fan_out_calls)?;
-        Ok(match self.arrivals(&feeds)? {
-            Rate::Counted(arrivals) => Rate::Counted(
-                arrivals
-                    .times(calls)
-                    .ok_or_else(|| Gap::of(line, Why::Overflow))?,
-            ),
-            Rate::Grows(upstream) => Rate::Grows(self.carried(line, upstream, &calls.to_string())),
-        })
+        if let Some(growth) = self.growth_into(line)? {
+            return Ok(Rate::Grows(self.carried(line, growth, &carries.said())));
+        }
+        Ok(Rate::Counted(match carries {
+            Carries::Bounded => Count::uncounted(),
+            Carries::Stated(calls) => (self.arrivals(&line.feeds())?)
+                .times(calls)
+                .ok_or_else(|| Gap::of(line, Why::Overflow))?,
+        }))
+    }
+
+    /// How many calls `line` makes for each that arrives at its sender: none
+    /// where it states its own rate, where nothing arrives, or where neither
+    /// a `load.fan_out` nor the cost check says.
+    fn carries_on(&mut self, line: LineRef<'m>) -> Result<Option<Carries>, Gap> {
+        let cx = self.cx;
+        let roles = cx.roles();
+        if cx.model().nearest(line.at(), roles.rate).is_some() || line.feeds().is_empty() {
+            return Ok(None);
+        }
+        if let Some(stated) = cx.model().nearest(line.at(), roles.fan_out) {
+            let calls = self.number(line, stated, roles.fan_out_calls)?;
+            return Ok(Some(Carries::Stated(calls)));
+        }
+        let mut made = self.made_over(line).into_iter();
+        let bounded = made.any(|(.., sites)| sites.iter().any(|site| !site.grows));
+        Ok(bounded.then_some(Carries::Bounded))
+    }
+
+    /// Whether the calls of `line`'s own sender over it grow, where it states
+    /// no rate.
+    fn grows_itself(&self, line: LineRef<'m>) -> bool {
+        let stated = (self.cx.model()).nearest(line.at(), self.cx.roles().rate);
+        let mut made = self.made_over(line).into_iter();
+        stated.is_none() && made.any(|(.., sites)| sites.iter().any(|site| site.grows))
+    }
+
+    /// The nearest flow upstream of `line` whose own calls grow, with the
+    /// flows that carry them on to the sender of `line`, in order. It reads
+    /// the flows alone and no rate, so it is the same whichever rate is asked
+    /// first.
+    fn grower(&mut self, line: LineRef<'m>) -> Option<(LineRef<'m>, Vec<LineRef<'m>>)> {
+        // Each flow met, with the place of the one it feeds.
+        let mut met: Vec<(LineRef<'m>, usize)> = vec![(line, 0)];
+        let mut at = 0;
+        while let Some(&(one, _)) = met.get(at) {
+            for feed in one.feeds() {
+                if met.iter().any(|(had, _)| had.at() == feed.at()) {
+                    continue;
+                }
+                if self.grows_itself(feed) {
+                    let (mut over, mut down) = (Vec::new(), at);
+                    while let Some(&(one, next)) = met.get(down).filter(|_| down != 0) {
+                        over.push(one);
+                        down = next;
+                    }
+                    return Some((feed, over));
+                }
+                if matches!(self.carries_on(feed), Ok(Some(_))) {
+                    met.push((feed, at));
+                }
+            }
+            at += 1;
+        }
+        None
+    }
+
+    /// The growth that reaches the sender of `line`, none where none does.
+    fn growth_into(&mut self, line: LineRef<'m>) -> Result<Option<Growth>, Gap> {
+        let Some((from, over)) = self.grower(line) else {
+            return Ok(None);
+        };
+        let Rate::Grows(mut growth) = self.rate(from)? else {
+            return Ok(None);
+        };
+        for one in over {
+            if let Some(carries) = self.carries_on(one)? {
+                growth = self.carried(one, growth, &carries.said());
+            }
+        }
+        Ok(Some(growth))
     }
 
     /// The growth of `upstream` carried on over `line`, whose sender makes
@@ -468,61 +555,58 @@ impl<'m> Rates<'m> {
         }
     }
 
-    /// The calls that arrive over `feeds` each millisecond: rate × copies ×
-    /// tries, or the first feed's whose calls grow without bound, which
-    /// stands whatever the other feeds compute.
-    fn arrivals(&mut self, feeds: &[LineRef<'m>]) -> Result<Rate, Gap> {
-        let mut sum = Ok(Rate::Counted(Count::of(Rational::from(0))));
+    /// The calls that arrive over `feeds`, none of which grow, each
+    /// millisecond: rate × copies × tries.
+    fn arrivals(&mut self, feeds: &[LineRef<'m>]) -> Result<Count, Gap> {
+        let mut sum = Count::of(Rational::from(0));
         for &line in feeds {
-            let calls = self.rate(line).and_then(|rate| match rate {
-                Rate::Counted(rate) => {
-                    let (copies, tries) = self.copies_tries(line)?;
-                    let calls = (rate.times(copies)).and_then(|calls| calls.times(tries));
-                    calls
-                        .map(Rate::Counted)
-                        .ok_or_else(|| Gap::of(line, Why::Overflow))
-                }
-                Rate::Grows(growth) => Ok(Rate::Grows(growth)),
-            });
-            sum = match (sum, calls) {
-                (Ok(Rate::Grows(chain)), _) | (_, Ok(Rate::Grows(chain))) => Ok(Rate::Grows(chain)),
-                (Err(gap), _) | (_, Err(gap)) => Err(gap),
-                (Ok(Rate::Counted(held)), Ok(Rate::Counted(calls))) => (held.plus(calls))
-                    .map(Rate::Counted)
-                    .ok_or_else(|| Gap::of(line, Why::Overflow)),
+            let Rate::Counted(rate) = self.rate(line)? else {
+                return Err(Gap::of(line, Why::Rate));
             };
+            let (copies, tries) = self.copies_tries(line)?;
+            sum = (rate.times(copies))
+                .and_then(|calls| calls.times(tries))
+                .and_then(|calls| sum.plus(calls))
+                .ok_or_else(|| Gap::of(line, Why::Overflow))?;
         }
-        sum
+        Ok(sum)
     }
 
-    /// The calls the functions that the ops arriving at `line`'s sender
-    /// run make over it: to its receiver, or to an op it carries.
-    fn fan(&mut self, line: LineRef<'m>) -> Fan {
+    /// The calls the function of each op arriving at `line`'s sender makes
+    /// over it: to its receiver, or to an op it carries.
+    fn made_over(&self, line: LineRef<'m>) -> Vec<MadeOver<'m>> {
         let to = line.to().sym();
         let carried: Vec<Sym> = line.ops().map(|op| op.sym()).collect();
         let over = |site: &&Site| site.to == to || carried.contains(&site.to);
-        let mut fan = Fan::default();
-        let handlers = self.handlers;
-        let tries = self.copies_tries_said(line).text(" over the flow");
+        let handlers: &'m Handlers = self.handlers;
+        let mut made = Vec::new();
         for feed in line.feeds() {
             for op in feed.ops() {
-                let Some(handler) = handlers.of(op.sym()) else {
-                    continue;
-                };
-                let sites: Vec<&Site> = handler.sites.iter().filter(over).collect();
-                let grows: Vec<&Site> = (sites.iter().copied()).filter(|site| site.grows).collect();
-                fan.bounded |= sites.len() > grows.len();
-                if grows.is_empty() {
-                    continue;
+                if let Some(handler) = handlers.of(op.sym()) {
+                    let sites = handler.sites.iter().filter(over).collect();
+                    made.push((feed, op, handler, sites));
                 }
-                for quota in grows.iter().filter_map(|site| site.quota.as_ref()) {
-                    if !fan.quotas.contains(quota) {
-                        fan.quotas.push(quota.clone());
-                    }
-                }
-                let why = self.why_grows((feed, op), handler, (&grows, &tries));
-                fan.grows.push(why);
             }
+        }
+        made
+    }
+
+    /// Why the calls of `line`'s own sender over it grow, where they do.
+    fn fan(&mut self, line: LineRef<'m>) -> Fan {
+        let mut fan = Fan::default();
+        let tries = self.copies_tries_said(line).text(" over the flow");
+        for (feed, op, handler, sites) in self.made_over(line) {
+            let grows: Vec<&Site> = sites.into_iter().filter(|site| site.grows).collect();
+            if grows.is_empty() {
+                continue;
+            }
+            for quota in grows.iter().filter_map(|site| site.quota.as_ref()) {
+                if !fan.quotas.contains(quota) {
+                    fan.quotas.push(quota.clone());
+                }
+            }
+            let why = self.why_grows((feed, op), handler, (&grows, &tries));
+            fan.grows.push(why);
         }
         fan
     }
@@ -541,10 +625,13 @@ impl<'m> Rates<'m> {
             .cite(op.path())
             .text(" from ")
             .cite(feed.from().path());
-        if let Ok(Rate::Counted(Count {
-            counted: rate,
-            uncounted: false,
-        })) = self.rate(feed)
+        // A feed whose calls grow has no rate to say, and may rest on this flow.
+        let has_rate = !self.grows_itself(feed) && self.grower(feed).is_none();
+        if has_rate
+            && let Ok(Rate::Counted(Count {
+                counted: rate,
+                uncounted: false,
+            })) = self.rate(feed)
         {
             let per_second = rate.checked_mul(Rational::from(1000)).ok();
             if let Some(per_second) = per_second {

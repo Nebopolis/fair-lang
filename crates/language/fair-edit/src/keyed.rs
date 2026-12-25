@@ -369,6 +369,12 @@ impl Keyed {
         &self.rows
     }
 
+    /// Whether a node's row is in doubt after following, so the node has no key.
+    #[must_use]
+    pub fn has_doubt(&self) -> bool {
+        !self.doubted.is_empty()
+    }
+
     /// Each node whose row is in doubt after following, by its file and line.
     pub(crate) const fn doubted(&self) -> &BTreeMap<(DesignPath, NonZeroU32), Doubted> {
         &self.doubted

@@ -86,8 +86,9 @@ impl ShortHash {
         todo!()
     }
 
-    /// The top 32 bits of the 128-bit FNV-1a hash of `text`, which spreads a
-    /// long text's tokens further than [`ShortHash::of`].
+    /// The 128-bit FNV-1a hash of `text`, which spreads a long text's tokens
+    /// further than [`ShortHash::of`], folded so that a change of any letter
+    /// reaches it. The top bits alone do not hold the last letter.
     #[must_use]
     pub fn wide(text: &str) -> ShortHash {
         todo!()
@@ -103,6 +104,12 @@ impl ShortHash {
     /// bytes that differ only at their end get unlike hashes.
     #[must_use]
     pub(crate) fn spread(digest: Digest) -> ShortHash {
+        todo!()
+    }
+
+    /// The top 32 bits of `bits` after `MurmurHash3`'s finalizer, which every
+    /// bit of them reaches.
+    fn mixed(bits: u64) -> ShortHash {
         todo!()
     }
 }

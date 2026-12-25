@@ -547,7 +547,7 @@ pub struct Prover<'a> {
     /// Solver work and timeline point limits for this prover run.
     limits: ProverLimits,
     /// What else shows a goal.
-    shown_by: Option<Box<dyn Shows<'a> + 'a>>,
+    shown_by: Option<Box<dyn Shows<'a> + Send + Sync + 'a>>,
 }
 
 impl<'a> Prover<'a> {
@@ -573,7 +573,7 @@ impl<'a> Prover<'a> {
 
     /// This, which asks `shown_by` where the solver does not decide a goal.
     #[must_use]
-    pub fn shown_by(mut self, shown_by: impl Shows<'a> + 'a) -> Prover<'a> {
+    pub fn shown_by(mut self, shown_by: impl Shows<'a> + Send + Sync + 'a) -> Prover<'a> {
         todo!()
     }
 

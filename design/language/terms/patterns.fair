@@ -19,7 +19,13 @@ pub enum Test =
   | value_named { of: Sym }
   | written_as { what: Written }
   | numbered { low: PatNum, high: PatNum? }
-  | of_a_type { ty: TyId, bound: LocalRef?, variants: set[VariantId], exact: bool }
+  | of_a_type {
+    ty: TyId,
+    bound: LocalRef?,
+    variants: set[VariantId],
+    holds_a_condition: bool,
+    exact: bool
+  }
   | listed { open_ended: bool }
   | tupled
 pub record PatNum { n: ratio, unit: Sym? }
@@ -56,8 +62,8 @@ pub fn takes_events(p: Pat, events: set[VariantId]) → Result[Taken, Reported]
     | ok { @value } → Result.ok { value = Taken { events = { v }, can_fail = value } }
     | err { error = @why } → Result.err { error = why }
   )
-  | test { how = of_a_type { @variants, etc }, etc }, @all → Result.ok {
-    value = Taken { events = all ∩ variants, can_fail = false }
+  | test { how = of_a_type { @variants, @holds_a_condition, etc }, etc }, @all → Result.ok {
+    value = Taken { events = all ∩ variants, can_fail = holds_a_condition }
   }
   | test { how = value_named { etc }, etc }, @all → Result.ok {
     value = Taken { events = all, can_fail = true }
@@ -177,8 +183,8 @@ fn rests_on_a_part(found: Cover, tys: list[TyId], arms: list[Arm]) → bool = (
 )
 fn widened(p: Pat) → Pat
   | any { @alts } → any { alts = each alt ∈ alts · widened(alt) }
-  | test { how = of_a_type { @ty, @bound, @variants, etc }, @parts } → test {
-    how = of_a_type { ty, bound, variants, exact = true },
+  | test { how = of_a_type { @ty, @bound, @variants, @holds_a_condition, etc }, @parts } → test {
+    how = of_a_type { ty, bound, variants, holds_a_condition, exact = true },
     parts
   }
   | test { @how, @parts } → test { how, parts = each part ∈ parts · widened(part) }

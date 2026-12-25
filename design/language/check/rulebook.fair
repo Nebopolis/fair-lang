@@ -18,7 +18,8 @@ enum Seen =
   | exec { step: Exec }
   | folder { folder: Folder }
   | world_fact { since: Version, assumed: Version }
-  | owned_path { written: Written, owned: Written }
+  | owned_path { written: Place, owned: Place }
+  | hole { hole: Hole }
   | shape_pair { a: Shape, b: Shape, one_imports_the_other: bool }
   | formula { shapes: set[RuleShape] }
   | command_line { line: CommandLine }
@@ -40,7 +41,16 @@ record Sent {
   flows_from_its_sender: bool
 }
 
-enum Looking = secrets | world | deliver | frames | cost
+enum Meanwhile = unstated | not_computed | one_it_may_be | none_it_may_be
+record Hole { is_chosen_among_a_set: bool, meanwhile: Meanwhile }
+fn owes_an_interim(hole: Hole) → bool = (
+  match hole.meanwhile
+  | Meanwhile.unstated → hole.is_chosen_among_a_set
+  | Meanwhile.none_it_may_be → true
+  | _ → false
+)
+
+enum Looking = secrets | world | deliver | frames | cost | levels | refinement | journeys
 record Journey { from: Item, to: Item, hops: set[graph.edge[Item]] }
 fn arrives(journey: Journey) → bool = journey.to ∈ graph.reach(journey.hops, { journey.from })
 
@@ -78,7 +88,8 @@ fn found_of(seen: Seen) → set[SaidCode] = (
     errs(holds_a_step(folder), "levels.form") ∪ errs(names_a_lower_part(folder), "levels.reach")
   )
   | Seen.world_fact { @since, @assumed } → errs(is_later(since, assumed), "world.version")
-  | Seen.owned_path { @written, @owned } → errs(path_overlaps(written, owned), "world.clobbers")
+  | Seen.owned_path { @written, @owned } → errs(place_overlaps(written, owned), "world.clobbers")
+  | Seen.hole { @hole } → errs(owes_an_interim(hole), "open.interim")
   | Seen.shape_pair { @a, @b, @one_imports_the_other } → warns(
     is_copied(a, b, one_imports_the_other),
     "shapes.duplicate"
@@ -128,7 +139,6 @@ const plain_errors: set[text] = {
   "machines.shape",
   "machines.refines",
   "flows.unnamed",
-  "open.interim",
   "surface.ungrouped",
   "surface.global",
   "surface.empty",

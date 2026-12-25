@@ -68,6 +68,24 @@ fn a_secret_given_to_a_set_that_does_not_compute_is_no_leak() {
 }
 
 #[test]
+fn a_level_a_part_and_a_journey_that_do_not_compute_are_said_not_to_be_checked() {
+    let found = found(
+        "use std.world\nconst how: world.design_level = ?\nvia world.level { kind = how }\n\
+        interface Api\n  op Get(int) → int\ncomponent whole\n\
+        const which: KIND[`component`] = ?\ncomponent part\n  \
+        via world.part_of { of = which }\nconst goal: KIND[`op`] = ?\n\
+        world.journey trip { from = Api.Get, to = goal }\n",
+    );
+    for code in [
+        "levels.undecided",
+        "refinement.undecided",
+        "journeys.undecided",
+    ] {
+        assert!(found.iter().any(|one| one == code), "{code}: {found:?}");
+    }
+}
+
+#[test]
 fn a_fact_whose_outside_is_a_hole_is_said_not_to_be_checked() {
     let found = found(
         "use std.observed\ncomponent node\n  via observed.outside\n\

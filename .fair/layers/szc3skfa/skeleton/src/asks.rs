@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use fair_base::Parts as _;
 use fair_lang_base::{Arena, Diagnosed, Fixed, Id, Rational, Reported, Table};
 use fair_lang_derive::Layers;
 use fair_syntax::NodeRef;
@@ -17,10 +18,10 @@ use crate::provide::ProvisionTable;
 use crate::provide::heads::ProviderHead;
 use crate::role::TypeRoles;
 use fair_core_ids::{LayerEntries, Layered, Owns};
-use fair_names::layout::{LaidOut, Layout, Layouts};
+use fair_names::layout::{LaidOut, Layout, Layouts, Taken};
 use fair_names::scope::ScopeId;
 use fair_names::symbols::{
-    FieldId, InterfaceId, ProvisionId, RecordId, Sym, TypeParamId, UnitId, VariantId,
+    FieldId, Generic, InterfaceId, ProvisionId, RecordId, Sym, TypeParamId, UnitId, VariantId,
 };
 
 /// The id of a refinement.
@@ -229,6 +230,20 @@ impl<'a> Records<'a> {
     pub(crate) fn laid<H: LaidOut>(self, of: H) -> Option<&'a Layout<H::Member, H>> {
         todo!()
     }
+
+    /// The types the lines of the record or enum `of` give, with its own
+    /// type parameters: each field's, and each record's it takes fields from.
+    fn held_by(self, of: Generic) -> Vec<TyId> {
+        todo!()
+    }
+
+    /// Whether the record or enum `of` holds itself, or another that does,
+    /// at types that grow without end, as `nest[T]` with a field of type
+    /// `nest[list[T]]`. Its type parameters then stand for one another in a
+    /// circle, and one of them stands inside the type given for the next.
+    pub(crate) fn grows(self, types: &Types, of: Generic) -> bool {
+        todo!()
+    }
 }
 
 /// The walk of [`SignedFiles::said_of`](crate::SignedFiles::said_of).
@@ -236,9 +251,23 @@ pub(crate) struct Asking<'a> {
     records: Records<'a>,
     types: &'a Types,
     path: Vec<PartStep>,
-    /// The record and enum instantiations being read, so a recursive type ends.
-    within: Vec<(Sym, Vec<TyId>)>,
+    /// The record and enum instantiations being read, so a recursive type
+    /// ends: each with its arguments as its line writes them, and as
+    /// [`closed`] does.
+    within: Vec<(Generic, Vec<TyId>, Vec<TyId>)>,
     found: Said,
+}
+
+/// Writes to `out` what `ty` is where `env` reads it: the type, and what each
+/// type parameter in it stands for, in order. Two types that write alike
+/// are one type.
+fn closed(
+    types: &Types,
+    ty: TyId,
+    env: Option<&TypeFrame<'_, crate::kind::NoVar>>,
+    out: &mut Vec<TyId>,
+) {
+    todo!()
 }
 
 impl<'a> Asking<'a> {
@@ -254,6 +283,19 @@ impl Asking<'_> {
     }
 
     fn ty(&mut self, ty: TyId, env: Option<&TypeFrame<'_, crate::kind::NoVar>>) {
+        todo!()
+    }
+
+    /// Opens `of` at `args` to be read, where it is not being read at them,
+    /// written alike and standing for the same types. What a type that grows
+    /// as it nests is given stands for another type each time, so there the
+    /// writing alone decides.
+    fn enters(
+        &mut self,
+        of: Generic,
+        args: &[TyId],
+        env: Option<&TypeFrame<'_, crate::kind::NoVar>>,
+    ) -> bool {
         todo!()
     }
 

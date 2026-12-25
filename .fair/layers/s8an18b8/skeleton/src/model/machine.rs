@@ -656,12 +656,6 @@ impl Frame {
     pub const fn kept(&self) -> bool {
         todo!()
     }
-
-    /// Whether the step surely writes it, decided for each.
-    #[must_use]
-    pub const fn written(&self) -> bool {
-        todo!()
-    }
 }
 
 /// What a case of a transition asks: each of `holds` holds, each of

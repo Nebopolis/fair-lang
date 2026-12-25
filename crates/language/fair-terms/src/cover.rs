@@ -361,11 +361,23 @@ impl CoverCtx<'_, '_, '_> {
         let Some(built) = built else {
             return Ok(CPat::Never);
         };
+        // A pattern of a record that several records are read as names the
+        // field of one of them: each has it under one name.
+        let symbols = self.types.tables().0.names().symbols();
+        let name = |field: FieldId| symbols.get(field.symbol()).name();
+        let mut tests: Vec<Option<BuiltPat>> = vec![None; built.parts.len()];
+        for (asked, pat) in fields {
+            let at = (built.parts.iter())
+                .position(|(field, _)| field.is_some_and(|field| name(field) == name(*asked)));
+            match at.and_then(|at| tests.get_mut(at)) {
+                Some(test) => *test = Some(*pat),
+                None => return Ok(CPat::Part),
+            }
+        }
         let mut each = Vec::with_capacity(built.parts.len());
-        for (field, ty) in built.parts {
-            let pat = fields.iter().find(|(had, _)| Some(*had) == field);
-            each.push(match pat {
-                Some((_, pat)) => self.lower(*pat, ty)?,
+        for ((_, ty), test) in built.parts.into_iter().zip(tests) {
+            each.push(match test {
+                Some(pat) => self.lower(pat, ty)?,
                 None => CPat::Wild,
             });
         }

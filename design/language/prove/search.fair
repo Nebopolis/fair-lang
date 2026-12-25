@@ -88,18 +88,23 @@ enum SolverSays =
   | model_waits_on_definitions via observed.observed
   | model_lacks_a_call via observed.observed
   | same_inputs_may_keep_it { reads_a_number: bool } via observed.observed
+  | call_may_hold_by_another_choice { reads_a_number: bool } via observed.observed
   | facts_leave_it_free via observed.observed
 
 record Search {
   state: SearchState,
   form: GoalForm,
   refuting: Refuting,
+  asks_a_call: bool,
   asks: NonNeg = 1,
   numbers_passed: NonNeg = 0,
   passed: Passed = Passed.fresh,
   evaluated_false: bool = false,
   definitions_wait: bool
-} where refuting = Refuting.by_stated_facts ⇔ form ∈ GoalForm.refuted_by_stated_facts
+} where (
+  (refuting = Refuting.by_stated_facts ⇔ form ∈ GoalForm.refuted_by_stated_facts)
+  ∧ (asks_a_call ⇒ form = GoalForm.can_take)
+)
 
 const most_refined: int = 8
 const most_numbered: int = 1
@@ -109,14 +114,14 @@ fn may_ask_again(asks: NonNeg) → bool = asks ≤ most_refined
 effect ask_again writes asks
   rule one_more_ask must then asks' = asks + 1
 
-effect go_past(reads_a_number: bool) writes passed, numbers_passed
-  rule the_first_break_passed_stays must then (
+effect go_past(by_another_choice: bool, reads_a_number: bool) writes passed, numbers_passed
+  rule a_write_no_rule_states_is_never_forgotten must then (
     passed'
     = (
-      match (passed, refuting)
-      | (Passed.fresh, Refuting.by_rule) → Passed.past_an_unstated_write
-      | (Passed.fresh, Refuting.by_stated_facts) → Passed.past_a_free_value
-      | (_, _) → passed
+      match (refuting = Refuting.by_rule ∧ ¬ by_another_choice, passed)
+      | (true, _) → Passed.past_an_unstated_write
+      | (false, Passed.fresh) → Passed.past_a_free_value
+      | (false, _) → passed
     )
   )
   rule a_number_passed_counts must then (
@@ -160,17 +165,25 @@ machine searching over Search.state on SolverSays initial asking terminal proved
   asking on same_inputs_may_keep_it { @reads_a_number }
     | (
       may_ask_again(asks) ∧ (¬ reads_a_number ∨ numbers_passed < most_numbered)
-    ) → asking do ask_again, go_past(reads_a_number)
+    ) → asking do ask_again, go_past(false, reads_a_number)
+    | else → left_open
+  asking on call_may_hold_by_another_choice { @reads_a_number }
+    | (
+      asks_a_call ∧ may_ask_again(asks) ∧ (¬ reads_a_number ∨ numbers_passed < most_numbered)
+    ) → asking do ask_again, go_past(true, reads_a_number)
     | else → left_open
   rule only_evaluation_breaks_a_goal must when state = broken then evaluated_false
-  rule a_rule_is_never_kept_by_its_type must when refuting = Refuting.by_rule then (
+  rule a_rule_is_never_kept_by_its_type must when refuting = Refuting.by_rule ∧ ¬ asks_a_call then (
     state ≠ kept ∧ passed ≠ Passed.past_a_free_value
   )
+  rule a_goal_that_passed_a_write_no_rule_states_is_never_kept must when (
+    passed = Passed.past_an_unstated_write
+  ) then refuting = Refuting.by_rule ∧ state ≠ kept
   rule a_proof_past_a_model_is_no_proof must when proves ∧ passed ≠ Passed.fresh then (
     state' ≠ proved
   )
   rule what_is_kept_has_no_model_left must when state' = kept ∧ state ≠ kept then (
-    refuting = Refuting.by_stated_facts
+    refuting = Refuting.by_stated_facts ∨ asks_a_call
   )
   rule the_asks_are_bounded must then asks ≤ most_refined + 1
   rule the_numbers_passed_are_bounded must then numbers_passed ≤ most_numbered

@@ -442,8 +442,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 
     /// The frame the law `defined`, of `of`, is read in, at the moments it is
-    /// of: each of its type parameters is an opaque sort unlike every other,
-    /// which it gives too.
+    /// of. Each type parameter it holds at every type of is an opaque sort
+    /// unlike every other, which it gives too.
     fn law_frame(
         &mut self,
         defined: Defined,

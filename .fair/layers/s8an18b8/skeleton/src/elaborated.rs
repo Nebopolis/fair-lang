@@ -15,7 +15,7 @@ use fair_names::scope::ScopeId;
 use fair_names::standard::StdError;
 use fair_names::symbols::{AnswerId, Callable, Doer, FieldId, Group as _, RecordId};
 use fair_syntax::NodeRef;
-use fair_terms::{Callee, Op, Terms};
+use fair_terms::{CallRef, Callee, Op, Terms};
 use fair_types::SignedFiles;
 use fair_types::read::Reader;
 

@@ -113,6 +113,11 @@ impl Atom {
         todo!()
     }
 
+    /// The place it stands for at its moment, none for any other atom.
+    pub(super) fn place(&self) -> Option<Place> {
+        todo!()
+    }
+
     /// Whether this atom reads `place`, a field under it, or an enclosing
     /// record that contains it, at any moment.
     pub(super) fn overlaps_place(&self, place: &Place) -> bool {

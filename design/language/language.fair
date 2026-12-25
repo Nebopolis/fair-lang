@@ -265,6 +265,7 @@ pub enum Error =
   | no_topic { word: text }
   | none_named
   | base_not_keyed
+  | row_in_doubt { of: Compares }
   | no_row
   | refused { why: text }
 
