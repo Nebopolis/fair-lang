@@ -476,6 +476,12 @@ rule r_broken must then ∀ n ∈ int · twice(n) = n
     );
 }
 
+fn std_loaded() -> Std {
+    let kinds = fixture::kinds().expect("the fixture kinds read");
+    let declarations = Declarations::new(kinds, Vec::new()).expect("no two codes share a spelling");
+    Std::load(&declarations).expect("std loads")
+}
+
 #[test]
 fn each_rule_has_an_outcome_and_one_nothing_is_asked_of_says_so() {
     let std = std_loaded();

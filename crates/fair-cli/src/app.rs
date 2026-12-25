@@ -588,10 +588,6 @@ fn run_check(
             "summary: {errors} errors, {warnings} warnings, {notes} notes in {}",
             files_read(&design)
         )?;
-        // The rules' standings are those of a check with the usual limits.
-        if matches!(scope, None | Some(".")) && limits == ProverLimits::defaults() {
-            writeln!(out, "{}", design.audit(&checked).rules_said())?;
-        }
     }
 
     Ok(if ok { Outcome::Pass } else { Outcome::Fail })

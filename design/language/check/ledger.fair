@@ -17,9 +17,11 @@ enum Skip =
   | failed { error: DesignError }
   | no_model { error: DesignError }
   | contract
+  | of_call
+  | nothing { untaken: list[Node] }
   | `may`
   | assumed
-  subset owes_nothing = contract | `may` | assumed
+  subset owes_nothing = contract | of_call | `may` | assumed
 
 record Draft { found: map[Key, Finding], entries: list[Entry], costs: list[CommandCost] }
 
@@ -128,6 +130,8 @@ fn outcome_of(entry: Entry, prover: Prover) → SaidOutcome = (
 fn row_outcome(outcome: Outcome) → RowOutcome = (
   match outcome
   | Outcome.not_asked { why = Skip.assumed } → RowOutcome.assumed
+  | Outcome.not_asked { why = Skip.contract } → RowOutcome.of_call
+  | Outcome.not_asked { why = Skip.of_call } → RowOutcome.of_call
   | Outcome.not_asked { etc } → RowOutcome.not_asked
   | Outcome.asked { @decided, etc } → (
     match decided.ruling()
@@ -197,12 +201,14 @@ fn code_fixed(word: text, code: text, severity: Severity) → Code = Code {
 }
 
 const fault_code: Code = code_fixed("checker", "fault", Severity.warning)
+const unasked_code: Code = code_fixed("steps", "unasked", Severity.warning)
 const stated_code: Code = code_fixed("steps", "stated", Severity.gap)
 const stated_undecided_code: Code = code_fixed("steps", "stated_undecided", Severity.gap)
 const up_to_code: Code = code_fixed("steps", "up_to", Severity.gap)
 
 fn code_of(row: Row) → Code? = (
   match row.outcome
+  | Outcome.not_asked { why = Skip.nothing { etc } } → unasked_code
   | Outcome.not_asked { @why } → (
     match why ∈ Skip.owes_nothing | true → none | false → row.entry.undecided
   )
