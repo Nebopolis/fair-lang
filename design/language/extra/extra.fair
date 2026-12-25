@@ -1,13 +1,24 @@
 # fair
 via deliver.code { path = "../crates/language/fair-extra", adopted = true, lang = rust }
 use std.sets
+use std.strings
 
 section world_models_shipped_beside_std
 
 pub fn extra_version → text = "0.1"
 pub record ExtraModule { name: text, source: text } where starts_with(source, "# fair")
 pub fn extra_modules → list[ExtraModule] ∈ list[ExtraModule] where (
-  (∀ pair ∈ zip(self, extra_names) · pair.0.name = pair.1) ∧ length(self) = length(extra_names)
+  length(self) = length(models)
+  ∧ (
+    ∀ pair ∈ zip(self, models)
+    · pair.0.name = pair.1.name ∧ strings.contains(pair.0.source, "component " ++ pair.1.stands_for)
+  )
 )
-const extra_names: list[text] = ["anthropic", "claude_code", "linux", "systemd"]
-rule each_model_is_mounted_under_its_own_name must then sets.distinct(extra_names)
+record Model { name: text, stands_for: text }
+const models: list[Model] = [
+  Model { name = "anthropic", stands_for = "anthropic" },
+  Model { name = "claude_code", stands_for = "claude_code" },
+  Model { name = "linux", stands_for = "linux" },
+  Model { name = "systemd", stands_for = "user_manager" }
+]
+rule each_model_is_mounted_under_its_own_name must then sets.distinct(each m ∈ models · m.name)

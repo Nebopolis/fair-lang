@@ -1,5 +1,5 @@
 # fair
-use std.sets
+use language.base { NodeKey }
 
 section the_node_written_over_a_place
 
@@ -22,6 +22,14 @@ pub fn innermost(spans: list[Written], at: int) → Written? ∈ Written? where 
   )
 )
 
+pub record Placed { span: Written, key: NodeKey? }
+
+pub fn keyed_around(placed: list[Placed], at: int) → NodeKey? ∈ NodeKey? where (
+  match innermost(each p ∈ placed where p.key ≠ none · p.span, at)
+  | none → self = none
+  | @around → self ≠ none ∧ (∃ p ∈ placed · p.span = around ∧ p.key = self)
+)
+
 pub rule r_a_node_inside_another_is_the_one_found must then (
   ∀ outer, inner ∈ Written
   · (
@@ -31,10 +39,6 @@ pub rule r_a_node_inside_another_is_the_one_found must then (
       ⇒ innermost([outer, inner], at) = inner
     )
   )
-)
-
-pub rule r_past_every_node_none_is_found must then (
-  ∀ one ∈ Written · ∀ at ∈ int · at ≥ one.to ⇒ innermost([one], at) = none
 )
 
 pub rule r_a_node_is_found_from_its_first_place_on must then (

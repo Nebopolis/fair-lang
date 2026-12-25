@@ -205,7 +205,7 @@ The command exits with code 1. Read the output in this order:
 Correct the program. If a real door may do this, add the line `  open on bolt → locked` to the design instead. Then run `fair fmt design`, because the new transition needs a key.
 
 > [!NOTE]
-> Write a trace line only for a transition that the machine lists. `otherwise stay` lists none, so `fair verify` refuses a line for an event that leaves the door as it is.
+> A trace may also record an event that leaves the door as it is, such as `shut` on a closed door. `otherwise stay` allows it. Give such a line the same `state` and `next`. It covers no transition.
 
 The [integration guide](integration.md) shows how to write traces from a program of your own.
 

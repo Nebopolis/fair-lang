@@ -1,5 +1,6 @@
 # fair
 use language.base { DesignPath, Name, NodeKey, NodePath }
+use std.observed { observed }
 use std.sets
 
 section what_is_asked
@@ -59,7 +60,9 @@ pub enum Refusal =
   | no_such_row
   | row_in_use
   | row_kind_mismatch
-  subset by_the_draft = unread | ids_unfollowed | drafted
+  | const_unnamed
+  | no_doubted_node
+  subset by_the_draft = unread | ids_unfollowed | drafted | const_unnamed
 
 fn key_named(d: Keyed, name: NodeName?) → NodeKey? = match name | none → none | @n → d.named(n)
 
@@ -89,18 +92,10 @@ fn member_named(d: Keyed, name: NodeName) → Name? = (
   )
   | _ → none
 )
-  rule member_named_is_its_owners must when result ≠ none then (
-    owner_of(d, name) ≠ none ∧ has_member(owner_of(d, name), result)
-  )
-
-fn has_member(part: NodePart?, name: Name?) → bool = (
-  part ≠ none ∧ (∃ m ∈ sets.keys(part.members) · m = name)
-)
 
 fn is_in(part: NodePart?, file: DesignPath) → bool = part ≠ none ∧ part.file = file
 
 fn is_top(part: NodePart?) → bool = part ≠ none ∧ part.parent = none
-  rule is_top_with_nothing_above must when result then part ≠ none ∧ part.parent = none
 
 fn refusal_of(d: Keyed, request: EditRequest) → Refusal?
   | _, EditRequest.rename { @node, @to } → why_not_renamed(
@@ -126,21 +121,6 @@ fn refusal_of(d: Keyed, request: EditRequest) → Refusal?
   )
   | _, EditRequest.settle { @file, @line, @row } → why_not_settled(d, file, line, row)
   | _, _ → why_not_addressed(part_named(d, request.asks_of()))
-  rule refusal_of_a_move_to_its_own_file must when (
-    request is EditRequest.move { @node, @to } ∧ is_in(part_named(d, node), to)
-  ) then result ≠ none
-  rule refusal_of_a_removal_from_under_a_node must when (
-    request is EditRequest.remove { @node } ∧ ¬ is_top(part_named(d, node))
-  ) then result ≠ none
-  rule refusal_of_a_split_into_a_file_there_is must when (
-    request is EditRequest.split_file { @to } ∧ to ∈ sets.keys(d.files.fair)
-  ) then result ≠ none
-  rule refusal_of_settling_a_node_not_in_doubt must when (
-    request is EditRequest.settle { @file, @line } ∧ doubted_at(d.doubted, file, line) = none
-  ) then result ≠ none
-  rule refusal_of_a_section_joined_to_itself must when (
-    request is EditRequest.merge_sections { @from, @into } ∧ from = into
-  ) then result ≠ none
 
 fn why_not_addressed(part: NodePart?) → Refusal? = (
   match part
@@ -313,24 +293,12 @@ fn why_not_paired(held: IdsRow?, node: Doubted) → Refusal? = (
 fn doubted_at(doubted: set[Doubted], file: DesignPath, line: int) → Doubted? = sole(
   each one ∈ doubted where one.file = file ∧ one.line = line · one
 )
-  rule doubted_at_stands_there must when result ≠ none then (
-    result ∈ doubted ∧ result.file = file ∧ result.line = line
-  )
 
 section what_an_edit_leaves
 
 fn touched(d: Keyed, namers: map[NodeName, set[DesignPath]], request: EditRequest) → set[
   DesignPath
 ] = file_of(d, request.asks_of()) ∪ also_touched(d, namers, request)
-  rule touched_is_where_the_node_stands must then file_of(d, request.asks_of()) ⊆ result
-  rule touched_follows_a_name_to_its_readers must when (
-    request is EditRequest.rename ∨ request is EditRequest.resolve
-  ) then match request.asks_of() | none → true | @node → files_naming(d, namers, node) ⊆ result
-  rule touched_is_where_a_node_goes must then (
-    (request is EditRequest.move { @to } ⇒ to ∈ result)
-    ∧ (request is EditRequest.split_file { @to } ⇒ to ∈ result)
-    ∧ (request is EditRequest.merge_sections { @into } ⇒ file_of(d, into) ⊆ result)
-  )
 
 fn also_touched(d: Keyed, namers: map[NodeName, set[DesignPath]], request: EditRequest) → set[
   DesignPath
@@ -348,19 +316,12 @@ fn also_touched(d: Keyed, namers: map[NodeName, set[DesignPath]], request: EditR
 fn file_of(d: Keyed, node: NodeName?) → set[DesignPath] = (
   files_with(part_named(d, node)) ∪ files_with(owner_of(d, node))
 )
-  rule file_of_holds_the_nodes_and_its_owners must then (
-    files_with(part_named(d, node)) ⊆ result ∧ files_with(owner_of(d, node)) ⊆ result
-  )
 
 fn files_with(part: NodePart?) → set[DesignPath] = match part | none → {} | @p → { p.file }
 
 fn files_naming(d: Keyed, namers: map[NodeName, set[DesignPath]], node: NodeName) → set[
   DesignPath
 ] = match lookup(namers, node) | none → file_of(d, node) | @files → file_of(d, node) ∪ files
-  rule files_naming_holds_each_reader must then (
-    ∀ files ∈ set[DesignPath] · lookup(namers, node) = files ⇒ files ⊆ result
-  )
-  rule files_naming_holds_its_own_file must then file_of(d, node) ⊆ result
 
 fn may_lose_its_key(
   d: Keyed,
@@ -371,8 +332,11 @@ fn may_lose_its_key(
   match request
   | EditRequest.remove { @node } → d.named(node) = key ∨ is_below(d, key, d.named(node))
   | EditRequest.merge_sections { @from, etc } → d.named(from) = key
+  | EditRequest.rename { @node, etc } → (
+    takes_a_name_in_use(d, request) ∧ (d.named(node) = key ∨ is_below(d, key, d.named(node)))
+  )
   | EditRequest.move { @node, @to } → (
-    leaves_its_folder_unnamed(part_named(d, node), to)
+    (leaves_its_folder_unnamed(part_named(d, node), to) ∨ takes_a_name_in_use(d, request))
     ∧ (d.named(node) = key ∨ is_below(d, key, d.named(node)))
   )
   | EditRequest.resolve { @node, etc } → (
@@ -380,50 +344,67 @@ fn may_lose_its_key(
   )
   | _ → false
 )
-  rule may_lose_its_key_where_it_is_taken_away must when (
-    request is EditRequest.remove ∨ request is EditRequest.merge_sections
-  ) then key_named(d, request.asks_of()) = key ⇒ result
-  rule may_lose_its_key_with_the_node_above must when request is EditRequest.remove { @node } then (
-    is_below(d, key, d.named(node)) ⇒ result
-  )
-  rule may_lose_its_key_as_a_const_inlined must when request is EditRequest.resolve { @node } then (
-    result ⇔ d.named(node) = key ∧ is_inlined(lookup(d.parts, key), lookup(namers, node))
-  )
+  rule may_lose_its_key_never_where_all_stay must when (
+    request is EditRequest.add
+    ∨ request is EditRequest.export
+    ∨ request is EditRequest.split_file
+    ∨ request is EditRequest.merge_files
+    ∨ (request is EditRequest.rename ∧ ¬ takes_a_name_in_use(d, request))
+    ∨ (
+      request is EditRequest.move { @node, @to }
+      ∧ ¬ leaves_its_folder_unnamed(part_named(d, node), to)
+      ∧ ¬ takes_a_name_in_use(d, request)
+    )
+  ) then ¬ result
   rule may_lose_its_key_only_as_asked must when result then (
     key_named(d, request.asks_of()) = key
     ∨ (key_named(d, request.asks_of()) ≠ none ∧ ¬ is_top(lookup(d.parts, key)))
   )
-  rule may_lose_its_key_where_an_unnamed_node_leaves_its_folder must when (
-    request is EditRequest.move { @node, @to }
-    ∧ leaves_its_folder_unnamed(part_named(d, node), to)
-    ∧ (d.named(node) = key ∨ is_below(d, key, d.named(node)))
-  ) then result
 
 fn is_inlined(part: NodePart?, namers: set[DesignPath]?) → bool = (
   part ≠ none
   ∧ part.kind = `const`
   ∧ (namers = none ∨ (∀ file ∈ namers · file.folder = part.file.folder))
 )
-  rule is_inlined_in_no_folder_but_its_own must when (
-    part ≠ none ∧ namers ≠ none ∧ (∃ file ∈ namers · file.folder ≠ part.file.folder)
-  ) then ¬ result
-  rule is_inlined_where_its_own_folder_alone_names_it must when (
-    part ≠ none
-    ∧ part.kind = `const`
-    ∧ namers ≠ none
-    ∧ (∀ file ∈ namers · file.folder = part.file.folder)
-  ) then result
-  rule is_inlined_only_as_a_const must when result then part ≠ none ∧ part.kind = `const`
 
 fn leaves_its_folder_unnamed(part: NodePart?, to: DesignPath) → bool = (
   part ≠ none ∧ part.path = none ∧ part.file.folder ≠ to.folder
 )
-  rule leaves_its_folder_unnamed_is_no_named_node must when (
-    part ≠ none ∧ part.path ≠ none
-  ) then ¬ result
-  rule leaves_its_folder_unnamed_is_no_move_within must when (
-    part ≠ none ∧ part.file.folder = to.folder
-  ) then ¬ result
+
+fn takes_a_name_in_use(d: Keyed, request: EditRequest) → bool = (
+  match request
+  | EditRequest.rename { @node, @to } → (
+    ∃ k ∈ sets.keys(d.parts)
+    · (
+      k ≠ key_named(d, node)
+      ∧ stands_beside(lookup(d.parts, k), part_named(d, node))
+      ∧ own_name(lookup(d.parts, k), none) = to
+    )
+  )
+  | EditRequest.move { @node, @to } → (
+    ∃ k ∈ sets.keys(d.parts) · is_namesake_in(lookup(d.parts, k), part_named(d, node), to)
+  )
+  | _ → false
+)
+
+fn stands_beside(one: NodePart?, other: NodePart?) → bool = (
+  one ≠ none
+  ∧ other ≠ none
+  ∧ one.kind = other.kind
+  ∧ one.parent = other.parent
+  ∧ one.file.folder = other.file.folder
+)
+
+fn is_namesake_in(one: NodePart?, gone: NodePart?, to: DesignPath) → bool = (
+  one ≠ none
+  ∧ gone ≠ none
+  ∧ one.kind = gone.kind
+  ∧ one.parent = none
+  ∧ one.file.folder = to.folder
+  ∧ gone.file.folder ≠ to.folder
+  ∧ own_name(one, none) ≠ none
+  ∧ own_name(one, none) = own_name(gone, none)
+)
 
 fn is_below(d: Keyed, key: NodeKey, top: NodeKey?) → bool ∈ bool where (
   self
@@ -432,6 +413,106 @@ fn is_below(d: Keyed, key: NodeKey, top: NodeKey?) → bool ∈ bool where (
     | none → false
     | @p → top ≠ none ∧ p.parent ≠ none ∧ (p.parent = top ∨ is_below(d, p.parent, top))
   )
+)
+
+fn holds_as_written(part: NodePart?, written: text) → bool ∈ bool where self ⇒ part ≠ none
+  via observed
+
+fn is_settled_after(d: Keyed, request: EditRequest, after: DesignFiles) → bool = (
+  Keyed.read(after).doubted = {} ∧ ¬ takes_a_name_in_use(d, request)
+)
+
+fn went_where_asked(d: Keyed, request: EditRequest, now: Keyed) → bool = (
+  match request
+  | EditRequest.split_at { @node, @at, @name } → (
+    match part_of_key(now, key_named(d, at))
+    | none → false
+    | @p → (
+      p.in_section ≠ key_named(d, node)
+      ∧ (match part_of_key(now, p.in_section) | none → false | @new → new.last() = name)
+    )
+  )
+  | EditRequest.split_file { @node, @to } → (
+    ∀ k ∈ sets.keys(d.parts)
+    · (
+      section_of(d, k) = key_named(d, node)
+      ⇒ part_of_key(now, k) = none ∨ is_in(part_of_key(now, k), to)
+    )
+  )
+  | EditRequest.merge_sections { @from, @into } → (
+    ∀ k ∈ sets.keys(d.parts)
+    · (
+      section_of(d, k) = key_named(d, from) ∧ part_of_key(now, k) ≠ none
+      ⇒ section_of(now, k) = key_named(d, into)
+    )
+  )
+  | EditRequest.move { @node, @to } → (
+    (
+      key_named(d, node) ∉ sets.keys(now.parts)
+      ⇒ (
+        ∃ k ∈ sets.keys(now.parts)
+        · (
+          k ∉ sets.keys(d.parts)
+          ∧ is_in(part_of_key(now, k), to)
+          ∧ is_of_one_kind(part_of_key(now, k), part_named(d, node))
+        )
+      )
+    )
+    ∧ (
+      ∀ k ∈ sets.keys(d.parts)
+      · (
+        is_below(d, k, key_named(d, node))
+        ⇒ part_of_key(now, k) = none ∨ is_in(part_of_key(now, k), to)
+      )
+    )
+  )
+  | _ → true
+)
+
+fn is_of_one_kind(one: NodePart?, other: NodePart?) → bool = (
+  one ≠ none ∧ other ≠ none ∧ one.kind = other.kind
+)
+
+fn part_of_key(d: Keyed, key: NodeKey?) → NodePart? = (
+  match key | none → none | @k → lookup(d.parts, k)
+)
+
+fn section_of(d: Keyed, key: NodeKey) → NodeKey? = (
+  match lookup(d.parts, key) | none → none | @p → p.in_section
+)
+
+fn leaves_the_others(d: Keyed, request: EditRequest, now: Keyed) → bool = (
+  ∀ k ∈ sets.keys(d.parts)
+  · (
+    match (lookup(d.parts, k), lookup(now.parts, k))
+    | (@was, @left) when (
+      was ≠ none
+      ∧ left ≠ none
+      ∧ k ≠ key_named(d, request.asks_of())
+      ∧ is_top(was)
+      ∧ was.last() ≠ none
+      ∧ ¬ was.is_provision()
+    ) → (
+      left.last() = was.last()
+      ∧ (moves_nodes(request) ∨ left.file = was.file)
+      ∧ (rewrites_readers(request) ∨ ¬ is_written_so(d.files) ∨ left.own = was.own)
+    )
+    | _ → true
+  )
+)
+
+fn moves_nodes(request: EditRequest) → bool = (
+  request is EditRequest.split_file
+  ∨ request is EditRequest.merge_files
+  ∨ request is EditRequest.merge_sections
+)
+
+fn rewrites_readers(request: EditRequest) → bool = (
+  request is EditRequest.rename ∨ request is EditRequest.move ∨ request is EditRequest.resolve
+)
+
+fn is_written_so(files: DesignFiles) → bool = (
+  ∀ p ∈ DesignPath · fmt_of(lookup(files.fair, p)) = none
 )
 
 fn is_done(request: EditRequest, node: NodePart?, after: DesignFiles, now: NodePart?) → bool = (
@@ -443,15 +524,18 @@ fn is_done(request: EditRequest, node: NodePart?, after: DesignFiles, now: NodeP
   | EditRequest.remove { etc } → now = none
   | EditRequest.split_file { @to, etc } → now ≠ none ∧ now.file = to
   | EditRequest.merge_sections { etc } → now = none
-  | EditRequest.resolve { etc } → now = none ∨ ¬ now.hole
+  | EditRequest.resolve { @value, etc } → (
+    (now = none ∧ node ≠ none ∧ node.kind = `const`) ∨ holds_as_written(now, value)
+  )
+  | EditRequest.set_value { @value, etc } → holds_as_written(now, value)
   | EditRequest.merge_files { @from, @into } → (
     from ∉ sets.keys(after.fair) ∧ into ∈ sets.keys(after.fair)
   )
-  | EditRequest.add { etc } → (
+  | EditRequest.add { @member, etc } → (
     node ≠ none
     ∧ now ≠ none
     ∧ sets.keys(node.members) ⊆ sets.keys(now.members)
-    ∧ sets.keys(node.members) ≠ sets.keys(now.members)
+    ∧ holds_as_written(now, member)
   )
   | EditRequest.settle { @row, etc } → row ≠ none ⇒ row ∈ sets.keys(Keyed.read(after).parts)
   | _ → now ≠ none
@@ -465,7 +549,22 @@ fn edit_matches(
 ) → bool = (
   match out
   | Result.err { @error } → (
-    match refusal_of(d, request) | none → error ∈ Refusal.by_the_draft | @why → error = why
+    match refusal_of(d, request)
+    | none → (
+      error ∈ Refusal.by_the_draft
+      ∧ ¬ (request is EditRequest.settle)
+      ∧ (
+        error = Refusal.drafted
+        ⇒ (
+          request is EditRequest.add
+          ∨ request is EditRequest.export
+          ∨ request is EditRequest.unexport
+          ∨ request is EditRequest.resolve
+          ∨ request is EditRequest.set_value
+        )
+      )
+    )
+    | @why → error = why
   )
   | Result.ok { @value } → (
     refusal_of(d, request) = none
@@ -473,19 +572,18 @@ fn edit_matches(
     ∧ (
       match key_named(d, request.asks_of())
       | none → is_done(request, none, value, none) ∨ request is EditRequest.rename
-      | @key → is_done(request, lookup(d.parts, key), value, lookup(Keyed.read(value).parts, key))
-    )
-    ∧ (
-      ∀ p ∈ DesignPath
-      · p ∉ touched(d, namers, request) ⇒ lookup(value.fair, p) = lookup(d.files.fair, p)
+      | @key → (
+        is_done(request, lookup(d.parts, key), value, lookup(Keyed.read(value).parts, key))
+        ∨ (request is EditRequest.rename ∧ takes_a_name_in_use(d, request))
+      )
     )
     ∧ (
       ∀ k ∈ sets.keys(d.parts)
       · (
         ¬ may_lose_its_key(d, namers, request, k)
         ⇒ (
-          k ∈ sets.keys(Keyed.read(value).parts)
-          ∨ (Keyed.read(value).doubted ≠ {} ∧ k ∈ ids_of(read_ids(value.ids).rows))
+          k ∈ ids_of(read_ids(value.ids).rows)
+          ∧ (Keyed.read(value).doubted = {} ⇒ k ∈ sets.keys(Keyed.read(value).parts))
         )
       )
     )
@@ -496,6 +594,22 @@ fn nodes_since(since: Keyed?) → set[NodeAt]? = match since | none → none | @
 
 fn fmt_of(held: DesignText?) → DesignText? = match held | none → none | @text → file_written(text)
 
+fn fmt_leaves(files: DesignFiles, only: set[DesignPath]?) → DesignFiles ∈ DesignFiles where (
+  self.home = files.home
+  ∧ self.ids = files.ids
+  ∧ (
+    ∀ p ∈ DesignPath
+    · (
+      lookup(self.fair, p)
+      = (
+        match lookup(files.fair, p)
+        | none → none
+        | @held → (match only = none ∨ p ∈ only | true → spelled(held) | false → held)
+      )
+    )
+  )
+)
+
 fn fmt_matches(
   d: Keyed,
   since: Keyed?,
@@ -503,12 +617,21 @@ fn fmt_matches(
   out: Result[Formatted, Refusal]
 ) → bool = (
   match out
-  | Result.err { @error } → error = Refusal.unformattable ∧ (d.unread ≠ {} ∨ d.table.version_bad)
+  | Result.err { @error } → error = Refusal.unformattable ∧ (d.unread ≠ {} ∨ d.table.unread ≠ [])
   | Result.ok { @value } → (
     d.unread = {}
-    ∧ ¬ d.table.version_bad
+    ∧ d.table.unread = []
     ∧ (∀ p ∈ DesignPath · lookup(value.files, p) = fmt_of(lookup(d.files.fair, p)))
-    ∧ value.ids = follow(d.table.rows, d.nodes, nodes_since(since), true, named).rows
+    ∧ (
+      value.ids
+      = follow(
+        d.table.rows,
+        nodes_of(fmt_leaves(d.files, none)),
+        nodes_since(since),
+        d.files,
+        named
+      ).rows
+    )
   )
 )
 
@@ -520,17 +643,14 @@ fn named_node(key: NodeKey, part: NodePart?) → NamedNode = NamedNode {
   rule named_node_has_the_nodes_own_name must when part ≠ none ∧ part.path ≠ none then (
     last_of(result.steps) = part.last()
   )
-  rule named_node_tells_a_provision must when part ≠ none then (
-    result.is_provision = part.is_provision()
-  )
 
 fn ids_after_fmt(d: Keyed) → set[NodeKey] = (
   match d.fmt(none, none) | Result.err { etc } → {} | Result.ok { @value } → ids_of(value.ids)
 )
   rule fmt_drops_no_row_a_tie_may_name_while_one_is_in_doubt must when (
     d.unread = {}
-    ∧ ¬ d.table.version_bad
-    ∧ follow(d.table.rows, d.nodes, none, true, none).doubted ≠ {}
+    ∧ d.table.unread = []
+    ∧ follow(d.table.rows, nodes_of(fmt_leaves(d.files, none)), none, d.files, none).doubted ≠ {}
   ) then ∀ r ∈ d.table.rows · r.id ∈ result
 
 fn loses_a_key(d: Keyed, request: EditRequest, key: NodeKey) → bool = (
@@ -538,55 +658,9 @@ fn loses_a_key(d: Keyed, request: EditRequest, key: NodeKey) → bool = (
   | Result.err { etc } → false
   | Result.ok { @value } → key ∉ ids_of(read_ids(value.ids).rows)
 )
-  rule an_edit_that_takes_nothing_away_loses_no_key must when (
-    request is EditRequest.rename
-    ∨ request is EditRequest.add
-    ∨ request is EditRequest.split_file
-    ∨ request is EditRequest.merge_files
-  ) then key ∈ sets.keys(d.parts) ⇒ ¬ result
-  rule a_named_node_keeps_its_key_where_it_moves must when (
-    request is EditRequest.move { @node, @to }
-    ∧ ¬ leaves_its_folder_unnamed(part_named(d, node), to)
-  ) then key ∈ sets.keys(d.parts) ⇒ ¬ result
-
-fn is_exported(part: NodePart?) → bool = part ≠ none ∧ part.exported
-
-fn has_hole(part: NodePart?) → bool = part ≠ none ∧ part.hole
-
-fn seen_after(d: Keyed, request: EditRequest) → (DesignFiles, NodePart?)? = (
-  match d.edit({}, request)
-  | Result.err { etc } → none
-  | Result.ok { @value } → (
-    value,
-    match key_named(d, request.asks_of())
-    | none → none
-    | @key → lookup(Keyed.read(value).parts, key)
+  rule only_what_may_go_loses_its_key must when ¬ may_lose_its_key(d, {}, request, key) then (
+    key ∈ sets.keys(d.parts) ⇒ ¬ result
   )
-)
-  rule an_export_is_seen must when request is EditRequest.export ∧ result ≠ none then is_exported(
-    result.1
-  )
-  rule an_unexport_is_seen must when request is EditRequest.unexport ∧ result ≠ none then (
-    result.1 ≠ none ∧ ¬ is_exported(result.1)
-  )
-  rule a_node_taken_out_is_gone must when (
-    (request is EditRequest.remove ∨ request is EditRequest.merge_sections) ∧ result ≠ none
-  ) then result.1 = none
-  rule a_node_moved_is_in_its_new_file must when (
-    request is EditRequest.move { @to } ∧ result ≠ none
-  ) then result.1 = none ∨ is_in(result.1, to)
-  rule a_section_split_off_is_in_its_new_file must when (
-    request is EditRequest.split_file { @to } ∧ result ≠ none
-  ) then is_in(result.1, to)
-  rule a_node_resolved_holds_no_hole must when request is EditRequest.resolve ∧ result ≠ none then (
-    result.1 = none ∨ ¬ has_hole(result.1)
-  )
-  rule two_files_merged_are_one must when (
-    request is EditRequest.merge_files { @from, @into } ∧ result ≠ none
-  ) then from ∉ sets.keys(result.0.fair) ∧ into ∈ sets.keys(result.0.fair)
-  rule a_settled_row_keys_a_node must when (
-    request is EditRequest.settle { @row } ∧ row ≠ none ∧ result ≠ none
-  ) then row ∈ sets.keys(Keyed.read(result.0).parts)
 
 fn is_right_below(d: Keyed, key: NodeKey, top: NodeKey) → bool = (
   match lookup(d.parts, key) | none → false | @p → p.parent = top

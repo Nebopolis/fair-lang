@@ -66,13 +66,13 @@ jobs:
 ```
 
 > [!NOTE]
-> The `v1.0.0` archive has no `fair questions`, its `fair verify` exits 0 for a design with nothing to verify and for a trace with no event, and its JSON has no `files`. For what this page describes, build from source with `cargo install --locked --git https://github.com/Nebopolis/fair-lang fair-cli`.
+> The `v1.0.0` archive has no `fair questions`, and its JSON has no `files`. Its `fair verify` exits 0 for a design with nothing to verify, for a trace with no event, for a design with a file that does not parse, and for full coverage by a probe that never ran. It also does not check the values in `fields`, and it refuses a trace line for an event that changes nothing. For what this page describes, build from source with `cargo install --locked --git https://github.com/Nebopolis/fair-lang fair-cli`.
 
 - `fair fmt --check` writes nothing. It names each file that `fair fmt` would change and exits 1. To repair that, run `fair fmt design` and commit the result with `design/meta/`. That folder holds the key of each part of the design, a fixed short name that stays when you rename the part.
 - `fair check` looks for mistakes and tries to prove each rule. An error or a warning fails it. A note does not. A rule that `fair` can neither prove nor refute is a warning, so it fails too.
 - `fair verify` walks through every state of each state machine in the design. With `--probes` it also runs the files in `verify/probes/`, next to `design/`.
 
-`fair verify` exits 2 when it has nothing to do. Drop `--probes --require-coverage` if your design has no probe file. Drop the whole last step if it has neither a probe file nor a state machine.
+`fair verify` exits 2 when it has nothing to do, and when a file of the design does not parse. Drop `--probes --require-coverage` if your design has no probe file. Drop the whole last step if it has neither a probe file nor a state machine.
 
 You can run the same commands on your own computer first:
 
@@ -213,8 +213,8 @@ The first line, `# fair-trace 1`, names the version of the format. Each line aft
 | `event` | yes | The event, or `INIT` for a line that only states the first state |
 | `next` | yes | The state after the step |
 | `instance` | no, but always write it | Which object took the step, such as one door of many. Without it, `fair` does not check that a step starts in the state where the last step ended. |
-| `fields` | no | Fields of the machine's state record with their values. `fair` checks that the record has a field of each name, that the step's effects allow each value, and that the step's guard holds of the values before it. |
-| `inputs` | no | The values the step's event brought, by the name the event gives each, such as `{"late": true}`. `fair` checks that the step's guard holds of them. |
+| `fields` | no | Fields of the machine's state record with their values after the step. `fair` checks that the record has a field of each name. It also checks the value of a `bool` or an enum that a step or a rule of the machine uses. Other values can stay [not checked](#when-not-all-is-checked), and the run then says so. |
+| `inputs` | no | The values the step's event brought, by the name the event gives each, such as `{"late": true}`. `fair` checks that the step's guard holds of each `bool` or enum among them that a guard uses. |
 | `actions` | no | The calls your program made in the step. The design must declare each one on that transition. |
 | `span_ms` | no | How long the step took, in whole milliseconds. `fair` does not judge it. |
 
@@ -243,7 +243,12 @@ These are all the ways a trace can fail:
 | `jumped from ... to ...` | A step of this instance does not start where its last step ended |
 | `started in ...` or `first step left ...` | The instance does not begin in an initial state |
 | `unknown machine ...` | The design has no machine of that name |
+| `... may be each of ...` | Several machines have that last name. Write the whole path |
 | `has no declared state field ...` | `fields` names a field the state record does not have |
+| `records ... which is none of its values` | A field holds a value its type does not have |
+| `records ... in the state ...` | The state in `fields` is not the one in `next` |
+| `takes ... after which ... is ...` | The step gives the field another value than the one recorded |
+| `takes ... whose guard is false of ...` | The fields recorded before the step do not meet the transition's condition |
 | `observed unmodeled action ...` | `actions` names a call the transition does not declare |
 | `invalid JSONL trace line` | The line is not JSON, or a field is missing or has the wrong type |
 | `trace header version ...` | The first line names a version other than 1. `fair` reads no further. |
@@ -265,9 +270,26 @@ checked 1 machines in 1 .fair files
 [exit 1]
 ```
 
-`conformant` says that every step is allowed. The run still fails, because the coverage is not full. A state machine that the trace never names does not fail the run. A trace file with no event exits 2.
+`conformant` says that every step is allowed. The run still fails, because the coverage is not full. A step on which the machine stays as it is, by `otherwise stay`, is allowed too, and covers no transition. A state machine that the trace never names does not fail the run. A trace file with no event exits 2.
 
 To see a trace that covers everything, let `fair` write one with `fair verify examples/todo/design --witnesses todo.jsonl`.
+
+### When not all is checked
+
+`fair` cannot always check every part of a step. The trace may leave out a field. The design may also hold a condition that is not in the model, the simpler form of the machine that `fair verify` works on. The verdict is then not `conformant`:
+
+```console
+$ fair verify examples/todo/design --witnesses todo.jsonl
+wrote 38 covering witness events into todo.jsonl
+...
+$ fair verify examples/todo/design --traces todo.jsonl
+[builtin-bfs] item_lifecycle: passed (5 states, 25 transitions, diameter 2)
+[trace] todo.jsonl: no mismatch, but not all is checked (38 events, states 5/5, transitions 25/25)
+[trace] item_lifecycle: not checked at 2 steps: a guard may hold a condition the model does not read
+...
+```
+
+The run still exits 0. Read the `not checked` lines. If one says that the trace leaves out a field, let your program record that field in every line. If one says that no step before records a field, also write `instance` in every line, and start each instance with an `INIT` line that holds the field. The other lines name what no trace can show.
 
 ## Check the computer with probes
 
@@ -376,10 +398,9 @@ Set `expect_min` back to 256 before you go on. The bound in the probe and the bo
 
 ### Cover every observed node
 
-The line `grounded 2/2 observed nodes` counts the observed nodes that a probe names as its `node` or its `rule`. With `--require-coverage`, the run fails and names each node that no probe covers. A probe that failed or was contradicted covers nothing.
+The line `grounded 2/2 observed nodes` counts the observed nodes that a probe covers. A probe covers what it names as its `node` and its `rule`, but only when its status is `verified` or `measured`. With `--require-coverage`, the run fails and names each node that no probe covers. So it also fails for a node whose only probe is `unavailable`.
 
-> [!WARNING]
-> An `unavailable` probe counts as covering its nodes. With `allow_unavailable = true`, a run can report full coverage although the command never ran.
+`--require-coverage` needs a trace or probes beside it. Alone, it is a wrong command line and exits 2.
 
 ### Keep what the probes saw
 

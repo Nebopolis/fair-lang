@@ -2,7 +2,8 @@
 use std.graph
 use std.sets
 use std.strings
-use language { MachineTransition, StateFieldSpec }
+use language { MachineTransition }
+use language.sema { FieldValues, StateFieldSpec }
 
 section a_trace_a_program_wrote
 
@@ -71,10 +72,33 @@ fn fields_allow(
   held: map[text, TraceFieldValue],
   ev: TraceEvent,
   t: MachineTransition
-) → bool ∈ bool where held = {} ∧ ev.fields = {} ∧ ev.inputs = {} ⇒ self
+) → bool ∈ bool where held = {} ∧ ev.fields = {} ∧ ev.inputs = {} ∧ t.guard = none ⇒ self
 fn steps_allowed(m: LoweredMachine, held: map[text, TraceFieldValue], ev: TraceEvent) → list[
   MachineTransition
 ] = each t ∈ steps_taken(m, ev) where fields_allow(m, held, ev, t) · t
+fn stays_on(m: LoweredMachine, held: map[text, TraceFieldValue], ev: TraceEvent) → bool = (
+  ev.state = ev.next
+  ∧ (∃ p ∈ m.stays · p.state = ev.state ∧ path_matches(p.event, ev.event))
+  ∧ (
+    ∀ f ∈ m.finite_fields
+    · (
+      known_of(f, held) = none
+      ∨ known_of(f, ev.fields) = none
+      ∨ known_of(f, held) = known_of(f, ev.fields)
+    )
+  )
+)
+fn known_of(field: StateFieldSpec, recorded: map[text, TraceFieldValue]) → text? = (
+  match lookup(recorded, field.name) | none → none | @value → read_as(field, value)
+)
+fn read_as(field: StateFieldSpec, value: TraceFieldValue) → text? ∈ text? where (
+  match (word_of(value) ∈ field.domain, value)
+  | (true, _) → self = word_of(value)
+  | (_, TraceFieldValue.int { etc }) → (
+    self = none ∨ (self ∈ field.domain ∧ field.values = FieldValues.counts)
+  )
+  | _ → self = none
+)
 fn is_modeled(steps: list[MachineTransition], action: text) → bool = (
   ∃ t ∈ steps · ∃ call ∈ t.calls · path_matches(call, action)
 )
@@ -119,12 +143,17 @@ fn step_faults(
 ) → set[TraceMismatchKind] = (
   match steps_allowed(m, held, ev)
   | _ when ev.event = init_event → {}
-  | _ when steps_taken(m, ev) = [] → { TraceMismatchKind.illegal_transition }
-  | [] → { refusal(m, held, ev) }
+  | [] when ¬ stays_on(m, held, ev) → (
+    match steps_taken(m, ev)
+    | [] → { TraceMismatchKind.illegal_transition }
+    | _ → { refusal(m, held, ev) }
+  )
   | @steps → (
     match (
       ∃ a ∈ ev.actions · ¬ is_modeled(steps, a),
-      owed = TraceActions.explicit_adapter ∧ ¬ (∃ t ∈ steps · makes_its_calls(t, ev))
+      owed = TraceActions.explicit_adapter
+      ∧ ¬ (stays_on(m, held, ev) ∧ ev.actions = [])
+      ∧ ¬ (∃ t ∈ steps · makes_its_calls(t, ev))
     )
     | (true, _) → (
       each a ∈ ev.actions
@@ -142,11 +171,11 @@ fn word_of(value: TraceFieldValue) → text = (
   | TraceFieldValue.text { @value } → value
   | TraceFieldValue.null → "none"
 )
-fn holds_a_value_of(m: LoweredMachine, ev: TraceEvent, field: text) → bool ∈ bool where (
+fn holds_a_value_of(m: LoweredMachine, ev: TraceEvent, field: text) → bool = (
   match lookup(ev.fields, field)
-  | none → self
-  | @value when m.phase_field = field → self ⇔ word_of(value) = ev.next
-  | @value → (∀ s ∈ m.finite_fields · s.name = field ⇒ word_of(value) ∈ s.domain) ⇒ self
+  | none → true
+  | @value when m.phase_field = field → word_of(value) = ev.next
+  | @value → (∀ s ∈ m.finite_fields · s.name = field ⇒ read_as(s, value) ≠ none)
 )
 fn values_of(m: LoweredMachine, ev: TraceEvent, field: text) → list[text] = (
   match m.phase_field = field
@@ -219,7 +248,7 @@ rule r_a_step_no_transition_takes_never_conforms must then (
         · (
           ∀ owed ∈ TraceActions
           · (
-            ev.event ≠ init_event ∧ steps_taken(m, ev) = []
+            ev.event ≠ init_event ∧ steps_taken(m, ev) = [] ∧ ¬ stays_on(m, held, ev)
             ⇒ TraceMismatchKind.illegal_transition ∈ event_faults(m, was, held, ev, owed)
           )
         )
@@ -238,8 +267,40 @@ rule r_a_step_its_fields_do_not_allow_never_conforms must then (
         · (
           ∀ owed ∈ TraceActions
           · (
-            ev.event ≠ init_event ∧ steps_allowed(m, held, ev) = []
+            ev.event ≠ init_event ∧ steps_allowed(m, held, ev) = [] ∧ ¬ stays_on(m, held, ev)
             ⇒ event_faults(m, was, held, ev, owed) ≠ {}
+          )
+        )
+      )
+    )
+  )
+)
+rule r_a_machine_may_stay_where_its_design_says must then (
+  ∀ m ∈ LoweredMachine
+  · (
+    ∀ held ∈ map[text, TraceFieldValue]
+    · (
+      ∀ ev ∈ TraceEvent
+      · (
+        ∀ owed ∈ TraceActions
+        · stays_on(m, held, ev) ∧ ev.actions = [] ⇒ step_faults(m, held, ev, owed) = {}
+      )
+    )
+  )
+)
+rule r_a_machine_that_stays_makes_no_call must then (
+  ∀ m ∈ LoweredMachine
+  · (
+    ∀ held ∈ map[text, TraceFieldValue]
+    · (
+      ∀ ev ∈ TraceEvent
+      · (
+        ∀ owed ∈ TraceActions
+        · (
+          ∀ a ∈ ev.actions
+          · (
+            ev.event ≠ init_event ∧ stays_on(m, held, ev) ∧ steps_allowed(m, held, ev) = []
+            ⇒ TraceMismatchKind.unmodeled_action { action = a } ∈ step_faults(m, held, ev, owed)
           )
         )
       )
@@ -305,17 +366,20 @@ fn is_other_version(version: text) → bool = trim(version) ≠ strings.decimal(
 fn is_current(version: text?) → bool = (
   match version | none → true | @written → ¬ is_other_version(written)
 )
+fn took_part(lowered: list[LoweredMachine], events: list[TraceEvent], m: LoweredMachine) → list[
+  TraceEvent
+] = each ev ∈ events where machine_named(lowered, ev.machine) = m · ev
 pub fn trace_report(
   lowered: list[LoweredMachine],
   version: text?,
   events: list[TraceEvent],
+  unread_lines: (int where self ≥ 0),
   owed: TraceActions
 ) → TraceReport ∈ TraceReport where (
   (
-    match version
-    | none → self.events_checked = length(events)
-    | @written when is_other_version(written) → self.events_checked = 0 ∧ self.mismatches ≠ []
-    | _ → self.events_checked = length(events)
+    match is_current(version)
+    | true → self.events_checked = length(events) + unread_lines
+    | false → self.events_checked = 0
   )
   ∧ (each c ∈ self.coverage · c.machine) = (each m ∈ lowered · m.source_name)
   ∧ (∀ g ∈ self.gaps · ∃ m ∈ lowered · g.machine = m.source_name)
@@ -327,6 +391,7 @@ pub fn trace_report(
     self.mismatches = []
     ⇔ (
       is_current(version)
+      ∧ unread_lines = 0
       ∧ (
         ∀ i ∈ 0 .. length(events) - 1
         · (
@@ -359,11 +424,35 @@ pub fn trace_report(
         ⇒ (
           (
             ∀ t ∈ m.transitions
-            · ¬ (∃ ev ∈ events · t ∈ steps_taken(m, ev)) ⇒ t ∈ c.uncovered_transitions
+            · (
+              ¬ (∃ ev ∈ took_part(lowered, events, m) · t ∈ steps_taken(m, ev))
+              ⇒ t ∈ c.uncovered_transitions
+            )
           )
           ∧ (
             ∀ state ∈ m.states
-            · ¬ (∃ ev ∈ events · ev.state = state ∨ ev.next = state) ⇒ state ∈ c.uncovered_states
+            · (
+              ¬ (∃ ev ∈ took_part(lowered, events, m) · ev.state = state ∨ ev.next = state)
+              ⇒ state ∈ c.uncovered_states
+            )
+          )
+          ∧ (
+            is_current(version)
+            ⇒ (
+              ∀ i ∈ 0 .. length(events) - 1
+              · (
+                match nth(events, i)
+                | none → true
+                | @ev → (
+                  machine_named(lowered, ev.machine) = m
+                  ∧ (
+                    steps_allowed(m, fields_before(lowered, events, i), ev) ≠ []
+                    ∨ stays_on(m, fields_before(lowered, events, i), ev)
+                  )
+                  ⇒ c.observed
+                )
+              )
+            )
           )
         )
       )
@@ -375,11 +464,29 @@ fn machine_named(
   name: text
 ) → LoweredMachine? ∈ LoweredMachine? where (
   match self
-  | none → (∀ m ∈ lowered · ¬ answers_to(m, name))
-  | @m → m ∈ lowered ∧ answers_to(m, name)
+  | none → (
+    ∀ m ∈ lowered
+    · (
+      ¬ is_whole_name(m, name)
+      ∧ (path_matches(m.source_name, name) ⇒ ¬ is_only_one(lowered, m, name))
+    )
+  )
+  | @m → (
+    m ∈ lowered
+    ∧ (
+      is_whole_name(m, name)
+      ∨ (
+        path_matches(m.source_name, name)
+        ∧ is_only_one(lowered, m, name)
+        ∧ ¬ (∃ other ∈ lowered · is_whole_name(other, name))
+      )
+    )
+    ∧ (m.source_name = name ∨ ¬ (∃ other ∈ lowered · other.source_name = name))
+  )
 )
-fn answers_to(m: LoweredMachine, name: text) → bool = (
-  path_matches(m.source_name, name) ∨ m.module_name = name
+fn is_whole_name(m: LoweredMachine, name: text) → bool = m.source_name = name ∨ m.module_name = name
+fn is_only_one(lowered: list[LoweredMachine], m: LoweredMachine, name: text) → bool = (
+  ∀ other ∈ lowered · path_matches(other.source_name, name) ⇒ other = m
 )
 fn same_stream(lowered: list[LoweredMachine], a: TraceEvent, b: TraceEvent) → bool = (
   machine_named(lowered, a.machine) = machine_named(lowered, b.machine) ∧ a.instance = b.instance
@@ -439,7 +546,7 @@ pub fn covering_traces(m: LoweredMachine) → list[list[TraceEvent]] ∈ list[li
       ∀ run ∈ self
       · (
         (match first(run) | none → false | @start → start.event = init_event)
-        ∧ trace_report([m], none, run, TraceActions.explicit_adapter).mismatches = []
+        ∧ trace_report([m], none, run, 0, TraceActions.explicit_adapter).mismatches = []
       )
     )
     ∧ (

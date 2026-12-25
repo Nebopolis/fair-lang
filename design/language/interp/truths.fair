@@ -1,9 +1,8 @@
 # fair
+use language.terms { Logic, apply, settled_left, settled_right }
 use language.value { NoValue }
 
 section truths
-
-enum Logic = conj | disj | implies | iff
 
 pub enum Side = known { holds: bool } | open | without { why: NoValue }
 
@@ -13,28 +12,18 @@ pub fn side_of(answered: Readout[bool], unread: NoValue) → Side
   | Readout.unread, @why → Side.without { why }
   | Readout.own, _ → Side.open
 
-fn apply(how: Logic, left: bool, right: bool) → bool
-  | conj, _, _ → left ∧ right
-  | disj, _, _ → left ∨ right
-  | implies, _, _ → left ⇒ right
-  | iff, _, _ → left ⇔ right
+fn settled_by_left(how: Logic, left: Side) → bool? = (
+  match left | Side.known { @holds } → settled_left(how, holds) | _ → none
+)
 
-fn settled_left(how: Logic, left: Side) → bool?
-  | conj, Side.known { holds = false } → false
-  | disj, Side.known { holds = true } → true
-  | implies, Side.known { holds = false } → true
-  | _, _ → none
+fn settled_by_right(how: Logic, right: Side) → bool? = (
+  match right | Side.known { @holds } → settled_right(how, holds) | _ → none
+)
 
-fn settled_right(how: Logic, right: Side) → bool?
-  | conj, Side.known { holds = false } → false
-  | disj, Side.known { holds = true } → true
-  | implies, Side.known { holds = true } → true
-  | _, _ → none
-
-fn reads_right(how: Logic, left: Side) → bool = settled_left(how, left) = none
+fn reads_right(how: Logic, left: Side) → bool = settled_by_left(how, left) = none
 
 fn join(how: Logic, left: Side, right: Side) → Side = (
-  match (settled_left(how, left), settled_right(how, right), left, right)
+  match (settled_by_left(how, left), settled_by_right(how, right), left, right)
   | (@l, _, _, _) when l ≠ none → Side.known { holds = l }
   | (_, @r, _, _) when r ≠ none → Side.known { holds = r }
   | (_, _, Side.without { @why }, _) → Side.without { why }

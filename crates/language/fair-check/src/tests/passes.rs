@@ -1,0 +1,254 @@
+//! Designs that are wrong, each of which the check finds, and beside each the
+//! design nearest to it that is right.
+
+use super::{Design, Outcome, find};
+use fair_base::Plainly;
+use fair_sema::model::declared::kind;
+
+/// Each finding of the design `text` of the severity error or a warning, by
+/// its code, with its words.
+fn found(text: &str) -> Vec<(String, String)> {
+    let design = Design::load(text);
+    let diags: Vec<_> = design.diags().into_iter().collect();
+    assert!(diags.is_empty(), "the design reads: {diags:?}");
+    let checked = design.checked();
+    let failing = checked.findings().filter(|shown| shown.severity().fails());
+    let each = failing.map(|shown| {
+        let words = Plainly(&shown.message()).to_string();
+        (shown.code().to_string(), words)
+    });
+    each.collect()
+}
+
+/// How many findings of `text` say that a step breaks `named`.
+#[track_caller]
+fn breaks(text: &str, named: &str, times: usize) {
+    let found = found(text);
+    let said = (found.iter()).filter(|(code, words)| {
+        (code == "steps.breaks" || code == "composition.breaks") && words.contains(named)
+    });
+    assert_eq!(said.count(), times, "of {named}: {found:?}\n{text}");
+}
+
+/// A machine whose step on `drop` goes to `to` and calls `spoil`, held to the
+/// folder's rule `small`.
+fn dropping(to: &str, more: &str) -> String {
+    format!(
+        "use std.observed\n\
+         enum phase = open | shut\n\
+         enum ev = close via observed.observed | drop via observed.observed\n\
+         record task {{ state: phase, tries: int }}\n\
+         var n: int\n\
+         effect spoil writes n\n  rule spoiled must then n' = 9\n\
+         machine m over task.state on ev initial open terminal shut otherwise stay\n\
+         \x20 open on ev.close → shut\n  open on ev.drop → {to}\n{more}"
+    )
+}
+
+#[test]
+fn a_step_that_exits_or_refuses_is_held_to_the_rules_over_what_it_writes() {
+    let small = "rule small must then n ≤ 5\n";
+    for to in ["open", "stay", "refuse", "exit"] {
+        breaks(&dropping(&format!("{to} do spoil"), small), "a.small", 1);
+    }
+    // A step rule and an event rule are asked across them too.
+    let grows = "rule grows for m must then n' ≤ n\n";
+    let on_drop = "rule dropped for m must when ev.drop then n' ≤ 5 ∨ n' = n\n";
+    for to in ["refuse", "exit"] {
+        breaks(&dropping(&format!("{to} do spoil"), grows), "grows", 1);
+        breaks(&dropping(&format!("{to} do spoil"), on_drop), "dropped", 1);
+    }
+}
+
+#[test]
+fn a_step_that_refuses_keeps_its_instance_and_one_that_exits_leaves_none() {
+    let few = "rule few for m must then tries ≤ 5\n";
+    let tried = "effect tried writes tries\n  rule counted must then tries' = 9\n";
+    breaks(
+        &dropping("refuse do tried", &format!("{tried}{few}")),
+        "few",
+        1,
+    );
+    breaks(
+        &dropping("exit do tried", &format!("{tried}{few}")),
+        "few",
+        0,
+    );
+    // What a step rule reads of the instance before the step excuses nothing after it.
+    let earlier = "rule earlier for m must when tries = 1 then n' ≤ 5\n";
+    // It breaks at `close` too, which leaves `n` as any state holds it.
+    breaks(&dropping("exit do spoil", earlier), "→ exit", 1);
+}
+
+/// A machine that saves and then sends, with `rules`.
+fn saving(rules: &str) -> String {
+    format!(
+        "use std.observed\nuse std.language\n\
+         enum phase = idle | done\nenum ev = go via observed.observed\n\
+         record task {{ state: phase }}\nvar n: int\nvar other: int\n\
+         effect dirty writes n\n  rule dirtied must then n' = 9\n\
+         effect clean writes n\n  rule cleaned must then n' = 0\n\
+         machine m over task.state on ev initial idle terminal done otherwise stay\n\
+         \x20 idle on go → done do dirty, clean\n{rules}"
+    )
+}
+
+#[test]
+fn a_rule_on_a_crash_or_a_restart_is_asked_wherever_it_stands() {
+    let crash = "must when process_event.crashed then n' ≤ 5\n";
+    breaks(&saving(&format!("rule kept for m {crash}")), "kept", 1);
+    breaks(&saving(&format!("rule kept {crash}")), "kept", 1);
+    let either =
+        "rule kept must when process_event.crashed ∨ process_event.restarted then n' ≤ 5\n";
+    breaks(&saving(either), "kept", 2);
+    let restart = "must when process_event.restarted then n' ≤ 5\n";
+    breaks(&saving(&format!("rule kept for m {restart}")), "kept", 1);
+    breaks(&saving(&format!("rule kept {restart}")), "kept", 1);
+    // A rule over what no step of the machine writes holds it to no crash.
+    let apart = "rule kept must when process_event.crashed then other' = other\n";
+    breaks(&saving(apart), "kept", 0);
+}
+
+/// A writer that saves before it sends, whose copy a reader keeps, with `rules`.
+fn copied(does: &str, rules: &str) -> String {
+    // An effect no step calls reads no instance.
+    let save = if does.contains("save") {
+        "effect save writes n\n  rule saved must then n' = 1\n"
+    } else {
+        ""
+    };
+    format!(
+        "use std.language\n\
+         enum phase = idle | busy\nenum ev = go | stop\n\
+         record item {{ state: phase, n: int }}\nvar kept: list[item]\n\
+         component writer\ncomponent reader\n  var copy: list[item]\n\
+         flow writer → reader {{ item }}\n  via latest\n\
+         {save}effect tell\n  rule told must then send(kept)\n\
+         machine m of writer over item.state on ev initial idle\n\
+         \x20 idle on go → busy do {does}\n  busy on stop → idle do tell\n\
+         \x20 idle on stop → stay\n  busy on go → stay\n\
+         rule catches_up must then ◇ (reader.copy = kept)\n{rules}"
+    )
+}
+
+#[test]
+fn a_crash_before_a_send_leaves_the_copy_behind() {
+    let on_crash = "rule crashed for m must when process_event.crashed then n' ≤ 1\n";
+    let behind = |does, rules| {
+        let found = found(&copied(does, rules));
+        found
+            .iter()
+            .any(|(_, words)| words.contains("sends no `a.item`"))
+    };
+    assert!(!behind("save, tell", ""), "every whole step sends");
+    assert!(behind("save", ""), "a step that never sends");
+    assert!(
+        behind("save, tell", on_crash),
+        "the crash after `save` sends nothing"
+    );
+    assert!(
+        !behind("tell", on_crash),
+        "the crash after `tell` comes after the send"
+    );
+}
+
+/// A machine whose step calls an effect with the rules `rules` that writes
+/// `m`, a number above 0.
+fn put(rules: &str) -> String {
+    format!(
+        "use std.observed\n\
+         enum phase = idle | busy\nenum ev = go via observed.observed\n\
+         record task {{ state: phase, m: (int where self > 0), n: int, k: int, low: bool }}\n\
+         effect put writes m\n{rules}\
+         machine run over task.state on ev initial idle otherwise stay\n\
+         \x20 idle on go → busy do put\n  busy on go → idle\n"
+    )
+}
+
+#[test]
+fn a_write_that_breaks_its_type_under_a_condition_is_found() {
+    for rules in [
+        "  rule less must then m' < 0\n",
+        "  rule less must then m' = n - 5\n",
+        "  rule less must when n = 5 then m' < 0\n",
+        "  rule less must when n = 5 ∧ k = 7 then m' < 0\n",
+        "  rule less must when n > 100 then m' = 0\n",
+        "  rule some must when n > 3 then m' = 1\n  rule less must when n < 0 ∧ k > n then m' = n\n",
+    ] {
+        assert!(
+            found(&put(rules))
+                .iter()
+                .any(|(code, _)| code == "steps.breaks"),
+            "{rules}{:?}",
+            found(&put(rules))
+        );
+    }
+}
+
+#[test]
+fn a_write_that_a_definition_alone_rules_out_of_its_type_is_found() {
+    let text = "use std.observed\n\
+         enum phase = idle | busy\nenum ev = go via observed.observed\n\
+         record task { state: phase, rows: (list[int] where length(self) < 2) }\n\
+         fn counted(rows: list[int]) → int\n  | [] → 0\n  | [_, ...@rest] → 1 + counted(rest)\n\
+         effect put writes rows\n  rule two must then counted(rows') = 2\n\
+         machine run over task.state on ev initial idle otherwise stay\n\
+         \x20 idle on go → busy do put\n  busy on go → idle\n";
+    let found = found(text);
+    let said = found.iter().any(|(code, _)| code.starts_with("steps."));
+    assert!(said, "no list of fewer than two rows counts two: {found:?}");
+}
+
+#[test]
+fn a_write_no_rule_gives_under_a_condition_keeps_its_type() {
+    for rules in [
+        "  rule more must then m' > n\n",
+        "  rule more must when n = 5 then m' = 1\n",
+        "  rule more must when n > 5 then m' = n\n",
+        "  rule more must when low then m' = 3\n  rule most must when n > k then m' ≥ 2\n",
+    ] {
+        assert_eq!(found(&put(rules)), [], "{rules}");
+    }
+}
+
+#[test]
+fn a_run_goes_by_no_step_that_can_never_be_taken() {
+    let heated = |guard: &str| {
+        found(&format!(
+            "use std.observed\n\
+             enum phase = idle | warm | hot\n\
+             enum ev = heat via observed.observed | jump via observed.observed\n\
+             record job {{ state: phase, n: int }}\n\
+             machine m over job.state on ev initial idle otherwise stay\n\
+             \x20 idle on heat → warm\n  warm on heat → hot\n  hot on heat → idle\n\
+             \x20 idle on jump when {guard} → hot\n\
+             \x20 rule warmed must when state = hot then once (state = warm)\n"
+        ))
+    };
+    let breaks = |found: &[(String, String)]| found.iter().any(|(_, said)| said.contains("warmed"));
+    let never = heated("n > 3 ∧ n < 2");
+    assert!(!breaks(&never), "{never:?}");
+    let sometimes = heated("n > 3 ∧ n < 9");
+    assert!(breaks(&sometimes), "{sometimes:?}");
+}
+
+#[test]
+fn a_law_a_callee_rests_on_is_named_by_its_callers_proof() {
+    let text = "fn base(n: int) → int\n\
+         rule base_is_up must then ∀ n ∈ int · base(n) > 0\n\
+         fn middle(n: int) → (int where self > 0) = base(n)\n\
+         fn top(n: int) → int = middle(n) + 1\n  rule top_is_up must then result > 1\n";
+    let design = Design::load(text);
+    let checked = design.checked();
+    let top = find::<kind::Rule>(design.modelled(), "top_is_up").node();
+    let laws: Vec<String> = (checked.ledger.rows().iter())
+        .filter(|row| row.about().node == top)
+        .filter_map(|row| match row.outcome() {
+            Outcome::Asked { decided, .. } => Some(decided.stated_laws()),
+            Outcome::NotAsked(_) => None,
+        })
+        .flatten()
+        .map(|law| law.path().to_string())
+        .collect();
+    assert_eq!(laws, ["a.base_is_up"]);
+}

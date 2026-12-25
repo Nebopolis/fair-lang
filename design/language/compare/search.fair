@@ -1,4 +1,5 @@
 # fair
+use std.num
 use std.observed { observed }
 
 section the_rounds_of_a_search
@@ -35,3 +36,76 @@ machine searching over Search.found on SearchStep initial looking terminal nothi
   rule r_a_search_past_its_steps_is_spent must when (
     turned { unread = false } ∧ found = looking ∧ left < 0
   ) then found' = spent
+
+section what_a_search_costs
+
+record Work { stated: int, ruled_out: int, values: int, tokens: int }
+
+const steps_a_choice: int = 4
+const tokens_a_step: int = 64
+
+fn steps_of(work: Work) → int = (
+  work.stated
+  + work.ruled_out × steps_a_choice
+  + work.values
+  + num.floor(work.tokens / tokens_a_step)
+)
+  rule steps_of_more_work_are_no_fewer must then (
+    ∀ next ∈ Work
+    · (
+      next.stated ≥ work.stated
+      ∧ next.ruled_out ≥ work.ruled_out
+      ∧ next.values ≥ work.values
+      ∧ next.tokens ≥ work.tokens
+      ⇒ steps_of(next) ≥ result
+    )
+  )
+
+section what_a_candidate_rests_on
+
+enum Side = first | second
+
+fn sides_rested_on(first: bool, second: bool) → set[Side] ∈ set[Side] where (
+  match first ∧ second
+  | true → self = { Side.first, Side.second }
+  | false → (self = { Side.first } ∧ ¬ first) ∨ (self = { Side.second } ∧ ¬ second)
+)
+  rule sides_rested_on_settle_it_alone must then (
+    both_so(
+      match Side.first ∈ result | true → first | false → none,
+      match Side.second ∈ result | true → second | false → none
+    )
+    = (first ∧ second)
+  )
+
+section what_leaves_a_whole_question_open
+
+const nested_most: int = 64
+const written_most: int = 512
+enum Part =
+  | a_term { nested: int }
+  | a_collection { written: int }
+  | a_quotient { divisor: ratio? }
+  | an_extreme
+  | a_name { is_bound: bool }
+
+fn is_unread(part: Part) → bool
+  | a_term { @nested } → nested ≥ nested_most
+  | a_collection { @written } → written > written_most
+  | a_quotient { @divisor } → divisor = none ∨ divisor = 0
+  | an_extreme → true
+  | a_name { @is_bound } → ¬ is_bound
+
+const calls_deep: int = 3
+fn is_read_through(calls_above: int) → bool = calls_above < calls_deep
+
+rule r_a_term_and_a_collection_in_bounds_are_read must then (
+  ∀ size ∈ 0 .. nested_most - 1
+  · (
+    ¬ is_unread(Part.a_term { nested = size })
+    ∧ ¬ is_unread(Part.a_collection { written = written_most - size })
+  )
+)
+rule r_a_body_is_read_as_deep_as_it_may_and_no_deeper must then (
+  ∀ above ∈ 0 .. 4 · is_read_through(above) ⇔ above ∈ { 0, 1, 2 }
+)

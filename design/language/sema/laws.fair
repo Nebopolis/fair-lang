@@ -141,7 +141,7 @@ rule r_a_rule_over_a_run_is_the_progress_checks must then (
 rule r_a_rule_on_an_op_is_known_by_its_occasion must then (
   ∀ route ∈ Route · route.asked_by() is AskingCheck.op ⇒ route.rule.ops() ≠ {}
 )
-rule r_another_machines_rule_over_its_instance_is_not_held must then (
+rule r_the_events_another_machines_rule_names_are_those_of_its_own_instance must then (
   ∀ holding ∈ Holding
   · (
     ∀ stated ∈ StatedRule
@@ -151,7 +151,30 @@ rule r_another_machines_rule_over_its_instance_is_not_held must then (
         stated.route.rule.stands = RuleStands.machine { `of` }
         ∧ `of` ≠ holding.model.id
         ∧ stated.reads.reads_instance()
+        ∧ stated.route.rule.on ≠ []
         ⇒ ¬ holding.holds(stated)
+      )
+    )
+  )
+)
+rule r_a_machine_that_writes_anothers_instances_holds_its_rules_over_them must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ `of` ∈ MachineId
+      · (
+        ∀ many, one ∈ Place
+        · (
+          stated.route.rule.stands = RuleStands.machine { `of` }
+          ∧ `of` ≠ holding.model.id
+          ∧ lookup(holding.others, `of`) = RunsOver { one, many }
+          ∧ stated.reads.reads_instance()
+          ∧ stated.route.rule.on = []
+          ∧ stated.route.held_depth() = ReadDepth.state
+          ∧ (∃ step ∈ holding.model.steps · step.writes.meets_place(many))
+          ⇒ holding.holds(stated)
+        )
       )
     )
   )
@@ -163,7 +186,8 @@ rule r_a_rule_nothing_touches_is_not_held must then (
     · (
       stated.route.rule.stands = RuleStands.design
       ∧ ¬ holding.serves(stated)
-      ∧ ¬ stated.near
+      ∧ ¬ holding.near(stated)
+      ∧ stated.stops_on(holding.process) = {}
       ∧ ¬ holding.is_written(stated.reads)
       ⇒ ¬ holding.holds(stated)
     )
@@ -175,7 +199,7 @@ rule r_a_rule_that_reads_the_clock_is_held_near_it must then (
     ∀ stated ∈ StatedRule
     · (
       stated.route.rule.stands = RuleStands.design
-      ∧ stated.near
+      ∧ holding.near(stated)
       ∧ stated.route.held_depth() = ReadDepth.state
       ∧ stated.reads.meets_place(holding.clock)
       ⇒ holding.holds(stated)
@@ -206,19 +230,21 @@ rule r_an_event_rule_is_asked_only_where_its_event_is_seen must then (
       ∀ step ∈ Step
       · (
         stated.route.rule.on ≠ [] ∧ holding.asks(step, stated)
-        ⇒ (∃ one ∈ step.takes() · one.taken ∈ stated.named_events(holding.held))
+        ⇒ (∃ one ∈ step.completes() · one ∈ stated.named_events(holding.held))
       )
     )
   )
 )
-rule r_a_step_that_ends_writes_no_member must then (
+rule r_an_instance_that_moves_or_exits_changes_the_many must then (
   ∀ holding ∈ Holding
   · (
     ∀ step ∈ Step
     · (
-      (step.ends() ⇒ ¬ holding.writes_member(step))
+      (holding.writes_member(step) ⇒ holding.model.collection ≠ none)
       ∧ (
-        step.moves() ∧ ¬ step.ends() ∧ holding.model.instance.holds(holding.model.state)
+        step.moves()
+        ∧ holding.model.collection ≠ none
+        ∧ holding.model.instance.holds(holding.model.state)
         ⇒ holding.writes_member(step)
       )
     )
@@ -321,10 +347,11 @@ rule r_an_op_comes_only_over_a_line_to_its_machine must then (
 rule r_a_call_of_one_case_is_not_anothers must then (
   ∀ sent ∈ Sent
   · (
-    ∀ nth, other ∈ int
+    ∀ nth, other, call ∈ (int where self ≥ 0)
     · (
-      sent.made ∧ sent.case = nth
-      ⇒ sent.crosses_with(nth) ∧ (sent.crosses_with(other) ⇒ other = nth)
+      sent.made ∧ sent.entry = DoEntry { case = nth, call }
+      ⇒ sent.crosses_with(StepBy.case { nth = other })
+      ⇔ other = nth
     )
   )
 )
@@ -467,20 +494,7 @@ rule r_two_machines_that_could_serve_an_op_leave_it_to_neither must then (
 )
 rule r_a_refusal_ends_no_run must then (
   ∀ step ∈ Step
-  · (
-    ∀ `terminal` ∈ set[VariantId]
-    · step.to = Result.ok { value = Goes.refuse } ⇒ step.ends() ∧ ¬ step.ends_run(`terminal`)
-  )
-)
-rule r_cases_of_one_transition_never_overlap must then (
-  ∀ model ∈ MachineModel
-  · (
-    ∀ step, other ∈ Step
-    · (
-      ∀ state ∈ VariantId
-      · ∀ event ∈ Event · model.overlaps(step, other, state, event) ⇒ step.at ≠ other.at
-    )
-  )
+  · ∀ `terminal` ∈ set[VariantId] · step.refuses() ⇒ ¬ step.exits() ∧ ¬ step.ends_run(`terminal`)
 )
 rule r_what_may_hold_is_assumed_before_no_step must then (
   ∀ stated ∈ StatedRule · stated.route.rule.grade = Grade.may ⇒ ¬ stated.is_assumed_before_a_step()
@@ -529,11 +543,24 @@ rule r_a_run_ends_where_its_step_exits_or_can_only_stop must then (
     )
   )
 )
-rule r_a_step_that_exits_or_refuses_is_asked_no_rule must then (
+rule r_an_op_the_line_refuses_is_asked_no_rule must then (
   ∀ holding ∈ Holding
   · (
     ∀ stated ∈ StatedRule
-    · ∀ step ∈ Step · holding.asks(step, stated) ⇒ holding.holds(stated) ∧ ¬ step.ends()
+    · ∀ step ∈ Step · holding.asks(step, stated) ⇒ holding.holds(stated) ∧ ¬ step.is_no_step()
+  )
+)
+rule r_a_machine_stops_where_a_rule_on_it_asks must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ rules ∈ set[StatedRule]
+    · (
+      ∀ stated ∈ rules
+      · (
+        holding.holds(stated) ∨ holding.is_own(stated)
+        ⇒ stated.stops_on(holding.process) ⊆ holding.stops_on(rules)
+      )
+    )
   )
 )
 rule r_a_held_event_rule_is_asked_where_its_event_is_seen must then (
@@ -543,12 +570,13 @@ rule r_a_held_event_rule_is_asked_where_its_event_is_seen must then (
     · (
       ∀ step ∈ Step
       · (
-        ∀ one ∈ step.takes()
+        ∀ one ∈ step.completes()
         · (
           holding.holds(stated)
-          ∧ ¬ step.ends()
+          ∧ ¬ step.is_no_step()
+          ∧ ¬ holding.is_gone(step, stated)
           ∧ stated.route.rule.on ≠ []
-          ∧ one.taken ∈ stated.named_events(holding.held)
+          ∧ one ∈ stated.named_events(holding.held)
           ⇒ holding.asks(step, stated)
         )
       )
@@ -563,7 +591,9 @@ rule r_a_step_rule_of_no_event_is_asked_across_each_step must then (
       ∀ step ∈ Step
       · (
         holding.holds(stated)
-        ∧ ¬ step.ends()
+        ∧ ¬ step.is_no_step()
+        ∧ ¬ holding.is_gone(step, stated)
+        ∧ (step.exits() ⇒ step.writes.meets(stated.reads))
         ∧ stated.route.rule.on = []
         ∧ stated.route.held_depth() = ReadDepth.step
         ⇒ holding.asks(step, stated)
@@ -591,12 +621,12 @@ rule r_a_footprint_covers_what_its_own_line_names must then (
 rule r_a_line_that_says_nothing_otherwise_answers_nothing must then (
   ∀ model ∈ MachineModel
   · (
-    ∀ ops ∈ list[OpId]
+    ∀ ops ∈ set[OpId]
     · (
-      ∀ events ∈ list[VariantId]
+      ∀ events ∈ set[VariantId]
       · (
         model.otherwise = Otherwise { stays = false, refuses = false }
-        ⇒ otherwise_steps(model, ops, events) = []
+        ⇒ otherwise_steps(model, ops, events) = {}
       )
     )
   )
@@ -608,15 +638,18 @@ rule r_an_assumed_rule_is_given_only_where_it_says_something must then (
     ⇒ ¬ open.route.rule.reads_state ∧ ¬ open.route.over_run() ∧ (open.open ≠ {} ∨ open.says_of ≠ {})
   )
 )
-rule r_a_rule_over_what_nothing_changes_holds_before_each_step must then (
+rule r_a_rule_over_what_nothing_changes_holds_before_each_step_near_it must then (
   ∀ holding ∈ Holding
   · (
     ∀ stated ∈ StatedRule
     · (
-      ∀ changed ∈ Reach
+      ∀ design ∈ EveryStep
       · (
-        (holding.is_at_rest(stated, changed) ⇒ holding.starts_by(stated, changed))
-        ∧ (changed is everything ⇒ ¬ holding.is_at_rest(stated, changed))
+        ∀ touched ∈ Reach
+        · (
+          design.leaves_at_rest(stated) ∧ stated.reads.meets(touched)
+          ⇒ holding.starts_by(stated, design, touched)
+        )
       )
     )
   )

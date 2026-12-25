@@ -15,6 +15,9 @@ pub(crate) enum Whose {
     Doer,
     /// The one a machine runs over.
     Machine(MachineId),
+    /// Any one member of those a machine runs an instance for, whichever
+    /// takes a step.
+    AnyMember(MachineId),
 }
 
 impl Whose {

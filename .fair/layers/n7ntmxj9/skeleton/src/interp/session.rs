@@ -219,6 +219,26 @@ pub(super) enum CallReading<'m> {
     Quantified(TermRef<'m>),
 }
 
+/// The instance a frame's body reads.
+pub(super) struct Instance<'m, W: Theory<'m>> {
+    /// The place it is held in.
+    pub(super) place: Place,
+    /// Its value, where a binder gives it.
+    pub(super) value: Option<Meant<'m, W>>,
+}
+
+impl<'m, W: Theory<'m>> Clone for Instance<'m, W> {
+    fn clone(&self) -> Self {
+        todo!()
+    }
+}
+
+impl<'m, W: Theory<'m>> From<Place> for Instance<'m, W> {
+    fn from(place: Place) -> Self {
+        todo!()
+    }
+}
+
 /// The header of the frame of one body being interpreted: how it opens,
 /// and the moments its reads read.
 pub(super) struct Opening<'m, W: Theory<'m>> {
@@ -230,7 +250,7 @@ pub(super) struct Opening<'m, W: Theory<'m>> {
     /// The moment a primed read reads, where the goal is asked across a step.
     pub(super) next: Option<Moment>,
     /// The instance the frame's body reads.
-    pub(super) instance: Place,
+    pub(super) instance: Instance<'m, W>,
     /// The run the frame's body is read in, which tells apart the calls it
     /// names from those another run of the body names.
     pub(super) run: Run,
@@ -764,6 +784,9 @@ pub struct Interpreting<'m, W: World<'m>, Over: Standing<'m> = OverDesign> {
     /// The type of each value being read part by part, with the type of one
     /// declaration with it that it is read as, the outermost first.
     pub(super) parting: Vec<(TyId, TyId)>,
+    /// The type each value being made again at a wider one is read from and
+    /// made at, the outermost first.
+    pub(super) widening: Vec<(TyId, TyId)>,
     /// Recursive callables currently being unfolded one step on a constructed argument.
     pub(super) unfolding_recursive: Vec<Callable>,
     /// How many reads of whether the step makes a call the goal has read.

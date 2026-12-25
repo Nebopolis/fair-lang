@@ -369,12 +369,12 @@ impl Goes {
         }
     }
 
-    /// Whether it exits the machine or refuses the event.
+    /// Whether it refuses the event.
     #[must_use]
-    pub(crate) const fn exits_or_refuses(&self) -> bool {
+    pub(crate) const fn refuses(&self) -> bool {
         match self.0 {
-            Destination::Exit | Destination::Refuse => true,
-            Destination::State(_) | Destination::Stay => false,
+            Destination::Refuse => true,
+            Destination::State(_) | Destination::Exit | Destination::Stay => false,
         }
     }
 

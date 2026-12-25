@@ -199,6 +199,8 @@ pub struct MachineSpec {
     pub refines: Option<NodePath>,
     /// Declared field names on the machine's state record, if any.
     pub state_fields: Vec<String>,
+    /// The one of `state_fields` that holds the machine's state, where it is a field of a record.
+    pub phase_field: Option<String>,
     /// Modeled finite-domain fields on the state record, then the design vars beside it that the
     /// machine's steps alone write.
     pub finite_fields: Vec<StateFieldSpec>,
@@ -292,15 +294,24 @@ impl<'m> MachineSteps<'m> {
     fn take(&mut self, step: StepRef<'m>, finite: &FiniteContext<'_>) {
         todo!()
     }
+}
 
-    /// Each pair of `pairs` the design owes an answer to that no case which binds answers for
-    /// every value of the finite `fields` and of the `inputs` its guards read, where the model
-    /// asks nothing.
-    fn open_pairs(
-        &self,
-        pairs: &[MachinePair],
-        (fields, inputs): (&[StateFieldSpec], &[StateFieldSpec]),
-    ) -> Vec<ModelLoss> {
+/// Each of `pairs` whose answer where no case takes it is `untaken`, and that no case of
+/// `transitions` and `cases` which binds takes for every value of the finite `fields` and of the
+/// `inputs` its guards read.
+fn untaken<'p>(
+    (pairs, untaken): (&'p [MachinePair], UntakenPair),
+    transitions: impl Iterator<Item = &'p MachineTransition>,
+    cases: impl Iterator<Item = &'p MachineCase>,
+    of: (&'p [StateFieldSpec], &'p [StateFieldSpec]),
+) -> impl Iterator<Item = &'p MachinePair> {
+    todo!()
+}
+
+impl MachineSpec {
+    /// The pairs the machine may stay on by `otherwise stay`: those some value of its fields and
+    /// inputs leaves to no case.
+    pub fn stays(&self) -> impl Iterator<Item = &MachinePair> {
         todo!()
     }
 }
@@ -714,6 +725,11 @@ impl<'b> Region<'b> {
 
 /// Adds the refinement statement `stated`, where there is one, to `out`.
 fn put_stated<'b>(out: &mut Set<'b>, stated: Option<(DerivedObligation, Option<Term<'b>>)>) {
+    todo!()
+}
+
+/// The field of the state record that holds the state of `machine`, where a record does.
+fn phase_field(machine: Declared<'_, kind::Machine>) -> Option<String> {
     todo!()
 }
 

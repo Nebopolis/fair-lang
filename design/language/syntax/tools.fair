@@ -12,7 +12,7 @@ pub opaque record MadeLine { store: Store, line: Line[Top]? }
   )
 
 fn line_text(store: Store, line: Line[Top]) → text ∈ text where (
-  match line.read | Result.err { etc } → self = "" | _ → strings.ends_with(self, "\n")
+  (self = "" ∨ strings.ends_with(self, "\n")) ∧ (line.read is err ⇒ self = "")
 )
 fn with_mark(line: Line[Top]) → Line[Top] = (
   match line.read

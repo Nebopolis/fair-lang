@@ -98,8 +98,20 @@ pub record CitedText[R = Cited] { pieces: list[Piece[R]] } where joined(pieces) 
     rule it_adds_a_reference must then result.pieces = self.pieces ++ [Piece.ref { to }]
   pub op `then`(self, more: TypedText[R]) → CitedText[R]
     rule it_adds_each_piece must then result.pieces = joined(self.pieces ++ more.render())
-  pub op refit(self, room: NonNeg) → CitedText[R]
-    rule it_stops_where_the_room_ends must then result.pieces = fitted(self.pieces, room)
+  pub op refit(self, each_text: Retell, room: NonNeg) → CitedText[R]
+    rule it_retells_each_text_and_stops_where_the_room_ends must then (
+      result.pieces = fitted(retold(self.pieces, each_text), room)
+    )
+
+pub interface Retell
+  op tell(text) → text
+
+fn retold[R](pieces: list[Piece[R]], each_text: Retell) → list[Piece[R]]
+  | [], _ → []
+  | [Piece.text { @text }, ...@rest], _ → (
+    text_piece(each_text.tell(text)) ++ retold(rest, each_text)
+  )
+  | [@piece, ...@rest], _ → [piece] ++ retold(rest, each_text)
 
 fn text_piece[R](text: text) → list[Piece[R]] = match text | "" → [] | _ → [Piece.text { text }]
 
@@ -115,17 +127,31 @@ fn put_first[R](piece: Piece[R], rest: list[Piece[R]]) → list[Piece[R]]
 
 fn fitted[R](pieces: list[Piece[R]], room: int) → list[Piece[R]]
   | [], _ → []
-  | [@piece, ...@rest], _ when length(piece_text(piece)) ≤ room → (
-    [piece] ++ fitted(rest, room - length(piece_text(piece)))
+  | [@piece, ...@rest], _ when bytes_in(piece_text(piece)) ≤ room → (
+    [piece] ++ fitted(rest, room - bytes_in(piece_text(piece)))
   )
-  | [Piece.text { @text }, etc], _ → text_piece(strings.head(text, room))
+  | [Piece.text { @text }, etc], _ → text_piece(cut_to(text, room))
   | _, _ → []
+
+fn bytes_in(t: text) → NonNeg ∈ NonNeg where (
+  length(t) ≤ self ∧ (all_in(t, name_chars) ⇒ self = length(t))
+)
+
+fn cut_to(t: text, room: int) → text ∈ text where (
+  starts_with(t, self)
+  ∧ (0 ≤ room ⇒ bytes_in(self) ≤ room)
+  ∧ (all_in(t, name_chars) ⇒ self = strings.head(t, room))
+)
 
 fn piece_text[R](piece: Piece[R]) → text
   | Piece.text { @text } → text
   | Piece.ref { @to } → "`" ++ phrase_of(to) ++ "`"
 
 fn phrase_of[R](to: R) → text ∈ text
+
+rule r_a_reference_is_told_in_its_own_phrase must then (
+  ∀ cited ∈ Cited · phrase_of(cited) = cited.phrase()
+)
 
 pub record Plainly[R] { of: TypedText[R] }
   pub op phrase(self) → text = strings.join(each piece ∈ self.of.render() · piece_text(piece), "")

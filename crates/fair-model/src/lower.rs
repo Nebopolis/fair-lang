@@ -5,8 +5,8 @@ use std::path::Path;
 
 use fair_form::{Print, Printer};
 use fair_lang::{
-    Design, FieldNext, FieldValues, MachineInvariant, MachineSpec, MachineTransition, StateExpr,
-    StateFieldSpec,
+    Design, FieldNext, FieldValues, MachineCase, MachineInvariant, MachinePair, MachineSpec,
+    MachineTransition, StateExpr, StateFieldSpec,
 };
 use fair_os::{Disk, WholeFile as _};
 
@@ -44,6 +44,10 @@ pub struct LoweredMachine {
     pub events: Vec<String>,
     /// Transition edges.
     pub transitions: Vec<MachineTransition>,
+    /// The cases that end the run, which land in no state.
+    pub exits: Vec<MachineCase>,
+    /// The pairs of a state and an event that may leave the machine as it is by `otherwise stay`.
+    pub stays: Vec<MachinePair>,
 }
 
 /// Converts a `.fair` node path into a deterministic valid TLA+ identifier.
@@ -183,6 +187,38 @@ fn tla_field_next(
     }
 }
 
+/// Emits the conjunct of the action of a case of `spec` that holds where its `guard` does.
+fn emit_tla_guard(
+    tla: &mut String,
+    spec: &MachineSpec,
+    guard: Option<&StateExpr>,
+    field_vars: &BTreeMap<&str, (String, bool)>,
+) {
+    let Some(guard) = guard else {
+        return;
+    };
+    let mut read = BTreeSet::new();
+    guard.referenced_inputs(&mut read);
+    // The world gives each input it reads afresh at the step.
+    let chosen: Vec<String> = (spec.inputs.iter())
+        .filter(|input| read.contains(&input.name))
+        .map(|input| {
+            let dom = if input.values == FieldValues::Bool {
+                "BOOLEAN".to_owned()
+            } else {
+                tla_string_set(&input.domain)
+            };
+            format!("{} \\in {dom}", input_var(&input.name))
+        })
+        .collect();
+    let guard = tla_state_expr(guard, field_vars);
+    if chosen.is_empty() {
+        let _ = writeln!(tla, "  /\\ {guard}");
+    } else {
+        let _ = writeln!(tla, "  /\\ \\E {} : {guard}", chosen.join(", "));
+    }
+}
+
 /// Emits the TLA+2 action definitions for `spec` into `tla`, returning their names.
 fn emit_tla_actions(
     tla: &mut String,
@@ -208,28 +244,7 @@ fn emit_tla_actions(
         }
         let _ = writeln!(tla, "{action} ==");
         let _ = writeln!(tla, "  /\\ state = \"{}\"", tr.from);
-        if let Some(guard) = &tr.guard_expr {
-            let mut read = BTreeSet::new();
-            guard.referenced_inputs(&mut read);
-            // The world gives each input it reads afresh at the step.
-            let chosen: Vec<String> = (spec.inputs.iter())
-                .filter(|input| read.contains(&input.name))
-                .map(|input| {
-                    let dom = if input.values == FieldValues::Bool {
-                        "BOOLEAN".to_owned()
-                    } else {
-                        tla_string_set(&input.domain)
-                    };
-                    format!("{} \\in {dom}", input_var(&input.name))
-                })
-                .collect();
-            let guard = tla_state_expr(guard, field_vars);
-            if chosen.is_empty() {
-                let _ = writeln!(tla, "  /\\ {guard}");
-            } else {
-                let _ = writeln!(tla, "  /\\ \\E {} : {guard}", chosen.join(", "));
-            }
-        }
+        emit_tla_guard(tla, spec, tr.guard_expr.as_ref(), field_vars);
         let _ = writeln!(tla, "  /\\ state' = \"{}\"", tr.to);
         let _ = writeln!(tla, "  /\\ last_event' = \"{}\"", tr.event);
         let mut unchanged = Vec::new();
@@ -248,6 +263,20 @@ fn emit_tla_actions(
         if !unchanged.is_empty() {
             let _ = writeln!(tla, "  /\\ UNCHANGED <<{}>>", unchanged.join(", "));
         }
+        let _ = writeln!(tla);
+        action_names.push(action);
+    }
+    // A run that ends stutters, so TLC does not report its end as a deadlock.
+    for (idx, exit) in spec.exits.iter().enumerate() {
+        let action = format!(
+            "Exit_{}_{}_{idx}",
+            tla_ident(&exit.from),
+            tla_ident(&exit.event)
+        );
+        let _ = writeln!(tla, "{action} ==");
+        let _ = writeln!(tla, "  /\\ state = \"{}\"", exit.from);
+        emit_tla_guard(tla, spec, exit.guard_expr.as_ref(), field_vars);
+        let _ = writeln!(tla, "  /\\ UNCHANGED vars");
         let _ = writeln!(tla);
         action_names.push(action);
     }
@@ -341,8 +370,12 @@ fn emit_tla_preamble(
 /// Deterministically lowers a single [`MachineSpec`] to TLA+ (`.tla`) and TLC config (`.cfg`).
 #[must_use]
 pub fn lower_machine(spec: &MachineSpec) -> LoweredMachine {
+    lower_as(spec, tla_ident(&spec.name.to_string()))
+}
+
+/// Lowers `spec` to the TLA+ module `module_name`.
+fn lower_as(spec: &MachineSpec, module_name: String) -> LoweredMachine {
     let source_name = spec.name.to_string();
-    let module_name = tla_ident(&source_name);
 
     let field_vars: BTreeMap<&str, (String, bool)> = spec
         .finite_fields
@@ -420,13 +453,27 @@ pub fn lower_machine(spec: &MachineSpec) -> LoweredMachine {
         terminal: spec.terminal.clone(),
         events: spec.events.clone(),
         transitions: spec.transitions.clone(),
+        exits: spec.exits.clone(),
+        stays: spec.stays().cloned().collect(),
     }
 }
 
-/// Deterministically lowers every state machine declared in `design`.
+/// Deterministically lowers every state machine declared in `design`, each to a module of its own name.
 #[must_use]
 pub fn lower_design(design: &Design) -> Vec<LoweredMachine> {
-    design.machines().iter().map(lower_machine).collect()
+    let mut taken: BTreeSet<String> = BTreeSet::new();
+    let machines = design.machines();
+    let lowered = machines.iter().map(|spec| {
+        let base = tla_ident(&spec.name.to_string());
+        let mut module_name = base.clone();
+        let mut nth = 1;
+        while !taken.insert(module_name.clone()) {
+            nth += 1;
+            module_name = format!("{base}_{nth}");
+        }
+        lower_as(spec, module_name)
+    });
+    lowered.collect()
 }
 
 /// A text printed as it is, to a file written whole or to a program's input.
@@ -457,4 +504,41 @@ pub fn emit_lowered(
         written.push(cfg_name);
     }
     Ok(written)
+}
+
+#[cfg(test)]
+mod tests {
+    use fair_form::{Format as _, Whole};
+    use fair_os::Scratch;
+
+    use super::*;
+
+    #[test]
+    fn two_machines_whose_names_read_alike_get_files_of_their_own() {
+        let kinds = fair_lang::Kinds::new(Vec::new()).unwrap();
+        let declarations = fair_lang::Declarations::new(kinds, Vec::new()).unwrap();
+        let std = fair_lang::Std::load(&declarations).unwrap();
+        let text = "# fair\nenum st = a | b\nenum ev = go\nrecord item { state: st }\n\
+                    var it: item\nmachine m over it.state on ev initial a terminal b \
+                    otherwise refuse\n  a on go → b\n";
+        let files = ["jobs/run/m.fair", "jobs_run/m.fair"].map(|path| {
+            let text = fair_lang::DesignText::read_bytes(text.as_bytes()).unwrap();
+            (fair_base::DesignFile::fair(path.parse().unwrap()), text)
+        });
+        let design = Design::load(&std, files.into_iter().collect());
+        let lowered = lower_design(&design);
+        let scratch = Scratch::new().unwrap();
+        let written = emit_lowered(scratch.path(), &lowered).unwrap();
+        let there = Disk::files_under(scratch.path(), |_| false).unwrap();
+        assert_eq!((written.len(), there.len()), (4, 4), "{written:?}");
+        for one in &lowered {
+            let file = scratch.path().join(format!("{}.tla", one.module_name));
+            let Whole(tla) = Disk::read::<Whole>(&file)
+                .unwrap()
+                .present()
+                .unwrap()
+                .unwrap();
+            assert!(tla.contains(&format!("machine `{}`", one.source_name)));
+        }
+    }
 }

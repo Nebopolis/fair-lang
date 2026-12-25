@@ -5,8 +5,8 @@ use std::path::Path;
 
 use fair_form::{Print, Printer};
 use fair_lang::{
-    Design, FieldNext, FieldValues, MachineInvariant, MachineSpec, MachineTransition, StateExpr,
-    StateFieldSpec,
+    Design, FieldNext, FieldValues, MachineCase, MachineInvariant, MachinePair, MachineSpec,
+    MachineTransition, StateExpr, StateFieldSpec,
 };
 use fair_os::{Disk, WholeFile as _};
 
@@ -22,6 +22,8 @@ pub struct LoweredMachine {
     pub refines: Option<String>,
     /// Declared field names on the machine's state record, if any.
     pub state_fields: Vec<String>,
+    /// The one of `state_fields` that holds the machine's state, where it is a field of a record.
+    pub phase_field: Option<String>,
     /// Modeled finite-domain fields (`bool` and payloadless `enum`) on the state record.
     pub finite_fields: Vec<StateFieldSpec>,
     /// The inputs its guards read, each a value the world gives afresh at each step.
@@ -42,6 +44,10 @@ pub struct LoweredMachine {
     pub events: Vec<String>,
     /// Transition edges.
     pub transitions: Vec<MachineTransition>,
+    /// The cases that end the run, which land in no state.
+    pub exits: Vec<MachineCase>,
+    /// The pairs of a state and an event that may leave the machine as it is by `otherwise stay`.
+    pub stays: Vec<MachinePair>,
 }
 
 /// Converts a `.fair` node path into a deterministic valid TLA+ identifier.
@@ -80,6 +86,16 @@ fn tla_field_next(
     todo!()
 }
 
+/// Emits the conjunct of the action of a case of `spec` that holds where its `guard` does.
+fn emit_tla_guard(
+    tla: &mut String,
+    spec: &MachineSpec,
+    guard: Option<&StateExpr>,
+    field_vars: &BTreeMap<&str, (String, bool)>,
+) {
+    todo!()
+}
+
 /// Emits the TLA+2 action definitions for `spec` into `tla`, returning their names.
 fn emit_tla_actions(
     tla: &mut String,
@@ -106,7 +122,12 @@ pub fn lower_machine(spec: &MachineSpec) -> LoweredMachine {
     todo!()
 }
 
-/// Deterministically lowers every state machine declared in `design`.
+/// Lowers `spec` to the TLA+ module `module_name`.
+fn lower_as(spec: &MachineSpec, module_name: String) -> LoweredMachine {
+    todo!()
+}
+
+/// Deterministically lowers every state machine declared in `design`, each to a module of its own name.
 #[must_use]
 pub fn lower_design(design: &Design) -> Vec<LoweredMachine> {
     todo!()
@@ -130,4 +151,17 @@ pub fn emit_lowered(
     lowered: &[LoweredMachine],
 ) -> Result<Vec<String>, fair_os::OsError> {
     todo!()
+}
+
+#[cfg(test)]
+mod tests {
+    use fair_form::{Format as _, Whole};
+    use fair_os::Scratch;
+
+    use super::*;
+
+    #[test]
+    fn two_machines_whose_names_read_alike_get_files_of_their_own() {
+        todo!()
+    }
 }

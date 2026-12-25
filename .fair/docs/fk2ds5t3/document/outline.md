@@ -75,16 +75,6 @@ tie: carries tg5w6s9t:src/profile.rs row_cost
 tie: carries tg5w6s9t:src/profile.rs write_attempt_searches
 tie: carries tg5w6s9t:src/profile.rs write_row
 tie: carries tg5w6s9t:src/profile.rs write_summary
-tie: carries tg5w6s9t:src/trace.rs <Rests as fmt::Display>::fmt
-tie: carries tg5w6s9t:src/trace.rs <Traced as fmt::Display>::fmt
-tie: carries tg5w6s9t:src/trace.rs <TracedStep as fmt::Display>::fmt
-tie: carries tg5w6s9t:src/trace.rs Design::discharged
-tie: carries tg5w6s9t:src/trace.rs Design::shown_by
-tie: carries tg5w6s9t:src/trace.rs Design::trace
-tie: carries tg5w6s9t:src/trace.rs Rests
-tie: carries tg5w6s9t:src/trace.rs Traced
-tie: carries tg5w6s9t:src/trace.rs TracedRule
-tie: carries tg5w6s9t:src/trace.rs TracedStep
 tie: carries tg5w6s9t:src/views.rs <Attribute as fmt::Display>::fmt
 tie: carries tg5w6s9t:src/views.rs <ReviewBrief as fmt::Display>::fmt
 tie: carries tg5w6s9t:src/views.rs Attribute
@@ -189,9 +179,10 @@ tie: carries tg5w6s9t:src/wherein.rs Whereabouts::as_design
 pub opaque record Checked { design: Design, pub findings: list[Finding] }
   pub op passes(self) → bool = ¬ (∃ f ∈ self.findings · f.fails())
   pub op scope(self, words: text) → Result[Scoped, Error] = (
-      match region_of(self.design, words)
-      | Result.ok { value = @region } → Result.ok { value = scoped(self, region) }
-      | Result.err { @error } → Result.err { error }
+      match (is_path_of_names(words), region_of(self.design, words))
+      | (true, Result.ok { value = @region }) → Result.ok { value = scoped(self, region) }
+      | (true, Result.err { @error }) → Result.err { error }
+      | _ → Result.err { error = Error.no_region { words } }
     )
 ```
 tie: carries tg5w6s9t:src/checked.rs Checked
@@ -201,6 +192,16 @@ tie: carries tg5w6s9t:src/checked.rs Checked::scope
 
 ```fair
 pub record Z3 { seconds: (int where self ≥ 0), std: bool, at_once: (int where self ≥ 1) }
+  pub op cross(self, judged: list[JudgedGoal]) → Result[Crossing, text]
+  via observed { of = z3 }
+    rule r_each_goal_is_asked_or_counted_as_not_asked must then (
+          match result
+          | Result.err { etc } → true
+          | Result.ok { @value } → (
+            length(value.goals) + (sum n ∈ sets.values(value.unasked) · n) ≥ length(judged)
+            ∧ (∀ g ∈ value.goals · g.verdict = law_taken ∨ (∃ j ∈ judged · j.verdict = g.verdict))
+          )
+        )
 ```
 tie: carries m18fgyva:src/cross.rs Z3
 
@@ -215,24 +216,32 @@ pub opaque record Design { std: Std, files: DesignFiles }
       | Result.err { @error } → Result.err { error }
     )
   pub op texts(self) → DesignFiles = self.files
+  pub op unregistered_deliverables(self) → list[text] = self.std.unregistered_kinds()
   pub op unread(self) → set[path] = (
       each p ∈ fair_files(self.files) where ¬ text_reads(self.files, p) · p
     )
   pub op fmt(self, since: Design?) → Result[DesignChange, Error] = (
-      match (self.unread(), ids_read(self.files))
-      | (@paths, _) when paths ≠ {} → Result.err { error = Error.unread { paths } }
-      | (_, false) → Result.err {
-        error = Error.refused { why = "the ids table is of another version" }
-      }
+      match files_in_the_way(self)
+      | @paths when paths ≠ {} → Result.err { error = Error.unread { paths } }
       | _ → Result.ok { value = change_between(self.files, formatted(self.files, since)) }
     )
   pub op check(self, base: Design?, stated: list[StatedFinding]) → Checked = Checked {
       design = self,
       findings = (
-        shown_of(self, own_findings(self) ++ interface_findings(self, base))
-        ++ placed(self.std, stated)
+        shown_of(self, own_findings(self) ++ interface_findings(self, base)) ++ placed(self, stated)
       )
     }
+  pub op check_with_limits(
+      self,
+      base: Design?,
+      stated: list[StatedFinding],
+      limits: ProverLimits
+    ) → Checked
+    rule r_the_limits_change_only_what_is_decided must then (
+          result.design = self
+          ∧ (limits = default_limits ⇒ result = self.check(base, stated))
+          ∧ (self.unread() ≠ {} ⇒ ¬ result.passes())
+        )
   pub op compared(self, after: Design) → Compared = impact_compared(self, after)
   pub op edit(self, request: EditRequest) → Result[Edit, Error]
     rule r_an_edit_is_of_this_design must then (
@@ -268,12 +277,18 @@ pub opaque record Design { std: Std, files: DesignFiles }
           ∀ a, b ∈ result · sets.precedes(result, a, b) ⇒ a.nodes ≥ b.nodes
         )
   pub op statements(self, scope: set[NodeKey]) → list[DerivedObligation]
-    rule r_an_empty_scope_is_the_whole_design must then ∀ s ∈ result · scope = {} ∨ s.node ∈ scope
+    rule r_an_empty_scope_is_the_whole_design must then (
+          ∀ s ∈ result · scope = {} ∨ (match s.key | none → false | @key → key ∈ scope)
+        )
   pub op eval_exprs_in(self, folder: path, exprs: list[text]) → list[Result[text, text]]
     rule r_each_expression_has_its_own_answer must then length(result) = length(exprs)
   pub op view_output(self, view: text, output: text) → Result[list[OutputMisfit], Error]
     rule r_a_view_that_is_not_there_is_refused must then (
           node_named(self, view) = none ⇒ result is err
+        )
+  pub op trace(self, key: NodeKey) → list[TracedStep]
+    rule r_a_trace_breaks_only_where_no_rule_reads_the_node must then (
+          result ≠ [] ∧ (∀ step ∈ result · step.holds ∨ (result = [step] ∧ step.subject = key))
         )
   pub op walk_from(self, region: Region?) → Walk
     rule r_a_walk_reads_each_node_in_one_layer must then sets.distinct(flatten(result.layers))
@@ -290,12 +305,12 @@ pub opaque record Design { std: Std, files: DesignFiles }
         )
   pub op deliverables(self) → list[Deliverable]
     rule r_a_deliverable_is_of_a_kind_the_language_was_loaded_over must then (
-          ∀ d ∈ result · d.kind ∈ self.std.kinds.names ∪ sets.set_of(self.std.unregistered)
+          ∀ d ∈ result · d.kind ∈ self.std.kinds.names
         )
   pub op judged_questions(self) → Result[list[JudgedGoal], Error]
     rule r_each_goal_carries_what_the_checker_decided must then (
           match result
-          | Result.err { @error } → error is std_broken
+          | Result.err { @error } → error is std_broken ∨ error = Error.no_row
           | Result.ok { @value } → (∀ g ∈ value · g.verdict = verdict_word(g.outcome))
         )
   pub op costs(self, region: Region?) → list[CostEntry]
@@ -345,6 +360,7 @@ tie: carries tg5w6s9t:src/design.rs Design::read_in_allowing_unregistered
 tie: tests tg5w6s9t:src/design.rs tests::standalone_mode_checks_unregistered_deliverables_with_notes
 tie: carries tg5w6s9t:src/design.rs Design::files
 tie: carries tg5w6s9t:src/design.rs Design::sheets
+tie: carries tg5w6s9t:src/design.rs Design::unregistered_deliverables
 tie: carries tg5w6s9t:src/design.rs Design::unread
 tie: carries tg5w6s9t:src/design.rs Design::fmt
 tie: carries tg5w6s9t:src/design.rs Design::fmt_known
@@ -380,12 +396,14 @@ tie: carries tg5w6s9t:src/same.rs Design::sameness
 tie: carries tg5w6s9t:src/edit.rs Design::reach
 tie: carries tg5w6s9t:src/edit.rs Design::resting_on
 tie: carries tg5w6s9t:src/edit.rs EditReach
-tie: carries tg5w6s9t:src/uses.rs Uses::reaching
 tie: carries tg5w6s9t:src/uses.rs closure
 tie: tests tg5w6s9t:tests/edits.rs a_changed_case_reaches_its_function_and_each_function_that_rests_on_it
 tie: carries tg5w6s9t:src/design.rs Design::holes
 tie: carries tg5w6s9t:src/design.rs Design::open
 tie: carries tg5w6s9t:src/design.rs Design::resting
+tie: carries tg5w6s9t:src/uses.rs Uses::reaching
+tie: carries tg5w6s9t:src/ask.rs Design::node_cost_budget
+tie: carries tg5w6s9t:src/ask.rs Design::node_has_cost_table
 tie: carries tg5w6s9t:src/obligations.rs Cut
 tie: carries tg5w6s9t:src/obligations.rs Design::arm_leaves
 tie: carries tg5w6s9t:src/obligations.rs Design::arm_pieces
@@ -470,6 +488,16 @@ tie: carries tg5w6s9t:src/output.rs <CommandOutput as Format>::Fault
 tie: carries tg5w6s9t:src/output.rs <CommandOutput as Format>::read
 tie: carries tg5w6s9t:src/output.rs CommandOutput
 tie: tests tg5w6s9t:tests/view_output.rs a_view_with_a_layout_compares_the_output_and_a_view_with_none_is_an_error
+tie: carries tg5w6s9t:src/trace.rs <Rests as fmt::Display>::fmt
+tie: carries tg5w6s9t:src/trace.rs <Traced as fmt::Display>::fmt
+tie: carries tg5w6s9t:src/trace.rs <TracedStep as fmt::Display>::fmt
+tie: carries tg5w6s9t:src/trace.rs Design::discharged
+tie: carries tg5w6s9t:src/trace.rs Design::shown_by
+tie: carries tg5w6s9t:src/trace.rs Design::trace
+tie: carries tg5w6s9t:src/trace.rs Rests
+tie: carries tg5w6s9t:src/trace.rs Traced
+tie: carries tg5w6s9t:src/trace.rs TracedRule
+tie: carries tg5w6s9t:src/trace.rs TracedStep
 tie: carries tg5w6s9t:src/walk.rs <Headed as fmt::Display>::fmt
 tie: carries tg5w6s9t:src/walk.rs <Trust as fmt::Display>::fmt
 tie: carries tg5w6s9t:src/walk.rs Design::headed
@@ -532,6 +560,7 @@ tie: carries tg5w6s9t:src/costs.rs Placed
 tie: carries tg5w6s9t:src/costs.rs Row
 tie: carries tg5w6s9t:src/costs.rs WeighedCost
 tie: carries tg5w6s9t:src/costs.rs placed
+tie: carries tg5w6s9t:src/design.rs Design::costed
 tie: carries tg5w6s9t:src/docs.rs Design::build_doc_item
 tie: carries tg5w6s9t:src/docs.rs Design::collect_visible_doc_nodes
 tie: carries tg5w6s9t:src/docs.rs Design::covered_items
@@ -610,6 +639,8 @@ pub enum Error =
 | no_region { words: text }
 | no_topic { word: text }
 | none_named
+| base_not_keyed
+| no_row
 | refused { why: text }
 ```
 tie: carries tg5w6s9t:src/error.rs <Error as fair_base::Fails>::failure
@@ -637,13 +668,7 @@ tie: carries m18fgyva:src/trace.rs TraceFileFault
 ## Findings of your own
 
 ```fair
-pub record StatedFinding {
-  code: DeclaredCode,
-  place: FindingPlace,
-  file: path,
-  row: text?,
-  text: text
-}
+pub record StatedFinding { code: DeclaredCode, place: FindingPlace, row: text?, text: text }
 ```
 
 ## Machines that share events
@@ -651,12 +676,9 @@ pub record StatedFinding {
 ```fair
 pub fn check_interacting_products(machines: list[LoweredMachine], max_states: int) → list[
   (list[text], ProductOutcome)
-] ∈ list[(list[text], ProductOutcome)] where (
-  ∀ found ∈ self
-  · (
-    ∃ cluster ∈ clusters(machines)
-    · found = (each m ∈ cluster · m.source_name, check_product(cluster, max_states))
-  )
+] = (
+  each cluster ∈ clusters(machines)
+  · (each m ∈ cluster · m.source_name, check_product(cluster, max_states))
 )
 ```
 tie: carries m18fgyva:src/checker.rs check_interacting_products
@@ -664,13 +686,9 @@ tie: carries m18fgyva:src/checker.rs check_interacting_products
 ## Probes
 
 ```fair
-pub fn run_probe(spec: ProbeSpec) → ProbeObservation = ProbeObservation {
-  probe = spec.name,
-  node = spec.node,
-  value = first_said(ended(spec, timeout_of(spec))),
-  table = spec.table,
-  status = status_after(spec, ended(spec, timeout_of(spec)))
-}
+pub fn run_probe(spec: ProbeSpec, working_dir: path) → ProbeObservation = (
+  match ended(spec, working_dir, timeout_of(spec)) | @end → observation(spec, end)
+)
 ```
 tie: carries m18fgyva:src/probes/runner.rs make_observation
 tie: carries m18fgyva:src/probes/runner.rs run_probe
@@ -679,8 +697,25 @@ tie: carries m18fgyva:src/probes/runner.rs run_probes_dir
 ## Prover limits and goals
 
 ```fair
-pub enum ProverLimits = default | chosen { work: int, timeline: int }
+pub opaque record ProverLimits {
+  work_budget: (int where self ≥ 1),
+  timeline_points: (int where self ≥ 1)
+}
+  pub op with_work_budget(self, work_budget: (int where self ≥ 1)) → ProverLimits = _ {
+      ...self,
+      work_budget
+    }
+  pub op with_timeline_points(self, timeline_points: (int where self ≥ 1)) → ProverLimits = _ {
+      ...self,
+      timeline_points
+    }
 ```
+tie: carries har4b06b:src/prover.rs ProverLimits
+tie: carries har4b06b:src/prover.rs ProverLimits::run_steps
+tie: carries har4b06b:src/prover.rs ProverLimits::timeline_points
+tie: carries har4b06b:src/prover.rs ProverLimits::work_budget
+tie: carries har4b06b:src/prover.rs ProverLimits::with_work_budget
+tie: carries har4b06b:src/prover.rs ProverLimits::with_timeline_points
 
 ## State machines
 
@@ -694,18 +729,33 @@ pub record MachineSpec {
   transitions: list[MachineTransition],
   exits: list[MachineCase],
   finite_fields: list[StateFieldSpec],
+  defaults: map[text, text],
   inputs: list[StateFieldSpec],
   invariants: list[MachineInvariant],
   state_fields: list[text],
+  phase_field: text?,
   refines: text?,
-  losses: list[text]
-}
+  losses: list[ModelLoss]
+} where phase_field = none ∨ phase_field ∈ state_fields
+  pub op stays(self) → list[MachinePair]
+    rule r_a_pair_a_case_always_takes_is_no_stay must then (
+          ∀ p ∈ result
+          · (
+            p.untaken = UntakenPair.stays
+            ∧ ¬ (
+              ∃ t ∈ self.transitions · t.from = p.state ∧ t.event = p.event ∧ t.binds ∧ t.guard = none
+            )
+            ∧ ¬ (∃ e ∈ self.exits · e.from = p.state ∧ e.event = p.event ∧ e.binds ∧ e.guard = none)
+          )
+        )
 ```
 tie: carries tg5w6s9t:src/obligations.rs MachinePair
 tie: carries tg5w6s9t:src/obligations.rs MachineRule
 tie: carries tg5w6s9t:src/obligations.rs MachineSpec
 tie: carries tg5w6s9t:src/obligations.rs MachineSpec::transition_ids
 tie: carries tg5w6s9t:src/obligations.rs StateNodes
+tie: carries tg5w6s9t:src/obligations.rs MachineSpec::stays
+tie: carries tg5w6s9t:src/obligations.rs untaken
 ```fair
 pub record LoweredMachine {
   source_name: (text where self ≠ ""),
@@ -715,10 +765,14 @@ pub record LoweredMachine {
   terminal: list[text],
   events: list[text],
   transitions: list[MachineTransition],
+  exits: list[MachineCase],
+  stays: list[MachinePair],
   finite_fields: list[StateFieldSpec],
+  defaults: map[text, text],
   inputs: list[StateFieldSpec],
   invariants: list[MachineInvariant],
   state_fields: list[text],
+  phase_field: text?,
   refines: text?,
   tla: text,
   cfg: text
@@ -751,7 +805,7 @@ tie: carries m18fgyva:src/checker.rs CheckOutcome
 ```fair
 pub opaque record Declarations { kinds: Kinds, codes: list[list[DeclaredCode]] }
   pub op new(kinds: Kinds, codes: list[list[DeclaredCode]]) → Result[Declarations, Error] = (
-      match first_clash(language_kinds ++ kinds.codes ++ codes)
+      match DeclaredCode.twice(language_kinds ++ kinds.codes ++ codes)
       | none → Result.ok { value = Declarations { kinds, codes } }
       | @clash → Result.err { error = clash_error(clash) }
     )
@@ -797,7 +851,7 @@ pub opaque record Std {
       match word
       | none → Result.ok { value = Topic.index }
       | TopicWord.module { @name } when name ∉ module_names(self) → Result.err {
-        error = Error.no_topic { word = name }
+        error = Error.no_topic { word = "std." ++ name }
       }
       | @known → Result.ok { value = Topic.named { word = known } }
     )
@@ -815,15 +869,19 @@ tie: carries tg5w6s9t:src/language.rs Std::same
 tie: carries tg5w6s9t:src/language.rs all_words
 tie: carries tg5w6s9t:src/language.rs Std::load
 tie: carries tg5w6s9t:src/language.rs Std::load_with
-tie: carries tg5w6s9t:src/imported.rs Design::rests_on
 tie: carries tg5w6s9t:src/language.rs Std::with_imports
 tie: carries tg5w6s9t:src/language.rs Std::with_unregistered
-tie: carries tg5w6s9t:src/design.rs Design::unregistered_deliverables
 tie: carries tg5w6s9t:src/language.rs Std::unregistered
 tie: carries tg5w6s9t:src/language.rs Std::topic
 tie: carries tg5w6s9t:src/language.rs <ReferencePart as std::fmt::Display>::fmt
+tie: carries tg5w6s9t:src/language.rs <StdModuleNames as fmt::Display>::fmt
+tie: carries tg5w6s9t:src/language.rs REFERENCE_KINDS
 tie: carries tg5w6s9t:src/language.rs ReferencePart
+tie: carries tg5w6s9t:src/language.rs Std::names
 tie: carries tg5w6s9t:src/language.rs Std::reference
+tie: carries tg5w6s9t:src/language.rs StdModuleNames
+tie: carries tg5w6s9t:src/language.rs StdModuleNames::declares
+tie: carries tg5w6s9t:src/language.rs StdModuleNames::names
 
 ## Traces
 
@@ -832,19 +890,21 @@ pub fn trace_report(
   lowered: list[LoweredMachine],
   version: text?,
   events: list[TraceEvent],
+  unread_lines: (int where self ≥ 0),
   owed: TraceActions
 ) → TraceReport ∈ TraceReport where (
   (
-    match version
-    | none → self.events_checked = length(events)
-    | @written when is_other_version(written) → self.events_checked = 0 ∧ self.mismatches ≠ []
-    | _ → self.events_checked = length(events)
+    match is_current(version)
+    | true → self.events_checked = length(events) + unread_lines
+    | false → self.events_checked = 0
   )
   ∧ (each c ∈ self.coverage · c.machine) = (each m ∈ lowered · m.source_name)
+  ∧ (∀ g ∈ self.gaps · ∃ m ∈ lowered · g.machine = m.source_name)
   ∧ (
     self.mismatches = []
     ⇔ (
       is_current(version)
+      ∧ unread_lines = 0
       ∧ (
         ∀ i ∈ 0 .. length(events) - 1
         · (
@@ -853,7 +913,16 @@ pub fn trace_report(
           | @ev → (
             match machine_named(lowered, ev.machine)
             | none → false
-            | @m → event_faults(m, state_before(lowered, events, i), ev, owed) = {}
+            | @m → (
+              event_faults(
+                m,
+                state_before(lowered, events, i),
+                fields_before(lowered, events, i),
+                ev,
+                owed
+              )
+              = {}
+            )
           )
         )
       )
@@ -868,11 +937,32 @@ pub fn trace_report(
         ⇒ (
           (
             ∀ t ∈ m.transitions
-            · ¬ (∃ ev ∈ events · t ∈ steps_taken(m, ev)) ⇒ t ∈ c.uncovered_transitions
+            · (
+              ¬ (∃ ev ∈ took_part(lowered, events, m) · t ∈ steps_taken(m, ev))
+              ⇒ t ∈ c.uncovered_transitions
+            )
           )
           ∧ (
             ∀ state ∈ m.states
-            · ¬ (∃ ev ∈ events · ev.state = state ∨ ev.next = state) ⇒ state ∈ c.uncovered_states
+            · (
+              ¬ (∃ ev ∈ took_part(lowered, events, m) · ev.state = state ∨ ev.next = state)
+              ⇒ state ∈ c.uncovered_states
+            )
+          )
+          ∧ (
+            is_current(version)
+            ⇒ (
+              ∀ i ∈ 0 .. length(events) - 1
+              · (
+                match nth(events, i)
+                | none → true
+                | @ev → (
+                  machine_named(lowered, ev.machine) = m
+                  ∧ steps_allowed(m, fields_before(lowered, events, i), ev) ≠ []
+                  ⇒ c.observed
+                )
+              )
+            )
           )
         )
       )

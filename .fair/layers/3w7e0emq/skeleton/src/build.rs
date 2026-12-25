@@ -1178,6 +1178,21 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         todo!()
     }
 
+    /// The truths with each variable whose key `put` picks put as the value the
+    /// model gives it. One whose value no term writes stays a variable.
+    ///
+    /// # Errors
+    /// A number is out of range, or the solver's
+    /// own fault.
+    pub fn at_values(
+        &mut self,
+        model: &Model<'s>,
+        truths: &[Sx<'s, BoolS>],
+        put: &dyn Fn(&K) -> bool,
+    ) -> Result<Vec<Sx<'s, BoolS>>, Unanswered> {
+        todo!()
+    }
+
     /// What the model gives each of the terms, as a [`Diagram`].
     ///
     /// # Errors

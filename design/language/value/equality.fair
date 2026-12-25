@@ -42,4 +42,15 @@ fn same_value(l: Value, r: Value) → Result[bool, NoValue] ∈ Result[bool, NoV
   ∧ (holes(l) = {} ∧ holes(r) = {} ⇒ self is ok)
   ∧ ((is_template(l) ⇔ ¬ is_template(r)) ⇒ self is err)
   ∧ (match self | ok { etc } → true | err { error = @why } → why is holed)
+  ∧ (
+    match (l, r)
+    | (ValueOf.list { items = @a }, ValueOf.list { items = @b }) when length(a) = length(b) → (
+      self = Result.ok { value = false }
+      ⇒ (∃ pair ∈ zip(a, b) · same_value(pair.0, pair.1) = Result.ok { value = false })
+    )
+    | (ValueOf.list { etc }, ValueOf.list { etc }) → self is ok
+    | (num { etc }, _) → ¬ is_template(r) ⇒ self is ok
+    | (_, num { etc }) → ¬ is_template(l) ⇒ self is ok
+    | _ → true
+  )
 )

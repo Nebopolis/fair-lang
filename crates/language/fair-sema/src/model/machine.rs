@@ -295,6 +295,9 @@ pub(crate) struct MachineRule {
     pub(crate) over: HeldWhen,
     /// The places it reads.
     pub(crate) reads: Reach,
+    /// The places it reads as a step leaves them: all it reads where it is
+    /// over one state, else those it primes.
+    pub(crate) reads_after: Reach,
 }
 
 /// One machine as a transition system. Only the stage that models a
@@ -325,6 +328,14 @@ impl Step {
     /// Each event take of this step.
     pub(crate) fn takes(&self) -> &[StepTake] {
         self.on.as_ref().map_or(&[][..], |on| on)
+    }
+
+    /// Each event whose occasion it completes, as rules across it see it
+    /// taken: an op it refuses is not served.
+    pub(crate) fn completes(&self) -> impl Iterator<Item = Event> + '_ {
+        let refuses = self.to.as_ref().is_ok_and(Goes::refuses);
+        let taken = self.takes().iter().map(|take| take.taken);
+        taken.filter(move |event| !(refuses && matches!(event, Event::Op(_))))
     }
 
     /// Every event its guard takes.
@@ -431,22 +442,9 @@ impl MachineModels {
         }
         let stated: Vec<Viewed<'_, KeptRule>> =
             bodies.each::<RuleId>().map(|(_, viewed)| viewed).collect();
-        let mut process: BTreeMap<MachineId, BTreeSet<ProcessEvent>> = BTreeMap::new();
-        for rule in stated.iter().map(Viewed::parts) {
-            let Some(machine) = rule.parts.machine() else {
-                continue;
-            };
-            for variant in rule
-                .parts
-                .on
-                .iter()
-                .filter_map(|taken| taken.occasion.as_event())
-            {
-                if let Some(role) = layer.signed().names().process_events().case(variant) {
-                    process.entry(machine).or_default().insert(role);
-                }
-            }
-        }
+        let process: Vec<Viewed<'_, KeptRule>> = (stated.iter().copied())
+            .filter(|rule| process_events(layer, rule.parts()).next().is_some())
+            .collect();
         let symbols = layer.signed().names().symbols();
         let servers = Servers::of(layer, &stated);
         let (mut serving, ambiguous) = served(layer, &transitions, &stated, &servers);
@@ -461,15 +459,13 @@ impl MachineModels {
                 at,
             };
             let lines = transitions.remove(&machine).unwrap_or_default();
-            let roles = process.remove(&machine).unwrap_or_default();
             let events = cx.events();
             let serving = serving.remove(&machine).unwrap_or_default();
-            let model = cx
-                .model(&lines, &roles, &events, &serving)
-                .map(|mut model| {
-                    model.rules = cx.held(&model, &stated);
-                    model
-                });
+            let model = cx.model(&lines, &events, &serving).map(|mut model| {
+                cx.stopped(&mut model, &process);
+                model.rules = cx.held(&model, &stated);
+                model
+            });
             Some((machine, ModelledMachine { events, model }))
         });
         let mut models = MachineModels::start(base, |std| super::HasMachines::machines(std));
@@ -724,7 +720,6 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
     fn model(
         &self,
         lines: &[(StepLine, Viewed<'_, StepParts>)],
-        process: &BTreeSet<ProcessEvent>,
         events: &Result<Option<FiniteSort>, Reported>,
         serving: &[Viewed<'_, KeptRule>],
     ) -> Result<MachineModel, Reported> {
@@ -762,14 +757,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                 }
             }
         }
-        let first = line.initial.clone().map(Goes::to_states);
-        self.implied(
-            &mut steps,
-            line.otherwise,
-            (&sort, events.as_ref()),
-            &first,
-            process,
-        );
+        self.implied(&mut steps, line.otherwise, &sort, events.as_ref());
         let known = machine_known(&steps, &line);
         Ok(MachineModel {
             machine: self.machine,
@@ -846,10 +834,13 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                 }
             };
             let timed = near && reads.meets(&clock(layer));
+            // A process that starts again moves the member the machine runs over.
+            let restarted = process_events(layer, parts).next().is_some()
+                && (model.each.iter()).any(|each| reads.touches(|place| each.meets(place)));
             let mine = stood(
                 parts.parts.stands(),
                 |machine| machine == self.machine || shared,
-                || serves || timed || reads.meets(&written),
+                || serves || timed || restarted || reads.meets(&written),
                 false,
             );
             if !mine {
@@ -863,35 +854,36 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
             let Some(over) = crate::route::held_when(read, named) else {
                 continue;
             };
+            let reads_after = match &over {
+                HeldWhen::State => reads.clone(),
+                HeldWhen::Across(_) => primed(*viewed, &doer, &terms),
+            };
             let of = parts.parts.machine();
             held.push(MachineRule {
                 rule,
                 of,
                 over,
                 reads,
+                reads_after,
             });
         }
         held.into()
     }
 
-    /// The steps the machine's line and its rules imply after its cases
-    /// in `steps`: what `otherwise` answers, and a restart and each crash
-    /// where a rule names `process_event`'s, which go to `first`.
-    fn implied(
+    /// A step the machine makes with no transition, on each of `on` from
+    /// any state of `sort`, which calls nothing.
+    fn uncalled(
         &self,
-        steps: &mut Arena<Step>,
-        otherwise: Option<Otherwise>,
-        (sort, events): (&FiniteSort, Option<&FiniteSort>),
-        first: &Result<Goes, Reported>,
-        process: &BTreeSet<ProcessEvent>,
-    ) {
-        let (layer, at) = (self.layer, self.at);
-        let cases: Vec<StepId> = steps.ids().collect();
-        let every = || Ok(Box::from([StateSet::Are(sort.values.clone())]));
-        let implied = |by, on: Vec<Event>, guard, to| Step {
+        sort: &FiniteSort,
+        by: StepBy,
+        on: Vec<Event>,
+        guard: Guard,
+        to: Result<Goes, Reported>,
+    ) -> Step {
+        Step {
             by,
             line: None,
-            from: every(),
+            from: Ok(Box::from([StateSet::Are(sort.values.clone())])),
             on: Ok(on.into_iter().map(StepTake::same).collect()),
             guard: Ok(guard),
             calls: Box::default(),
@@ -899,9 +891,20 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
             writes: Reach::NOTHING,
             to,
             answer: None,
-            at,
+            at: self.at,
             shadowed: false,
-        };
+        }
+    }
+
+    /// Adds after the cases in `steps` what the line's `otherwise` answers.
+    fn implied(
+        &self,
+        steps: &mut Arena<Step>,
+        otherwise: Option<Otherwise>,
+        sort: &FiniteSort,
+        events: Option<&FiniteSort>,
+    ) {
+        let cases: Vec<StepId> = steps.ids().collect();
         let ops: BTreeSet<Event> = (cases.iter().map(|id| steps.get(*id)))
             .flat_map(Step::events)
             .filter(|event| matches!(event, Event::Op(_)))
@@ -914,7 +917,8 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
         let stay = otherwise.is_some_and(Otherwise::stays);
         if refuse {
             let on = ops.into_iter().collect();
-            steps.alloc(implied(
+            steps.alloc(self.uncalled(
+                sort,
                 StepBy::Otherwise,
                 on,
                 Guard::UNTAKEN,
@@ -923,18 +927,31 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
         }
         if stay {
             let on = variants.collect();
-            steps.alloc(implied(
-                StepBy::Otherwise,
-                on,
-                Guard::UNTAKEN,
-                Ok(Goes::STAY),
-            ));
+            steps.alloc(self.uncalled(sort, StepBy::Otherwise, on, Guard::UNTAKEN, Ok(Goes::STAY)));
         }
-        let events = layer.signed().names().process_events();
-        for role in process {
-            let event = Event::Variant(events.variant(*role));
+    }
+
+    /// Adds a restart and each crash of `model`, which go to its initial
+    /// state, where a rule of `process`, the rules on what happens to a
+    /// process, is under the machine or the machine is held to it.
+    fn stopped(&self, model: &mut MachineModel, process: &[Viewed<'_, KeptRule>]) {
+        let held = self.held(model, process);
+        let ours = |rule: &KeptRule| {
+            rule.parts.machine() == Some(self.machine)
+                || held.iter().any(|held| held.rule == rule.parts.rule)
+        };
+        let named: BTreeSet<ProcessEvent> = (process.iter().map(Viewed::parts))
+            .filter(|rule| ours(rule))
+            .flat_map(|rule| process_events(self.layer, rule))
+            .collect();
+        let events = self.layer.signed().names().process_events();
+        let first = model.line.initial.clone().map(Goes::to_states);
+        let cases: Vec<StepId> = model.steps.ids().collect();
+        for role in named {
+            let event = Event::Variant(events.variant(role));
             if !role.stops_mid_step() {
-                steps.alloc(implied(
+                model.steps.alloc(self.uncalled(
+                    &model.sort,
                     StepBy::Restart,
                     vec![event],
                     Guard::ALWAYS,
@@ -943,7 +960,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                 continue;
             }
             for id in &cases {
-                let case: Step = steps.get(*id).clone();
+                let case: Step = model.steps.get(*id).clone();
                 // Only a case's step makes calls.
                 let Some(nth_case) = case.by.as_case() else {
                     continue;
@@ -967,7 +984,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                         case: nth_case,
                         call: u32::try_from(nth).unwrap_or(u32::MAX),
                     };
-                    steps.alloc(Step {
+                    model.steps.alloc(Step {
                         by: StepBy::Crash(crash),
                         on: crash_on.clone(),
                         calls,
@@ -1513,11 +1530,11 @@ impl Across {
         Across { on: Some(events) }
     }
 
-    /// Whether a step with `takes` asks it, decided for each.
-    pub(crate) fn takes(&self, takes: &[StepTake]) -> bool {
+    /// Whether a step that completes `events` asks it, decided for each.
+    pub(crate) fn takes(&self, mut events: impl Iterator<Item = Event>) -> bool {
         match &self.on {
             None => true,
-            Some(each) => takes.iter().any(|take| each.contains(&take.taken)),
+            Some(each) => events.any(|event| each.contains(&event)),
         }
     }
 
@@ -1534,6 +1551,16 @@ impl Across {
             Some(each) => each.contains(&event),
         }
     }
+}
+
+/// What happens to a process that the occasion of `rule` names.
+fn process_events<'l, L: HasTerms + ?Sized>(
+    layer: &'l L,
+    rule: &'l KeptRule,
+) -> impl Iterator<Item = ProcessEvent> + 'l {
+    let events = layer.signed().names().process_events();
+    let named = (rule.parts.on.iter()).filter_map(|taken| taken.occasion.as_event());
+    named.filter_map(|variant| events.case(variant))
 }
 
 /// The events of the subset `subset` of `machine`'s events, as `layer`

@@ -15,7 +15,8 @@ use fair_interp::interp::readback::{OpenValues, ReadBack};
 use fair_interp::interp::session::{Interpreting, OverDesign, OverMachine, SkolemPlan, Trusted};
 use fair_interp::interp::theory::{Theory as _, World};
 use fair_sema::model::declared::{Declared, ObligationRef, kind};
-use fair_sema::model::handles::{Branded, Own, State, StepRef, StepTaking};
+use fair_sema::model::handles::{Branded, MachineRef, Own, State, StepRef, StepTaking};
+use fair_sema::model::start::Start;
 use fair_sema::model::value::{ModelNoValue, ModelValue};
 use fair_sema::term::Contract;
 use fair_terms::TermRef;
@@ -23,14 +24,16 @@ use fair_value::EvalValue;
 
 use crate::goal::{
     self, CanTake, CaseTaken, Describes, Disjoint, ForInputs, Goal, GoalForms, Holds, LeftWithin,
-    Meets, Narrows, OverDeclared, OverModel, PairCovered, ReachGoal, StepGoal,
+    Meets, Narrows, OverDeclared, OverModel, PairCovered, ReachGoal, Starts, StepGoal,
 };
 use crate::lower::{
     self, Asking, Concluding, Guards, KeepsCalls, Machine, NoTerm, Satisfied, Solving, Source,
     Taken,
 };
 use crate::small::{self, Silence, Small, Tabled};
-use crate::verdict::{Blocker, Concluded, Decided, Evidence, Fits, ModelReads, Verdict, Witness};
+use crate::verdict::{
+    Blocker, Concluded, Decided, Evidence, Fits, ModelReads, NoStart, Verdict, Witness,
+};
 
 /// Decides a goal by computing it, with nothing beyond the design read.
 struct ByEval<'a> {
@@ -272,8 +275,8 @@ impl<'a> VerifiedReturns<'a> {
     }
 }
 
-/// Whether a `Meets` verdict holds unconditionally without relying on any
-/// design-level law or rule-by-assumption.
+/// Whether a `Meets` verdict is shown without any law or rule the design
+/// states and no goal shows.
 fn is_unconditionally_verified(res: &Concluding<'_>) -> bool {
     todo!()
 }
@@ -324,6 +327,25 @@ impl<'p, 'a> BySolver<'p, 'a> {
 
     /// Whether the case is taken on some pair, as its guard's answer says.
     fn case_taken(&self, goal: &CaseTaken<'a>) -> Concluding<'a> {
+        todo!()
+    }
+
+    /// Whether the rule holds in some state its machine starts in, with the
+    /// rules that bear on it, and in some with an instance of each machine
+    /// those read that runs many.
+    fn starts(&self, goal: &Starts<'a>) -> Concluding<'a> {
+        todo!()
+    }
+
+    /// Whether the rule `rule`, the one `start` asks, holds in each state it
+    /// has to hold in for a run to start.
+    fn starts_in(&self, rule: Declared<'a, kind::Rule>, start: &Start<'a>) -> Concluding<'a> {
+        todo!()
+    }
+
+    /// Whether the rule `rule` holds as `start` says. Where the others hold in
+    /// no state without it, the goal of the last of those that is asked says so.
+    fn starts_so(&self, rule: Declared<'a, kind::Rule>, start: &Start<'a>) -> Concluding<'a> {
         todo!()
     }
 
