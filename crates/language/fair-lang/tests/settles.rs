@@ -233,8 +233,13 @@ fn rules_over_several_machines_and_what_else_changes_settle() {
 }
 
 #[test]
-fn rules_over_calls_that_a_rule_names_settle() {
+fn rules_that_read_a_word_a_declaration_is_named_as_settle() {
     settle_as_the_table_says(&["y"]);
+}
+
+#[test]
+fn rules_over_calls_that_a_rule_names_settle() {
+    settle_as_the_table_says(&["z"]);
 }
 
 #[test]
