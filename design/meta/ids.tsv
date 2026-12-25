@@ -926,7 +926,7 @@
 390t00wd	enum	language/interp		Measure	58b94a10
 39as8kgy	fn	language/base		is_hex	58074c5a
 39bgybpa	rule	language/base		r_changes_of_a_kind_are_of_that_kind	8617ac1b
-39f798qz	record	language		DesignAudit	9776b526
+39f798qz	record	language		DesignAudit	cfb991db
 39g6pxcw	case	language/sema	9yry0hx4		af05232a
 39mhkvga	fn	language/lang_base		index_after	d0660891
 39qxr3e9	section	language/interp		ownership	a2facb69
@@ -1950,7 +1950,7 @@
 75qzd9gs	record	language/sema		Between	0afe830a
 75sb5ybf	case	language/types	rst3c2t6		ee2d6711
 75v3w1ps	case	docs/usage	vy11sgre		400a29f0
-75wxya34	fn	language/check		row_outcome	076ad094
+75wxya34	fn	language/check		row_outcome	7181f1c0
 75x1jf3p	record	language/base		RowKey	4e987132
 760yd66g	op	language/syntax	v0qe6xba	copy	0a14d2d0
 76202ztg	section	language/sema		what_a_machine_is	a2facb69
@@ -3239,7 +3239,7 @@ c3x79bhs	enum	language/syntax		InterfaceChild	9ea36a6c
 c3xg7xm3	fn	language/sema		over_std	b1bb0891
 c3ymypkt	const	language/base		open_mark	72138656
 c3zcrz35	rule	language		r_a_change_that_breaks_a_goal_is_told_first	3e122ec9
-c3zw4qvf	fn	language/check		code_of	4c2fedec
+c3zw4qvf	fn	language/check		code_of	57bef90c
 c4cxvf6s	enum	language/sema		ModelLoss	5c61d1cc
 c4k2p9zk	case	docs	tynfxmhk		ec3c8c9a
 c4nk5zr5	case	language/terms	e6ms9h8h		1f0f7c53
@@ -3399,7 +3399,7 @@ crjfraax	rule	language/lang_derive		a_name_starts_with_a_letter	3ee3ad45
 crmmvfwe	rule	language/prove	yystpf21	no_answer_is_taken_while_work_and_bodies_are_left	7c47144d
 crnmb8w6	rule	language/base		r_an_entry_s_file_stands_for_itself_where_it_is	fef94d55
 crt5afgk	record	language/syntax		Over	5912cde9
-crw17mty	fn	language		audit_of	ab701577
+crw17mty	fn	language		audit_of	32829a1d
 crwd4fam	fn	foundation/form		phrase	26f9170e
 crz9v1jk	fn	language/lang_derive		flat	b3216eea
 cs23hxdr	case	docs/crates_map	dv9b33mx		fb19227b
@@ -3806,6 +3806,7 @@ e8fjkqd2	type	language/names		OpId	43d644c9
 e8g1fst0	provision	language/base	w3jd5qb8		1ef73a03
 e8sy88b6	record	language/lang_derive		UnitVariant	04f39d33
 e8x2teey	fn	language/std_lib		leads_back	e4fd3ef1
+e8x6x6gj	const	language/check		unasked_code	d41b6459
 e90fvgtf	enum	language/prove		EvidenceKind	71294e61
 e90re3cm	rule	language/core_ids	5mvcyrst	holding_gives_a_layer_of_the_table	b69f583e
 e91bgprx	rule	language/core		r_an_int_stands_for_a_ratio_and_for_nothing_else	5364ff15
@@ -5298,7 +5299,7 @@ kx39fzfg	rule	language/syntax	ha44bh1t	each_line_is_kept_once	75fca39f
 kx3f3c4n	section	language/elab		a_call_solved_by_its_arguments	a2facb69
 kxhpak9f	fn	language/edits		why_not_split	98636221
 kxj30eqv	rule	language/syntax		a_choice_or_a_binder_stands_alone_or_in_parentheses	9892990a
-kxppy8mg	enum	language/check		Skip	4c6b927f
+kxppy8mg	enum	language/check		Skip	d4b2e49c
 kxw9jb85	transition	foundation/os	55acap03		9c5a488f
 ky48ver0	fn	language/syntax		marking	5b9cc63f
 ky5n9qa2	rule	language/types		r_lists_of_types_apart_are_apart	ad951c5c
@@ -6016,7 +6017,7 @@ pjyegysm	rule	language/interp	wj2e1x2e	a_join_that_one_side_settles_has_a_truth_
 pk3p7dg5	fn	language/interp		side_of	c1807207
 pk6jbtga	op	foundation/form	8a45jrv2	read	3999fe4f
 pk8f193w	op	language/base	77d12k5p	lies_in	7e17d688
-pkdbwe9y	enum	language/check		RowOutcome	a9c1f28d
+pkdbwe9y	enum	language/check		RowOutcome	c3668547
 pkfkd1w5	fn	model		makes_its_calls	b9832a02
 pkhe2fv0	fn	language/value		within	87d7a610
 pkpfpbpb	fn	language/value		extreme	114663f8
@@ -6769,7 +6770,7 @@ s70817nm	section	language/types		values_two_base_types_share	a2facb69
 s7hvhn7b	case	language/base	9z6j49f6		dcbc5ae6
 s7sewq05	case	language/check	32axxhkq		035778ad
 s7stbab1	record	language/syntax		Says	de10bc63
-s7yctk59	enum	language		ObligationStatus	14a9191e
+s7yctk59	enum	language		ObligationStatus	7042ac38
 s81n81dm	case	language/terms	wjmjdyx5		b47da611
 s8an18b8	via	language/sema			9c819e98
 s8h3tjaf	enum	language/base		ReadKind	b9084e3e
@@ -8087,7 +8088,7 @@ y70fkrpg	fn	language/solve		check_in_turn	f8f61cde
 y72rp53y	case	language/terms	vcr97qz2		c09c97fa
 y73vdx73	rule	language/elab		r_a_word_hides_no_name_bound_beside_it	07515825
 y73vzwfa	rule	foundation/os	9xk0b8kx	r_a_file_that_none_may_run_is_made_runnable	93fc0c1d
-y77djs52	fn	language		status_of	54aeac23
+y77djs52	fn	language		status_of	cf106d77
 y7a8dj27	case	docs/crates_map	dv9b33mx		12aed2e1
 y7aad6t2	rule	language/compare	b2p1bhm4	how_compared_opens_no_data_twice	f596aa06
 y7b4ept7	case	language/sema	ra9qy41f		c4c2e615

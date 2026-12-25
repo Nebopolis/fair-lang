@@ -68,6 +68,7 @@ pub enum RowOutcome =
   | undecided { blocker: BlockerKind }
   | faulted
   | assumed
+  | of_call
   | not_asked
   pub op is_shown(self) → bool = (
     match self | RowOutcome.holds { @evidence } → evidence.shows() | _ → false

@@ -145,6 +145,21 @@ impl<'b> Route<'b> {
         }
     }
 
+    /// Whether the rule says what a call does, which each goal over the call
+    /// takes as given: one under an effect or a writing definition, or one of
+    /// the design on an op.
+    #[must_use]
+    pub fn says_of_a_call(&self) -> bool {
+        match self.asked_by() {
+            AskingCheck::Doer(_) => true,
+            AskingCheck::Op { depth, machine } => machine.is_none() && !depth.over_run(),
+            AskingCheck::Model
+            | AskingCheck::Declared(_)
+            | AskingCheck::Function(_)
+            | AskingCheck::Steps { .. } => false,
+        }
+    }
+
     /// The function or definition whose every input the function check
     /// asks the rule of. None for any other.
     #[must_use]
