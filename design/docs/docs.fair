@@ -1,0 +1,185 @@
+# fair
+use std.sets
+
+section the_pages
+
+pub enum Page =
+  | readme
+  | getting_started
+  | usage
+  | api
+  | integration
+  | examples
+  | architecture
+  | language_reference
+pub enum Goal =
+  | find_out_what_it_is
+  | check_a_first_design
+  | look_up_a_command
+  | call_the_library
+  | put_it_in_ci_or_a_program
+  | learn_from_a_worked_example
+  | change_the_code
+  | look_up_a_form_of_the_language
+
+pub fn page_for(goal: Goal) → Page
+  | find_out_what_it_is → Page.readme
+  | check_a_first_design → Page.getting_started
+  | look_up_a_command → Page.usage
+  | call_the_library → Page.api
+  | put_it_in_ci_or_a_program → Page.integration
+  | learn_from_a_worked_example → Page.examples
+  | change_the_code → Page.architecture
+  | look_up_a_form_of_the_language → Page.language_reference
+rule r_each_goal_has_a_page_of_its_own must then ∀ a, b ∈ Goal · page_for(a) = page_for(b) ⇒ a = b
+
+const how_pages_are_written: text = " Plain English, short sentences, active voice, `you` for the reader, sentence case headings, no hand-wrapped lines, no closing summary, no history and no plans. Every command and its output on the page is one you ran yourself in a scratch folder with the `fair` on PATH, pasted as printed and cut only at whole lines. Every design a run needs is one of examples/refund, examples/door, examples/login, examples/statement, examples/notes and examples/todo, copied to a scratch folder, and each edit to it is a command or a line the page shows. Say in which folder a run starts. Explain a word of fair where it first stands: node, key, scope, goal, hole, trace, probe, observed. Say to run fair fmt after writing or changing a design, since a new node has no key before that. State no local path."
+
+deliver.page usage_page {
+  path = "../docs/usage.md",
+  reach = internals,
+  kind = guide,
+  coverage = selective,
+  diagrams = `none`,
+  about = (
+    "For somebody who uses the fair command daily and wants to look up what a command does. Open with one table that gives each command one line, grouped by purpose. Then one section a purpose, with the arguments, options and defaults of its commands, what each prints and what it writes, and one short run. Then short answers to what a daily user asks: check one folder only, make CI fail, why a command exits 2, give the prover more work, check a trace your own program wrote, with the lines of such a trace from examples/door/door.py. Then the exit codes, how to read a finding and what not shown, undecided and failed mean beside each other, how DIR and SCOPE are read, and what fair needs from the machine."
+    ++ how_pages_are_written
+  ),
+  covers = { docs.usage, cli.Command, cli.DirThenPart, cli.Outcome, cli.Written, cli.written_by }
+}
+
+deliver.page readme_page {
+  path = "../README.md",
+  reach = internals,
+  kind = overview,
+  coverage = selective,
+  indexes = {
+    usage_page,
+    getting_started_page,
+    api_page,
+    integration_page,
+    examples_page,
+    architecture_page
+  },
+  about = (
+    "For somebody who has never heard of fair-lang. In this order: what it is and what it is for in one short paragraph and one small design with the finding it gives, a first result in five minutes, how to install on each platform from the releases of github.com/Nebopolis/fair-lang, from source and as a Claude Code plugin, a table that sends each reader to the page for their goal, and the license. Keep the install commands, the checksums and the license lines of the present page."
+    ++ how_pages_are_written
+  ),
+  covers = {
+    docs.Page,
+    docs.Goal,
+    docs.page_for,
+    docs.r_each_goal_has_a_page_of_its_own,
+    docs.first_steps.what_you_need
+  }
+}
+
+deliver.page getting_started_page {
+  path = "../docs/getting-started.md",
+  reach = internals,
+  kind = tutorial,
+  coverage = selective,
+  diagrams = `none`,
+  about = (
+    "For a first user who has fair installed and has never written a design. Walk from an empty folder to a checked design in the order of docs.first_steps.steps: write the refund types and function of examples/refund, format, check, break the function so that a rule fails, read the counterexample, repair it, then write the machine of examples/door, verify it, and check a trace. Show each file whole, each command and its output. Explain each form in one or two sentences where it first appears. End with links to the examples, the usage page and crates/language/fair-lang/LANGUAGE.md."
+    ++ how_pages_are_written
+  ),
+  covers = { docs.first_steps.the_first_design, model.TraceEvent, language.RowOutcome }
+}
+
+deliver.page api_page {
+  path = "../docs/api.md",
+  reach = internals,
+  kind = reference,
+  coverage = selective,
+  diagrams = `none`,
+  about = (
+    "For a Rust developer who calls the crates. The crates are not on crates.io: show the git dependency. Which crate to call for what, then a complete small program that loads std, reads a design folder, checks it and prints each finding, which you compiled and ran against this repository. Then the main types and what each gives: Declarations, Std, Design, Checked, Finding, Query, Edit, and of fair-model the checkers, traces, probes and Z3. Then every error a caller meets and when."
+    ++ how_pages_are_written
+  ),
+  covers = {
+    docs.library,
+    language.Declarations,
+    language.Std,
+    language.Design,
+    language.Checked,
+    language.Finding,
+    language.FindingKey,
+    language.StatedFinding,
+    language.Query,
+    language.ReadAnswer,
+    language.Edit,
+    language.Compared,
+    language.Taken,
+    language.DesignChange,
+    language.Error,
+    language.NoDesign,
+    language.ProverLimits,
+    language.MachineSpec,
+    model.LoweredMachine,
+    model.ModelChecker,
+    model.CheckOutcome,
+    model.check_interacting_products,
+    model.trace_report,
+    model.run_probe,
+    model.Z3,
+    model.TableError,
+    model.TraceFileFault
+  }
+}
+
+deliver.page integration_page {
+  path = "../docs/integration.md",
+  reach = internals,
+  kind = guide,
+  coverage = selective,
+  about = (
+    "For somebody who puts fair into something else. A CI job in GitHub Actions that formats, checks and verifies, with the JSON of check. Traces: the lines a running program writes, with a small program in one common language that writes them, and what verify says of a good and of a bad trace. Probes: a TOML file for each fact about the machine, each field, and what is written back. A deliverable kind of your own and what fair says of kinds it does not know. The checker as a library, in brief, with a link to the API page. An outside prover through fair questions."
+    ++ how_pages_are_written
+  ),
+  covers = {
+    docs.adoption,
+    model.TraceEvent,
+    model.TraceMismatchKind,
+    model.MachineTraceCoverage,
+    model.ProbeSpec,
+    model.ProbeStatus,
+    model.ProbeCoverage,
+    model.carry_back_observations,
+    language.Deliverable
+  }
+}
+
+deliver.page examples_page {
+  path = "../docs/examples.md",
+  reach = internals,
+  kind = guide,
+  coverage = selective,
+  diagrams = `none`,
+  about = (
+    "For somebody who learns from worked examples. One section an example, smallest first, in the order of docs.lessons.Example: the designs in examples/refund, examples/door, examples/login, examples/statement, examples/notes and examples/todo. Each section says in one sentence what it teaches, shows the design, runs it, makes one change that breaks it, shows what fair prints then and says how to read it. For statement the change is to drop the filter on the card, and fair costs shows the difference. The todo section links to examples/todo/README.md for the walkthrough and does not repeat it."
+    ++ how_pages_are_written
+  ),
+  covers = { docs.lessons }
+}
+
+deliver.page architecture_page {
+  path = "../docs/architecture.md",
+  reach = internals,
+  kind = architecture,
+  coverage = selective,
+  about = (
+    "For a contributor who is about to change the code. The path of a design from text to findings as one diagram, the stages and every crate in them with what it promises and what it trusts, what builds once and is kept, how a change travels through the crates with one worked case such as adding an operator or a finding code, where Lean and Z3 stand beside the checker, how the repository describes itself in design/ and how to run the tests and the checks before a pull request."
+    ++ how_pages_are_written
+  ),
+  covers = {
+    docs.crates_map,
+    language.found_stage,
+    language.own_findings,
+    language.prove.Decided,
+    language.prove.EvidenceKind,
+    language.solve.Answer,
+    language.core.Questions,
+    model.stands_of
+  }
+}

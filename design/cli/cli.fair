@@ -8,7 +8,7 @@ use model { TraceFileFault, TraceReport }
 
 section the_commands_of_fair
 
-enum Command =
+pub enum Command =
   | check {
     at: DirThenPart = [] via positional,
     json: bool = false,
@@ -81,14 +81,14 @@ enum Command =
   | version
   via program { name = "fair" }
 
-type DirThenPart = list[text] where length(self) ≤ 2
+pub type DirThenPart = list[text] where length(self) ≤ 2
 fn part_asked(at: DirThenPart) → text? = nth(at, 1)
 fn dir_asked(at: DirThenPart) → text = match first(at) | none → "design" | @dir → dir
 rule r_one_place_alone_is_the_folder must then (
   ∀ word ∈ text · dir_asked([word]) = word ∧ part_asked([word]) = none
 )
 
-enum Listed = off_path | unreferenced
+pub enum Listed = off_path | unreferenced
 fn clashes(c: Command) → bool = (
   match c
   | Command.verify { z3 = false, z3_std = true, etc } → true
@@ -101,7 +101,7 @@ fn reads_a_design(c: Command) → bool = ¬ (c is reference ∨ c is version)
 
 section how_a_command_ends
 
-enum Outcome =
+pub enum Outcome =
   | passed via `exit` { code = 0 }
   | failed via `exit` { code = 1 }
   | refused via `exit` { code = 2 }

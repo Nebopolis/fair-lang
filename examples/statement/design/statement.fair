@@ -1,0 +1,14 @@
+# fair 1.0
+use std.cost
+
+pub record account {
+  cards: list[card],
+  purchases: list[purchase] via cost.union { over = account.cards, of = card.purchases }
+}
+pub record card { account: account, purchases: list[purchase] }
+pub record purchase { card: card, amount: int }
+  via cost.table { keys = { card } }
+
+fn spent_on(c: card) → int = sum p ∈ c.account.purchases where p.card = c · p.amount
+pub fn spent_by_card(a: account) → list[int] = each c ∈ a.cards · spent_on(c)
+  via cost.budget { within = account.purchases }
