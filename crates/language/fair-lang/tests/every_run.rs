@@ -1039,8 +1039,9 @@ fn write_rules<'r>(
     rules.enumerate().map(line).collect()
 }
 
-/// What a finding says of a rule that leaves its machine no state to start in.
-const NEVER: &str = "is false in each state";
+/// What a finding says of a rule that leaves its machine no state to start in,
+/// and of one that is false of what no step writes.
+const NEVER: [&str; 2] = ["is false in each state", "and no step writes what it reads"];
 
 /// Checks `design`, and says each answer that is wrong. `tally` counts them.
 fn check(std: &Std, design: &impl Drawing, tally: &mut BTreeMap<String, usize>) -> Vec<String> {
@@ -1063,7 +1064,7 @@ fn check(std: &Std, design: &impl Drawing, tally: &mut BTreeMap<String, usize>) 
     let never: Vec<String> = (checked.findings().iter())
         .filter(|found| found.key().code.to_string() == "steps.breaks")
         .map(|found| Plainly(found.text()).to_string())
-        .filter(|words| words.contains(NEVER))
+        .filter(|words| NEVER.iter().any(|never| words.contains(never)))
         .collect();
     let comes = design.comes();
     let is_never = starts.is_empty() || comes.is_some_and(|each| !each.iter().any(keeps_all));

@@ -93,19 +93,21 @@ record Writer {
     | none → false
     | @body → body.own_calls ≠ {} ∨ (self.values_read(name) ≠ {} ∧ name ∉ self.placed)
   )
+  op left_out(self) → set[text] = (
+    each name ∈ sets.keys(self.bodies)
+    where (∃ one ∈ graph.reach(self.calls(), { name }) · self.body_fault(one))
+    · name
+  )
   op is_own(self, fact: GivenFact) → bool = (
     fact.of_call
     ∨ fact.reads.values ≠ {}
     ∨ fact.reads.own_calls ≠ {}
-    ∨ (∃ name ∈ fact.reads.bodied · self.values_read(name) ≠ {})
+    ∨ (∃ name ∈ fact.reads.bodied · self.values_read(name) ≠ {} ∨ name ∈ self.left_out())
   )
   op fault(self, claim: ClaimRead) → WriteFault? = (
     match claim
     | ClaimRead.unmeant { @why } → WriteFault.no_meaning { why }
     | ClaimRead.written { @depth } when depth > deepest → WriteFault.too_deep
-    | _ when (
-      ∃ name ∈ sets.keys(self.bodies) · self.body_fault(name)
-    ) → WriteFault.a_body_reads_the_goal
     | _ when self.called_apart ≠ {} → WriteFault.a_function_is_called_at_two_sorts
     | _ → none
   )
@@ -115,19 +117,21 @@ record Writer {
       value = Split {
         given = each fact ∈ given_facts where self.is_own(fact) · fact,
         shared = each fact ∈ given_facts where ¬ self.is_own(fact) · fact,
-        lacks = self.lost
+        lacks = self.lost,
+        lacks_body_of = self.left_out()
       }
     }
     | @error → Result.err { error }
   )
 
 record GivenFact { from: text, of_call: bool, reads: Reads }
-record Split { given: list[GivenFact], shared: list[GivenFact], lacks: list[text] }
-enum WriteFault =
-  | no_meaning { why: text }
-  | too_deep
-  | a_body_reads_the_goal
-  | a_function_is_called_at_two_sorts
+record Split {
+  given: list[GivenFact],
+  shared: list[GivenFact],
+  lacks: list[text],
+  lacks_body_of: set[text]
+}
+enum WriteFault = no_meaning { why: text } | too_deep | a_function_is_called_at_two_sorts
 
 rule r_a_question_is_written_only_of_a_claim_with_a_meaning_and_room must then (
   ∀ writer ∈ Writer
@@ -150,7 +154,13 @@ rule r_a_shared_fact_reads_nothing_of_one_question must then (
       match writer.wrote(ClaimRead.written { depth = 1 }, facts)
       | Result.err { etc } → true
       | Result.ok { value = @split } → (
-        ∀ fact ∈ split.shared · fact.reads.values = {} ∧ fact.reads.own_calls = {} ∧ ¬ fact.of_call
+        ∀ fact ∈ split.shared
+        · (
+          fact.reads.values = {}
+          ∧ fact.reads.own_calls = {}
+          ∧ ¬ fact.of_call
+          ∧ (∀ name ∈ fact.reads.bodied · name ∉ split.lacks_body_of)
+        )
       )
     )
   )
@@ -162,8 +172,17 @@ rule r_a_function_every_question_shares_reads_no_goal must then (
     · (
       match writer.wrote(ClaimRead.written { depth = 1 }, [])
       | Result.err { etc } → true
-      | _ → name ∉ writer.placed ⇒ writer.values_read(name) = {}
+      | Result.ok { value = @split } → (
+        name ∈ split.lacks_body_of ∨ name ∈ writer.placed ∨ writer.values_read(name) = {}
+      )
     )
+  )
+)
+rule r_a_body_that_is_not_written_costs_no_question must then (
+  ∀ writer ∈ Writer
+  · (
+    ∀ facts ∈ list[GivenFact]
+    · writer.called_apart = {} ⇒ writer.wrote(ClaimRead.written { depth = 1 }, facts) is ok
   )
 )
 

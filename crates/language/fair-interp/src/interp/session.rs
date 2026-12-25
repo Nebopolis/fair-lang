@@ -19,7 +19,7 @@ use fair_names::symbols::{
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, ObligationRef, kind};
 use fair_sema::model::handles::{Branded, Stepping};
-use fair_sema::model::place::Place;
+use fair_sema::model::place::{Place, Reach};
 use fair_sema::term::Contract;
 use fair_terms::{Callee, Form, LocalRef, ReadBy, TermRef};
 use fair_types::asks::RefineId;
@@ -35,10 +35,12 @@ use super::interpreted::{Interpreted, Kept, KnownAs};
 use super::laws::Defined;
 use super::picks::Picks;
 use super::plan::StepPlan;
+use super::precondition::AskedCall;
 use super::readback::{FoundModel, ReadBack};
 use super::step::Taking;
 use super::theory::{Readout, Theory, World};
 use super::trial::Trial;
+use super::turns::{Choices, Turn, TurnsRead};
 
 /// Which laws a goal may rest on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -743,14 +745,49 @@ pub(super) struct MadeAt<'m, W: Theory<'m>> {
     pub(super) site: Site,
 }
 
-/// A call of `made` a rule names, whose own rules are to be given where
-/// it is made.
+impl<'m, W: Theory<'m>> Clone for MadeAt<'m, W> {
+    fn clone(&self) -> Self {
+        MadeAt {
+            callee: self.callee,
+            taken: self.taken.clone(),
+            args: self.args.clone(),
+            types: self.types.clone(),
+            site: self.site.clone(),
+        }
+    }
+}
+
+/// A call of `made` a rule names, or the `do` list of such a call makes, whose
+/// own rules are to be given where it is made.
 pub(super) struct NamedCall<'m, W: Theory<'m>> {
     pub(super) made: MadeAt<'m, W>,
     pub(super) holds: W::Truth,
+    /// Those of the body that makes it.
     pub(super) moments: (Moment, Moment),
     /// What each type parameter of a generic effect called stands for.
     pub(super) types: TypesAre<'m, W>,
+    /// The place of each argument, where the call reaches it.
+    pub(super) places: Vec<Option<Atom>>,
+    /// What it reads and what it writes.
+    pub(super) reads: Reach,
+    pub(super) writes: Reach,
+    /// Whether a `do` list makes it.
+    pub(super) by_do: bool,
+}
+
+impl<'m, W: Theory<'m>> Clone for NamedCall<'m, W> {
+    fn clone(&self) -> Self {
+        NamedCall {
+            made: self.made.clone(),
+            holds: self.holds.clone(),
+            moments: self.moments,
+            types: self.types.clone(),
+            places: self.places.clone(),
+            reads: self.reads.clone(),
+            writes: self.writes.clone(),
+            by_do: self.by_do,
+        }
+    }
 }
 
 /// A read of what a call of `callee` with `args` gave, at `at`, which is
@@ -1025,6 +1062,15 @@ pub struct Interpreting<'m, W: World<'m>, Over: Standing<'m> = OverDesign> {
     pub(super) call_reads: usize,
     /// How far the step is given to the domain.
     pub(super) given: StepGiven<'m, W>,
+    /// Each call a rule names that the step makes in turn, in that order.
+    pub(super) turns: Vec<Turn<W::Truth>>,
+    /// What the calls of the body say whose own rules are asked whether they
+    /// can hold.
+    pub(super) turns_read: Option<Rc<TurnsRead<'m, W>>>,
+    /// The call whose body that is.
+    pub(super) asked_call: Option<AskedCall<'m, W>>,
+    /// What this reading of that body takes, where it may choose what it calls.
+    pub(super) choices: Option<Choices>,
     /// The truths under which the part read now is reached, as evaluation
     /// reaches it: each case's test, each `when`, and each side of a join
     /// that leaves the other unsettled. A call is made only where reached.
@@ -1111,6 +1157,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             unfolding_recursive: Vec::new(),
             call_reads: 0,
             given: StepGiven::Before,
+            turns: Vec::new(),
+            turns_read: None,
+            asked_call: None,
+            choices: None,
             reach: Vec::new(),
             pending_held: Vec::new(),
             pending_replaced: false,

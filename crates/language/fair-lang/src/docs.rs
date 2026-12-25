@@ -46,8 +46,6 @@ pub struct DocItem {
     pub member_keys: Vec<NodeKey>,
     /// Full `.fair` text of this item and its nested children, with `#` comments stripped.
     pub written: String,
-    /// Provisional or open-item notes visible under the deliverable's reach, if any.
-    pub provisional: Vec<String>,
     /// External notes (such as code ties) attached to this item or its nested children.
     pub notes: Vec<String>,
     /// Constants on or nested under this item whose values docs must state accurately.
@@ -150,13 +148,26 @@ impl Design {
         let mut items = Vec::with_capacity(top_items.len());
         for (key, group_hint) in top_items {
             let member_keys = members_by_top.remove(&key).unwrap_or_else(|| vec![key]);
-            if let Some(item) =
-                self.build_doc_item(key, member_keys, group_hint, covered, notes, &owner_of)
+            if let Some(item) = self.build_doc_item(key, member_keys, group_hint, notes, &owner_of)
             {
                 items.push(item);
             }
         }
         Ok(items)
+    }
+
+    /// What each member of `item` rests on that the design leaves open, as the
+    /// reader of `covered` is shown it. Asking decides every goal of the
+    /// design.
+    #[must_use]
+    pub fn provisional(&self, item: &DocItem, covered: Covered<'_>) -> Vec<String> {
+        let keep = |kind: &OpenKind| covered.shows_provisional(kind.is_hole());
+        (item.member_keys.iter())
+            .filter_map(|&member| {
+                let mark = self.mark(member, &keep)?;
+                Some(format!("`{}`: {mark}", self.shown(member).cited()))
+            })
+            .collect()
     }
 
     /// Extracts structured state machine, type relation, and interaction flow facts for the
@@ -280,16 +291,13 @@ impl Design {
         key: NodeKey,
         member_keys: Vec<NodeKey>,
         group_hint: Option<String>,
-        covered: Covered<'_>,
         notes: &Notes,
         owner_of: &BTreeMap<NodeKey, NodeKey>,
     ) -> Option<DocItem> {
         let part = self.part(&PartKey::Section(key))?;
         let node = part.as_node()?;
-        let keep_provisional = |kind: &OpenKind| covered.shows_provisional(kind.is_hole());
 
         let mut written = String::new();
-        let mut provisional = Vec::new();
         let mut item_notes = Vec::new();
         let mut consts = Vec::new();
         let mut refs = BTreeSet::new();
@@ -303,9 +311,6 @@ impl Design {
             let raw = self.written(member).unwrap_or_default();
             for line in crate::views::strip_fair_comments(raw) {
                 let _ = writeln!(written, "{}{line}", "  ".repeat(depth));
-            }
-            if let Some(mark) = self.mark(member, &keep_provisional) {
-                provisional.push(format!("`{}`: {mark}", self.shown(member).cited()));
             }
             for note in notes.under(member) {
                 item_notes.push(fair_base::Plainly(note).to_string());
@@ -336,7 +341,6 @@ impl Design {
             exported: self.keyed().is_top_exported(key),
             member_keys,
             written,
-            provisional,
             notes: item_notes,
             consts,
             refs,

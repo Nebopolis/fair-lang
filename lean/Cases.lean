@@ -24,8 +24,8 @@ partial def calledOver : Over → List String
 end
 
 /-- The functions no body gives, and those that call one. -/
-def leftOpen (D : Design) : List String := Id.run do
-  let each := D.functions.map (fun f => (f.name, f.body.isNone, f.body.elim [] called))
+def leftOpen (functions : List Fn) : List String := Id.run do
+  let each := functions.map (fun f => (f.name, f.body.isNone, f.body.elim [] called))
   let mut out := each.filterMap (fun (n, c, _) => if c then some n else none)
   for _ in each do
     let more := each.filterMap (fun (n, _, cs) =>
@@ -48,11 +48,12 @@ def main (args : List String) : IO UInt32 := do
     match Json.parse text >>= designOf with
     | .error why => IO.println s!"{path}: {why}"; wrong := wrong + 1
     | .ok D =>
-      let openFns := leftOpen D
+      let shared := leftOpen D.functions
       let S := runSem D (run D 60)
       for goal in D.goals do
         if goal.form ≠ "calls" then continue
         for q in goal.questions do
+          let openFns := if q.functions.isEmpty then shared else leftOpen (D.functions ++ q.functions)
           -- A function that reads the state gives what that holds.
           unless q.values.isEmpty do
             rests := rests + (joins q.claim).length

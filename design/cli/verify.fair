@@ -79,8 +79,6 @@ fn second_prover(c: Command, cores: (int where self ≥ 1)) → Z3? = (
   }
   | _ → none
 )
-fn cores → (int where self ≥ 1) ∈ int where self ≥ 1
-  via observed
 fn with_work(limits: ProverLimits, asked: (int where self ≥ 1)?) → ProverLimits = (
   match asked | none → limits | @most → limits.with_work_budget(most)
 )

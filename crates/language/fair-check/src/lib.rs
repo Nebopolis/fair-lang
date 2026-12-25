@@ -51,7 +51,7 @@ mod world;
 #[cfg(test)]
 mod tests;
 
-pub use asking::{Answered, AskedGoal, Asking, Decider, goals};
+pub use asking::{AskedGoal, Asking, goals};
 pub use at::PlacesOf;
 pub use awaiting::Awaits;
 pub use check::{
@@ -65,8 +65,8 @@ pub use interfaces::{Paired, interfaces};
 pub use items::{declared, words};
 pub use ledger::{Became, RowOutcome};
 pub use run::{
-    GoalSelection, ImpactSelection, check, check_profiled, check_with_limits, costs,
-    findings_selected,
+    EachBelow, GoalSelection, ImpactSelection, check, check_profiled, check_with_limits, costs,
+    findings_selected, one_by_one,
 };
 pub use shapes::RuleShape;
 pub use within::Subject;
