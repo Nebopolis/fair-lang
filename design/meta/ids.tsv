@@ -524,7 +524,7 @@
 1rxbeq26	rule	language/interp	ybv6bqg0	a_guard_is_within_itself_and_within_no_limit	2a63afea
 1rzzqzv7	fn	language/std_lib		whole_path	78f4b4a4
 1s1gp5dc	fn	foundation/os		walked	0d0f05e0
-1s48wjgx	rule	language/elab		r_a_local_hides_every_other_meaning	02be127f
+1s48wjgx	rule	language/elab		r_a_local_hides_every_other_meaning	6d3e59e5
 1s7hcr80	enum	language/syntax		Occasion	fb58b4aa
 1se9wkwm	fn	language/std_lib		path_of	8fa90dd5
 1sfvbdb7	rule	language/syntax		a_bracket_stands_against_only_what_it_applies_to	f0c31680
@@ -584,7 +584,7 @@
 20pfefrh	op	language/types	qzzb9dq3	args_through	9d8bcac3
 217m96h5	op	language/sema	k0kpvmhd	named	e23414cc
 219h3e4p	record	language/syntax		OwnLine	f4e86cbb
-21kqbk8q	fn	language/elab		conjunct_read	d95c7e4b
+21kqbk8q	fn	language/elab		conjunct_read	0e56367c
 21sbq4y0	rule	foundation/form		r_an_unread_part_writes_back_the_tree_it_was	b1e2f8a9
 21vax7t4	fn	language/deliverables		is_extension	c710592e
 21wqf2hm	fn	language/edits		covers	24d8a474
@@ -1395,6 +1395,7 @@
 56awycvz	record	language/syntax		Change	0c2586ce
 56eby69z	enum	language/syntax		TokClass	5b8aa39f
 56jnzabt	section	language/edits		why_it_is_refused	a2facb69
+56msgd21	enum	language/elab		Names	d3e92ec9
 572raf0c	op	language/base	2njmjv2m	declared	70cf50ed
 5763vbnv	case	language/terms	n7xrd638		82eb15a7
 577gn8dx	case	language/interp	73q24y9a		7f2fd9a5
@@ -1661,7 +1662,7 @@
 69avz0xc	section	language/prove		runs_waits	a2facb69
 69bxr4y7	fn	language/sema		start_of	ac4ff0fb
 69cqyamd	record	language/interp/stepping		StepSession	15b55626
-69gycvwm	rule	language/elab		r_an_event_with_a_pattern_is_named_once_in_the_whole_when	da8cf07e
+69gycvwm	rule	language/elab		r_an_event_with_a_pattern_is_named_once_in_the_whole_when	b140bdb4
 69jxsnre	fn	language/elab		refusal	2f963ea0
 69n0yp9g	rule	foundation/os		r_a_write_that_changes_nothing_is_no_change	701ed7f2
 69z2ax28	fn	cli		crossed_part	eeca53ee
@@ -2345,7 +2346,7 @@
 8z3wfxzy	rule	language/prove	carq2218	an_arm_that_may_not_leave_bounds_nothing	cef35caa
 8zd6d6jz	section	cli		what_a_command_must_have_seen	a2facb69
 8zkkyg3y	enum	language/syntax		Rest	7febe5e7
-8zp6z0pt	rule	language/elab		r_a_pattern_among_conditions_is_refused_and_a_plain_step_there_is_a_condition	bbf00869
+8zp6z0pt	rule	language/elab		r_a_pattern_among_conditions_is_refused_and_a_plain_step_there_is_a_condition	36b72497
 8zpa2ys8	type	language/terms		TermId	43d644c9
 901pde02	fn	language/lang_base		mapped_run	7ac55250
 9029xh5r	op	language/base	rj5xwqtq	parse	2b13d85b
@@ -2625,7 +2626,7 @@ a2ddctbz	fn	language/compare		readable	f787dc39
 a2emxdr5	fn	language/check		place_of	dd0ef815
 a2spc8qx	enum	language/solve		SessionEvent	08a94efa
 a2sw18dv	enum	language/sema		NotTaken	b2bab51d
-a2vbg1yn	rule	language/elab		r_a_pattern_binds_names_only_where_it_stands_alone	5a76a277
+a2vbg1yn	rule	language/elab		r_a_pattern_binds_names_only_where_it_stands_alone	1e2841d4
 a31f2pdk	fn	language/deliverables		ahead	bc999ca9
 a32stt3q	provided	foundation/os	zedt9tjs		d90a34e4
 a3403cpz	rule	language/base		r_a_failing_severity_sorts_first	46c26c43
@@ -3346,6 +3347,7 @@ cyd0e0qq	record	language		JudgedGoal	adb7ca50
 cyesde7x	record	language/syntax		Spot	756b574e
 cygtayd6	op	language/types	k1z4efm0	members_of	329b6fe6
 cykb3pfe	fn	language/solve		left_untold	3464df81
+cynzvqmq	rule	language/elab		r_a_when_names_its_steps_in_one_conjunct	5f697bd5
 cyqc4dhe	rule	language/check		a_question_uses_what_its_goal_may_rest_on	2acfa243
 cytsxr8k	case	foundation/os	0tr5ggd6		17845761
 cyvp3w8j	transition	foundation/os	24jzeeag		e6520fd2
@@ -4421,6 +4423,7 @@ h3t3mr0x	case	language/names	kpry1571		731555fc
 h3tpbms1	section	language/edits		a_design_with_its_keys	a2facb69
 h3x9m7vp	enum	language/core		WriteFault	86a2f859
 h3znmd3s	case	language/terms	g4tk9f8k		f4b39bed
+h40j6302	rule	language/elab		r_a_name_that_is_no_op_and_no_variant_is_no_step	1af57b66
 h41v2qdm	const	language/names		two_states	74004e03
 h4d8ryw0	section	language/elab		what_the_cases_give	a2facb69
 h4kvvtfq	type	language/names		MethodId	43d644c9
@@ -4685,7 +4688,7 @@ j3amkx97	type	language/syntax		PrefixOp	1333ba1b
 j3nrdfec	fn	language/sema		fewer	a9a20910
 j3psfrw6	record	language/edits		NamedNode	1139496c
 j40gxeh4	record	language/sema		ServedOp	ef458f59
-j45jqgc7	record	language/elab		Seen	59df493e
+j45jqgc7	record	language/elab		Seen	aca046de
 j465s8yy	enum	language		Lack	4ade81c7
 j4bazbrf	case	language/solve	0bgs01mv		15ebefcf
 j4rjytr3	enum	language/value		Arith	f0ce2acb
@@ -4949,7 +4952,7 @@ k1v4tkk9	case	language/prove	46sjcrpe		c4b771ae
 k1z4efm0	record	language/types		SignedFiles	283fdbd4
 k2gma2ae	rule	language/syntax		no_other_version_reads	1351e35e
 k2gzanph	fn	language/solve		answer_of	fe361da2
-k2j5q5q6	fn	language/elab		reached_alone	94e67ba6
+k2j5q5q6	fn	language/elab		reached_alone	46c92b7f
 k304hxeq	op	language/sema	3ywty75v	not_asked	d7fe96b5
 k3hatwh2	rule	model		r_a_machine_tlc_finds_stuck_never_passes	5c90175b
 k3jn5e1k	enum	language/std_lib		StdNative	6760b986
@@ -5595,6 +5598,7 @@ nm3d5nft	fn	cli		asks_coverage	4dde19cf
 nm55x1r0	section	language/sema		what_a_step_is	a2facb69
 nm7j0kns	section	language/types		what_a_type_is	a2facb69
 nm7jz47t	fn	language/syntax		value_stands_for	86568fb9
+nm9adyn5	fn	language/elab		read_alone	7f8006e9
 nmfk4tkk	section	language/lang_derive		one_layered_field	a2facb69
 nmghyywy	fn	language/sema		fixed	fc58488e
 nmpz8tna	case	language/terms	vc723kkq		fbde474f
@@ -6901,6 +6905,7 @@ tg35r1ak	record	language/elab		Ty	3b66312d
 tg4s19qm	section	language/interp		vectors	a2facb69
 tg5w6s9t	via	language			26a825ba
 tg71zmts	provided	language/base	bbmyfp7m		d550758f
+tgbzz3b0	rule	language/elab		r_a_rule_under_a_routine_drops_no_condition	dc9e4370
 tgnnjwfp	fn	language/interp		quantified	c9afce12
 tgydex8a	case	language/base	ej5fzajs		e1dfa24f
 th2smyze	fn	language/syntax		agrees	25b79dfc
@@ -7365,6 +7370,7 @@ wb62gbhs	op	language/deliverables	gtd400e9	field	bef14751
 wbvx7wfg	section	language/types		one_type_in_two_versions_of_a_design	a2facb69
 wc4kp147	case	language/compare	9abf1a77		e267e010
 wcbde9ke	const	language/value		work_most	a09b227d
+wcczz5vf	record	language/elab		WrittenAlone	bc9d83ce
 wcn5mmkm	rule	language/edits	sdqntwmp	named_is_the_key_of_the_one_picked	697f48e3
 wcn9tzhk	op	language/base	n0sw3vhn	at_root	a313e30e
 wcp9mpvp	fn	foundation/os		scripted	9cc6339c
@@ -7837,6 +7843,7 @@ y6wmczcr	rule	language/sema		r_a_rule_no_machine_holds_is_asked_in_any_state	2d0
 y6x6j0z4	op	language/base	3xjzgn9v	parse	cf99da23
 y70fkrpg	fn	language/solve		check_in_turn	f8f61cde
 y72rp53y	case	language/terms	vcr97qz2		c09c97fa
+y73vdx73	rule	language/elab		r_a_word_hides_no_name_bound_beside_it	07515825
 y73vzwfa	rule	foundation/os	9xk0b8kx	r_a_file_that_none_may_run_is_made_runnable	93fc0c1d
 y77djs52	fn	language		status_of	54aeac23
 y7a8dj27	case	docs/crates_map	dv9b33mx		12aed2e1
@@ -7912,6 +7919,7 @@ yebycbez	case	language/names	je13gh70		1d24d770
 yef7nxgt	fn	language/interp		past_frames	babe3b97
 yeqrdt5c	case	docs/library	cqf7t4zd		f4663cc0
 yez8q355	effect	language/solve		tell	5f24e1b5
+yf4c9zc0	rule	language/elab		r_a_word_is_never_taken_for_a_step	b938d5a9
 yfpp41fm	section	language/solve		solve_theories	a2facb69
 yfrqyfhy	fn	language/core		body_form	504577f8
 yfteb982	fn	language/check		plain_found	0f70a8cf

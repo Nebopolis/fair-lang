@@ -42,6 +42,21 @@ pub enum FormLocal {
     Instance,
 }
 
+impl FormLocal {
+    /// What its name stands for, as a finding words it.
+    #[must_use]
+    pub const fn stands_for(self) -> &'static str {
+        match self {
+            FormLocal::SelfValue => "the value asked",
+            FormLocal::Result => "the value given",
+            FormLocal::Input(_) => "the op's input",
+            FormLocal::Answer => "the op's answer",
+            FormLocal::This => "the value that answers the op",
+            FormLocal::Instance => "the instance the machine runs over",
+        }
+    }
+}
+
 impl From<FormLocal> for &'static str {
     fn from(local: FormLocal) -> &'static str {
         match local {
