@@ -147,8 +147,8 @@ pub use untaken::Untaken;
 
 pub(crate) use fair_edit::Labelled;
 pub use fair_edit::{
-    ChangeLine, Described, DesignFiles, DesignText, DoubtedTarget, EditRequest, NodeLabel,
-    NodeName, NodePart, Part, Presence,
+    ChangeLine, Described, DesignFiles, DesignText, DoubtedTarget, EditRequest, IdsMeeting,
+    IdsMerged, IdsMet, IdsTable, IdsUnread, NodeLabel, NodeName, NodePart, Part, Presence,
 };
 pub use fair_syntax::{DeclSurface, LanguageVersion, PartKind, part_kind};
 
