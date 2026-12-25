@@ -14,6 +14,7 @@ use language {
   TopicWord,
   audit
 }
+use foundation.os { cores }
 use language.prove { ProverLimits }
 use model {
   BuiltinChecker,

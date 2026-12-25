@@ -966,12 +966,12 @@ impl SignedFiles {
         )
     }
 
-    /// Whether listing values of `ty` enumerates declared values of a std record.
+    /// Each std record whose declared values are among the listed values of `ty`.
     #[must_use]
-    pub fn lists_declared_record(&self, ty: TyId) -> bool {
-        struct HasDeclared(bool);
+    pub fn declared_records_listed(&self, ty: TyId) -> Vec<RecordId> {
+        struct Declared(Vec<RecordId>);
 
-        impl ways::ListValues for HasDeclared {
+        impl ways::ListValues for Declared {
             type Output = ();
             type Error = ();
 
@@ -983,8 +983,8 @@ impl SignedFiles {
                 Ok(())
             }
 
-            fn declared(&mut self, _: RecordId) -> Result<(), ()> {
-                self.0 = true;
+            fn declared(&mut self, of: RecordId) -> Result<(), ()> {
+                self.0.push(of);
                 Ok(())
             }
 
@@ -995,9 +995,9 @@ impl SignedFiles {
             }
         }
 
-        let mut finder = HasDeclared(false);
-        let _ = self.list_values(ty, &mut finder);
-        finder.0
+        let mut listed = Declared(Vec::new());
+        let _ = self.list_values(ty, &mut listed);
+        listed.0
     }
 
     /// What a value of `ty`, unrefined, holds directly by its form: the

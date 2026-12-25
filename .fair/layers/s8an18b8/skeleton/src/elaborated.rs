@@ -389,9 +389,17 @@ impl<K> Elaborating<K> {
     }
 }
 
-/// Whether `terms` directly reflects on the design via `reads_design` calls,
-/// `reads_design` computed operations, or `node_role` field reads.
-pub(crate) fn terms_reflect_design(terms: &Terms, signed: &SignedFiles, vocab: &Vocab) -> bool {
+/// Each call of `terms` of a function that reads the design being evaluated.
+pub(crate) fn calls_reading_design<'t>(
+    terms: &'t Terms,
+    vocab: &'t Vocab,
+) -> impl Iterator<Item = CallRef<'t>> {
+    todo!()
+}
+
+/// Whether `terms` reads the design's nodes by a computed operation, or by the
+/// fields of a std record that hold a node's.
+pub(crate) fn reads_nodes(terms: &Terms, signed: &SignedFiles) -> bool {
     todo!()
 }
 

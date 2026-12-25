@@ -17,8 +17,8 @@ use crate::term::{Opened, Viewed};
 use fair_names::layout::LaidOut;
 use fair_names::scope::occurs::NameWritten;
 use fair_names::symbols::{
-    Callable, ConstId, Doer, EnumId, FieldId, FieldOwner, Group, Holder, InterfaceId, ModuleId,
-    OpId, Routine, RuleId, Sym, SymbolKind, VariantId,
+    Callable, ConstId, Doer, EnumId, FieldId, FieldOwner, Group, Holder, InterfaceId, MachineId,
+    ModuleId, OpId, Routine, RuleId, Sym, SymbolKind, VariantId,
 };
 use fair_names::with_kinds;
 use fair_terms::{Callee, Owed, ReadBy, Terms};
@@ -500,6 +500,7 @@ impl Modelled {
             let mut routines = BTreeSet::new();
             let mut nontrivial_routines = BTreeSet::new();
             let mut by_doer: BTreeMap<Doer, Vec<RuleId>> = BTreeMap::new();
+            let mut by_machine: BTreeMap<MachineId, Vec<RuleId>> = BTreeMap::new();
             for rule in self
                 .declared::<kind::Rule>()
                 .filter(|rule| rule.view().is_some())
@@ -522,11 +523,15 @@ impl Modelled {
                     }
                     by_doer.entry(doer.id()).or_default().push(rule.id());
                 }
+                if let Some(machine) = rule.machine() {
+                    by_machine.entry(machine.id()).or_default().push(rule.id());
+                }
             }
             RulesUnder {
                 routines,
                 nontrivial_routines,
                 by_doer,
+                by_machine,
             }
         })
     }
@@ -1209,6 +1214,16 @@ impl<'m> Declared<'m, kind::DoerDecl> {
     }
 }
 
+impl<'m> Declared<'m, kind::Machine> {
+    /// The rules that stand on it where the checks of steps and runs ask
+    /// them, in the order declared.
+    pub fn rules(&self) -> impl Iterator<Item = Declared<'m, kind::Rule>> + use<'m> {
+        let model = self.model;
+        let rules = model.rules_under().by_machine.get(&self.id());
+        (rules.into_iter().flatten()).map(move |id| Declared::of(model, Sym::from(*id)))
+    }
+}
+
 impl Declared<'_, kind::RoutineDecl> {
     /// Whether some rule of the design's own stands under it, as a
     /// function or definition or as an effect or definition with a frame.
@@ -1232,7 +1247,8 @@ impl Declared<'_, kind::RoutineDecl> {
 }
 
 /// The design's own rules by the routine each stands under, as its callable
-/// and as its doer: the rules with a view, built on the first ask.
+/// and as its doer, and by the machine each stands on: the rules with a view,
+/// built on the first ask.
 #[derive(Debug)]
 pub(crate) struct RulesUnder {
     /// Each routine some rule stands under, as callable or as doer.
@@ -1241,6 +1257,8 @@ pub(crate) struct RulesUnder {
     pub(crate) nontrivial_routines: BTreeSet<Routine>,
     /// The rules under each doer, in the order declared.
     pub(crate) by_doer: BTreeMap<Doer, Vec<RuleId>>,
+    /// The rules [`Declared::machine`] gives each machine, in the order declared.
+    by_machine: BTreeMap<MachineId, Vec<RuleId>>,
 }
 
 impl Declared<'_, kind::Effect> {

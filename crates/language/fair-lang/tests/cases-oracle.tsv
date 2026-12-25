@@ -63,7 +63,7 @@ kind	prose-comment	A `#` prose comment outside the leading `# fair` file pragma 
 kind	writing-contract	Right in the new core: a provider's definition of an op that writes is asked each rule of its op across one call of it, as a step of its own, and the rules under it say what it does, as an effect's do, so neither is undecided (LANGUAGE.md section 12).
 kind	definition-calls	Right in the new core: each writing definition is asked once whether the rules of its calls can all hold, whatever rules its op has, an op with none included (LANGUAGE.md section 12). Here a rule under the definition primes `input.f`, which its op does not write, so a call keeps `input.f` and the rule cannot hold.
 kind	call-precondition	Right in the new core: a step calling an effect checks that the effect's rules can hold from every state where the step reaches it (LANGUAGE.md section 12). Here the break is reported on the calling transition's line, whereas the old core reported it on a store declaration line or a different converted line.
-kind	calls-at-once	The new core reads the calls a rule names between the same two moments, where LANGUAGE.md section 10 makes them in turn (ML-6504). The rule at line 18 breaks either way. Those at lines 19 and 20 break in that reading alone.
+kind	calls-in-turn	Right in the new core: the calls a rule names are made one after another (LANGUAGE.md section 10), so `total` goes up by two. The rule at line 18 breaks, and those at lines 19 and 20 hold. The old core left all three undecided.
 kind	out-of-reach	Right in the new core: a step breaks the rule only from a state no run of the machine comes to, so it breaks nothing (LANGUAGE.md section 14, Runs). The old core asked each step from every state the rules allow.
 behaviour__a_guard_narrows_through_a_function_of_no_parameters__01	+	error[shapes.prose_comment]	2	prose-comment
 reading__a_pub_node_and_its_catalog_entry_agree__01	+	error[shapes.prose_comment]	2	prose-comment
@@ -642,8 +642,8 @@ rules__an_op_written_with_fields_in_an_occasion_reads_as_an_expression__01	+	war
 rules__an_op_written_with_fields_in_an_occasion_reads_as_an_expression__01	+	warning[machines.dead_end]	1	new-case
 rules__an_op_written_with_fields_in_an_occasion_reads_as_an_expression__01	+	warning[steps.undecided]	3	new-case
 rules__an_open_forall_does_not_hide_the_other_rules_of_the_step__01	+	note[flows.unbrought]	1	baseline
-rules__an_open_forall_does_not_hide_the_other_rules_of_the_step__01	+	error[steps.breaks]	3	calls-at-once
-rules__an_open_forall_does_not_hide_the_other_rules_of_the_step__01	-	warning[steps.undecided]	3	calls-at-once
+rules__an_open_forall_does_not_hide_the_other_rules_of_the_step__01	+	error[steps.breaks]	1	calls-in-turn
+rules__an_open_forall_does_not_hide_the_other_rules_of_the_step__01	-	warning[steps.undecided]	3	calls-in-turn
 rules__an_undecided_goal_of_a_step_s_calls_is_about_the_call_rule_that_blocked_it__01	+	error[parse.syntax]	2	removed-prose
 rules__an_undecided_goal_of_a_step_s_calls_is_about_the_call_rule_that_blocked_it__01	+	error[parse.table]	1	removed-accept
 rules__calls_under_a_disjunction_split_the_step_into_worlds__01	+	error[names.unresolved]	4	baseline
