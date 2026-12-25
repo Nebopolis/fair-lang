@@ -357,6 +357,34 @@ fn a_test_no_type_decides_is_left_undecided() {
 }
 
 #[test]
+fn a_part_of_a_generic_type_keeps_the_conditions_of_each_argument() {
+    // `p[p[pos]]` holds `p` at two types, and the inner one holds a `pos`.
+    let found = found(
+        "type pos = int where self > 0\nrecord w[T] { v: T }\nrecord p[T] { a: w[T] }\n\
+         fn two(x: p[p[pos]]) → int = x.a.v.a.v\n  rule r_positive must then result > 0\n",
+    );
+    assert_eq!(found, []);
+}
+
+#[test]
+fn a_generic_type_that_holds_itself_keeps_the_conditions_of_the_values_it_holds() {
+    let walked = "type nat = int where self ≥ 0\n\
+        enum walked[D] = said { diag: D } | row { at: nat } | held { fields: list[walked[D]] }\n";
+    let rows = [
+        "fn at_of[D](v: walked[D]) → int\n  \
+            | walked.held { fields = [walked.row { @at }, ...@rest] } → at\n  | _ → 0\n  \
+            rule r_nat must then result ≥ 0\n",
+        "fn all_nat[D](fields: list[walked[D]]) → bool = ∀ one ∈ fields · (match one \
+            | walked.held { fields = @more } → (∀ two ∈ more \
+            · (match two | walked.row { @at } → at ≥ 0 | _ → true)) | _ → true)\n  \
+            rule r_nat must then result\n",
+    ];
+    for text in rows {
+        assert_eq!(found(&format!("{walked}{text}")), [], "{text}");
+    }
+}
+
+#[test]
 fn a_case_for_a_generic_type_leaves_the_values_its_arguments_rule_out() {
     // The first case does not take a `full` of `hue.green`, and the second is reached.
     let text =

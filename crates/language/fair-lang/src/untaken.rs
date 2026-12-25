@@ -28,6 +28,11 @@ impl Untaken {
         ))
     }
 
+    /// That the ids table, as written or as the writer had it, does not read.
+    pub(crate) fn of_unread_ids() -> Untaken {
+        Untaken(Untake::Unread(vec![RepoPath::from(&DesignFile::IDS)]))
+    }
+
     /// That the ids table keys nodes by `keys`, which the design lacks.
     pub(crate) const fn of_unminted(keys: Vec<NodeKey>) -> Untaken {
         Untaken(Untake::Unminted(keys))

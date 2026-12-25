@@ -104,6 +104,11 @@ fn a_table_written_over_one_design_keeps_the_keys_another_minted_since() {
 }
 
 #[test]
+fn a_written_table_that_does_not_read_is_refused() {
+    todo!()
+}
+
+#[test]
 fn an_unnamed_node_shows_one_key_form_across_review_trace_and_error() {
     todo!()
 }
@@ -158,5 +163,46 @@ const EDITS: &[(&str, &str)] = &[
 
 #[test]
 fn rows_in_doubt_go_where_nothing_knows_them_by_their_keys() {
+    todo!()
+}
+
+/// The files `fair`, a path and its text each, read over the table `ids`.
+fn design_of(std: &Std, fair: &[(&str, &str)], ids: Option<DesignText>) -> Design {
+    todo!()
+}
+
+/// `fair` keyed by fmt, and its ids table.
+fn keyed_first(std: &Std, fair: &[(&str, &str)]) -> (Design, DesignText) {
+    todo!()
+}
+
+/// `fair` over the table `ids` as fmt writes it, with the count of nodes it leaves in doubt
+/// where `named` are the keys something names.
+fn followed(
+    std: &Std,
+    fair: &[(&str, &str)],
+    ids: &DesignText,
+    named: Option<&BTreeSet<NodeKey>>,
+) -> (Design, usize) {
+    todo!()
+}
+
+/// The key of the node written at `at`, a file and a line.
+fn key_at(design: &Design, at: &str) -> Option<NodeKey> {
+    todo!()
+}
+
+#[test]
+fn a_key_with_two_takers_goes_to_neither_and_both_are_told() {
+    todo!()
+}
+
+#[test]
+fn a_node_that_moves_with_the_node_above_it_keeps_its_key_from_a_copy() {
+    todo!()
+}
+
+#[test]
+fn a_node_moved_beside_one_of_its_name_leaves_each_its_own_key() {
     todo!()
 }

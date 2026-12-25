@@ -8,7 +8,7 @@ use std::rc::Rc;
 use crate::HasTypes;
 use crate::elaborated::{Elaborated, HasTerms};
 use crate::form::BodyKey;
-use fair_names::symbols::{Doer, Group as _, Holder, OpId, Routine, RuleId, Sym};
+use fair_names::symbols::{Group as _, Holder, OpId, RuleId, Sym};
 use fair_terms::{Callee, ReadBy};
 
 use super::applied::Applied;

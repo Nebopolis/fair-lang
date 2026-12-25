@@ -7,14 +7,24 @@ section the_row_a_node_takes
 
 record NodeAt { meta: RowMeta, place: int }
 
-enum Pass = in_place | same_text | respelled | read_in_place | near_name | unnamed | moved
+enum Pass =
+  | in_place
+  | same_text
+  | respelled
+  | read_in_place
+  | moved_as_it_was
+  | near_name
+  | unnamed
+  | moved
   subset of_the_named = same_text | respelled | read_in_place | near_name | moved
+  subset to_another_place = moved_as_it_was | moved
 
 const passes_in_order: list[Pass] = [
   Pass.in_place,
   Pass.same_text,
   Pass.respelled,
   Pass.read_in_place,
+  Pass.moved_as_it_was,
   Pass.near_name,
   Pass.unnamed,
   Pass.moved
@@ -30,15 +40,20 @@ fn stands_under(meta: RowMeta) → NodeKey ∪ list[Name] = (
   match meta.parent | none → meta.folder.names | @key → key
 )
 
+fn is_of_one_text(node: RowMeta, row: RowMeta) → bool = (
+  node.kind = row.kind ∧ node.name = row.name ∧ node.fingerprint = row.fingerprint
+)
+
 fn fits(pass: Pass, node: RowMeta, row: RowMeta) → bool = (
   node.kind = row.kind
   ∧ (node.name = none ⇔ row.name = none)
   ∧ (pass ∈ Pass.of_the_named ⇒ node.name ≠ none)
   ∧ (
     match pass
-    | Pass.moved → (
-      node.name = row.name ∧ (node.fingerprint = row.fingerprint ∨ node.folder = row.folder)
+    | Pass.moved_as_it_was → (
+      is_of_one_text(node, row) ∧ (node.name ≠ none ∨ (node.parent = none ∧ row.parent = none))
     )
+    | Pass.moved → node.name = row.name ∧ node.folder = row.folder
     | Pass.in_place → (
       stands_under(node) = stands_under(row)
       ∧ node.name = row.name
@@ -49,12 +64,15 @@ fn fits(pass: Pass, node: RowMeta, row: RowMeta) → bool = (
     | _ → stands_under(node) = stands_under(row)
   )
 )
-  rule fits_a_named_node_and_an_unnamed_one_apart must when result ∧ pass ≠ Pass.in_place then (
-    pass = Pass.unnamed ⇔ node.name = none
-  )
-  rule fits_elsewhere_only_by_its_name must when (
+  rule fits_a_named_node_and_an_unnamed_one_apart must when (
+    result ∧ pass ∉ { Pass.in_place, Pass.moved_as_it_was }
+  ) then pass = Pass.unnamed ⇔ node.name = none
+  rule fits_elsewhere_only_by_its_name_or_its_whole_text must when (
     result ∧ stands_under(node) ≠ stands_under(row)
-  ) then node.name ≠ none ∧ node.name = row.name
+  ) then node.name = row.name ∧ (node.name ≠ none ∨ is_of_one_text(node, row))
+  rule fits_a_line_under_a_node_elsewhere_never_without_a_name must when (
+    result ∧ stands_under(node) ≠ stands_under(row) ∧ node.name = none
+  ) then node.parent = none
 
 rule r_a_node_as_it_was_takes_its_row must then ∀ meta ∈ RowMeta · fits(Pass.in_place, meta, meta)
 
@@ -90,7 +108,15 @@ rule r_a_move_is_followed must then (
     ∧ node.name ≠ none
     ∧ node.name = row.name
     ∧ (node.fingerprint = row.fingerprint ∨ node.folder = row.folder)
-    ⇒ fits(Pass.moved, node, row)
+    ⇒ (∃ pass ∈ Pass.to_another_place · fits(pass, node, row))
+  )
+)
+
+rule r_a_move_of_a_top_level_node_without_a_name_is_followed must then (
+  ∀ node, row ∈ RowMeta
+  · (
+    is_of_one_text(node, row) ∧ node.parent = none ∧ row.parent = none
+    ⇒ fits(Pass.moved_as_it_was, node, row)
   )
 )
 
@@ -161,6 +187,10 @@ fn is_sole(pass: Pass, at: NodeAt, row: IdsRow, nodes: set[NodeAt], rows: set[Id
   ∧ (∀ twin ∈ nodes · fits(pass, twin.meta, row.meta) ⇒ twin = at)
 )
 
+fn is_taken_elsewhere(row: IdsRow, at: NodeAt, nodes: set[NodeAt]) → bool = (
+  ∃ twin ∈ nodes · twin ≠ at ∧ (∃ pass ∈ Pass.to_another_place · fits(pass, twin.meta, row.meta))
+)
+
 fn follow(
   rows: set[IdsRow],
   nodes: set[NodeAt],
@@ -192,9 +222,42 @@ fn follow(
     · (
       ∀ r ∈ rows
       · (
-        is_sole(Pass.in_place, at, r, nodes, rows)
-        ∧ (∀ twin ∈ nodes · fits(Pass.moved, twin.meta, r.meta) ⇒ twin = at)
+        is_sole(Pass.in_place, at, r, nodes, rows) ∧ ¬ is_taken_elsewhere(r, at, nodes)
         ⇒ lookup(result.keys, at) = r.id
+      )
+    )
+  )
+  rule follow_gives_a_row_of_two_takers_to_neither must then (
+    ∀ at ∈ sets.keys(result.keys)
+    · (
+      ∀ r ∈ rows
+      · (
+        lookup(result.keys, at) = r.id ∧ stands_under(at.meta) ≠ stands_under(r.meta)
+        ⇒ (
+          ∀ twin ∈ nodes
+          · (
+            twin ≠ at ∧ fits(Pass.moved_as_it_was, twin.meta, r.meta)
+            ⇒ lookup(result.keys, twin) ∈ ids_of(rows)
+          )
+        )
+      )
+    )
+  )
+  rule follow_gives_a_row_beside_its_namesake_to_the_node_of_its_text must then (
+    ∀ at ∈ sets.keys(result.keys)
+    · (
+      ∀ r ∈ rows
+      · (
+        lookup(result.keys, at) = r.id
+        ∧ fits(Pass.in_place, at.meta, r.meta)
+        ∧ ¬ is_of_one_text(at.meta, r.meta)
+        ⇒ (
+          ∀ twin ∈ nodes
+          · (
+            stands_under(twin.meta) = stands_under(r.meta) ∧ is_of_one_text(twin.meta, r.meta)
+            ⇒ lookup(result.keys, twin) ∈ ids_of(rows)
+          )
+        )
       )
     )
   )
@@ -206,7 +269,7 @@ fn follow(
         is_sole(Pass.same_text, at, r, nodes, rows)
         ∧ (∀ other ∈ rows · ¬ fits(Pass.in_place, at.meta, other.meta))
         ∧ (∀ twin ∈ nodes · ¬ fits(Pass.in_place, twin.meta, r.meta))
-        ∧ (∀ twin ∈ nodes · fits(Pass.moved, twin.meta, r.meta) ⇒ twin = at)
+        ∧ ¬ is_taken_elsewhere(r, at, nodes)
         ⇒ lookup(result.keys, at) = r.id
       )
     )
@@ -234,15 +297,22 @@ fn follow(
   )
   rule follow_keeps_the_key_of_the_one_unnamed_node_left must then (
     ∀ at ∈ nodes ∖ result.below_doubt
-    · ∀ r ∈ rows · is_sole(Pass.unnamed, at, r, nodes, rows) ⇒ lookup(result.keys, at) = r.id
+    · (
+      ∀ r ∈ rows
+      · (
+        is_sole(Pass.unnamed, at, r, nodes, rows)
+        ∧ ¬ is_taken_elsewhere(r, at, nodes)
+        ∧ (∀ other ∈ rows · fits(Pass.moved_as_it_was, at.meta, other.meta) ⇒ other = r)
+        ⇒ lookup(result.keys, at) = r.id
+      )
+    )
   )
   rule follow_keeps_the_key_of_a_node_moved_as_it_was must when seed ≠ none then (
     ∀ at ∈ nodes ∖ result.below_doubt
     · (
       ∀ r ∈ rows
       · (
-        fits(Pass.moved, at.meta, r.meta)
-        ∧ at.meta.fingerprint = r.meta.fingerprint
+        fits(Pass.moved_as_it_was, at.meta, r.meta)
         ∧ (∀ other ∈ rows · ∀ pass ∈ Pass · fits(pass, at.meta, other.meta) ⇒ other = r)
         ∧ (∀ twin ∈ nodes · ∀ pass ∈ Pass · fits(pass, twin.meta, r.meta) ⇒ twin = at)
         ⇒ lookup(result.keys, at) = r.id

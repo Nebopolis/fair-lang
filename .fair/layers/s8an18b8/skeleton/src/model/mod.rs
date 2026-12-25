@@ -45,7 +45,7 @@ use place::{Place, Reach, ReachesAll};
 use crate::HasTypes;
 use crate::calls::Caller;
 use crate::elaborated::{Bodies, DesignElaborated, Elaborated, HasTerms, StdElaborated};
-use crate::form::AttrSite;
+use crate::form::{AttrSite, KeptRule};
 use crate::route::{AtCalls, Promise};
 use crate::std_items::Vocab;
 use crate::term::{Contract, Viewed};
@@ -55,7 +55,7 @@ use fair_names::symbols::{
     Callable, Doer, EffectId, FieldId, FnId, Group as _, Holder, MachineId, MethodId,
     OfHolder as _, OpId, RecordId, Routine, RuleId, Sym,
 };
-use fair_terms::{CallRef, Callee, PlaceRef, ReadBy};
+use fair_terms::{CallRef, Callee, Passed, PlaceRef, ReadBy, TermId};
 use fair_types::{Compared, SignedFiles};
 
 /// Each function a `via law` attribute marks, in the order of the sites,
@@ -115,10 +115,22 @@ impl<R: 'static> Ground<SignedFiles> for StdModel<R> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub struct ExportChange {
-    /// It takes fewer values: a parameter gained or lost, or one narrower.
+    /// It does not take each value it took: a parameter gained or lost, or one of
+    /// a type that leaves out some.
     pub narrowed: bool,
-    /// It gives more values.
-    pub widened: bool,
+    /// What it gives that it did not, none where it gives no more.
+    pub gives: Option<GivesAnew>,
+}
+
+/// What an export gives that it did not give before.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum GivesAnew {
+    /// Values that are none of those it gave.
+    Values,
+    /// A result, where it gave none.
+    Result,
+    /// No result, where it gave one.
+    Nothing,
 }
 
 /// A layer that has what each step reads and writes: the signature of
@@ -322,10 +334,11 @@ impl Modelled {
 
     /// What the function, effect or op `sym` takes and gives, each type
     /// read through `paired`, a function's result read as refined where
-    /// a contract each call assumes narrows it.
+    /// a contract each call assumes narrows it. `is_now` where this is the
+    /// design now, and not the base it is compared with.
     fn compared<'t>(
         &'t self,
-        sym: Sym,
+        (sym, is_now): (Sym, bool),
         paired: &'t dyn Fn(Sym) -> Option<Sym>,
     ) -> Option<(Vec<Compared<'t>>, Option<Compared<'t>>)> {
         todo!()
@@ -571,6 +584,48 @@ impl Modelled {
     /// definition.
     #[must_use]
     pub fn effect_calls(&self, of: Doer) -> EffectCalls<'_> {
+        todo!()
+    }
+
+    /// What the calls that the rules of `doer`, an effect or a writing
+    /// definition, name write, as its body names each place.
+    #[must_use]
+    pub fn named_writes(&self, doer: Doer) -> Reach {
+        todo!()
+    }
+
+    /// Whether a rule of `doer` states what a call of its `do` list, or one
+    /// its rules name, leaves of a place the call writes.
+    #[must_use]
+    pub fn states_called(&self, doer: Doer) -> bool {
+        todo!()
+    }
+
+    /// What `reach` gives of the `then` of each rule of `doer`, joined.
+    fn of_rules(
+        &self,
+        doer: Doer,
+        reach: impl Fn(Viewed<'_, KeptRule>, (Sym, &Place), &[TermId]) -> Reach,
+    ) -> Reach {
+        todo!()
+    }
+
+    /// What a call of `callee` at `at` reads and what it writes, made where the
+    /// instance is `doer` and each thing it is given is at its place of
+    /// `given`, where it has one.
+    #[must_use]
+    pub fn call_reach(
+        &self,
+        (callee, at): (Callee, NodeRef),
+        doer: &Place,
+        given: &[Option<Place>],
+    ) -> (Reach, Reach) {
+        todo!()
+    }
+
+    /// Whether a call of `callee` writes some of what it is given as `passed`.
+    #[must_use]
+    pub fn writes_given(&self, callee: Callee, passed: Passed) -> bool {
         todo!()
     }
 }

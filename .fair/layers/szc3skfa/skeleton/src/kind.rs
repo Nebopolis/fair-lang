@@ -601,6 +601,12 @@ impl<V: TyVar> Types<V> {
         todo!()
     }
 
+    /// The type the record, enum, opaque type or interface `of` declares with no
+    /// type arguments, where a line of the design is of it.
+    pub(crate) fn declared_ty(&self, of: Sym) -> Option<TyId<V>> {
+        todo!()
+    }
+
     /// The type each arm of the interface or meet `ty` is, alone: each was
     /// built before the meet that holds it.
     pub(crate) fn arms(&self, ty: TyId<V>) -> Vec<TyId<V>> {
@@ -1049,11 +1055,16 @@ impl<'t, V: TyVar> Ty<'t, V> {
         todo!()
     }
 
+    /// Each type parameter that stands in it, in order, as often as it does.
+    pub(crate) fn params(self) -> Vec<TypeParamId> {
+        todo!()
+    }
+
     /// Whether a refinement stands in it: itself, or a type it is built
     /// of. A refinement inside `TYPE[P]` or `template[R]` belongs to the
     /// type it names, so it refines no reference type.
     #[must_use]
-    pub(crate) fn refined_within(self) -> bool {
+    pub fn refined_within(self) -> bool {
         todo!()
     }
 

@@ -94,6 +94,11 @@ fn share(part: int, whole: int) → ratio = part / whole
   rule t_share must then 0 ≤ part ∧ part ≤ whole ∧ whole ≥ 1 ⇒ result ≤ 1
   rule f_share must then 0 ≤ part ∧ part ≤ whole ∧ whole ≥ 1 ⇒ result < 1
 
+=== b8_a_ratio_among_the_ints_of_a_range
+fn among(y: ratio) → bool = y ∈ (each i ∈ 1 .. 200 · i)
+  rule f_between must when 1 ≤ y ∧ y ≤ 200 then result
+  rule t_between must then result ⇒ 1 ≤ y ∧ y ≤ 200
+
 === c1_text_joined
 fn at(a: text, b: text) → text = a ++ "/" ++ b
   rule t_starts must then starts_with(result, a)
@@ -2364,3 +2369,31 @@ machine m over job.s on ev initial own
   grown on t_go → done do grow_to(9)
   grown on f_go → done do grow_to(10)
   done on t_go, f_go → refuse
+
+=== z4_a_call_that_needs_what_no_rule_states
+enum st = own | done
+enum ev = t_go
+record job { s: st, total: int, n: int, k: int, flag: bool }
+effect shake writes n, k
+  rule r_shake must then k' = 0
+effect grow reads total writes total
+  rule r_grow must then total' ≥ total
+effect needs reads flag, n, total writes total
+  rule r_needs must when flag then n ≥ 5 ∧ total' = total
+  rule r_free must when ¬ flag ∧ total ≤ 9 then grow() ∧ total' = 9
+machine m over job.s on ev initial own terminal done
+  own on t_go → done do shake, needs
+
+=== z5_a_call_that_a_choice_meets_or_what_no_rule_states
+enum st = own | done
+enum ev = t_go
+record job { s: st, b: bool, n: bool, k: int, flag: bool }
+effect shake writes n, k
+  rule r_shake must then k' = 0
+effect roll writes b
+  rule r_roll must then b' ∨ ¬ b'
+effect needs reads flag, n writes b
+  rule r_free must when ¬ flag then roll() ∧ b' = true
+  rule r_needs must when flag then n
+machine m over job.s on ev initial own terminal done
+  own on t_go → done do shake, needs

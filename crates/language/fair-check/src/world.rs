@@ -8,7 +8,6 @@
 //! an observed value names as the outside is one, and a fact holds from no
 //! later version than the outside the design assumes.
 
-use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
 use crate::codes::{CheckerCode, FramesCode, ProcessCode, SecretsCode, WaitsCode, WorldCode};
@@ -43,7 +42,7 @@ fn given<'m>(
 }
 
 /// `field` of what `on` carries, as a finding names it.
-fn of_on(field: Declared<'_, kind::Field>, on: Declared<'_, Any>) -> CitedText<Cited> {
+pub(crate) fn of_on(field: Declared<'_, kind::Field>, on: Declared<'_, Any>) -> CitedText<Cited> {
     CitedText::new()
         .text("`")
         .text(field.name().as_str())
@@ -298,27 +297,50 @@ fair_base::words!(ReadFault: fair_deliver::FindingCites {
     ],
 });
 
-/// A version as the design writes it, read once into its parts: the parts
-/// parted by `.`, ordered part by part, a number by its value, and a
-/// version that goes on after another's parts after it.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub(crate) struct Version(Vec<VersionPart>);
+/// A version as the design writes it, read once into its runs of digits and
+/// of other characters, without the `.` between them.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Version {
+    written: Box<str>,
+    runs: Vec<Run>,
+}
 
-/// One part of a version: its text, and its value where it is a number.
-#[derive(Clone, Debug)]
-struct VersionPart {
-    text: Box<str>,
-    number: Option<u64>,
+/// One run of a version. Numbers are ordered by their value and come before
+/// every other run.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Run {
+    /// A number: how many digits it has after its leading zeros, then them.
+    Number(usize, Box<str>),
+    /// Characters that are no digits.
+    Other(Box<str>),
 }
 
 impl Version {
     /// The version `text` writes.
     fn read(text: &str) -> Version {
-        let part = |text: &str| VersionPart {
-            text: text.into(),
-            number: text.parse().ok(),
-        };
-        Version(text.split('.').map(part).collect())
+        let mut runs = Vec::new();
+        for part in text.split('.') {
+            let each = part.chars().collect::<Vec<char>>();
+            for run in each.chunk_by(|a, b| a.is_ascii_digit() == b.is_ascii_digit()) {
+                let said: String = run.iter().collect();
+                runs.push(if run.iter().all(char::is_ascii_digit) {
+                    let digits = said.trim_start_matches('0');
+                    Run::Number(digits.len(), digits.into())
+                } else {
+                    Run::Other(said.into())
+                });
+            }
+        }
+        Version {
+            written: text.into(),
+            runs,
+        }
+    }
+
+    /// Whether it comes after `other`: at the first run in which they differ,
+    /// or where it goes on after the other's runs.
+    fn is_after(&self, other: &Version) -> bool {
+        self.runs > other.runs
     }
 
     /// The version a value of `field`, a `text?` term, states: a text read as
@@ -339,33 +361,9 @@ impl Version {
 
 impl std::fmt::Display for Version {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let texts: Vec<&str> = self.0.iter().map(|part| &*part.text).collect();
-        f.write_str(&texts.join("."))
+        f.write_str(&self.written)
     }
 }
-
-impl Ord for VersionPart {
-    fn cmp(&self, other: &VersionPart) -> Ordering {
-        match (self.number, other.number) {
-            (Some(mine), Some(theirs)) => mine.cmp(&theirs),
-            _ => self.text.cmp(&other.text),
-        }
-    }
-}
-
-impl PartialOrd for VersionPart {
-    fn partial_cmp(&self, other: &VersionPart) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl PartialEq for VersionPart {
-    fn eq(&self, other: &VersionPart) -> bool {
-        self.cmp(other) == Ordering::Equal
-    }
-}
-
-impl Eq for VersionPart {}
 
 /// A record or a field `via secret`: what it is, the component it stays
 /// in, and those it is given to.
@@ -659,7 +657,7 @@ fn later<'m>(
         }
     };
     match assumed.as_ref().map(|v| Version::stated(v, version_field)) {
-        Some(Ok(Some(assumed))) if since > assumed => {
+        Some(Ok(Some(assumed))) if since.is_after(&assumed) => {
             let of = component.path();
             out.say(at, &WorldGap::Later { of, since, assumed });
         }
@@ -722,10 +720,22 @@ fn text_set(value: Option<&ModelValue<'_>>) -> Vec<String> {
 
 /// Whether `written` overlaps an owned file or directory prefix `owned`.
 fn path_overlaps(written: &str, owned: &str) -> bool {
+    if written.is_empty() || owned.is_empty() {
+        return false;
+    }
     let w = written.trim_start_matches("./");
     let o = owned.trim_start_matches("./");
-    if o.is_empty() || w.is_empty() {
-        return false;
+    // `/` holds every path, and the folder of the repository each path
+    // written from it.
+    let is_root = |path: &str| !path.is_empty() && path.trim_start_matches('/').is_empty();
+    let is_here = |path: &str| path.is_empty() || path == ".";
+    if is_root(w) || is_root(o) {
+        return true;
+    }
+    if is_here(w) || is_here(o) {
+        return [w, o]
+            .iter()
+            .all(|path| !path.starts_with(['/', '~']) && !path.starts_with(".."));
     }
     let dir_contains = |dir_with_slash: &str, dir: &str, other: &str| {
         let other_trimmed = other.trim_end_matches('/');
@@ -870,7 +880,44 @@ fn check_overlap(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
 
 #[cfg(test)]
 mod tests {
-    use super::path_overlaps;
+    use super::{Version, path_overlaps};
+
+    #[test]
+    fn the_root_and_the_folder_of_the_repository_own_what_lies_in_them() {
+        assert!(path_overlaps("src/lib.rs", "/"));
+        assert!(path_overlaps("/etc/hosts", "/"));
+        assert!(path_overlaps("src/lib.rs", "./"));
+        assert!(path_overlaps("./", "src/lib.rs"));
+        for outside in ["/etc/hosts", "~/.config", "../other/lib.rs"] {
+            assert!(!path_overlaps(outside, "./"), "{outside}");
+        }
+        assert!(!path_overlaps("src/lib.rs", ""));
+    }
+
+    #[test]
+    fn versions_are_ordered_by_the_value_of_each_run_of_digits() {
+        let ordered = [
+            "1",
+            "1.0",
+            "1.0a",
+            "1.2",
+            "1.2b",
+            "1.10",
+            "1.010.1",
+            "2.9b",
+            "2.10",
+            "v2",
+            "v10",
+            "v18446744073709551616",
+        ];
+        for (at, earlier) in ordered.iter().enumerate() {
+            for (after, later) in ordered.iter().enumerate() {
+                let says = Version::read(later).is_after(&Version::read(earlier));
+                assert_eq!(says, after > at, "{later} after {earlier}");
+            }
+        }
+        assert!(!Version::read("1.02").is_after(&Version::read("1.2")));
+    }
 
     #[test]
     fn path_overlaps_handles_written_directory_containing_owned_file() {

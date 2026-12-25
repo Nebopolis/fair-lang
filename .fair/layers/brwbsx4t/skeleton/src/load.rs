@@ -274,11 +274,34 @@ struct Fan {
     /// Why its calls grow, for each op whose function makes calls over it
     /// that grow with a factor.
     grows: Vec<CitedText<Cited>>,
-    /// Whether such a function makes calls over it that a constant bounds.
-    bounded: bool,
     /// The quotas the calls that grow draw on.
     quotas: Vec<Quota>,
 }
+
+/// How many calls a flow makes for each that arrives at its sender.
+#[derive(Clone, Copy)]
+enum Carries {
+    /// As many as its `load.fan_out` states.
+    Stated(Rational),
+    /// A number the cost check bounds and no `load.fan_out` counts.
+    Bounded,
+}
+
+impl Carries {
+    /// The number in words.
+    fn said(self) -> String {
+        todo!()
+    }
+}
+
+/// The calls the function of an op that arrives over a flow makes over
+/// another.
+type MadeOver<'m> = (
+    LineRef<'m>,
+    Declared<'m, kind::Op>,
+    &'m Handler,
+    Vec<&'m Site>,
+);
 
 /// The rates of the design's flows, computed from the flows to each sender.
 struct Rates<'m> {
@@ -338,21 +361,51 @@ impl<'m> Rates<'m> {
         todo!()
     }
 
+    /// How many calls `line` makes for each that arrives at its sender: none
+    /// where it states its own rate, where nothing arrives, or where neither
+    /// a `load.fan_out` nor the cost check says.
+    fn carries_on(&mut self, line: LineRef<'m>) -> Result<Option<Carries>, Gap> {
+        todo!()
+    }
+
+    /// Whether the calls of `line`'s own sender over it grow, where it states
+    /// no rate.
+    fn grows_itself(&self, line: LineRef<'m>) -> bool {
+        todo!()
+    }
+
+    /// The nearest flow upstream of `line` whose own calls grow, with the
+    /// flows that carry them on to the sender of `line`, in order. It reads
+    /// the flows alone and no rate, so it is the same whichever rate is asked
+    /// first.
+    fn grower(&mut self, line: LineRef<'m>) -> Option<(LineRef<'m>, Vec<LineRef<'m>>)> {
+        todo!()
+    }
+
+    /// The growth that reaches the sender of `line`, none where none does.
+    fn growth_into(&mut self, line: LineRef<'m>) -> Result<Option<Growth>, Gap> {
+        todo!()
+    }
+
     /// The growth of `upstream` carried on over `line`, whose sender makes
     /// `calls` calls over it for each that arrives.
     fn carried(&mut self, line: LineRef<'m>, upstream: Growth, calls: &str) -> Growth {
         todo!()
     }
 
-    /// The calls that arrive over `feeds` each millisecond: rate × copies ×
-    /// tries, or the first feed's whose calls grow without bound, which
-    /// stands whatever the other feeds compute.
-    fn arrivals(&mut self, feeds: &[LineRef<'m>]) -> Result<Rate, Gap> {
+    /// The calls that arrive over `feeds`, none of which grow, each
+    /// millisecond: rate × copies × tries.
+    fn arrivals(&mut self, feeds: &[LineRef<'m>]) -> Result<Count, Gap> {
         todo!()
     }
 
-    /// The calls the functions that the ops arriving at `line`'s sender
-    /// run make over it: to its receiver, or to an op it carries.
+    /// The calls the function of each op arriving at `line`'s sender makes
+    /// over it: to its receiver, or to an op it carries.
+    fn made_over(&self, line: LineRef<'m>) -> Vec<MadeOver<'m>> {
+        todo!()
+    }
+
+    /// Why the calls of `line`'s own sender over it grow, where they do.
     fn fan(&mut self, line: LineRef<'m>) -> Fan {
         todo!()
     }

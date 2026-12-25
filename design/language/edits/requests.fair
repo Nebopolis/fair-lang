@@ -62,6 +62,7 @@ pub enum Refusal =
   | row_kind_mismatch
   | const_unnamed
   | no_doubted_node
+  | reads_as_another
   subset by_the_draft = unread | ids_unfollowed | drafted | const_unnamed
 
 fn key_named(d: Keyed, name: NodeName?) → NodeKey? = match name | none → none | @n → d.named(n)
@@ -294,6 +295,16 @@ fn doubted_at(doubted: set[Doubted], file: DesignPath, line: int) → Doubted? =
   each one ∈ doubted where one.file = file ∧ one.line = line · one
 )
 
+fn may_read_as_another(d: Keyed, request: EditRequest) → bool = (
+  match request
+  | EditRequest.settle { @file, @line, etc } → (
+    match doubted_at(d.doubted, file, line)
+    | none → false
+    | @node → length(each at ∈ d.nodes where at.meta = node.meta · at) > 1
+  )
+  | _ → false
+)
+
 section what_an_edit_leaves
 
 fn touched(d: Keyed, namers: map[NodeName, set[DesignPath]], request: EditRequest) → set[
@@ -332,13 +343,6 @@ fn may_lose_its_key(
   match request
   | EditRequest.remove { @node } → d.named(node) = key ∨ is_below(d, key, d.named(node))
   | EditRequest.merge_sections { @from, etc } → d.named(from) = key
-  | EditRequest.rename { @node, etc } → (
-    takes_a_name_in_use(d, request) ∧ (d.named(node) = key ∨ is_below(d, key, d.named(node)))
-  )
-  | EditRequest.move { @node, @to } → (
-    (leaves_its_folder_unnamed(part_named(d, node), to) ∨ takes_a_name_in_use(d, request))
-    ∧ (d.named(node) = key ∨ is_below(d, key, d.named(node)))
-  )
   | EditRequest.resolve { @node, etc } → (
     d.named(node) = key ∧ is_inlined(lookup(d.parts, key), lookup(namers, node))
   )
@@ -349,12 +353,8 @@ fn may_lose_its_key(
     ∨ request is EditRequest.export
     ∨ request is EditRequest.split_file
     ∨ request is EditRequest.merge_files
-    ∨ (request is EditRequest.rename ∧ ¬ takes_a_name_in_use(d, request))
-    ∨ (
-      request is EditRequest.move { @node, @to }
-      ∧ ¬ leaves_its_folder_unnamed(part_named(d, node), to)
-      ∧ ¬ takes_a_name_in_use(d, request)
-    )
+    ∨ request is EditRequest.rename
+    ∨ request is EditRequest.move
   ) then ¬ result
   rule may_lose_its_key_only_as_asked must when result then (
     key_named(d, request.asks_of()) = key
@@ -365,10 +365,6 @@ fn is_inlined(part: NodePart?, namers: set[DesignPath]?) → bool = (
   part ≠ none
   ∧ part.kind = `const`
   ∧ (namers = none ∨ (∀ file ∈ namers · file.folder = part.file.folder))
-)
-
-fn leaves_its_folder_unnamed(part: NodePart?, to: DesignPath) → bool = (
-  part ≠ none ∧ part.path = none ∧ part.file.folder ≠ to.folder
 )
 
 fn takes_a_name_in_use(d: Keyed, request: EditRequest) → bool = (
@@ -537,7 +533,9 @@ fn is_done(request: EditRequest, node: NodePart?, after: DesignFiles, now: NodeP
     ∧ sets.keys(node.members) ⊆ sets.keys(now.members)
     ∧ holds_as_written(now, member)
   )
-  | EditRequest.settle { @row, etc } → row ≠ none ⇒ row ∈ sets.keys(Keyed.read(after).parts)
+  | EditRequest.settle { @file, @row, etc } → (
+    row ≠ none ⇒ is_in(part_of_key(Keyed.read(after), row), file)
+  )
   | _ → now ≠ none
 )
 
@@ -550,6 +548,7 @@ fn edit_matches(
   match out
   | Result.err { @error } → (
     match refusal_of(d, request)
+    | none when error = Refusal.reads_as_another → may_read_as_another(d, request)
     | none → (
       error ∈ Refusal.by_the_draft
       ∧ ¬ (request is EditRequest.settle)

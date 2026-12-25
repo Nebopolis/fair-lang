@@ -8,7 +8,7 @@ use fair_interp::interp::readback::FoundModel;
 use fair_solve::{AnyS, AnySort, Model, Sx, Term};
 use fair_value::EvalValue;
 
-use super::{NoTerm, Solving, Truth, Value};
+use super::{NoTerm, SolverKey, Solving, Truth, Value};
 
 /// A model the solver found, with the domain that made its terms.
 #[derive(Clone, Copy)]
@@ -70,13 +70,17 @@ impl<'r, 'm, 'e, 's> ModelRead<'r, 'm, 'e, 's> {
         todo!()
     }
 
-    /// The first entity a call of the step wrote that this model and
-    /// `other`, of the same inputs, give two values, as the read no rule of
-    /// the step states.
+    /// The first entity a call of the step wrote, of those `cone` reads, that
+    /// this model and `other`, of the same inputs, give two values, as the
+    /// read no rule of the step states.
     ///
     /// # Errors
     /// The solver's fault reading a value.
-    pub(crate) fn left_open(&self, other: &Model<'s>) -> Result<Option<ReadOpen<'m>>, NoTerm<'m>> {
+    pub(super) fn left_open(
+        &self,
+        other: &Model<'s>,
+        cone: &[Term<'s>],
+    ) -> Result<Option<ReadOpen<'m>>, NoTerm<'m>> {
         todo!()
     }
 }

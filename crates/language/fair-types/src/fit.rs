@@ -1754,7 +1754,7 @@ impl<Y, V: TyVar> Answer<Y, V> {
 
 /// How a value of a base type is read as one of the base type it holds,
 /// or why it is not: the walk of `Relation::plain`.
-fn base_fit<V>(had: Base, asked: Base) -> Result<Coercion<V>, Why> {
+pub(crate) fn base_fit<V>(had: Base, asked: Base) -> Result<Coercion<V>, Why> {
     match had {
         Base::Bool => {
             if asked == Base::Bool {

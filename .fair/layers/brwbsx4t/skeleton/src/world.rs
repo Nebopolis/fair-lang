@@ -8,7 +8,6 @@
 //! an observed value names as the outside is one, and a fact holds from no
 //! later version than the outside the design assumes.
 
-use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
 use crate::codes::{CheckerCode, FramesCode, ProcessCode, SecretsCode, WaitsCode, WorldCode};
@@ -40,7 +39,7 @@ fn given<'m>(
 }
 
 /// `field` of what `on` carries, as a finding names it.
-fn of_on(field: Declared<'_, kind::Field>, on: Declared<'_, Any>) -> CitedText<Cited> {
+pub(crate) fn of_on(field: Declared<'_, kind::Field>, on: Declared<'_, Any>) -> CitedText<Cited> {
     todo!()
 }
 
@@ -197,22 +196,33 @@ fair_base::words!(ReadFault: fair_deliver::FindingCites {
     ],
 });
 
-/// A version as the design writes it, read once into its parts: the parts
-/// parted by `.`, ordered part by part, a number by its value, and a
-/// version that goes on after another's parts after it.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub(crate) struct Version(Vec<VersionPart>);
+/// A version as the design writes it, read once into its runs of digits and
+/// of other characters, without the `.` between them.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Version {
+    written: Box<str>,
+    runs: Vec<Run>,
+}
 
-/// One part of a version: its text, and its value where it is a number.
-#[derive(Clone, Debug)]
-struct VersionPart {
-    text: Box<str>,
-    number: Option<u64>,
+/// One run of a version. Numbers are ordered by their value and come before
+/// every other run.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Run {
+    /// A number: how many digits it has after its leading zeros, then them.
+    Number(usize, Box<str>),
+    /// Characters that are no digits.
+    Other(Box<str>),
 }
 
 impl Version {
     /// The version `text` writes.
     fn read(text: &str) -> Version {
+        todo!()
+    }
+
+    /// Whether it comes after `other`: at the first run in which they differ,
+    /// or where it goes on after the other's runs.
+    fn is_after(&self, other: &Version) -> bool {
         todo!()
     }
 
@@ -231,26 +241,6 @@ impl std::fmt::Display for Version {
         todo!()
     }
 }
-
-impl Ord for VersionPart {
-    fn cmp(&self, other: &VersionPart) -> Ordering {
-        todo!()
-    }
-}
-
-impl PartialOrd for VersionPart {
-    fn partial_cmp(&self, other: &VersionPart) -> Option<Ordering> {
-        todo!()
-    }
-}
-
-impl PartialEq for VersionPart {
-    fn eq(&self, other: &VersionPart) -> bool {
-        todo!()
-    }
-}
-
-impl Eq for VersionPart {}
 
 /// A record or a field `via secret`: what it is, the component it stays
 /// in, and those it is given to.
@@ -407,7 +397,17 @@ fn check_overlap(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
 
 #[cfg(test)]
 mod tests {
-    use super::path_overlaps;
+    use super::{Version, path_overlaps};
+
+    #[test]
+    fn the_root_and_the_folder_of_the_repository_own_what_lies_in_them() {
+        todo!()
+    }
+
+    #[test]
+    fn versions_are_ordered_by_the_value_of_each_run_of_digits() {
+        todo!()
+    }
 
     #[test]
     fn path_overlaps_handles_written_directory_containing_owned_file() {

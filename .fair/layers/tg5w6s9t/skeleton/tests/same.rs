@@ -59,6 +59,11 @@ fn unkeyed(std: &Std, texts: [&str; 2], since: Option<&Design>) -> Design {
     todo!()
 }
 
+/// The design of `texts`, each at its path, over the ids table of `since`.
+fn unkeyed_at(std: &Std, texts: &[(&str, &str)], since: Option<&Design>) -> Design {
+    todo!()
+}
+
 fn design(std: &Std, texts: [&str; 2], since: Option<&Design>) -> Design {
     todo!()
 }
@@ -266,8 +271,23 @@ fn a_node_only_one_design_holds_is_new_or_gone() {
     todo!()
 }
 
+const TWO_LIMITS: [(&str, &str); 2] = [
+    ("a/x.fair", "# fair\npub const most: int = 1\n"),
+    ("b/x.fair", "# fair\npub const most: int = 2\n"),
+];
+
+#[test]
+fn a_node_whose_names_come_from_another_folder_now_is_changed() {
+    todo!()
+}
+
 #[test]
 fn a_node_with_no_row_of_its_own_is_never_passed_over() {
+    todo!()
+}
+
+#[test]
+fn a_design_with_a_row_in_doubt_is_compared_with_none() {
     todo!()
 }
 

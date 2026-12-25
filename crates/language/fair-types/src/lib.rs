@@ -840,6 +840,14 @@ impl SignedFiles {
         asks::Asking::said(self.records(), self.types(), ty)
     }
 
+    /// Whether the record or enum `of` holds itself, or another that does,
+    /// at types that grow without end, as `nest[T]` with a field of type
+    /// `nest[list[T]]`.
+    #[must_use]
+    pub fn grows(&self, of: fair_names::symbols::Generic) -> bool {
+        self.records().grows(self.types(), of)
+    }
+
     /// The provisions a value of `provider` is read through as a value of
     /// `interface`, where it provides it: what the fit records.
     #[must_use]
@@ -849,6 +857,16 @@ impl SignedFiles {
             fit::Fit::Fits(how) => how.provides().cloned(),
             _ => None,
         }
+    }
+
+    /// Whether a value of the type that `had` declares stands where the one that
+    /// `asked` declares is asked, both without type arguments.
+    fn stands(&self, had: Sym, asked: Sym) -> bool {
+        let types = self.types();
+        let (Some(had), Some(asked)) = (types.declared_ty(had), types.declared_ty(asked)) else {
+            return false;
+        };
+        (fit::Relation::new(types, self.records()).fit(had, asked)).fits()
     }
 
     /// The provisions the value that answers the definition `answer` is
@@ -1057,23 +1075,57 @@ pub struct Compared<'t> {
     ty: TyId,
     paired: &'t dyn Fn(Sym) -> Option<Sym>,
     contracted: bool,
+    /// The design now, where it is a type of it, and none for the base's.
+    now: Option<&'t SignedFiles>,
 }
 
 impl<'t> Compared<'t> {
-    /// `ty` of `types`, each declaration read as `paired` says, as refined
-    /// where `contracted`.
+    /// `ty` of `design`, the design now where `is_now`, each declaration read as
+    /// `paired` says, as refined where `contracted`.
     pub fn of(
-        types: &'t Types,
+        (design, is_now): (&'t SignedFiles, bool),
         ty: TyId,
         paired: &'t dyn Fn(Sym) -> Option<Sym>,
         contracted: bool,
     ) -> Compared<'t> {
         Compared {
-            types,
+            types: design.types(),
             ty,
             paired,
             contracted,
+            now: is_now.then_some(design),
         }
+    }
+
+    /// The declarations of the design now that say what it is: its own, or each
+    /// interface it meets. None where one has type arguments.
+    fn heads(self) -> Vec<Sym> {
+        let head = |of: Sym, args: &[TyId]| {
+            let of = args.is_empty().then(|| self.named(of)).flatten();
+            of.into_iter().collect()
+        };
+        match self.types.kind(self.ty) {
+            kind::TyForm::Record(form) => head(form.of.into(), &form.args),
+            kind::TyForm::Enum(form) => head(form.of.into(), &form.args),
+            kind::TyForm::Opaque(form) => head(form.0.into(), &[]),
+            kind::TyForm::Met(form) if form.0.iter().all(|(_, args)| args.is_empty()) => {
+                (form.0.iter())
+                    .filter_map(|(of, _)| self.named(*of))
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether the design now says that its values are values of `other`: a record
+    /// that takes its fields from another, or a type that provides an interface.
+    fn stands_as(self, other: Compared<'_>) -> bool {
+        let Some(now) = self.now.or(other.now) else {
+            return false;
+        };
+        let (had, asked) = (self.heads(), other.heads());
+        !asked.is_empty()
+            && (asked.iter()).all(|asked| had.iter().any(|had| now.stands(*had, *asked)))
     }
 
     /// The type `ty` of the same design.
@@ -1236,65 +1288,105 @@ fn same_ref(a: Compared<'_>, x: &kind::RefTy, b: Compared<'_>, y: &kind::RefTy) 
     }
 }
 
-/// Whether a value `wider` takes is one `mine` does not, read by their
-/// forms: a refinement narrows, an optional or a sum widens, and some
-/// variants of an enum are fewer than all of it.
+/// Whether each value of `some` is one of `more`, as a value of the one stands
+/// where the other is asked. Of two refinements it reads the types they refine
+/// alone.
 #[must_use]
-pub fn fewer(mine: Compared<'_>, wider: Compared<'_>) -> bool {
-    match (mine.refined(), wider.refined()) {
-        (Some(mine), None) => return same(mine, wider) || fewer(mine, wider),
-        (Some(mine), Some(theirs)) => return fewer(mine, theirs),
+pub fn within(some: Compared<'_>, more: Compared<'_>) -> bool {
+    if let Some(told) = within_param(some, more) {
+        return told;
+    }
+    match (some.refined(), more.refined()) {
+        (Some(some), Some(more)) => return within(some, more),
+        (Some(some), None) => return within(some, more),
         (None, Some(_)) => return false,
         (None, None) => {}
     }
-    match (mine.types.kind(mine.ty), wider.types.kind(wider.ty)) {
+    let each = |mine: &[TyId], theirs: &[TyId]| {
+        mine.len() == theirs.len()
+            && (mine.iter().zip(theirs)).all(|(one, other)| within(some.at(*one), more.at(*other)))
+    };
+    let in_arm = |arms: &[TyId]| arms.iter().any(|arm| within(some, more.at(*arm)));
+    match (some.types.kind(some.ty), more.types.kind(more.ty)) {
+        (kind::TyForm::Error(_), _)
+        | (_, kind::TyForm::Error(_))
+        | (kind::TyForm::None(_), kind::TyForm::Optional(_)) => true,
+        (kind::TyForm::Sum(x), _) => x.0.iter().all(|arm| within(some.at(*arm), more)),
         (kind::TyForm::Optional(x), kind::TyForm::Optional(y)) => {
-            fewer(mine.at(x.0), wider.at(y.0))
+            within(some.at(x.0), more.at(y.0))
         }
-        (_, kind::TyForm::Optional(y)) => {
-            let theirs = wider.at(y.0);
-            same(mine, theirs) || fewer(mine, theirs)
+        (kind::TyForm::Optional(x), kind::TyForm::Sum(y)) => {
+            let is_none = |arm: &TyId| {
+                let arm = more.types.kind(*arm);
+                matches!(arm, kind::TyForm::Optional(_) | kind::TyForm::None(_))
+            };
+            in_arm(&y.0) || y.0.iter().any(is_none) && within(some.at(x.0), more)
         }
-        (kind::TyForm::Sum(x), kind::TyForm::Sum(y)) => {
-            mine.within(&x.0, wider, &y.0) && !wider.within(&y.0, mine, &x.0)
+        (_, kind::TyForm::Sum(y)) => in_arm(&y.0),
+        (_, kind::TyForm::Optional(y)) => within(some, more.at(y.0)),
+        (kind::TyForm::Base(x), kind::TyForm::Base(y)) => fit::base_fit::<NoVar>(x.0, y.0).is_ok(),
+        (kind::TyForm::Listed(x), kind::TyForm::Listed(y)) => {
+            x.kind == y.kind && within(some.at(x.of), more.at(y.of))
         }
-        (_, kind::TyForm::Sum(y)) => (y.0.iter()).any(|arm| same(mine, wider.at(*arm))),
-        (kind::TyForm::Enum(x), kind::TyForm::Enum(y)) if mine.named(x.of) == wider.named(y.of) => {
+        (kind::TyForm::Map(x), kind::TyForm::Map(y)) => {
+            within(some.at(x.key), more.at(y.key)) && within(some.at(x.value), more.at(y.value))
+        }
+        (kind::TyForm::Tuple(x), kind::TyForm::Tuple(y)) => each(&x.0, &y.0),
+        (kind::TyForm::Record(x), kind::TyForm::Record(y))
+            if some.named(x.of) == more.named(y.of) =>
+        {
+            each(&x.args, &y.args)
+        }
+        (kind::TyForm::Enum(x), kind::TyForm::Enum(y)) if some.named(x.of) == more.named(y.of) => {
             match (x.held.only(), y.held.only()) {
-                (Some(some), Some(more)) => {
-                    let (some, more): (Vec<_>, Vec<_>) = (
-                        some.iter().map(|one| mine.named(*one)).collect(),
-                        more.iter().map(|one| wider.named(*one)).collect(),
-                    );
-                    some.iter().all(|one| more.contains(one))
-                        && !more.iter().all(|one| some.contains(one))
+                (Some(few), Some(among)) => {
+                    let among: Vec<_> = among.iter().map(|one| more.named(*one)).collect();
+                    few.iter().all(|one| among.contains(&some.named(*one)))
                 }
-                (Some(_), None) => y.args.is_empty(),
-                (None, _) => false,
+                (_, None) => each(&x.args, &y.args),
+                (None, Some(_)) => false,
             }
         }
-        // No other form takes fewer values than another.
-        (
-            kind::TyForm::Base(_)
-            | kind::TyForm::Quantity(_)
-            | kind::TyForm::Opaque(_)
-            | kind::TyForm::Record(_)
-            | kind::TyForm::Enum(_)
-            | kind::TyForm::Arm(_)
-            | kind::TyForm::None(_)
-            | kind::TyForm::Optional(_)
-            | kind::TyForm::Listed(_)
-            | kind::TyForm::Map(_)
-            | kind::TyForm::Tuple(_)
-            | kind::TyForm::Sum(_)
-            | kind::TyForm::Param(_)
-            | kind::TyForm::Refined(_)
-            | kind::TyForm::Ref(_)
-            | kind::TyForm::Met(_)
-            | kind::TyForm::Var(_)
-            | kind::TyForm::Error(_),
-            _,
-        ) => false,
+        (kind::TyForm::Ref(x), kind::TyForm::Ref(y)) => within_ref(some, x, more, y),
+        _ => same(some, more) || some.stands_as(more),
+    }
+}
+
+/// Whether each value of `some` is one of `more` where one of them is a type
+/// parameter: a caller of the design now may take its own for any type, and one
+/// of the base stands for itself. None where neither is one.
+fn within_param(some: Compared<'_>, more: Compared<'_>) -> Option<bool> {
+    let param = |of: Compared<'_>| match of.types.kind(of.ty) {
+        kind::TyForm::Param(param) => Some((param.0, of.now.is_some())),
+        _ => None,
+    };
+    match (param(some), param(more)) {
+        (None, None) => None,
+        (Some((_, is_now)), None) | (None, Some((_, is_now))) => Some(is_now),
+        // A parameter with no name of the other's was renamed, and has no key to say to what.
+        (Some((x, _)), Some((y, _))) => Some(match (some.named(x), more.named(y)) {
+            (Some(x), Some(y)) => x == y,
+            (None, _) | (_, None) => true,
+        }),
+    }
+}
+
+/// Whether each node, type or member the reference `x` of `some` names is one
+/// that `y` of `more` does.
+fn within_ref(some: Compared<'_>, x: &kind::RefTy, more: Compared<'_>, y: &kind::RefTy) -> bool {
+    match (x, y) {
+        (kind::RefTy::Name(_) | kind::RefTy::Kind(_), kind::RefTy::Name(kind::NameTarget::Any))
+        | (kind::RefTy::Type(_), kind::RefTy::Type(kind::TypeOf::Any)) => true,
+        (kind::RefTy::Name(x), kind::RefTy::Name(y)) => {
+            let among: Vec<_> = (y.records().unwrap_or_default().iter())
+                .map(|one| more.named(*one))
+                .collect();
+            x.records().is_some_and(|records| {
+                (records.iter()).all(|one| among.contains(&some.named(*one)))
+            })
+        }
+        (kind::RefTy::Kind(x), kind::RefTy::Kind(y)) => x.iter().all(|kind| y.contains(kind)),
+        _ => same_ref(some, x, more, y),
     }
 }
 

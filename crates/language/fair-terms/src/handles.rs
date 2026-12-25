@@ -667,7 +667,8 @@ impl<'b> PatRef<'b> {
                         .copied()
                         .filter(|one| ty.takes_variant(*one, symbols))
                         .collect();
-                    Ok((held, false))
+                    // Its form alone does not say which events meet a refinement.
+                    Ok((held, ty.refined_within()))
                 }
                 Test::Value(_) => Ok((events.to_vec(), true)),
                 Test::Arm(Constructed::Record(_), _)

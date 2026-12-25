@@ -218,3 +218,13 @@ fn a_broken_do_call_raises_one_error_not_more() {
 fn a_pattern_after_an_error_leftover_fails_with_that_error_and_binds_no_name() {
     todo!()
 }
+
+#[test]
+fn a_field_of_a_shared_base_is_tested_on_each_record_that_has_it() {
+    todo!()
+}
+
+#[test]
+fn a_case_binds_what_every_case_above_it_leaves() {
+    todo!()
+}

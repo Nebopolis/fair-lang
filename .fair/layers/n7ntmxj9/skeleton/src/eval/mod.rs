@@ -13,7 +13,7 @@ use fair_names::symbols::Group as _;
 use fair_sema::model::lines::{Arrival, AttrRef, LineRef};
 use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
 use fair_sema::term::Contract;
-use fair_terms::{LocalRef, Owed, TermRef};
+use fair_terms::{Domain, Form, HoleLimit, LocalRef, Owed, TermRef, Undecided, Viewed};
 use fair_types::asks::Ask;
 use fair_types::kind::TyId;
 use fair_value::{CheckerFault, EvalValue, Evaluated, NoValue, Partial};
@@ -70,6 +70,15 @@ impl Locals<'_> for () {
     }
 }
 
+/// One local, bound to a value.
+struct Alone<'m>(LocalRef<'m>, Partial);
+
+impl<'m> Locals<'m> for Alone<'m> {
+    fn local(&self, local: LocalRef<'m>, _: TyId) -> Option<Partial> {
+        todo!()
+    }
+}
+
 /// The locals of a range's names, each bound to one declared value.
 struct RangeLocals<'m, 'v>(Vec<(LocalRef<'m>, Sym, &'v Partial)>);
 
@@ -108,6 +117,22 @@ impl<'m> Eval<'m> {
     /// # Errors
     /// The term has no value the evaluator computes. The error says why.
     pub fn value(&mut self, term: TermRef<'m>) -> Result<ModelValue<'m>, ModelNoValue<'m>> {
+        todo!()
+    }
+
+    /// Where `root` gives a hole an `interim` that is none of the values the
+    /// hole may take. An `interim` that does not compute, as one that reads a
+    /// parameter, is not one of them.
+    pub fn interims_outside(&mut self, root: TermRef<'m>) -> Vec<NodeRef> {
+        todo!()
+    }
+
+    /// Whether what `value` computes to is one of those `limit` bounds a hole to.
+    fn admits(
+        &mut self,
+        limit: &HoleLimit<Viewed<'m>>,
+        value: TermRef<'m>,
+    ) -> Result<bool, ModelNoValue<'m>> {
         todo!()
     }
 

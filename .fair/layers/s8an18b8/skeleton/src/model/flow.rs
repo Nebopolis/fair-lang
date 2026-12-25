@@ -355,6 +355,9 @@ impl FlowTable {
 pub(crate) enum Served {
     /// Its component's.
     Component(Home),
+    /// None: a step makes each on a value, and the step that calls one
+    /// through its interface makes the rule's calls.
+    OnValues,
     /// Each home's a flow carries one of them to, else its folder's.
     Carried(BTreeSet<Home>),
 }
@@ -385,12 +388,6 @@ impl FlowTable {
     fn makers(&mut self, typed: &Elaborated, owner: Sym, key: BodyKey) -> Option<Makers> {
         todo!()
     }
-}
-
-/// Whether each op the rule `rule` is on, of which it has one at least, is made by a step on
-/// a value, so no flow carries it.
-fn on_values(typed: &Elaborated, rule: &RuleParts) -> bool {
-    todo!()
 }
 
 /// Whose steps a body's calls are made in.

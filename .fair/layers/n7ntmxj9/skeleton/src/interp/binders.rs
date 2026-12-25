@@ -20,11 +20,10 @@ use fair_terms::{
 use fair_types::asks::RefineId;
 use fair_types::fit::{Coercion, Wrap, coercion};
 use fair_types::kind::{ArmPattern, TyId};
-use fair_types::provide::Provisions;
 use fair_types::ways::{ListValues, Plain};
 use fair_value::{
-    CheckerFault, Common, EvalValue, ExtremeOrder, Interim, KeyOrder, NoValue, ProvidedValue,
-    Value, counted, extreme, first_by, imaged, summed,
+    CheckerFault, Common, EvalValue, ExtremeOrder, Interim, KeyOrder, NoValue, Value, counted,
+    extreme, first_by, imaged, summed,
 };
 
 use super::atom::Atom;
@@ -37,9 +36,10 @@ use super::handles::{
 };
 use super::parts::unread;
 use super::picks::{Picks, PicksOf};
+use super::precondition::names_calls;
 use super::session::{
-    BoundLocals, Framing, Interpreting, Keeps, LocalBound, LongRanges, Meaning, Meant, Opening,
-    Opens, ReadAt, Repr, Standing, Truthful,
+    BoundLocals, CallReading, Framing, Interpreting, Keeps, LocalBound, LongRanges, Meaning, Meant,
+    Opening, Opens, ReadAt, Repr, Standing, Truthful,
 };
 use super::sorts::{FamilyOf, Shape};
 use super::theory::World;
@@ -308,6 +308,19 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         &mut self,
         t: TermRef<'m>,
         binder: &Binder<Viewed<'m>>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        todo!()
+    }
+
+    /// That `body` holds, where `filter` does, in one of `frames`, each of a
+    /// member that the `∃` of `t` lists: the calls that a member names are made
+    /// where no member before it holds, as those of a `∨` are.
+    fn one_of(
+        &mut self,
+        t: TermRef<'m>,
+        frames: Vec<Framing<'m, W>>,
+        (filter, body): (Option<TermRef<'m>>, TermRef<'m>),
         w: &mut W,
     ) -> Meaning<'m, W> {
         todo!()
@@ -937,18 +950,6 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         part: Meant<'m, W>,
         to: TyId,
         at: NodeRef,
-        w: &mut W,
-    ) -> Meaning<'m, W> {
-        todo!()
-    }
-
-    /// `value`, of the provider type `from`, read as a value of the interface
-    /// `to` through the provisions `by`.
-    pub(super) fn read_provided(
-        &mut self,
-        value: Meant<'m, W>,
-        by: &Provisions,
-        (from, to): (TyId, TyId),
         w: &mut W,
     ) -> Meaning<'m, W> {
         todo!()

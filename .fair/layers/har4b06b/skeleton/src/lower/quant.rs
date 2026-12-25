@@ -543,10 +543,6 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         todo!()
     }
 
-    fn read_unstated(&mut self, why: ReadOpen<'m>) {
-        todo!()
-    }
-
     fn callee(&mut self, of: Calling<'m>) -> Callee<'m, 's> {
         todo!()
     }

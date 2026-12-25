@@ -37,14 +37,20 @@ rule r_a_law_goals_are_given_is_one_the_design_answers_for must then (
 
 section how_an_export_changed
 
-pub record ExportChange { narrowed: bool, widened: bool }
+pub enum GivesAnew = values | a_result | nothing
+pub record ExportChange { narrowed: bool, gives: GivesAnew? }
 pub record Gives { ty: TyId, by_contract: bool }
-  op is_fewer(self, wide: Gives) → bool = (
-    fewer(self.ty, wide.ty) ∨ (self.ty = wide.ty ∧ self.by_contract ∧ ¬ wide.by_contract)
+  op narrowings(self) → int = refinements(self.ty) + (match self.by_contract | true → 1 | false → 0)
+  op is_within(self, more: Gives) → bool = (
+    is_within_unrefined(self.ty, more.ty) ∧ self.narrowings() ≥ more.narrowings()
   )
 pub record Signature { takes: list[TyId], gives: Gives? }
 
-fn fewer(narrow: TyId, wide: TyId) → bool ∈ bool where narrow = wide ⇒ ¬ self
+fn refinements(ty: TyId) → int ∈ int where self ≥ 0
+fn is_within_unrefined(some: TyId, more: TyId) → bool ∈ bool where some = more ⇒ self
+fn takes_each(was: TyId, now: TyId) → bool = Gives { ty = was, by_contract = false }.is_within(
+  Gives { ty = now, by_contract = false }
+)
 
 pub fn changed_from(now: Signature, was: Signature) → ExportChange = ExportChange {
   narrowed = (
@@ -53,29 +59,49 @@ pub fn changed_from(now: Signature, was: Signature) → ExportChange = ExportCha
       ∃ at ∈ 0 .. length(was.takes) - 1
       · (
         match (nth(now.takes, at), nth(was.takes, at))
-        | (@new, @old) when new ≠ none ∧ old ≠ none → fewer(new, old)
+        | (@new, @old) when new ≠ none ∧ old ≠ none → ¬ takes_each(old, new)
         | _ → true
       )
     )
   ),
-  widened = (
-    match (now.gives, was.gives)
-    | (@new, @old) when new ≠ none ∧ old ≠ none → old.is_fewer(new)
-    | _ → false
+  gives = (
+    match now.gives
+    | none → (match was.gives | none → none | _ → GivesAnew.nothing)
+    | @new → (
+      match was.gives
+      | none → GivesAnew.a_result
+      | @old → (match new.is_within(old) | true → none | false → GivesAnew.values)
+    )
   )
 }
 
 pub rule r_an_unchanged_export_changed_nothing must then (
-  ∀ now ∈ Signature · changed_from(now, now) = ExportChange { narrowed = false, widened = false }
+  ∀ now ∈ Signature · changed_from(now, now) = ExportChange { narrowed = false, gives = none }
+)
+pub rule r_a_result_gained_or_lost_is_told must then (
+  ∀ takes ∈ list[TyId]
+  · (
+    ∀ one ∈ Gives
+    · (
+      match (Signature { takes, gives = one }, Signature { takes, gives = none })
+      | (@has_one, @has_none) → (
+        changed_from(has_one, has_none).gives = GivesAnew.a_result
+        ∧ changed_from(has_none, has_one).gives = GivesAnew.nothing
+      )
+    )
+  )
 )
 pub rule r_a_contract_taken_away_widens_the_result must then (
   ∀ takes ∈ list[TyId]
   · (
     ∀ ty ∈ TyId
-    · changed_from(
-      Signature { takes, gives = Gives { ty, by_contract = false } },
-      Signature { takes, gives = Gives { ty, by_contract = true } }
-    ).widened
+    · (
+      changed_from(
+        Signature { takes, gives = Gives { ty, by_contract = false } },
+        Signature { takes, gives = Gives { ty, by_contract = true } }
+      ).gives
+      = GivesAnew.values
+    )
   )
 )
 pub rule r_a_parameter_gained_narrows must then (

@@ -43,8 +43,12 @@ fn goes_down(depth: map[Member, NonNeg], call: RecursiveCall) → bool = (
   | (_, _) → false
 )
 
+const most_choices: int = 16_384
+fn choices_tried(calls: set[RecursiveCall]) → NonNeg ∈ NonNeg
 fn recursion_ends(calls: set[RecursiveCall]) → bool ∈ bool where (
-  self ⇔ (∃ descent ∈ Descent · descent.calls = calls ∧ descends(descent))
+  match (∃ descent ∈ Descent · descent.calls = calls ∧ descends(descent))
+  | true → choices_tried(calls) ≤ most_choices ⇒ self
+  | false → ¬ self
 )
 
 section walks_flows

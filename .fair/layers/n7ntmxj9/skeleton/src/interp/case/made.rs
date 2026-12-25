@@ -14,7 +14,7 @@ use fair_syntax::{CollectionKind, NodeRef};
 use fair_terms::ReadBy;
 use fair_types::kind::{Base, EnumHeld, TyForm, TyId, kinds};
 use fair_types::num::NumBase;
-use fair_value::{EvalValue, Opaque, ValueOf};
+use fair_value::{EvalValue, Opaque, OpaqueKind, ValueOf};
 
 use super::along::{Along, Claim, Graph};
 use super::mail::Mail;
