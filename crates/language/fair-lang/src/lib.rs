@@ -101,7 +101,7 @@ pub use ask::{
     DuplicateStoreFile, Exports, Listed, NodeAt, NodeVia, Query, ReadAnswer, ScopeHygiene, Scoped,
     View,
 };
-pub use blind::Blinded;
+pub use blind::{BlindName, Blinded};
 pub use costs::{CostEntry, Costs, WeighedCost};
 pub use region::Region;
 pub use topics::{Topic, TopicWord};

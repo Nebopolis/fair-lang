@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use fair_base::{FolderPath, NodeKey};
+use fair_base::NodeKey;
+use fair_edit::NodePart;
 use fair_syntax::{PartKind, SaysBy};
 
 use crate::region::Regions;
@@ -63,10 +64,14 @@ enum Walked {
     Layer(Box<Layer>),
 }
 
-/// The nodes of a folder by how far they are from an entrypoint, the
-/// entrypoints first: each node, with how many rules hold it.
+/// The nodes of a folder or a section by how far they are from an entrypoint.
 #[derive(Clone, PartialEq, Eq, Debug)]
-struct Layers(Vec<Vec<(Headed, usize)>>);
+struct Layers {
+    /// The entrypoints first: each node, with how many rules hold it.
+    layers: Vec<Vec<(Headed, usize)>>,
+    /// The rules in it that hold none of these.
+    rules: Vec<Headed>,
+}
 
 /// What nodes read of one another, each way.
 #[derive(Default)]
@@ -135,41 +140,67 @@ impl Design {
     #[must_use]
     pub fn walk_from(&self, region: Option<&Region>) -> Walk {
         Walk(match region.map(|region| &region.0) {
+            Some(Regions::Node(key)) if self.is_kind(*key, |kind| kind == PartKind::Section) => {
+                let members = self.keyed().section_members(*key).into_iter();
+                let members: BTreeSet<NodeKey> = members
+                    .filter_map(|part| Some(part.as_node()?.key))
+                    .collect();
+                Walked::Layers(self.layers(|node| members.contains(&node.key)))
+            }
             Some(Regions::Node(key)) => Walked::Layer(Box::new(self.layer(*key))),
-            Some(Regions::Folder(folder)) => Walked::Layers(self.layers(folder)),
-            None => Walked::Layers(self.layers(&FolderPath::top())),
+            Some(Regions::Folder(folder)) => {
+                let files: BTreeSet<NodeKey> = (self.parts().iter())
+                    .filter(|part| part.file.folder().names().starts_with(folder.names()))
+                    .filter_map(|part| Some(part.as_node()?.key))
+                    .collect();
+                Walked::Layers(self.layers(|node| files.contains(&node.key)))
+            }
+            None => Walked::Layers(self.layers(|_| true)),
         })
     }
 
-    fn layer(&self, key: NodeKey) -> Layer {
-        // A type is read by its own lines, and each op of it is opened alone.
-        let ops: Vec<NodeKey> = if self.is_kind(key, PartKind::is_type) {
-            let children = self.keyed().children(key).into_iter();
-            children
-                .filter_map(|part| Some(part.as_node()?.key))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let own: BTreeSet<NodeKey> = if ops.is_empty() {
-            self.under(key)
-        } else {
+    /// The node `key` with the nodes a reader reads with it: all under it, but
+    /// for a type its own lines alone, since each op of it is opened by itself.
+    fn read_with(&self, key: NodeKey) -> BTreeSet<NodeKey> {
+        if self.is_kind(key, PartKind::is_type) {
             [key].into()
-        };
-        let reads: BTreeSet<NodeKey> = (own.iter())
+        } else {
+            self.under(key)
+        }
+    }
+
+    /// What a reader of `key` opens from it.
+    fn read_from(&self, key: NodeKey) -> BTreeSet<NodeKey> {
+        let own = self.read_with(key);
+        (own.iter())
             .flat_map(|node| self.uses().reads(*node))
-            .chain(ops.iter().copied())
             .map(|node| self.opened(node))
             .filter(|node| !own.contains(node))
-            .collect();
+            .collect()
+    }
+
+    fn layer(&self, key: NodeKey) -> Layer {
+        let is_type = self.is_kind(key, PartKind::is_type);
+        let under = self.under(key);
+        let mut reads = self.read_from(key);
+        if is_type {
+            let ops = self.keyed().children(key).into_iter();
+            reads.extend(ops.filter_map(|part| Some(part.as_node()?.key)));
+        }
         let (trusts, opens): (Vec<NodeKey>, Vec<NodeKey>) =
             (reads.iter()).partition(|node| self.trust(**node).is_some());
-        let below = self.uses().reached(opens.iter().copied()).into_iter();
-        let below = below.filter(|node| !reads.contains(node) && self.trust(*node).is_some());
-        let readers: BTreeSet<NodeKey> = (own.iter())
+        let mut met: BTreeSet<NodeKey> = opens.iter().copied().collect();
+        let mut next = opens.clone();
+        while let Some(at) = next.pop() {
+            next.extend(self.read_from(at).into_iter().filter(|to| met.insert(*to)));
+        }
+        let below = met.into_iter();
+        let below = below
+            .filter(|node| *node != key && !reads.contains(node) && self.trust(*node).is_some());
+        let readers: BTreeSet<NodeKey> = (under.iter())
             .flat_map(|node| self.uses().readers(*node))
             .map(|node| self.opened(node))
-            .filter(|node| !own.contains(node))
+            .filter(|node| !under.contains(node))
             .collect();
         let rules = readers
             .iter()
@@ -179,10 +210,10 @@ impl Design {
                 matches!(kind, PartKind::Machine | PartKind::Effect)
             })
         });
-        let text = if ops.is_empty() {
-            self.keyed().whole(key)
-        } else {
+        let text = if is_type {
             self.keyed().written(key)
+        } else {
+            self.keyed().whole(key)
         };
         Layer {
             at: self.node_at(key),
@@ -195,18 +226,26 @@ impl Design {
         }
     }
 
-    fn layers(&self, folder: &FolderPath) -> Layers {
+    /// The layers of the nodes `within` takes, of those that stand under no
+    /// node but a section.
+    fn layers(&self, within: impl Fn(&NodePart) -> bool) -> Layers {
         let is_rule = |key: NodeKey| self.is_kind(key, PartKind::is_rule);
         let (stated, nodes): (BTreeSet<NodeKey>, BTreeSet<NodeKey>) = (self.parts().iter())
-            .filter(|part| part.file.folder().names().starts_with(folder.names()))
             .filter_map(|part| part.as_node())
+            .filter(|node| within(node))
             .filter(|node| node.kind != PartKind::Section && self.top_of(node.key) == node.key)
             .map(|node| node.key)
             .partition(|key| is_rule(*key));
         let mut rules: BTreeMap<NodeKey, BTreeSet<NodeKey>> = BTreeMap::new();
+        let mut apart_rules = Vec::new();
         for rule in stated {
-            for read in self.uses().reads(rule) {
-                rules.entry(self.top_of(read)).or_default().insert(rule);
+            let reads = self.uses().reads(rule);
+            let reads: BTreeSet<NodeKey> = reads.map(|read| self.top_of(read)).collect();
+            if reads.is_disjoint(&nodes) {
+                apart_rules.push(rule);
+            }
+            for read in reads {
+                rules.entry(read).or_default().insert(rule);
             }
         }
         let mut reads = Reads::default();
@@ -249,7 +288,10 @@ impl Design {
             });
             layers.push(held.collect());
         }
-        Layers(layers)
+        Layers {
+            layers,
+            rules: self.headed(apart_rules),
+        }
     }
 
     fn headed(&self, nodes: impl IntoIterator<Item = NodeKey>) -> Vec<Headed> {
@@ -306,11 +348,15 @@ impl Design {
             return shown.is_assumed().then_some(Trust::Assumed);
         }
         let Some(says) = self.keyed().parsed().says(at) else {
-            return (node.kind == PartKind::Op).then_some(Trust::Provided);
+            // A provider's own definition of the op says what it gives.
+            let of_interface = (node.parent)
+                .is_some_and(|of| self.is_kind(of, |kind| kind == PartKind::Interface));
+            let is_provided = node.kind == PartKind::Op && of_interface;
+            return is_provided.then_some(Trust::Provided);
         };
         match says.by {
-            SaysBy::Nothing | SaysBy::Member { .. } | SaysBy::Other => Some(Trust::Stated),
-            SaysBy::Value(_) | SaysBy::Cases => None,
+            SaysBy::Nothing | SaysBy::Member { .. } => Some(Trust::Stated),
+            SaysBy::Value(_) | SaysBy::Cases | SaysBy::Other => None,
         }
     }
 }
@@ -337,7 +383,7 @@ impl fmt::Display for Walk {
                 listed(f, "and below, trusts", &layer.below)?;
                 listed(f, "open next", &layer.opens)
             }
-            Walked::Layers(Layers(layers)) => {
+            Walked::Layers(Layers { layers, rules }) => {
                 for (nth, layer) in layers.iter().enumerate() {
                     match nth {
                         0 => write!(f, "layer 1, the entrypoints:")?,
@@ -352,7 +398,10 @@ impl fmt::Display for Walk {
                         }
                     }
                 }
-                Ok(())
+                if layers.is_empty() {
+                    write!(f, "nothing here but rules and attributes")?;
+                }
+                listed(f, "rules on what stands elsewhere", rules)
             }
         }
     }

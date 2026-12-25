@@ -161,15 +161,20 @@ impl<'d> Sheet<'d> {
         self.file.changes(self.text)
     }
 
-    /// The file with no comment and with no field given or bound by its name
-    /// alone.
+    /// Each comment of the file, taken out.
     #[must_use]
-    pub fn plain(&self) -> Vec<Change> {
+    pub fn comments(&self) -> Vec<Change> {
         let comments = self.file.comments().iter().map(|at| Change {
             at: *at,
             becomes: String::new(),
         });
-        comments.chain(self.file.shorthands(self.text)).collect()
+        comments.collect()
+    }
+
+    /// Each name the file writes, as [`File::names_spelled`] finds them.
+    #[must_use]
+    pub fn names_spelled(&self) -> Vec<(Span, Name)> {
+        self.file.names_spelled(self.text)
     }
 
     /// The bytes of each run of letters in the file's texts, as
