@@ -54,7 +54,12 @@ fn an_emit_counts_each_script_it_keeps_for_z3() {
 }
 
 #[test]
-fn a_verify_stops_at_a_machine_that_rests_on_an_error() {
+fn a_verify_stops_at_an_error_of_the_design() {
+    todo!()
+}
+
+#[test]
+fn a_verify_fails_where_a_search_stops_at_its_limit() {
     todo!()
 }
 

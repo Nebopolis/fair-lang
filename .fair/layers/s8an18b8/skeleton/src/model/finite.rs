@@ -1,18 +1,19 @@
 //! Finite-domain state extraction for model checking (`fair-target-verify`).
 //!
 //! Extracts finite-domain fields (`bool`, payloadless `enum`s and counts the design bounds) of a
-//! machine's state record, the inputs its guards read, finite-state transition guards,
+//! machine's state record, the inputs its steps read, finite-state transition guards,
 //! effect postcondition updates, and `rule ... for M` state invariants.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::Arc;
 
 use fair_base::NodePath;
 use fair_names::symbols::{FnId, Group as _, Routine};
 use fair_syntax::NodeRef;
 use fair_terms::{
-    Arith, Atom, Callee, Constructed, Domain, Form, LocalRef, Logic, MemberIn, Operation, Ordered,
-    Pat, PlaceRoot, TermRef, Test, Undecided, Written,
+    Arith, Atom, CallRef, Callee, Constructed, Domain, Form, LocalRef, Logic, MemberIn, Operation,
+    Ordered, Pat, PlaceRoot, TermRef, Test, Undecided, Written,
 };
 use fair_types::kind::{Base, TyForm, TyId, kinds};
 use fair_types::num::NumBase;
@@ -22,7 +23,7 @@ use super::handles::{MachineRef, StepGuard, StepRef};
 use super::place::{Place, Root};
 use crate::calls::Caller;
 use crate::elaborated::HasTerms as _;
-use crate::form::{StepOn, ValueParts, Valued};
+use crate::form::{CondParts, StepOn, ValueParts, Valued};
 use crate::term::{Opened, read_past};
 
 /// What values a field of the model, or an input, takes.
@@ -39,7 +40,7 @@ pub enum FieldValues {
 }
 
 /// A finite-domain field of a machine's state record (excluding the primary phase field), or an
-/// input its guards read.
+/// input its steps read.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct StateFieldSpec {
     /// Field name on the state record, or the input's path: its fn's, or its event's with the name
@@ -159,6 +160,12 @@ impl StateExpr {
         todo!()
     }
 
+    /// This expression, over the state after the `earlier` calls of a step, as one over the state
+    /// before the step: none where one of them leaves more than one value of a field it reads.
+    fn after(self, earlier: &BTreeMap<String, FieldNext>) -> Option<StateExpr> {
+        todo!()
+    }
+
     /// Calls `each` on every comparison of a field or an input this expression holds.
     fn referenced(&self, each: &mut impl FnMut(&StateExpr)) {
         todo!()
@@ -188,7 +195,8 @@ pub enum FieldNext {
     Among(Vec<String>),
     /// Conditional postcondition branches (`when cond then next`), falling back to `otherwise`.
     When {
-        /// Ordered conditional branches evaluated against the pre-state.
+        /// Ordered conditional branches evaluated against the state before the step and the
+        /// inputs it took.
         branches: Vec<(StateExpr, FieldNext)>,
         /// Fallback update when no branch condition holds.
         otherwise: Box<FieldNext>,
@@ -199,20 +207,66 @@ pub enum FieldNext {
 
 impl FieldNext {
     /// The values `field` may hold after a step that updates it so, taken in the state whose
-    /// phase is `phase` and whose finite fields hold `known`: each of its domain where the update
-    /// names a value it has none of.
+    /// phase is `phase` and whose finite fields hold `known`, for some value of the `inputs` it
+    /// reads: each of its domain where the update names a value it has none of, or where those
+    /// inputs have more than [`MOST_VALUES`] values.
     #[must_use]
     pub fn values<'s>(
         &'s self,
         field: &'s StateFieldSpec,
         phase: &str,
         known: &BTreeMap<&str, &str>,
+        inputs: &[StateFieldSpec],
+    ) -> Vec<&'s str> {
+        todo!()
+    }
+
+    /// As [`FieldNext::values`], where the step took `inputs`, each by its path.
+    fn values_in<'s>(
+        &'s self,
+        field: &'s StateFieldSpec,
+        phase: &str,
+        known: &BTreeMap<&str, &str>,
+        inputs: &BTreeMap<&str, &str>,
     ) -> Vec<&'s str> {
         todo!()
     }
 
     /// Collects every finite state field name referenced by conditional branch guards.
     pub fn referenced_fields(&self, out: &mut BTreeSet<String>) {
+        todo!()
+    }
+
+    /// Collects the path of every input referenced by conditional branch guards.
+    pub fn referenced_inputs(&self, out: &mut BTreeSet<String>) {
+        todo!()
+    }
+
+    /// Calls `each` on the condition of every branch.
+    fn conditions(&self, each: &mut impl FnMut(&StateExpr)) {
+        todo!()
+    }
+
+    /// Whether it updates the field at every state, and not only where a `when` holds.
+    fn at_every_state(&self) -> bool {
+        todo!()
+    }
+
+    /// Whether it leaves one value in each state for each value of the inputs it reads.
+    #[must_use]
+    pub fn leaves_one(&self) -> bool {
+        todo!()
+    }
+
+    /// Where a field this updates holds `value` after it, over the state before it; none where
+    /// it leaves more than one value.
+    fn gives(&self, value: &str) -> Option<StateExpr> {
+        todo!()
+    }
+
+    /// This update of a call as one of the whole step, whose `earlier` calls updated the state it
+    /// is over: none where one of them leaves more than one value of a field it reads.
+    fn after(self, earlier: &BTreeMap<String, FieldNext>) -> Option<FieldNext> {
         todo!()
     }
 }
@@ -354,10 +408,14 @@ pub struct FiniteMachine {
     /// Modeled finite-domain state fields (only those with defaults or referenced by guards,
     /// updates, or invariants).
     pub fields: Vec<StateFieldSpec>,
-    /// The inputs its guards read, which the world gives afresh at each step: each call of a fn
-    /// with no argument whose value is any of a finite type, and each value of a finite type the
-    /// step's event brings.
+    /// The inputs its guards and updates read, which the world gives afresh at each step: each
+    /// call of a fn with no argument whose value is any of a finite type, and each value of a
+    /// finite type the step's event brings.
     pub inputs: Vec<StateFieldSpec>,
+    /// What the state record states of itself (`record ... where`), as far as it lowers.
+    pub within: Vec<StateExpr>,
+    /// Whether `within` is all the record states of the fields the model holds.
+    pub within_whole: bool,
     /// Lowered `rule ... for M` state invariants.
     pub invariants: Vec<MachineInvariant>,
     /// The `must` rules of the machine that do not lower to invariants.
@@ -392,12 +450,14 @@ impl FiniteStep {
     }
 }
 
-/// A rule of an effect a step calls, read whole, with what it sets of each field: a value, or
-/// none where it keeps the field.
+/// A rule of an effect a step calls, read whole, with what it sets.
 struct ReadRule {
     update: ReadUpdate,
-    sets: Vec<(String, Option<FieldNext>)>,
+    sets: Sets,
 }
+
+/// What a rule sets of each field it speaks of: a value, or none where it keeps the field.
+type Sets = Vec<(String, Option<FieldNext>)>;
 
 impl ReadRule {
     /// Whether `updates`, the step's updates once every call is read, hold what it sets: an
@@ -416,6 +476,7 @@ impl ReadRule {
 }
 
 /// Lookup table for resolving machine state/field reads in terms.
+#[derive(Clone)]
 pub struct FiniteContext<'m> {
     machine: MachineRef<'m>,
     doer: Place,
@@ -425,11 +486,21 @@ pub struct FiniteContext<'m> {
     fields: BTreeMap<Place, StateFieldSpec>,
     /// Each design var of a type the model could hold that it leaves out.
     vars_out: Vec<ModelLoss>,
-    /// Each input a guard may read, by its fn: see [`world_inputs`].
-    inputs: BTreeMap<FnId, StateFieldSpec>,
-    /// Each input a guard may read of its step's event, by the name its case binds: see
+    /// Each input a step may read, by its fn: see [`world_inputs`].
+    inputs: Arc<BTreeMap<FnId, StateFieldSpec>>,
+    /// Each input a step may read of its event, by the name its case binds: see
     /// [`event_values`].
-    brought: Vec<(LocalRef<'m>, StateFieldSpec)>,
+    brought: Arc<Vec<(LocalRef<'m>, StateFieldSpec)>>,
+    /// What the call whose rule is read passes, by the parameter the rule reads it as: see
+    /// [`FiniteContext::passing`].
+    passed: Vec<(LocalRef<'m>, TermRef<'m>)>,
+    /// What the state record states of itself, where it does.
+    condition: Option<Opened<'m, CondParts>>,
+}
+
+/// What the record that holds the state of `machine` states of itself, where it does.
+fn record_condition(machine: MachineRef<'_>) -> Option<Opened<'_, CondParts>> {
+    todo!()
 }
 
 /// Each name a case of `machine` binds to a field of its event or an input of its op, where that
@@ -494,10 +565,33 @@ impl<'m> FiniteContext<'m> {
         todo!()
     }
 
+    /// Gives each count its values, from its least to the last the design tells apart, and drops one with too many. `counts` holds each by its place, with its least value and its default.
+    fn bound_counts(&mut self, counts: BTreeMap<Place, (i128, Option<i128>)>) {
+        todo!()
+    }
+
     /// The last value of each count that a comparison of it with a number tells apart, over the
     /// guards of the machine's steps, the rules of the effects they call and the machine's rules,
     /// through each call of a fn with no argument; a count no such comparison reads has none.
     fn count_lasts(&self) -> BTreeMap<String, i128> {
+        todo!()
+    }
+
+    /// This context as the rules of an effect are read under one call of it, which passes `args`
+    /// for `params`. An argument that reads the state is left out, since an earlier call of the
+    /// step may have changed what it reads.
+    fn passing(&self, params: &[LocalRef<'m>], args: &[TermRef<'m>]) -> FiniteContext<'m> {
+        todo!()
+    }
+
+    /// `term` past what only says its type, and for a parameter of the call read, what the call
+    /// passes for it.
+    fn read_as_passed(&self, term: TermRef<'m>) -> TermRef<'m> {
+        todo!()
+    }
+
+    /// The one value of a finite type `term` is where the design writes it.
+    fn value_of(&self, term: TermRef<'m>) -> Option<String> {
         todo!()
     }
 
@@ -506,7 +600,7 @@ impl<'m> FiniteContext<'m> {
         todo!()
     }
 
-    /// Each input a guard may read, as many times as a case binds it.
+    /// Each input a step may read, as many times as a case binds it.
     fn any_inputs(&self) -> impl Iterator<Item = &StateFieldSpec> {
         todo!()
     }
@@ -520,6 +614,12 @@ impl<'m> FiniteContext<'m> {
     /// Lowers all `rule ... for M` state invariants and filters `fields` to those actively used.
     #[must_use]
     pub fn finish(&self, steps: &[FiniteStep]) -> FiniteMachine {
+        todo!()
+    }
+
+    /// Each part of what the state record states of itself that lowers and reads only fields among
+    /// `used`, and whether no other part reads one of them.
+    fn within(&self, used: &BTreeSet<String>) -> (Vec<StateExpr>, bool) {
         todo!()
     }
 
@@ -555,17 +655,40 @@ impl<'m> FiniteContext<'m> {
         todo!()
     }
 
-    /// Reads `effect`'s `writes` and `must` rules into `updates`: each rule read whole into
-    /// `read`, each that primes nothing and is not read into `asserts`, and each other into
-    /// `lost`.
+    /// Reads the `writes` and `must` rules of `effect`, called with `args`, into `updates`, which
+    /// hold those of the calls before it: each rule read whole into `read`, each that primes
+    /// nothing and is not read into `asserts`, and each other into `lost`.
     fn apply_effect_updates(
         &self,
-        effect: Declared<'m, kind::Effect>,
+        (effect, args): (Declared<'m, kind::Effect>, &[TermRef<'m>]),
         updates: &mut BTreeMap<String, FieldNext>,
         read: &mut Vec<ReadRule>,
         asserts: &mut Vec<NodePath>,
         lost: &mut Vec<NodePath>,
     ) {
+        todo!()
+    }
+
+    /// What `term`, stated under a `when` after the `earlier` calls of the step, sets of each field,
+    /// with each count it steps or keeps into `stepped`, and whether that is all it states.
+    fn sets_where(
+        &self,
+        term: TermRef<'m>,
+        earlier: &BTreeMap<String, FieldNext>,
+        stepped: &mut BTreeSet<String>,
+    ) -> (bool, Sets) {
+        todo!()
+    }
+
+    /// As [`FiniteContext::sets_where`] of a `term` that holds at every state, which it reads into
+    /// `updates`, those of its call.
+    fn sets_always(
+        &self,
+        term: TermRef<'m>,
+        earlier: &BTreeMap<String, FieldNext>,
+        updates: &mut BTreeMap<String, FieldNext>,
+        stepped: &mut BTreeSet<String>,
+    ) -> (bool, Sets) {
         todo!()
     }
 
@@ -581,6 +704,17 @@ impl<'m> FiniteContext<'m> {
     }
 
     fn primed_field_eq(&self, l: TermRef<'m>, r: TermRef<'m>) -> Option<(String, String)> {
+        todo!()
+    }
+
+    /// Reads that one of `l` and `r`, a field after the step, holds what the other reads of the
+    /// state before it and of its inputs, into `updates`, and says whether it does.
+    fn primed_field_read(
+        &self,
+        l: TermRef<'m>,
+        r: TermRef<'m>,
+        updates: &mut BTreeMap<String, FieldNext>,
+    ) -> bool {
         todo!()
     }
 
@@ -724,6 +858,11 @@ fn primes_nothing(term: TermRef<'_>) -> bool {
 }
 
 fn const_value_of(term: TermRef<'_>, model: &super::Modelled) -> Option<String> {
+    todo!()
+}
+
+/// `then` where `cond` holds, and `otherwise` where it does not.
+fn either(cond: &StateExpr, then: StateExpr, otherwise: StateExpr) -> StateExpr {
     todo!()
 }
 

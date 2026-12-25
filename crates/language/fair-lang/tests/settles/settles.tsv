@@ -15,6 +15,7 @@ c5_text_cleaned_twice.t_twice	size
 c6_lines_undo_join.t_back	size
 c7_number_text.t_back	size
 c8_text_counted.t_adds	size
+c9_the_number_a_text_was_made_of.f_named	open	A model of the solver gives the text more letters than the check writes out.
 d2_list_neighbours.t_ends	size
 d3_list_no_repeats.t_added	size
 e2_recursion_needs_a_helper.t_twice	size

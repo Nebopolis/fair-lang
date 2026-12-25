@@ -116,7 +116,7 @@ pub(crate) use checked::Spanned;
 pub(crate) use checked::SubjectKey;
 pub(crate) use checked::Unkeyed;
 pub use checked::{Checked, Finding};
-pub use fair_check::{Became, ProverLimits, RowOutcome};
+pub use fair_check::{Became, EachBelow, ProverLimits, RowOutcome};
 pub use fair_prove::{BlockerKind, EvidenceKind};
 pub use open::OpenKind;
 pub use poke::{Met, Poked, Pokes, Poking};
@@ -147,8 +147,8 @@ pub use untaken::Untaken;
 
 pub(crate) use fair_edit::Labelled;
 pub use fair_edit::{
-    ChangeLine, Described, DesignFiles, DesignText, DoubtedTarget, EditRequest, NodeLabel,
-    NodeName, NodePart, Part, Presence,
+    ChangeLine, Described, DesignFiles, DesignText, DoubtedTarget, EditRequest, IdsMeeting,
+    IdsMerged, IdsMet, IdsTable, IdsUnread, NodeLabel, NodeName, NodePart, Part, Presence,
 };
 pub use fair_syntax::{DeclSurface, LanguageVersion, PartKind, part_kind};
 
@@ -164,6 +164,7 @@ pub use obligations::{
     FieldValues, MachineCase, MachineInvariant, MachinePair, MachineRule, MachineSpec,
     MachineTransition, ModelLoss, Obligation, ObligationDischarge, ObligationKind,
     ObligationStatus, ReadUpdate, StateExpr, StateFieldSpec, StateNodes, UntakenPair, VarOut,
+    each_value,
 };
 pub use sorted::{Class, Named, Sorted, Standing};
 pub use trace::{Traced, TracedStep};

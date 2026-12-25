@@ -337,6 +337,13 @@ fn links(ms: list[LoweredMachine]) → set[graph.edge[LoweredMachine]] = sets.un
   each a ∈ sets.set_of(ms)
   · each b ∈ sets.set_of(ms) where a ≠ b ∧ interacts(a, b) · graph.edge { from = a, to = b }
 )
+fn searched_together(ms: list[LoweredMachine]) → list[list[LoweredMachine]] ∈ list[
+  list[LoweredMachine]
+] where (
+  match (∃ m ∈ ms · m.errors ≠ [])
+  | true → self = [each m ∈ ms where m.errors ≠ [] · m]
+  | false → self = clusters(ms)
+)
 fn clusters(ms: list[LoweredMachine]) → list[list[LoweredMachine]] ∈ list[
   list[LoweredMachine]
 ] where (
@@ -401,7 +408,13 @@ fn named(ms: list[LoweredMachine], at: list[text]) → list[(text, text)] = (
 )
 fn product_bound(most: int) → int = match most < 1 | true → 1 | false → most
 fn product_found(ms: list[LoweredMachine], most: int, outcome: ProductOutcome) → bool = (
+  match (∃ m ∈ ms · m.errors ≠ [])
+  | true → outcome is unavailable
+  | false → joint_found(ms, most, outcome)
+)
+fn joint_found(ms: list[LoweredMachine], most: int, outcome: ProductOutcome) → bool = (
   match outcome
+  | ProductOutcome.unavailable { etc } → false
   | ProductOutcome.passed { @distinct_states, @truncated } → (
     distinct_states ≤ product_bound(most)
     ∧ (
@@ -431,9 +444,13 @@ rule r_a_product_searched_whole_passes_only_where_no_joint_state_stops must then
         ⇒ (
           match check_product(ms, most)
           | ProductOutcome.passed { @truncated, etc } → truncated
-          | ProductOutcome.deadlock { etc } → true
+          | _ → true
         )
       )
     )
   )
+)
+rule r_no_product_is_found_of_a_machine_that_rests_on_an_error must then (
+  ∀ ms ∈ list[LoweredMachine]
+  · ∀ most ∈ int · (∃ m ∈ ms · m.errors ≠ []) ⇒ check_product(ms, most) is unavailable
 )

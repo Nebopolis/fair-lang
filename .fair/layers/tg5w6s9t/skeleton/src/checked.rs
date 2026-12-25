@@ -12,6 +12,7 @@ use fair_base::{
 use fair_check::{Became, RowOutcome, ShownFinding, Subject};
 use fair_edit::NodePart;
 
+use crate::region::Region;
 use crate::wherein::Where;
 
 use super::{Design, Error, FindingCites, NodeName, OpenKind, Part, PartKind, Scoped, Whereabouts};
@@ -57,6 +58,12 @@ impl Checked {
     pub fn scope(&self, path: &NodePath) -> Result<Scoped, Error> {
         todo!()
     }
+
+    /// It with only its findings on `region`, and those that keep a file from
+    /// being read, which may hold what bears on any region.
+    pub(crate) fn on(self, region: &Region) -> Checked {
+        todo!()
+    }
 }
 
 /// What the language's own checks find in a design, with the accepts it
@@ -82,6 +89,11 @@ impl LanguageFindings {
 
     /// Every shown finding of the language.
     pub(crate) fn as_slice(&self) -> &[Finding] {
+        todo!()
+    }
+
+    /// Every shown finding of the language, taken.
+    pub(crate) fn into_vec(self) -> Vec<Finding> {
         todo!()
     }
 }

@@ -448,8 +448,9 @@ fn write_rules<'r>(
     todo!()
 }
 
-/// What a finding says of a rule that leaves its machine no state to start in.
-const NEVER: &str = "is false in each state";
+/// What a finding says of a rule that leaves its machine no state to start in,
+/// and of one that is false of what no step writes.
+const NEVER: [&str; 2] = ["is false in each state", "and no step writes what it reads"];
 
 /// Checks `design`, and says each answer that is wrong. `tally` counts them.
 fn check(std: &Std, design: &impl Drawing, tally: &mut BTreeMap<String, usize>) -> Vec<String> {

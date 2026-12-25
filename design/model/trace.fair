@@ -407,14 +407,17 @@ pub fn trace_report(
             match machine_named(lowered, ev.machine)
             | none → false
             | @m → (
-              event_faults(
-                m,
-                state_before(lowered, events, i),
-                fields_before(lowered, events, i),
-                ev,
-                owed
+              m.errors = []
+              ∧ (
+                event_faults(
+                  m,
+                  state_before(lowered, events, i),
+                  fields_before(lowered, events, i),
+                  ev,
+                  owed
+                )
+                = {}
               )
-              = {}
             )
           )
         )
@@ -451,6 +454,7 @@ pub fn trace_report(
                 | none → true
                 | @ev → (
                   machine_named(lowered, ev.machine) = m
+                  ∧ m.errors = []
                   ∧ (
                     steps_allowed(m, fields_before(lowered, events, i), ev) ≠ []
                     ∨ stays_on(m, fields_before(lowered, events, i), ev)
@@ -546,20 +550,23 @@ fn passes_whole(m: LoweredMachine) → bool = (
   match BuiltinChecker {}.check(m) | CheckOutcome.passed { cut = none, etc } → true | _ → false
 )
 pub fn covering_traces(m: LoweredMachine) → list[list[TraceEvent]] ∈ list[list[TraceEvent]] where (
-  (∀ t ∈ m.transitions · ¬ path_matches(t.event, init_event))
-  ⇒ (
-    (
-      ∀ run ∈ self
-      · (
-        (match first(run) | none → false | @start → start.event = init_event)
-        ∧ trace_report([m], none, run, 0, TraceActions.explicit_adapter).mismatches = []
+  (m.errors ≠ [] ⇒ self = [])
+  ∧ (
+    m.errors = [] ∧ (∀ t ∈ m.transitions · ¬ path_matches(t.event, init_event))
+    ⇒ (
+      (
+        ∀ run ∈ self
+        · (
+          (match first(run) | none → false | @start → start.event = init_event)
+          ∧ trace_report([m], none, run, 0, TraceActions.explicit_adapter).mismatches = []
+        )
       )
-    )
-    ∧ (
-      passes_whole(m)
-      ⇒ (
-        ∀ t ∈ m.transitions
-        · (∃ s ∈ space(m) · moves(m, t, s) ≠ {}) ⇒ (∃ ev ∈ flatten(self) · t ∈ steps_taken(m, ev))
+      ∧ (
+        passes_whole(m)
+        ⇒ (
+          ∀ t ∈ m.transitions
+          · (∃ s ∈ space(m) · moves(m, t, s) ≠ {}) ⇒ (∃ ev ∈ flatten(self) · t ∈ steps_taken(m, ev))
+        )
       )
     )
   )

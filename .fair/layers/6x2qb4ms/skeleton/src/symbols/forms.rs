@@ -42,6 +42,14 @@ pub enum FormLocal {
     Instance,
 }
 
+impl FormLocal {
+    /// What its name stands for, as a finding words it.
+    #[must_use]
+    pub const fn stands_for(self) -> &'static str {
+        todo!()
+    }
+}
+
 impl From<FormLocal> for &'static str {
     fn from(local: FormLocal) -> &'static str {
         todo!()

@@ -176,7 +176,7 @@ These options search further or ask another program:
 | `--emit DIR` | none | Writes a `.tla` and a `.cfg` file for each machine. With `--z3`, also writes the scripts that Z3 gets. The line `emitted N files` counts both |
 | `--strict-deliverables` | off | Fails with exit code 1 for a `deliver.KIND` whose kind `fair` does not know, also in a design without a state machine |
 
-`verify` needs every file of the design to parse. If one does not, it verifies nothing and exits 2. It does the same when a state machine rests on an error of the design, whatever options you give. Such an error is a name that stands for nothing, for example, or a type that does not fit. It can stand in the lines of the machine, in a rule under the machine or `for` it, or in anything that these name. `verify` then names the machine, the place and the error. It does not look for the other errors of the design, so run `fair check` too.
+`verify` needs a design without errors, such as a line that does not parse, a name that stands for nothing or a type that does not fit. An error can hide part of a machine, also when it stands far from it. So `verify` prints each error with its place, verifies nothing and exits 2, whatever options you give. It does not try to prove the rules, and it accepts a node that has no key yet, so run `fair check` too.
 
 A design without a state machine has nothing to verify, so `verify` exits 2, unless you ask for probes or `--z3`. If `--strict-deliverables` finds an unknown kind there, it exits 1. `--traces`, `--witnesses`, `--product` and `--tlc` always need a state machine.
 
@@ -348,12 +348,14 @@ A finding that ends in `so no run starts` shows no values. No state in which its
 | Code | Meaning |
 |---|---|
 | 0 | The command did its work and found nothing wrong |
-| 1 | It found something wrong, or it answered without a file that does not parse |
+| 1 | It found something wrong, a search stopped at its limit, or it answered without a file that does not parse |
 | 2 | It could not do its work, or there was nothing to do. A wrong command line also exits 2 |
 
-Some commands only report. `same`, `poke`, `explain`, `profile`, `open`, `untyped`, `shape` and `costs` exit 0 whatever they list, as long as every file parses. For a rule that has no goal of its own, `explain` exits 2. `verify`, `walk`, `same` and `blind` need every file to parse, and exit 2 if one does not. `verify` also exits 2 when a state machine rests on an error of the design, and `same` when it cannot tell which key a node has.
+Some commands only report. `same`, `poke`, `explain`, `profile`, `open`, `untyped`, `shape` and `costs` exit 0 whatever they list, as long as every file parses. For a rule that has no goal of its own, `explain` exits 2. `verify`, `walk`, `same` and `blind` need every file to parse, and exit 2 if one does not. `verify` also exits 2 for any other error of the design that `fair` finds without a proof, and `same` when it cannot tell which key a node has.
 
-`verify` can also exit 0 without having looked at everything, so read its output. When it stops a search at its bounds, it prints `[bounded: ...]` after the result. When it finds a deadlock or a broken rule only through a guard, an update or a record's `where` that it does not read whole, it prints `not decided: ...`, since the design may not have it. `check` decides that rule. When it cannot check every part of a trace, it prints `no mismatch, but not all is checked` and a line for each part.
+A search that reaches its limit before it has seen every state does not pass. `verify` prints `stopped at its limit` with what it looked at, and exits 1.
+
+`verify` can also exit 0 without a full answer, so read its output. When it finds a deadlock or a broken rule only through a guard, an update or a record's `where` that it does not read whole, it prints `not decided: ...`, since the design may not have it. `check` decides that rule. When it cannot check every part of a trace, it prints `no mismatch, but not all is checked` and a line for each part.
 
 ## Which commands write files
 
@@ -403,8 +405,7 @@ The line that starts with `error:` gives the reason:
 | `invalid scope path ...` | Use dots, not slashes |
 | `... says nothing that a small change can make say something else` | `poke` has nothing to change in this scope. Name a larger one |
 | `... declares no state machine, so there is nothing to verify` | Leave out `verify`, or the option that needs a machine |
-| `nothing is verified while a file of the design does not read` | Run `fair check`, and correct the file it names |
-| `nothing is verified while a machine of the design rests on an error` | Correct the errors that the lines above this one name |
+| `nothing is verified while the design has an error` | Correct the errors that the lines above this one name |
 | `[tlc] ... unavailable ...` | Install TLC, or leave out `--tlc` |
 | `no trace event in ...` | The trace holds no step. Check that your program wrote it |
 | `no probe in ...` | Put a `.toml` file in the folder, or give another with `--probes-dir` |

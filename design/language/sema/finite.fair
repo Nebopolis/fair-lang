@@ -58,6 +58,37 @@ pub enum StateExpr =
   ) → bool = (
     match worlds | none → true | @listed → (∃ world ∈ listed · self.eval(phase, fields, world))
   )
+  op after(self, earlier: map[text, FieldNext]) → StateExpr? = (
+    match self
+    | StateExpr.field_is { @field, @value } → (
+      match lookup(earlier, field) | none → self | @next → next.holds_value(value)
+    )
+    | StateExpr.negated { @`of` } → (
+      match `of`.after(earlier) | none → none | @told → StateExpr.negated { of = told }
+    )
+    | StateExpr.all { @`of` } → (
+      match (∃ one ∈ `of` · one.after(earlier) = none)
+      | true → none
+      | false → StateExpr.all {
+        of = flatten(each one ∈ `of` · match one.after(earlier) | none → [] | @told → [told])
+      }
+    )
+    | StateExpr.any { @`of` } → (
+      match (∃ one ∈ `of` · one.after(earlier) = none)
+      | true → none
+      | false → StateExpr.any {
+        of = flatten(each one ∈ `of` · match one.after(earlier) | none → [] | @told → [told])
+      }
+    )
+    | StateExpr.implied { @lhs, @rhs } → (
+      match lhs.after(earlier)
+      | none → none
+      | @from → (
+        match rhs.after(earlier) | none → none | @to → StateExpr.implied { lhs = from, rhs = to }
+      )
+    )
+    | _ → self
+  )
 
 const most_values: int = 4096
 
@@ -72,6 +103,45 @@ pub enum FieldNext =
   | among { values: list[text] }
   | `when` { holds: StateExpr, then_next: FieldNext, otherwise: FieldNext }
   | anything
+  op at_every_state(self) → bool = ¬ (self is `when` { otherwise = FieldNext.anything })
+  op holds_value(self, value: text) → StateExpr? = (
+    match self
+    | FieldNext.set_to { value = @set } → (
+      match set = value | true → StateExpr.always | false → StateExpr.never
+    )
+    | FieldNext.when { @holds, @then_next, @`otherwise` } → (
+      match then_next.holds_value(value)
+      | none → none
+      | @held → (
+        match `otherwise`.holds_value(value)
+        | none → none
+        | @failed → StateExpr.any {
+          of = [
+            StateExpr.all { of = [holds, held] },
+            StateExpr.all { of = [StateExpr.negated { of = holds }, failed] }
+          ]
+        }
+      )
+    )
+    | _ → none
+  )
+  op after(self, earlier: map[text, FieldNext]) → FieldNext? = (
+    match self
+    | FieldNext.when { @holds, @then_next, @`otherwise` } → (
+      match holds.after(earlier)
+      | none → none
+      | @cond → (
+        match then_next.after(earlier)
+        | none → none
+        | @held → (
+          match `otherwise`.after(earlier)
+          | none → none
+          | @failed → FieldNext.when { holds = cond, then_next = held, otherwise = failed }
+        )
+      )
+    )
+    | _ → self
+  )
   pub op values(self, field: StateFieldSpec, phase: text, known: map[text, text]) → list[
     text
   ] = self.values_over(field, phase, known, none)
@@ -168,6 +238,37 @@ pub rule r_a_step_leaves_a_value_of_the_field must then (
         ++ FieldNext.exclude { value }.values(field, "", {})
       )
       · one ∈ field.domain
+    )
+  )
+)
+pub rule r_a_later_call_reads_what_an_earlier_one_set must then (
+  ∀ phase, field, was, set, asked ∈ text
+  · (
+    match StateExpr.field_is { field, value = asked }.after(
+      { field: FieldNext.set_to { value = set } }
+    )
+    | none → false
+    | @told → told.eval(phase, { field: was }, {}) ⇔ set = asked
+  )
+)
+pub rule r_a_value_set_under_a_condition_is_read_under_it must then (
+  ∀ holds ∈ StateExpr
+  · (
+    ∀ phase, set, `otherwise` ∈ text
+    · (
+      ∀ known, world ∈ map[text, text]
+      · (
+        set ≠ `otherwise`
+        ⇒ (
+          match FieldNext.when {
+            holds,
+            then_next = FieldNext.set_to { value = set },
+            otherwise = FieldNext.set_to { value = `otherwise` }
+          }.holds_value(set)
+          | none → false
+          | @told → told.eval(phase, known, world) ⇔ holds.eval(phase, known, world)
+        )
+      )
     )
   )
 )

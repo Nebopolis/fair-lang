@@ -12,14 +12,13 @@ use fair_names::language::{OwnEnum as _, ProcessEvent};
 use fair_names::layer::DeclaredFiles;
 use fair_names::layout::LaidOut as _;
 use fair_names::symbols::{
-    AliasId, AnswerId, ComponentId, ConstId, EffectId, EnumId, FieldId, FieldOwner, FnId,
-    Group as _, Holder, InterfaceId, LineAt, MachineId, MethodId, ModuleId, OpId, ParamId,
-    RecordId, Routine, RuleId, SectionId, SubsetId, Sym, Symbols, ValueId, VarId, VariantId,
+    AliasId, AnswerId, ComponentId, ConstId, EffectId, FieldId, FieldOwner, FnId, Group as _,
+    Holder, InterfaceId, LineAt, MachineId, MethodId, ModuleId, OpId, ParamId, RecordId, Routine,
+    RuleId, SectionId, SubsetId, Sym, Symbols, ValueId, VarId, VariantId,
 };
 use fair_syntax::{FlowDecl, NodeId, NodeRef};
-use fair_terms::{CallRef, Callee, Form, LocalRef, Operation, TermRef, Terms};
+use fair_terms::{Callee, LocalRef, TermRef, Terms};
 use fair_types::StateSet;
-use fair_types::fit::Coercion;
 use fair_types::kind::TyId;
 
 use super::HasMachines as _;
@@ -29,11 +28,9 @@ use super::handles::MachineRef;
 use super::machine::{Across, Event, Home};
 use super::place::Place;
 use super::{Modelled, declared::kind};
-use crate::elaborated::{HasTerms as _, calls_reading_design, reads_nodes};
+use crate::elaborated::{HasTerms as _, calls_reading_design, enum_named, reads_nodes};
 use crate::flow::FlowItem;
 use crate::form::{AttrSite, BodyKey, StepLine, StepOn};
-use crate::std_items::GivenFn;
-use crate::std_items::role::ModelFn;
 
 /// Per-file span entries sorted by `(start, Reverse(end))` with a binary
 /// max-end segment tree for `O(depth * log N)` innermost lookup (skipping all
@@ -1307,7 +1304,7 @@ fn unnamed_reads(
     }
     let mut read = BTreeSet::new();
     for call in calls_reading_design(terms, model.vocab()) {
-        read.insert(enum_named(call, model)?);
+        read.insert(Sym::from(enum_named(call, signed, model.vocab())?));
     }
     // A rule of the design is asked at every value of its locals.
     let is_asked = matches!(key, BodyKey::Rule(rule) if signed.names().symbols().is_design(rule));
@@ -1318,22 +1315,6 @@ fn unnamed_reads(
         }
     }
     Some(read)
-}
-
-/// The enum whose variants alone `call` can name: a `name_of` of a value of
-/// one enum. None for every other call, and for a `name_of` of a node.
-fn enum_named(call: CallRef<'_>, model: &Modelled) -> Option<Sym> {
-    let given = model.vocab().given_fn(call.callee.fn_id()?);
-    if !matches!(given, Some(GivenFn::Model(ModelFn::NameOf))) {
-        return None;
-    }
-    let named = call.args().next()?;
-    let of = match named.form() {
-        Form::Op(Operation::Coerce(Coercion::Variant(_), of)) => of,
-        _ => named,
-    };
-    let types = model.signed().types();
-    (types.ty(of.ty()).head_syms().into_iter()).find(|sym| EnumId::of(*sym).is_some())
 }
 
 /// Every declaration that reads the design whole, by itself or through what it
