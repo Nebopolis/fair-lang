@@ -1,0 +1,46 @@
+# fair
+use language.lang_base { Diag }
+use language.names { Sym }
+use std.graph
+use std.sets
+
+section what_a_machine_rests_on
+
+pub record Rests {
+  names: set[graph.edge[Sym]],
+  parts: set[graph.edge[Sym]],
+  rules_for: set[graph.edge[Sym]],
+  machines: set[Sym],
+  rules_for_none: set[Sym],
+  errors_at: map[Sym, set[Diag]]
+}
+  op edges(self) → set[graph.edge[Sym]] = (
+    self.names
+    ∪ self.parts
+    ∪ self.rules_for
+    ∪ sets.union_all(
+      each `machine` ∈ self.machines
+      · each `rule` ∈ self.rules_for_none · graph.edge { from = `machine`, to = `rule` }
+    )
+  )
+  op errors_of(self, sym: Sym) → set[Diag] = (
+    match lookup(self.errors_at, sym) | none → {} | @held → held
+  )
+  pub op machine_errors(self, `machine`: Sym) → set[Diag] = sets.union_all(
+    each one ∈ graph.reach(self.edges(), { `machine` }) · self.errors_of(one)
+  )
+
+pub rule r_a_machine_rests_on_each_error_of_its_own_lines must then (
+  ∀ rests ∈ Rests · ∀ one ∈ Sym · rests.errors_of(one) ⊆ rests.machine_errors(one)
+)
+pub rule r_a_machine_rests_on_each_error_of_what_it_names must then (
+  ∀ rests ∈ Rests
+  · ∀ edge ∈ rests.names · rests.errors_of(edge.to) ⊆ rests.machine_errors(edge.from)
+)
+pub rule r_every_machine_rests_on_a_rule_that_is_for_no_machine must then (
+  ∀ rests ∈ Rests
+  · (
+    ∀ one ∈ rests.machines
+    · ∀ stray ∈ rests.rules_for_none · rests.errors_of(stray) ⊆ rests.machine_errors(one)
+  )
+)

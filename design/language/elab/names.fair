@@ -18,12 +18,13 @@ enum Reached =
 
 record Seen {
   local: Sym?,
+  beside_a_word: Sym?,
   event: Sym?,
   own: Result[FieldId?, Fault],
   scoped: Resolution,
   asks: bool,
   asked: set[Sym]
-} where (asked ≠ {} ⇒ asks) ∧ (event ≠ none ⇒ event ∈ asked)
+} where (asked ≠ {} ⇒ asks) ∧ (event ≠ none ⇒ event ∈ asked) ∧ (beside_a_word ≠ none ⇒ local ≠ none)
 
 fn two_ways_said(asked: set[Sym]) → Fault ∈ Fault
 fn missed_said(why: Miss) → Fault ∈ Fault
@@ -39,6 +40,9 @@ fn names_more_than(scoped: Resolution, passed: set[SymbolKind]) → bool = (
 
 fn reached_alone(seen: Seen, events: Events) → Reached = (
   match seen
+  | Seen { beside_a_word = @sym, etc } when sym ≠ none → Reached.two_ways {
+    why = two_ways_said({ sym })
+  }
   | Seen { local = @sym, etc } when sym ≠ none → or_two_ways(seen, Reached.local { sym })
   | Seen { event = @sym, etc } when sym ≠ none ∧ events.named() → (
     match events = Events.when ∧ names_more_than(seen.scoped, { SymbolKind.variant })
@@ -85,6 +89,10 @@ rule r_a_name_that_reads_two_ways_is_never_picked_in_silence must then (
     ⇒ reached_alone(seen, Events.no) is two_ways ∧ reached_alone(seen, Events.when) is two_ways
   )
 )
+rule r_a_word_hides_no_name_bound_beside_it must then (
+  ∀ seen ∈ Seen
+  · ∀ events ∈ Events · seen.beside_a_word ≠ none ⇒ reached_alone(seen, events) is two_ways
+)
 fn names_a_declaration(seen: Seen) → bool = (
   match (seen.local, seen.own)
   | (none, Result.ok { value = none }) → names_more_than(
@@ -99,7 +107,7 @@ rule r_a_local_hides_every_other_meaning must then (
   · (
     ∀ events ∈ Events
     · (
-      seen.asked = {} ∧ seen.local ≠ none
+      seen.asked = {} ∧ seen.local ≠ none ∧ seen.beside_a_word = none
       ⇒ reached_alone(seen, events) = Reached.local { sym = seen.local }
     )
   )

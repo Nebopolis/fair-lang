@@ -85,6 +85,51 @@ fn an_emit_counts_each_script_it_keeps_for_z3() {
     );
 }
 
+#[test]
+fn a_verify_stops_at_a_machine_that_rests_on_an_error() {
+    let scratch = Scratch::new().unwrap();
+    let far = "machine n over other.state on ev initial idle terminal busy otherwise refuse
+  idle on go → busy
+var other: item
+";
+    for (old, new, names) in [
+        ("on go → busy", "on go → bussy", "`bussy`"),
+        ("over it.state", "over that.state", "`that`"),
+        ("state ≠ idle", "state ≠ idol", "`idol`"),
+    ] {
+        let design = scratch.path().join("design");
+        let text = DESIGN.replace(old, new) + far;
+        write(&design.join("x.fair"), &text);
+        let trace = scratch.path().join("trace.jsonl");
+        let (design, named) = (design.display().to_string(), trace.display().to_string());
+        let words = ["verify", &design, "--witnesses", &named];
+        let (code, said) = fair(&words, scratch.path());
+        assert_eq!(code, Some(2), "{said}");
+        assert!(
+            said.contains("`m` rests on an error: x.fair:")
+                && said.contains(names)
+                && !said.contains("passed"),
+            "{said}"
+        );
+        assert!(!Disk::exists(&trace), "{said}");
+    }
+}
+
+#[test]
+fn a_strict_verify_fails_on_an_unknown_kind_with_no_machine_there() {
+    let scratch = Scratch::new().unwrap();
+    let design = scratch.path().join("design");
+    let text = "# fair 1.0\nvia deliver.service { path = \"x\" }\nrecord item { n: int }\n";
+    write(&design.join("x.fair"), text);
+    let design = design.display().to_string();
+    let words = ["verify", &design, "--strict-deliverables"];
+    let (code, said) = fair(&words, scratch.path());
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("`deliver.service`"), "{said}");
+    let (code, said) = fair(&words[..2], scratch.path());
+    assert_eq!(code, Some(2), "{said}");
+}
+
 /// `/dev/full` takes no byte.
 #[cfg(target_os = "linux")]
 #[test]
