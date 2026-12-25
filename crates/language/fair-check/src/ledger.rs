@@ -140,9 +140,12 @@ impl<'m> Ledger<'m> {
     /// each decided alone.
     pub(crate) fn prove(draft: GoalDraft<'m>, prover: &Prover<'m>) -> Ledger<'m> {
         let rows = draft.entries.into_iter();
-        Ledger {
-            rows: rows.map(|entry| Row::prove(entry, prover)).collect(),
-        }
+        Ledger::of(rows.map(|entry| Row::prove(entry, prover)).collect())
+    }
+
+    /// The ledger of `rows`, one for each goal the checks wrote, in order.
+    pub(crate) const fn of(rows: Vec<Row<'m>>) -> Ledger<'m> {
+        Ledger { rows }
     }
 
     /// Every row.

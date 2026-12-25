@@ -365,6 +365,13 @@ impl DeclaredFiles {
         machine.map_or(StandsIn::Design, StandsIn::Machine)
     }
 
+    /// Whether `rule` writes a `for` that names no machine.
+    #[must_use]
+    pub fn names_no_machine(&self, rule: RuleId) -> bool {
+        (self.symbols().rule_for(rule))
+            .is_some_and(|node| self.symbol_at(node).and_then(MachineId::of).is_none())
+    }
+
     /// The component the machine `machine` stands in: the component it is
     /// declared `of` or under, or none where it stands in a folder.
     #[must_use]
