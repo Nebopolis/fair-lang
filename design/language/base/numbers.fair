@@ -29,9 +29,9 @@ pub record ShortHash { hex: (text where is_hex(self, 8)) }
     (bytes = "" ⇒ self.hex = "811c9dc5") ∧ (bytes = "hello" ⇒ self.hex = "4f9f2cab")
   )
   pub op wide(raw: text) → ShortHash ∈ ShortHash where (
-    (raw = "" ⇒ self.hex = "045b5b92")
-    ∧ (raw = "a" ⇒ self.hex = "bf985903")
-    ∧ (raw = "hello" ⇒ self.hex = "d683881d")
+    (raw = "" ⇒ self.hex = "6c62272e")
+    ∧ (raw = "a" ⇒ self.hex = "d228cb69")
+    ∧ (raw = "hello" ⇒ self.hex = "e3e1efd5")
   )
   pub op top(digest: Digest) → ShortHash ∈ ShortHash where starts_with(digest.hex, self.hex)
   pub op parse(raw: text) → Result[ShortHash, Unparsed] = read_as(
