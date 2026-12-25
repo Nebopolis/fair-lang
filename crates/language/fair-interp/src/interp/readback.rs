@@ -13,7 +13,7 @@ use fair_names::symbols::{Group as _, Sym, ValueId};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, ObligationRef, Promised, kind};
 use fair_sema::model::handles::{DefinitionRefinement, Kept, Own, Refinement, State, States};
-use fair_sema::model::place::Place;
+use fair_sema::model::place::{Place, PlaceAt};
 use fair_sema::model::start::Start;
 use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
 use fair_sema::term::Contract;
@@ -642,6 +642,48 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
                 None => Ok(false),
             };
             (result, eval.touched, eval.witnesses)
+        };
+        self.record_reads(touched, witnesses);
+        result
+    }
+}
+
+/// Two calls a step makes both of, whose order no `do` list says.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Clash<'m> {
+    /// Each call, with its arguments where they are known.
+    pub calls: [CitedText<Cited>; 2],
+    /// What the step leaves there depends on which is made first.
+    pub place: Option<PlaceAt<'m>>,
+}
+
+impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
+    /// The first two calls that the model's step makes both of, whose order no
+    /// `do` list says and changes what the step leaves.
+    ///
+    /// # Errors
+    /// Why it does not compute whether the step makes them.
+    pub fn clash(&mut self) -> Result<Option<Clash<'m>>, ModelNoValue<'m>> {
+        let model = self.session.model;
+        let (result, touched, witnesses) = {
+            let (mut eval, mut w) = self.second();
+            eval.recording = true;
+            let truths = eval.clashes(&mut w);
+            let mut found = Ok(None);
+            for (nth, truth) in truths.into_iter().enumerate() {
+                match eval.truth_read(truth, &w) {
+                    Ok(false) => {}
+                    Ok(true) => {
+                        found = Ok(eval.unordered.get(nth).map(|one| one.said(model)));
+                        break;
+                    }
+                    Err(why) => {
+                        found = Err(ModelNoValue::new(model, why));
+                        break;
+                    }
+                }
+            }
+            (found, eval.touched, eval.witnesses)
         };
         self.record_reads(touched, witnesses);
         result

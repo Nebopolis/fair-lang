@@ -253,7 +253,8 @@ interface Desk
 rule r_take must when Desk.Take then input'.fee ≥ 0 ∧ input'.tries = input.tries + 1 ∧ Scale.Weigh ∧ (send(ev.filed) ∨ send(ev.queued) ∨ send(ev.refused))
 record counter { n: int }
   provides Desk
-    op Take writes input.fee, input.bin, input.tries do Scale.Weigh(input.weight)
+    op Take writes input.fee, input.bin, input.tries
+      rule r_weighed must then Scale.Weigh(input.weight)
       rule r_letter must when input.kind = letter then input'.fee = (match Scale.Weigh(input.weight).answer | @w when w ≥ 0 → w | _ → 0) ∧ input'.bin = 1 ∧ input'.tries = input.tries + 1 ∧ send(ev.filed)
       rule r_parcel must when input.kind = parcel then input'.fee = (match Scale.Weigh(input.weight).answer | @w when w ≥ 0 → w + 2 | _ → 2) ∧ input'.bin = 2 ∧ input'.tries = input.tries + 1 ∧ send(ev.queued)
       rule r_crate must when input.kind = crate then input'.fee = 0 ∧ input'.bin = 0 ∧ input'.tries = input.tries + 1 ∧ send(ev.refused)
@@ -420,7 +421,7 @@ interface Desk
 rule r_take must when Desk.Take then input'.fee = input.fee + 1 ∧ Scale.Read ∧ send(ev.filed)
 record reader { n: int }
   provides Desk
-    op Take writes input.fee, input.last do Scale.Read(input.fee)
+    op Take writes input.fee, input.last do Scale.Read(input.fee), send(ev.filed)
       rule r_read must when input.fee ≥ -1 then input'.fee = input.fee + 1 ∧ input'.last = answered { slip = Scale.Read(input.fee).answer } ∧ send(ev.filed)
       rule r_low must when input.fee < -1 then input'.fee = input.fee + 1 ∧ input'.last = none ∧ send(ev.filed)
 component outside
@@ -450,7 +451,7 @@ fn a_send_or_call_a_definition_makes_that_its_ops_rules_do_not_name_is_found_at_
         .filter(|(code, _)| *code == FlowsCode::Unnamed.declared())
         .map(|(_, said)| said)
         .collect();
-    // The `do` list's call of the scale, and the crate's send of `refused`.
+    // The call of the scale, and the crate's send of `refused`.
     assert_eq!(unnamed.len(), 2, "{found:?}");
     assert!(
         unnamed

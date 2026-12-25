@@ -929,11 +929,11 @@ effect need writes ok
 #[test]
 fn each_call_a_rule_names_is_made_and_answers_for_itself() {
     let breaks = can_take_breaks(MARKS);
-    // `spread` puts one value after the other, and `need` calls where `ready` is false.
+    // `spread` puts two values and says no order, and `need` calls where `ready` is false.
     let said = |event: &str| breaks.iter().filter(|w| w.contains(event)).count();
     assert_eq!(
         (breaks.len(), said("go_spread"), said("go_need")),
-        (1, 0, 1),
+        (2, 1, 1),
         "{breaks:#?}"
     );
 }

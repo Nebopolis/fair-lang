@@ -59,13 +59,8 @@ enum Stretch {
     /// What a call writes, or the target.
     Writes(Reach),
     /// What an effect writes, where the calls of its `do` list, which end
-    /// the stretches in the range, write none of it, or the calls its rules
-    /// name, made after them, write it again.
-    Rest {
-        all: Reach,
-        calls: Range<usize>,
-        named: Reach,
-    },
+    /// the stretches in the range, write none of it.
+    Rest { all: Reach, calls: Range<usize> },
 }
 
 impl<'m> StepPlan<'m> {
@@ -128,8 +123,7 @@ impl<'m> StepPlan<'m> {
                     }
                 }
                 let calls = 0..plan.stretches.len();
-                let named = layer.named_writes(doer);
-                (plan.stretches).push(Stretch::Rest { all, calls, named });
+                plan.stretches.push(Stretch::Rest { all, calls });
             }
             EffectCalls::Open(why) => plan.open(why),
             EffectCalls::None => plan.stretches.push(Stretch::Writes(all)),
@@ -194,9 +188,7 @@ impl<'m> StepPlan<'m> {
                     nested.extend(self.plan(layer, callee.symbol(), one, Some(&site), &within));
                 }
                 let calls = first..self.stretches.len();
-                let named = doer.map_or(Reach::NOTHING, |doer| layer.named_writes(doer));
-                let named = site.carry(&named, true);
-                (self.stretches).push(Stretch::Rest { all, calls, named });
+                self.stretches.push(Stretch::Rest { all, calls });
             }
             EffectCalls::Open(why) => self.open(why),
             EffectCalls::None => self.stretches.push(Stretch::Writes(all)),
@@ -258,8 +250,8 @@ impl<'m> StepPlan<'m> {
         stretch.map_or(Frame::Kept, |stretch| self.stretch(stretch, place))
     }
 
-    /// What the calls of a body whose own stretch ends at `moment` write
-    /// before the calls its rules name are made.
+    /// What the calls of the `do` list of the body whose own stretch ends at
+    /// `moment` write.
     pub(super) fn done(&self, moment: Moment) -> Reach {
         let ends = self.ends_at(moment);
         let calls = match ends.and_then(|at| self.stretches.get(at)) {
@@ -276,26 +268,10 @@ impl<'m> StepPlan<'m> {
         done
     }
 
-    /// The places the `do` list of the body whose own stretch ends at `moment`
-    /// writes that a call its rules name may write again.
-    pub(super) fn written_again(&self, moment: Moment) -> Vec<Place> {
-        let stretch = self.ends_at(moment).and_then(|at| self.stretches.get(at));
-        let Some(Stretch::Rest { named, .. }) = stretch else {
-            return Vec::new();
-        };
-        let done = self.done(moment);
-        let done = done.places().into_iter().flatten();
-        let again = done.filter(|place| named.touches(|one| one.meets(place)));
-        again.cloned().collect()
-    }
-
     fn stretch(&self, stretch: &Stretch, place: &Place) -> Frame {
         let (all, calls) = match stretch {
             Stretch::Writes(reach) => return reach.changes(place),
-            Stretch::Rest { all, named, .. } if named.touches(|one| one.meets(place)) => {
-                return all.changes(place);
-            }
-            Stretch::Rest { all, calls, .. } => (all, calls),
+            Stretch::Rest { all, calls } => (all, calls),
         };
         let is_left = |one: &Place| one.meets(place) && !self.inner_writes(calls, one);
         if self.inner_writes(calls, place) || !all.touches(is_left) {

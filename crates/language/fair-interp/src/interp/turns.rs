@@ -1,32 +1,32 @@
-//! The calls the rules of a body name, and those the `do` list of a call so
-//! named makes. Each is made where its rule makes it, after the one before
-//! it: where one of them writes what another reads or writes, the state each
-//! leaves is a moment of its own.
-
-use std::rc::Rc;
+//! The calls the rules of a body name. A rule only states, so each such call
+//! is a fact of the whole body: it finds what the body finds and leaves what
+//! the body leaves, and no order between two of them is said. A `do` list
+//! alone says one, so the calls of the `do` list of a call so named are made
+//! one after another, and the state each leaves is a moment of its own.
 
 use fair_names::symbols::Doer;
+use fair_sema::model::effects::Touch;
 use fair_sema::model::machine::Frame;
-use fair_sema::model::place::{Place, Reach, ReachesAll};
+use fair_sema::model::place::{Place, PlaceAt, Reach};
 use fair_sema::model::{EffectCalls, Modelled};
 use fair_syntax::NodeRef;
-use fair_terms::{Binder, CallRef, Callee, Passed, StepMade, TermRef, Viewed};
+use fair_terms::{CallRef, Callee, Passed, StepMade, TermRef};
+use fair_value::EvalValue;
 
 use crate::moment::Moment;
 
-use super::atom::{Atom, Site};
-use super::case::Case;
+use super::atom::Atom;
+use super::case::call_shown;
 use super::handles::{GivenOf, Why};
 use super::machine::opened_rule;
-use super::precondition::names_calls;
-use super::session::{
-    Across, Framing, Interpreting, MadeAt, NamedCall, Standing, Truthful, TypesAre,
-};
+use super::readback::Clash;
+use super::session::{Across, Interpreting, MadeAt, NamedCall, Standing, Truthful, TypesAre};
 use super::step::{Argued, Parts, bind_result};
 use super::theory::{Readout, Theory, World};
-use super::truths::{self, then};
+use super::truths::{self, both, then};
 
-/// The stretch of a step that a call made in turn takes.
+/// The stretch of a step that a call of the `do` list of a call a rule names
+/// takes.
 pub(super) struct Turn<T> {
     /// The moment it is made at.
     from: Moment,
@@ -36,128 +36,38 @@ pub(super) struct Turn<T> {
     holds: T,
 }
 
-/// What a body and the calls it makes say.
-pub(super) struct TurnsRead<'m, W: Theory<'m>> {
-    /// What its rules say, each true where the body is not run.
-    pub(super) rules: Vec<W::Truth>,
-    /// Whether each of its rules was read, so that `calls` lists every call.
-    pub(super) is_whole: bool,
-    /// Each call it makes, after those before it.
-    pub(super) calls: Vec<TurnRead<'m, W>>,
-    /// Each place one writes, with where that one is made.
-    pub(super) written: Vec<(Place, W::Truth)>,
-    /// That each such place holds, once the body is done, what the last of
-    /// the calls leaves there.
-    pub(super) stays: Vec<W::Truth>,
+/// Two calls that the rules of one body name, of which one writes a place the
+/// other reads or writes: what the body leaves depends on which is made first.
+pub(super) struct Unordered<'m, W: Theory<'m>> {
+    pub(super) calls: [MadeAt<'m, W>; 2],
+    /// A place whose value depends on it.
+    pub(super) place: Option<Place>,
+    /// Where both are made, and are not one call named twice.
+    pub(super) clash: Truthful<'m, W>,
 }
 
-/// One call a body makes.
-pub(super) struct TurnRead<'m, W: Theory<'m>> {
-    pub(super) call: NamedCall<'m, W>,
-    pub(super) moments: (Moment, Moment),
-    /// What its own body says.
-    pub(super) body: Rc<TurnsRead<'m, W>>,
-}
-
-impl<'m, W: Theory<'m>> TurnsRead<'m, W> {
-    pub(super) const fn new() -> Self {
-        TurnsRead {
-            rules: Vec::new(),
-            is_whole: true,
-            calls: Vec::new(),
-            written: Vec::new(),
-            stays: Vec::new(),
-        }
-    }
-
-    /// What its calls say, and what the body holds once they are made.
-    pub(super) fn left(&self) -> Vec<W::Truth> {
-        self.said_by(self.calls.len())
-    }
-
-    /// What is known where the `nth` of its calls is made, if its rules hold.
-    pub(super) fn before(&self, nth: usize) -> Vec<W::Truth> {
-        let mut all = self.rules.clone();
-        all.extend(self.said_by(nth));
-        all
-    }
-
-    fn said_by(&self, count: usize) -> Vec<W::Truth> {
-        let mut all = self.stays.clone();
-        for one in self.calls.iter().take(count) {
-            all.extend(one.body.before(one.body.calls.len()));
-        }
-        all
-    }
-}
-
-/// Which side of each `∨` and which member of each `∃` that names calls one
-/// reading of a body takes: the calls it names there are made, and no other of
-/// the `∨` or the `∃`.
-#[derive(Default)]
-pub(super) struct Choices {
-    /// Each `∨`, and each `∃` at each member, as the reading met it, with
-    /// whether its left side, or that member, is taken.
-    each: Vec<(Site, bool)>,
-}
-
-impl Choices {
-    /// Whether the left side of the `∨`, or the member of the `∃`, at `site` is
-    /// taken.
-    fn takes(&mut self, site: Site) -> bool {
-        if let Some((_, taken)) = self.each.iter().find(|(one, _)| *one == site) {
-            return *taken;
-        }
-        self.each.push((site, true));
-        true
-    }
-
-    /// The choices of the next reading: none after the last.
-    pub(super) fn next(mut self) -> Option<Choices> {
-        while let Some((site, taken)) = self.each.pop() {
-            if taken {
-                self.each.push((site, false));
-                return Some(self);
-            }
-        }
-        None
-    }
-}
-
-/// The member of an `∃` that a reading takes.
-pub(super) enum Taken<F> {
-    /// The body is read in this frame.
-    Member(F),
-    /// It takes none, so the `∃` does not hold.
-    Nothing,
-}
-
-impl<F> Taken<F> {
-    /// The frame of the member taken.
-    pub(super) fn member(self) -> Option<F> {
-        match self {
-            Taken::Member(frame) => Some(frame),
-            Taken::Nothing => None,
+impl<'m, W: World<'m>> Unordered<'m, W> {
+    /// The two calls and the place, as a finding names them.
+    pub(super) fn said(&self, model: &'m Modelled) -> Clash<'m> {
+        Clash {
+            calls: self.calls.each_ref().map(|made| {
+                let values = made.args.iter().map(|arg| {
+                    let value = arg.as_ref().ok()?.whole()?.clone();
+                    value.leave().ok()
+                });
+                let values: Option<Vec<EvalValue>> = values.collect();
+                let of = made.callee.symbol();
+                call_shown(of, &values.unwrap_or_default(), model.signed())
+            }),
+            place: self.place.clone().map(|place| PlaceAt::new(model, place)),
         }
     }
 }
 
-/// What a body does before the calls its rules name are made: the moment its
-/// `do` list leaves, what that writes, and which of it they may write again.
-struct Done {
-    last: Moment,
-    writes: Reach,
-    again: Vec<Place>,
-}
-
-impl<'m, W: Theory<'m>> NamedCall<'m, W> {
-    /// Whether the order in which it and `other` are made changes what either
-    /// reads or leaves.
-    fn meets(&self, other: &Self) -> bool {
-        self.writes.meets(&other.writes)
-            || self.writes.meets(&other.reads)
-            || self.reads.meets(&other.writes)
-    }
+/// What the calls of a `do` list leave, once each is made.
+pub(super) struct Done {
+    pub(super) last: Moment,
+    pub(super) writes: Reach,
 }
 
 /// Whether `w` knows `truth` to be `known`.
@@ -166,44 +76,12 @@ fn is_known<'m, W: World<'m>>(truth: &W::Truth, known: bool, w: &W) -> bool {
 }
 
 impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
-    /// The call made in turn that leaves `moment`.
+    /// The call of a named call's `do` list that leaves `moment`.
     fn turn(&self, moment: Moment) -> Option<&Turn<W::Truth>> {
         let Moment::Turn(nth) = moment else {
             return None;
         };
         self.turns.get(usize::try_from(nth).ok()?)
-    }
-
-    /// Whether this reading of its body takes the left side of the `∨` at `t`:
-    /// none where it names no call, or no choice is read.
-    pub(super) fn takes_left(&mut self, t: TermRef<'m>) -> Option<bool> {
-        let model = self.model;
-        self.choices.as_ref().filter(|_| names_calls(model, t))?;
-        let site = self.head().site(t.at());
-        Some(self.choices.as_mut()?.takes(site))
-    }
-
-    /// The member that this reading takes of those the `∃` of `t` lists: none
-    /// where it lists none or names no call, or no choice is read.
-    pub(super) fn member_taken(
-        &mut self,
-        t: TermRef<'m>,
-        binder: &Binder<Viewed<'m>>,
-        w: &mut W,
-    ) -> Result<Option<Taken<Framing<'m, W>>>, Why> {
-        if self.choices.is_none() || !names_calls(self.model, t) {
-            return Ok(None);
-        }
-        let Some(frames) = self.listed_frames(t, binder, w)? else {
-            return Ok(None);
-        };
-        for (head, bound) in frames {
-            let site = head.site(t.at());
-            if (self.choices.as_mut()).is_some_and(|choices| choices.takes(site)) {
-                return Ok(Some(Taken::Member((head, bound))));
-            }
-        }
-        Ok(Some(Taken::Nothing))
     }
 
     /// The moment of the step before `moment`.
@@ -274,19 +152,39 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             .collect();
         let call = (made.callee, made.site.at);
         let doer = &self.head().instance.place;
-        let (reads, writes) = self.model.call_reach(call, doer, &given);
-        let is_op = matches!(made.callee, Callee::Made(StepMade::Op(_)));
+        let (writes, mut touches) = self.model.call_reach(call, doer, &given);
+        // An op a flow carries reads the state of the component that takes it.
+        if matches!(made.callee, Callee::Made(StepMade::Op(_))) {
+            touches.reads.clear();
+        }
         NamedCall {
             made,
             holds,
             moments,
             types,
             places,
-            // An op a flow carries reads the state of the component that takes it.
-            reads: if is_op { Reach::NOTHING } else { reads },
             writes,
+            touches,
             by_do: false,
         }
+    }
+
+    /// What `one` is given: an argument it writes is the place it names, and
+    /// each other is the value the rule that names the call reads.
+    pub(super) fn argued(&self, one: &NamedCall<'m, W>) -> Vec<Argued<'m, W>> {
+        let callee = one.made.callee;
+        let passes = callee.passes(self.model.signed().sigs());
+        let passes = passes.unwrap_or_default();
+        let each = one.made.args.iter().zip(&one.places).enumerate();
+        let argued = each.map(|(nth, (value, place))| {
+            let is_written = |to: &Passed| self.model.writes_given(callee, *to);
+            let is_place = one.by_do || passes.get(nth).is_some_and(is_written);
+            Argued {
+                value: value.clone(),
+                place: place.clone().filter(|_| is_place),
+            }
+        });
+        argued.collect()
     }
 }
 
@@ -296,140 +194,173 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         self.layers().map(|layer| layer.named.len()).sum()
     }
 
-    fn named_since(&self, from: usize) -> Vec<NamedCall<'m, W>> {
-        let each = self.layers().flat_map(|layer| &layer.named);
-        each.skip(from).cloned().collect()
-    }
-
-    /// Gives what each call that a rule of a call the step makes names says
-    /// where it is made, from the `from`th, and what it leaves.
-    pub(super) fn named_calls(
-        &mut self,
-        from: usize,
-        parts: &mut Parts<'m, W>,
-        w: &mut W,
-    ) -> TurnsRead<'m, W> {
-        let plan = Rc::clone(&self.over.plan);
-        let mut read = TurnsRead::new();
-        let named = self.named_since(from);
-        for body in named.chunk_by(|one, other| one.moments == other.moments) {
-            let Some(first) = body.first() else {
-                continue;
-            };
-            let (moments, to) = (first.moments, first.moments.1);
-            let done = Done {
-                last: plan.before(to),
-                writes: plan.done(to),
-                again: plan.written_again(to),
-            };
-            let at = first.made.site.at;
-            self.body_calls((moments, at), body, done, (&mut *parts, &mut read), w);
-        }
-        read
-    }
-
-    /// Gives what each of `named` says, the calls the rules of one body name,
-    /// which reads the first of `moments` and leaves the second: where the
-    /// order they are made in shows, each is made from where the one before it
-    /// leaves off, the first of them once the body has `done` its own.
-    fn body_calls(
-        &mut self,
-        (moments, at): ((Moment, Moment), NodeRef),
-        named: &[NamedCall<'m, W>],
-        done: Done,
-        (parts, read): (&mut Parts<'m, W>, &mut TurnsRead<'m, W>),
-        w: &mut W,
-    ) {
+    /// Gives what each call says that the rules of a body name, from the
+    /// `from`th named: they are the rules read since.
+    pub(super) fn named_calls(&mut self, from: usize, parts: &mut Parts<'m, W>, w: &mut W) {
+        let named = self.layers().flat_map(|layer| &layer.named).skip(from);
         // A rule read again names the same calls again.
-        let mut each: Vec<&NamedCall<'m, W>> = Vec::with_capacity(named.len());
+        let mut each: Vec<NamedCall<'m, W>> = Vec::new();
         for one in named {
             if each.iter().all(|other| other.made.site != one.made.site) {
-                each.push(one);
+                each.push(one.clone());
             }
         }
-        let is_in_turn = each.iter().enumerate().any(|(nth, one)| {
-            done.writes.meets(&one.reads)
-                || done.writes.meets(&one.writes)
-                || each.iter().take(nth).any(|other| other.meets(one))
-        });
-        let always = w.truth_of(true);
-        let again = done.again.into_iter().map(|place| (place, always.clone()));
-        let mut stays: Vec<(Place, W::Truth)> = again.collect();
-        let mut last = done.last;
-        for one in each {
-            let places = one.writes.places().into_iter().flatten();
-            let writes: Vec<_> = places
-                .map(|place| (place.clone(), one.holds.clone()))
-                .collect();
-            read.written.extend(writes.iter().cloned());
-            if !is_in_turn {
-                self.call_says(one, moments, (&mut *parts, &mut *read), w);
+        // Of two that no order is said of, neither says anything where both are made.
+        let mut alone: Vec<Truthful<'m, W>> = vec![Ok(w.truth_of(true)); each.len()];
+        for nth in 0..each.len() {
+            for other in 0..nth {
+                let Some(unordered) = self.unordered(&each[other], &each[nth], w) else {
+                    continue;
+                };
+                for one in [other, nth] {
+                    alone[one] = alone[one].clone().and_then(|alone| {
+                        let not = w.not(unordered.clash.clone()?);
+                        Ok(both(alone, &not, w))
+                    });
+                }
+                self.unordered.push(unordered);
+            }
+        }
+        for (mut one, alone) in each.into_iter().zip(alone) {
+            match alone {
+                Ok(alone) => {
+                    one.holds = both(one.holds, &alone, w);
+                    self.call_says(&one, one.moments, parts, w);
+                }
+                Err(why) => parts.push((GivenOf::Step, Err(why))),
+            }
+        }
+    }
+
+    /// Where the order of `one` and `other` changes what the design states:
+    /// both are made, are not one call named twice, and one writes a thing that
+    /// the other, of which some rule says what it does, reads or writes. None
+    /// where that is nowhere.
+    fn unordered(
+        &mut self,
+        one: &NamedCall<'m, W>,
+        other: &NamedCall<'m, W>,
+        w: &mut W,
+    ) -> Option<Unordered<'m, W>> {
+        let (mut place, mut meet) = (None, Vec::new());
+        for (writer, met) in [(one, other), (other, one)] {
+            if !self.model.states_what_does(met.made.callee) {
                 continue;
             }
-            stays.extend(writes);
-            let left = self.turn_after(last, (one.made.callee, &one.writes, &one.holds));
-            self.call_says(one, (last, left), (&mut *parts, &mut *read), w);
-            last = left;
+            let written = met.touches.writes.iter().map(|touched| (touched, true));
+            let read = met.touches.reads.iter().map(|touched| (touched, false));
+            let touched: Vec<_> = written.chain(read).collect();
+            for written in &writer.touches.writes {
+                for (touched, is_written) in &touched {
+                    let is_one = match (written, touched) {
+                        (Touch::At(written), Touch::At(touched)) => {
+                            let is_one = written.meets(touched);
+                            place = place.or_else(|| is_one.then(|| written.clone()));
+                            Ok(w.truth_of(is_one))
+                        }
+                        (Touch::Given(one), Touch::Given(other)) => {
+                            let of = [(&writer.made, *one), (&met.made, *other)];
+                            self.is_one_thing(of, *is_written, w)
+                        }
+                        (Touch::Given(nth), Touch::At(place)) => {
+                            let is_named = self.names_thing(&writer.made, *nth);
+                            Ok(w.truth_of(is_named == place.is_stored()))
+                        }
+                        (Touch::At(place), Touch::Given(nth)) => {
+                            let is_named = self.names_thing(&met.made, *nth);
+                            let may_be = is_named == place.is_stored();
+                            Ok(w.truth_of(may_be && (is_named || *is_written)))
+                        }
+                        (Touch::Somewhere, _) | (_, Touch::Somewhere) => Ok(w.truth_of(true)),
+                    };
+                    meet.push(is_one);
+                }
+            }
         }
-        for (place, holds) in stays {
-            let stays = self.stays(&place, (last, moments.1), (&holds, at), w);
-            read.is_whole &= stays.is_ok();
-            read.stays.extend(stays.clone().ok());
-            parts.push((GivenOf::Step, stays));
+        let meet = meet.into_iter().collect::<Result<Vec<_>, Why>>();
+        let meet = meet.map(|meet| truths::any(meet, w));
+        if matches!(&meet, Ok(meet) if is_known(meet, false, w)) {
+            return None;
         }
+        let clash = meet.and_then(|meet| Ok(both(self.both_made(one, other, w)?, &meet, w)));
+        if matches!(&clash, Ok(clash) if is_known(clash, false, w)) {
+            return None;
+        }
+        Some(Unordered {
+            calls: [one.made.clone(), other.made.clone()],
+            place,
+            clash,
+        })
     }
 
-    /// The moment that a call of `callee`, which writes `writes` where `holds`,
-    /// leaves when it is made at `last`.
-    fn turn_after(
-        &mut self,
-        last: Moment,
-        (callee, writes, holds): (Callee, &Reach, &W::Truth),
-    ) -> Moment {
-        let nth = u32::try_from(self.turns.len()).unwrap_or(u32::MAX);
-        self.turns.push(Turn {
-            from: last,
-            callee,
-            writes: writes.clone(),
-            holds: holds.clone(),
-        });
-        Moment::Turn(nth)
+    /// Whether what `made` gives as its argument of that number names a file or
+    /// another thing of the store, where any other value is of the state.
+    fn names_thing(&self, made: &MadeAt<'m, W>, nth: usize) -> bool {
+        let ty = made.types.get(nth);
+        ty.is_some_and(|ty| self.model.signed().names_things(*ty))
     }
 
-    /// That where a call that writes `place` is made, as `holds` says, the
-    /// body leaves at `to` what the last of its calls left there at `last`.
-    fn stays(
+    /// That what the first of two calls writes as its argument of that number
+    /// is what the second is given as its own, `is_written` being whether the
+    /// second writes it.
+    fn is_one_thing(
         &mut self,
-        place: &Place,
-        (last, to): (Moment, Moment),
-        (holds, at): (&W::Truth, NodeRef),
+        [(one, nth), (other, other_nth)]: [(&MadeAt<'m, W>, usize); 2],
+        is_written: bool,
         w: &mut W,
     ) -> Truthful<'m, W> {
-        let (was, is) = (Atom::held(place, last), Atom::held(place, to));
-        let Some(ty) = self.place_ty(&was) else {
+        let named = [
+            self.names_thing(one, nth),
+            self.names_thing(other, other_nth),
+        ];
+        let (Some(given), Some(met)) = (one.args.get(nth), other.args.get(other_nth)) else {
             return Ok(w.truth_of(true));
         };
-        let left = self.atom(&was, ty, at, w)?;
-        // A run finds there what the last of them left.
-        if let Some(case) = self.case.clone().filter(Case::finds)
-            && is_known(holds, true, w)
-            && let Some(value) = left.whole().and_then(|value| value.clone().leave().ok())
-        {
-            case.leaves(vec![(is.clone(), value)]);
+        let (given, met) = (given.clone()?, met.clone()?);
+        let is_one_type = given.ty == met.ty;
+        match self.equal(given, met, one.site.at, w) {
+            // A path may name a file, and of two calls of one callee two types
+            // are two things.
+            Err(_) if !is_one_type => {
+                let may_be = named[0] == named[1] && (named[0] || is_written);
+                Ok(w.truth_of(may_be && one.callee != other.callee))
+            }
+            is_one => is_one,
         }
-        let is = self.atom(&is, ty, at, w)?;
-        let same = self.equal(is, left, at, w)?;
-        Ok(then(holds.clone(), &same, w))
+    }
+
+    /// That `one` and `other` are both made, and are not one call named twice.
+    fn both_made(
+        &mut self,
+        one: &NamedCall<'m, W>,
+        other: &NamedCall<'m, W>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let made = both(one.holds.clone(), &other.holds, w);
+        if one.made.callee != other.made.callee || is_known(&made, false, w) {
+            return Ok(made);
+        }
+        let at = other.made.site.at;
+        let mut alike = Vec::with_capacity(one.places.len());
+        for (one, other) in self.argued(one).into_iter().zip(self.argued(other)) {
+            alike.push(match (one.place, other.place) {
+                (Some(one), Some(other)) => w.truth_of(one == other),
+                _ => self.equal(one.value?, other.value?, at, w)?,
+            });
+        }
+        let alike = truths::all(alike, w);
+        let differ = w.not(alike);
+        Ok(both(made, &differ, w))
     }
 
     /// Gives what `one` says, made at the first of `moments` and leaving the
     /// second: what each call of its `do` list says, then its rules, then each
     /// call they name.
-    fn call_says(
+    pub(super) fn call_says(
         &mut self,
         one: &NamedCall<'m, W>,
         moments: (Moment, Moment),
-        (parts, read): (&mut Parts<'m, W>, &mut TurnsRead<'m, W>),
+        parts: &mut Parts<'m, W>,
         w: &mut W,
     ) {
         let layer: &'m Modelled = self.model;
@@ -437,12 +368,23 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         // Doers that call each other are an error of their own: what their
         // rules name says nothing more here.
         if (callee.doer()).is_some_and(|doer| layer.is_recursive(doer.into())) {
-            read.is_whole = false;
             return;
         }
         let argued = self.argued(one);
-        let mut body = TurnsRead::new();
-        let done = self.does(one, &argued, moments, (&mut *parts, &mut body), w);
+        let done = self.does(one, &argued, moments, w, |s, call, moments, w| {
+            s.call_says(call, moments, parts, w);
+        });
+        match done {
+            Ok(Some(done)) => {
+                let is_made = is_known(&one.holds, true, w);
+                for stays in self.stay(&done, (moments.1, one.made.site.at), is_made, w) {
+                    let stays = stays.map(|stays| then(one.holds.clone(), &stays, w));
+                    parts.push((GivenOf::Step, stays));
+                }
+            }
+            Ok(None) => {}
+            Err(why) => parts.push((GivenOf::Step, Err(why))),
+        }
         let first = self.named_len();
         let site = &one.made.site;
         let mut said: Parts<'m, W> = Vec::new();
@@ -471,93 +413,62 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         );
         for (given, holds) in said {
             let holds = holds.map(|holds| then(one.holds.clone(), &holds, w));
-            body.is_whole &= holds.is_ok();
-            body.rules.extend(holds.clone().ok());
             parts.push((given, holds));
         }
-        let mut named = self.named_since(first);
-        named.retain(|call| call.moments == moments);
-        self.body_calls((moments, site.at), &named, done, (parts, &mut body), w);
-        read.calls.push(TurnRead {
-            call: one.clone(),
-            moments,
-            body: Rc::new(body),
-        });
+        self.named_calls(first, parts, w);
     }
 
-    /// What `one` is given: an argument it writes is the place it names, and
-    /// each other is the value the rule that names the call reads.
-    pub(super) fn argued(&self, one: &NamedCall<'m, W>) -> Vec<Argued<'m, W>> {
-        let callee = one.made.callee;
-        let passes = callee.passes(self.model.signed().sigs());
-        let passes = passes.unwrap_or_default();
-        let each = one.made.args.iter().zip(&one.places).enumerate();
-        let argued = each.map(|(nth, (value, place))| {
-            let is_written = |to: &Passed| self.model.writes_given(callee, *to);
-            let is_place = one.by_do || passes.get(nth).is_some_and(is_written);
-            Argued {
-                value: value.clone(),
-                place: place.clone().filter(|_| is_place),
-            }
-        });
-        argued.collect()
-    }
-
-    /// Gives what each call of the `do` list of `one` says, made in order from
-    /// the first of the moments of `one`.
-    fn does(
+    /// Makes each call of the `do` list of `one`, given `argued`, in order from
+    /// the first of the moments of `one`, and gives each to `each` with the
+    /// moments it is made at and leaves. None where it has no such list.
+    pub(super) fn does(
         &mut self,
         one: &NamedCall<'m, W>,
         argued: &[Argued<'m, W>],
         (from, to): (Moment, Moment),
-        (parts, read): (&mut Parts<'m, W>, &mut TurnsRead<'m, W>),
         w: &mut W,
-    ) -> Done {
+        mut each: impl FnMut(&mut Self, &NamedCall<'m, W>, (Moment, Moment), &mut W),
+    ) -> Result<Option<Done>, Why> {
         let layer: &'m Modelled = self.model;
-        let calls = match (one.made.callee.doer()).map(|doer| (doer, layer.effect_calls(doer))) {
-            None | Some((_, EffectCalls::None)) => Vec::new(),
-            Some((_, EffectCalls::Open(why))) => vec![Err(why)],
-            Some((doer, EffectCalls::Calls(calls))) => (calls.into_iter())
-                .map(|call| call.map(|(_, call)| (doer, call)))
-                .collect(),
+        let Some(doer) = one.made.callee.doer() else {
+            return Ok(None);
+        };
+        let calls = match layer.effect_calls(doer) {
+            EffectCalls::None => return Ok(None),
+            EffectCalls::Open(why) => vec![Err(why)],
+            EffectCalls::Calls(calls) => calls,
         };
         let mut done = Done {
             last: from,
             writes: Reach::NOTHING,
-            again: Vec::new(),
         };
         for call in calls {
-            let made = call.map(|(doer, call)| {
-                self.call_done((one, argued), (doer, call), (done.last, to), w)
-                    .map_err(|why| parts.push((GivenOf::Step, Err(why))))
-            });
-            // One that does not read may write every place.
-            let (call, why) = match made {
-                Ok(Ok(call)) => (call, None),
-                Ok(Err(())) => {
-                    let why = ReachesAll::failed(one.made.callee.symbol());
-                    (one.clone(), Some(why))
+            // An entry that is no call to read may write every place.
+            let (call, writes) = match call {
+                Ok((_, call)) => {
+                    let call = self.call_done((one, argued), (doer, call), (done.last, to), w)?;
+                    let writes = call.writes.clone();
+                    (Some(call), writes)
                 }
-                Err(why) => (one.clone(), Some(why)),
+                Err(why) => (None, Reach::all(why)),
             };
-            let writes = why.map_or_else(|| call.writes.clone(), Reach::all);
-            let places = writes.places().into_iter().flatten().cloned();
-            (read.written).extend(places.map(|place| (place, call.holds.clone())));
-            let left = self.turn_after(done.last, (call.made.callee, &writes, &call.holds));
-            if why.is_none() {
-                self.call_says(&call, (done.last, left), (&mut *parts, &mut *read), w);
+            let nth = u32::try_from(self.turns.len()).unwrap_or(u32::MAX);
+            self.turns.push(Turn {
+                from: done.last,
+                callee: call
+                    .as_ref()
+                    .map_or(one.made.callee, |call| call.made.callee),
+                writes: writes.clone(),
+                holds: one.holds.clone(),
+            });
+            let left = Moment::Turn(nth);
+            if let Some(call) = call {
+                each(self, &call, (done.last, left), w);
             }
             done.writes.join(writes);
             done.last = left;
         }
-        done.again = done
-            .writes
-            .places()
-            .into_iter()
-            .flatten()
-            .cloned()
-            .collect();
-        done
+        Ok(Some(done))
     }
 
     /// The call `call` of the `do` list of `doer`, as `one`, a call of `doer`
@@ -592,5 +503,60 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             (session.innermost_mut().made).push(call.made.clone());
             Ok(call)
         })
+    }
+
+    /// That each place the calls of a `do` list wrote holds at `to`, which the
+    /// call that makes them leaves, what the last of them left there. A run
+    /// finds it there where that call `is_made`.
+    pub(super) fn stay(
+        &mut self,
+        done: &Done,
+        (to, at): (Moment, NodeRef),
+        is_made: bool,
+        w: &mut W,
+    ) -> Vec<Truthful<'m, W>> {
+        let places: Vec<Place> = (done.writes.places().into_iter().flatten())
+            .cloned()
+            .collect();
+        let each = places.iter().map(|place| {
+            let (was, is) = (Atom::held(place, done.last), Atom::held(place, to));
+            let Some(ty) = self.place_ty(&was) else {
+                return Ok(w.truth_of(true));
+            };
+            let left = self.atom(&was, ty, at, w)?;
+            if let Some(case) = self.case.clone().filter(|case| is_made && case.finds())
+                && let Some(value) = left.whole().and_then(|value| value.clone().leave().ok())
+            {
+                case.leaves(vec![(is.clone(), value)]);
+            }
+            let is = self.atom(&is, ty, at, w)?;
+            self.equal(is, left, at, w)
+        });
+        each.collect()
+    }
+
+    /// Whether the step may make two calls whose order changes what it leaves
+    /// and is said by no `do` list.
+    #[must_use]
+    pub fn may_be_unordered(&self) -> bool {
+        !self.unordered.is_empty()
+    }
+
+    /// Where each two such calls of the step are both made.
+    pub(super) fn clashes(&mut self, w: &mut W) -> Vec<W::Truth> {
+        self.ensure_taking(w);
+        let each: Vec<Truthful<'m, W>> = (self.unordered.iter())
+            .map(|one| one.clash.clone())
+            .collect();
+        each.into_iter()
+            .map(|clash| self.truth_or_failed(clash, w))
+            .collect()
+    }
+
+    /// That no two such calls of the step are both made.
+    pub fn is_ordered(&mut self, w: &mut W) -> W::Truth {
+        let any = self.clashes(w);
+        let any = truths::any(any, w);
+        w.not(any)
     }
 }

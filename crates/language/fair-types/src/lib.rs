@@ -984,6 +984,16 @@ impl SignedFiles {
         )
     }
 
+    /// Whether a value of `ty` only names a thing: a path, or a record of std
+    /// whose values the design declares, as a file is.
+    #[must_use]
+    pub fn names_things(&self, ty: TyId) -> bool {
+        let path = kind::kinds::BaseOf(kind::Base::Chars(kind::Chars::Path));
+        let mut arms = self.types().ty(ty).arms_of().into_iter();
+        arms.any(|arm| *self.types().kind(arm.id()) == kind::TyForm::Base(path))
+            || !self.declared_records_listed(ty).is_empty()
+    }
+
     /// Each std record whose declared values are among the listed values of `ty`.
     #[must_use]
     pub fn declared_records_listed(&self, ty: TyId) -> Vec<RecordId> {

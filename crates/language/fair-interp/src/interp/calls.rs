@@ -11,7 +11,9 @@ use fair_syntax::NodeRef;
 use crate::eval::{DesignStated, Evaluator, FRAMES};
 use crate::library::NativeCall;
 use fair_names::symbols::forms::StatePlace;
-use fair_names::symbols::{Callable, FnId, Generic, Group as _, OfHolder as _, OpId, RuleId, Sym};
+use fair_names::symbols::{
+    Callable, Doer, FnId, Generic, Group as _, OfHolder as _, OpId, RuleId, Sym,
+};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
 use fair_sema::model::place::Root;
@@ -24,7 +26,7 @@ use fair_types::provide::Provisions;
 
 use super::atom::{Atom, AtomOf};
 use super::fold::{self, Fold};
-use super::forms::{UndecidedBounds, known_of, undecided_limits};
+use super::forms::{UndecidedBounds, undecided_limits};
 use super::interpreted::{Computed, Kept, KnownAs, Once};
 use fair_value::{EvalValue, Evaluated, Interim, NoValue, ProvidedValue, Value, ValueOf};
 
@@ -314,6 +316,34 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             });
         let given = Given::new(GivenOf::Built, None, self.model);
         self.assume(tied, given, w);
+    }
+
+    /// That the `do` list of `doer`, whose rule is read, makes a call of `callee`
+    /// with `args` at any depth: each call it makes is recorded already. A call
+    /// that the check reports the list to leave out is read as the rule says.
+    fn list_makes(
+        &mut self,
+        doer: Doer,
+        (callee, at): (Callee, NodeRef),
+        args: &[Meant<'m, W>],
+        ty: TyId,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let body = self.head().run.body();
+        let made: Vec<MadeAt<'m, W>> = (self.layers())
+            .flat_map(|layer| layer.made.iter())
+            .filter(|made| made.callee == callee && made.site.run.is_within(body))
+            .cloned()
+            .collect();
+        if made.is_empty() && self.model.is_unlisted(doer, at) {
+            return Meant::answer_truth(w.truth_of(true), ty, w);
+        }
+        let mut any = Vec::with_capacity(made.len());
+        for one in made {
+            any.push(self.made_with(&one, args, at, w)?);
+        }
+        let any = truths::any(any, w);
+        Meant::answer_truth(any, ty, w)
     }
 
     /// That the step makes `call` with `args`: it is taken, and each
@@ -1933,12 +1963,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 super::session::CallReading::Make | super::session::CallReading::Chosen => {
                     let site = self.head().site(at);
                     let own = Atom::of(AtomOf::Made(site.clone()));
-                    // A reading that takes one side of each `∨` makes each call it meets.
-                    let own = if self.choices.is_some() && !self.inside() {
-                        Ok(known_of(Value::Truth(true), t.ty()))
-                    } else {
-                        self.atom(&own, t.ty(), at, w)
-                    };
+                    let own = self.atom(&own, t.ty(), at, w);
                     // Of two members listed that are one term, a readback has the
                     // first's call alone, and reads the other's by its arguments.
                     if let (now, Some(next)) = self.moments()
@@ -1978,6 +2003,9 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                         symbols,
                     );
                     return Err(Why::QuantifiedSend(at, unmade));
+                }
+                super::session::CallReading::Listed(doer) => {
+                    return self.list_makes(doer, (callee, at), &written, t.ty(), w);
                 }
                 super::session::CallReading::Quantified(_) | super::session::CallReading::Read => {}
             }

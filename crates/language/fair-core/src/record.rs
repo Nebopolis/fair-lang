@@ -95,6 +95,7 @@ impl<'m> Tables<'m> {
             part: match told.part {
                 Part::Goal => "goal".to_owned(),
                 Part::Call(nth) => format!("call {nth}"),
+                Part::Order => "order".to_owned(),
                 Part::Start(nth) => format!("start {nth}"),
                 Part::Guard => "guard".to_owned(),
                 Part::Choice => "choice".to_owned(),

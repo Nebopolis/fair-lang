@@ -35,7 +35,7 @@ use declared::{Any, Declarations, Declared, Kind};
 use fair_names::scope::occurs::NameWritten;
 
 use applied::{Applied, HasAttrs};
-use effects::{Effects, Footprint};
+use effects::{Effects, Footprint, Touch, Touches};
 use flow::{DataFlow, HasFlows};
 use handles::MachineRef;
 use lines::LineRef;
@@ -182,6 +182,8 @@ pub struct Modelled {
     reflecting_syms: OnceLock<BTreeSet<Sym>>,
     /// What the rules of an op no machine takes write, built on the first ask.
     beside_steps: OnceLock<place::Reach>,
+    /// What is named of the state by each callee that a rule names a call of.
+    named_reads: OnceLock<BTreeMap<Callee, Reach>>,
     /// The rules of what no step changes that each machine's steps start by,
     /// built on the first ask.
     at_rest: OnceLock<BTreeMap<MachineId, Box<[RuleId]>>>,
@@ -248,6 +250,7 @@ impl Modelled {
             impact_graph: OnceLock::new(),
             reflecting_syms: OnceLock::new(),
             beside_steps: OnceLock::new(),
+            named_reads: OnceLock::new(),
             at_rest: OnceLock::new(),
             at_start: OnceLock::new(),
         }
@@ -840,10 +843,122 @@ impl Modelled {
         }
     }
 
-    /// What the calls that the rules of `doer`, an effect or a writing
-    /// definition, name write, as its body names each place.
+    /// Whether `doer`, an effect or a writing definition, lists the calls it
+    /// makes in a `do`. A call that a rule of one names is a claim that the
+    /// list makes it, and a call that a rule of any other names is made.
     #[must_use]
-    pub fn named_writes(&self, doer: Doer) -> Reach {
+    pub fn lists_calls(&self, doer: Doer) -> bool {
+        self.model.effects.lists_calls(doer)
+    }
+
+    /// Every callee that a call of `callee` makes a call of, at any depth.
+    pub(crate) fn calls_within(&self, callee: Callee) -> BTreeSet<Callee> {
+        let mut found = BTreeSet::new();
+        let mut open = vec![callee];
+        while let Some(next) = open.pop() {
+            open.extend((self.calls_of(next).into_iter()).filter(|made| found.insert(*made)));
+        }
+        found
+    }
+
+    /// Each rule that says what a call of `callee` does: those under it, and
+    /// those of the op that a call through an interface reads.
+    fn stated_of(&self, callee: Callee) -> impl Iterator<Item = RuleId> + '_ {
+        let op = callee.stepped_on_value(self.signed().sigs());
+        let promised = op
+            .into_iter()
+            .flat_map(|(op, _)| self.promised(ReadBy::Op(op)));
+        let own = self.footprint(callee).rules().iter().copied();
+        own.chain(promised.map(|(rule, _)| rule))
+    }
+
+    /// Whether some rule says what a call of `callee` does, or what a call it
+    /// makes does.
+    #[must_use]
+    pub fn states_what_does(&self, callee: Callee) -> bool {
+        let mut each = std::iter::once(callee).chain(self.calls_within(callee));
+        each.any(|one| self.stated_of(one).next().is_some())
+    }
+
+    /// Whether `at` is a call that a rule under `doer` names and the `do` list
+    /// of `doer` leaves out, which is an error.
+    #[must_use]
+    pub fn is_unlisted(&self, doer: Doer, at: NodeRef) -> bool {
+        let doer = self.handle::<declared::kind::DoerDecl>(doer);
+        (doer.unlisted_calls().iter()).any(|(_, _, call)| *call == at)
+    }
+
+    /// The callees that the body of `callee` makes a call of: those its `do`
+    /// list names, or its rules where it has none, or those of the op a call
+    /// through an interface reads.
+    fn calls_of(&self, callee: Callee) -> Vec<Callee> {
+        let footprint = self.footprint(callee);
+        if footprint.lists_calls() {
+            let calls = footprint.does().iter().filter_map(|site| site.call());
+            return calls.map(|call| call.callee).collect();
+        }
+        let mut made = Vec::new();
+        for viewed in (self.stated_of(callee)).filter_map(|rule| self.bodies().view(rule)) {
+            made.extend(self.calls_named(viewed).map(|call| call.callee));
+        }
+        made
+    }
+
+    /// Each call that `rule` says is made.
+    fn calls_named<'v>(
+        &'v self,
+        rule: Viewed<'v, KeptRule>,
+    ) -> impl Iterator<Item = CallRef<'v>> + use<'v> {
+        let parts = &rule.parts().parts;
+        let terms = parts.when.into_iter().chain([parts.then]);
+        terms.flat_map(move |term| rule.built().term(term).step_effects(self.signed()).0)
+    }
+
+    /// The places that what is said of a call of `callee` names, through each
+    /// call it makes or reads. None where no rule names a call of it.
+    fn named_reads(&self, callee: Callee) -> Option<&Reach> {
+        let table = self.named_reads.get_or_init(|| self.every_named_read());
+        table.get(&callee)
+    }
+
+    /// The least that grows no more, over each callee that a rule names a call
+    /// of and those such a call leads to.
+    fn every_named_read(&self) -> BTreeMap<Callee, Reach> {
+        let mut open: Vec<Callee> = Vec::new();
+        for (_, rule) in self.bodies().every::<RuleId>() {
+            open.extend(self.calls_named(rule).map(|call| call.callee));
+        }
+        let mut reads = BTreeMap::new();
+        let mut sites = Vec::new();
+        while let Some(callee) = open.pop() {
+            if reads.contains_key(&callee) {
+                continue;
+            }
+            let (own, calls) = effects::named(self, callee, self.stated_of(callee));
+            open.extend(calls.iter().map(effects::Site::callee));
+            sites.extend(calls.into_iter().map(|site| (callee, site)));
+            reads.insert(callee, own);
+        }
+        loop {
+            let mut grew = false;
+            for (callee, site) in &sites {
+                let carried = (reads.get(&site.callee())).map(|read| site.carry(read, false));
+                if let (Some(carried), Some(own)) = (carried, reads.get_mut(callee)) {
+                    grew |= own.join(carried);
+                }
+            }
+            if !grew {
+                return reads;
+            }
+        }
+    }
+
+    /// What the calls that the rules of `doer`, an effect or a writing
+    /// definition, say are made write, as its body names each place.
+    fn named_writes(&self, doer: Doer) -> Reach {
+        if self.lists_calls(doer) {
+            return Reach::NOTHING;
+        }
         self.of_rules(doer, |rule, ours, terms| {
             self.model.effects.writes(self, rule, ours, terms)
         })
@@ -884,27 +999,32 @@ impl Modelled {
         out
     }
 
-    /// What a call of `callee` at `at` reads and what it writes, made where the
-    /// instance is `doer` and each thing it is given is at its place of
-    /// `given`, where it has one.
+    /// What a call of `callee` at `at` writes, and each thing it touches, made
+    /// where the instance is `doer` and each thing it is given is at its place
+    /// of `given`, where it has one.
     #[must_use]
     pub fn call_reach(
         &self,
         (callee, at): (Callee, NodeRef),
         doer: &Place,
         given: &[Option<Place>],
-    ) -> (Reach, Reach) {
+    ) -> (Reach, Touches) {
         let footprint = self.footprint(callee);
         let Ok(passes) = callee.passes(self.signed().sigs()) else {
-            let all = Reach::all(ReachesAll::failed(callee.symbol()));
-            return (all.clone(), all);
+            let touches = Touches {
+                reads: vec![Touch::Somewhere],
+                writes: vec![Touch::Somewhere],
+            };
+            return (Reach::all(ReachesAll::failed(callee.symbol())), touches);
         };
         let given = passes.iter().copied().zip(given.iter().cloned());
         let site = effects::Site::given((callee, at), doer.clone(), given.collect());
-        (
-            site.carry(footprint.reads(), false),
-            site.carry(footprint.writes(), true),
-        )
+        let named = self.named_reads(callee).into_iter();
+        let touches = Touches {
+            reads: named.flat_map(|named| site.touches(named)).collect(),
+            writes: site.touches(footprint.writes()),
+        };
+        (site.carry(footprint.writes(), true), touches)
     }
 
     /// Whether a call of `callee` writes some of what it is given as `passed`.

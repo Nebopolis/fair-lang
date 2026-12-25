@@ -684,10 +684,12 @@ impl<'p, 'a> BySolver<'p, 'a> {
     fn can_take(&self, goal: &CanTake<'a>) -> Concluding<'a> {
         let within = self.within;
         let checks = std::cell::RefCell::new(Vec::new());
+        let is_open = std::cell::Cell::new(false);
         let first = self.solve(|w| match goal.step {
             goal::Taken::Machine(step) => {
                 let mut s = Interpreting::across(within, step, self.trusted)?;
                 let decided = lower::across::can_take(w, &mut s)?;
+                is_open.set(s.may_be_unordered());
                 if matches!(decided, Concluded::Holds(Evidence::Satisfied)) {
                     *checks.borrow_mut() = s.call_checks();
                 }
@@ -699,12 +701,33 @@ impl<'p, 'a> BySolver<'p, 'a> {
                     return Err(NoTerm::NO_TACTIC);
                 };
                 let decided = lower::across::definition_can_take(w, &mut s)?;
+                is_open.set(s.may_be_unordered());
                 if matches!(decided, Concluded::Holds(Evidence::Satisfied)) {
                     *checks.borrow_mut() = s.call_checks();
                 }
                 Ok(decided)
             }
         })?;
+        // What a step leaves says nothing where the order of its calls is not said.
+        if is_open.get() {
+            let ordered = self.solve(|w| match goal.step {
+                goal::Taken::Machine(step) => {
+                    let mut s = Interpreting::across(within, step, self.trusted)?;
+                    lower::across::in_order(w, &mut s)
+                }
+                goal::Taken::Definition(answer) => {
+                    let of = (answer, answer);
+                    let Some(mut s) = Interpreting::across_definition(within, of, self.trusted)?
+                    else {
+                        return Err(NoTerm::NO_TACTIC);
+                    };
+                    lower::across::in_order(w, &mut s)
+                }
+            })?;
+            if matches!(ordered, Concluded::Breaks(_)) {
+                return Ok(ordered);
+            }
+        }
         let checks = checks.into_inner();
         if !matches!(first, Concluded::Holds(Evidence::Satisfied)) || checks.is_empty() {
             return Ok(first);

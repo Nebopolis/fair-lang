@@ -235,6 +235,12 @@ impl Place {
         self.root
     }
 
+    /// Whether it is of a file or another thing of the store.
+    #[must_use]
+    pub const fn is_stored(&self) -> bool {
+        matches!(self.root.state_place(), Some(StatePlace::Store(_)))
+    }
+
     /// The fields read of the root, outermost first.
     #[must_use]
     pub fn path(&self) -> &[FieldId] {
@@ -615,7 +621,7 @@ impl Eq for PlaceAt<'_> {}
 impl<'m> PlaceAt<'m> {
     /// Binds `place` to `model`.
     #[must_use]
-    pub(crate) const fn new(model: &'m crate::model::Modelled, place: Place) -> PlaceAt<'m> {
+    pub const fn new(model: &'m crate::model::Modelled, place: Place) -> PlaceAt<'m> {
         PlaceAt { model, place }
     }
 
