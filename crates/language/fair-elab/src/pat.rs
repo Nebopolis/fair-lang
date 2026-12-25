@@ -178,6 +178,43 @@ impl<'a> Elab<'_, 'a> {
         }
     }
 
+    /// The type of the values of `left` that are of `rest` too, both what
+    /// cases leave of one subject: `left` where no type says them apart.
+    fn left_in_both(&mut self, left: OpenTy, rest: OpenTy) -> OpenTy {
+        let mut both = Vec::new();
+        for arm in self.arms_of(left) {
+            if self.types.within(arm, rest) {
+                both.push(arm);
+                continue;
+            }
+            let bare = self.types.peel_refined(arm);
+            let held = (self.types.ways(bare))
+                .ok()
+                .and_then(|ways| ways.enumerated());
+            if let Some((of, held)) = held {
+                let symbols = self.types.tables().0.names().symbols();
+                let rest = self.types.tables().1.ty(rest);
+                let kept: Vec<VariantId> = (held.iter().copied())
+                    .filter(|one| rest.takes_variant(*one, symbols))
+                    .collect();
+                if kept.len() < held.len() {
+                    if !kept.is_empty() {
+                        both.push(self.types.of_variants(bare, of, kept).unwrap_or(arm));
+                    }
+                    continue;
+                }
+            }
+            if self.types.apart(arm, rest).disjoint() != Ok(true) {
+                both.push(arm);
+            }
+        }
+        match both[..] {
+            [] => left,
+            [one] => one,
+            _ => self.types.open_mut().sum(both),
+        }
+    }
+
     pub(super) fn pattern(&mut self, pat: Node<'a, SyntaxPat>, subject: OpenTy) -> Matched {
         self.pattern_after(pat, subject, None)
     }
@@ -1002,8 +1039,10 @@ impl<'a> Elab<'_, 'a> {
                     },
                 };
             }
-            if let ([one], None) = (&matched[..], &when) {
-                left = one.leaves.rest().or(left);
+            if let ([one], None) = (&matched[..], &when)
+                && let Some(rest) = one.leaves.rest()
+            {
+                left = Some(left.map_or(rest, |left| self.left_in_both(left, rest)));
             }
             nodes.push(node);
             arms.push(Arm {

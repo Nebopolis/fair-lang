@@ -181,7 +181,9 @@ A node is one declaration of a design, such as a type, a function or a rule. `fa
 | `edit(&request)` | Makes one edit in memory, such as a rename |
 | `taken(&written)` | Takes in text that a person or a program wrote |
 | `fmt(since)` | Formats the design and gives each new node a key. `since` is an older version, or `None` |
-| `changes(&before)` | The nodes that differ from an older version |
+| `changes(&before)` | The parts whose text differs from an older version |
+| `changed_nodes(&before)` | The keys of the changed nodes, also of those that are gone. A node also counts as changed when a name in it now stands for something else, for example because a `use` line takes the name from another folder |
+| `sameness(&before)` | Each changed node, with whether it still says the same, as [`fair same`](usage.md#fair-same-dir---base-dir) prints it |
 | `compared(&after)` | The findings a newer version adds and takes away |
 | `costs(region)` | The cost of each command that has a cost budget. `region` is `None` for the whole design, or what `Design::region(words)` gives for a folder or a node |
 | `machines()` | Each state machine as a `MachineSpec` |
@@ -200,7 +202,17 @@ let design = Design::read_in(&std, &tree, &top)?;
 
 `reload` always reads the folder `design`. Read a design from another folder again with `read_in`.
 
-The first argument of `check` is an older version of the design. If you give it, the findings also say what changed in the public declarations of each folder. Give `None` to check the design alone. The second argument holds [findings of your own](#findings-of-your-own).
+The first argument of `check` is an older version of the design. If you give it, the findings also say what changed in the exports, which are the declarations marked `pub`. Give `None` to check the design alone. The second argument holds [findings of your own](#findings-of-your-own).
+
+These findings are errors:
+
+| Code | The export |
+|---|---|
+| `interfaces.removed` | is gone, or is no longer `pub` |
+| `interfaces.narrowed` | does not take each value it took |
+| `interfaces.widened` | gives values it did not give, or has gained or lost its result |
+
+The check finds an export in both versions by its key, so run `fair fmt` on both first. It does not compare two conditions on the same type. If `self ≥ 0` becomes `self ≥ 10`, it reports nothing.
 
 ## Check results
 
@@ -407,7 +419,7 @@ refund.fair:7 refund refundable
 
 For `Query::Render`, `unfound()` gives an error for each node you asked for that the design does not have. The [language reference](../crates/language/fair-lang/LANGUAGE.md) explains components, attributes and exports.
 
-`Design::edit` takes an `EditRequest`: `Rename`, `Move`, `Add`, `Export`, `Unexport`, `Resolve`, `Set`, `SplitFile`, `SplitAt`, `MergeFiles`, `MergeSections`, `Remove` or `Settle`. `Resolve` fills a hole with a value, and `Settle` chooses the key of a node that could have several. `edit` gives an `Edit` and writes nothing.
+`Design::edit` takes an `EditRequest`: `Rename`, `Move`, `Add`, `Export`, `Unexport`, `Resolve`, `Set`, `SplitFile`, `SplitAt`, `MergeFiles`, `MergeSections`, `Remove` or `Settle`. `Resolve` fills a hole with a value. `Settle` gives a key to a node that `fmt` left without one, because several nodes could own the key. The check reports such a node as `names.row_ambiguous`. `Design::doubted` takes its file and line, such as `"a/x.fair:3".parse()?`, and gives the `file` and the `line` for `Settle`. Set `row` to the key, or to `None` for a new one. `Settle` refuses if another node beside it has the same text and would take the key instead. Settle that node, or change the text of one of them first. `edit` gives an `Edit` and writes nothing.
 
 | Method of `Edit` | What it gives |
 |---|---|
@@ -419,7 +431,7 @@ For `Query::Render`, `unfound()` gives an error for each node you asked for that
 
 A `DesignChange` holds the new text of each file, or `None` for a file it removes. `files()` lists them, `is_empty()` is true where there is nothing to write, and `write_to(&tree)` writes them. `Design::fmt` gives a `DesignChange` too.
 
-Use `Design::taken` for text that a person or another program wrote. Read each file with `Disk::read::<DesignText>`, and collect the texts in a `WrittenText` with `fair(path, Some(text))`. The answer is a `Taken`. `Taken::Edit` holds an `Edit` in the language's own spelling, with a key for each new node. `Taken::Refused` holds the reason, and then no file is taken, not even a correct one.
+Use `Design::taken` for text that a person or another program wrote. Read each file with `Disk::read::<DesignText>`, and collect the texts in a `WrittenText` with `fair(path, Some(text))`. If the writer changed `ids.tsv` too, add it with `ids(over, text)`, where `over` is the table before that change. Both are `None` where there is no table. The answer is a `Taken`. `Taken::Edit` holds an `Edit` in the language's own spelling, with a key for each new node. `Taken::Refused` holds the reason, such as a file or a row of `ids.tsv` that does not read. Then no file is taken, not even a correct one.
 
 ## State machines
 
@@ -730,7 +742,7 @@ Each error of `fair-lang`, `fair-base`, `fair-os` and `fair-model` prints a sent
 
 | Error | Crate | When you meet it |
 |---|---|---|
-| `Error` | `fair-lang` | The standard library does not load, two codes clash, a name matches no node, a query does not fit its node, or an edit or `fmt` cannot be made |
+| `Error` | `fair-lang` | The standard library does not load, two codes clash, a name matches no node, a query does not fit its node, an edit or `fmt` cannot be made, or `sameness` cannot compare the designs. That is so if a file does not read, if several nodes could own one key, or if a node of the older version has no key |
 | `KindError` | `fair-lang` | `Kinds::new` gets two kinds with one name, or a kind that names one field twice |
 | `NoDesign` | `fair-lang` | You asked `NoDesign::of`, and the folder holds no design |
 | `Untaken` | `fair-lang` | `Design::taken` refuses text. It is the value in `Taken::Refused` |
@@ -751,6 +763,7 @@ You cannot match on the cases of `fair_lang::Error`. Show it to the person who g
 the check's ledger holds no row of `payment`
 the node is named `refund` already
 fmt writes nothing while a file does not read: `design/a.fair`
+the design after the change holds a node whose row in the ids table is in doubt: say which row it takes with settle first
 ```
 
 Note three more things:

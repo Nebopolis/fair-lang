@@ -58,13 +58,18 @@ fn std_loaded() -> Std {
 }
 
 fn unkeyed(std: &Std, texts: [&str; 2], since: Option<&Design>) -> Design {
-    let text = |text: &str| DesignText::read_bytes(text.as_bytes()).expect("design text");
-    let path = |path: &str| path.parse::<DesignPath>().expect("design path");
-    let mut files: BTreeMap<DesignFile, DesignText> = [
-        (DesignFile::fair(path("parts/parts.fair")), text(texts[0])),
-        (DesignFile::fair(path("rows/rows.fair")), text(texts[1])),
-    ]
-    .into();
+    let texts = [("parts/parts.fair", texts[0]), ("rows/rows.fair", texts[1])];
+    unkeyed_at(std, &texts, since)
+}
+
+/// The design of `texts`, each at its path, over the ids table of `since`.
+fn unkeyed_at(std: &Std, texts: &[(&str, &str)], since: Option<&Design>) -> Design {
+    let file = |(path, text): &(&str, &str)| {
+        let path = path.parse::<DesignPath>().expect("design path");
+        let text = DesignText::read_bytes(text.as_bytes()).expect("design text");
+        (DesignFile::fair(path), text)
+    };
+    let mut files: BTreeMap<DesignFile, DesignText> = texts.iter().map(file).collect();
     if let Some(ids) = since.and_then(|design| design.files().ids()) {
         files.insert(DesignFile::IDS, ids.clone());
     }
@@ -72,8 +77,7 @@ fn unkeyed(std: &Std, texts: [&str; 2], since: Option<&Design>) -> Design {
     assert_eq!(
         read.unread(),
         [] as [DesignPath; 0],
-        "each file reads: {}",
-        texts.join("\n")
+        "each file reads: {texts:#?}"
     );
     read
 }
@@ -341,6 +345,64 @@ fn a_node_only_one_design_holds_is_new_or_gone() {
     assert_eq!(after(&std, &before, &[]), BTreeMap::new());
 }
 
+const TWO_LIMITS: [(&str, &str); 2] = [
+    ("a/x.fair", "# fair\npub const most: int = 1\n"),
+    ("b/x.fair", "# fair\npub const most: int = 2\n"),
+];
+
+#[test]
+fn a_node_whose_names_come_from_another_folder_now_is_changed() {
+    let std = std_loaded();
+    let at = |from: &str| {
+        let main = format!(
+            "# fair\nuse {from} {{ most }}\nfn above(at: int) → bool = most < at\nfn same(at: int) → int = at\nfn past(at: int) → bool = above(at)\n"
+        );
+        let mut files = TWO_LIMITS.to_vec();
+        files.push(("c/x.fair", &main));
+        files
+            .iter()
+            .map(|(at, text)| ((*at).to_owned(), (*text).to_owned()))
+            .collect::<Vec<_>>()
+    };
+    let read = |files: &[(String, String)], since: Option<&Design>| {
+        let files: Vec<(&str, &str)> = files.iter().map(|(at, text)| (&**at, &**text)).collect();
+        let read = unkeyed_at(&std, &files, since);
+        read.keyed_whole(since).expect("keyed").unwrap_or(read)
+    };
+    let before = read(&at("a"), None);
+    let after = read(&at("b"), Some(&before));
+
+    let nodes = after
+        .sameness(&before)
+        .expect("std holds what the checks read");
+    let told: Vec<(String, bool)> = (nodes.iter())
+        .map(|node| (node.name.to_string(), node.is.is_same()))
+        .collect();
+    assert_eq!(told, [("c.above".to_owned(), false)], "{nodes:?}");
+
+    let named = |keys: &mut dyn Iterator<Item = fair_base::NodeKey>| -> Vec<String> {
+        let mut names: Vec<String> = keys.map(|key| after.shown(key).to_string()).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(
+        named(&mut after.changed_nodes(&before).into_iter()),
+        ["c.above"]
+    );
+    let reached = after.reach(&before).nodes;
+    let reached: Vec<String> = reached.iter().map(ToString::to_string).collect();
+    for name in ["c.above", "c.past"] {
+        assert!(
+            reached.iter().any(|node| node.contains(name)),
+            "{reached:?}"
+        );
+    }
+    assert!(
+        !reached.iter().any(|node| node.contains("c.same")),
+        "{reached:?}"
+    );
+}
+
 #[test]
 fn a_node_with_no_row_of_its_own_is_never_passed_over() {
     let std = std_loaded();
@@ -355,6 +417,31 @@ fn a_node_with_no_row_of_its_own_is_never_passed_over() {
         .expect("std holds what the checks read");
     let is: Vec<&Sameness> = nodes.iter().map(|node| &node.is).collect();
     assert_eq!(is, [&Sameness::New]);
+}
+
+#[test]
+fn a_design_with_a_row_in_doubt_is_compared_with_none() {
+    let std = std_loaded();
+    let twins = MAIN.replace(
+        "const mark",
+        "const one: int = 1\nconst two: int = 1\nconst mark",
+    );
+    let before = design(&std, [PARTS, &twins], None);
+    // One const stands where two did, so it could be either.
+    let uno = twins.replace(
+        "const one: int = 1\nconst two: int = 1\n",
+        "const uno: int = 1\n",
+    );
+    let doubted = design(&std, [PARTS, &uno], Some(&before));
+    let edited = uno.replace("int = 20", "int = 21");
+    let after = unkeyed(&std, [PARTS, &edited], Some(&doubted));
+    for (now, was) in [(&after, &doubted), (&doubted, &before)] {
+        let refused = now.sameness(was).err().map(|why| why.to_string());
+        assert!(
+            refused.as_ref().is_some_and(|why| why.contains("in doubt")),
+            "{refused:?}"
+        );
+    }
 }
 
 /// Lines that each add a node of their own, with whether it is a helper.

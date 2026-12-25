@@ -30,7 +30,7 @@ record CaseRead {
 fn left_of(above: list[CaseRead], left: OpenTy?) → OpenTy?
   | [], _ → left
   | [@case, ...@later], _ when case.guarded ∨ case.leaves.rest() = none → left_of(later, left)
-  | [@case, ...@later], _ → left_of(later, case.leaves.rest())
+  | [@case, ...@later], _ → left_of(later, left_by_both(left, case.leaves.rest()))
   rule r_a_value_no_case_above_takes_is_among_what_is_left must then (
     ∀ v ∈ Val
     · (
@@ -39,6 +39,18 @@ fn left_of(above: list[CaseRead], left: OpenTy?) → OpenTy?
       ⇒ (match result | none → true | @rest → v ∈ rest)
     )
   )
+
+fn left_by_both(left: OpenTy?, rest: OpenTy?) → OpenTy? = (
+  match (left, rest)
+  | (@had, @more) when had ≠ none ∧ more ≠ none → left_in_both(had, more)
+  | (none, _) → rest
+  | (_, _) → left
+)
+fn left_in_both(left: OpenTy, rest: OpenTy) → OpenTy ∈ OpenTy where left ∩ rest ⊆ self
+rule r_a_value_two_cases_leave_is_left_by_both must then (
+  ∀ left, rest ∈ OpenTy
+  · ∀ v ∈ left ∩ rest · match left_by_both(left, rest) | none → false | @both → v ∈ both
+)
 
 fn read_in_case(left: OpenTy?, case: CaseRead) → OpenTy = (
   match (case.leaves.total(), left) | (true, @rest) when rest ≠ none → rest | _ → case.takes

@@ -24,7 +24,7 @@ use fair_names::with_kinds;
 use fair_terms::{Callee, Owed, ReadBy, Terms};
 use fair_types::asks::Ask;
 use fair_types::taken::Headed as _;
-use fair_types::{OpSig, fewer};
+use fair_types::{OpSig, within};
 use fair_value::EvalValue;
 
 use super::applied::HasAttrs as _;
@@ -35,7 +35,7 @@ use super::lines::AttrRef;
 use super::place::{Place, PlaceAt, Reach, ReachAt, Root};
 use super::reach::Reaching;
 use super::value::ModelValue;
-use super::{HasMachines as _, Modelled};
+use super::{GivesAnew, HasMachines as _, Modelled};
 use fair_names::symbols::forms::StatePlace;
 
 /// The kind of a declaration that is any kind.
@@ -1677,8 +1677,8 @@ impl<'m> CallOutsideFrame<'m> {
 impl<'m> Declared<'m, Any> {
     /// How it, an export of this design, changed against `was` of the
     /// design it is compared with, each declaration of that design read as
-    /// the one of this design `paired` says: it takes fewer values, by a
-    /// parameter gained or lost or one narrower, or it gives more. None
+    /// the one of this design `paired` says, and one of std as itself: whether
+    /// it takes each value it took, and what it gives that it did not. None
     /// where it is no function, effect or op, or a signature does not
     /// compute.
     #[must_use]
@@ -1689,15 +1689,23 @@ impl<'m> Declared<'m, Any> {
     ) -> Option<super::ExportChange> {
         let base = was.model;
         let kept: &dyn Fn(Sym) -> Option<Sym> = &Some;
-        let paired = |sym| paired(Declared::of(base, sym)).map(|now| now.sym());
-        let (new_takes, new_gives) = self.model.compared(self.sym(), kept)?;
-        let (old_takes, old_gives) = base.compared(was.sym(), &paired)?;
+        let paired = |sym| {
+            if !base.signed().names().symbols().is_design(sym) {
+                return Some(sym);
+            }
+            paired(Declared::of(base, sym)).map(|now| now.sym())
+        };
+        let (new_takes, new_gives) = self.model.compared((self.sym(), true), kept)?;
+        let (old_takes, old_gives) = base.compared((was.sym(), false), &paired)?;
         let narrowed = new_takes.len() != old_takes.len()
-            || (new_takes.iter().zip(&old_takes)).any(|(new, old)| fewer(*new, *old));
-        let widened = new_gives
-            .zip(old_gives)
-            .is_some_and(|(new, old)| fewer(old, new));
-        Some(super::ExportChange { narrowed, widened })
+            || !(old_takes.iter().zip(&new_takes)).all(|(old, new)| within(*old, *new));
+        let gives = match (new_gives, old_gives) {
+            (None, None) => None,
+            (Some(new), Some(old)) => (!within(new, old)).then_some(GivesAnew::Values),
+            (Some(_), None) => Some(GivesAnew::Result),
+            (None, Some(_)) => Some(GivesAnew::Nothing),
+        };
+        Some(super::ExportChange { narrowed, gives })
     }
 }
 

@@ -44,6 +44,8 @@ pub struct Trial<'m> {
     at: NodeRef,
     /// The rule's `result` or `answer`, where it reads it.
     result: Option<LocalRef<'m>>,
+    /// The definition whose op the rule is on, where it is on one.
+    on_op: Option<AnswerId>,
     /// The function, rule, and mutual-recursion SCC where the rule is asked of
     /// every input and holds at each recursive call within the SCC.
     inducting: Option<Inducting>,
@@ -191,6 +193,15 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// read in the goal's own frame, so an input both read is one value,
     /// and each input a value of its own of what its type asks.
     fn rule_at(
+        &mut self,
+        trial: &Trial<'m>,
+        result: LocalBound<'m, W>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        todo!()
+    }
+
+    fn rule_read_at(
         &mut self,
         trial: &Trial<'m>,
         result: LocalBound<'m, W>,

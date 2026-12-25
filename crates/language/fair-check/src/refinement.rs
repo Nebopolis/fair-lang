@@ -14,7 +14,9 @@ use crate::finding::Found;
 use crate::items::DesignLevel;
 use crate::layer::Cx;
 use crate::levels::module_level;
+use crate::unread::{Looking, Unread};
 use crate::within::Subject;
+use crate::world::of_on;
 
 /// What the component refinement check finds.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -95,8 +97,17 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         let Some(attr) = component.attrs().find(|attr| attr.record() == mark) else {
             continue;
         };
-        let Ok(value) = Eval::over(cx.within()).given(attr, of_field) else {
-            continue;
+        let value = match Eval::over(cx.within()).given(attr, of_field) {
+            Ok(value) => value,
+            Err(why) => {
+                let what = of_on(of_field, component.any());
+                if let (Some(unread), Some(at)) =
+                    (Unread::of(Looking::Refinement, what, &why), component.at())
+                {
+                    out.say((at, Subject::WHOLE), &unread);
+                }
+                continue;
+            }
         };
         let Some(target) = value
             .declared()

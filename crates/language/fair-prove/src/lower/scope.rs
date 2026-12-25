@@ -419,18 +419,20 @@ enum Refuting {
 enum Search<'m> {
     /// No break passed.
     Fresh,
-    /// The first break passed rested on a write no rule of the step gives.
+    /// A break passed rested on a write no rule of the step gives, the first
+    /// of them this one.
     Unstated(ReadOpen<'m>),
-    /// A break of a stated question passed whose value no fact states.
+    /// Each break passed was of a stated question, by a value no fact states,
+    /// or of a call that can hold by another choice of the calls it names.
     Free,
 }
 
 impl<'m> Search<'m> {
-    /// The search after it also passes `next`: the first break passed stays.
+    /// The search after it also passes `next`.
     fn past(self, next: Search<'m>) -> Search<'m> {
-        match self {
-            Search::Fresh => next,
-            Search::Unstated(_) | Search::Free => self,
+        match (self, next) {
+            (first @ Search::Unstated(_), _) => first,
+            (Search::Fresh | Search::Free, next) => next,
         }
     }
 
@@ -853,14 +855,14 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
     }
 
     /// A model of every given and of `facts` that meets `kept`, where there is
-    /// one.
+    /// one. It may be one the search went past.
     fn met_at(
         &mut self,
         facts: &[Sx<'s, BoolS>],
         kept: Sx<'s, BoolS>,
         state: &mut RefuteState<'m, 's>,
     ) -> Result<Option<Model<'s>>, NoTerm<'m>> {
-        let mut pinned = state.active_all_givens.clone();
+        let mut pinned = state.active_goal_givens.clone();
         pinned.extend(facts);
         let holds = self.domain.engine.not(kept);
         let budget_before = self.domain.work_budget;

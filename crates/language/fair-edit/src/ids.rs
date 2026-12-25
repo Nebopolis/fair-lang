@@ -5,7 +5,7 @@
 //! gets a new row or a finding, never a guess. The old tree and the new one
 //! follow one table the same way.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use std::num::NonZeroU32;
 
@@ -474,6 +474,8 @@ impl FollowedFacts for UnreadRow {
 /// fields needed to write a row for it once settled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Doubted {
+    /// The node.
+    pub(crate) at: KeyedRef,
     /// Its file.
     pub(crate) file: DesignPath,
     /// Its first line, from 1.
@@ -600,13 +602,14 @@ struct Ctx<'r, 'n> {
 /// rest when `seed` is given. `folders` holds each folder and its top-level
 /// nodes.
 ///
-/// A node takes, in this order: the row under its parent with its name, or
-/// unnamed its fingerprint; under its parent, a row of its fingerprint or
-/// most of its name, so a hand rename keeps it; unnamed, a row left under
-/// its parent as [`unnamed`] pairs them; a row of its name, kind and
-/// fingerprint under another parent, so a move keeps it, or the one row of
-/// its name and kind in its folder when no other node left has them. A row
-/// two nodes could take goes to neither.
+/// A node takes, in this order: the row under its parent with its name and its
+/// fingerprint, or of its name alone where no other node there has that; under
+/// its parent, a row of its fingerprint, so a hand rename keeps it; a row of
+/// its name, kind and fingerprint under another parent, so a move keeps it;
+/// under its parent, a row of most of its name; unnamed, a row left under its
+/// parent as [`unnamed`] pairs them; the one row of its name and kind in its
+/// folder when no other node without a row has them. A row two nodes could take
+/// goes to neither, wherever in the design they stand: each is in doubt.
 ///
 /// Where `named` gives the keys that something outside the design names, rows
 /// that several nodes could take and that it names none of go, and each of
@@ -698,16 +701,19 @@ fn run<'r, 'n>(
                 || respelled(&mut ctx, true)
                 || respelled(&mut ctx, false)
                 || read_in_place(&mut ctx)
+                || moved(&mut ctx, true)
                 || renamed(&mut ctx, false)
                 || unnamed(&mut ctx)
-                || moved(&mut ctx, true)
                 || moved(&mut ctx, false)
         } else {
-            moved(&mut ctx, true) || moved(&mut ctx, false)
+            moved(&mut ctx, false)
         };
         if matched {
             open(&mut ctx);
             check_local = true;
+            continue;
+        }
+        if contested(&mut ctx) {
             continue;
         }
         if !new(&mut ctx) {
@@ -737,6 +743,7 @@ fn followed<'n>(rows: &[IdsRow], ctx: Ctx<'_, 'n>) -> Follow<'n> {
             };
             if matches!(fate, Fate::Doubt) {
                 doubted.push(Doubted {
+                    at: placed.at(),
                     file: placed.sheet().path.clone(),
                     line: placed.line().unwrap_or(NonZeroU32::MIN),
                     meta,
@@ -775,12 +782,46 @@ fn followed<'n>(rows: &[IdsRow], ctx: Ctx<'_, 'n>) -> Follow<'n> {
     }
 }
 
-/// The key a free row is found by when a level opens: its kind, its name,
-/// and unnamed its fingerprint.
-type Exact<'n> = (PartKind, Option<&'n Name>, Option<ShortHash>);
+/// What a row holds of its node's own: its kind, its name and its fingerprint.
+type Text<'n> = (PartKind, Option<&'n Name>, ShortHash);
 
-/// Opens each pending level, and settles each of its nodes that has the row
-/// of its name, or unnamed its fingerprint, under its parent.
+/// Pairs the nodes `info` of a level with the rows `free` under its parent, each
+/// by its index: a node with the row of its text, those of one text in order,
+/// since nothing tells them apart, then the one node left of a name with the
+/// one row left of it, since it was edited.
+fn in_place(rows: &[IdsRow], free: &[usize], info: &[Info<'_>]) -> Vec<(usize, usize)> {
+    let mut by_text: BTreeMap<Text<'_>, VecDeque<usize>> = BTreeMap::new();
+    for &j in free {
+        let meta = &rows[j].meta;
+        let text = (meta.kind, meta.name.as_ref(), meta.fingerprint);
+        by_text.entry(text).or_default().push_back(j);
+    }
+    let mut picks = Vec::new();
+    let mut edited: BTreeMap<(PartKind, &Name), Vec<usize>> = BTreeMap::new();
+    for (n, i) in info.iter().enumerate() {
+        let own = by_text.get_mut(&(i.kind, i.name, i.fingerprint));
+        if let Some(j) = own.and_then(VecDeque::pop_front) {
+            picks.push((n, j));
+        } else if let Some(name) = i.name {
+            edited.entry((i.kind, name)).or_default().push(n);
+        }
+    }
+    let mut left: BTreeMap<(PartKind, &Name), Vec<usize>> = BTreeMap::new();
+    for ((kind, name, _), of) in by_text {
+        if let Some(name) = name {
+            left.entry((kind, name)).or_default().extend(of);
+        }
+    }
+    for (called, nodes) in edited {
+        if let ([n], Some([j])) = (&nodes[..], left.get(&called).map(Vec::as_slice)) {
+            picks.push((*n, *j));
+        }
+    }
+    picks
+}
+
+/// Opens each pending level, and settles each of its nodes that has its row
+/// [`in_place`].
 fn open(ctx: &mut Ctx<'_, '_>) {
     while !ctx.pending.is_empty() {
         for (folder, parent, key, nodes) in std::mem::take(&mut ctx.pending) {
@@ -793,28 +834,12 @@ fn open(ctx: &mut Ctx<'_, '_>) {
                 .collect();
             let l = ctx.levels.len();
             let mut picks = Vec::new();
-            let mut picked = vec![false; nodes.len()];
             if ctx.unused_rows > 0 && ctx.by_parent.contains_key(&parent) {
-                let rows = ctx.rows;
-                // The free rows by name, and an unnamed one by fingerprint, each list in order.
-                let mut by_key: BTreeMap<Exact<'_>, Vec<usize>> = BTreeMap::new();
-                for j in free(ctx, &parent) {
-                    let r = &rows[j];
-                    let print = r.meta.name.is_none().then_some(r.meta.fingerprint);
-                    by_key
-                        .entry((r.meta.kind, r.meta.name.as_ref(), print))
-                        .or_default()
-                        .push(j);
-                }
-                for (n, i) in info.iter().enumerate() {
-                    let print = i.name.is_none().then_some(i.fingerprint);
-                    if let Some(j) = (by_key.get_mut(&(i.kind, i.name, print)))
-                        .and_then(|v| (!v.is_empty()).then(|| v.remove(0)))
-                    {
-                        picks.push((n, j));
-                        picked[n] = true;
-                    }
-                }
+                picks = in_place(ctx.rows, &free(ctx, &parent), &info);
+            }
+            let mut picked = vec![false; nodes.len()];
+            for (n, _) in &picks {
+                picked[*n] = true;
             }
             for (n, is_picked) in picked.into_iter().enumerate() {
                 if !is_picked {
@@ -993,14 +1018,20 @@ fn take(ctx: &mut Ctx<'_, '_>, picks: &[(At, Vec<usize>)]) {
                 }
                 settle(ctx, *at, Fate::Row(*j));
             }
-            _ if let_go(ctx, near) => {}
-            _ => {
-                let candidates = near.iter().map(|&j| rows[j].id).collect();
-                settle(ctx, *at, Fate::Doubt);
-                note(ctx, *at, FollowEvent::Ambiguous(Ambiguous { candidates }));
-            }
+            _ => doubt(ctx, *at, near),
         }
     }
+}
+
+/// Leaves the node at `at` in doubt over the rows `near`, unless nothing knows
+/// those rows by their keys: then they go, and the node is left.
+fn doubt(ctx: &mut Ctx<'_, '_>, at: At, near: &[usize]) {
+    if let_go(ctx, near) {
+        return;
+    }
+    let candidates = near.iter().map(|&j| ctx.rows[j].id).collect();
+    settle(ctx, at, Fate::Doubt);
+    note(ctx, at, FollowEvent::Ambiguous(Ambiguous { candidates }));
 }
 
 /// The names of the design as it last stood beside its names now, as far as the
@@ -1308,74 +1339,150 @@ fn sure(ctx: &Ctx<'_, '_>, l: usize, ns: &[usize], rs: &[usize]) -> bool {
     (0..ns.len()).all(|a| (a + 1..ns.len()).all(|b| d(a, a) + d(b, b) < d(a, b) + d(b, a)))
 }
 
-/// A named node left takes a row of its name and kind under another parent:
-/// the one with its fingerprint, or, moved and edited within its folder,
-/// the one row of that name and kind when no other node left has them. With
-/// `settled`, only a row whose parent row is taken, so a parent pairs before
-/// its children. A row two nodes could take goes to neither.
-fn moved(ctx: &mut Ctx<'_, '_>, settled: bool) -> bool {
-    if ctx.unused_rows == 0 || ctx.left.is_empty() || ctx.unused_by_name.is_empty() {
-        return false;
-    }
-    let rows = ctx.rows;
-    let mut by_name: BTreeMap<(PartKind, &Name), Vec<usize>> = BTreeMap::new();
-    for (j, r) in rows.iter().enumerate() {
-        if let Some(name) = r.meta.name.as_ref().filter(|_| !ctx.used[j]) {
-            by_name.entry((r.meta.kind, name)).or_default().push(j);
+/// The free rows by the text each holds, but unnamed ones under a node, whose
+/// text, such as `| else → stay`, many nodes share.
+fn free_texts<'r>(ctx: &Ctx<'r, '_>) -> BTreeMap<Text<'r>, Vec<usize>> {
+    let mut texts: BTreeMap<Text<'r>, Vec<usize>> = BTreeMap::new();
+    for (j, r) in ctx.rows.iter().enumerate() {
+        let name = r.meta.name.as_ref();
+        if !ctx.used[j] && (name.is_some() || r.meta.parent.is_none()) {
+            let text = (r.meta.kind, name, r.meta.fingerprint);
+            texts.entry(text).or_default().push(j);
         }
     }
-    let mut rival_counts: BTreeMap<(PartKind, &Name), usize> = BTreeMap::new();
-    for &(l, n) in ctx.left.values() {
-        let i = &ctx.levels[l].info[n];
-        if let Some(name) = i.name {
-            *rival_counts.entry((i.kind, name)).or_default() += 1;
-        }
-    }
-    let mut picks: Vec<(At, usize)> = Vec::new();
-    for &at in ctx.left.values() {
-        let info = &ctx.levels[at.0].info[at.1];
-        let Some(name) = info.name else { continue };
-        let Some(named) = by_name.get(&(info.kind, name)) else {
-            continue;
-        };
-        let one = named.len() == 1;
-        let named: Vec<usize> = (named.iter().copied())
-            .filter(|&j| !settled || !parent_free(ctx, j))
-            .collect();
-        let same: Vec<usize> = (named.iter().copied())
-            .filter(|&j| rows[j].meta.fingerprint == info.fingerprint)
-            .collect();
-        let rivals = rival_counts.get(&(info.kind, name)).copied().unwrap_or(0);
-        match (same.as_slice(), named.as_slice()) {
-            ([j], _) => picks.push((at, *j)),
-            ([], [j]) if one && rivals == 1 && rows[*j].meta.folder == ctx.levels[at.0].folder => {
-                picks.push((at, *j));
-            }
-            _ => {}
-        }
-    }
-    let mut claimed: BTreeMap<usize, usize> = BTreeMap::new();
-    for &(_, j) in &picks {
-        *claimed.entry(j).or_default() += 1;
-    }
-    let sure: Vec<(At, usize)> = (picks.iter().copied())
-        .filter(|&(_, j)| claimed.get(&j).copied() == Some(1))
-        .collect();
-    for &(at, j) in &sure {
-        settle(ctx, at, Fate::Row(j));
-    }
-    !sure.is_empty()
+    texts
 }
 
-/// Whether row `j`'s parent is a row no node has taken.
-fn parent_free(ctx: &Ctx<'_, '_>, j: usize) -> bool {
-    (ctx.rows[j].meta.parent)
-        .and_then(|key| ctx.by_id.get(&key))
-        .is_some_and(|&k| !ctx.used[k])
+/// The text of the node at `at`, but of an unnamed one under a node, as
+/// [`free_texts`] leaves those out.
+fn text_of<'n>(ctx: &Ctx<'_, 'n>, (l, n): At) -> Option<Text<'n>> {
+    let level = &ctx.levels[l];
+    let info = &level.info[n];
+    (info.name.is_some() || matches!(level.parent, Parent::Folder(_))).then_some((
+        info.kind,
+        info.name,
+        info.fingerprint,
+    ))
+}
+
+/// The nodes of the whole design that have no row, a new one or one in doubt
+/// among them, and those under a node with no key, whose level is not open:
+/// how many could take a free row, by its text and by its name.
+#[derive(Default)]
+struct Takers<'n> {
+    texts: BTreeMap<Text<'n>, usize>,
+    names: BTreeMap<(PartKind, &'n Name), usize>,
+}
+
+impl<'n> Takers<'n> {
+    fn of(ctx: &Ctx<'_, 'n>) -> Takers<'n> {
+        let mut out = Takers::default();
+        let mut below: Vec<OutlinedNode<'n>> = Vec::new();
+        for (l, level) in ctx.levels.iter().enumerate() {
+            for (n, fate) in level.fate.iter().enumerate() {
+                if matches!(fate, Fate::Row(_)) {
+                    continue;
+                }
+                if let Some(text) = text_of(ctx, (l, n)) {
+                    out.count(text);
+                }
+                if fate.id(ctx.rows).is_none() {
+                    below.extend(level.nodes[n].children());
+                }
+            }
+        }
+        while let Some(node) = below.pop() {
+            if let Some(name) = node.name()
+                && ctx.unused_by_name.contains_key(&(node.kind(), name))
+            {
+                out.count((node.kind(), Some(name), node.row_fingerprint()));
+            }
+            below.extend(node.children());
+        }
+        out
+    }
+
+    fn count(&mut self, text: Text<'n>) {
+        *self.texts.entry(text).or_default() += 1;
+        if let (kind, Some(name), _) = text {
+            *self.names.entry((kind, name)).or_default() += 1;
+        }
+    }
+}
+
+/// A node left takes a row that stood under another parent, where the design
+/// holds one such row and one such node without a row: the row of its text, or,
+/// moved within its folder and edited, the row of its name and kind there. A row
+/// waits while one above it can be taken, since the node that takes that one may
+/// hold the row's own node. With `settled`, a node takes only the row of its
+/// text whose parent's row is taken.
+fn moved(ctx: &mut Ctx<'_, '_>, settled: bool) -> bool {
+    if ctx.unused_rows == 0 || ctx.left.is_empty() {
+        return false;
+    }
+    let (texts, takers) = (free_texts(ctx), Takers::of(ctx));
+    let mut names: BTreeMap<(PartKind, &Name), usize> = BTreeMap::new();
+    for (j, r) in ctx.rows.iter().enumerate() {
+        if let Some(name) = r.meta.name.as_ref().filter(|_| !ctx.used[j]) {
+            names.insert((r.meta.kind, name), j);
+        }
+    }
+    let row = |at: At| {
+        if let Some(text) = text_of(ctx, at)
+            && let Some([j]) = texts.get(&text).map(Vec::as_slice)
+            && takers.texts.get(&text) == Some(&1)
+        {
+            return Some(*j);
+        }
+        let level = &ctx.levels[at.0];
+        let info = &level.info[at.1];
+        let called = (info.kind, info.name.filter(|_| !settled)?);
+        let j = *names.get(&called)?;
+        let one =
+            ctx.unused_by_name.get(&called) == Some(&1) && takers.names.get(&called) == Some(&1);
+        (one && ctx.rows[j].meta.folder == level.folder).then_some(j)
+    };
+    let above = |j: usize| {
+        let key = ctx.rows[j].meta.parent?;
+        ctx.by_id.get(&key).copied().filter(|&k| !ctx.used[k])
+    };
+    let found: BTreeMap<usize, At> = (ctx.left.values())
+        .filter_map(|&at| Some((row(at)?, at)))
+        .collect();
+    let waits = |j: usize| {
+        let mut free = std::iter::successors(above(j), |&k| above(k)).take(ctx.rows.len());
+        free.any(|k| settled || found.contains_key(&k))
+    };
+    let picks: Vec<(usize, At)> = (found.iter())
+        .filter(|(j, _)| !waits(**j))
+        .map(|(j, at)| (*j, *at))
+        .collect();
+    for &(j, at) in &picks {
+        settle(ctx, at, Fate::Row(j));
+    }
+    !picks.is_empty()
+}
+
+/// Leaves in doubt each node left that has the text of a free row, since
+/// another node could take that row, or it another such row, unless nothing
+/// knows those rows by their keys: then they go. It comes before [`new`], which
+/// would leave one taker alone.
+fn contested(ctx: &mut Ctx<'_, '_>) -> bool {
+    if ctx.unused_rows == 0 || ctx.left.is_empty() {
+        return false;
+    }
+    let texts = free_texts(ctx);
+    let picks: Vec<(At, Vec<usize>)> = (ctx.left.values())
+        .filter_map(|&at| Some((at, texts.get(&text_of(ctx, at)?)?.clone())))
+        .collect();
+    for (at, near) in &picks {
+        doubt(ctx, *at, near);
+    }
+    !picks.is_empty()
 }
 
 /// Mints new rows in tree order until no left node remains or a newly minted
-/// node or its children could match an unused row in `moved`.
+/// node or its children have the name of an unused row.
 fn new(ctx: &mut Ctx<'_, '_>) -> bool {
     let mut minted = false;
     while let Some(&at) = ctx.left.values().next() {

@@ -1,4 +1,5 @@
 # fair
+use language.names { Sym }
 use std.sets
 
 section one_type_in_two_versions_of_a_design
@@ -28,56 +29,121 @@ fn some_refinement(ty: Ty) → Ty
 
 fn same_values(a: Ty, b: Ty) → bool = some_refinement(a) = some_refinement(b)
 
-fn arms_within(some: list[Ty], more: list[Ty]) → bool = (
-  ∀ one ∈ some · ∃ other ∈ more · same_values(one, other)
+pub record Versions { now: Relation, own_params: set[Sym], renamed_params: set[Sym] }
+
+fn declares(ty: Ty) → list[Ty]
+  | Ty.holder { args = [] } → [ty]
+  | Ty.variants { @of_sym, args = [] } → [
+    Ty.variants { of_sym, args = [], held = {}, whole = true }
+  ]
+  | Ty.hidden → [ty]
+  | Ty.met { @interfaces } → (each one ∈ interfaces · Ty.met { interfaces = [one] })
+  | _ → []
+
+fn stands_as(now: Relation, some: Ty, more: Ty) → bool = (
+  declares(more) ≠ []
+  ∧ (∀ asked ∈ declares(more) · ∃ had ∈ declares(some) · fit(now, had, asked) = Fit.fits)
 )
 
-pub fn takes_fewer(mine: Ty, wider: Ty) → bool ∈ bool where self = fewer_by_form(mine, wider)
+pub fn is_within(versions: Versions, some: Ty, more: Ty) → bool ∈ bool where (
+  self = within_by_form(versions, some, more)
+)
 
-fn fewer_by_form(mine: Ty, wider: Ty) → bool
-  | Ty.refined { inner = @x }, Ty.refined { inner = @y } → takes_fewer(x, y)
-  | Ty.refined { inner = @x }, _ → same_values(x, wider) ∨ takes_fewer(x, wider)
-  | _, Ty.refined → false
-  | Ty.optional { inner = @x }, Ty.optional { inner = @y } → takes_fewer(x, y)
-  | _, Ty.optional { inner = @y } → same_values(mine, y) ∨ takes_fewer(mine, y)
-  | Ty.sum { arms = @xs }, Ty.sum { arms = @ys } → arms_within(xs, ys) ∧ ¬ arms_within(ys, xs)
-  | _, Ty.sum { arms = @ys } → (∃ one ∈ ys · same_values(mine, one))
-  | Ty.variants { of_sym = @a, held = @some, whole = @all_mine }, Ty.variants {
+fn each_within(versions: Versions, some: list[Ty], more: list[Ty]) → bool
+  | _, _, _ when length(some) ≠ length(more) → false
+  | _, [@one, ...@some_after], [@other, ...@more_after] → (
+    is_within(versions, one, other) ∧ each_within(versions, some_after, more_after)
+  )
+  | _, _, _ → true
+
+fn within_by_form(versions: Versions, some: Ty, more: Ty) → bool
+  | _, Ty.param { param = @x }, Ty.param { param = @y } → (
+    x = y ∨ x ∈ versions.renamed_params ∨ y ∈ versions.renamed_params
+  )
+  | _, Ty.param { @param }, _ → param ∈ versions.own_params
+  | _, _, Ty.param { @param } → param ∈ versions.own_params
+  | _, Ty.refined { inner = @x }, Ty.refined { inner = @y } → is_within(versions, x, y)
+  | _, Ty.refined { inner = @x }, _ → is_within(versions, x, more)
+  | _, _, Ty.refined → false
+  | _, Ty.error, _ → true
+  | _, _, Ty.error → true
+  | _, Ty.only_none, Ty.optional → true
+  | _, Ty.sum { @arms }, _ → (∀ one ∈ arms · is_within(versions, one, more))
+  | _, Ty.optional { inner = @x }, Ty.optional { inner = @y } → is_within(versions, x, y)
+  | _, Ty.optional { inner = @x }, Ty.sum { @arms } → (
+    (∃ one ∈ arms · is_within(versions, some, one))
+    ∨ ((∃ one ∈ arms · one is optional ∨ one is only_none) ∧ is_within(versions, x, more))
+  )
+  | _, _, Ty.sum { @arms } → (∃ one ∈ arms · is_within(versions, some, one))
+  | _, _, Ty.optional { inner = @y } → is_within(versions, some, y)
+  | _, Ty.base { base = @x }, Ty.base { base = @y } → base_fit(x, y) = Fit.fits
+  | _, Ty.list_of { element = @x }, Ty.list_of { element = @y } → is_within(versions, x, y)
+  | _, Ty.set_of { element = @x }, Ty.set_of { element = @y } → is_within(versions, x, y)
+  | _, Ty.map_of { key = @x_key, value = @x }, Ty.map_of { key = @y_key, value = @y } → (
+    is_within(versions, x_key, y_key) ∧ is_within(versions, x, y)
+  )
+  | _, Ty.tuple { elements = @xs }, Ty.tuple { elements = @ys } → each_within(versions, xs, ys)
+  | _, Ty.holder { of_sym = @a, args = @xs }, Ty.holder { of_sym = @b, args = @ys } when (
+    a = b
+  ) → each_within(versions, xs, ys)
+  | _, Ty.variants { of_sym = @a, args = @xs, held = @few, whole = @all }, Ty.variants {
     of_sym = @b,
-    held = @more,
-    whole = @all_wider,
-    @args
-  } → a = b ∧ ¬ all_mine ∧ (match all_wider | true → args = [] | false → some ⊆ more ∧ some ≠ more)
-  | _, _ → false
+    args = @ys,
+    held = @among,
+    whole = @all_asked
+  } when a = b → (
+    match all_asked | true → each_within(versions, xs, ys) | false → ¬ all ∧ few ⊆ among
+  )
+  | _, Ty.node_name, Ty.node_name { records = none } → true
+  | _, Ty.kind_name, Ty.node_name { records = none } → true
+  | _, Ty.node_name { records = @few }, Ty.node_name { records = @among } when (
+    few ≠ none ∧ among ≠ none
+  ) → few ⊆ among
+  | _, Ty.kind_name { kinds = @few }, Ty.kind_name { kinds = @among } → few ⊆ among
+  | _, Ty.type_name, Ty.type_name { named = none } → true
+  | _, _, _ → same_values(some, more) ∨ stands_as(versions.now, some, more)
 
 pub rule r_a_refinement_an_option_and_an_arm_each_change_how_many_values_a_type_takes must then (
-  ∀ a, b ∈ Base
+  ∀ versions ∈ Versions
   · (
-    ∀ refine ∈ RefineId
+    ∀ a, b ∈ Base
     · (
-      match (Ty.base { base = a }, Ty.base { base = b })
-      | (@plain, @other) → (
-        takes_fewer(Ty.refined { inner = plain, refine }, plain)
-        ∧ ¬ takes_fewer(plain, Ty.refined { inner = plain, refine })
-        ∧ takes_fewer(plain, Ty.optional { inner = plain })
-        ∧ takes_fewer(plain, Ty.sum { arms = [plain, other] })
-        ∧ ¬ takes_fewer(plain, other)
+      ∀ refine ∈ RefineId
+      · (
+        match (Ty.base { base = a }, Ty.base { base = b })
+        | (@plain, @other) → (
+          is_within(versions, Ty.refined { inner = plain, refine }, plain)
+          ∧ ¬ is_within(versions, plain, Ty.refined { inner = plain, refine })
+          ∧ is_within(versions, plain, Ty.optional { inner = plain })
+          ∧ ¬ is_within(versions, Ty.optional { inner = plain }, plain)
+          ∧ is_within(versions, plain, Ty.sum { arms = [plain, other] })
+        )
       )
     )
   )
 )
 
-pub rule r_a_change_of_one_refinement_to_another_is_not_told must then (
-  ∀ a ∈ Base
+pub rule r_of_two_base_types_only_an_int_stands_for_another must then (
+  ∀ versions ∈ Versions
   · (
-    ∀ p, q ∈ RefineId
+    ∀ a, b ∈ Base
     · (
-      match (
+      is_within(versions, Ty.base { base = a }, Ty.base { base = b })
+      ⇔ a = b ∨ (a = Base.int ∧ b = Base.ratio)
+    )
+  )
+)
+
+pub rule r_a_change_of_one_refinement_to_another_is_not_told must then (
+  ∀ versions ∈ Versions
+  · (
+    ∀ a ∈ Base
+    · (
+      ∀ p, q ∈ RefineId
+      · is_within(
+        versions,
         Ty.refined { inner = Ty.base { base = a }, refine = p },
         Ty.refined { inner = Ty.base { base = a }, refine = q }
-      )
-      | (@was, @is_now) → (
-        same_values(was, is_now) ∧ ¬ takes_fewer(was, is_now) ∧ ¬ takes_fewer(is_now, was)
       )
     )
   )

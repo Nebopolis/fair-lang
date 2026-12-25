@@ -128,7 +128,8 @@ pub(crate) enum Limit {
     /// rounds one question may take: a body that names a new member for
     /// each member, or sizes of sets that overlap.
     Instances,
-    /// A set's size took more members than one set is given by name.
+    /// A set's size took more members than one set is given by name, or a
+    /// list's length more than a model writes out.
     Members,
     /// The boolean search had the theories do more work than one question
     /// may.

@@ -80,6 +80,11 @@ fn calls_that_grow_with_a_factor_exhaust_each_capacity_and_quota_whatever_their_
 }
 
 #[test]
+fn growth_that_enters_a_circle_of_flows_is_found_in_every_order_of_the_flows() {
+    todo!()
+}
+
+#[test]
 fn a_handler_that_does_not_cancel_under_a_limit_adds_a_copy_for_each_retry() {
     todo!()
 }

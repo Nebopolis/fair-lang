@@ -110,8 +110,9 @@ impl ShortHash {
         }))
     }
 
-    /// The top 32 bits of the 128-bit FNV-1a hash of `text`, which spreads a
-    /// long text's tokens further than [`ShortHash::of`].
+    /// The 128-bit FNV-1a hash of `text`, which spreads a long text's tokens
+    /// further than [`ShortHash::of`], folded so that a change of any letter
+    /// reaches it. The top bits alone do not hold the last letter.
     #[must_use]
     pub fn wide(text: &str) -> ShortHash {
         const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
@@ -119,7 +120,8 @@ impl ShortHash {
         let hash = (text.bytes()).fold(OFFSET, |hash, byte| {
             (hash ^ u128::from(byte)).wrapping_mul(PRIME)
         });
-        ShortHash(u32::try_from(hash >> 96).unwrap_or_default())
+        let folded = (hash >> 64) ^ (hash & u128::from(u64::MAX));
+        ShortHash::mixed(u64::try_from(folded).unwrap_or_default())
     }
 
     /// The top 32 bits of `digest`, whose word is the first eight of the digest's hex digits.
@@ -132,7 +134,13 @@ impl ShortHash {
     /// bytes that differ only at their end get unlike hashes.
     #[must_use]
     pub(crate) fn spread(digest: Digest) -> ShortHash {
-        let mut h = digest.bits();
+        ShortHash::mixed(digest.bits())
+    }
+
+    /// The top 32 bits of `bits` after `MurmurHash3`'s finalizer, which every
+    /// bit of them reaches.
+    fn mixed(bits: u64) -> ShortHash {
+        let mut h = bits;
         h ^= h >> 33;
         h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
         h ^= h >> 33;

@@ -341,20 +341,31 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 }
                 Constructed::Record(_) => Ok(w.truth_of(false)),
             },
-            // An event is of the type where an arm of it holds the event.
+            // An event is of the type where an arm of it holds the event, and
+            // what it carries meets each refinement the type states.
             Test::InType(bound, ty) => {
-                let (types, symbols) = (
-                    self.model.signed().types(),
-                    self.model.signed().names().symbols(),
-                );
-                let taken = VariantId::of(event.symbol());
-                let held = taken.is_some_and(|taken| types.ty(*ty).takes_variant(taken, symbols));
-                if held && let (Some(local), Some(taken), Some(on)) = (bound, taken, on) {
-                    let whole = self.carried(taken, on, at, w)?;
+                let types = self.model.signed().types();
+                let symbols = self.model.signed().names().symbols();
+                let read = types.ty(*ty);
+                let taken = VariantId::of(event.symbol())
+                    .filter(|taken| read.takes_variant(*taken, symbols));
+                let Some(taken) = taken else {
+                    return Ok(w.truth_of(false));
+                };
+                let Some(on) = on.filter(|_| bound.is_some() || read.refined_within()) else {
+                    return Ok(w.truth_of(true));
+                };
+                let whole = self.carried(taken, on, at, w)?;
+                let is = if read.refined_within() {
+                    self.in_type(&whole, *ty, at, w)?.into_truth(w)?
+                } else {
+                    w.truth_of(true)
+                };
+                if let Some(local) = bound {
                     let narrowed = self.narrowed(whole, local.ty(), at, w)?;
                     binds.bind(*local, LocalBound::Value(narrowed));
                 }
-                Ok(w.truth_of(held))
+                Ok(is)
             }
             // An event is a variant named as a value where the value is it.
             Test::Value(term) => {

@@ -295,7 +295,7 @@ impl Design {
         todo!()
     }
 
-    /// The nodes added, changed or removed from `before` to this design: the keys of [`Design::changes`].
+    /// The nodes added, changed or removed from `before` to this design: the keys of [`Design::changes`], and each node with a name that stands for something else now, such as one a `use` line brings from another folder.
     #[must_use]
     pub fn changed_nodes(&self, before: &Design) -> std::collections::BTreeSet<NodeKey> {
         todo!()

@@ -10,6 +10,6 @@ fn acyclic[T](es: set[edge[T]]) = ∀ e ∈ es · e.from ∉ reach(es, { e.to })
 fn topo_order[T](es: set[edge[T]], l: list[T]) → list[T] ∈ list[T] where (
   sets.set_of(self) = sets.set_of(l)
   ∧ sets.distinct(self)
-  ∧ (∀ e ∈ es · e.from ∈ self ∧ e.to ∈ self ⇒ sets.precedes(self, e.to, e.from))
+  ∧ (acyclic(es) ⇒ (∀ e ∈ es · e.from ∈ self ∧ e.to ∈ self ⇒ sets.precedes(self, e.to, e.from)))
 )
   given topo_order

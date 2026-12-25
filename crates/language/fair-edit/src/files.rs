@@ -177,19 +177,25 @@ impl DesignFiles {
     /// this design's table: each row it adds or changes since `over` written
     /// over this table's row of its key, and each key it removes since `over`
     /// taken away, so a key either table minted stays. Where `over` is this
-    /// design's table, it is `written`'s rows. None where no row is left.
+    /// design's table, it is `written`'s rows, and no text where no row is left.
+    /// None where a line of one of the three does not read, whose key would
+    /// be lost.
     #[must_use]
     pub fn ids_onto(
         &self,
         over: Option<&DesignText>,
         written: Option<&DesignText>,
-    ) -> Option<DesignText> {
+    ) -> Option<Option<DesignText>> {
         let rows = |text: Option<&DesignText>| {
-            text.map_or_else(Vec::new, |text| crate::ids::read(&text.0).0)
+            let Some(text) = text else {
+                return Some(Vec::new());
+            };
+            let (rows, unread, _) = crate::ids::read(&text.0);
+            unread.is_empty().then_some(rows)
         };
-        let own = rows(self.texts.get(&TextFile::Ids));
-        let moved = crate::ids::onto(&rows(over), &rows(written), &own);
-        (!moved.is_empty()).then(|| DesignText::from_written(crate::ids::write(&moved)))
+        let own = rows(self.texts.get(&TextFile::Ids))?;
+        let moved = crate::ids::onto(&rows(over)?, &rows(written)?, &own);
+        Some((!moved.is_empty()).then(|| DesignText::from_written(crate::ids::write(&moved))))
     }
 }
 

@@ -7,9 +7,10 @@ use std::rc::Rc;
 use batsat::Lit;
 use fair_core::question::Over;
 
+use crate::equal::RATIO;
 use crate::facts::Said;
 use crate::read::{Names, Reader, WRITTEN};
-use crate::values::{Form, Kind, LoopId, SortId, Val};
+use crate::values::{Form, Giver, Kind, LoopId, SortId, Val};
 
 /// How many collections deep in one another a member is looked for.
 const NESTED: usize = 12;
@@ -205,10 +206,46 @@ impl<'q> Reader<'q> {
             return *is;
         }
         self.meet(member);
-        let is = self.found_in(member, of);
+        let is = match self.whole_member(member, of) {
+            Some((whole, read)) => {
+                let is = if read == member {
+                    self.found_in(member, of)
+                } else {
+                    self.is_member(read, of)
+                };
+                self.truths.and(whole, is)
+            }
+            None => self.found_in(member, of),
+        };
         self.members.asked.entry(of).or_default().push((member, is));
         self.members.is_in.insert((member, of), is);
         is
+    }
+
+    /// Whether `member` is a whole number, with that number, where it is a
+    /// ratio and `of` holds whole numbers alone: a fraction is no member.
+    fn whole_member(&mut self, member: Val, of: Val) -> Option<(Lit, Val)> {
+        let (Kind::Set(of) | Kind::List(of)) = *self.values.kind_of(of) else {
+            return None;
+        };
+        if *self.values.kind(of) != Kind::Int || *self.values.kind_of(member) != Kind::Ratio {
+            return None;
+        }
+        Some(match self.values.form(member).clone() {
+            Form::Number(number) => {
+                let whole = number.as_int().is_some();
+                let read = if whole {
+                    self.value(Form::Number(number), of)
+                } else {
+                    member
+                };
+                (self.truths.always(whole), read)
+            }
+            Form::Given(Giver::Op(op, _), args) if &*op == RATIO && args.len() == 1 => {
+                (self.truths.always(true), args[0])
+            }
+            _ => (self.truths.open(), member),
+        })
     }
 
     fn found_in(&mut self, member: Val, of: Val) -> Lit {

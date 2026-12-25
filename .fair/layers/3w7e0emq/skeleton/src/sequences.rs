@@ -34,6 +34,10 @@ use crate::theory::{Enters, Reads, Refines};
 /// Maximum concrete sequence length unrolled in one `SeqCountUnroll` axiom.
 const MOST_COUNT_UNROLL: usize = 128;
 
+/// The most elements of a sequence a model writes out: a longer one takes the
+/// memory of the machine.
+const MOST_WRITTEN: i128 = 1 << 17;
+
 /// The sequences in the tree, and the facts stated of them.
 #[derive(Default)]
 pub(crate) struct Sequences {
@@ -252,7 +256,13 @@ struct View {
 }
 
 /// The length arithmetic gives the sequence, where it has a length.
-fn length<K: Clone + Eq + Hash>(held: &Reader<'_, K>, t: TermId) -> Option<usize> {
+///
+/// # Errors
+/// It is longer than a sequence a model writes out.
+fn length<K: Clone + Eq + Hash>(
+    held: &Reader<'_, K>,
+    t: TermId,
+) -> Result<Option<usize>, Unanswered> {
     todo!()
 }
 

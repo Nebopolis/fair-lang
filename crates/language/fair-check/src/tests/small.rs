@@ -206,6 +206,27 @@ fn a_law_that_reads_a_call_the_goal_does_not_make_rules_nothing_out() {
 }
 
 #[test]
+fn a_type_that_grows_each_time_it_holds_itself_leaves_its_goals_undecided() {
+    let (code, words) = only(
+        "record nest[T] { item: int, held: T, next: nest[list[T]]? }\n\
+         fn f(x: nest[int]) → int = x.item + 1\n  rule r must then result > x.item\n",
+    );
+    assert_eq!(code, "steps.undecided", "{words}");
+    assert!(words.contains("a type that grows each time"), "{words}");
+}
+
+#[test]
+fn a_rule_only_a_huge_list_breaks_is_undecided_at_the_limit_on_members() {
+    for most in ["1_000_000", "4_611_686_018_427_387_904"] {
+        let (code, words) = only(&format!(
+            "fn size_of(l: list[int]) → int = length(l)\n  rule r must then result ≤ {most}\n"
+        ));
+        assert_eq!(code, "steps.undecided", "{words}");
+        assert!(words.contains("the limit on members"), "{words}");
+    }
+}
+
+#[test]
 fn a_size_no_value_of_which_meets_what_is_given_says_so() {
     let long = "fn long(xs: (list[int] where length(self) ≥ 4)) → list[int] = rev(xs)\n  rule r must then rev(result) = xs\n    via upto { size = 3 }\n";
     let (code, words) = only(&format!("{REV}{long}"));

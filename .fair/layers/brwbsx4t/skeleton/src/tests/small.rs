@@ -101,6 +101,16 @@ fn a_law_that_reads_a_call_the_goal_does_not_make_rules_nothing_out() {
 }
 
 #[test]
+fn a_type_that_grows_each_time_it_holds_itself_leaves_its_goals_undecided() {
+    todo!()
+}
+
+#[test]
+fn a_rule_only_a_huge_list_breaks_is_undecided_at_the_limit_on_members() {
+    todo!()
+}
+
+#[test]
 fn a_size_no_value_of_which_meets_what_is_given_says_so() {
     todo!()
 }

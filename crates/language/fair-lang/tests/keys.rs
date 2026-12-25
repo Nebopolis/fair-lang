@@ -355,6 +355,32 @@ fn a_table_written_over_one_design_keeps_the_keys_another_minted_since() {
 }
 
 #[test]
+fn a_written_table_that_does_not_read_is_refused() {
+    let std = loaded();
+    let table = minted(&load(&std, JOBS, None)).expect("a table");
+    let base = load(&std, JOBS, Some(table.clone()));
+    let grown = format!("{JOBS}record extra {{ a: int }}\n");
+    let path = "jobs/x.fair".parse::<DesignPath>().expect("a design path");
+    let (header, rows) = table.text().split_once('\n').expect("a header");
+    // A header a merge left its mark in, and a row with a cell gone.
+    let bad = [
+        format!("<<<<<<< ours\n{header}\n{rows}"),
+        format!("{header}\n{}", rows.replacen('\t', " ", 1)),
+    ];
+    for bad in bad.map(|bad| design_text(&bad)) {
+        for (over, text) in [(&table, &bad), (&bad, &table)] {
+            let mut written = WrittenText::default();
+            written.fair(path.clone(), Some(design_text(&grown)));
+            written.ids(Some(over.clone()), Some(text.clone()));
+            let Taken::Refused(refused) = base.taken(&written).expect("verdict") else {
+                panic!("a table that does not read is refused");
+            };
+            assert_eq!(refused.paths(), [RepoPath::from(&DesignFile::IDS)]);
+        }
+    }
+}
+
+#[test]
 fn an_unnamed_node_shows_one_key_form_across_review_trace_and_error() {
     let std = loaded();
     let before_text = "\
@@ -734,5 +760,151 @@ fn rows_in_doubt_go_where_nothing_knows_them_by_their_keys() {
         let (doubts, change) = known(&rows);
         assert_eq!(doubts.len(), 1, "{to}: {doubts:?}");
         assert_eq!(after.fmt(Some(&before)).expect("it formats"), change);
+    }
+}
+
+/// The files `fair`, a path and its text each, read over the table `ids`.
+fn design_of(std: &Std, fair: &[(&str, &str)], ids: Option<DesignText>) -> Design {
+    let fair = fair.iter().map(|(at, text)| {
+        let path = at.parse::<DesignPath>().expect("a design path");
+        (DesignFile::fair(path), design_text(text))
+    });
+    let ids = ids.map(|ids| (DesignFile::IDS, ids));
+    Design::load(std, fair.chain(ids).collect())
+}
+
+/// `fair` keyed by fmt, and its ids table.
+fn keyed_first(std: &Std, fair: &[(&str, &str)]) -> (Design, DesignText) {
+    let ids = minted(&design_of(std, fair, None)).expect("fmt writes the ids table");
+    (design_of(std, fair, Some(ids.clone())), ids)
+}
+
+/// `fair` over the table `ids` as fmt writes it, with the count of nodes it leaves in doubt
+/// where `named` are the keys something names.
+fn followed(
+    std: &Std,
+    fair: &[(&str, &str)],
+    ids: &DesignText,
+    named: Option<&BTreeSet<NodeKey>>,
+) -> (Design, usize) {
+    let read = design_of(std, fair, Some(ids.clone()));
+    let change = match named {
+        Some(named) => read.fmt_known(None, named),
+        None => read.fmt(None),
+    }
+    .expect("it formats");
+    let table = (change.files().get(&TextFile::Ids).cloned()).flatten();
+    let doubts = read.doubts_after(&change).len();
+    (
+        design_of(std, fair, Some(table.unwrap_or_else(|| ids.clone()))),
+        doubts,
+    )
+}
+
+/// The key of the node written at `at`, a file and a line.
+fn key_at(design: &Design, at: &str) -> Option<NodeKey> {
+    let mut parts = design.parts().iter();
+    parts.find_map(|part| {
+        let node = part.as_node()?;
+        (part.at().to_string() == at).then_some(node.key)
+    })
+}
+
+#[test]
+fn a_key_with_two_takers_goes_to_neither_and_both_are_told() {
+    let std = loaded();
+    let kept = "# fair\nconst kept: int = 5\n";
+    let (before, ids) = keyed_first(&std, &[("a/x.fair", kept), ("a/y.fair", "# fair\n")]);
+    let was = key(&before, "a.kept");
+    assert!(was.is_some());
+    let pasted = [("b/x.fair", kept), ("c/x.fair", kept)];
+
+    let (after, doubts) = followed(&std, &pasted, &ids, None);
+    assert_eq!(doubts, 2, "each copy is told");
+    for name in ["b.kept", "c.kept"] {
+        assert_eq!(key(&after, name), None, "{name} waits to be settled");
+    }
+    let table = after.files().ids().expect("a table").text();
+    assert!(
+        table.contains(&was.expect("a key").to_string()),
+        "no tie loses its key: {table}"
+    );
+
+    // Where nothing names the key, no copy takes it either, and none is in doubt.
+    let (after, doubts) = followed(&std, &pasted, &ids, Some(&BTreeSet::new()));
+    assert_eq!(doubts, 0);
+    for name in ["b.kept", "c.kept"] {
+        assert!(key(&after, name).is_some(), "{name}");
+        assert_ne!(key(&after, name), was, "{name}");
+    }
+}
+
+#[test]
+fn a_node_that_moves_with_the_node_above_it_keeps_its_key_from_a_copy() {
+    let std = loaded();
+    let op = "  op carry(self) → int = self.n\n    rule c must then result = self.n\n";
+    let plain = |name: &str| format!("record {name} {{ n: int }}\n");
+    let other = "  op w(self) → int = self.n\n";
+    let copy = "    rule c must then result = self.n\n";
+    let text = format!(
+        "# fair\n{}{op}{}{}{other}",
+        plain("q"),
+        plain("s"),
+        plain("u")
+    );
+    let (before, ids) = keyed_first(&std, &[("jobs/x.fair", &text)]);
+    let (op_key, rule_key) = (key(&before, "jobs.q.carry"), key(&before, "jobs.q.carry.c"));
+    assert!(op_key.is_some() && rule_key.is_some());
+
+    // The copy stands before the node that moved, and after it.
+    for text in [
+        format!("# fair\n{}{op}{}{other}{copy}", plain("s"), plain("u")),
+        format!("# fair\n{}{other}{copy}{}{op}", plain("u"), plain("s")),
+    ] {
+        let (after, doubts) = followed(&std, &[("jobs/x.fair", &text)], &ids, None);
+        assert_eq!(doubts, 0, "{text}");
+        assert_eq!(key(&after, "jobs.s.carry"), op_key, "{text}");
+        assert_eq!(key(&after, "jobs.s.carry.c"), rule_key, "{text}");
+        assert!(key(&after, "jobs.u.w.c").is_some(), "{text}");
+    }
+
+    // The rule is edited as it moves, and the copy reads as it did. The op is edited too, in the
+    // second, and in the third it stays and has another name.
+    let edited = op.replace("then result = self.n", "then result ≥ self.n");
+    let both = edited.replace("int = self.n", "int = self.n + 0");
+    for (first, op, name) in [
+        (plain("s"), edited, "jobs.s.carry"),
+        (plain("s"), both.clone(), "jobs.s.carry"),
+        (plain("q"), both.replace("carry", "carry2"), "jobs.q.carry2"),
+    ] {
+        let text = format!("# fair\n{}{other}{copy}{first}{op}", plain("u"));
+        let (after, doubts) = followed(&std, &[("jobs/x.fair", &text)], &ids, None);
+        assert_eq!(doubts, 0, "{text}");
+        assert_eq!(key(&after, name), op_key, "{text}");
+        assert_eq!(key(&after, &format!("{name}.c")), rule_key, "{text}");
+    }
+}
+
+#[test]
+fn a_node_moved_beside_one_of_its_name_leaves_each_its_own_key() {
+    let std = loaded();
+    let (one, other) = ("const one: int = 1\n", "const one: int = 2\n");
+    let (p, q) = (format!("# fair\n{one}"), format!("# fair\n{other}"));
+    let (before, ids) = keyed_first(&std, &[("p/x.fair", &p), ("q/x.fair", &q)]);
+    let (moved, stayed) = (key(&before, "p.one"), key(&before, "q.one"));
+    assert!(moved.is_some() && stayed.is_some());
+
+    let edited = "const one: int = 3\n";
+    // The last pair edits the one that stayed too: the one that moved as it was still takes its own.
+    for (first, second, keys) in [
+        (one, other, [moved, stayed]),
+        (other, one, [stayed, moved]),
+        (edited, one, [stayed, moved]),
+    ] {
+        let text = format!("# fair\n{first}{second}");
+        let (after, doubts) = followed(&std, &[("q/x.fair", &text)], &ids, None);
+        assert_eq!(doubts, 0, "{text}");
+        let now = ["q/x.fair:2", "q/x.fair:3"].map(|at| key_at(&after, at));
+        assert_eq!(now, keys, "{text}");
     }
 }

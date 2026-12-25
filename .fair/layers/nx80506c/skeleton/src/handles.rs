@@ -222,6 +222,11 @@ impl Terms {
         todo!()
     }
 
+    /// Every direct `Form::Call` in the body, those under an error term too.
+    pub fn calls(&self) -> impl Iterator<Item = CallRef<'_>> + '_ {
+        todo!()
+    }
+
     /// Every direct `Form::Call` in the body, with the node it was written at.
     pub fn calls_written(&self) -> impl Iterator<Item = (Callee, NodeRef)> + '_ {
         todo!()
