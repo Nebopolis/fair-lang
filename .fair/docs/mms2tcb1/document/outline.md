@@ -34,8 +34,8 @@ pub record Deliverable { node: NodeKey, kind: text, path: path }
 ```fair
 pub effect carry_back_observations(
   seen: list[ProbeObservation],
-  probes: text,
-  sizes: text
+  probes: text?,
+  sizes: text?
 ) → TableError? writes probes_table, sizes_table
   rule r_a_table_is_replaced_only_where_a_probe_is_for_it_and_both_read must then (
       (standing_fault(probes, sizes) ≠ none ⇒ result = standing_fault(probes, sizes))
@@ -53,6 +53,22 @@ pub effect carry_back_observations(
         ⇒ (
           (rows_for(ProbeTable.probes, seen) ≠ [] ⇒ store.write(probes_table))
           ∧ (rows_for(ProbeTable.sizes, seen) ≠ [] ⇒ store.write(sizes_table))
+        )
+      )
+    )
+  rule r_a_table_written_holds_the_rows_of_this_run_alone must then (
+      (
+        store.write(probes_table)
+        ⇒ (
+          store.content(probes_table')
+          = table_text(header("fair-probes", PROBES_VERSION), rows_for(ProbeTable.probes, seen))
+        )
+      )
+      ∧ (
+        store.write(sizes_table)
+        ⇒ (
+          store.content(sizes_table')
+          = table_text(header("fair-sizes", SIZES_VERSION), rows_for(ProbeTable.sizes, seen))
         )
       )
     )
@@ -98,10 +114,12 @@ rule r_a_command_that_did_no_work_fails_the_build must then (
 ```fair
 pub enum ProbeStatus = verified | measured | contradicted | unavailable | failed
   pub op is_failure(self) → bool = self ∈ { ProbeStatus.contradicted, ProbeStatus.failed }
+  pub op grounds(self) → bool = self ∈ { ProbeStatus.verified, ProbeStatus.measured }
 ```
 tie: carries m18fgyva:src/probes/runner.rs ProbeStatus
 tie: carries m18fgyva:src/probes/runner.rs ProbeStatus::as_str
 tie: carries m18fgyva:src/probes/runner.rs ProbeStatus::is_failure
+tie: carries m18fgyva:src/probes/runner.rs ProbeStatus::grounds
 
 ## What a probe file holds
 
@@ -130,13 +148,11 @@ pub record ProbeSpec {
       ∨ self.expect_min ≠ none
       ∨ self.expect_max ≠ none
     )
-  pub op covers(self, target: text) → bool = self.node = target ∨ self.rule = target
 ```
 tie: carries m18fgyva:src/probes/spec.rs ProbeSpec
 tie: carries m18fgyva:src/probes/spec.rs default_timeout_secs
 tie: carries m18fgyva:src/probes/spec.rs load_probes_dir
 tie: carries m18fgyva:src/probes/spec.rs ProbeSpec::has_expectation
-tie: carries m18fgyva:src/probes/spec.rs ProbeSpec::covers
 
 ## What a trace line holds
 
@@ -170,6 +186,8 @@ pub enum TraceMismatchKind =
 | state_discontinuity
 | illegal_transition
 | unknown_field
+| wrong_field
+| false_guard
 | unmodeled_action
 ```
 tie: carries m18fgyva:src/trace.rs TraceMismatchKind

@@ -1,6 +1,6 @@
 # fair
-use language.lang_base { Reported }
-use language.names { FieldId, Sym }
+use std.sets
+use language.names { FieldId, Miss, Resolution, Sym, SymbolKind }
 
 section what_a_name_reaches
 
@@ -13,44 +13,62 @@ enum Reached =
   | local { sym: Sym }
   | own { field: FieldId }
   | instance
-  | two_ways { why: Reported }
-  | missed { why: Reported }
+  | two_ways { why: Fault }
+  | missed { why: Fault }
 
 record Seen {
   local: Sym?,
   event: Sym?,
-  own: FieldId?,
-  scoped: Sym?,
-  scoped_is_variant: bool,
+  own: Result[FieldId?, Fault],
+  scoped: Resolution,
   asks: bool,
   asked: set[Sym]
-} where (asked ≠ {} ⇒ asks) ∧ (scoped_is_variant ⇒ scoped ≠ none)
+} where (asked ≠ {} ⇒ asks) ∧ (event ≠ none ⇒ event ∈ asked)
 
-fn two_ways_said(asked: set[Sym]) → Reported ∈ Reported
-fn missed_said(asks: bool) → Reported ∈ Reported
+fn two_ways_said(asked: set[Sym]) → Fault ∈ Fault
+fn missed_said(why: Miss) → Fault ∈ Fault
 
 fn or_two_ways(seen: Seen, found: Reached) → Reached = (
   match seen.asked = {}
   | true → found
   | false → Reached.two_ways { why = two_ways_said(seen.asked) }
 )
+fn names_more_than(scoped: Resolution, passed: set[SymbolKind]) → bool = (
+  match scoped | Resolution.names { @found } → found.kind ∉ passed | _ → false
+)
 
 fn reached_alone(seen: Seen, events: Events) → Reached = (
   match seen
   | Seen { local = @sym, etc } when sym ≠ none → or_two_ways(seen, Reached.local { sym })
-  | Seen { event = @sym, @scoped, etc } when sym ≠ none ∧ events.named() → (
-    match events = Events.when ∧ scoped ≠ none
+  | Seen { event = @sym, etc } when sym ≠ none ∧ events.named() → (
+    match events = Events.when ∧ names_more_than(seen.scoped, { SymbolKind.variant })
     | true → or_two_ways(seen, Reached.symbol { sym })
     | false → Reached.symbol { sym }
   )
-  | Seen { own = @field, etc } when field ≠ none → or_two_ways(seen, Reached.own { field })
-  | Seen { scoped = @sym, etc } when sym ≠ none ∧ ¬ seen.scoped_is_variant → or_two_ways(
+  | Seen { own = Result.err { @error }, etc } → Reached.missed { why = error }
+  | Seen { own = Result.ok { value = @field }, etc } when field ≠ none → or_two_ways(
     seen,
-    Reached.symbol { sym }
+    Reached.own { field }
   )
-  | Seen { asks = true, etc } → the_one_asked(seen.asked)
-  | Seen { scoped = @sym, etc } when sym ≠ none → Reached.symbol { sym }
-  | _ → Reached.missed { why = missed_said(seen.asks) }
+  | _ → in_scope(seen)
+)
+fn in_scope(seen: Seen) → Reached = (
+  match seen.scoped
+  | Resolution.names { @found } when names_more_than(
+    seen.scoped,
+    { SymbolKind.variant, SymbolKind.subset }
+  ) → or_two_ways(seen, Reached.symbol { sym = found })
+  | Resolution.missed { @why } when ¬ why.asked_enum_may_name() → Reached.missed {
+    why = match why | Miss.broken { why = @rests_on } → fault_named(rests_on) | _ → missed_said(why)
+  }
+  | Resolution.later → Reached.instance
+  | _ when seen.asks → the_one_asked(seen.asked)
+  | Resolution.names { @found } → Reached.symbol { sym = found }
+  | Resolution.missed { @why } → (
+    match why is ambiguous
+    | true → Reached.two_ways { why = missed_said(why) }
+    | false → Reached.missed { why = missed_said(why) }
+  )
 )
 fn the_one_asked(asked: set[Sym]) → Reached ∈ Reached where (
   match self
@@ -63,13 +81,18 @@ fn the_one_asked(asked: set[Sym]) → Reached ∈ Reached where (
 rule r_a_name_that_reads_two_ways_is_never_picked_in_silence must then (
   ∀ seen ∈ Seen
   · (
-    seen.asked ≠ {}
-    ∧ (seen.local ≠ none ∨ seen.own ≠ none ∨ (seen.scoped ≠ none ∧ ¬ seen.scoped_is_variant))
-    ⇒ (
-      reached_alone(seen, Events.no) is two_ways
-      ∧ (seen.own = none ⇒ reached_alone(seen, Events.when) is two_ways)
-    )
+    seen.asked ≠ {} ∧ names_a_declaration(seen)
+    ⇒ reached_alone(seen, Events.no) is two_ways ∧ reached_alone(seen, Events.when) is two_ways
   )
+)
+fn names_a_declaration(seen: Seen) → bool = (
+  match (seen.local, seen.own)
+  | (none, Result.ok { value = none }) → names_more_than(
+    seen.scoped,
+    { SymbolKind.variant, SymbolKind.subset }
+  )
+  | (none, _) → false
+  | _ → true
 )
 rule r_a_local_hides_every_other_meaning must then (
   ∀ seen ∈ Seen
@@ -88,29 +111,11 @@ rule r_an_event_is_named_only_where_an_event_stands must then (
     ⇒ (
       reached_alone(seen, Events.on) = Reached.symbol { sym = seen.event }
       ∧ (
-        seen.scoped = none ⇒ reached_alone(seen, Events.when) = Reached.symbol { sym = seen.event }
+        ¬ names_more_than(seen.scoped, { SymbolKind.variant })
+        ⇒ reached_alone(seen, Events.when) = Reached.symbol { sym = seen.event }
       )
       ∧ reached_alone(seen, Events.no) = reached_alone(Seen { ...seen, event = none }, Events.no)
     )
-  )
-)
-rule r_a_variant_in_scope_stands_where_no_enum_is_asked must then (
-  ∀ seen ∈ Seen
-  · (
-    match seen.scoped
-    | none → true
-    | @sym → (
-      seen.local = none ∧ seen.own = none ∧ seen.scoped_is_variant ∧ ¬ seen.asks
-      ⇒ reached_alone(seen, Events.no) = Reached.symbol { sym }
-    )
-  )
-)
-rule r_one_enum_asked_says_the_variant_and_two_do_not must then (
-  ∀ a, b ∈ Sym
-  · (
-    the_one_asked({ a }) = Reached.symbol { sym = a }
-    ∧ (a ≠ b ⇒ the_one_asked({ a, b }) is two_ways)
-    ∧ the_one_asked({}) is missed
   )
 )
 rule r_a_variant_is_read_of_the_enum_its_place_asks must then (
@@ -118,7 +123,14 @@ rule r_a_variant_is_read_of_the_enum_its_place_asks must then (
   · (
     ∀ asked ∈ seen.asked
     · (
-      seen.local = none ∧ seen.own = none ∧ (seen.scoped = none ∨ seen.scoped_is_variant)
+      seen.local = none
+      ∧ seen.own = Result.ok { value = none }
+      ∧ (
+        match seen.scoped
+        | Resolution.names { @found } → found.kind ∈ { SymbolKind.variant, SymbolKind.subset }
+        | Resolution.missed { @why } → why.asked_enum_may_name()
+        | Resolution.later → false
+      )
       ⇒ (
         match reached_alone(seen, Events.no)
         | Reached.symbol { @sym } → sym ∈ seen.asked
@@ -128,24 +140,51 @@ rule r_a_variant_is_read_of_the_enum_its_place_asks must then (
     )
   )
 )
+rule r_a_name_that_rests_on_an_error_states_that_error must then (
+  ∀ seen ∈ Seen
+  · (
+    ∀ why ∈ language.names.Reported
+    · (
+      seen.local = none
+      ∧ seen.event = none
+      ∧ seen.own = Result.ok { value = none }
+      ∧ seen.scoped = Resolution.missed { why = Miss.broken { why } }
+      ⇒ reached_alone(seen, Events.no) = Reached.missed { why = fault_named(why) }
+    )
+  )
+)
 
 section what_the_machines_that_reach_a_name_say
 
 type InstanceType
-enum Instance = unheld | held { ty: InstanceType } | mixed
+enum RunsOver = typed { ty: InstanceType } | untyped | failed { why: Fault }
+enum Instance = unheld | held { ty: InstanceType } | mixed | failed { why: Fault }
 
-fn instance_of(machines: set[InstanceType?]) → Instance ∈ Instance where (
+fn instance_of(machines: set[RunsOver]) → Instance ∈ Instance where (
   match self
-  | unheld → (∀ ty ∈ machines · ty = none)
-  | held { @ty } → ty ∈ machines ∧ (∀ other ∈ machines · other = none ∨ other = ty)
-  | mixed → (∃ a, b ∈ machines · a ≠ none ∧ b ≠ none ∧ a ≠ b)
+  | unheld → machines ⊆ { RunsOver.untyped }
+  | Instance.failed { @why } → (
+    RunsOver.failed { why } ∈ machines ∧ (∀ one ∈ machines · ¬ (one is typed))
+  )
+  | held { @ty } → (
+    RunsOver.typed { ty } ∈ machines
+    ∧ (∀ one ∈ machines · one is typed ⇒ one = RunsOver.typed { ty })
+  )
+  | mixed → (∃ a, b ∈ machines · a is typed ∧ b is typed ∧ a ≠ b)
 )
 rule r_machines_over_two_types_give_no_instance must then (
   ∀ a, b ∈ InstanceType
-  · instance_of({ a, b }) = (match a = b | true → Instance.held { ty = a } | false → Instance.mixed)
+  · a ≠ b ⇒ instance_of({ RunsOver.typed { ty = a }, RunsOver.typed { ty = b } }) = Instance.mixed
 )
-rule r_a_machine_that_failed_to_read_changes_no_instance must then (
-  ∀ a ∈ InstanceType · instance_of({ a, none }) = instance_of({ a })
+rule r_a_machine_that_failed_to_read_takes_no_instance_away must then (
+  ∀ ty ∈ InstanceType
+  · (
+    ∀ why ∈ Fault
+    · (
+      instance_of({ RunsOver.typed { ty }, RunsOver.failed { why } }) = Instance.held { ty }
+      ∧ instance_of({ RunsOver.untyped, RunsOver.failed { why } }) = Instance.failed { why }
+    )
+  )
 )
 
 fn carried_event(events: set[Sym], in_scope: bool, alone: bool) → Sym? ∈ Sym? where (

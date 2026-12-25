@@ -14,6 +14,7 @@ use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, ObligationRef, Promised, kind};
 use fair_sema::model::handles::{DefinitionRefinement, Kept, Own, Refinement, State, States};
 use fair_sema::model::place::Place;
+use fair_sema::model::start::Start;
 use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
 use fair_sema::term::Contract;
 use fair_syntax::NodeRef;
@@ -174,6 +175,14 @@ impl<'m, W: Theory<'m>> Locals<'m> for Known<'_, 'm, W> {
 }
 
 impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
+    /// Whether the rules of `start` hold in the model.
+    ///
+    /// # Errors
+    /// Why it does not compute.
+    pub fn holds_at_start(&mut self, start: &Start<'m>) -> Result<bool, ModelNoValue<'m>> {
+        todo!()
+    }
+
     /// Whether `rule` holds before any step, as the interpretation reads it.
     ///
     /// # Errors

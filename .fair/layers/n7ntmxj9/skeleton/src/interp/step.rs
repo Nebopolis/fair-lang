@@ -21,11 +21,12 @@ use fair_sema::model::handles::{
 };
 use fair_sema::model::machine::{Asked, Event, HeldWhen};
 use fair_sema::model::place::Place;
+use fair_sema::model::start::Start;
 use fair_sema::term::Contract;
 use fair_terms::{Callee, LocalRef, Logic, Passed, PlaceRef, ReadBy, StepMade, TermRef};
 use fair_types::asks::Ask;
 use fair_types::kind::TyId;
-use fair_value::NoValue;
+use fair_value::{Common, Interim, NoValue};
 
 use super::atom::{Atom, AtomOf, Run, Site};
 use super::case::Case;
@@ -37,8 +38,8 @@ use super::plan::{Made, Planned, StepPlan};
 use super::precondition::{CallCheck, CallIndex, CallRule, contract_post_locals};
 use super::readback::ReadBack;
 use super::session::{
-    Across, BoundLocals, CallReading, Interpreting, Layer, LocalBound, MadeAt, Meaning, Opening,
-    Opens, Standing, StepGiven, Truthful, TypeIs,
+    Across, BoundLocals, CallReading, Instance, Interpreting, Layer, LocalBound, MadeAt, Meaning,
+    Meant, Opening, Opens, Standing, StepGiven, Truthful, TypeIs,
 };
 use super::theory::{Readout, Theory, World};
 use super::truths::{self, Reach, both, either, then};
@@ -579,6 +580,17 @@ impl<'m, W: World<'m>, H: Kept<'m>> Interpreting<'m, W, Across<'m, H>> {
         todo!()
     }
 
+    /// That the rule `contract` holds, between `moments`, of any one of the many
+    /// instances of the machine `of` there is once the step is taken.
+    fn kept_of_any(
+        &mut self,
+        (of, contract): (MachineRef<'m>, Contract<'m>),
+        moments: (Moment, Option<Moment>),
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        todo!()
+    }
+
     fn kept_after(&mut self, w: &mut W) -> Truthful<'m, W> {
         todo!()
     }
@@ -668,7 +680,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
 impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// The instance the bare names of the rule `contract` opens read: that
     /// of the machine it stands under, and else the frame's.
-    pub(super) fn standing_of(&self, contract: Contract<'_>) -> Place {
+    pub(super) fn standing_of(&self, contract: Contract<'_>) -> Instance<'m, W> {
         todo!()
     }
 
@@ -720,6 +732,74 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
 
     /// The truth of a deferred state rule at the moment before the step.
     pub(super) fn held_rule_truth(&mut self, rule: HeldRule<'m>, w: &mut W) -> W::Truth {
+        todo!()
+    }
+
+    /// That the rule of a state `rule` holds before any step: of any one of the
+    /// many instances of its machine, where none of them takes the step.
+    fn rule_before(&mut self, rule: HeldRule<'m>, w: &mut W) -> Truthful<'m, W> {
+        todo!()
+    }
+
+    /// That the rule of a state `contract` holds, before any step, of any one
+    /// of the many instances of the machine `of` there is.
+    fn before_of_any(
+        &mut self,
+        of: MachineRef<'m>,
+        contract: Contract<'m>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        todo!()
+    }
+
+    /// That the rule of a state `contract` holds, before any step, of each of
+    /// the many instances of the machine `of` there is.
+    fn before_of_every(
+        &mut self,
+        of: MachineRef<'m>,
+        contract: Contract<'m>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        todo!()
+    }
+
+    /// That `holds_of` says so, before any step, of each of the many instances
+    /// of the machine `of` there is.
+    fn of_each_instance(
+        &mut self,
+        of: MachineRef<'m>,
+        holds_of: impl Fn(&mut Self, Meant<'m, W>, &mut W) -> Truthful<'m, W>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        todo!()
+    }
+
+    /// Gives the domain that each machine `start` says is in an initial state
+    /// before any step, as is each instance of one that runs many, and the
+    /// instances it has there. Then that its rules hold, the last at once.
+    pub fn starts(&mut self, start: &Start<'m>, w: &mut W) {
+        todo!()
+    }
+
+    /// That `machine` is in an initial state before any step, as is each
+    /// instance of one that runs many.
+    fn in_initial(&mut self, machine: MachineRef<'m>, w: &mut W) -> Truthful<'m, W> {
+        todo!()
+    }
+
+    /// That the one instance of `machine` a step is asked of is in an initial
+    /// state before any step.
+    fn one_initial(&mut self, machine: MachineRef<'m>, w: &mut W) -> Truthful<'m, W> {
+        todo!()
+    }
+
+    /// Whether the state `held` is an initial one of `machine`.
+    fn is_initial(
+        &mut self,
+        machine: MachineRef<'m>,
+        held: &Meant<'m, W>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
         todo!()
     }
 
@@ -776,9 +856,34 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         todo!()
     }
 
+    /// That the collection `machine` runs over holds, at `moment`, what the
+    /// place `one` holds before the step.
+    fn is_member(
+        &mut self,
+        machine: MachineRef<'m>,
+        (one, moment): (&Place, Moment),
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        todo!()
+    }
+
+    /// That the collection `machine` runs over, `each` of the type `ty`, holds
+    /// the instance before the step, and after it holds what the calls left at
+    /// `called` without the instance.
+    fn step_removed(
+        &mut self,
+        machine: MachineRef<'m>,
+        (each, ty): (&Place, TyId),
+        called: Moment,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        todo!()
+    }
+
     /// That the collection the machine runs over holds the instance before
-    /// the step, and after it holds the instance as the step leaves it in
-    /// its place, with every other member as it was.
+    /// the step and once its calls are made, and after it holds the instance as
+    /// the step leaves it in its place, with every other member as the calls
+    /// left it.
     fn step_replaced(&mut self, machine: MachineRef<'m>, w: &mut W) -> Truthful<'m, W> {
         todo!()
     }

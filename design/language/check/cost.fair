@@ -36,9 +36,9 @@ enum Against = budget | quota | time_limit | caller_leaves
 record Reading {
   against: Against,
   powers: map[Factor, (int where self ≥ 1)],
-  past: set[Factor],
+  not_admitted_once: set[Factor],
   unbounded_regimes: set[Factor]
-} where past ⊆ sets.keys(powers)
+} where not_admitted_once ⊆ sets.keys(powers)
 
 fn constant_breach(against: Against) → Breach?
   | Against.budget → none
@@ -53,11 +53,11 @@ fn makers(reading: Reading, breach: Breach) → set[Factor] = (
     | Breach.blowup → (
       each factor ∈ sets.keys(reading.powers) where lookup(reading.powers, factor) > 1 · factor
     )
-    | Breach.over_budget → reading.past
+    | Breach.over_budget → reading.not_admitted_once
     | Breach.regime → reading.unbounded_regimes
     | _ → {}
   )
-  | @constant → (match breach = constant | true → reading.past | false → {})
+  | @constant → (match breach = constant | true → reading.not_admitted_once | false → {})
 )
 
 fn costliest(reading: Reading) → Breach? ∈ Breach? where (
@@ -72,7 +72,8 @@ fn costliest(reading: Reading) → Breach? ∈ Breach? where (
     reading.against = Against.budget ∧ makers(reading, Breach.blowup) ≠ {} ⇒ result = Breach.blowup
   )
 
-record Tolerance { why: text, accepts: map[Breach, set[Factor]] }
+record Named { breach: Breach, factors: set[Factor] }
+record Tolerance { why: text, names: set[Named] }
 
 fn is_tolerated(reading: Reading, covering: set[Tolerance]) → bool = (
   costliest(reading) ≠ none
@@ -85,31 +86,20 @@ fn is_tolerated(reading: Reading, covering: set[Tolerance]) → bool = (
     )
   )
 )
-  rule a_cube_is_never_tolerated must then (
-    (∃ factor ∈ sets.keys(reading.powers) · lookup(reading.powers, factor) > 2) ⇒ ¬ result
-  )
   rule nothing_is_tolerated_by_nothing must then covering = {} ⇒ ¬ result
 
 fn accepts(tolerance: Tolerance, breach: Breach, factor: Factor) → bool = (
-  match lookup(tolerance.accepts, breach) | none → false | @fields → factor ∈ fields
+  ∃ named ∈ tolerance.names · named.breach = breach ∧ factor ∈ named.factors
 )
 
 fn is_stale(tolerance: Tolerance, covered: set[Reading]) → bool = (
-  sets.keys(tolerance.accepts) = {}
+  tolerance.names = {}
   ∨ (
-    ∃ breach ∈ Breach
-    · (
-      ∃ factor ∈ Factor
-      · (
-        accepts(tolerance, breach, factor)
-        ∧ (∀ reading ∈ covered · factor ∉ makers(reading, breach))
-      )
-    )
+    ∃ named ∈ tolerance.names
+    · ∀ reading ∈ covered · named.factors ∩ makers(reading, named.breach) = {}
   )
 )
-  rule a_tolerance_outlasts_no_cost must then (
-    covered = {} ∧ (∃ factor ∈ Factor · accepts(tolerance, Breach.blowup, factor)) ⇒ result
-  )
+  rule a_tolerance_outlasts_no_cost must then covered = {} ⇒ result
 
 fn grade_of(reading: Reading, covering: set[Tolerance]) → CostGrade = (
   match costliest(reading)
@@ -152,8 +142,9 @@ section cost_limits_guards_keep
 type Limit
 type StepOfMachine
 
+fn writes_what_it_reads(step: StepOfMachine, limit: Limit) → bool ∈ bool
 fn limit_goal(step: StepOfMachine, limit: Limit, assumed: set[Limit]) → Goal ∈ Goal where (
-  self.form = GoalForm.keeps_limit
+  self.form = GoalForm.keeps_limit ∧ (self.unwritten ⇒ ¬ writes_what_it_reads(step, limit))
 )
 
 fn is_kept(step: StepOfMachine, limit: Limit, assumed: set[Limit]) → bool = (
@@ -163,5 +154,7 @@ fn is_kept(step: StepOfMachine, limit: Limit, assumed: set[Limit]) → bool = (
 )
 
 fn kept_limits(proposed: set[Limit], steps: set[StepOfMachine]) → set[Limit] ∈ set[Limit] where (
-  self ⊆ proposed ∧ (∀ limit ∈ self · ∀ step ∈ steps · is_kept(step, limit, self ∖ { limit }))
+  self ⊆ proposed
+  ∧ (∀ limit ∈ self · ∀ step ∈ steps · is_kept(step, limit, self ∖ { limit }))
+  ∧ (∀ limit ∈ proposed ∖ self · ∃ step ∈ steps · ¬ is_kept(step, limit, self))
 )

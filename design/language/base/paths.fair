@@ -517,7 +517,7 @@ pub enum ConflictMarker = ours | base | theirs | end
     | ">>>>>>>" → ConflictMarker.end
     | _ → none
   )
-  pub op held_in(raw: text) → bool = ∃ line ∈ split_lines(raw) · ConflictMarker.of(line) ≠ none
+  pub op held_in(raw: text) → bool = ∃ line ∈ parts(raw, "\n") · ConflictMarker.of(line) ≠ none
 
 fn without_line_end(line: text) → text = (
   match strings.ends_with(line, carriage_return)

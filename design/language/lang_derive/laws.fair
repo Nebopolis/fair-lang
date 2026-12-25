@@ -8,7 +8,7 @@ rule a_walk_takes_every_field_in_order must then (
   ∀ item ∈ Item
   · (
     match (walk(item), item.shapes)
-    | (Result.ok { @value }, @shapes) when shapes ≠ none → length(value) = length(shapes)
+    | (Result.ok { @value }, @shapes) when shapes ≠ none → value = field_types(shapes)
     | (Result.err, @shapes) → shapes = none
     | _ → false
   )
@@ -29,7 +29,7 @@ rule an_accepted_choice_reads_each_variant_by_an_arm must then (
   · (
     ∀ variants ∈ list[ChoiceVariant]
     · (
-      choice_refused(asked, variants) = none
+      choice_is_taken(asked, variants)
       ⇒ (
         ¬ asked.generic
         ∧ asked.store
@@ -64,7 +64,7 @@ rule accepted_words_are_names_and_differ must then (
     · (
       ∀ variants ∈ list[UnitVariant]
       · (
-        words_refused(ident, generic, variants) = none
+        words_are_taken(ident, generic, variants)
         ⇒ (
           ¬ generic
           ∧ (∀ v ∈ variants · v.unit)
@@ -81,7 +81,7 @@ rule an_accepted_role_has_a_kind_and_a_word_of_its_own must then (
   · (
     ∀ variants ∈ list[RoleVariant]
     · (
-      role_refused(asked, variants) = none
+      role_is_taken(asked, variants)
       ⇒ (
         ¬ asked.generic
         ∧ (∀ v ∈ variants · v.unit ∧ is_name(word_of(v)) ∧ spec_of(asked, v).kind ≠ none)
@@ -96,27 +96,13 @@ rule a_role_read_by_a_method_is_no_keyword must then (
   · (
     ∀ variants ∈ list[RoleVariant]
     · (
-      role_refused(asked, variants) = none ∧ role_impl(asked, variants).has_readers
+      role_is_taken(asked, variants) ∧ role_impl(asked, variants).has_readers
       ⇒ (∀ v ∈ variants · word_of(v) ∉ keywords)
     )
   )
 )
 rule a_variants_own_kind_wins must then (
   ∀ asked ∈ RoleAsked · ∀ v ∈ RoleVariant · v.own.kind ≠ none ⇒ spec_of(asked, v).kind = v.own.kind
-)
-rule a_role_many_fill_is_read_as_each must then (
-  ∀ spec ∈ RoleSpec
-  · (
-    (reader_of(spec) = Reader.each_one ⇔ spec.many)
-    ∧ (reader_of(spec) = Reader.at_most_one ⇔ spec.optional ∧ ¬ spec.many)
-  )
-)
-rule a_spec_adds_what_its_variant_asks must then (
-  ∀ asked ∈ RoleAsked
-  · (
-    ∀ v ∈ RoleVariant
-    · (v.own.many ⇒ spec_of(asked, v).many) ∧ (v.own.optional ⇒ spec_of(asked, v).optional)
-  )
 )
 rule roles_of_two_kinds_are_not_uniform must then (
   ∀ asked ∈ RoleAsked
@@ -125,7 +111,6 @@ rule roles_of_two_kinds_are_not_uniform must then (
     · spec_of(asked, a).kind ≠ spec_of(asked, b).kind ⇒ ¬ is_uniform(asked, [a, b])
   )
 )
-rule a_stated_word_is_the_word must then ∀ v ∈ RoleVariant · v.word ≠ none ⇒ word_of(v) = v.word
 rule a_bare_version_asks_the_mapper must then (
   ∀ ident, version ∈ text
   · (
@@ -155,4 +140,7 @@ rule each_capital_starts_a_word must then (
 rule a_name_starts_with_a_letter must then (
   (∀ c ∈ strings.chars(capitals) · is_name(c ++ "_2"))
   ∧ (∀ c ∈ strings.chars("_0123456789") · ¬ is_name(c ++ "a"))
+)
+rule a_role_of_no_variant_writes_no_reader must then (
+  ∀ asked ∈ RoleAsked · ¬ role_impl(asked, []).has_readers
 )

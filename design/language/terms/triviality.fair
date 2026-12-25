@@ -6,7 +6,28 @@ use std.sets
 section what_a_shape_settles
 
 pub type Env
-fn holds_in(t: TermRef, env: Env) → bool? ∈ bool?
+fn holds_in(t: TermRef, env: Env) → bool? ∈ bool? where (
+  match (t.form, t.parts)
+  | (known { written = truth { @holds } }, _) → self = holds
+  | (narrowed, [@inner]) → self = holds_in(inner, env)
+  | (operation { how = coerce { etc } }, [@inner]) → self = holds_in(inner, env)
+  | (operation { how = negation { etc } }, [@a]) → (
+    match holds_in(a, env) | none → self = none | @told → self ≠ none ∧ self ≠ told
+  )
+  | (operation { how = equal }, [@a, @b]) → same_in(a, b, env) ⇒ self ≠ false
+  | (operation { how = logic { @join } }, [@a, @b]) → (
+    match (holds_in(a, env), holds_in(b, env))
+    | (@l, @r) when l ≠ none ∧ r ≠ none → self = none ∨ self = apply(join, l, r)
+    | (@l, _) when l ≠ none → (
+      self = none ∨ settled_left(join, l) = none ∨ self = settled_left(join, l)
+    )
+    | (_, @r) when r ≠ none → (
+      self = none ∨ settled_right(join, r) = none ∨ self = settled_right(join, r)
+    )
+    | _ → self = none
+  )
+  | _ → true
+)
   via observed.observed
 fn same_in(a: TermRef, b: TermRef, env: Env) → bool ∈ bool where shape_of(a) = shape_of(b) ⇒ self
   via observed.observed
@@ -28,17 +49,37 @@ pub fn bare(t: TermRef) → TermRef
   | TermRef { form = operation { how = coerce { etc } }, parts = [@inner], etc } → bare(inner)
   | @t → t
   rule only_a_wrapper_is_peeled must then result ≠ t ⇒ t.parts = [] ∨ length(t.parts) = 1
+pub fn read_unchanged(t: TermRef) → TermRef
+  | TermRef { form = narrowed, parts = [@inner], etc } → read_unchanged(inner)
+  | TermRef {
+    form = operation { how = coerce { changes_value = false } },
+    parts = [@inner],
+    etc
+  } → read_unchanged(inner)
+  | @t → t
+  rule a_term_whose_value_changes_is_not_looked_through must then (
+    t.form = Form.operation { how = coerce { changes_value = true } } ⇒ result = t
+  )
+pub fn declared(t: TermRef) → TermRef
+  | TermRef { form = narrowed, parts = [@inner], etc } → declared(inner)
+  | @t → t
 
 pub fn root_truth(t: TermRef) → bool? ∈ bool? where (
   (self ≠ none ⇒ (∀ env ∈ Env · holds_in(t, env) = self ∨ holds_in(t, env) = none))
   ∧ (
     match (t.form, t.parts)
     | (known { written = truth { @holds } }, _) → self = holds
+    | (narrowed, [@inner]) → self = root_truth(inner)
+    | (operation { how = coerce { etc } }, [@inner]) → self = root_truth(inner)
+    | (operation { how = negation { etc } }, [@inner]) → (
+      self = (match root_truth(inner) | none → none | @told → ¬ told)
+    )
     | (operation { how = equal }, [@a, @b]) → structurally_eq(a, b) ⇒ self = true
     | (operation { how = logic { @join } }, [@a, @b]) → (
       match (root_truth(a), root_truth(b))
       | (@l, @r) when l ≠ none ∧ r ≠ none → self = apply(join, l, r)
       | (@l, _) when l ≠ none → settled_left(join, l) ≠ none ⇒ self = settled_left(join, l)
+      | (_, @r) when r ≠ none → settled_right(join, r) ≠ none ⇒ self = settled_right(join, r)
       | _ → true
     )
     | _ → true
@@ -68,9 +109,19 @@ section bodies_that_say_nothing
 
 fn folded(t: TermRef) → EvalValue? ∈ EvalValue?
   via observed.observed
-fn outputs(one: TermRef, arms: list[Arm]) → list[TermRef] ∈ list[TermRef] where (
-  length(self) = length(arms) ∧ (∀ o ∈ self · o ∈ one.parts)
+fn outputs(one: TermRef, arms: list[Arm]) → list[TermRef] = outputs_in(
+  drop(one.parts, length(one.parts) - (sum arm ∈ arms · match arm.guarded | true → 2 | false → 1)),
+  arms
 )
+fn outputs_in(parts: list[TermRef], arms: list[Arm]) → list[TermRef]
+  | _, [] → []
+  | [_, @value, ...@after], [Arm { guarded = true, etc }, ...@rest] → (
+    [value] ++ outputs_in(after, rest)
+  )
+  | [@value, ...@after], [Arm { guarded = false, etc }, ...@rest] → (
+    [value] ++ outputs_in(after, rest)
+  )
+  | _, _ → []
 pub fn has_constant_output_match(t: TermRef) → bool ∈ bool where (
   self
   ⇔ (
@@ -100,7 +151,7 @@ pub fn is_degenerate_fn(
   | _ → check_unused_params ∧ (∃ p ∈ params · ¬ starts_with(p.name, "_") ∧ is_unread(p, body))
 )
   rule a_choice_left_to_the_code_is_no_empty_body must then (
-    bare(body).form = undecided { how = among { it = none } } ⇒ ¬ result
+    match bare(body).form | undecided { how = among { etc } } → ¬ result | _ → true
   )
 fn is_unread(p: LocalRef, body: TermRef) = (
   match reads_locals(body) | none → false | @read → p ∉ read
@@ -141,9 +192,30 @@ fn reads_local(d: TermRef, one: LocalRef) = (
   | _ → false
 )
 pub fn is_literal_only_rule_body(t: TermRef) → bool ∈ bool where (
-  self
-  ⇒ (
-    ∃ d ∈ descendants(t)
-    · match d.form | call { callee = function { etc }, etc } → d.parts ≠ [] | _ → false
+  (self ⇒ (∃ d ∈ descendants(t) · calls_with_arguments(d)))
+  ∧ (
+    (∀ d ∈ descendants(t) · ¬ (d.form is binder ∨ d.form is error))
+    ⇒ self
+    ⇔ (
+      (∃ d ∈ descendants(t) · calls_with_arguments(d))
+      ∧ ¬ (∃ d ∈ descendants(t) · reads_the_design(d) ∨ atoms_named(d.form) ≠ {})
+    )
   )
+)
+fn calls_with_arguments(d: TermRef) = (
+  match d.form | call { callee = function { etc }, etc } → d.parts ≠ [] | _ → false
+)
+fn reads_the_design(d: TermRef) = (
+  match d.form
+  | { atom, local, held, primed, gave, temporal, undecided } → true
+  | call { etc } → ¬ calls_with_arguments(d)
+  | known { @written } → (
+    written is name ∨ written is member_path ∨ written is a_type ∨ written is a_check
+  )
+  | operation { @how } → (
+    how is read_field
+    ∨ how is arm_field
+    ∨ (match how | make { of = a_record { etc }, etc } → true | _ → false)
+  )
+  | _ → false
 )

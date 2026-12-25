@@ -26,7 +26,7 @@ pub enum Command =
     product: bool = false,
     tlc: bool = false,
     z3: bool = false,
-    z3_seconds: (int where self ≥ 0) = 5,
+    z3_seconds: (int where self ≥ 0) = z3_wait,
     z3_std: bool = false,
     probes: bool = false,
     probes_dir: path? = none,
@@ -81,6 +81,8 @@ pub enum Command =
   | version
   via program { name = "fair" }
 
+const z3_wait: int = 5
+
 pub type DirThenPart = list[text] where length(self) ≤ 2
 fn part_asked(at: DirThenPart) → text? = nth(at, 1)
 fn dir_asked(at: DirThenPart) → text = match first(at) | none → "design" | @dir → dir
@@ -91,7 +93,15 @@ rule r_one_place_alone_is_the_folder must then (
 pub enum Listed = off_path | unreferenced
 fn clashes(c: Command) → bool = (
   match c
-  | Command.verify { z3 = false, z3_std = true, etc } → true
+  | Command.verify {
+    require_coverage = true,
+    traces = none,
+    probes = false,
+    probes_dir = none,
+    write_probes = false,
+    etc
+  } → true
+  | Command.verify { z3 = false, @z3_seconds, @z3_std, etc } → z3_std ∨ z3_seconds ≠ z3_wait
   | Command.questions { known = none, std = true, etc } → true
   | Command.questions { @known, laws = true, @judged, etc } → known ≠ none ∨ judged
   | Command.questions { @known, judged = true, etc } → known ≠ none
@@ -109,8 +119,10 @@ pub enum Outcome =
 enum Part = well | wrong | nothing_there
 enum Fault =
   | language { error: Error }
+  | unread_design
   | trace_file { fault: TraceFileFault }
   | probe_table { error: TableError }
+  | world { why: text }
 
 enum Seen =
   | findings { found: list[Finding] }
@@ -125,6 +137,7 @@ enum Seen =
   | probes { seen: list[ProbeObservation], coverage: ProbeCoverage }
   | crossed { crossing: Crossing }
   | left_out { files: (set[path] where self ≠ {}) }
+  | unregistered { kinds: (list[text] where self ≠ []) }
   | told
   | faulted { why: Fault }
 
@@ -146,9 +159,13 @@ fn part_of(c: Command, seen: Seen) → Part = (
   | Seen.crossed { @crossing } → crossed_part(crossing)
   | Seen.faulted { etc } → Part.nothing_there
   | Seen.left_out { etc } → Part.wrong
+  | Seen.unregistered { etc } → Part.wrong
   | _ → Part.well
 )
 
+fn lack_seen(folder: path, files: set[path]?) → NoDesign? = (
+  match files | none → NoDesign.missing(folder) | @held → NoDesign.of(folder, held)
+)
 fn outcome_of(c: Command, no_design: NoDesign?, seen: list[Seen]) → Outcome = (
   match (
     clashes(c)
@@ -166,6 +183,9 @@ rule r_no_command_answers_for_a_folder_that_holds_no_design must then (
     ∀ why ∈ NoDesign
     · ∀ seen ∈ list[Seen] · reads_a_design(c) ⇒ outcome_of(c, why, seen) = Outcome.refused
   )
+)
+rule r_a_folder_that_is_not_there_or_holds_no_file_lacks_a_design must then (
+  ∀ folder ∈ path · lack_seen(folder, none) ≠ none ∧ lack_seen(folder, {}) ≠ none
 )
 rule r_a_command_that_could_not_do_its_work_never_passes must then (
   ∀ c ∈ Command

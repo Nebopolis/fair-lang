@@ -84,7 +84,7 @@ deliver.page getting_started_page {
     "For a first user who has fair installed and has never written a design. Walk from an empty folder to a checked design in the order of docs.first_steps.steps: write the refund types and function of examples/refund, format, check, break the function so that a rule fails, read the counterexample, repair it, then write the machine of examples/door, verify it, and check a trace. Show each file whole, each command and its output. Explain each form in one or two sentences where it first appears. End with links to the examples, the usage page and crates/language/fair-lang/LANGUAGE.md."
     ++ how_pages_are_written
   ),
-  covers = { docs.first_steps.the_first_design, model.TraceEvent, language.RowOutcome }
+  covers = { docs.first_steps.the_first_design, model.TraceEvent, language.check.RowOutcome }
 }
 
 deliver.page api_page {
@@ -114,7 +114,7 @@ deliver.page api_page {
     language.DesignChange,
     language.Error,
     language.NoDesign,
-    language.ProverLimits,
+    language.prove.ProverLimits,
     language.MachineSpec,
     model.LoweredMachine,
     model.ModelChecker,

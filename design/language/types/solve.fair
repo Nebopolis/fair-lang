@@ -15,13 +15,35 @@ fn holds_var(ty: Ty, id: VarId) → bool
   | Ty.sum { @arms }, _ → (∃ one ∈ arms · holds_var(one, id))
   | Ty.holder { @args }, _ → (∃ one ∈ args · holds_var(one, id))
   | Ty.variants { @args }, _ → (∃ one ∈ args · holds_var(one, id))
+  | Ty.type_name { @named }, _ when named ≠ none → holds_var(named, id)
+  | Ty.template { @holes }, _ when holes ≠ none → holds_var(holes, id)
   | Ty.met { @interfaces }, _ → (∃ one ∈ interfaces · holds_var(one, id))
   | _, _ → false
 
 fn rebuilt(bound: map[VarId, Ty], ty: Ty) → Ty ∈ Ty where (
   (∀ id ∈ sets.keys(bound) · ¬ holds_var(self, id))
   ∧ ((∀ id ∈ sets.keys(bound) · ¬ holds_var(ty, id)) ⇒ self = ty)
+  ∧ self = rebuilt_by_form(bound, ty)
 )
+
+fn rebuilt_by_form(bound: map[VarId, Ty], ty: Ty) → Ty
+  | _, Ty.open_var { @id } → (match lookup(bound, id) | none → ty | @to → rebuilt(bound, to))
+  | _, Ty.optional { @inner } → optional_type(rebuilt(bound, inner))
+  | _, Ty.refined { @inner, @refine } → refined_type(rebuilt(bound, inner), refine)
+  | _, Ty.list_of { @element } → list_type(rebuilt(bound, element))
+  | _, Ty.set_of { @element } → set_type(rebuilt(bound, element))
+  | _, Ty.map_of { key = @k, value = @v } → map_type(rebuilt(bound, k), rebuilt(bound, v))
+  | _, Ty.tuple { @elements } → tuple_type(each one ∈ elements · rebuilt(bound, one))
+  | _, Ty.sum { @arms } → sum_type(sets.set_of(each one ∈ arms · rebuilt(bound, one)))
+  | _, Ty.holder { @of_sym, @args } → holder_type(of_sym, each one ∈ args · rebuilt(bound, one))
+  | _, Ty.variants { @of_sym, @args, @held, @whole } → or_first_error(
+    Ty.variants { of_sym, args = each one ∈ args · rebuilt(bound, one), held, whole },
+    each one ∈ args · rebuilt(bound, one)
+  )
+  | _, Ty.met { @interfaces } → Ty.met { interfaces = each one ∈ interfaces · rebuilt(bound, one) }
+  | _, Ty.type_name { @named } when named ≠ none → Ty.type_name { named = rebuilt(bound, named) }
+  | _, Ty.template { @holes } when holes ≠ none → Ty.template { holes = rebuilt(bound, holes) }
+  | _, _ → ty
 
 pub opaque record Bindings {
   bound: map[VarId, Ty] = {},
@@ -42,8 +64,10 @@ pub opaque record Bindings {
       )
       | (@itself, _) → result = itself ∧ self.bound' = self.bound ∧ self.trail' = self.trail
     )
-  pub op open_trial(self) writes self.trials
-    rule a_trial_nests_in_the_one_around_it must then self.trials' = self.trials + 1
+  pub op open_trial(self) → int writes self.trials
+    rule a_trial_nests_in_the_one_around_it must then (
+      self.trials' = self.trials + 1 ∧ result = length(self.trail)
+    )
   pub op keep_trial(self) writes self.trials, self.trail
     rule the_outermost_trial_forgets_its_trail must then (
       self.trials ≥ 1
@@ -52,8 +76,9 @@ pub opaque record Bindings {
     )
   pub op rolled_back(self, mark: int) → Bindings
     rule only_what_the_trial_solved_is_undone must then (
-      result.trail = take(self.trail, mark)
-      ∧ result.trials = self.trials
+      self.trials ≥ 1
+      ∧ result.trail = (match self.trials = 1 | true → [] | false → take(self.trail, mark))
+      ∧ result.trials = self.trials - 1
       ∧ (
         ∀ id ∈ VarId
         · (
@@ -76,6 +101,7 @@ pub rule r_a_dropped_trial_leaves_what_stood_before_it must then (
       ∀ to ∈ Ty
       · (
         lookup(was.bound, id) = none
+        ∧ tried.trials = was.trials + 1
         ∧ solves(was.bound, tried.bound, id, to)
         ∧ tried.trail = was.trail ++ [id]
         ⇒ lookup(tried.rolled_back(length(was.trail)).bound, other) = lookup(was.bound, other)

@@ -81,7 +81,8 @@ enum OpenInputsOutcome<'m, 's> {
     Advance {
         next: Search<'m>,
         numbers: bool,
-        facts: Vec<Sx<'s, BoolS>>,
+        /// Each part of the inputs gone past, as what holds of them there.
+        past: Vec<Sx<'s, BoolS>>,
     },
 }
 
@@ -427,7 +428,7 @@ enum Search<'m> {
     /// The first break passed rested on a write no rule of the step gives.
     Unstated(ReadOpen<'m>),
     /// A break of a stated question passed whose value no fact states.
-    Kept,
+    Free,
 }
 
 impl<'m> Search<'m> {
@@ -435,25 +436,26 @@ impl<'m> Search<'m> {
     fn past(self, next: Search<'m>) -> Search<'m> {
         match self {
             Search::Fresh => next,
-            Search::Unstated(_) | Search::Kept => self,
+            Search::Unstated(_) | Search::Free => self,
         }
     }
 
-    /// The verdict where the solver proved the goal, with what the proof
-    /// used.
+    /// The verdict where the solver proved the goal but for the inputs the
+    /// search went past, with what the proof used.
     fn proved(self, used: &[Source<'m>]) -> Concluding<'m> {
         match self {
             Search::Fresh => Ok(Concluded::Holds(Evidence::proved(used))),
-            Search::Unstated(_) | Search::Kept => self.exhausted(),
+            Search::Unstated(why) => Err(Blocker::Unstated(why.words()).into()),
+            Search::Free => Ok(Concluded::Holds(Evidence::Kept)),
         }
     }
 
-    /// The verdict where no model is left to go past.
-    fn exhausted(self) -> Concluding<'m> {
+    /// The verdict where the search ends before the solver has answered of
+    /// every input.
+    fn given_up(self) -> NoTerm<'m> {
         match self {
-            Search::Fresh => Err(Blocker::Refinements(MOST_REFINED).into()),
-            Search::Unstated(why) => Err(Blocker::Unstated(why.words()).into()),
-            Search::Kept => Ok(Concluded::Holds(Evidence::Kept)),
+            Search::Fresh | Search::Free => Blocker::Refinements(MOST_REFINED).into(),
+            Search::Unstated(why) => Blocker::Unstated(why.words()).into(),
         }
     }
 }
@@ -880,17 +882,30 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             Some(other) => ModelRead::of(&self.domain, model).left_open(other)?,
             None => None,
         };
-        let next = match refuting {
-            Refuting::Rule => open.map(Search::Unstated),
-            Refuting::Stated => (open.is_some() || other.is_some()).then_some(Search::Kept),
-        };
-        Ok(match next {
-            Some(next) => OpenInputsOutcome::Advance {
-                next,
-                numbers: inputs.given.numbers,
-                facts: inputs.given.facts,
+        let numbers = inputs.given.numbers;
+        let these = self.domain.engine.and(&inputs.given.facts);
+        Ok(match (refuting, other) {
+            (Refuting::Rule, _) => match open {
+                Some(open) => OpenInputsOutcome::Advance {
+                    next: Search::Unstated(open),
+                    numbers,
+                    past: vec![these],
+                },
+                None => OpenInputsOutcome::Confirmed,
             },
-            None => OpenInputsOutcome::Confirmed,
+            // Wherever the facts allow what this model gives the values the step
+            // makes, those inputs keep the goal as these do.
+            (Refuting::Stated, Some(other)) => {
+                let alike = self
+                    .domain
+                    .kept_by(&other, asked, &state.active_goal_givens)?;
+                OpenInputsOutcome::Advance {
+                    next: Search::Free,
+                    numbers,
+                    past: vec![these, alike],
+                }
+            }
+            (Refuting::Stated, None) => OpenInputsOutcome::Confirmed,
         })
     }
 
@@ -1091,12 +1106,17 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                 continue;
             }
             if confirmed.is_ok() {
+                // A value that keeps the goal is one only where it meets every definition.
+                if refuting == Refuting::Stated && state.defer_defines {
+                    state.defer_defines = false;
+                    continue;
+                }
                 match self.check_open_inputs(s, refuting, &model, asked, &mut state)? {
                     OpenInputsOutcome::HoldsKept => return Ok(Concluded::Holds(Evidence::Kept)),
                     OpenInputsOutcome::Advance {
                         next,
                         numbers,
-                        facts,
+                        past,
                     } => {
                         search = search.past(next);
                         if numbers {
@@ -1105,8 +1125,9 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                                 break;
                             }
                         }
-                        let these = self.domain.engine.and(&facts);
-                        state.learnt.push(self.domain.engine.not(these));
+                        for inputs in past {
+                            state.learnt.push(self.domain.engine.not(inputs));
+                        }
                         continue;
                     }
                     OpenInputsOutcome::Confirmed => {}
@@ -1116,7 +1137,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         }
         match lacked {
             Some(why) => self.domain.confirmed_by(refuting, Err(why)),
-            None => search.exhausted(),
+            None => Err(search.given_up()),
         }
     }
 }
@@ -1208,13 +1229,7 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
 
     /// The entity the interpreter asked a fresh value of that `key` names.
     fn entity(&self, key: &SolverKey) -> Option<&Entity<'m>> {
-        match key {
-            SolverKey::Entity(nth) => {
-                let at = usize::try_from(*nth).ok()?;
-                self.entities.get(at).map(|(entity, _)| entity)
-            }
-            SolverKey::Own(_) => None,
-        }
+        named_by(&self.entities, key)
     }
 
     /// Whether the variable of `key` stands for an input of the step.
@@ -1222,19 +1237,24 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         self.entity(key).is_some_and(Entity::is_input)
     }
 
+    /// Whether the variable of `key` stands for a value the step makes.
+    fn is_made(&self, key: &SolverKey) -> bool {
+        self.entity(key).is_some_and(|entity| !entity.is_input())
+    }
+
     /// The cone of `asked` among `given`: `asked`, and each given that
     /// reads a value the step makes which a term of the cone reads. A given
     /// outside it reads no value the step makes that the cone reads, so it
     /// constrains the inputs alone, or values the cone does not read, and
     /// holds wherever the inputs it reads have the values a model gave them.
-    fn cone(&self, asked: Sx<'s, BoolS>, given: &[Sx<'s, BoolS>]) -> Vec<Term<'s>> {
+    fn cone(&self, asked: Sx<'s, BoolS>, given: &[Sx<'s, BoolS>]) -> Vec<Sx<'s, BoolS>> {
         let reads: Vec<Vec<&SolverKey>> = (given.iter())
             .map(|one| self.engine.reads(&[Term::from(*one)]))
             .collect();
-        let made = |key: &&SolverKey| self.entity(key).is_some_and(|entity| !entity.is_input());
+        let made = |key: &&SolverKey| self.is_made(key);
         let seed = self.engine.reads(&[Term::from(asked)]);
         let mut made_read: HashSet<&SolverKey> = seed.into_iter().filter(made).collect();
-        let mut cone = vec![Term::from(asked)];
+        let mut cone = vec![asked];
         let mut joined = vec![false; reads.len()];
         let mut changed = true;
         while changed {
@@ -1245,7 +1265,7 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
                 }
                 joined[at] = true;
                 changed = true;
-                cone.push(Term::from(given[at]));
+                cone.push(given[at]);
                 made_read.extend(keys.iter().copied().filter(made));
             }
         }
@@ -1267,7 +1287,8 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
             return None;
         }
         let cone = self.cone(asked, given);
-        let read = self.engine.inputs(&cone, &|key| self.is_input(key));
+        let terms: Vec<Term<'s>> = cone.iter().map(|truth| Term::from(*truth)).collect();
+        let read = self.engine.inputs(&terms, &|key| self.is_input(key));
         let given = match self.engine.diagram(model, &read) {
             Ok(diagram) => diagram,
             Err(why) => return Some(Err(why.into())),
@@ -1278,11 +1299,25 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         }))
     }
 
+    /// What must hold of the inputs for the values `model` gives what the
+    /// step makes to meet `asked` and each given in its cone.
+    fn kept_by(
+        &mut self,
+        model: &Model<'s>,
+        asked: Sx<'s, BoolS>,
+        given: &[Sx<'s, BoolS>],
+    ) -> Result<Sx<'s, BoolS>, NoTerm<'m>> {
+        let truths = self.cone(asked, given);
+        let entities = &self.entities;
+        let made = |key: &SolverKey| named_by(entities, key).is_some_and(|one| !one.is_input());
+        let truths = self.engine.at_values(model, &truths, &made)?;
+        Ok(self.engine.and(&truths))
+    }
+
     /// What a confirmation comes to. Where evaluation shows the model of
     /// the goal itself is none and a call was read only by its contract
     /// because its body did not lower, that is why. A model that reads a write no rule gives
-    /// breaks nothing of a rule, and shows the givens of a stated question
-    /// hold, since that write may take any value.
+    /// breaks nothing of a rule, since that write may take any value.
     fn confirmed_by(
         &self,
         refuting: Refuting,
@@ -1291,11 +1326,25 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         match confirmed {
             Ok(witness) => match (refuting, self.goal.doubts.unstated.first()) {
                 (Refuting::Rule, Some(why)) => Err(Blocker::Unstated(why.words()).into()),
-                (Refuting::Stated, Some(_)) => Ok(Concluded::Holds(Evidence::Kept)),
-                (Refuting::Rule | Refuting::Stated, None) => Ok(Concluded::Breaks(witness)),
+                // No value of any write keeps a stated question at these inputs.
+                (Refuting::Stated, _) | (Refuting::Rule, None) => Ok(Concluded::Breaks(witness)),
             },
             Err(why) => Err(why.unconfirmed_by(self.goal.doubts.loose)),
         }
+    }
+}
+
+/// The entity of `entities` that `key` names.
+fn named_by<'e, 'm>(
+    entities: &'e [(Entity<'m>, Term<'_>)],
+    key: &SolverKey,
+) -> Option<&'e Entity<'m>> {
+    match key {
+        SolverKey::Entity(nth) => {
+            let at = usize::try_from(*nth).ok()?;
+            entities.get(at).map(|(entity, _)| entity)
+        }
+        SolverKey::Own(_) => None,
     }
 }
 

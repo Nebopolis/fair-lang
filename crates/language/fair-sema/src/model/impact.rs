@@ -8,6 +8,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use fair_lang_base::{FileId, Id, Span};
+use fair_names::language::{OwnEnum as _, ProcessEvent};
 use fair_names::layer::DeclaredFiles;
 use fair_names::layout::LaidOut as _;
 use fair_names::symbols::{
@@ -25,7 +26,7 @@ use super::HasMachines as _;
 use super::applied::{AttrType, HasAttrs as _};
 use super::flow::{DataFlow, HasFlows as _};
 use super::handles::MachineRef;
-use super::machine::Home;
+use super::machine::{Across, Event, Home};
 use super::place::Place;
 use super::{Modelled, declared::kind};
 use crate::elaborated::{HasTerms as _, calls_reading_design, reads_nodes};
@@ -1052,8 +1053,17 @@ impl ImpactGraph {
             self.add_edge(Sym::from(rule_id), m_sym);
             self.add_asked(m_sym, Sym::from(rule_id));
         }
+        let process = model.signed().names().process_events();
+        let process = (ProcessEvent::VARIANTS.iter())
+            .map(|role| Event::Variant(process.variant(*role)))
+            .collect::<Vec<_>>();
         for held in &machine.of.rules {
             self.add_asked(m_sym, Sym::from(held.rule));
+            // The machine crashes and restarts only where a rule it is held to says so.
+            let names = |across: &Across| process.iter().any(|event| across.names(*event));
+            if held.over.across().is_some_and(names) {
+                self.add_edge(Sym::from(held.rule), m_sym);
+            }
         }
         let at_rest = model.rules_at_rest(machine.of.machine).iter();
         self.at_rest

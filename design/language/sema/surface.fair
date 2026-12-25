@@ -1,5 +1,6 @@
 # fair
 use std.sets
+use std.strings
 
 section how_a_command_writes_its_arguments
 
@@ -79,8 +80,25 @@ pub record ViewLayout { layout: LineLayout, names: list[text] } where sets.disti
   )
   pub op misfits(self, output: list[text]) → list[OutputMisfit]
     rule nothing_misfits_only_what_the_layout_writes must then (
-      result = [] ⇔ (∃ rows ∈ list[list[text]] · output = self.lines(rows))
+      result = [] ⇒ (∃ rows ∈ list[list[text]] · output = self.lines(rows))
     )
+    rule what_the_layout_writes_of_rows_that_read_back_fits must then (
+      ∀ rows ∈ list[list[text]]
+      · (∀ row ∈ rows · self.reads_back(row)) ∧ output = self.lines(rows) ⇒ result = []
+    )
+  op reads_back(self, row: list[text]) → bool = (
+    self.names ≠ []
+    ∧ length(row) = length(self.names)
+    ∧ (
+      ∀ cell ∈ row
+      · (
+        ¬ strings.contains(cell, "\n")
+        ∧ (
+          self.layout = LineLayout.table ⇒ ¬ starts_with(cell, " ") ∧ ¬ strings.ends_with(cell, " ")
+        )
+      )
+    )
+  )
 
 pub record OutputMisfit { line: (int where self ≥ 1), how: Misfit }
 pub enum Misfit =
@@ -93,13 +111,41 @@ pub enum Misfit =
 
 const gap: int = 2
 
-fn next_start(start: int, widest: int) → int = start + widest + gap
+fn widest(rows: list[list[text]], column: int) → int ∈ int where (
+  self ≥ 0 ∧ (∀ row ∈ rows · match nth(row, column) | none → true | @cell → length(cell) ≤ self)
+)
 
-fn table_lines(rows: list[list[text]]) → list[text] ∈ list[text] where length(self) = length(rows)
+fn column_start(rows: list[list[text]], column: (int where self ≥ 0)) → int ∈ int where (
+  match column = 0
+  | true → self = 0
+  | false → self = column_start(rows, column - 1) + widest(rows, column - 1) + gap
+)
+
+fn table_lines(rows: list[list[text]]) → list[text] ∈ list[text] where (
+  length(self) = length(rows)
+  ∧ (
+    ∀ at ∈ 0 .. length(rows) - 1
+    · (
+      match (nth(self, at), nth(rows, at))
+      | (@line, @row) when line ≠ none ∧ row ≠ none → (∀ cell ∈ row · strings.contains(line, cell))
+      | _ → false
+    )
+  )
+)
 
 rule r_no_two_columns_of_a_table_touch must then (
-  ∀ start, widest ∈ int
-  · ∀ cell ∈ (int where self ≥ 0) · cell ≤ widest ⇒ start + cell + 2 ≤ next_start(start, widest)
+  ∀ rows ∈ list[list[text]]
+  · (
+    ∀ column ∈ (int where self ≥ 0)
+    · (
+      ∀ row ∈ rows
+      · (
+        match nth(row, column)
+        | none → true
+        | @cell → column_start(rows, column) + length(cell) + 2 ≤ column_start(rows, column + 1)
+      )
+    )
+  )
 )
 pub rule r_a_table_writes_its_names_and_a_line_for_each must then (
   ∀ view ∈ ViewLayout

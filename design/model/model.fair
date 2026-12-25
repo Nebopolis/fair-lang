@@ -3,7 +3,9 @@ via deliver.code { path = "../crates/fair-model", adopted = true, lang = rust }
 use std.graph
 use std.sets
 use std.strings
-use language { Design, MachineInvariant, MachineSpec, MachineTransition, StateFieldSpec, machines }
+use language { Design, MachineCase, MachineInvariant, MachinePair, MachineSpec, MachineTransition }
+use language { machines }
+use language.sema { StateFieldSpec }
 
 section lowering
 
@@ -15,7 +17,10 @@ pub record LoweredMachine {
   terminal: list[text],
   events: list[text],
   transitions: list[MachineTransition],
+  exits: list[MachineCase],
+  stays: list[MachinePair],
   finite_fields: list[StateFieldSpec],
+  defaults: map[text, text],
   inputs: list[StateFieldSpec],
   invariants: list[MachineInvariant],
   state_fields: list[text],
@@ -24,25 +29,34 @@ pub record LoweredMachine {
   tla: text,
   cfg: text
 }
-pub fn lower_machine(spec: MachineSpec) → LoweredMachine = LoweredMachine {
+pub fn lower_machine(spec: MachineSpec) → LoweredMachine = lower_as(spec, tla_ident(spec.name))
+fn lower_as(
+  spec: MachineSpec,
+  module_name: (text where is_tla_name(self))
+) → LoweredMachine = LoweredMachine {
   source_name = spec.name,
-  module_name = tla_ident(spec.name),
+  module_name,
   states = spec.states,
   initial = spec.initial,
   terminal = spec.terminal,
   events = spec.events,
   transitions = spec.transitions,
+  exits = spec.exits,
+  stays = spec.stays(),
   finite_fields = spec.finite_fields,
+  defaults = spec.defaults,
   inputs = spec.inputs,
   invariants = spec.invariants,
   state_fields = spec.state_fields,
   phase_field = spec.phase_field,
   refines = spec.refines,
-  tla = tla_text(spec),
+  tla = tla_text(spec, module_name),
   cfg = cfg_text(spec)
 }
-pub fn lower_design(design: Design) → list[LoweredMachine] = (
-  each spec ∈ machines(design) · lower_machine(spec)
+pub fn lower_design(design: Design) → list[LoweredMachine] ∈ list[LoweredMachine] where (
+  (each m ∈ self · m.source_name) = (each spec ∈ machines(design) · spec.name)
+  ∧ (∀ m ∈ self · ∃ spec ∈ machines(design) · m = lower_as(spec, m.module_name))
+  ∧ sets.distinct(each m ∈ self · m.module_name)
 )
 pub fn emit_lowered(lowered: list[LoweredMachine]) → list[text] = flatten(
   each m ∈ lowered · [m.module_name ++ ".tla", m.module_name ++ ".cfg"]
@@ -56,11 +70,19 @@ fn starts_with_digit(raw: text) → bool = (
   ∃ d ∈ ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"] · starts_with(raw, d)
 )
 fn is_word_run(raw: text) → bool = ∀ c ∈ strings.chars(raw) · c ∈ tla_letters
-fn tla_text(spec: MachineSpec) → text ∈ text where starts_with(
-  self,
-  "---- MODULE " ++ tla_ident(spec.name) ++ " ----\n"
+fn action_name(t: MachineTransition) → text = (
+  "Step_" ++ tla_ident(t.from) ++ "_" ++ tla_ident(t.event) ++ "_" ++ tla_ident(t.to)
 )
-fn cfg_text(spec: MachineSpec) → text ∈ text where starts_with(self, "SPECIFICATION Spec\n")
+fn invariant_name(i: MachineInvariant) → text = "Inv_" ++ tla_ident(i.name)
+fn tla_text(spec: MachineSpec, module_name: text) → text ∈ text where (
+  starts_with(self, "---- MODULE " ++ module_name ++ " ----\n")
+  ∧ (∀ t ∈ spec.transitions · strings.contains(self, action_name(t)))
+  ∧ (∀ i ∈ spec.invariants · strings.contains(self, invariant_name(i)))
+)
+fn cfg_text(spec: MachineSpec) → text ∈ text where (
+  starts_with(self, "SPECIFICATION Spec\n")
+  ∧ (∀ i ∈ spec.invariants · strings.contains(self, "INVARIANT " ++ invariant_name(i)))
+)
 
 section checking_one_machine
 
@@ -74,7 +96,7 @@ pub record BuiltinChecker {}
 
 pub record TlcChecker { jar: path? }
   provides ModelChecker
-    op check = tlc_outcome(tlc_end(this.jar, input))
+    op check = tlc_outcome(tlc_end(this.jar, input, tlc_wait))
 
 pub record Cut { states: bool, successors: bool } where states ∨ successors
 pub record TraceStep { state: text, event: text }
@@ -108,10 +130,7 @@ pub fn check_product(
 ) → ProductOutcome ∈ ProductOutcome where product_found(machines, max_states, self)
 pub fn check_interacting_products(machines: list[LoweredMachine], max_states: int) → list[
   (list[text], ProductOutcome)
-] ∈ list[(list[text], ProductOutcome)] where (
-  ∀ found ∈ self
-  · (
-    ∃ cluster ∈ clusters(machines)
-    · found = (each m ∈ cluster · m.source_name, check_product(cluster, max_states))
-  )
+] = (
+  each cluster ∈ clusters(machines)
+  · (each m ∈ cluster · m.source_name, check_product(cluster, max_states))
 )

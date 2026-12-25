@@ -1,5 +1,5 @@
 # fair
-use language.names { ComponentId, SubsetId, Sym, VariantId }
+use language.names { ComponentId, MachineId, ProcessEvent, SubsetId, Sym, VariantId }
 use language.syntax { Grade }
 use language.terms { ReadDepth }
 use std.sets
@@ -34,24 +34,48 @@ rule r_a_rule_of_a_component_is_near_no_other_components_machine must then (
   )
 )
 
-record StatedRule { route: Route, reads: Reach, near: bool }
+record StatedRule { route: Route, reads: Reach, primes: Reach, place: RulePlace }
+  op is_over_one_state(self) → bool = (
+    self.route.held_depth() = ReadDepth.state ∧ self.route.rule.on = []
+  )
   op is_assumed_before_a_step(self) → bool = (
-    self.route.held_depth() = ReadDepth.state
-    ∧ self.route.rule.on = []
-    ∧ self.route.rule.grade ≠ Grade.may
+    self.is_over_one_state() ∧ self.route.rule.grade ≠ Grade.may
+  )
+  op reads_after(self) → Reach = (
+    match self.is_over_one_state() | true → self.reads | false → self.primes
+  )
+  op names(self, id: VariantId) → bool = (
+    ∃ taken ∈ self.route.rule.on · taken.occasion = Occasion.event { id }
+  )
+  op stops_on(self, process: ProcessIds) → set[ProcessEvent] = (
+    (match self.names(process.restarted) | true → { ProcessEvent.restarted } | false → {})
+    ∪ (match self.names(process.crashed) | true → { ProcessEvent.crashed } | false → {})
   )
   op named_events(self, held: map[SubsetId, set[VariantId]]) → set[Event] = sets.union_all(
     each taken ∈ sets.set_of(self.route.rule.on) · taken.occasion.named_events(held)
   )
 
-record Holding { model: MachineModel, clock: Place, held: map[SubsetId, set[VariantId]] }
+record RunsOver { one: Place, many: Place? }
+
+enum GivenOf = as_it_stands | any_one | each_one
+
+record Holding {
+  model: MachineModel,
+  others: map[MachineId, RunsOver],
+  home: Home,
+  declared_in: Sym,
+  clock: Place,
+  process: ProcessIds,
+  held: map[SubsetId, set[VariantId]]
+}
+  op near(self, stated: StatedRule) → bool = is_near(stated.place, self.home, self.declared_in)
   op may_change(self, step: Step, `reads`: Reach) → bool = (
     step.writes.meets(`reads`)
     ∨ `reads`.meets_place(self.clock)
     ∨ (step.moves() ∧ `reads`.meets_place(self.model.state))
   )
   op writes_member(self, step: Step) → bool = (
-    ¬ step.ends()
+    self.model.collection ≠ none
     ∧ (
       (step.moves() ∧ self.model.instance.holds(self.model.state))
       ∨ step.writes.touches_under(self.model.instance)
@@ -68,6 +92,49 @@ record Holding { model: MachineModel, clock: Place, held: map[SubsetId, set[Vari
       )
     )
   )
+  op is_own(self, stated: StatedRule) → bool = (
+    stated.route.rule.stands = RuleStands.machine { of = self.model.id }
+  )
+  op stands_under(self, stated: StatedRule) → RunsOver? = (
+    match stated.route.rule.stands
+    | RuleStands.machine { @`of` } when `of` = self.model.id → RunsOver {
+      one = self.model.instance,
+      many = self.model.collection
+    }
+    | RuleStands.machine { @`of` } → lookup(self.others, `of`)
+    | _ → none
+  )
+  op one_of_many(self, stated: StatedRule) → RunsOver? = (
+    match self.stands_under(stated)
+    | @under when (
+      under ≠ none
+      ∧ under.many ≠ none
+      ∧ stated.route.rule.on = []
+      ∧ stated.reads.meets_place(under.one)
+    ) → under
+    | _ → none
+  )
+  op writes_the_many(self, stated: StatedRule) → bool = (
+    match self.stands_under(stated)
+    | @under when under ≠ none → (
+      match under.many | none → false | @many → self.is_written(Reach.places { each = { many } })
+    )
+    | _ → false
+  )
+  op is_shared(self, stated: StatedRule) → bool = (
+    ¬ (stated.route.rule.on ≠ [] ∧ stated.reads.reads_instance())
+    ∧ (
+      self.is_written(stated.reads) ∨ (stated.reads.reads_instance() ∧ self.writes_the_many(stated))
+    )
+  )
+  op reads_the_many(self, stated: StatedRule) → bool = (
+    match self.model.collection | none → false | @many → stated.reads.meets_place(many)
+  )
+  op stops_on(self, rules: set[StatedRule]) → set[ProcessEvent] = sets.union_all(
+    each stated ∈ rules
+    where self.is_own(stated) ∨ self.holds(stated)
+    · stated.stops_on(self.process)
+  )
   op serves(self, stated: StatedRule) → bool = (
     ∃ step ∈ self.model.steps
     · ∃ one ∈ step.takes() · one.guard is `op` ∧ one.guard ∈ stated.named_events({})
@@ -76,49 +143,129 @@ record Holding { model: MachineModel, clock: Place, held: map[SubsetId, set[Vari
     match (stated.route.held_depth(), stated.route.rule.stands)
     | (none, _) → false
     | (ReadDepth.run, _) → false
-    | (_, RuleStands.machine { @`of` }) → (
-      `of` = self.model.id ∨ (¬ stated.reads.reads_instance() ∧ self.is_written(stated.reads))
-    )
+    | (_, RuleStands.machine { @`of` }) → `of` = self.model.id ∨ self.is_shared(stated)
     | (_, RuleStands.design) → (
       self.serves(stated)
-      ∨ (stated.near ∧ stated.reads.meets_place(self.clock))
+      ∨ (self.near(stated) ∧ stated.reads.meets_place(self.clock))
+      ∨ (stated.stops_on(self.process) ≠ {} ∧ self.reads_the_many(stated))
       ∨ self.is_written(stated.reads)
     )
     | _ → false
   )
+  op changes_many(self, step: Step, stated: StatedRule) → bool = (
+    match self.one_of_many(stated)
+    | @under when under ≠ none → (
+      match under.many
+      | none → false
+      | @many → (
+        step.writes.meets_place(many)
+        ∨ (
+          self.writes_member(step)
+          ∧ (match self.model.collection | none → false | @mine → mine.meets(many))
+          ∧ (¬ self.is_own(stated) ∨ stated.reads.meets_place(many))
+        )
+      )
+    )
+    | _ → false
+  )
+  op asks_any(self, step: Step, stated: StatedRule) → bool = (
+    match self.one_of_many(stated)
+    | @under when under ≠ none → (
+      ¬ self.is_own(stated)
+      ∨ step.exits()
+      ∨ self.changes_many(step, stated)
+      ∨ step.writes.touches_beside(under.one, stated.reads)
+    )
+    | _ → false
+  )
+  op is_gone(self, step: Step, stated: StatedRule) → bool = (
+    step.exits()
+    ∧ (
+      match (self.is_own(stated), stated.reads_after().meets_place(self.model.instance))
+      | (true, true) → ¬ self.asks_any(step, stated)
+      | (true, false) → self.model.collection = none ∧ stated.is_over_one_state()
+      | (false, @reads_it) → reads_it
+    )
+  )
+  op leaves_changed(self, step: Step, stated: StatedRule) → bool = (
+    (
+      match step.exits()
+      | true → step.writes.meets(stated.reads)
+      | false → self.may_change(step, stated.reads)
+    )
+    ∨ (self.changes_many(step, stated) ∧ ¬ self.asks_of_two(step, stated))
+  )
   op asks(self, step: Step, stated: StatedRule) → bool = (
     match stated.route.held_depth()
-    | @depth when depth ≠ none ∧ self.holds(stated) ∧ ¬ step.ends() → (
+    | @depth when (
+      depth ≠ none ∧ self.holds(stated) ∧ ¬ step.is_no_step() ∧ ¬ self.is_gone(step, stated)
+    ) → (
       match held_when(depth, stated.route.rule.on ≠ [], stated.named_events(self.held))
-      | HeldWhen.state → self.may_change(step, stated.reads)
-      | HeldWhen.across { events = none } → true
+      | HeldWhen.state → self.leaves_changed(step, stated)
+      | HeldWhen.across { events = none } → ¬ step.exits() ∨ self.leaves_changed(step, stated)
       | HeldWhen.across { events = @events } when events ≠ none → (
-        ∃ one ∈ step.takes() · one.taken ∈ events
+        ∃ one ∈ step.completes() · one ∈ events
       )
       | _ → false
     )
     | _ → false
   )
-  op is_at_rest(self, stated: StatedRule, changed: Reach) → bool = (
-    stated.is_assumed_before_a_step()
-    ∧ ¬ stated.reads.reads_instance()
-    ∧ ¬ stated.reads.meets_place(self.clock)
-    ∧ ¬ stated.reads.meets(changed)
+  op is_asked(self, stated: StatedRule) → bool = (
+    ∃ step ∈ self.model.steps · self.asks(step, stated) ∨ self.asks_of_two(step, stated)
   )
-  op starts_by(self, stated: StatedRule, changed: Reach) → bool = (
-    stated.is_assumed_before_a_step() ∧ (self.holds(stated) ∨ self.is_at_rest(stated, changed))
+  op starts_by(self, stated: StatedRule, design: EveryStep, touched: Reach) → bool = (
+    stated.is_assumed_before_a_step()
+    ∧ (self.holds(stated) ∨ (design.leaves_at_rest(stated) ∧ stated.reads.meets(touched)))
   )
   op asks_of_two(self, step: Step, stated: StatedRule) → bool = (
     match self.model.collection
     | none → false
     | @collection → (
       self.holds(stated)
-      ∧ stated.route.held_depth() = ReadDepth.state
-      ∧ stated.route.rule.on = []
+      ∧ stated.is_over_one_state()
       ∧ self.writes_member(step)
+      ∧ ¬ self.is_gone(step, stated)
       ∧ stated.reads.meets_place(collection)
       ∧ ¬ self.may_change(step, stated.reads)
     )
+  )
+  op is_of_none(self, step: Step) → bool = (
+    self.model.collection ≠ none ∧ step.by is StepBy.served ∧ ¬ self.writes_member(step)
+  )
+  op given_before(self, step: Step, stated: StatedRule) → set[GivenOf] = (
+    match (self.one_of_many(stated), self.is_own(stated) ∧ ¬ self.is_of_none(step))
+    | (none, _) → { GivenOf.as_it_stands }
+    | (_, true) → { GivenOf.as_it_stands, GivenOf.each_one }
+    | (_, false) → { GivenOf.any_one, GivenOf.each_one }
+  )
+
+record EveryStep { machines: set[Holding], beside: Reach }
+  op may_write(self, `reads`: Reach) → bool = (
+    self.beside.meets(`reads`)
+    ∨ (
+      ∃ one ∈ self.machines
+      · (
+        `reads`.meets_place(one.model.state)
+        ∨ `reads`.meets_place(one.clock)
+        ∨ (∃ step ∈ one.model.steps · step.writes.meets(`reads`))
+      )
+    )
+  )
+  op leaves_at_rest(self, stated: StatedRule) → bool = (
+    stated.route.rule.stands = RuleStands.design
+    ∧ stated.route.rule.error = none
+    ∧ stated.is_assumed_before_a_step()
+    ∧ stated.reads ≠ Reach.places { each = {} }
+    ∧ ¬ stated.reads.reads_instance()
+    ∧ ¬ self.may_write(stated.reads)
+  )
+  op asks_in_any_state(self, stated: StatedRule) → bool = stated.route.in_any_state(
+    ∃ one ∈ self.machines · one.holds(stated)
+  )
+  op leaves_unasked(self, stated: StatedRule) → bool = (
+    stated.route.asked_by() is steps
+    ∧ ¬ self.asks_in_any_state(stated)
+    ∧ ¬ (∃ one ∈ self.machines · one.is_asked(stated) ∨ is_at_start(one, stated))
   )
 
 section what_holding_a_machine_guarantees
@@ -130,13 +277,198 @@ rule r_a_state_rule_is_asked_after_each_step_that_may_break_it must then (
     · (
       ∀ step ∈ holding.model.steps
       · (
-        stated.route.rule.stands = RuleStands.design
-        ∧ stated.route.held_depth() = ReadDepth.state
-        ∧ stated.route.rule.on = []
-        ∧ ¬ step.ends()
+        stated.is_over_one_state()
+        ∧ ¬ step.is_no_step()
+        ∧ ¬ step.exits()
         ∧ step.writes.meets(stated.reads)
         ⇒ holding.asks(step, stated)
       )
+    )
+  )
+)
+rule r_what_the_calls_of_an_exit_write_is_asked_of_all_it_leaves must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ step ∈ holding.model.steps
+      · (
+        stated.is_over_one_state()
+        ∧ step.exits()
+        ∧ ¬ holding.is_gone(step, stated)
+        ∧ step.writes.meets(stated.reads)
+        ⇒ holding.asks(step, stated)
+      )
+    )
+  )
+)
+rule r_a_rule_of_one_of_many_is_asked_where_the_calls_of_a_step_write_the_many must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ step ∈ holding.model.steps
+      · (
+        match holding.one_of_many(stated)
+        | @under when under ≠ none → (
+          match under.many
+          | none → false
+          | @many → (
+            stated.is_over_one_state()
+            ∧ stated.reads.reads_instance()
+            ∧ ¬ step.is_no_step()
+            ∧ ¬ holding.is_gone(step, stated)
+            ∧ step.writes.meets_place(many)
+            ⇒ holding.asks(step, stated) ∨ holding.asks_of_two(step, stated)
+          )
+        )
+        | _ → true
+      )
+    )
+  )
+)
+rule r_a_rule_that_reads_the_others_is_asked_where_one_of_them_changes must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ step ∈ holding.model.steps
+      · (
+        match holding.one_of_many(stated)
+        | @under when under ≠ none → (
+          match under.many
+          | none → false
+          | @many → (
+            stated.is_over_one_state()
+            ∧ stated.reads.reads_instance()
+            ∧ ¬ step.is_no_step()
+            ∧ ¬ holding.is_gone(step, stated)
+            ∧ holding.is_own(stated)
+            ∧ holding.writes_member(step)
+            ∧ stated.reads.meets_place(many)
+            ⇒ holding.asks(step, stated) ∨ holding.asks_of_two(step, stated)
+          )
+        )
+        | _ → true
+      )
+    )
+  )
+)
+rule r_a_rule_of_one_of_many_is_asked_where_another_machine_changes_one must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ step ∈ holding.model.steps
+      · (
+        match holding.one_of_many(stated)
+        | @under when under ≠ none → (
+          match under.many
+          | none → false
+          | @many → (
+            stated.is_over_one_state()
+            ∧ stated.reads.reads_instance()
+            ∧ ¬ step.is_no_step()
+            ∧ ¬ holding.is_gone(step, stated)
+            ∧ ¬ holding.is_own(stated)
+            ∧ holding.writes_member(step)
+            ∧ holding.model.collection = many
+            ⇒ holding.asks(step, stated) ∨ holding.asks_of_two(step, stated)
+          )
+        )
+        | _ → true
+      )
+    )
+  )
+)
+rule r_an_exit_leaves_the_state_rules_of_many_to_those_that_stay must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ step ∈ Step
+      · (
+        holding.is_own(stated) ∧ stated.is_over_one_state() ∧ holding.model.collection ≠ none
+        ⇒ ¬ holding.is_gone(step, stated)
+      )
+    )
+  )
+)
+rule r_an_exit_excuses_no_rule_of_another_that_reads_no_instance_after must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ step ∈ Step
+      · (
+        ¬ holding.is_own(stated) ∧ ¬ stated.reads_after().meets_place(holding.model.instance)
+        ⇒ ¬ holding.is_gone(step, stated)
+      )
+    )
+  )
+)
+rule r_what_a_step_writes_beside_its_instance_is_asked_of_every_one must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ step ∈ Step
+      · (
+        ∀ place ∈ Place
+        · (
+          step.writes = Reach.places { each = { place } }
+          ∧ ¬ holding.model.instance.holds(place)
+          ∧ stated.reads.meets_place(place)
+          ∧ holding.is_own(stated)
+          ∧ holding.one_of_many(stated) ≠ none
+          ⇒ holding.asks_any(step, stated)
+        )
+      )
+    )
+  )
+)
+rule r_a_rule_of_one_of_many_is_given_of_each_of_them must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ step ∈ Step
+      · (
+        (holding.one_of_many(stated) ≠ none ⇒ GivenOf.each_one ∈ holding.given_before(step, stated))
+        ∧ (
+          holding.is_own(stated) ∧ holding.writes_member(step)
+          ⇒ GivenOf.as_it_stands ∈ holding.given_before(step, stated)
+        )
+        ∧ (
+          holding.one_of_many(stated) ≠ none ∧ ¬ holding.is_own(stated)
+          ⇒ GivenOf.as_it_stands ∉ holding.given_before(step, stated)
+        )
+      )
+    )
+  )
+)
+rule r_nothing_is_asked_of_the_one_instance_that_exits must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ step ∈ Step
+      · (
+        step.exits()
+        ∧ holding.model.collection = none
+        ∧ stated.reads_after().meets_place(holding.model.instance)
+        ⇒ ¬ holding.asks(step, stated)
+      )
+    )
+  )
+)
+rule r_two_instances_are_asked_together_only_where_the_step_left_alone_what_is_read must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ step ∈ holding.model.steps
+      · step.writes.meets(stated.reads) ⇒ ¬ holding.asks_of_two(step, stated)
     )
   )
 )
@@ -159,6 +491,60 @@ rule r_a_machine_is_held_to_its_own_rules must then (
       ∧ stated.route.rule.reads = RuleReads.values
       ⇒ holding.holds(stated)
       ⇔ ¬ stated.route.over_run()
+    )
+  )
+)
+rule r_what_some_step_may_write_is_never_taken_to_rest must then (
+  ∀ design ∈ EveryStep
+  · (
+    ∀ one ∈ design.machines
+    · (
+      ∀ step ∈ one.model.steps
+      · ∀ stated ∈ StatedRule · step.writes.meets(stated.reads) ⇒ ¬ design.leaves_at_rest(stated)
+    )
+  )
+)
+rule r_a_rule_no_machine_holds_is_asked_in_any_state must then (
+  ∀ design ∈ EveryStep
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      stated.route.rule.stands = RuleStands.design ∧ (∀ one ∈ design.machines · ¬ one.holds(stated))
+      ⇒ ¬ design.leaves_unasked(stated)
+    )
+  )
+)
+
+section rules_that_no_goal_asks
+
+rule r_a_rule_on_an_event_no_step_shows_goes_unasked must then (
+  ∀ one ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      one.holds(stated)
+      ∧ stated.route.asked_by() is steps
+      ∧ stated.route.rule.stands = RuleStands.design
+      ∧ ¬ stated.route.over_run()
+      ∧ stated.route.rule.on ≠ []
+      ∧ (
+        ∀ step ∈ one.model.steps
+        · ∀ event ∈ step.completes() · event ∉ stated.named_events(one.held)
+      )
+      ⇒ EveryStep { machines = { one }, beside = Reach.places { each = {} } }.leaves_unasked(stated)
+    )
+  )
+)
+rule r_a_rule_that_only_the_first_state_breaks_is_asked_of_no_step must then (
+  ∀ one ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      stated.is_over_one_state()
+      ∧ one.model.collection = none
+      ∧ one.one_of_many(stated) = none
+      ∧ (∀ step ∈ one.model.steps · ¬ one.may_change(step, stated.reads))
+      ⇒ ¬ one.is_asked(stated)
     )
   )
 )

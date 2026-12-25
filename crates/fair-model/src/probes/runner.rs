@@ -33,6 +33,12 @@ impl ProbeStatus {
         }
     }
 
+    /// Whether the probe ran and observed what it states, so that its node rests on it.
+    #[must_use]
+    pub const fn grounds(self) -> bool {
+        matches!(self, Self::Verified | Self::Measured)
+    }
+
     /// Whether this observation should fail a strict probe gate.
     #[must_use]
     pub const fn is_failure(self) -> bool {
@@ -63,6 +69,14 @@ pub struct ProbeObservation {
     pub status: ProbeStatus,
     /// Diagnostic detail when `status` is `Failed`, `Contradicted`, or `Unavailable`.
     pub detail: Option<String>,
+}
+
+impl ProbeObservation {
+    /// Whether this observation grounds the design node path `target` via its `node` or `rule`.
+    #[must_use]
+    pub fn covers(&self, target: &str) -> bool {
+        self.status.grounds() && (self.node == target || self.rule == target)
+    }
 }
 
 impl std::fmt::Display for ProbeObservation {

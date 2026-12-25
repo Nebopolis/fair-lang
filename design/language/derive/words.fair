@@ -51,7 +51,10 @@ fn cut_from_end(raw: text, sep: text, fields: list[Field]) → list[text]? ∈ l
 fn is_cut_from_end(raw: text, sep: text, fields: list[Field], words: list[text]) → bool = (
   strings.join(words, sep) = raw
   ∧ length(words) = length(fields)
-  ∧ (∀ word ∈ drop(words, 1) · ¬ strings.contains(word, sep))
+  ∧ (
+    ∀ word ∈ drop(words, 1)
+    · ¬ strings.contains(strings.tail(sep ++ word, length(sep) + length(word) - 1), sep)
+  )
 )
 rule two_fields_read_back_where_the_first_holds_no_separator must then (
   ∀ first, last ∈ text
@@ -79,6 +82,7 @@ pub record VariantsAsked {
   tag: bool,
   const_str: bool,
   changes_the_tag: bool,
+  names_a_variant: bool,
   spelling: EnumSpelling?,
   projected: list[Projected]
 }
@@ -112,18 +116,27 @@ fn words_told_apart(asked: VariantsAsked, all: list[Spelled]) → list[text] = (
   | EnumSpelling.tagged → (each v ∈ all · v.word)
   | _ → (each v ∈ all where v.fields = 0 · v.word)
 )
-fn variants_refused(asked: VariantsAsked, all: list[Spelled]) → Refused? = (
-  match asked.spelling
-  | _ when asked.changes_the_tag ∧ ¬ has_tag(asked) → Refused.asks_of_a_tag_it_has_not
-  | _ when (∃ p ∈ asked.projected · p is refused) → Refused.projects_no_one_field
-  | none → none
-  | _ when (∃ v ∈ all · v.fields > 1) → Refused.several_fields_in_a_variant
-  | EnumSpelling.tagged { @sep } when (
-    sep = "" ∨ (∃ v ∈ all · strings.contains(v.word, sep))
-  ) → Refused.word_holds_the_separator
-  | EnumSpelling.words when (∃ v ∈ all · v.fields > 0) → Refused.names_no_one_spelling
-  | _ when ¬ sets.distinct(words_told_apart(asked, all)) → Refused.a_word_twice
-  | _ → none
+fn variants_refused(asked: VariantsAsked, all: list[Spelled]) → Refused? ∈ Refused? where (
+  match self | none → variants_are_taken(asked, all) | @why → variants_at_fault(asked, all, why)
+)
+fn variants_are_taken(asked: VariantsAsked, all: list[Spelled]) → bool = (
+  ∀ why ∈ Refused · ¬ variants_at_fault(asked, all, why)
+)
+fn variants_at_fault(asked: VariantsAsked, all: list[Spelled], why: Refused) → bool = (
+  match why
+  | Refused.asks_of_a_tag_it_has_not → (
+    ¬ has_tag(asked) ∧ (asked.changes_the_tag ∨ (asked.names_a_variant ∧ asked.spelling = none))
+  )
+  | Refused.projects_no_one_field → (∃ p ∈ asked.projected · p is refused)
+  | Refused.several_fields_in_a_variant → asked.spelling ≠ none ∧ (∃ v ∈ all · v.fields > 1)
+  | Refused.word_holds_the_separator → (
+    match asked.spelling
+    | EnumSpelling.tagged { @sep } → sep = "" ∨ (∃ v ∈ all · strings.contains(v.word, sep))
+    | _ → false
+  )
+  | Refused.names_no_one_spelling → asked.spelling = EnumSpelling.words ∧ (∃ v ∈ all · v.fields > 0)
+  | Refused.a_word_twice → asked.spelling ≠ none ∧ ¬ sets.distinct(words_told_apart(asked, all))
+  | _ → false
 )
 fn reads_as(v: Spelled, shown: Shown) → bool = (
   match shown.payload

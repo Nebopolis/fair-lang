@@ -70,7 +70,8 @@ enum OpenInputsOutcome<'m, 's> {
     Advance {
         next: Search<'m>,
         numbers: bool,
-        facts: Vec<Sx<'s, BoolS>>,
+        /// Each part of the inputs gone past, as what holds of them there.
+        past: Vec<Sx<'s, BoolS>>,
     },
 }
 
@@ -290,7 +291,7 @@ enum Search<'m> {
     /// The first break passed rested on a write no rule of the step gives.
     Unstated(ReadOpen<'m>),
     /// A break of a stated question passed whose value no fact states.
-    Kept,
+    Free,
 }
 
 impl<'m> Search<'m> {
@@ -299,14 +300,15 @@ impl<'m> Search<'m> {
         todo!()
     }
 
-    /// The verdict where the solver proved the goal, with what the proof
-    /// used.
+    /// The verdict where the solver proved the goal but for the inputs the
+    /// search went past, with what the proof used.
     fn proved(self, used: &[Source<'m>]) -> Concluding<'m> {
         todo!()
     }
 
-    /// The verdict where no model is left to go past.
-    fn exhausted(self) -> Concluding<'m> {
+    /// The verdict where the search ends before the solver has answered of
+    /// every input.
+    fn given_up(self) -> NoTerm<'m> {
         todo!()
     }
 }
@@ -535,12 +537,17 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         todo!()
     }
 
+    /// Whether the variable of `key` stands for a value the step makes.
+    fn is_made(&self, key: &SolverKey) -> bool {
+        todo!()
+    }
+
     /// The cone of `asked` among `given`: `asked`, and each given that
     /// reads a value the step makes which a term of the cone reads. A given
     /// outside it reads no value the step makes that the cone reads, so it
     /// constrains the inputs alone, or values the cone does not read, and
     /// holds wherever the inputs it reads have the values a model gave them.
-    fn cone(&self, asked: Sx<'s, BoolS>, given: &[Sx<'s, BoolS>]) -> Vec<Term<'s>> {
+    fn cone(&self, asked: Sx<'s, BoolS>, given: &[Sx<'s, BoolS>]) -> Vec<Sx<'s, BoolS>> {
         todo!()
     }
 
@@ -558,11 +565,21 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         todo!()
     }
 
+    /// What must hold of the inputs for the values `model` gives what the
+    /// step makes to meet `asked` and each given in its cone.
+    fn kept_by(
+        &mut self,
+        model: &Model<'s>,
+        asked: Sx<'s, BoolS>,
+        given: &[Sx<'s, BoolS>],
+    ) -> Result<Sx<'s, BoolS>, NoTerm<'m>> {
+        todo!()
+    }
+
     /// What a confirmation comes to. Where evaluation shows the model of
     /// the goal itself is none and a call was read only by its contract
     /// because its body did not lower, that is why. A model that reads a write no rule gives
-    /// breaks nothing of a rule, and shows the givens of a stated question
-    /// hold, since that write may take any value.
+    /// breaks nothing of a rule, since that write may take any value.
     fn confirmed_by(
         &self,
         refuting: Refuting,
@@ -570,6 +587,14 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
     ) -> Concluding<'m> {
         todo!()
     }
+}
+
+/// The entity of `entities` that `key` names.
+fn named_by<'e, 'm>(
+    entities: &'e [(Entity<'m>, Term<'_>)],
+    key: &SolverKey,
+) -> Option<&'e Entity<'m>> {
+    todo!()
 }
 
 /// Checks an active incremental [`Question`], syncing `domain.work_budget` and

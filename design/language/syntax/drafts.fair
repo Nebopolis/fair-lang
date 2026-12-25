@@ -52,7 +52,7 @@ rule a_hole_is_resolved_and_never_set must then (
   ∀ node ∈ EditedNode
   · ∀ value ∈ text · node.binds = Binds.hole ⇒ refusal(Edit.set { value }, node, none) ≠ none
 )
-rule a_text_that_does_not_read_changes_nothing must then (
+rule a_text_that_does_not_read_is_refused must then (
   ∀ node ∈ EditedNode
   · (
     ∀ written ∈ text
@@ -187,7 +187,14 @@ pub opaque record Draft { pragma: Result[Pragma, Reported], tree: FileTree }
     )
   pub op resolve(self, node: NodeRef, value: text) → Result[bool, EditRefused] writes self.tree
     rule resolve_fills_the_first_hole must then (
-      answered(self.tree, node, Edit.resolve { value }, value_fault(value), self.tree', result)
+      answered(
+        self.tree,
+        node,
+        Edit.resolve { value },
+        value_fault(self.tree.file, value),
+        self.tree',
+        result
+      )
       ∧ (
         result is ok
         ⇒ (
@@ -198,7 +205,14 @@ pub opaque record Draft { pragma: Result[Pragma, Reported], tree: FileTree }
     )
   pub op set_value(self, node: NodeRef, value: text) → Result[bool, EditRefused] writes self.tree
     rule set_changes_a_const_that_binds_a_value must then (
-      answered(self.tree, node, Edit.set { value }, value_fault(value), self.tree', result)
+      answered(
+        self.tree,
+        node,
+        Edit.set { value },
+        value_fault(self.tree.file, value),
+        self.tree',
+        result
+      )
       ∧ (result is ok ⇒ value_text(self.tree.store', node.slot) = one_text(value))
     )
   pub op inline(self, name: NodeRef, value: text) → Result[bool, EditRefused] writes self.tree
@@ -207,8 +221,10 @@ pub opaque record Draft { pragma: Result[Pragma, Reported], tree: FileTree }
       | Result.err { etc } → unchanged(self.tree, self.tree')
       | _ → (
         name.file = self.tree.file
-        ∧ value_fault(value) = none
-        ∧ nodes_but_one_stay(self.tree.store, self.tree.store', Arena.expr, one_text(value))
+        ∧ value_fault(self.tree.file, value) = none
+        ∧ value_stands_for(self.tree.store, self.tree.store', name.slot, one_text(value))
+        ∧ self.tree.lines' = self.tree.lines
+        ∧ self.tree.tail' = self.tree.tail
       )
     )
   pub op rename(self, name: NodeRef, to: Name) → Result[bool, Error] writes self.tree
@@ -218,8 +234,15 @@ pub opaque record Draft { pragma: Result[Pragma, Reported], tree: FileTree }
       | true → (
         result is ok
         ∧ lookup(self.tree.store.names', name.slot) = to
-        ∧ others_stay(self.tree.store, self.tree.store', name.slot)
-        ∧ self.tree.lines' = self.tree.lines
+        ∧ (
+          ∀ slot ∈ sets.keys(self.tree.store.origins)
+          · (
+            slot ≠ name.slot ∧ slot.arena ≠ Arena.use
+            ⇒ stays(self.tree.store, self.tree.store', slot)
+          )
+        )
+        ∧ body_of(self.tree.lines') = body_of(self.tree.lines)
+        ∧ self.tree.tail' = self.tree.tail
       )
     )
   pub op unqualify(self, name: NodeRef) → Result[bool, Error] writes self.tree.store
@@ -227,13 +250,20 @@ pub opaque record Draft { pragma: Result[Pragma, Reported], tree: FileTree }
       match (name.file = self.tree.file, name.slot.arena)
       | (false, _) → result is err ∧ self.tree.store' = self.tree.store
       | (true, Arena.member) → (
-        result is ok
-        ⇒ (
-          ∃ slot ∈ sets.keys(self.tree.store.origins')
-          · (
-            slot.arena = Arena.name
-            ∧ lookup(self.tree.store.origins', slot) = Origin.made
-            ∧ lookup(self.tree.store.names', slot) = lookup(self.tree.store.names, name.slot)
+        (result is err ⇒ self.tree.store' = self.tree.store)
+        ∧ (
+          ∃ at ∈ sets.keys(self.tree.store.origins)
+          · others_stay(self.tree.store, self.tree.store', at)
+        )
+        ∧ (
+          result is ok
+          ⇒ (
+            ∃ slot ∈ sets.keys(self.tree.store.origins')
+            · (
+              slot.arena = Arena.name
+              ∧ lookup(self.tree.store.origins', slot) = Origin.made
+              ∧ lookup(self.tree.store.names', slot) = lookup(self.tree.store.names, name.slot)
+            )
           )
         )
       )
@@ -283,7 +313,7 @@ pub opaque record Draft { pragma: Result[Pragma, Reported], tree: FileTree }
     )
   pub op unuse(self, name: Name) writes self.tree
     rule unuse_drops_the_name_and_no_other must then (
-      nodes_stay(self.tree, self.tree')
+      all_but_imports_stay(self.tree, self.tree')
       ∧ self.tree.tail' = self.tree.tail
       ∧ body_of(self.tree.lines') = body_of(self.tree.lines)
       ∧ (
@@ -338,6 +368,8 @@ fn edited_node(tree: FileTree, slot: Slot) → EditedNode ∈ EditedNode where (
       | Result.err { etc } → ¬ self.head_reads
       | Result.ok { value = @head } → self.head_reads ∧ self.binds = binds_of(head.bound)
     )
+    | Form.record { @decl } → self.head_reads ⇔ decl.head is ok
+    | Form.enum { @decl } → self.head_reads ⇔ decl.head is items
     | _ → true
   )
 )
@@ -348,15 +380,35 @@ fn binds_of(bound: BoundTo) → Binds
 fn member_fault(node: NodeRef, member: text) → Refusal? ∈ Refusal? where (
   self = none ∨ self ∈ Refusal.of_a_text
 )
-fn value_fault(value: text) → Refusal? ∈ Refusal? where self = none ∨ self ∈ Refusal.of_a_text
+fn value_fault(file: FileId, value: text) → Refusal? ∈ Refusal? where (
+  (self = none ∨ self ∈ Refusal.of_a_text) ∧ (value = "" ⇒ self = Refusal.not_one)
+)
 fn members(store: Store, slot: Slot) → list[text] ∈ list[text] where (
   slot.arena ∉ { Arena.record, Arena.enum } ⇒ self = []
 )
-fn value_text(store: Store, slot: Slot) → text? ∈ text? where slot.arena ≠ Arena.const ⇒ self = none
+fn value_text(store: Store, slot: Slot) → text? = (
+  match lookup(store.forms, slot)
+  | Form.const {
+    decl = Over {
+      head = Result.ok {
+        value = ConstHead { bound = BoundTo.value { value = ValueExpr.expr { @at } }, etc }
+      },
+      etc
+    }
+  } → node_text(store, Slot { arena = Arena.expr, index = at.index })
+  | _ → none
+)
 fn one_text(value: text) → text ∈ text where one_text(self) = self
-fn nodes_but_one_stay(was: Store, now: Store, arena: Arena, holds: text) → bool = (
+fn value_stands_for(was: Store, now: Store, name: Slot, holds: text) → bool = (
   ∃ slot ∈ sets.keys(was.origins)
-  · slot.arena = arena ∧ others_stay(was, now, slot) ∧ node_text(now, slot) = holds
+  · names_only(was, slot, name) ∧ others_stay(was, now, slot) ∧ node_text(now, slot) = holds
+)
+fn names_only(store: Store, slot: Slot, name: Slot) → bool = (
+  match lookup(store.forms, slot)
+  | Form.expr { expr = Expr { kind = ExprKind.name { name = @written } } } → (
+    slot.arena = Arena.expr ∧ name.arena = Arena.name ∧ written.index = name.index
+  )
+  | _ → false
 )
 fn holes_in(value: text) → NonNeg ∈ NonNeg where self ≤ 1
 fn answered(
@@ -370,11 +422,15 @@ fn answered(
   match (node.file = was.file, refusal(edit, edited_node(was, node.slot), fault))
   | (true, none) → (
     result is ok
-    ∧ others_stay(was.store, now.store, node.slot)
     ∧ now.file = was.file
     ∧ now.tail = was.tail
     ∧ length(now.lines) = length(was.lines)
     ∧ (∀ k ∈ all_places(was.lines) · same_place(nth(was.lines, k), nth(now.lines, k)))
+    ∧ (
+      match edit
+      | { Edit.export, Edit.unexport } → owners_aside_stay(was.store, now.store, node.slot)
+      | _ → now.lines = was.lines ∧ others_stay(was.store, now.store, node.slot)
+    )
   )
   | (true, @why ∈ Refusal) → (
     unchanged(was, now) ∧ result = Result.err { error = EditRefused { edit, why = Error { why } } }
@@ -462,12 +518,15 @@ fn import_step(was: FileTree, path: list[Name], name: Name?, now: FileTree) → 
   | true → now = was
   | false → (
     imported(now.lines, path, name)
-    ∧ nodes_stay(was, now)
+    ∧ all_but_imports_stay(was, now)
     ∧ body_of(now.lines) = body_of(was.lines)
     ∧ now.tail = was.tail
     ∧ (
       ∀ other ∈ list[Name]
-      · ∀ n ∈ Name? · imported(was.lines, other, n) ⇒ imported(now.lines, other, n)
+      · (
+        ∀ n ∈ Name?
+        · other ≠ path ∨ n ≠ name ⇒ imported(now.lines, other, n) ⇔ imported(was.lines, other, n)
+      )
     )
   )
 )
@@ -480,12 +539,44 @@ fn each_import_brings(lines: list[Line[Top]], path: list[Name], name: Name?) →
   )
 )
 fn declared(store: Store, slot: Slot?) → Name? ∈ Name? where slot = none ⇒ self = none
+fn mark_under(form: Form?, slot: Slot) → bool? = (
+  match form
+  | Form.component { @decl } → first_mark(each line ∈ decl.under · owned_mark(line.read, slot))
+  | Form.record { @decl } → first_mark(each line ∈ decl.under · method_mark(line.read, slot))
+  | Form.enum { @decl } → first_mark(each line ∈ decl.under · method_mark(line.read, slot))
+  | Form.alias { @decl } → first_mark(each line ∈ decl.under · method_mark(line.read, slot))
+  | _ → none
+)
+fn owned_mark(read: Result[OwnedLine, Unread], slot: Slot) → bool? = (
+  match read
+  | Result.ok { value = OwnedLine.node { @exported, @at } } when at = slot → exported
+  | _ → none
+)
+fn method_mark(read: Result[TypeChild, Unread], slot: Slot) → bool? = (
+  match read
+  | Result.ok { value = TypeChild.method { @exported, @at } } when at = slot → exported
+  | _ → none
+)
+fn first_mark(marks: list[bool?]) → bool? = (
+  match (true ∈ marks, false ∈ marks) | (true, _) → true | (_, true) → false | _ → none
+)
+fn owners_aside_stay(was: Store, now: Store, but: Slot) → bool = (
+  ∀ slot ∈ sets.keys(was.origins)
+  · slot = but ∨ mark_under(lookup(was.forms, slot), but) ≠ none ∨ stays(was, now, slot)
+)
 fn is_marked(tree: FileTree, slot: Slot) → bool? ∈ bool? where (
+  marks_top(tree, slot, self)
+  ∧ (
+    ∀ owner ∈ sets.keys(tree.store.origins)
+    · match mark_under(lookup(tree.store.forms, owner), slot) | none → true | @mark → self = mark
+  )
+)
+fn marks_top(tree: FileTree, slot: Slot, mark: bool?) → bool = (
   ∀ line ∈ tree.lines
   · (
     top_slot(line) = slot
     ⇒ (
-      self
+      mark
       = (
         match line.read
         | Result.ok { value = Top { line = TopLine.decl { @exported, etc } } } → exported
@@ -500,3 +591,29 @@ fn other_marks_stay(was: FileTree, now: FileTree, but: Slot) → bool = (
 rule a_line_that_is_no_import_is_always_put must then (
   ∀ had, run ∈ list[Line[Top]] · ∀ line ∈ run · ¬ is_import(line) ⇒ line ∈ new_lines(had, run)
 )
+rule a_mark_under_an_owner_is_found must then (
+  ∀ exported ∈ bool
+  · (
+    ∀ at ∈ Slot
+    · (
+      ∀ head ∈ FailedHead
+      · (
+        ∀ form ∈ {
+          Form.alias {
+            decl = Over { head = Result.err { error = head }, under = [marked_op(exported, at)] }
+          },
+          Form.record {
+            decl = Over { head = Result.err { error = head }, under = [marked_op(exported, at)] }
+          }
+        }
+        · mark_under(form, at) = exported
+      )
+    )
+  )
+)
+fn marked_op(exported: bool, at: Slot) → Line[TypeChild.of_a_record] = Line {
+  before = [],
+  read = Result.ok { value = TypeChild.method { exported, at } },
+  comment = none,
+  at = Origin.made
+}

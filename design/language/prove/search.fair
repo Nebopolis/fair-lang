@@ -39,13 +39,14 @@ fn verdict_of(said: Result[Verdict, NoTerm]) → Result[Verdict, DesignError]
 section search_returns
 
 type Callable
+record ReturnRead { is_pure: bool, callees_verified: bool, owed: list[Verdict], came_back: bool }
 record Returns { known: map[Callable, bool] }
-  op learn(self, callable: Callable, said: Verdict, came_back: bool) writes self.known
+  op learn(self, callable: Callable, read: ReturnRead) writes self.known
     rule what_a_cycle_left_unshown_is_not_learnt must then (
       self.known'
       = (
-        match may_assume_return(said) ∨ ¬ came_back
-        | true → sets_at(self.known, callable, may_assume_return(said))
+        match may_assume_return(read) ∨ ¬ read.came_back
+        | true → sets_at(self.known, callable, may_assume_return(read))
         | false → self.known
       )
     )
@@ -58,7 +59,14 @@ fn sets_at(known: map[Callable, bool], callable: Callable, shown: bool) → map[
   ∧ (∀ other ∈ Callable · other ≠ callable ⇒ lookup(self, other) = lookup(known, other))
 )
 
-fn may_assume_return(shown: Verdict) → bool
+fn may_assume_return(read: ReturnRead) → bool = (
+  read.is_pure ∧ read.callees_verified ∧ (∀ said ∈ read.owed · is_shown_by_std(said))
+)
+  rule what_every_caller_assumes_rests_on_no_law_of_the_design must then (
+    result
+    ⇒ (∀ said ∈ read.owed · ∀ law ∈ laws_of(said) · is_so(law) ∧ law.origin ∉ LawOrigin.asked)
+  )
+fn is_shown_by_std(said: Verdict) → bool
   | Verdict.holds { @evidence } → (
     evidence.kind.shows() ∧ (∀ law ∈ evidence.laws · law.origin = LawOrigin.of_std)
   )
@@ -72,23 +80,26 @@ enum Passed = fresh | past_an_unstated_write | past_a_free_value
 
 enum SolverSays =
   | proves { unmet: bool } via observed.observed
-  | gives_no_answer via observed.observed
-  | faults via observed.observed
+  | gives_no_answer { work_left: bool } via observed.observed
+  | faults { work_left: bool } via observed.observed
   | model_breaks_it via observed.observed
+  | model_rests_on_what_was_left_out via observed.observed
   | model_is_refused via observed.observed
+  | model_waits_on_definitions via observed.observed
   | model_lacks_a_call via observed.observed
   | same_inputs_may_keep_it { reads_a_number: bool } via observed.observed
   | facts_leave_it_free via observed.observed
 
 record Search {
   state: SearchState,
+  form: GoalForm,
   refuting: Refuting,
   asks: NonNeg = 1,
   numbers_passed: NonNeg = 0,
   passed: Passed = Passed.fresh,
   evaluated_false: bool = false,
   definitions_wait: bool
-}
+} where refuting = Refuting.by_stated_facts ⇔ form ∈ GoalForm.refuted_by_stated_facts
 
 const most_refined: int = 8
 const most_numbered: int = 1
@@ -125,15 +136,23 @@ machine searching over Search.state on SolverSays initial asking terminal proved
     | passed = Passed.past_a_free_value → kept
     | else → left_open
   asking on model_breaks_it → broken do confirm
-  asking on faults → stopped
-  asking on gives_no_answer
+  asking on faults { @work_left }
+    | definitions_wait ∧ work_left → asking do read_definitions
+    | else → stopped
+  asking on gives_no_answer { @work_left }
+    | definitions_wait ∧ work_left → asking do read_definitions
+    | else → left_open
+  asking on model_rests_on_what_was_left_out
     | definitions_wait → asking do read_definitions
     | else → left_open
   asking on model_is_refused
     | definitions_wait ∧ may_ask_again(asks) → asking do ask_again, read_definitions
     | else → left_open
+  asking on model_waits_on_definitions
+    | may_ask_again(asks) → asking do ask_again, read_definitions
+    | else → left_open
   asking on model_lacks_a_call
-    | may_ask_again(asks) → asking do ask_again
+    | may_ask_again(asks) → asking do ask_again, read_definitions
     | else → left_open
   asking on facts_leave_it_free
     | refuting = Refuting.by_stated_facts → kept

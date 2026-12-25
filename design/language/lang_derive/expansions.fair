@@ -115,14 +115,22 @@ pub record ChoiceVariant { name: text, holds: Holds, arm: bool }
 pub record ChoiceShape { sealed: bool, arms: list[ChoiceVariant] }
   pub op read(self, starts: set[text]) → text? = first_started(self.arms, starts)
 
-fn choice_refused(asked: ChoiceAsked, variants: list[ChoiceVariant]) → Refused? = (
-  match asked.generic
-  | true → Refused.a_parameter
-  | _ when ¬ asked.store ∨ ¬ asked.shape ∨ (∃ v ∈ variants · ¬ v.arm) → Refused.a_key_missing
-  | _ when (
+fn choice_refused(asked: ChoiceAsked, variants: list[ChoiceVariant]) → Refused? ∈ Refused? where (
+  match self
+  | none → choice_is_taken(asked, variants)
+  | @why → choice_at_fault(asked, variants, why)
+)
+fn choice_is_taken(asked: ChoiceAsked, variants: list[ChoiceVariant]) → bool = (
+  ∀ why ∈ Refused · ¬ choice_at_fault(asked, variants, why)
+)
+fn choice_at_fault(asked: ChoiceAsked, variants: list[ChoiceVariant], why: Refused) → bool = (
+  match why
+  | Refused.a_parameter → asked.generic
+  | Refused.a_key_missing → ¬ asked.store ∨ ¬ asked.shape ∨ (∃ v ∈ variants · ¬ v.arm)
+  | Refused.not_one_payload → (
     ∃ v ∈ variants · v.holds ≠ Holds.one_value ∧ ¬ (asked.sealed ∧ v.holds = Holds.nothing)
-  ) → Refused.not_one_payload
-  | _ → none
+  )
+  | _ → false
 )
 fn first_started(arms: list[ChoiceVariant], starts: set[text]) → text?
   | [], _ → none

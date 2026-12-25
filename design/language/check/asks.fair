@@ -61,19 +61,28 @@ record Owed {
   grade: Severity?,
   read: Reads,
   call_rules: map[Claim, Node]
-} where node ∈ read.spans
+} where (
+  node ∈ read.spans
+  ∧ grade ∈ { none, Severity.error, Severity.warning }
+  ∧ (read.by_evaluation ⇔ goal.is_fast_eval())
+  ∧ (read.can_take_root ≠ none ⇔ goal.form = GoalForm.can_take)
+  ∧ (read.rule_at_start ≠ none ⇔ goal.form ∈ { GoalForm.starts, GoalForm.holds })
+)
 
-fn is_filed(owed: Owed, obliged: Obliged, undecided: Code) → bool = (
+fn is_filed(owed: Owed, obliged: Obliged) → bool = (
   obliged.goal = owed.goal
   ∧ obliged.grade = owed.grade
   ∧ breaks_under(owed.goal.form) = obliged.breaks.spelled()
-  ∧ undecided_under(owed.goal.form) = undecided.spelled()
-  ∧ undecided.weight = Weight.fixed { severity = Severity.warning }
   ∧ (
     match owed.grade
     | none → weigh(obliged.breaks, none) ∈ { Severity.error, Severity.warning, Severity.note }
     | _ → obliged.breaks.weight = Weight.graded
   )
+)
+
+fn is_left_undecided_as(owed: Owed, undecided: Code) → bool = (
+  undecided_under(owed.goal.form) = undecided.spelled()
+  ∧ undecided.weight = Weight.fixed { severity = Severity.warning }
 )
 
 section asks_machines
@@ -86,7 +95,7 @@ record MachineOwes {
   lower_cases: set[Case],
   overlaps: set[(Case, Case)],
   open_pairs: set[(StateName, text)]
-} where `terminal` ⊆ states
+} where `terminal` ⊆ states ∧ (∀ pair ∈ open_pairs · pair.0 ∈ states ∖ `terminal`)
 
 enum MachineGoal =
   | state_reached { state: StateName }
@@ -102,9 +111,6 @@ fn machine_goals(owes: MachineOwes) → set[MachineGoal] = (
   ∪ (each both ∈ owes.overlaps · MachineGoal.cases_apart { both })
   ∪ (each pair ∈ owes.open_pairs · MachineGoal.pair_taken { pair })
 )
-  rule only_a_terminal_state_may_be_a_dead_end must then (
-    ∀ state ∈ owes.states · MachineGoal.state_left { state } ∈ result ⇔ state ∉ owes.terminal
-  )
 
 fn form_of(goal: MachineGoal) → GoalForm
   | MachineGoal.state_reached { etc } → GoalForm.reached
@@ -114,7 +120,45 @@ fn form_of(goal: MachineGoal) → GoalForm
   | MachineGoal.pair_taken { etc } → GoalForm.pair_covered
 
 fn is_owed_whole(owes: MachineOwes, owed: list[Owed]) → bool = (
-  ∀ goal ∈ machine_goals(owes) · ∃ one ∈ owed · one.asks = goal ∧ one.goal.form = form_of(goal)
+  ∀ goal ∈ machine_goals(owes)
+  · ∃ one ∈ owed · one.asks = goal ∧ one.goal.form = form_of(goal) ∧ one.excused = none
+)
+
+section asks_starts
+
+record HeldAtStart { machine: Decl, rules: set[Decl] }
+record AskedAtStart { machine: Decl, rule: Decl }
+
+fn asked_at_start(held: list[HeldAtStart], seen: set[Decl]) → list[AskedAtStart] = (
+  match held
+  | [] → []
+  | [@one, ...@rest] → each_new(one, seen) ++ asked_at_start(rest, seen ∪ one.rules)
+)
+fn each_new(one: HeldAtStart, seen: set[Decl]) → list[AskedAtStart] ∈ list[AskedAtStart] where (
+  sets.distinct(self)
+  ∧ (
+    sets.set_of(self)
+    = (each asked ∈ one.rules ∖ seen · AskedAtStart { machine = one.machine, rule = asked })
+  )
+)
+
+rule a_rule_two_machines_are_held_to_is_asked_at_the_start_of_the_first must then (
+  ∀ first, second ∈ Decl
+  · (
+    ∀ one ∈ Decl
+    · (
+      sets.set_of(
+        asked_at_start(
+          [
+            HeldAtStart { machine = first, rules = { one } },
+            HeldAtStart { machine = second, rules = { one } }
+          ],
+          {}
+        )
+      )
+      = { AskedAtStart { machine = first, rule = one } }
+    )
+  )
 )
 
 section asks_chosen
@@ -126,6 +170,7 @@ pub record ImpactSelection {
   reflecting: set[Decl] = {},
   can_take_roots: set[Decl] = {},
   call_rules: set[Decl] = {},
+  start_rules: set[Decl] = {},
   changed_spans: set[Node] = {}
 }
 
@@ -137,6 +182,7 @@ record Reads {
   spans: set[Node],
   decls: set[Decl],
   can_take_root: Decl?,
+  rule_at_start: Decl?,
   root_call_rules: set[Node],
   by_evaluation: bool
 }
@@ -157,8 +203,9 @@ fn keeps(selection: GoalSelection, entry: Entry) → bool = (
     | GoalSelection.impact { of = @change } → (
       ¬ result
       ⇒ (
-        entry.owed.read.decls ∩ (change.affected ∪ change.reflecting) = {}
+        entry.owed.read.decls ∩ (change.affected ∪ change.reflecting ∪ change.call_rules) = {}
         ∧ entry.owed.read.spans ∩ change.changed_spans = {}
+        ∧ (match entry.owed.read.rule_at_start | none → true | @asked → asked ∉ change.start_rules)
       )
     )
     | GoalSelection.places_only { @spans } → ¬ result ⇒ entry.owed.node ∉ spans
@@ -169,6 +216,7 @@ fn reaches(change: ImpactSelection, read: Reads) → bool = (
   read.decls ∩ (change.affected ∪ change.reflecting ∪ change.call_rules) ≠ {}
   ∨ read.spans ∩ change.changed_spans ≠ {}
   ∨ (match read.can_take_root | none → false | @root → root ∈ change.can_take_roots)
+  ∨ (match read.rule_at_start | none → false | @asked → asked ∈ change.start_rules)
 )
 
 fn selected(draft: Draft, selection: GoalSelection) → Draft = _ {

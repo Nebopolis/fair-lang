@@ -4,6 +4,8 @@ use fair_form::Toml;
 use fair_os::Disk;
 use serde::Deserialize;
 
+use super::runner::ProbeObservation;
+
 /// Which evidence table of the design's `meta/` a probe carries its observation into.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -71,25 +73,19 @@ impl ProbeSpec {
     pub const fn has_expectation(&self) -> bool {
         todo!()
     }
-
-    /// Whether this probe covers the design node path `target` via its `node` or `rule` field.
-    #[must_use]
-    pub fn covers(&self, target: &str) -> bool {
-        todo!()
-    }
 }
 
-/// Coverage of `via observed` / `via observed.fact` design nodes by declared probes.
+/// Coverage of `via observed` / `via observed.fact` design nodes by what probes observed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProbeCoverage {
-    /// Observed design node paths grounded by at least one probe spec.
+    /// Observed design node paths grounded by at least one observation.
     pub covered: Vec<String>,
-    /// Observed design node paths with no covering probe spec.
+    /// Observed design node paths no observation grounds.
     pub uncovered: Vec<String>,
 }
 
 impl ProbeCoverage {
-    /// Whether every observed node has at least one covering probe.
+    /// Whether every observed node has at least one covering observation.
     #[must_use]
     pub fn is_complete(&self) -> bool {
         todo!()
@@ -102,9 +98,9 @@ impl ProbeCoverage {
     }
 }
 
-/// Computes probe coverage for the observed design node paths `observed` against `specs`.
+/// Which of the design node paths `observed` the probes that made `observations` ground.
 #[must_use]
-pub fn probe_coverage(observed: &[String], specs: &[ProbeSpec]) -> ProbeCoverage {
+pub fn probe_coverage(observed: &[String], observations: &[ProbeObservation]) -> ProbeCoverage {
     todo!()
 }
 
@@ -122,10 +118,11 @@ pub fn load_probes_dir(dir: &Path) -> Result<Vec<ProbeSpec>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProbeSpec, ProbeTable, probe_coverage};
+    use super::{ProbeTable, probe_coverage};
+    use crate::probes::{ProbeObservation, ProbeStatus};
 
     #[test]
-    fn probe_coverage_matches_node_and_rule_fields() {
+    fn probe_coverage_matches_node_and_rule_fields_of_what_probes_observed() {
         todo!()
     }
 }

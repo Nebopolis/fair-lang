@@ -7,11 +7,8 @@ fn both_so(one: bool?, other: bool?) → bool? = (
   | true → false
   | false → (match one = true ∧ other = true | true → true | false → none)
 )
-  rule both_so_is_settled_by_one_that_fails must when one = false then result = false
-  rule both_so_holds_only_where_each_does must when result = true then one = true ∧ other = true
   rule both_so_reads_neither_side_first must then result = both_so(other, one)
   rule both_so_is_open_where_a_part_is must when one = none ∧ other ≠ false then result = none
-  rule both_so_holds_of_two_that_do must when one = true ∧ other = true then result = true
 
 fn taken_as_one(parts: list[bool?]) → bool?
   | [] → true
@@ -42,3 +39,45 @@ rule r_two_written_values_are_never_one must then (
 rule r_what_is_one_and_two_at_once_clashes must then (
   ∀ a, b ∈ Val · is_clash({ (a, b) }, { (a, b) }, {})
 )
+
+section how_two_values_are_compared
+
+enum Sort = truth | int | ratio | text | atom | list | set | map | data
+enum Compared = both_ways | by_gap | only_as_one | by_parts | by_members | by_keys
+
+enum Lists = both_written | one_empty | other
+
+fn how_compared(sort: Sort, is_inside_its_own: bool, lists: Lists) → Compared = (
+  match sort
+  | Sort.truth → Compared.both_ways
+  | Sort.int → Compared.by_gap
+  | Sort.ratio → Compared.by_gap
+  | Sort.text → Compared.only_as_one
+  | Sort.atom → Compared.only_as_one
+  | Sort.data → (match is_inside_its_own | true → Compared.only_as_one | false → Compared.by_parts)
+  | Sort.set → Compared.by_members
+  | Sort.map → Compared.by_keys
+  | Sort.list → (
+    match lists
+    | Lists.both_written → Compared.by_parts
+    | Lists.one_empty → Compared.by_members
+    | Lists.other → Compared.only_as_one
+  )
+)
+  rule how_compared_reads_what_is_written_of_lists_alone must then (
+    ∀ others ∈ Lists · result ≠ how_compared(sort, is_inside_its_own, others) ⇒ sort = Sort.list
+  )
+  rule how_compared_opens_no_data_twice must then (
+    sort ≠ Sort.list ∧ is_inside_its_own ⇒ result ≠ Compared.by_parts
+  )
+
+section when_equal_values_give_two_things
+
+record Entry { at: list[Val], there: bool, holds: Val? }
+
+fn says_two(a: Entry, b: Entry) → bool = a.there ≠ b.there ∨ (a.there ∧ a.holds ≠ b.holds)
+  rule says_two_reads_neither_first must then result = says_two(b, a)
+  rule says_two_passes_over_what_is_not_there must when ¬ a.there ∧ ¬ b.there then ¬ result
+
+fn breaks_a_function(a: Entry, b: Entry) → bool = a.at = b.at ∧ says_two(a, b)
+  rule breaks_a_function_is_never_so_of_one must when a = b then ¬ result

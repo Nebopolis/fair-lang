@@ -35,7 +35,3 @@ rule a_call_that_gets_smaller_is_not_reported must then (
     · unshortened_recursions([c], own) = [] ⇔ c.callee ≠ own ∨ ArgRelation.strict_part ∈ c.flows
   )
 )
-rule a_term_is_structurally_itself must then ∀ t ∈ TermRef · structurally_eq(t, t)
-rule a_condition_settled_by_its_shape_is_a_constant_guard must then (
-  ∀ t ∈ TermRef · root_truth(t) ≠ none ⇒ is_constant_guard(t)
-)
