@@ -14286,7 +14286,6 @@ t3nyctv6	46e774mr:src/read.rs	IdNumber::wide	carries	worker	3cdd66f1.240a1759
 t3nyctv6	46e774mr:src/read.rs	Numbered::number	carries	worker	3cdd66f1.dfc8e77c
 t3nyctv6	46e774mr:src/read.rs	unsigned::wide	carries	worker	3cdd66f1.337a0cf1
 t3r8zn44	kz9hhsqm:src/syntax.rs	choice	carries	worker	a3f7f977.0170a5ad
-t3zp6npk	46e774mr:src/key.rs	ShortHash::mixed	carries	worker	798e8fc0.5248daab
 t3zp6npk	46e774mr:src/key.rs	ShortHash::spread	carries	worker	798e8fc0.60e051e8
 t47hhw72	3w7e0emq:tests/solve_invariants.rs	mid_lowering_step_cap_abort_rebuilds_cleanly_without_unsound_refutation	tests	worker	c8f8c742.8ec7315a	an aborted lowering never refutes
 t4bryxyh	kz9hhsqm:src/lib.rs	declared	carries	worker	c64ce41b.501d8f48

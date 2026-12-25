@@ -111,9 +111,12 @@ fn key_mint_skips_taken_keys_and_hashes_round_trip() {
     // ShortHash constructors and Digest Format/FromStr round-trip.
     let s_of = ShortHash::of(b"hello");
     let s_wide = ShortHash::wide("hello");
-    // A change of any letter of an item's text gives it another hash, the last one's too.
+    // The tables of every design store these values, so they never change.
+    assert_eq!(s_wide.word().to_string(), "e3e1efd5");
+    // A change of any letter of a text that ends in a mark gives it another hash, the last one's too.
+    let marked = |text: &str| ShortHash::wide(&format!("{text}\u{1f}"));
     for other in ["jello", "hallo", "hellp", "hello!", "hell"] {
-        assert_ne!(ShortHash::wide(other), s_wide, "{other}");
+        assert_ne!(marked(other), marked("hello"), "{other}");
     }
     let s_top = ShortHash::top(seed);
     for sh in [s_of, s_wide, s_top] {
