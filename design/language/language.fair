@@ -130,6 +130,10 @@ pub opaque record Design { std: Std, files: DesignFiles }
     rule r_a_scope_leaves_the_lines_outside_it_as_they_are must then (
       ∀ one ∈ result · match region | none → true | @r → in_region(self, r, one.file, one.node)
     )
+  pub op poking_since(self, since: Design) → list[Poked]
+    rule r_a_design_that_did_not_change_has_no_change_to_answer_for must then (
+      (∀ one ∈ result · one ∈ self.poking(none)) ∧ (changed_nodes(self, since) = {} ⇒ result = [])
+    )
   pub op sameness(self, base: Design) → Result[list[SameNode], Error] = same_nodes(self, base)
   pub op reach(self, base: Design) → set[NodeKey]
     rule r_a_change_reaches_itself_and_all_that_reads_it must then (

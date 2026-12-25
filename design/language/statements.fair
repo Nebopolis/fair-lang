@@ -2,6 +2,7 @@
 use std.sets
 use language.base { NodeKey, Severity }
 use language.check { RowOutcome }
+use language.names { NodePath }
 use language.prove { EvidenceKind }
 use language.syntax { Grade }
 use language.sema { FieldNext, ModelLoss, StateExpr, StateFieldSpec, UntakenPair }
@@ -14,8 +15,10 @@ pub record MachineTransition {
   to: text,
   calls: list[text],
   guard: StateExpr?,
+  guard_whole: bool,
   binds: bool,
-  updates: map[text, FieldNext]
+  updates: map[text, FieldNext],
+  lost: list[NodePath]
 }
 pub record MachineCase { from: text, event: text, guard: StateExpr?, binds: bool }
 pub record MachinePair { state: text, event: text, untaken: UntakenPair }
@@ -32,6 +35,8 @@ pub record MachineSpec {
   finite_fields: list[StateFieldSpec],
   defaults: map[text, text],
   inputs: list[StateFieldSpec],
+  within: list[StateExpr],
+  within_whole: bool,
   invariants: list[MachineInvariant],
   state_fields: list[text],
   phase_field: text?,
