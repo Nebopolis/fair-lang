@@ -66,13 +66,13 @@ jobs:
 ```
 
 > [!NOTE]
-> The `v1.0.0` archive has no `fair questions`, and its JSON has no `files`. Its `fair verify` exits 0 for a design with nothing to verify, for a trace with no event, for a design with a file that does not parse, and for full coverage by a probe that never ran. It also does not check the values in `fields`, and it refuses a trace line for an event that changes nothing. For what this page describes, build from source with `cargo install --locked --git https://github.com/Nebopolis/fair-lang fair-cli`.
+> The `v1.0.0` archive has no `fair questions`, and its JSON has no `files`. Its `fair check` does not report rules that cannot all hold where a state machine starts, or a step to another state that breaks a condition of the record. Its `fair verify` exits 0 for a design with nothing to verify, for a trace with no event, for a design with a file that does not parse, for a state machine that rests on an error of the design, and for full coverage by a probe that never ran. It also does not check the values in `fields`, and it refuses a trace line for an event that changes nothing. For what this page describes, build from source with `cargo install --locked --git https://github.com/Nebopolis/fair-lang fair-cli`.
 
 - `fair fmt --check` writes nothing. It names each file that `fair fmt` would change and exits 1. To repair that, run `fair fmt design` and commit the result with `design/meta/`. That folder holds the key of each part of the design, a fixed short name that stays when you rename the part.
 - `fair check` looks for mistakes and tries to prove each rule. An error or a warning fails it. A note does not. A rule that `fair` can neither prove nor refute is a warning, so it fails too.
 - `fair verify` walks through every state of each state machine in the design. With `--probes` it also runs the files in `verify/probes/`, next to `design/`.
 
-`fair verify` exits 2 when it has nothing to do, and when a file of the design does not parse. Drop `--probes --require-coverage` if your design has no probe file. Drop the whole last step if it has neither a probe file nor a state machine.
+`fair verify` exits 2 when it has nothing to do, when a file of the design does not parse, and when a state machine rests on an error of the design, such as a name that stands for nothing. Drop `--probes --require-coverage` if your design has no probe file. Drop the whole last step if it has neither a probe file nor a state machine.
 
 You can run the same commands on your own computer first:
 

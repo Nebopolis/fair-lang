@@ -396,6 +396,14 @@ pub enum ModelLoss {
         /// The `must` rules of the machine's effects that read or set it.
         rules: Vec<NodePath>,
     },
+    /// An error of the design that the machine rests on, so nothing found of the model is found
+    /// of the machine.
+    Error {
+        /// The file and line it stands at.
+        at: String,
+        /// What it says.
+        error: String,
+    },
 }
 
 /// A rule of a step's call that states what holds between two calls of the step, after one and
@@ -483,6 +491,7 @@ impl fmt::Display for ModelLoss {
                     rules.join(", ")
                 )
             }
+            ModelLoss::Error { at, error } => write!(f, "what rests on the error at {at}: {error}"),
         }
     }
 }

@@ -170,23 +170,10 @@ impl<'m> StepPlan<'m> {
             Some(outer) => here.through(outer),
             None => here,
         };
-        // A writing op called on a provider's value reads its definition, which
-        // no call reads yet; one called through its interface reads its rules
-        // and its `writes`, and one that only reads writes nothing.
-        if let Some(op) = callee.writes_answering(layer.signed().sigs())
-            && callee.body().is_some()
-        {
-            self.open(ReachesAll::answering(op));
-            return None;
-        }
         let signature = layer.footprint(callee);
         let from = self.stretches.len();
         let mut nested = Vec::new();
-        let doer = match callee {
-            Callee::Made(fair_terms::StepMade::Effect(effect)) => Some(Doer::Effect(effect)),
-            Callee::Made(fair_terms::StepMade::Method(method)) => Some(Doer::Method(method)),
-            _ => None,
-        };
+        let doer = callee.doer();
         let inner = doer.map_or(EffectCalls::None, |doer| layer.effect_calls(doer));
         let all = site.carry(signature.writes(), true);
         match inner {
@@ -235,25 +222,6 @@ impl<'m> StepPlan<'m> {
             each.extend(&made.nested);
         }
         None
-    }
-
-    /// Whether a rule of the call ending at `caller` states what the stretch
-    /// ending at `moment` writes: `moment` is `caller` itself, or ends a
-    /// nested call within the `do` list of the call ending at `caller`.
-    pub(super) fn covers(&self, caller: Moment, moment: Moment) -> bool {
-        if caller == moment {
-            return true;
-        }
-        let target = self.index(moment);
-        let caller_at = self.index(caller);
-        let mut each: Vec<&Made<'_>> = self.calls.iter().collect();
-        while let Some(made) = each.pop() {
-            if made.to == caller_at {
-                return made.from < target && target <= made.to;
-            }
-            each.extend(&made.nested);
-        }
-        false
     }
 
     /// What the step's first call calls, where it makes one.

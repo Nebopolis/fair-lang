@@ -983,13 +983,23 @@ impl Symbols {
         }
     }
 
-    /// All type parameters in scope for `of`, in order. For an inherent op,
-    /// includes its owning type's type parameters before its own.
+    /// All type parameters in scope for `of`, in order. An inherent op and a
+    /// provider's definition of an op have their type's before their own.
     #[must_use]
     pub fn type_params_of(&self, of: Generic) -> Vec<TypeParamId> {
         let mut out = Vec::new();
-        if let Generic::Method(method) = of {
-            let parent = match self.owner(method) {
+        let on = match of {
+            Generic::Method(method) => Some(self.owner(method)),
+            Generic::Answer(answer) => Some(self.owner(self.owner(answer))),
+            Generic::Record(_)
+            | Generic::Enum(_)
+            | Generic::Alias(_)
+            | Generic::Fn(_)
+            | Generic::Effect(_)
+            | Generic::Interface(_) => None,
+        };
+        if let Some(on) = on {
+            let parent = match on {
                 Provider::Record(id) => Generic::Record(id),
                 Provider::Enum(id) => Generic::Enum(id),
                 Provider::Alias(id) => Generic::Alias(id),

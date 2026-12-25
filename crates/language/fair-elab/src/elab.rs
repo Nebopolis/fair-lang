@@ -786,6 +786,9 @@ pub(crate) struct DraftBody {
     /// passes over the same node reuse the same symbol without colliding across
     /// distinct form locals (such as `instance` and `answer`) at one rule node.
     bound_at: BTreeMap<(NodeRef, Name), LocalBinding>,
+    /// The error of each name bound beside a word of its spelling, so every
+    /// read of the word gives the one error that a rename answers.
+    pub(crate) beside_word: BTreeMap<Sym, Reported>,
     pub(crate) instance: Option<Built>,
     pub(crate) each: BTreeMap<EachId, BuiltLocal>,
     pub(crate) events: Events,
@@ -822,6 +825,7 @@ impl DraftBody {
             itself: None,
             writes_this: false,
             bound_at: BTreeMap::new(),
+            beside_word: BTreeMap::new(),
             instance: None,
             each: BTreeMap::new(),
             events: Events::No,

@@ -15,8 +15,8 @@ use fair_base::{
     DesignFile, Files as _, FilesWrite as _, FolderPath, RepoDir, RepoPath, Severity, Word as _,
 };
 use fair_lang::{
-    Declarations, Design, Exports, Finding, Kinds, LanguageVersion, NoDesign, Notes, ProverLimits,
-    Query, Sameness, Std, View,
+    Checked, Declarations, Design, Exports, Finding, Kinds, LanguageVersion, NoDesign, Notes,
+    ProverLimits, Query, Sameness, Std, View,
 };
 use fair_model::{
     BuiltinChecker, CheckOutcome, Found, LoweredMachine, ModelChecker as _, ProductOutcome, Stands,
@@ -518,6 +518,18 @@ fn print_answer(
     })
 }
 
+/// The most goals decided at once, which bounds the memory a check takes.
+const AT_ONCE: usize = 8;
+
+/// The check of `design` under `limits`, several goals decided at once.
+fn checked(design: &Design, limits: ProverLimits) -> Checked {
+    let checking = design.checking(limits);
+    let each: Vec<usize> = (0..checking.count()).collect();
+    let at_once = NonZeroUsize::new(AT_ONCE).map_or(NonZeroUsize::MIN, |most| cores().min(most));
+    let answers = fair_os::side_by_side(&each, at_once, |nth| checking.answer(*nth));
+    checking.checked(answers.into_iter().flatten().collect())
+}
+
 fn run_check(
     designs: &Designs,
     dir: &Path,
@@ -528,7 +540,7 @@ fn run_check(
     out: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
     let (design, _, _) = designs.load(dir, mode)?;
-    let checked = design.check_with_limits(None, Vec::new(), limits);
+    let checked = checked(&design, limits);
     let scoped_findings: Vec<Finding>;
     let findings: &[Finding] = match scope {
         None | Some(".") => checked.findings(),
@@ -674,7 +686,7 @@ fn run_obligations(
 
 fn run_audit(designs: &Designs, dir: &Path, out: &mut dyn Write) -> Result<Outcome, AppError> {
     let (design, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
-    let checked = design.check(None, Vec::new());
+    let checked = checked(&design, ProverLimits::defaults());
     let summary = design.audit(&checked);
     writeln!(
         out,
@@ -879,10 +891,27 @@ fn run_verify(
         args.traces.is_some() || args.witnesses.is_some() || args.product || args.tlc;
     let has_other_work = args.z3.is_some() || (args.probes.is_some() && args.emit.is_none());
     if lowered.is_empty() && (reads_machine || !has_other_work) {
-        return Err(AppError(format!(
+        let why = format!(
             "the design in {} declares no state machine, so there is nothing to verify",
             dir.display()
-        )));
+        );
+        if ok {
+            return Err(AppError(why));
+        }
+        writeln!(err, "{why}")?;
+        return Ok(Outcome::Fail);
+    }
+
+    let mut unread = false;
+    for machine in &lowered {
+        for error in &machine.errors {
+            unread = true;
+            writeln!(err, "`{}` rests on an error: {error}", machine.source_name)?;
+        }
+    }
+    if unread {
+        let why = "nothing is verified while a machine of the design rests on an error";
+        return Err(AppError(why.to_owned()));
     }
 
     let mut emitted = match args.emit {
