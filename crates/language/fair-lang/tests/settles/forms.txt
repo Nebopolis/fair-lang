@@ -2292,7 +2292,7 @@ rule f_unsaid_so for m must when f_two then total' = total + 1
 
 === z2_calls_made_where_a_rule_says
 enum st = idle
-enum ev = t_parted | t_taken | t_either | t_one | t_said | t_barred | f_met | f_mixed
+enum ev = t_parted | t_taken | t_either | t_one | t_said | t_barred | t_inner | f_met | f_mixed
 record job { s: st, total: int, flag: bool }
 effect put(v: int) writes total
   rule r_put must then total' = total + v
@@ -2309,6 +2309,10 @@ effect put_said reads flag writes total
   rule r_else must when ¬ flag then total' = 7
 effect put_barred writes total
   rule r_barred must then (put(1) ∨ put(10)) ∧ ¬ put(10)
+effect put_twice writes total do put(1), put(1)
+effect put_inner reads flag writes total
+  rule r_inner must when flag then put_twice()
+  rule r_outer must when ¬ flag then total' = 7
 effect put_met reads flag writes total
   rule r_met must then (flag ⇒ put(1)) ∧ put(10)
 effect put_mixed writes total
@@ -2320,6 +2324,7 @@ machine m over job.s on ev initial idle
   idle on t_one → idle do put_one
   idle on t_said → idle do put_said
   idle on t_barred → idle do put_barred
+  idle on t_inner → idle do put_inner
   idle on f_met → idle do put_met
   idle on f_mixed → idle do put_mixed
 rule t_parted_so for m must when t_parted then total' = total + (match flag | true → 1 | false → 10)
@@ -2335,6 +2340,9 @@ rule t_said_so for m must when t_said then total' = (match flag | true → total
 rule f_said_so for m must when t_said then total' = 7
 rule t_barred_so for m must when t_barred then total' = total + 1
 rule f_barred_so for m must when t_barred then put(10)
+rule t_inner_so for m must when t_inner then total' = (match flag | true → total + 2 | false → 7)
+rule f_inner_so for m must when t_inner then total' ≠ 7
+rule f_twice_so for m must when t_inner ∧ flag then total' ≠ total + 2
 rule t_met_so for m must when f_met ∧ ¬ flag then total' = total + 10
 rule t_mixed_so for m must when f_mixed then total' = total + 1
 

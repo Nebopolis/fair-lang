@@ -1035,7 +1035,8 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         there: Option<W::Truth>,
         w: &mut W,
     ) -> Result<Option<W::Truth>, Why> {
-        let stays = self.stay(done, (to, at), w);
+        let is_made = there.as_ref().is_none_or(|there| is_known(there, w));
+        let stays = self.stay(done, (to, at), is_made, w);
         let stays = truths::all_truthful(stays, w)?;
         let mut places = done.writes.places().into_iter().flatten();
         if places.any(|place| self.stayed.iter().any(|one| one.meets(place))) {

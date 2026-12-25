@@ -16,7 +16,7 @@ use fair_value::EvalValue;
 use crate::moment::Moment;
 
 use super::atom::Atom;
-use super::case::{Case, call_shown};
+use super::case::call_shown;
 use super::handles::{GivenOf, Why};
 use super::machine::opened_rule;
 use super::readback::Clash;
@@ -376,7 +376,8 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         });
         match done {
             Ok(Some(done)) => {
-                for stays in self.stay(&done, (moments.1, one.made.site.at), w) {
+                let is_made = is_known(&one.holds, true, w);
+                for stays in self.stay(&done, (moments.1, one.made.site.at), is_made, w) {
                     let stays = stays.map(|stays| then(one.holds.clone(), &stays, w));
                     parts.push((GivenOf::Step, stays));
                 }
@@ -505,11 +506,13 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     }
 
     /// That each place the calls of a `do` list wrote holds at `to`, which the
-    /// call that makes them leaves, what the last of them left there.
+    /// call that makes them leaves, what the last of them left there. A run
+    /// finds it there where that call `is_made`.
     pub(super) fn stay(
         &mut self,
         done: &Done,
         (to, at): (Moment, NodeRef),
+        is_made: bool,
         w: &mut W,
     ) -> Vec<Truthful<'m, W>> {
         let places: Vec<Place> = (done.writes.places().into_iter().flatten())
@@ -521,8 +524,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 return Ok(w.truth_of(true));
             };
             let left = self.atom(&was, ty, at, w)?;
-            // A run finds there what the last of them left.
-            if let Some(case) = self.case.clone().filter(Case::finds)
+            if let Some(case) = self.case.clone().filter(|case| is_made && case.finds())
                 && let Some(value) = left.whole().and_then(|value| value.clone().leave().ok())
             {
                 case.leaves(vec![(is.clone(), value)]);

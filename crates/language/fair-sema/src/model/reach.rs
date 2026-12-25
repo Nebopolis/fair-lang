@@ -196,7 +196,7 @@ impl<'a> Reaching<'a> {
             .filter_map(|site| Some(site.call()?.callee))
             .collect();
         // A call that a rule of one with a `do` names is one the list makes.
-        if signature.does().is_empty() {
+        if !signature.lists_calls() {
             inside.extend(self.named(signature.rules()));
         }
         inside

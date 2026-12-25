@@ -893,7 +893,7 @@ impl Modelled {
     /// through an interface reads.
     fn calls_of(&self, callee: Callee) -> Vec<Callee> {
         let footprint = self.footprint(callee);
-        if !footprint.does().is_empty() {
+        if footprint.lists_calls() {
             let calls = footprint.does().iter().filter_map(|site| site.call());
             return calls.map(|call| call.callee).collect();
         }

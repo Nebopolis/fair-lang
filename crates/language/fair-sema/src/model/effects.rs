@@ -139,6 +139,13 @@ impl Footprint {
     pub(crate) fn does(&self) -> &[CallSite] {
         &self.does
     }
+
+    /// Whether it has a `do`, which alone makes its calls: a rule beside one
+    /// only reads them.
+    #[must_use]
+    pub(crate) fn lists_calls(&self) -> bool {
+        !self.does.is_empty()
+    }
 }
 
 /// What a call waits on without bound.
@@ -215,7 +222,7 @@ impl Effects {
     /// it has no signature of one and no `do`.
     pub(crate) fn lists_calls(&self, doer: Doer) -> bool {
         let signature = self.try_signature(Callee::from(doer));
-        signature.is_some_and(|signature| !signature.does().is_empty())
+        signature.is_some_and(Footprint::lists_calls)
     }
 
     /// Each call of the `do` list `list` of `body`, whose declaration is
