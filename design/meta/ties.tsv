@@ -1759,6 +1759,7 @@
 2es3w21c	n7ntmxj9:src/interp/session.rs	Truthful	carries	worker	8127f2b2.701f90c8	a truth as the interpreter has it
 2f7y3qxr	46e774mr:src/repo.rs	NamedPath::among	carries	worker	a943a56f.b1933c70
 2f7y3qxr	46e774mr:src/repo.rs	NamedPath::is_dir	carries	worker	a943a56f.48ec086b
+2fkr13ph	fpyqczw9:src/write.rs	Writer::lifted_or_left_out	carries	worker
 2fnbm6p1	mvc07cng:Break a rule		page	host
 2gk78rgg	m18fgyva:src/trace.rs	TraceReport::is_complete	carries	worker	43f26c6f.488f4c7b
 2gxy2767	n7ntmxj9:src/env.rs	Lookup	carries	worker	5aa6104a.c33b6693	what a lookup finds
@@ -12485,6 +12486,7 @@ pst1ff3c	har4b06b:src/prover.rs	contract	carries	worker	7502412d.96035b75
 pst1ff3c	har4b06b:src/prover.rs	rule_shown	carries	worker	7502412d.ebc7f398
 pst1ff3c	har4b06b:src/prover/tests.rs	holds_inside_does_not_falsely_prove_broken_stated_refinement	tests	worker	7502412d.69dba249	decision: a body left out never makes a broken goal hold
 ptjym2xf	fpyqczw9:src/write.rs	Showing::is_own	carries	worker	a4586f33.a38e1548
+ptjym2xf	fpyqczw9:src/write.rs	Writer::is_questions	carries	worker
 ptkavgw7	46e774mr:src/words.rs	<WordsOf as Serialize>::serialize	carries	worker	9d2a4457.38fd70b6
 ptkavgw7	46e774mr:src/words.rs	<WordsOf as TypedText>::Ref	carries	worker	9d2a4457.cb3559ad
 ptkavgw7	46e774mr:src/words.rs	<WordsOf as TypedText>::render	carries	worker	9d2a4457.f15579c0
@@ -13325,6 +13327,9 @@ r93bsw5v	n7ntmxj9:src/interp/case/run.rs	Cases::by_given	carries	worker	2342c733
 r93bsw5v	n7ntmxj9:src/interp/case/run.rs	Cases::rule_against	carries	worker	2342c733.58c9ec24
 r9gw91d3	har4b06b:src/prover.rs	BySolver::starts_so	carries	worker	a181d72b.82ffa2ab
 r9whavhz	s8an18b8:src/model/machine.rs	Servers	carries	worker	d882adbc.ca959d01
+ra2zfntc	fpyqczw9:src/write.rs	Writer::is_questions	carries	worker
+ra2zfntc	fpyqczw9:src/write.rs	Writer::lifted_or_left_out	carries	worker
+ra2zfntc	m18fgyva:tests/questions/main.rs	a_body_no_question_writes_is_left_out_and_the_rest_is_asked	tests	worker
 ra9qy41f	s8an18b8:src/model/lines.rs	Arrival::limit	carries	worker	7b529870.737f3709
 ra9qy41f	s8an18b8:src/model/lines.rs	Declared::limit	carries	worker	7b529870.456c455d
 ra9qy41f	s8an18b8:src/model/lines.rs	Declared::limited	carries	worker	7b529870.cb614130
@@ -14103,8 +14108,8 @@ t30n9psa	qg8jwzjv:src/file.rs	File::words	carries	worker	60846753.4dc825a6
 t33mc598	nx80506c:src/handles.rs	PatRef::takes_events	carries	worker	6f50ed60.c3608ff6
 t367q8wv	fpyqczw9:src/smt.rs	Writer::read	carries	worker	0c838e41.80b713e2
 t37za5wk	a4v9xr0s:src/format/fault.rs	Fault::summary	carries	worker	7ce82625.4a49c58b
-t3g0ra6r	fk2ds5t3:State machines		page	worker
 t3g0ra6r	m18fgyva:src/lower.rs	LoweredMachine	carries	worker	b93ffb24.3cc405b8
+t3g0ra6r	fk2ds5t3:State machines		page	worker
 t3k00ajt	qg8jwzjv:src/file.rs	LanguageVersion::CURRENT	carries	worker	b873bf52.69363f91
 t3mj9byj	s8an18b8:src/model/handles.rs	Modelled::unheld_rules	carries	worker	eab75a00.48e093e6
 t3mxh4dz	brwbsx4t:src/check.rs	Report::say	carries	worker	3d1a62a4.23c95ff6

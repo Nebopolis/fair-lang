@@ -3106,6 +3106,8 @@
 
 2f7y3qxr	46e774mr:src/repo.rs	NamedPath::is_dir	52e5aa6a
 
+2fkr13ph	fpyqczw9:src/write.rs	Writer::lifted_or_left_out	20fba3f6
+
 2gk78rgg	m18fgyva:src/trace.rs	TraceReport::is_complete	58d08495
 
 2h0b2yxm	4wycjk5d:src/ids.rs	read	65b4d0f1
@@ -3984,9 +3986,9 @@
 
 3rhd6wac	z0ys07xq:src/tree.rs	has_under	7a5f4b52
 
-3rrrdm2b	fpyqczw9:src/write.rs	Writer::open_called	6d46765b
+3rrrdm2b	fpyqczw9:src/write.rs	Writer::open_called	69007fe3
 
-3rrrdm2b	fpyqczw9:src/write.rs	Writer::wrote	56663b84
+3rrrdm2b	fpyqczw9:src/write.rs	Writer::wrote	c1d76710
 
 3rrrdm2b	fpyqczw9:src/write.rs	Wrote	1328f2a8
 
@@ -15356,9 +15358,9 @@ gkxa366d	szc3skfa:src/num.rs	NumKind::product	59f4a078
 
 gkxa366d	szc3skfa:src/num.rs	Operands::mul	9240321f
 
-gmn5cg0y	fpyqczw9:src/write.rs	Writer::open_called	6d46765b
+gmn5cg0y	fpyqczw9:src/write.rs	Writer::open_called	69007fe3
 
-gmn5cg0y	fpyqczw9:src/write.rs	Writer::wrote	56663b84
+gmn5cg0y	fpyqczw9:src/write.rs	Writer::wrote	c1d76710
 
 gnyq3zmp	s8an18b8:src/model/finite.rs	FieldNext	a6d0fa0d
 
@@ -15798,9 +15800,9 @@ h2zzhqes	fpyqczw9:src/write.rs	Writer::lifted	17a3bd6b
 
 h30s2qsh	k9fnwmfc:src/build.rs	Elab::build_asked	21cd88f5
 
-h3x9m7vp	fpyqczw9:src/write.rs	Writer::lifted	17a3bd6b
+h3x9m7vp	fpyqczw9:src/write.rs	Writer::lifted	939e29fb
 
-h3x9m7vp	fpyqczw9:src/write.rs	Writer::wrote	56663b84
+h3x9m7vp	fpyqczw9:src/write.rs	Writer::wrote	c1d76710
 
 h5tfps8t	k9fnwmfc:src/bind.rs	<() as Sought<'_>>::Read	0a4e9af4
 
@@ -19836,7 +19838,7 @@ mxn2s0qt	k9fnwmfc:src/bind.rs	QuantBody::truth	9e8f942e
 
 mxn2s0qt	k9fnwmfc:src/bind.rs	QuantBody::value	7991c0a4
 
-mxn5rq1a	fpyqczw9:src/write.rs	Writer::lifted	17a3bd6b
+mxn5rq1a	fpyqczw9:src/write.rs	Writer::lifted	939e29fb
 
 mxv55bra	tyxavpnq:src/codes.rs	CodesVariant	616dee98
 
@@ -21050,7 +21052,9 @@ pst1ff3c	har4b06b:src/prover.rs	rule_shown	f2d901a5
 
 pst1ff3c	har4b06b:src/prover/tests.rs	holds_inside_does_not_falsely_prove_broken_stated_refinement	58e7af22
 
-ptjym2xf	fpyqczw9:src/write.rs	Showing::is_own	3f089500
+ptjym2xf	fpyqczw9:src/write.rs	Showing::is_own	ae8ba391
+
+ptjym2xf	fpyqczw9:src/write.rs	Writer::is_questions	570fb583
 
 ptkavgw7	46e774mr:src/words.rs	<WordsOf as Serialize>::serialize	9d756bf4
 
@@ -22619,6 +22623,12 @@ r93bsw5v	n7ntmxj9:src/interp/case/run.rs	Cases::rule_against	7b7c3371
 r9gw91d3	har4b06b:src/prover.rs	BySolver::starts_so	534dcc29
 
 r9whavhz	s8an18b8:src/model/machine.rs	Servers	2934ff1d
+
+ra2zfntc	fpyqczw9:src/write.rs	Writer::is_questions	570fb583
+
+ra2zfntc	fpyqczw9:src/write.rs	Writer::lifted_or_left_out	20fba3f6
+
+ra2zfntc	m18fgyva:tests/questions/main.rs	a_body_no_question_writes_is_left_out_and_the_rest_is_asked	859e2243
 
 ra9qy41f	s8an18b8:src/model/lines.rs	Arrival::limit	13c1bd4e
 
@@ -29070,6 +29080,8 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 
 03b1skct	adf77878
 
+03dq1y2z	534c7f3a
+
 03gj9mga	1c2768cf
 
 046cvpdg	c8a0f9bf
@@ -29472,6 +29484,8 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 
 2f7y3qxr	97060185
 
+2fkr13ph	91117aa6
+
 2gk78rgg	e655a904
 
 2h0b2yxm	691f1f5e
@@ -29638,6 +29652,8 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 
 3rjba5js	4bfcdf23
 
+3rrrdm2b	c2e6c319
+
 3scwfpxs	4c274f6f
 
 3sph2y24	8fb7e90d
@@ -29727,6 +29743,8 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 48ay3cm1	8180637f
 
 48eb1628	8e83ed2b
+
+48ehya9a	e4fbe842
 
 48r7ff9y	3b2e3fbb
 
@@ -31488,6 +31506,8 @@ ek2zt0qb	534b27d4
 
 ek539d7y	805ea5cc
 
+ek8mgsdj	3604b0da
+
 em3xh7tk	bbf0b446
 
 emcnksqp	3a05f22e
@@ -31822,6 +31842,8 @@ gkc82mta	2dd26874
 
 gkxa366d	7869d45f
 
+gmn5cg0y	d93bdb5d
+
 gmx62mwp	9fc26573
 
 gp8af5w9	141649af
@@ -31885,6 +31907,8 @@ h2gypbgv	b03b7e56
 h2shwhqz	b6583155
 
 h30s2qsh	7ea7df53
+
+h3x9m7vp	a63efd98
 
 h5tfps8t	1e8b29ed
 
@@ -32480,6 +32504,8 @@ mx3fdha6	e26da772
 
 mxn2s0qt	df5ad436
 
+mxn5rq1a	dbd723b3
+
 mxxq8fq6	bab91238
 
 my0ba9e5	51a1ed93
@@ -32806,6 +32832,8 @@ pssvaq77	11bfc203
 
 pst1ff3c	c547b4f7
 
+ptjym2xf	64e689d2
+
 ptkavgw7	d82322e2
 
 ptw0bv6m	f426c948
@@ -33071,6 +33099,8 @@ r8w14s0a	62c055ff
 r93bsw5v	48224f02
 
 r9gw91d3	c2f48b02
+
+ra2zfntc	81b36921
 
 raapqjhp	33597162
 
@@ -33587,6 +33617,8 @@ vbm50gjk	35c57bac
 vcr97qz2	7dc7cb8a
 
 vdgsskmf	75dafb07
+
+vdj9n9jy	6c9866e6
 
 vetq6vf1	b9eec5c7
 
