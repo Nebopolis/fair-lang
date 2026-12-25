@@ -2183,6 +2183,21 @@ fn made → page = page { items = { uno } }
   rule t_first must then uno ∈ result.items
   rule f_second must then due ∈ result.items
 
+=== y7_the_name_of_a_value_of_an_enum
+enum kind = top_level | inner
+  via wire { case = kebab }
+record box { of: kind }
+fn picked(b: bool) → kind = match b | true → kind.top_level | false → kind.inner
+rule t_field must then ∀ b ∈ box · name_of(b.of) ∈ { "top-level", "inner" }
+rule f_field must then ∀ b ∈ box · name_of(b.of) = "inner"
+rule t_apart must then ∀ a, b ∈ box · name_of(a.of) = name_of(b.of) ⇒ a.of = b.of
+rule t_given must then ∀ b ∈ bool · name_of(picked(b)) ≠ "top_level"
+rule f_given must then ∀ b ∈ bool · name_of(picked(b)) ≠ "top-level"
+rule t_joined must then ∀ b ∈ box · length(name_of(b.of) ++ "s") > 5
+rule t_beside must then ∀ b ∈ box · ∀ n ∈ int · name_of(b.of) = "inner" ∧ n > 0 ⇒ b.of ≠ kind.top_level
+rule f_beside must then ∀ b ∈ box · ∀ n ∈ int · n > 0 ⇒ name_of(b.of) = "inner"
+rule t_itself must then name_of(kind.top_level) = "top-level"
+
 === x26_an_effect_that_calls_another
 enum st = idle | busy
 enum ev = take | drop
