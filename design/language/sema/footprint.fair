@@ -102,9 +102,25 @@ fn writes_of(calls: list[CalleeSite], prints: map[Callee, Footprint]) → Reach 
   )
 )
 
-fn named_writes(rules: list[NamingRule], prints: map[Callee, Footprint]) → Reach = joined(
-  each one ∈ rules · writes_of(one.names, prints)
+fn named_writes(
+  rules: list[NamingRule],
+  does: list[CalleeSite],
+  prints: map[Callee, Footprint]
+) → Reach = match does | [] → joined(each one ∈ rules · writes_of(one.names, prints)) | _ → no_place
+  rule beside_a_list_a_rule_makes_no_call must when does ≠ [] then result = no_place
+
+fn unlisted(rules: list[NamingRule], does: list[CalleeSite], made_within: set[Callee]) → list[
+  Callee
+] = (
+  match does
+  | [] → []
+  | _ → flatten(
+    each one ∈ rules · each call ∈ one.names where call.callee ∉ made_within · call.callee
+  )
 )
+  rule every_call_a_rule_names_is_the_lists_or_an_error must when does ≠ [] then (
+    ∀ one ∈ rules · ∀ call ∈ one.names · call.callee ∈ made_within ∨ call.callee ∈ result
+  )
 
 fn states_called(
   rules: list[NamingRule],
@@ -114,7 +130,10 @@ fn states_called(
   ∃ stated ∈ rules
   · (
     ∃ place ∈ stated.primes
-    · named_writes(rules, prints).meets_place(place) ∨ writes_of(does, prints).meets_place(place)
+    · (
+      named_writes(rules, does, prints).meets_place(place)
+      ∨ writes_of(does, prints).meets_place(place)
+    )
   )
 )
   rule rules_that_read_only_the_state_before_state_nothing_a_call_leaves must when (

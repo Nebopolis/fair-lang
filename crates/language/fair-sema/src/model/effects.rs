@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use crate::elaborated::HasTerms;
-use crate::form::{Does, EffectParts};
+use crate::form::{BodyKey, Does, EffectParts};
 use crate::std_items::{GivenFn, Vocab};
 use crate::term::{Viewed, Viewing};
 use fair_base::NodePath;
@@ -199,6 +199,23 @@ impl Effects {
     #[must_use]
     pub(crate) fn try_signature(&self, of: Callee) -> Option<&Footprint> {
         self.0.layers().find_map(|layer| layer.own.get(&of))
+    }
+
+    /// Whether `body` is a rule of an effect or a writing definition with a
+    /// `do`, which only reads the calls the list makes.
+    pub(crate) fn lists_calls_of<L: HasTerms>(&self, body: BodyKey, layer: &L) -> bool {
+        let BodyKey::Rule(rule) = body else {
+            return false;
+        };
+        let doer = (layer.bodies().view(rule)).and_then(|rule| rule.parts().parts.doer());
+        doer.is_some_and(|doer| self.lists_calls(doer))
+    }
+
+    /// Whether `doer` has a `do`. One that gives a value makes no step, so
+    /// it has no signature of one and no `do`.
+    pub(crate) fn lists_calls(&self, doer: Doer) -> bool {
+        let signature = self.try_signature(Callee::from(doer));
+        signature.is_some_and(|signature| !signature.does().is_empty())
     }
 
     /// Each call of the `do` list `list` of `body`, whose declaration is
@@ -397,6 +414,11 @@ impl Site {
         }
     }
 
+    /// What it calls.
+    pub(crate) const fn callee(&self) -> Callee {
+        self.callee
+    }
+
     /// The call, made where the parameters of the body it is written in
     /// are the arguments of `outer`: each argument's place as the outer
     /// call's caller names it.
@@ -437,6 +459,40 @@ impl Site {
         }
         out
     }
+
+    /// Each thing the call touches of what its callee reaches.
+    pub(crate) fn touches(&self, callee: &Reach) -> Vec<Touch> {
+        let Some(set) = callee.places() else {
+            return vec![Touch::Somewhere];
+        };
+        let each = set.iter().map(|place| {
+            let at_call = place.called(&self.doer, &self.args);
+            let given = (self.args.iter()).position(|(of, _)| place.root().passed() == Some(*of));
+            let given = given.map_or(Touch::Somewhere, Touch::Given);
+            at_call.place().map_or(given, Touch::At)
+        });
+        each.collect()
+    }
+}
+
+/// One thing that a call touches of what its callee reads or writes.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Touch {
+    /// This place.
+    At(Place),
+    /// What its argument of this number is, which names no place.
+    Given(usize),
+    /// Some place, which nothing says.
+    Somewhere,
+}
+
+/// What a call touches.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Touches {
+    /// What it reads.
+    pub reads: Vec<Touch>,
+    /// What it writes.
+    pub writes: Vec<Touch>,
 }
 
 /// A signature as its own body gives it, before its calls are followed.

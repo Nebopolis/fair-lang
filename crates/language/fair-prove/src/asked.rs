@@ -133,6 +133,9 @@ pub enum Part {
     /// Whether the rules of the nth call the step makes can hold where it is
     /// made.
     Call(usize),
+    /// Whether a `do` list says the order of each two calls the step makes
+    /// both of, where the order changes what the step leaves.
+    Order,
     /// Whether the rules hold in the nth state they have to hold in for a run
     /// to start, after the first.
     Start(usize),
@@ -482,7 +485,14 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
             return Ok(vec![question((Part::Goal, Asks::Always), (s, w), claim)]);
         }
         let checks = s.call_checks();
+        let may_be_unordered = s.may_be_unordered();
         let mut each = vec![question((Part::Goal, asks), (s, w), claim)];
+        if may_be_unordered {
+            let mut s = open()?;
+            let mut w = (self.fresh)();
+            let claim = s.is_ordered(&mut w);
+            each.push(question((Part::Order, Asks::Always), (s, w), claim));
+        }
         for (nth, check) in checks.iter().enumerate() {
             let mut s = open()?;
             let mut w = (self.fresh)();

@@ -244,7 +244,7 @@ impl<'m> Asked<'_, 'm> {
     pub(crate) fn rest(&mut self, cx: &Cx<'m>) {
         let entries = self.draft.entries.iter();
         let known: BTreeSet<NodeRef> = entries.map(|entry| entry.meta.about.node).collect();
-        for rule in cx.model().declared::<kind::Rule>() {
+        for rule in cx.declared_by_design::<kind::Rule>() {
             let (Some(node), Some(route)) = (rule.at(), rule.route()) else {
                 continue;
             };

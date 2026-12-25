@@ -1126,10 +1126,11 @@ impl<'m> Declared<'m, kind::DoerDecl> {
         CalleeRef::of(self.model, Callee::from(self.id()))
     }
 
-    /// Each call its `do` list and rules make and each place its rules prime,
-    /// checked in one walk per rule against its declared `writes` frame. A call
-    /// a rule reads and does not make is left out, and a call with no site
-    /// yields no entry. Empty where its body fails or it has no line.
+    /// Each call its `do` list, or its rules where it has none, make and each
+    /// place its rules prime, checked in one walk per rule against its declared
+    /// `writes` frame. A call a rule reads and does not make is left out, and a
+    /// call with no site yields no entry. Empty where its body fails or it has
+    /// no line.
     #[must_use]
     pub fn frame_writes(&self) -> DoerWrites<'m> {
         use crate::model::HasMachines as _;
@@ -1157,13 +1158,16 @@ impl<'m> Declared<'m, kind::DoerDecl> {
             Err(_) => return empty,
         }
         let mut primed = Vec::new();
+        let lists_calls = self.model.lists_calls(self.id());
         for rule in self.rules() {
             let (Some(opened), Some(at)) = (rule.sound(), rule.at()) else {
                 continue;
             };
             for term in opened.when().into_iter().chain([opened.then()]) {
                 let (rule_calls, rule_primed) = term.step_effects(self.model.signed());
-                calls.extend(rule_calls.into_iter().map(|call| (call, at)));
+                if !lists_calls {
+                    calls.extend(rule_calls.into_iter().map(|call| (call, at)));
+                }
                 for place_ref in rule_primed {
                     if let Some(place) = Place::of(&place_ref, &doer)
                         && frame.raw().frame(&place).kept()
@@ -1200,6 +1204,32 @@ impl<'m> Declared<'m, kind::DoerDecl> {
             calls: made,
             primed,
         }
+    }
+
+    /// Each call that a rule of it says is made and no call of its `do` list
+    /// makes, at any depth: the rule's node, what it calls and the call's node.
+    /// None where it has no such list.
+    #[must_use]
+    pub fn unlisted_calls(&self) -> Vec<(NodeRef, CalleeRef<'m>, NodeRef)> {
+        let model = self.model;
+        if !model.lists_calls(self.id()) {
+            return Vec::new();
+        }
+        let listed = model.calls_within(self.callee().callee);
+        let mut unlisted = Vec::new();
+        for rule in self.rules() {
+            let (Some(opened), Some(at)) = (rule.sound(), rule.at()) else {
+                continue;
+            };
+            for term in opened.when().into_iter().chain([opened.then()]) {
+                let calls = term.step_effects(model.signed()).0.into_iter();
+                let missing = calls.filter(|call| !listed.contains(&call.callee));
+                unlisted.extend(
+                    missing.map(|call| (at, CalleeRef::of(model, call.callee), call.term.at())),
+                );
+            }
+        }
+        unlisted
     }
 
     /// The design's own rules that stand under it as an effect or a

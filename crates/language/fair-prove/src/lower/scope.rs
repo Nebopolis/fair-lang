@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashSet};
 use fair_base::{Cited, CitedText};
 use fair_interp::interp::handles::{DeferredAction, Entity, Given, ReadOpen};
 use fair_interp::interp::readback::{ReadBack, Unstated};
-use fair_interp::interp::session::{Across, Interpreting, Standing};
+use fair_interp::interp::session::{Interpreting, Standing};
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_solve::{Answer, Asks, BoolS, Closed, Diagram, Model, Question, Sx, Term, Unanswered};
 
@@ -56,8 +56,6 @@ struct RefuteState<'m, 's> {
     learnt: Vec<Sx<'s, BoolS>>,
     added_learnt: usize,
     defer_defines: bool,
-    /// Where the goal asks what a call needs, that the call can hold.
-    can: Option<Sx<'s, BoolS>>,
 }
 
 impl RefuteState<'_, '_> {
@@ -413,6 +411,9 @@ enum Refuting {
     /// of the same inputs holds it, the value it fails at is one no fact
     /// states, which keeps what its type asks, and the goal holds.
     Stated,
+    /// The same, of which calls the step makes, whatever they leave: any model
+    /// is a step it may take.
+    Made,
 }
 
 /// Where a refutation stands after the breaks it went past.
@@ -422,8 +423,7 @@ enum Search<'m> {
     /// A break passed rested on a write no rule of the step gives, the first
     /// of them this one.
     Unstated(ReadOpen<'m>),
-    /// Each break passed was of a stated question, by a value no fact states,
-    /// or of a call that can hold by another choice of the calls it names.
+    /// Each break passed was of a stated question, by a value no fact states.
     Free,
 }
 
@@ -486,24 +486,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             ModelRead<'_, 'm, 'e, 's>,
         ) -> Result<Witness<'m>, NoTerm<'m>>,
     ) -> Concluding<'m> {
-        self.refute(s, Refuting::Rule, (asked, None), confirm)
-    }
-
-    /// The same, of what the call that `s` was last asked about needs. Where
-    /// the calls its rules name leave more than one state, `asked` can fail in
-    /// one of them: the call can still hold where some state that they leave
-    /// meets its rules.
-    pub(crate) fn decide_call<H: Clone>(
-        &mut self,
-        s: &mut Interpreting<'m, Solving<'m, 'e, 's>, Across<'m, H>>,
-        asked: Truth<'m, 's>,
-        confirm: impl FnMut(
-            &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Across<'m, H>>,
-            ModelRead<'_, 'm, 'e, 's>,
-        ) -> Result<Witness<'m>, NoTerm<'m>>,
-    ) -> Concluding<'m> {
-        let can = s.asked_can_hold(&mut self.domain);
-        self.refute(s, Refuting::Rule, (asked, can), confirm)
+        self.refute(s, Refuting::Rule, asked, confirm)
     }
 
     /// The same, of what the step's facts state alone: where a model of
@@ -518,7 +501,21 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             ModelRead<'_, 'm, 'e, 's>,
         ) -> Result<Witness<'m>, NoTerm<'m>>,
     ) -> Concluding<'m> {
-        self.refute(s, Refuting::Stated, (asked, None), confirm)
+        self.refute(s, Refuting::Stated, asked, confirm)
+    }
+
+    /// The same, of which calls the step makes: what they leave, which a rule
+    /// may not state, says nothing of it.
+    pub(crate) fn decide_made<Over: Standing<'m> + Clone>(
+        &mut self,
+        s: &mut Interpreting<'m, Solving<'m, 'e, 's>, Over>,
+        asked: Truth<'m, 's>,
+        confirm: impl FnMut(
+            &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Over>,
+            ModelRead<'_, 'm, 'e, 's>,
+        ) -> Result<Witness<'m>, NoTerm<'m>>,
+    ) -> Concluding<'m> {
+        self.refute(s, Refuting::Made, asked, confirm)
     }
 
     /// Whether the step's calls can all hold where `holds` does, as the
@@ -884,42 +881,6 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         Ok(met)
     }
 
-    /// Where the call that `asked` is asked of can hold, as `can` says, after
-    /// what `model` gives all that is there before it: that, gone past.
-    fn held_by_choice<Over: Standing<'m> + Clone>(
-        &mut self,
-        s: &Interpreting<'m, Solving<'m, 'e, 's>, Over>,
-        model: &Model<'s>,
-        (asked, can): (Sx<'s, BoolS>, Sx<'s, BoolS>),
-        state: &mut RefuteState<'m, 's>,
-    ) -> Result<Option<OpenInputsOutcome<'m, 's>>, NoTerm<'m>> {
-        let domain = &mut self.domain;
-        // A place that a call only may write holds what it held.
-        let pins = domain.goal.pins.clone();
-        let mut read = domain.cone(can, &state.active_goal_givens);
-        read.push(asked);
-        let read = read.iter().chain(&pins).map(|truth| Term::from(*truth));
-        let read: Vec<Term<'s>> = read.collect();
-        // What the domain made of its own is a constant.
-        let is_before =
-            |key: &SolverKey| (domain.entity(key)).is_none_or(|entity| !s.is_left_by_asked(entity));
-        let read = domain.engine.inputs(&read, &is_before);
-        let before = domain.engine.diagram(model, &read)?;
-        let mut facts = before.facts.clone();
-        facts.extend(pins);
-        let Some(other) = self.met_at(&facts, can, state)? else {
-            return Ok(None);
-        };
-        let can = (can, &*state.active_goal_givens);
-        let alike = (self.domain).kept_by(&other, can, |entity| s.is_left_by_asked(entity))?;
-        let these = self.domain.engine.and(&before.facts);
-        Ok(Some(OpenInputsOutcome::Advance {
-            next: Search::Free,
-            numbers: before.numbers,
-            past: vec![these, alike],
-        }))
-    }
-
     fn check_open_inputs<Over: Standing<'m> + Clone>(
         &mut self,
         s: &mut Interpreting<'m, Solving<'m, 'e, 's>, Over>,
@@ -928,15 +889,9 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         asked: Sx<'s, BoolS>,
         state: &mut RefuteState<'m, 's>,
     ) -> Result<OpenInputsOutcome<'m, 's>, NoTerm<'m>> {
-        if let Some(can) = state.can
-            && let Some(gone) = self.held_by_choice(s, model, (asked, can), state)?
-        {
-            return Ok(gone);
-        }
-        let kept = state.can.unwrap_or(asked);
         let Some(inputs) = self
             .domain
-            .inputs_of(s, model, kept, &state.active_goal_givens)
+            .inputs_of(s, model, asked, &state.active_goal_givens)
         else {
             return Ok(OpenInputsOutcome::Confirmed);
         };
@@ -944,7 +899,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         if refuting == Refuting::Stated && !inputs.stated {
             return Ok(OpenInputsOutcome::HoldsKept);
         }
-        let other = self.met_at(&inputs.given.facts, kept, state)?;
+        let other = self.met_at(&inputs.given.facts, asked, state)?;
         let open = match &other {
             Some(other) => ModelRead::of(&self.domain, model).left_open(other, &inputs.cone)?,
             None => None,
@@ -952,7 +907,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         let numbers = inputs.given.numbers;
         let these = self.domain.engine.and(&inputs.given.facts);
         Ok(match (refuting, other) {
-            (Refuting::Rule, _) => match open {
+            (Refuting::Rule | Refuting::Made, _) => match open {
                 Some(open) => OpenInputsOutcome::Advance {
                     next: Search::Unstated(open),
                     numbers,
@@ -963,9 +918,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             // Wherever the facts allow what this model gives the values the step
             // makes, those inputs keep the goal as these do.
             (Refuting::Stated, Some(other)) => {
-                let asked = (kept, &*state.active_goal_givens);
-                let made = |entity: &Entity<'m>| !entity.is_input();
-                let alike = self.domain.kept_by(&other, asked, made)?;
+                let alike = (self.domain).kept_by(&other, asked, &state.active_goal_givens)?;
                 OpenInputsOutcome::Advance {
                     next: Search::Free,
                     numbers,
@@ -1120,7 +1073,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         &mut self,
         s: &mut Interpreting<'m, Solving<'m, 'e, 's>, Over>,
         refuting: Refuting,
-        (asked, can): (Truth<'m, 's>, Option<Truth<'m, 's>>),
+        asked: Truth<'m, 's>,
         mut confirm: impl FnMut(
             &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Over>,
             ModelRead<'_, 'm, 'e, 's>,
@@ -1132,16 +1085,12 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             let witness = confirm(read, model)?;
             // A law is given at the terms the goal has, and may rule the model
             // out at a value none of them is.
-            if refuting == Refuting::Rule && read.calls_ruled_out() {
+            if refuting != Refuting::Stated && read.calls_ruled_out() {
                 return Err(Blocker::Unconfirmed(Loosely::Results).into());
             }
             Ok(witness)
         };
         let closed_asked = self.domain.engine.closed(asked)?;
-        let (can, unread) = can.map_or((None, None), |can| match can {
-            Ok(can) => (Some(can), None),
-            Err(why) => (None, Some(why)),
-        });
         let mut state = RefuteState {
             question: None,
             added_goal: Vec::new(),
@@ -1151,7 +1100,6 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             learnt: Vec::new(),
             added_learnt: 0,
             defer_defines: s.uses_induction(),
-            can,
         };
         let mut search = Search::Fresh;
         let mut numbered = 0;
@@ -1177,14 +1125,9 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                 state.defer_defines = false;
                 continue;
             }
-            if confirmed.is_ok() {
-                // Whether the call can still hold is not known where that does not read.
-                if let Some(why) = unread {
-                    return Err(why);
-                }
+            if confirmed.is_ok() && refuting != Refuting::Made {
                 // A value that keeps the goal is one only where it meets every definition.
-                let asks_kept = refuting == Refuting::Stated || state.can.is_some();
-                if asks_kept && state.defer_defines {
+                if refuting == Refuting::Stated && state.defer_defines {
                     state.defer_defines = false;
                     continue;
                 }
@@ -1375,17 +1318,17 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         }))
     }
 
-    /// What must hold of all else for the values `model` gives each entity that
-    /// is `made` to meet `asked` and each given in its cone.
+    /// What must hold of the inputs for the values `model` gives what the
+    /// step makes to meet `asked` and each given in its cone.
     fn kept_by(
         &mut self,
         model: &Model<'s>,
-        (asked, given): (Sx<'s, BoolS>, &[Sx<'s, BoolS>]),
-        made: impl Fn(&Entity<'m>) -> bool,
+        asked: Sx<'s, BoolS>,
+        given: &[Sx<'s, BoolS>],
     ) -> Result<Sx<'s, BoolS>, NoTerm<'m>> {
         let truths = self.cone(asked, given);
         let entities = &self.entities;
-        let made = |key: &SolverKey| named_by(entities, key).is_some_and(&made);
+        let made = |key: &SolverKey| named_by(entities, key).is_some_and(|one| !one.is_input());
         let truths = self.engine.at_values(model, &truths, &made)?;
         Ok(self.engine.and(&truths))
     }

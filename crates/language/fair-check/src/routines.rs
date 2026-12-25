@@ -53,6 +53,12 @@ pub(crate) enum Owed {
     Recursion { of: CitedText<Cited> },
     /// A rule of an effect that states an after-value its `writes` omits.
     Writes { place: CitedText<Cited> },
+    /// A rule that says a call happened which the `do` of its effect or
+    /// definition does not make.
+    Unlisted {
+        of: CitedText<Cited>,
+        callee: NodePath,
+    },
 }
 
 impl Found for Owed {
@@ -67,6 +73,7 @@ impl Found for Owed {
             | Owed::Writes { .. } => TypesCode::Writes,
             Owed::Servers { .. } => TypesCode::Servers,
             Owed::Recursion { .. } => TypesCode::Recursion,
+            Owed::Unlisted { .. } => TypesCode::Calls,
         }
         .declared()
     }
@@ -107,6 +114,10 @@ fair_base::words!(Owed: fair_deliver::FindingCites {
     ],
     Owed::Writes { place } => [
         "this rule states what ", then(place), " holds after the effect, which its `writes` omits",
+    ],
+    Owed::Unlisted { of, callee } => [
+        "this rule says that ", cite(callee), " was called, and the `do` of ", then(of),
+        " does not call it: a rule only states, so list the call in the `do`, where it is made",
     ],
 });
 
@@ -150,6 +161,24 @@ fn frames<'a>(
         primed.extend(writes.primed);
     }
     primed
+}
+
+/// Each call that a rule under an effect or a definition with a `do` says
+/// happened, which no call of the list makes.
+fn unlisted(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
+    for doer in cx.declared::<kind::DoerDecl>() {
+        for (rule, callee, at) in doer.unlisted_calls() {
+            let definition = doer.any().as_kind::<kind::Answer>();
+            let said = Owed::Unlisted {
+                of: definition.map_or_else(
+                    || CitedText::new().cite(doer.path()),
+                    |one| Declared::<kind::CallableDecl>::from(one).said(),
+                ),
+                callee: callee.path(),
+            };
+            out.say((rule, Subject::node(at)), &said);
+        }
+    }
 }
 
 /// Each definition of the layer whose form its op's `writes` does not
@@ -379,6 +408,7 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     unwritable(cx, out);
     definitions(cx, out);
     let primed = frames(cx, out);
+    unlisted(cx, out);
     stepped_laws(cx, out);
 
     for (op, machines) in cx.ambiguous_ops() {

@@ -12,7 +12,7 @@ use fair_sema::model::handles::{DefinitionRefinement, Kept, Refinement, StepRef}
 
 use super::scope::Satisfied;
 use super::steps::{confirmed, confirmed_taking};
-use super::{Asking, Concluding, KeepsCalls, Solving, Source};
+use super::{Asking, Concluding, KeepsCalls, NoTerm, Solving, Source};
 use crate::goal::KeepsLimit;
 use crate::verdict::{Concluded, Evidence, UnmetCall, Witness};
 
@@ -143,7 +143,7 @@ pub(crate) fn call_precondition<'m, 'e, 's, H: Clone>(
     let Some(asked) = s.call_precondition(check, w.domain()) else {
         return Ok(Concluded::Holds(Evidence::Satisfied));
     };
-    w.decide_call(s, asked, |read, _| {
+    w.decide(s, asked, |read, _| {
         let assumed = confirmed_taking(read.taken_for_call(check))?;
         confirmed(read.breaks_call_precondition(check), true)?;
         Ok(Witness::UnmetCalls {
@@ -154,6 +154,22 @@ pub(crate) fn call_precondition<'m, 'e, 's, H: Clone>(
             },
             rest: Box::default(),
         })
+    })
+}
+
+/// Asks the solver whether a `do` list says the order of each two calls the
+/// step makes both of, where the order changes what the step leaves.
+pub(crate) fn in_order<'m, 'e, 's, H: Clone>(
+    w: &mut Asking<'m, 'e, 's>,
+    s: &mut Session<'m, 'e, 's, H>,
+) -> Concluding<'m> {
+    let asked = s.is_ordered(w.domain());
+    w.decide_made(s, asked, |read, _| {
+        let assumed = confirmed_taking(read.taken(true))?;
+        let Some(clash) = read.clash()? else {
+            return Err(NoTerm::UNCONFIRMED);
+        };
+        Ok(Witness::Unordered(clash, read.named()).assuming(assumed))
     })
 }
 

@@ -14,10 +14,12 @@ use crate::env::{Binds, Env, Header, Lookup, Owner, Through};
 use crate::interp::case::Case;
 use crate::moment::Moment;
 use fair_names::symbols::{
-    AnswerId, Callable, ConstId, Generic, InterfaceId, RecordId, RuleId, Sym, TypeParamId, ValueId,
+    AnswerId, Callable, ConstId, Doer, Generic, InterfaceId, RecordId, RuleId, Sym, TypeParamId,
+    ValueId,
 };
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, ObligationRef, kind};
+use fair_sema::model::effects::Touches;
 use fair_sema::model::handles::{Branded, Stepping};
 use fair_sema::model::place::{Place, Reach};
 use fair_sema::term::Contract;
@@ -35,12 +37,11 @@ use super::interpreted::{Interpreted, Kept, KnownAs};
 use super::laws::Defined;
 use super::picks::Picks;
 use super::plan::StepPlan;
-use super::precondition::AskedCall;
 use super::readback::{FoundModel, ReadBack};
 use super::step::Taking;
 use super::theory::{Readout, Theory, World};
 use super::trial::Trial;
-use super::turns::{Choices, Turn, TurnsRead};
+use super::turns::{Turn, Unordered};
 
 /// Which laws a goal may rest on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -227,6 +228,9 @@ pub(super) enum CallReading<'m> {
     Chosen,
     /// Calls are read and not made (negation, `.result`, or non-collection quantifier).
     Read,
+    /// Calls are read, in a rule of this body with a `do`, among those the
+    /// list makes: a rule only states, and the list makes them.
+    Listed(Doer),
     /// Calls are read under a quantifier over a collection term.
     Quantified(TermRef<'m>),
 }
@@ -768,9 +772,10 @@ pub(super) struct NamedCall<'m, W: Theory<'m>> {
     pub(super) types: TypesAre<'m, W>,
     /// The place of each argument, where the call reaches it.
     pub(super) places: Vec<Option<Atom>>,
-    /// What it reads and what it writes.
-    pub(super) reads: Reach,
+    /// What it writes.
     pub(super) writes: Reach,
+    /// Each thing it reads or writes.
+    pub(super) touches: Touches,
     /// Whether a `do` list makes it.
     pub(super) by_do: bool,
 }
@@ -783,8 +788,8 @@ impl<'m, W: Theory<'m>> Clone for NamedCall<'m, W> {
             moments: self.moments,
             types: self.types.clone(),
             places: self.places.clone(),
-            reads: self.reads.clone(),
             writes: self.writes.clone(),
+            touches: self.touches.clone(),
             by_do: self.by_do,
         }
     }
@@ -1062,15 +1067,14 @@ pub struct Interpreting<'m, W: World<'m>, Over: Standing<'m> = OverDesign> {
     pub(super) call_reads: usize,
     /// How far the step is given to the domain.
     pub(super) given: StepGiven<'m, W>,
-    /// Each call a rule names that the step makes in turn, in that order.
+    /// Each call of the `do` list of a call a rule names, in the order read.
     pub(super) turns: Vec<Turn<W::Truth>>,
-    /// What the calls of the body say whose own rules are asked whether they
-    /// can hold.
-    pub(super) turns_read: Option<Rc<TurnsRead<'m, W>>>,
-    /// The call whose body that is.
-    pub(super) asked_call: Option<AskedCall<'m, W>>,
-    /// What this reading of that body takes, where it may choose what it calls.
-    pub(super) choices: Option<Choices>,
+    /// Each place that the `do` list of a call a rule names wrote, where what
+    /// that call asks is read.
+    pub(super) stayed: Vec<Place>,
+    /// Each two calls that the rules of one body name, whose order is said by
+    /// no `do` list and changes what the body leaves.
+    pub(super) unordered: Vec<Unordered<'m, W>>,
     /// The truths under which the part read now is reached, as evaluation
     /// reaches it: each case's test, each `when`, and each side of a join
     /// that leaves the other unsettled. A call is made only where reached.
@@ -1158,9 +1162,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             call_reads: 0,
             given: StepGiven::Before,
             turns: Vec::new(),
-            turns_read: None,
-            asked_call: None,
-            choices: None,
+            stayed: Vec::new(),
+            unordered: Vec::new(),
             reach: Vec::new(),
             pending_held: Vec::new(),
             pending_replaced: false,
