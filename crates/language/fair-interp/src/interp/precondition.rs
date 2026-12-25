@@ -305,7 +305,8 @@ fn callee_may_ask(model: &Modelled, callee: Callee, depth: usize) -> bool {
     };
     let calls = match model.effect_calls(doer) {
         EffectCalls::Calls(calls) => calls,
-        EffectCalls::None | EffectCalls::Open(_) => Vec::new(),
+        EffectCalls::None => Vec::new(),
+        EffectCalls::Open(_) => return true,
     };
     let mut done = calls.into_iter().flatten();
     model.states_called(doer) || done.any(|(callee, _)| callee_may_ask(model, callee, depth + 1))

@@ -373,6 +373,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         }
         for (place, holds) in stays {
             let stays = self.stays(&place, (last, moments.1), (&holds, at), w);
+            read.is_whole &= stays.is_ok();
             read.stays.extend(stays.clone().ok());
             parts.push((GivenOf::Step, stays));
         }

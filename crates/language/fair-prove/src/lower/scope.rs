@@ -1136,6 +1136,10 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             Ok(witness)
         };
         let closed_asked = self.domain.engine.closed(asked)?;
+        let (can, unread) = can.map_or((None, None), |can| match can {
+            Ok(can) => (Some(can), None),
+            Err(why) => (None, Some(why)),
+        });
         let mut state = RefuteState {
             question: None,
             added_goal: Vec::new(),
@@ -1145,7 +1149,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             learnt: Vec::new(),
             added_learnt: 0,
             defer_defines: s.uses_induction(),
-            can: can.and_then(Result::ok),
+            can,
         };
         let mut search = Search::Fresh;
         let mut numbered = 0;
@@ -1172,6 +1176,10 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                 continue;
             }
             if confirmed.is_ok() {
+                // Whether the call can still hold is not known where that does not read.
+                if let Some(why) = unread {
+                    return Err(why);
+                }
                 // A value that keeps the goal is one only where it meets every definition.
                 let asks_kept = refuting == Refuting::Stated || state.can.is_some();
                 if asks_kept && state.defer_defines {
