@@ -1,0 +1,175 @@
+# fair
+use language.base { FolderPath, Name, NodeKey, ShortHash }
+use std.language { node_kind }
+use std.sets
+
+section ids_row_merge
+
+enum CellPick = ours | theirs | apart
+
+fn cell_pick[T](was: T, known: bool, ours: T, theirs: T) → CellPick = (
+  match (ours = theirs ∨ (known ∧ theirs = was), known ∧ ours = was)
+  | (true, _) → CellPick.ours
+  | (_, true) → CellPick.theirs
+  | _ → CellPick.apart
+)
+
+fn cell_of[T](pick: CellPick, ours: T, theirs: T) → T = (
+  match pick | CellPick.theirs → theirs | _ → ours
+)
+
+enum RowPick = gone | row { meta: RowMeta } | restated { meta: RowMeta } | apart
+
+fn as_held(held: RowMeta?) → RowPick
+  | none → RowPick.gone
+  | @meta → RowPick.row { meta }
+
+fn both_wrote(was: RowMeta, known: bool, ours: RowMeta, theirs: RowMeta) → RowPick = (
+  match (
+    cell_pick(was.kind, known, ours.kind, theirs.kind),
+    cell_pick(was.folder, known, ours.folder, theirs.folder),
+    cell_pick(was.parent, known, ours.parent, theirs.parent),
+    cell_pick(was.name, known, ours.name, theirs.name),
+    cell_pick(was.fingerprint, known, ours.fingerprint, theirs.fingerprint)
+  )
+  | (@kind, @folder, @parent, @name, @print) → (
+    match (
+      CellPick.apart ∈ { kind, folder, parent, name },
+      RowMeta {
+        kind = cell_of(kind, ours.kind, theirs.kind),
+        folder = cell_of(folder, ours.folder, theirs.folder),
+        parent = cell_of(parent, ours.parent, theirs.parent),
+        name = cell_of(name, ours.name, theirs.name),
+        fingerprint = cell_of(print, ours.fingerprint, theirs.fingerprint)
+      }
+    )
+    | (true, _) → RowPick.apart
+    | (false, @meta) → (
+      match print | CellPick.apart → RowPick.restated { meta } | _ → RowPick.row { meta }
+    )
+  )
+)
+
+fn row_pick(base: RowMeta?, ours: RowMeta?, theirs: RowMeta?) → RowPick = (
+  match (ours = theirs ∨ theirs = base, ours = base)
+  | (true, _) → as_held(ours)
+  | (_, true) → as_held(theirs)
+  | _ → (
+    match ours
+    | none → RowPick.apart
+    | @o → (
+      match theirs
+      | none → RowPick.apart
+      | @t → (match base | none → both_wrote(o, false, o, t) | @b → both_wrote(b, true, o, t))
+    )
+  )
+)
+
+section ids_table_merge
+
+pub opaque record IdsTable { rows: map[NodeKey, RowMeta] }
+  pub op merged(self, base: IdsTable, theirs: IdsTable) → IdsMerged
+    rule merged_takes_each_row_by_its_key must then (
+      ∀ key ∈ NodeKey
+      · (
+        match (pick_at(base, self, theirs, key), result)
+        | (RowPick.gone, IdsMerged.settled { @table, @restated }) → (
+          lookup(table.rows, key) = none ∧ key ∉ restated
+        )
+        | (RowPick.row { @meta }, IdsMerged.settled { @table, @restated }) → (
+          lookup(table.rows, key) = meta ∧ key ∉ restated
+        )
+        | (RowPick.restated { @meta }, IdsMerged.settled { @table, @restated }) → (
+          lookup(table.rows, key) = meta ∧ key ∈ restated
+        )
+        | (RowPick.apart, IdsMerged.met { @meeting }) → IdsMet.row { key } ∈ meeting.met
+        | (RowPick.apart, _) → false
+        | (_, IdsMerged.met { @meeting }) → IdsMet.row { key } ∉ meeting.met
+      )
+    )
+    rule merged_settles_no_node_of_two_keys must then (
+      match result
+      | IdsMerged.settled { @table, etc } → (
+        ∀ one, other ∈ NodeKey · ¬ keyed_apart(self, theirs, table, one, other)
+      )
+      | _ → true
+    )
+
+pub enum IdsMet = row { key: NodeKey } | node { keys: set[NodeKey] }
+
+pub enum IdsMerged =
+  | settled { table: IdsTable, restated: set[NodeKey] }
+  | met { meeting: IdsMeeting }
+  via must_use
+
+pub opaque record IdsMeeting { met: set[IdsMet] } where met ≠ {}
+
+pub opaque record IdsUnread { line: int }
+
+fn pick_at(base: IdsTable, ours: IdsTable, theirs: IdsTable, key: NodeKey) → RowPick = row_pick(
+  lookup(base.rows, key),
+  lookup(ours.rows, key),
+  lookup(theirs.rows, key)
+)
+
+fn one_seat(a: RowMeta, b: RowMeta) → bool = (
+  a.kind = b.kind
+  ∧ a.folder = b.folder
+  ∧ a.parent = b.parent
+  ∧ a.name = b.name
+  ∧ (a.name = none ⇒ a.fingerprint = b.fingerprint)
+)
+
+fn both_seated(table: IdsTable, one: NodeKey, other: NodeKey) → bool = (
+  match lookup(table.rows, one)
+  | none → false
+  | @a → (match lookup(table.rows, other) | none → false | @b → one ≠ other ∧ one_seat(a, b))
+)
+
+fn keyed_apart(
+  ours: IdsTable,
+  theirs: IdsTable,
+  merged: IdsTable,
+  one: NodeKey,
+  other: NodeKey
+) → bool = (
+  both_seated(merged, one, other)
+  ∧ ¬ both_seated(ours, one, other)
+  ∧ ¬ both_seated(theirs, one, other)
+)
+
+section ids_merge_laws
+
+pub rule r_a_row_one_side_changed_is_taken_from_it must then (
+  ∀ was, now ∈ RowMeta?
+  · row_pick(was, now, was) = as_held(now) ∧ row_pick(was, was, now) = as_held(now)
+)
+
+pub rule r_rows_meet_from_either_side must then (
+  ∀ was, ours, theirs ∈ RowMeta?
+  · row_pick(was, ours, theirs) = RowPick.apart ⇔ row_pick(was, theirs, ours) = RowPick.apart
+)
+
+pub rule r_a_row_one_side_removed_and_the_other_changed_meets must then (
+  ∀ was, now ∈ RowMeta · was ≠ now ⇒ row_pick(was, now, none) = RowPick.apart
+)
+
+pub rule r_one_key_on_two_nodes_meets must then (
+  ∀ ours, theirs ∈ RowMeta · ours.name ≠ theirs.name ⇒ row_pick(none, ours, theirs) = RowPick.apart
+)
+
+pub rule r_two_edits_of_one_node_never_meet must then (
+  ∀ was, ours, theirs ∈ RowMeta
+  · (
+    (
+      ∀ one ∈ { ours, theirs }
+      · (
+        one.kind = was.kind
+        ∧ one.folder = was.folder
+        ∧ one.parent = was.parent
+        ∧ one.name = was.name
+      )
+    )
+    ⇒ row_pick(was, ours, theirs) ≠ RowPick.apart
+  )
+)
