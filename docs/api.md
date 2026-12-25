@@ -540,9 +540,10 @@ The last two lines are about the wrong step, which has two faults. Its run does 
 | `Passed { .. }` | No reachable state is wrong or stuck. Look at three fields before you rely on it: `unreachable_states`, `trap_cycles` (loops that reach neither a `terminal` state nor an exit, looked for only where the machine has a `terminal` state), and `cut`, which is not `None` where the search stopped at a limit. |
 | `Deadlock { state, trace }` | The machine is stuck in a state the design does not mark as `terminal`: no transition and no exit is open there. `trace` leads to it. A machine that has exits and no transition is not looked at for this. |
 | `Violation { property, trace }` | A rule breaks. `trace` leads to the state. |
+| `Undecided { found, trace }` | The checker found a deadlock or a broken rule, `found`, only through a start or a step that the model does not read whole. The design may not have it, and `Design::check` decides it. |
 | `Unavailable { reason }` | The checker gave no answer, and `reason` says why. It could not run, for example because TLC is not installed, or the machine rests on an error of the design. |
 
-`Unavailable` is not a pass. `fair verify` exits 2 for it.
+`Unavailable` is not a pass. `fair verify` exits 2 for it. `Undecided` is no pass either, and `fair verify` prints it and exits 0.
 
 ### Machines that share events
 
