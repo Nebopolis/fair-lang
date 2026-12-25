@@ -282,6 +282,56 @@ fn questions_of(text: &str) -> Questions {
     questions.expect("the questions are recorded")
 }
 
+/// A rule of an order, beside a contract whose terms call a body that reads a
+/// value nothing states.
+const BESIDE_AN_UNWRITTEN_BODY: &str = r"# fair
+use std.sets
+
+section orders
+
+fn ahead(a: text, b: text) → bool ∈ bool where (
+  (self ⇒ a ≠ b ∧ ¬ ahead(b, a)) ∧ (∀ c ∈ text · self ∧ ahead(b, c) ⇒ ahead(a, c))
+)
+
+rule r_follows_on must then ∀ a, b, c ∈ text · ahead(a, b) ∧ ahead(b, c) ⇒ ahead(a, c)
+
+fn in_order(all: set[text]) → list[text] ∈ list[text] where (
+  ∀ a, b ∈ all · sets.precedes(self, a, b) ⇔ ahead(a, b)
+)
+
+fn told(held: map[text, text], from: text?) → list[text] = (
+  match (from, lookup(held, from))
+  | (@key, @own) when key ≠ none ∧ own ≠ none → in_order({ key, own })
+  | (_, _) → []
+)
+
+fn each_told(held: map[text, text]) → map[text, list[text]] ∈ map[text, list[text]] where (
+  ∀ key ∈ sets.keys(held) · lookup(self, key) = told(held, key)
+)
+";
+
+#[test]
+fn a_body_no_question_writes_is_left_out_and_the_rest_is_asked() {
+    let questions = questions_of(BESIDE_AN_UNWRITTEN_BODY);
+    assert_eq!(questions.clashes, [""; 0]);
+    let goal = (questions.goals.iter()).find(|goal| goal.about == "zz.r_follows_on");
+    let Asked::Questions { each } = &goal.expect("the rule is asked").asked else {
+        panic!("the rule has questions, not {goal:?}");
+    };
+    assert!(!each.is_empty(), "the rule asks something");
+    for one in each {
+        let lacks = "the body of zz.told, which reads unstated value";
+        assert_eq!(one.lacks, [lacks]);
+        let told = one.functions.iter().find(|of| of.name == "zz.told");
+        assert_eq!(told.map(|of| of.is.len()), Some(0), "{:?}", one.functions);
+        let read = fair_compare::read(&questions, one, 100_000);
+        assert!(matches!(read, fair_compare::Answer::Holds(_)), "{read:?}");
+        for aim in [Aim::Fails, Aim::Holds] {
+            questions.script(one, aim).expect("a script is written");
+        }
+    }
+}
+
 /// Claims of any values: what they are of, one that holds, and one much like
 /// it that does not.
 const CLAIMS: &[(&str, &str, &str)] = &[

@@ -262,7 +262,12 @@ impl Reader<'_> {
     /// Two calls, keys or members the candidate takes as one, or may, of
     /// which it says two things.
     fn unlike(&mut self) -> Vec<Alike> {
-        let mut found = Vec::new();
+        let most = PAIRS.max(self.told.len() / SHARE);
+        let mut found = Unlike {
+            most,
+            are: Vec::new(),
+            may_be: Vec::new(),
+        };
         for calls in self.calls.values() {
             let each: Vec<Entry<'_>> = (calls.iter())
                 .map(|(args, value)| Entry {
@@ -294,33 +299,35 @@ impl Reader<'_> {
             self.unlike_of(&each, &mut found);
         }
         // Those the candidate takes as one come before those that only may be.
-        found.sort_by_key(|(may, _)| *may);
         let told = &mut self.told;
-        let most = PAIRS.max(told.len() / SHARE);
-        (found.into_iter())
-            .map(|(_, alike)| alike)
+        (found.are.into_iter().chain(found.may_be))
             .filter(|alike| told.insert(alike.clone()))
             .take(most)
             .collect()
     }
 
-    /// Adds those of `each`, each with whether it only may be one.
-    fn unlike_of(&self, each: &[Entry<'_>], found: &mut Vec<(bool, Alike)>) {
+    /// Adds those of `each`, as many as a round may say of them.
+    fn unlike_of(&self, each: &[Entry<'_>], found: &mut Unlike) {
         let mut first: HashMap<Vec<Token>, usize> = HashMap::new();
-        let mut differ = |may: bool, a: &Entry<'_>, b: &Entry<'_>| {
+        let differ = |a: &Entry<'_>, b: &Entry<'_>, found: &mut Vec<Alike>| {
             if self.says_two(a, b) {
                 let alike = Alike {
                     at: a.at.iter().copied().zip(b.at.iter().copied()).collect(),
                     there: a.there.zip(b.there),
                     holds: a.holds.zip(b.holds),
                 };
-                found.push((may, alike));
+                if !self.told.contains(&alike) {
+                    found.push(alike);
+                }
             }
         };
         for (nth, one) in each.iter().enumerate() {
+            if found.are.len() >= found.most {
+                return;
+            }
             let before = *first.entry(self.shown(one.at)).or_insert(nth);
             if before != nth {
-                differ(false, one, &each[before]);
+                differ(one, &each[before], &mut found.are);
             }
         }
         // Collections no one compared yet may be one.
@@ -331,6 +338,9 @@ impl Reader<'_> {
         }
         for (nth, one) in each.iter().enumerate() {
             for other in &each[..nth] {
+                if found.may_be.len() >= found.most {
+                    return;
+                }
                 let mut is_open = false;
                 let may = one.at.iter().zip(other.at).all(|(a, b)| {
                     let same = self.is_one(*a, *b);
@@ -338,7 +348,7 @@ impl Reader<'_> {
                     same != Some(false)
                 });
                 if may && is_open {
-                    differ(true, one, other);
+                    differ(one, other, &mut found.may_be);
                 }
             }
         }
@@ -388,6 +398,15 @@ struct Entry<'a> {
     there: Option<Lit>,
     /// What the call or the map gives, none for a collection.
     holds: Option<Val>,
+}
+
+/// What a round is to say of equal values, of each kind no more than it may.
+struct Unlike {
+    most: usize,
+    /// Those the candidate takes as one.
+    are: Vec<Alike>,
+    /// Those it may.
+    may_be: Vec<Alike>,
 }
 
 /// Two entries of one call, map or collection, which are one where the

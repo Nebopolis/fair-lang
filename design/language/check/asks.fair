@@ -167,6 +167,7 @@ pub enum GoalSelection = every | places_only { spans: set[Node] } | impact { of:
 
 pub record ImpactSelection {
   affected: set[Decl] = {},
+  asked_beside: set[Decl] = {},
   reflecting: set[Decl] = {},
   can_take_roots: set[Decl] = {},
   call_rules: set[Decl] = {},
@@ -179,6 +180,7 @@ fn changes_nothing(selection: GoalSelection) → bool = (
 )
 
 record Reads {
+  across_a_step: bool,
   spans: set[Node],
   decls: set[Decl],
   can_take_root: Decl?,
@@ -204,6 +206,7 @@ fn keeps(selection: GoalSelection, entry: Entry) → bool = (
       ¬ result
       ⇒ (
         entry.owed.read.decls ∩ (change.affected ∪ change.reflecting ∪ change.call_rules) = {}
+        ∧ (entry.owed.read.across_a_step ∨ entry.owed.read.decls ∩ change.asked_beside = {})
         ∧ entry.owed.read.spans ∩ change.changed_spans = {}
         ∧ (match entry.owed.read.rule_at_start | none → true | @asked → asked ∉ change.start_rules)
       )
@@ -214,6 +217,7 @@ fn keeps(selection: GoalSelection, entry: Entry) → bool = (
 
 fn reaches(change: ImpactSelection, read: Reads) → bool = (
   read.decls ∩ (change.affected ∪ change.reflecting ∪ change.call_rules) ≠ {}
+  ∨ (¬ read.across_a_step ∧ read.decls ∩ change.asked_beside ≠ {})
   ∨ read.spans ∩ change.changed_spans ≠ {}
   ∨ (match read.can_take_root | none → false | @root → root ∈ change.can_take_roots)
   ∨ (match read.rule_at_start | none → false | @asked → asked ∈ change.start_rules)

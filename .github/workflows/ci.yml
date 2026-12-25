@@ -34,6 +34,9 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Check the program without the test features
+        run: cargo check -p fair-cli
+      # The tests turn on the test features, and a build with `-p` turns some off and compiles most crates again, so the steps below use this build.
       - name: Unit and integration tests
         run: cargo nextest run --workspace
       - name: Doc tests
@@ -61,22 +64,22 @@ jobs:
         working-directory: lean
         run: lake build
       - name: Hold the checker against Z3 and the Lean model
-        run: cargo test -p fair-model --test questions -- --ignored
+        run: cargo test --workspace --test questions -- --ignored
       - name: Cargo deny
         run: cargo deny check
       - name: Verify bundled plugin LANGUAGE.md matches spec
         run: diff -u crates/language/fair-lang/LANGUAGE.md plugin/skills/fair-compact/LANGUAGE.md
       - name: Check the design of the crates
         run: |
-          cargo run -p fair-cli -- fmt --check design
-          cargo run -p fair-cli -- check design
+          ./target/debug/fair fmt --check design
+          ./target/debug/fair check design
       - name: Verify example design
         run: |
-          cargo run -p fair-cli -- fmt --check examples/todo/design
-          cargo run -p fair-cli -- check examples/todo/design
-          cargo run -p fair-cli -- verify examples/todo/design --probes --require-coverage
-          cargo run -p fair-cli -- verify examples/todo/design --witnesses /tmp/todo.jsonl
-          cargo run -p fair-cli -- verify examples/todo/design --traces /tmp/todo.jsonl --require-coverage
+          ./target/debug/fair fmt --check examples/todo/design
+          ./target/debug/fair check examples/todo/design
+          ./target/debug/fair verify examples/todo/design --probes --require-coverage
+          ./target/debug/fair verify examples/todo/design --witnesses /tmp/todo.jsonl
+          ./target/debug/fair verify examples/todo/design --traces /tmp/todo.jsonl --require-coverage
 
   check-macos:
     runs-on: macos-latest
@@ -91,14 +94,16 @@ jobs:
           tool: cargo-nextest
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Check the program without the test features
+        run: cargo check -p fair-cli
       - name: Unit and integration tests
         run: cargo nextest run --workspace
       - name: Doc tests
         run: cargo test --workspace --doc
       - name: Verify example design
         run: |
-          cargo run -p fair-cli -- fmt --check examples/todo/design
-          cargo run -p fair-cli -- check examples/todo/design
-          cargo run -p fair-cli -- verify examples/todo/design --probes --require-coverage
-          cargo run -p fair-cli -- verify examples/todo/design --witnesses /tmp/todo.jsonl
-          cargo run -p fair-cli -- verify examples/todo/design --traces /tmp/todo.jsonl --require-coverage
+          ./target/debug/fair fmt --check examples/todo/design
+          ./target/debug/fair check examples/todo/design
+          ./target/debug/fair verify examples/todo/design --probes --require-coverage
+          ./target/debug/fair verify examples/todo/design --witnesses /tmp/todo.jsonl
+          ./target/debug/fair verify examples/todo/design --traces /tmp/todo.jsonl --require-coverage

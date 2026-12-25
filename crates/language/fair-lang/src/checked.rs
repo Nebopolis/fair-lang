@@ -12,6 +12,7 @@ use fair_base::{
 use fair_check::{Became, RowOutcome, ShownFinding, Subject};
 use fair_edit::NodePart;
 
+use crate::region::Region;
 use crate::wherein::Where;
 
 use super::{Design, Error, FindingCites, NodeName, OpenKind, Part, PartKind, Scoped, Whereabouts};
@@ -57,6 +58,24 @@ impl Checked {
     pub fn scope(&self, path: &NodePath) -> Result<Scoped, Error> {
         let region = self.design.region_of(path)?;
         Ok(self.design.scope(self, &region))
+    }
+
+    /// It with only its findings on `region`, and those that keep a file from
+    /// being read, which may hold what bears on any region.
+    pub(crate) fn on(self, region: &Region) -> Checked {
+        let mut findings = self.design.scope(&self, region).findings;
+        let unread = (self.findings.into_iter())
+            .filter(|one| fair_syntax::ParseCode::DECLARED.contains(&one.key.code));
+        for one in unread {
+            if !findings.contains(&one) {
+                findings.push(one);
+            }
+        }
+        Checked {
+            design: self.design,
+            findings,
+            open: Vec::new(),
+        }
     }
 }
 

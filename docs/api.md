@@ -175,7 +175,7 @@ A node is one declaration of a design, such as a type, a function or a rule. `fa
 | `resolve(&name)` | The key of the node with this name |
 | `check(base, stated)` | Runs every check |
 | `check_with_limits(base, stated, limits)` | Runs every check with your own prover limits |
-| `checking(limits)` | Gives the check in pieces, to [decide its goals on several threads](#goals-on-several-threads) |
+| `check_on(&path, base, stated)` | Runs every check for the findings on one node or folder, and decides no other goal |
 | `ledger()` | The answer to each [goal](#prover-limits-and-goals) |
 | `ask(&query, &notes)` | Answers one question about the design |
 | `edit(&request)` | Makes one edit in memory, such as a rename |
@@ -256,17 +256,15 @@ The `kind` of `Holds` is an `EvidenceKind`. Its `shows()` is false where the goa
 
 ### Goals on several threads
 
-`check` decides one goal after another on the thread that calls it. To use more cores, take the check in pieces and decide them with `side_by_side` of `fair-os`:
+fair-lang starts no thread, so it decides one goal after another on the thread that calls it. To use more cores, give the `Std` what runs the goals:
 
 ```rust
-let checking = design.checking(ProverLimits::defaults());
-let goals: Vec<usize> = (0..checking.count()).collect();
-let at_once = NonZeroUsize::new(4).unwrap();
-let answers = side_by_side(&goals, at_once, |nth| checking.answer(*nth));
-let checked = checking.checked(answers.into_iter().flatten().collect());
+let std = Std::load(&declarations)?.deciding_by(fair_os::on_each_core);
 ```
 
-`checked` is what `check(None, Vec::new())` gives, in the same order, however many threads decide the goals. Each goal decided at once adds to the memory the check needs. `fair check` decides up to 8 goals at once.
+Each design you load over this `Std` then decides its goals that way, in a check, in what an edit adds and clears, and in `same`. `on_each_core` of `fair-os` decides one goal on each core, up to 16 at once. You can also write your own: it is a function that takes a count and a piece of work, and runs the work for each number below the count.
+
+A check gives the same findings in the same order however its goals are run. Each goal decided at once adds to the memory the check needs. `fair` uses `on_each_core`.
 
 ## Findings of your own
 
@@ -551,7 +549,7 @@ A trace has one JSON object a line, one for each step a program took. The header
 
 Build an event with `TraceEvent::step(machine, instance, state, event, next)`. The event `INIT` states the first state of a run, which must be an initial state. Without it, the first step must leave an initial state. Steps with the same `instance` must follow on from each other. Give the full path of the machine, such as `FOLDER.MACHINE`. The last name is enough while only one machine has it. If machines in two folders have it, it names neither, and the step is an `UnknownMachine`.
 
-A step on which the machine stays as it is, by `otherwise stay`, is allowed. It has the same `state` and `next`, it leaves each recorded field as it was, and it covers no transition. The report does not say whether a transition with a guard was open at that step.
+A step on which the machine stays as it is, by `otherwise stay`, is allowed. It has the same `state` and `next`, it leaves each recorded field as it was, and it covers no transition. The recorded values must not make the guard of a transition true.
 
 `with_field(name, value)` records a field of the machine's state record as it is after the step. The report compares the value with what the step may give it, for each field that `finite_fields` of the `LoweredMachine` lists. These are the fields with few values, such as a `bool` or an enum, that a step or a rule of the machine uses. It also compares the values recorded before the step with the guard of the transition.
 
