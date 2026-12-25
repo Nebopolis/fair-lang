@@ -175,6 +175,7 @@ A node is one declaration of a design, such as a type, a function or a rule. `fa
 | `resolve(&name)` | The key of the node with this name |
 | `check(base, stated)` | Runs every check |
 | `check_with_limits(base, stated, limits)` | Runs every check with your own prover limits |
+| `check_on(&path, base, stated)` | Runs every check for the findings on one node or folder, and decides no other goal |
 | `ledger()` | The answer to each [goal](#prover-limits-and-goals) |
 | `ask(&query, &notes)` | Answers one question about the design |
 | `edit(&request)` | Makes one edit in memory, such as a rename |
@@ -252,6 +253,18 @@ The default work budget is 20,000,000 for each goal. `with_timeline_points` take
 The `kind` of `Holds` is an `EvidenceKind`. Its `shows()` is false where the goal is only stated, or was tried up to a certain size. Do not report such a goal as proved.
 
 `ledger()` always uses the default limits, even after `check_with_limits`. To see the goals of one rule under other limits, ask `Query::Explain`.
+
+### Goals on several threads
+
+fair-lang starts no thread, so it decides one goal after another on the thread that calls it. To use more cores, give the `Std` what runs the goals:
+
+```rust
+let std = Std::load(&declarations)?.deciding_by(fair_os::on_each_core);
+```
+
+Each design you load over this `Std` then decides its goals that way, in a check, in what an edit adds and clears, and in `same`. `on_each_core` of `fair-os` decides one goal on each core, up to 16 at once. You can also write your own: it is a function that takes a count and a piece of work, and runs the work for each number below the count.
+
+A check gives the same findings in the same order however its goals are run. Each goal decided at once adds to the memory the check needs. `fair` uses `on_each_core`.
 
 ## Findings of your own
 

@@ -4,6 +4,7 @@
 
 use std::num::NonZeroU32;
 
+use crate::Part;
 use fair_base::{DesignPath, FolderPath, Located, Name, ShortHash};
 use fair_lang_base::{FileId, Span};
 use fair_syntax::{Change, File, Node, NodeId, Origin, OwnLine, PartKind, UseDecl, Words, pieces};
@@ -85,6 +86,29 @@ impl<'d> Sheet<'d> {
     fn start(&self, line: NonZeroU32) -> usize {
         let at = (line.get() as usize).saturating_sub(1);
         self.starts.0.get(at).copied().unwrap_or(0)
+    }
+
+    /// The bytes of the file.
+    #[must_use]
+    pub fn whole(&self) -> Span {
+        Span::between(
+            self.id,
+            0,
+            u32::try_from(self.text.len()).unwrap_or(u32::MAX),
+        )
+    }
+
+    /// The bytes of the lines [`Part::covers_line`] says `part` covers, none
+    /// where it covers none of this file.
+    #[must_use]
+    pub fn lines_of(&self, part: &Part) -> Option<Span> {
+        let from = part.is.line().filter(|_| part.file == *self.path)?;
+        let nth = (from.get() as usize).checked_sub(1)?;
+        let start = *self.starts.0.get(nth)?;
+        let after = self.starts.0.get(nth + part.lines.get() as usize);
+        let end = after.copied().unwrap_or(self.text.len());
+        let byte = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
+        Some(Span::between(self.id, byte(start), byte(end)))
     }
 
     /// The characters byte `at` is into its line.

@@ -17,10 +17,15 @@ pub fn cores() -> NonZeroUsize {
     NonZeroUsize::new(threads.div_ceil(2)).unwrap_or(NonZeroUsize::MIN)
 }
 
-/// Runs `one` for each number below `count`, one on each core.
+/// The most pieces [`on_each_core`] works on at once, which bounds the memory
+/// they take together.
+const AT_ONCE: NonZeroUsize = NonZeroUsize::MIN.saturating_add(15);
+
+/// Runs `one` for each number below `count`, one on each core and no more than
+/// 16 at once.
 pub fn on_each_core(count: usize, one: &(dyn Fn(usize) + Sync)) {
     let each: Vec<usize> = (0..count).collect();
-    side_by_side(&each, cores(), |nth| one(*nth));
+    side_by_side(&each, cores().min(AT_ONCE), |nth| one(*nth));
 }
 
 /// What `with` gives of each of `items`, in their order, `at_once` at a time,

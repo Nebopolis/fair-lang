@@ -749,11 +749,47 @@ impl Design {
         stated: Vec<StatedFinding<FindingCites>>,
         limits: crate::ProverLimits,
     ) -> Checked {
-        let mut found = if limits.is_default() {
+        let found = if limits.is_default() {
             self.unjoined().clone()
         } else {
             self.compute_found(limits).0
         };
+        self.checked(found, base, stated)
+    }
+
+    /// The design's check of the node or folder `path` names alone: of the
+    /// findings of [`Design::check`], those [`Checked::scope`] of `path` gives
+    /// and those that keep a file from being read. It decides only the goals
+    /// such a finding can come from, and says nothing of what the design leaves
+    /// open.
+    ///
+    /// # Errors
+    /// `path` names no folder or node of the design.
+    pub fn check_on(
+        &self,
+        path: &NodePath,
+        base: Option<&Design>,
+        stated: Vec<StatedFinding<FindingCites>>,
+    ) -> Result<Checked, Error> {
+        let region = self.region_of(path)?;
+        let lines = self.lines_of(&region);
+        let checked = if self.has_found() || lines.is_empty() {
+            self.check(base, stated)
+        } else {
+            let selection = fair_check::GoalSelection::PlacesOnly(lines);
+            let [found] = Design::findings_selected([(self, &selection)]);
+            self.checked(Unjoined::new(found, Vec::new()), base, stated)
+        };
+        Ok(checked.on(&region))
+    }
+
+    /// The check that `found` makes with what `base` and `stated` add to it.
+    fn checked(
+        &self,
+        mut found: Unjoined,
+        base: Option<&Design>,
+        stated: Vec<StatedFinding<FindingCites>>,
+    ) -> Checked {
         if let Some(base) = base {
             let paired = Pairs { base, now: self };
             let changed = fair_check::interfaces(base, self, &paired);
