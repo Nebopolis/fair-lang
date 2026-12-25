@@ -303,6 +303,8 @@ impl<'d> Placer<'d> {
     /// the design.
     fn row(&mut self, shown: &ShownRow<'_, '_, Design>) -> LedgerRow {
         let span = shown.span();
+        let (laws, assumed, stated, unproved) =
+            (shown.holds_by()).map_or_default(|by| (by.laws, by.assumed, by.stated, by.unproved));
         LedgerRow {
             at: self.written(span).at(),
             place: shown.placed(self),
@@ -310,8 +312,10 @@ impl<'d> Placer<'d> {
             node: self.keyed.keyed_around(span),
             became: shown.became(),
             reason: shown.explanation(),
-            laws: shown.laws(),
-            assumed: shown.assumed(),
+            laws,
+            assumed,
+            stated,
+            unproved,
         }
     }
 

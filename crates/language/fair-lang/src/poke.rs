@@ -10,10 +10,11 @@ use std::ops::ControlFlow;
 use std::sync::OnceLock;
 
 use fair_base::{DesignPath, NodeKey};
-use fair_check::{AskedGoal, Asking};
+use fair_check::Asking;
 use fair_syntax::Change;
 
 use crate::checked::FindingPlace;
+use crate::goals::{GoalName, named};
 use crate::region::Regions;
 use crate::{Design, Error, FindingKey, NodeName, ProverLimits, Region, RowOutcome};
 
@@ -159,11 +160,6 @@ impl fmt::Display for Pokes {
     }
 }
 
-/// A goal, the same in each change of its design: the node it is about or is
-/// written in, its form, the step it is asked across, and which of the goals
-/// alike in all three it is.
-type Goal = (FindingPlace, &'static str, Option<String>, usize);
-
 /// What it took to show a goal of the design as it stands: the least of
 /// [`WORK`] that showed it, by its place there, and then how long that took.
 type Took = (usize, u64);
@@ -189,7 +185,7 @@ pub struct Poking<'d> {
     asking: Asking<'d, Design>,
     /// What the check finds of the design as it stands with no goal decided.
     found: BTreeMap<FindingKey, usize>,
-    stands: BTreeMap<Goal, Stands>,
+    stands: BTreeMap<GoalName, Stands>,
 }
 
 /// A goal of the design as it stands.
@@ -198,25 +194,6 @@ struct Stands {
     /// What it took to show, none where it is not shown. A goal no change
     /// reaches is not asked.
     took: OnceLock<Option<Took>>,
-}
-
-/// Each goal `asking` asks of `design`, by what names it in each change of it.
-fn named<'a, 'd>(
-    design: &'d Design,
-    asking: &'a Asking<'d, Design>,
-) -> impl Iterator<Item = (AskedGoal<'a, 'd>, Goal)> {
-    let mut alike: BTreeMap<(FindingPlace, &'static str, Option<String>), usize> = BTreeMap::new();
-    asking.goals().map(move |asked| {
-        let step = (asked.step.as_ref()).map(|step| fair_base::Plainly(step).to_string());
-        let place = crate::found::place(design, asked.node).owner().clone();
-        let form = asked.goal.form();
-        let nth = alike
-            .entry((place.clone(), form, step.clone()))
-            .and_modify(|nth| *nth += 1)
-            .or_insert(0);
-        let goal = (place, form, step, *nth);
-        (asked, goal)
-    })
 }
 
 /// How many findings the checks of `asking` make with no goal decided, by their
@@ -315,7 +292,7 @@ impl Poking<'_> {
     pub fn reported(&self, poked: Vec<Poked>) -> Pokes {
         let unshown = (self.stands.iter()).filter(|(_, goal)| goal.took.get() == Some(&None));
         let nodes: BTreeSet<NodeKey> = unshown
-            .filter_map(|((place, ..), _)| place.node())
+            .filter_map(|(((place, ..), _), _)| place.node())
             .collect();
         Pokes {
             poked,
@@ -327,7 +304,7 @@ impl Poking<'_> {
 
     /// What it takes to show `goal` of the design as it stands, none where the
     /// check does not. A goal the design does not ask as it stands took nothing.
-    fn took(&self, goal: &Goal) -> Option<Took> {
+    fn took(&self, goal: &GoalName) -> Option<Took> {
         let Some(stands) = self.stands.get(goal) else {
             return Some((0, 0));
         };
@@ -370,7 +347,7 @@ impl Poking<'_> {
         for (asked, goal) in named(&changed, &asking) {
             let is_reached = reached.contains(&asked.row);
             // Std's own rules read every design, whatever its lines say.
-            if is_reached && !matches!(goal.0, FindingPlace::Std(_)) {
+            if is_reached && !matches!(goal.0.0, FindingPlace::Std(_)) {
                 met = Met::Unnoticed;
             }
             // One that is evaluated costs less to ask than to leave out.

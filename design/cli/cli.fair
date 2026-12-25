@@ -12,6 +12,7 @@ pub enum Command =
   | check {
     at: DirThenPart = [] via positional,
     json: bool = false,
+    fresh: bool = false,
     work_limit: (int where self > 0)? = none,
     timeline_limit: (int where self > 0)? = none,
     strict_deliverables: bool = false

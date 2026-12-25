@@ -49,8 +49,12 @@ mod edit;
 mod error;
 /// The core's check as the crate's values, each placed in its design.
 mod found;
+/// What names a goal of a design's check in each change of the design.
+mod goals;
 /// What a design rests on in the projects it imports.
 mod imported;
+/// What one check of a design showed, for the next to start from.
+mod kept;
 /// The language and std, read once over what the crates above declare.
 mod language;
 /// Whether a folder given as a design folder holds a design to read.
@@ -118,6 +122,7 @@ pub(crate) use checked::Unkeyed;
 pub use checked::{Checked, Finding};
 pub use fair_check::{Became, EachBelow, ProverLimits, RowOutcome};
 pub use fair_prove::{BlockerKind, EvidenceKind};
+pub use kept::{Shown, TextSums};
 pub use open::OpenKind;
 pub use poke::{Met, Poked, Pokes, Poking};
 pub use same::{SameNode, Sameness};

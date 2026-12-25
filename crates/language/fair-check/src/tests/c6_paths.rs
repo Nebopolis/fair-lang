@@ -261,7 +261,7 @@ record box { n: int }
                     None
                 }
             }
-            Outcome::NotAsked(_) => None,
+            Outcome::Held { .. } | Outcome::NotAsked(_) => None,
         })
         .collect();
     assert_eq!(asked, ["law", "rule", "def"]);

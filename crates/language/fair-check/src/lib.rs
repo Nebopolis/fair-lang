@@ -63,7 +63,7 @@ pub use fair_prove::{GoalProfile, ProverLimits};
 pub use interfaces::Interfaces;
 pub use interfaces::{Paired, interfaces};
 pub use items::{declared, words};
-pub use ledger::{Became, RowOutcome};
+pub use ledger::{Became, HeldBy, RowOutcome};
 pub use run::{
     EachBelow, GoalSelection, ImpactSelection, check, check_profiled, check_with_limits, costs,
     findings_selected, one_by_one,

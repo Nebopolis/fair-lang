@@ -19,7 +19,7 @@ use crate::deliver::Deliver;
 use crate::finding::{Findings, OpenItems};
 use crate::items::CheckRoles;
 use crate::layer::Cx;
-use crate::ledger::{Ledger, Row};
+use crate::ledger::{HeldBy, Ledger, Row};
 use crate::oblige::{Entry, GoalDraft};
 use crate::suite;
 
@@ -135,7 +135,7 @@ pub(crate) struct Proving {
 }
 
 impl Proving {
-    const fn within(limits: ProverLimits, each: EachBelow) -> Proving {
+    pub(crate) const fn within(limits: ProverLimits, each: EachBelow) -> Proving {
         Proving {
             profiled: false,
             limits,
@@ -254,15 +254,7 @@ fn check_with<'d, D: HoldsDelivered + ?Sized>(
     proving: Proving,
     filter: GoalFilter<'_>,
 ) -> Result<ModelCheck<'d, D>, StdError> {
-    let draft = drafted(design, proving, filter)?;
-    (proving.each)(draft.entries.len(), &|nth| draft.decide(nth));
-    let (findings, open, ledger, costs) = draft.proved();
-    Ok(ModelCheck {
-        findings: ModelFindings::of(design, findings),
-        open,
-        ledger,
-        costs,
-    })
+    Ok(drafted(design, proving, filter)?.checked(design, proving.each))
 }
 
 fn drafted<'d, D: HoldsDelivered + ?Sized>(
@@ -298,7 +290,7 @@ pub(crate) fn over<'m>(
 
 /// What the checks of one design found by themselves, with the goals they ask
 /// and the row of each that is decided.
-struct Drafted<'m> {
+pub(crate) struct Drafted<'m> {
     findings: Findings<'m>,
     costs: Vec<CommandCost>,
     prover: Prover<'m>,
@@ -318,6 +310,16 @@ impl<'m> Drafted<'m> {
         let mut draft = GoalDraft::default();
         let costs = suite::run(&Cx::of(within, roles), design, &mut findings, &mut draft);
         apply_filter(&mut draft, within.model(), filter);
+        Drafted::over(within, proving, (findings, costs), draft.entries)
+    }
+
+    /// What was found with the goals `entries`, none of them decided.
+    pub(crate) fn over(
+        within: &'m Interpreted,
+        proving: Proving,
+        (findings, costs): (Findings<'m>, Vec<CommandCost>),
+        entries: Vec<Entry<'m>>,
+    ) -> Drafted<'m> {
         let prover = if proving.profiled {
             Prover::profiling(within)
         } else {
@@ -327,8 +329,31 @@ impl<'m> Drafted<'m> {
             findings,
             costs,
             prover: (prover.with_limits(proving.limits)).shown_by(AnySize::over(within)),
-            rows: draft.entries.iter().map(|_| OnceLock::new()).collect(),
-            entries: draft.entries,
+            rows: entries.iter().map(|_| OnceLock::new()).collect(),
+            entries,
+        }
+    }
+
+    /// Takes the goal `nth` to hold `by` this, as an earlier check decided.
+    pub(crate) fn holds(&mut self, nth: usize, by: HeldBy) {
+        if let (Some(entry), Some(row)) = (self.entries.get(nth), self.rows.get_mut(nth)) {
+            *row = OnceLock::from(Row::held_before(entry.clone(), by));
+        }
+    }
+
+    /// The check of `design` that they make, each goal decided by `each`.
+    pub(crate) fn checked<D: HoldsDelivered + ?Sized>(
+        self,
+        design: &'m D,
+        each: EachBelow,
+    ) -> ModelCheck<'m, D> {
+        each(self.entries.len(), &|nth| self.decide(nth));
+        let (findings, open, ledger, costs) = self.proved();
+        ModelCheck {
+            findings: ModelFindings::of(design, findings),
+            open,
+            ledger,
+            costs,
         }
     }
 

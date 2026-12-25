@@ -4,8 +4,9 @@
 
 use std::fmt;
 
-use fair_base::NodePath;
+use fair_base::{Cited, CitedText, NodePath};
 use fair_prove::{BlockerKind, Decided, Decision, EvidenceKind, Prover, Ruling};
+use fair_sema::model::declared::Declared;
 use fair_sema::route::NotAsked;
 
 use crate::at::FoundAt;
@@ -16,10 +17,6 @@ use crate::skipped::{Skip, Skipped};
 
 /// What became of one goal a check wrote.
 #[derive(Clone, PartialEq, Eq, Debug)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "most goals are asked, and a goal names its body by where it is written"
-)]
 pub(crate) enum Outcome<'m> {
     /// It was asked, with what the prover decided.
     Asked {
@@ -28,8 +25,58 @@ pub(crate) enum Outcome<'m> {
         /// What a break is reported with.
         breaks: Breaks,
     },
+    /// An earlier check asked it, and it holds.
+    Held {
+        /// What it holds by.
+        by: HeldBy,
+        /// The start it is asked of, in words, where it is of one.
+        start: Option<CitedText<Cited>>,
+    },
     /// It was not asked.
     NotAsked(Skip),
+}
+
+/// What a goal holds by.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct HeldBy {
+    /// The kind of evidence.
+    pub evidence: EvidenceKind,
+    /// The laws and assumed rules a proof of it used.
+    pub laws: Vec<NodePath>,
+    /// The rules by assumption among them.
+    pub assumed: Vec<NodePath>,
+    /// The laws the design states of ops with no body that it used.
+    pub stated: Vec<NodePath>,
+    /// What the check says of it, where it holds without being shown.
+    pub said: Option<CitedText<Cited>>,
+    /// The law of the design it asks, where it holds without being shown.
+    pub unproved: Option<NodePath>,
+}
+
+impl HeldBy {
+    /// What `decided` holds by.
+    fn of(decided: &Decided<'_>) -> Option<HeldBy> {
+        let Ruling::Holds(evidence) = decided.ruling() else {
+            return None;
+        };
+        let assumed: Vec<NodePath> = decided.assumed().iter().map(Declared::path).collect();
+        let laws = decided.laws();
+        let laws = laws.iter().map(Declared::path);
+        Some(HeldBy {
+            evidence,
+            laws: laws.chain(assumed.iter().cloned()).collect(),
+            assumed,
+            stated: decided.stated_laws().iter().map(Declared::path).collect(),
+            said: decided.explanation(),
+            unproved: decided.unproved_law().map(|law| law.path()),
+        })
+    }
+
+    /// The first law it rests on that is one of `unproved`.
+    fn rests_on(&self, unproved: &[NodePath]) -> Option<NodePath> {
+        let mut laws = self.laws.iter().chain(&self.stated);
+        laws.find(|law| unproved.contains(law)).cloned()
+    }
 }
 
 impl fmt::Display for Became {
@@ -110,7 +157,7 @@ impl Row<'_> {
             Outcome::Asked { decided, .. } => {
                 decided.undecided_call().and_then(|rule| rule.at_design())
             }
-            Outcome::NotAsked(_) => None,
+            Outcome::Held { .. } | Outcome::NotAsked(_) => None,
         };
         match call {
             Some(node) => About {
@@ -177,18 +224,37 @@ impl<'m> Row<'m> {
         }
     }
 
+    /// The row of `entry`, which holds `by` this as an earlier check decided.
+    pub(crate) fn held_before(entry: Entry<'m>, by: HeldBy) -> Row<'m> {
+        let start = entry.asked.ok().and_then(|obliged| obliged.goal.start());
+        Row {
+            meta: entry.meta,
+            outcome: Outcome::Held { by, start },
+        }
+    }
+
     /// What became of it.
     #[cfg(test)]
     pub(crate) const fn outcome(&self) -> &Outcome<'m> {
         &self.outcome
     }
 
+    /// What its goal holds by, none where it does not hold.
+    pub(crate) fn holds_by(&self) -> Option<HeldBy> {
+        match &self.outcome {
+            Outcome::Asked { decided, .. } => HeldBy::of(decided),
+            Outcome::Held { by, .. } => Some(by.clone()),
+            Outcome::NotAsked(_) => None,
+        }
+    }
+
     /// The law of the design this row asks, where its goal does not hold.
     fn unproved_law(&self) -> Option<NodePath> {
-        let Outcome::Asked { decided, .. } = &self.outcome else {
-            return None;
-        };
-        decided.unproved_law().map(|law| law.path())
+        match &self.outcome {
+            Outcome::Asked { decided, .. } => decided.unproved_law().map(|law| law.path()),
+            Outcome::Held { by, .. } => by.unproved.clone(),
+            Outcome::NotAsked(_) => None,
+        }
     }
 
     /// What the row gives: from what was decided where it was asked, or
@@ -198,19 +264,19 @@ impl<'m> Row<'m> {
             code,
             at: FoundAt::Node(self.about()),
         };
+        let held = |by: &HeldBy, findings: &mut Findings<'m>| {
+            // A law no body shows, or a rule checked up to a size, is shown and counted, and fails nothing.
+            if let (Some(code), Some(said)) = (stated_code(by.evidence), &by.said) {
+                let code = code.declared();
+                let payload = Payload::Computed(CitedText::new().then(said));
+                findings.put(key(code), ModelFinding::new(code, None, payload));
+                return None;
+            }
+            by.rests_on(unproved).map(OpenWhy::RestsOn)
+        };
         let open_for = match &self.outcome {
             Outcome::Asked { decided, breaks } => match decided.decision() {
-                // A law no body shows, or a rule checked up to a size, is shown and counted, and fails nothing.
-                Decision::Holds if let Some(code) = stated_code(decided.ruling()) => {
-                    let code = code.declared();
-                    let payload = Payload::Verdict(Box::new(decided.clone()));
-                    findings.put(key(code), ModelFinding::new(code, None, payload));
-                    None
-                }
-                Decision::Holds => (decided.laws().into_iter().map(|law| law.path()))
-                    .chain(decided.stated_laws().into_iter().map(|law| law.path()))
-                    .find(|law| unproved.contains(law))
-                    .map(OpenWhy::RestsOn),
+                Decision::Holds => HeldBy::of(decided).and_then(|by| held(&by, findings)),
                 Decision::Breaks => {
                     let payload = Payload::Verdict(Box::new(decided.clone()));
                     let grade = breaks.grade.map(fair_base::Severity::from);
@@ -233,6 +299,7 @@ impl<'m> Row<'m> {
                     None
                 }
             },
+            Outcome::Held { by, .. } => held(by, findings),
             Outcome::NotAsked(Skip(skipped)) => match skipped {
                 // A goal an error keeps from being asked is not decided, where it is about.
                 Skipped::Failed(error) | Skipped::NoModel(error) => {
@@ -280,16 +347,23 @@ impl RowOutcome {
     }
 }
 
-/// The code a rule that `ruling` holds without showing it in full is shown
-/// under: a law the design states of an op with no body, by whether the
-/// search found no contradiction or did not decide, and a rule checked up to
-/// a size.
-const fn stated_code(ruling: Ruling) -> Option<StepsCode> {
-    match ruling {
-        Ruling::Holds(EvidenceKind::Stated) => Some(StepsCode::Stated),
-        Ruling::Holds(EvidenceKind::StatedUndecided) => Some(StepsCode::StatedUndecided),
-        Ruling::Holds(EvidenceKind::UpTo) => Some(StepsCode::UpTo),
-        Ruling::Holds(_) | Ruling::Breaks | Ruling::Undecided(_) | Ruling::Faulted => None,
+/// The code a rule that holds on `evidence`, which does not show it in full,
+/// is shown under: a law the design states of an op with no body, by whether
+/// the search found no contradiction or did not decide, and a rule checked up
+/// to a size.
+const fn stated_code(evidence: EvidenceKind) -> Option<StepsCode> {
+    match evidence {
+        EvidenceKind::Stated => Some(StepsCode::Stated),
+        EvidenceKind::StatedUndecided => Some(StepsCode::StatedUndecided),
+        EvidenceKind::UpTo => Some(StepsCode::UpTo),
+        EvidenceKind::Computed
+        | EvidenceKind::Vacuous
+        | EvidenceKind::Proved
+        | EvidenceKind::Satisfied
+        | EvidenceKind::Unstated
+        | EvidenceKind::Unwritten
+        | EvidenceKind::Kept
+        | EvidenceKind::Runs => None,
     }
 }
 

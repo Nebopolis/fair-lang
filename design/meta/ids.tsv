@@ -478,6 +478,7 @@
 1k92zzm2	case	language/terms	624cctgs		8734520f
 1kfjjabr	case	language/types	vyy5rd95		72e3bde1
 1kmkbkey	rule	language/compare	b2p1bhm4	how_compared_reads_what_is_written_of_lists_alone	f997ab8f
+1kp5mrv0	rule	language/check	zr6y7994	a_goal_that_reads_what_changed_since_is_asked_again	1f5df87e
 1kqvtfqc	op	language/sema	ptw0bv6m	modelled	334cc96b
 1krr2trw	rule	language/deliverables		r_an_extension_has_no_dot_and_is_not_empty	01de49b0
 1krvcgaf	rule	model		r_an_action_no_step_calls_is_told	62719ee1
@@ -2845,7 +2846,7 @@ avjrgmz2	section	language/value		set_operators	a2facb69
 avn867ck	enum	language/prove		SaidAtStart	adefea5f
 avnpjk2z	case	language/check	vthzztzw		ef58989e
 avvqgbx1	case	language/syntax	qensyh6d		84c7bedc
-avxm5nvx	enum	cli		Command	161b9df8
+avxm5nvx	enum	cli		Command	661c6202
 avys2tzy	case	language/check	dz5g157r		7b39964c
 avys4xcr	case	language/value	thw5j14m		7311be01
 aw2zwwxk	case	language/types	rj09xteg		eabf332c
@@ -4047,6 +4048,7 @@ fj86gc1c	rule	foundation/os	nhf29sbh	r_one_pipe_fewer	12930d1b
 fjetgffc	rule	cli		r_a_prover_that_says_otherwise_fails	a93269fd
 fjvkt9ba	rule	language/compare		r_what_is_one_and_two_at_once_clashes	2cecfc49
 fjw6tdx6	transition	language/edits	hm7gk0kh		28de2163
+fjx97nzs	op	foundation/os	4mm8gkyp	cache_dir	699e734b
 fk2ds5t3	const	docs		api_page	db369634
 fkc38t19	fn	language/check		findings_selected	e2531608
 fkh8ktqs	fn	language/terms		is_shadowed	0551255d
@@ -7279,6 +7281,7 @@ vxy1t1cn	op	language/interp	zrbe6749	reads_as_wide	de733c1f
 vxzahd0r	const	language/lang_base		i128_most	971a1b3f
 vy11sgre	fn	docs/usage		purpose_of	c82af442
 vy4ztmv6	fn	language/compare		steps_of	e2a18a6f
+vy58gxtn	rule	language/check	zr6y7994	a_goal_that_did_not_hold_is_asked_again	bf9c82f0
 vyes7qay	op	language	x4t569z6	synthesize_vectors	a35b50bc
 vyhahc0p	fn	language/check		breaks_as_its_rule_binds	b11bcbaf
 vywhajxg	fn	language/value		variant_value	5e00ded3
@@ -8275,6 +8278,7 @@ zr3kb2zb	record	foundation/form		JsonTree	d6653e9b
 zr3t9e5a	rule	language/names		r_a_spread_stands_where_it_is_written	a89aad37
 zr4x41x7	rule	language/prove	vmj5y4qh	a_start_on_the_occasion_has_passed_it	b6679a7c
 zr5njqrw	fn	language/terms		refers	ab5b3005
+zr6y7994	fn	language/check		holds_as_before	06704984
 zr7dawb2	op	language/sema	ap5kfs42	stated_law	2f5088c6
 zr9b42w0	op	language/lang_base	ek0hsj9m	checked_neg	cb7b1148
 zrbe61yd	fn	language/compare		read_with	f0a2e08c

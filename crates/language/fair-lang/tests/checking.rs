@@ -1,6 +1,7 @@
 //! A check is the same however its goals are decided: one after another, side
-//! by side, in any order, or some of them by the check itself. A check of one
-//! node or folder finds there what the whole check does.
+//! by side, in any order, some of them by the check itself, or some of them by
+//! a check of the design before a change. A check of one node or folder finds
+//! there what the whole check does.
 
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![allow(clippy::expect_used, reason = "test helpers fail loudly")]
@@ -99,6 +100,82 @@ fn goals_decided_from_the_last_to_the_first_make_the_same_check() {
 fn a_check_decides_the_goals_its_caller_leaves_out() {
     let limits = ProverLimits::defaults().with_work_budget(WORK);
     is_the_same(&["j", "k", "n"], limits, every_other);
+}
+
+/// Small changes of a line: what stands for what. Some leave a file that does
+/// not read.
+const CHANGES: &[(&str, &str)] = &[
+    ("≥", ">"),
+    ("∧", "∨"),
+    (" = ", " ≠ "),
+    (" + 1", " + 2"),
+    ("then ", "then ¬ "),
+    ("true", "false"),
+    ("\nrule", "\nconst before: int = 7\nrule"),
+];
+
+/// Holds each small change of a form whose name starts with one of `names`,
+/// beside the form after it, to the same check from what one before the change
+/// showed as from nothing, and back.
+fn is_the_same_since_a_change(names: &[&str]) {
+    let std = std_loaded().deciding_by(four_at_once);
+    let forms: Vec<(&str, String)> = (FORMS.split("=== ").skip(1))
+        .map(|form| form.split_once('\n').expect("a form has a name"))
+        .filter(|(name, _)| names.iter().any(|one| name.starts_with(one)))
+        .map(|(name, text)| (name, format!("# fair\n{text}")))
+        .collect();
+    let mut all = 0;
+    for ((name, text), (_, beside)) in forms.iter().zip(forms.iter().cycle().skip(1)) {
+        let of = |text: &str| load(&std, &[("one/a.fair", text), ("two/a.fair", beside)]);
+        let first = of(text);
+        let shown = first.check_shown().expect("the forms read");
+        for (was, to) in CHANGES {
+            let changed = text.replacen(was, to, 1);
+            if changed == *text {
+                continue;
+            }
+            let (fresh, after) = (of(&changed), of(&changed));
+            all += after.check_since(&shown);
+            assert_eq!(after.ledger(), fresh.ledger(), "{name}: {changed}");
+            assert_eq!(after.open(), fresh.open(), "{name}: {changed}");
+            let [found, whole] = [&after, &fresh].map(|one| one.check(None, Vec::new()));
+            assert_eq!(found.findings(), whole.findings(), "{name}: {changed}");
+            // Then back, from a check that took goals from another itself.
+            let Some(after) = after.check_shown() else {
+                continue;
+            };
+            let back = of(text);
+            all += back.check_since(&after);
+            assert_eq!(back.ledger(), first.ledger(), "{name}: back");
+        }
+    }
+    assert!(all > 0, "no check took a goal from an earlier one");
+}
+
+#[test]
+fn a_check_from_what_one_before_a_change_showed_is_the_same() {
+    is_the_same_since_a_change(&["a", "w"]);
+}
+
+#[test]
+fn a_check_takes_nothing_from_one_over_another_import() {
+    let std = std_loaded();
+    let over = |most: &str| {
+        let shared = format!("# fair\npub const most: int = {most}\n");
+        let shared = load(&std, &[("limits/limits.fair", &shared)]);
+        let shared = (shared.keyed_whole(None).expect("it reads")).expect("fmt mints its keys");
+        let people = fair_base::fixed!(fair_base::Name, "people");
+        let std = std.with_imports([(&people, shared.files())]);
+        let std = std.expect("the import reads");
+        let text = "# fair\nuse extra.people.limits { most }\n\
+                    rule r_few must then ∀ n ∈ int · n > most ⇒ n > 2\n";
+        load(&std, &[("a.fair", text)])
+    };
+    let shown = over("2").check_shown().expect("it reads");
+    assert!(over("2").check_since(&shown) > 0);
+    let other = over("1");
+    assert_eq!(other.check_since(&shown), 0);
+    assert_ne!(other.ledger(), over("2").ledger());
 }
 
 /// A rule of an effect that no goal about it breaks: the calls of two

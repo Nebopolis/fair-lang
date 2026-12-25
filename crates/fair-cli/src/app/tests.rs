@@ -4,7 +4,7 @@ use clap::{CommandFactory as _, Parser as _};
 use fair_form::Whole;
 use fair_os::{Scratch, WholeFile as _};
 
-use super::{Outcome, run};
+use super::{Kept, Outcome, run};
 use crate::cli::Cli;
 
 /// Every command that reads a design, with `@` for the design folder.
@@ -56,6 +56,11 @@ fn write(at: &Path, text: &str) {
 /// Whether the command passed, with what it printed, or why it did not run,
 /// after what it said of that.
 fn fair(words: &[&str], dir: &Path) -> Result<(bool, String), String> {
+    fair_from(None, words, dir)
+}
+
+/// As [`fair`], with what earlier checks showed in `kept`.
+fn fair_from(kept: Option<Kept>, words: &[&str], dir: &Path) -> Result<(bool, String), String> {
     let dir = dir.display().to_string();
     let words = words.iter().map(|word| match *word {
         "@" => dir.as_str(),
@@ -63,7 +68,7 @@ fn fair(words: &[&str], dir: &Path) -> Result<(bool, String), String> {
     });
     let cli = Cli::try_parse_from(std::iter::once("fair").chain(words)).unwrap();
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    match run(cli.command, &mut out, &mut err) {
+    match run(cli.command, kept, &mut out, &mut err) {
         Ok(outcome) => {
             out.extend(err);
             let said = out.iter().map(|byte| char::from(*byte)).collect();
@@ -125,6 +130,48 @@ fn a_command_that_leaves_a_file_out_names_it_and_does_not_pass() {
         };
         assert!(said.contains("broken.fair"), "{words:?}: {said}");
     }
+}
+
+#[test]
+fn a_check_starts_from_what_an_earlier_one_of_nearly_the_same_text_showed() {
+    let scratch = Scratch::new().unwrap();
+    let records = scratch.path().join("kept");
+    let check = |words: &[&str], dir: &Path| {
+        let kept = Kept::in_dir(records.clone()).unwrap();
+        fair_from(kept, words, dir).unwrap()
+    };
+    let rules = |second: &str| {
+        format!(
+            "# fair\nrule r_order must then ∀ a, b ∈ int · a < b ⇒ ¬ (b < a)\n\
+             rule r_most must then ∀ n ∈ int · n > 2 ⇒ {second}\n"
+        )
+    };
+    let [first, copy] = ["one", "two"].map(|dir| scratch.path().join(dir));
+    write(&first.join("x.fair"), &rules("n > 1"));
+    fair(&["fmt", "@"], &first).unwrap();
+    let ids = fair_os::Disk::read::<Whole>(&first.join("meta/ids.tsv")).unwrap();
+    let Whole(ids) = ids.present().unwrap().unwrap();
+    write(&copy.join("meta/ids.tsv"), &ids);
+    write(&copy.join("x.fair"), &rules("n > 5"));
+    let taken = "goals hold as an earlier check found";
+
+    let (passed, said) = check(&["check", "@"], &first);
+    assert!(passed && !said.contains(taken), "{said}");
+    let (passed, said) = check(&["check", "@"], &copy);
+    assert!(!passed && said.contains(taken), "{said}");
+    assert!(said.contains("\n1 of "), "{said}");
+    let (_, fresh) = check(&["check", "@", "--fresh"], &copy);
+    assert!(said.starts_with(&fresh), "{fresh}{said}");
+    let (_, limited) = check(&["check", "@", "--work-limit", "1000"], &first);
+    assert!(!limited.contains(taken), "{limited}");
+
+    for record in fair_os::Disk::list(&records).unwrap().unwrap() {
+        write(&record.path().join("shown.json"), "{");
+    }
+    let (passed, said) = check(&["check", "@"], &first);
+    assert!(passed && said.contains("every goal is asked"), "{said}");
+    let (_, said) = check(&["check", "@"], &first);
+    assert!(said.contains("\n2 of "), "{said}");
 }
 
 #[test]

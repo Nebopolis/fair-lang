@@ -77,6 +77,7 @@ Run `fair fmt` after you write or change a design, then `fair check`. A new node
 | Option | Default | Effect |
 |---|---|---|
 | `--json` | off | Prints one JSON object in place of lines |
+| `--fresh` | off | Asks every goal, whatever an earlier check showed, and keeps nothing |
 | `--work-limit N` | 20000000 | The work the prover may spend on one goal |
 | `--timeline-limit N` | 2048 | How many points in time the check may follow from one start, for rules about what happens later |
 | `--strict-deliverables` | off | A design can declare outputs for another tool with `via deliver.KIND`. This makes a kind that `fair` does not know an error, in place of a note |
@@ -93,6 +94,14 @@ summary: 0 errors, 0 warnings, 2 notes in 2 .fair files
 `check` exits 0 when there is no error and no warning. Notes do not fail it.
 
 The JSON object has the fields `ok`, `files`, `errors`, `warnings`, `notes` and `findings`. Each finding has a `severity`, a `code`, the place in `at`, and a `message`.
+
+`check` keeps what it shows, so the next check of the design takes less time. It asks again each goal that a change since reaches, and each goal that broke or was not decided. The findings are the same as those of a check that asks every goal. When it takes answers from an earlier check, it says how many on standard error:
+
+```console
+2570 of 2726 goals hold as an earlier check found (`--fresh` asks every one)
+```
+
+The answers are in `fair/checks` in your cache folder, `$XDG_CACHE_HOME` or `~/.cache`. A copy of the design in another folder uses them too, because `fair` finds them by the text of the files. It keeps the last 16 checks. Each build of `fair` reads only its own. You can remove the folder at any time. A check with `--work-limit` or `--timeline-limit` asks every goal and keeps nothing.
 
 ### `fair fmt [DIR]`
 

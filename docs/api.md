@@ -175,6 +175,7 @@ A node is one declaration of a design, such as a type, a function or a rule. `fa
 | `resolve(&name)` | The key of the node with this name |
 | `check(base, stated)` | Runs every check |
 | `check_with_limits(base, stated, limits)` | Runs every check with your own prover limits |
+| `check_since(&shown)` | Makes the check from [what an earlier one showed](#start-from-an-earlier-check) |
 | `check_on(&path, base, stated)` | Runs every check for the findings on one node or folder, and decides no other goal |
 | `ledger()` | The answer to each [goal](#prover-limits-and-goals) |
 | `ask(&query, &notes)` | Answers one question about the design |
@@ -265,6 +266,18 @@ let std = Std::load(&declarations)?.deciding_by(fair_os::on_each_core);
 Each design you load over this `Std` then decides its goals that way, in a check, in what an edit adds and clears, and in `same`. `on_each_core` of `fair-os` decides one goal on each core, up to 16 at once. You can also write your own: it is a function that takes a count and a piece of work, and runs the work for each number below the count.
 
 A check gives the same findings in the same order however its goals are run. Each goal decided at once adds to the memory the check needs. `fair` uses `on_each_core`.
+
+### Start from an earlier check
+
+`check_shown()` gives the text of the design and the goals that hold in its check. It is a `Shown`, which `serde` writes and reads. Give it to the changed design before you check that one:
+
+```rust
+let shown = design.check_shown();
+let taken = shown.map_or(0, |shown| changed.check_since(&shown));
+let checked = changed.check(None, Vec::new());
+```
+
+`check_since` asks only the goals that did not hold there and those that the change reaches. It returns how many goals it took from `shown`. The findings, `open()` and `ledger()` are those of a check that asks every goal. Read a `Shown` only with the build that wrote it. `check_shown` gives `None` when a file of the design does not parse.
 
 ## Findings of your own
 

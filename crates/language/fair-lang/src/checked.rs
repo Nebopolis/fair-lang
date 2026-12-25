@@ -9,7 +9,7 @@ use fair_base::{
     Cited, CitedText, Codes, DeclaredCode, DesignFile, DesignHome, FolderPath, Located, NodeKey,
     NodePath, RepoDir, RepoPath, RowKey, SavedText, Severity, StatedAt, StatedFinding, Word,
 };
-use fair_check::{Became, RowOutcome, ShownFinding, Subject};
+use fair_check::{Became, HeldBy, RowOutcome, ShownFinding, Subject};
 use fair_edit::NodePart;
 
 use crate::region::Region;
@@ -835,9 +835,28 @@ pub struct LedgerRow {
     pub laws: Vec<NodePath>,
     /// The rules by assumption a proof of it used.
     pub(crate) assumed: Vec<NodePath>,
+    /// The laws the design states of ops with no body that a proof of it used.
+    pub(crate) stated: Vec<NodePath>,
+    /// The law of the design it asks, where it holds without being shown.
+    pub(crate) unproved: Option<NodePath>,
 }
 
 impl LedgerRow {
+    /// What it holds by, none where it does not hold.
+    pub(crate) fn holds_by(&self) -> Option<HeldBy> {
+        let RowOutcome::Holds(evidence) = self.outcome() else {
+            return None;
+        };
+        Some(HeldBy {
+            evidence,
+            laws: self.laws.clone(),
+            assumed: self.assumed.clone(),
+            stated: self.stated.clone(),
+            said: self.reason.clone(),
+            unproved: self.unproved.clone(),
+        })
+    }
+
     /// The step the goal is about, where it is asked across a step.
     #[must_use]
     pub const fn step(&self) -> Option<&CitedText<Cited>> {

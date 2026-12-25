@@ -1,0 +1,201 @@
+//! What one check of a design showed, kept so that the next asks only what a
+//! change since reaches.
+//!
+//! A goal that broke or was not decided is asked again, so what is wrong with
+//! a design always comes from an answer of the check that says it.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use fair_base::{Cited, DesignFile, Digest, NodePath, WordsOf};
+use fair_check::{Asking, HeldBy};
+use fair_edit::{DesignTexts as _, TextOfDesign as _};
+use fair_form::Format as _;
+use serde::{Deserialize, Serialize};
+
+use crate::goals::{Alike, GoalName, named};
+use crate::{Design, DesignFiles, DesignText, EvidenceKind, LedgerRow};
+
+/// The digest of each file of a design's text.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct TextSums(BTreeMap<DesignFile, Digest>);
+
+impl TextSums {
+    /// Those of `design`.
+    #[must_use]
+    pub fn of(design: &Design) -> TextSums {
+        let texts = design.files().texts().iter();
+        let sums = texts.map(|(file, text)| {
+            let sum = Digest::of(text.text().as_bytes());
+            (DesignFile::from(file.clone()), sum)
+        });
+        TextSums(sums.collect())
+    }
+
+    /// How many files `other` has with the same text.
+    #[must_use]
+    pub fn alike(&self, other: &TextSums) -> usize {
+        let files = self.0.iter();
+        files
+            .filter(|(file, sum)| other.0.get(file) == Some(sum))
+            .count()
+    }
+}
+
+/// What one check of a design showed. Another build of the checker may ask
+/// other goals or answer them another way, so it is read by the build that
+/// wrote it alone.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Shown {
+    /// The std the design was read over, with the projects it imports.
+    over: Digest,
+    /// The text checked.
+    files: BTreeMap<DesignFile, String>,
+    /// How many rows its ledger had.
+    rows: usize,
+    /// Each goal that holds, by its row.
+    goals: BTreeMap<usize, GoalHeld>,
+}
+
+/// A goal that holds.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+struct GoalHeld {
+    /// The line it is on and the step it is asked across, by which a later
+    /// check knows it reads the row as it was written.
+    at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    step: Option<String>,
+    /// What it holds by, as [`HeldBy`] has it.
+    by: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    laws: Vec<NodePath>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    assumed: Vec<NodePath>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    stated: Vec<NodePath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    said: Option<WordsOf<Cited, ()>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unproved: Option<NodePath>,
+}
+
+impl GoalHeld {
+    /// The goal of `row`, none where it does not hold.
+    fn of(row: &LedgerRow) -> Option<GoalHeld> {
+        let held = row.holds_by()?;
+        Some(GoalHeld {
+            at: row.at.to_string(),
+            step: row.step().map(|step| fair_base::Plainly(step).to_string()),
+            by: held.evidence.to_string(),
+            laws: held.laws,
+            assumed: held.assumed,
+            stated: held.stated,
+            said: held.said.map(|said| WordsOf::new((), said)),
+            unproved: held.unproved,
+        })
+    }
+
+    /// What it holds by. None where this build knows no such evidence.
+    fn by(&self) -> Option<HeldBy> {
+        Some(HeldBy {
+            evidence: EvidenceKind::named(&self.by)?,
+            laws: self.laws.clone(),
+            assumed: self.assumed.clone(),
+            stated: self.stated.clone(),
+            said: self.said.as_ref().map(|said| said.text().clone()),
+            unproved: self.unproved.clone(),
+        })
+    }
+}
+
+/// How many goals share each name.
+fn counts(names: &BTreeMap<usize, GoalName>) -> BTreeMap<&Alike, usize> {
+    let mut counts = BTreeMap::new();
+    for (alike, _) in names.values() {
+        *counts.entry(alike).or_insert(0) += 1;
+    }
+    counts
+}
+
+impl Shown {
+    /// What the check of `design` showed. None where a file of it does not
+    /// read, since the check then asks less than it can.
+    pub(crate) fn of(design: &Design) -> Option<Shown> {
+        if !design.unread().is_empty() || design.has_version_mismatch() {
+            return None;
+        }
+        let rows = design.ledger().rows();
+        let goals = rows.iter().enumerate();
+        let goals = goals.filter_map(|(nth, row)| Some((nth, GoalHeld::of(row)?)));
+        let texts = design.files().texts().iter();
+        let files = texts.map(|(file, text)| (file.clone().into(), text.text().to_owned()));
+        Some(Shown {
+            over: design.std().text_sum(),
+            files: files.collect(),
+            rows: rows.len(),
+            goals: goals.collect(),
+        })
+    }
+
+    /// The text checked. None where it is no design's.
+    fn files(&self) -> Option<DesignFiles> {
+        let each = self.files.iter().map(|(file, text)| {
+            let text = DesignText::read_bytes(text.as_bytes()).ok()?;
+            Some((file.clone(), text))
+        });
+        each.collect()
+    }
+
+    /// The goals of `was`, the design it was of, by their rows. None where
+    /// they are not those it was written of.
+    fn asked_of(&self, was: &Design) -> Option<BTreeMap<usize, GoalName>> {
+        let asked = Asking::of(was).ok()?;
+        let mut names = BTreeMap::new();
+        let mut known = 0;
+        for (goal, name) in named(was, &asked) {
+            if let Some(held) = self.goals.get(&goal.row) {
+                let at = crate::found::whereabouts(was, goal.span).to_string();
+                if (&at, &name.0.2) != (&held.at, &held.step) {
+                    return None;
+                }
+                known += 1;
+            }
+            names.insert(goal.row, name);
+        }
+        (known == self.goals.len() && asked.rows() == self.rows).then_some(names)
+    }
+
+    /// Each goal `asking` asks of `design` that held and no change since
+    /// reaches, by its row. None where the reach of the change is not known. A
+    /// file that does not read any more is a change of all that stood in it.
+    pub(crate) fn still(
+        &self,
+        design: &Design,
+        asking: &Asking<'_, Design>,
+    ) -> Option<Vec<(usize, HeldBy)>> {
+        if design.has_version_mismatch() || self.over != design.std().text_sum() {
+            return None;
+        }
+        let was = design.load_again(self.files()?.lying_at(design.files().home().clone()));
+        let before = self.asked_of(&was)?;
+        let impact = crate::compare::impact(&was, design)?;
+        let reached: BTreeSet<usize> = asking.reached(&impact).map(|goal| goal.row).collect();
+        let held: BTreeMap<&GoalName, &GoalHeld> = (self.goals.iter())
+            .filter_map(|(row, held)| Some((before.get(row)?, held)))
+            .collect();
+        // One that is evaluated costs less to ask than to keep.
+        let quick = asking.goals().filter(|goal| goal.goal.is_fast_eval());
+        let quick: BTreeSet<usize> = quick.map(|goal| goal.row).collect();
+        let now = named(design, asking).map(|(goal, name)| (goal.row, name));
+        let now: BTreeMap<usize, GoalName> = now.collect();
+        let (counted_before, counted) = (counts(&before), counts(&now));
+        let still = now.iter().filter_map(|(row, name)| {
+            let alike = &name.0;
+            let is_kept = !reached.contains(row)
+                && !quick.contains(row)
+                && counted_before.get(alike) == counted.get(alike);
+            let held = held.get(name).filter(|_| is_kept)?;
+            Some((*row, held.by()?))
+        });
+        Some(still.collect())
+    }
+}
