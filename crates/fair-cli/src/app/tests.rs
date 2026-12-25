@@ -52,7 +52,8 @@ fn write(at: &Path, text: &str) {
     at.write_whole(&Whole(text.to_owned())).unwrap();
 }
 
-/// Whether the command passed, with what it printed, or why it did not run.
+/// Whether the command passed, with what it printed, or why it did not run,
+/// after what it said of that.
 fn fair(words: &[&str], dir: &Path) -> Result<(bool, String), String> {
     let dir = dir.display().to_string();
     let words = words.iter().map(|word| match *word {
@@ -67,7 +68,10 @@ fn fair(words: &[&str], dir: &Path) -> Result<(bool, String), String> {
             let said = out.iter().map(|byte| char::from(*byte)).collect();
             Ok((matches!(outcome, Outcome::Pass), said))
         }
-        Err(why) => Err(why.to_string()),
+        Err(why) => {
+            let said: String = err.iter().map(|byte| char::from(*byte)).collect();
+            Err(format!("{said}{why}"))
+        }
     }
 }
 
@@ -101,6 +105,25 @@ fn every_command_that_reads_a_design_refuses_a_folder_that_holds_none() {
         }
     }
     assert!(!fair_os::Disk::exists(&project.join("meta")));
+}
+
+#[test]
+fn a_command_that_leaves_a_file_out_names_it_and_does_not_pass() {
+    let scratch = Scratch::new().unwrap();
+    let design = scratch.path().join("design");
+    write(&design.join("x.fair"), DESIGN);
+    fair(&["fmt", "@"], &design).unwrap();
+    write(&design.join("broken.fair"), "# fair\nfn (\n");
+    for words in READERS {
+        let said = match fair(words, &design) {
+            Ok((passed, said)) => {
+                assert!(!passed, "{words:?} passed: {said}");
+                said
+            }
+            Err(why) => why,
+        };
+        assert!(said.contains("broken.fair"), "{words:?}: {said}");
+    }
 }
 
 #[test]

@@ -16,7 +16,7 @@ The compact symbolic .fair states a design as a model that a checker can read: o
 
 ## The `fair` binary
 
-Use `fair` on `PATH`. Most commands default to `design/` when `DIR` is omitted, and name a node by its name qualified from `design/`, such as `jobs.job_state`. `DIR` is the design folder and not its project's folder. A command exits 2 when `DIR` holds no `.fair` file, so write the first file before you run one.
+Use `fair` on `PATH`. Most commands default to `design/` when `DIR` is omitted, and name a node by its name qualified from `design/`, such as `jobs.job_state`. `DIR` is the design folder and not its project's folder. A command exits 2 when `DIR` holds no `.fair` file, so write the first file before you run one. It answers without a file that does not parse, names that file and exits 1.
 
 | Task | Command |
 |---|---|
@@ -69,7 +69,7 @@ The project is every `.fair` file under `design/` and the tables under `design/m
 
 Make a folder for each part of the system that others reach through an interface. Inside a folder a name is bare. From outside it is qualified by its folder path, and only exports are reachable. Export a node by marking it `pub` (or with `fairbanks design export NODE` when using fairbanks). A rule or guard reads another folder's machine state through the machine's qualified name, `launch.plan.launch_planning.plan` or `launch.launcher.launch_route.state` for a component's machine, with no `use`: export the machine with its record and event type (and for a component's machine, mark both the component and machine `pub`), and the read adds no import edge, so it may point against the import order. Use `section` lines to split a file by design decision. Do not mirror the code's module layout.
 
-Ids live in `meta/ids.tsv`, and nothing in a `.fair` file is an id. Run `fair fmt` after you add a node, so it has a row before anything ties it. After an edit that rewrites several nodes at once, fmt may report `names.row_ambiguous` and mint no row, and it still exits 0. Delete from `meta/ids.tsv` the rows it names that no row of `meta/ties.tsv` names, and run `fair fmt` again, which mints new rows.
+Ids live in `meta/ids.tsv`, and nothing in a `.fair` file is an id. Run `fair fmt` after you add a node, so it has a row before anything ties it. After an edit that rewrites several nodes at once, fmt may report `names.row_ambiguous`, mint no row and exit 1. Delete from `meta/ids.tsv` the rows it names that no row of `meta/ties.tsv` names, and run `fair fmt` again, which mints new rows.
 
 ### 3. Write the contracts
 
