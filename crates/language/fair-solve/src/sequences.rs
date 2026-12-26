@@ -20,7 +20,7 @@ use std::hash::Hash;
 use std::rc::Rc;
 
 use crate::answer::{Checked, Defect, Limit, Unanswered, Unknown};
-use crate::axiom::{Axiom, Contained, Holder, Indexed, SeqMoved, Trimmed};
+use crate::axiom::{Axiom, Contained, FlatJoin, Holder, Indexed, SeqMoved, Trimmed};
 use crate::extensional::{Alike, Extensional};
 use crate::model::{Eval, Reader, Valuation};
 use crate::store::head::{DecimalOp, Moving, SeqOp, Symbol};
@@ -116,6 +116,8 @@ pub(crate) enum Differs {
     /// The decimal text holds at the place what stands there in no text of an
     /// int.
     Figure { text: TermId, place: Holder },
+    /// Flattening a sequence equal to a join disagrees with flattening its operands.
+    FlattenJoin(FlatJoin),
     /// Flattening a sequence of concrete length `count` disagrees with its elements.
     FlattenUnroll {
         flat: TermId,
@@ -1069,8 +1071,26 @@ impl Refines for Sequences {
                     continue;
                 };
                 let view = view_of(flat)?;
-                if got != view.elements.as_slice()
-                    && let Some(outer) = eval.value(lists)?.as_seq()
+                if got == view.elements.as_slice() {
+                    continue;
+                }
+                let joins = held.alike(lists).filter(|&join| join != lists);
+                let joins = joins.filter_map(|join| match store.seq_app(join) {
+                    Some((SeqOp::Moves(Moving::Join), &[a, b])) => {
+                        let parts = (a, b);
+                        Some(Differs::FlattenJoin(FlatJoin {
+                            flat,
+                            lists,
+                            join,
+                            parts,
+                        }))
+                    }
+                    _ => None,
+                });
+                let mut joins = joins.filter(|join| !self.done.contains(join));
+                if let Some(join) = joins.next() {
+                    out.push(join);
+                } else if let Some(outer) = eval.value(lists)?.as_seq()
                     && outer.len() <= 32
                 {
                     out.push(Differs::FlattenUnroll {
@@ -1263,6 +1283,7 @@ impl Refines for Sequences {
                 text,
                 place: place.term(store)?,
             },
+            Differs::FlattenJoin(join) => Axiom::SeqFlattenJoin(join),
             Differs::FlattenUnroll { flat, lists, count } => {
                 Axiom::SeqFlattenUnroll { flat, lists, count }
             }

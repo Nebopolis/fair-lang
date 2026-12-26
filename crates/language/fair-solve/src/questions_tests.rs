@@ -1422,6 +1422,26 @@ fn at_membership_is_sound_out_of_bounds_and_terminates() -> Tested {
 }
 
 #[test]
+fn a_list_equal_to_a_join_flattens_to_its_parts_joined() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let ints = e.seq_sort(Sort::INT);
+        let lists = e.seq_sort(ints.sort());
+        let [whole, a, b] = [Key::Pool, Key::Pools, Key::Held].map(|k| e.var(lists, k));
+        let joined = e.join(a, b)?;
+        let is_joined = e.same(whole, joined)?;
+        let (flat, fa, fb) = (e.flatten(whole)?, e.flatten(a)?, e.flatten(b)?);
+        let parts = e.join(fa, fb)?;
+        let flattened = e.same(flat, parts)?;
+        let answer = ask(e, &asks, &[is_joined], flattened, &mut ())?;
+        assert!(matches!(answer, Answer::Proved(_)), "{answer:?}");
+        let first_alone = e.same(flat, fa)?;
+        let answer = ask(e, &asks, &[is_joined], first_alone, &mut ())?;
+        assert!(matches!(answer, Answer::Refuted(_)), "{answer:?}");
+        Ok(())
+    })
+}
+
+#[test]
 fn a_question_whose_models_read_more_than_it_may_ends_with_its_work_spent() -> Tested {
     Engine::<Key>::with(|e, asks| {
         let seqs = e.seq_sort(Sort::INT);
