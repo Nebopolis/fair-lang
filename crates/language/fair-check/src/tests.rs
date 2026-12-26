@@ -15,6 +15,7 @@ mod laws;
 mod listed;
 mod load;
 mod machines;
+mod named;
 mod passes;
 mod served;
 mod shapes;

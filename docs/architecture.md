@@ -114,10 +114,11 @@ The prover takes these steps in order, and stops at the first that decides the g
 
 1. If the goal is about a step that changes nothing the goal reads, it holds.
 2. If the design says with `via upto` to which size a rule is checked, the prover computes the goal at each value up to that size.
-3. The prover evaluates the goal where it can. Otherwise it asks the solver, with a small share of the work limit.
-4. It asks the comparison.
-5. It asks the solver again with all of the work limit, if the first try ran out of its share.
-6. It computes the goal at small values, which can show that a goal breaks.
+3. If the design names with `via holds_by` the functions whose bodies show the goal, the prover asks the comparison and then the solver, and both read only those bodies.
+4. The prover evaluates the goal where it can. Otherwise it asks the solver, with a small share of the work limit.
+5. It asks the comparison.
+6. It asks the solver again with all of the work limit, if the first try ran out of its share.
+7. It computes the goal at small values, which can show that a goal breaks.
 
 A goal that a step keeps a rule can also hold because no run reaches a state that breaks it. `Prover::decide` in `crates/language/fair-prove/src/prover.rs` holds this order.
 

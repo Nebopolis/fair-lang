@@ -29,6 +29,7 @@ pub enum GoalForm =
   | keeps_limit
   subset computed = narrows | describes | over_model | over_declared
   subset sizable = for_inputs | holds | keeps | instances
+  subset named = meets | for_inputs | holds | keeps | instances
   subset over_runs = keeps | instances
   subset tried_at_values = meets | for_inputs | holds | keeps | instances | ends
   subset of_some_state = case_taken | can_take | starts | holds
@@ -44,11 +45,13 @@ pub opaque record Goal {
   rests_on: DesignError? = none,
   pub unwritten: bool = false,
   marked: Size? = none,
+  names_bodies: bool = false,
   law: LawOrigin.asked? = none,
   pub holds_where_one_state_does: bool = false
 } where (
   (unwritten ⇒ form = GoalForm.keeps_limit)
   ∧ (marked ≠ none ⇒ form ∈ GoalForm.sizable)
+  ∧ (names_bodies ⇒ form ∈ GoalForm.named)
   ∧ (law ≠ none ⇒ form ∈ { GoalForm.for_inputs, GoalForm.holds } ∧ ¬ holds_where_one_state_does)
   ∧ (holds_where_one_state_does ⇒ form ∈ GoalForm.of_some_state)
 )

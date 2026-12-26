@@ -222,6 +222,19 @@ impl<'m> Blocker<'m> {
         }
     }
 
+    /// Whether the solver may decide the goal where it reads fewer bodies: it
+    /// ran out of work, or its models did not settle.
+    pub(crate) const fn is_of_work(&self) -> bool {
+        matches!(
+            self,
+            Blocker::Solver(..)
+                | Blocker::Unsettled(..)
+                | Blocker::Unconfirmed(Loosely::Goal)
+                | Blocker::Refinements(_)
+                | Blocker::UpTo { .. }
+        )
+    }
+
     /// The one rule of a call that blocked it, where one alone did.
     pub(crate) fn call(&self) -> Option<Declared<'m, kind::Rule>> {
         match self {

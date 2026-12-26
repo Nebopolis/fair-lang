@@ -4,7 +4,6 @@
 //! keyed by the interpreter's own identities, so a domain is handed values, handles
 //! and closures alone.
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -1011,54 +1010,9 @@ pub(super) enum LongRanges {
     ByInts,
 }
 
-/// Which definitions of the design a goal's calls are read by. A call of any
-/// other gives any value of its type.
-#[derive(Debug, Default)]
-pub struct Bodies<'m> {
-    /// Those named alone, each a function or an op, where some are.
-    only: Option<BTreeSet<Declared<'m, Any>>>,
-    /// Those left out.
-    left: BTreeSet<Declared<'m, Any>>,
-    /// Each that a call met, in the order met.
-    met: RefCell<Vec<Declared<'m, Any>>>,
-}
-
-impl<'m> Bodies<'m> {
-    /// Those of `named` alone.
-    #[must_use]
-    pub fn only(named: BTreeSet<Declared<'m, Any>>) -> Bodies<'m> {
-        Bodies {
-            only: Some(named),
-            ..Bodies::default()
-        }
-    }
-
-    /// Each but those of `left`.
-    #[must_use]
-    pub fn but(left: BTreeSet<Declared<'m, Any>>) -> Bodies<'m> {
-        Bodies {
-            left,
-            ..Bodies::default()
-        }
-    }
-
-    /// Each that a call met, in the order met.
-    #[must_use]
-    pub fn met(&self) -> Vec<Declared<'m, Any>> {
-        self.met.borrow().clone()
-    }
-
-    /// Whether a call of `definition`, which answers `op` where it is some, is
-    /// read by its body.
-    fn reads(&self, definition: Declared<'m, Any>, op: Option<Declared<'m, Any>>) -> bool {
-        let mut met = self.met.borrow_mut();
-        if !met.contains(&definition) {
-            met.push(definition);
-        }
-        let named = |of: Declared<'m, Any>| self.only.as_ref().is_none_or(|only| only.contains(&of));
-        !self.left.contains(&definition) && (named(definition) || op.is_some_and(named))
-    }
-}
+/// The definitions of the design a goal's calls are read by, each a function or
+/// an op. A call of any other gives any value of its type.
+pub type Bodies<'m> = Rc<BTreeSet<Declared<'m, Any>>>;
 
 /// Whether a session gives calls what their contracts state.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1166,7 +1120,7 @@ pub struct Session<'m, W: World<'m>> {
     pub(super) shown: Vec<RuleId>,
     /// Which definitions of the design its calls are read by: each where it is
     /// none.
-    bodies: Option<Rc<Bodies<'m>>>,
+    bodies: Option<Bodies<'m>>,
     /// Whether calls are given what contracts state.
     pub(super) contracts: Contracts,
     /// What the contracts of the calls `pins` holds state, where the
@@ -1734,9 +1688,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.contracts = Contracts::LeftOut;
     }
 
-    /// From now on, calls are read by the bodies `bodies` says: by each where
-    /// it is none.
-    pub fn read_by(&mut self, bodies: Option<&Rc<Bodies<'m>>>) {
+    /// From now on, a call is read by its body where `bodies` names what it
+    /// calls, and each is where it is none.
+    pub fn read_by(&mut self, bodies: Option<&Bodies<'m>>) {
         self.bodies = bodies.cloned();
     }
 
@@ -1746,15 +1700,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return false;
         };
         let definition = self.model.handle::<kind::CallableDecl>(of);
-        let symbols = self.model.signed().names().symbols();
-        if !symbols.is_design(definition.sym()) {
-            return false;
-        }
         let op = match of {
             Callable::Answer(answer) => self.model.handle::<kind::Answer>(answer).op(),
             Callable::Fn(_) | Callable::Method(_) => None,
         };
-        !bodies.reads(definition.any(), op.map(Declared::any))
+        let symbols = self.model.signed().names().symbols();
+        symbols.is_design(definition.sym())
+            && !bodies.contains(&definition.any())
+            && !op.is_some_and(|op| bodies.contains(&op.any()))
     }
 
     /// What the type parameter `param` stands for in the innermost frame

@@ -8,6 +8,7 @@ use fair_core::question::Asked;
 use fair_core::{Place, Recorder};
 use fair_interp::interp::handles::Given;
 use fair_interp::interp::interpreted::Interpreted;
+use fair_interp::interp::session::Bodies;
 use fair_prove::{Goal, Shows};
 
 /// The reading of the goals of the design `within` interprets.
@@ -22,9 +23,14 @@ impl<'m> AnySize<'m> {
 }
 
 impl<'m> Shows<'m> for AnySize<'m> {
-    fn shows(&self, goal: &Goal<'m>, steps: u64) -> Option<Vec<Given<'m>>> {
+    fn shows(
+        &self,
+        goal: &Goal<'m>,
+        bodies: Option<&Bodies<'m>>,
+        steps: u64,
+    ) -> Option<Vec<Given<'m>>> {
         let mut recorder = Recorder::over(self.within);
-        recorder.goal(goal, Place::default());
+        recorder.goal_by(goal, bodies, Place::default());
         let sources = recorder.sources().clone();
         let questions = recorder.recorded();
         let Asked::Questions { each } = &questions.goals.first()?.asked else {

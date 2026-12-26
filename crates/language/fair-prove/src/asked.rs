@@ -6,7 +6,9 @@
 use fair_base::{Cited, CitedText};
 use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::machine::PairTaken;
-use fair_interp::interp::session::{Interpreting, OverDesign, OverMachine, Standing, Trusted};
+use fair_interp::interp::session::{
+    Bodies, Interpreting, OverDesign, OverMachine, Standing, Trusted,
+};
 use fair_interp::interp::theory::{Theory, World};
 use fair_sema::model::handles::{
     Branded, MachineRef, Overlap, Own, Pair, State, States, StepRef, StepTaking, Taker,
@@ -241,21 +243,29 @@ fn question<'m, W: World<'m>, Over: Standing<'m>>(
 /// interpretation and what makes a domain.
 struct Stating<'a, 'm, W: World<'m>> {
     within: &'m Interpreted,
+    /// The definitions a goal's calls are read by, where not by each.
+    bodies: Option<&'a Bodies<'m>>,
     fresh: &'a mut dyn FnMut() -> W,
 }
 
 impl<'m> Goal<'m> {
-    /// How this goal is asked of the design `within` interprets, each of its
-    /// questions stated to a domain `fresh` makes.
+    /// How this goal is asked of the design `within` interprets, by `bodies`
+    /// alone where it is some, each of its questions stated to a domain `fresh`
+    /// makes.
     pub fn state<W: World<'m>>(
         &self,
         within: &'m Interpreted,
+        bodies: Option<&Bodies<'m>>,
         fresh: &mut dyn FnMut() -> W,
     ) -> Stated<'m, W, W::Truth> {
         if let Some(why) = self.failure() {
             return Stated::Unmeant(NoTerm::Failed(why.clone()).said());
         }
-        let mut to = Stating { within, fresh };
+        let mut to = Stating {
+            within,
+            bodies,
+            fresh,
+        };
         to.goal(self)
             .unwrap_or_else(|why| Stated::Unmeant(why.said()))
     }
@@ -271,7 +281,11 @@ pub fn follow<'m, W: World<'m>>(
     within: &'m Interpreted,
     fresh: &mut dyn FnMut() -> W,
 ) -> Result<Followed<'m, W, W::Truth>, CitedText<Cited>> {
-    let mut to = Stating { within, fresh };
+    let mut to = Stating {
+        within,
+        bodies: None,
+        fresh,
+    };
     machine
         .branded(|m| to.followed(m))
         .map_err(|why| why.said())
@@ -297,6 +311,7 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
             GoalForms::Meets(goal) => {
                 let mut w = (self.fresh)();
                 let mut s = Interpreting::over(self.within, Trusted::All);
+                s.read_by(self.bodies);
                 let claim = s.meets(goal.obligation, &mut w);
                 question(WHOLE, (s, w), claim)
             }
@@ -373,6 +388,7 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
             let of = (promised.answer(), promised);
             if let Some(mut s) = Interpreting::across_definition(self.within, of, Trusted::All)? {
                 let mut w = (self.fresh)();
+                s.read_by(self.bodies);
                 let claim = s.keeps_op(&mut w);
                 return Ok(question(WHOLE, (s, w), claim));
             }
@@ -380,6 +396,7 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
         let trial = goal.trial()?;
         let mut s = Interpreting::over(self.within, goal.trusted());
         let mut w = (self.fresh)();
+        s.read_by(self.bodies);
         let claim = s.inputs(&trial, &mut w);
         Ok(question(WHOLE, (s, w), claim))
     }
@@ -420,6 +437,7 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
         let laws = if stated { Trusted::Shown } else { Trusted::All };
         let mut s: Interpreting<'m, W, OverDesign> = Interpreting::over(self.within, laws);
         let mut w = (self.fresh)();
+        s.read_by(self.bodies);
         let claim = s.rule_truth(contract, &mut w);
         Ok(Some(question((Part::Goal, asks), (s, w), claim)))
     }
@@ -430,11 +448,13 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
         Ok(match goal {
             StepGoal::Keeps(asked) => {
                 let mut s = Interpreting::across(self.within, asked.held, Trusted::All)?;
+                s.read_by(self.bodies);
                 let claim = s.keeps(&mut w);
                 question(WHOLE, (s, w), claim)
             }
             StepGoal::Instances(asked) => {
                 let mut s = Interpreting::across(self.within, asked.member, Trusted::All)?;
+                s.read_by(self.bodies);
                 let claim = s.keeps(&mut w);
                 question(WHOLE, (s, w), claim)
             }

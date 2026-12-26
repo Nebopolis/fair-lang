@@ -290,6 +290,15 @@ pub(crate) fn stated_by<'m>(goal: &Goal<'m>) -> Option<Declared<'m, Any>> {
     }
 }
 
+/// What `via holds_by` may stand on for `goal`: the rule or the law it asks, or
+/// what states the body whose value it asks the type of.
+pub(crate) fn named_on<'m>(goal: &Goal<'m>) -> Option<Declared<'m, Any>> {
+    match &goal.0 {
+        GoalForms::Meets(goal) => Some(goal.obligation.owner()),
+        _ => stated_by(goal),
+    }
+}
+
 /// The size `via upto` states the rule or the law `goal` asks is checked to,
 /// or that it has no value: none where no size is stated.
 pub(crate) fn stated_size<'m>(

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use fair_base::{Digest, Plainly, Word as _};
 use fair_interp::interp::handles::Given;
 use fair_interp::interp::interpreted::Interpreted;
-use fair_interp::interp::session::{Interpreting, OverDesign, Trusted};
+use fair_interp::interp::session::{Bodies, Interpreting, OverDesign, Trusted};
 use fair_interp::interp::theory::Theory as _;
 use fair_names::symbols::{Callable, Group as _};
 use fair_prove::{Asks, Followed, Part, Reach, Stated};
@@ -170,8 +170,19 @@ impl<'m> Recorder<'m> {
 
     /// Writes the goal `goal`, which stands at `place`.
     pub fn goal(&mut self, goal: &fair_prove::Goal<'m>, place: Place) {
+        self.goal_by(goal, None, place);
+    }
+
+    /// Writes the goal `goal`, which stands at `place`, its calls read by
+    /// `bodies` alone where it is some.
+    pub fn goal_by(
+        &mut self,
+        goal: &fair_prove::Goal<'m>,
+        bodies: Option<&Bodies<'m>>,
+        place: Place,
+    ) {
         let within = self.within;
-        let asked = match goal.state(within, &mut || Writer::over(within)) {
+        let asked = match goal.state(within, bodies, &mut || Writer::over(within)) {
             Stated::Asked(told) => {
                 let each = told.into_iter().map(|one| self.tables.question(one));
                 match each.collect() {
