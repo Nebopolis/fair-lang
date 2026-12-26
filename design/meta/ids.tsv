@@ -921,7 +921,7 @@
 3ar8p131	section	language/interp		what_a_call_needs_of_the_state_it_is_made_in	a2facb69
 3at9r55j	rule	language/elab	k1v34afz	r_what_no_type_shows_is_owed	5fe0dd94
 3av5grfb	op	language/core	7azc4gd2	values_read	98fcd170
-3aw606qh	enum	language/prove		GoalForm	f53cb1c7
+3aw606qh	enum	language/prove		GoalForm	554946fd
 3azcd486	section	language/solve		solve_ask	a2facb69
 3b7nswc8	case	language/sema	5fjxp61b		f573d86a
 3bdxcw0p	section	model		what_a_whole_trace_shows	a2facb69
@@ -6444,7 +6444,7 @@ rpqeqehr	fn	language/deliverables		kinds_agree	12e44897
 rpqwbmrp	case	language/edits	4zy5m022		e78553c8
 rpyb0vbh	rule	foundation/os	2e860xs6	r_a_run_ends_soon_after_its_program_exits	070a6b48
 rq768mcg	const			fair_form_lint	461a84f8
-rq9k2aa2	case	language/check	vthzztzw		49575403
+rq9k2aa2	case	language/check	vthzztzw		644e385e
 rqhy1w38	case	language/elab	vrx7txy6		bf5ec033
 rqk08d6y	rule	language/sema		r_a_machine_that_writes_anothers_instances_holds_its_rules_over_them	a3c4b0dd
 rqmkx3hf	case	language/solve	x6zkx9gn		f994b9bd
@@ -7236,7 +7236,7 @@ vnm043x9	fn	language		said_by	4f2ded9f
 vnmkzf67	rule	language/base		r_a_row_key_is_one_line	39dd72e6
 vns2ytdd	op	language/solve	kycqdyrh	add_givens	5956b785
 vp12r2ej	type	language/base		PartVersion	f1dafbff
-vp5625e1	case	language/check	dz5g157r		0b0d7440
+vp5625e1	case	language/check	dz5g157r		c9aef4f1
 vp6jpvrq	case	language/check	dz5g157r		b8aa9f18
 vpabtayv	op	language/interp	h6ygd7pf	held_since	8748f650
 vpanqy3h	case	language/solve	6aetgrm6		d6280e32
