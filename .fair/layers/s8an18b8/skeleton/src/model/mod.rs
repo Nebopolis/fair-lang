@@ -34,7 +34,7 @@ use declared::{Any, Declarations, Declared, Kind};
 use fair_names::scope::occurs::NameWritten;
 
 use applied::{Applied, HasAttrs};
-use effects::{Effects, Footprint};
+use effects::{Effects, Footprint, Touch, Touches};
 use flow::{DataFlow, HasFlows};
 use handles::MachineRef;
 use lines::LineRef;
@@ -51,11 +51,11 @@ use crate::term::{Contract, Viewed};
 use fair_core_ids::{Ground, TableBase};
 use fair_names::layer::DeclaredFiles;
 use fair_names::symbols::{
-    Callable, Doer, EffectId, FieldId, FnId, Group as _, Holder, MachineId, MethodId,
-    OfHolder as _, OpId, RecordId, Routine, RuleId, Sym,
+    Callable, Doer, FieldId, FnId, Group as _, Holder, MachineId, OfHolder as _, RecordId, Routine,
+    RuleId, Sym,
 };
 use fair_terms::{CallRef, Callee, Passed, PlaceRef, ReadBy, TermId};
-use fair_types::{Compared, SignedFiles};
+use fair_types::SignedFiles;
 
 /// Each function a `via law` attribute marks, in the order of the sites,
 /// the same as a set, and those that are assumed.
@@ -110,28 +110,6 @@ impl<R: 'static> Ground<SignedFiles> for StdModel<R> {
     }
 }
 
-/// How an export changed against the design it is compared with.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[non_exhaustive]
-pub struct ExportChange {
-    /// It does not take each value it took: a parameter gained or lost, or one of
-    /// a type that leaves out some.
-    pub narrowed: bool,
-    /// What it gives that it did not, none where it gives no more.
-    pub gives: Option<GivesAnew>,
-}
-
-/// What an export gives that it did not give before.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum GivesAnew {
-    /// Values that are none of those it gave.
-    Values,
-    /// A result, where it gave none.
-    Result,
-    /// No result, where it gave one.
-    Nothing,
-}
-
 /// A layer that has what each step reads and writes: the signature of
 /// every function, effect and op, and the step model of every machine.
 pub(crate) trait HasMachines: HasAttrs {
@@ -181,6 +159,8 @@ pub struct Modelled {
     reflecting_syms: OnceLock<BTreeSet<Sym>>,
     /// What the rules of an op no machine takes write, built on the first ask.
     beside_steps: OnceLock<place::Reach>,
+    /// What is named of the state by each callee that a rule names a call of.
+    named_reads: OnceLock<BTreeMap<Callee, Reach>>,
     /// The rules of what no step changes that each machine's steps start by,
     /// built on the first ask.
     at_rest: OnceLock<BTreeMap<MachineId, Box<[RuleId]>>>,
@@ -328,18 +308,6 @@ impl Modelled {
     /// The declared value whose store `root` names, none for any other root.
     #[must_use]
     pub fn store_of(&self, root: place::Root) -> Option<Declared<'_, declared::kind::Value>> {
-        todo!()
-    }
-
-    /// What the function, effect or op `sym` takes and gives, each type
-    /// read through `paired`, a function's result read as refined where
-    /// a contract each call assumes narrows it. `is_now` where this is the
-    /// design now, and not the base it is compared with.
-    fn compared<'t>(
-        &'t self,
-        (sym, is_now): (Sym, bool),
-        paired: &'t dyn Fn(Sym) -> Option<Sym>,
-    ) -> Option<(Vec<Compared<'t>>, Option<Compared<'t>>)> {
         todo!()
     }
 
@@ -586,10 +554,69 @@ impl Modelled {
         todo!()
     }
 
-    /// What the calls that the rules of `doer`, an effect or a writing
-    /// definition, name write, as its body names each place.
+    /// Whether `doer`, an effect or a writing definition, lists the calls it
+    /// makes in a `do`. A call that a rule of one names is a claim that the
+    /// list makes it, and a call that a rule of any other names is made.
     #[must_use]
-    pub fn named_writes(&self, doer: Doer) -> Reach {
+    pub fn lists_calls(&self, doer: Doer) -> bool {
+        todo!()
+    }
+
+    /// Every callee that a call of `callee` makes a call of, at any depth.
+    pub(crate) fn calls_within(&self, callee: Callee) -> BTreeSet<Callee> {
+        todo!()
+    }
+
+    /// Each rule that says what a call of `callee` does: those under it, and
+    /// those of the op that a call through an interface reads.
+    fn stated_of(&self, callee: Callee) -> impl Iterator<Item = RuleId> + '_ {
+        todo!()
+    }
+
+    /// Whether some rule says what a call of `callee` does, or what a call it
+    /// makes does.
+    #[must_use]
+    pub fn states_what_does(&self, callee: Callee) -> bool {
+        todo!()
+    }
+
+    /// Whether `at` is a call that a rule under `doer` names and the `do` list
+    /// of `doer` leaves out, which is an error.
+    #[must_use]
+    pub fn is_unlisted(&self, doer: Doer, at: NodeRef) -> bool {
+        todo!()
+    }
+
+    /// The callees that the body of `callee` makes a call of: those its `do`
+    /// list names, or its rules where it has none, or those of the op a call
+    /// through an interface reads.
+    fn calls_of(&self, callee: Callee) -> Vec<Callee> {
+        todo!()
+    }
+
+    /// Each call that `rule` says is made.
+    fn calls_named<'v>(
+        &'v self,
+        rule: Viewed<'v, KeptRule>,
+    ) -> impl Iterator<Item = CallRef<'v>> + use<'v> {
+        todo!()
+    }
+
+    /// The places that what is said of a call of `callee` names, through each
+    /// call it makes or reads. None where no rule names a call of it.
+    fn named_reads(&self, callee: Callee) -> Option<&Reach> {
+        todo!()
+    }
+
+    /// The least that grows no more, over each callee that a rule names a call
+    /// of and those such a call leads to.
+    fn every_named_read(&self) -> BTreeMap<Callee, Reach> {
+        todo!()
+    }
+
+    /// What the calls that the rules of `doer`, an effect or a writing
+    /// definition, say are made write, as its body names each place.
+    fn named_writes(&self, doer: Doer) -> Reach {
         todo!()
     }
 
@@ -609,16 +636,16 @@ impl Modelled {
         todo!()
     }
 
-    /// What a call of `callee` at `at` reads and what it writes, made where the
-    /// instance is `doer` and each thing it is given is at its place of
-    /// `given`, where it has one.
+    /// What a call of `callee` at `at` writes, and each thing it touches, made
+    /// where the instance is `doer` and each thing it is given is at its place
+    /// of `given`, where it has one.
     #[must_use]
     pub fn call_reach(
         &self,
         (callee, at): (Callee, NodeRef),
         doer: &Place,
         given: &[Option<Place>],
-    ) -> (Reach, Reach) {
+    ) -> (Reach, Touches) {
         todo!()
     }
 

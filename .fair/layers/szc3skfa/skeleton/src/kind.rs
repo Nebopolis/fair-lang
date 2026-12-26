@@ -93,14 +93,6 @@ pub enum NameTarget {
     Values(Box<[RecordId]>),
 }
 
-impl NameTarget {
-    /// The records whose declared values it names; none where it names any node.
-    #[must_use]
-    pub(crate) fn records(&self) -> Option<&[RecordId]> {
-        todo!()
-    }
-}
-
 /// What a `TYPE` is.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, Parts, MapParts)]
 pub enum TypeOf<V = NoVar> {
@@ -108,14 +100,6 @@ pub enum TypeOf<V = NoVar> {
     Any,
     /// This type.
     Is(TyId<V>),
-}
-
-impl<V> TypeOf<V> {
-    /// The type it is; none where it is any type.
-    #[must_use]
-    pub(crate) fn ty(&self) -> Option<TyId<V>> {
-        todo!()
-    }
 }
 
 /// The holes of a template.
@@ -598,12 +582,6 @@ impl<V: TyVar> Types<V> {
     /// it: an attribute's type.
     #[must_use]
     pub fn record_ty(&self, of: RecordId) -> Option<TyId<V>> {
-        todo!()
-    }
-
-    /// The type the record, enum, opaque type or interface `of` declares with no
-    /// type arguments, where a line of the design is of it.
-    pub(crate) fn declared_ty(&self, of: Sym) -> Option<TyId<V>> {
         todo!()
     }
 

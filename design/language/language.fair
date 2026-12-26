@@ -88,26 +88,19 @@ pub opaque record Design { std: Std, files: DesignFiles }
     | @paths when paths ≠ {} → Result.err { error = Error.unread { paths } }
     | _ → Result.ok { value = change_between(self.files, formatted(self.files, since)) }
   )
-  pub op check(self, base: Design?, stated: list[StatedFinding]) → Checked = Checked {
+  pub op check(self, stated: list[StatedFinding]) → Checked = Checked {
     design = self,
-    findings = (
-      shown_of(self, own_findings(self) ++ interface_findings(self, base)) ++ placed(self, stated)
-    )
+    findings = shown_of(self, own_findings(self)) ++ placed(self, stated)
   }
-  pub op check_with_limits(
-    self,
-    base: Design?,
-    stated: list[StatedFinding],
-    limits: ProverLimits
-  ) → Checked
+  pub op check_with_limits(self, stated: list[StatedFinding], limits: ProverLimits) → Checked
     rule r_the_limits_change_only_what_is_decided must then (
       result.design = self
-      ∧ (limits = default_limits ⇒ result = self.check(base, stated))
+      ∧ (limits = default_limits ⇒ result = self.check(stated))
       ∧ (self.unread() ≠ {} ⇒ ¬ result.passes())
     )
-  pub op check_on(self, words: text, base: Design?, stated: list[StatedFinding]) → Checked
+  pub op check_on(self, words: text, stated: list[StatedFinding]) → Checked
     rule r_a_check_of_one_place_finds_there_what_the_whole_check_does must then (
-      result.scope(words) = self.check(base, stated).scope(words)
+      result.scope(words) = self.check(stated).scope(words)
     )
   pub op compared(self, after: Design) → Compared = impact_compared(self, after)
   pub op edit(self, request: EditRequest) → Result[Edit, Error]

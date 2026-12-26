@@ -59,7 +59,6 @@ pub const KINDS: &[&[&DeclaredCode]] = &[
     OpenCode::DECLARED,
     StepsCode::DECLARED,
     FlowsCode::DECLARED,
-    InterfacesCode::DECLARED,
     CompositionCode::DECLARED,
     SecretsCode::DECLARED,
     WorldCode::DECLARED,
@@ -256,22 +255,6 @@ pub(crate) enum FlowsCode {
     /// definition makes and no rule of its op names.
     #[codes(code = "unnamed", severity = Error)]
     Unnamed,
-}
-
-/// The codes of the `interfaces` kind: each folder's interface at the
-/// merge base against HEAD.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Codes)]
-#[codes(word = "interfaces")]
-pub(crate) enum InterfacesCode {
-    /// An export removed.
-    #[codes(code = "removed", severity = Error)]
-    Removed,
-    /// An input narrowed.
-    #[codes(code = "narrowed", severity = Error)]
-    Narrowed,
-    /// A result sum widened.
-    #[codes(code = "widened", severity = Error)]
-    Widened,
 }
 
 /// The codes of the `composition` kind: what reaches each machine's states

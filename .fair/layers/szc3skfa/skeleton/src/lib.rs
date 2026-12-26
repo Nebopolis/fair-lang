@@ -695,16 +695,18 @@ impl SignedFiles {
         todo!()
     }
 
-    /// Whether a value of the type that `had` declares stands where the one that
-    /// `asked` declares is asked, both without type arguments.
-    fn stands(&self, had: Sym, asked: Sym) -> bool {
-        todo!()
-    }
-
     /// The provisions the value that answers the definition `answer` is
     /// read through, as a value of its op's interface.
     #[must_use]
     pub fn answering(&self, answer: AnswerId) -> Option<Provisions> {
+        todo!()
+    }
+
+    /// What each type parameter of the provider that states the definition
+    /// `answer` stands for where a value of `ty` answers by it, none where no
+    /// value of `ty` does.
+    #[must_use]
+    pub fn answers_at(&self, answer: AnswerId, ty: TyId) -> Option<Vec<(TypeParamId, TyId)>> {
         todo!()
     }
 
@@ -740,6 +742,13 @@ impl SignedFiles {
         todo!()
     }
 
+    /// Whether a value of `ty` only names a thing: a path, or a record of std
+    /// whose values the design declares, as a file is.
+    #[must_use]
+    pub fn names_things(&self, ty: TyId) -> bool {
+        todo!()
+    }
+
     /// Each std record whose declared values are among the listed values of `ty`.
     #[must_use]
     pub fn declared_records_listed(&self, ty: TyId) -> Vec<RecordId> {
@@ -768,96 +777,6 @@ pub struct Holds {
     pub parts: Vec<TyId>,
     /// The interfaces it is.
     pub interfaces: Vec<InterfaceId>,
-}
-
-/// A type of one of two designs compared, its declarations read as the
-/// design now's, and read as refined where a contract each call assumes
-/// narrows it.
-#[derive(Clone, Copy)]
-pub struct Compared<'t> {
-    types: &'t Types,
-    ty: TyId,
-    paired: &'t dyn Fn(Sym) -> Option<Sym>,
-    contracted: bool,
-    /// The design now, where it is a type of it, and none for the base's.
-    now: Option<&'t SignedFiles>,
-}
-
-impl<'t> Compared<'t> {
-    /// `ty` of `design`, the design now where `is_now`, each declaration read as
-    /// `paired` says, as refined where `contracted`.
-    pub fn of(
-        (design, is_now): (&'t SignedFiles, bool),
-        ty: TyId,
-        paired: &'t dyn Fn(Sym) -> Option<Sym>,
-        contracted: bool,
-    ) -> Compared<'t> {
-        todo!()
-    }
-
-    /// The declarations of the design now that say what it is: its own, or each
-    /// interface it meets. None where one has type arguments.
-    fn heads(self) -> Vec<Sym> {
-        todo!()
-    }
-
-    /// Whether the design now says that its values are values of `other`: a record
-    /// that takes its fields from another, or a type that provides an interface.
-    fn stands_as(self, other: Compared<'_>) -> bool {
-        todo!()
-    }
-
-    /// The type `ty` of the same design.
-    const fn at(self, ty: TyId) -> Compared<'t> {
-        todo!()
-    }
-
-    /// The declaration of the design now that `sym` is.
-    fn named(self, sym: impl Into<Sym>) -> Option<Sym> {
-        todo!()
-    }
-
-    /// The type under its refinement or the contract that narrows it,
-    /// where it has one.
-    fn refined(self) -> Option<Compared<'t>> {
-        todo!()
-    }
-
-    /// Whether each of `arms` is the same as one of `among`'s.
-    fn within(self, arms: &[TyId], other: Compared<'_>, among: &[TyId]) -> bool {
-        todo!()
-    }
-}
-
-/// Whether `a` and `b` take the same values, read by their forms.
-fn same(a: Compared<'_>, b: Compared<'_>) -> bool {
-    todo!()
-}
-
-/// Whether the references `x` of `a` and `y` of `b` take the same values.
-fn same_ref(a: Compared<'_>, x: &kind::RefTy, b: Compared<'_>, y: &kind::RefTy) -> bool {
-    todo!()
-}
-
-/// Whether each value of `some` is one of `more`, as a value of the one stands
-/// where the other is asked. Of two refinements it reads the types they refine
-/// alone.
-#[must_use]
-pub fn within(some: Compared<'_>, more: Compared<'_>) -> bool {
-    todo!()
-}
-
-/// Whether each value of `some` is one of `more` where one of them is a type
-/// parameter: a caller of the design now may take its own for any type, and one
-/// of the base stands for itself. None where neither is one.
-fn within_param(some: Compared<'_>, more: Compared<'_>) -> Option<bool> {
-    todo!()
-}
-
-/// Whether each node, type or member the reference `x` of `some` names is one
-/// that `y` of `more` does.
-fn within_ref(some: Compared<'_>, x: &kind::RefTy, more: Compared<'_>, y: &kind::RefTy) -> bool {
-    todo!()
 }
 
 /// A place an op changes: the value that answers, or a field of one of its inputs.
