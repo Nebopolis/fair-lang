@@ -18,7 +18,7 @@ use fair_lang::{
 use fair_os::side_by_side;
 
 /// Small designs of every form of rule, each under a line of its name.
-const FORMS: &str = include_str!("settles/forms.txt");
+const FORMS: &str = include_str!("../settles/forms.txt");
 
 /// The solver's work for one goal: less than a check has, so the designs are
 /// asked quickly.

@@ -206,7 +206,7 @@ Then change what stands around the code:
 
 - **Grammar.** `crates/language/fair-syntax/GRAMMAR.txt` is generated, and a test compares it with the grammar that reads. In `crates/language`, run `cargo run -p fair-syntax --example file -- --grammar fair-syntax/GRAMMAR.txt`.
 - **Reference.** Describe the operator in `crates/language/fair-lang/LANGUAGE.md`, and copy that file to `plugin/skills/fair-compact/LANGUAGE.md`. CI fails when the two differ.
-- **Tests.** Add it to `crates/language/fair-syntax/src/tests/terms.rs`, to the tests in `crates/language/fair-check/src/tests/`, and to the random claims in `crates/fair-model/tests/questions/random.rs`, which `small.rs` beside it evaluates. `crates/language/fair-lang/tests/std_names.rs` lists the signs that the reference may use.
+- **Tests.** Add it to `crates/language/fair-syntax/src/tests/terms.rs`, to the tests in `crates/language/fair-check/src/tests/`, and to the random claims in `crates/fair-model/tests/questions/random.rs`, which `small.rs` beside it evaluates. `crates/language/fair-lang/tests/all/std_names.rs` lists the signs that the reference may use.
 - **Design.** Search `design/language` for `subset_of` and `is_subset`. The token, the core term, the computed value and its law each have a line there.
 
 To see how an operator is recorded, run `fair questions DIR` on a small design that has a rule about it. `fair verify DIR --z3 --emit OUT` keeps each script that Z3 gets. It needs `z3` on your `PATH`. Its line `emitted N files` counts the scripts and the TLA+ files together.
@@ -219,7 +219,7 @@ To see how an operator is recorded, run `fair questions DIR` on a small design t
 2. `KINDS` in the same file lists the enum. `crates/language/fair-lang/src/language.rs` gathers the kinds of every crate, and does not compile when two codes have the same spelling.
 3. The check is `crates/language/fair-check/src/journeys.rs`. `BrokenJourney` says which code it has and what sentence it prints, and `check` puts it in the `Report`.
 4. `run` in `crates/language/fair-check/src/suite.rs` calls the check. It passes each check a `Report` to add findings to. A check that needs proofs gets an `Asked` instead, and adds goals to it.
-5. The test is `journeys_check_reachability` in `crates/language/fair-lang/tests/world_levels.rs`.
+5. The test is `journeys_check_reachability` in `crates/language/fair-lang/tests/all/world_levels.rs`.
 
 Parsing, names, types, elaboration and the model declare codes of their own. Look in `src/code.rs` of `fair-syntax`, and in `src/codes.rs` of `fair-names`, `fair-types`, `fair-elab` and `fair-sema`.
 

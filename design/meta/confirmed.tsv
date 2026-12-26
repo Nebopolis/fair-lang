@@ -148,7 +148,7 @@
 
 078xx272	tg5w6s9t:src/output.rs	CommandOutput	575fd917
 
-078xx272	tg5w6s9t:tests/view_output.rs	a_view_with_a_layout_compares_the_output_and_a_view_with_none_is_an_error	4c5bcc40
+078xx272	tg5w6s9t:tests/all/view_output.rs	a_view_with_a_layout_compares_the_output_and_a_view_with_none_is_an_error	4c5bcc40
 
 07t75j25	46e774mr:src/num.rs	Decimal::whole	5a94b11b
 
@@ -794,7 +794,7 @@
 
 0rg05q5d	szc3skfa:src/kind.rs	Types::sum	ed5fb12b
 
-0rsj3dcj	tg5w6s9t:tests/edits.rs	taken_over_unreadable_base_refuses_only_files_the_writer_wrote	eae70e85
+0rsj3dcj	tg5w6s9t:tests/all/edits.rs	taken_over_unreadable_base_refuses_only_files_the_writer_wrote	eae70e85
 
 0rv7kz9r	brwbsx4t:src/ledger.rs	Ledger::of	709fcdae
 
@@ -1132,7 +1132,7 @@
 
 0ycqn0a5	z0ys07xq:src/run.rs	tests::whole_stdout_returns_whole_output_on_success_and_refuses_cut_or_failed_runs	dfefb868
 
-0yhxcp5n	tg5w6s9t:tests/declares.rs	a_stated_row_finding_keeps_its_key_when_its_line_moves	c44077e9
+0yhxcp5n	tg5w6s9t:tests/all/declares.rs	a_stated_row_finding_keeps_its_key_when_its_line_moves	c44077e9
 
 0ztbtpe1	3w7e0emq:src/search.rs	MOST_ROUNDS	f9283341
 
@@ -3536,7 +3536,7 @@
 
 31xd05s4	tsvfx1ns:src/deliver.rs	ScopeRule::named	5b155328
 
-324xt5d3	tg5w6s9t:tests/made.rs	a_rule_the_design_only_states_is_not_proved	c078faa5
+324xt5d3	tg5w6s9t:tests/all/made.rs	a_rule_the_design_only_states_is_not_proved	c078faa5
 
 326k9fpj	m18fgyva:src/probes/spec.rs	ProbeSpec::has_expectation	66d74ae7
 
@@ -8862,15 +8862,15 @@
 
 9v93f1pz	tg5w6s9t:src/design.rs	Design::has_version_mismatch	de4d81bf
 
-9v93f1pz	tg5w6s9t:tests/compare.rs	a_place_a_step_comes_to_write_is_no_longer_one_nothing_changes_and_matches_full	ddc92ad7
+9v93f1pz	tg5w6s9t:tests/all/compare.rs	a_place_a_step_comes_to_write_is_no_longer_one_nothing_changes_and_matches_full	ddc92ad7
 
-9v93f1pz	tg5w6s9t:tests/compare.rs	a_rule_broken_alone_that_another_comes_to_bear_on_matches_full	d6a1041a
+9v93f1pz	tg5w6s9t:tests/all/compare.rs	a_rule_broken_alone_that_another_comes_to_bear_on_matches_full	d6a1041a
 
-9v93f1pz	tg5w6s9t:tests/compare.rs	a_rule_that_leaves_no_start_through_another_is_reached_and_matches_full	610db103
+9v93f1pz	tg5w6s9t:tests/all/compare.rs	a_rule_that_leaves_no_start_through_another_is_reached_and_matches_full	610db103
 
-9v93f1pz	tg5w6s9t:tests/compare.rs	a_rule_that_leaves_no_start_with_or_without_the_one_edited_matches_full	54c118af
+9v93f1pz	tg5w6s9t:tests/all/compare.rs	a_rule_that_leaves_no_start_with_or_without_the_one_edited_matches_full	54c118af
 
-9v93f1pz	tg5w6s9t:tests/compare.rs	compared_matches_full_check_on_section_rename_and_cross_folder_rule	6f7fd83c
+9v93f1pz	tg5w6s9t:tests/all/compare.rs	compared_matches_full_check_on_section_rename_and_cross_folder_rule	6f7fd83c
 
 9va1gpmb	tg5w6s9t:src/design.rs	Design::load	8faf4ef2
 
@@ -11358,7 +11358,7 @@ crdgd5e7	46e774mr:src/words.rs	OwnWords::words	17631c87
 
 cremjftf	brwbsx4t:src/oblige.rs	Asked::rest	c5f25675
 
-cremjftf	tg5w6s9t:tests/made.rs	each_rule_has_an_outcome_and_one_nothing_is_asked_of_says_so	d287002b
+cremjftf	tg5w6s9t:tests/all/made.rs	each_rule_has_an_outcome_and_one_nothing_is_asked_of_says_so	d287002b
 
 crf77vhy	brwbsx4t:src/world.rs	path_overlaps	f9b47979
 
@@ -12086,7 +12086,7 @@ dh0fptbt	46e774mr:src/repo.rs	<RepoPath as Borrow<str>>::borrow	be92fa8d
 
 dh2hgdee	tg5w6s9t:src/same.rs	Old::compare	46dde40b
 
-dh2hgdee	tg5w6s9t:tests/same.rs	a_node_only_one_design_holds_is_new_or_gone	9f8a05ea
+dh2hgdee	tg5w6s9t:tests/all/same.rs	a_node_only_one_design_holds_is_new_or_gone	9f8a05ea
 
 dh7eqzg5	a4v9xr0s:src/format.rs	<Toml as Print>::print	c6c6d3c3
 
@@ -12212,7 +12212,7 @@ dnpb328c	tg5w6s9t:src/poke.rs	limits	3afaf3b4
 
 dnpb328c	tg5w6s9t:src/poke.rs	named	9516dd6d
 
-dnpb328c	tg5w6s9t:tests/poke.rs	a_change_goes_unnoticed_where_no_rule_rests_on_what_it_changes	11e23d89
+dnpb328c	tg5w6s9t:tests/all/poke.rs	a_change_goes_unnoticed_where_no_rule_rests_on_what_it_changes	11e23d89
 
 dnvzvx9w	tyxavpnq:src/variants.rs	VariantsEnum	c5032fbe
 
@@ -12800,7 +12800,7 @@ e53tfynd	tg5w6s9t:src/walk.rs	listed	06540b26
 
 e53tfynd	tg5w6s9t:src/walk.rs	reached	646ad8d3
 
-e53tfynd	tg5w6s9t:tests/walk.rs	the_layers_start_at_what_no_other_reads	94e2de48
+e53tfynd	tg5w6s9t:tests/all/walk.rs	the_layers_start_at_what_no_other_reads	94e2de48
 
 e5n8tkaq	vmsscg2n:src/lib.rs	ValueOf::inter	b95e28e9
 
@@ -14184,7 +14184,7 @@ fq5hcyvw	tg5w6s9t:src/sorted.rs	Design::sort_deliverable	6e02e191
 
 fq5hcyvw	tg5w6s9t:src/sorted.rs	Design::sorted_statements	3d18e8b0
 
-fq5hcyvw	tg5w6s9t:tests/sorted.rs	a_rule_over_a_helper_that_reads_the_code_is_about_a_private_item_and_names_the_helper	c04a9b72
+fq5hcyvw	tg5w6s9t:tests/all/sorted.rs	a_rule_over_a_helper_that_reads_the_code_is_about_a_private_item_and_names_the_helper	c04a9b72
 
 frasv9rv	nx80506c:src/forms.rs	Cond	d4d6a76e
 
@@ -18320,7 +18320,7 @@ jr0mxsjj	k9fnwmfc:src/decl.rs	Elab::no_event_type	6cac2de7
 
 jr0mxsjj	k9fnwmfc:src/decl.rs	Elab::transition	e07550d3
 
-jr0mxsjj	tg5w6s9t:tests/made.rs	a_machine_that_takes_events_names_their_type	b23e683f
+jr0mxsjj	tg5w6s9t:tests/all/made.rs	a_machine_that_takes_events_names_their_type	b23e683f
 
 jr9w5xyn	3w7e0emq:src/engine.rs	Question::deduct_budget	41605ea9
 
@@ -18338,7 +18338,7 @@ jsg6fhbf	tg5w6s9t:src/edit.rs	EditReach	56433aa8
 
 jsg6fhbf	tg5w6s9t:src/uses.rs	closure	e7071f76
 
-jsg6fhbf	tg5w6s9t:tests/edits.rs	a_changed_case_reaches_its_function_and_each_function_that_rests_on_it	84575aba
+jsg6fhbf	tg5w6s9t:tests/all/edits.rs	a_changed_case_reaches_its_function_and_each_function_that_rests_on_it	84575aba
 
 jsj4ymek	a4v9xr0s:src/format.rs	<Whole as Format>::Fault	94d07830
 
@@ -19316,9 +19316,9 @@ m01fb2ca	tg5w6s9t:src/poke.rs	Design::poking_since	d815943f
 
 m01fb2ca	tg5w6s9t:src/poke.rs	Poking::leaves	c0ff0f89
 
-m01fb2ca	tg5w6s9t:tests/poke.rs	a_change_is_told_only_what_it_left_unnoticed_itself	fa836688
+m01fb2ca	tg5w6s9t:tests/all/poke.rs	a_change_is_told_only_what_it_left_unnoticed_itself	fa836688
 
-m01fb2ca	tg5w6s9t:tests/poke.rs	a_change_that_takes_a_rule_away_leaves_what_the_rule_noticed	1f4f64bc
+m01fb2ca	tg5w6s9t:tests/all/poke.rs	a_change_that_takes_a_rule_away_leaves_what_the_rule_noticed	1f4f64bc
 
 m06657wa	46e774mr:src/repo.rs	FoundPath	88c56e33
 
@@ -22170,7 +22170,7 @@ q4m62qr5	tg5w6s9t:src/same.rs	spelled	e13e63a6
 
 q4m62qr5	tg5w6s9t:src/same.rs	without	ddd4f8c2
 
-q4m62qr5	tg5w6s9t:tests/same.rs	a_node_with_no_row_of_its_own_is_never_passed_over	9b100c4b
+q4m62qr5	tg5w6s9t:tests/all/same.rs	a_node_with_no_row_of_its_own_is_never_passed_over	9b100c4b
 
 q552cqss	s8an18b8:src/model/view.rs	<UnreadLayout as fmt::Display>::fmt	04bfc88e
 
@@ -23542,7 +23542,7 @@ rkcgez5h	tg5w6s9t:src/blind.rs	Words::of	a12deb90
 
 rkcgez5h	tg5w6s9t:src/blind.rs	lettered	70e28d60
 
-rkcgez5h	tg5w6s9t:tests/blind.rs	the_key_gives_each_word_back_once	0952a5e1
+rkcgez5h	tg5w6s9t:tests/all/blind.rs	the_key_gives_each_word_back_once	0952a5e1
 
 rkf3zrgy	z0ys07xq:src/run.rs	<Processes as Runner>::detach	4598a1a6
 
@@ -24020,7 +24020,7 @@ ryed7k08	kz9hhsqm:src/syntax.rs	choice::gram	b7fa2622
 
 ryed7k08	kz9hhsqm:src/syntax.rs	choice::write	fcff9332
 
-rzmq61d7	tg5w6s9t:tests/declares.rs	a_stated_finding_with_an_undeclared_code_becomes_an_undeclared_finding	a1bcb56a
+rzmq61d7	tg5w6s9t:tests/all/declares.rs	a_stated_finding_with_an_undeclared_code_becomes_an_undeclared_finding	a1bcb56a
 
 rzxpzqhj	kz9hhsqm:src/lib.rs	leaf	fa10fb2d
 
