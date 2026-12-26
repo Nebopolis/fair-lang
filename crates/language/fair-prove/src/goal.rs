@@ -132,29 +132,25 @@ impl<'m> ForInputs<'m> {
     }
 
     /// The laws it rests on: a law of the design, and a rule another goal names, rest
-    /// on std's alone, never on what they show.
+    /// on std's alone, never on what they show. One that rests on what an interface
+    /// promises shows no promise.
     pub(crate) fn trusted(&self) -> Trusted {
-        let shows_another = match self.0 {
-            Claimed::Law(_) => true,
-            Claimed::Rule(under) => under.rule().is_a_reason(),
-            Claimed::OnOp(_) => false,
+        let rests_on_a_promise = match self.0 {
+            Claimed::Law(law) => law.rests_on_a_promise(),
+            Claimed::Rule(under) if under.rule().is_a_reason() => under.rule().rests_on_a_promise(),
+            Claimed::Rule(_) | Claimed::OnOp(_) => return Trusted::All,
         };
-        if shows_another {
-            Trusted::Std
+        if rests_on_a_promise {
+            Trusted::Interfaces
         } else {
-            Trusted::All
+            Trusted::Std
         }
     }
 
-    /// Whether it may rest on std's laws alone and reads an op of an interface, at any
-    /// depth.
-    pub(crate) fn leans_on_an_interface(&self) -> bool {
-        self.trusted() == Trusted::Std
-            && match self.0 {
-                Claimed::Law(law) => law.reads_an_interface(),
-                Claimed::Rule(under) => under.rule().reads_an_interface(),
-                Claimed::OnOp(_) => false,
-            }
+    /// Whether it asks a definition for a rule on its op that reads an op of an
+    /// interface, which the promise of that op may not show.
+    pub(crate) fn mentions_an_interface(&self) -> bool {
+        (self.promised()).is_some_and(|promised| promised.rule().reads_an_interface())
     }
 }
 

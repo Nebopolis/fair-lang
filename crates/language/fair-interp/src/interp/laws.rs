@@ -54,6 +54,8 @@ pub(super) struct Law {
     pub(super) of: FnId,
     /// Whether the design states it, not std.
     design: bool,
+    /// Whether it rests on what an interface promises, so it shows no promise.
+    rests_on_a_promise: bool,
     pub(super) covers: Box<[Box<[Trigger]>]>,
 }
 
@@ -65,6 +67,8 @@ pub(super) struct StatedLaw {
     pub(super) rule: RuleId,
     /// The function or the definition it stands under.
     under: Option<Sym>,
+    /// Whether it rests on what an interface promises, so it shows no promise.
+    rests_on_a_promise: bool,
     /// The functions and ops it states something of.
     of: Box<[Sym]>,
     /// How many of the variables its leading `∀` binds its calls bind: each
@@ -239,6 +243,7 @@ fn stated(layer: &Modelled) -> Vec<StatedLaw> {
         Some(StatedLaw {
             rule: rule.id(),
             under: rule.callable().map(|of| of.sym()),
+            rests_on_a_promise: !rule.is_assumed() && rule.rests_on_a_promise(),
             of: of.into_iter().collect(),
             binds,
             used,
@@ -456,9 +461,11 @@ impl LawTable {
             let Some(covers) = covers(callable.root().law_triggers(&locals), locals.len()) else {
                 continue;
             };
+            let design = layer.signed().names().symbols().is_design(owner);
             laws.push(Law {
                 of,
-                design: layer.signed().names().symbols().is_design(owner),
+                design,
+                rests_on_a_promise: design && layer.handle::<kind::Fn>(of).rests_on_a_promise(),
                 covers,
             });
         }
@@ -682,7 +689,9 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         };
         self.laws_defined(w);
         let within = self.within;
-        for law in within.laws().given(std_only) {
+        let shows = self.shows;
+        let laws = within.laws().given(std_only);
+        for law in laws.filter(|law| shows.takes(law.rests_on_a_promise)) {
             let defined = Defined::Stated(law.of);
             if self.memo.laws.contains(&defined) {
                 continue;
@@ -747,6 +756,7 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
             let mut any = false;
             for law in within.laws().stated.iter().filter(asked) {
                 if trusted.gives_stated(law.rule)
+                    && self.shows.takes(law.rests_on_a_promise)
                     && !self.shown.contains(&law.rule)
                     && !self.memo.laws.contains(&Defined::Rule(law.rule))
                     && self.applies(&law.of)

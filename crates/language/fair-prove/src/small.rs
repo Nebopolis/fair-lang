@@ -350,7 +350,7 @@ fn asked<'m>(goal: &Goal<'m>, within: &'m Interpreted, bounds: Bounds) -> Small<
                 });
                 match said {
                     // An op was given what its interface promises, which a provider has to show.
-                    Small::Concluded(Concluded::Holds(_)) if goal.leans_on_an_interface() => {
+                    Small::Concluded(Concluded::Holds(_)) if goal.mentions_an_interface() => {
                         Small::Silent(Silence::Unread(None))
                     }
                     said => said,

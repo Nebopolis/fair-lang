@@ -303,6 +303,11 @@ impl Trial<'_> {
     pub(super) fn at(&self) -> NodeRef {
         self.at
     }
+
+    /// Whether the rule is one on the op its definition defines.
+    pub(super) const fn is_on_an_op(&self) -> bool {
+        self.on_op.is_some()
+    }
 }
 
 impl<'m, W: World<'m>> Session<'m, W> {

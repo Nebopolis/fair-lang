@@ -513,6 +513,28 @@ impl<'m, K: Kind> Declared<'m, K> {
             .collect()
     }
 
+    /// Whether it, or a rule it names, reads an op of an interface at any depth, so
+    /// that what the interface promises may show it.
+    #[must_use]
+    pub fn rests_on_a_promise(&self) -> bool {
+        let (mut next, mut seen) = (vec![self.any()], BTreeSet::new());
+        while let Some(of) = next.pop() {
+            if !seen.insert(of.sym()) {
+                continue;
+            }
+            let reads = match (RuleId::of(of.sym()), Callable::of(of.sym())) {
+                (Some(rule), _) => self.model.handle::<kind::Rule>(rule).reads_an_interface(),
+                (None, Some(body)) => self.model.calls_an_interface(vec![Callee::from(body)]),
+                (None, None) => false,
+            };
+            if reads {
+                return true;
+            }
+            next.extend(of.named_reasons().into_iter().map(Declared::any));
+        }
+        false
+    }
+
     /// Each rule `via holds_by` on it names, one that shows nothing of it too.
     pub(super) fn named_reasons(&self) -> Vec<Declared<'m, kind::Rule>> {
         let (model, vocab) = (self.model, self.model.vocab());
@@ -533,6 +555,13 @@ impl<'m, K: Kind> Declared<'m, K> {
         }
         if (rule.route()).is_none_or(|route| route.for_inputs().is_none()) {
             return Some(Misnamed::OfNoCall);
+        }
+        // A law may rest on a promise, and then shows none.
+        let callable = Callable::of(self.sym());
+        let shows_a_promise =
+            callable.is_some_and(|of| !matches!(of, Callable::Fn(of) if self.model.law_marked(of)));
+        if shows_a_promise && rule.rests_on_a_promise() {
+            return Some(Misnamed::ByAPromise);
         }
         let mut seen = BTreeSet::new();
         let mut next = vec![rule];
@@ -558,6 +587,9 @@ pub enum Misnamed {
     NotMust,
     /// It is under no function that gives a value, so it says nothing of a call.
     OfNoCall,
+    /// It rests on what an interface promises, and what carries it shows a type or
+    /// such a promise.
+    ByAPromise,
     /// It rests on what carries it.
     RestsOnThis,
 }
@@ -869,13 +901,6 @@ impl Declared<'_, kind::Fn> {
     #[must_use]
     pub fn is_law(&self) -> bool {
         self.model.law_marked(self.id())
-    }
-
-    /// Whether its body reads an op of an interface, at any depth.
-    #[must_use]
-    pub fn reads_an_interface(&self) -> bool {
-        self.model
-            .calls_an_interface(vec![Callee::from(Callable::Fn(self.id()))])
     }
 
     /// Each refinement its result's type asks; none where it gives no value.

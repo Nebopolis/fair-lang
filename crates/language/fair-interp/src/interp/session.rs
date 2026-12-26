@@ -4,7 +4,7 @@
 //! keyed by the interpreter's own identities, so a domain is handed values, handles
 //! and closures alone.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -14,8 +14,8 @@ use crate::env::{Binds, Env, Header, Lookup, Owner, Through};
 use crate::interp::case::Case;
 use crate::moment::Moment;
 use fair_names::symbols::{
-    AnswerId, Callable, ConstId, Doer, Generic, Group as _, InterfaceId, RecordId, RuleId, Sym,
-    TypeParamId, ValueId,
+    AnswerId, Callable, ConstId, Doer, Generic, Group as _, InterfaceId, OpId, RecordId, RuleId,
+    Sym, TypeParamId, ValueId,
 };
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, ObligationRef, kind};
@@ -48,6 +48,9 @@ use super::turns::{Turn, Unordered};
 pub enum Trusted {
     /// Std's laws alone: what a law of the design is asked of.
     Std,
+    /// Std's laws and what each interface promises: what a law of the design that
+    /// rests on such a promise is asked of. It shows no promise in turn.
+    Interfaces,
     /// Std's laws and the layer's, and no law the design states of an op
     /// with no body: what such a law is first asked whether it follows from.
     Shown,
@@ -70,7 +73,7 @@ impl Trusted {
         match self {
             Trusted::All | Trusted::Promises => true,
             Trusted::Besides(own) => own != rule,
-            Trusted::Std | Trusted::Shown => false,
+            Trusted::Std | Trusted::Interfaces | Trusted::Shown => false,
         }
     }
 }
@@ -1034,6 +1037,23 @@ pub(super) enum Contracts {
     LeftOut,
 }
 
+/// What a goal shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Shows {
+    /// The type of a body's value, or what an interface promises.
+    APromise,
+    /// Anything else, which no promise rests on.
+    Else,
+}
+
+impl Shows {
+    /// Whether the goal may be given a law, which rests on what an interface promises
+    /// where `rests_on_a_promise`.
+    pub(super) fn takes(self, rests_on_a_promise: bool) -> bool {
+        self == Shows::Else || !rests_on_a_promise
+    }
+}
+
 /// One goal's interpretation over the domain `W`, standing where `Over`
 /// says. It is opened once per goal and dropped with it.
 pub struct Interpreting<'m, W: World<'m>, Over: Standing<'m> = OverDesign> {
@@ -1136,6 +1156,12 @@ pub struct Session<'m, W: World<'m>> {
     bodies: Option<Bodies<'m>>,
     /// Whether calls are given what contracts state.
     pub(super) contracts: Contracts,
+    /// Whether the goal shows a type or what an interface promises, so no law that
+    /// rests on such a promise is given it.
+    pub(super) shows: Shows,
+    /// Each op of an interface whose promise a call was not given, as the goal may not
+    /// rest on it: the promise may rule out the value the call has.
+    pub(super) held_back: BTreeSet<OpId>,
     /// What the contracts of the calls `pins` holds state, where the
     /// session gathers them in place of giving them.
     pub(super) diverted: Option<Vec<W::Truth>>,
@@ -1215,6 +1241,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             shown: Vec::new(),
             bodies: None,
             contracts: Contracts::Given,
+            shows: Shows::Else,
+            held_back: BTreeSet::new(),
             diverted: None,
             case: None,
             plan: over.plan(),
@@ -1601,7 +1629,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// Whether the laws the goal rests on are std's alone: none where it
     /// rests on none, as an evaluation does, which gives no law.
     pub(super) fn std_only(&self) -> Option<bool> {
-        self.trusted.map(|trusted| trusted == Trusted::Std)
+        (self.trusted).map(|trusted| matches!(trusted, Trusted::Std | Trusted::Interfaces))
     }
 
     /// The header of the frame on top.
@@ -1716,10 +1744,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// Whether the goal may rest here on what `of` promises of the value it gives.
     /// Where a goal of the design has to show that, it counts at the calls a body
     /// makes, and at none that a law or a rule only mentions: what mentions it may be
-    /// what shows it. A law, and a rule another goal names, rest on none of it.
+    /// what shows it. A law, and a rule another goal names, rest on none of it, but
+    /// for the promises of interfaces where they show none.
     pub(super) fn may_rest_on(&self, of: ReadBy) -> bool {
-        !self.within.laws().owes(self.model, of)
-            || self.std_only() != Some(true) && !self.head().mentions
+        // At a case, what is promised says which values are tried.
+        if self.case.is_some() || !self.within.laws().owes(self.model, of) {
+            return true;
+        }
+        match self.trusted {
+            Some(Trusted::Std) => false,
+            Some(Trusted::Interfaces) => {
+                !matches!(of.callable(), Some(Callable::Fn(_) | Callable::Method(_)))
+            }
+            _ => !self.head().mentions,
+        }
     }
 
     /// Whether the call `t` of `of` is one that a body of the recursion the goal goes
@@ -2018,6 +2056,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
     /// That the refinement `owed` asks holds of its value, with each of its
     /// facts given, a primed place read after a step.
     pub fn meets(&mut self, owed: ObligationRef<'m>, w: &mut W) -> W::Truth {
+        self.shows = Shows::APromise;
         let holds = self.met(owed.owed(), w);
         self.truth_or_failed(holds, w)
     }
@@ -2026,6 +2065,9 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
     /// with what the type of each input asks given, and, for a rule under
     /// the function, the rule given at each call its body makes of itself.
     pub fn inputs(&mut self, trial: &Trial<'m>, w: &mut W) -> W::Truth {
+        if trial.is_on_an_op() {
+            self.shows = Shows::APromise;
+        }
         let (truth, _) = self.trial_outcome(trial, w);
         truth
     }

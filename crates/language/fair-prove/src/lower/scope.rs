@@ -1088,6 +1088,9 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             if refuting != Refuting::Stated && read.calls_ruled_out() {
                 return Err(Blocker::Unconfirmed(Loosely::Results).into());
             }
+            if let Some(why) = read.held_back() {
+                return Err(why.into());
+            }
             Ok(witness)
         };
         let closed_asked = self.domain.engine.closed(asked)?;

@@ -163,19 +163,31 @@ fn a_promise_does_not_show_the_rule_that_shows_it() {
         format!(
             "interface sized\n  op size(p: two) → (int where self ≥ 1)\n\
             record box {{ x: int }}\n  provides sized\n    op size = part(this, p)\n{hint}\
-            {HARD}fn part(one: sized, p: two) → int = hard(p) + one.size(p) - one.size(p)\n\
+            {HARD}fn part(one: sized, p: two) → int = hard(p)\n\
             \x20 rule big must then one.size(p) ≥ 1\n"
         )
     };
     let hint = "via holds_by { rules = { part.big } }\n";
     let law = "fn big(it: box, p: two) → bool = part(it, p) ≥ 1\n  via law\n";
-    // The rule holds by the promise, which neither the definition nor a law shows by it.
-    for text in [
-        provider(&format!("      {hint}")),
-        format!("{}{law}  {hint}", provider("")),
-    ] {
-        assert_eq!(codes(&text), ["steps.undecided"]);
-    }
+    // The definition cannot name the rule, which holds by what the definition has to show.
+    let named = codes(&provider(&format!("      {hint}")));
+    assert_eq!(named, ["attrs.no_reason", "types.undecided"]);
+    // A law can, and is then not given to the definition.
+    let by_law = codes(&format!("{}{law}  {hint}", provider("")));
+    assert_eq!(by_law, ["types.undecided"]);
+}
+
+#[test]
+fn a_law_and_a_named_rule_may_rest_on_a_promise_that_they_do_not_show() {
+    let text = "interface sized\n  op size(n: int) → (int where self ≥ 1)\n\
+        record box { x: int }\n  provides sized\n    op size = 1 + abs(n)\n\
+        fn more(one: sized, n: int) → int = one.size(n) + 1\n  rule grows must then result ≥ 2\n\
+        fn large(one: sized, n: int) → bool = more(one, n) ≥ 2\n  via law\n\
+        \x20 via holds_by { rules = { more.grows } }\n";
+    assert_eq!(found(text), []);
+    // A value the promise allows breaks one that asks more than it.
+    let more = codes(&text.replace("≥ 2", "≥ 5"));
+    assert_eq!(more, ["steps.breaks"]);
 }
 
 #[test]
@@ -186,25 +198,26 @@ fn an_induction_takes_no_rule_that_names_one_of_the_same_recursion() {
         \x20 rule one must then down(p, n) ≥ 1 ∨ down(p, nat.next { after = n }) < 0\n\
         \x20   via holds_by { rules = { down.two } }\n\
         \x20 rule two must then (match n | nat.zero → true | nat.next { @after } → down(p, after) ≥ 1 ∨ result < 0)\n";
-    let codes = codes(&format!("{HARD}{text}"));
-    assert!(codes.contains(&"steps.undecided".to_owned()), "{codes:?}");
+    assert_eq!(codes(&format!("{HARD}{text}")), ["steps.undecided"]);
 }
 
 #[test]
 fn a_type_or_a_promise_does_not_show_itself() {
     // Each is false at one far value, and says so of a call that no body makes.
     let by_type = "type pos = int where self ≥ 1\n\
-        fn part(p: two) → pos = given(p)\n{hint}\
-        fn given(p: two) → int = hard(p)\n  rule same must then part(p) = result\n";
-    let hinted = by_type.replace("{hint}", "  via holds_by { rules = { given.same } }\n");
-    let by_law = by_type.replace("{hint}", "")
-        + "fn linked(p: two) → bool = given(p) = part(p)\n  via law\n";
+        fn part(p: two) → pos = raw(p)\nHINT\
+        fn raw(p: two) → int = hard(p)\n  rule same must then part(p) = result\n";
+    let hinted = by_type.replace("HINT", "  via holds_by { rules = { raw.same } }\n");
+    let by_law =
+        by_type.replace("HINT", "") + "fn linked(p: two) → bool = raw(p) = part(p)\n  via law\n";
     let by_promise = "interface sized\n  op size(p: two) → int\n\
         rule large must when sized.size then answer ≥ 1 ∧ this.size(p) = answer\n\
         record box { x: int }\n  provides sized\n    op size = hard(p)\n";
-    for text in [hinted.as_str(), by_law.as_str(), by_promise] {
-        let codes = codes(&format!("{HARD}{text}"));
-        let undecided = codes.iter().any(|code| code.ends_with(".undecided"));
-        assert!(undecided, "{codes:?} of {text}");
+    for (text, code) in [
+        (hinted.as_str(), "types.undecided"),
+        (by_law.as_str(), "types.undecided"),
+        (by_promise, "steps.undecided"),
+    ] {
+        assert_eq!(codes(&format!("{HARD}{text}")), [code], "{text}");
     }
 }

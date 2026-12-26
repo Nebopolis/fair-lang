@@ -1449,6 +1449,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         // What a call gives is a value of its type, each part of it too, but
         // for a refinement being read, whose reading would make the call again.
+        if let ReadBy::Op(op) = of
+            && !may_rest
+            && (self.model.promised(of).next().is_some() || !self.says(t.ty()).is_empty())
+        {
+            self.held_back.insert(op);
+        }
         if by_law.is_some() || !may_rest {
             return Ok(applied);
         }
