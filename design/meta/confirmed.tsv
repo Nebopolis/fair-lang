@@ -15682,6 +15682,8 @@ gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::bool_hole_fn	f1677834
 
 gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::calling	2599f979
 
+gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::calling_always	83990c18
+
 gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::calling_if	3a3f5842
 
 gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::calling_when	3caedf38
@@ -15719,6 +15721,8 @@ gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::of_decl	3fa7813d
 gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::opaque	d1f37ff1
 
 gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::record	0c3f5810
+
+gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::ruled	2101f6f1
 
 gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::unregistered_deliver_record	fc12e9b9
 
