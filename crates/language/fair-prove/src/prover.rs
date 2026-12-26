@@ -1404,10 +1404,10 @@ impl<'p, 'a> BySolver<'p, 'a> {
                     Vec::new(),
                 ))
             })?;
-            Ok(match decided {
-                Concluded::Breaks(_) => unmet,
-                Concluded::Holds(_) => None,
-            })
+            match decided {
+                Concluded::Breaks(_) => Ok(Some(unmet.ok_or(NoTerm::UNCONFIRMED)?)),
+                Concluded::Holds(_) => Ok(None),
+            }
         })
     }
 
