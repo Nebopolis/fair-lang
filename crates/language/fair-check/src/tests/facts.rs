@@ -147,5 +147,5 @@ fn a_fact_is_not_shown_by_a_rule_that_rests_on_it() {
         \x20 rule big must then result + open(n) ≥ 1 + open(n)\n\
         rule r_big must then ∀ n ∈ int · part(n) + open(n) ≥ 1 + open(n)\n\
         \x20 via holds_by { rules = { part.big } }\n";
-    assert!(!codes(text).is_empty());
+    assert_ne!(codes(text), Vec::<String>::new());
 }
