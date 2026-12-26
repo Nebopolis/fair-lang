@@ -189,6 +189,9 @@ impl<'a> Sought<'a> {
     }
 }
 
+/// Values of a law's variables where it fails, with what the model gives what it reads.
+type FailsUnder<'a> = Result<Option<(Vec<EvalValue>, ModelReads<'a>)>, NoTerm<'a>>;
+
 /// Whether a law can hold at the values asked: what the ops with no body
 /// gave where it can, or the givens that show it cannot.
 enum HeldAt<'a> {
@@ -1151,15 +1154,22 @@ impl<'p, 'a> BySolver<'p, 'a> {
         let plan = Interpreting::<Solving<'_, '_, '_>, OverDesign>::stated_plan(contract);
         let before = gave.clone();
         for _ in 0..ROUNDS {
-            let failed = match self.fails_under(&plan, gave, Trusted::Shown) {
-                Ok(None) => self.unmet_contract(&plan, gave),
+            let (failed, may) = self.fails_or_may(&plan, gave, Trusted::Shown);
+            let failed = match failed {
+                Ok(None) => {
+                    let unmet = self.unmet_contract(&plan, gave);
+                    if matches!(unmet, Ok(Some(_))) && self.needs_fewer(&plan, before.len(), gave) {
+                        continue;
+                    }
+                    unmet
+                }
                 failed => failed,
             };
-            let inputs = match failed {
-                Ok(None) => return Ok(true),
-                Ok(Some((inputs, _))) => inputs,
-                Err(NoTerm::Undecided(_)) => return Ok(false),
-                Err(why) => return Err(why),
+            let inputs = match (failed, may) {
+                (Ok(None), _) => return Ok(true),
+                (Ok(Some((inputs, _))), _) | (Err(NoTerm::Undecided(_)), Some(inputs)) => inputs,
+                (Err(NoTerm::Undecided(_)), None) => return Ok(false),
+                (Err(why), _) => return Err(why),
             };
             if self.adds_at(&plan, &inputs, gave)? {
                 continue;
@@ -1171,6 +1181,19 @@ impl<'p, 'a> BySolver<'p, 'a> {
             }
         }
         Ok(false)
+    }
+
+    /// Whether `plan` holds without some value of `gave` beyond its first `known`: each
+    /// such value is dropped.
+    fn needs_fewer(&self, plan: &SkolemPlan<'a>, known: usize, gave: &mut OpenValues) -> bool {
+        let all = gave.len();
+        for nth in (known..all).rev() {
+            let fewer = gave.without(nth);
+            if matches!(self.fails_under(plan, &fewer, Trusted::Shown), Ok(None)) {
+                *gave = fewer;
+            }
+        }
+        gave.len() < all
     }
 
     /// Whether `gave` takes on a value under which `plan` holds at `inputs`.
@@ -1547,8 +1570,20 @@ impl<'p, 'a> BySolver<'p, 'a> {
         plan: &SkolemPlan<'a>,
         gave: &OpenValues,
         trusted: Trusted,
-    ) -> Result<Option<(Vec<EvalValue>, ModelReads<'a>)>, NoTerm<'a>> {
-        self.solve(|w| {
+    ) -> FailsUnder<'a> {
+        self.fails_or_may(plan, gave, trusted).0
+    }
+
+    /// What [`Self::fails_under`] finds, and beside it the values of the last model that
+    /// evaluation did not confirm.
+    fn fails_or_may(
+        &self,
+        plan: &SkolemPlan<'a>,
+        gave: &OpenValues,
+        trusted: Trusted,
+    ) -> (FailsUnder<'a>, Option<Vec<EvalValue>>) {
+        let may = RefCell::new(None);
+        let fails = self.solve(|w| {
             let mut s = Interpreting::over(self.within, trusted);
             s.take_shown(self.shown);
             s.pin_open(gave.clone());
@@ -1556,6 +1591,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             let mut found = None;
             let decided = w.decide(&mut s, asked, |read, _| {
                 if read.holds_skolem(plan)? {
+                    may.replace(read.inputs_of(plan));
                     return Err(NoTerm::UNCONFIRMED);
                 }
                 let inputs = read.inputs_of(plan).ok_or(NoTerm::UNCONFIRMED)?;
@@ -1569,7 +1605,8 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 Concluded::Breaks(_) => found,
                 Concluded::Holds(_) => None,
             })
-        })
+        });
+        (fails, may.into_inner())
     }
 
     /// Whether what else the design states implies the rule no step is

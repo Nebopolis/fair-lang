@@ -81,6 +81,23 @@ impl OpenValues {
         self.0.retain(|(by, _)| keep(Sym::from(*by)));
     }
 
+    /// How many things called it holds to something.
+    #[must_use]
+    #[expect(clippy::len_without_is_empty, reason = "no reader asks whether it is empty")]
+    pub const fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// This with the thing called at the place `nth` held to nothing.
+    #[must_use]
+    pub fn without(&self, nth: usize) -> OpenValues {
+        let mut fewer = self.clone();
+        if nth < fewer.0.len() {
+            fewer.0.remove(nth);
+        }
+        fewer
+    }
+
     /// Takes from `more` what it holds each thing called to that this holds to nothing.
     /// Whether there is any.
     pub fn complete(&mut self, more: OpenValues) -> bool {
