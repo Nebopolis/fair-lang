@@ -948,6 +948,7 @@ rule f_shut for m must when s = open then now < ends
 
 === m2_calendar
 use std.clock
+use std.observed
 fn same_day(x: time, y: time) = clock.local_day(x) = clock.local_day(y)
   rule t_near must then x = y ⇒ result
   rule t_order must then x ≤ y ⇒ clock.local_day(x) ≤ clock.local_day(y)
@@ -1100,13 +1101,18 @@ flow client → server { go, both, press }
 use std.observed
 
 === n10_false_beside_what_is_assumed
+use std.observed
 enum st = idle | busy
 enum ev = go
-record flags { s: st, x: bool }
+component world
+  via observed.outside
+  var x: bool
+record flags { s: st }
 machine m over flags.s on ev initial idle terminal busy otherwise stay
   idle on go → busy
-rule f_set for m must then x
-rule w_unset for m must by assumption then ¬ x
+rule f_set for m must then world.x
+rule w_unset must then ¬ world.x
+  via observed.fact { of = world, source = "its manual" }
 
 === n11_false_together_of_what_nothing_changes
 enum st = idle | busy
@@ -1195,17 +1201,6 @@ flow client → house { go }
 rule f_on must then house.t.x
 use std.observed
 
-=== n16_a_state_that_is_assumed
-enum st = dark | lit
-enum ev = press
-record lamp { s: st, n: int }
-effect bump writes n
-  rule r_bump must then n' = 10
-machine m over lamp.s on ev initial dark terminal lit otherwise stay
-  dark on press → lit do bump
-rule f_low for m must then n ≤ 3
-rule w_lit for m must by assumption then s = lit
-
 === o1_file_content
 use std.store
 store.file saved { path = "s.txt", holds = text }
@@ -1221,6 +1216,7 @@ rule f_kept for m must when go then store.content(saved') = "y"
 
 === o2_function_std_does_not_compute
 use std.git
+use std.observed
 fn joins(x: git.object_id, y: git.object_id) = git.ancestor(x, y) ∧ git.ancestor(y, x) ⇒ x = y
   rule t_joins must then result
 
@@ -1327,15 +1323,19 @@ fn wave(a: near) → int = a × a × a × a × a - 7 × num.floor(a × a × a ×
   rule f_wave must then result ≠ 6 ∨ a < 27
 
 === u2_a_fact_assumed
+use std.observed
 fn high(n: int) → int
-rule r_high must by assumption then ∀ n ∈ int · high(n) ≥ 0
+component world
+  via observed.outside
+rule r_high must then ∀ n ∈ int · high(n) ≥ 0
+  via observed.fact { of = world, source = "its manual" }
 fn read(n: int) → int = high(n) + 1
   rule t_read must then result ≥ 1
   rule f_read must then result ≥ 2
 
 === u3_a_fact_of_no_variable
 fn most → int ∈ int
-rule r_most must by assumption then most ≥ 0
+rule r_most must then most ≥ 0
 fn add(n: int) → int = most + n
   rule t_add must then n ≥ 0 ⇒ result ≥ 0
   rule f_add must then n ≥ 0 ⇒ result ≥ 1
@@ -1465,15 +1465,19 @@ fn same(t: text, s: tag) → bool = tag { id = t } = s
   rule f_same must then result
 
 === v7_a_fact_said_through_a_body
+use std.observed
 fn told(n: int) → int ∈ int
 fn next(n: int) → int = told(n)
-rule r_next must by assumption then ∀ n ∈ int · next(n) ≥ 0
+component world
+  via observed.outside
+rule r_next must then ∀ n ∈ int · next(n) ≥ 0
+  via observed.fact { of = world, source = "its manual" }
 fn read(n: int) → int = told(n)
   rule t_read must then result ≥ 0
 
 === v8_a_fact_that_reads_inside_a_new_value
 fn lit(t: text) → bool ∈ bool
-rule r_on must by assumption then ∀ t ∈ text · lit(t) = (length(t) > 3)
+rule r_on must then ∀ t ∈ text · lit(t) = (length(t) > 3)
 fn any_on → bool = ∃ k ∈ text · lit(k)
   rule t_any must then result
 
@@ -1495,9 +1499,13 @@ fn pick(a: two) → int = a
   rule f_pick must then result = 0
 
 === v12_a_fact_a_body_s_own_rule_states
+use std.observed
 fn told(n: int) → int ∈ int
 fn five(n: int) → int = n × 0 + 5
-  rule r_five must by assumption then result ≤ told(n)
+  rule r_five must then result ≤ told(n)
+    via observed.fact { of = world, source = "its manual" }
+component world
+  via observed.outside
 fn read(n: int) → int = told(n)
   rule t_read must then result ≥ 5
 
@@ -1539,8 +1547,8 @@ fn some(s: Store, ks: set[int]) → bool = ∃ n ∈ ks · s.Load(n) = 3
 === v17_a_fact_that_calls_a_function_with_a_rule_of_its_own
 enum hue = red | blue | green
 fn one(x: hue) → hue ∈ hue
-fn same(x: hue) → hue ∈ hue
-  rule r_same must by assumption then result = x
+fn same(x: hue) → hue
+  rule r_same must then result = x
 rule t_one must then ∀ x ∈ hue · same(x) = one(x)
 fn read(x: hue) → bool = one(x) = x
   rule t_read must then result
@@ -1549,8 +1557,8 @@ fn read(x: hue) → bool = one(x) = x
 === v18_a_fact_at_a_value_no_term_names
 enum hue = red | blue | green
 fn one(x: hue) → hue ∈ hue
-fn other(x: hue) → hue ∈ hue
-  rule r_other must by assumption then result = one(x)
+fn other(x: hue) → hue
+  rule r_other must then result = one(x)
 rule t_all must then ∀ x, y ∈ hue · x ≠ other(y) ⇒ one(x) = one(y)
 fn read(x: hue, y: hue) → bool = other(other(x)) = one(y)
   rule t_read must then result
@@ -1562,9 +1570,9 @@ fn read(n: int) → int = code(n)
   rule f_read must then result = 7
 
 === w2_rules_of_a_function_no_value_meets
-fn code(n: int) → int ∈ int
-  rule r_low must by assumption then result < n
-  rule r_high must by assumption then result > n
+fn code(n: int) → int
+  rule r_low must then result < n
+  rule r_high must then result > n
 fn read(n: int) → int = code(n)
   rule f_read must then result = 7
 
@@ -1576,8 +1584,8 @@ fn read(r: row) → int = r.m
 
 === w4_assumptions_that_cannot_both_hold
 fn code(n: int) → int ∈ int
-rule r_up must by assumption then ∀ n ∈ int · code(n) > n
-rule r_down must by assumption then ∀ n ∈ int · code(n) < n
+rule r_up must then ∀ n ∈ int · code(n) > n
+rule r_down must then ∀ n ∈ int · code(n) < n
 fn read(n: int) → int = code(n)
   rule f_read must then result = 7
 

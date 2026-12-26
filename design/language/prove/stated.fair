@@ -67,7 +67,7 @@ enum Tabled = fits { at_every_value: bool, to: NonNeg, asked_to: Size? } | none_
 fn tabled(goal: Goal, work: NonNeg) → Tabled? ∈ Tabled? where (
   goal.form ≠ GoalForm.holds ⇒ self = none
 )
-rule results_that_cannot_be_found_break_the_law must by assumption then (
+rule results_that_cannot_be_found_break_the_law must then (
   ∀ goal ∈ Goal · ∀ work ∈ NonNeg · tabled(goal, work) = Tabled.none_fit ⇒ ¬ is_true(goal)
 )
 

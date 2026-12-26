@@ -832,7 +832,7 @@ pub struct LedgerRow {
     pub(crate) reason: Option<CitedText<Cited>>,
     /// The laws and assumed rules a proof of it used.
     pub laws: Vec<NodePath>,
-    /// The rules by assumption a proof of it used.
+    /// The facts of the outside world a proof of it used.
     pub(crate) assumed: Vec<NodePath>,
     /// The laws the design states of ops with no body that a proof of it used.
     pub(crate) stated: Vec<NodePath>,
@@ -880,13 +880,13 @@ impl LedgerRow {
         self.became.outcome()
     }
 
-    /// The rules by assumption a proof of the goal used.
+    /// The facts of the outside world a proof of the goal used.
     #[must_use]
     pub fn assumed(&self) -> &[NodePath] {
         &self.assumed
     }
 
-    /// Whether this row's goal is itself a `by assumption` rule not asked of the prover.
+    /// Whether this row's goal is itself a fact of the outside world, not asked of the prover.
     #[must_use]
     pub const fn is_assumption(&self) -> bool {
         self.became.is_assumption()

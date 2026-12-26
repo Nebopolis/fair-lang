@@ -12,14 +12,15 @@ use fair_base::{Name, Parts};
 use fair_lang_base::{ErrorCode, FileId, Id, MapAll as _, MapParts, Reported, error_code};
 use fair_names::codes::NamesCode;
 use fair_names::declare::{AttrAt, Unelaborated};
+use fair_names::language::Warrant;
 use fair_names::layer::{DeclaredFiles, Files};
 use fair_names::scope::{Named, ScopeId};
 use fair_names::symbols::declared::DeclAt;
 use fair_names::symbols::{
     AliasId, AnswerId, Callable, ComponentId, ConstId, Declares, EachId, EffectId, EnumId, FieldId,
-    FieldOwner, FnId, Group as _, InterfaceId, MachineId, MethodId, OpId, ParamId, ProvisionId,
-    RecordId, Routine, RuleId, SectionId, SubsetId, Sym, UnitId, ValueId, VarId, VariantId,
-    VariantOwner,
+    FieldOwner, FnId, Group as _, Holder, InterfaceId, MachineId, MethodId, OpId, ParamId,
+    ProvisionId, RecordId, Routine, RuleId, SectionId, SubsetId, Sym, UnitId, ValueId, VarId,
+    VariantId, VariantOwner,
 };
 use fair_names::with_kinds;
 use fair_sema::elaborated::{
@@ -193,11 +194,11 @@ impl<'a, K> Driver<'a, K> {
                 },
                 |s, t, p, sc, _g| s.refinement(t, p, sc),
             ),
-            Defined::Rule(rule, head) => run_body!(
+            Defined::Rule(rule, head, warrant) => run_body!(
                 self,
                 job,
                 |elab| {
-                    let parts = elab.rule(job, rule, head);
+                    let parts = elab.rule(job, rule, head, warrant);
                     let failure = parts.by.as_ref().err().cloned();
                     (parts, failure)
                 },
@@ -318,7 +319,7 @@ pub(crate) enum Defined<'p> {
     Definition(AnswerId, Node<'p, AnswerDecl>),
     Frame(AnswerId, InStore<'p, AnswerFrame>),
     Value(ConstId, InStore<'p, ConstHead>),
-    Rule(RuleId, InStore<'p, RuleHead>),
+    Rule(RuleId, InStore<'p, RuleHead>, Warrant),
     Effect(EffectId, InStore<'p, EffectHead>),
     Transition(MachineId, Node<'p, Transition>, InStore<'p, TransitionHead>),
     Attribute(AttrSite, InStore<'p, Attr>),
@@ -428,6 +429,13 @@ fn jobs<'p>(
     let mut listing = ElabJobs {
         signed,
         files,
+        facts: (attrs.iter())
+            .filter(|at| {
+                let record = signed.names().symbol_at(at.attr.record().last());
+                record.is_some_and(|record| signed.names().is_fact_mark(record))
+            })
+            .map(|at| at.holder)
+            .collect(),
         lines: Vec::new(),
         jobs: Vec::new(),
     };
@@ -460,6 +468,8 @@ fn jobs<'p>(
 pub(crate) struct ElabJobs<'s, 'p> {
     signed: &'s SignedFiles,
     files: &'p Files,
+    /// Each node that carries std's mark of a fact of the outside world.
+    facts: BTreeSet<Holder>,
     lines: Vec<Job<ValueLine<'p>>>,
     jobs: Vec<Job<Defined<'p>>>,
 }
@@ -644,7 +654,12 @@ impl DeclJobs<OpId> for OpDecl {
 impl DeclJobs<RuleId> for RuleDecl {
     fn list(listing: &mut ElabJobs<'_, '_>, of: RuleId, at: NodeId<Id<RuleDecl>>) {
         if let Some(head) = listing.node(at).and_then(|node| node.head().ok()) {
-            listing.job(of, at, Defined::Rule(of, head));
+            let warrant = if listing.facts.contains(&Holder::Decl(of.symbol())) {
+                Warrant::Fact
+            } else {
+                Warrant::Check
+            };
+            listing.job(of, at, Defined::Rule(of, head, warrant));
         }
     }
 }

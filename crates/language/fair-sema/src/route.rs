@@ -5,7 +5,7 @@
 use crate::model::declared::{Declared, kind};
 use fair_base::Name;
 use fair_lang_base::Reported;
-use fair_names::language::Discharge;
+use fair_names::language::Warrant;
 use fair_names::symbols::{Callable, Doer, Group as _, MachineId, RecordId, RuleId};
 use fair_syntax::GradeWeight;
 
@@ -83,7 +83,7 @@ impl Bodies {
 impl<'b> Route<'b> {
     /// The rule's sound body and how much a break of it matters, where
     /// the checker asks it, or why it does not: the one reading of the
-    /// rule's grade, its `by` and its body.
+    /// rule's grade, what it rests on and its body.
     ///
     /// # Errors
     /// Why the checker does not ask it.
@@ -91,8 +91,8 @@ impl<'b> Route<'b> {
         let (weight, by) = self.rule.parts().parts.binds().ok_or(NotAsked::May)?;
         let by = by.map_err(|why| NotAsked::Failed(why.clone()))?;
         match by {
-            Discharge::Check => {}
-            Discharge::Assumption => return Err(NotAsked::Assumed),
+            Warrant::Check => {}
+            Warrant::Fact => return Err(NotAsked::Assumed),
         }
         match self.rule.0 {
             Viewing::Sound(contract) => Ok((contract, weight)),
@@ -100,7 +100,7 @@ impl<'b> Route<'b> {
         }
     }
 
-    /// The rule's sound body, where the design takes it by assumption.
+    /// The rule's sound body, where it is a fact of the outside world.
     pub(crate) fn assumed(&self) -> Option<Contract<'b>> {
         match (self.asked(), self.rule.0) {
             (Err(NotAsked::Assumed), Viewing::Sound(contract)) => Some(contract),
@@ -441,7 +441,7 @@ impl AtCalls {
 pub enum NotAsked {
     /// It is graded `may`, which allows and requires nothing.
     May,
-    /// It is shown by assumption: a fact assumed wherever it applies.
+    /// It is a fact of the outside world, assumed wherever it applies.
     Assumed,
     /// Its `by` names no way, or its body holds an error, shown as itself
     /// either way.
@@ -450,7 +450,7 @@ pub enum NotAsked {
 
 fair_base::words!(NotAsked: fair_base::Cited {
     NotAsked::May => ["may"],
-    NotAsked::Assumed => ["by assumption"],
+    NotAsked::Assumed => ["a fact of the outside world"],
     NotAsked::Failed(_) => ["body failed"],
 });
 

@@ -4,7 +4,6 @@
 //! hold with what else the design states of it.
 
 use super::{Design, Goal, find};
-use crate::Awaits;
 use fair_base::{Plainly, Severity};
 use fair_prove::{Decision, Holds};
 use fair_sema::model::declared::kind;
@@ -45,23 +44,17 @@ fn decided(design: &Design, rule: &str) -> Decision {
 }
 
 #[test]
-fn a_law_that_narrows_a_function_with_no_body_is_stated_and_fails_nothing() {
+fn a_law_that_narrows_a_function_with_no_body_is_part_of_it_and_no_gap() {
     for (rule, over) in [
         ("r_probe_new", "probe_free"),
         ("r_ruled_new", "probe_ruled"),
     ] {
         let text = format!("{OPEN}rule {rule} must then ∀ n ∈ int · {over}(n) ≤ 10\n");
         let design = Design::load(&text);
-        let found = found_of(&design, rule);
-        let [(code, severity, words)] = found.as_slice() else {
-            panic!("one finding of {rule}, not {found:?}");
-        };
-        assert_eq!(code, "steps.stated", "{words}");
-        assert_eq!(*severity, Severity::Gap, "{words}");
-        assert!(words.contains(&format!("`a.{over}`")), "{words}");
+        assert_eq!(found_of(&design, rule), Vec::new());
         let checked = design.checked();
         let failing = checked.findings().filter(|shown| shown.severity().fails());
-        assert_eq!(failing.count(), 0, "{found:?}");
+        assert_eq!(failing.count(), 0);
     }
 }
 
@@ -141,24 +134,18 @@ fn a_law_false_at_an_input_whatever_its_function_with_no_body_gives_breaks_as_co
 }
 
 #[test]
-fn a_law_another_stated_law_implies_is_stated_and_names_that_law() {
+fn a_law_another_implies_is_part_of_the_function_like_it() {
     let text = format!(
         "{OPEN}rule r_low must then ∀ n ∈ int · probe_ruled(n) ≤ 10\n\
          rule r_lower must then ∀ n ∈ int · probe_ruled(n) ≤ 20\n"
     );
     let design = Design::load(&text);
     assert_eq!(decided(&design, "r_lower"), Decision::Holds);
-    let found = found_of(&design, "r_lower");
-    let [(code, severity, words)] = found.as_slice() else {
-        panic!("one finding of the law, not {found:?}");
-    };
-    assert_eq!(code, "steps.stated", "{words}");
-    assert_eq!(*severity, Severity::Gap, "{words}");
-    assert!(words.contains("`a.r_low` already says it"), "{words}");
+    assert_eq!(found_of(&design, "r_lower"), Vec::new());
 }
 
 #[test]
-fn a_callers_rule_that_follows_from_a_stated_law_alone_holds_and_waits_on_that_law() {
+fn a_callers_rule_that_follows_from_a_fact_holds_and_waits_on_nothing() {
     let text = format!(
         "{OPEN}rule r_low must then ∀ n ∈ int · probe_ruled(n) ≤ 10\n\
          pub fn caller(n: int) → int = probe_ruled(n)\n  \
@@ -176,14 +163,7 @@ fn a_callers_rule_that_follows_from_a_stated_law_alone_holds_and_waits_on_that_l
         panic!("one goal of the caller's rule, not {decided:?}");
     };
     assert_eq!(decided.decision(), Decision::Holds, "{decided:?}");
-    let open: Vec<(Awaits, String)> = (checked.open())
-        .map(|item| (item.awaits(), Plainly(&item.message()).to_string()))
-        .collect();
-    let [(awaits, words)] = open.as_slice() else {
-        panic!("one open item, not {open:?}");
-    };
-    assert_eq!(*awaits, Awaits::Law, "{words}");
-    assert!(words.contains("`a.r_low`"), "{words}");
+    assert_eq!(checked.open().count(), 0);
 }
 
 /// What the check decided of the rule `rule`, which stands under a function.
@@ -390,10 +370,9 @@ fn a_law_says_nothing_of_a_value_that_is_none_of_its_parameters_type() {
     assert_eq!(decided_under(&design, "r_made"), Decision::Breaks);
 }
 
-/// A law of the design is asked with std's alone, so what a stated rule says
-/// of a function it reads is not known to be broken.
+/// What a plain rule says of a function with no body is part of it for a law too.
 #[test]
-fn a_law_that_reads_a_function_a_rule_states_is_undecided_and_never_false() {
+fn a_law_rests_on_the_facts_of_a_function_it_reads() {
     let design = Design::load(
         "type nat = int where self ≥ 0\n\
          fn told(n: int) → int ∈ int\n\
@@ -401,13 +380,7 @@ fn a_law_that_reads_a_function_a_rule_states_is_undecided_and_never_false() {
          fn told_law(n: nat) = told(n) ≥ 0\n  via law\n",
     );
     let checked = design.checked();
-    let words: Vec<String> = (checked.findings())
-        .map(|shown| Plainly(&shown.message()).to_string())
-        .collect();
-    let of_law = |words: &&String| words.contains("told_law");
-    assert_eq!(words.iter().find(of_law), None);
-    let named = "`a.r_told` states what a function it reads gives";
-    assert!(words.iter().any(|one| one.contains(named)), "{words:?}");
+    assert_eq!(checked.findings().count(), 0);
 }
 
 #[test]
@@ -471,7 +444,7 @@ fn a_law_over_a_recursive_function_and_one_with_no_body_is_not_found_to_hold_whe
     let [(code, _, words)] = found.as_slice() else {
         panic!("one finding of the law, not {found:?}");
     };
-    assert_ne!(code, "steps.stated", "{words}");
+    assert!(code.starts_with("steps."), "{words}");
 }
 
 #[test]

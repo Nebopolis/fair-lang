@@ -43,7 +43,7 @@ pub struct HeldBy {
     pub evidence: EvidenceKind,
     /// The laws and assumed rules a proof of it used.
     pub laws: Vec<NodePath>,
-    /// The rules by assumption among them.
+    /// The facts of the outside world among them.
     pub assumed: Vec<NodePath>,
     /// The laws the design states of ops with no body that it used.
     pub stated: Vec<NodePath>,
@@ -80,7 +80,7 @@ impl HeldBy {
 }
 
 impl fmt::Display for Became {
-    /// `holds`, `not shown`, `breaks`, `undecided` or `faulted`, or `not asked:` and why:
+    /// `holds`, `given`, `not shown`, `breaks`, `undecided` or `faulted`, or `not asked:` and why:
     /// the one statement of what became of a goal in words.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.0 {
@@ -102,7 +102,7 @@ pub enum RowOutcome {
     Undecided(BlockerKind),
     /// Asked, but the checker faulted.
     Faulted,
-    /// A `by assumption` rule not asked of the prover.
+    /// A fact of the outside world, not asked of the prover.
     Assumed,
     /// A rule that says what a function with no body, an effect or an op does, which every goal
     /// over its call takes as given and the code alone can show.
@@ -138,7 +138,7 @@ impl Became {
         }
     }
 
-    /// Whether this goal is a `by assumption` rule not asked of the prover.
+    /// Whether this goal is a fact of the outside world, not asked of the prover.
     #[must_use]
     pub const fn is_assumption(&self) -> bool {
         matches!(self.outcome(), RowOutcome::Assumed)
@@ -269,7 +269,7 @@ impl<'m> Row<'m> {
             at: FoundAt::Node(self.about()),
         };
         let held = |by: &HeldBy, findings: &mut Findings<'m>| {
-            // A law no body shows, or a rule checked up to a size, is shown and counted, and fails nothing.
+            // A fact not known to fit, and a rule checked up to a size, are findings.
             if let (Some(code), Some(said)) = (stated_code(by.evidence), &by.said) {
                 let code = code.declared();
                 let payload = Payload::Computed(CitedText::new().then(said));
@@ -360,13 +360,11 @@ impl RowOutcome {
     }
 }
 
-/// The code a rule that holds on `evidence`, which does not show it in full,
-/// is shown under: a law the design states of an op with no body, by whether
-/// the search found no contradiction or did not decide, and a rule checked up
-/// to a size.
+/// The code a rule that holds on `evidence`, which leaves something open, is
+/// shown under: a fact of which the search did not decide whether it conflicts
+/// with what else the design says, and a rule checked up to a size.
 const fn stated_code(evidence: EvidenceKind) -> Option<StepsCode> {
     match evidence {
-        EvidenceKind::Stated => Some(StepsCode::Stated),
         EvidenceKind::StatedUndecided => Some(StepsCode::StatedUndecided),
         EvidenceKind::UpTo => Some(StepsCode::UpTo),
         EvidenceKind::Computed
@@ -376,7 +374,8 @@ const fn stated_code(evidence: EvidenceKind) -> Option<StepsCode> {
         | EvidenceKind::Unstated
         | EvidenceKind::Unwritten
         | EvidenceKind::Kept
-        | EvidenceKind::Runs => None,
+        | EvidenceKind::Runs
+        | EvidenceKind::Stated => None,
     }
 }
 

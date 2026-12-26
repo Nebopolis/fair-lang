@@ -1071,7 +1071,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         while let Some(defined) = self.memo.defines.get(next).copied() {
             next += 1;
             match defined {
-                Defined::Promised(of) if w.reads_by_law() => self.promise_given(of, w),
+                // A call held to a value keeps its promise or not: it is asked, not given.
+                Defined::Promised(of) if w.reads_by_law() && !self.is_held(of) => {
+                    self.promise_given(of, w);
+                }
                 Defined::Promised(of) => {
                     if !self.promise_given_at_calls(of, w) {
                         let given = Given::new(GivenOf::Law(defined), None, self.model);
@@ -1084,6 +1087,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 | Defined::Rule(_) => self.law_given(defined, None, true, w),
             }
         }
+    }
+
+    /// Whether each call of `of` is held to one value.
+    fn is_held(&self, of: Callable) -> bool {
+        self.pins.iter().any(|(by, _)| *by == ReadBy::from(of))
     }
 
     /// Asks that the goal be given the law `defined`, once.

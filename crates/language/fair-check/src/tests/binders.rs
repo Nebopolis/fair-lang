@@ -352,7 +352,6 @@ fn a_narrowed_binder_decides_as_a_scan_of_every_tuple_does() {
     let shown = [
         StepsCode::Breaks,
         StepsCode::Undecided,
-        StepsCode::Stated,
         StepsCode::StatedUndecided,
     ]
     .map(StepsCode::declared);

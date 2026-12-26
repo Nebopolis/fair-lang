@@ -204,14 +204,9 @@ pub(crate) enum StepsCode {
     /// no check reads it.
     #[codes(code = "unasked", severity = Warning)]
     Unasked,
-    /// A law that states what a function or an op with no body gives, which
-    /// no body of the design shows, and in which the search found no
-    /// contradiction with what else the design states.
-    #[codes(code = "stated", severity = Gap)]
-    Stated,
-    /// A law that states what a function or an op with no body gives, which
-    /// no body of the design shows, and of which the search did not decide
-    /// whether it can hold with what else the design states.
+    /// A fact, part of what a function or an op with no body is or so outside
+    /// the design, of which the search did not decide whether it conflicts with
+    /// what else the design says.
     #[codes(code = "stated_undecided", severity = Error)]
     StatedUndecided,
     /// A rule or a law that holds at each value up to the size `via upto`
@@ -303,6 +298,9 @@ pub(crate) enum WorldCode {
     /// A fact or observed value whose `of` names no outside.
     #[codes(code = "outside", severity = Error)]
     Outside,
+    /// A rule that is a fact of the outside and says only what the design defines.
+    #[codes(code = "own", severity = Error)]
+    Own,
     /// A fact that holds from a later version than the design assumes.
     #[codes(code = "version", severity = Error)]
     Version,

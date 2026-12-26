@@ -55,7 +55,7 @@ fn said(checked: &Checked, at: usize) -> Option<(String, String)> {
 fn is_right(rule: &str, said: Option<&(String, String)>) -> bool {
     let code = said.map(|(code, _)| code.as_str());
     if rule.starts_with("t_") {
-        matches!(code, None | Some("steps.stated"))
+        code.is_none()
     } else {
         matches!(code, Some("steps.breaks" | "composition.breaks"))
     }
@@ -111,7 +111,7 @@ fn sized(std: &Std, text: &str, (from, to): (usize, usize), first: &str) -> bool
     let said = said(&checked(std, &given), from);
     said.is_some_and(|(code, words)| {
         let is_sized = words.contains("as far as `via upto` asks");
-        matches!(code.as_str(), "steps.up_to" | "steps.stated") && is_sized
+        code == "steps.up_to" && is_sized
     })
 }
 
@@ -143,13 +143,14 @@ fn settle_as_the_table_says(names: &[&str]) {
                 None => is_right(rule, found.as_ref()),
                 Some(["size"]) => sized(&std, text, (from, to), words),
                 Some(["given", asks, old, new]) => {
+                    let new = new.replace("\\n", "\n");
                     let all = first
                         .findings()
                         .iter()
                         .map(|found| Plainly(found.text()).to_string());
                     let given = match *old {
                         "" => format!("{text}{new}\n"),
-                        old => text.replace(old, new),
+                        old => text.replace(old, &new),
                     };
                     let given = checked(&std, &given);
                     { all }.any(|said| said.contains(asks))

@@ -123,7 +123,7 @@ impl<'m> Decided<'m> {
                 } else {
                     (" give", "them")
                 };
-                said = said.text(gives).text(", which no body of the design shows");
+                said = said.text(gives);
                 said = match fits {
                     Fits::Shown => said.text(&format!(
                         ", and the check found no contradiction with what else the design states of {them}"
@@ -214,12 +214,17 @@ impl<'m> Decided<'m> {
     }
 
     /// Why this goal is not shown, broke, stayed undecided, or faulted, without
-    /// repeating the verdict label; `None` when it is shown to hold.
+    /// repeating the verdict label; `None` when it is shown to hold or is a fact
+    /// that conflicts with nothing.
     #[must_use]
     pub fn explanation(&self) -> Option<CitedText<Cited>> {
         match &self.verdict {
             Verdict::Concluded(Concluded::Holds(evidence)) => {
-                (!evidence.kind().shows()).then(|| self.words())
+                let is_told = match evidence.kind() {
+                    EvidenceKind::Stated => false,
+                    kind => !kind.shows(),
+                };
+                is_told.then(|| self.words())
             }
             Verdict::Concluded(Concluded::Breaks(witness)) => Some(witness.words(&self.goal)),
             verdict => verdict.unsaid(),
@@ -289,7 +294,7 @@ impl<'m> Decided<'m> {
         }
     }
 
-    /// The rules by assumption a proof of the goal used, none unless it
+    /// The facts of the outside world a proof of the goal used, none unless it
     /// holds.
     #[must_use]
     pub fn assumed(&self) -> Vec<Declared<'m, kind::Rule>> {
@@ -331,15 +336,16 @@ impl<'m> Decided<'m> {
     }
 
     /// The law of the design this goal asks, or the rule under a function, which a
-    /// goal may be given too, where nothing else the design states shows it: one
-    /// asked to hold for every input that does not hold, or a law stated of an op
-    /// with no body that bodies and contracts do not imply; none otherwise.
+    /// goal may be given too, where it is left open: one asked to hold for every
+    /// input that does not hold, or a fact not known to fit what else the design
+    /// says; none otherwise.
     #[must_use]
     pub fn unproved_law(&self) -> Option<Declared<'m, Any>> {
         let shown = match &self.verdict {
-            Verdict::Concluded(Concluded::Holds(evidence)) => {
-                !matches!(evidence, Evidence::Stated { .. } | Evidence::UpTo(_))
-            }
+            Verdict::Concluded(Concluded::Holds(evidence)) => !matches!(
+                evidence.kind(),
+                EvidenceKind::StatedUndecided | EvidenceKind::UpTo
+            ),
             Verdict::Concluded(Concluded::Breaks(_))
             | Verdict::Undecided(_)
             | Verdict::Faulted(_) => false,
@@ -371,8 +377,14 @@ impl<'m> Evidence<'m> {
                 fits: Fits::Undecided(_),
                 ..
             } => EvidenceKind::StatedUndecided,
-            Evidence::Stated { .. } => EvidenceKind::Stated,
-            Evidence::UpTo(_) => EvidenceKind::UpTo,
+            Evidence::Stated {
+                fits: Fits::Shown, ..
+            } => EvidenceKind::Stated,
+            Evidence::Stated {
+                fits: Fits::UpTo(_),
+                ..
+            }
+            | Evidence::UpTo(_) => EvidenceKind::UpTo,
         }
     }
 
@@ -392,7 +404,7 @@ impl<'m> Evidence<'m> {
         }
     }
 
-    /// The rules by assumption a proof of the goal used.
+    /// The facts of the outside world a proof of the goal used.
     pub(crate) fn assumed(&self) -> Vec<Declared<'m, kind::Rule>> {
         match self {
             Evidence::Proved { assumed, .. } => assumed.clone(),
@@ -684,7 +696,7 @@ impl Witness<'_> {
                     said
                 } else {
                     said.text(
-                        ". Nothing stated rules that out: where it cannot be so, state it in a contract or in a rule `by assumption`",
+                        ". Nothing stated rules that out: where it cannot be so, state it in a contract or in a rule",
                     )
                 }
             }
@@ -879,7 +891,7 @@ pub(crate) enum Evidence<'m> {
     Proved {
         /// The laws of std or of the design the proof used.
         laws: Vec<Declared<'m, kind::Fn>>,
-        /// The rules by assumption the proof used.
+        /// The facts of the outside world the proof used.
         assumed: Vec<Declared<'m, kind::Rule>>,
         /// The laws the design states of ops with no body the proof used.
         stated: Vec<Declared<'m, kind::Rule>>,

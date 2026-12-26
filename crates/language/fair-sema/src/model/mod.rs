@@ -726,6 +726,13 @@ impl Modelled {
         })
     }
 
+    /// Whether no body gives what a call of `of`, a function, a definition or an op,
+    /// gives.
+    #[must_use]
+    pub fn is_left_open(&self, of: Sym) -> bool {
+        Callable::of(of).is_none_or(|of| self.is_open(of))
+    }
+
     /// Whether no body gives the value of `of`: it has none, or its body leaves
     /// the value open.
     fn is_open(&self, of: Callable) -> bool {
@@ -735,7 +742,7 @@ impl Modelled {
         let Ok(opened) = viewed.opened() else {
             return false;
         };
-        let mut terms = opened.roots().flat_map(fair_terms::TermRef::descendants);
+        let mut terms = (opened.roots()).flat_map(fair_terms::TermRef::descendants);
         terms.any(|term| matches!(term.form(), fair_terms::Form::Undecided(_)))
     }
 
@@ -858,7 +865,7 @@ impl Modelled {
             let Some(Ok(opened)) = bodies.view(callable).map(|viewed| viewed.opened()) else {
                 continue;
             };
-            let terms = opened.roots().flat_map(fair_terms::TermRef::descendants);
+            let terms = (opened.roots()).flat_map(fair_terms::TermRef::descendants);
             calls.extend(terms.filter_map(|term| Some(term.as_call()?.callee)));
         }
         (open, seen)

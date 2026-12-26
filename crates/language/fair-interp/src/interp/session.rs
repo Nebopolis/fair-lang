@@ -2029,7 +2029,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
     }
 
     /// Gathers what the contracts of the calls held by [`Self::pin_open`]
-    /// state, and the rules by assumption under them, in place of giving it,
+    /// state, and the facts of the outside world under them, in place of giving it,
     /// so a goal can ask it.
     pub fn divert_pinned(&mut self) {
         self.diverted = Some(Vec::new());

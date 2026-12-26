@@ -14,7 +14,7 @@ use crate::{Design, NodeAt, Region};
 /// trust it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Trust {
-    /// A rule by assumption.
+    /// A fact of the outside world.
     Assumed,
     /// A function, an op or a const whose value the design bounds or only
     /// names.
@@ -28,7 +28,7 @@ enum Trust {
 impl fmt::Display for Trust {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Trust::Assumed => "assumed",
+            Trust::Assumed => "a fact of the outside world",
             Trust::Stated => "stated, not computed",
             Trust::Provided => "given by each provider",
             Trust::Open => "left open",
@@ -344,8 +344,8 @@ impl Design {
         }
         let at = self.uses().node(key)?;
         if node.kind.is_rule() {
-            let shown = self.discharged(key)?;
-            return shown.is_assumed().then_some(Trust::Assumed);
+            let warrant = self.warranted(key)?;
+            return warrant.is_fact().then_some(Trust::Assumed);
         }
         let Some(says) = self.keyed().parsed().says(at) else {
             // A provider's own definition of the op says what it gives.

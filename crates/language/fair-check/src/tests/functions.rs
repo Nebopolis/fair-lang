@@ -68,9 +68,9 @@ fn a_rule_an_input_breaks_names_the_input_and_what_the_function_gives() {
 }
 
 #[test]
-fn a_rule_by_assumption_is_a_given_and_asks_nothing() {
+fn a_rule_under_a_function_with_no_body_is_a_given_and_asks_nothing() {
     let text = "type pos = int where self > 0\nfn size(n: int) → int\n  \
-        rule r_size must by assumption then result > 0\n\
+        rule r_size must then result > 0\n\
         fn twice(n: int) → pos = size(n) + size(n)\n";
     let design = Design::load(text);
     let checked = design.checked();
@@ -85,9 +85,8 @@ fn a_rule_by_assumption_is_a_given_and_asks_nothing() {
     let [Outcome::Asked { decided, .. }, Outcome::NotAsked(why)] = &outcomes[..] else {
         panic!("the refinement asked and the rule not asked, not {outcomes:?}");
     };
-    assert_eq!(why.to_string(), "by assumption");
+    assert_eq!(why.to_string(), "contract");
     assert_eq!(decided.decision(), Decision::Holds, "{decided:?}");
-    assert!(!decided.assumed().is_empty(), "{decided:?}");
     assert_eq!(checked.findings().count(), 0);
     assert_eq!(checked.open().count(), 0);
 }
