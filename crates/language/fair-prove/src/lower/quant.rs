@@ -1562,6 +1562,27 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         self.pass == Pass::Held && (self.verify_return)(of)
     }
 
+    fn holds_back(&self) -> bool {
+        !self.inside()
+    }
+
+    fn hold_meaning(
+        &mut self,
+        applied: &Value<'m, 's>,
+        means: &Value<'m, 's>,
+        sort: &Sort<'m, 's>,
+    ) {
+        let Ok(application) = applied else {
+            return;
+        };
+        let same = match means {
+            Ok(means) => sort.equal(self, application, means),
+            Err(why) => Err(why.clone()),
+        };
+        self.tried_holding();
+        self.hold_back(Scope::default(), application.term(), same);
+    }
+
     fn call(
         &mut self,
         f: &Func<'m, 's>,

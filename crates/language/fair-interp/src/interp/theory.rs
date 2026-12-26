@@ -350,6 +350,13 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
     fn return_verified(&mut self, _of: Declared<'m, kind::CallableDecl>) -> bool {
         false
     }
+    /// Whether the domain reads what an application means only where a value
+    /// it finds for it rests on that.
+    fn holds_back(&self) -> bool {
+        false
+    }
+    /// Holds back that the application `applied`, of `sort`, is `means`.
+    fn hold_meaning(&mut self, _applied: &Self::Value, _means: &Self::Value, _sort: &Self::Sort) {}
     /// The call `at` of `f` at `args`, of `sort`: by `body` where the
     /// domain reads it, and else by `contract`, which states what the
     /// call's value meets.

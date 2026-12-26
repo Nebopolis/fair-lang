@@ -885,6 +885,13 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 let values = self.call_values(args, w)?;
                 let sort = self.sort_of(ty, w)?;
                 if let Some(read) = by_theory(op, &values, &sort, w) {
+                    // Few goals that read a text's characters rest on which they are.
+                    if op == Op::Chars && w.holds_back() {
+                        let applied = self.called_by_domain(t, of, args, w)?;
+                        let value = self.value(applied.0.clone(), w)?;
+                        w.hold_meaning(&value, &read, &sort);
+                        return Ok(applied);
+                    }
                     let meant = Meant::answer(read, ty, w)?;
                     return Ok((meant.clone(), meant));
                 }

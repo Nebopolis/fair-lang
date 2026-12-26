@@ -553,9 +553,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             };
             // Most contracts can be met whatever the calls they make give.
             let half = (budget.get() / 2).max(1);
-            let suits = asking.with_capped_budget(half, |s| s.suits(of, true)) || asking.suits(of, false);
-            debug_apart(&format!("apart {suits} {} left {}", of.path(), budget.get()));
-            suits
+            asking.with_capped_budget(half, |s| s.suits(of, true)) || asking.suits(of, false)
         };
         (self.within).finds_apart(of, &meets, &|rule| self.is_shown(rule))
     }
@@ -578,7 +576,6 @@ impl<'p, 'a> BySolver<'p, 'a> {
             let implied = asking.implied(contract, skolem.as_ref(), false, Trusted::Shown);
             matches!(implied, Ok(Concluded::Holds(_)))
         });
-        debug_apart(&format!("shown {is_shown} {} left {}", rule.path(), budget.get()));
         known().insert(rule, is_shown);
         is_shown
     }
@@ -590,35 +587,54 @@ impl<'p, 'a> BySolver<'p, 'a> {
     fn suits(&self, of: Declared<'a, kind::CallableDecl>, bare: bool) -> bool {
         let mut among = vec![0];
         loop {
-            let next = Cell::new(None);
-            // What rules and other functions promise is left out: some of it may rest on this contract.
-            let said = self.solve(|w| {
-                let mut s: Interpreting<'a, _, OverDesign> =
-                    Interpreting::over(self.within, Trusted::Shown);
-                if bare {
-                    s.leave_contracts();
-                }
-                let tried = s.suits(of, w.domain()).ok_or(NoTerm::NO_TACTIC)?;
-                let mut asked = w.domain().truth_of(false);
-                for one in among.iter().filter_map(|nth| tried.get(*nth)) {
-                    asked = w.domain().or(asked, one.clone());
-                }
-                w.decide(&mut s, asked, |read, _| {
-                    let mut others = (0..tried.len()).filter(|nth| !among.contains(nth));
-                    let held = |nth: &usize| tried.get(*nth).and_then(|one| read.is_held(one));
-                    let mut held = held;
-                    debug_apart(&format!("    held {:?}", (0..tried.len()).map(|nth| held(&nth)).collect::<Vec<_>>()));
-                    next.set(others.find(|nth| held(nth) == Some(true)));
-                    Err(NoTerm::UNCONFIRMED)
-                })
-            });
-            debug_apart(&format!("  among {among:?} next {:?} left {} said {:.300}", next.get(), self.budget.get(), match &said { Ok(_) => "ok".to_owned(), Err(NoTerm::Undecided(why)) => format!("{why:?}"), Err(_) => "failed".to_owned() }));
-            match (said, next.get()) {
-                (Ok(Concluded::Holds(_)), _) => return true,
-                (_, Some(next)) => among.push(next),
-                (_, None) => return false,
+            let half = (self.budget.get() / 2).max(1);
+            if self.with_capped_budget(half, |s| s.one_meets((of, bare), &among, None)) {
+                return true;
             }
+            let next = Cell::new(None);
+            if self.one_meets((of, bare), &among, Some(&next)) {
+                return true;
+            }
+            let Some(next) = next.get() else {
+                return false;
+            };
+            among.push(next);
         }
+    }
+
+    /// Whether one of the values at `among` meets what `of` promises at each
+    /// input it takes. Where they fail at one, `next` is given a further value
+    /// that meets it there. The other values are not built where it is none.
+    fn one_meets(
+        &self,
+        (of, bare): (Declared<'a, kind::CallableDecl>, bool),
+        among: &[usize],
+        next: Option<&Cell<Option<usize>>>,
+    ) -> bool {
+        // What rules and other functions promise is left out: some of it may rest on this contract.
+        let said = self.solve(|w| {
+            let mut s: Interpreting<'a, _, OverDesign> =
+                Interpreting::over(self.within, Trusted::Shown);
+            if bare {
+                s.leave_contracts();
+            }
+            let asks = |nth: usize| next.is_some() || among.contains(&nth);
+            let tried = s.suits(of, &asks, w.domain()).ok_or(NoTerm::NO_TACTIC)?;
+            let (these, others): (Vec<_>, Vec<_>) =
+                (tried.into_iter()).partition(|(nth, _)| among.contains(nth));
+            let mut asked = w.domain().truth_of(false);
+            for (_, one) in these {
+                asked = w.domain().or(asked, one);
+            }
+            w.decide(&mut s, asked, |read, _| {
+                if let Some(next) = next {
+                    let held = others.iter().find(|(_, one)| read.is_held(one) == Some(true));
+                    next.set(held.map(|(nth, _)| *nth));
+                }
+                Err(NoTerm::UNCONFIRMED)
+            })
+        });
+        matches!(said, Ok(Concluded::Holds(_)))
     }
 
     /// How the guard of the case `step` of `m` lets it be taken, asked in
@@ -1129,7 +1145,6 @@ impl<'p, 'a> BySolver<'p, 'a> {
             let Sought::Unsettled(why) = &sought else {
                 return Ok(sought);
             };
-            debug_apart(&format!("law {} beside {:.300}", law.path(), format!("{why:?}")));
             if let Blocker::LeftOut(by, _) = why
                 && !self.within.is_apart(by.sym())
                 && self.finds_apart(*by)
@@ -1729,7 +1744,8 @@ impl<'a> Prover<'a> {
             return Ok(ruled(whole)?.0);
         }
         // What is stated may follow from the rest in more work than that.
-        let is_short = first.is_stated() && left <= share / LEFT_TO_STATE;
+        let is_short =
+            first.fits_unknown() || first.is_stated() && left <= share / LEFT_TO_STATE;
         // Any other prover would say it holds, for the same reason.
         let is_unmet = matches!(first, Verdict::Undecided(Blocker::Unmet(_)));
         if (!first.is_open() && !is_short) || is_unmet {
@@ -1886,12 +1902,3 @@ impl<'a> Prover<'a> {
 mod benchmarks;
 #[cfg(test)]
 mod tests;
-
-fn debug_apart(line: &str) {
-    use std::io::Write as _;
-    if let Some(at) = std::env::var_os("FAIR_APART")
-        && let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(at)
-    {
-        let _ = writeln!(file, "{line}");
-    }
-}

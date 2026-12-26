@@ -1,9 +1,61 @@
 import FairCore.Prim
 /-!
-What the operations on paths give, as statements about lists of characters.
+What a cut at a separator and the operations on paths give, as statements about
+lists of characters.
 -/
 
 namespace FairCore
+
+/-! ### A cut at the first separator -/
+
+/-- A text shorter than the separator holds none. -/
+theorem cutC_short {sep cs : List Char} (h : cs.length < sep.length) : cutC sep cs = none := by
+  induction cs with
+  | nil => cases sep <;> simp_all [cutC]
+  | cons c cs ih =>
+    have no : sep.isPrefixOf (c :: cs) = false := by
+      rw [Bool.eq_false_iff]; intro hp
+      have := (List.isPrefixOf_iff_prefix.1 hp).length_le
+      omega
+    have := ih (by simp only [List.length_cons] at h; omega)
+    simp [cutC, no, this]
+
+/-- What a cut at the first separator gives: the text put back is the whole, and
+no separator ends before the one it is cut at. -/
+theorem cutC_some {sep cs a b : List Char} (h : cutC sep cs = some (a, b)) :
+    a ++ (sep ++ b) = cs ∧ (sep = [] → a = []) ∧
+      (sep ≠ [] → cutC sep (a ++ sep.take (sep.length - 1)) = none) := by
+  induction cs generalizing a with
+  | nil =>
+    by_cases hs : sep = []
+    · subst hs; simp [cutC] at h; obtain ⟨rfl, rfl⟩ := h; simp
+    · simp [cutC, hs] at h
+  | cons c cs ih =>
+    by_cases hp : sep.isPrefixOf (c :: cs) = true
+    · simp only [cutC, hp, ite_true, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      refine ⟨?_, fun _ => rfl, fun hs => ?_⟩
+      · obtain ⟨t, ht⟩ := List.isPrefixOf_iff_prefix.1 hp
+        rw [← ht]; simp
+      · apply cutC_short
+        have := List.length_pos_iff.2 hs
+        simp; omega
+    · have hs : sep ≠ [] := by rintro rfl; simp at hp
+      simp only [cutC, hp, Bool.false_eq_true, ite_false, Option.map_eq_some_iff, Prod.exists,
+        Prod.mk.injEq] at h
+      obtain ⟨a', b', hc, rfl, rfl⟩ := h
+      obtain ⟨hw, -, hn⟩ := ih hc
+      refine ⟨by simp [hw], fun e => absurd e hs, fun _ => ?_⟩
+      have no : sep.isPrefixOf (c :: (a' ++ sep.take (sep.length - 1))) = false := by
+        rw [Bool.eq_false_iff]; intro hq
+        apply hp
+        rw [List.isPrefixOf_iff_prefix] at hq ⊢
+        refine hq.trans ?_
+        rw [← hw]
+        refine List.prefix_cons_inj c |>.2 ?_
+        refine (List.prefix_append_right_inj a').2 ?_
+        exact (List.take_prefix _ _).trans (List.prefix_append _ _)
+      simp [cutC, no, hn hs]
 
 /-! ### Slashes at the end -/
 

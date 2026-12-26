@@ -176,13 +176,14 @@ fn picks(counts: &[usize], most: usize) -> Vec<Vec<usize>> {
 
 impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// That each of a few values meets what `of` promises of a call of it, at
-    /// any input it takes: one truth for each value, most likely first. None
-    /// where its contract calls it.
+    /// any input it takes: a truth for each value that `asks` is given the
+    /// place of, most likely first. None where its contract calls it.
     pub fn suits(
         &mut self,
         of: Declared<'m, kind::CallableDecl>,
+        asks: &dyn Fn(usize) -> bool,
         w: &mut W,
-    ) -> Option<Vec<W::Truth>> {
+    ) -> Option<Vec<(usize, W::Truth)>> {
         let (of, model) = (of.id(), self.model);
         let stating = stating(model, of)?;
         let own = |term: &TermRef<'m>| {
@@ -199,17 +200,17 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let at = model.signed().names().symbols().node(of.symbol())?;
         let (head, _) = self.law_frame(Defined::Promised(of), of, w);
         self.framed(head, Vec::new(), |s| {
-            s.suited(&call, &stating, at, w).ok()
+            s.suited(&call, (&stating, asks), at, w).ok()
         })
     }
 
     fn suited(
         &mut self,
         call: &PromisedCall,
-        stating: &[Stating<'m>],
+        (stating, asks): (&[Stating<'m>], &dyn Fn(usize) -> bool),
         at: NodeRef,
         w: &mut W,
-    ) -> Result<Vec<W::Truth>, Why> {
+    ) -> Result<Vec<(usize, W::Truth)>, Why> {
         let mut args = Vec::with_capacity(call.takes.len());
         let locals = stating.first().map(|one| one.params.clone());
         let locals = locals.unwrap_or_default();
@@ -223,8 +224,9 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let named: Vec<_> = stating.iter().flat_map(Stating::named).collect();
         let tried = self.tried_as((&[], call.gives), &named, &args, DEPTH, w);
         let mut each = Vec::with_capacity(tried.len());
-        for one in tried {
-            each.extend(self.meets_all(call, &args, one, at, w).ok());
+        for (nth, one) in tried.into_iter().enumerate().filter(|(nth, _)| asks(*nth)) {
+            let meets = self.meets_all(call, &args, one, at, w);
+            each.extend(meets.ok().map(|meets| (nth, meets)));
         }
         Ok(each)
     }
@@ -242,6 +244,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let typed = self.of_type(&gives, call.gives, at, w)?.into_truth(w)?;
         let holds: Truthful<'m, W> = World::under(w, typed.clone(), |w| {
             let limits = self.limits_hold(call, args, &gives, w)?;
+            let limits = truths::all(limits, w);
             let rules: Vec<RuleId> = (self.model.promised(ReadBy::from(call.of)))
                 .map(|(rule, _)| rule)
                 .collect();

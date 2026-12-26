@@ -193,7 +193,102 @@ theorem keys_values : fact.«law(std.sets.keys_values)».Holds D F ρ := by
   right
   fair [lengthV, members?, hl]
 
+/-! ### Lists -/
+
+theorem zip_is_as_long_as_the_shorter :
+    fact.«law(std.core.zip_is_as_long_as_the_shorter)».Holds D F ρ := by
+  intro tys _
+  simp only [den_every_ty, Ty.subst, ofTy_list]
+  rintro _ ⟨xs, rfl, -⟩
+  right
+  rintro _ ⟨ys, rfl, -⟩
+  right
+  fair [lengthV, members?]
+  norm_cast
+  omega
+
+theorem zip_takes_from_both : fact.«law(std.core.zip_takes_from_both)».Holds D F ρ := by
+  intro tys _
+  simp only [den_every_ty, Ty.subst, ofTy_list]
+  rintro _ ⟨xs, rfl, hx⟩
+  right
+  rintro _ ⟨ys, rfl, hy⟩
+  right
+  simp [den, denL, denOver, allN, Range.all, allV_tt, members?, prim, strict, pairV]
+  rintro _ x y hp rfl
+  obtain ⟨h1, h2⟩ := List.of_mem_zip hp
+  simp [Ne.symm (not_bad (hx x h1)), Ne.symm (not_bad (hy y h2)), h1, h2]
+
+/-- One less than a count, as a whole number. -/
+theorem less_one {n : Nat} : (n : Rat) - mkRat 1 1 = (((n : Int) - 1 : Int) : Rat) := by
+  push_cast; rfl
+
+/-- What stands at each place from the first to one before `n`. -/
+theorem mem_ints {v : Value} {n : Nat} (h : v ∈ ints (Rat.ceil 0) ((n : Rat) - mkRat 1 1).floor) :
+    ∃ k : Nat, k < n ∧ v = int k := by
+  have c : Rat.ceil 0 = 0 := by decide
+  rw [less_one, Rat.floor_intCast, c] at h
+  simp only [ints, List.mem_map, List.mem_range] at h
+  obtain ⟨k, hk, rfl⟩ := h
+  exact ⟨k, by omega, by simp⟩
+
+theorem zip_pairs_by_place : fact.«law(std.core.zip_pairs_by_place)».Holds D F ρ := by
+  intro tys _
+  simp only [den_every_ty, Ty.subst, ofTy_list]
+  rintro _ ⟨xs, rfl, hx⟩
+  right
+  rintro _ ⟨ys, rfl, hy⟩
+  right
+  simp [den, denL, denOver, denCases, allN, Range.all, allV_tt, members?, prim, strict, pairV,
+    lengthV]
+  intro v hv
+  obtain ⟨k, hk, rfl⟩ := mem_ints hv
+  have kx : k < xs.length := by omega
+  have ky : k < ys.length := by omega
+  have nx := not_bad (hx _ (List.getElem_mem kx))
+  have ny := not_bad (hy _ (List.getElem_mem ky))
+  have ik : int? (int k) = some (k : Int) := by simp [int?, int]
+  have kn : ¬ (k : Int) < 0 := by omega
+  have kz : (xs.zip ys)[k]? = some (xs[k], ys[k]) := by simp [List.getElem?_zip_eq_some, kx, ky]
+  simp [ik, kn, kz, optV, kx, ky, eqV, strict, nx.symm, ny.symm]
+
 /-! ### Texts and paths -/
+
+/-- One less than a count above 0, read as a count. -/
+theorem count_less {n : Nat} (h : 0 < n) :
+    count? (.num ((n : Rat) - mkRat 1 1)) = some (n - 1) := by
+  rw [less_one]
+  simp only [count?, int?, Rat.den_intCast, Rat.num_intCast, ite_true, Option.map_some,
+    Option.some.injEq]
+  omega
+
+theorem split_once_cuts_at_the_first :
+    fact.«law(std.strings.split_once_cuts_at_the_first)».Holds D F ρ := by
+  intro tys _
+  simp only [den_every_ty, Ty.subst, ofTy_text]
+  rintro _ ⟨t, rfl⟩
+  right
+  rintro _ ⟨s, rfl⟩
+  right
+  cases hc : cutC s.toList t.toList with
+  | none => fair [textOp2, hc, optV]
+  | some p =>
+    obtain ⟨a, b⟩ := p
+    obtain ⟨whole, start, first⟩ := cutC_some hc
+    by_cases hs : s = ""
+    · subst hs
+      have ha := start (by simp)
+      subst ha
+      have hc : cutC [] t.toList = some ([], b) := by simpa using hc
+      have whole : String.ofList b = t := by simpa using congrArg String.ofList whole
+      fair [textOp2, hc, optV, pairV, ofChars, whole]
+    · have ne : s.toList ≠ [] := by simpa using hs
+      have cut := first ne
+      have joined : String.ofList a ++ s ++ String.ofList b = t := by
+        apply String.toList_inj.1; simp [← whole]
+      have less : count? (.num ((s.toList.length : Rat) - mkRat 1 1)) = some (s.toList.length - 1) :=
+        count_less (List.length_pos_iff.2 ne)
+      fair [textOp2, hc, optV, pairV, ofChars, hs, lengthV, joined, less, cut]
 
 theorem joined_starts_with : fact.«law(std.core.joined_starts_with)».Holds D F ρ := by
   intro tys _
@@ -305,15 +400,17 @@ theorem laws : ∀ f ∈ facts, f.2.from_ ∈ assumed ∨ ∀ D F ρ, f.2.Holds 
   exact ⟨.inr fun _ _ _ => base_is_one_step, .inr fun _ _ _ => join_ends_in_base,
     .inr fun _ _ _ => join_keeps_absolute, .inr fun _ _ _ => join_lies_under,
     .inr fun _ _ _ => joined_starts_with, .inr fun _ _ _ => parent_and_base_join,
-    .inr fun _ _ _ => under_itself, .inr fun _ _ _ => under_passes_on, .inl (by decide),
+    .inr fun _ _ _ => under_itself, .inr fun _ _ _ => under_passes_on,
+    .inr fun _ _ _ => zip_is_as_long_as_the_shorter, .inr fun _ _ _ => zip_pairs_by_place,
+    .inr fun _ _ _ => zip_takes_from_both, .inl (by decide),
     .inr fun _ _ _ => abs_bounds, .inr fun _ _ _ => product_negatives,
     .inr fun _ _ _ => product_opposite, .inr fun _ _ _ => product_order,
     .inr fun _ _ _ => product_positive, .inr fun _ _ _ => quotient_order,
     .inr fun _ _ _ => quotient_sign, .inr fun _ _ _ => inter_bounds,
     .inr fun _ _ _ => key_member, .inr fun _ _ _ => keys_values, .inr fun _ _ _ => member_key,
     .inr fun _ _ _ => set_of_size, .inr fun _ _ _ => union_bounds,
-    .inr fun _ _ _ => without_bounds, .inl (by decide), .inl (by decide), .inl (by decide),
-    .inl (by decide), by simp⟩
+    .inr fun _ _ _ => without_bounds, .inr fun _ _ _ => split_once_cuts_at_the_first,
+    .inl (by decide), .inl (by decide), .inl (by decide), .inl (by decide), by simp⟩
 
 end std
 end FairCore

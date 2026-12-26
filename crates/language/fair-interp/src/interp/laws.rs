@@ -167,17 +167,18 @@ fn covers(found: Vec<(Head, Box<[usize]>)>, count: usize) -> Option<Box<[Box<[Tr
         }
         triggers.push(trigger);
     }
-    let length = |set: &[Trigger]| {
+    // A term a domain's own theory reads stands in many goals the law says nothing of.
+    let is_read = |set: &[Trigger]| {
         matches!(
             set,
             [Trigger {
-                head: Head::Computed(fair_terms::Op::Length),
+                head: Head::Computed(fair_terms::Op::Length | fair_terms::Op::Contains),
                 ..
             }]
         )
     };
-    if alone.len() > 1 && alone.iter().any(|set| !length(set.as_ref())) {
-        alone.retain(|set| !length(set.as_ref()));
+    if alone.iter().any(|set| !is_read(set.as_ref())) {
+        alone.retain(|set| !is_read(set.as_ref()));
     }
     if !alone.is_empty() {
         Some(alone.into())
@@ -678,13 +679,17 @@ impl<'m, W: super::theory::World<'m>, Over: Standing<'m>>
             // `set_of_size` lowers `set_of(l)` to `SeqOp::Members(l)`, which
             // would otherwise match every `x ∈ l` and `∀ x ∈ l` and inject
             // `size(members(l))` into `Sets::sized` even when `set_of` is never used.
-            // No theory and no other law makes a `zip`, so one not met never is.
+            // No theory and no other law makes a `zip` or a `split_once`, so one not met never is.
             let only_met = !law.covers.is_empty()
                 && law.covers.iter().all(|cover| {
                     matches!(
                         cover.as_ref(),
                         [Trigger {
-                            head: Head::Computed(fair_terms::Op::SetOf | fair_terms::Op::Zip),
+                            head: Head::Computed(
+                                fair_terms::Op::SetOf
+                                    | fair_terms::Op::Zip
+                                    | fair_terms::Op::SplitOnce,
+                            ),
                             ..
                         }]
                     )
@@ -725,6 +730,7 @@ impl<'m, W: super::theory::World<'m>, Over: Standing<'m>>
             let mut any = false;
             for law in within.laws().stated.iter().filter(asked) {
                 if trusted.gives_stated(law.rule)
+                    && !self.shown.contains(&law.rule)
                     && !self.memo.laws.contains(&Defined::Rule(law.rule))
                     && self.applies(&law.of)
                     && (w.reads_by_law() || self.meets_one(law))
@@ -1258,11 +1264,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             let bound = called_bounds(contract, args.iter().cloned(), &applied);
             all.push(self.callee(bound, |s| s.implied(contract, w))?);
         }
-        all.push(self.limits_hold(call, &args, &applied, w)?);
+        all.extend(self.limits_hold(call, &args, &applied, w)?);
         Ok(super::truths::all(all, w))
     }
 
-    /// That `applied`, what `call` gives at `args`, is within the limits its
+    /// That `applied`, what `call` gives at `args`, is within each limit its
     /// own line states.
     pub(super) fn limits_hold(
         &mut self,
@@ -1270,21 +1276,20 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         args: &[Meant<'m, W>],
         applied: &Meant<'m, W>,
         w: &mut W,
-    ) -> Result<W::Truth, Why> {
-        let mut all = Vec::new();
-        if let Ok(Some(body)) = self.model.bodies().open(call.of)
-            && let Some(limits) = undecided_limits(body.root())
-        {
-            let bound = (body.params().into_iter().zip(args))
-                .map(|(local, arg)| (local, LocalBound::Value(arg.clone())))
-                .collect();
-            let (at, limits) = (body.root().at(), (limits.domain, limits.holds));
-            let value = (applied.clone(), call.gives);
-            for one in self.callee(bound, |s| s.bounded(at, value, limits, w)) {
-                all.push(one?);
-            }
-        }
-        Ok(super::truths::all(all, w))
+    ) -> Result<Vec<W::Truth>, Why> {
+        let Ok(Some(body)) = self.model.bodies().open(call.of) else {
+            return Ok(Vec::new());
+        };
+        let Some(limits) = undecided_limits(body.root()) else {
+            return Ok(Vec::new());
+        };
+        let bound = (body.params().into_iter().zip(args))
+            .map(|(local, arg)| (local, LocalBound::Value(arg.clone())))
+            .collect();
+        let (at, limits) = (body.root().at(), (limits.domain, limits.holds));
+        let value = (applied.clone(), call.gives);
+        let each = self.callee(bound, |s| s.bounded(at, value, limits, w));
+        each.into_iter().collect()
     }
 
     /// The place the next law opened has among the laws, which its type

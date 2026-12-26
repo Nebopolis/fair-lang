@@ -9,6 +9,15 @@ fn contains(t: text, s: text)
   given contains
 fn ends_with(t: text, s: text)
   given ends_with
+fn split_once_cuts_at_the_first(t: text, s: text) = (
+  match split_once(t, s)
+  | none → ¬ contains(t, s)
+  | (@a, @b) → (
+    a ++ s ++ b = t
+    ∧ (match s | "" → a = "" | _ → ¬ contains(a ++ head(s, length(s) - 1), s))
+  )
+)
+  via law
 fn lower(t: text) → text
   given lower
 fn first_line(t: text) → text = match split_lines(t) | [@l, etc] → l | _ → ""

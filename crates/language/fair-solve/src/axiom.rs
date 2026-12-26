@@ -1840,14 +1840,11 @@ impl<K: Clone + Eq + Hash> Elements<'_, K> {
 
     /// The one element of the sequence there, taken alone.
     fn alone(&mut self) -> Result<TermId, Unanswered> {
-        let one = self.store.int(1);
-        let rest = (self.store)
-            .seq_op(SeqOp::Moves(Moving::Drop), &[self.args[0], self.place])
-            .map_err(Defect::unbuilt)?;
-        let first = (self.store)
-            .seq_op(SeqOp::Moves(Moving::Take), &[rest, one])
-            .map_err(Defect::unbuilt)?;
-        Ok(self.store.same(self.x, first)?)
+        let of = self.args[0];
+        let (sort, _) = self.store.element_sort(of).ok_or(Defect::UNREAD)?;
+        let there = at(self.store, of, self.place)?;
+        let one = self.store.listed(sort, &[there]);
+        Ok(self.store.same(self.x, one)?)
     }
 
     fn joined(&mut self) -> Result<TermId, Unanswered> {
