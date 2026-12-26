@@ -154,6 +154,39 @@ pub struct PureBodyDeps {
     pub defaults: Vec<FieldId>,
 }
 
+impl PureBodyDeps {
+    /// Adds what a term of the form `kind` names, none where the term is not pure.
+    fn add(&mut self, kind: &Form<Kept>) -> Option<()> {
+        match kind {
+            Form::Call(Callee::Fn(fn_id), ..) => self.fns.push(*fn_id),
+            Form::Call(..)
+            | Form::Held(_)
+            | Form::Primed(_)
+            | Form::Gave(_)
+            | Form::Temporal(_)
+            | Form::Undecided(_)
+            | Form::Error(..) => return None,
+            Form::Atom(atom) => self.atoms.push(*atom),
+            Form::Op(Operation::Make { fields, .. }) => {
+                for &(field, ref src) in fields {
+                    if matches!(src, FieldSource::Default) {
+                        self.defaults.push(field);
+                    }
+                }
+            }
+            Form::Known(_)
+            | Form::Op(_)
+            | Form::Computed(..)
+            | Form::Local(_)
+            | Form::Binder(_)
+            | Form::Match(..)
+            | Form::Takes(_)
+            | Form::Narrowed(_) => {}
+        }
+        Some(())
+    }
+}
+
 /// One body's kept terms, locals, patterns and obligations.
 #[derive(Clone, Debug, Diagnosed)]
 #[non_exhaustive]
@@ -215,32 +248,7 @@ impl Terms {
         }
         let mut deps = PureBodyDeps::default();
         for id in self.arena.ids() {
-            match &self.arena.get(id).kind {
-                Form::Call(Callee::Fn(fn_id), ..) => deps.fns.push(*fn_id),
-                Form::Call(..)
-                | Form::Held(_)
-                | Form::Primed(_)
-                | Form::Gave(_)
-                | Form::Temporal(_)
-                | Form::Undecided(_)
-                | Form::Error(..) => return None,
-                Form::Atom(atom) => deps.atoms.push(*atom),
-                Form::Op(Operation::Make { fields, .. }) => {
-                    for &(field, ref src) in fields {
-                        if matches!(src, FieldSource::Default) {
-                            deps.defaults.push(field);
-                        }
-                    }
-                }
-                Form::Known(_)
-                | Form::Op(_)
-                | Form::Computed(..)
-                | Form::Local(_)
-                | Form::Binder(_)
-                | Form::Match(..)
-                | Form::Takes(_)
-                | Form::Narrowed(_) => {}
-            }
+            deps.add(&self.arena.get(id).kind)?;
         }
         Some(deps)
     }
@@ -1230,6 +1238,17 @@ impl<'b> TermRef<'b> {
         self.descendants()
             .into_iter()
             .any(|t| matches!(t.raw_kind(), Form::Undecided(Undecided::Hole { .. })))
+    }
+
+    /// What `self` names of functions, consts and defaults where it reads its locals and
+    /// nothing else that may change or is left open, as [`Terms::pure_deps`] says of a body.
+    #[must_use]
+    pub fn pure_deps(self) -> Option<PureBodyDeps> {
+        let mut deps = PureBodyDeps::default();
+        for id in crate::anti_theatre::post_order(self.body, self.id) {
+            deps.add(&self.body.arena.get(id.0).kind)?;
+        }
+        Some(deps)
     }
 
     /// Whether any subterm of `self` is left to choose: a hole, a member of a set, or one of the

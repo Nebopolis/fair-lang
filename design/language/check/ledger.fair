@@ -160,7 +160,8 @@ section ledger_prover
 enum Compared = holds { used: set[Law] } | open | spent
 
 fn compared(goal: Goal, steps: NonNeg) → list[Compared] ∈ list[Compared] where (
-  goal.is_fast_eval() ∨ goal.form ∈ { GoalForm.reached, GoalForm.leaves, GoalForm.answers }
+  goal.is_fast_eval()
+  ∨ goal.form ∈ { GoalForm.reached, GoalForm.leaves, GoalForm.ends, GoalForm.answers }
   ⇒ self = []
 )
 rule every_question_that_holds_shows_the_goal must by assumption then (

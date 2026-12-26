@@ -1,7 +1,7 @@
 //! The prover: each goal form decided by its tactics in order, evaluation
 //! first where it computes the goal, and the solver after it.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::sync::{Mutex, PoisonError};
@@ -28,7 +28,7 @@ use crate::goal::{
 };
 use crate::lower::{
     self, Asking, Concluding, Guards, KeepsCalls, Machine, NoTerm, Satisfied, Solving, Source,
-    Taken,
+    Taken, WaysOn,
 };
 use crate::small::{self, Silence, Small, Tabled};
 use crate::verdict::{
@@ -654,6 +654,34 @@ impl<'p, 'a> BySolver<'p, 'a> {
         })
     }
 
+    /// Whether each run of `machine` can go on to its end, as its tables and the
+    /// guards of its cases say. Where they do not tell, `untold` is given the
+    /// states they do not tell it of.
+    fn ends(&self, machine: MachineRef<'a>, untold: &mut Vec<State<'a>>) -> Concluding<'a> {
+        machine.branded(|m| {
+            let guards = Guards::of(m, |step| self.guard(m, step));
+            let mut used = Vec::new();
+            let ways = lower::ways_on(m, &guards, |state, takers| {
+                let said = self.on_machine(m, |w, mut s| {
+                    Machine::new(w, &mut s, m).one_is_taken(state, takers.clone())
+                });
+                let Ok(Concluded::Holds(by)) = said else {
+                    return false;
+                };
+                used.push(by);
+                true
+            })?;
+            match ways {
+                WaysOn::Each => Ok(Concluded::Holds(Evidence::all(&used))),
+                WaysOn::NoneFrom(state) => Ok(Concluded::Breaks(Witness::Held(state))),
+                WaysOn::Untold(states) => {
+                    *untold = states;
+                    Err(NoTerm::NO_TACTIC)
+                }
+            }
+        })
+    }
+
     /// What the goal across a step of a machine says.
     fn step(&self, goal: &StepGoal<'a>) -> Concluding<'a> {
         let within = self.within;
@@ -683,7 +711,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
     /// takes it, so that they can where the solver leaves it open.
     fn can_take(&self, goal: &CanTake<'a>, is_taken: bool) -> Concluding<'a> {
         let within = self.within;
-        let checks = std::cell::RefCell::new(Vec::new());
+        let checks = RefCell::new(Vec::new());
         let is_open = std::cell::Cell::new(false);
         let first = self.solve(|w| match goal.step {
             goal::Taken::Machine(step) => {
@@ -1432,6 +1460,10 @@ impl<'a> Prover<'a> {
             let verdict = self.kept(&goal)?;
             return Ok(Decided::of(goal, verdict));
         }
+        if let GoalForms::Ends(asked) = &goal.0 {
+            let verdict = self.ends(asked.machine)?;
+            return Ok(Decided::of(goal, verdict));
+        }
         let sized = small::stated_size(&goal, self.within)
             .map(|size| small::up_to(&goal, self.within, size?, self.limits));
         let unsized_for = match sized {
@@ -1502,6 +1534,27 @@ impl<'a> Prover<'a> {
         };
         crate::profile::set_tactic("small");
         Ok(said)
+    }
+
+    /// Whether each run of `machine` can go on to its end: what its tables show,
+    /// and from the states they do not tell of, what the runs over small values do.
+    fn ends(&self, machine: MachineRef<'a>) -> Result<Verdict<'a>, Reported> {
+        let untold = RefCell::new(Vec::new());
+        crate::profile::set_tactic("solver");
+        let (verdict, _) = ruled(self.limits.work_budget(), |budget, trusted| {
+            BySolver::over(self, budget, trusted).ends(machine, &mut untold.borrow_mut())
+        })?;
+        if !matches!(verdict, Verdict::Undecided(_)) {
+            return Ok(verdict);
+        }
+        let untold = untold.into_inner();
+        let steps = self.limits.taken_steps();
+        crate::profile::set_tactic("small");
+        Ok(match small::ends((machine, &untold), self.within, steps) {
+            Small::Concluded(concluded) => Verdict::Concluded(concluded),
+            Small::UpTo(size) => Verdict::Undecided(Blocker::Held(untold, Some(size))),
+            Small::Silent(_) => Verdict::Undecided(Blocker::Held(untold, None)),
+        })
     }
 
     /// What the tactics say of `goal`: the solver in a share of its work, then
@@ -1673,6 +1726,7 @@ impl<'a> Prover<'a> {
             GoalForms::Starts(goal) => solver().starts(goal),
             GoalForms::LeftWithin(goal) => solver().left_within(goal),
             GoalForms::CanTake(goal) => solver().can_take(goal, false),
+            GoalForms::Ends(goal) => solver().ends(goal.machine, &mut Vec::new()),
             GoalForms::Reach(goal) => solver().reach(*goal),
             GoalForms::Step(goal) => solver().step(goal),
         }

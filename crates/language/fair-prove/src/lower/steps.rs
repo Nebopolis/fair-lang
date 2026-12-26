@@ -24,6 +24,9 @@ use crate::verdict::{
     Assumed, Blocker, Concluded, Evidence, Loosely, ModelReads, Uncomputed, What, Witness,
 };
 
+mod ends;
+pub(crate) use ends::{WaysOn, ways_on};
+
 /// The session over a machine, of the solver's domain.
 type Session<'m, 'b, 'e, 's> = Interpreting<'m, Solving<'m, 'e, 's>, OverMachine<'m, 'b>>;
 
@@ -665,29 +668,14 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
 
     /// Asks the solver whether one of the pair's steps is taken whatever
     /// holds on it.
-    pub(crate) fn covered(mut self, pair: Own<'b, Pair<'m>>) -> Concluding<'m> {
-        let state = pair.state();
-        let takers: Vec<Own<'b, Taker<'m>>> = pair.takers().collect();
-        if takers.is_empty() {
-            return Err(Fault::Unmodelled.into());
-        }
-        let Solves { w, s } = &mut self.x;
-        let (taken, each) = one_taken(*s, takers, w.domain());
-        let asked = in_state(*s, state, taken, w.domain());
-        w.decide(s, asked, |read, _| {
-            for (taker, taken) in &each {
-                if from(&mut Reads(&mut *read), taker.step(), state)? {
-                    confirmed(read.guarded(taken), false)?;
-                }
-            }
-            Ok(Witness::Pair(*pair, read.named()))
-        })
+    pub(crate) fn covered(self, pair: Own<'b, Pair<'m>>) -> Concluding<'m> {
+        self.one_is_taken(pair.state(), pair.takers().collect())
     }
 
     /// Asks the solver whether one of the moving steps leaving `state` on `event`
     /// is taken whatever holds in `state`.
     pub(crate) fn leaves_on(
-        mut self,
+        self,
         state: Own<'b, State<'m>>,
         event: Declared<'m, kind::Event>,
     ) -> Concluding<'m> {
@@ -702,8 +690,21 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
                 }
             }
         }
-        let Some(first_pair) = takers.first().map(|taker| *taker.pair()) else {
+        if takers.is_empty() {
             return Ok(Concluded::Breaks(Witness::Choices(ModelReads::new())));
+        }
+        self.one_is_taken(state, takers)
+    }
+
+    /// Asks the solver whether one of `takers`, each of a pair of `state`, is
+    /// taken whatever holds in it.
+    pub(crate) fn one_is_taken(
+        mut self,
+        state: Own<'b, State<'m>>,
+        takers: Vec<Own<'b, Taker<'m>>>,
+    ) -> Concluding<'m> {
+        let Some(first_pair) = takers.first().map(|taker| *taker.pair()) else {
+            return Err(Fault::Unmodelled.into());
         };
         let Solves { w, s } = &mut self.x;
         let (taken, each) = one_taken(*s, takers, w.domain());

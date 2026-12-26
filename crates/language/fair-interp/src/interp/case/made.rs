@@ -16,7 +16,7 @@ use fair_types::kind::{Base, EnumHeld, TyForm, TyId, kinds};
 use fair_types::num::NumBase;
 use fair_value::{EvalValue, Opaque, OpaqueKind, ValueOf};
 
-use super::along::{Along, Claim, Graph};
+use super::along::{Along, Graph};
 use super::mail::Mail;
 use super::run::{At, Far, Held, Kept, Running};
 use super::{Cut, Input, Reads, Stand, for_each_leaf};
@@ -595,7 +595,13 @@ impl<'m> Values<'m> {
     /// Notes that runs go on from the state the run stands in that are not
     /// followed.
     pub(super) fn leaves_off(&mut self) {
-        self.cut.insert(Cut::Steps);
+        self.cuts(Cut::Steps);
+    }
+
+    /// Notes that a larger size may have other cases, for `cut`. Where the case
+    /// is a step of a run, those go on from the state it was taken from.
+    pub(super) fn cuts(&mut self, cut: Cut) {
+        self.cut.insert(cut);
         if let Some(at) = self.now.run.as_ref().and_then(|run| run.from) {
             self.graph.leaves_off(at);
         }
@@ -642,10 +648,8 @@ impl<'m> Values<'m> {
             at
         });
         if let Some(run) = &mut self.now.run {
-            let is_later =
-                |nth: &usize| matches!(along.claims[*nth], Claim::Eventually(_) | Claim::Until(..));
             let owes = run.kept.carried.owes.iter().copied();
-            let waits = owes.filter(is_later).collect();
+            let waits = owes.filter(|nth| along.claims[*nth].waits()).collect();
             self.graph.stands(at, run.came(), run.started(), waits);
             run.from = Some(at);
         }
@@ -1233,7 +1237,9 @@ impl<'m> Values<'m> {
             .collect();
         had.sort_unstable();
         let more = (small.as_ref()).map_or(0, |small| small.each.len() - had.len());
-        self.cut.extend(small.as_ref().and_then(|small| small.cut));
+        if let Some(cut) = small.as_ref().and_then(|small| small.cut) {
+            self.cuts(cut);
+        }
         if small.is_none() || choices.len() + more == 0 {
             self.cut.insert(Cut::Compared);
             let new = self.unmet(ty, bare, &[]);
@@ -1491,7 +1497,7 @@ impl<'m> Values<'m> {
         let most = if let Some(all) = all.filter(|all| *all <= most) {
             all
         } else {
-            self.cut.insert(Cut::Members);
+            self.cuts(Cut::Members);
             most
         };
         let count = self.path.of(most + 1);
@@ -1597,7 +1603,7 @@ impl<'m> Values<'m> {
         if depth < 2 * self.size || held.iter().all(plain) || !held.iter().any(plain) {
             return held;
         }
-        self.cut.insert(Cut::Depth);
+        self.cuts(Cut::Depth);
         held.into_iter().filter(plain).collect()
     }
 
@@ -1606,7 +1612,7 @@ impl<'m> Values<'m> {
         let signed = self.model.signed();
         let layouts = signed.names().layouts();
         if depth > DEEP {
-            self.cut.insert(Cut::Depth);
+            self.cuts(Cut::Depth);
             return None;
         }
         Some(match signed.types().kind(bare) {

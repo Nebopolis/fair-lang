@@ -6,8 +6,8 @@ use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::handles::Graded as _;
 
 use super::{
-    Answers, CanTake, CaseTaken, Describes, Disjoint, ForInputs, Holds, LeftWithin, Meets, Narrows,
-    OverDeclared, OverModel, PairCovered, ReachGoal, Starts, StepGoal, Taken,
+    Answers, CanTake, CaseTaken, Describes, Disjoint, Ends, ForInputs, Holds, LeftWithin, Meets,
+    Narrows, OverDeclared, OverModel, PairCovered, ReachGoal, Starts, StepGoal, Taken,
 };
 
 #[derive(Clone, PartialEq, Eq, Debug, Is)]
@@ -58,6 +58,9 @@ pub(crate) enum GoalForms<'m> {
     /// An op's server answers each call within the op's limit.
     #[is(ty = "Answers<'m>", built(from))]
     Answers(Answers<'m>),
+    /// Each run of a machine can go on to its end.
+    #[is(ty = "Ends<'m>", built(from))]
+    Ends(Ends<'m>),
     /// A goal of the reach of a machine's states.
     #[is(ty = "ReachGoal<'m>")]
     Reach(ReachGoal<'m>),
@@ -110,6 +113,7 @@ impl<'m> Goal<'m> {
             | GoalForms::OverModel(_)
             | GoalForms::OverDeclared(_)
             | GoalForms::Answers(_)
+            | GoalForms::Ends(_)
             | GoalForms::Reach(_)
             | GoalForms::Step(_) => None,
         }
@@ -135,6 +139,7 @@ impl<'m> Goal<'m> {
             | GoalForms::Starts(_)
             | GoalForms::Holds(_)
             | GoalForms::OverModel(_)
+            | GoalForms::Ends(_)
             | GoalForms::Answers(_) => None,
         }
     }
@@ -168,6 +173,7 @@ impl<'m> Goal<'m> {
             GoalForms::OverModel(_) => "over_model",
             GoalForms::OverDeclared(_) => "over_declared",
             GoalForms::Answers(_) => "answers",
+            GoalForms::Ends(_) => "ends",
             GoalForms::Reach(ReachGoal::Reached(_)) => "reached",
             GoalForms::Reach(ReachGoal::Leaves(_)) => "leaves",
             GoalForms::Step(StepGoal::Keeps(_)) => "keeps",
@@ -242,6 +248,7 @@ impl<'m> Goal<'m> {
             GoalForms::OverModel(asked) => [Some(asked.rule.any()), None],
             GoalForms::OverDeclared(_) => [None, None],
             GoalForms::Answers(asked) => [Some(asked.op.any()), None],
+            GoalForms::Ends(asked) => [Some(asked.machine.declared().any()), None],
             GoalForms::Reach(asked) => [Some(asked.state().machine().declared().any()), None],
             GoalForms::Step(asked) => {
                 let second = match asked {

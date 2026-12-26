@@ -11,9 +11,9 @@ use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::range::RangeAt;
 use fair_lang_base::Reported;
 pub(crate) use fair_prove::{
-    Answers, CanTake, CaseTaken, Describes, Disjoint, ForInputs, Goal, Holds, Instances, Keeps,
-    Leaves, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, Reached, Starts,
-    StillMeets, Taken,
+    Answers, CanTake, CaseTaken, Describes, Disjoint, Ends, ForInputs, Goal, Holds, Instances,
+    Keeps, Leaves, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, Reached,
+    Starts, StillMeets, Taken,
 };
 use fair_sema::model::declared::kind;
 use fair_sema::model::handles::{Graded, StepRef};
@@ -137,6 +137,27 @@ impl<'m> Asked<'_, 'm> {
         breaks: impl KindCode,
     ) {
         self.ask(about, None, goal.into(), Breaks::of(breaks, None));
+    }
+
+    /// Asks that `goal` hold, of what `about` names, a break reported under
+    /// `breaks`, and where it is not decided that under `open`.
+    pub(crate) fn oblige_or<C: KindCode>(
+        &mut self,
+        about: About,
+        goal: impl Into<Goal<'m>>,
+        (breaks, open): (C, C),
+    ) {
+        self.draft.entries.push(Entry {
+            meta: GoalMeta {
+                about,
+                step: None,
+                undecided: open.declared(),
+            },
+            asked: Ok(Obliged {
+                goal: goal.into(),
+                breaks: Breaks::of(breaks, None),
+            }),
+        });
     }
 
     /// Asks that `goal` hold across `step`, of what `about` names, a break

@@ -206,6 +206,8 @@ pub(crate) struct Step {
     pub guard: Result<Guard, Reported>,
     /// Its calls, in order.
     pub calls: Box<[CallReach]>,
+    /// The places its guard, and what it answers, read.
+    pub tested: Reach,
     /// The places its guard and its calls read.
     pub reads: Reach,
     /// The places its calls write.
@@ -660,6 +662,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                         on: Ok(Box::from([StepTake::same(Event::Op(op))])),
                         guard: Ok(Guard::ALWAYS),
                         calls: Box::default(),
+                        tested: Reach::NOTHING,
                         reads,
                         writes,
                         to: Ok(Goes::STAY),
@@ -887,6 +890,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
             on: Ok(on.into_iter().map(StepTake::same).collect()),
             guard: Ok(guard),
             calls: Box::default(),
+            tested: Reach::NOTHING,
             reads: Reach::NOTHING,
             writes: Reach::NOTHING,
             to,
@@ -1039,8 +1043,8 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                 .chain(case.answer.as_ref())
                 .copied()
                 .collect();
-            let read = self.effects.reads(layer, viewed, mine, &tested);
-            let (reads, writes) = reach(&read, &calls);
+            let tested = self.effects.reads(layer, viewed, mine, &tested);
+            let (reads, writes) = reach(&tested, &calls);
             for on in &parts.on {
                 // The events a transition that holds an error takes are read as written.
                 let read = (layer.signed().types(), layer.signed().names().symbols());
@@ -1065,6 +1069,7 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
                         on: taken.map(|events| events.into_iter().map(StepTake::same).collect()),
                         guard,
                         calls: calls.clone().into(),
+                        tested: tested.clone(),
                         reads: reads.clone(),
                         writes: writes.clone(),
                         to: to.clone(),
