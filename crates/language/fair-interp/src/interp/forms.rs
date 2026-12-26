@@ -446,9 +446,17 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         }
     }
 
-    /// The meaning of each form of a term: the one match.
+    /// The meaning of each form of a term: the one match. A term read at a case
+    /// takes one of its steps, and has no value where none is left.
     fn form_mode(&mut self, t: TermRef<'m>, partial: bool, w: &mut W) -> Meaning<'m, W> {
         let at = t.at();
+        if let Some(case) = &self.case {
+            case.step(1);
+            if case.spent() {
+                let past = NoValue::Past(Limit::Work, at);
+                return Err(Why::from(past));
+            }
+        }
         match t.form() {
             Form::Known(_) => self.written(t),
             Form::Op(op) => self.operation(t, op, partial, w),

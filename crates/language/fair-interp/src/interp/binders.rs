@@ -3,6 +3,7 @@
 //! a value read as another type, the fields and arms of data, and what a
 //! type asks of a value.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use fair_base::Decimal;
@@ -233,7 +234,7 @@ impl<'a, 'm> OfEvery<'a, 'm> {
 /// given, none of which settles it alone.
 #[derive(Default)]
 struct Tried {
-    at: Vec<EvalValue>,
+    at: BTreeSet<EvalValue>,
     /// What its terms then had for values.
     seen: Seen,
     /// Those it had no answer at, with why.
@@ -1503,7 +1504,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 Ok(_) => {}
                 Err(why) => tried.failed.push((one.clone(), why)),
             }
-            tried.at.push(one);
+            tried.at.insert(one);
         }
         None
     }
