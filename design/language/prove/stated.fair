@@ -10,7 +10,8 @@ record StatedLaw {
   implied: Result[Verdict, DesignError],
   with_bodies: Sought,
   with_other_laws: Sought,
-  clashes_with_itself: bool
+  clashes_with_itself: bool,
+  fits_with_one_value_each: bool
 }
 
 fn searched_law(goal: Goal, work: NonNeg) → StatedLaw ∈ StatedLaw where (
@@ -24,13 +25,18 @@ fn stated_law_verdict(law: StatedLaw) → Result[Verdict, DesignError] = (
     value
   }
   | (_, Sought.cannot_hold, _) → Result.ok { value = Verdict.breaks }
-  | (_, ∈ Sought.cut_short, _) → Result.ok { value = cut_short_verdict(law.with_bodies) }
   | (_, _, Sought.cannot_hold) → Result.ok { value = Verdict.breaks }
-  | (_, _, ∈ Sought.cut_short) → Result.ok { value = cut_short_verdict(law.with_other_laws) }
+  | (_, Sought.faulted, _) → Result.ok { value = Verdict.faulted }
+  | (_, _, Sought.faulted) → Result.ok { value = Verdict.faulted }
   | (_, Sought.holds_there, Sought.holds_there) → Result.ok {
     value = stated_as(EvidenceKind.stated)
   }
   | (_, _, _) when law.clashes_with_itself → Result.ok { value = Verdict.breaks }
+  | (_, _, _) when law.fits_with_one_value_each → Result.ok {
+    value = stated_as(EvidenceKind.stated)
+  }
+  | (_, Sought.out_of_work, _) → Result.ok { value = left_open(BlockerKind.solver) }
+  | (_, _, Sought.out_of_work) → Result.ok { value = left_open(BlockerKind.solver) }
   | (_, _, _) → Result.ok { value = stated_as(EvidenceKind.stated_undecided) }
 )
   rule a_law_no_body_shows_is_never_said_to_be_shown must then (
@@ -39,6 +45,15 @@ fn stated_law_verdict(law: StatedLaw) → Result[Verdict, DesignError] = (
       Result.ok { value = Verdict.undecided { etc } },
       Result.ok { value = Verdict.holds { @evidence } }
     ) → ¬ evidence.kind.shows()
+    | (_, _) → true
+  )
+  rule a_law_that_cannot_hold_never_passes must when (
+    law.with_bodies = Sought.cannot_hold ∨ law.with_other_laws = Sought.cannot_hold
+  ) then (
+    match (law.implied, result)
+    | (Result.ok { value = Verdict.undecided { etc } }, Result.ok { @value }) → (
+      value = Verdict.breaks
+    )
     | (_, _) → true
   )
   rule a_search_cut_short_never_passes_for_a_law_that_fits must then (
@@ -52,14 +67,12 @@ fn stated_law_verdict(law: StatedLaw) → Result[Verdict, DesignError] = (
           ∧ ¬ law.clashes_with_itself
         )
         ∨ (law.with_bodies = Sought.holds_there ∧ law.with_other_laws = Sought.holds_there)
+        ∨ (law.fits_with_one_value_each ∧ ¬ law.clashes_with_itself)
       )
     )
     | (_, _) → true
   )
 
-fn cut_short_verdict(sought: Sought) → Verdict = (
-  match sought | Sought.faulted → Verdict.faulted | _ → left_open(BlockerKind.solver)
-)
 fn stated_as(kind: EvidenceKind) → Verdict = Verdict.holds { evidence = Evidence { kind } }
 
 enum Tabled = fits { at_every_value: bool, to: NonNeg, asked_to: Size? } | none_fit | others_clash

@@ -11,7 +11,7 @@ b8_a_ratio_among_the_ints_of_a_range.f_between	open	Each member of a long range 
 c5_text_cleaned_twice.t_twice	size
 c6_lines_undo_join.t_back	size
 c8_text_counted.t_adds	size
-c9_the_number_a_text_was_made_of.f_named	size
+c9_the_number_a_text_was_made_of.f_named	open	It asks of `digits` a number for each text, which no few values of it give.
 d2_list_neighbours.t_ends	size
 d3_list_no_repeats.t_added	size
 d4_two_lists_in_pairs.t_as_long	size

@@ -83,7 +83,10 @@ impl OpenValues {
 
     /// How many things called it holds to something.
     #[must_use]
-    #[expect(clippy::len_without_is_empty, reason = "no reader asks whether it is empty")]
+    #[expect(
+        clippy::len_without_is_empty,
+        reason = "no reader asks whether it is empty"
+    )]
     pub const fn len(&self) -> usize {
         self.0.len()
     }
