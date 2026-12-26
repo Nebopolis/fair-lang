@@ -995,6 +995,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             return Ok((applied.clone(), applied));
         }
+        if self.leaves_body(of) {
+            let applied = self.contract_applied(t, callee, args, &values, w)?;
+            return Ok((applied.clone(), applied));
+        }
         if self.reads_by_law(of, w) {
             self.ask_law(Defined::Call(of, None));
             if model.promised(callee).next().is_some() {

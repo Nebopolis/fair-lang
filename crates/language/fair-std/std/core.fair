@@ -111,6 +111,9 @@ record law {}
 record upto { size: int given upto_size } where 1 ≤ size
   given upto
   via attr { on = { `rule`, `fn` } }
+record holds_by { bodies: set[KIND[`fn` ∪ `op`]] given holds_by_bodies } where bodies ≠ {}
+  given holds_by
+  via attr { on = { `rule`, `fn` } }
 record rests { at: set[KIND[variant]] given rests_at } where at ≠ {}
   given rests
   via attr { on = { `machine` } }

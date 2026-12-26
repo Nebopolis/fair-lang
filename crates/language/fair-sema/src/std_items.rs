@@ -166,6 +166,10 @@ pub struct Vocab {
     pub(crate) upto: RecordId,
     /// That size.
     pub(crate) upto_size: FieldId,
+    /// The mark of a rule or a law that names the definitions whose bodies show it.
+    pub(crate) holds_by: RecordId,
+    /// Those definitions.
+    pub(crate) holds_by_bodies: FieldId,
     /// The optional mark of a fact the world decides.
     pub(crate) observed: Option<RecordId>,
     /// The optional channel field of `observed`.
@@ -261,6 +265,8 @@ impl Vocab {
             unique: InterpRole::unique(&interp),
             upto: InterpRole::upto(&interp),
             upto_size: InterpRole::upto_size(&interp),
+            holds_by: InterpRole::holds_by(&interp),
+            holds_by_bodies: InterpRole::holds_by_bodies(&interp),
             observed: ModelRole::observed(&model),
             observed_by: ModelRole::observed_by(&model),
             observed_of: ModelRole::observed_of(&model),

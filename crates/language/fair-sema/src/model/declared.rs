@@ -18,14 +18,14 @@ use fair_names::layout::LaidOut;
 use fair_names::scope::occurs::NameWritten;
 use fair_names::symbols::{
     Callable, ConstId, Doer, EnumId, FieldId, FieldOwner, Group, Holder, InterfaceId, MachineId,
-    ModuleId, OpId, Routine, RuleId, Sym, SymbolKind, VariantId,
+    ModuleId, OpId, RecordId, Routine, RuleId, Sym, SymbolKind, VariantId,
 };
 use fair_names::with_kinds;
 use fair_terms::{Callee, Owed, ReadBy, Terms};
 use fair_types::OpSig;
 use fair_types::asks::Ask;
 use fair_types::taken::Headed as _;
-use fair_value::EvalValue;
+use fair_value::{EvalValue, ValueOf};
 
 use super::applied::HasAttrs as _;
 use super::effects::Waiting;
@@ -476,6 +476,33 @@ impl<'m, K: Kind> Declared<'m, K> {
         let model = self.model;
         let own = model.applied().own(Holder::Decl(self.sym));
         own.iter().map(move |id| AttrRef::of(model, *id))
+    }
+
+    /// The declarations the set `field` of the attribute `mark` on it names:
+    /// none where it carries none, or one whose value does not read.
+    pub(super) fn names_by(&self, mark: RecordId, field: FieldId) -> BTreeSet<Sym> {
+        let model = self.model;
+        let field = Declared::<kind::Field>::of(model, field.symbol());
+        let written = (self.attrs())
+            .find(|attr| attr.record().id() == mark)
+            .and_then(|attr| attr.gives(field))
+            .and_then(|term| term.written(model.signed().names(), model.signed()))
+            .and_then(|written| written.into_whole().ok());
+        let Some(ValueOf::Set(each)) = written else {
+            return BTreeSet::new();
+        };
+        each.iter().filter_map(ValueOf::named).collect()
+    }
+
+    /// The functions and ops whose bodies `via holds_by` on it says show it: none
+    /// where it carries none.
+    #[must_use]
+    pub fn holds_by(&self) -> BTreeSet<Declared<'m, Any>> {
+        let (model, vocab) = (self.model, self.model.vocab());
+        let named = self.names_by(vocab.holds_by, vocab.holds_by_bodies);
+        (named.into_iter())
+            .map(|sym| model.declaration(sym))
+            .collect()
     }
 }
 

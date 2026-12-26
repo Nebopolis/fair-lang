@@ -286,4 +286,10 @@ pub(crate) enum InterpRole {
     /// That size.
     #[role(field)]
     UptoSize,
+    /// The mark of a rule or a law that names the definitions whose bodies show it.
+    #[role(record)]
+    HoldsBy,
+    /// Those definitions.
+    #[role(field)]
+    HoldsByBodies,
 }
