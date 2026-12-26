@@ -179,19 +179,18 @@ impl ProverLimits {
         todo!()
     }
 
-    /// The most steps evaluation takes to compute a goal the solver leaves
-    /// open at its small values.
+    /// The most terms evaluation reads to compute a goal the solver leaves open
+    /// at its small values, or along small runs.
     pub(crate) const fn steps(self) -> u64 {
         todo!()
     }
 
-    /// The most it takes to ask such a goal of the runs of a machine, each of
-    /// whose states is gone on from.
-    pub(crate) const fn run_steps(self) -> u64 {
+    /// The most it reads to find a run that takes a step: one is enough.
+    pub(crate) const fn taken_steps(self) -> u64 {
         todo!()
     }
 
-    /// The most steps it takes for a goal stated to be checked up to a size.
+    /// The most it reads for a goal stated to be checked up to a size.
     pub(crate) const fn stated_steps(self) -> u64 {
         todo!()
     }
@@ -375,8 +374,9 @@ impl<'p, 'a> BySolver<'p, 'a> {
 
     /// Whether the rules of the calls of a step of a machine, or of one
     /// call of a writing definition as the step of its op, can all hold from
-    /// every state where the step can make them.
-    fn can_take(&self, goal: &CanTake<'a>) -> Concluding<'a> {
+    /// every state where the step can make them. `is_taken` says that a run
+    /// takes it, so that they can where the solver leaves it open.
+    fn can_take(&self, goal: &CanTake<'a>, is_taken: bool) -> Concluding<'a> {
         todo!()
     }
 
@@ -524,6 +524,15 @@ impl<'p, 'a> BySolver<'p, 'a> {
     ) -> Concluding<'a> {
         todo!()
     }
+}
+
+/// What `ask` decides in `work`, and the work left: resting on what the
+/// design states, and then on what functions promise of each other too.
+fn ruled<'a>(
+    work: u64,
+    ask: impl Fn(&Cell<u64>, Trusted) -> Concluding<'a>,
+) -> Result<(Verdict<'a>, u64), Reported> {
+    todo!()
 }
 
 /// What shows that a goal holds where the solver does not decide it.

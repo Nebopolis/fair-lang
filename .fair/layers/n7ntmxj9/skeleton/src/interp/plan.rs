@@ -59,13 +59,8 @@ enum Stretch {
     /// What a call writes, or the target.
     Writes(Reach),
     /// What an effect writes, where the calls of its `do` list, which end
-    /// the stretches in the range, write none of it, or the calls its rules
-    /// name, made after them, write it again.
-    Rest {
-        all: Reach,
-        calls: Range<usize>,
-        named: Reach,
-    },
+    /// the stretches in the range, write none of it.
+    Rest { all: Reach, calls: Range<usize> },
 }
 
 impl<'m> StepPlan<'m> {
@@ -138,15 +133,9 @@ impl<'m> StepPlan<'m> {
         todo!()
     }
 
-    /// What the calls of a body whose own stretch ends at `moment` write
-    /// before the calls its rules name are made.
+    /// What the calls of the `do` list of the body whose own stretch ends at
+    /// `moment` write.
     pub(super) fn done(&self, moment: Moment) -> Reach {
-        todo!()
-    }
-
-    /// The places the `do` list of the body whose own stretch ends at `moment`
-    /// writes that a call its rules name may write again.
-    pub(super) fn written_again(&self, moment: Moment) -> Vec<Place> {
         todo!()
     }
 

@@ -15,7 +15,7 @@ use fair_value::{Interim, NoValue, Value};
 
 use super::fold::Fold;
 use super::handles::{ArmAt, ArmOf, GivenOf, PartAt, PartOf, Why};
-use super::session::{Interpreting, Meaning, Meant, ReadAt, Standing, Truthful};
+use super::session::{Meaning, Meant, ReadAt, Session, Truthful};
 use super::sorts::{FamilyFailed, FamilyOf, Shape};
 use super::theory::{Theory, World};
 use super::truths;
@@ -113,7 +113,7 @@ fn field_arms(shape: &Shape, field: FieldId) -> Vec<ArmOf> {
     todo!()
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// The field `field` of `value`, of the type `holder`, to go on from or to
     /// carry over as it is, which reads nothing for the question.
     pub(super) fn carried_field(

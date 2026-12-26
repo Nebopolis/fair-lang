@@ -480,6 +480,8 @@ pub(super) enum GivenOf {
     /// A rule: one a machine is held to, before the step, or the rule of
     /// an effect called at the node.
     Rule(RuleId, Option<NodeRef>),
+    /// A rule that serves the op the step takes, so it says what the step does.
+    Serves(RuleId),
     /// What the step taken says.
     Step,
     /// That a value is the one a model the search found gave it.

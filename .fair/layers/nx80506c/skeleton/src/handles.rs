@@ -17,6 +17,7 @@ use fair_names::symbols::{
 use fair_syntax::NodeRef;
 use fair_types::SignedFiles;
 use fair_types::asks::Ask;
+use fair_types::fit::Coercion;
 use fair_types::kind::{LaterPart, NoVar, TyForm, TyId, Types};
 use fair_types::ways::MayBe;
 use fair_value::{Interim, Value};
@@ -852,6 +853,11 @@ impl<'b> TermRef<'b> {
     /// or a trivially constant branch/filter condition.
     #[must_use]
     pub fn has_tautological_subexpr(self) -> bool {
+        todo!()
+    }
+
+    /// Whether the term is a value of an enum, read as the name of its variant.
+    pub(crate) fn is_variants_name(self) -> bool {
         todo!()
     }
 
