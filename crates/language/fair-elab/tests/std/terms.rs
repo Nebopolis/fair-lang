@@ -121,9 +121,9 @@ fn a_unit_is_looked_up_among_units_only_and_a_span_of_time_needs_no_import() {
 
 #[test]
 fn a_member_of_a_node_is_a_field_of_the_record_std_gives_its_kind() {
-    let text = "# fair\nfn input(o: KIND[`op`]) → TYPE? = o.input\nfn lacking(o: KIND[`op`]) = o.to\nfn bare(m: KIND[`machine`]) = m.input\n";
+    let text = "# fair\nfn taken(o: KIND[`op`]) → TYPE? = o.input\nfn lacking(o: KIND[`op`]) = o.to\nfn bare(m: KIND[`machine`]) = m.input\n";
     assert_eq!(
-        terms(text, "a.input"),
+        terms(text, "a.taken"),
         "field std.core.op_node.input : TYPE?\n  local o : KIND[op]\n"
     );
     assert_eq!(
@@ -131,6 +131,39 @@ fn a_member_of_a_node_is_a_field_of_the_record_std_gives_its_kind() {
         [
             "`to` names nothing: the record `std.core.op_node` has no member of that name",
             "`input` names nothing: the variant `std.language.node_kind.machine` has no members"
+        ]
+    );
+}
+
+#[test]
+fn a_word_of_the_language_names_a_member_after_what_holds_it_and_no_import() {
+    let jobs = "# fair\npub enum returns = result | read\npub record page { input: int, n: int }\n";
+    let folder = "# fair\npub fn one(n: int) → int = n + 1\n";
+    let user = "# fair\nuse jobs { returns, page }\nuse jobs.input { one }\nfn f(p: page) → returns = match one(p.input) | 1 → returns.result | _ → returns.read\n  rule r must then result = returns.result ⇔ p.input = 0\nfn g(n: int) → page = page { input = n, n = one(n) }\n";
+    let clean = design(
+        std(),
+        &[
+            ("jobs/defs.fair", jobs),
+            ("jobs/input/input.fair", folder),
+            ("use.fair", user),
+        ],
+    );
+    assert_eq!(errors(&clean), []);
+    let brings = format!("{user}use jobs.input\n");
+    let read = design(
+        std(),
+        &[
+            ("jobs/defs.fair", jobs),
+            ("jobs/input/input.fair", folder),
+            ("use.fair", &brings),
+        ],
+    );
+    let found: Vec<_> = errors(&read).into_iter().map(|(_, text)| text).collect();
+    assert_eq!(
+        found,
+        [
+            "`input` is the word for the op's input, so no `use` brings in the folder `jobs.input`: \
+             write it after what holds it"
         ]
     );
 }

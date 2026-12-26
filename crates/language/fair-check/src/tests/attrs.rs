@@ -59,7 +59,7 @@ fn a_value_that_widens_the_one_it_inherits_breaks_with_both_values() {
             .iter()
             .filter_map(|row| match row.outcome() {
                 Outcome::Asked { decided, .. } => decided.shown(),
-                Outcome::NotAsked(_) => None,
+                Outcome::Held { .. } | Outcome::NotAsked(_) => None,
             });
         widens.collect::<Vec<_>>()
     });

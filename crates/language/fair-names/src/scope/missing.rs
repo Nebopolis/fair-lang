@@ -5,7 +5,8 @@ use fair_lang_base::{Diagnosed, ErrorCode, Reported, Span, error_code};
 
 use super::Wants;
 use crate::codes::NamesCode;
-use crate::symbols::{Group, InterfaceId, Sym, Symbols, VariantId};
+use crate::symbols::forms::FormLocal;
+use crate::symbols::{Group, InterfaceId, Sym, SymbolKind, Symbols, VariantId};
 
 /// Why a name written names no symbol. A stage that misses a name writes
 /// one, and names words it.
@@ -59,8 +60,26 @@ pub enum Miss {
         /// What the file sees by the name already.
         with: Sym,
     },
+    /// It is a word of the language, which alone names nothing declared.
+    Word {
+        /// The word.
+        word: FormLocal,
+        /// What the line would have it name.
+        by: WordUse,
+    },
     /// What it rests on has an error of its own, which is the one shown.
     Broken(Reported),
+}
+
+/// What a line that writes a word of the language would have it name.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Diagnosed)]
+pub enum WordUse {
+    /// It reads the word where no form binds it.
+    Reads,
+    /// It declares a node of the kind by the word.
+    Declares(SymbolKind),
+    /// It brings the node into a file by the word.
+    Brings(Sym),
 }
 
 impl Miss {
@@ -72,12 +91,19 @@ impl Miss {
             | Miss::NoMember { .. }
             | Miss::NoMembers { .. }
             | Miss::NotA { .. }
+            | Miss::Word {
+                by: WordUse::Reads, ..
+            }
             | Miss::Broken(_) => error_code!(NamesCode::Unresolved),
             Miss::Private { .. } => error_code!(NamesCode::Private),
             // An ambiguous variant is shown as `names.ambiguous` where a name alone names it.
-            Miss::Ambiguous { .. } | Miss::Clash { .. } | Miss::Core { .. } => {
-                error_code!(NamesCode::Clash)
-            }
+            Miss::Ambiguous { .. }
+            | Miss::Clash { .. }
+            | Miss::Core { .. }
+            | Miss::Word {
+                by: WordUse::Declares(_) | WordUse::Brings(_),
+                ..
+            } => error_code!(NamesCode::Clash),
             Miss::Twice { .. } => error_code!(NamesCode::Twice),
         }
     }
@@ -97,6 +123,7 @@ impl Miss {
             | Miss::Twice { .. }
             | Miss::Core { .. }
             | Miss::Clash { .. }
+            | Miss::Word { .. }
             | Miss::Broken(_) => self.code(),
         }
     }
@@ -128,7 +155,8 @@ impl Miss {
             | Miss::NotA { .. }
             | Miss::Twice { .. }
             | Miss::Core { .. }
-            | Miss::Clash { .. } => Reported::new(code, at, self.says(name, symbols).into()),
+            | Miss::Clash { .. }
+            | Miss::Word { .. } => Reported::new(code, at, self.says(name, symbols).into()),
         }
     }
 
@@ -146,7 +174,8 @@ impl Miss {
             | Miss::NotA { .. }
             | Miss::Twice { .. }
             | Miss::Core { .. }
-            | Miss::Clash { .. } => None,
+            | Miss::Clash { .. }
+            | Miss::Word { .. } => None,
         }
     }
 
@@ -164,6 +193,7 @@ impl Miss {
             | Miss::Twice { .. }
             | Miss::Core { .. }
             | Miss::Clash { .. }
+            | Miss::Word { .. }
             | Miss::Broken(_) => false,
         }
     }
@@ -182,6 +212,7 @@ impl Miss {
             | Miss::Twice { .. }
             | Miss::Core { .. }
             | Miss::Clash { .. }
+            | Miss::Word { .. }
             | Miss::Broken(_) => false,
         }
     }
@@ -200,6 +231,7 @@ impl Miss {
             | Miss::Twice { .. }
             | Miss::Core { .. }
             | Miss::Clash { .. }
+            | Miss::Word { .. }
             | Miss::Broken(_) => false,
         }
     }
@@ -274,6 +306,25 @@ impl Miss {
                 .text(kind(with))
                 .text(" ")
                 .cite(path(with)),
+            Miss::Word { word, by } => {
+                let head = head().text(" is the word for ").text(word.stands_for());
+                match by {
+                    WordUse::Reads => head.text(
+                        ", and nothing here gives one: a variant, a field or an op of that name \
+                         is written after what holds it",
+                    ),
+                    WordUse::Declares(of) => head
+                        .text(", so no ")
+                        .text(of.text())
+                        .text(" takes the name: rename it"),
+                    WordUse::Brings(found) => head
+                        .text(", so no `use` brings in the ")
+                        .text(kind(found))
+                        .text(" ")
+                        .cite(path(found))
+                        .text(": write it after what holds it"),
+                }
+            }
         }
     }
 }

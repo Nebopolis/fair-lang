@@ -1398,12 +1398,12 @@ machine m of gun over State.phase initial idle otherwise refuse
                 "\
 # fair
 enum phase = checking | settled
-enum event = result | landed
+enum event = told | landed
 record look {{ phase: phase, seen: int, asked: int, failed: bool }}
 effect hear writes failed
   rule r_hear must then failed'
 machine m over look.phase on event initial checking otherwise stay
-  checking on result → stay do hear
+  checking on told → stay do hear
   checking on landed
     | {stays} → stay
     | else → settled

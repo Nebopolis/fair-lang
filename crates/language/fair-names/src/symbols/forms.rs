@@ -1,12 +1,13 @@
 //! How a name is read where a type or a value is asked, each a public
 //! enum: a stage that translates the form matches it.
 
+use fair_base::Name;
 use fair_lang_base::{Diagnosed, Leaf};
 
 use super::{
     AliasId, BoundName, ConstId, EachId, EffectId, EnumId, FieldId, FnId, Group, InterfaceId,
-    MachineId, MethodId, OpId, ParamId, RecordId, SubsetId, TypeParamId, UnitId, ValueId, VarId,
-    VariantId,
+    MachineId, MethodId, OpId, ParamId, RecordId, SubsetId, SymbolKind, TypeParamId, UnitId,
+    ValueId, VarId, VariantId,
 };
 
 /// What a step changes and a term reads.
@@ -43,6 +44,60 @@ pub enum FormLocal {
 }
 
 impl FormLocal {
+    /// The words of the language a design writes. A machine's instance is
+    /// written by no word.
+    const WORDS: [FormLocal; 5] = [
+        FormLocal::SelfValue,
+        FormLocal::Result,
+        FormLocal::Input(0),
+        FormLocal::Answer,
+        FormLocal::This,
+    ];
+
+    /// The word `name` spells, which alone names nothing a design declares.
+    #[must_use]
+    pub fn reserved(name: &Name) -> Option<FormLocal> {
+        let spells = |word: &FormLocal| name.as_str() == <&str>::from(*word);
+        FormLocal::WORDS.into_iter().find(spells)
+    }
+
+    /// The word that keeps `name` from a declaration of `kind`: none for
+    /// one a design names after what holds it.
+    #[must_use]
+    pub(crate) fn keeps(name: &Name, kind: SymbolKind) -> Option<FormLocal> {
+        let bare = match kind {
+            SymbolKind::Module
+            | SymbolKind::Section
+            | SymbolKind::Variant
+            | SymbolKind::Subset
+            | SymbolKind::Field
+            | SymbolKind::Op
+            | SymbolKind::Method
+            | SymbolKind::Provision
+            | SymbolKind::Answer
+            | SymbolKind::FormName => false,
+            SymbolKind::Record
+            | SymbolKind::Enum
+            | SymbolKind::Alias
+            | SymbolKind::Unit
+            | SymbolKind::Const
+            | SymbolKind::Var
+            | SymbolKind::Fn
+            | SymbolKind::Effect
+            | SymbolKind::Machine
+            | SymbolKind::Rule
+            | SymbolKind::Interface
+            | SymbolKind::Component
+            | SymbolKind::Value
+            | SymbolKind::TypeParam
+            | SymbolKind::Param
+            | SymbolKind::Each
+            | SymbolKind::Ranged
+            | SymbolKind::Bind => true,
+        };
+        FormLocal::reserved(name).filter(|_| bare)
+    }
+
     /// What its name stands for, as a finding words it.
     #[must_use]
     pub const fn stands_for(self) -> &'static str {

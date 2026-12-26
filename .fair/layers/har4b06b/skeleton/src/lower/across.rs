@@ -12,7 +12,7 @@ use fair_sema::model::handles::{DefinitionRefinement, Kept, Refinement, StepRef}
 
 use super::scope::Satisfied;
 use super::steps::{confirmed, confirmed_taking};
-use super::{Asking, Concluding, KeepsCalls, Solving, Source};
+use super::{Asking, Concluding, KeepsCalls, NoTerm, Solving, Source};
 use crate::goal::KeepsLimit;
 use crate::verdict::{Concluded, Evidence, UnmetCall, Witness};
 
@@ -95,6 +95,15 @@ pub(crate) fn call_precondition<'m, 'e, 's, H: Clone>(
     w: &mut Asking<'m, 'e, 's>,
     s: &mut Session<'m, 'e, 's, H>,
     check: &CallCheck<'m>,
+) -> Concluding<'m> {
+    todo!()
+}
+
+/// Asks the solver whether a `do` list says the order of each two calls the
+/// step makes both of, where the order changes what the step leaves.
+pub(crate) fn in_order<'m, 'e, 's, H: Clone>(
+    w: &mut Asking<'m, 'e, 's>,
+    s: &mut Session<'m, 'e, 's, H>,
 ) -> Concluding<'m> {
     todo!()
 }

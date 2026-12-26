@@ -2163,8 +2163,8 @@ enum st = idle | ready
 enum ev = answer | halt
 var it: st
 machine m over it on ev initial idle
-  idle on answer → ready
-  ready on answer → stay
+  idle on ev.answer → ready
+  ready on ev.answer → stay
   idle, ready on halt → idle
 interface Files
   op Has(int) → bool
@@ -2173,15 +2173,15 @@ fn asks(f: Files, m: int) → bool = f.Has(m)
   rule t_asked must when f.Has(m) then m = 1
   rule f_always must then m = 1
 
-=== y6_an_enum_named_as_what_a_function_gives
-enum result = one | two | three
+=== y6_an_enum_named_as_what_a_binder_binds
+enum shelf = one | two | three
   subset items = one | two
-const uno: result = result.one
-const due: result = result.two
-record page { items: set[result] }
+const uno: shelf = shelf.one
+const due: shelf = shelf.two
+record page { items: set[shelf] }
 fn made → page = page { items = { uno } }
-  rule t_first must then uno ∈ result.items
-  rule f_second must then due ∈ result.items
+rule t_first must then ∀ shelf ∈ [made] · uno ∈ shelf.items
+rule f_second must then ∀ shelf ∈ [made] · due ∈ shelf.items
 
 === y7_the_name_of_a_value_of_an_enum
 enum kind = top_level | inner

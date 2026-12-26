@@ -25,7 +25,7 @@ use fair_value::{Interim, MemberPath, NoValue, Value};
 
 use super::forms::known_of;
 use super::handles::Why;
-use super::session::{DeclaredOf, Interpreting, Meaning, Meant, Standing};
+use super::session::{DeclaredOf, Meaning, Meant, Session};
 use super::theory::World;
 
 /// The set of the nodes `each`.
@@ -33,7 +33,7 @@ fn nodes(each: impl IntoIterator<Item = Sym>) -> Value {
     todo!()
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// The attribute of the type `record` that the attributes `chain`
     /// make, the nearest first: each field from the nearest that gives it,
     /// or else its default.

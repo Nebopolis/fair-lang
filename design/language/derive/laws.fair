@@ -4,13 +4,13 @@ use std.sets
 section what_an_accepted_derive_holds
 
 rule an_accepted_walk_is_of_a_known_shape_and_version must then (
-  ∀ input ∈ DeriveInput
+  ∀ item ∈ DeriveInput
   · (
     ∀ version ∈ text?
     · (
-      match parts(input, version)
+      match parts(item, version)
       | Result.err → true
-      | Result.ok → input.shapes ≠ none ∧ (version = none ∨ version ∈ input.params)
+      | Result.ok → item.shapes ≠ none ∧ (version = none ∨ version ∈ item.params)
     )
   )
 )
@@ -223,8 +223,8 @@ rule a_bare_version_marked_text_is_refused must then (
   )
 )
 rule a_leaf_walks_nothing must then (
-  ∀ input ∈ DeriveInput
-  · match leaf(input) | Result.err → true | Result.ok { @value } → value.walked = []
+  ∀ item ∈ DeriveInput
+  · match leaf(item) | Result.err → true | Result.ok { @value } → value.walked = []
 )
 rule an_enum_that_asks_nothing_more_is_taken must then (
   ∀ asked ∈ IsAsked

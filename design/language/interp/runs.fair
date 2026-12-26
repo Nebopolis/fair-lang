@@ -53,6 +53,24 @@ rule a_run_breaks_a_rule_only_by_what_the_design_says must then (
   ∀ broke ∈ Breaking · said_of(broke) = Said.broke ⇔ ¬ broke.ruled_out ∧ ¬ broke.unsure
 )
 
+fn said_of_taking(is_ruled_out: bool, stops_at: Said?) → Said = (
+  match (is_ruled_out, stops_at)
+  | (true, _) → Said.refused
+  | (false, @why) when why ≠ none → why
+  | _ → Said.held
+)
+  rule a_state_a_rule_rules_out_shows_no_step must when is_ruled_out then result ≠ Said.held
+
+enum Seeks = a_break | a_table | a_case_it_holds_at
+
+fn is_given_a_value(seeks: Seeks, is_left_open: bool) → bool = (
+  ¬ is_left_open ∨ seeks = Seeks.a_case_it_holds_at
+)
+  rule what_the_design_says_nothing_of_breaks_no_goal must when (
+    is_left_open ∧ seeks = Seeks.a_break
+  ) then ¬ result
+  rule any_value_may_show_a_case_it_holds_at must when seeks = Seeks.a_case_it_holds_at then result
+
 enum Waited = ends | stuck | unseen
 
 fn waited(stuck_surely: bool, stuck_at_all: bool, sure_run: bool, larger_says_more: bool) → Waited

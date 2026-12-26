@@ -37,7 +37,7 @@ pub fn written_value(t: TermRef) → Interim? ∈ Interim? where (
       | none → (∃ part ∈ t.parts · written_value(part) = none)
       | _ → false
     )
-    | operation { how = coerce { changes_value = false } } → (
+    | operation { how = coerce { changes_value = false, etc } } → (
       self = (match t.parts | [@inner] → written_value(inner) | _ → none)
     )
     | operation { how = neg } → (
@@ -56,7 +56,7 @@ fn reads_nothing(form: Form) = (
   | known { etc } → true
   | operation { how = neg } → true
   | operation { how = written_out { etc } } → true
-  | operation { how = coerce { @changes_value } } → ¬ changes_value
+  | operation { how = coerce { @changes_value, etc } } → ¬ changes_value
   | operation { how = make { @plain, etc } } → plain
   | _ → false
 )

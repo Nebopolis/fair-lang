@@ -1355,9 +1355,10 @@ impl<'m> StepRef<'m> {
         todo!()
     }
 
-    /// Whether its list of calls holds any entry, a call or not.
+    /// Whether some rule may say what it does: one of an entry of its list of
+    /// calls, or one that serves its op.
     #[must_use]
-    pub fn has_calls(&self) -> bool {
+    pub fn may_be_ruled(&self) -> bool {
         todo!()
     }
 

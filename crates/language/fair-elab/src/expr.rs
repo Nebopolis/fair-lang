@@ -122,17 +122,6 @@ impl<'p> TypeFold<'p> for HeadedByLocal<'_, '_, '_> {
     }
 }
 
-/// How a finding on a name that reads two ways starts where the form read
-/// gives it the meaning `word`.
-fn said_of_word(name: &Name, word: FormLocal) -> CitedText<Cited> {
-    CitedText::new()
-        .text("`")
-        .text(name.as_str())
-        .text("` is both the word for ")
-        .text(word.stands_for())
-        .text(" and the ")
-}
-
 impl<'a> Elab<'_, 'a> {
     pub(super) fn peel(&mut self, ty: OpenTy) -> OpenTy {
         let at = self.types.settle(ty);
@@ -242,49 +231,6 @@ impl<'a> Elab<'_, 'a> {
     pub(super) fn local_named(&self, name: &Name) -> Option<BuiltLocal> {
         let nearest = self.draft.env.iter().rev().find(|(bound, _)| bound == name);
         nearest.map(|(_, local)| *local)
-    }
-
-    /// The word of the language that `local` binds under the name `name`: none
-    /// where the design chose the name, as an op's parameter.
-    fn word_of(&self, name: &Name, local: BuiltLocal) -> Option<FormLocal> {
-        let word = self.draft.build.local_word(local)?;
-        (name.as_str() == <&str>::from(word)).then_some(word)
-    }
-
-    /// The error of the name `name` at `node` where it is a word of the form
-    /// read, as `result` in a rule, and also a parameter, a machine's member,
-    /// a binder's name or a pattern's: none of them has another spelling, so
-    /// none hides another.
-    fn word_bound_again(&mut self, name: &Name, node: NodeRef) -> Option<Reported> {
-        let build = &self.draft.build;
-        let symbols = self.types.tables().0.names().symbols();
-        let mut bound = self.draft.env.iter().rev().filter(|(one, _)| one == name);
-        let word = (bound.clone()).find_map(|(_, local)| self.word_of(name, *local))?;
-        // An op's receiver is `self` itself, which a `where` inside it reads anew.
-        let of_line = (self.draft.params.iter().map(|(of, _)| of.symbol()))
-            .chain(self.draft.each.keys().map(|of| of.symbol()))
-            .filter(|_| word != FormLocal::SelfValue);
-        let other = (bound.find(|(_, local)| build.local_word(*local).is_none()))
-            .map(|(_, local)| build.local_symbol(*local))
-            .or_else(|| {
-                of_line
-                    .into_iter()
-                    .find(|of| symbols.get(*of).name() == name)
-            })?;
-        let kind = other.kind().text();
-        let what = said_of_word(name, word)
-            .text(kind)
-            .text(" ")
-            .cite(symbols.path(other))
-            .text(": rename the ")
-            .text(kind);
-        let span = self.types.tables().0.names().files().span(node);
-        let why = || Reported::new(error_code!(NamesCode::Ambiguous), span, what.into());
-        Some(
-            (self.draft.beside_word.entry(other))
-                .or_insert_with(why)
-                .clone(),
-        )
     }
 
     fn own_field(&mut self, name: &Name) -> Result<Option<FieldId>, Reported> {
@@ -870,30 +816,21 @@ impl<'a> Elab<'_, 'a> {
     ) -> Option<Reported> {
         let (among, _) = self.members_asked(name, hint)?;
         let member = *among.first()?;
-        let word = (self.local_named(name)).and_then(|local| self.word_of(name, local));
         let symbols = self.types.tables().0.names().symbols();
-        let first = match word {
-            Some(word) => said_of_word(name, word),
-            None => CitedText::new()
-                .text("`")
-                .text(name.as_str())
-                .text("` is both the ")
-                .text(scoped.kind().text())
-                .text(" ")
-                .cite(symbols.path(scoped))
-                .text(" and the "),
-        };
-        let what = first
+        let what = CitedText::new()
+            .text("`")
+            .text(name.as_str())
+            .text("` is both the ")
+            .text(scoped.kind().text())
+            .text(" ")
+            .cite(symbols.path(scoped))
+            .text(" and the ")
             .text(member.kind().text())
             .text(" ")
             .cite(symbols.path(member))
             .text(" asked here: write the ")
             .text(member.kind().text())
-            .text(" by its enum's path")
-            .text(match word {
-                Some(_) => ", or rename the variant where the word is meant",
-                None => ", or rename the other",
-            });
+            .text(" by its enum's path, or rename the other");
         let span = self.types.tables().0.names().files().span(node);
         Some(Reported::new(
             error_code!(NamesCode::Ambiguous),
@@ -1064,15 +1001,10 @@ impl<'a> Elab<'_, 'a> {
         let (head_slot, head) = path.head();
         let head_node = self.at(head_slot);
         let symbol = self.draft.build.local_symbol(local);
-        let mut names = vec![(head_node, Named::Names(symbol))];
-        if let Some(why) = self.word_bound_again(head, head_node) {
-            let members = path.members().iter();
-            names.extend(members.map(|(slot, _)| (self.at(*slot), Named::Missed(why.clone()))));
-            return (names, Reached::of_two_ways(why));
-        }
-        if path.alone().is_some()
-            && let Some(why) = self.two_ways(head, symbol, head_node, hint)
-        {
+        let names = vec![(head_node, Named::Names(symbol))];
+        // A word names nothing else, so no variant asked here is meant by it.
+        let may_name = path.alone().is_some() && FormLocal::reserved(head).is_none();
+        if may_name && let Some(why) = self.two_ways(head, symbol, head_node, hint) {
             return (names, Reached::of_two_ways(why));
         }
         (names, Reached::of_local(local))
@@ -1099,10 +1031,15 @@ impl<'a> Elab<'_, 'a> {
         if let Some(local) = self.local_named(head) {
             return self.local_reached(local, path, hint);
         }
-        if let (true, Some(found)) = (alone, self.event_named(head, hint)) {
+        // A word alone names no event and no field.
+        let word = FormLocal::reserved(head).is_some();
+        if alone
+            && !word
+            && let Some(found) = self.event_named(head, hint)
+        {
             return self.event(head, found, head_node, hint);
         }
-        let own = match self.own_field(head) {
+        let own = match if word { Ok(None) } else { self.own_field(head) } {
             Ok(own) => own,
             Err(why) => {
                 let named = Named::Missed(why.clone());
@@ -1133,7 +1070,7 @@ impl<'a> Elab<'_, 'a> {
             .map(|(slot, named)| (self.at(*slot), named.clone()))
             .collect();
         let here = self.at(split.last);
-        let last = if alone {
+        let last = if alone && !word {
             match self.asked_variant(head, steps.last, here, hint) {
                 Ok(found) => found,
                 Err((scoped, why)) => {

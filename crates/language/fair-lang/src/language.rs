@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
 use std::sync::Arc;
 
-use fair_base::{DeclaredCode, Name, NodePath, Twice};
+use fair_base::{DeclaredCode, Digest, Name, NodePath, Twice};
 use fair_check::EachBelow;
 use fair_deliver::Kinds;
 use fair_edit::{DesignFiles, DesignTexts as _, SpanIndex, TextOfDesign as _};
@@ -282,6 +282,12 @@ impl Std {
     /// What decides the goals of a design read over it.
     pub(crate) const fn each(&self) -> EachBelow {
         self.each
+    }
+
+    /// The digest of the text it was read from, with the projects it imports.
+    pub(crate) fn text_sum(&self) -> Digest {
+        let modules: Vec<(&Name, &str)> = self.loaded.modules().collect();
+        Digest::of(format!("{modules:?}{:?}", self.imports).as_bytes())
     }
 
     /// Std as read, which every design is read over.
