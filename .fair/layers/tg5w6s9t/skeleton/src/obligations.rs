@@ -63,9 +63,12 @@ pub enum ObligationStatus {
     Discharged,
     /// One or more checker findings failed on this rule.
     Failed,
-    /// The check does not show it: it is undecided, stated of an op with no body, checked up to
-    /// a size, a `may`, or not asked.
+    /// The check does not show it: it is undecided, states what a function with no body gives, is
+    /// checked up to a size, is a `may`, or is not asked.
     Open,
+    /// It says what a call of an effect, an op or a function with no body does. Every goal over
+    /// the call takes it as given, and the code alone can show it.
+    OfCall,
     /// Declared as an explicit external assumption.
     Assumption,
 }
@@ -100,6 +103,8 @@ pub struct DesignAudit {
     pub proved_rules: usize,
     /// Rules the check neither shows nor finds broken.
     pub open_rules: Vec<NodePath>,
+    /// Rules that say what a call does, which the code alone can show.
+    pub call_rules: Vec<NodePath>,
     /// Rules discharged `by assumption` or marked `observed.fact`.
     pub assumptions: Vec<NodePath>,
     /// Failed rules.
@@ -108,6 +113,14 @@ pub struct DesignAudit {
     pub total_machines: usize,
     /// Total transitions across all declared machines.
     pub total_transitions: usize,
+}
+
+impl DesignAudit {
+    /// How many rules there are, and what became of them, in words.
+    #[must_use]
+    pub fn rules_said(&self) -> String {
+        todo!()
+    }
 }
 
 /// One directed transition edge of a state machine.

@@ -74,7 +74,7 @@ fn is_the_same(names: &[&str], limits: ProverLimits, each: EachBelow) {
         let text = format!("# fair\n{text}");
         let [by_each, in_turn] = [&run, &std].map(|std| load(std, &[("a.fair", &text)]));
         let [checked, whole] =
-            [&by_each, &in_turn].map(|one| one.check_with_limits(None, Vec::new(), limits));
+            [&by_each, &in_turn].map(|one| one.check_with_limits(Vec::new(), limits));
         assert_eq!(checked.findings(), whole.findings(), "{name}");
         assert_eq!(checked.open(), whole.open(), "{name}");
         if limits.is_default() {
@@ -144,7 +144,7 @@ fn a_check_of_one_place_finds_there_what_the_whole_check_does() {
         .map(|(file, text)| (file.clone(), text.clone()))
         .collect();
     let design = Design::load(&std, files.clone());
-    let whole = design.check(None, Vec::new());
+    let whole = design.check(Vec::new());
     let mut some = 0;
     let mut paths: Vec<_> = (design.parts().iter())
         .filter_map(|part| part.as_node()?.label.path().cloned())
@@ -153,7 +153,7 @@ fn a_check_of_one_place_finds_there_what_the_whole_check_does() {
         ["shared", "one", "two", "two.below", "bad"].map(|name| name.parse().expect("a path")),
     );
     for path in &paths {
-        let alone = Design::load(&std, files.clone()).check_on(path, None, Vec::new());
+        let alone = Design::load(&std, files.clone()).check_on(path, Vec::new());
         let scoped = whole.scope(path).expect("it names a part");
         assert_eq!(
             alone.scope(path).expect("it names a part"),
@@ -164,7 +164,7 @@ fn a_check_of_one_place_finds_there_what_the_whole_check_does() {
     }
     assert!(some > 3, "the places have findings: {:?}", whole.findings());
     let nowhere = "two.gone".parse().expect("a path");
-    let nothing = design.check_on(&nowhere, None, Vec::new());
+    let nothing = design.check_on(&nowhere, Vec::new());
     assert_eq!(nothing.findings(), []);
     assert!(nothing.scope(&nowhere).is_err());
 }

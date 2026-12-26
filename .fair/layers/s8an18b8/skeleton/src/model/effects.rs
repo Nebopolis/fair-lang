@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use crate::elaborated::HasTerms;
-use crate::form::{Does, EffectParts};
+use crate::form::{BodyKey, Does, EffectParts};
 use crate::std_items::{GivenFn, Vocab};
 use crate::term::{Viewed, Viewing};
 use fair_base::NodePath;
@@ -18,7 +18,7 @@ use fair_names::symbols::{
     Callable, Doer, FnId, Group, Holder, MachineId, ParamId, RuleId, Sym, ValueId, VariantId,
 };
 use fair_syntax::NodeRef;
-use fair_terms::{CallRef, Callee, Passed, Provided, StepMade, TermId, TermRef, Terms};
+use fair_terms::{CallRef, Callee, Passed, Provided, ReadsAll, StepMade, TermId, TermRef, Terms};
 use fair_types::OpPlace;
 
 use super::applied::Applied;
@@ -91,12 +91,6 @@ impl Footprint {
         todo!()
     }
 
-    /// The places it reads, through each call it makes.
-    #[must_use]
-    pub(crate) const fn reads(&self) -> &Reach {
-        todo!()
-    }
-
     /// The places it writes: those its line names, and those each call
     /// of its `do` list writes. A function writes nothing.
     #[must_use]
@@ -120,6 +114,13 @@ impl Footprint {
     /// The calls of its `do` list, in order.
     #[must_use]
     pub(crate) fn does(&self) -> &[CallSite] {
+        todo!()
+    }
+
+    /// Whether it has a `do`, which alone makes its calls: a rule beside one
+    /// only reads them.
+    #[must_use]
+    pub(crate) fn lists_calls(&self) -> bool {
         todo!()
     }
 }
@@ -183,6 +184,18 @@ impl Effects {
     /// The signature of `of`, if `of` is a modelled callee of a layer under this one.
     #[must_use]
     pub(crate) fn try_signature(&self, of: Callee) -> Option<&Footprint> {
+        todo!()
+    }
+
+    /// Whether `body` is a rule of an effect or a writing definition with a
+    /// `do`, which only reads the calls the list makes.
+    pub(crate) fn lists_calls_of<L: HasTerms>(&self, body: BodyKey, layer: &L) -> bool {
+        todo!()
+    }
+
+    /// Whether `doer` has a `do`. One that gives a value makes no step, so
+    /// it has no signature of one and no `do`.
+    pub(crate) fn lists_calls(&self, doer: Doer) -> bool {
         todo!()
     }
 
@@ -264,6 +277,11 @@ impl Site {
         todo!()
     }
 
+    /// What it calls.
+    pub(crate) const fn callee(&self) -> Callee {
+        todo!()
+    }
+
     /// The call, made where the parameters of the body it is written in
     /// are the arguments of `outer`: each argument's place as the outer
     /// call's caller names it.
@@ -278,6 +296,31 @@ impl Site {
     pub fn carry(&self, callee: &Reach, writes: bool) -> Reach {
         todo!()
     }
+
+    /// Each thing the call touches of what its callee reaches.
+    pub(crate) fn touches(&self, callee: &Reach) -> Vec<Touch> {
+        todo!()
+    }
+}
+
+/// One thing that a call touches of what its callee reads or writes.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Touch {
+    /// This place.
+    At(Place),
+    /// What its argument of this number is, which names no place.
+    Given(usize),
+    /// Some place, which nothing says.
+    Somewhere,
+}
+
+/// What a call touches.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Touches {
+    /// What it reads.
+    pub reads: Vec<Touch>,
+    /// What it writes.
+    pub writes: Vec<Touch>,
 }
 
 /// A signature as its own body gives it, before its calls are followed.
@@ -344,6 +387,18 @@ impl Place {
     }
 }
 
+/// The places that a call of `callee`, of which `rules` say what it does,
+/// names, and each call it makes or reads. A function that nothing describes
+/// is a value of what it is given, and what an op of another component reads
+/// is no place of the caller's.
+pub(crate) fn named<L: HasTerms + ?Sized>(
+    layer: &L,
+    callee: Callee,
+    rules: impl Iterator<Item = RuleId>,
+) -> (Reach, Vec<Site>) {
+    todo!()
+}
+
 /// Each of the parameters `params`, read whole.
 fn own(params: &[ParamId]) -> Reach {
     todo!()
@@ -365,6 +420,9 @@ struct Walker<'l, L: ?Sized> {
     owner: Sym,
     /// The instance the body reads.
     doer: Place,
+    /// Whether a call that a step makes is read as one that names what it is
+    /// given, and not as one that may read every place.
+    by_name: bool,
     out: Drafted,
 }
 

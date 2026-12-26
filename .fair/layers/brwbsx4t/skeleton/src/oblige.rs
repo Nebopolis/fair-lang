@@ -3,6 +3,8 @@
 //! forms and their words, and the ledger reads every goal: a check
 //! supplies no proof of its own.
 
+use std::collections::BTreeSet;
+
 use crate::codes::GoalCode;
 use fair_base::{DeclaredCode, KindCode};
 use fair_interp::interp::interpreted::Interpreted;
@@ -13,10 +15,12 @@ pub(crate) use fair_prove::{
     Leaves, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, Reached, Starts,
     StillMeets, Taken,
 };
+use fair_sema::model::declared::kind;
 use fair_sema::model::handles::{Graded, StepRef};
-use fair_sema::route::DeclaredRange;
+use fair_sema::route::{DeclaredRange, NotAsked};
 use fair_syntax::{GradeWeight, NodeRef};
 
+use crate::layer::Cx;
 use crate::skipped::Skip;
 use crate::within::Subject;
 
@@ -204,6 +208,13 @@ impl<'m> Asked<'_, 'm> {
     }
 
     fn push(&mut self, about: About, step: Option<StepRef<'m>>, asked: Result<Obliged<'m>, Skip>) {
+        todo!()
+    }
+
+    /// Records why no goal is asked of each rule of `cx` that no entry is
+    /// about yet. One that rests on an error, which is shown as itself, has
+    /// none.
+    pub(crate) fn rest(&mut self, cx: &Cx<'m>) {
         todo!()
     }
 

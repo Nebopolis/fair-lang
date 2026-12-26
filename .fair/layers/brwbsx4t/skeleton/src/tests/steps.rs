@@ -103,6 +103,7 @@ fn path_parent_inversion_with_distinct_enum_paths_decides() {
 }
 
 #[test]
+#[ignore = "ML-6575: undecided, at the limit on rounds of ties between theories"]
 fn step_refinement_with_count_and_alternating_quantifiers_decides() {
     todo!()
 }

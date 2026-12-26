@@ -5,7 +5,7 @@
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![allow(clippy::expect_used, reason = "test helpers fail loudly")]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{
     DesignFile, DesignHome, DesignPath, FolderPath, Name, NodePath, RepoDir, TextFile,
@@ -75,6 +75,20 @@ fn explain_of_a_call_rule_shows_the_step_goal_undecided_and_not_holds() {
 
 #[test]
 fn a_rule_the_design_only_states_is_not_proved() {
+    todo!()
+}
+
+fn std_loaded() -> Std {
+    todo!()
+}
+
+#[test]
+fn each_rule_has_an_outcome_and_one_nothing_is_asked_of_says_so() {
+    todo!()
+}
+
+#[test]
+fn a_machine_that_takes_events_names_their_type() {
     todo!()
 }
 

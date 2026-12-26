@@ -89,7 +89,7 @@ fn made_lines_read_back_as_their_nodes_after_the_held_text_and_check() {
             .is_some_and(|kind| kind.is_interface())
     );
     assert_eq!(after.deliverables().iter().count(), 1);
-    let checked = after.check(None, Vec::new());
+    let checked = after.check(Vec::new());
     let errors: Vec<String> = (checked.findings().iter())
         .filter(|found| found.severity().is_error())
         .map(|found| format!("{} {}", found.at(), fair_base::Plainly(found.text())))
@@ -360,7 +360,7 @@ flow client → c { go, stop }
     );
 
     // The `steps.breaks` finding sentence names the breaking step.
-    let checked = minted.check(None, Vec::new());
+    let checked = minted.check(Vec::new());
     let breaks: Vec<String> = checked
         .findings()
         .iter()
@@ -451,7 +451,7 @@ rule r_broken must then ∀ n ∈ int · twice(n) = n
     let design = Design::load(&std, files.into_iter().collect());
     let minted = design.keyed_whole(None).expect("keyed").expect("minted");
 
-    let audit = minted.audit(&minted.check(None, Vec::new()));
+    let audit = minted.audit(&minted.check(Vec::new()));
     let names = |rules: &[fair_base::NodePath]| -> Vec<String> {
         rules.iter().map(ToString::to_string).collect()
     };
@@ -510,7 +510,7 @@ rule r_allowed may when go then t.state' = busy
         [(DesignFile::fair(design_path("a/x.fair")), design_text(text))].into();
     let design = Design::load(&std, files.into_iter().collect());
     let minted = design.keyed_whole(None).expect("keyed").expect("minted");
-    let checked = minted.check(None, Vec::new());
+    let checked = minted.check(Vec::new());
     let standings: Vec<String> = (minted.obligations(&checked).iter())
         .map(|one| format!("{} {}", one.rule, one.status))
         .collect();
@@ -554,7 +554,7 @@ fn a_machine_that_takes_events_names_their_type() {
         )]
         .into();
         let design = Design::load(&std, files.into_iter().collect());
-        let checked = design.check(None, Vec::new());
+        let checked = design.check(Vec::new());
         let codes = checked.findings().iter();
         codes
             .map(|one| one.key().code.to_string())
@@ -692,7 +692,7 @@ flow c → sink { item }
         .into();
         let design = Design::load(&std, files.into_iter().collect());
         let minted = design.keyed_whole(None).expect("keyed").expect("minted");
-        minted.check(None, Vec::new())
+        minted.check(Vec::new())
     };
 
     let clean = check_form("send(items')");

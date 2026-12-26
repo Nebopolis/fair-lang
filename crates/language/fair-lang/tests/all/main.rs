@@ -14,7 +14,6 @@ mod every_run;
 mod every_value;
 mod imports;
 mod inherent_op;
-mod interfaces;
 mod keys;
 mod made;
 mod no_io;

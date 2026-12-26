@@ -45,7 +45,7 @@ fn a_folder_named_as_a_key_keeps_its_rows() {
     let ids = minted(&load_at(&std, "packages/x.fair", JOBS, None));
     let keyed = load_at(&std, "packages/x.fair", JOBS, ids);
     assert!(keyed.fmt(None).expect("it formats").is_empty());
-    let checked = keyed.check(None, Vec::new());
+    let checked = keyed.check(Vec::new());
     let codes = checked.findings().iter().map(|one| one.key().code);
     assert_eq!(
         codes
@@ -535,7 +535,7 @@ fn ids_table_requires_exact_version_header_and_blocks_fmt_overwrite() {
     let mismatched = ok_text.replacen("# fair-ids 1", "# fair-ids 2", 1);
     let design = load(&std, fair, Some(design_text(&mismatched)));
     assert!(design.fmt(None).is_err());
-    let checked = design.check(None, Vec::new());
+    let checked = design.check(Vec::new());
     let shown: Vec<String> = checked.findings().iter().map(ToString::to_string).collect();
     assert_eq!(shown.len(), 1, "{shown:?}");
     assert!(shown[0].contains("# fair-ids 1"), "{shown:?}");

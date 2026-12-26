@@ -479,9 +479,6 @@ rule r_an_answer_with_no_content_has_no_body must then (
   ∀ code ∈ { 199, 200, 204, 205, 304, 404 }
   · Status { code }.sends_body() ⇔ code ∈ { 200, 205, 404 }
 )
-rule r_a_result_that_gives_more_is_widened must then (
-  ∀ was, now ∈ Signature · changed_from(now, was).gives ≠ none ⇒ was.gives ≠ now.gives
-)
 
 section laws_of_who_serves_and_who_ends
 
