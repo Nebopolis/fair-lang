@@ -17,10 +17,10 @@ use fair_value::Interim;
 use super::atom::{Atom, AtomOf};
 use super::handles::{Entity, Given, GivenOf, OpenOf, ReadOpen, Why};
 use super::parts::Says;
-use super::session::{Interpreting, LocalBound, Meaning, Meant, Opens, Standing};
+use super::session::{LocalBound, Meaning, Meant, Opens, Session};
 use super::theory::{Readout, World};
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// What `atom` stands for in this scope or one around it, with its type.
     pub(super) fn found_atom(&self, atom: &Atom) -> Option<(W::Value, TyId)> {
         self.layers().rev().find_map(|layer| {

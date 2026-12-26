@@ -79,18 +79,12 @@ impl Trusted {
 pub(crate) mod sealed {
     use std::rc::Rc;
 
-    use super::{Interpreting, StepPlan, World};
+    use super::StepPlan;
 
     /// Where a session stands, as this crate reads it.
     pub trait Standing<'m> {
         /// The step's plan, where the session stands across a step.
         fn plan(&self) -> Option<Rc<StepPlan<'m>>>;
-
-        /// Gives the domain the step the session stands across, if it is not
-        /// given yet; nothing where it stands across none.
-        fn give_step<W: World<'m>>(session: &mut Interpreting<'m, W, Self>, w: &mut W)
-        where
-            Self: super::Standing<'m> + Sized;
     }
 }
 
@@ -107,8 +101,6 @@ impl<'m> sealed::Standing<'m> for OverDesign {
     fn plan(&self) -> Option<Rc<StepPlan<'m>>> {
         None
     }
-
-    fn give_step<W: World<'m>>(_: &mut Interpreting<'m, W, Self>, _: &mut W) {}
 }
 
 impl Standing<'_> for OverDesign {}
@@ -122,8 +114,6 @@ impl<'m> sealed::Standing<'m> for OverMachine<'m, '_> {
     fn plan(&self) -> Option<Rc<StepPlan<'m>>> {
         None
     }
-
-    fn give_step<W: World<'m>>(_: &mut Interpreting<'m, W, Self>, _: &mut W) {}
 }
 
 impl<'m> Standing<'m> for OverMachine<'m, '_> {}
@@ -152,10 +142,6 @@ impl<H: std::fmt::Debug> std::fmt::Debug for Across<'_, H> {
 impl<'m, H> sealed::Standing<'m> for Across<'m, H> {
     fn plan(&self) -> Option<Rc<StepPlan<'m>>> {
         Some(Rc::clone(&self.plan))
-    }
-
-    fn give_step<W: World<'m>>(session: &mut Interpreting<'m, W, Self>, w: &mut W) {
-        session.ensure_taking(w);
     }
 }
 
@@ -1027,6 +1013,29 @@ pub(super) enum LongRanges {
 /// One goal's interpretation over the domain `W`, standing where `Over`
 /// says. It is opened once per goal and dropped with it.
 pub struct Interpreting<'m, W: World<'m>, Over: Standing<'m> = OverDesign> {
+    pub(super) session: Session<'m, W>,
+    /// What it was opened over.
+    pub(super) over: Over,
+}
+
+impl<'m, W: World<'m>, Over: Standing<'m>> std::ops::Deref for Interpreting<'m, W, Over> {
+    type Target = Session<'m, W>;
+
+    fn deref(&self) -> &Session<'m, W> {
+        &self.session
+    }
+}
+
+impl<'m, W: World<'m>, Over: Standing<'m>> std::ops::DerefMut for Interpreting<'m, W, Over> {
+    fn deref_mut(&mut self) -> &mut Session<'m, W> {
+        &mut self.session
+    }
+}
+
+/// One goal's interpretation over the domain `W`, wherever it stands: what
+/// interprets a term is compiled once for each domain, and not again for
+/// each thing a session is opened over.
+pub struct Session<'m, W: World<'m>> {
     /// The interpretation it is opened in: its natives, deliverables and
     /// law table.
     pub(super) within: &'m Interpreted,
@@ -1101,8 +1110,8 @@ pub struct Interpreting<'m, W: World<'m>, Over: Standing<'m> = OverDesign> {
     /// The case it reads the goal's inputs and its endless types at, where
     /// the goal is asked of one.
     pub(super) case: Option<Case<'m>>,
-    /// What it was opened over.
-    pub(super) over: Over,
+    /// The step's plan, where it stands across a step.
+    plan: Option<Rc<StepPlan<'m>>>,
 }
 
 /// A handle given when opening a session is of another model than the
@@ -1142,7 +1151,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         laws: Option<Trusted>,
         over: Over,
     ) -> Self {
-        Interpreting {
+        let session = Session {
             within,
             model: within.model(),
             trusted: laws,
@@ -1173,17 +1182,21 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             pins: Vec::new(),
             diverted: None,
             case: None,
-            over,
-        }
+            plan: over.plan(),
+        };
+        Interpreting { session, over }
     }
 
     /// This session, which reads each input of the goal and each endless
     /// type at `case`, where there is one.
     #[must_use]
-    pub(crate) fn at_case(self, case: Option<Case<'m>>) -> Self {
-        Interpreting { case, ..self }
+    pub(crate) fn at_case(mut self, case: Option<Case<'m>>) -> Self {
+        self.session.case = case;
+        self
     }
+}
 
+impl<'m, W: World<'m>> Session<'m, W> {
     /// Whether it is over a step or a state of a run a case takes.
     pub(super) fn in_run(&self) -> bool {
         self.case.as_ref().and_then(Case::event).is_some()
@@ -1317,13 +1330,22 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 
     /// The session, as the evaluation of a goal or of a model of one.
-    pub(crate) fn of_a_goal(self) -> Self {
-        Interpreting {
-            long_ranges: LongRanges::ByInts,
-            ..self
-        }
+    pub(crate) fn of_a_goal(mut self) -> Self {
+        self.session.long_ranges = LongRanges::ByInts;
+        self
     }
 
+    /// What evaluation computes with the values `model` gives, read over
+    /// this interpretation.
+    pub fn readback<'r>(
+        &'r self,
+        model: &'r mut dyn FoundModel<'m, W>,
+    ) -> ReadBack<'r, 'm, W, Over> {
+        ReadBack::over(self, model)
+    }
+}
+
+impl<'m, W: World<'m>> Session<'m, W> {
     /// How many frames are open, its own and those beneath it, which
     /// [`crate::eval::FRAMES`] bounds.
     pub(super) fn depth(&self) -> usize {
@@ -1349,7 +1371,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
 
 /// The frames of locals, opened and bound as [`crate::env::HasEnv`] opens
 /// and binds them.
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// What `with` gives in a frame headed `head` that binds `binds`,
     /// closed when `with` returns.
     pub(super) fn framed<R>(
@@ -1416,7 +1438,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// Gives the domain each law the goal may rest on that it was not
     /// given, and ties what each call of the step gave to the call: done
     /// before each question the domain asks.
@@ -1468,15 +1490,6 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// The scope the interpretation is in, to write to.
     pub(super) fn innermost_mut(&mut self) -> &mut Layer<'m, W> {
         self.inner.last_mut().unwrap_or(&mut self.outer)
-    }
-
-    /// What evaluation computes with the values `model` gives, read over
-    /// this interpretation.
-    pub fn readback<'r>(
-        &'r self,
-        model: &'r mut dyn FoundModel<'m, W>,
-    ) -> ReadBack<'r, 'm, W, Over> {
-        ReadBack::over(self, model)
     }
 
     /// Why a term has no meaning, as a domain is handed it.
@@ -1584,7 +1597,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
 
     /// The step's plan, where the session is across a step.
     pub(super) fn plan(&self) -> Option<Rc<StepPlan<'m>>> {
-        self.over.plan()
+        self.plan.clone()
     }
 
     /// The type of the instance the machine runs over, where the session
