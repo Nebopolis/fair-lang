@@ -791,7 +791,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 };
                 let by_one_that_may = takers.iter().map(|taker| {
                     self.on_machine(m, |w, mut s| {
-                        Machine::new(w, &mut s, m).is_taken_as_compared(state, *taker)
+                        Machine::new(w, &mut s, m).taken_as_compared(state, *taker)
                     })
                 });
                 let shown = std::iter::once_with(whatever_comes)
