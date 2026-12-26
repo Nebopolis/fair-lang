@@ -1509,6 +1509,21 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         };
                         said
                     }
+                    Pin::Allowed(answer) => {
+                        let Some(call) = of.callable().and_then(|of| s.promised_call(of)) else {
+                            continue;
+                        };
+                        let given: Vec<_> = args.iter().map(|(_, arg)| arg.clone()).collect();
+                        let ty = s.truth_ty()?;
+                        let one = Meant::known(Interim::from(EvalValue::Truth(*answer)), ty);
+                        let meets = s.meets_all(&call, &given, &one, t.at(), w)?;
+                        let holds = if *answer { meets } else { w.not(meets) };
+                        let value = Meant::answer_truth(holds, ty, w)?;
+                        Held {
+                            says: w.truth_of(true),
+                            same: s.equal(applied.clone(), value, t.at(), w)?,
+                        }
+                    }
                     Pin::Tried(nth) => {
                         let given: Vec<_> = args.iter().map(|(_, arg)| arg.clone()).collect();
                         let Some(value) = s.tried_at((of, *nth), &given, t.ty(), w)? else {

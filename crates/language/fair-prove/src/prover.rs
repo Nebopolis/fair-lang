@@ -1083,6 +1083,14 @@ impl<'p, 'a> BySolver<'p, 'a> {
             Sought::Held => None,
             Sought::Unsettled(why) => Some(why),
         };
+        let share = (self.budget.get() / 2).max(1);
+        if self.with_capped_budget(share, |s| s.fits_together(goal.rule))? {
+            return Ok(Concluded::Holds(Evidence::Stated {
+                open: goal.rule.reads_open(),
+                said_by: Vec::new(),
+                fits: Fits::Shown,
+            }));
+        }
         let undecided = match self.search_beside(goal.rule, &plan)? {
             Sought::Cannot(against) => return Ok(Concluded::Breaks(against)),
             Sought::Held => undecided,
@@ -1101,6 +1109,61 @@ impl<'p, 'a> BySolver<'p, 'a> {
             said_by: Vec::new(),
             fits: undecided.map_or(Fits::Shown, Fits::Undecided),
         }))
+    }
+
+    /// Whether each function and op with no body can be given one value at every call,
+    /// under which `law` and each fact linked to it hold: then none of them conflicts.
+    ///
+    /// # Errors
+    /// A fact rests on an error of the design, or the checker faulted.
+    fn fits_together(&self, law: Declared<'a, kind::Rule>) -> Result<bool, NoTerm<'a>> {
+        let facts = self.within.facts_with(law);
+        for mut gave in self.within.seeds(&facts) {
+            let mut fits = true;
+            for fact in &facts {
+                fits = fits && self.holds_with(*fact, &mut gave)?;
+            }
+            if fits {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether `fact` fails nowhere under `gave`, with a value added for each function
+    /// it reads that has none yet. What holds so holds whatever is added later.
+    fn holds_with(
+        &self,
+        fact: Declared<'a, kind::Rule>,
+        gave: &mut OpenValues,
+    ) -> Result<bool, NoTerm<'a>> {
+        /// How often values are added for one fact.
+        const ROUNDS: usize = 4;
+        let Some(contract) = fact.given_law() else {
+            return Ok(false);
+        };
+        let plan = Interpreting::<Solving<'_, '_, '_>, OverDesign>::stated_plan(contract);
+        for _ in 0..ROUNDS {
+            let failed = match self.fails_under(&plan, gave, Trusted::Shown) {
+                Ok(None) => self.unmet_contract(&plan, gave),
+                failed => failed,
+            };
+            let inputs = match failed {
+                Ok(None) => return Ok(true),
+                Ok(Some((inputs, _))) => inputs,
+                Err(NoTerm::Undecided(_)) => return Ok(false),
+                Err(why) => return Err(why),
+            };
+            let more = match self.holds_at(&plan, Some(&inputs), Trusted::Shown, Some(gave)) {
+                Ok(HeldAt::Can(more)) => more,
+                Ok(HeldAt::Cannot(_)) | Err(NoTerm::Undecided(_)) => return Ok(false),
+                Err(why) => return Err(why),
+            };
+            if !gave.complete(more) {
+                return Ok(false);
+            }
+        }
+        Ok(false)
     }
 
     /// What the search for values where a law of ops with no body cannot
@@ -1157,7 +1220,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
     ) -> Result<Sought<'a>, NoTerm<'a>> {
         /// How many values of its variables the search tries the law at.
         const ROUNDS: usize = 3;
-        let mut gave = match self.holds_at(plan, None, trusted) {
+        let mut gave = match self.holds_at(plan, None, trusted, None) {
             Ok(HeldAt::Can(gave)) => gave,
             Ok(HeldAt::Cannot(used)) => return self.cannot(plan, None, &used, Vec::new(), trusted),
             Err(why) => return Sought::unsettled(why),
@@ -1195,7 +1258,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             Ok(None) => return self.witnessed(law, plan, gave, trusted).map(Round::Ends),
             Err(why) => return Sought::unsettled(why).map(Round::Ends),
         };
-        match self.holds_at(plan, Some(&inputs), trusted) {
+        match self.holds_at(plan, Some(&inputs), trusted, None) {
             Ok(HeldAt::Can(held)) => Ok(Round::Again(held)),
             Ok(HeldAt::Cannot(used)) => {
                 let against = self.cannot(plan, Some(&inputs), &used, reads, trusted);
@@ -1299,7 +1362,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
     ) -> Result<Option<Witness<'a>>, NoTerm<'a>> {
         // Asked to hold at some values of its variables, it is given at each of
         // its calls there as a law.
-        let used = match self.holds_at(plan, None, Trusted::All) {
+        let used = match self.holds_at(plan, None, Trusted::All, None) {
             Ok(HeldAt::Cannot(used)) => used,
             Ok(_) | Err(NoTerm::Undecided(_)) => return Ok(None),
             Err(why) => return Err(why),
@@ -1334,7 +1397,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
         let mut shown = match self.unmet_contract(plan, gave) {
             Ok(None) => true,
             // Another value may meet the contract and the law there, or none may.
-            Ok(Some((inputs, reads))) => match self.holds_at(plan, Some(&inputs), trusted) {
+            Ok(Some((inputs, reads))) => match self.holds_at(plan, Some(&inputs), trusted, None) {
                 Ok(HeldAt::Cannot(used)) => {
                     return self.cannot(plan, Some(&inputs), &used, reads, trusted);
                 }
@@ -1425,17 +1488,19 @@ impl<'p, 'a> BySolver<'p, 'a> {
     }
 
     /// Whether the law `plan` reads can hold, at `inputs` where they are
-    /// some: what the ops with no body gave where it can, or the givens
-    /// that show it cannot.
+    /// some, and while the ops with no body give what `held` says: what they
+    /// gave where it can, or the givens that show it cannot.
     fn holds_at(
         &self,
         plan: &SkolemPlan<'a>,
         inputs: Option<&[EvalValue]>,
         trusted: Trusted,
+        held: Option<&OpenValues>,
     ) -> Result<HeldAt<'a>, NoTerm<'a>> {
         let held = self.solve(|w| {
             let mut s = Interpreting::over(self.within, trusted);
             s.take_shown(self.shown);
+            s.pin_open(held.cloned().unwrap_or_default());
             let asked = s.rule_truth_stated(plan, inputs, w.domain());
             let mut gave = OpenValues::default();
             let satisfied = w.satisfy(&mut s, asked, KeepsCalls::Kept, |read, _| {

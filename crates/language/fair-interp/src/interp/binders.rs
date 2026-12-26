@@ -438,7 +438,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         binder: &Binder<Viewed<'m>>,
         w: &mut W,
     ) -> Meaning<'m, W> {
-        let (quant, vars, over, filter) = binder_common(binder);
+        let (quant, _, over, filter) = binder_common(binder);
         if let (Binding::Some, Binder::Value { body, .. }) = (quant, binder)
             && self.head().reading == CallReading::Make
             && names_calls(self.model, t)
@@ -447,19 +447,76 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return self.one_of(t, frames, (filter, *body), w);
         }
         let members = self.members_of(over, w)?;
-        let folded = self.folded_binder(t, binder, &members, w);
+        let Some(gathered) = self.diverted.take() else {
+            return self.over_members(t, binder, &members, w);
+        };
+        // What is gathered of a member means nothing outside the binder, so it is asked of each.
+        let of_each = self.gathered_of_each(t, binder, &members, w);
+        self.diverted = Some(Vec::new());
+        let meant = self.over_members(t, binder, &members, w);
+        let of_each = self.truth_or_failed(of_each, w);
+        self.diverted = Some(gathered.into_iter().chain([of_each]).collect());
+        meant
+    }
+
+    /// That what [`Self::divert_pinned`] gathers of each member the binder `binder` of
+    /// `t` reads holds, of its body only where its filter takes the member.
+    fn gathered_of_each(
+        &mut self,
+        t: TermRef<'m>,
+        binder: &Binder<Viewed<'m>>,
+        members: &Members<'m, W>,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let (_, vars, _, filter) = binder_common(binder);
+        let bodies: Vec<TermRef<'m>> = match binder {
+            Binder::Value { body, .. } => vec![*body],
+            Binder::ByKeys { keys, .. } => keys.iter().map(|(key, _)| *key).collect(),
+        };
+        let (over, known) = self.ranging(members, true, t.at(), w)?;
+        let scope = self.member_scope(t, vars).knowing(known);
+        let mut each = |w: &mut W, members: &[W::Value]| -> W::Truth {
+            let holds = self.in_member_read(&scope, members, w, |s, w| {
+                s.diverted = Some(Vec::new());
+                let taken = filter.map(|filter| {
+                    let taken = s.truth_term(filter, w);
+                    s.truth_or_failed(taken, w)
+                });
+                let of_filter = s.diverted.replace(Vec::new()).unwrap_or_default();
+                for body in bodies.iter().copied() {
+                    let _ = s.meant(body, w);
+                }
+                let of_body = truths::all(s.diverted.take().unwrap_or_default(), w);
+                let of_body = Self::vacuously(true, taken, of_body, w);
+                truths::all(of_filter.into_iter().chain([of_body]).collect(), w)
+            });
+            self.truth_or_failed(holds, w)
+        };
+        Ok(w.every(over, vars.len(), &mut each))
+    }
+
+    /// What the binder `binder` of `t` gives over `members`.
+    fn over_members(
+        &mut self,
+        t: TermRef<'m>,
+        binder: &Binder<Viewed<'m>>,
+        members: &Members<'m, W>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let (quant, vars, _, filter) = binder_common(binder);
+        let folded = self.folded_binder(t, binder, members, w);
         let known = folded.map(|folded| Meant::known(Interim::from(folded), t.ty()));
         known.or_ask(|| match binder {
             Binder::Value { body, .. } => match quant {
-                Binding::Every => self.tested(t, (vars, filter, *body), &members, true, w),
-                Binding::Some => self.tested(t, (vars, filter, *body), &members, false, w),
-                Binding::Count => self.counted(t, (vars, filter, *body), &members, w),
-                Binding::Sum => self.summed(t, (vars, filter, *body), &members, w),
-                Binding::Each => self.imaged(t, (vars, filter, *body), &members, w),
-                Binding::Least => self.extremum(t, binder, &members, false, w),
-                Binding::Greatest => self.extremum(t, binder, &members, true, w),
+                Binding::Every => self.tested(t, (vars, filter, *body), members, true, w),
+                Binding::Some => self.tested(t, (vars, filter, *body), members, false, w),
+                Binding::Count => self.counted(t, (vars, filter, *body), members, w),
+                Binding::Sum => self.summed(t, (vars, filter, *body), members, w),
+                Binding::Each => self.imaged(t, (vars, filter, *body), members, w),
+                Binding::Least => self.extremum(t, binder, members, false, w),
+                Binding::Greatest => self.extremum(t, binder, members, true, w),
             },
-            Binder::ByKeys { greatest, .. } => self.extremum(t, binder, &members, *greatest, w),
+            Binder::ByKeys { greatest, .. } => self.extremum(t, binder, members, *greatest, w),
         })
     }
 

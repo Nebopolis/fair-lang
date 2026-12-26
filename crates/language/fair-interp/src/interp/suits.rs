@@ -134,6 +134,16 @@ pub(super) fn tries(model: &Modelled, of: ReadBy, rules: impl Iterator<Item = Ru
     beside(model, of, rules).len() + LEAST
 }
 
+/// The place of the least value of its type among those [`Session::tried_at`] knows for
+/// a call of `of`, of which `rules` state something.
+pub(super) fn first_least(
+    model: &Modelled,
+    of: ReadBy,
+    rules: impl Iterator<Item = RuleId>,
+) -> usize {
+    beside(model, of, rules).len()
+}
+
 /// A term of a contract that reads the call's inputs alone.
 #[derive(Clone)]
 struct Named<'m> {
@@ -374,7 +384,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// That `gives` is of the type `call` gives, and that each limit and each
     /// rule of the call holds of it: each read where those before it hold.
-    fn meets_all(
+    pub(super) fn meets_all(
         &mut self,
         call: &PromisedCall,
         args: &[Meant<'m, W>],

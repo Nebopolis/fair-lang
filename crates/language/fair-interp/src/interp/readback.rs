@@ -65,6 +65,9 @@ pub(super) enum Pin {
     Law(RuleId, usize),
     /// This one of the few values that may meet all that is stated of it.
     Tried(usize),
+    /// Of one that says whether something holds: this answer wherever its contract
+    /// allows it, and the other elsewhere.
+    Allowed(bool),
 }
 
 /// What a question holds the calls of what no body gives to: one value a
@@ -76,6 +79,18 @@ impl OpenValues {
     /// Keeps the value of each thing called whose symbol `keep` keeps.
     pub fn retain(&mut self, mut keep: impl FnMut(Sym) -> bool) {
         self.0.retain(|(by, _)| keep(Sym::from(*by)));
+    }
+
+    /// Takes from `more` what it holds each thing called to that this holds to nothing.
+    /// Whether there is any.
+    pub fn complete(&mut self, more: OpenValues) -> bool {
+        let known = self.0.len();
+        for (by, pin) in more.0 {
+            if !self.0.iter().any(|(one, _)| *one == by) {
+                self.0.push((by, pin));
+            }
+        }
+        self.0.len() > known
     }
 }
 
