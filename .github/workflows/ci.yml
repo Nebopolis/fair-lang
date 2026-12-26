@@ -130,10 +130,8 @@ jobs:
         run: |
           ./target/debug/fair fmt --check design
           ./target/debug/fair check design
-      - name: Verify example design
+      - name: Check the example design
         run: |
           ./target/debug/fair fmt --check examples/todo/design
-          ./target/debug/fair check examples/todo/design
-          ./target/debug/fair verify examples/todo/design --probes --require-coverage
-          ./target/debug/fair verify examples/todo/design --witnesses /tmp/todo.jsonl
-          ./target/debug/fair verify examples/todo/design --traces /tmp/todo.jsonl --require-coverage
+          ./target/debug/fair write-traces examples/todo/design /tmp/todo.jsonl
+          ./target/debug/fair check examples/todo/design --traces /tmp/todo.jsonl --probes --require-coverage

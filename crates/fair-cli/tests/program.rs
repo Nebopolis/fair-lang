@@ -55,26 +55,7 @@ fn fair(words: &[&str], path: &Path) -> (Option<i32>, String) {
 }
 
 #[test]
-fn an_emit_counts_each_script_it_keeps_for_z3() {
-    let scratch = Scratch::new().unwrap();
-    let design = design(&scratch).display().to_string();
-    let programs = scratch.path().join("programs");
-    let z3 = programs.join("z3");
-    write(&z3, "#!/bin/sh\necho unsat\n");
-    Disk::mark_shebang_executable(&z3).unwrap();
-    let out = scratch.path().join("out");
-    let named = out.display().to_string();
-    let words = ["verify", &design, "--z3", "--emit", &named];
-    let (_, said) = fair(&words, &programs);
-    let kept = Disk::files_under(&out, |_| false).unwrap().len();
-    assert!(
-        kept > 2 && said.contains(&format!("emitted {kept} files into {named}")),
-        "{kept}: {said}"
-    );
-}
-
-#[test]
-fn a_verify_stops_at_an_error_of_the_design() {
+fn no_trace_is_written_of_a_design_with_an_error() {
     let scratch = Scratch::new().unwrap();
     let far = "machine n over other.state on ev initial idle terminal busy otherwise refuse
   idle on go → busy
@@ -97,13 +78,13 @@ var other: item
         write(&design.join("x.fair"), &text);
         let trace = scratch.path().join("trace.jsonl");
         let (design, named) = (design.display().to_string(), trace.display().to_string());
-        let words = ["verify", &design, "--witnesses", &named];
+        let words = ["write-traces", &design, &named];
         let (code, said) = fair(&words, scratch.path());
         assert_eq!(code, Some(2), "{said}");
         assert!(
             said.contains("error[")
                 && said.contains(names)
-                && said.contains("nothing is verified while the design has an error")
+                && said.contains("no trace is written while the design has an error")
                 && !said.contains("passed"),
             "{said}"
         );

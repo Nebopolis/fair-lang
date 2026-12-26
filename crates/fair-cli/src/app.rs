@@ -19,13 +19,13 @@ use fair_lang::{
     ProverLimits, Query, Sameness, Std, View,
 };
 use fair_model::{
-    Found, Stands, Z3, carry_back_observations, covering_traces, load_probes_dir, probe_coverage,
-    run_probe, uncovered_reachable, verify_jsonl_trace_file_report, write_jsonl_trace_file,
+    carry_back_observations, covering_traces, load_probes_dir, probe_coverage, run_probe,
+    uncovered_reachable, verify_jsonl_trace_file_report, write_jsonl_trace_file,
 };
 use fair_os::{Disk, Places, WorkingTree};
 use serde::Serialize;
 
-use crate::cli::{CheckArgs, Cli, Command, OutputFrom};
+use crate::cli::{CheckArgs, Cli, Command, OutputFrom, OutsideArgs};
 use kept::Kept;
 
 mod kept;
@@ -264,43 +264,7 @@ fn answer(
     match command {
         Command::Check(args) => run_check(designs, &args, out, err),
         Command::Fmt { dir, check } => run_fmt(&dir, check, out, err),
-        Command::Verify {
-            dir,
-            traces,
-            witnesses,
-            require_coverage,
-            z3,
-            emit,
-            z3_seconds,
-            z3_std,
-            probes,
-            probes_dir,
-            write_probes,
-        } => {
-            let probe_args =
-                (probes || probes_dir.is_some() || write_probes).then_some(ProbeArgs {
-                    dir: probes_dir.as_deref(),
-                    write: write_probes,
-                });
-            run_verify(
-                designs,
-                &dir,
-                &VerifyArgs {
-                    traces: traces.as_deref(),
-                    witnesses: witnesses.as_deref(),
-                    require_coverage,
-                    z3: z3.then_some(Z3 {
-                        seconds: z3_seconds,
-                        std: z3_std,
-                        at_once: fair_os::cores(),
-                    }),
-                    emit: emit.as_deref(),
-                    probes: probe_args,
-                },
-                out,
-                err,
-            )
-        }
+        Command::WriteTraces { dir, out: to } => run_write_traces(designs, &dir, &to, out, err),
         Command::Questions {
             dir,
             known,
@@ -433,7 +397,7 @@ fn run_inspect(
         ),
         Command::Check { .. }
         | Command::Fmt { .. }
-        | Command::Verify { .. }
+        | Command::WriteTraces { .. }
         | Command::Questions { .. }
         | Command::Obligations { .. }
         | Command::Audit { .. }
@@ -545,7 +509,9 @@ fn run_check(
     err: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
     let mode = DeliverableMode::from_strict(args.strict_deliverables);
-    let (design, _, _) = designs.load(&args.dir, mode)?;
+    let (design, _, resolved) = designs.load(&args.dir, mode)?;
+    // Before the goals are asked, so what cannot be compared is refused at once.
+    let compared = Compared::of(&design, &resolved, &args.outside)?;
     let limits = prover_limits(args.work_limit, args.timeline_limit);
     let kept = designs.kept.as_ref();
     if let Some(kept) = kept.filter(|_| limits.is_default() && !args.fresh) {
@@ -612,8 +578,72 @@ fn run_check(
             files_read(&design)
         )?;
     }
+    out.write_all(&compared.out)?;
+    err.write_all(&compared.err)?;
 
-    Ok(if ok { Outcome::Pass } else { Outcome::Fail })
+    Ok(if ok && compared.agrees {
+        Outcome::Pass
+    } else {
+        Outcome::Fail
+    })
+}
+
+/// How a design stands to what is outside it.
+struct Compared {
+    /// Whether nothing departs from the design, and each thing that was asked was compared.
+    agrees: bool,
+    /// What it prints on standard output, after the findings of the check.
+    out: Vec<u8>,
+    /// What it prints on standard error, then.
+    err: Vec<u8>,
+}
+
+impl Compared {
+    /// `design`, read from the folder `dir`, with what `asked` names.
+    ///
+    /// # Errors
+    /// There is nothing to compare, or it does not read.
+    fn of(design: &Design, dir: &Path, asked: &OutsideArgs) -> Result<Compared, AppError> {
+        let mut compared = Compared {
+            agrees: true,
+            out: Vec::new(),
+            err: Vec::new(),
+        };
+        let runs_probes = asked.probes || asked.probes_dir.is_some() || asked.write_probes;
+        if asked.traces.is_none() && !runs_probes {
+            return Ok(compared);
+        }
+        let (out, err) = (&mut compared.out, &mut compared.err);
+        // An error hides what it breaks, so nobody can tell which machines are read whole.
+        if !design.errors().is_empty() {
+            writeln!(err, "nothing is compared while the design has an error")?;
+            compared.agrees = false;
+            return Ok(compared);
+        }
+        if let Some(traces) = &asked.traces {
+            let judge = judge_of_machines(design, dir)?;
+            compared.agrees &= report_traces(&judge, traces, asked.require_coverage, out, err)?;
+        }
+        if runs_probes {
+            compared.agrees &= run_probes(dir, design, asked, out, err)?;
+        }
+        Ok(compared)
+    }
+}
+
+/// What judges the state machines of `design`, read from the folder `dir`.
+///
+/// # Errors
+/// When the design declares no state machine.
+fn judge_of_machines<'d>(design: &'d Design, dir: &Path) -> Result<Judge<'d>, AppError> {
+    let judge = design.judge(|_| true);
+    if judge.machines().len() == 0 {
+        return Err(AppError(format!(
+            "the design in {} declares no state machine",
+            dir.display()
+        )));
+    }
+    Ok(judge)
 }
 
 fn run_fmt(
@@ -853,77 +883,6 @@ fn run_view(
     })
 }
 
-struct ProbeArgs<'a> {
-    dir: Option<&'a Path>,
-    write: bool,
-}
-
-struct VerifyArgs<'a> {
-    traces: Option<&'a Path>,
-    witnesses: Option<&'a Path>,
-    require_coverage: bool,
-    z3: Option<Z3>,
-    /// Where the scripts Z3 is asked are kept.
-    emit: Option<&'a Path>,
-    probes: Option<ProbeArgs<'a>>,
-}
-
-fn run_verify(
-    designs: &Designs,
-    dir: &Path,
-    args: &VerifyArgs<'_>,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> Result<Outcome, AppError> {
-    let (design, _, resolved_dir) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
-    // An error hides what it breaks, so nobody can tell which machines are read whole.
-    let errors = design.errors();
-    for error in &errors {
-        writeln!(err, "{error}")?;
-    }
-    if !errors.is_empty() {
-        let why = "nothing is verified while the design has an error";
-        return Err(AppError(why.to_owned()));
-    }
-    let mut ok = true;
-    if args.traces.is_some() || args.witnesses.is_some() {
-        let judge = design.judge(|_| true);
-        if judge.machines().len() == 0 {
-            return Err(AppError(format!(
-                "the design in {} declares no state machine, so there is nothing to verify",
-                dir.display()
-            )));
-        }
-        if let Some(witness_path) = args.witnesses {
-            ok &= write_witnesses(&judge, witness_path, out, err)?;
-        }
-        if let Some(trace_path) = args.traces {
-            ok &= report_traces(&judge, trace_path, args.require_coverage, out, err)?;
-        }
-    }
-
-    if let Some(z3) = args.z3 {
-        let (agrees, kept) = report_crossed(&design, z3, args.emit, out, err)?;
-        ok &= agrees;
-        if let Some(emit_dir) = args.emit {
-            writeln!(out, "emitted {kept} files into {}", emit_dir.display())?;
-        }
-    }
-
-    if let Some(probes) = &args.probes {
-        ok &= run_probes(
-            &resolved_dir,
-            &design,
-            probes,
-            args.require_coverage,
-            out,
-            err,
-        )?;
-    }
-
-    Ok(if ok { Outcome::Pass } else { Outcome::Fail })
-}
-
 fn run_costs(
     designs: &Designs,
     dir: &Path,
@@ -986,87 +945,42 @@ fn run_questions(
     Ok(Outcome::Pass)
 }
 
-/// Reports how Z3 answers each goal the checker was asked, against what the
-/// checker decided: whether none contradicts it, and how many scripts it kept.
-fn report_crossed(
-    design: &Design,
-    z3: Z3,
-    keep: Option<&Path>,
+/// Writes traces that together take each transition a run is found to take, and names each other
+/// one: passes where there is none.
+fn run_write_traces(
+    designs: &Designs,
+    dir: &Path,
+    to: &Path,
     out: &mut dyn Write,
     err: &mut dyn Write,
-) -> Result<(bool, usize), AppError> {
-    let questions = design.judged_questions()?;
-    let crossed = z3.cross(&questions, keep).map_err(AppError)?;
-    if questions.goals.is_empty() {
-        let why = "the design asks no goal: it does not read, so there is nothing to ask Z3";
+) -> Result<Outcome, AppError> {
+    let (design, _, resolved) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
+    let errors = design.errors();
+    for error in &errors {
+        writeln!(err, "{error}")?;
+    }
+    if !errors.is_empty() {
+        let why = "no trace is written while the design has an error";
         return Err(AppError(why.to_owned()));
     }
-    for one in &crossed.goals {
-        let (goal, verdict) = (&one.goal, &one.verdict);
-        let says = match &one.found {
-            Found::Holds => "z3 finds that it holds".to_owned(),
-            Found::Breaks => "z3 finds that it breaks".to_owned(),
-            Found::Open(why) => format!("z3 does not say: {why}"),
-        };
-        match one.stands() {
-            Stands::Same => {}
-            Stands::Otherwise => writeln!(err, "[z3] {goal}: {verdict}, but {says}")?,
-            Stands::Unmatched | Stands::Further | Stands::Neither => {
-                writeln!(out, "[z3] {goal}: {verdict}, and {says}")?;
-            }
-        }
-        if let Some(question) = &one.contradicts {
-            writeln!(out, "[z3] {goal}: its givens contradict ({question})")?;
-        }
-    }
-    let goals = &crossed.goals;
-    let count = |stands: Stands| goals.iter().filter(|one| one.stands() == stands).count();
-    for (what, number) in &crossed.unasked {
-        writeln!(out, "[z3] not asked: {number} goals {what}")?;
-    }
-    writeln!(
-        out,
-        "[z3] {} goals and laws: {} answered the same, {} otherwise, {} not answered; of those undecided, {} answered, {} not",
-        goals.len(),
-        count(Stands::Same),
-        count(Stands::Otherwise),
-        count(Stands::Unmatched),
-        count(Stands::Further),
-        count(Stands::Neither),
-    )?;
-    Ok((count(Stands::Otherwise) == 0, crossed.kept))
-}
-
-/// Writes traces that together take each transition a run is found to take, and names each other
-/// one: whether there is none.
-fn write_witnesses(
-    judge: &Judge<'_>,
-    path: &Path,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> Result<bool, AppError> {
+    let judge = judge_of_machines(&design, &resolved)?;
     let mut events = Vec::new();
-    let mut ok = true;
+    let mut takes_each = true;
     for (nth, machine) in judge.machines().enumerate() {
-        let traces = covering_traces(judge, nth);
+        let traces = covering_traces(&judge, nth);
         events.extend(traces.runs.into_iter().flatten());
         for one in &traces.untaken {
-            ok = false;
-            writeln!(
-                err,
-                "[witness] {}: no run is found to take `{one}`",
-                machine.name
-            )?;
+            takes_each = false;
+            writeln!(err, "{}: no run is found to take `{one}`", machine.name)?;
         }
     }
-    write_jsonl_trace_file(path, &events).map_err(AppError)?;
-    writeln!(
-        out,
-        "wrote {} covering witness events into {}",
-        events.len(),
-        path.display()
-    )?;
-    Ok(ok)
+    write_jsonl_trace_file(to, &events).map_err(AppError)?;
+    writeln!(out, "wrote {} events into {}", events.len(), to.display())?;
+    Ok(if takes_each {
+        Outcome::Pass
+    } else {
+        Outcome::Fail
+    })
 }
 
 fn report_traces(
@@ -1097,6 +1011,14 @@ fn report_traces(
         }
     }
     if !report.mismatches.is_empty() {
+        let lines: BTreeSet<usize> = report.mismatches.iter().map(|one| one.line).collect();
+        writeln!(
+            err,
+            "[trace] {}: departs from the design on {} lines ({} events). The code, its trace or the design may be what is wrong",
+            trace_path.display(),
+            lines.len(),
+            report.events_checked
+        )?;
         return Ok(false);
     }
     let total_s: usize = report.coverage.iter().map(|c| c.total_states).sum();
@@ -1145,14 +1067,13 @@ fn report_traces(
 fn run_probes(
     resolved_dir: &Path,
     design: &Design,
-    probes: &ProbeArgs<'_>,
-    require_coverage: bool,
+    asked: &OutsideArgs,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<bool, AppError> {
     let working_dir = resolved_dir.parent().unwrap_or(resolved_dir);
     let default_dir = working_dir.join("verify/probes");
-    let probes_dir = probes.dir.unwrap_or(&default_dir);
+    let probes_dir = asked.probes_dir.as_deref().unwrap_or(&default_dir);
     let specs = load_probes_dir(probes_dir).map_err(AppError)?;
     if specs.is_empty() {
         return Err(AppError(format!(
@@ -1183,13 +1104,13 @@ fn run_probes(
         cov.covered.len(),
         cov.total()
     )?;
-    if require_coverage && !cov.is_complete() {
+    if asked.require_coverage && !cov.is_complete() {
         ok = false;
         for node in &cov.uncovered {
             writeln!(err, "[probe] uncovered observed node `{node}`")?;
         }
     }
-    if probes.write {
+    if asked.write_probes {
         let (p_rows, s_rows) = carry_back_observations(resolved_dir, &observations)
             .map_err(|why| AppError(why.to_string()))?;
         writeln!(

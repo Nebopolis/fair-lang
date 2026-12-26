@@ -94,7 +94,7 @@ deliver.page api_page {
   coverage = selective,
   diagrams = `none`,
   about = (
-    "For a Rust developer who calls the crates. The crates are not on crates.io: show the git dependency. Which crate to call for what, then a complete small program that loads std, reads a design folder, checks it and prints each finding, which you compiled and ran against this repository. Then the main types and what each gives: Declarations, Std, Design, Checked, Finding, Query, Edit, and of fair-model traces, probes and Z3. Then every error a caller meets and when."
+    "For a Rust developer who calls the crates. The crates are not on crates.io: show the git dependency. Which crate to call for what, then a complete small program that loads std, reads a design folder, checks it and prints each finding, which you compiled and ran against this repository. Then the main types and what each gives: Declarations, Std, Design, Checked, Finding, Query, Edit, and of fair-model traces and probes. Then every error a caller meets and when."
     ++ how_pages_are_written
   ),
   covers = {
@@ -118,7 +118,6 @@ deliver.page api_page {
     language.MachineSpec,
     model.trace_report,
     model.run_probe,
-    model.Z3,
     model.TableError,
     model.TraceFileFault
   }
@@ -130,7 +129,7 @@ deliver.page integration_page {
   kind = guide,
   coverage = selective,
   about = (
-    "For somebody who puts fair into something else. A CI job in GitHub Actions that formats, checks and verifies, with the JSON of check. Traces: the lines a running program writes, with a small program in one common language that writes them, and what verify says of a good and of a bad trace. Probes: a TOML file for each fact about the machine, each field, and what is written back. A deliverable kind of your own and what fair says of kinds it does not know. The checker as a library, in brief, with a link to the API page. An outside prover through fair questions."
+    "For somebody who puts fair into something else. A CI job in GitHub Actions that formats and checks, with the JSON of check. Traces: the lines a running program writes, with a small program in one common language that writes them, and what check says of a good and of a bad trace. Probes: a TOML file for each fact about the machine, each field, and what is written back. A deliverable kind of your own and what fair says of kinds it does not know. The checker as a library, in brief, with a link to the API page. An outside prover through fair questions."
     ++ how_pages_are_written
   ),
   covers = {
@@ -175,7 +174,6 @@ deliver.page architecture_page {
     language.prove.Decided,
     language.prove.EvidenceKind,
     language.solve.Answer,
-    language.core.Questions,
-    model.stands_of
+    language.core.Questions
   }
 }

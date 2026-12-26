@@ -12,7 +12,8 @@ const READERS: &[&[&str]] = &[
     &["check", "@"],
     &["fmt", "@"],
     &["fmt", "@", "--check"],
-    &["verify", "@", "--probes"],
+    &["check", "@", "--probes"],
+    &["write-traces", "@", "traces-of-no-design.jsonl"],
     &["surface", "@"],
     &["questions", "@"],
     &["obligations", "@"],
@@ -212,27 +213,12 @@ fn an_argument_that_matches_nothing_is_refused() {
         (&["check", "@", "nope"][..], "`nope` names no node"),
         (&["profile", "nope", "--dir", "@"], "`nope` matches "),
         (&["render", "--dir", "@"], "no node or folder is named"),
-        (&["verify", "@", "--probes"], "no probe in "),
-        (&["verify", "@", "--traces", &trace], "no trace event in "),
+        (&["check", "@", "--probes"], "no probe in "),
+        (&["check", "@", "--traces", &trace], "no trace event in "),
     ] {
         let why = fair(words, &design).unwrap_err();
         assert!(why.contains(said), "{words:?}: {why}");
     }
-}
-
-#[test]
-fn a_verify_that_is_asked_for_nothing_is_refused() {
-    let parsed = |more: &[&str]| {
-        Cli::try_parse_from(["fair", "verify", "design"].iter().chain(more)).map(|_| ())
-    };
-    let why = parsed(&[]).unwrap_err().to_string();
-    for option in ["--traces", "--witnesses", "--z3", "--probes"] {
-        assert!(why.contains(option), "{why}");
-        let value = matches!(option, "--traces" | "--witnesses").then_some("t.jsonl");
-        let words: Vec<&str> = [option].into_iter().chain(value).collect();
-        assert!(parsed(&words).is_ok(), "{option}");
-    }
-    assert!(parsed(&["--probes", "--emit", "out"]).is_err());
 }
 
 /// A design in a folder of its own that adds `more` to [`DESIGN`], with the folder that holds it.
@@ -259,7 +245,7 @@ fn a_check_that_rejects_unregistered_deliverables_fails_on_one() {
 #[test]
 fn coverage_is_required_only_of_what_can_cover() {
     let parsed = |more: &[&str]| {
-        let words = ["fair", "verify", "design", "--require-coverage"];
+        let words = ["fair", "check", "design", "--require-coverage"];
         Cli::try_parse_from(words.iter().chain(more)).map(|_| ())
     };
     let why = parsed(&[]).unwrap_err().to_string();
@@ -283,6 +269,7 @@ fn a_probe_that_did_not_run_covers_no_node() {
         "use std.observed { observed, outside }\ncomponent host\n  via outside\n\
          fn seen → int ∈ int where self ≥ 1\n  via observed { of = host }\n",
     );
+    fair(&["fmt", "@"], &design).unwrap();
     let probe = |command: &str| {
         write(
             &scratch.path().join("verify/probes/one.toml"),
@@ -291,7 +278,7 @@ fn a_probe_that_did_not_run_covers_no_node() {
                  command = \"{command}\"\nallow_unavailable = true\n"
             ),
         );
-        fair(&["verify", "@", "--probes", "--require-coverage"], &design).unwrap()
+        fair(&["check", "@", "--probes", "--require-coverage"], &design).unwrap()
     };
     let (passed, said) = probe("true");
     assert!(passed && said.contains("grounded 1/1"), "{said}");
@@ -302,26 +289,80 @@ fn a_probe_that_did_not_run_covers_no_node() {
     }
 }
 
-#[test]
-fn a_verify_says_nothing_of_a_design_with_a_file_that_does_not_read() {
-    let (_scratch, design) = design_with("fn (\n");
-    let why = fair(&["verify", "@", "--probes"], &design).unwrap_err();
-    assert!(why.contains("x.fair"), "{why}");
+/// The trace of the one step [`DESIGN`] allows, which leaves `next`.
+fn trace_to(scratch: &Scratch, next: &str) -> String {
+    let trace = scratch.path().join("trace.jsonl");
+    let step = "{\"machine\":\"m\",\"state\":\"idle\",\"event\":\"go\",\"next\":";
+    write(&trace, &format!("# fair-trace 1\n{step}\"{next}\"}}\n"));
+    trace.display().to_string()
 }
 
 #[test]
-fn what_reads_a_machine_is_refused_with_z3_too() {
+fn a_step_that_departs_fails_the_check_and_is_no_finding_of_the_design() {
+    let (scratch, design) = design_with("");
+    fair(&["fmt", "@"], &design).unwrap();
+    let clean = "summary: 0 errors, 0 warnings";
+    for (next, passes, ends) in [
+        ("busy", true, "conformant"),
+        ("idle", false, "departs from the design on 1 lines"),
+    ] {
+        let trace = trace_to(&scratch, next);
+        let (passed, said) = fair(&["check", "@", "--traces", &trace], &design).unwrap();
+        assert!(passed == passes && said.contains(clean), "{next}: {said}");
+        let (findings, compared) = said.split_once(clean).unwrap();
+        assert!(compared.contains(ends), "{next}: {said}");
+        assert!(!findings.contains("[trace]"), "{next}: {said}");
+    }
+}
+
+#[test]
+fn a_design_with_an_error_is_compared_with_nothing_and_fails_even_where_the_scope_is_clean() {
+    let (scratch, design) = design_with("");
+    write(
+        &design.join("jobs/jobs.fair"),
+        "# fair\nconst n: int = missing\n",
+    );
+    fair(&["fmt", "@"], &design).unwrap();
+    let trace = trace_to(&scratch, "idle");
+    for scope in [&[][..], &["m"]] {
+        let words = [&["check", "@"], scope, &["--traces", &trace]].concat();
+        let (passed, said) = fair(&words, &design).unwrap();
+        let refused = said.contains("nothing is compared while the design has an error");
+        assert!(!passed && refused, "{scope:?}: {said}");
+        assert!(!said.contains("departs"), "{scope:?}: {said}");
+    }
+}
+
+#[test]
+fn what_reads_a_machine_is_refused_where_there_is_none() {
     let scratch = Scratch::new().unwrap();
     let still = scratch.path().join("design");
     write(&still.join("x.fair"), "# fair 1.0\nenum st = idle | busy\n");
     let file = scratch.path().join("w.jsonl");
     let named = file.display().to_string();
-    for asked in ["--witnesses", "--traces"] {
-        let words = ["verify", "@", "--z3", asked, &named];
-        let why = fair(&words, &still).unwrap_err();
-        assert!(why.contains("declares no state machine"), "{asked}: {why}");
+    for words in [
+        &["check", "@", "--traces", &named][..],
+        &["write-traces", "@", &named],
+    ] {
+        let why = fair(words, &still).unwrap_err();
+        assert!(
+            why.contains("declares no state machine"),
+            "{words:?}: {why}"
+        );
     }
     assert!(!fair_os::Disk::exists(&file));
+}
+
+#[test]
+fn the_traces_a_design_writes_take_each_step_and_depart_from_it_nowhere() {
+    let (scratch, design) = design_with("");
+    fair(&["fmt", "@"], &design).unwrap();
+    let file = scratch.path().join("w.jsonl").display().to_string();
+    let (passed, said) = fair(&["write-traces", "@", &file], &design).unwrap();
+    assert!(passed && said.contains(" events into "), "{said}");
+    let words = ["check", "@", "--traces", &file, "--require-coverage"];
+    let (passed, said) = fair(&words, &design).unwrap();
+    assert!(passed && said.contains("transitions 1/1"), "{said}");
 }
 
 #[test]

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 
-/// Standalone tool for the compact `.fair` design language: format, check, verify, and inspect designs.
+/// Standalone tool for the compact `.fair` design language: format, check, and inspect designs.
 ///
 /// A command exits 2 when the folder it is given holds no design.
 #[derive(Parser)]
@@ -68,7 +68,7 @@ pub(crate) struct CheckArgs {
     /// Optional node or folder path to scope findings to (`.` for the design root).
     pub(crate) scope: Option<String>,
     /// Print findings as JSON.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "outside")]
     pub(crate) json: bool,
     /// Ask every goal, whatever an earlier check showed, and keep nothing.
     #[arg(long)]
@@ -82,15 +82,46 @@ pub(crate) struct CheckArgs {
     /// Reject unregistered `deliver.<kind>` declarations instead of checking them as open placeholders.
     #[arg(long)]
     pub(crate) strict_deliverables: bool,
+    #[command(flatten)]
+    pub(crate) outside: OutsideArgs,
+}
+
+/// What outside the design `fair check` compares it with.
+#[derive(Args)]
+#[command(group = clap::ArgGroup::new("outside")
+    .args(["traces", "probes", "probes_dir", "write_probes"])
+    .multiple(true))]
+pub(crate) struct OutsideArgs {
+    /// Compare each step of a `# fair-trace 1` JSONL trace file with the design's state machines.
+    #[arg(long, value_name = "FILE")]
+    pub(crate) traces: Option<PathBuf>,
+    /// Run real-world TOML probes (defaults to `<dir>/../verify/probes`).
+    #[arg(long)]
+    pub(crate) probes: bool,
+    /// Directory of `*.toml` probe specs to run (implies `--probes`).
+    #[arg(long, value_name = "DIR")]
+    pub(crate) probes_dir: Option<PathBuf>,
+    /// Carry probe observations back into `<dir>/meta/probes.tsv` and `<dir>/meta/sizes.tsv` (implies `--probes`).
+    #[arg(long)]
+    pub(crate) write_probes: bool,
+    /// Fail when `--traces` or `--probes`, one of which it needs, leaves any observed machine or
+    /// node uncovered. A probe that did not run covers nothing.
+    #[arg(long, requires = "outside")]
+    pub(crate) require_coverage: bool,
 }
 
 /// Top-level subcommands of `fair`.
 #[derive(Subcommand)]
 pub(crate) enum Command {
-    /// Check a `.fair` design folder for syntax, name, type, flow, cost, and proof findings.
+    /// Check a `.fair` design folder for syntax, name, type, flow, cost, and proof findings, and
+    /// compare it with recorded runs and probes where an option asks for it.
     ///
     /// Exits 0 when there are no errors or warnings (informational notes do not fail),
     /// 1 when errors or warnings are found, and 2 when the design cannot be loaded.
+    ///
+    /// What departs from the design is printed after the findings and is none of them: the code,
+    /// the world or the design may be what is wrong. It exits 1 then too, and 2 when there is
+    /// nothing to compare: no state machine or no event for `--traces`, or no probe for `--probes`.
     ///
     /// What a check shows is kept in the user's cache folder. A later check of the same design, in
     /// any folder, asks what a change since reaches and what did not hold.
@@ -106,58 +137,16 @@ pub(crate) enum Command {
         #[arg(long)]
         check: bool,
     },
-    /// Compare a design with what is outside it: JSONL traces of running code, TOML probes of the
-    /// world, or Z3's answers. `fair check` decides the design itself, its state machines too.
+    /// Write example runs of a design's state machines: `# fair-trace 1` traces that together take
+    /// each transition.
     ///
-    /// Exits 2 when there is nothing to compare: no option asks for anything, the design has no
-    /// state machine and an option asks about one, a trace file has no event, or a probe directory
-    /// has no probe. It exits 2 too when it cannot do what it is asked: the design has an error, or
-    /// Z3 does not run.
-    #[command(group = clap::ArgGroup::new("asked")
-        .args(["traces", "witnesses", "z3", "probes", "probes_dir", "write_probes"])
-        .required(true)
-        .multiple(true))]
-    #[command(group = clap::ArgGroup::new("covering")
-        .args(["traces", "probes", "probes_dir", "write_probes"])
-        .multiple(true))]
-    Verify {
-        /// The design folder to verify.
-        #[arg(default_value = "design")]
+    /// Exits 1 when no run is found to take some transition, which it names, and 2 when the design
+    /// has an error or no state machine.
+    WriteTraces {
+        /// The design folder.
         dir: PathBuf,
-        /// Hold each step of a `# fair-trace 1` JSONL trace file to the design's state machines.
-        #[arg(long)]
-        traces: Option<PathBuf>,
-        /// Write `# fair-trace 1` traces that together take each transition into this file, and
-        /// fail on each transition no run is found to take.
-        #[arg(long)]
-        witnesses: Option<PathBuf>,
-        /// Fail when `--traces` or `--probes`, one of which it needs, leaves any observed machine or
-        /// node uncovered. A probe that did not run covers nothing.
-        #[arg(long, requires = "covering")]
-        require_coverage: bool,
-        /// Ask Z3, which has to be on PATH, each goal the checker decided, and hold its answers
-        /// against the checker's.
-        #[arg(long)]
-        z3: bool,
-        /// Keep the scripts Z3 is asked in this directory.
-        #[arg(long, requires = "z3")]
-        emit: Option<PathBuf>,
-        /// The seconds Z3 may take over one question.
-        #[arg(long, default_value_t = 5, requires = "z3")]
-        z3_seconds: u32,
-        /// Ask Z3 whether each law of std that a question is given is true, and not the
-        /// design's alone.
-        #[arg(long, requires = "z3")]
-        z3_std: bool,
-        /// Run real-world TOML probes (defaults to `<dir>/../verify/probes`).
-        #[arg(long)]
-        probes: bool,
-        /// Directory of `*.toml` probe specs to run (implies `--probes`).
-        #[arg(long)]
-        probes_dir: Option<PathBuf>,
-        /// Carry probe observations back into `<dir>/meta/probes.tsv` and `<dir>/meta/sizes.tsv` (implies `--probes`).
-        #[arg(long)]
-        write_probes: bool,
+        /// The file to write.
+        out: PathBuf,
     },
     /// Print the deterministic derived surface view of a design folder.
     Surface {

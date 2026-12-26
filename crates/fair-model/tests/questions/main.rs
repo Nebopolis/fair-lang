@@ -1,12 +1,15 @@
 //! The questions of each case design of the language, as a prover outside the
 //! checker reads them: that each is written whole, and that Z3 finds of each
-//! what the checker decides.
+//! what the checker decides. The checker asks Z3 nothing, and what asks it is
+//! here alone.
 
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![allow(clippy::expect_used, reason = "test helpers fail loudly")]
 
 mod random;
 mod small;
+mod smt;
+mod z3;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -15,11 +18,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fair_base::{DesignFile, Spelt};
 use fair_core::question::{Asked, Fact, Goal, Question, Questions, Term};
-use fair_core::smt::Aim;
 use fair_form::{Format as _, Json, JsonLine, Printout};
 use fair_lang::{Declarations, Design, DesignFiles, DesignText, Std, fixture};
-use fair_model::{Found, Stands, Z3};
-use fair_os::{Disk, Processes, Run, Runner as _, Scratch, WholeFile as _};
+use fair_os::{Disk, Env, Processes, Run, Runner as _, Scratch, WholeFile as _};
+
+use smt::Aim;
+use z3::{Found, Stands, Z3};
 
 /// Each goal Z3 answers otherwise than the checker, with why: its case, and
 /// the words it is reported by.
@@ -78,6 +82,11 @@ fn design(std: &Std, case: &Path) -> Design {
 
 /// What `read` gives of each case, by its name, several at a time.
 fn each_case<R: Send>(read: impl Fn(&Design) -> R + Sync) -> BTreeMap<String, R> {
+    each_named_case(|_, design| read(design))
+}
+
+/// As [`each_case`], with the name of the case.
+fn each_named_case<R: Send>(read: impl Fn(&str, &Design) -> R + Sync) -> BTreeMap<String, R> {
     let (std, cases) = (std(), cases());
     let (next, all) = (AtomicUsize::new(0), Mutex::new(BTreeMap::new()));
     let workers = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
@@ -85,8 +94,9 @@ fn each_case<R: Send>(read: impl Fn(&Design) -> R + Sync) -> BTreeMap<String, R>
         for _ in 0..workers {
             scope.spawn(|| {
                 while let Some(case) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let one = read(&design(&std, case));
-                    all.lock().expect("no reader fails").insert(name(case), one);
+                    let name = name(case);
+                    let one = read(&name, &design(&std, case));
+                    all.lock().expect("no reader fails").insert(name, one);
                 }
             });
         }
@@ -113,7 +123,7 @@ fn each_question_a_case_asks_is_written_whole() {
         wrong.extend(questions.clashes.iter().map(|one| format!("clash: {one}")));
         for one in asked(&questions) {
             for aim in [Aim::Fails, Aim::Holds, Aim::Given, Aim::GivenBare] {
-                if let Err(why) = questions.script(one, aim) {
+                if let Err(why) = smt::script(&questions, one, aim) {
                     wrong.insert(why);
                 }
             }
@@ -129,25 +139,34 @@ fn each_question_a_case_asks_is_written_whole() {
     assert!(goals > 3_000, "{goals} goals of {} cases", found.len());
 }
 
+/// The variable that names a folder to keep each script Z3 is asked in, for a
+/// person who looks into one: a folder in it for each case.
+const SCRIPTS: &str = "FAIR_Z3_SCRIPTS";
+
+/// The folder the scripts of the case `name` are kept in, where one is asked for.
+fn scripts_of(name: &str) -> Option<PathBuf> {
+    let folder = Env::read::<PathBuf>(SCRIPTS);
+    let folder = folder.present().expect("the folder reads")?.join(name);
+    Disk::make_dir(&folder).expect("the folder is made");
+    Some(folder)
+}
+
 #[test]
 #[ignore = "it asks Z3, which has to be on PATH: CI installs it and runs the ignored tests"]
 fn z3_finds_of_each_goal_of_a_case_what_the_checker_decides() {
-    // The cases run side by side, so each asks one script at a time.
-    let z3 = Z3 {
-        seconds: 2,
-        std: false,
-        at_once: std::num::NonZeroUsize::MIN,
-    };
-    let found = each_case(|design| {
+    let found = each_named_case(|name, design| {
         let questions = design
             .judged_questions()
             .expect("the questions are recorded");
-        let crossing = z3.cross(&questions, None).expect("Z3 runs");
-        let goals = crossing.goals.iter();
-        let same = goals.clone().filter(|goal| goal.stands() == Stands::Same);
-        let otherwise = goals.filter(|goal| goal.stands() == Stands::Otherwise);
-        let otherwise: Vec<String> = otherwise.map(|goal| goal.goal.clone()).collect();
-        (same.count(), otherwise)
+        let keep = scripts_of(name);
+        let z3 = Z3 {
+            seconds: 2,
+            keep: keep.as_deref(),
+        };
+        let goals = z3.cross(&questions).expect("Z3 runs");
+        let of = |stands| goals.iter().filter(move |goal| goal.stands() == stands);
+        let otherwise: Vec<String> = of(Stands::Otherwise).map(|one| one.goal.clone()).collect();
+        (of(Stands::Same).count(), otherwise)
     });
     let otherwise: Vec<(&str, &str)> = (found.iter())
         .flat_map(|(case, (_, goals))| goals.iter().map(|goal| (case.as_str(), goal.as_str())))
@@ -166,19 +185,12 @@ fn z3_finds_of_each_goal_of_a_case_what_the_checker_decides() {
 fn z3_gives_each_call_the_value_evaluation_does() {
     let z3 = Z3 {
         seconds: 2,
-        std: false,
-        at_once: std::num::NonZeroUsize::MIN,
+        keep: None,
     };
     let wrong = |questions: &Questions| -> (usize, Vec<String>) {
-        let crossing = z3.cross(questions, None).expect("Z3 runs");
-        let holds = crossing
-            .goals
-            .iter()
-            .filter(|goal| goal.found == Found::Holds);
-        let breaks = crossing
-            .goals
-            .iter()
-            .filter(|goal| goal.found == Found::Breaks);
+        let goals = z3.cross(questions).expect("Z3 runs");
+        let holds = goals.iter().filter(|goal| goal.found == Found::Holds);
+        let breaks = goals.iter().filter(|goal| goal.found == Found::Breaks);
         let breaks: Vec<String> = breaks.map(|goal| goal.goal.clone()).collect();
         (holds.count(), breaks)
     };
@@ -327,7 +339,7 @@ fn a_body_no_question_writes_is_left_out_and_the_rest_is_asked() {
         let read = fair_compare::read(&questions, one, 100_000);
         assert!(matches!(read, fair_compare::Answer::Holds(_)), "{read:?}");
         for aim in [Aim::Fails, Aim::Holds] {
-            questions.script(one, aim).expect("a script is written");
+            smt::script(&questions, one, aim).expect("a script is written");
         }
     }
 }

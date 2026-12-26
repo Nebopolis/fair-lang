@@ -6,7 +6,7 @@ This page shows how to run `fair` in a CI job, check what a program did against 
 
 | You want to | You use | Section |
 |---|---|---|
-| Fail a build when the design is wrong | Exit codes of three commands | [Check a design in CI](#check-a-design-in-ci) |
+| Fail a build when the design is wrong | Exit codes of two commands | [Check a design in CI](#check-a-design-in-ci) |
 | Show findings in another program | `fair check --json` | [Read the findings as JSON](#read-the-findings-as-json) |
 | Show that a program follows its design | A trace file | [Check a program with traces](#check-a-program-with-traces) |
 | Show that a computer is what the design expects | Probe files | [Check the computer with probes](#check-the-computer-with-probes) |
@@ -27,7 +27,7 @@ In the output on this page, `...` stands for lines left out. A last line `[exit 
 
 ## Check a design in CI
 
-Put this file in your project as `.github/workflows/fair.yml`. It installs `fair` from a release, checks the archive against its checksum, and runs three commands on the design in `design/`. Set `VERSION` to one of the [releases](https://github.com/Nebopolis/fair-lang/releases) and `TARGET` to the platform of the runner.
+Put this file in your project as `.github/workflows/fair.yml`. It installs `fair` from a release, checks the archive against its checksum, and runs two commands on the design in `design/`. Set `VERSION` to one of the [releases](https://github.com/Nebopolis/fair-lang/releases) and `TARGET` to the platform of the runner.
 
 ```yaml
 name: Design
@@ -61,28 +61,24 @@ jobs:
         run: fair fmt --check design
       - name: Check
         run: fair check design
-      - name: Run the probes
-        run: fair verify design --probes --require-coverage
 ```
 
 > [!NOTE]
-> The `v1.0.0` archive has no `fair questions`, and its JSON has no `files`. Its `fair check` does not report rules that cannot all hold where a state machine starts, or a step to another state that breaks a condition of the record. Its `fair verify` also searches each state machine and prints a line for it. It exits 0 for a design with nothing to verify, for a trace with no event, for a design with a file that does not parse, for a state machine that rests on an error of the design, and for full coverage by a probe that never ran. It also does not check the values in `fields`, and it refuses a trace line for an event that changes nothing. For what this page describes, build from source with `cargo install --locked --git https://github.com/Nebopolis/fair-lang fair-cli`.
+> The `v1.0.0` archive has no `fair questions` and no `fair write-traces`, and its JSON has no `files`. Its `fair check` takes no `--traces` and no `--probes`. It does not report rules that cannot all hold where a state machine starts, or a step to another state that breaks a condition of the record. For what this page describes, build from source with `cargo install --locked --git https://github.com/Nebopolis/fair-lang fair-cli`.
 
 - `fair fmt --check` writes nothing. It names each file that `fair fmt` would change and exits 1. To repair that, run `fair fmt design` and commit the result with `design/meta/`. That folder holds the key of each part of the design, a fixed short name that stays when you rename the part.
-- `fair check` looks for mistakes and tries to prove each rule. An error or a warning fails it. A note does not. A rule that `fair` can neither prove nor refute is a warning, so it fails too.
-- `fair verify` compares the design with something outside it. With `--probes` it runs the files in `verify/probes/`, next to `design/`.
+- `fair check` looks for mistakes and tries to prove each rule. An error or a warning fails it. A note does not. A rule that `fair` can neither prove nor refute is an error, so it fails too.
 
-`fair verify` exits 2 when it has nothing to do and when the design has an error, such as a line that does not parse or a name that stands for nothing. Drop the last step if your design has no probe file.
+If your design has probes, add `--probes --require-coverage` to `fair check`. It then also runs the files in `verify/probes/`, next to `design/`. If your tests write a trace, add `--traces FILE`.
 
 You can run the same commands on your own computer first:
 
 ```console
 $ fair fmt --check examples/todo/design
 read 4 .fair files, 0 files to change
-$ fair check examples/todo/design
+$ fair check examples/todo/design --probes --require-coverage
 ...
 summary: 0 errors, 0 warnings, 6 notes in 4 .fair files
-$ fair verify examples/todo/design --probes --require-coverage
 [probe] [verified] rustc_version (toolchain rustc_version) = `rustc 1.100.1 (20ddd0171 2026-11-25)` version [source: https://www.rust-lang.org/]
 [probe] grounded 0/0 observed nodes
 ```
@@ -97,7 +93,7 @@ The last line counts the facts that the design marks as observed, and this desig
 | 1 | It found something that fails, such as a file to format, a broken rule or a wrong trace |
 | 2 | It could not do its work, for example because the folder holds no design |
 
-A build passes only when all three commands exit 0. In a script, test for "not 0" and never for "is 1", or a mistyped folder passes.
+A build passes only when both commands exit 0. In a script, test for "not 0" and never for "is 1", or a mistyped folder passes.
 
 ## Read the findings as JSON
 
@@ -132,11 +128,11 @@ jq -r '.findings[] | select(.severity == "error" or .severity == "warning") | "\
 exit $code
 ```
 
-When the command exits 2, it prints no JSON. The reason is on standard error.
+When the command exits 2, it prints no JSON. The reason is on standard error. `--json` holds the findings of the design alone, so you cannot use it with `--traces` or the probe options.
 
 ## Check a program with traces
 
-A trace is a file in which your program writes one line for each step it takes. `fair verify --traces` holds each line against the state machine in the design. The program can be in any language.
+A trace is a file in which your program writes one line for each step it takes. `fair check --traces` checks the design, then compares each line with its state machine. The program can be in any language.
 
 The example `examples/door` has this machine:
 
@@ -191,12 +187,13 @@ $ cat door.jsonl
 {"machine": "door_life", "instance": "front", "state": "closed", "event": "unlatch", "next": "open"}
 {"machine": "door_life", "instance": "front", "state": "open", "event": "shut", "next": "closed"}
 {"machine": "door_life", "instance": "front", "state": "closed", "event": "bolt", "next": "locked"}
-$ fair verify examples/door/design --traces door.jsonl --require-coverage
+$ fair check examples/door/design --traces door.jsonl --require-coverage
+summary: 0 errors, 0 warnings, 0 notes in 1 .fair files
 [trace] door.jsonl: conformant (4 events, states 3/3, transitions 3/3)
   door_life: states 3/3, transitions 3/3
 ```
 
-To use this in CI, let your tests write the trace and add a step after them that runs `fair verify design --traces trace.jsonl`. Add `--require-coverage` if your tests are meant to take every transition.
+To use this in CI, let your tests write the trace and run `fair check design --traces trace.jsonl` after them. Add `--require-coverage` if your tests are meant to take every transition.
 
 ### What a trace line holds
 
@@ -220,14 +217,17 @@ Change the third step of the trace so that shutting the door locks it:
 
 ```console
 $ sed 's/"event": "shut", "next": "closed"/"event": "shut", "next": "locked"/' door.jsonl > bad.jsonl
-$ fair verify examples/door/design --traces bad.jsonl
+$ fair check examples/door/design --traces bad.jsonl
+...
+summary: 0 errors, 0 warnings, 0 notes in 1 .fair files
 [trace] line 4: machine `door_life` has no transition `open` on `shut` → `locked`
 [trace] line 5: machine `door_life` instance `front` jumped from `locked` to `closed` before `bolt`
 [trace] door_life: uncovered reachable transition `open --(door_event.shut)--> closed`
+[trace] bad.jsonl: departs from the design on 2 lines (4 events). The code, its trace or the design may be what is wrong
 [exit 1]
 ```
 
-Start with the first message. The fault is on line 4. Line 5 is reported only because it starts in `closed`, while the changed line 4 ends in `locked`. Then decide whether the program or the design is wrong.
+The summary still counts no error, because the check found nothing wrong in the design itself. Start with the first `[trace]` message. The fault is on line 4. Line 5 is reported only because it starts in `closed`, while the changed line 4 ends in `locked`. Then decide whether the program or the design is wrong.
 
 These are all the ways a trace can fail:
 
@@ -253,31 +253,34 @@ A trace that takes only some of the transitions passes. `fair` still lists the o
 
 ```console
 $ head -3 door.jsonl > short.jsonl
-$ fair verify examples/door/design --traces short.jsonl --require-coverage
-[trace] door_life: uncovered reachable transition `closed --(door_event.bolt)--> locked`
-[trace] door_life: uncovered reachable transition `open --(door_event.shut)--> closed`
+$ fair check examples/door/design --traces short.jsonl --require-coverage
+...
+summary: 0 errors, 0 warnings, 0 notes in 1 .fair files
 [trace] short.jsonl: conformant (2 events, states 2/3, transitions 1/3)
   door_life: states 2/3, transitions 1/3
+[trace] door_life: uncovered reachable transition `closed --(door_event.bolt)--> locked`
+[trace] door_life: uncovered reachable transition `open --(door_event.shut)--> closed`
 [trace] door_life: uncovered state `locked`
 [exit 1]
 ```
 
 `conformant` says that every step is allowed. The run still fails, because the coverage is not full. A step on which the machine stays as it is, by `otherwise stay`, is allowed too, and covers no transition. A state machine that the trace never names does not fail the run. A trace file with no event exits 2.
 
-To see a trace that covers everything, let `fair` write one with `fair verify examples/todo/design --witnesses todo.jsonl`. If `fair` finds no run that takes some transition, it names that transition and exits 1.
+To see a trace that covers everything, let `fair` write one with `fair write-traces examples/todo/design todo.jsonl`. If `fair` finds no run that takes some transition, it names that transition and exits 1.
 
 ### When not all is checked
 
 A trace may leave out a value that a step reads or writes. `fair` then accepts the step if the design allows it for some value there, and says what the trace leaves out. The verdict is then not `conformant`:
 
 ```console
-$ fair verify examples/todo/design --witnesses todo.jsonl
-wrote 74 covering witness events into todo.jsonl
+$ fair write-traces examples/todo/design todo.jsonl
+wrote 74 events into todo.jsonl
+$ fair check examples/todo/design --traces todo.jsonl
 ...
-$ fair verify examples/todo/design --traces todo.jsonl
+summary: 0 errors, 0 warnings, 6 notes in 4 .fair files
 [trace] todo.jsonl: no mismatch, but not all is checked (74 events, states 5/5, transitions 25/25)
 [trace] item_lifecycle: not checked at 13 steps: a trace has no way to record `finished`
-...
+  item_lifecycle: states 5/5, transitions 25/25
 ```
 
 `finished` is a point in time, which a trace cannot hold. The run still exits 0. Read the `not checked` lines. If one says that the trace leaves out a field, let your program record that field in every line. If one says that no step before records a field, also write `instance` in every line, and start each instance with an `INIT` line that holds the field. The other lines name what no trace can show.
@@ -329,9 +332,8 @@ Run `fair fmt` after you write or change a design, because it gives each new nod
 ```console
 $ fair fmt limits/design
 read 1 .fair files, 1 files written
-$ fair check limits/design
+$ fair check limits/design --probes --require-coverage
 summary: 0 errors, 0 warnings, 0 notes in 1 .fair files
-$ fair verify limits/design --probes --require-coverage
 [probe] [verified] open_files (open_files_limit open_files) = `1048576` count [rule: r_enough_open_files] [source: https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ulimit.html]
 [probe] grounded 2/2 observed nodes
 ```
@@ -376,10 +378,12 @@ Ask for more than your computer gives to see a contradiction:
 
 ```console
 $ sed -i 's/expect_min = 256/expect_min = 9000000/' limits/verify/probes/01_open_files.toml
-$ fair verify limits/design --probes
-[probe] [contradicted] open_files (open_files_limit open_files) = `1048576` count [rule: r_enough_open_files] [source: https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ulimit.html] observed 1048576 < expect_min 9000000
+$ fair check limits/design --probes
 ...
+summary: 0 errors, 0 warnings, 0 notes in 1 .fair files
+[probe] [contradicted] open_files (open_files_limit open_files) = `1048576` count [rule: r_enough_open_files] [source: https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ulimit.html] observed 1048576 < expect_min 9000000
 [probe] grounded 0/2 observed nodes
+...
 [exit 1]
 ```
 
@@ -396,7 +400,7 @@ The line `grounded 2/2 observed nodes` counts the observed nodes that a probe co
 `--write-probes` runs the probes and writes what they saw into the design's `meta/` folder:
 
 ```console
-$ fair verify limits/design --write-probes
+$ fair check limits/design --write-probes
 ...
 $ cat limits/design/meta/probes.tsv
 # fair-probes 1
@@ -531,4 +535,4 @@ Each line gives the place, the node the goal is about, what `fair` decides, and 
 - `--known 1` prints test questions instead, made from up to one call of each function. Their answer is always yes. Run your prover on them first. If it answers no, it misreads the format.
 - `--laws` prints the laws of the standard library that a question can rely on.
 
-The [Lean model](../lean/README.md) defines what each question means. If Z3 is on your `PATH`, you need no program: `fair verify examples/refund/design --z3` asks it each goal that has questions and compares the answers.
+The [Lean model](../lean/README.md) defines what each question means.

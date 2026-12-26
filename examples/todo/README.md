@@ -26,14 +26,13 @@ Format-check, statically check and audit the unmodified design, and run its prob
 
 ```bash
 fair fmt --check design
-fair check design
+fair check design --probes --require-coverage
 fair audit design
-fair verify design --probes --require-coverage
 ```
 
-`fair check design` prints six `note[flows.unbrought]` lines and exits `0` (`0 errors, 0 warnings, 6 notes in 4 .fair files`). Those notes record that `item_lifecycle` is a standalone machine with no outside component sending its events yet. Notes do not fail a check.
+`fair check` prints six `note[flows.unbrought]` lines and exits `0` (`0 errors, 0 warnings, 6 notes in 4 .fair files`). Those notes record that `item_lifecycle` is a standalone machine with no outside component sending its events yet. Notes do not fail a check.
 
-`fair verify design --probes --require-coverage` runs `verify/probes/01_toolchain_version.toml`.
+With `--probes`, it also runs `verify/probes/01_toolchain_version.toml`.
 
 ### 2. Introduce a breaking edit
 
@@ -87,9 +86,9 @@ Every transition now prints `holds`, and `fair check design` exits `0`.
 
 ### 5. Generate traces
 
-Generate `# fair-trace 1` witness traces that take every transition, and check them against the design:
+Generate `# fair-trace 1` traces that take every transition, and check them against the design:
 
 ```bash
-fair verify design --witnesses /tmp/todo.jsonl
-fair verify design --traces /tmp/todo.jsonl --require-coverage
+fair write-traces design /tmp/todo.jsonl
+fair check design --traces /tmp/todo.jsonl --require-coverage
 ```

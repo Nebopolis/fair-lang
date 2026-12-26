@@ -3,7 +3,7 @@ via deliver.code { path = "../crates/fair-cli", adopted = true, lang = rust }
 use std.cli { `exit`, positional, program }
 use language { DesignAudit, Error, Finding, NoDesign, ReadAnswer }
 use language.base { Severity }
-use model { CoveringTraces, Crossing, ProbeCoverage, ProbeObservation, TableError }
+use model { CoveringTraces, ProbeCoverage, ProbeObservation, TableError }
 use model { TraceFileFault, TraceReport }
 
 section the_commands_of_fair
@@ -15,22 +15,15 @@ pub enum Command =
     fresh: bool = false,
     work_limit: (int where self > 0)? = none,
     timeline_limit: (int where self > 0)? = none,
-    strict_deliverables: bool = false
-  }
-  | fmt { dir: path = "design" via positional, check: bool = false }
-  | verify {
-    dir: path = "design" via positional,
+    strict_deliverables: bool = false,
     traces: path? = none,
-    witnesses: path? = none,
-    require_coverage: bool = false,
-    z3: bool = false,
-    emit: path? = none,
-    z3_seconds: (int where self ≥ 0) = z3_wait,
-    z3_std: bool = false,
     probes: bool = false,
     probes_dir: path? = none,
-    write_probes: bool = false
+    write_probes: bool = false,
+    require_coverage: bool = false
   }
+  | fmt { dir: path = "design" via positional, check: bool = false }
+  | write_traces { dir: path via positional, out: path via positional }
   | surface { dir: path = "design" via positional }
   | questions {
     dir: path = "design" via positional,
@@ -79,8 +72,6 @@ pub enum Command =
   | version
   via program { name = "fair" }
 
-const z3_wait: int = 5
-
 pub type DirThenPart = list[text] where length(self) ≤ 2
 fn part_asked(at: DirThenPart) → text? = nth(at, 1)
 fn dir_asked(at: DirThenPart) → text = match first(at) | none → "design" | @dir → dir
@@ -91,16 +82,8 @@ rule r_one_place_alone_is_the_folder must then (
 pub enum Listed = off_path | unreferenced
 fn clashes(c: Command) → bool = (
   match c
-  | Command.verify {
-    require_coverage = true,
-    traces = none,
-    probes = false,
-    probes_dir = none,
-    write_probes = false,
-    etc
-  } → true
-  | Command.verify { z3 = false, @emit, @z3_seconds, @z3_std, etc } → (
-    asks_nothing(c) ∨ emit ≠ none ∨ z3_std ∨ z3_seconds ≠ z3_wait
+  | Command.check { @json, @require_coverage, etc } → (
+    match compares(c) | true → json | false → require_coverage
   )
   | Command.questions { known = none, std = true, etc } → true
   | Command.questions { @known, laws = true, @judged, etc } → known ≠ none ∨ judged
@@ -135,7 +118,7 @@ enum Seen =
   | trace { report: TraceReport }
   | witnesses { made: list[CoveringTraces] }
   | probes { seen: list[ProbeObservation], coverage: ProbeCoverage }
-  | crossed { crossing: Crossing }
+  | not_compared { found: (list[Finding] where self ≠ []) }
   | left_out { files: (set[path] where self ≠ {}) }
   | unregistered { kinds: (list[text] where self ≠ []) }
   | told
@@ -155,7 +138,7 @@ fn part_of(c: Command, seen: Seen) → Part = (
   | Seen.trace { @report } → trace_part(report, asks_coverage(c))
   | Seen.witnesses { @made } → part_where(∀ traces ∈ made · traces.untaken = [])
   | Seen.probes { @seen, @coverage } → probes_part(seen, coverage, asks_coverage(c))
-  | Seen.crossed { @crossing } → crossed_part(crossing)
+  | Seen.not_compared { etc } → Part.wrong
   | Seen.faulted { etc } → Part.nothing_there
   | Seen.left_out { etc } → Part.wrong
   | Seen.unregistered { etc } → Part.wrong
