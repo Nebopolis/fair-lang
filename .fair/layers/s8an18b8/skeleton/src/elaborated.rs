@@ -13,10 +13,11 @@ use fair_names::layer::Files;
 use fair_names::marks::Role;
 use fair_names::scope::ScopeId;
 use fair_names::standard::StdError;
-use fair_names::symbols::{AnswerId, Callable, Doer, FieldId, Group as _, RecordId};
+use fair_names::symbols::{AnswerId, Callable, Doer, EnumId, FieldId, Group as _, RecordId};
 use fair_syntax::NodeRef;
-use fair_terms::{CallRef, Callee, Op, Terms};
+use fair_terms::{CallRef, Callee, Op, Operation, Terms};
 use fair_types::SignedFiles;
+use fair_types::fit::Coercion;
 use fair_types::read::Reader;
 
 use crate::HasTypes;
@@ -29,7 +30,8 @@ use crate::form::{
     StepParts, ValueParts,
 };
 use crate::model::{Modelled, StageGround, StdModel};
-use crate::std_items::{Claims, Vocab};
+use crate::std_items::role::ModelFn;
+use crate::std_items::{Claims, GivenFn, Vocab};
 use crate::term::{Body, BodyId, Keyed, Opened, Opens, Viewed};
 
 /// Every body of std or of a design, each by the declaration whose line
@@ -394,6 +396,12 @@ pub(crate) fn calls_reading_design<'t>(
     terms: &'t Terms,
     vocab: &'t Vocab,
 ) -> impl Iterator<Item = CallRef<'t>> {
+    todo!()
+}
+
+/// The enum whose variants alone `call` can name: a `name_of` of a value of
+/// one enum. None for every other call, and for a `name_of` of a node.
+pub(crate) fn enum_named(call: CallRef<'_>, signed: &SignedFiles, vocab: &Vocab) -> Option<EnumId> {
     todo!()
 }
 

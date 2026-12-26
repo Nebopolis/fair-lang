@@ -39,7 +39,7 @@ use super::precondition::{CallCheck, CallIndex, CallRule, post_of};
 use super::readback::ReadBack;
 use super::session::{
     Across, BoundLocals, CallReading, Instance, Interpreting, Layer, LocalBound, MadeAt, Meaning,
-    Meant, Opening, Opens, Standing, StepGiven, Truthful, TypesAre,
+    Meant, Opening, Opens, Session, Standing, StepGiven, Truthful, TypesAre,
 };
 use super::theory::{Readout, Theory, World};
 use super::truths::{self, both, either, then};
@@ -198,7 +198,7 @@ pub(super) fn taken_op<'m, W: Theory<'m>>(
     bound
 }
 
-impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// The run's taking of the step: the truth of its event by its guard,
     /// and, where `calls`, the rule of each call it makes, as the call
     /// binds it, each a part whose truth [`Self::called_truth`] gives. The
@@ -265,7 +265,11 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     /// step laws, step left/guard, and calls strictly before `check`), then
     /// extracts and returns `check`'s pre-state obligation, or `None` when
     /// `check`'s rules impose no non-trivial precondition.
-    pub fn call_precondition(&mut self, check: &CallCheck<'m>, w: &mut W) -> Option<W::Truth> {
+    pub(super) fn call_precondition(
+        &mut self,
+        check: &CallCheck<'m>,
+        w: &mut W,
+    ) -> Option<W::Truth> {
         let was_recording = self.recording;
         self.recording = false;
         let mut cursor = CallStop::At {
@@ -282,8 +286,8 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     }
 
     fn init_step(&mut self, cursor: &mut CallStop<'m, W>, w: &mut W) -> Option<Truthful<'m, W>> {
+        let plan = self.plan()?;
         self.given = StepGiven::Taking(Vec::new());
-        let plan = Rc::clone(&self.over.plan);
         let symbols = self.model.signed().names().symbols();
         let mut held: Vec<RuleId> = (plan.step().into_iter())
             .flat_map(|step| step.machine().state_rules())
@@ -1466,13 +1470,35 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     }
 }
 
-impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// Whether a call the step makes states anything: a rule of its
     /// effect, a rule that serves its op, or a call a rule of those names.
-    pub fn states_calls(&mut self, w: &mut W) -> bool {
+    pub(super) fn states_calls(&mut self, w: &mut W) -> bool {
         self.ensure_taking(w);
         let calls = (self.given.takings().iter()).any(|one| !one.calls.is_empty());
         calls || self.layers().any(|layer| !layer.named.is_empty())
+    }
+}
+
+impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
+    /// Initializes the step up to `check` (assuming held state invariants,
+    /// step laws, step left/guard, and calls strictly before `check`), then
+    /// extracts and returns `check`'s pre-state obligation, or `None` when
+    /// `check`'s rules impose no non-trivial precondition.
+    pub fn call_precondition(&mut self, check: &CallCheck<'m>, w: &mut W) -> Option<W::Truth> {
+        self.session.call_precondition(check, w)
+    }
+
+    /// Whether a call the step makes states anything: a rule of its
+    /// effect, a rule that serves its op, or a call a rule of those names.
+    pub fn states_calls(&mut self, w: &mut W) -> bool {
+        self.session.states_calls(w)
+    }
+
+    /// Every call site of this step whose rules may impose a precondition.
+    #[must_use]
+    pub fn call_checks(&self) -> Vec<CallCheck<'m>> {
+        self.session.call_checks()
     }
 }
 
@@ -1715,7 +1741,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Promised<'m>>> {
         // The rule's `then` reads a disjunction of calls as a caller makes it.
         self.framed(goal, bound, |session| {
             let then = contract.then();
-            let chosen = |session: &mut Self, w: &mut W| {
+            let chosen = |session: &mut Session<'m, W>, w: &mut W| {
                 let mut head = session.head().clone();
                 head.reading = CallReading::Chosen;
                 session.reheaded(head, |session| session.meant(then, w))
@@ -1752,7 +1778,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, StepRef<'m>>> {
     }
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// That `limit` holds before any step, none where it does not read.
     pub(crate) fn limit_held(&mut self, limit: &Limit<'m>, w: &mut W) -> Option<W::Truth> {
         self.limit_at(limit, Moment::Before, w).ok()
@@ -1841,7 +1867,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, DefinitionRefinement<'m>>>
     }
 }
 
-impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// That the part of `place`, of the type `ty`, that `ask` names meets
     /// its refinement as the step leaves it.
     fn left_meets(
@@ -1868,32 +1894,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     }
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
-    /// The instance the bare names of the rule `contract` opens read: that
-    /// of the machine it stands under, and else the frame's.
-    pub(super) fn standing_of(&self, contract: Contract<'_>) -> Instance<'m, W> {
-        if let Some(machine) = self.model.rule_machine(contract) {
-            return self.model.machine_instance(machine).into();
-        }
-        self.head().instance.clone()
-    }
-
-    /// The rule `contract` opens in the frame headed `head` that binds
-    /// `bound`: its `when` implies its `then`.
-    pub(super) fn rule_in(
-        &mut self,
-        contract: Contract<'m>,
-        (head, bound): (Opening<'m, W>, BoundLocals<'m, W>),
-        w: &mut W,
-    ) -> Truthful<'m, W> {
-        let instance = self.standing_of(contract);
-        let mut head = Opening { instance, ..head };
-        if let Some(doer) = contract.doer().filter(|doer| self.model.lists_calls(*doer)) {
-            head.reading = CallReading::Listed(doer);
-        }
-        self.framed(head, bound, |session| session.implied(contract, w))
-    }
-
+impl<'m, W: World<'m>, Over: Standing<'m> + Clone> Interpreting<'m, W, Over> {
     /// Checks whether all deferred state rules of the step's machine can hold
     /// alongside a candidate model, activating violated or conflicting rules
     /// (and the deferred collection-replacement axiom when needed). Returns
@@ -1916,10 +1917,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             &mut W,
             Vec<(HeldRule<'m>, W::Truth)>,
         ) -> Result<DeferredAction<'m>, E>,
-    ) -> Result<bool, E>
-    where
-        Over: Clone,
-    {
+    ) -> Result<bool, E> {
         if self.pending_held.is_empty() {
             return Ok(false);
         }
@@ -1977,6 +1975,33 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                 Ok(true)
             }
         }
+    }
+}
+
+impl<'m, W: World<'m>> Session<'m, W> {
+    /// The instance the bare names of the rule `contract` opens read: that
+    /// of the machine it stands under, and else the frame's.
+    pub(super) fn standing_of(&self, contract: Contract<'_>) -> Instance<'m, W> {
+        if let Some(machine) = self.model.rule_machine(contract) {
+            return self.model.machine_instance(machine).into();
+        }
+        self.head().instance.clone()
+    }
+
+    /// The rule `contract` opens in the frame headed `head` that binds
+    /// `bound`: its `when` implies its `then`.
+    pub(super) fn rule_in(
+        &mut self,
+        contract: Contract<'m>,
+        (head, bound): (Opening<'m, W>, BoundLocals<'m, W>),
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let instance = self.standing_of(contract);
+        let mut head = Opening { instance, ..head };
+        if let Some(doer) = contract.doer().filter(|doer| self.model.lists_calls(*doer)) {
+            head.reading = CallReading::Listed(doer);
+        }
+        self.framed(head, bound, |session| session.implied(contract, w))
     }
 
     /// Gives the domain every state rule of the step's machine held back

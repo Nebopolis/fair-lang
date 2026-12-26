@@ -9,7 +9,7 @@ use fair_value::{NoValue, Value};
 
 use super::forms::known_of;
 use super::handles::Why;
-use super::session::{Interpreting, Meaning, Meant, Standing, Truthful};
+use super::session::{Meaning, Meant, Session, Truthful};
 use super::theory::{Theory, World};
 use super::truths::Reach;
 
@@ -88,7 +88,7 @@ fn fold_of<'m, W: World<'m>, T, const N: usize>(
     }
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// The value of an operation on `operands`, of `ty`: `known` of their
     /// values where the interpreter knows each, and else what `ask` has the domain
     /// give of them.

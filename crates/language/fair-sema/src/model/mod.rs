@@ -51,11 +51,11 @@ use crate::term::{Contract, Viewed};
 use fair_core_ids::{Ground, TableBase};
 use fair_names::layer::DeclaredFiles;
 use fair_names::symbols::{
-    Callable, Doer, EffectId, FieldId, FnId, Group as _, Holder, MachineId, MethodId,
-    OfHolder as _, OpId, RecordId, Routine, RuleId, Sym,
+    Callable, Doer, FieldId, FnId, Group as _, Holder, MachineId, OfHolder as _, RecordId, Routine,
+    RuleId, Sym,
 };
 use fair_terms::{CallRef, Callee, Passed, PlaceRef, ReadBy, TermId};
-use fair_types::{Compared, SignedFiles};
+use fair_types::SignedFiles;
 
 /// Each function a `via law` attribute marks, in the order of the sites,
 /// the same as a set, and those that are assumed.
@@ -108,28 +108,6 @@ impl<R: 'static> Ground<SignedFiles> for StdModel<R> {
     fn ground(&self) -> &SignedFiles {
         self.0.signed()
     }
-}
-
-/// How an export changed against the design it is compared with.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[non_exhaustive]
-pub struct ExportChange {
-    /// It does not take each value it took: a parameter gained or lost, or one of
-    /// a type that leaves out some.
-    pub narrowed: bool,
-    /// What it gives that it did not, none where it gives no more.
-    pub gives: Option<GivesAnew>,
-}
-
-/// What an export gives that it did not give before.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum GivesAnew {
-    /// Values that are none of those it gave.
-    Values,
-    /// A result, where it gave none.
-    Result,
-    /// No result, where it gave one.
-    Nothing,
 }
 
 /// A layer that has what each step reads and writes: the signature of
@@ -436,42 +414,6 @@ impl Modelled {
     #[must_use]
     pub fn store_of(&self, root: place::Root) -> Option<Declared<'_, declared::kind::Value>> {
         root.store().map(|id| self.handle(id))
-    }
-
-    /// What the function, effect or op `sym` takes and gives, each type
-    /// read through `paired`, a function's result read as refined where
-    /// a contract each call assumes narrows it. `is_now` where this is the
-    /// design now, and not the base it is compared with.
-    fn compared<'t>(
-        &'t self,
-        (sym, is_now): (Sym, bool),
-        paired: &'t dyn Fn(Sym) -> Option<Sym>,
-    ) -> Option<(Vec<Compared<'t>>, Option<Compared<'t>>)> {
-        // A definition is compared with its provision, not by a signature of its own.
-        if FnId::of(sym).is_none()
-            && EffectId::of(sym).is_none()
-            && OpId::of(sym).is_none()
-            && MethodId::of(sym).is_none()
-        {
-            return None;
-        }
-        let sigs = self.signed().sigs();
-        let sig = Callee::of(sym)?.sig(sigs).ok()?;
-        let design = (self.signed(), is_now);
-        let takes = (sig.takes(sigs).into_iter())
-            .map(|ty| Compared::of(design, ty, paired, false))
-            .collect();
-        let contracted = FnId::of(sym).is_some_and(|of| {
-            self.promised(ReadBy::Fn(of))
-                .any(|(_, at)| at.is_contract())
-        }) || MethodId::of(sym).is_some_and(|of| {
-            self.promised(ReadBy::Method(of))
-                .any(|(_, at)| at.is_contract())
-        });
-        let gives = sig
-            .gives()
-            .map(|ty| Compared::of(design, ty, paired, contracted));
-        Some((takes, gives))
     }
 
     /// Every name and member of the design's own files that names a

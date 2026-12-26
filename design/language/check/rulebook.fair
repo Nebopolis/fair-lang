@@ -190,26 +190,6 @@ fn cost_found(reading: Reading, covering: set[Tolerance]) → set[SaidCode] = (
 )
   rule a_tolerated_cost_is_still_said must then result = {} ⇔ costliest(reading) = none
 
-section rulebook_interfaces
-
-pub type Value
-pub record Export { is_called: bool, takes: set[Value], gives: set[Value] }
-pub enum InterfaceChange = removed | narrowed | widened
-  pub op said(self) → (text, Severity) = ("interfaces." ++ name_of(self), Severity.error)
-
-pub fn interfaces(was: Export, now: Export?) → set[InterfaceChange] = (
-  match now
-  | none → { InterfaceChange.removed }
-  | @kept when ¬ kept.is_called → {}
-  | @kept → (
-    (match was.takes ⊆ kept.takes | true → {} | false → { InterfaceChange.narrowed })
-    ∪ (match kept.gives ⊆ was.gives | true → {} | false → { InterfaceChange.widened })
-  )
-)
-  rule a_caller_of_the_old_export_is_served_where_nothing_is_found must then (
-    result = {} ∧ now ≠ none ∧ now.is_called ⇒ was.takes ⊆ now.takes ∧ now.gives ⊆ was.gives
-  )
-
 section rulebook_kinds
 
 pub const proved_kinds: set[text] = { "steps", "machines", "model", "composition" }

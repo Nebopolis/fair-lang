@@ -32,8 +32,8 @@ use super::forms::undecided_limits;
 use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Why};
 use super::machine::{opened_body, opened_rule};
 use super::session::{
-    BoundLocals, Interpreting, Keeps, LocalBound, Meaning, Meant, Opening, Opens, Standing,
-    Trusted, Truthful, TypeIs,
+    BoundLocals, Keeps, LocalBound, Meaning, Meant, Opening, Opens, Session, Trusted, Truthful,
+    TypeIs,
 };
 use super::sorts::SortsBy;
 use super::theory::{Theory, World};
@@ -649,9 +649,7 @@ impl LawTable {
     }
 }
 
-impl<'m, W: super::theory::World<'m>, Over: Standing<'m>>
-    super::session::Interpreting<'m, W, Over>
-{
+impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
     /// Gives the domain each law the goal may rest on, once and at every
     /// sort of its type parameters: each recursive function's or
     /// definition's body a call read asked for, then each law std or the
@@ -1026,7 +1024,7 @@ pub(super) struct PromisedCall {
     pub(super) gives: TyId,
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// Gives the law of each recursive function a term read, and of each
     /// such function a law read asks for in turn.
     fn laws_defined(&mut self, w: &mut W) {

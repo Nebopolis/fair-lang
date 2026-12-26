@@ -200,7 +200,6 @@ Each line is `severity[code] path:line name: message`, where the code is the fin
 | `steps` | a rule a step may break, with a counterexample, `x'` for a value after the step, or a step that cannot happen; two calls that rules name and no `do` orders, where what they leave depends on which comes first; a rule over consts and functions that does not hold; a `◇≤d` rule with a path that ends, loops or waits with no timeout before its target, that waits on a receiver with no bound or a cycle of receivers, or whose waits add to more than d; an undecided rule, with the operator or terms that blocked it |
 | `ties` | a tie to a node, deliverable, file, item or heading that is gone, a row of `meta/ties.tsv` that does not read |
 | `code` | a crate folder that holds files and no manifest, a registry dependency the design's imports do not name, and on `adopted = true` crates: untied Rust items (`code.dangling`), disconnected design leaves (`code.disconnected`), prose-only logic (`code.prose_logic`), unused `pub` exports (`code.unused_export`), and duplicate `store.file` paths (`code.duplicate_store`) |
-| `interfaces` | a removed export, a narrowed input or a widened result against the merge base |
 | `open` | holes, debts and questions, with what rests on each |
 | `world` | a fact or observed value whose `of` is no outside component, a fact that holds from a later version than its component is assumed at |
 | `process` | an op made by exec that another call follows, or whose step does not end the machine |

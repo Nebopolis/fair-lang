@@ -289,6 +289,12 @@ impl<'b> Opened<'b, KeptRule> {
         todo!()
     }
 
+    /// The effect or the writing definition it stands under.
+    #[must_use]
+    pub fn doer(&self) -> Option<Doer> {
+        todo!()
+    }
+
     /// `result`, where the rule is under a routine that gives one.
     #[must_use]
     pub fn result(&self) -> Option<LocalRef<'b>> {

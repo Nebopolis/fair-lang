@@ -27,7 +27,7 @@ use super::forms::skolem_plan;
 use super::interpreted::{Computed, Interpreted, Once};
 use super::laws::Linked;
 use super::readback::BreakingInputs;
-use super::session::{Interpreting, Trusted};
+use super::session::{Interpreting, Session, Trusted};
 use super::trial::{Trial, input_atom};
 use crate::eval::{DesignStated, Eval, Evaluator, GivenHolds, Met};
 
@@ -51,6 +51,8 @@ struct Reads {
     inside: BTreeSet<EvalValue>,
     /// The texts and numbers written in what was read.
     written: BTreeSet<EvalValue>,
+    /// The records and the variants with fields written in what was read.
+    wholes: BTreeSet<EvalValue>,
     /// The texts the functions that read inside a text look for in it.
     sought: BTreeSet<&'static str>,
     /// What its terms had for values.
@@ -439,8 +441,12 @@ impl Case<'_> {
     /// Notes that what is read holds `value`, written out.
     pub(super) fn wrote(&self, value: &EvalValue) {
         let mut reads = self.reads.borrow_mut();
-        for_each_literal(value, &mut |one| {
-            reads.written.insert(one);
+        for_each_part(value, &mut |one| {
+            match one {
+                ValueOf::Text(_) | ValueOf::Num(_) => reads.written.insert(one.clone()),
+                ValueOf::Record(_) | ValueOf::Variant(_) => reads.wholes.insert(one.clone()),
+                _ => false,
+            };
         });
     }
 }
@@ -456,20 +462,32 @@ fn for_each_literal(value: &EvalValue, each: &mut dyn FnMut(EvalValue)) {
 
 /// Hands `each` every text, number and opaque value `value` holds.
 fn for_each_leaf<T: Ord>(value: &ValueOf<T>, each: &mut dyn FnMut(&ValueOf<T>)) {
-    match value {
-        ValueOf::Text(_) | ValueOf::Num(_) | ValueOf::Opaque(_) => each(value),
-        ValueOf::Record(fields) => fields.iter().for_each(|(_, one)| for_each_leaf(one, each)),
-        ValueOf::Variant(fields) => fields.iter().for_each(|(_, one)| for_each_leaf(one, each)),
-        ValueOf::List(items) | ValueOf::Tuple(items) => {
-            items.iter().for_each(|one| for_each_leaf(one, each));
+    for_each_part(value, &mut |one| {
+        if matches!(one, ValueOf::Text(_) | ValueOf::Num(_) | ValueOf::Opaque(_)) {
+            each(one);
         }
-        ValueOf::Set(items) => items.iter().for_each(|one| for_each_leaf(one, each)),
+    });
+}
+
+/// Hands `each` `value` and every value it holds.
+fn for_each_part<T: Ord>(value: &ValueOf<T>, each: &mut dyn FnMut(&ValueOf<T>)) {
+    each(value);
+    match value {
+        ValueOf::Record(fields) => fields.iter().for_each(|(_, one)| for_each_part(one, each)),
+        ValueOf::Variant(fields) => fields.iter().for_each(|(_, one)| for_each_part(one, each)),
+        ValueOf::List(items) | ValueOf::Tuple(items) => {
+            items.iter().for_each(|one| for_each_part(one, each));
+        }
+        ValueOf::Set(items) => items.iter().for_each(|one| for_each_part(one, each)),
         ValueOf::Map(pairs) => pairs.iter().for_each(|(key, held)| {
-            for_each_leaf(key, each);
-            for_each_leaf(held, each);
+            for_each_part(key, each);
+            for_each_part(held, each);
         }),
-        ValueOf::Provided(provided) => for_each_leaf(&provided.value, each),
-        ValueOf::Truth(_)
+        ValueOf::Provided(provided) => for_each_part(&provided.value, each),
+        ValueOf::Text(_)
+        | ValueOf::Num(_)
+        | ValueOf::Opaque(_)
+        | ValueOf::Truth(_)
         | ValueOf::None
         | ValueOf::Node(_)
         | ValueOf::Member(_)
@@ -1113,7 +1131,7 @@ impl<'q, 'm> Cases<'q, 'm> {
         let mut session =
             (Interpreting::evaluating(self.within).of_a_goal()).at_case(Some(self.case.clone()));
         let (_, result) = session.trial_outcome(trial, &mut Evaluator::new(DesignStated));
-        let result = Interpreting::<Evaluator<'m, DesignStated>>::whole_of(result).ok()?;
+        let result = Session::whole_of(result).ok()?;
         let symbols = model.signed().names().symbols();
         let values = self.values.borrow();
         let given = trial.params().filter_map(|(param, _)| {

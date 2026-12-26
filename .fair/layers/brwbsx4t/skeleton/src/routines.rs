@@ -53,6 +53,12 @@ pub(crate) enum Owed {
     Recursion { of: CitedText<Cited> },
     /// A rule of an effect that states an after-value its `writes` omits.
     Writes { place: CitedText<Cited> },
+    /// A rule that says a call happened which the `do` of its effect or
+    /// definition does not make.
+    Unlisted {
+        of: CitedText<Cited>,
+        callee: NodePath,
+    },
 }
 
 impl Found for Owed {
@@ -97,6 +103,10 @@ fair_base::words!(Owed: fair_deliver::FindingCites {
     Owed::Writes { place } => [
         "this rule states what ", then(place), " holds after the effect, which its `writes` omits",
     ],
+    Owed::Unlisted { of, callee } => [
+        "this rule says that ", cite(callee), " was called, and the `do` of ", then(of),
+        " does not call it: a rule only states, so list the call in the `do`, where it is made",
+    ],
 });
 
 /// Each call a step makes inside the body of a law of the design.
@@ -114,6 +124,12 @@ fn frames<'a>(
     cx: &'a Cx<'_>,
     out: &mut Report<'_, '_>,
 ) -> Vec<fair_sema::model::declared::PrimeOutsideFrame<'a>> {
+    todo!()
+}
+
+/// Each call that a rule under an effect or a definition with a `do` says
+/// happened, which no call of the list makes.
+fn unlisted(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     todo!()
 }
 
