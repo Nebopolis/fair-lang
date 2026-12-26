@@ -76,10 +76,21 @@ pub fn head(
   name: Name,
   asker: Asker
 ) → Resolution = (
-  match scoped(outward, name)
-  | none → among_variants(variants, failed_instance(outward))
-  | Resolution.names { @found } → visible(found, asker)
-  | @other → other
+  match name ∈ words
+  | true → the_word(scoped(outward, name))
+  | false → (
+    match scoped(outward, name)
+    | none → among_variants(variants, failed_instance(outward))
+    | Resolution.names { @found } → visible(found, asker)
+    | @other → other
+  )
+)
+fn the_word(there: Resolution?) → Resolution = (
+  match there
+  | Resolution.names { @found } when (
+    found.kind = SymbolKind.param ∨ found.broken ≠ none
+  ) → Resolution.names { found }
+  | _ → Resolution.missed { why = Miss.a_word { how = WordUse.reads } }
 )
 
 fn variants_named(table: Symbols, outward: list[Names], name: Name, asker: Asker) → list[
@@ -119,7 +130,14 @@ fn members_of(kind: SymbolKind) → Members
   | { SymbolKind.record, variant, SymbolKind.interface } → Members.laid
   | SymbolKind.enum → Members.variants
   | SymbolKind.machine → Members.instance
-  | { SymbolKind.fn, SymbolKind.effect, SymbolKind.op, method, provision, answer } → Members.owned
+  | {
+    SymbolKind.fn,
+    SymbolKind.effect,
+    SymbolKind.op,
+    method,
+    provision,
+    SymbolKind.answer
+  } → Members.owned
   | {
     field,
     alias,
@@ -246,6 +264,11 @@ pub fn bound_by_use(
     folder_seen,
     lookup(imports, name)
   )
+  | _ when name ∈ words → Resolution.missed {
+    why = (
+      match brings.broken | none → Miss.a_word { how = WordUse.brings } | @why → Miss.broken { why }
+    )
+  }
   | (@seen, _, _, _) when seen ≠ none ∧ seen ≠ brings → Resolution.missed {
     why = Miss.clash { with = seen }
   }
@@ -262,7 +285,11 @@ pub rule r_a_use_line_takes_no_name_the_file_has must then (
   ∀ own, brings ∈ Sym
   · (
     ∀ name ∈ Name
-    · bound_by_use({}, own, none, name, brings) = Resolution.names { found = brings } ⇔ own = brings
+    · (
+      name ∉ words
+      ⇒ bound_by_use({}, own, none, name, brings) = Resolution.names { found = brings }
+      ⇔ own = brings
+    )
   )
 )
 
@@ -271,8 +298,11 @@ pub rule r_two_use_lines_bring_one_thing_by_a_name must then (
   · (
     ∀ name ∈ Name
     · (
-      bound_by_use({ name: first_one }, none, none, name, brings)
-      = Resolution.names { found = brings }
+      name ∉ words
+      ⇒ (
+        bound_by_use({ name: first_one }, none, none, name, brings)
+        = Resolution.names { found = brings }
+      )
       ⇔ first_one = brings
     )
   )
@@ -332,6 +362,7 @@ pub rule r_the_nearest_declaration_is_what_a_name_means must then (
         ∀ asker ∈ Asker
         · (
           match lookup(names, name)
+          | _ when name ∈ words → true
           | none → true
           | @found → (
             head([Names.bound { names }] ++ around, [], name, asker) = visible(found, asker)
@@ -351,8 +382,11 @@ pub rule r_a_local_hides_every_declaration_around_it must then (
       · (
         ∀ asker ∈ Asker
         · (
-          head([Names.locals { names = bound }] ++ around, [], name, asker)
-          = Resolution.missed { why = Miss.unknown }
+          name ∉ words
+          ⇒ (
+            head([Names.locals { names = bound }] ++ around, [], name, asker)
+            = Resolution.missed { why = Miss.unknown }
+          )
         )
       )
     )
@@ -368,7 +402,7 @@ pub rule r_a_variant_is_read_only_where_no_scope_answers must then (
       · (
         ∀ asker ∈ Asker
         · (
-          lookup(names, name) = none ∧ a ≠ b
+          name ∉ words ∧ lookup(names, name) = none ∧ a ≠ b
           ⇒ (
             head([Names.bound { names }], [a], name, asker) = Resolution.names { found = a }
             ∧ (
@@ -376,6 +410,25 @@ pub rule r_a_variant_is_read_only_where_no_scope_answers must then (
               = Resolution.missed { why = Miss.ambiguous { among = { a, b } } }
             )
           )
+        )
+      )
+    )
+  )
+)
+
+pub rule r_a_word_alone_names_a_receiver_or_nothing must then (
+  ∀ outward ∈ list[Names]
+  · (
+    ∀ a ∈ Sym
+    · (
+      ∀ name ∈ words
+      · (
+        ∀ asker ∈ Asker
+        · (
+          match head(outward, [a], name, asker)
+          | Resolution.names { @found } → found.kind = SymbolKind.param ∨ found.broken ≠ none
+          | Resolution.missed { @why } → why = Miss.a_word { how = WordUse.reads }
+          | Resolution.later → false
         )
       )
     )
@@ -391,11 +444,14 @@ pub rule r_a_failed_scope_blames_its_own_error must then (
       · (
         ∀ why ∈ Reported
         · (
-          head([Names.link_failed { why }] ++ around, [], name, asker)
-          = Resolution.missed { why = Miss.broken { why } }
-          ∧ (
-            head([Names.instance_failed { why }], [], name, asker)
+          name ∉ words
+          ⇒ (
+            head([Names.link_failed { why }] ++ around, [], name, asker)
             = Resolution.missed { why = Miss.broken { why } }
+            ∧ (
+              head([Names.instance_failed { why }], [], name, asker)
+              = Resolution.missed { why = Miss.broken { why } }
+            )
           )
         )
       )

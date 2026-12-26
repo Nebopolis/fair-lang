@@ -176,6 +176,8 @@ An edited design is a new `Design`, so nothing that is kept ever has to be clear
 
 Only a check with the default limits is kept in `found`. `fair check --work-limit` and `--timeline-limit` compute the findings again and store nothing. Otherwise later readers would get verdicts that a small limit left undecided. `design/language/stages.fair` states this rule as the machine `found_stage`.
 
+Between runs, `fair check` keeps a `Shown` for each design in the user's cache folder: the text it read, and the goals that hold. The next check reads the old text beside the new one and takes the reach of the change from `impact_graph`, as `fair poke` and the comparison of two designs do. A goal that held and that the change does not reach keeps its row of the ledger and is not asked. Goals that broke or were not decided are always asked again.
+
 ## Follow a change through the crates
 
 ### An operator

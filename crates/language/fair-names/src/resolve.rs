@@ -26,14 +26,14 @@ use crate::layout::{Layouts, Written};
 use crate::marks::{Given, NameRole};
 use crate::path_at::PathAt;
 use crate::scope::brought::Import;
-use crate::scope::missing::Miss;
+use crate::scope::missing::{Miss, WordUse};
 use crate::scope::occurs::Occurrence;
 use crate::scope::{
     AnyPlace, Asker, FileImports, Finder, Link, Linkable, Named, Names, Occurrences, Only,
     PlaceTakes, Resolution, ScopeId, Scopes, Steps, Unlinked, Wants,
 };
 use crate::standard::{StdError, StdFiles, StdModules};
-use crate::symbols::forms::TypeForm;
+use crate::symbols::forms::{FormLocal, TypeForm};
 use crate::symbols::reach::Vis;
 use crate::symbols::{
     AliasId, ComponentId, EnumId, Group, ModuleId, ModuleOwner, Realm, RecordId, SubsetId, Sym,
@@ -576,9 +576,8 @@ impl NameTables {
                 let written = self.symbols.get(target.symbol()).name().clone();
                 let import = Import::Module(target);
                 if let Some((slot, is)) = names.last_mut()
-                    && let Err(with) = self.bind(bound, &written, import, from)
+                    && let Err(miss) = self.bind(bound, &written, import, from)
                 {
-                    let miss = Miss::Clash { with };
                     *is = Occurrence::Settled(Named::Missed(
                         self.missed(files, file, *slot, &written, miss),
                     ));
@@ -592,10 +591,7 @@ impl NameTables {
                 let found = match found {
                     Resolution::Is(found) => self
                         .bind(bound, &written, Import::Name(found), from)
-                        .map_or_else(
-                            |with| Resolution::Missed(Miss::Clash { with }),
-                            |()| Resolution::Is(found),
-                        ),
+                        .map_or_else(Resolution::Missed, |()| Resolution::Is(found)),
                     other @ (Resolution::Missed(_) | Resolution::Later) => other,
                 };
                 let missed = |miss| self.missed(files, file, slot, &written, miss);
@@ -631,16 +627,24 @@ impl NameTables {
     /// stays.
     ///
     /// # Errors
-    /// The file sees the name as something else already, which is given.
+    /// The file sees the name as something else already, or the name is a
+    /// word of the language.
     fn bind(
         &self,
         bound: &mut BTreeMap<Name, Import>,
         written: &Name,
         import: Import,
         from: Option<Sym>,
-    ) -> Result<(), Sym> {
+    ) -> Result<(), Miss> {
         let (target, module) = (import.symbol(), import.name().is_none());
         let symbols = &self.symbols;
+        if let Some(word) = FormLocal::reserved(written) {
+            let by = WordUse::Brings(target);
+            // A declaration by the word has that error already.
+            let broken = symbols.sound(target).err().cloned();
+            return Err(broken.map_or(Miss::Word { word, by }, Miss::Broken));
+        }
+        let clash = |with| Miss::Clash { with };
         let other = |found: &Sym| *found != target;
         let folder = |found: &Sym| other(found) && ModuleId::of(*found).is_some();
         let own = from
@@ -658,10 +662,11 @@ impl NameTables {
             itself.or(beside).or(top).filter(folder)
         };
         if let Some(with) = own.or_else(seen) {
-            return Err(with);
+            return Err(clash(with));
         }
         let first = *bound.entry(written.clone()).or_insert(import);
-        Some(first.symbol()).filter(other).map_or(Ok(()), Err)
+        let with = Some(first.symbol()).filter(other);
+        with.map_or(Ok(()), |with| Err(clash(with)))
     }
 
     /// Resolves what each subset is written with, and lays out every enum.

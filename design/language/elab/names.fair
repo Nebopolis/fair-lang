@@ -18,13 +18,13 @@ enum Reached =
 
 record Seen {
   local: Sym?,
-  beside_a_word: Sym?,
+  is_a_word: bool,
   event: Sym?,
   own: Result[FieldId?, Fault],
   scoped: Resolution,
   asks: bool,
   asked: set[Sym]
-} where (asked ≠ {} ⇒ asks) ∧ (event ≠ none ⇒ event ∈ asked) ∧ (beside_a_word ≠ none ⇒ local ≠ none)
+} where (asked ≠ {} ⇒ asks) ∧ (event ≠ none ⇒ event ∈ asked)
 
 fn two_ways_said(asked: set[Sym]) → Fault ∈ Fault
 fn missed_said(why: Miss) → Fault ∈ Fault
@@ -40,9 +40,8 @@ fn names_more_than(scoped: Resolution, passed: set[SymbolKind]) → bool = (
 
 fn reached_alone(seen: Seen, events: Events) → Reached = (
   match seen
-  | Seen { beside_a_word = @sym, etc } when sym ≠ none → Reached.two_ways {
-    why = two_ways_said({ sym })
-  }
+  | Seen { is_a_word = true, local = none, etc } → the_word(seen.scoped)
+  | Seen { is_a_word = true, local = @sym, etc } when sym ≠ none → Reached.local { sym }
   | Seen { local = @sym, etc } when sym ≠ none → or_two_ways(seen, Reached.local { sym })
   | Seen { event = @sym, etc } when sym ≠ none ∧ events.named() → (
     match events = Events.when ∧ names_more_than(seen.scoped, { SymbolKind.variant })
@@ -55,6 +54,14 @@ fn reached_alone(seen: Seen, events: Events) → Reached = (
     Reached.own { field }
   )
   | _ → in_scope(seen)
+)
+fn the_word(scoped: Resolution) → Reached = (
+  match scoped
+  | Resolution.names { @found } → Reached.symbol { sym = found }
+  | Resolution.missed { @why } → Reached.missed {
+    why = match why | Miss.broken { why = @rests_on } → fault_named(rests_on) | _ → missed_said(why)
+  }
+  | Resolution.later → Reached.instance
 )
 fn in_scope(seen: Seen) → Reached = (
   match seen.scoped
@@ -85,13 +92,22 @@ fn the_one_asked(asked: set[Sym]) → Reached ∈ Reached where (
 rule r_a_name_that_reads_two_ways_is_never_picked_in_silence must then (
   ∀ seen ∈ Seen
   · (
-    seen.asked ≠ {} ∧ names_a_declaration(seen)
+    ¬ seen.is_a_word ∧ seen.asked ≠ {} ∧ names_a_declaration(seen)
     ⇒ reached_alone(seen, Events.no) is two_ways ∧ reached_alone(seen, Events.when) is two_ways
   )
 )
-rule r_a_word_hides_no_name_bound_beside_it must then (
+rule r_a_word_is_no_event_no_field_and_no_variant_its_place_asks must then (
   ∀ seen ∈ Seen
-  · ∀ events ∈ Events · seen.beside_a_word ≠ none ⇒ reached_alone(seen, events) is two_ways
+  · (
+    ∀ events ∈ Events
+    · (
+      seen.is_a_word
+      ⇒ (
+        reached_alone(seen, events)
+        = (match seen.local | none → the_word(seen.scoped) | @sym → Reached.local { sym })
+      )
+    )
+  )
 )
 fn names_a_declaration(seen: Seen) → bool = (
   match (seen.local, seen.own)
@@ -107,7 +123,7 @@ rule r_a_local_hides_every_other_meaning must then (
   · (
     ∀ events ∈ Events
     · (
-      seen.asked = {} ∧ seen.local ≠ none ∧ seen.beside_a_word = none
+      (seen.asked = {} ∨ seen.is_a_word) ∧ seen.local ≠ none
       ⇒ reached_alone(seen, events) = Reached.local { sym = seen.local }
     )
   )
@@ -115,7 +131,7 @@ rule r_a_local_hides_every_other_meaning must then (
 rule r_an_event_is_named_only_where_an_event_stands must then (
   ∀ seen ∈ Seen
   · (
-    seen.local = none ∧ seen.event ≠ none
+    ¬ seen.is_a_word ∧ seen.local = none ∧ seen.event ≠ none
     ⇒ (
       reached_alone(seen, Events.on) = Reached.symbol { sym = seen.event }
       ∧ (
@@ -131,7 +147,8 @@ rule r_a_variant_is_read_of_the_enum_its_place_asks must then (
   · (
     ∀ asked ∈ seen.asked
     · (
-      seen.local = none
+      ¬ seen.is_a_word
+      ∧ seen.local = none
       ∧ seen.own = Result.ok { value = none }
       ∧ (
         match seen.scoped

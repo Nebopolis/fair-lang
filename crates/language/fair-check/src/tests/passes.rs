@@ -245,7 +245,7 @@ fn a_law_a_callee_rests_on_is_named_by_its_callers_proof() {
         .filter(|row| row.about().node == top)
         .filter_map(|row| match row.outcome() {
             Outcome::Asked { decided, .. } => Some(decided.stated_laws()),
-            Outcome::NotAsked(_) => None,
+            Outcome::Held { .. } | Outcome::NotAsked(_) => None,
         })
         .flatten()
         .map(|law| law.path().to_string())

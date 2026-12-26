@@ -1,6 +1,7 @@
 //! A check is the same however its goals are decided: one after another, side
-//! by side, in any order, or some of them by the check itself. A check of one
-//! node or folder finds there what the whole check does.
+//! by side, in any order, some of them by the check itself, or some of them by
+//! a check of the design before a change. A check of one node or folder finds
+//! there what the whole check does.
 
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![allow(clippy::expect_used, reason = "test helpers fail loudly")]
@@ -9,7 +10,7 @@ use std::cell::Cell;
 use std::num::{NonZeroU64, NonZeroUsize};
 
 use fair_base::DesignFile;
-use fair_edit::DesignTexts as _;
+use fair_edit::{DesignTexts as _, TextOfDesign as _};
 use fair_form::Format as _;
 use fair_lang::{
     Declarations, Design, DesignFiles, DesignText, EachBelow, ProverLimits, Std, fixture,
@@ -99,6 +100,133 @@ fn goals_decided_from_the_last_to_the_first_make_the_same_check() {
 fn a_check_decides_the_goals_its_caller_leaves_out() {
     let limits = ProverLimits::defaults().with_work_budget(WORK);
     is_the_same(&["j", "k", "n"], limits, every_other);
+}
+
+/// Small changes of a line: what stands for what. Some leave a file that does
+/// not read.
+const CHANGES: &[(&str, &str)] = &[
+    ("≥", ">"),
+    ("∧", "∨"),
+    (" = ", " ≠ "),
+    (" + 1", " + 2"),
+    ("then ", "then ¬ "),
+    ("true", "false"),
+    ("\nrule", "\nconst before: int = 7\nrule"),
+];
+
+/// Holds the check of `now` to the same from what the one of `was` showed as
+/// from nothing. How many goals it took.
+fn is_the_same_since(was: &Design, now: &Design, name: &str) -> usize {
+    let [after, fresh] = [(); 2].map(|()| Design::load(was.std(), now.files().clone()));
+    let taken = after.check_since(&was.check_shown().expect("it reads"));
+    assert_eq!(after.ledger(), fresh.ledger(), "{name}");
+    assert_eq!(after.open(), fresh.open(), "{name}");
+    let [found, whole] = [&after, &fresh].map(|one| one.check(Vec::new()));
+    assert_eq!(found.findings(), whole.findings(), "{name}");
+    taken
+}
+
+/// Holds each small change of a form whose name starts with one of `names`,
+/// beside the form after it, to the same check from what one before the change
+/// showed as from nothing, and back.
+fn is_the_same_since_a_change(names: &[&str]) {
+    let std = std_loaded().deciding_by(four_at_once);
+    let forms: Vec<(&str, String)> = (FORMS.split("=== ").skip(1))
+        .map(|form| form.split_once('\n').expect("a form has a name"))
+        .filter(|(name, _)| names.iter().any(|one| name.starts_with(one)))
+        .map(|(name, text)| (name, format!("# fair\n{text}")))
+        .collect();
+    let mut all = 0;
+    for ((name, text), (_, beside)) in forms.iter().zip(forms.iter().cycle().skip(1)) {
+        let of = |text: &str| load(&std, &[("one/a.fair", text), ("two/a.fair", beside)]);
+        let first = of(text);
+        let shown = first.check_shown().expect("the forms read");
+        for (was, to) in CHANGES {
+            let changed = text.replacen(was, to, 1);
+            if changed == *text {
+                continue;
+            }
+            all += is_the_same_since(&first, &of(&changed), &format!("{name}: {changed}"));
+            // Then back, from a check that took goals from another itself.
+            let after = of(&changed);
+            all += after.check_since(&shown);
+            if after.check_shown().is_some() {
+                all += is_the_same_since(&after, &first, &format!("{name}: back"));
+            }
+        }
+    }
+    assert!(all > 0, "no check took a goal from an earlier one");
+}
+
+#[test]
+fn a_check_from_what_one_before_a_change_showed_is_the_same() {
+    is_the_same_since_a_change(&["a", "w"]);
+}
+
+#[test]
+fn a_goal_takes_nothing_from_another_that_had_its_name() {
+    let std = std_loaded().deciding_by(four_at_once);
+    let [holds, breaks] = ["n + 1 > n", "n > 2"]
+        .map(|then| format!("# fair\nrule r_RULE must then ∀ n ∈ int · {then}\n"));
+    let holds = holds.replace("RULE", "holds");
+    let breaks = breaks.replace("RULE", "breaks");
+    let [first, second] = [[&holds, &breaks], [&breaks, &holds]]
+        .map(|[a, b]| load(&std, &[("one/a.fair", a), ("one/b.fair", b)]));
+    is_the_same_since(&first, &second, "two files trade their names");
+
+    let keyed = first.keyed_whole(None).expect("it reads");
+    let keyed = keyed.expect("fmt mints its keys");
+    let table = keyed.files().ids().expect("a table of keys").text();
+    let row = |rule: &str| table.lines().find(|line| line.contains(rule));
+    let [one, other] = ["r_holds", "r_breaks"].map(|rule| {
+        let row = row(rule).expect("each rule has a key");
+        row.split_once('\t').expect("a key comes first").0
+    });
+    let swapped = (table.replace(one, "KEY").replace(other, one)).replace("KEY", other);
+    let texts = keyed.files().texts().iter();
+    let mut files: Vec<(DesignFile, DesignText)> = texts
+        .map(|(file, text)| (file.clone().into(), text.clone()))
+        .collect();
+    files.retain(|(file, _)| *file != DesignFile::IDS);
+    let swapped = DesignText::read_bytes(swapped.as_bytes()).expect("a table is text");
+    files.push((DesignFile::IDS, swapped));
+    let swapped = Design::load(&std, files.into_iter().collect());
+    is_the_same_since(&keyed, &swapped, "two rules trade their keys");
+
+    // Which of the three calls a goal is about shifts with the types of the
+    // parameters, and neither the line they stand on nor their count changes.
+    let calls = |first: &str, last: &str| {
+        let text = format!(
+            "# fair\ntype Few = int where self ≥ 0\nfn one(n: {first}) → int = n\n\
+             fn two(n: Few) → int = n\nfn three(n: {last}) → int = n\n\
+             const total: int = one(1) + two(0 - 5) + three(0 - 7)\n"
+        );
+        load(&std, &[("a.fair", &text)])
+    };
+    let [before, after] = [calls("Few", "int"), calls("int", "Few")];
+    is_the_same_since(&before, &after, "the first call asks nothing now");
+    is_the_same_since(&after, &before, "the last call asks nothing now");
+}
+
+#[test]
+fn a_check_takes_nothing_from_one_over_another_import() {
+    let std = std_loaded();
+    let over = |most: &str| {
+        let shared = format!("# fair\npub const most: int = {most}\n");
+        let shared = load(&std, &[("limits/limits.fair", &shared)]);
+        let shared = (shared.keyed_whole(None).expect("it reads")).expect("fmt mints its keys");
+        let people = fair_base::fixed!(fair_base::Name, "people");
+        let std = std.with_imports([(&people, shared.files())]);
+        let std = std.expect("the import reads");
+        let text = "# fair\nuse extra.people.limits { most }\n\
+                    rule r_few must then ∀ n ∈ int · n > most ⇒ n > 2\n";
+        load(&std, &[("a.fair", text)])
+    };
+    let shown = over("2").check_shown().expect("it reads");
+    assert!(over("2").check_since(&shown) > 0);
+    let other = over("1");
+    assert_eq!(other.check_since(&shown), 0);
+    assert_ne!(other.ledger(), over("2").ledger());
 }
 
 /// A rule of an effect that no goal about it breaks: the calls of two

@@ -74,7 +74,7 @@ pub fn may_change(root: PlaceRoot, of_an_effect: bool, writes_this: bool) → bo
     match l.stands_for
     | instance → true
     | param { etc } → of_an_effect
-    | { answering, input } → writes_this
+    | { answering, LocalRoot.input } → writes_this
     | own → false
   )
 pub enum LocalRoot = instance | param { of: ParamId } | answering | input { place: int } | own

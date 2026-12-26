@@ -67,7 +67,7 @@ impl fmt::Display for Decision {
 }
 
 /// The kind of evidence a holding verdict rests on.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, strum::VariantArray)]
 pub enum EvidenceKind {
     /// Its value was computed, and is true.
     Computed,
@@ -113,6 +113,13 @@ impl EvidenceKind {
             | EvidenceKind::Runs => true,
             EvidenceKind::Stated | EvidenceKind::StatedUndecided | EvidenceKind::UpTo => false,
         }
+    }
+
+    /// The kind that shows as `name`.
+    #[must_use]
+    pub fn named(name: &str) -> Option<EvidenceKind> {
+        let kinds = <EvidenceKind as strum::VariantArray>::VARIANTS.iter();
+        kinds.copied().find(|kind| kind.to_string() == name)
     }
 }
 
