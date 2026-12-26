@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use fair_lang::MachineTransition;
 
+use crate::checker::unread;
 use crate::fields::{Around, Gap, Known, Taken, known, may_stay, taken, taken_in};
 use crate::lower::LoweredMachine;
 
@@ -179,7 +180,8 @@ pub enum TraceMismatchKind {
     VersionMismatch,
     /// The JSONL line failed to parse.
     MalformedJson,
-    /// The trace named no one machine of the lowered design: none, or several that end in the name.
+    /// The trace named no one machine of the lowered design that a step can be held against: none,
+    /// several that end in the name, or one that rests on an error of its design.
     UnknownMachine,
     /// The initial state observed is not among the machine's declared `initial` states.
     InvalidInitial,
@@ -767,6 +769,25 @@ pub fn verify_jsonl_trace_report(lowered: &[LoweredMachine], jsonl: &str) -> Tra
     trace_report(lowered, jsonl, TraceActions::Observed)
 }
 
+/// The one machine at `named`, those of `lowered` that go by `name`, or why no step can be held
+/// against one.
+fn one_known(lowered: &[LoweredMachine], named: &[usize], name: &str) -> Result<usize, String> {
+    let &[m_idx] = named else {
+        let each: Vec<&str> = (named.iter())
+            .map(|idx| lowered[*idx].source_name.as_str())
+            .collect();
+        return Err(if each.is_empty() {
+            format!("unknown machine `{name}`")
+        } else {
+            format!("`{name}` may be each of {}", each.join(", "))
+        });
+    };
+    match unread(&lowered[m_idx]) {
+        Some(why) => Err(format!("nothing is known of machine `{name}`: {why}")),
+        None => Ok(m_idx),
+    }
+}
+
 /// Verifies a JSONL trace against `lowered` using the requested action-matching policy.
 #[must_use]
 pub fn trace_report(lowered: &[LoweredMachine], jsonl: &str, actions: TraceActions) -> TraceReport {
@@ -835,21 +856,17 @@ pub fn trace_report(lowered: &[LoweredMachine], jsonl: &str, actions: TraceActio
         let named = (by_name.get(ev.machine.as_str()).map(std::slice::from_ref))
             .or_else(|| by_leaf.get(ev.machine.as_str()).map(Vec::as_slice))
             .unwrap_or_default();
-        let &[m_idx] = named else {
-            let each: Vec<&str> = (named.iter())
-                .map(|idx| lowered[*idx].source_name.as_str())
-                .collect();
-            state.mismatches.push(TraceMismatch {
-                line,
-                kind: TraceMismatchKind::UnknownMachine,
-                step: None,
-                message: if each.is_empty() {
-                    format!("unknown machine `{}`", ev.machine)
-                } else {
-                    format!("`{}` may be each of {}", ev.machine, each.join(", "))
-                },
-            });
-            continue;
+        let m_idx = match one_known(lowered, named, &ev.machine) {
+            Ok(m_idx) => m_idx,
+            Err(message) => {
+                state.mismatches.push(TraceMismatch {
+                    line,
+                    kind: TraceMismatchKind::UnknownMachine,
+                    step: None,
+                    message,
+                });
+                continue;
+            }
         };
         state.check_event(Recorded {
             line,
@@ -1220,7 +1237,7 @@ mod tests {
                 assert_eq!(states[0].1, "ready");
                 assert_eq!(states[1].1, "idle");
             }
-            other @ ProductOutcome::Passed { .. } => {
+            other @ (ProductOutcome::Passed { .. } | ProductOutcome::Unavailable { .. }) => {
                 panic!("expected product Deadlock, got {other:?}")
             }
         }
@@ -1604,11 +1621,11 @@ enum phase = asked | settled
 enum event = answered | dropped
 type natural = int where self ≥ 0
 record look {{ phase: phase, fixes: natural, lost: bool }}{condition}
-effect drop writes lost, fixes
-  rule r_drop must then fixes' = 0
+effect let_go writes lost, fixes
+  rule r_let_go must then fixes' = 0
 machine m over look.phase on event initial asked terminal settled otherwise stay
   asked on answered → settled
-  asked on dropped → settled do drop
+  asked on dropped → settled do let_go
   rule r_unfixed must when phase = settled then fixes = 0 ∧ ¬ lost
 "
             )
@@ -1629,6 +1646,27 @@ machine m over look.phase on event initial asked terminal settled otherwise stay
         let start = "  /\\ f_lost \\in BOOLEAN\n  /\\ Within\n  /\\ Inv_m_m_r_unfixed\n\n";
         let step = "  /\\ UNCHANGED <<f_fixes, f_lost>>\n  /\\ Within'\n\n";
         assert!(tla.contains(start) && tla.contains(step), "{tla}");
+    }
+
+    #[test]
+    fn a_step_to_more_states_than_are_followed_is_cut_where_its_record_holds_none_of_them() {
+        let names: Vec<String> = (0..7).map(|nth| format!("f{nth}")).collect();
+        let fields: Vec<String> = (names.iter())
+            .map(|name| format!("{name}: bool = false"))
+            .collect();
+        let found = checked(&format!(
+            "# fair\nenum phase = asked | settled\nenum event = answered\n\
+             record look {{ phase: phase, {} }} where phase = asked\n\
+             effect shuffle writes {}\n\
+             machine m over look.phase on event initial asked terminal settled otherwise stay\n  \
+             asked on answered → settled do shuffle\n",
+            fields.join(", "),
+            names.join(", ")
+        ));
+        let CheckOutcome::Passed { cut: Some(cut), .. } = found else {
+            panic!("{found:?}");
+        };
+        assert!(cut.successors());
     }
 
     #[test]
@@ -1655,7 +1693,7 @@ machine m over look.phase on event initial asked terminal settled otherwise stay
 
     #[test]
     fn a_violation_only_through_a_guard_the_model_does_not_read_is_not_decided() {
-        let design = |more: &str| {
+        let design = |effect: &str, more: &str| {
             format!(
                 "\
 # fair
@@ -1663,21 +1701,20 @@ enum phase = staging | done
 enum event = all_staged | broke
 type natural = int where self ≥ 0
 record batch {{ phase: phase, staged: natural, removed: natural, broken: bool = false }}
-effect brk writes broken
-  rule r_brk must then broken'
-machine m over batch.phase on event initial staging terminal done otherwise stay
+{effect}machine m over batch.phase on event initial staging terminal done otherwise stay
   staging on all_staged when staged + removed = 0 → done
 {more}  rule r_empty must when phase = done then staged = 0 ∧ ¬ broken
 "
             )
         };
-        let found = checked(&design(""));
+        let found = checked(&design("", ""));
         assert!(
             matches!(found, crate::checker::CheckOutcome::Undecided { .. }),
             "{found:?}"
         );
         // A step it reads whole breaks the rule for sure.
-        let found = checked(&design("  staging on broke → done do brk\n"));
+        let brk = "effect brk writes broken\n  rule r_brk must then broken'\n";
+        let found = checked(&design(brk, "  staging on broke → done do brk\n"));
         let crate::checker::CheckOutcome::Violation { trace, .. } = &found else {
             panic!("{found:?}");
         };
@@ -1891,8 +1928,9 @@ rule r_free for m must when phase = free then ¬ locked
             "expected finite-field BFS pass, got {outcome:?}"
         );
 
-        // Remove `prepare` from the `¬ ready` branch so `ready` stays false in `held`.
-        let bad_src = good_src.replace("do prepare, acquire", "do acquire");
+        // With no `prepare`, `ready` stays false in `held`.
+        let prepare = "effect prepare writes ready\n  rule r_prep must then ready'\n";
+        let bad_src = (good_src.replace(prepare, "")).replace("do prepare, acquire", "do acquire");
         let bad_lowered = self::lowered(&bad_src);
         match BuiltinChecker.check(&bad_lowered[0]) {
             CheckOutcome::Violation { property, trace } => {

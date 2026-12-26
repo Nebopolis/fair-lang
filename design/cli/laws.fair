@@ -94,7 +94,10 @@ rule r_machines_that_stop_together_fail must then (
   ∀ c ∈ Command
   · (
     ∀ outcomes ∈ list[ProductOutcome]
-    · part_of(c, Seen.products { outcomes }) = Part.well ⇔ (∀ o ∈ outcomes · o is passed)
+    · (
+      part_of(c, Seen.products { outcomes }) = Part.well
+      ⇔ (∀ o ∈ outcomes · o is passed { truncated = false })
+    )
   )
 )
 
@@ -279,8 +282,10 @@ fn asked_of_verify(c: Command, d: Design) → list[Seen] = (
 
 fn fmt_seen(d: Design, check: bool) → Seen ∈ Seen where is_fmt_of(d, check, self)
 fn verify_ran(c: Command, d: Design) → list[Seen] ∈ list[Seen] where (
-  match (d.unread() = {}, kinds_unknown(c, d))
-  | (false, _) → self = [Seen.faulted { why = Fault.unread_design }] ++ files_left_out(d)
+  match (d.errors() = [], kinds_unknown(c, d))
+  | (false, _) → (
+    self = [Seen.faulted { why = Fault.in_error { found = d.errors() } }] ++ files_left_out(d)
+  )
   | (true, @unknown) when unknown ≠ [] ∧ needs_machine(c) ∧ lower_design(d) = [] → self = unknown
   | _ → (
     (∃ s ∈ self · part_of(c, s) = Part.nothing_there)
@@ -337,9 +342,9 @@ rule r_a_checker_that_does_not_run_passes_nothing must then (
     )
   )
 )
-rule r_a_design_that_does_not_read_whole_is_not_verified must then (
+rule r_a_design_with_an_error_is_not_verified must then (
   ∀ d ∈ Design
-  · ∀ c ∈ Command · c is verify ∧ d.unread() ≠ {} ⇒ outcome_of(c, none, ran(c, d)) = Outcome.refused
+  · ∀ c ∈ Command · c is verify ∧ d.errors() ≠ [] ⇒ outcome_of(c, none, ran(c, d)) = Outcome.refused
 )
 rule r_an_unknown_kind_fails_a_strict_verify must then (
   ∀ d ∈ Design
@@ -359,7 +364,7 @@ rule r_an_unknown_kind_fails_a_strict_verify_of_a_design_with_no_machine must th
       c is verify { strict_deliverables = true }
       ∧ ¬ clashes(c)
       ∧ needs_machine(c)
-      ∧ d.unread() = {}
+      ∧ d.errors() = []
       ∧ d.unregistered_deliverables() ≠ []
       ∧ lower_design(d) = []
       ⇒ outcome_of(c, none, ran(c, d)) = Outcome.failed

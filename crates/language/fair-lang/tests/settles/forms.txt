@@ -149,6 +149,14 @@ fn n_words(a: text, b: text) → int = length(strings.words(a ++ " " ++ b))
   rule t_adds must then result = length(strings.words(a)) + length(strings.words(b))
   rule f_two must then result = 2
 
+=== c9_the_number_a_text_was_made_of
+use std.strings
+type nat = int where self ≥ 0
+fn digits(n: nat) → text ∈ text where n < 10 ⇒ self = strings.decimal(n)
+rule f_named must then (
+  ∀ id ∈ text · starts_with(id, "ext-") ⇒ (∃ n ∈ nat · id = "ext-" ++ digits(n))
+)
+
 === d1_list_by_place
 fn rest(a: list[int], b: list[int]) → list[int] = drop(a ++ b, length(a))
   rule t_rest must then result = b
@@ -2174,6 +2182,21 @@ record page { items: set[result] }
 fn made → page = page { items = { uno } }
   rule t_first must then uno ∈ result.items
   rule f_second must then due ∈ result.items
+
+=== y7_the_name_of_a_value_of_an_enum
+enum kind = top_level | inner
+  via wire { case = kebab }
+record box { of: kind }
+fn picked(b: bool) → kind = match b | true → kind.top_level | false → kind.inner
+rule t_field must then ∀ b ∈ box · name_of(b.of) ∈ { "top-level", "inner" }
+rule f_field must then ∀ b ∈ box · name_of(b.of) = "inner"
+rule t_apart must then ∀ a, b ∈ box · name_of(a.of) = name_of(b.of) ⇒ a.of = b.of
+rule t_given must then ∀ b ∈ bool · name_of(picked(b)) ≠ "top_level"
+rule f_given must then ∀ b ∈ bool · name_of(picked(b)) ≠ "top-level"
+rule t_joined must then ∀ b ∈ box · length(name_of(b.of) ++ "s") > 5
+rule t_beside must then ∀ b ∈ box · ∀ n ∈ int · name_of(b.of) = "inner" ∧ n > 0 ⇒ b.of ≠ kind.top_level
+rule f_beside must then ∀ b ∈ box · ∀ n ∈ int · n > 0 ⇒ name_of(b.of) = "inner"
+rule t_itself must then name_of(kind.top_level) = "top-level"
 
 === x26_an_effect_that_calls_another
 enum st = idle | busy

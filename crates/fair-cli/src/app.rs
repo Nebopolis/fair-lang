@@ -855,9 +855,13 @@ fn run_verify(
     err: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
     let (design, _, resolved_dir) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
-    // What a file that does not read says of a machine, its rules or its steps is not known.
-    if !design.unread().is_empty() {
-        let why = "nothing is verified while a file of the design does not read";
+    // An error hides what it breaks, so nobody can tell which machines are read whole.
+    let errors = design.errors();
+    for error in &errors {
+        writeln!(err, "{error}")?;
+    }
+    if !errors.is_empty() {
+        let why = "nothing is verified while the design has an error";
         return Err(AppError(why.to_owned()));
     }
     let results = check_design(&design, &BuiltinChecker);
@@ -883,18 +887,6 @@ fn run_verify(
         }
         writeln!(err, "{why}")?;
         return Ok(Outcome::Fail);
-    }
-
-    let mut unread = false;
-    for machine in &lowered {
-        for error in &machine.errors {
-            unread = true;
-            writeln!(err, "`{}` rests on an error: {error}", machine.source_name)?;
-        }
-    }
-    if unread {
-        let why = "nothing is verified while a machine of the design rests on an error";
-        return Err(AppError(why.to_owned()));
     }
 
     let mut emitted = match args.emit {
@@ -1077,8 +1069,8 @@ fn report_crossed(
     Ok((count(Stands::Otherwise) == 0, crossed.kept))
 }
 
-/// Reports what `backend` found of `machine`, and whether it passed. A backend that did not run
-/// found nothing, so its machine is a fault.
+/// Reports what `backend` found of `machine`, and whether it passed. A search that stopped at a
+/// limit did not pass, and a backend that did not run found nothing, so its machine is a fault.
 fn report_machine(
     backend: &str,
     machine: &LoweredMachine,
@@ -1101,6 +1093,18 @@ fn report_machine(
             trap_cycles,
             cut,
         } => {
+            if let Some(cut) = cut {
+                let limit = match (cut.states(), cut.successors()) {
+                    (_, false) => "states",
+                    (false, true) => "successors of one step",
+                    (true, true) => "states and of successors of one step",
+                };
+                writeln!(
+                    err,
+                    "[{backend}] {name}: stopped at its limit of {limit}, with nothing wrong in the {distinct_states} states and {transitions_explored} transitions it met, so the rest is not checked"
+                )?;
+                return Ok(false);
+            }
             write!(
                 out,
                 "[{backend}] {name}: passed ({distinct_states} states, {transitions_explored} transitions, diameter {diameter})"
@@ -1114,16 +1118,6 @@ fn report_machine(
                     .map(|c| format!("{{{}}}", c.join(", ")))
                     .collect();
                 write!(out, " [trap-cycles: {}]", cycles.join(", "))?;
-            }
-            if let Some(cut) = cut {
-                let mut bounds = Vec::new();
-                if cut.states() {
-                    bounds.push("states");
-                }
-                if cut.successors() {
-                    bounds.push("successors");
-                }
-                write!(out, " [bounded: {}]", bounds.join(", "))?;
             }
             writeln!(out)?;
             Ok(true)
@@ -1163,7 +1157,10 @@ fn report_products(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> io::Result<bool> {
-    let clusters = check_interacting_products(lowered, 50_000);
+    /// The joint states the search of one cluster stops at.
+    const JOINT_STATES: usize = 50_000;
+
+    let clusters = check_interacting_products(lowered, JOINT_STATES);
     if clusters.is_empty() {
         writeln!(
             out,
@@ -1179,15 +1176,30 @@ fn report_products(
             ProductOutcome::Passed {
                 distinct_states,
                 transitions_explored,
-                diameter,
-                truncated,
+                truncated: true,
                 ..
             } => {
-                let cap = if *truncated { " (state-capped)" } else { "" };
+                ok = false;
+                writeln!(
+                    err,
+                    "[product-bfs] ({label}): stopped at its limit of {JOINT_STATES} joint states, with nothing stuck in the {distinct_states} states and {transitions_explored} transitions it met, so the rest is not checked"
+                )?;
+            }
+            ProductOutcome::Passed {
+                distinct_states,
+                transitions_explored,
+                diameter,
+                truncated: false,
+                ..
+            } => {
                 writeln!(
                     out,
-                    "[product-bfs] ({label}): passed ({distinct_states} joint states, {transitions_explored} transitions, diameter {diameter}){cap}"
+                    "[product-bfs] ({label}): passed ({distinct_states} joint states, {transitions_explored} transitions, diameter {diameter})"
                 )?;
+            }
+            ProductOutcome::Unavailable { reason } => {
+                ok = false;
+                writeln!(err, "[product-bfs] ({label}): unavailable ({reason})")?;
             }
             ProductOutcome::Deadlock { states, trace } => {
                 ok = false;

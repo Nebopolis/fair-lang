@@ -72,7 +72,7 @@ jobs:
 - `fair check` looks for mistakes and tries to prove each rule. An error or a warning fails it. A note does not. A rule that `fair` can neither prove nor refute is a warning, so it fails too.
 - `fair verify` walks through every state of each state machine in the design. With `--probes` it also runs the files in `verify/probes/`, next to `design/`.
 
-`fair verify` exits 2 when it has nothing to do, when a file of the design does not parse, and when a state machine rests on an error of the design, such as a name that stands for nothing. Drop `--probes --require-coverage` if your design has no probe file. Drop the whole last step if it has neither a probe file nor a state machine.
+`fair verify` exits 2 when it has nothing to do and when the design has an error, such as a line that does not parse or a name that stands for nothing. Drop `--probes --require-coverage` if your design has no probe file. Drop the whole last step if it has neither a probe file nor a state machine.
 
 You can run the same commands on your own computer first:
 

@@ -88,11 +88,10 @@ impl CheckOutcome {
     }
 }
 
-/// The answer to a machine that rests on an error, none where it rests on none.
-fn unread(machine: &LoweredMachine) -> Option<CheckOutcome> {
-    (!machine.errors.is_empty()).then(|| CheckOutcome::Unavailable {
-        reason: format!("it rests on an error: {}", machine.errors.join("; ")),
-    })
+/// Why nothing is answered for `machine`, none where its design has no error.
+pub(crate) fn unread(machine: &LoweredMachine) -> Option<String> {
+    (!machine.errors.is_empty())
+        .then(|| format!("it rests on an error: {}", machine.errors.join("; ")))
 }
 
 /// Which bounds of the built-in search cut part of a machine's space off, which only the verdict words.
@@ -141,18 +140,19 @@ impl ModelChecker for BuiltinChecker {
     }
 
     fn check(&self, machine: &LoweredMachine) -> CheckOutcome {
-        unread(machine).unwrap_or_else(|| {
-            let found = search(machine, Followed::All);
-            if !found.is_fault() || Followed::ReadWhole.is_all(machine) {
-                return found;
-            }
-            let sure = search(machine, Followed::ReadWhole);
-            if sure.is_fault() {
-                sure
-            } else {
-                found.not_decided()
-            }
-        })
+        if let Some(reason) = unread(machine) {
+            return CheckOutcome::Unavailable { reason };
+        }
+        let found = search(machine, Followed::All);
+        if !found.is_fault() || Followed::ReadWhole.is_all(machine) {
+            return found;
+        }
+        let sure = search(machine, Followed::ReadWhole);
+        if sure.is_fault() {
+            sure
+        } else {
+            found.not_decided()
+        }
     }
 }
 
@@ -294,11 +294,12 @@ fn successors(
             .filter(|values| is_within(machine, &tr.to, values))
             .take(limit + 1)
             .collect();
-        let cut = held.len() > limit || total > MAX_FIELD_BFS_STATES;
+        let mut cut = held.len() > limit || total > MAX_FIELD_BFS_STATES;
         held.truncate(limit);
         if held.is_empty() {
             // The step itself breaks what the record states, which `fair check` reports.
             held = product(&choices).0.take(limit).collect();
+            cut |= total > limit;
         }
         (held, cut)
     };
@@ -718,6 +719,11 @@ pub enum ProductOutcome {
         /// Shortest trace from an initial product state to the deadlock.
         trace: Vec<ProductStep>,
     },
+    /// Nothing was found: a machine rests on an error of its design.
+    Unavailable {
+        /// Why nothing was found.
+        reason: String,
+    },
 }
 
 /// Where a machine stands in a product once an exit has ended its run, which no state's name spells.
@@ -813,6 +819,9 @@ fn product_moves<'a>(
 /// declared event alphabets; all other events interleave independently.
 #[must_use]
 pub fn check_product(machines: &[LoweredMachine], max_states: usize) -> ProductOutcome {
+    if let Some(reason) = machines.iter().find_map(unread) {
+        return ProductOutcome::Unavailable { reason };
+    }
     if machines.is_empty() {
         return ProductOutcome::Passed {
             machines_composed: 0,
@@ -909,12 +918,22 @@ pub fn check_product(machines: &[LoweredMachine], max_states: usize) -> ProductO
 /// Partitions `machines` into connected interaction clusters (two machines are
 /// connected when they share an event or one machine's transition calls an
 /// event/op in the other's alphabet) and runs [`check_product`] on each
-/// multi-machine cluster so independent machines do not explode combinatorially.
+/// multi-machine cluster so independent machines do not explode combinatorially. Of a machine that
+/// rests on an error nobody can tell which others it meets, so those are one cluster, and the only
+/// one.
 #[must_use]
 pub fn check_interacting_products(
     machines: &[LoweredMachine],
     max_states: usize,
 ) -> Vec<(Vec<String>, ProductOutcome)> {
+    let unread: Vec<LoweredMachine> = (machines.iter())
+        .filter(|machine| unread(machine).is_some())
+        .cloned()
+        .collect();
+    if !unread.is_empty() {
+        let names = unread.iter().map(|one| one.source_name.clone()).collect();
+        return vec![(names, check_product(&unread, max_states))];
+    }
     let n = machines.len();
     let event_sets: Vec<BTreeSet<&str>> = machines
         .iter()
@@ -987,8 +1006,8 @@ impl ModelChecker for TlcChecker {
     }
 
     fn check(&self, machine: &LoweredMachine) -> CheckOutcome {
-        if let Some(unread) = unread(machine) {
-            return unread;
+        if let Some(reason) = unread(machine) {
+            return CheckOutcome::Unavailable { reason };
         }
         let Ok(scratch) = Scratch::new() else {
             return CheckOutcome::Unavailable {
@@ -1300,9 +1319,13 @@ fn find_env_witness(
 ///
 /// Each returned `Vec<TraceEvent>` is a self-contained instance run starting with `INIT`
 /// and chaining valid guarded transitions, suitable for formatting via [`crate::format_jsonl_trace`]
-/// or driving model-based conformance tests without adding scaffolding to production code.
+/// or driving model-based conformance tests without adding scaffolding to production code. A
+/// machine that rests on an error has none.
 #[must_use]
 pub fn covering_traces(machine: &LoweredMachine) -> Vec<Vec<TraceEvent>> {
+    if unread(machine).is_some() {
+        return Vec::new();
+    }
     let Some(graph) = explore_covering_graph(machine) else {
         return Vec::new();
     };

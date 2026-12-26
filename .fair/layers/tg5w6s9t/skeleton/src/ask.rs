@@ -12,7 +12,7 @@ use fair_base::{
     DeclaredCode, DesignPath, FolderPath, Has, Located, Name, NodeKey, NodePath, PartKey,
 };
 use fair_edit::{Described, NodePart};
-use fair_lang_base::Diags;
+use fair_lang_base::{Diags, Span};
 use fair_names::symbols::{Group as _, RecordId};
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_sema::model::flow::NotTaken;
@@ -592,6 +592,12 @@ impl Design {
     /// The findings of `checked` on the node `key` and what it reads, with
     /// those nodes.
     fn node_scope(&self, checked: &super::Checked, key: NodeKey) -> Scoped {
+        todo!()
+    }
+
+    /// The bytes of each line a finding on `region` is on, as [`Design::scope`]
+    /// finds them.
+    pub(crate) fn lines_of(&self, region: &Region) -> BTreeSet<Span> {
         todo!()
     }
 
