@@ -40,7 +40,7 @@ pub struct RunFound {
 /// Runs of a machine.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Runs {
-    /// Each run, which takes a transition none before it does.
+    /// Each run, none of which is how another begins.
     pub found: Vec<RunFound>,
     /// Each transition no run is found to take, by its place among the
     /// machine's.
@@ -67,6 +67,12 @@ impl RunFound {
             inputs: filled.inputs,
         });
         run
+    }
+
+    /// Whether it is how `other` begins.
+    fn begins(&self, other: &RunFound) -> bool {
+        (&self.start, &self.fields) == (&other.start, &other.fields)
+            && other.steps.starts_with(&self.steps)
     }
 }
 
@@ -229,7 +235,8 @@ impl<'j, 'd> Gathering<'j, 'd> {
         run
     }
 
-    /// Adds `run`, with each place it came to.
+    /// Adds `run`, with each place it came to, in place of each run it goes on
+    /// from.
     fn add(&mut self, run: RunFound) {
         for cut in 0..=run.steps.len() {
             let part = RunFound {
@@ -247,6 +254,7 @@ impl<'j, 'd> Gathering<'j, 'd> {
             }
         }
         (self.taken).extend(run.steps.iter().map(|step| step.transition));
+        self.found.retain(|had| !had.begins(&run));
         self.found.push(run);
     }
 }

@@ -202,7 +202,7 @@ impl Around {
 
 /// The place of the field `name` of the record that holds the state of
 /// `machine`, none where it has no such field.
-fn field_of<'m>(machine: MachineRef<'m>, name: &str) -> Option<Place> {
+fn field_of(machine: MachineRef<'_>, name: &str) -> Option<Place> {
     let record = machine.state_record()?;
     let mut each = record.members();
     let field = each.find(|one| one.name().as_str() == name)?;
@@ -254,12 +254,11 @@ pub fn values_of_field(machine: MachineRef<'_>, name: &str) -> Option<Vec<Writte
 fn names_field(pat: PatRef<'_>, field: FieldId) -> bool {
     match pat.form() {
         Pat::Wild | Pat::Error(_) => false,
-        Pat::Bind(_) => true,
         Pat::Any(each) => each.into_iter().any(|one| names_field(one, field)),
         Pat::Test(Test::Arm(_, fields), _) => {
             (fields.into_iter()).any(|(one, pat)| one == field && !matches!(pat.form(), Pat::Wild))
         }
-        Pat::Test(..) => true,
+        Pat::Bind(_) | Pat::Test(..) => true,
     }
 }
 

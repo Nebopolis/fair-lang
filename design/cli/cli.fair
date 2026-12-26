@@ -4,7 +4,7 @@ use std.cli { `exit`, positional, program }
 use language { DesignAudit, Error, Finding, NoDesign, ReadAnswer }
 use language.base { Severity }
 use model { CheckOutcome, Crossing, ProbeCoverage, ProbeObservation, ProductOutcome, TableError }
-use model { TraceFileFault, TraceReport }
+use model { CoveringTraces, TraceFileFault, TraceReport }
 
 section the_commands_of_fair
 
@@ -135,6 +135,7 @@ enum Seen =
   | machines { outcomes: list[CheckOutcome] }
   | products { outcomes: list[ProductOutcome] }
   | trace { report: TraceReport }
+  | witnesses { made: list[CoveringTraces] }
   | probes { seen: list[ProbeObservation], coverage: ProbeCoverage }
   | crossed { crossing: Crossing }
   | left_out { files: (set[path] where self ≠ {}) }
@@ -156,6 +157,7 @@ fn part_of(c: Command, seen: Seen) → Part = (
   | Seen.machines { @outcomes } → machines_part(c, outcomes)
   | Seen.products { @outcomes } → part_where(∀ o ∈ outcomes · o is passed { truncated = false })
   | Seen.trace { @report } → trace_part(report, asks_coverage(c))
+  | Seen.witnesses { @made } → part_where(∀ traces ∈ made · traces.untaken = [])
   | Seen.probes { @seen, @coverage } → probes_part(seen, coverage, asks_coverage(c))
   | Seen.crossed { @crossing } → crossed_part(crossing)
   | Seen.faulted { etc } → Part.nothing_there

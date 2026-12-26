@@ -1258,7 +1258,7 @@ fn write_witnesses(
             ok = false;
             writeln!(
                 err,
-                "[witness] {}: no run over small values is found to take `{} --({})--> {}`",
+                "[witness] {}: no run is found to take `{} --({})--> {}`",
                 machine.name, one.from, one.event, one.to
             )?;
         }

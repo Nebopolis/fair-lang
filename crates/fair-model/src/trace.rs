@@ -486,7 +486,7 @@ impl TraceActions {
 /// One recorded step of a machine, at its line of the trace.
 #[derive(Clone, Copy)]
 struct Line<'t> {
-    line: usize,
+    at: usize,
     m_idx: usize,
     machine: &'t MachineSpec,
     ev: &'t TraceEvent,
@@ -496,7 +496,7 @@ impl Line<'_> {
     fn departs(self, kind: TraceMismatchKind, message: &str) -> TraceMismatch {
         let name = &self.machine.name;
         TraceMismatch {
-            line: self.line,
+            line: self.at,
             kind,
             step: Some(TraceEvent {
                 machine: name.to_string(),
@@ -882,7 +882,7 @@ pub fn trace_report(judge: &Judge<'_>, jsonl: &str, actions: TraceActions) -> Tr
             }
         };
         state.check_event(Line {
-            line,
+            at: line,
             m_idx,
             machine: machines[m_idx],
             ev: &ev,
@@ -914,7 +914,7 @@ pub fn trace_report(judge: &Judge<'_>, jsonl: &str, actions: TraceActions) -> Tr
 pub struct CoveringTraces {
     /// Each run, of an instance of its own, from its `INIT` step on.
     pub runs: Vec<Vec<TraceEvent>>,
-    /// Each transition that no run over small values is found to take.
+    /// Each transition that no run is found to take.
     pub untaken: Vec<MachineTransition>,
 }
 

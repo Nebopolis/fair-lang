@@ -60,6 +60,10 @@ impl<'a> Prover<'a> {
     #[must_use]
     pub fn run_taking(&self, step: StepRef<'a>) -> Option<Vec<Walked<'a>>> {
         let steps = self.limits.taken_steps();
+        #[expect(
+            clippy::redundant_closure_for_method_calls,
+            reason = "the method by its path takes the cases of one lifetime alone"
+        )]
         small::taking(step, self.within, steps, |cases| cases.walked())?
     }
 }

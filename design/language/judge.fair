@@ -1,0 +1,112 @@
+# fair
+use std.sets
+use std.strings
+use language.sema { UntakenPair }
+
+section a_step_a_trace_records
+
+pub enum Written = truth { value: bool } | number { value: int } | word { value: text } | absent
+pub record StepRecord {
+  state: text,
+  event: text,
+  next: text,
+  before: map[text, Written] = {},
+  after: map[text, Written] = {},
+  inputs: map[text, Written] = {}
+}
+pub record WrongValue { name: text, recorded: text, allowed: list[text] }
+pub enum StepGap =
+  | field_left { field: text }
+  | field_before { field: text }
+  | input_left { input: text }
+  | not_written { what: text }
+  | no_input { name: text }
+  | undecided { why: text }
+pub enum StepFit =
+  | fits { transitions: set[MachineTransition], stays: bool }
+  | no_step
+  | not_from { held: map[text, text] }
+  | not_left { wrong: WrongValue }
+pub record Judged { fit: StepFit, wrong: list[WrongValue], gaps: set[StepGap] }
+
+pub fn goes_by(path: text, name: text) → bool = (
+  path = name ∨ (strings.ends_with(path, "." ++ name) ∧ ¬ strings.contains(name, "."))
+)
+pub fn steps_that_go(m: MachineSpec, r: StepRecord) → set[MachineTransition] = (
+  each t ∈ sets.set_of(m.transitions)
+  where t.from = r.state ∧ t.to = r.next ∧ goes_by(t.event, r.event)
+  · t
+)
+pub fn says_it_may_stay(m: MachineSpec, r: StepRecord) → bool = (
+  r.state = r.next
+  ∧ (∃ p ∈ m.pairs · p.untaken = UntakenPair.stays ∧ p.state = r.state ∧ goes_by(p.event, r.event))
+)
+fn is_of(m: MachineSpec, r: StepRecord, fit: StepFit) → bool = (
+  match fit
+  | StepFit.fits { @transitions, @stays } → (
+    transitions ⊆ steps_that_go(m, r)
+    ∧ (transitions ≠ {} ∨ stays)
+    ∧ (stays ⇒ says_it_may_stay(m, r))
+  )
+  | StepFit.no_step → true
+  | StepFit.not_from { etc } → steps_that_go(m, r) ≠ {}
+  | StepFit.not_left { @wrong } → (
+    (steps_that_go(m, r) ≠ {} ∨ says_it_may_stay(m, r)) ∧ wrong.name ∈ sets.keys(r.after)
+  )
+)
+pub fn judge(m: MachineSpec, r: StepRecord) → Judged ∈ Judged where (
+  is_of(m, r, self.fit) ∧ (∀ w ∈ self.wrong · ∃ i ∈ sets.keys(r.inputs) · goes_by(w.name, i))
+)
+pub fn wrong_field(m: MachineSpec, name: text, written: Written) → WrongValue? ∈ WrongValue? where (
+  match self | none → true | @wrong → wrong.name = name ∧ name ∈ m.state_fields
+)
+rule r_a_step_no_line_has_fits_nothing must then (
+  ∀ m ∈ MachineSpec
+  · (
+    ∀ r ∈ StepRecord
+    · steps_that_go(m, r) = {} ∧ ¬ says_it_may_stay(m, r) ⇒ judge(m, r).fit = StepFit.no_step
+  )
+)
+
+section runs_made_of_a_machine
+
+pub record RunStep {
+  transition: MachineTransition,
+  fields: map[text, Written],
+  inputs: map[text, Written]
+}
+pub record RunFound { start: text, fields: map[text, Written], steps: list[RunStep] }
+pub record Runs { found: list[RunFound], untaken: list[MachineTransition] }
+fn left_before(run: RunFound, i: int) → text = (
+  match nth(run.steps, i - 1) | none → run.start | @last → last.transition.to
+)
+fn record_at(run: RunFound, i: int, step: RunStep) → StepRecord = StepRecord {
+  state = step.transition.from,
+  event = step.transition.event,
+  next = step.transition.to,
+  before = match nth(run.steps, i - 1) | none → run.fields | @last → last.fields,
+  after = step.fields,
+  inputs = step.inputs
+}
+fn is_taken_at(m: MachineSpec, run: RunFound, i: int, step: RunStep) → bool = (
+  step.transition.from = left_before(run, i)
+  ∧ (
+    match judge(m, record_at(run, i, step)).fit
+    | StepFit.fits { @transitions, etc } → step.transition ∈ transitions
+    | _ → false
+  )
+)
+fn is_run_of(m: MachineSpec, run: RunFound) → bool = (
+  run.start ∈ m.initial
+  ∧ (
+    ∀ i ∈ 0 .. length(run.steps) - 1
+    · match nth(run.steps, i) | none → true | @step → is_taken_at(m, run, i, step)
+  )
+)
+pub fn runs(m: MachineSpec) → Runs ∈ Runs where (
+  (∀ run ∈ self.found · is_run_of(m, run))
+  ∧ (
+    ∀ t ∈ m.transitions
+    · t ∈ self.untaken ∨ (∃ run ∈ self.found · ∃ step ∈ run.steps · step.transition = t)
+  )
+)

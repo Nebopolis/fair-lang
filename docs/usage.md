@@ -167,7 +167,7 @@ These options check what a program did:
 | Option | Default | Effect |
 |---|---|---|
 | `--traces FILE` | none | Checks a [trace](#check-a-trace-your-own-program-wrote), which lists the steps a program took, against the machines |
-| `--witnesses FILE` | none | Writes traces that together take every transition |
+| `--witnesses FILE` | none | Writes traces that together take every transition. Names each transition that no run is found to take, and then exits 1 |
 | `--probes` | off | Runs the probes in `verify/probes`, next to the design folder |
 | `--probes-dir DIR` | none | Runs the probes in `DIR`. You do not need `--probes` with it |
 | `--write-probes` | off | Runs the probes and replaces `meta/probes.tsv` and `meta/sizes.tsv` in the design with the results. `sizes.tsv` gets the probes that set `table = "sizes"` |

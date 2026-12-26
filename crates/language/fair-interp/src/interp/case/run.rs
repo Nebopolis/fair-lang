@@ -1631,7 +1631,7 @@ impl<'m> Cases<'_, 'm> {
                 // What was first read later has held the same since the start.
                 None => (run.start.iter()).find_map(|(atom, value)| {
                     let (root, _) = atom.held_at()?;
-                    within(&(root, atom.fields.clone().into()), value)
+                    within(&(root, atom.fields.clone()), value)
                 }),
             }
         };
