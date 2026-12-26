@@ -1447,6 +1447,10 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         self.give(Source::Given(from), holds);
     }
 
+    fn where_taken(&mut self, holds: Truth<'m, 's>) -> Truth<'m, 's> {
+        holds.map(|holds| self.cased(holds))
+    }
+
     /// A case's test joins the tests around it while its value is read.
     fn under<T>(&mut self, test: Truth<'m, 's>, read: impl FnOnce(&mut Self) -> T) -> T {
         let Ok(test) = test else {

@@ -1118,11 +1118,17 @@ impl<'p, 'a> BySolver<'p, 'a> {
     /// A fact rests on an error of the design, or the checker faulted.
     fn fits_together(&self, law: Declared<'a, kind::Rule>) -> Result<bool, NoTerm<'a>> {
         let facts = self.within.facts_with(law);
-        for mut gave in self.within.seeds(&facts) {
-            let mut fits = true;
-            for fact in &facts {
-                fits = fits && self.holds_with(*fact, &mut gave)?;
-            }
+        let starts = self.within.seeds(&facts);
+        let share = (self.budget.get() / starts.len() as u64).max(1);
+        for mut gave in starts {
+            let fits = self.with_capped_budget(share, |s| {
+                for fact in &facts {
+                    if !s.holds_with(*fact, &mut gave)? {
+                        return Ok(false);
+                    }
+                }
+                Ok::<bool, NoTerm<'a>>(true)
+            })?;
             if fits {
                 return Ok(true);
             }

@@ -1568,7 +1568,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let holds = self.truth_or_failed(holds, w);
         let pinned = (from.stated_of()).is_some_and(|of| self.pins.iter().any(|(by, _)| *by == of));
         if pinned && let Some(diverted) = &mut self.diverted {
-            diverted.push(holds);
+            diverted.push(w.where_taken(holds));
             return;
         }
         w.assume(holds, from);
