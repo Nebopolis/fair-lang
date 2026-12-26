@@ -1053,14 +1053,12 @@ impl<'p, 'a> BySolver<'p, 'a> {
             .then(|| Interpreting::<Solving<'_, '_, '_>, OverDesign>::skolem_plan(contract))
             .flatten();
         if self.bodies.is_some() {
-            if goal.rule.stated_law().is_none() {
-                return self.implied(contract, skolem.as_ref(), false, self.trusted);
-            }
-            // A law that bodies do not imply is no broken one.
-            return match self.implied(contract, skolem.as_ref(), false, Trusted::Shown) {
-                Ok(Concluded::Breaks(_)) => Err(NoTerm::UNCONFIRMED),
-                said => said,
+            // Only bodies and contracts show a law: it is among what is stated.
+            let trusted = match goal.rule.stated_law() {
+                None => self.trusted,
+                Some(_) => Trusted::Shown,
             };
+            return self.implied(contract, skolem.as_ref(), false, trusted);
         }
         if goal.rule.stated_law().is_none() {
             if let Some(start) = goal.beside(self.within.model()) {
@@ -1852,11 +1850,11 @@ impl<'a> Prover<'a> {
         })
     }
 
-    /// What the solver decides of `goal` by the bodies of the definitions `via
-    /// holds_by` names on the rule or the body it is of, where it names some: a
-    /// call of any other gives any value. A model that breaks the goal is read by
-    /// every body, so one that rests on such a value decides nothing.
-    fn by_named(&self, goal: &Goal<'a>) -> Result<Option<Verdict<'a>>, Reported> {
+    /// What shows `goal` by the bodies of the definitions `via holds_by` names on
+    /// the rule or the body it is of, where it names some. A call of any other
+    /// gives any value, in what the goal is given too, so a value that breaks the
+    /// goal there may be one the design rules out, and says nothing.
+    fn by_named(&self, goal: &Goal<'a>) -> Result<Option<Evidence<'a>>, Reported> {
         let mut named = (small::named_on(goal)).map_or_default(|of| of.holds_by());
         if named.is_empty() {
             return Ok(None);
@@ -1883,27 +1881,30 @@ impl<'a> Prover<'a> {
                 _ => Err(NoTerm::NO_TACTIC),
             }
         })?;
-        Ok(matches!(verdict, Verdict::Concluded(_)).then_some(verdict))
+        Ok(match verdict {
+            Verdict::Concluded(Concluded::Holds(shown)) => Some(shown),
+            Verdict::Concluded(Concluded::Breaks(_))
+            | Verdict::Undecided(_)
+            | Verdict::Faulted(_) => None,
+        })
     }
 
-    /// That `goal` holds, its calls read by `bodies` alone where it is some, by
-    /// what else shows a goal.
-    fn compared(&self, goal: &Goal<'a>, bodies: Option<&Bodies<'a>>) -> Option<Verdict<'a>> {
+    /// What else shows `goal`, its calls read by `bodies` alone where it is some.
+    fn compared(&self, goal: &Goal<'a>, bodies: Option<&Bodies<'a>>) -> Option<Evidence<'a>> {
         let steps = self.limits.shown_steps();
         let used = self.shown_by.as_ref()?.shows(goal, bodies, steps)?;
         crate::profile::set_tactic("compared");
         let used: Vec<Source<'a>> = used.into_iter().map(Source::Given).collect();
-        Some(Verdict::Concluded(Concluded::Holds(Evidence::proved(
-            &used,
-        ))))
+        Some(Evidence::proved(&used))
     }
 
     /// What the tactics say of `goal`: the solver by the definitions `via
     /// holds_by` names, then in a share of its work by every one, then what else
     /// shows a goal, then the solver in all of its work.
     fn in_turn(&self, goal: &Goal<'a>) -> Result<Verdict<'a>, Reported> {
-        if let Some(decided) = self.by_named(goal)? {
-            return Ok(decided);
+        let holds = |shown| Ok(Verdict::Concluded(Concluded::Holds(shown)));
+        if let Some(shown) = self.by_named(goal)? {
+            return holds(shown);
         }
         let ruled = |work: u64| self.ruled(work, |by, trusted| self.rule(goal, by, trusted));
         let whole = self.limits.work_budget();
@@ -1931,7 +1932,7 @@ impl<'a> Prover<'a> {
             return Ok(first);
         }
         if let Some(shown) = self.compared(goal, None) {
-            return Ok(shown);
+            return holds(shown);
         }
         if is_solved {
             return Ok(ruled(whole)?.0);

@@ -4644,7 +4644,7 @@ hrygwq4g	op	language/check	6h9jdgpy	costliness	bf58e4eb
 hs3x1mkd	fn	language/syntax		holds	ac6ed2f3
 hsacd4c1	op	language/solve	9wkfe3dh	withholds	9189cd0a
 hscz5388	record	language/check		Draft	f91c455f
-hsw27atd	fn	language/prove		in_turn	1f2f0742
+hsw27atd	fn	language/prove		in_turn	cc6268fb
 ht18s5m4	fn	language/lang_derive		unless_refused	a5913cd8
 ht26z5ga	record	model		TraceReport	8a8e6021
 ht2gsd0j	section	foundation/os		processes_of_this_machine	a2facb69
@@ -5310,7 +5310,7 @@ mc0k2h57	rule	language/syntax		a_minus_stands_against_only_what_it_negates	be668
 mc4d077e	op	model	2xf1f92t	is_complete	6254cc97
 mchn0b4d	rule	language/names		r_a_word_no_vocabulary_claims_is_a_fault	a53da034
 mcmy3tzq	fn	language/deliverables		plain_word	b6dbb868
-mcngdrr7	rule	language/prove		what_the_bodies_named_say_is_so	dc3e47ad
+mcngdrr7	rule	language/prove		what_the_bodies_named_say_is_so	d088ba6c
 md18h2bj	case	language/types	m0px9029		e058757e
 md4e88zn	op	language/edits	stg67ejk	fmt_written	48255e04
 md782aex	provided	language/base	bbmyfp7m		24e083a6
@@ -7557,7 +7557,7 @@ ws20vm6h	fn	language/syntax		errors	01345cde
 ws30wypk	const	language/base		crate_file	71f7f912
 ws7cembj	op	language/sema	hprf5ggf	sound	580d770d
 ws9y9vwm	case	language/types	m0px9029		eb2cb56b
-wsj3dbwy	fn	language/prove		by_the_bodies_named	f88b2e3b
+wsj3dbwy	fn	language/prove		by_the_bodies_named	9e2a89dd
 wsq5d9r7	fn	language/terms		defaults_of	ee27ca02
 wssvt5by	fn	language/sema		is_near	a12823ea
 wt0kx9gk	case	docs/crates_map	dv9b33mx		74b86798
