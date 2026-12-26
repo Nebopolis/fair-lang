@@ -443,7 +443,7 @@ fn a_law_beside_another_that_contradicts_the_contract_is_not_found_for_it() {
 }
 
 #[test]
-fn a_law_that_contradicts_a_contract_read_at_its_input_is_not_found_to_hold() {
+fn a_law_that_contradicts_a_contract_read_at_its_input_breaks_past_each_size() {
     let text = "pub fn next(n: int) → int\n  rule r_next must then result > n\n\
         rule r_cap must then ∀ n ∈ int · next(n) ≤ 100\n";
     let said = |text: &str| {
@@ -454,9 +454,9 @@ fn a_law_that_contradicts_a_contract_read_at_its_input_is_not_found_to_hold() {
         (code.clone(), words.clone())
     };
     let (code, words) = said(text);
-    assert_eq!(code, "steps.stated_undecided", "{words}");
-    // They clash past each size it can be asked at, and the finding says it is asked to one.
-    assert!(words.contains("`via upto { size = 8 }`"), "{words}");
+    assert_eq!(code, "steps.breaks", "{words}");
+    assert!(words.contains("`a.r_cap.n` = 100"), "{words}");
+    // They clash past the size it is asked at, and the finding says it is asked to that one.
     let (code, words) = said(&format!("{text}  via upto {{ size = 3 }}\n"));
     assert_eq!(code, "steps.stated", "{words}");
     assert!(

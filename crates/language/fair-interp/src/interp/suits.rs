@@ -63,7 +63,7 @@ impl<'m> Gives<'m> {
 
 /// The variables the call `term` is made at, none where it is made at
 /// anything else or at one twice.
-fn variables<'m>(term: TermRef<'m>) -> Option<Box<[LocalRef<'m>]>> {
+fn variables(term: TermRef<'_>) -> Option<Box<[LocalRef<'_>]>> {
     let Form::Call(_, _, args) = term.form() else {
         return None;
     };
@@ -108,8 +108,8 @@ struct Beside<'m> {
 /// it takes. None reads what no body gives.
 fn beside(model: &Modelled, of: ReadBy, rules: impl Iterator<Item = RuleId>) -> Vec<Beside<'_>> {
     let own = of.callable().and_then(|of| stating(model, of));
-    let ruled = rules.filter_map(|rule| stated_by(model, rule, of));
-    let stated = own.into_iter().flatten().chain(ruled);
+    let by_rules = rules.filter_map(|by| stated_by(model, by, of));
+    let stated = own.into_iter().flatten().chain(by_rules);
     let named = stated.flat_map(|one| one.named());
     let is_given = |one: &Named<'_>| {
         one.beside.as_ref().is_none_or(Vec::is_empty) && model.open_reads([one.term]).is_empty()

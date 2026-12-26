@@ -182,11 +182,12 @@ fn what_runs_do_not_settle_is_an_error_that_names_the_states_and_what_settles_th
 
 #[test]
 fn a_state_a_run_may_rest_in_is_an_end_a_case_may_leave() {
-    let turns = "    a on go when own.open → b\n    b on go → a\n    b on shut → a\n";
+    let turns = "    a on go → b\n    b on go when own.open → a\n";
     assert_eq!(ends(&desk("", turns)).len(), 1);
     let rests = |at: &str| format!("    via rests {{ at = {{ {at} }} }}\n{turns}");
-    assert_eq!(ends(&desk("", &rests("st.a"))), []);
+    assert_eq!(ends(&desk("", &rests("st.b"))), []);
     assert_eq!(ends(&desk("", &rests("st.a, st.b"))), []);
+    assert_eq!(ends(&desk("", &rests("st.a"))).len(), 1);
 }
 
 #[test]
@@ -213,7 +214,7 @@ fn an_event_that_brings_what_a_guard_compares_it_with_is_a_way_on() {
     all_end(&told("own.n = n"));
     all_end(&told("n = own.n + 1"));
     held(&told("n = own.n ∧ own.open"));
-    let small =
-        desk(" terminal d", &told("n = own.n")).replace("{ n: int }", "{ n: int where self > 0 }");
+    let small = desk(" terminal d", &told("n = own.n"))
+        .replace("{ n: int }", "{ n: (int where self > 0) }");
     assert_ne!(ends(&small), []);
 }
