@@ -8,7 +8,6 @@ b5_rounding.t_pages	size
 b6_powers_and_remainders.t_odd	size
 b7_shares_of_a_total.t_share	size
 b8_a_ratio_among_the_ints_of_a_range.f_between	open	Each member of a long range is searched in turn.
-c4_text_split_undoes_join.t_undoes	size
 c5_text_cleaned_twice.t_twice	size
 c6_lines_undo_join.t_back	size
 c8_text_counted.t_adds	size

@@ -235,7 +235,7 @@ fn split<'m>(plan: &SkolemPlan<'m>) -> Vec<SkolemPlan<'m>> {
 
 /// The plan of `rule` with at most the first `most` variables its leading
 /// `∀` binds peeled: a `∀` that binds one past them stays in the body.
-fn peeled<'m>(rule: Contract<'m>, most: usize) -> Option<SkolemPlan<'m>> {
+fn peeled(rule: Contract<'_>, most: usize) -> Option<SkolemPlan<'_>> {
     let plan = SkolemPlan {
         vars: Vec::new(),
         chosen: Vec::new(),
@@ -247,7 +247,7 @@ fn peeled<'m>(rule: Contract<'m>, most: usize) -> Option<SkolemPlan<'m>> {
 
 /// `plan` with the `∀` over types and the guards its body starts with peeled
 /// too, while it has at most `most` variables.
-fn peeled_on<'m>(plan: SkolemPlan<'m>, most: usize) -> SkolemPlan<'m> {
+fn peeled_on(plan: SkolemPlan<'_>, most: usize) -> SkolemPlan<'_> {
     let SkolemPlan {
         mut vars,
         chosen,

@@ -9,7 +9,7 @@ fn a_text_is_cut_at_the_first_place_of_a_separator_of_one_letter() {
     let text = format!(
         "use std.strings\n\
         type single = text where length(self) = 1\n\
-        rule r_cut must then ∀ a, b ∈ text · ∀ s ∈ single · ¬ strings.contains(a, s) ⇒ split_once(a ++ s ++ b, s) = (a, b)\n{hint}\
+        rule r_cut must then ∀ a, b ∈ text · ∀ s ∈ single · ¬ strings.contains(a, s) ⇒ (match split_once(a ++ s ++ b, s) | none → false | (@c, @d) → c = a ∧ d = b)\n{hint}\
         rule r_equal must then ∀ t, a, b ∈ text · ∀ s ∈ single · t = a ++ s ++ b ∧ ¬ strings.contains(a, s) ⇒ split_once(t, s) = (a, b)\n{hint}\
         rule r_none must then ∀ a ∈ text · ∀ s ∈ single · ¬ strings.contains(a, s) ⇒ split_once(a, s) = none\n\
         rule r_two_letters must then ∀ a, b, s ∈ text · length(s) = 2 ∧ ¬ strings.contains(a, s) ⇒ split_once(a ++ s ++ b, s) = (a, b)\n\
