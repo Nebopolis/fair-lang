@@ -417,11 +417,11 @@ fn answered(
   edit: Edit,
   fault: Refusal?,
   now: FileTree,
-  result: Result[bool, EditRefused]
+  gave: Result[bool, EditRefused]
 ) → bool = (
   match (node.file = was.file, refusal(edit, edited_node(was, node.slot), fault))
   | (true, none) → (
-    result is ok
+    gave is ok
     ∧ now.file = was.file
     ∧ now.tail = was.tail
     ∧ length(now.lines) = length(was.lines)
@@ -433,11 +433,11 @@ fn answered(
     )
   )
   | (true, @why ∈ Refusal) → (
-    unchanged(was, now) ∧ result = Result.err { error = EditRefused { edit, why = Error { why } } }
+    unchanged(was, now) ∧ gave = Result.err { error = EditRefused { edit, why = Error { why } } }
   )
   | (false, _) → (
     now = was
-    ∧ result = Result.err { error = EditRefused { edit, why = Error { why = Refusal.missing } } }
+    ∧ gave = Result.err { error = EditRefused { edit, why = Error { why = Refusal.missing } } }
   )
 )
 fn same_place(was: Line[Top]?, now: Line[Top]?) → bool = (

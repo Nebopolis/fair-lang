@@ -23,7 +23,7 @@ pub enum ReadBy =
 
 pub fn makes_step(c: Callee) = c is made
 pub fn through(called: OpId, stated: AnswerId?) → Provided = (
-  match stated | none → contract { of = called } | @found → answer { of = found }
+  match stated | none → contract { of = called } | @found → Provided.answer { of = found }
 )
 pub fn callee_of(p: Provided, is_made: bool) → Callee = (
   match is_made | true → made { of = by_provider { of = p } } | false → on_value { of = p }
@@ -32,15 +32,15 @@ pub fn callee_of(p: Provided, is_made: bool) → Callee = (
 pub fn read_by(c: Callee) → ReadBy?
   | function { of = @f } → from_function { of = f }
   | method { of = @m } → from_method { of = m }
-  | on_value { of = answer { of = @a } } → from_answer { of = a }
+  | on_value { of = Provided.answer { of = @a } } → from_answer { of = a }
   | on_value { of = contract { of = @o } } → from_op { of = o }
   | made { etc } → none
   rule a_contract_is_read_of_no_step must then result = none ⇔ makes_step(c)
 pub fn callable(c: Callee) → Callable?
   | function { of = @f } → Callable.fn { id = f }
   | method { of = @m } → Callable.method { id = m }
-  | on_value { of = answer { of = @a } } → Callable.answer { id = a }
-  | made { of = by_provider { of = answer { of = @a } } } → Callable.answer { id = a }
+  | on_value { of = Provided.answer { of = @a } } → Callable.answer { id = a }
+  | made { of = by_provider { of = Provided.answer { of = @a } } } → Callable.answer { id = a }
   | _ → none
   rule a_provider_gives_one_body_made_or_not must then (
     ∀ p ∈ Provided · c = callee_of(p, true) ⇒ result = callable(callee_of(p, false))
@@ -48,7 +48,7 @@ pub fn callable(c: Callee) → Callable?
 pub fn callee_read(r: ReadBy) → Callee
   | from_function { of = @f } → function { of = f }
   | from_method { of = @m } → method { of = m }
-  | from_answer { of = @a } → on_value { of = answer { of = a } }
+  | from_answer { of = @a } → on_value { of = Provided.answer { of = a } }
   | from_op { of = @o } → on_value { of = contract { of = o } }
   rule it_reads_back_as_itself must then read_by(result) = r
 pub fn runs_a_body(c: Callee) → bool
@@ -60,7 +60,7 @@ pub fn runs_a_body(c: Callee) → bool
 pub fn doer(c: Callee) → Doer?
   | made { of = by_effect { of = @e } } → Doer.effect { id = e }
   | made { of = by_method { of = @m } } → Doer.method { id = m }
-  | made { of = by_provider { of = answer { of = @a } } } → Doer.answer { id = a }
+  | made { of = by_provider { of = Provided.answer { of = @a } } } → Doer.answer { id = a }
   | _ → none
   rule a_steps_call_runs_whatever_has_a_body must then (
     result ≠ none ⇔ makes_step(c) ∧ runs_a_body(c)
@@ -68,8 +68,8 @@ pub fn doer(c: Callee) → Doer?
 pub enum TypesOf = itself | its_provider | its_interface
 pub fn typed_by(c: Callee) → TypesOf?
   | made { of = by_op { etc } } → none
-  | on_value { of = answer { etc } } → its_provider
-  | made { of = by_provider { of = answer { etc } } } → its_provider
+  | on_value { of = Provided.answer { etc } } → its_provider
+  | made { of = by_provider { of = Provided.answer { etc } } } → its_provider
   | on_value { of = contract { etc } } → its_interface
   | made { of = by_provider { of = contract { etc } } } → its_interface
   | _ → itself

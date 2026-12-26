@@ -20,7 +20,7 @@ use super::case::call_shown;
 use super::handles::{GivenOf, Why};
 use super::machine::opened_rule;
 use super::readback::Clash;
-use super::session::{Across, Interpreting, MadeAt, NamedCall, Standing, Truthful, TypesAre};
+use super::session::{MadeAt, NamedCall, Session, Truthful, TypesAre};
 use super::step::{Argued, Parts, bind_result};
 use super::theory::{Readout, Theory, World};
 use super::truths::{self, both, then};
@@ -75,7 +75,7 @@ fn is_known<'m, W: World<'m>>(truth: &W::Truth, known: bool, w: &W) -> bool {
     matches!(w.answered_truth(truth), Readout::Known(is) if is == known)
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// The call of a named call's `do` list that leaves `moment`.
     fn turn(&self, moment: Moment) -> Option<&Turn<W::Truth>> {
         let Moment::Turn(nth) = moment else {
@@ -188,7 +188,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 }
 
-impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// How many calls the rules read so far name.
     pub(super) fn named_len(&self) -> usize {
         self.layers().map(|layer| layer.named.len()).sum()

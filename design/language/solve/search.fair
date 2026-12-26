@@ -180,7 +180,7 @@ fn answer_of(known: Known, turns: list[Turn]) → Answer
   | @known, [Turn.ran { @stop, @gave_up }, ...@rest] → (
     match answer_at(ended(known.asked, known.told, length(rest), stop, gave_up))
     | none → answer_of(known.ran(length(rest), stop, gave_up), rest)
-    | @answer → answer
+    | @found → found
   )
   rule an_answer_fits_what_was_asked must then fits(
     known.asked.computes,
@@ -281,21 +281,17 @@ fn read_as(r: Reading) → RunEnd
   )
 section solve_one_search
 
-record Search {
-  at: SearchAt,
-  stated: set[Closed],
-  rounds: int,
-  left: Work,
-  answer: Answer?
-} where 0 ≤ rounds ∧ rounds ≤ most_rounds
+record Search { at: SearchAt, stated: set[Closed], rounds: int, left: Work, found: Answer? } where (
+  0 ≤ rounds ∧ rounds ≤ most_rounds
+)
 enum SearchAt = lowering | running | answered
 enum SearchEvent =
   | lowered via observed
   | not_lowered { why: Unanswered } via observed
   | ran { end: RunEnd, spent: (int where self ≥ 1) } via observed
 
-effect answer_with(a: Answer) writes answer
-  rule the_answer_is_kept must then answer' = a
+effect answer_with(a: Answer) writes found
+  rule the_answer_is_kept must then found' = a
 effect state_facts(facts: set[Closed]) writes stated, rounds
   rule a_round_states_its_facts must then stated' = stated ∪ facts ∧ rounds' = rounds + 1
 effect state_branch(facts: set[Closed]) writes stated
@@ -325,13 +321,12 @@ machine solve_search over Search.at on SearchEvent initial lowering terminal ans
     | end is RunEnd.parts_to_enter → lowering do spend(spent)
     | else → stay do spend(spent)
   rule a_search_ends_as_its_run_did_or_with_no_answer must when at = running ∧ ran { @end } then (
-    at' = answered
-    ⇒ answer' = answer_at(end) ∨ (answer_at(end) = none ∧ answer' is Answer.unanswered)
+    at' = answered ⇒ found' = answer_at(end) ∨ (answer_at(end) = none ∧ found' is Answer.unanswered)
   )
   rule a_search_with_no_work_left_only_says_so must when lowered ∧ left = 0 then (
-    at = lowering ⇒ answer' = Answer.unanswered { why = out_of(Limit.search) }
+    at = lowering ⇒ found' = Answer.unanswered { why = out_of(Limit.search) }
   )
   rule a_run_that_goes_on_leaves_less_work must when at = running ∧ ran then (
     at' = answered ∨ left' < left
   )
-  rule an_ended_search_has_an_answer must when at = answered then answer ≠ none
+  rule an_ended_search_has_an_answer must when at = answered then found ≠ none

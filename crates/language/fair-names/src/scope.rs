@@ -23,10 +23,10 @@ use fair_syntax::Slot;
 
 use crate::layer::NameTables;
 use crate::path_at::PathAt;
-use crate::symbols::forms::TypeForm;
+use crate::symbols::forms::{FormLocal, TypeForm};
 use crate::symbols::found_in::Members;
 use crate::symbols::{
-    Above, Column, ComponentId, EnumId, Group, MachineId, MayBeRecord, MethodId, ModuleId,
+    Above, Column, ComponentId, EnumId, Group, MachineId, MayBeRecord, MethodId, ModuleId, ParamId,
     RecordId, Routine, Sym, SymView, SymbolKind, Symbols, UnitId, VariantId,
 };
 use fair_core_ids::{LayerEntries, Layered, Mints, Owns, Settled, Settles, StageId};
@@ -35,7 +35,7 @@ pub(crate) mod brought;
 pub mod missing;
 pub mod occurs;
 use brought::Import;
-use missing::Miss;
+use missing::{Miss, WordUse};
 use occurs::Occurrence;
 
 /// The id of a scope.
@@ -1021,7 +1021,19 @@ impl Finder<'_> {
     /// One that no scope gives is the variant of that name of the one
     /// enum in scope that has it.
     fn head(&self, scope: ScopeId, name: &Name, asker: Asker) -> Resolution {
-        match self.scoped(scope, name) {
+        let scoped = self.scoped(scope, name);
+        if let Some(word) = FormLocal::reserved(name) {
+            let by = WordUse::Reads;
+            // An op's receiver is a parameter, and a declaration by the word is broken.
+            let gives = |found: &Sym| {
+                ParamId::of(*found).is_some() || self.0.symbols.broken(*found).is_some()
+            };
+            return match scoped {
+                Some(Resolution::Is(found)) if gives(&found) => Resolution::Is(found),
+                _ => Resolution::Missed(Miss::Word { word, by }),
+            };
+        }
+        match scoped {
             Some(Resolution::Is(found)) => match self.visible(found, asker) {
                 Ok(found) => Resolution::Is(found),
                 Err(miss) => Resolution::Missed(miss),

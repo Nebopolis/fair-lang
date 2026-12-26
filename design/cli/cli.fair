@@ -149,7 +149,7 @@ fn part_of(c: Command, seen: Seen) → Part = (
   | Seen.formatted { @is_check, @is_refused, @changed, @doubts } → part_where(
     ¬ is_refused ∧ (is_check ⇒ changed = {}) ∧ doubts = []
   )
-  | Seen.answer { @answer } → part_where(answer.unfound = [])
+  | Seen.answer { answer = @told } → part_where(told.unfound = [])
   | Seen.audited { @audit } → part_where(audit.failed_rules = [])
   | Seen.misfits { @lines } → part_where(lines = [])
   | Seen.poked { changes = 0 } → Part.nothing_there
