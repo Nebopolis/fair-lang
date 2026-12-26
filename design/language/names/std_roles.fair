@@ -29,6 +29,7 @@ pub fn code_of(miss: Miss, alone: bool) → NamesCode
   | Miss.ambiguous, false → NamesCode.clash
   | Miss.clash, _ → NamesCode.clash
   | Miss.core, _ → NamesCode.clash
+  | Miss.a_word { how = { WordUse.declares, WordUse.brings } }, _ → NamesCode.clash
   | _, _ → NamesCode.unresolved
 
 pub enum CheckCode = every_of { word: Name } | one { word: Name, code: Name }

@@ -225,52 +225,58 @@ fn a_name_that_is_a_scope_name_and_a_variant_asked_is_an_error_that_names_both()
 }
 
 #[test]
-fn a_name_bound_beside_a_word_of_the_same_spelling_is_an_error_that_names_both() {
-    let text = "interface Files\n  op Has(int) → bool\n\
+fn nothing_read_by_its_name_alone_takes_a_word_of_the_language() {
+    let text = "fn answer → bool = true\n\
                 fn takes(result: bool) → bool = result\n  rule r_param must then result\n\
-                fn whole(m: int?) → int = 0\n\
-                \x20 rule r_bind must then (match m | none → true | @result → result = 0)\n\
-                \x20 rule r_unread must then (match m | none → true | @result → m ≠ none)\n\
-                rule r_binder must when Files.Has then ∃ input ∈ int · input = 0 ∧ input < 1\n";
+                fn whole(m: int?) → bool = match m | none → true | @result → result = 0\n\
+                rule r_binder must then ∃ input ∈ int · input = 0 ∧ input < 1\n\
+                record this { n: int }\n";
     design(text, |design| {
-        let both = |name: &str, word: &str, kind: &str, path: &str| {
+        let kept = |name: &str, word: &str, kind: &str| {
             format!(
-                "names.ambiguous `{name}` is both the word for {word} and the {kind} `{path}`: \
-                 rename the {kind}"
+                "names.clash `{name}` is the word for {word}, so no {kind} takes the name: \
+                 rename it"
             )
         };
-        let given = "the value given";
+        let mut found = said(design);
+        found.sort();
         let expected = [
-            both("result", given, "parameter", "a.takes.result"),
-            both("result", given, "binding", "a.whole.r_bind.result"),
-            both("input", "the op's input", "bound name", "a.r_binder.input"),
+            kept("answer", "the op's answer", "fn"),
+            kept("input", "the op's input", "bound name"),
+            kept("result", "the value given", "binding"),
+            kept("result", "the value given", "parameter"),
+            kept("this", "the value that answers the op", "record"),
         ];
-        assert_eq!(said(design), expected);
+        assert_eq!(found, expected);
     });
 }
 
 #[test]
-fn a_word_that_is_a_variant_asked_there_is_an_error_that_names_both() {
-    let text = "enum st = idle\nenum ev = answer\nvar it: st\n\
+fn a_word_alone_is_no_variant_no_event_and_no_field() {
+    let text = "enum st = idle\nenum ev = answer | go\nvar it: st\n\
                 enum returns = result | read\n\
+                record page { input: int } where input > 0\n\
                 interface Files\n  op Has(int) → bool\n\
-                machine m over it on ev initial idle\n  idle on answer, Files.Has → stay\n\
+                machine m over it on ev initial idle\n\
+                \x20 idle on ev.answer, ev.go, Files.Has → stay\n\
                 \x20 rule r_event must when answer then it' = idle\n\
                 \x20 rule r_answer must when Files.Has ∧ answer then it' = idle\n\
-                fn made → returns = returns.read\n  rule r_asked must then returns.read = result\n";
+                fn made → returns = result\n  rule r_asked must then returns.read = result\n";
     design(text, |design| {
-        let both = |name: &str, word: &str, variant: &str| {
+        let unbound = |name: &str, word: &str| {
             format!(
-                "names.ambiguous `{name}` is both the word for {word} and the variant \
-                 `{variant}` asked here: write the variant by its enum's path, or rename the \
-                 variant where the word is meant"
+                "names.unresolved `{name}` is the word for {word}, and nothing here gives one: \
+                 a variant, a field or an op of that name is written after what holds it"
             )
         };
+        let mut found = said(design);
+        found.sort();
         let expected = [
-            both("answer", "the op's answer", "a.ev.answer"),
-            both("result", "the value given", "a.returns.result"),
+            unbound("answer", "the op's answer"),
+            unbound("input", "the op's input"),
+            unbound("result", "the value given"),
         ];
-        assert_eq!(said(design), expected);
+        assert_eq!(found, expected);
     });
 }
 

@@ -5808,7 +5808,6 @@ abcy04hd	nx80506c:src/forms.rs	FormBound<Kept>::viewed	carries	worker	f1471be2.6
 abcy04hd	nx80506c:src/forms.rs	LocalBinding	carries	worker	f1471be2.f36181e0
 abcy04hd	nx80506c:src/forms.rs	LocalBinding::root	carries	worker	f1471be2.a9c8a2bd
 abcy04hd	nx80506c:src/forms.rs	LocalBinding::symbol	carries	worker	f1471be2.8fc3b386
-abcy04hd	nx80506c:src/forms.rs	LocalBinding::word	carries	worker	f1471be2.7092205c
 abcy04hd	nx80506c:src/forms.rs	LocalRoot	carries	worker	f1471be2.57648a14
 abcy04hd	nx80506c:src/forms.rs	LocalRoot::is_instance	carries	worker	f1471be2.5866f7be
 abcy04hd	nx80506c:src/forms.rs	LocalRoot::of_form	carries	worker	f1471be2.01c7809d
@@ -7455,7 +7454,10 @@ dtwmhhke	fpyqczw9:src/smt.rs	label	carries	worker	c2e32f63.0b696670
 dtwmhhke	fpyqczw9:src/smt.rs	matched	carries	worker	c2e32f63.39cb08a9
 dtwmhhke	fpyqczw9:src/smt.rs	names_any	carries	worker	c2e32f63.462c3204
 dtwqe8tt	6x2qb4ms:src/declare.rs	FileWalk::declare	carries	worker	841efe6a.9240b4e1
+dtwqe8tt	6x2qb4ms:src/declare.rs	FileWalk::declare_beside	carries	worker
+dtwqe8tt	6x2qb4ms:src/layer.rs	DeclaredFiles::bound	carries	worker
 dtwqe8tt	6x2qb4ms:src/symbols.rs	Symbols::taken	carries	worker	841efe6a.075d9bbc
+dtwqe8tt	6x2qb4ms:src/symbols/forms.rs	FormLocal::keeps	carries	worker
 dv9b33mx	1fxcqsnd:The stages and their crates		page	worker
 dvv50z7v	brwbsx4t:src/load.rs	Count::plus	carries	worker	7554d715.1ce6baf1
 dvv50z7v	brwbsx4t:src/load.rs	Rates::arrivals	carries	worker	7554d715.431b5f7b
@@ -9781,7 +9783,6 @@ hmechykp	nx80506c:src/build.rs	Build::keep_local	carries	worker	ddbf2d84.8070cc8
 hmechykp	nx80506c:src/build.rs	Build::local	carries	worker	ddbf2d84.3c6580e6
 hmechykp	nx80506c:src/build.rs	Build::local_symbol	carries	worker	ddbf2d84.f6605086
 hmechykp	nx80506c:src/build.rs	Build::local_ty	carries	worker	ddbf2d84.50955eec
-hmechykp	nx80506c:src/build.rs	Build::local_word	carries	worker	ddbf2d84.58d55a20
 hmechykp	nx80506c:src/build.rs	Build::param	carries	worker	ddbf2d84.9076a696
 hmechykp	nx80506c:src/build.rs	LocalMeta	carries	worker	ddbf2d84.d28f61c2
 hmechykp	nx80506c:src/build.rs	LocalSlot	carries	worker	ddbf2d84.8438bfb5
@@ -10291,8 +10292,6 @@ j45jqgc7	k9fnwmfc:src/elab.rs	Elab::scoped	carries	worker	59df493e.e60aa5ab
 j45jqgc7	k9fnwmfc:src/elab.rs	Elab::signed	carries	worker	59df493e.67c0e0e2
 j45jqgc7	k9fnwmfc:src/elab.rs	Elab::tested	carries	worker	59df493e.a41df012
 j45jqgc7	k9fnwmfc:src/expr.rs	Elab::reads_this	carries	worker	59df493e.274596ac
-j45jqgc7	k9fnwmfc:src/expr.rs	Elab::word_bound_again	carries	worker
-j45jqgc7	k9fnwmfc:src/expr.rs	Elab::word_of	carries	worker
 j465s8yy	tg5w6s9t:src/no_design.rs	Lack	carries	worker	4ade81c7.8df0b55b
 j5gajrzj	tg5w6s9t:src/obligations.rs	Design::obligations	carries	worker	a33c9fbc.77729c4f
 j5gajrzj	tg5w6s9t:src/obligations.rs	map_discharge	carries	worker	a33c9fbc.0b7e5c55
@@ -10870,6 +10869,7 @@ jwnkd1h1	46e774mr:tests/base_invariants.rs	a_refused_path_says_why_it_is_refused
 jwnkd1h1	46e774mr:tests/base_invariants.rs	commit_origin_design_files_repo_dir_resolve_and_memory_files	tests	worker	31d000d8.e73877d1	relied_on: a write gives the next revision with exactly the paths that changed
 jwp0hyj4	vmsscg2n:src/lib.rs	Bound::DEPTH	carries	worker	d3fc5ee2.daf4f2d2
 jwq3yq6b	z0ys07xq:src/places.rs	Places::state_dir	carries	worker	0a5bba0f.c6b0f3f9
+jwv2sncm	6x2qb4ms:src/scope/missing.rs	WordUse	carries	worker
 jx0pebet	vmsscg2n:src/lib.rs	PartialOf::laid	carries	worker	5b4c9189.dde9eb17
 jxp35m6b	har4b06b:src/prover.rs	Shows	carries	worker	e60307b8.912d97a4
 jxyv5a02	4wycjk5d:src/merge.rs	pick	carries	worker
@@ -11135,6 +11135,8 @@ k5j61xzn	qg8jwzjv:src/file.rs	File::comments	carries	worker	354d60fb.ec6a3777
 k5q4wv9x	nx80506c:src/forms.rs	Arose	carries	worker	69d34dd0.3e8a2060
 k5q4wv9x	nx80506c:src/forms.rs	Arose::said	carries	worker	69d34dd0.2d8256d9
 k6cjqrpj	tg5w6s9t:src/design.rs	Design::version	carries	worker	dc4290c5.c09ae872
+k6n1hz0s	6x2qb4ms:src/symbols/forms.rs	FormLocal::WORDS	carries	worker
+k6n1hz0s	6x2qb4ms:src/symbols/forms.rs	FormLocal::reserved	carries	worker
 k6npse5y	s8an18b8:src/route.rs	AtCalls	carries	worker	37a251f0.089a6516
 k6npse5y	s8an18b8:src/route.rs	AtCalls::is_contract	carries	worker	37a251f0.a20d1abb
 k7629cn3	4wycjk5d:src/files.rs	<DesignFiles as DesignTexts>::ids	carries	worker	95b71073.479bcf60
@@ -12881,6 +12883,7 @@ q4hqt5x5	6x2qb4ms:src/scope.rs	Scopes::unlinked	carries	worker	44c08b74.585b2f00
 q4hqt5x5	6x2qb4ms:src/scope.rs	Unlinked	carries	worker	44c08b74.a0598904
 q4hqt5x5	6x2qb4ms:src/scope.rs	Unlinked::link	carries	worker	44c08b74.4213ce04
 q4hqt5x5	6x2qb4ms:src/scope.rs	Unlinked::scope	carries	worker	44c08b74.25047367
+q4m62qr5	tg5w6s9t:src/same.rs	ASKED	carries	worker
 q4m62qr5	tg5w6s9t:src/same.rs	Asked	carries	worker	2c4bdb3a.8e17e341
 q4m62qr5	tg5w6s9t:src/same.rs	Claim	carries	worker	2c4bdb3a.72d2464d
 q4m62qr5	tg5w6s9t:src/same.rs	Claim::claims	carries	worker	2c4bdb3a.757b94d0
@@ -12906,6 +12909,7 @@ q4m62qr5	tg5w6s9t:src/same.rs	Design::name_of	carries	worker	2c4bdb3a.eb41037f
 q4m62qr5	tg5w6s9t:src/same.rs	Design::node_part	carries	worker	2c4bdb3a.64c8522a
 q4m62qr5	tg5w6s9t:src/same.rs	Design::sameness_of_keyed	carries	worker	2c4bdb3a.235b68c1
 q4m62qr5	tg5w6s9t:src/same.rs	Design::says	carries	worker	2c4bdb3a.c5a86069
+q4m62qr5	tg5w6s9t:src/same.rs	GIVEN	carries	worker
 q4m62qr5	tg5w6s9t:src/same.rs	LEFT_OUT	carries	worker	2c4bdb3a.c66bff27
 q4m62qr5	tg5w6s9t:src/same.rs	Now	carries	worker	2c4bdb3a.f521e235
 q4m62qr5	tg5w6s9t:src/same.rs	Old	carries	worker	2c4bdb3a.c4b21744
@@ -12924,9 +12928,11 @@ q4m62qr5	tg5w6s9t:src/same.rs	Old::said	carries	worker	2c4bdb3a.8bfe47ff
 q4m62qr5	tg5w6s9t:src/same.rs	Old::text	carries	worker	2c4bdb3a.1ad092b7
 q4m62qr5	tg5w6s9t:src/same.rs	Points	carries	worker	2c4bdb3a.7319eced
 q4m62qr5	tg5w6s9t:src/same.rs	Points::declared	carries	worker	2c4bdb3a.c7a0fcd3
+q4m62qr5	tg5w6s9t:src/same.rs	Points::named	carries	worker
 q4m62qr5	tg5w6s9t:src/same.rs	Points::of	carries	worker	2c4bdb3a.458f8d46
 q4m62qr5	tg5w6s9t:src/same.rs	Points::over	carries	worker	2c4bdb3a.c86d0f7b
 q4m62qr5	tg5w6s9t:src/same.rs	Points::respelled	carries	worker	2c4bdb3a.6cf52fba
+q4m62qr5	tg5w6s9t:src/same.rs	Points::word	carries	worker
 q4m62qr5	tg5w6s9t:src/same.rs	Respelled	carries	worker	2c4bdb3a.a43e059c
 q4m62qr5	tg5w6s9t:src/same.rs	Stands	carries	worker	2c4bdb3a.8ae2af03
 q4m62qr5	tg5w6s9t:src/same.rs	Stated	carries	worker	2c4bdb3a.517bb461
@@ -12937,6 +12943,7 @@ q4m62qr5	tg5w6s9t:src/same.rs	Unasked	carries	worker	2c4bdb3a.65f0c5ef
 q4m62qr5	tg5w6s9t:src/same.rs	WORK_A_CLAIM	carries	worker	2c4bdb3a.7ead0bea
 q4m62qr5	tg5w6s9t:src/same.rs	bare	carries	worker	2c4bdb3a.10b8b31b
 q4m62qr5	tg5w6s9t:src/same.rs	changed_keys	carries	worker	2c4bdb3a.6ba6e0f7
+q4m62qr5	tg5w6s9t:src/same.rs	param_name	carries	worker
 q4m62qr5	tg5w6s9t:src/same.rs	slice	carries	worker	2c4bdb3a.d34849ba
 q4m62qr5	tg5w6s9t:src/same.rs	spelled	carries	worker	2c4bdb3a.e630b37b
 q4m62qr5	tg5w6s9t:src/same.rs	without	carries	worker	2c4bdb3a.a51137a2
@@ -17470,8 +17477,6 @@ zs8118pv	tg5w6s9t:src/design.rs	Design::changes	carries	worker	83198889.bf9626f6
 zs8118pv	tg5w6s9t:src/design.rs	Design::changes_only_deliverables	carries	worker	83198889.b33a6650
 zsj0vytk	n7ntmxj9:src/interp/plan.rs	StepPlan::inner_writes	carries	worker	56d7c6be.7b084615
 zspna8gf	k9fnwmfc:src/expr.rs	Elab::two_ways	carries	worker	718bafc2.c8dbb18a
-zspna8gf	k9fnwmfc:src/expr.rs	Elab::word_bound_again	carries	worker
-zspna8gf	k9fnwmfc:src/expr.rs	said_of_word	carries	worker
 zsqx2yq4	brwbsx4t:src/surface.rs	header_clashes	carries	worker	a234a718.422bc798
 zsyp5xef	46e774mr:src/design.rs	NodePath::last	carries	worker	bcf10000.df47d694
 ztbekxh2	qg8jwzjv:src/file.rs	Words::of	carries	worker	47dbe3bb.f49ee2c8

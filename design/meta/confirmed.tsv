@@ -474,9 +474,9 @@
 
 0hcbhh9j	k9fnwmfc:src/elab.rs	Definer::unfit	aecb4310
 
-0hcbhh9j	k9fnwmfc:src/elab.rs	DraftBody	270383b6
+0hcbhh9j	k9fnwmfc:src/elab.rs	DraftBody	85bbb200
 
-0hcbhh9j	k9fnwmfc:src/elab.rs	DraftBody::of	a9e1a768
+0hcbhh9j	k9fnwmfc:src/elab.rs	DraftBody::of	5cbbe0b0
 
 0hcbhh9j	k9fnwmfc:src/elab.rs	Elab::defined_value	217a3458
 
@@ -5062,7 +5062,7 @@
 
 5btfr8ym	szc3skfa:src/lib.rs	Unifier::trial	1424ced0
 
-5bx48c1k	6x2qb4ms:src/scope.rs	Finder::head	3c75e99f
+5bx48c1k	6x2qb4ms:src/scope.rs	Finder::head	0e267cc4
 
 5chjcw11	tyxavpnq:src/lib.rs	text_schema	4587b67a
 
@@ -7630,7 +7630,7 @@
 
 828fsjfv	har4b06b:src/prover.rs	VerifiedReturns::record_obligation	f0e52c86
 
-829fsknw	k9fnwmfc:src/expr.rs	Elab::two_ways	390486d3
+829fsknw	k9fnwmfc:src/expr.rs	Elab::two_ways	24dca22a
 
 82hxtrsf	46e774mr:src/repo.rs	RepoDir::name	8b4cb123
 
@@ -9194,11 +9194,9 @@ abcy04hd	nx80506c:src/forms.rs	FormBound<Kept>::viewed	0fad5c12
 
 abcy04hd	nx80506c:src/forms.rs	LocalBinding	6fcacd2d
 
-abcy04hd	nx80506c:src/forms.rs	LocalBinding::root	3b77f511
+abcy04hd	nx80506c:src/forms.rs	LocalBinding::root	a085acc1
 
 abcy04hd	nx80506c:src/forms.rs	LocalBinding::symbol	ea197987
-
-abcy04hd	nx80506c:src/forms.rs	LocalBinding::word	2b44c22a
 
 abcy04hd	nx80506c:src/forms.rs	LocalRoot	3c5e1418
 
@@ -9372,7 +9370,7 @@ ah3kwvw8	a4v9xr0s:src/format/fault.rs	Why	1ab59216
 
 ah4gfcep	tsvfx1ns:src/deliver.rs	DeliverModule::unregistered	52d716eb
 
-ah4mpwyh	k9fnwmfc:src/expr.rs	Elab::two_ways	390486d3
+ah4mpwyh	k9fnwmfc:src/expr.rs	Elab::two_ways	24dca22a
 
 ahdyq776	s8an18b8:src/model/start.rs	Start::each	fd156db1
 
@@ -10242,9 +10240,9 @@ bkjjs31s	har4b06b:src/prover/tests.rs	a_size_whose_values_pass_the_work_limit_is
 
 bkjjs31s	har4b06b:src/small.rs	up_to	4a99d74a
 
-bkqchpej	6x2qb4ms:src/scope/missing.rs	Miss::alone_code	fcf9f40a
+bkqchpej	6x2qb4ms:src/scope/missing.rs	Miss::alone_code	80e3f78a
 
-bkqchpej	6x2qb4ms:src/scope/missing.rs	Miss::code	63373657
+bkqchpej	6x2qb4ms:src/scope/missing.rs	Miss::code	1a04cfd8
 
 bm04yj9n	s8an18b8:src/model/machine.rs	triggered	bce9ca5d
 
@@ -10690,7 +10688,7 @@ c0xpjnj1	6x2qb4ms:src/declare.rs	<MachineDecl as DeclForm>::inside	7d1df3b5
 
 c0xpjnj1	6x2qb4ms:src/declare.rs	<MethodDecl as DeclForm>::Is	759b6c68
 
-c0xpjnj1	6x2qb4ms:src/declare.rs	<MethodDecl as DeclForm>::inside	1dfbcb86
+c0xpjnj1	6x2qb4ms:src/declare.rs	<MethodDecl as DeclForm>::inside	9286da15
 
 c0xpjnj1	6x2qb4ms:src/declare.rs	<OpDecl as DeclForm>::Is	f9972bc0
 
@@ -12394,9 +12392,15 @@ dtwmhhke	fpyqczw9:src/smt.rs	matched	042522dc
 
 dtwmhhke	fpyqczw9:src/smt.rs	names_any	1656c477
 
-dtwqe8tt	6x2qb4ms:src/declare.rs	FileWalk::declare	98de04a7
+dtwqe8tt	6x2qb4ms:src/declare.rs	FileWalk::declare	d284343a
+
+dtwqe8tt	6x2qb4ms:src/declare.rs	FileWalk::declare_beside	f7ac1c35
+
+dtwqe8tt	6x2qb4ms:src/layer.rs	DeclaredFiles::bound	746d52ff
 
 dtwqe8tt	6x2qb4ms:src/symbols.rs	Symbols::taken	7f4767db
+
+dtwqe8tt	6x2qb4ms:src/symbols/forms.rs	FormLocal::keeps	1455c7b8
 
 dvv50z7v	brwbsx4t:src/load.rs	Count::plus	56d20ae2
 
@@ -16650,8 +16654,6 @@ hmechykp	nx80506c:src/build.rs	Build::local_symbol	c2763ad2
 
 hmechykp	nx80506c:src/build.rs	Build::local_ty	5cee6acc
 
-hmechykp	nx80506c:src/build.rs	Build::local_word	55e815f7
-
 hmechykp	nx80506c:src/build.rs	Build::param	f0bcf0c9
 
 hmechykp	nx80506c:src/build.rs	LocalMeta	cd0fd7ea
@@ -17640,7 +17642,7 @@ j45jqgc7	k9fnwmfc:src/decl.rs	stands_under	d894f234
 
 j45jqgc7	k9fnwmfc:src/elab.rs	Elab::at	7571f3dd
 
-j45jqgc7	k9fnwmfc:src/elab.rs	Elab::local	04f68821
+j45jqgc7	k9fnwmfc:src/elab.rs	Elab::local	437782ae
 
 j45jqgc7	k9fnwmfc:src/elab.rs	Elab::param	7820fe5f
 
@@ -17651,10 +17653,6 @@ j45jqgc7	k9fnwmfc:src/elab.rs	Elab::signed	6203ddb0
 j45jqgc7	k9fnwmfc:src/elab.rs	Elab::tested	9a80ac5e
 
 j45jqgc7	k9fnwmfc:src/expr.rs	Elab::reads_this	0ebb1438
-
-j45jqgc7	k9fnwmfc:src/expr.rs	Elab::word_bound_again	04e5c61d
-
-j45jqgc7	k9fnwmfc:src/expr.rs	Elab::word_of	748438b8
 
 j465s8yy	tg5w6s9t:src/no_design.rs	Lack	1960f498
 
@@ -17672,7 +17670,7 @@ j5q11sap	qg8jwzjv:src/forms.rs	RuleHead	d646610c
 
 j6hmaqgw	k9fnwmfc:src/expr.rs	Elab::asked_variant	c9650344
 
-j6hmaqgw	k9fnwmfc:src/expr.rs	Elab::resolve	99e8611b
+j6hmaqgw	k9fnwmfc:src/expr.rs	Elab::resolve	fd4910b7
 
 j6hppk5g	z01p8b9c:src/app/tests.rs	a_verify_that_rejects_unregistered_deliverables_fails_on_one	8b720ef6
 
@@ -17852,7 +17850,7 @@ je13gh70	6x2qb4ms:src/symbols.rs	kinds::members	beadf8b2
 
 je17asa1	z0ys07xq:src/held.rs	Holds::of	70965d56
 
-je5fwvpf	6x2qb4ms:src/scope/missing.rs	Miss::asked_enum_may_name	2cae0e80
+je5fwvpf	6x2qb4ms:src/scope/missing.rs	Miss::asked_enum_may_name	1a7de996
 
 jepxa6bm	nx80506c:src/handles.rs	CallRef	c9479860
 
@@ -18327,6 +18325,8 @@ jwnkd1h1	46e774mr:tests/base_invariants.rs	commit_origin_design_files_repo_dir_r
 jwp0hyj4	vmsscg2n:src/lib.rs	Bound::DEPTH	a2d435c6
 
 jwq3yq6b	z0ys07xq:src/places.rs	Places::state_dir	dce98992
+
+jwv2sncm	6x2qb4ms:src/scope/missing.rs	WordUse	b3df417b
 
 jx0pebet	vmsscg2n:src/lib.rs	PartialOf::laid	8e394d7d
 
@@ -18804,7 +18804,7 @@ k2j5q5q6	k9fnwmfc:src/expr.rs	Elab::event_named	71893ec2
 
 k2j5q5q6	k9fnwmfc:src/expr.rs	Elab::local_named	232dbf00
 
-k2j5q5q6	k9fnwmfc:src/expr.rs	Elab::local_reached	6027d802
+k2j5q5q6	k9fnwmfc:src/expr.rs	Elab::local_reached	1b79eb97
 
 k2j5q5q6	k9fnwmfc:src/expr.rs	Elab::member_path	79ef523f
 
@@ -18814,7 +18814,7 @@ k2j5q5q6	k9fnwmfc:src/expr.rs	Elab::own_field	c831d60d
 
 k2j5q5q6	k9fnwmfc:src/expr.rs	Elab::path	96084950
 
-k2j5q5q6	k9fnwmfc:src/expr.rs	Elab::resolve	99e8611b
+k2j5q5q6	k9fnwmfc:src/expr.rs	Elab::resolve	fd4910b7
 
 k2j5q5q6	k9fnwmfc:src/expr.rs	HeadedByLocal	fdc246e6
 
@@ -18851,6 +18851,10 @@ k5q4wv9x	nx80506c:src/forms.rs	Arose	f518f8ed
 k5q4wv9x	nx80506c:src/forms.rs	Arose::said	1da5308c
 
 k6cjqrpj	tg5w6s9t:src/design.rs	Design::version	0778cf2e
+
+k6n1hz0s	6x2qb4ms:src/symbols/forms.rs	FormLocal::WORDS	872d960e
+
+k6n1hz0s	6x2qb4ms:src/symbols/forms.rs	FormLocal::reserved	a90a6eef
 
 k6npse5y	s8an18b8:src/route.rs	AtCalls	c3e3e667
 
@@ -19466,7 +19470,7 @@ m1f5fb02	szc3skfa:src/read.rs	Reader<Signing>::sign_includes	6f785b3e
 
 m1f5fb02	szc3skfa:src/read.rs	Reader<Signing>::sign_method	542e778a
 
-m1f5fb02	szc3skfa:src/read.rs	Reader<Signing>::sign_op	5f6726a7
+m1f5fb02	szc3skfa:src/read.rs	Reader<Signing>::sign_op	3e14a2bb
 
 m1f5fb02	szc3skfa:src/read.rs	Reader<Signing>::sign_record	8a9f359a
 
@@ -20094,7 +20098,7 @@ mten9bf5	nx80506c:src/handles/lookup.rs	TermRef::lookup_key	30c68cea
 
 mtmkypz0	6x2qb4ms:src/resolve.rs	NameTables::missed	73266d33
 
-mtmkypz0	6x2qb4ms:src/scope/missing.rs	Miss::shown	036de524
+mtmkypz0	6x2qb4ms:src/scope/missing.rs	Miss::shown	b5d43794
 
 mtpf481j	har4b06b:src/verdict/ruling.rs	Ruling	fc34c6ff
 
@@ -21936,6 +21940,8 @@ q4hqt5x5	6x2qb4ms:src/scope.rs	Unlinked::link	eff61184
 
 q4hqt5x5	6x2qb4ms:src/scope.rs	Unlinked::scope	943baade
 
+q4m62qr5	tg5w6s9t:src/same.rs	ASKED	7dd63b83
+
 q4m62qr5	tg5w6s9t:src/same.rs	Asked	dadfb87e
 
 q4m62qr5	tg5w6s9t:src/same.rs	Claim	e48e2a80
@@ -21944,9 +21950,9 @@ q4m62qr5	tg5w6s9t:src/same.rs	Claim::claims	51a8be1a
 
 q4m62qr5	tg5w6s9t:src/same.rs	Claim::either_text	0a40c1c6
 
-q4m62qr5	tg5w6s9t:src/same.rs	Claim::equal_truths	4d0c1f1f
+q4m62qr5	tg5w6s9t:src/same.rs	Claim::equal_truths	ea95ef91
 
-q4m62qr5	tg5w6s9t:src/same.rs	Claim::equals_function	1a7f3682
+q4m62qr5	tg5w6s9t:src/same.rs	Claim::equals_function	ed50cb2e
 
 q4m62qr5	tg5w6s9t:src/same.rs	Claim::function	8d31d231
 
@@ -21954,13 +21960,13 @@ q4m62qr5	tg5w6s9t:src/same.rs	Claim::gone_function	ffead5b5
 
 q4m62qr5	tg5w6s9t:src/same.rs	Claim::listed	5440e362
 
-q4m62qr5	tg5w6s9t:src/same.rs	Claim::member_of	95d492d5
+q4m62qr5	tg5w6s9t:src/same.rs	Claim::member_of	b23fc67f
 
 q4m62qr5	tg5w6s9t:src/same.rs	Claim::named	6613c8bf
 
 q4m62qr5	tg5w6s9t:src/same.rs	Claim::new	54e4f78b
 
-q4m62qr5	tg5w6s9t:src/same.rs	Claim::old_function	19a297c1
+q4m62qr5	tg5w6s9t:src/same.rs	Claim::old_function	4efa3e5a
 
 q4m62qr5	tg5w6s9t:src/same.rs	Claim::old_part	ff17dde1
 
@@ -21986,6 +21992,8 @@ q4m62qr5	tg5w6s9t:src/same.rs	Design::sameness_of_keyed	87c69102
 
 q4m62qr5	tg5w6s9t:src/same.rs	Design::says	3ce1efe7
 
+q4m62qr5	tg5w6s9t:src/same.rs	GIVEN	ce223f5d
+
 q4m62qr5	tg5w6s9t:src/same.rs	LEFT_OUT	d5c3b5ee
 
 q4m62qr5	tg5w6s9t:src/same.rs	Now	7f8c98fd
@@ -21994,13 +22002,13 @@ q4m62qr5	tg5w6s9t:src/same.rs	Old	ed63ecb9
 
 q4m62qr5	tg5w6s9t:src/same.rs	Old::cases_alike	834e837e
 
-q4m62qr5	tg5w6s9t:src/same.rs	Old::claim	ca82c95d
+q4m62qr5	tg5w6s9t:src/same.rs	Old::claim	0d971146
 
 q4m62qr5	tg5w6s9t:src/same.rs	Old::member	bcf22bb0
 
 q4m62qr5	tg5w6s9t:src/same.rs	Old::new	210c238c
 
-q4m62qr5	tg5w6s9t:src/same.rs	Old::new_text	861b667d
+q4m62qr5	tg5w6s9t:src/same.rs	Old::new_text	15fe8cdf
 
 q4m62qr5	tg5w6s9t:src/same.rs	Old::own_lines_alike	5b9be9bd
 
@@ -22018,15 +22026,19 @@ q4m62qr5	tg5w6s9t:src/same.rs	Old::said	258268c5
 
 q4m62qr5	tg5w6s9t:src/same.rs	Old::text	c7cff820
 
-q4m62qr5	tg5w6s9t:src/same.rs	Points	793f170f
+q4m62qr5	tg5w6s9t:src/same.rs	Points	9e4967db
 
 q4m62qr5	tg5w6s9t:src/same.rs	Points::declared	8a73baad
 
-q4m62qr5	tg5w6s9t:src/same.rs	Points::of	e7d61f55
+q4m62qr5	tg5w6s9t:src/same.rs	Points::named	5fcf061c
 
-q4m62qr5	tg5w6s9t:src/same.rs	Points::over	e0f9879b
+q4m62qr5	tg5w6s9t:src/same.rs	Points::of	df6beff0
 
-q4m62qr5	tg5w6s9t:src/same.rs	Points::respelled	a13b668f
+q4m62qr5	tg5w6s9t:src/same.rs	Points::over	5f46e58d
+
+q4m62qr5	tg5w6s9t:src/same.rs	Points::respelled	06d9a48d
+
+q4m62qr5	tg5w6s9t:src/same.rs	Points::word	8e82458f
 
 q4m62qr5	tg5w6s9t:src/same.rs	Respelled	8d6d6ea6
 
@@ -22034,11 +22046,11 @@ q4m62qr5	tg5w6s9t:src/same.rs	Stands	6566f1dc
 
 q4m62qr5	tg5w6s9t:src/same.rs	Stated	7d2e9bd5
 
-q4m62qr5	tg5w6s9t:src/same.rs	Stated::differs	259ccb30
+q4m62qr5	tg5w6s9t:src/same.rs	Stated::differs	09c01dbe
 
 q4m62qr5	tg5w6s9t:src/same.rs	Stated::reads_as_before	6fca5e12
 
-q4m62qr5	tg5w6s9t:src/same.rs	Takes	7e39efe5
+q4m62qr5	tg5w6s9t:src/same.rs	Takes	b13ff793
 
 q4m62qr5	tg5w6s9t:src/same.rs	Unasked	437d27bb
 
@@ -22047,6 +22059,8 @@ q4m62qr5	tg5w6s9t:src/same.rs	WORK_A_CLAIM	caa2d30f
 q4m62qr5	tg5w6s9t:src/same.rs	bare	f45a06c2
 
 q4m62qr5	tg5w6s9t:src/same.rs	changed_keys	2b8dcc29
+
+q4m62qr5	tg5w6s9t:src/same.rs	param_name	d634442b
 
 q4m62qr5	tg5w6s9t:src/same.rs	slice	c26e0c0f
 
@@ -26200,15 +26214,15 @@ w43110tx	vmsscg2n:src/lib.rs	MemberPath::steps	5581ea87
 
 w43110tx	vmsscg2n:src/lib.rs	MemberPath::written	729f0186
 
-w44m3wpa	6x2qb4ms:src/scope/missing.rs	Miss	b719e31b
+w44m3wpa	6x2qb4ms:src/scope/missing.rs	Miss	47e5f0e1
 
-w44m3wpa	6x2qb4ms:src/scope/missing.rs	Miss::is_ambiguous	0f33a0f0
+w44m3wpa	6x2qb4ms:src/scope/missing.rs	Miss::is_ambiguous	5977cddc
 
-w44m3wpa	6x2qb4ms:src/scope/missing.rs	Miss::is_no_member	ef128e23
+w44m3wpa	6x2qb4ms:src/scope/missing.rs	Miss::is_no_member	24ed1d1d
 
-w44m3wpa	6x2qb4ms:src/scope/missing.rs	Miss::rests_on	499db13a
+w44m3wpa	6x2qb4ms:src/scope/missing.rs	Miss::rests_on	7b483ca4
 
-w44m3wpa	6x2qb4ms:src/scope/missing.rs	Miss::says	d55c72e9
+w44m3wpa	6x2qb4ms:src/scope/missing.rs	Miss::says	d6945f8c
 
 w44m3wpa	6x2qb4ms:src/scope/missing.rs	Miss::shown_alone	7a137a90
 
@@ -29478,9 +29492,9 @@ z9jwhdbq	qg8jwzjv:src/lex.rs	OpenLine::of	33fb7592
 
 zad8cfyf	fyszkwej:src/diag.rs	Diags	83239010
 
-zagq7530	6x2qb4ms:src/resolve.rs	NameTables::bind	4422f777
+zagq7530	6x2qb4ms:src/resolve.rs	NameTables::bind	730800f0
 
-zagq7530	6x2qb4ms:src/resolve.rs	NameTables::imports	ecb9f37a
+zagq7530	6x2qb4ms:src/resolve.rs	NameTables::imports	176c4d60
 
 zagq7530	6x2qb4ms:src/scope/brought.rs	Import	e9fb88b4
 
@@ -29776,11 +29790,7 @@ zs8118pv	tg5w6s9t:src/design.rs	Design::changes_only_deliverables	4ab00389
 
 zsj0vytk	n7ntmxj9:src/interp/plan.rs	StepPlan::inner_writes	2225f108
 
-zspna8gf	k9fnwmfc:src/expr.rs	Elab::two_ways	390486d3
-
-zspna8gf	k9fnwmfc:src/expr.rs	Elab::word_bound_again	04e5c61d
-
-zspna8gf	k9fnwmfc:src/expr.rs	said_of_word	6588b02a
+zspna8gf	k9fnwmfc:src/expr.rs	Elab::two_ways	24dca22a
 
 zsqx2yq4	brwbsx4t:src/surface.rs	header_clashes	cfe2b494
 

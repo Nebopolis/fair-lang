@@ -699,7 +699,7 @@ fn call_wrong(b: Bad) → int = b.ok(1)
     assert!(
         findings
             .iter()
-            .any(|(c, m)| *c == TypesCode::Form.declared() && m.contains("cannot be named `this`")),
+            .any(|(c, m)| *c == TypesCode::Form.declared() && m.contains("`this` is the word for")),
         "expected reserved name error, got: {findings:?}"
     );
     assert!(

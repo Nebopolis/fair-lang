@@ -1673,21 +1673,21 @@ impl<'a> Reader<'a, Signing> {
         let flow = Flow::of;
         let raw_inputs: Vec<_> = head.inputs().collect();
         let multi = raw_inputs.len() >= 2;
-        let (this_word, answer_word): (&str, &str) =
-            (FormLocal::This.into(), FormLocal::Answer.into());
         let mut seen_names: std::collections::BTreeSet<Name> = std::collections::BTreeSet::new();
         let mut inputs = Vec::with_capacity(raw_inputs.len());
         for input in raw_inputs {
             let name = input.name().map(|node| {
                 let text = node.name().clone();
-                if text.as_str() == this_word || text.as_str() == answer_word {
+                if let Some(word) = FormLocal::reserved(&text) {
                     self.fail(
                         error_code!(TypesCode::Form),
                         node.at(),
                         CitedText::new()
-                            .text("an op parameter cannot be named `")
+                            .text("`")
                             .text(text.as_str())
-                            .text("`"),
+                            .text("` is the word for ")
+                            .text(word.stands_for())
+                            .text(", so no parameter takes the name: rename it"),
                     );
                 } else if !seen_names.insert(text.clone()) {
                     self.fail(
