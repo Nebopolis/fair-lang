@@ -208,7 +208,8 @@ struct CycleIndex {
     data_nodes: Vec<(Sort, Value, TermId)>,
     node_index: HashMap<(Sort, Value), usize>,
     getter_args: HashMap<(FnSym, Value), TermId>,
-    seq_places: HashMap<(Sort, Value, usize), TermId>,
+    /// By sequence, the term that names each place read by one.
+    seq_places: HashMap<(Sort, Value), HashMap<usize, TermId>>,
 }
 
 impl CycleIndex {
@@ -222,7 +223,7 @@ impl CycleIndex {
         let mut data_nodes: Vec<(Sort, Value, TermId)> = Vec::new();
         let mut node_index: HashMap<(Sort, Value), usize> = HashMap::new();
         let mut getter_args: HashMap<(FnSym, Value), TermId> = HashMap::new();
-        let mut seq_places: HashMap<(Sort, Value, usize), TermId> = HashMap::new();
+        let mut seq_places: HashMap<(Sort, Value), HashMap<usize, TermId>> = HashMap::new();
 
         for t in all_terms {
             let sort = store.sort(t);
@@ -254,9 +255,8 @@ impl CycleIndex {
                     .and_then(|n| usize::try_from(n).ok())
             {
                 let seq_val = held.held(seq)?;
-                seq_places
-                    .entry((store.sort(seq), seq_val, idx))
-                    .or_insert(place);
+                let places = seq_places.entry((store.sort(seq), seq_val)).or_default();
+                places.entry(idx).or_insert(place);
             }
         }
         Ok(Self {
@@ -329,18 +329,15 @@ impl CycleIndex {
                 if store.data(elem_sort).is_none() {
                     return;
                 }
+                let places = self.seq_places.get(&(field_sort, field_val.clone()));
                 for (i, item) in items.iter().enumerate() {
                     let Some(&target) = self.node_index.get(&(elem_sort, item.clone())) else {
                         continue;
                     };
-                    let place = self
-                        .seq_places
-                        .get(&(field_sort, field_val.clone(), i))
-                        .copied()
-                        .map_or_else(
-                            || Holder::Int(i128::try_from(i).unwrap_or(i128::MAX)),
-                            Holder::Term,
-                        );
+                    let place = places.and_then(|places| places.get(&i)).map_or_else(
+                        || Holder::Int(i128::try_from(i).unwrap_or(i128::MAX)),
+                        |&place| Holder::Term(place),
+                    );
                     edges.push((
                         target,
                         CycleEdge {

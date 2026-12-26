@@ -26,7 +26,7 @@ use crate::store::sort::sealed::SortKind;
 use crate::store::sort::{BoolS, MapS, RatS, SeqS, SetS, SortForm, SortTag, TermId, TimeS};
 use crate::store::term::{Folded, Store, clamp};
 use crate::store::value::Value;
-use crate::theory::{HoldsTheory, TheorySet};
+use crate::theory::{Budget, HoldsTheory, TheorySet};
 
 /// What a model is read from.
 pub(crate) struct Sources<'a, K> {
@@ -36,6 +36,22 @@ pub(crate) struct Sources<'a, K> {
     pub(crate) holds: &'a dyn Fn(Lit) -> bool,
     /// The question's terms, which a model makes true.
     pub(crate) question: &'a [TermId],
+    /// What the question has left, of which a read takes the values it reads.
+    pub(crate) budget: &'a Budget,
+}
+
+impl<K> Sources<'_, K> {
+    /// Counts the value, and each value in it, as read.
+    ///
+    /// # Errors
+    /// The question's models have read all they may.
+    fn count(&self, value: &Value) -> Result<(), Unanswered> {
+        self.budget.read(value.nodes());
+        if self.budget.spent() {
+            return Err(Unknown::limit(Limit::Search).into());
+        }
+        Ok(())
+    }
 }
 
 /// A row of a head's table: the head and its argument values.
@@ -334,6 +350,9 @@ impl<K: Clone + Eq + Hash> Reader<'_, K> {
             return value.clone();
         }
         if let Some(read) = self.from.tree.theories.read(self, t) {
+            if let Ok(value) = &read {
+                self.from.count(value)?;
+            }
             self.values.borrow_mut().insert(t, read.clone());
             return read;
         }
@@ -845,6 +864,7 @@ impl Valuation {
                     let Ok(row) = row else {
                         continue;
                     };
+                    row.iter().try_for_each(|value| from.count(value))?;
                     let held = reader.held(t)?;
                     if let Symbol::Fn(f) = app.head()
                         && from.store.computes(f)

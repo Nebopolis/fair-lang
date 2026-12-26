@@ -74,6 +74,20 @@ impl Value {
         Value::Any(value)
     }
 
+    /// How many values it is written with, itself among them.
+    pub(crate) fn nodes(&self) -> u64 {
+        let held: u64 = match self {
+            Value::Bool(_) | Value::Num(_) | Value::Fin(_) | Value::Any(_) | Value::Char(_) => 0,
+            Value::Set(members) => members.iter().map(Value::nodes).sum(),
+            Value::Seq(elements) => elements.iter().map(Value::nodes).sum(),
+            Value::Map(pairs) => (pairs.iter())
+                .map(|(key, value)| key.nodes() + value.nodes())
+                .sum(),
+            Value::Data(data) => data.fields.iter().map(Value::nodes).sum(),
+        };
+        held + 1
+    }
+
     /// The int.
     pub(crate) fn int(n: i128) -> Value {
         Value::Num(Rational::from(n))

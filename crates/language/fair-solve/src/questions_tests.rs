@@ -1422,6 +1422,34 @@ fn at_membership_is_sound_out_of_bounds_and_terminates() -> Tested {
 }
 
 #[test]
+fn a_question_whose_models_read_more_than_it_may_ends_with_its_work_spent() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let seqs = e.seq_sort(Sort::INT);
+        let s = e.var(seqs, Key::Job(0));
+        let (len, many) = (e.length(s), e.int(50_000));
+        let long = e.le(many, len)?;
+        let long = e.closed(long)?;
+        let never = e.truth(false);
+        let never = e.closed(never)?;
+        // The model is a list of 50,000 values.
+        let (answer, left) = e.prove_budget(&asks, &[long], never, &mut (), DEFAULT_BUDGET);
+        assert!(matches!(answer, Answer::Refuted(_)), "{answer:?}");
+        let work = DEFAULT_BUDGET - left;
+        assert!(work < 1_000, "{work}");
+        let (answer, left) = e.prove_budget(&asks, &[long], never, &mut (), 1_000);
+        assert!(
+            matches!(
+                &answer,
+                Answer::Unanswered(Unanswered::Withheld(why)) if why.is_search_limit()
+            ),
+            "{answer:?}"
+        );
+        assert_eq!(left, 0);
+        Ok(())
+    })
+}
+
+#[test]
 fn unconstrained_set_size_avoids_members_limit() -> Tested {
     Engine::<Key>::with(|e, asks| {
         let items = e.opaque_sort();
