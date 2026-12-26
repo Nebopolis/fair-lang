@@ -429,6 +429,56 @@ fn nested_sort_universe_instantiates_outer_universe() -> Result<(), TestErr> {
 }
 
 #[test]
+fn a_law_at_any_sort_ranges_over_every_value_of_the_sort_it_is_stated_at() -> Result<(), TestErr> {
+    Engine::<&'static str>::with(|e, asks| {
+        let param = e.opaque_sort();
+        let marking = e.family();
+        let mark = e.function(marking, &[Sort::from(param)], BoolS);
+        let sets = e.set_sort(Sort::from(param));
+        let univ = e.var(sets, "univ");
+        // One that is marked is every value of its sort.
+        let (law, ()) = Engine::law(
+            e,
+            &[param],
+            Unfolds::Reached,
+            &[Sort::from(param)],
+            |e, vars| {
+                let x = vars[0];
+                let ([given, holds], ()) = Engine::sort_universe(e, univ, |e, _| {
+                    let t = e.truth(true);
+                    Ok::<_, TestErr>(([t, t], ()))
+                })?;
+                let one = Engine::every(e, univ, |e, y| e.same(y, x))?;
+                let marked = e.apply(mark, &[x])?;
+                let all = e.and(&[given, holds, one]);
+                let holds = e.implies(marked, all);
+                let triggers = vec![vec![marked.into()]];
+                Ok::<_, TestErr>((Stated { holds, triggers }, ()))
+            },
+        )?;
+        let mark_int = e.function(marking, &[Sort::INT], BoolS);
+        let a = e.var(IntS, "a");
+        let b = e.var(IntS, "b");
+        let marked = e.apply(mark_int, &[a.into()])?;
+        let same = e.same(a, b)?;
+        let (law, same) = (e.closed(law)?, e.closed(same)?);
+        let given = [law, e.closed(marked)?];
+        let mut question = e.question(&asks, &given, same, DEFAULT_BUDGET)?;
+        // A model owes only what the question reads, until none is taken.
+        let mut answer = question.check(&mut *e, &mut (), None);
+        if matches!(answer, Answer::Refuted(_)) && question.take_no_model() {
+            answer = question.check(&mut *e, &mut (), None);
+        }
+        assert!(matches!(answer, Answer::Proved(_)), "{answer:?}");
+        assert!(!question.take_no_model(), "it took none already");
+
+        let alone = e.prove(&asks, &[law], same, &mut ());
+        assert!(matches!(alone, Answer::Refuted(_)), "{alone:?}");
+        Ok(())
+    })
+}
+
+#[test]
 fn data_extensionality_never_collapses_seq_fields_or_nested_data() -> Result<(), TestErr> {
     Engine::<&'static str>::with(|e, asks| {
         // Counterexample A: record R { s: Seq[Int] }, uninterpreted f: R -> Int, f(a) = 1 && f(b) = 2.

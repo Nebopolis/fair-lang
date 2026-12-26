@@ -2445,6 +2445,20 @@ impl<K: Clone + Eq + Hash> Store<K> {
             for var in &mut vars {
                 *var = self.rewrite(*var, &mut how)?;
             }
+            // A set of every value of a sort is one at the new sort too.
+            let read: Vec<SortUniverse> = (self.universes.values())
+                .filter(|univ| how.done.contains_key(&univ.set))
+                .copied()
+                .collect();
+            for univ in read {
+                let univ = SortUniverse {
+                    set: self.rewrite(univ.set, &mut how)?,
+                    var: self.rewrite(univ.var, &mut how)?,
+                    given: self.rewrite(univ.given, &mut how)?,
+                    holds: self.rewrite(univ.holds, &mut how)?,
+                };
+                self.register_universe(univ);
+            }
         }
         for (&var, &value) in vars.iter().zip(values) {
             if !self.sort(value).fits(self.sort(var)) {
@@ -2683,11 +2697,21 @@ struct Resort<'p> {
 
 impl<K: Clone + Eq + Hash> Rewrite<K> for Resort<'_> {
     fn whole(&mut self, store: &mut Store<K>, t: TermId) -> Option<TermId> {
-        let Node::Local(forms::Local(sort, own)) = store.get(t).node else {
-            return None;
+        let at_sort = match store.get(t).node {
+            Node::Local(forms::Local(sort, own)) => {
+                let sort = store.resorted(sort, self.params, self.sorts);
+                Node::Local(forms::Local(sort, own))
+            }
+            // A variable whose sort reads a parameter is one at each sort.
+            Node::Own(forms::Own(Owned::Var(sort, at))) => {
+                let sort = store.resorted(sort, self.params, self.sorts);
+                Node::Own(forms::Own(Owned::Var(sort, at)))
+            }
+            _ => return None,
         };
-        let sort = store.resorted(sort, self.params, self.sorts);
-        Some(store.intern(Node::Local(forms::Local(sort, own))))
+        let whole = store.intern(at_sort);
+        self.done.insert(t, whole);
+        Some(whole)
     }
 
     fn head(&mut self, store: &mut Store<K>, head: Symbol) -> Symbol {
