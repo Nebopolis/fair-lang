@@ -315,7 +315,7 @@ fn a_section_and_a_record_sharing_a_name_give_one_error_the_uses_rest_on() {
             "note[flows.unbrought] a.worker.m: nothing brings a.go_ev.go: no flow from the outside, send or timer raises it, and it carries no `via observed`".to_owned(),
             "note[flows.unbrought] a.worker.m: nothing brings a.go_ev.stop: no flow from the outside, send or timer raises it, and it carries no `via observed`".to_owned(),
             format!(
-                "warning[machines.undecided] a.worker.m: not asked, as it rests on an error: {twice}"
+                "error[machines.undecided] a.worker.m: not asked, as it rests on an error: {twice}"
             ),
             format!("error[names.twice] a.job: {twice}"),
         ]
@@ -350,7 +350,7 @@ fn a_field_read_by_an_effect_a_machine_of_a_failed_instance_reaches_rests_on_its
         [
             "note[flows.unbrought] a.c.m: nothing brings a.go_ev.go: no flow from the outside, send or timer raises it, and it carries no `via observed`",
             "note[flows.unbrought] a.c.m: nothing brings a.go_ev.stop: no flow from the outside, send or timer raises it, and it carries no `via observed`",
-            "warning[machines.undecided] a.c.m: not asked, as it rests on an error: `nosuch` names nothing in scope",
+            "error[machines.undecided] a.c.m: not asked, as it rests on an error: `nosuch` names nothing in scope",
             "error[names.unresolved] a.c.j: `nosuch` names nothing in scope",
         ]
     );

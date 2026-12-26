@@ -784,14 +784,25 @@ impl<'p, 'a> BySolver<'p, 'a> {
             let guards = Guards::of(m, |step| self.guard(m, step));
             let mut used = Vec::new();
             let ways = lower::ways_on(m, &guards, |state, takers| {
-                let said = self.on_machine(m, |w, mut s| {
-                    Machine::new(w, &mut s, m).one_is_taken(state, takers.clone())
-                });
-                let Ok(Concluded::Holds(by)) = said else {
-                    return false;
+                let whatever_comes = || {
+                    self.on_machine(m, |w, mut s| {
+                        Machine::new(w, &mut s, m).one_is_taken(state, takers.clone())
+                    })
                 };
-                used.push(by);
-                true
+                let by_one_that_may = takers.iter().map(|taker| {
+                    self.on_machine(m, |w, mut s| {
+                        Machine::new(w, &mut s, m).taken_as_compared(state, *taker)
+                    })
+                });
+                let shown = std::iter::once_with(whatever_comes)
+                    .chain(by_one_that_may)
+                    .find_map(|said| match said {
+                        Ok(Concluded::Holds(by)) => Some(by),
+                        _ => None,
+                    });
+                let is_taken = shown.is_some();
+                used.extend(shown);
+                is_taken
             })?;
             match ways {
                 WaysOn::Each => Ok(Concluded::Holds(Evidence::all(&used))),
@@ -1090,6 +1101,10 @@ impl<'p, 'a> BySolver<'p, 'a> {
     /// where the law fails under what the ops gave where it last held, and
     /// asks whether any value of the ops lets it hold there.
     ///
+    /// What the rules define is tried before that, each equation as a body,
+    /// and a few values made of what is stated of the ops after it: a law that
+    /// fails nowhere under one can hold.
+    ///
     /// # Errors
     /// The law rests on an error of the design, or the checker faulted.
     fn search(
@@ -1098,19 +1113,41 @@ impl<'p, 'a> BySolver<'p, 'a> {
         plan: &SkolemPlan<'a>,
         trusted: Trusted,
     ) -> Result<Sought<'a>, NoTerm<'a>> {
-        /// How many values of its variables the search tries the law at.
-        const ROUNDS: usize = 3;
-        // What the rules define is tried first, each equation as a body: a law
-        // that fails nowhere under it can hold.
-        if let Some(defined) = self.within.defined_by(law) {
-            let share = (self.budget.get() / 2).max(1);
-            let round = self.with_capped_budget(share, |s| s.round(law, plan, &defined, trusted));
-            match round {
-                Ok(Round::Ends(sought @ (Sought::Held | Sought::Cannot(_)))) => return Ok(sought),
-                Ok(_) | Err(NoTerm::Undecided(_)) => {}
-                Err(why) => return Err(why),
+        let settled = |part: u64, gives: &OpenValues| {
+            let share = (self.budget.get() / part).max(1);
+            match self.with_capped_budget(share, |s| s.round(law, plan, gives, trusted)) {
+                Ok(Round::Ends(sought @ (Sought::Held | Sought::Cannot(_)))) => Ok(Some(sought)),
+                Ok(_) | Err(NoTerm::Undecided(_)) => Ok(None),
+                Err(why) => Err(why),
+            }
+        };
+        if let Some(defined) = self.within.defined_by(law)
+            && let Some(sought) = settled(2, &defined)?
+        {
+            return Ok(sought);
+        }
+        // One asked in a first share of the work is asked again with more of it.
+        let has_more_than_a_share = self.budget.get() > self.limit / FIRST_SHARE;
+        let sought = self.search_values(law, plan, trusted)?;
+        if has_more_than_a_share && matches!(sought, Sought::Unsettled(_)) {
+            for tried in self.within.tried_for(law) {
+                if let Some(sought) = settled(32, &tried)? {
+                    return Ok(sought);
+                }
             }
         }
+        Ok(sought)
+    }
+
+    /// The part of [`Self::search`] that tries the values a model gives.
+    fn search_values(
+        &self,
+        law: Declared<'a, kind::Rule>,
+        plan: &SkolemPlan<'a>,
+        trusted: Trusted,
+    ) -> Result<Sought<'a>, NoTerm<'a>> {
+        /// How many values of its variables the search tries the law at.
+        const ROUNDS: usize = 3;
         let mut gave = match self.holds_at(plan, None, trusted) {
             Ok(HeldAt::Can(gave)) => gave,
             Ok(HeldAt::Cannot(used)) => return self.cannot(plan, None, &used, Vec::new(), trusted),

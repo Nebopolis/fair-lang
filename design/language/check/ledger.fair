@@ -217,7 +217,7 @@ fn code_fixed(word: text, code: text, severity: Severity) → Code = Code {
 const fault_code: Code = code_fixed("checker", "fault", Severity.warning)
 const unasked_code: Code = code_fixed("steps", "unasked", Severity.warning)
 const stated_code: Code = code_fixed("steps", "stated", Severity.gap)
-const stated_undecided_code: Code = code_fixed("steps", "stated_undecided", Severity.gap)
+const stated_undecided_code: Code = code_fixed("steps", "stated_undecided", Severity.error)
 const up_to_code: Code = code_fixed("steps", "up_to", Severity.gap)
 
 fn code_of(row: Row) → Code? = (

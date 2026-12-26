@@ -1419,6 +1419,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         };
                         said
                     }
+                    Pin::Tried(nth) => {
+                        let given: Vec<_> = args.iter().map(|(_, arg)| arg.clone()).collect();
+                        let Some(value) = s.tried_at((of, *nth), &given, t.ty(), w)? else {
+                            continue;
+                        };
+                        // One that is no value of the type fails what the type states of the call.
+                        Held {
+                            says: w.truth_of(true),
+                            same: s.equal(applied.clone(), value, t.at(), w)?,
+                        }
+                    }
                 };
                 let here = w.and(free.clone(), says.clone());
                 all.push(w.implies(here, same));

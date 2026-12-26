@@ -74,7 +74,8 @@ fn found(std: &Std, dir: &Path) -> OracleSet {
         .collect()
 }
 
-/// What the old core found, as its expected output states it.
+/// What the old core found, as its expected output states it, with what it
+/// did not decide as the failure it is.
 fn expected(text: &str) -> OracleSet {
     let lines = text.lines().filter(|line| {
         ["error[", "warning[", "note["]
@@ -83,7 +84,11 @@ fn expected(text: &str) -> OracleSet {
     });
     let fields = lines.filter_map(|line| {
         let mut words = line.split_whitespace();
-        let code = words.next()?.to_owned();
+        let code = match words.next()?.split_once('[') {
+            Some((_, code)) if code.ends_with("undecided]") => format!("error[{code}"),
+            Some((severity, code)) => format!("{severity}[{code}"),
+            None => return None,
+        };
         let place = words.next()?;
         Some((code, place.strip_suffix(':').unwrap_or(place).to_owned()))
     });

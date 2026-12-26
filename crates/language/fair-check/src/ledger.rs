@@ -444,7 +444,7 @@ mod tests {
         let found: Vec<_> = (findings.iter())
             .map(|(key, found)| (key.code, found.severity()))
             .collect();
-        assert_eq!(found, [(UNDECIDED, Severity::WARNING); 2]);
+        assert_eq!(found, [(UNDECIDED, Severity::ERROR); 2]);
         assert!(open.iter().next().is_none());
     }
 

@@ -24,7 +24,7 @@ pub enum TypesCode {
     Form,
     /// A form the checker does not read yet: no fault of the design
     /// and no fault of the checker.
-    #[codes(code = "unbuilt", severity = Note)]
+    #[codes(code = "unbuilt", severity = Error)]
     Unbuilt,
     /// A unit that is not one.
     #[codes(code = "unit", severity = Error)]
@@ -33,7 +33,7 @@ pub enum TypesCode {
     #[codes(code = "refinement", severity = Error)]
     Refinement,
     /// A refinement the checker cannot decide of a value.
-    #[codes(code = "undecided", severity = Warning)]
+    #[codes(code = "undecided", severity = Error)]
     Undecided,
     /// A pattern that cannot match its value.
     #[codes(code = "pattern", severity = Error)]

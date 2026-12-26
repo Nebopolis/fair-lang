@@ -32,7 +32,6 @@ f9_middle_value.t_mid	size
 h2_every_has_a_partner_in_a_circle.t_ends	size
 h3_reach.t_passes_on	size
 h4_no_loop_kept.t_kept	size
-i1_contract_only_can_hold.t_rises	size
 i3_round_trip_of_two_functions.t_back	size
 k2_what_was_true_of_a_value.t_was	size
 k6_since.t_since	size
@@ -47,13 +46,15 @@ p3_a_silent_function.f_busy	given	state what it gives	fn load(n: int) → int	fn
 s2_whole_history_of_edits.t_any_order	size
 t2_list_through_helpers.t_added	size
 u10_a_rule_that_says_what_a_function_gives.f_odd_one	given	state it of each call alone	odd_one(n + 1) = n + 1	odd_one(n) = n
+u12_a_rule_one_value_always_meets.t_low	size
+u12_a_rule_one_value_always_meets.t_low_too	size
+u13_a_value_the_type_of_a_result_rules_out.t_next	size
 u6_what_another_promises_at_every_call.t_add	given	state it of that function	fn most → int ∈ int	fn most → int ∈ int where 0 ≤ self
 u7_facts_that_can_hold.t_back	size
 u7_facts_that_can_hold.t_next	size
 u9_every_value_of_an_endless_type.t_two	size
 v10_a_type_that_waits_on_a_hole.f_told	open	A product of two results is not read, and the hole gives the type no end.
 v12_a_fact_a_body_s_own_rule_states.t_read	given	state it of that function	fn told(n: int) → int ∈ int	fn told(n: int) → int ∈ int where 5 ≤ self
-v13_a_fact_beside_one_that_cannot_hold.t_told	size
 v15_a_witness_that_is_read_inside.f_root	given	give the variable a range	∃ k ∈ int · k × k = n	∃ k ∈ 0 .. n · k × k = n
 v15_a_witness_that_is_read_inside.t_grows	size
 v18_a_fact_at_a_value_no_term_names.t_read	size

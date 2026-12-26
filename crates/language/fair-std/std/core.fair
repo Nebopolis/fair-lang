@@ -111,6 +111,9 @@ record law {}
 record upto { size: int given upto_size } where 1 ≤ size
   given upto
   via attr { on = { `rule`, `fn` } }
+record rests { at: set[KIND[variant]] given rests_at } where at ≠ {}
+  given rests
+  via attr { on = { `machine` } }
 record step_of { machine: KIND[`machine`] given step_of_machine, on: KIND[variant] given step_of_on }
   given step_of
   via attr { on = { `effect` } }

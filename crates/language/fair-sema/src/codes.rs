@@ -40,12 +40,12 @@ pub enum MachinesCode {
     NoEnd,
     /// A machine of which the checker cannot decide whether it can always go on
     /// to an end.
-    #[codes(code = "end_undecided", severity = Note)]
+    #[codes(code = "end_undecided", severity = Error)]
     EndUndecided,
     /// A machine that breaks the one it refines.
     #[codes(code = "refines", severity = Error)]
     Refines,
     /// A pair, a state or an overlap the checker cannot decide.
-    #[codes(code = "undecided", severity = Warning)]
+    #[codes(code = "undecided", severity = Error)]
     Undecided,
 }
