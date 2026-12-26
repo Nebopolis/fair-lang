@@ -8,13 +8,15 @@ enum OnRead = step { named: Named } | pattern { named: Named, binds: bool } | co
 enum Conjunct = steps { named: list[Named] } | condition | refused
 
 enum Names = an_op | a_variant | another
-record WrittenAlone { sym: Sym, names: Names, is_a_word: bool, is_the_machines_event: bool }
+enum BoundBy = nothing | a_word | a_chosen_name
+record WrittenAlone { sym: Sym, names: Names, bound: BoundBy, is_the_machines_event: bool }
 
 fn read_alone(one: WrittenAlone, under_a_routine: bool) → OnRead = (
   match (under_a_routine, one)
   | (true, _) → OnRead.condition
-  | (_, WrittenAlone { is_a_word = true, is_the_machines_event = true, etc }) → OnRead.refused
-  | (_, WrittenAlone { is_a_word = true, etc }) → OnRead.condition
+  | (_, WrittenAlone { bound = a_word, etc }) → OnRead.condition
+  | (_, WrittenAlone { bound = a_chosen_name, is_the_machines_event = true, etc }) → OnRead.refused
+  | (_, WrittenAlone { bound = a_chosen_name, etc }) → OnRead.condition
   | (_, WrittenAlone { names = Names.another, etc }) → OnRead.condition
   | (_, WrittenAlone { @sym, etc }) → OnRead.step { named = Named { sym, with_pattern = false } }
 )
@@ -22,7 +24,8 @@ rule r_a_rule_under_a_routine_drops_no_condition must then (
   ∀ one ∈ WrittenAlone · read_alone(one, true) = OnRead.condition
 )
 rule r_a_word_is_never_taken_for_a_step must then (
-  ∀ one ∈ WrittenAlone · ∀ under ∈ bool · one.is_a_word ⇒ ¬ (read_alone(one, under) is step)
+  ∀ one ∈ WrittenAlone
+  · ∀ under ∈ bool · one.bound = BoundBy.a_word ⇒ read_alone(one, under) = OnRead.condition
 )
 rule r_a_name_that_is_no_op_and_no_variant_is_no_step must then (
   ∀ one ∈ WrittenAlone

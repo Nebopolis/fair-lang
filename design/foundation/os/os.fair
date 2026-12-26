@@ -301,9 +301,9 @@ pub opaque record Run {
     stop = none,
     reach = Reach.group
   }
-  pub op stdin(self, input: Print) → Result[Run, OsError]
+  pub op stdin(self, piped: Print) → Result[Run, OsError]
     rule r_a_run_whose_input_does_not_print_never_starts must then (
-      match (input.print(), result)
+      match (piped.print(), result)
       | (Result.ok { value = @b }, Result.ok { value = @run }) → run = Run { ...self, fed = b }
       | (Result.err { etc }, Result.err { @error }) → (
         error.failed is Failed.spawn { program = self.program, etc }

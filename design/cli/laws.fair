@@ -106,7 +106,7 @@ section what_a_command_must_have_seen
 fn refused_with(error: Error) → Seen = Seen.faulted { why = Fault.language { error } }
 fn read_answer(design: Design, query: Query) → Seen = (
   match design.ask(query)
-  | Result.ok { value = @answer } → Seen.answer { answer }
+  | Result.ok { value = @told } → Seen.answer { answer = told }
   | Result.err { @error } → refused_with(error)
 )
 fn at_region(design: Design, part: text?) → Result[Region?, Error] = (
@@ -142,8 +142,8 @@ fn view_seen(design: Design, view: text, output: text?) → Seen = (
 )
 fn design_before(folder: path) → Design ∈ Design
   via observed
-fn told_or[T](answer: Result[T, Error]) → Seen = (
-  match answer | Result.ok { etc } → Seen.told | Result.err { @error } → refused_with(error)
+fn told_or[T](gave: Result[T, Error]) → Seen = (
+  match gave | Result.ok { etc } → Seen.told | Result.err { @error } → refused_with(error)
 )
 fn part_named(c: Command) → text? = (
   match c

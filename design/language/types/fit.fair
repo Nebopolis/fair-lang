@@ -499,7 +499,7 @@ fn joined_with(relation: Relation, arms: list[Ty], other: Ty) → list[Joined] =
   each one ∈ arms · join(relation, one, other)
 )
 
-fn where_they_meet(answer: Apart, joined: Joined) → Joined
+fn where_they_meet(verdict: Apart, joined: Joined) → Joined
   | Apart.meet, _ → joined
   | Apart.disjoint, _ → Joined.none_fits
   | Apart.open, _ → Joined.waits

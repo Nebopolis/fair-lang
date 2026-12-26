@@ -584,7 +584,7 @@ rule r_bad must then ∀ c ∈ slave_node.commands · c.state = answered ⇒ c.s
 fn top_level_rule_over_two_components_per_instance_collections_is_asked_on_both() {
     let text = "\
 enum cstate = pending | answered
-enum cevent = answer
+enum cevent = reply
 enum mstate = waiting | done
 enum mevent = finish
 record cmd { id: int via unique, state: cstate, status: int }
@@ -596,8 +596,8 @@ effect set_copy_status writes status
 component slave_node
   var commands: list[cmd]
   machine slave_command over cmd.state on cevent initial pending terminal answered for c ∈ commands
-    pending on answer → answered do set_cmd_status
-    answered on answer → stay
+    pending on reply → answered do set_cmd_status
+    answered on reply → stay
 component master_node
   var copies: list[copy]
   machine master_copy over copy.state on mevent initial waiting terminal done for m ∈ copies
