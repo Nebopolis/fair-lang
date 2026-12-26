@@ -132,8 +132,8 @@ impl<'m> ForInputs<'m> {
     }
 
     /// The laws it rests on: a law of the design, and a rule another goal names, rest
-    /// on std's and what the design assumes, never on what they show. One that rests on what an interface
-    /// promises shows no promise.
+    /// on std's and what the design assumes, never on what they show. One that rests
+    /// on what an interface promises shows no promise.
     pub(crate) fn trusted(&self) -> Trusted {
         let rests_on_a_promise = match self.0 {
             Claimed::Law(law) => law.rests_on_a_promise(),
