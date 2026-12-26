@@ -537,7 +537,7 @@ A step on which the machine stays as it is, by `otherwise stay`, is allowed. It 
 
 `with_field(name, value)` records a field of the machine's state record as it is after the step. `with_input(name, value)` records a value the step took in: one its event brings, by the name the event gives it, or a function the design leaves to the world, by its path. A `TraceFieldValue` holds a `bool`, a whole number, a text or the name of an enum variant without fields. `Null` stands for `none`.
 
-The report compares all that is recorded around a step with all the design says of it: the guard, what the effects write, the rules they keep and the bounds of the record. A step is a mismatch where no value of what the trace leaves out makes the design allow it. The values that the step before left count too, for each field that only steps of this machine write.
+The report compares all that is recorded around a step with all the design says of it: the guard, what the effects write, the rules they keep and the bounds of the record. A step is a mismatch where no value of what the trace leaves out makes the design allow it. The values that the step before left count too, for each field that nothing but steps of this machine may write.
 
 A step can also list its actions, the operations and effects of the design that the program ran. Add them with `with_actions`. `TraceActions::Observed` compares the actions a step lists, and accepts a step that lists none. `TraceActions::ExplicitAdapter` also requires each operation and effect that the design declares for the step.
 

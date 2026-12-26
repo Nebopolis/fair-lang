@@ -189,7 +189,7 @@ pub struct MachineSpec {
     /// Its transitions, by their states and event.
     pub transitions: Vec<MachineTransition>,
     /// Each error of the machine's design, after its place ([`Design::errors`]). Where there is
-    /// one, this spec holds only what reads of the machine.
+    /// one, this spec may lack what does not read of the machine.
     pub errors: Vec<String>,
 }
 
@@ -519,8 +519,10 @@ impl Design {
                 .ok();
             for (t, MadeBy { of, .. }) in machine.transitions.iter().zip(made_by) {
                 let mut id = format!("machine:{m_name}.{}.{}.{}", t.from, t.event, t.to);
+                let mut went = format!("{} --[{}]--> {}", t.from, t.event, t.to);
                 if t.nth > 1 {
                     id = format!("{id}#{}", t.nth);
+                    went = format!("{went} #{}", t.nth);
                 }
                 let calls = if t.calls.is_empty() {
                     String::new()
@@ -533,7 +535,7 @@ impl Design {
                     key: m_key,
                     kind: ObligationKind::MachineTransition,
                     source: "machine.transition".to_owned(),
-                    spec: format!("{} --[{}]--> {}{calls}", t.from, t.event, t.to),
+                    spec: format!("{went}{calls}"),
                     condition: Vec::new(),
                 };
                 let transition = Transition { of };
@@ -2238,6 +2240,41 @@ pub fn nest(n: int, m: int) → int = match n > 0 | true → 1 | false → (matc
                 row("branch:a.nest@0.0", &["n > 0"]),
                 row("branch:a.nest@0.1/0.0", &["¬ (n > 0)", "m > 0"]),
                 row("branch:a.nest@0.1/0.1", &["¬ (n > 0)", "¬ (m > 0)"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn two_cases_between_the_same_states_are_two_statements() {
+        let design = keyed_design(
+            "\
+# fair
+enum phase = cold | hot
+enum event = heat
+record oven { phase: phase, full: bool }
+machine m over oven.phase on event initial cold otherwise stay
+  cold on heat
+    | full → hot
+    | or → hot
+",
+        );
+        let stated: Vec<(String, String)> = (design.derived_obligations(&BTreeSet::new()))
+            .into_iter()
+            .filter(|ob| ob.kind == ObligationKind::MachineTransition)
+            .map(|ob| (ob.id, ob.spec))
+            .collect();
+        let row = |id: &str, spec: &str| (id.to_owned(), spec.to_owned());
+        assert_eq!(
+            stated,
+            [
+                row(
+                    "machine:a.m.cold.a.event.heat.hot",
+                    "cold --[a.event.heat]--> hot"
+                ),
+                row(
+                    "machine:a.m.cold.a.event.heat.hot#2",
+                    "cold --[a.event.heat]--> hot #2"
+                ),
             ]
         );
     }

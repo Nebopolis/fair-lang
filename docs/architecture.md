@@ -209,7 +209,7 @@ Then change what stands around the code:
 - **Tests.** Add it to `crates/language/fair-syntax/src/tests/terms.rs`, to the tests in `crates/language/fair-check/src/tests/`, and to the random claims in `crates/fair-model/tests/questions/random.rs`, which `small.rs` beside it evaluates. `crates/language/fair-lang/tests/all/std_names.rs` lists the signs that the reference may use.
 - **Design.** Search `design/language` for `subset_of` and `is_subset`. The token, the core term, the computed value and its law each have a line there.
 
-To see how an operator is recorded, run `fair questions DIR` on a small design that has a rule about it. `fair verify DIR --z3 --emit OUT` keeps each script that Z3 gets. It needs `z3` on your `PATH`. Its line `emitted N files` counts the scripts and the TLA+ files together.
+To see how an operator is recorded, run `fair questions DIR` on a small design that has a rule about it. `fair verify DIR --z3 --emit OUT` keeps each script that Z3 gets. It needs `z3` on your `PATH`. Its line `emitted N files` counts the scripts.
 
 ### A finding code
 

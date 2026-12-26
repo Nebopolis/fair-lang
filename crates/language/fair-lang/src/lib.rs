@@ -63,7 +63,7 @@ mod language;
 mod no_design;
 /// What a caller adds to a view from what it knows beside the design.
 mod notes;
-/// Obligation ledger and machine specification export for model checking.
+/// Each statement a design makes, and each of its machines as plain data.
 mod obligations;
 /// What kind of not-knowing an open item is.
 mod open;

@@ -4876,6 +4876,8 @@
 
 4ydp65rp	m18fgyva:tests/traces.rs	a_field_another_machine_writes_is_not_held_to_what_a_step_before_left	d2622468
 
+4ydp65rp	m18fgyva:tests/traces.rs	a_field_nothing_writes_is_held_to_what_the_step_before_left	3de72817
+
 4ydp65rp	m18fgyva:tests/traces.rs	a_guard_is_held_to_the_values_its_event_brings	b4fa8361
 
 4ydp65rp	m18fgyva:tests/traces.rs	a_rule_over_two_fields_after_the_step_is_held_to_both	8932a26d
@@ -4884,7 +4886,7 @@
 
 4ydp65rp	n7ntmxj9:src/interp/recorded.rs	Recorded::is_as_before	a4bc15c5
 
-4ydp65rp	n7ntmxj9:src/interp/recorded.rs	Recorded::is_kept_between	e49d132a
+4ydp65rp	n7ntmxj9:src/interp/recorded.rs	Recorded::is_kept_between	3f95a43a
 
 4ydp65rp	n7ntmxj9:src/interp/recorded.rs	Recorded::without_after	e05081d9
 
@@ -30740,7 +30742,7 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 
 4yb03pwk	1f8bc043
 
-4ydp65rp	0ca0a488
+4ydp65rp	11a01647
 
 4ykvxwhv	827a9eae
 

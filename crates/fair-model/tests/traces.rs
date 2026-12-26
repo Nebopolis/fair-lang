@@ -633,6 +633,36 @@ machine n over one.switch on other initial down otherwise stay
 }
 
 #[test]
+fn a_field_nothing_writes_is_held_to_what_the_step_before_left() {
+    let src = "\
+# fair
+enum phase = off | lit | broken
+enum event = start | fall
+record lamp { phase: phase, dropped: bool }
+machine m over lamp.phase on event initial off otherwise stay
+  off on start → lit
+  lit on fall when dropped → broken
+rule r_whole for m must when phase = off then ¬ dropped
+";
+    let fell = |after: TraceFieldValue| {
+        let (whole, after) = ([("dropped", NO)], [("dropped", after)]);
+        let steps = [
+            ("off", "INIT", "off", &whole[..]),
+            ("off", "start", "lit", &whole[..]),
+            ("lit", "fall", "broken", &after[..]),
+        ];
+        kinds(&traced(src, &steps))
+    };
+    assert_eq!(fell(NO), [(4, held([("dropped", "false")]))]);
+    assert_eq!(fell(YES), [(4, held([("dropped", "false")]))]);
+
+    let design = design(src);
+    let traces = covering_traces(&judge(&design), 0);
+    let untaken: Vec<_> = (traces.untaken.iter()).map(ToString::to_string).collect();
+    assert_eq!(untaken, ["lit --(m.event.fall)--> broken"]);
+}
+
+#[test]
 fn a_machine_stays_only_where_the_values_recorded_leave_the_step_to_no_case() {
     let design = "\
 # fair
