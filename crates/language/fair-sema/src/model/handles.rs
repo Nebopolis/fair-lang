@@ -791,6 +791,12 @@ impl<'m> MachineRef<'m> {
         ))
     }
 
+    /// Whether a run of it can end: it has a terminal state, or a step exits.
+    #[must_use]
+    pub fn has_end(&self) -> bool {
+        self.states().any(|state| state.is_terminal()) || self.steps().any(|step| step.exits())
+    }
+
     /// Its initial states, or empty when its line's initial state did not read.
     #[must_use]
     pub fn initial_states(&self) -> Vec<State<'m>> {
@@ -1601,6 +1607,20 @@ impl<'m> StepRef<'m> {
         }
     }
 
+    /// Whether its guard turns on its event alone: where it can hold at all, some
+    /// value of the event has it hold in each state its machine may be in.
+    #[must_use]
+    pub fn tests_its_event_alone(&self) -> bool {
+        match self.step_guard() {
+            Ok(StepGuard::Always) => true,
+            Ok(StepGuard::Case(case)) => {
+                let model = self.machine.model;
+                model.turn_on_locals(case.holds().chain(case.fails()))
+            }
+            Ok(StepGuard::Untaken) | Err(_) => false,
+        }
+    }
+
     /// Whether it is taken whenever its state and event come.
     #[must_use]
     pub(crate) fn always_taken(&self) -> bool {
@@ -1792,6 +1812,12 @@ impl<'m> StepRef<'m> {
                 ReachAt::borrowed(model, call.writes()),
             ))
         })
+    }
+
+    /// The places its guard, and what it answers, read.
+    #[must_use]
+    pub fn tests(&self) -> ReachAt<'m> {
+        ReachAt::borrowed(self.machine.model, &self.step.tested)
     }
 
     /// The places its guard and its calls read.

@@ -12,7 +12,8 @@ use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Any, Declared, ObligationRef, Promised, Under, kind};
 use fair_sema::model::handles::Graded as _;
 use fair_sema::model::handles::{
-    DefinitionRefinement, HeldRule, MemberRule, Overlap, Pair, Refinement, State, StepRef,
+    DefinitionRefinement, HeldRule, MachineRef, MemberRule, Overlap, Pair, Refinement, State,
+    StepRef,
 };
 use fair_sema::model::lines::Narrowing;
 use fair_sema::model::start::Start;
@@ -252,6 +253,27 @@ pub struct Reached<'m> {
 pub struct Leaves<'m> {
     /// The state.
     pub state: State<'m>,
+}
+
+/// A machine: from each state a run of it comes to, the run can go on to a
+/// terminal state or an exit, or, where it has neither, to another state. A
+/// state no case leaves is asked of by [`Leaves`] alone.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Ends<'m> {
+    /// The machine.
+    pub machine: MachineRef<'m>,
+}
+
+impl Ends<'_> {
+    /// What it asks, in words an undecided finding names it by.
+    pub(crate) fn asked(&self) -> CitedText<Cited> {
+        let of = (CitedText::new().text("each run of ")).cite(self.machine.declared().path());
+        of.text(if self.machine.has_end() {
+            " can go on to an end"
+        } else {
+            " can go on out of the state it is in"
+        })
+    }
 }
 
 /// A rule a machine is held to, across one of its steps: after it where it

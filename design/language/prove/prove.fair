@@ -22,6 +22,7 @@ pub enum GoalForm =
   | answers
   | reached
   | leaves
+  | ends
   | keeps
   | instances
   | still_meets
@@ -29,7 +30,7 @@ pub enum GoalForm =
   subset computed = narrows | describes | over_model | over_declared
   subset sizable = for_inputs | holds | keeps | instances
   subset over_runs = keeps | instances
-  subset tried_at_values = meets | for_inputs | holds | keeps | instances
+  subset tried_at_values = meets | for_inputs | holds | keeps | instances | ends
   subset of_some_state = case_taken | can_take | starts | holds
   subset refuted_by_stated_facts = left_within | still_meets
 

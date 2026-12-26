@@ -7,13 +7,13 @@
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use fair_sema::model::handles::MachineRef;
+use fair_sema::model::handles::{MachineRef, State};
 use fair_sema::term::Contract;
 use fair_syntax::NodeRef;
 use fair_terms::{Form, Modal, TemporalOp, TermRef, Timed};
 use fair_value::EvalValue;
 
-use super::run::{Ran, Taken};
+use super::run::{Ran, Stuck, Taken};
 use super::{Cases, Said};
 use crate::eval::Evaluator;
 use crate::interp::atom::Atom;
@@ -30,12 +30,31 @@ pub(super) enum Claim<'m> {
     Eventually(TermRef<'m>),
     /// `P until Q`.
     Until(TermRef<'m>, TermRef<'m>),
+    /// In the end its machine is in none of the states it is asked to go on
+    /// from, or has exited.
+    Ends,
+    /// In the end its machine leaves this state.
+    Leaves(State<'m>),
 }
 
-/// A rule that reads a run beyond one step.
+impl Claim<'_> {
+    /// Whether it is that something holds in the end.
+    pub(super) const fn waits(self) -> bool {
+        match self {
+            Claim::Eventually(_) | Claim::Until(..) | Claim::Ends | Claim::Leaves(_) => true,
+            Claim::Now(_) | Claim::Always(_) => false,
+        }
+    }
+}
+
+/// What is asked along a run: a rule that reads it beyond one step, or where
+/// its machine goes in the end.
 #[derive(Debug)]
 pub(super) struct Along<'m> {
-    pub(super) contract: Contract<'m>,
+    /// The rule, none where it is asked where its machine goes.
+    pub(super) contract: Option<Contract<'m>>,
+    /// The states its machine is asked to go on from.
+    from: Box<[State<'m>]>,
     pub(super) claims: Vec<Claim<'m>>,
     /// What each `once` of it reads, by the node of its term, one within
     /// another first.
@@ -60,6 +79,7 @@ impl<'m> Along<'m> {
             match *claim {
                 Claim::Now(of) | Claim::Always(of) | Claim::Eventually(of) => read.push(of),
                 Claim::Until(of, end) => read.extend([of, end]),
+                Claim::Ends | Claim::Leaves(_) => {}
             }
         }
         let mut past = Vec::new();
@@ -72,10 +92,33 @@ impl<'m> Along<'m> {
         }
         past.reverse();
         Some(Along {
-            contract,
+            contract: Some(contract),
+            from: Box::default(),
             claims,
             past,
         })
+    }
+
+    /// That `machine` leaves the states `from` in the end, or, where it has no
+    /// end, that it leaves each of them.
+    pub(super) fn to_end(machine: MachineRef<'m>, from: &[State<'m>]) -> Along<'m> {
+        let claims = if machine.has_end() {
+            vec![Claim::Ends]
+        } else {
+            from.iter().copied().map(Claim::Leaves).collect()
+        };
+        Along {
+            contract: None,
+            from: from.into(),
+            claims,
+            past: Vec::new(),
+        }
+    }
+
+    /// Whether what it asks turns on the steps a run takes, and not on its
+    /// states alone.
+    pub(super) fn names_steps(&self) -> bool {
+        (self.contract.as_ref()).is_some_and(Contract::names_steps)
     }
 
     /// Each `once` of it, by the node of its term.
@@ -85,7 +128,7 @@ impl<'m> Along<'m> {
 
     /// Whether one of its claims is that something holds in the end.
     pub(super) fn waits(&self) -> bool {
-        (self.claims.iter()).any(|claim| matches!(claim, Claim::Eventually(_) | Claim::Until(..)))
+        self.claims.iter().any(|claim| claim.waits())
     }
 }
 
@@ -165,10 +208,16 @@ impl Graph {
         }
     }
 
-    /// The first state from which `claim` is carried on in each state that
+    /// Whether nothing a run that starts in `at` may do changes what it stands in.
+    fn never_begins(&self, at: usize) -> bool {
+        let goes_on = |(from, to): &(usize, usize)| *from == at && *to != at;
+        self.nodes[at].came.is_none() && !self.next.keys().any(goes_on)
+    }
+
+    /// Each state from which `claim` is carried on in each state that
     /// follows, however far runs go, by steps that rest on nothing the design
     /// leaves unsaid where these are to be `sure`.
-    fn stuck(&self, claim: usize, sure: bool) -> Option<usize> {
+    fn stuck(&self, claim: usize, sure: bool) -> impl Iterator<Item = usize> {
         let mut before: Vec<Vec<usize>> = vec![Vec::new(); self.nodes.len()];
         for ((from, to), _) in self.next.iter().filter(|(_, is_sure)| **is_sure || !sure) {
             before[*to].push(*from);
@@ -184,7 +233,9 @@ impl Graph {
                 open.extend(&before[at]);
             }
         }
-        ends.iter().position(|ends| !ends)
+        (ends.into_iter().enumerate())
+            .filter(|(_, ends)| !ends)
+            .map(|(at, _)| at)
     }
 
     /// Whether the run that first reached `at` is sure, with its steps and
@@ -222,23 +273,28 @@ impl<'m> Cases<'_, 'm> {
             return Waited::Ends;
         };
         let values = self.values.borrow();
-        let waits = (along.claims.iter().enumerate())
-            .filter(|(_, claim)| matches!(claim, Claim::Eventually(_) | Claim::Until(..)));
+        let waits = (along.claims.iter().enumerate()).filter(|(_, claim)| claim.waits());
         let mut waited = Waited::Ends;
-        for (claim, _) in waits {
-            let Some(at) = values.graph.stuck(claim, false) else {
-                // Where each way there rests on what the design leaves unsaid,
-                // there may be none.
-                if values.graph.stuck(claim, true).is_some() {
-                    waited = Waited::Unseen;
-                }
-                continue;
+        for (claim, of) in waits {
+            let (stuck, is_begun) = match of {
+                Claim::Ends => (Stuck::Unended, true),
+                Claim::Leaves(state) => (Stuck::In(*state), true),
+                _ => (Stuck::Unmet, false),
             };
-            let (is_sure, steps, start) = values.graph.run_to(at);
-            if is_sure && !values.cut.iter().any(|cut| cut.grows()) {
-                return Waited::Stuck(self.ran_by(start, &steps, &[]));
+            // A run in which nothing ever changes is one that never began.
+            let counts = |at: &usize| !(is_begun && values.graph.never_begins(*at));
+            for at in values.graph.stuck(claim, false).filter(counts) {
+                let (is_sure, steps, start) = values.graph.run_to(at);
+                if is_sure {
+                    return Waited::Stuck(self.ran_by(start, &steps, (&[], Some(stuck))));
+                }
+                waited = Waited::Unseen;
             }
-            waited = Waited::Unseen;
+            // Where each way there rests on what the design leaves unsaid, there
+            // may be none.
+            if values.graph.stuck(claim, true).any(|at| counts(&at)) {
+                waited = Waited::Unseen;
+            }
         }
         waited
     }
@@ -250,15 +306,18 @@ impl<'m> Cases<'_, 'm> {
         along: &Along<'m>,
         machines: &[(usize, MachineRef<'m>)],
     ) -> Result<(), Said> {
+        let Some(rule) = along.contract else {
+            return self.comes_to(along, machines);
+        };
         for (at, of) in &along.past {
             let known = self.running(|run| run.kept.carried.past.contains(at));
-            if !known && self.holds_there(along, *of, None)? {
+            if !known && self.holds_there(rule, *of, None)? {
                 self.running(|run| run.kept.carried.past.push(*at));
             }
         }
-        if !along.contract.names_steps() {
-            let is_on = match along.contract.when() {
-                Some(when) => self.holds_there(along, when, None)?,
+        if !along.names_steps() {
+            let is_on = match rule.when() {
+                Some(when) => self.holds_there(rule, when, None)?,
                 None => true,
             };
             if is_on {
@@ -272,21 +331,23 @@ impl<'m> Cases<'_, 'm> {
         for nth in owes {
             let is_kept = match along.claims[nth] {
                 Claim::Always(of) => {
-                    self.holds_there(along, of, Some(machines))?;
+                    self.holds_there(rule, of, Some(machines))?;
                     false
                 }
                 Claim::Now(of) => {
-                    self.holds_there(along, of, Some(machines))?;
+                    self.holds_there(rule, of, Some(machines))?;
                     true
                 }
-                Claim::Eventually(of) => self.holds_there(along, of, None)?,
+                Claim::Eventually(of) => self.holds_there(rule, of, None)?,
                 Claim::Until(of, end) => {
-                    let is_kept = self.holds_there(along, end, None)?;
+                    let is_kept = self.holds_there(rule, end, None)?;
                     if !is_kept {
-                        self.holds_there(along, of, Some(machines))?;
+                        self.holds_there(rule, of, Some(machines))?;
                     }
                     is_kept
                 }
+                // No rule says where its machine goes.
+                Claim::Ends | Claim::Leaves(_) => false,
             };
             if is_kept {
                 self.running(|run| run.kept.carried.owes.remove(&nth));
@@ -295,17 +356,55 @@ impl<'m> Cases<'_, 'm> {
         Ok(())
     }
 
-    /// Whether `term` of `along` holds in the state the run stands in, whose
+    /// Notes which claims of `along` on where its machine, the first of
+    /// `machines`, goes are still to be kept from where the run stands.
+    fn comes_to(
+        &self,
+        along: &Along<'m>,
+        machines: &[(usize, MachineRef<'m>)],
+    ) -> Result<(), Said> {
+        let mut stands = None;
+        for (nth, machine) in machines.iter().filter(|(nth, _)| !self.is_out(*nth)) {
+            if machine.collection().is_some() {
+                continue;
+            }
+            let state = self.state(*machine)?;
+            stands = stands.or((*nth == 0).then_some(state));
+            // Whether a step can ever be taken from here turns on what its guard
+            // reads, so each such place holds one value here.
+            for step in machine.steps().filter(|step| step.leaves(state)) {
+                let Some(places) = step.tests().places() else {
+                    return Err(self.no_answer(None));
+                };
+                for place in places {
+                    self.reads_place(place.raw())?;
+                }
+            }
+        }
+        let waits = |claim: &Claim<'m>| match claim {
+            Claim::Ends => stands.is_some_and(|state| along.from.contains(&state)),
+            Claim::Leaves(from) => stands == Some(*from),
+            Claim::Now(_) | Claim::Always(_) | Claim::Eventually(_) | Claim::Until(..) => false,
+        };
+        let owes = (along.claims.iter().enumerate())
+            .filter(|(_, claim)| waits(claim))
+            .map(|(nth, _)| nth)
+            .collect();
+        self.running(|run| (run.kept.carried.met, run.kept.carried.owes) = (true, owes));
+        Ok(())
+    }
+
+    /// Whether `term` of `rule` holds in the state the run stands in, whose
     /// steps `asked` take, where it is asked to: false breaks the rule.
     fn holds_there(
         &self,
-        along: &Along<'m>,
+        rule: Contract<'m>,
         term: TermRef<'m>,
         asked: Option<&[(usize, MachineRef<'m>)]>,
     ) -> Result<bool, Said> {
         let (mut s, mut w) = self.standing();
         s.recording = asked.is_some();
-        let holds = s.state_term(along.contract, term, &mut w);
+        let holds = s.state_term(rule, term, &mut w);
         let Some(machines) = asked else {
             return match self.by_given(holds, w.given_holds()) {
                 _ if self.refused() => Err(Said::Refused),
@@ -327,7 +426,7 @@ impl<'m> Cases<'_, 'm> {
     /// steps.
     pub(super) fn crosses<H: fair_sema::model::handles::Stepping<'m>>(
         &self,
-        along: &Along<'m>,
+        (along, rule): (&Along<'m>, Contract<'m>),
         (s, w): (
             &mut super::run::Session<'m, H>,
             &mut Evaluator<'m, super::run::InRun<'m>>,
@@ -340,7 +439,7 @@ impl<'m> Cases<'_, 'm> {
         });
         let now: Vec<_> = now.collect();
         s.recording = true;
-        let (is_on, holds) = s.occasion(along.contract, &now, w);
+        let (is_on, holds) = s.occasion(rule, &now, w);
         s.recording = false;
         s.give_laws(w);
         let is_on = self.by_given(is_on, w.given_holds());

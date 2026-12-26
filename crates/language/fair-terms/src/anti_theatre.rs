@@ -445,7 +445,7 @@ fn direct_children(body: &Terms, tid: TermId, out: &mut Vec<TermId>) {
 }
 
 /// Iterative post-order traversal of every `TermId` reachable from `root`.
-fn post_order(body: &Terms, root: TermId) -> Vec<TermId> {
+pub(crate) fn post_order(body: &Terms, root: TermId) -> Vec<TermId> {
     let n = body.arena.next();
     let mut visited = vec![false; n];
     let mut emitted = vec![false; n];

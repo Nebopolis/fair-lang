@@ -118,6 +118,8 @@ pub enum MachinesCode =
   | shadowed
   | unreachable
   | dead_end
+  | no_end
+  | end_undecided
   | `refines`
   | undecided
   subset errors = shape | overlap | `terminal` | `refines`

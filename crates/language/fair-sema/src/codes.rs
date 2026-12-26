@@ -34,6 +34,14 @@ pub enum MachinesCode {
     /// A state that is not terminal and that no transition leaves.
     #[codes(code = "dead_end", severity = Warning)]
     DeadEnd,
+    /// A machine that can come to where it goes on to no end, or, where it has
+    /// none, to no other state.
+    #[codes(code = "no_end", severity = Warning)]
+    NoEnd,
+    /// A machine of which the checker cannot decide whether it can always go on
+    /// to an end.
+    #[codes(code = "end_undecided", severity = Note)]
+    EndUndecided,
     /// A machine that breaks the one it refines.
     #[codes(code = "refines", severity = Error)]
     Refines,

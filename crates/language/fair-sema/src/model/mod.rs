@@ -44,9 +44,9 @@ use place::{Place, Reach, ReachesAll};
 use crate::HasTypes;
 use crate::calls::Caller;
 use crate::elaborated::{Bodies, DesignElaborated, Elaborated, HasTerms, StdElaborated};
-use crate::form::{AttrSite, KeptRule};
+use crate::form::{AttrSite, KeptRule, Valued};
 use crate::route::{AtCalls, Promise};
-use crate::std_items::Vocab;
+use crate::std_items::{GivenFn, Vocab};
 use crate::term::{Contract, Viewed};
 use fair_core_ids::{Ground, TableBase};
 use fair_names::layer::DeclaredFiles;
@@ -54,7 +54,7 @@ use fair_names::symbols::{
     Callable, Doer, FieldId, FnId, Group as _, Holder, MachineId, OfHolder as _, RecordId, Routine,
     RuleId, Sym,
 };
-use fair_terms::{CallRef, Callee, Passed, PlaceRef, ReadBy, TermId};
+use fair_terms::{Atom, CallRef, Callee, Passed, PlaceRef, ReadBy, TermId};
 use fair_types::SignedFiles;
 
 /// Each function a `via law` attribute marks, in the order of the sites,
@@ -670,6 +670,58 @@ impl Modelled {
         let mut open = self.open_called(calls.collect());
         open.retain(|sym| with_std || symbols.is_design(*sym));
         open
+    }
+
+    /// Whether what `terms` give is known from their locals alone: nothing they
+    /// read, at any depth, may change, is left open or has no body.
+    pub(crate) fn turn_on_locals<'t>(
+        &self,
+        terms: impl IntoIterator<Item = fair_terms::TermRef<'t>>,
+    ) -> bool {
+        let deps_of = |of: Sym, body: Option<fair_terms::TermRef<'_>>| {
+            if let Some(root) = body {
+                return root.body().pure_deps();
+            }
+            let given = FnId::of(of).and_then(|of| self.vocab().given_fn(of));
+            let is_computed = matches!(
+                given,
+                Some(
+                    GivenFn::CoreNative(_)
+                        | GivenFn::Native {
+                            reads_design: false
+                        }
+                )
+            );
+            is_computed.then(fair_terms::PureBodyDeps::default)
+        };
+        let bodies = self.bodies();
+        let valued = |of: Valued| bodies.sound(of).map(|opened| opened.root());
+        let mut seen = BTreeSet::new();
+        let mut open: Vec<_> = terms
+            .into_iter()
+            .map(fair_terms::TermRef::pure_deps)
+            .collect();
+        while let Some(deps) = open.pop() {
+            let Some(deps) = deps else {
+                return false;
+            };
+            let fns = deps.fns.into_iter().map(|of| {
+                let body = bodies.sound(of).map(|opened| opened.root());
+                (Sym::from(of), body)
+            });
+            let atoms = deps.atoms.into_iter().map(|atom| match atom {
+                Atom::Const(of) => (Sym::from(of), valued(Valued::Const(of))),
+                Atom::Value(of) => (Sym::from(of), valued(Valued::Line(of))),
+            });
+            let defaults =
+                (deps.defaults.into_iter()).map(|of| (Sym::from(of), valued(Valued::Default(of))));
+            for (of, body) in fns.chain(atoms).chain(defaults) {
+                if seen.insert(of) {
+                    open.push(deps_of(of, body));
+                }
+            }
+        }
+        true
     }
 
     /// Each function, definition and op no body gives that a rule outside it

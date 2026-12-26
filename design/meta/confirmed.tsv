@@ -652,6 +652,8 @@
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::instances	118f3971
 
+0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::is_out	24325b7d
+
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::is_over	d41db3f5
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::leaves	ea34eb91
@@ -663,6 +665,8 @@
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::ran_by	75a56ddb
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::read_of	48a5c9c2
+
+0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::reads_place	802b6347
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::rule_holds	d61d336f
 
@@ -704,6 +708,8 @@
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Leaves	2624521f
 
+0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	OfRuns::along	63badcb9
+
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Ran	8ff4c2bd
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Running	7073d65d
@@ -731,6 +737,8 @@
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Shown	8f1335ca
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Stage	afb4f62c
+
+0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Stuck	044ab102
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Taken	c467c255
 
@@ -805,6 +813,8 @@
 0s4vny1c	szc3skfa:src/kind.rs	TyId	d7222bf7
 
 0s9z5dp9	har4b06b:src/prover.rs	Prover::decide_inner	7086456d
+
+0s9z5dp9	har4b06b:src/prover.rs	Prover::ends	efcb2ab5
 
 0sene1az	fpyqczw9:src/smt.rs	Script	f7676a78
 
@@ -2590,6 +2600,8 @@
 
 1yg4s4jc	k9fnwmfc:src/expr.rs	Elab::coerce	fcea376a
 
+1z057rev	har4b06b:src/lower/steps/ends.rs	close	63e46c76
+
 1z7amcnb	z01p8b9c:src/app.rs	report_machine	5954f0a3
 
 1zc4gry2	m18fgyva:src/checker.rs	is_within	af6fe6e4
@@ -3055,6 +3067,8 @@
 2ces6nxj	s8an18b8:src/model/mod.rs	Modelled::std_module	e955686d
 
 2ces6nxj	s8an18b8:src/model/mod.rs	Modelled::store_of	c3ea54be
+
+2ces6nxj	s8an18b8:src/model/mod.rs	Modelled::turn_on_locals	1c44c5a7
 
 2ces6nxj	s8an18b8:src/model/mod.rs	Modelled::unique_fields	baa1ece1
 
@@ -3793,6 +3807,10 @@
 3aw606qh	har4b06b:src/goal.rs	Describes	d23842d4
 
 3aw606qh	har4b06b:src/goal.rs	Disjoint	55e51f79
+
+3aw606qh	har4b06b:src/goal.rs	Ends	382be629
+
+3aw606qh	har4b06b:src/goal.rs	Ends::asked	4d049e62
 
 3aw606qh	har4b06b:src/goal.rs	ForInputs	ed613d9e
 
@@ -5032,6 +5050,10 @@
 
 578m41es	k9fnwmfc:src/elab.rs	Elab::fail	563f0af6
 
+57etxrbe	har4b06b:src/lower/steps/ends.rs	Among	e5d35c32
+
+57etxrbe	har4b06b:src/lower/steps/ends.rs	close	63e46c76
+
 57tcg3kg	k9fnwmfc:src/elab.rs	Elab::cause	3056c567
 
 591abw40	nx80506c:src/called.rs	Callee::depth	f024e366
@@ -5195,6 +5217,8 @@
 5gjq6t7y	s8an18b8:src/model/handles.rs	StepRef::target_set	d6d34406
 
 5gjq6t7y	s8an18b8:src/model/handles.rs	StepRef::target_states	f148600e
+
+5gjq6t7y	s8an18b8:src/model/handles.rs	StepRef::tests	d642a1a7
 
 5gjq6t7y	s8an18b8:src/model/handles.rs	StepRef::writes	44304852
 
@@ -5771,6 +5795,8 @@
 67de9w56	z01p8b9c:src/app/tests.rs	a_row_of_the_ids_table_that_does_not_read_is_neither_lost_nor_passed_over	37caafd9
 
 67m9gkxh	nx80506c:src/handles.rs	PureBodyDeps	f7444224
+
+67m9gkxh	nx80506c:src/handles.rs	PureBodyDeps::add	dc46cb82
 
 684et04r	brwbsx4t:src/run.rs	apply_filter	1e0eed57
 
@@ -6558,9 +6584,15 @@
 
 73q24y9a	n7ntmxj9:src/interp/case.rs	Cases::waits	aa448971
 
+73q24y9a	n7ntmxj9:src/interp/case/along.rs	Cases::comes_to	d5443ab7
+
 73q24y9a	n7ntmxj9:src/interp/case/along.rs	Cases::waited	ec9dc1bc
 
+73q24y9a	n7ntmxj9:src/interp/case/along.rs	Graph::never_begins	bb27c12c
+
 73q24y9a	n7ntmxj9:src/interp/case/along.rs	Graph::stuck	e33c254d
+
+73q24y9a	n7ntmxj9:src/interp/case/made.rs	Values::cuts	bc1bb0f6
 
 73q24y9a	n7ntmxj9:src/interp/case/made.rs	Values::reaches	98fdd937
 
@@ -7569,6 +7601,8 @@
 7z994jgv	3w7e0emq:src/answer.rs	Defect	53a7853a
 
 7zdgs0k0	brwbsx4t:src/codes.rs	GoalCode::UNDECIDED	258c1b75
+
+7zdgs0k0	brwbsx4t:src/oblige.rs	Asked::oblige_or	bd0ae895
 
 7zgvx94j	nx80506c:src/build.rs	BuiltRef::narrowed_ty	ed702797
 
@@ -9736,6 +9770,8 @@ axt8rt88	har4b06b:src/verdict/blocking.rs	SolverTrace::format_detail	e7cc823d
 
 axt8rt88	har4b06b:src/verdict/blocking.rs	TimelineTrace	2140d5cc
 
+axt8rt88	har4b06b:src/verdict/blocking.rs	may_be_held	b759a716
+
 axt8rt88	har4b06b:src/verdict/blocking.rs	no_run	e3cdd87a
 
 axt8rt88	har4b06b:src/verdict/blocking.rs	unmet	f2ad03bc
@@ -9867,6 +9903,8 @@ b37sypyc	4wycjk5d:src/ids.rs	Unpaired	74da8f7c
 b37wbg0p	brwbsx4t:src/load.rs	Rates::arrivals	1de41bce
 
 b3a4bvv4	har4b06b:src/verdict.rs	Evidence	ef07de4d
+
+b3a4bvv4	har4b06b:src/verdict.rs	Evidence::all	53bacad7
 
 b3a4bvv4	har4b06b:src/verdict.rs	Evidence::kind	6e238a43
 
@@ -18218,6 +18256,30 @@ jpf5f0fw	qg8jwzjv:src/tests/terms.rs	each_entry_of_the_grammar_reads_in_one_way	
 
 jpzmmssa	z0ys07xq:src/run.rs	TRAIL	a12396a7
 
+jqm5j1a5	har4b06b:src/lower/steps.rs	Machine::one_is_taken	8a0900bf
+
+jqm5j1a5	har4b06b:src/lower/steps/ends.rs	<Chosen as Truths<'m, 'b>>::T	cf4e8bc5
+
+jqm5j1a5	har4b06b:src/lower/steps/ends.rs	<Chosen as Truths<'m, 'b>>::all	0cc4756e
+
+jqm5j1a5	har4b06b:src/lower/steps/ends.rs	<Chosen as Truths<'m, 'b>>::any	29c5dc02
+
+jqm5j1a5	har4b06b:src/lower/steps/ends.rs	<Chosen as Truths<'m, 'b>>::is_in	96f8a277
+
+jqm5j1a5	har4b06b:src/lower/steps/ends.rs	<Chosen as Truths<'m, 'b>>::truth	c6c5a6c0
+
+jqm5j1a5	har4b06b:src/lower/steps/ends.rs	Chosen	7be5638e
+
+jqm5j1a5	har4b06b:src/lower/steps/ends.rs	WaysOn	cc57f28a
+
+jqm5j1a5	har4b06b:src/lower/steps/ends.rs	ways_on	5e51fa23
+
+jqm5j1a5	har4b06b:src/prover.rs	BySolver::ends	09e2ed1b
+
+jqm5j1a5	s8an18b8:src/model/handles.rs	MachineRef::has_end	59b9a343
+
+jqm5j1a5	s8an18b8:src/model/handles.rs	StepRef::tests_its_event_alone	f198d041
+
 jqt2tbcg	4wycjk5d:src/ids.rs	free_texts	5d5a26f0
 
 jqt2tbcg	4wycjk5d:src/ids.rs	text_of	402aee5a
@@ -20659,6 +20721,12 @@ nmzmzt6x	k9fnwmfc:src/narrow.rs	Elab::joined	ae623d4e
 nmzmzt6x	k9fnwmfc:src/ops.rs	Elab::shared	a24c0192
 
 nmzmzt6x	k9fnwmfc:tests/std/elab.rs	a_call_solves_a_type_parameter_by_the_join_of_all_that_mention_it	851be807
+
+nn0z3jgc	n7ntmxj9:src/interp/case/along.rs	Along::names_steps	d9012472
+
+nn0z3jgc	n7ntmxj9:src/interp/case/along.rs	Along::to_end	3f87c9c0
+
+nn0z3jgc	n7ntmxj9:src/interp/case/along.rs	Claim::waits	47d8b8a8
 
 nn0z3jgc	n7ntmxj9:src/interp/case/run.rs	Kept	d3daf37d
 
@@ -23500,6 +23568,8 @@ rrna6p9r	brwbsx4t:src/oblige.rs	Asked::new	d46321a8
 
 rrna6p9r	brwbsx4t:src/oblige.rs	Asked::oblige	dca754a9
 
+rrna6p9r	brwbsx4t:src/oblige.rs	Asked::oblige_or	bd0ae895
+
 rrna6p9r	brwbsx4t:src/oblige.rs	Asked::oblige_rule	9e2f46c3
 
 rrna6p9r	brwbsx4t:src/oblige.rs	Asked::oblige_step	03e8e995
@@ -25551,6 +25621,8 @@ v8d2d7f1	har4b06b:src/small.rs	at_size	513bad19
 v8d2d7f1	har4b06b:src/small.rs	at_sizes	eedf24af
 
 v8d2d7f1	har4b06b:src/small.rs	decide	284457d2
+
+v8d2d7f1	har4b06b:src/small.rs	ends	0bf6ff8d
 
 v8d2d7f1	har4b06b:src/small.rs	of_runs	dd6b65b3
 
@@ -27871,6 +27943,8 @@ xwqdwkwk	brwbsx4t:src/steps.rs	starting	de12f627
 xx29vjv5	s8an18b8:src/model/mod.rs	Modelled::bodies	9eb9abef
 
 xx2rbt37	e1xj4csb:src/truths.rs	STEPS_A_CHOICE	19bfca05
+
+xxs9d253	nx80506c:src/handles.rs	TermRef::pure_deps	e1719f7e
 
 xxs9d253	nx80506c:src/handles.rs	Terms::pure_deps	a7e9090c
 

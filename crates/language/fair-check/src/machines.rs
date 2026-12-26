@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use crate::check::Report;
 use crate::finding::Found;
 use crate::layer::Cx;
-use crate::oblige::{About, Asked, CaseTaken, Disjoint, Leaves, PairCovered, Reached};
+use crate::oblige::{About, Asked, CaseTaken, Disjoint, Ends, Leaves, PairCovered, Reached};
 use crate::within::Subject;
 
 /// What the machines check finds in a machine's tables, each design name
@@ -182,9 +182,9 @@ fn reach<'m>(model: MachineRef<'m>, line: NodeRef, out: &mut Asked<'_, 'm>) {
     }
 }
 
-/// Asks of each machine that each state be reached and left, that no case
-/// be shadowed or overlap another, and that each pair of state and event
-/// be covered.
+/// Asks of each machine that each state be reached and left, that each run can
+/// go on to an end, that no case be shadowed or overlap another, and that each
+/// pair of state and event be covered.
 pub(crate) fn ask<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
     for declared in cx.model().declared::<kind::Machine>() {
         let Some(line) = declared.at() else { continue };
@@ -202,6 +202,12 @@ pub(crate) fn ask<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
             }
         };
         reach(machine, line, out);
+        let about = About {
+            node: line,
+            subject: Subject::WHOLE,
+        };
+        let codes = (MachinesCode::NoEnd, MachinesCode::EndUndecided);
+        out.oblige_or(about, Ends { machine }, codes);
         // A case below a condition is shadowed where the cases above take all it would.
         for step in machine.owed_cases() {
             let about = About {

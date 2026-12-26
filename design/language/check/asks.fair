@@ -9,6 +9,7 @@ fn breaks_under(form: GoalForm) → text?
   | GoalForm.meets → "types.refinement"
   | GoalForm.reached → "machines.unreachable"
   | GoalForm.leaves → "machines.dead_end"
+  | GoalForm.ends → "machines.no_end"
   | GoalForm.case_taken → "machines.shadowed"
   | GoalForm.disjoint → "machines.overlap"
   | GoalForm.pair_covered → "machines.unhandled"
@@ -30,6 +31,7 @@ fn breaks_under(form: GoalForm) → text?
 
 fn undecided_under(form: GoalForm) → text?
   | GoalForm.meets → "types.undecided"
+  | GoalForm.ends → "machines.end_undecided"
   | {
     GoalForm.reached,
     GoalForm.leaves,
@@ -82,7 +84,12 @@ fn is_filed(owed: Owed, obliged: Obliged) → bool = (
 
 fn is_left_undecided_as(owed: Owed, undecided: Code) → bool = (
   undecided_under(owed.goal.form) = undecided.spelled()
-  ∧ undecided.weight = Weight.fixed { severity = Severity.warning }
+  ∧ (
+    undecided.weight
+    = Weight.fixed {
+      severity = match owed.goal.form | GoalForm.ends → Severity.note | _ → Severity.warning
+    }
+  )
 )
 
 section asks_machines
@@ -100,6 +107,7 @@ record MachineOwes {
 enum MachineGoal =
   | state_reached { state: StateName }
   | state_left { state: StateName }
+  | each_run_ends
   | lower_case_taken { case: Case }
   | cases_apart { both: (Case, Case) }
   | pair_taken { pair: (StateName, text) }
@@ -107,6 +115,7 @@ enum MachineGoal =
 fn machine_goals(owes: MachineOwes) → set[MachineGoal] = (
   (each state ∈ owes.states · MachineGoal.state_reached { state })
   ∪ (each state ∈ owes.states ∖ owes.terminal · MachineGoal.state_left { state })
+  ∪ { MachineGoal.each_run_ends }
   ∪ (each case ∈ owes.lower_cases · MachineGoal.lower_case_taken { case })
   ∪ (each both ∈ owes.overlaps · MachineGoal.cases_apart { both })
   ∪ (each pair ∈ owes.open_pairs · MachineGoal.pair_taken { pair })
@@ -115,6 +124,7 @@ fn machine_goals(owes: MachineOwes) → set[MachineGoal] = (
 fn form_of(goal: MachineGoal) → GoalForm
   | MachineGoal.state_reached { etc } → GoalForm.reached
   | MachineGoal.state_left { etc } → GoalForm.leaves
+  | MachineGoal.each_run_ends → GoalForm.ends
   | MachineGoal.lower_case_taken { etc } → GoalForm.case_taken
   | MachineGoal.cases_apart { etc } → GoalForm.disjoint
   | MachineGoal.pair_taken { etc } → GoalForm.pair_covered
