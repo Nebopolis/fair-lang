@@ -2516,3 +2516,14 @@ rule f_clash_too must then ∀ n ∈ int · clash(n) ≤ 3
 fn low(n: int) → int ∈ int
 rule t_low must then ∀ n ∈ int · low(n) ≤ n
 rule t_low_too must then ∀ n ∈ int · low(n) < 5
+
+=== u13_a_value_the_type_of_a_result_rules_out
+type nat = int where 0 ≤ self
+fn pre(n: nat) → nat
+rule f_pre must then ∀ n ∈ nat · pre(n) = n - 1
+fn far(n: int) → nat
+rule f_far must then ∀ n ∈ int · far(n) < n + 1000
+fn label(n: int) → (text where length(self) = 2)
+rule f_label must then ∀ n ∈ int · label(n) = "abc"
+fn next(n: int) → int ∈ int where self > n
+rule t_next must then ∀ n ∈ int · next(n) ≥ 0

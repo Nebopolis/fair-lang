@@ -1424,6 +1424,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         let Some(value) = s.tried_at((of, *nth), &given, t.ty(), w)? else {
                             continue;
                         };
+                        // One that is no value of the type fails what the type states of the call.
                         Held {
                             says: w.truth_of(true),
                             same: s.equal(applied.clone(), value, t.at(), w)?,

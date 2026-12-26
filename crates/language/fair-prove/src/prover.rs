@@ -1126,10 +1126,10 @@ impl<'p, 'a> BySolver<'p, 'a> {
         {
             return Ok(sought);
         }
-        // A goal asked in a first share of the work is asked again in all of it.
-        let is_last = self.budget.get() > self.limit / FIRST_SHARE;
+        // One asked in a first share of the work is asked again with more of it.
+        let has_more_than_a_share = self.budget.get() > self.limit / FIRST_SHARE;
         let sought = self.search_values(law, plan, trusted)?;
-        if is_last && matches!(sought, Sought::Unsettled(_)) {
+        if has_more_than_a_share && matches!(sought, Sought::Unsettled(_)) {
             for tried in self.within.tried_for(law) {
                 if let Some(sought) = settled(32, &tried)? {
                     return Ok(sought);
