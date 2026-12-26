@@ -1,5 +1,6 @@
 # fair
 use std.cost
+use std.observed { fact, outside }
 use std.sets
 use std.strings
 

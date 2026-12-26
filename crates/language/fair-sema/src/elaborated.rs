@@ -130,18 +130,8 @@ impl Bodies {
         std::ptr::eq(viewed.built(), terms).then_some(callable)
     }
 
-    /// Whether a body gives the value of `of`: what a contract alone gives, `∈ S where P`,
-    /// is left to the code, so a rule under it says more of what that value is.
     pub(crate) fn gives_by_body(&self, of: Callable) -> bool {
-        let is_contract = |body: Opened<'_, FnParts>| {
-            let form = body.root().form();
-            matches!(
-                form,
-                fair_terms::Form::Undecided(fair_terms::Undecided::Among { .. })
-            )
-        };
-        let body = self.view(of).map(|viewed| viewed.opened());
-        self.frame_writes(of) || body.is_some_and(|body| !body.is_ok_and(is_contract))
+        self.frame_writes(of) || self.defines(of)
     }
 
     pub(crate) fn frame_writes(&self, of: Callable) -> bool {

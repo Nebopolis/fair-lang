@@ -329,7 +329,8 @@ impl Group {
                 given: Some(given),
                 ..self.names
             };
-            let head = format!("fn {name}{of}(x: {ty}) → {ty} ∈ {ty}");
+            let silent = format!("fn {name}{of}(x: {ty}) → {ty}");
+            let head = format!("{silent} ∈ {ty}");
             match contract {
                 Some((Contract::Typed, said)) => {
                     let said = said.shown(given("self"));
@@ -337,7 +338,7 @@ impl Group {
                 }
                 Some((Contract::Ruled, said)) => {
                     let said = said.shown(given("result"));
-                    line(text, &head);
+                    line(text, &silent);
                     line(text, &format!("  rule c_{name}{of} must then {said}"));
                 }
                 None => {

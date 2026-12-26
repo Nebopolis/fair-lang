@@ -2724,6 +2724,7 @@ pub fn missing_err(ok: bool) → text = (
         let source = r#"# fair
 use std.clock
 use std.cost
+use std.observed
 use std.store
 
 pub type Pos = int where self ≥ 1
@@ -2753,10 +2754,10 @@ pub rule r_plain_double must then ∀ n ∈ int · plain_double(n) = n × 2
 
 pub fn assumed_fn(n: int) → int
   rule r_assumed must then result > 0
-    via std.observed.fact { of = meter, source = "its manual" }
+    via observed.fact { of = meter, source = "its manual" }
 
 pub component meter
-  via std.observed.outside
+  via observed.outside
 
 pub fn uses_assumed(n: int) → Pos = assumed_fn(n)
 "#;
