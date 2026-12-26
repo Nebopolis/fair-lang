@@ -7,6 +7,14 @@ fn reach[T](es: set[edge[T]], from: set[T]) → set[T] ∈ set[T] where (
 )
   given reach
 fn acyclic[T](es: set[edge[T]]) = ∀ e ∈ es · e.from ∉ reach(es, { e.to })
+fn with_edge[T](es: set[edge[T]], one: edge[T]) → set[edge[T]] = es ∪ { one }
+  rule closes_no_cycle must by assumption when (
+    acyclic(es) ∧ one.from ∉ reach(es, { one.to })
+  ) then acyclic(result)
+fn sinks[T](es: set[edge[T]], among: set[T]) → set[T] = (
+  each x ∈ among where next_of(es, x) ∩ among = {} · x
+)
+  rule has_one must by assumption when acyclic(es) ∧ among ≠ {} then result ≠ {}
 fn topo_order[T](es: set[edge[T]], l: list[T]) → list[T] ∈ list[T] where (
   sets.set_of(self) = sets.set_of(l)
   ∧ sets.distinct(self)

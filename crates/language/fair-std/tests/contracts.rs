@@ -1,0 +1,215 @@
+//! What std states of a function with no proof holds of what the check computes
+//! for it: each contract of a function a native gives, and each rule by
+//! assumption, is computed at many inputs from the text its module ships.
+
+#![allow(clippy::expect_used, reason = "test helpers fail loudly")]
+
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+
+use fair_interp::eval::Eval;
+use fair_sema::model::declared::kind;
+use fair_value::EvalValue;
+
+/// The names each design gives the inputs it is computed at.
+const AMONG: &str = "\
+const texts: list[text] = [\"\", \"a\", \"b\", \"ab\", \"ba\", \"aab\", \"aba\", \"a b\", \" a \", \"a\\nb\", \"a.b.a\", \"..\", \"é/é\"]
+const lists: list[list[int]] = [[], [1], [1, 1], [1, 2], [2, 1], [1, 2, 1], [2, 2, 1], [3, 1, 2], [1, 2, 3, 1]]
+const few: list[set[int]] = [{}, {0}, {1}, {0, 1}, {1, 2}, {0, 1, 2}]
+";
+
+/// Each function std states something of with no proof, and the members each
+/// of its parameters takes.
+const INPUTS: [(&str, &[(&str, &str)]); 15] = [
+    ("head", &[("t", "texts"), ("n", "-2 .. 4")]),
+    ("tail", &[("t", "texts"), ("n", "-2 .. 4")]),
+    ("trim_end", &[("t", "texts")]),
+    ("words", &[("t", "texts")]),
+    ("chars", &[("t", "texts")]),
+    ("decimal", &[("n", "-20 .. 1200")]),
+    ("dedupe", &[("l", "lists")]),
+    ("ordered_union", &[("a", "lists"), ("b", "lists")]),
+    (
+        "union_all",
+        &[("ss", "[{}, {{}}, {{0}, {1, 2}}, {{0, 1}, {1}}]")],
+    ),
+    ("fresh", &[("s", "few")]),
+    ("median", &[("l", "lists")]),
+    ("reach", &[("es", "graphs"), ("from", "few")]),
+    // It gives no list where the graph has a cycle.
+    (
+        "topo_order",
+        &[
+            ("es", "(each g ∈ graphs where acyclic(g) · g)"),
+            ("l", "lists"),
+        ],
+    ),
+    ("with_edge", &[("es", "graphs"), ("one", "each_edge")]),
+    ("sinks", &[("es", "graphs"), ("among", "few")]),
+];
+
+/// The words of `text`, each with what stands after it up to the next.
+fn words(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    let apart = |c: char| !c.is_alphanumeric() && c != '_';
+    text.split_inclusive(apart)
+        .map(move |part| part.split_at(part.trim_end_matches(apart).len()))
+}
+
+/// What std states of what a function gives, as its module writes it.
+struct Stated<'t> {
+    name: &'t str,
+    /// Its type parameters with their brackets, where it has some.
+    generic: &'t str,
+    /// Its parameters, without their brackets.
+    params: &'t str,
+    /// The type of what it gives.
+    gives: &'t str,
+    /// What is stated, of `self` or of `result`.
+    states: String,
+}
+
+impl<'t> Stated<'t> {
+    /// What the function that `text` starts with states with no proof: none
+    /// where it states nothing so.
+    fn of(text: &'t str) -> Option<Stated<'t>> {
+        let next = text.match_indices('\n').map(|(at, _)| at);
+        let mut next = next.filter(|at| text[at + 1..].starts_with(char::is_alphabetic));
+        let (head, rest) = text[..next.next().unwrap_or(text.len())].split_once('(')?;
+        let (name, generic) = head.split_at(head.find('[').unwrap_or(head.len()));
+        let (params, rest) = rest.split_once(") → ")?;
+        let (gives, states) = if let Some((contract, _)) = rest.split_once("\n  given ") {
+            let (gives, contract) = contract.split_once(" ∈ ")?;
+            (gives, contract.split_once(" where ")?.1.to_owned())
+        } else {
+            let (gives, body) = rest.split_once(" = ")?;
+            let (_, rule) = body.split_once(" must by assumption ")?;
+            let states = match rule.strip_prefix("when ") {
+                Some(rule) => rule.replacen(" then ", " ⇒ ", 1),
+                None => rule.strip_prefix("then ")?.to_owned(),
+            };
+            (gives, states)
+        };
+        Some(Stated {
+            name,
+            generic,
+            params,
+            gives,
+            states,
+        })
+    }
+
+    /// A design whose const `holds` says whether what `module`, whose text is
+    /// `source`, states of the function holds at each of the `inputs`.
+    fn design(&self, (module, source): (&str, &str), inputs: &[(&str, &str)]) -> String {
+        let mut text = String::from("# fair\n");
+        for import in source.lines().filter(|line| line.starts_with("use ")) {
+            writeln!(text, "{import}").expect("a text");
+        }
+        if module != "core" {
+            let used: BTreeSet<&str> = [self.name, self.params, self.gives, &self.states]
+                .into_iter()
+                .flat_map(|text| words(text).map(|(word, _)| word))
+                .collect();
+            let declared = (source.lines())
+                .filter_map(|line| line.strip_prefix("fn ").or(line.strip_prefix("record ")))
+                .filter_map(|line| words(line).next())
+                .map(|(name, _)| name)
+                .filter(|name| used.contains(name));
+            let names: Vec<&str> = declared.collect();
+            writeln!(text, "use std.{module} {{ {} }}", names.join(", ")).expect("a text");
+        }
+        text.push_str(AMONG);
+        if module == "graph" {
+            text.push_str(&graphs());
+        }
+        let (generic, params, gives) = (self.generic, self.params, self.gives);
+        write!(text, "fn stated{generic}({params}, it: {gives}) = (").expect("a text");
+        for (word, after) in words(&self.states) {
+            let is_it = matches!(word, "self" | "result");
+            text.push_str(if is_it { "it" } else { word });
+            text.push_str(after);
+        }
+        text.push_str(")\nconst holds: bool = ");
+        for (param, members) in inputs {
+            write!(text, "∀ {param} ∈ {members} · ").expect("a text");
+        }
+        let args: Vec<&str> = inputs.iter().map(|(param, _)| *param).collect();
+        let args = args.join(", ");
+        writeln!(text, "stated({args}, {}({args}))", self.name).expect("a text");
+        text
+    }
+}
+
+/// Every edge between the nodes 0, 1 and 2, and every graph of those edges.
+fn graphs() -> String {
+    let edges: Vec<String> = (0..9)
+        .map(|at| format!("edge {{ from = {}, to = {} }}", at / 3, at % 3))
+        .collect();
+    let graphs: Vec<String> = (0..1 << edges.len())
+        .map(|held: usize| {
+            let of = edges.iter().enumerate();
+            let of = of.filter(|(at, _)| held >> at & 1 == 1);
+            let of: Vec<&str> = of.map(|(_, edge)| edge.as_str()).collect();
+            format!("{{ {} }}", of.join(", "))
+        })
+        .collect();
+    format!(
+        "const each_edge: list[edge[int]] = [{}]\nconst graphs: list[set[edge[int]]] = [{}]\n",
+        edges.join(", "),
+        graphs.join(", ")
+    )
+}
+
+/// Whether the const `holds` of the design `text` is true.
+fn holds(text: &str) -> Result<bool, String> {
+    let within = fair_deliver::fixture::design(&[("a/x.fair", text)]).interpreted;
+    let holds = (within.model().declared_by_design::<kind::Const>())
+        .find(|declared| declared.name().as_str() == "holds")
+        .and_then(|holds| holds.sound())
+        .ok_or("the design does not read")?;
+    match Eval::over(&within).value(holds.root()) {
+        Ok(value) => match value.into_raw() {
+            EvalValue::Truth(holds) => Ok(holds),
+            other => Err(format!("{other:?}")),
+        },
+        Err(why) => Err(format!("{:?}", why.into_raw())),
+    }
+}
+
+#[test]
+fn what_std_states_of_a_function_with_no_proof_holds_of_what_is_computed() {
+    let mut met = BTreeSet::new();
+    let mut wrong = Vec::new();
+    for (module, source) in fair_deliver::fixture::std().modules() {
+        let module = module.as_str();
+        for stated in source.split("\nfn ").skip(1).filter_map(Stated::of) {
+            let Some((name, inputs)) = INPUTS.iter().find(|(name, _)| *name == stated.name) else {
+                wrong.push(format!("std.{module}.{}: no input", stated.name));
+                continue;
+            };
+            met.insert(*name);
+            match holds(&stated.design((module, source), inputs)) {
+                Ok(true) => {}
+                Ok(false) => wrong.push(format!("std.{module}.{name}: false")),
+                Err(why) => wrong.push(format!("std.{module}.{name}: {why}")),
+            }
+        }
+    }
+    for (name, _) in INPUTS.iter().filter(|(name, _)| !met.contains(name)) {
+        wrong.push(format!("{name}: std states nothing of it"));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_statement_that_is_false_at_one_input_is_found() {
+    let source = "fn decimal(n: int) → text\n  given decimal\n";
+    let inputs = [("n", "-1 .. 9")];
+    let stated = |contract: &str| {
+        let block = format!("decimal(n: int) → text ∈ text where {contract}\n  given decimal\n");
+        let stated = Stated::of(&block).expect("a contract");
+        holds(&stated.design(("strings", source), &inputs))
+    };
+    assert_eq!(stated("n < 0 ∨ length(self) = 1"), Ok(true));
+    assert_eq!(stated("length(self) = 1"), Ok(false));
+}

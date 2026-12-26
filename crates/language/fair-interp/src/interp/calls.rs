@@ -943,7 +943,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 }
                 let values = self.call_values(args, w)?;
                 let sort = self.sort_of(ty, w)?;
-                if let Some(read) = by_theory(op, &values, &sort, w) {
+                // A number's text is read by what std states of it where bodies are left closed.
+                let is_closed = op == Op::Decimal && self.leaves_some();
+                if !is_closed && let Some(read) = by_theory(op, &values, &sort, w) {
                     // Few goals that read a text's characters rest on which they are.
                     if op == Op::Chars && w.holds_back() {
                         let applied = self.called_by_domain(t, of, args, w)?;

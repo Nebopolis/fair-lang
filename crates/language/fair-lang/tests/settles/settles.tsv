@@ -11,7 +11,6 @@ b8_a_ratio_among_the_ints_of_a_range.f_between	open	Each member of a long range 
 c4_text_split_undoes_join.t_undoes	size
 c5_text_cleaned_twice.t_twice	size
 c6_lines_undo_join.t_back	size
-c7_number_text.t_back	size
 c8_text_counted.t_adds	size
 c9_the_number_a_text_was_made_of.f_named	open	A model of the solver gives the text more letters than the check writes out.
 d2_list_neighbours.t_ends	size

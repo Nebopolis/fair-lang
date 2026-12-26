@@ -20,7 +20,14 @@ fn join(ts: list[text], sep: text) → text
   | [], _ → ""
   | [@t], _ → t
   | [@t, ...@rest], @s → t ++ s ++ join(rest, s)
-fn decimal(n: int) → text ∈ text where parse_decimal(self) = n
+fn decimal(n: int) → text ∈ text where (
+  parse_decimal(self) = n
+  ∧ (
+    0 ≤ n
+    ⇒ ¬ contains(self, ".")
+    ∧ (∃ d ∈ { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" } · starts_with(self, d))
+  )
+)
   given decimal
 fn parse_decimal(t: text) → ratio?
   given parse_decimal
