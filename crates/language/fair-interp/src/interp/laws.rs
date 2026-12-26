@@ -423,6 +423,9 @@ pub(crate) struct LawTable {
     /// Each callable (`fn`, inherent `op`, or `provides` answer) whose body,
     /// or one it calls, reads a place.
     reading: BTreeSet<Callable>,
+    /// Each callable whose value rests on what its type parameters stand for,
+    /// and not on its arguments alone.
+    typed: BTreeSet<Callable>,
     /// Each function whose value rests on the design's declarations alone.
     declarative: BTreeSet<FnId>,
     /// Each callable of the layer the world gives a value of: `via observed`.
@@ -480,6 +483,7 @@ impl LawTable {
             steps,
             recursive,
             reading,
+            typed: typed(layer),
             declarative,
             observed,
             provided: provided(layer),
@@ -500,6 +504,12 @@ impl LawTable {
     /// calls at two moments need not be.
     pub(super) fn reads_state(&self, of: Callable) -> bool {
         self.reading.contains(&of)
+    }
+
+    /// Whether the value of `of` rests on what its type parameters stand
+    /// for, so calls of it at the same arguments may differ.
+    pub(super) fn reads_its_types(&self, of: Callable) -> bool {
+        self.typed.contains(&of)
     }
 
     /// Whether `of` is read by its contracts rather than a body: an op, a
@@ -1658,6 +1668,34 @@ fn reading(layer: &Modelled) -> BTreeSet<Callable> {
             .sound(of)
             .is_some_and(|opened| opened.roots().into_iter().any(TermRef::reads_state))
     };
+    (bodied(layer).into_iter())
+        .filter(|of| layer.callables_reached(*of).any(reads_place))
+        .collect()
+}
+
+/// Each callable of `layer` with a type parameter whose body, or that of a
+/// callable it calls, ranges over every value of a type that reads one.
+fn typed(layer: &Modelled) -> BTreeSet<Callable> {
+    let bodies = layer.bodies();
+    let types = layer.signed().types();
+    let symbols = layer.signed().names().symbols();
+    let ranges = |of: Callable| {
+        let body = bodies.sound(of).filter(|_| gives_value(bodies, of));
+        body.is_some_and(|body| {
+            let mut over = body.root().body().domain_types();
+            over.any(|ty| types.ty(ty).reads_param())
+        })
+    };
+    (bodied(layer).into_iter())
+        .filter(|of| !symbols.type_params_of(Generic::from(*of)).is_empty())
+        .filter(|of| layer.callables_reached(*of).any(ranges))
+        .collect()
+}
+
+/// Each callable (`fn`, inherent `op`, or `provides` answer) of `layer` with
+/// a body that reads.
+fn bodied(layer: &Modelled) -> Vec<Callable> {
+    let bodies = layer.bodies();
     let functions = (layer.every::<kind::Fn>())
         .map(|of| of.id())
         .filter(|of| bodies.defines(*of))
@@ -1669,9 +1707,7 @@ fn reading(layer: &Modelled) -> BTreeSet<Callable> {
         .filter_map(AnswerId::of)
         .map(Callable::Answer)
         .filter(|of| bodies.sound(*of).is_some());
-    (functions.chain(methods).chain(answers))
-        .filter(|of| layer.callables_reached(*of).any(reads_place))
-        .collect()
+    functions.chain(methods).chain(answers).collect()
 }
 
 /// Each function of `layer` with a body and no type parameter whose value

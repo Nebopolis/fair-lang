@@ -58,7 +58,7 @@ pub fn prove_budget(c: Computes, givens: list[Closed], goal: Closed, budget: Wor
   ∧ self.1 ≤ budget
   ∧ (budget = 0 ⇒ self.0 = Answer.unanswered { why = out_of(Limit.search) })
 )
-enum Owing = what_evaluation_reads | every_term
+enum Owing = what_evaluation_reads | every_term | every_term_and_law
 
 section solve_what_an_answer_means
 

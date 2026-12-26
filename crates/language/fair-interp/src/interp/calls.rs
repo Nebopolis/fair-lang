@@ -1042,19 +1042,18 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         let bound = bound_to(&callable.params(), args, w);
         let root = callable.root();
+        // An application says nothing of the types the call is made at.
+        if self.within.laws().reads_its_types(of) {
+            let value = self.known_body((of, Some(t)), (root, at), bound, w)?;
+            let value = value.retyped(ty);
+            return Ok((value.clone(), value));
+        }
         if let Some(limits) = undecided_limits(root) {
             if in_place.is_some_and(|rules| !rules.is_empty()) {
                 let applied = self.contract_applied(t, callee, args, &values, w)?;
                 return Ok((applied.clone(), applied));
             }
             let applied = self.call_contract((t, of, args), &values, root, bound, limits, w)?;
-            if let Callable::Fn(fn_id) = of
-                && model.vocab().core_native(fn_id) == Some(CoreNative::Reach)
-            {
-                let least = self.call_reached_least((t, of), args, &applied, w);
-                let premise = Given::new(GivenOf::Contract(callee, at), None, self.model);
-                self.assume(least, premise, w);
-            }
             return Ok((applied.clone(), applied));
         }
         if in_place.is_some() {
@@ -2075,98 +2074,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             GivenFn::Model(_) | GivenFn::Arguments | GivenFn::History(_) => return None,
         };
         Some(evaluated_meaning(value, ty))
-    }
-
-    /// That the set `reached` a call `t` of the reach function `reach`
-    /// gives holds nothing more than its contract asks: each member is
-    /// one it starts from, or one an edge leads to from a member nearer
-    /// the start, by a count of steps the call's own depth gives.
-    fn call_reached_least(
-        &mut self,
-        (t, reach): (TermRef<'m>, Callable),
-        args: &Passed<'m, W>,
-        reached: &Meant<'m, W>,
-        w: &mut W,
-    ) -> Truthful<'m, W> {
-        let model = self.model;
-        let at = t.at();
-        let element = |session: &Self, ty: TyId| {
-            let element =
-                (model.signed().types().ty(session.resolved(ty)).element()).map(|(_, of)| of);
-            element.ok_or(Why::Fault(fair_value::CheckerFault::UnexpectedForm))
-        };
-        let [(edges_at, edges), (from_at, from)] = args.as_slice() else {
-            return Err(Why::Fault(fair_value::CheckerFault::MalformedTerm));
-        };
-        let node_ty = element(self, t.ty())?;
-        let edge_ty = element(self, edges_at.ty())?;
-        let Some((from_field, to_field)) = model.vocab().edge_fields() else {
-            return Err(Why::Fault(fair_value::CheckerFault::MalformedTerm));
-        };
-        let reached_ty = self.resolved(t.ty());
-        let node_ty = self.resolved(node_ty);
-        let edge_ty = self.resolved(edge_ty);
-        let (reached_sort, node_sort) = (self.sort_of(reached_ty, w)?, self.sort_of(node_ty, w)?);
-        let edges_sort = self.sort_of(edges_at.ty(), w)?;
-        let from_sort = self.sort_of(from_at.ty(), w)?;
-        let int_sort = w.int_sort();
-        let (reached, edges, from) = (
-            self.value(reached.clone(), w)?,
-            self.value(edges.clone(), w)?,
-            self.value(from.clone(), w)?,
-        );
-        let callee = self.call_callee(CallingOf::Depth(reach), w);
-        let depth_at = CallAt::new(Calling::new(CallingOf::Depth(reach), model), at);
-        let depth = w.function(
-            &callee,
-            &[reached_sort.clone(), node_sort.clone()],
-            &int_sort,
-        );
-        let members = w.over_collection(reached.clone(), &reached_sort);
-        let mut least = |w: &mut W, vars: &[W::Value]| -> W::Truth {
-            let Some(node) = vars.first() else {
-                return w.truth_of(false);
-            };
-            let head = self.head().under(Opens::Member);
-            self.within((head, Vec::new()), Keeps::Reads, at, w, |s, w| {
-                let start = w.member(node.clone(), from.clone(), &from_sort);
-                let mut leads = |w: &mut W, vars: &[W::Value]| -> W::Truth {
-                    let Some(edge) = vars.first() else {
-                        return w.truth_of(false);
-                    };
-                    let head = s.head().under(Opens::Member);
-                    s.within((head, Vec::new()), Keeps::Reads, at, w, |s, w| {
-                        let edge = match Meant::answer(edge.clone(), edge_ty, w) {
-                            Ok(edge) => edge,
-                            Err(why) => return s.truth_or_failed(Err(why), w),
-                        };
-                        let lands =
-                            s.read_field(edge.clone(), to_field, edge_ty, w)
-                                .and_then(|to| {
-                                    let node = Meant::answer(node.clone(), node_ty, w)?;
-                                    s.equal(to, node, at, w)
-                                });
-                        let source = s
-                            .read_field(edge, from_field, edge_ty, w)
-                            .and_then(|source| s.value(source, w));
-                        let source = match source {
-                            Ok(source) => source,
-                            Err(why) => return s.truth_or_failed(Err(why), w),
-                        };
-                        let lands = s.truth_or_failed(lands, w);
-                        let inside = w.member(source.clone(), reached.clone(), &reached_sort);
-                        let before = w.apply(&depth, depth_at, &[reached.clone(), source]);
-                        let after = w.apply(&depth, depth_at, &[reached.clone(), node.clone()]);
-                        let nearer = w.less(before, after, &int_sort);
-                        truths::all(vec![lands, inside, nearer], w)
-                    })
-                };
-                let led = w.over_collection(edges.clone(), &edges_sort);
-                let led = w.some(led, 1, &mut leads);
-                truths::any(vec![start, led], w)
-            })
-        };
-        Ok(w.every(members, 1, &mut least))
     }
 
     /// That the step the goal is asked across makes a call of `callee`

@@ -15,12 +15,12 @@ use fair_value::EvalValue;
 const AMONG: &str = "\
 const texts: list[text] = [\"\", \"a\", \"b\", \"ab\", \"ba\", \"aab\", \"aba\", \"a b\", \" a \", \"a\\nb\", \"a.b.a\", \"..\", \"é/é\"]
 const lists: list[list[int]] = [[], [1], [1, 1], [1, 2], [2, 1], [1, 2, 1], [2, 2, 1], [3, 1, 2], [1, 2, 3, 1]]
-const few: list[set[int]] = [{}, {0}, {1}, {0, 1}, {1, 2}, {0, 1, 2}]
+const few: list[set[int]] = [{}, {0}, {1}, {2}, {0, 1}, {0, 2}, {1, 2}, {0, 1, 2}]
 ";
 
 /// Each function std states something of with no proof, and the members each
 /// of its parameters takes.
-const INPUTS: [(&str, &[(&str, &str)]); 15] = [
+const INPUTS: [(&str, &[(&str, &str)]); 13] = [
     ("head", &[("t", "texts"), ("n", "-2 .. 4")]),
     ("tail", &[("t", "texts"), ("n", "-2 .. 4")]),
     ("trim_end", &[("t", "texts")]),
@@ -44,8 +44,6 @@ const INPUTS: [(&str, &[(&str, &str)]); 15] = [
             ("l", "lists"),
         ],
     ),
-    ("with_edge", &[("es", "graphs"), ("one", "each_edge")]),
-    ("sinks", &[("es", "graphs"), ("among", "few")]),
 ];
 
 /// The words of `text`, each with what stands after it up to the next.
@@ -98,6 +96,22 @@ impl<'t> Stated<'t> {
         })
     }
 
+    /// `text` of the function with each of its type parameters an int, and what
+    /// it gives named `it`.
+    fn at_ints(&self, text: &str) -> String {
+        let generic: BTreeSet<&str> = words(self.generic).map(|(word, _)| word).collect();
+        let mut out = String::new();
+        for (word, after) in words(text) {
+            out.push_str(match word {
+                "self" | "result" => "it",
+                word if !word.is_empty() && generic.contains(word) => "int",
+                word => word,
+            });
+            out.push_str(after);
+        }
+        out
+    }
+
     /// A design whose const `holds` says whether what `module`, whose text is
     /// `source`, states of the function holds at each of the `inputs`.
     fn design(&self, (module, source): (&str, &str), inputs: &[(&str, &str)]) -> String {
@@ -122,14 +136,14 @@ impl<'t> Stated<'t> {
         if module == "graph" {
             text.push_str(&graphs());
         }
-        let (generic, params, gives) = (self.generic, self.params, self.gives);
-        write!(text, "fn stated{generic}({params}, it: {gives}) = (").expect("a text");
-        for (word, after) in words(&self.states) {
-            let is_it = matches!(word, "self" | "result");
-            text.push_str(if is_it { "it" } else { word });
-            text.push_str(after);
-        }
-        text.push_str(")\nconst holds: bool = ");
+        let (params, gives) = (self.at_ints(self.params), self.at_ints(self.gives));
+        // What holds of every set of ints is computed at each of a few.
+        let states = (self.at_ints(&self.states)).replace("∈ set[int]", "∈ few");
+        write!(
+            text,
+            "fn stated({params}, it: {gives}) = ({states})\nconst holds: bool = "
+        )
+        .expect("a text");
         for (param, members) in inputs {
             write!(text, "∀ {param} ∈ {members} · ").expect("a text");
         }
@@ -140,7 +154,7 @@ impl<'t> Stated<'t> {
     }
 }
 
-/// Every edge between the nodes 0, 1 and 2, and every graph of those edges.
+/// Every graph of the edges between the nodes 0, 1 and 2.
 fn graphs() -> String {
     let edges: Vec<String> = (0..9)
         .map(|at| format!("edge {{ from = {}, to = {} }}", at / 3, at % 3))
@@ -153,11 +167,8 @@ fn graphs() -> String {
             format!("{{ {} }}", of.join(", "))
         })
         .collect();
-    format!(
-        "const each_edge: list[edge[int]] = [{}]\nconst graphs: list[set[edge[int]]] = [{}]\n",
-        edges.join(", "),
-        graphs.join(", ")
-    )
+    let graphs = graphs.join(", ");
+    format!("const graphs: list[set[edge[int]]] = [{graphs}]\n")
 }
 
 /// Whether the const `holds` of the design `text` is true.

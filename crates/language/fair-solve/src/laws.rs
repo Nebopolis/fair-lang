@@ -111,9 +111,9 @@ pub(crate) struct Instances {
     /// How many of `terms` each law in `laws` was last matched against (indexed in parallel with `laws`).
     matched: Vec<usize>,
     done: HashSet<Instance>,
-    /// What each instance stated says of a law whose instances a model has to
-    /// keep, with its law.
-    kept: Vec<(TermId, TermId)>,
+    /// What each instance stated says, with its law and whether every model has
+    /// to keep the instances of that law.
+    stated: Vec<(TermId, TermId, bool)>,
     /// The generation of each term an instance brought in.
     generations: HashMap<TermId, usize>,
     /// Each law some instance of which was withheld, with why.
@@ -420,7 +420,11 @@ impl Instances {
 }
 
 impl Enters for Instances {
-    fn leaf<K: Clone + Eq + Hash>(&mut self, _: &Store<K>, _: TermId) {}
+    /// What a leaf no instance brought in reads under a binder is as near the
+    /// question as the leaf is.
+    fn leaf<K: Clone + Eq + Hash>(&mut self, store: &Store<K>, leaf: TermId) {
+        self.bring(store, leaf, 0);
+    }
 
     fn applied<K: Clone + Eq + Hash>(&mut self, store: &Store<K>, t: TermId) {
         let entry = store.get(t);
@@ -490,9 +494,7 @@ impl Enters for Instances {
                 Ok(holds) => {
                     self.bring(store, holds, generation);
                     out.push(Axiom::Instance { law, holds });
-                    if unfolds.keeps() {
-                        self.kept.push((law, holds));
-                    }
+                    self.stated.push((law, holds, unfolds.keeps()));
                     self.done.insert(instance);
                 }
                 Err(why) => self.withhold(law, why.halted()),
@@ -506,12 +508,15 @@ impl Enters for Instances {
 const BOUND: Unanswered = Unanswered::Withheld(Unknown::limit(Limit::Laws));
 
 impl Instances {
-    /// What each instance says that a model has to keep, of a law held true.
-    pub(crate) fn kept(&self) -> impl Iterator<Item = TermId> {
+    /// What each instance says that a model has to keep, of a law held true:
+    /// `every` instance stated, or each of a law every model has to keep.
+    pub(crate) fn kept(&self, every: bool) -> impl Iterator<Item = TermId> {
         let laws: HashSet<TermId> = (self.said.told().iter())
             .filter_map(|(law, holds)| holds.then_some(*law))
             .collect();
-        (self.kept.iter()).filter_map(move |(law, holds)| laws.contains(law).then_some(*holds))
+        (self.stated.iter())
+            .filter(move |(law, _, keeps)| (every || *keeps) && laws.contains(law))
+            .map(|(_, holds, _)| *holds)
     }
 
     /// Notes each term of `holds` no generation was noted of as of `generation`.

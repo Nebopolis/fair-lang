@@ -1100,6 +1100,20 @@ impl<'s> Question<'s> {
         self.budget.spend(work);
     }
 
+    /// Has the next model keep every fact of every term, for one who takes
+    /// none for an answer: false where the last had to.
+    pub fn take_no_model(&mut self) -> bool {
+        let was = self.owing;
+        self.owe(Owing::All);
+        was != Owing::All
+    }
+
+    fn owe(&mut self, owing: Owing) {
+        self.owing = owing;
+        self.state.rounds = 0;
+        self.kept.clear();
+    }
+
     /// Rebuilds this session cleanly from `self.givens` and `self.goal` under
     /// the remaining goal budget, capping lowering to at most `step_cap` work
     /// units and setting the rebuilt session's phase to `owing`.
@@ -1324,9 +1338,7 @@ impl<'s> Question<'s> {
                         // rebuild cleanly for `Owing::Every` within the remaining step cap.
                         self.rebuild(engine, Owing::Every, cap_left)?;
                     } else {
-                        self.owing = Owing::Every;
-                        self.state.rounds = 0;
-                        self.kept.clear();
+                        self.owe(Owing::Every);
                     }
                     computes.again();
                 }
@@ -1340,7 +1352,7 @@ impl<'s> Question<'s> {
             return Err(Unknown::limit(Limit::Search).into());
         }
         self.budget.set_step_cap(left);
-        self.run_phase(engine, computes, Owing::Every, MOST_ROUNDS, left)
+        self.run_phase(engine, computes, self.owing, MOST_ROUNDS, left)
     }
 
     fn run_search_loop<K: Clone + Eq + Hash>(
@@ -1551,6 +1563,7 @@ fn build_trace<K: Clone + Eq + Hash>(
         owing: match delta.owing {
             Owing::Read => "read",
             Owing::Every => "every",
+            Owing::All => "all",
         },
         budget_start: delta.budget_start,
         work_spent: delta.work_spent,
@@ -1591,6 +1604,7 @@ fn finish_stats<K: Clone + Eq + Hash>(
     stats.owing = match summary.owing {
         Owing::Read => "read",
         Owing::Every => "every",
+        Owing::All => "all",
     };
     stats.outcome = match model {
         Ok(Some(_)) => "model".to_owned(),

@@ -563,6 +563,9 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                 let activated = self.check_pending_held(s, &model)?;
                 q.deduct_budget(budget_before.saturating_sub(self.domain.work_budget));
                 if !activated {
+                    if self.domain.goal.doubts.sort_universe && q.take_no_model() {
+                        continue;
+                    }
                     if self.domain.inside_held || self.domain.goal.doubts.sort_universe {
                         return Err(NoTerm::UNCONFIRMED);
                     }
@@ -992,6 +995,10 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             let activated = self.check_pending_held(s, &model)?;
             q.deduct_budget(budget_before.saturating_sub(self.domain.work_budget));
             if activated {
+                continue;
+            }
+            // No model of every value of a type stands, so one more proof is sought of every fact.
+            if self.domain.goal.doubts.sort_universe && q.take_no_model() {
                 continue;
             }
             if self.domain.inside_held || self.domain.goal.doubts.sort_universe {

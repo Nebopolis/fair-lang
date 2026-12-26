@@ -546,8 +546,8 @@ pub(crate) trait TheorySet {
     ) -> Result<Self::Differs, Unanswered>;
 
     /// Whether a difference rules the model out even where the question's
-    /// terms evaluate true in it.
-    fn binds(differs: &Self::Differs) -> bool;
+    /// terms evaluate true in it, as any does where `all` do.
+    fn binds(differs: &Self::Differs, all: bool) -> bool;
 
     /// The facts each theory states against its differences.
     fn lemmas<K: Clone + Eq + Hash>(
@@ -625,8 +625,8 @@ impl<T: Whole> TheorySet for T {
         Refines::differs(self, store, held, model)
     }
 
-    fn binds(differs: &Vec<T::Differs>) -> bool {
-        differs.iter().any(T::is_binding)
+    fn binds(differs: &Vec<T::Differs>, all: bool) -> bool {
+        differs.iter().any(|one| all || T::is_binding(one))
     }
 
     fn lemmas<K: Clone + Eq + Hash>(
@@ -725,8 +725,8 @@ impl<A: TheorySet, B: TheorySet> TheorySet for (A, B) {
         ))
     }
 
-    fn binds((first, second): &Self::Differs) -> bool {
-        A::binds(first) || B::binds(second)
+    fn binds((first, second): &Self::Differs, all: bool) -> bool {
+        A::binds(first, all) || B::binds(second, all)
     }
 
     fn lemmas<K: Clone + Eq + Hash>(

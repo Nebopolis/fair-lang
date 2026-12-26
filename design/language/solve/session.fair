@@ -9,12 +9,16 @@ pub opaque record Question {
   givens: list[Closed],
   told: list[Closed],
   goal: Closed,
-  budget: Budget
+  budget: Budget,
+  owing: Owing
 }
   pub op is_poisoned(self) → bool = self.at = SessionAt.poisoned
   pub op remaining_budget(self) → Work = self.budget.goal
   pub op deduct_budget(self, work: Work) writes self.budget
     rule the_work_is_taken must then self.budget'.goal = less(self.budget.goal, work)
+  pub op take_no_model(self) → bool writes self.owing
+    rule the_next_model_keeps_every_fact must then self.owing' = Owing.every_term_and_law
+    rule it_says_whether_the_last_did_not must then result ⇔ self.owing ≠ Owing.every_term_and_law
   pub op add_givens(
     self,
     extra: list[Closed]
