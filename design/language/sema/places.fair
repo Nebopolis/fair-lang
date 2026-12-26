@@ -34,6 +34,7 @@ pub record Place { root: Root, path: list[FieldId] } where sets.distinct(path)
     self.root = other.root ∧ take(other.path, length(self.path)) = self.path
   )
   pub op meets(self, other: Place) → bool = self.holds(other) ∨ other.holds(self)
+  pub op is_stored(self) → bool = self.root is store
   op under(self, path: list[FieldId]) → Place = Place.at(self.root, self.path ++ path)
   op called(self, doer: Place, args: list[Arg]) → Called = (
     match self.root
@@ -86,6 +87,9 @@ enum Called = at { place: Place } | no_place | no_arg
     | Called.no_place, @`writes` → `writes`
     | Called.no_arg, _ → true
 
+pub enum Touch = at { place: Place } | argument { of: Passed } | somewhere
+pub record Touches { reads: set[Touch], writes: set[Touch] }
+
 pub record Site { doer: Place, args: list[Arg], at: NodeRef }
   pub op carry(self, callee: Reach, `writes`: bool) → Reach = (
     match callee
@@ -100,6 +104,29 @@ pub record Site { doer: Place, args: list[Arg], at: NodeRef }
         )
       }
     )
+  )
+
+  op touch(self, place: Place) → Touch = (
+    match (place.called(self.doer, self.args), place.root.passed())
+    | (Called.at { place = @there }, _) → Touch.at { place = there }
+    | (Called.no_place, @passed) when passed ≠ none → Touch.argument { of = passed }
+    | _ → Touch.somewhere
+  )
+    rule a_place_it_touches_is_one_the_call_reaches must then (
+      ∀ `writes` ∈ bool
+      · (
+        match result
+        | Touch.at { place = @there } → self.carry(
+          Reach.places { each = { place } },
+          `writes`
+        ).covers(there)
+        | _ → true
+      )
+    )
+  pub op touches(self, callee: Reach) → set[Touch] = (
+    match callee
+    | Reach.everything { etc } → { Touch.somewhere }
+    | Reach.places { each = @places } → (each place ∈ places · self.touch(place))
   )
 
 pub rule r_a_var_is_the_same_at_every_call must then (

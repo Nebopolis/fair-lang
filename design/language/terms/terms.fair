@@ -54,7 +54,7 @@ pub enum Operation =
   | tuple_index { place: int }
   | arm_field { fields: list[FieldId] }
   | fill
-  | coerce { changes_value: bool }
+  | coerce { changes_value: bool, names_a_variant: bool }
   | make { of: Constructed, plain: bool, given_fields: list[FieldId], defaults: set[FieldId] }
   | is_member
   | in_type { ty: TyId }

@@ -277,14 +277,15 @@ impl LeftWithin<'_> {
     }
 }
 
-/// The rules of the calls a step makes can all hold where it is taken.
+/// The rules that say what a step does, those of its calls and those that
+/// serve its op, can all hold where it is taken.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CanTake<'m> {
     /// The step.
     pub step: Taken<'m>,
 }
 
-/// A step whose calls a [`CanTake`] asks of.
+/// A step whose rules a [`CanTake`] asks of.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Taken<'m> {
     /// A step of a machine.
@@ -297,6 +298,11 @@ pub enum Taken<'m> {
 impl<'m> CanTake<'m> {
     /// The error a part it reads holds: its machine's, or the definition's.
     pub(crate) fn failure(&self) -> Option<&'m Reported> {
+        todo!()
+    }
+
+    /// Whether rules that serve its op say what the step does.
+    fn is_served(&self) -> bool {
         todo!()
     }
 
