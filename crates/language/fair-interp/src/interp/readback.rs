@@ -930,7 +930,8 @@ impl<'m, W: World<'m>> Vocabulary<'m> for ModelVocab<'_, 'm, W> {
             return Err(at.unstated());
         };
         let laws = self.session.within.laws();
-        if !self.seeks_one && !laws.read_by_contract(self.session.model, of) {
+        let by_contract = laws.read_by_contract(self.session.model, of);
+        if !self.seeks_one && !by_contract && !self.session.leaves_some() {
             return Err(at.unstated());
         }
         let applied = self.session.layers().flat_map(|layer| layer.applied.iter());

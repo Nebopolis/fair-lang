@@ -13,6 +13,7 @@ use crate::within::Subject;
 use fair_base::{Cited, CitedText, DeclaredCode, NodePath};
 use fair_names::language::OwnEnum as _;
 use fair_sema::model::applied::AttrMisuse;
+use fair_sema::model::declared::{Any, Misnamed};
 
 /// What the attributes check finds, each design name by its path. Every
 /// fault of an attribute is an error.
@@ -38,6 +39,8 @@ pub(crate) enum Fault {
     /// A field of an attribute type in effect that no attribute of it
     /// gives and that has no default.
     Missing { record: NodePath, field: NodePath },
+    /// A rule `via holds_by` names that shows nothing of what carries it.
+    NoReason { rule: NodePath, why: Misnamed },
 }
 
 impl Found for Fault {
@@ -48,6 +51,7 @@ impl Found for Fault {
             Fault::Repeated { .. } => AttrsCode::Repeated,
             Fault::Conflicts { .. } => AttrsCode::Conflicts,
             Fault::Missing { .. } => AttrsCode::Missing,
+            Fault::NoReason { .. } => AttrsCode::NoReason,
         }
         .declared()
     }
@@ -66,7 +70,22 @@ fair_base::words!(Fault: fair_deliver::FindingCites {
     Fault::Missing { record, field } => [
         "via ", cite(record), " in effect here gives ", cite(field), " no value, and it has no default",
     ],
+    Fault::NoReason { rule, why } => ["`via holds_by` cannot name ", cite(rule), " here: ", text(shows_nothing(*why))],
 });
+
+/// Why a rule so named shows nothing, and what to write.
+const fn shows_nothing(why: Misnamed) -> &'static str {
+    match why {
+        Misnamed::OnAPromise => {
+            "this rule is what every type that provides the interface promises, and each keeps it in its own way: name the rule under the definition of the op, in the type that needs it"
+        }
+        Misnamed::NotMust => "it is no `must` rule, so it may be false",
+        Misnamed::OfNoCall => {
+            "it is under no function that gives a value, so it says nothing of a call: state it under the function it is about"
+        }
+        Misnamed::RestsOnThis => "it rests on this, so neither shows the other",
+    }
+}
 
 /// Each attribute where it stands, and each node's attribute types
 /// together.
@@ -85,6 +104,15 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         });
         if let Some(fault) = fault {
             out.say(at, &fault);
+        }
+    }
+    for of in cx.model().declared_by_design::<Any>() {
+        let Some(at) = of.at() else {
+            continue;
+        };
+        for (rule, why) in of.misnamed() {
+            let rule = rule.path();
+            out.say((at, Subject::WHOLE), &Fault::NoReason { rule, why });
         }
     }
     for attr in cx.repeated_attrs() {

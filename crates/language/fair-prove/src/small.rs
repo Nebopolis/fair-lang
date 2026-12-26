@@ -290,12 +290,14 @@ pub(crate) fn stated_by<'m>(goal: &Goal<'m>) -> Option<Declared<'m, Any>> {
     }
 }
 
-/// What `via holds_by` may stand on for `goal`: the rule or the law it asks, or
-/// what states the body whose value it asks the type of. None where `goal` asks
-/// whether a rule can hold, which no body left unread shows.
+/// What `via holds_by` may stand on for `goal`: the rule or the law it asks, the
+/// definition it asks a rule of its op of, or what states the body whose value it
+/// asks the type of. None where `goal` asks whether a rule can hold, which no body
+/// left unread shows.
 pub(crate) fn named_on<'m>(goal: &Goal<'m>) -> Option<Declared<'m, Any>> {
     match &goal.0 {
         GoalForms::Meets(goal) => Some(goal.obligation.owner()),
+        GoalForms::ForInputs(goal) if goal.promised().is_some() => Some(goal.function().any()),
         GoalForms::Holds(goal) => {
             let contract = contract(goal.rule).ok()?;
             (!reads_state(contract)).then(|| goal.rule.any())

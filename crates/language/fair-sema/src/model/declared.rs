@@ -494,16 +494,71 @@ impl<'m, K: Kind> Declared<'m, K> {
         each.iter().filter_map(ValueOf::named).collect()
     }
 
-    /// The functions and ops whose bodies `via holds_by` on it says show it: none
-    /// where it carries none.
+    /// The rules `via holds_by` on it says show it: none where it carries none, and
+    /// none that [`Self::misnamed`] gives.
     #[must_use]
-    pub fn holds_by(&self) -> Vec<Declared<'m, Any>> {
-        let (model, vocab) = (self.model, self.model.vocab());
-        let named = self.names_by(vocab.holds_by, vocab.holds_by_bodies);
-        (named.into_iter())
-            .map(|sym| model.declaration(sym))
+    pub fn holds_by(&self) -> Vec<Declared<'m, kind::Rule>> {
+        let named = self.named_reasons().into_iter();
+        named
+            .filter(|rule| self.misnames(*rule).is_none())
             .collect()
     }
+
+    /// Each rule `via holds_by` on it names that shows nothing of it, and why.
+    #[must_use]
+    pub fn misnamed(&self) -> Vec<(Declared<'m, kind::Rule>, Misnamed)> {
+        let named = self.named_reasons().into_iter();
+        named
+            .filter_map(|rule| Some((rule, self.misnames(rule)?)))
+            .collect()
+    }
+
+    fn named_reasons(&self) -> Vec<Declared<'m, kind::Rule>> {
+        let (model, vocab) = (self.model, self.model.vocab());
+        let named = self.names_by(vocab.holds_by, vocab.holds_by_rules);
+        (named.into_iter().filter_map(RuleId::of))
+            .map(|rule| model.handle(rule))
+            .collect()
+    }
+
+    /// Why `rule` shows nothing of this, where it does not.
+    fn misnames(&self, rule: Declared<'m, kind::Rule>) -> Option<Misnamed> {
+        let on = RuleId::of(self.sym()).map(|on| self.model.handle::<kind::Rule>(on));
+        if on.is_some_and(|on| on.is_promised()) {
+            return Some(Misnamed::OnAPromise);
+        }
+        if !rule.is_must() {
+            return Some(Misnamed::NotMust);
+        }
+        if (rule.route()).is_none_or(|route| route.for_inputs().is_none()) {
+            return Some(Misnamed::OfNoCall);
+        }
+        let mut seen = BTreeSet::new();
+        let mut next = vec![rule];
+        while let Some(rule) = next.pop() {
+            if rule.sym() == self.sym() {
+                return Some(Misnamed::RestsOnThis);
+            }
+            if seen.insert(rule.sym()) {
+                next.extend(rule.named_reasons());
+            }
+        }
+        None
+    }
+}
+
+/// Why a rule that `via holds_by` names shows nothing of what carries it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Misnamed {
+    /// What carries it is a rule of an interface's op, which each type that
+    /// provides the interface keeps by a definition of its own.
+    OnAPromise,
+    /// It is no `must` rule, so a design where it is false may pass.
+    NotMust,
+    /// It is under no function that gives a value, so it says nothing of a call.
+    OfNoCall,
+    /// It rests on what carries it.
+    RestsOnThis,
 }
 
 impl Modelled {
@@ -1435,6 +1490,14 @@ impl<'m> Declared<'m, kind::Rule> {
         };
         let terms = rule.when().into_iter().chain([rule.then()]);
         self.model.given_reads(terms, self.is_assumed())
+    }
+
+    /// Whether it is part of the contract of an interface's op.
+    fn is_promised(&self) -> bool {
+        self.route().is_some_and(|route| {
+            let promises = route.promises();
+            (promises.iter()).any(|promise| matches!(promise.of, ReadBy::Op(_)))
+        })
     }
 
     /// Whether this rule has strength `may` (permissive, never required or asked).
