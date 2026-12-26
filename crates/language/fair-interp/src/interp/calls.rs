@@ -1446,6 +1446,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let plan = plan.ok_or_else(unread)?;
         let defines = plan.defines(self.model).into_iter().nth(nth);
         let defines = defines.ok_or_else(unread)?;
+        if defines.takes.len() != args.len() {
+            return Err(unread());
+        }
         let mut bound: BoundLocals<'m, W> = Vec::with_capacity(args.len());
         let (mut vars, mut tys) = (Vec::with_capacity(args.len()), Vec::new());
         for (at, (_, arg)) in defines.takes.iter().zip(args) {
