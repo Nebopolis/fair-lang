@@ -15,6 +15,7 @@ mod listed;
 mod load;
 mod machines;
 mod passes;
+mod served;
 mod shapes;
 mod small;
 mod solve;

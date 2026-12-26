@@ -241,19 +241,18 @@ impl ProverLimits {
         self.work_budget() / SOLVER_WORK_A_STEP
     }
 
-    /// The most steps evaluation takes to compute a goal the solver leaves
-    /// open at its small values.
+    /// The most terms evaluation reads to compute a goal the solver leaves open
+    /// at its small values, or along small runs.
     pub(crate) const fn steps(self) -> u64 {
-        self.work_budget() / 64
+        ProverLimits::steps_of(self.work_budget())
     }
 
-    /// The most it takes to ask such a goal of the runs of a machine, each of
-    /// whose states is gone on from.
-    pub(crate) const fn run_steps(self) -> u64 {
-        self.work_budget() / 16
+    /// The same, of a goal of this budget.
+    const fn steps_of(work_budget: u64) -> u64 {
+        work_budget / 16
     }
 
-    /// The most steps it takes for a goal stated to be checked up to a size.
+    /// The most it reads for a goal stated to be checked up to a size.
     pub(crate) const fn stated_steps(self) -> u64 {
         self.work_budget() / 4
     }
@@ -688,26 +687,31 @@ impl<'p, 'a> BySolver<'p, 'a> {
         let first = self.solve(|w| match goal.step {
             goal::Taken::Machine(step) => {
                 let mut s = Interpreting::across(within, step, self.trusted)?;
-                let decided = lower::across::can_take(w, &mut s)?;
+                let decided = lower::across::can_take(w, &mut s);
                 is_open.set(s.may_be_unordered());
-                if matches!(decided, Concluded::Holds(Evidence::Satisfied)) {
-                    *checks.borrow_mut() = s.call_checks();
-                }
-                Ok(decided)
+                *checks.borrow_mut() = s.call_checks();
+                decided
             }
             goal::Taken::Definition(answer) => {
                 let of = (answer, answer);
                 let Some(mut s) = Interpreting::across_definition(within, of, self.trusted)? else {
                     return Err(NoTerm::NO_TACTIC);
                 };
-                let decided = lower::across::definition_can_take(w, &mut s)?;
+                let decided = lower::across::definition_can_take(w, &mut s);
                 is_open.set(s.may_be_unordered());
-                if matches!(decided, Concluded::Holds(Evidence::Satisfied)) {
-                    *checks.borrow_mut() = s.call_checks();
-                }
-                Ok(decided)
+                *checks.borrow_mut() = s.call_checks();
+                decided
             }
-        })?;
+        });
+        // A step that a run takes can be taken.
+        let first = match (first, goal.step) {
+            (Err(NoTerm::Undecided(_)), goal::Taken::Machine(step))
+                if small::is_taken(step, within, ProverLimits::steps_of(self.limit)) =>
+            {
+                Concluded::Holds(Evidence::Satisfied)
+            }
+            (first, _) => first?,
+        };
         // What a step leaves says nothing where the order of its calls is not said.
         if is_open.get() {
             let ordered = self.solve(|w| match goal.step {
