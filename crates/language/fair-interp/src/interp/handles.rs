@@ -11,7 +11,7 @@ use crate::eval::Eval;
 use crate::growth::Factor;
 use crate::moment::Moment;
 use fair_names::symbols::{
-    AliasId, Callable, EnumId, FieldId, FieldOwner, FnId, Group as _, OpId, RecordId, RuleId, Sym,
+    AliasId, EnumId, FieldId, FieldOwner, FnId, Group as _, OpId, RecordId, RuleId, Sym,
     TypeParamId, VariantId,
 };
 use fair_sema::model::Modelled;
@@ -1076,8 +1076,6 @@ pub(super) enum CallingOf {
     Step(Callee),
     /// A node's or a type's name read as a value of its type.
     Reflect,
-    /// How far from a start a node a reach of a graph holds is.
-    Depth(Callable),
     /// The member of a collection whose field `via unique` is this value.
     Picked(FieldId),
 }
@@ -1091,7 +1089,6 @@ impl CallingOf {
             CallingOf::Computed(_)
             | CallingOf::Step(_)
             | CallingOf::Reflect
-            | CallingOf::Depth(_)
             | CallingOf::Picked(_) => None,
         }
     }
@@ -1149,7 +1146,6 @@ impl<'m> CallAt<'m> {
             | CallingOf::ReadsAt(..)
             | CallingOf::Computed(_)
             | CallingOf::Reflect
-            | CallingOf::Depth(_)
             | CallingOf::Picked(_) => None,
         }
     }
@@ -1203,7 +1199,6 @@ impl<'m> Calling<'m> {
                 CitedText::new().cite(symbols.path(of.symbol()))
             }
             CallingOf::Computed(of) => CitedText::new().cite(symbols.path(of.symbol())),
-            CallingOf::Depth(of) => CitedText::new().cite(symbols.path(of.symbol())),
             CallingOf::Picked(field) => CitedText::new().cite(symbols.path(field.symbol())),
             CallingOf::Step(callee) => CitedText::new().cite(symbols.path(callee.symbol())),
             CallingOf::Reflect => CitedText::new().text("a name read as a value"),
@@ -1237,7 +1232,6 @@ impl<'m> Calling<'m> {
             CallingOf::Computed(of) => symbols.show(of),
             CallingOf::Step(callee) => symbols.show(callee.symbol()),
             CallingOf::Reflect => "reflected".to_owned(),
-            CallingOf::Depth(of) => format!("depth of {}", symbols.show(of.symbol())),
             CallingOf::Picked(field) => format!("the one by {}", symbols.show(field)),
         }
     }
@@ -1246,10 +1240,7 @@ impl<'m> Calling<'m> {
     /// the design says and its name does not.
     #[must_use]
     pub const fn of_each_sort(self) -> bool {
-        matches!(
-            self.of,
-            CallingOf::Reflect | CallingOf::Depth(_) | CallingOf::Picked(_)
-        )
+        matches!(self.of, CallingOf::Reflect | CallingOf::Picked(_))
     }
 
     /// Whether its value rests on a place, read at the moments of the frame
@@ -1290,7 +1281,6 @@ impl<'m> Calling<'m> {
             | CallingOf::ReadsAt(..)
             | CallingOf::Step(_)
             | CallingOf::Reflect
-            | CallingOf::Depth(_)
             | CallingOf::Picked(_) => None,
         }
     }

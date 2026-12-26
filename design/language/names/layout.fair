@@ -338,3 +338,4 @@ pub rule r_a_subset_holds_its_variants_in_the_enums_order must then (
     )
   )
 )
+  via holds_by { rules = { graph.reach.is_what_its_edges_lead_to } }

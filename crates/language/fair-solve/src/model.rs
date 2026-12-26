@@ -65,6 +65,19 @@ pub(crate) enum Owing {
     /// Every term, as in the search a question falls back to where the
     /// search owing what is read does not decide it.
     Every,
+    /// Every term, by a model that keeps all it owes and each instance stated
+    /// of a law: for one who asks and takes no model for an answer.
+    All,
+}
+
+impl Owing {
+    /// Whether every term owes facts.
+    const fn every(self) -> bool {
+        match self {
+            Owing::Read => false,
+            Owing::Every | Owing::All => true,
+        }
+    }
 }
 
 /// What the evaluation of the question's terms, of the held definitions that
@@ -91,12 +104,12 @@ impl Reads {
     /// Whether the model owes facts of the term: whether the evaluation
     /// rests on its value, or every term owes them.
     pub(crate) fn term(&self, t: TermId) -> bool {
-        self.owing == Owing::Every || self.terms.contains(&t)
+        self.owing.every() || self.terms.contains(&t)
     }
 
     /// Whether every term owes facts, as in main's search.
     pub(crate) fn every(&self) -> bool {
-        self.owing == Owing::Every
+        self.owing.every()
     }
 
     /// Whether each term of the question, and each held definition that
@@ -470,9 +483,10 @@ impl<K: Clone + Eq + Hash> Reader<'_, K> {
         // A law nothing else shows is true where each instance stated of it is.
         let laws: &crate::laws::Instances = tree.theories.theory();
         let asked = self.from.question.iter().copied();
-        for t in asked.chain(defined).chain(laws.kept()) {
+        let kept = laws.kept(owing == Owing::All);
+        for t in asked.chain(defined).chain(kept) {
             // Owing every term, only whether the question holds is read.
-            if owing == Owing::Every && holds != Ok(true) {
+            if owing.every() && holds != Ok(true) {
                 break;
             }
             let value = eval.of::<BoolS>(t);
@@ -480,7 +494,7 @@ impl<K: Clone + Eq + Hash> Reader<'_, K> {
                 holds = value;
             }
         }
-        if owing == Owing::Every {
+        if owing.every() {
             return Reads {
                 terms: HashSet::new(),
                 owing,
