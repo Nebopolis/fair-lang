@@ -56,7 +56,7 @@ fn load_minted(std: &Std, files: &[(&str, &str)]) -> Design {
     let initial = Design::load(std, fair.collect());
     let minted = initial.minted(None).unwrap_or_else(|err| {
         let diag: Vec<String> = initial
-            .check(None, Vec::new())
+            .check(Vec::new())
             .findings()
             .iter()
             .map(ToString::to_string)

@@ -377,7 +377,7 @@ fn check(std: &Std, rules: &[Asked], work: u64) -> usize {
     let limits =
         ProverLimits::defaults().with_work_budget(NonZeroU64::new(work).expect("some work"));
     let design = Design::load(std, [(file, read)].into_iter().collect());
-    let checked = design.check_with_limits(None, Vec::new(), limits);
+    let checked = design.check_with_limits(Vec::new(), limits);
     let (mut sized, mut wrong) = (0, Vec::new());
     for (nth, asked) in rules.iter().enumerate() {
         let Asked {

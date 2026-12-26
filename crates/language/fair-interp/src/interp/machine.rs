@@ -25,7 +25,7 @@ use super::binders::Against;
 use super::forms::undecided_limits;
 use super::handles::{Given, GivenOf, Why};
 use super::session::{
-    BoundLocals, Interpreting, LocalBound, Meaning, Meant, Opens, OverMachine, Standing, Truthful,
+    BoundLocals, Interpreting, LocalBound, Meaning, Meant, Opens, OverMachine, Session, Truthful,
 };
 use super::theory::{Theory, World};
 use super::truths::{self, all_truthful, both};
@@ -137,7 +137,7 @@ pub(super) fn guard_why(err: GuardError<'_>) -> Why {
     }
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// That `step` is taken on `pair`: it leaves the state, and its guard
     /// holds with what its event carries, with what the guard binds.
     pub(super) fn pair_taken(

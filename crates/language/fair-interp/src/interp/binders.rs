@@ -39,8 +39,8 @@ use super::parts::unread;
 use super::picks::{Picks, PicksOf};
 use super::precondition::names_calls;
 use super::session::{
-    BoundLocals, CallReading, Framing, Interpreting, Keeps, LocalBound, LongRanges, Meaning, Meant,
-    Opening, Opens, ReadAt, Repr, Standing, Truthful,
+    BoundLocals, CallReading, Framing, Keeps, LocalBound, LongRanges, Meaning, Meant, Opening,
+    Opens, ReadAt, Repr, Session, Truthful,
 };
 use super::sorts::{FamilyOf, Shape};
 use super::theory::World;
@@ -429,7 +429,7 @@ fn extreme_order(greatest: bool) -> ExtremeOrder {
     }
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// The binder `binder` of the term `t`: every, some, count, each,
     /// least, greatest, and the keyed extremes.
     pub(super) fn binder(
@@ -3879,12 +3879,12 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// # Errors
     /// The interpreter lists no values of `ty`, for this reason.
     pub(super) fn values_of(&mut self, ty: TyId, w: &mut W) -> Result<Vec<Interim>, Why> {
-        struct Collect<'s, 'w, 'm, W: World<'m>, Over: Standing<'m>> {
-            session: &'s mut Interpreting<'m, W, Over>,
+        struct Collect<'s, 'w, 'm, W: World<'m>> {
+            session: &'s mut Session<'m, W>,
             w: &'w mut W,
         }
 
-        impl<'m, W: World<'m>, Over: Standing<'m>> ListValues for Collect<'_, '_, 'm, W, Over> {
+        impl<'m, W: World<'m>> ListValues for Collect<'_, '_, 'm, W> {
             type Output = Vec<Interim>;
             type Error = Why;
 

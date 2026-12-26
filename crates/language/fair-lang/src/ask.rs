@@ -2520,7 +2520,7 @@ pub fn match_pub_field(t: lib.PlanTile) → text
 pub fn use_part(p: lib.Part) → text = lib.part_key(p)
 ";
         let ok_design = load_opaque_pair(OPAQUE_LIB_SRC, caller_ok_src);
-        let ok_checked = ok_design.check(None, Vec::new());
+        let ok_checked = ok_design.check(Vec::new());
         let ok_findings: Vec<String> = ok_checked
             .findings()
             .iter()
@@ -2565,7 +2565,7 @@ pub fn bad_match(t: lib.PlanTile) → int
 pub fn bad_construct → lib.PlanTile = lib.PlanTile { key = "a", stage = 1 }
 "#;
         let bad_design = load_opaque_pair(OPAQUE_LIB_SRC, caller_bad_src);
-        let bad_checked = bad_design.check(None, Vec::new());
+        let bad_checked = bad_design.check(Vec::new());
         let bad_findings: Vec<String> = bad_checked
             .findings()
             .iter()
@@ -2689,7 +2689,7 @@ pub fn unwrap_same(ok: bool) → int = (
   rule r_same must then unwrap_same(true) = 7 ∧ unwrap_same(false) = 9
 "#;
         let design = load_opaque_pair(OUTCOME_LIB_SRC, caller_src);
-        let checked = design.check(None, Vec::new());
+        let checked = design.check(Vec::new());
         let findings: Vec<String> = checked.findings().iter().map(ToString::to_string).collect();
         assert!(
             findings.is_empty(),
@@ -2704,7 +2704,7 @@ pub fn missing_err(ok: bool) → text = (
 )
 ";
         let bad = load_opaque_pair(OUTCOME_LIB_SRC, incomplete_caller);
-        let bad_checked = bad.check(None, Vec::new());
+        let bad_checked = bad.check(Vec::new());
         let bad_findings: Vec<String> = bad_checked
             .findings()
             .iter()
@@ -2867,7 +2867,7 @@ pub fn uses_assumed(n: int) → Pos = assumed_fn(n)
                         .map(|r| format!("{:?} => {}", r.node(), r))
                         .collect::<Vec<_>>(),
                     design
-                        .check(None, Vec::new())
+                        .check(Vec::new())
                         .findings()
                         .iter()
                         .map(|f| fair_base::Plainly(f).to_string())

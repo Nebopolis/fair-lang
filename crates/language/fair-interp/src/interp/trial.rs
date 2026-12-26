@@ -20,7 +20,7 @@ use fair_types::provide::Provisions;
 use super::atom::{Atom, AtomOf};
 use super::handles::{Given, GivenOf, Unmeant, Why};
 use super::machine::opened_body;
-use super::session::{BoundLocals, Interpreting, LocalBound, Meaning, Standing, Truthful};
+use super::session::{BoundLocals, LocalBound, Meaning, Session, Truthful};
 use super::theory::World;
 
 /// Active structural induction context for a rule under a recursive function
@@ -305,7 +305,7 @@ impl Trial<'_> {
     }
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// That the rule of `trial` holds at its inputs, and the function's
     /// value there, as the rule reads it as `result`.
     pub(super) fn trial_outcome(

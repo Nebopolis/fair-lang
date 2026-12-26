@@ -1049,7 +1049,7 @@ fn check(std: &Std, design: &impl Drawing, tally: &mut BTreeMap<String, usize>) 
     let file: DesignFile = "a.fair".parse().expect("a design file's path");
     let read = DesignText::read_bytes(text.as_bytes()).expect("a design file is text");
     let loaded = Design::load(std, [(file, read)].into_iter().collect());
-    let checked = loaded.check_with_limits(None, Vec::new(), ProverLimits::defaults());
+    let checked = loaded.check_with_limits(Vec::new(), ProverLimits::defaults());
     let (sure, may) = (design.broken(true), design.broken(false));
     let unread = ["parse.", "names.", "types.", "form."];
     for found in checked.findings() {

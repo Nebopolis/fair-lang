@@ -34,8 +34,8 @@ use super::handles::{Given, GivenOf, Why};
 use super::machine::opened_rule;
 use super::plan::{Made, Planned, StepPlan};
 use super::session::{
-    Across, BoundLocals, CallReading, Interpreting, LocalBound, MadeAt, Meant, NamedCall, Opening,
-    Repr, Truthful, TypesAre,
+    BoundLocals, CallReading, LocalBound, MadeAt, Meant, NamedCall, Opening, Repr, Session,
+    Truthful, TypesAre,
 };
 use super::sorts::Shape;
 use super::step::{Argued, bind_result};
@@ -645,11 +645,11 @@ fn guard_truth<'m, W: World<'m>>(guard: Option<W::Truth>, truth: W::Truth, w: &m
     }
 }
 
-impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// Every call site of this step whose rules may impose a precondition.
     #[must_use]
-    pub fn call_checks(&self) -> Vec<CallCheck<'m>> {
-        collect_plan_checks(self.model, &self.over.plan)
+    pub(super) fn call_checks(&self) -> Vec<CallCheck<'m>> {
+        (self.plan()).map_or_else(Vec::new, |plan| collect_plan_checks(self.model, &plan))
     }
 
     /// What `rules`, those of one call of the step or of a definition, ask of
@@ -661,7 +661,10 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         to: Moment,
         w: &mut W,
     ) -> Result<Option<W::Truth>, Why> {
-        let done = self.over.plan.done(to);
+        let plan = self
+            .plan()
+            .ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))?;
+        let done = plan.done(to);
         let done: Vec<Place> = (done.places().into_iter().flatten())
             .filter(|place| self.does_to(to, place).kept())
             .cloned()

@@ -51,7 +51,7 @@ fn line(counts: &BTreeMap<String, usize>) -> String {
 /// found no error.
 fn check(design: &Design) -> bool {
     let started = Instant::now();
-    let checked = design.check(None, Vec::new());
+    let checked = design.check(Vec::new());
     let ledger = design.ledger();
     println!("checked in {} ms", started.elapsed().as_millis());
     let mut rows: BTreeMap<String, usize> = BTreeMap::new();

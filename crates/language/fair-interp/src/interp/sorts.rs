@@ -15,7 +15,7 @@ use super::handles::{
     ArmAt, ArmOf, DataShape, DeclaredData, Enumerated, OpaqueOf, OpaqueSort, PartAt, PartOf, Token,
     Why,
 };
-use super::session::{Interpreting, Opening, Opens, Standing, TypeIs, TypesAre};
+use super::session::{Opening, Opens, Session, TypeIs, TypesAre};
 use super::theory::World;
 
 /// What names a type's sort in the session: the type, and what sorts its
@@ -169,7 +169,7 @@ enum LaidPart {
     Slot(usize),
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// How a value of `ty` is read, `ty` read in the frames on top.
     pub(super) fn shape(&mut self, ty: TyId) -> Result<Rc<Shape>, Why> {
         let ty = self.resolved(ty);
@@ -476,7 +476,7 @@ impl<'m, W: World<'m>> From<Why> for FamilyFailed<'m, W> {
     }
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// The sort of the values of `ty`. A data sort is kept before its parts
     /// are folded, so a part that reads its own type finds it.
     pub(super) fn sort_of(&mut self, ty: TyId, w: &mut W) -> Result<W::Sort, Why> {
@@ -881,8 +881,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
 /// The type of the field `field` of a value laid out at `args`: the type
 /// a field of `holder` is read at, else its line's with the arguments in
 /// place of the declaration's `params`.
-fn field_at<'m, W: World<'m>, Over: Standing<'m>>(
-    session: &Interpreting<'m, W, Over>,
+fn field_at<'m, W: World<'m>>(
+    session: &Session<'m, W>,
     field: FieldId,
     params: &[TypeParamId],
     args: Option<&[TyId]>,
@@ -902,8 +902,8 @@ fn field_at<'m, W: World<'m>, Over: Standing<'m>>(
 
 /// `ty`, written at a family's parameters `params`, with the arguments
 /// `args` in their place where it has them.
-fn at_args<'m, W: World<'m>, Over: Standing<'m>>(
-    session: &Interpreting<'m, W, Over>,
+fn at_args<'m, W: World<'m>>(
+    session: &Session<'m, W>,
     ty: TyId,
     params: &[TypeParamId],
     args: Option<&[TyId]>,
