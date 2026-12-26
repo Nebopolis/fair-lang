@@ -112,7 +112,7 @@ impl Design {
             }
         }
         Probed {
-            design: Design::load(self.std(), files),
+            design: self.load_again(files),
             probes,
         }
     }

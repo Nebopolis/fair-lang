@@ -190,6 +190,29 @@ fn a_law_and_a_named_rule_may_rest_on_a_promise_that_they_do_not_show() {
     assert_eq!(more, ["steps.breaks"]);
 }
 
+/// A rule taken by assumption rests on nothing, so what shows another may rest on it.
+/// One the design states and does not assume is none of what it may rest on.
+#[test]
+fn a_law_and_a_named_rule_rest_on_what_the_design_assumes() {
+    let shares = |by: &str, least: u8| {
+        let most = least + 1;
+        format!(
+            "fn share(n: int) → int\n\
+            rule a_share must{by} then ∀ n ∈ int · share(n) ≥ 1\n\
+            fn both(n: int) → int = share(n) + share(n + 1)\n\
+            \x20 rule is_least must then result ≥ {least}\n\
+            fn more(n: int) → int = both(n) + 1\n\
+            \x20 rule is_more must then result ≥ {most}\n\
+            \x20   via holds_by {{ rules = {{ both.is_least }} }}\n\
+            fn law_of(n: int) → bool = share(n) + share(n) ≥ {least}\n  via law\n"
+        )
+    };
+    assert_eq!(found(&shares(" by assumption", 2)), []);
+    let broken = codes(&shares(" by assumption", 3));
+    assert_eq!(broken, ["steps.breaks", "steps.breaks", "steps.breaks"]);
+    assert!(codes(&shares("", 2)).contains(&"steps.undecided".to_owned()));
+}
+
 #[test]
 fn an_induction_takes_no_rule_that_names_one_of_the_same_recursion() {
     // `one` takes `two` at a longer value, where `two` would take `one` back by induction.

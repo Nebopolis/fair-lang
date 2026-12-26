@@ -280,6 +280,14 @@ impl<'b> Opened<'b, EffectParts> {
         let terms = self.terms;
         (self.parts.does.iter()).filter_map(move |one| terms.term(one.call()?).as_call())
     }
+
+    /// Each call its `do` list makes or reads, with what of its parameters each
+    /// argument is.
+    pub(crate) fn recursion_calls(&self) -> Vec<RecursionCall> {
+        let params = self.params();
+        let each = self.calls().map(|call| call.term.recursion_calls(&params));
+        each.flatten().collect()
+    }
 }
 
 /// The form locals bound by an op rule: `this`, each input parameter in order,

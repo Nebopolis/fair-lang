@@ -10,6 +10,7 @@ use fair_base::{CitedText, NodeKey};
 use fair_names::language::Discharge;
 use fair_sema::model::declared::kind;
 
+use super::views::Marked;
 use super::{Design, FindingCites, NodeAt, NodeName, Notes, OpenKind};
 
 /// What the language knows of how a node is carried.
@@ -123,7 +124,7 @@ impl Design {
                 rule: self.node_at(rule),
                 head: self.head(rule).unwrap_or_default().to_owned(),
                 by: shown.get(&rule).copied().unwrap_or(Discharge::Check),
-                rests: self.rests(rule, &|_| true),
+                rests: self.rests(rule, Marked::All),
             })
             .collect();
         let node = self.node_at(key);

@@ -227,9 +227,11 @@ fn doc_diagrams_extracts_machines_type_relations_and_flows() {
     );
 }
 
+/// The holes come of the text alone, so a page that names no more asks the
+/// prover nothing.
 #[test]
-fn a_page_marks_what_rests_on_a_hole() {
-    let std = doc_std();
+fn a_page_marks_what_rests_on_a_hole_with_no_goal_asked() {
+    let std = doc_std().deciding_by(|_, _| panic!("a goal is asked"));
     let design = load_minted(
         &std,
         &[
@@ -255,15 +257,15 @@ fn a_page_marks_what_rests_on_a_hole() {
     let items = design
         .covered_items(guide.covered(), &BTreeSet::new(), &Notes::default())
         .expect("items");
-    let marks: Vec<Vec<String>> = (items.iter())
+    let marks = [
+        vec!["`core.quota`: provisional: rests on core.quota (hole)"],
+        vec!["`core.is_over`: provisional: rests on core.quota (hole)"],
+        vec![],
+    ];
+    let holes: Vec<Vec<String>> = items.iter().map(|item| design.holes_under(item)).collect();
+    assert_eq!(holes, marks);
+    let shown: Vec<Vec<String>> = (items.iter())
         .map(|item| design.provisional(item, guide.covered()))
         .collect();
-    assert_eq!(
-        marks,
-        [
-            vec!["`core.quota`: provisional: rests on core.quota (hole)"],
-            vec!["`core.is_over`: provisional: rests on core.quota (hole)"],
-            vec![],
-        ]
-    );
+    assert_eq!(shown, marks);
 }

@@ -18,7 +18,7 @@ use fair_sema::model::declared::{Any, Declared, kind};
 use fair_syntax::Language;
 
 use crate::topics::{STD, Topics};
-use crate::{Error, StdModule, Topic, TopicWord, checked};
+use crate::{Error, KeepsChecks, StdModule, Topic, TopicWord, checked};
 
 /// What the language is loaded over, which the crates above it declare:
 /// the kinds of deliverable of the output targets it is given, each with
@@ -137,6 +137,7 @@ pub struct Std {
     unregistered: Arc<[Name]>,
     places: Arc<StdPlaces>,
     each: EachBelow,
+    kept: Option<Arc<dyn KeepsChecks>>,
 }
 
 /// The words of every vocabulary a mark of std or of a design may carry: the
@@ -200,7 +201,17 @@ impl Std {
             &imports,
             &self.unregistered,
         )?;
-        Ok(std.deciding_by(self.each))
+        Ok(self.checking_as(std))
+    }
+
+    /// `std`, with the checks of the designs read over it run and kept as over
+    /// this one.
+    fn checking_as(&self, std: Std) -> Std {
+        Std {
+            each: self.each,
+            kept: self.kept.clone(),
+            ..std
+        }
     }
 
     /// Returns a copy of this std allowing the named unregistered deliverable kinds as open
@@ -220,7 +231,7 @@ impl Std {
             return Ok(self.clone());
         }
         let std = Self::load_with(&self.language, &self.declarations, &self.imports, &combined)?;
-        Ok(std.deciding_by(self.each))
+        Ok(self.checking_as(std))
     }
 
     /// Unregistered deliverable kind names allowed by this std instance.
@@ -267,6 +278,7 @@ impl Std {
             imports: imports.into(),
             unregistered: unregistered.into(),
             each: fair_check::one_by_one,
+            kept: None,
         })
     }
 
@@ -282,6 +294,21 @@ impl Std {
     /// What decides the goals of a design read over it.
     pub(crate) const fn each(&self) -> EachBelow {
         self.each
+    }
+
+    /// This std, with the check of each design read over it made from the
+    /// nearest that `kept` holds, and kept there. A design the language makes
+    /// to try a change starts from one too and is not kept. The language reads
+    /// and writes no disk, so each check asks every goal where nothing is given.
+    #[must_use]
+    pub fn keeping_checks(mut self, kept: Arc<dyn KeepsChecks>) -> Std {
+        self.kept = Some(kept);
+        self
+    }
+
+    /// Where the checks of the designs read over it are kept.
+    pub(crate) fn kept(&self) -> Option<&dyn KeepsChecks> {
+        self.kept.as_deref()
     }
 
     /// The digest of the text it was read from, with the projects it imports.

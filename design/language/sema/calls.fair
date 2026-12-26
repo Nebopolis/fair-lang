@@ -11,6 +11,17 @@ enum Caller =
   | `effect` { id: EffectId }
   | `component` { id: ComponentId }
 
+enum Names = in_its_own_body | in_a_rule_under_it { a_step_makes_it: bool }
+
+fn is_a_call(from: Caller, names: Names) → bool = (
+  match names
+  | in_its_own_body → true
+  | in_a_rule_under_it { @a_step_makes_it } → a_step_makes_it ∨ ¬ (from is callable)
+)
+  rule a_rule_that_only_names_a_function_calls_nothing must when from is callable then (
+    result ⇔ names ≠ Names.in_a_rule_under_it { a_step_makes_it = false }
+  )
+
 record Calls { edges: set[graph.edge[Caller]] }
   op reach(self, from: Caller) → set[Caller] = graph.reach(self.edges, { from })
   op on_cycle(self, `of`: Caller) → bool = (

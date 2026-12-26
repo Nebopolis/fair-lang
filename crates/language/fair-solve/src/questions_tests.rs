@@ -1754,20 +1754,26 @@ fn a_joined_text_contains_each_run_of_its_parts() -> Tested {
         let texts = e.text_sort();
         let (start, end) = (e.var(texts, Key::Jobs), e.var(texts, Key::Pool));
         let between = e.text(": ");
-        let head = e.join(start, between);
-        let whole = e.join(head, end);
+        let head = e.join(start, between)?;
+        let whole = e.join(head, end)?;
         for part in [between, start, end, head, e.text(""), e.text(" ")] {
             let holds = e.contains(whole, part)?;
             let answer = ask(e, &asks, &[], holds, &mut ())?;
             assert!(matches!(answer, Answer::Proved(_)), "{answer:?}");
         }
         // No run of the parts is `end` and then `start`.
-        let turned = e.join(end, start);
+        let turned = e.join(end, start)?;
         for part in [turned, e.text("; ")] {
             let holds = e.contains(whole, part)?;
             let answer = ask(e, &asks, &[], holds, &mut ())?;
             assert!(matches!(answer, Answer::Refuted(_)), "{answer:?}");
         }
+        // One equal to a join of them does as well.
+        let text = e.var(texts, Key::Held);
+        let is_whole = e.same(text, whole)?;
+        let holds = e.contains(text, end)?;
+        let answer = ask(e, &asks, &[is_whole], holds, &mut ())?;
+        assert!(matches!(answer, Answer::Proved(_)), "{answer:?}");
         Ok(())
     })
 }
