@@ -45,7 +45,9 @@ fn inset(line: &str) -> usize {
     todo!()
 }
 
-/// Each rule of `text`, with the 1-based lines of its first line and its last.
+/// Each rule of `text`, and each step by the event it is on, with the 1-based
+/// lines of its first line and its last. A step on an event named `t_` can
+/// always make its calls, and one on an event named `f_` cannot.
 fn rules(text: &str) -> Vec<(&str, usize, usize)> {
     todo!()
 }
@@ -124,6 +126,16 @@ fn rules_that_rest_on_what_no_value_meets_settle() {
 
 #[test]
 fn rules_over_several_machines_and_what_else_changes_settle() {
+    todo!()
+}
+
+#[test]
+fn rules_that_read_a_word_a_declaration_is_named_as_settle() {
+    todo!()
+}
+
+#[test]
+fn rules_over_calls_that_a_rule_names_settle() {
     todo!()
 }
 

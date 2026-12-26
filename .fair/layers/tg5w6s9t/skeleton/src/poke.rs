@@ -9,12 +9,13 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::ops::ControlFlow;
 use std::sync::OnceLock;
 
-use fair_base::{DesignPath, NodeKey};
+use fair_base::{DesignPath, FolderPath, NodeKey};
 use fair_check::{AskedGoal, Asking};
 use fair_syntax::Change;
 
 use crate::checked::FindingPlace;
 use crate::region::Regions;
+use crate::same::changed_keys;
 use crate::{Design, Error, FindingKey, NodeName, ProverLimits, Region, RowOutcome};
 
 /// What the check of a design says of one small change of it.
@@ -162,6 +163,22 @@ impl Design {
         todo!()
     }
 
+    /// The small changes that the change from `before` to this design may have
+    /// left unnoticed: those of the lines of each node that changed, and of each
+    /// node that one that changed or went read before it, through any number of
+    /// reads, in the folders the change is of. Of those, [`Poking::leaves`] over
+    /// `before` tells the ones that went unnoticed there too.
+    ///
+    /// # Errors
+    /// Std lacks a declaration the checks read.
+    pub fn poking_since(&self, before: &Design) -> Result<Poking<'_>, Error> {
+        todo!()
+    }
+
+    fn poking_of(&self, changes: Vec<(DesignPath, Change)>) -> Result<Poking<'_>, Error> {
+        todo!()
+    }
+
     /// Each small change of a line of `region`, with the file it is of.
     fn changes_in(&self, region: Option<&Region>) -> Vec<(DesignPath, Change)> {
         todo!()
@@ -181,6 +198,21 @@ impl Poking<'_> {
     /// # Errors
     /// Std lacks a declaration the checks read.
     pub fn poke(&self, nth: usize) -> Result<Option<Poked>, Error> {
+        todo!()
+    }
+
+    /// `change` of the file `path` in words, with what the check says of it.
+    fn told(&self, path: &DesignPath, change: &Change, met: Met) -> Option<Poked> {
+        todo!()
+    }
+
+    /// Whether this design leaves the change `poked` of another one unnoticed
+    /// too: it holds one that puts the same in the place of the same in the same
+    /// line of the same node, and nothing its check shows rests on that.
+    ///
+    /// # Errors
+    /// Std lacks a declaration the checks read.
+    pub fn leaves(&self, poked: &Poked) -> Result<bool, Error> {
         todo!()
     }
 

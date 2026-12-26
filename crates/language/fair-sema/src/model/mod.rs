@@ -16,7 +16,6 @@ pub mod lines;
 pub mod machine;
 pub mod place;
 mod reach;
-mod rests;
 pub mod roles;
 pub mod start;
 pub mod surface;

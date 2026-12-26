@@ -100,8 +100,8 @@ pub(crate) enum Command {
     ///
     /// Exits 2 when there is nothing to verify: a design with no state machine where nothing but
     /// machines is asked about, a trace file with no event, or a probe directory with no probe. It
-    /// exits 2 too when it cannot do what it is asked: a file of the design does not read, a
-    /// machine rests on an error of the design, or a checker an option names does not run.
+    /// exits 2 too when it cannot do what it is asked: the design has an error, or a checker an
+    /// option names does not run. A search that stops at its limit exits 1.
     #[command(group = clap::ArgGroup::new("covering")
         .args(["traces", "probes", "probes_dir", "write_probes"])
         .multiple(true))]

@@ -241,24 +241,18 @@ impl ProverLimits {
         self.work_budget() / SOLVER_WORK_A_STEP
     }
 
-    /// The most steps evaluation takes to compute a goal the solver leaves
-    /// open at its small values.
+    /// The most terms evaluation reads to compute a goal the solver leaves open
+    /// at its small values, or along small runs.
     pub(crate) const fn steps(self) -> u64 {
-        self.work_budget() / 64
-    }
-
-    /// The most it takes to ask such a goal of the runs of a machine, each of
-    /// whose states is gone on from.
-    pub(crate) const fn run_steps(self) -> u64 {
-        ProverLimits::run_steps_of(self.work_budget())
+        ProverLimits::steps_of(self.work_budget())
     }
 
     /// The same, of a goal of this budget.
-    const fn run_steps_of(work_budget: u64) -> u64 {
+    const fn steps_of(work_budget: u64) -> u64 {
         work_budget / 16
     }
 
-    /// The most steps it takes for a goal stated to be checked up to a size.
+    /// The most it reads for a goal stated to be checked up to a size.
     pub(crate) const fn stated_steps(self) -> u64 {
         self.work_budget() / 4
     }
@@ -712,7 +706,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
         // A step that a run takes can be taken.
         let first = match (first, goal.step) {
             (Err(NoTerm::Undecided(_)), goal::Taken::Machine(step))
-                if small::is_taken(step, within, ProverLimits::run_steps_of(self.limit)) =>
+                if small::is_taken(step, within, ProverLimits::steps_of(self.limit)) =>
             {
                 Concluded::Holds(Evidence::Satisfied)
             }

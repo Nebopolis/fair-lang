@@ -809,6 +809,18 @@ impl Design {
         found.joined(self, stated)
     }
 
+    /// Each error of what the design says that is found with no goal asked of the prover: what does
+    /// not read, name, type or fit together. A design with none can still break a rule. A node
+    /// with no key and a fault of the ids table are not among them, as neither changes what the
+    /// design says.
+    #[must_use]
+    pub fn errors(&self) -> Vec<Finding> {
+        let staged = fair_check::staged(self);
+        let found = staged.iter().map(|one| found::finding(&one));
+        let errors = found.filter(|one| one.severity().is_error());
+        LanguageFindings::of(self, errors).into_vec()
+    }
+
     /// The findings a crate above the language stated, each placed in this design, keyed and weighed, with no other check's findings and no accept or expect applied.
     #[must_use]
     pub fn placed(&self, stated: Vec<StatedFinding<FindingCites>>) -> Vec<Finding> {

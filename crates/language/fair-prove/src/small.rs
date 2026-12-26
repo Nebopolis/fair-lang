@@ -139,19 +139,10 @@ pub(crate) fn decide<'m>(
     within: &'m Interpreted,
     limits: ProverLimits,
 ) -> Small<'m> {
-    let of_runs = match &goal.0 {
-        GoalForms::Holds(goal) => goal.rule.route().is_some_and(|route| route.over_run()),
-        GoalForms::Step(_) => true,
-        _ => false,
-    };
     let bounds = Bounds {
         most: LARGEST,
         every: true,
-        steps: if of_runs {
-            limits.run_steps()
-        } else {
-            limits.steps()
-        },
+        steps: limits.steps(),
     };
     asked(goal, within, bounds)
 }
