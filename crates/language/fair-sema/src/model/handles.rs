@@ -170,22 +170,6 @@ pub enum Comes<'m> {
     Unsaid,
 }
 
-/// What a machine's design says of a pair where no case takes it.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub enum UntakenPair {
-    /// `otherwise stay` takes the event with no change.
-    Stays,
-    /// `otherwise refuse` refuses the op.
-    Refused,
-    /// The state is terminal: no transition leaves it, so it does not move.
-    Kept,
-    /// Nothing brings the event to the machine, so the pair never comes.
-    NotBrought,
-    /// Something brings the event and nothing answers it: a case must take it, and an input no
-    /// case takes is a question.
-    Owed,
-}
-
 /// A state of one machine with an event the machine takes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Pair<'m> {
@@ -872,26 +856,10 @@ impl<'m> MachineRef<'m> {
     /// and case-taken ops deduplicated in declaration order (`Sym` order,
     /// matching `Declared` rather than grouping variants before ops).
     pub fn owed_pairs(&self) -> impl Iterator<Item = Pair<'m>> + use<'m> {
-        (self.untaken_pairs())
-            .filter_map(|(pair, untaken)| (untaken == UntakenPair::Owed).then_some(pair))
-    }
-
-    /// Each pair of a state and an event it takes, in the order [`MachineRef::owed_pairs`]
-    /// gives them, with what the design says of it where no case takes it.
-    pub fn untaken_pairs(&self) -> impl Iterator<Item = (Pair<'m>, UntakenPair)> + use<'m> {
         let machine = *self;
-        self.pairs().map(move |pair| {
+        self.pairs().filter(move |pair| {
             let event = pair.event();
-            let untaken = if let Some(answer) = machine.answers(event) {
-                answer
-            } else if pair.state().is_terminal() {
-                UntakenPair::Kept
-            } else if !machine.delivers(event) {
-                UntakenPair::NotBrought
-            } else {
-                UntakenPair::Owed
-            };
-            (pair, untaken)
+            !machine.answers(event) && !pair.state().is_terminal() && machine.delivers(event)
         })
     }
 
@@ -940,15 +908,17 @@ impl<'m> MachineRef<'m> {
             .collect())
     }
 
-    /// What its `otherwise` answers of `event` where no case takes it: `stay` answers a variant
+    /// Whether its `otherwise` answers `event` where no case takes it: `stay` answers a variant
     /// of its event enum, and `refuse` an op.
     #[must_use]
-    fn answers(&self, event: Declared<'_, kind::Event>) -> Option<UntakenPair> {
-        match (self.of.line.otherwise, event.id()) {
-            (Some(otherwise), Event::Variant(_)) if otherwise.stays() => Some(UntakenPair::Stays),
-            (Some(otherwise), Event::Op(_)) if otherwise.refuses() => Some(UntakenPair::Refused),
-            _ => None,
-        }
+    fn answers(&self, event: Declared<'_, kind::Event>) -> bool {
+        self.of
+            .line
+            .otherwise
+            .is_some_and(|otherwise| match event.id() {
+                Event::Variant(_) => otherwise.stays(),
+                Event::Op(_) => otherwise.refuses(),
+            })
     }
 
     /// Whether something brings `event` to it: an op a flow carries to its

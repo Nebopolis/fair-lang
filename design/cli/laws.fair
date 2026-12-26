@@ -17,19 +17,9 @@ use language {
 }
 use foundation.os { cores }
 use language.prove { ProverLimits }
-use model {
-  BuiltinChecker,
-  CheckOutcome,
-  Crossing,
-  ProbeCoverage,
-  ProbeObservation,
-  ProbeSpec,
-  ProductOutcome,
-  Stands,
-  Z3
-}
+use model { Crossing, ProbeCoverage, ProbeObservation, ProbeSpec, Stands, Z3 }
 use model { TraceActions, TraceEvent, TraceFileFault, TraceReport }
-use model { covering_traces, lower_design, probe_coverage, run_probe, trace_report }
+use model { covering_traces, probe_coverage, run_probe, trace_report }
 
 section when_a_command_fails
 
@@ -91,17 +81,6 @@ rule r_fmt_fails_where_it_is_refused_and_on_a_doubt must then (
     )
   )
 )
-rule r_machines_that_stop_together_fail must then (
-  ∀ c ∈ Command
-  · (
-    ∀ outcomes ∈ list[ProductOutcome]
-    · (
-      part_of(c, Seen.products { outcomes }) = Part.well
-      ⇔ (∀ o ∈ outcomes · o is passed { truncated = false })
-    )
-  )
-)
-
 section what_a_command_must_have_seen
 
 fn refused_with(error: Error) → Seen = Seen.faulted { why = Fault.language { error } }
@@ -209,11 +188,14 @@ fn findings_of(design: Design, limits: ProverLimits, part: text?) → Seen = (
 fn files_left_out(d: Design) → list[Seen] = (
   match d.unread() | @files when files ≠ {} → [Seen.left_out { files }] | _ → []
 )
+fn is_strict(c: Command) → bool = (
+  match c
+  | Command.check { @at, strict_deliverables = true, etc } → part_asked(at) = none
+  | _ → false
+)
 fn kinds_unknown(c: Command, d: Design) → list[Seen] = (
   match d.unregistered_deliverables()
-  | @kinds when c is verify { strict_deliverables = true } ∧ kinds ≠ [] → [
-    Seen.unregistered { kinds }
-  ]
+  | @kinds when is_strict(c) ∧ kinds ≠ [] → [Seen.unregistered { kinds }]
   | _ → []
 )
 fn is_fmt_of(d: Design, check: bool, seen: Seen) → bool = (
@@ -288,14 +270,14 @@ fn asked_of_verify(c: Command, d: Design) → list[Seen] = (
 
 fn fmt_seen(d: Design, check: bool) → Seen ∈ Seen where is_fmt_of(d, check, self)
 fn verify_ran(c: Command, d: Design) → list[Seen] ∈ list[Seen] where (
-  match (d.errors() = [], kinds_unknown(c, d))
+  match (d.errors() = [], needs_machine(c) ∧ machines(d) = [])
   | (false, _) → (
     self = [Seen.faulted { why = Fault.in_error { found = d.errors() } }] ++ files_left_out(d)
   )
-  | (true, @unknown) when unknown ≠ [] ∧ needs_machine(c) ∧ lower_design(d) = [] → self = unknown
+  | (true, true) → self = [Seen.faulted { why = Fault.no_machine }]
   | _ → (
     (∃ s ∈ self · part_of(c, s) = Part.nothing_there)
-    ∨ (∀ s ∈ machines_seen(c, d) ++ asked_of_verify(c, d) ++ kinds_unknown(c, d) · s ∈ self)
+    ∨ (self ≠ [] ∧ (∀ s ∈ asked_of_verify(c, d) · s ∈ self))
   )
 )
 fn read_ran(c: Command, d: Design) → list[Seen] ∈ list[Seen] where (
@@ -304,7 +286,9 @@ fn read_ran(c: Command, d: Design) → list[Seen] ∈ list[Seen] where (
 fn ran(c: Command, d: Design) → list[Seen] = (
   match c
   | Command.check { @at, @work_limit, @timeline_limit, etc } → (
-    [findings_of(d, limits_asked(work_limit, timeline_limit), part_asked(at))] ++ files_left_out(d)
+    [findings_of(d, limits_asked(work_limit, timeline_limit), part_asked(at))]
+    ++ kinds_unknown(c, d)
+    ++ files_left_out(d)
   )
   | Command.audit { etc } → [Seen.audited { audit = audit(d.check([])) }] ++ files_left_out(d)
   | Command.fmt { @check, etc } → [fmt_seen(d, check)]
@@ -338,52 +322,17 @@ rule r_a_word_that_names_nothing_is_refused_by_check must then (
     )
   )
 )
-rule r_a_checker_that_does_not_run_passes_nothing must then (
-  ∀ c ∈ Command
-  · (
-    ∀ reason ∈ (text where self ≠ "")
-    · (
-      part_of(c, Seen.machines { outcomes = [CheckOutcome.unavailable { reason }] })
-      = Part.nothing_there
-    )
-  )
-)
 rule r_a_design_with_an_error_is_not_verified must then (
   ∀ d ∈ Design
   · ∀ c ∈ Command · c is verify ∧ d.errors() ≠ [] ⇒ outcome_of(c, none, ran(c, d)) = Outcome.refused
 )
-rule r_an_unknown_kind_fails_a_strict_verify must then (
+rule r_an_unknown_kind_fails_a_strict_check must then (
   ∀ d ∈ Design
   · (
     ∀ c ∈ Command
     · (
-      c is verify { strict_deliverables = true } ∧ d.unregistered_deliverables() ≠ []
+      is_strict(c) ∧ d.unregistered_deliverables() ≠ []
       ⇒ outcome_of(c, none, ran(c, d)) ≠ Outcome.passed
-    )
-  )
-)
-rule r_an_unknown_kind_fails_a_strict_verify_of_a_design_with_no_machine must then (
-  ∀ d ∈ Design
-  · (
-    ∀ c ∈ Command
-    · (
-      c is verify { strict_deliverables = true }
-      ∧ ¬ clashes(c)
-      ∧ needs_machine(c)
-      ∧ d.errors() = []
-      ∧ d.unregistered_deliverables() ≠ []
-      ∧ lower_design(d) = []
-      ⇒ outcome_of(c, none, ran(c, d)) = Outcome.failed
-    )
-  )
-)
-rule r_fair_verify_is_refused_where_a_machine_gets_no_answer must then (
-  ∀ d ∈ Design
-  · (
-    ∀ o ∈ outcomes_by(d, BuiltinChecker {})
-    · (
-      o is unavailable
-      ⇒ outcome_of(Command.verify {}, none, ran(Command.verify {}, d)) = Outcome.refused
     )
   )
 )
@@ -433,16 +382,6 @@ rule r_fair_audit_passes_exactly_where_no_rule_failed must then (
   · (
     outcome_of(Command.audit {}, none, ran(Command.audit {}, d)) = Outcome.passed
     ⇔ audit(d.check([])).failed_rules = [] ∧ d.unread() = {}
-  )
-)
-rule r_fair_verify_passes_only_where_no_machine_stops_or_breaks must then (
-  ∀ d ∈ Design
-  · (
-    ∀ o ∈ outcomes_by(d, BuiltinChecker {})
-    · (
-      outcome_of(Command.verify {}, none, ran(Command.verify {}, d)) = Outcome.passed
-      ⇒ ¬ (o is deadlock ∨ o is violation)
-    )
   )
 )
 rule r_fair_show_passes_only_where_the_node_is_there must then (
@@ -509,33 +448,34 @@ rule r_a_probe_that_did_not_observe_grounds_nothing must then (
 
 section when_verify_has_nothing_to_do
 
+rule r_a_verify_asked_for_nothing_is_refused must then (
+  ∀ c ∈ Command
+  · (
+    c
+    is verify {
+      traces = none,
+      witnesses = none,
+      z3 = false,
+      probes = false,
+      probes_dir = none,
+      write_probes = false
+    }
+    ⇒ clashes(c)
+  )
+)
 rule r_what_reads_a_machine_is_refused_where_there_is_none must then (
   ∀ c ∈ Command
   · (
-    c is verify { tlc = true }
-    ∨ c is verify { product = true }
-    ∨ (match c | Command.verify { z3 = false, @emit, etc } → emit ≠ none | _ → false)
-    ∨ (match c | Command.verify { @traces, etc } → traces ≠ none | _ → false)
-    ∨ (match c | Command.verify { @witnesses, etc } → witnesses ≠ none | _ → false)
-    ⇒ part_of(c, Seen.machines { outcomes = [] }) = Part.nothing_there
-  )
-)
-rule r_probes_alone_and_z3_need_no_machine must then (
-  ∀ c ∈ Command
-  · (
-    c is verify { z3 = true, traces = none, witnesses = none, product = false, tlc = false }
-    ∨ (
-      c
-      is verify {
-        probes = true,
-        emit = none,
-        traces = none,
-        witnesses = none,
-        product = false,
-        tlc = false
-      }
+    ∀ d ∈ Design
+    · (
+      machines(d) = []
+      ∧ (
+        match c
+        | Command.verify { @traces, @witnesses, etc } → traces ≠ none ∨ witnesses ≠ none
+        | _ → false
+      )
+      ⇒ outcome_of(c, none, ran(c, d)) = Outcome.refused
     )
-    ⇒ part_of(c, Seen.machines { outcomes = [] }) = Part.well
   )
 )
 rule r_an_empty_trace_no_probe_and_no_question_are_refused must then (

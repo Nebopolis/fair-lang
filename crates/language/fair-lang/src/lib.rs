@@ -171,11 +171,9 @@ pub use no_design::NoDesign;
 pub use notes::{Notes, Section};
 pub use obligations::inventory::RuleInventory;
 pub use obligations::{
-    Between, DerivedNegative, DerivedObligation, DerivedRestriction, DesignAudit, FieldNext,
-    FieldValues, MachineCase, MachineInvariant, MachinePair, MachineRule, MachineSpec,
-    MachineTransition, ModelLoss, Obligation, ObligationDischarge, ObligationKind,
-    ObligationStatus, ReadUpdate, StateExpr, StateFieldSpec, StateNodes, UntakenPair, VarOut,
-    each_value,
+    DerivedNegative, DerivedObligation, DerivedRestriction, DesignAudit, MachineSpec,
+    MachineTransition, Obligation, ObligationDischarge, ObligationKind, ObligationStatus,
+    StateNodes,
 };
 pub use sorted::{Class, Named, Sorted, Standing};
 pub use trace::{Traced, TracedStep};

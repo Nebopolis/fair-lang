@@ -13,10 +13,20 @@ use std::time::Duration;
 
 use fair_core::question::{Asked, Goal, Machine, Question, Questions, Shared, Term};
 use fair_core::smt::{Aim, Script};
+use fair_form::{Print, Printer};
 use fair_os::{Disk, Processes, Run, Runner as _, WholeFile as _, side_by_side};
 
-use crate::lower::RawText;
 use walk::{Can, Followed, Reach};
+
+/// The text of a script.
+struct RawText<'a>(&'a str);
+
+impl Print for RawText<'_> {
+    fn print(&self, to: &mut Printer<'_>) -> std::io::Result<()> {
+        use std::io::Write as _;
+        to.write_all(self.0.as_bytes())
+    }
+}
 
 /// What the second prover finds of a goal or of one of its questions.
 #[derive(Clone, PartialEq, Eq, Debug)]

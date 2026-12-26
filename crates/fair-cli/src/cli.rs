@@ -106,12 +106,17 @@ pub(crate) enum Command {
         #[arg(long)]
         check: bool,
     },
-    /// Lower state machines, run explicit-state BFS model checking, verify JSONL traces, and run TOML probes.
+    /// Compare a design with what is outside it: JSONL traces of running code, TOML probes of the
+    /// world, or Z3's answers. `fair check` decides the design itself, its state machines too.
     ///
-    /// Exits 2 when there is nothing to verify: a design with no state machine where nothing but
-    /// machines is asked about, a trace file with no event, or a probe directory with no probe. It
-    /// exits 2 too when it cannot do what it is asked: the design has an error, or a checker an
-    /// option names does not run. A search that stops at its limit exits 1.
+    /// Exits 2 when there is nothing to compare: no option asks for anything, the design has no
+    /// state machine and an option asks about one, a trace file has no event, or a probe directory
+    /// has no probe. It exits 2 too when it cannot do what it is asked: the design has an error, or
+    /// Z3 does not run.
+    #[command(group = clap::ArgGroup::new("asked")
+        .args(["traces", "witnesses", "z3", "probes", "probes_dir", "write_probes"])
+        .required(true)
+        .multiple(true))]
     #[command(group = clap::ArgGroup::new("covering")
         .args(["traces", "probes", "probes_dir", "write_probes"])
         .multiple(true))]
@@ -119,29 +124,24 @@ pub(crate) enum Command {
         /// The design folder to verify.
         #[arg(default_value = "design")]
         dir: PathBuf,
-        /// Write lowered `.tla` and `.cfg` files into this directory, and with `--z3` its scripts.
-        #[arg(long)]
-        emit: Option<PathBuf>,
-        /// Verify a `# fair-trace 1` JSONL trace file against the lowered machines.
+        /// Hold each step of a `# fair-trace 1` JSONL trace file to the design's state machines.
         #[arg(long)]
         traces: Option<PathBuf>,
-        /// Write edge-covering `# fair-trace 1` witness traces to this file.
+        /// Write `# fair-trace 1` traces that together take each transition into this file, and
+        /// fail on each transition no run is found to take.
         #[arg(long)]
         witnesses: Option<PathBuf>,
         /// Fail when `--traces` or `--probes`, one of which it needs, leaves any observed machine or
         /// node uncovered. A probe that did not run covers nothing.
         #[arg(long, requires = "covering")]
         require_coverage: bool,
-        /// Run multi-machine product composition BFS over interacting machines.
-        #[arg(long)]
-        product: bool,
-        /// Also invoke official TLC as an oracle, which has to be on PATH.
-        #[arg(long)]
-        tlc: bool,
         /// Ask Z3, which has to be on PATH, each goal the checker decided, and hold its answers
-        /// against the checker's. `--emit` keeps the scripts it is asked.
+        /// against the checker's.
         #[arg(long)]
         z3: bool,
+        /// Keep the scripts Z3 is asked in this directory.
+        #[arg(long, requires = "z3")]
+        emit: Option<PathBuf>,
         /// The seconds Z3 may take over one question.
         #[arg(long, default_value_t = 5, requires = "z3")]
         z3_seconds: u32,
@@ -158,9 +158,6 @@ pub(crate) enum Command {
         /// Carry probe observations back into `<dir>/meta/probes.tsv` and `<dir>/meta/sizes.tsv` (implies `--probes`).
         #[arg(long)]
         write_probes: bool,
-        /// Fail on each `deliver.<kind>` declaration whose kind is not registered.
-        #[arg(long)]
-        strict_deliverables: bool,
     },
     /// Print the deterministic derived surface view of a design folder.
     Surface {

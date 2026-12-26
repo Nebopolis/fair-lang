@@ -6,7 +6,6 @@ pub mod applied;
 mod called_at;
 pub mod declared;
 pub mod effects;
-pub mod finite;
 pub mod fixed;
 pub mod flow;
 pub mod handles;

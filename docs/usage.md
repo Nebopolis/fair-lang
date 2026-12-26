@@ -14,7 +14,7 @@
 | | [`fair open`](#ask-why) | Lists what the design leaves open |
 | | [`fair costs`](#ask-why) | Lists the functions that have a cost budget, costliest first |
 | | [`fair untyped`](#ask-why) | Counts the expressions that have no type |
-| Run the machines | [`fair verify`](#fair-verify-dir) | Walks the state machines, checks traces and runs probes |
+| Compare with the outside | [`fair verify`](#fair-verify-dir) | Checks traces, runs probes and asks Z3 |
 | | [`fair view`](#fair-view-view-output) | Compares the output of a program with a layout the design declares |
 | Compare and test the design | [`fair same`](#fair-same-dir---base-dir) | Says which changed nodes still mean the same as before |
 | | [`fair poke`](#fair-poke-dir-scope) | Makes small changes and lists those that no rule notices |
@@ -145,24 +145,13 @@ hole keep_removed notes.fair:13 ?; 1 nodes rest on it, 0 of them must rules
 
 The message of the hole counts the nodes that use the value, and those of them that are `must` rules. `explain` exits 0 even when the rule breaks, so use `check` to pass or fail a build.
 
-## Run the machines
+## Compare with the outside
 
 ### `fair verify [DIR]`
 
-A state machine declares states, events and the transitions between them. `verify` walks every state each machine can reach. It reports a deadlock, which is a state that the design does not call terminal and that has no way out. It also reports a step that breaks a rule, but only for rules over fields with few values, such as a `bool`.
+`verify` compares a design with something outside it: the steps a program took, facts about the computer, or the answers of another prover. An option names each comparison, and without one `verify` exits 2. It says nothing about the design itself. `check` does that, also for the state machines, so run `check` first.
 
-```console
-$ fair verify examples/todo/design
-[builtin-bfs] item_lifecycle: passed (5 states, 25 transitions, diameter 2)
-checked 1 machines in 4 .fair files
-```
-
-The diameter is the largest number of steps from a first state to any other state.
-
-> [!WARNING]
-> `verify` does not replace `check`. A machine can pass `verify` while one of its rules fails in `check`. Run `check` first.
-
-These options check what a program did:
+These options compare the design with what a program did and with the world:
 
 | Option | Default | Effect |
 |---|---|---|
@@ -173,21 +162,18 @@ These options check what a program did:
 | `--write-probes` | off | Runs the probes and replaces `meta/probes.tsv` and `meta/sizes.tsv` in the design with the results. `sizes.tsv` gets the probes that set `table = "sizes"` |
 | `--require-coverage` | off | Fails when the trace misses a state or transition of a machine it names, or when no probe that ran covers a node marked `via observed`, which the text below explains. Without `--traces` or one of the probe options, it is refused with exit code 2 |
 
-These options search further or ask another program:
+These options ask another prover:
 
 | Option | Default | Effect |
 |---|---|---|
-| `--product` | off | Also walks machines that share events as one |
-| `--tlc` | off | Also checks each machine with TLC, the TLA+ model checker. If TLC does not run, `verify` exits 2 |
 | `--z3` | off | Asks Z3, another prover, the goals of the check and compares the answers |
 | `--z3-seconds N` | 5 | The time Z3 has for one question. Needs `--z3` |
 | `--z3-std` | off | Also asks Z3 about the laws of the standard library. Needs `--z3` |
-| `--emit DIR` | none | Writes a `.tla` and a `.cfg` file for each machine. With `--z3`, also writes the scripts that Z3 gets. The line `emitted N files` counts both |
-| `--strict-deliverables` | off | Fails with exit code 1 for a `deliver.KIND` whose kind `fair` does not know, also in a design without a state machine |
+| `--emit DIR` | none | Writes the scripts that Z3 gets, and prints how many. Needs `--z3` |
 
 `verify` needs a design without errors, such as a line that does not parse, a name that stands for nothing or a type that does not fit. An error can hide part of a machine, also when it stands far from it. So `verify` prints each error with its place, verifies nothing and exits 2, whatever options you give. It does not try to prove the rules, and it accepts a node that has no key yet, so run `fair check` too.
 
-A design without a state machine has nothing to verify, so `verify` exits 2, unless you ask for probes or `--z3`. If `--strict-deliverables` finds an unknown kind there, it exits 1. `--traces`, `--witnesses`, `--product` and `--tlc` always need a state machine.
+`--traces` and `--witnesses` need a state machine. In a design without one, `verify` exits 2.
 
 Some functions and rules state a fact that the design cannot prove, such as the version of a tool. The marks `via observed` and `via observed.fact` say so, and `fair reference std.observed` explains them. A probe tests such a fact. It is a `.toml` file that names a program and the output you expect. This is `examples/todo/verify/probes/01_toolchain_version.toml`:
 
@@ -357,14 +343,12 @@ A finding that ends in `so no run starts` shows no values. No state in which its
 | Code | Meaning |
 |---|---|
 | 0 | The command did its work and found nothing wrong |
-| 1 | It found something wrong, a search stopped at its limit, or it answered without a file that does not parse |
+| 1 | It found something wrong, or it answered without a file that does not parse |
 | 2 | It could not do its work, or there was nothing to do. A wrong command line also exits 2 |
 
 Some commands only report. `same`, `poke`, `explain`, `profile`, `open`, `untyped`, `shape` and `costs` exit 0 whatever they list, as long as every file parses. For a rule that has no goal of its own, `explain` exits 2. `verify`, `walk`, `same` and `blind` need every file to parse, and exit 2 if one does not. `verify` also exits 2 for any other error of the design that `fair` finds without a proof, and `same` when it cannot tell which key a node has.
 
-A search that reaches its limit before it has seen every state does not pass. `verify` prints `stopped at its limit` with what it looked at, and exits 1.
-
-`verify` can also exit 0 without a full answer, so read its output. When it finds a deadlock or a broken rule only through a guard, an update or a record's `where` that it does not read whole, it prints `not decided: ...`, since the design may not have it. `check` decides that rule. When it cannot check every part of a trace, it prints `no mismatch, but not all is checked` and a line for each part.
+`verify` can exit 0 without a full answer, so read its output. When it cannot check every part of a trace, it prints `no mismatch, but not all is checked` and a line for each part.
 
 ## Which commands write files
 
@@ -372,7 +356,7 @@ A search that reaches its limit before it has seen every state does not pass. `v
 |---|---|
 | `fmt` | The `.fair` files and `meta/ids.tsv` |
 | `blind DIR OUT` | The copy in `OUT` |
-| `verify --emit DIR` | `.tla` and `.cfg` files, and with `--z3` also `.smt2` scripts |
+| `verify --z3 --emit DIR` | `.smt2` scripts |
 | `verify --witnesses FILE` | The traces |
 | `verify --write-probes` | `meta/probes.tsv` and `meta/sizes.tsv` in the design |
 
@@ -398,10 +382,9 @@ Run these as separate steps. Each one fails the job when it exits 1 or 2.
 ```bash
 fair fmt --check design
 fair check design
-fair verify design
 ```
 
-Leave out `fair verify` if the design has no state machine.
+Add `fair verify design --probes` if the design has probes, and `fair verify design --traces FILE` if your tests write a trace.
 
 ### Find out why a command exits 2
 
@@ -413,9 +396,9 @@ The line that starts with `error:` gives the reason:
 | `... names no node or folder of the design` | Check the name, and use dots, not slashes. `fair walk DIR` lists the nodes |
 | `invalid scope path ...` | Use dots, not slashes |
 | `... says nothing that a small change can make say something else` | `poke` has nothing to change in this scope. Name a larger one |
-| `... declares no state machine, so there is nothing to verify` | Leave out `verify`, or the option that needs a machine |
+| `the following required arguments were not provided` after `verify` | Name what to compare the design with, such as `--traces FILE` |
+| `... declares no state machine, so there is nothing to verify` | Leave out `--traces` or `--witnesses` |
 | `nothing is verified while the design has an error` | Correct the errors that the lines above this one name |
-| `[tlc] ... unavailable ...` | Install TLC, or leave out `--tlc` |
 | `no trace event in ...` | The trace holds no step. Check that your program wrote it |
 | `no probe in ...` | Put a `.toml` file in the folder, or give another with `--probes-dir` |
 | `... holds a node with no row in its ids table` | Run `fair fmt` on that design |
@@ -462,21 +445,17 @@ The first line gives the version of the format. Each other line is a JSON object
 
 ```console
 $ fair verify examples/door/design --traces door.jsonl
-[builtin-bfs] door_life: passed (3 states, 3 transitions, diameter 1)
 [trace] door.jsonl: conformant (4 events, states 3/3, transitions 3/3)
   door_life: states 3/3, transitions 3/3
-checked 1 machines in 1 .fair files
 ```
 
 Now change `"next": "closed"` to `"next": "locked"` in the `shut` line, and `verify` exits 1:
 
 ```console
 $ fair verify examples/door/design --traces door.jsonl
-[builtin-bfs] door_life: passed (3 states, 3 transitions, diameter 1)
 [trace] line 4: machine `door_life` has no transition `open` on `shut` → `locked`
 [trace] line 5: machine `door_life` instance `front` jumped from `locked` to `closed` before `bolt`
 [trace] door_life: uncovered reachable transition `open --(door_event.shut)--> closed`
-checked 1 machines in 1 .fair files
 ```
 
 A trace that takes only some transitions passes, and `verify` lists the others. Add `--require-coverage` to make it fail.
@@ -490,5 +469,4 @@ Only `verify` starts other programs:
 | Option | Program on `PATH` | Without it |
 |---|---|---|
 | `--z3` | `z3` | `verify` exits 2 |
-| `--tlc` | `tlc` | `verify` prints `unavailable` and exits 2 |
 | `--probes` | The programs that the probes name | The probe fails, unless it sets `allow_unavailable = true` |

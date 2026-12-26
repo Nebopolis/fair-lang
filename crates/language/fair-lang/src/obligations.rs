@@ -1,14 +1,12 @@
-//! Obligation ledger and machine specification export for model checking.
+//! Obligation ledger and state machine export.
 //!
 //! [`Design::obligations`] lists every rule declared in the design with its
 //! grade (`must`/`should`/`may`), declared discharge mechanism (`check`,
 //! `model`/`proof`, `test`, `review`, `assumption`, `open`), and verdict
 //! against a [`Checked`] run.
 //!
-//! [`Design::machines`] exports every state machine's finite transition graph
-//! and attached rules as plain data so external targets (such as
-//! `fair-target-verify`) can lower `.fair` machines to TLA+ and check them
-//! without reaching into internal language crates.
+//! [`Design::machines`] exports every state machine's states and transitions as
+//! plain data, for a diagram or a coverage count.
 
 use fair_base::{NodeKey, NodePath, Parts as _, ShortHash};
 use fair_names::language::Discharge;
@@ -16,13 +14,7 @@ use fair_names::symbols::Group as _;
 use fair_names::symbols::{FieldId, RecordId};
 use fair_sema::form::KeptRule;
 use fair_sema::model::declared::{Any, Declared, kind};
-pub use fair_sema::model::finite::{
-    Between, FieldNext, FieldValues, MachineInvariant, ModelLoss, ReadUpdate, StateExpr,
-    StateFieldSpec, VarOut, each_value,
-};
-use fair_sema::model::finite::{FiniteContext, FiniteStep, MOST_VALUES};
-pub use fair_sema::model::handles::UntakenPair;
-use fair_sema::model::handles::{StepRef, StepTaking};
+use fair_sema::model::handles::{MachineRef, State, StepRef, StepTaking};
 use fair_sema::term::Opened;
 use fair_syntax::NodeRef;
 use fair_terms::{
@@ -141,71 +133,64 @@ impl DesignAudit {
     }
 }
 
-/// One directed transition edge of a state machine.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+/// A case of a machine, for one state it leaves, one event it takes and one state it goes to.
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct MachineTransition {
     /// Source state name.
     pub from: String,
-    /// Triggering event or op name.
+    /// Triggering event or op path.
     pub event: String,
     /// Destination state name.
     pub to: String,
-    /// Whether the step has a `when` guard condition.
+    /// Which it is of the cases with these states and this event, from 1 in the order the design
+    /// writes them.
+    pub nth: usize,
+    /// Whether it is taken only where its guard holds.
     pub guarded: bool,
     /// Declared calls (ops, effects, or routines) made during this step.
     pub calls: Vec<String>,
-    /// Lowered finite-state guard predicate for this step, if any.
-    pub guard_expr: Option<StateExpr>,
-    /// Whether the implementation must take it wherever `guard_expr` holds: its transition is
-    /// `must` and its guard lowers whole. A `may` or `should` one, or one whose guard lowers in
-    /// part, is allowed and not required.
-    pub binds: bool,
-    /// Lowered finite-field postcondition updates from this step's `do` calls.
-    pub field_updates: BTreeMap<String, FieldNext>,
-    /// The rules of the step's `do` calls that `field_updates` reads whole and holds.
-    pub reads: Vec<ReadUpdate>,
-    /// The `must` rules of the step's `do` calls whose update the model does not read whole, or
-    /// cannot hold after the step.
-    pub lost_updates: Vec<NodePath>,
-    /// Whether `guard_expr` is the step's whole guard.
-    pub guard_whole: bool,
 }
 
-/// A case of a machine that lands in no state: one written `→ refuse` or `→ exit`.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub struct MachineCase {
-    /// Source state name.
-    pub from: String,
-    /// Triggering event or op name.
-    pub event: String,
-    /// Lowered finite-state guard predicate, if any.
-    pub guard_expr: Option<StateExpr>,
-    /// Whether the case answers its pair wherever `guard_expr` holds, as
-    /// [`MachineTransition::binds`] says.
-    pub binds: bool,
+impl MachineTransition {
+    /// Its states and its event.
+    fn way(&self) -> (&str, &str, &str) {
+        (&self.from, &self.event, &self.to)
+    }
 }
 
-/// A state and an event or op of a machine, with what its design says of the pair where no
-/// case takes it.
+impl fmt::Display for MachineTransition {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} --({})--> {}", self.from, self.event, self.to)?;
+        if self.nth > 1 {
+            write!(f, " #{}", self.nth)?;
+        }
+        Ok(())
+    }
+}
+
+/// A state machine of a [`Design`] as plain data. One whose machine cannot be read holds its name
+/// and `errors`, which say why.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct MachinePair {
-    /// State name.
-    pub state: String,
-    /// Event or op path.
-    pub event: String,
-    /// What the design says of it where no case takes it.
-    pub untaken: UntakenPair,
-}
-
-/// A rule standing on a state machine.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct MachineRule {
-    /// Rule path.
+pub struct MachineSpec {
+    /// Machine path.
     pub name: NodePath,
-    /// Whether the rule is `must`.
-    pub must: bool,
-    /// Declared discharge mechanism.
-    pub discharge: ObligationDischarge,
+    /// Upper-level machine this machine refines, if any.
+    pub refines: Option<NodePath>,
+    /// Declared field names on the machine's state record, if any.
+    pub state_fields: Vec<String>,
+    /// The one of `state_fields` that holds the machine's state, where it is a field of a record.
+    pub phase_field: Option<String>,
+    /// All state variant names in declaration order.
+    pub states: Vec<String>,
+    /// Initial state names.
+    pub initial: Vec<String>,
+    /// Terminal state names.
+    pub terminal: Vec<String>,
+    /// Its transitions, by their states and event.
+    pub transitions: Vec<MachineTransition>,
+    /// Each error of the machine's design, after its place ([`Design::errors`]). Where there is
+    /// one, this spec holds only what reads of the machine.
+    pub errors: Vec<String>,
 }
 
 /// The nodes that hold one machine's state ([`Design::machine_state_nodes`]).
@@ -217,59 +202,6 @@ pub struct StateNodes {
     pub record: Option<NodeKey>,
     /// The enum whose variants are its states.
     pub states: Option<NodeKey>,
-}
-
-/// A finite state machine specification exported from a [`Design`]. One whose machine cannot be
-/// read holds its name and, in `losses`, the errors that say why.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct MachineSpec {
-    /// Machine path.
-    pub name: NodePath,
-    /// Hosting component path, if declared.
-    pub component: Option<NodePath>,
-    /// Upper-level machine this machine refines, if any.
-    pub refines: Option<NodePath>,
-    /// Declared field names on the machine's state record, if any.
-    pub state_fields: Vec<String>,
-    /// The one of `state_fields` that holds the machine's state, where it is a field of a record.
-    pub phase_field: Option<String>,
-    /// Modeled finite-domain fields on the state record, then the design vars beside it that the
-    /// machine's steps alone write.
-    pub finite_fields: Vec<StateFieldSpec>,
-    /// The inputs its guards and updates read, each named by its fn's path: a value of a finite
-    /// type the design leaves to the world, which may differ at each step.
-    pub inputs: Vec<StateFieldSpec>,
-    /// What the state record states of itself, each part a predicate over the phase and the
-    /// finite fields that holds in every state.
-    pub within: Vec<StateExpr>,
-    /// Whether `within` is all the record states of the finite fields.
-    pub within_whole: bool,
-    /// All state variant names in declaration order.
-    pub states: Vec<String>,
-    /// Initial state names.
-    pub initial: Vec<String>,
-    /// Terminal state names.
-    pub terminal: Vec<String>,
-    /// Event and op names accepted by the machine.
-    pub events: Vec<String>,
-    /// Explicit transitions (`from --[event]--> to`).
-    pub transitions: Vec<MachineTransition>,
-    /// The cases written `→ refuse`.
-    pub refusals: Vec<MachineCase>,
-    /// The cases written `→ exit`, which end the run.
-    pub exits: Vec<MachineCase>,
-    /// Each state with each event or op, and what the design says of the pair where no case
-    /// takes it.
-    pub pairs: Vec<MachinePair>,
-    /// Rules attached to this machine.
-    pub rules: Vec<MachineRule>,
-    /// Lowered finite-state invariants (`rule ... for M`) for model checking.
-    pub invariants: Vec<MachineInvariant>,
-    /// What the finite model leaves out of the design, each once.
-    pub losses: Vec<ModelLoss>,
-    /// Those of `losses` that cost no statement of the set: each step that ends the run, and each
-    /// pair no case answers at every input.
-    pub unstated: Vec<ModelLoss>,
 }
 
 /// The tag of a rule's statements.
@@ -286,89 +218,6 @@ pub(crate) fn rule_statement_id(rule: &str) -> String {
     whole_id(RULE, rule)
 }
 
-impl MachineTransition {
-    /// This transition with each conjunct of its guard that reads an input left out, binding only
-    /// where its guard reads none, and each update that reads one free: the reading its id is
-    /// numbered by.
-    fn read_without_inputs(&self) -> MachineTransition {
-        let guard_expr = self.guard_expr.as_ref().and_then(|guard| match guard {
-            StateExpr::And(items) => {
-                let kept: Vec<StateExpr> = (items.iter())
-                    .filter(|item| !item.reads_input())
-                    .cloned()
-                    .collect();
-                match kept.len() {
-                    0 => None,
-                    1 => kept.into_iter().next(),
-                    _ => Some(StateExpr::And(kept)),
-                }
-            }
-            one => (!one.reads_input()).then(|| one.clone()),
-        });
-        let field_updates = (self.field_updates.iter())
-            .map(|(field, next)| {
-                let mut read = BTreeSet::new();
-                next.referenced_inputs(&mut read);
-                let next = if read.is_empty() {
-                    next.clone()
-                } else {
-                    FieldNext::Any
-                };
-                (field.clone(), next)
-            })
-            .collect();
-        MachineTransition {
-            binds: self.binds && !self.guard_expr.as_ref().is_some_and(StateExpr::reads_input),
-            guard_expr,
-            field_updates,
-            ..self.clone()
-        }
-    }
-}
-
-impl MachineSpec {
-    /// The id of the statement of each of its transitions, in order: `machine:<machine>.<from>.
-    /// <event>.<to>`, and `#<n>` after it for the `n`th transition of the same states and event.
-    /// They are numbered in the order of their readings without inputs, so a guard's inputs move
-    /// no other transition's number; where inputs split one such reading into several, the first
-    /// keeps its number and the others take the next numbers after the rest.
-    pub(crate) fn transition_ids(&self) -> Vec<String> {
-        let name = &self.name;
-        let read: Vec<MachineTransition> = (self.transitions.iter())
-            .map(MachineTransition::read_without_inputs)
-            .collect();
-        let mut seen: BTreeMap<(&str, &str, &str), usize> = BTreeMap::new();
-        let mut numbered: BTreeMap<&MachineTransition, usize> = BTreeMap::new();
-        for t in read.iter().collect::<BTreeSet<_>>() {
-            let count =
-                (seen.entry((t.from.as_str(), t.event.as_str(), t.to.as_str()))).or_insert(0);
-            *count += 1;
-            numbered.insert(t, *count);
-        }
-        let mut kept = BTreeSet::new();
-        (read.iter())
-            .map(|t| {
-                let count = match numbered.get(t) {
-                    Some(&first) if kept.insert(t) => first,
-                    _ => {
-                        let count =
-                            (seen.entry((t.from.as_str(), t.event.as_str(), t.to.as_str())))
-                                .or_insert(0);
-                        *count += 1;
-                        *count
-                    }
-                };
-                let id = format!("machine:{name}.{}.{}.{}", t.from, t.event, t.to);
-                if count == 1 {
-                    id
-                } else {
-                    format!("{id}#{count}")
-                }
-            })
-            .collect()
-    }
-}
-
 fn map_discharge(discharge: Option<Discharge>, world_fact: bool) -> ObligationDischarge {
     if world_fact {
         return ObligationDischarge::Assumption;
@@ -380,227 +229,56 @@ fn map_discharge(discharge: Option<Discharge>, world_fact: bool) -> ObligationDi
     }
 }
 
-/// What a transition is of (its event, its calls and, once its machine is read whole, what holds
-/// the machine's state) and each step that makes it.
-pub(crate) type MadeBy<'m> = (Vec<Declared<'m, Any>>, Vec<StepRef<'m>>);
-
-/// The cases and losses of one machine's steps, gathered step by step.
-#[derive(Default)]
-struct MachineSteps<'m> {
-    events: BTreeSet<String>,
-    /// Each transition with what it is of and each step that makes it.
-    transitions: BTreeMap<MachineTransition, MadeBy<'m>>,
-    refusals: BTreeSet<MachineCase>,
-    exits: BTreeSet<MachineCase>,
-    finite: Vec<FiniteStep>,
-    losses: BTreeSet<ModelLoss>,
-    /// The exits, which cost no statement.
-    exit_losses: BTreeSet<ModelLoss>,
+/// What makes a transition of a machine.
+pub(crate) struct MadeBy<'m> {
+    /// Its step.
+    pub(crate) step: StepRef<'m>,
+    /// Its event, its calls and what holds the machine's state ([`machine_state`]).
+    of: Vec<Declared<'m, Any>>,
 }
 
-impl<'m> MachineSteps<'m> {
-    fn take(&mut self, step: StepRef<'m>, finite: &FiniteContext<'_>) {
-        if !step.is_case() {
-            return;
-        }
-        let step_events: Vec<(String, Declared<'m, Any>)> = (step.events())
-            .map(|ev| (ev.path().to_string(), ev.any()))
-            .collect();
-        let finite_step = finite.step(step);
-        let guarded = matches!(step.taking(), StepTaking::Guarded);
-        let binds = step.is_must() && finite_step.guard_whole;
+/// Each transition of `machine`, whose state `state` holds, with what makes it, by its states and
+/// its event and then in the order the design writes them.
+fn transitions<'m>(
+    machine: MachineRef<'m>,
+    state: Declared<'m, Any>,
+) -> (Vec<MachineTransition>, Vec<MadeBy<'m>>) {
+    let mut each: Vec<(MachineTransition, MadeBy<'m>)> = Vec::new();
+    for step in machine.steps().filter(StepRef::is_case) {
         let called: BTreeMap<String, Declared<'m, Any>> = (step.calls())
             .map(|(callee, _, _)| (callee.path().to_string(), callee.declared()))
             .collect();
-        let calls: Vec<String> = called.keys().cloned().collect();
-        let from_states: Vec<String> = step
-            .sets_left()
-            .into_iter()
-            .flatten()
+        let left = step.sets_left().into_iter().flatten();
+        let entered = step.target_states().ok().flatten();
+        let entered: Vec<_> = (entered.into_iter())
             .flat_map(|set| set.members())
-            .map(|s| s.name().to_string())
             .collect();
-        let to_states: Vec<String> = step
-            .target_states()
-            .ok()
-            .flatten()
-            .into_iter()
-            .flat_map(|set| set.members())
-            .map(|s| s.name().to_string())
-            .collect();
-        self.events
-            .extend(step_events.iter().map(|(ev, _)| ev.clone()));
-        if step.exits() {
-            let step = fair_base::Plainly(&step.said()).to_string();
-            self.exit_losses.insert(ModelLoss::Exit { step });
-        }
-        for from in &from_states {
-            for (ev, event) in &step_events {
-                let case = MachineCase {
-                    from: from.clone(),
-                    event: ev.clone(),
-                    guard_expr: finite_step.guard.clone(),
-                    binds,
-                };
-                if step.refuses() {
-                    self.refusals.insert(case);
-                } else if step.exits() {
-                    self.exits.insert(case);
-                }
-                let stay = step.stays().then_some(from);
-                for to in to_states.iter().chain(stay) {
-                    let of = [*event].into_iter().chain(called.values().copied());
+        for from in left.flat_map(|set| set.members()) {
+            let stay = step.stays().then_some(from);
+            for to in entered.iter().copied().chain(stay) {
+                for event in step.events() {
                     let transition = MachineTransition {
-                        from: from.clone(),
-                        event: ev.clone(),
-                        to: to.clone(),
-                        guarded,
-                        calls: calls.clone(),
-                        guard_expr: finite_step.guard.clone(),
-                        binds,
-                        field_updates: finite_step.updates.clone(),
-                        reads: finite_step.reads.clone(),
-                        lost_updates: finite_step.lost.clone(),
-                        guard_whole: finite_step.guard_whole,
+                        from: from.name().to_string(),
+                        event: event.path().to_string(),
+                        to: to.name().to_string(),
+                        nth: 1,
+                        guarded: matches!(step.taking(), StepTaking::Guarded),
+                        calls: called.keys().cloned().collect(),
                     };
-                    let made = self.transitions.entry(transition);
-                    let (_, steps) = made.or_insert_with(|| (of.collect(), Vec::new()));
-                    steps.push(step);
+                    let of = [event.any()].into_iter().chain(called.values().copied());
+                    let of = of.chain([state]).collect();
+                    each.push((transition, MadeBy { step, of }));
                 }
             }
         }
-        self.losses.extend(finite_step.losses());
-        self.finite.push(finite_step);
     }
-}
-
-/// Each of `pairs` whose answer where no case takes it is `untaken`, and that no case of
-/// `transitions` and `cases` which binds takes for every value of the finite `fields` and of the
-/// `inputs` its guards read.
-fn untaken<'p>(
-    (pairs, untaken): (&'p [MachinePair], UntakenPair),
-    transitions: impl Iterator<Item = &'p MachineTransition>,
-    cases: impl Iterator<Item = &'p MachineCase>,
-    of: (&'p [StateFieldSpec], &'p [StateFieldSpec]),
-) -> impl Iterator<Item = &'p MachinePair> {
-    let transitions = transitions.map(|t| (&t.from, &t.event, t.binds, t.guard_expr.as_ref()));
-    let cases = cases.map(|c| (&c.from, &c.event, c.binds, c.guard_expr.as_ref()));
-    let taking: Vec<_> = (transitions.chain(cases))
-        .filter(|(_, _, binds, _)| *binds)
-        .collect();
-    let pairs = pairs.iter().filter(move |pair| pair.untaken == untaken);
-    pairs.filter(move |pair| {
-        let guards: Vec<Option<&StateExpr>> = (taking.iter())
-            .filter(|(from, event, _, _)| **from == pair.state && **event == pair.event)
-            .map(|(_, _, _, guard)| *guard)
-            .collect();
-        !answers_every_value(&pair.state, &guards, of)
-    })
-}
-
-impl MachineSpec {
-    /// The pairs the machine may stay on by `otherwise stay`: those some value of its fields and
-    /// inputs leaves to no case.
-    pub fn stays(&self) -> impl Iterator<Item = &MachinePair> {
-        untaken(
-            (&self.pairs, UntakenPair::Stays),
-            self.transitions.iter(),
-            self.refusals.iter().chain(&self.exits),
-            (&self.finite_fields, &self.inputs),
-        )
+    each.sort_by(|(a, _), (b, _)| a.way().cmp(&b.way()));
+    for at in 1..each.len() {
+        if each[at].0.way() == each[at - 1].0.way() {
+            each[at].0.nth = each[at - 1].0.nth + 1;
+        }
     }
-
-    /// Each error of the machine's design, after its place ([`Design::errors`]). Where there is
-    /// one, this spec holds only what reads of the machine.
-    pub fn errors(&self) -> impl Iterator<Item = String> + '_ {
-        self.losses.iter().filter_map(|loss| match loss {
-            ModelLoss::Error { at, error } => Some(format!("{at}: {error}")),
-            _ => None,
-        })
-    }
-}
-
-/// The spec of `machine`, whose model does not read: its name and the errors `losses`.
-fn unmodelled(machine: Declared<'_, kind::Machine>, losses: Vec<ModelLoss>) -> MachineSpec {
-    MachineSpec {
-        name: machine.path(),
-        component: machine.home().map(|c| Declared::path(&c)),
-        refines: machine.refines().map(|p| p.path()),
-        state_fields: Vec::new(),
-        phase_field: None,
-        finite_fields: Vec::new(),
-        inputs: Vec::new(),
-        within: Vec::new(),
-        within_whole: true,
-        states: Vec::new(),
-        initial: Vec::new(),
-        terminal: Vec::new(),
-        events: Vec::new(),
-        transitions: Vec::new(),
-        refusals: Vec::new(),
-        exits: Vec::new(),
-        pairs: Vec::new(),
-        rules: Vec::new(),
-        invariants: Vec::new(),
-        losses,
-        unstated: Vec::new(),
-    }
-}
-
-/// Whether one of `guards` holds in `state` for every value of the finite `fields` and `inputs`
-/// they read, a guard of none holding always.
-fn answers_every_value(
-    state: &str,
-    guards: &[Option<&StateExpr>],
-    of: (&[StateFieldSpec], &[StateFieldSpec]),
-) -> bool {
-    if guards.iter().any(Option::is_none) {
-        return true;
-    }
-    if guards.is_empty() {
-        return false;
-    }
-    let Some(values) = read_values(of, guards.iter().flatten().copied(), &BTreeSet::new()) else {
-        return false;
-    };
-    values.iter().all(|(fields, inputs)| {
-        guards
-            .iter()
-            .flatten()
-            .any(|guard| guard.eval_in(state, fields, inputs))
-    })
-}
-
-/// The finite fields and the inputs one step may hold, each by its name.
-type Values<'a> = (BTreeMap<&'a str, &'a str>, BTreeMap<&'a str, &'a str>);
-
-/// Each value of the finite `fields` and `inputs` that `guards` read, with the fields in
-/// `updated`: the only ones whose values can change what the guards and those updates give.
-/// None where they have more than [`MOST_VALUES`] values together.
-fn read_values<'a>(
-    (fields, inputs): (&'a [StateFieldSpec], &'a [StateFieldSpec]),
-    guards: impl Iterator<Item = &'a StateExpr>,
-    updated: &BTreeSet<String>,
-) -> Option<Vec<Values<'a>>> {
-    let (mut read, mut read_inputs) = (updated.clone(), BTreeSet::new());
-    for guard in guards {
-        guard.referenced_fields(&mut read);
-        guard.referenced_inputs(&mut read_inputs);
-    }
-    let fields = each_value(fields.iter().filter(|field| read.contains(&field.name)))?;
-    let worlds = each_value(
-        inputs
-            .iter()
-            .filter(|input| read_inputs.contains(&input.name)),
-    )?;
-    if fields.len().saturating_mul(worlds.len()) > MOST_VALUES {
-        return None;
-    }
-    Some(
-        (fields.iter())
-            .flat_map(|known| worlds.iter().map(|world| (known.clone(), world.clone())))
-            .collect(),
-    )
+    each.into_iter().unzip()
 }
 
 impl Design {
@@ -704,125 +382,44 @@ impl Design {
             .collect()
     }
 
-    /// The design's errors as what the model of each of its machines leaves out. An error hides
-    /// what it breaks, so nobody can tell which machines read it.
-    fn errors_as_losses(&self) -> Vec<ModelLoss> {
-        (self.errors().iter())
-            .map(|one| ModelLoss::Error {
-                at: one.at().to_string(),
-                error: fair_base::Plainly(one.text()).to_string(),
+    /// Every state machine declared by this design, with what makes each of its transitions.
+    pub(crate) fn machines_of(&self) -> Vec<(Option<NodeKey>, MachineSpec, Vec<MadeBy<'_>>)> {
+        // An error hides what it breaks, so nobody can tell which machines read it.
+        let errors: Vec<String> = (self.errors().iter())
+            .map(|one| format!("{}: {}", one.at(), fair_base::Plainly(one.text())))
+            .collect();
+        let machines = self.modelled().declared_by_design::<kind::Machine>();
+        machines
+            .map(|machine| {
+                let key = machine.at().and_then(|node| self.key_at(node));
+                let mut spec = MachineSpec {
+                    name: machine.path(),
+                    refines: machine.refines().map(|p| p.path()),
+                    state_fields: Vec::new(),
+                    phase_field: None,
+                    states: Vec::new(),
+                    initial: Vec::new(),
+                    terminal: Vec::new(),
+                    transitions: Vec::new(),
+                    errors: errors.clone(),
+                };
+                let Ok(Some(m)) = machine.model().transpose() else {
+                    return (key, spec, Vec::new());
+                };
+                let name = |state: State<'_>| state.name().to_string();
+                spec.state_fields = m.state_record().map_or_default(|record| {
+                    let members = record.members();
+                    members.map(|member| member.name().to_string()).collect()
+                });
+                spec.phase_field = phase_field(machine);
+                spec.states = m.states().map(name).collect();
+                spec.initial = m.initial_states().iter().copied().map(name).collect();
+                spec.terminal = m.states().filter(State::is_terminal).map(name).collect();
+                let (transitions, made_by) = transitions(m, machine_state(machine));
+                spec.transitions = transitions;
+                (key, spec, made_by)
             })
             .collect()
-    }
-
-    /// Every state machine declared by this design, with what each of its transitions is of (its
-    /// event, its calls, and what holds the machine's state, [`machine_state`]) and its step.
-    pub(crate) fn machines_of(&self) -> Vec<(Option<NodeKey>, MachineSpec, Vec<MadeBy<'_>>)> {
-        let model = self.modelled();
-        let fact_mark = model.fact_mark();
-        let errors = self.errors_as_losses();
-        let mut specs = Vec::new();
-
-        for machine in model.declared_by_design::<kind::Machine>() {
-            let machine_key = machine.at().and_then(|node| self.key_at(node));
-            let Ok(Some(m)) = machine.model().transpose() else {
-                specs.push((machine_key, unmodelled(machine, errors.clone()), Vec::new()));
-                continue;
-            };
-            let states: Vec<String> = m.states().map(|s| s.name().to_string()).collect();
-            let initial: Vec<String> = m
-                .initial_states()
-                .iter()
-                .map(|s| s.name().to_string())
-                .collect();
-            let terminal: Vec<String> = m
-                .states()
-                .filter(fair_sema::model::handles::State::is_terminal)
-                .map(|s| s.name().to_string())
-                .collect();
-
-            let state_fields: Vec<String> = m.state_record().map_or_default(|rec| {
-                rec.members()
-                    .map(|member| member.name().to_string())
-                    .collect()
-            });
-
-            let finite_ctx = FiniteContext::of(m);
-            let mut steps = MachineSteps {
-                events: m.events().map(|ev| ev.path().to_string()).collect(),
-                ..MachineSteps::default()
-            };
-            for step in m.steps() {
-                steps.take(step, &finite_ctx);
-            }
-            let finite_machine = finite_ctx.finish(&steps.finite);
-            let pairs: Vec<MachinePair> = (m.untaken_pairs())
-                .map(|(pair, untaken)| MachinePair {
-                    state: pair.state().name().to_string(),
-                    event: pair.event().path().to_string(),
-                    untaken,
-                })
-                .collect();
-            let mut unstated = std::mem::take(&mut steps.exit_losses);
-            let owed = untaken(
-                (&pairs, UntakenPair::Owed),
-                steps.transitions.keys(),
-                steps.refusals.iter().chain(&steps.exits),
-                (&finite_machine.fields, &finite_machine.inputs),
-            );
-            unstated.extend(owed.map(|pair| ModelLoss::Open {
-                state: pair.state.clone(),
-                event: pair.event.clone(),
-            }));
-            let state = machine_state(machine);
-            let (transitions, of): (Vec<MachineTransition>, Vec<_>) =
-                (std::mem::take(&mut steps.transitions).into_iter())
-                    .map(|(transition, (mut of, steps))| {
-                        of.push(state);
-                        (transition, (of, steps))
-                    })
-                    .unzip();
-            steps.losses.extend(finite_machine.losses);
-            (steps.losses).extend(unstated.iter().chain(&errors).cloned());
-
-            let rules: Vec<MachineRule> = (machine.rules())
-                .map(|r| {
-                    let wf = fact_mark.is_some_and(|mark| r.carries(mark));
-                    MachineRule {
-                        name: r.path(),
-                        must: r.is_must(),
-                        discharge: map_discharge(r.discharge(), wf),
-                    }
-                })
-                .collect();
-
-            let spec = MachineSpec {
-                name: machine.path(),
-                component: machine.home().map(|c| Declared::path(&c)),
-                refines: machine.refines().map(|p| p.path()),
-                state_fields,
-                phase_field: phase_field(machine),
-                finite_fields: finite_machine.fields,
-                inputs: finite_machine.inputs,
-                within: finite_machine.within,
-                within_whole: finite_machine.within_whole,
-                states,
-                initial,
-                terminal,
-                events: steps.events.into_iter().collect(),
-                transitions,
-                refusals: steps.refusals.into_iter().collect(),
-                exits: steps.exits.into_iter().collect(),
-                pairs,
-                rules,
-                invariants: finite_machine.invariants,
-                losses: steps.losses.into_iter().collect(),
-                unstated: unstated.into_iter().collect(),
-            };
-            specs.push((machine_key, spec, of));
-        }
-
-        specs
     }
 
     /// The nodes that hold the state of each machine the design declares: the record its state
@@ -915,13 +512,16 @@ impl Design {
         }
 
         // 2. Reachable `machine` transition obligations -> live execution trace coverage checks.
-        for (_, machine, of) in self.machines_of() {
+        for (_, machine, made_by) in self.machines_of() {
             let m_name = machine.name.to_string();
             let m_key = self
                 .resolve(&fair_edit::NodeName::written(&machine.name))
                 .ok();
-            let ids = machine.transition_ids();
-            for ((t, id), (of, _)) in machine.transitions.iter().zip(ids).zip(of) {
+            for (t, MadeBy { of, .. }) in machine.transitions.iter().zip(made_by) {
+                let mut id = format!("machine:{m_name}.{}.{}.{}", t.from, t.event, t.to);
+                if t.nth > 1 {
+                    id = format!("{id}#{}", t.nth);
+                }
                 let calls = if t.calls.is_empty() {
                     String::new()
                 } else {

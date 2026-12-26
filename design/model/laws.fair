@@ -1,28 +1,7 @@
 # fair
-use std.graph
 use std.sets
 use std.strings
-use language { MachineSpec, MachineTransition, StepFit, goes_by }
-
-section laws_of_a_search
-
-rule r_a_step_lands_where_a_transition_of_that_state_leads must then (
-  ∀ m ∈ LoweredMachine
-  · (
-    ∀ s ∈ ConcreteState
-    · ∀ n ∈ successors(m, s) · ∃ t ∈ m.transitions · t.from = s.phase ∧ t.to = n.phase
-  )
-)
-rule r_an_unguarded_step_is_never_stuck must then (
-  ∀ m ∈ LoweredMachine
-  · (
-    ∀ s ∈ ConcreteState
-    · ∀ t ∈ m.transitions · t.from = s.phase ∧ t.guard = none ∧ t.updates = {} ⇒ ¬ is_stuck(m, s)
-  )
-)
-rule r_interacting_goes_both_ways must then (
-  ∀ a, b ∈ LoweredMachine · interacts(a, b) ⇔ interacts(b, a)
-)
+use language { MachineSpec, StepFit, goes_by }
 
 section laws_of_a_trace
 

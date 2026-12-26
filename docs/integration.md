@@ -61,18 +61,18 @@ jobs:
         run: fair fmt --check design
       - name: Check
         run: fair check design
-      - name: Verify the state machines and run the probes
+      - name: Run the probes
         run: fair verify design --probes --require-coverage
 ```
 
 > [!NOTE]
-> The `v1.0.0` archive has no `fair questions`, and its JSON has no `files`. Its `fair check` does not report rules that cannot all hold where a state machine starts, or a step to another state that breaks a condition of the record. Its `fair verify` exits 0 for a design with nothing to verify, for a trace with no event, for a design with a file that does not parse, for a state machine that rests on an error of the design, and for full coverage by a probe that never ran. It also does not check the values in `fields`, and it refuses a trace line for an event that changes nothing. For what this page describes, build from source with `cargo install --locked --git https://github.com/Nebopolis/fair-lang fair-cli`.
+> The `v1.0.0` archive has no `fair questions`, and its JSON has no `files`. Its `fair check` does not report rules that cannot all hold where a state machine starts, or a step to another state that breaks a condition of the record. Its `fair verify` also searches each state machine and prints a line for it. It exits 0 for a design with nothing to verify, for a trace with no event, for a design with a file that does not parse, for a state machine that rests on an error of the design, and for full coverage by a probe that never ran. It also does not check the values in `fields`, and it refuses a trace line for an event that changes nothing. For what this page describes, build from source with `cargo install --locked --git https://github.com/Nebopolis/fair-lang fair-cli`.
 
 - `fair fmt --check` writes nothing. It names each file that `fair fmt` would change and exits 1. To repair that, run `fair fmt design` and commit the result with `design/meta/`. That folder holds the key of each part of the design, a fixed short name that stays when you rename the part.
 - `fair check` looks for mistakes and tries to prove each rule. An error or a warning fails it. A note does not. A rule that `fair` can neither prove nor refute is a warning, so it fails too.
-- `fair verify` walks through every state of each state machine in the design. With `--probes` it also runs the files in `verify/probes/`, next to `design/`.
+- `fair verify` compares the design with something outside it. With `--probes` it runs the files in `verify/probes/`, next to `design/`.
 
-`fair verify` exits 2 when it has nothing to do and when the design has an error, such as a line that does not parse or a name that stands for nothing. Drop `--probes --require-coverage` if your design has no probe file. Drop the whole last step if it has neither a probe file nor a state machine.
+`fair verify` exits 2 when it has nothing to do and when the design has an error, such as a line that does not parse or a name that stands for nothing. Drop the last step if your design has no probe file.
 
 You can run the same commands on your own computer first:
 
@@ -83,13 +83,11 @@ $ fair check examples/todo/design
 ...
 summary: 0 errors, 0 warnings, 6 notes in 4 .fair files
 $ fair verify examples/todo/design --probes --require-coverage
-[builtin-bfs] item_lifecycle: passed (5 states, 25 transitions, diameter 2)
-checked 1 machines in 4 .fair files
 [probe] [verified] rustc_version (toolchain rustc_version) = `rustc 1.100.1 (20ddd0171 2026-11-25)` version [source: https://www.rust-lang.org/]
 [probe] grounded 0/0 observed nodes
 ```
 
-`[builtin-bfs]` is the walk through a state machine. `diameter 2` says that every state is at most two steps from the first one. The last line counts the facts that the design marks as observed, and this design marks none. [Check the computer with probes](#check-the-computer-with-probes) explains them. The probe of this example asks for `rustc`, so it needs Rust on your computer.
+The last line counts the facts that the design marks as observed, and this design marks none. [Check the computer with probes](#check-the-computer-with-probes) explains them. The probe of this example asks for `rustc`, so it needs Rust on your computer.
 
 ### Read the exit code
 
@@ -194,10 +192,8 @@ $ cat door.jsonl
 {"machine": "door_life", "instance": "front", "state": "open", "event": "shut", "next": "closed"}
 {"machine": "door_life", "instance": "front", "state": "closed", "event": "bolt", "next": "locked"}
 $ fair verify examples/door/design --traces door.jsonl --require-coverage
-[builtin-bfs] door_life: passed (3 states, 3 transitions, diameter 1)
 [trace] door.jsonl: conformant (4 events, states 3/3, transitions 3/3)
   door_life: states 3/3, transitions 3/3
-checked 1 machines in 1 .fair files
 ```
 
 To use this in CI, let your tests write the trace and add a step after them that runs `fair verify design --traces trace.jsonl`. Add `--require-coverage` if your tests are meant to take every transition.
@@ -225,11 +221,9 @@ Change the third step of the trace so that shutting the door locks it:
 ```console
 $ sed 's/"event": "shut", "next": "closed"/"event": "shut", "next": "locked"/' door.jsonl > bad.jsonl
 $ fair verify examples/door/design --traces bad.jsonl
-[builtin-bfs] door_life: passed (3 states, 3 transitions, diameter 1)
 [trace] line 4: machine `door_life` has no transition `open` on `shut` → `locked`
 [trace] line 5: machine `door_life` instance `front` jumped from `locked` to `closed` before `bolt`
 [trace] door_life: uncovered reachable transition `open --(door_event.shut)--> closed`
-checked 1 machines in 1 .fair files
 [exit 1]
 ```
 
@@ -260,13 +254,11 @@ A trace that takes only some of the transitions passes. `fair` still lists the o
 ```console
 $ head -3 door.jsonl > short.jsonl
 $ fair verify examples/door/design --traces short.jsonl --require-coverage
-[builtin-bfs] door_life: passed (3 states, 3 transitions, diameter 1)
 [trace] door_life: uncovered reachable transition `closed --(door_event.bolt)--> locked`
 [trace] door_life: uncovered reachable transition `open --(door_event.shut)--> closed`
 [trace] short.jsonl: conformant (2 events, states 2/3, transitions 1/3)
   door_life: states 2/3, transitions 1/3
 [trace] door_life: uncovered state `locked`
-checked 1 machines in 1 .fair files
 [exit 1]
 ```
 
@@ -283,7 +275,6 @@ $ fair verify examples/todo/design --witnesses todo.jsonl
 wrote 74 covering witness events into todo.jsonl
 ...
 $ fair verify examples/todo/design --traces todo.jsonl
-[builtin-bfs] item_lifecycle: passed (5 states, 25 transitions, diameter 2)
 [trace] todo.jsonl: no mismatch, but not all is checked (74 events, states 5/5, transitions 25/25)
 [trace] item_lifecycle: not checked at 13 steps: a trace has no way to record `finished`
 ...
@@ -341,12 +332,11 @@ read 1 .fair files, 1 files written
 $ fair check limits/design
 summary: 0 errors, 0 warnings, 0 notes in 1 .fair files
 $ fair verify limits/design --probes --require-coverage
-checked 0 machines in 1 .fair files
 [probe] [verified] open_files (open_files_limit open_files) = `1048576` count [rule: r_enough_open_files] [source: https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ulimit.html]
 [probe] grounded 2/2 observed nodes
 ```
 
-The number is the limit of the computer that ran it, so yours can differ. `checked 0 machines` says that this design has no state machine.
+The number is the limit of the computer that ran it, so yours can differ.
 
 ### What a probe file holds
 
@@ -387,7 +377,6 @@ Ask for more than your computer gives to see a contradiction:
 ```console
 $ sed -i 's/expect_min = 256/expect_min = 9000000/' limits/verify/probes/01_open_files.toml
 $ fair verify limits/design --probes
-checked 0 machines in 1 .fair files
 [probe] [contradicted] open_files (open_files_limit open_files) = `1048576` count [rule: r_enough_open_files] [source: https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ulimit.html] observed 1048576 < expect_min 9000000
 ...
 [probe] grounded 0/2 observed nodes
@@ -419,7 +408,7 @@ A probe with `table = "sizes"` goes to `meta/sizes.tsv` instead, with its node, 
 
 ## Use the checker as a library
 
-`fair-lang` reads, checks and formats designs, and `fair-os` reads the files from disk. `fair-model` runs state machines, traces and probes, so a Rust test can check a trace without starting `fair`. [The API page](api.md) shows how to add the crates and has complete programs.
+`fair-lang` reads, checks and formats designs, and `fair-os` reads the files from disk. `fair-model` checks traces and runs probes, so a Rust test can check a trace without starting `fair`. [The API page](api.md) shows how to add the crates and has complete programs.
 
 ## Declare a deliverable kind of your own
 

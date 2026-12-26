@@ -176,9 +176,9 @@ impl<'j, 'd> Gathering<'j, 'd> {
     /// makes a transition none takes: whether it finds one.
     fn searches(&mut self) -> bool {
         let left: Vec<usize> = self.left().collect();
-        for step in left.into_iter().flat_map(|at| &self.one.made_by[at]) {
-            if self.searched.insert(*step)
-                && let Some(run) = self.search(*step)
+        for step in left.into_iter().map(|at| self.one.made_by[at]) {
+            if self.searched.insert(step)
+                && let Some(run) = self.search(step)
             {
                 self.add(run);
                 return true;
@@ -193,14 +193,13 @@ impl<'j, 'd> Gathering<'j, 'd> {
         let transition = self.transition(at);
         let none = Fields::new();
         let known = (run.map_or(&none, RunFound::last), &none);
-        let filled = self.one.made_by[at].iter().find_map(|step| {
-            let state = |name: &str| {
-                let mut each = step.machine().states();
-                each.find(|one| one.name().as_str() == name)
-            };
-            let way = (state(&transition.from)?, state(&transition.to)?);
-            (self.judge).filled((*step, &transition.event), way, known)
-        })?;
+        let step = self.one.made_by[at];
+        let state = |name: &str| {
+            let mut each = step.machine().states();
+            each.find(|one| one.name().as_str() == name)
+        };
+        let way = (state(&transition.from)?, state(&transition.to)?);
+        let filled = (self.judge).filled((step, &transition.event), way, known)?;
         Some(RunFound::with(run.cloned(), (&transition.from, at), filled))
     }
 
@@ -223,7 +222,7 @@ impl<'j, 'd> Gathering<'j, 'd> {
                 let transition = self.transition(*at);
                 transition.from == from.as_str()
                     && transition.to == to.as_str()
-                    && self.one.made_by[*at].contains(&step)
+                    && self.one.made_by[*at] == step
             });
             let (at, filled) = goes.find_map(|at| {
                 let taken = (step, self.transition(at).event.as_str());

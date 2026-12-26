@@ -30,7 +30,7 @@ The check turns the rules of a design into goals, which are questions such as wh
 |---|---|---|
 | Read, check, format or edit a design | `fair-lang` | `Design` |
 | Read a design from disk, or run a program with a time limit | `fair-os` | `WorkingTree`, `Run` |
-| Check a state machine, or a trace, which is a record of the steps a program took | `fair-model` | `check_design`, `trace_report` |
+| Check a trace, which is a record of the steps a program took | `fair-model` | `trace_report` |
 | Run a probe, which is a file that names a command to run and what its output must say | `fair-model` | `run_probe` |
 | Compare the prover's answers with those of Z3 | `fair-model` | `Z3` |
 | Hand the goals to a prover of your own | `fair-core` | `question::Questions` |
@@ -438,28 +438,20 @@ Use `Design::taken` for text that a person or another program wrote. Read each f
 
 ## State machines
 
-A machine is a set of states and the steps between them. `Design::machines` gives each machine as a `MachineSpec`, with its states, its events, its transitions, their guards (the conditions they need), its rules and its exits (the steps that end a run). `lower_design(&design)` of `fair-model` gives each machine as a `LoweredMachine`, which the checkers read. Its field `stays` lists each state and event on which `otherwise stay` may leave the machine as it is. A `LoweredMachine` also holds the machine as text for TLA+, a specification language: the module in `tla`, and in `cfg` the configuration for its model checker TLC.
+A machine is a set of states and the steps between them. `Design::machines` gives each machine as a `MachineSpec`, with its states, the fields of its state record and its transitions. A `MachineTransition` is one case the design writes, for one state it leaves, one event and one state it goes to. Several cases can have the same states and event, for example with different guards (the conditions they need). `nth` tells them apart, from 1 in the order the design writes them.
 
-`Design::errors` gives each error of the design that is found without a proof, such as a line that does not parse, a name that stands for nothing or a type that does not fit. An error can hide part of any machine, so each machine of a design with an error rests on all of them. `Design::machines` and `lower_design` still give these machines, with only what could be read.
+`Design::check` decides whether the steps of a machine keep its rules and whether it can get stuck. The rest of this section compares a machine with the steps a program took.
 
-- `losses` of `MachineSpec` lists what the model of the machine leaves out, each as a `ModelLoss` of `fair-lang`. An error is a `ModelLoss::Error`, with its place in `at` and its text in `error`.
-- `errors()` of `MachineSpec` and the field `errors` of `LoweredMachine` give only the errors, as text.
+`Design::errors` gives each error of the design that is found without a proof, such as a line that does not parse, a name that stands for nothing or a type that does not fit. An error can hide part of any machine, so each machine of a design with an error rests on all of them. `Design::machines` still gives these machines, with only what could be read, and `errors` of `MachineSpec` lists the errors as text. Then `trace_report` gives an `UnknownMachine` for each step, and `covering_traces` gives no run and lists each transition as `untaken`.
 
-No check answers for a machine that has `errors`. A `ModelChecker` and `check_interacting_products` give `Unavailable`, `trace_report` gives an `UnknownMachine` for each step, and `covering_traces` gives no run and lists each transition as `untaken`.
-
-The checkers do not look at the rules of the design that no machine has. So call `Design::check` first, and go on only where the design passes.
-
-This program checks each machine. It then writes a trace and compares it with the machine, as [Traces](#traces) explains. Copy [`examples/door`](../examples/door/) beside `refund`, and save the program as `src/bin/verify.rs`.
+This program lists each machine. It then writes a trace and compares it with the machine, as [Traces](#traces) explains. Copy [`examples/door`](../examples/door/) beside `refund`, and save the program as `src/bin/verify.rs`.
 
 ```rust
 use std::error::Error;
 use std::path::PathBuf;
 
 use fair_lang::{Declarations, Design, Kinds, Std};
-use fair_model::{
-    BuiltinChecker, CheckOutcome, TraceActions, TraceEvent, check_design,
-    check_interacting_products, covering_traces, format_jsonl_trace, trace_report,
-};
+use fair_model::{TraceActions, TraceEvent, covering_traces, format_jsonl_trace, trace_report};
 use fair_os::WorkingTree;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -468,35 +460,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     let tree = WorkingTree::at(PathBuf::from(project));
     let design = Design::read(&std, &tree)?;
 
-    // Every machine of the design, each with what the search found.
-    let verified = check_design(&design, &BuiltinChecker);
-    for (machine, outcome) in &verified {
-        match outcome {
-            CheckOutcome::Passed {
-                distinct_states,
-                transitions_explored,
-                ..
-            } => {
-                let name = &machine.source_name;
-                println!("{name}: {distinct_states} states, {transitions_explored} transitions");
-            }
-            other => println!("{}: {other:?}", machine.source_name),
-        }
-    }
-    let machines: Vec<_> = verified.into_iter().map(|(machine, _)| machine).collect();
-    for (names, outcome) in check_interacting_products(&machines, 100_000) {
-        println!("{}: {outcome:?}", names.join(" with "));
-    }
-
     // Holds recorded steps against every machine of the design.
     let judge = design.judge(|_| true);
+    for machine in judge.machines() {
+        let (states, transitions) = (machine.states.len(), machine.transitions.len());
+        println!("{}: {states} states, {transitions} transitions", machine.name);
+    }
 
     // Runs that together take each transition, as a trace a test can replay.
     let mut runs: Vec<TraceEvent> = Vec::new();
     for nth in 0..judge.machines().count() {
         let traces = covering_traces(&judge, nth);
         for left in &traces.untaken {
-            println!("no run takes `{}` on `{}`", left.from, left.event);
+            println!("no run takes `{left}`");
         }
         runs.extend(traces.runs.into_iter().flatten());
     }
@@ -541,22 +517,6 @@ line 2: IllegalTransition: machine `door_life` has no transition `locked` on `un
 ```
 
 The last two lines are about the wrong step, which has two faults. Its run does not start in an initial state, and `locked` has no transition on `unlatch`.
-
-`ModelChecker` is the trait of a model checker, a program that visits the states a machine can reach. `check_design(&design, &checker)` runs one over every machine. `BuiltinChecker` needs no other program. `TlcChecker` runs TLC from the path in its field `jar`, which needs `java`, or the program `tlc` on your `PATH` where `jar` is `None`. Its verdicts have an empty `trace`.
-
-| `CheckOutcome` | Meaning |
-|---|---|
-| `Passed { .. }` | No reachable state is wrong or stuck. Look at three fields before you rely on it: `unreachable_states`, `trap_cycles` (loops that reach neither a `terminal` state nor an exit, looked for only where the machine has a `terminal` state), and `cut`, which is not `None` where the search stopped at a limit. |
-| `Deadlock { state, trace }` | The machine is stuck in a state the design does not mark as `terminal`: no transition and no exit is open there. `trace` leads to it. A machine that has exits and no transition is not looked at for this. |
-| `Violation { property, trace }` | A rule breaks. `trace` leads to the state. |
-| `Undecided { found, trace }` | The checker found a deadlock or a broken rule, `found`, only through a start or a step that the model does not read whole. The design may not have it, and `Design::check` decides it. |
-| `Unavailable { reason }` | The checker gave no answer, and `reason` says why. It could not run, for example because TLC is not installed, or the design has an error. |
-
-`Unavailable` is not a pass. `fair verify` exits 2 for it. It exits 1 for a `Passed` whose `cut` is not `None`. `Undecided` is no pass either, and `fair verify` prints it and exits 0.
-
-### Machines that share events
-
-`check_interacting_products(&machines, max_states)` explores the joint states of machines that share an event or call one another. For each such group it gives the names of the machines and a `ProductOutcome`. `Deadlock` names the joint state in which the group is stuck. `Passed` has a field `truncated`, which is true where the search stopped at `max_states`. `Unavailable` says that the design has an error. A machine that interacts with no other is in no group, so the run above prints none.
 
 ## Traces
 

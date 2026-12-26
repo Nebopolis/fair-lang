@@ -402,30 +402,15 @@ record MachineModel {
   op overlaps(self, step: Step, other: Step, state: VariantId, event: Event) → bool = (
     step.at ≠ other.at ∧ step ∈ self.takers(state, event) ∧ other ∈ self.takers(state, event)
   )
-  op untaken(self, state: VariantId, event: Event, brought: bool) → UntakenPair = (
-    match (event, self.otherwise, state ∈ self.terminal, brought)
-    | (Event.variant { etc }, Otherwise { stays = true, etc }, _, _) → UntakenPair.stays
-    | (Event.op { etc }, Otherwise { refuses = true, etc }, _, _) → UntakenPair.refused
-    | (_, _, true, _) → UntakenPair.kept
-    | (_, _, _, false) → UntakenPair.not_brought
-    | _ → UntakenPair.owed
+  op answers(self, event: Event) → bool = (
+    match event
+    | Event.variant { etc } → self.otherwise.stays
+    | Event.op { etc } → self.otherwise.refuses
+  )
+  op owes(self, state: VariantId, event: Event, brought: bool) → bool = (
+    brought ∧ state ∉ self.terminal ∧ ¬ self.answers(event)
   )
 
-pub enum UntakenPair = stays | refused | kept | not_brought | owed
-
-rule r_only_what_something_brings_is_owed must then (
-  ∀ model ∈ MachineModel
-  · (
-    ∀ state ∈ VariantId
-    · (
-      ∀ event ∈ Event
-      · (
-        ∀ brought ∈ bool
-        · model.untaken(state, event, brought) = UntakenPair.owed ⇒ brought ∧ state ∉ model.terminal
-      )
-    )
-  )
-)
 rule r_what_the_line_implies_takes_no_pair must then (
   ∀ model ∈ MachineModel
   · (

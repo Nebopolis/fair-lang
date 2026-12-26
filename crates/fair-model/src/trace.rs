@@ -798,7 +798,7 @@ fn one_known(machines: &[&MachineSpec], name: &str) -> Result<usize, String> {
             format!("`{name}` may be each of {}", each.join(", "))
         });
     };
-    let errors: Vec<String> = machines[m_idx].errors().collect();
+    let errors = &machines[m_idx].errors;
     if errors.is_empty() {
         Ok(m_idx)
     } else {
@@ -930,7 +930,7 @@ pub fn covering_traces(judge: &Judge<'_>, nth: usize) -> CoveringTraces {
     let Some(machine) = judge.machines().nth(nth) else {
         return traces;
     };
-    if machine.errors().next().is_some() {
+    if !machine.errors.is_empty() {
         traces.untaken.clone_from(&machine.transitions);
         return traces;
     }

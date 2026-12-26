@@ -14,7 +14,7 @@ use fair_model::TraceMismatchKind::{
 };
 use fair_model::{
     TraceEvent, TraceFieldValue, TraceGapKind, TraceMismatchKind, TraceReport, covering_traces,
-    format_jsonl_trace, verify_jsonl_trace, verify_jsonl_trace_report,
+    format_jsonl_trace, uncovered_reachable, verify_jsonl_trace, verify_jsonl_trace_report,
 };
 
 /// The design of one file, `m/m.fair`, that says `src`.
@@ -844,4 +844,38 @@ machine m over lamp.phase on event initial off otherwise stay
         .collect();
     assert_eq!(untaken, BTreeMap::from([("lit", "broken")]));
     assert_eq!(traces.runs.len(), 1);
+}
+
+#[test]
+fn two_cases_between_the_same_states_are_covered_one_by_one() {
+    let design = design(
+        "\
+# fair
+enum phase = cold | hot
+enum event = heat | cool
+record stove { phase: phase, power: int }
+machine m over stove.phase on event initial cold otherwise stay
+  cold on heat
+    | power > 3 → hot
+    | or → hot
+  hot on cool → cold
+",
+    );
+    let judge = judge(&design);
+    let machine = judge.machines().next().unwrap();
+    let left_by = |power: i64| {
+        let step = |state: &str, event: &str, next: &str| {
+            TraceEvent::step("m.m", Some("g"), state, event, next)
+                .with_field("power", TraceFieldValue::Int(power))
+        };
+        let events = [step("cold", "INIT", "cold"), step("cold", "heat", "hot")];
+        let text = format_jsonl_trace(&events).unwrap();
+        let report = verify_jsonl_trace_report(&judge, &text);
+        assert_eq!(report.mismatches, Vec::new());
+        let left = uncovered_reachable(machine, &[report]);
+        left.iter().map(ToString::to_string).collect::<Vec<_>>()
+    };
+    let cool = "hot --(m.event.cool)--> cold";
+    assert_eq!(left_by(5), ["cold --(m.event.heat)--> hot #2", cool]);
+    assert_eq!(left_by(1), ["cold --(m.event.heat)--> hot", cool]);
 }

@@ -1,6 +1,6 @@
 [package]
 name = "fair-model"
-description = "TLA+ lowering, explicit-state BFS model checking, JSONL execution trace conformance, and real-world probes for .fair designs"
+description = "JSONL execution trace conformance, real-world probes, and a second prover's answers for .fair designs"
 license = "MIT OR Apache-2.0"
 version.workspace = true
 edition.workspace = true
