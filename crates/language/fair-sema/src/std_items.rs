@@ -149,6 +149,10 @@ pub struct Vocab {
     pub(crate) attr: AttrRoles,
     /// The mark of an effect whose call steps a machine, with its fields.
     pub(crate) step_of: StepOfRoles,
+    /// The mark of a machine that says where a run of it may rest.
+    pub(crate) rests: RecordId,
+    /// The states it names.
+    pub(crate) rests_at: FieldId,
     /// The mark of a flow that delivers the newest item of each key.
     pub(crate) latest: RecordId,
     /// The records a wire spells a member's name by.
@@ -249,6 +253,8 @@ impl Vocab {
             send: ModelRole::send(&model),
             attr,
             step_of,
+            rests: ModelRole::rests(&model),
+            rests_at: ModelRole::rests_at(&model),
             latest: ModelRole::latest(&model),
             wire,
             law: InterpRole::law(&interp),

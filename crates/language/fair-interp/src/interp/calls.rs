@@ -1419,6 +1419,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
                         };
                         said
                     }
+                    Pin::Tried(nth) => {
+                        let given: Vec<_> = args.iter().map(|(_, arg)| arg.clone()).collect();
+                        let Some(value) = s.tried_at((of, *nth), &given, t.ty(), w)? else {
+                            continue;
+                        };
+                        Held {
+                            says: w.truth_of(true),
+                            same: s.equal(applied.clone(), value, t.at(), w)?,
+                        }
+                    }
                 };
                 let here = w.and(free.clone(), says.clone());
                 all.push(w.implies(here, same));

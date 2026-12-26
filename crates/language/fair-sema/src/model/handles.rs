@@ -37,7 +37,7 @@ use super::place::{Place, Reach, ReachAt, ReachesAll};
 use super::reach::Times;
 use super::{HasMachines as _, Modelled};
 use fair_types::kind::TyId;
-use fair_value::EvalValue;
+use fair_value::{EvalValue, ValueOf};
 
 /// A modelled machine.
 #[derive(Clone, Copy, Debug)]
@@ -121,6 +121,13 @@ impl<'m> State<'m> {
     #[must_use]
     pub fn is_terminal(&self) -> bool {
         (self.machine.of.line.terminal.as_ref()).is_ok_and(|ends| ends.contains(&self.id))
+    }
+
+    /// Whether a run may stay in it for good: it is terminal, or its machine
+    /// says by `via rests` that a run may rest there.
+    #[must_use]
+    pub fn may_stay(&self) -> bool {
+        self.is_terminal() || self.machine.rests().contains(&self.id)
     }
 
     /// The error a goal about it rests on: its machine's cases, initial or
@@ -727,7 +734,26 @@ impl<'m> MachineRef<'m> {
         StateNth::each(&machine.of.sort).map(move |(nth, id)| State { machine, nth, id })
     }
 
-    /// Each state its initial and terminal states name that is none of its states.
+    /// The states `via rests` on it names: none where it carries none, or one
+    /// whose value does not read.
+    fn rests(&self) -> BTreeSet<VariantId> {
+        let model = self.model;
+        let (rests, at) = (model.vocab().rests, model.vocab().rests_at);
+        let at = Declared::<kind::Field>::of(model, at.symbol());
+        let written = (self.declared().attrs())
+            .find(|attr| attr.record().id() == rests)
+            .and_then(|attr| attr.gives(at))
+            .and_then(|term| term.written(model.signed().names(), model.signed()))
+            .and_then(|written| written.into_whole().ok());
+        let Some(ValueOf::Set(each)) = written else {
+            return BTreeSet::new();
+        };
+        (each.iter())
+            .filter_map(|state| VariantId::of(state.named()?))
+            .collect()
+    }
+
+    /// Each state its line and `via rests` name that is none of its states.
     pub fn misnamed(&self) -> impl Iterator<Item = Declared<'m, kind::Variant>> + use<'m> {
         let machine = *self;
         let initial = (machine.of.line.initial.as_ref().into_iter()).flat_map(StateSet::each);
@@ -735,6 +761,7 @@ impl<'m> MachineRef<'m> {
         initial
             .chain(terminal)
             .copied()
+            .chain(machine.rests())
             .filter(move |id| machine.state_of(*id).is_none())
             .map(move |id| Declared::of(machine.model, id.symbol()))
     }
@@ -791,10 +818,11 @@ impl<'m> MachineRef<'m> {
         ))
     }
 
-    /// Whether a run of it can end: it has a terminal state, or a step exits.
+    /// Whether a run of it has an end to come to: a state it may stay in, or a
+    /// step that exits.
     #[must_use]
     pub fn has_end(&self) -> bool {
-        self.states().any(|state| state.is_terminal()) || self.steps().any(|step| step.exits())
+        self.states().any(|state| state.may_stay()) || self.steps().any(|step| step.exits())
     }
 
     /// Its initial states, or empty when its line's initial state did not read.

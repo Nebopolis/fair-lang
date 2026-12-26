@@ -156,7 +156,7 @@ pub(crate) enum AttrsCode {
     #[codes(code = "widens", severity = Error)]
     Widens,
     /// A narrowing the checker cannot decide.
-    #[codes(code = "undecided", severity = Warning)]
+    #[codes(code = "undecided", severity = Error)]
     Undecided,
 }
 
@@ -169,7 +169,7 @@ pub(crate) enum ModelCode {
     #[codes(code = "breaks", graded)]
     Breaks,
     /// A rule the checker cannot decide on a value.
-    #[codes(code = "undecided", severity = Warning)]
+    #[codes(code = "undecided", severity = Error)]
     Undecided,
 }
 
@@ -195,7 +195,7 @@ pub(crate) enum StepsCode {
     #[codes(code = "breaks", graded)]
     Breaks,
     /// A rule the checker cannot decide after a step.
-    #[codes(code = "undecided", severity = Warning)]
+    #[codes(code = "undecided", severity = Error)]
     Undecided,
     /// A rule nothing is asked of: no step takes what its `when` names, or
     /// no check reads it.
@@ -209,7 +209,7 @@ pub(crate) enum StepsCode {
     /// A law that states what a function or an op with no body gives, which
     /// no body of the design shows, and of which the search did not decide
     /// whether it can hold with what else the design states.
-    #[codes(code = "stated_undecided", severity = Gap)]
+    #[codes(code = "stated_undecided", severity = Error)]
     StatedUndecided,
     /// A rule or a law that holds at each value up to the size `via upto`
     /// states it is checked to, and is not shown past it.
@@ -272,7 +272,7 @@ pub(crate) enum CompositionCode {
     #[codes(code = "breaks", graded)]
     Breaks,
     /// A rule the checker cannot decide across instances.
-    #[codes(code = "undecided", severity = Warning)]
+    #[codes(code = "undecided", severity = Error)]
     Undecided,
 }
 
@@ -288,7 +288,7 @@ pub(crate) enum SecretsCode {
     Logged,
     /// A value that says where a secret may go, or what a log holds, which
     /// did not compute, so where the secret goes was not checked.
-    #[codes(code = "undecided", severity = Warning)]
+    #[codes(code = "undecided", severity = Error)]
     Undecided,
 }
 
@@ -314,7 +314,7 @@ pub(crate) enum WorldCode {
     Overlap,
     /// A value of a fact, an observed value or an outside, which did not
     /// compute, so it was not checked.
-    #[codes(code = "undecided", severity = Warning)]
+    #[codes(code = "undecided", severity = Error)]
     Undecided,
 }
 
@@ -329,7 +329,7 @@ pub(crate) enum LevelsCode {
     #[codes(code = "reach", severity = Error)]
     Reach,
     /// A folder's level that did not compute, so the folder was read as detail.
-    #[codes(code = "undecided", severity = Warning)]
+    #[codes(code = "undecided", severity = Error)]
     Undecided,
 }
 
@@ -350,7 +350,7 @@ pub(crate) enum RefinementCode {
     #[codes(code = "unlisted_boundary", severity = Error)]
     UnlistedBoundary,
     /// A component whose `world.part_of` did not compute, so what it refines was not checked.
-    #[codes(code = "undecided", severity = Warning)]
+    #[codes(code = "undecided", severity = Error)]
     Undecided,
 }
 
@@ -362,7 +362,7 @@ pub(crate) enum JourneysCode {
     #[codes(code = "broken", severity = Error)]
     Broken,
     /// A journey that did not compute, so its path was not looked for.
-    #[codes(code = "undecided", severity = Warning)]
+    #[codes(code = "undecided", severity = Error)]
     Undecided,
 }
 
@@ -386,7 +386,7 @@ pub(crate) enum FramesCode {
     Writes,
     /// A frame that did not compute, so the component's writes were not
     /// checked.
-    #[codes(code = "undecided", severity = Warning)]
+    #[codes(code = "undecided", severity = Error)]
     Undecided,
 }
 
@@ -463,7 +463,7 @@ pub(crate) enum CostCode {
     /// A command whose body or budget has no meaning the check reads, a
     /// field whose union joins nothing, or a tolerance that names a field
     /// whose factor makes no breach of its kind it covers, or names none.
-    #[codes(code = "undecided", severity = Warning)]
+    #[codes(code = "undecided", severity = Error)]
     Undecided,
 }
 
@@ -486,7 +486,7 @@ pub(crate) enum DeliverCode {
     Check,
     /// A value of a deliverable or a check, which did not compute, so it
     /// was not checked and declares nothing.
-    #[codes(code = "undecided", severity = Warning)]
+    #[codes(code = "undecided", severity = Error)]
     Undecided,
 }
 

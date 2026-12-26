@@ -62,6 +62,8 @@ pub(super) enum Pin {
     /// What this equation of the rule, by its place among those that define
     /// something, says it gives.
     Law(RuleId, usize),
+    /// This one of the few values that may meet all that is stated of it.
+    Tried(usize),
 }
 
 /// What a question holds the calls of what no body gives to: one value a

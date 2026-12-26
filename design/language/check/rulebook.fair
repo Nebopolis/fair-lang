@@ -68,7 +68,7 @@ fn warns(when_found: bool, spelled: text) → set[SaidCode] = (
 fn found_of(seen: Seen) → set[SaidCode] = (
   match seen
   | Seen.command { @reading, @covering, etc } → cost_found(reading, covering)
-  | Seen.tolerance { @tolerance, @covered, @all_weighed } → warns(
+  | Seen.tolerance { @tolerance, @covered, @all_weighed } → errs(
     all_weighed ∧ is_stale(tolerance, covered),
     "cost.undecided"
   )
@@ -102,7 +102,7 @@ fn found_of(seen: Seen) → set[SaidCode] = (
     each fault ∈ route_faults(route) · ("surface." ++ name_of(fault), Severity.error)
   )
   | Seen.journey { @journey } → errs(¬ arrives(journey), "journeys.broken")
-  | Seen.unread { @looking } → warns(true, name_of(looking) ++ ".undecided")
+  | Seen.unread { @looking } → errs(true, name_of(looking) ++ ".undecided")
   | Seen.carried_line { @line, @meets_a_capacity_or_quota } → (
     errs(rate_of(line) = Rate.grows ∧ meets_a_capacity_or_quota, "load.unbounded")
     ∪ warns(hides_growth(line) ∧ rate_of(line) = Rate.grows, "load.conflict")

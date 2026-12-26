@@ -2493,3 +2493,26 @@ effect needs reads flag, n writes b
   rule r_needs must when flag then n
 machine m over job.s on ev initial own terminal done
   own on t_go → done do shake, needs
+
+=== u12_a_rule_one_value_always_meets
+type nat = int where 0 ≤ self
+fn weigh(n: int) → int ∈ int
+rule t_floor must then ∀ n ∈ int · weigh(n) ≥ 0
+fn grows(n: int) → int ∈ int
+rule t_above must then ∀ n ∈ int · grows(n) > n
+fn size_of(t: text) → int ∈ int
+rule t_size must then ∀ t ∈ text · size_of(t) ≥ length(t)
+fn told(n: int) → text ∈ text
+rule t_starts must then ∀ n ∈ int · starts_with(told(n), "a")
+fn step(n: int) → int ∈ int
+rule t_step must then ∀ n ∈ int · step(n + 1) > step(n)
+fn down(n: nat) → nat ∈ nat
+rule f_down must then ∀ n ∈ nat · down(n) < n
+fn same(n: int) → int ∈ int
+rule f_same must then ∀ n ∈ int · same(n) = same(n) + 1
+fn clash(n: int) → int ∈ int
+rule f_clash must then ∀ n ∈ int · clash(n) ≥ n
+rule f_clash_too must then ∀ n ∈ int · clash(n) ≤ 3
+fn low(n: int) → int ∈ int
+rule t_low must then ∀ n ∈ int · low(n) ≤ n
+rule t_low_too must then ∀ n ∈ int · low(n) < 5

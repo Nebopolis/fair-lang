@@ -12,11 +12,11 @@ use fair_value::{EvalValue, Interim};
 
 use super::atom::{Atom, AtomOf};
 use super::calls::called_bounds;
-use super::forms::undecided_limits;
+use super::forms::{law_plan, undecided_limits};
 use super::handles::{ArmOf, PartOf, Why};
 use super::laws::{Defined, PromisedCall};
 use super::machine::opened_rule;
-use super::session::{LocalBound, Meant, Session, Truthful};
+use super::session::{Keeps, LocalBound, Meant, Opens, Session, Truthful};
 use super::sorts::Shape;
 use super::theory::World;
 use super::truths;
@@ -24,15 +24,114 @@ use super::truths;
 /// The most values of a call that are tried.
 const TRIED: usize = 16;
 
+/// How many of the least values of its type are among them.
+const LEAST: usize = 2;
+
 /// How deep in its type a value is made.
 const DEPTH: usize = 3;
 
 /// What one body states of what a call gives.
 struct Stating<'m> {
     params: Box<[LocalRef<'m>]>,
-    /// The local that is what the call gives.
-    gives: Option<LocalRef<'m>>,
+    /// What it reads as what the call gives.
+    gives: Option<Gives<'m>>,
     terms: Vec<TermRef<'m>>,
+}
+
+/// How a body reads what a call gives.
+#[derive(Clone, Copy)]
+enum Gives<'m> {
+    /// As this local of a contract.
+    Local(LocalRef<'m>),
+    /// By a call of it at the body's own variables, as this term is.
+    Call(TermRef<'m>),
+}
+
+impl<'m> Gives<'m> {
+    /// Whether `term` reads it.
+    fn is_read_by(self, term: TermRef<'m>) -> bool {
+        match (self, term.form()) {
+            (Gives::Local(own), Form::Local(local)) => local == own,
+            (Gives::Call(own), Form::Call(callee, ..)) => {
+                matches!(own.form(), Form::Call(of, ..) if of == callee)
+                    && variables(own) == variables(term)
+            }
+            _ => false,
+        }
+    }
+}
+
+/// The variables the call `term` is made at, none where it is made at
+/// anything else or at one twice.
+fn variables<'m>(term: TermRef<'m>) -> Option<Box<[LocalRef<'m>]>> {
+    let Form::Call(_, _, args) = term.form() else {
+        return None;
+    };
+    let mut locals = Vec::with_capacity(args.len());
+    for arg in &args {
+        match arg.same_value().form() {
+            Form::Local(local) if !locals.contains(&local) => locals.push(local),
+            _ => return None,
+        }
+    }
+    Some(locals.into())
+}
+
+/// What the design's rule `rule` states of a call of `of` at variables of its
+/// own, none where it reads no such call.
+fn stated_by(model: &Modelled, rule: RuleId, of: ReadBy) -> Option<Stating<'_>> {
+    let plan = law_plan(model.handle::<kind::Rule>(rule).given_law()?);
+    let terms: Vec<_> = plan.guards.into_iter().chain([plan.body]).collect();
+    let calls = terms.iter().flat_map(|term| term.descendants());
+    let (call, params) = calls
+        .filter(|term| {
+            matches!(term.form(), Form::Call(callee, ..)
+                if callee.read_by(model.signed().sigs()) == Some(of))
+        })
+        .find_map(|term| Some((term, variables(term)?)))?;
+    Some(Stating {
+        params,
+        gives: Some(Gives::Call(call)),
+        terms,
+    })
+}
+
+/// One value every call of a thing may give: a term of what is stated of it,
+/// or the number that lies this far from it.
+struct Beside<'m> {
+    named: Named<'m>,
+    by: i8,
+}
+
+/// The values that the contract of `of`, and the rules `rules` of the design,
+/// set beside what a call of it gives, then the other terms they read of what
+/// it takes. None reads what no body gives.
+fn beside(model: &Modelled, of: ReadBy, rules: impl Iterator<Item = RuleId>) -> Vec<Beside<'_>> {
+    let own = of.callable().and_then(|of| stating(model, of));
+    let ruled = rules.filter_map(|rule| stated_by(model, rule, of));
+    let stated = own.into_iter().flatten().chain(ruled);
+    let named = stated.flat_map(|one| one.named());
+    let is_given = |one: &Named<'_>| {
+        one.beside.as_ref().is_none_or(Vec::is_empty) && model.open_reads([one.term]).is_empty()
+    };
+    let (mut first, others): (Vec<_>, Vec<_>) = (named.filter(is_given))
+        .flat_map(|named| {
+            let by: &[i8] = if named.strict { &[1, -1] } else { &[0] };
+            by.iter().map(move |by| Beside {
+                named: named.clone(),
+                by: *by,
+            })
+        })
+        .partition(|one| one.named.beside.is_some());
+    first.extend(others);
+    first.truncate(TRIED - LEAST);
+    first
+}
+
+/// How many values [`Session::tried_at`] knows for a call of `of`, of which
+/// `rules` state something.
+pub(super) fn tries(model: &Modelled, of: ReadBy, rules: impl Iterator<Item = RuleId>) -> usize {
+    beside(model, of, rules).len() + LEAST
 }
 
 /// A term of a contract that reads the call's inputs alone.
@@ -57,7 +156,7 @@ fn stating(model: &Modelled, of: Callable) -> Option<Vec<Stating<'_>>> {
         let cond = limits.holds;
         all.push(Stating {
             params: body.params(),
-            gives: cond.as_ref().map(|cond| cond.it),
+            gives: cond.as_ref().map(|cond| Gives::Local(cond.it)),
             terms: cond.map(|cond| cond.holds).into_iter().collect(),
         });
     }
@@ -65,7 +164,7 @@ fn stating(model: &Modelled, of: Callable) -> Option<Vec<Stating<'_>>> {
         let contract = opened_rule(model, rule).ok()?;
         all.push(Stating {
             params: contract.params(),
-            gives: contract.result(),
+            gives: contract.result().map(Gives::Local),
             terms: (contract.when().into_iter())
                 .chain([contract.then()])
                 .collect(),
@@ -75,16 +174,17 @@ fn stating(model: &Modelled, of: Callable) -> Option<Vec<Stating<'_>>> {
 }
 
 /// The fields that lead from `whole` to the part of it `term` is.
-fn part_of<'m>(term: TermRef<'m>, whole: LocalRef<'m>) -> Option<Vec<FieldId>> {
-    match term.same_value().form() {
-        Form::Local(local) => (local == whole).then(Vec::new),
-        Form::Op(Operation::Field(field, of)) => {
-            let mut path = part_of(of, whole)?;
-            path.push(field);
-            Some(path)
-        }
-        _ => None,
+fn part_of<'m>(term: TermRef<'m>, whole: Gives<'m>) -> Option<Vec<FieldId>> {
+    let term = term.same_value();
+    if whole.is_read_by(term) {
+        return Some(Vec::new());
     }
+    let Form::Op(Operation::Field(field, of)) = term.form() else {
+        return None;
+    };
+    let mut path = part_of(of, whole)?;
+    path.push(field);
+    Some(path)
 }
 
 impl<'m> Stating<'m> {
@@ -175,6 +275,48 @@ fn picks(counts: &[usize], most: usize) -> Vec<Vec<usize>> {
 }
 
 impl<'m, W: World<'m>> Session<'m, W> {
+    /// The value `nth` of those tried for every call of `of`, for one at
+    /// `args` that gives a value of `ty`. The same term or constant is read at
+    /// each call, so what it gives is a function of what the call takes. None
+    /// where it is of another type.
+    pub(super) fn tried_at(
+        &mut self,
+        (of, nth): (ReadBy, usize),
+        args: &[Meant<'m, W>],
+        ty: TyId,
+        w: &mut W,
+    ) -> Result<Option<Meant<'m, W>>, Why> {
+        let (model, ty) = (self.model, self.resolved(ty));
+        let named = [of.symbol()];
+        let set = beside(model, of, self.within.laws().stating(&named));
+        let Some(Beside { named, by }) = set.get(nth) else {
+            let mut least = self.least(ty, DEPTH, w).into_iter();
+            return Ok(least.nth(nth - set.len()));
+        };
+        let types = model.signed().types();
+        let is_of = types.unrefined(self.resolved(named.term.ty())) == types.unrefined(ty);
+        if !is_of || named.params.len() != args.len() {
+            return Ok(None);
+        }
+        let bound = (named.params.iter().zip(args))
+            .map(|(local, arg)| (*local, LocalBound::Value(arg.clone())))
+            .collect();
+        let head = self.head().under(Opens::Law);
+        let value = self.within((head, bound), Keeps::Reads, named.term.at(), w, |s, w| {
+            s.meant(named.term, w)
+        })?;
+        if *by == 0 {
+            return Ok(Some(value));
+        }
+        let (sort, value) = (self.sort_of(ty, w)?, self.value(value, w)?);
+        let one = w.number(1.into(), &sort);
+        let next = match by {
+            1 => w.add(value, one, &sort),
+            _ => w.sub(value, one, &sort),
+        };
+        Meant::answer(next, ty, w).map(Some)
+    }
+
     /// That each of a few values meets what `of` promises of a call of it, at
     /// any input it takes: a truth for each value that `asks` is given the
     /// place of, most likely first. None where its contract calls it.

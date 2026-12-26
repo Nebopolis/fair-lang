@@ -27,6 +27,7 @@ use super::forms::law_plan;
 use super::laws::{LawTable, Linked};
 use super::picks::{Picks, PicksOf};
 use super::readback::{OpenValues, Pin};
+use super::suits::tries;
 
 /// A model with std's natives and, for a design, its deliverables: the door
 /// to interpreting it.
@@ -273,6 +274,30 @@ impl Interpreted {
             }
         }
         beside
+    }
+
+    /// What each call of the functions and ops no body gives that `rule`
+    /// states something of may give, most likely first: one of a few values
+    /// made of what is stated of it, where the design's rules do not define it.
+    #[must_use]
+    pub fn tried_for(&self, rule: Declared<'_, kind::Rule>) -> Vec<OpenValues> {
+        let laws = self.laws();
+        let defined = self.defined_by(rule).unwrap_or_default();
+        let of: Vec<_> = (laws.stated_of(rule.id()).iter())
+            .filter_map(|of| {
+                let by = ReadBy::from(Callable::of(*of)?);
+                let known = tries(&self.model, by, laws.stating(std::slice::from_ref(of)));
+                Some((by, known))
+            })
+            .collect();
+        let most = of.iter().map(|(_, known)| *known).max().unwrap_or_default();
+        let tried = (0..most).map(|nth| {
+            let mut each = defined.clone();
+            each.0
+                .extend(of.iter().map(|(by, _)| (*by, Pin::Tried(nth))));
+            each
+        });
+        tried.collect()
     }
 
     /// What the design's rules define of the functions and ops no body gives

@@ -47,6 +47,8 @@ p3_a_silent_function.f_busy	given	state what it gives	fn load(n: int) → int	fn
 s2_whole_history_of_edits.t_any_order	size
 t2_list_through_helpers.t_added	size
 u10_a_rule_that_says_what_a_function_gives.f_odd_one	given	state it of each call alone	odd_one(n + 1) = n + 1	odd_one(n) = n
+u12_a_rule_one_value_always_meets.t_low	size
+u12_a_rule_one_value_always_meets.t_low_too	size
 u6_what_another_promises_at_every_call.t_add	given	state it of that function	fn most → int ∈ int	fn most → int ∈ int where 0 ≤ self
 u7_facts_that_can_hold.t_back	size
 u7_facts_that_can_hold.t_next	size

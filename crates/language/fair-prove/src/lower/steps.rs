@@ -718,4 +718,20 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
             Ok(Witness::Pair(first_pair, read.named()))
         })
     }
+
+    /// Asks the solver whether `taker`, of a pair of `state`, is taken
+    /// whatever holds in it by an event that brings what its guard compares
+    /// its fields with.
+    pub(crate) fn is_taken_as_compared(
+        mut self,
+        state: Own<'b, State<'m>>,
+        taker: Own<'b, Taker<'m>>,
+    ) -> Concluding<'m> {
+        let pair = *taker.pair();
+        let Solves { w, s } = &mut self.x;
+        let taken = s.taken_as_compared(taker, w.domain());
+        let taken = taken.ok_or(NoTerm::NO_TACTIC)?;
+        let asked = in_state(*s, state, taken, w.domain());
+        w.decide(s, asked, |read, _| Ok(Witness::Pair(pair, read.named())))
+    }
 }

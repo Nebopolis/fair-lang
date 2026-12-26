@@ -135,7 +135,7 @@ Work is counted in steps and not in seconds, so a slow machine gets the same ver
 | `Refuted` | The goal fails in the model that comes with the answer |
 | `Unanswered` | Neither was shown. It says why: a limit, a property of the question such as a product of two unknowns, or a fault of the solver |
 
-`Unanswered` is normal. Never turn it into a pass or a failure.
+`Unanswered` is normal. Never turn it into an answer of the solver. The check reports it as an `undecided` error, which says what to state so that it can be answered.
 
 ### What a verdict says
 
@@ -158,7 +158,7 @@ A verdict that holds also has an `EvidenceKind`, defined in `crates/language/fai
 | `up_to` | No | It was computed at each value up to a stated size, and not past it |
 
 > [!WARNING]
-> `holds` alone does not mean shown. Call `EvidenceKind::shows` before you report a goal as proved. The check reports the three kinds that do not show it as *gaps*: goals that hold and are not shown.
+> `holds` alone does not mean shown. Call `EvidenceKind::shows` before you report a goal as proved. The check reports `stated` and `up_to` as *gaps*: goals that hold and are not shown. It reports `stated_undecided` as an error.
 
 ## What is built once and kept
 

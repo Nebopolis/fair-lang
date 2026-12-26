@@ -19,6 +19,6 @@ pub(crate) enum MatchesCode {
     #[codes(code = "shadowed", severity = Warning)]
     Shadowed,
     /// Cases whose cover rests on a case whose values the checker cannot list.
-    #[codes(code = "undecided", severity = Note)]
+    #[codes(code = "undecided", severity = Error)]
     Undecided,
 }
