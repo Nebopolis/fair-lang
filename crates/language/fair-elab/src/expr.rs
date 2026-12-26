@@ -1033,8 +1033,10 @@ impl<'a> Elab<'_, 'a> {
         }
         // A word alone names no event and no field.
         let word = FormLocal::reserved(head).is_some();
-        let event = Some(hint).filter(|_| alone && !word);
-        if let Some(found) = event.and_then(|hint| self.event_named(head, hint)) {
+        if alone
+            && !word
+            && let Some(found) = self.event_named(head, hint)
+        {
             return self.event(head, found, head_node, hint);
         }
         let own = match if word { Ok(None) } else { self.own_field(head) } {
