@@ -576,6 +576,7 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
                 tree: &*self.tree,
                 holds: &holds,
                 question: self.holds,
+                budget: &self.budget,
             };
             Valuation::read(&from, self.owing)?
         };

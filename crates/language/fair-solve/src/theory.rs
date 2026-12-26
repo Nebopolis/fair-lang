@@ -27,10 +27,25 @@ use crate::store::value::Value;
 /// which it stops. A unit is one node, leaf or coefficient a theory read.
 pub const DEFAULT_BUDGET: u64 = 20_000_000;
 
-/// The work a question's search has left: `(goal_remaining, step_remaining)`.
-/// The search's adapter spends both and the search stops when either reaches zero.
+/// The values a question's models may read for each unit of its work.
+const VALUES_A_UNIT: u64 = 4;
+
+/// What a question's search has left.
+#[derive(Clone, Copy)]
+struct Left {
+    /// The work of the question.
+    goal: u64,
+    /// The work of the step under way.
+    step: u64,
+    /// The values its models may still read.
+    values: u64,
+}
+
+/// The work a question's search has left, which it stops without. The values
+/// its models read have a limit of their own, so how long they are changes no
+/// search that stays inside it.
 #[derive(Clone)]
-pub(crate) struct Budget(Rc<Cell<(u64, u64)>>);
+pub(crate) struct Budget(Rc<Cell<Left>>);
 
 impl Budget {
     /// The work of one question.
@@ -45,33 +60,54 @@ impl Budget {
 
     /// A budget holding `limit` work units for both the goal and the current step.
     pub(crate) fn with_limit(limit: u64) -> Budget {
-        Budget(Rc::new(Cell::new((limit, limit))))
+        Budget(Rc::new(Cell::new(Left {
+            goal: limit,
+            step: limit,
+            values: limit.saturating_mul(VALUES_A_UNIT),
+        })))
     }
 
     /// Caps the current incremental search step to at most `cap` work units,
     /// bounded by the remaining goal budget.
     pub(crate) fn set_step_cap(&self, cap: u64) {
-        let (goal, _) = self.0.get();
-        self.0.set((goal, cap.min(goal)));
+        let left = self.0.get();
+        self.0.set(Left {
+            step: cap.min(left.goal),
+            ..left
+        });
     }
 
     pub(crate) fn spend(&self, work: u64) {
-        let (goal, step) = self.0.get();
-        self.0
-            .set((goal.saturating_sub(work), step.saturating_sub(work)));
+        let left = self.0.get();
+        self.0.set(Left {
+            goal: left.goal.saturating_sub(work),
+            step: left.step.saturating_sub(work),
+            ..left
+        });
+    }
+
+    /// Counts `values` more that a model read. A step whose question has read
+    /// all it may has no work left.
+    pub(crate) fn read(&self, values: u64) {
+        let left = self.0.get();
+        let values = left.values.saturating_sub(values);
+        self.0.set(Left { values, ..left });
+        if values == 0 {
+            self.spend(left.step);
+        }
     }
 
     pub(crate) fn spent(&self) -> bool {
-        let (goal, step) = self.0.get();
-        goal == 0 || step == 0
+        let left = self.0.get();
+        left.goal == 0 || left.step == 0
     }
 
     pub(crate) fn goal_spent(&self) -> bool {
-        self.0.get().0 == 0
+        self.0.get().goal == 0
     }
 
     pub(crate) fn remaining(&self) -> u64 {
-        self.0.get().0
+        self.0.get().goal
     }
 }
 
