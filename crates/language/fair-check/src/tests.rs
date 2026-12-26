@@ -9,6 +9,7 @@ mod contracts;
 mod cost;
 mod ends;
 mod eval;
+mod every;
 mod flows;
 mod functions;
 mod laws;

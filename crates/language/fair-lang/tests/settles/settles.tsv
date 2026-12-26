@@ -12,7 +12,7 @@ c4_text_split_undoes_join.t_undoes	size
 c5_text_cleaned_twice.t_twice	size
 c6_lines_undo_join.t_back	size
 c8_text_counted.t_adds	size
-c9_the_number_a_text_was_made_of.f_named	open	A model of the solver gives the text more letters than the check writes out.
+c9_the_number_a_text_was_made_of.f_named	size
 d2_list_neighbours.t_ends	size
 d3_list_no_repeats.t_added	size
 d4_two_lists_in_pairs.t_as_long	size
@@ -29,7 +29,6 @@ f5_count_of_two_kinds.t_parts	size
 f6_sum.t_put	size
 f9_middle_value.t_mid	size
 h2_every_has_a_partner_in_a_circle.t_ends	size
-h3_reach.t_passes_on	size
 h4_no_loop_kept.t_kept	size
 i3_round_trip_of_two_functions.t_back	size
 k2_what_was_true_of_a_value.t_was	size

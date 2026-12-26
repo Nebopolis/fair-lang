@@ -3,18 +3,49 @@ use std.sets
 record edge[T] { from: T given edge_from, to: T given edge_to }
 fn next_of[T](es: set[edge[T]], x: T) → set[T] = each e ∈ es where e.from = x · e.to
 fn reach[T](es: set[edge[T]], from: set[T]) → set[T] ∈ set[T] where (
-  from ⊆ self ∧ (∀ e ∈ es · e.from ∈ self ⇒ e.to ∈ self)
+  from ⊆ self
+  ∧ (∀ e ∈ es · e.from ∈ self ⇒ e.to ∈ self)
+  ∧ (∀ s ∈ set[T] · from ⊆ s ∧ (∀ e ∈ es · e.from ∈ s ⇒ e.to ∈ s) ⇒ self ⊆ s)
 )
   given reach
+  rule is_what_its_edges_lead_to must then result = from ∪ (each e ∈ es where e.from ∈ result · e.to)
+  rule follows_each_edge must then ∀ e ∈ es · e.from ∈ result ⇒ e.to ∈ result
+  rule goes_no_further must then ∀ x ∈ result · reach(es, { x }) ⊆ result
 fn acyclic[T](es: set[edge[T]]) = ∀ e ∈ es · e.from ∉ reach(es, { e.to })
 fn with_edge[T](es: set[edge[T]], one: edge[T]) → set[edge[T]] = es ∪ { one }
-  rule closes_no_cycle must by assumption when (
-    acyclic(es) ∧ one.from ∉ reach(es, { one.to })
-  ) then acyclic(result)
+  rule holds_no_other must then ∀ e ∈ result · e = one ∨ e ∈ es
+  rule reaches_no_more_where_it_is_not_met must then (
+    ∀ x ∈ T · one.from ∉ reach(es, { x }) ⇒ reach(result, { x }) ⊆ reach(es, { x })
+  )
+  rule reaches_no_more_than_its_end_does must then (
+    ∀ x ∈ T · reach(result, { x }) ⊆ reach(es, { x }) ∪ reach(es, { one.to })
+  )
+  rule closes_no_cycle must when acyclic(es) ∧ one.from ∉ reach(es, { one.to }) then (
+    acyclic(with_edge(es, one))
+  )
+    via holds_by {
+      rules = {
+        reach.follows_each_edge,
+        reach.goes_no_further,
+        with_edge.holds_no_other,
+        with_edge.reaches_no_more_where_it_is_not_met,
+        with_edge.reaches_no_more_than_its_end_does
+      }
+    }
+fn how_far[T](es: set[edge[T]], x: T) → int = length(reach(es, { x }))
+  rule an_edge_leaves_less must when acyclic(es) then (
+    ∀ e ∈ es · how_far(es, e.to) < how_far(es, e.from)
+  )
 fn sinks[T](es: set[edge[T]], among: set[T]) → set[T] = (
   each x ∈ among where next_of(es, x) ∩ among = {} · x
 )
-  rule has_one must by assumption when acyclic(es) ∧ among ≠ {} then result ≠ {}
+  rule leads_to_none_of_them must then ∀ x ∈ result · x ∈ among ∧ next_of(es, x) ∩ among = {}
+  rule the_nearest_is_one must when acyclic(es) then (
+    ∀ x ∈ among · how_far(es, x) = (min y ∈ among · how_far(es, y)) ⇒ x ∈ result
+  )
+    via holds_by { rules = { how_far.an_edge_leaves_less } }
+  rule has_one must when acyclic(es) ∧ among ≠ {} then sinks(es, among) ≠ {}
+    via holds_by { rules = { sinks.the_nearest_is_one } }
 fn topo_order[T](es: set[edge[T]], l: list[T]) → list[T] ∈ list[T] where (
   sets.set_of(self) = sets.set_of(l)
   ∧ sets.distinct(self)

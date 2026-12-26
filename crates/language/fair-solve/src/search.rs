@@ -589,10 +589,8 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
         // question; waking bodies on theory-inconsistent models pulls full
         // function definitions into SAT before Equality/Sets/Sequences close.
         let comp_started = self.tree.stats.as_ref().map(|_| std::time::Instant::now());
-        if !Theories::binds(&read.differs)
-            && read.reads.holds() != Ok(false)
-            && read.apart.read.is_empty()
-        {
+        let bound = Theories::binds(&read.differs, self.owing == Owing::All);
+        if !bound && read.reads.holds() != Ok(false) && read.apart.read.is_empty() {
             let needed = self.needed(&read.model);
             if !needed.is_empty() {
                 if let (Some(started), Some(stats)) = (comp_started, &mut self.tree.stats) {
@@ -603,7 +601,7 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
                 return Ok(Some(Searched::Needed(needed)));
             }
         }
-        let computed = if Theories::binds(&read.differs) {
+        let computed = if bound {
             Vec::new()
         } else {
             (self.computed).differs(self.store, read.computed, &read.model)?
@@ -617,8 +615,7 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
             views,
             values,
         } = read.apart;
-        let mut confirmed =
-            computed.is_empty() && !Theories::binds(&read.differs) && read.reads.holds()?;
+        let mut confirmed = computed.is_empty() && !bound && read.reads.holds()?;
         let mut broken_made = Vec::new();
         if confirmed && data.is_empty() {
             let data_theory: &DataTheory = self.tree.theories.theory();

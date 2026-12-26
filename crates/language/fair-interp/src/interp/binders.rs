@@ -513,7 +513,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 });
                 Ok(Members::Collection(self.meant(*held, w)?, atom))
             }
-            Domain::Type(ty) => Ok(Members::OfType(*ty)),
+            Domain::Type(ty) => Ok(Members::OfType(self.resolved(*ty))),
             Domain::Range(range) => {
                 let low = self.meant(range.low, w)?;
                 let high = self.meant(range.high, w)?;

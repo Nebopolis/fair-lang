@@ -1849,6 +1849,7 @@
 719016hb	type	language/deliverables		Step	d3e07f56
 71p1nzmj	fn	language/base		is_plain_steps	0762b59c
 71pvgjay	const	language/check		plain_warnings	765c8ef4
+71wxy171	rule	language/solve	b1rsha6n	it_says_whether_the_last_did_not	2c502ffe
 71xentr2	record	language/solve		Told	a9afbc2a
 71zd3bd9	enum	language/interp		Over	0d0608df
 71zd496q	fn	language/check		send_found	3e4dab8b
@@ -2666,6 +2667,7 @@ a7md9fh4	case	foundation/os	sh53c1xa		56022217
 a7tw1b9e	case	language/sema	zgt9kjhz		2ca4bf17
 a7v4wknr	const			fair_compare_test	50116967
 a7yc133p	case	language/prove	p2gvvrd7		93089bbd
+a812ec85	rule	language/solve	b1rsha6n	the_next_model_keeps_every_fact	c13da4eb
 a89wpdph	section	language/elab		what_the_cases_cover	a2facb69
 a8adp0hw	fn	foundation/os		whole_or_as_it_was	533bcf34
 a8q4v3a4	type	language/names		RecordId	43d644c9
@@ -2881,6 +2883,7 @@ b1mn4rp6	transition	foundation/os	24jzeeag		c4edd62a
 b1mvz5zt	rule	language/lang_base		an_id_is_held_exactly_where_it_reads_a_value	a7656395
 b1nhytvh	case	language/sema	rn7t1g3m		a02004d8
 b1np6kg9	interface	language/base		IdKind	e60307b8
+b1rsha6n	op	language/solve	kycqdyrh	take_no_model	32a15fc3
 b1vx4tnz	rule	language/compare	3y5aj7jp	r_a_candidate_that_may_yet_break_is_read_further	ed0af8d1
 b28s52zp	transition	language/solve	32nscdea		f973edfd
 b2bg2gnv	fn	language/terms		rests_on	8c8c7ec8
@@ -4458,7 +4461,7 @@ h8abxsxn	fn	language/compare		search	5ba78762
 h8btmz2k	op	language	x4t569z6	unread	595155e2
 h8fs8dnb	fn	language/syntax		same_lines	c2ea52e1
 h8k8tct8	case	language/base	p4ytsevz		4a4c9a3c
-h8qnddpv	enum	language/solve		Owing	b21dfb27
+h8qnddpv	enum	language/solve		Owing	e72fc932
 h8x64amq	case	language/types	m0px9029		de8d0c31
 h8xt42kp	rule	language/edits		r_a_table_of_another_version_names_no_node	052f0b7d
 h8y5egs2	op	language/deliverables	fdatnk8p	places_as	db8d91bf
@@ -4868,7 +4871,7 @@ jsh99tyg	rule	language/edits	0x9rp7cc	follow_gives_a_row_beside_its_namesake_to_
 jsj4ymek	provision	foundation/form	7sv7p6kg		e920e0e7
 jsmzncy3	op	foundation/os	awnet0d1	is_file	e2aadaa1
 jsw8mqd1	record	language/compare		Bound	3e871754
-jswvgmwd	rule	language/names		r_a_subset_holds_its_variants_in_the_enums_order	7e0ca9fe
+jswvgmwd	rule	language/names		r_a_subset_holds_its_variants_in_the_enums_order	9dde4a9b
 jszg9e3t	case	language/types	dq3xszcs		fcf30d33
 jt0snkb4	record	language/types		Scaled	1c58c201
 jt547qhg	record	language/lang_derive		RoleImpl	04706226
@@ -5142,7 +5145,7 @@ kxppy8mg	enum	language/check		Skip	d4b2e49c
 kxw9jb85	transition	foundation/os	55acap03		9c5a488f
 ky48ver0	fn	language/syntax		marking	5b9cc63f
 ky5n9qa2	rule	language/types		r_lists_of_types_apart_are_apart	ad951c5c
-kycqdyrh	record	language/solve		Question	981686f3
+kycqdyrh	record	language/solve		Question	630e62a5
 kyjpqbq6	fn	model		is_wrong	c50a4e9c
 kyn8zs3r	op	language/derive	8tkhb36e	word	195bd46a
 kyv82pfj	op	language/sema	967cacag	leaves_unasked	11a059c6
