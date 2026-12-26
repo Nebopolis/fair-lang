@@ -190,6 +190,7 @@ impl<'m> Decided<'m> {
                 | GoalForms::OverModel(_)
                 | GoalForms::OverDeclared(_)
                 | GoalForms::Answers(_)
+                | GoalForms::CanGive(_)
                 | GoalForms::Reach(_) => CitedText::new().text("not decided: ").then(&why.reason()),
             }
             .text(self.hinted(why)),
@@ -326,6 +327,12 @@ impl<'m> Decided<'m> {
             (GoalForms::CanTake(_), Verdict::Undecided(why)) => why.call(),
             _ => None,
         }
+    }
+
+    /// Whether it is asked whether some value meets what a function with no body states.
+    #[must_use]
+    pub const fn is_of_a_contract(&self) -> bool {
+        matches!(self.goal.0, GoalForms::CanGive(_))
     }
 
     /// The law of the design this goal asks, or the rule under a function, which a
@@ -526,6 +533,9 @@ impl<'m> Witness<'m> {
             }
             GoalForms::OverDeclared(asked) => (of.text("breaks "))
                 .cite(asked.at.rule().path())
+                .then(&shown),
+            GoalForms::CanGive(asked) => (of.text("no value meets what is stated of "))
+                .then(&asked.of.said())
                 .then(&shown),
             GoalForms::Answers(asked) => (of.text("a call of "))
                 .cite(asked.op.path())

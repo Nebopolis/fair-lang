@@ -10,12 +10,14 @@ pub enum Region = folder { folder: path } | node { key: NodeKey }
 pub record Scoped { nodes: set[NodeKey], findings: list[Finding] }
 
 fn is_path_of_names(words: text) → bool ∈ { true, false } where words = "." ⇒ self = false
-fn dotted(folder: path) → text ∈ text where (
+fn dotted(folder: (path where self ≠ ".")) → text ∈ text where (
   ¬ strings.contains(self, "/")
   ∧ (folder = "" ⇔ self = ".")
   ∧ (folder ≠ "" ∧ ¬ strings.contains(path_text(folder), "/") ⇒ self = path_text(folder))
 )
-fn folder_named(design: Design, words: text) → path? ∈ path? where (
+fn folder_named(design: Design, words: text) → (path where self ≠ ".")? ∈ (
+  path where self ≠ "."
+)? where (
   (words = "." ⇒ self = "")
   ∧ (
     match self

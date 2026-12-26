@@ -21,7 +21,7 @@ use fair_syntax::NodeRef;
 use fair_terms::{LocalRef, ReadBy};
 use fair_types::asks::Ask;
 use fair_types::kind::TyId;
-use fair_value::{EvalValue, Evaluated, NoValue, Partial, Value};
+use fair_value::{EvalValue, Evaluated, Interim, NoValue, Partial, Value};
 
 use super::atom::{Atom, AtomOf};
 use super::case::{Allowed, Gave};
@@ -423,6 +423,45 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
         (values?.iter())
             .map(|value| self.model.value(value))
             .collect()
+    }
+
+    /// The value the model gives each input of `of`, as a message names it, where it gives
+    /// each one, and one of its type.
+    pub fn taken_by(
+        &mut self,
+        of: Declared<'m, kind::CallableDecl>,
+    ) -> Option<Vec<(CitedText<Cited>, ModelValue<'m>)>> {
+        let model = self.session.model;
+        let takes = self.session.promised_call(of.id())?.takes;
+        let at = model.signed().names().symbols().node(of.sym())?;
+        let params = super::suits::params_of(model, of.id())?;
+        let mut inputs = Vec::with_capacity(params.len());
+        for param in &params {
+            let value = self.session.memo.fresh.get(&input_atom(*param))?;
+            inputs.push(self.model.value(value)?);
+        }
+        let (mut eval, mut w) = self.second();
+        for (value, ty) in inputs.iter().zip(takes) {
+            let value = Meant::known(Interim::from(value.clone()), ty);
+            let in_ty = eval.of_type(&value, ty, at, &mut w);
+            let in_ty = in_ty.and_then(|in_ty| in_ty.into_truth(&mut w));
+            let in_ty = eval.truth_or_failed(in_ty, &mut w);
+            if !matches!(eval.truth_read(in_ty, &w), Ok(true)) {
+                return None;
+            }
+        }
+        let symbols = model.signed().names().symbols();
+        let named = params.iter().zip(inputs).map(|(param, value)| {
+            let named = CitedText::new().cite(symbols.path(*param));
+            (named, ModelValue::new(model, value))
+        });
+        Some(named.collect())
+    }
+
+    /// The value the model gives what `of` gives, where [`Session::may_give`] asked for any.
+    pub fn given_by(&mut self, of: Declared<'m, kind::CallableDecl>) -> Option<EvalValue> {
+        let value = self.session.memo.fresh.get(&input_atom(of.sym()))?;
+        self.model.value(value)
     }
 
     /// The value the model gives the first call the goal made outside a

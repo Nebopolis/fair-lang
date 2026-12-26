@@ -347,7 +347,7 @@
 15x7f7bz	rule	cli		r_no_trace_is_written_of_a_design_with_an_error	0b05b662
 15yhw64a	enum	language/syntax		RecordSlot	e3031812
 165x7gsn	case	foundation/os	nhae1sch		d7af9e57
-16jfv2bj	fn	language		folder_named	b50728aa
+16jfv2bj	fn	language		folder_named	4af5bfd8
 16smerbx	type	language/check		Decl	43d644c9
 16vp5qm5	fn	language/base		is_or_inside	17d9cddd
 16x7qm4g	case	language/types	h275wx9y		e6671b36
@@ -370,7 +370,7 @@
 193v9mg8	enum	language/base		EditKind	218d7f87
 199hwej1	case	language/interp	rcmyj0hr		cdab8c3a
 19aterth	rule	language/terms		a_term_reads_as_much_of_a_run_as_its_parts	2c2699a0
-19eq0e90	fn	language/prove		shown_steps	65056c42
+19eq0e90	fn	language/prove		shown_steps	cfbf47b6
 19gfczfd	op	language/base	9w9s1g7c	parse	2d309559
 19m9mpz7	rule	language/interp/stepping	4ta4ddqn	no_read_waits_once_the_calls_are_known	1b570469
 19q2ydep	enum	model		TraceFileFault	d3ef21d7
@@ -918,7 +918,7 @@
 3ar8p131	section	language/interp		what_a_call_needs_of_the_state_it_is_made_in	a2facb69
 3at9r55j	rule	language/elab	k1v34afz	r_what_no_type_shows_is_owed	5fe0dd94
 3av5grfb	op	language/core	7azc4gd2	values_read	98fcd170
-3aw606qh	enum	language/prove		GoalForm	f53cb1c7
+3aw606qh	enum	language/prove		GoalForm	554946fd
 3azcd486	section	language/solve		solve_ask	a2facb69
 3b7nswc8	case	language/sema	5fjxp61b		f573d86a
 3bdxcw0p	section	model		what_a_whole_trace_shows	a2facb69
@@ -1782,7 +1782,7 @@
 6sbmmxjm	fn	language/syntax		text_of	c11cb630
 6sf4k9b5	case	language/elab	mxn2s0qt		7d2b3b77
 6spwxpjx	transition	foundation/os	n7tnjkkw		d79495f8
-6syffbt5	fn	language/prove		taken_steps	65056c42
+6syffbt5	fn	language/prove		taken_steps	cfbf47b6
 6synpj4n	fn	language/terms		is_literal_only_rule_body	732d5dea
 6t7f26k3	case	language/std_lib	1tcqnzgj		9db269f8
 6t98csk5	case	language/lang_derive	j4xh92qa		f2a6fb77
@@ -2497,7 +2497,7 @@
 9jwfwgrz	rule	language/sema		r_more_on_a_line_is_only_what_its_receiver_serves	5589a12c
 9jz3ds5d	section	language/solve		solve_laws	a2facb69
 9jzyxd5c	case	language/syntax	hs3x1mkd		aad9a6f3
-9k4rv144	fn	language/solve		first_stop	26e61356
+9k4rv144	fn	language/solve		first_stop	d6ad9c1b
 9k8b7bad	enum	language/names		Discharge	edf209be
 9m6hqkst	fn	language/compare		is_clash	520a8ed8
 9m73b92m	record	language		SameNode	1b6cb7bc
@@ -2615,7 +2615,7 @@ a1qnrsy2	fn	language/interp		claim_holds	e9718d2f
 a1rxegst	fn	language/check		unproved_in	05359b54
 a1w1pr4w	const	foundation/os		pid_most	46e6ee0e
 a27jcrgc	rule	language/syntax		a_row_is_grouped_only_where_a_group_reads	7cc7ddc7
-a28ccgga	fn	language		dotted	cee87601
+a28ccgga	fn	language		dotted	5500db6c
 a2ddctbz	fn	language/compare		readable	f787dc39
 a2emxdr5	fn	language/check		place_of	dd0ef815
 a2spc8qx	enum	language/solve		SessionEvent	08a94efa
@@ -3520,7 +3520,7 @@ djktq511	record	language/sema		Calls	eca9b5bf
 djn18rty	interface	language/base		All	b7c230eb
 djnxv8h5	fn	language/names		variants_named	f7fea55a
 djq5cdgb	case	language/prove	47fr7wxw		24f26f02
-djy8p8q1	fn	language/syntax		section_end	994b4c0c
+djy8p8q1	fn	language/syntax		section_end	5e3d5260
 dk0r6kxn	fn	language/core		joined_by	a55ffe52
 dk0y3tn2	op	language/solve	fdr33fgv	read	ca86bd94
 dk6hnevk	fn	language/terms		asked_of	4f749e22
@@ -3843,7 +3843,7 @@ eth1bx0f	interface	language/lang_base		MapAll	d4a8fa4b
 etjy2sgx	case	language/value	yj08bcyf		56a38989
 etqr27yc	const	language/solve		most_branches	3a79a83b
 ets395w3	provision	foundation/form	sh4gf07v		fda05036
-etvtz5fe	fn	language/prove		first_share	70e2c9a5
+etvtz5fe	fn	language/prove		first_share	0266a56c
 etwkyba8	interface	foundation/os		Script	e60307b8
 etycrjhs	component	language/interp/stepping		domain	37679401
 etzvwakz	case	foundation/form	3wvb1731		b8b0b7b8
@@ -4125,7 +4125,7 @@ fvvawbgt	enum	language/lang_derive		Reader	6d9fd779
 fvx82365	const	language/solve		most_told	840afeab
 fvz1zsqa	const	language/sema		no_place	ca67b293
 fvz2gwxs	enum	language/types		Apart	76dcea5b
-fw0vrdh6	fn	language/syntax		lines_at	b2b56839
+fw0vrdh6	fn	language/syntax		lines_at	8f07b5e9
 fw5s2bc0	fn	language/syntax		may_stand_in_a_group	bbd3554a
 fx3rbg1m	case	language/lang_base	1jk9q5ar		5a8a509c
 fx8qzk56	const			fair_derive_names_test	b25e7e14
@@ -6442,7 +6442,7 @@ rpqeqehr	fn	language/deliverables		kinds_agree	12e44897
 rpqwbmrp	case	language/edits	4zy5m022		e78553c8
 rpyb0vbh	rule	foundation/os	2e860xs6	r_a_run_ends_soon_after_its_program_exits	070a6b48
 rq768mcg	const			fair_form_lint	461a84f8
-rq9k2aa2	case	language/check	vthzztzw		49575403
+rq9k2aa2	case	language/check	vthzztzw		644e385e
 rqhy1w38	case	language/elab	vrx7txy6		bf5ec033
 rqk08d6y	rule	language/sema		r_a_machine_that_writes_anothers_instances_holds_its_rules_over_them	a3c4b0dd
 rqmkx3hf	case	language/solve	x6zkx9gn		f994b9bd
@@ -6886,7 +6886,7 @@ tde8jnvn	fn	language/types		join_by_form	2908dc55
 tdgt7zv0	rule	language/check	c3zw4qvf	nothing_unshown_passes_in_silence	5ed4cb57
 tdhfghkb	fn	language		place_one	c75f5b6d
 tdrkzcj8	effect	foundation/os		note_removal	894c7c15
-te1f8hxj	fn	language/solve		first_unsettled	2fd1b7e0
+te1f8hxj	fn	language/solve		first_unsettled	b999ebd8
 te95te9g	fn	language/check		is_stale	6366bc96
 teb6bt5y	transition	language/names	c0xpjnj1		6e5533e8
 teetkh23	case	language/syntax	qensyh6d		bd02044d
@@ -7234,7 +7234,7 @@ vnm043x9	fn	language		said_by	4f2ded9f
 vnmkzf67	rule	language/base		r_a_row_key_is_one_line	39dd72e6
 vns2ytdd	op	language/solve	kycqdyrh	add_givens	5956b785
 vp12r2ej	type	language/base		PartVersion	f1dafbff
-vp5625e1	case	language/check	dz5g157r		0b0d7440
+vp5625e1	case	language/check	dz5g157r		c9aef4f1
 vp6jpvrq	case	language/check	dz5g157r		b8aa9f18
 vpabtayv	op	language/interp	h6ygd7pf	held_since	8748f650
 vpanqy3h	case	language/solve	6aetgrm6		d6280e32

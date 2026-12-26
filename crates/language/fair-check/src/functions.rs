@@ -12,7 +12,7 @@ use fair_sema::model::declared::{Declared, kind};
 use fair_sema::model::handles::Graded as _;
 
 use crate::layer::Cx;
-use crate::oblige::{About, Asked, CanTake, ForInputs, LeftWithin, Taken};
+use crate::oblige::{About, Asked, CanGive, CanTake, ForInputs, LeftWithin, Taken};
 use crate::within::Subject;
 
 /// A law the design states, as a goal of its own. Std's laws are trusted.
@@ -57,6 +57,16 @@ pub(crate) fn ask<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
         } else {
             out.oblige_rule(asked, about, StepsCode::Breaks, ForInputs::from);
         }
+    }
+    for of in model.declared_by_design::<kind::CallableDecl>() {
+        let Some(node) = of.at().filter(|_| of.is_stated_alone()) else {
+            continue;
+        };
+        let about = About {
+            node,
+            subject: Subject::WHOLE,
+        };
+        out.oblige(about, CanGive { of }, StepsCode::Breaks);
     }
     // Each provider's definition keeps each rule on its op.
     for answer in model.declared_by_design::<kind::Answer>() {
