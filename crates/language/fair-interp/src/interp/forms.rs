@@ -362,10 +362,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// Lowers a skolemized rule that rests on an op with no body: each
-    /// peeled variable an atom, held to its value in `inputs` where they are
-    /// some; each peeled guard that reads such an op a premise of the body,
-    /// since an op that never meets it leaves the rule true; each other
-    /// guard given.
+    /// peeled variable an atom, or its value in `inputs` where they are some,
+    /// with that it is of its type a premise of the body; each peeled guard
+    /// that reads such an op a premise too, since an op that never meets it
+    /// leaves the rule true; each other guard given.
     pub(super) fn stated_rule_truth(
         &mut self,
         plan: &SkolemPlan<'m>,
@@ -373,21 +373,24 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Truthful<'m, W> {
         let mut bound: BoundLocals<'m, W> = Vec::with_capacity(plan.vars.len());
+        let mut premises = Vec::new();
         for (place, &(var, ty, at)) in plan.vars.iter().enumerate() {
             let resolved = self.resolved(ty);
             let atom = Atom::of(AtomOf::Local(var.symbol()));
-            let value = self.atom(&atom, resolved, at, w)?;
-            if let Some(input) = inputs.and_then(|inputs| inputs.get(place)) {
+            let value = if let Some(input) = inputs.and_then(|inputs| inputs.get(place)) {
+                // Its type may read what the rule is of, and says nothing of a value not of it.
                 let written = self.write(input, resolved, w)?;
+                self.memo.fresh.insert(atom.clone(), written.clone());
+                self.keep(&atom, written.clone(), resolved, at, w);
                 let written = Meant::answer(written, resolved, w)?;
-                let same = self.equal(value.clone(), written, at, w);
-                let given = Given::new(GivenOf::Pinned, None, self.model);
-                self.assume(same, given, w);
-            }
+                premises.push(self.of_type(&written, resolved, at, w)?.into_truth(w)?);
+                written
+            } else {
+                self.atom(&atom, resolved, at, w)?
+            };
             bound.push((var, LocalBound::Value(value)));
         }
         self.scoped(bound, |session| {
-            let mut premises = Vec::new();
             for (place, &guard) in (0u32..).zip(&plan.guards) {
                 let holds = session.truth_term(guard, w);
                 if session.model.open_reads([guard]).is_empty() {

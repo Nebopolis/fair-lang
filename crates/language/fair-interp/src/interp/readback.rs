@@ -133,9 +133,9 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
     #[must_use]
     pub fn calls_ruled_out(&self) -> bool {
         let but = match self.session.trusted {
-            None | Some(Trusted::Std | Trusted::Interfaces | Trusted::Shown) => return false,
+            None | Some(Trusted::Shown) => return false,
             Some(Trusted::Besides(rule)) => Some(rule),
-            Some(Trusted::All | Trusted::Promises) => None,
+            Some(Trusted::Std | Trusted::Interfaces | Trusted::All | Trusted::Promises) => None,
         };
         let within = self.session.within;
         let reads_state = |of: &ReadBy| {

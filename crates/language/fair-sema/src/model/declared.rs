@@ -1504,9 +1504,10 @@ impl<'m> Declared<'m, kind::Rule> {
     }
 
     /// Its body, where it is a law of the design that states what no body
-    /// gives: it stands alone, the checker asks it, it reads no state, and
-    /// it reads a function or an op with no body. Every reader of such an
-    /// op is given it, as a law; none for any other rule.
+    /// gives: it stands alone, it reads no state, and it calls a function or
+    /// an op with no body itself. Every reader of such an op is given it, as
+    /// a law. None for any other rule: one that reaches such an op through a
+    /// body claims what follows from what is stated of the op.
     #[must_use]
     pub fn stated_law(&self) -> Option<crate::term::Contract<'m>> {
         let route = self.route()?;
@@ -1514,7 +1515,7 @@ impl<'m> Declared<'m, kind::Rule> {
         let stepped = (contract.when().into_iter().chain([contract.then()]))
             .any(fair_terms::TermRef::reads_state);
         let open = self.stands_alone() && !stepped && !route.over_run();
-        (open && !self.reads_open().is_empty()).then_some(contract)
+        (open && self.model.calls_open(contract)).then_some(contract)
     }
 
     /// Its body, where every goal that reads what no body gives is given it:

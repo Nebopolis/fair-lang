@@ -68,12 +68,12 @@ pub enum Trusted {
 
 impl Trusted {
     /// Whether a goal trusting this is given `law`, which the design states of an op
-    /// with no body: each goal is given one taken by assumption.
+    /// with no body: each is but the one asked and those asked with bodies alone.
     pub(super) fn gives_stated(self, law: &StatedLaw) -> bool {
         match self {
-            Trusted::All | Trusted::Promises => true,
+            Trusted::All | Trusted::Promises | Trusted::Std | Trusted::Interfaces => true,
             Trusted::Besides(own) => own != law.rule,
-            Trusted::Std | Trusted::Interfaces | Trusted::Shown => law.is_assumed,
+            Trusted::Shown => false,
         }
     }
 }

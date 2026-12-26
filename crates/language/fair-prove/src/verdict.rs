@@ -341,7 +341,7 @@ impl<'m> Decided<'m> {
             return None;
         }
         match &self.goal.0 {
-            GoalForms::Holds(asked) => asked.rule.stated_law().map(|_| asked.rule.any()),
+            GoalForms::Holds(asked) => asked.rule.given_law().map(|_| asked.rule.any()),
             GoalForms::ForInputs(asked) if asked.promised().is_none() => Some(asked.stated_by()),
             _ => self.goal.law().map(Declared::any),
         }

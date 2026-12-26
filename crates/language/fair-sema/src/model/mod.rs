@@ -707,6 +707,38 @@ impl Modelled {
         open
     }
 
+    /// Whether `rule` itself calls a function, a definition or an op of the
+    /// design that no body gives.
+    pub(crate) fn calls_open(&self, rule: crate::term::Contract<'_>) -> bool {
+        let sigs = self.signed().sigs();
+        let symbols = self.signed().names().symbols();
+        let terms = rule.when().into_iter().chain([rule.then()]);
+        let mut called = terms.flat_map(fair_terms::TermRef::calls);
+        called.any(|call| {
+            let of = match call.callee.read_by(sigs) {
+                Some(ReadBy::Fn(of)) => Callable::Fn(of),
+                Some(ReadBy::Method(of)) => Callable::Method(of),
+                Some(ReadBy::Answer(of)) => Callable::Answer(of),
+                Some(ReadBy::Op(op)) => return symbols.is_design(op.symbol()),
+                None => return false,
+            };
+            symbols.is_design(of.symbol()) && self.is_open(of)
+        })
+    }
+
+    /// Whether no body gives the value of `of`: it has none, or its body leaves
+    /// the value open.
+    fn is_open(&self, of: Callable) -> bool {
+        let Some(viewed) = self.bodies().view(of) else {
+            return !self.bodies().frame_writes(of);
+        };
+        let Ok(opened) = viewed.opened() else {
+            return false;
+        };
+        let mut terms = (opened.roots().into_iter()).flat_map(fair_terms::TermRef::descendants);
+        terms.any(|term| matches!(term.form(), fair_terms::Form::Undecided(_)))
+    }
+
     /// Whether what `terms` give is known from their locals alone: nothing they
     /// read, at any depth, may change, is left open or has no body.
     pub(crate) fn turn_on_locals<'t>(
@@ -820,25 +852,14 @@ impl Modelled {
             if !seen.insert(callable) {
                 continue;
             }
-            let Some(viewed) = bodies.view(callable) else {
-                if !bodies.frame_writes(callable) {
-                    open.insert(callable.symbol());
-                }
-                continue;
-            };
-            let Ok(opened) = viewed.opened() else {
-                continue;
-            };
-            for root in opened.roots() {
-                for term in root.descendants() {
-                    if matches!(term.form(), fair_terms::Form::Undecided(_)) {
-                        open.insert(callable.symbol());
-                    }
-                    if let Some(call) = term.as_call() {
-                        calls.push(call.callee);
-                    }
-                }
+            if self.is_open(callable) {
+                open.insert(callable.symbol());
             }
+            let Some(Ok(opened)) = bodies.view(callable).map(|viewed| viewed.opened()) else {
+                continue;
+            };
+            let terms = (opened.roots().into_iter()).flat_map(fair_terms::TermRef::descendants);
+            calls.extend(terms.filter_map(|term| Some(term.as_call()?.callee)));
         }
         (open, seen)
     }

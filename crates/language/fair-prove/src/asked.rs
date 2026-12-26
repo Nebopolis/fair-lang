@@ -426,7 +426,7 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
             return Ok(None);
         }
         let contract = crate::prover::contract(goal.rule)?;
-        let stated = goal.rule.stated_law().is_some();
+        let stated = goal.rule.given_law().is_some();
         let reads_state = crate::prover::reads_state(contract);
         let asks = match (stated, reads_state) {
             (true, _) => Asks::Stated,

@@ -1054,32 +1054,28 @@ impl<'p, 'a> BySolver<'p, 'a> {
             .then(|| Interpreting::<Solving<'_, '_, '_>, OverDesign>::skolem_plan(contract))
             .flatten();
         if self.bodies.is_some() {
-            // Only bodies and contracts show a law: it is among what is stated.
-            let trusted = match goal.rule.stated_law() {
-                None => self.trusted,
-                Some(_) => Trusted::Shown,
-            };
-            return self.implied(contract, skolem.as_ref(), false, trusted);
+            // Nothing shows what is given, and what it conflicts with may be in a body left unread.
+            if goal.rule.given_law().is_some() {
+                return Err(NoTerm::NO_TACTIC);
+            }
+            return self.implied(contract, skolem.as_ref(), false, self.trusted);
         }
-        if goal.rule.stated_law().is_none() {
+        if goal.rule.given_law().is_none() {
             if let Some(start) = goal.beside(self.within.model()) {
                 return self.starts_in(goal.rule, &start);
             }
             return self.implied(contract, skolem.as_ref(), reads_state, self.trusted);
         }
-        // A law of an op with no body is first asked whether bodies and contracts imply it.
+        // What the rest of the design says already conflicts with nothing in it.
         let total = self.budget.get();
         let implied_cap = (total - total / LEFT_TO_STATE).max(1);
         let implied = self.with_capped_budget(implied_cap, |s| {
             s.implied(contract, skolem.as_ref(), false, Trusted::Shown)
         });
         match implied {
-            Ok(Concluded::Holds(_)) | Err(NoTerm::Failed(_) | NoTerm::Faulted(_)) => {
-                return implied;
-            }
-            Ok(Concluded::Breaks(_)) | Err(NoTerm::Undecided(_)) => {}
+            Ok(Concluded::Holds(_)) | Err(NoTerm::Failed(_)) => return implied,
+            Ok(Concluded::Breaks(_)) | Err(NoTerm::Undecided(_) | NoTerm::Faulted(_)) => {}
         }
-        let besides = Trusted::Besides(goal.rule.id());
         let plan = Interpreting::<Solving<'_, '_, '_>, OverDesign>::stated_plan(contract);
         // Bodies and contracts first, so a clash of other laws hides no break of its own.
         let undecided = match self.search(goal.rule, &plan, Trusted::Shown)? {
@@ -1100,23 +1096,9 @@ impl<'p, 'a> BySolver<'p, 'a> {
         {
             return Ok(Concluded::Breaks(against));
         }
-        // Where the other laws of those ops imply it, it says what they say.
-        let mut said_by = if self.budget.get() > 0 {
-            let said = self.implied(contract, skolem.as_ref(), false, besides);
-            match said {
-                Ok(Concluded::Holds(evidence)) => evidence.stated(),
-                Ok(Concluded::Breaks(_)) | Err(_) => Vec::new(),
-            }
-        } else {
-            Vec::new()
-        };
-        // A law that cannot hold with its ops' contracts implies anything, so says nothing.
-        if !said_by.is_empty() && !said_by.iter().all(|law| self.can_hold_alone(*law)) {
-            said_by.clear();
-        }
         Ok(Concluded::Holds(Evidence::Stated {
             open: goal.rule.reads_open(),
-            said_by,
+            said_by: Vec::new(),
             fits: undecided.map_or(Fits::Shown, Fits::Undecided),
         }))
     }
@@ -1440,25 +1422,6 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 Concluded::Holds(_) => Ok(None),
             }
         })
-    }
-
-    /// Whether the law the design states as `law` can hold with the
-    /// contracts of the ops it reads, as far as the solver tells.
-    fn can_hold_alone(&self, law: Declared<'a, kind::Rule>) -> bool {
-        let Some(contract) = law.stated_law() else {
-            return true;
-        };
-        if self.budget.get() == 0 {
-            return false;
-        }
-        let plan = Interpreting::<Solving<'_, '_, '_>, OverDesign>::stated_plan(contract);
-        match self.holds_at(&plan, None, Trusted::Shown) {
-            Ok(HeldAt::Cannot(_)) => false,
-            Err(NoTerm::Undecided(Blocker::Solver(unknown, _))) if unknown.is_search_limit() => {
-                false
-            }
-            _ => true,
-        }
     }
 
     /// Whether the law `plan` reads can hold, at `inputs` where they are
@@ -1923,7 +1886,7 @@ impl<'a> Prover<'a> {
         let GoalForms::Holds(of) = &goal.0 else {
             return Ok(None);
         };
-        let is_free = of.rule.stated_law().is_none() && of.beside(self.within.model()).is_none();
+        let is_free = of.rule.given_law().is_none() && of.beside(self.within.model()).is_none();
         let Some(contract) = contract(of.rule)
             .ok()
             .filter(|contract| is_free && !reads_state(*contract))

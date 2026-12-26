@@ -67,8 +67,6 @@ pub(super) struct StatedLaw {
     pub(super) rule: RuleId,
     /// The function or the definition it stands under.
     under: Option<Sym>,
-    /// Whether it is taken by assumption, so no goal asks it and it rests on nothing.
-    pub(super) is_assumed: bool,
     /// Whether it rests on what an interface promises, so it shows no promise.
     rests_on_a_promise: bool,
     /// The functions and ops it states something of.
@@ -245,7 +243,6 @@ fn stated(layer: &Modelled) -> Vec<StatedLaw> {
         Some(StatedLaw {
             rule: rule.id(),
             under: rule.callable().map(|of| of.sym()),
-            is_assumed: rule.is_assumed(),
             rests_on_a_promise: !rule.is_assumed() && rule.rests_on_a_promise(),
             of: of.into_iter().collect(),
             binds,
@@ -674,7 +671,7 @@ impl LawTable {
     /// Whether some law a goal is given, of the design's own only one it assumes
     /// where `std_alone`, has a trigger of `head`.
     pub(super) fn wants(&self, head: Head, std_alone: bool) -> bool {
-        let stated = (self.stated.iter()).filter(|law| !std_alone || law.is_assumed);
+        let stated = self.stated.iter();
         let covers =
             (self.given(std_alone).map(|law| &*law.covers)).chain(stated.map(StatedLaw::covers));
         covers

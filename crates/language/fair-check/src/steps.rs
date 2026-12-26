@@ -100,6 +100,10 @@ fn unheld<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
             node: rule.node(),
             subject: Subject::WHOLE,
         };
+        if rule.is_assumed() && rule.given_law().is_some() {
+            out.oblige(about, Holds { rule }, StepsCode::Breaks);
+            continue;
+        }
         if let Some(ruled) = out.rule(about.clone(), rule) {
             out.oblige_rule(ruled, about, StepsCode::Breaks, |rule| Holds { rule });
         }
