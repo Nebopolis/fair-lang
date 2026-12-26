@@ -17,6 +17,7 @@ use fair_names::symbols::{
 use fair_syntax::NodeRef;
 use fair_types::SignedFiles;
 use fair_types::asks::Ask;
+use fair_types::fit::Coercion;
 use fair_types::kind::{LaterPart, NoVar, TyForm, TyId, Types};
 use fair_types::ways::MayBe;
 use fair_value::{Interim, Value};
@@ -1192,6 +1193,18 @@ impl<'b> TermRef<'b> {
     #[must_use]
     pub fn has_tautological_subexpr(self) -> bool {
         crate::anti_theatre::has_tautological_subexpr(self)
+    }
+
+    /// Whether the term is a value of an enum, read as the name of its variant.
+    pub(crate) fn is_variants_name(self) -> bool {
+        let mut term = self;
+        loop {
+            term = match term.form() {
+                Form::Op(Operation::Coerce(Coercion::Variant(_), _)) => return true,
+                Form::Op(Operation::Coerce(_, of)) | Form::Narrowed(of) => of,
+                _ => return false,
+            };
+        }
     }
 
     /// Scans `self` iteratively and returns `(has_pure_fn_call, has_domain_or_var)` for

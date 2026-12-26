@@ -450,14 +450,14 @@ Use `Design::taken` for text that a person or another program wrote. Read each f
 
 A machine is a set of states and the steps between them. `Design::machines` gives each machine as a `MachineSpec`, with its states, its events, its transitions, their guards (the conditions they need), its rules and its exits (the steps that end a run). `lower_design(&design)` of `fair-model` gives each machine as a `LoweredMachine`, which the checkers read. Its field `stays` lists each state and event on which `otherwise stay` may leave the machine as it is. A `LoweredMachine` also holds the machine as text for TLA+, a specification language: the module in `tla`, and in `cfg` the configuration for its model checker TLC.
 
-`Design::machines` and `lower_design` also give a machine that rests on an error of the design, such as a name that stands for nothing or a type that does not fit. The error can stand in the lines of the machine, in a rule for it, or in anything that these name. The other fields then hold only what could be read.
+`Design::errors` gives each error of the design that is found without a proof, such as a line that does not parse, a name that stands for nothing or a type that does not fit. An error can hide part of any machine, so each machine of a design with an error rests on all of them. `Design::machines` and `lower_design` still give these machines, with only what could be read.
 
 - `losses` of `MachineSpec` lists what the model of the machine leaves out, each as a `ModelLoss` of `fair-lang`. An error is a `ModelLoss::Error`, with its place in `at` and its text in `error`.
 - `errors()` of `MachineSpec` and the field `errors` of `LoweredMachine` give only the errors, as text.
 
-`covering_traces`, `trace_report` and `check_interacting_products` do not look at `errors`, so leave out a machine that has any.
+No check answers for a machine that has `errors`. A `ModelChecker` and `check_interacting_products` give `Unavailable`, `trace_report` gives an `UnknownMachine` for each step, and `covering_traces` gives no run.
 
-The checkers look only at the machines, and `errors` does not hold every error of the design. A file that does not parse is not in it, for example. So call `Design::check` first, and go on only where the design passes.
+The checkers do not look at the rules of the design that no machine has. So call `Design::check` first, and go on only where the design passes.
 
 This program checks each machine. It then writes a trace and compares it with the machine, as [Traces](#traces) explains. Copy [`examples/door`](../examples/door/) beside `refund`, and save the program as `src/bin/verify.rs`.
 
@@ -554,13 +554,13 @@ The last two lines are about the wrong step, which has two faults. Its run does 
 | `Deadlock { state, trace }` | The machine is stuck in a state the design does not mark as `terminal`: no transition and no exit is open there. `trace` leads to it. A machine that has exits and no transition is not looked at for this. |
 | `Violation { property, trace }` | A rule breaks. `trace` leads to the state. |
 | `Undecided { found, trace }` | The checker found a deadlock or a broken rule, `found`, only through a start or a step that the model does not read whole. The design may not have it, and `Design::check` decides it. |
-| `Unavailable { reason }` | The checker gave no answer, and `reason` says why. It could not run, for example because TLC is not installed, or the machine rests on an error of the design. |
+| `Unavailable { reason }` | The checker gave no answer, and `reason` says why. It could not run, for example because TLC is not installed, or the design has an error. |
 
-`Unavailable` is not a pass. `fair verify` exits 2 for it. `Undecided` is no pass either, and `fair verify` prints it and exits 0.
+`Unavailable` is not a pass. `fair verify` exits 2 for it. It exits 1 for a `Passed` whose `cut` is not `None`. `Undecided` is no pass either, and `fair verify` prints it and exits 0.
 
 ### Machines that share events
 
-`check_interacting_products(&machines, max_states)` explores the joint states of machines that share an event or call one another. For each such group it gives the names of the machines and a `ProductOutcome`. `Deadlock` names the joint state in which the group is stuck. `Passed` has a field `truncated`, which is true where the search stopped at `max_states`. A machine that interacts with no other is in no group, so the run above prints none.
+`check_interacting_products(&machines, max_states)` explores the joint states of machines that share an event or call one another. For each such group it gives the names of the machines and a `ProductOutcome`. `Deadlock` names the joint state in which the group is stuck. `Passed` has a field `truncated`, which is true where the search stopped at `max_states`. `Unavailable` says that the design has an error. A machine that interacts with no other is in no group, so the run above prints none.
 
 ## Traces
 
@@ -591,7 +591,7 @@ A mismatch is a value in the report and not an error. It has a `line`, a `messag
 |---|---|
 | `VersionMismatch` | The header line names another version of the format. The report reads no further. |
 | `MalformedJson` | The line is not an event in JSON. |
-| `UnknownMachine` | The design has no machine of that name, or several machines have that last name. |
+| `UnknownMachine` | The design has no machine of that name, several machines have that last name, or the design has an error. |
 | `InvalidInitial` | The run does not start in an initial state. |
 | `StateDiscontinuity { left }` | The step does not start in `left`, where the last step of the instance ended. |
 | `IllegalTransition` | The machine has no such transition and does not stay as it is there. With `ExplicitAdapter`, also a step whose actions do not name each operation and effect that the design declares, each by a name that fits only one. |

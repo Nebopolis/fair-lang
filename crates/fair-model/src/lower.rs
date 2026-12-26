@@ -52,8 +52,8 @@ pub struct LoweredMachine {
     pub exits: Vec<MachineCase>,
     /// The pairs of a state and an event that may leave the machine as it is by `otherwise stay`.
     pub stays: Vec<MachinePair>,
-    /// Each error of the design the machine rests on, after its place. Where there is one, the
-    /// other fields hold only what reads, and no checker answers for the machine.
+    /// Each error of the machine's design, after its place. Where there is one, the other fields
+    /// hold only what reads, and no check answers for the machine.
     pub errors: Vec<String>,
 }
 

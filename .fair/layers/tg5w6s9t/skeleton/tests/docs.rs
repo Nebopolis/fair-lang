@@ -59,3 +59,8 @@ fn names_field_resolves_exclude_and_indexes_and_covered_items_decouples_from_sec
 fn doc_diagrams_extracts_machines_type_relations_and_flows() {
     todo!()
 }
+
+#[test]
+fn a_page_marks_what_rests_on_a_hole() {
+    todo!()
+}

@@ -229,6 +229,13 @@ pub fn findings_selected<'d, D: HoldsDelivered + Sync + ?Sized, const N: usize>(
     })
 }
 
+/// What the stages below the checks hold against `design`, found with no check run and no goal
+/// asked.
+pub fn staged<D: HoldsDelivered + ?Sized>(design: &D) -> ModelFindings<'_, D> {
+    let model = design.delivered().interpreted().model();
+    ModelFindings::of(design, Findings::staged(model))
+}
+
 /// Runs the checks of `design` with per-goal prover profiling enabled and
 /// custom prover limits, proving only goals whose source span matches `keep`,
 /// decided by `each`.

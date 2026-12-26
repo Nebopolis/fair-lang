@@ -6,6 +6,7 @@
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![expect(clippy::expect_used, reason = "test helpers fail loudly")]
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{DesignFile, DesignPath, NodeKey, TextFile};
@@ -292,6 +293,32 @@ fn flow_via_meets_and_reflecting_attr_match_full() {
     todo!()
 }
 
+/// An interface with a rule of its op, which `plain` breaks and `whole` breaks
+/// where the design it reads says so.
+fn two_providers<'a>(whole: &'a str, beside: &[(&'a str, &'a str)]) -> Design {
+    todo!()
+}
+
+#[test]
+fn a_rule_a_definition_that_reads_the_design_shares_with_another_matches_full() {
+    todo!()
+}
+
+#[test]
+fn a_rule_a_definition_that_reads_the_deliverables_shares_with_another_matches_full() {
+    todo!()
+}
+
+#[test]
+fn a_provider_given_where_its_interface_is_asked_for_matches_full() {
+    todo!()
+}
+
+#[test]
+fn what_a_step_s_call_of_a_provider_leaves_is_reached_and_matches_full() {
+    todo!()
+}
+
 #[test]
 fn broken_flow_via_attr_matches_full() {
     todo!()
@@ -344,5 +371,59 @@ fn unit_scale_edit_in_flow_section_flow_and_folder_via_matches_full() {
 
 #[test]
 fn default_field_record_in_flow_and_folder_via_matches_full() {
+    todo!()
+}
+
+thread_local! {
+    /// How many goals this test's comparisons decided.
+    static ASKED: Cell<usize> = const { Cell::new(0) };
+}
+
+fn counted(count: usize, one: &(dyn Fn(usize) + Sync)) {
+    todo!()
+}
+
+/// How many goals the comparison of `before` with its `edits` decides, held to
+/// the full check first.
+fn goals_asked(before: &Design, edits: &[(&str, &str)]) -> usize {
+    todo!()
+}
+
+#[test]
+fn a_case_given_by_name_is_reached_through_each_wire_over_it_and_matches_full() {
+    todo!()
+}
+
+#[test]
+fn a_listed_value_that_comes_changes_or_goes_is_reached_and_matches_full() {
+    todo!()
+}
+
+/// `count` folders with `machine` in each, over a design with a rule of `f.x`.
+fn beside_a_rule_at_rest(count: usize, machine: &str) -> Design {
+    todo!()
+}
+
+fn machine_beside(does: &str) -> String {
+    todo!()
+}
+
+#[test]
+fn a_step_that_comes_to_change_what_was_at_rest_is_reached_everywhere_and_matches_full() {
+    todo!()
+}
+
+#[test]
+fn an_edit_of_one_machine_asks_nothing_more_of_a_design_with_more_beside_it() {
+    todo!()
+}
+
+#[test]
+fn an_edit_of_one_provider_asks_nothing_more_of_a_design_with_more_beside_it() {
+    todo!()
+}
+
+#[test]
+fn the_answer_is_the_same_however_the_goals_are_run() {
     todo!()
 }

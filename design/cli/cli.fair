@@ -120,7 +120,7 @@ pub enum Outcome =
 enum Part = well | wrong | nothing_there
 enum Fault =
   | language { error: Error }
-  | unread_design
+  | in_error { found: (list[Finding] where self ≠ []) }
   | trace_file { fault: TraceFileFault }
   | probe_table { error: TableError }
   | world { why: text }
@@ -154,7 +154,7 @@ fn part_of(c: Command, seen: Seen) → Part = (
   | Seen.misfits { @lines } → part_where(lines = [])
   | Seen.poked { changes = 0 } → Part.nothing_there
   | Seen.machines { @outcomes } → machines_part(c, outcomes)
-  | Seen.products { @outcomes } → part_where(∀ o ∈ outcomes · ¬ (o is deadlock))
+  | Seen.products { @outcomes } → part_where(∀ o ∈ outcomes · o is passed { truncated = false })
   | Seen.trace { @report } → trace_part(report, asks_coverage(c))
   | Seen.probes { @seen, @coverage } → probes_part(seen, coverage, asks_coverage(c))
   | Seen.crossed { @crossing } → crossed_part(crossing)
