@@ -11,7 +11,7 @@ use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
 use fair_value::Culprit;
 
 use fair_interp::eval::Met;
-use fair_interp::interp::case::Ran;
+use fair_interp::interp::case::{Ran, Stuck};
 use fair_interp::interp::readback::{BreakingInputs, Clash, TakingParts};
 
 use crate::goal::{Goal, GoalForms, ReachGoal};
@@ -165,6 +165,11 @@ impl<'m> Decided<'m> {
                 GoalForms::CanTake(calls) => CitedText::new()
                     .text("not decided whether ")
                     .then(&calls.asked())
+                    .text(": ")
+                    .then(&why.reason()),
+                GoalForms::Ends(ends) => CitedText::new()
+                    .text("not decided whether ")
+                    .then(&ends.asked())
                     .text(": ")
                     .then(&why.reason()),
                 GoalForms::Meets(_)
@@ -414,6 +419,13 @@ impl<'m> Witness<'m> {
                 of.text("the cases above this one take every value it takes, so it is never taken")
             }
             GoalForms::Starts(asked) => of.cite(asked.rule.path()).then(&shown),
+            GoalForms::Ends(asked) => (of.cite(asked.machine.declared().path()))
+                .text(if asked.machine.has_end() {
+                    " may never end"
+                } else {
+                    " may be held in one state"
+                })
+                .then(&shown),
             GoalForms::Reach(reach) => match reach {
                 ReachGoal::Reached(asked) => of
                     .cite(asked.state.path())
@@ -608,6 +620,9 @@ impl Witness<'_> {
                 .then(&read_shown(" where ", reads)),
             Witness::Choices(reads) | Witness::Step(reads) => read_shown(" when ", reads),
             Witness::Run(ran) => run_shown(ran),
+            Witness::Held(state) => (CitedText::new().text(": it comes to "))
+                .cite(state.path())
+                .text(", and no transitions lead from there to a terminal state or an exit"),
             Witness::Contradicts(rules) => {
                 cited_list(CitedText::new(), rules.iter().map(Declared::path))
             }
@@ -679,7 +694,7 @@ fn clash_shown(clash: &Clash<'_>, reads: &ModelReads<'_>) -> CitedText<Cited> {
 fn run_shown(ran: &Ran<'_>) -> CitedText<Cited> {
     let reads = each_shown(" when ", &ran.reads);
     let calls = each_shown(", where ", &ran.calls);
-    if ran.steps.is_empty() && !ran.is_stuck {
+    if ran.steps.is_empty() && ran.stuck.is_none() {
         return reads.text(", in the first step of a run").then(&calls);
     }
     let said = reads.text(if ran.reads.is_empty() { " in" } else { ", in" });
@@ -690,9 +705,16 @@ fn run_shown(ran: &Ran<'_>) -> CitedText<Cited> {
         said = said.text(if at == 0 { " and takes " } else { ", then " });
         said = said.then(&step.said());
     }
-    if ran.is_stuck {
-        said = said.text(", and goes on from there to no state that has it");
-    }
+    said = match ran.stuck {
+        None => said,
+        Some(Stuck::Unmet) => said.text(", and goes on from there to no state that has it"),
+        Some(Stuck::Unended) => {
+            said.text(", and goes on from there to no terminal state and no exit")
+        }
+        Some(Stuck::In(state)) => {
+            (said.text(", and never leaves ").cite(state.path())).text(" from there")
+        }
+    };
     said.then(&calls)
 }
 
@@ -905,6 +927,8 @@ pub(crate) enum Witness<'m> {
     Step(ModelReads<'m>),
     /// A run from a state its machine may start in that breaks the goal.
     Run(Ran<'m>),
+    /// A state its machine comes to, from which no cases lead to an end.
+    Held(State<'m>),
     /// What shows the goal breaks under a model whose step's calls' rules
     /// hold only as they read what a call the step does not make gave.
     Assuming(Box<Witness<'m>>, Assumed<'m>),
@@ -1246,6 +1270,18 @@ impl Verdict<'_> {
 }
 
 impl<'m> Evidence<'m> {
+    /// That the goal holds by the tables of its machine and each of `by`.
+    pub(crate) fn all(by: &[Evidence<'m>]) -> Evidence<'m> {
+        if by.is_empty() {
+            return Evidence::Computed;
+        }
+        Evidence::Proved {
+            laws: by.iter().flat_map(Evidence::laws).collect(),
+            assumed: by.iter().flat_map(Evidence::assumed).collect(),
+            stated: by.iter().flat_map(Evidence::stated).collect(),
+        }
+    }
+
     /// That the solver proved the goal from `used` of what it was given.
     pub(crate) fn proved(used: &[Source<'m>]) -> Evidence<'m> {
         let said = used.iter().filter_map(Source::stated_law);

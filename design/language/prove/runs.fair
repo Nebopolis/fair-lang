@@ -70,6 +70,38 @@ fn left_verdict(m: Followed, state: State) → Decision = (
     )
   )
 
+fn leads_to(arc: Arc, states: set[State]) → bool = arc.to = none ∨ arc.to ∈ states
+fn leads_back(states: set[State], arcs: set[Arc]) → bool = (
+  ∀ arc ∈ arcs · leads_to(arc, states) ⇒ arc.from ∈ states
+)
+fn back_from(arcs: set[Arc], ends: set[State]) → set[State] ∈ set[State] where (
+  ends ⊆ self
+  ∧ leads_back(self, arcs)
+  ∧ (∀ other ∈ set[State] · ends ⊆ other ∧ leads_back(other, arcs) ⇒ self ⊆ other)
+)
+fn can_end(m: Followed, taken: set[Arc], ends: set[State]) → bool = (
+  reach_by(taken, m.initial) ⊆ back_from(taken, ends)
+)
+
+fn ends_verdict(m: Followed, ends: set[State], free: set[Arc]) → Decision
+  | _, _, _ when ¬ (
+    reach_by(sure_arcs(m), m.initial) ⊆ back_from(possible_arcs(m), ends)
+  ) → Decision.breaks
+  | _, _, _ when (
+    free ⊆ sure_arcs(m) ∧ reach_by(possible_arcs(m), m.initial) ⊆ back_from(free, ends)
+  ) → Decision.holds
+  | _, _, _ → Decision.undecided
+  rule a_way_to_an_end_stands_whatever_an_open_guard_turns_out must then (
+    ∀ taken ∈ set[Arc]
+    · (
+      sure_arcs(m) ⊆ taken ∧ taken ⊆ possible_arcs(m)
+      ⇒ (
+        (result = Decision.holds ⇒ can_end(m, taken, ends))
+        ∧ (result = Decision.breaks ⇒ ¬ can_end(m, taken, ends))
+      )
+    )
+  )
+
 fn arcs_past(arcs: set[Arc], passed: set[State]) → set[Arc] = (
   each arc ∈ arcs where arc.to ≠ none ∧ arc.to ∉ passed · arc
 )
@@ -334,6 +366,7 @@ section runs_asked
 enum RunQuestion =
   | reached { choices: list[Followed], state: State }
   | left { choices: list[Followed], state: State }
+  | goes_on_to { m: Followed, ends: set[State], free: set[Arc] }
   | passed_before { m: Followed, occasion: set[State], passed: set[State] }
   | within { runs: list[StartRun], bound: Span }
   | latest { copy: Copied }
@@ -352,6 +385,7 @@ fn run_decision(asked: RunQuestion) → Decision
   | RunQuestion.left { @choices, @state } → whatever_is_chosen(
     each m ∈ choices · left_verdict(m, state)
   )
+  | RunQuestion.goes_on_to { @m, @ends, @free } → ends_verdict(m, ends, free)
   | RunQuestion.passed_before { @m, @occasion, @passed } → once_verdict(m, occasion, passed)
   | RunQuestion.within { @runs, @bound } → bounded_verdict(runs, bound)
   | RunQuestion.latest { @copy } → catches_up(copy)
@@ -359,11 +393,13 @@ fn run_decision(asked: RunQuestion) → Decision
 fn run_question(goal: Goal) → RunQuestion? ∈ RunQuestion? where (
   (goal.form = GoalForm.reached ⇔ self is RunQuestion.reached)
   ∧ (goal.form = GoalForm.leaves ⇔ self is RunQuestion.left)
+  ∧ (goal.form = GoalForm.ends ⇔ self is RunQuestion.goes_on_to)
   ∧ (goal.form = GoalForm.answers ⇒ self is RunQuestion.within)
   ∧ (
     self ≠ none
     ⇒ (
-      goal.form ∈ { GoalForm.reached, GoalForm.leaves, GoalForm.answers, GoalForm.holds }
+      goal.form
+      ∈ { GoalForm.reached, GoalForm.leaves, GoalForm.ends, GoalForm.answers, GoalForm.holds }
       ∧ goal.law = none
     )
   )

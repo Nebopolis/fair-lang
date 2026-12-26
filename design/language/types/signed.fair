@@ -320,6 +320,14 @@ pub rule r_a_number_or_a_text_has_too_many_values_to_list must then (
   )
 )
 
+pub fn names_things(files: SignedFiles, ty: Ty) → bool
+  | _, Ty.base { @base } → base = Base.path
+  | _, Ty.holder { @of_sym, etc } → of_sym ∈ files.std_records
+  | _, Ty.refined { @inner, etc } → names_things(files, inner)
+  | _, Ty.optional { @inner } → names_things(files, inner)
+  | _, Ty.sum { @arms } → (∃ one ∈ arms · names_things(files, one))
+  | _, _ → false
+
 section the_one_provision_a_value_reads
 
 pub record Provision { by: Sym, interface_ty: Ty, provider: Ty }

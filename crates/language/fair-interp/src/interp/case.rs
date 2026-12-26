@@ -40,7 +40,7 @@ use along::Along;
 pub use along::Waited;
 use made::{Seeks, Values};
 use run::Runs;
-pub use run::{Far, OfRuns, Ran};
+pub use run::{Far, OfRuns, Ran, Stuck};
 
 /// What evaluation of a question read of the values it met.
 #[derive(Default)]
@@ -618,7 +618,7 @@ pub enum Asked<'q, 'm> {
     Calls(&'q [Gave], Option<RuleId>),
     /// This, of runs that start in an initial state and take at most this
     /// many steps before the one asked last.
-    Run(OfRuns<'m>, Far),
+    Run(OfRuns<'q, 'm>, Far),
 }
 
 /// A call no body gives at these arguments, and what it gave.
@@ -786,7 +786,7 @@ impl<'q, 'm> Cases<'q, 'm> {
         self.case.saw(seen);
         let mut values = self.values.borrow_mut();
         if let Stand::Do(var) = values.now.stand {
-            values.cut.insert(Cut::Stand(var));
+            values.cuts(Cut::Stand(var));
         }
         if again != Said::Held {
             return Some(said);

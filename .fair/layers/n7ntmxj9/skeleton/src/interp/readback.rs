@@ -13,7 +13,7 @@ use fair_names::symbols::{Group as _, Sym, ValueId};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, ObligationRef, Promised, kind};
 use fair_sema::model::handles::{DefinitionRefinement, Kept, Own, Refinement, State, States};
-use fair_sema::model::place::Place;
+use fair_sema::model::place::{Place, PlaceAt};
 use fair_sema::model::start::Start;
 use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
 use fair_sema::term::Contract;
@@ -29,7 +29,7 @@ use super::handles::{CallAt, CallCheck, Entity, HeldRule};
 use super::machine::PairTaken;
 use super::session::{
     Across, GaveRead, Interpreting, LocalBound, MadeAt, Meant, OverDesign, OverMachine, Repr,
-    SkolemPlan, Standing, Trusted,
+    Session, SkolemPlan, Standing, Trusted,
 };
 use super::theory::{Theory, World};
 use super::trial::{Trial, input_atom};
@@ -85,13 +85,13 @@ pub struct ReadBack<'r, 'm, W: World<'m>, Over: Standing<'m>> {
 }
 
 /// The second session a readback asks, over the evaluator domain.
-type Second<'r, 'm, W, Over> = Interpreting<'m, Evaluator<'m, ModelVocab<'r, 'm, W, Over>>, Over>;
+type Second<'r, 'm, W, Over> = Interpreting<'m, EvalWorld<'r, 'm, W>, Over>;
+
+/// The domain of the second session.
+type EvalWorld<'r, 'm, W> = Evaluator<'m, ModelVocab<'r, 'm, W>>;
 
 /// The second session with its domain.
-type Asking<'r, 'm, W, Over> = (
-    Second<'r, 'm, W, Over>,
-    Evaluator<'m, ModelVocab<'r, 'm, W, Over>>,
-);
+type Asking<'r, 'm, W, Over> = (Second<'r, 'm, W, Over>, EvalWorld<'r, 'm, W>);
 
 impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
     /// The readback of `model` over `session`.
@@ -158,10 +158,7 @@ impl<'m, W: World<'m>, Over: Standing<'m> + Clone> ReadBack<'_, 'm, W, Over> {
 }
 
 /// Whether `ty` is a record or an op's variant, shown by its fields read.
-fn fielded<'m, W: World<'m>, Over: Standing<'m>>(
-    eval: &mut Second<'_, 'm, W, Over>,
-    ty: TyId,
-) -> bool {
+fn fielded<'m, W: World<'m>>(eval: &mut Session<'m, EvalWorld<'_, 'm, W>>, ty: TyId) -> bool {
     todo!()
 }
 
@@ -324,6 +321,17 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
         todo!()
     }
 
+    /// Whether the model shows that the step can be taken, by each part as
+    /// [`Self::taken`] reads it. One value is enough to show it, so a call the
+    /// design says nothing of gives what the model gives it.
+    pub fn can_be_taken(&mut self, calls: bool) -> Taking<'m> {
+        todo!()
+    }
+
+    fn taking(&mut self, calls: bool, seeks_one: bool) -> Taking<'m> {
+        todo!()
+    }
+
     /// Whether the model takes the step up to the call site `check`: its event,
     /// guard, and every call strictly before `check`, without evaluating `check`
     /// itself.
@@ -343,14 +351,32 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
     }
 }
 
-type EvalWorld<'r, 'm, W, H> = Evaluator<'m, ModelVocab<'r, 'm, W, Across<'m, H>>>;
+/// Two calls a step makes both of, whose order no `do` list says.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Clash<'m> {
+    /// Each call, with its arguments where they are known.
+    pub calls: [CitedText<Cited>; 2],
+    /// What the step leaves there depends on which is made first.
+    pub place: Option<PlaceAt<'m>>,
+}
 
-fn evaluate_taking<'r, 'm, W: World<'m>, H: Clone>(
+impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
+    /// The first two calls that the model's step makes both of, whose order no
+    /// `do` list says and changes what the step leaves.
+    ///
+    /// # Errors
+    /// Why it does not compute whether the step makes them.
+    pub fn clash(&mut self) -> Result<Option<Clash<'m>>, ModelNoValue<'m>> {
+        todo!()
+    }
+}
+
+fn evaluate_taking<'r, 'm, W: World<'m>>(
     model: &'m Modelled,
-    eval: &mut Second<'r, 'm, W, Across<'m, H>>,
-    w: &mut EvalWorld<'r, 'm, W, H>,
-    event: <EvalWorld<'r, 'm, W, H> as Theory<'m>>::Truth,
-    called: Vec<super::step::Called<'m, EvalWorld<'r, 'm, W, H>>>,
+    eval: &mut Session<'m, EvalWorld<'r, 'm, W>>,
+    w: &mut EvalWorld<'r, 'm, W>,
+    event: <EvalWorld<'r, 'm, W> as Theory<'m>>::Truth,
+    called: Vec<super::step::Called<'m, EvalWorld<'r, 'm, W>>>,
 ) -> Taking<'m> {
     todo!()
 }
@@ -409,8 +435,8 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
 
 /// What the solver session read, at the values the model gives it: the
 /// vocabulary of the second session over the evaluator domain.
-pub(super) struct ModelVocab<'r, 'm, W: World<'m>, Over: Standing<'m>> {
-    session: &'r Interpreting<'m, W, Over>,
+pub(super) struct ModelVocab<'r, 'm, W: World<'m>> {
+    session: &'r Session<'m, W>,
     model: &'r mut dyn FoundModel<'m, W>,
     /// Each call read by its contract that evaluation read and the session
     /// stated at no arguments of these values.
@@ -421,6 +447,9 @@ pub(super) struct ModelVocab<'r, 'm, W: World<'m>, Over: Standing<'m>> {
     /// Each read of what a call the step does not make gave that read as
     /// the model gives it, by why it has no value of a call made.
     assumed: Vec<NoValue>,
+    /// Whether one value is enough, so a call the design says nothing of gives
+    /// what the model gives it.
+    seeks_one: bool,
 }
 
 /// A call read by its contract alone, at argument values the session
@@ -441,7 +470,7 @@ enum Unmade {
     Unread,
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Vocabulary<'m> for ModelVocab<'_, 'm, W, Over> {
+impl<'m, W: World<'m>> Vocabulary<'m> for ModelVocab<'_, 'm, W> {
     fn fresh(&mut self, of: &Entity<'m>) -> Evaluated {
         todo!()
     }
@@ -459,7 +488,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Vocabulary<'m> for ModelVocab<'_, 'm,
     }
 }
 
-impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ModelVocab<'r, 'm, W, Over> {
+impl<'r, 'm, W: World<'m>> ModelVocab<'r, 'm, W> {
     /// What the call `at` gave at `args`, where the step does not make it:
     /// in a rule the step assumes, which reads it as any value of its type,
     /// the value the model gives the session's read at the same site, the
@@ -521,7 +550,7 @@ impl<'m, W: World<'m>, Over: Standing<'m> + Clone> Interpreting<'m, W, Over> {
     /// The session over the evaluator that reads `found`, standing here.
     pub(super) fn evaluation<'r>(
         &'r self,
-        found: ModelVocab<'r, 'm, W, Over>,
+        found: ModelVocab<'r, 'm, W>,
     ) -> Asking<'r, 'm, W, Over> {
         todo!()
     }

@@ -87,7 +87,8 @@ pub enum NamesCode {
     /// A name declared twice in a folder.
     #[codes(code = "twice", severity = Error)]
     Twice,
-    /// Two nodes, folders, states or std modules a file sees under one name.
+    /// Two nodes, folders, states or std modules a file sees under one name, or
+    /// a name that is a word of the language.
     #[codes(code = "clash", severity = Error)]
     Clash,
     /// Folders that import each other.

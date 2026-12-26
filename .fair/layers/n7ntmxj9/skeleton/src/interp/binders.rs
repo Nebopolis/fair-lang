@@ -3,6 +3,7 @@
 //! a value read as another type, the fields and arms of data, and what a
 //! type asks of a value.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use fair_base::Decimal;
@@ -38,8 +39,8 @@ use super::parts::unread;
 use super::picks::{Picks, PicksOf};
 use super::precondition::names_calls;
 use super::session::{
-    BoundLocals, CallReading, Framing, Interpreting, Keeps, LocalBound, LongRanges, Meaning, Meant,
-    Opening, Opens, ReadAt, Repr, Standing, Truthful,
+    BoundLocals, CallReading, Framing, Keeps, LocalBound, LongRanges, Meaning, Meant, Opening,
+    Opens, ReadAt, Repr, Session, Truthful,
 };
 use super::sorts::{FamilyOf, Shape};
 use super::theory::World;
@@ -183,7 +184,7 @@ impl<'a, 'm> OfEvery<'a, 'm> {
 /// given, none of which settles it alone.
 #[derive(Default)]
 struct Tried {
-    at: Vec<EvalValue>,
+    at: BTreeSet<EvalValue>,
     /// What its terms then had for values.
     seen: Seen,
     /// Those it had no answer at, with why.
@@ -301,7 +302,7 @@ fn extreme_order(greatest: bool) -> ExtremeOrder {
     todo!()
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// The binder `binder` of the term `t`: every, some, count, each,
     /// least, greatest, and the keyed extremes.
     pub(super) fn binder(

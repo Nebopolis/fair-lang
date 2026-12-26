@@ -36,7 +36,7 @@ use super::{Case, Cases, Input, Said};
 use crate::eval::{Evaluator, GivenHolds, Vocabulary};
 use crate::interp::atom::{Atom, AtomOf};
 use crate::interp::handles::{CallAt, Entity};
-use crate::interp::session::{Across, Interpreting, Standing, Trusted};
+use crate::interp::session::{Across, Interpreting, Session, Trusted};
 use crate::moment::Moment;
 
 /// What is asked of the runs of a machine.
@@ -49,6 +49,8 @@ pub enum OfRuns<'m> {
     /// Whether a rule that reads a run beyond one step holds along each run of
     /// the machine it stands on.
     Along(Contract<'m>, MachineRef<'m>),
+    /// Whether a run takes this step, as every rule that says what it does has it.
+    Takes(StepRef<'m>),
 }
 
 impl<'m> OfRuns<'m> {
@@ -57,7 +59,7 @@ impl<'m> OfRuns<'m> {
         todo!()
     }
 
-    /// The step a rule is asked across, none where it is asked along a run.
+    /// The step it is asked of, none where a rule is asked along a run.
     fn step(&self) -> Option<StepRef<'m>> {
         todo!()
     }
@@ -329,10 +331,10 @@ impl<'m> Vocabulary<'m> for InRun<'m> {
 }
 
 /// A session across a step of a run.
-pub(super) type Session<'m, H> = Interpreting<'m, Evaluator<'m, InRun<'m>>, Across<'m, H>>;
+pub(super) type OverStep<'m, H> = Interpreting<'m, Evaluator<'m, InRun<'m>>, Across<'m, H>>;
 
 /// A session across a step of a run, over its evaluation.
-type Crossing<'m, H> = (Session<'m, H>, Evaluator<'m, InRun<'m>>);
+type Crossing<'m, H> = (OverStep<'m, H>, Evaluator<'m, InRun<'m>>);
 
 /// What a run reads, as a message names it, with the words of its value.
 type Shown = (CitedText<Cited>, CitedText<Cited>);
@@ -546,7 +548,7 @@ impl<'m> Cases<'_, 'm> {
     fn sends(
         &self,
         (by, step): (usize, StepRef<'m>),
-        s: &mut Session<'m, StepRef<'m>>,
+        s: &mut OverStep<'m, StepRef<'m>>,
         machines: &[(usize, MachineRef<'m>)],
     ) -> Result<(), Said> {
         todo!()
@@ -563,8 +565,19 @@ impl<'m> Cases<'_, 'm> {
     fn finds_members<H: Stepping<'m>>(
         &self,
         step: StepRef<'m>,
-        (s, w): (&mut Session<'m, H>, &mut Evaluator<'m, InRun<'m>>),
+        (s, w): (&mut OverStep<'m, H>, &mut Evaluator<'m, InRun<'m>>),
     ) -> Result<(), Said> {
+        todo!()
+    }
+
+    /// Whether `member` takes `step` from where the run, whose steps `machines`
+    /// take, stands: a state that each rule of a state of theirs allows.
+    fn is_taken(
+        &self,
+        (step, member): (StepRef<'m>, Option<usize>),
+        all: &[Runs<'m>],
+        machines: &[(usize, MachineRef<'m>)],
+    ) -> Result<Said, Said> {
         todo!()
     }
 
@@ -587,7 +600,10 @@ impl<'m> Cases<'_, 'm> {
         &self,
         at: At,
         step: StepRef<'m>,
-        (s, w): (&mut Session<'m, StepRef<'m>>, &mut Evaluator<'m, InRun<'m>>),
+        (s, w): (
+            &mut OverStep<'m, StepRef<'m>>,
+            &mut Evaluator<'m, InRun<'m>>,
+        ),
         held: &mut Held,
     ) -> Result<(), Said> {
         todo!()
@@ -599,7 +615,7 @@ impl<'m> Cases<'_, 'm> {
     fn seats_any<H: Stepping<'m>>(
         &self,
         (machine, step): (MachineRef<'m>, StepRef<'m>),
-        (s, w): (&mut Session<'m, H>, &mut Evaluator<'m, InRun<'m>>),
+        (s, w): (&mut OverStep<'m, H>, &mut Evaluator<'m, InRun<'m>>),
     ) -> Result<bool, Said> {
         todo!()
     }
@@ -612,9 +628,7 @@ impl<'m> Cases<'_, 'm> {
 
     /// Each place and event `s` read since it noted what it reads, with its
     /// value, but for the records whose fields it read.
-    pub(super) fn read_of<Over: Standing<'m>>(
-        s: &mut Interpreting<'m, Evaluator<'m, InRun<'m>>, Over>,
-    ) -> Vec<(Atom, EvalValue)> {
+    pub(super) fn read_of(s: &mut Session<'m, Evaluator<'m, InRun<'m>>>) -> Vec<(Atom, EvalValue)> {
         todo!()
     }
 

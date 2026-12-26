@@ -65,13 +65,25 @@ kind	definition-calls	Right in the new core: each writing definition is asked on
 kind	call-precondition	Right in the new core: a step calling an effect checks that the effect's rules can hold from every state where the step reaches it (LANGUAGE.md section 12). Here the break is reported on the calling transition's line, whereas the old core reported it on a store declaration line or a different converted line.
 kind	calls-unordered	Right in the new core: a rule says that both calls of `put` are made and gives them no order (LANGUAGE.md section 10). Each adds one to what it finds, so the step is reported, and it asks for a `do`. The rules over what the calls leave stay undecided, as in the old core.
 kind	out-of-reach	Right in the new core: a step breaks the rule only from a state no run of the machine comes to, so it breaks nothing (LANGUAGE.md section 14, Runs). The old core asked each step from every state the rules allow.
+kind	machine-end	The new core asks of each machine whether each run of it can go on to an end, or where it has none out of the state it is in. The old core asks no such thing.
 behaviour__a_guard_narrows_through_a_function_of_no_parameters__01	+	error[shapes.prose_comment]	2	prose-comment
+behaviour__a_state_no_transition_reaches_is_unreachable__01	+	warning[machines.no_end]	1	machine-end
+compose__an_event_sent_to_its_own_instance_reaches_only_the_states_it_leaves_it_in__01	+	warning[machines.no_end]	1	machine-end
+compose__an_op_a_machine_calls_on_itself_reaches_the_instance_its_key_picks__01	+	warning[machines.no_end]	1	machine-end
+compose__an_op_a_machine_calls_on_itself_reaches_the_instance_its_key_picks__02	+	warning[machines.no_end]	1	machine-end
 reading__a_pub_node_and_its_catalog_entry_agree__01	+	error[shapes.prose_comment]	2	prose-comment
 reading__a_std_line_form_reads_into_its_const_and_fmt_prints_it_from_the_form__02	+	error[shapes.prose_comment]	4	prose-comment
+reading__fmt_mints_a_row_for_every_node_and_check_then_finds_none_missing__01	+	note[machines.end_undecided]	1	machine-end
+reading__fmt_mints_a_row_for_every_node_and_check_then_finds_none_missing__02	+	note[machines.end_undecided]	1	machine-end
 reading__fmt_writes_nothing_while_a_file_does_not_parse__01	+	error[shapes.prose_comment]	2	prose-comment
+rules__a_call_is_the_function_its_name_resolves_to_not_its_spelling__01	+	note[machines.end_undecided]	1	machine-end
+rules__a_call_made_where_its_rules_cannot_hold_is_found__01	+	note[machines.end_undecided]	1	machine-end
 rules__a_counter_is_decided_and_a_break_on_an_opaque_value_is_undecided__01	+	error[shapes.prose_comment]	2	prose-comment
+rules__a_passed_deadline_stays_passed_and_a_live_window_may_lapse__01	+	note[machines.end_undecided]	1	machine-end
+rules__a_rule_reads_another_folders_machine_state_by_its_qualified_name__01	+	note[machines.end_undecided]	1	machine-end
 rules__refined_text_types_hold_of_consts_and_of_a_rule_s_inputs__01	+	error[shapes.prose_comment]	2	prose-comment
 stdlib__a_removed_export_is_an_error_on_a_stable_folder_and_a_note_elsewhere__02	+	error[shapes.prose_comment]	8	prose-comment
+stdlib__a_send_of_an_optional_is_a_finding__01	+	note[machines.end_undecided]	1	machine-end
 stdlib__an_input_is_narrowed_only_when_its_type_takes_fewer_values__02	+	error[shapes.prose_comment]	6	prose-comment
 stdlib__an_input_that_is_a_sum_is_narrowed_when_it_drops_an_arm__02	+	error[shapes.prose_comment]	6	prose-comment
 toolbox__untyped_lists_what_the_typer_checks_nothing_of__01	+	error[shapes.prose_comment]	2	prose-comment

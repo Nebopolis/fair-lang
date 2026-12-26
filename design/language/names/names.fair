@@ -10,15 +10,16 @@ pub opaque record DeclaredFiles { symbols: Symbols, layouts: Layouts, states: Oc
     | Occurrence.settled { @named } → named.found()
     | _ → Resolution.later
   )
-  pub op settle(self, node: NodeRef, answer: Named) writes self.states do self.states.settle(
+  pub op settle(self, node: NodeRef, named: Named) writes self.states do self.states.settle(
     node,
-    Occurrence.settled { named = answer }
+    Occurrence.settled { named }
   )
   pub op `on`(self) → DeclaredFiles = DeclaredFiles { ...self, states = self.states.with_layer() }
 
 section symbols_of_a_design
 
 pub type Name = text where self ≠ ""
+pub const words: set[Name] = { "self", "result", "input", "answer", "this" }
 pub type Reported = text where self ≠ ""
 pub enum Realm = std | import | design
 pub enum Vis = private | exported
@@ -54,6 +55,7 @@ pub enum SymbolKind =
   subset types = `record` | `enum` | alias | `unit` | `interface`
   subset scoped = `section` | `record` | `enum` | alias | `unit` | `const` | `var` | `fn` | `effect` | `machine` | `rule` | `interface` | `component` | value
   subset unnamed = provision | answer | type_param | ranged | bind | form_name
+  subset after_its_holder = module | `section` | variant | `subset` | field | `op` | method | provision | answer | form_name
 
 pub record Sym {
   id: int,
@@ -175,12 +177,25 @@ pub enum Miss =
   | twice { first: Sym }
   | core { core: Sym }
   | clash { with: Sym }
+  | a_word { how: WordUse }
   | broken { why: Reported }
   pub op shown(self, own: Reported) → Reported = match self | Miss.broken { @why } → why | _ → own
   pub op asked_enum_may_name(self) → bool = self is unknown ∨ self is ambiguous
 
-pub fn name_taken(kind: SymbolKind, realm: Realm, first: Sym?, core: Sym?) → Miss? = (
+pub enum WordUse = `reads` | declares | brings
+
+pub fn name_taken(
+  name: Name,
+  kind: SymbolKind,
+  receives: bool,
+  realm: Realm,
+  first: Sym?,
+  core: Sym?
+) → Miss? = (
   match (first, core)
+  | _ when name ∈ words ∧ kind ∉ SymbolKind.after_its_holder ∧ ¬ receives → Miss.a_word {
+    how = WordUse.declares
+  }
   | (@earlier, _) when earlier ≠ none ∧ kind ∉ SymbolKind.unnamed → Miss.twice { first = earlier }
   | (_, @std_one) when (
     std_one ≠ none
@@ -189,6 +204,20 @@ pub fn name_taken(kind: SymbolKind, realm: Realm, first: Sym?, core: Sym?) → M
     ∧ (std_one.kind = SymbolKind.unit ⇒ kind = SymbolKind.unit)
   ) → Miss.core { core = std_one }
   | _ → none
+)
+
+pub rule r_nothing_read_by_its_name_alone_takes_a_word must then (
+  ∀ name ∈ words
+  · (
+    ∀ kind ∈ SymbolKind
+    · (
+      ∀ realm ∈ Realm
+      · (
+        kind ∉ SymbolKind.after_its_holder
+        ⇒ name_taken(name, kind, false, realm, none, none) = Miss.a_word { how = WordUse.declares }
+      )
+    )
+  )
 )
 
 pub enum Resolution[T = Sym, M = Miss] = names { found: T } | missed { why: M } | later

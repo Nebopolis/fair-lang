@@ -41,7 +41,7 @@ use crate::moment::Moment;
 
 /// What is asked of the runs of a machine.
 #[derive(Clone, Copy, Debug)]
-pub enum OfRuns<'m> {
+pub enum OfRuns<'q, 'm> {
     /// Whether a step keeps a rule its machine is held to.
     Step(HeldRule<'m>),
     /// Whether a step of one of many instances keeps a rule over them all.
@@ -51,26 +51,43 @@ pub enum OfRuns<'m> {
     Along(Contract<'m>, MachineRef<'m>),
     /// Whether a run takes this step, as every rule that says what it does has it.
     Takes(StepRef<'m>),
+    /// Whether each run of this machine can go on from these states to another
+    /// or out of the machine, or, where it has no end, out of each of them.
+    Ends(MachineRef<'m>, &'q [State<'m>]),
 }
 
-impl<'m> OfRuns<'m> {
+impl<'m> OfRuns<'_, 'm> {
     /// The machine whose runs it is asked of.
     fn machine(&self) -> MachineRef<'m> {
         match self {
             OfRuns::Step(goal) => goal.step().machine(),
             OfRuns::Member(goal) => goal.step().machine(),
-            OfRuns::Along(_, machine) => *machine,
+            OfRuns::Along(_, machine) | OfRuns::Ends(machine, _) => *machine,
             OfRuns::Takes(step) => step.machine(),
         }
     }
 
-    /// The step it is asked of, none where a rule is asked along a run.
+    /// The step it is asked of, none where it is asked along a run.
     fn step(&self) -> Option<StepRef<'m>> {
         match self {
             OfRuns::Step(goal) => Some(goal.step()),
             OfRuns::Member(goal) => Some(goal.step()),
             OfRuns::Takes(step) => Some(*step),
-            OfRuns::Along(..) => None,
+            OfRuns::Along(..) | OfRuns::Ends(..) => None,
+        }
+    }
+
+    /// What it asks along a run, none where it is asked of one step, or where
+    /// that is not read.
+    fn along(&self) -> Option<Along<'m>> {
+        // What one of many instances is asked over its own run is not read.
+        if self.machine().collection().is_some() {
+            return None;
+        }
+        match self {
+            OfRuns::Along(contract, _) => Along::of(*contract),
+            OfRuns::Ends(machine, from) => Some(Along::to_end(*machine, from)),
+            OfRuns::Step(_) | OfRuns::Member(_) | OfRuns::Takes(_) => None,
         }
     }
 }
@@ -529,9 +546,19 @@ pub struct Ran<'m> {
     pub reads: Vec<Shown>,
     /// What each call no body gives gave.
     pub calls: Vec<Shown>,
-    /// Whether what breaks it is that no state it goes on to has what the rule
-    /// says one has.
-    pub is_stuck: bool,
+    /// What no state it goes on to has, where that breaks it.
+    pub stuck: Option<Stuck<'m>>,
+}
+
+/// What no state a run goes on to has.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Stuck<'m> {
+    /// What the rule says one has.
+    Unmet,
+    /// That it is terminal.
+    Unended,
+    /// That it is another than this, which the run is in.
+    In(State<'m>),
 }
 
 /// A machine whose steps a run may take, with the root of each place they
@@ -585,7 +612,7 @@ impl<'m> Runs<'m> {
 impl<'m> Cases<'_, 'm> {
     /// What evaluation says of `asked` of the step the case takes, or of the
     /// state it starts in, where runs take as many steps as `far` says.
-    pub(super) fn run_to(&self, asked: OfRuns<'m>, far: Far) -> Said {
+    pub(super) fn run_to(&self, asked: OfRuns<'_, 'm>, far: Far) -> Said {
         let all = self.runs.get_or_init(|| Runs::all(asked.machine()));
         let (needs, starts) = {
             let mut values = self.values.borrow_mut();
@@ -657,8 +684,26 @@ impl<'m> Cases<'_, 'm> {
         state
     }
 
+    /// Whether the machine at `nth` among those of the design exited.
+    pub(super) fn is_out(&self, nth: usize) -> bool {
+        self.running(|run| run.kept.gone.contains(&nth))
+    }
+
+    /// Has `place` hold a value where the run stands.
+    pub(super) fn reads_place(&self, place: &Place) -> Result<(), Said> {
+        let (root, path) = at_of(place);
+        if self.case.holds(root, &path).is_some() {
+            return Ok(());
+        }
+        Err(if self.refused() {
+            Said::Refused
+        } else {
+            self.no_answer(None)
+        })
+    }
+
     /// The state `machine` is in where the run stands.
-    fn state(&self, machine: MachineRef<'m>) -> Result<State<'m>, Said> {
+    pub(super) fn state(&self, machine: MachineRef<'m>) -> Result<State<'m>, Said> {
         let (root, path) = at_of(machine.state());
         let state = self.case.holds(root, &path);
         let of = match &state {
@@ -730,16 +775,11 @@ impl<'m> Cases<'_, 'm> {
     fn runs(
         &self,
         all: &[Runs<'m>],
-        asked: OfRuns<'m>,
+        asked: OfRuns<'_, 'm>,
         (starts, far): (bool, Far),
     ) -> Result<Said, Said> {
-        let along = self.along.get_or_init(|| match asked {
-            // What one of many instances is asked over its own run is not read.
-            OfRuns::Along(_, machine) if machine.collection().is_some() => None,
-            OfRuns::Along(contract, _) => Along::of(contract),
-            OfRuns::Step(_) | OfRuns::Member(_) | OfRuns::Takes(_) => None,
-        });
-        if matches!((asked, along), (OfRuns::Along(..), None)) {
+        let along = self.along.get_or_init(|| asked.along());
+        if along.is_none() && asked.step().is_none() {
             return Err(self.no_answer(None));
         }
         let (joined, given) = self.values.borrow().needed();
@@ -771,7 +811,7 @@ impl<'m> Cases<'_, 'm> {
                 OfRuns::Step(goal) => self.asks(goal, &machines),
                 OfRuns::Member(goal) => self.asks(goal, &machines),
                 OfRuns::Takes(step) => self.is_taken((step, *member), all, &machines)?,
-                OfRuns::Along(..) => Said::Refused,
+                OfRuns::Along(..) | OfRuns::Ends(..) => Said::Refused,
             });
         }
         let (nth, step) = steps[next - goals.len()];
@@ -785,7 +825,7 @@ impl<'m> Cases<'_, 'm> {
     /// of a run that ends there.
     fn arrives(
         &self,
-        asked: OfRuns<'m>,
+        asked: OfRuns<'_, 'm>,
         machines: &[(usize, MachineRef<'m>)],
         mut given: BTreeSet<RuleId>,
     ) -> Result<Said, Said> {
@@ -824,7 +864,7 @@ impl<'m> Cases<'_, 'm> {
     /// What a run may do from the state it stands in.
     fn leaves(
         &self,
-        asked: OfRuns<'m>,
+        asked: OfRuns<'_, 'm>,
         machines: &[(usize, MachineRef<'m>)],
     ) -> Result<Leaves<'m>, Said> {
         self.running(|run| run.stage = Stage::Giving);
@@ -1275,10 +1315,10 @@ impl<'m> Cases<'_, 'm> {
         }
         // A step of another machine is none the rule names.
         if let Some(along) = along
-            && along.contract.names_steps()
+            && let Some(rule) = along.contract.filter(Contract::names_steps)
             && nth.machine == 0
         {
-            self.crosses(along, (&mut s, &mut w), machines)?;
+            self.crosses((along, rule), (&mut s, &mut w), machines)?;
         }
         let called = self.calls(step, machines)?;
         self.sends((nth.machine, step), &mut s, machines)?;
@@ -1550,19 +1590,18 @@ impl<'m> Cases<'_, 'm> {
         let calls = self.named_calls().into_iter();
         Ran {
             calls: calls.map(|(call, gave)| (call, gave.said())).collect(),
-            is_stuck: false,
-            ..self.ran_by(start, steps, &self.read.borrow())
+            ..self.ran_by(start, steps, (&self.read.borrow(), None))
         }
     }
 
-    /// The run of `steps` from where places held `start` to a state it is stuck
-    /// in, with what the rule reads, `read`, as a message shows it. A field
+    /// The run of `steps` from where places held `start`, with what the rule
+    /// reads, `read`, or where it is `stuck`, as a message shows it. A field
     /// nothing reads is left out where it holds one value in all it shows.
     pub(super) fn ran_by(
         &self,
         start: &[(Atom, EvalValue)],
         steps: &[Taken],
-        read: &[(Atom, EvalValue)],
+        (read, stuck): (&[(Atom, EvalValue)], Option<Stuck<'m>>),
     ) -> Ran<'m> {
         let signed = self.within.model().signed();
         let held = start.iter().chain(read).map(|(_, value)| value);
@@ -1580,7 +1619,7 @@ impl<'m> Cases<'_, 'm> {
             steps: steps.iter().filter_map(step).collect(),
             reads: read.iter().map(shown).collect(),
             calls: Vec::new(),
-            is_stuck: true,
+            stuck,
         }
     }
 }

@@ -958,32 +958,38 @@ impl MadeLine {
         self
     }
 
+    /// Adds `rule RULE must then CALL ∧ ...` under an effect. Has no effect
+    /// where `calls` is empty or `self` is not an effect.
+    #[must_use]
+    pub fn calling_always(self, rule: Name, calls: Vec<NodePath>) -> MadeLine {
+        self.ruled(calls, |make, calls| make.calling_if(rule, None, calls))
+    }
+
     /// Adds `rule RULE must by assumption then result is VARIANT ⇒ CALL ∧ ...`
     /// under an effect. Has no effect where `calls` is empty or `self` is not
     /// an effect.
     #[must_use]
-    pub fn calling_when(mut self, rule: Name, variant: Name, calls: Vec<NodePath>) -> MadeLine {
-        let Some(calls) = Many::from_vec(calls) else {
-            return self;
-        };
-        if let Some(line) = &self.line
-            && let Ok(Top(TopLine::Decl(marked))) = line.is()
-            && let Decl(DeclIs::Effect(id)) = marked.decl
-        {
-            let rule_id = Maker(&mut self.store).calling_when(rule, &variant, &calls);
-            let effect = Grows::<crate::forms::EffectDecl>::nodes_mut(&mut self.store).get_mut(id);
-            effect
-                .under
-                .push(Line::read(BodyLine(Stated::Rule(rule_id)), Origin::Made));
-        }
-        drop(variant);
-        self
+    pub fn calling_when(self, rule: Name, variant: Name, calls: Vec<NodePath>) -> MadeLine {
+        self.ruled(calls, move |make, calls| {
+            make.calling_when(rule, &variant, calls)
+        })
     }
 
     /// Adds `rule RULE must when GUARD then CALL ∧ ...` under an effect.
     /// Has no effect where `calls` is empty or `self` is not an effect.
     #[must_use]
-    pub fn calling_if(mut self, rule: Name, guard: NodePath, calls: Vec<NodePath>) -> MadeLine {
+    pub fn calling_if(self, rule: Name, guard: NodePath, calls: Vec<NodePath>) -> MadeLine {
+        self.ruled(calls, move |make, calls| {
+            make.calling_if(rule, Some(&guard), calls)
+        })
+    }
+
+    /// Adds the rule that `rule` makes of `calls` under an effect.
+    fn ruled(
+        mut self,
+        calls: Vec<NodePath>,
+        rule: impl FnOnce(&mut Maker<'_>, &Many<NodePath>) -> Id<RuleDecl>,
+    ) -> MadeLine {
         let Some(calls) = Many::from_vec(calls) else {
             return self;
         };
@@ -991,13 +997,12 @@ impl MadeLine {
             && let Ok(Top(TopLine::Decl(marked))) = line.is()
             && let Decl(DeclIs::Effect(id)) = marked.decl
         {
-            let rule_id = Maker(&mut self.store).calling_if(rule, &guard, &calls);
+            let rule = rule(&mut Maker(&mut self.store), &calls);
             let effect = Grows::<crate::forms::EffectDecl>::nodes_mut(&mut self.store).get_mut(id);
             effect
                 .under
-                .push(Line::read(BodyLine(Stated::Rule(rule_id)), Origin::Made));
+                .push(Line::read(BodyLine(Stated::Rule(rule)), Origin::Made));
         }
-        drop(guard);
         self
     }
 
@@ -1193,15 +1198,20 @@ impl Maker<'_> {
         })
     }
 
-    fn calling_if(&mut self, rule: Name, guard: &NodePath, calls: &Many<NodePath>) -> Id<RuleDecl> {
-        let when = self.reference(guard);
+    fn calling_if(
+        &mut self,
+        rule: Name,
+        guard: Option<&NodePath>,
+        calls: &Many<NodePath>,
+    ) -> Id<RuleDecl> {
+        let when = guard.map(|guard| self.reference(guard));
         let then = self.conjoin_calls(calls);
         let head = RuleHead {
             name: self.node(rule),
             of: None,
             grade: Grade::MUST,
             by: None,
-            when: Some(when),
+            when,
             then,
         };
         self.node(Over {

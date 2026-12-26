@@ -14,7 +14,7 @@ use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::session::Trusted;
 use fair_lang_base::Rational;
 use fair_sema::model::declared::{Any, Declared, kind};
-use fair_sema::model::handles::{Graded as _, StepRef};
+use fair_sema::model::handles::{Graded as _, MachineRef, State, StepRef};
 use fair_sema::model::value::ModelValue;
 use fair_terms::TermRef;
 
@@ -145,6 +145,22 @@ pub(crate) fn decide<'m>(
         steps: limits.steps(),
     };
     asked(goal, within, bounds)
+}
+
+/// What runs over small values say of whether each run of `machine` can go on to
+/// its end, where one that comes to a state that is none of `untold` can, in as
+/// many `steps` of evaluation.
+pub(crate) fn ends<'m>(
+    (machine, untold): (MachineRef<'m>, &[State<'m>]),
+    within: &'m Interpreted,
+    steps: u64,
+) -> Small<'m> {
+    let bounds = Bounds {
+        most: LARGEST,
+        every: true,
+        steps,
+    };
+    of_runs(OfRuns::Ends(machine, untold), within, bounds)
 }
 
 /// Whether a run over small values takes `step`, found in as many `steps` of
@@ -347,8 +363,8 @@ fn asked<'m>(goal: &Goal<'m>, within: &'m Interpreted, bounds: Bounds) -> Small<
 
 /// What runs say of `of`: at each size within `bounds`, those of as many
 /// steps, and longer ones where the values of the size are all there are.
-fn of_runs<'m>(of: OfRuns<'m>, within: &'m Interpreted, bounds: Bounds) -> Small<'m> {
-    let shown = |cases: &Cases<'_, 'm>| Some(Witness::Run(cases.ran()));
+fn of_runs<'q, 'm>(of: OfRuns<'q, 'm>, within: &'m Interpreted, bounds: Bounds) -> Small<'m> {
+    let shown = |cases: &Cases<'q, 'm>| Some(Witness::Run(cases.ran()));
     let left = Rc::new(Cell::new(bounds.steps));
     let (mut upto, mut untaken) = (0, 0);
     // How it depends on when what is sent comes, as the last size says.

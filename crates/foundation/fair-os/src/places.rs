@@ -10,6 +10,14 @@ use crate::OsError;
 /// The working, home and temporary folders of this process.
 pub struct Places;
 
+/// The folder the variable `name` gives when it is an absolute path, else `under` the home folder; none when neither is known.
+fn user_dir(name: &str, under: &str) -> Option<PathBuf> {
+    let given = std::env::var_os(name).map(PathBuf::from);
+    given
+        .filter(|path| path.is_absolute())
+        .or_else(|| Places::home().map(|home| home.join(under)))
+}
+
 impl Places {
     /// The folder this process works in.
     ///
@@ -28,25 +36,19 @@ impl Places {
     /// The state folder of this process's user: `XDG_STATE_HOME` when set to an absolute path, else `$HOME/.local/state`; none when neither is known.
     #[must_use]
     pub fn state_dir() -> Option<PathBuf> {
-        if let Some(dir) = std::env::var_os("XDG_STATE_HOME") {
-            let path = PathBuf::from(dir);
-            if path.is_absolute() {
-                return Some(path);
-            }
-        }
-        Self::home().map(|home| home.join(".local/state"))
+        user_dir("XDG_STATE_HOME", ".local/state")
     }
 
     /// The configuration folder of this process's user: `XDG_CONFIG_HOME` when set to an absolute path, else `$HOME/.config`; none when neither is known.
     #[must_use]
     pub fn config_dir() -> Option<PathBuf> {
-        if let Some(dir) = std::env::var_os("XDG_CONFIG_HOME") {
-            let path = PathBuf::from(dir);
-            if path.is_absolute() {
-                return Some(path);
-            }
-        }
-        Self::home().map(|home| home.join(".config"))
+        user_dir("XDG_CONFIG_HOME", ".config")
+    }
+
+    /// The cache folder of this process's user, whose files may be removed at any time: `XDG_CACHE_HOME` when set to an absolute path, else `$HOME/.cache`; none when neither is known.
+    #[must_use]
+    pub fn cache_dir() -> Option<PathBuf> {
+        user_dir("XDG_CACHE_HOME", ".cache")
     }
 
     /// The folder the system keeps temporary files in.

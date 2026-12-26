@@ -10,17 +10,17 @@ use crate::moment::Moment;
 use fair_sema::model::machine::Frame;
 use fair_sema::model::place::{Place, ReachesAll, Root};
 use fair_terms::{LocalRef, PlaceRef, PlaceRoot};
-use fair_types::kind::TyId;
+use fair_types::kind::{TyForm, TyId};
 use fair_types::provide::Provisions;
 use fair_value::Interim;
 
 use super::atom::{Atom, AtomOf};
 use super::handles::{Entity, Given, GivenOf, OpenOf, ReadOpen, Why};
 use super::parts::Says;
-use super::session::{Interpreting, LocalBound, Meaning, Meant, Opens, Standing};
+use super::session::{LocalBound, Meaning, Meant, Opens, Session};
 use super::theory::{Readout, World};
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// What `atom` stands for in this scope or one around it, with its type.
     pub(super) fn found_atom(&self, atom: &Atom) -> Option<(W::Value, TyId)> {
         todo!()
@@ -127,7 +127,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 
     /// The atom of the place `place` names, at `moment`, where it names one
-    /// this frame reads.
+    /// this frame reads. A field of a value of a sum is none: the value has it
+    /// at one arm alone.
     pub(super) fn place_at(&self, place: &PlaceRef<'m>, moment: Moment) -> Option<Atom> {
         todo!()
     }

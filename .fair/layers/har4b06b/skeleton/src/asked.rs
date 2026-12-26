@@ -102,6 +102,9 @@ pub enum Part {
     /// Whether the rules of the nth call the step makes can hold where it is
     /// made.
     Call(usize),
+    /// Whether a `do` list says the order of each two calls the step makes
+    /// both of, where the order changes what the step leaves.
+    Order,
     /// Whether the rules hold in the nth state they have to hold in for a run
     /// to start, after the first.
     Start(usize),

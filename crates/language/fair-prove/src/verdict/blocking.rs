@@ -5,9 +5,10 @@ use std::fmt::Write as _;
 use fair_base::{Cited, CitedText};
 use fair_interp::interp::readback::TakingParts;
 use fair_sema::model::declared::{Declared, kind};
+use fair_sema::model::handles::State;
 use fair_solve::{SearchTrace, Unknown};
 
-use super::{BlockerKind, Uncomputed, What};
+use super::{BlockerKind, Uncomputed, What, cited_list};
 use crate::lower::Unlowered;
 
 /// Diagnostic trace attached when a solver search ends unanswered.
@@ -159,6 +160,10 @@ pub(crate) enum Blocker<'m> {
         /// Why it is not shown past it.
         why: CitedText<Cited>,
     },
+    /// A run can go on from these states only as what its machine holds then
+    /// allows, and no run that changes anything, of up to this many steps over
+    /// values up to this size, is held in one, where any were followed.
+    Held(Vec<State<'m>>, Option<usize>),
     /// Results of the ops with no body that meet all that is stated of them
     /// are found at each value up to this size, and are not shown past it for
     /// this reason.
@@ -209,9 +214,10 @@ impl<'m> Blocker<'m> {
             Blocker::Clashing => BlockerKind::Clashing,
             Blocker::UpTo { .. }
             | Blocker::Runs { .. }
+            | Blocker::Held(_, Some(_))
             | Blocker::Fitting(..)
             | Blocker::Short(..) => BlockerKind::UpTo,
-            Blocker::Unsized(..) => BlockerKind::Unsized,
+            Blocker::Unsized(..) | Blocker::Held(_, None) => BlockerKind::Unsized,
             Blocker::Unmet(_) => BlockerKind::Unmet,
         }
     }
@@ -244,6 +250,7 @@ impl<'m> Blocker<'m> {
             | Blocker::Clashing
             | Blocker::UpTo { .. }
             | Blocker::Runs { .. }
+            | Blocker::Held(..)
             | Blocker::Fitting(..)
             | Blocker::Unsized(..)
             | Blocker::Unmet(_)
@@ -296,6 +303,7 @@ impl<'m> Blocker<'m> {
                     .then(why)
             }
             Blocker::Runs { size, of_step, why } => no_run(*size, *of_step).then(why),
+            Blocker::Held(from, size) => may_be_held(from, *size),
             Blocker::Fitting(size, why) => CitedText::new()
                 .text(&format!(
                     "results that meet all of it are found at every value up to size {size}, and are not shown past it: state `via upto {{ size = {size} }}` to check it that far alone; "
@@ -360,6 +368,19 @@ fn no_run(size: usize, of_step: bool) -> CitedText<Cited> {
     CitedText::new().text(&format!(
         "no run of up to {size} steps over values up to size {size} breaks it: state `via upto {{ size = {size} }}` to check it that far alone{state}; "
     ))
+}
+
+/// That a run may be held in one of `from`, where none of up to `size` steps
+/// is, or where the runs over small values do not tell.
+fn may_be_held(from: &[State<'_>], size: Option<usize>) -> CitedText<Cited> {
+    let from = cited_list(CitedText::new().text("from "), from.iter().map(State::path));
+    let said = from.text(" it goes on only as what it holds then allows, and ");
+    said.text(&match size {
+        Some(size) => format!(
+            "no run of up to {size} steps over values up to size {size} that changes anything is held there"
+        ),
+        None => "runs over small values do not tell".to_owned(),
+    })
 }
 
 /// Why a goal that rests on what `by` state, which no value meets, is not

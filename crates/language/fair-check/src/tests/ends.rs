@@ -1,0 +1,174 @@
+//! Whether each run of a machine can go on to its end: a loop with no way out,
+//! a state what the machine holds keeps it in, and what is proved of the rest.
+
+use super::Design;
+use fair_base::{Plainly, Severity};
+use fair_sema::codes::MachinesCode;
+
+/// Each finding about where the machine of `text` can end: its code and words.
+fn ends(text: &str) -> Vec<(&'static str, String)> {
+    let design = Design::load(text);
+    let checked = design.checked();
+    let each = checked.findings().filter_map(|shown| {
+        let of = if shown.code() == MachinesCode::NoEnd.declared() {
+            "no_end"
+        } else if shown.code() == MachinesCode::EndUndecided.declared() {
+            "undecided"
+        } else {
+            let severity = shown.severity();
+            assert!(severity != Severity::ERROR, "{}", Plainly(&shown.message()));
+            return None;
+        };
+        let words = Plainly(&shown.message()).to_string();
+        Some((of, words.replace("`a.", "`")))
+    });
+    each.collect()
+}
+
+/// A desk that starts in `a`, with the machine line's end and its `lines`.
+fn desk(end: &str, lines: &str) -> String {
+    format!(
+        "use std.observed\nenum st = a | b | c | d\n\
+         enum ev = go | shut | asked {{ yes: bool }} | told {{ n: int }}\n\
+         record box {{ s: st, open: bool, n: int }}\n\
+         component user\n  via observed.outside\n\
+         flow user → desk {{ go, shut, asked, told }}\ncomponent desk\n  var own: box\n  \
+         machine m over own.s on ev initial a{end} otherwise stay\n{lines}  \
+         effect open_it writes own.open\n    rule open_it_opens must then own.open'\n  \
+         effect hold(n: int) writes own.n\n    rule hold_holds must then own.n' = n\n"
+    )
+}
+
+/// The one finding of a desk that ends in `d` and has `lines`, and that it is
+/// that the desk may never end.
+fn held(lines: &str) -> String {
+    let found = ends(&desk(" terminal d", lines));
+    let [("no_end", words)] = found.as_slice() else {
+        panic!("one run that never ends, not {found:?}");
+    };
+    words.clone()
+}
+
+/// That each run of a desk that ends in `d` and has `lines` can go on to it.
+#[track_caller]
+fn all_end(lines: &str) {
+    assert_eq!(ends(&desk(" terminal d", lines)), []);
+}
+
+#[test]
+fn a_loop_no_transition_leads_out_of_is_found_at_a_state_of_it() {
+    let words = held("    a on go → b\n    a on shut → d\n    b on go → c\n    c on go → b\n");
+    assert_eq!(
+        words,
+        "`desk.m` may never end: it comes to `st.b`, and no transitions lead from there to a \
+         terminal state or an exit"
+    );
+}
+
+#[test]
+fn a_state_what_the_machine_holds_keeps_it_in_is_found_with_the_run_there() {
+    let words = held("    a on go → b\n    b on go when own.open → d\n");
+    assert!(
+        words.contains("`box.open` of `desk.own` = false"),
+        "{words}"
+    );
+    assert!(
+        words.contains("takes `st.a` on `ev.go` → `st.b`"),
+        "{words}"
+    );
+    assert!(
+        words.ends_with("and goes on from there to no terminal state and no exit"),
+        "{words}"
+    );
+}
+
+#[test]
+fn a_loop_only_what_the_machine_holds_leads_out_of_is_found() {
+    held("    a on go → b\n    b on go when own.open → d\n    b on go when ¬ own.open → a\n");
+}
+
+#[test]
+fn a_run_kept_by_a_number_that_never_changes_is_found_whatever_other_numbers_say() {
+    let words = held("    a on go → b\n    b on go when own.n > 3 → d\n");
+    assert!(words.contains("`box.n` of `desk.own` = "), "{words}");
+}
+
+#[test]
+fn a_step_that_lets_the_machine_go_on_leaves_nothing_to_find() {
+    all_end("    a on go → b\n    b on go when own.open → d\n    b on shut → stay do open_it\n");
+}
+
+#[test]
+fn a_guard_on_the_event_alone_is_a_way_on() {
+    all_end("    a on asked { @yes }\n      | yes → d\n      | else → stay\n");
+}
+
+#[test]
+fn a_guard_on_the_event_and_on_what_the_machine_holds_is_none() {
+    held(
+        "    a on go → b\n    b on asked { @yes }\n      | yes ∧ own.open → d\n      | else → stay\n",
+    );
+}
+
+#[test]
+fn guards_that_between_them_take_every_value_are_a_way_on() {
+    all_end(
+        "    a on go → b\n    b on go when own.n > 3 → d\n    b on shut when own.n ≤ 3 → c\n    \
+         c on go → d\n",
+    );
+}
+
+#[test]
+fn an_exit_is_an_end() {
+    assert_eq!(ends(&desk("", "    a on go → b\n    b on go → exit\n")), []);
+    let found = ends(&desk(
+        "",
+        "    a on go → b\n    a on shut → exit\n    b on go → c\n    c on go → b\n",
+    ));
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+#[test]
+fn a_machine_with_no_end_is_asked_to_leave_each_state() {
+    let turns = "    a on go → b\n    b on go → a\n";
+    assert_eq!(ends(&desk("", turns)), []);
+    let found = ends(&desk(
+        "",
+        "    a on go → b\n    b on go when own.open → a\n",
+    ));
+    let [("no_end", words)] = found.as_slice() else {
+        panic!("one state it is held in, not {found:?}");
+    };
+    assert!(
+        words.starts_with("`desk.m` may be held in one state"),
+        "{words}"
+    );
+    assert!(
+        words.ends_with("and never leaves `st.b` from there"),
+        "{words}"
+    );
+}
+
+#[test]
+fn a_run_in_which_nothing_ever_changes_never_began() {
+    all_end("    a on go when own.open → b\n    b on go → d\n");
+}
+
+#[test]
+fn a_state_no_transition_leaves_is_no_second_finding() {
+    all_end("    a on go → b\n    a on shut → d\n");
+}
+
+#[test]
+fn what_runs_do_not_settle_is_a_note_that_names_the_states() {
+    let lines = "    a on told { @n } → b do hold(n)\n    b on told { @n }\n      \
+                 | n > own.n → d\n      | else → stay\n";
+    let found = ends(&desk(" terminal d", lines));
+    let [("undecided", words)] = found.as_slice() else {
+        panic!("one that is not decided, not {found:?}");
+    };
+    assert!(
+        words.starts_with("not decided whether each run of `desk.m` can go on to an end: from `st.a`, `st.b` it goes on only"),
+        "{words}"
+    );
+}

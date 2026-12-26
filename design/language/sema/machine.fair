@@ -1,6 +1,6 @@
 # fair
 use language.lang_base { Reported }
-use language.names { ConstId, MachineId, OpId, ProcessEvent, VariantId }
+use language.names { ConstId, MachineId, OpId, ProcessEvent, RuleId, VariantId }
 use language.syntax { Grade, NodeRef }
 use language.terms { Callee, PatId, TermId }
 use language.types { StateSet }
@@ -78,6 +78,10 @@ record Step {
     )
     | _ → {}
   )
+  op may_be_ruled(self, serving: list[RuleId]) → bool = self.calls ≠ [] ∨ serving ≠ []
+    rule a_step_that_makes_no_call_is_ruled_by_its_op_alone must when self.calls = [] then (
+      result ⇔ serving ≠ []
+    )
   op exits(self) → bool = self.to = Result.ok { value = Goes.exit }
   op refuses(self) → bool = self.to = Result.ok { value = Goes.refuse }
   op is_no_step(self) → bool = self.refuses() ∧ self.by = StepBy.otherwise

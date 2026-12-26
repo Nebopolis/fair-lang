@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashSet};
 use fair_base::{Cited, CitedText};
 use fair_interp::interp::handles::{DeferredAction, Entity, Given, ReadOpen};
 use fair_interp::interp::readback::{ReadBack, Unstated};
-use fair_interp::interp::session::{Across, Interpreting, Standing};
+use fair_interp::interp::session::{Interpreting, Standing};
 use fair_sema::model::declared::{Any, Declared, kind};
 use fair_solve::{Answer, Asks, BoolS, Closed, Diagram, Model, Question, Sx, Term, Unanswered};
 
@@ -50,8 +50,6 @@ struct RefuteState<'m, 's> {
     learnt: Vec<Sx<'s, BoolS>>,
     added_learnt: usize,
     defer_defines: bool,
-    /// Where the goal asks what a call needs, that the call can hold.
-    can: Option<Sx<'s, BoolS>>,
 }
 
 impl RefuteState<'_, '_> {
@@ -279,6 +277,9 @@ enum Refuting {
     /// of the same inputs holds it, the value it fails at is one no fact
     /// states, which keeps what its type asks, and the goal holds.
     Stated,
+    /// The same, of which calls the step makes, whatever they leave: any model
+    /// is a step it may take.
+    Made,
 }
 
 /// Where a refutation stands after the breaks it went past.
@@ -288,8 +289,7 @@ enum Search<'m> {
     /// A break passed rested on a write no rule of the step gives, the first
     /// of them this one.
     Unstated(ReadOpen<'m>),
-    /// Each break passed was of a stated question, by a value no fact states,
-    /// or of a call that can hold by another choice of the calls it names.
+    /// Each break passed was of a stated question, by a value no fact states.
     Free,
 }
 
@@ -342,26 +342,24 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         todo!()
     }
 
-    /// The same, of what the call that `s` was last asked about needs. Where
-    /// the calls its rules name leave more than one state, `asked` can fail in
-    /// one of them: the call can still hold where some state that they leave
-    /// meets its rules.
-    pub(crate) fn decide_call<H: Clone>(
+    /// The same, of what the step's facts state alone: where a model of
+    /// the same inputs holds the goal, the value it fails at is one no
+    /// fact states, which keeps what its type asks.
+    pub(crate) fn decide_stated<Over: Standing<'m> + Clone>(
         &mut self,
-        s: &mut Interpreting<'m, Solving<'m, 'e, 's>, Across<'m, H>>,
+        s: &mut Interpreting<'m, Solving<'m, 'e, 's>, Over>,
         asked: Truth<'m, 's>,
         confirm: impl FnMut(
-            &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Across<'m, H>>,
+            &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Over>,
             ModelRead<'_, 'm, 'e, 's>,
         ) -> Result<Witness<'m>, NoTerm<'m>>,
     ) -> Concluding<'m> {
         todo!()
     }
 
-    /// The same, of what the step's facts state alone: where a model of
-    /// the same inputs holds the goal, the value it fails at is one no
-    /// fact states, which keeps what its type asks.
-    pub(crate) fn decide_stated<Over: Standing<'m> + Clone>(
+    /// The same, of which calls the step makes: what they leave, which a rule
+    /// may not state, says nothing of it.
+    pub(crate) fn decide_made<Over: Standing<'m> + Clone>(
         &mut self,
         s: &mut Interpreting<'m, Solving<'m, 'e, 's>, Over>,
         asked: Truth<'m, 's>,
@@ -472,18 +470,6 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         todo!()
     }
 
-    /// Where the call that `asked` is asked of can hold, as `can` says, after
-    /// what `model` gives all that is there before it: that, gone past.
-    fn held_by_choice<Over: Standing<'m> + Clone>(
-        &mut self,
-        s: &Interpreting<'m, Solving<'m, 'e, 's>, Over>,
-        model: &Model<'s>,
-        (asked, can): (Sx<'s, BoolS>, Sx<'s, BoolS>),
-        state: &mut RefuteState<'m, 's>,
-    ) -> Result<Option<OpenInputsOutcome<'m, 's>>, NoTerm<'m>> {
-        todo!()
-    }
-
     fn check_open_inputs<Over: Standing<'m> + Clone>(
         &mut self,
         s: &mut Interpreting<'m, Solving<'m, 'e, 's>, Over>,
@@ -523,7 +509,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         &mut self,
         s: &mut Interpreting<'m, Solving<'m, 'e, 's>, Over>,
         refuting: Refuting,
-        (asked, can): (Truth<'m, 's>, Option<Truth<'m, 's>>),
+        asked: Truth<'m, 's>,
         mut confirm: impl FnMut(
             &mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Over>,
             ModelRead<'_, 'm, 'e, 's>,
@@ -598,13 +584,13 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         todo!()
     }
 
-    /// What must hold of all else for the values `model` gives each entity that
-    /// is `made` to meet `asked` and each given in its cone.
+    /// What must hold of the inputs for the values `model` gives what the
+    /// step makes to meet `asked` and each given in its cone.
     fn kept_by(
         &mut self,
         model: &Model<'s>,
-        (asked, given): (Sx<'s, BoolS>, &[Sx<'s, BoolS>]),
-        made: impl Fn(&Entity<'m>) -> bool,
+        asked: Sx<'s, BoolS>,
+        given: &[Sx<'s, BoolS>],
     ) -> Result<Sx<'s, BoolS>, NoTerm<'m>> {
         todo!()
     }

@@ -17,7 +17,7 @@ use crate::layout::Layouts;
 use crate::marks::{Given, Marks, NameRole, Role, Words};
 use crate::path_at::PathAt;
 use crate::resolve::Known;
-use crate::scope::missing::Miss;
+use crate::scope::missing::{Miss, WordUse};
 use crate::scope::occurs::{NameWritten, Occurrence};
 use crate::scope::{
     AnyPlace, Asker, Finder, Linkable, Linked, Named, Occurrences, PlaceTakes, Resolution, ScopeId,
@@ -25,6 +25,7 @@ use crate::scope::{
 };
 use crate::standard::{StdError, StdFiles, StdModules};
 use crate::symbols::declared::DeclAt;
+use crate::symbols::forms::FormLocal;
 use crate::symbols::reach::Vis;
 use crate::symbols::{
     BindId, ComponentId, FormNameId, Group as _, Holder, MachineId, ModuleId, RangedId, RuleId,
@@ -587,6 +588,16 @@ impl DeclaredFiles {
     pub fn missed(&self, at: NodeRef, written: &Name, why: Miss) -> Reported {
         self.names
             .missed(&self.files, at.file, at.slot, written, why)
+    }
+
+    /// What the name `name` at `at` is, by which a binder or a pattern binds
+    /// `local`: the error where it is a word of the language.
+    #[must_use]
+    pub fn bound(&self, at: NodeRef, name: &Name, local: Sym) -> Named {
+        let by = WordUse::Declares(local.kind());
+        FormLocal::keeps(name, local.kind()).map_or(Named::Declares(local), |word| {
+            Named::Missed(self.missed(at, name, Miss::Word { word, by }))
+        })
     }
 
     /// The node `holder` stands on: its line's, or its declaration's own

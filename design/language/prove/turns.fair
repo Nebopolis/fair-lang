@@ -151,6 +151,50 @@ fn is_unmet(verdict: Verdict) → bool = (
   match verdict | Verdict.undecided { @why } → why.kind = BlockerKind.unmet | _ → false
 )
 
+section turns_runs_that_take_a_step
+
+fn taken_steps(whole: int) → NonNeg ∈ NonNeg where self ≤ whole
+
+fn run_takes(goal: Goal, work: NonNeg) → bool ∈ bool where self ⇒ goal.form = GoalForm.can_take
+
+fn ruled_as_taken(goal: Goal, work: NonNeg) → Result[Verdict, DesignError] ∈ Result[
+  Verdict,
+  DesignError
+] where (
+  match self
+  | Result.ok { value = Verdict.holds { @evidence } } → evidence.kind = EvidenceKind.satisfied
+  | _ → true
+)
+
+rule what_is_said_of_a_step_that_a_run_takes_is_so must by assumption then (
+  ∀ goal ∈ Goal
+  · (
+    ∀ work ∈ NonNeg
+    · (
+      run_takes(goal, taken_steps(work))
+      ⇒ (
+        match ruled_as_taken(goal, work)
+        | Result.ok { @value } → is_sound(goal, value) ∧ rests_well(goal, value)
+        | Result.err { @error } → goal.rests_on = error
+      )
+    )
+  )
+)
+
+fn once_taken(goal: Goal, said: Result[Verdict, DesignError], work: NonNeg) → Result[
+  Verdict,
+  DesignError
+] = (
+  match said
+  | Result.ok { value = @verdict } when (
+    verdict is undecided ∧ ¬ is_unmet(verdict) ∧ run_takes(goal, taken_steps(work))
+  ) → ruled_as_taken(goal, work)
+  | _ → said
+)
+  rule a_run_changes_no_answer_the_solver_gave must then (
+    match said | Result.ok { value = Verdict.undecided { etc } } → true | _ → result = said
+  )
+
 section turns_sizes
 
 enum Small = concluded { verdict: Verdict } | up_to { size: Size } | unfollowed | silent
@@ -244,7 +288,7 @@ fn decided(prover: Prover, goal: Goal) → Result[Decided, DesignError] = (
   | (_, @error, _) when error ≠ none → Result.err { error }
   | (_, _, @verdict) when verdict ≠ none → Result.ok { value = Decided { goal, verdict } }
   | (_, _, _) → (
-    match in_turn(prover, goal)
+    match once_taken(goal, in_turn(prover, goal), prover.limits.work_budget)
     | Result.err { @error } → Result.err { error }
     | Result.ok { @value } → Result.ok {
       value = Decided { goal, verdict = at_values(goal, value, prover.limits.work_budget) }

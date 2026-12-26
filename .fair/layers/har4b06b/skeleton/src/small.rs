@@ -14,7 +14,7 @@ use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::session::Trusted;
 use fair_lang_base::Rational;
 use fair_sema::model::declared::{Any, Declared, kind};
-use fair_sema::model::handles::Graded as _;
+use fair_sema::model::handles::{Graded as _, StepRef};
 use fair_sema::model::value::ModelValue;
 use fair_terms::TermRef;
 
@@ -93,6 +93,12 @@ pub(crate) fn decide<'m>(
     within: &'m Interpreted,
     limits: ProverLimits,
 ) -> Small<'m> {
+    todo!()
+}
+
+/// Whether a run over small values takes `step`, found in as many `steps` of
+/// evaluation, so all that says what it does can hold together.
+pub(crate) fn is_taken<'m>(step: StepRef<'m>, within: &'m Interpreted, steps: u64) -> bool {
     todo!()
 }
 

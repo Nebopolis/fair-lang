@@ -333,6 +333,7 @@ const temp_name_signs: text = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVW
 pub record Places {}
   pub op state_dir() → path? = user_dir(env_vars, home_dir, "XDG_STATE_HOME", ".local/state")
   pub op config_dir() → path? = user_dir(env_vars, home_dir, "XDG_CONFIG_HOME", ".config")
+  pub op cache_dir() → path? = user_dir(env_vars, home_dir, "XDG_CACHE_HOME", ".cache")
   pub op user_temp_dir(name: text) → Result[path, OsError] writes disk
     rule r_a_users_temp_folder_is_closed_to_others_when_it_is_given must then (
       match result

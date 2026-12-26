@@ -40,7 +40,7 @@ pub(crate) use natives::Native;
 pub(crate) use readout::{ModelRead, SolverModel};
 pub(crate) use scope::{Satisfied, Scope, Source};
 pub(crate) use solving::Reflected;
-pub(crate) use steps::{Guards, Machine, Taken};
+pub(crate) use steps::{Guards, Machine, Taken, WaysOn, ways_on};
 pub(crate) use termless::NoTerm;
 pub(crate) use unlowering::{Fault, Unlowered};
 

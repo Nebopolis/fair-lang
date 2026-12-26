@@ -97,6 +97,8 @@ struct Learned {
     inside: BTreeSet<TyId>,
     /// The texts and numbers written in what is read.
     written: BTreeSet<EvalValue>,
+    /// The records and the variants with fields written in what is read.
+    wholes: BTreeSet<EvalValue>,
     /// The texts its functions look for.
     sought: BTreeSet<&'static str>,
     /// The machines beside its own a run takes steps of.
@@ -251,6 +253,18 @@ struct Had {
     rests: BTreeSet<(Holder, usize)>,
 }
 
+/// What a question looks for among its cases, which says what a call no body
+/// gives may give there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Seeks {
+    /// One it breaks at. No value of what the design says nothing of breaks it.
+    Break,
+    /// Results of calls that meet all that is stated of them.
+    Table,
+    /// One it holds at, which any value the design allows may show.
+    Holding,
+}
+
 /// The values of the cases of one size.
 pub(super) struct Values<'m> {
     model: &'m Modelled,
@@ -278,14 +292,14 @@ pub(super) struct Values<'m> {
     /// Values that differ of each type the question does not read.
     ways: HashMap<TyId, Ways<EvalValue>>,
     /// The ways to fill the fields the question does not read.
-    rests: HashMap<Holder, Ways<Filled>>,
+    /// The first of each are those the question writes, this many.
+    rests: HashMap<Holder, (usize, Ways<Filled>)>,
     /// The small values of each type read inside.
     smalls: HashMap<TyId, Rc<Small>>,
     /// The results a call is given one of, by its type, where the case fills a
     /// table of calls.
     listed: HashMap<TyId, Rc<[EvalValue]>>,
-    /// Whether each case fills one.
-    pub(super) fills_all: bool,
+    pub(super) seeks: Seeks,
     /// Whether a call was given one of some of the results of its type alone.
     pub(super) lists_some: bool,
     /// Whether a table was given what is stated at some of the values of its
@@ -478,7 +492,7 @@ impl<'m> Values<'m> {
     }
 
     /// Whether the case gives calls results that are to meet all that is stated.
-    pub(super) const fn fills(&self) -> bool {
+    pub(super) fn fills(&self) -> bool {
         todo!()
     }
 
@@ -659,8 +673,14 @@ impl<'m> Values<'m> {
     }
 
     /// The fields `fields` of a value of `holder`, which the question does not
-    /// read, filled as in a value the case had or in a new way.
+    /// read, filled as in a value the case had or the question writes, or in a
+    /// new way.
     fn rest_of(&mut self, holder: Holder, fields: &[FieldId]) -> Option<Filled> {
+        todo!()
+    }
+
+    /// How `fields` are filled in each value of `holder` the question writes.
+    fn written_ways(&self, holder: Holder, fields: &[FieldId]) -> Vec<Filled> {
         todo!()
     }
 

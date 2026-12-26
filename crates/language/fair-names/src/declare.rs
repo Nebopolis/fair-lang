@@ -30,12 +30,13 @@ use fair_syntax::{
 
 use crate::path_at::PathAt;
 use crate::scope::brought::Import;
-use crate::scope::missing::Miss;
+use crate::scope::missing::{Miss, WordUse};
 use crate::scope::occurs::Occurrence;
 use crate::scope::{
     AnyPlace, Awaits, FileImports, InstanceLink, Link, Linkable, Named, Names, Occurrences, Only,
     ScopeId, Scopes, Unlinked, Wants,
 };
+use crate::symbols::forms::FormLocal;
 use crate::symbols::reach::Vis;
 use crate::symbols::{
     Above, AliasId, AnswerId, Column, ComponentId, ConstId, DeclOwner, Declares, EachId, EffectId,
@@ -589,6 +590,20 @@ impl<'p> FileWalk<'_, 'p> {
         at: V::At,
         owner: V::Owner,
     ) -> V {
+        let word = FormLocal::keeps(name, V::VALUE);
+        self.declare_beside(name, named, at, owner, word)
+    }
+
+    /// Declares the symbol `name` as [`FileWalk::declare`] does, where the
+    /// word `word` of the language keeps the name from it.
+    fn declare_beside<V: Column, N: Stored>(
+        &mut self,
+        name: &Name,
+        named: Node<'_, N>,
+        at: V::At,
+        owner: V::Owner,
+        word: Option<FormLocal>,
+    ) -> V {
         let (id, first): (V, _) =
             self.symbols
                 .declare(name.clone(), owner, at, self.realm, self.vis);
@@ -597,8 +612,10 @@ impl<'p> FileWalk<'_, 'p> {
                 .into_iter()
                 .find_map(|module| self.symbols.taken::<V>(module, name))
         });
+        let by = WordUse::Declares(V::VALUE);
+        let word = word.map(|word| Miss::Word { word, by });
         let twice = first.map(|first| Miss::Twice { first });
-        let is = match twice.or(core.map(|core| Miss::Core { core })) {
+        let is = match word.or(twice).or(core.map(|core| Miss::Core { core })) {
             None => Occurrence::Settled(Named::Declares(id.symbol())),
             Some(why) => {
                 let at = self.span(named);
@@ -2348,7 +2365,16 @@ impl DeclForm for MethodDecl {
                     name: named.place(),
                     ty,
                 };
-                let _: ParamId = walk.declare(named.name(), named, at, Routine::Method(method));
+                // The receiver is the one parameter a word names: `self`, with no type.
+                let receives = |word: &FormLocal| ty.is_none() && *word == FormLocal::SelfValue;
+                let word = FormLocal::keeps(named.name(), SymbolKind::Param);
+                let _: ParamId = walk.declare_beside(
+                    named.name(),
+                    named,
+                    at,
+                    Routine::Method(method),
+                    word.filter(|word| !receives(word)),
+                );
                 if let Some(ty) = param.ty() {
                     walk.ty(ty, types);
                 }
