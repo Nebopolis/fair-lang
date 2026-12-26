@@ -140,6 +140,22 @@ fn flatten[T](lists: list[list[T]]) → list[T]
   given flatten
 fn zip[A, B](a: list[A], b: list[B]) → list[(A, B)]
   given zip
+fn zip_is_as_long_as_the_shorter[A, B](a: list[A], b: list[B]) = (
+  (length(a) ≤ length(b) ⇒ length(zip(a, b)) = length(a))
+  ∧ (length(b) ≤ length(a) ⇒ length(zip(a, b)) = length(b))
+)
+  via law
+fn zip_takes_from_both[A, B](a: list[A], b: list[B]) = ∀ p ∈ zip(a, b) · p.0 ∈ a ∧ p.1 ∈ b
+  via law
+fn zip_pairs_by_place[A, B](a: list[A], b: list[B]) = (
+  ∀ i ∈ 0 .. length(zip(a, b)) - 1
+  · (
+    match (nth(a, i), nth(b, i), nth(zip(a, b), i))
+    | (@x, @y, @both) when x ≠ none ∧ y ≠ none ∧ both ≠ none → both = (x, y)
+    | _ → true
+  )
+)
+  via law
 fn split_once(t: text, s: text) → (text, text)?
   given split_once
 fn lookup[K, V](m: map[K, V], k: K) → V?

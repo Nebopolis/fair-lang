@@ -520,6 +520,13 @@ impl LawTable {
         own.map_or(&[], |law| &law.of)
     }
 
+    /// The rules of the design that state something of one of `of`.
+    pub(super) fn stating<'l>(&'l self, of: &'l [Sym]) -> impl Iterator<Item = RuleId> + 'l {
+        let stating = self.stated.iter();
+        let stating = stating.filter(|law| law.of.iter().any(|one| of.contains(one)));
+        stating.map(|law| law.rule)
+    }
+
     /// All that is stated of the functions and ops `of`, and of those it says
     /// something of in turn, but for the rule `but`. What says something of
     /// fewer calls is first, so what it rules out is not tried in the rest.
@@ -635,17 +642,18 @@ impl<'m, W: super::theory::World<'m>, Over: Standing<'m>>
             // `set_of_size` lowers `set_of(l)` to `SeqOp::Members(l)`, which
             // would otherwise match every `x ∈ l` and `∀ x ∈ l` and inject
             // `size(members(l))` into `Sets::sized` even when `set_of` is never used.
-            let only_set_of = !law.covers.is_empty()
+            // No theory and no other law makes a `zip`, so one not met never is.
+            let only_met = !law.covers.is_empty()
                 && law.covers.iter().all(|cover| {
                     matches!(
                         cover.as_ref(),
                         [Trigger {
-                            head: Head::Computed(fair_terms::Op::SetOf),
+                            head: Head::Computed(fair_terms::Op::SetOf | fair_terms::Op::Zip),
                             ..
                         }]
                     )
                 });
-            if only_set_of && !met {
+            if only_met && !met {
                 continue;
             }
             self.law_given(defined, Some(&law.covers), met, w);
@@ -712,7 +720,8 @@ impl<'m, W: super::theory::World<'m>, Over: Standing<'m>>
         }
         for law in within.laws().stated.iter().filter(asked) {
             let defined = Defined::Rule(law.rule);
-            if !self.memo.laws.contains(&defined) && self.applies(&law.of) {
+            let is_shown = self.shown.contains(&law.rule);
+            if !is_shown && !self.memo.laws.contains(&defined) && self.applies(&law.of) {
                 let given = Given::new(GivenOf::Law(defined), None, self.model);
                 self.assume(Err(Why::Unused(law.rule)), given, w);
             }
@@ -1313,7 +1322,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 
     /// That each of `vars` is a value of its type of `tys`.
-    fn each_of_its_type(
+    pub(super) fn each_of_its_type(
         &mut self,
         vars: &[W::Value],
         tys: &[TyId],

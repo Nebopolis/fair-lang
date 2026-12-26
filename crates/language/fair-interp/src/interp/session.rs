@@ -37,7 +37,7 @@ use super::interpreted::{Interpreted, Kept, KnownAs};
 use super::laws::Defined;
 use super::picks::Picks;
 use super::plan::StepPlan;
-use super::readback::{FoundModel, ReadBack};
+use super::readback::{FoundModel, Pin, ReadBack};
 use super::step::Taking;
 use super::theory::{Readout, Theory, World};
 use super::trial::Trial;
@@ -1092,9 +1092,12 @@ pub struct Interpreting<'m, W: World<'m>, Over: Standing<'m> = OverDesign> {
     /// Bound members `(collection_atom, var_sym, value)` of a falsified `∀`
     /// recorded while `recording` is enabled.
     pub(super) witnesses: Vec<(Option<Atom>, Sym, EvalValue)>,
-    /// The one value each call of what is known by its contract alone is
-    /// held to, by what is called.
-    pub(super) pins: Vec<(ReadBy, EvalValue)>,
+    /// What each call of what is known by its contract alone is held to, by
+    /// what is called.
+    pub(super) pins: Vec<(ReadBy, Pin)>,
+    /// The rules that bodies and contracts show, so that one the goal is not
+    /// given is no doubt.
+    pub(super) shown: Vec<RuleId>,
     /// What the contracts of the calls `pins` holds state, where the
     /// session gathers them in place of giving them.
     pub(super) diverted: Option<Vec<W::Truth>>,
@@ -1171,6 +1174,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             touched: Vec::new(),
             witnesses: Vec::new(),
             pins: Vec::new(),
+            shown: Vec::new(),
             diverted: None,
             case: None,
             over,
@@ -1837,11 +1841,17 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
         self.truth_or_failed(holds, w)
     }
 
-    /// Holds each call read as an application of what `pins` names to the
-    /// one value beside it, as though it were a function that gives that
-    /// value at every argument.
+    /// Holds each call read as an application of what `pins` names to what is
+    /// beside it, as though it were a function that gives that one value at
+    /// every argument, or what the rules define.
     pub fn pin_open(&mut self, pins: super::readback::OpenValues) {
         self.pins = pins.0;
+    }
+
+    /// Takes the rules `shown` as ones that bodies and contracts show: they
+    /// rule nothing out, so one the goal is not given is no doubt.
+    pub fn take_shown(&mut self, shown: &[Declared<'m, kind::Rule>]) {
+        self.shown = shown.iter().map(Declared::id).collect();
     }
 
     /// Gathers what the contracts of the calls held by [`Self::pin_open`]

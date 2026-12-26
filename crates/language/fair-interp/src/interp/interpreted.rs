@@ -23,8 +23,10 @@ use fair_terms::ReadBy;
 use fair_types::kind::TyId;
 use fair_value::{CheckerFault, EvalValue, Evaluated, NoValue};
 
+use super::forms::law_plan;
 use super::laws::{LawTable, Linked};
 use super::picks::{Picks, PicksOf};
+use super::readback::{OpenValues, Pin};
 
 /// A model with std's natives and, for a design, its deliverables: the door
 /// to interpreting it.
@@ -265,6 +267,34 @@ impl Interpreted {
             }
         }
         beside
+    }
+
+    /// What the design's rules define of the functions and ops no body gives
+    /// that `rule` states something of, its own equations first. None where
+    /// no equation of theirs defines one.
+    #[must_use]
+    pub fn defined_by(&self, rule: Declared<'_, kind::Rule>) -> Option<OpenValues> {
+        let laws = self.laws();
+        let of = laws.stated_of(rule.id());
+        let others = (laws.stating(of)).filter(|other| *other != rule.id());
+        let equations = std::iter::once(rule.id()).chain(others).flat_map(|by| {
+            let contract = self.model.handle::<kind::Rule>(by).given_law();
+            let defines = contract.map(|law| law_plan(law).defines(&self.model));
+            let defines = defines.unwrap_or_default().into_iter().enumerate();
+            defines.map(move |(nth, one)| (one.of, Pin::Law(by, nth)))
+        });
+        let equations: Vec<_> = (equations.filter(|(by, _)| of.contains(&by.symbol()))).collect();
+        (!equations.is_empty()).then_some(OpenValues(equations))
+    }
+
+    /// The other rules that state something of the functions and ops no body
+    /// gives that the design's rule `rule` states something of.
+    #[must_use]
+    pub fn rules_beside(&self, rule: Declared<'_, kind::Rule>) -> Vec<Declared<'_, kind::Rule>> {
+        let laws = self.laws();
+        let beside = laws.stating(laws.stated_of(rule.id()));
+        let beside = beside.filter(|other| *other != rule.id());
+        beside.map(|other| self.model.handle(other)).collect()
     }
 
     /// The law table of its model, which every session over it reads.

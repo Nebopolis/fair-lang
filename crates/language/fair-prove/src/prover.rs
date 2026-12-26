@@ -191,6 +191,14 @@ enum HeldAt<'a> {
     Cannot(Vec<Source<'a>>),
 }
 
+/// What one round of the search for whether a law can hold comes to.
+enum Round<'a> {
+    /// The search ends with this.
+    Ends(Sought<'a>),
+    /// The law fails somewhere, and holds there where each op gives this.
+    Again(OpenValues),
+}
+
 /// The rule `rule`, opened, or why it cannot be.
 pub(crate) fn contract(rule: Declared<'_, kind::Rule>) -> Result<Contract<'_>, NoTerm<'_>> {
     NoTerm::opened(rule.open(), rule.any())
@@ -306,6 +314,9 @@ struct BySolver<'p, 'a> {
     limit: u64,
     /// The laws the goal rests on.
     trusted: Trusted,
+    /// The rules known to follow from bodies and contracts, so that one the
+    /// goal is not given is no doubt.
+    shown: &'p [Declared<'a, kind::Rule>],
 }
 
 /// How the guard of each case asked so far lets it be taken.
@@ -387,6 +398,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             budget,
             limit: prover.limits.work_budget(),
             trusted,
+            shown: &[],
         }
     }
 
@@ -461,6 +473,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                     budget: &dep_budget,
                     limit: self.limit,
                     trusted: Trusted::All,
+                    shown: &[],
                 };
                 for dep in deps.callees {
                     if !child.is_return_verified(dep) {
@@ -799,6 +812,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 budget: self.budget,
                 limit: self.limit,
                 trusted: self.trusted,
+                shown: self.shown,
             };
             return child.meets_with_active(goal);
         }
@@ -902,7 +916,18 @@ impl<'p, 'a> BySolver<'p, 'a> {
             Sought::Held => None,
             Sought::Unsettled(why) => Some(why),
         };
-        let undecided = match self.search(goal.rule, &plan, besides)? {
+        let mut beside = self.search(goal.rule, &plan, besides)?;
+        if let Sought::Unsettled(_) = beside {
+            let shown = self.shown_beside(goal.rule);
+            if !shown.is_empty() {
+                let less = BySolver {
+                    shown: &shown,
+                    ..*self
+                };
+                beside = less.search(goal.rule, &plan, besides)?;
+            }
+        }
+        let undecided = match beside {
             Sought::Cannot(against) => return Ok(Concluded::Breaks(against)),
             Sought::Held => undecided,
             Sought::Unsettled(why) => undecided.or(Some(why)),
@@ -964,24 +989,70 @@ impl<'p, 'a> BySolver<'p, 'a> {
         // Only the ops with no body are held to values: a body gives its own.
         let open: Vec<_> = law.reads_open().iter().map(Declared::sym).collect();
         gave.retain(|of| open.contains(&of));
+        // What the rules define is tried first, each equation as a body.
+        if let Some(defined) = self.within.defined_by(law) {
+            let share = (self.budget.get() / 2).max(1);
+            let round =
+                self.with_capped_budget(share, |s| s.round(law, plan, &defined, trusted));
+            match round {
+                Ok(Round::Ends(sought @ (Sought::Held | Sought::Cannot(_)))) => return Ok(sought),
+                Ok(_) | Err(NoTerm::Undecided(_)) => {}
+                Err(why) => return Err(why),
+            }
+        }
         for _ in 0..ROUNDS {
-            let (inputs, reads) = match self.fails_under(plan, &gave, trusted) {
-                Ok(Some(found)) => found,
-                Ok(None) => return self.witnessed(law, plan, &gave, trusted),
-                Err(why) => return Sought::unsettled(why),
-            };
-            match self.holds_at(plan, Some(&inputs), trusted) {
-                Ok(HeldAt::Can(held)) => {
+            match self.round(law, plan, &gave, trusted)? {
+                Round::Ends(sought) => return Ok(sought),
+                Round::Again(held) => {
                     gave = held;
                     gave.retain(|of| open.contains(&of));
                 }
-                Ok(HeldAt::Cannot(used)) => {
-                    return self.cannot(plan, Some(&inputs), &used, reads, trusted);
-                }
-                Err(why) => return Sought::unsettled(why),
             }
         }
         Ok(Sought::Unsettled(Blocker::Rounds(ROUNDS)))
+    }
+
+    /// One round of [`Self::search`]: whether the law fails somewhere while
+    /// each op with no body gives what `gave` holds it to, and what any
+    /// other value of the ops does there.
+    fn round(
+        &self,
+        law: Declared<'a, kind::Rule>,
+        plan: &SkolemPlan<'a>,
+        gave: &OpenValues,
+        trusted: Trusted,
+    ) -> Result<Round<'a>, NoTerm<'a>> {
+        let (inputs, reads) = match self.fails_under(plan, gave, trusted) {
+            Ok(Some(found)) => found,
+            Ok(None) => return self.witnessed(law, plan, gave, trusted).map(Round::Ends),
+            Err(why) => return Sought::unsettled(why).map(Round::Ends),
+        };
+        match self.holds_at(plan, Some(&inputs), trusted) {
+            Ok(HeldAt::Can(held)) => Ok(Round::Again(held)),
+            Ok(HeldAt::Cannot(used)) => {
+                let against = self.cannot(plan, Some(&inputs), &used, reads, trusted);
+                against.map(Round::Ends)
+            }
+            Err(why) => Sought::unsettled(why).map(Round::Ends),
+        }
+    }
+
+    /// The rules beside `law`, which state something of what it does, that
+    /// bodies and contracts show. They rule nothing out.
+    fn shown_beside(&self, law: Declared<'a, kind::Rule>) -> Vec<Declared<'a, kind::Rule>> {
+        let beside = self.within.rules_beside(law);
+        let share = (self.budget.get() / 2) / u64::try_from(beside.len()).unwrap_or(u64::MAX).max(1);
+        let shown = beside.into_iter().filter(|other| {
+            let Some(contract) = other.given_law() else {
+                return false;
+            };
+            let skolem = Interpreting::<Solving<'_, '_, '_>, OverDesign>::skolem_plan(contract);
+            let implied = self.with_capped_budget(share.max(1), |s| {
+                s.implied(contract, skolem.as_ref(), false, Trusted::Shown)
+            });
+            matches!(implied, Ok(Concluded::Holds(_)))
+        });
+        shown.collect()
     }
 
     /// What it shows that the law `plan` reads cannot hold, at `inputs`
@@ -1000,6 +1071,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
         if let Trusted::Besides(_) = trusted {
             let theirs = self.solve(|w| {
                 let mut s = Interpreting::over(self.within, trusted);
+                s.take_shown(self.shown);
                 // The law's own truth is left out: its calls alone are read.
                 let _ = s.rule_truth_stated(plan, inputs, w.domain());
                 let nothing = w.domain().truth_of(true);
@@ -1065,8 +1137,16 @@ impl<'p, 'a> BySolver<'p, 'a> {
         gave: &OpenValues,
         trusted: Trusted,
     ) -> Result<Sought<'a>, NoTerm<'a>> {
-        let mut shown = match self.meets_contracts(plan, gave) {
-            Ok(ok) => ok,
+        let mut shown = match self.unmet_contract(plan, gave) {
+            Ok(None) => true,
+            // Another value may meet the contract and the law there, or none may.
+            Ok(Some((inputs, reads))) => match self.holds_at(plan, Some(&inputs), trusted) {
+                Ok(HeldAt::Cannot(used)) => {
+                    return self.cannot(plan, Some(&inputs), &used, reads, trusted);
+                }
+                Ok(HeldAt::Can(_)) => false,
+                Err(why) => return Sought::unsettled(why),
+            },
             Err(why) => {
                 Sought::unsettled(why)?;
                 false
@@ -1095,8 +1175,8 @@ impl<'p, 'a> BySolver<'p, 'a> {
                     shown = false;
                     break;
                 }
-                let ok = match self.meets_contracts(&plan, gave) {
-                    Ok(ok) => ok,
+                let ok = match self.unmet_contract(&plan, gave) {
+                    Ok(unmet) => unmet.is_none(),
                     Err(why) => {
                         Sought::unsettled(why)?;
                         false
@@ -1115,29 +1195,35 @@ impl<'p, 'a> BySolver<'p, 'a> {
         })
     }
 
-    /// Whether the one value `gave` holds each op with no body to meets the
-    /// op's contract at each call the law `plan` reads makes, at each value
-    /// of its variables.
-    fn meets_contracts(
+    /// Values of the variables of the law `plan` reads where what `gave`
+    /// holds an op with no body to does not meet the op's contract, at a call
+    /// the law makes; none where it meets each at each value.
+    fn unmet_contract(
         &self,
         plan: &SkolemPlan<'a>,
         gave: &OpenValues,
-    ) -> Result<bool, NoTerm<'a>> {
-        let meets = self.solve(|w| {
+    ) -> Result<Option<(Vec<EvalValue>, ModelReads<'a>)>, NoTerm<'a>> {
+        self.solve(|w| {
             let mut s = Interpreting::over(self.within, Trusted::Shown);
             s.pin_open(gave.clone());
             s.divert_pinned();
             // The law's truth is left out: its calls alone gather what their contracts state.
             let _ = s.rule_truth_stated(plan, None, w.domain());
             let asked = s.pinned_contracts(w.domain());
-            let decided = w.decide(&mut s, asked, |_, _| Err(NoTerm::UNCONFIRMED))?;
-            Ok(Some(matches!(decided, Concluded::Holds(_))))
-        });
-        match meets {
-            Ok(Some(ok)) => Ok(ok),
-            Ok(None) => Ok(false),
-            Err(why) => Err(why),
-        }
+            let mut unmet = None;
+            let decided = w.decide(&mut s, asked, |read, _| {
+                let inputs = read.inputs_of(plan).ok_or(NoTerm::UNCONFIRMED)?;
+                unmet = Some((inputs, read.named()));
+                Ok(Witness::Value(
+                    ModelValue::truth(self.within.model(), false),
+                    Vec::new(),
+                ))
+            })?;
+            Ok(match decided {
+                Concluded::Breaks(_) => unmet,
+                Concluded::Holds(_) => None,
+            })
+        })
     }
 
     /// Whether the law the design states as `law` can hold with the
@@ -1170,6 +1256,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
     ) -> Result<HeldAt<'a>, NoTerm<'a>> {
         let held = self.solve(|w| {
             let mut s = Interpreting::over(self.within, trusted);
+            s.take_shown(self.shown);
             let asked = s.rule_truth_stated(plan, inputs, w.domain());
             let mut gave = OpenValues::default();
             let satisfied = w.satisfy(&mut s, asked, KeepsCalls::Kept, |read, _| {
@@ -1198,6 +1285,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
     ) -> Result<Option<(Vec<EvalValue>, ModelReads<'a>)>, NoTerm<'a>> {
         self.solve(|w| {
             let mut s = Interpreting::over(self.within, trusted);
+            s.take_shown(self.shown);
             s.pin_open(gave.clone());
             let asked = s.rule_truth_stated(plan, None, w.domain());
             let mut found = None;
