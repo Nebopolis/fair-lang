@@ -7,6 +7,11 @@ fn trim_end(t: text) → text ∈ text where starts_with(t, self)
   given trim_end
 fn contains(t: text, s: text)
   given contains
+fn is_cut(t: text, s: text, a: text, b: text) = t = a ++ s ++ b ∧ (s ≠ "" ⇒ ¬ contains(a, s))
+  rule holds_the_separator must when result then contains(t, s)
+  rule is_at_one_place must when length(s) = 1 ∧ result then (
+    ∀ x, y ∈ text · t = x ++ s ++ y ∧ ¬ contains(x, s) ⇒ x = a ∧ y = b
+  )
 fn ends_with(t: text, s: text)
   given ends_with
 fn lower(t: text) → text
@@ -14,7 +19,9 @@ fn lower(t: text) → text
 fn first_line(t: text) → text = match split_lines(t) | [@l, etc] → l | _ → ""
 fn words(t: text) → list[text] ∈ list[text] where ∀ w ∈ self · words(w) = [w]
   given words
-fn chars(t: text) → list[text] ∈ list[text] where length(self) = length(t) ∧ (∀ c ∈ self · length(c) = 1)
+fn chars(t: text) → list[text] ∈ list[text] where (
+  length(self) = length(t) ∧ (∀ c ∈ self · length(c) = 1) ∧ join(self, "") = t
+)
   given chars
 fn join(ts: list[text], sep: text) → text
   | [], _ → ""

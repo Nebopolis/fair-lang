@@ -156,7 +156,7 @@ rule names_that_differ_read_back must then (
     )
   )
 )
-  via upto { size = 3 }
+  via holds_by { rules = { sets.distinct.holds_each_value_at_one_place } }
 
 section codes_schemas_and_copies
 

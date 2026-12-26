@@ -234,6 +234,12 @@ impl Caller {
     pub(crate) fn called(callee: fair_terms::Callee) -> Option<Caller> {
         callee.body().map(Caller::Body)
     }
+
+    /// Whether it is a function, an inherent op or a definition, whose calls
+    /// its value is made of.
+    pub(crate) fn gives_a_value(self) -> bool {
+        matches!(self, Caller::Body(of) if Callable::of(of.symbol()).is_some())
+    }
 }
 
 /// What makes calls: a machine, by its transitions and rules, the body

@@ -3,7 +3,19 @@ fn disjoint[T](a: set[T], b: set[T]) = a ∩ b = {}
 fn sym_diff[T](a: set[T], b: set[T]) → set[T] = a ∖ b ∪ (b ∖ a)
 fn set_of[T](l: list[T]) → set[T]
   given set_of
+fn without_place[T](l: list[T], at: int) → list[T] = take(l, at) ++ drop(l, at + 1)
+  rule is_one_shorter must when 0 ≤ at ∧ at < length(l) then length(result) = length(l) - 1
+  rule holds_all_where_its_value_is_left must when 0 ≤ at ∧ at < length(l) then (
+    match nth(l, at) | none → false | @x → x ∈ result ⇒ set_of(result) = set_of(l)
+  )
 fn distinct[T](l: list[T]) = length(set_of(l)) = length(l)
+  rule holds_each_value_at_one_place must when result then (
+    ∀ at ∈ 0 .. length(l) - 1
+    · (match nth(l, at) | none → false | @x → x ∉ without_place(l, at))
+  )
+    via holds_by {
+      rules = { without_place.is_one_shorter, without_place.holds_all_where_its_value_is_left }
+    }
 fn precedes[T](l: list[T], x: T, y: T) = (
   match index(l, x)
   | @i when i ≠ none → (match index(l, y) | @j when j ≠ none → i < j | _ → false)

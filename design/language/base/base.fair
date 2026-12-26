@@ -130,15 +130,29 @@ fn refused_read[T](what: text, raw: text) → Result[T, Unparsed] = Result.err {
   error = Unparsed { what = what, text = raw }
 }
 
-fn all_in(raw: text, allowed: text) → bool = ∀ c ∈ strings.chars(raw) · strings.contains(allowed, c)
+fn all_in(raw: text, allowed: text) → bool = ∀ c ∈ strings.chars(raw) · is_letter_of(c, allowed)
+  rule is_so_of_a_text_that_holds_the_allowed must when result then (
+    ∀ more ∈ text · strings.contains(more, allowed) ⇒ all_in(raw, more)
+  )
+    via holds_by { rules = { is_letter_of.is_one_of_a_text_that_holds_them } }
+
+fn is_letter_of(c: text, letters: text) → bool = length(c) = 1 ∧ strings.contains(letters, c)
+  rule is_one_of_a_text_that_holds_them must when result then (
+    ∀ more ∈ text · strings.contains(more, letters) ⇒ is_letter_of(c, more)
+  )
 
 fn parts(raw: text, sep: text) → list[text] = split_at(strings.chars(raw), sep, "")
+  rule a_text_with_no_separator_is_one_part must when sep ∉ strings.chars(raw) then result = [raw]
+    via holds_by { rules = { split_at.what_holds_no_separator_is_one_part } }
 
 fn split_at(chars: list[text], sep: text, held: text) → list[text]
   | [], _, _ → [held]
   | [@c, ...@rest], _, _ when c = sep → [held] ++ split_at(rest, sep, "")
   | [@c, ...@rest], _, _ → split_at(rest, sep, held ++ c)
   via cost.uses { n = 1 }
+  rule what_holds_no_separator_is_one_part must when sep ∉ chars then (
+    result = [held ++ strings.join(chars, "")]
+  )
 
 fn replaced(raw: text, sign: text, into: text) → text = strings.join(parts(raw, sign), into)
 

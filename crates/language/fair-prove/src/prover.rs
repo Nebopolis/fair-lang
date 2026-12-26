@@ -1915,6 +1915,51 @@ impl<'a> Prover<'a> {
         })
     }
 
+    /// What shows each part of `goal`, asked one at a time: of a rule that reads no
+    /// state, each conjunct at each member of a written set it ranges over. Each is
+    /// asked with every body left unread, then with each read. None where it is
+    /// one goal, or a part is not shown.
+    fn by_parts(&self, goal: &Goal<'a>) -> Result<Option<Evidence<'a>>, Reported> {
+        let GoalForms::Holds(of) = &goal.0 else {
+            return Ok(None);
+        };
+        let is_free = of.rule.stated_law().is_none() && of.beside(self.within.model()).is_none();
+        let Some(contract) = contract(of.rule)
+            .ok()
+            .filter(|contract| is_free && !reads_state(*contract))
+        else {
+            return Ok(None);
+        };
+        let parts = Interpreting::<Solving<'_, '_, '_>, OverDesign>::part_plans(contract);
+        if parts.is_empty() {
+            return Ok(None);
+        }
+        crate::profile::set_tactic("parts");
+        let closed = Bodies::But(Rc::from([]));
+        let mut shown = Vec::with_capacity(parts.len());
+        for part in &parts {
+            let mut by = None;
+            for bodies in [Some(&closed), None] {
+                let (verdict, _) = self.ruled(self.limits.work_budget(), |budget, trusted| {
+                    let solver = BySolver {
+                        bodies,
+                        ..BySolver::over(self, budget, trusted)
+                    };
+                    solver.implied(contract, Some(part), false, trusted)
+                })?;
+                if let Verdict::Concluded(Concluded::Holds(evidence)) = verdict {
+                    by = Some(evidence);
+                    break;
+                }
+            }
+            let Some(by) = by else {
+                return Ok(None);
+            };
+            shown.push(by);
+        }
+        Ok(Some(Evidence::all(&shown)))
+    }
+
     /// What else shows `goal`, its calls read by `bodies` alone where it is some.
     fn compared(&self, goal: &Goal<'a>, bodies: Option<&Bodies<'a>>) -> Option<Evidence<'a>> {
         let steps = self.limits.shown_steps();
@@ -1926,7 +1971,8 @@ impl<'a> Prover<'a> {
 
     /// What the tactics say of `goal`: the solver by the definitions `via
     /// holds_by` names, then in a share of its work by every one, then what else
-    /// shows a goal, then the solver in all of its work.
+    /// shows a goal, then the solver by each part of a rule, then by the whole of
+    /// it in all of its work.
     fn in_turn(&self, goal: &Goal<'a>) -> Result<Verdict<'a>, Reported> {
         let holds = |shown| Ok(Verdict::Concluded(Concluded::Holds(shown)));
         if let Some(shown) = self.by_named(goal)? {
@@ -1964,6 +2010,9 @@ impl<'a> Prover<'a> {
             return holds(shown);
         }
         if is_solved {
+            if let Some(shown) = self.by_parts(goal)? {
+                return holds(shown);
+            }
             return Ok(ruled(whole)?.0);
         }
         Ok(first)

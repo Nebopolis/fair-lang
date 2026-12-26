@@ -153,6 +153,9 @@ pub(crate) enum Axiom {
     SeqContains(Contained),
     /// A sequence that holds another from the place contains it.
     SeqContainsAt { contains: Contained, place: TermId },
+    /// A sequence equal to `join`, whose parts are the other's in a row,
+    /// contains it.
+    SeqContainsJoined { contains: Contained, join: TermId },
     /// Flattening a sequence of sequences matches empty, singleton, and join forms.
     SeqFlatten { flat: TermId, lists: TermId },
     /// When `lists = a ++ b`, `flatten(lists) = flatten(a) ++ flatten(b)`.
@@ -437,6 +440,7 @@ impl Axiom {
             Axiom::SeqTrimEndAt { .. } => "SeqTrimEndAt",
             Axiom::SeqContains(_) => "SeqContains",
             Axiom::SeqContainsAt { .. } => "SeqContainsAt",
+            Axiom::SeqContainsJoined { .. } => "SeqContainsJoined",
             Axiom::SeqFlatten { .. } => "SeqFlatten",
             Axiom::SeqFlattenJoin(_) => "SeqFlattenJoin",
             Axiom::SeqFlattenUnroll { .. } => "SeqFlattenUnroll",
@@ -504,6 +508,7 @@ impl Axiom {
             | Axiom::SeqTrimEndAt { .. }
             | Axiom::SeqContains(_)
             | Axiom::SeqContainsAt { .. }
+            | Axiom::SeqContainsJoined { .. }
             | Axiom::SeqFlatten { .. }
             | Axiom::SeqFlattenJoin(_)
             | Axiom::SeqFlattenUnroll { .. }
@@ -572,6 +577,7 @@ impl Axiom {
             | Axiom::SeqTrimEndAt { .. }
             | Axiom::SeqContains(_)
             | Axiom::SeqContainsAt { .. }
+            | Axiom::SeqContainsJoined { .. }
             | Axiom::SeqFlatten { .. }
             | Axiom::SeqFlattenJoin(_)
             | Axiom::SeqFlattenUnroll { .. }
@@ -942,6 +948,14 @@ impl Axiom {
             Axiom::SeqContainsAt { contains, place } => {
                 let holds = held_from(store, contains, place)?;
                 store.implies(holds, contains.contains)
+            }
+            Axiom::SeqContainsJoined { contains, join } => {
+                let of_the_join = store
+                    .seq_op(SeqOp::Contains, &[join, contains.part])
+                    .map_err(Defect::unbuilt)?;
+                let one = store.same_leaf(contains.whole, join);
+                let both = store.and([one, of_the_join]);
+                store.implies(both, contains.contains)
             }
             Axiom::SeqFlatten { flat, lists } => seq_flatten(store, flat, lists)?,
             Axiom::SeqFlattenJoin(FlatJoin {
@@ -2505,6 +2519,17 @@ mod tests {
                 part: b,
             };
             Axiom::SeqContainsAt { contains, place: p }
+        });
+        valid(|store| {
+            let (_, [whole, a, b]) = int_seqs(store);
+            let join = (store.seq_op(SeqOp::Moves(Moving::Join), &[a, b])).unwrap();
+            let contains = store.seq_op(SeqOp::Contains, &[whole, b]).unwrap();
+            let contains = Contained {
+                contains,
+                whole,
+                part: b,
+            };
+            Axiom::SeqContainsJoined { contains, join }
         });
         valid(|store| {
             let (_, [a, b, _]) = int_seqs(store);

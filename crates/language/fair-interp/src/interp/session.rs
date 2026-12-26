@@ -1980,6 +1980,14 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
         super::forms::skolem_plan(rule)
     }
 
+    /// A plan for each part of a rule that reads no state, which holds where each
+    /// does: each conjunct, at each member of a written set a leading `∀` ranges
+    /// over. None where it is one goal.
+    #[must_use]
+    pub fn part_plans(rule: Contract<'m>) -> Vec<SkolemPlan<'m>> {
+        super::forms::part_plans(rule)
+    }
+
     /// That a skolemized pure rule holds, lowering peeled variables as
     /// goal-level atoms and peeled guards as top-level givens.
     pub fn rule_truth_skolem(&mut self, plan: &SkolemPlan<'m>, w: &mut W) -> W::Truth {

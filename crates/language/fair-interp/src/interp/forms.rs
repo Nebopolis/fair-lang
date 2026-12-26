@@ -91,6 +91,9 @@ pub(super) fn undecided_limits(root: TermRef<'_>) -> Option<UndecidedBounds<'_>>
 pub struct SkolemPlan<'m> {
     /// Universally quantified variables `(local, type, span)` peeled from the prefix.
     pub(super) vars: Vec<(LocalRef<'m>, TyId, NodeRef)>,
+    /// Variables that range over a written set `(local, member, set type)`, each
+    /// with the member it is in this part of the rule.
+    pub(super) chosen: Vec<(LocalRef<'m>, TermRef<'m>, TyId)>,
     /// Implication premises and `where` filters peeled from the prefix.
     pub(super) guards: Vec<TermRef<'m>>,
     /// Remaining goal body under `vars` and `guards`.
@@ -165,16 +168,95 @@ pub(super) fn skolem_plan(rule: Contract<'_>) -> Option<SkolemPlan<'_>> {
     peeled(rule, usize::MAX)
 }
 
+/// The most parts a rule is asked in.
+const MOST_PARTS: usize = 32;
+
+/// A plan for each part of `rule`: each conjunct of it, at each member of a
+/// written set that a leading `∀` ranges over. The rule holds where each part
+/// does. None where it has one part, or more than [`MOST_PARTS`].
+pub(super) fn part_plans(rule: Contract<'_>) -> Vec<SkolemPlan<'_>> {
+    let mut open = vec![peeled_on(law_plan_of(rule, 0), usize::MAX)];
+    let mut parts = Vec::new();
+    while let Some(plan) = open.pop() {
+        let split = split(&plan);
+        if split.is_empty() {
+            parts.push(plan);
+        }
+        open.extend(split.into_iter().map(|one| peeled_on(one, usize::MAX)));
+        if parts.len() + open.len() > MOST_PARTS {
+            return Vec::new();
+        }
+    }
+    if parts.len() < 2 {
+        parts.clear();
+    }
+    parts
+}
+
+/// `plan` at each conjunct of its body, or at each member of the written set
+/// that a `∀` its body starts with ranges over. None where it is one goal.
+fn split<'m>(plan: &SkolemPlan<'m>) -> Vec<SkolemPlan<'m>> {
+    let conjuncts = plan.body.conjuncts();
+    if conjuncts.len() > 1 {
+        let each = conjuncts.into_iter().map(|body| SkolemPlan {
+            body,
+            ..plan.clone()
+        });
+        return each.collect();
+    }
+    let Form::Binder(Binder::Value {
+        quant: Binding::Every,
+        vars,
+        over: Domain::Collection(set),
+        filter,
+        body,
+    }) = plan.body.form()
+    else {
+        return Vec::new();
+    };
+    let (&[var], Form::Op(Operation::Set(members))) = (&*vars, set.form()) else {
+        return Vec::new();
+    };
+    let is_var = |other: LocalRef<'m>| other.symbol() == var.symbol();
+    if plan.vars.iter().any(|(other, ..)| is_var(*other))
+        || plan.chosen.iter().any(|(other, ..)| is_var(*other))
+    {
+        return Vec::new();
+    }
+    let at_member = |member: &TermRef<'m>| {
+        let mut part = plan.clone();
+        part.chosen.push((var, *member, set.ty()));
+        part.guards.extend(filter);
+        part.body = body;
+        part
+    };
+    members.iter().map(at_member).collect()
+}
+
 /// The plan of `rule` with at most the first `most` variables its leading
 /// `∀` binds peeled: a `∀` that binds one past them stays in the body.
 fn peeled<'m>(rule: Contract<'m>, most: usize) -> Option<SkolemPlan<'m>> {
-    let mut vars: Vec<(LocalRef<'m>, TyId, NodeRef)> = Vec::new();
-    let mut guards: Vec<TermRef<'m>> = Vec::new();
-    let mut seen: std::collections::HashSet<Sym> = std::collections::HashSet::new();
-    if let Some(when) = rule.when() {
-        guards.push(when);
-    }
-    let mut cur = rule.then();
+    let plan = SkolemPlan {
+        vars: Vec::new(),
+        chosen: Vec::new(),
+        guards: rule.when().into_iter().collect(),
+        body: rule.then(),
+    };
+    Some(peeled_on(plan, most)).filter(SkolemPlan::binds)
+}
+
+/// `plan` with the `∀` over types and the guards its body starts with peeled
+/// too, while it has at most `most` variables.
+fn peeled_on<'m>(plan: SkolemPlan<'m>, most: usize) -> SkolemPlan<'m> {
+    let SkolemPlan {
+        mut vars,
+        chosen,
+        mut guards,
+        body: mut cur,
+    } = plan;
+    let peeled = vars.iter().map(|(var, ..)| var.symbol());
+    let mut seen: std::collections::HashSet<Sym> =
+        (peeled.chain(chosen.iter().map(|(var, ..)| var.symbol()))).collect();
     loop {
         match cur.form() {
             Form::Binder(Binder::Value {
@@ -205,11 +287,12 @@ fn peeled<'m>(rule: Contract<'m>, most: usize) -> Option<SkolemPlan<'m>> {
             _ => break,
         }
     }
-    (!vars.is_empty()).then_some(SkolemPlan {
+    SkolemPlan {
         vars,
+        chosen,
         guards,
         body: cur,
-    })
+    }
 }
 
 /// The plan of a rule read as a law or asked whether it can hold: its
@@ -223,6 +306,7 @@ pub(super) fn law_plan(rule: Contract<'_>) -> SkolemPlan<'_> {
 pub(super) fn law_plan_of(rule: Contract<'_>, most: usize) -> SkolemPlan<'_> {
     peeled(rule, most).unwrap_or_else(|| SkolemPlan {
         vars: Vec::new(),
+        chosen: Vec::new(),
         guards: rule.when().into_iter().collect(),
         body: rule.then(),
     })
@@ -245,13 +329,36 @@ impl<'m, W: World<'m>> Session<'m, W> {
             bound.push((var, LocalBound::Value(value)));
         }
         self.scoped(bound, |session| {
-            for (place, &guard) in (0u32..).zip(&plan.guards) {
-                let holds = session.truth_term(guard, w);
-                let given = Given::new(GivenOf::Fact(place), None, session.model);
-                session.assume(holds, given, w);
-            }
-            session.truth_term(plan.body, w)
+            session.choosing(&plan.chosen, w, |session, w| {
+                for (place, &guard) in (0u32..).zip(&plan.guards) {
+                    let holds = session.truth_term(guard, w);
+                    let given = Given::new(GivenOf::Fact(place), None, session.model);
+                    session.assume(holds, given, w);
+                }
+                session.truth_term(plan.body, w)
+            })
         })
+    }
+
+    /// What `with` gives with each variable of `chosen` bound to its member, one
+    /// after another.
+    ///
+    /// # Errors
+    /// A member has no value.
+    pub(super) fn choosing<R>(
+        &mut self,
+        chosen: &[(LocalRef<'m>, TermRef<'m>, TyId)],
+        w: &mut W,
+        with: impl FnOnce(&mut Self, &mut W) -> Result<R, Why>,
+    ) -> Result<R, Why> {
+        let mut bound: BoundLocals<'m, W> = Vec::with_capacity(chosen.len());
+        for &(var, member, set) in chosen {
+            let element = self.element_of(set)?;
+            let value = self.scoped(bound.clone(), |session| session.meant(member, w))?;
+            let value = self.fitted_to(value, element, w)?;
+            bound.push((var, LocalBound::Value(value)));
+        }
+        self.scoped(bound, |session| with(session, w))
     }
 
     /// Lowers a skolemized rule that rests on an op with no body: each
