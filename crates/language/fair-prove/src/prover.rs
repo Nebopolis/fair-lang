@@ -1144,11 +1144,12 @@ impl<'p, 'a> BySolver<'p, 'a> {
         gave: &mut OpenValues,
     ) -> Result<bool, NoTerm<'a>> {
         /// How often values are added for one fact.
-        const ROUNDS: usize = 4;
+        const ROUNDS: usize = 6;
         let Some(contract) = fact.given_law() else {
             return Ok(false);
         };
         let plan = Interpreting::<Solving<'_, '_, '_>, OverDesign>::stated_plan(contract);
+        let before = gave.clone();
         for _ in 0..ROUNDS {
             let failed = match self.fails_under(&plan, gave, Trusted::Shown) {
                 Ok(None) => self.unmet_contract(&plan, gave),
@@ -1160,16 +1161,30 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 Err(NoTerm::Undecided(_)) => return Ok(false),
                 Err(why) => return Err(why),
             };
-            let more = match self.holds_at(&plan, Some(&inputs), Trusted::Shown, Some(gave)) {
-                Ok(HeldAt::Can(more)) => more,
-                Ok(HeldAt::Cannot(_)) | Err(NoTerm::Undecided(_)) => return Ok(false),
-                Err(why) => return Err(why),
-            };
-            if !gave.complete(more) {
+            if self.adds_at(&plan, &inputs, gave)? {
+                continue;
+            }
+            // A value chosen for this fact at another input does not do here.
+            gave.clone_from(&before);
+            if !self.adds_at(&plan, &inputs, gave)? {
                 return Ok(false);
             }
         }
         Ok(false)
+    }
+
+    /// Whether `gave` takes on a value under which `plan` holds at `inputs`.
+    fn adds_at(
+        &self,
+        plan: &SkolemPlan<'a>,
+        inputs: &[EvalValue],
+        gave: &mut OpenValues,
+    ) -> Result<bool, NoTerm<'a>> {
+        match self.holds_at(plan, Some(inputs), Trusted::Shown, Some(gave)) {
+            Ok(HeldAt::Can(more)) => Ok(gave.complete(more)),
+            Ok(HeldAt::Cannot(_)) | Err(NoTerm::Undecided(_)) => Ok(false),
+            Err(why) => Err(why),
+        }
     }
 
     /// What the search for values where a law of ops with no body cannot
