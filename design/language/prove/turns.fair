@@ -130,26 +130,41 @@ fn is_settled(first: Ruled) → bool = (
   )
 )
 
-fn by_the_bodies_named(goal: Goal, work: NonNeg) → Evidence? ∈ Evidence? where (
-  match self | none → true | @evidence → goal.names_bodies ∧ ¬ is_stated(Verdict.holds { evidence })
+enum BodiesRead = but_those_a_named_rule_stands_for | its_own_alone
+
+fn by_fewer_bodies(goal: Goal, work: NonNeg, `reads`: BodiesRead) → Evidence? ∈ Evidence? where (
+  match self
+  | none → true
+  | @evidence → (
+    goal.form ∈ GoalForm.named
+    ∧ (`reads` = BodiesRead.but_those_a_named_rule_stands_for ⇒ goal.names ≠ {})
+    ∧ ¬ is_stated(Verdict.holds { evidence })
+  )
 )
 
-rule what_the_bodies_named_say_is_so must by assumption then (
+rule what_fewer_bodies_show_is_so must by assumption then (
   ∀ goal ∈ Goal
   · (
     ∀ work ∈ NonNeg
     · (
-      match by_the_bodies_named(goal, work)
-      | none → true
-      | @evidence → (
-        is_sound(goal, Verdict.holds { evidence }) ∧ rests_well(goal, Verdict.holds { evidence })
+      ∀ `reads` ∈ BodiesRead
+      · (
+        match by_fewer_bodies(goal, work, `reads`)
+        | none → true
+        | @evidence → (
+          is_sound(goal, Verdict.holds { evidence }) ∧ rests_well(goal, Verdict.holds { evidence })
+        )
       )
     )
   )
 )
 
 fn in_turn(prover: Prover, goal: Goal) → Result[Verdict, DesignError] = (
-  match by_the_bodies_named(goal, prover.limits.work_budget)
+  match by_fewer_bodies(
+    goal,
+    prover.limits.work_budget,
+    BodiesRead.but_those_a_named_rule_stands_for
+  )
   | none → by_each_body(prover, goal)
   | @evidence → Result.ok { value = Verdict.holds { evidence } }
 )
@@ -164,7 +179,11 @@ fn by_each_body(prover: Prover, goal: Goal) → Result[Verdict, DesignError] = (
   | (_, @first) when is_settled(first) → first.said
   | (_, _) → (
     match compared(prover, goal)
-    | none → ruled_in(goal, prover.limits.work_budget).said
+    | none → (
+      match by_fewer_bodies(goal, prover.limits.work_budget, BodiesRead.its_own_alone)
+      | none → ruled_in(goal, prover.limits.work_budget).said
+      | @evidence → Result.ok { value = Verdict.holds { evidence } }
+    )
     | @laws → Result.ok {
       value = Verdict.holds { evidence = Evidence { kind = EvidenceKind.proved, laws } }
     }

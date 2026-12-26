@@ -18,7 +18,7 @@ use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
 use fair_sema::model::place::Root;
 use fair_sema::std_items::GivenFn;
-use fair_sema::std_items::role::{CoreNative, HistoryFn};
+use fair_sema::std_items::role::{CoreNative, HistoryFn, ModelFn};
 use fair_sema::term::Contract;
 use fair_terms::{Callee, Form, LocalRef, Op, Provided, ReadBy, TermRef};
 use fair_types::kind::TyId;
@@ -562,8 +562,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if !self.in_law()
             && !self.computes_at_case(of, &lowered, &value)
             && let (CallTarget::Callable(_), Some(inducting)) = (target, self.inducting.clone())
-            && inducting.scc.contains(&of)
-            && inducting.scc.iter().any(|m| m.symbol() == t.body().owner())
+            && self.is_inductive_at(of, t)
         {
             let mut rules: Vec<RuleId> = self.model.inductive_rules(ReadBy::from(of)).collect();
             if of == inducting.of && !rules.contains(&inducting.rule) {
@@ -600,12 +599,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         let (value, made) = self.called(t, target, of, lowered, w)?;
         self.met_as(seen, &made, w);
+        if self.stands_in(of, t, lowered, &value, w) {
+            return Ok(value);
+        }
         // What a table gives is to meet the rules under each call in a law too.
         if !self.in_law() || self.case.as_ref().is_some_and(super::case::Case::fills) {
             self.call_under(of, t, lowered, &value, w);
         } else if self.case.is_none()
             && self.std_only().is_some()
             && !super::laws::gives_value(self.model.bodies(), of)
+            && self.may_rest_on(ReadBy::from(of))
             && self.model.promised(ReadBy::from(of)).next().is_some()
         {
             self.ask_law(Defined::Promised(of));
@@ -699,6 +702,37 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Some(Ok(Meant::known(Interim::from(when), ty)))
     }
 
+    /// Gives each rule that stands in place of what `of` is defined by, of the
+    /// call `t` at `args` whose value is `value`: false where none does. Its check
+    /// shows such a rule of the inputs `of` takes, so it is given of those alone.
+    /// Its own call of `of` is its application alone.
+    fn stands_in(
+        &mut self,
+        of: Callable,
+        t: TermRef<'m>,
+        args: &Passed<'m, W>,
+        value: &Meant<'m, W>,
+        w: &mut W,
+    ) -> bool {
+        let Some(rules) = self.in_place_of(of).filter(|rules| !rules.is_empty()) else {
+            return false;
+        };
+        let callee = ReadBy::from(of);
+        if self.std_only().is_some() && !self.gives_contract(callee) {
+            for rule in rules {
+                let Some(admits) = self.admits((rule, of, t), args, value, w) else {
+                    continue;
+                };
+                let holds =
+                    self.call_rule(rule, (Generic::from(of), t), args, value, Some(callee), w);
+                let holds = holds.map(|holds| w.implies(admits, holds));
+                let given = Given::new(GivenOf::Law(Defined::Rule(rule)), None, self.model);
+                self.assume(holds, given, w);
+            }
+        }
+        true
+    }
+
     /// Gives each rule under `of` that holds at every call of it, of the
     /// call `t` at `args` whose value is `value`. Such a rule's own call of
     /// `of` is its application alone.
@@ -717,6 +751,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         let model = self.model;
         for (rule, kept) in model.promised(callee) {
+            if kept.is_contract() && !self.may_rest_on(callee) {
+                continue;
+            }
             let of_given = if kept.is_contract() {
                 GivenOf::Contract(callee, t.at())
             } else {
@@ -727,6 +764,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
             self.assume(holds, given, w);
         }
         self.stated_at_case(callee, args);
+    }
+
+    /// That `of`, which `rule` is under, takes `args` at the call `t`: none where
+    /// what a parameter's type asks of one cannot be stated.
+    fn admits(
+        &mut self,
+        (rule, of, t): (RuleId, Callable, TermRef<'m>),
+        args: &Passed<'m, W>,
+        value: &Meant<'m, W>,
+        w: &mut W,
+    ) -> Option<W::Truth> {
+        let contract = opened_rule(self.model, rule).ok()?;
+        let bound = called_bounds(contract, args.iter().map(|(_, arg)| arg.clone()), value);
+        self.verified_param_ok((of, t), &contract.params(), args, &bound, w)
     }
 
     /// Notes for the case that its contract was given of the call of `of` at
@@ -786,7 +837,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let values = self.call_values(&lowered, w)?;
         let callee = ReadBy::Op(op);
         let value = self.contract_applied(t, callee, &lowered, &values, w)?;
-        if !self.in_law() && !self.gives_contract(callee) && self.std_only().is_some() {
+        let states = !self.gives_contract(callee) && self.may_rest_on(callee);
+        if !self.in_law() && states && self.std_only().is_some() {
             let model = self.model;
             for (rule, _) in model.promised(callee) {
                 let holds = self.call_rule_op((op, rule), t, &lowered, &value, Some(callee), w);
@@ -825,7 +877,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 .map(|answer| (answer, LocalBound::Value(value.clone()))),
         );
         let interface = model.signed().names().symbols().owner(op);
-        self.call_frame((Generic::Interface(interface), t), gives, bound, |s| {
+        self.said_frame((Generic::Interface(interface), t), gives, bound, |s| {
             s.implied(contract, w)
         })
     }
@@ -844,7 +896,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Truthful<'m, W> {
         let contract = opened_rule(self.model, rule)?;
         let bound = called_bounds(contract, args.iter().map(|(_, arg)| arg.clone()), value);
-        self.call_frame((of, t), gives, bound, |s| s.implied(contract, w))
+        self.said_frame((of, t), gives, bound, |s| s.implied(contract, w))
     }
 
     /// The value of a call of `target` (`of`) at `args`, with the term a law's
@@ -944,6 +996,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(Some(members.collect()))
     }
 
+    /// Whether `of` is std's `name_of`.
+    fn is_name_of(&self, of: Callable) -> bool {
+        let given = FnId::of(of.symbol()).and_then(|of| self.model.vocab().given_fn(of));
+        matches!(given, Some(GivenFn::Model(ModelFn::NameOf)))
+    }
+
     /// The value of a call of `of` at `args` that the interpreter does not fold, with
     /// the term a law's trigger matches it by: its body with the arguments
     /// bound where it holds no hole, and otherwise an application with its
@@ -968,12 +1026,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Ok(callable) => callable,
             Err(why) => return Err(Why::Error(why.clone())),
         };
+        // `stands_in` gives what stands in place of a body or a contract.
+        let in_place = self.in_place_of(of);
         let Some(callable) = callable else {
-            if let Callable::Fn(fn_id) = of
-                && matches!(
-                    model.vocab().given_fn(fn_id),
-                    Some(GivenFn::Model(fair_sema::std_items::role::ModelFn::NameOf))
-                )
+            if self.is_name_of(of)
                 && let [(arg_term, subject)] = args.as_slice()
                 && let Some(meant) = self.name_of_symbolic(*arg_term, subject, (ty, at), w)?
             {
@@ -985,6 +1041,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let bound = bound_to(&callable.params(), args, w);
         let root = callable.root();
         if let Some(limits) = undecided_limits(root) {
+            if in_place.is_some_and(|rules| !rules.is_empty()) {
+                let applied = self.contract_applied(t, callee, args, &values, w)?;
+                return Ok((applied.clone(), applied));
+            }
             let applied = self.call_contract((t, of, args), &values, root, bound, limits, w)?;
             if let Callable::Fn(fn_id) = of
                 && model.vocab().core_native(fn_id) == Some(CoreNative::Reach)
@@ -995,9 +1055,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             return Ok((applied.clone(), applied));
         }
-        if self.leaves_body(of) {
-            let value = self.application(t, callee, args, &values, w)?;
-            let value = Meant::answer(value, ty, w)?;
+        if in_place.is_some() {
+            let value = self.applied(t, callee, args, &values, w)?;
             self.assume_verified_return_refinements(
                 (of, callee, t, ty),
                 (&callable.params(), args, &bound),
@@ -1008,7 +1067,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         if self.reads_by_law(of, w) {
             self.ask_law(Defined::Call(of, None));
-            if model.promised(callee).next().is_some() {
+            if model.promised(callee).next().is_some() && self.may_rest_on(callee) {
                 self.ask_law(Defined::Promised(of));
             }
             let applied = self.application(t, callee, args, &values, w)?;
@@ -1335,6 +1394,28 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(applied)
     }
 
+    /// The application of `of` at the call `t`, noted for a readback.
+    fn applied(
+        &mut self,
+        t: TermRef<'m>,
+        of: ReadBy,
+        args: &Passed<'m, W>,
+        values: &[W::Value],
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let calling_of = self.calling_of(of);
+        let value = self.application(t, of, args, values, w)?;
+        let applied = Meant::answer(value.clone(), self.resolved(t.ty()), w)?;
+        self.innermost_mut().applied.push(Applied {
+            of,
+            calling_of,
+            at: t.at(),
+            args: args.iter().map(|(_, arg)| arg.clone()).collect(),
+            value,
+        });
+        Ok(applied)
+    }
+
     /// A call of `of` that the domain knows only by its contract, or the
     /// checker computes: an application of a function of its own, with
     /// what the call's type asks assumed of the result.
@@ -1355,29 +1436,26 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let at = t.at();
         // What an op on a value promises is given of each call alone.
         let by_law = of.callable().filter(|of| self.reads_by_law(*of, w));
-        if let Some(of) = by_law {
+        let may_rest = self.may_rest_on(of);
+        if let Some(of) = by_law
+            && may_rest
+        {
             self.ask_law(Defined::Promised(of));
         }
-        let calling_of = self.calling_of(of);
-        let value = self.application(t, of, args, values, w)?;
-        let applied = Meant::answer(value.clone(), self.resolved(t.ty()), w)?;
-        {
-            let layer = self.innermost_mut();
-            layer.applied.push(Applied {
-                of,
-                calling_of,
-                at,
-                args: args.iter().map(|(_, arg)| arg.clone()).collect(),
-                value,
-            });
-        }
+        let applied = self.applied(t, of, args, values, w)?;
         if let Some(held) = self.pinned(t, of, args, &applied, w) {
             let given = Given::new(GivenOf::Pinned, None, self.model);
             self.assume(held, given, w);
         }
         // What a call gives is a value of its type, each part of it too, but
         // for a refinement being read, whose reading would make the call again.
-        if by_law.is_some() {
+        if let ReadBy::Op(op) = of
+            && !may_rest
+            && (self.model.promised(of).next().is_some() || !self.says(t.ty()).is_empty())
+        {
+            self.held_back.insert(op);
+        }
+        if by_law.is_some() || !may_rest {
             return Ok(applied);
         }
         if w.reads_by_law() {
@@ -1638,6 +1716,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let ty = self.resolved(t.ty());
         let meaning = match target {
             CallTarget::Computed(op) => self.computed_known(op, &known, ty, t.at()),
+            CallTarget::Callable(of) if self.in_place_of(of).is_some() => return Fold::Unfolded,
             CallTarget::Callable(of) => {
                 match self.known_callable_target(of, Some(&known), Some(ty), t.at(), w) {
                     Some(KnownTarget::Direct(meaning)) => meaning,

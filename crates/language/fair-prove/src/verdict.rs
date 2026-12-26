@@ -206,7 +206,7 @@ impl<'m> Decided<'m> {
         match of.map(|of| of.holds_by().is_empty()) {
             None => "",
             Some(true) => {
-                "; name the functions and ops whose bodies show it by `via holds_by { bodies = { … } }` under it"
+                "; state what it rests on as a rule under each function it turns on, and name those by `via holds_by { rules = { … } }` under it"
             }
             Some(false) => "; what `via holds_by` names does not show it",
         }
@@ -323,10 +323,10 @@ impl<'m> Decided<'m> {
         }
     }
 
-    /// The law of the design this goal asks, where nothing else the design
-    /// states shows it: a law asked to hold for every input that does not
-    /// hold, or a law stated of an op with no body that bodies and
-    /// contracts do not imply; none otherwise.
+    /// The law of the design this goal asks, or the rule under a function, which a
+    /// goal may be given too, where nothing else the design states shows it: one
+    /// asked to hold for every input that does not hold, or a law stated of an op
+    /// with no body that bodies and contracts do not imply; none otherwise.
     #[must_use]
     pub fn unproved_law(&self) -> Option<Declared<'m, Any>> {
         let shown = match &self.verdict {
@@ -342,6 +342,7 @@ impl<'m> Decided<'m> {
         }
         match &self.goal.0 {
             GoalForms::Holds(asked) => asked.rule.stated_law().map(|_| asked.rule.any()),
+            GoalForms::ForInputs(asked) if asked.promised().is_none() => Some(asked.stated_by()),
             _ => self.goal.law().map(Declared::any),
         }
     }

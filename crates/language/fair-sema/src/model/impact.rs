@@ -27,7 +27,10 @@ use super::flow::{DataFlow, HasFlows as _};
 use super::handles::MachineRef;
 use super::machine::{Across, Event, Home};
 use super::place::Place;
-use super::{Modelled, declared::kind};
+use super::{
+    Modelled,
+    declared::{Any, kind},
+};
 use crate::elaborated::{HasTerms as _, calls_reading_design, enum_named, reads_nodes};
 use crate::flow::FlowItem;
 use crate::form::{AttrSite, BodyKey, StepLine, StepOn};
@@ -1234,6 +1237,12 @@ impl ImpactGraph {
         for &law_fn in model.law_marked_fns() {
             if symbols.is_design(law_fn) {
                 self.design_laws.insert(Sym::from(law_fn));
+            }
+        }
+        // What names a rule decides which laws that rule may rest on.
+        for of in model.declared_by_design::<Any>() {
+            for rule in of.named_reasons() {
+                self.add_asked(of.sym(), rule.sym());
             }
         }
     }

@@ -303,6 +303,11 @@ impl Trial<'_> {
     pub(super) fn at(&self) -> NodeRef {
         self.at
     }
+
+    /// Whether the rule is one on the op its definition defines.
+    pub(super) const fn is_on_an_op(&self) -> bool {
+        self.on_op.is_some()
+    }
 }
 
 impl<'m, W: World<'m>> Session<'m, W> {
@@ -345,6 +350,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut head = self.head().clone();
         if let Some(answer) = trial.on_op {
             head.types.extend(self.interface_types(answer, &[]));
+            // The definition has to show what the rule on its op says.
+            head.mentions = true;
         }
         self.reheaded(head, |session| session.rule_read_at(trial, result, w))
     }

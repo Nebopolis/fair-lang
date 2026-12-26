@@ -2528,26 +2528,30 @@ rule f_label must then ∀ n ∈ int · label(n) = "abc"
 fn next(n: int) → int ∈ int where self > n
 rule t_next must then ∀ n ∈ int · next(n) ≥ 0
 
-=== u14_a_rule_that_names_the_bodies_that_show_it
+=== u14_a_rule_that_names_the_rules_that_show_it
 fn twice(n: int) → int = n + n
+  rule t_doubles must then result = 2 × n
+  rule t_grows must then n < 0 ∨ result ≥ n
 fn thrice(n: int) → int = twice(n) + n
+  rule t_triples must then result = 3 × n
+    via holds_by { rules = { twice.t_doubles } }
 rule t_thrice must then ∀ n ∈ int · thrice(n) = 3 × n
-  via holds_by { bodies = { thrice, twice } }
-rule t_less must then ∀ n ∈ int · thrice(n) - n = twice(n)
-  via holds_by { bodies = { thrice } }
-rule t_too_few must then ∀ n ∈ int · thrice(n) = 3 × n
-  via holds_by { bodies = { thrice } }
-rule f_too_few must then ∀ n ∈ int · thrice(n) = 2 × n
-  via holds_by { bodies = { thrice } }
-rule f_none_that_matter must then ∀ n ∈ int · twice(n) ≥ 0
-  via holds_by { bodies = { thrice } }
+  via holds_by { rules = { twice.t_doubles } }
+rule t_by_its_own must then ∀ n ∈ int · thrice(n) ≥ 3 × n
+  via holds_by { rules = { thrice.t_triples } }
+rule t_too_little must then ∀ n ∈ int · thrice(n) = 3 × n
+  via holds_by { rules = { twice.t_grows } }
+rule f_too_little must then ∀ n ∈ int · thrice(n) = 2 × n
+  via holds_by { rules = { twice.t_grows } }
+rule f_grows must then ∀ n ∈ int · twice(n) ≥ 0
+  via holds_by { rules = { twice.t_grows } }
 fn bigger(n: int) → int = thrice(n) + 1
   rule t_own_body must then result > thrice(n)
-    via holds_by { bodies = { twice } }
+    via holds_by { rules = { thrice.t_triples } }
   rule f_own_body must then result = thrice(n)
-    via holds_by { bodies = { twice } }
+    via holds_by { rules = { thrice.t_triples } }
 
-=== u15_a_step_that_names_the_bodies_that_show_it
+=== u15_a_step_that_names_the_rules_that_show_it
 enum ev = t_go { n: int }
 enum st = going
 record box { s: st, x: int, y: int }
@@ -2555,11 +2559,12 @@ component server
 var b: box
 fn up(n: int) → int = 2 × n + 7
 fn above(n: int) → int = up(n) + 1
+  rule t_over must then result > up(n)
 effect put_at(n: int) writes b.x, b.y
   rule r_set must then b.x' = up(n) ∧ b.y' = above(n)
 machine m over b.s on ev initial going
   going on t_go { @n } → stay do put_at(n)
 rule t_after for m must then (b.x = 0 ∧ b.y = 0) ∨ b.y > b.x
-  via holds_by { bodies = { above } }
+  via holds_by { rules = { above.t_over } }
 rule f_after for m must then b.y = b.x
-  via holds_by { bodies = { above } }
+  via holds_by { rules = { above.t_over } }

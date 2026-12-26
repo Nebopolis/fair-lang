@@ -114,11 +114,16 @@ The prover takes these steps in order, and stops at the first that decides the g
 
 1. If the goal is about a step that changes nothing the goal reads, it holds.
 2. If the design says with `via upto` to which size a rule is checked, the prover computes the goal at each value up to that size.
-3. If the design names with `via holds_by` the functions whose bodies show the goal, the prover asks the comparison and then the solver, and both read only those bodies. They can show that the goal holds. A value that breaks it here decides nothing, because a body that was not read may rule that value out.
+3. If the design names with `via holds_by` the rules that show the goal, the prover asks the comparison and then the solver. Both read each named rule in place of the body of its function, and every other body as it is. They can show that the goal holds. A value that breaks it here decides nothing, because the body that was not read may rule that value out.
 4. The prover evaluates the goal where it can. Otherwise it asks the solver, with a small share of the work limit.
 5. It asks the comparison.
-6. It asks the solver again with all of the work limit, if the first try ran out of its share.
-7. It computes the goal at small values, which can show that a goal breaks.
+6. It asks both again with fewer bodies read: first the body of the goal's own function alone, then every body but those that the types of its values call. As in step 3, this can only show that the goal holds.
+7. It asks the solver again with all of the work limit, if the first try ran out of its share.
+8. It computes the goal at small values, which can show that a goal breaks.
+
+A rule that `via holds_by` names is a goal of its own.
+
+Nothing may show itself. A goal takes what an interface promises, and the type of a function's result, only at the calls that a body makes. A law of the design and a named rule rest on the laws of std alone. If one reads an op of an interface, it also takes what the interface promises, and then it shows no promise and no type. `may_rest_on` in `crates/language/fair-interp/src/interp/session.rs` decides this.
 
 A goal that a step keeps a rule can also hold because no run reaches a state that breaks it. `Prover::decide` in `crates/language/fair-prove/src/prover.rs` holds this order.
 

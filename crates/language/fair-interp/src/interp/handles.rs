@@ -11,7 +11,7 @@ use crate::eval::Eval;
 use crate::growth::Factor;
 use crate::moment::Moment;
 use fair_names::symbols::{
-    AliasId, Callable, EnumId, FieldId, FieldOwner, FnId, Group as _, RecordId, RuleId, Sym,
+    AliasId, Callable, EnumId, FieldId, FieldOwner, FnId, Group as _, OpId, RecordId, RuleId, Sym,
     TypeParamId, VariantId,
 };
 use fair_sema::model::Modelled;
@@ -1321,6 +1321,9 @@ pub(super) enum Why {
     /// A function or a definition no body gives that promises something of
     /// another the goal reads, which the goal is not given.
     LeftOut(fair_names::symbols::Callable),
+    /// An op of an interface, whose promise each provider still has to show, so it does
+    /// not show the goal.
+    Owed(OpId),
     /// A record or an enum the goal reads that holds itself at types that
     /// grow without end, so its values have no sort.
     Grows(fair_names::symbols::Generic),
@@ -1338,6 +1341,7 @@ impl Why {
             Why::Nested(at) | Why::QuantifiedSend(at, _) => NoValue::Undecided(at),
             Why::Unused(rule) => NoValue::Model(rule.symbol()),
             Why::LeftOut(by) => NoValue::Model(by.symbol()),
+            Why::Owed(op) => NoValue::Model(op.symbol()),
             Why::Grows(of) => NoValue::Model(of.symbol()),
         }
     }
@@ -1404,6 +1408,7 @@ impl<'m> Unmeant<'m> {
             | Why::Unprovided(_)
             | Why::Nested(_)
             | Why::QuantifiedSend(..)
+            | Why::Owed(_)
             | Why::Grows(_) => UnmeantKind::Unlowered(words),
             // A rule under a function is part of what the function promises.
             Why::Unused(rule) => match self.model.handle::<kind::Rule>(rule).callable() {
@@ -1439,6 +1444,13 @@ impl<'m> Unmeant<'m> {
                 " promises something of a function it reads, in a form the check does not use \
                  here: state it of that function, in its contract or a rule",
             ),
+            Why::Owed(op) => CitedText::new()
+                .text("it reads ")
+                .cite(symbols.path(op.symbol()))
+                .text(
+                    ", whose promise each provider has to show, so that promise cannot show this: \
+                     state what it rests on of a function that calls no op of an interface",
+                ),
             Why::Grows(of) => CitedText::new().cite(symbols.path(of.symbol())).text(
                 " holds itself at a type that grows each time, so its values have no end the \
                  check can read",

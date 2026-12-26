@@ -886,7 +886,11 @@ impl<'q, 'm> Cases<'q, 'm> {
     fn completed(&self, trusted: Trusted) -> Said {
         let but = match trusted {
             Trusted::Besides(rule) => Some(rule),
-            Trusted::Std | Trusted::Shown | Trusted::All | Trusted::Promises => None,
+            Trusted::Std
+            | Trusted::Interfaces
+            | Trusted::Shown
+            | Trusted::All
+            | Trusted::Promises => None,
         };
         let of: Vec<Sym> = (self.case.calls_given().into_iter())
             .map(|(of, _)| Sym::from(of))

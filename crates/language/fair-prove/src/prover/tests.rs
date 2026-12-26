@@ -1435,8 +1435,8 @@ fn a_size_whose_values_pass_the_work_limit_is_not_taken_as_checked() {
 }
 
 /// A set of what a part reads, and of what its readers read, which one rule
-/// relates: `named` alone when it says so by `via holds_by`.
-fn related_parts(named: &str) -> String {
+/// relates: by `rule`, which stands under it, where `named` names that.
+fn related_parts(rule: &str, named: &str) -> String {
     format!(
         "# fair\n\
         use std.graph\n\
@@ -1450,7 +1450,7 @@ fn related_parts(named: &str) -> String {
         )\n\
         fn related(parts: set[part], at: node_id, refs: set[graph.edge[node_id]]) → set[node_id] = sets.union_all(\n\
         \x20\x20each p ∈ parts where p.id ∈ readers(at, refs) · through(p.id, refs)\n\
-        )\n\
+        )\n{rule}\
         rule r_reads must then (\n\
         \x20\x20∀ parts ∈ set[part] · ∀ p ∈ parts · ∀ at ∈ node_id · ∀ refs ∈ set[graph.edge[node_id]]\n\
         \x20\x20· p.id ∈ readers(at, refs) ⇒ through(p.id, refs) ⊆ related(parts, at, refs)\n\
@@ -1459,17 +1459,17 @@ fn related_parts(named: &str) -> String {
 }
 
 #[test]
-fn a_rule_is_decided_by_the_bodies_it_names_in_less_work_than_by_each() {
+fn a_rule_is_decided_by_the_rules_it_names_in_less_work_than_by_each_body() {
     use std::num::NonZeroU64;
 
     use crate::ProverLimits;
 
-    let decided = |named: &str| {
-        let text = related_parts(named);
+    let decided = |rule: &str, named: &str| {
+        let text = related_parts(rule, named);
         let design = fixture::design(&[("a/x.fair", text.as_str())]);
         let rule = (design.model().declared_by_design::<kind::Rule>())
-            .next()
-            .expect("one rule");
+            .find(|rule| rule.path().to_string().ends_with("r_reads"))
+            .expect("the rule that relates them");
         let work = NonZeroU64::new(12_000).expect("some");
         let decided = Prover::over(&design.interpreted)
             .with_limits(ProverLimits::defaults().with_work_budget(work))
@@ -1477,7 +1477,9 @@ fn a_rule_is_decided_by_the_bodies_it_names_in_less_work_than_by_each() {
             .expect("decides");
         decided.decision()
     };
-    assert_eq!(decided(""), Decision::Undecided);
-    let named = "  via holds_by { bodies = { related } }\n";
-    assert_eq!(decided(named), Decision::Holds);
+    let holds_each = "  rule holds_each must then (\n\
+        \x20   ∀ p ∈ parts · p.id ∈ readers(at, refs) ⇒ through(p.id, refs) ⊆ result\n  )\n";
+    assert_eq!(decided(holds_each, ""), Decision::Undecided);
+    let named = "  via holds_by { rules = { related.holds_each } }\n";
+    assert_eq!(decided(holds_each, named), Decision::Holds);
 }

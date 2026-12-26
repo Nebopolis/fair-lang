@@ -1703,6 +1703,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Promised<'m>>> {
     /// was opened from, with `this` and its input what the call is given and
     /// `answer` what it answers.
     pub fn keeps_op(&mut self, w: &mut W) -> W::Truth {
+        self.shows = super::session::Shows::APromise;
         let was_recording = self.recording;
         self.recording = false;
         self.ensure_taking(w);
@@ -1736,6 +1737,8 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Promised<'m>>> {
         let goal = Opening {
             instance: self.standing_of(contract),
             types: self.interface_types(answer.id(), &[]),
+            // The definition has to show what the rule on its op says.
+            mentions: true,
             ..(self.head()).over(Opens::Goal, (Moment::Before, Some(Moment::After)))
         };
         // The rule's `then` reads a disjunction of calls as a caller makes it.
@@ -1856,6 +1859,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, DefinitionRefinement<'m>>>
     /// That the part of the place the refinement it was opened from names
     /// meets the refinement as one call of the definition leaves it.
     pub fn still_meets(&mut self, w: &mut W) -> W::Truth {
+        self.shows = super::session::Shows::APromise;
         let of = &self.over.of;
         let written = of.written();
         let (place, ask, ty) = (written.place().clone(), written.ask().clone(), written.ty());

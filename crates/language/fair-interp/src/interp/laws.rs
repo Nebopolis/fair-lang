@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use fair_syntax::NodeRef;
 
 use fair_names::symbols::{
-    AnswerId, Callable, FieldId, FnId, Generic, Group as _, Routine, RuleId, Sym, TypeParamId,
+    AnswerId, Callable, FieldId, FnId, Generic, Group as _, OpId, Routine, RuleId, Sym, TypeParamId,
 };
 use fair_sema::elaborated::Bodies;
 use fair_sema::model::Modelled;
@@ -54,6 +54,8 @@ pub(super) struct Law {
     pub(super) of: FnId,
     /// Whether the design states it, not std.
     design: bool,
+    /// Whether it rests on what an interface promises, so it shows no promise.
+    rests_on_a_promise: bool,
     pub(super) covers: Box<[Box<[Trigger]>]>,
 }
 
@@ -65,6 +67,8 @@ pub(super) struct StatedLaw {
     pub(super) rule: RuleId,
     /// The function or the definition it stands under.
     under: Option<Sym>,
+    /// Whether it rests on what an interface promises, so it shows no promise.
+    rests_on_a_promise: bool,
     /// The functions and ops it states something of.
     of: Box<[Sym]>,
     /// How many of the variables its leading `∀` binds its calls bind: each
@@ -239,6 +243,7 @@ fn stated(layer: &Modelled) -> Vec<StatedLaw> {
         Some(StatedLaw {
             rule: rule.id(),
             under: rule.callable().map(|of| of.sym()),
+            rests_on_a_promise: !rule.is_assumed() && rule.rests_on_a_promise(),
             of: of.into_iter().collect(),
             binds,
             used,
@@ -422,6 +427,8 @@ pub(crate) struct LawTable {
     declarative: BTreeSet<FnId>,
     /// Each callable of the layer the world gives a value of: `via observed`.
     observed: Vec<Callable>,
+    /// Each op of an interface that a provider of the design defines.
+    provided: BTreeSet<OpId>,
     /// Each function and op a rule outside it states something of.
     stated_outside: BTreeSet<Sym>,
     /// Each field no two elements of a collection of its record share:
@@ -454,9 +461,11 @@ impl LawTable {
             let Some(covers) = covers(callable.root().law_triggers(&locals), locals.len()) else {
                 continue;
             };
+            let design = layer.signed().names().symbols().is_design(owner);
             laws.push(Law {
                 of,
-                design: layer.signed().names().symbols().is_design(owner),
+                design,
+                rests_on_a_promise: design && layer.handle::<kind::Fn>(of).rests_on_a_promise(),
                 covers,
             });
         }
@@ -473,6 +482,7 @@ impl LawTable {
             reading,
             declarative,
             observed,
+            provided: provided(layer),
             stated_outside: layer.stated_outside(),
             unique,
         }
@@ -504,6 +514,20 @@ impl LawTable {
                 || self.observed.contains(&Callable::Fn(of))
                 || (model.promised(ReadBy::Fn(of))).any(|(_, kept)| kept.is_contract())
         })
+    }
+
+    /// Whether a goal of the design has to show what `of` promises of the value it
+    /// gives: by its own body, or by each provider's definition of the op.
+    pub(super) fn owes(&self, model: &Modelled, of: ReadBy) -> bool {
+        match (of, of.callable()) {
+            (ReadBy::Op(op), _) => self.provided.contains(&op),
+            (_, Some(Callable::Answer(_))) => true,
+            (_, Some(of)) => {
+                let symbols = model.signed().names().symbols();
+                symbols.is_design(of.symbol()) && gives_value(model.bodies(), of)
+            }
+            (_, None) => false,
+        }
     }
 
     /// Whether no two elements of a collection of `field`'s record share
@@ -665,7 +689,9 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         };
         self.laws_defined(w);
         let within = self.within;
-        for law in within.laws().given(std_only) {
+        let shows = self.shows;
+        let laws = within.laws().given(std_only);
+        for law in laws.filter(|law| shows.takes(law.rests_on_a_promise)) {
             let defined = Defined::Stated(law.of);
             if self.memo.laws.contains(&defined) {
                 continue;
@@ -730,6 +756,7 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
             let mut any = false;
             for law in within.laws().stated.iter().filter(asked) {
                 if trusted.gives_stated(law.rule)
+                    && self.shows.takes(law.rests_on_a_promise)
                     && !self.shown.contains(&law.rule)
                     && !self.memo.laws.contains(&Defined::Rule(law.rule))
                     && self.applies(&law.of)
@@ -1610,6 +1637,15 @@ fn recursive(layer: &Modelled) -> Vec<Callable> {
         .filter(|of| bodies.sound(*of).is_some());
     (functions.chain(methods).chain(answers))
         .filter(|of| gives_value(bodies, *of) && layer.is_recursive(Routine::from(*of)))
+        .collect()
+}
+
+/// Each op of an interface that a definition of `layer` gives.
+fn provided(layer: &Modelled) -> BTreeSet<OpId> {
+    let sigs = layer.signed().sigs();
+    let answers = (layer.signed().names().symbols().ids()).filter_map(AnswerId::of);
+    answers
+        .filter_map(|answer| sigs.of(answer).ok().map(|sig| sig.op))
         .collect()
 }
 

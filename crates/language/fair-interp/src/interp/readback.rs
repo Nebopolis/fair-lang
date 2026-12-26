@@ -25,7 +25,7 @@ use fair_value::{EvalValue, Evaluated, NoValue, Partial, Value};
 
 use super::atom::{Atom, AtomOf};
 use super::case::{Allowed, Gave};
-use super::handles::{CallAt, CallCheck, Entity, HeldRule};
+use super::handles::{CallAt, CallCheck, Entity, HeldRule, Unmeant, Why};
 use super::machine::PairTaken;
 use super::recorded::{Filled, Recorded};
 use super::session::{
@@ -133,7 +133,7 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
     #[must_use]
     pub fn calls_ruled_out(&self) -> bool {
         let but = match self.session.trusted {
-            None | Some(Trusted::Std | Trusted::Shown) => return false,
+            None | Some(Trusted::Std | Trusted::Interfaces | Trusted::Shown) => return false,
             Some(Trusted::Besides(rule)) => Some(rule),
             Some(Trusted::All | Trusted::Promises) => None,
         };
@@ -144,6 +144,19 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
         let gave = self.gave.iter().filter(|(of, ..)| !reads_state(of));
         let gave: Vec<Gave> = gave.cloned().collect();
         super::case::allowed(within, &gave, but) == Allowed::Cannot
+    }
+
+    /// Why the values the reads so far evaluated break nothing, where one is what an op
+    /// of an interface gives whose promise the goal may not rest on: the promise may
+    /// rule the value out.
+    #[must_use]
+    pub fn held_back(&self) -> Option<Unmeant<'m>> {
+        let held = &self.session.held_back;
+        let op = self.gave.iter().find_map(|(of, ..)| match of {
+            ReadBy::Op(op) if held.contains(op) => Some(*op),
+            _ => None,
+        })?;
+        Some(self.session.unmeant(Why::Owed(op)))
     }
 
     /// Each call no body gives that the reads so far evaluated, as a message
@@ -930,7 +943,8 @@ impl<'m, W: World<'m>> Vocabulary<'m> for ModelVocab<'_, 'm, W> {
             return Err(at.unstated());
         };
         let laws = self.session.within.laws();
-        if !self.seeks_one && !laws.read_by_contract(self.session.model, of) {
+        let by_contract = laws.read_by_contract(self.session.model, of);
+        if !self.seeks_one && !by_contract && !self.session.leaves_some() {
             return Err(at.unstated());
         }
         let applied = self.session.layers().flat_map(|layer| layer.applied.iter());

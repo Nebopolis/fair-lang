@@ -4,7 +4,7 @@
 //! keyed by the interpreter's own identities, so a domain is handed values, handles
 //! and closures alone.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -14,11 +14,11 @@ use crate::env::{Binds, Env, Header, Lookup, Owner, Through};
 use crate::interp::case::Case;
 use crate::moment::Moment;
 use fair_names::symbols::{
-    AnswerId, Callable, ConstId, Doer, Generic, InterfaceId, RecordId, RuleId, Sym, TypeParamId,
-    ValueId,
+    AnswerId, Callable, ConstId, Doer, Generic, Group as _, InterfaceId, OpId, RecordId, RuleId,
+    Sym, TypeParamId, ValueId,
 };
 use fair_sema::model::Modelled;
-use fair_sema::model::declared::{Any, Declared, ObligationRef, kind};
+use fair_sema::model::declared::{Declared, ObligationRef, kind};
 use fair_sema::model::effects::Touches;
 use fair_sema::model::handles::{Branded, Stepping};
 use fair_sema::model::place::{Place, Reach};
@@ -48,6 +48,9 @@ use super::turns::{Turn, Unordered};
 pub enum Trusted {
     /// Std's laws alone: what a law of the design is asked of.
     Std,
+    /// Std's laws and what each interface promises: what a law of the design that
+    /// rests on such a promise is asked of. It shows no promise in turn.
+    Interfaces,
     /// Std's laws and the layer's, and no law the design states of an op
     /// with no body: what such a law is first asked whether it follows from.
     Shown,
@@ -70,7 +73,7 @@ impl Trusted {
         match self {
             Trusted::All | Trusted::Promises => true,
             Trusted::Besides(own) => own != rule,
-            Trusted::Std | Trusted::Shown => false,
+            Trusted::Std | Trusted::Interfaces | Trusted::Shown => false,
         }
     }
 }
@@ -266,6 +269,8 @@ pub(super) struct Opening<'m, W: Theory<'m>> {
     pub(super) gives: Option<ReadBy>,
     /// What its type parameters' sorts are, where it binds them to sorts.
     pub(super) sorts_by: Option<super::sorts::SortsBy>,
+    /// Whether it reads what a law or a rule states, so no body makes a call in it.
+    pub(super) mentions: bool,
 }
 
 impl<'m, W: Theory<'m>> Clone for Opening<'m, W> {
@@ -280,6 +285,7 @@ impl<'m, W: Theory<'m>> Clone for Opening<'m, W> {
             reading: self.reading,
             gives: self.gives,
             sorts_by: self.sorts_by,
+            mentions: self.mentions,
         }
     }
 }
@@ -297,6 +303,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             reading: CallReading::Make,
             gives: None,
             sorts_by: None,
+            mentions: false,
         }
     }
 
@@ -313,6 +320,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             reading: self.reading,
             gives: None,
             sorts_by: None,
+            mentions: self.mentions || opens == Opens::Law,
         }
     }
 
@@ -1010,16 +1018,40 @@ pub(super) enum LongRanges {
     ByInts,
 }
 
-/// The definitions of the design a goal's calls are read by, each a function or
-/// an op. A call of any other gives any value, of its type where the check of
-/// its body shows that.
-pub type Bodies<'m> = Rc<[Declared<'m, Any>]>;
+/// The definitions of the design a goal's calls are read by, where not by each.
+/// A call of any other gives any value, of its type where the check of its body
+/// shows that.
+#[derive(Clone, Debug)]
+pub enum Bodies<'m> {
+    /// By the body of this alone.
+    Of(Declared<'m, kind::CallableDecl>),
+    /// By each but those these rules stand under. What a rule says of a call of
+    /// the one it stands under is given in place of the body.
+    But(Rc<[Declared<'m, kind::Rule>]>),
+}
 
 /// Whether a session gives calls what their contracts state.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Contracts {
     Given,
     LeftOut,
+}
+
+/// What a goal shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Shows {
+    /// The type of a body's value, or what an interface promises.
+    APromise,
+    /// Anything else, which no promise rests on.
+    Else,
+}
+
+impl Shows {
+    /// Whether the goal may be given a law, which rests on what an interface promises
+    /// where `rests_on_a_promise`.
+    pub(super) fn takes(self, rests_on_a_promise: bool) -> bool {
+        self == Shows::Else || !rests_on_a_promise
+    }
 }
 
 /// One goal's interpretation over the domain `W`, standing where `Over`
@@ -1124,6 +1156,12 @@ pub struct Session<'m, W: World<'m>> {
     bodies: Option<Bodies<'m>>,
     /// Whether calls are given what contracts state.
     pub(super) contracts: Contracts,
+    /// Whether the goal shows a type or what an interface promises, so no law that
+    /// rests on such a promise is given it.
+    pub(super) shows: Shows,
+    /// Each op of an interface whose promise a call was not given, as the goal may not
+    /// rest on it: the promise may rule out the value the call has.
+    pub(super) held_back: BTreeSet<OpId>,
     /// What the contracts of the calls `pins` holds state, where the
     /// session gathers them in place of giving them.
     pub(super) diverted: Option<Vec<W::Truth>>,
@@ -1203,6 +1241,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             shown: Vec::new(),
             bodies: None,
             contracts: Contracts::Given,
+            shows: Shows::Else,
+            held_back: BTreeSet::new(),
             diverted: None,
             case: None,
             plan: over.plan(),
@@ -1347,9 +1387,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         Over: Clone,
     {
         let root = self.env.root().instance.place.clone();
-        Interpreting::open_checked(self.within, root, None, self.over.clone())
+        let mut alike = Interpreting::open_checked(self.within, root, None, self.over.clone())
             .of_a_goal()
-            .at_case(self.case.clone())
+            .at_case(self.case.clone());
+        alike.read_by(self.bodies.as_ref());
+        alike
     }
 
     /// The session, as the evaluation of a goal or of a model of one.
@@ -1587,7 +1629,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// Whether the laws the goal rests on are std's alone: none where it
     /// rests on none, as an evaluation does, which gives no law.
     pub(super) fn std_only(&self) -> Option<bool> {
-        self.trusted.map(|trusted| trusted == Trusted::Std)
+        (self.trusted).map(|trusted| matches!(trusted, Trusted::Std | Trusted::Interfaces))
     }
 
     /// The header of the frame on top.
@@ -1665,6 +1707,29 @@ impl<'m, W: World<'m>> Session<'m, W> {
         bound: BoundLocals<'m, W>,
         with: impl FnOnce(&mut Self) -> T,
     ) -> T {
+        let head = self.head_of_call((of, t), gives);
+        self.framed(head, bound, with)
+    }
+
+    /// What `with` gives in a frame of a rule that says something of the call `t`, as
+    /// [`Self::call_frame`] opens one of a body.
+    pub(super) fn said_frame<T>(
+        &mut self,
+        (of, t): (Generic, TermRef<'_>),
+        gives: Option<ReadBy>,
+        bound: BoundLocals<'m, W>,
+        with: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let mut head = self.head_of_call((of, t), gives);
+        head.mentions = true;
+        self.framed(head, bound, with)
+    }
+
+    fn head_of_call(
+        &mut self,
+        (of, t): (Generic, TermRef<'_>),
+        gives: Option<ReadBy>,
+    ) -> Opening<'m, W> {
         let site = self.head().site(t.at());
         let mut head = self.env.head().under(Opens::Callee).of_call(site);
         head.gives = gives;
@@ -1673,7 +1738,35 @@ impl<'m, W: World<'m>> Session<'m, W> {
         } else {
             self.type_args(of, t)
         };
-        self.framed(head, bound, with)
+        head
+    }
+
+    /// Whether the goal may rest here on what `of` promises of the value it gives.
+    /// Where a goal of the design has to show that, it counts at the calls a body
+    /// makes, and at none that a law or a rule only mentions: what mentions it may be
+    /// what shows it. A law, and a rule another goal names, rest on none of it, but
+    /// for the promises of interfaces where they show none.
+    pub(super) fn may_rest_on(&self, of: ReadBy) -> bool {
+        // At a case, what is promised says which values are tried.
+        if self.case.is_some() || !self.within.laws().owes(self.model, of) {
+            return true;
+        }
+        match self.trusted {
+            Some(Trusted::Std) => false,
+            Some(Trusted::Interfaces) => {
+                !matches!(of.callable(), Some(Callable::Fn(_) | Callable::Method(_)))
+            }
+            _ => !self.head().mentions,
+        }
+    }
+
+    /// Whether the call `t` of `of` is one that a body of the recursion the goal goes
+    /// into makes.
+    pub(super) fn is_inductive_at(&self, of: Callable, t: TermRef<'m>) -> bool {
+        self.inducting.as_ref().is_some_and(|inducting| {
+            let owner = t.body().owner();
+            inducting.scc.contains(&of) && inducting.scc.iter().any(|one| one.symbol() == owner)
+        })
     }
 
     /// Whether a call of `callee` is given nothing its contract states: a
@@ -1689,26 +1782,37 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.contracts = Contracts::LeftOut;
     }
 
-    /// From now on, a call is read by its body where `bodies` names what it
-    /// calls, and each is where it is none.
+    /// From now on, a call is read by the bodies `bodies` says, and by each where
+    /// it is none.
     pub fn read_by(&mut self, bodies: Option<&Bodies<'m>>) {
         self.bodies = bodies.cloned();
     }
 
-    /// Whether the session was told to leave the body of `of` unread.
-    pub(super) fn leaves_body(&self, of: Callable) -> bool {
-        let Some(bodies) = &self.bodies else {
-            return false;
-        };
-        let definition = self.model.handle::<kind::CallableDecl>(of);
-        let op = match of {
-            Callable::Answer(answer) => self.model.handle::<kind::Answer>(answer).op(),
-            Callable::Fn(_) | Callable::Method(_) => None,
-        };
-        let symbols = self.model.signed().names().symbols();
-        symbols.is_design(definition.sym())
-            && !bodies.contains(&definition.any())
-            && !op.is_some_and(|op| bodies.contains(&op.any()))
+    /// Whether the session was told to leave the bodies of some definitions unread.
+    pub(super) const fn leaves_some(&self) -> bool {
+        self.bodies.is_some()
+    }
+
+    /// The rules given of a call of `of` in place of its body: none where the
+    /// session reads that.
+    pub(super) fn in_place_of(&self, of: Callable) -> Option<Vec<RuleId>> {
+        match self.bodies.as_ref()? {
+            Bodies::Of(definition) => {
+                let symbols = self.model.signed().names().symbols();
+                let is_read = !symbols.is_design(of.symbol()) || definition.sym() == of.symbol();
+                (!is_read).then(Vec::new)
+            }
+            Bodies::But(rules) => {
+                let under = |rule: &&Declared<'m, kind::Rule>| {
+                    (rule.callable()).is_some_and(|under| under.sym() == of.symbol())
+                };
+                let given: Vec<RuleId> = rules.iter().filter(under).map(Declared::id).collect();
+                // What a type asks of a value stands as it is named.
+                let symbols = self.model.signed().names().symbols();
+                let is_of_a_type = !self.refining.is_empty() && symbols.is_design(of.symbol());
+                (!given.is_empty() || is_of_a_type).then_some(given)
+            }
+        }
     }
 
     /// What the type parameter `param` stands for in the innermost frame
@@ -1952,6 +2056,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
     /// That the refinement `owed` asks holds of its value, with each of its
     /// facts given, a primed place read after a step.
     pub fn meets(&mut self, owed: ObligationRef<'m>, w: &mut W) -> W::Truth {
+        self.shows = Shows::APromise;
         let holds = self.met(owed.owed(), w);
         self.truth_or_failed(holds, w)
     }
@@ -1960,6 +2065,9 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
     /// with what the type of each input asks given, and, for a rule under
     /// the function, the rule given at each call its body makes of itself.
     pub fn inputs(&mut self, trial: &Trial<'m>, w: &mut W) -> W::Truth {
+        if trial.is_on_an_op() {
+            self.shows = Shows::APromise;
+        }
         let (truth, _) = self.trial_outcome(trial, w);
         truth
     }

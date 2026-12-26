@@ -37,11 +37,11 @@ pub opaque record Interpreted { model: Modelled, natives: Natives, delivered: De
   }
   pub op owns(self, model: Modelled) → bool = self.model = model
 
-pub enum Trusted = std | shown | besides { rule_id: RuleId } | all | promises
+pub enum Trusted = std | interfaces | shown | besides { rule_id: RuleId } | all | promises
   op rests_on(self, law: Stated, reads_by_law: bool) → bool
     | _, Stated.of_std, _ → true
     | _, Stated.promised, true → true
-    | Trusted.std, _, _ → false
+    | { Trusted.std, Trusted.interfaces }, _, _ → false
     | _, Stated.of_design, _ → true
     | Trusted.shown, _, _ → false
     | Trusted.besides { rule_id = @own }, Stated.by_rule { rule_id = @asked }, _ → asked ≠ own
@@ -88,6 +88,27 @@ rule a_promise_is_a_doubt_unless_asked_for_or_read_by_law must then (
   ¬ Trusted.rests_on(Trusted.all, Stated.promised, false)
   ∧ (∀ trusted ∈ Trusted · Trusted.rests_on(trusted, Stated.promised, true))
 )
+
+enum CallIs = made_by_a_body | mentioned
+enum Promised = stated_alone | of_a_body | of_an_interface
+  subset still_to_show = of_a_body | of_an_interface
+
+fn may_rest_on(trusted: Trusted, promised: Promised, call: CallIs) → bool = (
+  match (promised, trusted)
+  | (Promised.stated_alone, _) → true
+  | (_, Trusted.std) → false
+  | (_, Trusted.interfaces) → promised = Promised.of_an_interface
+  | (_, _) → call = CallIs.made_by_a_body
+)
+  rule nothing_that_shows_a_promise_rests_on_one must when trusted = Trusted.std then (
+    result ⇒ promised ∉ Promised.still_to_show
+  )
+  rule what_a_law_names_rests_on_no_type_still_to_show must when (
+    trusted ∈ { Trusted.std, Trusted.interfaces }
+  ) then result ⇒ promised ≠ Promised.of_a_body
+  rule a_call_only_mentioned_brings_nothing_to_a_definition must when (
+    call = CallIs.mentioned ∧ trusted ∉ { Trusted.std, Trusted.interfaces }
+  ) then result ⇒ promised ∉ Promised.still_to_show
 
 fn meaning_of(within: Interpreted, term: TermRef) → Result[EvalValue, NoValue] ∈ Result[
   EvalValue,
