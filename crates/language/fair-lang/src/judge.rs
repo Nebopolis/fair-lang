@@ -9,7 +9,7 @@ use std::fmt;
 use std::rc::Rc;
 
 pub use fair_interp::interp::recorded::Written;
-use fair_interp::interp::recorded::{self, Around, LeftOut, NotRead, Recorded};
+use fair_interp::interp::recorded::{self, Around, LeftOut, NotRead, Recorded, Unsaid};
 use fair_prove::{MayBe, Prover};
 use fair_sema::model::declared::kind;
 use fair_sema::model::handles::{MachineRef, StepRef};
@@ -75,6 +75,9 @@ pub enum StepGap {
     FieldLeft(String),
     /// No step before it records what this field held.
     FieldBefore(String),
+    /// Something other than the machine's own steps may have changed this field,
+    /// which the step reads, since the step before it.
+    FieldChanged(String),
     /// The record leaves out this input.
     InputLeft(String),
     /// No record can say what this held, which the step reads or writes.
@@ -94,16 +97,20 @@ impl StepGap {
             StepGap::FieldLeft(name) | StepGap::FieldBefore(name) | StepGap::InputLeft(name) => {
                 Some(name)
             }
-            StepGap::NotWritten(_) | StepGap::NoInput(_) | StepGap::Undecided(_) => None,
+            StepGap::FieldChanged(_)
+            | StepGap::NotWritten(_)
+            | StepGap::NoInput(_)
+            | StepGap::Undecided(_) => None,
         }
     }
 
     fn of(left: LeftOut) -> StepGap {
-        match (left.is_written, left.when) {
-            (false, _) => StepGap::NotWritten(left.name),
-            (true, None) => StepGap::InputLeft(left.name),
-            (true, Some(Around::Before)) => StepGap::FieldBefore(left.name),
-            (true, Some(Around::After)) => StepGap::FieldLeft(left.name),
+        match (left.why, left.when) {
+            (Unsaid::Unwritten, _) => StepGap::NotWritten(left.name),
+            (Unsaid::Changed, _) => StepGap::FieldChanged(left.name),
+            (Unsaid::Left, None) => StepGap::InputLeft(left.name),
+            (Unsaid::Left, Some(Around::Before)) => StepGap::FieldBefore(left.name),
+            (Unsaid::Left, Some(Around::After)) => StepGap::FieldLeft(left.name),
         }
     }
 }
@@ -115,6 +122,9 @@ impl fmt::Display for StepGap {
                 write!(f, "the trace leaves out `{name}`")
             }
             StepGap::FieldBefore(name) => write!(f, "no step before records `{name}`"),
+            StepGap::FieldChanged(name) => {
+                write!(f, "something else may change `{name}` before the step")
+            }
             StepGap::NotWritten(name) => write!(f, "a trace has no way to record `{name}`"),
             StepGap::NoInput(name) => write!(f, "the step takes in no `{name}`"),
             StepGap::Undecided(why) => {
@@ -252,16 +262,14 @@ impl<'d> Judge<'d> {
         let mut each = one.goes(record);
         judged.take_inputs(&mut each, record);
         let phase = one.spec.phase_field.as_deref();
+        let after = (record.after.iter()).filter(|(name, _)| Some(**name) != phase);
+        let after: Vec<(&str, &Written<'_>)> = after.map(|(name, value)| (*name, value)).collect();
         for step in &mut each {
             // A value that is none of its field's is told apart from the step.
             for (name, written) in &record.before {
                 let _ = step.held(Around::Before, name, written);
             }
-            for (name, written) in record
-                .after
-                .iter()
-                .filter(|(name, _)| Some(**name) != phase)
-            {
+            for (name, written) in &after {
                 let _ = step.held(Around::After, name, written);
             }
         }
@@ -288,18 +296,19 @@ impl<'d> Judge<'d> {
                 judged.gaps.extend(gaps);
                 StepFit::Fits { transitions, stays }
             }
-            None => self.refused(&each, record),
+            None => self.refused(&each, &after),
         };
         judged
     }
 
-    /// Why none of `each`, the steps that go the way of `record`, may be it.
-    fn refused(&self, each: &[Recorded<'d>], record: &StepRecord<'_>) -> StepFit {
+    /// Why none of `each`, the steps that go the way of a record of `after`, may
+    /// be it.
+    fn refused(&self, each: &[Recorded<'d>], after: &[(&str, &Written<'_>)]) -> StepFit {
         let mut refused = StepFit::NoStep;
         for step in each {
             let bare = step.without_after();
             if self.prover.may_be(&bare) != MayBe::Never {
-                if let Some(wrong) = self.not_left(bare, record) {
+                if let Some(wrong) = self.not_left(bare, after) {
                     return StepFit::NotLeft(wrong);
                 }
             } else if step.step().is_case() && refused == StepFit::NoStep {
@@ -311,14 +320,22 @@ impl<'d> Judge<'d> {
         refused
     }
 
-    /// The first field `record` holds a value of after the step that `step`,
-    /// which records none after it, never leaves there.
-    fn not_left(&self, mut step: Recorded<'d>, record: &StepRecord<'_>) -> Option<WrongValue> {
-        for (name, written) in &record.after {
+    /// The first of the values of `after` that `step`, which records none after
+    /// it and never leaves them all, never leaves with those before it.
+    fn not_left(
+        &self,
+        mut step: Recorded<'d>,
+        after: &[(&str, &Written<'_>)],
+    ) -> Option<WrongValue> {
+        let mut each = (after.iter())
+            .filter(|(name, written)| (step.clone().held(Around::After, name, written)).is_ok())
+            .collect::<Vec<_>>()
+            .into_iter()
+            .peekable();
+        while let Some((name, written)) = each.next() {
             let before = step.clone();
-            if step.held(Around::After, name, written).is_err()
-                || self.prover.may_be(&step) != MayBe::Never
-            {
+            let _ = step.held(Around::After, name, written);
+            if each.peek().is_some() && self.prover.may_be(&step) != MayBe::Never {
                 continue;
             }
             let machine = step.step().machine();

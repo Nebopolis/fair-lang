@@ -18,6 +18,7 @@ pub record WrongValue { name: text, recorded: text, allowed: list[text] }
 pub enum StepGap =
   | field_left { field: text }
   | field_before { field: text }
+  | field_changed { field: text }
   | input_left { input: text }
   | not_written { what: text }
   | no_input { name: text }

@@ -622,6 +622,14 @@ machine n over one.switch on other initial down otherwise stay
     let started = [cooled[0], cooled[1], ("off", "start", "lit", &no[..])];
     let told = kinds(&traced(design, &started));
     assert_eq!(told, [(4, held([("warmed", "false")]))]);
+    // A step that reads it and then writes it leaves no trace of what it read.
+    let cools = design.replace("one.warmed → lit", "one.warmed → lit do cooling");
+    let report = traced(&cools, &started);
+    let why = "something else may change `warmed` before the step";
+    assert_eq!(
+        (kinds(&report), gaps(&report)),
+        (vec![], vec![(NotDecided, why, 1)])
+    );
 }
 
 #[test]

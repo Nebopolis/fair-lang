@@ -142,7 +142,10 @@ fn no_trace_and_no_product_is_right_for_a_machine_with_an_error() {
 
     let broken = door(&std, "var front: door", "var front: door\nvar front: door");
     let judge = broken.judge(|_| true);
-    assert_eq!(covering_traces(&judge, 0).runs, Vec::<Vec<_>>::new());
+    let traces = covering_traces(&judge, 0);
+    assert_eq!(traces.runs, Vec::<Vec<_>>::new());
+    let all = judge.machines().next().map(|one| one.transitions.clone());
+    assert_eq!(Some(traces.untaken), all.filter(|all| !all.is_empty()));
     let report = trace_report(&judge, step, TraceActions::Observed);
     let [told] = report.mismatches.as_slice() else {
         panic!("{:?}", report.mismatches);

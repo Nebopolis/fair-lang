@@ -475,7 +475,8 @@ impl<'m> Recorded<'m> {
     /// Each field of the record of the machine's state, and each other place
     /// the step reads or writes, that it does not say the value of. What the
     /// step does not write it holds after as before, so a value recorded there
-    /// after the step needs the one before to be held to it.
+    /// after the step says the one before, or is held to it where that is what
+    /// the step before left.
     fn places_left_out(&self) -> Vec<LeftOut> {
         let machine = self.step.machine();
         let model = machine.model();
@@ -483,25 +484,25 @@ impl<'m> Recorded<'m> {
         let fields = fields_of(machine);
         for (name, place) in &fields {
             let is_written = (machine.place_ty(place)).is_some_and(|ty| is_written(model, ty));
-            let mut leave = |when| {
+            let mut leave = |when, why| {
                 left.push(LeftOut {
                     name: name.clone(),
                     when: Some(when),
-                    is_written,
+                    why: if is_written { why } else { Unsaid::Unwritten },
                 });
             };
             let is_after = self.says(place, Around::After);
             if !is_after {
-                leave(Around::After);
+                leave(Around::After, Unsaid::Left);
             }
-            let stands = is_after && !writes(self.step, place);
-            let is_needed = if stands {
-                self.is_kept_between(place)
-            } else {
-                reads(self.step, place)
+            let is_needed = match (self.is_kept_between(place), writes(self.step, place)) {
+                (false, false) => None,
+                (true, false) if is_after => Some(Unsaid::Left),
+                (true, _) => reads(self.step, place).then_some(Unsaid::Left),
+                (false, true) => reads(self.step, place).then_some(Unsaid::Changed),
             };
-            if is_needed && !self.says(place, Around::Before) {
-                leave(Around::Before);
+            if let Some(why) = is_needed.filter(|_| !self.says(place, Around::Before)) {
+                leave(Around::Before, why);
             }
         }
         for (when, reach) in [
@@ -520,7 +521,7 @@ impl<'m> Recorded<'m> {
                 left.push(LeftOut {
                     name: shown.trim_matches('`').to_owned(),
                     when: Some(when),
-                    is_written: false,
+                    why: Unsaid::Unwritten,
                 });
             }
         }
@@ -534,9 +535,14 @@ impl<'m> Recorded<'m> {
         let mut left = self.places_left_out();
         for (names, what, ty) in self.inputs() {
             if self.names_input(&what) && !self.told.iter().any(|(one, ..)| *one == what) {
+                let is_written = is_written(model, ty);
                 left.push(LeftOut {
                     when: None,
-                    is_written: is_written(model, ty),
+                    why: if is_written {
+                        Unsaid::Left
+                    } else {
+                        Unsaid::Unwritten
+                    },
                     name: names.into_iter().next().unwrap_or_default(),
                 });
             }
@@ -699,8 +705,19 @@ pub struct LeftOut {
     pub name: String,
     /// When it held what is left out, none for an input.
     pub when: Option<Around>,
-    /// Whether a record can say it.
-    pub is_written: bool,
+    /// Why it does not.
+    pub why: Unsaid,
+}
+
+/// Why a record does not say something of a step.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Unsaid {
+    /// It could, and leaves it out.
+    Left,
+    /// It has no way to write such a value.
+    Unwritten,
+    /// Something else may have changed it since the machine's step before.
+    Changed,
 }
 
 impl<'m, W: World<'m>> Session<'m, W> {

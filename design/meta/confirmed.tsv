@@ -4932,11 +4932,17 @@
 
 4ydp65rp	har4b06b:src/prover/recorded.rs	Prover::may_be	50f030ff
 
+4ydp65rp	m18fgyva:tests/traces.rs	a_call_reads_the_state_the_calls_before_it_in_its_step_left	6bc865ba
+
 4ydp65rp	m18fgyva:tests/traces.rs	a_count_is_held_to_its_value_however_large	c4ebde5b
 
-4ydp65rp	m18fgyva:tests/traces.rs	a_field_another_machine_writes_is_not_held_to_what_a_step_before_left	be3aa073
+4ydp65rp	m18fgyva:tests/traces.rs	a_field_an_effect_sets_from_what_its_event_brings_is_held_to_it	58f01688
+
+4ydp65rp	m18fgyva:tests/traces.rs	a_field_another_machine_writes_is_not_held_to_what_a_step_before_left	d2622468
 
 4ydp65rp	m18fgyva:tests/traces.rs	a_guard_is_held_to_the_values_its_event_brings	b4fa8361
+
+4ydp65rp	m18fgyva:tests/traces.rs	a_rule_over_two_fields_after_the_step_is_held_to_both	8932a26d
 
 4ydp65rp	n7ntmxj9:src/interp/readback.rs	ReadBack<W, Across<'m, H>>::is_recorded	03f87efa
 
@@ -4960,13 +4966,13 @@
 
 4ydp65rp	tg5w6s9t:src/judge.rs	Judge::judge	578df8e2
 
-4ydp65rp	tg5w6s9t:src/judge.rs	Judge::judge_new	36259fb9
+4ydp65rp	tg5w6s9t:src/judge.rs	Judge::judge_new	4531cbfe
 
 4ydp65rp	tg5w6s9t:src/judge.rs	Judge::machines	715a8a27
 
-4ydp65rp	tg5w6s9t:src/judge.rs	Judge::not_left	035c95a4
+4ydp65rp	tg5w6s9t:src/judge.rs	Judge::not_left	71bf32f7
 
-4ydp65rp	tg5w6s9t:src/judge.rs	Judge::refused	e227dbb7
+4ydp65rp	tg5w6s9t:src/judge.rs	Judge::refused	1e7c62b7
 
 4ydp65rp	tg5w6s9t:src/judge.rs	Judging	e6fe29ae
 
@@ -23636,11 +23642,13 @@ rdt94b6t	m18fgyva:tests/traces.rs	a_case_is_held_to_its_whole_condition_for_some
 
 rdt94b6t	m18fgyva:tests/traces.rs	a_function_the_design_leaves_open_is_recorded_by_its_path	90abf7d8
 
-rdt94b6t	n7ntmxj9:src/interp/recorded.rs	LeftOut	74112aa0
+rdt94b6t	n7ntmxj9:src/interp/recorded.rs	LeftOut	3a413954
 
-rdt94b6t	n7ntmxj9:src/interp/recorded.rs	Recorded::left_out	98b429ec
+rdt94b6t	n7ntmxj9:src/interp/recorded.rs	Recorded::left_out	f956aa7a
 
-rdt94b6t	n7ntmxj9:src/interp/recorded.rs	Recorded::places_left_out	3aa44884
+rdt94b6t	n7ntmxj9:src/interp/recorded.rs	Recorded::places_left_out	fe20528f
+
+rdt94b6t	n7ntmxj9:src/interp/recorded.rs	Unsaid	a4778399
 
 rdt94b6t	n7ntmxj9:src/interp/recorded.rs	names_field	dcfc8eb6
 
@@ -23650,13 +23658,13 @@ rdt94b6t	n7ntmxj9:src/interp/recorded.rs	reads	d6fd5080
 
 rdt94b6t	n7ntmxj9:src/interp/recorded.rs	writes	b206bf25
 
-rdt94b6t	tg5w6s9t:src/judge.rs	<StepGap as fmt::Display>::fmt	d8b2246d
+rdt94b6t	tg5w6s9t:src/judge.rs	<StepGap as fmt::Display>::fmt	f457d279
 
-rdt94b6t	tg5w6s9t:src/judge.rs	StepGap	6941836b
+rdt94b6t	tg5w6s9t:src/judge.rs	StepGap	c034dac2
 
-rdt94b6t	tg5w6s9t:src/judge.rs	StepGap::left	f19614cc
+rdt94b6t	tg5w6s9t:src/judge.rs	StepGap::left	f412cbb7
 
-rdt94b6t	tg5w6s9t:src/judge.rs	StepGap::of	3ad77622
+rdt94b6t	tg5w6s9t:src/judge.rs	StepGap::of	f69d3791
 
 re6sfagt	brwbsx4t:src/journeys.rs	check	422c1c87
 
@@ -31182,6 +31190,8 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 
 4yb03pwk	1f8bc043
 
+4ydp65rp	ed739661
+
 4ykvxwhv	827a9eae
 
 4ys2kdbv	57a7a06b
@@ -34667,6 +34677,8 @@ rcbx72zh	86c9e060
 rcrz3g5f	9a1cc9f1
 
 rct1gn62	2ed46be1
+
+rdt94b6t	bdd2cecf
 
 re6sfagt	db9f033e
 

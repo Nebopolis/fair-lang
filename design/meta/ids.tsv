@@ -6557,7 +6557,7 @@ rct1gn62	fn	model		unshown	25b94198
 rcthbnmq	section	docs/first_steps		the_first_design	a2facb69
 rda8np1a	fn	language/edits		row_on	8dfdeec0
 rdt2r35g	op	language/sema	jka6xdj9	sends_body	7f3820d1
-rdt94b6t	enum	language		StepGap	e54fdb86
+rdt94b6t	enum	language		StepGap	1a8de852
 rdvpp4sp	case	language/edits	fjw6tdx6		d73049ab
 rdx77hxa	rule	language/interp	vxy1t1cn	only_a_plain_number_does_not_grow	b5ab8126
 re0zgqcv	case	docs/crates_map	dv9b33mx		5a3d4f63
