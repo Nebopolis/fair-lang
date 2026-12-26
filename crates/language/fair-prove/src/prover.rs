@@ -628,7 +628,9 @@ impl<'p, 'a> BySolver<'p, 'a> {
             }
             w.decide(&mut s, asked, |read, _| {
                 if let Some(next) = next {
-                    let held = others.iter().find(|(_, one)| read.is_held(one) == Some(true));
+                    let held = others
+                        .iter()
+                        .find(|(_, one)| read.is_held(one) == Some(true));
                     next.set(held.map(|(nth, _)| *nth));
                 }
                 Err(NoTerm::UNCONFIRMED)
@@ -1066,6 +1068,17 @@ impl<'p, 'a> BySolver<'p, 'a> {
     ) -> Result<Sought<'a>, NoTerm<'a>> {
         /// How many values of its variables the search tries the law at.
         const ROUNDS: usize = 3;
+        // What the rules define is tried first, each equation as a body: a law
+        // that fails nowhere under it can hold.
+        if let Some(defined) = self.within.defined_by(law) {
+            let share = (self.budget.get() / 2).max(1);
+            let round = self.with_capped_budget(share, |s| s.round(law, plan, &defined, trusted));
+            match round {
+                Ok(Round::Ends(sought @ (Sought::Held | Sought::Cannot(_)))) => return Ok(sought),
+                Ok(_) | Err(NoTerm::Undecided(_)) => {}
+                Err(why) => return Err(why),
+            }
+        }
         let mut gave = match self.holds_at(plan, None, trusted) {
             Ok(HeldAt::Can(gave)) => gave,
             Ok(HeldAt::Cannot(used)) => return self.cannot(plan, None, &used, Vec::new(), trusted),
@@ -1077,17 +1090,6 @@ impl<'p, 'a> BySolver<'p, 'a> {
         // Only the ops with no body are held to values: a body gives its own.
         let open: Vec<_> = law.reads_open().iter().map(Declared::sym).collect();
         gave.retain(|of| open.contains(&of));
-        // What the rules define is tried first, each equation as a body.
-        if let Some(defined) = self.within.defined_by(law) {
-            let share = (self.budget.get() / 2).max(1);
-            let round =
-                self.with_capped_budget(share, |s| s.round(law, plan, &defined, trusted));
-            match round {
-                Ok(Round::Ends(sought @ (Sought::Held | Sought::Cannot(_)))) => return Ok(sought),
-                Ok(_) | Err(NoTerm::Undecided(_)) => {}
-                Err(why) => return Err(why),
-            }
-        }
         for _ in 0..ROUNDS {
             match self.round(law, plan, &gave, trusted)? {
                 Round::Ends(sought) => return Ok(sought),
@@ -1744,8 +1746,7 @@ impl<'a> Prover<'a> {
             return Ok(ruled(whole)?.0);
         }
         // What is stated may follow from the rest in more work than that.
-        let is_short =
-            first.fits_unknown() || first.is_stated() && left <= share / LEFT_TO_STATE;
+        let is_short = first.fits_unknown() || first.is_stated() && left <= share / LEFT_TO_STATE;
         // Any other prover would say it holds, for the same reason.
         let is_unmet = matches!(first, Verdict::Undecided(Blocker::Unmet(_)));
         if (!first.is_open() && !is_short) || is_unmet {

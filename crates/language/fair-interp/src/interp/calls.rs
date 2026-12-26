@@ -156,6 +156,13 @@ fn known_args<'m, W: World<'m>>(args: &Passed<'m, W>) -> Option<Vec<EvalValue>> 
     leave_all(&known?).ok()
 }
 
+/// What one pin holds the value of a call to: that it is `same`, wherever the
+/// pin `says` something of the call's arguments.
+struct Held<T> {
+    says: T,
+    same: T,
+}
+
 impl<'m, W: World<'m>> Session<'m, W> {
     /// The call of `callee` at `args` of the term `t`.
     pub(super) fn call(
@@ -1397,11 +1404,14 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let mut free = w.truth_of(true);
             let mut all = Vec::with_capacity(pins.len());
             for pin in &pins {
-                let (says, same) = match pin {
+                let Held { says, same } = match pin {
                     Pin::Value(value) => {
                         let ty = s.resolved(t.ty());
                         let pin = Meant::answer(s.write(value, ty, w)?, ty, w)?;
-                        (w.truth_of(true), s.equal(applied.clone(), pin, t.at(), w)?)
+                        Held {
+                            says: w.truth_of(true),
+                            same: s.equal(applied.clone(), pin, t.at(), w)?,
+                        }
                     }
                     Pin::Law(rule, nth) => {
                         let Some(said) = s.defined_as((*rule, *nth), args, applied, w)? else {
@@ -1420,16 +1430,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Some(each(self))
     }
 
-    /// Whether the equation `nth` of those of `rule` that define something
-    /// says what `args` give, and that `applied` is what it says. None where
-    /// it says so of values of other types.
+    /// What the equation `nth` of those of `rule` that define something holds
+    /// `applied`, what `args` give, to. None where it is of values of other
+    /// types.
     fn defined_as(
         &mut self,
         (rule, nth): (RuleId, usize),
         args: &Passed<'m, W>,
         applied: &Meant<'m, W>,
         w: &mut W,
-    ) -> Result<Option<(W::Truth, W::Truth)>, Why> {
+    ) -> Result<Option<Held<W::Truth>>, Why> {
         let contract = self.model.handle::<kind::Rule>(rule).given_law();
         let plan = contract.map(super::forms::law_plan);
         let unread = || Why::Fault(fair_value::CheckerFault::MalformedTerm);
@@ -1456,7 +1466,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             let gives = s.meant(defines.gives, w)?;
             let same = s.equal(applied.clone(), gives, at, w)?;
-            Ok(Some((truths::all(says, w), same)))
+            let says = truths::all(says, w);
+            Ok(Some(Held { says, same }))
         })
     }
 

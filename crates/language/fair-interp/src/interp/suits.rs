@@ -16,7 +16,7 @@ use super::forms::undecided_limits;
 use super::handles::{ArmOf, PartOf, Why};
 use super::laws::{Defined, PromisedCall};
 use super::machine::opened_rule;
-use super::session::{Interpreting, LocalBound, Meant, Standing, Truthful};
+use super::session::{LocalBound, Meant, Session, Truthful};
 use super::sorts::Shape;
 use super::theory::World;
 use super::truths;
@@ -174,7 +174,7 @@ fn picks(counts: &[usize], most: usize) -> Vec<Vec<usize>> {
     found
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// That each of a few values meets what `of` promises of a call of it, at
     /// any input it takes: a truth for each value that `asks` is given the
     /// place of, most likely first. None where its contract calls it.
@@ -187,8 +187,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let (of, model) = (of.id(), self.model);
         let stating = stating(model, of)?;
         let own = |term: &TermRef<'m>| {
-            let mut calls = term.calls().into_iter();
-            calls.any(|call| {
+            term.calls().any(|call| {
                 let by = call.callee.read_by(model.signed().sigs());
                 by.and_then(ReadBy::callable) == Some(of)
             })
@@ -225,7 +224,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let tried = self.tried_as((&[], call.gives), &named, &args, DEPTH, w);
         let mut each = Vec::with_capacity(tried.len());
         for (nth, one) in tried.into_iter().enumerate().filter(|(nth, _)| asks(*nth)) {
-            let meets = self.meets_all(call, &args, one, at, w);
+            let meets = self.meets_all(call, &args, &one, at, w);
             each.extend(meets.ok().map(|meets| (nth, meets)));
         }
         Ok(each)
@@ -237,22 +236,22 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         &mut self,
         call: &PromisedCall,
         args: &[Meant<'m, W>],
-        gives: Meant<'m, W>,
+        gives: &Meant<'m, W>,
         at: NodeRef,
         w: &mut W,
     ) -> Truthful<'m, W> {
-        let typed = self.of_type(&gives, call.gives, at, w)?.into_truth(w)?;
+        let typed = self.of_type(gives, call.gives, at, w)?.into_truth(w)?;
         let holds: Truthful<'m, W> = World::under(w, typed.clone(), |w| {
-            let limits = self.limits_hold(call, args, &gives, w)?;
+            let limits = self.limits_hold(call, args, gives, w)?;
             let limits = truths::all(limits, w);
-            let rules: Vec<RuleId> = (self.model.promised(ReadBy::from(call.of)))
+            let promises: Vec<RuleId> = (self.model.promised(ReadBy::from(call.of)))
                 .map(|(rule, _)| rule)
                 .collect();
             let ruled: Truthful<'m, W> = World::under(w, limits.clone(), |w| {
-                let mut all = Vec::with_capacity(rules.len());
-                for rule in rules {
+                let mut all = Vec::with_capacity(promises.len());
+                for rule in promises {
                     let contract = opened_rule(self.model, rule)?;
-                    let bound = called_bounds(contract, args.iter().cloned(), &gives);
+                    let bound = called_bounds(contract, args.iter().cloned(), gives);
                     all.push(self.callee(bound, |s| s.implied(contract, w))?);
                 }
                 Ok(truths::all(all, w))
@@ -273,7 +272,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         w: &mut W,
     ) -> Vec<Meant<'m, W>> {
         let mut found: Vec<Meant<'m, W>> = Vec::new();
-        for one in named.iter().filter(|one| one.beside.as_deref() == Some(path)) {
+        for one in named
+            .iter()
+            .filter(|one| one.beside.as_deref() == Some(path))
+        {
             let value = self.named_at(one, args, w);
             let values = value.map_or_else(Vec::new, |value| self.next_to(value, one, w));
             for value in values {
@@ -314,12 +316,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
 
     /// `value`, or the one after it and the one before it where the contract
     /// asks for one strictly above or below it.
-    fn next_to(
-        &mut self,
-        value: Meant<'m, W>,
-        named: &Named<'m>,
-        w: &mut W,
-    ) -> Vec<Meant<'m, W>> {
+    fn next_to(&mut self, value: Meant<'m, W>, named: &Named<'m>, w: &mut W) -> Vec<Meant<'m, W>> {
         if !named.strict {
             return vec![value];
         }
@@ -331,7 +328,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         let after = w.add(value.clone(), one.clone(), &sort);
         let before = w.sub(value, one, &sort);
         let both = [after, before].into_iter();
-        both.filter_map(|one| Meant::answer(one, ty, w).ok()).collect()
+        both.filter_map(|one| Meant::answer(one, ty, w).ok())
+            .collect()
     }
 
     /// Notes `value`, read as one of `ty`, among those `found`, once.
@@ -349,8 +347,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             return;
         };
         let held = self.value(value.clone(), w).ok();
-        let is_new = held.is_some()
-            && !(found.iter()).any(|had| self.value(had.clone(), w).ok() == held);
+        let is_new =
+            held.is_some() && !(found.iter()).any(|had| self.value(had.clone(), w).ok() == held);
         if is_new {
             found.push(value);
         }
@@ -416,7 +414,8 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             Shape::Finite(_) => {
                 let variants = self.variants_of(ty).unwrap_or_default();
                 let made = variants.into_iter().take(TRIED).filter_map(|variant| {
-                    self.made_at(ty, ArmOf::Variant(variant), Vec::new(), w).ok()
+                    self.made_at(ty, ArmOf::Variant(variant), Vec::new(), w)
+                        .ok()
                 });
                 made.collect()
             }
@@ -428,7 +427,11 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
                     }
                     let mut each = Vec::with_capacity(parts.len());
                     for (_, ty) in parts {
-                        each.extend(self.least(*ty, depth.saturating_sub(1), w).into_iter().next());
+                        each.extend(
+                            self.least(*ty, depth.saturating_sub(1), w)
+                                .into_iter()
+                                .next(),
+                        );
                     }
                     if each.len() == parts.len() {
                         made.extend(self.made_at(ty, *arm, each, w).ok());

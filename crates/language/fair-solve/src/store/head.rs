@@ -171,11 +171,7 @@ impl SeqOp {
             SeqOp::Moves(Moving::Join) | SeqOp::Contains => true,
             SeqOp::Listed
             | SeqOp::Moves(
-                Moving::Take
-                | Moving::Drop
-                | Moving::Replace
-                | Moving::Insert
-                | Moving::Singly(_),
+                Moving::Take | Moving::Drop | Moving::Replace | Moving::Insert | Moving::Singly(_),
             )
             | SeqOp::Length
             | SeqOp::At

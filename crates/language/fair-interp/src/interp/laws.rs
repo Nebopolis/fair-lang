@@ -609,7 +609,9 @@ impl LawTable {
         // One that is asked again while it is asked reads itself through others.
         found.insert(own, false);
         let promises = (self.promises.iter()).filter(|one| one.of.contains(&own));
-        let is_apart = promises.map(|one| one.by).all(|by| self.apart(by, found, asks))
+        let is_apart = promises
+            .map(|one| one.by)
+            .all(|by| self.apart(by, found, asks))
             && (self.stated.iter())
                 .filter(|law| law.under != Some(own) && law.of.contains(&own))
                 .all(|law| {
@@ -829,7 +831,7 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
                 let args = (vars.iter().zip(&call.takes))
                     .map(|(var, ty)| Meant::answer(var.clone(), *ty, w))
                     .collect::<Result<Vec<_>, Why>>()?;
-                let holds = s.promised_at(&call, args, at, w)?;
+                let holds = s.promised_at(&call, &args, at, w)?;
                 let mut triggers = Vec::with_capacity(covers.len());
                 for cover in &covers {
                     let mut met = Vec::with_capacity(cover.len());
@@ -952,12 +954,12 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
             gave.ok_or(Why::from(fair_value::NoValue::Undecided(at)))?,
             call.gives,
         );
-        let args = (values.iter().zip(&call.takes))
+        let args: Vec<_> = (values.iter().zip(&call.takes))
             .map(|(value, ty)| known(value.clone(), self.resolved(*ty)))
             .collect();
         let head = self.head().under(Opens::Law);
         self.within((head, Vec::new()), Keeps::Reads, at, w, |s, w| {
-            s.promised_of(&call, args, applied, at, w)
+            s.promised_of(&call, &args, &applied, at, w)
         })
     }
 
@@ -1121,7 +1123,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut said = |w: &mut W, _: &[W::Value]| -> LawRead<'m, W> {
             let frame = (head.clone(), Vec::new());
             let holds = self.within(frame, Keeps::Reads, at, w, |s, w| {
-                s.promised_at(&call, Vec::new(), at, w)
+                s.promised_at(&call, &[], at, w)
             });
             (self.truth_or_failed(holds, w), Vec::new())
         };
@@ -1218,7 +1220,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     fn promised_at(
         &mut self,
         call: &PromisedCall,
-        args: Vec<Meant<'m, W>>,
+        args: &[Meant<'m, W>],
         at: NodeRef,
         w: &mut W,
     ) -> Result<W::Truth, Why> {
@@ -1227,42 +1229,42 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let scope = self.plain_scope(at);
             let mut holds = |w: &mut W, member: &[W::Value]| -> W::Truth {
                 self.in_member_truth(&scope, &[], w, |s, w| {
-                    let mut args = args.clone();
+                    let mut args = args.to_vec();
                     for one in member {
                         args.push(Meant::answer(one.clone(), ty, w)?);
                     }
-                    s.promised_at(call, args, at, w)
+                    s.promised_at(call, &args, at, w)
                 })
             };
             return Ok(w.every(over, 1, &mut holds));
         }
         let mut values = Vec::with_capacity(args.len());
-        for arg in &args {
+        for arg in args {
             values.push(self.value(arg.clone(), w)?);
         }
         let applied = self.applied_at(call, &values, at, w)?;
-        self.promised_of(call, args, applied, at, w)
+        self.promised_of(call, args, &applied, at, w)
     }
 
     /// What `call` promises of `applied`, what it gives at `args`.
     fn promised_of(
         &mut self,
         call: &PromisedCall,
-        args: Vec<Meant<'m, W>>,
-        applied: Meant<'m, W>,
+        args: &[Meant<'m, W>],
+        applied: &Meant<'m, W>,
         at: NodeRef,
         w: &mut W,
     ) -> Result<W::Truth, Why> {
         let model = self.model;
         let of = ReadBy::from(call.of);
-        let typed = self.of_type(&applied, call.gives, at, w)?;
+        let typed = self.of_type(applied, call.gives, at, w)?;
         let mut all = vec![typed.into_truth(w)?];
         for (rule, _) in model.promised(of) {
             let contract = opened_rule(model, rule)?;
-            let bound = called_bounds(contract, args.iter().cloned(), &applied);
+            let bound = called_bounds(contract, args.iter().cloned(), applied);
             all.push(self.callee(bound, |s| s.implied(contract, w))?);
         }
-        all.extend(self.limits_hold(call, &args, &applied, w)?);
+        all.extend(self.limits_hold(call, args, applied, w)?);
         Ok(super::truths::all(all, w))
     }
 

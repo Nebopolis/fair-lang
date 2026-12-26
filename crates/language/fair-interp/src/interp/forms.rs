@@ -146,8 +146,9 @@ impl<'m> SkolemPlan<'m> {
                 .then_some(Defines { of, takes, gives })
         };
         let equations = self.body.conjuncts().into_iter().filter_map(|one| {
-            let (Form::Op(Operation::Equal(_, _, [left, right]))
-            | Form::Op(Operation::Logic(Logic::Iff, [left, right]))) = one.form()
+            let Form::Op(
+                Operation::Equal(_, _, [left, right]) | Operation::Logic(Logic::Iff, [left, right]),
+            ) = one.form()
             else {
                 return None;
             };

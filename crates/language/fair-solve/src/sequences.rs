@@ -646,10 +646,10 @@ fn odd_figure<K: Clone + Eq + Hash>(
     let Some(app) = store.app(t) else {
         return Ok(None);
     };
-    let (Symbol::Decimal(head), Some(&n)) = (app.head(), app.args().first()) else {
+    let (Symbol::Decimal(decimal), Some(&n)) = (app.head(), app.args().first()) else {
         return Ok(None);
     };
-    if head.op != DecimalOp::Text {
+    if decimal.op != DecimalOp::Text {
         return Ok(None);
     }
     let is_below = held.held(n)?.as_int().is_some_and(|n| n < 0);
@@ -795,6 +795,26 @@ fn symbolic_place_moved<K: Clone + Eq + Hash>(
                 }
             }
         }
+    })
+}
+
+/// That the count `app` of `seq` is that of its first `count` elements.
+///
+/// # Errors
+/// It is longer than a sequence whose count is unrolled.
+fn count_unrolled(
+    (app, seq): (TermId, TermId),
+    spec: SeqCount,
+    count: usize,
+) -> Result<Axiom, Unanswered> {
+    if count > MOST_COUNT_UNROLL {
+        return Err(Unknown::limit(Limit::Members).into());
+    }
+    Ok(Axiom::SeqCountUnroll {
+        app,
+        seq,
+        spec,
+        count,
     })
 }
 
@@ -1291,17 +1311,7 @@ impl Refines for Sequences {
                 seq,
                 spec,
                 count,
-            } => {
-                if count > MOST_COUNT_UNROLL {
-                    return Err(Unknown::limit(Limit::Members).into());
-                }
-                Axiom::SeqCountUnroll {
-                    app,
-                    seq,
-                    spec,
-                    count,
-                }
-            }
+            } => count_unrolled((app, seq), spec, count)?,
             Differs::Extensional(alike) => {
                 let Alike(a, b) = self.tied.tie(alike);
                 Axiom::SeqExtensional(a, b)
