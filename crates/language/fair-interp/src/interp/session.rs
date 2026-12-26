@@ -34,7 +34,7 @@ use super::atom::{Atom, Run, Site};
 pub use super::forms::SkolemPlan;
 use super::handles::{ArmOf, Entity, Given, HeldRule, Unmeant, Why};
 use super::interpreted::{Interpreted, Kept, KnownAs};
-use super::laws::Defined;
+use super::laws::{Defined, StatedLaw};
 use super::picks::Picks;
 use super::plan::StepPlan;
 use super::readback::{FoundModel, Pin, ReadBack};
@@ -46,13 +46,13 @@ use super::turns::{Turn, Unordered};
 /// Which laws a goal may rest on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Trusted {
-    /// Std's laws alone: what a law of the design is asked of.
+    /// Std's laws and what the design assumes: what a law of the design is asked of.
     Std,
-    /// Std's laws and what each interface promises: what a law of the design that
-    /// rests on such a promise is asked of. It shows no promise in turn.
+    /// Those and what each interface promises: what a law of the design that rests on
+    /// such a promise is asked of. It shows no promise in turn.
     Interfaces,
-    /// Std's laws and the layer's, and no law the design states of an op
-    /// with no body: what such a law is first asked whether it follows from.
+    /// Std's laws and the layer's, and of the laws the design states of an op with no
+    /// body those it assumes: what such a law is first asked whether it follows from.
     Shown,
     /// Std's laws and the layer's, and each law the design states of an op
     /// with no body but this one: what that law is asked whether it can
@@ -67,13 +67,13 @@ pub enum Trusted {
 }
 
 impl Trusted {
-    /// Whether a goal trusting this is given the law the design states as
-    /// the rule `rule`, of an op with no body.
-    pub(super) fn gives_stated(self, rule: RuleId) -> bool {
+    /// Whether a goal trusting this is given `law`, which the design states of an op
+    /// with no body: each goal is given one taken by assumption.
+    pub(super) fn gives_stated(self, law: &StatedLaw) -> bool {
         match self {
             Trusted::All | Trusted::Promises => true,
-            Trusted::Besides(own) => own != rule,
-            Trusted::Std | Trusted::Interfaces | Trusted::Shown => false,
+            Trusted::Besides(own) => own != law.rule,
+            Trusted::Std | Trusted::Interfaces | Trusted::Shown => law.is_assumed,
         }
     }
 }
@@ -1978,6 +1978,14 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
     #[must_use]
     pub fn skolem_plan(rule: Contract<'m>) -> Option<SkolemPlan<'m>> {
         super::forms::skolem_plan(rule)
+    }
+
+    /// A plan for each part of a rule that reads no state, which holds where each
+    /// does: each conjunct, at each member of a written set a leading `∀` ranges
+    /// over. None where it is one goal.
+    #[must_use]
+    pub fn part_plans(rule: Contract<'m>) -> Vec<SkolemPlan<'m>> {
+        super::forms::part_plans(rule)
     }
 
     /// That a skolemized pure rule holds, lowering peeled variables as

@@ -303,7 +303,6 @@ rule a_written_text_is_cut_where_it_was_joined must then (
     )
   )
 )
-  via upto { size = 2 }
 rule a_first_line_reads_back must then (
   ∀ project ∈ bool
   · (

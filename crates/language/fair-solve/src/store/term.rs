@@ -23,7 +23,7 @@ use crate::linear::{ArithVar, Compared, Linear, Order, Polarity, Sides};
 use crate::profile::{SearchStats, SearchTrace};
 
 /// A part of a sequence: one element written, or a sequence whole.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Piece {
     Element(TermId),
     Whole(TermId),
@@ -1439,6 +1439,13 @@ impl<K: Clone + Eq + Hash> Store<K> {
         }
     }
 
+    /// Whether the parts of `part` stand in a row among those `whole` is
+    /// joined from, whatever each part holds.
+    pub(crate) fn is_joined_from(&self, whole: TermId, part: TermId) -> bool {
+        let (whole, part) = (self.pieces(whole), self.pieces(part));
+        part.is_empty() || whole.windows(part.len()).any(|run| run == part)
+    }
+
     /// The sequence of the sort that `pieces` make, joined in order.
     fn joined(&mut self, sort: SeqSort, pieces: &[Piece]) -> TermId {
         let mut out = self.listed(sort, &[]);
@@ -1649,6 +1656,9 @@ impl<K: Clone + Eq + Hash> Store<K> {
             // Joining no elements is the other sequence, written or not.
             (SeqOp::Moves(Moving::Join), Some(xs), _) if xs.is_empty() => Some(args[1]),
             (SeqOp::Moves(Moving::Join), _, Some(ys)) if ys.is_empty() => Some(args[0]),
+            (SeqOp::Contains, _, _) if self.is_joined_from(args[0], args[1]) => {
+                Some(self.konst(true))
+            }
             (SeqOp::Moves(Moving::Singly(outer)), Some(xs), _) => {
                 let each: Vec<TermId> = xs.iter().map(|x| self.listed(sort, &[*x])).collect();
                 Some(self.listed(outer, &each))

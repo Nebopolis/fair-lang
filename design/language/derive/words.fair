@@ -43,7 +43,6 @@ fn cut(raw: text, sep: text, fields: list[Field]) → list[text]?
     | none → true
     | @words → strings.join(words, sep) = raw ∧ length(words) = length(fields)
   )
-    via upto { size = 2 }
 fn cut_from_end(raw: text, sep: text, fields: list[Field]) → list[text]? ∈ list[text]? where (
   (self ≠ none ⇒ is_cut_from_end(raw, sep, fields, self))
   ∧ ((∃ words ∈ list[text] · is_cut_from_end(raw, sep, fields, words)) ⇒ self ≠ none)
@@ -69,7 +68,7 @@ rule two_fields_read_back_where_the_first_holds_no_separator must then (
     )
   )
 )
-  via upto { size = 3 }
+  via holds_by { rules = { strings.is_cut.is_of_the_whole, strings.is_cut.is_at_one_place } }
 type single = text where length(self) = 1
 
 section a_variants_word
@@ -151,6 +150,9 @@ fn read_tagged(all: list[Spelled], sep: text, raw: text) → Shown? = (
 fn known(all: list[Spelled], shown: Shown) → Shown? = (
   match (∃ v ∈ all · reads_as(v, shown)) | true → shown | false → none
 )
+  rule what_a_variant_reads_as_is_known must when (∃ v ∈ all · reads_as(v, shown)) then (
+    result = shown
+  )
 fn read_first(all: list[Spelled], raw: text) → Shown?
   | [], _ → none
   | [@v, ...@rest], _ → (
@@ -184,4 +186,11 @@ rule a_tagged_value_reads_back_across_one_character must then (
     )
   )
 )
-  via upto { size = 1 }
+  via holds_by {
+    rules = {
+      strings.is_cut.is_of_the_whole,
+      strings.is_cut.is_at_one_place,
+      strings.is_cut.holds_the_separator,
+      known.what_a_variant_reads_as_is_known
+    }
+  }

@@ -7,6 +7,7 @@ mod binders;
 mod c6_paths;
 mod contracts;
 mod cost;
+mod cuts;
 mod ends;
 mod eval;
 mod every;

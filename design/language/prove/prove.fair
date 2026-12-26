@@ -217,6 +217,7 @@ pub opaque record Prover { limits: ProverLimits, shower: Shows? = none }
       )
       | _ → true
     )
+      via holds_by { rules = { in_turn.a_turn_rests_on_laws_it_may } }
     rule a_goal_shown_is_true_where_its_laws_are must then (
       match result
       | Result.ok { value = @said } → (

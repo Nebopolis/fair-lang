@@ -67,6 +67,8 @@ pub(super) struct StatedLaw {
     pub(super) rule: RuleId,
     /// The function or the definition it stands under.
     under: Option<Sym>,
+    /// Whether it is taken by assumption, so no goal asks it and it rests on nothing.
+    pub(super) is_assumed: bool,
     /// Whether it rests on what an interface promises, so it shows no promise.
     rests_on_a_promise: bool,
     /// The functions and ops it states something of.
@@ -243,6 +245,7 @@ fn stated(layer: &Modelled) -> Vec<StatedLaw> {
         Some(StatedLaw {
             rule: rule.id(),
             under: rule.callable().map(|of| of.sym()),
+            is_assumed: rule.is_assumed(),
             rests_on_a_promise: !rule.is_assumed() && rule.rests_on_a_promise(),
             of: of.into_iter().collect(),
             binds,
@@ -668,10 +671,10 @@ impl LawTable {
         &self.steps
     }
 
-    /// Whether some law a goal trusting `std_alone` is given has a
-    /// trigger of `head`.
+    /// Whether some law a goal is given, of the design's own only one it assumes
+    /// where `std_alone`, has a trigger of `head`.
     pub(super) fn wants(&self, head: Head, std_alone: bool) -> bool {
-        let stated = (!std_alone).then_some(&self.stated).into_iter().flatten();
+        let stated = (self.stated.iter()).filter(|law| !std_alone || law.is_assumed);
         let covers =
             (self.given(std_alone).map(|law| &*law.covers)).chain(stated.map(StatedLaw::covers));
         covers
@@ -765,7 +768,7 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         loop {
             let mut any = false;
             for law in within.laws().stated.iter().filter(asked) {
-                if trusted.gives_stated(law.rule)
+                if trusted.gives_stated(law)
                     && self.shows.takes(law.rests_on_a_promise)
                     && !self.shown.contains(&law.rule)
                     && !self.memo.laws.contains(&Defined::Rule(law.rule))
@@ -921,7 +924,7 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         case.makes_calls(false);
         // The rules given at each call that say something of it alone.
         let mut alone: Vec<Vec<RuleId>> = vec![Vec::new(); calls.len()];
-        for law in (self.within.laws().stated.iter()).filter(|law| trusted.gives_stated(law.rule)) {
+        for law in (self.within.laws().stated.iter()).filter(|law| trusted.gives_stated(law)) {
             let of_it = |(of, _): &(ReadBy, _)| law.of.contains(&Sym::from(*of));
             if !calls.iter().any(of_it) {
                 continue;

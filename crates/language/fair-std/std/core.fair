@@ -1,4 +1,5 @@
 # fair
+use std.strings { contains, is_cut, trim_end }
 record int {}
   given int
 record bool {}
@@ -146,7 +147,11 @@ fn flatten[T](lists: list[list[T]]) → list[T]
   given flatten
 fn zip[A, B](a: list[A], b: list[B]) → list[(A, B)]
   given zip
-fn split_once(t: text, s: text) → (text, text)?
+fn split_once(t: text, s: text) → (text, text)? ∈ (text, text)? where (
+  match self
+  | none → ¬ contains(t, s)
+  | (@a, @b) → is_cut(t, s, a, b)
+)
   given split_once
 fn lookup[K, V](m: map[K, V], k: K) → V?
   given lookup
@@ -155,7 +160,15 @@ fn abs[T](x: T) → T
   given abs
 fn lines(t: text) → int
   given lines
-fn split_lines(t: text) → list[text]
+fn split_lines(t: text) → list[text] ∈ list[text] where (
+  match self
+  | [] → t = ""
+  | [@first, ...@rest] → (
+    match split_once(t, "\n")
+    | none → t = first ∧ rest = []
+    | (@line, _) → starts_with(line, first) ∧ (trim_end(line) = line ⇒ first = line)
+  )
+)
   given split_lines
 fn trim(t: text) → text
   given trim

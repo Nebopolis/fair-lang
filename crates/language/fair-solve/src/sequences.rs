@@ -113,6 +113,9 @@ pub(crate) enum Differs {
     TrimEndAt { trimmed: Trimmed, place: Holder },
     /// The sequence held not to contain another holds it from the place.
     ContainsAt { contains: Contained, place: Holder },
+    /// The sequence held not to contain another equals `join`, which has the
+    /// other's parts in a row.
+    ContainsJoined { contains: Contained, join: TermId },
     /// The decimal text holds at the place what stands there in no text of an
     /// int.
     Figure { text: TermId, place: Holder },
@@ -1193,6 +1196,14 @@ impl Refines for Sequences {
             {
                 continue;
             }
+            let joined = held
+                .alike(contains.whole)
+                .find(|&join| store.is_joined_from(join, contains.part))
+                .map(|join| Differs::ContainsJoined { contains, join });
+            if let Some(joined) = joined.filter(|one| !self.done.contains(one)) {
+                out.push(joined);
+                continue;
+            }
             let (whole, part) = (eval.value(contains.whole)?, eval.value(contains.part)?);
             let (Some(whole), Some(part)) = (whole.as_seq(), part.as_seq()) else {
                 continue;
@@ -1279,6 +1290,9 @@ impl Refines for Sequences {
                 contains,
                 place: place.term(store)?,
             },
+            Differs::ContainsJoined { contains, join } => {
+                Axiom::SeqContainsJoined { contains, join }
+            }
             Differs::Figure { text, place } => Axiom::DecimalFigure {
                 text,
                 place: place.term(store)?,

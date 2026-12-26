@@ -445,23 +445,24 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
             }
             bound.push((var, LocalBound::Value(value)));
         }
-        eval.scoped(bound, |session| {
-            for &guard in &plan.guards {
-                let holds = session.truth_term(guard, &mut w);
-                let holds = session.truth_or_failed(holds, &mut w);
-                if !session
-                    .truth_read(holds, &w)
-                    .map_err(|why| ModelNoValue::new(model, why))?
-                {
-                    return Ok(true);
+        let holds = eval.scoped(bound, |session| {
+            session.choosing(&plan.chosen, &mut w, |session, w| {
+                for &guard in &plan.guards {
+                    let holds = session.truth_term(guard, w);
+                    let holds = session.truth_or_failed(holds, w);
+                    match session.truth_read(holds, w) {
+                        Ok(true) => {}
+                        Ok(false) => return Ok(Ok(true)),
+                        Err(why) => return Ok(Err(why)),
+                    }
                 }
-            }
-            let body = session.truth_term(plan.body, &mut w);
-            let body = session.truth_or_failed(body, &mut w);
-            session
-                .truth_read(body, &w)
-                .map_err(|why| ModelNoValue::new(model, why))
-        })
+                let body = session.truth_term(plan.body, w);
+                let body = session.truth_or_failed(body, w);
+                Ok(session.truth_read(body, w))
+            })
+        });
+        let holds = holds.map_err(|why| ModelNoValue::new(model, why.no_value()))?;
+        holds.map_err(|why| ModelNoValue::new(model, why))
     }
 
     /// What the interpretation says of the refinement `owed` asks of its
