@@ -9,7 +9,7 @@ The examples go from the smallest to the largest. Each one works on its own, so 
 | Example | What it teaches | What finds the mistake |
 |---|---|---|
 | [refund](#refund-a-value-that-cannot-be-wrong) | A value that cannot be wrong | `fair check` |
-| [door](#door-a-state-machine-and-its-traces) | A state machine and the traces a program writes | `fair verify --traces` |
+| [door](#door-a-state-machine-and-its-traces) | A state machine and the traces a program writes | `fair check --traces` |
 | [login](#login-an-answer-within-a-time) | An answer within a time | `fair check` |
 | [statement](#statement-a-read-that-stays-small) | A read that stays small | `fair check` and `fair costs` |
 | [notes](#notes-what-is-open-and-who-may-call-what) | What is still open, who may call what, and what a command prints | `fair check` and `fair view` |
@@ -164,7 +164,8 @@ $ cat door.jsonl
 Compare the trace with the design. `--require-coverage` also fails the run when the trace leaves out part of the machine.
 
 ```console
-$ fair verify design --traces door.jsonl --require-coverage
+$ fair check design --traces door.jsonl --require-coverage
+summary: 0 errors, 0 warnings, 0 notes in 1 .fair files
 [trace] door.jsonl: conformant (4 events, states 3/3, transitions 3/3)
   door_life: states 3/3, transitions 3/3
 ```
@@ -181,16 +182,19 @@ This time the design is right and the program is wrong. Delete one line near the
 
 ```console
 $ python3 door.py
-$ fair verify design --traces door.jsonl
+$ fair check design --traces door.jsonl
+summary: 0 errors, 0 warnings, 0 notes in 1 .fair files
 [trace] line 4: machine `door_life` has no transition `open` on `bolt` → `locked`
 [trace] door_life: uncovered reachable transition `closed --(door_event.bolt)--> locked`
 [trace] door_life: uncovered reachable transition `open --(door_event.shut)--> closed`
+[trace] door.jsonl: departs from the design on 1 lines (3 events). The code, its trace or the design may be what is wrong
 ```
 
 The command exits with code 1. Read the output in this order:
 
-1. `line 4` is the fault. The fourth line of `door.jsonl` takes a transition that the design does not have.
-2. The `uncovered` lines name the transitions that this trace never took. Without `--require-coverage` they do not fail the run.
+1. The summary says that the design itself has no error.
+2. `line 4` is the fault. The fourth line of `door.jsonl` takes a transition that the design does not have.
+3. The `uncovered` lines name the transitions that this trace never took. Without `--require-coverage` they do not fail the run.
 
 Correct the program. If a real door may do this, add the line `  open on bolt → locked` to the design instead. Then run `fair fmt design`, because the new transition needs a key.
 

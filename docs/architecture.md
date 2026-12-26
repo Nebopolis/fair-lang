@@ -94,7 +94,7 @@ The crates of this stage and the next two are in `crates/language/`, and so is `
 |---|---|---|
 | `fair-solve` | An answer to one question. It knows no `.fair` | The SAT solver in `vendor/batsat` |
 | `fair-prove` | A verdict on one goal | Evaluation, the solver, the comparison and its own lowering in `src/lower/` |
-| `fair-core` | Each question written as plain data, a *recorded question*, and as an SMT-LIB script | The meaning that `fair-interp` gives |
+| `fair-core` | Each question written as plain data, a *recorded question* | The meaning that `fair-interp` gives |
 | `fair-compare` | It shows that a question holds for values of any size, or gives no answer | The recorded question, and the same SAT solver |
 | `fair-check` | Every check runs, and each goal has one row in the ledger | The verdicts of `fair-prove` |
 
@@ -103,7 +103,7 @@ The crates of this stage and the next two are in `crates/language/`, and so is `
 | Crate | What it promises | What it trusts |
 |---|---|---|
 | `fair-lang` | The public library, with a place and a key on each finding | The stages before it |
-| `fair-model` | Trace checks, probes of the real world, and Z3 as a second prover | `fair-lang` for each step of a trace, and Z3 only where you ask for it |
+| `fair-model` | Trace checks and probes of the real world | `fair-lang` for each step of a trace |
 | `fair-cli` | The `fair` program: it reads files through `fair-os`, prints and chooses the exit code | `fair-lang` and `fair-model` for each answer |
 
 `fair-model` and `fair-cli` are in `crates/`.
@@ -194,14 +194,14 @@ The operator `⊆` says that one set lies within another. First ask whether you 
 | Meaning | `crates/language/fair-interp/src/interp/forms.rs` | `subset_of`, which gives the term its one meaning through the trait `Theory` in `theory.rs`. `compared.rs` and `precondition.rs` match on the term too |
 | Domains | `crates/language/fair-interp/src/eval/domain.rs`, `crates/language/fair-interp/src/cost.rs` and `crates/language/fair-prove/src/lower/solving.rs` | `Theory::subset` for values, for costs and for the solver. Values use `ValueOf::subset` in `crates/language/fair-value/src/lib.rs` |
 | Recorded question | `crates/language/fair-core/src/write.rs` | `Theory::subset`, which writes the word `subset` |
-| SMT-LIB | `crates/language/fair-core/src/smt.rs` | The word `subset` as a script for Z3 |
+| SMT-LIB | `crates/fair-model/tests/questions/smt.rs` | The word `subset` as a script for Z3 |
 | Comparison, Lean | `crates/language/fair-compare/src/read.rs`, and `Syntax.lean`, `Decode.lean` and `Prim.lean` in `lean/FairCore/` | The word `subset`, with its meaning for each reader |
 | Reach of an edit | `crates/language/fair-lang/src/reach.rs` | A match over the term |
 
 The compiler finds most of these places for you, one crate at a time. When you add a method to `Theory`, `cargo check -p fair-interp` names each domain in that crate that lacks it.
 
 > [!WARNING]
-> The compiler does not find the readers of recorded questions. In `smt.rs`, `read.rs`, the Lean files and the test `crates/fair-model/tests/questions/small.rs`, an operator is a word in data. Search each for `subset`, and add your word at every place you find. `read.rs` has three.
+> The compiler does not find the readers of recorded questions. In `read.rs`, the Lean files and the tests `smt.rs` and `small.rs` in `crates/fair-model/tests/questions/`, an operator is a word in data. Search each for `subset`, and add your word at every place you find. `read.rs` has three.
 
 Then change what stands around the code:
 
@@ -210,7 +210,7 @@ Then change what stands around the code:
 - **Tests.** Add it to `crates/language/fair-syntax/src/tests/terms.rs`, to the tests in `crates/language/fair-check/src/tests/`, and to the random claims in `crates/fair-model/tests/questions/random.rs`, which `small.rs` beside it evaluates. `crates/language/fair-lang/tests/all/std_names.rs` lists the signs that the reference may use.
 - **Design.** Search `design/language` for `subset_of` and `is_subset`. The token, the core term, the computed value and its law each have a line there.
 
-To see how an operator is recorded, run `fair questions DIR` on a small design that has a rule about it. `fair verify DIR --z3 --emit OUT` keeps each script that Z3 gets. It needs `z3` on your `PATH`. Its line `emitted N files` counts the scripts.
+To see how an operator is recorded, run `fair questions DIR` on a small design that has a rule about it. To see the script that Z3 gets, add the design as a case in `crates/language/fair-lang/tests/cases-next/` and set `FAIR_Z3_SCRIPTS` to a folder when you run the [tests that ask Z3](#where-z3-and-lean-stand). They keep the scripts of each case there.
 
 ### A finding code
 
@@ -226,21 +226,19 @@ Parsing, names, types, elaboration and the model declare codes of their own. Loo
 
 ## Where Z3 and Lean stand
 
-`fair check` uses neither Z3 nor Lean. They test the checker from outside.
+Z3 and Lean are for the development of fair-lang. They test the checker from outside. No crate and no command uses either, so a person who uses `fair` or the crates needs neither.
 
 Both read `Questions`, defined in `crates/language/fair-core/src/question.rs`. It holds the recorded questions of one design: the goals, and the data types, functions, facts and machines they read. `fair questions` prints it as JSON. It does not use the code in `crates/language/fair-prove/src/lower/` that lowers goals for the solver. A mistake in that code can therefore show up as a difference between Z3 and the checker.
 
-**Z3.** `fair verify --z3` turns the recorded questions into scripts, asks Z3, and compares the result with the checker's verdict. It leaves out goals that evaluation alone decides and goals about whole runs. The type `Stands` in `crates/fair-model/src/cross.rs` names the outcome:
+**Z3.** The tests in `crates/fair-model/tests/questions/` turn the recorded questions of each case design into scripts, ask Z3, and compare the result with the checker's verdict. They leave out goals that evaluation alone decides and goals about whole runs. The type `Stands` in `z3.rs` names the outcome:
 
-| `Stands` | Checker | Z3 |
-|---|---|---|
-| `Same` | Holds or breaks | Agrees |
-| `Otherwise` | Holds or breaks | Contradicts it |
-| `Unmatched` | Holds or breaks | Does not decide it |
-| `Further` | Not decided | Decides it |
-| `Neither` | Not decided | Does not decide it |
+| `Stands` | Meaning |
+|---|---|
+| `Same` | Both say that the goal holds, or both say that it breaks |
+| `Otherwise` | One says that it holds and the other that it breaks |
+| `Apart` | One of them does not decide it |
 
-Only `Otherwise` is a contradiction, and the command then exits 1. Z3 does not know which states a run reaches. If a goal holds with the evidence `runs` and Z3 finds a break, the outcome is `Unmatched`.
+`Otherwise` fails the test, unless the list `OTHERWISE` in `main.rs` gives the reason. Z3 does not know which states a run reaches. If a goal holds with the evidence `runs` and Z3 finds a break, the outcome is `Apart`.
 
 **Lean.** The folder `lean/` gives each term form a meaning in Lean 4. `lean/FairCore/Std.lean` proves the laws of std that `lean/std.json` lists. The program `faircases` in `lean/Cases.lean` computes known calls and compares its values with those of the evaluator. [lean/README.md](../lean/README.md) lists what those proofs trust.
 
@@ -269,7 +267,7 @@ While you work, test the crate you are changing, such as `cargo test -p fair-cor
 5. Check the dependencies with `cargo deny check`, which needs `cargo-deny`.
 6. Compare the two copies of the reference with `diff -u crates/language/fair-lang/LANGUAGE.md plugin/skills/fair-compact/LANGUAGE.md`.
 7. Check the design with `./target/debug/fair fmt --check design` and `./target/debug/fair check design`. The second takes a few minutes. It passes with 0 errors and 0 warnings. It also prints notes, which do not fail it.
-8. Check, verify and trace `examples/todo/design` with the commands at the end of the `design` job in `ci.yml`.
+8. Check `examples/todo/design` with its trace and its probes, with the commands at the end of the `design` job in `ci.yml`.
 
 If you changed a term form, an operator, a law or std, also hold the checker against Z3 and Lean. You need `z3` and Lean's `lake` on your `PATH`:
 

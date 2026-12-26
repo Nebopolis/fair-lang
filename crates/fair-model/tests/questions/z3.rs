@@ -4,18 +4,16 @@
 
 mod walk;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroUsize;
+use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use fair_core::question::{Asked, Goal, Machine, Question, Questions, Shared, Term};
-use fair_core::smt::{Aim, Script};
+use fair_core::question::{Asked, Machine, Question, Questions, Shared, Term};
 use fair_form::{Print, Printer};
-use fair_os::{Disk, Processes, Run, Runner as _, WholeFile as _, side_by_side};
+use fair_os::{Processes, Run, Runner as _, WholeFile as _};
 
+use crate::smt::{Aim, Script, script};
 use walk::{Can, Followed, Reach};
 
 /// The text of a script.
@@ -30,7 +28,7 @@ impl Print for RawText<'_> {
 
 /// What the second prover finds of a goal or of one of its questions.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Found {
+pub(crate) enum Found {
     /// It holds.
     Holds,
     /// It breaks.
@@ -41,46 +39,36 @@ pub enum Found {
 
 /// How what the second prover finds stands to what the checker decided.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Stands {
+pub(crate) enum Stands {
     /// Both say the same.
     Same,
     /// Each says the opposite of the other.
     Otherwise,
-    /// The checker decided it, and the second prover does not.
-    Unmatched,
-    /// The checker left it undecided, and the second prover decides it.
-    Further,
-    /// Neither decides it.
-    Neither,
+    /// One of them does not decide it.
+    Apart,
 }
 
 /// One goal the checker was asked, with what the second prover finds of it.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct CrossedGoal {
+pub(crate) struct CrossedGoal {
     /// What the goal is about, where, and its form.
-    pub goal: String,
+    pub(crate) goal: String,
     /// What the checker decided of it.
-    pub verdict: String,
+    pub(crate) verdict: String,
     /// What the second prover finds.
-    pub found: Found,
-    /// The question whose givens cannot all hold, so that anything follows
-    /// from them.
-    pub contradicts: Option<String>,
+    pub(crate) found: Found,
 }
 
 impl CrossedGoal {
-    /// How the two answers stand to each other.
-    #[must_use]
-    pub fn stands(&self) -> Stands {
+    /// How the two answers stand to each other. A rule no state a run comes to
+    /// breaks may break in a state no run comes to, and Z3 is asked of both.
+    pub(crate) fn stands(&self) -> Stands {
         match (self.verdict.as_str(), &self.found) {
             ("holds" | TAKEN | ALONG_RUNS, Found::Holds) | ("breaks", Found::Breaks) => {
                 Stands::Same
             }
             ("holds" | TAKEN, Found::Breaks) | ("breaks", Found::Holds) => Stands::Otherwise,
-            (ALONG_RUNS, Found::Breaks | Found::Open(_))
-            | ("holds" | TAKEN | "breaks", Found::Open(_)) => Stands::Unmatched,
-            (_, Found::Holds | Found::Breaks) => Stands::Further,
-            (_, Found::Open(_)) => Stands::Neither,
+            _ => Stands::Apart,
         }
     }
 }
@@ -111,65 +99,19 @@ impl Answer {
     }
 }
 
-/// Z3 as the second prover, given `seconds` for each script.
+/// Z3 as the second prover.
 #[derive(Clone, Copy, Debug)]
-pub struct Z3 {
+pub(crate) struct Z3<'a> {
     /// How long it may take over one script.
-    pub seconds: u32,
-    /// Whether it is asked std's laws too, and not the design's alone.
-    pub std: bool,
-    /// How many scripts it is asked at a time.
-    pub at_once: NonZeroUsize,
-}
-
-/// What the second prover finds of a design.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Crossing {
-    /// Each law a question is given, then each goal it is asked.
-    pub goals: Vec<CrossedGoal>,
-    /// How many goals it is not asked, by what they are.
-    pub unasked: BTreeMap<&'static str, usize>,
-    /// How many scripts it wrote where they are kept.
-    pub kept: usize,
-}
-
-/// Where each script Z3 is asked is written, with the names written and the first that was not.
-struct Kept<'a> {
-    dir: &'a Path,
-    scripts: Mutex<(BTreeSet<String>, Option<String>)>,
-}
-
-impl Kept<'_> {
-    /// Writes `script` as the file `name`.
-    fn write(&self, name: String, script: &Script) {
-        let path = self.dir.join(&name);
-        let written = path.write_whole(&RawText(&script.text));
-        let mut scripts = self.scripts.lock().unwrap_or_else(PoisonError::into_inner);
-        match written {
-            Ok(()) => {
-                scripts.0.insert(name);
-            }
-            Err(why) => {
-                scripts.1.get_or_insert(why.to_string());
-            }
-        }
-    }
-
-    /// How many scripts it wrote.
-    ///
-    /// # Errors
-    /// One was not written.
-    fn count(self) -> Result<usize, String> {
-        let (written, fault) = (self.scripts.into_inner()).unwrap_or_else(PoisonError::into_inner);
-        fault.map_or(Ok(written.len()), Err)
-    }
+    pub(crate) seconds: u32,
+    /// The folder each script it is asked is kept in.
+    pub(crate) keep: Option<&'a Path>,
 }
 
 /// The verdict of a law: the checker takes it as true where it reads it.
 const TAKEN: &str = "taken";
 
-/// The verdict of a rule no state a run comes to breaks. The second prover is
-/// asked of every state the rules allow, one no run comes to among them.
+/// The verdict of a rule no state a run comes to breaks.
 const ALONG_RUNS: &str = "holds along every run";
 
 /// The part of a question that asks a law.
@@ -178,16 +120,16 @@ const LAW: &str = "law";
 /// The part of a question that asks what calls give, whose answer is known.
 const CALL: &str = "calls";
 
-/// Each law a question of `questions` is given that is to be shown, as a
-/// question of its own: std's only where `std`.
-fn laws(questions: &Questions, std: bool) -> Vec<(&str, Question)> {
+/// Each law of the design a question of `questions` is given that is to be
+/// shown, as a question of its own. Those of std are proved in `lean/`.
+fn laws(questions: &Questions) -> Vec<(&str, Question)> {
     let owed = |one: &&Shared| one.fact.footing == "owed";
     let shares: Vec<String> = (questions.facts.iter())
         .filter(|one| !owed(one))
         .map(|one| one.name.clone())
         .collect();
     let asked = questions.facts.iter().filter(owed);
-    let asked = asked.filter(|one| std || !one.fact.from.starts_with("law(std."));
+    let asked = asked.filter(|one| !one.fact.from.starts_with("law(std."));
     let each = asked.map(|one| {
         let question = Question {
             part: LAW.to_owned(),
@@ -205,106 +147,67 @@ fn laws(questions: &Questions, std: bool) -> Vec<(&str, Question)> {
     each.collect()
 }
 
-/// One question as Z3 is asked it: where its scripts are written, and under
-/// what name.
+/// One question as Z3 is asked it, and the name its scripts are kept under.
 struct Asking<'a> {
-    z3: Z3,
+    z3: Z3<'a>,
     questions: &'a Questions,
     question: &'a Question,
-    keep: Option<&'a Kept<'a>>,
     name: String,
 }
 
-impl Z3 {
-    /// What Z3 finds of each law and goal of `questions`, several at a time.
-    /// Writes each script it asks into `keep`, where it is given.
+impl Z3<'_> {
+    /// What Z3 finds of each law and goal of `questions` that has a question.
     ///
     /// # Errors
-    /// Z3 does not run, or the folder or a script in it is not written.
-    pub fn cross(self, questions: &Questions, keep: Option<&Path>) -> Result<Crossing, String> {
-        if let Some(keep) = keep {
-            Disk::make_dir(keep).map_err(|why| why.to_string())?;
-        }
-        let kept = keep.map(|dir| Kept {
-            dir,
-            scripts: Mutex::default(),
-        });
-        let keep = kept.as_ref();
+    /// Z3 does not run.
+    pub(crate) fn cross(self, questions: &Questions) -> Result<Vec<CrossedGoal>, String> {
         self.runs()?;
-        let laws = laws(questions, self.std);
-        let mut goals = side_by_side(&laws, self.at_once, |(name, law)| {
-            let (found, contradicts) = self.asked(questions, name, std::slice::from_ref(law), keep);
-            CrossedGoal {
+        let laws = laws(questions);
+        let mut goals: Vec<CrossedGoal> = laws
+            .iter()
+            .map(|(name, law)| CrossedGoal {
                 goal: format!("{name} (law)"),
                 verdict: TAKEN.to_owned(),
-                found,
-                contradicts,
-            }
-        });
-        let machines: Vec<(usize, &Machine)> = questions.machines.iter().enumerate().collect();
-        let followed = side_by_side(&machines, self.at_once, |(nth, machine)| {
-            self.followed(questions, (*nth, machine), keep)
-        });
-        let followed: BTreeMap<&str, Followed<'_>> = (followed.into_iter())
-            .map(|one| (one.machine.name.as_str(), one))
+                found: self.asked(questions, name, std::slice::from_ref(law)),
+            })
             .collect();
-        let mut unasked: BTreeMap<&'static str, usize> = BTreeMap::new();
-        let mut asked: Vec<(usize, &Goal)> = Vec::new();
+        let machines = questions.machines.iter().enumerate();
+        let followed: BTreeMap<&str, Followed<'_>> = machines
+            .map(|(nth, machine)| {
+                (
+                    machine.name.as_str(),
+                    self.followed(questions, nth, machine),
+                )
+            })
+            .collect();
         for (nth, goal) in questions.goals.iter().enumerate() {
-            let why = match &goal.asked {
-                Asked::Questions { .. } | Asked::Reached { .. } | Asked::Left { .. } => {
-                    asked.push((nth, goal));
-                    continue;
-                }
-                Asked::Computed => "computed from the design alone",
-                Asked::Runs => "over runs",
-                Asked::Gap { .. } => "with no question",
-            };
-            *unasked.entry(why).or_default() += 1;
-        }
-        goals.extend(side_by_side(&asked, self.at_once, |(nth, goal)| {
             let name = nth.to_string();
-            let reach = |machine: &str, asked: (Reach, &str)| {
-                let found = match followed.get(machine) {
-                    Some(followed) => self.reach((questions, followed), &name, asked, keep),
-                    None => Found::Open(format!("no machine is {machine}")),
-                };
-                (found, None)
+            let reach = |machine: &str, asked: Reach, state: &str| match followed.get(machine) {
+                Some(followed) => self.reach((questions, followed), &name, (asked, state)),
+                None => Found::Open(format!("no machine is {machine}")),
             };
-            let (found, contradicts) = match &goal.asked {
-                Asked::Questions { each } => self.asked(questions, &name, each, keep),
-                Asked::Reached { machine, state } => reach(machine, (Reach::Reached, state)),
-                Asked::Left { machine, state } => reach(machine, (Reach::Left, state)),
-                Asked::Computed | Asked::Runs | Asked::Gap { .. } => {
-                    (Found::Open("it is not asked".to_owned()), None)
+            let (found, state) = match &goal.asked {
+                Asked::Questions { each } => (self.asked(questions, &name, each), String::new()),
+                Asked::Reached { machine, state } => {
+                    (reach(machine, Reach::Reached, state), format!(" {state}"))
                 }
-            };
-            let state = match &goal.asked {
-                Asked::Reached { state, .. } | Asked::Left { state, .. } => format!(" {state}"),
-                _ => String::new(),
+                Asked::Left { machine, state } => {
+                    (reach(machine, Reach::Left, state), format!(" {state}"))
+                }
+                Asked::Computed | Asked::Runs | Asked::Gap { .. } => continue,
             };
             let step = (goal.step.first()).map_or_else(String::new, |step| format!(" at {step}"));
-            CrossedGoal {
+            goals.push(CrossedGoal {
                 goal: format!("{} {} ({}{state}{step})", goal.at, goal.about, goal.form),
                 verdict: goal.verdict.first().cloned().unwrap_or_default(),
                 found,
-                contradicts,
-            }
-        }));
-        Ok(Crossing {
-            goals,
-            unasked,
-            kept: kept.map_or(Ok(0), Kept::count)?,
-        })
+            });
+        }
+        Ok(goals)
     }
 
     /// `machine` with whether the guard of each case can hold, as Z3 finds.
-    fn followed<'q>(
-        self,
-        questions: &Questions,
-        (nth, machine): (usize, &'q Machine),
-        keep: Option<&Kept<'_>>,
-    ) -> Followed<'q> {
+    fn followed<'q>(self, questions: &Questions, nth: usize, machine: &'q Machine) -> Followed<'q> {
         let can = machine.cases.iter().enumerate().map(|(place, case)| {
             let Some(question) = case.guard.first() else {
                 return Can::Holds;
@@ -313,7 +216,6 @@ impl Z3 {
                 z3: self,
                 questions,
                 question,
-                keep,
                 name: format!("guard-{nth}-{place}"),
             };
             match guard.answer(Aim::Holds) {
@@ -336,7 +238,6 @@ impl Z3 {
         (questions, followed): (&Questions, &Followed<'_>),
         name: &str,
         (asked, state): (Reach, &str),
-        keep: Option<&Kept<'_>>,
     ) -> Found {
         if let Some(why) = followed.machine.gap.first() {
             return Found::Open(why.clone());
@@ -350,10 +251,9 @@ impl Z3 {
                 z3: self,
                 questions,
                 question: &question,
-                keep,
                 name: format!("{name}-{}", if strict { "strict" } else { "loose" }),
             };
-            asking.found().0
+            asking.found()
         };
         if find(true) == Found::Holds {
             return Found::Holds;
@@ -378,48 +278,27 @@ impl Z3 {
         }
     }
 
-    /// What Z3 finds of the goal `name`, which holds where each of `each`
-    /// does, and the first of them whose givens contradict.
-    fn asked(
-        self,
-        questions: &Questions,
-        name: &str,
-        each: &[Question],
-        keep: Option<&Kept<'_>>,
-    ) -> (Found, Option<String>) {
-        let mut open = None;
-        let mut breaks = false;
-        let mut contradicts = None;
+    /// What Z3 finds of the goal `name`, which breaks where one of `each`
+    /// does, and holds where each does.
+    fn asked(self, questions: &Questions, name: &str, each: &[Question]) -> Found {
+        let mut all = Found::Holds;
         for (place, question) in each.iter().enumerate() {
             let asking = Asking {
                 z3: self,
                 questions,
                 question,
-                keep,
                 name: format!(
                     "{}-{place}",
                     name.replace(|one: char| !one.is_alphanumeric(), "_")
                 ),
             };
-            let (found, contradicted) = asking.found();
-            match found {
-                Found::Holds => {}
-                Found::Breaks => breaks = true,
-                Found::Open(why) => {
-                    open.get_or_insert(why);
-                }
-            }
-            if contradicted {
-                contradicts.get_or_insert(asking.name);
+            match (asking.found(), &all) {
+                (Found::Breaks, _) => return Found::Breaks,
+                (open @ Found::Open(_), Found::Holds) => all = open,
+                _ => {}
             }
         }
-        // A goal breaks where one of its questions does, and holds where each does.
-        let found = match (breaks, open) {
-            (true, _) => Found::Breaks,
-            (false, Some(why)) => Found::Open(why),
-            (false, None) => Found::Holds,
-        };
-        (found, contradicts)
+        all
     }
 
     /// What Z3 answers of `script`: under its own settings, and where it gives
@@ -508,12 +387,14 @@ impl Asking<'_> {
             Aim::Given => "given",
             Aim::GivenBare => "given-bare",
         };
-        let script = match self.questions.script(self.question, aim) {
+        let script = match script(self.questions, self.question, aim) {
             Ok(script) => script,
             Err(why) => return Answer::Unknown(format!("not written: {why}")),
         };
-        if let Some(keep) = self.keep {
-            keep.write(format!("{}-{part}.smt2", self.name), &script);
+        if let Some(keep) = self.z3.keep {
+            let at = keep.join(format!("{}-{part}.smt2", self.name));
+            at.write_whole(&RawText(&script.text))
+                .expect("a script is kept");
         }
         match self.z3.ask(&script) {
             // What a law or a known call says of a function no body gives states it, and
@@ -530,37 +411,37 @@ impl Asking<'_> {
         }
     }
 
-    /// What Z3 finds of the question, and whether all it is given cannot hold.
+    /// What Z3 finds of the question.
     ///
     /// Less is said of what a script leaves open, so a model of it may be
     /// none of the question, and a refutation is one still.
-    fn found(&self) -> (Found, bool) {
+    fn found(&self) -> Found {
         match self.question.asks.as_str() {
             "always" => match self.answer(Aim::Fails) {
-                Answer::Unsat => (Found::Holds, self.answer(Aim::Given) == Answer::Unsat),
-                model if model.is_model() => (Found::Breaks, false),
-                other => (other.open(), false),
+                Answer::Unsat => Found::Holds,
+                model if model.is_model() => Found::Breaks,
+                other => other.open(),
             },
             "sometimes" | "stated" => match self.answer(Aim::Holds) {
-                Answer::Unsat => (Found::Breaks, self.answer(Aim::Given) == Answer::Unsat),
-                model if model.is_model() => (Found::Holds, false),
+                Answer::Unsat => Found::Breaks,
+                model if model.is_model() => Found::Holds,
                 // What the bodies and the contracts imply can hold wherever they can.
                 _ if self.question.asks == "stated" && self.answer(Aim::Fails) == Answer::Unsat => {
-                    (Found::Holds, self.answer(Aim::Given) == Answer::Unsat)
+                    Found::Holds
                 }
-                other => (other.open(), false),
+                other => other.open(),
             },
             "takes" => match self.answer(Aim::Given) {
                 Answer::Unsat => match self.answer(Aim::GivenBare) {
-                    Answer::Unsat => (Found::Holds, true),
-                    model if model.is_model() => (Found::Breaks, false),
-                    other => (other.open(), false),
+                    Answer::Unsat => Found::Holds,
+                    model if model.is_model() => Found::Breaks,
+                    other => other.open(),
                 },
-                model if model.is_model() => (Found::Holds, false),
-                other => (other.open(), false),
+                model if model.is_model() => Found::Holds,
+                other => other.open(),
             },
             "kept" => self.kept(),
-            other => (Found::Open(format!("it asks `{other}`")), false),
+            other => Found::Open(format!("it asks `{other}`")),
         }
     }
 
@@ -568,22 +449,22 @@ impl Asking<'_> {
     /// none meets it and the step can be taken it is not. Between them, one
     /// step may leave a value that meets it and another none, which no one
     /// script asks.
-    fn kept(&self) -> (Found, bool) {
+    fn kept(&self) -> Found {
         let fails = self.answer(Aim::Fails);
         if fails == Answer::Unsat {
-            return (Found::Holds, self.answer(Aim::Given) == Answer::Unsat);
+            return Found::Holds;
         }
         if self.answer(Aim::Holds) != Answer::Unsat {
             let why = "some values it leaves meet the claim, and some may not";
-            return match fails {
-                Answer::Unknown(why) => (Found::Open(why), false),
-                Answer::Unsat | Answer::Sat(_) => (Found::Open(why.to_owned()), false),
-            };
+            return Found::Open(match fails {
+                Answer::Unknown(why) => why,
+                Answer::Unsat | Answer::Sat(_) => why.to_owned(),
+            });
         }
         match self.answer(Aim::Given) {
-            Answer::Unsat => (Found::Holds, true),
-            model if model.is_model() => (Found::Breaks, false),
-            other => (other.open(), false),
+            Answer::Unsat => Found::Holds,
+            model if model.is_model() => Found::Breaks,
+            other => other.open(),
         }
     }
 }

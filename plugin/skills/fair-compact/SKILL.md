@@ -24,8 +24,8 @@ Use `fair` on `PATH`. Most commands default to `design/` when `DIR` is omitted, 
 | Store each file in its one spelling, and give every node a row in `meta/ids.tsv` | `fair fmt [DIR]` |
 | Name each file fmt would change, and write nothing | `fair fmt --check [DIR]` |
 | Print every finding on the design or a scope | `fair check [DIR] [SCOPE] [--json] [--strict-deliverables]` |
-| Check JSONL traces against state machines, write traces that take each transition, and run TOML probes | `fair verify [DIR] [--traces FILE] [--witnesses FILE] [--probes] [--require-coverage]` |
-| Hold the checker's verdicts against Z3, where it is installed | `fair verify [DIR] --z3 [--z3-std] [--z3-seconds N] [--emit OUT]` |
+| Also compare a JSONL trace with the state machines, or run TOML probes | `fair check [DIR] [--traces FILE] [--probes] [--require-coverage]`. What departs is printed after the findings and is none of them: find out whether the code or the design is wrong |
+| Write traces that together take each transition | `fair write-traces DIR OUT` |
 | Show a node with its attributes in effect, or its referrers | `fair show NODE`, `fair refs NODE` |
 | List every hole, debt and question, the most reached first | `fair open [DIR]` |
 | Show what the step check said of a rule, or profile prover goals | `fair explain RULE`, `fair profile [FILTER]` |

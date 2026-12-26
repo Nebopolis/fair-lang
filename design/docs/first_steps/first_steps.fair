@@ -33,7 +33,7 @@ pub enum Step =
   | read_the_counterexample
   | repair_it
   | add_a_machine
-  | verify_the_machine
+  | check_the_machine
   | check_a_trace
 pub const steps: list[Step] = [
   Step.write_the_types,
@@ -43,11 +43,11 @@ pub const steps: list[Step] = [
   Step.read_the_counterexample,
   Step.repair_it,
   Step.add_a_machine,
-  Step.verify_the_machine,
+  Step.check_the_machine,
   Step.check_a_trace
 ]
 rule r_no_step_is_left_out must then ∀ s ∈ Step · s ∈ steps
 rule r_you_see_a_break_before_you_repair_it must then (
   sets.precedes(steps, Step.break_it, Step.repair_it)
-  ∧ sets.precedes(steps, Step.add_a_machine, Step.verify_the_machine)
+  ∧ sets.precedes(steps, Step.add_a_machine, Step.check_the_machine)
 )

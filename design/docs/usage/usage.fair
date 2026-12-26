@@ -1,13 +1,12 @@
 # fair
-use cli { Command, Outcome }
-use std.sets
+use cli { Command }
 
 section commands_by_purpose
 
 pub enum Purpose =
   | check_and_format
   | ask_why
-  | hold_it_to_the_outside
+  | work_with_a_program
   | compare_and_test_the_design
   | read_a_design
   | look_things_up
@@ -21,8 +20,8 @@ pub fn purpose_of(c: Command) → Purpose
   | open { etc } → Purpose.ask_why
   | costs { etc } → Purpose.ask_why
   | untyped { etc } → Purpose.ask_why
-  | verify { etc } → Purpose.hold_it_to_the_outside
-  | view { etc } → Purpose.hold_it_to_the_outside
+  | write_traces { etc } → Purpose.work_with_a_program
+  | view { etc } → Purpose.work_with_a_program
   | same { etc } → Purpose.compare_and_test_the_design
   | poke { etc } → Purpose.compare_and_test_the_design
   | blind { etc } → Purpose.compare_and_test_the_design
@@ -47,14 +46,3 @@ pub enum ReadersMark = before_the_step | after_the_step
 pub fn mark_of(field: text, mark: ReadersMark) → text = (
   match mark | ReadersMark.before_the_step → field | ReadersMark.after_the_step → field ++ "'"
 )
-
-section what_fair_needs
-
-pub enum Tool = z3
-pub fn tool_for(c: Command) → set[Tool] = (
-  match c | Command.verify { z3 = true, etc } → { Tool.z3 } | _ → {}
-)
-pub fn without_the_tool(needed: set[Tool], there: set[Tool]) → Outcome? = (
-  match needed ⊆ there | true → none | false → Outcome.refused
-)
-rule r_only_verify_asks_another_program must then ∀ c ∈ Command · tool_for(c) ≠ {} ⇒ c is verify

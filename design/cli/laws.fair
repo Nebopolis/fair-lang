@@ -15,9 +15,8 @@ use language {
   audit,
   machines
 }
-use foundation.os { cores }
 use language.prove { ProverLimits }
-use model { Crossing, ProbeCoverage, ProbeObservation, ProbeSpec, Stands, Z3 }
+use model { ProbeCoverage, ProbeObservation, ProbeSpec }
 use model { TraceActions, TraceEvent, TraceFileFault, TraceReport }
 use model { covering_traces, probe_coverage, run_probe, trace_report }
 
@@ -225,18 +224,16 @@ fn trace_seen(d: Design, read: Result[TraceText, TraceFileFault]) → Seen = (
   }
   | Result.err { error = @fault } → Seen.faulted { why = Fault.trace_file { fault } }
 )
-fn crossed_seen(d: Design, z3: Z3) → Seen = (
-  match d.judged_questions()
-  | Result.err { @error } → refused_with(error)
-  | Result.ok { value = @judged } → (
-    match z3.cross(judged)
-    | Result.ok { value = @crossing } → Seen.crossed { crossing }
-    | Result.err { error = @why } → Seen.faulted { why = Fault.world { why } }
-  )
-)
+fn resolved(dir: text) → path ∈ path
+  via observed
 fn beside(dir: path) → path = parent(dir)
 fn probes_folder(dir: path, asked: path?) → path = (
   match asked | none → join_path(beside(dir), "verify/probes") | @folder → folder
+)
+fn probes_at(d: Design, dir: path, asked: path?) → Seen = probes_seen(
+  d,
+  dir,
+  specs_in(probes_folder(dir, asked))
 )
 fn specs_in(folder: path) → Result[list[ProbeSpec], text] ∈ Result[list[ProbeSpec], text]
   via observed
@@ -249,37 +246,38 @@ fn probes_told(d: Design, seen: list[ProbeObservation]) → Seen = Seen.probes {
   seen,
   coverage = probe_coverage(d.observed_nodes(), seen)
 }
-fn asked_of_verify(c: Command, d: Design) → list[Seen] = (
+fn traces_seen(c: Command, d: Design) → list[Seen] = (
   match c
-  | Command.verify { @dir, @traces, @witnesses, @probes_dir, etc } → (
-    (match second_prover(c, cores) | none → [] | @z3 → [crossed_seen(d, z3)])
-    ++ (
-      match witnesses
-      | none → []
-      | _ → [Seen.witnesses { made = each m ∈ machines(d) · covering_traces(m) }]
-    )
-    ++ (match traces | none → [] | @file → [trace_seen(d, trace_read(file))])
-    ++ (
-      match runs_probes(c)
-      | true → [probes_seen(d, dir, specs_in(probes_folder(dir, probes_dir)))]
-      | false → []
+  | Command.check { @traces, etc } → (
+    match traces
+    | none → []
+    | @file → (
+      match machines(d)
+      | [] → [Seen.faulted { why = Fault.no_machine }]
+      | _ → [trace_seen(d, trace_read(file))]
     )
   )
   | _ → []
 )
+fn compared(c: Command, d: Design) → list[Seen] = (
+  match (compares(c), d.errors(), c)
+  | (false, _, _) → []
+  | (_, [], Command.check { @at, @probes_dir, etc }) → (
+    traces_seen(c, d)
+    ++ (
+      match runs_probes(c) | true → [probes_at(d, resolved(dir_asked(at)), probes_dir)] | false → []
+    )
+  )
+  | (_, @found, _) → (match found | [] → [] | _ → [Seen.not_compared { found }])
+)
+fn written_seen(d: Design) → list[Seen] = (
+  match (d.errors(), machines(d))
+  | ([], []) → [Seen.faulted { why = Fault.no_machine }]
+  | ([], @each_machine) → [Seen.witnesses { made = each m ∈ each_machine · covering_traces(m) }]
+  | (@found, _) → [Seen.faulted { why = Fault.in_error { found } }] ++ files_left_out(d)
+)
 
 fn fmt_seen(d: Design, check: bool) → Seen ∈ Seen where is_fmt_of(d, check, self)
-fn verify_ran(c: Command, d: Design) → list[Seen] ∈ list[Seen] where (
-  match (d.errors() = [], needs_machine(c) ∧ machines(d) = [])
-  | (false, _) → (
-    self = [Seen.faulted { why = Fault.in_error { found = d.errors() } }] ++ files_left_out(d)
-  )
-  | (true, true) → self = [Seen.faulted { why = Fault.no_machine }]
-  | _ → (
-    (∃ s ∈ self · part_of(c, s) = Part.nothing_there)
-    ∨ (self ≠ [] ∧ (∀ s ∈ asked_of_verify(c, d) · s ∈ self))
-  )
-)
 fn read_ran(c: Command, d: Design) → list[Seen] ∈ list[Seen] where (
   self = [answer_to(c, d)] ++ files_left_out(d)
 )
@@ -288,11 +286,12 @@ fn ran(c: Command, d: Design) → list[Seen] = (
   | Command.check { @at, @work_limit, @timeline_limit, etc } → (
     [findings_of(d, limits_asked(work_limit, timeline_limit), part_asked(at))]
     ++ kinds_unknown(c, d)
+    ++ compared(c, d)
     ++ files_left_out(d)
   )
   | Command.audit { etc } → [Seen.audited { audit = audit(d.check([])) }] ++ files_left_out(d)
   | Command.fmt { @check, etc } → [fmt_seen(d, check)]
-  | Command.verify { etc } → verify_ran(c, d)
+  | Command.write_traces { etc } → written_seen(d)
   | Command.reference { @topic } → [topic_seen(own_std, topic)]
   | Command.version → [Seen.told]
   | _ → read_ran(c, d)
@@ -322,9 +321,38 @@ rule r_a_word_that_names_nothing_is_refused_by_check must then (
     )
   )
 )
-rule r_a_design_with_an_error_is_not_verified must then (
+rule r_a_design_with_an_error_is_compared_with_nothing must then (
   ∀ d ∈ Design
-  · ∀ c ∈ Command · c is verify ∧ d.errors() ≠ [] ⇒ outcome_of(c, none, ran(c, d)) = Outcome.refused
+  · (
+    ∀ c ∈ Command
+    · (
+      compares(c) ∧ d.errors() ≠ []
+      ⇒ (
+        compared(c, d) = [Seen.not_compared { found = d.errors() }]
+        ∧ outcome_of(c, none, ran(c, d)) ≠ Outcome.passed
+      )
+    )
+  )
+)
+rule r_no_trace_is_written_of_a_design_with_an_error must then (
+  ∀ d ∈ Design
+  · (
+    ∀ c ∈ Command
+    · c is write_traces ∧ d.errors() ≠ [] ⇒ outcome_of(c, none, ran(c, d)) = Outcome.refused
+  )
+)
+rule r_what_is_outside_a_design_changes_none_of_its_findings must then (
+  ∀ d ∈ Design
+  · (
+    ∀ at ∈ DirThenPart
+    · (
+      ∀ traces ∈ path?
+      · (
+        ∀ probes ∈ bool
+        · first(ran(Command.check { at, traces, probes }, d)) = first(ran(Command.check { at }, d))
+      )
+    )
+  )
 )
 rule r_an_unknown_kind_fails_a_strict_check must then (
   ∀ d ∈ Design
@@ -337,18 +365,7 @@ rule r_an_unknown_kind_fails_a_strict_check must then (
   )
 )
 rule r_coverage_nothing_could_give_is_refused must then (
-  ∀ c ∈ Command
-  · (
-    c
-    is verify {
-      require_coverage = true,
-      traces = none,
-      probes = false,
-      probes_dir = none,
-      write_probes = false
-    }
-    ⇒ clashes(c)
-  )
+  ∀ c ∈ Command · c is check { require_coverage = true } ∧ ¬ compares(c) ⇒ clashes(c)
 )
 rule r_options_that_clash_are_refused must then (
   ∀ c ∈ Command · ∀ seen ∈ list[Seen] · clashes(c) ⇒ outcome_of(c, none, seen) = Outcome.refused
@@ -419,7 +436,7 @@ rule r_fair_view_passes_only_where_nothing_misfits must then (
     )
   )
 )
-rule r_a_trace_with_a_line_that_does_not_read_fails_verify must then (
+rule r_a_trace_with_a_line_that_does_not_read_never_passes must then (
   ∀ c ∈ Command
   · (
     ∀ d ∈ Design
@@ -446,39 +463,20 @@ rule r_a_probe_that_did_not_observe_grounds_nothing must then (
   )
 )
 
-section when_verify_has_nothing_to_do
+section when_there_is_nothing_to_compare
 
-rule r_a_verify_asked_for_nothing_is_refused must then (
-  ∀ c ∈ Command
-  · (
-    c
-    is verify {
-      traces = none,
-      witnesses = none,
-      z3 = false,
-      probes = false,
-      probes_dir = none,
-      write_probes = false
-    }
-    ⇒ clashes(c)
-  )
-)
 rule r_what_reads_a_machine_is_refused_where_there_is_none must then (
   ∀ c ∈ Command
   · (
     ∀ d ∈ Design
     · (
       machines(d) = []
-      ∧ (
-        match c
-        | Command.verify { @traces, @witnesses, etc } → traces ≠ none ∨ witnesses ≠ none
-        | _ → false
-      )
+      ∧ (c is write_traces ∨ (c is check ∧ traces_seen(c, d) ≠ [] ∧ d.errors() = []))
       ⇒ outcome_of(c, none, ran(c, d)) = Outcome.refused
     )
   )
 )
-rule r_an_empty_trace_no_probe_and_no_question_are_refused must then (
+rule r_an_empty_trace_and_no_probe_are_refused must then (
   ∀ c ∈ Command
   · (
     ∀ coverage ∈ ProbeCoverage
@@ -490,10 +488,6 @@ rule r_an_empty_trace_no_probe_and_no_question_are_refused must then (
           ⇒ part_of(c, Seen.trace { report }) = Part.nothing_there
         )
         ∧ part_of(c, Seen.probes { seen = [], coverage }) = Part.nothing_there
-        ∧ (
-          part_of(c, Seen.crossed { crossing = Crossing { goals = [], unasked = {}, kept = 0 } })
-          = Part.nothing_there
-        )
       )
     )
   )
@@ -519,16 +513,6 @@ rule r_coverage_is_asked_only_where_required must then (
         ⇒ part_of(c, Seen.probes { seen = [o], coverage }) = Part.wrong
         ⇔ asks_coverage(c) ∧ coverage.uncovered ≠ []
       )
-    )
-  )
-)
-rule r_a_prover_that_says_otherwise_fails must then (
-  ∀ c ∈ Command
-  · (
-    ∀ crossing ∈ Crossing
-    · (
-      ∀ g ∈ crossing.goals
-      · g.stands() = Stands.otherwise_said ⇒ part_of(c, Seen.crossed { crossing }) = Part.wrong
     )
   )
 )

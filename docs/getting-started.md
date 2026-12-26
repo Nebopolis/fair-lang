@@ -270,16 +270,20 @@ The first line is the header of every trace. Each line after it is one JSON obje
 | `event` | The event. `INIT` records the state a door starts in. |
 | `next` | The state after the event. |
 
-A program in any language can write such a file. Check the trace against the design:
+A program in any language can write such a file. Give it to `fair check`, which checks the design as before and then compares the trace with it:
 
 ```bash
-fair verify --traces door.jsonl
+fair check --traces door.jsonl
 ```
 
 ```text
+summary: 0 errors, 0 warnings, 0 notes in 1 .fair files
 [trace] door.jsonl: conformant (4 events, states 3/3, transitions 3/3)
   door_life: states 3/3, transitions 3/3
 ```
+
+> [!NOTE]
+> The release v1.0.0 does not have the option `--traces` of `fair check`. [Build `fair` from source](../README.md#from-source) for this part.
 
 `conformant` means that the design allows every step of the trace. `states 3/3` and `transitions 3/3` say how much of the machine the trace covers.
 
@@ -289,16 +293,18 @@ Delete the line `front.shut()` near the end of `door.py`. The program now bolts 
 
 ```bash
 python3 door.py
-fair verify --traces door.jsonl
+fair check --traces door.jsonl
 ```
 
 ```text
+summary: 0 errors, 0 warnings, 0 notes in 1 .fair files
 [trace] line 4: machine `door_life` has no transition `open` on `bolt` → `locked`
 [trace] door_life: uncovered reachable transition `closed --(door_event.bolt)--> locked`
 [trace] door_life: uncovered reachable transition `open --(door_event.shut)--> closed`
+[trace] door.jsonl: departs from the design on 1 lines (3 events). The code, its trace or the design may be what is wrong
 ```
 
-The first line names the fault: line 4 of `door.jsonl` locks an open door. The design has no such transition, since `otherwise stay` keeps an open door open when you bolt it. The two `uncovered` lines name transitions of the design that this trace never takes. They are no faults. The wrong step on line 4 makes the command exit with code 1.
+The summary says that the design itself is still right. The first `[trace]` line names the fault: line 4 of `door.jsonl` locks an open door. The design has no such transition, since `otherwise stay` keeps an open door open when you bolt it. The two `uncovered` lines name transitions of the design that this trace never takes. They are no faults. The wrong step on line 4 makes the command exit with code 1.
 
 Put `front.shut()` back between `front.unlatch()` and `front.bolt()`, and run both commands again. The trace is `conformant` once more.
 

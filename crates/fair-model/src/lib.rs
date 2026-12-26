@@ -4,20 +4,16 @@
 //!   that together take each transition of a machine.
 //! - Declarative TOML real-world fact-finding probes and `# fair-probes 1` / `# fair-sizes 1`
 //!   evidence tables under the design's `meta/`.
-//! - A second prover's answer to each goal the checker decided.
 
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![forbid(unsafe_code)]
 #![deny(dead_code, unreachable_pub, unnameable_types)]
 
-/// A second prover's answer to each goal the checker decided.
-mod cross;
 /// Declarative real-world fact-finding probes and the design's `meta/` evidence tables.
 mod probes;
 /// Language-agnostic JSONL execution trace conformance checker.
 mod trace;
 
-pub use cross::{CrossedGoal, Crossing, Found, Stands, Z3};
 pub use probes::{
     PROBES_VERSION, ProbeCoverage, ProbeObservation, ProbeRow, ProbeSpec, ProbeStatus, ProbeTable,
     SIZES_VERSION, SizeRow, TableError, carry_back_observations, load_probes_dir, probe_coverage,

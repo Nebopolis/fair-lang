@@ -1,6 +1,6 @@
 [package]
 name = "fair-cli"
-description = "Standalone command-line tool for the compact .fair design language: format, check, verify state machines and traces, and inspect designs"
+description = "Standalone command-line tool for the compact .fair design language: format and check designs, compare them with recorded runs, and read them"
 license = "MIT OR Apache-2.0"
 version.workspace = true
 edition.workspace = true

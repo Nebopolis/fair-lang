@@ -94,7 +94,7 @@ fair 1.0.0 (language 1.0)
 If you use Claude Code, you can also add [the plugin](#as-a-claude-code-plugin) on any of these systems.
 
 > [!NOTE]
-> The release v1.0.0 is enough for this page. Building from source gives you every command that the documentation describes, also `questions`, `same`, `poke`, `walk`, `blind` and `verify --z3`, which the release does not have.
+> The release v1.0.0 is enough for this page. Building from source gives you every command that the documentation describes, also `questions`, `same`, `poke`, `walk`, `blind`, `write-traces` and the options `--traces` and `--probes` of `check`, which the release does not have.
 
 ### From a release
 
