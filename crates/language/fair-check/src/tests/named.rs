@@ -133,3 +133,53 @@ fn a_body_left_unread_shows_no_type_it_does_not_keep() {
         rule r must then ∀ n ∈ int · low(n) ≥ 0\n  via holds_by { rules = { low.same } }\n";
     assert_eq!(codes(text), ["steps.breaks", "types.refinement"]);
 }
+
+/// A function that breaks `result ≥ 1` at a sum of two cubes alone, which no
+/// reading of its body finds.
+const HARD: &str = "record two { a: int, b: int }\n\
+    fn cubes(p: two) → int = p.a × p.a × p.a + p.b × p.b × p.b\n\
+    fn hard(p: two) → int = match cubes(p) = 87539319 | true → 0 | false → 1\n";
+
+#[test]
+fn a_law_and_the_rule_that_shows_it_do_not_show_each_other() {
+    let law = "fn big(p: two) → bool = part(p) ≥ 1\n  via law\n\
+        \x20 via holds_by { rules = { part.big } }\n";
+    let stated = "fn open(p: two) → int\n\
+        rule big must then ∀ p ∈ two · part(p) + open(p) ≥ 1 + open(p)\n\
+        \x20 via holds_by { rules = { part.big } }\n";
+    for (says, given) in [
+        ("result ≥ 1", law),
+        ("result + open(p) ≥ 1 + open(p)", stated),
+    ] {
+        let part = format!("fn part(p: two) → int = hard(p)\n  rule big must then {says}\n");
+        let codes = codes(&format!("{HARD}{part}{given}"));
+        assert!(codes.contains(&"steps.undecided".to_owned()), "{codes:?}");
+    }
+}
+
+#[test]
+fn a_promise_does_not_show_the_rule_that_shows_it() {
+    let provider = |hint: &str| {
+        format!(
+            "interface sized\n  op size(p: two) → (int where self ≥ 1)\n\
+            record box {{ x: int }}\n  provides sized\n    op size = part(this, p)\n{hint}\
+            {HARD}fn part(one: sized, p: two) → int = hard(p) + one.size(p) - one.size(p)\n\
+            \x20 rule big must then one.size(p) ≥ 1\n"
+        )
+    };
+    let hint = "via holds_by { rules = { part.big } }\n";
+    let shown = provider(&format!("      {hint}"));
+    let codes = codes(&shown);
+    assert!(codes.contains(&"attrs.no_reason".to_owned()), "{codes:?}");
+    // A law that rests on the promise could show it as well.
+    let law = format!(
+        "{}fn big(it: box, p: two) → bool = part(it, p) ≥ 1\n  via law\n  {hint}",
+        provider("")
+    );
+    let found = found(&law);
+    assert!(
+        (found.iter()).any(|(code, words)| code == "attrs.no_reason"
+            && words.contains("it reads an op of an interface")),
+        "{found:?}"
+    );
+}

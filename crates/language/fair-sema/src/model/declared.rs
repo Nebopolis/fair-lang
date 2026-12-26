@@ -17,8 +17,8 @@ use crate::term::{Opened, Viewed};
 use fair_names::layout::LaidOut;
 use fair_names::scope::occurs::NameWritten;
 use fair_names::symbols::{
-    Callable, ConstId, Doer, EnumId, FieldId, FieldOwner, Group, Holder, InterfaceId, MachineId,
-    ModuleId, OpId, RecordId, Routine, RuleId, Sym, SymbolKind, VariantId,
+    AnswerId, Callable, ConstId, Doer, EnumId, FieldId, FieldOwner, FnId, Group, Holder,
+    InterfaceId, MachineId, ModuleId, OpId, RecordId, Routine, RuleId, Sym, SymbolKind, VariantId,
 };
 use fair_names::with_kinds;
 use fair_terms::{Callee, Owed, ReadBy, Terms};
@@ -513,12 +513,25 @@ impl<'m, K: Kind> Declared<'m, K> {
             .collect()
     }
 
-    fn named_reasons(&self) -> Vec<Declared<'m, kind::Rule>> {
+    /// Each rule `via holds_by` on it names, one that shows nothing of it too.
+    pub(super) fn named_reasons(&self) -> Vec<Declared<'m, kind::Rule>> {
         let (model, vocab) = (self.model, self.model.vocab());
         let named = self.names_by(vocab.holds_by, vocab.holds_by_rules);
         (named.into_iter().filter_map(RuleId::of))
             .map(|rule| model.handle(rule))
             .collect()
+    }
+
+    /// Whether other goals are given what it says: a law, a rule that states what no
+    /// body gives, and a provider's definition, by what its interface promises.
+    pub(super) fn is_given(&self) -> bool {
+        let sym = self.sym();
+        AnswerId::of(sym).is_some()
+            || FnId::of(sym).is_some_and(|of| self.model.law_marked(of))
+            || RuleId::of(sym).is_some_and(|rule| {
+                let rule = self.model.handle::<kind::Rule>(rule);
+                rule.stated_law().is_some()
+            })
     }
 
     /// Why `rule` shows nothing of this, where it does not.
@@ -532,6 +545,10 @@ impl<'m, K: Kind> Declared<'m, K> {
         }
         if (rule.route()).is_none_or(|route| route.for_inputs().is_none()) {
             return Some(Misnamed::OfNoCall);
+        }
+        let shows_a_given = self.is_given() || on.is_some_and(|on| on.is_a_reason());
+        if shows_a_given && rule.reads_an_interface() {
+            return Some(Misnamed::ByAPromise);
         }
         let mut seen = BTreeSet::new();
         let mut next = vec![rule];
@@ -557,6 +574,9 @@ pub enum Misnamed {
     NotMust,
     /// It is under no function that gives a value, so it says nothing of a call.
     OfNoCall,
+    /// It reads an op of an interface, so it rests on what each provider's
+    /// definition has to show, and what carries it may be what shows that.
+    ByAPromise,
     /// It rests on what carries it.
     RestsOnThis,
 }
@@ -1490,6 +1510,26 @@ impl<'m> Declared<'m, kind::Rule> {
         };
         let terms = rule.when().into_iter().chain([rule.then()]);
         self.model.given_reads(terms, self.is_assumed())
+    }
+
+    /// Whether it shows, by `via holds_by`, what other goals are given.
+    #[must_use]
+    pub fn is_a_reason(&self) -> bool {
+        self.model.reasons().contains(&self.id())
+    }
+
+    /// Whether it or the function it is under reads an op of an interface, at any
+    /// depth.
+    fn reads_an_interface(&self) -> bool {
+        let Some(rule) = self.sound() else {
+            return false;
+        };
+        let written = (rule.when().into_iter().chain([rule.then()]))
+            .flat_map(fair_terms::TermRef::calls)
+            .map(|call| call.callee);
+        let under = (self.callable()).and_then(|under| Callable::of(under.sym()));
+        self.model
+            .calls_an_interface(written.chain(under.map(Callee::from)).collect())
     }
 
     /// Whether it is part of the contract of an interface's op.

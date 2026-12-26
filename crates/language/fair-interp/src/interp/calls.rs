@@ -18,7 +18,7 @@ use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
 use fair_sema::model::place::Root;
 use fair_sema::std_items::GivenFn;
-use fair_sema::std_items::role::{CoreNative, HistoryFn};
+use fair_sema::std_items::role::{CoreNative, HistoryFn, ModelFn};
 use fair_sema::term::Contract;
 use fair_terms::{Callee, Form, LocalRef, Op, Provided, ReadBy, TermRef};
 use fair_types::kind::TyId;
@@ -992,6 +992,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(Some(members.collect()))
     }
 
+    /// Whether `of` is std's `name_of`.
+    fn is_name_of(&self, of: Callable) -> bool {
+        let given = FnId::of(of.symbol()).and_then(|of| self.model.vocab().given_fn(of));
+        matches!(given, Some(GivenFn::Model(ModelFn::NameOf)))
+    }
+
     /// The value of a call of `of` at `args` that the interpreter does not fold, with
     /// the term a law's trigger matches it by: its body with the arguments
     /// bound where it holds no hole, and otherwise an application with its
@@ -1018,13 +1024,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         // `stands_in` gives what stands in place of a body or a contract.
         let in_place = self.in_place_of(of);
-        let has_named = in_place.as_ref().is_some_and(|rules| !rules.is_empty());
         let Some(callable) = callable else {
-            if let Callable::Fn(fn_id) = of
-                && matches!(
-                    model.vocab().given_fn(fn_id),
-                    Some(GivenFn::Model(fair_sema::std_items::role::ModelFn::NameOf))
-                )
+            if self.is_name_of(of)
                 && let [(arg_term, subject)] = args.as_slice()
                 && let Some(meant) = self.name_of_symbolic(*arg_term, subject, (ty, at), w)?
             {
@@ -1036,7 +1037,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let bound = bound_to(&callable.params(), args, w);
         let root = callable.root();
         if let Some(limits) = undecided_limits(root) {
-            if has_named {
+            if in_place.is_some_and(|rules| !rules.is_empty()) {
                 let applied = self.contract_applied(t, callee, args, &values, w)?;
                 return Ok((applied.clone(), applied));
             }

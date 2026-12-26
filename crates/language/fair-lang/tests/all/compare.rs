@@ -1196,6 +1196,50 @@ fn caller(q: Q) → (int where self > 0) = q.Get()
 }
 
 #[test]
+fn a_rule_a_definition_comes_to_name_rests_on_no_law_of_the_design_and_matches_full() {
+    // A rule that holds by a law, where the definition that names it is all that is edited.
+    let lists = "\
+# fair
+pub fn rev(xs: list[int]) → list[int]
+  | [] → []
+  | [@x, ...@rest] → rev(rest) ++ [x]
+  rule keeps must then length(result) = length(xs)
+fn rev_keeps(xs: list[int]) → bool = length(rev(xs)) = length(xs)
+  via law
+  via holds_by { rules = { rev.keeps } }
+pub fn again(xs: list[int]) → list[int] = rev(rev(xs))
+  rule keeps must then length(result) = length(xs)
+";
+    let bare = "\
+# fair
+use lists { again }
+pub interface Sized
+  op all() → list[int]
+pub rule r_one must when Sized.all then length(answer) ≥ 1
+record Full { xs: list[int] } where length(xs) ≥ 1
+  provides Sized
+    op all = again(this.xs)
+";
+    let named = format!("{bare}      via holds_by {{ rules = {{ again.keeps }} }}\n");
+    let before = keyed_of(&[("lists/lists.fair", lists), ("full/full.fair", bare)]);
+    assert!(!has_file(
+        before.check(Vec::new()).findings(),
+        "lists/lists.fair"
+    ));
+    let after = apply_written(&before, &[("full/full.fair", &named)]);
+    let added = assert_scoped(&before, &after);
+    assert!(
+        has_file_code(&added.refused, "lists/lists.fair", "steps.undecided"),
+        "{added:?}"
+    );
+    let removed = assert_scoped(&after, &before);
+    assert!(
+        has_file_code(&removed.cleared, "lists/lists.fair", "steps.undecided"),
+        "{removed:?}"
+    );
+}
+
+#[test]
 fn process_event_rule_and_served_op_rule_edits_reach_machine_and_match_full() {
     let crash_before = "\
 # fair

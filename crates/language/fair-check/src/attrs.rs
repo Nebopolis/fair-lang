@@ -83,6 +83,9 @@ const fn shows_nothing(why: Misnamed) -> &'static str {
         Misnamed::OfNoCall => {
             "it is under no function that gives a value, so it says nothing of a call: state it under the function it is about"
         }
+        Misnamed::ByAPromise => {
+            "it reads an op of an interface, so it may rest on what this has to show: name a rule that reads none, itself or through the function it is under"
+        }
         Misnamed::RestsOnThis => "it rests on this, so neither shows the other",
     }
 }
