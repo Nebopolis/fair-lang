@@ -9,7 +9,7 @@ use fair_value::Value;
 
 use super::forms::known_of;
 use super::handles::Why;
-use super::session::{Interpreting, Meaning, Meant, Standing, Truthful};
+use super::session::{Meaning, Meant, Session, Truthful};
 use super::theory::{Theory, World};
 
 /// What reaches a part: a case's selection, or the opening of a join's right
@@ -124,7 +124,7 @@ pub(super) fn all_truthful<'m, W: Theory<'m>>(
     Ok(all(each, w))
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// The join `op` of `left` and what `right` means, of the truth type
     /// `ty`, for every domain: where the interpreter knows a side that settles the
     /// join, it stands, and `right` is not read where `left` settles it.

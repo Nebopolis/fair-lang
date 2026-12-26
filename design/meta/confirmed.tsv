@@ -68,7 +68,7 @@
 
 02daz1tg	46e774mr:src/design.rs	<NodePath as FromStr>::from_str	c2ddbfe4
 
-02zqad1d	n7ntmxj9:src/interp/step.rs	Interpreting::refine_deferred	50a9a6fd
+02zqad1d	n7ntmxj9:src/interp/step.rs	Interpreting::refine_deferred	ee54b334
 
 030461w4	m18fgyva:src/checker.rs	search	5d25227b
 
@@ -540,7 +540,7 @@
 
 0jnjxshz	46e774mr:src/verdict.rs	NoVerdict::retries	1bc6d1c0
 
-0jv0b5h0	n7ntmxj9:src/interp/calls.rs	Interpreting::given_in_run	20fb700d
+0jv0b5h0	n7ntmxj9:src/interp/calls.rs	Session::given_in_run	20fb700d
 
 0jv0b5h0	n7ntmxj9:src/interp/case/made.rs	Call	aefa5c7a
 
@@ -648,7 +648,7 @@
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::crossing	c6021d0d
 
-0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::finds_members	dbca5d4b
+0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::finds_members	bc97f08d
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::instances	118f3971
 
@@ -658,13 +658,13 @@
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::leaves	ea34eb91
 
-0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::left_at	9dfdb474
+0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::left_at	2c4748cd
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::ran	3909c01f
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::ran_by	75a56ddb
 
-0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::read_of	48a5c9c2
+0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::read_of	3c7b6823
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::reads_place	802b6347
 
@@ -678,9 +678,9 @@
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::seats	b9a18411
 
-0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::seats_any	54e6aacb
+0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::seats_any	fd443609
 
-0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::sends	9aff8154
+0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::sends	76fd77ee
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::sets_off	2d5e8a15
 
@@ -700,7 +700,7 @@
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Cases::time	3179622a
 
-0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Crossing	0f58699b
+0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Crossing	280a0e0f
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Held	26039b9d
 
@@ -709,6 +709,8 @@
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Leaves	2624521f
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	OfRuns::along	63badcb9
+
+0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	OverStep	e3d5e7f7
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Ran	8ff4c2bd
 
@@ -732,8 +734,6 @@
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Runs::comes	0056e43c
 
-0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Session	e54c5a9a
-
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Shown	8f1335ca
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	Stage	afb4f62c
@@ -754,7 +754,7 @@
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	stands_in	b167ca40
 
-0jv0b5h0	n7ntmxj9:src/interp/session.rs	Interpreting::in_run	a1301bfb
+0jv0b5h0	n7ntmxj9:src/interp/session.rs	Session::in_run	a1301bfb
 
 0m2thz5z	vmsscg2n:src/lib.rs	join_path	6be6bf92
 
@@ -2722,11 +2722,11 @@
 
 22ftrdn1	s8an18b8:src/route.rs	held_when	0ca84e6a
 
-235wq6g9	n7ntmxj9:src/interp/turns.rs	Interpreting::does_to	5b477e8b
+235wq6g9	n7ntmxj9:src/interp/turns.rs	Session::does_to	5b477e8b
 
-235wq6g9	n7ntmxj9:src/interp/turns.rs	Interpreting::kept_between	451670bc
+235wq6g9	n7ntmxj9:src/interp/turns.rs	Session::kept_between	451670bc
 
-235wq6g9	n7ntmxj9:src/interp/turns.rs	Interpreting::writes_below	8d781b93
+235wq6g9	n7ntmxj9:src/interp/turns.rs	Session::writes_below	8d781b93
 
 23dpe03z	46e774mr:src/severity.rs	Severity::fails	c1e21082
 
@@ -3674,13 +3674,13 @@
 
 38ch3wr9	n7ntmxj9:src/interp/trial.rs	Inducting	e4a81ffe
 
-38ch3wr9	n7ntmxj9:src/interp/trial.rs	Interpreting::contracted	f9eb7125
+38ch3wr9	n7ntmxj9:src/interp/trial.rs	Session::contracted	f9eb7125
 
-38ch3wr9	n7ntmxj9:src/interp/trial.rs	Interpreting::rule_at	f4004a38
+38ch3wr9	n7ntmxj9:src/interp/trial.rs	Session::rule_at	f4004a38
 
-38ch3wr9	n7ntmxj9:src/interp/trial.rs	Interpreting::rule_read_at	d744e219
+38ch3wr9	n7ntmxj9:src/interp/trial.rs	Session::rule_read_at	d744e219
 
-38ch3wr9	n7ntmxj9:src/interp/trial.rs	Interpreting::trial_outcome	21d38e79
+38ch3wr9	n7ntmxj9:src/interp/trial.rs	Session::trial_outcome	21d38e79
 
 38ch3wr9	n7ntmxj9:src/interp/trial.rs	Trial	0aca467f
 
@@ -4002,17 +4002,17 @@
 
 3m83aj0k	k9fnwmfc:src/elab.rs	Job	a7fd0daa
 
-3mtsj87a	n7ntmxj9:src/interp/truths.rs	Interpreting::combined	6fce0ab7
-
-3mtsj87a	n7ntmxj9:src/interp/truths.rs	Interpreting::guarded	e7d3ff1a
-
-3mtsj87a	n7ntmxj9:src/interp/truths.rs	Interpreting::joined	0174fc68
-
-3mtsj87a	n7ntmxj9:src/interp/truths.rs	Interpreting::reached_by	8bffff08
-
-3mtsj87a	n7ntmxj9:src/interp/truths.rs	Interpreting::under_test	15c17be7
-
 3mtsj87a	n7ntmxj9:src/interp/truths.rs	Reach	d7c19122
+
+3mtsj87a	n7ntmxj9:src/interp/truths.rs	Session::combined	6fce0ab7
+
+3mtsj87a	n7ntmxj9:src/interp/truths.rs	Session::guarded	e7d3ff1a
+
+3mtsj87a	n7ntmxj9:src/interp/truths.rs	Session::joined	0174fc68
+
+3mtsj87a	n7ntmxj9:src/interp/truths.rs	Session::reached_by	8bffff08
+
+3mtsj87a	n7ntmxj9:src/interp/truths.rs	Session::under_test	15c17be7
 
 3mtsj87a	n7ntmxj9:src/interp/truths.rs	join	7df3c02a
 
@@ -4846,7 +4846,7 @@
 
 4t1ydax5	brwbsx4t:src/ledger.rs	Row::render	2dd1fcdb
 
-4ta4ddqn	n7ntmxj9:src/interp/step.rs	Interpreting::refine_deferred	50a9a6fd
+4ta4ddqn	n7ntmxj9:src/interp/step.rs	Interpreting::refine_deferred	ee54b334
 
 4tv6t008	s8an18b8:src/std_items.rs	Vocab::find	41f26ed9
 
@@ -6480,7 +6480,7 @@
 
 6xhkwksr	qg8jwzjv:src/forms.rs	Framed	032a3155
 
-6xsegv6f	n7ntmxj9:src/interp/step.rs	Interpreting::refine_deferred	50a9a6fd
+6xsegv6f	n7ntmxj9:src/interp/step.rs	Interpreting::refine_deferred	ee54b334
 
 6xyz78nh	6x2qb4ms:src/layer.rs	DeclaredFiles::on	05e6b745
 
@@ -6814,9 +6814,9 @@
 
 7acrrdvn	4wycjk5d:src/keyed.rs	Keyed::changes	b44163f9
 
-7ama26j6	n7ntmxj9:src/interp/turns.rs	Interpreting::kept_between	451670bc
+7ama26j6	n7ntmxj9:src/interp/turns.rs	Session::kept_between	451670bc
 
-7ama26j6	n7ntmxj9:src/interp/turns.rs	Interpreting::moment_before	dcc216bc
+7ama26j6	n7ntmxj9:src/interp/turns.rs	Session::moment_before	dcc216bc
 
 7ay643tq	4wycjk5d:src/merge.rs	pick	b6635f6a
 
@@ -7412,7 +7412,7 @@
 
 7s1wypng	s8an18b8:src/model/impact.rs	ImpactGraph::has_reaching_attr	96484164
 
-7s268y9d	n7ntmxj9:src/interp/step.rs	Interpreting::refine_deferred	50a9a6fd
+7s268y9d	n7ntmxj9:src/interp/step.rs	Interpreting::refine_deferred	ee54b334
 
 7s96xzcg	qg8jwzjv:src/lex.rs	Lexed::take_first	a938adf3
 
@@ -8402,7 +8402,7 @@
 
 967cacag	s8an18b8:src/model/mod.rs	Modelled::every_at_rest	361c5d46
 
-96f7mkh4	n7ntmxj9:src/interp/turns.rs	Interpreting<W, Across<'m, H>>::argued	8007c650
+96f7mkh4	n7ntmxj9:src/interp/turns.rs	Session::argued	8007c650
 
 96fcsab3	vmsscg2n:src/lib.rs	Bound	8c40c9fd
 
@@ -10110,7 +10110,7 @@ bcn94vvx	har4b06b:src/prover.rs	Prover::shown_by	39f884d0
 
 bcz0tj5r	n7ntmxj9:src/interp/case/mail.rs	Sent	d36481ba
 
-bcz0tj5r	n7ntmxj9:src/interp/evaluate.rs	Interpreting<Evaluator<'m, V>, Over>::sent	fb32c753
+bcz0tj5r	n7ntmxj9:src/interp/evaluate.rs	Session<Evaluator<'m, V>>::sent	fb32c753
 
 bd3649bf	brwbsx4t:src/ledger.rs	RowOutcome::is_shown	5273a601
 
@@ -11384,7 +11384,7 @@ crmmvfwe	har4b06b:src/prover/tests.rs	a_goal_its_ask_with_bodies_held_leaves_und
 
 crt5afgk	qg8jwzjv:src/tree.rs	Over	729c4e5c
 
-cs2k1rzg	n7ntmxj9:src/interp/turns.rs	Interpreting<W, Across<'m, H>>::call_says	8a20443f
+cs2k1rzg	n7ntmxj9:src/interp/turns.rs	Session::call_says	8a20443f
 
 cskr8jdx	har4b06b:src/goal.rs	CanTake::failure	3189a53c
 
@@ -11914,7 +11914,7 @@ dat2ebm5	tyxavpnq:src/codes.rs	CodeSeverity	6d319895
 
 dbx2zyax	nx80506c:src/handles.rs	MOST_RANGE_INSTANCES	63d3f385
 
-dc419p37	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::init_step	05013f31
+dc419p37	n7ntmxj9:src/interp/step.rs	Session::init_step	87384e43
 
 dc692430	vmsscg2n:src/lib.rs	NoValue::culprit	10df46dc
 
@@ -14282,33 +14282,33 @@ fv73tkp6	s8an18b8:src/model/machine.rs	subset_events	9a4ad0fd
 
 fvk3cn9a	tyxavpnq:src/codes.rs	expand_codes	c579f61d
 
-fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Interpreting::domain_value	93725e86
+fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Session::domain_value	93725e86
 
-fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Interpreting::found_atom	83f15441
+fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Session::found_atom	83f15441
 
-fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Interpreting::fresh	9af767bf
+fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Session::fresh	9af767bf
 
-fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Interpreting::has_atom	48a261f7
+fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Session::has_atom	48a261f7
 
-fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Interpreting::held_atom	fa595f1d
+fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Session::held_atom	fa595f1d
 
-fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Interpreting::keep	b5f8f9bc
+fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Session::keep	b5f8f9bc
 
-fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Interpreting::local_of	ca754ee8
+fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Session::local_of	ca754ee8
 
-fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Interpreting::once	73b557c5
+fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Session::once	73b557c5
 
-fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Interpreting::place_at	d66fbfb7
+fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Session::place_at	d66fbfb7
 
-fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Interpreting::place_ty	fef7a8d4
+fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Session::place_ty	fef7a8d4
 
-fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Interpreting::provided_at	503e7353
+fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Session::provided_at	503e7353
 
-fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Interpreting::tied	249468f6
+fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Session::tied	249468f6
 
-fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Interpreting::typed	dde76f14
+fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Session::typed	dde76f14
 
-fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Interpreting::variable	db33aecf
+fvqvyyn4	n7ntmxj9:src/interp/atoms.rs	Session::variable	db33aecf
 
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	AGAIN	aa58b845
 
@@ -14317,192 +14317,6 @@ fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Against	8ef3124f
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Against::of	fefd3a30
 
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Handed	30f5c223
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::across_sorts	3f74b802
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::among	c53b1fa8
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::arms_alike	ee314a7a
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::bind_if_matched	f501e245
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::binder	61708ea4
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::bounded	a839d961
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::case_of_arm	bc2e8bd0
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::coerce	7ee6a547
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::coerced	4896e2a4
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::coerced_by_arm	d25641a3
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::coerced_tuple	89680763
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::coerced_variant	6a0fc55f
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::counted	6e0b8156
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::each_unique	2834cccb
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::element_of	5bc1d0a7
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::elements_read	792d61ef
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::equal	f0c6cefe
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::equal_meaning	81b6df44
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::extremum	f0435724
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::fitted_to	ef3c1f84
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::image_of	8c550f48
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::imaged	7f4db266
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::imaged_listed	d9778264
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::in_collection	ddf37fd5
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::in_member	35cdacf2
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::in_member_read	0554092d
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::in_member_truth	909c8924
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::in_test	8b04b9cb
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::is_of_type	11a6f67f
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::keys_of	32836b30
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::known_ints	36a45012
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::known_members	5bfd1453
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::known_ranges	62d19d37
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::list_element	f7b47538
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::list_nth_meaning	a56fbe1e
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::list_tail_meaning	8f2d1d7c
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::listed_frames	07a64b29
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::map_get	bcd7aaf4
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::map_keys	e64f4b67
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::matched	9b872a3e
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::matched_with	0eea16c8
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::meets_sort	1f37f600
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::member	05d32ff4
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::member_scope	402381c6
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::members_of	e96c92f4
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::name_read	60eb6534
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::negate_truth	cfd1a830
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::number_order	4adaa88f
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::number_order_meaning	abad8cb1
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::one_of	711b7a30
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::one_sort	6bd1d2f8
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::over_values	d7424889
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::over_whole	c87e42e0
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::pairs_read	339b2eac
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::part_widened	5d942c3b
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::pattern_number	673377ed
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::plain_scope	7bf357c8
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::plain_value	d6a39b25
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::ranging	01c79ccc
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::read_at	217fe360
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::read_of	8b382432
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::reads_kept	d8b9d0d3
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::record_binder_witnesses	5559c413
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::refined	873bb495
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::refinement	8c247110
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::same_data_args	ede607c7
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::same_fields	ffc1e061
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::summed	25ab1103
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::take_all	e6e3c963
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::takes	26b12c1b
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::takes_arm	75509b4e
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::takes_fields	9f6fbe1e
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::takes_list	afdd2a42
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::takes_lit	31106a60
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::takes_number	c44000ff
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::takes_test	ad921b78
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::takes_tuple	d035672b
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::takes_variant	1fe3bbe9
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::unique_fields	382f9944
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::unique_in	55534854
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::unique_member	62d12f1e
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::values_of	6a069aca
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::values_of::<Collect as ListValues>::Error	9f8afa47
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::values_of::<Collect as ListValues>::Output	16ada8e0
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::values_of::<Collect as ListValues>::broken	9b31c29d
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::values_of::<Collect as ListValues>::combine	2c6df388
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::values_of::<Collect as ListValues>::declared	e951a41c
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::values_of::<Collect as ListValues>::open	a15a47fc
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::values_of::<Collect as ListValues>::refine	0efb63f0
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::values_of::<Collect as ListValues>::whole	c48c3832
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::values_of::Collect	41ecefa2
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::widened	0a2f7e1f
-
-fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Interpreting::wrapped	2c596d55
 
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	KeptReads	ae14533c
 
@@ -14519,6 +14333,192 @@ fvqvyyn4	n7ntmxj9:src/interp/binders.rs	MemberScope::places	4364ec3b
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Members	d1948f36
 
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Read	7958d465
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::across_sorts	3f74b802
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::among	c53b1fa8
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::arms_alike	ee314a7a
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::bind_if_matched	f501e245
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::binder	61708ea4
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::bounded	a839d961
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::case_of_arm	bc2e8bd0
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::coerce	7ee6a547
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::coerced	4896e2a4
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::coerced_by_arm	d25641a3
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::coerced_tuple	89680763
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::coerced_variant	6a0fc55f
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::counted	6e0b8156
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::each_unique	2834cccb
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::element_of	5bc1d0a7
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::elements_read	792d61ef
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::equal	f0c6cefe
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::equal_meaning	81b6df44
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::extremum	f0435724
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::fitted_to	ef3c1f84
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::image_of	8c550f48
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::imaged	7f4db266
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::imaged_listed	d9778264
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::in_collection	ddf37fd5
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::in_member	35cdacf2
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::in_member_read	0554092d
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::in_member_truth	909c8924
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::in_test	8b04b9cb
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::is_of_type	11a6f67f
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::keys_of	32836b30
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::known_ints	36a45012
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::known_members	5bfd1453
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::known_ranges	62d19d37
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::list_element	f7b47538
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::list_nth_meaning	a56fbe1e
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::list_tail_meaning	8f2d1d7c
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::listed_frames	07a64b29
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::map_get	bcd7aaf4
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::map_keys	e64f4b67
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::matched	9b872a3e
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::matched_with	0eea16c8
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::meets_sort	1f37f600
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::member	05d32ff4
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::member_scope	402381c6
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::members_of	e96c92f4
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::name_read	60eb6534
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::negate_truth	cfd1a830
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::number_order	4adaa88f
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::number_order_meaning	abad8cb1
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::one_of	711b7a30
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::one_sort	6bd1d2f8
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::over_values	d7424889
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::over_whole	c87e42e0
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::pairs_read	339b2eac
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::part_widened	5d942c3b
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::pattern_number	673377ed
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::plain_scope	7bf357c8
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::plain_value	d6a39b25
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::ranging	01c79ccc
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::read_at	217fe360
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::read_of	8b382432
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::reads_kept	d8b9d0d3
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::record_binder_witnesses	5559c413
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::refined	873bb495
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::refinement	8c247110
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::same_data_args	ede607c7
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::same_fields	ffc1e061
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::summed	25ab1103
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::take_all	e6e3c963
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::takes	26b12c1b
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::takes_arm	75509b4e
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::takes_fields	9f6fbe1e
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::takes_list	afdd2a42
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::takes_lit	31106a60
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::takes_number	c44000ff
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::takes_test	ad921b78
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::takes_tuple	d035672b
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::takes_variant	1fe3bbe9
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::unique_fields	382f9944
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::unique_in	55534854
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::unique_member	62d12f1e
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of	dd7d0492
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::Error	9f8afa47
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::Output	16ada8e0
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::broken	9b31c29d
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::combine	2c6df388
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::declared	e951a41c
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::open	a15a47fc
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::refine	0efb63f0
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::<Collect as ListValues>::whole	c48c3832
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::values_of::Collect	f9688fda
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::widened	0a2f7e1f
+
+fvqvyyn4	n7ntmxj9:src/interp/binders.rs	Session::wrapped	2c596d55
 
 fvqvyyn4	n7ntmxj9:src/interp/binders.rs	WholeMembers	1e7ee970
 
@@ -14540,91 +14540,91 @@ fvqvyyn4	n7ntmxj9:src/interp/calls.rs	CallRead	6b6ff721
 
 fvqvyyn4	n7ntmxj9:src/interp/calls.rs	CallTarget	81142a39
 
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::application	6eab04f8
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::call	1d0810a4
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::call_args	20028613
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::call_at	73479386
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::call_body_or_contract	d15e8215
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::call_body_structured	53cca227
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::call_callee	a1bf27ca
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::call_func	5dd01337
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::call_known	83cb3043
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::call_provided	5a5258f0
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::call_reached_least	d19da6b3
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::call_rule	c17223dd
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::call_rule_op	782506ce
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::call_same	554313cf
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::call_target	708b986f
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::call_values	641387a1
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::called	8fb517f3
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::called_by_domain	12a2e3b5
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::called_known	a773e67d
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::calling_of	3dce615d
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::computed	b8e968c1
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::computed_known	f40e0cd7
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::computes_at_case	164d24a9
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::func	850dcb65
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::given_at_case	e0c5d4a6
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::keep_inlined	cb4c3390
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::known_body	32ba9c74
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::known_call	6d4244fd
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::known_callable_target	8ccf17c2
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::meet	e6ae4b47
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::met_as	3e115c36
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::placed_at	ab889dd2
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::provided_value	eef6b283
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::says_nothing	6247149a
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::sorted_values	4d075b2a
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::state	873628b9
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::stated_at	bd432cd7
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::stated_at_case	dafcc530
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::step_makes	1c2c1974
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::under_known_path	4ef5f849
-
-fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Interpreting::verified_param_ok	63dc94e6
-
 fvqvyyn4	n7ntmxj9:src/interp/calls.rs	KnownTarget	1172d7a4
 
 fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Passed	bd4a68ef
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::application	6eab04f8
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::call	1d0810a4
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::call_args	20028613
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::call_at	73479386
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::call_body_or_contract	d15e8215
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::call_body_structured	53cca227
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::call_callee	a1bf27ca
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::call_func	5dd01337
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::call_known	83cb3043
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::call_provided	5a5258f0
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::call_reached_least	d19da6b3
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::call_rule	c17223dd
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::call_rule_op	782506ce
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::call_same	554313cf
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::call_target	708b986f
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::call_values	641387a1
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::called	8fb517f3
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::called_by_domain	12a2e3b5
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::called_known	a773e67d
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::calling_of	3dce615d
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::computed	b8e968c1
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::computed_known	f40e0cd7
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::computes_at_case	164d24a9
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::func	850dcb65
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::given_at_case	e0c5d4a6
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::keep_inlined	cb4c3390
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::known_body	32ba9c74
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::known_call	6d4244fd
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::known_callable_target	8ccf17c2
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::meet	e6ae4b47
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::met_as	3e115c36
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::placed_at	ab889dd2
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::provided_value	eef6b283
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::says_nothing	6247149a
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::sorted_values	4d075b2a
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::state	873628b9
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::stated_at	bd432cd7
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::stated_at_case	dafcc530
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::step_makes	1c2c1974
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::under_known_path	4ef5f849
+
+fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Session::verified_param_ok	63dc94e6
 
 fvqvyyn4	n7ntmxj9:src/interp/calls.rs	Sorted	31f51122
 
@@ -14688,15 +14688,15 @@ fvqvyyn4	n7ntmxj9:src/interp/fold.rs	Fold::or_ask	df241cf6
 
 fvqvyyn4	n7ntmxj9:src/interp/fold.rs	Fold::try_map	3927a2c4
 
-fvqvyyn4	n7ntmxj9:src/interp/fold.rs	Interpreting::case_of	00cf36d2
+fvqvyyn4	n7ntmxj9:src/interp/fold.rs	Session::case_of	00cf36d2
 
-fvqvyyn4	n7ntmxj9:src/interp/fold.rs	Interpreting::first_holding	55eccbe8
+fvqvyyn4	n7ntmxj9:src/interp/fold.rs	Session::first_holding	55eccbe8
 
-fvqvyyn4	n7ntmxj9:src/interp/fold.rs	Interpreting::folded	86f4af2c
+fvqvyyn4	n7ntmxj9:src/interp/fold.rs	Session::folded	86f4af2c
 
-fvqvyyn4	n7ntmxj9:src/interp/fold.rs	Interpreting::folded_test	4a3a524f
+fvqvyyn4	n7ntmxj9:src/interp/fold.rs	Session::folded_test	4a3a524f
 
-fvqvyyn4	n7ntmxj9:src/interp/fold.rs	Interpreting::folded_truth	437a3857
+fvqvyyn4	n7ntmxj9:src/interp/fold.rs	Session::folded_truth	437a3857
 
 fvqvyyn4	n7ntmxj9:src/interp/fold.rs	all_known	18a53eb6
 
@@ -14704,105 +14704,105 @@ fvqvyyn4	n7ntmxj9:src/interp/fold.rs	fold_of	d6c46923
 
 fvqvyyn4	n7ntmxj9:src/interp/forms.rs	CommonNumbers	8a356246
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::arithmetic	34cf9b9a
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::arithmetic	34cf9b9a
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::arm_field	d67e868c
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::arm_field	d67e868c
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::arm_field_asked	eab2256d
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::arm_field_asked	eab2256d
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::common_numbers	d4e3fcc4
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::common_numbers	d4e3fcc4
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::compared	cfb20629
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::compared	cfb20629
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::concatenated	39988d4a
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::concatenated	39988d4a
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::const_chosen	6a41e9ff
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::const_chosen	6a41e9ff
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::const_known	184711f7
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::const_known	184711f7
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::constant_value	093a1262
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::constant_value	093a1262
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::declared_body	351637ac
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::declared_body	351637ac
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::declared_value	781787a5
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::declared_value	781787a5
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::fact	7e05a04f
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::fact	7e05a04f
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::fill	1b96c733
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::fill	1b96c733
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::fit_value	8e71d0ed
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::fit_value	8e71d0ed
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::fix	9ff4452c
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::fix	9ff4452c
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::form_mode	c8aefd73
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::form_mode	c8aefd73
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::implied	6dbf8b88
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::implied	6dbf8b88
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::implies	c27a73c5
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::implies	c27a73c5
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::inits	1392c0b0
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::inits	1392c0b0
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::items_made	9d60aedb
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::items_made	9d60aedb
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::kept_through	7e97cb96
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::kept_through	7e97cb96
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::listed	525d6b4e
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::listed	525d6b4e
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::logic	1f05ca76
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::logic	1f05ca76
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::map_of_entries	a2493471
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::map_of_entries	a2493471
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::meant	a6ec20d4
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::meant	a6ec20d4
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::met	a665ee54
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::met	a665ee54
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::met_parts	c9973869
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::met_parts	c9973869
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::negated_number	f8086fb2
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::negated_number	f8086fb2
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::negated_truth	9d081c45
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::negated_truth	9d081c45
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::one_chosen	44d43685
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::one_chosen	44d43685
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::operation	9bbf1dd9
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::operation	9bbf1dd9
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::ordered	59e79fa1
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::ordered	59e79fa1
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::ordered_past	71b13f6d
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::ordered_past	71b13f6d
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::partial_of	ce0b4f39
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::partial_of	ce0b4f39
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::partial_record	cf68c883
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::partial_record	cf68c883
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::primed	5ca3a7f4
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::primed	5ca3a7f4
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::ranged	6e73d26c
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::ranged	6e73d26c
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::same_args	2a9a6932
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::same_args	2a9a6932
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::set_made	bc20c21d
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::set_made	bc20c21d
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::set_of_items	ddf396e5
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::set_of_items	ddf396e5
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::set_value	d7ad0815
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::set_value	d7ad0815
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::skolem_rule_truth	57de0614
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::skolem_rule_truth	57de0614
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::stated_rule_truth	1f1fe139
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::stated_rule_truth	1f1fe139
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::subset_of	5473cd8c
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::subset_of	5473cd8c
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::through	f94657fa
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::through	f94657fa
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::trigger	f572b9c3
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::trigger	f572b9c3
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::truth_term	754daa9a
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::truth_term	754daa9a
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::undecided	75021a6c
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::undecided	75021a6c
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::unwritten	dcb8fa7e
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::unwritten	dcb8fa7e
 
-fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Interpreting::written	b98cd39e
+fvqvyyn4	n7ntmxj9:src/interp/forms.rs	Session::written	b98cd39e
 
 fvqvyyn4	n7ntmxj9:src/interp/forms.rs	SkolemPlan	011715e3
 
@@ -14824,149 +14824,67 @@ fvqvyyn4	n7ntmxj9:src/interp/forms.rs	skolem_plan	3c2855e3
 
 fvqvyyn4	n7ntmxj9:src/interp/forms.rs	undecided_limits	b4cc340c
 
-fvqvyyn4	n7ntmxj9:src/interp/given.rs	Interpreting::attr_of	3f1ca340
+fvqvyyn4	n7ntmxj9:src/interp/given.rs	Session::attr_of	3f1ca340
 
-fvqvyyn4	n7ntmxj9:src/interp/given.rs	Interpreting::attribute	fcbfc14e
+fvqvyyn4	n7ntmxj9:src/interp/given.rs	Session::attribute	fcbfc14e
 
-fvqvyyn4	n7ntmxj9:src/interp/given.rs	Interpreting::declared_of	e7ab2905
+fvqvyyn4	n7ntmxj9:src/interp/given.rs	Session::declared_of	e7ab2905
 
-fvqvyyn4	n7ntmxj9:src/interp/given.rs	Interpreting::laid_out_members	622e9ebd
+fvqvyyn4	n7ntmxj9:src/interp/given.rs	Session::laid_out_members	622e9ebd
 
-fvqvyyn4	n7ntmxj9:src/interp/given.rs	Interpreting::model_call	e1522bd0
+fvqvyyn4	n7ntmxj9:src/interp/given.rs	Session::model_call	e1522bd0
 
-fvqvyyn4	n7ntmxj9:src/interp/given.rs	Interpreting::name_of	574414da
+fvqvyyn4	n7ntmxj9:src/interp/given.rs	Session::name_of	574414da
 
-fvqvyyn4	n7ntmxj9:src/interp/given.rs	Interpreting::name_of_symbolic	b58151d3
+fvqvyyn4	n7ntmxj9:src/interp/given.rs	Session::name_of_symbolic	b58151d3
 
-fvqvyyn4	n7ntmxj9:src/interp/given.rs	Interpreting::name_of_value	c61848ce
+fvqvyyn4	n7ntmxj9:src/interp/given.rs	Session::name_of_value	c61848ce
 
-fvqvyyn4	n7ntmxj9:src/interp/given.rs	Interpreting::node_member	f1078812
+fvqvyyn4	n7ntmxj9:src/interp/given.rs	Session::node_member	f1078812
 
-fvqvyyn4	n7ntmxj9:src/interp/given.rs	Interpreting::refined_by	6aec0754
+fvqvyyn4	n7ntmxj9:src/interp/given.rs	Session::refined_by	6aec0754
 
-fvqvyyn4	n7ntmxj9:src/interp/given.rs	Interpreting::view_cell	25ec2f8f
+fvqvyyn4	n7ntmxj9:src/interp/given.rs	Session::view_cell	25ec2f8f
 
-fvqvyyn4	n7ntmxj9:src/interp/given.rs	Interpreting::view_lines	e01af28a
+fvqvyyn4	n7ntmxj9:src/interp/given.rs	Session::view_lines	e01af28a
 
 fvqvyyn4	n7ntmxj9:src/interp/given.rs	nodes	e72caee2
 
-fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Interpreting::arms_of_known	52dc6836
-
-fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Interpreting::arms_shared	43a4e91a
-
-fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Interpreting::in_type	97db239e
-
-fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Interpreting::in_type_at_arm	a5aa8abb
-
-fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Interpreting::is_whole	0b5bbd36
-
-fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Interpreting::kin	4441d3c7
-
-fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Interpreting::members_in_type	f2bcea9e
-
-fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Interpreting::narrowed	7dde8460
-
-fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Interpreting::narrowed_at_arm	f33199f2
-
-fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Interpreting::narrowed_parts	fba239e7
-
-fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Interpreting::narrowed_to_arm	1b9ccdbb
-
-fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Interpreting::pairs_in_type	7af21df3
-
-fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Interpreting::part_by_part	47a61355
-
-fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Interpreting::parts_in_type	ed104869
-
-fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Interpreting::settled	29d75e15
-
 fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Kin	58b19460
+
+fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Session::arms_of_known	52dc6836
+
+fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Session::arms_shared	43a4e91a
+
+fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Session::in_type	97db239e
+
+fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Session::in_type_at_arm	a5aa8abb
+
+fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Session::is_whole	0b5bbd36
+
+fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Session::kin	4441d3c7
+
+fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Session::members_in_type	f2bcea9e
+
+fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Session::narrowed	7dde8460
+
+fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Session::narrowed_at_arm	f33199f2
+
+fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Session::narrowed_parts	fba239e7
+
+fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Session::narrowed_to_arm	1b9ccdbb
+
+fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Session::pairs_in_type	7af21df3
+
+fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Session::part_by_part	47a61355
+
+fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Session::parts_in_type	ed104869
+
+fvqvyyn4	n7ntmxj9:src/interp/kin.rs	Session::settled	29d75e15
 
 fvqvyyn4	n7ntmxj9:src/interp/parts.rs	AskedOf	314cffa4
 
 fvqvyyn4	n7ntmxj9:src/interp/parts.rs	AskedParts	8ca0b917
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::all_asked	b9ee03d7
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::asked_at	48b21aff
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::asked_here	ee427bce
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::asked_of_each	28e92686
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::asked_of_member	1064df71
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::asked_parts	87d96548
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::asked_under	6036e720
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::asks_whole	ce493a7d
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::fields_of	36ff15ca
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::held_by	ccfdf1a2
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::is_at_arm	8df76042
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::is_sum	aecaf42e
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::is_variant	3fde2444
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::made_at	1cbb889a
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::of_type	b3a57368
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::optional_is	ac964bd6
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::optional_made	d42335ea
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::optional_part	c7d377c6
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::optional_sort_of	c562329d
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::parts_given	b2c0ec1b
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::read_at_its_arm	2672b1cf
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::read_field	f7ef1aa7
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::read_part	0d63795e
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::read_tuple_index	119c8a3b
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::read_variant_field	e98f47a9
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::record_made	683945bc
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::said_by_part	f72de416
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::says	1d9c11c2
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::says_all	11d22f78
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::says_of	d7525a74
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::says_whole	e56534c1
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::sum_arm	72ac8ccc
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::sum_arms	dcef8f2e
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::sum_is	5e5921df
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::sum_made	4dee4458
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::sum_part	da76390c
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::tuple_made	1863f962
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::variant_made	d1901be4
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::variants_of	e3103755
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::walked	c9aa4941
-
-fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Interpreting::walked_members	04fa6f54
 
 fvqvyyn4	n7ntmxj9:src/interp/parts.rs	OnPath	4a3ecc1b
 
@@ -14984,6 +14902,88 @@ fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Says::path	ebbf7172
 
 fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Says::stepped	320ebafa
 
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::all_asked	b9ee03d7
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::asked_at	48b21aff
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::asked_here	ee427bce
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::asked_of_each	28e92686
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::asked_of_member	1064df71
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::asked_parts	87d96548
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::asked_under	6036e720
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::asks_whole	ce493a7d
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::fields_of	36ff15ca
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::held_by	ccfdf1a2
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::is_at_arm	8df76042
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::is_sum	aecaf42e
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::is_variant	3fde2444
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::made_at	1cbb889a
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::of_type	b3a57368
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::optional_is	ac964bd6
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::optional_made	d42335ea
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::optional_part	c7d377c6
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::optional_sort_of	c562329d
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::parts_given	b2c0ec1b
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::read_at_its_arm	2672b1cf
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::read_field	f7ef1aa7
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::read_part	0d63795e
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::read_tuple_index	119c8a3b
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::read_variant_field	e98f47a9
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::record_made	683945bc
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::said_by_part	f72de416
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::says	1d9c11c2
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::says_all	11d22f78
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::says_of	d7525a74
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::says_whole	e56534c1
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::sum_arm	72ac8ccc
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::sum_arms	dcef8f2e
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::sum_is	5e5921df
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::sum_made	4dee4458
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::sum_part	da76390c
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::tuple_made	1863f962
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::variant_made	d1901be4
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::variants_of	e3103755
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::walked	c9aa4941
+
+fvqvyyn4	n7ntmxj9:src/interp/parts.rs	Session::walked_members	04fa6f54
+
 fvqvyyn4	n7ntmxj9:src/interp/parts.rs	field_arms	0d4eada7
 
 fvqvyyn4	n7ntmxj9:src/interp/parts.rs	is_of_members	263ae203
@@ -14999,10 +14999,6 @@ fvqvyyn4	n7ntmxj9:src/interp/session.rs	<ReadAt as Clone>::clone	016700b8
 fvqvyyn4	n7ntmxj9:src/interp/session.rs	<ReadAt as PartialEq>::eq	4e5fa0e5
 
 fvqvyyn4	n7ntmxj9:src/interp/session.rs	<Repr as Clone>::clone	dbfebb20
-
-fvqvyyn4	n7ntmxj9:src/interp/session.rs	Interpreting::value	251f8e33
-
-fvqvyyn4	n7ntmxj9:src/interp/session.rs	Interpreting::value_or_failed	3cefcb5e
 
 fvqvyyn4	n7ntmxj9:src/interp/session.rs	Meaning	ac119c5c
 
@@ -15040,6 +15036,10 @@ fvqvyyn4	n7ntmxj9:src/interp/session.rs	ReadAt	ccba7808
 
 fvqvyyn4	n7ntmxj9:src/interp/session.rs	Repr	9979d880
 
+fvqvyyn4	n7ntmxj9:src/interp/session.rs	Session::value	251f8e33
+
+fvqvyyn4	n7ntmxj9:src/interp/session.rs	Session::value_or_failed	3cefcb5e
+
 fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	<FamilyFailed as Clone>::clone	b6f30323
 
 fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	<FamilyFailed as From<Why>>::from	f55bf47c
@@ -15050,51 +15050,51 @@ fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	FamilyFailed	d6b5eac4
 
 fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	FamilyOf	c369c185
 
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::arm_at	3cfd481a
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::arm_of	e562ab3e
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::data	252cdec8
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::data_sort	f0505480
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::declare	65456a57
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::enumerated	f525a94b
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::family	69036e40
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::fold	16e39a25
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::framed_with	163ace20
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::laid_part_ty	92d33ca0
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::layout	f841133a
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::made	51f2a56e
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::opaque_sort	a1638c0c
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::part_at	cc7c2e92
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::shape	47f2a224
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::shape_of	5e4795c5
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::sort_of	23ad6557
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::sorts_by	f2f5e04c
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::write	4eb74e8b
-
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Interpreting::write_map	92fc12c2
-
 fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	LaidArm	4c79f137
 
 fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	LaidPart	b35a7daf
 
 fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Layout	f815f80a
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::arm_at	3cfd481a
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::arm_of	e562ab3e
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::data	252cdec8
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::data_sort	f0505480
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::declare	65456a57
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::enumerated	f525a94b
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::family	69036e40
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::fold	16e39a25
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::framed_with	163ace20
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::laid_part_ty	92d33ca0
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::layout	f841133a
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::made	51f2a56e
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::opaque_sort	a1638c0c
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::part_at	cc7c2e92
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::shape	47f2a224
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::shape_of	5e4795c5
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::sort_of	23ad6557
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::sorts_by	f2f5e04c
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::write	4eb74e8b
+
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Session::write_map	92fc12c2
 
 fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	Shape	c11fa0d0
 
@@ -15114,9 +15114,9 @@ fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	SortKey	36951d46
 
 fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	SortsBy	aebc8f66
 
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	at_args	1bdbe83b
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	at_args	e1565408
 
-fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	field_at	5102ee5f
+fvqvyyn4	n7ntmxj9:src/interp/sorts.rs	field_at	7b705901
 
 fvqvyyn4	n7ntmxj9:src/interp/tuples.rs	By	78b63a13
 
@@ -15228,13 +15228,13 @@ g31hnkxc	n7ntmxj9:src/interp/handles.rs	HeldRule::new	cc185831
 
 g31hnkxc	n7ntmxj9:src/interp/handles.rs	HeldRule::of_every	daa3bec6
 
-g31hnkxc	n7ntmxj9:src/interp/step.rs	Interpreting::before_of_any	2dd0aece
+g31hnkxc	n7ntmxj9:src/interp/step.rs	Session::before_of_any	2dd0aece
 
-g31hnkxc	n7ntmxj9:src/interp/step.rs	Interpreting::before_of_every	8ec4e715
+g31hnkxc	n7ntmxj9:src/interp/step.rs	Session::before_of_every	8ec4e715
 
-g31hnkxc	n7ntmxj9:src/interp/step.rs	Interpreting::of_each_instance	75485a7c
+g31hnkxc	n7ntmxj9:src/interp/step.rs	Session::of_each_instance	75485a7c
 
-g31hnkxc	n7ntmxj9:src/interp/step.rs	Interpreting::rule_before	db20e7bc
+g31hnkxc	n7ntmxj9:src/interp/step.rs	Session::rule_before	db20e7bc
 
 g34n4gfh	har4b06b:src/prover.rs	VerifiedReturns	98a9143f
 
@@ -16046,7 +16046,7 @@ h196jf54	qg8jwzjv:src/forms.rs	FlowHead	1533702b
 
 h1chjyp2	n7ntmxj9:src/interp/handles.rs	HeldRule::at_start	f89e2d59
 
-h1chjyp2	n7ntmxj9:src/interp/step.rs	Interpreting::starts	a675c076
+h1chjyp2	n7ntmxj9:src/interp/step.rs	Session::starts	a675c076
 
 h1k1fnt3	qg8jwzjv:src/outline.rs	File::folder_lines	085f4e2e
 
@@ -16150,9 +16150,9 @@ h6ygd7pf	n7ntmxj9:src/interp/plan.rs	StepPlan::of_definition	39dd4110
 
 h6ygd7pf	n7ntmxj9:src/interp/plan.rs	StepPlan::step	21d9e5bb
 
-h6ygd7pf	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::collect_said	bd05feb3
+h6ygd7pf	n7ntmxj9:src/interp/precondition.rs	Session::collect_said	bd05feb3
 
-h6ygd7pf	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::left_said	ec40f2f4
+h6ygd7pf	n7ntmxj9:src/interp/precondition.rs	Session::left_said	ec40f2f4
 
 h6ygd7pf	n7ntmxj9:src/interp/precondition.rs	is_known	4af7ee7d
 
@@ -16162,49 +16162,7 @@ h6ygd7pf	n7ntmxj9:src/interp/step.rs	Argued	005a179c
 
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Argued::bound	a28808b9
 
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting::is_member	1ece3ced
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting::rule_in	60ae5493
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting::standing_of	871140bc
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting::state_rule	e6f9016d
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting::state_term	18a0adf7
-
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, DefinitionRefinement<'m>>>::still_meets	20d79d4b
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::answered	76b8c6a4
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::as_interface	50d4ac42
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::assume_events	8c242c7e
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::assume_step_laws	135cebaf
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::assume_step_laws_read	de1e821b
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::atom_count	b42e7ab0
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::callee_frame_of	ee47b370
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::definition_call_rules	ede722ed
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::event_tags	4179eed5
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::find_left	15ca372c
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::finish_definition	7260cb0c
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::finish_step_event	62991f56
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::has_unkept_atoms_since	a5bdde00
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::has_waiting_made_reads	e654451b
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::intercept_made_call	b0c7f2d3
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::is_read_beside	c7515aed
 
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::keeps	bec8ed87
 
@@ -16212,51 +16170,15 @@ h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::kept_after	
 
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::kept_of_any	f7e7daaf
 
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::left_meets	e56ab054
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::left_typed	a0f4b74e
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::made_args	5c126360
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::made_call	9279a1f4
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::made_call_failed	ca4528f8
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::made_len	27dbc72d
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::made_nested_calls	adad1ba1
-
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::occasion	4d185ec3
 
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::occasion_on	03280a64
 
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::op_rule_frame	2edfaf5d
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::register_later_calls	16bec0ac
-
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::serves	7c55e85e
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::states_calls	244c60fa
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::step_answers	3100f217
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::step_goes	9471aaee
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::step_guard	53774879
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::stepped	eb9823ef
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::take	47e591bc
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::take_definition	fcf360d3
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::take_step	2571dd18
-
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::untaken_by	110c61d8
 
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, Promised<'m>>>::keeps_op	5df3faef
 
-h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, Promised<'m>>>::op_rule_after	f5d7e928
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, Promised<'m>>>::op_rule_after	c01800f6
 
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, Refinement<'m>>>::still_meets	23f0852f
 
@@ -16265,6 +16187,84 @@ h6ygd7pf	n7ntmxj9:src/interp/step.rs	LaterCall	92a066fb
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Occurs	e64d3338
 
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	Parts	950d4e7d
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::answered	76b8c6a4
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::as_interface	50d4ac42
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::assume_events	8c242c7e
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::assume_step_laws	135cebaf
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::assume_step_laws_read	de1e821b
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::atom_count	b42e7ab0
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::callee_frame_of	ee47b370
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::definition_call_rules	ede722ed
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::event_tags	4179eed5
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::find_left	15ca372c
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::finish_definition	7260cb0c
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::finish_step_event	62991f56
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::has_unkept_atoms_since	a5bdde00
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::has_waiting_made_reads	e654451b
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::intercept_made_call	b0c7f2d3
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::is_member	1ece3ced
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::is_read_beside	c7515aed
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::left_meets	e56ab054
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::left_typed	a0f4b74e
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::made_args	5c126360
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::made_call	9279a1f4
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::made_call_failed	ca4528f8
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::made_len	27dbc72d
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::made_nested_calls	adad1ba1
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::op_rule_frame	2edfaf5d
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::register_later_calls	16bec0ac
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::rule_in	60ae5493
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::standing_of	871140bc
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::state_rule	e6f9016d
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::state_term	18a0adf7
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::states_calls	48c7d085
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::step_answers	3100f217
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::step_goes	9471aaee
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::step_guard	53774879
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::stepped	eb9823ef
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::take	47e591bc
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::take_definition	fcf360d3
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::take_step	2571dd18
+
+h6ygd7pf	n7ntmxj9:src/interp/step.rs	Session::untaken_by	110c61d8
 
 h6ygd7pf	n7ntmxj9:src/interp/step.rs	bind_result	e9e87960
 
@@ -17432,9 +17432,9 @@ hvmmxg73	ym64b9sr:src/scope.rs	Covered::parts	b94b66b2
 
 hvp06d65	n7ntmxj9:src/interp/turns.rs	Done	70ce315a
 
-hvp06d65	n7ntmxj9:src/interp/turns.rs	Interpreting<W, Across<'m, H>>::does	64206968
+hvp06d65	n7ntmxj9:src/interp/turns.rs	Session::does	64206968
 
-hvp06d65	n7ntmxj9:src/interp/turns.rs	Interpreting<W, Across<'m, H>>::named_calls	344950a9
+hvp06d65	n7ntmxj9:src/interp/turns.rs	Session::named_calls	344950a9
 
 hvpb9x3s	46e774mr:src/whose.rs	Fails	04f9575b
 
@@ -17834,15 +17834,15 @@ j9vycgx1	46e774mr:src/design.rs	FolderPath::shown	544a6f4d
 
 j9vycgx1	46e774mr:src/design.rs	ShownFolder	6293e738
 
-ja4q9jp9	n7ntmxj9:src/interp/calls.rs	Interpreting::call_recursive	e74ca421
+ja4q9jp9	n7ntmxj9:src/interp/calls.rs	Session::call_recursive	e74ca421
 
-ja4q9jp9	n7ntmxj9:src/interp/calls.rs	Interpreting::call_under	b1fe85af
+ja4q9jp9	n7ntmxj9:src/interp/calls.rs	Session::call_under	b1fe85af
 
 ja4q9jp9	n7ntmxj9:src/interp/calls.rs	has_reducible_recursive_arg	bf9d33ab
 
-ja4q9jp9	n7ntmxj9:src/interp/session.rs	Interpreting::is_inducting	dfa5d58e
+ja4q9jp9	n7ntmxj9:src/interp/session.rs	Session::is_inducting	dfa5d58e
 
-ja4q9jp9	n7ntmxj9:src/interp/session.rs	Interpreting::uses_induction	f6afb5f6
+ja4q9jp9	n7ntmxj9:src/interp/session.rs	Session::uses_induction	f6afb5f6
 
 jah0b89c	s8an18b8:src/model/impact.rs	ImpactGraph::attribute_targets	62579218
 
@@ -19150,9 +19150,9 @@ kpry1571	6x2qb4ms:src/layout.rs	Layout::take_from	3a0391f6
 
 kqdwbs25	3w7e0emq:src/laws.rs	<Instances as Steps>::settle	ea2fb9e2
 
-kqfsfeyv	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::ensure_taking	3842a8c9
+kqfsfeyv	n7ntmxj9:src/interp/step.rs	Session::ensure_taking	3842a8c9
 
-kqfsfeyv	n7ntmxj9:src/interp/step.rs	Interpreting<W, Across<'m, H>>::init_step	05013f31
+kqfsfeyv	n7ntmxj9:src/interp/step.rs	Session::init_step	87384e43
 
 kqgevghd	brwbsx4t:src/ledger.rs	Row::render	2dd1fcdb
 
@@ -20082,15 +20082,15 @@ mm5f0p7h	46e774mr:src/repo.rs	PlainPath::path	365b5906
 
 mmk3ya7t	s8an18b8:src/model/effects.rs	Effects::of	6eb477f9
 
-mn4thbh2	n7ntmxj9:src/interp/step.rs	Interpreting::in_initial	3242dec3
+mn4thbh2	n7ntmxj9:src/interp/step.rs	Session::in_initial	3242dec3
 
-mn4thbh2	n7ntmxj9:src/interp/step.rs	Interpreting::is_initial	d78741de
+mn4thbh2	n7ntmxj9:src/interp/step.rs	Session::is_initial	d78741de
 
-mn4thbh2	n7ntmxj9:src/interp/step.rs	Interpreting::of_each_instance	75485a7c
+mn4thbh2	n7ntmxj9:src/interp/step.rs	Session::of_each_instance	75485a7c
 
-mn4thbh2	n7ntmxj9:src/interp/step.rs	Interpreting::one_initial	75037068
+mn4thbh2	n7ntmxj9:src/interp/step.rs	Session::one_initial	75037068
 
-mn4thbh2	n7ntmxj9:src/interp/step.rs	Interpreting::starts	a675c076
+mn4thbh2	n7ntmxj9:src/interp/step.rs	Session::starts	a675c076
 
 mn5425bb	brwbsx4t:src/world.rs	path_overlaps	f9b47979
 
@@ -21422,40 +21422,6 @@ ps7r28ce	n7ntmxj9:src/interp/precondition.rs	CallIndex	04785a19
 
 ps7r28ce	n7ntmxj9:src/interp/precondition.rs	CallRule	f79f2477
 
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::build_call_rules	b08e586a
-
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::call_checks	da23bf74
-
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::collect_body	29e2f24f
-
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::collect_bool_post	e7c61d22
-
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::collect_equal	bf0a949c
-
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::collect_left	e84f45ab
-
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::collect_match	b383cf69
-
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::collect_members	11d8acb5
-
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::collect_negated	4ab62061
-
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::collect_order	28bd56f9
-
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::collect_positive	ee43f843
-
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::compare_bounds	11df5af8
-
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::finish_pre_scope	7a7345e9
-
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::promote_defs_to_bounds	deca3696
-
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::register_deterministic_made_calls	84e4f1ed
-
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::register_made_in_term	d51d4e12
-
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::resolve_post_var	3c9fb2a6
-
 ps7r28ce	n7ntmxj9:src/interp/precondition.rs	MAX_BOUNDS_PER_VAR	5d2d15f4
 
 ps7r28ce	n7ntmxj9:src/interp/precondition.rs	MAX_NAMED_DEPTH	a253d03f
@@ -21471,6 +21437,40 @@ ps7r28ce	n7ntmxj9:src/interp/precondition.rs	PostVar	8510c296
 ps7r28ce	n7ntmxj9:src/interp/precondition.rs	PreScope	7f1ef245
 
 ps7r28ce	n7ntmxj9:src/interp/precondition.rs	PreScope::new	c6f71af4
+
+ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Session::build_call_rules	b08e586a
+
+ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Session::call_checks	34310649
+
+ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Session::collect_body	29e2f24f
+
+ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Session::collect_bool_post	e7c61d22
+
+ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Session::collect_equal	bf0a949c
+
+ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Session::collect_left	e84f45ab
+
+ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Session::collect_match	b383cf69
+
+ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Session::collect_members	11d8acb5
+
+ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Session::collect_negated	4ab62061
+
+ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Session::collect_order	28bd56f9
+
+ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Session::collect_positive	ee43f843
+
+ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Session::compare_bounds	11df5af8
+
+ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Session::finish_pre_scope	7a7345e9
+
+ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Session::promote_defs_to_bounds	deca3696
+
+ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Session::register_deterministic_made_calls	84e4f1ed
+
+ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Session::register_made_in_term	d51d4e12
+
+ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Session::resolve_post_var	3c9fb2a6
 
 ps7r28ce	n7ntmxj9:src/interp/precondition.rs	SynthPostKey	dd714484
 
@@ -21706,11 +21706,11 @@ pvn92ttt	qg8jwzjv:src/forms.rs	free	f65ca3ba
 
 pvwp9781	s8an18b8:src/model/machine.rs	process_events	1c623eeb
 
-pw9626ny	n7ntmxj9:src/interp/step.rs	Interpreting::activate_held	7be155f7
+pw9626ny	n7ntmxj9:src/interp/step.rs	Session::activate_held	7be155f7
 
-pw9626ny	n7ntmxj9:src/interp/step.rs	Interpreting::give_deferred	63f16d63
+pw9626ny	n7ntmxj9:src/interp/step.rs	Session::give_deferred	63f16d63
 
-pw9626ny	n7ntmxj9:src/interp/step.rs	Interpreting::held_rule_truth	b8b5c9bc
+pw9626ny	n7ntmxj9:src/interp/step.rs	Session::held_rule_truth	b8b5c9bc
 
 pwcn5a0k	brwbsx4t:src/finding.rs	<ModelFinding as Merge>::merge	1d4ac72b
 
@@ -22776,11 +22776,11 @@ qva8b802	n7ntmxj9:src/interp/session.rs	<NamedCall as Clone>::clone	bf0b54b1
 
 qva8b802	n7ntmxj9:src/interp/session.rs	NamedCall	b860c21e
 
-qva8b802	n7ntmxj9:src/interp/turns.rs	Interpreting::named_call	fdc78558
+qva8b802	n7ntmxj9:src/interp/turns.rs	Session::call_done	0c281b3d
 
-qva8b802	n7ntmxj9:src/interp/turns.rs	Interpreting<W, Across<'m, H>>::call_done	0c281b3d
+qva8b802	n7ntmxj9:src/interp/turns.rs	Session::named_call	fdc78558
 
-qva8b802	n7ntmxj9:src/interp/turns.rs	Interpreting<W, Across<'m, H>>::named_len	6665d2c5
+qva8b802	n7ntmxj9:src/interp/turns.rs	Session::named_len	6665d2c5
 
 qvc6ejwp	4wycjk5d:src/ids.rs	IdsRow::under	70663767
 
@@ -22864,7 +22864,7 @@ qy9a5151	s8an18b8:src/model/machine.rs	Build::held	f21e930c
 
 qyer52ev	szc3skfa:src/asks.rs	Asking::record	9473d5a3
 
-qyksg2gy	n7ntmxj9:src/interp/step.rs	Interpreting::starts	a675c076
+qyksg2gy	n7ntmxj9:src/interp/step.rs	Session::starts	a675c076
 
 qzzb9dq3	szc3skfa:src/asks.rs	Records	565c7ccc
 
@@ -25168,7 +25168,7 @@ tstv075m	n7ntmxj9:src/eval/mod.rs	Eval::timer	c54c6afa
 
 tstv075m	n7ntmxj9:src/eval/mod.rs	Eval::written	0ba9cd08
 
-tstv075m	n7ntmxj9:src/interp/binders.rs	Interpreting::is_unique	8802dd84
+tstv075m	n7ntmxj9:src/interp/binders.rs	Session::is_unique	8802dd84
 
 tstv075m	n7ntmxj9:src/interp/binders.rs	tests::empty_match_asks_the_domain_like_first_holding	04f896bc
 
@@ -25182,67 +25182,37 @@ tstv075m	n7ntmxj9:src/interp/ends.rs	Ends::or	54cbd3f7
 
 tstv075m	n7ntmxj9:src/interp/ends.rs	Ends::to	4df59c56
 
-tstv075m	n7ntmxj9:src/interp/ends.rs	Interpreting<Evaluator<'m, V>, Over>::ends	a03d38e0
+tstv075m	n7ntmxj9:src/interp/ends.rs	Session<Evaluator<'m, V>>::ends	a03d38e0
 
-tstv075m	n7ntmxj9:src/interp/ends.rs	Interpreting<Evaluator<'m, V>, Over>::ends_said	7214d2ee
+tstv075m	n7ntmxj9:src/interp/ends.rs	Session<Evaluator<'m, V>>::ends_said	7214d2ee
 
-tstv075m	n7ntmxj9:src/interp/ends.rs	Interpreting<Evaluator<'m, V>, Over>::least_at	ae9eafc5
+tstv075m	n7ntmxj9:src/interp/ends.rs	Session<Evaluator<'m, V>>::least_at	ae9eafc5
 
-tstv075m	n7ntmxj9:src/interp/ends.rs	Interpreting<Evaluator<'m, V>, Over>::most_at	dd4aacd1
+tstv075m	n7ntmxj9:src/interp/ends.rs	Session<Evaluator<'m, V>>::most_at	dd4aacd1
 
-tstv075m	n7ntmxj9:src/interp/ends.rs	Interpreting<Evaluator<'m, V>, Over>::numbers_at	f5be170b
+tstv075m	n7ntmxj9:src/interp/ends.rs	Session<Evaluator<'m, V>>::numbers_at	f5be170b
 
-tstv075m	n7ntmxj9:src/interp/evaluate.rs	Interpreting<Evaluator<'m, V>, Over>::attribute_written	83d1c266
+tstv075m	n7ntmxj9:src/interp/evaluate.rs	Session<Evaluator<'m, V>>::attribute_written	83d1c266
 
-tstv075m	n7ntmxj9:src/interp/evaluate.rs	Interpreting<Evaluator<'m, V>, Over>::call_value	43831e9f
+tstv075m	n7ntmxj9:src/interp/evaluate.rs	Session<Evaluator<'m, V>>::call_value	43831e9f
 
-tstv075m	n7ntmxj9:src/interp/evaluate.rs	Interpreting<Evaluator<'m, V>, Over>::declared_values	3db29e20
+tstv075m	n7ntmxj9:src/interp/evaluate.rs	Session<Evaluator<'m, V>>::declared_values	3db29e20
 
-tstv075m	n7ntmxj9:src/interp/evaluate.rs	Interpreting<Evaluator<'m, V>, Over>::evaluated	7d2c18e0
+tstv075m	n7ntmxj9:src/interp/evaluate.rs	Session<Evaluator<'m, V>>::evaluated	7d2c18e0
 
-tstv075m	n7ntmxj9:src/interp/evaluate.rs	Interpreting<Evaluator<'m, V>, Over>::holds_rule	7a1c9ffa
+tstv075m	n7ntmxj9:src/interp/evaluate.rs	Session<Evaluator<'m, V>>::holds_rule	7a1c9ffa
 
-tstv075m	n7ntmxj9:src/interp/evaluate.rs	Interpreting<Evaluator<'m, V>, Over>::holds_with	eac45084
+tstv075m	n7ntmxj9:src/interp/evaluate.rs	Session<Evaluator<'m, V>>::holds_with	eac45084
 
-tstv075m	n7ntmxj9:src/interp/evaluate.rs	Interpreting<Evaluator<'m, V>, Over>::in_goal	8bf47869
+tstv075m	n7ntmxj9:src/interp/evaluate.rs	Session<Evaluator<'m, V>>::in_goal	8bf47869
 
-tstv075m	n7ntmxj9:src/interp/evaluate.rs	Interpreting<Evaluator<'m, V>, Over>::is_of	c5af0fce
+tstv075m	n7ntmxj9:src/interp/evaluate.rs	Session<Evaluator<'m, V>>::is_of	c5af0fce
 
-tstv075m	n7ntmxj9:src/interp/evaluate.rs	Interpreting<Evaluator<'m, V>, Over>::refines	4cfae2d9
+tstv075m	n7ntmxj9:src/interp/evaluate.rs	Session<Evaluator<'m, V>>::refines	4cfae2d9
 
-tstv075m	n7ntmxj9:src/interp/evaluate.rs	Interpreting<Evaluator<'m, V>, Over>::whole_of	946f1b96
+tstv075m	n7ntmxj9:src/interp/evaluate.rs	Session<Evaluator<'m, V>>::whole_of	946f1b96
 
 tstv075m	n7ntmxj9:src/interp/handles.rs	Entity::ty	2e6bf116
-
-tstv075m	n7ntmxj9:src/interp/machine.rs	Interpreting::carried	ef85e162
-
-tstv075m	n7ntmxj9:src/interp/machine.rs	Interpreting::carries	18ddb839
-
-tstv075m	n7ntmxj9:src/interp/machine.rs	Interpreting::carries_test	c239020a
-
-tstv075m	n7ntmxj9:src/interp/machine.rs	Interpreting::case_holds	a03868d5
-
-tstv075m	n7ntmxj9:src/interp/machine.rs	Interpreting::chosen	2f40de13
-
-tstv075m	n7ntmxj9:src/interp/machine.rs	Interpreting::chosen_is	f3536490
-
-tstv075m	n7ntmxj9:src/interp/machine.rs	Interpreting::event_fields	876c220e
-
-tstv075m	n7ntmxj9:src/interp/machine.rs	Interpreting::event_value	3314d352
-
-tstv075m	n7ntmxj9:src/interp/machine.rs	Interpreting::fin	5b0e1a74
-
-tstv075m	n7ntmxj9:src/interp/machine.rs	Interpreting::guard	afb75c98
-
-tstv075m	n7ntmxj9:src/interp/machine.rs	Interpreting::in_states	65769de4
-
-tstv075m	n7ntmxj9:src/interp/machine.rs	Interpreting::leaves	021fd0e8
-
-tstv075m	n7ntmxj9:src/interp/machine.rs	Interpreting::pair_taken	f5e32978
-
-tstv075m	n7ntmxj9:src/interp/machine.rs	Interpreting::served_carries	fb50f6b2
-
-tstv075m	n7ntmxj9:src/interp/machine.rs	Interpreting::step_carries	d5dbb097
 
 tstv075m	n7ntmxj9:src/interp/machine.rs	Interpreting<W, OverMachine<'m, 'b>>::holds_taking	8d2763c4
 
@@ -25256,13 +25226,43 @@ tstv075m	n7ntmxj9:src/interp/machine.rs	PairTaken	b55855f3
 
 tstv075m	n7ntmxj9:src/interp/machine.rs	PairTaken::holds	7583bfe7
 
+tstv075m	n7ntmxj9:src/interp/machine.rs	Session::carried	ef85e162
+
+tstv075m	n7ntmxj9:src/interp/machine.rs	Session::carries	18ddb839
+
+tstv075m	n7ntmxj9:src/interp/machine.rs	Session::carries_test	c239020a
+
+tstv075m	n7ntmxj9:src/interp/machine.rs	Session::case_holds	a03868d5
+
+tstv075m	n7ntmxj9:src/interp/machine.rs	Session::chosen	2f40de13
+
+tstv075m	n7ntmxj9:src/interp/machine.rs	Session::chosen_is	f3536490
+
+tstv075m	n7ntmxj9:src/interp/machine.rs	Session::event_fields	876c220e
+
+tstv075m	n7ntmxj9:src/interp/machine.rs	Session::event_value	3314d352
+
+tstv075m	n7ntmxj9:src/interp/machine.rs	Session::fin	5b0e1a74
+
+tstv075m	n7ntmxj9:src/interp/machine.rs	Session::guard	afb75c98
+
+tstv075m	n7ntmxj9:src/interp/machine.rs	Session::in_states	65769de4
+
+tstv075m	n7ntmxj9:src/interp/machine.rs	Session::leaves	021fd0e8
+
+tstv075m	n7ntmxj9:src/interp/machine.rs	Session::pair_taken	f5e32978
+
+tstv075m	n7ntmxj9:src/interp/machine.rs	Session::served_carries	fb50f6b2
+
+tstv075m	n7ntmxj9:src/interp/machine.rs	Session::step_carries	d5dbb097
+
 tstv075m	n7ntmxj9:src/interp/machine.rs	guard_why	157e6503
 
 tstv075m	n7ntmxj9:src/interp/machine.rs	opened_body	f8310866
 
 tstv075m	n7ntmxj9:src/interp/machine.rs	opened_rule	0f4f8d92
 
-tstv075m	n7ntmxj9:src/interp/parts.rs	Interpreting::carried_field	50a833d9
+tstv075m	n7ntmxj9:src/interp/parts.rs	Session::carried_field	50a833d9
 
 tstv075m	n7ntmxj9:src/interp/session.rs	<Made as PartialEq>::eq	b84e75ef
 
@@ -25280,65 +25280,9 @@ tstv075m	n7ntmxj9:src/interp/session.rs	Inlined	bcbd73cc
 
 tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting	64ec2fb9
 
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::assume	09257215
+tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::at_case	8bdb3a9d
 
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::at_case	7eca0618
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::call_types	75eb1f8d
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::clear_goal	566cea07
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::depth	32b63f3b
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::field_ty	4f458cf2
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::generic	cfcd1fa5
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::gives_contract	7b2d4e30
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::has_entity	256b57cd
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::head	7b3022e6
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::in_law	47c8ad5c
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::innermost	e3eb0538
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::innermost_mut	ac638138
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::inside	e916416e
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::instance_ty	f5994d48
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::interface_types	12d2aa1b
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::layers	c476e2e6
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::layers_mut	a5465c0c
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::makes_calls	a4077cdd
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::moments	57dc063e
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::of_a_goal	5c3b3ef8
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::plan	2367c0a7
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::reads_into	aa9d0772
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::resolved	8dba9480
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::truth_ty	2236306d
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::type_args	deabb5a9
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::type_is	c24cfd49
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::unmeant	ef70a93e
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::within	bd8806e1
-
-tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::wrote	269592af
+tstv075m	n7ntmxj9:src/interp/session.rs	Interpreting::of_a_goal	053a1f3f
 
 tstv075m	n7ntmxj9:src/interp/session.rs	Layer	2b1fc295
 
@@ -25353,6 +25297,64 @@ tstv075m	n7ntmxj9:src/interp/session.rs	MadeAt	330e09c8
 tstv075m	n7ntmxj9:src/interp/session.rs	MadeFunc	1b474e1f
 
 tstv075m	n7ntmxj9:src/interp/session.rs	NamedCall	b860c21e
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session	588dd9a8
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::assume	09257215
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::call_types	75eb1f8d
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::clear_goal	566cea07
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::depth	32b63f3b
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::field_ty	4f458cf2
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::generic	cfcd1fa5
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::gives_contract	7b2d4e30
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::has_entity	256b57cd
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::head	7b3022e6
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::in_law	47c8ad5c
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::innermost	e3eb0538
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::innermost_mut	ac638138
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::inside	e916416e
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::instance_ty	f5994d48
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::interface_types	12d2aa1b
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::layers	c476e2e6
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::layers_mut	a5465c0c
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::makes_calls	a4077cdd
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::moments	57dc063e
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::plan	88e3eafe
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::reads_into	aa9d0772
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::resolved	8dba9480
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::truth_ty	2236306d
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::type_args	deabb5a9
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::type_is	c24cfd49
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::unmeant	ef70a93e
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::within	bd8806e1
+
+tstv075m	n7ntmxj9:src/interp/session.rs	Session::wrote	269592af
 
 tstv075m	n7ntmxj9:src/interp/session.rs	Triggered	7f4a0b58
 
@@ -25764,7 +25766,7 @@ vbm50gjk	m18fgyva:src/trace.rs	tests::a_machine_whose_field_combinations_pass_th
 
 vbw4gps2	4wycjk5d:src/merge.rs	cell	33bf72d5
 
-vce5enns	n7ntmxj9:src/interp/turns.rs	Interpreting::turn	f0ddaffc
+vce5enns	n7ntmxj9:src/interp/turns.rs	Session::turn	f0ddaffc
 
 vcr97qz2	nx80506c:src/ops.rs	Ordered::flipped	ef658947
 
@@ -26024,7 +26026,7 @@ vns2ytdd	3w7e0emq:src/build.rs	Question::add_givens	8f42e836
 
 vp12r2ej	46e774mr:src/versioned.rs	PartVersion	1c36b93e
 
-vpabtayv	n7ntmxj9:src/interp/atoms.rs	Interpreting::atom	6e3e705a
+vpabtayv	n7ntmxj9:src/interp/atoms.rs	Session::atom	6e3e705a
 
 vpabtayv	n7ntmxj9:src/interp/handles.rs	CallAt::unmade	a124caec
 
@@ -26212,9 +26214,9 @@ w3745xfs	n7ntmxj9:src/interp/case/run.rs	Cases::moved	78da89ed
 
 w3745xfs	n7ntmxj9:src/interp/case/run.rs	Cases::stood	3a8af076
 
-w3745xfs	n7ntmxj9:src/interp/step.rs	Interpreting::step_removed	5b364756
+w3745xfs	n7ntmxj9:src/interp/step.rs	Session::step_removed	5b364756
 
-w3745xfs	n7ntmxj9:src/interp/step.rs	Interpreting::step_replaced	ecd6eff0
+w3745xfs	n7ntmxj9:src/interp/step.rs	Session::step_replaced	ecd6eff0
 
 w3c6z3sm	m18fgyva:src/trace.rs	tests::a_state_whose_only_way_out_never_opens_is_a_deadlock	0abf8de2
 
@@ -26658,9 +26660,9 @@ wh931vk7	brwbsx4t:src/oblige.rs	Asked::ask	df815b44
 
 whrbb0q3	m18fgyva:src/checker.rs	successors	ff659355
 
-wj2e1x2e	n7ntmxj9:src/interp/forms.rs	Interpreting::logic	1f05ca76
+wj2e1x2e	n7ntmxj9:src/interp/forms.rs	Session::logic	1f05ca76
 
-wj2e1x2e	n7ntmxj9:src/interp/forms.rs	Interpreting::negated_truth	9d081c45
+wj2e1x2e	n7ntmxj9:src/interp/forms.rs	Session::negated_truth	9d081c45
 
 wjjpest8	brwbsx4t:src/run.rs	GoalFilter	365c35e9
 
@@ -28238,9 +28240,9 @@ y8r213tv	e1xj4csb:src/numbers.rs	Numbers::untold	41fde67e
 
 y8vhcaj3	46e774mr:src/repo.rs	Unreadable::file	c858e45d
 
-y99dkf99	n7ntmxj9:src/interp/turns.rs	Interpreting::made_where	ea0db547
+y99dkf99	n7ntmxj9:src/interp/turns.rs	Session::made_where	ea0db547
 
-y99dkf99	n7ntmxj9:src/interp/turns.rs	Interpreting::writer	fe8eb888
+y99dkf99	n7ntmxj9:src/interp/turns.rs	Session::writer	fe8eb888
 
 y99dkf99	n7ntmxj9:src/interp/turns.rs	Turn	c3cd6b6f
 
@@ -28418,39 +28420,39 @@ yj80fmnd	z0ys07xq:src/end.rs	Printed::excerpt	001dbe89
 
 yj80fmnd	z0ys07xq:src/end.rs	PrintedExcerpt	280b0779
 
-yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Interpreting::assume_verified_return_refinements	849badde
+yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Session::assume_verified_return_refinements	849badde
 
-yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Interpreting::call_contract	c47777e0
+yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Session::call_contract	c47777e0
 
-yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Interpreting::contract_applied	d55ab5cb
+yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Session::contract_applied	d55ab5cb
 
-yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Interpreting::reads_by_law	6049450c
-
-yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Interpreting::law_given	a1ac9877
-
-yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Interpreting::laws_defined	fceadc19
-
-yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Interpreting::laws_given	f9a2bb27
-
-yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Interpreting::promise_given	8bc77090
-
-yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Interpreting::promise_given_at_calls	9dfd74c9
-
-yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Interpreting::promised_at	27cc6a4f
-
-yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Interpreting::promised_call	75d4c225
-
-yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Interpreting::promised_of	838b0a18
-
-yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Interpreting::stated_laws_at	431835c2
-
-yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Interpreting::stated_laws_at::MOST	6b49f27b
-
-yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Interpreting::stated_laws_given	427eb193
-
-yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Interpreting::std_laws_given	e6106934
+yjgdwmpt	n7ntmxj9:src/interp/calls.rs	Session::reads_by_law	6049450c
 
 yjgdwmpt	n7ntmxj9:src/interp/laws.rs	LawTable::is_promised	fcba7588
+
+yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Session::law_given	a1ac9877
+
+yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Session::laws_defined	fceadc19
+
+yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Session::laws_given	f9a2bb27
+
+yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Session::promise_given	8bc77090
+
+yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Session::promise_given_at_calls	9dfd74c9
+
+yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Session::promised_at	27cc6a4f
+
+yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Session::promised_call	75d4c225
+
+yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Session::promised_of	838b0a18
+
+yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Session::stated_laws_at	431835c2
+
+yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Session::stated_laws_at::MOST	6b49f27b
+
+yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Session::stated_laws_given	427eb193
+
+yjgdwmpt	n7ntmxj9:src/interp/laws.rs	Session::std_laws_given	e6106934
 
 yjgdwmpt	n7ntmxj9:src/interp/laws.rs	StatedLaw	d1460b2a
 
@@ -28460,9 +28462,9 @@ yjgdwmpt	n7ntmxj9:src/interp/laws.rs	StatedLaw::values_at	daada719
 
 yjgdwmpt	n7ntmxj9:src/interp/laws.rs	promises_of_others	fe97e809
 
-yjgdwmpt	n7ntmxj9:src/interp/session.rs	Interpreting::give_laws	7c787c6f
+yjgdwmpt	n7ntmxj9:src/interp/session.rs	Session::give_laws	7c787c6f
 
-yjgdwmpt	n7ntmxj9:src/interp/session.rs	Interpreting::give_std_laws	9a4011ed
+yjgdwmpt	n7ntmxj9:src/interp/session.rs	Session::give_std_laws	9a4011ed
 
 yjgdwmpt	n7ntmxj9:src/interp/session.rs	Trusted::gives_stated	dfaeac42
 
@@ -28848,7 +28850,7 @@ z4n99qpy	qg8jwzjv:src/fold.rs	ItemFold::spread	57d81d7f
 
 z513d8pz	tyxavpnq:src/visit.rs	VisitEnum	33db0634
 
-z5kwd1w3	n7ntmxj9:src/interp/binders.rs	Interpreting::coerced	4896e2a4
+z5kwd1w3	n7ntmxj9:src/interp/binders.rs	Session::coerced	4896e2a4
 
 z5ne6ftg	vmsscg2n:src/lib.rs	imaged	26d81a51
 

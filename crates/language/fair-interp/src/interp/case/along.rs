@@ -428,7 +428,7 @@ impl<'m> Cases<'_, 'm> {
         &self,
         (along, rule): (&Along<'m>, Contract<'m>),
         (s, w): (
-            &mut super::run::Session<'m, H>,
+            &mut super::run::OverStep<'m, H>,
             &mut Evaluator<'m, super::run::InRun<'m>>,
         ),
         machines: &[(usize, MachineRef<'m>)],

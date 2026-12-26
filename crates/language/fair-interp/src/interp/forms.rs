@@ -33,8 +33,7 @@ use super::interpreted::{Kept, KnownAs, Once};
 use super::laws::Head;
 use super::machine::opened_body;
 use super::session::{
-    BoundLocals, CallReading, Interpreting, LocalBound, Meaning, Meant, Opens, ReadAt, Repr,
-    Standing, Truthful,
+    BoundLocals, CallReading, LocalBound, Meaning, Meant, Opens, ReadAt, Repr, Session, Truthful,
 };
 use super::sorts::{FamilyOf, Shape};
 use super::theory::{Theory, World};
@@ -175,7 +174,7 @@ pub(super) fn law_plan_of(rule: Contract<'_>, most: usize) -> SkolemPlan<'_> {
     })
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// Lowers a skolemized pure rule at goal level: creates a goal-level atom
     /// for each peeled variable, assumes each peeled guard, and returns the
     /// truth of the remaining body.
