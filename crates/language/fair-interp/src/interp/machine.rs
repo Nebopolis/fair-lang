@@ -385,7 +385,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// The value an event binds to a local of its pattern: a variant's
     /// value as the event type `on`, an op's input as its type `ty`.
-    fn event_value(
+    pub(super) fn event_value(
         &mut self,
         event: Event,
         (on, ty): (TyId, TyId),

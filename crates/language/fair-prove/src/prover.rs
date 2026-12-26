@@ -35,6 +35,10 @@ use crate::verdict::{
     Blocker, Concluded, Decided, Evidence, Fits, ModelReads, NoStart, Verdict, Witness,
 };
 
+mod recorded;
+
+pub use recorded::MayBe;
+
 /// Decides a goal by computing it, with nothing beyond the design read.
 struct ByEval<'a> {
     eval: Eval<'a>,
@@ -1675,7 +1679,7 @@ impl<'a> Prover<'a> {
         if let GoalForms::CanTake(asked) = &goal.0
             && let goal::Taken::Machine(step) = asked.step
             && matches!(&verdict, Verdict::Undecided(why) if !matches!(why, Blocker::Unmet(_)))
-            && small::is_taken(step, self.within, self.limits.taken_steps())
+            && small::taking(step, self.within, self.limits.taken_steps(), |_| ()).is_some()
         {
             let ruled = self.ruled(self.limits.work_budget(), |budget, trusted| {
                 BySolver::over(self, budget, trusted).can_take(asked, true)

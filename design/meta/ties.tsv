@@ -497,7 +497,7 @@
 0qehb2ev	46e774mr:src/severity.rs	Severity::NOTE	carries	worker	2300deb4.50f5ce72
 0qehb2ev	46e774mr:src/severity.rs	Severity::WARNING	carries	worker	2300deb4.baf59fc5
 0qehb2ev	46e774mr:src/severity.rs	Severity::is_gap	carries	worker	2300deb4.c76a8752
-0r14fdd7	m18fgyva:src/trace.rs	TraceState::allowed	carries	worker	5e7c20e2.307b2ec4
+0r14fdd7	m18fgyva:src/trace.rs	TraceState::check_transition	carries	worker
 0r971vdv	4wycjk5d:src/merge.rs	Pick	carries	worker
 0rg05q5d	szc3skfa:src/kind.rs	Types::sum	carries	worker	46447da3.524610f0
 0rmstm5s	3w7e0emq:src/questions_tests.rs	a_question_searched_again_is_searched_as_owing_every_term_alone	tests	worker	161545e4.c4f495d9	a second search answers as it would alone
@@ -654,7 +654,7 @@
 0wcpmmh9	s8an18b8:src/model/finite.rs	count_span_fits	carries	worker	eb777a98.43eb0dc1
 0wp7jwtr	3w7e0emq:src/answer.rs	<Unknown as From<OutOfRange>>::from	carries	worker	c867043f.b5134794
 0wsjfzkb	har4b06b:src/small.rs	Silence	carries	worker	f429a8a8.1f1be3e9
-0wys7ep7	m18fgyva:src/trace.rs	tests::a_step_to_more_states_than_are_followed_is_cut_where_its_record_holds_none_of_them	tests	worker	7a1b69c1.2801af6a
+0wys7ep7	m18fgyva:src/checker/tests.rs	a_step_to_more_states_than_are_followed_is_cut_where_its_record_holds_none_of_them	tests	worker	7a1b69c1.2801af6a
 0x8gh01z	n7ntmxj9:src/eval/mod.rs	Eval::apply	carries	worker	5dcb8e40.983ab6e7	the one meaning, evaluated
 0x8gh01z	n7ntmxj9:src/eval/mod.rs	Eval::apply_callable	carries	worker	5dcb8e40.10d98a34	the one meaning, evaluated
 0x8gh01z	n7ntmxj9:src/eval/mod.rs	Eval::call	carries	worker	5dcb8e40.54b45ed4	the one meaning, evaluated
@@ -678,6 +678,7 @@
 0xam68xr	pp3wztrb:src/settled.rs	Settled::settle	carries	worker	1eeb26ee.7f86abb8
 0xam68xr	pp3wztrb:src/tests.rs	an_open_fact_below_takes_the_answer_once	tests	worker	1eeb26ee.611cbbe3	decision: an open fact below takes one answer, and the next settle is a conflict
 0ycqn0a5	z0ys07xq:src/run.rs	tests::whole_stdout_returns_whole_output_on_success_and_refuses_cut_or_failed_runs	tests	worker	71ddc0ca.1b95c85a	decision: Cut or failed output is not whole.
+0yekkn4j	m18fgyva:src/trace.rs	TraceFieldValue::written	carries	worker
 0yhxcp5n	tg5w6s9t:tests/all/declares.rs	a_stated_row_finding_keeps_its_key_when_its_line_moves	tests	worker	4464377c.010943a2	relied_on: a finding about a row is known by the row and not by its line
 0z2w7zy6	n7ntmxj9:src/interp/session.rs	OtherModel	carries	worker	20b56a7a.c5b5458f	a handle of another model
 0z2w7zy6	n7ntmxj9:src/interp/session.rs	tests::over_machine_refuses_a_machine_of_another_model	tests	worker	20b56a7a.7b4bfc4f	decision: a_session_reads_one_model
@@ -1220,7 +1221,6 @@
 1gs90hfq	6x2qb4ms:src/scope.rs	PlaceTakes::take	carries	worker	bab285ca.231875e1
 1gs90hfq	6x2qb4ms:src/scope.rs	Wants	carries	worker	bab285ca.5a23eb19
 1gs90hfq	6x2qb4ms:src/scope.rs	Wants::as_str	carries	worker	bab285ca.9de11ce6
-1gwbpjt2	m18fgyva:src/fields.rs	taken_in	carries	worker	abb25698.ee4f7da4
 1j4bwwrm	qg8jwzjv:src/file.rs	Language::new	carries	worker	3284fd2a.06c3fb35
 1j5z89ng	fpyqczw9:src/smt.rs	Writer::question	carries	worker	c59789ea.5d0f66ee
 1jd99t0c	6x2qb4ms:src/scope.rs	Finder::member	carries	worker	8afacc01.be6b35ee
@@ -1480,7 +1480,8 @@
 1y470d9x	szc3skfa:src/kind.rs	Types::stated_of	carries	worker	e2792de3.bbf8541a
 1y470d9x	szc3skfa:src/kind.rs	Types::subst	carries	worker	e2792de3.de2d1320
 1y470d9x	szc3skfa:src/lib.rs	SignedFiles::field_ty	carries	worker	e2792de3.8d65faa4
-1y8bz9aj	m18fgyva:src/fields.rs	said	carries	worker	5b33a465.0e1ad144
+1y8bz9aj	m18fgyva:src/trace.rs	TraceState::check_transition	carries	worker
+1y8bz9aj	m18fgyva:src/trace.rs	listed	carries	worker
 1yd5pw1k	k9fnwmfc:src/stood.rs	Events::named	carries	worker	62792552.91c0b4b2
 1ydd0vcm	brwbsx4t:src/cost.rs	Reading::tolerated	carries	worker	cb47af29.6e9e3835
 1ydd0vcm	brwbsx4t:src/tests/cost.rs	a_tolerance_accepts_the_finding_it_names_and_no_other	tests	worker	cb47af29.722cf1f4	decision: a tolerance covers only the breach it names
@@ -1488,7 +1489,7 @@
 1z057rev	har4b06b:src/lower/steps/ends.rs	close	carries	worker
 1z7amcnb	z01p8b9c:src/app.rs	report_machine	carries	worker	aace804a.707284d8
 1zc4gry2	m18fgyva:src/checker.rs	is_within	carries	worker	4c24641f.e3be2ab1
-1zc4gry2	m18fgyva:src/trace.rs	tests::a_machine_starts_and_goes_on_only_where_its_record_can_be	tests	worker	4c24641f.25266276
+1zc4gry2	m18fgyva:src/checker/tests.rs	a_machine_starts_and_goes_on_only_where_its_record_can_be	tests	worker	4c24641f.25266276
 1zcz2spv	qg8jwzjv:src/store.rs	<Member as Written>::written	carries	worker	36e3f0c4.79ff6ca2
 1zcz2spv	qg8jwzjv:src/store.rs	<Name as Written>::written	carries	worker	36e3f0c4.85b7dc5f
 1zcz2spv	qg8jwzjv:src/store.rs	Written	carries	worker	36e3f0c4.017a12c1
@@ -1837,7 +1838,6 @@
 2k6t9q5s	kz9hhsqm:src/base.rs	expand_diagnosed	carries	worker	43df765b.03ac2042
 2k6t9q5s	kz9hhsqm:src/base.rs	expand_diagnosed::diags	carries	worker	43df765b.8e1436d1
 2kgnera5	s8an18b8:src/model/finite.rs	StateExpr::after	carries	worker	9236c105.a9a7a67e
-2kgnera5	m18fgyva:src/trace.rs	tests::a_call_reads_the_state_the_calls_before_it_in_its_step_left	tests	worker	9236c105.3ba03bc1
 2kq7y2sc	n7ntmxj9:src/interp/session.rs	GaveRead	carries	worker	9d70b97b.953b7018	reads that wait for the step's calls
 2kq7y2sc	n7ntmxj9:src/interp/session.rs	MadeRead	carries	worker	9d70b97b.27877695	reads that wait for the step's calls
 2kz3z6zd	qg8jwzjv:src/outline.rs	<BodyLine as Child>::place	carries	worker	050a1cbd.1e1a3618
@@ -1898,7 +1898,7 @@
 2rg5w72m	qg8jwzjv:src/forms.rs	RecordHead	carries	worker	24c94d85.1b2ecfb8
 2rg5w72m	qg8jwzjv:src/forms.rs	record_head_shape	carries	worker	24c94d85.2fc7511a
 2rpyf6a0	m18fgyva:src/trace.rs	one_known	carries	worker	bf613301.1ef79f2c
-2rpyf6a0	m18fgyva:src/trace.rs	tests::a_name_that_two_machines_end_in_names_neither	tests	worker	bf613301.66cd4904
+2rpyf6a0	m18fgyva:tests/traces.rs	a_name_that_two_machines_end_in_names_neither	tests	worker	bf613301.66cd4904
 2s7texr1	n7ntmxj9:src/cost.rs	Arms	carries	worker	faa89233.3bc2db15	the arms a truth allows
 2s7texr1	n7ntmxj9:src/cost.rs	Arms::named	carries	worker	faa89233.7519175d	the arms a truth allows
 2s8ge0bh	s8an18b8:src/model/reach.rs	Reached::body	carries	worker	2755e402.a2d845f9
@@ -2006,7 +2006,6 @@
 2ykqw4g6	s8an18b8:src/std_items/role.rs	InterpRole	carries	worker	1556a169.8cc00848
 2ykqw4g6	s8an18b8:src/std_items/role.rs	ModelRole	carries	worker	1556a169.37201c30
 2yynfd7w	z0ys07xq:tests/os_invariants.rs	process_run_verdicts_stop_stdin_and_stream_panic_cleanup	tests	worker	ed26133c.381fc7c2	corner_case: A run whose reader panics leaves its stop.
-2zxqzarf	m18fgyva:src/trace.rs	path_matches	carries	worker	4d80eee6.6cac6dd7
 2zxy29by	z0ys07xq:src/edge.rs	LinesOf::next_as	carries	worker	03718a79.a3c510b8
 300d6d01	z0ys07xq:src/end.rs	End::succeeded	carries	worker	37645d50.eaa87e57
 30whjjz0	qg8jwzjv:src/parsed.rs	Parsed::holds	carries	worker	1193fb3c.9dc5e3ba
@@ -2016,6 +2015,7 @@
 3141y8ds	z0ys07xq:src/tree.rs	<WorkingTree as FilesWrite>::write_files	carries	worker	d4ee660e.bb18e107
 3141y8ds	z0ys07xq:src/tree.rs	NoRoot	carries	worker	d4ee660e.c92b0f51
 314k9n6s	qg8jwzjv:src/rules.rs	Start::optional	carries	worker	042bef09.afb10ae0
+31m6qhgt	tg5w6s9t:src/judge.rs	StepFit	carries	worker
 31sv5c0p	s8an18b8:src/model/place.rs	Reach::frame	carries	worker	ee1e5fcf.2e3d1133
 31sv5c0p	s8an18b8:src/model/place.rs	ReachAt::frame	carries	worker	ee1e5fcf.a422307f
 31xd05s4	tsvfx1ns:src/deliver.rs	ScopeRule::named	carries	worker	9a904505.533faf05
@@ -2085,8 +2085,8 @@
 352qssbt	brwbsx4t:src/machines.rs	ask	carries	worker	f58cb5c9.7900adcb
 352qssbt	brwbsx4t:src/machines.rs	reach	carries	worker	f58cb5c9.6a80ef90
 3577gczc	har4b06b:src/prover.rs	Sought::unsettled	carries	worker	1a90a3ff.2296fcb3
-366wmm2h	m18fgyva:src/trace.rs	tests::builtin_checker_detects_deadlock_and_non_terminal_trap_cycle	tests	worker	7d92ce27.11b1cc62	relied_on: a state with no way on is a deadlock and a loop with no way out is told
-36cnavz4	m18fgyva:src/trace.rs	tests::a_call_reads_the_state_the_calls_before_it_in_its_step_left	tests	worker	225fc4ad.3ba03bc1
+366wmm2h	m18fgyva:src/checker/tests.rs	builtin_checker_detects_deadlock_and_non_terminal_trap_cycle	tests	worker	7d92ce27.11b1cc62	relied_on: a state with no way on is a deadlock and a loop with no way out is told
+36cnavz4	m18fgyva:tests/traces.rs	a_call_reads_the_state_the_calls_before_it_in_its_step_left	tests	worker	225fc4ad.3ba03bc1
 36rqerhd	mms2tcb1:Pick your way in		page	worker
 36wze6m5	k9fnwmfc:src/ops.rs	Elab::compare	carries	worker	987fd0f3.f404c69d
 37ezzqjk	szc3skfa:src/fit/compare.rs	arms	carries	worker	05eed487.6ef2ee50
@@ -2656,7 +2656,7 @@
 4dbfspps	tyxavpnq:src/facts.rs	named::word	carries	worker	3e4d0640.421eff9c
 4dh2kdjq	46e774mr:src/near.rs	closest	carries	worker	f725dc4e.e569e820
 4dh2kdjq	46e774mr:tests/base_invariants.rs	identifiers_enums_edit_distance_and_oid	tests	worker	f725dc4e.730cb8a3	relied_on: near names are found within a third, and each id reads back
-4dqf8an0	m18fgyva:src/trace.rs	tests::a_violation_only_through_a_guard_the_model_does_not_read_is_not_decided	tests	worker	5a41cf86.bb8b4e78
+4dqf8an0	m18fgyva:src/checker/tests.rs	a_violation_only_through_a_guard_the_model_does_not_read_is_not_decided	tests	worker	5a41cf86.bb8b4e78
 4e0p442g	brwbsx4t:src/asking.rs	Asking	carries	worker	41be962b.38a9d9aa
 4e0p442g	brwbsx4t:src/asking.rs	Asking::findings	carries	worker	41be962b.9d1cee93
 4e0p442g	brwbsx4t:src/asking.rs	Asking::of	carries	worker	41be962b.19829778
@@ -2948,6 +2948,31 @@
 4yadx710	z01p8b9c:src/app/tests.rs	a_scoped_check_fails_on_what_lies_below_its_folder_and_on_a_file_left_out	tests	worker	c5d643a7.5d6f727d
 4yb03pwk	3w7e0emq:src/theory.rs	Budget::full	carries	worker	46cee510.c95929aa
 4yb03pwk	3w7e0emq:src/theory.rs	Budget::with_limit	carries	worker	46cee510.17e010bb
+4ydp65rp	har4b06b:src/lower/across.rs	may_be	carries	worker
+4ydp65rp	har4b06b:src/prover/recorded.rs	MayBe	carries	worker
+4ydp65rp	har4b06b:src/prover/recorded.rs	Prover::may_be	carries	worker
+4ydp65rp	n7ntmxj9:src/interp/readback.rs	ReadBack<W, Across<'m, H>>::is_recorded	carries	worker
+4ydp65rp	n7ntmxj9:src/interp/recorded.rs	Recorded::is_as_before	carries	worker
+4ydp65rp	n7ntmxj9:src/interp/recorded.rs	Recorded::is_kept_between	carries	worker
+4ydp65rp	n7ntmxj9:src/interp/recorded.rs	Recorded::without_after	carries	worker
+4ydp65rp	n7ntmxj9:src/interp/recorded.rs	Session::is_recorded	carries	worker
+4ydp65rp	n7ntmxj9:src/interp/recorded.rs	Session::is_told	carries	worker
+4ydp65rp	n7ntmxj9:src/interp/recorded.rs	Session::told_value	carries	worker
+4ydp65rp	tg5w6s9t:src/judge.rs	<Judge as fmt::Debug>::fmt	carries	worker
+4ydp65rp	tg5w6s9t:src/judge.rs	Design::judge	carries	worker
+4ydp65rp	tg5w6s9t:src/judge.rs	Judge	carries	worker
+4ydp65rp	tg5w6s9t:src/judge.rs	Judge::judge	carries	worker
+4ydp65rp	tg5w6s9t:src/judge.rs	Judge::judge_new	carries	worker
+4ydp65rp	tg5w6s9t:src/judge.rs	Judge::machines	carries	worker
+4ydp65rp	tg5w6s9t:src/judge.rs	Judge::not_left	carries	worker
+4ydp65rp	tg5w6s9t:src/judge.rs	Judge::refused	carries	worker
+4ydp65rp	tg5w6s9t:src/judge.rs	Judging	carries	worker
+4ydp65rp	m18fgyva:tests/traces.rs	a_call_reads_the_state_the_calls_before_it_in_its_step_left	tests	worker	9236c105.3ba03bc1
+4ydp65rp	m18fgyva:tests/traces.rs	a_count_is_held_to_its_value_however_large	tests	worker
+4ydp65rp	m18fgyva:tests/traces.rs	a_field_an_effect_sets_from_what_its_event_brings_is_held_to_it	tests	worker	edee7d0e.98469193
+4ydp65rp	m18fgyva:tests/traces.rs	a_field_another_machine_writes_is_not_held_to_what_a_step_before_left	tests	worker
+4ydp65rp	m18fgyva:tests/traces.rs	a_guard_is_held_to_the_values_its_event_brings	tests	worker
+4ydp65rp	m18fgyva:tests/traces.rs	a_rule_over_two_fields_after_the_step_is_held_to_both	tests	worker	929ff0e8.0367a507
 4ykvxwhv	brwbsx4t:src/check.rs	ShownFinding::code	carries	worker	da34e1cc.8ad4f7f9
 4ys2kdbv	brwbsx4t:src/cost.rs	rank	carries	worker	cf34d30d.8ad0a034
 4z53t7aw	qg8jwzjv:src/rules.rs	Start::then	carries	worker	27e74382.259baeec
@@ -3316,7 +3341,6 @@
 613kk4jn	qg8jwzjv:src/outline.rs	Outline::under	carries	worker	33b715e4.0033b478
 61w3r7d0	a4v9xr0s:src/format.rs	UnreadJson	carries	worker	7fa32433.ee26a65c
 624cctgs	nx80506c:src/handles.rs	expand_domain	carries	worker	b07b3c2d.1071b023
-62736kqw	m18fgyva:src/fields.rs	known	carries	worker	0abb22c5.02dfcf5e
 62rr54hf	ym64b9sr:src/fixture.rs	CRATE	carries	worker	cda8efd6.7e60278a
 62rr54hf	ym64b9sr:src/fixture.rs	CRATE_LAYERS	carries	worker	cda8efd6.06e848a1
 62rr54hf	ym64b9sr:src/fixture.rs	CrateCode	carries	worker	cda8efd6.29867d1d
@@ -3388,9 +3412,6 @@
 64ct1896	46e774mr:src/verdict.rs	CheckEnd::of_tree	carries	worker	44b9a019.72b7c4b6
 64kghjrs	a4v9xr0s:src/format.rs	<Spelt as Format>::read	carries	worker	cb74f87e.43ebbf4d
 64sa0rqc	4wycjk5d:src/edit.rs	EditRequest	carries	worker	cdb787dc.5aacb4c0
-650nv9dm	m18fgyva:src/fields.rs	Known	carries	worker	50fac7b7.e88d7821
-650nv9dm	m18fgyva:src/fields.rs	known	carries	worker	50fac7b7.02dfcf5e
-650nv9dm	m18fgyva:src/fields.rs	read_as	carries	worker	50fac7b7.aa6bafec
 656vpqdx	3w7e0emq:src/search.rs	Run	carries	worker	2028922a.fc94cc0a
 65d4k9y3	har4b06b:src/prover.rs	Prover::at_small_values	carries	worker	0b815a24.246e6dc5
 65nge8es	4wycjk5d:src/presence.rs	Presence	carries	worker	6ba6a35e.ba783487
@@ -3431,6 +3452,7 @@
 69001zm9	nx80506c:src/build.rs	BuiltRef::narrows	carries	worker	eba0acbd.3418e455
 69001zm9	nx80506c:src/forms.rs	equated_of	carries	worker	eba0acbd.4bef16b1
 690hcb8g	s8an18b8:src/model/surface.rs	Argument	carries	worker	d95a2e9f.fb2f2c8b
+698p5b26	m18fgyva:src/trace.rs	CoveringTraces	carries	worker
 69bxr4y7	s8an18b8:src/model/start.rs	MachineRef::starts_with	carries	worker	6ad87898.4fea5b57
 69bxr4y7	s8an18b8:src/model/start.rs	Modelled::rests_with	carries	worker	6ad87898.423c561a
 69bxr4y7	s8an18b8:src/model/start.rs	Modelled::start_of	carries	worker	6ad87898.e7c6d85a
@@ -3598,7 +3620,7 @@
 6qf1xfer	z01p8b9c:src/main.rs	main	carries	worker	06a7a7fb.614322e7
 6qf1xfer	ywca9pze:Exit codes		page	worker
 6qgwjner	m18fgyva:src/trace.rs	TraceState::check_event	carries	worker	eae7152c.7fbb7dd5
-6qgwjner	m18fgyva:src/trace.rs	tests::lowers_checks_and_verifies_jsonl_traces_with_coverage_and_actions	tests	worker	eae7152c.41f54840	relied_on: an unknown field, an unmodeled action and a jump are each told
+6qgwjner	m18fgyva:tests/traces.rs	an_action_a_field_and_a_state_the_design_does_not_have_there_are_told	tests	worker	eae7152c.41f54840	relied_on: an unknown field, an unmodeled action and a jump are each told
 6qvtvc7r	brwbsx4t:src/codes.rs	KINDS	carries	worker	5a4679e1.a1fd6d78
 6r1nr3j5	6x2qb4ms:src/layout.rs	<Aliases as Cycles>::CODE	carries	worker	0df70a87.9fcad8e9
 6r1nr3j5	6x2qb4ms:src/layout.rs	<Aliases as Cycles>::says	carries	worker	0df70a87.ec522cb9
@@ -3763,6 +3785,15 @@
 6yba76kq	46e774mr:tests/base_invariants.rs	commit_origin_design_files_repo_dir_resolve_and_memory_files	tests	worker	3ec18d49.e73877d1	relied_on: a write gives the next revision with exactly the paths that changed
 6yckrbtz	har4b06b:src/lower/steps.rs	Level	carries	worker	12021423.21ad9f50
 6yckrbtz	har4b06b:src/lower/steps.rs	Level::admits	carries	worker	12021423.eca6cdbc
+6ygp8n7k	n7ntmxj9:src/interp/recorded.rs	NotRead	carries	worker
+6ygp8n7k	n7ntmxj9:src/interp/recorded.rs	field_of	carries	worker
+6ygp8n7k	n7ntmxj9:src/interp/recorded.rs	fields_of	carries	worker
+6ygp8n7k	n7ntmxj9:src/interp/recorded.rs	read_as	carries	worker
+6ygp8n7k	n7ntmxj9:src/interp/recorded.rs	read_field	carries	worker
+6ygp8n7k	n7ntmxj9:src/interp/recorded.rs	unread	carries	worker
+6ygp8n7k	n7ntmxj9:src/interp/recorded.rs	values_of	carries	worker
+6ygp8n7k	n7ntmxj9:src/interp/recorded.rs	values_of_field	carries	worker
+6ygp8n7k	tg5w6s9t:src/judge.rs	Judge::wrong_field	carries	worker
 6ynbwgkn	tsvfx1ns:src/fixture.rs	core	carries	worker	87e13f61.0584395c
 6ynbwgkn	tsvfx1ns:src/read.rs	CORE	carries	worker	87e13f61.8910f70c
 6ynbwgkn	tsvfx1ns:src/read.rs	Std::build_files	carries	worker	87e13f61.6e2f3e3d
@@ -4827,6 +4858,22 @@
 81qndnea	6x2qb4ms:src/codes.rs	tests::takes_spelled_requires_single_non_empty_code_segment	tests	worker	7dbdfd70.a1ce9bf8
 824zt4vs	s8an18b8:src/model/machine.rs	Frame	carries	worker	261027f8.2b8e38fd
 824zt4vs	s8an18b8:src/model/machine.rs	Frame::kept	carries	worker	261027f8.8c54db7e
+828fdf75	n7ntmxj9:src/interp/recorded.rs	Around	carries	worker
+828fdf75	n7ntmxj9:src/interp/recorded.rs	Around::moment	carries	worker
+828fdf75	n7ntmxj9:src/interp/recorded.rs	Of	carries	worker
+828fdf75	n7ntmxj9:src/interp/recorded.rs	Recorded	carries	worker
+828fdf75	n7ntmxj9:src/interp/recorded.rs	Recorded::every	carries	worker
+828fdf75	n7ntmxj9:src/interp/recorded.rs	Recorded::held	carries	worker
+828fdf75	n7ntmxj9:src/interp/recorded.rs	Recorded::input	carries	worker
+828fdf75	n7ntmxj9:src/interp/recorded.rs	Recorded::input_name	carries	worker
+828fdf75	n7ntmxj9:src/interp/recorded.rs	Recorded::inputs	carries	worker
+828fdf75	n7ntmxj9:src/interp/recorded.rs	Recorded::names_input	carries	worker
+828fdf75	n7ntmxj9:src/interp/recorded.rs	Recorded::of	carries	worker
+828fdf75	n7ntmxj9:src/interp/recorded.rs	Recorded::says	carries	worker
+828fdf75	n7ntmxj9:src/interp/recorded.rs	Recorded::step	carries	worker
+828fdf75	n7ntmxj9:src/interp/recorded.rs	Recorded::taken_from	carries	worker
+828fdf75	n7ntmxj9:src/interp/recorded.rs	Recorded::took	carries	worker
+828fdf75	tg5w6s9t:src/judge.rs	StepRecord	carries	worker
 828fsjfv	har4b06b:src/prover.rs	VerifiedReturns	carries	worker	d364f750.f5783574
 828fsjfv	har4b06b:src/prover.rs	VerifiedReturns::new	carries	worker	d364f750.63544e58
 828fsjfv	har4b06b:src/prover.rs	VerifiedReturns::obligation	carries	worker	d364f750.b93937f2
@@ -6101,6 +6148,28 @@ axg779p2	brwbsx4t:src/cost.rs	Limits	carries	worker	3bfd6e67.102917c8
 axg779p2	brwbsx4t:src/cost.rs	Limits::inferred	carries	worker	3bfd6e67.546f68d7
 axh9ddzp	s8an18b8:src/model/mod.rs	Modelled::beside_steps	carries	worker	9c0f0ad9.ad5cf6e8
 axh9ddzp	s8an18b8:src/model/start.rs	MachineRef::gains	carries	worker	9c0f0ad9.f4747be7
+axhvzp38	har4b06b:src/prover/recorded.rs	Prover::filled	carries	worker
+axhvzp38	har4b06b:src/prover/recorded.rs	Prover::run_taking	carries	worker
+axhvzp38	har4b06b:src/small.rs	taking	carries	worker
+axhvzp38	n7ntmxj9:src/interp/case/run.rs	Cases::walked	carries	worker
+axhvzp38	n7ntmxj9:src/interp/case/run.rs	Walked	carries	worker
+axhvzp38	n7ntmxj9:src/interp/readback.rs	ReadBack<W, Across<'m, H>>::filled	carries	worker
+axhvzp38	n7ntmxj9:src/interp/recorded.rs	Filled	carries	worker
+axhvzp38	n7ntmxj9:src/interp/recorded.rs	Session::reads_all	carries	worker
+axhvzp38	n7ntmxj9:src/interp/recorded.rs	Session<Evaluator<'m, V>>::filled	carries	worker
+axhvzp38	n7ntmxj9:src/interp/recorded.rs	Stood	carries	worker
+axhvzp38	n7ntmxj9:src/interp/recorded.rs	Stood::of	carries	worker
+axhvzp38	tg5w6s9t:src/judge/runs.rs	Gathering	carries	worker
+axhvzp38	tg5w6s9t:src/judge/runs.rs	Gathering::add	carries	worker
+axhvzp38	tg5w6s9t:src/judge/runs.rs	Gathering::goes_on	carries	worker
+axhvzp38	tg5w6s9t:src/judge/runs.rs	Gathering::left	carries	worker
+axhvzp38	tg5w6s9t:src/judge/runs.rs	Gathering::search	carries	worker
+axhvzp38	tg5w6s9t:src/judge/runs.rs	Gathering::searches	carries	worker
+axhvzp38	tg5w6s9t:src/judge/runs.rs	Gathering::takes	carries	worker
+axhvzp38	tg5w6s9t:src/judge/runs.rs	Gathering::transition	carries	worker
+axhvzp38	tg5w6s9t:src/judge/runs.rs	Judge::filled	carries	worker
+axhvzp38	tg5w6s9t:src/judge/runs.rs	Judge::runs	carries	worker
+axhvzp38	tg5w6s9t:src/judge/runs.rs	RunFound::begins	carries	worker
 axt8rt88	har4b06b:src/verdict.rs	Uncomputed	carries	worker	e1a86a58.81c62843
 axt8rt88	har4b06b:src/verdict.rs	Uncomputed::of	carries	worker	e1a86a58.4281c4c8
 axt8rt88	har4b06b:src/verdict.rs	What	carries	worker	e1a86a58.206b2151
@@ -6402,6 +6471,7 @@ bp72tyhf	6x2qb4ms:src/scope.rs	Finder::failed_instance	carries	worker	d1d26115.b
 bp7km8gv	3w7e0emq:src/theory.rs	<Budget as batsat::Callbacks>::stop	carries	worker	d07da00a.29c11402
 bp7km8gv	3w7e0emq:src/theory.rs	Budget::spent	carries	worker	d07da00a.14086e97
 bpsm8san	n7ntmxj9:src/interp/precondition.rs	callee_may_ask	carries	worker	b0e003f5.99eebe6f
+bq1z4fcy	tg5w6s9t:src/judge/runs.rs	Runs	carries	worker
 bq33zwje	3w7e0emq:src/questions_tests.rs	givens_that_only_a_stated_fact_shows_absurd_prove	tests	worker	720d0fa4.b93ec94e	the same givens refute without the one that breaks them and prove with it
 bqgb3xnq	46e774mr:src/codes.rs	DeclaredCode::is_always_error	carries	worker	901c1e5c.20566cc0
 bqjkccvp	ym64b9sr:src/kinds.rs	Kind::ships	carries	worker	64122973.dbf0366f
@@ -6737,6 +6807,7 @@ c6gg3wk7	kz9hhsqm:src/role.rs	role	carries	worker	08cd5ec7.df8bc367
 c6gg3wk7	kz9hhsqm:src/role.rs	role::ALL	carries	worker	08cd5ec7.3beaa1ad
 c6gg3wk7	kz9hhsqm:src/role.rs	role::WORDS	carries	worker	08cd5ec7.6b709cf1
 c6gg3wk7	kz9hhsqm:src/role.rs	role::word	carries	worker	08cd5ec7.05824a59
+c73x6c5j	m18fgyva:src/trace.rs	TraceState::check_transition	carries	worker
 c795pm6n	z0ys07xq:src/socket.rs	UserSocket::bind	carries	worker	1234c542.548d7d72
 c795pm6n	z0ys07xq:src/socket.rs	ready_short_dir	carries	worker	1234c542.3e8a36e8
 c795pm6n	z0ys07xq:src/socket.rs	tests::a_short_socket_directory_serves_only_closed_and_owned_by_its_owner	tests	worker	1234c542.a1044924
@@ -6894,6 +6965,7 @@ cgmwddha	6x2qb4ms:src/layout.rs	Payload	carries	worker	70a77fb9.8a6367a0
 chhch51f	tg5w6s9t:src/obligations.rs	Design::machines_of	carries	worker	bc2f5e2d.7368993d
 chhch51f	m18fgyva:tests/unread.rs	a_machine_of_a_design_with_an_error_is_told_and_never_passes	tests	worker	bc2f5e2d.d2f31cdc
 chk1r1bx	tsvfx1ns:src/deliver.rs	KindText	carries	worker	20ede7ff.9ba3e86a
+chsgqvkc	m18fgyva:src/trace.rs	written	carries	worker
 chx2jksd	qg8jwzjv:src/token.rs	Bracketing	carries	worker	5fea55b2.b26e678f
 chx2jksd	qg8jwzjv:src/token.rs	End	carries	worker	5fea55b2.154ab947
 chx2jksd	qg8jwzjv:src/token.rs	End::is_closes	carries	worker	5fea55b2.5c9086eb
@@ -7079,8 +7151,8 @@ d2vf68j8	brwbsx4t:src/run.rs	Drafted::decide	carries	worker	8dca85cf.29dec6a0
 d2vf68j8	brwbsx4t:src/run.rs	Drafted::proved	carries	worker	8dca85cf.58dfc627
 d2vjz08m	ym64b9sr:src/scope.rs	keep	carries	worker	f3149628.9112dd6f
 d2vjz08m	ym64b9sr:src/scope.rs	left_out	carries	worker	f3149628.f224a312
-d2vs3rb3	m18fgyva:src/trace.rs	tests::a_state_left_by_exit_alone_is_no_deadlock_and_no_trap	tests	worker	5015a585.617592ad
-d2vs3rb3	m18fgyva:src/trace.rs	tests::an_exit_open_at_one_value_of_a_field_leaves_the_other_stuck	tests	worker	5015a585.55e5662b
+d2vs3rb3	m18fgyva:src/checker/tests.rs	a_state_left_by_exit_alone_is_no_deadlock_and_no_trap	tests	worker	5015a585.617592ad
+d2vs3rb3	m18fgyva:src/checker/tests.rs	an_exit_open_at_one_value_of_a_field_leaves_the_other_stuck	tests	worker	5015a585.55e5662b
 d34c3y9z	46e774mr:src/design.rs	<DesignPath as FromStr>::Err	carries	worker	18afab6f.7ff05abc
 d34c3y9z	46e774mr:src/design.rs	<DesignPath as FromStr>::from_str	carries	worker	18afab6f.776ca67c
 d39gq7qz	brwbsx4t:src/awaiting.rs	<Awaits as fmt::Display>::fmt	carries	worker	77f8f254.0fb8c25c
@@ -7396,8 +7468,8 @@ dqdg6q4v	qg8jwzjv:src/forms.rs	Gives	carries	worker	e10f8bda.b0fa57a8
 dqdg6q4v	qg8jwzjv:src/forms.rs	OpGives	carries	worker	e10f8bda.861499bc
 dqdg6q4v	qg8jwzjv:src/forms.rs	OpResult	carries	worker	e10f8bda.22d0c3a1
 dqdg6q4v	qg8jwzjv:src/forms.rs	OpTyped	carries	worker	e10f8bda.bf787d25
-dqk83wsf	m18fgyva:src/fields.rs	may_stay	carries	worker	b0b62f5e.259c6059
-dqk83wsf	m18fgyva:src/trace.rs	tests::a_trace_may_stay_only_where_the_machine_does	tests	worker	b0b62f5e.b81c6763
+dqk83wsf	m18fgyva:src/trace.rs	TraceState::check_actions	carries	worker
+dqk83wsf	m18fgyva:tests/traces.rs	a_trace_may_stay_only_where_the_machine_does	tests	worker	b0b62f5e.b81c6763
 dqmr0wgj	46e774mr:src/words.rs	Render::text	carries	worker	0581e469.22e8d582
 dqt9n1fs	pp3wztrb:src/stage_id.rs	MapStageId	carries	worker	6a513795.f30ec370
 dqt9n1fs	pp3wztrb:src/stage_id.rs	MapStageId::Err	carries	worker	6a513795.3b4c6bc2
@@ -7598,7 +7670,6 @@ e01mxc6n	s8an18b8:src/model/finite.rs	record_condition	carries	worker	929ff0e8.1
 e01mxc6n	s8an18b8:src/model/finite.rs	rules_over	carries	worker	929ff0e8.d02f78cf
 e01mxc6n	s8an18b8:src/model/finite.rs	simplify_and	carries	worker	929ff0e8.7e772f38
 e01mxc6n	s8an18b8:src/model/finite.rs	written_only_by	carries	worker	929ff0e8.576d4293
-e01mxc6n	m18fgyva:src/trace.rs	tests::an_update_that_reads_another_field_after_the_step_is_not_read	tests	worker	929ff0e8.0367a507
 e01mxc6n	s8an18b8:tests/model/machine.rs	finite_context_tracks_var_backed_machine_effect_updates_and_true_and_true	tests	worker	929ff0e8.54d2b3b1	corner_case: a machine over a var reads its effects updates
 e0rryyhg	3w7e0emq:src/engine.rs	LOWER_WORK	carries	worker	38711a9f.96c891b3
 e0rryyhg	3w7e0emq:src/engine.rs	Lower::charge	carries	worker	38711a9f.b6022b26
@@ -7740,7 +7811,7 @@ ea5agxmj	3w7e0emq:src/questions_tests.rs	a_bound_the_unit_does_not_fit_is_out_of
 eanvvt4q	nx80506c:src/called.rs	ReadBy::callee	carries	worker	12fffd5d.ad4fd438
 eb46pg2m	s8an18b8:src/model/fixed.rs	Declared<kind::CallableDecl>::unknowns	carries	worker	e9992583.ad4228f2
 ebdeawgt	m18fgyva:src/trace.rs	TraceState::check_transition	carries	worker	684e746a.6fa9e0e8
-ebdeawgt	m18fgyva:src/trace.rs	tests::a_recorded_field_holds_what_the_effects_of_its_step_allow	tests	worker	684e746a.5c64a47b
+ebdeawgt	m18fgyva:tests/traces.rs	a_recorded_field_holds_what_the_effects_of_its_step_allow	tests	worker	684e746a.5c64a47b
 ebnasszr	46e774mr:src/versioned.rs	Clock	carries	worker	734bd3e0.ae9dd10d
 ebnasszr	46e774mr:src/versioned.rs	Clock::now	carries	worker	734bd3e0.4a61b29c
 ec4rr22r	3w7e0emq:src/engine.rs	Question::run_phase	carries	worker	e5062b06.2b215635
@@ -7887,6 +7958,7 @@ eq8nt7gv	vmsscg2n:src/lib.rs	PartialOf	carries	worker	875923c0.3bff824c
 eq8nt7gv	vmsscg2n:src/lib.rs	PartialOf::into_value	carries	worker	875923c0.270554cf
 eq8nt7gv	vmsscg2n:src/lib.rs	PartialOf::whole	carries	worker	875923c0.ab41e953
 eqgevfp1	fyszkwej:tests/lang_base_invariants.rs	file_id_span_and_arena_invariants	tests	worker	8c63a3e8.b584630e	corner_case: two offsets given swapped make one span
+eqn1hqzh	m18fgyva:tests/traces.rs	a_transition_no_run_takes_is_told_of_the_traces_made	tests	worker
 eqwt6ec5	fpyqczw9:src/record.rs	Recorder::machine	carries	worker	9da0a70d.2a0e521f
 eqy9j7sm	tyxavpnq:src/shared.rs	holds_self	carries	worker	98052c25.e4eb4bdf
 eqy9j7sm	tyxavpnq:src/shared.rs	holds_self::<Holds as Visit<'ast>>::visit_type	carries	worker	98052c25.c073b6ec
@@ -8301,7 +8373,7 @@ fevzzd0a	46e774mr:src/__derived.rs	foreign_part	carries	worker	ea2a151c.9be63038
 fevzzd0a	46e774mr:src/__derived.rs	text_part	carries	worker	ea2a151c.02d7da94
 fevzzd0a	46e774mr:src/__derived.rs	then_part	carries	worker	ea2a151c.d5e39900
 feyypzcp	m18fgyva:src/trace.rs	TraceGapKind	carries	worker	5621e0d2.2369b0e8
-feyypzcp	m18fgyva:src/trace.rs	tests::a_guard_over_a_var_is_no_gap_a_fuller_trace_closes	tests	worker	5621e0d2.6fd22a3e
+feyypzcp	m18fgyva:tests/traces.rs	a_guard_over_a_var_is_no_gap_a_fuller_trace_closes	tests	worker	5621e0d2.6fd22a3e
 ffngck9y	z0ys07xq:src/held.rs	Holds	carries	worker	163d6945.414031db
 fgp3hwxg	4wycjk5d:src/is_part.rs	<PartIs as fmt::Display>::fmt	carries	worker	6254db54.fca1187d
 fgp3hwxg	4wycjk5d:src/is_part.rs	IsPart	carries	worker	6254db54.389e322c
@@ -9019,6 +9091,8 @@ g31hnkxc	n7ntmxj9:src/interp/step.rs	Session::rule_before	carries	worker	46e5b21
 g34n4gfh	har4b06b:src/prover.rs	VerifiedReturns	carries	worker	d3e07f56.f5783574
 g3ed2k8z	qg8jwzjv:src/says.rs	SaysParam	carries	worker	ba541ecb.a7d325bd
 g3h5jx5y	46e774mr:src/base_tests.rs	a_literal_keeps_how_it_is_written	tests	worker	682b1e49.55f48807	relied_on: a written number shows its zeros, its point and its exponent as they were written
+g3m71p41	tg5w6s9t:src/judge.rs	Judging::goes	carries	worker
+g3m71p41	m18fgyva:tests/traces.rs	a_machine_stays_only_where_the_values_recorded_leave_the_step_to_no_case	tests	worker
 g41kh98d	brwbsx4t:src/finding.rs	<ModelFinding as Merge>::merge	carries	worker	15d78a31.2580b2a4
 g4zmd070	a4v9xr0s:src/format.rs	Format::read	carries	worker	5041cae4.3718dc5f
 g5k5psk8	z0ys07xq:src/file.rs	<Path as WholeFile>::touch	carries	worker	634daa69.f338c550
@@ -9056,6 +9130,8 @@ ga1js4mj	k9fnwmfc:src/expr.rs	Elab::asked_variant	carries	worker	42484397.816af3
 ga1js4mj	k9fnwmfc:src/expr.rs	Elab::holders	carries	worker	42484397.7f7894a8
 ga1js4mj	k9fnwmfc:src/expr.rs	Elab::members_asked	carries	worker	42484397.2e6d8f75
 gaqjkg6x	46e774mr:src/repo.rs	Unreadable::undecodable	carries	worker	7f3826c2.b816be5a
+gard8snp	tg5w6s9t:src/judge/runs.rs	Fields	carries	worker
+gard8snp	tg5w6s9t:src/judge/runs.rs	RunStep	carries	worker
 gbc9dzpg	tg5w6s9t:src/edit.rs	WrittenIds	carries	worker	56952b25.35d54ae8
 gbc9dzpg	tg5w6s9t:src/edit.rs	WrittenText	carries	worker	56952b25.bb9f0695
 gbc9dzpg	tg5w6s9t:src/edit.rs	WrittenText::fair	carries	worker	56952b25.937b09bc
@@ -9541,6 +9617,10 @@ h5tfps8t	k9fnwmfc:src/bind.rs	Sought::Read	carries	worker	5d83365c.2d905d27
 h5tfps8t	k9fnwmfc:src/bind.rs	Sought::read	carries	worker	5d83365c.a4a5d449
 h5tfps8t	k9fnwmfc:src/bind.rs	Sought::term	carries	worker	5d83365c.89ff3ebb
 h5tfps8t	k9fnwmfc:src/bind.rs	Sought::waits	carries	worker	5d83365c.0c2aa58d
+h5tvec43	n7ntmxj9:src/interp/recorded.rs	<Written as fmt::Display>::fmt	carries	worker
+h5tvec43	n7ntmxj9:src/interp/recorded.rs	Written	carries	worker
+h5tvec43	n7ntmxj9:src/interp/recorded.rs	is_written	carries	worker
+h5tvec43	n7ntmxj9:src/interp/recorded.rs	written_as	carries	worker
 h6240af1	6x2qb4ms:src/symbols.rs	Symbols::exposes_hidden	carries	worker	cf6e31c9.7092c9a9
 h69t9rf5	z0ys07xq:src/disk.rs	tests::ensure_and_shebang_executable_set_bits_matching_read_bits	tests	worker	5ee20aae.854d0ac0	decision: Who may read may run.
 h6gbhhnh	fyszkwej:src/span.rs	between	carries	worker	e0c32d1b.e1afa414
@@ -10203,6 +10283,7 @@ hve40b0d	m18fgyva:src/trace.rs	trace_report	carries	worker	1b72767e.c4bfd641
 hve40b0d	m18fgyva:src/trace.rs	verify_jsonl_trace_file	carries	worker	1b72767e.584256a2
 hve40b0d	m18fgyva:src/trace.rs	verify_jsonl_trace_file_report	carries	worker	1b72767e.837d82e5
 hve40b0d	m18fgyva:src/trace.rs	verify_jsonl_trace_report	carries	worker	1b72767e.265061a0
+hve40b0d	m18fgyva:tests/traces.rs	a_trace_that_takes_every_step_as_the_design_has_it_covers_the_machine	tests	worker
 hve40b0d	fk2ds5t3:Traces		page	worker
 hvmmxg73	ym64b9sr:src/scope.rs	Covered	carries	worker	eec1aff0.70a2f7c3
 hvmmxg73	ym64b9sr:src/scope.rs	Covered::parts	carries	worker	eec1aff0.92a4ceca
@@ -10459,14 +10540,6 @@ jepxa6bm	nx80506c:src/handles.rs	TermRef::written_effects	carries	worker	3f9b039
 jepxa6bm	nx80506c:src/handles.rs	WrittenCall	carries	worker	3f9b0392.536191b1
 jer65kn5	har4b06b:src/verdict.rs	NoStart	carries	worker	a0376760.2438f7fc
 jer65kn5	har4b06b:src/verdict.rs	unstarted	carries	worker	a0376760.e6771701
-jex55g3z	m18fgyva:src/fields.rs	Around	carries	worker	edee7d0e.55f9ef05
-jex55g3z	m18fgyva:src/fields.rs	Taken	carries	worker	edee7d0e.b75a0edf
-jex55g3z	m18fgyva:src/fields.rs	guard_holds	carries	worker	edee7d0e.d1df0f66
-jex55g3z	m18fgyva:src/fields.rs	left_out	carries	worker	edee7d0e.7cd2252d
-jex55g3z	m18fgyva:src/fields.rs	may_be	carries	worker	edee7d0e.bf38f43d
-jex55g3z	m18fgyva:src/fields.rs	read_at	carries	worker	edee7d0e.7a5df795
-jex55g3z	m18fgyva:src/fields.rs	taken	carries	worker	edee7d0e.7a3e231d
-jex55g3z	m18fgyva:src/trace.rs	tests::a_field_an_effect_sets_from_what_its_event_brings_is_held_to_it	tests	worker	edee7d0e.98469193
 jeysrt2s	e1xj4csb:src/numbers.rs	Clash	carries	worker	beb3e22c.9fa319a9
 jeysrt2s	e1xj4csb:src/numbers.rs	Most::is_below	carries	worker	beb3e22c.8dd30338
 jeysrt2s	e1xj4csb:src/numbers.rs	Sums::of	carries	worker	beb3e22c.517fdfdd
@@ -10925,7 +10998,6 @@ jw1chpsf	s8an18b8:src/form.rs	StepOn	carries	worker	49353ccb.480bd5f5
 jw1chpsf	s8an18b8:src/form.rs	StepOn::op	carries	worker	49353ccb.e7239b45
 jw1chpsf	s8an18b8:src/form.rs	StepOn::view	carries	worker	49353ccb.6d792c46
 jw1chpsf	s8an18b8:src/form.rs	StepParts	carries	worker	49353ccb.293240ba
-jw5w0911	m18fgyva:src/fields.rs	may_stay	carries	worker	d0803995.259c6059
 jwk6c89r	46e774mr:src/repo.rs	ConflictMarker::of	carries	worker	5b743236.682fd5f0
 jwnkd1h1	46e774mr:tests/base_invariants.rs	a_refused_path_says_why_it_is_refused	tests	worker	31d000d8.35657988	relied_on: a refused path names the place outside the repository it reaches
 jwnkd1h1	46e774mr:tests/base_invariants.rs	commit_origin_design_files_repo_dir_resolve_and_memory_files	tests	worker	31d000d8.e73877d1	relied_on: a write gives the next revision with exactly the paths that changed
@@ -11191,7 +11263,6 @@ k44as460	z0ys07xq:src/run.rs	LineStart::__fixed	carries	worker	a8673be2.7dde8141
 k44as460	z0ys07xq:src/run.rs	is_line_start	carries	worker	a8673be2.c582082f
 k44as460	z0ys07xq:src/run.rs	tests::line_start_rejects_empty_multiline_and_leading_whitespace	tests	worker	a8673be2.3cf276be	corner_case: A start is one line with no leading blank.
 k456yvf3	46e774mr:src/repo/entry.rs	RepoEntry::files_in	carries	worker	c7d81ae0.1b734fcd
-k4g04tms	m18fgyva:src/fields.rs	read_as	carries	worker	a221e1c6.aa6bafec
 k4hpjs7s	3w7e0emq:src/store/node.rs	Unfolds::generations	carries	worker	68993158.5b2883aa
 k4krjkxr	k9fnwmfc:src/pat.rs	Elab::arms_of	carries	worker	a5511c52.ad5984ac
 k5j61xzn	qg8jwzjv:src/file.rs	File::comments	carries	worker	354d60fb.ec6a3777
@@ -11470,6 +11541,7 @@ kxppy8mg	brwbsx4t:src/skipped.rs	Skip::nothing	carries	worker	d4b2e49c.9f6ca941
 kxppy8mg	brwbsx4t:src/skipped.rs	Skip::unasked	carries	worker	d4b2e49c.bcc02f80
 kxppy8mg	brwbsx4t:src/skipped.rs	Skipped	carries	worker	d4b2e49c.aec702dd
 kycqdyrh	3w7e0emq:src/engine.rs	Question	carries	worker	981686f3.24595467
+kyjpqbq6	m18fgyva:src/trace.rs	wrong_field	carries	worker
 kyn8zs3r	tyxavpnq:src/spelled.rs	spelled_enum::word	carries	worker	195bd46a.0209047a
 kyv82pfj	s8an18b8:src/model/handles.rs	Modelled::unheld_rules	carries	worker	11a059c6.48e093e6
 kywtq2pj	fyszkwej:src/num.rs	scaled	carries	worker	75528c17.fe9f4129
@@ -11511,6 +11583,8 @@ m14vx204	har4b06b:src/prover.rs	Prover	carries	worker	12858efd.a7288b4b
 m14vx204	har4b06b:src/prover.rs	Prover::limits	carries	worker	12858efd.7c26292a
 m14vx204	har4b06b:src/prover.rs	Prover::with_solver	carries	worker	12858efd.4facfd04
 m14vx204	har4b06b:src/prover.rs	Prover::within	carries	worker	12858efd.45cbef7d
+m171mn6d	tg5w6s9t:src/judge.rs	Judged	carries	worker
+m171mn6d	tg5w6s9t:src/judge.rs	Judged::take_inputs	carries	worker
 m1f5fb02	szc3skfa:src/lib.rs	<FnSig as SigFacts>::defined	carries	worker	4fa9d445.cef5cc39
 m1f5fb02	szc3skfa:src/lib.rs	<MethodSig as SigFacts>::defined	carries	worker	4fa9d445.cef5cc39
 m1f5fb02	szc3skfa:src/lib.rs	<TyId as SigFacts>::defined	carries	worker	4fa9d445.f72da82c
@@ -11633,6 +11707,7 @@ m3ck56c8	fyszkwej:src/diag.rs	<Message as TypedText>::Ref	carries	worker	cd67cc3
 m3ck56c8	fyszkwej:src/diag.rs	<Message as TypedText>::render	carries	worker	cd67cc31.a5ae00ba
 m3ck56c8	fyszkwej:src/diag.rs	<Message as fmt::Display>::fmt	carries	worker	cd67cc31.4674d263
 m3ck56c8	fyszkwej:src/diag.rs	Message	carries	worker	cd67cc31.d966a56a
+m3hdwvq8	m18fgyva:src/trace.rs	TraceState::check_actions	carries	worker
 m3kbq18j	46e774mr:tests/base_invariants.rs	commit_origin_design_files_repo_dir_resolve_and_memory_files	tests	worker	a40adabc.e73877d1	relied_on: a write gives the next revision with exactly the paths that changed
 m3neh6z0	3w7e0emq:src/search.rs	Run	carries	worker	4bf3b2dc.fc94cc0a
 m4525q48	n7ntmxj9:src/interp/turns.rs	Session::does	carries	worker	c3c177ba.923318ab
@@ -12187,6 +12262,7 @@ ndbykrfg	z01p8b9c:src/app.rs	severity_str	carries	worker	2fa07afa.8f44e12a
 ndv0zmw9	3w7e0emq:src/decimal.rs	DigitCase	carries	worker	f25649d4.71beaf44
 ndv0zmw9	3w7e0emq:src/decimal.rs	DigitCase::of	carries	worker	f25649d4.11c3ccbc
 ndv0zmw9	3w7e0emq:src/decimal.rs	MOST_DIGITS	carries	worker	f25649d4.3e95b784
+ne6pd4mw	tg5w6s9t:src/judge.rs	goes_by	carries	worker
 ne9h87pb	ym64b9sr:src/scope.rs	Deliverable::rank	carries	worker	a5c703d8.f692c48a
 nejtj5js	har4b06b:src/timeline.rs	Walk::cap	carries	worker	84caaa5d.aba692ba
 nf4gh1kk	tg5w6s9t:src/obligations.rs	MachineCase	carries	worker	fb03ad94.56b97e41
@@ -12432,13 +12508,8 @@ p06w7wqe	kz9hhsqm:src/syntax.rs	choice::start	carries	worker	6c46678f.8b83eb29
 p0nzckqz	s8an18b8:src/model/mod.rs	Modelled::every_at_rest	carries	worker	b7081f9d.7d62c287
 p0nzckqz	s8an18b8:src/model/mod.rs	Modelled::resting	carries	worker	b7081f9d.0838c399
 p0nzckqz	s8an18b8:src/model/mod.rs	Modelled::rules_at_rest	carries	worker	b7081f9d.078adb73
-p0va9hp6	m18fgyva:src/fields.rs	Gap	carries	worker	8fdca1e2.76e3eeb5
-p0va9hp6	m18fgyva:src/fields.rs	not_decided	carries	worker	8fdca1e2.7b42bfd9
-p0va9hp6	m18fgyva:src/fields.rs	not_recorded	carries	worker	8fdca1e2.2c15e48e
-p0va9hp6	m18fgyva:src/fields.rs	partly_read	carries	worker	8fdca1e2.5fe36970
-p0va9hp6	m18fgyva:src/fields.rs	unread	carries	worker	8fdca1e2.c27f051a
 p0va9hp6	m18fgyva:src/trace.rs	TraceGap	carries	worker	8fdca1e2.a12490de
-p0va9hp6	m18fgyva:src/trace.rs	tests::a_trace_says_what_of_its_steps_it_leaves_unchecked	tests	worker	8fdca1e2.cb3aaef4
+p0va9hp6	m18fgyva:tests/traces.rs	a_trace_says_what_of_its_steps_it_leaves_unchecked	tests	worker	8fdca1e2.cb3aaef4
 p1rzjcyf	qg8jwzjv:src/fold.rs	InStore<AliasHead>::of	carries	worker	ad05d063.b5348298
 p1rzjcyf	qg8jwzjv:src/forms.rs	AliasDecl	carries	worker	ad05d063.4cba94f2
 p1rzjcyf	qg8jwzjv:src/forms.rs	AliasHead	carries	worker	ad05d063.b6a79fae
@@ -12598,6 +12669,8 @@ ph8cptyd	szc3skfa:src/asks.rs	RefineId	carries	worker	b4834b65.f54bb199
 phd4rbjh	szc3skfa:src/num.rs	Shared	carries	worker	d677fb87.2ea2f1ed
 phd4rbjh	szc3skfa:src/num.rs	Shared::or	carries	worker	d677fb87.d8182ff3
 pj74txay	46e774mr:src/repo.rs	RepoDir::parent	carries	worker	6033acc0.42ce33bb
+pjbkk6hc	tg5w6s9t:src/judge.rs	Judging::goes	carries	worker
+pjbkk6hc	tg5w6s9t:src/judge.rs	Judging::transitions	carries	worker
 pk3p7dg5	n7ntmxj9:src/interp/session.rs	Meant::answer	carries	worker	86d9b3f2.9a91b883	a domain's answer as it is read
 pk3p7dg5	n7ntmxj9:src/interp/session.rs	Meant::answer_truth	carries	worker	86d9b3f2.41313e6e	a domain's answer as it is read
 pk3p7dg5	n7ntmxj9:src/interp/session.rs	NO_TRUTH	carries	worker	86d9b3f2.0e61a08a	a domain's answer as it is read
@@ -13223,7 +13296,7 @@ qk9gw1z6	n7ntmxj9:src/interp/case/mail.rs	Mail::is_loose	carries	worker	38a30075
 qks689ac	3w7e0emq:src/questions_tests.rs	givens_that_only_a_stated_fact_shows_absurd_prove	tests	worker	a0e69688.b93ec94e	the proof names exactly the givens it rests on
 qm47z9q4	3w7e0emq:src/answer.rs	MOST_COMPUTED	carries	worker	785dd88b.a21c2d21
 qmnbvvas	fyszkwej:src/id.rs	Arena::get	carries	worker	142b460e.bc54d634
-qmp9kvqw	m18fgyva:src/trace.rs	tests::machines_that_end_together_do_not_stop	tests	worker	59beac8a.6c146c78
+qmp9kvqw	m18fgyva:src/checker/tests.rs	machines_that_end_together_do_not_stop	tests	worker	59beac8a.6c146c78
 qmr5vdbv	z0ys07xq:src/run.rs	Over	carries	worker	4ff78db2.2409a7e5
 qmr5vdbv	z0ys07xq:src/run.rs	Seen	carries	worker	4ff78db2.680ef435
 qmr5vdbv	z0ys07xq:src/run.rs	Stream	carries	worker	4ff78db2.87ce1b5a
@@ -13536,6 +13609,7 @@ r6ttct7q	6x2qb4ms:src/symbols.rs	Symbols::type_params_of	carries	worker	15059f9c
 r6ttct7q	6x2qb4ms:src/symbols.rs	Symbols::walk	carries	worker	15059f9c.08484294
 r6ttct7q	6x2qb4ms:src/symbols.rs	Symbols::within	carries	worker	15059f9c.38b3b59b
 r7572z4g	k9fnwmfc:src/pat.rs	Elab::arms_of	carries	worker	d3e07f56.ad5984ac
+r79db5ye	m18fgyva:src/trace.rs	TraceState::check_fields	carries	worker
 r7d58qjz	s8an18b8:src/form.rs	RuleParts::ops	carries	worker	7cb64ec0.8c847eec
 r7extp73	6x2qb4ms:src/symbols.rs	Realm	carries	worker	08a6128b.594704d1
 r7japa3k	har4b06b:src/prover/tests.rs	inconsistent_sibling_law_never_enters_said_by_even_under_tight_budget	tests	worker	f1fa2254.7f35d6ac	decision: a law that cannot hold with its siblings is no reason for another
@@ -13627,6 +13701,20 @@ rcrz3g5f	nx80506c:src/handles.rs	PlaceRef::viewed	carries	worker	012d6daf.78d232
 rct1gn62	m18fgyva:src/cross.rs	Answer::open	carries	worker	72a2e5bb.c14fdf88
 rdt2r35g	s8an18b8:src/model/surface.rs	Status::sends_body	carries	worker	7f3820d1.1035075a
 rdt2r35g	s8an18b8:src/model/surface.rs	Surface::bodiless	carries	worker	7f3820d1.4d8db9b8
+rdt94b6t	n7ntmxj9:src/interp/recorded.rs	LeftOut	carries	worker
+rdt94b6t	n7ntmxj9:src/interp/recorded.rs	Recorded::left_out	carries	worker
+rdt94b6t	n7ntmxj9:src/interp/recorded.rs	Recorded::places_left_out	carries	worker
+rdt94b6t	n7ntmxj9:src/interp/recorded.rs	Unsaid	carries	worker
+rdt94b6t	n7ntmxj9:src/interp/recorded.rs	names_field	carries	worker
+rdt94b6t	n7ntmxj9:src/interp/recorded.rs	open_calls	carries	worker
+rdt94b6t	n7ntmxj9:src/interp/recorded.rs	reads	carries	worker
+rdt94b6t	n7ntmxj9:src/interp/recorded.rs	writes	carries	worker
+rdt94b6t	tg5w6s9t:src/judge.rs	<StepGap as fmt::Display>::fmt	carries	worker
+rdt94b6t	tg5w6s9t:src/judge.rs	StepGap	carries	worker
+rdt94b6t	tg5w6s9t:src/judge.rs	StepGap::left	carries	worker
+rdt94b6t	tg5w6s9t:src/judge.rs	StepGap::of	carries	worker
+rdt94b6t	m18fgyva:tests/traces.rs	a_case_is_held_to_its_whole_condition_for_some_value_of_what_is_left_out	tests	worker
+rdt94b6t	m18fgyva:tests/traces.rs	a_function_the_design_leaves_open_is_recorded_by_its_path	tests	worker
 re44qmps	3w7e0emq:src/model.rs	Model	carries	worker	1c82d5e1.6ebb6b4d
 re6sfagt	brwbsx4t:src/journeys.rs	check	carries	worker	4c9958fe.2fa5c801
 re7yk7v5	s8an18b8:src/model/place.rs	Place::is_stored	carries	worker	03447eb1.190b1e41
@@ -13646,7 +13734,6 @@ rf1x2zp8	n7ntmxj9:tests/eval/memo.rs	a_records_declared_values_are_evaluated_onc
 rf23npfz	tg5w6s9t:src/edit.rs	Edit::after	carries	worker	e3b73f36.f9487e75
 rf23npfz	tg5w6s9t:src/edit.rs	Edit::files	carries	worker	e3b73f36.245aa3b1
 rf3s14dj	z01p8b9c:src/app.rs	run_check	carries	worker	3a8d21fe.ee416302
-rfx3vnej	m18fgyva:src/fields.rs	known	carries	worker	c65cd8ca.02dfcf5e
 rg76ttm3	s8an18b8:src/model/machine.rs	StepTake	carries	worker	c733b15f.82640402
 rg76ttm3	s8an18b8:src/model/machine.rs	StepTake::same	carries	worker	c733b15f.1ab0e4c9
 rgwexgwp	n7ntmxj9:src/cost.rs	Guard::and	carries	worker	b3d05eaf.1de3ba3e	both guards
@@ -13792,8 +13879,8 @@ rpqeqehr	ym64b9sr:src/kinds.rs	Kinds::new	carries	worker	12e44897.db41b98f
 rpyb0vbh	z0ys07xq:src/run.rs	tests::a_wait_is_due_at_its_bound_or_when_the_output_trailing_its_exit_stops_counting	tests	worker	070a6b48.02439a8f	decision: Output trails an exit for a moment and no longer.
 rq1em6qm	m18fgyva:src/checker.rs	product_initials	carries	worker	14d35cdd.e872ae79
 rq1em6qm	m18fgyva:src/checker.rs	product_moves	carries	worker	14d35cdd.58dd4362
-rq1em6qm	m18fgyva:src/trace.rs	tests::a_product_with_more_first_states_than_its_bound_says_it_was_cut	tests	worker	14d35cdd.d6ffb4f3
-rq1em6qm	m18fgyva:src/trace.rs	tests::product_checker_catches_cross_machine_deadlock	tests	worker	14d35cdd.461e4600	relied_on: two machines that wait for each other are a joint deadlock
+rq1em6qm	m18fgyva:src/checker/tests.rs	a_product_with_more_first_states_than_its_bound_says_it_was_cut	tests	worker	14d35cdd.d6ffb4f3
+rq1em6qm	m18fgyva:src/checker/tests.rs	product_checker_catches_cross_machine_deadlock	tests	worker	14d35cdd.461e4600	relied_on: two machines that wait for each other are a joint deadlock
 rqv2ckep	46e774mr:src/repo/entry.rs	EntrySet	carries	worker	07fd99c2.12539035
 rr7s39df	qg8jwzjv:src/file.rs	File::at	carries	worker	32ad46d3.cfa2321a
 rr7s39df	qg8jwzjv:src/file.rs	File::node	carries	worker	32ad46d3.406af89c
@@ -13916,6 +14003,9 @@ rt9xmm0e	s8an18b8:src/model/machine.rs	StateNth::nth_of	carries	worker	2d532452.
 rt9xmm0e	s8an18b8:src/model/machine.rs	Unserved	carries	worker	2d532452.9eb457a7
 rt9xmm0e	s8an18b8:src/model/machine.rs	Within	carries	worker	2d532452.086f807c
 rt9xmm0e	s8an18b8:src/model/machine.rs	machine_known	carries	worker	2d532452.db16081c
+rtn4vcqn	tg5w6s9t:src/judge/runs.rs	RunFound	carries	worker
+rtn4vcqn	tg5w6s9t:src/judge/runs.rs	RunFound::last	carries	worker
+rtn4vcqn	tg5w6s9t:src/judge/runs.rs	RunFound::with	carries	worker
 rv00wzdz	nx80506c:src/build.rs	Build	carries	worker	250e46e2.12a692bc
 rv00wzdz	nx80506c:src/build.rs	Build::note_error	carries	worker	250e46e2.bc8c4e4c
 rv00wzdz	nx80506c:src/build.rs	Build::prepend_errors	carries	worker	250e46e2.b4113d75
@@ -14325,7 +14415,7 @@ sxq8v168	pp3wztrb:src/settled.rs	Settled	carries	worker	af71e4b1.bb08370a
 sxq8v168	pp3wztrb:src/settled.rs	SettledLayer	carries	worker	af71e4b1.57c00bb3
 sy63gdxp	brwbsx4t:src/cost.rs	Dropped	carries	worker	d3e07f56.5feae888
 syc6yj9j	m18fgyva:src/checker.rs	successors	carries	worker	709fda72.599f8296
-syc6yj9j	m18fgyva:src/trace.rs	tests::the_guard_and_the_updates_of_one_step_read_one_value_of_its_event	tests	worker	709fda72.b9e87030
+syc6yj9j	m18fgyva:src/checker/tests.rs	the_guard_and_the_updates_of_one_step_read_one_value_of_its_event	tests	worker	709fda72.b9e87030
 syjvqvww	z0ys07xq:src/log.rs	LineLog::append_line	carries	worker	d8bd2668.383d9ad3
 sywavrtg	ym64b9sr:src/scope.rs	Deliverables::unplaced	carries	worker	828cfe6e.28e94100
 syxq5k7a	s8an18b8:src/model/effects.rs	Site	carries	worker	d028edf6.cbc0e38d
@@ -14781,14 +14871,9 @@ tstv075m	n7ntmxj9:src/interp/session.rs	Triggered	carries	worker	42e864c6.342cd6
 tstv075m	n7ntmxj9:src/interp/session.rs	TypeIs	carries	worker	42e864c6.bee80517	what one goal's session holds and reads
 tstv075m	n7ntmxj9:src/interp/session.rs	TypesAre	carries	worker	42e864c6.ec3b0b7c
 tstv075m	n7ntmxj9:src/interp/binders.rs	tests::empty_match_asks_the_domain_like_first_holding	tests	worker	42e864c6.8e2712f3	corner_case: a match with no case is the domain's
-tsw9f2ap	m18fgyva:src/checker.rs	CoveringGraph	carries	worker	0614f52d.31857894
-tsw9f2ap	m18fgyva:src/checker.rs	covering_traces	carries	worker	0614f52d.52fe1d6e
-tsw9f2ap	m18fgyva:src/checker.rs	explore_covering_graph	carries	worker	0614f52d.5724c703
-tsw9f2ap	m18fgyva:src/checker.rs	field_snapshot	carries	worker	0614f52d.7baecbb7
-tsw9f2ap	m18fgyva:src/checker.rs	find_env_witness	carries	worker	0614f52d.bffcbbe8
-tsw9f2ap	m18fgyva:src/checker.rs	prefix_events	carries	worker	0614f52d.58b6e7df
-tsw9f2ap	m18fgyva:src/checker.rs	trace_field_value	carries	worker	0614f52d.087c3cab
-tsw9f2ap	m18fgyva:src/checker.rs	witness_event	carries	worker	0614f52d.a412992c
+tsw9f2ap	m18fgyva:src/trace.rs	<TraceFieldValue as From<&Written<'_>>>::from	carries	worker
+tsw9f2ap	m18fgyva:src/trace.rs	covering_traces	carries	worker
+tsw9f2ap	m18fgyva:tests/traces.rs	the_traces_made_of_a_machine_take_each_transition_and_are_held_to_it	tests	worker
 tsxjbjb4	kz9hhsqm:src/base.rs	expand_leaf	carries	worker	7014e3a3.9c0e03d6
 tsxjbjb4	kz9hhsqm:src/base.rs	expand_leaf::parts	carries	worker	7014e3a3.b861b0e8
 tsxjbjb4	kz9hhsqm:src/base.rs	expand_leaf::try_map_parts	carries	worker	7014e3a3.89d9f3c6
@@ -14848,7 +14933,7 @@ v0sbt93b	vmsscg2n:src/lib.rs	PartialOf::lacking	carries	worker	3c0653e1.7428f0a9
 v0sbt93b	vmsscg2n:src/lib.rs	PartialOf::whole_field	carries	worker	3c0653e1.a5413670
 v0zez37d	szc3skfa:src/kind.rs	Types::tuple	carries	worker	c8468b0f.fe790a89
 v10zt05q	tg5w6s9t:src/no_design.rs	NoDesign::missing	carries	worker	a6bc1c7e.f20a4ad6
-v1kv5ydh	m18fgyva:src/fields.rs	known	carries	worker	a24aba8c.02dfcf5e
+v1kv5ydh	m18fgyva:src/trace.rs	TraceState::check_fields	carries	worker
 v24e3cnj	3w7e0emq:src/narrow.rs	Question::asked_of_few	carries	worker	5a2ecb9a.9453c036
 v2evcesp	df3ynz7m:Install		page	worker
 v2qdaqq0	a4v9xr0s:src/format.rs	Spelt	carries	worker	ec77f2ae.72977610
@@ -14987,7 +15072,7 @@ vb0g9ecp	s8an18b8:src/form/occasion.rs	Occasion::op	carries	worker	f6af3b41.7df0
 vbm50gjk	m18fgyva:src/checker.rs	Cut	carries	worker	7737d7cb.b5e0bfcb
 vbm50gjk	m18fgyva:src/checker.rs	Cut::states	carries	worker	7737d7cb.3238f12d
 vbm50gjk	m18fgyva:src/checker.rs	Cut::successors	carries	worker	7737d7cb.6c9ee318
-vbm50gjk	m18fgyva:src/trace.rs	tests::a_machine_whose_field_combinations_pass_the_bound_is_checked_and_says_it_was_cut	tests	worker	7737d7cb.15a3cad1	corner_case: a search past its bound says it was cut
+vbm50gjk	m18fgyva:src/checker/tests.rs	a_machine_whose_field_combinations_pass_the_bound_is_checked_and_says_it_was_cut	tests	worker	7737d7cb.15a3cad1	corner_case: a search past its bound says it was cut
 vbw4gps2	4wycjk5d:src/merge.rs	cell	carries	worker
 vce5enns	n7ntmxj9:src/interp/turns.rs	Session::turn	carries	worker	ebfedc46.a9ff1f6a
 vcr97qz2	nx80506c:src/ops.rs	Ordered::flipped	carries	worker	292ff515.52553d7d
@@ -15156,6 +15241,7 @@ vr4fr0wg	qg8jwzjv:src/forms.rs	Slots::fields	carries	worker	be227b2e.f83dc367
 vrx7txy6	k9fnwmfc:src/pat.rs	Elab::arms	carries	worker	253666fe.ba558e65
 vrx7txy6	k9fnwmfc:src/pat.rs	Elab::cases	carries	worker	253666fe.37238dc1
 vrx7txy6	k9fnwmfc:src/pat.rs	Elab::choice	carries	worker	253666fe.0db00190
+vscj8p1c	z01p8b9c:src/app.rs	write_witnesses	carries	worker
 vt0d6rjc	e1xj4csb:src/numbers.rs	Gap::as_kept	carries	worker	863eaac8.fca73f2b
 vt0d6rjc	e1xj4csb:src/numbers.rs	Gap::failed	carries	worker	863eaac8.6c4f0f40
 vt0d6rjc	e1xj4csb:src/numbers.rs	Gap::under	carries	worker	863eaac8.9bc19499
@@ -15254,7 +15340,7 @@ w3745xfs	n7ntmxj9:src/interp/case/run.rs	Cases::moved	carries	worker	07c26496.79
 w3745xfs	n7ntmxj9:src/interp/case/run.rs	Cases::stood	carries	worker	07c26496.52aec8b8
 w3745xfs	n7ntmxj9:src/interp/step.rs	Session::step_removed	carries	worker	07c26496.e2ef5f0f
 w3745xfs	n7ntmxj9:src/interp/step.rs	Session::step_replaced	carries	worker	07c26496.0c6c2689
-w3c6z3sm	m18fgyva:src/trace.rs	tests::a_state_whose_only_way_out_never_opens_is_a_deadlock	tests	worker	62321ead.326d1866
+w3c6z3sm	m18fgyva:src/checker/tests.rs	a_state_whose_only_way_out_never_opens_is_a_deadlock	tests	worker	62321ead.326d1866
 w3jd5qb8	46e774mr:src/finding.rs	<Report as crate::Word>::word	carries	worker	1e467977.fee460e9
 w3jd5qb8	46e774mr:src/finding.rs	<ReportKind as crate::Word>::word	carries	worker	1e467977.79c6d12e
 w3jd5qb8	46e774mr:src/finding.rs	Report	carries	worker	1e467977.61551574
@@ -15289,7 +15375,7 @@ w44m3wpa	6x2qb4ms:src/scope/missing.rs	Miss::says	carries	worker	fd5ce7a3.b99e26
 w44m3wpa	6x2qb4ms:src/scope/missing.rs	Miss::shown_alone	carries	worker	fd5ce7a3.d124a3c5
 w4545698	tyxavpnq:src/spelled.rs	untagged	carries	worker	994e189d.1560f37a
 w5emtn3s	fyszkwej:src/id.rs	Arena::truncate	carries	worker	7cc3f6d1.e29711a3
-w5n9353x	m18fgyva:src/trace.rs	tests::a_machine_whose_record_can_hold_no_start_is_told	tests	worker	5d10b7d9.fcdb7f88
+w5n9353x	m18fgyva:src/checker/tests.rs	a_machine_whose_record_can_hold_no_start_is_told	tests	worker	5d10b7d9.fcdb7f88
 w5q0mdtt	har4b06b:src/goal/goals.rs	Goal::can_take_root	carries	worker	ce190c22.1810d043
 w5q0mdtt	har4b06b:src/goal/goals.rs	Goal::direct_decls	carries	worker	ce190c22.f9015274
 w5q0mdtt	har4b06b:src/goal/goals.rs	Goal::rule_at_start	carries	worker	ce190c22.bd7b2ed9
@@ -15764,6 +15850,7 @@ wg9dpyp8	tg5w6s9t:src/no_design.rs	NoDesign	carries	worker	2f98f768.59bb9db2
 wg9dpyp8	fk2ds5t3:Check a design		page	worker
 wg9n2sf5	fpyqczw9:src/smt.rs	Questions::script	carries	worker	a08cb812.9dae6157
 wg9n2sf5	fpyqczw9:src/smt.rs	Writer::question	carries	worker	a08cb812.5d0f66ee
+wgp2xatf	m18fgyva:src/trace.rs	TraceState::check_transition	carries	worker
 wgws7wkc	m18fgyva:src/probes/runner.rs	<ProbeObservation as std::fmt::Display>::fmt	carries	worker	2f0c82a5.1a7d2251
 wgws7wkc	m18fgyva:src/probes/runner.rs	ProbeObservation	carries	worker	2f0c82a5.09fb8f70
 wh922vm2	qg8jwzjv:src/draft.rs	Draft::unuse	carries	worker	d8cc7e1f.a9b3d0d4
@@ -15774,10 +15861,10 @@ wj2e1x2e	n7ntmxj9:src/interp/forms.rs	Session::negated_truth	carries	worker	d531
 wjjpest8	brwbsx4t:src/run.rs	GoalFilter	carries	worker	94543509.992876ca
 wjjpest8	brwbsx4t:src/run.rs	GoalSelection	carries	worker	94543509.af86fca7
 wjmjdyx5	nx80506c:src/handles.rs	record_pat_subterms	carries	worker	239364be.cd0e68ce
-wjn3p3bs	m18fgyva:src/trace.rs	Recorded	carries	worker	823e08fe.ab3e27ab
-wjn3p3bs	m18fgyva:src/trace.rs	Recorded::departs	carries	worker	823e08fe.f6da8fe1
+wjn3p3bs	m18fgyva:src/trace.rs	Line	carries	worker
+wjn3p3bs	m18fgyva:src/trace.rs	Line::departs	carries	worker
 wjn3p3bs	m18fgyva:src/trace.rs	TraceMismatch	carries	worker	823e08fe.03ac0f6f
-wjn3p3bs	m18fgyva:src/trace.rs	tests::a_mismatch_gives_its_step_by_the_path_of_its_machine	tests	worker	823e08fe.40130eb5
+wjn3p3bs	m18fgyva:tests/traces.rs	a_mismatch_gives_its_step_by_the_path_of_its_machine	tests	worker	823e08fe.40130eb5
 wk8b9jwp	har4b06b:src/prover.rs	Prover::decide_inner	carries	worker	028122e8.f1a4b494
 wk8b9jwp	har4b06b:src/prover.rs	Prover::kept	carries	worker	028122e8.ab9230e6
 wka9hwng	pp3wztrb:src/lib.rs	Layered::on	carries	worker	7c1ce637.4c1570b5
@@ -16058,8 +16145,8 @@ x5hrf3h3	fk2ds5t3:Ask and edit		page	worker
 x5n21jcw	k9fnwmfc:src/lib.rs	std	carries	worker	0ff007b8.f7538d79
 x5r1ga6z	tg5w6s9t:src/blind.rs	<BlindName as fmt::Display>::fmt	carries	worker	d4adf62f.09e2c900
 x5r1ga6z	tg5w6s9t:src/blind.rs	BlindName	carries	worker	d4adf62f.ad2708c3
-x60tcfq0	m18fgyva:src/fields.rs	is_not	carries	worker	465f835f.8f77b6cc
-x60tcfq0	m18fgyva:src/fields.rs	taken_in	carries	worker	465f835f.ee4f7da4
+x60tcfq0	m18fgyva:src/trace.rs	TraceState::check_transition	carries	worker
+x60tcfq0	m18fgyva:tests/traces.rs	a_value_an_event_brings_is_one_of_its_own_and_each_not_checked_is_said	tests	worker
 x6zkx9gn	3w7e0emq:src/search.rs	<Search as batsat::Theory>::final_check	carries	worker	7a37d91a.b62de14c
 x7azhmwt	4wycjk5d:src/edit.rs	Keyed::remove	carries	worker	08595284.baa1905e
 x7qc0c4q	k9fnwmfc:src/pat.rs	Elab::arms	carries	worker	261d7cbd.ba558e65
@@ -16436,7 +16523,7 @@ xx2rbt37	e1xj4csb:src/truths.rs	STEPS_A_CHOICE	carries	worker	840afeab.df1f7b90
 xx7rvryv	3w7e0emq:src/engine.rs	StatsSummary	carries	worker	52d13c3a.8a104ef5
 xx7rvryv	3w7e0emq:src/engine.rs	finish_stats	carries	worker	52d13c3a.a8829f0e
 xx7rvryv	3w7e0emq:src/profile.rs	SearchStats	carries	worker	52d13c3a.20c30f05
-xxg969me	har4b06b:src/small.rs	is_taken	carries	worker	04026328.17960cac
+xxg969me	har4b06b:src/small.rs	taking	carries	worker	04026328.17960cac
 xxs9d253	nx80506c:src/handles.rs	TermRef::pure_deps	carries	worker
 xxs9d253	nx80506c:src/handles.rs	Terms::pure_deps	carries	worker	52078d86.4ef34653
 xxv0g6v4	s8an18b8:src/model/place.rs	ReachesAll	carries	worker	e17c79bd.26584354
@@ -16678,6 +16765,9 @@ ycqwk2v7	n7ntmxj9:src/vectors.rs	stated_millis	carries	worker	ee629afe.caaa2458	
 yef8ffwx	s8an18b8:src/model/finite.rs	FieldNext::leaves_one	carries	worker	d547deda.d3956b20
 yez8q355	3w7e0emq:src/build.rs	Question::add_givens	carries	worker	73055ac2.3f0c18b1
 yez8q355	3w7e0emq:src/engine.rs	Question::push_givens	carries	worker	73055ac2.194ca539
+yfevrp27	n7ntmxj9:src/interp/recorded.rs	Recorded::values_of_input	carries	worker
+yfevrp27	tg5w6s9t:src/judge.rs	WrongValue	carries	worker
+yfevrp27	tg5w6s9t:src/judge.rs	WrongValue::of	carries	worker
 yfrqyfhy	fpyqczw9:src/smt.rs	Called	carries	worker	64ef2e7d.298ca6f3
 yfrqyfhy	fpyqczw9:src/smt.rs	Writer::function	carries	worker	64ef2e7d.a57ad884
 yfteb982	brwbsx4t:src/check.rs	Report::say	carries	worker	0f70a8cf.23c95ff6

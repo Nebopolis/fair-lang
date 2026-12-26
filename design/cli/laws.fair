@@ -12,7 +12,8 @@ use language {
   Region,
   Std,
   TopicWord,
-  audit
+  audit,
+  machines
 }
 use foundation.os { cores }
 use language.prove { ProverLimits }
@@ -28,7 +29,7 @@ use model {
   Z3
 }
 use model { TraceActions, TraceEvent, TraceFileFault, TraceReport }
-use model { lower_design, probe_coverage, run_probe, trace_report }
+use model { covering_traces, lower_design, probe_coverage, run_probe, trace_report }
 
 section when_a_command_fails
 
@@ -233,7 +234,7 @@ fn trace_seen(d: Design, read: Result[TraceText, TraceFileFault]) → Seen = (
   match read
   | Result.ok { @value } → Seen.trace {
     report = trace_report(
-      lower_design(d),
+      machines(d),
       value.version,
       value.events,
       value.unread_lines,
@@ -268,8 +269,13 @@ fn probes_told(d: Design, seen: list[ProbeObservation]) → Seen = Seen.probes {
 }
 fn asked_of_verify(c: Command, d: Design) → list[Seen] = (
   match c
-  | Command.verify { @dir, @traces, @probes_dir, etc } → (
+  | Command.verify { @dir, @traces, @witnesses, @probes_dir, etc } → (
     (match second_prover(c, cores) | none → [] | @z3 → [crossed_seen(d, z3)])
+    ++ (
+      match witnesses
+      | none → []
+      | _ → [Seen.witnesses { made = each m ∈ machines(d) · covering_traces(m) }]
+    )
     ++ (match traces | none → [] | @file → [trace_seen(d, trace_read(file))])
     ++ (
       match runs_probes(c)

@@ -445,7 +445,7 @@ A machine is a set of states and the steps between them. `Design::machines` give
 - `losses` of `MachineSpec` lists what the model of the machine leaves out, each as a `ModelLoss` of `fair-lang`. An error is a `ModelLoss::Error`, with its place in `at` and its text in `error`.
 - `errors()` of `MachineSpec` and the field `errors` of `LoweredMachine` give only the errors, as text.
 
-No check answers for a machine that has `errors`. A `ModelChecker` and `check_interacting_products` give `Unavailable`, `trace_report` gives an `UnknownMachine` for each step, and `covering_traces` gives no run.
+No check answers for a machine that has `errors`. A `ModelChecker` and `check_interacting_products` give `Unavailable`, `trace_report` gives an `UnknownMachine` for each step, and `covering_traces` gives no run and lists each transition as `untaken`.
 
 The checkers do not look at the rules of the design that no machine has. So call `Design::check` first, and go on only where the design passes.
 
@@ -488,15 +488,21 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("{}: {outcome:?}", names.join(" with "));
     }
 
-    // Runs that take every reachable transition, as a trace a test can replay.
-    let runs: Vec<TraceEvent> = machines
-        .iter()
-        .flat_map(covering_traces)
-        .flatten()
-        .collect();
+    // Holds recorded steps against every machine of the design.
+    let judge = design.judge(|_| true);
+
+    // Runs that together take each transition, as a trace a test can replay.
+    let mut runs: Vec<TraceEvent> = Vec::new();
+    for nth in 0..judge.machines().count() {
+        let traces = covering_traces(&judge, nth);
+        for left in &traces.untaken {
+            println!("no run takes `{}` on `{}`", left.from, left.event);
+        }
+        runs.extend(traces.runs.into_iter().flatten());
+    }
     let trace = format_jsonl_trace(&runs)?;
     print!("{trace}");
-    let report = trace_report(&machines, &trace, TraceActions::Observed);
+    let report = trace_report(&judge, &trace, TraceActions::Observed);
     println!(
         "{} events, complete: {}",
         report.events_checked,
@@ -506,7 +512,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // A step the machine does not have.
     let wrong = TraceEvent::step("door_life", Some("d1"), "locked", "unlatch", "open");
     let report = trace_report(
-        &machines,
+        &judge,
         &format_jsonl_trace(&[wrong])?,
         TraceActions::Observed,
     );
@@ -556,20 +562,22 @@ The last two lines are about the wrong step, which has two faults. Its run does 
 
 A trace has one JSON object a line, one for each step a program took. The header line `# fair-trace 1` before them names the version of the format, and you can leave it out. Compare a trace with the machine to see whether the program follows its design.
 
+`design.judge(picks)` of `fair-lang` gives a `Judge`, which holds recorded steps against the machines that `picks` accepts. It decides each step with the prover that `Design::check` uses. `judge.machines()` lists the machines, and `nth` below is the place of one in that list.
+
 | Function | What it does |
 |---|---|
-| `covering_traces(&machine)` | Makes runs that take every transition the machine can reach |
+| `covering_traces(&judge, nth)` | Makes `runs` of one machine that together take its transitions, and lists each transition that no run is found to take in `untaken` |
 | `format_jsonl_trace(&events)` | Writes events as trace text |
-| `trace_report(&machines, text, actions)` | Compares trace text with the machines |
-| `verify_jsonl_trace_file_report(&machines, path)` | Does the same for a file |
+| `trace_report(&judge, text, actions)` | Compares trace text with the machines |
+| `verify_jsonl_trace_file_report(&judge, path)` | Does the same for a file |
 
 Build an event with `TraceEvent::step(machine, instance, state, event, next)`. The event `INIT` states the first state of a run, which must be an initial state. Without it, the first step must leave an initial state. Steps with the same `instance` must follow on from each other. Give the full path of the machine, such as `FOLDER.MACHINE`. The last name is enough while only one machine has it. If machines in two folders have it, it names neither, and the step is an `UnknownMachine`.
 
 A step on which the machine stays as it is, by `otherwise stay`, is allowed. It has the same `state` and `next`, it leaves each recorded field as it was, and it covers no transition. The recorded values must not make the guard of a transition true.
 
-`with_field(name, value)` records a field of the machine's state record as it is after the step. The report compares the value with what the step may give it, for each field that `finite_fields` of the `LoweredMachine` lists. These are the fields with few values, such as a `bool` or an enum, that a step or a rule of the machine uses. It also compares the values recorded before the step with the guard of the transition.
+`with_field(name, value)` records a field of the machine's state record as it is after the step. `with_input(name, value)` records a value the step took in: one its event brings, by the name the event gives it, or a function the design leaves to the world, by its path. A `TraceFieldValue` holds a `bool`, a whole number, a text or the name of an enum variant without fields. `Null` stands for `none`.
 
-`with_input(name, value)` records a value the step took in: one its event brings, by the name the event gives it, or a function the design leaves to the world, by its path. The report compares it with the guard of the transition, and with each field that an effect of the transition sets from it, for each of the `inputs` of the `LoweredMachine`. These are the values of a `bool` or an enum that a guard or such an effect uses.
+The report compares all that is recorded around a step with all the design says of it: the guard, what the effects write, the rules they keep and the bounds of the record. A step is a mismatch where no value of what the trace leaves out makes the design allow it. The values that the step before left count too, for each field that only steps of this machine write.
 
 A step can also list its actions, the operations and effects of the design that the program ran. Add them with `with_actions`. `TraceActions::Observed` compares the actions a step lists, and accepts a step that lists none. `TraceActions::ExplicitAdapter` also requires each operation and effect that the design declares for the step.
 
@@ -586,11 +594,11 @@ A mismatch is a value in the report and not an error. It has a `line`, a `messag
 | `StateDiscontinuity { left }` | The step does not start in `left`, where the last step of the instance ended. |
 | `IllegalTransition` | The machine has no such transition and does not stay as it is there. With `ExplicitAdapter`, also a step whose actions do not name each operation and effect that the design declares, each by a name that fits only one. |
 | `UnknownField { field }` | The machine's record has no such field. |
-| `WrongField { field, recorded, allowed }` | The step does not give `field` the value `recorded`, or no input `field` has that value. `allowed` lists the values that the design allows there. |
-| `FalseGuard { held }` | The guard of the transition is false of the recorded values `held`. |
+| `WrongField { field, recorded, allowed }` | The step does not give `field` the value `recorded`, or no input `field` has that value. `allowed` lists the values that the design allows there. For a field with many values, such as a number, it holds one of them. |
+| `FalseGuard { held }` | The design does not take the transition from the recorded values `held`. |
 | `UnmodeledAction { action }` | The design declares no `action` for the step. |
 
-A gap names something that was not checked, with its `machine`, its `reason` and the number of `steps` it concerns. A trace with a gap is not shown to follow the design. The `kind` of a gap is a `TraceGapKind`. It is `NotRecorded { field }` where a fuller trace can close the gap. Record that field or input in each step, and give each step an `instance`, since the fields of steps without one are not compared with each other. It is `NotDecided` where no trace can close the gap.
+A gap names something that the trace does not say, with its `machine`, its `reason` and the number of `steps` it concerns. The design allows each of those steps for some value of it. A trace with a gap is not shown to follow the design. The `kind` of a gap is a `TraceGapKind`. It is `NotRecorded { field }` where a fuller trace can close the gap. Record that field or input in each step, and give each step an `instance`, since the fields of steps without one are not compared with each other. It is `NotDecided` where no trace can close the gap.
 
 ## Probes
 

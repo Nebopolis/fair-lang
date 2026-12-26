@@ -213,8 +213,8 @@ The first line, `# fair-trace 1`, names the version of the format. Each line aft
 | `event` | yes | The event, or `INIT` for a line that only states the first state |
 | `next` | yes | The state after the step |
 | `instance` | no, but always write it | Which object took the step, such as one door of many. Without it, `fair` does not check that a step starts in the state where the last step ended. |
-| `fields` | no | Fields of the machine's state record with their values after the step. `fair` checks that the record has a field of each name. It also checks the value of a `bool` or an enum that a step or a rule of the machine uses. Other values can stay [not checked](#when-not-all-is-checked), and the run then says so. |
-| `inputs` | no | The values the step's event brought, by the name the event gives each, such as `{"late": true}`. `fair` checks that the step's guard holds of each `bool` or enum among them that a guard uses, and that each field an effect sets from one holds what it should. |
+| `fields` | no | Fields of the machine's state record with their values after the step. A value is `true` or `false`, a whole number, a text, the name of an enum variant without fields, or `null` for `none`. `fair` checks that the record has a field of each name, and that the design allows the step with these values. |
+| `inputs` | no | The values the step's event brought, by the name the event gives each, such as `{"late": true}`. `fair` checks that the step's guard holds of them, and that each field an effect sets from one holds what it should. |
 | `actions` | no | The calls your program made in the step. The design must declare each one on that transition. |
 | `span_ms` | no | How long the step took, in whole milliseconds. `fair` does not judge it. |
 
@@ -245,7 +245,7 @@ These are all the ways a trace can fail:
 | `unknown machine ...` | The design has no machine of that name |
 | `... may be each of ...` | Several machines have that last name. Write the whole path |
 | `has no declared state field ...` | `fields` names a field the state record does not have |
-| `records ... which is none of its values` | A field holds a value its type does not have |
+| `records ...` or `takes in ...`, `which is none of its values` | A field or an input holds a value its type does not have |
 | `records ... in the state ...` | The state in `fields` is not the one in `next` |
 | `takes ... after which ... is ...` | The step gives the field another value than the one recorded |
 | `takes ... whose guard is false of ...` | The fields recorded before the step do not meet the transition's condition |
@@ -272,24 +272,24 @@ checked 1 machines in 1 .fair files
 
 `conformant` says that every step is allowed. The run still fails, because the coverage is not full. A step on which the machine stays as it is, by `otherwise stay`, is allowed too, and covers no transition. A state machine that the trace never names does not fail the run. A trace file with no event exits 2.
 
-To see a trace that covers everything, let `fair` write one with `fair verify examples/todo/design --witnesses todo.jsonl`.
+To see a trace that covers everything, let `fair` write one with `fair verify examples/todo/design --witnesses todo.jsonl`. If `fair` finds no run that takes some transition, it names that transition and exits 1.
 
 ### When not all is checked
 
-`fair` cannot always check every part of a step. The trace may leave out a field. The design may also hold a condition that is not in the model, the simpler form of the machine that `fair verify` works on. The verdict is then not `conformant`:
+A trace may leave out a value that a step reads or writes. `fair` then accepts the step if the design allows it for some value there, and says what the trace leaves out. The verdict is then not `conformant`:
 
 ```console
 $ fair verify examples/todo/design --witnesses todo.jsonl
-wrote 38 covering witness events into todo.jsonl
+wrote 74 covering witness events into todo.jsonl
 ...
 $ fair verify examples/todo/design --traces todo.jsonl
 [builtin-bfs] item_lifecycle: passed (5 states, 25 transitions, diameter 2)
-[trace] todo.jsonl: no mismatch, but not all is checked (38 events, states 5/5, transitions 25/25)
-[trace] item_lifecycle: not checked at 2 steps: a guard may hold a condition the model does not read
+[trace] todo.jsonl: no mismatch, but not all is checked (74 events, states 5/5, transitions 25/25)
+[trace] item_lifecycle: not checked at 13 steps: a trace has no way to record `finished`
 ...
 ```
 
-The run still exits 0. Read the `not checked` lines. If one says that the trace leaves out a field, let your program record that field in every line. If one says that no step before records a field, also write `instance` in every line, and start each instance with an `INIT` line that holds the field. The other lines name what no trace can show.
+`finished` is a point in time, which a trace cannot hold. The run still exits 0. Read the `not checked` lines. If one says that the trace leaves out a field, let your program record that field in every line. If one says that no step before records a field, also write `instance` in every line, and start each instance with an `INIT` line that holds the field. The other lines name what no trace can show.
 
 ## Check the computer with probes
 
