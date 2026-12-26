@@ -13,14 +13,9 @@ pub fn means_of(place: Place) → Means
 
 section what_ci_does
 
-pub fn build_passes(formatted: Outcome, checked: Outcome, verified: Outcome) → bool = (
-  formatted = Outcome.passed ∧ checked = Outcome.passed ∧ verified = Outcome.passed
+pub fn build_passes(formatted: Outcome, checked: Outcome) → bool = (
+  formatted = Outcome.passed ∧ checked = Outcome.passed
 )
 rule r_a_command_that_did_no_work_fails_the_build must then (
-  ∀ a, b ∈ Outcome
-  · (
-    ¬ build_passes(Outcome.refused, a, b)
-    ∧ ¬ build_passes(a, Outcome.refused, b)
-    ∧ ¬ build_passes(a, b, Outcome.refused)
-  )
+  ∀ a ∈ Outcome · ¬ build_passes(Outcome.refused, a) ∧ ¬ build_passes(a, Outcome.refused)
 )

@@ -8,7 +8,6 @@
 
 pub mod question;
 mod record;
-pub mod smt;
 mod write;
 
 pub use record::{Place, Recorder};

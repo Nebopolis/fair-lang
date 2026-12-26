@@ -7,13 +7,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{Digest, Word as _};
 
-use crate::question::{
+use fair_core::question::{
     Arm, Choice, Fact, Family, Function, LoopKind, Named, Over, Question, Questions, Sort, Term,
 };
 
 /// What a script asks of the question it is made of.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Aim {
+pub(crate) enum Aim {
     /// Whether the claim can fail where all it is given holds.
     Fails,
     /// Whether the claim can hold with all it is given.
@@ -26,13 +26,13 @@ pub enum Aim {
 
 /// A question as an SMT-LIB script.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Script {
+pub(crate) struct Script {
     /// The script, which asks one `(check-sat)`.
-    pub text: String,
+    pub(crate) text: String,
     /// What it says nothing of: with any, a model it has may be none of the question.
-    pub open: Vec<String>,
+    pub(crate) open: Vec<String>,
     /// The functions it reads that no body gives, of which its facts say all there is.
-    pub free: Vec<String>,
+    pub(crate) free: Vec<String>,
 }
 
 /// A term as SMT-LIB writes it, with its sort.
@@ -312,38 +312,43 @@ const SAID_BY_FACTS: [&str; 29] = [
     "keys",
 ];
 
-impl Questions {
-    /// The script that asks `aim` of `question`, one of these.
-    ///
-    /// # Errors
-    /// Why a term of it has no sort the script can say.
-    pub fn script(&self, question: &Question, aim: Aim) -> Result<Script, String> {
-        let shared: Vec<&Fact> = (self.facts.iter())
-            .filter(|one| question.shares.contains(&one.name))
-            .map(|one| &one.fact)
-            .collect();
-        let functions =
-            (self.functions.iter().chain(&question.functions)).map(|one| (one.name.as_str(), one));
-        let families = self.families.iter().map(|one| (one.name.as_str(), one));
-        let writer = Writer {
-            families: families.collect(),
-            functions: functions.collect(),
-            sorts: BTreeMap::new(),
-            opaque: BTreeSet::new(),
-            atoms: BTreeMap::new(),
-            data: BTreeMap::new(),
-            called: BTreeMap::new(),
-            under: Vec::new(),
-            recursive: BTreeSet::new(),
-            declared: BTreeMap::new(),
-            defined: Vec::new(),
-            holds: Vec::new(),
-            open: BTreeSet::new(),
-            free: BTreeSet::new(),
-            next: 0,
-        };
-        writer.question(question, &shared, aim)
-    }
+/// The script that asks `aim` of `question`, one of these.
+///
+/// # Errors
+/// Why a term of it has no sort the script can say.
+pub(crate) fn script(
+    questions: &Questions,
+    question: &Question,
+    aim: Aim,
+) -> Result<Script, String> {
+    let shared: Vec<&Fact> = (questions.facts.iter())
+        .filter(|one| question.shares.contains(&one.name))
+        .map(|one| &one.fact)
+        .collect();
+    let functions =
+        (questions.functions.iter().chain(&question.functions)).map(|one| (one.name.as_str(), one));
+    let families = questions
+        .families
+        .iter()
+        .map(|one| (one.name.as_str(), one));
+    let writer = Writer {
+        families: families.collect(),
+        functions: functions.collect(),
+        sorts: BTreeMap::new(),
+        opaque: BTreeSet::new(),
+        atoms: BTreeMap::new(),
+        data: BTreeMap::new(),
+        called: BTreeMap::new(),
+        under: Vec::new(),
+        recursive: BTreeSet::new(),
+        declared: BTreeMap::new(),
+        defined: Vec::new(),
+        holds: Vec::new(),
+        open: BTreeSet::new(),
+        free: BTreeSet::new(),
+        next: 0,
+    };
+    writer.question(question, &shared, aim)
 }
 
 struct Writer<'q> {

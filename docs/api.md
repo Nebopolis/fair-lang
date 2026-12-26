@@ -1,6 +1,6 @@
 # Rust API reference
 
-The crates of fair-lang let a Rust program read, check, edit and verify `.fair` designs without running the `fair` command. This page is for a developer who calls them. For the command itself, read [Usage](usage.md). For the language, read the [language reference](../crates/language/fair-lang/LANGUAGE.md).
+The crates of fair-lang let a Rust program read, check and edit `.fair` designs without running the `fair` command. This page is for a developer who calls them. For the command itself, read [Usage](usage.md). For the language, read the [language reference](../crates/language/fair-lang/LANGUAGE.md).
 
 ## Add the crates
 
@@ -32,7 +32,6 @@ The check turns the rules of a design into goals, which are questions such as wh
 | Read a design from disk, or run a program with a time limit | `fair-os` | `WorkingTree`, `Run` |
 | Check a trace, which is a record of the steps a program took | `fair-model` | `trace_report` |
 | Run a probe, which is a file that names a command to run and what its output must say | `fair-model` | `run_probe` |
-| Compare the prover's answers with those of Z3 | `fair-model` | `Z3` |
 | Hand the goals to a prover of your own | `fair-core` | `question::Questions` |
 | Declare a kind of deliverable of your own | `fair-deliver` | `KindDecl`, `Kinds` |
 | Prove a statement that belongs to no design | `fair-solve` | `Engine` |
@@ -189,7 +188,7 @@ A node is one declaration of a design, such as a type, a function or a rule. `fa
 | `costs(region)` | The cost of each command that has a cost budget. `region` is `None` for the whole design, or what `Design::region(words)` gives for a folder or a node |
 | `machines()` | Each state machine as a `MachineSpec` |
 | `questions()` | The goals of the check as data |
-| `judged_questions()` | The same goals with the prover's answers, for `Z3::cross` |
+| `judged_questions()` | The same goals with the prover's answers, to compare with those of a prover of your own |
 
 If the folder you have is itself the design folder, mount it before you read it. `top` names the design folder, and `folder` is where it lies on disk:
 
@@ -621,58 +620,6 @@ wrote 1 probe rows and 0 size rows
 
 `carry_back_observations` writes `probes.tsv` and `sizes.tsv` in the folder `meta` of the design. It replaces each table it writes, so pass the observations of every probe together. A probe with `table = "sizes"` goes into `sizes.tsv`, and every other probe into `probes.tsv`.
 
-## Compare with Z3
-
-`Z3` puts goals of the check to a second prover, Z3, and compares the answers. It leaves some goals out, such as those the check decides by computing a value. The field `unasked` of the result counts them. The program `z3` must be on your `PATH`. Save this program as `src/bin/z3.rs`.
-
-```rust
-use std::error::Error;
-use std::num::NonZeroUsize;
-use std::path::PathBuf;
-
-use fair_lang::{Declarations, Design, Kinds, Std};
-use fair_model::Z3;
-use fair_os::WorkingTree;
-
-fn main() -> Result<(), Box<dyn Error>> {
-    let project = std::env::args().nth(1).ok_or("usage: z3 PROJECT")?;
-    let std = Std::load(&Declarations::new(Kinds::new(Vec::new())?, Vec::new())?)?;
-    let design = Design::read(&std, &WorkingTree::at(PathBuf::from(project)))?;
-
-    let z3 = Z3 {
-        seconds: 10,
-        std: false,
-        at_once: NonZeroUsize::MIN,
-    };
-    let crossing = z3.cross(&design.judged_questions()?, None)?;
-    for goal in &crossing.goals {
-        println!("{}: {}, {:?}", goal.goal, goal.verdict, goal.stands());
-    }
-    Ok(())
-}
-```
-
-```text
-$ cargo run -q --bin z3 refund
-refund.fair:5 cents (meets): holds, Same
-refund.fair:7 cents (meets): holds, Same
-refund.fair:7 payment (meets): holds, Same
-refund.fair:9 refund (for_inputs): holds, Same
-refund.fair:10 refund (for_inputs): holds, Same
-```
-
-Each line names the place and the form of a goal, then the answer of the prover, then how Z3 agrees. `meets` asks whether a value fits its type, and `for_inputs` whether a rule holds for every input.
-
-`seconds` limits each run of Z3, and one goal can take several runs. `std` also asks about the standard library, and `at_once` is the number of goals asked side by side. The second argument of `cross` is a folder that keeps each script sent to Z3. The field `kept` of the result counts those scripts, and a script that cannot be written is an error. `stands()` gives one of these:
-
-| `Stands` | Meaning |
-|---|---|
-| `Same` | Both give the same answer |
-| `Otherwise` | The two answers contradict each other |
-| `Unmatched` | Only the prover of fair-lang decided it |
-| `Further` | Only Z3 decided it |
-| `Neither` | Neither decided it |
-
 ## Prove a statement without a design
 
 `fair-solve` is the solver by itself. This program asks whether two whole numbers above 0 add up to at least 2. Save it as `src/bin/solve.rs`.
@@ -724,7 +671,7 @@ Each error of `fair-lang`, `fair-base`, `fair-os` and `fair-model` prints a sent
 | `OsError` | `fair-os` | `Run` cannot start a program, or `Disk` cannot make, remove or list a folder |
 | `TableError` | `fair-model` | A probe table has another version (`VersionMismatch`), a row lacks columns (`MalformedRow`), or the disk fails (`Io`) |
 | `TraceFileFault` | `fair-model` | A trace file is not there (`Missing`), is not UTF-8 (`NotText`) or cannot be read (`Unreadable`) |
-| `String` | `fair-model` | `Z3::cross`, `load_probes_dir` or `format_jsonl_trace` fails |
+| `String` | `fair-model` | `load_probes_dir` or `format_jsonl_trace` fails |
 | `NotBuilt` | `fair-solve` | A term is built from parts that do not fit, or a number is out of range. It has only a `Debug` form |
 
 You cannot match on the cases of `fair_lang::Error`. Show it to the person who gave the input. These are some of its messages:

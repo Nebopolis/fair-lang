@@ -12,11 +12,6 @@ pub record Questions {
   machines: list[Machine],
   goals: list[Goal]
 }
-  pub op script(self, question: Question, aim: Aim) → Result[Script, text] = write_script(
-    self,
-    question,
-    aim
-  )
 
 pub record Goal { about: text, at: text, form: text, step: text?, verdict: text?, asked: Asked }
 
@@ -54,24 +49,3 @@ pub record ArmDecl { name: text, parts: list[Named] }
 pub record Machine { name: text, initial: list[AtState], cases: list[Case], gap: text? }
 pub record Case { from: list[AtState], to: list[AtState], exits: bool, guard: Question? }
 pub record AtState { state: text, chosen: Question? }
-
-section what_may_be_done_with_an_answer
-
-pub enum Aim = fails | holds | `given` | given_bare
-
-pub record Script { body: text, open: set[text], free: set[text] }
-
-pub rule r_a_script_says_all_the_design_said_that_it_lacks must then (
-  ∀ questions ∈ Questions
-  · (
-    ∀ question ∈ Question
-    · (
-      ∀ aim ∈ Aim
-      · (
-        match questions.script(question, aim)
-        | Result.err { etc } → true
-        | Result.ok { value = @script } → sets.set_of(question.lacks) ⊆ script.open
-      )
-    )
-  )
-)

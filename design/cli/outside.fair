@@ -1,27 +1,20 @@
 # fair
-use std.observed { observed }
-use language { Design }
 use language.prove { ProverLimits, default_limits }
-use model { CoveringTraces, Crossing, ProbeCoverage, ProbeObservation, Stands, TraceReport, Z3 }
+use model { CoveringTraces, ProbeCoverage, ProbeObservation, TraceReport }
 
-section what_verify_asks
+section what_a_check_compares_with_the_outside
 
 fn runs_probes(c: Command) → bool = (
   match c
-  | Command.verify { @probes, @probes_dir, @write_probes, etc } → (
+  | Command.check { @probes, @probes_dir, @write_probes, etc } → (
     probes ∨ probes_dir ≠ none ∨ write_probes
   )
   | _ → false
 )
-fn needs_machine(c: Command) → bool = (
-  match c
-  | Command.verify { @traces, @witnesses, etc } → traces ≠ none ∨ witnesses ≠ none
-  | _ → false
+fn compares(c: Command) → bool = (
+  match c | Command.check { @traces, etc } → traces ≠ none ∨ runs_probes(c) | _ → false
 )
-fn asks_nothing(c: Command) → bool = (
-  match c | Command.verify { @z3, etc } → ¬ z3 ∧ ¬ needs_machine(c) ∧ ¬ runs_probes(c) | _ → false
-)
-fn asks_coverage(c: Command) → bool = c is verify { require_coverage = true }
+fn asks_coverage(c: Command) → bool = c is check { require_coverage = true }
 fn trace_part(report: TraceReport, strict: bool) → Part = (
   match report.events_checked = 0 ∧ report.mismatches = []
   | true → Part.nothing_there
@@ -34,20 +27,6 @@ fn probes_part(seen: list[ProbeObservation], coverage: ProbeCoverage, strict: bo
   | true → Part.nothing_there
   | false → part_where((∀ o ∈ seen · ¬ o.status.is_failure()) ∧ (strict ⇒ coverage.is_complete()))
 )
-fn crossed_part(crossing: Crossing) → Part = (
-  match crossing.goals = [] ∧ crossing.unasked = {}
-  | true → Part.nothing_there
-  | false → part_where(∀ g ∈ crossing.goals · g.stands() ≠ Stands.otherwise_said)
-)
-fn second_prover(c: Command, cores: (int where self ≥ 1)) → Z3? = (
-  match c
-  | Command.verify { z3 = true, @z3_seconds, @z3_std, etc } → Z3 {
-    seconds = z3_seconds,
-    std = z3_std,
-    at_once = cores
-  }
-  | _ → none
-)
 fn with_work(limits: ProverLimits, asked: (int where self ≥ 1)?) → ProverLimits = (
   match asked | none → limits | @most → limits.with_work_budget(most)
 )
@@ -58,9 +37,6 @@ fn limits_asked(
   work: (int where self ≥ 1)?,
   timeline: (int where self ≥ 1)?
 ) → ProverLimits = with_timeline(with_work(default_limits, work), timeline)
-rule r_a_second_prover_is_asked_only_by_verify_with_z3 must then (
-  ∀ c ∈ Command · second_prover(c, 1) ≠ none ⇒ c is verify { z3 = true }
-)
 rule r_a_trace_that_breaks_the_design_fails must then (
   ∀ c ∈ Command
   · ∀ report ∈ TraceReport · report.mismatches ≠ [] ⇒ part_of(c, Seen.trace { report }) = Part.wrong
@@ -89,23 +65,19 @@ rule r_a_trace_that_leaves_an_observed_machine_uncovered_fails_where_required mu
 
 section what_a_command_writes
 
-enum Written = design_files | solver_scripts | blind_copy | witness_file | probe_tables
+enum Written = design_files | blind_copy | trace_file | probe_tables
 
 fn written_by(c: Command) → set[Written] = (
   match c
   | Command.fmt { check = false, etc } → { Written.design_files }
   | Command.blind { etc } → { Written.blind_copy }
-  | Command.verify { @emit, @witnesses, @write_probes, @z3, etc } → (
-    (match z3 ∧ emit ≠ none | true → { Written.solver_scripts } | false → {})
-    ∪ (match witnesses = none | true → {} | false → { Written.witness_file })
-    ∪ (match write_probes | true → { Written.probe_tables } | false → {})
-  )
+  | Command.write_traces { etc } → { Written.trace_file }
+  | Command.check { write_probes = true, etc } → { Written.probe_tables }
   | _ → {}
 )
 rule r_only_fmt_rewrites_a_design must then (
   ∀ c ∈ Command · Written.design_files ∈ written_by(c) ⇒ c is Command.fmt
 )
-rule r_verify_writes_only_what_an_option_asks_for must then (
-  ∀ c ∈ Command
-  · c is verify { emit = none, witnesses = none, write_probes = false } ⇒ written_by(c) = {}
+rule r_a_check_writes_only_what_an_option_asks_for must then (
+  ∀ c ∈ Command · c is check { write_probes = false } ⇒ written_by(c) = {}
 )

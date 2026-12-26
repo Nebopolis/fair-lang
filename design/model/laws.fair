@@ -51,57 +51,6 @@ rule r_an_action_no_step_calls_is_told must then (
   )
 )
 
-section laws_of_a_second_prover
-
-rule r_two_provers_disagree_only_where_each_decides must then (
-  ∀ v ∈ Verdict
-  · (
-    ∀ f ∈ Found
-    · (
-      stands_of(v, f) = Stands.otherwise_said
-      ⇔ (v = Verdict.shown ∧ f = Found.breaks) ∨ (v = Verdict.broken ∧ f = Found.holds)
-    )
-  )
-)
-rule r_two_provers_agree_only_where_each_decides must then (
-  ∀ v ∈ Verdict
-  · (
-    ∀ f ∈ Found
-    · (
-      stands_of(v, f) = Stands.same
-      ⇔ (
-        (v ∈ { Verdict.shown, Verdict.along_runs } ∧ f = Found.holds)
-        ∨ (v = Verdict.broken ∧ f = Found.breaks)
-      )
-    )
-  )
-)
-rule r_what_only_one_decides_is_told_by_which must then (
-  ∀ v ∈ Verdict
-  · (
-    ∀ f ∈ Found
-    · (
-      (stands_of(v, f) = Stands.neither ⇔ v = Verdict.left ∧ f is open)
-      ∧ (
-        stands_of(v, f) = Stands.unmatched
-        ⇔ (v ≠ Verdict.left ∧ f is open) ∨ (v = Verdict.along_runs ∧ f = Found.breaks)
-      )
-    )
-  )
-)
-rule r_what_no_value_fails_holds_and_what_no_value_meets_breaks must then (
-  ∀ a ∈ Answer
-  · (
-    (shown_by(a) = Found.holds ⇔ a = Answer.unsat)
-    ∧ (met_by(a) = Found.breaks ⇔ a = Answer.unsat)
-    ∧ (shown_by(a) = Found.breaks ⇔ is_model(a))
-    ∧ (met_by(a) = Found.holds ⇔ is_model(a))
-  )
-)
-rule r_one_question_that_breaks_breaks_its_goal must then (
-  ∀ each_found ∈ list[Found] · Found.breaks ∈ each_found ⇒ found_of(each_found) = Found.breaks
-)
-
 section laws_of_a_probe
 
 rule r_a_probe_waits_a_second_at_least_and_an_hour_at_most must then (
