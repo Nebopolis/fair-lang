@@ -726,6 +726,13 @@ impl Modelled {
         })
     }
 
+    /// Whether no body gives what a call of `of`, a function, a definition or an op,
+    /// gives.
+    #[must_use]
+    pub fn is_left_open(&self, of: Sym) -> bool {
+        Callable::of(of).is_none_or(|of| self.is_open(of))
+    }
+
     /// Whether no body gives the value of `of`: it has none, or its body leaves
     /// the value open.
     fn is_open(&self, of: Callable) -> bool {

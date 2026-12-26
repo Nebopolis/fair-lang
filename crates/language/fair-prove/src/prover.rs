@@ -1086,9 +1086,10 @@ impl<'p, 'a> BySolver<'p, 'a> {
             Sought::Held => None,
             Sought::Unsettled(why) => Some(why),
         };
+        // It reads no contract but those of the calls the facts make, so a clash is sought still.
         let share = (self.budget.get() / 2).max(1);
-        let beside = self.with_capped_budget(share, |s| s.search_beside(goal.rule, &plan))?;
-        let undecided = match beside {
+        let fits = self.with_capped_budget(share, |s| s.fits_together(goal.rule))?;
+        let undecided = match self.search_beside(goal.rule, &plan)? {
             Sought::Cannot(against) => return Ok(Concluded::Breaks(against)),
             Sought::Held => undecided,
             Sought::Unsettled(why) => undecided.or(Some(why)),
@@ -1102,7 +1103,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             return Ok(Concluded::Breaks(against));
         }
         let fits = match undecided {
-            Some(why) if !self.fits_together(goal.rule)? => Fits::Undecided(why),
+            Some(why) if !fits => Fits::Undecided(why),
             _ => Fits::Shown,
         };
         Ok(Concluded::Holds(Evidence::Stated {
@@ -1181,12 +1182,12 @@ impl<'p, 'a> BySolver<'p, 'a> {
         Ok(false)
     }
 
-    /// Whether the law `plan` reads holds somewhere under `gave`: where it does not, `gave`
-    /// is at odds with what the law is given, which then shows anything.
+    /// Whether nothing shows that the law `plan` reads holds nowhere under `gave`: where it
+    /// does so, `gave` is at odds with what the law is given, which then shows anything.
     fn can_hold(&self, plan: &SkolemPlan<'a>, gave: &OpenValues) -> Result<bool, NoTerm<'a>> {
         match self.holds_at(plan, None, Trusted::Shown, Some(gave)) {
-            Ok(held) => Ok(matches!(held, HeldAt::Can(_))),
-            Err(NoTerm::Undecided(_)) => Ok(false),
+            Ok(HeldAt::Cannot(_)) => Ok(false),
+            Ok(HeldAt::Can(_)) | Err(NoTerm::Undecided(_)) => Ok(true),
             Err(why) => Err(why),
         }
     }
@@ -1212,7 +1213,11 @@ impl<'p, 'a> BySolver<'p, 'a> {
         gave: &mut OpenValues,
     ) -> Result<bool, NoTerm<'a>> {
         match self.holds_at(plan, Some(inputs), Trusted::Shown, Some(gave)) {
-            Ok(HeldAt::Can(more)) => Ok(gave.complete(more)),
+            Ok(HeldAt::Can(mut more)) => {
+                // A body gives its own value, also where the call was read as one with none.
+                more.retain(|of| self.within.model().is_left_open(of));
+                Ok(gave.complete(more))
+            }
             Ok(HeldAt::Cannot(_)) | Err(NoTerm::Undecided(_)) => Ok(false),
             Err(why) => Err(why),
         }

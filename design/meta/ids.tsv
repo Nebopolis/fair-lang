@@ -721,7 +721,6 @@
 2jbhrc0x	case	language/types	54s19yaq		7a90d9c3
 2jenw35w	case	language/solve	b28s52zp		769f20f4
 2jhbgghe	case	language/edits	pjrska1c		824c850c
-2jrnmq0n	rule	language/base		r_git_takes_two_branches_joined_by_a_dash	ea7c4406
 2jrxty2e	case	language/solve	k4hpjs7s		291ee8aa
 2jtkeesj	case	language/terms	k4bcyr1m		ed54844b
 2jy2zfth	case	language/lang_base	2zd9ddav		ceb90b1d
@@ -2701,7 +2700,6 @@ abbyaz2n	fn	language/syntax		binds_of	b36f7f02
 abcy04hd	enum	language/terms		LocalRoot	f1471be2
 abh9c7x1	case	docs/crates_map	6vaeye98		9e625d54
 abkkfawp	fn	language/solve		less	d105947b
-abqw75a2	component	language/base		fnv_1a	66e64116
 abspsg6g	interface	foundation/os		Runner	e60307b8
 ac4ca5v9	rule	language/edits	q5r0v4qa	a_section_starts_at_a_node_of_the_one_split	5835b955
 ac4ghjmk	fn	language/prove		is_unmet	8c04baf3
@@ -4515,7 +4513,7 @@ hcxv3fs6	rule	language/syntax		a_line_not_taken_starts_anew	73d3308f
 hcxyzz0j	fn	language/sema		column_start	164f8f66
 hcz2f7pf	fn	language/edits		own_text	86a16e99
 hd4vsq37	case	language/base	y3kw1e21		25de960c
-hd8kb9hm	rule	language/base	6cc2fpp3	a_dash_parts_the_two	3e839fcf
+hd8kb9hm	rule	language/base	6cc2fpp3	a_dash_parts_the_two	a1035864
 hdfdxrzy	enum	language/terms		Logic	09329ef7
 hdg3syps	section	foundation/os		why_the_system_refused	a2facb69
 hdvn2jfh	fn	language/check		leaks	651346a3
@@ -8189,7 +8187,6 @@ ze6m51mq	rule	language/edits	s600pe6g	ends_in_passes_over_a_provision	decdb30d
 ze8sbv1n	record	language/names		StdFiles	fb30e543
 zedp4x70	case	language/elab	r11ndvpe		87898d12
 zedt9tjs	provision	foundation/os	rkf3zrgy		0a6714c5
-zekpzs9v	rule	language/base		r_a_hash_tells_one_changed_letter_apart_wherever_it_stands	b73913f3
 zeny9fgb	provided	language/base	81r4wdwq		1a63a975
 zep1hrxa	case	language/base	x1fcvdeh		6696c206
 zeq92avg	op	language/sema	vqr9evmb	changes_many	0da14579

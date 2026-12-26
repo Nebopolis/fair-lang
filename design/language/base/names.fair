@@ -142,6 +142,7 @@ pub record BranchName { name: (text where git_takes_branch(self)) }
     via reject { kind = compile_fail }
   pub op dashed(self, next: BranchName) → BranchName
     rule a_dash_parts_the_two must then result.name = self.name ++ "-" ++ next.name
+      via fact { of = git, source = "git-check-ref-format(1)" }
   pub op of_ref(full: text) → BranchName? = (
     match split_once(full, heads) | ("", @name) → branch_of(name) | _ → none
   )
@@ -175,11 +176,6 @@ fn git_takes_branch(raw: text) → bool ∈ bool where (
   ∧ (literal_steps(raw) ≠ none ∧ ¬ starts_with(raw, "-") ⇒ self)
 )
   via observed { of = git }
-  via fact { of = git, source = "git-check-ref-format(1)" }
-
-rule r_git_takes_two_branches_joined_by_a_dash must then (
-  ∀ a, b ∈ BranchName · git_takes_branch(a.name ++ "-" ++ b.name)
-)
   via fact { of = git, source = "git-check-ref-format(1)" }
 
 pub fn literal_steps(raw: text) → NonNeg? = (
