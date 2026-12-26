@@ -155,6 +155,8 @@ pub(crate) enum Axiom {
     SeqContainsAt { contains: Contained, place: TermId },
     /// Flattening a sequence of sequences matches empty, singleton, and join forms.
     SeqFlatten { flat: TermId, lists: TermId },
+    /// When `lists = a ++ b`, `flatten(lists) = flatten(a) ++ flatten(b)`.
+    SeqFlattenJoin(FlatJoin),
     /// When `lists` has length `count`, `flatten(lists)` equals the join of its elements.
     SeqFlattenUnroll {
         flat: TermId,
@@ -311,6 +313,15 @@ pub(crate) struct Trimmed {
     pub(crate) x: TermId,
 }
 
+/// `flat`, the flattened `lists`, beside `join`, which joins `parts`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct FlatJoin {
+    pub(crate) flat: TermId,
+    pub(crate) lists: TermId,
+    pub(crate) join: TermId,
+    pub(crate) parts: (TermId, TermId),
+}
+
 /// `contains`, that `part`'s elements stand in `whole` in a row.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Contained {
@@ -427,6 +438,7 @@ impl Axiom {
             Axiom::SeqContains(_) => "SeqContains",
             Axiom::SeqContainsAt { .. } => "SeqContainsAt",
             Axiom::SeqFlatten { .. } => "SeqFlatten",
+            Axiom::SeqFlattenJoin(_) => "SeqFlattenJoin",
             Axiom::SeqFlattenUnroll { .. } => "SeqFlattenUnroll",
             Axiom::SeqFlattenMember { .. } => "SeqFlattenMember",
             Axiom::SeqFlattenMemberIn { .. } => "SeqFlattenMemberIn",
@@ -493,6 +505,7 @@ impl Axiom {
             | Axiom::SeqContains(_)
             | Axiom::SeqContainsAt { .. }
             | Axiom::SeqFlatten { .. }
+            | Axiom::SeqFlattenJoin(_)
             | Axiom::SeqFlattenUnroll { .. }
             | Axiom::SeqFlattenMember { .. }
             | Axiom::SeqFlattenMemberIn { .. }
@@ -560,6 +573,7 @@ impl Axiom {
             | Axiom::SeqContains(_)
             | Axiom::SeqContainsAt { .. }
             | Axiom::SeqFlatten { .. }
+            | Axiom::SeqFlattenJoin(_)
             | Axiom::SeqFlattenUnroll { .. }
             | Axiom::SeqFlattenMember { .. }
             | Axiom::SeqFlattenMemberIn { .. }
@@ -930,6 +944,16 @@ impl Axiom {
                 store.implies(holds, contains.contains)
             }
             Axiom::SeqFlatten { flat, lists } => seq_flatten(store, flat, lists)?,
+            Axiom::SeqFlattenJoin(FlatJoin {
+                flat,
+                lists,
+                join,
+                parts: (a, b),
+            }) => {
+                let parts = seq_flatten_parts(store, flat, (a, b))?;
+                let same = store.same_leaf(lists, join);
+                store.implies(same, parts)
+            }
             Axiom::SeqFlattenUnroll { flat, lists, count } => {
                 seq_flatten_unroll(store, flat, lists, count)?
             }
@@ -1551,19 +1575,26 @@ fn seq_flatten<K: Clone + Eq + Hash>(
     let same_first = store.same(flat, first)?;
     let on_one = store.implies(one_list, same_first);
     let mut parts = vec![on_empty, on_one];
-    if let Some((SeqOp::Moves(Moving::Join), args)) = store.seq_app(lists)
-        && let &[a, b] = args
-    {
-        let fa = store
-            .seq_op(SeqOp::Flatten(inner_sort), &[a])
-            .map_err(Defect::unbuilt)?;
-        let fb = store
-            .seq_op(SeqOp::Flatten(inner_sort), &[b])
-            .map_err(Defect::unbuilt)?;
-        let joined = store.join(inner_sort, fa, fb);
-        parts.push(store.same(flat, joined)?);
+    if let Some((SeqOp::Moves(Moving::Join), &[a, b])) = store.seq_app(lists) {
+        parts.push(seq_flatten_parts(store, flat, (a, b))?);
     }
     Ok(store.and(parts))
+}
+
+/// That `flat` is `flatten(a)` joined with `flatten(b)`.
+fn seq_flatten_parts<K: Clone + Eq + Hash>(
+    store: &mut Store<K>,
+    flat: TermId,
+    (a, b): (TermId, TermId),
+) -> Result<TermId, Unanswered> {
+    let (inner_sort, _) = store.element_sort(flat).ok_or_else(misshapen)?;
+    let mut flatten = |part: TermId| {
+        let flat = store.seq_op(SeqOp::Flatten(inner_sort), &[part]);
+        flat.map_err(Defect::unbuilt)
+    };
+    let (fa, fb) = (flatten(a)?, flatten(b)?);
+    let joined = store.join(inner_sort, fa, fb);
+    Ok(store.same(flat, joined)?)
 }
 
 /// When `length(lists) = count`, `flat = flatten(lists)` equals the join of `lists[0..count]`.
