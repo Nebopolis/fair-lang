@@ -203,7 +203,9 @@ impl<'m> Source<'m> {
     }
 
     /// Whether the engine may hold it back: what the domain built, or the
-    /// interpreter's given that no verdict cites and every question keeps.
+    /// interpreter's given that no verdict cites and every question keeps. A value
+    /// a question holds a call to is none: what is asked of the call may stand outside
+    /// the body that makes it.
     pub(crate) fn holds_back(&self) -> bool {
         match self {
             Source::Given(given) => {
@@ -211,6 +213,7 @@ impl<'m> Source<'m> {
                     && given.stated_law().is_none()
                     && given.called_rule().is_none()
                     && given.is_kept(false, false)
+                    && !given.is_pinned()
             }
             Source::Built | Source::NestedBuilt | Source::ImageFilter | Source::ImageInto => true,
             Source::Distinct => false,

@@ -886,6 +886,12 @@ impl<'m> Given<'m> {
         }
     }
 
+    /// Whether it is the value a question holds a call of what no body gives to.
+    #[must_use]
+    pub fn is_pinned(&self) -> bool {
+        matches!(self.of, GivenOf::Pinned)
+    }
+
     /// Whether this given is kept when filtering by whether call rules and
     /// body-unfolding laws are included.
     #[must_use]
