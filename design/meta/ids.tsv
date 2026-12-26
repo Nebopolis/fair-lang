@@ -120,7 +120,6 @@
 0csy55cp	record	language/base		DirName	250b04cd
 0d04fv32	record	language		Edit	3053ea14
 0d2f1ebr	rule	language/interp		a_known_truth_reads_back	440e367d
-0dgd8qqs	rule	language/interp		a_term_means_what_its_form_makes_of_its_parts	6334822c
 0e1n45nk	op	language	j3a3enc0	topic	4942ac41
 0e2b7pxz	op	language/interp	zrbe6749	stands	269bac6c
 0e53bmx9	record	language/std_lib		Spelt	bf406605
@@ -1638,7 +1637,7 @@
 68f6yg9s	type	language/base		PieceText	ec4a47bb
 68k9thxy	rule	language/check	ng4wccm7	no_call_on_itself_passes_the_same	7a292256
 68sgpb61	provision	language/base	zctfpxsr		1ef73a03
-68tk8d6t	fn	language/interp		meaning_of	b9956231
+68tk8d6t	fn	language/interp		meaning_of	c3985875
 68v2mf7f	transition	language/interp/stepping	4ta4ddqn		7948c937
 68yxbnqz	fn	language/terms		within_type	4f749dfb
 69001zm9	fn	language/terms		narrows	7c2be0fd
@@ -7479,6 +7478,7 @@ wqm9y5pj	fn	language/std_lib		under_its_dir	01263ea8
 wr5sbafb	rule	cli		r_a_trace_that_breaks_the_design_fails	26547894
 wr6eybzt	op	language/sema	jw1chpsf	shadowed	71568ab9
 wra1e2es	fn	language/elab		refined_in	7e0302f1
+wrcn3783	fn	language/interp		meaning_beyond_its_parts	b9956231
 wrf776s8	fn	language/names		alias_edges	c966cd7a
 wrhgrn1d	rule	language/check	te95te9g	a_tolerance_outlasts_no_cost	e79e1fa7
 wrs9dw3w	const	language/std_lib		module_names	d48cad9a

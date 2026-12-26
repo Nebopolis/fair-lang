@@ -110,21 +110,16 @@ fn may_rest_on(trusted: Trusted, promised: Promised, call: CallIs) → bool = (
     call = CallIs.mentioned ∧ trusted ∉ { Trusted.std, Trusted.interfaces }
   ) then result ⇒ promised ∉ Promised.still_to_show
 
-fn meaning_of(within: Interpreted, term: TermRef) → Result[EvalValue, NoValue] ∈ Result[
+fn meaning_of(within: Interpreted, term: TermRef) → Result[EvalValue, NoValue] = (
+  match made_of(term.form, term.ty, each part ∈ term.parts · meaning_of(within, part))
+  | none → meaning_beyond_its_parts(within, term)
+  | @made → made
+)
+
+fn meaning_beyond_its_parts(within: Interpreted, term: TermRef) → Result[
   EvalValue,
   NoValue
-]
-rule a_term_means_what_its_form_makes_of_its_parts must then (
-  ∀ within ∈ Interpreted
-  · (
-    ∀ term ∈ TermRef
-    · (
-      match made_of(term.form, term.ty, each part ∈ term.parts · meaning_of(within, part))
-      | none → true
-      | @made → meaning_of(within, term) = made
-    )
-  )
-)
+] ∈ Result[EvalValue, NoValue]
 
 fn made_of(form: Form, ty: TyId, parts: list[Result[EvalValue, NoValue]]) → Result[
   EvalValue,
