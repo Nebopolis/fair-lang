@@ -462,19 +462,10 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         let mut calls = Vec::new();
         let init_bound = passed_locals(&given_at, op, &params, None);
         self.framed(goal, init_bound, |session| {
-            let named = session.named_len();
             for made in &plan.calls {
                 session.made_call(plan, made, (&mut parts, &mut calls), cursor, w);
             }
-            session.finish_definition(
-                callee,
-                &given_at,
-                op,
-                named,
-                (&mut parts, &mut calls),
-                cursor,
-                w,
-            );
+            session.finish_definition(callee, &given_at, op, (&mut parts, &mut calls), cursor, w);
         });
         for (of, part) in parts {
             let given = Given::new(of, None, self.model);
@@ -494,16 +485,11 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         )
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "finishing a writing definition handles its rules, deferred calls, and precondition extraction"
-    )]
     fn finish_definition(
         &mut self,
         callee: Callee,
         given_at: &[Passed],
         op: OpId,
-        named: usize,
         (parts, calls): (&mut Parts<'m, W>, &mut Vec<Called<'m, W>>),
         cursor: &mut CallStop<'m, W>,
         w: &mut W,
@@ -512,6 +498,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         let rules = self.model.footprint(callee).rules();
         match cursor {
             CallStop::All => {
+                let named = self.named_len();
                 for rule in rules {
                     let holds = opened_rule(self.model, *rule).and_then(|contract| {
                         let bound =
@@ -537,14 +524,13 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 extracted,
                 ..
             } => {
-                self.named_calls(named, parts, w);
                 self.tie_gaves(w);
                 let (def_rules, err) = self.definition_call_rules(rules, given_at, op, moments);
                 let prev_recording = self.recording;
                 self.recording = *recording;
                 *extracted = Some(match err {
                     Some(why) => Err(why),
-                    None => self.call_asks(def_rules, (None, moments.1), w),
+                    None => self.call_asks(def_rules, moments.1, w),
                 });
                 self.recording = prev_recording;
             }
@@ -555,7 +541,6 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 later: following,
                 ..
             } => {
-                self.named_calls(named, parts, w);
                 self.tie_gaves(w);
                 if self.has_waiting_made_reads() {
                     let following = std::mem::take(following);
@@ -590,7 +575,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 Ok(contract) => {
                     let bound = passed_locals(given_at, op, &contract.params(), contract.result());
                     let frame = (self.head()).over(Opens::Callee, (moments.0, Some(moments.1)));
-                    let post = post_of(contract);
+                    let post = post_of(self.model, contract);
                     def_rules.push(CallRule {
                         contract,
                         frame,
@@ -668,11 +653,10 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 let guard = session.step_guard(step, take.guard, w);
                 taken.push(guard.clone());
                 parts.push((GivenOf::Step, guard));
-                let named = session.named_len();
                 for made in &plan.calls {
                     session.made_call(plan, made, (&mut parts, &mut calls), cursor, w);
                 }
-                session.finish_step_event(step, named, (&mut parts, &mut calls), cursor, w);
+                session.finish_step_event(step, (&mut parts, &mut calls), cursor, w);
             });
             // A call is made where its own truth and its event hold, when the
             // step takes several.
@@ -711,7 +695,6 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     fn finish_step_event(
         &mut self,
         step: StepRef<'m>,
-        named: usize,
         (parts, calls): (&mut Parts<'m, W>, &mut Vec<Called<'m, W>>),
         cursor: &mut CallStop<'m, W>,
         w: &mut W,
@@ -719,7 +702,8 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         match cursor {
             CallStop::All => {
                 // The rules that serve an op state what its step does, and
-                // make each call they name.
+                // each call they name is made.
+                let named = self.named_len();
                 for rule in step.serves() {
                     let rule = rule.id();
                     let moments = (Moment::Before, Moment::After);
@@ -751,7 +735,6 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                 later: following,
                 ..
             } => {
-                self.named_calls(named, parts, w);
                 self.tie_gaves(w);
                 if self.has_waiting_made_reads() {
                     let following = std::mem::take(following);
@@ -1026,6 +1009,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
             types: arg_types,
             site: site.clone(),
         });
+        let named = self.named_len();
         for rule in made.rules {
             let holds = opened_rule(self.model, *rule).and_then(|contract| {
                 let (mut head, mut bound) =
@@ -1046,7 +1030,8 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         }
         let call = (callee, Some(term), &site);
         let given = (&*argued_ok, &types);
-        self.answered(call, given, (from, to), (parts, calls), w);
+        self.answered(call, given, (from, to), (&mut *parts, calls), w);
+        self.named_calls(named, parts, w);
         // An effect marked `step_of` does what its machine's step does.
         if let Some(step) = layer.footprint(callee).step() {
             let stepped = self.stepped(step, argued_ok.first(), (from, to), at, w);
@@ -1213,7 +1198,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                     (from, to),
                     w,
                 )
-                .and_then(|rules| self.call_asks(rules, (Some(site), to), w));
+                .and_then(|rules| self.call_asks(rules, to, w));
             self.recording = prev_recording;
             *extracted = Some(precond);
             return true;
@@ -1902,7 +1887,10 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         w: &mut W,
     ) -> Truthful<'m, W> {
         let instance = self.standing_of(contract);
-        let head = Opening { instance, ..head };
+        let mut head = Opening { instance, ..head };
+        if let Some(doer) = contract.doer().filter(|doer| self.model.lists_calls(*doer)) {
+            head.reading = CallReading::Listed(doer);
+        }
         self.framed(head, bound, |session| session.implied(contract, w))
     }
 

@@ -133,6 +133,7 @@ const plain_errors: set[text] = {
   "world.outside",
   "types.law",
   "types.writes",
+  "types.calls",
   "types.servers",
   "types.mismatch",
   "machines.terminal",

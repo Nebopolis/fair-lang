@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use crate::elaborated::HasTerms;
-use crate::form::{Does, EffectParts};
+use crate::form::{BodyKey, Does, EffectParts};
 use crate::std_items::{GivenFn, Vocab};
 use crate::term::{Viewed, Viewing};
 use fair_base::NodePath;
@@ -18,7 +18,7 @@ use fair_names::symbols::{
     Callable, Doer, FnId, Group, Holder, MachineId, ParamId, RuleId, Sym, ValueId, VariantId,
 };
 use fair_syntax::NodeRef;
-use fair_terms::{CallRef, Callee, Passed, Provided, StepMade, TermId, TermRef, Terms};
+use fair_terms::{CallRef, Callee, Passed, Provided, ReadsAll, StepMade, TermId, TermRef, Terms};
 use fair_types::OpPlace;
 
 use super::applied::Applied;
@@ -108,12 +108,6 @@ impl Footprint {
         self.step
     }
 
-    /// The places it reads, through each call it makes.
-    #[must_use]
-    pub(crate) const fn reads(&self) -> &Reach {
-        &self.reads
-    }
-
     /// The places it writes: those its line names, and those each call
     /// of its `do` list writes. A function writes nothing.
     #[must_use]
@@ -138,6 +132,13 @@ impl Footprint {
     #[must_use]
     pub(crate) fn does(&self) -> &[CallSite] {
         &self.does
+    }
+
+    /// Whether it has a `do`, which alone makes its calls: a rule beside one
+    /// only reads them.
+    #[must_use]
+    pub(crate) fn lists_calls(&self) -> bool {
+        !self.does.is_empty()
     }
 }
 
@@ -199,6 +200,23 @@ impl Effects {
     #[must_use]
     pub(crate) fn try_signature(&self, of: Callee) -> Option<&Footprint> {
         self.0.layers().find_map(|layer| layer.own.get(&of))
+    }
+
+    /// Whether `body` is a rule of an effect or a writing definition with a
+    /// `do`, which only reads the calls the list makes.
+    pub(crate) fn lists_calls_of<L: HasTerms>(&self, body: BodyKey, layer: &L) -> bool {
+        let BodyKey::Rule(rule) = body else {
+            return false;
+        };
+        let doer = (layer.bodies().view(rule)).and_then(|rule| rule.parts().parts.doer());
+        doer.is_some_and(|doer| self.lists_calls(doer))
+    }
+
+    /// Whether `doer` has a `do`. One that gives a value makes no step, so
+    /// it has no signature of one and no `do`.
+    pub(crate) fn lists_calls(&self, doer: Doer) -> bool {
+        let signature = self.try_signature(Callee::from(doer));
+        signature.is_some_and(Footprint::lists_calls)
     }
 
     /// Each call of the `do` list `list` of `body`, whose declaration is
@@ -397,6 +415,11 @@ impl Site {
         }
     }
 
+    /// What it calls.
+    pub(crate) const fn callee(&self) -> Callee {
+        self.callee
+    }
+
     /// The call, made where the parameters of the body it is written in
     /// are the arguments of `outer`: each argument's place as the outer
     /// call's caller names it.
@@ -437,6 +460,40 @@ impl Site {
         }
         out
     }
+
+    /// Each thing the call touches of what its callee reaches.
+    pub(crate) fn touches(&self, callee: &Reach) -> Vec<Touch> {
+        let Some(set) = callee.places() else {
+            return vec![Touch::Somewhere];
+        };
+        let each = set.iter().map(|place| {
+            let at_call = place.called(&self.doer, &self.args);
+            let given = (self.args.iter()).position(|(of, _)| place.root().passed() == Some(*of));
+            let given = given.map_or(Touch::Somewhere, Touch::Given);
+            at_call.place().map_or(given, Touch::At)
+        });
+        each.collect()
+    }
+}
+
+/// One thing that a call touches of what its callee reads or writes.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Touch {
+    /// This place.
+    At(Place),
+    /// What its argument of this number is, which names no place.
+    Given(usize),
+    /// Some place, which nothing says.
+    Somewhere,
+}
+
+/// What a call touches.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Touches {
+    /// What it reads.
+    pub reads: Vec<Touch>,
+    /// What it writes.
+    pub writes: Vec<Touch>,
 }
 
 /// A signature as its own body gives it, before its calls are followed.
@@ -637,6 +694,52 @@ impl Place {
     }
 }
 
+/// The places that a call of `callee`, of which `rules` say what it does,
+/// names, and each call it makes or reads. A function that nothing describes
+/// is a value of what it is given, and what an op of another component reads
+/// is no place of the caller's.
+pub(crate) fn named<L: HasTerms + ?Sized>(
+    layer: &L,
+    callee: Callee,
+    rules: impl Iterator<Item = RuleId>,
+) -> (Reach, Vec<Site>) {
+    let symbol = callee.symbol();
+    let mut walker = Walker::new(layer, symbol, &Place::doer());
+    walker.by_name = true;
+    if matches!(callee, Callee::Made(StepMade::Op(_))) {
+        return (Reach::NOTHING, Vec::new());
+    }
+    if callee.makes_step() {
+        for viewed in rules.filter_map(|rule| layer.bodies().view(rule)) {
+            let parts = &viewed.parts().parts;
+            for term in parts.when.into_iter().chain([parts.then]) {
+                walker.value(viewed.built().term(term));
+            }
+        }
+        if let Some(Ok(Some(opened))) = callee.doer().map(|doer| layer.bodies().open(doer)) {
+            for term in opened.parts.does.iter().filter_map(Does::call) {
+                walker.value(opened.terms.term(term));
+            }
+        }
+        return (walker.out.reads, walker.out.sites);
+    }
+    match callee.callable().map(|of| layer.bodies().open(of)) {
+        Some(Ok(Some(body))) => walker.value(body.root()),
+        Some(Err(_)) => return (Reach::all(ReachesAll::failed(symbol)), Vec::new()),
+        Some(Ok(None)) | None => {
+            let history =
+                |of| matches!(layer.vocab().gives.function(of), Some(GivenFn::History(_)));
+            if let Some(of) = callee.fn_id().filter(|of| history(*of)) {
+                return (Reach::all(ReachesAll::history(of)), Vec::new());
+            }
+            for passed in callee.passes(layer.signed().sigs()).unwrap_or_default() {
+                walker.out.reads.add(Place::passed(passed));
+            }
+        }
+    }
+    (walker.out.reads, walker.out.sites)
+}
+
 /// Each of the parameters `params`, read whole.
 fn own(params: &[ParamId]) -> Reach {
     Reach::of_places(params.iter().copied().map(Place::param).collect())
@@ -678,6 +781,9 @@ struct Walker<'l, L: ?Sized> {
     owner: Sym,
     /// The instance the body reads.
     doer: Place,
+    /// Whether a call that a step makes is read as one that names what it is
+    /// given, and not as one that may read every place.
+    by_name: bool,
     out: Drafted,
 }
 
@@ -687,6 +793,7 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
             layer,
             owner,
             doer: doer.clone(),
+            by_name: false,
             out: Drafted::leaf(Reach::NOTHING, Reach::NOTHING),
         }
     }
@@ -801,8 +908,17 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
         for call in reads.calls {
             self.call(call);
         }
-        if let Some(all) = reads.all {
-            self.out.reads.everything(ReachesAll::term(all, self.owner));
+        match reads.all {
+            Some(ReadsAll::Made(_)) if self.by_name => {
+                let calls = term.calls_made(self.layer.signed()).into_iter();
+                for (call, ..) in calls.filter(|(call, ..)| call.callee.makes_step()) {
+                    self.call(call);
+                }
+            }
+            Some(all) => {
+                self.out.reads.everything(ReachesAll::term(all, self.owner));
+            }
+            None => {}
         }
     }
 }

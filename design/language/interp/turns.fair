@@ -1,43 +1,82 @@
 # fair
 use std.sets
 use language.base { NonNeg }
-use language.sema { Footprint, Place, Reach, no_place }
+use language.sema { Place, Reach }
 use language.syntax { NodeRef }
 use language.terms { Callee, StepMade }
 
 section calls_a_rule_names
 
-record NamedCall { at: NodeRef, reads: Reach, writes: Reach, is_made: bool, by_do: bool = false }
-  op meets(self, other: NamedCall) → bool = (
-    self.writes.meets(other.writes)
-    ∨ self.writes.meets(other.reads)
-    ∨ self.reads.meets(other.writes)
+type Thing
+type Asked
+
+enum Touch = at { place: Place } | value { thing: Thing, names_a_file: bool } | somewhere
+  op is_one(self, other: Touch, other_is_written: bool) → bool
+    | Touch.at { place = @one }, Touch.at { place = @two }, _ → one.meets(two)
+    | Touch.value { thing = @one, etc }, Touch.value { thing = @two, etc }, _ → one = two
+    | Touch.value { @names_a_file, etc }, Touch.at { @place }, _ → (
+      names_a_file ⇔ place.root is store
+    )
+    | Touch.at { @place }, Touch.value { @names_a_file, etc }, @other_is_written → (
+      (names_a_file ⇔ place.root is store) ∧ (names_a_file ∨ other_is_written)
+    )
+    | _, _, _ → true
+    rule a_file_is_never_a_place_of_the_state must then (
+      match (self, other)
+      | (Touch.value { names_a_file = true, etc }, Touch.at { @place }) → (
+        result ⇒ place.root is store
+      )
+      | _ → true
+    )
+    rule what_nothing_says_may_be_anything must when self is somewhere then result
+
+record NamedCall {
+  at: NodeRef,
+  asked: Asked,
+  is_made: bool,
+  reads: list[Touch],
+  writes: list[Touch],
+  is_stated: bool,
+  by_do: bool = false
+}
+  op disturbs(self, other: NamedCall) → bool = (
+    other.is_stated
+    ∧ (
+      ∃ written ∈ self.writes
+      · (
+        (∃ one ∈ other.writes · written.is_one(one, true))
+        ∨ (∃ one ∈ other.reads · written.is_one(one, false))
+      )
+    )
   )
+  op clashes(self, other: NamedCall) → bool = (
+    self.is_made
+    ∧ other.is_made
+    ∧ self.asked ≠ other.asked
+    ∧ (self.disturbs(other) ∨ other.disturbs(self))
+  )
+    rule one_call_named_twice_is_one_call must when self.asked = other.asked then ¬ result
+    rule calls_of_which_nothing_is_stated_need_no_order must when (
+      ¬ self.is_stated ∧ ¬ other.is_stated
+    ) then ¬ result
   op is_given_the_place(self, writes_it: bool) → bool = self.by_do ∨ writes_it
     rule a_call_a_rule_names_is_given_only_the_places_it_writes must when ¬ self.by_do then (
       result ⇒ writes_it
     )
 
-rule two_calls_meet_whichever_is_first must then (
-  ∀ one, other ∈ NamedCall · one.meets(other) ⇔ other.meets(one)
+rule two_calls_clash_whichever_is_first must then (
+  ∀ one, other ∈ NamedCall · one.clashes(other) ⇔ other.clashes(one)
 )
 
-fn named_call(
-  callee: Callee,
-  at: NodeRef,
-  print: Footprint,
-  is_made: bool
-) → NamedCall = NamedCall {
-  at,
-  reads = match callee | Callee.made { of = StepMade.by_op { etc } } → no_place | _ → print.reads,
-  writes = print.writes,
-  is_made
-}
-  rule an_op_a_flow_carries_is_met_only_through_what_it_writes must when (
-    match callee | Callee.made { of = StepMade.by_op { etc } } → true | _ → false
-  ) then (
-    ∀ other ∈ NamedCall
-    · result.meets(other) ⇒ result.writes.meets(other.writes) ∨ result.writes.meets(other.reads)
+fn reads_of(callee: Callee, `reads`: list[Touch]) → list[Touch] = (
+  match callee | Callee.made { of = StepMade.by_op { etc } } → [] | _ → `reads`
+)
+
+fn is_given(one: NamedCall, beside: list[NamedCall]) → bool = (
+  one.is_made ∧ (∀ other ∈ beside · ¬ one.clashes(other))
+)
+  rule neither_of_two_that_clash_says_anything must then (
+    ∀ other ∈ beside · one.clashes(other) ⇒ ¬ result ∧ ¬ is_given(other, [one])
   )
 
 fn each_once(named: list[NamedCall], met: set[NodeRef]) → list[NamedCall]
@@ -48,18 +87,6 @@ fn each_once(named: list[NamedCall], met: set[NodeRef]) → list[NamedCall]
     | false → [one] ++ each_once(rest, met ∪ { one.at })
   )
   rule a_call_read_before_is_not_made_again must then ∀ one ∈ result · one.at ∉ met
-
-fn order_shows(done: Reach, named: list[NamedCall]) → bool
-  | _, [] → false
-  | @done, [@one, ...@rest] → (
-    done.meets(one.reads)
-    ∨ done.meets(one.writes)
-    ∨ (∃ other ∈ rest · one.meets(other))
-    ∨ order_shows(done, rest)
-  )
-  rule a_call_that_meets_the_do_list_is_made_after_it must when ¬ result then (
-    ∀ one ∈ named · ¬ done.meets(one.reads) ∧ ¬ done.meets(one.writes)
-  )
 
 section moments_a_call_leaves
 
@@ -105,17 +132,11 @@ record Turns { taken: list[Turn] = [] }
 
 record Span { from: At, to: At }
 
-fn made_in(shows: bool, body: Span, last: At, leaves: list[At]) → list[Span]
-  | _, _, _, [] → []
-  | false, @body, @last, [_, ...@rest] → [body] ++ made_in(false, body, last, rest)
-  | true, @body, @last, [@left, ...@rest] → (
-    [Span { from = last, to = left }] ++ made_in(true, body, left, rest)
-  )
+fn made_in(last: At, leaves: list[At]) → list[Span]
+  | _, [] → []
+  | @last, [@left, ...@rest] → [Span { from = last, to = left }] ++ made_in(left, rest)
   rule each_call_has_its_span must then length(result) = length(leaves)
-  rule calls_whose_order_does_not_show_read_and_leave_what_the_body_does must when ¬ shows then (
-    ∀ span ∈ result · span = body
-  )
-  rule each_call_is_made_from_where_the_one_before_leaves_off must when shows then are_chained(
+  rule each_call_is_made_from_where_the_one_before_leaves_off must then are_chained(
     last,
     result,
     leaves
@@ -132,32 +153,28 @@ fn places_of(reach: Reach) → set[Place]
   | Reach.places { each = @places } → places
   | Reach.everything { etc } → {}
 
-fn ends_as_last_left(
-  again: set[Place],
-  shows: bool,
-  named: list[NamedCall],
-  place: Place
-) → bool = place ∈ again ∨ (shows ∧ (∃ one ∈ named · one.is_made ∧ place ∈ places_of(one.writes)))
-  rule a_call_that_is_not_made_leaves_no_place must when (
-    again = {} ∧ (∀ one ∈ named · ¬ one.is_made)
-  ) then ¬ result
+fn stays_to_the_end(listed: list[Reach], place: Place) → bool = (
+  ∃ `writes` ∈ listed · place ∈ places_of(`writes`)
+)
 
 section what_a_body_says
 
 type Fact
 
-record Body { rules: list[Fact], calls: list[Body], stays: list[Fact], is_whole: bool }
-  op said_by(self, many: NonNeg) → list[Fact] = (
-    self.stays ++ flatten(each one ∈ take(self.calls, many) · all_said(one))
+record Body { rules: list[Fact], calls: list[Body], stays: list[Fact] }
+  op known_before(self, many: NonNeg) → list[Fact] = flatten(
+    each one ∈ take(self.calls, many) · all_said(one)
   )
-  op known_before(self, many: NonNeg) → list[Fact] = self.rules ++ self.said_by(many)
-    rule nothing_is_known_of_a_call_before_the_first must when many = 0 then (
-      result = self.rules ++ self.stays
-    )
+    rule nothing_is_known_of_a_call_before_the_first must when many = 0 then result = []
 
 fn all_said(body: Body) → list[Fact] = (
-  body.rules ++ body.stays ++ flatten(each one ∈ body.calls · all_said(one))
+  flatten(each one ∈ body.calls · all_said(one)) ++ body.stays ++ body.rules
 )
+
+fn claim_holds(asked: Asked, made: set[Asked], is_reported: bool) → bool = (
+  asked ∈ made ∨ is_reported
+)
+  rule a_rule_beside_a_list_makes_no_call must when ¬ is_reported then result ⇔ asked ∈ made
 
 section what_a_call_needs_of_the_state_it_is_made_in
 
@@ -180,25 +197,6 @@ record Post { gives: set[Local], settled: set[Place] = {} }
       ∀ place ∈ primed · (∃ one ∈ written · one.holds(place)) ⇒ ¬ result.is_left(place)
     )
 
-enum Left = held { at: At } | made { at: NodeRef } | answered | there
-
-record AskedCall { to: At, ends_the_step: bool, turns: NonNeg, made_before: set[NodeRef] }
-  op leaves(self, value: Left) → bool = (
-    match value
-    | Left.held { at = At.in_turn { @turn } } → turn ≥ self.turns
-    | Left.held { @at } → at = self.to
-    | Left.made { @at } → at ∉ self.made_before
-    | Left.answered → self.ends_the_step
-    | Left.there → false
-  )
-    rule what_an_earlier_call_left_is_never_its_to_choose must then (
-      match value
-      | Left.held { at = At.in_turn { @turn } } when turn < self.turns → ¬ result
-      | Left.made { @at } when at ∈ self.made_before → ¬ result
-      | Left.there → ¬ result
-      | _ → true
-    )
-
 record MayAsk { by_rule: bool, states_called: bool, calls_unread: bool, calls: list[MayAsk] }
 
 fn may_ask(call: MayAsk) → bool = (
@@ -207,35 +205,3 @@ fn may_ask(call: MayAsk) → bool = (
   rule a_call_may_ask_what_a_call_it_makes_may must then (
     ∀ inner ∈ call.calls · may_ask(inner) ⇒ result
   )
-
-section choices_between_calls
-
-const most_choices: NonNeg = 64
-
-fn next_reading(latest_first: list[bool]) → list[bool]?
-  | [] → none
-  | [true, ...@earlier] → [false] ++ earlier
-  | [false, ...@earlier] → next_reading(earlier)
-  rule the_last_reading_takes_no_left_side must then (
-    result = none ⇔ (∀ takes_left ∈ latest_first · ¬ takes_left)
-  )
-
-enum Needs = nothing | this { is_met: bool } | not_read
-
-fn needs_of(choices: list[Needs], met: list[bool]) → Needs
-  | [], @met → Needs.this { is_met = ∃ one ∈ met · one }
-  | [@next, ...@rest], @met → (
-    match next
-    | _ when length(met) = most_choices → Needs.not_read
-    | Needs.this { @is_met } → needs_of(rest, met ++ [is_met])
-    | _ → next
-  )
-  rule one_choice_the_call_can_hold_by_is_enough must then (
-    match result
-    | Needs.this { @is_met } → is_met ⇔ (∃ one ∈ met · one) ∨ Needs.this { is_met = true } ∈ choices
-    | Needs.nothing → Needs.nothing ∈ choices
-    | Needs.not_read → true
-  )
-  rule a_body_of_few_choices_is_read_whole must when (
-    length(choices) + length(met) ≤ most_choices ∧ Needs.not_read ∉ choices
-  ) then result ≠ Needs.not_read

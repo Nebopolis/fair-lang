@@ -520,9 +520,10 @@ impl FlowTable {
                     .map(|(call, made, quant)| Written::of(call, made, quant, None))
                     .collect()
             } else {
+                let is_listed = effects.lists_calls_of(key, typed);
                 let calls = (built.roots()).flat_map(|root| root.calls_made(signed));
                 calls
-                    .map(|(call, made, quant)| Written::of(call, made, quant, None))
+                    .map(|(call, made, quant)| Written::of(call, made && !is_listed, quant, None))
                     .collect()
             };
             made.push((key, makers, calls));
