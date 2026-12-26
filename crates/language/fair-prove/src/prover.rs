@@ -1255,6 +1255,21 @@ impl<'p, 'a> BySolver<'p, 'a> {
     }
 }
 
+/// What `ask` decides in `work`, and the work left: resting on what the
+/// design states, and then on what functions promise of each other too.
+fn ruled<'a>(
+    work: u64,
+    ask: impl Fn(&Cell<u64>, Trusted) -> Concluding<'a>,
+) -> Result<(Verdict<'a>, u64), Reported> {
+    let budget = Cell::new(work);
+    let mut said = ask(&budget, Trusted::All);
+    if let Err(NoTerm::Undecided(Blocker::LeftOut(_))) = said {
+        said = ask(&budget, Trusted::Promises);
+    }
+    let verdict = said.map(Verdict::Concluded).or_else(NoTerm::verdict);
+    verdict.map(|verdict| (verdict, budget.get()))
+}
+
 /// What shows that a goal holds where the solver does not decide it.
 pub trait Shows<'m> {
     /// What of all `goal` is given shows it in at most `steps` steps, none
@@ -1433,7 +1448,7 @@ impl<'a> Prover<'a> {
             && matches!(&verdict, Verdict::Undecided(why) if !matches!(why, Blocker::Unmet(_)))
             && small::is_taken(step, self.within, self.limits.taken_steps())
         {
-            let ruled = self.ruled(self.limits.work_budget(), |budget, trusted| {
+            let ruled = ruled(self.limits.work_budget(), |budget, trusted| {
                 BySolver::over(self, budget, trusted).can_take(asked, true)
             });
             verdict = ruled?.0;
@@ -1489,27 +1504,10 @@ impl<'a> Prover<'a> {
         Ok(said)
     }
 
-    /// What `ask` decides in `work`, and the work left: resting on what the
-    /// design states, and then on what functions promise of each other too.
-    fn ruled(
-        &self,
-        work: u64,
-        ask: impl Fn(&Cell<u64>, Trusted) -> Concluding<'a>,
-    ) -> Result<(Verdict<'a>, u64), Reported> {
-        let budget = Cell::new(work);
-        let mut said = ask(&budget, Trusted::All);
-        if let Err(NoTerm::Undecided(Blocker::LeftOut(_))) = said {
-            said = ask(&budget, Trusted::Promises);
-        }
-        let verdict = said.map(Verdict::Concluded).or_else(NoTerm::verdict);
-        verdict.map(|verdict| (verdict, budget.get()))
-    }
-
     /// What the tactics say of `goal`: the solver in a share of its work, then
     /// what else shows a goal, then the solver in all of its work.
     fn in_turn(&self, goal: &Goal<'a>) -> Result<Verdict<'a>, Reported> {
-        let ruled =
-            |work: u64| self.ruled(work, |budget, trusted| self.rule(goal, budget, trusted));
+        let ruled = |work: u64| ruled(work, |budget, trusted| self.rule(goal, budget, trusted));
         let whole = self.limits.work_budget();
         let Some(shown_by) = &self.shown_by else {
             return Ok(ruled(whole)?.0);
