@@ -51,6 +51,36 @@ fn recursion_ends(calls: set[RecursiveCall]) → bool ∈ bool where (
   | false → ¬ self
 )
 
+type Op
+record Provided { op: Op, by: Member }
+enum Called = definition { member: Member } | op_on_a_value { op: Op }
+record MadeCall { from: Member, called: Called, passes: map[(NonNeg, NonNeg), Passes] }
+
+fn leads_to(called: Called, offers: set[Provided]) → set[Member] = (
+  match called
+  | definition { @member } → { member }
+  | op_on_a_value { op = @asked } → (each one ∈ offers where one.op = asked · one.by)
+)
+fn recursive_calls(made: set[MadeCall], offers: set[Provided]) → set[
+  RecursiveCall
+] = sets.union_all(
+  each call ∈ made
+  · (
+    each to ∈ leads_to(call.called, offers)
+    · RecursiveCall { from = call.from, to = to, passes = call.passes }
+  )
+)
+  rule a_definition_that_calls_its_own_op_passes_a_part_on must when recursion_ends(result) then (
+    ∀ call ∈ made
+    · (
+      ∀ one ∈ offers
+      · (
+        call.from = one.by ∧ call.called = Called.op_on_a_value { op = one.op }
+        ⇒ (∃ at ∈ NonNeg · lookup(call.passes, (at, at)) = Passes.smaller)
+      )
+    )
+  )
+
 section walks_flows
 
 type Part

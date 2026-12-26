@@ -7,9 +7,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::codes::OpenCode;
-use fair_names::symbols::Callable;
+use fair_names::symbols::{Group as _, OpId, Routine};
 use fair_sema::model::declared::{Declared, kind};
-use fair_sema::term::ArgRelation;
+use fair_sema::term::{ArgRelation, RecursionCall};
 use fair_types::codes::TypesCode;
 
 use crate::check::Report;
@@ -439,7 +439,7 @@ struct SccEdge {
     from: usize,
     to: usize,
     at: fair_syntax::NodeRef,
-    owner: Callable,
+    owner: Routine,
     flows: Vec<(usize, usize, ArgRelation)>,
 }
 
@@ -460,56 +460,88 @@ impl SccEdge {
     }
 }
 
-/// Checks every recursive strongly connected component of functions and
-/// definitions for well-founded structural recursion.
+/// A call one routine makes of another, with how its arguments flow.
+struct Leads {
+    from: Routine,
+    to: Routine,
+    call: RecursionCall,
+}
+
+impl Leads {
+    /// Whether an effect or a framed inherent op calls another by its name.
+    fn is_by_effects(&self) -> bool {
+        let steps = |of| matches!(of, Routine::Effect(_) | Routine::Method(_));
+        self.call.callee.makes_step() && steps(self.from) && steps(self.to)
+    }
+}
+
+/// The routines that a cycle of `calls`, each from one to another, passes
+/// through or that lie between two cycles.
+fn around_cycles(calls: impl Iterator<Item = (Routine, Routine)>) -> BTreeSet<Routine> {
+    let mut left: Vec<(Routine, Routine)> = calls.collect();
+    loop {
+        let callers: BTreeSet<Routine> = left.iter().map(|(from, _)| *from).collect();
+        let called: BTreeSet<Routine> = left.iter().map(|(_, to)| *to).collect();
+        let before = left.len();
+        left.retain(|(from, to)| called.contains(from) && callers.contains(to));
+        if left.len() == before {
+            return callers;
+        }
+    }
+}
+
+/// Checks that each cycle of calls between functions, effects and definitions
+/// passes a part of a parameter on. A call of an op on a value of its interface
+/// leads to the definition of each provider.
 fn check_recursions(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
-    let functions = (cx.declared::<kind::Fn>()).map(Declared::<kind::CallableDecl>::from);
-    let answers =
-        (cx.declared_by_design::<kind::Answer>()).map(Declared::<kind::CallableDecl>::from);
-    let methods =
-        (cx.declared_by_design::<kind::Method>()).map(Declared::<kind::CallableDecl>::from);
-    let mut decls: BTreeMap<Callable, Declared<'_, kind::CallableDecl>> = BTreeMap::new();
-    for decl in functions.chain(answers).chain(methods) {
-        decls.insert(decl.id(), decl);
-    }
-    let model = cx.model();
-    let mut seen_sccs: BTreeSet<BTreeSet<Callable>> = BTreeSet::new();
-    for &id in decls.keys() {
-        let scc = model.recursion_scc(id);
-        if scc.is_empty() || !seen_sccs.insert(scc.clone()) {
-            continue;
+    let functions = (cx.declared::<kind::Fn>()).map(Declared::<kind::RoutineDecl>::from);
+    let effects = (cx.declared_by_design::<kind::Effect>()).map(Declared::from);
+    let answers = (cx.declared_by_design::<kind::Answer>()).map(Declared::from);
+    let methods = (cx.declared_by_design::<kind::Method>()).map(Declared::from);
+    let routines = functions.chain(effects).chain(answers).chain(methods);
+    let decls: BTreeMap<Routine, Declared<'_, kind::RoutineDecl>> =
+        routines.map(|one| (one.id(), one)).collect();
+    let mut provided: BTreeMap<OpId, Vec<Routine>> = BTreeMap::new();
+    for answer in cx.declared_by_design::<kind::Answer>() {
+        if let Some(op) = answer.op() {
+            let of = Routine::Answer(answer.id());
+            provided.entry(op.id()).or_default().push(of);
         }
-        let members: Vec<Callable> = scc.iter().copied().collect();
-        let index: BTreeMap<Callable, usize> =
-            members.iter().enumerate().map(|(i, &c)| (c, i)).collect();
-        let mut arities = vec![0usize; members.len()];
-        let mut edges = Vec::new();
-        for (u_idx, &member) in members.iter().enumerate() {
-            let Some(opened) = model.bodies().sound(member) else {
-                continue;
+    }
+    let mut arities = BTreeMap::new();
+    let mut calls = Vec::new();
+    for (&from, decl) in &decls {
+        let (arity, made) = decl.recursion_calls();
+        arities.insert(from, arity);
+        for call in made {
+            let to = match call.callee.of_any_provider() {
+                Some(op) => provided.get(&op).cloned().unwrap_or_default(),
+                None => Routine::of(call.callee.symbol()).into_iter().collect(),
             };
-            arities[u_idx] = opened.params().len();
-            for call in opened.recursion_calls() {
-                let Some(target) = call.callee.callable() else {
-                    continue;
-                };
-                let Some(&v_idx) = index.get(&target) else {
-                    continue;
-                };
-                edges.push(SccEdge {
-                    from: u_idx,
-                    to: v_idx,
-                    at: call.at,
-                    owner: member,
-                    flows: call.flows,
-                });
-            }
+            calls.extend(to.into_iter().map(|to| {
+                let call = call.clone();
+                Leads { from, to, call }
+            }));
         }
-        if edges.is_empty() {
-            continue;
-        }
-        check_scc(members.len(), &arities, edges, &decls, out);
     }
+    // A cycle of effects alone is an error where the calls are read.
+    let by_effects = calls.iter().filter(|one| one.is_by_effects());
+    let said = around_cycles(by_effects.map(|one| (one.from, one.to)));
+    calls
+        .retain(|one| !(one.is_by_effects() && said.contains(&one.from) && said.contains(&one.to)));
+    let members = around_cycles(calls.iter().map(|one| (one.from, one.to)));
+    let index: BTreeMap<Routine, usize> = members.iter().copied().zip(0..).collect();
+    let arities: Vec<usize> = members.iter().map(|of| arities[of]).collect();
+    let edges = calls.into_iter().filter_map(|one| {
+        Some(SccEdge {
+            from: *index.get(&one.from)?,
+            to: *index.get(&one.to)?,
+            at: one.call.at,
+            owner: one.from,
+            flows: one.call.flows,
+        })
+    });
+    check_scc(members.len(), &arities, edges.collect(), &decls, out);
 }
 
 /// Checks each active sub-SCC formed by `edges` and reports `Owed::Recursion`
@@ -518,11 +550,9 @@ fn check_scc(
     n: usize,
     arities: &[usize],
     edges: Vec<SccEdge>,
-    decls: &BTreeMap<Callable, Declared<'_, kind::CallableDecl>>,
+    decls: &BTreeMap<Routine, Declared<'_, kind::RoutineDecl>>,
     out: &mut Report<'_, '_>,
 ) {
-    // Exclude calls that only formed a cycle through a free-choice body
-    // (`∈ S` / `min`/`max by`), whose `recursion_calls()` is empty.
     let mut adj = vec![Vec::new(); n];
     for e in &edges {
         adj[e.from].push(e.to);

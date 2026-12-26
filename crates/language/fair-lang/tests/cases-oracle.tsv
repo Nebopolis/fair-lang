@@ -66,6 +66,7 @@ kind	call-precondition	Right in the new core: a step calling an effect checks th
 kind	calls-unordered	Right in the new core: a rule says that both calls of `put` are made and gives them no order (LANGUAGE.md section 10). Each adds one to what it finds, so the step is reported, and it asks for a `do`. The rules over what the calls leave stay undecided, as in the old core.
 kind	out-of-reach	Right in the new core: a step breaks the rule only from a state no run of the machine comes to, so it breaks nothing (LANGUAGE.md section 14, Runs). The old core asked each step from every state the rules allow.
 kind	machine-end	The new core asks of each machine whether each run of it can go on to an end, or where it has none out of the state it is in. The old core asks no such thing.
+kind	endless-op	Right in the new core: a definition whose `do` calls its own op on `this` again never ends (LANGUAGE.md section 10, Recursion). The old core followed the calls of functions and of effects alone.
 behaviour__a_guard_narrows_through_a_function_of_no_parameters__01	+	error[shapes.prose_comment]	2	prose-comment
 behaviour__a_state_no_transition_reaches_is_unreachable__01	+	warning[machines.no_end]	1	machine-end
 compose__an_event_sent_to_its_own_instance_reaches_only_the_states_it_leaves_it_in__01	+	warning[machines.no_end]	1	machine-end
@@ -153,6 +154,7 @@ deliver__a_check_named_design_is_refused__01	+	error[deliver.check]	1	reserved-c
 functions__a_command_that_reads_past_its_budget_is_a_blowup__01	+	error[parse.syntax]	1	removed-prose
 functions__a_command_that_reads_past_its_budget_is_a_blowup__01	-	error[cost.blowup]	1	removed-prose
 functions__a_command_that_reads_past_its_budget_is_a_blowup__01	-	error[names.no_row]	5	removed-prose
+interfaces__a_definition_calls_its_providers_ops_through_this__01	+	error[types.recursion]	1	endless-op
 interfaces__a_definition_frame_checks_writes_under_input__01	+	error[names.no_row]	4	new-case
 interfaces__a_definition_frame_checks_writes_under_input__01	+	error[types.writes]	2	new-case
 interfaces__a_definition_frame_checks_writes_under_input__01	+	error[steps.breaks]	1	definition-calls
