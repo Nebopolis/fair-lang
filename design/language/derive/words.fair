@@ -68,7 +68,7 @@ rule two_fields_read_back_where_the_first_holds_no_separator must then (
     )
   )
 )
-  via holds_by { rules = { strings.is_cut.is_at_one_place } }
+  via holds_by { rules = { strings.is_cut.is_of_the_whole, strings.is_cut.is_at_one_place } }
 type single = text where length(self) = 1
 
 section a_variants_word
@@ -188,6 +188,7 @@ rule a_tagged_value_reads_back_across_one_character must then (
 )
   via holds_by {
     rules = {
+      strings.is_cut.is_of_the_whole,
       strings.is_cut.is_at_one_place,
       strings.is_cut.holds_the_separator,
       known.what_a_variant_reads_as_is_known

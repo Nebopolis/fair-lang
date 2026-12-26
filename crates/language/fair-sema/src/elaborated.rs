@@ -491,11 +491,7 @@ impl<K> Elaborating<K> {
         let names = self.signed.names();
         if let Some(from) = names.scopes().enclosing::<Caller>(scope) {
             let files = names.files();
-            // A rule states what a function gives, and its value rests on no call there.
-            let states = matches!(form, Form::Rule(_)) && from.gives_a_value();
-            let calls = terms.calls_written();
-            let edges = calls.filter(|(callee, _)| !states || callee.makes_step());
-            let edges = edges.filter_map(|(callee, at)| {
+            let edges = terms.calls_written().filter_map(|(callee, at)| {
                 let to = Caller::called(callee)?;
                 Some((to, files.span(at)))
             });

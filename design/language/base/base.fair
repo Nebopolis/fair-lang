@@ -131,14 +131,16 @@ fn refused_read[T](what: text, raw: text) → Result[T, Unparsed] = Result.err {
 }
 
 fn all_in(raw: text, allowed: text) → bool = ∀ c ∈ strings.chars(raw) · is_letter_of(c, allowed)
+  rule each_letter_is_an_allowed_one must when result then (
+    ∀ c ∈ strings.chars(raw) · strings.contains(allowed, c)
+  )
   rule is_so_of_a_text_that_holds_the_allowed must when result then (
     ∀ more ∈ text · strings.contains(more, allowed) ⇒ all_in(raw, more)
   )
-    via holds_by { rules = { is_letter_of.is_one_of_a_text_that_holds_them } }
 
 fn is_letter_of(c: text, letters: text) → bool = length(c) = 1 ∧ strings.contains(letters, c)
-  rule is_one_of_a_text_that_holds_them must when result then (
-    ∀ more ∈ text · strings.contains(more, letters) ⇒ is_letter_of(c, more)
+  rule a_letter_of_a_part_is_one must when length(c) = 1 then (
+    ∀ part ∈ text · strings.contains(letters, part) ∧ strings.contains(part, c) ⇒ result
   )
 
 fn parts(raw: text, sep: text) → list[text] = split_at(strings.chars(raw), sep, "")

@@ -230,7 +230,12 @@ fn is_name_word(raw: text) → bool = (
   ∧ ¬ (starts_with(raw, "-") ∨ strings.ends_with(raw, "-") ∨ strings.contains(raw, "--"))
 )
   rule is_one_literal_step must when result then literal_steps(raw) = 1 ∧ ¬ starts_with(raw, "-")
-    via holds_by { rules = { literal_steps.a_word_with_no_slash_is_one_step } }
+    via holds_by {
+      rules = {
+        literal_steps.a_word_with_no_slash_is_one_step,
+        all_in.each_letter_is_an_allowed_one
+      }
+    }
 
 const no_name_words: list[text] = ["", "-a", "a-", "a--b", "A", "a_b", "a/b"]
 

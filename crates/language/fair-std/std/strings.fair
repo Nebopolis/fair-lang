@@ -8,9 +8,10 @@ fn trim_end(t: text) → text ∈ text where starts_with(t, self)
 fn contains(t: text, s: text)
   given contains
 fn is_cut(t: text, s: text, a: text, b: text) = t = a ++ s ++ b ∧ (s ≠ "" ⇒ ¬ contains(a, s))
+  rule is_of_the_whole must when result then t = a ++ s ++ b
   rule holds_the_separator must when result then contains(t, s)
   rule is_at_one_place must when length(s) = 1 ∧ result then (
-    ∀ x, y ∈ text · t = x ++ s ++ y ∧ ¬ contains(x, s) ⇒ x = a ∧ y = b
+    ∀ x ∈ text · starts_with(t, x ++ s) ∧ ¬ contains(x, s) ⇒ x = a
   )
 fn ends_with(t: text, s: text)
   given ends_with
