@@ -358,6 +358,12 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
             .map_err(|why| ModelNoValue::new(model, why))
     }
 
+    /// Whether `truth`, one of the session's own, holds in the model, where
+    /// the model tells.
+    pub fn is_held(&mut self, truth: &W::Truth) -> Option<bool> {
+        self.model.truth(truth)
+    }
+
     /// The value the model gives each peeled variable of `plan`, in order,
     /// where it gives each one.
     #[must_use]

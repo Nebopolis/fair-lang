@@ -1098,6 +1098,8 @@ pub struct Interpreting<'m, W: World<'m>, Over: Standing<'m> = OverDesign> {
     /// The rules that bodies and contracts show, so that one the goal is not
     /// given is no doubt.
     pub(super) shown: Vec<RuleId>,
+    /// Whether calls are given nothing that contracts state.
+    pub(super) bare: bool,
     /// What the contracts of the calls `pins` holds state, where the
     /// session gathers them in place of giving them.
     pub(super) diverted: Option<Vec<W::Truth>>,
@@ -1175,6 +1177,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             witnesses: Vec::new(),
             pins: Vec::new(),
             shown: Vec::new(),
+            bare: false,
             diverted: None,
             case: None,
             over,
@@ -1644,9 +1647,16 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         self.framed(head, bound, with)
     }
 
-    /// Whether a frame gives the contract of `callee`.
+    /// Whether a call of `callee` is given nothing its contract states: a
+    /// frame gives the contract itself, or the session leaves out each one.
     pub(super) fn gives_contract(&self, callee: ReadBy) -> bool {
-        self.env.heads().any(|head| head.gives == Some(callee))
+        self.bare || self.env.heads().any(|head| head.gives == Some(callee))
+    }
+
+    /// From now on, what a call with no body gives is any value of its type:
+    /// nothing else its contract states is given.
+    pub const fn leave_contracts(&mut self) {
+        self.bare = true;
     }
 
     /// What the type parameter `param` stands for in the innermost frame

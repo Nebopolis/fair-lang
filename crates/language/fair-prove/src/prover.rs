@@ -210,6 +210,10 @@ const SOLVER_WORK_A_STEP: u64 = 20;
 /// One in this many of the solver's work is what it is first given.
 const FIRST_SHARE: u64 = 64;
 
+/// One in this many of the solver's work is what it is given to find whether
+/// what else is stated beside a law rules anything out.
+const BESIDE_SHARE: u64 = 8;
+
 /// One in this many of the work on a law is left, once it is not shown to
 /// follow from the rest of the design, to ask whether it can hold with it.
 const LEFT_TO_STATE: u64 = 3;
@@ -333,6 +337,9 @@ struct GuardsTaken<'a> {
 struct VerifiedReturns<'a> {
     callables: Mutex<BTreeMap<Declared<'a, kind::CallableDecl>, bool>>,
     obligations: Mutex<Option<HashMap<ObligationRef<'a>, bool>>>,
+    /// Whether bodies and contracts show each rule asked so far of what no
+    /// body gives.
+    rules: Mutex<BTreeMap<Declared<'a, kind::Rule>, bool>>,
 }
 
 impl<'a> VerifiedReturns<'a> {
@@ -340,6 +347,7 @@ impl<'a> VerifiedReturns<'a> {
         VerifiedReturns {
             callables: Mutex::new(BTreeMap::new()),
             obligations: Mutex::new(None),
+            rules: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -534,6 +542,85 @@ impl<'p, 'a> BySolver<'p, 'a> {
         all_ok
     }
 
+    /// Whether no goal has to wait on what `of` promises, since some value
+    /// always meets it, whatever the other functions give. Found once.
+    fn finds_apart(&self, of: Declared<'a, kind::CallableDecl>) -> bool {
+        let meets = |of: Declared<'a, kind::CallableDecl>| {
+            let budget = Cell::new((self.limit / BESIDE_SHARE).max(1));
+            let asking = BySolver {
+                budget: &budget,
+                ..*self
+            };
+            // Most contracts can be met whatever the calls they make give.
+            let half = (budget.get() / 2).max(1);
+            let suits = asking.with_capped_budget(half, |s| s.suits(of, true)) || asking.suits(of, false);
+            debug_apart(&format!("apart {suits} {} left {}", of.path(), budget.get()));
+            suits
+        };
+        (self.within).finds_apart(of, &meets, &|rule| self.is_shown(rule))
+    }
+
+    /// Whether bodies and contracts show `rule`, which states something of what
+    /// no body gives, so it rules nothing out. Asked once.
+    fn is_shown(&self, rule: Declared<'a, kind::Rule>) -> bool {
+        let known = || (self.verified.rules.lock()).unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = known().get(&rule) {
+            return *known;
+        }
+        let budget = Cell::new((self.limit / BESIDE_SHARE).max(1));
+        let asking = BySolver {
+            budget: &budget,
+            shown: &[],
+            ..*self
+        };
+        let is_shown = rule.given_law().is_some_and(|contract| {
+            let skolem = Interpreting::<Solving<'_, '_, '_>, OverDesign>::skolem_plan(contract);
+            let implied = asking.implied(contract, skolem.as_ref(), false, Trusted::Shown);
+            matches!(implied, Ok(Concluded::Holds(_)))
+        });
+        debug_apart(&format!("shown {is_shown} {} left {}", rule.path(), budget.get()));
+        known().insert(rule, is_shown);
+        is_shown
+    }
+
+    /// Whether one of a few values meets what `of` promises at each input it
+    /// takes. The first is asked alone; where it fails, the next that meets it
+    /// there is asked beside those before it. Where `bare`, the calls it makes
+    /// give any values of their types.
+    fn suits(&self, of: Declared<'a, kind::CallableDecl>, bare: bool) -> bool {
+        let mut among = vec![0];
+        loop {
+            let next = Cell::new(None);
+            // What rules and other functions promise is left out: some of it may rest on this contract.
+            let said = self.solve(|w| {
+                let mut s: Interpreting<'a, _, OverDesign> =
+                    Interpreting::over(self.within, Trusted::Shown);
+                if bare {
+                    s.leave_contracts();
+                }
+                let tried = s.suits(of, w.domain()).ok_or(NoTerm::NO_TACTIC)?;
+                let mut asked = w.domain().truth_of(false);
+                for one in among.iter().filter_map(|nth| tried.get(*nth)) {
+                    asked = w.domain().or(asked, one.clone());
+                }
+                w.decide(&mut s, asked, |read, _| {
+                    let mut others = (0..tried.len()).filter(|nth| !among.contains(nth));
+                    let held = |nth: &usize| tried.get(*nth).and_then(|one| read.is_held(one));
+                    let mut held = held;
+                    debug_apart(&format!("    held {:?}", (0..tried.len()).map(|nth| held(&nth)).collect::<Vec<_>>()));
+                    next.set(others.find(|nth| held(nth) == Some(true)));
+                    Err(NoTerm::UNCONFIRMED)
+                })
+            });
+            debug_apart(&format!("  among {among:?} next {:?} left {} said {:.300}", next.get(), self.budget.get(), match &said { Ok(_) => "ok".to_owned(), Err(NoTerm::Undecided(why)) => format!("{why:?}"), Err(_) => "failed".to_owned() }));
+            match (said, next.get()) {
+                (Ok(Concluded::Holds(_)), _) => return true,
+                (_, Some(next)) => among.push(next),
+                (_, None) => return false,
+            }
+        }
+    }
+
     /// How the guard of the case `step` of `m` lets it be taken, asked in
     /// an engine of its own the first time a goal reads it.
     fn guard<'b>(&self, m: Branded<'a, 'b>, step: Own<'b, StepRef<'a>>) -> Taken<'a> {
@@ -556,7 +643,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             })
         };
         let mut taken = asked(Trusted::All);
-        if let Taken::Maybe(NoTerm::Undecided(Blocker::LeftOut(_))) = taken {
+        if let Taken::Maybe(NoTerm::Undecided(Blocker::LeftOut(..))) = taken {
             taken = asked(Trusted::Promises);
         }
         held().insert(*step, taken.clone());
@@ -916,18 +1003,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             Sought::Held => None,
             Sought::Unsettled(why) => Some(why),
         };
-        let mut beside = self.search(goal.rule, &plan, besides)?;
-        if let Sought::Unsettled(_) = beside {
-            let shown = self.shown_beside(goal.rule);
-            if !shown.is_empty() {
-                let less = BySolver {
-                    shown: &shown,
-                    ..*self
-                };
-                beside = less.search(goal.rule, &plan, besides)?;
-            }
-        }
-        let undecided = match beside {
+        let undecided = match self.search_beside(goal.rule, &plan)? {
             Sought::Cannot(against) => return Ok(Concluded::Breaks(against)),
             Sought::Held => undecided,
             Sought::Unsettled(why) => undecided.or(Some(why)),
@@ -1037,22 +1113,49 @@ impl<'p, 'a> BySolver<'p, 'a> {
         }
     }
 
+    /// What [`Self::search`] finds of `law` beside every other law of what it
+    /// reads. Where it stops, it is asked again without those that rule nothing
+    /// out: a function whose contract some value always meets, and each rule
+    /// that bodies and contracts show.
+    fn search_beside(
+        &self,
+        law: Declared<'a, kind::Rule>,
+        plan: &SkolemPlan<'a>,
+    ) -> Result<Sought<'a>, NoTerm<'a>> {
+        let mut shown = Vec::new();
+        let mut is_asked = false;
+        loop {
+            let asking = BySolver {
+                shown: &shown,
+                ..*self
+            };
+            let sought = asking.search(law, plan, Trusted::Besides(law.id()))?;
+            let Sought::Unsettled(why) = &sought else {
+                return Ok(sought);
+            };
+            debug_apart(&format!("law {} beside {:.300}", law.path(), format!("{why:?}")));
+            if let Blocker::LeftOut(by, _) = why
+                && !self.within.is_apart(by.sym())
+                && self.finds_apart(*by)
+            {
+                continue;
+            }
+            if std::mem::replace(&mut is_asked, true) {
+                return Ok(sought);
+            }
+            shown = self.shown_beside(law);
+            if shown.is_empty() {
+                return Ok(sought);
+            }
+        }
+    }
+
     /// The rules beside `law`, which state something of what it does, that
     /// bodies and contracts show. They rule nothing out.
     fn shown_beside(&self, law: Declared<'a, kind::Rule>) -> Vec<Declared<'a, kind::Rule>> {
-        let beside = self.within.rules_beside(law);
-        let share = (self.budget.get() / 2) / u64::try_from(beside.len()).unwrap_or(u64::MAX).max(1);
-        let shown = beside.into_iter().filter(|other| {
-            let Some(contract) = other.given_law() else {
-                return false;
-            };
-            let skolem = Interpreting::<Solving<'_, '_, '_>, OverDesign>::skolem_plan(contract);
-            let implied = self.with_capped_budget(share.max(1), |s| {
-                s.implied(contract, skolem.as_ref(), false, Trusted::Shown)
-            });
-            matches!(implied, Ok(Concluded::Holds(_)))
-        });
-        shown.collect()
+        let mut beside = self.within.rules_beside(law);
+        beside.retain(|other| self.is_shown(*other));
+        beside
     }
 
     /// What it shows that the law `plan` reads cannot hold, at `inputs`
@@ -1157,7 +1260,11 @@ impl<'p, 'a> BySolver<'p, 'a> {
             shown = !open.iter().any(|of| self.within.is_promised(of.sym()));
             let others = (self.within.model().declared_by_design::<kind::Rule>())
                 .filter(|other| *other != law)
-                .filter(|other| other.reads_open().iter().any(|of| open.contains(of)));
+                .filter(|other| other.reads_open().iter().any(|of| open.contains(of)))
+                .filter(|other| {
+                    let under = other.callable();
+                    !under.is_some_and(|under| self.within.is_apart(under.sym()))
+                });
             for other in others {
                 let Some(contract) = other.given_law() else {
                     continue;
@@ -1577,7 +1684,13 @@ impl<'a> Prover<'a> {
         let ruled = |work: u64| {
             let budget = Cell::new(work);
             let mut said = self.rule(goal, &budget, Trusted::All);
-            if let Err(NoTerm::Undecided(Blocker::LeftOut(_))) = said {
+            if let Err(NoTerm::Undecided(Blocker::LeftOut(..))) = said {
+                said = self.rule(goal, &budget, Trusted::Promises);
+            }
+            while let Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) = &said
+                && !self.within.is_apart(by.sym())
+                && self.with_solver(|solver| solver.finds_apart(*by))
+            {
                 said = self.rule(goal, &budget, Trusted::Promises);
             }
             let verdict = said.map(Verdict::Concluded).or_else(NoTerm::verdict);
@@ -1758,3 +1871,12 @@ impl<'a> Prover<'a> {
 mod benchmarks;
 #[cfg(test)]
 mod tests;
+
+fn debug_apart(line: &str) {
+    use std::io::Write as _;
+    if let Some(at) = std::env::var_os("FAIR_APART")
+        && let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(at)
+    {
+        let _ = writeln!(file, "{line}");
+    }
+}

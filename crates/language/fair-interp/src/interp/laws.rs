@@ -8,7 +8,7 @@
 //! never given. The table is read once of a model.
 
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fair_syntax::NodeRef;
 
@@ -63,6 +63,8 @@ pub(super) struct Law {
 #[derive(Clone, Debug)]
 pub(super) struct StatedLaw {
     pub(super) rule: RuleId,
+    /// The function or the definition it stands under.
+    under: Option<Sym>,
     /// The functions and ops it states something of.
     of: Box<[Sym]>,
     /// How many of the variables its leading `∀` binds its calls bind: each
@@ -235,6 +237,7 @@ fn stated(layer: &Modelled) -> Vec<StatedLaw> {
         };
         Some(StatedLaw {
             rule: rule.id(),
+            under: rule.callable().map(|of| of.sym()),
             of: of.into_iter().collect(),
             binds,
             used,
@@ -569,20 +572,53 @@ impl LawTable {
     fn states_no_more(&self, of: ReadBy, given: &[RuleId]) -> bool {
         let of = Sym::from(of);
         (self.stated.iter().filter(|law| law.of.contains(&of))).all(|law| given.contains(&law.rule))
-            && !self.is_promised(of)
+            && !self.is_promised(of, &|_| false)
     }
 
     /// Whether some rule outside `of`, or what no body gives by a promise of
     /// its own, states something of what it gives.
     pub(super) fn states(&self, of: ReadBy) -> bool {
         let of = Sym::from(of);
-        self.stated_outside.contains(&of) || self.is_promised(of)
+        self.stated_outside.contains(&of) || self.is_promised(of, &|_| false)
     }
 
-    /// Whether another function or definition no body gives promises
-    /// something of `of`.
-    pub(super) fn is_promised(&self, of: Sym) -> bool {
-        self.promises.iter().any(|one| one.of.contains(&of))
+    /// Whether another function or definition no body gives, none of those
+    /// `but` takes, promises something of `of`.
+    pub(super) fn is_promised(&self, of: Sym, but: &dyn Fn(Sym) -> bool) -> bool {
+        let promises = self.promises.iter().filter(|one| !but(one.by.symbol()));
+        promises.into_iter().any(|one| one.of.contains(&of))
+    }
+
+    /// Whether the contract of `of` leaves what it reads free: some value of it
+    /// always meets the contract, and nothing else says anything of it but the
+    /// contracts of others that are so too, and rules that bodies and contracts
+    /// show. So whatever the rest gives, `of` can be given a value. `asks`
+    /// answers of a function whether some value always meets its contract, and
+    /// of a rule whether it is shown. `found` holds what is known.
+    pub(super) fn apart(
+        &self,
+        of: Callable,
+        found: &mut BTreeMap<Sym, bool>,
+        asks: &mut dyn FnMut(Sym) -> bool,
+    ) -> bool {
+        let own = of.symbol();
+        if let Some(known) = found.get(&own) {
+            return *known;
+        }
+        // One that is asked again while it is asked reads itself through others.
+        found.insert(own, false);
+        let promises = (self.promises.iter()).filter(|one| one.of.contains(&own));
+        let is_apart = promises.map(|one| one.by).all(|by| self.apart(by, found, asks))
+            && (self.stated.iter())
+                .filter(|law| law.under != Some(own) && law.of.contains(&own))
+                .all(|law| {
+                    let under = law.under.and_then(Callable::of);
+                    under.is_some_and(|under| self.apart(under, found, asks))
+                        || asks(law.rule.symbol())
+                })
+            && asks(own);
+        found.insert(own, is_apart);
+        is_apart
     }
 
     /// Whether `of` is marked `via observed`.
@@ -718,7 +754,15 @@ impl<'m, W: super::theory::World<'m>, Over: Standing<'m>>
         if trusted == Trusted::Shown {
             return;
         }
-        for law in within.laws().stated.iter().filter(asked) {
+        // What is said of a function found apart, which the goal does not read, rules nothing out.
+        let applied = &self.memo.applied;
+        let is_free = |of: Sym| within.is_apart(of) && !applied.contains(&of);
+        let laws = within.laws().stated.iter().filter(asked);
+        let laws = laws.filter(|law| !law.under.is_some_and(is_free));
+        let laws: Vec<_> = laws.collect();
+        let promises = within.laws().promises.iter();
+        let promises: Vec<_> = (promises.filter(|promise| !is_free(promise.by.symbol()))).collect();
+        for law in laws {
             let defined = Defined::Rule(law.rule);
             let is_shown = self.shown.contains(&law.rule);
             if !is_shown && !self.memo.laws.contains(&defined) && self.applies(&law.of) {
@@ -726,7 +770,7 @@ impl<'m, W: super::theory::World<'m>, Over: Standing<'m>>
                 self.assume(Err(Why::Unused(law.rule)), given, w);
             }
         }
-        for promise in &within.laws().promises {
+        for promise in promises {
             let defined = Defined::Promised(promise.by);
             let given = self.memo.laws.contains(&defined) && promise.used.is_some();
             if !given && self.applies(&promise.of) {
@@ -970,10 +1014,10 @@ type LawRead<'m, W> = (<W as Theory<'m>>::Truth, Vec<Vec<<W as Theory<'m>>::Valu
 
 /// What a call of a function or a definition takes and gives, in order, as
 /// its own line states the types.
-struct PromisedCall {
-    of: Callable,
-    takes: Vec<TyId>,
-    gives: TyId,
+pub(super) struct PromisedCall {
+    pub(super) of: Callable,
+    pub(super) takes: Vec<TyId>,
+    pub(super) gives: TyId,
 }
 
 impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
@@ -1009,7 +1053,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// The frame the law `defined`, of `of`, is read in, at the moments it is
     /// of. Each type parameter it holds at every type of is an opaque sort
     /// unlike every other, which it gives too.
-    fn law_frame(
+    pub(super) fn law_frame(
         &mut self,
         defined: Defined,
         of: Callable,
@@ -1081,7 +1125,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     }
 
     /// What a call of `of` takes and gives, none where its line did not read.
-    fn promised_call(&self, of: Callable) -> Option<PromisedCall> {
+    pub(super) fn promised_call(&self, of: Callable) -> Option<PromisedCall> {
         let signed = self.model.signed();
         let sigs = signed.sigs();
         let sig = Callee::from(of).sig(sigs).ok()?;
@@ -1214,14 +1258,28 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             let bound = called_bounds(contract, args.iter().cloned(), &applied);
             all.push(self.callee(bound, |s| s.implied(contract, w))?);
         }
-        if let Ok(Some(body)) = model.bodies().open(call.of)
+        all.push(self.limits_hold(call, &args, &applied, w)?);
+        Ok(super::truths::all(all, w))
+    }
+
+    /// That `applied`, what `call` gives at `args`, is within the limits its
+    /// own line states.
+    pub(super) fn limits_hold(
+        &mut self,
+        call: &PromisedCall,
+        args: &[Meant<'m, W>],
+        applied: &Meant<'m, W>,
+        w: &mut W,
+    ) -> Result<W::Truth, Why> {
+        let mut all = Vec::new();
+        if let Ok(Some(body)) = self.model.bodies().open(call.of)
             && let Some(limits) = undecided_limits(body.root())
         {
             let bound = (body.params().into_iter().zip(args))
-                .map(|(local, arg)| (local, LocalBound::Value(arg)))
+                .map(|(local, arg)| (local, LocalBound::Value(arg.clone())))
                 .collect();
             let (at, limits) = (body.root().at(), (limits.domain, limits.holds));
-            let value = (applied, call.gives);
+            let value = (applied.clone(), call.gives);
             for one in self.callee(bound, |s| s.bounded(at, value, limits, w)) {
                 all.push(one?);
             }

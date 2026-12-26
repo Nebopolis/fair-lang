@@ -61,6 +61,8 @@ pub(crate) enum DecimalOp {
     /// `[n]`: the digit of `n`'s size at the place, counted from the
     /// ones at 0, an int from 0 to 9.
     Digit(u8),
+    /// `[t]`: the int whose text `t` is, and any int where it is of none.
+    Read,
 }
 
 /// A head a model holds a table of, which only [`Symbol::tabled`] gives.
@@ -152,7 +154,7 @@ impl SeqOp {
             SeqOp::Moves(Moving::Take | Moving::Drop | Moving::Replace | Moving::Insert)
             | SeqOp::At => true,
             SeqOp::Listed
-            | SeqOp::Moves(Moving::Join)
+            | SeqOp::Moves(Moving::Join | Moving::Singly(_))
             | SeqOp::Length
             | SeqOp::Members(_)
             | SeqOp::Index
@@ -168,7 +170,13 @@ impl SeqOp {
         match self {
             SeqOp::Moves(Moving::Join) | SeqOp::Contains => true,
             SeqOp::Listed
-            | SeqOp::Moves(Moving::Take | Moving::Drop | Moving::Replace | Moving::Insert)
+            | SeqOp::Moves(
+                Moving::Take
+                | Moving::Drop
+                | Moving::Replace
+                | Moving::Insert
+                | Moving::Singly(_),
+            )
             | SeqOp::Length
             | SeqOp::At
             | SeqOp::Members(_)
@@ -228,6 +236,9 @@ pub(crate) enum Moving {
     /// `[a, i, x]`: `a` with `x` put at place `i`, first where `i` is below
     /// 0 and last where it is past `a`'s end.
     Insert,
+    /// `[a]`: each element of `a` as a sequence of it alone, in order, of
+    /// the sort of sequences of those.
+    Singly(SeqSort),
 }
 
 /// How a set is made of two: the group of set operations that every

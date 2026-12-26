@@ -1402,6 +1402,20 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
                     n.to_string().chars().map(Value::Char).collect(),
                 )))
             }
+            DecimalOp::Read => {
+                let text = self.of::<SeqS>(args[0])?.into_iter();
+                let text: Option<String> = text
+                    .map(|one| match one {
+                        Value::Char(c) => Some(c),
+                        _ => None,
+                    })
+                    .collect();
+                let n = text.and_then(|text| {
+                    let n: i128 = text.parse().ok()?;
+                    (n.to_string() == text).then_some(n)
+                });
+                Ok(n.map(Value::int))
+            }
             DecimalOp::Digit(_) => Ok(None),
         }
     }
@@ -1429,6 +1443,11 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
                 let (mut a, i, x) = self.put(args)?;
                 a.insert(clamp(i, a.len()), x);
                 Ok(Some(Value::Seq(a)))
+            }
+            SeqOp::Moves(Moving::Singly(_)) => {
+                let each = self.of::<SeqS>(args[0])?.into_iter();
+                let each = each.map(|x| Value::Seq(vec![x]));
+                Ok(Some(Value::Seq(each.collect())))
             }
             SeqOp::Index => {
                 let a = self.of::<SeqS>(args[0])?;

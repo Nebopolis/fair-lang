@@ -102,6 +102,7 @@ impl Enters for Decimals {
             let (low, high) = (store.int(-most), store.int(most));
             let (above, below) = (store.at_most(low, n)?, store.at_most(n, high)?);
             out.push(Axiom::DecimalLength(text));
+            out.push(Axiom::DecimalRead(text));
             out.push(Axiom::Either(store.and([above, below])));
         }
         Ok(out)

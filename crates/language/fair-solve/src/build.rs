@@ -1176,6 +1176,12 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         Sx::of(self.seq(SeqOp::Members(set), a, &[]), set)
     }
 
+    /// Each element of the sequence as a sequence of it alone, in order.
+    pub fn singly(&mut self, a: Sx<'s, SeqS>) -> Sx<'s, SeqS> {
+        let outer = self.store.seq_sort(Sort(SortForm::Seq(a.sort())));
+        Sx::of(self.seq(SeqOp::Moves(Moving::Singly(outer)), a, &[]), outer)
+    }
+
     /// The elements of each sequence in `lists`, in order.
     ///
     /// # Errors

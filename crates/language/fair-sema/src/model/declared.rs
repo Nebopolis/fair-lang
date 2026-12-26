@@ -1499,7 +1499,7 @@ impl<'m> Declared<'m, kind::Rule> {
 
     /// The function or definition it stands under.
     #[must_use]
-    pub(crate) fn callable(&self) -> Option<Declared<'m, kind::CallableDecl>> {
+    pub fn callable(&self) -> Option<Declared<'m, kind::CallableDecl>> {
         let callable = self.view()?.parts().parts.callable()?;
         Some(Declared::of(self.model, callable.symbol()))
     }

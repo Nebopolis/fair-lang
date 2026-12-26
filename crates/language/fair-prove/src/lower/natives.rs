@@ -570,8 +570,10 @@ impl<'m, 's> CoreNatives<'m> for Solving<'m, '_, 's> {
         None
     }
 
-    fn chars(&mut self, _: Value<'m, 's>, _: &Sort<'m, 's>) -> Option<Value<'m, 's>> {
-        None
+    fn chars(&mut self, t: Value<'m, 's>, sort: &Sort<'m, 's>) -> Option<Value<'m, 's>> {
+        self.native([t], sort, |w, [t]| {
+            Some(Ok(Term::from(w.engine.singly(t.narrow().ok()?))))
+        })
     }
 
     fn decimal(&mut self, n: Value<'m, 's>, sort: &Sort<'m, 's>) -> Option<Value<'m, 's>> {

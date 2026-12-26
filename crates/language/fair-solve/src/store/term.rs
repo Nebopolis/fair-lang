@@ -640,6 +640,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
                 SetOp::Range(range) => of_form(SortForm::Set(range.0)),
             },
             Symbol::Seq(SeqHead { sort, op }) => match op {
+                SeqOp::Moves(Moving::Singly(outer)) => of_form(SortForm::Seq(outer)),
                 SeqOp::Listed | SeqOp::Moves(_) | SeqOp::TrimEnd => of_form(SortForm::Seq(sort)),
                 SeqOp::Length | SeqOp::Index | SeqOp::LastIndex => Sort::INT,
                 SeqOp::At => self.element_of(sort),
@@ -655,7 +656,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
             Symbol::Make(MakeHead { sort, .. }) => Sort::from(sort),
             Symbol::Decimal(DecimalHead { text, op }) => match op {
                 DecimalOp::Text => of_form(SortForm::Seq(text)),
-                DecimalOp::Digit(_) => Sort::INT,
+                DecimalOp::Digit(_) | DecimalOp::Read => Sort::INT,
             },
         }
     }
@@ -1619,6 +1620,9 @@ impl<K: Clone + Eq + Hash> Store<K> {
                     args.len() == 2 && fits(self, 1, element)
                 }
                 SeqOp::Length => args.len() == 1,
+                SeqOp::Moves(Moving::Singly(outer)) => {
+                    args.len() == 1 && self.element_of(outer) == of_form(SortForm::Seq(sort))
+                }
                 SeqOp::Members(set) => args.len() == 1 && self.member_of(set) == element,
                 SeqOp::Flatten(inner) => {
                     args.len() == 1 && element == of_form(SortForm::Seq(inner))
@@ -1645,6 +1649,10 @@ impl<K: Clone + Eq + Hash> Store<K> {
             // Joining no elements is the other sequence, written or not.
             (SeqOp::Moves(Moving::Join), Some(xs), _) if xs.is_empty() => Some(args[1]),
             (SeqOp::Moves(Moving::Join), _, Some(ys)) if ys.is_empty() => Some(args[0]),
+            (SeqOp::Moves(Moving::Singly(outer)), Some(xs), _) => {
+                let each: Vec<TermId> = xs.iter().map(|x| self.listed(sort, &[*x])).collect();
+                Some(self.listed(outer, &each))
+            }
             (SeqOp::Flatten(inner), Some(xs), _) => match xs.as_slice() {
                 [] => Some(self.listed(inner, &[])),
                 [only] => Some(*only),
@@ -1674,16 +1682,16 @@ impl<K: Clone + Eq + Hash> Store<K> {
         folded.unwrap_or_else(|| self.intern(applied(seq_head(sort, op), args.into())))
     }
 
-    /// What of the base-ten text of the int `n` the operation gives, over
-    /// the text sort: the text itself, folded where `n` is written.
-    pub(crate) fn decimal_built(&mut self, text: SeqSort, op: DecimalOp, n: TermId) -> TermId {
+    /// What of the base-ten text of an int the operation gives of `of`, over
+    /// the text sort: the text itself, folded where the int is written.
+    pub(crate) fn decimal_built(&mut self, text: SeqSort, op: DecimalOp, of: TermId) -> TermId {
         if op == DecimalOp::Text
-            && let Some(written) = self.int_of(n)
+            && let Some(written) = self.int_of(of)
         {
             return self.text(text, &written.to_string());
         }
         let head = Symbol::Decimal(DecimalHead { text, op });
-        self.intern(applied(head, [n].into()))
+        self.intern(applied(head, [of].into()))
     }
 
     /// `a`'s elements, then `b`'s, of two sequences of the sort.
@@ -2331,6 +2339,10 @@ impl<K: Clone + Eq + Hash> Store<K> {
                         let inner_elem = self.resorted(self.element_of(inner), params, sorts);
                         SeqOp::Flatten(self.seq_sort(inner_elem))
                     }
+                    SeqOp::Moves(Moving::Singly(outer)) => {
+                        let each = self.resorted(self.element_of(outer), params, sorts);
+                        SeqOp::Moves(Moving::Singly(self.seq_sort(each)))
+                    }
                     SeqOp::Listed
                     | SeqOp::Moves(_)
                     | SeqOp::Length
@@ -2487,7 +2499,7 @@ impl SeqOp {
             SeqOp::Moves(Moving::Drop) => Folded::Elements(xs.get(cut(n?)..)?.to_vec()),
             SeqOp::Members(set) => Folded::Members(set, xs.to_vec()),
             SeqOp::Listed
-            | SeqOp::Moves(Moving::Replace | Moving::Insert)
+            | SeqOp::Moves(Moving::Replace | Moving::Insert | Moving::Singly(_))
             | SeqOp::Index
             | SeqOp::LastIndex
             | SeqOp::TrimEnd

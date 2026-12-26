@@ -321,7 +321,7 @@ fn said(why: Unmeant<'_>) -> Lacks {
         }
         UnmeantKind::CheckerFault(words)
         | UnmeantKind::Unlowered(words)
-        | UnmeantKind::LeftOut(words) => Plainly(&words).to_string().into(),
+        | UnmeantKind::LeftOut(_, words) => Plainly(&words).to_string().into(),
     }
 }
 

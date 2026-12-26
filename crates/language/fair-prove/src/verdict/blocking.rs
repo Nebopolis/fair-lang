@@ -101,9 +101,9 @@ pub(crate) enum Blocker<'m> {
     /// The goal, or something it was given, has no meaning for the solver,
     /// for a reason of the design the interpreter gives in its words.
     Unmeant(CitedText<Cited>),
-    /// What another function promises of one the goal reads was not given it,
-    /// in the interpreter's words, and a model was found.
-    LeftOut(CitedText<Cited>),
+    /// What another function, this one, promises of one the goal reads was not
+    /// given it, in the interpreter's words, and a model was found.
+    LeftOut(Declared<'m, kind::CallableDecl>, CitedText<Cited>),
     /// No tactic reads a goal of its form yet.
     NoTactic,
     /// Evaluation does not compute what the goal reads, or the goal under a
@@ -195,7 +195,7 @@ impl<'m> Blocker<'m> {
         match self {
             Blocker::Solver(..) => BlockerKind::Solver,
             Blocker::Unlowered(_) => BlockerKind::Unlowered,
-            Blocker::Unmeant(_) | Blocker::LeftOut(_) => BlockerKind::Unmeant,
+            Blocker::Unmeant(_) | Blocker::LeftOut(..) => BlockerKind::Unmeant,
             Blocker::NoTactic => BlockerKind::NoTactic,
             Blocker::Uncomputed(_) => BlockerKind::Uncomputed,
             Blocker::Unconfirmed(_) => BlockerKind::Unconfirmed,
@@ -231,7 +231,7 @@ impl<'m> Blocker<'m> {
             | Blocker::Solver(..)
             | Blocker::Unlowered(_)
             | Blocker::Unmeant(_)
-            | Blocker::LeftOut(_)
+            | Blocker::LeftOut(..)
             | Blocker::NoTactic
             | Blocker::Unconfirmed(Loosely::Goal | Loosely::Results)
             | Blocker::Refinements(_)
@@ -266,7 +266,7 @@ impl<'m> Blocker<'m> {
             Blocker::Solver(unknown, None) => CitedText::new().text(&Unknown::to_string(unknown)),
             Blocker::Unlowered(why) => why.said(),
             Blocker::Unmeant(why)
-            | Blocker::LeftOut(why)
+            | Blocker::LeftOut(_, why)
             | Blocker::Open(why)
             | Blocker::Unstated(why) => why.clone(),
             Blocker::NoTactic => CitedText::new().text("no tactic reads a goal of its form yet"),
