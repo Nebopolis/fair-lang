@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use fair_base::NodePath;
+use fair_base::{CitedText, NodePath};
 use fair_prove::{BlockerKind, Decided, Decision, EvidenceKind, Prover, Ruling};
 use fair_sema::route::NotAsked;
 
@@ -54,7 +54,10 @@ pub enum RowOutcome {
     Faulted,
     /// A `by assumption` rule not asked of the prover.
     Assumed,
-    /// Not asked for another reason (for example an upstream failure or a bodyless contract).
+    /// A rule that says what a function with no body, an effect or an op does, which every goal
+    /// over its call takes as given and the code alone can show.
+    OfCall,
+    /// Not asked, as it rests on an error, requires nothing, or nothing reads it.
     NotAsked,
 }
 

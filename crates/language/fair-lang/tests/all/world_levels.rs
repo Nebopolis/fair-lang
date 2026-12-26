@@ -30,7 +30,7 @@ fn check_findings(files: &[(&str, &str)]) -> Vec<(String, String)> {
         })
         .collect();
     let design = Design::load(&std, entries);
-    let checked = design.check(None, Vec::new());
+    let checked = design.check(Vec::new());
     checked
         .findings()
         .iter()

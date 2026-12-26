@@ -487,15 +487,9 @@ impl Design {
     /// finding keyed by node keys and names, its diagnostics among them,
     /// and the findings `stated` that the crates above the language state
     /// of the design, with each accept and expect the design declares
-    /// applied once over them all. Against `base`, the design at a fork, it finds what
-    /// each folder's interface changed. A tool with no findings of its own
-    /// states none.
+    /// applied once over them all. A tool with no findings of its own states none.
     #[must_use]
-    pub fn check(
-        &self,
-        base: Option<&Design>,
-        stated: Vec<StatedFinding<FindingCites>>,
-    ) -> Checked {
+    pub fn check(&self, stated: Vec<StatedFinding<FindingCites>>) -> Checked {
         todo!()
     }
 
@@ -503,7 +497,6 @@ impl Design {
     #[must_use]
     pub fn check_with_limits(
         &self,
-        base: Option<&Design>,
         stated: Vec<StatedFinding<FindingCites>>,
         limits: crate::ProverLimits,
     ) -> Checked {
@@ -517,22 +510,12 @@ impl Design {
     /// open. Of a path that names nothing it finds nothing, and its
     /// [`Checked::scope`] says so.
     #[must_use]
-    pub fn check_on(
-        &self,
-        path: &NodePath,
-        base: Option<&Design>,
-        stated: Vec<StatedFinding<FindingCites>>,
-    ) -> Checked {
+    pub fn check_on(&self, path: &NodePath, stated: Vec<StatedFinding<FindingCites>>) -> Checked {
         todo!()
     }
 
-    /// The check that `found` makes with what `base` and `stated` add to it.
-    fn checked(
-        &self,
-        mut found: Unjoined,
-        base: Option<&Design>,
-        stated: Vec<StatedFinding<FindingCites>>,
-    ) -> Checked {
+    /// The check that `found` makes with what `stated` adds to it.
+    fn checked(&self, found: Unjoined, stated: Vec<StatedFinding<FindingCites>>) -> Checked {
         todo!()
     }
 
@@ -762,21 +745,6 @@ impl Design {
     }
 }
 
-/// Which declaration of the design `now` is the base design's, by the key
-/// the ids table gives both. A member the table keys as part of its owner,
-/// such as an enum's subset, is the member of its name and kind under the
-/// owner's pair.
-struct Pairs<'b, 'n> {
-    base: &'b Design,
-    now: &'n Design,
-}
-
-impl<'b, 'n> fair_check::Paired<'b, 'n> for Pairs<'b, 'n> {
-    fn now(&self, was: Declared<'b, Any>) -> Option<Declared<'n, Any>> {
-        todo!()
-    }
-}
-
 /// The checks run over a design and its interpretation, so each finding is
 /// placed in the design it was found in.
 impl fair_check::HoldsModel for Design {
@@ -920,8 +888,8 @@ impl fair_check::HoldsDelivered for Design {
 mod tests {
     use std::collections::BTreeSet;
 
-    use fair_base::{DesignFile, TextFile};
-    use fair_edit::{DesignText, DesignTexts as _, TextOfDesign as _};
+    use fair_base::DesignFile;
+    use fair_edit::{DesignText, TextOfDesign as _};
     use fair_form::Format as _;
 
     use super::*;
@@ -940,43 +908,8 @@ mod tests {
         todo!()
     }
 
-    /// The design files `files` with the ids table `ids`.
-    fn with_ids(files: &DesignFiles, ids: Option<&str>) -> DesignFiles {
-        todo!()
-    }
-
     #[test]
     fn a_file_that_reads_is_formatted_and_one_that_does_not_stops_fmt() {
-        todo!()
-    }
-
-    /// The ids table minted for the one file `text`.
-    fn minted_ids(std: &Std, text: &str) -> String {
-        todo!()
-    }
-
-    /// The design of the one file `text`, keyed by `ids`.
-    fn keyed(std: &Std, text: &str, ids: &str) -> Design {
-        todo!()
-    }
-
-    /// The codes of the interfaces findings of `design` against `base`.
-    fn interface_codes(design: &Design, base: &Design) -> Vec<String> {
-        todo!()
-    }
-
-    #[test]
-    fn a_contract_narrows_what_a_function_gives_as_a_refinement_does() {
-        todo!()
-    }
-
-    #[test]
-    fn an_enum_subset_stays_an_export_until_it_is_removed() {
-        todo!()
-    }
-
-    #[test]
-    fn a_provision_and_its_answers_stay_exports_until_removed() {
         todo!()
     }
 

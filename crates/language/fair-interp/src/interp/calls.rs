@@ -643,7 +643,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return None;
         }
         // What the design says nothing of is a question it leaves open, and no value breaks a goal.
-        if self.says_nothing(of, t.ty()) {
+        if !case.seeks_holding() && self.says_nothing(of, t.ty()) {
             return None;
         }
         let ty = self.resolved(t.ty());

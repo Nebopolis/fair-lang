@@ -420,7 +420,7 @@ fn check(std: &Std, every: &[[Gives; 2]], groups: &[Group], work: u64, tally: &m
     let limits =
         ProverLimits::defaults().with_work_budget(NonZeroU64::new(work).expect("some work"));
     let design = Design::load(std, [(file, read)].into_iter().collect());
-    let checked = design.check_with_limits(None, Vec::new(), limits);
+    let checked = design.check_with_limits(Vec::new(), limits);
     let said = |line: usize| {
         let mut found = checked
             .findings()

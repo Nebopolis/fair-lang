@@ -303,7 +303,7 @@ fn parse_error(std: &Std, source: &str) -> Option<String> {
     let files: BTreeMap<DesignFile, fair_lang::DesignText> =
         [(DesignFile::fair(path), text)].into();
     let design = Design::load(std, files.into_iter().collect());
-    let checked = design.check(None, Vec::new());
+    let checked = design.check(Vec::new());
     if !design.unread().is_empty() {
         let diag = checked
             .findings()

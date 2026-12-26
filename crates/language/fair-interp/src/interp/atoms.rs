@@ -10,7 +10,7 @@ use crate::moment::Moment;
 use fair_sema::model::machine::Frame;
 use fair_sema::model::place::{Place, ReachesAll, Root};
 use fair_terms::{LocalRef, PlaceRef, PlaceRoot};
-use fair_types::kind::TyId;
+use fair_types::kind::{TyForm, TyId};
 use fair_types::provide::Provisions;
 use fair_value::Interim;
 
@@ -362,9 +362,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// The atom of the place `place` names, at `moment`, where it names one
-    /// this frame reads.
+    /// this frame reads. A field of a value of a sum is none: the value has it
+    /// at one arm alone.
     pub(super) fn place_at(&self, place: &PlaceRef<'m>, moment: Moment) -> Option<Atom> {
         let path = place.viewed();
+        if let PlaceRoot::Local(local) = path.root
+            && !path.fields.is_empty()
+        {
+            let types = self.model.signed().types();
+            let whole = types.unrefined(self.resolved(local.ty()));
+            if matches!(types.kind(whole), TyForm::Sum(_)) {
+                return None;
+            }
+        }
         let root = match path.root {
             PlaceRoot::Held(held) => Atom::of(AtomOf::Held(Root::of(held), moment)),
             PlaceRoot::Local(local) => match self.stands(local) {
