@@ -38,7 +38,7 @@ mod run;
 
 use along::Along;
 pub use along::Waited;
-use made::Values;
+use made::{Seeks, Values};
 use run::Runs;
 pub use run::{Far, OfRuns, Ran};
 
@@ -51,6 +51,8 @@ struct Reads {
     inside: BTreeSet<EvalValue>,
     /// The texts and numbers written in what was read.
     written: BTreeSet<EvalValue>,
+    /// The records and the variants with fields written in what was read.
+    wholes: BTreeSet<EvalValue>,
     /// The texts the functions that read inside a text look for in it.
     sought: BTreeSet<&'static str>,
     /// What its terms had for values.
@@ -304,6 +306,11 @@ impl Case<'_> {
         (self.values.as_ref()).is_some_and(|values| values.borrow().fills())
     }
 
+    /// Whether the question looks for a case it holds at.
+    pub(super) fn seeks_holding(&self) -> bool {
+        (self.values.as_ref()).is_some_and(|values| values.borrow().seeks == Seeks::Holding)
+    }
+
     /// The first values of `ty`, or each it has where `every`: none where it
     /// then has more than few.
     fn first_of(&self, ty: TyId, every: bool) -> Option<Vec<EvalValue>> {
@@ -434,8 +441,12 @@ impl Case<'_> {
     /// Notes that what is read holds `value`, written out.
     pub(super) fn wrote(&self, value: &EvalValue) {
         let mut reads = self.reads.borrow_mut();
-        for_each_literal(value, &mut |one| {
-            reads.written.insert(one);
+        for_each_part(value, &mut |one| {
+            match one {
+                ValueOf::Text(_) | ValueOf::Num(_) => reads.written.insert(one.clone()),
+                ValueOf::Record(_) | ValueOf::Variant(_) => reads.wholes.insert(one.clone()),
+                _ => false,
+            };
         });
     }
 }
@@ -451,20 +462,32 @@ fn for_each_literal(value: &EvalValue, each: &mut dyn FnMut(EvalValue)) {
 
 /// Hands `each` every text, number and opaque value `value` holds.
 fn for_each_leaf<T: Ord>(value: &ValueOf<T>, each: &mut dyn FnMut(&ValueOf<T>)) {
-    match value {
-        ValueOf::Text(_) | ValueOf::Num(_) | ValueOf::Opaque(_) => each(value),
-        ValueOf::Record(fields) => fields.iter().for_each(|(_, one)| for_each_leaf(one, each)),
-        ValueOf::Variant(fields) => fields.iter().for_each(|(_, one)| for_each_leaf(one, each)),
-        ValueOf::List(items) | ValueOf::Tuple(items) => {
-            items.iter().for_each(|one| for_each_leaf(one, each));
+    for_each_part(value, &mut |one| {
+        if matches!(one, ValueOf::Text(_) | ValueOf::Num(_) | ValueOf::Opaque(_)) {
+            each(one);
         }
-        ValueOf::Set(items) => items.iter().for_each(|one| for_each_leaf(one, each)),
+    });
+}
+
+/// Hands `each` `value` and every value it holds.
+fn for_each_part<T: Ord>(value: &ValueOf<T>, each: &mut dyn FnMut(&ValueOf<T>)) {
+    each(value);
+    match value {
+        ValueOf::Record(fields) => fields.iter().for_each(|(_, one)| for_each_part(one, each)),
+        ValueOf::Variant(fields) => fields.iter().for_each(|(_, one)| for_each_part(one, each)),
+        ValueOf::List(items) | ValueOf::Tuple(items) => {
+            items.iter().for_each(|one| for_each_part(one, each));
+        }
+        ValueOf::Set(items) => items.iter().for_each(|one| for_each_part(one, each)),
         ValueOf::Map(pairs) => pairs.iter().for_each(|(key, held)| {
-            for_each_leaf(key, each);
-            for_each_leaf(held, each);
+            for_each_part(key, each);
+            for_each_part(held, each);
         }),
-        ValueOf::Provided(provided) => for_each_leaf(&provided.value, each),
-        ValueOf::Truth(_)
+        ValueOf::Provided(provided) => for_each_part(&provided.value, each),
+        ValueOf::Text(_)
+        | ValueOf::Num(_)
+        | ValueOf::Opaque(_)
+        | ValueOf::Truth(_)
         | ValueOf::None
         | ValueOf::Node(_)
         | ValueOf::Member(_)
@@ -708,10 +731,11 @@ impl<'q, 'm> Cases<'q, 'm> {
         let typed = (Eval::at_case(within, typed), type_reads);
         let at = model.every::<kind::Fn>().find_map(|one| one.at());
         let mut values = Values::of(model, typed, at, size, Rc::clone(left));
-        values.fills_all = matches!(
-            asked,
-            Asked::Table(_) | Asked::TableBesides(_) | Asked::Calls(..)
-        );
+        values.seeks = match asked {
+            Asked::Table(_) | Asked::TableBesides(_) | Asked::Calls(..) => Seeks::Table,
+            Asked::Run(OfRuns::Takes(_), _) => Seeks::Holding,
+            Asked::Meets(_) | Asked::Inputs(..) | Asked::Rule(..) | Asked::Run(..) => Seeks::Break,
+        };
         let values = Rc::new(RefCell::new(values));
         let case = Case {
             reads,
@@ -1018,7 +1042,7 @@ impl<'q, 'm> Cases<'q, 'm> {
     const fn is_to_step(&self) -> bool {
         matches!(
             self.asked,
-            Asked::Run(OfRuns::Step(_) | OfRuns::Member(_), _)
+            Asked::Run(OfRuns::Step(_) | OfRuns::Member(_) | OfRuns::Takes(_), _)
         )
     }
 

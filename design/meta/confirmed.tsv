@@ -604,6 +604,8 @@
 
 0jv0b5h0	n7ntmxj9:src/interp/case/made.rs	Values::unread_in	09b72db7
 
+0jv0b5h0	n7ntmxj9:src/interp/case/made.rs	Values::written_ways	79a7c203
+
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	<InRun as Vocabulary<'m>>::fresh	cab5b0cc
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	<InRun as Vocabulary<'m>>::gave	064a4299
@@ -4607,6 +4609,8 @@
 4e0p442g	brwbsx4t:src/asking.rs	Asking::findings	20fae4b8
 
 4e0p442g	brwbsx4t:src/asking.rs	Asking::of	6c9f9eae
+
+4e3377nt	n7ntmxj9:src/interp/case.rs	for_each_part	2ea9af54
 
 4eeb0rep	qg8jwzjv:src/tree.rs	ListOver	6fb4e7c1
 
@@ -11342,15 +11346,7 @@ crmmvfwe	har4b06b:src/prover/tests.rs	a_goal_its_ask_with_bodies_held_leaves_und
 
 crt5afgk	qg8jwzjv:src/tree.rs	Over	729c4e5c
 
-cs2k1rzg	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::turns_of	56d4d77f
-
 cs2k1rzg	n7ntmxj9:src/interp/turns.rs	Interpreting<W, Across<'m, H>>::call_says	8a20443f
-
-cs2k1rzg	n7ntmxj9:src/interp/turns.rs	TurnRead	f5d21992
-
-cs2k1rzg	n7ntmxj9:src/interp/turns.rs	TurnsRead	65500b4e
-
-cs2k1rzg	n7ntmxj9:src/interp/turns.rs	TurnsRead::new	64de2766
 
 cskr8jdx	har4b06b:src/goal.rs	CanTake::failure	3189a53c
 
@@ -17398,8 +17394,6 @@ hvmmxg73	ym64b9sr:src/scope.rs	Covered::parts	b94b66b2
 
 hvp06d65	n7ntmxj9:src/interp/turns.rs	Done	70ce315a
 
-hvp06d65	n7ntmxj9:src/interp/turns.rs	Interpreting<W, Across<'m, H>>::body_calls	9a743179
-
 hvp06d65	n7ntmxj9:src/interp/turns.rs	Interpreting<W, Across<'m, H>>::does	64206968
 
 hvp06d65	n7ntmxj9:src/interp/turns.rs	Interpreting<W, Across<'m, H>>::named_calls	344950a9
@@ -17859,8 +17853,6 @@ je13gh70	6x2qb4ms:src/symbols.rs	kinds::members	beadf8b2
 je17asa1	z0ys07xq:src/held.rs	Holds::of	70965d56
 
 je5fwvpf	6x2qb4ms:src/scope/missing.rs	Miss::asked_enum_may_name	2cae0e80
-
-je6fcs6w	n7ntmxj9:src/interp/turns.rs	Interpreting<W, Across<'m, H>>::body_calls	9a743179
 
 jepxa6bm	nx80506c:src/handles.rs	CallRef	c9479860
 
@@ -19566,8 +19558,6 @@ m3ck56c8	fyszkwej:src/diag.rs	Message	45606bda
 
 m3kbq18j	46e774mr:tests/base_invariants.rs	commit_origin_design_files_repo_dir_resolve_and_memory_files	bc99bd30
 
-m4525q48	n7ntmxj9:src/interp/turns.rs	Interpreting<W, Across<'m, H>>::turn_after	18adeb86
-
 m470tv9c	har4b06b:src/prover.rs	Prover::in_turn	8eea79d5
 
 m5ryk899	ym64b9sr:src/kinds/sealed.rs	CoveringScope::stated	06ac3d04
@@ -19755,8 +19745,6 @@ m8d981vj	s8an18b8:src/lib.rs	HasTypes::signed	9c1481e8
 m8kc7dq2	s8an18b8:src/model/effects.rs	Site	8709c685
 
 m8qkbwpg	har4b06b:src/prover.rs	is_unconditionally_verified	ab58f9ff
-
-m8wzhbce	n7ntmxj9:src/interp/turns.rs	TurnsRead::before	bc702743
 
 m92h1q3e	46e774mr:src/oid.rs	<Blob as IdKind>::KIND	8609d935
 
@@ -21382,8 +21370,6 @@ ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::col
 
 ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::collect_members	11d8acb5
 
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::collect_named_call_precondition	6536ce80
-
 ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::collect_negated	4ab62061
 
 ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::collect_order	28bd56f9
@@ -21391,8 +21377,6 @@ ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::col
 ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::collect_positive	ee43f843
 
 ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::compare_bounds	11df5af8
-
-ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::extract_call_precondition	4173efc9
 
 ps7r28ce	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::finish_pre_scope	7a7345e9
 
@@ -22729,8 +22713,6 @@ qva8b802	n7ntmxj9:src/interp/turns.rs	Interpreting::named_call	fdc78558
 qva8b802	n7ntmxj9:src/interp/turns.rs	Interpreting<W, Across<'m, H>>::call_done	0c281b3d
 
 qva8b802	n7ntmxj9:src/interp/turns.rs	Interpreting<W, Across<'m, H>>::named_len	6665d2c5
-
-qva8b802	n7ntmxj9:src/interp/turns.rs	Interpreting<W, Across<'m, H>>::named_since	d9a4759d
 
 qvc6ejwp	4wycjk5d:src/ids.rs	IdsRow::under	70663767
 
@@ -25997,8 +25979,6 @@ vpabtayv	n7ntmxj9:src/interp/plan.rs	StepPlan::writer	a0a26766
 vpdefpdn	46e774mr:src/codes.rs	DeclaredCode::weigh	ea28ec9d
 
 vqr9evmb	s8an18b8:src/model/machine.rs	Build::held	f21e930c
-
-vqzn23t5	n7ntmxj9:src/interp/precondition.rs	Interpreting<W, Across<'m, H>>::settled_in	e8621ee7
 
 vr4fr0wg	qg8jwzjv:src/fold.rs	InStore<Slots>::fields	1419bbb0
 

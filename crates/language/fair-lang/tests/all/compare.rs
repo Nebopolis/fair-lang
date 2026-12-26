@@ -831,13 +831,17 @@ fn can_take_answer_peer_collision_matches_full() {
     let shared_src = "\
 # fair
 pub record ticket { fee: int }
-pub fn heavy(t: ticket) → bool
+pub const few: list[int] = [0, 0, 0, 0, 0, 0, 0, 0]
+pub const many: list[int] = few ++ few ++ few ++ few ++ few ++ few ++ few
+pub fn long(xs: list[int]) → int
+  | [] → 0
+  | [_, ...@rest] → 1 + long(rest)
 pub effect set_zero(t: ticket) writes t.fee
   rule r_zero must then t'.fee = 0
 pub effect need_zero(t: ticket) reads t.fee
   rule r_need must then t.fee = 0
 pub effect inner(t: ticket) writes t.fee
-  rule r_inner must when heavy(t) then t'.fee = t.fee + 1
+  rule r_inner must then t'.fee = long(many ++ [t.fee])
 pub effect outer(t: ticket) writes t.fee do inner(t)
 pub interface Desk
   op Take(ticket) writes input.fee
@@ -1401,10 +1405,14 @@ pub interface Courier
   op Ship(int) → bool
 pub component carrier
   via observed.outside
-pub fn heavy(p: parcel) → bool
+pub const few: list[int] = [0, 0, 0, 0, 0, 0, 0, 0]
+pub const many: list[int] = few ++ few ++ few ++ few ++ few ++ few ++ few
+pub fn long(xs: list[int]) → int
+  | [] → 0
+  | [_, ...@rest] → 1 + long(rest)
 pub var p: parcel
 pub effect inner reads p writes p.weight
-  rule r_inner must when heavy(p) then Courier.Ship
+  rule r_inner must then p.weight' = long(many ++ [p.weight])
 pub effect outer reads p writes p.weight do inner
 ";
     let effs_shifted = effs_src.replace(
@@ -1526,10 +1534,14 @@ fn direct_answer_call_op_contract_rule_can_take_and_ids_edit_match_full() {
 pub enum stage = idle | done
 pub enum signal = go
 pub record ticket { stage: stage, fee: int }
-pub fn heavy(t: ticket) → bool
+pub const few: list[int] = [0, 0, 0, 0, 0, 0, 0, 0]
+pub const many: list[int] = few ++ few ++ few ++ few ++ few ++ few ++ few
+pub fn long(xs: list[int]) → int
+  | [] → 0
+  | [_, ...@rest] → 1 + long(rest)
 pub interface Worker
   op Work(ticket) → int reads this
-pub rule r_work_unk must when Worker.Work ∧ heavy(input) then answer = 1
+pub rule r_work_unk must when Worker.Work then answer = long(many ++ [input.fee])
 pub record Impl { n: int }
   provides Worker
     op Work reads this

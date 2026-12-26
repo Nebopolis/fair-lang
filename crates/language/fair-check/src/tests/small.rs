@@ -227,6 +227,22 @@ fn a_rule_only_a_huge_list_breaks_is_undecided_at_the_limit_on_members() {
 }
 
 #[test]
+fn a_record_compared_whole_with_one_the_design_writes_is_tried_as_that_one() {
+    let codes_where = |guard: &str| {
+        steps(&format!(
+            "use std.observed {{ observed }}\nenum st = open | shut\nenum ev = asked {{ got: size }} via observed\n\
+             record size {{ wide: int, high: int }}\nconst usual: size = size {{ wide = 20_000_000, high = 2048 }}\n\
+             record box {{ state: st }}\nvar own: box\nmachine m over own.state on ev initial open terminal shut\n\
+             \x20 open on asked {{ @got }}\n    | {guard} → shut\n    | else → stay\n  rule r must then ◇ (state = shut)\n"
+        ))
+    };
+    let never = codes_where("got = usual ∧ got ≠ usual");
+    assert!(never.contains(&"steps.breaks".to_owned()), "{never:?}");
+    let usual = codes_where("got = usual");
+    assert!(!usual.contains(&"steps.breaks".to_owned()), "{usual:?}");
+}
+
+#[test]
 fn a_size_no_value_of_which_meets_what_is_given_says_so() {
     let long = "fn long(xs: (list[int] where length(self) ≥ 4)) → list[int] = rev(xs)\n  rule r must then rev(result) = xs\n    via upto { size = 3 }\n";
     let (code, words) = only(&format!("{REV}{long}"));

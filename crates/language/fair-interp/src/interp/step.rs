@@ -722,7 +722,7 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
                         self.find_left(contract, (&frame, &bound), w);
                         self.rule_in(contract, (frame, bound), w)
                     });
-                    parts.push((GivenOf::Rule(rule, None), holds));
+                    parts.push((GivenOf::Serves(rule), holds));
                 }
                 self.named_calls(named, parts, w);
                 self.tie_gaves(w);
@@ -1562,7 +1562,7 @@ impl<'m, W: World<'m>, H: Kept<'m>> Interpreting<'m, W, Across<'m, H>> {
         let mut serving = self.over.of.step().serves();
         serving
             .any(|one| one.id() == id)
-            .then(|| Given::new(GivenOf::Rule(id, None), None, self.model))
+            .then(|| Given::new(GivenOf::Serves(id), None, self.model))
     }
 
     /// That the step keeps the rule it was opened from.

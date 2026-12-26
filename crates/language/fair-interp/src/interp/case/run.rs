@@ -49,6 +49,8 @@ pub enum OfRuns<'m> {
     /// Whether a rule that reads a run beyond one step holds along each run of
     /// the machine it stands on.
     Along(Contract<'m>, MachineRef<'m>),
+    /// Whether a run takes this step, as every rule that says what it does has it.
+    Takes(StepRef<'m>),
 }
 
 impl<'m> OfRuns<'m> {
@@ -58,14 +60,16 @@ impl<'m> OfRuns<'m> {
             OfRuns::Step(goal) => goal.step().machine(),
             OfRuns::Member(goal) => goal.step().machine(),
             OfRuns::Along(_, machine) => *machine,
+            OfRuns::Takes(step) => step.machine(),
         }
     }
 
-    /// The step a rule is asked across, none where it is asked along a run.
+    /// The step it is asked of, none where a rule is asked along a run.
     fn step(&self) -> Option<StepRef<'m>> {
         match self {
             OfRuns::Step(goal) => Some(goal.step()),
             OfRuns::Member(goal) => Some(goal.step()),
+            OfRuns::Takes(step) => Some(*step),
             OfRuns::Along(..) => None,
         }
     }
@@ -733,7 +737,7 @@ impl<'m> Cases<'_, 'm> {
             // What one of many instances is asked over its own run is not read.
             OfRuns::Along(_, machine) if machine.collection().is_some() => None,
             OfRuns::Along(contract, _) => Along::of(contract),
-            OfRuns::Step(_) | OfRuns::Member(_) => None,
+            OfRuns::Step(_) | OfRuns::Member(_) | OfRuns::Takes(_) => None,
         });
         if matches!((asked, along), (OfRuns::Along(..), None)) {
             return Err(self.no_answer(None));
@@ -766,6 +770,7 @@ impl<'m> Cases<'_, 'm> {
             return Ok(match asked {
                 OfRuns::Step(goal) => self.asks(goal, &machines),
                 OfRuns::Member(goal) => self.asks(goal, &machines),
+                OfRuns::Takes(step) => self.is_taken((step, *member), all, &machines)?,
                 OfRuns::Along(..) => Said::Refused,
             });
         }
@@ -1221,6 +1226,29 @@ impl<'m> Cases<'_, 'm> {
             });
         }
         Ok(())
+    }
+
+    /// Whether `member` takes `step` from where the run, whose steps `machines`
+    /// take, stands: a state that each rule of a state of theirs allows.
+    fn is_taken(
+        &self,
+        (step, member): (StepRef<'m>, Option<usize>),
+        all: &[Runs<'m>],
+        machines: &[(usize, MachineRef<'m>)],
+    ) -> Result<Said, Said> {
+        if let Some(rule) = self.rule_against(None, machines) {
+            self.values.borrow_mut().gives(rule);
+            return Err(Said::Refused);
+        }
+        let mut each = step.machine().steps();
+        let nth = Taken {
+            machine: 0,
+            step: (each.position(|one| one.at() == step.at() && one.named() == step.named()))
+                .ok_or_else(|| self.no_answer(None))?,
+            member,
+        };
+        self.takes((nth, step), all, machines, None)?;
+        Ok(Said::Held)
     }
 
     /// Takes `step`, which is `nth`, from where the run stands, and asks of it

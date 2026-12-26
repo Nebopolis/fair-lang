@@ -387,14 +387,18 @@ enum signal = go | sent
 record parcel { stage: stage, weight: int }
 pub interface Courier
   op Ship(int) → bool
-fn heavy(p: parcel) → bool
+const few: list[int] = [0, 0, 0, 0, 0, 0, 0, 0]
+const many: list[int] = few ++ few ++ few ++ few ++ few ++ few ++ few
+fn long(xs: list[int]) → int
+  | [] → 0
+  | [_, ...@rest] → 1 + long(rest)
 component desk
   var p: parcel
   machine shipping over p.stage on signal initial idle terminal done otherwise stay
     idle on go → sending do dispatch
     sending on sent → done
-effect dispatch reads p
-  rule d_heavy must when heavy(p) then Courier.Ship
+effect dispatch writes p
+  rule d_heavy must then p.weight' = long(many ++ [p.weight])
 ";
     let files: BTreeMap<DesignFile, DesignText> =
         [(DesignFile::fair(design_path("a/x.fair")), design_text(text))].into();
