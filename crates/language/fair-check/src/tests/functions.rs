@@ -332,6 +332,92 @@ fn a_long_circle_that_swaps_its_arguments_ends_in_every_order_of_its_functions()
     }
 }
 
+/// A call of an op on a value leads to the definition of each provider, so a
+/// circle through one never ends, and one that goes to a part of its value does.
+#[test]
+fn a_circle_through_an_interface_ends_only_where_a_provider_passes_a_part_on() {
+    let recursion = fair_types::codes::TypesCode::Recursion
+        .declared()
+        .to_string();
+    let reads = "interface I\n  op o(p: int) → int\n";
+    let writes = "record T { total: int }\ninterface I\n  op Add(T) writes input.total\n\
+        rule r_adds must when I.Add then input'.total = input.total + 1\n";
+    let endless = [
+        (
+            reads,
+            "record A { x: int }\n  provides I\n    op o = g(this, p)\n\
+             fn g(a: I, p: int) → int = a.o(p) - 5\n",
+        ),
+        (
+            reads,
+            "record A { x: int }\n  provides I\n    op o = g(this, p)\n\
+             record B { x: int }\n  provides I\n    op o = p\n\
+             fn g(a: I, p: int) → int = a.o(p) - 5\n",
+        ),
+        (
+            reads,
+            "record A { inner: I }\n  provides I\n    op o = turned(this, p)\n\
+             fn turned(a: A, p: int) → int = asked(a, p)\n\
+             fn asked(a: I, p: int) → int = a.o(p)\n",
+        ),
+        (
+            writes,
+            "record A { x: int }\n  provides I\n\
+             \x20   op Add writes input.total do again(this, input)\n\
+             effect again(a: I, t: T) writes t.total do a.Add(t)\n",
+        ),
+        (
+            writes,
+            "record A { x: int }\n  provides I\n\
+             \x20   op Add writes input.total do again(this, input)\n\
+             effect again(a: A, t: T) writes t.total do a.Add(t)\n",
+        ),
+    ];
+    for (op, rest) in endless {
+        let found = codes(&format!("{op}{rest}"));
+        assert!(found.contains(&recursion), "{rest}{found:?}");
+    }
+    let ends = [
+        (
+            reads,
+            "record A { x: int }\n  provides I\n    op o = p + this.x\n\
+             fn g(a: I, p: int) → int = a.o(p) - 5\n",
+        ),
+        (
+            reads,
+            "record A { inner: I }\n  provides I\n    op o = this.inner.o(p) + 1\n",
+        ),
+        (
+            reads,
+            "record A { inner: I }\n  provides I\n    op o = asked(this.inner, p)\n\
+             fn asked(a: I, p: int) → int = a.o(p)\n",
+        ),
+        (
+            writes,
+            "record A { inner: I }\n  provides I\n\
+             \x20   op Add writes input.total do again(this.inner, input)\n\
+             effect again(a: I, t: T) writes t.total do a.Add(t)\n",
+        ),
+    ];
+    for (op, rest) in ends {
+        let found = codes(&format!("{op}{rest}"));
+        assert!(!found.contains(&recursion), "{rest}{found:?}");
+    }
+}
+
+/// A circle of effects alone is told of once, where the calls are read.
+#[test]
+fn an_effect_that_calls_itself_is_told_of_once() {
+    let text = "record T { total: int }\neffect twice(t: T) writes t.total do twice(t)\n";
+    let recursion = fair_types::codes::TypesCode::Recursion.declared();
+    let found = codes(text);
+    let told = found
+        .iter()
+        .filter(|code| **code == recursion.to_string())
+        .count();
+    assert_eq!(told, 1, "{found:?}");
+}
+
 #[test]
 fn an_order_is_promised_only_where_the_edges_have_no_cycle() {
     let text = "use std.graph\nuse std.sets\n\

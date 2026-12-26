@@ -2643,6 +2643,7 @@ a4dvmdyx	provision	language/base	44zy3jae		6ceafec2
 a4ekv55n	enum	language/solve		Value	ba35bd73
 a4gnpq2h	enum	foundation/os		RunPhase	f3452a2d
 a4j0qnqm	rule	language/interp		a_run_never_takes_more_steps_than_the_most	4abceba9
+a4v38bw3	enum	language/check		Called	93e6377a
 a4v9xr0s	via	foundation/form			166bbfa0
 a4vtf3kc	const			fair_elab_lint	b4f50fc5
 a4xenatw	fn	language/interp		is_given_a_value	ecb54677
@@ -5528,6 +5529,7 @@ nbzgm2gt	fn	language		left_before	7d532b66
 nc4whnmr	case	language/value	dc692430		4d4f5334
 nc5a3qb6	fn	language/syntax		top_slot	cf3f3383
 nc6n19q9	fn	foundation/os		stopped_at	d441bdd1
+nc7y1dab	record	language/check		Provided	230f9c40
 nc8v8b71	rule	language/prove	5pd1jhex	a_search_cut_short_never_passes_for_a_law_that_fits	a4f42ccd
 nch2wmbt	op	language/sema	jzwnphjm	std	33f3867b
 nch5mqmr	enum	language/terms		Ordered	7311f0be
@@ -5569,6 +5571,7 @@ ngnkxbys	fn	language/prove		is_sound	649db123
 nh2v6az8	rule	foundation/form		r_a_printout_prints_what_it_holds	7cd886ac
 nh32zkn0	enum	language/solve		Stop	fedb16b7
 nh5v7wwf	op	language/deliverables	edvzvvxv	groups	97ce1e2b
+nh60g46f	record	language/check		MadeCall	010e8aec
 nhae1sch	transition	foundation/os	zjta5656		c57f17d1
 nhds9pyq	case	language/terms	qxxwgnrz		7d15dcf1
 nhetb3hm	op	language/elab	qc89686k	says	e80745ed
@@ -6011,6 +6014,7 @@ q6s68x50	case	language/types	tde8jnvn		edf85072
 q72mbthn	fn	language/syntax		same_line	7eb9bf47
 q72qeq27	fn	language/prove		leaves	d94600ee
 q74z43sr	case	language/base	ggtq2npn		ba5a47a1
+q762ykch	rule	language/check	znypb5gj	a_definition_that_calls_its_own_op_passes_a_part_on	455310bd
 q7bxkatc	rule	language/interp		no_tuple_is_asked_at_two_lines	7c6898f3
 q7ddqhkw	case	language/lang_base	v653vpk2		26c6ca13
 q7mxqrjd	rule	language/lang_derive		roles_of_two_kinds_are_not_uniform	dac33f14
@@ -6363,6 +6367,7 @@ re75btbp	section	foundation/form		laws_of_a_print	a2facb69
 re7yk7v5	op	language/sema	8j506d0j	is_stored	03447eb1
 reeaw61a	op	language	x4t569z6	check_on	d0b661b9
 reht5w9m	rule	cli		r_fair_view_passes_only_where_nothing_misfits	b6d0b048
+rejqhpt9	type	language/check		Op	d3e07f56
 rep25kvt	record	language/std_lib		FolderFacts	5a7fd746
 rep47m1n	record	language/std_lib		ImportedProject	32d1d5b0
 rf1x2zp8	op	language/interp	r3q1y34g	computed_once	79f9aa64
@@ -7731,6 +7736,7 @@ xrv5xfcr	enum	foundation/os		NotWhole	d9bf4644
 xrwjkdrd	section	language/interp		truths	a2facb69
 xrxf8x1a	case	language/solve	b28s52zp		2af58c26
 xrym8935	rule	language	n235ex92	r_the_costliest_command_comes_first	5ff83a82
+xs0rhw10	fn	language/check		leads_to	ed603d7d
 xs2t9wj8	rule	language/sema		r_a_rule_that_reads_the_others_is_asked_where_one_of_them_changes	9af03598
 xscexk3p	case	language/sema	aed6n8c0		191b4ead
 xskjj913	enum	language/core		LoopKind	a665ca4a
@@ -8223,6 +8229,7 @@ znfh62ej	op	foundation/os	tar7c44n	sweep	2e045dad
 znjmm3xh	fn	language/types		given_in	a3b75c12
 znshemmt	enum	language/sema		Guard	36b77a11
 znxzpf01	fn	language/base		pointed	5d8aaa3c
+znypb5gj	fn	language/check		recursive_calls	4759d1bf
 zp0dj08p	case	language/sema	gh85mdaf		8734b854
 zp14e9xr	fn	language/std_lib		read_std	0b772369
 zp8kz8zc	fn	language/elab		shadowed	b1796287

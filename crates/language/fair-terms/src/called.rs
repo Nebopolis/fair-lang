@@ -290,6 +290,16 @@ impl Callee {
         }
     }
 
+    /// The op called on a value whose provider no term says, whether a step
+    /// makes the call or not.
+    #[must_use]
+    pub const fn of_any_provider(self) -> Option<OpId> {
+        match self.on_value() {
+            Some(Provided::Contract(op)) => Some(op),
+            Some(Provided::Answer(_)) | None => None,
+        }
+    }
+
     /// The op a step's call on a value calls, with the provider's definition
     /// where one states it; none where the call is no step's call on a value or
     /// the op's line did not read.
