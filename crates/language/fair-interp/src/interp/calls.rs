@@ -996,8 +996,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Ok((applied.clone(), applied));
         }
         if self.leaves_body(of) {
-            let applied = self.left_unread(t, callee, args, &values, w)?;
-            return Ok((applied.clone(), applied));
+            let value = self.application(t, callee, args, &values, w)?;
+            let value = Meant::answer(value, ty, w)?;
+            self.assume_verified_return_refinements(
+                (of, callee, t, ty),
+                (&callable.params(), args, &bound),
+                &value,
+                w,
+            );
+            return Ok((value.clone(), value));
         }
         if self.reads_by_law(of, w) {
             self.ask_law(Defined::Call(of, None));
@@ -1370,43 +1377,21 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         // What a call gives is a value of its type, each part of it too, but
         // for a refinement being read, whose reading would make the call again.
-        if by_law.is_none() {
-            self.give_type(t, of, &applied, w);
+        if by_law.is_some() {
+            return Ok(applied);
         }
-        Ok(applied)
-    }
-
-    /// Gives the domain that `applied`, what the call `t` of `of` gives, is a
-    /// value of its type.
-    fn give_type(&mut self, t: TermRef<'m>, of: ReadBy, applied: &Meant<'m, W>, w: &mut W) {
-        let at = t.at();
         if w.reads_by_law() {
-            let holds = self.of_type(applied, t.ty(), at, w);
+            let holds = self.of_type(&applied, t.ty(), at, w);
             let holds = holds.and_then(|holds| holds.into_truth(w));
             let given = Given::new(GivenOf::Contract(of, at), None, self.model);
             self.assume(holds, given, w);
-            return;
+            return Ok(applied);
         }
         for says in self.says(t.ty()) {
-            let holds = self.says_of(applied, t.ty(), &says, at, w);
+            let holds = self.says_of(&applied, t.ty(), &says, at, w);
             let given = Given::new(says.given_by(of, at), None, self.model);
             self.assume(holds, given, w);
         }
-    }
-
-    /// A call of `of` whose body the session was told to leave unread: any
-    /// value of its type, one at the same arguments.
-    fn left_unread(
-        &mut self,
-        t: TermRef<'m>,
-        of: ReadBy,
-        args: &Passed<'m, W>,
-        values: &[W::Value],
-        w: &mut W,
-    ) -> Meaning<'m, W> {
-        let value = self.application(t, of, args, values, w)?;
-        let applied = Meant::answer(value, self.resolved(t.ty()), w)?;
-        self.give_type(t, of, &applied, w);
         Ok(applied)
     }
 

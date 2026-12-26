@@ -439,12 +439,6 @@ impl Interpreted {
         })
     }
 
-    /// Whether `of` reaches itself through the calls of its body.
-    #[must_use]
-    pub fn reaches_itself(&self, of: Declared<'_, kind::CallableDecl>) -> bool {
-        self.laws().recursive(of.id())
-    }
-
     /// The deliverables, once known.
     pub(crate) fn delivered(&self) -> Option<&dyn Delivered> {
         self.delivered.as_deref()

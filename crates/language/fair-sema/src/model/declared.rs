@@ -497,7 +497,7 @@ impl<'m, K: Kind> Declared<'m, K> {
     /// The functions and ops whose bodies `via holds_by` on it says show it: none
     /// where it carries none.
     #[must_use]
-    pub fn holds_by(&self) -> BTreeSet<Declared<'m, Any>> {
+    pub fn holds_by(&self) -> Vec<Declared<'m, Any>> {
         let (model, vocab) = (self.model, self.model.vocab());
         let named = self.names_by(vocab.holds_by, vocab.holds_by_bodies);
         (named.into_iter())

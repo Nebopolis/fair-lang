@@ -4,7 +4,7 @@
 //! keyed by the interpreter's own identities, so a domain is handed values, handles
 //! and closures alone.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -1011,8 +1011,9 @@ pub(super) enum LongRanges {
 }
 
 /// The definitions of the design a goal's calls are read by, each a function or
-/// an op. A call of any other gives any value of its type.
-pub type Bodies<'m> = Rc<BTreeSet<Declared<'m, Any>>>;
+/// an op. A call of any other gives any value, of its type where the check of
+/// its body shows that.
+pub type Bodies<'m> = Rc<[Declared<'m, Any>]>;
 
 /// Whether a session gives calls what their contracts state.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -210,6 +210,12 @@ pub(crate) fn contract(rule: Declared<'_, kind::Rule>) -> Result<Contract<'_>, N
     NoTerm::opened(rule.open(), rule.any())
 }
 
+/// Whether the rule `rule` reads a place that may change, so that it is asked
+/// to hold in some state.
+pub(crate) fn reads_state(rule: Contract<'_>) -> bool {
+    (rule.when().into_iter().chain([rule.then()])).any(TermRef::reads_state)
+}
+
 /// The solver's work that takes as long as one step of [`Shows`].
 const SOLVER_WORK_A_STEP: u64 = 20;
 
@@ -1042,16 +1048,11 @@ impl<'p, 'a> BySolver<'p, 'a> {
         let contract = contract(goal.rule)?;
         // A rule that reads no state reads holes and contracts alone, and
         // holds for every value they admit.
-        let reads_state =
-            (contract.when().into_iter().chain([contract.then()])).any(TermRef::reads_state);
+        let reads_state = reads_state(contract);
         let skolem = (!reads_state)
             .then(|| Interpreting::<Solving<'_, '_, '_>, OverDesign>::skolem_plan(contract))
             .flatten();
         if self.bodies.is_some() {
-            // Only what is so of every value follows from anything.
-            if reads_state {
-                return Err(NoTerm::NO_TACTIC);
-            }
             if goal.rule.stated_law().is_none() {
                 return self.implied(contract, skolem.as_ref(), false, self.trusted);
             }
@@ -1853,26 +1854,18 @@ impl<'a> Prover<'a> {
 
     /// What the solver decides of `goal` by the bodies of the definitions `via
     /// holds_by` names on the rule or the body it is of, where it names some: a
-    /// call of any other gives any value of its type. A model that breaks the
-    /// goal is read by every body, so one that rests on such a value decides
-    /// nothing.
+    /// call of any other gives any value. A model that breaks the goal is read by
+    /// every body, so one that rests on such a value decides nothing.
     fn by_named(&self, goal: &Goal<'a>) -> Result<Option<Verdict<'a>>, Reported> {
         let mut named = (small::named_on(goal)).map_or_default(|of| of.holds_by());
-        // The type of a body that reaches itself would rest on itself.
-        let is_of_itself = match &goal.0 {
-            GoalForms::Meets(goal) => {
-                (goal.obligation.owner_callable()).is_some_and(|of| self.within.reaches_itself(of))
-            }
-            _ => false,
-        };
-        if named.is_empty() || is_of_itself {
+        if named.is_empty() {
             return Ok(None);
         }
         // A rule under a function is of what its body gives.
         if let GoalForms::ForInputs(goal) = &goal.0 {
-            named.insert(goal.function().any());
+            named.push(goal.function().any());
         }
-        let bodies = Bodies::new(named);
+        let bodies = Bodies::from(named);
         if let Some(shown) = self.compared(goal, Some(&bodies)) {
             return Ok(Some(shown));
         }

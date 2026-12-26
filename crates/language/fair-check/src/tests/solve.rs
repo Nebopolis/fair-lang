@@ -158,10 +158,9 @@ fn a_const_out_of_range_is_undecided() {
     let decided = one_verdict(&design);
     assert_eq!(decided.decision(), Decision::Undecided, "{decided:?}");
     let words = fair_base::Plainly(&decided.words()).to_string();
-    assert!(
-        words.starts_with("not decided: evaluation does not compute it:"),
-        "{words}"
-    );
+    let said = "not decided whether a value keeps the refinement `a.pos` states, \
+        which the const `a.m` asks: evaluation does not compute it:";
+    assert!(words.starts_with(said), "{words}");
 }
 
 #[test]

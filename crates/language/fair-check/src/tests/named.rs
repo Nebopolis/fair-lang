@@ -54,6 +54,15 @@ fn a_false_rule_that_names_too_little_breaks_by_every_body() {
 }
 
 #[test]
+fn a_body_left_unread_shows_no_type_it_does_not_keep() {
+    let text = "fn low(n: int) → (int where self ≥ 0) = n\n\
+        fn same(n: int) → int = n\n\
+        rule r must then ∀ n ∈ int · low(n) ≥ 0\n  via holds_by { bodies = { same } }\n";
+    let codes: Vec<String> = (found(text).into_iter()).map(|(code, _)| code).collect();
+    assert_eq!(codes, ["steps.breaks", "types.breaks"]);
+}
+
+#[test]
 fn a_type_is_not_shown_by_the_type_of_a_body_that_rests_on_it() {
     let cycle = |hint: &str| {
         format!(
@@ -67,6 +76,6 @@ fn a_type_is_not_shown_by_the_type_of_a_body_that_rests_on_it() {
         found.into_iter().map(|(code, _)| code).collect()
     };
     let bare = codes(&cycle(""));
-    assert!(!bare.is_empty());
+    assert_ne!(bare, Vec::<String>::new());
     assert_eq!(codes(&cycle("  via holds_by { bodies = { odd } }\n")), bare);
 }
