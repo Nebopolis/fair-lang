@@ -59,7 +59,7 @@ fn a_body_left_unread_shows_no_type_it_does_not_keep() {
         fn same(n: int) → int = n\n\
         rule r must then ∀ n ∈ int · low(n) ≥ 0\n  via holds_by { bodies = { same } }\n";
     let codes: Vec<String> = (found(text).into_iter()).map(|(code, _)| code).collect();
-    assert_eq!(codes, ["steps.breaks", "types.breaks"]);
+    assert_eq!(codes, ["steps.breaks", "types.refinement"]);
 }
 
 #[test]
