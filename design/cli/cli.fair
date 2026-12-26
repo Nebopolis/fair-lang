@@ -3,8 +3,8 @@ via deliver.code { path = "../crates/fair-cli", adopted = true, lang = rust }
 use std.cli { `exit`, positional, program }
 use language { DesignAudit, Error, Finding, NoDesign, ReadAnswer }
 use language.base { Severity }
-use model { CheckOutcome, Crossing, ProbeCoverage, ProbeObservation, ProductOutcome, TableError }
-use model { CoveringTraces, TraceFileFault, TraceReport }
+use model { CoveringTraces, Crossing, ProbeCoverage, ProbeObservation, TableError }
+use model { TraceFileFault, TraceReport }
 
 section the_commands_of_fair
 
@@ -20,19 +20,16 @@ pub enum Command =
   | fmt { dir: path = "design" via positional, check: bool = false }
   | verify {
     dir: path = "design" via positional,
-    emit: path? = none,
     traces: path? = none,
     witnesses: path? = none,
     require_coverage: bool = false,
-    product: bool = false,
-    tlc: bool = false,
     z3: bool = false,
+    emit: path? = none,
     z3_seconds: (int where self ≥ 0) = z3_wait,
     z3_std: bool = false,
     probes: bool = false,
     probes_dir: path? = none,
-    write_probes: bool = false,
-    strict_deliverables: bool = false
+    write_probes: bool = false
   }
   | surface { dir: path = "design" via positional }
   | questions {
@@ -102,7 +99,9 @@ fn clashes(c: Command) → bool = (
     write_probes = false,
     etc
   } → true
-  | Command.verify { z3 = false, @z3_seconds, @z3_std, etc } → z3_std ∨ z3_seconds ≠ z3_wait
+  | Command.verify { z3 = false, @emit, @z3_seconds, @z3_std, etc } → (
+    asks_nothing(c) ∨ emit ≠ none ∨ z3_std ∨ z3_seconds ≠ z3_wait
+  )
   | Command.questions { known = none, std = true, etc } → true
   | Command.questions { @known, laws = true, @judged, etc } → known ≠ none ∨ judged
   | Command.questions { @known, judged = true, etc } → known ≠ none
@@ -121,6 +120,7 @@ enum Part = well | wrong | nothing_there
 enum Fault =
   | language { error: Error }
   | in_error { found: (list[Finding] where self ≠ []) }
+  | no_machine
   | trace_file { fault: TraceFileFault }
   | probe_table { error: TableError }
   | world { why: text }
@@ -132,8 +132,6 @@ enum Seen =
   | audited { audit: DesignAudit }
   | misfits { lines: list[text] }
   | poked { changes: int }
-  | machines { outcomes: list[CheckOutcome] }
-  | products { outcomes: list[ProductOutcome] }
   | trace { report: TraceReport }
   | witnesses { made: list[CoveringTraces] }
   | probes { seen: list[ProbeObservation], coverage: ProbeCoverage }
@@ -154,8 +152,6 @@ fn part_of(c: Command, seen: Seen) → Part = (
   | Seen.audited { @audit } → part_where(audit.failed_rules = [])
   | Seen.misfits { @lines } → part_where(lines = [])
   | Seen.poked { changes = 0 } → Part.nothing_there
-  | Seen.machines { @outcomes } → machines_part(c, outcomes)
-  | Seen.products { @outcomes } → part_where(∀ o ∈ outcomes · o is passed { truncated = false })
   | Seen.trace { @report } → trace_part(report, asks_coverage(c))
   | Seen.witnesses { @made } → part_where(∀ traces ∈ made · traces.untaken = [])
   | Seen.probes { @seen, @coverage } → probes_part(seen, coverage, asks_coverage(c))

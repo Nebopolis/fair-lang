@@ -61,7 +61,7 @@ pub struct DocItem {
 pub struct DocMachine {
     /// The machine's own node key.
     pub key: NodeKey,
-    /// Full state machine specification (states, initial, terminal, transitions, refusals, exits).
+    /// Its states and transitions.
     pub spec: MachineSpec,
 }
 

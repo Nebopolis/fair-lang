@@ -2,7 +2,7 @@
 
 This page is for you if you are about to change the code of fair-lang. It shows how a design becomes findings, what each crate promises and which files a change touches. To learn the language first, read [Getting started](getting-started.md). To call the library from your own program, read the [API page](api.md).
 
-The workspace has 28 crates. `fair-lang` is the library, `fair-model` works on state machines, and `fair-cli` is the `fair` program. `fair-lang` does no input or output: a caller reads the files and passes their text. Every path on this page starts at the top of the repository.
+The workspace has 28 crates. `fair-lang` is the library, `fair-model` compares a design with what is outside it, and `fair-cli` is the `fair` program. `fair-lang` does no input or output: a caller reads the files and passes their text. Every path on this page starts at the top of the repository.
 
 ## From text to findings
 
@@ -103,7 +103,7 @@ The crates of this stage and the next two are in `crates/language/`, and so is `
 | Crate | What it promises | What it trusts |
 |---|---|---|
 | `fair-lang` | The public library, with a place and a key on each finding | The stages before it |
-| `fair-model` | Model checking, TLA+ output, trace checks, probes of the real world, and Z3 as a second prover | Z3 or TLC, only where you ask for them |
+| `fair-model` | Trace checks, probes of the real world, and Z3 as a second prover | `fair-lang` for each step of a trace, and Z3 only where you ask for it |
 | `fair-cli` | The `fair` program: it reads files through `fair-os`, prints and chooses the exit code | `fair-lang` and `fair-model` for each answer |
 
 `fair-model` and `fair-cli` are in `crates/`.
@@ -209,7 +209,7 @@ Then change what stands around the code:
 - **Tests.** Add it to `crates/language/fair-syntax/src/tests/terms.rs`, to the tests in `crates/language/fair-check/src/tests/`, and to the random claims in `crates/fair-model/tests/questions/random.rs`, which `small.rs` beside it evaluates. `crates/language/fair-lang/tests/all/std_names.rs` lists the signs that the reference may use.
 - **Design.** Search `design/language` for `subset_of` and `is_subset`. The token, the core term, the computed value and its law each have a line there.
 
-To see how an operator is recorded, run `fair questions DIR` on a small design that has a rule about it. `fair verify DIR --z3 --emit OUT` keeps each script that Z3 gets. It needs `z3` on your `PATH`. Its line `emitted N files` counts the scripts and the TLA+ files together.
+To see how an operator is recorded, run `fair questions DIR` on a small design that has a rule about it. `fair verify DIR --z3 --emit OUT` keeps each script that Z3 gets. It needs `z3` on your `PATH`. Its line `emitted N files` counts the scripts.
 
 ### A finding code
 

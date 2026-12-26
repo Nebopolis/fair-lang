@@ -153,43 +153,6 @@ pub struct MachineTransition {
     pub guard_whole: bool,
 }
 
-/// A case of a machine that lands in no state: one written `→ refuse` or `→ exit`.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub struct MachineCase {
-    /// Source state name.
-    pub from: String,
-    /// Triggering event or op name.
-    pub event: String,
-    /// Lowered finite-state guard predicate, if any.
-    pub guard_expr: Option<StateExpr>,
-    /// Whether the case answers its pair wherever `guard_expr` holds, as
-    /// [`MachineTransition::binds`] says.
-    pub binds: bool,
-}
-
-/// A state and an event or op of a machine, with what its design says of the pair where no
-/// case takes it.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct MachinePair {
-    /// State name.
-    pub state: String,
-    /// Event or op path.
-    pub event: String,
-    /// What the design says of it where no case takes it.
-    pub untaken: UntakenPair,
-}
-
-/// A rule standing on a state machine.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct MachineRule {
-    /// Rule path.
-    pub name: NodePath,
-    /// Whether the rule is `must`.
-    pub must: bool,
-    /// Declared discharge mechanism.
-    pub discharge: ObligationDischarge,
-}
-
 /// The nodes that hold one machine's state ([`Design::machine_state_nodes`]).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct StateNodes {
@@ -326,20 +289,6 @@ fn untaken<'p>(
     of: (&'p [StateFieldSpec], &'p [StateFieldSpec]),
 ) -> impl Iterator<Item = &'p MachinePair> {
     todo!()
-}
-
-impl MachineSpec {
-    /// The pairs the machine may stay on by `otherwise stay`: those some value of its fields and
-    /// inputs leaves to no case.
-    pub fn stays(&self) -> impl Iterator<Item = &MachinePair> {
-        todo!()
-    }
-
-    /// Each error of the machine's design, after its place ([`Design::errors`]). Where there is
-    /// one, this spec holds only what reads of the machine.
-    pub fn errors(&self) -> impl Iterator<Item = String> + '_ {
-        todo!()
-    }
 }
 
 /// The spec of `machine`, whose model does not read: its name and the errors `losses`.

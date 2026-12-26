@@ -7,7 +7,7 @@ section commands_by_purpose
 pub enum Purpose =
   | check_and_format
   | ask_why
-  | run_the_machines
+  | hold_it_to_the_outside
   | compare_and_test_the_design
   | read_a_design
   | look_things_up
@@ -21,8 +21,8 @@ pub fn purpose_of(c: Command) → Purpose
   | open { etc } → Purpose.ask_why
   | costs { etc } → Purpose.ask_why
   | untyped { etc } → Purpose.ask_why
-  | verify { etc } → Purpose.run_the_machines
-  | view { etc } → Purpose.run_the_machines
+  | verify { etc } → Purpose.hold_it_to_the_outside
+  | view { etc } → Purpose.hold_it_to_the_outside
   | same { etc } → Purpose.compare_and_test_the_design
   | poke { etc } → Purpose.compare_and_test_the_design
   | blind { etc } → Purpose.compare_and_test_the_design
@@ -50,13 +50,9 @@ pub fn mark_of(field: text, mark: ReadersMark) → text = (
 
 section what_fair_needs
 
-pub enum Tool = z3 | tlc
+pub enum Tool = z3
 pub fn tool_for(c: Command) → set[Tool] = (
-  match c
-  | Command.verify { @z3, @tlc, etc } → (
-    (match z3 | true → { Tool.z3 } | false → {}) ∪ (match tlc | true → { Tool.tlc } | false → {})
-  )
-  | _ → {}
+  match c | Command.verify { z3 = true, etc } → { Tool.z3 } | _ → {}
 )
 pub fn without_the_tool(needed: set[Tool], there: set[Tool]) → Outcome? = (
   match needed ⊆ there | true → none | false → Outcome.refused

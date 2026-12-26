@@ -1,7 +1,6 @@
 # fair
 use std.sets
 use std.strings
-use language.sema { UntakenPair }
 
 section a_step_a_trace_records
 
@@ -38,9 +37,8 @@ pub fn steps_that_go(m: MachineSpec, r: StepRecord) → set[MachineTransition] =
   where t.from = r.state ∧ t.to = r.next ∧ goes_by(t.event, r.event)
   · t
 )
-pub fn says_it_may_stay(m: MachineSpec, r: StepRecord) → bool = (
-  r.state = r.next
-  ∧ (∃ p ∈ m.pairs · p.untaken = UntakenPair.stays ∧ p.state = r.state ∧ goes_by(p.event, r.event))
+pub fn says_it_may_stay(m: MachineSpec, r: StepRecord) → bool ∈ { true, false } where (
+  self = true ⇒ r.state = r.next ∧ r.state ∈ m.states
 )
 fn is_of(m: MachineSpec, r: StepRecord, fit: StepFit) → bool = (
   match fit

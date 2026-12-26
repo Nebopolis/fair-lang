@@ -105,16 +105,10 @@ rule r_otherwise_answers_events_by_staying_and_ops_by_refusing must then (
       · (
         ∀ op_id ∈ OpId
         · (
-          ∀ brought ∈ bool
-          · (
-            (
-              model.untaken(state, Event.variant { id }, brought) = UntakenPair.stays
-              ⇔ model.otherwise.stays
-            )
-            ∧ (
-              model.untaken(state, Event.op { id = op_id }, brought) = UntakenPair.refused
-              ⇔ model.otherwise.refuses
-            )
+          state ∉ model.terminal
+          ⇒ (
+            (model.owes(state, Event.variant { id }, true) ⇔ ¬ model.otherwise.stays)
+            ∧ (model.owes(state, Event.op { id = op_id }, true) ⇔ ¬ model.otherwise.refuses)
           )
         )
       )
@@ -370,77 +364,8 @@ rule r_a_served_op_is_waited_for_by_its_answer_alone must then (
   )
 )
 
-section laws_of_finite_models_and_statements
+section laws_of_statements
 
-rule r_an_implication_fails_only_where_its_premise_holds must then (
-  ∀ lhs, rhs ∈ StateExpr
-  · (
-    ∀ phase ∈ text
-    · (
-      ∀ fields, inputs ∈ map[text, text]
-      · (
-        StateExpr.implied { lhs, rhs }.eval(phase, fields, inputs)
-        ⇔ StateExpr.any { of = [StateExpr.negated { of = lhs }, rhs] }.eval(phase, fields, inputs)
-      )
-    )
-  )
-)
-rule r_all_holds_where_none_fails must then (
-  ∀ a, b ∈ StateExpr
-  · (
-    ∀ phase ∈ text
-    · (
-      ∀ fields, inputs ∈ map[text, text]
-      · (
-        StateExpr.all { of = [a, b] }.eval(phase, fields, inputs)
-        ⇔ a.eval(phase, fields, inputs) ∧ b.eval(phase, fields, inputs)
-      )
-    )
-  )
-)
-rule r_an_expression_reads_its_place_alone must then (
-  ∀ field, value, phase ∈ text
-  · (
-    ∀ fields, inputs ∈ map[text, text]
-    · (
-      StateExpr.phase_is { phase }.eval(phase, fields, inputs)
-      ∧ (
-        StateExpr.field_is { field, value }.eval(phase, fields, inputs)
-        ⇔ lookup(fields, field) = value
-      )
-      ∧ (
-        StateExpr.input_is { input = field, value }.eval(phase, fields, inputs)
-        ⇔ lookup(inputs, field) = value
-      )
-    )
-  )
-)
-rule r_an_input_is_read_wherever_it_stands must then (
-  ∀ expr, other ∈ StateExpr
-  · (
-    expr.reads_input()
-    ⇒ (
-      StateExpr.negated { of = expr }.reads_input()
-      ∧ StateExpr.any { of = [other, expr] }.reads_input()
-      ∧ StateExpr.all { of = [other, expr] }.reads_input()
-      ∧ StateExpr.implied { lhs = other, rhs = expr }.reads_input()
-      ∧ StateExpr.implied { lhs = expr, rhs = other }.reads_input()
-    )
-  )
-)
-rule r_an_excluded_value_is_the_only_one_left_out must then (
-  ∀ field ∈ StateFieldSpec
-  · (
-    ∀ value ∈ text
-    · (
-      ∀ one ∈ field.domain
-      · (
-        (one ∈ FieldNext.exclude { value }.values(field, "", {}) ⇔ one ≠ value)
-        ∧ (one ∈ FieldNext.among { values = [value] }.values(field, "", {}) ⇔ one = value)
-      )
-    )
-  )
-)
 rule r_arms_that_fix_different_unknowns_do_not_agree must then (
   ∀ a, b ∈ Fixes
   · (

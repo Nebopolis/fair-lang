@@ -81,7 +81,7 @@ deliver.page getting_started_page {
   coverage = selective,
   diagrams = `none`,
   about = (
-    "For a first user who has fair installed and has never written a design. Walk from an empty folder to a checked design in the order of docs.first_steps.steps: write the refund types and function of examples/refund, format, check, break the function so that a rule fails, read the counterexample, repair it, then write the machine of examples/door, verify it, and check a trace. Show each file whole, each command and its output. Explain each form in one or two sentences where it first appears. End with links to the examples, the usage page and crates/language/fair-lang/LANGUAGE.md."
+    "For a first user who has fair installed and has never written a design. Walk from an empty folder to a checked design in the order of docs.first_steps.steps: write the refund types and function of examples/refund, format, check, break the function so that a rule fails, read the counterexample, repair it, then write the machine of examples/door, check it, and hold a trace to it. Show each file whole, each command and its output. Explain each form in one or two sentences where it first appears. End with links to the examples, the usage page and crates/language/fair-lang/LANGUAGE.md."
     ++ how_pages_are_written
   ),
   covers = { docs.first_steps.the_first_design, model.TraceEvent, language.check.RowOutcome }
@@ -94,7 +94,7 @@ deliver.page api_page {
   coverage = selective,
   diagrams = `none`,
   about = (
-    "For a Rust developer who calls the crates. The crates are not on crates.io: show the git dependency. Which crate to call for what, then a complete small program that loads std, reads a design folder, checks it and prints each finding, which you compiled and ran against this repository. Then the main types and what each gives: Declarations, Std, Design, Checked, Finding, Query, Edit, and of fair-model the checkers, traces, probes and Z3. Then every error a caller meets and when."
+    "For a Rust developer who calls the crates. The crates are not on crates.io: show the git dependency. Which crate to call for what, then a complete small program that loads std, reads a design folder, checks it and prints each finding, which you compiled and ran against this repository. Then the main types and what each gives: Declarations, Std, Design, Checked, Finding, Query, Edit, and of fair-model traces, probes and Z3. Then every error a caller meets and when."
     ++ how_pages_are_written
   ),
   covers = {
@@ -116,10 +116,6 @@ deliver.page api_page {
     language.NoDesign,
     language.prove.ProverLimits,
     language.MachineSpec,
-    model.LoweredMachine,
-    model.ModelChecker,
-    model.CheckOutcome,
-    model.check_interacting_products,
     model.trace_report,
     model.run_probe,
     model.Z3,

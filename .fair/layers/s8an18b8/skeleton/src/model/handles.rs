@@ -163,22 +163,6 @@ pub enum Comes<'m> {
     Unsaid,
 }
 
-/// What a machine's design says of a pair where no case takes it.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub enum UntakenPair {
-    /// `otherwise stay` takes the event with no change.
-    Stays,
-    /// `otherwise refuse` refuses the op.
-    Refused,
-    /// The state is terminal: no transition leaves it, so it does not move.
-    Kept,
-    /// Nothing brings the event to the machine, so the pair never comes.
-    NotBrought,
-    /// Something brings the event and nothing answers it: a case must take it, and an input no
-    /// case takes is a question.
-    Owed,
-}
-
 /// A state of one machine with an event the machine takes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Pair<'m> {
@@ -740,12 +724,6 @@ impl<'m> MachineRef<'m> {
         todo!()
     }
 
-    /// Each pair of a state and an event it takes, in the order [`MachineRef::owed_pairs`]
-    /// gives them, with what the design says of it where no case takes it.
-    pub fn untaken_pairs(&self) -> impl Iterator<Item = (Pair<'m>, UntakenPair)> + use<'m> {
-        todo!()
-    }
-
     /// Whether `term` reads the place its state is held in, as a whole.
     #[must_use]
     pub fn is_state(&self, term: TermRef<'_>) -> bool {
@@ -771,10 +749,10 @@ impl<'m> MachineRef<'m> {
         todo!()
     }
 
-    /// What its `otherwise` answers of `event` where no case takes it: `stay` answers a variant
+    /// Whether its `otherwise` answers `event` where no case takes it: `stay` answers a variant
     /// of its event enum, and `refuse` an op.
     #[must_use]
-    fn answers(&self, event: Declared<'_, kind::Event>) -> Option<UntakenPair> {
+    fn answers(&self, event: Declared<'_, kind::Event>) -> bool {
         todo!()
     }
 

@@ -22,7 +22,7 @@ cd /tmp/fair-todo
 
 ### 1. Run the baseline checks
 
-Format-check, statically check, audit, and verify the unmodified design:
+Format-check, statically check and audit the unmodified design, and run its probe:
 
 ```bash
 fair fmt --check design
@@ -33,7 +33,7 @@ fair verify design --probes --require-coverage
 
 `fair check design` prints six `note[flows.unbrought]` lines and exits `0` (`0 errors, 0 warnings, 6 notes in 4 .fair files`). Those notes record that `item_lifecycle` is a standalone machine with no outside component sending its events yet. Notes do not fail a check.
 
-`fair verify design --probes --require-coverage` explores all 5 reachable states and 25 transitions of `item_lifecycle` with the built-in BFS checker and runs `verify/probes/01_toolchain_version.toml`.
+`fair verify design --probes --require-coverage` runs `verify/probes/01_toolchain_version.toml`.
 
 ### 2. Introduce a breaking edit
 
@@ -67,7 +67,7 @@ Inspect every transition checked against that rule with `fair explain`:
 fair explain --dir design item_lifecycle.r_others_unblocked
 ```
 
-### 4. Fix the design and verify
+### 4. Fix the design
 
 Restore `do clear_blocker` on line 24 of `design/items.fair`:
 
@@ -85,17 +85,11 @@ fair explain --dir design item_lifecycle.r_others_unblocked
 
 Every transition now prints `holds`, and `fair check design` exits `0`.
 
-### 5. Generate traces and emit TLA+
+### 5. Generate traces
 
 Generate `# fair-trace 1` witness traces that take every transition, and check them against the design:
 
 ```bash
 fair verify design --witnesses /tmp/todo.jsonl
 fair verify design --traces /tmp/todo.jsonl --require-coverage
-```
-
-Emit TLA+ `.tla` and `.cfg` files if you want to inspect the lowered model or run TLC (`--tlc`):
-
-```bash
-fair verify design --emit /tmp/todo-tla
 ```

@@ -19,10 +19,8 @@ use fair_lang::{
     ProverLimits, Query, Sameness, Std, View,
 };
 use fair_model::{
-    BuiltinChecker, CheckOutcome, Found, LoweredMachine, ModelChecker as _, ProductOutcome, Stands,
-    TlcChecker, TraceStep, Z3, carry_back_observations, check_design, check_interacting_products,
-    covering_traces, emit_lowered, load_probes_dir, probe_coverage, run_probe, uncovered_reachable,
-    verify_jsonl_trace_file_report, write_jsonl_trace_file,
+    Found, Stands, Z3, carry_back_observations, covering_traces, load_probes_dir, probe_coverage,
+    run_probe, uncovered_reachable, verify_jsonl_trace_file_report, write_jsonl_trace_file,
 };
 use fair_os::{Disk, Places, WorkingTree};
 use serde::Serialize;
@@ -268,19 +266,16 @@ fn answer(
         Command::Fmt { dir, check } => run_fmt(&dir, check, out, err),
         Command::Verify {
             dir,
-            emit,
             traces,
             witnesses,
             require_coverage,
-            product,
-            tlc,
             z3,
+            emit,
             z3_seconds,
             z3_std,
             probes,
             probes_dir,
             write_probes,
-            strict_deliverables,
         } => {
             let probe_args =
                 (probes || probes_dir.is_some() || write_probes).then_some(ProbeArgs {
@@ -291,19 +286,16 @@ fn answer(
                 designs,
                 &dir,
                 &VerifyArgs {
-                    emit: emit.as_deref(),
                     traces: traces.as_deref(),
                     witnesses: witnesses.as_deref(),
                     require_coverage,
-                    product,
-                    tlc,
                     z3: z3.then_some(Z3 {
                         seconds: z3_seconds,
                         std: z3_std,
                         at_once: fair_os::cores(),
                     }),
+                    emit: emit.as_deref(),
                     probes: probe_args,
-                    deliverables: DeliverableMode::from_strict(strict_deliverables),
                 },
                 out,
                 err,
@@ -867,15 +859,13 @@ struct ProbeArgs<'a> {
 }
 
 struct VerifyArgs<'a> {
-    emit: Option<&'a Path>,
     traces: Option<&'a Path>,
     witnesses: Option<&'a Path>,
     require_coverage: bool,
-    product: bool,
-    tlc: bool,
     z3: Option<Z3>,
+    /// Where the scripts Z3 is asked are kept.
+    emit: Option<&'a Path>,
     probes: Option<ProbeArgs<'a>>,
-    deliverables: DeliverableMode,
 }
 
 fn run_verify(
@@ -895,77 +885,30 @@ fn run_verify(
         let why = "nothing is verified while the design has an error";
         return Err(AppError(why.to_owned()));
     }
-    let results = check_design(&design, &BuiltinChecker);
-    let lowered: Vec<LoweredMachine> = results.iter().map(|(m, _)| m.clone()).collect();
     let mut ok = true;
-    if matches!(args.deliverables, DeliverableMode::Strict) {
-        for kind in design.unregistered_deliverables() {
-            ok = false;
-            writeln!(err, "`deliver.{kind}` is no registered deliverable kind")?;
+    if args.traces.is_some() || args.witnesses.is_some() {
+        let judge = design.judge(|_| true);
+        if judge.machines().len() == 0 {
+            return Err(AppError(format!(
+                "the design in {} declares no state machine, so there is nothing to verify",
+                dir.display()
+            )));
         }
-    }
-
-    let reads_machine =
-        args.traces.is_some() || args.witnesses.is_some() || args.product || args.tlc;
-    let has_other_work = args.z3.is_some() || (args.probes.is_some() && args.emit.is_none());
-    if lowered.is_empty() && (reads_machine || !has_other_work) {
-        let why = format!(
-            "the design in {} declares no state machine, so there is nothing to verify",
-            dir.display()
-        );
-        if ok {
-            return Err(AppError(why));
+        if let Some(witness_path) = args.witnesses {
+            ok &= write_witnesses(&judge, witness_path, out, err)?;
         }
-        writeln!(err, "{why}")?;
-        return Ok(Outcome::Fail);
-    }
-
-    let mut emitted = match args.emit {
-        Some(emit_dir) => {
-            let written = emit_lowered(emit_dir, &lowered);
-            written.map_err(|why| AppError(why.to_string()))?.len()
-        }
-        None => 0,
-    };
-
-    let judge = design.judge(|_| true);
-    if let Some(witness_path) = args.witnesses {
-        ok &= write_witnesses(&judge, witness_path, out, err)?;
-    }
-
-    for (machine, outcome) in &results {
-        ok &= report_machine("builtin-bfs", machine, outcome, out, err)?;
-    }
-    if args.tlc {
-        let tlc = TlcChecker::default();
-        for machine in &lowered {
-            ok &= report_machine("tlc", machine, &tlc.check(machine), out, err)?;
+        if let Some(trace_path) = args.traces {
+            ok &= report_traces(&judge, trace_path, args.require_coverage, out, err)?;
         }
     }
 
     if let Some(z3) = args.z3 {
         let (agrees, kept) = report_crossed(&design, z3, args.emit, out, err)?;
         ok &= agrees;
-        emitted += kept;
+        if let Some(emit_dir) = args.emit {
+            writeln!(out, "emitted {kept} files into {}", emit_dir.display())?;
+        }
     }
-    if let Some(emit_dir) = args.emit {
-        writeln!(out, "emitted {emitted} files into {}", emit_dir.display())?;
-    }
-
-    if args.product {
-        ok &= report_products(&lowered, out, err)?;
-    }
-
-    if let Some(trace_path) = args.traces {
-        ok &= report_traces(&judge, trace_path, args.require_coverage, out, err)?;
-    }
-
-    writeln!(
-        out,
-        "checked {} machines in {}",
-        results.len(),
-        files_read(&design)
-    )?;
 
     if let Some(probes) = &args.probes {
         ok &= run_probes(
@@ -1094,153 +1037,6 @@ fn report_crossed(
     Ok((count(Stands::Otherwise) == 0, crossed.kept))
 }
 
-/// Reports what `backend` found of `machine`, and whether it passed. A search that stopped at a
-/// limit did not pass, and a backend that did not run found nothing, so its machine is a fault.
-fn report_machine(
-    backend: &str,
-    machine: &LoweredMachine,
-    outcome: &CheckOutcome,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> Result<bool, AppError> {
-    let name = &machine.source_name;
-    // TLC's findings have no trace.
-    let after = |trace: &[TraceStep]| match trace.len() {
-        0 => String::new(),
-        steps => format!(" after {} steps", steps - 1),
-    };
-    match outcome {
-        CheckOutcome::Passed {
-            distinct_states,
-            transitions_explored,
-            diameter,
-            unreachable_states,
-            trap_cycles,
-            cut,
-        } => {
-            if let Some(cut) = cut {
-                let limit = match (cut.states(), cut.successors()) {
-                    (_, false) => "states",
-                    (false, true) => "successors of one step",
-                    (true, true) => "states and of successors of one step",
-                };
-                writeln!(
-                    err,
-                    "[{backend}] {name}: stopped at its limit of {limit}, with nothing wrong in the {distinct_states} states and {transitions_explored} transitions it met, so the rest is not checked"
-                )?;
-                return Ok(false);
-            }
-            write!(
-                out,
-                "[{backend}] {name}: passed ({distinct_states} states, {transitions_explored} transitions, diameter {diameter})"
-            )?;
-            if !unreachable_states.is_empty() {
-                write!(out, " [unreachable: {}]", unreachable_states.join(", "))?;
-            }
-            if !trap_cycles.is_empty() {
-                let cycles: Vec<String> = trap_cycles
-                    .iter()
-                    .map(|c| format!("{{{}}}", c.join(", ")))
-                    .collect();
-                write!(out, " [trap-cycles: {}]", cycles.join(", "))?;
-            }
-            writeln!(out)?;
-            Ok(true)
-        }
-        CheckOutcome::Deadlock { state, trace } => {
-            writeln!(
-                err,
-                "[{backend}] {name}: deadlock at state `{state}`{}",
-                after(trace)
-            )?;
-            Ok(false)
-        }
-        CheckOutcome::Violation { property, trace } => {
-            writeln!(
-                err,
-                "[{backend}] {name}: violation of `{property}`{}",
-                after(trace)
-            )?;
-            Ok(false)
-        }
-        CheckOutcome::Undecided { found, trace } => {
-            writeln!(
-                out,
-                "[{backend}] {name}: not decided: {found}{}, through what the model does not read whole",
-                after(trace)
-            )?;
-            Ok(true)
-        }
-        CheckOutcome::Unavailable { reason } => Err(AppError(format!(
-            "[{backend}] {name}: unavailable ({reason})"
-        ))),
-    }
-}
-
-fn report_products(
-    lowered: &[LoweredMachine],
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> io::Result<bool> {
-    /// The joint states the search of one cluster stops at.
-    const JOINT_STATES: usize = 50_000;
-
-    let clusters = check_interacting_products(lowered, JOINT_STATES);
-    if clusters.is_empty() {
-        writeln!(
-            out,
-            "[product-bfs] all {} machines have disjoint event alphabets",
-            lowered.len()
-        )?;
-        return Ok(true);
-    }
-    let mut ok = true;
-    for (names, outcome) in &clusters {
-        let label = names.join(" × ");
-        match outcome {
-            ProductOutcome::Passed {
-                distinct_states,
-                transitions_explored,
-                truncated: true,
-                ..
-            } => {
-                ok = false;
-                writeln!(
-                    err,
-                    "[product-bfs] ({label}): stopped at its limit of {JOINT_STATES} joint states, with nothing stuck in the {distinct_states} states and {transitions_explored} transitions it met, so the rest is not checked"
-                )?;
-            }
-            ProductOutcome::Passed {
-                distinct_states,
-                transitions_explored,
-                diameter,
-                truncated: false,
-                ..
-            } => {
-                writeln!(
-                    out,
-                    "[product-bfs] ({label}): passed ({distinct_states} joint states, {transitions_explored} transitions, diameter {diameter})"
-                )?;
-            }
-            ProductOutcome::Unavailable { reason } => {
-                ok = false;
-                writeln!(err, "[product-bfs] ({label}): unavailable ({reason})")?;
-            }
-            ProductOutcome::Deadlock { states, trace } => {
-                ok = false;
-                let joined: Vec<String> = states.iter().map(|(m, s)| format!("{m}={s}")).collect();
-                writeln!(
-                    err,
-                    "[product-bfs] ({label}): deadlock at [{}] after {} steps",
-                    joined.join(", "),
-                    trace.len().saturating_sub(1)
-                )?;
-            }
-        }
-    }
-    Ok(ok)
-}
-
 /// Writes traces that together take each transition a run is found to take, and names each other
 /// one: whether there is none.
 fn write_witnesses(
@@ -1258,8 +1054,8 @@ fn write_witnesses(
             ok = false;
             writeln!(
                 err,
-                "[witness] {}: no run is found to take `{} --({})--> {}`",
-                machine.name, one.from, one.event, one.to
+                "[witness] {}: no run is found to take `{one}`",
+                machine.name
             )?;
         }
     }
@@ -1295,8 +1091,8 @@ fn report_traces(
         for tr in uncovered_reachable(machine, std::slice::from_ref(&report)) {
             writeln!(
                 err,
-                "[trace] {}: uncovered reachable transition `{} --({})--> {}`",
-                machine.name, tr.from, tr.event, tr.to
+                "[trace] {}: uncovered reachable transition `{tr}`",
+                machine.name
             )?;
         }
     }
