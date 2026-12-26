@@ -119,6 +119,8 @@ struct Learned {
     inside: BTreeSet<TyId>,
     /// The texts and numbers written in what is read.
     written: BTreeSet<EvalValue>,
+    /// The records and the variants with fields written in what is read.
+    wholes: BTreeSet<EvalValue>,
     /// The texts its functions look for.
     sought: BTreeSet<&'static str>,
     /// The machines beside its own a run takes steps of.
@@ -136,7 +138,7 @@ impl Learned {
     fn count(&self) -> usize {
         let read = self.fields.len() + self.inside.len() + self.written.len() + self.sought.len();
         let runs = usize::from(self.timed) + usize::from(self.ordered);
-        read + self.machines.len() + self.rules.len() + runs
+        read + self.wholes.len() + self.machines.len() + self.rules.len() + runs
     }
 }
 
@@ -342,7 +344,8 @@ pub(super) struct Values<'m> {
     /// Values that differ of each type the question does not read.
     ways: HashMap<TyId, Ways<EvalValue>>,
     /// The ways to fill the fields the question does not read.
-    rests: HashMap<Holder, Ways<Filled>>,
+    /// The first of each are those the question writes, this many.
+    rests: HashMap<Holder, (usize, Ways<Filled>)>,
     /// The small values of each type read inside.
     smalls: HashMap<TyId, Rc<Small>>,
     /// The results a call is given one of, by its type, where the case fills a
@@ -451,6 +454,7 @@ impl<'m> Values<'m> {
     fn learn(&mut self, reads: Reads) {
         self.learned.fields.extend(reads.fields);
         self.learned.written.extend(reads.written);
+        self.learned.wholes.extend(reads.wholes);
         self.learned.sought.extend(reads.sought);
         for value in reads.inside {
             let made_of = self.now.made_of.iter().filter(|(one, _)| *one == value);
@@ -751,7 +755,7 @@ impl<'m> Values<'m> {
     /// Adds to `had` how the fields of `value`, of `holder`, that nothing reads
     /// were filled.
     fn filled(&self, holder: Holder, value: &EvalValue, had: &mut Had) {
-        let Some(ways) = self.rests.get(&holder) else {
+        let Some((_, ways)) = self.rests.get(&holder) else {
             return;
         };
         let is_way =
@@ -1387,21 +1391,34 @@ impl<'m> Values<'m> {
     }
 
     /// The fields `fields` of a value of `holder`, which the question does not
-    /// read, filled as in a value the case had or in a new way.
+    /// read, filled as in a value the case had or the question writes, or in a
+    /// new way.
     fn rest_of(&mut self, holder: Holder, fields: &[FieldId]) -> Option<Filled> {
-        let ways = if let Some(known) = self.rests.get(&holder) {
+        let (written, ways) = if let Some(known) = self.rests.get(&holder) {
             known.clone()
         } else {
-            let ways = self.field_ways(holder.0, fields)?;
-            self.rests.insert(holder, ways.clone());
-            ways
+            let Ways { each, whole } = self.field_ways(holder.0, fields)?;
+            let mut all = self.written_ways(holder, fields);
+            let written = all.len();
+            all.extend(
+                each.iter()
+                    .filter(|way| !all.contains(way))
+                    .cloned()
+                    .collect::<Vec<_>>(),
+            );
+            let ways = Ways {
+                each: all.into(),
+                whole,
+            };
+            self.rests.insert(holder, (written, ways.clone()));
+            (written, ways)
         };
         // Where these are all there are, any one not had is as good as another.
         if !ways.whole {
             self.cut.insert(Cut::Compared);
         }
         let had = self.now.rests.iter().filter(|(of, _)| *of == holder);
-        let had: BTreeSet<usize> = had.map(|(_, nth)| *nth).collect();
+        let had: BTreeSet<usize> = had.map(|(_, nth)| *nth).chain(0..written).collect();
         let new = (0..ways.each.len()).find(|nth| !had.contains(nth));
         if new.is_none() && !ways.whole {
             self.unmade.get_or_insert(holder.0);
@@ -1415,6 +1432,30 @@ impl<'m> Values<'m> {
         let nth = had.into_iter().nth(at).or(new)?;
         self.now.rests.push((holder, nth));
         ways.each.get(nth).cloned()
+    }
+
+    /// How `fields` are filled in each value of `holder` the question writes.
+    fn written_ways(&self, holder: Holder, fields: &[FieldId]) -> Vec<Filled> {
+        let of_holder = |one: &EvalValue| match (one, holder.1) {
+            (ValueOf::Record(of), None) => {
+                let form = self.model.signed().types().kind(holder.0);
+                matches!(form, TyForm::Record(form) if form.of == of.of())
+            }
+            (ValueOf::Variant(of), Some(variant)) => of.of() == variant,
+            _ => false,
+        };
+        let mut ways: Vec<Filled> = Vec::new();
+        for one in self.learned.wholes.iter().filter(|one| of_holder(one)) {
+            let filled = fields
+                .iter()
+                .map(|field| Some((*field, one.field(*field)?.clone())));
+            ways.extend(
+                filled
+                    .collect::<Option<Filled>>()
+                    .filter(|way| !ways.contains(way)),
+            );
+        }
+        ways
     }
 
     /// Ways to fill `fields` of a value of `holder`.
