@@ -197,10 +197,10 @@ fn topic_seen(std: Std, topic: text?) → Seen = (
 )
 fn findings_of(design: Design, limits: ProverLimits, part: text?) → Seen = (
   match part
-  | none → Seen.findings { found = design.check_with_limits(none, [], limits).findings }
-  | "." → Seen.findings { found = design.check_with_limits(none, [], limits).findings }
+  | none → Seen.findings { found = design.check_with_limits([], limits).findings }
+  | "." → Seen.findings { found = design.check_with_limits([], limits).findings }
   | @words → (
-    match design.check_with_limits(none, [], limits).scope(words)
+    match design.check_with_limits([], limits).scope(words)
     | Result.ok { @value } → Seen.findings { found = value.findings }
     | Result.err { @error } → refused_with(error)
   )
@@ -300,7 +300,7 @@ fn ran(c: Command, d: Design) → list[Seen] = (
   | Command.check { @at, @work_limit, @timeline_limit, etc } → (
     [findings_of(d, limits_asked(work_limit, timeline_limit), part_asked(at))] ++ files_left_out(d)
   )
-  | Command.audit { etc } → [Seen.audited { audit = audit(d.check(none, [])) }] ++ files_left_out(d)
+  | Command.audit { etc } → [Seen.audited { audit = audit(d.check([])) }] ++ files_left_out(d)
   | Command.fmt { @check, etc } → [fmt_seen(d, check)]
   | Command.verify { etc } → verify_ran(c, d)
   | Command.reference { @topic } → [topic_seen(own_std, topic)]
@@ -326,7 +326,7 @@ rule r_a_word_that_names_nothing_is_refused_by_check must then (
     · (
       ∀ limits ∈ ProverLimits
       · (
-        words ≠ "." ∧ d.check_with_limits(none, [], limits).scope(words) is err
+        words ≠ "." ∧ d.check_with_limits([], limits).scope(words) is err
         ⇒ part_of(Command.version, findings_of(d, limits, words)) = Part.nothing_there
       )
     )
@@ -406,7 +406,7 @@ rule r_fair_check_passes_exactly_where_the_check_does must then (
     · (
       outcome_of(Command.check { at = [dir] }, none, ran(Command.check { at = [dir] }, d))
       = Outcome.passed
-      ⇔ d.check(none, []).passes() ∧ d.unread() = {}
+      ⇔ d.check([]).passes() ∧ d.unread() = {}
     )
   )
 )
@@ -426,7 +426,7 @@ rule r_fair_audit_passes_exactly_where_no_rule_failed must then (
   ∀ d ∈ Design
   · (
     outcome_of(Command.audit {}, none, ran(Command.audit {}, d)) = Outcome.passed
-    ⇔ audit(d.check(none, [])).failed_rules = [] ∧ d.unread() = {}
+    ⇔ audit(d.check([])).failed_rules = [] ∧ d.unread() = {}
   )
 )
 rule r_fair_verify_passes_only_where_no_machine_stops_or_breaks must then (

@@ -33,7 +33,7 @@ fn check_codes(design: &Design) -> Vec<(String, String)> {
         Ok(Some(minted)) => minted,
         Ok(None) | Err(_) => design.clone(),
     };
-    let checked = target.check(None, Vec::new());
+    let checked = target.check(Vec::new());
     checked
         .findings()
         .iter()

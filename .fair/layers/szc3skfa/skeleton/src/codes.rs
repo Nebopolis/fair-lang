@@ -44,6 +44,9 @@ pub enum TypesCode {
     /// An effect that writes what no step changes, or what its `writes` omits.
     #[codes(code = "writes", severity = Error)]
     Writes,
+    /// A rule that says a call happened which the `do` it stands under does not make.
+    #[codes(code = "calls", severity = Error)]
+    Calls,
     /// A rule stated in prose and shown by check.
     #[codes(code = "discharge", severity = Error)]
     Discharge,

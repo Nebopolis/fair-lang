@@ -100,6 +100,14 @@ impl<'b> Route<'b> {
         todo!()
     }
 
+    /// Whether the rule says what a call does, which each goal over the call
+    /// takes as given: one under an effect or a writing definition, or one of
+    /// the design on an op.
+    #[must_use]
+    pub fn says_of_a_call(&self) -> bool {
+        todo!()
+    }
+
     /// The function or definition whose every input the function check
     /// asks the rule of. None for any other.
     #[must_use]

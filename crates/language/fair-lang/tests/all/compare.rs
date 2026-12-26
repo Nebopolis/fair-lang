@@ -153,8 +153,8 @@ fn apply_written(base: &Design, edits: &[(&str, &str)]) -> Design {
 }
 
 fn full_compared(before: &Design, after: &Design) -> Compared {
-    let was = before.check(None, Vec::new());
-    let now = after.check(None, Vec::new());
+    let was = before.check(Vec::new());
+    let now = after.check(Vec::new());
     let had: BTreeMap<_, _> = was
         .findings()
         .iter()
@@ -197,7 +197,7 @@ fn assert_scoped(before: &Design, after: &Design) -> Compared {
 }
 
 fn assert_no_parse_or_name_errors(design: &Design, label: &str, allow_no_row: bool) {
-    for f in design.check(None, Vec::new()).findings() {
+    for f in design.check(Vec::new()).findings() {
         let code = f.key().code.to_string();
         assert!(
             !code.starts_with("parse.")
@@ -831,13 +831,17 @@ fn can_take_answer_peer_collision_matches_full() {
     let shared_src = "\
 # fair
 pub record ticket { fee: int }
-pub fn heavy(t: ticket) → bool
+pub const few: list[int] = [0, 0, 0, 0, 0, 0, 0, 0]
+pub const many: list[int] = few ++ few ++ few ++ few ++ few ++ few ++ few
+pub fn long(xs: list[int]) → int
+  | [] → 0
+  | [_, ...@rest] → 1 + long(rest)
 pub effect set_zero(t: ticket) writes t.fee
   rule r_zero must then t'.fee = 0
 pub effect need_zero(t: ticket) reads t.fee
   rule r_need must then t.fee = 0
 pub effect inner(t: ticket) writes t.fee
-  rule r_inner must when heavy(t) then t'.fee = t.fee + 1
+  rule r_inner must then t'.fee = long(many ++ [t.fee])
 pub effect outer(t: ticket) writes t.fee do inner(t)
 pub interface Desk
   op Take(ticket) writes input.fee
@@ -878,7 +882,7 @@ record {name} {{}}
     let cmp_d1 = assert_scoped(&before, &after_d1);
 
     let non_other: Vec<_> = before
-        .check(None, Vec::new())
+        .check(Vec::new())
         .findings()
         .iter()
         .filter(|f| f.design_file() != Some(&fair_file("other/other.fair")))
@@ -953,7 +957,7 @@ record {name} {{}}
     let after = apply_written(&before, &[("pb/pb.fair", &pb_good)]);
     let cmp = assert_scoped(&before, &after);
     assert!(has_file(
-        before.check(None, Vec::new()).findings(),
+        before.check(Vec::new()).findings(),
         "ifaces/ifaces.fair"
     ));
     assert!(!has_file(&cmp.cleared, "ifaces/ifaces.fair"), "{cmp:?}");
@@ -1401,10 +1405,14 @@ pub interface Courier
   op Ship(int) → bool
 pub component carrier
   via observed.outside
-pub fn heavy(p: parcel) → bool
+pub const few: list[int] = [0, 0, 0, 0, 0, 0, 0, 0]
+pub const many: list[int] = few ++ few ++ few ++ few ++ few ++ few ++ few
+pub fn long(xs: list[int]) → int
+  | [] → 0
+  | [_, ...@rest] → 1 + long(rest)
 pub var p: parcel
 pub effect inner reads p writes p.weight
-  rule r_inner must when heavy(p) then Courier.Ship
+  rule r_inner must then p.weight' = long(many ++ [p.weight])
 pub effect outer reads p writes p.weight do inner
 ";
     let effs_shifted = effs_src.replace(
@@ -1430,7 +1438,7 @@ flow desk1 → carrier { Courier.Ship }
     let cmp_ids = assert_matches_full(&before, &after_ids, ComparePath::PlacesOnly);
 
     let non_other: Vec<_> = before
-        .check(None, Vec::new())
+        .check(Vec::new())
         .findings()
         .iter()
         .filter(|f| f.design_file() != Some(&fair_file("other/other.fair")))
@@ -1502,7 +1510,7 @@ fn ids_only_deliverables_edit_rechecks_d_public_members_and_reflecting_rule() {
 
     let cmp_drop = assert_matches_full(&before, &after, ComparePath::Deliverables);
     assert!(!has_file(
-        before.check(None, Vec::new()).findings(),
+        before.check(Vec::new()).findings(),
         "refl/refl.fair"
     ));
     assert!(!cmp_drop.cleared.is_empty(), "{cmp_drop:?}");
@@ -1526,10 +1534,14 @@ fn direct_answer_call_op_contract_rule_can_take_and_ids_edit_match_full() {
 pub enum stage = idle | done
 pub enum signal = go
 pub record ticket { stage: stage, fee: int }
-pub fn heavy(t: ticket) → bool
+pub const few: list[int] = [0, 0, 0, 0, 0, 0, 0, 0]
+pub const many: list[int] = few ++ few ++ few ++ few ++ few ++ few ++ few
+pub fn long(xs: list[int]) → int
+  | [] → 0
+  | [_, ...@rest] → 1 + long(rest)
 pub interface Worker
   op Work(ticket) → int reads this
-pub rule r_work_unk must when Worker.Work ∧ heavy(input) then answer = 1
+pub rule r_work_unk must when Worker.Work then answer = long(many ++ [input.fee])
 pub record Impl { n: int }
   provides Worker
     op Work reads this
@@ -1577,7 +1589,7 @@ flow user → desk1 { signal.go }
     let cmp_drop = assert_scoped(&before, &after_drop);
 
     let non_other: Vec<_> = before
-        .check(None, Vec::new())
+        .check(Vec::new())
         .findings()
         .iter()
         .filter(|f| f.design_file() != Some(&fair_file("other/other.fair")))
@@ -1717,7 +1729,7 @@ fn a_rule_a_definition_that_reads_the_design_shares_with_another_matches_full() 
     let after = apply_written(&before, &[("mach/mach.fair", "# fair\nenum st = idle\n")]);
     for (was, now) in [(&before, &after), (&after, &before)] {
         assert!(has_file(
-            was.check(None, Vec::new()).findings(),
+            was.check(Vec::new()).findings(),
             "tally/tally.fair"
         ));
         let compared = assert_scoped(was, now);
@@ -1748,7 +1760,7 @@ fn a_rule_a_definition_that_reads_the_deliverables_shares_with_another_matches_f
     assert_ne!(before.deliverables(), after.deliverables());
     for (was, now) in [(&before, &after), (&after, &before)] {
         assert!(has_file(
-            was.check(None, Vec::new()).findings(),
+            was.check(Vec::new()).findings(),
             "tally/tally.fair"
         ));
         let compared = assert_matches_full(was, now, ComparePath::Deliverables);
@@ -2100,7 +2112,7 @@ flow client → server { go, S.Bump }
         );
     }
     assert!(has_file(
-        before.check(None, Vec::new()).findings(),
+        before.check(Vec::new()).findings(),
         "shared/shared.fair"
     ));
 }
@@ -2568,7 +2580,7 @@ fn the_answer_is_the_same_however_the_goals_are_run() {
     let (compared, _) = was.compared_with_path(&now);
     assert_eq!(compared, full_compared(&before, &after));
     assert_eq!(
-        now.check(None, Vec::new()).findings(),
-        after.check(None, Vec::new()).findings()
+        now.check(Vec::new()).findings(),
+        after.check(Vec::new()).findings()
     );
 }

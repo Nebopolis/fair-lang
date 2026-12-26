@@ -58,7 +58,7 @@ fn importing(library: &[(&str, &str)], text: &str) -> Design {
 }
 
 fn failing(design: &Design) -> Vec<String> {
-    (design.check(None, Vec::new()).findings().iter())
+    (design.check(Vec::new()).findings().iter())
         .filter(|found| found.severity().fails())
         .map(ToString::to_string)
         .collect()

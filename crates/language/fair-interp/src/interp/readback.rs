@@ -177,6 +177,7 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
             gave: &mut self.gave,
             unmade: Unmade::Unread,
             assumed: Vec::new(),
+            seeks_one: false,
         })
     }
 }
@@ -590,9 +591,21 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
     /// assumes, so it reads there as the model gives it, and nowhere else:
     /// not in the step's guard nor in the arguments it calls with.
     pub fn taken(&mut self, calls: bool) -> Taking<'m> {
+        self.taking(calls, false)
+    }
+
+    /// Whether the model shows that the step can be taken, by each part as
+    /// [`Self::taken`] reads it. One value is enough to show it, so a call the
+    /// design says nothing of gives what the model gives it.
+    pub fn can_be_taken(&mut self, calls: bool) -> Taking<'m> {
+        self.taking(calls, true)
+    }
+
+    fn taking(&mut self, calls: bool, seeks_one: bool) -> Taking<'m> {
         let model = self.session.model;
         let (taking, touched, witnesses) = {
             let (mut eval, mut w) = self.second();
+            w.vocabulary().seeks_one = seeks_one;
             eval.recording = true;
             let (event, called) = eval.taking_calls(calls, &mut w);
             let taking = evaluate_taking(model, &mut eval, &mut w, event, called);
@@ -845,6 +858,9 @@ pub(super) struct ModelVocab<'r, 'm, W: World<'m>> {
     /// Each read of what a call the step does not make gave that read as
     /// the model gives it, by why it has no value of a call made.
     assumed: Vec<NoValue>,
+    /// Whether one value is enough, so a call the design says nothing of gives
+    /// what the model gives it.
+    seeks_one: bool,
 }
 
 /// A call read by its contract alone, at argument values the session
@@ -874,12 +890,8 @@ impl<'m, W: World<'m>> Vocabulary<'m> for ModelVocab<'_, 'm, W> {
         let Some(of) = at.read_by() else {
             return Err(at.unstated());
         };
-        if !self
-            .session
-            .within
-            .laws()
-            .read_by_contract(self.session.model, of)
-        {
+        let laws = self.session.within.laws();
+        if !self.seeks_one && !laws.read_by_contract(self.session.model, of) {
             return Err(at.unstated());
         }
         let applied = self.session.layers().flat_map(|layer| layer.applied.iter());

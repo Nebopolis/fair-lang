@@ -109,7 +109,8 @@ interface Desk
 rule r_take must when Desk.Take then input'.fee ≥ 0 ∧ input'.tries = input.tries + 1 ∧ Scale.Weigh ∧ (send(ev.filed) ∨ send(ev.queued) ∨ send(ev.refused))
 record counter { n: int }
   provides Desk
-    op Take writes input.fee, input.bin, input.tries do Scale.Weigh(input.weight)
+    op Take writes input.fee, input.bin, input.tries
+      rule r_weighed must then Scale.Weigh(input.weight)
       rule r_letter must when input.kind = letter then input'.fee = (match Scale.Weigh(input.weight).answer | @w when w ≥ 0 → w | _ → 0) ∧ input'.bin = 1 ∧ input'.tries = input.tries + 1 ∧ send(ev.filed)
       rule r_parcel must when input.kind = parcel then input'.fee = (match Scale.Weigh(input.weight).answer | @w when w ≥ 0 → w + 2 | _ → 2) ∧ input'.bin = 2 ∧ input'.tries = input.tries + 1 ∧ send(ev.queued)
       rule r_crate must when input.kind = crate then input'.fee = 0 ∧ input'.bin = 0 ∧ input'.tries = input.tries + 1 ∧ send(ev.refused)

@@ -125,12 +125,6 @@ impl Unjoined {
         Unjoined { findings, open }
     }
 
-    /// Takes `findings` of the language's in beside its own, such as what
-    /// a comparison with another design finds.
-    pub(crate) fn add(&mut self, findings: LanguageFindings) {
-        self.findings.0.extend(findings.0);
-    }
-
     /// Every finding of the language its design shows, each with a key no
     /// other has.
     pub(crate) fn findings(&self) -> impl Iterator<Item = &Finding> {

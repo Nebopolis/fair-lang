@@ -176,3 +176,15 @@ pub rule r_two_units_never_mix must then (
 pub rule r_only_numbers_of_one_kind_have_an_order must then (
   ∀ a, b ∈ NumKind · ordered_at(a, b) is ok ⇔ a = b ∨ (a ∈ NumKind.bare ∧ b ∈ NumKind.bare)
 )
+
+section values_two_base_types_share
+
+pub enum Shared = never | whole | always
+
+pub fn shares_values(had: Base, asked: Base) → Shared
+  | _, _ when had = asked → Shared.always
+  | Base.int, Base.ratio → Shared.always
+  | Base.ratio, Base.int → Shared.whole
+  | Base.text, Base.path → Shared.always
+  | Base.path, Base.text → Shared.always
+  | _, _ → Shared.never

@@ -94,17 +94,6 @@ pub enum NameTarget {
     Values(Box<[RecordId]>),
 }
 
-impl NameTarget {
-    /// The records whose declared values it names; none where it names any node.
-    #[must_use]
-    pub(crate) fn records(&self) -> Option<&[RecordId]> {
-        match self {
-            NameTarget::Any => None,
-            NameTarget::Values(records) => Some(records),
-        }
-    }
-}
-
 /// What a `TYPE` is.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, Parts, MapParts)]
 pub enum TypeOf<V = NoVar> {
@@ -112,17 +101,6 @@ pub enum TypeOf<V = NoVar> {
     Any,
     /// This type.
     Is(TyId<V>),
-}
-
-impl<V> TypeOf<V> {
-    /// The type it is; none where it is any type.
-    #[must_use]
-    pub(crate) fn ty(&self) -> Option<TyId<V>> {
-        match self {
-            TypeOf::Any => None,
-            TypeOf::Is(ty) => Some(*ty),
-        }
-    }
 }
 
 /// The holes of a template.
@@ -727,23 +705,6 @@ impl<V: TyVar> Types<V> {
     pub fn record_ty(&self, of: RecordId) -> Option<TyId<V>> {
         let args = Vec::new().into();
         self.known(&TyForm::Record(kinds::RecordOf { of, args }))
-    }
-
-    /// The type the record, enum, opaque type or interface `of` declares with no
-    /// type arguments, where a line of the design is of it.
-    pub(crate) fn declared_ty(&self, of: Sym) -> Option<TyId<V>> {
-        let args = || Vec::new().into();
-        if let Some(of) = RecordId::of(of) {
-            return self.record_ty(of);
-        }
-        if let Some(of) = InterfaceId::of(of) {
-            return self.known(&TyForm::Met(kinds::Met([(of, args())].into())));
-        }
-        if let Some(of) = AliasId::of(of) {
-            return self.known(&TyForm::Opaque(kinds::OpaqueTy(of)));
-        }
-        let (args, held) = (args(), EnumHeld::All);
-        EnumId::of(of).and_then(|of| self.known(&TyForm::Enum(kinds::Enum { of, args, held })))
     }
 
     /// The type each arm of the interface or meet `ty` is, alone: each was

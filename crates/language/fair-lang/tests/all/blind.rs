@@ -85,7 +85,7 @@ fn blinded(design: &Design) -> (Design, String, Vec<(String, String)>) {
 /// nodes and comments.
 fn found(design: &Design) -> BTreeMap<String, usize> {
     let mut found = BTreeMap::new();
-    for one in design.check(None, Vec::new()).findings() {
+    for one in design.check(Vec::new()).findings() {
         let code = one.key().code.to_string();
         if !["names.no_row", "shapes.prose_comment"].contains(&code.as_str()) {
             *found.entry(code).or_insert(0) += 1;

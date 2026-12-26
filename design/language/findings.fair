@@ -63,9 +63,6 @@ fn own_findings(design: Design) → list[Finding] ∈ list[Finding] where (
     · RowOutcome.breaks ∈ rows_about(design, name) ⇒ (∃ f ∈ self · f.severity = Severity.error)
   )
 )
-fn interface_findings(design: Design, base: Design?) → list[Finding] ∈ list[Finding] where (
-  base = none ∨ (base = design ∧ is_keyed(design)) ⇒ self = []
-)
 fn shown_of(design: Design, found: list[Finding]) → list[Finding] = (
   each f ∈ found where f.file ∉ design.unread() ∨ f.key.code.kind.spelled = parse_word · f
 )
@@ -112,23 +109,23 @@ fn kept_place(stated: StatedFinding) → FindingPlace = (
 )
 
 rule r_an_unread_file_fails_the_check must then (
-  ∀ d ∈ Design · d.unread() ≠ {} ⇒ ¬ d.check(none, []).passes()
+  ∀ d ∈ Design · d.unread() ≠ {} ⇒ ¬ d.check([]).passes()
 )
 rule r_an_error_of_the_design_fails_the_check must then (
-  ∀ d ∈ Design · d.errors() ≠ [] ⇒ ¬ d.check(none, []).passes()
+  ∀ d ∈ Design · d.errors() ≠ [] ⇒ ¬ d.check([]).passes()
 )
 rule r_a_stated_finding_is_never_dropped must then (
   ∀ d ∈ Design
   · (
     ∀ stated ∈ list[StatedFinding]
-    · length(d.check(none, stated).findings) = length(d.check(none, []).findings) + length(stated)
+    · length(d.check(stated).findings) = length(d.check([]).findings) + length(stated)
   )
 )
 rule r_a_broken_must_rule_fails_the_check must then (
   ∀ d ∈ Design
   · (
     ∀ name ∈ must_rules(d)
-    · d.unread() = {} ∧ RowOutcome.breaks ∈ rows_about(d, name) ⇒ ¬ d.check(none, []).passes()
+    · d.unread() = {} ∧ RowOutcome.breaks ∈ rows_about(d, name) ⇒ ¬ d.check([]).passes()
   )
 )
 rule r_a_declared_finding_keeps_its_words_and_weight must then (
@@ -142,7 +139,7 @@ rule r_a_declared_finding_keeps_its_words_and_weight must then (
   )
 )
 rule r_a_finding_no_crate_declared_is_an_error must then (
-  ∀ d ∈ Design · ∀ s ∈ StatedFinding · s.code ∉ d.std.declared ⇒ ¬ d.check(none, [s]).passes()
+  ∀ d ∈ Design · ∀ s ∈ StatedFinding · s.code ∉ d.std.declared ⇒ ¬ d.check([s]).passes()
 )
 rule r_a_row_finding_keeps_its_key_when_its_line_moves must then (
   ∀ d ∈ Design
