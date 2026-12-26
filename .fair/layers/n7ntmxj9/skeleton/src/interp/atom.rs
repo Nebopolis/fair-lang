@@ -27,6 +27,18 @@ pub(super) enum Run {
     Members(Rc<(Run, Box<[usize]>)>),
 }
 
+impl Run {
+    /// The run of the whole body, where this is of a member of a binder in it.
+    pub(super) fn body(&self) -> &Run {
+        todo!()
+    }
+
+    /// Whether it is `body` or a run that a call made in `body` leads to.
+    pub(super) fn is_within(&self, body: &Run) -> bool {
+        todo!()
+    }
+}
+
 /// One call a body names, in one run of the body: its node there. Whether
 /// the step makes it and what it gives are its own.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]

@@ -33,7 +33,7 @@ pub enum StateExpr =
     | StateExpr.never → false
     | StateExpr.phase_is { phase = @named } → phase = named
     | StateExpr.field_is { @field, @value } → lookup(fields, field) = value
-    | StateExpr.input_is { @input, @value } → lookup(inputs, input) = value
+    | StateExpr.input_is { input = @name, @value } → lookup(inputs, name) = value
     | StateExpr.negated { @`of` } → ¬ `of`.eval(phase, fields, inputs)
     | StateExpr.all { @`of` } → (∀ one ∈ `of` · one.eval(phase, fields, inputs))
     | StateExpr.any { @`of` } → (∃ one ∈ `of` · one.eval(phase, fields, inputs))

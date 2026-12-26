@@ -2,17 +2,18 @@
 //! write: a computing check writes findings through a [`Report`], and an
 //! asking check writes goals through an [`Asked`](crate::oblige::Asked).
 
-use fair_base::{Cited, CitedText, DeclaredCode, NodePath, Severity};
+use fair_base::{Cited, CitedText, DeclaredCode, Severity};
 use fair_deliver::FindingWords;
 use fair_interp::interp::interpreted::Interpreted;
 use fair_lang_base::Span;
+use fair_prove::Ruling;
 use fair_syntax::NodeRef;
 
 use crate::at::{FoundAt, PlacesOf};
 use crate::awaiting::Awaits;
 use crate::cost::CommandCost;
 use crate::finding::{Findings, Found, ModelFinding, ModelKey, ModelOpen, OpenItems, Payload};
-use crate::ledger::{Became, BecameKind, Ledger, Outcome, Row};
+use crate::ledger::{Became, BecameKind, HeldBy, Ledger, Outcome, Row};
 use crate::oblige::About;
 use crate::within::Subject;
 
@@ -104,6 +105,11 @@ impl<'m, D: HoldsModel + ?Sized> ModelFindings<'m, D> {
     /// `findings`, found of `design`.
     pub(crate) const fn of(design: &'m D, findings: Findings<'m>) -> ModelFindings<'m, D> {
         ModelFindings { design, findings }
+    }
+
+    /// Them, of no design.
+    pub(crate) fn into_found(self) -> Findings<'m> {
+        self.findings
     }
 
     /// Each finding, in key order.
@@ -287,6 +293,7 @@ impl<'m, 'c, D: HoldsModel + ?Sized> ShownRow<'m, 'c, D> {
         let step = self.row.meta.step.map(|step| step.said_of_machine());
         step.or_else(|| match &self.row.outcome {
             Outcome::Asked { decided, .. } => decided.goal().start(),
+            Outcome::Held { start, .. } => start.clone(),
             Outcome::NotAsked(_) => None,
         })
     }
@@ -296,32 +303,15 @@ impl<'m, 'c, D: HoldsModel + ?Sized> ShownRow<'m, 'c, D> {
     pub fn became(&self) -> Became {
         Became(match &self.row.outcome {
             Outcome::Asked { decided, .. } => BecameKind::Asked(decided.ruling()),
+            Outcome::Held { by, .. } => BecameKind::Asked(Ruling::Holds(by.evidence)),
             Outcome::NotAsked(why) => BecameKind::NotAsked(why.clone()),
         })
     }
 
-    /// The laws and assumed rules a proof of its goal used.
+    /// What its goal holds by, none where it does not hold.
     #[must_use]
-    pub fn laws(&self) -> Vec<NodePath> {
-        let Outcome::Asked { decided, .. } = &self.row.outcome else {
-            return Vec::new();
-        };
-        let laws = decided.laws().into_iter().map(|law| law.path());
-        laws.chain(decided.assumed().into_iter().map(|rule| rule.path()))
-            .collect()
-    }
-
-    /// The rules by assumption a proof of its goal used.
-    #[must_use]
-    pub fn assumed(&self) -> Vec<NodePath> {
-        let Outcome::Asked { decided, .. } = &self.row.outcome else {
-            return Vec::new();
-        };
-        decided
-            .assumed()
-            .into_iter()
-            .map(|rule| rule.path())
-            .collect()
+    pub fn holds_by(&self) -> Option<HeldBy> {
+        self.row.holds_by()
     }
 
     /// Profile data collected for this goal when run via [`crate::check_profiled`].
@@ -333,7 +323,7 @@ impl<'m, 'c, D: HoldsModel + ?Sized> ShownRow<'m, 'c, D> {
         decided.profile()
     }
 
-    /// The prover's verdict sentence for this goal when it was asked.
+    /// The prover's verdict sentence for this goal when this check asked it.
     #[must_use]
     pub fn verdict_words(&self) -> Option<CitedText<Cited>> {
         let Outcome::Asked { decided, .. } = &self.row.outcome else {
@@ -352,9 +342,10 @@ impl<'m, 'c, D: HoldsModel + ?Sized> ShownRow<'m, 'c, D> {
     /// repeating the verdict label; `None` when it is shown to hold or was not asked.
     #[must_use]
     pub fn explanation(&self) -> Option<CitedText<Cited>> {
-        let Outcome::Asked { decided, .. } = &self.row.outcome else {
-            return None;
-        };
-        decided.explanation()
+        match &self.row.outcome {
+            Outcome::Asked { decided, .. } => decided.explanation(),
+            Outcome::Held { by, .. } => by.said.clone(),
+            Outcome::NotAsked(_) => None,
+        }
     }
 }

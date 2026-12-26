@@ -1,32 +1,32 @@
-//! The calls the rules of a body name, and those the `do` list of a call so
-//! named makes. Each is made where its rule makes it, after the one before
-//! it: where one of them writes what another reads or writes, the state each
-//! leaves is a moment of its own.
-
-use std::rc::Rc;
+//! The calls the rules of a body name. A rule only states, so each such call
+//! is a fact of the whole body: it finds what the body finds and leaves what
+//! the body leaves, and no order between two of them is said. A `do` list
+//! alone says one, so the calls of the `do` list of a call so named are made
+//! one after another, and the state each leaves is a moment of its own.
 
 use fair_names::symbols::Doer;
+use fair_sema::model::effects::Touch;
 use fair_sema::model::machine::Frame;
-use fair_sema::model::place::{Place, Reach, ReachesAll};
+use fair_sema::model::place::{Place, PlaceAt, Reach};
 use fair_sema::model::{EffectCalls, Modelled};
 use fair_syntax::NodeRef;
-use fair_terms::{Binder, CallRef, Callee, Passed, StepMade, TermRef, Viewed};
+use fair_terms::{CallRef, Callee, Passed, StepMade, TermRef};
+use fair_value::EvalValue;
 
 use crate::moment::Moment;
 
-use super::atom::{Atom, Site};
-use super::case::Case;
+use super::atom::Atom;
+use super::case::call_shown;
 use super::handles::{GivenOf, Why};
 use super::machine::opened_rule;
-use super::precondition::names_calls;
-use super::session::{
-    Across, Framing, Interpreting, MadeAt, NamedCall, Standing, Truthful, TypesAre,
-};
+use super::readback::Clash;
+use super::session::{MadeAt, NamedCall, Session, Truthful, TypesAre};
 use super::step::{Argued, Parts, bind_result};
 use super::theory::{Readout, Theory, World};
-use super::truths::{self, then};
+use super::truths::{self, both, then};
 
-/// The stretch of a step that a call made in turn takes.
+/// The stretch of a step that a call of the `do` list of a call a rule names
+/// takes.
 pub(super) struct Turn<T> {
     /// The moment it is made at.
     from: Moment,
@@ -36,101 +36,27 @@ pub(super) struct Turn<T> {
     holds: T,
 }
 
-/// What a body and the calls it makes say.
-pub(super) struct TurnsRead<'m, W: Theory<'m>> {
-    /// What its rules say, each true where the body is not run.
-    pub(super) rules: Vec<W::Truth>,
-    /// Whether each of its rules was read, so that `calls` lists every call.
-    pub(super) is_whole: bool,
-    /// Each call it makes, after those before it.
-    pub(super) calls: Vec<TurnRead<'m, W>>,
-    /// Each place one writes, with where that one is made.
-    pub(super) written: Vec<(Place, W::Truth)>,
-    /// That each such place holds, once the body is done, what the last of
-    /// the calls leaves there.
-    pub(super) stays: Vec<W::Truth>,
+/// Two calls that the rules of one body name, of which one writes a place the
+/// other reads or writes: what the body leaves depends on which is made first.
+pub(super) struct Unordered<'m, W: Theory<'m>> {
+    pub(super) calls: [MadeAt<'m, W>; 2],
+    /// A place whose value depends on it.
+    pub(super) place: Option<Place>,
+    /// Where both are made, and are not one call named twice.
+    pub(super) clash: Truthful<'m, W>,
 }
 
-/// One call a body makes.
-pub(super) struct TurnRead<'m, W: Theory<'m>> {
-    pub(super) call: NamedCall<'m, W>,
-    pub(super) moments: (Moment, Moment),
-    /// What its own body says.
-    pub(super) body: Rc<TurnsRead<'m, W>>,
-}
-
-impl<'m, W: Theory<'m>> TurnsRead<'m, W> {
-    pub(super) const fn new() -> Self {
-        todo!()
-    }
-
-    /// What its calls say, and what the body holds once they are made.
-    pub(super) fn left(&self) -> Vec<W::Truth> {
-        todo!()
-    }
-
-    /// What is known where the `nth` of its calls is made, if its rules hold.
-    pub(super) fn before(&self, nth: usize) -> Vec<W::Truth> {
-        todo!()
-    }
-
-    fn said_by(&self, count: usize) -> Vec<W::Truth> {
+impl<'m, W: World<'m>> Unordered<'m, W> {
+    /// The two calls and the place, as a finding names them.
+    pub(super) fn said(&self, model: &'m Modelled) -> Clash<'m> {
         todo!()
     }
 }
 
-/// Which side of each `∨` and which member of each `∃` that names calls one
-/// reading of a body takes: the calls it names there are made, and no other of
-/// the `∨` or the `∃`.
-#[derive(Default)]
-pub(super) struct Choices {
-    /// Each `∨`, and each `∃` at each member, as the reading met it, with
-    /// whether its left side, or that member, is taken.
-    each: Vec<(Site, bool)>,
-}
-
-impl Choices {
-    /// Whether the left side of the `∨`, or the member of the `∃`, at `site` is
-    /// taken.
-    fn takes(&mut self, site: Site) -> bool {
-        todo!()
-    }
-
-    /// The choices of the next reading: none after the last.
-    pub(super) fn next(mut self) -> Option<Choices> {
-        todo!()
-    }
-}
-
-/// The member of an `∃` that a reading takes.
-pub(super) enum Taken<F> {
-    /// The body is read in this frame.
-    Member(F),
-    /// It takes none, so the `∃` does not hold.
-    Nothing,
-}
-
-impl<F> Taken<F> {
-    /// The frame of the member taken.
-    pub(super) fn member(self) -> Option<F> {
-        todo!()
-    }
-}
-
-/// What a body does before the calls its rules name are made: the moment its
-/// `do` list leaves, what that writes, and which of it they may write again.
-struct Done {
-    last: Moment,
-    writes: Reach,
-    again: Vec<Place>,
-}
-
-impl<'m, W: Theory<'m>> NamedCall<'m, W> {
-    /// Whether the order in which it and `other` are made changes what either
-    /// reads or leaves.
-    fn meets(&self, other: &Self) -> bool {
-        todo!()
-    }
+/// What the calls of a `do` list leave, once each is made.
+pub(super) struct Done {
+    pub(super) last: Moment,
+    pub(super) writes: Reach,
 }
 
 /// Whether `w` knows `truth` to be `known`.
@@ -138,26 +64,9 @@ fn is_known<'m, W: World<'m>>(truth: &W::Truth, known: bool, w: &W) -> bool {
     todo!()
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
-    /// The call made in turn that leaves `moment`.
+impl<'m, W: World<'m>> Session<'m, W> {
+    /// The call of a named call's `do` list that leaves `moment`.
     fn turn(&self, moment: Moment) -> Option<&Turn<W::Truth>> {
-        todo!()
-    }
-
-    /// Whether this reading of its body takes the left side of the `∨` at `t`:
-    /// none where it names no call, or no choice is read.
-    pub(super) fn takes_left(&mut self, t: TermRef<'m>) -> Option<bool> {
-        todo!()
-    }
-
-    /// The member that this reading takes of those the `∃` of `t` lists: none
-    /// where it lists none or names no call, or no choice is read.
-    pub(super) fn member_taken(
-        &mut self,
-        t: TermRef<'m>,
-        binder: &Binder<Viewed<'m>>,
-        w: &mut W,
-    ) -> Result<Option<Taken<Framing<'m, W>>>, Why> {
         todo!()
     }
 
@@ -204,61 +113,62 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     ) -> NamedCall<'m, W> {
         todo!()
     }
+
+    /// What `one` is given: an argument it writes is the place it names, and
+    /// each other is the value the rule that names the call reads.
+    pub(super) fn argued(&self, one: &NamedCall<'m, W>) -> Vec<Argued<'m, W>> {
+        todo!()
+    }
 }
 
-impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// How many calls the rules read so far name.
     pub(super) fn named_len(&self) -> usize {
         todo!()
     }
 
-    fn named_since(&self, from: usize) -> Vec<NamedCall<'m, W>> {
+    /// Gives what each call says that the rules of a body name, from the
+    /// `from`th named: they are the rules read since.
+    pub(super) fn named_calls(&mut self, from: usize, parts: &mut Parts<'m, W>, w: &mut W) {
         todo!()
     }
 
-    /// Gives what each call that a rule of a call the step makes names says
-    /// where it is made, from the `from`th, and what it leaves.
-    pub(super) fn named_calls(
+    /// Where the order of `one` and `other` changes what the design states:
+    /// both are made, are not one call named twice, and one writes a thing that
+    /// the other, of which some rule says what it does, reads or writes. None
+    /// where that is nowhere.
+    fn unordered(
         &mut self,
-        from: usize,
-        parts: &mut Parts<'m, W>,
+        one: &NamedCall<'m, W>,
+        other: &NamedCall<'m, W>,
         w: &mut W,
-    ) -> TurnsRead<'m, W> {
+    ) -> Option<Unordered<'m, W>> {
         todo!()
     }
 
-    /// Gives what each of `named` says, the calls the rules of one body name,
-    /// which reads the first of `moments` and leaves the second: where the
-    /// order they are made in shows, each is made from where the one before it
-    /// leaves off, the first of them once the body has `done` its own.
-    fn body_calls(
+    /// Whether what `made` gives as its argument of that number names a file or
+    /// another thing of the store, where any other value is of the state.
+    fn names_thing(&self, made: &MadeAt<'m, W>, nth: usize) -> bool {
+        todo!()
+    }
+
+    /// That what the first of two calls writes as its argument of that number
+    /// is what the second is given as its own, `is_written` being whether the
+    /// second writes it.
+    fn is_one_thing(
         &mut self,
-        (moments, at): ((Moment, Moment), NodeRef),
-        named: &[NamedCall<'m, W>],
-        done: Done,
-        (parts, read): (&mut Parts<'m, W>, &mut TurnsRead<'m, W>),
+        [(one, nth), (other, other_nth)]: [(&MadeAt<'m, W>, usize); 2],
+        is_written: bool,
         w: &mut W,
-    ) {
+    ) -> Truthful<'m, W> {
         todo!()
     }
 
-    /// The moment that a call of `callee`, which writes `writes` where `holds`,
-    /// leaves when it is made at `last`.
-    fn turn_after(
+    /// That `one` and `other` are both made, and are not one call named twice.
+    fn both_made(
         &mut self,
-        last: Moment,
-        (callee, writes, holds): (Callee, &Reach, &W::Truth),
-    ) -> Moment {
-        todo!()
-    }
-
-    /// That where a call that writes `place` is made, as `holds` says, the
-    /// body leaves at `to` what the last of its calls left there at `last`.
-    fn stays(
-        &mut self,
-        place: &Place,
-        (last, to): (Moment, Moment),
-        (holds, at): (&W::Truth, NodeRef),
+        one: &NamedCall<'m, W>,
+        other: &NamedCall<'m, W>,
         w: &mut W,
     ) -> Truthful<'m, W> {
         todo!()
@@ -267,32 +177,27 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
     /// Gives what `one` says, made at the first of `moments` and leaving the
     /// second: what each call of its `do` list says, then its rules, then each
     /// call they name.
-    fn call_says(
+    pub(super) fn call_says(
         &mut self,
         one: &NamedCall<'m, W>,
         moments: (Moment, Moment),
-        (parts, read): (&mut Parts<'m, W>, &mut TurnsRead<'m, W>),
+        parts: &mut Parts<'m, W>,
         w: &mut W,
     ) {
         todo!()
     }
 
-    /// What `one` is given: an argument it writes is the place it names, and
-    /// each other is the value the rule that names the call reads.
-    pub(super) fn argued(&self, one: &NamedCall<'m, W>) -> Vec<Argued<'m, W>> {
-        todo!()
-    }
-
-    /// Gives what each call of the `do` list of `one` says, made in order from
-    /// the first of the moments of `one`.
-    fn does(
+    /// Makes each call of the `do` list of `one`, given `argued`, in order from
+    /// the first of the moments of `one`, and gives each to `each` with the
+    /// moments it is made at and leaves. None where it has no such list.
+    pub(super) fn does(
         &mut self,
         one: &NamedCall<'m, W>,
         argued: &[Argued<'m, W>],
         (from, to): (Moment, Moment),
-        (parts, read): (&mut Parts<'m, W>, &mut TurnsRead<'m, W>),
         w: &mut W,
-    ) -> Done {
+        mut each: impl FnMut(&mut Self, &NamedCall<'m, W>, (Moment, Moment), &mut W),
+    ) -> Result<Option<Done>, Why> {
         todo!()
     }
 
@@ -305,6 +210,36 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         moments: (Moment, Moment),
         w: &mut W,
     ) -> Result<NamedCall<'m, W>, Why> {
+        todo!()
+    }
+
+    /// That each place the calls of a `do` list wrote holds at `to`, which the
+    /// call that makes them leaves, what the last of them left there. A run
+    /// finds it there where that call `is_made`.
+    pub(super) fn stay(
+        &mut self,
+        done: &Done,
+        (to, at): (Moment, NodeRef),
+        is_made: bool,
+        w: &mut W,
+    ) -> Vec<Truthful<'m, W>> {
+        todo!()
+    }
+
+    /// Whether the step may make two calls whose order changes what it leaves
+    /// and is said by no `do` list.
+    #[must_use]
+    pub fn may_be_unordered(&self) -> bool {
+        todo!()
+    }
+
+    /// Where each two such calls of the step are both made.
+    pub(super) fn clashes(&mut self, w: &mut W) -> Vec<W::Truth> {
+        todo!()
+    }
+
+    /// That no two such calls of the step are both made.
+    pub fn is_ordered(&mut self, w: &mut W) -> W::Truth {
         todo!()
     }
 }

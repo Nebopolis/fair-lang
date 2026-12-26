@@ -204,9 +204,9 @@ fn lines(std: &Std) -> Vec<MadeLine> {
         MadeLine::effect(
             name("step"),
             Vec::new(),
-            vec![(name("this"), named(&["job"]))],
+            vec![(name("held"), named(&["job"]))],
             Some(named(&["bool"])),
-            vec![name("this")],
+            vec![name("held")],
         )
         .exported(),
     ];

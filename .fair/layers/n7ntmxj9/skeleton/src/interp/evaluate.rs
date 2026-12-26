@@ -19,11 +19,9 @@ use fair_value::{CheckerFault, EvalValue, Evaluated, Interim, NoValue, Partial, 
 
 use super::handles::Why;
 use super::parts::AskedParts;
-use super::session::{
-    Interpreting, LocalBound, Meaning, Meant, NO_TRUTH, Opens, Repr, Standing, Truthful,
-};
+use super::session::{LocalBound, Meaning, Meant, NO_TRUTH, Opens, Repr, Session, Truthful};
 
-impl<'m, V: Vocabulary<'m>, Over: Standing<'m>> Interpreting<'m, Evaluator<'m, V>, Over> {
+impl<'m, V: Vocabulary<'m>> Session<'m, Evaluator<'m, V>> {
     /// What `with` gives in a goal frame that binds, as known values, each
     /// local of `body` that `locals` gives, with the goal cleared after.
     pub(super) fn in_goal<T>(

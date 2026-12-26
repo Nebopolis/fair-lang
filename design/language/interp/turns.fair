@@ -1,51 +1,60 @@
 # fair
 use std.sets
 use language.base { NonNeg }
-use language.sema { Place, Reach }
+use language.sema { Place, Reach, Touch, Touches }
 use language.syntax { NodeRef }
-use language.terms { Callee, StepMade }
+use language.terms { Callee, Passed, StepMade }
 
 section calls_a_rule_names
 
 type Thing
 type Asked
 
-enum Touch = at { place: Place } | value { thing: Thing, names_a_file: bool } | somewhere
-  op is_one(self, other: Touch, other_is_written: bool) → bool
-    | Touch.at { place = @one }, Touch.at { place = @two }, _ → one.meets(two)
-    | Touch.value { thing = @one, etc }, Touch.value { thing = @two, etc }, _ → one = two
-    | Touch.value { @names_a_file, etc }, Touch.at { @place }, _ → (
-      names_a_file ⇔ place.root is store
-    )
-    | Touch.at { @place }, Touch.value { @names_a_file, etc }, @other_is_written → (
-      (names_a_file ⇔ place.root is store) ∧ (names_a_file ∨ other_is_written)
-    )
-    | _, _, _ → true
-    rule a_file_is_never_a_place_of_the_state must then (
-      match (self, other)
-      | (Touch.value { names_a_file = true, etc }, Touch.at { @place }) → (
-        result ⇒ place.root is store
-      )
-      | _ → true
-    )
-    rule what_nothing_says_may_be_anything must when self is somewhere then result
+record Given { thing: Thing, names_a_thing: bool }
 
 record NamedCall {
   at: NodeRef,
   asked: Asked,
   is_made: bool,
-  reads: list[Touch],
-  writes: list[Touch],
+  touches: Touches,
+  args: map[Passed, Given],
   is_stated: bool,
   by_do: bool = false
 }
+  op names_thing(self, arg: Passed) → bool = (
+    match lookup(self.args, arg) | none → false | @one → one.names_a_thing
+  )
+  op is_one(self, written: Touch, other: NamedCall, touched: Touch, is_written: bool) → bool = (
+    match (written, touched)
+    | (Touch.at { place = @one }, Touch.at { place = @two }) → one.meets(two)
+    | (Touch.argument { of = @one }, Touch.argument { of = @two }) → (
+      match (lookup(self.args, one), lookup(other.args, two))
+      | (@mine, @its) when mine ≠ none ∧ its ≠ none → mine.thing = its.thing
+      | _ → true
+    )
+    | (Touch.argument { of = @one }, Touch.at { @place }) → (
+      self.names_thing(one) ⇔ place.is_stored()
+    )
+    | (Touch.at { @place }, Touch.argument { of = @one }) → (
+      (other.names_thing(one) ⇔ place.is_stored()) ∧ (other.names_thing(one) ∨ is_written)
+    )
+    | _ → true
+  )
+    rule a_file_is_never_a_place_of_the_state must then (
+      match (written, touched)
+      | (Touch.argument { of = @one }, Touch.at { @place }) → (
+        result ∧ self.names_thing(one) ⇒ place.is_stored()
+      )
+      | _ → true
+    )
+    rule what_nothing_says_may_be_anything must when written is somewhere then result
   op disturbs(self, other: NamedCall) → bool = (
     other.is_stated
     ∧ (
-      ∃ written ∈ self.writes
+      ∃ written ∈ self.touches.writes
       · (
-        (∃ one ∈ other.writes · written.is_one(one, true))
-        ∨ (∃ one ∈ other.reads · written.is_one(one, false))
+        (∃ one ∈ other.touches.writes · self.is_one(written, other, one, true))
+        ∨ (∃ one ∈ other.touches.reads · self.is_one(written, other, one, false))
       )
     )
   )
@@ -68,9 +77,12 @@ rule two_calls_clash_whichever_is_first must then (
   ∀ one, other ∈ NamedCall · one.clashes(other) ⇔ other.clashes(one)
 )
 
-fn reads_of(callee: Callee, `reads`: list[Touch]) → list[Touch] = (
-  match callee | Callee.made { of = StepMade.by_op { etc } } → [] | _ → `reads`
+fn reads_of(callee: Callee, `reads`: set[Touch]) → set[Touch] = (
+  match callee | Callee.made { of = StepMade.by_op { etc } } → {} | _ → `reads`
 )
+  rule what_an_op_reads_is_the_state_of_the_component_that_takes_it must then (
+    match callee | Callee.made { of = StepMade.by_op { etc } } → result = {} | _ → result = `reads`
+  )
 
 fn is_given(one: NamedCall, beside: list[NamedCall]) → bool = (
   one.is_made ∧ (∀ other ∈ beside · ¬ one.clashes(other))
@@ -156,6 +168,7 @@ fn places_of(reach: Reach) → set[Place]
 fn stays_to_the_end(listed: list[Reach], place: Place) → bool = (
   ∃ `writes` ∈ listed · place ∈ places_of(`writes`)
 )
+  rule only_a_place_a_listed_call_writes_is_held_as_the_list_left_it must then result ⇒ listed ≠ []
 
 section what_a_body_says
 

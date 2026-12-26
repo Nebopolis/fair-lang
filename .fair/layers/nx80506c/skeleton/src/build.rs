@@ -7,7 +7,6 @@ use std::convert::Infallible;
 use fair_base::{Name, Parts as _};
 use fair_lang_base::{Arena, Diagnosed, MapParts, MapVar, Reported};
 use fair_names::scope::Named;
-use fair_names::symbols::forms::FormLocal;
 use fair_names::symbols::{FieldId, ParamId, Sym, Symbols, VariantId};
 use fair_syntax::NodeRef;
 use fair_types::asks::{Ask, RefineId};
@@ -172,13 +171,6 @@ impl Build {
     /// Symbol of the declaration or local `local` binds.
     #[must_use]
     pub fn local_symbol(&self, local: BuiltLocal) -> Sym {
-        todo!()
-    }
-
-    /// The word of its form that `local` binds, as `result` in a rule: none
-    /// for a parameter, a machine's member, a binder's name or a pattern's.
-    #[must_use]
-    pub fn local_word(&self, local: BuiltLocal) -> Option<FormLocal> {
         todo!()
     }
 

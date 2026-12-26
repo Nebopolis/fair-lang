@@ -27,7 +27,7 @@ use super::forms::skolem_plan;
 use super::interpreted::{Computed, Interpreted, Once};
 use super::laws::Linked;
 use super::readback::BreakingInputs;
-use super::session::{Interpreting, Trusted};
+use super::session::{Interpreting, Session, Trusted};
 use super::trial::{Trial, input_atom};
 use crate::eval::{DesignStated, Eval, Evaluator, GivenHolds, Met};
 
@@ -38,7 +38,7 @@ mod run;
 
 use along::Along;
 pub use along::Waited;
-use made::Values;
+use made::{Seeks, Values};
 use run::Runs;
 pub use run::{Far, OfRuns, Ran};
 
@@ -51,6 +51,8 @@ struct Reads {
     inside: BTreeSet<EvalValue>,
     /// The texts and numbers written in what was read.
     written: BTreeSet<EvalValue>,
+    /// The records and the variants with fields written in what was read.
+    wholes: BTreeSet<EvalValue>,
     /// The texts the functions that read inside a text look for in it.
     sought: BTreeSet<&'static str>,
     /// What its terms had for values.
@@ -84,8 +86,8 @@ type Called = (Computed, BTreeSet<EvalValue>, Seen);
 #[derive(Clone)]
 pub(crate) struct Case<'m> {
     reads: Rc<RefCell<Reads>>,
-    /// How many more steps evaluation may take, each a read of a value's part
-    /// or a call.
+    /// How many more steps evaluation may take, each a read of a term or of a
+    /// value's part, or a call.
     left: Rc<Cell<u64>>,
     /// The values it gives, none for a reading that records alone.
     values: Option<Rc<RefCell<Values<'m>>>>,
@@ -222,6 +224,11 @@ impl Case<'_> {
         todo!()
     }
 
+    /// Whether the question looks for a case it holds at.
+    pub(super) fn seeks_holding(&self) -> bool {
+        todo!()
+    }
+
     /// The first values of `ty`, or each it has where `every`: none where it
     /// then has more than few.
     fn first_of(&self, ty: TyId, every: bool) -> Option<Vec<EvalValue>> {
@@ -239,7 +246,7 @@ impl Case<'_> {
     }
 
     /// Whether no step is left.
-    fn spent(&self) -> bool {
+    pub(super) fn spent(&self) -> bool {
         todo!()
     }
 
@@ -275,6 +282,11 @@ fn for_each_leaf<T: Ord>(value: &ValueOf<T>, each: &mut dyn FnMut(&ValueOf<T>)) 
     todo!()
 }
 
+/// Hands `each` `value` and every value it holds.
+fn for_each_part<T: Ord>(value: &ValueOf<T>, each: &mut dyn FnMut(&ValueOf<T>)) {
+    todo!()
+}
+
 /// What a case gives a value.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 enum Input {
@@ -300,7 +312,11 @@ impl Input {
 }
 
 /// The call of `of` at `args`, as a message names it: `load(1)`.
-pub(super) fn call_shown(of: ReadBy, args: &[EvalValue], signed: &SignedFiles) -> CitedText<Cited> {
+pub(super) fn call_shown(
+    of: impl Into<Sym>,
+    args: &[EvalValue],
+    signed: &SignedFiles,
+) -> CitedText<Cited> {
     todo!()
 }
 

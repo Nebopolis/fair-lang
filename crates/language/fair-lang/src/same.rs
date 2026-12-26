@@ -16,7 +16,9 @@ use fair_base::{DesignPath, FolderPath, Name, NodeKey, TextFile};
 use fair_edit::{NodePart, OutlineAt, Part};
 use fair_form::Format as _;
 use fair_lang_base::{FileId, Span};
-use fair_syntax::{NodeRef, PartKind, Says, SaysBy, pieces};
+use fair_names::symbols::forms::FormLocal;
+use fair_sema::model::declared::{Any, Declared, kind};
+use fair_syntax::{NodeRef, PartKind, Says, SaysBy, SaysParam, pieces};
 
 use crate::error::Compares;
 use crate::uses::Use;
@@ -286,7 +288,8 @@ impl Stated {
         let why = why.replace(&format!("`{all}` breaks it for "), "");
         let why = why.replace(&format!("{all}."), "");
         let why = why.replace(", where it gives false", "");
-        let why = why.replace("`same_given`", "what it gives");
+        let why = why.replace(&format!("`{GIVEN}`"), "what it gives");
+        let why = why.replace(&format!("`{ASKED}`"), "`self`");
         if why.trim().is_empty() {
             "it says something else".to_owned()
         } else {
@@ -314,8 +317,20 @@ enum Stands {
     Taken(Option<NodeKey>),
 }
 
-/// Where each name of a design ends and what it stands for, by where it starts.
-struct Points(BTreeMap<(FileId, u32), (u32, Stands)>);
+/// The name a claim gives the value an op is asked of, which the op reads as `self`.
+const ASKED: &str = "same_self";
+
+/// The name a claim gives what a function gives, which its rules read as
+/// `result` and its contract as `self`.
+const GIVEN: &str = "same_given";
+
+/// Each name of a design by where it starts.
+struct Points {
+    /// Where it ends and what it stands for.
+    stands: BTreeMap<(FileId, u32), (u32, Stands)>,
+    /// Where one ends that is a word the claim has a name for, and that name.
+    words: BTreeMap<(FileId, u32), (u32, &'static str)>,
+}
 
 impl Stands {
     /// What `one`, a name `design` writes, stands for.
@@ -337,29 +352,73 @@ impl Stands {
 impl Points {
     fn of(design: &Design) -> Points {
         let model = design.modelled();
-        let each = design.uses().all().iter().map(|one| {
+        let stands = design.uses().all().iter().map(|one| {
             let span = model.span(one.node);
             let stands = Stands::of(design, one);
             ((span.file(), span.start()), (span.end(), stands))
         });
-        Points(each.collect())
+        let words = model.names_written().filter_map(|(named, is)| {
+            let span = model.span(is.node);
+            let name = Points::word(design, named, span)?;
+            Some(((span.file(), span.start()), (span.end(), name)))
+        });
+        Points {
+            stands: stands.collect(),
+            words: words.collect(),
+        }
+    }
+
+    /// The name a claim has for `named`, which the word at `at` names, where it
+    /// is the receiver of an op or what a function gives. The `self` of any
+    /// other `where` is neither: the `where` binds it in the claim too.
+    fn word(design: &Design, named: Declared<'_, Any>, at: Span) -> Option<&'static str> {
+        let word = FormLocal::reserved(named.name())?;
+        if named.as_kind::<kind::Param>().is_some() {
+            return Some(ASKED);
+        }
+        let form = named.as_kind::<kind::FormName>()?;
+        let model = design.modelled();
+        let gives = match word {
+            FormLocal::Result => true,
+            FormLocal::SelfValue => {
+                let bound = model.signed().names().symbols().at(form.id());
+                let within = design.says(design.keyed().keyed_around(at)?)?;
+                matches!(within.by, SaysBy::Member { refine: Some(refine), .. } if refine == model.span(bound))
+            }
+            FormLocal::Input(_) | FormLocal::Answer | FormLocal::This | FormLocal::Instance => {
+                false
+            }
+        };
+        gives.then_some(GIVEN)
+    }
+
+    /// Each word over `span` that a claim has a name for, by that name.
+    fn named(&self, span: Span) -> Respelled {
+        let (from, to) = ((span.file(), span.start()), (span.file(), span.end()));
+        let each = self.words.range(from..to);
+        each.map(|(&(_, start), (end, name))| (start, (*end, (*name).to_owned())))
+            .collect()
     }
 
     /// What the names over `span` stand for, in order.
     fn over(&self, span: Span) -> impl Iterator<Item = Stands> + '_ {
         let (from, to) = ((span.file(), span.start()), (span.file(), span.end()));
-        self.0.range(from..to).map(|(_, (_, stands))| *stands)
+        let each = self.stands.range(from..to);
+        each.map(|(_, (_, stands))| *stands)
     }
 
-    /// Each name over `span` that stands for the node `key`, as `own` spells it.
+    /// Each name over `span` that stands for the node `key`, as `own` spells it,
+    /// and each word a claim has a name for.
     fn respelled(&self, span: Span, own: Option<&(NodeKey, String)>) -> Respelled {
         let (from, to) = ((span.file(), span.start()), (span.file(), span.end()));
         let own = own.into_iter().flat_map(|(key, name)| {
-            (self.0.range(from..to))
+            (self.stands.range(from..to))
                 .filter(|(_, (_, stands))| *stands == Stands::Node(*key))
                 .map(|(&(_, start), (end, _))| (start, (*end, name.clone())))
         });
-        own.collect()
+        let mut names = self.named(span);
+        names.extend(own);
+        names
     }
 
     /// What the names over `span` stand for, but for what is taken or given, in
@@ -762,7 +821,7 @@ impl<'d> Old<'d> {
                 let takes = Takes {
                     was: &was,
                     now: &says,
-                    gives: Some(("self", gives.clone())),
+                    gives: Some(gives.clone()),
                     on: None,
                     is_rule: false,
                 };
@@ -792,7 +851,7 @@ impl<'d> Old<'d> {
                 }
                 let gives = match (says.result, says.by) {
                     (Some(result), _) | (None, SaysBy::Member { set: result, .. }) => {
-                        Some(("result", self.new_text(result)?))
+                        Some(self.new_text(result)?)
                     }
                     (None, _) => None,
                 };
@@ -833,7 +892,7 @@ impl<'d> Old<'d> {
     }
 
     fn new_text(&self, span: Span) -> Result<String, Unasked> {
-        spelled(self.after, span, &Respelled::new())
+        spelled(self.after, span, &self.now_at.named(span))
     }
 
     /// Whether the contract of `key`, in either design, reads `key` through
@@ -922,12 +981,20 @@ fn without(spans: &[Span], says: Option<&Says>) -> Vec<Span> {
 struct Takes<'t> {
     was: &'t Says,
     now: &'t Says,
-    /// The name and type of what the function gives, where they read it.
-    gives: Option<(&'static str, String)>,
+    /// The type of what the function gives, where they read it.
+    gives: Option<String>,
     /// The type of the `self` an op is asked of.
     on: Option<&'t str>,
     /// They are what a rule says, and not a contract.
     is_rule: bool,
+}
+
+/// The name of `param` in a claim, which binds no `self`.
+fn param_name(param: &SaysParam) -> String {
+    match param.ty {
+        Some(_) => format!("`{}`", param.name),
+        None => ASKED.to_owned(),
+    }
 }
 
 /// A file that states one claim beside the new design.
@@ -1039,7 +1106,7 @@ impl<'o, 'd> Claim<'o, 'd> {
                 (None, Some(on)) => on.to_owned(),
                 (None, None) => return Err("it takes a `self` of no type".to_owned()),
             };
-            params.push(format!("`{}`: {ty}", was.name));
+            params.push(format!("{}: {ty}", param_name(was)));
         }
         let gives = now.result.map(|ty| self.old.new_text(ty)).transpose()?;
         let named = self.named("was");
@@ -1105,11 +1172,9 @@ impl<'o, 'd> Claim<'o, 'd> {
                 (Some(ty), _) => self.old.new_text(ty)?,
                 (None, on) => on.unwrap_or_default().to_owned(),
             };
-            params.push(format!("`{}`: {ty}", param.name));
+            params.push(format!("{}: {ty}", param_name(param)));
         }
-        let args: Vec<String> = (now.params.iter())
-            .map(|param| format!("`{}`", param.name))
-            .collect();
+        let args: Vec<String> = now.params.iter().map(param_name).collect();
         let call = match (now.params.first(), above) {
             (Some(first), _) if first.ty.is_none() => {
                 format!("{}.`{name}`({})", args[0], args[1..].join(", "))
@@ -1184,8 +1249,8 @@ impl<'o, 'd> Claim<'o, 'd> {
         }
     }
 
-    /// The truth that `self` is a member of `set` that meets `refine`, for a
-    /// `self` of the type `gives`.
+    /// The truth that what the function gives, of the type `gives`, is a member
+    /// of `set` that meets `refine`.
     fn member_of(
         &mut self,
         set: Span,
@@ -1196,7 +1261,7 @@ impl<'o, 'd> Claim<'o, 'd> {
         let mut parts = Vec::new();
         let within = self.either_text(set, old)?;
         if bare(&within) != bare(gives) {
-            parts.push(format!("(self ∈ ({within}))"));
+            parts.push(format!("({GIVEN} ∈ ({within}))"));
         } else if old {
             self.stood.clear();
         }
@@ -1212,7 +1277,7 @@ impl<'o, 'd> Claim<'o, 'd> {
     /// Claims that the truths `old` and `new` are equal over what `takes` takes.
     fn equal_truths(&mut self, takes: &Takes<'_>, old: &str, new: &str) -> Result<(), Unasked> {
         let mut args = Vec::new();
-        let mut each: [Vec<String>; 3] = Default::default();
+        let mut each: [Vec<String>; 2] = Default::default();
         for (was, now) in takes.was.params.iter().zip(&takes.now.params) {
             let ty = match (now.ty, takes.on) {
                 (Some(ty), _) => self.old.new_text(ty)?,
@@ -1220,16 +1285,15 @@ impl<'o, 'd> Claim<'o, 'd> {
                 // A contract reads `self` as what the op gives, and not as what it is asked of.
                 (None, None) => continue,
             };
-            each[0].push(format!("`{}`: {ty}", was.name));
-            each[1].push(format!("`{}`: {ty}", now.name));
-            each[2].push(format!("`{}`: {ty}", now.name));
-            args.push(format!("`{}`", now.name));
+            each[0].push(format!("{}: {ty}", param_name(was)));
+            each[1].push(format!("{}: {ty}", param_name(now)));
+            args.push(param_name(now));
         }
-        if let Some((name, ty)) = &takes.gives {
-            each[0].push(format!("{name}: {ty}"));
-            each[1].push(format!("{name}: {ty}"));
-            each[2].push(format!("same_given: {ty}"));
-            args.push("same_given".to_owned());
+        if let Some(ty) = &takes.gives {
+            for params in &mut each {
+                params.push(format!("{GIVEN}: {ty}"));
+            }
+            args.push(GIVEN.to_owned());
         }
         let (was, now) = (self.named("was"), self.named("now"));
         for (name, of, params, says) in [
@@ -1249,7 +1313,7 @@ impl<'o, 'd> Claim<'o, 'd> {
         let alone = takes.is_rule.then_some(old.as_str());
         self.claims(
             &takes.now.types,
-            &each[2],
+            &each[1],
             &format!("{old} = {now}{args}"),
             alone,
         );

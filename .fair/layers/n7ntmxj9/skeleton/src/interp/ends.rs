@@ -8,7 +8,7 @@ use fair_value::ValueOf;
 use crate::eval::{Evaluator, Vocabulary};
 
 use super::parts::Says;
-use super::session::{Interpreting, Standing};
+use super::session::Session;
 
 /// The least and the greatest int that may be of a type, each none where the
 /// type states none that has a value.
@@ -38,7 +38,7 @@ impl Ends {
     }
 }
 
-impl<'m, V: Vocabulary<'m>, Over: Standing<'m>> Interpreting<'m, Evaluator<'m, V>, Over> {
+impl<'m, V: Vocabulary<'m>> Session<'m, Evaluator<'m, V>> {
     /// The ends `ty` states of its values whole: each value of it is within
     /// them, and not each int within them is one.
     pub(crate) fn ends(&mut self, ty: TyId, w: &mut Evaluator<'m, V>) -> Ends {

@@ -2,6 +2,7 @@
 use language.syntax { NodeRef }
 use language.names { EffectId, MachineId, OpId, RuleId, Sym, VariantId }
 use language.terms { Callee }
+use std.graph
 use std.sets
 
 section what_each_routine_reads_and_writes
@@ -108,6 +109,54 @@ fn named_writes(
   prints: map[Callee, Footprint]
 ) → Reach = match does | [] → joined(each one ∈ rules · writes_of(one.names, prints)) | _ → no_place
   rule beside_a_list_a_rule_makes_no_call must when does ≠ [] then result = no_place
+
+record SaidOf { names: Reach, calls: list[CalleeSite] }
+
+fn named_reads(said: map[Callee, SaidOf]) → map[Callee, Reach] ∈ map[Callee, Reach] where (
+  sets.keys(self) = sets.keys(said)
+  ∧ (
+    ∀ callee ∈ sets.keys(said)
+    · (
+      match (lookup(said, callee), lookup(self, callee))
+      | (@one, @read) when one ≠ none ∧ read ≠ none → (
+        ∀ place ∈ Place
+        · (
+          one.names.covers(place)
+          ∨ (
+            ∃ call ∈ one.calls
+            · (
+              match lookup(self, call.callee)
+              | none → false
+              | @inner → call.site.carry(inner, false).covers(place)
+            )
+          )
+          ⇒ read.covers(place)
+        )
+      )
+      | _ → false
+    )
+  )
+)
+rule r_a_call_a_rule_names_reads_what_the_calls_it_leads_to_read must then (
+  ∀ said ∈ map[Callee, SaidOf]
+  · (
+    ∀ callee ∈ sets.keys(said)
+    · (
+      match (lookup(said, callee), lookup(named_reads(said), callee))
+      | (@one, @read) when one ≠ none ∧ read ≠ none → (
+        ∀ place ∈ Place · one.names.covers(place) ⇒ read.covers(place)
+      )
+      | _ → false
+    )
+  )
+)
+
+pub fn states_what_does(
+  callee: Callee,
+  stated: set[Callee],
+  makes: set[graph.edge[Callee]]
+) → bool = graph.reach(makes, { callee }) ∩ stated ≠ {}
+  rule what_a_rule_says_of_it_is_enough must when callee ∈ stated then result
 
 fn unlisted(rules: list[NamingRule], does: list[CalleeSite], made_within: set[Callee]) → list[
   Callee

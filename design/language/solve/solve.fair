@@ -27,7 +27,7 @@ section solve_ask
 pub fn prove(c: Computes, givens: list[Closed], goal: Closed, part: Parts) → Answer = (
   match searched(c, givens, goal, Owing.what_evaluation_reads, part_of(4 × part))
   | Answer.unanswered { etc } → searched(c, givens, goal, Owing.every_term, part_of(part))
-  | @answer → answer
+  | @found → found
 )
   rule what_is_proved_or_refuted_is_so must then fits(c, givens, goal, result)
   rule a_part_that_holds_no_work_answers_nothing must when (

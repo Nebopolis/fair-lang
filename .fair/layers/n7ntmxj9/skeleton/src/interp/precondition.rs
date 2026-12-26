@@ -7,10 +7,10 @@
 //! - positive projection through `∧`, `∨`, `⇒`, `when`, and `match`,
 //! - substitution and consistency of defining equalities (`v' = e`, `v'`, `¬v'`, `v' ≠ e`),
 //! - numeric bound elimination (`L < v' ≤ U` and chained `lo' < hi'`), and
-//! - recursive precondition extraction for rule-named calls (`when c then inner`).
+//! - the rules of each call a rule names (`when c then inner`), which hold beside
+//!   the body's own, and what each call of the `do` list of one so named asks.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::rc::Rc;
 
 use fair_base::{Cited, CitedText};
 use fair_lang_base::Rational;
@@ -25,32 +25,29 @@ use fair_terms::{
 };
 use fair_types::kind::TyId;
 use fair_types::num::{NumBase, NumKind};
-use fair_value::{Bound, EvalValue, Interim, NoValue, Value};
+use fair_value::{EvalValue, Interim, Value};
 
 use crate::moment::Moment;
 
 use super::atom::{Atom, AtomOf, Site};
-use super::handles::{Entity, Why};
+use super::handles::{Given, GivenOf, Why};
 use super::machine::opened_rule;
 use super::plan::{Made, Planned, StepPlan};
 use super::session::{
-    Across, BoundLocals, CallReading, Interpreting, LocalBound, MadeAt, Meant, Opening, Repr,
-    Standing, Truthful, TypesAre,
+    BoundLocals, CallReading, LocalBound, MadeAt, Meant, NamedCall, Opening, Repr, Session,
+    Truthful, TypesAre,
 };
 use super::sorts::Shape;
 use super::step::{Argued, bind_result};
 use super::theory::{Readout, World};
 use super::truths::{self, both, either, then};
-use super::turns::{Choices, Taken, TurnsRead};
+use super::turns::Done;
 
 /// Maximum nesting depth when inlining rule-named call preconditions.
 const MAX_NAMED_DEPTH: usize = 8;
 
 /// Maximum propagated lower bounds per post-variable to bound Fourier-Motzkin cost.
 const MAX_BOUNDS_PER_VAR: usize = 32;
-
-/// Most choices between the calls of one body that are read.
-const MOST_CHOICES: usize = 64;
 
 /// Identifies one call site in a step's execution order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -91,25 +88,6 @@ pub(super) struct CallRule<'m, W: World<'m>> {
     pub(super) frame: Opening<'m, W>,
     pub(super) bound: BoundLocals<'m, W>,
     pub(super) post: Post<'m>,
-}
-
-/// The call of the step, or the definition, that is asked whether its rules can
-/// hold where it is made.
-pub(super) struct AskedCall<'m, W: World<'m>> {
-    rules: Vec<CallRule<'m, W>>,
-    /// The moment it leaves.
-    to: Moment,
-    /// How many calls were made in turn before it.
-    turns: usize,
-    /// Each call the step made before it.
-    before: Vec<Site>,
-}
-
-impl<'m, W: World<'m>> AskedCall<'m, W> {
-    /// Whether `atom` is what it leaves or gives, or what a call it makes does.
-    fn leaves(&self, atom: &Atom) -> bool {
-        todo!()
-    }
 }
 
 /// A resolved post-state variable (primed place or call result/answer).
@@ -242,13 +220,29 @@ fn synth_post_key(t: TermRef<'_>, post: &Post<'_>) -> Option<SynthPostKey> {
     todo!()
 }
 
+/// What the calls are that a rule of a call names.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Names {
+    /// Calls that are made, whose rules hold beside the rule.
+    #[default]
+    Made,
+    /// The same, where some rule of the body also states what one of them
+    /// writes, so what each says of it has to agree.
+    MadeAndStated,
+    /// Calls that the `do` list of the body makes, or does not: a claim of it.
+    Listed(Doer),
+    /// Calls that are read over.
+    PassedOver,
+}
+
 /// What a rule of a call reads that the call gives a value: each local that
 /// stands for its result, and each place it primes but those `settled`, which
-/// the calls it made before hold already.
+/// the calls of its `do` list hold already.
 #[derive(Clone, Default)]
 pub(super) struct Post<'m> {
     locals: Vec<LocalRef<'m>>,
     settled: Vec<SynthPostKey>,
+    names: Names,
 }
 
 impl<'m> Post<'m> {
@@ -262,13 +256,18 @@ impl<'m> Post<'m> {
         todo!()
     }
 
+    /// Whether a call the rule names is made as the rule says.
+    fn makes_calls(&self) -> bool {
+        todo!()
+    }
+
     /// It with each of `locals` given by the call too.
     fn with(&self, locals: impl IntoIterator<Item = LocalRef<'m>>) -> Post<'m> {
         todo!()
     }
 }
 
-pub(super) fn post_of(contract: Contract<'_>) -> Post<'_> {
+pub(super) fn post_of<'m>(model: &Modelled, contract: Contract<'m>) -> Post<'m> {
     todo!()
 }
 
@@ -322,65 +321,42 @@ fn guard_truth<'m, W: World<'m>>(guard: Option<W::Truth>, truth: W::Truth, w: &m
     todo!()
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
-    /// Whether `entity` is what the call last asked about leaves or gives, or
-    /// what a call it makes does, rather than what is there where it is made.
-    #[must_use]
-    pub fn is_left_by_asked(&self, entity: &Entity<'m>) -> bool {
-        todo!()
-    }
-}
-
-impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// Every call site of this step whose rules may impose a precondition.
     #[must_use]
-    pub fn call_checks(&self) -> Vec<CallCheck<'m>> {
-        todo!()
-    }
-
-    /// That the rules of the call last asked about hold beside those of the
-    /// calls they name. None where they name none, or one does not read.
-    pub fn asked_can_hold(&mut self, w: &mut W) -> Option<W::Truth> {
+    pub(super) fn call_checks(&self) -> Vec<CallCheck<'m>> {
         todo!()
     }
 
     /// What `rules`, those of one call of the step or of a definition, ask of
     /// the state it is made in, so that some values of what it leaves at `to`
-    /// meet them beside what the calls it makes leave. None where they ask
-    /// nothing. Where the body may choose between calls, one choice that they
-    /// can hold by is enough.
+    /// meet them. None where they ask nothing.
     pub(super) fn call_asks(
         &mut self,
         rules: Vec<CallRule<'m, W>>,
-        (site, to): (Option<&Site>, Moment),
-        w: &mut W,
-    ) -> Result<Option<W::Truth>, Why> {
-        todo!()
-    }
-
-    /// The same, by any choice between the calls that the body names.
-    fn any_choice(
-        &mut self,
-        rules: &[CallRule<'m, W>],
         to: Moment,
         w: &mut W,
     ) -> Result<Option<W::Truth>, Why> {
         todo!()
     }
 
-    /// What the calls say that the body of `rules`, which leaves `to`, makes.
-    fn turns_of(&mut self, rules: &[CallRule<'m, W>], to: Moment, w: &mut W) -> TurnsRead<'m, W> {
+    /// Collects what `rules`, those of one call, ask where `guard` holds. Its
+    /// `do` list has written each place of `done` before they are read.
+    fn collect_rules(
+        &mut self,
+        scope: &mut PreScope<'m, W>,
+        guard: Option<&W::Truth>,
+        rules: Vec<CallRule<'m, W>>,
+        done: &[Place],
+        depth: usize,
+        w: &mut W,
+    ) -> Result<(), Why> {
         todo!()
     }
 
-    /// Extracts the symbolic precondition of `rules` for one call site.
-    /// Returns `Ok(None)` when every rule is trivially satisfiable from any pre-state.
-    fn extract_call_precondition(
-        &mut self,
-        rules: &[CallRule<'m, W>],
-        depth: usize,
-        w: &mut W,
-    ) -> Result<Option<W::Truth>, Why> {
+    /// Adds to `post` each place that `contract`, the rule in the frame on top,
+    /// primes and one of `done` holds.
+    fn settle(&self, post: &mut Post<'m>, contract: Contract<'m>, done: &[Place]) {
         todo!()
     }
 
@@ -422,28 +398,71 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         todo!()
     }
 
-    /// What the `nth` of the calls that `read` lists asks of the state it is
-    /// made in, where the body's rules hold and the calls before it are made,
-    /// with what each call of its own `do` list asks.
-    fn turn_asks(
+    /// Collects what the rules of the call `t` of `callee` with `args`, which a
+    /// rule names, ask beside the body's own: it finds what the body finds and
+    /// leaves what the body leaves. Where it has a `do`, each call of that is
+    /// asked from the state the one before it left.
+    fn collect_named(
         &mut self,
-        read: &TurnsRead<'m, W>,
-        nth: usize,
+        scope: &mut PreScope<'m, W>,
+        guard: Option<&W::Truth>,
+        (t, callee, args): (TermRef<'m>, Callee, &[TermRef<'m>]),
+        post: &Post<'m>,
+        depth: usize,
+        w: &mut W,
+    ) -> Result<(), Why> {
+        todo!()
+    }
+
+    /// Collects what `one`, made at the first of `moments` and leaving the
+    /// second, asks: each call of its `do` list, then its rules. What each call
+    /// of the list says is given where that call can hold, as what a call the
+    /// step makes before this one says is.
+    fn collect_call(
+        &mut self,
+        scope: &mut PreScope<'m, W>,
+        guard: Option<&W::Truth>,
+        one: &NamedCall<'m, W>,
+        moments: (Moment, Moment),
+        depth: usize,
+        w: &mut W,
+    ) -> Result<(), Why> {
+        todo!()
+    }
+
+    /// Gives that each place the `do` list `done` wrote holds at `to` what the
+    /// last of its calls left, and `there` as it was. Where another list wrote
+    /// one of them too, only one of the two is made: `there` with it instead.
+    fn settled_at(
+        &mut self,
+        done: &Done,
+        (to, at): (Moment, NodeRef),
+        there: Option<W::Truth>,
+        w: &mut W,
+    ) -> Result<Option<W::Truth>, Why> {
+        todo!()
+    }
+
+    /// What `call` asks of the state it is made in, as [`Self::collect_call`]
+    /// collects it. None where it asks nothing.
+    fn asked_of(
+        &mut self,
+        call: &NamedCall<'m, W>,
+        moments: (Moment, Moment),
         depth: usize,
         w: &mut W,
     ) -> Result<Option<W::Truth>, Why> {
         todo!()
     }
 
-    /// `post` where the calls the rule's body makes write some place that `t`
-    /// primes, and so hold it, with the truth that they are made. None where
-    /// they write none.
-    fn settled_in(
+    /// Gives what `call` says, made where `there` holds.
+    fn give_said(
         &mut self,
-        t: TermRef<'m>,
-        post: &Post<'m>,
+        call: &NamedCall<'m, W>,
+        moments: (Moment, Moment),
+        there: Option<&W::Truth>,
         w: &mut W,
-    ) -> Option<(Post<'m>, W::Truth)> {
+    ) {
         todo!()
     }
 
@@ -523,24 +542,6 @@ impl<'m, W: World<'m>, H> Interpreting<'m, W, Across<'m, H>> {
         guard: Option<W::Truth>,
         subjects: &[TermRef<'m>],
         arms: &[Arm<Viewed<'m>>],
-        post: &Post<'m>,
-        depth: usize,
-        w: &mut W,
-    ) -> Result<(), Why> {
-        todo!()
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "inlining a rule-named call's precondition needs scope, guard, call term/callee/args, post locals, and depth"
-    )]
-    fn collect_named_call_precondition(
-        &mut self,
-        scope: &mut PreScope<'m, W>,
-        guard: Option<W::Truth>,
-        t: TermRef<'m>,
-        callee: Callee,
-        args: &[TermRef<'m>],
         post: &Post<'m>,
         depth: usize,
         w: &mut W,

@@ -12,7 +12,7 @@ use fair_value::Culprit;
 
 use fair_interp::eval::Met;
 use fair_interp::interp::case::Ran;
-use fair_interp::interp::readback::{BreakingInputs, TakingParts};
+use fair_interp::interp::readback::{BreakingInputs, Clash, TakingParts};
 
 use crate::goal::{Goal, GoalForms, ReachGoal};
 use crate::lower::{Fault, NoTerm, Source};
@@ -272,6 +272,12 @@ impl Witness<'_> {
     }
 }
 
+/// The two calls whose order no `do` list says, what depends on it, and what the
+/// step reads where it makes both.
+fn clash_shown(clash: &Clash<'_>, reads: &ModelReads<'_>) -> CitedText<Cited> {
+    todo!()
+}
+
 /// What the rule reads where a run breaks it, then the run.
 fn run_shown(ran: &Ran<'_>) -> CitedText<Cited> {
     todo!()
@@ -431,6 +437,9 @@ pub(crate) enum Witness<'m> {
     /// given, then the values of its variables it cannot hold at, where it
     /// was asked at those alone.
     Against(Vec<Declared<'m, Any>>, ModelReads<'m>),
+    /// Two calls a step makes both of, whose order no `do` list says and
+    /// changes what the step leaves, then what the step reads.
+    Unordered(Clash<'m>, ModelReads<'m>),
     /// Calls made by a step from reachable states where their rules cannot hold.
     UnmetCalls {
         /// The first failing call with its counterexample state.

@@ -100,7 +100,7 @@ pub fn check_in_turn(
     | _ → owing_what_is_read
   )
   | Answer.unanswered { @why } → (
-    match from_few | none → Answer.unanswered { why } | @answer → answer
+    match from_few | none → Answer.unanswered { why } | @found → found
   )
   | @own → own
 )

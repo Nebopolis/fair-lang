@@ -14,7 +14,7 @@ use fair_value::{CheckerFault, Interim, NoValue, Value};
 
 use super::forms::known_of;
 use super::handles::{ArmOf, PartOf, Why};
-use super::session::{Interpreting, Meaning, Meant, Standing};
+use super::session::{Meaning, Meant, Session};
 use super::sorts::{LaidArm, Shape};
 use super::theory::World;
 
@@ -56,7 +56,7 @@ enum Kin {
     Taken,
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// How the values of `own` are among those of `ty`: the one match over
     /// the forms of the two.
     fn kin(&self, own: TyId, ty: TyId) -> Result<Kin, Why> {

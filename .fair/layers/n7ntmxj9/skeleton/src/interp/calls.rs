@@ -11,7 +11,9 @@ use fair_syntax::NodeRef;
 use crate::eval::{DesignStated, Evaluator, FRAMES};
 use crate::library::NativeCall;
 use fair_names::symbols::forms::StatePlace;
-use fair_names::symbols::{Callable, FnId, Generic, Group as _, OfHolder as _, OpId, RuleId, Sym};
+use fair_names::symbols::{
+    Callable, Doer, FnId, Generic, Group as _, OfHolder as _, OpId, RuleId, Sym,
+};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
 use fair_sema::model::place::Root;
@@ -24,7 +26,7 @@ use fair_types::provide::Provisions;
 
 use super::atom::{Atom, AtomOf};
 use super::fold::{self, Fold};
-use super::forms::{UndecidedBounds, known_of, undecided_limits};
+use super::forms::{UndecidedBounds, undecided_limits};
 use super::interpreted::{Computed, Kept, KnownAs, Once};
 use fair_value::{EvalValue, Evaluated, Interim, NoValue, ProvidedValue, Value, ValueOf};
 
@@ -34,7 +36,7 @@ use super::machine::opened_rule;
 use super::readback::Unstated;
 use super::session::{
     BoundLocals, GaveRead, Inlined, Interpreting, Keeps, LocalBound, MadeAt, MadeFunc, MadeRead,
-    Meaning, Meant, Opens, ReadAt, Standing, StepGiven, Truthful,
+    Meaning, Meant, Opens, ReadAt, Session, StepGiven, Truthful,
 };
 use super::theory::{Sorts, Theory, World};
 use super::truths::{self, then};
@@ -136,7 +138,7 @@ fn known_args<'m, W: World<'m>>(args: &Passed<'m, W>) -> Option<Vec<EvalValue>> 
     todo!()
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
+impl<'m, W: World<'m>> Session<'m, W> {
     /// The call of `callee` at `args` of the term `t`.
     pub(super) fn call(
         &mut self,
@@ -194,6 +196,20 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     /// Gives the domain that `read`'s answer holds exactly where some call
     /// the step makes, of all it records now, has `read`'s arguments.
     pub(super) fn tie_made_read(&mut self, read: &MadeRead<'m, W>, w: &mut W) {
+        todo!()
+    }
+
+    /// That the `do` list of `doer`, whose rule is read, makes a call of `callee`
+    /// with `args` at any depth: each call it makes is recorded already. A call
+    /// that the check reports the list to leave out is read as the rule says.
+    fn list_makes(
+        &mut self,
+        doer: Doer,
+        (callee, at): (Callee, NodeRef),
+        args: &[Meant<'m, W>],
+        ty: TyId,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
         todo!()
     }
 
@@ -779,12 +795,12 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
 
 /// What a library native reads of the session that calls it at known
 /// arguments: the one adapter of a session to std's [`Evaluating`].
-pub(super) struct Evaluation<'s, 'm, W: World<'m>, Over: Standing<'m>> {
-    pub(super) session: &'s mut Interpreting<'m, W, Over>,
+pub(super) struct Evaluation<'s, 'm, W: World<'m>> {
+    pub(super) session: &'s mut Session<'m, W>,
     pub(super) w: &'s mut W,
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Evaluation<'_, 'm, W, Over> {
+impl<'m, W: World<'m>> Evaluation<'_, 'm, W> {
     fn defined(
         &mut self,
         of: fair_sema::form::Valued,
@@ -794,9 +810,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Evaluation<'_, 'm, W, Over> {
     }
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> crate::library::Evaluating
-    for Evaluation<'_, 'm, W, Over>
-{
+impl<'m, W: World<'m>> crate::library::Evaluating for Evaluation<'_, 'm, W> {
     fn follow(&mut self, value: &EvalValue, at: NodeRef) -> Option<fair_value::Evaluated> {
         todo!()
     }
