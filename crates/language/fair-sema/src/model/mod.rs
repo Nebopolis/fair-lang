@@ -735,7 +735,7 @@ impl Modelled {
         let Ok(opened) = viewed.opened() else {
             return false;
         };
-        let mut terms = (opened.roots().into_iter()).flat_map(fair_terms::TermRef::descendants);
+        let mut terms = opened.roots().flat_map(fair_terms::TermRef::descendants);
         terms.any(|term| matches!(term.form(), fair_terms::Form::Undecided(_)))
     }
 
@@ -858,7 +858,7 @@ impl Modelled {
             let Some(Ok(opened)) = bodies.view(callable).map(|viewed| viewed.opened()) else {
                 continue;
             };
-            let terms = (opened.roots().into_iter()).flat_map(fair_terms::TermRef::descendants);
+            let terms = opened.roots().flat_map(fair_terms::TermRef::descendants);
             calls.extend(terms.filter_map(|term| Some(term.as_call()?.callee)));
         }
         (open, seen)

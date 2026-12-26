@@ -103,7 +103,7 @@ pub record Counter { value: int }
     via restrict { callers = { \"api\" } }
     via cost.budget { all = true }
     rule delta_matches must then result.value = self.value + delta
-  pub op clamped(self, hi: int) → int ∈ int where self ≥ 0 ∧ self ≤ hi
+  pub op clamped(self, hi: int) → int ∈ int where hi ≥ 0 ⇒ self ≥ 0 ∧ self ≤ hi
 pub enum Action = inc { step: int } | noop
   pub op delta(self) → int
     | inc { @step } → step

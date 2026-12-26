@@ -11,9 +11,9 @@ use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::range::RangeAt;
 use fair_lang_base::Reported;
 pub(crate) use fair_prove::{
-    Answers, CanTake, CaseTaken, Describes, Disjoint, Ends, ForInputs, Goal, Holds, Instances,
-    Keeps, Leaves, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, Reached,
-    Starts, StillMeets, Taken,
+    Answers, CanGive, CanTake, CaseTaken, Describes, Disjoint, Ends, ForInputs, Goal, Holds,
+    Instances, Keeps, Leaves, LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered,
+    Reached, Starts, StillMeets, Taken,
 };
 use fair_sema::model::declared::kind;
 use fair_sema::model::handles::{Graded, StepRef};

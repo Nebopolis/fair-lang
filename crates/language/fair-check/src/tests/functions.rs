@@ -5,7 +5,7 @@
 use super::{Decided, Decision, Design, Goal, Outcome, Read as _, Row, decided_of, find};
 use crate::Awaits;
 use crate::codes::{ModelCode, StepsCode};
-use fair_base::DeclaredCode;
+use fair_base::{DeclaredCode, Plainly};
 use fair_prove::ForInputs;
 use fair_sema::model::declared::kind;
 
@@ -77,7 +77,11 @@ fn a_rule_by_assumption_is_a_given_and_asks_nothing() {
     // Std's rules over the model have rows of their own.
     let rows = checked.ledger.rows().iter();
     let rows = rows.filter(|row| row.asked_under() != ModelCode::Undecided.declared());
-    let outcomes: Vec<&Outcome<'_>> = rows.map(Row::outcome).collect();
+    // Whether its contract can be met is a question of its own.
+    let outcomes = rows.map(Row::outcome).filter(
+        |outcome| !matches!(outcome, Outcome::Asked { decided, .. } if decided.is_of_a_contract()),
+    );
+    let outcomes: Vec<&Outcome<'_>> = outcomes.collect();
     let [Outcome::Asked { decided, .. }, Outcome::NotAsked(why)] = &outcomes[..] else {
         panic!("the refinement asked and the rule not asked, not {outcomes:?}");
     };
@@ -446,4 +450,50 @@ fn an_interim_is_one_of_the_values_its_hole_may_take() {
     let interim = |codes: Vec<String>| codes.iter().filter(|code| *code == "open.interim").count();
     assert_eq!(interim(holes(["7", "9", "3", "80"])), 4);
     assert_eq!(interim(holes(["30", "5", "4", "8080"])), 0);
+}
+
+/// What the check says of `text`, each finding by its code and its words.
+fn told(text: &str) -> Vec<(String, String)> {
+    let design = Design::load(text);
+    let checked = design.checked();
+    let each = checked.findings().map(|shown| {
+        let words = Plainly(&shown.message()).to_string();
+        (shown.code().to_string(), words)
+    });
+    each.collect()
+}
+
+#[test]
+fn a_contract_no_value_meets_breaks_though_nothing_reads_it() {
+    for (contract, input) in [
+        (" ∈ int where self > n ∧ self < n", "when `a.odd_one.n` = "),
+        (
+            "\n  rule r_up must then result > n\n  rule r_down must then result < n",
+            "when `a.odd_one.n` = ",
+        ),
+        (" ∈ int where 0 ≤ self ∧ self ≤ n", "when `a.odd_one.n` = -"),
+    ] {
+        let found = told(&format!("fn odd_one(n: int) → int{contract}\n"));
+        let [(code, words)] = &found[..] else {
+            panic!("one break of {contract}, not {found:?}");
+        };
+        assert_eq!(code, "steps.breaks");
+        assert!(
+            words.contains("no value meets what is stated of "),
+            "{words}"
+        );
+        assert!(words.contains(input), "{words}");
+    }
+}
+
+#[test]
+fn a_contract_some_value_meets_at_each_input_says_nothing() {
+    for contract in [
+        " ∈ int where self > n ∧ self < n + 2",
+        "\n  rule r_up must then result > n\n  rule r_near must then result < n + 2",
+        " ∈ int where 0 ≤ self ∧ (n ≥ 0 ⇒ self ≤ n)",
+    ] {
+        let found = told(&format!("fn odd_one(n: int) → int{contract}\n"));
+        assert_eq!(found, [], "{contract}");
+    }
 }

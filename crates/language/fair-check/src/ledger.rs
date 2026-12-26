@@ -280,6 +280,8 @@ impl<'m> Row<'m> {
         };
         let open_for = match &self.outcome {
             Outcome::Asked { decided, breaks } => match decided.decision() {
+                // It is told only where no value meets it: what rests on it asks again.
+                Decision::Undecided | Decision::Faulted if decided.is_of_a_contract() => None,
                 Decision::Holds => HeldBy::of(decided).and_then(|by| held(&by, findings)),
                 Decision::Breaks => {
                     let payload = Payload::Verdict(Box::new(decided.clone()));

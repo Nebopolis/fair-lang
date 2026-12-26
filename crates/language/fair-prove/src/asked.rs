@@ -303,7 +303,9 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
             | GoalForms::Describes(_)
             | GoalForms::OverModel(_)
             | GoalForms::OverDeclared(_) => return Ok(Stated::Computed),
-            GoalForms::Answers(_) | GoalForms::Ends(_) => return Ok(Stated::Runs),
+            GoalForms::Answers(_) | GoalForms::CanGive(_) | GoalForms::Ends(_) => {
+                return Ok(Stated::Runs);
+            }
             GoalForms::Reach(asked) => {
                 let kind = asked.branded(|_, asked| asked.kind());
                 return Ok(Stated::Reach(reach(*asked, kind)));

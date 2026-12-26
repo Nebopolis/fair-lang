@@ -1219,6 +1219,26 @@ impl Declared<'_, kind::CallableDecl> {
 }
 
 impl<'m> Declared<'m, kind::CallableDecl> {
+    /// Whether no body gives what a call of it gives, and a limit or a rule under it
+    /// says something of that.
+    #[must_use]
+    pub fn is_stated_alone(&self) -> bool {
+        let is_ruled = Declared::<kind::RoutineDecl>::from(*self).ruled();
+        if self.view().is_none() {
+            return is_ruled && self.model.is_open(self.id());
+        }
+        let form = self.sound().map(|opened| opened.root().form());
+        let Some(fair_terms::Form::Undecided(undecided)) = form else {
+            return false;
+        };
+        let is_limited = match undecided {
+            fair_terms::Undecided::Hole { bound, .. } => bound.is_some(),
+            fair_terms::Undecided::Among { .. } => true,
+            fair_terms::Undecided::Extreme(_) => false,
+        };
+        is_limited || is_ruled
+    }
+
     /// Each call its body makes, at any depth, with the node of the call,
     /// in the order written; none where its body does not read.
     #[must_use]

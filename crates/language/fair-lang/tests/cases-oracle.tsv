@@ -49,6 +49,7 @@ kind	held	A difference held for correctness, not traced in a structure build.
 kind	reserved-check	`design` is the design check's name, so the language refuses a check that takes it. The old core read the check, and the host's project findings reported it.
 kind	unasked	Right in the new core: a goal an error keeps from being asked is a warning of its kind's `undecided` code where the goal is, which names the error (LANGUAGE.md section 17). The old core said nothing of such a goal. A row of another kind that counts the same code counts these too.
 kind	interface-names	The names stage reports ambiguous provision selection (`names.ambiguous`) and empty capability records (`names.interface`), where the old core reported them under `types.ambiguous` and `types.interface` with the same message and line.
+kind	unmet-contract	Right in the new core: a function with no body gives a member of a set that may be empty, so no value meets its contract there.
 kind	new-case	A case added after the old core to cover a checker or interpreter path, with an empty expected-old.txt so every finding of the new core is listed here.
 kind	tautology	A rule whose `then` is trivially true or a rule/callable containing a tautological subexpression or constant branch condition is rejected as `shapes.tautology`.
 kind	open-record	An internal record carrying `etc` without `via wire`, `via observed`, or `via world.below` is flagged as `shapes.open_record`.
@@ -678,6 +679,7 @@ rules__refined_text_types_hold_of_consts_and_of_a_rule_s_inputs__01	-	error[step
 rules__rules_that_contradict_each_other_are_reported_not_taken_as_held__01	+	note[flows.unbrought]	1	baseline
 rules__rules_that_contradict_each_other_are_reported_not_taken_as_held__01	+	warning[composition.unreached]	2	unreached
 rules__set_laws_compose_contracts__01	+	error[types.refinement]	3	dropped-law
+rules__set_laws_compose_contracts__01	+	error[steps.breaks]	2	unmet-contract
 rules__set_laws_compose_contracts__01	+	error[shapes.degenerate_fn]	1	degenerate-fn
 rules__set_laws_compose_contracts__01	-	error[names.unresolved]	1	baseline
 rules__set_laws_compose_contracts__01	-	warning[types.refinement]	3	baseline

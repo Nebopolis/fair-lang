@@ -234,6 +234,14 @@ pub struct Answers<'m> {
     pub op: Declared<'m, kind::Op>,
 }
 
+/// A function or a definition with no body, of which its contract or a rule
+/// under it states something: at each input it takes, some value meets that.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct CanGive<'m> {
+    /// The function or the definition.
+    pub of: Declared<'m, kind::CallableDecl>,
+}
+
 /// A rule the model check asks, computed once over the model: it reads
 /// the design's own nodes, which are the same in every state.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
