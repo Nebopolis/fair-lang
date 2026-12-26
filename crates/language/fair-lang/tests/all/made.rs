@@ -63,6 +63,10 @@ fn made_lines_read_back_as_their_nodes_after_the_held_text_and_check() {
     let base = after.files().texts()[&TextFile::Fair(held)].text();
     assert!(base.starts_with(held_text), "{base}");
     assert!(
+        base.contains("  rule look_calls must then step\n"),
+        "{base}"
+    );
+    assert!(
         after.files().texts()[&TextFile::Fair(made)]
             .text()
             .starts_with("# fair\nuse base\n")
@@ -277,6 +281,7 @@ fn calling() -> Vec<MadeLine> {
             Vec::new(),
         )
         .calling(vec![MadeCall::effect(path(&["step"]))])
+        .calling_always(name("look_calls"), vec![path(&["step"])])
         .calling_when(
             name("look_calls_when_ok"),
             name("ok"),

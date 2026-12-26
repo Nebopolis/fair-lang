@@ -9248,6 +9248,7 @@ gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::alias	carries	worker	34f10912.d31c30ae
 gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::attribute	carries	worker	34f10912.bd59bd7e
 gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::bool_hole_fn	carries	worker	34f10912.0180e3f1
 gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::calling	carries	worker	34f10912.e1c09188
+gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::calling_always	carries	worker
 gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::calling_if	carries	worker	34f10912.9c69511e
 gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::calling_when	carries	worker	34f10912.e554ed7e
 gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::constant	carries	worker	34f10912.301a725b
@@ -9267,6 +9268,7 @@ gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::name	carries	worker	34f10912.c3daa0be
 gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::of_decl	carries	worker	34f10912.dfb5224c
 gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::opaque	carries	worker	34f10912.307be559
 gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::record	carries	worker	34f10912.158186c0
+gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::ruled	carries	worker
 gqdkgpq7	qg8jwzjv:src/made.rs	MadeLine::unregistered_deliver_record	carries	worker	34f10912.602bba76
 gqdkgpq7	qg8jwzjv:src/made.rs	MadeOp	carries	worker	34f10912.04b72549
 gqdkgpq7	qg8jwzjv:src/made.rs	MadeOp::new	carries	worker	34f10912.f36af0fe
