@@ -111,8 +111,8 @@ fn ruled_in(goal: Goal, work: NonNeg) → Ruled = (
   | @first → first
 )
 
-fn first_share(whole: int) → NonNeg ∈ NonNeg where 1 ≤ self ∧ self ≤ whole
-fn shown_steps(whole: int) → NonNeg ∈ NonNeg where self ≤ whole
+fn first_share(whole: (int where self ≥ 1)) → NonNeg ∈ NonNeg where 1 ≤ self ∧ self ≤ whole
+fn shown_steps(whole: NonNeg) → NonNeg ∈ NonNeg where self ≤ whole
 
 fn compared(prover: Prover, goal: Goal) → set[Law]? = (
   match prover.shower
@@ -235,7 +235,7 @@ fn is_unmet(verdict: Verdict) → bool = (
 
 section turns_runs_that_take_a_step
 
-fn taken_steps(whole: int) → NonNeg ∈ NonNeg where self ≤ whole
+fn taken_steps(whole: NonNeg) → NonNeg ∈ NonNeg where self ≤ whole
 
 fn run_takes(goal: Goal, work: NonNeg) → bool ∈ bool where self ⇒ goal.form = GoalForm.can_take
 

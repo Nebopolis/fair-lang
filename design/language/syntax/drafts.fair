@@ -93,10 +93,13 @@ fn slot_at(lines: list[Line[Top]], at: int) → Slot? = (
   match nth(lines, at) | none → none | @line → top_slot(line)
 )
 fn section_end(lines: list[Line[Top]], start: NonNeg) → NonNeg ∈ NonNeg where (
-  start < self
-  ∧ self ≤ length(lines)
-  ∧ (∀ at ∈ start + 1 .. self - 1 · ¬ section_at(lines, at))
-  ∧ (self < length(lines) ⇒ section_at(lines, self))
+  start < length(lines)
+  ⇒ (
+    start < self
+    ∧ self ≤ length(lines)
+    ∧ (∀ at ∈ start + 1 .. self - 1 · ¬ section_at(lines, at))
+    ∧ (self < length(lines) ⇒ section_at(lines, self))
+  )
 )
 fn section_at(lines: list[Line[Top]], at: int) → bool = (
   match nth(lines, at) | none → false | @line → is_section(line)
@@ -452,7 +455,8 @@ fn reaches_the_end(lines: list[Line[Top]], at: set[int]) → bool = (
   length(lines) - 1 ∈ at ∨ lines = []
 )
 fn lines_at(lines: list[Line[Top]], at: set[int]) → list[Line[Top]] ∈ list[Line[Top]] where (
-  length(self) = length(at) ∧ (∀ k ∈ at · nth(self, count j ∈ at · j < k) = nth(lines, k))
+  at ⊆ all_places(lines)
+  ⇒ length(self) = length(at) ∧ (∀ k ∈ at · nth(self, count j ∈ at · j < k) = nth(lines, k))
 )
 fn same_line(was: Line[Top]?, from: Store, now: Line[Top]?, to: Store) → bool = (
   match (was, now)
