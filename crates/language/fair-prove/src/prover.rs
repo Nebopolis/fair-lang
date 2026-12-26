@@ -247,6 +247,11 @@ impl ProverLimits {
         self.work_budget() / 16
     }
 
+    /// The most it reads to find a run that takes a step: one is enough.
+    pub(crate) const fn taken_steps(self) -> u64 {
+        self.steps() / 4
+    }
+
     /// The most it reads for a goal stated to be checked up to a size.
     pub(crate) const fn stated_steps(self) -> u64 {
         self.work_budget() / 4
@@ -1426,7 +1431,7 @@ impl<'a> Prover<'a> {
         if let GoalForms::CanTake(asked) = &goal.0
             && let goal::Taken::Machine(step) = asked.step
             && matches!(&verdict, Verdict::Undecided(why) if !matches!(why, Blocker::Unmet(_)))
-            && small::is_taken(step, self.within, self.limits.steps())
+            && small::is_taken(step, self.within, self.limits.taken_steps())
         {
             let ruled = self.ruled(self.limits.work_budget(), |budget, trusted| {
                 BySolver::over(self, budget, trusted).can_take(asked, true)
