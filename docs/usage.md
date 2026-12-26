@@ -409,6 +409,8 @@ The line that starts with `error:` gives the reason:
 
 A finding with the code `steps.undecided` or `types.undecided` says why the prover has no answer. If it says `no run starts`, correct the rules it names, since more work does not help. If it says that the rule rests on an error, correct that error first. If it names the limit on work, give `--work-limit` a number above the default of 20000000. If it names the timeline, raise `--timeline-limit`. To try one rule, use `fair explain RULE --work-limit N`.
 
+If the message tells you to name the functions and ops whose bodies show it, first check that the rule is true. An edit elsewhere can make it false, for example a stricter type. If it is true, find the functions and ops that make it true. Name them under the rule, for example `via holds_by { bodies = { fee, total } }`. Leave out each one that the rule does not turn on. `check` then reads only those bodies first, which takes less work. If the message says that what `via holds_by` names does not show it, name the functions that are missing.
+
 No option raises the other limits, such as the limit on members of a set or a list. Change what the rule asks, or accept a check up to a size, as the next paragraph describes. If the finding says that a type grows each time, `fair` cannot check a rule about that type, so change the type.
 
 If the message says that the rule holds up to a size, you can accept a check up to that size. Write the size that the message names under the rule, for example `via upto { size = 3 }`. If you ask for a larger size, the check can run out of work and leave the rule undecided. `check` then prints a `gap` in place of the error, and passes. This is not a proof.

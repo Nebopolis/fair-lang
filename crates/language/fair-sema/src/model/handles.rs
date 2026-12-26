@@ -37,7 +37,7 @@ use super::place::{Place, Reach, ReachAt, ReachesAll};
 use super::reach::Times;
 use super::{HasMachines as _, Modelled};
 use fair_types::kind::TyId;
-use fair_value::{EvalValue, ValueOf};
+use fair_value::EvalValue;
 
 /// A modelled machine.
 #[derive(Clone, Copy, Debug)]
@@ -721,20 +721,9 @@ impl<'m> MachineRef<'m> {
     /// The states `via rests` on it names: none where it carries none, or one
     /// whose value does not read.
     fn rests(&self) -> BTreeSet<VariantId> {
-        let model = self.model;
-        let (rests, at) = (model.vocab().rests, model.vocab().rests_at);
-        let at = Declared::<kind::Field>::of(model, at.symbol());
-        let written = (self.declared().attrs())
-            .find(|attr| attr.record().id() == rests)
-            .and_then(|attr| attr.gives(at))
-            .and_then(|term| term.written(model.signed().names(), model.signed()))
-            .and_then(|written| written.into_whole().ok());
-        let Some(ValueOf::Set(each)) = written else {
-            return BTreeSet::new();
-        };
-        (each.iter())
-            .filter_map(|state| VariantId::of(state.named()?))
-            .collect()
+        let vocab = self.model.vocab();
+        let named = self.declared().names_by(vocab.rests, vocab.rests_at);
+        named.into_iter().filter_map(VariantId::of).collect()
     }
 
     /// Each state its line and `via rests` name that is none of its states.

@@ -995,6 +995,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
             return Ok((applied.clone(), applied));
         }
+        if self.leaves_body(of) {
+            let value = self.application(t, callee, args, &values, w)?;
+            let value = Meant::answer(value, ty, w)?;
+            self.assume_verified_return_refinements(
+                (of, callee, t, ty),
+                (&callable.params(), args, &bound),
+                &value,
+                w,
+            );
+            return Ok((value.clone(), value));
+        }
         if self.reads_by_law(of, w) {
             self.ask_law(Defined::Call(of, None));
             if model.promised(callee).next().is_some() {

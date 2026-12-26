@@ -18,7 +18,7 @@ use fair_names::symbols::{
     ValueId,
 };
 use fair_sema::model::Modelled;
-use fair_sema::model::declared::{Declared, ObligationRef, kind};
+use fair_sema::model::declared::{Any, Declared, ObligationRef, kind};
 use fair_sema::model::effects::Touches;
 use fair_sema::model::handles::{Branded, Stepping};
 use fair_sema::model::place::{Place, Reach};
@@ -1010,6 +1010,11 @@ pub(super) enum LongRanges {
     ByInts,
 }
 
+/// The definitions of the design a goal's calls are read by, each a function or
+/// an op. A call of any other gives any value, of its type where the check of
+/// its body shows that.
+pub type Bodies<'m> = Rc<[Declared<'m, Any>]>;
+
 /// Whether a session gives calls what their contracts state.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Contracts {
@@ -1114,6 +1119,9 @@ pub struct Session<'m, W: World<'m>> {
     /// The rules that bodies and contracts show, so that one the goal is not
     /// given is no doubt.
     pub(super) shown: Vec<RuleId>,
+    /// Which definitions of the design its calls are read by: each where it is
+    /// none.
+    bodies: Option<Bodies<'m>>,
     /// Whether calls are given what contracts state.
     pub(super) contracts: Contracts,
     /// What the contracts of the calls `pins` holds state, where the
@@ -1193,6 +1201,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             witnesses: Vec::new(),
             pins: Vec::new(),
             shown: Vec::new(),
+            bodies: None,
             contracts: Contracts::Given,
             diverted: None,
             case: None,
@@ -1678,6 +1687,28 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// nothing else its contract states is given.
     pub const fn leave_contracts(&mut self) {
         self.contracts = Contracts::LeftOut;
+    }
+
+    /// From now on, a call is read by its body where `bodies` names what it
+    /// calls, and each is where it is none.
+    pub fn read_by(&mut self, bodies: Option<&Bodies<'m>>) {
+        self.bodies = bodies.cloned();
+    }
+
+    /// Whether the session was told to leave the body of `of` unread.
+    pub(super) fn leaves_body(&self, of: Callable) -> bool {
+        let Some(bodies) = &self.bodies else {
+            return false;
+        };
+        let definition = self.model.handle::<kind::CallableDecl>(of);
+        let op = match of {
+            Callable::Answer(answer) => self.model.handle::<kind::Answer>(answer).op(),
+            Callable::Fn(_) | Callable::Method(_) => None,
+        };
+        let symbols = self.model.signed().names().symbols();
+        symbols.is_design(definition.sym())
+            && !bodies.contains(&definition.any())
+            && !op.is_some_and(|op| bodies.contains(&op.any()))
     }
 
     /// What the type parameter `param` stands for in the innermost frame

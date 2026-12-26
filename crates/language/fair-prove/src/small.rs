@@ -20,7 +20,7 @@ use fair_terms::TermRef;
 
 use crate::goal::{Goal, GoalForms, StepGoal};
 use crate::profile::SizeProfile;
-use crate::prover::{ProverLimits, contract};
+use crate::prover::{ProverLimits, contract, reads_state};
 use crate::verdict::{Blocker, Concluded, Evidence, Fits, Verdict, Witness};
 
 /// The most cases with no answer before the goal is left as it is.
@@ -287,6 +287,20 @@ pub(crate) fn stated_by<'m>(goal: &Goal<'m>) -> Option<Declared<'m, Any>> {
         GoalForms::Step(StepGoal::Keeps(goal)) => Some(goal.held.rule().any()),
         GoalForms::Step(StepGoal::Instances(goal)) => Some(goal.member.rule().any()),
         _ => None,
+    }
+}
+
+/// What `via holds_by` may stand on for `goal`: the rule or the law it asks, or
+/// what states the body whose value it asks the type of. None where `goal` asks
+/// whether a rule can hold, which no body left unread shows.
+pub(crate) fn named_on<'m>(goal: &Goal<'m>) -> Option<Declared<'m, Any>> {
+    match &goal.0 {
+        GoalForms::Meets(goal) => Some(goal.obligation.owner()),
+        GoalForms::Holds(goal) => {
+            let contract = contract(goal.rule).ok()?;
+            (!reads_state(contract)).then(|| goal.rule.any())
+        }
+        _ => stated_by(goal),
     }
 }
 

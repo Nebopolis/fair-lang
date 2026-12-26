@@ -301,6 +301,7 @@
 11nrjpxr	const	language/syntax		RULE_DEPTH	3a79a83b
 11nzrgfe	fn	language/lang_derive		field_map	c3311db4
 11prccnc	transition	language/edits	hm7gk0kh		9021b752
+11rfm83r	fn	language/prove		by_each_body	6882ffab
 121frect	op	language/deliverables	gtd400e9	holds	b487a96c
 124vdph3	const			fair_names_test	7f63c83e
 128t9rbw	fn	language/lang_derive		shape_map	858e4da8
@@ -823,7 +824,7 @@
 2y1xpm27	rule	language/lang_base		only_a_zero_divisor_is_no_overflow	f552172d
 2y524s42	case	language/base	emr4t244		87cf0935
 2y7jn0vn	fn	language/derive		is_cut_from_end	81869c7e
-2ykqw4g6	enum	language/sema		ModelRole	1556a169
+2ykqw4g6	enum	language/sema		ModelRole	c6a42007
 2ym59fdh	record	language/terms		Ask	252ffa54
 2ynb288g	fn	language/value		joined_sets	644f29d9
 2yrrx7dr	op	foundation/os	awnet0d1	mark_shebang_executable	17f11aee
@@ -928,7 +929,7 @@
 3ar8p131	section	language/interp		what_a_call_needs_of_the_state_it_is_made_in	a2facb69
 3at9r55j	rule	language/elab	k1v34afz	r_what_no_type_shows_is_owed	5fe0dd94
 3av5grfb	op	language/core	7azc4gd2	values_read	98fcd170
-3aw606qh	enum	language/prove		GoalForm	03a74af6
+3aw606qh	enum	language/prove		GoalForm	f53cb1c7
 3azcd486	section	language/solve		solve_ask	a2facb69
 3b7nswc8	case	language/sema	5fjxp61b		f573d86a
 3bdxcw0p	section	model		what_a_whole_trace_shows	a2facb69
@@ -3339,7 +3340,7 @@ crwd4fam	fn	foundation/form		phrase	26f9170e
 crz9v1jk	fn	language/lang_derive		flat	b3216eea
 cs23hxdr	case	docs/crates_map	dv9b33mx		fb19227b
 cs2k1rzg	record	language/interp		Body	3e5a1529
-cskr8jdx	record	language/prove		Goal	63a7407b
+cskr8jdx	record	language/prove		Goal	4ebe197a
 csm319xa	const	language/base		close_mark	d4165f33
 csmd98wy	fn	foundation/os		followed	db0630e6
 csxvekry	rule	language/core		r_naming_a_value_makes_a_term_deeper_than_it	ac094f4c
@@ -4643,7 +4644,7 @@ hrygwq4g	op	language/check	6h9jdgpy	costliness	bf58e4eb
 hs3x1mkd	fn	language/syntax		holds	ac6ed2f3
 hsacd4c1	op	language/solve	9wkfe3dh	withholds	9189cd0a
 hscz5388	record	language/check		Draft	f91c455f
-hsw27atd	fn	language/prove		in_turn	6882ffab
+hsw27atd	fn	language/prove		in_turn	1f2f0742
 ht18s5m4	fn	language/lang_derive		unless_refused	a5913cd8
 ht26z5ga	record	model		TraceReport	8a8e6021
 ht2gsd0j	section	foundation/os		processes_of_this_machine	a2facb69
@@ -5309,6 +5310,7 @@ mc0k2h57	rule	language/syntax		a_minus_stands_against_only_what_it_negates	be668
 mc4d077e	op	model	2xf1f92t	is_complete	6254cc97
 mchn0b4d	rule	language/names		r_a_word_no_vocabulary_claims_is_a_fault	a53da034
 mcmy3tzq	fn	language/deliverables		plain_word	b6dbb868
+mcngdrr7	rule	language/prove		what_the_bodies_named_say_is_so	dc3e47ad
 md18h2bj	case	language/types	m0px9029		e058757e
 md4e88zn	op	language/edits	stg67ejk	fmt_written	48255e04
 md782aex	provided	language/base	bbmyfp7m		24e083a6
@@ -7555,6 +7557,7 @@ ws20vm6h	fn	language/syntax		errors	01345cde
 ws30wypk	const	language/base		crate_file	71f7f912
 ws7cembj	op	language/sema	hprf5ggf	sound	580d770d
 ws9y9vwm	case	language/types	m0px9029		eb2cb56b
+wsj3dbwy	fn	language/prove		by_the_bodies_named	f88b2e3b
 wsq5d9r7	fn	language/terms		defaults_of	ee27ca02
 wssvt5by	fn	language/sema		is_near	a12823ea
 wt0kx9gk	case	docs/crates_map	dv9b33mx		74b86798

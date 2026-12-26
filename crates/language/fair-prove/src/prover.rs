@@ -12,7 +12,9 @@ use fair_interp::eval::{Eval, Met};
 use fair_interp::interp::handles::Given;
 use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::readback::{OpenValues, ReadBack};
-use fair_interp::interp::session::{Interpreting, OverDesign, OverMachine, SkolemPlan, Trusted};
+use fair_interp::interp::session::{
+    Bodies, Interpreting, OverDesign, OverMachine, SkolemPlan, Trusted,
+};
 use fair_interp::interp::theory::{Theory as _, World};
 use fair_sema::model::declared::{Declared, ObligationRef, kind};
 use fair_sema::model::handles::{Branded, MachineRef, Own, State, StepRef, StepTaking};
@@ -208,6 +210,12 @@ pub(crate) fn contract(rule: Declared<'_, kind::Rule>) -> Result<Contract<'_>, N
     NoTerm::opened(rule.open(), rule.any())
 }
 
+/// Whether the rule `rule` reads a place that may change, so that it is asked
+/// to hold in some state.
+pub(crate) fn reads_state(rule: Contract<'_>) -> bool {
+    (rule.when().into_iter().chain([rule.then()])).any(TermRef::reads_state)
+}
+
 /// The solver's work that takes as long as one step of [`Shows`].
 const SOLVER_WORK_A_STEP: u64 = 20;
 
@@ -325,6 +333,8 @@ struct BySolver<'p, 'a> {
     /// The rules known to follow from bodies and contracts, so that one the
     /// goal is not given is no doubt.
     shown: &'p [Declared<'a, kind::Rule>],
+    /// The definitions the goal is asked by, where it is not by each it reads.
+    bodies: Option<&'p Bodies<'a>>,
 }
 
 /// How the guard of each case asked so far lets it be taken.
@@ -411,6 +421,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             limit: prover.limits.work_budget(),
             trusted,
             shown: &[],
+            bodies: None,
         }
     }
 
@@ -486,6 +497,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                     limit: self.limit,
                     trusted: Trusted::All,
                     shown: &[],
+                    bodies: None,
                 };
                 for dep in deps.callees {
                     if !child.is_return_verified(dep) {
@@ -573,6 +585,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
         let asking = BySolver {
             budget: &budget,
             shown: &[],
+            bodies: None,
             ..*self
         };
         let is_shown = rule.given_law().is_some_and(|contract| {
@@ -821,10 +834,12 @@ impl<'p, 'a> BySolver<'p, 'a> {
         self.solve(|w| match goal {
             StepGoal::Keeps(asked) => {
                 let mut s = Interpreting::across(within, asked.held, self.trusted)?;
+                s.read_by(self.bodies);
                 lower::across::keeps(w, &mut s)
             }
             StepGoal::Instances(asked) => {
                 let mut s = Interpreting::across(within, asked.member, self.trusted)?;
+                s.read_by(self.bodies);
                 lower::across::keeps(w, &mut s)
             }
             StepGoal::StillMeets(asked) => {
@@ -957,6 +972,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 limit: self.limit,
                 trusted: self.trusted,
                 shown: self.shown,
+                bodies: self.bodies,
             };
             return child.meets_with_active(goal);
         }
@@ -966,6 +982,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
     fn meets_with_active(&self, goal: &Meets<'a>) -> Concluding<'a> {
         self.solve(|w| {
             let mut s = Interpreting::over(self.within, self.trusted);
+            s.read_by(self.bodies);
             let asked = s.meets(goal.obligation, w.domain());
             w.decide(&mut s, asked, |read, _| {
                 Witness::broken(read.meets(goal.obligation), || read.named())
@@ -982,6 +999,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 let Some(mut s) = Interpreting::across_definition(within, of, self.trusted)? else {
                     return Ok(None);
                 };
+                s.read_by(self.bodies);
                 lower::across::definition_keeps(w, &mut s).map(Some)
             });
             if let Some(decided) = across.transpose() {
@@ -995,6 +1013,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 own => own,
             };
             let mut s = Interpreting::over(self.within, trusted);
+            s.read_by(self.bodies);
             let asked = s.inputs(&trial, w.domain());
             w.decide(&mut s, asked, |read, _| match read.tried(&trial)? {
                 Some(inputs) => Ok(Witness::Inputs(inputs, read.named_calls())),
@@ -1029,11 +1048,20 @@ impl<'p, 'a> BySolver<'p, 'a> {
         let contract = contract(goal.rule)?;
         // A rule that reads no state reads holes and contracts alone, and
         // holds for every value they admit.
-        let reads_state =
-            (contract.when().into_iter().chain([contract.then()])).any(TermRef::reads_state);
+        let reads_state = reads_state(contract);
         let skolem = (!reads_state)
             .then(|| Interpreting::<Solving<'_, '_, '_>, OverDesign>::skolem_plan(contract))
             .flatten();
+        if self.bodies.is_some() {
+            if goal.rule.stated_law().is_none() {
+                return self.implied(contract, skolem.as_ref(), false, self.trusted);
+            }
+            // A law that bodies do not imply is no broken one.
+            return match self.implied(contract, skolem.as_ref(), false, Trusted::Shown) {
+                Ok(Concluded::Breaks(_)) => Err(NoTerm::UNCONFIRMED),
+                said => said,
+            };
+        }
         if goal.rule.stated_law().is_none() {
             if let Some(start) = goal.beside(self.within.model()) {
                 return self.starts_in(goal.rule, &start);
@@ -1507,6 +1535,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
     ) -> Concluding<'a> {
         self.solve(|w| {
             let mut s = Interpreting::over(self.within, trusted);
+            s.read_by(self.bodies);
             if let Some(plan) = &skolem {
                 let asked = s.rule_truth_skolem(plan, w.domain());
                 return w.decide(&mut s, asked, |read, _| {
@@ -1538,9 +1567,14 @@ impl<'p, 'a> BySolver<'p, 'a> {
 
 /// What shows that a goal holds where the solver does not decide it.
 pub trait Shows<'m> {
-    /// What of all `goal` is given shows it in at most `steps` steps, none
-    /// where nothing does.
-    fn shows(&self, goal: &Goal<'m>, steps: u64) -> Option<Vec<Given<'m>>>;
+    /// What of all `goal` is given shows it in at most `steps` steps, its calls
+    /// read by `bodies` alone where it is some; none where nothing does.
+    fn shows(
+        &self,
+        goal: &Goal<'m>,
+        bodies: Option<&Bodies<'m>>,
+        steps: u64,
+    ) -> Option<Vec<Given<'m>>>;
 }
 
 /// The prover over one design's interpretation: each goal form decided by
@@ -1818,14 +1852,64 @@ impl<'a> Prover<'a> {
         })
     }
 
-    /// What the tactics say of `goal`: the solver in a share of its work, then
-    /// what else shows a goal, then the solver in all of its work.
+    /// What the solver decides of `goal` by the bodies of the definitions `via
+    /// holds_by` names on the rule or the body it is of, where it names some: a
+    /// call of any other gives any value. A model that breaks the goal is read by
+    /// every body, so one that rests on such a value decides nothing.
+    fn by_named(&self, goal: &Goal<'a>) -> Result<Option<Verdict<'a>>, Reported> {
+        let mut named = (small::named_on(goal)).map_or_default(|of| of.holds_by());
+        if named.is_empty() {
+            return Ok(None);
+        }
+        // A rule under a function is of what its body gives.
+        if let GoalForms::ForInputs(goal) = &goal.0 {
+            named.push(goal.function().any());
+        }
+        let bodies = Bodies::from(named);
+        if let Some(shown) = self.compared(goal, Some(&bodies)) {
+            return Ok(Some(shown));
+        }
+        crate::profile::set_tactic("named");
+        let (verdict, _) = self.ruled(self.limits.work_budget(), |budget, trusted| {
+            let by = BySolver {
+                bodies: Some(&bodies),
+                ..BySolver::over(self, budget, trusted)
+            };
+            match &goal.0 {
+                GoalForms::Meets(goal) => by.meets(goal),
+                GoalForms::Holds(goal) => by.holds(*goal),
+                GoalForms::ForInputs(goal) => by.for_inputs(goal),
+                GoalForms::Step(goal) => by.step(goal),
+                _ => Err(NoTerm::NO_TACTIC),
+            }
+        })?;
+        Ok(matches!(verdict, Verdict::Concluded(_)).then_some(verdict))
+    }
+
+    /// That `goal` holds, its calls read by `bodies` alone where it is some, by
+    /// what else shows a goal.
+    fn compared(&self, goal: &Goal<'a>, bodies: Option<&Bodies<'a>>) -> Option<Verdict<'a>> {
+        let steps = self.limits.shown_steps();
+        let used = self.shown_by.as_ref()?.shows(goal, bodies, steps)?;
+        crate::profile::set_tactic("compared");
+        let used: Vec<Source<'a>> = used.into_iter().map(Source::Given).collect();
+        Some(Verdict::Concluded(Concluded::Holds(Evidence::proved(
+            &used,
+        ))))
+    }
+
+    /// What the tactics say of `goal`: the solver by the definitions `via
+    /// holds_by` names, then in a share of its work by every one, then what else
+    /// shows a goal, then the solver in all of its work.
     fn in_turn(&self, goal: &Goal<'a>) -> Result<Verdict<'a>, Reported> {
+        if let Some(decided) = self.by_named(goal)? {
+            return Ok(decided);
+        }
         let ruled = |work: u64| self.ruled(work, |by, trusted| self.rule(goal, by, trusted));
         let whole = self.limits.work_budget();
-        let Some(shown_by) = &self.shown_by else {
+        if self.shown_by.is_none() {
             return Ok(ruled(whole)?.0);
-        };
+        }
         let share = (whole / FIRST_SHARE).max(1);
         let (first, left) = ruled(share)?;
         let is_solved = left < share;
@@ -1846,12 +1930,8 @@ impl<'a> Prover<'a> {
         if (!first.is_open() && !is_short) || is_unmet {
             return Ok(first);
         }
-        if let Some(used) = shown_by.shows(goal, self.limits.shown_steps()) {
-            crate::profile::set_tactic("compared");
-            let used: Vec<Source<'a>> = used.into_iter().map(Source::Given).collect();
-            return Ok(Verdict::Concluded(Concluded::Holds(Evidence::proved(
-                &used,
-            ))));
+        if let Some(shown) = self.compared(goal, None) {
+            return Ok(shown);
         }
         if is_solved {
             return Ok(ruled(whole)?.0);

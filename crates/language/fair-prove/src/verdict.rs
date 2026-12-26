@@ -152,6 +152,13 @@ impl<'m> Decided<'m> {
             ),
             Verdict::Concluded(Concluded::Holds(_)) => CitedText::new().text("it holds"),
             Verdict::Undecided(why) => match &self.goal.0 {
+                GoalForms::Meets(asked) => CitedText::new()
+                    .text("not decided whether a value keeps the refinement ")
+                    .cite(asked.obligation.stated_by().path())
+                    .text(" states, which ")
+                    .then(&asked.obligation.asked_by())
+                    .text(" asks: ")
+                    .then(&why.reason()),
                 GoalForms::Step(step) => CitedText::new()
                     .text("not decided whether ")
                     .then(&step.asked())
@@ -172,8 +179,7 @@ impl<'m> Decided<'m> {
                     .then(&ends.asked())
                     .text(": ")
                     .then(&why.reason()),
-                GoalForms::Meets(_)
-                | GoalForms::ForInputs(_)
+                GoalForms::ForInputs(_)
                 | GoalForms::Narrows(_)
                 | GoalForms::Describes(_)
                 | GoalForms::Disjoint(_)
@@ -185,10 +191,24 @@ impl<'m> Decided<'m> {
                 | GoalForms::OverDeclared(_)
                 | GoalForms::Answers(_)
                 | GoalForms::Reach(_) => CitedText::new().text("not decided: ").then(&why.reason()),
-            },
+            }
+            .text(self.hinted(why)),
             Verdict::Faulted(fault) => CitedText::new()
                 .text("the checker failed to ask it: ")
                 .then(fault),
+        }
+    }
+
+    /// What to write so that this goal, which is not decided for `why`, can be:
+    /// nothing where the definitions it is asked by make no difference.
+    fn hinted(&self, why: &Blocker<'m>) -> &'static str {
+        let of = crate::small::named_on(&self.goal).filter(|_| why.is_of_work());
+        match of.map(|of| of.holds_by().is_empty()) {
+            None => "",
+            Some(true) => {
+                "; name the functions and ops whose bodies show it by `via holds_by { bodies = { … } }` under it"
+            }
+            Some(false) => "; what `via holds_by` names does not show it",
         }
     }
 

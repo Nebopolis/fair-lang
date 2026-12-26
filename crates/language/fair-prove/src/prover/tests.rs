@@ -1433,3 +1433,51 @@ fn a_size_whose_values_pass_the_work_limit_is_not_taken_as_checked() {
         .expect("decides");
     assert_eq!(decided.ruling(), Ruling::Undecided(BlockerKind::UpTo));
 }
+
+/// A set of what a part reads, and of what its readers read, which one rule
+/// relates: `named` alone when it says so by `via holds_by`.
+fn related_parts(named: &str) -> String {
+    format!(
+        "# fair\n\
+        use std.graph\n\
+        use std.sets\n\
+        type node_id = text where length(self) = 8\n\
+        record part {{ id: node_id }}\n\
+        fn through(at: node_id, refs: set[graph.edge[node_id]]) → set[node_id] = graph.reach(refs, {{ at }})\n\
+        fn readers(at: node_id, refs: set[graph.edge[node_id]]) → set[node_id] = graph.reach(\n\
+        \x20\x20each e ∈ refs · graph.edge {{ from = e.to, to = e.from }},\n\
+        \x20\x20{{ at }}\n\
+        )\n\
+        fn related(parts: set[part], at: node_id, refs: set[graph.edge[node_id]]) → set[node_id] = sets.union_all(\n\
+        \x20\x20each p ∈ parts where p.id ∈ readers(at, refs) · through(p.id, refs)\n\
+        )\n\
+        rule r_reads must then (\n\
+        \x20\x20∀ parts ∈ set[part] · ∀ p ∈ parts · ∀ at ∈ node_id · ∀ refs ∈ set[graph.edge[node_id]]\n\
+        \x20\x20· p.id ∈ readers(at, refs) ⇒ through(p.id, refs) ⊆ related(parts, at, refs)\n\
+        )\n{named}"
+    )
+}
+
+#[test]
+fn a_rule_is_decided_by_the_bodies_it_names_in_less_work_than_by_each() {
+    use std::num::NonZeroU64;
+
+    use crate::ProverLimits;
+
+    let decided = |named: &str| {
+        let text = related_parts(named);
+        let design = fixture::design(&[("a/x.fair", text.as_str())]);
+        let rule = (design.model().declared_by_design::<kind::Rule>())
+            .next()
+            .expect("one rule");
+        let work = NonZeroU64::new(12_000).expect("some");
+        let decided = Prover::over(&design.interpreted)
+            .with_limits(ProverLimits::defaults().with_work_budget(work))
+            .decide(Goal::from(Holds { rule }))
+            .expect("decides");
+        decided.decision()
+    };
+    assert_eq!(decided(""), Decision::Undecided);
+    let named = "  via holds_by { bodies = { related } }\n";
+    assert_eq!(decided(named), Decision::Holds);
+}
