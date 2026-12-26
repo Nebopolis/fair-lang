@@ -85,8 +85,8 @@ type Called = (Computed, BTreeSet<EvalValue>, Seen);
 #[derive(Clone)]
 pub(crate) struct Case<'m> {
     reads: Rc<RefCell<Reads>>,
-    /// How many more steps evaluation may take, each a read of a value's part
-    /// or a call.
+    /// How many more steps evaluation may take, each a read of a term or of a
+    /// value's part, or a call.
     left: Rc<Cell<u64>>,
     /// The values it gives, none for a reading that records alone.
     values: Option<Rc<RefCell<Values<'m>>>>,
@@ -346,7 +346,7 @@ impl Case<'_> {
     }
 
     /// Whether no step is left.
-    fn spent(&self) -> bool {
+    pub(super) fn spent(&self) -> bool {
         self.left.get() == 0
     }
 
@@ -617,7 +617,7 @@ pub(super) enum Allowed {
 /// alone meets what is stated of it alone.
 pub(super) fn allowed(within: &Interpreted, gave: &[Gave], but: Option<RuleId>) -> Allowed {
     /// The most steps this takes.
-    const STEPS: u64 = 1 << 18;
+    const STEPS: u64 = 1 << 20;
     /// The largest size it is asked at, where a type has more values.
     const LARGEST: usize = 3;
     let laws = within.laws();

@@ -879,11 +879,9 @@ impl<'m> Values<'m> {
         let mut each = self.known(ty, bare);
         let held = self.now.held.iter().map(|(held, _)| held);
         let held: BTreeSet<EvalValue> = held.chain(seen).cloned().collect();
-        for one in self.of_type(ty, &held) {
-            if !each.contains(&one) {
-                each.push(one);
-            }
-        }
+        let known: BTreeSet<EvalValue> = each.iter().cloned().collect();
+        let held = self.of_type(ty, &held).into_iter();
+        each.extend(held.filter(|one| !known.contains(one)));
         each
     }
 
@@ -1000,8 +998,9 @@ impl<'m> Values<'m> {
             .filter(|one| self.is_leaf_of(bare, one))
             .cloned()
             .collect();
+        let mut had: BTreeSet<EvalValue> = each.iter().cloned().collect();
         for (of, one) in &self.now.met {
-            if *of == bare && !each.contains(one) {
+            if *of == bare && had.insert(one.clone()) {
                 each.push(one.clone());
             }
         }
