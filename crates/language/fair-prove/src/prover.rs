@@ -241,19 +241,18 @@ impl ProverLimits {
         self.work_budget() / SOLVER_WORK_A_STEP
     }
 
-    /// The most steps evaluation takes to compute a goal the solver leaves
-    /// open at its small values.
+    /// The most terms evaluation reads to compute a goal the solver leaves open
+    /// at its small values, or along small runs.
     pub(crate) const fn steps(self) -> u64 {
-        self.work_budget() / 64
-    }
-
-    /// The most it takes to ask such a goal of the runs of a machine, each of
-    /// whose states is gone on from.
-    pub(crate) const fn run_steps(self) -> u64 {
         self.work_budget() / 16
     }
 
-    /// The most steps it takes for a goal stated to be checked up to a size.
+    /// The most it reads to find a run that takes a step: one is enough.
+    pub(crate) const fn taken_steps(self) -> u64 {
+        self.steps() / 4
+    }
+
+    /// The most it reads for a goal stated to be checked up to a size.
     pub(crate) const fn stated_steps(self) -> u64 {
         self.work_budget() / 4
     }
@@ -680,34 +679,35 @@ impl<'p, 'a> BySolver<'p, 'a> {
 
     /// Whether the rules of the calls of a step of a machine, or of one
     /// call of a writing definition as the step of its op, can all hold from
-    /// every state where the step can make them.
-    fn can_take(&self, goal: &CanTake<'a>) -> Concluding<'a> {
+    /// every state where the step can make them. `is_taken` says that a run
+    /// takes it, so that they can where the solver leaves it open.
+    fn can_take(&self, goal: &CanTake<'a>, is_taken: bool) -> Concluding<'a> {
         let within = self.within;
         let checks = std::cell::RefCell::new(Vec::new());
         let is_open = std::cell::Cell::new(false);
         let first = self.solve(|w| match goal.step {
             goal::Taken::Machine(step) => {
                 let mut s = Interpreting::across(within, step, self.trusted)?;
-                let decided = lower::across::can_take(w, &mut s)?;
+                let decided = lower::across::can_take(w, &mut s);
                 is_open.set(s.may_be_unordered());
-                if matches!(decided, Concluded::Holds(Evidence::Satisfied)) {
-                    *checks.borrow_mut() = s.call_checks();
-                }
-                Ok(decided)
+                *checks.borrow_mut() = s.call_checks();
+                decided
             }
             goal::Taken::Definition(answer) => {
                 let of = (answer, answer);
                 let Some(mut s) = Interpreting::across_definition(within, of, self.trusted)? else {
                     return Err(NoTerm::NO_TACTIC);
                 };
-                let decided = lower::across::definition_can_take(w, &mut s)?;
+                let decided = lower::across::definition_can_take(w, &mut s);
                 is_open.set(s.may_be_unordered());
-                if matches!(decided, Concluded::Holds(Evidence::Satisfied)) {
-                    *checks.borrow_mut() = s.call_checks();
-                }
-                Ok(decided)
+                *checks.borrow_mut() = s.call_checks();
+                decided
             }
-        })?;
+        });
+        let first = match first {
+            Err(NoTerm::Undecided(_)) if is_taken => Concluded::Holds(Evidence::Satisfied),
+            first => first?,
+        };
         // What a step leaves says nothing where the order of its calls is not said.
         if is_open.get() {
             let ordered = self.solve(|w| match goal.step {
@@ -1255,6 +1255,21 @@ impl<'p, 'a> BySolver<'p, 'a> {
     }
 }
 
+/// What `ask` decides in `work`, and the work left: resting on what the
+/// design states, and then on what functions promise of each other too.
+fn ruled<'a>(
+    work: u64,
+    ask: impl Fn(&Cell<u64>, Trusted) -> Concluding<'a>,
+) -> Result<(Verdict<'a>, u64), Reported> {
+    let budget = Cell::new(work);
+    let mut said = ask(&budget, Trusted::All);
+    if let Err(NoTerm::Undecided(Blocker::LeftOut(_))) = said {
+        said = ask(&budget, Trusted::Promises);
+    }
+    let verdict = said.map(Verdict::Concluded).or_else(NoTerm::verdict);
+    verdict.map(|verdict| (verdict, budget.get()))
+}
+
 /// What shows that a goal holds where the solver does not decide it.
 pub trait Shows<'m> {
     /// What of all `goal` is given shows it in at most `steps` steps, none
@@ -1428,6 +1443,16 @@ impl<'a> Prover<'a> {
             None => None,
         };
         let mut verdict = self.in_turn(&goal)?;
+        if let GoalForms::CanTake(asked) = &goal.0
+            && let goal::Taken::Machine(step) = asked.step
+            && matches!(&verdict, Verdict::Undecided(why) if !matches!(why, Blocker::Unmet(_)))
+            && small::is_taken(step, self.within, self.limits.taken_steps())
+        {
+            let ruled = ruled(self.limits.work_budget(), |budget, trusted| {
+                BySolver::over(self, budget, trusted).can_take(asked, true)
+            });
+            verdict = ruled?.0;
+        }
         if let Verdict::Concluded(Concluded::Holds(Evidence::Stated { fits, .. })) = &mut verdict
             && let Fits::Undecided(why) = fits
             && let Some(found) = small::fits(&goal, self.within, self.limits, why)
@@ -1482,15 +1507,7 @@ impl<'a> Prover<'a> {
     /// What the tactics say of `goal`: the solver in a share of its work, then
     /// what else shows a goal, then the solver in all of its work.
     fn in_turn(&self, goal: &Goal<'a>) -> Result<Verdict<'a>, Reported> {
-        let ruled = |work: u64| {
-            let budget = Cell::new(work);
-            let mut said = self.rule(goal, &budget, Trusted::All);
-            if let Err(NoTerm::Undecided(Blocker::LeftOut(_))) = said {
-                said = self.rule(goal, &budget, Trusted::Promises);
-            }
-            let verdict = said.map(Verdict::Concluded).or_else(NoTerm::verdict);
-            verdict.map(|verdict| (verdict, budget.get()))
-        };
+        let ruled = |work: u64| ruled(work, |budget, trusted| self.rule(goal, budget, trusted));
         let whole = self.limits.work_budget();
         let Some(shown_by) = &self.shown_by else {
             return Ok(ruled(whole)?.0);
@@ -1655,7 +1672,7 @@ impl<'a> Prover<'a> {
             GoalForms::ForInputs(goal) => solver().for_inputs(goal),
             GoalForms::Starts(goal) => solver().starts(goal),
             GoalForms::LeftWithin(goal) => solver().left_within(goal),
-            GoalForms::CanTake(goal) => solver().can_take(goal),
+            GoalForms::CanTake(goal) => solver().can_take(goal, false),
             GoalForms::Reach(goal) => solver().reach(*goal),
             GoalForms::Step(goal) => solver().step(goal),
         }

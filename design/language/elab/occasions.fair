@@ -110,6 +110,18 @@ rule r_a_pattern_binds_names_only_where_it_stands_alone must then (
   )
 )
 
+section what_a_transition_is_on
+
+enum EventFault = unread | no_type_on_the_line
+fn event_fault(type_on_the_line: Sym?, pattern_reads: bool) → EventFault?
+  | _, false → EventFault.unread
+  | none, true → EventFault.no_type_on_the_line
+  | _, true → none
+rule r_a_transition_takes_an_event_only_where_its_machines_line_names_their_type must then (
+  ∀ on_the_line ∈ Sym?
+  · ∀ is_read ∈ bool · event_fault(on_the_line, is_read) = none ⇔ on_the_line ≠ none ∧ is_read
+)
+
 section how_many_names_a_binder_takes
 
 enum Binding = every | some | `count` | `sum` | `each` | least | greatest
