@@ -9,7 +9,7 @@ use fair_base::{Cited, CitedText};
 
 use crate::eval::{Evaluator, Locals, Met, Vocabulary};
 use crate::moment::Moment;
-use fair_names::symbols::{Group as _, Sym, ValueId};
+use fair_names::symbols::{Group as _, RuleId, Sym, ValueId};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, ObligationRef, Promised, kind};
 use fair_sema::model::handles::{DefinitionRefinement, Kept, Own, Refinement, State, States};
@@ -55,10 +55,20 @@ pub struct BreakingInputs<'m> {
     pub result: ModelValue<'m>,
 }
 
-/// One value a model gave a call a goal made outside a binder, of each
-/// thing it read as an application.
+/// What each call of a thing no body gives is held to.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(super) enum Pin {
+    /// One value at every argument.
+    Value(EvalValue),
+    /// What this equation of the rule, by its place among those that define
+    /// something, says it gives.
+    Law(RuleId, usize),
+}
+
+/// What a question holds the calls of what no body gives to: one value a
+/// model gave a call of each, or what the design's rules define it as.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
-pub struct OpenValues(pub(super) Vec<(ReadBy, EvalValue)>);
+pub struct OpenValues(pub(super) Vec<(ReadBy, Pin)>);
 
 impl OpenValues {
     /// Keeps the value of each thing called whose symbol `keep` keeps.
@@ -346,6 +356,12 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
             .map_err(|why| ModelNoValue::new(model, why))
     }
 
+    /// Whether `truth`, one of the session's own, holds in the model, where
+    /// the model tells.
+    pub fn is_held(&mut self, truth: &W::Truth) -> Option<bool> {
+        self.model.truth(truth)
+    }
+
     /// The value the model gives each peeled variable of `plan`, in order,
     /// where it gives each one.
     #[must_use]
@@ -372,7 +388,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
             }
         }
         let each = (applied.into_iter())
-            .filter_map(|(by, value)| Some((by, self.model.value(&value)?)))
+            .filter_map(|(by, value)| Some((by, Pin::Value(self.model.value(&value)?))))
             .collect();
         OpenValues(each)
     }

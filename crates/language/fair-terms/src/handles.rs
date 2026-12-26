@@ -1112,6 +1112,16 @@ impl<'b> TermRef<'b> {
         found
     }
 
+    /// Whether a value at or under the term owes something the body shows by
+    /// what holds where the term stands, so the term need not mean the same
+    /// anywhere else.
+    #[must_use]
+    pub fn rests_on_facts(self) -> bool {
+        let owing = (self.body.meets.iter()).filter(|owed| !owed.facts.is_empty());
+        let owing: Vec<TermId> = owing.map(|owed| owed.value).collect();
+        !owing.is_empty() && (self.descendants().iter()).any(|term| owing.contains(&term.id))
+    }
+
     fn peel(mut self) -> TermRef<'b> {
         loop {
             match self.raw_kind() {

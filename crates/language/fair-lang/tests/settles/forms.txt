@@ -176,6 +176,21 @@ fn added(xs: list[text], x: text) → list[text] = xs ++ [x]
     ⇒ (∀ i, j ∈ 0 .. length(result) - 1 · nth(result, i) = nth(result, j) ⇒ i = j)
   )
 
+=== d4_two_lists_in_pairs
+record field { own: text, size: int }
+fn sized(fs: list[field]) → list[(text, int)] = (
+  each f ∈ zip(fs, each f ∈ fs · f.own) · (f.1, f.0.size + 1)
+)
+rule t_named must then ∀ n ∈ int · (
+  sized([field { own = "a", size = n }, field { own = "b", size = 2 }]) = [("a", n + 1), ("b", 3)]
+)
+rule f_named must then ∀ n ∈ int · sized([field { own = "a", size = n }]) = [("a", n)]
+rule t_shorter must then ∀ a, b ∈ list[int] · length(zip(a, b)) ≤ length(a)
+rule t_as_long must then ∀ a, b ∈ list[int] · length(a) = length(b) ⇒ length(zip(a, b)) = length(a)
+rule f_as_long must then ∀ a, b ∈ list[int] · length(zip(a, b)) = length(a)
+rule t_from_both must then ∀ a, b ∈ list[int] · ∀ p ∈ zip(a, b) · p.0 ∈ a ∧ p.1 ∈ b
+rule f_every must then ∀ a, b ∈ list[int] · ∀ x ∈ a · ∃ p ∈ zip(a, b) · p.0 = x
+
 === e1_recursion_simple
 fn rev(xs: list[int]) → list[int]
   | [] → []
@@ -1376,6 +1391,38 @@ fn sums(n: int) → bool = ∀ k ∈ int · k + k ≠ n
   rule f_sums must then result
 fn nest(t: text, u: text) → bool = ∀ k ∈ text · ∀ j ∈ text · j ≠ k ∨ k ≠ u ∨ u = t
   rule f_nest must then result
+
+=== u10_a_rule_that_says_what_a_function_gives
+record cited { key: text }
+  op phrase(self) → text = "k" ++ self.key
+fn phrase_of[R](to: R) → text ∈ text
+rule t_phrase must then ∀ c ∈ cited · phrase_of(c) = c.phrase()
+fn doubled(n: int) → int ∈ int
+rule t_doubled must then ∀ n ∈ int · doubled(n) = 2 × n
+fn natural(n: int) → int ∈ int where 0 ≤ self
+rule f_natural must then ∀ n ∈ int · natural(n) = 2 × n
+fn bounded(n: int) → int ∈ int where 0 ≤ self
+rule t_bounded must then ∀ n ∈ int · 0 ≤ n ⇒ bounded(n) = 2 × n
+rule t_bounded_too must then ∀ n ∈ int · 3 ≤ n ⇒ bounded(n) ≥ 6
+fn above(n: int, m: int) → bool ∈ bool
+rule t_above must then ∀ n, m ∈ int · above(m, n) ⇔ m > n
+fn odd_one(n: int) → int ∈ int
+rule f_odd_one must then ∀ n ∈ int · odd_one(n) = n + 1
+rule f_odd_one_too must then ∀ n ∈ int · odd_one(n + 1) = n + 1
+fn next_of(n: int) → int ∈ int
+rule f_next_of must then ∀ n ∈ int · next_of(n) = next_of(n) + 1
+
+=== u11_a_fact_beside_one_a_body_reads
+const blanks: set[int] = {9, 10}
+fn trimmed(b: list[int]) → list[int] ∈ list[int] where self = [] ⇔ (∀ x ∈ b · x ∈ blanks)
+rule t_example must then ∀ b ∈ blanks · trimmed([b, 97]) = [97] ∧ trimmed([b, b]) = []
+fn cleaned(b: list[int]) → list[int] ∈ list[int] where self = [] ⇔ (∀ x ∈ b · x ∈ blanks)
+rule f_example must then ∀ b ∈ blanks · cleaned([b]) = [b]
+record wait { part: list[int] }
+  op next(self, more: list[int]) → list[int] = (
+    match trimmed(self.part ++ more) | [] → [0] | @x → x
+  )
+rule t_through must then ∀ w ∈ wait · ∀ more ∈ list[int] · w.next(more) ≠ []
 
 === v1_a_type_with_few_values_inside_one_with_no_end
 type small = int where self ∈ 0 .. 20

@@ -23,7 +23,7 @@ use crate::answer::{Checked, Defect, Limit, Unanswered, Unknown};
 use crate::axiom::{Axiom, Contained, Holder, Indexed, SeqMoved, Trimmed};
 use crate::extensional::{Alike, Extensional};
 use crate::model::{Eval, Reader, Valuation};
-use crate::store::head::{Moving, SeqOp, Symbol};
+use crate::store::head::{DecimalOp, Moving, SeqOp, Symbol};
 use crate::store::node::EqualityLeaf;
 use crate::store::sort::held::FnSym;
 use crate::store::sort::{SortForm, TermId};
@@ -113,6 +113,9 @@ pub(crate) enum Differs {
     TrimEndAt { trimmed: Trimmed, place: Holder },
     /// The sequence held not to contain another holds it from the place.
     ContainsAt { contains: Contained, place: Holder },
+    /// The decimal text holds at the place what stands there in no text of an
+    /// int.
+    Figure { text: TermId, place: Holder },
     /// Flattening a sequence of concrete length `count` disagrees with its elements.
     FlattenUnroll {
         flat: TermId,
@@ -339,6 +342,7 @@ impl Sequences {
                     .count_splits
                     .insert((spec.func, op_args[0], op_args[1])),
                 Moving::Join | Moving::Insert | Moving::Replace => true,
+                Moving::Singly(_) => false,
             };
             if emit {
                 self.unstated.push(Axiom::SeqCountMoved {
@@ -631,6 +635,36 @@ fn args_of<K: Clone + Eq + Hash>(store: &Store<K>, t: TermId) -> Option<&[TermId
     Some(store.app(t)?.args())
 }
 
+/// The first place where `elements`, which the model gives `t`, hold what the
+/// text of `t`'s int never holds there. None where `t` is no decimal text.
+fn odd_figure<K: Clone + Eq + Hash>(
+    store: &Store<K>,
+    held: &Reader<'_, K>,
+    t: TermId,
+    elements: &[Value],
+) -> Result<Option<usize>, Unanswered> {
+    let Some(app) = store.app(t) else {
+        return Ok(None);
+    };
+    let (Symbol::Decimal(decimal), Some(&n)) = (app.head(), app.args().first()) else {
+        return Ok(None);
+    };
+    if decimal.op != DecimalOp::Text {
+        return Ok(None);
+    }
+    let is_below = held.held(n)?.as_int().is_some_and(|n| n < 0);
+    Ok((elements.iter().enumerate()).position(|(at, element)| {
+        let Value::Char(figure) = element else {
+            return true;
+        };
+        if at == 0 && is_below {
+            *figure != '-'
+        } else {
+            !figure.is_ascii_digit()
+        }
+    }))
+}
+
 /// A symbolic index for `at` in `t`, propagated from any `at` term on `t`'s
 /// class or on an operand of a sequence operation in `t`'s class.
 fn symbolic_place<K: Clone + Eq + Hash>(
@@ -678,7 +712,7 @@ fn symbolic_place_moved<K: Clone + Eq + Hash>(
         store.constant(term).is_none().then_some(term)
     };
     Ok(match how {
-        Moving::Take => {
+        Moving::Take | Moving::Singly(_) => {
             let src = view_of(args[0])?;
             non_const(&src, at).map(Holder::Term)
         }
@@ -764,6 +798,26 @@ fn symbolic_place_moved<K: Clone + Eq + Hash>(
     })
 }
 
+/// That the count `app` of `seq` is that of its first `count` elements.
+///
+/// # Errors
+/// It is longer than a sequence whose count is unrolled.
+fn count_unrolled(
+    (app, seq): (TermId, TermId),
+    spec: SeqCount,
+    count: usize,
+) -> Result<Axiom, Unanswered> {
+    if count > MOST_COUNT_UNROLL {
+        return Err(Unknown::limit(Limit::Members).into());
+    }
+    Ok(Axiom::SeqCountUnroll {
+        app,
+        seq,
+        spec,
+        count,
+    })
+}
+
 /// The place of a view: the term an `at` reads it by, or the int.
 fn place(view: &View, at: usize) -> Holder {
     match view.places.get(&at) {
@@ -817,6 +871,14 @@ impl Refines for Sequences {
                 out.push(Differs::Agree { a, b, place: None });
             }
             let Some((op, args)) = store.seq_app(t) else {
+                if let Some(at) = odd_figure(store, held, t, &view.elements)? {
+                    let sym = symbolic_place(store, held, t, at, &mut view_of)?;
+                    let make = |place| Differs::Figure { text: t, place };
+                    out.push(match sym {
+                        Some(p) if !self.done.contains(&make(p)) => make(p),
+                        _ => make(place(&view, at)),
+                    });
+                }
                 continue;
             };
             let value = eval.value(t)?;
@@ -1118,8 +1180,13 @@ impl Refines for Sequences {
             let from = (0..=whole.len().saturating_sub(part.len()))
                 .find(|&at| whole.get(at..at + part.len()) == Some(part));
             if let (Some(at), true) = (from, part.len() <= whole.len()) {
-                let place = Holder::Int(i128::try_from(at).unwrap_or(i128::MAX));
-                out.push(Differs::ContainsAt { contains, place });
+                let sym = symbolic_place(store, held, contains.whole, at, &mut view_of)?;
+                let fallback = place(&*view_of(contains.whole)?, at);
+                let make = |place| Differs::ContainsAt { contains, place };
+                out.push(match sym {
+                    Some(p) if !self.done.contains(&make(p)) => make(p),
+                    _ => make(fallback),
+                });
             }
         }
         self.differs_counts(store, held, &mut eval, &mut view_of, &mut out)?;
@@ -1192,6 +1259,10 @@ impl Refines for Sequences {
                 contains,
                 place: place.term(store)?,
             },
+            Differs::Figure { text, place } => Axiom::DecimalFigure {
+                text,
+                place: place.term(store)?,
+            },
             Differs::FlattenUnroll { flat, lists, count } => {
                 Axiom::SeqFlattenUnroll { flat, lists, count }
             }
@@ -1240,17 +1311,7 @@ impl Refines for Sequences {
                 seq,
                 spec,
                 count,
-            } => {
-                if count > MOST_COUNT_UNROLL {
-                    return Err(Unknown::limit(Limit::Members).into());
-                }
-                Axiom::SeqCountUnroll {
-                    app,
-                    seq,
-                    spec,
-                    count,
-                }
-            }
+            } => count_unrolled((app, seq), spec, count)?,
             Differs::Extensional(alike) => {
                 let Alike(a, b) = self.tied.tie(alike);
                 Axiom::SeqExtensional(a, b)

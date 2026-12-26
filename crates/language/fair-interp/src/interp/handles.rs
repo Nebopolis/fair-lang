@@ -1375,8 +1375,8 @@ pub enum UnmeantKind<'m> {
     /// A design reason why the term has no meaning, in a reader's words.
     Unlowered(CitedText<Cited>),
     /// What another function promises of one the goal reads, which the goal
-    /// was not given, in a reader's words.
-    LeftOut(CitedText<Cited>),
+    /// was not given: the function, and why in a reader's words.
+    LeftOut(Declared<'m, kind::CallableDecl>, CitedText<Cited>),
 }
 
 impl<'m> Unmeant<'m> {
@@ -1404,9 +1404,13 @@ impl<'m> Unmeant<'m> {
             | Why::Unprovided(_)
             | Why::Nested(_)
             | Why::QuantifiedSend(..)
-            | Why::Unused(_)
             | Why::Grows(_) => UnmeantKind::Unlowered(words),
-            Why::LeftOut(_) => UnmeantKind::LeftOut(words),
+            // A rule under a function is part of what the function promises.
+            Why::Unused(rule) => match self.model.handle::<kind::Rule>(rule).callable() {
+                Some(under) => UnmeantKind::LeftOut(under, words),
+                None => UnmeantKind::Unlowered(words),
+            },
+            Why::LeftOut(by) => UnmeantKind::LeftOut(self.model.handle(by), words),
         }
     }
 

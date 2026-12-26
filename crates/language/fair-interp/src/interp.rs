@@ -31,6 +31,7 @@ pub mod recorded;
 pub mod session;
 mod sorts;
 mod step;
+mod suits;
 pub mod theory;
 pub mod trial;
 pub(crate) mod truths;

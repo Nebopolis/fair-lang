@@ -33,7 +33,7 @@ use fair_value::{EvalValue, Evaluated, Interim, NoValue, ProvidedValue, Value, V
 use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, Why};
 use super::laws::{Defined, Head, Injection, Moments};
 use super::machine::opened_rule;
-use super::readback::Unstated;
+use super::readback::{Pin, Unstated};
 use super::session::{
     BoundLocals, GaveRead, Inlined, Interpreting, Keeps, LocalBound, MadeAt, MadeFunc, MadeRead,
     Meaning, Meant, Opens, ReadAt, Session, StepGiven, Truthful,
@@ -154,6 +154,13 @@ fn args_as_read<'m, W: Theory<'m>>(
 fn known_args<'m, W: World<'m>>(args: &Passed<'m, W>) -> Option<Vec<EvalValue>> {
     let known: Option<Vec<Value>> = args.iter().map(|(_, arg)| arg.whole().cloned()).collect();
     leave_all(&known?).ok()
+}
+
+/// What one pin holds the value of a call to: that it is `same`, wherever the
+/// pin `says` something of the call's arguments.
+struct Held<T> {
+    says: T,
+    same: T,
 }
 
 impl<'m, W: World<'m>> Session<'m, W> {
@@ -877,15 +884,64 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     let meant = Meant::answer(w.set(&sort, values), ty, w)?;
                     return Ok((meant.clone(), meant));
                 }
+                if op == Op::Zip
+                    && let Some(meant) = self.zipped(args, ty, w)?
+                {
+                    return Ok((meant.clone(), meant));
+                }
                 let values = self.call_values(args, w)?;
                 let sort = self.sort_of(ty, w)?;
                 if let Some(read) = by_theory(op, &values, &sort, w) {
+                    // Few goals that read a text's characters rest on which they are.
+                    if op == Op::Chars && w.holds_back() {
+                        let applied = self.called_by_domain(t, of, args, w)?;
+                        let value = self.value(applied.0.clone(), w)?;
+                        w.hold_meaning(&value, &read, &sort);
+                        return Ok(applied);
+                    }
                     let meant = Meant::answer(read, ty, w)?;
                     return Ok((meant.clone(), meant));
                 }
             }
             self.called_by_domain(t, of, args, w)
         })
+    }
+
+    /// The pairs of the members of the two lists `args`, whatever each member
+    /// is. None where the members of one are not told apart.
+    fn zipped(
+        &mut self,
+        args: &Passed<'m, W>,
+        ty: TyId,
+        w: &mut W,
+    ) -> Result<Option<Meant<'m, W>>, Why> {
+        let [(_, left), (_, right)] = args.as_slice() else {
+            return Ok(None);
+        };
+        let (Some(left), Some(right)) = (self.items_of(left)?, self.items_of(right)?) else {
+            return Ok(None);
+        };
+        let pair = self.shape(ty)?.element();
+        let pair = pair.ok_or(Why::Fault(fair_value::CheckerFault::UnexpectedForm))?;
+        let pairs = left.into_iter().zip(right);
+        let pairs = pairs.map(|(left, right)| self.tuple_made(pair, vec![left, right], w));
+        let pairs = pairs.collect::<Result<Vec<_>, Why>>()?;
+        self.list_made(ty, pairs, w).map(Some)
+    }
+
+    /// Each member of `list`, known or not. None where they are not told apart.
+    fn items_of(&mut self, list: &Meant<'m, W>) -> Result<Option<Vec<Meant<'m, W>>>, Why> {
+        if let Some(parts) = list.listed() {
+            return Ok(Some(parts.iter().map(|part| part.meant.clone()).collect()));
+        }
+        let Some(known) = list.known_members() else {
+            return Ok(None);
+        };
+        let element = self.shape(list.ty)?.element();
+        let element = element.ok_or(Why::Fault(fair_value::CheckerFault::UnexpectedForm))?;
+        let known = known.into_iter();
+        let members = known.map(|one| Meant::known(Interim::Whole(one.clone()), element));
+        Ok(Some(members.collect()))
     }
 
     /// The value of a call of `of` at `args` that the interpreter does not fold, with
@@ -1304,14 +1360,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 value,
             });
         }
-        let pinned = (self.pins.iter())
-            .find(|(by, _)| *by == of)
-            .map(|(_, pin)| pin.clone());
-        if let Some(pin) = pinned {
-            let ty = self.resolved(t.ty());
-            let held = (self.write(&pin, ty, w))
-                .and_then(|pin| Meant::answer(pin, ty, w))
-                .and_then(|pin| self.equal(applied.clone(), pin, at, w));
+        if let Some(held) = self.pinned(t, of, args, &applied, w) {
             let given = Given::new(GivenOf::Pinned, None, self.model);
             self.assume(held, given, w);
         }
@@ -1333,6 +1382,96 @@ impl<'m, W: World<'m>> Session<'m, W> {
             self.assume(holds, given, w);
         }
         Ok(applied)
+    }
+
+    /// That `applied`, what the call `t` of `of` gives for `args`, is what
+    /// the question holds it to: the first that says something of `args`,
+    /// where several do. None where it holds `of` to nothing.
+    fn pinned(
+        &mut self,
+        t: TermRef<'m>,
+        of: ReadBy,
+        args: &Passed<'m, W>,
+        applied: &Meant<'m, W>,
+        w: &mut W,
+    ) -> Option<Truthful<'m, W>> {
+        let pins = self.pins.iter().filter(|(by, _)| *by == of);
+        let pins: Vec<Pin> = pins.map(|(_, pin)| pin.clone()).collect();
+        if pins.is_empty() {
+            return None;
+        }
+        let mut each = |s: &mut Self| {
+            let mut free = w.truth_of(true);
+            let mut all = Vec::with_capacity(pins.len());
+            for pin in &pins {
+                let Held { says, same } = match pin {
+                    Pin::Value(value) => {
+                        let ty = s.resolved(t.ty());
+                        let pin = Meant::answer(s.write(value, ty, w)?, ty, w)?;
+                        Held {
+                            says: w.truth_of(true),
+                            same: s.equal(applied.clone(), pin, t.at(), w)?,
+                        }
+                    }
+                    Pin::Law(rule, nth) => {
+                        let Some(said) = s.defined_as((*rule, *nth), args, applied, w)? else {
+                            continue;
+                        };
+                        said
+                    }
+                };
+                let here = w.and(free.clone(), says.clone());
+                all.push(w.implies(here, same));
+                let passed = w.not(says);
+                free = w.and(free, passed);
+            }
+            Ok(truths::all(all, w))
+        };
+        Some(each(self))
+    }
+
+    /// What the equation `nth` of those of `rule` that define something holds
+    /// `applied`, what `args` give, to. None where it is of values of other
+    /// types.
+    fn defined_as(
+        &mut self,
+        (rule, nth): (RuleId, usize),
+        args: &Passed<'m, W>,
+        applied: &Meant<'m, W>,
+        w: &mut W,
+    ) -> Result<Option<Held<W::Truth>>, Why> {
+        let contract = self.model.handle::<kind::Rule>(rule).given_law();
+        let plan = contract.map(super::forms::law_plan);
+        let unread = || Why::Fault(fair_value::CheckerFault::MalformedTerm);
+        let plan = plan.ok_or_else(unread)?;
+        let defines = plan.defines(self.model).into_iter().nth(nth);
+        let defines = defines.ok_or_else(unread)?;
+        if defines.takes.len() != args.len() {
+            return Err(unread());
+        }
+        let mut bound: BoundLocals<'m, W> = Vec::with_capacity(args.len());
+        let (mut vars, mut tys) = (Vec::with_capacity(args.len()), Vec::new());
+        for (at, (_, arg)) in defines.takes.iter().zip(args) {
+            let (local, ty, _) = plan.vars.get(*at).ok_or_else(unread)?;
+            if self.resolved(*ty) != self.resolved(arg.ty) {
+                return Ok(None);
+            }
+            vars.push(self.value(arg.clone(), w)?);
+            tys.push(*ty);
+            bound.push((*local, LocalBound::Value(arg.clone())));
+        }
+        let at = defines.gives.at();
+        let head = self.head().under(Opens::Law);
+        self.within((head, bound), Keeps::Reads, at, w, |s, w| {
+            let mut says = vec![s.each_of_its_type(&vars, &tys, at, w)?];
+            for guard in &plan.guards {
+                says.push(s.truth_term(*guard, w)?);
+            }
+            let gives = s.meant(defines.gives, w)?;
+            let same = s.equal(applied.clone(), gives, at, w)?;
+            let says = truths::all(says, w);
+            Ok(Some(Held { says, same }))
+        })
     }
 
     /// States in the goal's own scope each call of `unstated` at its

@@ -13,7 +13,7 @@ use fair_syntax::{LiteralPart, NodeRef};
 use fair_terms::{
     Arith, Atom as TermAtom, Binder, Binding, CallRef, Cond, Constructed, Domain, Fact,
     FieldSource, Form, HoleLimit, LocalRef, Logic, Op, Operation, Ordered, Owed,
-    Place as PlacePath, PlaceRoot, SetMade, TermRef, Undecided, Viewed, Written,
+    Place as PlacePath, PlaceRoot, ReadBy, SetMade, TermRef, Undecided, Viewed, Written,
 };
 use fair_types::kind::TyId;
 use fair_value::{Bound as Limit, Common, Interim, NoValue, Value};
@@ -21,6 +21,7 @@ use fair_value::{Bound as Limit, Common, Interim, NoValue, Value};
 use crate::eval::FRAMES;
 use crate::moment::Moment;
 use fair_sema::form::Valued;
+use fair_sema::model::Modelled;
 use fair_sema::model::place::{Place, Root};
 use fair_sema::term::Contract;
 
@@ -101,6 +102,59 @@ impl SkolemPlan<'_> {
     #[must_use]
     pub fn binds(&self) -> bool {
         !self.vars.is_empty()
+    }
+}
+
+/// An equation of a stated law that defines what no body gives: what a call
+/// of it gives, at each value of the variables the law binds.
+#[derive(Clone, Debug)]
+pub(super) struct Defines<'m> {
+    /// What is called.
+    pub(super) of: ReadBy,
+    /// For each argument of the call, which of the law's variables it is.
+    pub(super) takes: Box<[usize]>,
+    /// What the call gives.
+    pub(super) gives: TermRef<'m>,
+}
+
+impl<'m> SkolemPlan<'m> {
+    /// Each equation of the law that defines what no body gives. The call
+    /// takes each variable once, and neither what it gives nor a guard reads
+    /// what no body gives, so some function meets the equation.
+    pub(super) fn defines(&self, model: &'m Modelled) -> Vec<Defines<'m>> {
+        let is_open = |term: TermRef<'m>| !model.open_reads([term]).is_empty();
+        if self.guards.iter().any(|guard| is_open(*guard)) {
+            return Vec::new();
+        }
+        let place = |arg: &TermRef<'m>| {
+            let Form::Local(local) = arg.same_value().form() else {
+                return None;
+            };
+            self.vars.iter().position(|(var, ..)| *var == local)
+        };
+        let defined = |call: TermRef<'m>, gives: TermRef<'m>| {
+            let call = call.same_value();
+            let Form::Call(callee, _, args) = call.form() else {
+                return None;
+            };
+            let of = callee.read_by(model.signed().sigs())?;
+            let takes: Box<[usize]> = args.iter().map(place).collect::<Option<_>>()?;
+            let mut each = takes.to_vec();
+            each.sort_unstable();
+            let is_given = (model.open_reads([call]).iter()).any(|open| open.sym() == of.symbol());
+            (is_given && each.into_iter().eq(0..self.vars.len()) && !is_open(gives))
+                .then_some(Defines { of, takes, gives })
+        };
+        let equations = self.body.conjuncts().into_iter().filter_map(|one| {
+            let Form::Op(
+                Operation::Equal(_, _, [left, right]) | Operation::Logic(Logic::Iff, [left, right]),
+            ) = one.form()
+            else {
+                return None;
+            };
+            defined(left, right).or_else(|| defined(right, left))
+        });
+        equations.collect()
     }
 }
 
@@ -1217,13 +1271,22 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// `[a, b]`: the list the interpreter knows where each item is known, and else
     /// the domain's list of the items with its elements remembered.
     fn listed(&mut self, t: TermRef<'m>, items: &[TermRef<'m>], w: &mut W) -> Meaning<'m, W> {
-        let ty = t.ty();
-        let element = self.shape(ty)?.element();
-        let element = element.ok_or(Why::Fault(fair_value::CheckerFault::UnexpectedForm))?;
         let mut meant = Vec::with_capacity(items.len());
         for item in items {
             meant.push(self.meant(*item, w)?);
         }
+        self.list_made(t.ty(), meant, w)
+    }
+
+    /// The list of `ty` made of `meant`.
+    pub(super) fn list_made(
+        &mut self,
+        ty: TyId,
+        meant: Vec<Meant<'m, W>>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let element = self.shape(ty)?.element();
+        let element = element.ok_or(Why::Fault(fair_value::CheckerFault::UnexpectedForm))?;
         let fold = match all_known(&meant) {
             Some(values) => Fold::Known(known_of(
                 Value::List(values.into_iter().cloned().collect()),

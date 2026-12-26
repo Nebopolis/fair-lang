@@ -1252,6 +1252,21 @@ impl Verdict<'_> {
         };
         matches!(evidence, Evidence::Stated { .. })
     }
+
+    /// Whether the goal is such a law, and it is not decided whether it can
+    /// hold with what else the design states.
+    pub(crate) const fn fits_unknown(&self) -> bool {
+        let Verdict::Concluded(Concluded::Holds(evidence)) = self else {
+            return false;
+        };
+        matches!(
+            evidence,
+            Evidence::Stated {
+                fits: Fits::Undecided(_),
+                ..
+            }
+        )
+    }
 }
 
 impl<'m> Evidence<'m> {

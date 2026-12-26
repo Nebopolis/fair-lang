@@ -14,7 +14,7 @@ use crate::store::head::{
 };
 use crate::store::node::Chosen;
 use crate::store::sort::TermId;
-use crate::store::sort::held::{Data, FinSort, FnSym, Sort};
+use crate::store::sort::held::{Data, FinSort, FnSym, SeqSort, Sort};
 use crate::store::term::{SeqCount, SortUniverse, Store};
 use crate::store::value::Value;
 
@@ -98,6 +98,12 @@ pub(crate) enum Axiom {
     /// A decimal text is at least 1 long, and as long as the digits of
     /// the case its int is of, one more for a negative case.
     DecimalLength(TermId),
+    /// The int a decimal text is read back as is the one it is the text of,
+    /// so two ints with one text are one.
+    DecimalRead(TermId),
+    /// A decimal text's character at the place is a figure, or the `-` that
+    /// stands first where its int is below 0.
+    DecimalFigure { text: TermId, place: TermId },
     /// A sequence operation's element at a place within it.
     SeqElement { op: SeqMoved, place: TermId },
     /// Two sequences that are one have one length, or one element at the
@@ -404,6 +410,8 @@ impl Axiom {
             Axiom::SeqLength(_) => "SeqLength",
             Axiom::DecimalDigits { .. } => "DecimalDigits",
             Axiom::DecimalLength(_) => "DecimalLength",
+            Axiom::DecimalRead(_) => "DecimalRead",
+            Axiom::DecimalFigure { .. } => "DecimalFigure",
             Axiom::SeqElement { .. } => "SeqElement",
             Axiom::SeqAgree { .. } => "SeqAgree",
             Axiom::SeqWrittenAt { .. } => "SeqWrittenAt",
@@ -468,6 +476,8 @@ impl Axiom {
             | Axiom::SeqLength(_)
             | Axiom::DecimalDigits { .. }
             | Axiom::DecimalLength(_)
+            | Axiom::DecimalRead(_)
+            | Axiom::DecimalFigure { .. }
             | Axiom::SeqElement { .. }
             | Axiom::SeqAgree { .. }
             | Axiom::SeqWrittenAt { .. }
@@ -534,6 +544,8 @@ impl Axiom {
             | Axiom::DataRank(_)
             | Axiom::SeqLength(_)
             | Axiom::DecimalDigits { .. }
+            | Axiom::DecimalRead(_)
+            | Axiom::DecimalFigure { .. }
             | Axiom::SeqElement { .. }
             | Axiom::SeqAgree { .. }
             | Axiom::SeqWrittenAt { .. }
@@ -756,6 +768,12 @@ impl Axiom {
             Axiom::SeqLength(t) => seq_length(store, t)?,
             Axiom::DecimalDigits { text, case } => decimal_digits(store, text, case)?,
             Axiom::DecimalLength(text) => decimal_length(store, text)?,
+            Axiom::DecimalRead(text) => {
+                let (sort, n) = decimal_of(store, text)?;
+                let read = store.decimal_built(sort, DecimalOp::Read, text);
+                store.same(read, n)?
+            }
+            Axiom::DecimalFigure { text, place } => decimal_figure(store, text, place)?,
             Axiom::SeqElement { op, place } => seq_element(store, &op, place)?,
             Axiom::SeqAgree { a, b, place } => {
                 // `same_leaf` keeps the equality leaf that equality holds true even when `same` folds two differing literals to false.
@@ -1342,6 +1360,48 @@ fn decimal_length<K: Clone + Eq + Hash>(
     Ok(store.and(parts))
 }
 
+/// The sort of the decimal text `text`, and the int it is the text of.
+fn decimal_of<K: Clone + Eq + Hash>(
+    store: &Store<K>,
+    text: TermId,
+) -> Result<(SeqSort, TermId), Unanswered> {
+    let app = store.app(text).ok_or_else(misshapen)?;
+    let Symbol::Decimal(DecimalHead { text: sort, .. }) = app.head() else {
+        return Err(misshapen());
+    };
+    Ok((sort, *app.args().first().ok_or_else(misshapen)?))
+}
+
+/// The character of the decimal text `text` at `place`, as
+/// [`Axiom::DecimalFigure`] says.
+fn decimal_figure<K: Clone + Eq + Hash>(
+    store: &mut Store<K>,
+    text: TermId,
+    place: TermId,
+) -> Result<TermId, Unanswered> {
+    let (_, n) = decimal_of(store, text)?;
+    let (len, x) = (length(store, text)?, at(store, text, place)?);
+    let placed = within(store, place, len)?;
+    let zero = store.int(0);
+    let (is_first, below) = (store.same(place, zero)?, store.below(n, zero)?);
+    let is_signed = store.and([is_first, below]);
+    let minus = store.char('-');
+    let is_minus = store.same(x, minus)?;
+    let mut figures = Vec::with_capacity(10);
+    for figure in '0'..='9' {
+        let figure = store.char(figure);
+        figures.push(store.same(x, figure)?);
+    }
+    let is_figure = store.or(figures);
+    let unsigned = store.not(is_signed);
+    let (one, other) = (
+        store.implies(is_signed, is_minus),
+        store.implies(unsigned, is_figure),
+    );
+    let holds = store.and([one, other]);
+    Ok(store.implies(placed, holds))
+}
+
 /// The decimal text `text` stated by its digits where its int is of
 /// `case`, as [`Axiom::DecimalDigits`] says.
 fn decimal_digits<K: Clone + Eq + Hash>(
@@ -1418,7 +1478,7 @@ fn lengths<K: Clone + Eq + Hash>(
         }
         Moving::Take => return cut(store, true, (la, args[1]), (len, zero)),
         Moving::Drop => return cut(store, false, (la, args[1]), (len, zero)),
-        Moving::Replace => la,
+        Moving::Replace | Moving::Singly(_) => la,
         Moving::Insert => {
             let one = store.int(1);
             plus(store, la, one, 1)?
@@ -1649,6 +1709,8 @@ fn seq_count_moved<K: Clone + Eq + Hash>(
                 parts.push(store.implies(nonempty, head_eq));
             }
         }
+        // A count of its elements is of another sort than one of `a`'s.
+        Moving::Singly(_) => {}
     }
     let body = store.and(parts);
     Ok(if seq == op.t {
@@ -1772,7 +1834,17 @@ impl<K: Clone + Eq + Hash> Elements<'_, K> {
             Moving::Drop => self.dropped(),
             Moving::Replace => self.replaced(),
             Moving::Insert => self.inserted(),
+            Moving::Singly(_) => self.alone(),
         }
+    }
+
+    /// The one element of the sequence there, taken alone.
+    fn alone(&mut self) -> Result<TermId, Unanswered> {
+        let of = self.args[0];
+        let (sort, _) = self.store.element_sort(of).ok_or(Defect::UNREAD)?;
+        let there = at(self.store, of, self.place)?;
+        let one = self.store.listed(sort, &[there]);
+        Ok(self.store.same(self.x, one)?)
     }
 
     fn joined(&mut self) -> Result<TermId, Unanswered> {
@@ -1857,7 +1929,7 @@ mod tests {
     use crate::model::{Eval, Valuation};
     use crate::sets::{Every, SetsSame, Within};
     use crate::store::data::Data;
-    use crate::store::head::{Combine, Moving, SeqOp, SetOp, Symbol};
+    use crate::store::head::{Combine, DecimalOp, Moving, SeqOp, SetOp, Symbol};
     use crate::store::node::Node;
     use crate::store::node::Unfolds;
     use crate::store::sort::SortForm;
@@ -2287,7 +2359,13 @@ mod tests {
     /// sequences `[a, b, _]` and ints `[n, x, _]`.
     type Made = fn(&mut S, [TermId; 3], [TermId; 3]) -> TermId;
 
-    const MADE: [Made; 5] = [
+    const MADE: [Made; 6] = [
+        |store, [a, ..], _| {
+            let outer = store.seq_sort(store.sort(a));
+            store
+                .seq_op(SeqOp::Moves(Moving::Singly(outer)), &[a])
+                .unwrap()
+        },
         |store, [a, b, _], _| {
             let (sort, _) = store.element_sort(a).unwrap();
             store.join(sort, a, b)
@@ -2305,6 +2383,22 @@ mod tests {
                 .unwrap()
         },
     ];
+
+    /// The text of the first int, below 0 or not, and the second as a place.
+    #[test]
+    fn decimal_texts() {
+        let text = |store: &mut S| {
+            let sort = store.seq_sort(crate::Sort(SortForm::Char));
+            let [n, place, _] = ints(store);
+            (store.decimal_built(sort, DecimalOp::Text, n), place)
+        };
+        valid(|store| Axiom::DecimalRead(text(store).0));
+        valid(|store| Axiom::DecimalLength(text(store).0));
+        valid(|store| {
+            let (text, place) = text(store);
+            Axiom::DecimalFigure { text, place }
+        });
+    }
 
     #[test]
     fn sequences() {

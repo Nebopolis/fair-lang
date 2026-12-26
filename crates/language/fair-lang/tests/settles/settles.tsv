@@ -8,8 +8,6 @@ b5_rounding.t_pages	size
 b6_powers_and_remainders.t_odd	size
 b7_shares_of_a_total.t_share	size
 b8_a_ratio_among_the_ints_of_a_range.f_between	open	Each member of a long range is searched in turn.
-c2_text_joined_reads_one_way.t_one_way	size
-c3_text_within.t_passes_on	size
 c4_text_split_undoes_join.t_undoes	size
 c5_text_cleaned_twice.t_twice	size
 c6_lines_undo_join.t_back	size
@@ -18,6 +16,9 @@ c8_text_counted.t_adds	size
 c9_the_number_a_text_was_made_of.f_named	open	A model of the solver gives the text more letters than the check writes out.
 d2_list_neighbours.t_ends	size
 d3_list_no_repeats.t_added	size
+d4_two_lists_in_pairs.t_as_long	size
+d4_two_lists_in_pairs.t_from_both	size
+d4_two_lists_in_pairs.t_shorter	size
 e2_recursion_needs_a_helper.t_twice	size
 e3_recursion_with_a_running_total.t_moves_out	size
 e4_recursion_over_a_tree.t_twice	size
@@ -44,8 +45,8 @@ n1_undo.t_clean	open	`unwind` is not read.
 o2_function_std_does_not_compute.t_joins	given	std.git.ancestor		rule one_way must by assumption then ∀ x, y ∈ git.object_id · git.ancestor(x, y) ∧ git.ancestor(y, x) ⇒ x = y
 p3_a_silent_function.f_busy	given	state what it gives	fn load(n: int) → int	fn load(n: int) → int ∈ int
 s2_whole_history_of_edits.t_any_order	size
-t1_text_through_helpers.t_one_way	size
 t2_list_through_helpers.t_added	size
+u10_a_rule_that_says_what_a_function_gives.f_odd_one	given	state it of each call alone	odd_one(n + 1) = n + 1	odd_one(n) = n
 u6_what_another_promises_at_every_call.t_add	given	state it of that function	fn most → int ∈ int	fn most → int ∈ int where 0 ≤ self
 u7_facts_that_can_hold.t_back	size
 u7_facts_that_can_hold.t_next	size
