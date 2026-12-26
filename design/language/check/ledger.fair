@@ -164,7 +164,7 @@ fn compared(goal: Goal, steps: NonNeg) → list[Compared] ∈ list[Compared] whe
   ∨ goal.form ∈ { GoalForm.reached, GoalForm.leaves, GoalForm.ends, GoalForm.answers }
   ⇒ self = []
 )
-rule every_question_that_holds_shows_the_goal must by assumption then (
+rule every_question_that_holds_shows_the_goal must then (
   ∀ goal ∈ Goal
   · (
     ∀ steps ∈ NonNeg
@@ -175,7 +175,7 @@ rule every_question_that_holds_shows_the_goal must by assumption then (
     )
   )
 )
-rule a_question_uses_what_its_goal_may_rest_on must by assumption then (
+rule a_question_uses_what_its_goal_may_rest_on must then (
   ∀ goal ∈ Goal
   · (
     ∀ steps ∈ NonNeg

@@ -77,18 +77,9 @@ impl<'t> Stated<'t> {
         let (head, rest) = text[..next.next().unwrap_or(text.len())].split_once('(')?;
         let (name, generic) = head.split_at(head.find('[').unwrap_or(head.len()));
         let (params, rest) = rest.split_once(") → ")?;
-        let (gives, states) = if let Some((contract, _)) = rest.split_once("\n  given ") {
-            let (gives, contract) = contract.split_once(" ∈ ")?;
-            (gives, contract.split_once(" where ")?.1.to_owned())
-        } else {
-            let (gives, body) = rest.split_once(" = ")?;
-            let (_, rule) = body.split_once(" must by assumption ")?;
-            let states = match rule.strip_prefix("when ") {
-                Some(rule) => rule.replacen(" then ", " ⇒ ", 1),
-                None => rule.strip_prefix("then ")?.to_owned(),
-            };
-            (gives, states)
-        };
+        let (contract, _) = rest.split_once("\n  given ")?;
+        let (gives, contract) = contract.split_once(" ∈ ")?;
+        let states = contract.split_once(" where ")?.1.to_owned();
         Some(Stated {
             name,
             generic,

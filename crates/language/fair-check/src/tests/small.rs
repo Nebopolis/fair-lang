@@ -105,8 +105,9 @@ fn a_contract_at_every_key_is_given_at_the_calls_that_name_its_tables() {
             "{merged}fn asked(b: map[text, int], o: map[text, int]) = {says}\n  rule r must then result\n"
         );
         let codes = steps(&text).into_iter();
+        // Whether `r_merged` conflicts with anything is not decided.
         codes
-            .filter(|code| !code.starts_with("steps.stated"))
+            .filter(|code| code != "steps.stated_undecided")
             .collect::<Vec<_>>()
     };
     assert_eq!(rule("merged(b, b, o) = o"), Vec::<String>::new());
@@ -123,8 +124,8 @@ fn steps(text: &str) -> Vec<String> {
 #[test]
 fn a_law_is_no_reason_for_itself() {
     let flag = "pub fn flag(n: bool) → bool\nrule r must then ∀ n ∈ bool · flag(n)\n  via upto { size = 1 }\n";
-    // It fits, and nothing shows it.
-    assert_eq!(steps(flag), ["steps.stated"]);
+    // It is part of what `flag` is, and conflicts with nothing.
+    assert_eq!(steps(flag), Vec::<String>::new());
 }
 
 #[test]

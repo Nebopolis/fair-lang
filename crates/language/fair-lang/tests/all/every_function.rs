@@ -259,7 +259,7 @@ enum Contract {
 struct Group {
     names: Names,
     contracts: [Option<(Contract, Said)>; 2],
-    /// Each rule outside them, and whether it is assumed.
+    /// Each rule outside them, and whether it is a fact of the outside world.
     stated: Vec<(Said, bool)>,
     asked: Said,
 }
@@ -338,10 +338,7 @@ impl Group {
                 Some((Contract::Ruled, said)) => {
                     let said = said.shown(given("result"));
                     line(text, &head);
-                    line(
-                        text,
-                        &format!("  rule c_{name}{of} must by assumption then {said}"),
-                    );
+                    line(text, &format!("  rule c_{name}{of} must then {said}"));
                 }
                 None => {
                     line(text, &head);
@@ -349,12 +346,14 @@ impl Group {
             }
         }
         for (nth, (said, is_assumed)) in self.stated.iter().enumerate() {
-            let by = if *is_assumed { "by assumption " } else { "" };
             let said = said.shown(self.names);
             lines.push(line(
                 text,
-                &format!("rule l{of}_{nth} must {by}then ∀ x, y ∈ {ty} · {said}"),
+                &format!("rule l{of}_{nth} must then ∀ x, y ∈ {ty} · {said}"),
             ));
+            if *is_assumed {
+                line(text, "  via fact { of = world, source = \"its manual\" }");
+            }
         }
         let asked = self.asked.shown(self.names);
         line(
@@ -412,7 +411,9 @@ type Tally = BTreeMap<(&'static str, String), usize>;
 
 /// Checks `groups` with `work` for each goal, and counts the answers.
 fn check(std: &Std, every: &[[Gives; 2]], groups: &[Group], work: u64, tally: &mut Tally) {
-    let mut text = "# fair\nenum hue = red | green | blue\n".to_owned();
+    let mut text = "# fair\nuse std.observed { fact, outside }\ncomponent world\n  via outside\n\
+                    enum hue = red | green | blue\n"
+        .to_owned();
     text += "type few = int where self ∈ 0 .. 2\n";
     let lines: Vec<_> = groups.iter().map(|group| group.write(&mut text)).collect();
     let file: DesignFile = "a.fair".parse().expect("a design file's path");
@@ -458,16 +459,16 @@ fn check(std: &Std, every: &[[Gives; 2]], groups: &[Group], work: u64, tally: &m
             let linked = group.linked(&group.stated[nth].0);
             let fits = meets(linked, None).next().is_some();
             let right = match code.as_str() {
-                "holds" => assumed || implied(),
-                "steps.stated" => fits,
+                "holds" => fits || implied(),
                 "steps.breaks" => !fits,
                 "steps.stated_undecided" | "steps.undecided" => true,
                 _ => false,
             };
             let kind = match (assumed, fits) {
-                (true, _) => "assumed",
-                (_, true) => "stated, can hold",
-                (_, false) => "stated, cannot hold",
+                (true, true) => "outside, can hold",
+                (true, false) => "outside, cannot hold",
+                (false, true) => "of the design, can hold",
+                (false, false) => "of the design, cannot hold",
             };
             judge(kind, *line, (code, words), right);
         }

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use fair_base::{CitedText, NodeKey};
-use fair_names::language::Discharge;
+use fair_names::language::Warrant;
 use fair_sema::model::declared::kind;
 
 use super::views::Marked;
@@ -67,7 +67,7 @@ pub(crate) struct TracedRule {
     /// Its head line as written.
     pub(crate) head: String,
     /// How it is shown to hold.
-    pub(crate) by: Discharge,
+    pub(crate) by: Warrant,
     /// What it rests on that the design leaves open.
     pub(crate) rests: Rests,
 }
@@ -123,7 +123,7 @@ impl Design {
             .map(|rule| TracedRule {
                 rule: self.node_at(rule),
                 head: self.head(rule).unwrap_or_default().to_owned(),
-                by: shown.get(&rule).copied().unwrap_or(Discharge::Check),
+                by: shown.get(&rule).copied().unwrap_or(Warrant::Check),
                 rests: self.rests(rule, Marked::All),
             })
             .collect();
@@ -154,17 +154,17 @@ impl Design {
         Traced { node, rules, steps }
     }
 
-    /// How the keyed rule `key` is shown to hold, where its line reads.
-    pub(crate) fn discharged(&self, key: NodeKey) -> Option<Discharge> {
+    /// What the keyed rule `key` rests on, where its line reads.
+    pub(crate) fn warranted(&self, key: NodeKey) -> Option<Warrant> {
         let rule = self.declared(key)?.as_kind::<kind::Rule>()?;
-        rule.discharge()
+        rule.warrant()
     }
 
-    /// How each keyed rule is shown to hold, where its line reads.
-    fn shown_by(&self) -> BTreeMap<NodeKey, Discharge> {
+    /// What each keyed rule rests on, where its line reads.
+    fn shown_by(&self) -> BTreeMap<NodeKey, Warrant> {
         let model = self.modelled();
         let rules = model.declared::<kind::Rule>().filter_map(|rule| {
-            let by = rule.discharge()?;
+            let by = rule.warrant()?;
             let key = rule.at().and_then(|at| self.keyed().key_of(at))?;
             Some((key, by))
         });

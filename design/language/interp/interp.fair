@@ -114,7 +114,7 @@ fn meaning_of(within: Interpreted, term: TermRef) → Result[EvalValue, NoValue]
   EvalValue,
   NoValue
 ]
-rule a_term_means_what_its_form_makes_of_its_parts must by assumption then (
+rule a_term_means_what_its_form_makes_of_its_parts must then (
   ∀ within ∈ Interpreted
   · (
     ∀ term ∈ TermRef
@@ -247,7 +247,7 @@ pub record Trial { function: Sym, asks: RuleId, mutual: set[Sym] } where functio
 
 fn asks_less(within: Sym, called: Sym, mutual: set[Sym]) → bool ∈ bool
 
-rule the_recursion_check_leaves_no_call_that_asks_as_much must by assumption then (
+rule the_recursion_check_leaves_no_call_that_asks_as_much must then (
   ∀ trial ∈ Trial · ∀ within, called ∈ trial.mutual · asks_less(within, called, trial.mutual)
 )
 

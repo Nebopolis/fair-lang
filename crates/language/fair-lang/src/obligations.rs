@@ -9,7 +9,7 @@
 //! plain data, for a diagram or a coverage count.
 
 use fair_base::{NodeKey, NodePath, Parts as _, ShortHash};
-use fair_names::language::Discharge;
+use fair_names::language::Warrant;
 use fair_names::symbols::Group as _;
 use fair_names::symbols::{FieldId, RecordId};
 use fair_sema::form::KeptRule;
@@ -36,7 +36,7 @@ use inventory::{RuleDecision, RuleInventory};
 pub enum ObligationDischarge {
     /// Decided directly by the language checker (`by check`).
     Check,
-    /// Accepted as an external assumption (`by assumption` or `observed.fact`).
+    /// A fact of the outside world (`observed.fact`), which its source answers for.
     Assumption,
     /// No valid discharge stated yet.
     Open,
@@ -59,11 +59,11 @@ pub enum ObligationStatus {
     Discharged,
     /// One or more checker findings failed on this rule.
     Failed,
-    /// The check does not show it: it is undecided, states what a function with no body gives, is
-    /// checked up to a size, is a `may`, or is not asked.
+    /// The check does not show it: it is undecided, is checked up to a size, is a `may`, or is not
+    /// asked.
     Open,
-    /// It says what a call of an effect, an op or a function with no body does. Every goal over
-    /// the call takes it as given, and the code alone can show it.
+    /// It says what a call of an effect, an op or a function with no body does, so it is part of
+    /// what that is. Every goal over the call takes it as given, and the code alone can show it.
     OfCall,
     /// Declared as an explicit external assumption.
     Assumption,
@@ -107,7 +107,7 @@ pub struct DesignAudit {
     pub open_rules: Vec<NodePath>,
     /// Rules that say what a call does, which the code alone can show.
     pub call_rules: Vec<NodePath>,
-    /// Rules discharged `by assumption` or marked `observed.fact`.
+    /// Rules marked `observed.fact`.
     pub assumptions: Vec<NodePath>,
     /// Failed rules.
     pub failed_rules: Vec<NodePath>,
@@ -218,13 +218,10 @@ pub(crate) fn rule_statement_id(rule: &str) -> String {
     whole_id(RULE, rule)
 }
 
-fn map_discharge(discharge: Option<Discharge>, world_fact: bool) -> ObligationDischarge {
-    if world_fact {
-        return ObligationDischarge::Assumption;
-    }
-    match discharge {
-        Some(Discharge::Check) => ObligationDischarge::Check,
-        Some(Discharge::Assumption) => ObligationDischarge::Assumption,
+const fn map_discharge(warrant: Option<Warrant>) -> ObligationDischarge {
+    match warrant {
+        Some(Warrant::Check) => ObligationDischarge::Check,
+        Some(Warrant::Fact) => ObligationDischarge::Assumption,
         None => ObligationDischarge::Open,
     }
 }
@@ -298,7 +295,10 @@ impl Design {
             if row.outcome() == RowOutcome::Breaks {
                 failed_places.insert(owner);
             }
-            if row.outcome() == RowOutcome::OfCall {
+            if matches!(
+                row.outcome(),
+                RowOutcome::OfCall | RowOutcome::Holds(crate::EvidenceKind::Stated)
+            ) {
                 call_places.insert(owner);
             }
             *shown_places.entry(owner).or_insert(true) &= row.outcome().is_shown();
@@ -307,7 +307,7 @@ impl Design {
         let mut rows = Vec::new();
         for rule in model.declared_by_design::<kind::Rule>() {
             let world_fact = fact_mark.is_some_and(|mark| rule.carries(mark));
-            let discharge = map_discharge(rule.discharge(), world_fact);
+            let discharge = map_discharge(rule.warrant());
             let place = rule.at().map(|at| crate::found::place(self, at));
             let failed = place.as_ref().is_some_and(|p| failed_places.contains(p));
             let shown = (place.as_ref()).and_then(|p| shown_places.get(p)) == Some(&true);

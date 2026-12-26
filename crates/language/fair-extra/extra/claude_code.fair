@@ -20,9 +20,9 @@ component claude_code
   via owns { paths = { ".claude.json", "settings.json", "projects/" } }
 fn account_dir(i: run_input) → path
 fn otlp_target(i: run_input) → text?
-rule config_dir_selects_account must by assumption then ∀ i ∈ run_input · account_dir(i) = i.config_dir
+rule config_dir_selects_account must then ∀ i ∈ run_input · account_dir(i) = i.config_dir
   via fact { of = claude_code, source = "Claude Code CLI documentation and observed behavior" }
-rule telemetry_honors_env must by assumption then (
+rule telemetry_honors_env must then (
   ∀ i ∈ run_input · ∀ t ∈ text · otlp_target(i) = t ⇒ t ∈ i.telemetry
 )
   via fact { of = claude_code, source = "Claude Code OTLP exporter documentation" }

@@ -86,7 +86,7 @@ fn says_no_other_than(said: Result[Verdict, DesignError], decision: Decision) �
   | _ → true
 )
 
-rule what_the_tactics_say_is_so must by assumption then (
+rule what_the_tactics_say_is_so must then (
   ∀ goal ∈ Goal
   · (
     ∀ work ∈ NonNeg
@@ -142,7 +142,7 @@ fn by_fewer_bodies(goal: Goal, work: NonNeg, `reads`: BodiesRead) → Evidence? 
   )
 )
 
-rule what_fewer_bodies_show_is_so must by assumption then (
+rule what_fewer_bodies_show_is_so must then (
   ∀ goal ∈ Goal
   · (
     ∀ work ∈ NonNeg
@@ -169,7 +169,7 @@ fn by_parts(goal: Goal, work: NonNeg) → Evidence? ∈ Evidence? where (
   | @evidence → parts_of(goal) ≠ {} ∧ ¬ is_stated(Verdict.holds { evidence })
 )
 
-rule what_each_part_shows_is_so must by assumption then (
+rule what_each_part_shows_is_so must then (
   ∀ goal ∈ Goal
   · (
     ∀ work ∈ NonNeg
@@ -248,7 +248,7 @@ fn ruled_as_taken(goal: Goal, work: NonNeg) → Result[Verdict, DesignError] ∈
   | _ → true
 )
 
-rule what_is_said_of_a_step_that_a_run_takes_is_so must by assumption then (
+rule what_is_said_of_a_step_that_a_run_takes_is_so must then (
   ∀ goal ∈ Goal
   · (
     ∀ work ∈ NonNeg
@@ -294,7 +294,7 @@ fn small(goal: Goal, most: Size?, work: NonNeg) → Small ∈ Small where (
   )
 )
 
-rule what_the_small_values_say_is_so must by assumption then (
+rule what_the_small_values_say_is_so must then (
   ∀ goal ∈ Goal
   · (
     ∀ most ∈ Size?

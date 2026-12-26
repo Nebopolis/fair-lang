@@ -1214,9 +1214,7 @@ impl Design {
             && self
                 .declared(node.key)
                 .and_then(Declared::as_kind::<kind::Rule>)
-                .is_some_and(|rule| {
-                    rule.discharge() == Some(fair_names::language::Discharge::Assumption)
-                })
+                .is_some_and(|rule| rule.warrant() == Some(fair_names::language::Warrant::Fact))
         {
             return false;
         }
@@ -2754,7 +2752,11 @@ pub fn filter_only(xs: list[int]) → list[int] = each x ∈ xs where x > 0 · x
 pub rule r_plain_double must then ∀ n ∈ int · plain_double(n) = n × 2
 
 pub fn assumed_fn(n: int) → int
-  rule r_assumed must by assumption then result > 0
+  rule r_assumed must then result > 0
+    via std.observed.fact { of = meter, source = "its manual" }
+
+pub component meter
+  via std.observed.outside
 
 pub fn uses_assumed(n: int) → Pos = assumed_fn(n)
 "#;
