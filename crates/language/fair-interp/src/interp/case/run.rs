@@ -36,7 +36,7 @@ use super::{Case, Cases, Input, Said};
 use crate::eval::{Evaluator, GivenHolds, Vocabulary};
 use crate::interp::atom::{Atom, AtomOf};
 use crate::interp::handles::{CallAt, Entity};
-use crate::interp::session::{Across, Interpreting, Standing, Trusted};
+use crate::interp::session::{Across, Interpreting, Session, Trusted};
 use crate::moment::Moment;
 
 /// What is asked of the runs of a machine.
@@ -510,10 +510,10 @@ impl<'m> Vocabulary<'m> for InRun<'m> {
 }
 
 /// A session across a step of a run.
-pub(super) type Session<'m, H> = Interpreting<'m, Evaluator<'m, InRun<'m>>, Across<'m, H>>;
+pub(super) type OverStep<'m, H> = Interpreting<'m, Evaluator<'m, InRun<'m>>, Across<'m, H>>;
 
 /// A session across a step of a run, over its evaluation.
-type Crossing<'m, H> = (Session<'m, H>, Evaluator<'m, InRun<'m>>);
+type Crossing<'m, H> = (OverStep<'m, H>, Evaluator<'m, InRun<'m>>);
 
 /// What a run reads, as a message names it, with the words of its value.
 type Shown = (CitedText<Cited>, CitedText<Cited>);
@@ -1107,7 +1107,7 @@ impl<'m> Cases<'_, 'm> {
     fn sends(
         &self,
         (by, step): (usize, StepRef<'m>),
-        s: &mut Session<'m, StepRef<'m>>,
+        s: &mut OverStep<'m, StepRef<'m>>,
         machines: &[(usize, MachineRef<'m>)],
     ) -> Result<(), Said> {
         let crossings = step.crossings().map_err(|_| self.no_answer(None))?;
@@ -1194,7 +1194,7 @@ impl<'m> Cases<'_, 'm> {
     fn finds_members<H: Stepping<'m>>(
         &self,
         step: StepRef<'m>,
-        (s, w): (&mut Session<'m, H>, &mut Evaluator<'m, InRun<'m>>),
+        (s, w): (&mut OverStep<'m, H>, &mut Evaluator<'m, InRun<'m>>),
     ) -> Result<(), Said> {
         let machine = step.machine();
         let (Some(each), Some(at)) = (machine.collection(), stands_in(machine)) else {
@@ -1207,7 +1207,7 @@ impl<'m> Cases<'_, 'm> {
         let called = (s.plan()).map_or(Moment::Before, |plan| plan.before(Moment::After));
         let mut read = |atom: Atom, ty: Option<TyId>| {
             let value = s.atom(&atom, ty?, step.at(), w);
-            Session::<'m, H>::whole_of(value).ok()
+            Session::whole_of(value).ok()
         };
         let Some(left) = read(Atom::held(each, called), machine.place_ty(each)) else {
             return Ok(());
@@ -1356,14 +1356,17 @@ impl<'m> Cases<'_, 'm> {
         &self,
         at: At,
         step: StepRef<'m>,
-        (s, w): (&mut Session<'m, StepRef<'m>>, &mut Evaluator<'m, InRun<'m>>),
+        (s, w): (
+            &mut OverStep<'m, StepRef<'m>>,
+            &mut Evaluator<'m, InRun<'m>>,
+        ),
         held: &mut Held,
     ) -> Result<(), Said> {
         let ty = self.values.borrow().place_ty(at.0, &at.1);
         let ty = ty.ok_or_else(|| self.no_answer(None))?;
         self.running(|run| run.wants = false);
         let value = s.atom(&atom_at(&at, Moment::After), ty, step.at(), w);
-        let value = Session::<'m, StepRef<'m>>::whole_of(value);
+        let value = Session::whole_of(value);
         if self.refused() {
             return Err(Said::Refused);
         }
@@ -1401,12 +1404,12 @@ impl<'m> Cases<'_, 'm> {
     fn seats_any<H: Stepping<'m>>(
         &self,
         (machine, step): (MachineRef<'m>, StepRef<'m>),
-        (s, w): (&mut Session<'m, H>, &mut Evaluator<'m, InRun<'m>>),
+        (s, w): (&mut OverStep<'m, H>, &mut Evaluator<'m, InRun<'m>>),
     ) -> Result<bool, Said> {
         let each = (machine.collection()).and_then(|each| Some((each, machine.place_ty(each)?)));
         let (each, ty) = each.ok_or(Said::Unread)?;
         let each = s.atom(&Atom::held(each, Moment::After), ty, step.at(), w);
-        let each = Session::<'m, H>::whole_of(each);
+        let each = Session::whole_of(each);
         if self.refused() {
             return Err(Said::Refused);
         }
@@ -1461,9 +1464,7 @@ impl<'m> Cases<'_, 'm> {
 
     /// Each place and event `s` read since it noted what it reads, with its
     /// value, but for the records whose fields it read.
-    pub(super) fn read_of<Over: Standing<'m>>(
-        s: &mut Interpreting<'m, Evaluator<'m, InRun<'m>>, Over>,
-    ) -> Vec<(Atom, EvalValue)> {
+    pub(super) fn read_of(s: &mut Session<'m, Evaluator<'m, InRun<'m>>>) -> Vec<(Atom, EvalValue)> {
         let mut read = std::mem::take(&mut s.touched);
         // What was true before is said by the steps.
         read.retain(|atom| !matches!(atom.root, AtomOf::Temporal(_)));

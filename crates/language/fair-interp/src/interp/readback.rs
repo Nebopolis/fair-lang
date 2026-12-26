@@ -29,7 +29,7 @@ use super::handles::{CallAt, CallCheck, Entity, HeldRule};
 use super::machine::PairTaken;
 use super::session::{
     Across, GaveRead, Interpreting, LocalBound, MadeAt, Meant, OverDesign, OverMachine, Repr,
-    SkolemPlan, Standing, Trusted,
+    Session, SkolemPlan, Standing, Trusted,
 };
 use super::theory::{Theory, World};
 use super::trial::{Trial, input_atom};
@@ -85,13 +85,13 @@ pub struct ReadBack<'r, 'm, W: World<'m>, Over: Standing<'m>> {
 }
 
 /// The second session a readback asks, over the evaluator domain.
-type Second<'r, 'm, W, Over> = Interpreting<'m, Evaluator<'m, ModelVocab<'r, 'm, W, Over>>, Over>;
+type Second<'r, 'm, W, Over> = Interpreting<'m, EvalWorld<'r, 'm, W>, Over>;
+
+/// The domain of the second session.
+type EvalWorld<'r, 'm, W> = Evaluator<'m, ModelVocab<'r, 'm, W>>;
 
 /// The second session with its domain.
-type Asking<'r, 'm, W, Over> = (
-    Second<'r, 'm, W, Over>,
-    Evaluator<'m, ModelVocab<'r, 'm, W, Over>>,
-);
+type Asking<'r, 'm, W, Over> = (Second<'r, 'm, W, Over>, EvalWorld<'r, 'm, W>);
 
 impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
     /// The readback of `model` over `session`.
@@ -298,10 +298,7 @@ impl<'m, W: World<'m>, Over: Standing<'m> + Clone> ReadBack<'_, 'm, W, Over> {
 }
 
 /// Whether `ty` is a record or an op's variant, shown by its fields read.
-fn fielded<'m, W: World<'m>, Over: Standing<'m>>(
-    eval: &mut Second<'_, 'm, W, Over>,
-    ty: TyId,
-) -> bool {
+fn fielded<'m, W: World<'m>>(eval: &mut Session<'m, EvalWorld<'_, 'm, W>>, ty: TyId) -> bool {
     eval.shape(ty).is_ok_and(|shape| shape.fields().is_some())
 }
 
@@ -473,7 +470,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
         {
             return Ok(None);
         }
-        let result = Second::<'_, 'm, W, OverDesign>::whole_of(result)
+        let result = Session::<'m, EvalWorld<'_, 'm, W>>::whole_of(result)
             .map_err(|why| ModelNoValue::new(model, why))?;
         let symbols = model.signed().names().symbols();
         let given = given
@@ -612,7 +609,7 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
             eval.recording = true;
             let (event, called) = eval.taking_calls(calls, &mut w);
             let taking = evaluate_taking(model, &mut eval, &mut w, event, called);
-            (taking, eval.touched, eval.witnesses)
+            (taking, eval.session.touched, eval.session.witnesses)
         };
         self.record_reads(touched, witnesses);
         taking
@@ -629,7 +626,7 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
             let _ = eval.call_precondition(check, &mut w);
             let (event, called) = eval.taking_calls_ready(true, &mut w);
             let taking = evaluate_taking(model, &mut eval, &mut w, event, called);
-            (taking, eval.touched, eval.witnesses)
+            (taking, eval.session.touched, eval.session.witnesses)
         };
         self.record_reads(touched, witnesses);
         taking
@@ -654,7 +651,7 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
                     .map_err(|why| ModelNoValue::new(model, why)),
                 None => Ok(false),
             };
-            (result, eval.touched, eval.witnesses)
+            (result, eval.session.touched, eval.session.witnesses)
         };
         self.record_reads(touched, witnesses);
         result
@@ -696,21 +693,19 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
                     }
                 }
             }
-            (found, eval.touched, eval.witnesses)
+            (found, eval.session.touched, eval.session.witnesses)
         };
         self.record_reads(touched, witnesses);
         result
     }
 }
 
-type EvalWorld<'r, 'm, W, H> = Evaluator<'m, ModelVocab<'r, 'm, W, Across<'m, H>>>;
-
-fn evaluate_taking<'r, 'm, W: World<'m>, H: Clone>(
+fn evaluate_taking<'r, 'm, W: World<'m>>(
     model: &'m Modelled,
-    eval: &mut Second<'r, 'm, W, Across<'m, H>>,
-    w: &mut EvalWorld<'r, 'm, W, H>,
-    event: <EvalWorld<'r, 'm, W, H> as Theory<'m>>::Truth,
-    called: Vec<super::step::Called<'m, EvalWorld<'r, 'm, W, H>>>,
+    eval: &mut Session<'m, EvalWorld<'r, 'm, W>>,
+    w: &mut EvalWorld<'r, 'm, W>,
+    event: <EvalWorld<'r, 'm, W> as Theory<'m>>::Truth,
+    called: Vec<super::step::Called<'m, EvalWorld<'r, 'm, W>>>,
 ) -> Taking<'m> {
     w.vocabulary().assume();
     let mut parts = vec![(TakingPart::Event, event, None)];
@@ -761,7 +756,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, Across<'m, Promised<'m>>> {
                 .truth_read(truth, &w)
                 .map(|kept| !kept)
                 .map_err(|why| ModelNoValue::new(model, why));
-            (result, eval.touched, eval.witnesses)
+            (result, eval.session.touched, eval.session.witnesses)
         };
         self.record_reads(touched, witnesses);
         result
@@ -784,7 +779,7 @@ impl<'m, W: World<'m>, H: Kept<'m>> ReadBack<'_, 'm, W, Across<'m, H>> {
                 .truth_read(truth, &w)
                 .map(|kept| !kept)
                 .map_err(|why| ModelNoValue::new(model, why));
-            (result, eval.touched, eval.witnesses)
+            (result, eval.session.touched, eval.session.witnesses)
         };
         self.record_reads(touched, witnesses);
         result
@@ -842,7 +837,7 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
             let parts = (eval.atom(&held, ty, at, &mut w))
                 .and_then(|value| eval.asked_parts(value, ty, ask, at, &mut w));
             let met = eval.met_from(parts, &w);
-            (met, eval.touched, eval.witnesses)
+            (met, eval.session.touched, eval.session.witnesses)
         };
         self.record_reads(touched, witnesses);
         met
@@ -851,8 +846,8 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
 
 /// What the solver session read, at the values the model gives it: the
 /// vocabulary of the second session over the evaluator domain.
-pub(super) struct ModelVocab<'r, 'm, W: World<'m>, Over: Standing<'m>> {
-    session: &'r Interpreting<'m, W, Over>,
+pub(super) struct ModelVocab<'r, 'm, W: World<'m>> {
+    session: &'r Session<'m, W>,
     model: &'r mut dyn FoundModel<'m, W>,
     /// Each call read by its contract that evaluation read and the session
     /// stated at no arguments of these values.
@@ -886,7 +881,7 @@ enum Unmade {
     Unread,
 }
 
-impl<'m, W: World<'m>, Over: Standing<'m>> Vocabulary<'m> for ModelVocab<'_, 'm, W, Over> {
+impl<'m, W: World<'m>> Vocabulary<'m> for ModelVocab<'_, 'm, W> {
     fn fresh(&mut self, of: &Entity<'m>) -> Evaluated {
         self.atom_value(of.atom()).ok_or_else(|| of.unread())
     }
@@ -947,7 +942,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Vocabulary<'m> for ModelVocab<'_, 'm,
     }
 }
 
-impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ModelVocab<'r, 'm, W, Over> {
+impl<'r, 'm, W: World<'m>> ModelVocab<'r, 'm, W> {
     /// What the call `at` gave at `args`, where the step does not make it:
     /// in a rule the step assumes, which reads it as any value of its type,
     /// the value the model gives the session's read at the same site, the
@@ -1107,7 +1102,7 @@ impl<'m, W: World<'m>, Over: Standing<'m> + Clone> Interpreting<'m, W, Over> {
     /// The session over the evaluator that reads `found`, standing here.
     pub(super) fn evaluation<'r>(
         &'r self,
-        found: ModelVocab<'r, 'm, W, Over>,
+        found: ModelVocab<'r, 'm, W>,
     ) -> Asking<'r, 'm, W, Over> {
         (self.opened_alike(), Evaluator::new(found))
     }

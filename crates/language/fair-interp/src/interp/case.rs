@@ -27,7 +27,7 @@ use super::forms::skolem_plan;
 use super::interpreted::{Computed, Interpreted, Once};
 use super::laws::Linked;
 use super::readback::BreakingInputs;
-use super::session::{Interpreting, Trusted};
+use super::session::{Interpreting, Session, Trusted};
 use super::trial::{Trial, input_atom};
 use crate::eval::{DesignStated, Eval, Evaluator, GivenHolds, Met};
 
@@ -1131,7 +1131,7 @@ impl<'q, 'm> Cases<'q, 'm> {
         let mut session =
             (Interpreting::evaluating(self.within).of_a_goal()).at_case(Some(self.case.clone()));
         let (_, result) = session.trial_outcome(trial, &mut Evaluator::new(DesignStated));
-        let result = Interpreting::<Evaluator<'m, DesignStated>>::whole_of(result).ok()?;
+        let result = Session::whole_of(result).ok()?;
         let symbols = model.signed().names().symbols();
         let values = self.values.borrow();
         let given = trial.params().filter_map(|(param, _)| {
