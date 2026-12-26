@@ -15,10 +15,10 @@ use fair_form::Format as _;
 use fair_lang::{Checked, Declarations, Design, DesignText, ProverLimits, Std, fixture};
 
 /// The designs, each under a line of its name.
-const FORMS: &str = include_str!("settles/forms.txt");
+const FORMS: &str = include_str!("../settles/forms.txt");
 
 /// How the rules that do not settle as written do.
-const TABLE: &str = include_str!("settles/settles.tsv");
+const TABLE: &str = include_str!("../settles/settles.tsv");
 
 /// The solver's work for one goal: less than a check has, so the whole table
 /// is asked quickly.

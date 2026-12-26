@@ -126,6 +126,12 @@ pub record Route { rule: KeptRule }
     | AskingCheck.declared { etc } → true
     | _ → false
   )
+  pub op says_of_a_call(self) → bool = (
+    match self.asked_by()
+    | AskingCheck.doer { etc } → true
+    | AskingCheck.op { @depth, @`machine` } → `machine` = none ∧ depth ≠ ReadDepth.run
+    | _ → false
+  )
   op in_any_state(self, held: bool) → bool = (
     match self.asked_by()
     | AskingCheck.op { @depth, etc } → depth = ReadDepth.run
@@ -195,6 +201,17 @@ pub rule r_a_routines_rule_is_never_asked_of_a_step must then (
     | RuleStands.machine { etc } → true
     | RuleStands.design → true
     | _ → route.held_depth() = none ∧ ¬ route.in_any_state(false)
+  )
+)
+pub rule r_what_a_writing_definition_does_is_said_of_its_calls must then (
+  ∀ route ∈ Route
+  · (
+    match route.rule.stands
+    | RuleStands.writes { etc } → route.says_of_a_call()
+    | RuleStands.method_frame { etc } → route.says_of_a_call()
+    | RuleStands.function { etc } → ¬ route.says_of_a_call()
+    | RuleStands.machine { etc } → ¬ route.says_of_a_call()
+    | _ → route.says_of_a_call() ⇒ ¬ route.over_model() ∧ ¬ route.over_run()
   )
 )
 pub rule r_a_rule_with_an_error_reads_no_run must then (
