@@ -121,7 +121,9 @@ The prover takes these steps in order, and stops at the first that decides the g
 7. It asks the solver again with all of the work limit, if the first try ran out of its share.
 8. It computes the goal at small values, which can show that a goal breaks.
 
-A rule that `via holds_by` names is a goal of its own. If it shows a law, or what a provider's definition promises, it may rest on the laws of std alone. Otherwise the two could show each other.
+A rule that `via holds_by` names is a goal of its own.
+
+Nothing may show itself. A goal takes what an interface promises, and the type of a function's result, only at the calls that a body makes. A law of the design and a named rule take neither, and rest on the laws of std alone. `may_rest_on` in `crates/language/fair-interp/src/interp/session.rs` decides this.
 
 A goal that a step keeps a rule can also hold because no run reaches a state that breaks it. `Prover::decide` in `crates/language/fair-prove/src/prover.rs` holds this order.
 

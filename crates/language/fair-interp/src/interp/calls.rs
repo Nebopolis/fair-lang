@@ -562,8 +562,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if !self.in_law()
             && !self.computes_at_case(of, &lowered, &value)
             && let (CallTarget::Callable(_), Some(inducting)) = (target, self.inducting.clone())
-            && inducting.scc.contains(&of)
-            && inducting.scc.iter().any(|m| m.symbol() == t.body().owner())
+            && self.is_inductive_at(of, t)
         {
             let mut rules: Vec<RuleId> = self.model.inductive_rules(ReadBy::from(of)).collect();
             if of == inducting.of && !rules.contains(&inducting.rule) {
@@ -609,6 +608,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         } else if self.case.is_none()
             && self.std_only().is_some()
             && !super::laws::gives_value(self.model.bodies(), of)
+            && self.may_rest_on(ReadBy::from(of))
             && self.model.promised(ReadBy::from(of)).next().is_some()
         {
             self.ask_law(Defined::Promised(of));
@@ -751,6 +751,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         let model = self.model;
         for (rule, kept) in model.promised(callee) {
+            if kept.is_contract() && !self.may_rest_on(callee) {
+                continue;
+            }
             let of_given = if kept.is_contract() {
                 GivenOf::Contract(callee, t.at())
             } else {
@@ -834,7 +837,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let values = self.call_values(&lowered, w)?;
         let callee = ReadBy::Op(op);
         let value = self.contract_applied(t, callee, &lowered, &values, w)?;
-        if !self.in_law() && !self.gives_contract(callee) && self.std_only().is_some() {
+        let states = !self.gives_contract(callee) && self.may_rest_on(callee);
+        if !self.in_law() && states && self.std_only().is_some() {
             let model = self.model;
             for (rule, _) in model.promised(callee) {
                 let holds = self.call_rule_op((op, rule), t, &lowered, &value, Some(callee), w);
@@ -873,7 +877,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 .map(|answer| (answer, LocalBound::Value(value.clone()))),
         );
         let interface = model.signed().names().symbols().owner(op);
-        self.call_frame((Generic::Interface(interface), t), gives, bound, |s| {
+        self.said_frame((Generic::Interface(interface), t), gives, bound, |s| {
             s.implied(contract, w)
         })
     }
@@ -892,7 +896,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Truthful<'m, W> {
         let contract = opened_rule(self.model, rule)?;
         let bound = called_bounds(contract, args.iter().map(|(_, arg)| arg.clone()), value);
-        self.call_frame((of, t), gives, bound, |s| s.implied(contract, w))
+        self.said_frame((of, t), gives, bound, |s| s.implied(contract, w))
     }
 
     /// The value of a call of `target` (`of`) at `args`, with the term a law's
@@ -1063,7 +1067,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         if self.reads_by_law(of, w) {
             self.ask_law(Defined::Call(of, None));
-            if model.promised(callee).next().is_some() {
+            if model.promised(callee).next().is_some() && self.may_rest_on(callee) {
                 self.ask_law(Defined::Promised(of));
             }
             let applied = self.application(t, callee, args, &values, w)?;
@@ -1432,7 +1436,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let at = t.at();
         // What an op on a value promises is given of each call alone.
         let by_law = of.callable().filter(|of| self.reads_by_law(*of, w));
-        if let Some(of) = by_law {
+        let may_rest = self.may_rest_on(of);
+        if let Some(of) = by_law
+            && may_rest
+        {
             self.ask_law(Defined::Promised(of));
         }
         let applied = self.applied(t, of, args, values, w)?;
@@ -1442,7 +1449,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         // What a call gives is a value of its type, each part of it too, but
         // for a refinement being read, whose reading would make the call again.
-        if by_law.is_some() {
+        if by_law.is_some() || !may_rest {
             return Ok(applied);
         }
         if w.reads_by_law() {

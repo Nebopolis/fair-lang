@@ -266,6 +266,8 @@ pub(super) struct Opening<'m, W: Theory<'m>> {
     pub(super) gives: Option<ReadBy>,
     /// What its type parameters' sorts are, where it binds them to sorts.
     pub(super) sorts_by: Option<super::sorts::SortsBy>,
+    /// Whether it reads what a law or a rule states, so no body makes a call in it.
+    pub(super) mentions: bool,
 }
 
 impl<'m, W: Theory<'m>> Clone for Opening<'m, W> {
@@ -280,6 +282,7 @@ impl<'m, W: Theory<'m>> Clone for Opening<'m, W> {
             reading: self.reading,
             gives: self.gives,
             sorts_by: self.sorts_by,
+            mentions: self.mentions,
         }
     }
 }
@@ -297,6 +300,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             reading: CallReading::Make,
             gives: None,
             sorts_by: None,
+            mentions: false,
         }
     }
 
@@ -313,6 +317,7 @@ impl<'m, W: Theory<'m>> Opening<'m, W> {
             reading: self.reading,
             gives: None,
             sorts_by: None,
+            mentions: self.mentions || opens == Opens::Law,
         }
     }
 
@@ -1674,6 +1679,29 @@ impl<'m, W: World<'m>> Session<'m, W> {
         bound: BoundLocals<'m, W>,
         with: impl FnOnce(&mut Self) -> T,
     ) -> T {
+        let head = self.head_of_call((of, t), gives);
+        self.framed(head, bound, with)
+    }
+
+    /// What `with` gives in a frame of a rule that says something of the call `t`, as
+    /// [`Self::call_frame`] opens one of a body.
+    pub(super) fn said_frame<T>(
+        &mut self,
+        (of, t): (Generic, TermRef<'_>),
+        gives: Option<ReadBy>,
+        bound: BoundLocals<'m, W>,
+        with: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let mut head = self.head_of_call((of, t), gives);
+        head.mentions = true;
+        self.framed(head, bound, with)
+    }
+
+    fn head_of_call(
+        &mut self,
+        (of, t): (Generic, TermRef<'_>),
+        gives: Option<ReadBy>,
+    ) -> Opening<'m, W> {
         let site = self.head().site(t.at());
         let mut head = self.env.head().under(Opens::Callee).of_call(site);
         head.gives = gives;
@@ -1682,7 +1710,25 @@ impl<'m, W: World<'m>> Session<'m, W> {
         } else {
             self.type_args(of, t)
         };
-        self.framed(head, bound, with)
+        head
+    }
+
+    /// Whether the goal may rest here on what `of` promises of the value it gives.
+    /// Where a goal of the design has to show that, it counts at the calls a body
+    /// makes, and at none that a law or a rule only mentions: what mentions it may be
+    /// what shows it. A law, and a rule another goal names, rest on none of it.
+    pub(super) fn may_rest_on(&self, of: ReadBy) -> bool {
+        !self.within.laws().owes(self.model, of)
+            || self.std_only() != Some(true) && !self.head().mentions
+    }
+
+    /// Whether the call `t` of `of` is one that a body of the recursion the goal goes
+    /// into makes.
+    pub(super) fn is_inductive_at(&self, of: Callable, t: TermRef<'m>) -> bool {
+        self.inducting.as_ref().is_some_and(|inducting| {
+            let owner = t.body().owner();
+            inducting.scc.contains(&of) && inducting.scc.iter().any(|one| one.symbol() == owner)
+        })
     }
 
     /// Whether a call of `callee` is given nothing its contract states: a

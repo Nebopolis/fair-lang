@@ -168,18 +168,43 @@ fn a_promise_does_not_show_the_rule_that_shows_it() {
         )
     };
     let hint = "via holds_by { rules = { part.big } }\n";
-    let shown = provider(&format!("      {hint}"));
-    let codes = codes(&shown);
-    assert!(codes.contains(&"attrs.no_reason".to_owned()), "{codes:?}");
-    // A law that rests on the promise could show it as well.
-    let law = format!(
-        "{}fn big(it: box, p: two) → bool = part(it, p) ≥ 1\n  via law\n  {hint}",
-        provider("")
-    );
-    let found = found(&law);
-    assert!(
-        (found.iter()).any(|(code, words)| code == "attrs.no_reason"
-            && words.contains("it reads an op of an interface")),
-        "{found:?}"
-    );
+    let law = "fn big(it: box, p: two) → bool = part(it, p) ≥ 1\n  via law\n";
+    // The rule holds by the promise, which neither the definition nor a law shows by it.
+    for text in [
+        provider(&format!("      {hint}")),
+        format!("{}{law}  {hint}", provider("")),
+    ] {
+        assert_eq!(codes(&text), ["steps.undecided"]);
+    }
+}
+
+#[test]
+fn an_induction_takes_no_rule_that_names_one_of_the_same_recursion() {
+    // `one` takes `two` at a longer value, where `two` would take `one` back by induction.
+    let text = "enum nat = zero | next { after: nat }\n\
+        fn down(p: two, n: nat) → int = match n | nat.zero → hard(p) | nat.next { @after } → down(p, after)\n\
+        \x20 rule one must then down(p, n) ≥ 1 ∨ down(p, nat.next { after = n }) < 0\n\
+        \x20   via holds_by { rules = { down.two } }\n\
+        \x20 rule two must then (match n | nat.zero → true | nat.next { @after } → down(p, after) ≥ 1 ∨ result < 0)\n";
+    let codes = codes(&format!("{HARD}{text}"));
+    assert!(codes.contains(&"steps.undecided".to_owned()), "{codes:?}");
+}
+
+#[test]
+fn a_type_or_a_promise_does_not_show_itself() {
+    // Each is false at one far value, and says so of a call that no body makes.
+    let by_type = "type pos = int where self ≥ 1\n\
+        fn part(p: two) → pos = given(p)\n{hint}\
+        fn given(p: two) → int = hard(p)\n  rule same must then part(p) = result\n";
+    let hinted = by_type.replace("{hint}", "  via holds_by { rules = { given.same } }\n");
+    let by_law = by_type.replace("{hint}", "")
+        + "fn linked(p: two) → bool = given(p) = part(p)\n  via law\n";
+    let by_promise = "interface sized\n  op size(p: two) → int\n\
+        rule large must when sized.size then answer ≥ 1 ∧ this.size(p) = answer\n\
+        record box { x: int }\n  provides sized\n    op size = hard(p)\n";
+    for text in [hinted.as_str(), by_law.as_str(), by_promise] {
+        let codes = codes(&format!("{HARD}{text}"));
+        let undecided = codes.iter().any(|code| code.ends_with(".undecided"));
+        assert!(undecided, "{codes:?} of {text}");
+    }
 }

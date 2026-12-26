@@ -89,6 +89,21 @@ rule a_promise_is_a_doubt_unless_asked_for_or_read_by_law must then (
   ∧ (∀ trusted ∈ Trusted · Trusted.rests_on(trusted, Stated.promised, true))
 )
 
+enum CallIs = made_by_a_body | mentioned
+enum Promised = stated_alone | still_to_show | shown_by_itself
+
+fn may_rest_on(trusted: Trusted, promised: Promised, call: CallIs) → bool = (
+  match promised
+  | Promised.still_to_show → trusted ≠ Trusted.std ∧ call = CallIs.made_by_a_body
+  | _ → true
+)
+  rule nothing_a_law_rests_on_is_still_to_show must when trusted = Trusted.std then (
+    result ⇒ promised ≠ Promised.still_to_show
+  )
+  rule a_call_only_mentioned_brings_nothing_still_to_show must when call = CallIs.mentioned then (
+    result ⇒ promised ≠ Promised.still_to_show
+  )
+
 fn meaning_of(within: Interpreted, term: TermRef) → Result[EvalValue, NoValue] ∈ Result[
   EvalValue,
   NoValue

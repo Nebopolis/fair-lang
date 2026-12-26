@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use fair_syntax::NodeRef;
 
 use fair_names::symbols::{
-    AnswerId, Callable, FieldId, FnId, Generic, Group as _, Routine, RuleId, Sym, TypeParamId,
+    AnswerId, Callable, FieldId, FnId, Generic, Group as _, OpId, Routine, RuleId, Sym, TypeParamId,
 };
 use fair_sema::elaborated::Bodies;
 use fair_sema::model::Modelled;
@@ -422,6 +422,8 @@ pub(crate) struct LawTable {
     declarative: BTreeSet<FnId>,
     /// Each callable of the layer the world gives a value of: `via observed`.
     observed: Vec<Callable>,
+    /// Each op of an interface that a provider of the design defines.
+    provided: BTreeSet<OpId>,
     /// Each function and op a rule outside it states something of.
     stated_outside: BTreeSet<Sym>,
     /// Each field no two elements of a collection of its record share:
@@ -473,6 +475,7 @@ impl LawTable {
             reading,
             declarative,
             observed,
+            provided: provided(layer),
             stated_outside: layer.stated_outside(),
             unique,
         }
@@ -504,6 +507,20 @@ impl LawTable {
                 || self.observed.contains(&Callable::Fn(of))
                 || (model.promised(ReadBy::Fn(of))).any(|(_, kept)| kept.is_contract())
         })
+    }
+
+    /// Whether a goal of the design has to show what `of` promises of the value it
+    /// gives: by its own body, or by each provider's definition of the op.
+    pub(super) fn owes(&self, model: &Modelled, of: ReadBy) -> bool {
+        match (of, of.callable()) {
+            (ReadBy::Op(op), _) => self.provided.contains(&op),
+            (_, Some(Callable::Answer(_))) => true,
+            (_, Some(of)) => {
+                let symbols = model.signed().names().symbols();
+                symbols.is_design(of.symbol()) && gives_value(model.bodies(), of)
+            }
+            (_, None) => false,
+        }
     }
 
     /// Whether no two elements of a collection of `field`'s record share
@@ -1610,6 +1627,15 @@ fn recursive(layer: &Modelled) -> Vec<Callable> {
         .filter(|of| bodies.sound(*of).is_some());
     (functions.chain(methods).chain(answers))
         .filter(|of| gives_value(bodies, *of) && layer.is_recursive(Routine::from(*of)))
+        .collect()
+}
+
+/// Each op of an interface that a definition of `layer` gives.
+fn provided(layer: &Modelled) -> BTreeSet<OpId> {
+    let sigs = layer.signed().sigs();
+    let answers = (layer.signed().names().symbols().ids()).filter_map(AnswerId::of);
+    answers
+        .filter_map(|answer| sigs.of(answer).ok().map(|sig| sig.op))
         .collect()
 }
 

@@ -344,10 +344,17 @@ fn asked<'m>(goal: &Goal<'m>, within: &'m Interpreted, bounds: Bounds) -> Small<
         GoalForms::ForInputs(goal) if !goal.across() => match goal.trial() {
             Ok(trial) => {
                 let asked = Asked::Inputs(&trial, goal.trusted());
-                at_sizes(asked, within, bounds, |cases| {
+                let said = at_sizes(asked, within, bounds, |cases| {
                     let inputs = cases.gives(&trial)?;
                     Some(Witness::Inputs(inputs, cases.named_calls()))
-                })
+                });
+                match said {
+                    // An op was given what its interface promises, which a provider has to show.
+                    Small::Concluded(Concluded::Holds(_)) if goal.leans_on_an_interface() => {
+                        Small::Silent(Silence::Unread(None))
+                    }
+                    said => said,
+                }
             }
             Err(_) => Small::Silent(Silence::Unread(None)),
         },

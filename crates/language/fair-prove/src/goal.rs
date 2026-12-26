@@ -131,19 +131,30 @@ impl<'m> ForInputs<'m> {
         trial.map_err(NoTerm::from)
     }
 
-    /// The laws it rests on: a law of the design, and a rule that shows what other
-    /// goals are given, rest on std's alone, never on what they show.
+    /// The laws it rests on: a law of the design, and a rule another goal names, rest
+    /// on std's alone, never on what they show.
     pub(crate) fn trusted(&self) -> Trusted {
-        let shows_a_given = match self.0 {
+        let shows_another = match self.0 {
             Claimed::Law(_) => true,
             Claimed::Rule(under) => under.rule().is_a_reason(),
             Claimed::OnOp(_) => false,
         };
-        if shows_a_given {
+        if shows_another {
             Trusted::Std
         } else {
             Trusted::All
         }
+    }
+
+    /// Whether it may rest on std's laws alone and reads an op of an interface, at any
+    /// depth.
+    pub(crate) fn leans_on_an_interface(&self) -> bool {
+        self.trusted() == Trusted::Std
+            && match self.0 {
+                Claimed::Law(law) => law.reads_an_interface(),
+                Claimed::Rule(under) => under.rule().reads_an_interface(),
+                Claimed::OnOp(_) => false,
+            }
     }
 }
 

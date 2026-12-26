@@ -1241,12 +1241,8 @@ impl ImpactGraph {
         }
         // What names a rule decides which laws that rule may rest on.
         for of in model.declared_by_design::<Any>() {
-            let (mut next, mut seen) = (of.named_reasons(), BTreeSet::new());
-            while let Some(rule) = next.pop() {
-                if seen.insert(rule.sym()) {
-                    self.add_asked(of.sym(), rule.sym());
-                    next.extend(rule.named_reasons());
-                }
+            for rule in of.named_reasons() {
+                self.add_asked(of.sym(), rule.sym());
             }
         }
     }

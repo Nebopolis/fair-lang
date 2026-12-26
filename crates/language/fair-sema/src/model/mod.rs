@@ -149,7 +149,7 @@ pub struct Modelled {
     pub(crate) rules_under: OnceLock<declared::RulesUnder>,
     /// The functions a `via law` attribute marks, built on the first ask.
     law_marks: OnceLock<LawMarks>,
-    /// The rules that show what other goals are given, built on the first ask.
+    /// The rules `via holds_by` names, built on the first ask.
     reasons: OnceLock<BTreeSet<RuleId>>,
     /// Each promise of every layer's rules, indexed by the target it holds on,
     /// built on the first ask.
@@ -589,23 +589,15 @@ impl Modelled {
         self.law_marks().marked.contains(&of)
     }
 
-    /// Each rule that `via holds_by` names on what other goals are given, or on
-    /// another such rule: what it rests on may not be what it shows.
+    /// Each rule that `via holds_by` names somewhere: what it rests on may not be what
+    /// it shows.
     pub(crate) fn reasons(&self) -> &BTreeSet<RuleId> {
         self.reasons.get_or_init(|| {
             let carrying = self.applied().carrying(self.vocab().holds_by);
-            let mut next: Vec<_> = (carrying.filter_map(Sym::of_holder))
-                .map(|of| self.declaration(of))
-                .filter(Declared::is_given)
-                .flat_map(|of| of.named_reasons())
-                .collect();
-            let mut reasons = BTreeSet::new();
-            while let Some(rule) = next.pop() {
-                if reasons.insert(rule.id()) {
-                    next.extend(rule.named_reasons());
-                }
-            }
-            reasons
+            (carrying.filter_map(Sym::of_holder))
+                .flat_map(|of| self.declaration(of).named_reasons())
+                .map(|rule| rule.id())
+                .collect()
         })
     }
 
@@ -628,13 +620,34 @@ impl Modelled {
     }
 
     /// Each checked rule under `of`, assumed at recursive calls of `of` for
-    /// simultaneous structural induction.
+    /// simultaneous structural induction. One that names a rule of the same recursion
+    /// is none: it takes that rule at any value, and not at a shorter one.
     pub fn inductive_rules(&self, of: ReadBy) -> impl Iterator<Item = RuleId> + '_ {
-        self.promises()
-            .get(&of)
-            .into_iter()
-            .flatten()
+        let rules = self.promises().get(&of).into_iter().flatten();
+        rules
             .map(|one| one.rule)
+            .filter(move |rule| !self.names_in_recursion(*rule, of))
+    }
+
+    /// Whether `rule` names by `via holds_by`, itself or through one it names, a rule
+    /// under a function of the recursion `of` is in.
+    fn names_in_recursion(&self, rule: RuleId, of: ReadBy) -> bool {
+        let mut next = self.handle::<declared::kind::Rule>(rule).named_reasons();
+        if next.is_empty() {
+            return false;
+        }
+        let recursion = (of.callable()).map_or_else(BTreeSet::new, |of| self.recursion_scc(of));
+        let mut seen = BTreeSet::new();
+        while let Some(rule) = next.pop() {
+            let under = (rule.callable()).and_then(|under| Callable::of(under.sym()));
+            if under.is_some_and(|under| recursion.contains(&under)) {
+                return true;
+            }
+            if seen.insert(rule.id()) {
+                next.extend(rule.named_reasons());
+            }
+        }
+        false
     }
 
     /// Whether `routine` lies on a call cycle.

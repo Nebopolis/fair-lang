@@ -137,7 +137,7 @@ pub opaque record Decided { pub goal: Goal, verdict: Verdict }
     | _ → none
   )
 
-pub enum LawOrigin = assumed | of_std | named { shows_a_given: bool } | of_design | stated
+pub enum LawOrigin = assumed | of_std | named | of_design | stated
   subset asked = named | of_design | stated
 pub record Law { claim: Claim, origin: LawOrigin }
 
@@ -149,11 +149,11 @@ pub fn may_rest_on(goal: Goal, law: Law) → bool = (
   law.claim ≠ goal.claim
   ∧ (
     match law.origin
-    | LawOrigin.named { etc } → law.claim ∈ goal.names
+    | LawOrigin.named → law.claim ∈ goal.names
     | _ → (
       match goal.law
       | none → true
-      | LawOrigin.named { @shows_a_given } → ¬ shows_a_given ∨ law_rank(law.origin) = 0
+      | LawOrigin.named → law_rank(law.origin) = 0
       | @origin → law_rank(law.origin) < law_rank(origin)
     )
   )
@@ -161,16 +161,16 @@ pub fn may_rest_on(goal: Goal, law: Law) → bool = (
 fn law_rank(origin: LawOrigin) → NonNeg
   | LawOrigin.assumed → 0
   | LawOrigin.of_std → 0
-  | LawOrigin.named { etc } → 0
+  | LawOrigin.named → 0
   | LawOrigin.of_design → 1
   | LawOrigin.stated → 2
 
-pub rule r_what_shows_a_given_rests_on_no_law_of_the_design must then (
+pub rule r_a_named_rule_rests_on_no_law_of_the_design must then (
   ∀ goal ∈ Goal
   · (
     ∀ law ∈ Law
     · (
-      goal.law = LawOrigin.named { shows_a_given = true } ∧ may_rest_on(goal, law)
+      goal.law = LawOrigin.named ∧ may_rest_on(goal, law)
       ⇒ law.origin ∉ { LawOrigin.of_design, LawOrigin.stated }
     )
   )

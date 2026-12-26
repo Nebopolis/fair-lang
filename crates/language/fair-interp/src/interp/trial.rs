@@ -345,6 +345,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let mut head = self.head().clone();
         if let Some(answer) = trial.on_op {
             head.types.extend(self.interface_types(answer, &[]));
+            // The definition has to show what the rule on its op says.
+            head.mentions = true;
         }
         self.reheaded(head, |session| session.rule_read_at(trial, result, w))
     }

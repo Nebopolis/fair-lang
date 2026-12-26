@@ -1736,6 +1736,8 @@ impl<'m, W: World<'m>> Interpreting<'m, W, Across<'m, Promised<'m>>> {
         let goal = Opening {
             instance: self.standing_of(contract),
             types: self.interface_types(answer.id(), &[]),
+            // The definition has to show what the rule on its op says.
+            mentions: true,
             ..(self.head()).over(Opens::Goal, (Moment::Before, Some(Moment::After)))
         };
         // The rule's `then` reads a disjunction of calls as a caller makes it.
