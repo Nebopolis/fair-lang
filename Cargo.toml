@@ -38,33 +38,9 @@ edition = "2024"
 repository = "https://github.com/Nebopolis/fair-lang"
 publish = false
 
-# The step check and the SAT solver dominate test runs, so dev builds optimize them.
-[profile.dev.package."*"]
+# The tests check whole designs, which takes many times longer in a build that is not optimized.
+[profile.dev]
 opt-level = 2
-
-[profile.dev.package.fair-lang]
-opt-level = 1
-
-[profile.dev.package.fair-solve]
-opt-level = 1
-
-[profile.dev.package.fair-prove]
-opt-level = 1
-
-[profile.dev.package.fair-core]
-opt-level = 1
-
-[profile.dev.package.fair-compare]
-opt-level = 1
-
-[profile.dev.package.fair-interp]
-opt-level = 1
-
-[profile.dev.package.fair-value]
-opt-level = 1
-
-[profile.dev.package.fair-terms]
-opt-level = 1
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
