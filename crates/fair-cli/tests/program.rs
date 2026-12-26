@@ -55,18 +55,6 @@ fn fair(words: &[&str], path: &Path) -> (Option<i32>, String) {
 }
 
 #[test]
-fn a_verify_that_asks_tlc_fails_where_tlc_does_not_run() {
-    let scratch = Scratch::new().unwrap();
-    let design = design(&scratch).display().to_string();
-    let (code, said) = fair(&["verify", &design, "--tlc"], scratch.path());
-    assert_eq!(code, Some(2), "{said}");
-    assert!(
-        said.contains("[builtin-bfs] m: passed") && said.contains("error: [tlc] m: "),
-        "{said}"
-    );
-}
-
-#[test]
 fn an_emit_counts_each_script_it_keeps_for_z3() {
     let scratch = Scratch::new().unwrap();
     let design = design(&scratch).display().to_string();
@@ -121,76 +109,6 @@ var other: item
         );
         assert!(!Disk::exists(&trace), "{said}");
     }
-}
-
-#[test]
-fn a_verify_fails_where_a_search_stops_at_its_limit() {
-    let scratch = Scratch::new().unwrap();
-    let verify = |text: &str, more: &[&str]| {
-        let design = scratch.path().join("design");
-        write(&design.join("x.fair"), text);
-        let design = design.display().to_string();
-        fair(&[&["verify", &design], more].concat(), scratch.path())
-    };
-    // Fields a rule reads and nothing sets: each pair of values is one more state to start in.
-    let machine = |fields: usize| {
-        let names: Vec<String> = (0..fields).map(|nth| format!("f{nth}")).collect();
-        let held: String = (names.iter())
-            .flat_map(|name| [", ", name, ": bool"])
-            .collect();
-        let read: Vec<String> = (names.iter())
-            .map(|name| format!("({name} ∨ ¬ {name})"))
-            .collect();
-        (DESIGN.replace("{ state: st }", &format!("{{ state: st{held} }}")))
-            .replace("then state ≠ idle", &format!("then {}", read.join(" ∧ ")))
-    };
-    let (code, said) = verify(&machine(3), &[]);
-    assert_eq!(code, Some(0), "{said}");
-    let (code, said) = verify(&machine(14), &[]);
-    assert_eq!(code, Some(1), "{said}");
-    let told = said.contains("m: stopped at its limit of states");
-    assert!(told && !said.contains("passed"), "{said}");
-
-    // Two machines on the same events, each of which may start and end in any of its states.
-    let pair = |states: usize| {
-        let names: Vec<String> = (0..states).map(|nth| format!("s{nth}")).collect();
-        let all = names.join(" | ");
-        let one = |name: &str| {
-            format!(
-                "var {name}: item\nmachine m_{name} over {name}.state on ev initial any \
-                 terminal any otherwise stay\n"
-            )
-        };
-        let head = format!(
-            "# fair 1.0\nenum st = {all}\n  subset any = {all}\nenum ev = go\n\
-             record item {{ state: st }}\n"
-        );
-        head + &one("a") + &one("b")
-    };
-    let (code, said) = verify(&pair(3), &["--product"]);
-    assert_eq!(code, Some(0), "{said}");
-    assert!(said.contains("(m_a × m_b): passed (9 joint"), "{said}");
-    let (code, said) = verify(&pair(230), &["--product"]);
-    assert_eq!(code, Some(1), "{said}");
-    assert!(
-        said.contains("(m_a × m_b): stopped at its limit of 50000 joint states"),
-        "{said}"
-    );
-}
-
-#[test]
-fn a_strict_verify_fails_on_an_unknown_kind_with_no_machine_there() {
-    let scratch = Scratch::new().unwrap();
-    let design = scratch.path().join("design");
-    let text = "# fair 1.0\nvia deliver.service { path = \"x\" }\nrecord item { n: int }\n";
-    write(&design.join("x.fair"), text);
-    let design = design.display().to_string();
-    let words = ["verify", &design, "--strict-deliverables"];
-    let (code, said) = fair(&words, scratch.path());
-    assert_eq!(code, Some(1), "{said}");
-    assert!(said.contains("`deliver.service`"), "{said}");
-    let (code, said) = fair(&words[..2], scratch.path());
-    assert_eq!(code, Some(2), "{said}");
 }
 
 /// `/dev/full` takes no byte.

@@ -207,21 +207,6 @@ read 1 .fair files, 1 files written
 summary: 0 errors, 0 warnings, 0 notes in 1 .fair files
 ```
 
-## Verify the machine
-
-`fair check` proves the rules of a design. `fair verify` explores its machines. It starts each one in its initial state, follows every transition, and reports which states it can reach.
-
-```bash
-fair verify
-```
-
-```text
-[builtin-bfs] door_life: passed (3 states, 3 transitions, diameter 1)
-checked 1 machines in 1 .fair files
-```
-
-The machine can reach all 3 states and take all 3 transitions. The diameter is the number of steps to the farthest state. Here `open` and `locked` are both one step from `closed`.
-
 ## Check a trace of a program
 
 So far you checked the design alone. You can also check a program against it. The program writes a trace, a file with one line for each step it takes, and `fair` compares that file with the design.
@@ -292,10 +277,8 @@ fair verify --traces door.jsonl
 ```
 
 ```text
-[builtin-bfs] door_life: passed (3 states, 3 transitions, diameter 1)
 [trace] door.jsonl: conformant (4 events, states 3/3, transitions 3/3)
   door_life: states 3/3, transitions 3/3
-checked 1 machines in 1 .fair files
 ```
 
 `conformant` means that the design allows every step of the trace. `states 3/3` and `transitions 3/3` say how much of the machine the trace covers.
@@ -310,14 +293,12 @@ fair verify --traces door.jsonl
 ```
 
 ```text
-[builtin-bfs] door_life: passed (3 states, 3 transitions, diameter 1)
 [trace] line 4: machine `door_life` has no transition `open` on `bolt` → `locked`
 [trace] door_life: uncovered reachable transition `closed --(door_event.bolt)--> locked`
 [trace] door_life: uncovered reachable transition `open --(door_event.shut)--> closed`
-checked 1 machines in 1 .fair files
 ```
 
-The first line still says `passed`, because the design did not change. The next line names the fault: line 4 of `door.jsonl` locks an open door. The design has no such transition, since `otherwise stay` keeps an open door open when you bolt it. The two `uncovered` lines name transitions of the design that this trace never takes. They are no faults. The wrong step on line 4 makes the command exit with code 1.
+The first line names the fault: line 4 of `door.jsonl` locks an open door. The design has no such transition, since `otherwise stay` keeps an open door open when you bolt it. The two `uncovered` lines name transitions of the design that this trace never takes. They are no faults. The wrong step on line 4 makes the command exit with code 1.
 
 Put `front.shut()` back between `front.unlatch()` and `front.bolt()`, and run both commands again. The trace is `conformant` once more.
 

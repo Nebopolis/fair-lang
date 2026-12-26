@@ -12,7 +12,7 @@ const READERS: &[&[&str]] = &[
     &["check", "@"],
     &["fmt", "@"],
     &["fmt", "@", "--check"],
-    &["verify", "@"],
+    &["verify", "@", "--probes"],
     &["surface", "@"],
     &["questions", "@"],
     &["obligations", "@"],
@@ -193,7 +193,6 @@ fn a_command_that_read_a_design_says_how_much() {
         ),
         (&["check", "@"], " notes in 1 .fair files"),
         (&["check", "@", "--json"], "\"files\":1"),
-        (&["verify", "@"], "checked 1 machines in 1 .fair files"),
         (&["same", "@", "--base", "@"], "summary: 0 nodes changed"),
     ] {
         let (passed, printed) = fair(words, &design).unwrap();
@@ -206,10 +205,6 @@ fn an_argument_that_matches_nothing_is_refused() {
     let scratch = Scratch::new().unwrap();
     let design = scratch.path().join("design");
     write(&design.join("x.fair"), DESIGN);
-    write(
-        &scratch.path().join("still/x.fair"),
-        "# fair 1.0\nenum st = idle | busy\n",
-    );
     let trace = scratch.path().join("empty.jsonl");
     write(&trace, "# fair-trace 1\n");
     let trace = trace.display().to_string();
@@ -223,8 +218,21 @@ fn an_argument_that_matches_nothing_is_refused() {
         let why = fair(words, &design).unwrap_err();
         assert!(why.contains(said), "{words:?}: {why}");
     }
-    let why = fair(&["verify", "@"], &scratch.path().join("still")).unwrap_err();
-    assert!(why.contains("declares no state machine"), "{why}");
+}
+
+#[test]
+fn a_verify_that_is_asked_for_nothing_is_refused() {
+    let parsed = |more: &[&str]| {
+        Cli::try_parse_from(["fair", "verify", "design"].iter().chain(more)).map(|_| ())
+    };
+    let why = parsed(&[]).unwrap_err().to_string();
+    for option in ["--traces", "--witnesses", "--z3", "--probes"] {
+        assert!(why.contains(option), "{why}");
+        let value = matches!(option, "--traces" | "--witnesses").then_some("t.jsonl");
+        let words: Vec<&str> = [option].into_iter().chain(value).collect();
+        assert!(parsed(&words).is_ok(), "{option}");
+    }
+    assert!(parsed(&["--probes", "--emit", "out"]).is_err());
 }
 
 /// A design in a folder of its own that adds `more` to [`DESIGN`], with the folder that holds it.
@@ -236,12 +244,16 @@ fn design_with(more: &str) -> (Scratch, std::path::PathBuf) {
 }
 
 #[test]
-fn a_verify_that_rejects_unregistered_deliverables_fails_on_one() {
+fn a_check_that_rejects_unregistered_deliverables_fails_on_one() {
     let (_scratch, design) = design_with("deliver.service api { path = \"../api\" }\n");
-    let (passed, said) = fair(&["verify", "@"], &design).unwrap();
+    fair(&["fmt", "@"], &design).unwrap();
+    let (passed, said) = fair(&["check", "@"], &design).unwrap();
     assert!(passed, "{said}");
-    let (passed, said) = fair(&["verify", "@", "--strict-deliverables"], &design).unwrap();
-    assert!(!passed && said.contains("deliver.service"), "{said}");
+    let (passed, said) = fair(&["check", "@", "--strict-deliverables"], &design).unwrap();
+    assert!(
+        !passed && said.contains("`service` names nothing"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -293,7 +305,7 @@ fn a_probe_that_did_not_run_covers_no_node() {
 #[test]
 fn a_verify_says_nothing_of_a_design_with_a_file_that_does_not_read() {
     let (_scratch, design) = design_with("fn (\n");
-    let why = fair(&["verify", "@"], &design).unwrap_err();
+    let why = fair(&["verify", "@", "--probes"], &design).unwrap_err();
     assert!(why.contains("x.fair"), "{why}");
 }
 
@@ -304,18 +316,10 @@ fn what_reads_a_machine_is_refused_with_z3_too() {
     write(&still.join("x.fair"), "# fair 1.0\nenum st = idle | busy\n");
     let file = scratch.path().join("w.jsonl");
     let named = file.display().to_string();
-    for asked in [
-        &["--witnesses", &named][..],
-        &["--traces", &named],
-        &["--product"],
-        &["--tlc"],
-    ] {
-        let words = [&["verify", "@", "--z3"], asked].concat();
+    for asked in ["--witnesses", "--traces"] {
+        let words = ["verify", "@", "--z3", asked, &named];
         let why = fair(&words, &still).unwrap_err();
-        assert!(
-            why.contains("declares no state machine"),
-            "{asked:?}: {why}"
-        );
+        assert!(why.contains("declares no state machine"), "{asked}: {why}");
     }
     assert!(!fair_os::Disk::exists(&file));
 }

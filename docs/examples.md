@@ -128,18 +128,13 @@ machine door_life over front.state on door_event initial closed terminal locked 
 - `front` is one door. The machine `door_life` changes `front.state` when a `door_event` happens. It starts at `closed` and ends at `locked`. Each line below it is a transition: a state, an event and the next state.
 - `otherwise stay` covers every other pair of a state and an event. The door then stays as it is.
 
-`fair verify` walks every state that the machine can reach:
+`fair check` checks every step of the machine:
 
 ```console
 $ cd door
 $ fair check design
 summary: 0 errors, 0 warnings, 0 notes in 1 .fair files
-$ fair verify design
-[builtin-bfs] door_life: passed (3 states, 3 transitions, diameter 1)
-checked 1 machines in 1 .fair files
 ```
-
-`[builtin-bfs]` is the search built into `fair`. The diameter is the most steps that it needs to reach a state.
 
 ### Check what a program did
 
@@ -170,10 +165,8 @@ Compare the trace with the design. `--require-coverage` also fails the run when 
 
 ```console
 $ fair verify design --traces door.jsonl --require-coverage
-[builtin-bfs] door_life: passed (3 states, 3 transitions, diameter 1)
 [trace] door.jsonl: conformant (4 events, states 3/3, transitions 3/3)
   door_life: states 3/3, transitions 3/3
-checked 1 machines in 1 .fair files
 ```
 
 ### Break the program
@@ -189,18 +182,15 @@ This time the design is right and the program is wrong. Delete one line near the
 ```console
 $ python3 door.py
 $ fair verify design --traces door.jsonl
-[builtin-bfs] door_life: passed (3 states, 3 transitions, diameter 1)
 [trace] line 4: machine `door_life` has no transition `open` on `bolt` → `locked`
 [trace] door_life: uncovered reachable transition `closed --(door_event.bolt)--> locked`
 [trace] door_life: uncovered reachable transition `open --(door_event.shut)--> closed`
-checked 1 machines in 1 .fair files
 ```
 
 The command exits with code 1. Read the output in this order:
 
-1. The `[builtin-bfs]` line is about the design alone, and it still passes.
-2. `line 4` is the fault. The fourth line of `door.jsonl` takes a transition that the design does not have.
-3. The `uncovered` lines name the transitions that this trace never took. Without `--require-coverage` they do not fail the run.
+1. `line 4` is the fault. The fourth line of `door.jsonl` takes a transition that the design does not have.
+2. The `uncovered` lines name the transitions that this trace never took. Without `--require-coverage` they do not fail the run.
 
 Correct the program. If a real door may do this, add the line `  open on bolt → locked` to the design instead. Then run `fair fmt design`, because the new transition needs a key.
 
@@ -481,16 +471,6 @@ A long finding like this one has three parts:
 So `item.reopens = 3` and `item.reopens' = 4` mean that an item that was reopened three times is reopened a fourth time. `count_reopen` changes the item in several calls, and the `after call` values show the fields between those calls. You can skip them on a first read.
 
 The output above leaves out the second error, which has the same cause. It is about the rule `r_reopen_limit` at line 39, which says that an item at the limit stays `done`.
-
-`fair verify` does not see this mistake:
-
-```console
-$ fair verify design
-[builtin-bfs] item_lifecycle: passed (5 states, 25 transitions, diameter 2)
-checked 1 machines in 4 .fair files
-```
-
-It follows only the states and events of the machine. It does not look at fields such as `reopens`, which `fair check` covers. Run both commands on your own designs.
 
 ## Where to go next
 

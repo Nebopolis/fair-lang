@@ -540,7 +540,7 @@ GRADE = "must" | "should" | "may"
 | What a person sees as output | A `std.view` at the op, command, event or page that shows it, and at a command the `layout` of its lines | the checker; `design view` compares a command's output with the layout |
 | A credential or token | `via secret { stays = C, to = { ... } }`, from `std.secret` | the checker |
 | A fact about the world | A function's contract with `via observed.fact`, or a rule `by assumption` whose `then` is an expression, with the same attribute; a `deliver.verify` probe whose `rule` names the rule where a probe can observe it | the checker assumes it; `design verify --probes` runs the probe |
-| What the built program does | A `deliver.verify` folder: its machines lower to TLA+ and are model-checked, its concrete vectors, negative cases, boundaries, surface/opacity, and hygiene rules are checked, and the `# fair-trace 1` JSONL traces the program's tests write are checked against its machines | `design verify DIR --traces FILE` |
+| What the built program does | A `deliver.verify` folder: its concrete vectors, negative cases, boundaries, surface/opacity, and hygiene rules are checked, and the `# fair-trace 1` JSONL traces the program's tests write are checked against its machines | `design verify DIR --traces FILE` |
 | What an outside system does | Probes under a `deliver.verify` folder (`probes/`): they observe the world and write `design/meta/probes.tsv` and `sizes.tsv` | `design verify DIR --probes --write` |
 
 `check design` runs the first six forms. It does not run `design verify` commands directly: run `design verify` for them.

@@ -44,4 +44,3 @@ pub enum Callable = `fn` { id: FnId } | answer { id: AnswerId } | method { id: M
 pub enum Doer = `effect` { id: EffectId } | answer { id: AnswerId } | method { id: MethodId }
 pub enum Discharge = check | assumption
 pub enum ProcessEvent = restarted | crashed
-pub record NodePath { steps: list[text] }

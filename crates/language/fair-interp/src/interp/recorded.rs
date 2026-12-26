@@ -465,11 +465,11 @@ impl<'m> Recorded<'m> {
     fn is_kept_between(&self, place: &Place) -> bool {
         let machine = self.step.machine();
         let model = machine.model();
-        let writes = |one: MachineRef<'m>| (one.steps()).any(|step| writes(step, place));
-        let others = (model.declared::<kind::Machine>())
+        let mut others = (model.declared::<kind::Machine>())
             .filter(|one| *one != machine.declared())
             .filter_map(|one| one.model()?.ok());
-        writes(machine) && !model.changes_beside_steps(place) && !{ others }.any(writes)
+        !model.changes_beside_steps(place)
+            && !others.any(|one| one.steps().any(|step| writes(step, place)))
     }
 
     /// Each field of the record of the machine's state, and each other place

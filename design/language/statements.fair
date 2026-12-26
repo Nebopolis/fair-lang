@@ -3,63 +3,24 @@ use std.sets
 use std.strings
 use language.base { NodeKey, Severity }
 use language.check { RowOutcome }
-use language.names { NodePath }
 use language.prove { EvidenceKind }
 use language.syntax { Grade }
-use language.sema { FieldNext, ModelLoss, StateExpr, StateFieldSpec, UntakenPair }
 
 section machines_a_design_exports
 
-pub record MachineTransition {
-  from: text,
-  event: text,
-  to: text,
-  calls: list[text],
-  guard: StateExpr?,
-  guard_whole: bool,
-  binds: bool,
-  updates: map[text, FieldNext],
-  lost: list[NodePath]
-}
-pub record MachineCase { from: text, event: text, guard: StateExpr?, binds: bool }
-pub record MachinePair { state: text, event: text, untaken: UntakenPair }
-pub record MachineInvariant { name: text, holds: StateExpr }
+pub record MachineTransition { from: text, event: text, to: text, nth: int, calls: list[text] }
 
 pub record MachineSpec {
   name: (text where self ≠ ""),
   states: list[text],
   initial: list[text],
   terminal: list[text],
-  events: list[text],
   transitions: list[MachineTransition],
-  exits: list[MachineCase],
-  pairs: list[MachinePair],
-  finite_fields: list[StateFieldSpec],
-  defaults: map[text, text],
-  inputs: list[StateFieldSpec],
-  within: list[StateExpr],
-  within_whole: bool,
-  invariants: list[MachineInvariant],
   state_fields: list[text],
   phase_field: text?,
   refines: text?,
-  losses: list[ModelLoss]
+  errors: list[text]
 } where phase_field = none ∨ phase_field ∈ state_fields
-  pub op stays(self) → list[MachinePair]
-    rule r_a_pair_a_case_always_takes_is_no_stay must then (
-      ∀ p ∈ result
-      · (
-        p.untaken = UntakenPair.stays
-        ∧ ¬ (
-          ∃ t ∈ self.transitions · t.from = p.state ∧ t.event = p.event ∧ t.binds ∧ t.guard = none
-        )
-        ∧ ¬ (∃ e ∈ self.exits · e.from = p.state ∧ e.event = p.event ∧ e.binds ∧ e.guard = none)
-      )
-    )
-  pub op errors(self) → list[text] = flatten(
-    each loss ∈ self.losses
-    · match loss | ModelLoss.rests_on { @at, @error } → [at ++ ": " ++ error] | _ → []
-  )
 fn machines_declared(design: Design) → set[text] ∈ set[text] where design.files = {} ⇒ self = {}
 fn placed_words(error: Finding) → text ∈ text where strings.contains(self, error.text)
 pub fn machines(design: Design) → list[MachineSpec] ∈ list[MachineSpec] where (
@@ -68,16 +29,15 @@ pub fn machines(design: Design) → list[MachineSpec] ∈ list[MachineSpec] wher
   ∧ (
     ∀ m ∈ self
     · (
-      (∀ error ∈ design.errors() · placed_words(error) ∈ m.errors())
-      ∧ (design.errors() = [] ⇒ m.errors() = [])
+      m.errors = (each error ∈ design.errors() · placed_words(error))
       ∧ sets.set_of(m.initial ++ m.terminal) ⊆ sets.set_of(m.states)
-      ∧ (∀ t ∈ m.transitions · t.from ∈ m.states ∧ t.to ∈ m.states ∧ t.event ∈ m.events)
-      ∧ (∀ f ∈ m.finite_fields · match lookup(m.defaults, f.name) | none → true | @v → v ∈ f.domain)
+      ∧ (∀ t ∈ m.transitions · t.from ∈ m.states ∧ t.to ∈ m.states)
+      ∧ sets.distinct(each t ∈ m.transitions · (t.from, t.event, t.to, t.nth))
     )
   )
 )
 rule r_each_machine_of_a_design_with_an_error_is_exported_with_it must then (
-  ∀ design ∈ Design · ∀ m ∈ machines(design) · m.errors() = [] ⇔ design.errors() = []
+  ∀ design ∈ Design · ∀ m ∈ machines(design) · m.errors = [] ⇔ design.errors() = []
 )
 
 section what_became_of_each_rule

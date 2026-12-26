@@ -1,14 +1,11 @@
-//! What each check answers for the machines of a design with an error.
+//! What a trace is told of the machines of a design with an error.
 
 #![allow(clippy::unwrap_used, reason = "test helpers fail loudly")]
 
 use fair_base::DesignFile;
 use fair_form::Format as _;
 use fair_lang::{Declarations, Design, DesignText, Kinds, Std};
-use fair_model::{
-    BuiltinChecker, CheckOutcome, ProductOutcome, TraceActions, TraceMismatchKind, check_design,
-    check_interacting_products, covering_traces, lower_design, trace_report,
-};
+use fair_model::{TraceActions, TraceMismatchKind, covering_traces, trace_report};
 
 const DOOR: &str = "\
 # fair 1.0
@@ -43,15 +40,12 @@ fn door(std: &Std, old: &str, new: &str) -> Design {
     design
 }
 
-/// What the search answers for each machine of `design`.
-fn answers(design: &Design) -> Vec<(String, CheckOutcome)> {
-    (check_design(design, &BuiltinChecker).into_iter())
-        .map(|(machine, outcome)| (machine.source_name, outcome))
-        .collect()
-}
+/// A step the door design allows.
+const STEP: &str = "{\"machine\":\"door_life\",\"instance\":\"a\",\"state\":\"closed\",\
+                    \"event\":\"bolt\",\"next\":\"locked\"}";
 
 #[test]
-fn a_machine_of_a_design_with_an_error_is_told_and_never_passes() {
+fn a_trace_of_a_machine_of_a_design_with_an_error_is_told_and_never_right() {
     let std = std();
     for (old, new, names) in [
         // Its own lines.
@@ -106,38 +100,32 @@ fn a_machine_of_a_design_with_an_error_is_told_and_never_passes() {
         ("var front", "fn wide → int = \"a\"\nvar front", "text"),
     ] {
         let design = door(&std, old, new);
-        let found = answers(&design);
-        let [(machine, CheckOutcome::Unavailable { reason })] = found.as_slice() else {
-            panic!("`{new}`: {found:?}");
-        };
-        assert_eq!(machine, "door_life", "`{new}`");
-        assert!(
-            reason.contains(names) && reason.contains("door.fair:"),
-            "`{new}`: {reason}"
-        );
         assert!(!design.errors().is_empty(), "`{new}`");
+        let judge = design.judge(|_| true);
+        let report = trace_report(&judge, STEP, TraceActions::Observed);
+        let [told] = report.mismatches.as_slice() else {
+            panic!("`{new}`: {:?}", report.mismatches);
+        };
+        assert_eq!(told.kind, TraceMismatchKind::UnknownMachine, "`{new}`");
+        let said = &told.message;
+        assert!(
+            said.contains("rests on an error")
+                && said.contains(names)
+                && said.contains("door.fair:"),
+            "`{new}`: {said}"
+        );
     }
 }
 
 #[test]
-fn a_node_with_no_key_is_no_error_of_a_machine() {
-    let design = door(&std(), "most: int = 3", "most: int = 2");
-    let found = answers(&design);
-    let [(_, CheckOutcome::Passed { .. })] = found.as_slice() else {
-        panic!("{found:?}");
-    };
-    assert_eq!(design.errors(), Vec::new());
-}
-
-#[test]
-fn no_trace_and_no_product_is_right_for_a_machine_with_an_error() {
+fn no_witness_is_made_of_a_machine_with_an_error() {
     let std = std();
-    let step = "{\"machine\":\"door_life\",\"instance\":\"a\",\"state\":\"closed\",\
-                \"event\":\"bolt\",\"next\":\"locked\"}";
+    // No node of it has a key, which is no error of its machine.
     let whole = door(&std, "most: int = 3", "most: int = 2");
+    assert_eq!(whole.errors(), Vec::new());
     let judge = whole.judge(|_| true);
     assert_ne!(covering_traces(&judge, 0).runs, Vec::<Vec<_>>::new());
-    let report = trace_report(&judge, step, TraceActions::Observed);
+    let report = trace_report(&judge, STEP, TraceActions::Observed);
     assert_eq!(report.mismatches, Vec::new());
 
     let broken = door(&std, "var front: door", "var front: door\nvar front: door");
@@ -146,20 +134,4 @@ fn no_trace_and_no_product_is_right_for_a_machine_with_an_error() {
     assert_eq!(traces.runs, Vec::<Vec<_>>::new());
     let all = judge.machines().next().map(|one| one.transitions.clone());
     assert_eq!(Some(traces.untaken), all.filter(|all| !all.is_empty()));
-    let report = trace_report(&judge, step, TraceActions::Observed);
-    let [told] = report.mismatches.as_slice() else {
-        panic!("{:?}", report.mismatches);
-    };
-    assert_eq!(told.kind, TraceMismatchKind::UnknownMachine);
-    assert!(
-        told.message.contains("rests on an error"),
-        "{}",
-        told.message
-    );
-    let products = check_interacting_products(&lower_design(&broken), 100);
-    let [(names, ProductOutcome::Unavailable { reason })] = products.as_slice() else {
-        panic!("{products:?}");
-    };
-    assert_eq!(names, &["door_life"]);
-    assert!(reason.contains("`front`"), "{reason}");
 }

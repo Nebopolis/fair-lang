@@ -177,8 +177,8 @@ struct Judging<'d> {
     spec: MachineSpec,
     /// None where the machine has no model.
     machine: Option<MachineRef<'d>>,
-    /// The steps that make each of the transitions of `spec`, in its order.
-    made_by: Vec<Vec<StepRef<'d>>>,
+    /// The step that makes each of the transitions of `spec`, in its order.
+    made_by: Vec<StepRef<'d>>,
 }
 
 /// What holds recorded steps against the machines of a design.
@@ -206,10 +206,10 @@ impl Design {
             .collect();
         let machines = (self.machines_of().into_iter())
             .filter(|(_, spec, _)| picks(spec))
-            .map(|(_, spec, of)| Judging {
+            .map(|(_, spec, made_by)| Judging {
                 machine: modelled.remove(&spec.name),
                 spec,
-                made_by: of.into_iter().map(|(_, steps)| steps).collect(),
+                made_by: made_by.into_iter().map(|made| made.step).collect(),
             })
             .collect();
         Judge {
@@ -404,10 +404,10 @@ impl<'d> Judging<'d> {
     fn transitions(&self, step: StepRef<'_>, record: &StepRecord<'_>) -> Vec<usize> {
         (self.spec.transitions.iter().zip(&self.made_by).enumerate())
             .filter(|(_, (one, made_by))| {
-                one.from == record.state
+                **made_by == step
+                    && one.from == record.state
                     && one.to == record.next
                     && goes_by(&one.event, record.event)
-                    && made_by.contains(&step)
             })
             .map(|(nth, _)| nth)
             .collect()

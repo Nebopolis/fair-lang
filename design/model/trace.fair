@@ -219,7 +219,7 @@ rule r_a_step_no_transition_takes_never_conforms must then (
           · (
             ev.event ≠ init_event
             ∧ steps_taken(m, ev) = {}
-            ∧ ¬ says_it_may_stay(m, record_of({}, ev))
+            ∧ ¬ says_it_may_stay(m, record_of(held, ev))
             ⇒ TraceMismatchKind.illegal_transition ∈ event_faults(m, was, held, ev, owed)
           )
         )
@@ -376,7 +376,7 @@ pub fn trace_report(
             match machine_named(machines, ev.machine)
             | none → false
             | @m → (
-              m.errors() = []
+              m.errors = []
               ∧ (
                 event_faults(
                   m,
@@ -423,7 +423,7 @@ pub fn trace_report(
                 | none → true
                 | @ev → (
                   machine_named(machines, ev.machine) = m
-                  ∧ m.errors() = []
+                  ∧ m.errors = []
                   ∧ fit_of(m, fields_before(machines, events, i), ev) is StepFit.fits
                   ⇒ c.observed
                 )
@@ -503,9 +503,9 @@ pub fn uncovered_reachable(m: MachineSpec, reports: list[TraceReport]) → list[
 )
 pub record CoveringTraces { runs: list[list[TraceEvent]], untaken: list[MachineTransition] }
 pub fn covering_traces(m: MachineSpec) → CoveringTraces ∈ CoveringTraces where (
-  (m.errors() ≠ [] ⇒ self.runs = [] ∧ self.untaken = m.transitions)
+  (m.errors ≠ [] ⇒ self.runs = [] ∧ self.untaken = m.transitions)
   ∧ (
-    m.errors() = []
+    m.errors = []
     ⇒ (
       self.untaken = runs(m).untaken
       ∧ length(self.runs) = length(runs(m).found)
