@@ -15,7 +15,7 @@ component anthropic
   via outside { version = "2026-01" }
 record prompt_cache_entry { owner: account }
 fn cache_hit(entry: prompt_cache_entry, caller: account, age: duration) → bool
-rule prompt_cache_is_per_account must by assumption then (
+rule prompt_cache_is_per_account must then (
   ∀ entry ∈ prompt_cache_entry
   · ∀ caller ∈ account
     · ∀ age ∈ duration · cache_hit(entry, caller, age) ⇒ entry.owner = caller ∧ age ≤ prompt_cache_ttl

@@ -124,7 +124,7 @@ impl<'m> Source<'m> {
         }
     }
 
-    /// The rule taken by assumption it is.
+    /// The fact of the outside world it is.
     pub(crate) fn assumed_rule(&self) -> Option<Declared<'m, kind::Rule>> {
         match self {
             Source::Given(given) => given.assumed_rule(),
@@ -154,7 +154,7 @@ impl<'m> Source<'m> {
     }
 
     /// The rule it is: one the step taken states, a rule of a call, or the
-    /// rule taken by assumption.
+    /// fact of the outside world.
     pub(crate) fn stated_rule(&self) -> Option<Declared<'m, kind::Rule>> {
         match self {
             Source::Given(given) => given.stated_rule(),
@@ -166,7 +166,7 @@ impl<'m> Source<'m> {
         }
     }
 
-    /// The rule of a call it is, or the rule taken by assumption.
+    /// The rule of a call it is, or the fact of the outside world.
     pub(crate) fn called_rule(&self) -> Option<Declared<'m, kind::Rule>> {
         match self {
             Source::Given(given) => given.called_rule(),

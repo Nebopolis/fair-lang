@@ -11,6 +11,7 @@ mod cuts;
 mod ends;
 mod eval;
 mod every;
+mod facts;
 mod flows;
 mod functions;
 mod laws;

@@ -771,6 +771,13 @@ impl DeclaredFiles {
         self.known.discharge.case(variant)
     }
 
+    /// Whether `of` is the mark of a rule that is a fact of the outside world,
+    /// std's `observed.fact`.
+    #[must_use]
+    pub fn is_fact_mark(&self, of: Sym) -> bool {
+        self.known.fact.is_some_and(|mark| mark.symbol() == of)
+    }
+
     /// Std's `node_kind` enum, found once as std was declared.
     #[must_use]
     pub fn node_kinds(&self) -> &Cases<NodeKind> {

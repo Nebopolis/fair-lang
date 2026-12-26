@@ -177,7 +177,7 @@ fn git_takes_branch(raw: text) → bool ∈ bool where (
   via observed { of = git }
   via fact { of = git, source = "git-check-ref-format(1)" }
 
-rule r_git_takes_two_branches_joined_by_a_dash must by assumption then (
+rule r_git_takes_two_branches_joined_by_a_dash must then (
   ∀ a, b ∈ BranchName · git_takes_branch(a.name ++ "-" ++ b.name)
 )
   via fact { of = git, source = "git-check-ref-format(1)" }

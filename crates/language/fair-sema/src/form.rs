@@ -6,7 +6,7 @@
 use fair_base::{Cited, CitedText, Is, Name, Parts};
 use fair_lang_base::{Diagnosed, Leaf, MapParts, Reported};
 use fair_lang_derive::Group;
-use fair_names::language::Discharge;
+use fair_names::language::Warrant;
 use fair_names::symbols::{
     AnswerId, Callable, ConstId, Doer, EffectId, FieldId, FnId, Group as _, Holder, MachineId,
     MethodId, OpId, RecordId, RuleId, SubsetId, Symbols, ValueId, VariantId,
@@ -99,8 +99,8 @@ pub struct RuleParts<V: Version = Kept> {
     pub on: Box<[Taken<V>]>,
     /// How strongly it binds, which [`RuleParts::binds`] reads.
     pub grade: Grade,
-    /// How it is shown to hold.
-    pub by: Result<Discharge, Reported>,
+    /// What it rests on.
+    pub by: Result<Warrant, Reported>,
     /// The condition of its `when`.
     pub when: Option<V::Term>,
     /// What it states.
@@ -115,16 +115,16 @@ pub struct RuleParts<V: Version = Kept> {
 }
 
 impl<V: Version> RuleParts<V> {
-    pub(crate) fn binds(&self) -> Option<(GradeWeight, Result<Discharge, &Reported>)> {
+    pub(crate) fn binds(&self) -> Option<(GradeWeight, Result<Warrant, &Reported>)> {
         let weight = self.grade.breaks()?;
         Some((weight, self.by.as_ref().copied()))
     }
 
-    /// How it is shown to hold, as written, whatever its grade.
+    /// What it rests on, whatever its grade.
     ///
     /// # Errors
     /// Its `by` names no way.
-    pub fn discharge(&self) -> Result<Discharge, &Reported> {
+    pub fn warrant(&self) -> Result<Warrant, &Reported> {
         self.by.as_ref().copied()
     }
 

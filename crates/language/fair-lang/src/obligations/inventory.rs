@@ -4,7 +4,7 @@ use std::fmt;
 
 use fair_base::NodeKey;
 use fair_check::RuleShape;
-use fair_names::language::Discharge;
+use fair_names::language::Warrant;
 use fair_sema::form::KeptRule;
 use fair_sema::model::declared::{Declared, kind};
 use fair_sema::term::Opened;
@@ -80,7 +80,7 @@ impl Design {
     pub(super) fn rule_decision(&self, rule: Declared<'_, kind::Rule>) -> RuleDecision {
         let exclusion = if !rule.is_must() {
             Some(Exclusion::Advisory)
-        } else if rule.discharge() == Some(Discharge::Assumption) {
+        } else if rule.warrant() == Some(Warrant::Fact) {
             Some(Exclusion::Assumption)
         } else if decl_is_outside_code(self.modelled(), rule.any()) {
             Some(Exclusion::OutsideCode)
@@ -325,9 +325,13 @@ mod tests {
     fn an_unresolved_claim_is_distinct_from_an_assumption_or_advice() {
         let design = keyed_design(
             "# fair
+use std.observed { fact, outside }
+component belt
+  via outside
 pub fn step(n: int) → int
 rule r_advice should then ∀ n ∈ int · step(n) > n
-rule r_assumed must by assumption then ∀ n ∈ int · step(n) ≥ n
+rule r_assumed must then ∀ n ∈ int · step(n) ≥ n
+  via fact { of = belt, source = \"its manual\" }
 rule r_unknown must then missing(0) > 0
 ",
         );
@@ -356,8 +360,12 @@ rule r_unknown must then missing(0) > 0
     fn a_mixed_assumption_keeps_its_error_and_clause_without_assigning_them() {
         let design = keyed_design(
             "# fair
+use std.observed { fact, outside }
+component belt
+  via outside
 pub fn step(n: int) → int
-rule r_step must by assumption then ∀ n ∈ int · step(n) > n ∧ n = n
+rule r_step must then ∀ n ∈ int · step(n) > n ∧ n = n
+  via fact { of = belt, source = \"its manual\" }
 ",
         );
         let (statements, rules) = design.sort_deliverable(&nodes(&design));

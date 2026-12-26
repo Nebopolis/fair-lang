@@ -627,7 +627,7 @@ interface Claims
 record Store { label: text }
   provides Claims
     op mark reads this, claim writes claim.marked
-      rule r_store_mark must by assumption then claim.marked' = true ∧ (restarting ⇒ answer = true)
+      rule r_store_mark must then claim.marked' = true ∧ (restarting ⇒ answer = true)
 
 var current_claim: Claim
 var current_store: Store

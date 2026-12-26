@@ -16,7 +16,7 @@ use crate::route::NotAsked;
 /// Which rules a rule is given to where a run starts.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum GivenTo {
-    /// Each: it is taken by assumption, and no goal asks it.
+    /// Each: it is a fact of the outside world, and no goal asks it.
     Every,
     /// Each of a machine, and those of its own kind after it by name: nothing
     /// in the design changes what it reads.
@@ -163,7 +163,7 @@ impl<'m> MachineRef<'m> {
 
     /// What the rule `rule` of a state is asked with where a run of this machine
     /// starts: of the rules before it by name, those over what nothing changes
-    /// and those taken by assumption, each that reads a place it does, or that
+    /// and those the outside world answers for, each that reads a place it does, or that
     /// one of those does.
     #[must_use]
     pub fn starts_with(&self, rule: RuleId) -> Start<'m> {

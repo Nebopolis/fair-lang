@@ -102,7 +102,8 @@ pub component sys
 pub component ext
   via observed.outside
 
-rule ext_fact must by assumption then true
+fn ext_port(host: text) → int
+rule ext_fact must then ∀ host ∈ text · ext_port(host) > 0
   via observed.fact { of = ext, source = "observed" }
 
 pub component worker

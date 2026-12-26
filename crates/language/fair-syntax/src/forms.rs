@@ -927,7 +927,7 @@ pub type MachineDecl = Over<MachineHead, MachineChild>;
 
 // Rules.
 
-/// `rule r for m must by assumption when O then P`.
+/// `rule r for m must by check when O then P`.
 #[derive(Clone, PartialEq, Eq, Debug, Diagnosed, Build, NamedForm, Walk)]
 #[build(store = Store)]
 pub struct RuleHead {
