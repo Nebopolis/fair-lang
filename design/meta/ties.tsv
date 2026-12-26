@@ -5590,6 +5590,7 @@
 9v93f1pz	tg5w6s9t:tests/all/compare.rs	compared_matches_full_check_on_section_rename_and_cross_folder_rule	tests	worker	fc9adbea.ec557111	relied_on: the comparison that asks only what a change reaches answers as two whole checks do
 9va1gpmb	tg5w6s9t:src/design.rs	Design::load	carries	worker	b0ec84e8.4af632cb
 9va1gpmb	tg5w6s9t:src/design.rs	Design::load_again	carries	worker	b0ec84e8.d82763a8
+9va1gpmb	tg5w6s9t:src/design.rs	Design::made	carries	worker
 9va1gpmb	tg5w6s9t:src/design.rs	Design::of	carries	worker	b0ec84e8.aff8f915
 9va1gpmb	tg5w6s9t:src/design.rs	Design::read	carries	worker	b0ec84e8.1dce97c6
 9va1gpmb	tg5w6s9t:src/design.rs	Design::read_in	carries	worker	b0ec84e8.10b42fa0

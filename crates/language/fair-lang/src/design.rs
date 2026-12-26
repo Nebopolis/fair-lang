@@ -104,6 +104,9 @@ struct BareDesign {
 /// built of them that the checks and the views read.
 pub(crate) struct DesignRead {
     std: Std,
+    /// It was made here from another to see what a change comes to, so its
+    /// check is not kept in place of one of a design read from files.
+    is_trial: bool,
     /// The files read and keyed, with the parts and the outline.
     keyed: Keyed,
     /// The files through every stage over std, with std's natives and no
@@ -226,21 +229,30 @@ impl Design {
         let dir = RepoDir::from(&FolderPath::top());
         match self.files().reload(files, &dir)? {
             None => Ok(self.clone()),
-            Some(updated) => Ok(self.load_again(updated)),
+            Some(updated) => {
+                let keyed = self.read.keyed.again(updated);
+                Ok(Design::of(self.read.std.clone(), keyed))
+            }
         }
     }
 
-    /// Reads `files` as the design this one has become. A file at a path
+    /// Reads `files` as a trial of what this design would become. A file at a path
     /// this design knows keeps its id, so what names a node by its file
     /// still names it after a file is added or removed.
     #[must_use]
     pub(crate) fn load_again(&self, files: DesignFiles) -> Design {
-        Design::of(self.read.std.clone(), self.read.keyed.again(files))
+        let keyed = self.read.keyed.again(files);
+        Design::made(self.read.std.clone(), keyed, true)
     }
 
     fn of(std: Std, keyed: Keyed) -> Design {
+        Design::made(std, keyed, false)
+    }
+
+    fn made(std: Std, keyed: Keyed, is_trial: bool) -> Design {
         let read = DesignRead {
             std,
+            is_trial,
             keyed,
             designed: OnceLock::new(),
             delivered: OnceLock::new(),
@@ -656,7 +668,7 @@ impl Design {
         let text = fair_edit::DesignText::read_bytes(source.as_bytes())
             .map_err(|e| format!("invalid eval source: {e}"))?;
         files.put(&fair_base::TextFile::Fair(path), text);
-        let temp = Design::load(self.std(), files);
+        let temp = self.load_again(files);
         let probe_path = NodePath::under(folder.names().iter().cloned(), stem);
         let delivered = temp.delivered().interpreted();
         let Some((node_ref, _)) = delivered.model().selected(&probe_path) else {
@@ -929,7 +941,7 @@ impl Design {
     }
 
     /// As [`Design::found`], made from what the nearest check in `kept`
-    /// showed, and kept there itself.
+    /// showed, and kept there itself unless the design is a trial.
     fn found_from(
         &self,
         kept: &dyn crate::KeepsChecks,
@@ -940,7 +952,9 @@ impl Design {
         let limits = crate::ProverLimits::defaults();
         let checked = asking.checked(limits, self.std().each(), still.unwrap_or_default());
         let found = self.found_of(Ok(checked));
-        if let Some(shown) = Shown::of(self, &found.1) {
+        if !self.read.is_trial
+            && let Some(shown) = Shown::of(self, &found.1)
+        {
             kept.keep(self, &shown);
         }
         found

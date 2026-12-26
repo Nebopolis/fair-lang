@@ -57,7 +57,9 @@ pub struct Shown {
 }
 
 /// A place that keeps what checks showed between runs. What it cannot read or
-/// keep costs the time of a check, and changes nothing the check says.
+/// keep costs the time of a check, and changes nothing the check says. It is
+/// asked while the design's goals are decided, so it asks the design for no
+/// finding and no goal, which would wait on itself.
 pub trait KeepsChecks: Send + Sync {
     /// What the check that read the text nearest to that of `design` showed.
     fn nearest(&self, design: &Design) -> Option<Shown>;

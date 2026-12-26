@@ -113,7 +113,7 @@ impl KeptChecks {
             return Ok(None);
         };
         let shown = folder.join(SHOWN).read_record();
-        if shown.is_err() {
+        if !matches!(shown, Ok(Some(_))) {
             Disk::remove_dir(&folder)?;
         }
         shown

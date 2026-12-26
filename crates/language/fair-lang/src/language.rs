@@ -297,8 +297,9 @@ impl Std {
     }
 
     /// This std, with the check of each design read over it made from the
-    /// nearest that `kept` holds, and kept there. The language reads and
-    /// writes no disk, so each check asks every goal where nothing is given.
+    /// nearest that `kept` holds, and kept there. A design the language makes
+    /// to try a change starts from one too and is not kept. The language reads
+    /// and writes no disk, so each check asks every goal where nothing is given.
     #[must_use]
     pub fn keeping_checks(mut self, kept: Arc<dyn KeepsChecks>) -> Std {
         self.kept = Some(kept);

@@ -14,8 +14,8 @@ use fair_base::DesignFile;
 use fair_edit::{DesignTexts as _, TextOfDesign as _};
 use fair_form::{Format as _, Json};
 use fair_lang::{
-    Declarations, Design, DesignFiles, DesignText, EachBelow, EvidenceKind, KeepsChecks,
-    ProverLimits, RowOutcome, Shown, Std, fixture,
+    Declarations, Design, DesignFiles, DesignText, EachBelow, EditRequest, EvidenceKind,
+    KeepsChecks, ProverLimits, RowOutcome, Shown, Std, fixture,
 };
 use fair_os::side_by_side;
 
@@ -277,6 +277,36 @@ fn a_check_over_a_std_that_keeps_checks_starts_from_the_last() {
     };
     // Neither rule is asked again, then the one that is another now is.
     assert_eq!(["2", "2", "11"].map(taken), [0, 2, 1]);
+}
+
+/// The check of the design an edit would make takes what a kept check showed,
+/// and leaves in its place what is kept.
+#[test]
+fn a_design_made_to_try_an_edit_is_checked_from_a_kept_check_and_not_kept() {
+    let last = LastCheck::giving("\"unwritten\"");
+    let kept = || last.text.lock().expect("no test fails with it").clone();
+    let less = "# fair\nrule r_less must then ∀ a, b ∈ int · a < b ⇒ ¬ (b < a)\n";
+    let more = "# fair\nconst most: int = 9\nrule r_more must then ∀ a ∈ int · a > most ⇒ a > 2\n";
+    let keyed = load(&std_loaded(), &[("one/a.fair", less), ("two/a.fair", more)]);
+    let keyed = (keyed.keyed_whole(None).expect("it reads")).expect("fmt mints its keys");
+    let std = std_loaded().keeping_checks(last.clone());
+    let design = Design::load(&std, keyed.files().clone());
+    let _ = design.ledger();
+    let before = kept();
+    assert!(before.is_some());
+
+    let edit = design.edit(&EditRequest::Rename {
+        node: "two.most".parse().expect("it is a path"),
+        to: "least".parse().expect("it is a name"),
+    });
+    let edit = edit.expect("the rename is made");
+    let taken = (edit.after().ledger().rows().iter())
+        .filter(|row| row.outcome() == RowOutcome::Holds(EvidenceKind::Unwritten));
+    assert!(taken.count() > 0);
+    assert_eq!(kept(), before);
+
+    let _ = Design::load(&std, edit.files().clone()).ledger();
+    assert_ne!(kept(), before);
 }
 
 #[test]

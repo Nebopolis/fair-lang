@@ -291,7 +291,7 @@ let std = match fair_kept::KeptChecks::of_user()? {
 };
 ```
 
-Whatever first asks a design for what its check says, such as `check`, `open()` or `ledger()`, then starts from the nearest check that is kept. To keep checks elsewhere, implement the trait `KeepsChecks`.
+Whatever first asks a design for what its check says, such as `check`, `open()` or `ledger()`, then starts from the nearest check that is kept, and its own check is kept in turn. The design an edit would make starts from a kept check too, and its own is not kept. To keep checks elsewhere, implement the trait `KeepsChecks`.
 
 ## Findings of your own
 
