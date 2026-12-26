@@ -5918,7 +5918,7 @@ pskg1ztg	section	language/interp		answers	a2facb69
 psns9pq3	fn	language/compare		followed_by	b5fe5a3e
 psq5h01g	case	language/types	7b96fs6x		0b5a43f3
 pssvaq77	effect	model		carry_back_observations	2a2fef85
-pst1ff3c	fn	language/prove		ruled	7502412d
+pst1ff3c	fn	language/prove		ruled	8113b348
 pt424qta	rule	language/check	e3451x8m	no_gap_means_the_parts_take_what_the_whole_takes	fbb2762b
 pt6bwq24	case	language/elab	jr0mxsjj		2442a0c8
 ptjym2xf	op	language/core	7azc4gd2	is_own	f0674cb7
@@ -6591,7 +6591,7 @@ s8an18b8	via	language/sema			9c819e98
 s8h3tjaf	enum	language/base		ReadKind	b9084e3e
 s8j9kp4j	rule	language/lang_base		an_id_kept_past_a_cut_reads_the_value_that_took_its_place	55e719d2
 s8q4hwfa	rule	language/syntax		a_text_that_does_not_read_is_refused	51514e77
-s8y72c0p	rule	foundation/form		r_a_test_text_prints_and_reads_back	7300f875
+s8y72c0p	rule	foundation/form		r_a_test_text_prints_and_reads_back	90007f4b
 s912gp7y	fn	language/derive_names		to_snake_case	52413fa3
 s95q3qvb	section	language/std_lib		what_holds_of_std	a2facb69
 s9arkc1b	case	docs/adoption	nw0fasc8		de0577df

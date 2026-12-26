@@ -145,10 +145,12 @@ rule r_an_unread_part_writes_back_the_tree_it_was must then (
   )
 )
 rule r_a_test_text_prints_and_reads_back must then (
-  ∀ w ∈ Whole
+  ∀ t ∈ text
   · (
-    match w.print()
-    | Result.ok { value = @b } → read_bytes(w, b) = Result.ok { value = w }
+    match Whole { words = t }.print()
+    | Result.ok { value = @b } → (
+      read_bytes(Whole { words = t }, b) = Result.ok { value = Whole { words = t } }
+    )
     | _ → false
   )
 )

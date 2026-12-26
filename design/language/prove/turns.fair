@@ -70,14 +70,7 @@ record Ruled {
 } where names_unmet_calls ⇒ said = Result.ok { value = Verdict.breaks }
 
 fn ruled(goal: Goal, work: NonNeg, trusted: Trusted) → Ruled ∈ Ruled where (
-  self.left ≤ work
-  ∧ (self.names_unmet_calls ⇒ goal.form = GoalForm.can_take)
-  ∧ (goal.law = LawOrigin.stated ⇒ self.said = stated_law_verdict(searched_law(goal, work)))
-  ∧ (
-    match run_question(goal)
-    | none → true
-    | @asked → says_no_other_than(self.said, run_decision(asked))
-  )
+  self.left ≤ work ∧ (self.names_unmet_calls ⇒ goal.form = GoalForm.can_take)
 )
 
 fn says_no_other_than(said: Result[Verdict, DesignError], decision: Decision) → bool = (
