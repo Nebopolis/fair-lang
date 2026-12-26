@@ -1,0 +1,17 @@
+[package]
+name = "fair-kept"
+description = "What checks of .fair designs showed, kept in the user's cache folder for later checks to start from"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+fair-base = { path = "../foundation/fair-base" }
+fair-lang = { path = "../language/fair-lang" }
+fair-os = { path = "../foundation/fair-os" }
+serde = { workspace = true, features = ["derive"] }
+
+[lints]
+workspace = true

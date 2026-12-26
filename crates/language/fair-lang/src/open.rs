@@ -30,10 +30,3 @@ impl fmt::Display for OpenKind {
         }
     }
 }
-
-impl OpenKind {
-    /// Whether it is a hole.
-    pub(crate) const fn is_hole(&self) -> bool {
-        matches!(&self.0, OpenAs::Hole)
-    }
-}

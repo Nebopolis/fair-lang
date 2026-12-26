@@ -13,7 +13,7 @@ use fair_form::Format as _;
 use serde::{Deserialize, Serialize};
 
 use crate::goals::{Alike, GoalName, named};
-use crate::{Design, DesignFiles, DesignText, EvidenceKind, LedgerRow};
+use crate::{Design, DesignFiles, DesignText, EvidenceKind, Ledger, LedgerRow};
 
 /// The digest of each file of a design's text.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -54,6 +54,18 @@ pub struct Shown {
     rows: usize,
     /// Each goal that holds, by its row.
     goals: BTreeMap<usize, GoalHeld>,
+}
+
+/// A place that keeps what checks showed between runs. What it cannot read or
+/// keep costs the time of a check, and changes nothing the check says. It is
+/// asked while the design's goals are decided, so it asks the design for no
+/// finding and no goal, which would wait on itself.
+pub trait KeepsChecks: Send + Sync {
+    /// What the check that read the text nearest to that of `design` showed.
+    fn nearest(&self, design: &Design) -> Option<Shown>;
+
+    /// Keeps `shown`, what the check of `design` showed.
+    fn keep(&self, design: &Design, shown: &Shown);
 }
 
 /// A goal that holds.
@@ -117,13 +129,13 @@ fn counts(names: &BTreeMap<usize, GoalName>) -> BTreeMap<&Alike, usize> {
 }
 
 impl Shown {
-    /// What the check of `design` showed. None where a file of it does not
-    /// read, since the check then asks less than it can.
-    pub(crate) fn of(design: &Design) -> Option<Shown> {
+    /// What the check of `design` showed, whose ledger is `ledger`. None where
+    /// a file of it does not read, since the check then asks less than it can.
+    pub(crate) fn of(design: &Design, ledger: &Ledger) -> Option<Shown> {
         if !design.unread().is_empty() || design.has_version_mismatch() {
             return None;
         }
-        let rows = design.ledger().rows();
+        let rows = ledger.rows();
         let goals = rows.iter().enumerate();
         let goals = goals.filter_map(|(nth, row)| Some((nth, GoalHeld::of(row)?)));
         let texts = design.files().texts().iter();

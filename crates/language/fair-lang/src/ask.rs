@@ -20,7 +20,7 @@ use fair_syntax::Words;
 
 use super::profile::{self, ProfileOptions};
 use super::region::{Region, Regions};
-use super::views::Attribute;
+use super::views::{Attribute, Marked};
 use super::{
     Deliverable, Design, Error, Finding, LedgerRow, NodeLabel, NodeName, Notes, OpenItem, Part,
     PartKind, ProverLimits, part_kind,
@@ -746,7 +746,7 @@ impl Design {
             View::Annotated => {
                 let mut out = String::new();
                 for key in &keys {
-                    if let Some(mark) = self.mark(*key, &|_| true) {
+                    if let Some(mark) = self.mark(*key, Marked::All) {
                         let _ = writeln!(out, "# {mark}");
                     }
                     for line in self.attributes(*key) {
@@ -837,7 +837,7 @@ impl Design {
         let exports = self.exports(folder)?;
         let mut out = format!("folder {}\n", folder.shown());
         for key in exports {
-            if let Some(mark) = self.mark(key, &|_| true) {
+            if let Some(mark) = self.mark(key, Marked::All) {
                 let _ = writeln!(out, "# {mark}");
             }
             let _ = writeln!(out, "{}", self.interface_head(key));

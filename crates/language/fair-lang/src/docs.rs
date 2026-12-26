@@ -13,7 +13,8 @@ use fair_deliver::Covered;
 use fair_edit::{NodeLabel, NodeName, Part};
 use fair_syntax::PartKind;
 
-use crate::{ConstStated, Design, Error, MachineSpec, Notes, OpenKind};
+use crate::views::Marked;
+use crate::{ConstStated, Design, Error, MachineSpec, Notes};
 
 /// One constant declared on or under a covered design item, with its design-stated literals.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,14 +158,25 @@ impl Design {
     }
 
     /// What each member of `item` rests on that the design leaves open, as the
-    /// reader of `covered` is shown it. Asking decides every goal of the
-    /// design.
+    /// reader of `covered` is shown it. For a reader of internals, asking
+    /// decides every goal of the design.
     #[must_use]
     pub fn provisional(&self, item: &DocItem, covered: Covered<'_>) -> Vec<String> {
-        let keep = |kind: &OpenKind| covered.shows_provisional(kind.is_hole());
+        self.marks_on(item, Marked::to(covered))
+    }
+
+    /// The holes each member of `item` rests on, as [`Design::provisional`]
+    /// shows them. The design's text alone says them, so asking decides no
+    /// goal.
+    #[must_use]
+    pub fn holes_under(&self, item: &DocItem) -> Vec<String> {
+        self.marks_on(item, Marked::Holes)
+    }
+
+    fn marks_on(&self, item: &DocItem, marked: Marked) -> Vec<String> {
         (item.member_keys.iter())
             .filter_map(|&member| {
-                let mark = self.mark(member, &keep)?;
+                let mark = self.mark(member, marked)?;
                 Some(format!("`{}`: {mark}", self.shown(member).cited()))
             })
             .collect()

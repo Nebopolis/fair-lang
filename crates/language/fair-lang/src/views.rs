@@ -14,8 +14,8 @@ use fair_edit::{Described, NodePart};
 use fair_deliver::Covered;
 
 use super::{
-    Design, Error, FindingKey, Labelled, NodeLabel, NodeName, Notes, OpenKind, Part, PartKind,
-    Section,
+    Design, Error, FindingKey, Labelled, NodeLabel, NodeName, Notes, OpenItem, OpenKind, Part,
+    PartKind, Section,
 };
 use crate::trace::Rests;
 
@@ -66,6 +66,26 @@ impl fmt::Display for Attribute {
     }
 }
 
+/// Which of what a design leaves open a mark names.
+#[derive(Clone, Copy)]
+pub(crate) enum Marked {
+    /// All of it. Asking decides every goal of the design.
+    All,
+    /// The holes alone. Asking decides no goal.
+    Holes,
+}
+
+impl Marked {
+    /// What the reader of `covered` is shown.
+    pub(crate) const fn to(covered: Covered<'_>) -> Marked {
+        if covered.shows_provisional(false) {
+            Marked::All
+        } else {
+            Marked::Holes
+        }
+    }
+}
+
 /// What each node rests on that the design leaves open.
 pub(crate) struct Marks {
     /// What each node that leaves something open leaves, by its key.
@@ -93,43 +113,45 @@ impl Design {
         self.keyed().whole(key)
     }
 
-    /// What each node rests on, read once.
-    fn marks(&self) -> &Marks {
-        self.read.marks.get_or_init(|| {
-            let mut open: BTreeMap<NodeKey, BTreeSet<OpenKind>> = BTreeMap::new();
-            for item in self.open() {
-                if let Some(key) = item.place.node() {
-                    open.entry(key).or_default().insert(item.kind.clone());
-                }
-            }
-            let mut rests: BTreeMap<NodeKey, BTreeSet<NodeKey>> = BTreeMap::new();
-            for holder in open.keys() {
-                for node in self.uses().reaching([*holder]) {
-                    rests.entry(node).or_default().insert(*holder);
-                }
-            }
-            Marks { open, rests }
-        })
+    /// What each node rests on of what `marked` takes, read once.
+    fn marks(&self, marked: Marked) -> &Marks {
+        match marked {
+            Marked::All => (self.read.marks).get_or_init(|| self.marks_of(self.open())),
+            Marked::Holes => (self.read.hole_marks).get_or_init(|| self.marks_of(&self.holes())),
+        }
     }
 
-    /// What the node `key` rests on that the design leaves open, of the
-    /// kinds `keep` takes.
-    pub(crate) fn rests(&self, key: NodeKey, keep: &dyn Fn(&OpenKind) -> bool) -> Rests {
-        let marks = self.marks();
+    fn marks_of(&self, items: &[OpenItem]) -> Marks {
+        let mut open: BTreeMap<NodeKey, BTreeSet<OpenKind>> = BTreeMap::new();
+        for item in items {
+            if let Some(key) = item.place.node() {
+                open.entry(key).or_default().insert(item.kind.clone());
+            }
+        }
+        let mut rests: BTreeMap<NodeKey, BTreeSet<NodeKey>> = BTreeMap::new();
+        for holder in open.keys() {
+            for node in self.uses().reaching([*holder]) {
+                rests.entry(node).or_default().insert(*holder);
+            }
+        }
+        Marks { open, rests }
+    }
+
+    /// What the node `key` rests on that the design leaves open, of what
+    /// `marked` takes.
+    pub(crate) fn rests(&self, key: NodeKey, marked: Marked) -> Rests {
+        let marks = self.marks(marked);
         let held = (marks.rests.get(&key).into_iter().flatten()).filter_map(|holder| {
-            let kinds: BTreeSet<OpenKind> = (marks.open.get(holder).into_iter().flatten())
-                .filter(|kind| keep(kind))
-                .cloned()
-                .collect();
-            (!kinds.is_empty()).then(|| (self.node_at(*holder), kinds))
+            let kinds = marks.open.get(holder)?.clone();
+            Some((self.node_at(*holder), kinds))
         });
         Rests { on: held.collect() }
     }
 
     /// The node `key`'s provisional mark, where it rests on something the
     /// design leaves open, as [`Design::rests`] reads it.
-    pub(crate) fn mark(&self, key: NodeKey, keep: &dyn Fn(&OpenKind) -> bool) -> Option<Rests> {
-        let rests = self.rests(key, keep);
+    pub(crate) fn mark(&self, key: NodeKey, marked: Marked) -> Option<Rests> {
+        let rests = self.rests(key, marked);
         (!rests.on.is_empty()).then_some(rests)
     }
 
@@ -255,7 +277,7 @@ impl Design {
             let name = self.shown(*key).cited();
             heads.push(name.to_string());
             let _ = writeln!(out, "\n## {} {name}  {at}", node.kind.name());
-            if let Some(mark) = self.mark(*key, &|_| true) {
+            if let Some(mark) = self.mark(*key, Marked::All) {
                 let _ = writeln!(out, "{mark}");
             }
             for line in notes.under(*key) {
@@ -371,10 +393,9 @@ impl Design {
             }
         }
         out += "\n## newly provisional\n";
-        let all = |_: &OpenKind| true;
         for (key, _) in self.keyed().fingerprints() {
-            let was = before.node(key).is_some() && before.mark(key, &all).is_some();
-            if !was && let Some(mark) = self.mark(key, &all) {
+            let was = before.node(key).is_some() && before.mark(key, Marked::All).is_some();
+            if !was && let Some(mark) = self.mark(key, Marked::All) {
                 let _ = writeln!(out, "{}: {mark}", self.shown(key).cited());
             }
         }
@@ -451,7 +472,6 @@ impl Design {
             let _ = writeln!(out, "{line}");
         }
         let mut marks = String::new();
-        let keep = |kind: &OpenKind| covered.shows_provisional(kind.is_hole());
         for key in keys {
             let depth = self
                 .keyed()
@@ -461,7 +481,7 @@ impl Design {
             for line in self.written(*key).unwrap_or_default().lines() {
                 let _ = writeln!(out, "{}{line}", "  ".repeat(depth));
             }
-            if let Some(mark) = self.mark(*key, &keep) {
+            if let Some(mark) = self.mark(*key, Marked::to(covered)) {
                 let _ = writeln!(marks, "- `{}`: {mark}", self.shown(*key).cited());
             }
         }
@@ -496,7 +516,7 @@ impl<'d> Brief<'d> {
             let Some((at, _)) = self.design.located(*key) else {
                 continue;
             };
-            let mark = self.design.mark(*key, &|_| true);
+            let mark = self.design.mark(*key, Marked::All);
             let mark = mark.map_or(String::new(), |m| format!("  [{m}]"));
             let _ = writeln!(out, "{} {at}{mark}", self.design.shown(*key).cited());
             out += &self.restate(*key, 1);

@@ -104,6 +104,9 @@ struct BareDesign {
 /// built of them that the checks and the views read.
 pub(crate) struct DesignRead {
     std: Std,
+    /// It was made here from another to see what a change comes to, so its
+    /// check is not kept in place of one of a design read from files.
+    is_trial: bool,
     /// The files read and keyed, with the parts and the outline.
     keyed: Keyed,
     /// The files through every stage over std, with std's natives and no
@@ -124,6 +127,8 @@ pub(crate) struct DesignRead {
     fault: OnceLock<StdError>,
     /// What each node rests on that the design leaves open.
     pub(crate) marks: OnceLock<views::Marks>,
+    /// The holes each node rests on.
+    pub(crate) hole_marks: OnceLock<views::Marks>,
     /// The nodes a ties table is written against.
     pub(crate) tied: OnceLock<BTreeMap<NodeKey, TiedNode>>,
 }
@@ -224,21 +229,30 @@ impl Design {
         let dir = RepoDir::from(&FolderPath::top());
         match self.files().reload(files, &dir)? {
             None => Ok(self.clone()),
-            Some(updated) => Ok(self.load_again(updated)),
+            Some(updated) => {
+                let keyed = self.read.keyed.again(updated);
+                Ok(Design::of(self.read.std.clone(), keyed))
+            }
         }
     }
 
-    /// Reads `files` as the design this one has become. A file at a path
+    /// Reads `files` as a trial of what this design would become. A file at a path
     /// this design knows keeps its id, so what names a node by its file
     /// still names it after a file is added or removed.
     #[must_use]
     pub(crate) fn load_again(&self, files: DesignFiles) -> Design {
-        Design::of(self.read.std.clone(), self.read.keyed.again(files))
+        let keyed = self.read.keyed.again(files);
+        Design::made(self.read.std.clone(), keyed, true)
     }
 
     fn of(std: Std, keyed: Keyed) -> Design {
+        Design::made(std, keyed, false)
+    }
+
+    fn made(std: Std, keyed: Keyed, is_trial: bool) -> Design {
         let read = DesignRead {
             std,
+            is_trial,
             keyed,
             designed: OnceLock::new(),
             delivered: OnceLock::new(),
@@ -247,6 +261,7 @@ impl Design {
             costs: OnceLock::new(),
             fault: OnceLock::new(),
             marks: OnceLock::new(),
+            hole_marks: OnceLock::new(),
             tied: OnceLock::new(),
         };
         Design {
@@ -265,7 +280,7 @@ impl Design {
     }
 
     /// Each hole a node leaves its value or definition as, as an open item.
-    fn holes(&self) -> Vec<OpenItem> {
+    pub(crate) fn holes(&self) -> Vec<OpenItem> {
         self.keyed()
             .holes()
             .map(|(part, node)| {
@@ -653,7 +668,7 @@ impl Design {
         let text = fair_edit::DesignText::read_bytes(source.as_bytes())
             .map_err(|e| format!("invalid eval source: {e}"))?;
         files.put(&fair_base::TextFile::Fair(path), text);
-        let temp = Design::load(self.std(), files);
+        let temp = self.load_again(files);
         let probe_path = NodePath::under(folder.names().iter().cloned(), stem);
         let delivered = temp.delivered().interpreted();
         let Some((node_ref, _)) = delivered.model().selected(&probe_path) else {
@@ -778,7 +793,7 @@ impl Design {
     /// design to start from. None where a file of the design does not read.
     #[must_use]
     pub fn check_shown(&self) -> Option<Shown> {
-        Shown::of(self)
+        Shown::of(self, self.ledger())
     }
 
     /// The design's check of the node or folder `path` names alone: of the
@@ -919,9 +934,30 @@ impl Design {
 
     /// The check and its ledger as the facade's values, made once with default limits.
     fn found(&self) -> &(Unjoined, Ledger) {
-        self.read
-            .found
-            .get_or_init(|| self.compute_found(crate::ProverLimits::defaults()))
+        (self.read.found).get_or_init(|| match (self.std().kept(), Asking::of(self)) {
+            (Some(kept), Ok(asking)) => self.found_from(kept, asking),
+            _ => self.compute_found(crate::ProverLimits::defaults()),
+        })
+    }
+
+    /// As [`Design::found`], made from what the nearest check in `kept`
+    /// showed, and kept there itself unless the design is a trial.
+    fn found_from(
+        &self,
+        kept: &dyn crate::KeepsChecks,
+        asking: Asking<'_, Design>,
+    ) -> (Unjoined, Ledger) {
+        let last = kept.nearest(self);
+        let still = last.and_then(|last| last.still(self, &asking));
+        let limits = crate::ProverLimits::defaults();
+        let checked = asking.checked(limits, self.std().each(), still.unwrap_or_default());
+        let found = self.found_of(Ok(checked));
+        if !self.read.is_trial
+            && let Some(shown) = Shown::of(self, &found.1)
+        {
+            kept.keep(self, &shown);
+        }
+        found
     }
 
     /// Whether the default-limits full check has already been computed on this design.

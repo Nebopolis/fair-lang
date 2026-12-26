@@ -3188,7 +3188,11 @@
 
 2h7f9jss	qg8jwzjv:src/forms.rs	VarDecl	296aa3a2
 
+2j6xxrq0	tg5w6s9t:src/docs.rs	Design::marks_on	0a466d6d
+
 2j6xxrq0	tg5w6s9t:src/docs.rs	Design::provisional	d68ae328
+
+2j6xxrq0	tg5w6s9t:src/views.rs	Marked::to	f3f4161f
 
 2j7en97f	46e774mr:src/job.rs	<JobHash as FromStr>::Err	8b08cc84
 
@@ -3865,6 +3869,8 @@
 3dy4sv7n	ym64b9sr:src/kinds/sealed.rs	CoverOn	ed0fde0e
 
 3dy4sv7n	ym64b9sr:src/scope.rs	DeclaredOn	842406ba
+
+3e0s7jm0	tg5w6s9t:src/kept.rs	Shown::still	d33b932a
 
 3egfy2db	s8an18b8:src/model/impact.rs	ImpactGraph::index_callee_rules	118fa1dc
 
@@ -5903,6 +5909,10 @@
 6e51mnmm	6x2qb4ms:src/scope.rs	Names::gives	905efe48
 
 6e51mnmm	6x2qb4ms:src/scope.rs	Seek<Inside>::read	a85b22cc
+
+6edcjd0h	tg5w6s9t:src/docs.rs	Design::holes_under	d7dad50c
+
+6edcjd0h	tg5w6s9t:src/docs.rs	Design::marks_on	0a466d6d
 
 6evd0sn3	tg5w6s9t:src/untaken.rs	Untaken::of_unread_ids	e102a54b
 
@@ -8829,6 +8839,8 @@
 9va1gpmb	tg5w6s9t:src/design.rs	Design::load	8faf4ef2
 
 9va1gpmb	tg5w6s9t:src/design.rs	Design::load_again	85c3de89
+
+9va1gpmb	tg5w6s9t:src/design.rs	Design::made	370a0ec2
 
 9va1gpmb	tg5w6s9t:src/design.rs	Design::of	34ce9865
 
@@ -17470,9 +17482,13 @@ j3a3enc0	tg5w6s9t:src/design.rs	Design::std	a1342683
 
 j3a3enc0	tg5w6s9t:src/language.rs	<Std as fmt::Debug>::fmt	b8f3cac4
 
-j3a3enc0	tg5w6s9t:src/language.rs	Std	1ab2dc67
+j3a3enc0	tg5w6s9t:src/language.rs	Std	212b8fea
+
+j3a3enc0	tg5w6s9t:src/language.rs	Std::checking_as	94bc47c7
 
 j3a3enc0	tg5w6s9t:src/language.rs	Std::codes	bdf4e9cf
+
+j3a3enc0	tg5w6s9t:src/language.rs	Std::kept	2e18a503
 
 j3a3enc0	tg5w6s9t:src/language.rs	Std::kinds	b78eae13
 
@@ -18161,6 +18177,10 @@ jr0mxsjj	k9fnwmfc:src/decl.rs	Elab::transition	e07550d3
 jr0mxsjj	tg5w6s9t:tests/all/made.rs	a_machine_that_takes_events_names_their_type	4b3e8d5e
 
 jr9w5xyn	3w7e0emq:src/engine.rs	Question::deduct_budget	41605ea9
+
+jrnj6vmg	tg5w6s9t:src/kept.rs	Shown::still	d33b932a
+
+jrnj6vmg	tg5w6s9t:tests/all/checking.rs	a_check_over_a_std_that_keeps_checks_starts_from_the_last	1ff41fe6
 
 jrsdghwt	har4b06b:src/asked.rs	Stating::starts	5b1c2731
 
@@ -19902,7 +19922,7 @@ mha2fr5a	tg5w6s9t:src/design.rs	unregistered_deliverable_sites	514853da
 
 mj2252dr	tg5w6s9t:src/language.rs	Std::load	508e4b37
 
-mj2252dr	tg5w6s9t:src/language.rs	Std::load_with	f847460c
+mj2252dr	tg5w6s9t:src/language.rs	Std::load_with	14d90b5f
 
 mjdaywk7	z0ys07xq:src/edge.rs	Env	ca78646e
 
@@ -21961,6 +21981,10 @@ q4m62qr5	tg5w6s9t:src/same.rs	spelled	e13e63a6
 q4m62qr5	tg5w6s9t:src/same.rs	without	ddd4f8c2
 
 q4m62qr5	tg5w6s9t:tests/all/same.rs	a_node_with_no_row_of_its_own_is_never_passed_over	9b100c4b
+
+q51sw4jk	tg5w6s9t:src/kept.rs	GoalHeld::of	305197f1
+
+q51sw4jk	tg5w6s9t:src/kept.rs	Shown::still	d33b932a
 
 q552cqss	s8an18b8:src/model/view.rs	<UnreadLayout as fmt::Display>::fmt	04bfc88e
 
@@ -24146,6 +24170,8 @@ srvnhtc2	tg5w6s9t:src/design.rs	Design::compute_found	1d47ef31
 
 srvnhtc2	tg5w6s9t:src/design.rs	Design::found	c5d984ad
 
+srvnhtc2	tg5w6s9t:src/design.rs	Design::found_from	fde8a5aa
+
 srvnhtc2	tg5w6s9t:src/design.rs	Design::has_found	3617e5fa
 
 srvnhtc2	tg5w6s9t:src/design.rs	Design::ledger_with_limits	34eb5ddd
@@ -25910,6 +25936,8 @@ vz0d1ggp	4wycjk5d:src/merge.rs	IdsMeeting::met	bee2b787
 
 vz0d1ggp	4wycjk5d:src/merge.rs	add_rows	70d9a921
 
+vz6gwfam	tg5w6s9t:src/kept.rs	Shown::still	d33b932a
+
 w06rtwdr	pp3wztrb:src/lib.rs	<Layered as Default>::default	a7021c76
 
 w06rtwdr	pp3wztrb:src/lib.rs	Layered	e58c2eaf
@@ -26601,6 +26629,12 @@ wych5cjw	szc3skfa:src/kind.rs	Types::built	a9a74795
 wych5cjw	szc3skfa:src/kind.rs	Types::error	9737568f
 
 wych5cjw	szc3skfa:src/kind.rs	Types::first_error	e6a610b6
+
+wz4t0wxv	tg5w6s9t:src/docs.rs	Design::holes_under	d7dad50c
+
+wz4t0wxv	tg5w6s9t:src/docs.rs	Design::marks_on	0a466d6d
+
+wz4t0wxv	tg5w6s9t:tests/all/docs.rs	a_page_marks_what_rests_on_a_hole_with_no_goal_asked	7c55be6c
 
 wzfp8ht4	qg8jwzjv:src/fold.rs	InStore<FieldPats>::fields	f86f90e5
 
@@ -27599,6 +27633,10 @@ xskjj913	fpyqczw9:src/write.rs	Writer::over_tuples	5c196848
 xskjj913	fpyqczw9:src/write.rs	Writer::over_written	6ad60d9a
 
 xskjj913	fpyqczw9:src/write.rs	Writer::quantified	32c4cf1d
+
+xt71nw0b	tg5w6s9t:src/kept.rs	KeepsChecks	97796800
+
+xt71nw0b	tg5w6s9t:src/language.rs	Std::keeping_checks	85885193
 
 xv3q20md	s8an18b8:src/form.rs	Goes::moves	e3f2f1c2
 
@@ -29604,13 +29642,15 @@ zvr9e2hx	tg5w6s9t:src/open.rs	OpenAs	6683c55a
 
 zvr9e2hx	tg5w6s9t:src/open.rs	OpenKind	3baf0d26
 
-zvr9e2hx	tg5w6s9t:src/open.rs	OpenKind::is_hole	e2c419a2
-
 zvr9e2hx	tg5w6s9t:src/views.rs	Design::mark	e6069425
 
 zvr9e2hx	tg5w6s9t:src/views.rs	Design::marks	8aa9a529
 
+zvr9e2hx	tg5w6s9t:src/views.rs	Design::marks_of	449cfef9
+
 zvr9e2hx	tg5w6s9t:src/views.rs	Design::rests	43661a1e
+
+zvr9e2hx	tg5w6s9t:src/views.rs	Marked	8ccb32f5
 
 zvr9e2hx	tg5w6s9t:src/views.rs	Marks	e8fecc8e
 
@@ -30228,6 +30268,8 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 
 3dy4sv7n	b812676b
 
+3e0s7jm0	144e9a93
+
 3egfy2db	f4e96ce2
 
 3erk39s2	f9a4ef21
@@ -30365,6 +30407,8 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 48ehya9a	e4fbe842
 
 48r7ff9y	3b2e3fbb
+
+48vxfj3r	89d0b80c
 
 48z9xtnn	d4d17308
 
@@ -30733,6 +30777,8 @@ zzs4pm76	z0ys07xq:src/disk.rs	there	71a8d99e
 6e3b34ck	9a1f6333
 
 6e51mnmm	c7e94006
+
+6edcjd0h	c293671b
 
 6eqwdpav	f3dabc71
 
@@ -32798,7 +32844,7 @@ j2j2hzvv	c34d68c6
 
 j32pv48d	45581a37
 
-j3a3enc0	6fa34d69
+j3a3enc0	ce4a004a
 
 j3amkx97	c5ac4f0f
 
@@ -32913,6 +32959,8 @@ jqwpspz3	39e83dfc
 jr0mxsjj	c4fcda9c
 
 jr9w5xyn	3b8ba801
+
+jrnj6vmg	5319e026
 
 jrsdghwt	d22e2358
 
@@ -33198,7 +33246,7 @@ mh45jztc	0ab81a64
 
 mha2fr5a	7b41413d
 
-mj2252dr	da7af154
+mj2252dr	0b94cc31
 
 mjdaywk7	8bf96583
 
@@ -33659,6 +33707,8 @@ q3yt6zy0	e7775396
 q4fek0ka	64bbce21
 
 q4m62qr5	dc3e92c5
+
+q51sw4jk	3d37b165
 
 q5jcnhj5	3a034f45
 
@@ -34494,6 +34544,8 @@ vyhahc0p	dcd50f3e
 
 vz0d1ggp	c5b15b68
 
+vz6gwfam	69fd75a9
+
 vzheg1yb	fa9284d2
 
 w06rtwdr	8224b73c
@@ -34657,6 +34709,8 @@ wwvf4gpa	faa85ab6
 wxg6j46x	00f3bf19
 
 wxqxffbf	ef5d9597
+
+wz4t0wxv	02dc82ba
 
 wzfp8ht4	cd14eb4c
 
@@ -34825,6 +34879,8 @@ xree8anz	f38f9b11
 xrqcp5eh	cd93e299
 
 xrv5xfcr	519d9e14
+
+xt71nw0b	bde55249
 
 xvasbx7b	fb152986
 

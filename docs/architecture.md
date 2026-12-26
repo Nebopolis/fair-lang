@@ -2,7 +2,7 @@
 
 This page is for you if you are about to change the code of fair-lang. It shows how a design becomes findings, what each crate promises and which files a change touches. To learn the language first, read [Getting started](getting-started.md). To call the library from your own program, read the [API page](api.md).
 
-The workspace has 28 crates. `fair-lang` is the library, `fair-model` compares a design with what is outside it, and `fair-cli` is the `fair` program. `fair-lang` does no input or output: a caller reads the files and passes their text. Every path on this page starts at the top of the repository.
+The workspace has 29 crates. `fair-lang` is the library, `fair-model` compares a design with what is outside it, `fair-kept` keeps what checks showed between runs, and `fair-cli` is the `fair` program. `fair-lang` does no input or output: a caller reads the files and passes their text. Every path on this page starts at the top of the repository.
 
 ## From text to findings
 
@@ -104,9 +104,10 @@ The crates of this stage and the next two are in `crates/language/`, and so is `
 |---|---|---|
 | `fair-lang` | The public library, with a place and a key on each finding | The stages before it |
 | `fair-model` | Trace checks and probes of the real world | `fair-lang` for each step of a trace |
-| `fair-cli` | The `fair` program: it reads files through `fair-os`, prints and chooses the exit code | `fair-lang` and `fair-model` for each answer |
+| `fair-kept` | What earlier checks showed, kept in the user's cache folder and found by the text they read | `fair-lang` for which goals a kept check still answers |
+| `fair-cli` | The `fair` program: it reads files through `fair-os`, prints and chooses the exit code | `fair-lang`, `fair-model` and `fair-kept` for each answer |
 
-`fair-model` and `fair-cli` are in `crates/`.
+`fair-model`, `fair-kept` and `fair-cli` are in `crates/`.
 
 ## How a goal is decided
 
@@ -182,7 +183,7 @@ An edited design is a new `Design`, so nothing that is kept ever has to be clear
 
 Only a check with the default limits is kept in `found`. `fair check --work-limit` and `--timeline-limit` compute the findings again and store nothing. Otherwise later readers would get verdicts that a small limit left undecided. `design/language/stages.fair` states this rule as the machine `found_stage`.
 
-Between runs, `fair check` keeps a `Shown` for each design in the user's cache folder: the text it read, and the goals that hold. The next check reads the old text beside the new one and takes the reach of the change from `impact_graph`, as `fair poke` and the comparison of two designs do. A goal that held and that the change does not reach keeps its row of the ledger and is not asked. Goals that broke or were not decided are always asked again.
+Between runs, `fair check` keeps a `Shown` for each design in the user's cache folder: the text it read, and the goals that hold. `fair-kept` reads and writes that folder. A program that gives its `Std` the same place, with `keeping_checks`, has every check of its designs start there. The next check reads the old text beside the new one and takes the reach of the change from `impact_graph`, as `fair poke` and the comparison of two designs do. A goal that held and that the change does not reach keeps its row of the ledger and is not asked. Goals that broke or were not decided are always asked again.
 
 ## Follow a change through the crates
 
