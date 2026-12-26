@@ -14,6 +14,7 @@ use clap::Parser as _;
 use fair_base::{
     DesignFile, Files as _, FilesWrite as _, FolderPath, RepoDir, RepoPath, Severity, Word as _,
 };
+use fair_kept::KeptChecks;
 use fair_lang::{
     Declarations, Design, Exports, Finding, Judge, Kinds, LanguageVersion, NoDesign, Notes,
     ProverLimits, Query, Sameness, Std, View,
@@ -26,9 +27,6 @@ use fair_os::{Disk, Places, WorkingTree};
 use serde::Serialize;
 
 use crate::cli::{CheckArgs, Cli, Command, OutputFrom, OutsideArgs};
-use kept::Kept;
-
-mod kept;
 
 /// Exit status distinguishing pass, finding failure, and usage/load error.
 enum Outcome {
@@ -89,7 +87,7 @@ pub(crate) fn main() -> ExitCode {
     let mut out = io::stdout().lock();
     let mut err = io::stderr().lock();
     // Without a place to keep what a check shows, each asks every goal.
-    let kept = Kept::of_user().ok().flatten();
+    let kept = KeptChecks::of_user().ok().flatten();
     let ran = run(cli.command, kept, &mut out, &mut err);
     match ran.and_then(|outcome| Ok(out.flush().map(|()| outcome)?)) {
         Ok(Outcome::Pass) => ExitCode::SUCCESS,
@@ -211,7 +209,7 @@ fn severity_str(severity: Severity) -> &'static str {
 struct Designs {
     left_out: RefCell<BTreeSet<PathBuf>>,
     /// What earlier checks showed, where the user has a place for it.
-    kept: Option<Kept>,
+    kept: Option<KeptChecks>,
 }
 
 impl Designs {
@@ -242,7 +240,7 @@ impl Designs {
 /// An answer that leaves out a file does not pass.
 fn run(
     command: Command,
-    kept: Option<Kept>,
+    kept: Option<KeptChecks>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
@@ -476,7 +474,7 @@ fn print_answer(
 
 /// Makes the check of `design` from what the nearest check of `kept` showed,
 /// and keeps there what it shows itself.
-fn check_from(kept: &Kept, design: &Design, err: &mut dyn Write) -> io::Result<()> {
+fn check_from(kept: &KeptChecks, design: &Design, err: &mut dyn Write) -> io::Result<()> {
     let taken = match kept.nearest(design) {
         Ok(last) => last.map_or(0, |last| design.check_since(&last)),
         Err(why) => {

@@ -22,7 +22,8 @@ pub opaque record Std {
   declared: set[DeclaredCode],
   imports: map[text, DesignFiles],
   unregistered: list[text],
-  runner: EachBelow
+  runner: EachBelow,
+  keeps_checks: bool
 }
   pub op load(declarations: Declarations) → Result[Std, Error]
     rule r_std_holds_every_declared_code must then (
@@ -33,6 +34,7 @@ pub opaque record Std {
         ∧ std.imports = {}
         ∧ std.unregistered = []
         ∧ std.runner = EachBelow.one_by_one
+        ∧ ¬ std.keeps_checks
       )
       | Result.err { @error } → error is std_broken
     )
@@ -51,6 +53,7 @@ pub opaque record Std {
       | Result.err { @error } → error is std_broken
     )
   pub op deciding_by(self, runner: EachBelow) → Std = Std { ...self, runner }
+  pub op keeping_checks(self) → Std = Std { ...self, keeps_checks = true }
   pub op unregistered_kinds(self) → list[text] = self.unregistered
   pub op topic(self, word: TopicWord?) → Result[Topic, Error] = (
     match word
@@ -193,6 +196,10 @@ pub opaque record Design { std: Std, files: DesignFiles }
     )
   pub op provisional(self, item: NodeKey) → list[text]
     rule r_nothing_is_provisional_where_nothing_is_open must then self.open() = [] ⇒ result = []
+  pub op holes_under(self, item: NodeKey) → list[text]
+    rule r_a_hole_an_item_rests_on_is_provisional must then (
+      result ≠ [] ⇒ self.provisional(item) ≠ []
+    )
   pub op synthesize_vectors(self) → list[SynthesizedVector]
     rule r_a_vector_is_of_a_public_node must then ∀ v ∈ result · v.node ∈ public_nodes(self)
   pub op known_questions(self, with_std: bool, most: (int where self ≥ 0)) → list[KnownCall]

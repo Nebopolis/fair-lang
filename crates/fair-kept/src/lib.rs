@@ -1,12 +1,18 @@
 //! What earlier checks showed, kept in the user's cache folder and matched by
 //! the text they read, so a design in a new folder starts from what another
 //! copy of it showed. Removing the folder costs time and nothing else.
+//!
+//! [`KeptChecks`] is what `fair check` reads and adds to. A program that
+//! checks designs hands it to its `Std` with `Std::keeping_checks`.
+
+#![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
+#![deny(dead_code, unreachable_pub, unnameable_types)]
 
 use std::path::PathBuf;
 use std::time::SystemTime;
 
 use fair_base::Digest;
-use fair_lang::{Design, Shown, TextSums};
+use fair_lang::{Design, KeepsChecks, Shown, TextSums};
 use fair_os::{Disk, OsError, Places, Program, WholeFile as _};
 use serde::{Deserialize, Serialize};
 
@@ -46,19 +52,31 @@ struct Read {
 }
 
 /// The checks kept for this user, as this build of the checker reads them.
-pub(super) struct Kept {
+#[derive(Clone, Debug)]
+pub struct KeptChecks {
     dir: PathBuf,
     build: Build,
 }
 
-impl Kept {
+/// A folder that does not read, or cannot be written, gives and keeps nothing.
+impl KeepsChecks for KeptChecks {
+    fn nearest(&self, design: &Design) -> Option<Shown> {
+        KeptChecks::nearest(self, design).ok().flatten()
+    }
+
+    fn keep(&self, design: &Design, shown: &Shown) {
+        let _ = KeptChecks::keep(self, design, shown);
+    }
+}
+
+impl KeptChecks {
     /// None where the system names no folder to keep them in.
     ///
     /// # Errors
     /// The file of this program does not read.
-    pub(super) fn of_user() -> Result<Option<Kept>, OsError> {
+    pub fn of_user() -> Result<Option<KeptChecks>, OsError> {
         match Places::cache_dir() {
-            Some(dir) => Kept::in_dir(dir.join("fair/checks")),
+            Some(dir) => KeptChecks::in_dir(dir.join("fair/checks")),
             None => Ok(None),
         }
     }
@@ -67,8 +85,8 @@ impl Kept {
     ///
     /// # Errors
     /// The file of this program does not read.
-    pub(super) fn in_dir(dir: PathBuf) -> Result<Option<Kept>, OsError> {
-        Ok(Build::this()?.map(|build| Kept { dir, build }))
+    pub fn in_dir(dir: PathBuf) -> Result<Option<KeptChecks>, OsError> {
+        Ok(Build::this()?.map(|build| KeptChecks { dir, build }))
     }
 
     /// What the check that read the text nearest to that of `design` showed,
@@ -78,7 +96,7 @@ impl Kept {
     /// # Errors
     /// The folder, or what that check showed, does not read. What does not read
     /// is dropped, so the next check does not meet it.
-    pub(super) fn nearest(&self, design: &Design) -> Result<Option<Shown>, OsError> {
+    pub fn nearest(&self, design: &Design) -> Result<Option<Shown>, OsError> {
         let sums = TextSums::of(design);
         let mut nearest: Option<(usize, PathBuf)> = None;
         for folder in self.oldest_first()? {
@@ -106,7 +124,7 @@ impl Kept {
     ///
     /// # Errors
     /// The folder or a file of it cannot be written.
-    pub(super) fn keep(&self, design: &Design, shown: &Shown) -> Result<(), OsError> {
+    pub fn keep(&self, design: &Design, shown: &Shown) -> Result<(), OsError> {
         let read = Read {
             build: self.build.clone(),
             sums: TextSums::of(design),

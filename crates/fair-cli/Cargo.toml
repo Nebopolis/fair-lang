@@ -15,6 +15,7 @@ path = "src/main.rs"
 clap = { workspace = true, features = ["derive"] }
 fair-base = { path = "../foundation/fair-base" }
 fair-form = { path = "../foundation/fair-form" }
+fair-kept = { path = "../fair-kept" }
 fair-lang = { path = "../language/fair-lang" }
 fair-model = { path = "../fair-model" }
 fair-os = { path = "../foundation/fair-os" }

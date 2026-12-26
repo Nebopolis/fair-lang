@@ -4,7 +4,7 @@ use clap::{CommandFactory as _, Parser as _};
 use fair_form::Whole;
 use fair_os::{Scratch, WholeFile as _};
 
-use super::{Kept, Outcome, run};
+use super::{KeptChecks, Outcome, run};
 use crate::cli::Cli;
 
 /// Every command that reads a design, with `@` for the design folder.
@@ -61,7 +61,11 @@ fn fair(words: &[&str], dir: &Path) -> Result<(bool, String), String> {
 }
 
 /// As [`fair`], with what earlier checks showed in `kept`.
-fn fair_from(kept: Option<Kept>, words: &[&str], dir: &Path) -> Result<(bool, String), String> {
+fn fair_from(
+    kept: Option<KeptChecks>,
+    words: &[&str],
+    dir: &Path,
+) -> Result<(bool, String), String> {
     let dir = dir.display().to_string();
     let words = words.iter().map(|word| match *word {
         "@" => dir.as_str(),
@@ -138,7 +142,7 @@ fn a_check_starts_from_what_an_earlier_one_of_nearly_the_same_text_showed() {
     let scratch = Scratch::new().unwrap();
     let records = scratch.path().join("kept");
     let check = |words: &[&str], dir: &Path| {
-        let kept = Kept::in_dir(records.clone()).unwrap();
+        let kept = KeptChecks::in_dir(records.clone()).unwrap();
         fair_from(kept, words, dir).unwrap()
     };
     let rules = |second: &str| {

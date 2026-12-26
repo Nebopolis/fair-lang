@@ -8,12 +8,14 @@
 
 use std::cell::Cell;
 use std::num::{NonZeroU64, NonZeroUsize};
+use std::sync::{Arc, Mutex};
 
 use fair_base::DesignFile;
 use fair_edit::{DesignTexts as _, TextOfDesign as _};
-use fair_form::Format as _;
+use fair_form::{Format as _, Json};
 use fair_lang::{
-    Declarations, Design, DesignFiles, DesignText, EachBelow, ProverLimits, Std, fixture,
+    Declarations, Design, DesignFiles, DesignText, EachBelow, EvidenceKind, KeepsChecks,
+    ProverLimits, RowOutcome, Shown, Std, fixture,
 };
 use fair_os::side_by_side;
 
@@ -206,6 +208,75 @@ fn a_goal_takes_nothing_from_another_that_had_its_name() {
     let [before, after] = [calls("Few", "int"), calls("int", "Few")];
     is_the_same_since(&before, &after, "the first call asks nothing now");
     is_the_same_since(&after, &before, "the last call asks nothing now");
+}
+
+/// Keeps the text of the last check alone, and gives it back with `proved`
+/// written as `gives`.
+struct LastCheck {
+    text: Mutex<Option<String>>,
+    gives: &'static str,
+}
+
+impl LastCheck {
+    fn giving(gives: &'static str) -> Arc<LastCheck> {
+        let text = Mutex::default();
+        Arc::new(LastCheck { text, gives })
+    }
+}
+
+impl KeepsChecks for LastCheck {
+    fn nearest(&self, _: &Design) -> Option<Shown> {
+        let text = self.text.lock().expect("no test fails with it").clone()?;
+        let text = text.replace("\"proved\"", self.gives);
+        let Json(shown) = Json::read_bytes(text.as_bytes()).expect("it is what was kept");
+        Some(shown)
+    }
+
+    fn keep(&self, _: &Design, shown: &Shown) {
+        let text = Json(shown).pretty().expect("it has a JSON form");
+        *self.text.lock().expect("no test fails with it") = Some(text);
+    }
+}
+
+/// Whoever asks first for what a check finds has it made from the last one
+/// kept, over an import too, and the answer is that of a check from nothing.
+/// A kept word that no check gives shows which goals were not asked.
+#[test]
+fn a_check_over_a_std_that_keeps_checks_starts_from_the_last() {
+    let shared = "# fair\npub const most: int = 9\n";
+    let shared = load(&std_loaded(), &[("limits/limits.fair", shared)]);
+    let shared = (shared.keyed_whole(None).expect("it reads")).expect("fmt mints its keys");
+    let people = fair_base::fixed!(fair_base::Name, "people");
+    let importing = |std: Std| {
+        std.with_imports([(&people, shared.files())])
+            .expect("it reads")
+    };
+    let bare = std_loaded();
+    let [keeping, marking] = ["\"proved\"", "\"unwritten\""]
+        .map(|gives| importing(bare.clone().keeping_checks(LastCheck::giving(gives))));
+    let bare = importing(bare);
+    let found = |std: &Std, least: &str| {
+        let less = "# fair\nrule r_less must then ∀ a, b ∈ int · a < b ⇒ ¬ (b < a)\n";
+        let more = format!(
+            "# fair\nuse extra.people.limits {{ most }}\n\
+             rule r_more must then ∀ n ∈ int · n > most ⇒ n > {least}\n"
+        );
+        let design = load(std, &[("one/a.fair", less), ("two/a.fair", &more)]);
+        let ledger = design.ledger().clone();
+        (ledger, design.check(Vec::new()).findings().to_vec())
+    };
+    for least in ["2", "2", "11", "2"] {
+        assert_eq!(found(&keeping, least), found(&bare, least), "{least}");
+    }
+
+    let taken = |least: &str| {
+        let (ledger, _) = found(&marking, least);
+        let marked = RowOutcome::Holds(EvidenceKind::Unwritten);
+        let rows = ledger.rows().iter();
+        rows.filter(|row| row.outcome() == marked).count()
+    };
+    // Neither rule is asked again, then the one that is another now is.
+    assert_eq!(["2", "2", "11"].map(taken), [0, 2, 1]);
 }
 
 #[test]

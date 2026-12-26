@@ -124,7 +124,7 @@ pub(crate) use checked::Unkeyed;
 pub use checked::{Checked, Finding};
 pub use fair_check::{Became, EachBelow, ProverLimits, RowOutcome};
 pub use fair_prove::{BlockerKind, EvidenceKind};
-pub use kept::{Shown, TextSums};
+pub use kept::{KeepsChecks, Shown, TextSums};
 pub use open::OpenKind;
 pub use poke::{Met, Poked, Pokes, Poking};
 pub use same::{SameNode, Sameness};

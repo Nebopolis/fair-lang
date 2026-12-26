@@ -124,6 +124,8 @@ pub(crate) struct DesignRead {
     fault: OnceLock<StdError>,
     /// What each node rests on that the design leaves open.
     pub(crate) marks: OnceLock<views::Marks>,
+    /// The holes each node rests on.
+    pub(crate) hole_marks: OnceLock<views::Marks>,
     /// The nodes a ties table is written against.
     pub(crate) tied: OnceLock<BTreeMap<NodeKey, TiedNode>>,
 }
@@ -247,6 +249,7 @@ impl Design {
             costs: OnceLock::new(),
             fault: OnceLock::new(),
             marks: OnceLock::new(),
+            hole_marks: OnceLock::new(),
             tied: OnceLock::new(),
         };
         Design {
@@ -265,7 +268,7 @@ impl Design {
     }
 
     /// Each hole a node leaves its value or definition as, as an open item.
-    fn holes(&self) -> Vec<OpenItem> {
+    pub(crate) fn holes(&self) -> Vec<OpenItem> {
         self.keyed()
             .holes()
             .map(|(part, node)| {
@@ -778,7 +781,7 @@ impl Design {
     /// design to start from. None where a file of the design does not read.
     #[must_use]
     pub fn check_shown(&self) -> Option<Shown> {
-        Shown::of(self)
+        Shown::of(self, self.ledger())
     }
 
     /// The design's check of the node or folder `path` names alone: of the
@@ -919,9 +922,28 @@ impl Design {
 
     /// The check and its ledger as the facade's values, made once with default limits.
     fn found(&self) -> &(Unjoined, Ledger) {
-        self.read
-            .found
-            .get_or_init(|| self.compute_found(crate::ProverLimits::defaults()))
+        (self.read.found).get_or_init(|| match (self.std().kept(), Asking::of(self)) {
+            (Some(kept), Ok(asking)) => self.found_from(kept, asking),
+            _ => self.compute_found(crate::ProverLimits::defaults()),
+        })
+    }
+
+    /// As [`Design::found`], made from what the nearest check in `kept`
+    /// showed, and kept there itself.
+    fn found_from(
+        &self,
+        kept: &dyn crate::KeepsChecks,
+        asking: Asking<'_, Design>,
+    ) -> (Unjoined, Ledger) {
+        let last = kept.nearest(self);
+        let still = last.and_then(|last| last.still(self, &asking));
+        let limits = crate::ProverLimits::defaults();
+        let checked = asking.checked(limits, self.std().each(), still.unwrap_or_default());
+        let found = self.found_of(Ok(checked));
+        if let Some(shown) = Shown::of(self, &found.1) {
+            kept.keep(self, &shown);
+        }
+        found
     }
 
     /// Whether the default-limits full check has already been computed on this design.

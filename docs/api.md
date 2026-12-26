@@ -151,6 +151,7 @@ The program takes four steps:
 | `load(&declarations)` | A `Std` ready to read designs |
 | `with_imports(imports)` | A copy that also holds the designs of other projects, under `extra.NAME` |
 | `with_unregistered(&names)` | A copy that accepts deliverable kinds of these names although you did not declare them |
+| `keeping_checks(kept)` | A copy whose designs [start each check from the nearest one kept](#start-from-an-earlier-check), and keep theirs |
 | `kinds()` | The deliverable kinds it was loaded with |
 | `topic(word)`, then `reference(&topic)` | A part of the language reference as text. `word` is `None` for the list of parts, or a parsed word such as `grammar`, `kinds` or `std.core` |
 
@@ -279,6 +280,18 @@ let checked = changed.check(Vec::new());
 ```
 
 `check_since` asks only the goals that did not hold there and those that the change reaches. It returns how many goals it took from `shown`. The findings, `open()` and `ledger()` are those of a check that asks every goal. Read a `Shown` only with the build that wrote it. `check_shown` gives `None` when a file of the design does not parse, or its language version is not the one this build reads.
+
+To do this for every design you read, give the `Std` a place that keeps checks. `KeptChecks` of the crate `fair-kept` is the one `fair check` uses, in the user's cache folder:
+
+```rust
+let std = Std::load(&declarations)?;
+let std = match fair_kept::KeptChecks::of_user()? {
+    Some(kept) => std.keeping_checks(Arc::new(kept)),
+    None => std,
+};
+```
+
+Whatever first asks a design for what its check says, such as `check`, `open()` or `ledger()`, then starts from the nearest check that is kept. To keep checks elsewhere, implement the trait `KeepsChecks`.
 
 ## Findings of your own
 
