@@ -604,6 +604,8 @@
 
 0jv0b5h0	n7ntmxj9:src/interp/case/made.rs	Values::unread_in	09b72db7
 
+0jv0b5h0	n7ntmxj9:src/interp/case/made.rs	Values::written_ways	79a7c203
+
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	<InRun as Vocabulary<'m>>::fresh	cab5b0cc
 
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	<InRun as Vocabulary<'m>>::gave	064a4299
@@ -4617,6 +4619,8 @@
 4e0p442g	brwbsx4t:src/asking.rs	Asking::findings	20fae4b8
 
 4e0p442g	brwbsx4t:src/asking.rs	Asking::of	6c9f9eae
+
+4e3377nt	n7ntmxj9:src/interp/case.rs	for_each_part	2ea9af54
 
 4eeb0rep	qg8jwzjv:src/tree.rs	ListOver	6fb4e7c1
 

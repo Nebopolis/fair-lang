@@ -400,6 +400,7 @@
 0jv0b5h0	n7ntmxj9:src/interp/case/made.rs	Values::times	carries	worker	9cb6f541.843dc3f0
 0jv0b5h0	n7ntmxj9:src/interp/case/made.rs	Values::unique_of	carries	worker	9cb6f541.67a0bcc5
 0jv0b5h0	n7ntmxj9:src/interp/case/made.rs	Values::unread_in	carries	worker	9cb6f541.aa33e5b9
+0jv0b5h0	n7ntmxj9:src/interp/case/made.rs	Values::written_ways	carries	worker
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	<InRun as Vocabulary<'m>>::fresh	carries	worker	9cb6f541.7eee17a2
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	<InRun as Vocabulary<'m>>::gave	carries	worker	9cb6f541.b4a4e95b
 0jv0b5h0	n7ntmxj9:src/interp/case/run.rs	<InRun as Vocabulary<'m>>::made	carries	worker	9cb6f541.fb3c3a75
@@ -2715,6 +2716,7 @@
 4e3377nt	n7ntmxj9:src/interp/case.rs	call_shown	carries	worker	9be0e1f4.95c98975	the values a question is asked at
 4e3377nt	n7ntmxj9:src/interp/case.rs	for_each_leaf	carries	worker	9be0e1f4.a757d54f	the values a question is asked at
 4e3377nt	n7ntmxj9:src/interp/case.rs	for_each_literal	carries	worker	9be0e1f4.f49513d7	the values a question is asked at
+4e3377nt	n7ntmxj9:src/interp/case.rs	for_each_part	carries	worker
 4e3377nt	n7ntmxj9:src/interp/case/made.rs	DEEP	carries	worker	9be0e1f4.ac806a7e	how each value of a case is made
 4e3377nt	n7ntmxj9:src/interp/case/made.rs	EVERY	carries	worker	9be0e1f4.e72c4b6b	how each value of a case is made
 4e3377nt	n7ntmxj9:src/interp/case/made.rs	FEW	carries	worker	9be0e1f4.21a73142	how each value of a case is made
