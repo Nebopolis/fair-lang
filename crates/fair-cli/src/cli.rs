@@ -3,7 +3,7 @@
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 
 /// Standalone tool for the compact `.fair` design language: format, check, verify, and inspect designs.
 ///
@@ -59,6 +59,31 @@ impl OutputFrom {
     }
 }
 
+/// What `fair check` is given.
+#[derive(Args)]
+pub(crate) struct CheckArgs {
+    /// The design folder to check.
+    #[arg(default_value = "design")]
+    pub(crate) dir: PathBuf,
+    /// Optional node or folder path to scope findings to (`.` for the design root).
+    pub(crate) scope: Option<String>,
+    /// Print findings as JSON.
+    #[arg(long)]
+    pub(crate) json: bool,
+    /// Ask every goal, whatever an earlier check showed, and keep nothing.
+    #[arg(long)]
+    pub(crate) fresh: bool,
+    /// Per-goal solver work budget override (default 20000000). A check with limits of its own asks every goal and keeps nothing.
+    #[arg(long)]
+    pub(crate) work_limit: Option<NonZeroU64>,
+    /// Per-start progress timeline point budget override (default 2048).
+    #[arg(long)]
+    pub(crate) timeline_limit: Option<NonZeroUsize>,
+    /// Reject unregistered `deliver.<kind>` declarations instead of checking them as open placeholders.
+    #[arg(long)]
+    pub(crate) strict_deliverables: bool,
+}
+
 /// Top-level subcommands of `fair`.
 #[derive(Subcommand)]
 pub(crate) enum Command {
@@ -66,25 +91,10 @@ pub(crate) enum Command {
     ///
     /// Exits 0 when there are no errors or warnings (informational notes do not fail),
     /// 1 when errors or warnings are found, and 2 when the design cannot be loaded.
-    Check {
-        /// The design folder to check.
-        #[arg(default_value = "design")]
-        dir: PathBuf,
-        /// Optional node or folder path to scope findings to (`.` for the design root).
-        scope: Option<String>,
-        /// Print findings as JSON.
-        #[arg(long)]
-        json: bool,
-        /// Per-goal solver work budget override (default 20000000).
-        #[arg(long)]
-        work_limit: Option<NonZeroU64>,
-        /// Per-start progress timeline point budget override (default 2048).
-        #[arg(long)]
-        timeline_limit: Option<NonZeroUsize>,
-        /// Reject unregistered `deliver.<kind>` declarations instead of checking them as open placeholders.
-        #[arg(long)]
-        strict_deliverables: bool,
-    },
+    ///
+    /// What a check shows is kept in the user's cache folder. A later check of the same design, in
+    /// any folder, asks what a change since reaches and what did not hold.
+    Check(CheckArgs),
     /// Format every `.fair` file in a design folder and mint `meta/ids.tsv` keys.
     ///
     /// Writes nothing while any file has a parse error.

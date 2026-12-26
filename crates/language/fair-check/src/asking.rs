@@ -10,14 +10,15 @@ use fair_prove::{Goal, Prover, ProverLimits};
 use fair_syntax::NodeRef;
 
 use crate::any_size::AnySize;
-use crate::check::{HoldsDelivered, ModelFindings, ShownRow};
+use crate::check::{HoldsDelivered, ModelCheck, ModelFindings, ShownRow};
+use crate::cost::CommandCost;
 use crate::deliver::Deliver;
 use crate::finding::Findings;
 use crate::items::CheckRoles;
 use crate::layer::Cx;
-use crate::ledger::Row;
+use crate::ledger::{HeldBy, Row};
 use crate::oblige::{Entry, GoalDraft};
-use crate::run::{ImpactSelection, Reach};
+use crate::run::{Drafted, EachBelow, ImpactSelection, Proving, Reach};
 use crate::suite;
 
 /// What the checks of one design find by themselves, and the goals they ask.
@@ -25,6 +26,7 @@ pub struct Asking<'m, D: ?Sized> {
     design: &'m D,
     findings: ModelFindings<'m, D>,
     entries: Vec<Entry<'m>>,
+    costs: Vec<CommandCost>,
 }
 
 /// One goal the checks ask of a design, which nothing has decided.
@@ -58,18 +60,44 @@ impl<'m, D: HoldsDelivered + ?Sized> Asking<'m, D> {
         });
         let mut draft = GoalDraft::default();
         let mut findings = Findings::staged(within.model());
-        suite::run(&Cx::of(within, roles), deliver, &mut findings, &mut draft);
+        let costs = suite::run(&Cx::of(within, roles), deliver, &mut findings, &mut draft);
         Ok(Asking {
             design,
             findings: ModelFindings::of(design, findings),
             entries: draft.entries,
+            costs,
         })
+    }
+
+    /// The whole check, its goals decided by `each` with work and timeline
+    /// `limits` for each. A goal that `held` has by its row holds as an earlier
+    /// check decided, and is not asked.
+    #[must_use]
+    pub fn checked(
+        self,
+        limits: ProverLimits,
+        each: EachBelow,
+        held: impl IntoIterator<Item = (usize, HeldBy)>,
+    ) -> ModelCheck<'m, D> {
+        let within = self.design.interpreted();
+        let found = (self.findings.into_found(), self.costs);
+        let mut draft = Drafted::over(within, Proving::within(limits, each), found, self.entries);
+        for (row, by) in held {
+            draft.holds(row, by);
+        }
+        draft.checked(self.design, each)
     }
 
     /// What the stages and the checks found with no goal decided.
     #[must_use]
     pub const fn findings(&self) -> &ModelFindings<'m, D> {
         &self.findings
+    }
+
+    /// How many rows the ledger of the check has.
+    #[must_use]
+    pub const fn rows(&self) -> usize {
+        self.entries.len()
     }
 
     /// Each goal, in the order the checks ask them.

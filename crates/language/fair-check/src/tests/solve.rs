@@ -21,7 +21,7 @@ fn verdicts(design: &Design) -> Vec<Decided<'_>> {
         .filter(|row| row.asked_under() != ModelCode::Undecided.declared())
         .filter_map(|row| match row.outcome() {
             Outcome::Asked { decided, .. } => Some(decided.clone()),
-            Outcome::NotAsked(_) => None,
+            Outcome::Held { .. } | Outcome::NotAsked(_) => None,
         });
     rows.collect()
 }

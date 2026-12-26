@@ -228,6 +228,15 @@ fn selected(draft: Draft, selection: GoalSelection) → Draft = _ {
   entries = each entry ∈ draft.entries where keeps(selection, entry) · entry
 }
 
+fn holds_as_before(entry: Entry, since: ImpactSelection, held: bool) → bool = (
+  held ∧ ¬ keeps(GoalSelection.impact { of = since }, entry)
+)
+  rule a_goal_that_did_not_hold_is_asked_again must when ¬ held then ¬ result
+  rule a_goal_that_reads_what_changed_since_is_asked_again must when reaches(
+    since,
+    entry.owed.read
+  ) then ¬ result
+
 pub opaque record Asking { found: map[Key, Finding], entries: list[Entry] }
   pub op goals(self) → list[Goal] = self.asked(GoalSelection.every)
   pub op reached(self, change: ImpactSelection) → list[Goal] = flatten(

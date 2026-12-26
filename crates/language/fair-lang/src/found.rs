@@ -98,6 +98,11 @@ pub(crate) fn row(row: &ShownRow<'_, '_, Design>) -> LedgerRow {
     Placer::of(row.design()).row(row)
 }
 
+/// Where a reader finds `span` of `design`.
+pub(crate) fn whereabouts(design: &Design, span: Span) -> Whereabouts {
+    Placer::of(design).written(span).at()
+}
+
 /// The facade's place of `node` in `design`, whether keyed or unkeyed.
 pub(crate) fn place(design: &Design, node: NodeRef) -> FindingPlace {
     Placer::of(design).place(node)
@@ -298,6 +303,8 @@ impl<'d> Placer<'d> {
     /// the design.
     fn row(&mut self, shown: &ShownRow<'_, '_, Design>) -> LedgerRow {
         let span = shown.span();
+        let (laws, assumed, stated, unproved) =
+            (shown.holds_by()).map_or_default(|by| (by.laws, by.assumed, by.stated, by.unproved));
         LedgerRow {
             at: self.written(span).at(),
             place: shown.placed(self),
@@ -305,8 +312,10 @@ impl<'d> Placer<'d> {
             node: self.keyed.keyed_around(span),
             became: shown.became(),
             reason: shown.explanation(),
-            laws: shown.laws(),
-            assumed: shown.assumed(),
+            laws,
+            assumed,
+            stated,
+            unproved,
         }
     }
 

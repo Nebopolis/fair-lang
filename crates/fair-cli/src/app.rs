@@ -27,7 +27,10 @@ use fair_model::{
 use fair_os::{Disk, Places, WorkingTree};
 use serde::Serialize;
 
-use crate::cli::{Cli, Command, OutputFrom};
+use crate::cli::{CheckArgs, Cli, Command, OutputFrom};
+use kept::Kept;
+
+mod kept;
 
 /// Exit status distinguishing pass, finding failure, and usage/load error.
 enum Outcome {
@@ -87,7 +90,9 @@ pub(crate) fn main() -> ExitCode {
     };
     let mut out = io::stdout().lock();
     let mut err = io::stderr().lock();
-    let ran = run(cli.command, &mut out, &mut err);
+    // Without a place to keep what a check shows, each asks every goal.
+    let kept = Kept::of_user().ok().flatten();
+    let ran = run(cli.command, kept, &mut out, &mut err);
     match ran.and_then(|outcome| Ok(out.flush().map(|()| outcome)?)) {
         Ok(Outcome::Pass) => ExitCode::SUCCESS,
         Ok(Outcome::Fail) => ExitCode::from(1),
@@ -205,8 +210,11 @@ fn severity_str(severity: Severity) -> &'static str {
 }
 
 /// The designs a command answers from, with each file of them its answer leaves out.
-#[derive(Default)]
-struct Designs(RefCell<BTreeSet<PathBuf>>);
+struct Designs {
+    left_out: RefCell<BTreeSet<PathBuf>>,
+    /// What earlier checks showed, where the user has a place for it.
+    kept: Option<Kept>,
+}
 
 impl Designs {
     /// The design in `dir`, as [`read_design`] reads it.
@@ -218,13 +226,13 @@ impl Designs {
         let (design, tree, resolved) = read_design(dir, mode)?;
         let unread = design.unread().iter();
         let unread = unread.map(|file| resolved.join(file.to_string()));
-        self.0.borrow_mut().extend(unread);
+        self.left_out.borrow_mut().extend(unread);
         Ok((design, tree, resolved))
     }
 
     /// Names each file left out, and whether there was any.
     fn name_left_out(self, err: &mut dyn Write) -> io::Result<bool> {
-        let left_out = self.0.into_inner();
+        let left_out = self.left_out.into_inner();
         for file in &left_out {
             writeln!(err, "left out, as it does not read: {}", file.display())?;
         }
@@ -232,9 +240,16 @@ impl Designs {
     }
 }
 
-/// Runs `command`. An answer that leaves out a file does not pass.
-fn run(command: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<Outcome, AppError> {
-    let designs = Designs::default();
+/// Runs `command`, which may read and add to what earlier checks showed, `kept`.
+/// An answer that leaves out a file does not pass.
+fn run(
+    command: Command,
+    kept: Option<Kept>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<Outcome, AppError> {
+    let left_out = RefCell::default();
+    let designs = Designs { left_out, kept };
     let answer = answer(command, &designs, out, err);
     match (designs.name_left_out(err)?, answer?) {
         (false, outcome) => Ok(outcome),
@@ -249,22 +264,7 @@ fn answer(
     err: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
     match command {
-        Command::Check {
-            dir,
-            scope,
-            json,
-            work_limit,
-            timeline_limit,
-            strict_deliverables,
-        } => run_check(
-            designs,
-            &dir,
-            scope.as_deref(),
-            json,
-            prover_limits(work_limit, timeline_limit),
-            DeliverableMode::from_strict(strict_deliverables),
-            out,
-        ),
+        Command::Check(args) => run_check(designs, &args, out, err),
         Command::Fmt { dir, check } => run_fmt(&dir, check, out, err),
         Command::Verify {
             dir,
@@ -518,19 +518,50 @@ fn print_answer(
     })
 }
 
+/// Makes the check of `design` from what the nearest check of `kept` showed,
+/// and keeps there what it shows itself.
+fn check_from(kept: &Kept, design: &Design, err: &mut dyn Write) -> io::Result<()> {
+    let taken = match kept.nearest(design) {
+        Ok(last) => last.map_or(0, |last| design.check_since(&last)),
+        Err(why) => {
+            writeln!(
+                err,
+                "every goal is asked, since what is kept does not read: {why}"
+            )?;
+            0
+        }
+    };
+    if taken > 0 {
+        let count = design.ledger().rows().len();
+        writeln!(
+            err,
+            "{taken} of {count} goals hold as an earlier check found (`--fresh` asks every one)"
+        )?;
+    }
+    if let Some(shown) = design.check_shown()
+        && let Err(why) = kept.keep(design, &shown)
+    {
+        writeln!(err, "what this check showed is not kept: {why}")?;
+    }
+    Ok(())
+}
+
 fn run_check(
     designs: &Designs,
-    dir: &Path,
-    scope: Option<&str>,
-    json: bool,
-    limits: ProverLimits,
-    mode: DeliverableMode,
+    args: &CheckArgs,
     out: &mut dyn Write,
+    err: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
-    let (design, _, _) = designs.load(dir, mode)?;
+    let mode = DeliverableMode::from_strict(args.strict_deliverables);
+    let (design, _, _) = designs.load(&args.dir, mode)?;
+    let limits = prover_limits(args.work_limit, args.timeline_limit);
+    let kept = designs.kept.as_ref();
+    if let Some(kept) = kept.filter(|_| limits.is_default() && !args.fresh) {
+        check_from(kept, &design, err)?;
+    }
     let checked = design.check_with_limits(Vec::new(), limits);
     let scoped_findings: Vec<Finding>;
-    let findings: &[Finding] = match scope {
+    let findings: &[Finding] = match args.scope.as_deref() {
         None | Some(".") => checked.findings(),
         Some(words) => {
             let path = words
@@ -555,7 +586,7 @@ fn run_check(
         .count();
     let ok = errors == 0 && warnings == 0;
 
-    if json {
+    if args.json {
         let report = CheckJson {
             ok,
             files: checked.files_read(),
