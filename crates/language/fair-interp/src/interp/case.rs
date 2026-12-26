@@ -506,8 +506,12 @@ impl Input {
 }
 
 /// The call of `of` at `args`, as a message names it: `load(1)`.
-pub(super) fn call_shown(of: ReadBy, args: &[EvalValue], signed: &SignedFiles) -> CitedText<Cited> {
-    let path = signed.names().symbols().path(Sym::from(of));
+pub(super) fn call_shown(
+    of: impl Into<Sym>,
+    args: &[EvalValue],
+    signed: &SignedFiles,
+) -> CitedText<Cited> {
+    let path = signed.names().symbols().path(of.into());
     let mut said = CitedText::new().cite(path);
     if args.is_empty() {
         return said;

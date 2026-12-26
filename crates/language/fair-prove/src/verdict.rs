@@ -12,7 +12,7 @@ use fair_value::Culprit;
 
 use fair_interp::eval::Met;
 use fair_interp::interp::case::Ran;
-use fair_interp::interp::readback::{BreakingInputs, TakingParts};
+use fair_interp::interp::readback::{BreakingInputs, Clash, TakingParts};
 
 use crate::goal::{Goal, GoalForms, ReachGoal};
 use crate::lower::{Fault, NoTerm, Source};
@@ -468,6 +468,7 @@ impl<'m> Witness<'m> {
             GoalForms::LeftWithin(goal) => goal.broken(&shown),
             GoalForms::CanTake(goal) => match self {
                 Witness::UnmetCalls { .. } => goal.unmet(&shown),
+                _ if matches!(self.unassumed(), Witness::Unordered(..)) => goal.unmet(&shown),
                 _ => goal.broken(&shown),
             },
             GoalForms::Narrows(_) => of.text("it is false of ").then(&shown),
@@ -612,6 +613,7 @@ impl Witness<'_> {
             }
             Witness::NoStart(why) => unstarted(why),
             Witness::Against(stated, at) => against(stated, at),
+            Witness::Unordered(clash, reads) => clash_shown(clash, reads),
             Witness::UnmetCalls { first, rest } => {
                 let mut out = first.shown();
                 for next in rest {
@@ -651,6 +653,26 @@ impl Witness<'_> {
         };
         Phrase::Of(of)
     }
+}
+
+/// The two calls whose order no `do` list says, what depends on it, and what the
+/// step reads where it makes both.
+fn clash_shown(clash: &Clash<'_>, reads: &ModelReads<'_>) -> CitedText<Cited> {
+    let [first, second] = &clash.calls;
+    let of = CitedText::<Cited>::new();
+    let left = match &clash.place {
+        Some(place) => (of.text("what ").then(&place.said())).text(" holds after them"),
+        None => of.text("what they leave"),
+    };
+    (CitedText::new().text("makes both ").then(first))
+        .text(" and ")
+        .then(second)
+        .text(", and ")
+        .then(&left)
+        .text(
+            " depends on which comes first: list them in a `do`, which alone says an order, or state that only one of them is made",
+        )
+        .then(&read_shown("; it makes both when ", reads))
 }
 
 /// What the rule reads where a run breaks it, then the run.
@@ -896,6 +918,9 @@ pub(crate) enum Witness<'m> {
     /// given, then the values of its variables it cannot hold at, where it
     /// was asked at those alone.
     Against(Vec<Declared<'m, Any>>, ModelReads<'m>),
+    /// Two calls a step makes both of, whose order no `do` list says and
+    /// changes what the step leaves, then what the step reads.
+    Unordered(Clash<'m>, ModelReads<'m>),
     /// Calls made by a step from reachable states where their rules cannot hold.
     UnmetCalls {
         /// The first failing call with its counterexample state.

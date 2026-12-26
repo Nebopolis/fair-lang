@@ -68,3 +68,5 @@ x16_a_contract_along_a_run.t_least	size
 x7_two_machines_over_one_total.t_shut	given	a rule that no state it breaks from meets		rule r_low for server.gm must then total ≤ 3
 z4_a_call_that_needs_what_no_rule_states.t_go	given	no rule gives the value it leaves	k' = 0	k' = 0 ∧ n' = 5
 z5_a_call_that_a_choice_meets_or_what_no_rule_states.t_go	given	no rule gives the value it leaves	k' = 0	k' = 0 ∧ n'
+z1_calls_a_rule_names_are_facts.f_unsaid_so	given	list them in a `do`	effect put_two writes total	effect put_two writes total do put(x), put(y)
+z2_calls_made_where_a_rule_says.t_mixed_so	given	state that only one of them is made	(put(1) ∨ put(10)) ∧ put(1)	(put(1) ∨ put(10)) ∧ put(1) ∧ ¬ put(10)

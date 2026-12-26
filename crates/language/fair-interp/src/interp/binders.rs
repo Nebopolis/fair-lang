@@ -441,14 +441,9 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         if let (Binding::Some, Binder::Value { body, .. }) = (quant, binder)
             && self.head().reading == CallReading::Make
             && names_calls(self.model, t)
+            && let Some(frames) = self.listed_frames(t, binder, w)?
         {
-            let frames = match self.member_taken(t, binder, w)? {
-                Some(taken) => Some(Vec::from_iter(taken.member())),
-                None => self.listed_frames(t, binder, w)?,
-            };
-            if let Some(frames) = frames {
-                return self.one_of(t, frames, (filter, *body), w);
-            }
+            return self.one_of(t, frames, (filter, *body), w);
         }
         let members = self.members_of(over, w)?;
         let folded = self.folded_binder(t, binder, &members, w);

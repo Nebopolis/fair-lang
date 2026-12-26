@@ -252,7 +252,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
     pub(super) fn meant(&mut self, t: TermRef<'m>, w: &mut W) -> Meaning<'m, W> {
         self.sort_of(t.ty(), w)?;
         let next_reading = match self.head().reading {
-            super::session::CallReading::Read => None,
+            super::session::CallReading::Read | super::session::CallReading::Listed(_) => None,
             super::session::CallReading::Make
             | super::session::CallReading::Chosen
             | super::session::CallReading::Quantified(_) => {
@@ -1363,13 +1363,6 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
         right: TermRef<'m>,
         w: &mut W,
     ) -> Meaning<'m, W> {
-        if op == Logic::Or
-            && self.head().reading == CallReading::Make
-            && let Some(is_left) = self.takes_left(t)
-        {
-            let taken = self.meant(if is_left { left } else { right }, w)?;
-            return Ok(taken.retyped(t.ty()));
-        }
         let read = self.meant(left, w);
         let joined = self.joined(op, read.clone(), |s, w| s.meant(right, w), t.ty(), w);
         if op != Logic::Or || self.head().reading != CallReading::Chosen {

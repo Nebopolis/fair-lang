@@ -195,7 +195,10 @@ impl<'a> Reaching<'a> {
         let mut inside: Vec<Callee> = (signature.does().iter())
             .filter_map(|site| Some(site.call()?.callee))
             .collect();
-        inside.extend(self.named(signature.rules()));
+        // A call that a rule of one with a `do` names is one the list makes.
+        if !signature.lists_calls() {
+            inside.extend(self.named(signature.rules()));
+        }
         inside
     }
 
