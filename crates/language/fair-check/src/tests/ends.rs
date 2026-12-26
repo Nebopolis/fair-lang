@@ -160,7 +160,7 @@ fn a_state_no_transition_leaves_is_no_second_finding() {
 }
 
 #[test]
-fn what_runs_do_not_settle_is_a_note_that_names_the_states() {
+fn what_runs_do_not_settle_is_an_error_that_names_the_states_and_what_settles_them() {
     let lines = "    a on told { @n } → b do hold(n)\n    b on told { @n }\n      \
                  | n > own.n → d\n      | else → stay\n";
     let found = ends(&desk(" terminal d", lines));
@@ -171,4 +171,50 @@ fn what_runs_do_not_settle_is_a_note_that_names_the_states() {
         words.starts_with("not decided whether each run of `desk.m` can go on to an end: from `st.a`, `st.b` it goes on only"),
         "{words}"
     );
+    assert!(
+        words.ends_with(
+            "state by `via rests` where a run may stay, or a case that leaves it whatever it holds"
+        ),
+        "{words}"
+    );
+    all_end(&format!("    via rests {{ at = {{ st.b }} }}\n{lines}"));
+}
+
+#[test]
+fn a_state_a_run_may_rest_in_is_an_end_a_case_may_leave() {
+    let turns = "    a on go → b\n    b on go when own.open → a\n";
+    assert_eq!(ends(&desk("", turns)).len(), 1);
+    let rests = |at: &str| format!("    via rests {{ at = {{ {at} }} }}\n{turns}");
+    assert_eq!(ends(&desk("", &rests("st.b"))), []);
+    assert_eq!(ends(&desk("", &rests("st.a, st.b"))), []);
+    assert_eq!(ends(&desk("", &rests("st.a"))).len(), 1);
+}
+
+#[test]
+fn a_loop_that_never_comes_back_to_where_it_may_rest_is_found() {
+    let found = ends(&desk(
+        "",
+        "    via rests { at = { st.a } }\n    a on go → b\n    b on go → c\n    c on go → b\n",
+    ));
+    let [("no_end", words)] = found.as_slice() else {
+        panic!("one run that never rests again, not {found:?}");
+    };
+    assert!(words.starts_with("`desk.m` may never end"), "{words}");
+}
+
+#[test]
+fn an_event_that_brings_what_a_guard_compares_it_with_is_a_way_on() {
+    let told = |guard: &str| {
+        format!(
+            "    a on told {{ @n }} → b do hold(n)\n    b on told {{ @n }}\n      \
+             | {guard} → d\n      | else → stay\n"
+        )
+    };
+    all_end(&told("n = own.n"));
+    all_end(&told("own.n = n"));
+    all_end(&told("n = own.n + 1"));
+    held(&told("n = own.n ∧ own.open"));
+    let small = desk(" terminal d", &told("n = own.n"))
+        .replace("{ n: int }", "{ n: (int where self > 0) }");
+    assert_ne!(ends(&small), []);
 }

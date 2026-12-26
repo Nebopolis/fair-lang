@@ -2115,7 +2115,7 @@
 7z72hcaq	case	language/std_lib	zxe8snch		58d9c741
 7z7pakeh	interface	language/base		FilesWrite	91d3a331
 7z994jgv	record	language/solve		Defect	a7878125
-7zdgs0k0	fn	language/check		is_left_undecided_as	714f8f8d
+7zdgs0k0	fn	language/check		is_left_undecided_as	680ccb08
 7zf970dj	fn	language		top_step	5ebd0c83
 7zgvx94j	fn	language/terms		read_as	09bf05e1
 7zne6n2k	fn	language/syntax		all_places	3c0ba94f
@@ -4273,7 +4273,7 @@ gbx86gf1	op	language/sema	3ywty75v	over_run	60aef5d9
 gc2kb9r1	transition	foundation/os	2e860xs6		3ac9fc3a
 gcdkzpzc	case	language/sema	31sv5c0p		18d38b24
 gcpjgx54	op	language/syntax	9pywg07h	rename	75361ea0
-gctd0knt	fn	language/check		found_of	4aad8da7
+gctd0knt	fn	language/check		found_of	e0619d9b
 gcvymztf	rule	language/elab		r_machines_over_two_types_give_no_instance	1e93cc21
 gcxasv13	rule	language/compare	vy4ztmv6	steps_of_more_work_are_no_fewer	bfd1853f
 gd13bqrz	fn	language/names		declared_member	14e11cfa
@@ -7407,7 +7407,7 @@ w61btr4f	fn	language/base		is_name_word	5254234f
 w61dgke0	fn	language/derive		variants_refused	7e3b7640
 w66f46rx	fn	language/types		placed	caa43cf5
 w68kd4px	enum	language/edits		NodeName	054c74ff
-w6c548t3	const	language/check		stated_undecided_code	69461ac5
+w6c548t3	const	language/check		stated_undecided_code	b393a9e7
 w6d384rd	section	language		runs_made_of_a_machine	a2facb69
 w6f94qx4	case	language/lang_base	gh5s8jwk		a68c7ffb
 w6mz0wj3	op	language/base	femkwhqx	as_branch	aed802aa

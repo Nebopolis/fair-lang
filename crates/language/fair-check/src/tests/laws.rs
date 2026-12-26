@@ -443,26 +443,20 @@ fn a_law_beside_another_that_contradicts_the_contract_is_not_found_for_it() {
 }
 
 #[test]
-fn a_law_that_contradicts_a_contract_read_at_its_input_is_not_found_to_hold() {
+fn a_law_that_contradicts_a_contract_read_at_its_input_breaks_whatever_size_it_is_asked_to() {
     let text = "pub fn next(n: int) → int\n  rule r_next must then result > n\n\
         rule r_cap must then ∀ n ∈ int · next(n) ≤ 100\n";
-    let said = |text: &str| {
-        let found = found_of(&Design::load(text), "r_cap");
+    for text in [
+        text.to_owned(),
+        format!("{text}  via upto {{ size = 3 }}\n"),
+    ] {
+        let found = found_of(&Design::load(&text), "r_cap");
         let [(code, _, words)] = found.as_slice() else {
             panic!("one finding of the law, not {found:?}");
         };
-        (code.clone(), words.clone())
-    };
-    let (code, words) = said(text);
-    assert_eq!(code, "steps.stated_undecided", "{words}");
-    // They clash past each size it can be asked at, and the finding says it is asked to one.
-    assert!(words.contains("`via upto { size = 8 }`"), "{words}");
-    let (code, words) = said(&format!("{text}  via upto {{ size = 3 }}\n"));
-    assert_eq!(code, "steps.stated", "{words}");
-    assert!(
-        words.contains("up to size 3, as far as `via upto` asks"),
-        "{words}"
-    );
+        assert_eq!(code, "steps.breaks", "{words}");
+        assert!(words.contains("`a.r_cap.n` = 100"), "{words}");
+    }
 }
 
 #[test]

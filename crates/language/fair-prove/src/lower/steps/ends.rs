@@ -82,7 +82,7 @@ pub(crate) fn ways_on<'m, 'b>(
     let has_end = m.machine().has_end();
     let possible = (guards, Level::Possible);
     let may_come = reached(&mut Chosen(true), m, possible)?;
-    let mut known = m.per_state(|state| state.is_terminal());
+    let mut known = m.per_state(|state| state.may_stay());
     // One no case leaves is a finding of its own.
     for state in m.states() {
         *known.get_mut(state) |= !leaves(&mut Chosen(true), state, possible)?;

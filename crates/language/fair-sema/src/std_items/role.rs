@@ -80,6 +80,12 @@ pub enum ModelRole {
     /// The event a call of an effect marked `step_of` takes.
     #[role(field)]
     StepOfOn,
+    /// The mark of a machine that says where a run of it may rest.
+    #[role(record)]
+    Rests,
+    /// The states a run may rest in.
+    #[role(field)]
+    RestsAt,
     /// The mark of a flow that delivers the newest item of each key.
     #[role(record)]
     Latest,

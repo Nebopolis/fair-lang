@@ -84,12 +84,7 @@ fn is_filed(owed: Owed, obliged: Obliged) → bool = (
 
 fn is_left_undecided_as(owed: Owed, undecided: Code) → bool = (
   undecided_under(owed.goal.form) = undecided.spelled()
-  ∧ (
-    undecided.weight
-    = Weight.fixed {
-      severity = match owed.goal.form | GoalForm.ends → Severity.note | _ → Severity.warning
-    }
-  )
+  ∧ undecided.weight = Weight.fixed { severity = Severity.error }
 )
 
 section asks_machines

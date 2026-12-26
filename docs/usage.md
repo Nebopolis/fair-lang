@@ -319,7 +319,7 @@ These words say how far the check came with a rule:
 |---|---|---|---|
 | `holds`, proved | `explain`, `audit` | The rule is true for every input | 0 |
 | `breaks`, failed | `check`, `explain`, `audit` | The rule is false for the values shown, no run can start with the rule, or the rule itself has an error. For such an error, `explain` prints `not asked` | `check` and `audit` exit 1 |
-| undecided | `check`, `explain`, `profile` | The prover stopped without an answer. The rule may be true or false | `check` exits 1, since this is a warning |
+| undecided | `check`, `explain`, `profile` | The prover stopped without an answer. The rule may be true or false | `check` exits 1, since this is an error |
 | not shown | `audit`, `explain` | The check gives no proof. The list below gives the causes | `audit` exits 0 |
 | of what calls do | `audit` | The rule says what an effect, an operation or a function without a body does. Other rules rest on it, and only the code can show that it is true | `audit` exits 0 |
 | assumption | `audit` | The design takes the rule as true, without proof | `audit` exits 0 |
@@ -411,9 +411,11 @@ A finding with the code `steps.undecided` or `types.undecided` says why the prov
 
 No option raises the other limits, such as the limit on members of a set or a list. Change what the rule asks, or accept a check up to a size, as the next paragraph describes. If the finding says that a type grows each time, `fair` cannot check a rule about that type, so change the type.
 
-If the message says that the rule holds up to a size, you can accept a check up to that size. Write the size that the message names under the rule, for example `via upto { size = 3 }`. If you ask for a larger size, the check can run out of work and leave the rule undecided. `check` then prints a `gap` in place of the warning, and passes. This is not a proof.
+If the message says that the rule holds up to a size, you can accept a check up to that size. Write the size that the message names under the rule, for example `via upto { size = 3 }`. If you ask for a larger size, the check can run out of work and leave the rule undecided. `check` then prints a `gap` in place of the error, and passes. This is not a proof.
 
-A warning whose message starts with `not checked`, such as `levels.undecided` or `journeys.undecided`, is not about the prover. The check needed a value that the design does not give, for example because it is still a hole. Write that value.
+If the code is `machines.end_undecided`, a run of the machine may stay in the states that the message names. If that is right, write `via rests { at = { STATE } }` under the machine. If it is not, add a transition that leaves the state whatever the machine holds.
+
+An error whose message starts with `not checked`, such as `levels.undecided` or `journeys.undecided`, is not about the prover. The check needed a value that the design does not give, for example because it is still a hole. Write that value.
 
 ### Check a trace your own program wrote
 

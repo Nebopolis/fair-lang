@@ -306,7 +306,7 @@ impl<'m> Blocker<'m> {
             Blocker::Held(from, size) => may_be_held(from, *size),
             Blocker::Fitting(size, why) => CitedText::new()
                 .text(&format!(
-                    "results that meet all of it are found at every value up to size {size}, and are not shown past it: state `via upto {{ size = {size} }}` to check it that far alone; "
+                    "results that meet all of it are found at every value up to size {size}, and are not shown past it: state it in the contract of what it reads, or `via upto {{ size = {size} }}` to check it that far alone; "
                 ))
                 .then(why),
             Blocker::Unmet(by) => unmet(by),
@@ -375,12 +375,15 @@ fn no_run(size: usize, of_step: bool) -> CitedText<Cited> {
 fn may_be_held(from: &[State<'_>], size: Option<usize>) -> CitedText<Cited> {
     let from = cited_list(CitedText::new().text("from "), from.iter().map(State::path));
     let said = from.text(" it goes on only as what it holds then allows, and ");
-    said.text(&match size {
+    let said = said.text(&match size {
         Some(size) => format!(
             "no run of up to {size} steps over values up to size {size} that changes anything is held there"
         ),
         None => "runs over small values do not tell".to_owned(),
-    })
+    });
+    said.text(
+        ": state by `via rests` where a run may stay, or a case that leaves it whatever it holds",
+    )
 }
 
 /// Why a goal that rests on what `by` state, which no value meets, is not
