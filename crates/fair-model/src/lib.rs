@@ -15,8 +15,6 @@
 mod checker;
 /// A second prover's answer to each goal the checker decided.
 mod cross;
-/// What the fields a trace records say of a transition.
-mod fields;
 /// Deterministic `.fair` machine specification to TLA+ (`.tla` + `.cfg`) lowering.
 mod lower;
 /// Declarative real-world fact-finding probes and the design's `meta/` evidence tables.
@@ -27,7 +25,7 @@ mod trace;
 pub use checker::{
     BuiltinChecker, CheckOutcome, Cut, MAX_FIELD_BFS_STATES, MAX_MOVE_SUCCESSORS, ModelChecker,
     ProductOutcome, ProductStep, TlcChecker, TraceStep, check_design, check_interacting_products,
-    check_product, covering_traces,
+    check_product,
 };
 pub use cross::{CrossedGoal, Crossing, Found, Stands, Z3};
 pub use lower::{LoweredMachine, emit_lowered, lower_design, lower_machine};
@@ -38,8 +36,9 @@ pub use probes::{
     write_sizes_table,
 };
 pub use trace::{
-    MachineTraceCoverage, TRACE_VERSION, TraceActions, TraceEvent, TraceFieldValue, TraceFileFault,
-    TraceGap, TraceGapKind, TraceMismatch, TraceMismatchKind, TraceReport, format_jsonl_trace,
-    trace_report, uncovered_reachable, verify_jsonl_trace, verify_jsonl_trace_file,
-    verify_jsonl_trace_file_report, verify_jsonl_trace_report, write_jsonl_trace_file,
+    CoveringTraces, MachineTraceCoverage, TRACE_VERSION, TraceActions, TraceEvent, TraceFieldValue,
+    TraceFileFault, TraceGap, TraceGapKind, TraceMismatch, TraceMismatchKind, TraceReport,
+    covering_traces, format_jsonl_trace, trace_report, uncovered_reachable, verify_jsonl_trace,
+    verify_jsonl_trace_file, verify_jsonl_trace_file_report, verify_jsonl_trace_report,
+    write_jsonl_trace_file,
 };

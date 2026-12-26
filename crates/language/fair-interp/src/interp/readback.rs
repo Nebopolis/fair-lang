@@ -27,6 +27,7 @@ use super::atom::{Atom, AtomOf};
 use super::case::{Allowed, Gave};
 use super::handles::{CallAt, CallCheck, Entity, HeldRule};
 use super::machine::PairTaken;
+use super::recorded::{Filled, Recorded};
 use super::session::{
     Across, GaveRead, Interpreting, LocalBound, MadeAt, Meant, OverDesign, OverMachine, Repr,
     Session, SkolemPlan, Standing, Trusted,
@@ -631,6 +632,26 @@ impl<'m, W: World<'m>, H: Clone> ReadBack<'_, 'm, W, Across<'m, H>> {
         };
         self.record_reads(touched, witnesses);
         taking
+    }
+
+    /// Whether the model takes the step as `of` records it.
+    ///
+    /// # Errors
+    /// Why that does not compute.
+    pub fn is_recorded(&mut self, of: &Recorded<'m>) -> Result<bool, ModelNoValue<'m>> {
+        let model = self.session.model;
+        let (mut eval, mut w) = self.second();
+        w.vocabulary().seeks_one = true;
+        let truth = eval.is_recorded(of, &mut w);
+        eval.truth_read(truth, &w)
+            .map_err(|why| ModelNoValue::new(model, why))
+    }
+
+    /// All that a record can say of the step `of` names, in the model.
+    pub fn filled(&mut self, of: &Recorded<'m>) -> Filled {
+        let (mut eval, mut w) = self.second();
+        w.vocabulary().seeks_one = true;
+        eval.filled(of, &mut w)
     }
 
     /// Whether the model takes the step up to the call site `check`: its event,

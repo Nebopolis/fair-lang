@@ -53,6 +53,8 @@ mod found;
 mod goals;
 /// What a design rests on in the projects it imports.
 mod imported;
+/// Holding a step a trace records against the machine it is of.
+mod judge;
 /// What one check of a design showed, for the next to start from.
 mod kept;
 /// The language and std, read once over what the crates above declare.
@@ -159,6 +161,10 @@ pub use fair_syntax::{DeclSurface, LanguageVersion, PartKind, part_kind};
 
 pub use fair_syntax::{MadeCall, MadeLine, MadeOp, MadeSlot, MadeType, MadeValue, MadeVia};
 
+pub use judge::{
+    Judge, Judged, RunFound, RunStep, Runs, StepFit, StepGap, StepRecord, Written, WrongValue,
+    goes_by,
+};
 pub use language::StdModuleNames;
 pub use language::{Declarations, ReferencePart, Std};
 pub use no_design::NoDesign;
