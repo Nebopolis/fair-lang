@@ -36,6 +36,7 @@ use super::{Case, Cases, Input, Said};
 use crate::eval::{Evaluator, GivenHolds, Vocabulary};
 use crate::interp::atom::{Atom, AtomOf};
 use crate::interp::handles::{CallAt, Entity};
+use crate::interp::recorded::Stood;
 use crate::interp::session::{Across, Interpreting, Session, Trusted};
 use crate::moment::Moment;
 
@@ -548,6 +549,17 @@ pub struct Ran<'m> {
     pub calls: Vec<Shown>,
     /// What no state it goes on to has, where that breaks it.
     pub stuck: Option<Stuck<'m>>,
+}
+
+/// A step of a machine that a run took.
+#[derive(Clone, Debug)]
+pub struct Walked<'m> {
+    /// The step.
+    pub step: StepRef<'m>,
+    /// Where the machine stood before it.
+    pub before: Stood<'m>,
+    /// Where it stood after it.
+    pub after: Stood<'m>,
 }
 
 /// What no state a run goes on to has.
@@ -1592,6 +1604,51 @@ impl<'m> Cases<'_, 'm> {
             calls: calls.map(|(call, gave)| (call, gave.said())).collect(),
             ..self.ran_by(start, steps, (&self.read.borrow(), None))
         }
+    }
+
+    /// Each step of the first of its machines that the run the case asked last
+    /// took, with what it read or wrote of the record of the machine's state
+    /// around it: none where the state of one of them is not known, as where
+    /// the machine has many instances.
+    #[must_use]
+    pub fn walked(&self) -> Option<Vec<Walked<'m>>> {
+        let values = self.values.borrow();
+        let run = values.now.run.as_ref()?;
+        let all = self.runs.get()?;
+        let now = std::iter::once(&run.held);
+        let stood: Vec<&Held> = (run.before.iter().map(|(held, _)| &**held))
+            .chain(now)
+            .collect();
+        let holds = |nth: usize, place: &Place| {
+            let of = at_of(place);
+            let within = |at: &At, value: &EvalValue| {
+                let path = of.1.strip_prefix(&*at.1).filter(|_| at.0 == of.0)?;
+                (path.iter()).try_fold(value.clone(), |whole, field| whole.field(*field).cloned())
+            };
+            let is_it = |at: &At| *at == of || is_around(at, &of);
+            match stood.get(nth)?.iter().find(|(at, _)| is_it(at)) {
+                Some((at, value)) => within(at, value.as_ref()?),
+                // What was first read later has held the same since the start.
+                None => (run.start.iter()).find_map(|(atom, value)| {
+                    let (root, _) = atom.held_at()?;
+                    within(&(root, atom.fields.clone().into()), value)
+                }),
+            }
+        };
+        let mut walked = Vec::new();
+        for (nth, taken) in run.steps.iter().enumerate() {
+            if taken.machine != 0 {
+                continue;
+            }
+            let machine = all.first()?.machine;
+            let around = |nth| Stood::of(machine, |place| holds(nth, place));
+            walked.push(Walked {
+                step: machine.steps().nth(taken.step)?,
+                before: around(nth)?,
+                after: around(nth + 1)?,
+            });
+        }
+        Some(walked)
     }
 
     /// The run of `steps` from where places held `start`, with what the rule

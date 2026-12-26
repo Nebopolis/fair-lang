@@ -27,6 +27,7 @@ mod picks;
 mod plan;
 mod precondition;
 pub mod readback;
+pub mod recorded;
 pub mod session;
 mod sorts;
 mod step;

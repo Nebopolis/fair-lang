@@ -40,7 +40,7 @@ use along::Along;
 pub use along::Waited;
 use made::{Seeks, Values};
 use run::Runs;
-pub use run::{Far, OfRuns, Ran, Stuck};
+pub use run::{Far, OfRuns, Ran, Stuck, Walked};
 
 /// What evaluation of a question read of the values it met.
 #[derive(Default)]

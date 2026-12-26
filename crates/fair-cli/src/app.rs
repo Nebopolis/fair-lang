@@ -15,8 +15,8 @@ use fair_base::{
     DesignFile, Files as _, FilesWrite as _, FolderPath, RepoDir, RepoPath, Severity, Word as _,
 };
 use fair_lang::{
-    Declarations, Design, Exports, Finding, Kinds, LanguageVersion, NoDesign, Notes, ProverLimits,
-    Query, Sameness, Std, View,
+    Declarations, Design, Exports, Finding, Judge, Kinds, LanguageVersion, NoDesign, Notes,
+    ProverLimits, Query, Sameness, Std, View,
 };
 use fair_model::{
     BuiltinChecker, CheckOutcome, Found, LoweredMachine, ModelChecker as _, ProductOutcome, Stands,
@@ -928,15 +928,9 @@ fn run_verify(
         None => 0,
     };
 
+    let judge = design.judge(|_| true);
     if let Some(witness_path) = args.witnesses {
-        let events: Vec<_> = lowered.iter().flat_map(covering_traces).flatten().collect();
-        write_jsonl_trace_file(witness_path, &events).map_err(AppError)?;
-        writeln!(
-            out,
-            "wrote {} covering witness events into {}",
-            events.len(),
-            witness_path.display()
-        )?;
+        ok &= write_witnesses(&judge, witness_path, out, err)?;
     }
 
     for (machine, outcome) in &results {
@@ -963,7 +957,7 @@ fn run_verify(
     }
 
     if let Some(trace_path) = args.traces {
-        ok &= report_traces(&lowered, trace_path, args.require_coverage, out, err)?;
+        ok &= report_traces(&judge, trace_path, args.require_coverage, out, err)?;
     }
 
     writeln!(
@@ -1247,14 +1241,46 @@ fn report_products(
     Ok(ok)
 }
 
+/// Writes traces that together take each transition a run is found to take, and names each other
+/// one: whether there is none.
+fn write_witnesses(
+    judge: &Judge<'_>,
+    path: &Path,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<bool, AppError> {
+    let mut events = Vec::new();
+    let mut ok = true;
+    for (nth, machine) in judge.machines().enumerate() {
+        let traces = covering_traces(judge, nth);
+        events.extend(traces.runs.into_iter().flatten());
+        for one in &traces.untaken {
+            ok = false;
+            writeln!(
+                err,
+                "[witness] {}: no run over small values is found to take `{} --({})--> {}`",
+                machine.name, one.from, one.event, one.to
+            )?;
+        }
+    }
+    write_jsonl_trace_file(path, &events).map_err(AppError)?;
+    writeln!(
+        out,
+        "wrote {} covering witness events into {}",
+        events.len(),
+        path.display()
+    )?;
+    Ok(ok)
+}
+
 fn report_traces(
-    lowered: &[LoweredMachine],
+    judge: &Judge<'_>,
     trace_path: &Path,
     require_coverage: bool,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<bool, AppError> {
-    let report = verify_jsonl_trace_file_report(lowered, trace_path)
+    let report = verify_jsonl_trace_file_report(judge, trace_path)
         .map_err(|why| AppError(why.to_string()))?;
     if report.events_checked == 0 && report.mismatches.is_empty() {
         return Err(AppError(format!(
@@ -1265,12 +1291,12 @@ fn report_traces(
     for mismatch in &report.mismatches {
         writeln!(err, "[trace] line {}: {}", mismatch.line, mismatch.message)?;
     }
-    for machine in lowered {
+    for machine in judge.machines() {
         for tr in uncovered_reachable(machine, std::slice::from_ref(&report)) {
             writeln!(
                 err,
                 "[trace] {}: uncovered reachable transition `{} --({})--> {}`",
-                machine.source_name, tr.from, tr.event, tr.to
+                machine.name, tr.from, tr.event, tr.to
             )?;
         }
     }

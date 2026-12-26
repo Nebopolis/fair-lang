@@ -381,14 +381,14 @@ fn map_discharge(discharge: Option<Discharge>, world_fact: bool) -> ObligationDi
 }
 
 /// What a transition is of (its event, its calls and, once its machine is read whole, what holds
-/// the machine's state) and the step that first makes it.
-type MadeBy<'m> = (Vec<Declared<'m, Any>>, StepRef<'m>);
+/// the machine's state) and each step that makes it.
+pub(crate) type MadeBy<'m> = (Vec<Declared<'m, Any>>, Vec<StepRef<'m>>);
 
 /// The cases and losses of one machine's steps, gathered step by step.
 #[derive(Default)]
 struct MachineSteps<'m> {
     events: BTreeSet<String>,
-    /// Each transition with what it is of and the step that first makes it.
+    /// Each transition with what it is of and each step that makes it.
     transitions: BTreeMap<MachineTransition, MadeBy<'m>>,
     refusals: BTreeSet<MachineCase>,
     exits: BTreeSet<MachineCase>,
@@ -463,9 +463,9 @@ impl<'m> MachineSteps<'m> {
                         lost_updates: finite_step.lost.clone(),
                         guard_whole: finite_step.guard_whole,
                     };
-                    self.transitions
-                        .entry(transition)
-                        .or_insert_with(|| (of.collect(), step));
+                    let made = self.transitions.entry(transition);
+                    let (_, steps) = made.or_insert_with(|| (of.collect(), Vec::new()));
+                    steps.push(step);
                 }
             }
         }
@@ -717,7 +717,7 @@ impl Design {
 
     /// Every state machine declared by this design, with what each of its transitions is of (its
     /// event, its calls, and what holds the machine's state, [`machine_state`]) and its step.
-    fn machines_of(&self) -> Vec<(Option<NodeKey>, MachineSpec, Vec<MadeBy<'_>>)> {
+    pub(crate) fn machines_of(&self) -> Vec<(Option<NodeKey>, MachineSpec, Vec<MadeBy<'_>>)> {
         let model = self.modelled();
         let fact_mark = model.fact_mark();
         let errors = self.errors_as_losses();
@@ -777,9 +777,9 @@ impl Design {
             let state = machine_state(machine);
             let (transitions, of): (Vec<MachineTransition>, Vec<_>) =
                 (std::mem::take(&mut steps.transitions).into_iter())
-                    .map(|(transition, (mut of, step))| {
+                    .map(|(transition, (mut of, steps))| {
                         of.push(state);
-                        (transition, (of, step))
+                        (transition, (of, steps))
                     })
                     .unzip();
             steps.losses.extend(finite_machine.losses);
