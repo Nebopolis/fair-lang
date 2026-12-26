@@ -50,8 +50,8 @@ use crate::term::{Contract, Viewed};
 use fair_core_ids::{Ground, TableBase};
 use fair_names::layer::DeclaredFiles;
 use fair_names::symbols::{
-    Callable, Doer, FieldId, FnId, Group as _, Holder, MachineId, OfHolder as _, RecordId, Routine,
-    RuleId, Sym,
+    Callable, Doer, FieldId, FnId, Group as _, Holder, MachineId, OfHolder as _, OpId, RecordId,
+    Routine, RuleId, Sym,
 };
 use fair_terms::{Atom, CallRef, Callee, Passed, PlaceRef, ReadBy, TermId};
 use fair_types::SignedFiles;
@@ -149,6 +149,8 @@ pub struct Modelled {
     pub(crate) rules_under: OnceLock<declared::RulesUnder>,
     /// The functions a `via law` attribute marks, built on the first ask.
     law_marks: OnceLock<LawMarks>,
+    /// The rules that show what other goals are given, built on the first ask.
+    reasons: OnceLock<BTreeSet<RuleId>>,
     /// Each promise of every layer's rules, indexed by the target it holds on,
     /// built on the first ask.
     promises: OnceLock<std::collections::BTreeMap<ReadBy, Vec<Promise>>>,
@@ -222,6 +224,7 @@ impl Modelled {
             declarations: OnceLock::new(),
             rules_under: OnceLock::new(),
             law_marks: OnceLock::new(),
+            reasons: OnceLock::new(),
             promises: OnceLock::new(),
             impact_graph: OnceLock::new(),
             reflecting_syms: OnceLock::new(),
@@ -586,6 +589,26 @@ impl Modelled {
         self.law_marks().marked.contains(&of)
     }
 
+    /// Each rule that `via holds_by` names on what other goals are given, or on
+    /// another such rule: what it rests on may not be what it shows.
+    pub(crate) fn reasons(&self) -> &BTreeSet<RuleId> {
+        self.reasons.get_or_init(|| {
+            let carrying = self.applied().carrying(self.vocab().holds_by);
+            let mut next: Vec<_> = (carrying.filter_map(Sym::of_holder))
+                .map(|of| self.declaration(of))
+                .filter(Declared::is_given)
+                .flat_map(|of| of.named_reasons())
+                .collect();
+            let mut reasons = BTreeSet::new();
+            while let Some(rule) = next.pop() {
+                if reasons.insert(rule.id()) {
+                    next.extend(rule.named_reasons());
+                }
+            }
+            reasons
+        })
+    }
+
     /// Every promise of every layer's rules, indexed by the target it holds on,
     /// read once of the model.
     pub(crate) fn promises(&self) -> &std::collections::BTreeMap<ReadBy, Vec<Promise>> {
@@ -750,9 +773,23 @@ impl Modelled {
         (self.open_called(vec![Callee::from(of)]).iter()).any(|sym| open.contains(sym))
     }
 
+    /// Whether the calls `calls` read an op of an interface at any depth, on a value
+    /// of the interface or by a provider's definition.
+    pub(crate) fn calls_an_interface(&self, calls: Vec<Callee>) -> bool {
+        let (open, called) = self.called_through(calls);
+        open.into_iter().any(|of| OpId::of(of).is_some())
+            || (called.iter()).any(|of| matches!(of, Callable::Answer(_)))
+    }
+
     /// Each function, definition and op whose value the calls `calls` read
     /// that no body gives, std's among them.
-    fn open_called(&self, mut calls: Vec<Callee>) -> BTreeSet<Sym> {
+    fn open_called(&self, calls: Vec<Callee>) -> BTreeSet<Sym> {
+        self.called_through(calls).0
+    }
+
+    /// What [`Self::open_called`] gives of `calls`, with each function, inherent op
+    /// and definition they call, directly or through the bodies they call.
+    fn called_through(&self, mut calls: Vec<Callee>) -> (BTreeSet<Sym>, BTreeSet<Callable>) {
         let (sigs, bodies) = (self.signed().sigs(), self.bodies());
         let mut open = BTreeSet::new();
         let mut seen = BTreeSet::new();
@@ -790,7 +827,7 @@ impl Modelled {
                 }
             }
         }
-        open
+        (open, seen)
     }
 
     /// The flow line held by `node`, where `node` is a flow line holder.

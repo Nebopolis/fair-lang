@@ -4,6 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::num::{NonZeroU64, NonZeroUsize};
+use std::rc::Rc;
 use std::sync::{Mutex, PoisonError};
 
 use fair_lang_base::Reported;
@@ -1850,27 +1851,52 @@ impl<'a> Prover<'a> {
         })
     }
 
-    /// What shows `goal` by the bodies of the definitions `via holds_by` names on
-    /// the rule or the body it is of, where it names some. A call of any other
-    /// gives any value, in what the goal is given too, so a value that breaks the
-    /// goal there may be one the design rules out, and says nothing.
+    /// What shows `goal` by the rules `via holds_by` names, where it names some:
+    /// each stands in for the body of the function it is under.
     fn by_named(&self, goal: &Goal<'a>) -> Result<Option<Evidence<'a>>, Reported> {
-        let mut named = (small::named_on(goal)).map_or_default(|of| of.holds_by());
-        if named.is_empty() {
+        let rules = small::named_on(goal).map_or_default(|of| of.holds_by());
+        if rules.is_empty() {
             return Ok(None);
         }
-        // A rule under a function is of what its body gives.
-        if let GoalForms::ForInputs(goal) = &goal.0 {
-            named.push(goal.function().any());
-        }
-        let bodies = Bodies::from(named);
-        if let Some(shown) = self.compared(goal, Some(&bodies)) {
+        self.by_bodies(goal, &Bodies::But(rules.into()), "named")
+    }
+
+    /// What shows `goal`, which is of what one function gives, by the body of
+    /// that function alone.
+    fn by_its_own(&self, goal: &Goal<'a>) -> Result<Option<Evidence<'a>>, Reported> {
+        let function = match &goal.0 {
+            GoalForms::ForInputs(goal) => Some(goal.function()),
+            GoalForms::Meets(goal) => goal.obligation.owner_callable(),
+            _ => None,
+        };
+        if let Some(function) = function
+            && let Some(shown) = self.by_bodies(goal, &Bodies::Of(function), "own")?
+        {
             return Ok(Some(shown));
         }
-        crate::profile::set_tactic("named");
+        match small::named_on(goal) {
+            Some(_) => self.by_bodies(goal, &Bodies::But(Rc::from([])), "closed"),
+            None => Ok(None),
+        }
+    }
+
+    /// What shows `goal` with its calls read by `bodies`, by the tactic `tactic`. A
+    /// call of a definition left unread gives any value the rest allows, in what the
+    /// goal is given too, so a value that breaks the goal there may be one the
+    /// design rules out, and says nothing.
+    fn by_bodies(
+        &self,
+        goal: &Goal<'a>,
+        bodies: &Bodies<'a>,
+        tactic: &'static str,
+    ) -> Result<Option<Evidence<'a>>, Reported> {
+        if let Some(shown) = self.compared(goal, Some(bodies)) {
+            return Ok(Some(shown));
+        }
+        crate::profile::set_tactic(tactic);
         let (verdict, _) = self.ruled(self.limits.work_budget(), |budget, trusted| {
             let by = BySolver {
-                bodies: Some(&bodies),
+                bodies: Some(bodies),
                 ..BySolver::over(self, budget, trusted)
             };
             match &goal.0 {
@@ -1932,6 +1958,9 @@ impl<'a> Prover<'a> {
             return Ok(first);
         }
         if let Some(shown) = self.compared(goal, None) {
+            return holds(shown);
+        }
+        if let Some(shown) = self.by_its_own(goal)? {
             return holds(shown);
         }
         if is_solved {

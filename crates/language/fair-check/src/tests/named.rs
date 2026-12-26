@@ -1,6 +1,6 @@
-//! Rules and definitions that name by `via holds_by` the bodies that show
-//! them: a hint decides a question in less work, and never lets a false one
-//! hold.
+//! What `via holds_by` names: rules that show a question in less work, each of
+//! which stands in for the body of the function it is under. A name that shows
+//! nothing is an error, and none lets a false rule hold.
 
 use super::Design;
 use fair_base::Plainly;
@@ -16,78 +16,170 @@ fn found(text: &str) -> Vec<(String, String)> {
     each.collect()
 }
 
-/// A function that reverses a list by calling itself, which no induction the
-/// solver tries reads through.
-const REV: &str =
-    "fn rev(xs: list[int]) → list[int]\n  | [] → []\n  | [@x, ...@rest] → rev(rest) ++ [x]\n";
+/// The code of each error and warning of `text`.
+fn codes(text: &str) -> Vec<String> {
+    (found(text).into_iter()).map(|(code, _)| code).collect()
+}
 
-#[test]
-fn an_undecided_rule_says_to_name_the_bodies_that_show_it() {
-    let rule = "rule r must then ∀ xs ∈ list[int] · rev(rev(xs)) = xs\n";
-    let named = format!("{REV}{rule}  via holds_by {{ bodies = {{ rev }} }}\n");
-    for (text, said) in [
-        (
-            format!("{REV}{rule}"),
-            "name the functions and ops whose bodies show it by `via holds_by { bodies = { … } }`",
-        ),
-        (named, "what `via holds_by` names does not show it"),
-    ] {
-        let found = found(&text);
-        let [(code, words)] = found.as_slice() else {
-            panic!("one finding, not {found:?}");
-        };
-        assert_eq!(code, "steps.undecided", "{words}");
-        assert!(words.contains(said), "{words}");
-    }
+/// A queue whose promise a provider keeps by a function that calls itself, which
+/// no induction the solver tries reads through: `hint` stands under its
+/// definition, and `on` under the promise.
+fn queue(on: &str, hint: &str) -> String {
+    format!(
+        "use std.sets\n\
+        interface queue\n  op all() → set[int]\n  op flip() writes this\n\
+        rule keeps must when queue.flip then this.all() ⊆ this'.all()\n{on}\
+        record listed {{ items: list[int] }}\n  provides queue\n\
+        \x20   op all = sets.set_of(this.items)\n    op flip writes items\n{hint}\
+        \x20     rule flips must then items' = rev(items)\n\
+        fn rev(xs: list[int]) → list[int]\n  | [] → []\n  | [@x, ...@rest] → rev(rest) ++ [x]\n\
+        \x20 rule keeps_each must then sets.set_of(result) = sets.set_of(xs)\n"
+    )
 }
 
 #[test]
-fn a_false_rule_that_names_too_little_breaks_by_every_body() {
-    let text = "fn twice(n: int) → int = n + n\n\
-        fn thrice(n: int) → int = twice(n) + n\n\
-        rule r must then ∀ n ∈ int · thrice(n) ≥ n\n  via holds_by { bodies = { thrice } }\n";
-    let found = found(text);
-    let [(code, words)] = found.as_slice() else {
-        panic!("one finding, not {found:?}");
+fn a_provider_keeps_a_promise_by_the_rules_its_definition_names() {
+    let bare = found(&queue("", ""));
+    let [(code, words)] = bare.as_slice() else {
+        panic!("one finding, not {bare:?}");
     };
-    assert_eq!(code, "steps.breaks", "{words}");
+    assert_eq!(code, "steps.undecided", "{words}");
+    assert!(words.contains("via holds_by { rules = { … } }"), "{words}");
+    let named = "      via holds_by { rules = { rev.keeps_each } }\n";
+    assert_eq!(found(&queue("", named)), []);
+}
+
+#[test]
+fn a_promise_names_no_rule_of_a_provider() {
+    let on = "  via holds_by { rules = { rev.keeps_each } }\n";
+    assert_eq!(
+        codes(&queue(on, "")),
+        ["attrs.no_reason", "steps.undecided"]
+    );
+}
+
+#[test]
+fn a_rule_that_may_be_false_shows_nothing() {
+    let wished = |grade: &str| {
+        format!(
+            "fn same(n: int) → int = n\n  rule is_large {grade} then result ≥ 100\n\
+            rule wished must then ∀ n ∈ int · same(n) ≥ 100\n\
+            \x20 via holds_by {{ rules = {{ same.is_large }} }}\n"
+        )
+    };
+    assert_eq!(codes(&wished("may")), ["attrs.no_reason", "steps.breaks"]);
+    let should = codes(&wished("should"));
+    assert!(should.contains(&"attrs.no_reason".to_owned()), "{should:?}");
+    // The rule it rests on is the one that breaks.
+    assert_eq!(codes(&wished("must")), ["steps.breaks"]);
+}
+
+#[test]
+fn rules_that_rest_on_each_other_show_neither() {
+    let text = "fn less(n: int) → int = n - 1\n  rule grows must then result ≥ n\n\
+        \x20   via holds_by { rules = { also.grows } }\n\
+        fn also(n: int) → int = less(n)\n  rule grows must then result ≥ n\n\
+        \x20   via holds_by { rules = { less.grows } }\n";
+    let two = |code: &'static str| [code, code];
+    assert_eq!(
+        codes(text),
+        [two("attrs.no_reason"), two("steps.breaks")].concat()
+    );
+}
+
+#[test]
+fn a_rule_under_no_function_is_no_reason() {
+    let text = "fn up(n: int) → int = n + 1\nrule free must then ∀ n ∈ int · up(n) > n\n\
+        rule from_free must then ∀ n ∈ int · up(n) ≥ n\n  via holds_by { rules = { free } }\n";
+    assert_eq!(codes(text), ["attrs.no_reason"]);
+}
+
+#[test]
+fn a_rule_named_says_nothing_of_what_its_function_does_not_take() {
+    let text = "type pos = int where self ≥ 1\n\
+        fn up(n: pos) → int = n + 1\n  rule took must then n ≥ 1\n\
+        fn asks(n: int) → bool = up(n) > 0\n  via holds_by { rules = { up.took } }\n\
+        \x20 rule so must then n ≥ 1 ∨ ¬ result\n    via holds_by { rules = { up.took } }\n";
+    let codes = codes(text);
+    assert!(codes.contains(&"types.refinement".to_owned()), "{codes:?}");
+    assert!(codes.contains(&"steps.breaks".to_owned()), "{codes:?}");
+}
+
+#[test]
+fn a_false_rule_that_names_a_true_one_breaks_by_every_body() {
+    let text = "fn twice(n: int) → int = n + n\n  rule grows must then n < 0 ∨ result ≥ n\n\
+        rule r must then ∀ n ∈ int · twice(n) ≥ n\n  via holds_by { rules = { twice.grows } }\n";
+    assert_eq!(codes(text), ["steps.breaks"]);
 }
 
 #[test]
 fn a_true_rule_that_names_too_little_holds_by_every_body() {
-    let text = "fn same(n: int) → int = n\n\
-        fn passes(m: int, n: int) → bool = 2 × m ≥ 3 × n + 1 ∧ m ≥ 0\n\
-        fn above(n: int) → int ∈ int where passes(self, n)\n\
-        fn of_a_contract(n: int) → int = above(n)\n\
-        \x20 rule r_contract must then result ≥ n\n    via holds_by { bodies = { same } }\n\
-        fn of_a_type(n: (int where passes(self, 0))) → int = 3 × n\n\
-        \x20 rule r_type must then result ≥ 2\n    via holds_by { bodies = { same } }\n";
+    let text = "fn twice(n: int) → int = n + n\n  rule grows must then n < 0 ∨ result ≥ n\n\
+        rule r must then ∀ n ∈ int · twice(n) = 2 × n\n  via holds_by { rules = { twice.grows } }\n";
     assert_eq!(found(text), []);
 }
 
 #[test]
-fn a_body_left_unread_shows_no_type_it_does_not_keep() {
-    let text = "fn low(n: int) → (int where self ≥ 0) = n\n\
-        fn same(n: int) → int = n\n\
-        rule r must then ∀ n ∈ int · low(n) ≥ 0\n  via holds_by { bodies = { same } }\n";
-    let codes: Vec<String> = (found(text).into_iter()).map(|(code, _)| code).collect();
-    assert_eq!(codes, ["steps.breaks", "types.refinement"]);
+fn a_type_is_not_shown_by_the_type_of_a_body_that_rests_on_it() {
+    let text = "type pos = int where self ≥ 1\n\
+        fn odd(n: (int where self ≥ 0)) → pos = match n | 0 → 0 | _ → even(n - 1)\n\
+        fn even(n: (int where self ≥ 0)) → pos = match n | 0 → 0 | _ → odd(n - 1)\n";
+    assert_ne!(codes(text), Vec::<String>::new());
 }
 
 #[test]
-fn a_type_is_not_shown_by_the_type_of_a_body_that_rests_on_it() {
-    let cycle = |hint: &str| {
+fn a_body_left_unread_shows_no_type_it_does_not_keep() {
+    let text = "fn low(n: int) → (int where self ≥ 0) = n\n  rule same must then result = n\n\
+        rule r must then ∀ n ∈ int · low(n) ≥ 0\n  via holds_by { rules = { low.same } }\n";
+    assert_eq!(codes(text), ["steps.breaks", "types.refinement"]);
+}
+
+/// A function that breaks `result ≥ 1` at a sum of two cubes alone, which no
+/// reading of its body finds.
+const HARD: &str = "record two { a: int, b: int }\n\
+    fn cubes(p: two) → int = p.a × p.a × p.a + p.b × p.b × p.b\n\
+    fn hard(p: two) → int = match cubes(p) = 87539319 | true → 0 | false → 1\n";
+
+#[test]
+fn a_law_and_the_rule_that_shows_it_do_not_show_each_other() {
+    let law = "fn big(p: two) → bool = part(p) ≥ 1\n  via law\n\
+        \x20 via holds_by { rules = { part.big } }\n";
+    let stated = "fn open(p: two) → int\n\
+        rule big must then ∀ p ∈ two · part(p) + open(p) ≥ 1 + open(p)\n\
+        \x20 via holds_by { rules = { part.big } }\n";
+    for (says, given) in [
+        ("result ≥ 1", law),
+        ("result + open(p) ≥ 1 + open(p)", stated),
+    ] {
+        let part = format!("fn part(p: two) → int = hard(p)\n  rule big must then {says}\n");
+        let codes = codes(&format!("{HARD}{part}{given}"));
+        assert!(codes.contains(&"steps.undecided".to_owned()), "{codes:?}");
+    }
+}
+
+#[test]
+fn a_promise_does_not_show_the_rule_that_shows_it() {
+    let provider = |hint: &str| {
         format!(
-            "type pos = int where self ≥ 1\n\
-            fn odd(n: (int where self ≥ 0)) → pos = match n | 0 → 0 | _ → even(n - 1)\n{hint}\
-            fn even(n: (int where self ≥ 0)) → pos = match n | 0 → 0 | _ → odd(n - 1)\n{hint}"
+            "interface sized\n  op size(p: two) → (int where self ≥ 1)\n\
+            record box {{ x: int }}\n  provides sized\n    op size = part(this, p)\n{hint}\
+            {HARD}fn part(one: sized, p: two) → int = hard(p) + one.size(p) - one.size(p)\n\
+            \x20 rule big must then one.size(p) ≥ 1\n"
         )
     };
-    let codes = |text: &str| -> Vec<String> {
-        let found = found(text);
-        found.into_iter().map(|(code, _)| code).collect()
-    };
-    let bare = codes(&cycle(""));
-    assert_ne!(bare, Vec::<String>::new());
-    assert_eq!(codes(&cycle("  via holds_by { bodies = { odd } }\n")), bare);
+    let hint = "via holds_by { rules = { part.big } }\n";
+    let shown = provider(&format!("      {hint}"));
+    let codes = codes(&shown);
+    assert!(codes.contains(&"attrs.no_reason".to_owned()), "{codes:?}");
+    // A law that rests on the promise could show it as well.
+    let law = format!(
+        "{}fn big(it: box, p: two) → bool = part(it, p) ≥ 1\n  via law\n  {hint}",
+        provider("")
+    );
+    let found = found(&law);
+    assert!(
+        (found.iter()).any(|(code, words)| code == "attrs.no_reason"
+            && words.contains("it reads an op of an interface")),
+        "{found:?}"
+    );
 }

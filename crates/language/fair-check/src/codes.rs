@@ -158,6 +158,9 @@ pub(crate) enum AttrsCode {
     /// A narrowing the checker cannot decide.
     #[codes(code = "undecided", severity = Error)]
     Undecided,
+    /// A rule `via holds_by` names that shows nothing of what carries it.
+    #[codes(code = "no_reason", severity = Error)]
+    NoReason,
 }
 
 /// The codes of the `model` kind: rules over the model's declarations,

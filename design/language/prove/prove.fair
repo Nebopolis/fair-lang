@@ -45,13 +45,13 @@ pub opaque record Goal {
   rests_on: DesignError? = none,
   pub unwritten: bool = false,
   marked: Size? = none,
-  names_bodies: bool = false,
+  names: set[Claim] = {},
   law: LawOrigin.asked? = none,
   pub holds_where_one_state_does: bool = false
 } where (
   (unwritten ⇒ form = GoalForm.keeps_limit)
   ∧ (marked ≠ none ⇒ form ∈ GoalForm.sizable)
-  ∧ (names_bodies ⇒ form ∈ GoalForm.named)
+  ∧ (names ≠ {} ⇒ form ∈ GoalForm.named)
   ∧ (law ≠ none ⇒ form ∈ { GoalForm.for_inputs, GoalForm.holds } ∧ ¬ holds_where_one_state_does)
   ∧ (holds_where_one_state_does ⇒ form ∈ GoalForm.of_some_state)
 )
@@ -137,8 +137,8 @@ pub opaque record Decided { pub goal: Goal, verdict: Verdict }
     | _ → none
   )
 
-pub enum LawOrigin = assumed | of_std | of_design | stated
-  subset asked = of_design | stated
+pub enum LawOrigin = assumed | of_std | named { shows_a_given: bool } | of_design | stated
+  subset asked = named | of_design | stated
 pub record Law { claim: Claim, origin: LawOrigin }
 
 pub fn is_so(law: Law) → bool ∈ bool where law.origin = LawOrigin.of_std ⇒ self
@@ -147,13 +147,34 @@ pub fn are_so(laws: set[Law]) → bool = ∀ law ∈ laws · is_so(law)
 
 pub fn may_rest_on(goal: Goal, law: Law) → bool = (
   law.claim ≠ goal.claim
-  ∧ (match goal.law | none → true | @origin → law_rank(law.origin) < law_rank(origin))
+  ∧ (
+    match law.origin
+    | LawOrigin.named { etc } → law.claim ∈ goal.names
+    | _ → (
+      match goal.law
+      | none → true
+      | LawOrigin.named { @shows_a_given } → ¬ shows_a_given ∨ law_rank(law.origin) = 0
+      | @origin → law_rank(law.origin) < law_rank(origin)
+    )
+  )
 )
 fn law_rank(origin: LawOrigin) → NonNeg
   | LawOrigin.assumed → 0
   | LawOrigin.of_std → 0
+  | LawOrigin.named { etc } → 0
   | LawOrigin.of_design → 1
   | LawOrigin.stated → 2
+
+pub rule r_what_shows_a_given_rests_on_no_law_of_the_design must then (
+  ∀ goal ∈ Goal
+  · (
+    ∀ law ∈ Law
+    · (
+      goal.law = LawOrigin.named { shows_a_given = true } ∧ may_rest_on(goal, law)
+      ⇒ law.origin ∉ { LawOrigin.of_design, LawOrigin.stated }
+    )
+  )
+)
 
 section prove_prover
 

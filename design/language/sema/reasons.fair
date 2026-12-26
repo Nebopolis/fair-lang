@@ -1,0 +1,41 @@
+# fair
+use language.names { Sym }
+use language.syntax { Grade }
+use std.graph
+use std.graph { edge }
+use std.sets
+
+section what_a_hint_may_name
+
+enum Misnamed = on_a_promise | not_must | of_no_call | by_a_promise | rests_on_this
+
+record Hinted { at: Sym, is_a_promise: bool, is_given: bool }
+record Reason { at: Sym, grade: Grade, says_of_a_call: bool, reads_an_interface: bool }
+
+fn shows_a_given(hinted: Hinted, are_given: set[Sym], names: set[edge[Sym]]) → bool = (
+  hinted.is_given ∨ hinted.at ∈ graph.reach(names, are_given)
+)
+
+fn misnamed(
+  hinted: Hinted,
+  reason: Reason,
+  are_given: set[Sym],
+  names: set[edge[Sym]]
+) → Misnamed? = (
+  match hinted.is_a_promise
+  | true → Misnamed.on_a_promise
+  | false when reason.grade ≠ Grade.must → Misnamed.not_must
+  | false when ¬ reason.says_of_a_call → Misnamed.of_no_call
+  | false when (
+    shows_a_given(hinted, are_given, names) ∧ reason.reads_an_interface
+  ) → Misnamed.by_a_promise
+  | false when hinted.at ∈ graph.reach(names, { reason.at }) → Misnamed.rests_on_this
+  | false → none
+)
+  rule what_shows_a_given_rests_on_no_promise must then (
+    result = none ∧ hinted.is_given ⇒ ¬ reason.reads_an_interface
+  )
+  rule nothing_is_a_reason_for_itself must then (
+    result = none ⇒ hinted.at ≠ reason.at ∧ hinted.at ∉ graph.reach(names, { reason.at })
+  )
+  rule a_reason_is_never_one_that_may_be_false must then result = none ⇒ reason.grade = Grade.must

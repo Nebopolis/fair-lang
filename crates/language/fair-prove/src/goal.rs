@@ -131,10 +131,15 @@ impl<'m> ForInputs<'m> {
         trial.map_err(NoTerm::from)
     }
 
-    /// The laws it rests on: a law of the design rests on std's alone,
-    /// never on itself.
-    pub(crate) const fn trusted(&self) -> Trusted {
-        if self.law().is_some() {
+    /// The laws it rests on: a law of the design, and a rule that shows what other
+    /// goals are given, rest on std's alone, never on what they show.
+    pub(crate) fn trusted(&self) -> Trusted {
+        let shows_a_given = match self.0 {
+            Claimed::Law(_) => true,
+            Claimed::Rule(under) => under.rule().is_a_reason(),
+            Claimed::OnOp(_) => false,
+        };
+        if shows_a_given {
             Trusted::Std
         } else {
             Trusted::All
