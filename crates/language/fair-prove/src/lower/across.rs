@@ -187,7 +187,7 @@ fn calls_hold<'m, 'e, 's, H: Clone>(
     }
     let always = w.domain().truth_of(true);
     let kept = w.satisfy(s, always, KeepsCalls::Kept, |read, _| {
-        confirmed_taking(read.taken(true)).map(drop)
+        confirmed_taking(read.can_be_taken(true)).map(drop)
     })?;
     Ok(match kept {
         Satisfied::Cannot(used) => Concluded::Breaks(cannot(&used)),

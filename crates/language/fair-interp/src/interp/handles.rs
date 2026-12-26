@@ -660,6 +660,8 @@ pub(super) enum GivenOf {
     /// A rule: one a machine is held to, before the step, or the rule of
     /// an effect called at the node.
     Rule(RuleId, Option<NodeRef>),
+    /// A rule that serves the op the step takes, so it says what the step does.
+    Serves(RuleId),
     /// What the step taken says.
     Step,
     /// That a value is the one a model the search found gave it.
@@ -719,6 +721,7 @@ impl<'m> Given<'m> {
             | GivenOf::Contract(..)
             | GivenOf::Assumed(..)
             | GivenOf::Rule(..)
+            | GivenOf::Serves(_)
             | GivenOf::Step
             | GivenOf::Pinned
             | GivenOf::Law(Defined::Rule(_) | Defined::Promised(_)) => Footing::Stated,
@@ -782,7 +785,9 @@ impl<'m> Given<'m> {
     #[must_use]
     pub fn stated_rule(&self) -> Option<Declared<'m, kind::Rule>> {
         match self.of {
-            GivenOf::Rule(rule, _) | GivenOf::Assumed(rule, ..) => Some(self.model.handle(rule)),
+            GivenOf::Rule(rule, _) | GivenOf::Serves(rule) | GivenOf::Assumed(rule, ..) => {
+                Some(self.model.handle(rule))
+            }
             _ => None,
         }
     }
@@ -810,7 +815,7 @@ impl<'m> Given<'m> {
     #[must_use]
     pub fn called_rule(&self) -> Option<Declared<'m, kind::Rule>> {
         match self.of {
-            GivenOf::Rule(rule, Some(_)) | GivenOf::Assumed(rule, ..) => {
+            GivenOf::Rule(rule, Some(_)) | GivenOf::Serves(rule) | GivenOf::Assumed(rule, ..) => {
                 Some(self.model.handle(rule))
             }
             _ => None,
@@ -826,6 +831,7 @@ impl<'m> Given<'m> {
             GivenOf::Fact(_)
                 | GivenOf::Inductive(..)
                 | GivenOf::Rule(..)
+                | GivenOf::Serves(_)
                 | GivenOf::Step
                 | GivenOf::Pinned
         )
@@ -854,6 +860,7 @@ impl<'m> Given<'m> {
             | GivenOf::Inductive(..)
             | GivenOf::Built
             | GivenOf::Rule(..)
+            | GivenOf::Serves(_)
             | GivenOf::Step
             | GivenOf::Pinned => None,
         }
@@ -873,6 +880,7 @@ impl<'m> Given<'m> {
             | GivenOf::Inductive(..)
             | GivenOf::Built
             | GivenOf::Rule(..)
+            | GivenOf::Serves(_)
             | GivenOf::Step
             | GivenOf::Pinned => None,
         }
@@ -882,7 +890,8 @@ impl<'m> Given<'m> {
     /// body-unfolding laws are included.
     #[must_use]
     pub fn is_kept(&self, call_rules: bool, defines: bool) -> bool {
-        (call_rules || !matches!(self.of, GivenOf::Rule(_, Some(_))))
+        let says_what_it_does = matches!(self.of, GivenOf::Rule(_, Some(_)) | GivenOf::Serves(_));
+        (call_rules || !says_what_it_does)
             && (defines || !matches!(self.of, GivenOf::Law(of) if of.is_body()))
     }
 
@@ -918,7 +927,9 @@ impl<'m> Given<'m> {
             GivenOf::Assumed(rule, ..) => format!("assumed({})", symbols.path(rule.symbol())),
             GivenOf::Inductive(rule, _) => format!("inductive({})", symbols.path(rule.symbol())),
             GivenOf::Built => "interp_built".to_owned(),
-            GivenOf::Rule(rule, _) => format!("rule({})", symbols.path(rule.symbol())),
+            GivenOf::Rule(rule, _) | GivenOf::Serves(rule) => {
+                format!("rule({})", symbols.path(rule.symbol()))
+            }
             GivenOf::Step => "step".to_owned(),
             GivenOf::Pinned => "pinned".to_owned(),
         }

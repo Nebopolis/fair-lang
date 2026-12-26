@@ -310,14 +310,15 @@ impl LeftWithin<'_> {
     }
 }
 
-/// The rules of the calls a step makes can all hold where it is taken.
+/// The rules that say what a step does, those of its calls and those that
+/// serve its op, can all hold where it is taken.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CanTake<'m> {
     /// The step.
     pub step: Taken<'m>,
 }
 
-/// A step whose calls a [`CanTake`] asks of.
+/// A step whose rules a [`CanTake`] asks of.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Taken<'m> {
     /// A step of a machine.
@@ -336,9 +337,21 @@ impl<'m> CanTake<'m> {
         }
     }
 
+    /// Whether rules that serve its op say what the step does.
+    fn is_served(&self) -> bool {
+        match self.step {
+            Taken::Machine(step) => step.serves().next().is_some(),
+            Taken::Definition(_) => false,
+        }
+    }
+
     /// What it asks, in words an undecided finding names it by.
     pub(crate) fn asked(&self) -> CitedText<Cited> {
-        let of = CitedText::<Cited>::new().text("the rules of the calls of ");
+        let of = CitedText::<Cited>::new().text(if self.is_served() {
+            "the rules of "
+        } else {
+            "the rules of the calls of "
+        });
         match self.step {
             Taken::Machine(step) => of
                 .then(&step.said_of_machine())
@@ -358,9 +371,12 @@ impl<'m> CanTake<'m> {
                 .then(&Declared::<kind::CallableDecl>::from(answer).said())
                 .text(" can be called"),
         };
-        taken
-            .text(", and the rules of its calls cannot all hold: ")
-            .then(shown)
+        let rules = if self.is_served() {
+            ", and the rules of its op cannot all hold: "
+        } else {
+            ", and the rules of its calls cannot all hold: "
+        };
+        taken.text(rules).then(shown)
     }
 
     /// Its break in one sentence when a call's preconditions do not hold in every
