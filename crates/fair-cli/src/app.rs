@@ -528,7 +528,7 @@ fn run_check(
     out: &mut dyn Write,
 ) -> Result<Outcome, AppError> {
     let (design, _, _) = designs.load(dir, mode)?;
-    let checked = design.check_with_limits(None, Vec::new(), limits);
+    let checked = design.check_with_limits(Vec::new(), limits);
     let scoped_findings: Vec<Finding>;
     let findings: &[Finding] = match scope {
         None | Some(".") => checked.findings(),
@@ -674,7 +674,7 @@ fn run_obligations(
 
 fn run_audit(designs: &Designs, dir: &Path, out: &mut dyn Write) -> Result<Outcome, AppError> {
     let (design, _, _) = designs.load(dir, DeliverableMode::AllowUnregistered)?;
-    let checked = design.check(None, Vec::new());
+    let checked = design.check(Vec::new());
     let summary = design.audit(&checked);
     writeln!(out, "{}", summary.rules_said())?;
     writeln!(

@@ -734,23 +734,16 @@ impl Design {
     /// finding keyed by node keys and names, its diagnostics among them,
     /// and the findings `stated` that the crates above the language state
     /// of the design, with each accept and expect the design declares
-    /// applied once over them all. Against `base`, the design at a fork, it finds what
-    /// each folder's interface changed. A tool with no findings of its own
-    /// states none.
+    /// applied once over them all. A tool with no findings of its own states none.
     #[must_use]
-    pub fn check(
-        &self,
-        base: Option<&Design>,
-        stated: Vec<StatedFinding<FindingCites>>,
-    ) -> Checked {
-        self.check_with_limits(base, stated, crate::ProverLimits::defaults())
+    pub fn check(&self, stated: Vec<StatedFinding<FindingCites>>) -> Checked {
+        self.check_with_limits(stated, crate::ProverLimits::defaults())
     }
 
     /// The design's check with custom solver work and timeline point budgets.
     #[must_use]
     pub fn check_with_limits(
         &self,
-        base: Option<&Design>,
         stated: Vec<StatedFinding<FindingCites>>,
         limits: crate::ProverLimits,
     ) -> Checked {
@@ -759,7 +752,7 @@ impl Design {
         } else {
             self.compute_found(limits).0
         };
-        self.checked(found, base, stated)
+        self.checked(found, stated)
     }
 
     /// The design's check of the node or folder `path` names alone: of the
@@ -769,44 +762,25 @@ impl Design {
     /// open. Of a path that names nothing it finds nothing, and its
     /// [`Checked::scope`] says so.
     #[must_use]
-    pub fn check_on(
-        &self,
-        path: &NodePath,
-        base: Option<&Design>,
-        stated: Vec<StatedFinding<FindingCites>>,
-    ) -> Checked {
+    pub fn check_on(&self, path: &NodePath, stated: Vec<StatedFinding<FindingCites>>) -> Checked {
         let Ok(region) = self.region_of(path) else {
             let nothing = LanguageFindings::of(self, Vec::new());
             return Unjoined::new(nothing, Vec::new()).joined(self, Vec::new());
         };
         let lines = self.lines_of(&region);
         let checked = if self.has_found() || lines.is_empty() {
-            self.check(base, stated)
+            self.check(stated)
         } else {
             let selection = fair_check::GoalSelection::PlacesOnly(lines);
             let [found] = Design::findings_selected([(self, &selection)]);
-            self.checked(Unjoined::new(found, Vec::new()), base, stated)
+            self.checked(Unjoined::new(found, Vec::new()), stated)
         };
         checked.on(&region)
     }
 
-    /// The check that `found` makes with what `base` and `stated` add to it.
-    fn checked(
-        &self,
-        mut found: Unjoined,
-        base: Option<&Design>,
-        stated: Vec<StatedFinding<FindingCites>>,
-    ) -> Checked {
-        if let Some(base) = base {
-            let paired = Pairs { base, now: self };
-            let changed = fair_check::interfaces(base, self, &paired);
-            found.add(LanguageFindings::of(
-                self,
-                changed.findings().map(|one| found::finding(&one)),
-            ));
-        }
-        let stated = self.placed(stated);
-        found.joined(self, stated)
+    /// The check that `found` makes with what `stated` adds to it.
+    fn checked(&self, found: Unjoined, stated: Vec<StatedFinding<FindingCites>>) -> Checked {
+        found.joined(self, self.placed(stated))
     }
 
     /// Each error of what the design says that is found with no goal asked of the prover: what does
@@ -1153,29 +1127,6 @@ impl Design {
     }
 }
 
-/// Which declaration of the design `now` is the base design's, by the key
-/// the ids table gives both. A member the table keys as part of its owner,
-/// such as an enum's subset, is the member of its name and kind under the
-/// owner's pair.
-struct Pairs<'b, 'n> {
-    base: &'b Design,
-    now: &'n Design,
-}
-
-impl<'b, 'n> fair_check::Paired<'b, 'n> for Pairs<'b, 'n> {
-    fn now(&self, was: Declared<'b, Any>) -> Option<Declared<'n, Any>> {
-        if let Some(key) = was.at().and_then(|node| self.base.uses().keyed(node)) {
-            let at = self.now.uses().node(key)?;
-            return self.now.modelled().any_declared_at(at);
-        }
-        let owner = was
-            .above()
-            .filter(|owner| owner.as_kind::<kind::Module>().is_none())?;
-        let member = self.now(owner)?.member(was.name());
-        member.filter(|member| member.kind() == was.kind())
-    }
-}
-
 /// The checks run over a design and its interpretation, so each finding is
 /// placed in the design it was found in.
 impl fair_check::HoldsModel for Design {
@@ -1330,8 +1281,8 @@ impl fair_check::HoldsDelivered for Design {
 mod tests {
     use std::collections::BTreeSet;
 
-    use fair_base::{DesignFile, TextFile};
-    use fair_edit::{DesignText, DesignTexts as _, TextOfDesign as _};
+    use fair_base::DesignFile;
+    use fair_edit::{DesignText, TextOfDesign as _};
     use fair_form::Format as _;
 
     use super::*;
@@ -1357,15 +1308,6 @@ mod tests {
             (DesignFile::fair(path), design_text(text))
         };
         Design::load(std, files.iter().map(file).collect())
-    }
-
-    /// The design files `files` with the ids table `ids`.
-    fn with_ids(files: &DesignFiles, ids: Option<&str>) -> DesignFiles {
-        let fair = (files.texts().iter())
-            .filter(|(file, _)| file.as_fair().is_some())
-            .map(|(file, text)| (DesignFile::from(file.clone()), text.clone()));
-        fair.chain(ids.map(|ids| (DesignFile::IDS, design_text(ids))))
-            .collect()
     }
 
     #[test]
@@ -1395,97 +1337,6 @@ mod tests {
         );
         let unread: Vec<String> = read.unread().iter().map(ToString::to_string).collect();
         assert_eq!(unread, ["c/bad.fair"]);
-    }
-
-    /// The ids table minted for the one file `text`.
-    fn minted_ids(std: &Std, text: &str) -> String {
-        let unkeyed = design(std, &[("a/x.fair", text)]);
-        let minted = unkeyed.minted(None).unwrap_or_else(|why| panic!("{why}"));
-        let ids = minted.files().get(&TextFile::Ids).cloned().flatten();
-        let ids = ids.unwrap_or_else(|| panic!("an ids table minted for {text}"));
-        ids.text().to_owned()
-    }
-
-    /// The design of the one file `text`, keyed by `ids`.
-    fn keyed(std: &Std, text: &str, ids: &str) -> Design {
-        let unkeyed = design(std, &[("a/x.fair", text)]);
-        Design::load(std, with_ids(unkeyed.files(), Some(ids)))
-    }
-
-    /// The codes of the interfaces findings of `design` against `base`.
-    fn interface_codes(design: &Design, base: &Design) -> Vec<String> {
-        let checked = design.check(Some(base), Vec::new());
-        let interfaces = fair_base::fixed!(Name, "interfaces");
-        (checked.findings().iter())
-            .map(|f| f.key().code)
-            .filter(|code| code.is_word(&interfaces))
-            .map(ToString::to_string)
-            .collect()
-    }
-
-    #[test]
-    fn a_contract_narrows_what_a_function_gives_as_a_refinement_does() {
-        let std = loaded();
-        let text = "# fair\npub fn level(n: int) → (int where self > 0)\n";
-        let ids = minted_ids(&std, text);
-        let base = keyed(&std, text, &ids);
-        let restated = "# fair\npub fn level(n: int) → int\n  rule r_above must then result > 0\n";
-        let now = keyed(&std, restated, &ids);
-        let wider = keyed(&std, "# fair\npub fn level(n: int) → int\n", &ids);
-        assert_eq!(interface_codes(&now, &base), Vec::<&str>::new());
-        assert_eq!(interface_codes(&wider, &base), ["interfaces.widened"]);
-    }
-
-    #[test]
-    fn an_enum_subset_stays_an_export_until_it_is_removed() {
-        let std = loaded();
-        let text =
-            "# fair\npub enum found = absent | other | real\n  subset stale = absent | other\n";
-        let ids = minted_ids(&std, text);
-        let (base, same) = (keyed(&std, text, &ids), keyed(&std, text, &ids));
-        let removed = keyed(
-            &std,
-            "# fair\npub enum found = absent | other | real\n",
-            &ids,
-        );
-        assert_eq!(interface_codes(&same, &base), Vec::<&str>::new());
-        assert_eq!(interface_codes(&removed, &base), ["interfaces.removed"]);
-        // The removed export's name is resolved in the base design's symbols, where it stands.
-        let checked = removed.check(Some(&base), Vec::new());
-        let interfaces = fair_base::fixed!(Name, "interfaces");
-        let said: Vec<String> = (checked.findings().iter())
-            .filter(|f| f.key().code.is_word(&interfaces))
-            .map(|f| fair_base::Plainly(f.text()).to_string())
-            .collect();
-        assert_eq!(
-            said,
-            ["`a.found.stale` was an export at the base and is no export now"]
-        );
-    }
-
-    #[test]
-    fn a_provision_and_its_answers_stay_exports_until_removed() {
-        let std = loaded();
-        let text = concat!(
-            "# fair\n",
-            "pub interface Word\n",
-            "  op word() → text\n",
-            "pub record Tag { raw: text }\n",
-            "  provides Word\n",
-            "    op word = this.raw\n",
-        );
-        let ids = minted_ids(&std, text);
-        let (base, same) = (keyed(&std, text, &ids), keyed(&std, text, &ids));
-        assert_eq!(interface_codes(&same, &base), Vec::<&str>::new());
-        let removed = keyed(
-            &std,
-            "# fair\npub interface Word\n  op word() → text\npub record Tag { raw: text }\n",
-            &ids,
-        );
-        assert_eq!(
-            interface_codes(&removed, &base),
-            ["interfaces.removed", "interfaces.removed"]
-        );
     }
 
     #[test]
@@ -1680,7 +1531,7 @@ mod tests {
 
         // Strict loading still rejects unregistered deliverable kinds.
         let strict = Design::load(&bare, files.clone());
-        let strict_checked = strict.check(None, Vec::new());
+        let strict_checked = strict.check(Vec::new());
         assert!(
             strict_checked
                 .findings()
@@ -1696,7 +1547,7 @@ mod tests {
             .keyed_whole(None)
             .unwrap_or_else(|why| panic!("{why}"))
             .unwrap_or_else(|| panic!("expected ids minted"));
-        let checked = standalone.check(None, Vec::new());
+        let checked = standalone.check(Vec::new());
         let errors_or_warnings: Vec<_> = checked
             .findings()
             .iter()
@@ -1738,7 +1589,7 @@ mod tests {
         .collect();
         let bad_path = Design::load_allowing_unregistered(&bare, bad_path_files)
             .unwrap_or_else(|why| panic!("{why}"));
-        let bad_path_checked = bad_path.check(None, Vec::new());
+        let bad_path_checked = bad_path.check(Vec::new());
         assert!(
             bad_path_checked.findings().iter().any(|f| f
                 .key()
@@ -1763,7 +1614,7 @@ mod tests {
         .collect();
         let broken = Design::load_allowing_unregistered(&bare, broken_files)
             .unwrap_or_else(|why| panic!("{why}"));
-        let broken_checked = broken.check(None, Vec::new());
+        let broken_checked = broken.check(Vec::new());
         assert!(
             broken_checked
                 .findings()

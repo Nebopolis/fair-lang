@@ -31,7 +31,7 @@ fn checked(std: &Std, text: &str) -> Checked {
     let text = DesignText::read_bytes(text.as_bytes()).expect("a design file is text");
     let files = [(file, text)].into_iter();
     let limits = ProverLimits::defaults().with_work_budget(WORK);
-    Design::load(std, files.collect()).check_with_limits(None, Vec::new(), limits)
+    Design::load(std, files.collect()).check_with_limits(Vec::new(), limits)
 }
 
 /// What a check says of the rule on the 1-based line `at` of its design's text:

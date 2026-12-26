@@ -56,7 +56,7 @@ fn load(std: &Std, files: &[(&str, &str)]) -> Design {
 
 /// The codes of each finding the design's check gives, but for the ids table's.
 fn codes(design: &Design) -> Vec<String> {
-    let checked = design.check(None, Vec::new());
+    let checked = design.check(Vec::new());
     let each = checked
         .findings()
         .iter()
@@ -192,7 +192,7 @@ enum DocsCode {
 /// Each finding of the check of `files`, but for the ids table's, as its report line without its place, and whether any fails the check.
 fn lines(files: &[(&str, &str)]) -> (Vec<String>, bool) {
     let design = load(&std_with(Vec::new()), files);
-    let checked = design.check(None, Vec::new());
+    let checked = design.check(Vec::new());
     let each: Vec<_> = (checked.findings().iter())
         .filter(|found| found.key().code.to_string() != "names.no_row")
         .collect();
@@ -217,7 +217,7 @@ fn a_stated_finding_with_an_undeclared_code_becomes_an_undeclared_finding() {
         StatedSubject::WHOLE,
         stating("stale"),
     );
-    let checked = design.check(None, vec![finding]);
+    let checked = design.check(vec![finding]);
     let found: Vec<(String, bool)> = checked
         .findings()
         .iter()
@@ -360,7 +360,7 @@ fn a_field_read_by_an_effect_a_machine_of_a_failed_instance_reaches_rests_on_its
 fn a_keyword_where_a_name_reads_says_how_to_write_it_as_a_name() {
     let words = |text: &str| -> Vec<String> {
         let design = unkeyed(&std_with(Vec::new()), &[("a/x.fair", text)]);
-        let checked = design.check(None, Vec::new());
+        let checked = design.check(Vec::new());
         (checked.findings().iter())
             .map(fair_lang::Finding::unplaced)
             .collect()
@@ -412,7 +412,7 @@ fn lying_at(home: &str, files: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
     let home = DesignHome::at(RepoDir::named(home).expect("a directory"));
     let lying = top.files().clone().lying_at(home);
     let design = Design::load(&std, lying);
-    let checked = design.check(None, Vec::new());
+    let checked = design.check(Vec::new());
     let lines = (checked.findings().iter())
         .filter(|found| found.key().code.to_string() != "names.no_row")
         .map(ToString::to_string)
@@ -468,7 +468,7 @@ fn a_findings_design_file_has_its_path_from_the_top() {
     ] {
         let home = DesignHome::at(RepoDir::named(home).expect("a directory"));
         let design = Design::load(&std, files.clone().lying_at(home));
-        let checked = design.check(None, Vec::new());
+        let checked = design.check(Vec::new());
         let found = (checked.findings().iter())
             .find(|found| found.key().code.to_string() == "deliver.path")
             .expect("the path is left out");

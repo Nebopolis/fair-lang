@@ -52,7 +52,7 @@ fn main() -> ExitCode {
         Ok(formatted) => formatted,
         Err(why) => {
             println!("{why}");
-            let checked = design.check(None, Vec::new());
+            let checked = design.check(Vec::new());
             let parse = |found: &&Finding| {
                 found
                     .key()

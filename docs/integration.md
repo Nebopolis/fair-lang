@@ -488,7 +488,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let std = Std::load(&Declarations::new(kinds, Vec::new())?)?;
     let project = std::env::args_os().nth(1).ok_or("give the folder that holds design/")?;
     let design = Design::read(&std, &WorkingTree::at(project.into()))?;
-    for finding in design.check(None, Vec::new()).findings() {
+    for finding in design.check(Vec::new()).findings() {
         println!("{finding}");
     }
     for service in design.deliverables().of(&SERVICE) {

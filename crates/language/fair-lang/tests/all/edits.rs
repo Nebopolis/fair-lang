@@ -217,7 +217,7 @@ fn capped(n: int) → bool = n ≤ most
             .contains_key(&TextFile::Fair(path("runs/runs.fair"))),
         "the importing folder's use and hold lines stay untouched"
     );
-    let checked = edit.after().check(None, Vec::new());
+    let checked = edit.after().check(Vec::new());
     let names_errors: Vec<_> = (checked.findings().iter())
         .filter(|f| {
             f.severity().is_error()
@@ -231,7 +231,7 @@ fn capped(n: int) → bool = n ≤ most
 
 fn ambiguous_count(design: &Design) -> usize {
     design
-        .check(None, Vec::new())
+        .check(Vec::new())
         .findings()
         .iter()
         .filter(|f| f.key().code.to_string() == "names.row_ambiguous")
@@ -389,7 +389,7 @@ fn settle_resolves_a_named_doubted_node_by_name_and_refuses_invalid_rows() {
     assert!(
         !settled
             .after()
-            .check(None, Vec::new())
+            .check(Vec::new())
             .findings()
             .iter()
             .any(|f| f.key().code.to_string() == "names.row_ambiguous")

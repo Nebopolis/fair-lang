@@ -72,7 +72,7 @@ fn read(project: &Path) -> Result<Design, Box<dyn Error>> {
 /// Prints each finding, and answers whether none of them fails the check.
 fn check(project: &Path) -> Result<bool, Box<dyn Error>> {
     let design = read(project)?;
-    let checked = design.check(None, Vec::new());
+    let checked = design.check(Vec::new());
     for finding in checked.findings() {
         println!("{finding}");
     }
@@ -173,9 +173,9 @@ A node is one declaration of a design, such as a type, a function or a rule. `fa
 | `parts()` | Its nodes and folders |
 | `node(key)` | The node with this key |
 | `resolve(&name)` | The key of the node with this name |
-| `check(base, stated)` | Runs every check |
-| `check_with_limits(base, stated, limits)` | Runs every check with your own prover limits |
-| `check_on(&path, base, stated)` | Runs every check for the findings on one node or folder, and decides no other goal |
+| `check(stated)` | Runs every check |
+| `check_with_limits(stated, limits)` | Runs every check with your own prover limits |
+| `check_on(&path, stated)` | Runs every check for the findings on one node or folder, and decides no other goal |
 | `ledger()` | The answer to each [goal](#prover-limits-and-goals) |
 | `ask(&query, &notes)` | Answers one question about the design |
 | `edit(&request)` | Makes one edit in memory, such as a rename |
@@ -202,17 +202,7 @@ let design = Design::read_in(&std, &tree, &top)?;
 
 `reload` always reads the folder `design`. Read a design from another folder again with `read_in`.
 
-The first argument of `check` is an older version of the design. If you give it, the findings also say what changed in the exports, which are the declarations marked `pub`. Give `None` to check the design alone. The second argument holds [findings of your own](#findings-of-your-own).
-
-These findings are errors:
-
-| Code | The export |
-|---|---|
-| `interfaces.removed` | is gone, or is no longer `pub` |
-| `interfaces.narrowed` | does not take each value it took |
-| `interfaces.widened` | gives values it did not give, or has gained or lost its result |
-
-The check finds an export in both versions by its key, so run `fair fmt` on both first. It does not compare two conditions on the same type. If `self ≥ 0` becomes `self ≥ 10`, it reports nothing.
+The argument of `check` holds [findings of your own](#findings-of-your-own).
 
 ## Check results
 
@@ -246,7 +236,7 @@ If a goal stays undecided, give the prover more work with `ProverLimits` of `fai
 
 ```rust
 let limits = ProverLimits::defaults().with_work_budget(NonZeroU64::new(50_000_000).unwrap());
-let checked = design.check_with_limits(None, Vec::new(), limits);
+let checked = design.check_with_limits(Vec::new(), limits);
 ```
 
 The default work budget is 20,000,000 for each goal. `with_timeline_points` takes a `NonZeroUsize` and sets the other limit, for rules about progress over time. Its default is 2,048.
@@ -322,7 +312,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let declarations = Declarations::new(Kinds::new(Vec::new())?, vec![NamingCode::DECLARED])?;
     let std = Std::load(&declarations)?;
     let design = Design::read(&std, &WorkingTree::at(PathBuf::from(project)))?;
-    for finding in design.check(None, long_names(&design)).findings() {
+    for finding in design.check(long_names(&design)).findings() {
         println!("{finding}");
     }
     Ok(())

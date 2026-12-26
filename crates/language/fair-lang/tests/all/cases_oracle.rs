@@ -58,7 +58,7 @@ fn read(root: &Path, files: &mut DesignFiles) {
 fn found(std: &Std, dir: &Path) -> OracleSet {
     let mut files = DesignFiles::default();
     read(dir, &mut files);
-    let checked = Design::load(std, files).check(None, Vec::new());
+    let checked = Design::load(std, files).check(Vec::new());
     (checked.findings().iter())
         .map(|found| {
             let code = found.key().code;

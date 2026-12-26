@@ -22,9 +22,9 @@ use fair_names::symbols::{
 };
 use fair_names::with_kinds;
 use fair_terms::{Callee, Owed, ReadBy, Terms};
+use fair_types::OpSig;
 use fair_types::asks::Ask;
 use fair_types::taken::Headed as _;
-use fair_types::{OpSig, within};
 use fair_value::EvalValue;
 
 use super::applied::HasAttrs as _;
@@ -35,7 +35,7 @@ use super::lines::AttrRef;
 use super::place::{Place, PlaceAt, Reach, ReachAt, Root};
 use super::reach::Reaching;
 use super::value::ModelValue;
-use super::{GivesAnew, HasMachines as _, Modelled};
+use super::{HasMachines as _, Modelled};
 use fair_names::symbols::forms::StatePlace;
 
 /// The kind of a declaration that is any kind.
@@ -751,12 +751,21 @@ impl<'m> Declared<'m, kind::DoerDecl> {
         todo!()
     }
 
-    /// Each call its `do` list and rules make and each place its rules prime,
-    /// checked in one walk per rule against its declared `writes` frame. A call
-    /// a rule reads and does not make is left out, and a call with no site
-    /// yields no entry. Empty where its body fails or it has no line.
+    /// Each call its `do` list, or its rules where it has none, make and each
+    /// place its rules prime, checked in one walk per rule against its declared
+    /// `writes` frame. A call a rule reads and does not make is left out, and a
+    /// call with no site yields no entry. Empty where its body fails or it has
+    /// no line.
     #[must_use]
     pub fn frame_writes(&self) -> DoerWrites<'m> {
+        todo!()
+    }
+
+    /// Each call that a rule of it says is made and no call of its `do` list
+    /// makes, at any depth: the rule's node, what it calls and the call's node.
+    /// None where it has no such list.
+    #[must_use]
+    pub fn unlisted_calls(&self) -> Vec<(NodeRef, CalleeRef<'m>, NodeRef)> {
         todo!()
     }
 
@@ -1120,23 +1129,6 @@ impl<'m> CallOutsideFrame<'m> {
     /// empty where the call reaches every place or every place it writes is
     /// framed; a call with no site yields no entry.
     pub fn unframed(&self) -> impl Iterator<Item = PlaceAt<'m>> + '_ {
-        todo!()
-    }
-}
-
-impl<'m> Declared<'m, Any> {
-    /// How it, an export of this design, changed against `was` of the
-    /// design it is compared with, each declaration of that design read as
-    /// the one of this design `paired` says, and one of std as itself: whether
-    /// it takes each value it took, and what it gives that it did not. None
-    /// where it is no function, effect or op, or a signature does not
-    /// compute.
-    #[must_use]
-    pub fn changed_from<'b>(
-        &self,
-        was: Declared<'b, Any>,
-        paired: &dyn Fn(Declared<'b, Any>) -> Option<Declared<'m, Any>>,
-    ) -> Option<super::ExportChange> {
         todo!()
     }
 }
