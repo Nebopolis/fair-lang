@@ -1087,14 +1087,8 @@ impl<'p, 'a> BySolver<'p, 'a> {
             Sought::Unsettled(why) => Some(why),
         };
         let share = (self.budget.get() / 2).max(1);
-        if self.with_capped_budget(share, |s| s.fits_together(goal.rule))? {
-            return Ok(Concluded::Holds(Evidence::Stated {
-                open: goal.rule.reads_open(),
-                said_by: Vec::new(),
-                fits: Fits::Shown,
-            }));
-        }
-        let undecided = match self.search_beside(goal.rule, &plan)? {
+        let beside = self.with_capped_budget(share, |s| s.search_beside(goal.rule, &plan))?;
+        let undecided = match beside {
             Sought::Cannot(against) => return Ok(Concluded::Breaks(against)),
             Sought::Held => undecided,
             Sought::Unsettled(why) => undecided.or(Some(why)),
@@ -1107,10 +1101,14 @@ impl<'p, 'a> BySolver<'p, 'a> {
         {
             return Ok(Concluded::Breaks(against));
         }
+        let fits = match undecided {
+            Some(why) if !self.fits_together(goal.rule)? => Fits::Undecided(why),
+            _ => Fits::Shown,
+        };
         Ok(Concluded::Holds(Evidence::Stated {
             open: goal.rule.reads_open(),
             said_by: Vec::new(),
-            fits: undecided.map_or(Fits::Shown, Fits::Undecided),
+            fits,
         }))
     }
 
@@ -1166,7 +1164,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 failed => failed,
             };
             let inputs = match (failed, may) {
-                (Ok(None), _) => return Ok(true),
+                (Ok(None), _) => return self.can_hold(&plan, gave),
                 (Ok(Some((inputs, _))), _) | (Err(NoTerm::Undecided(_)), Some(inputs)) => inputs,
                 (Err(NoTerm::Undecided(_)), None) => return Ok(false),
                 (Err(why), _) => return Err(why),
@@ -1181,6 +1179,16 @@ impl<'p, 'a> BySolver<'p, 'a> {
             }
         }
         Ok(false)
+    }
+
+    /// Whether the law `plan` reads holds somewhere under `gave`: where it does not, `gave`
+    /// is at odds with what the law is given, which then shows anything.
+    fn can_hold(&self, plan: &SkolemPlan<'a>, gave: &OpenValues) -> Result<bool, NoTerm<'a>> {
+        match self.holds_at(plan, None, Trusted::Shown, Some(gave)) {
+            Ok(held) => Ok(matches!(held, HeldAt::Can(_))),
+            Err(NoTerm::Undecided(_)) => Ok(false),
+            Err(why) => Err(why),
+        }
     }
 
     /// Whether `plan` holds without some value of `gave` beyond its first `known`: each
@@ -1941,7 +1949,16 @@ impl<'a> Prover<'a> {
     /// each stands in for the body of the function it is under.
     fn by_named(&self, goal: &Goal<'a>) -> Result<Option<Evidence<'a>>, Reported> {
         let rules = small::named_on(goal).map_or_default(|of| of.holds_by());
-        if rules.is_empty() {
+        // What is shown of a function that a given rule speaks of may rest on that rule.
+        let given = match &goal.0 {
+            GoalForms::Holds(goal) if goal.rule.given_law().is_some() => goal.rule.reads_open(),
+            _ => Vec::new(),
+        };
+        let may_rest_on_it = (rules.iter()).any(|rule| {
+            let reads = rule.reads_open();
+            reads.iter().any(|of| given.contains(of))
+        });
+        if rules.is_empty() || may_rest_on_it {
             return Ok(None);
         }
         self.by_bodies(goal, &Bodies::But(rules.into()), "named")

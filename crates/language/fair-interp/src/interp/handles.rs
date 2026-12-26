@@ -793,9 +793,10 @@ impl<'m> Given<'m> {
     }
 
     /// What is called, where it is what is stated of a call under it.
-    pub(super) const fn stated_of(&self) -> Option<ReadBy> {
+    pub(super) fn stated_of(&self) -> Option<ReadBy> {
         match self.of {
             GivenOf::Contract(of, _) | GivenOf::Assumed(_, of, _) => Some(of),
+            GivenOf::Law(Defined::Promised(of)) => Some(ReadBy::from(of)),
             _ => None,
         }
     }
