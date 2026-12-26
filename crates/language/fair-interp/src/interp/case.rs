@@ -38,7 +38,7 @@ mod run;
 
 use along::Along;
 pub use along::Waited;
-use made::Values;
+use made::{Seeks, Values};
 use run::Runs;
 pub use run::{Far, OfRuns, Ran};
 
@@ -304,6 +304,11 @@ impl Case<'_> {
     /// is stated of them.
     pub(super) fn fills(&self) -> bool {
         (self.values.as_ref()).is_some_and(|values| values.borrow().fills())
+    }
+
+    /// Whether the question looks for a case it holds at.
+    pub(super) fn seeks_holding(&self) -> bool {
+        (self.values.as_ref()).is_some_and(|values| values.borrow().seeks == Seeks::Holding)
     }
 
     /// The first values of `ty`, or each it has where `every`: none where it
@@ -726,10 +731,11 @@ impl<'q, 'm> Cases<'q, 'm> {
         let typed = (Eval::at_case(within, typed), type_reads);
         let at = model.every::<kind::Fn>().find_map(|one| one.at());
         let mut values = Values::of(model, typed, at, size, Rc::clone(left));
-        values.fills_all = matches!(
-            asked,
-            Asked::Table(_) | Asked::TableBesides(_) | Asked::Calls(..)
-        );
+        values.seeks = match asked {
+            Asked::Table(_) | Asked::TableBesides(_) | Asked::Calls(..) => Seeks::Table,
+            Asked::Run(OfRuns::Takes(_), _) => Seeks::Holding,
+            Asked::Meets(_) | Asked::Inputs(..) | Asked::Rule(..) | Asked::Run(..) => Seeks::Break,
+        };
         let values = Rc::new(RefCell::new(values));
         let case = Case {
             reads,
@@ -1036,7 +1042,7 @@ impl<'q, 'm> Cases<'q, 'm> {
     const fn is_to_step(&self) -> bool {
         matches!(
             self.asked,
-            Asked::Run(OfRuns::Step(_) | OfRuns::Member(_), _)
+            Asked::Run(OfRuns::Step(_) | OfRuns::Member(_) | OfRuns::Takes(_), _)
         )
     }
 

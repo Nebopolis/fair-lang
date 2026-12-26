@@ -317,6 +317,18 @@ struct Had {
     rests: BTreeSet<(Holder, usize)>,
 }
 
+/// What a question looks for among its cases, which says what a call no body
+/// gives may give there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Seeks {
+    /// One it breaks at. No value of what the design says nothing of breaks it.
+    Break,
+    /// Results of calls that meet all that is stated of them.
+    Table,
+    /// One it holds at, which any value the design allows may show.
+    Holding,
+}
+
 /// The values of the cases of one size.
 pub(super) struct Values<'m> {
     model: &'m Modelled,
@@ -351,8 +363,7 @@ pub(super) struct Values<'m> {
     /// The results a call is given one of, by its type, where the case fills a
     /// table of calls.
     listed: HashMap<TyId, Rc<[EvalValue]>>,
-    /// Whether each case fills one.
-    pub(super) fills_all: bool,
+    pub(super) seeks: Seeks,
     /// Whether a call was given one of some of the results of its type alone.
     pub(super) lists_some: bool,
     /// Whether a table was given what is stated at some of the values of its
@@ -402,7 +413,7 @@ impl<'m> Values<'m> {
             rests: HashMap::new(),
             smalls: HashMap::new(),
             listed: HashMap::new(),
-            fills_all: false,
+            seeks: Seeks::Break,
             lists_some: false,
             leaves_some: false,
             cut: BTreeSet::new(),
@@ -828,8 +839,8 @@ impl<'m> Values<'m> {
     }
 
     /// Whether the case gives calls results that are to meet all that is stated.
-    pub(super) const fn fills(&self) -> bool {
-        self.fills_all || self.now.fills
+    pub(super) fn fills(&self) -> bool {
+        self.seeks == Seeks::Table || self.now.fills
     }
 
     /// A value of `ty` out of those a table gives its calls.
