@@ -130,8 +130,8 @@ fn is_settled(first: Ruled) → bool = (
   )
 )
 
-fn by_the_bodies_named(goal: Goal, work: NonNeg) → Verdict? ∈ Verdict? where (
-  match self | none → true | @said → goal.names_bodies ∧ said ∈ settled ∧ ¬ is_stated(said)
+fn by_the_bodies_named(goal: Goal, work: NonNeg) → Evidence? ∈ Evidence? where (
+  match self | none → true | @evidence → goal.names_bodies ∧ ¬ is_stated(Verdict.holds { evidence })
 )
 
 rule what_the_bodies_named_say_is_so must by assumption then (
@@ -141,7 +141,9 @@ rule what_the_bodies_named_say_is_so must by assumption then (
     · (
       match by_the_bodies_named(goal, work)
       | none → true
-      | @said → is_sound(goal, said) ∧ rests_well(goal, said)
+      | @evidence → (
+        is_sound(goal, Verdict.holds { evidence }) ∧ rests_well(goal, Verdict.holds { evidence })
+      )
     )
   )
 )
@@ -149,7 +151,7 @@ rule what_the_bodies_named_say_is_so must by assumption then (
 fn in_turn(prover: Prover, goal: Goal) → Result[Verdict, DesignError] = (
   match by_the_bodies_named(goal, prover.limits.work_budget)
   | none → by_each_body(prover, goal)
-  | @said → Result.ok { value = said }
+  | @evidence → Result.ok { value = Verdict.holds { evidence } }
 )
 
 fn by_each_body(prover: Prover, goal: Goal) → Result[Verdict, DesignError] = (

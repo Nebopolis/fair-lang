@@ -54,6 +54,18 @@ fn a_false_rule_that_names_too_little_breaks_by_every_body() {
 }
 
 #[test]
+fn a_true_rule_that_names_too_little_holds_by_every_body() {
+    let text = "fn same(n: int) → int = n\n\
+        fn passes(m: int, n: int) → bool = 2 × m ≥ 3 × n + 1 ∧ m ≥ 0\n\
+        fn above(n: int) → int ∈ int where passes(self, n)\n\
+        fn of_a_contract(n: int) → int = above(n)\n\
+        \x20 rule r_contract must then result ≥ n\n    via holds_by { bodies = { same } }\n\
+        fn of_a_type(n: (int where passes(self, 0))) → int = 3 × n\n\
+        \x20 rule r_type must then result ≥ 2\n    via holds_by { bodies = { same } }\n";
+    assert_eq!(found(text), []);
+}
+
+#[test]
 fn a_body_left_unread_shows_no_type_it_does_not_keep() {
     let text = "fn low(n: int) → (int where self ≥ 0) = n\n\
         fn same(n: int) → int = n\n\
