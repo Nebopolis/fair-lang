@@ -13,7 +13,7 @@ use fair_syntax::NodeRef;
 
 use crate::form::{BodyKey, EffectParts, FnParts, KeptRule, ValueParts, Valued};
 use crate::route::{DeclaredRange, Promise, Route};
-use crate::term::{Opened, Viewed};
+use crate::term::{Opened, RecursionCall, Viewed};
 use fair_names::layout::LaidOut;
 use fair_names::scope::occurs::NameWritten;
 use fair_names::symbols::{
@@ -1370,6 +1370,31 @@ impl<'m> Declared<'m, kind::Machine> {
 }
 
 impl Declared<'_, kind::RoutineDecl> {
+    /// How a message names it: a definition as the one its provider provides,
+    /// and any other by its path.
+    #[must_use]
+    pub fn said(&self) -> CitedText<Cited> {
+        match Callable::of(self.sym) {
+            Some(of) => of.said(self.model.signed().names().symbols()),
+            None => CitedText::new().cite(self.path()),
+        }
+    }
+
+    /// How many parameters it has, and each call that its value and its `do`
+    /// list make, with what of them each argument is.
+    #[must_use]
+    pub fn recursion_calls(&self) -> (usize, Vec<RecursionCall>) {
+        let bodies = self.model.bodies();
+        let value = Callable::of(self.sym).and_then(|of| bodies.sound(of));
+        let does = Doer::of(self.sym).and_then(|of| bodies.sound(of));
+        let value = value.map(|opened| (opened.params().len(), opened.recursion_calls()));
+        let does = does.map(|opened| (opened.params().len(), opened.recursion_calls()));
+        let (of_value, mut calls) = value.unwrap_or_default();
+        let (of_does, made) = does.unwrap_or_default();
+        calls.extend(made);
+        (of_value.max(of_does), calls)
+    }
+
     /// Whether some rule of the design's own stands under it, as a
     /// function or definition or as an effect or definition with a frame.
     #[must_use]
