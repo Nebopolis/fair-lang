@@ -134,18 +134,19 @@ fn no_trace_and_no_product_is_right_for_a_machine_with_an_error() {
     let std = std();
     let step = "{\"machine\":\"door_life\",\"instance\":\"a\",\"state\":\"closed\",\
                 \"event\":\"bolt\",\"next\":\"locked\"}";
-    let whole = lower_design(&door(&std, "most: int = 3", "most: int = 2"));
-    assert_ne!(covering_traces(&whole[0]), Vec::<Vec<_>>::new());
-    let report = trace_report(&whole, step, TraceActions::Observed);
+    let whole = door(&std, "most: int = 3", "most: int = 2");
+    let judge = whole.judge(|_| true);
+    assert_ne!(covering_traces(&judge, 0).runs, Vec::<Vec<_>>::new());
+    let report = trace_report(&judge, step, TraceActions::Observed);
     assert_eq!(report.mismatches, Vec::new());
 
-    let broken = lower_design(&door(
-        &std,
-        "var front: door",
-        "var front: door\nvar front: door",
-    ));
-    assert_eq!(covering_traces(&broken[0]), Vec::<Vec<_>>::new());
-    let report = trace_report(&broken, step, TraceActions::Observed);
+    let broken = door(&std, "var front: door", "var front: door\nvar front: door");
+    let judge = broken.judge(|_| true);
+    let traces = covering_traces(&judge, 0);
+    assert_eq!(traces.runs, Vec::<Vec<_>>::new());
+    let all = judge.machines().next().map(|one| one.transitions.clone());
+    assert_eq!(Some(traces.untaken), all.filter(|all| !all.is_empty()));
+    let report = trace_report(&judge, step, TraceActions::Observed);
     let [told] = report.mismatches.as_slice() else {
         panic!("{:?}", report.mismatches);
     };
@@ -155,7 +156,7 @@ fn no_trace_and_no_product_is_right_for_a_machine_with_an_error() {
         "{}",
         told.message
     );
-    let products = check_interacting_products(&broken, 100);
+    let products = check_interacting_products(&lower_design(&broken), 100);
     let [(names, ProductOutcome::Unavailable { reason })] = products.as_slice() else {
         panic!("{products:?}");
     };

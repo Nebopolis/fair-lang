@@ -33,6 +33,7 @@ pub record MachineSpec {
   events: list[text],
   transitions: list[MachineTransition],
   exits: list[MachineCase],
+  pairs: list[MachinePair],
   finite_fields: list[StateFieldSpec],
   defaults: map[text, text],
   inputs: list[StateFieldSpec],

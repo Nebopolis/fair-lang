@@ -87,7 +87,7 @@ Every transition now prints `holds`, and `fair check design` exits `0`.
 
 ### 5. Generate traces and emit TLA+
 
-Generate edge-covering `# fair-trace 1` witness traces and verify them back against the lowered machine:
+Generate `# fair-trace 1` witness traces that take every transition, and check them against the design:
 
 ```bash
 fair verify design --witnesses /tmp/todo.jsonl

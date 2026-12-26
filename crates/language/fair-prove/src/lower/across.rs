@@ -5,6 +5,8 @@
 //! each means; the goal asks the solver and confirms its model.
 
 use fair_interp::interp::handles::CallCheck;
+use fair_interp::interp::readback::ReadBack;
+use fair_interp::interp::recorded::Recorded;
 use fair_interp::interp::session::{Across, Interpreting};
 use fair_interp::interp::theory::Theory as _;
 use fair_sema::model::declared::{Declared, Promised, kind};
@@ -118,6 +120,29 @@ pub(crate) fn can_take<'m, 'e, 's>(
     Ok(match left {
         Satisfied::Cannot(used) => Concluded::Holds(Evidence::proved(&used)),
         Satisfied::Can => Concluded::Breaks(contradicts),
+    })
+}
+
+/// What `read` reads where the step the session was opened from is the one `of`
+/// records, which the solver is asked: none where no value of what that leaves
+/// out lets it be.
+pub(crate) fn may_be<'m, 'e, 's, T>(
+    w: &mut Asking<'m, 'e, 's>,
+    s: &mut Session<'m, 'e, 's, StepRef<'m>>,
+    of: &Recorded<'m>,
+    read: impl Fn(&mut ReadBack<'_, 'm, Solving<'m, 'e, 's>, Across<'m, StepRef<'m>>>) -> T,
+) -> Result<Option<T>, NoTerm<'m>> {
+    let asked = s.is_recorded(of, w.domain());
+    let mut found = None;
+    let said = w.satisfy(s, asked, KeepsCalls::Kept, |model, _| {
+        confirmed_taking(model.can_be_taken(true))?;
+        confirmed(model.is_recorded(of), true)?;
+        found = Some(read(model));
+        Ok(())
+    })?;
+    Ok(match said {
+        Satisfied::Can => found,
+        Satisfied::Cannot(_) => None,
     })
 }
 

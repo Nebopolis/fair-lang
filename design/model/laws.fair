@@ -2,7 +2,7 @@
 use std.graph
 use std.sets
 use std.strings
-use language { MachineTransition }
+use language { MachineSpec, MachineTransition, StepFit, goes_by }
 
 section laws_of_a_search
 
@@ -28,13 +28,10 @@ section laws_of_a_trace
 
 rule r_a_name_is_read_whole_or_by_its_last_step must then (
   ∀ folder, name ∈ text
-  · (
-    path_matches(name, name)
-    ∧ (¬ strings.contains(name, ".") ⇒ path_matches(folder ++ "." ++ name, name))
-  )
+  · goes_by(name, name) ∧ (¬ strings.contains(name, ".") ⇒ goes_by(folder ++ "." ++ name, name))
 )
 rule r_a_first_event_starts_in_an_initial_state must then (
-  ∀ m ∈ LoweredMachine
+  ∀ m ∈ MachineSpec
   · (
     ∀ ev ∈ TraceEvent
     · (
@@ -44,7 +41,7 @@ rule r_a_first_event_starts_in_an_initial_state must then (
   )
 )
 rule r_an_undeclared_field_is_told must then (
-  ∀ m ∈ LoweredMachine
+  ∀ m ∈ MachineSpec
   · (
     ∀ ev ∈ TraceEvent
     · (
@@ -54,7 +51,7 @@ rule r_an_undeclared_field_is_told must then (
   )
 )
 rule r_an_action_no_step_calls_is_told must then (
-  ∀ m ∈ LoweredMachine
+  ∀ m ∈ MachineSpec
   · (
     ∀ held ∈ map[text, TraceFieldValue]
     · (
@@ -65,8 +62,8 @@ rule r_an_action_no_step_calls_is_told must then (
           ∀ a ∈ ev.actions
           · (
             ev.event ≠ init_event
-            ∧ steps_allowed(m, held, ev) ≠ []
-            ∧ ¬ is_modeled(steps_allowed(m, held, ev), a)
+            ∧ fit_of(m, held, ev) is StepFit.fits
+            ∧ ¬ is_modeled(steps_allowed(fit_of(m, held, ev)), a)
             ⇒ TraceMismatchKind.unmodeled_action { action = a } ∈ step_faults(m, held, ev, owed)
           )
         )

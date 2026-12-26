@@ -163,18 +163,26 @@ pub(crate) fn ends<'m>(
     of_runs(OfRuns::Ends(machine, untold), within, bounds)
 }
 
-/// Whether a run over small values takes `step`, found in as many `steps` of
-/// evaluation, so all that says what it does can hold together.
-pub(crate) fn is_taken<'m>(step: StepRef<'m>, within: &'m Interpreted, steps: u64) -> bool {
+/// What `read` reads of a run over small values that ends by taking `step`,
+/// found in as many `steps` of evaluation, so all that says what it does can
+/// hold together.
+pub(crate) fn taking<'m, T>(
+    step: StepRef<'m>,
+    within: &'m Interpreted,
+    steps: u64,
+    read: impl Fn(&Cases<'_, 'm>) -> T,
+) -> Option<T> {
     let left = Rc::new(Cell::new(steps));
-    (1..=LARGEST).any(|size| {
+    (1..=LARGEST).find_map(|size| {
         let far = Far {
             each: size,
             most: size,
         };
         let asked = Asked::Run(OfRuns::Takes(step), far);
         let mut cases = Cases::of(within, asked, size, &left);
-        std::iter::from_fn(|| cases.next_said()).any(|said| said == Said::Held)
+        let mut each = std::iter::from_fn(|| cases.next_said());
+        let is_found = each.any(|said| said == Said::Held);
+        is_found.then(|| read(&cases))
     })
 }
 
