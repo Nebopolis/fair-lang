@@ -271,7 +271,7 @@ A check gives the same findings in the same order however its goals are run. Eac
 
 ### Start from an earlier check
 
-`check_shown()` gives the text of the design and the goals that hold in its check. It is a `Shown`, which `serde` writes and reads. Give it to the changed design before you check that one:
+`check_shown()` gives the text of the design, the goals that hold in its check, and each contract of which the check could not decide whether some value meets it. It is a `Shown`, which `serde` writes and reads. Give it to the changed design before you check that one:
 
 ```rust
 let shown = design.check_shown();
