@@ -571,6 +571,7 @@
 1ydpd68p	case	language/types	dghx5ss0		1b6de044
 1ye9072b	provided	foundation/form	k00s508n		545d7a29
 1yg4s4jc	fn	language/elab		fit	e1c86c5c
+1ypek8c5	rule	cli		r_a_function_no_answer_is_shown_for_fails_no_command	46050adb
 1z057rev	fn	language/prove		leads_back	2a0f8ea6
 1z0pwgr3	case	language/base	emr4t244		d778ac7a
 1z3r0fkv	case	language/value	8g0qnqam		ea3e6406
@@ -1324,7 +1325,7 @@
 4yebn9x6	rule	cli		r_fair_audit_passes_exactly_where_no_rule_failed	dcc8b2f5
 4ykvxwhv	op	language/check	93cv9486	spelled	da34e1cc
 4ys2kdbv	fn	language/check		is_listed	cf34d30d
-4z3kkxms	enum	cli		Seen	2876f05b
+4z3kkxms	enum	cli		Seen	3de3b4ff
 4z53t7aw	op	language/syntax	450c9d0m	then	27e74382
 4z70ep10	case	language/terms	dsm8sn20		46d12290
 4z71mage	fn	language/prove		state_stall	69cfd2b2
@@ -2842,7 +2843,7 @@ avjrgmz2	section	language/value		set_operators	a2facb69
 avn867ck	enum	language/prove		SaidAtStart	adefea5f
 avnpjk2z	case	language/check	vthzztzw		ef58989e
 avvqgbx1	case	language/syntax	qensyh6d		84c7bedc
-avxm5nvx	enum	cli		Command	de6ffeb3
+avxm5nvx	enum	cli		Command	c3987d5b
 avys2tzy	case	language/check	dz5g157r		7b39964c
 avys4xcr	case	language/value	thw5j14m		7311be01
 aw2zwwxk	case	language/types	rj09xteg		eabf332c
@@ -7852,7 +7853,7 @@ y4pxhkqv	fn	cli		written_by	4ec9b8f4
 y4rqxhq3	record	language/edits		Following	71a2c40b
 y5bw5k0f	rule	language/interp	96f7mkh4	a_call_a_rule_names_is_given_only_the_places_it_writes	6a34a020
 y5fhhv5a	effect	foundation/os		take_out	72132019
-y5j34edj	fn	cli		clashes	039cee1b
+y5j34edj	fn	cli		clashes	b23f852e
 y5mvj1qg	case	language/lang_base	901pde02		1dd012fb
 y5svehyw	fn	foundation/os		link_between	25ad7585
 y66caq47	rule	language/base	w61btr4f	is_one_literal_step	30d87023

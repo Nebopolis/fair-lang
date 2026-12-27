@@ -67,9 +67,8 @@ pub(crate) struct CheckArgs {
     pub(crate) dir: PathBuf,
     /// Optional node or folder path to scope findings to (`.` for the design root).
     pub(crate) scope: Option<String>,
-    /// Print findings as JSON.
-    #[arg(long, conflicts_with = "outside")]
-    pub(crate) json: bool,
+    #[command(flatten)]
+    pub(crate) printed: PrintedArgs,
     /// Ask every goal, whatever an earlier check showed, and keep nothing.
     #[arg(long)]
     pub(crate) fresh: bool,
@@ -84,6 +83,17 @@ pub(crate) struct CheckArgs {
     pub(crate) strict_deliverables: bool,
     #[command(flatten)]
     pub(crate) outside: OutsideArgs,
+}
+
+/// How `fair check` prints what it found.
+#[derive(Args)]
+pub(crate) struct PrintedArgs {
+    /// Print findings as JSON.
+    #[arg(long, conflicts_with = "outside")]
+    pub(crate) json: bool,
+    /// List each function with no body for which no answer is shown to meet all that is stated of it, with the reason.
+    #[arg(long, conflicts_with_all = ["json", "scope", "work_limit", "timeline_limit"])]
+    pub(crate) unanswered: bool,
 }
 
 /// What outside the design `fair check` compares it with.

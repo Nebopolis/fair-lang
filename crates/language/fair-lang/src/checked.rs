@@ -810,6 +810,12 @@ impl Ledger {
     pub fn rows(&self) -> &[LedgerRow] {
         &self.rows
     }
+
+    /// Each row of a function or an op with no body for which it is not known whether some answer
+    /// meets all that is stated of it. No finding tells of one.
+    pub fn unanswered(&self) -> impl Iterator<Item = &LedgerRow> {
+        self.rows.iter().filter(|row| row.is_left_open)
+    }
 }
 
 /// What became of one goal. It shows as where its node is written and what
