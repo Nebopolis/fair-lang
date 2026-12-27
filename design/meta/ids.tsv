@@ -937,7 +937,7 @@
 3dv5ycak	fn	language/prove		sure_arcs	8177a082
 3dy4sv7n	enum	language/deliverables		CoverOn	195ffe3a
 3dya2fr7	case	language/value	pkhe2fv0		b43cedb3
-3e0s7jm0	record	language		EarlierGoal	5ee1ca93
+3e0s7jm0	record	language		EarlierGoal	3f296dda
 3e71nnj0	case	language/elab	ezbq4w15		41715285
 3ebyx6xh	rule	language/terms		an_op_on_a_value_is_passed_the_value_first	829a9d76
 3efs20ya	case	language/elab	vhkz9h8t		181510c8
@@ -5012,6 +5012,7 @@ k8tjmryh	const	foundation/form		json_said	8aa9479a
 k8w94e4y	op	language/base	b1np6kg9	kind	4a21bc00
 k8w9f848	op	language/base	411ktjt4	refuses	31c14347
 k8zfyjzt	fn	language/derive		cut_from_end	b65e5681
+k91f955n	rule	language		r_a_contract_with_no_answer_is_not_asked_again	9c449142
 k99ef5h0	const			fair_sema_test	9996e0ec
 k9chebzx	case	language/terms	wjmjdyx5		c8f0b318
 k9fnwmfc	via	language/elab			cd7bcc98
@@ -6007,7 +6008,7 @@ q4hqt5x5	enum	language/names		Names	844775b7
 q4m62qr5	fn	language		same_nodes	2c4bdb3a
 q4qa1n98	type	language/names		ComponentId	43d644c9
 q4rzmn13	case	language/value	thw5j14m		b82517f4
-q51sw4jk	rule	language		r_what_was_wrong_is_asked_in_every_check	04b8b2bc
+q51sw4jk	rule	language		r_what_was_wrong_is_asked_in_every_check	8d2e99c6
 q552cqss	record	language/sema		ViewLayout	c4df240a
 q578v7s7	section	language/elab		a_value_built_of_its_fields	a2facb69
 q5jcnhj5	enum	language/syntax		LiteralPart	9bf8b2d3
@@ -7285,7 +7286,7 @@ vxy1t1cn	op	language/interp	zrbe6749	reads_as_wide	de733c1f
 vxzahd0r	const	language/lang_base		i128_most	971a1b3f
 vy11sgre	fn	docs/usage		purpose_of	c82af442
 vy4ztmv6	fn	language/compare		steps_of	e2a18a6f
-vy58gxtn	rule	language/check	zr6y7994	a_goal_that_did_not_hold_is_asked_again	bf9c82f0
+vy58gxtn	rule	language/check	zr6y7994	a_goal_that_was_not_kept_is_asked_again	9697d6ad
 vyes7qay	op	language	x4t569z6	synthesize_vectors	a35b50bc
 vyhahc0p	fn	language/check		breaks_as_its_rule_binds	b11bcbaf
 vywhajxg	fn	language/value		variant_value	5e00ded3
@@ -7293,7 +7294,7 @@ vyxmsap0	const	foundation/os		most_on_the_cores	e8563a16
 vyy5rd95	fn	language/types		parts_at	bd2f695a
 vz0d1ggp	record	language/edits		IdsMeeting	03b336bb
 vz22sakn	rule	language/compare		r_a_body_is_read_as_deep_as_it_may_and_no_deeper	a208c921
-vz6gwfam	fn	language		is_taken	557bba46
+vz6gwfam	fn	language		is_taken	f64b5685
 vzheg1yb	fn	language/lang_derive		role_is_taken	a2af6d5f
 vzykcm28	rule	language/sema		r_an_edit_affects_what_it_seeds	96d6934d
 w06rtwdr	record	language/core_ids		Layered	8062acd1
@@ -8273,7 +8274,7 @@ zr3kb2zb	record	foundation/form		JsonTree	d6653e9b
 zr3t9e5a	rule	language/names		r_a_spread_stands_where_it_is_written	a89aad37
 zr4x41x7	rule	language/prove	vmj5y4qh	a_start_on_the_occasion_has_passed_it	b6679a7c
 zr5njqrw	fn	language/terms		refers	ab5b3005
-zr6y7994	fn	language/check		holds_as_before	06704984
+zr6y7994	fn	language/check		stands_as_before	d10c75aa
 zr7dawb2	op	language/sema	ap5kfs42	stated_law	2f5088c6
 zr9b42w0	op	language/lang_base	ek0hsj9m	checked_neg	cb7b1148
 zrbe61yd	fn	language/compare		read_with	f0a2e08c

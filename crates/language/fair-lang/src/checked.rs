@@ -9,7 +9,7 @@ use fair_base::{
     Cited, CitedText, Codes, DeclaredCode, DesignFile, DesignHome, FolderPath, Located, NodeKey,
     NodePath, RepoDir, RepoPath, RowKey, SavedText, Severity, StatedAt, StatedFinding, Word,
 };
-use fair_check::{Became, HeldBy, RowOutcome, ShownFinding, Subject};
+use fair_check::{Became, HeldBy, LeftOpen, RowOutcome, ShownFinding, Subject};
 use fair_edit::NodePart;
 
 use crate::region::Region;
@@ -838,9 +838,24 @@ pub struct LedgerRow {
     pub(crate) stated: Vec<NodePath>,
     /// The law of the design it asks, where it holds without being shown.
     pub(crate) unproved: Option<NodePath>,
+    /// Whether it asks if some value meets a contract, and that is not known.
+    pub(crate) is_left_open: bool,
 }
 
 impl LedgerRow {
+    /// Why it is not known whether some value meets the contract it asks of, none where that is
+    /// known or it asks anything else.
+    pub(crate) fn left_open(&self) -> Option<LeftOpen> {
+        let by = match self.outcome() {
+            RowOutcome::Undecided(by) => Some(by),
+            _ => None,
+        };
+        self.is_left_open.then(|| LeftOpen {
+            by,
+            said: self.reason.clone(),
+        })
+    }
+
     /// What it holds by, none where it does not hold.
     pub(crate) fn holds_by(&self) -> Option<HeldBy> {
         let RowOutcome::Holds(evidence) = self.outcome() else {

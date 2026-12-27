@@ -321,7 +321,10 @@ machine m of srv over task.state on event.picked initial idle terminal done
                 {
                     Some(decided.goal().clone())
                 }
-                Outcome::Asked { .. } | Outcome::Held { .. } | Outcome::NotAsked(_) => None,
+                Outcome::Asked { .. }
+                | Outcome::Held { .. }
+                | Outcome::LeftOpen(_)
+                | Outcome::NotAsked(_) => None,
             })
             .collect();
         assert_eq!(actual, expected);

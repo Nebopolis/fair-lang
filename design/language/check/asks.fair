@@ -235,10 +235,10 @@ fn selected(draft: Draft, selection: GoalSelection) → Draft = _ {
   entries = each entry ∈ draft.entries where keeps(selection, entry) · entry
 }
 
-fn holds_as_before(entry: Entry, since: ImpactSelection, held: bool) → bool = (
-  held ∧ ¬ keeps(GoalSelection.impact { of = since }, entry)
+fn stands_as_before(entry: Entry, since: ImpactSelection, was_kept: bool) → bool = (
+  was_kept ∧ ¬ keeps(GoalSelection.impact { of = since }, entry)
 )
-  rule a_goal_that_did_not_hold_is_asked_again must when ¬ held then ¬ result
+  rule a_goal_that_was_not_kept_is_asked_again must when ¬ was_kept then ¬ result
   rule a_goal_that_reads_what_changed_since_is_asked_again must when reaches(
     since,
     entry.owed.read

@@ -95,10 +95,10 @@ summary: 0 errors, 0 warnings, 2 notes in 2 .fair files
 
 The JSON object has the fields `ok`, `files`, `errors`, `warnings`, `notes` and `findings`. Each finding has a `severity`, a `code`, the place in `at`, and a `message`.
 
-`check` keeps what it shows, so the next check of the design takes less time. It asks again each goal that a change since reaches, each goal that broke or was not decided, and each goal that evaluation alone decides. The findings are the same as those of a check that asks every goal. When it takes answers from an earlier check, it says how many on standard error:
+`check` keeps what it shows, so the next check of the design takes less time. It asks again each goal that a change since reaches, each goal that broke or that a finding says was not decided, and each goal that evaluation alone decides. Whether some value meets a contract is not asked again where the check could not decide it, since no finding tells it. The findings are the same as those of a check that asks every goal. When it takes answers from an earlier check, it says how many on standard error:
 
 ```console
-2570 of 2726 goals hold as an earlier check found (`--fresh` asks every one)
+2570 of 2726 goals stand as an earlier check found (`--fresh` asks every one)
 ```
 
 The answers are in `fair/checks` in your cache folder, `$XDG_CACHE_HOME` or `~/.cache`. A copy of the design in another folder uses them too, because `fair` finds them by the text of the files. It keeps the last 16 checks. Each build of `fair` reads only its own. You can remove the folder at any time. A check with `--work-limit` or `--timeline-limit` asks every goal and keeps nothing.

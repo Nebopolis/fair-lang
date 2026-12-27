@@ -59,7 +59,10 @@ fn still_meets(design: &Design) -> Vec<Decided<'_>> {
                 {
                     found.push(decided.clone());
                 }
-                Outcome::Asked { .. } | Outcome::Held { .. } | Outcome::NotAsked(_) => {}
+                Outcome::Asked { .. }
+                | Outcome::Held { .. }
+                | Outcome::LeftOpen(_)
+                | Outcome::NotAsked(_) => {}
             }
         }
     }

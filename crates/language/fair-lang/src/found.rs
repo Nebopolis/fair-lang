@@ -316,6 +316,7 @@ impl<'d> Placer<'d> {
             assumed,
             stated,
             unproved,
+            is_left_open: shown.left_open().is_some(),
         }
     }
 

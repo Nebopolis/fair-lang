@@ -56,7 +56,10 @@ pub(crate) fn decided_of<'c, 'm>(ledger: &'c Ledger<'m>, want: &Goal<'m>) -> Vec
     let rows = ledger.rows().iter();
     let asked = rows.filter_map(|row| match row.outcome() {
         Outcome::Asked { decided, .. } if decided.goal() == want => Some(decided),
-        Outcome::Asked { .. } | Outcome::Held { .. } | Outcome::NotAsked(_) => None,
+        Outcome::Asked { .. }
+        | Outcome::Held { .. }
+        | Outcome::LeftOpen(_)
+        | Outcome::NotAsked(_) => None,
     });
     asked.collect()
 }
