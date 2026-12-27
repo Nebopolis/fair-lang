@@ -556,6 +556,9 @@ impl<'m, K: Kind> Declared<'m, K> {
         if (rule.route()).is_none_or(|route| route.for_inputs().is_none()) {
             return Some(Misnamed::OfNoCall);
         }
+        if on.is_some_and(|on| on.asks_only_of_the_result_of(rule)) {
+            return Some(Misnamed::OfTheSameResult);
+        }
         // A law may rest on a promise, and then shows none.
         let callable = Callable::of(self.sym());
         let shows_a_promise =
@@ -587,6 +590,9 @@ pub enum Misnamed {
     NotMust,
     /// It is under no function that gives a value, so it says nothing of a call.
     OfNoCall,
+    /// It is under the function that what carries it is under too, and nothing there calls
+    /// that function: both are about what one call gives.
+    OfTheSameResult,
     /// It rests on what an interface promises, and what carries it shows a type or
     /// such a promise.
     ByAPromise,
@@ -1731,6 +1737,25 @@ impl<'m> Declared<'m, kind::Rule> {
     pub fn callable(&self) -> Option<Declared<'m, kind::CallableDecl>> {
         let callable = self.view()?.parts().parts.callable()?;
         Some(Declared::of(self.model, callable.symbol()))
+    }
+
+    /// Whether `named` is under the function this is under, and no call of that function is
+    /// read here or by the function's body: both speak of what one call gives.
+    fn asks_only_of_the_result_of(&self, named: Declared<'m, kind::Rule>) -> bool {
+        let (Some(own), Some(contract)) = (self.callable(), self.sound()) else {
+            return false;
+        };
+        let is_same = (named.callable()).is_some_and(|of| of.sym() == own.sym());
+        let Some(of) = Callable::of(own.sym()).filter(|_| is_same) else {
+            return false;
+        };
+        let body = self.model.bodies().view(of).map(|viewed| viewed.opened());
+        let body = body.and_then(Result::ok);
+        let roots = body.iter().flat_map(crate::term::Opened::roots);
+        let terms = (contract.when().into_iter())
+            .chain([contract.then()])
+            .chain(roots);
+        !self.model.calls_through(terms, of)
     }
 
     /// The effect or definition with a frame it stands under.
