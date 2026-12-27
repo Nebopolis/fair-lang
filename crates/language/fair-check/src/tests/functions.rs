@@ -679,6 +679,69 @@ fn a_contract_met_at_most_inputs_breaks_at_the_others() {
 }
 
 #[test]
+fn a_contract_that_nothing_meets_at_some_input_is_never_answered() {
+    let is_answered = |gives: &str, states: &str| {
+        let (found, open) = told_and_open(&format!(
+            "use std.sets\n{ROWS}record both {{ items: list[text], count: int }}\n\
+             fn made(rows: list[row], s: set[text]) → {gives} ∈ {gives} where (\n  {states}\n)\n"
+        ));
+        found.is_empty() && open.is_empty()
+    };
+    for (gives, states) in [
+        ("map[text, int]", "∀ r ∈ rows · lookup(self, r.id) = r.at"),
+        ("set[text]", "{ \"a\" } ⊆ self ∧ length(self) ≤ length(s)"),
+        // A list read off of its members holds each once.
+        (
+            "list[text]",
+            "¬ sets.distinct(self) ∧ sets.set_of(self) = {}",
+        ),
+        (
+            "list[text]",
+            "sets.set_of(self) = {} ∧ (∀ r ∈ rows · r.id ∈ self)",
+        ),
+        // The count is read off beside the list, which decides it.
+        (
+            "both",
+            "sets.set_of(self.items) = s ∧ self.count = length(self.items) ∧ self.count > 1000",
+        ),
+    ] {
+        assert!(!is_answered(gives, states), "{states}");
+    }
+    assert!(is_answered("list[text]", "sets.set_of(self) = s"));
+}
+
+#[test]
+fn a_key_that_a_binder_of_its_statement_names_is_no_fault() {
+    let (found, open) = told_and_open(&format!(
+        "{ROWS}fn applied(rows: list[row]) → map[text, int] ∈ map[text, int] where (\n  \
+         ∀ r ∈ rows · ∃ last ∈ rows · last.id = r.id ∧ lookup(self, last.id) = last.at\n)\n"
+    ));
+    assert_eq!(found, []);
+    let [open] = &open[..] else {
+        panic!("one left open, not {open:?}");
+    };
+    // A fault of the checker's own has no reason of this kind.
+    assert!(open.by.is_some(), "{open:?}");
+}
+
+#[test]
+fn a_contract_is_no_break_at_an_input_that_another_contract_rules_out() {
+    for text in [
+        "fn is_good(n: int) → bool ∈ bool where self ⇔ n > 0\n\
+         fn kept(n: (int where is_good(self))) → int ∈ int where self = n ∧ self > 0\n",
+        "fn cap(n: int) → int ∈ int where self ≥ n\n\
+         record pair { low: int, high: int } where cap(low) = high\n\
+         fn between(p: pair) → int ∈ int where p.low ≤ self ∧ self ≤ p.high\n",
+        "fn is_word(t: text) → bool ∈ bool where self ⇒ t ≠ \"\"\n\
+         fn headed(t: (text where is_word(self))) → text ∈ text where self = t ∧ self ≠ \"\"\n",
+    ] {
+        let (found, open) = told_and_open(text);
+        assert_eq!(found, [], "{text}");
+        assert_eq!(open, [], "{text}");
+    }
+}
+
+#[test]
 fn a_contract_is_no_break_where_what_it_calls_decides_whether_one_meets_it() {
     let found = told(
         "fn ahead(a: int, b: int) → bool ∈ bool where (\n  \

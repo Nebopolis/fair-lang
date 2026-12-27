@@ -291,6 +291,7 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
     }
 
     /// The one key that `holds` reads the collection at, where it reads it no other way.
+    /// None where a variable bound inside `holds` says which key it is.
     fn one_key(&mut self, holds: TermId, read: Keyed) -> Option<TermId> {
         let Keyed { of, keys, .. } = read;
         let own = [of];
@@ -324,7 +325,7 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
             }
             todo.extend(Store::<K>::parts(node));
         }
-        found
+        found.filter(|key| self.is_free_in(*key, holds))
     }
 
     /// What each variable of `under` is where `term` is `at`, and what else must be so
