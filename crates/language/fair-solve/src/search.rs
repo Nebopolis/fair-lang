@@ -641,6 +641,17 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
         if apart.is_empty() && refined.facts.is_empty() && computed.is_empty() {
             if broken_made.is_empty() {
                 apart = values;
+                if apart.is_empty()
+                    && let Some(model) = &self.state.last_read
+                {
+                    let terms: Vec<TermId> = self.tree.equality().terms().collect();
+                    let data: &mut DataTheory = self.tree.theories.theory_mut();
+                    let alike = data.alike_whole(self.store, model, &read.reads, terms)?;
+                    if !alike.is_empty() {
+                        refined.facts.extend(alike);
+                        refined.ends.get_or_insert(DataTheory::ENDS);
+                    }
+                }
             } else {
                 refined.facts.extend(DataTheory::made_lemmas(broken_made));
                 refined.ends.get_or_insert(DataTheory::ENDS);

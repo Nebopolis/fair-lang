@@ -544,7 +544,9 @@ fn a_contract_may_set_a_value_beside_an_optional_of_its_type() {
          fn last_of(l: (list[place] where length(self) > 0)) → place ∈ place \
          where nth(l, length(l) - 1) = self\n\
          fn copied(a: diff) → diff ∈ diff \
-         where ∀ p ∈ sets.keys(a) · lookup(self, p) = lookup(a, p)\n",
+         where ∀ p ∈ sets.keys(a) · lookup(self, p) = lookup(a, p)\n\
+         fn first_kept(l: list[int?]) → int? ∈ int? where self = first(l)\n\
+         fn at_place(l: list[int?], n: int) → int? ∈ int? where self = nth(l, n)\n",
     );
     assert_eq!(found, (Vec::new(), Vec::new()));
 }

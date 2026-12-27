@@ -434,6 +434,12 @@ impl<'m, 's> Encoding<'m, 's> {
                 if arms.len() != 2 {
                     return Err(Fault::Misformed.into());
                 }
+                // An optional of an optional is that optional.
+                if let Some(held) = &held
+                    && held.sort().solver(w.engine)? == self.solver(w.engine)?
+                {
+                    return Ok(held.clone());
+                }
                 let parts = usize::from(held.is_some());
                 let (arm, _) = arms
                     .iter()
