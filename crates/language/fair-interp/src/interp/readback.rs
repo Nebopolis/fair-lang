@@ -182,9 +182,11 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
         let reads_state = |of: &ReadBy| {
             (of.callable()).is_none_or(|callable| within.laws().reads_state(callable))
         };
-        let gave = self.gave.iter().filter(|(of, ..)| !reads_state(of));
-        let gave: Vec<Gave> = gave.cloned().collect();
-        super::case::are_allowed(within, &gave, but)
+        let (of_state, gave): (Vec<Gave>, Vec<Gave>) =
+            (self.gave.iter().cloned()).partition(|(of, ..)| reads_state(of));
+        // The results of one that reads state are not compared, so none is found.
+        let of_state: Vec<Sym> = of_state.iter().map(|(of, ..)| Sym::from(*of)).collect();
+        !within.laws().recurs(&of_state) && super::case::are_allowed(within, &gave, but)
     }
 
     /// Why the values the reads so far evaluated break nothing, where one is what an op

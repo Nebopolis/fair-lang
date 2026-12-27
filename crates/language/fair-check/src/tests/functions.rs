@@ -756,12 +756,56 @@ fn nothing_breaks_at_an_input_that_a_contract_rules_out_by_calling_itself() {
         "rule r must then ∀ n ∈ evens · n ≠ 1001",
         "fn kept(n: evens) → int ∈ int where self = n ∧ self ≠ 1",
         "fn kept(l: list[evens]) → bool ∈ bool where self ∧ 1 ∉ l",
+        // It rules the input out in each state.
+        "var x: int\nfn odd(n: int) → bool ∈ bool where (\n  \
+         (n = 0 ⇒ ¬ self) ∧ (n > 0 ⇒ (self ⇔ ¬ odd(n - 1))) ∧ (x > 7 ⇒ n ≠ 0 ∨ ¬ self)\n)\n\
+         fn kept(n: (int where self ≥ 0 ∧ odd(self))) → int ∈ int where self = n ∧ self ≠ 2",
+        // A rule, or another contract, says what the call it comes to gives.
+        "fn down(n: int) → int ∈ int where n > 10 ⇒ self = down(n - 1)\n\
+         rule r_down must then ∀ n ∈ int · n > 20 ∧ n < 30 ⇒ down(n) = 0\n\
+         fn kept(n: (int where down(self) = 7)) → int ∈ int where self = n ∧ self ≠ 41",
+        "fn down(n: int) → int ∈ int where n > 10 ⇒ self = down(n - 1)\n\
+         fn is_low(n: int) → bool ∈ bool where down(n) = 0 ∨ ¬ self\n\
+         rule r_low must then ∀ n ∈ int · n > 20 ∧ n < 30 ⇒ is_low(n)\n\
+         fn kept(n: (int where down(self) = 7)) → int ∈ int where self = n ∧ self ≠ 41",
+        // Each call takes one of twice the size, without end.
+        "fn grown(t: text) → int ∈ int where self = grown(t ++ \"a\" ++ t)\n\
+         rule r must then ∀ t ∈ (text where grown(self) = 9) · t ≠ \"b\"",
     ] {
         let found = told(&format!("{EVEN}{stated}\n"));
         assert!(
             found.iter().all(|(code, _)| code != "steps.breaks"),
             "{found:?}"
         );
+    }
+}
+
+#[test]
+fn a_break_is_named_where_a_contract_that_does_not_bear_on_it_is_not_told() {
+    for (stated, input) in [
+        // No small result meets it.
+        (
+            "fn made(h: int) → int ∈ int where self = cost(h) × 1000 + 1",
+            "`a.r.n` = 4",
+        ),
+        // It is read at no one type.
+        (
+            "fn beside[T](n: int, t: T) → int ∈ int where self = cost(n) + 1",
+            "`a.r.n` = 4",
+        ),
+    ] {
+        let found = told(&format!(
+            "fn cost(n: int) → int ∈ int where self ≥ n\n{stated}\n\
+             rule r must then ∀ n ∈ (int where cost(self) = 9) · n ≠ 4\n"
+        ));
+        let breaks: Vec<_> = found
+            .iter()
+            .filter(|(code, _)| code == "steps.breaks")
+            .collect();
+        let [(_, words)] = &breaks[..] else {
+            panic!("one break beside {stated}, not {found:?}");
+        };
+        assert!(words.contains(input), "{words}");
     }
 }
 
