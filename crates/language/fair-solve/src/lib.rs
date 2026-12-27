@@ -45,7 +45,6 @@ mod axiom;
 mod build;
 mod computed;
 mod data;
-mod dbg;
 mod decimal;
 mod difference;
 mod engine;
@@ -76,6 +75,7 @@ pub use build::{Builds, Closed, Computes, Diagram, SeqCounted, SetFiltered, Stat
 pub use engine::{Asks, Engine, Question};
 pub use model::Model;
 pub use profile::{SearchStats, SearchTrace};
+pub use read_off::{ReadAs, ReadsOf};
 pub use store::data::Data;
 pub use store::handle::{Narrow, Term};
 pub use store::node::Unfolds;
@@ -84,6 +84,5 @@ pub use store::sort::{
     MapSort, Number, Operand, RatS, SeqS, SeqSort, SetS, SetSort, Sort, SortTag, Sorted, Sx, TimeS,
 };
 pub use store::value::{DataValue, Opaque, Value};
-pub use read_off::{ReadAs, ReadsOf};
 pub use termed::{Keys, ReadsLetters, Termed};
 pub use theory::DEFAULT_BUDGET;

@@ -114,21 +114,6 @@ fn nearest<K: Clone + Eq + Hash>(
 }
 
 impl<'s> Question<'s> {
-    pub(crate) fn tell_model<K: Clone + Eq + Hash>(&self, engine: &Engine<'s, K>, model: &Valuation) {
-        let (givens, goal, _) = self.asked();
-        let mut eval = Eval::new(engine.store, model);
-        eprintln!("MODEL of {}", crate::dbg::told(engine.store, goal).chars().take(300).collect::<String>());
-        for one in givens.iter().chain([&goal]) {
-            let value = eval.of::<BoolS>(*one);
-            let text = crate::dbg::told(engine.store, *one);
-            let is_said = std::env::var("FAIR_TELL").is_ok_and(|said| text.contains(&said));
-            if value != Ok(true) || is_said { eprintln!("  {value:?} {}", text.chars().take(9000).collect::<String>()); }
-        }
-        for t in cone(engine.store, goal) {
-            if engine.store.get(t).free.is_empty() { eprintln!("  VAL {} = {:?}", crate::dbg::told(engine.store, t).chars().take(120).collect::<String>(), eval.value(t).map(|v| format!("{v:?}").chars().take(160).collect::<String>())); }
-        }
-    }
-
     /// The goal asked of few of the givens for at most `most` of the
     /// question's work: proved from those told, or refuted by a model of
     /// those told that holds each one untold. None where the rounds end with
@@ -148,7 +133,6 @@ impl<'s> Question<'s> {
         let mut told: Vec<Untold> = Vec::new();
         let mut read = cone(engine.store, goal);
         let mut open: Option<Question<'s>> = None;
-        if std::env::var_os("FAIR_TELL").is_some() { eprintln!("GOAL {}", crate::dbg::told(engine.store, goal).chars().take(300).collect::<String>()); }
         loop {
             let left = budget.remaining().saturating_sub(end);
             if left == 0 {
@@ -189,7 +173,6 @@ impl<'s> Question<'s> {
             next.sort_unstable();
             for at in next.into_iter().rev() {
                 let one = untold.remove(at);
-                if std::env::var_os("FAIR_TELL").is_some() { eprintln!("TOLD left={left} {}", crate::dbg::told(engine.store, one.holds).chars().take(1600).collect::<String>()); }
                 read.extend(cone(engine.store, one.holds));
                 told.push(one);
             }

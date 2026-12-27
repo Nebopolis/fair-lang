@@ -1244,7 +1244,11 @@ impl<K: Clone + Eq + Hash> Store<K> {
             if data.tag() == Some(read) {
                 return self.variant_tag(&data, place);
             }
-            let at = data.variants().get(place)?.iter().position(|own| *own == read);
+            let at = data
+                .variants()
+                .get(place)?
+                .iter()
+                .position(|own| *own == read);
             if let Some(at) = at {
                 return args.get(at).copied();
             }

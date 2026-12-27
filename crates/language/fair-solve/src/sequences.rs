@@ -1028,7 +1028,6 @@ impl Refines for Sequences {
                 continue;
             };
             let view = view_of(seq)?;
-            if std::env::var_os("FAIR_TELL").is_some() { eprintln!("  LISTED {} have={have:?} elements={elements:?} view={:?}", crate::dbg::told(store, set).chars().take(60).collect::<String>(), view.elements); }
             for (at, element) in elements.iter().enumerate() {
                 if !have.contains(element) {
                     let sym = symbolic_place(store, held, seq, at, &mut view_of)?;

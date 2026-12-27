@@ -10,6 +10,7 @@ use std::hash::Hash;
 use crate::answer::{Defect, Unanswered};
 use crate::engine::Engine;
 use crate::linear::Linear;
+use crate::store::handle::Term;
 use crate::store::head::{Combine, SeqOp, SetOp, Symbol};
 use crate::store::node::Node;
 use crate::store::sort::held::{AnySort, FinValue, FnSym, MapSort, SetSort, Sort};
@@ -17,7 +18,6 @@ use crate::store::sort::{BoolS, SortForm, Sorted, Sx, TermId};
 use crate::store::term::Store;
 use crate::store::value::Value;
 use crate::termed::{bounded, number};
-use crate::store::handle::Term;
 
 /// The most terms stated beside one part that are read.
 const STATED: usize = 4;
@@ -57,12 +57,8 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
             facts: Vec::new(),
             bound: BOUND,
         };
-        let (of, least) = (of.id(), least.map(|least| least.id()));
+        let (of, least) = (of.id(), least.map(Term::id));
         let picks = reading.picked(asked.id(), Part { of, least })?;
-        if std::env::var_os("FAIR_DUMP").is_some() {
-            eprintln!("ASKED of v{}: {}\n", of.index(), crate::dbg::told(self.store, asked.id()));
-            for fact in picks.iter().flatten() { eprintln!("  PICK {}\n", crate::dbg::told(self.store, *fact)); }
-        }
         let Some(picks) = picks else {
             return Ok(None);
         };
@@ -153,6 +149,7 @@ pub struct ReadsOf<'s> {
 
 impl<'s> ReadsOf<'s> {
     /// What reads `of`. None where that is no variable.
+    #[must_use]
     pub fn variable<K: Clone + Eq + Hash>(
         engine: &Engine<'s, K>,
         of: Term<'s>,
@@ -305,7 +302,9 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
             }
             for (nth, part) in parts.iter().enumerate() {
                 if done.is_none() {
-                    done = self.by_member(*part, (&said, false), deep)?.map(|term| (nth, term));
+                    done = self
+                        .by_member(*part, (&said, false), deep)?
+                        .map(|term| (nth, term));
                 }
             }
             for (nth, part) in parts.iter().enumerate() {
@@ -313,15 +312,11 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
                     done = self.by_case(*part, &said, deep)?.map(|term| (nth, term));
                 }
             }
-            let (nth, term) = match done {
-                Some(done) => done,
-                None => match parts[0].least.or_else(|| self.plain(parts[0].of)) {
-                    Some(least) => (0, least),
-                    None => {
-                        self.open = around;
-                        return Ok(None);
-                    }
-                },
+            let least = parts[0].least;
+            let done = done.or_else(|| Some((0, least.or_else(|| self.plain(parts[0].of))?)));
+            let Some((nth, term)) = done else {
+                self.open = around;
+                return Ok(None);
             };
             let part = parts.remove(nth);
             asked = self.store.subst(asked, part.of, term)?;
@@ -462,8 +457,11 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
                         }
                     }
                     Node::And(and) => {
-                        let parts: Vec<TermId> =
-                            and.parts().iter().map(|part| self.store.not(*part)).collect();
+                        let parts: Vec<TermId> = and
+                            .parts()
+                            .iter()
+                            .map(|part| self.store.not(*part))
+                            .collect();
                         match self.split(&said, &parts, &mut reads) {
                             Some(each) => todo.extend(each),
                             None => found.push(said),
@@ -528,7 +526,10 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
     /// That `member` is in `set`, by the sets it is made of where those read what is
     /// open.
     fn member_in(&mut self, member: TermId, set: TermId, reads: &mut Reads<'_>) -> TermId {
-        let app = self.store.app(set).map(|app| (app.head(), app.args().to_vec()));
+        let app = self
+            .store
+            .app(set)
+            .map(|app| (app.head(), app.args().to_vec()));
         match app {
             Some((Symbol::Set(SetOp::Combined(how)), args)) if reads.is(self.store, set) => {
                 let a = self.member_in(member, args[0], reads);
@@ -599,7 +600,10 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
         let is_made = match sort.0 {
             SortForm::Set(_) | SortForm::Map(_) => true,
             SortForm::Seq(seq) => self.store.element_of(seq) != Sort::CHAR,
-            SortForm::Any(_) => self.store.data(sort).is_some_and(|data| data.tag().is_some()),
+            SortForm::Any(_) => self
+                .store
+                .data(sort)
+                .is_some_and(|data| data.tag().is_some()),
             _ => false,
         };
         let Some(holds) = self.of_part(of, said).filter(|_| !is_made) else {
@@ -644,11 +648,7 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
     }
 
     /// Each value that `holds` has `of` be, with the condition under which it does.
-    fn musts(
-        &mut self,
-        of: TermId,
-        holds: TermId,
-    ) -> Result<Vec<(TermId, TermId)>, Unanswered> {
+    fn musts(&mut self, of: TermId, holds: TermId) -> Result<Vec<(TermId, TermId)>, Unanswered> {
         let holds = self.store.read_made(holds)?;
         let around = self.open.clone();
         if !self.open.contains(&of) {
@@ -712,12 +712,7 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
     /// Picks the list `part` place by place, where its length is stated: each place holds
     /// the first value stated of it with which what is said there holds. False where
     /// its length or no value of it is stated.
-    fn by_place(
-        &mut self,
-        part: Part,
-        said: &[Said],
-        deep: usize,
-    ) -> Result<bool, Unanswered> {
+    fn by_place(&mut self, part: Part, said: &[Said], deep: usize) -> Result<bool, Unanswered> {
         let Some((Keyed { of, keys, .. }, item)) = self.keyed(part.of)? else {
             return Ok(false);
         };
@@ -776,10 +771,7 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
             holds = self.store.subst(holds, is_past, no)?;
         }
         self.context.extend(number(self.store, at));
-        let mut values = self.drawn_at((value, holds), at)?;
-        if values.is_empty() {
-            values = self.values((holds, value), deep)?;
-        }
+        let values = self.values((holds, value), deep)?;
         let held = self.first_met(value, holds, &values)?;
         self.context.pop();
         let is_long = self.store.same(length, count)?;
@@ -790,8 +782,10 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
             // Where nothing is said of what it holds, any value is held.
             return Ok(self.store.truth_of(holds) == Some(true));
         };
-        self.of_each_member((of, keys), (held, at), count)?;
-        let last = self.store.linear(count).plus(&Linear::constant(1.into()), (-1).into())?;
+        let last = self
+            .store
+            .linear(count)
+            .plus(&Linear::constant(1.into()), (-1).into())?;
         let last = self.store.num(last);
         let set = self.store.set_sort(Sort::INT);
         let places = self.store.set_op(SetOp::range(set), &[zero, last]);
@@ -1022,8 +1016,8 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
                 _ => {}
             }
             for term in pairs {
-                let is_closed = (self.store.get(term).free.iter())
-                    .all(|number| self.context.contains(number));
+                let is_closed =
+                    (self.store.get(term).free.iter()).all(|number| self.context.contains(number));
                 let is_of = self.store.sort(term) == self.store.sort(of);
                 if is_closed && is_of && !all.is(self.store, term) && !found.contains(&term) {
                     found.push(term);
@@ -1514,8 +1508,11 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
             let parts = Store::<K>::parts(&node);
             todo.extend(parts.into_iter().map(|part| (part, inner.clone())));
         }
-        for input in self.inputs.clone() {
-            self.near_in(input, &mut Vec::new(), DEEP, &mut near)?;
+        // Where what is asked names none, all that the inputs hold of its type.
+        if near.sets.is_empty() && near.keys.is_empty() && near.drawn.is_empty() {
+            for input in self.inputs.clone() {
+                self.near_in(input, &mut Vec::new(), DEEP, &mut near)?;
+            }
         }
         Ok(self.union(near))
     }
@@ -1596,7 +1593,11 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
             if !near.keys.contains(&term) {
                 near.keys.push(term);
             }
-        } else if !near.drawn.iter().any(|(one, of)| *one == term && *of == read) {
+        } else if !near
+            .drawn
+            .iter()
+            .any(|(one, of)| *one == term && *of == read)
+        {
             near.drawn.push((term, read));
         }
     }

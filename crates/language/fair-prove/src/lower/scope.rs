@@ -1324,10 +1324,6 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         }))
     }
 
-    pub(crate) fn told(&self, holds: &Truth<'m, 's>) -> String { holds.as_ref().map_or_else(|_| "err".into(), |t| self.engine.told(*t)) }
-
-    pub(crate) fn work_left(&self) -> u64 { self.work_budget }
-
     /// That `gives` is a value read off what `asked` states of it at any inputs, which
     /// some value is whatever those are, with each statement of `asked`. It is so only
     /// where the truth given back holds, so other questions of `gives` stay open.
@@ -1358,7 +1354,10 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
             self.give(Source::Built, Ok(pick));
         }
         let each = read.left.into_iter();
-        Ok(Some(each.map(|one| Ok(self.engine.implies(is_picked, one))).collect()))
+        Ok(Some(
+            each.map(|one| Ok(self.engine.implies(is_picked, one)))
+                .collect(),
+        ))
     }
 
     /// Each value that reads the inputs alone that `asked` sets beside `gives`.

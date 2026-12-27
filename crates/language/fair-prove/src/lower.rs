@@ -172,12 +172,12 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         &mut self.domain
     }
 
-    /// Whether the goal is asked the first way, with the least said of it.
     /// Whether each body is read in place.
     pub(crate) fn is_whole(&self) -> bool {
         self.domain.pass == Pass::Whole
     }
 
+    /// Whether the goal is asked the first way, with the least said of it.
     pub(crate) fn is_first(&self) -> bool {
         self.domain.share.texts == Texts::Opaque
     }
@@ -325,6 +325,15 @@ const FIRST_PART: u64 = 4;
 /// which the first time finds: one in this many.
 const ANSWERS_REST: u64 = 3;
 
+/// The part of the work where answers are sought that the pass with bodies held has:
+/// one in this many.
+const HELD_PART: u64 = 3;
+
+/// The part of its work that a pass where answers are sought may build terms with while
+/// it reads what is asked: one in this many. What takes more leaves too little work to
+/// find one.
+const BUILDING_PART: u64 = 4;
+
 /// How a pass reads what a type asks of a text.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Texts {
@@ -388,7 +397,9 @@ struct Spent {
 }
 
 /// What `ask` says in the pass with bodies held, or, where that is not final,
-/// in the one with each read in place, and what came of the work of `share`.
+/// in the one with each read in place, and what came of the work of `share`. Where
+/// answers are sought the first has a part of the work alone, since an answer is read
+/// off only where each body is read in place.
 fn in_passes<'m, T: Settles>(
     within: &'m Interpreted,
     (share, seeks): (Share, Seeks),
@@ -397,17 +408,18 @@ fn in_passes<'m, T: Settles>(
 ) -> (T, Spent) {
     let texts = share.texts;
     if seeks == Seeks::Answers {
-        let parts = std::env::var("FAIR_X").ok().and_then(|x| x.parse::<u64>().ok()).unwrap_or(2);
-        let first = share.work / parts;
+        let of = |work: u64| Share {
+            building: work / BUILDING_PART,
+            ..Share::new(work, texts)
+        };
+        let first = share.work / HELD_PART;
         let rest = share.work - first;
-        let of = std::env::var("FAIR_B").ok().and_then(|x| x.parse::<u64>().ok()).unwrap_or(1);
-        let few = |work: u64| Share { building: work / of, ..Share::new(work, texts) };
-        let (held, _, spent) = asked(within, Pass::Held, few(first), verify_return, ask);
+        let (held, _, spent) = asked(within, Pass::Held, of(first), verify_return, ask);
+        let left = spent.left + rest;
         if held.settles() {
-            return (held, Spent { left: spent.left + rest, ..spent });
+            return (held, Spent { left, ..spent });
         }
-        let share = few(spent.left + rest);
-        let (whole, _, spent) = asked(within, Pass::Whole, share, verify_return, ask);
+        let (whole, _, spent) = asked(within, Pass::Whole, of(left), verify_return, ask);
         return (whole, spent);
     }
     let (held, holding, spent) = asked(within, Pass::Held, share, verify_return, ask);

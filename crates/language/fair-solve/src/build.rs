@@ -196,9 +196,6 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         Sx::new(self.store.implies(a.id(), b.id()))
     }
 
-    #[doc(hidden)]
-    pub fn told(&self, a: Sx<'s, BoolS>) -> String { crate::dbg::told(self.store, a.id()) }
-
     /// That two terms are one value. An int and a rational are compared
     /// as numbers.
     ///
@@ -213,7 +210,6 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         if !self.store.sort(a).meets(self.store.sort(b)) {
             return Err(Error::WRONG_SORT.into());
         }
-        
         Ok(Sx::new(self.store.same(a, b)?))
     }
 
@@ -1509,15 +1505,10 @@ impl<'s> Question<'s> {
         });
         let end = self.remaining_budget() - most;
         let mut computes = Caller(computes);
-        let first = most.div_ceil(std::env::var("FAIR_W").ok().and_then(|w| w.parse().ok()).unwrap_or(WHOLE_PART));
+        let first = most.div_ceil(WHOLE_PART);
         self.fell_short = false;
         let why = match self.check_budgeted(engine, &mut computes, Some(first)) {
-            Ok(answer) => {
-                if let (true, Answer::Refuted(model)) = (std::env::var_os("FAIR_TELL").is_some(), &answer) {
-                    self.tell_model(engine, model);
-                }
-                return answer;
-            }
+            Ok(answer) => return answer,
             Err(why) => why,
         };
         self.fell_short = matches!(why, Unanswered::Withheld(why) if why.is_search_limit());

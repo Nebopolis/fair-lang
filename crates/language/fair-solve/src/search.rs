@@ -661,48 +661,7 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
             (Some(ends), ..) => ends,
             (None, false, _) => Unknown::limit(Limit::Interface).into(),
             (None, true, false) => self.computed.most().into(),
-            (None, true, true) => {
-                if let (true, Some(model)) = (std::env::var_os("FAIR_TELL").is_some(), &self.state.last_read) {
-                    let holds = |lit: Lit| fails(acts, !lit);
-                    let mut eval = Eval::new(self.store, model);
-                    eprintln!("DEFECT holds={:?}", read.reads.holds());
-                    for t in self.holds {
-                        let value = eval.of::<crate::store::sort::BoolS>(*t);
-                        if value != Ok(true) {
-                            eprintln!("  FAILS {value:?} {}", crate::dbg::told(self.store, *t).chars().take(200).collect::<String>());
-                            if let crate::store::node::Node::Every(every) = self.store.get(*t).node.clone() {
-                                let Ok(Value::Set(all)) = eval.value(every.set()) else { continue };
-                                for val in all {
-                                    for part in self.store.conjuncts(every.body()) {
-                                        let at = eval.holds_at(every.var(), val.clone(), part);
-                                        if at != Ok(true) { eprintln!("    AT {val:?} {at:?} {}", crate::dbg::told(self.store, part).chars().take(600).collect::<String>()); }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    let mut lits: Vec<(TermId, Lit)> = self.tree.lits.iter().map(|(t, l)| (*t, *l)).collect();
-                    lits.sort_by_key(|(t, _)| t.index());
-                    for (t, lit) in lits {
-                        let said = if holds(lit) { true } else if holds(!lit) { false } else { continue };
-                        let value = eval.of::<crate::store::sort::BoolS>(t);
-                        if value != Ok(said) && read.reads.term(t)
-                            && let crate::store::node::Node::Every(every) = self.store.get(t).node.clone()
-                            && let Ok(set) = eval.value(every.set())
-                        {
-                            eprintln!("  SET {set:?}");
-                            for u in self.tree.equality().terms() {
-                                if self.store.sort(u) == self.store.sort(every.var()) {
-                                    let class = self.tree.equality().node_of(u).map(|n| self.tree.equality().class(n));
-                                    eprintln!("    TERM class={class:?} {:?} = {}", eval.value(u), crate::dbg::told(self.store, u).chars().take(150).collect::<String>());
-                                }
-                            }
-                        }
-                        if value != Ok(said) { eprintln!("  APART said={said} eval={value:?} reads={} {}", read.reads.term(t), crate::dbg::told(self.store, t).chars().take(500).collect::<String>()); }
-                    }
-                }
-                return Ok(None);
-            }
+            (None, true, true) => return Ok(None),
         };
         self.state.rounds += 1;
         if self.state.rounds > self.max_rounds {
