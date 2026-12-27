@@ -166,6 +166,47 @@ fn a_check_from_what_one_before_a_change_showed_is_the_same() {
 }
 
 #[test]
+fn a_contract_the_check_cannot_answer_for_is_not_asked_again_until_it_changes() {
+    let std = std_loaded();
+    let of = |then: &str| {
+        let text = format!(
+            "# fair\nfn told(t: text) → text ∈ text\n\
+            fn untold(t: text) → text ∈ text where told(self) = {then}\n"
+        );
+        load(&std, &[("a.fair", &text)])
+    };
+    let is_open = |design: &Design| {
+        let rows = design.ledger().rows().iter();
+        let open = rows.filter(|row| matches!(row.outcome(), RowOutcome::Undecided(_)));
+        open.map(|row| (row.at.to_string(), row.reason().is_some()))
+            .collect::<Vec<_>>()
+    };
+    let first = of("t");
+    let open = is_open(&first);
+    assert_eq!(open.len(), 1, "{open:?}");
+    let held = (first.ledger().rows().iter())
+        .filter(|row| matches!(row.outcome(), RowOutcome::Holds(_)))
+        .count();
+    // The one left open is taken beside those that hold and are not evaluated.
+    let same = of("t");
+    let taken = is_the_same_since(&first, &same, "nothing changed");
+    let changed = is_the_same_since(&first, &of("t ++ t"), "its contract changed");
+    assert!(0 < taken && taken <= held + 1, "{taken} of {held}");
+    assert!(changed < taken, "{changed} of {taken}");
+    let none = "# fair\nfn told(t: text) → text ∈ text\n";
+    let none = load(&std, &[("a.fair", none)]);
+    let without = is_the_same_since(
+        &none,
+        &load(
+            &std,
+            &[("a.fair", "# fair\nfn told(t: text) → text ∈ text\n")],
+        ),
+        "no contract",
+    );
+    assert_eq!(taken, without + 1);
+}
+
+#[test]
 fn a_goal_takes_nothing_from_another_that_had_its_name() {
     let std = std_loaded().deciding_by(four_at_once);
     let [holds, breaks] = ["n + 1 > n", "n > 2"]

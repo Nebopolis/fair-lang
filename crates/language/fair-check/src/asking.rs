@@ -16,7 +16,7 @@ use crate::deliver::Deliver;
 use crate::finding::Findings;
 use crate::items::CheckRoles;
 use crate::layer::Cx;
-use crate::ledger::{HeldBy, Row};
+use crate::ledger::{Before, Row};
 use crate::oblige::{Entry, GoalDraft};
 use crate::run::{Drafted, EachBelow, ImpactSelection, Proving, Reach};
 use crate::suite;
@@ -70,20 +70,20 @@ impl<'m, D: HoldsDelivered + ?Sized> Asking<'m, D> {
     }
 
     /// The whole check, its goals decided by `each` with work and timeline
-    /// `limits` for each. A goal that `held` has by its row holds as an earlier
-    /// check decided, and is not asked.
+    /// `limits` for each. A goal that `before` has by its row stands as an earlier
+    /// check found it, and is not asked.
     #[must_use]
     pub fn checked(
         self,
         limits: ProverLimits,
         each: EachBelow,
-        held: impl IntoIterator<Item = (usize, HeldBy)>,
+        before: impl IntoIterator<Item = (usize, Before)>,
     ) -> ModelCheck<'m, D> {
         let within = self.design.interpreted();
         let found = (self.findings.into_found(), self.costs);
         let mut draft = Drafted::over(within, Proving::within(limits, each), found, self.entries);
-        for (row, by) in held {
-            draft.holds(row, by);
+        for (row, before) in before {
+            draft.stands(row, before);
         }
         draft.checked(self.design, each)
     }
