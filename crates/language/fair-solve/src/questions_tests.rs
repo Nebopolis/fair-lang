@@ -1657,6 +1657,35 @@ fn two_values_of_records_nested_ten_deep_whose_fields_agree_are_equal() -> Teste
 }
 
 #[test]
+fn a_record_unlike_a_made_one_differs_from_it_in_a_record_it_holds() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let (outer, inner) = (e.opaque_sort(), e.opaque_sort());
+        let (holding, counting) = (e.family(), e.family());
+        let holds = e.function(holding, &[Sort::from(outer)], Sort::from(inner));
+        let counts = e.function(counting, &[Sort::from(inner)], Sort::INT);
+        e.data(outer, &Data::Record(vec![holds]))?;
+        e.data(inner, &Data::Record(vec![counts]))?;
+        // No fact reads what `x` holds, and nothing tells the two apart but that.
+        let zero = e.int(0);
+        let least = e.make(inner, 0, &[zero.into()])?;
+        let made = e.make(outer, 0, &[least.into()])?;
+        let x = e.var(outer, Key::Owner(0));
+        let same = e.same(x, made)?;
+        let (apart, never) = (e.not(same), e.truth(false));
+        let Answer::Refuted(model) = ask(e, &asks, &[apart], never, &mut ())? else {
+            panic!("a record that holds another count is unlike it");
+        };
+        assert_ne!(e.value(&model, x.into())?, e.value(&model, made.into())?);
+        // It is like it where what it holds is.
+        let held = e.apply(holds, &[x.into()])?;
+        let alike = e.same(held, least)?;
+        let answer = ask(e, &asks, &[apart, alike], never, &mut ())?;
+        assert!(matches!(answer, Answer::Proved(_)), "{answer:?}");
+        Ok(())
+    })
+}
+
+#[test]
 fn a_value_whose_fields_reach_it_again_ends_in_a_finite_variant() -> Tested {
     Engine::<Key>::with(|e, asks| {
         // Two variants, the first holding one of its own sort and the second

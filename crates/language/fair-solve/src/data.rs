@@ -164,6 +164,32 @@ impl DataTheory {
         out
     }
 
+    /// The facts of the data terms the question reads that the model holds
+    /// apart and that are one value however far down they are read. Their own
+    /// fields may be told apart by data in them alone, which has no term yet.
+    pub(crate) fn alike_whole<K: Clone + Eq + Hash>(
+        &mut self,
+        store: &Store<K>,
+        model: &Valuation,
+        reads: &Reads,
+        mut terms: Vec<TermId>,
+    ) -> Result<Vec<Axiom>, Unanswered> {
+        terms.retain(|t| reads.term(*t) && store.data(store.sort(*t)).is_some());
+        terms.sort_unstable();
+        let mut eval = Eval::new(store, model);
+        let (mut met, mut found) = (self.tied.meet(), Vec::new());
+        for t in terms {
+            let whole = eval.whole(t)?;
+            if let Some(alike) = met.alike(t, store.sort(t), whole)
+                && eval.value(alike.0)? != eval.value(alike.1)?
+            {
+                found.push(alike);
+            }
+        }
+        let tied = found.into_iter().map(|alike| self.tied.tie(alike));
+        Ok(tied.map(|Alike(a, b)| Axiom::Extensional(a, b)).collect())
+    }
+
     /// Pairs of data terms previously tied by [`Axiom::Extensional`].
     pub(crate) fn extensional_pairs(&self) -> impl Iterator<Item = Alike> + '_ {
         self.tied.pairs()
