@@ -621,11 +621,8 @@ impl Drafted {
                 let Ok(sig) = layer.signed().sigs().of(method) else {
                     return Drafted::leaf(Reach::NOTHING, Reach::NOTHING);
                 };
-                let callable = match layer.bodies().open(Callable::Method(method)) {
-                    Ok(Some(callable)) => callable,
-                    Ok(None) | Err(_) => {
-                        return Drafted::leaf(own(&sig.params), Reach::NOTHING);
-                    }
+                let Ok(Some(callable)) = layer.bodies().open(Callable::Method(method)) else {
+                    return Drafted::leaf(own(&sig.params), Reach::NOTHING);
                 };
                 Drafted::of_body(layer, symbol, callable.root(), || own(&sig.params))
             }
