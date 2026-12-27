@@ -1751,7 +1751,7 @@ impl<'m> Declared<'m, kind::Rule> {
         };
         let body = self.model.bodies().view(of).map(|viewed| viewed.opened());
         let body = body.and_then(Result::ok);
-        let roots = body.iter().flat_map(|body| body.roots());
+        let roots = body.iter().flat_map(crate::term::Opened::roots);
         let terms = (contract.when().into_iter())
             .chain([contract.then()])
             .chain(roots);
