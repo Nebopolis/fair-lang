@@ -751,11 +751,11 @@ fn a_contract_is_no_break_where_what_it_calls_decides_whether_one_meets_it() {
 }
 
 #[test]
-fn a_contract_no_value_meets_is_listed_as_a_note() {
+fn a_contract_no_value_meets_fails_the_check() {
     let design = Design::load("fn odd_one(n: int) → int ∈ int where self > n ∧ self < n\n");
     let checked = design.checked();
     let weighs: Vec<_> = checked.findings().map(|shown| shown.severity()).collect();
-    assert_eq!(weighs, [fair_base::Severity::NOTE]);
+    assert_eq!(weighs, [fair_base::Severity::ERROR]);
 }
 
 #[test]
