@@ -741,6 +741,48 @@ fn a_contract_is_no_break_at_an_input_that_another_contract_rules_out() {
     }
 }
 
+/// Whether a number is even, by whether the one before it is.
+const EVEN: &str = "fn even(n: int) → bool ∈ bool where (\n  \
+    (n = 0 ⇒ self) ∧ (n > 0 ⇒ (self ⇔ ¬ even(n - 1)))\n)\n\
+    type evens = int where self ≥ 0 ∧ even(self)\n";
+
+#[test]
+fn nothing_breaks_at_an_input_that_a_contract_rules_out_by_calling_itself() {
+    for stated in [
+        "rule r must then ∀ n ∈ evens · n ≠ 1",
+        // Four calls further on.
+        "rule r must then ∀ n ∈ evens · n ≠ 5",
+        // Too many calls to follow.
+        "rule r must then ∀ n ∈ evens · n ≠ 1001",
+        "fn kept(n: evens) → int ∈ int where self = n ∧ self ≠ 1",
+        "fn kept(l: list[evens]) → bool ∈ bool where self ∧ 1 ∉ l",
+    ] {
+        let found = told(&format!("{EVEN}{stated}\n"));
+        assert!(
+            found.iter().all(|(code, _)| code != "steps.breaks"),
+            "{found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_break_is_named_at_an_input_that_a_contract_allows_by_calling_itself() {
+    for (stated, input) in [
+        ("rule r must then ∀ n ∈ evens · n ≠ 2", "`a.r.n` = 2"),
+        (
+            "fn kept(n: evens) → int ∈ int where self = n ∧ self ≠ 2",
+            "`a.kept.n` = 2",
+        ),
+    ] {
+        let found = told(&format!("{EVEN}{stated}\n"));
+        let [(code, words)] = &found[..] else {
+            panic!("one break of {stated}, not {found:?}");
+        };
+        assert_eq!(code, "steps.breaks");
+        assert!(words.contains(input), "{words}");
+    }
+}
+
 #[test]
 fn a_contract_is_no_break_where_what_it_calls_decides_whether_one_meets_it() {
     let found = told(

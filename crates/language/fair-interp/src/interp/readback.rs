@@ -24,7 +24,7 @@ use fair_types::kind::TyId;
 use fair_value::{EvalValue, Evaluated, Interim, NoValue, Partial, Value};
 
 use super::atom::{Atom, AtomOf};
-use super::case::{Allowed, Gave};
+use super::case::Gave;
 use super::handles::{CallAt, CallCheck, Entity, HeldRule, Unmeant, Why};
 use super::machine::PairTaken;
 use super::recorded::{Filled, Recorded};
@@ -163,22 +163,28 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
         std::mem::take(&mut self.unstated)
     }
 
-    /// Whether what the design states of the calls no body gives that the reads
-    /// so far evaluated rules out what the model gives them.
+    /// Whether functions the design allows are found to give the calls no body gives
+    /// that the reads so far evaluated what the model gives them. Where the goal is asked
+    /// without what is stated of those, that is not asked.
     #[must_use]
-    pub fn calls_ruled_out(&self) -> bool {
+    pub fn calls_are_allowed(&self) -> bool {
         let but = match self.session.trusted {
-            None | Some(Trusted::Shown) => return false,
+            None | Some(Trusted::Shown) => return true,
             Some(Trusted::Besides(rule)) => Some(rule),
             Some(Trusted::Std | Trusted::Interfaces | Trusted::All | Trusted::Promises) => None,
         };
+        self.are_allowed(but)
+    }
+
+    /// The same, by all that is stated of them but the rule `but`.
+    fn are_allowed(&self, but: Option<RuleId>) -> bool {
         let within = self.session.within;
         let reads_state = |of: &ReadBy| {
             (of.callable()).is_none_or(|callable| within.laws().reads_state(callable))
         };
         let gave = self.gave.iter().filter(|(of, ..)| !reads_state(of));
         let gave: Vec<Gave> = gave.cloned().collect();
-        super::case::allowed(within, &gave, but) == Allowed::Cannot
+        super::case::are_allowed(within, &gave, but)
     }
 
     /// Why the values the reads so far evaluated break nothing, where one is what an op
@@ -452,7 +458,8 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
     }
 
     /// The value the model gives each input of `of`, as a message names it, where it gives
-    /// each one, and one of its type.
+    /// each one, and one that is of its type by calls that the design allows to give what
+    /// they give there.
     pub fn taken_by(
         &mut self,
         of: Declared<'m, kind::CallableDecl>,
@@ -466,6 +473,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
             let value = self.session.memo.fresh.get(&input_atom(*param))?;
             inputs.push(self.model.value(value)?);
         }
+        let gave = std::mem::take(&mut self.gave);
         let (mut eval, mut w) = self.second();
         for (value, ty) in inputs.iter().zip(takes) {
             let value = Meant::known(Interim::from(value.clone()), ty);
@@ -476,6 +484,10 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
                 return None;
             }
         }
+        if !self.are_allowed(None) {
+            return None;
+        }
+        self.gave.extend(gave);
         let symbols = model.signed().names().symbols();
         let named = params.iter().zip(inputs).map(|(param, value)| {
             let named = CitedText::new().cite(symbols.path(*param));

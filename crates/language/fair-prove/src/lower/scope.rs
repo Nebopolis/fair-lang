@@ -1211,8 +1211,8 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                            model: ModelRead<'_, 'm, 'e, 's>| {
             let witness = confirm(read, model)?;
             // A law is given at the terms the goal has, and may rule the model
-            // out at a value none of them is.
-            if refuting != Refuting::Stated && read.calls_ruled_out() {
+            // out at a value none of them is, such as one a contract calls itself at.
+            if refuting != Refuting::Stated && !read.calls_are_allowed() {
                 return Err(Blocker::Unconfirmed(Loosely::Results).into());
             }
             if let Some(why) = read.held_back() {

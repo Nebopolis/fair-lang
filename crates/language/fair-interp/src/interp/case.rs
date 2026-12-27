@@ -624,21 +624,10 @@ pub enum Asked<'q, 'm> {
 /// A call no body gives at these arguments, and what it gave.
 pub(super) type Gave = (ReadBy, Vec<EvalValue>, EvalValue);
 
-/// Whether functions the design allows give what some calls gave.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Allowed {
-    /// They may, as far as is tried.
-    Can,
-    /// None do.
-    Cannot,
-    /// It is not told.
-    Unread,
-}
-
-/// Whether functions the design allows give the calls `gave` what they gave,
-/// where what is stated of them says more of one call by another: each result
-/// alone meets what is stated of it alone.
-pub(super) fn allowed(within: &Interpreted, gave: &[Gave], but: Option<RuleId>) -> Allowed {
+/// Whether functions the design allows are found to give the calls `gave` what
+/// they gave, as far as is tried, where what is stated of them says more of one
+/// call by another: each result alone meets what is stated of it alone.
+pub(super) fn are_allowed(within: &Interpreted, gave: &[Gave], but: Option<RuleId>) -> bool {
     /// The most steps this takes.
     const STEPS: u64 = 1 << 20;
     /// The largest size it is asked at, where a type has more values.
@@ -646,21 +635,21 @@ pub(super) fn allowed(within: &Interpreted, gave: &[Gave], but: Option<RuleId>) 
     let laws = within.laws();
     let of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
     let Some(linked) = laws.linked(&of, but) else {
-        return Allowed::Unread;
+        return false;
     };
     if linked.iter().all(|one| one.is_of_one_call()) {
-        return Allowed::Can;
+        return true;
     }
     let left = Rc::new(Cell::new(STEPS));
-    let mut found = Allowed::Unread;
+    let mut found = false;
     for size in 1..=LARGEST {
         let mut cases = Cases::of(within, Asked::Calls(gave, but), size, &left);
         let said = std::iter::from_fn(|| cases.next_said()).find(|said| *said != Said::Refused);
         match said {
             _ if cases.unmade().is_some() => return found,
             None if cases.spent() || !cases.gives_each_result() => return found,
-            None => return Allowed::Cannot,
-            Some(Said::Held) => found = Allowed::Can,
+            None => return false,
+            Some(Said::Held) => found = true,
             Some(_) => return found,
         }
         if cases.complete() {
@@ -958,6 +947,18 @@ impl<'q, 'm> Cases<'q, 'm> {
         let Some(at) = linked.iter().map(of_each).collect::<Option<Vec<_>>>() else {
             return Said::Unread;
         };
+        let mut said_at = |one: Linked<'_>, values: &[EvalValue]| {
+            let holds = s.said_at(one, values, &mut w);
+            let holds = s.said_truth(holds, &mut w);
+            if self.refused() || matches!(w.given_holds(), GivenHolds::Refused) {
+                return Said::Refused;
+            }
+            match (holds, w.given_holds()) {
+                (Ok(true), GivenHolds::Holds) => Said::Held,
+                (Ok(false), _) => Said::Refused,
+                _ => Said::Unread,
+            }
+        };
         for (one, each) in linked.iter().zip(at) {
             for nth in 0..each.iter().map(Vec::len).product() {
                 let mut left = nth;
@@ -966,19 +967,31 @@ impl<'q, 'm> Cases<'q, 'm> {
                     left /= of.len();
                     value
                 });
-                let holds = s.said_at(*one, &values.collect::<Vec<_>>(), &mut w);
-                let holds = s.said_truth(holds, &mut w);
-                if self.refused() || matches!(w.given_holds(), GivenHolds::Refused) {
-                    return Said::Refused;
-                }
-                match (holds, w.given_holds()) {
-                    (Ok(true), GivenHolds::Holds) => {}
-                    (Ok(false), _) => return Said::Refused,
-                    _ => return Said::Unread,
+                let said = said_at(*one, &values.collect::<Vec<_>>());
+                if said != Said::Held {
+                    return said;
                 }
             }
         }
-        Said::Held
+        // What a call promises may read further calls, each of which promises the same.
+        let mut told = 0;
+        while !every && !self.spent() {
+            let calls = self.case.calls_given();
+            let Some(further) = calls.get(told..).filter(|further| !further.is_empty()) else {
+                return Said::Held;
+            };
+            told = calls.len();
+            for (of, args) in further {
+                let own = linked
+                    .iter()
+                    .find(|one| matches!(one, Linked::Promise(by) if of.callable() == Some(*by)));
+                let said = own.map_or(Said::Held, |one| said_at(*one, args));
+                if said != Said::Held {
+                    return said;
+                }
+            }
+        }
+        if every { Said::Held } else { Said::Unread }
     }
 
     /// Moves to the next case: false after the last of this size.

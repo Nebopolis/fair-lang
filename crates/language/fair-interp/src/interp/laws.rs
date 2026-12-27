@@ -254,11 +254,11 @@ fn stated(layer: &Modelled) -> Vec<StatedLaw> {
 }
 
 /// What a function or a definition of the design that no body gives
-/// promises of others no body gives.
+/// promises of others no body gives, or of other calls of itself.
 #[derive(Clone, Debug)]
 struct PromiseOfOthers {
     by: Callable,
-    /// The others.
+    /// The others: none where it is of its own calls alone.
     of: Box<[Sym]>,
     /// Whether it is read at given values: no body gives what it is of, which
     /// has no type parameter.
@@ -294,7 +294,7 @@ fn promises_of_others(layer: &Modelled) -> Vec<PromiseOfOthers> {
             said.push((body.params(), body.root()));
         }
         let mut of = layer.given_reads(said.iter().map(|(_, term)| *term), false);
-        of.remove(&by.symbol());
+        let is_of_itself = of.remove(&by.symbol());
         let binds = said.first()?.0.len();
         let generic = symbols.under::<TypeParamId>(Generic::from(by));
         let calls = |(params, term): &(Box<[LocalRef<'_>]>, TermRef<'_>)| term.law_triggers(params);
@@ -307,7 +307,7 @@ fn promises_of_others(layer: &Modelled) -> Vec<PromiseOfOthers> {
             0 => Some(Used::Whole),
             _ => covers(found.collect(), binds).map(Used::At),
         };
-        (!of.is_empty()).then(|| PromiseOfOthers {
+        (is_of_itself || !of.is_empty()).then(|| PromiseOfOthers {
             by,
             of: of.into_iter().collect(),
             is_read: !is_given && generic.is_empty(),

@@ -187,7 +187,8 @@ pub(crate) enum Loosely<'m> {
     /// evaluation with them shows it holds.
     Goal,
     /// The results of the calls no body gives: the solver found values that
-    /// break it, and what else is stated of them rules those results out.
+    /// break it, and no functions that meet all that is stated of them are found to
+    /// give those results.
     Results,
     /// The parts of the step's taking the solver holds true, which
     /// evaluation with its values computes false.
@@ -340,7 +341,7 @@ impl<'m> Blocker<'m> {
                 "the solver found values that break it, and evaluation with them shows it holds",
             ),
             Blocker::Unconfirmed(Loosely::Results) => CitedText::new().text(
-                "the solver found values that break it, and what is stated of the functions with no body it reads rules them out",
+                "the solver found values that break it, and the functions with no body it reads are not found to give what they give there by all that is stated of them",
             ),
             Blocker::Unconfirmed(Loosely::Taking(parts)) => CitedText::new()
                 .text("the solver found values under which ")
