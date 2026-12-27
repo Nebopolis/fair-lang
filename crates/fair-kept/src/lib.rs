@@ -26,18 +26,21 @@ const READ: &str = "read.json";
 /// The file of a check's folder that says what it showed.
 const SHOWN: &str = "shown.json";
 
-/// Which build of the checker answered, as the disk tells its file from another.
+/// Which checker answered.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-struct Build {
-    len: u64,
-    modified: SystemTime,
+#[serde(rename_all = "snake_case")]
+enum Checker {
+    /// One program, as the disk tells its file from another.
+    Program { len: u64, modified: SystemTime },
+    /// Each program built from this source of the checker.
+    Source(String),
 }
 
-impl Build {
-    /// The one that runs.
-    fn this() -> Result<Option<Build>, OsError> {
+impl Checker {
+    /// The program that runs.
+    fn this() -> Result<Option<Checker>, OsError> {
         let program = Disk::real(Program::this()?.path());
-        Ok(Disk::facts(&program)?.map(|facts| Build {
+        Ok(Disk::facts(&program)?.map(|facts| Checker::Program {
             len: facts.len(),
             modified: facts.modified(),
         }))
@@ -47,15 +50,15 @@ impl Build {
 /// What a kept check read, and what read it.
 #[derive(PartialEq, Eq, Debug, Serialize, Deserialize)]
 struct Read {
-    build: Build,
+    checker: Checker,
     sums: TextSums,
 }
 
-/// The checks kept for this user, as this build of the checker reads them.
+/// The checks kept for this user, as this checker reads them.
 #[derive(Clone, Debug)]
 pub struct KeptChecks {
     dir: PathBuf,
-    build: Build,
+    checker: Checker,
 }
 
 /// A folder that does not read, or cannot be written, gives and keeps nothing.
@@ -81,17 +84,28 @@ impl KeptChecks {
         }
     }
 
-    /// Those in `dir`.
+    /// Those in `dir` that this program made.
     ///
     /// # Errors
     /// The file of this program does not read.
     pub fn in_dir(dir: PathBuf) -> Result<Option<KeptChecks>, OsError> {
-        Ok(Build::this()?.map(|build| KeptChecks { dir, build }))
+        Ok(Checker::this()?.map(|checker| KeptChecks { dir, checker }))
+    }
+
+    /// Those in `dir` made by any program whose checker is built from
+    /// `source`, such as the commit of this repository that a program is
+    /// built with. Two sources that check differently have two names.
+    #[must_use]
+    pub fn of_source(dir: PathBuf, source: &str) -> KeptChecks {
+        KeptChecks {
+            dir,
+            checker: Checker::Source(source.to_owned()),
+        }
     }
 
     /// What the check that read the text nearest to that of `design` showed,
     /// the last of those as near. One whose record does not read may be another
-    /// build's, and is passed over.
+    /// checker's, and is passed over.
     ///
     /// # Errors
     /// The folder, or what that check showed, does not read. What does not read
@@ -105,7 +119,7 @@ impl KeptChecks {
             };
             let alike = read.sums.alike(&sums);
             let is_nearer = nearest.as_ref().is_none_or(|(most, _)| alike >= *most);
-            if read.build == self.build && alike > 0 && is_nearer {
+            if read.checker == self.checker && alike > 0 && is_nearer {
                 nearest = Some((alike, folder));
             }
         }
@@ -126,7 +140,7 @@ impl KeptChecks {
     /// The folder or a file of it cannot be written.
     pub fn keep(&self, design: &Design, shown: &Shown) -> Result<(), OsError> {
         let read = Read {
-            build: self.build.clone(),
+            checker: self.checker.clone(),
             sums: TextSums::of(design),
         };
         let name = Digest::of(format!("{read:?}").as_bytes());

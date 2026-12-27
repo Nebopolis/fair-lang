@@ -291,7 +291,7 @@ let std = match fair_kept::KeptChecks::of_user()? {
 };
 ```
 
-Whatever first asks a design for what its check says, such as `check`, `open()` or `ledger()`, then starts from the nearest check that is kept, and its own check is kept in turn. The design an edit would make starts from a kept check too, and its own is not kept. To keep checks elsewhere, implement the trait `KeepsChecks`.
+Whatever first asks a design for what its check says, such as `check`, `open()` or `ledger()`, then starts from the nearest check that is kept, and its own check is kept in turn. The design an edit would make starts from a kept check too, and its own is not kept. `of_user` and `in_dir` give what this one program file kept, so a new build of your program starts with nothing. Where you can name the fair-lang commit that your program is built with, `KeptChecks::of_source(dir, commit)` gives what each build with that commit kept. To keep checks elsewhere, implement the trait `KeepsChecks`.
 
 ## Findings of your own
 
