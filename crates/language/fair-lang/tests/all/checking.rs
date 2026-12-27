@@ -114,6 +114,10 @@ const CHANGES: &[(&str, &str)] = &[
     ("then ", "then ¬ "),
     ("true", "false"),
     ("\nrule", "\nconst before: int = 7\nrule"),
+    // These leave an error, which is told where it is and leaves the rest as it was.
+    ("' = ", "' = nothing_here + "),
+    ("then ", "then nothing_here ∧ "),
+    (" → int = ", " → int = nothing_here + "),
 ];
 
 /// Holds the check of `now` to the same from what the one of `was` showed as
@@ -163,6 +167,30 @@ fn is_the_same_since_a_change(names: &[&str]) {
 #[test]
 fn a_check_from_what_one_before_a_change_showed_is_the_same() {
     is_the_same_since_a_change(&["a", "w"]);
+}
+
+#[test]
+fn a_goal_that_held_beside_an_error_is_asked_again_once_it_is_put_right() {
+    let std = std_loaded();
+    let of = |sets: &str| {
+        let text = format!(
+            "# fair\nenum state = idle | done\nenum event = go\nrecord task {{ state: state }}\n\
+            record other {{ state: state }}\nvar seen: int\nvar kept: int\n\
+            effect note(n: int) writes seen\n  rule r_note must then seen' = {sets}\n\
+            effect copied(n: int) writes kept\n  rule r_copied must then kept' = seen + n\n\
+            machine m over task.state on event initial idle terminal done otherwise stay\n  \
+            idle on go → done do note(1)\n\
+            machine w over other.state on event initial idle terminal done otherwise stay\n  \
+            idle on go → done do copied(0)\n\
+            rule r_seen must then seen ≥ 0\nrule r_kept must then kept ≥ 0\n"
+        );
+        load(&std, &[("a.fair", &text)])
+    };
+    let failed = of("nothing_here");
+    for (sets, name) in [("n", "it holds"), ("n - 5", "it breaks")] {
+        is_the_same_since(&failed, &of(sets), &format!("put right, and {name}"));
+        is_the_same_since(&of(sets), &failed, &format!("the error comes after {name}"));
+    }
 }
 
 #[test]
