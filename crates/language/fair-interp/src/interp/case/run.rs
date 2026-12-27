@@ -595,7 +595,8 @@ impl<'m> Runs<'m> {
             let state = machine.state().root();
             let each = machine.collection().map(Place::root);
             let mut writes = Some(each.into_iter().chain([state]).collect::<BTreeSet<_>>());
-            for step in machine.steps() {
+            // What a step that rests on an error writes is not known, and is no other machine's.
+            for step in machine.steps().filter(|step| !step.writes().is_unread()) {
                 let places = step.writes().places();
                 writes = writes.zip(places).map(|(mut roots, places)| {
                     roots.extend(places.iter().map(|place| place.raw().root()));

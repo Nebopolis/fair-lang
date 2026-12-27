@@ -84,6 +84,9 @@ record Step {
     )
   op exits(self) → bool = self.to = Result.ok { value = Goes.exit }
   op refuses(self) → bool = self.to = Result.ok { value = Goes.refuse }
+  op rests_on_an_error(self) → bool = (
+    self.on is err ∨ self.guard is err ∨ self.to is err ∨ self.writes.is_unread()
+  )
   op is_no_step(self) → bool = self.refuses() ∧ self.by = StepBy.otherwise
   op completes(self) → set[Event] = (
     each one ∈ self.takes() where ¬ (self.refuses() ∧ one.taken is `op`) · one.taken

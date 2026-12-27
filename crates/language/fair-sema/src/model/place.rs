@@ -717,6 +717,12 @@ impl<'m> ReachAt<'m> {
         })
     }
 
+    /// Whether an error keeps it from being known.
+    #[must_use]
+    pub fn is_unread(&self) -> bool {
+        self.reach.is_unread()
+    }
+
     /// The underlying reach without its model binding.
     #[must_use]
     pub fn raw(&self) -> &Reach {
