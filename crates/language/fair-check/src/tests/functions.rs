@@ -712,17 +712,16 @@ fn a_contract_that_nothing_meets_at_some_input_is_never_answered() {
 
 #[test]
 fn a_key_that_a_binder_of_its_statement_names_is_no_fault() {
-    let (_, open) = told_and_open(
-        "use std.sets\nrecord move { name: text, to: int }\nfn name_of(m: move) → text\n\
-         fn applied(refs: map[text, int], moves: list[move]) → map[text, int] ∈ map[text, int] \
-         where (\n  \
-         (∀ m ∈ moves · ∃ last ∈ moves\n    \
-         · name_of(last) = name_of(m) ∧ lookup(self, name_of(last)) = last.to)\n  \
-         ∧ (∀ name ∈ sets.keys(refs) ∪ sets.keys(self)\n    \
-         · ¬ (∃ m ∈ moves · name_of(m) = name) ⇒ lookup(self, name) = lookup(refs, name))\n)\n",
-    );
-    // What left it open is told, where a fault of the checker's own is none.
-    assert!(open.iter().all(|one| one.by.is_some()), "{open:?}");
+    let (found, open) = told_and_open(&format!(
+        "{ROWS}fn applied(rows: list[row]) → map[text, int] ∈ map[text, int] where (\n  \
+         ∀ r ∈ rows · ∃ last ∈ rows · last.id = r.id ∧ lookup(self, last.id) = last.at\n)\n"
+    ));
+    assert_eq!(found, []);
+    let [open] = &open[..] else {
+        panic!("one left open, not {open:?}");
+    };
+    // A fault of the checker's own has no reason of this kind.
+    assert!(open.by.is_some(), "{open:?}");
 }
 
 #[test]
