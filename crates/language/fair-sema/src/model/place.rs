@@ -308,6 +308,15 @@ impl Reach {
         }
     }
 
+    /// Whether it reaches every place for an error alone: which it does reach is not known,
+    /// and the error is the finding.
+    pub(crate) const fn is_unread(&self) -> bool {
+        matches!(
+            self.0,
+            ReachOf::Everything(ReachesAll(ReachesAllOf::Failed(_)))
+        )
+    }
+
     /// Adds `place`, keeping no place another holds. Whether it grew.
     pub(crate) fn add(&mut self, place: Place) -> bool {
         match &mut self.0 {

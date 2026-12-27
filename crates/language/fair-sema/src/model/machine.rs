@@ -790,9 +790,13 @@ impl<L: HasTerms + ?Sized> Build<'_, L> {
         let mut writes_member = false;
         let mut ops: BTreeSet<Event> = BTreeSet::new();
         for step in model.steps.ids().map(|id| model.steps.get(id)) {
-            written.join(step.writes.clone());
-            writes_member |= (step.moves() && instance_place(&model.state))
-                || step.writes.touches(instance_place);
+            // A step that rests on an error is asked with the rules its machine is held to
+            // without it, and brings in no other.
+            if !step.writes.is_unread() {
+                written.join(step.writes.clone());
+                writes_member |= step.writes.touches(instance_place);
+            }
+            writes_member |= step.moves() && instance_place(&model.state);
             ops.extend(step.events().filter(|event| matches!(event, Event::Op(_))));
         }
         if writes_member && let Some(each) = &model.each {

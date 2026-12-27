@@ -253,7 +253,9 @@ impl Modelled {
             let is_written = |(_, model): &(MachineId, &machine::MachineModel)| {
                 let mut steps = model.steps.ids().map(|id| model.steps.get(id));
                 model.state.meets(place)
-                    || steps.any(|step| step.writes.touches(|one| one.meets(place)))
+                    || steps.any(|step| {
+                        !step.writes.is_unread() && step.writes.touches(|one| one.meets(place))
+                    })
             };
             place.root().is_instance()
                 || self.changes_beside_steps(place)

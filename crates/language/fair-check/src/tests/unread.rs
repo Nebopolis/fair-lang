@@ -97,3 +97,34 @@ fn a_fact_whose_outside_is_a_hole_is_said_not_to_be_checked() {
         "{found:?}"
     );
 }
+
+/// The codes of a design with a machine that ends, a var that it leaves alone, and `more`,
+/// but that nothing brings the machine its event.
+fn beside_a_machine(does: &str, more: &str) -> Vec<String> {
+    let mut codes = found(&format!(
+        "enum state = idle | done\nenum event = go\nrecord task {{ state: state }}\n\
+        var seen: int\nvar kept: int\n\
+        effect note(n: int) writes seen\n  rule r_note must then seen' = n\n\
+        machine m over task.state on event initial idle terminal done otherwise stay\n  \
+        idle on go → done{does}\n{more}"
+    ));
+    codes.retain(|code| code != "flows.unbrought");
+    codes
+}
+
+#[test]
+fn an_error_is_told_where_it_is_and_by_what_rests_on_it_and_by_no_machine_beside() {
+    // A function whose body is of another type: the rule that calls it is not asked.
+    let calls = "fn wrong(n: int) → int = \"a\"\nrule r_calls must then ∀ n ∈ int · wrong(n) > n\n";
+    let found = beside_a_machine("", calls);
+    assert_eq!(found, ["steps.undecided", "types.mismatch"]);
+    // A rule that names nothing.
+    let names = "rule r_names must then ∀ n ∈ int · nothing_here(n) > n\n";
+    let found = beside_a_machine("", names);
+    assert_eq!(found, ["names.unresolved", "steps.undecided"]);
+    // A rule that also reads a place is held where that place is written.
+    let reads = "fn wrong(n: int) → int = \"a\"\nrule r_reads must then seen ≥ wrong(1)\n";
+    let left = beside_a_machine("", reads);
+    let written = beside_a_machine(" do note(1)", reads);
+    assert!(left.len() < written.len(), "{left:?} {written:?}");
+}
