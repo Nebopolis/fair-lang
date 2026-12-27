@@ -217,7 +217,6 @@ fn reaches_all(kind: RoutineKind, body: BodyFound) → (bool, bool)
   | RoutineKind.served_op, _ → (true, false)
   | RoutineKind.doer, { BodyFound.failed, BodyFound.unwinds } → (true, true)
   | RoutineKind.function, BodyFound.absent → (true, false)
-  | _, BodyFound.failed → (true, false)
   | _, _ → (false, false)
 
 rule r_a_function_the_world_gives_or_nothing_describes_reads_every_place must then (
@@ -227,6 +226,11 @@ rule r_a_function_the_world_gives_or_nothing_describes_reads_every_place must th
     ⇒ reaches_all(RoutineKind.function, found_of(none, false, no_body)).0
     ⇔ no_body.observed ∨ ¬ no_body.stated
   )
+)
+
+rule r_a_value_that_failed_reads_only_what_it_is_given must then (
+  ∀ kind ∈ { RoutineKind.function, RoutineKind.on_a_value }
+  · reaches_all(kind, BodyFound.failed) = (false, false)
 )
 
 rule r_only_a_doer_that_failed_or_unwinds_may_write_anywhere_by_itself must then (

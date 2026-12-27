@@ -166,7 +166,9 @@ rule r_a_machine_that_writes_anothers_instances_holds_its_rules_over_them must t
           ∧ stated.reads.reads_instance()
           ∧ stated.route.rule.on = []
           ∧ stated.route.held_depth() = ReadDepth.state
-          ∧ (∃ step ∈ holding.model.steps · step.writes.meets_place(many))
+          ∧ (
+            ∃ step ∈ holding.model.steps · ¬ step.writes.is_unread() ∧ step.writes.meets_place(many)
+          )
           ⇒ holding.holds(stated)
         )
       )
@@ -183,6 +185,22 @@ rule r_a_rule_nothing_touches_is_not_held must then (
       ∧ ¬ holding.near(stated)
       ∧ stated.stops_on(holding.process) = {}
       ∧ ¬ holding.is_written(stated.reads)
+      ⇒ ¬ holding.holds(stated)
+    )
+  )
+)
+rule r_a_step_that_rests_on_an_error_brings_in_no_rule must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      stated.route.rule.stands = RuleStands.design
+      ∧ ¬ holding.serves(stated)
+      ∧ ¬ holding.near(stated)
+      ∧ stated.stops_on(holding.process) = {}
+      ∧ ¬ stated.reads.meets_place(holding.model.state)
+      ∧ holding.model.collection = none
+      ∧ (∀ step ∈ holding.model.steps · step.writes.is_unread())
       ⇒ ¬ holding.holds(stated)
     )
   )
