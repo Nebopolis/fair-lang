@@ -66,7 +66,7 @@ pub(crate) fn ask<'m>(cx: &Cx<'m>, out: &mut Asked<'_, 'm>) {
             node,
             subject: Subject::WHOLE,
         };
-        out.oblige(about, CanGive { of }, StepsCode::Breaks);
+        out.oblige_listed(about, CanGive { of }, StepsCode::Breaks);
     }
     // Each provider's definition keeps each rule on its op.
     for answer in model.declared_by_design::<kind::Answer>() {

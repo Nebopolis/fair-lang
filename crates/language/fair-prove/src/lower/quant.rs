@@ -1457,6 +1457,11 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         self.share.texts == Texts::Sampled
     }
 
+    fn written_text(&self, value: &Value<'m, 's>) -> Option<Box<str>> {
+        let term = value.as_ref().ok()?.term();
+        self.engine.written_text(term).map(String::into_boxed_str)
+    }
+
     fn text_meets(&mut self, asked: AskedOfText, text: &Value<'m, 's>) -> Option<Truth<'m, 's>> {
         self.share.has_text = true;
         if self.share.texts != Texts::Opaque {

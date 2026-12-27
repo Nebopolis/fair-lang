@@ -14,7 +14,7 @@ use fair_interp::interp::handles::Given;
 use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::readback::{OpenValues, ReadBack};
 use fair_interp::interp::session::{
-    Bodies, Interpreting, OverDesign, OverMachine, SkolemPlan, Trusted,
+    Bodies, Giving, Interpreting, OverDesign, OverMachine, SkolemPlan, Trusted,
 };
 use fair_interp::interp::theory::{Theory as _, World};
 use fair_sema::model::declared::{Declared, ObligationRef, kind};
@@ -30,8 +30,8 @@ use crate::goal::{
     LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, ReachGoal, Starts, StepGoal,
 };
 use crate::lower::{
-    self, Asking, Concluding, Guards, KeepsCalls, Machine, NoTerm, Satisfied, Solving, Source,
-    Taken, WaysOn,
+    self, Asking, Concluding, Guards, Guessed, KeepsCalls, Machine, NoTerm, Satisfied, Solving,
+    Source, Taken, WaysOn,
 };
 use crate::small::{self, Silence, Small, Tabled};
 use crate::verdict::{
@@ -187,14 +187,6 @@ impl<'a> Sought<'a> {
             NoTerm::Failed(_) | NoTerm::Faulted(_) => Err(why),
         }
     }
-}
-
-/// Where values fail to meet what a function with no body promises.
-enum Unmet<'a> {
-    /// At an input where this other one of those tried meets it.
-    But(usize),
-    /// At this input, where none tried does.
-    At(ModelReads<'a>),
 }
 
 /// Values of a law's variables where it fails, with what the model gives what it reads.
@@ -459,10 +451,21 @@ impl<'p, 'a> BySolver<'p, 'a> {
         &self,
         ask: impl for<'e, 's> Fn(&mut Asking<'a, 'e, 's>) -> T,
     ) -> T {
-        let seeks = match self.bodies {
-            Some(_) => lower::Seeks::Proof,
-            None => lower::Seeks::Verdict,
-        };
+        self.solve_for(
+            match self.bodies {
+                Some(_) => lower::Seeks::Proof,
+                None => lower::Seeks::Verdict,
+            },
+            ask,
+        )
+    }
+
+    /// The same, as what it `seeks` spends the work.
+    fn solve_for<T: lower::Settles>(
+        &self,
+        seeks: lower::Seeks,
+        ask: impl for<'e, 's> Fn(&mut Asking<'a, 'e, 's>) -> T,
+    ) -> T {
         lower::solving(
             self.within,
             self.budget,
@@ -582,111 +585,97 @@ impl<'p, 'a> BySolver<'p, 'a> {
         (self.within).finds_apart(of, &meets, &|rule| self.is_shown(rule))
     }
 
-    /// Whether one of a few values always meets what `of` promises.
+    /// Whether some value always meets what `of` promises.
     fn can_be_met(&self, of: Declared<'a, kind::CallableDecl>) -> bool {
         let budget = Cell::new((self.limit / BESIDE_SHARE).max(1));
         let asking = BySolver {
             budget: &budget,
             ..*self
         };
-        // Most contracts can be met whatever the calls they make give.
-        let half = (budget.get() / 2).max(1);
-        asking.with_capped_budget(half, |s| s.suits(of, true)) || asking.suits(of, false)
+        matches!(asking.is_answered(of), Ok(Concluded::Holds(_)))
     }
 
-    /// Whether at each input some value meets what a function with no body promises. A
-    /// few values are tried at every input, one more where those fail. Where all of them
-    /// fail at one, any value is asked for there, and the one found is tried beside them.
+    /// Whether at each input some value meets what a function with no body promises.
     fn can_give(&self, goal: &CanGive<'a>) -> Concluding<'a> {
-        /// How many values are found so.
-        const ROUNDS: usize = 4;
-        let of = goal.of;
-        let met = || Ok(Concluded::Holds(Evidence::proved(&[])));
-        let share = (self.budget.get() / 2).max(1);
-        // Most contracts can be met whatever the calls they make give.
-        let is_free = || self.with_capped_budget(share, |s| s.suits(of, true));
-        if self.within.is_apart(of.sym()) || is_free() {
-            return met();
+        if self.within.is_apart(goal.of.sym()) {
+            return Ok(Concluded::Holds(Evidence::proved(&[])));
         }
-        self.with_capped_budget(self.budget.get().max(1), |s| {
-            let (mut among, mut found) = (vec![0], Vec::new());
-            while found.len() < ROUNDS {
-                match s.unmet_by(of, &among, &found)? {
-                    None => return met(),
-                    Some(Unmet::But(next)) => among.push(next),
-                    Some(Unmet::At(takes)) => match s.given_at(of, &takes)? {
-                        Some(value) => found.push(value),
-                        None => return Ok(Concluded::Breaks(Witness::Choices(takes))),
-                    },
+        self.is_answered(goal.of)
+    }
+
+    /// Whether at each input one of a few answers meets what `of` promises. Each answer
+    /// is a term of the inputs, written as what is stated of the value puts it. It is
+    /// found with inputs that no answer before it meets, and where those found fail at
+    /// some inputs, the next is found there. Where no value does there, that breaks it.
+    fn is_answered(&self, of: Declared<'a, kind::CallableDecl>) -> Concluding<'a> {
+        /// How often an answer is looked for.
+        const TIMES: usize = 12;
+        self.solve_for(lower::Seeks::Answers, |w| {
+            let mut s: Interpreting<'a, _, OverDesign> =
+                Interpreting::over(self.within, Trusted::Shown);
+            // Most contracts can be met whatever the calls they make give.
+            if w.is_first() {
+                s.leave_contracts();
+            }
+            let any = s.may_give(of, Giving::Any, w.domain());
+            let any = any.ok_or(NoTerm::NO_TACTIC)?;
+            let gives = s.given_any(of).ok_or(NoTerm::NO_TACTIC)?;
+            let of_type = s.least_given(of, w.domain());
+            let least = s.may_give(of, Giving::Least, w.domain());
+            let mut met = least.unwrap_or_else(|| w.domain().truth_of(false));
+            let mut had = Vec::new();
+            let mut fails_at: Option<ModelReads<'a>> = None;
+            for _ in 0..TIMES {
+                let mut there = any.clone();
+                if let Some(at) = &fails_at {
+                    let takes = at.iter().map(|(_, value)| value.raw().clone());
+                    let takes = s.takes_are(of, &takes.collect::<Vec<_>>(), w.domain());
+                    there = w.domain().and(there, takes.ok_or(NoTerm::NO_TACTIC)?);
+                }
+                let unmet = w.domain().not(met.clone());
+                let asked = w.domain().and(there.clone(), unmet);
+                let found = match w.guess(&mut s, asked)? {
+                    Guessed::Model(model) => {
+                        let had = (had.as_slice(), of_type.as_ref());
+                        let one = w.domain().answer(&model, (&gives, &any), had)?;
+                        one.into_iter().collect()
+                    }
+                    Guessed::Short if had.is_empty() => w.domain().answers_stated(&gives, &any)?,
+                    Guessed::Short => Vec::new(),
+                    Guessed::None => {
+                        if let Some(at) = fails_at.take() {
+                            // What the calls it makes give is open there, so one may meet it.
+                            return match w.guess(&mut s, there)? {
+                                Guessed::None => Ok(Concluded::Breaks(Witness::Choices(at))),
+                                Guessed::Model(_) | Guessed::Short => Err(NoTerm::UNCONFIRMED),
+                            };
+                        }
+                        Vec::new()
+                    }
+                };
+                let is_new = !found.is_empty();
+                for one in found {
+                    let meets = s.may_give(of, Giving::Of(one.clone()), w.domain());
+                    if let Some(meets) = meets {
+                        met = w.domain().or(met, meets);
+                    }
+                    had.push(one);
+                }
+                match (is_new, &fails_at) {
+                    (true, None) => continue,
+                    (false, Some(_)) => return Err(NoTerm::UNCONFIRMED),
+                    (true, Some(_)) | (false, None) => {}
+                }
+                let decided = w.decide(&mut s, met.clone(), |read, _| {
+                    let takes = read.taken_by(of).ok_or(NoTerm::UNCONFIRMED)?;
+                    Ok(Witness::Choices(takes))
+                })?;
+                match decided {
+                    Concluded::Breaks(Witness::Choices(takes)) => fails_at = Some(takes),
+                    said => return Ok(said),
                 }
             }
-            Err(Blocker::Rounds(ROUNDS).into())
-        })
-    }
-
-    /// Where none of the values at `among` of those tried for `of`, and none of `found`,
-    /// meets what it promises: none where one of them does at each input.
-    fn unmet_by(
-        &self,
-        of: Declared<'a, kind::CallableDecl>,
-        among: &[usize],
-        found: &[EvalValue],
-    ) -> Result<Option<Unmet<'a>>, NoTerm<'a>> {
-        self.solve(|w| {
-            let mut s: Interpreting<'a, _, OverDesign> =
-                Interpreting::over(self.within, Trusted::Shown);
-            let tried = s.suits(of, &|_| true, w.domain()).unwrap_or_default();
-            let (these, others): (Vec<_>, Vec<_>) =
-                (tried.into_iter()).partition(|(nth, _)| among.contains(nth));
-            let mut each: Vec<_> = these.into_iter().map(|(_, one)| one).collect();
-            for value in found {
-                each.extend(s.may_give(of, None, Some(value), w.domain()));
-            }
-            // Its inputs are read all the same.
-            if each.is_empty() {
-                let _ = s.may_give(of, None, None, w.domain());
-            }
-            let mut asked = w.domain().truth_of(false);
-            for one in each {
-                asked = w.domain().or(asked, one);
-            }
-            let mut unmet = None;
-            let decided = w.decide(&mut s, asked, |read, _| {
-                let next = (others.iter()).find(|(_, one)| read.is_held(one) == Some(true));
-                unmet = Some(match next {
-                    Some((nth, _)) => Unmet::But(*nth),
-                    None => Unmet::At(read.taken_by(of).ok_or(NoTerm::UNCONFIRMED)?),
-                });
-                Ok(Witness::Choices(Vec::new()))
-            })?;
-            match decided {
-                Concluded::Breaks(_) => Ok(Some(unmet.ok_or(NoTerm::UNCONFIRMED)?)),
-                Concluded::Holds(_) => Ok(None),
-            }
-        })
-    }
-
-    /// A value that meets what `of` promises of a call at `takes`, where one does.
-    fn given_at(
-        &self,
-        of: Declared<'a, kind::CallableDecl>,
-        takes: &ModelReads<'a>,
-    ) -> Result<Option<EvalValue>, NoTerm<'a>> {
-        let takes: Vec<EvalValue> = takes.iter().map(|(_, value)| value.raw().clone()).collect();
-        self.solve(|w| {
-            let mut s: Interpreting<'a, _, OverDesign> =
-                Interpreting::over(self.within, Trusted::Shown);
-            let asked = s.may_give(of, Some(&takes), None, w.domain());
-            let asked = asked.ok_or(NoTerm::NO_TACTIC)?;
-            let mut value = None;
-            let satisfied = w.satisfy(&mut s, asked, KeepsCalls::Kept, |read, _| {
-                value = read.given_by(of);
-                Ok(())
-            })?;
-            match satisfied {
-                Satisfied::Can => Ok(Some(value.ok_or(NoTerm::UNCONFIRMED)?)),
-                Satisfied::Cannot(_) => Ok(None),
-            }
+            Err(Blocker::Rounds(TIMES).into())
         })
     }
 
@@ -711,65 +700,6 @@ impl<'p, 'a> BySolver<'p, 'a> {
         });
         known().insert(rule, is_shown);
         is_shown
-    }
-
-    /// Whether one of a few values meets what `of` promises at each input it
-    /// takes. The first is asked alone; where it fails, the next that meets it
-    /// there is asked beside those before it. Where `bare`, the calls it makes
-    /// give any values of their types.
-    fn suits(&self, of: Declared<'a, kind::CallableDecl>, bare: bool) -> bool {
-        let mut among = vec![0];
-        loop {
-            let half = (self.budget.get() / 2).max(1);
-            if self.with_capped_budget(half, |s| s.one_meets((of, bare), &among, None)) {
-                return true;
-            }
-            let next = Cell::new(None);
-            if self.one_meets((of, bare), &among, Some(&next)) {
-                return true;
-            }
-            let Some(next) = next.get() else {
-                return false;
-            };
-            among.push(next);
-        }
-    }
-
-    /// Whether one of the values at `among` meets what `of` promises at each
-    /// input it takes. Where they fail at one, `next` is given a further value
-    /// that meets it there. The other values are not built where it is none.
-    fn one_meets(
-        &self,
-        (of, bare): (Declared<'a, kind::CallableDecl>, bool),
-        among: &[usize],
-        next: Option<&Cell<Option<usize>>>,
-    ) -> bool {
-        // What rules and other functions promise is left out: some of it may rest on this contract.
-        let said = self.solve(|w| {
-            let mut s: Interpreting<'a, _, OverDesign> =
-                Interpreting::over(self.within, Trusted::Shown);
-            if bare {
-                s.leave_contracts();
-            }
-            let asks = |nth: usize| next.is_some() || among.contains(&nth);
-            let tried = s.suits(of, &asks, w.domain()).ok_or(NoTerm::NO_TACTIC)?;
-            let (these, others): (Vec<_>, Vec<_>) =
-                (tried.into_iter()).partition(|(nth, _)| among.contains(nth));
-            let mut asked = w.domain().truth_of(false);
-            for (_, one) in these {
-                asked = w.domain().or(asked, one);
-            }
-            w.decide(&mut s, asked, |read, _| {
-                if let Some(next) = next {
-                    let held = others
-                        .iter()
-                        .find(|(_, one)| read.is_held(one) == Some(true));
-                    next.set(held.map(|(nth, _)| *nth));
-                }
-                Err(NoTerm::UNCONFIRMED)
-            })
-        });
-        matches!(said, Ok(Concluded::Holds(_)))
     }
 
     /// How the guard of the case `step` of `m` lets it be taken, asked in

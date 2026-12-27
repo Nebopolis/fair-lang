@@ -230,7 +230,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// A new value of the domain for `atom`.
-    fn domain_value(
+    pub(super) fn domain_value(
         &mut self,
         atom: &Atom,
         ty: TyId,

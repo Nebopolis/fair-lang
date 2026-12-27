@@ -1,6 +1,6 @@
-//! Whether what a function or a definition with no body promises can be met
-//! at every input it takes: one of a few values always meets it, each made of
-//! what its own contract names or the least of its type.
+//! That a value a function or a definition with no body gives meets what it
+//! promises, and the few values that are tried where one is asked for: what its
+//! own contract names and the least of its type.
 
 use fair_names::symbols::{Callable, FieldId, Group as _, RuleId, Sym};
 use fair_sema::model::Modelled;
@@ -10,10 +10,9 @@ use fair_terms::{Form, LocalRef, Logic, Operation, Ordered, ReadBy, TermRef};
 use fair_types::kind::TyId;
 use fair_value::{EvalValue, Interim};
 
-use super::atom::{Atom, AtomOf};
 use super::calls::called_bounds;
 use super::forms::{law_plan, undecided_limits};
-use super::handles::{ArmOf, PartOf, Why};
+use super::handles::{ArmOf, Why};
 use super::laws::{Defined, PromisedCall};
 use super::machine::opened_rule;
 use super::session::{Keeps, LocalBound, Meaning, Meant, Opens, Session, Truthful};
@@ -30,6 +29,19 @@ const LEAST: usize = 2;
 
 /// How deep in its type a value is made.
 const DEPTH: usize = 3;
+
+/// What a call is asked to give.
+pub enum Giving<V> {
+    /// Any value.
+    Any,
+    /// The least of its type.
+    Least,
+    /// This one of the domain's.
+    Of(V),
+}
+
+/// A call, what it takes, and where it is asked of.
+type AtInput<'c, 'm, W> = (&'c PromisedCall, &'c [Meant<'m, W>], NodeRef);
 
 /// What one body states of what a call gives.
 struct Stating<'m> {
@@ -265,37 +277,6 @@ impl<'m> Stating<'m> {
     }
 }
 
-/// Each way to pick one of each of `counts`, those that pick early ones first,
-/// at most `most`: none where one of them has none.
-fn picks(counts: &[usize], most: usize) -> Vec<Vec<usize>> {
-    if counts.contains(&0) {
-        return Vec::new();
-    }
-    let latest: usize = counts.iter().map(|count| count.saturating_sub(1)).sum();
-    let mut found = Vec::new();
-    for total in 0..=latest {
-        let mut open = vec![(Vec::new(), total)];
-        while let Some((picked, left)) = open.pop() {
-            let Some(count) = counts.get(picked.len()) else {
-                if left == 0 {
-                    found.push(picked);
-                }
-                continue;
-            };
-            for one in (0..*count).filter(|one| *one <= left) {
-                let mut picked = picked.clone();
-                picked.push(one);
-                open.push((picked, left - one));
-            }
-        }
-        if found.len() >= most {
-            break;
-        }
-    }
-    found.truncate(most);
-    found
-}
-
 impl<'m, W: World<'m>> Session<'m, W> {
     /// The value `nth` of those tried for every call of `of`, for one at
     /// `args` that gives a value of `ty`. The same term or constant is read at
@@ -339,94 +320,96 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Meant::answer(next, ty, w).map(Some)
     }
 
-    /// That each of a few values meets what `of` promises of a call of it, at
-    /// any input it takes: a truth for each value that `asks` is given the
-    /// place of, most likely first. None where its contract calls it.
-    pub fn suits(
-        &mut self,
-        of: Declared<'m, kind::CallableDecl>,
-        asks: &dyn Fn(usize) -> bool,
-        w: &mut W,
-    ) -> Option<Vec<(usize, W::Truth)>> {
-        let (of, model) = (of.id(), self.model);
-        let stating = stating(model, of)?;
-        let own = |term: &TermRef<'m>| {
-            term.calls().any(|call| {
-                let by = call.callee.read_by(model.signed().sigs());
-                by.and_then(ReadBy::callable) == Some(of)
-            })
-        };
-        if stating.iter().flat_map(|one| &one.terms).any(own) {
-            return None;
-        }
-        let call = self.promised_call(of)?;
-        let at = model.signed().names().symbols().node(of.symbol())?;
-        let (head, _) = self.law_frame(Defined::Promised(of), of, w);
-        self.framed(head, Vec::new(), |s| {
-            s.suited(&call, (&stating, asks), at, w).ok()
-        })
+    /// The value that stands for any one a call of `of` gives, once
+    /// [`Self::may_give`] was asked of it.
+    pub fn given_any(&self, of: Declared<'m, kind::CallableDecl>) -> Option<W::Value> {
+        self.memo.fresh.get(&input_atom(of.sym())).cloned()
     }
 
-    /// That a call of `of` may give `gives`, or any value where that is none, at the
-    /// values `takes`, or at any input where they are none: what `of` promises of it.
-    /// None where a value is of another form than its type.
+    /// That a call of `of` may give `gives` at any input: what `of` promises of it. None
+    /// where a value is of another form than its type.
     pub fn may_give(
         &mut self,
         of: Declared<'m, kind::CallableDecl>,
-        takes: Option<&[EvalValue]>,
-        gives: Option<&EvalValue>,
+        gives: Giving<W::Value>,
         w: &mut W,
     ) -> Option<W::Truth> {
-        let (of, model) = (of.id(), self.model);
-        let call = self.promised_call(of)?;
-        let params = params_of(model, of)?;
-        let at = model.signed().names().symbols().node(of.symbol())?;
-        let (head, _) = self.law_frame(Defined::Promised(of), of, w);
-        self.framed(head, Vec::new(), |s| {
-            let value = |s: &mut Self, sym: Sym, known: Option<&EvalValue>, ty: TyId, w: &mut W| {
-                match known {
-                    Some(value) => {
-                        let value = s.write(value, ty, w)?;
-                        Meant::answer(value, ty, w)
-                    }
-                    None => s.atom(&input_atom(sym), ty, at, w),
-                }
+        self.at_any_input(of.id(), w, |s, (call, args, at), w| {
+            let is_any = matches!(gives, Giving::Any);
+            let gives = match gives {
+                Giving::Any => s.any_given(call, at, w).ok()?,
+                Giving::Least => s.least(call.gives, DEPTH, w).into_iter().next()?,
+                Giving::Of(own) => Meant::answer(own, call.gives, w).ok()?,
             };
-            let mut args = Vec::with_capacity(params.len());
-            for (nth, (param, ty)) in params.iter().zip(&call.takes).enumerate() {
-                let known = takes.and_then(|takes| takes.get(nth));
-                args.push(value(s, *param, known, *ty, w).ok()?);
-            }
-            let gives = value(s, of.symbol(), gives, call.gives, w).ok()?;
-            s.meets_all(&call, &args, &gives, at, w).ok()
+            let typed = s.of_type(&gives, call.gives, at, w);
+            let typed = match typed.and_then(|typed| typed.into_truth(w)) {
+                Err(Why::Spent(_)) if is_any => w.truth_of(true),
+                typed => typed.ok()?,
+            };
+            s.promises(call, (args, &gives), typed, w).ok()
         })
     }
 
-    fn suited(
+    /// That what a call of `of` takes is `takes`. None where a value is of another form
+    /// than its type.
+    pub fn takes_are(
         &mut self,
-        call: &PromisedCall,
-        (stating, asks): (&[Stating<'m>], &dyn Fn(usize) -> bool),
-        at: NodeRef,
+        of: Declared<'m, kind::CallableDecl>,
+        takes: &[EvalValue],
         w: &mut W,
-    ) -> Result<Vec<(usize, W::Truth)>, Why> {
-        let mut args = Vec::with_capacity(call.takes.len());
-        let locals = stating.first().map(|one| one.params.clone());
-        let locals = locals.unwrap_or_default();
-        if locals.len() != call.takes.len() {
-            return Ok(Vec::new());
-        }
-        for (local, ty) in locals.iter().zip(&call.takes) {
-            let atom = Atom::of(AtomOf::Local(local.symbol()));
-            args.push(self.atom(&atom, *ty, at, w)?);
-        }
-        let named: Vec<_> = stating.iter().flat_map(Stating::named).collect();
-        let tried = self.tried_as((&[], call.gives), &named, &args, DEPTH, w);
-        let mut each = Vec::with_capacity(tried.len());
-        for (nth, one) in tried.into_iter().enumerate().filter(|(nth, _)| asks(*nth)) {
-            let meets = self.meets_all(call, &args, &one, at, w);
-            each.extend(meets.ok().map(|meets| (nth, meets)));
-        }
-        Ok(each)
+    ) -> Option<W::Truth> {
+        self.at_any_input(of.id(), w, |s, (call, args, at), w| {
+            let mut each = Vec::with_capacity(args.len());
+            for ((own, ty), known) in args.iter().zip(&call.takes).zip(takes) {
+                let known = s.write(known, *ty, w).ok()?;
+                let known = Meant::answer(known, *ty, w).ok()?;
+                each.push(s.equal(own.clone(), known, at, w).ok()?);
+            }
+            Some(truths::all(each, w))
+        })
+    }
+
+    /// The least value of the type a call of `of` gives.
+    pub fn least_given(
+        &mut self,
+        of: Declared<'m, kind::CallableDecl>,
+        w: &mut W,
+    ) -> Option<W::Value> {
+        let gives = self.promised_call(of.id())?.gives;
+        let least = self.least(gives, DEPTH, w).into_iter().next()?;
+        self.value(least, w).ok()
+    }
+
+    /// What `ask` says of a call of `of` at any values of what it takes.
+    fn at_any_input<T>(
+        &mut self,
+        of: Callable,
+        w: &mut W,
+        ask: impl FnOnce(&mut Self, AtInput<'_, 'm, W>, &mut W) -> Option<T>,
+    ) -> Option<T> {
+        let call = self.promised_call(of)?;
+        let params = params_of(self.model, of)?;
+        let at = self.model.signed().names().symbols().node(of.symbol())?;
+        let (head, _) = self.law_frame(Defined::Promised(of), of, w);
+        self.framed(head, Vec::new(), |s| {
+            let mut args = Vec::with_capacity(params.len());
+            for (param, ty) in params.iter().zip(&call.takes) {
+                args.push(s.atom(&input_atom(*param), *ty, at, w).ok()?);
+            }
+            ask(s, (&call, &args, at), w)
+        })
+    }
+
+    /// The value that stands for any one `call` gives, of which nothing is given.
+    fn any_given(&mut self, call: &PromisedCall, at: NodeRef, w: &mut W) -> Meaning<'m, W> {
+        let atom = input_atom(call.of.symbol());
+        let value = self.once(
+            |memo| &mut memo.fresh,
+            atom.clone(),
+            |s, w| s.domain_value(&atom, call.gives, at, w),
+            w,
+        )?;
+        Meant::answer(value, call.gives, w)
     }
 
     /// That `gives` is of the type `call` gives, and that each limit and each
@@ -440,6 +423,17 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Truthful<'m, W> {
         let typed = self.of_type(gives, call.gives, at, w)?.into_truth(w)?;
+        self.promises(call, (args, gives), typed, w)
+    }
+
+    /// That `typed` holds, and what [`Self::meets_all`] says of `gives` beside its type.
+    fn promises(
+        &mut self,
+        call: &PromisedCall,
+        (args, gives): (&[Meant<'m, W>], &Meant<'m, W>),
+        typed: W::Truth,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
         let holds: Truthful<'m, W> = World::under(w, typed.clone(), |w| {
             let limits = self.limits_hold(call, args, gives, w)?;
             let limits = truths::all(limits, w);
@@ -458,156 +452,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Ok(truths::both(limits, &ruled?, w))
         });
         Ok(truths::both(typed, &holds?, w))
-    }
-
-    /// The values tried for the part of what a call gives at the end of
-    /// `path`, of the type `ty`, most likely first.
-    fn tried_as(
-        &mut self,
-        (path, ty): (&[FieldId], TyId),
-        named: &[Named<'m>],
-        args: &[Meant<'m, W>],
-        depth: usize,
-        w: &mut W,
-    ) -> Vec<Meant<'m, W>> {
-        let mut found: Vec<Meant<'m, W>> = Vec::new();
-        for one in named
-            .iter()
-            .filter(|one| one.beside.as_deref() == Some(path))
-        {
-            let value = self.named_at(one, args, w);
-            let values = value.map_or_else(Vec::new, |value| self.next_to(value, one, w));
-            for value in values {
-                self.note_tried(Some(value), ty, &mut found, w);
-            }
-        }
-        for value in self.made_of_parts((path, ty), named, args, depth, w) {
-            self.note_tried(Some(value), ty, &mut found, w);
-        }
-        let types = self.model.signed().types();
-        let bare = types.unrefined(self.resolved(ty));
-        for one in named {
-            if found.len() >= TRIED {
-                break;
-            }
-            let is_of = types.unrefined(self.resolved(one.term.ty())) == bare;
-            if is_of && one.beside.as_deref() != Some(path) {
-                let value = self.named_at(one, args, w);
-                self.note_tried(value, ty, &mut found, w);
-            }
-        }
-        found.truncate(TRIED);
-        found
-    }
-
-    /// What `named` gives at `args`.
-    fn named_at(
-        &mut self,
-        named: &Named<'m>,
-        args: &[Meant<'m, W>],
-        w: &mut W,
-    ) -> Option<Meant<'m, W>> {
-        let bound = (named.params.iter().zip(args))
-            .map(|(local, arg)| (*local, LocalBound::Value(arg.clone())))
-            .collect();
-        self.callee(bound, |s| s.meant(named.term, w)).ok()
-    }
-
-    /// `value`, or the one after it and the one before it where the contract
-    /// asks for one strictly above or below it.
-    fn next_to(&mut self, value: Meant<'m, W>, named: &Named<'m>, w: &mut W) -> Vec<Meant<'m, W>> {
-        if !named.strict {
-            return vec![value];
-        }
-        let ty = value.ty;
-        let (Ok(sort), Ok(value)) = (self.sort_of(ty, w), self.value(value, w)) else {
-            return Vec::new();
-        };
-        let one = w.number(1.into(), &sort);
-        let after = w.add(value.clone(), one.clone(), &sort);
-        let before = w.sub(value, one, &sort);
-        let both = [after, before].into_iter();
-        both.filter_map(|one| Meant::answer(one, ty, w).ok())
-            .collect()
-    }
-
-    /// Notes `value`, read as one of `ty`, among those `found`, once.
-    fn note_tried(
-        &mut self,
-        value: Option<Meant<'m, W>>,
-        ty: TyId,
-        found: &mut Vec<Meant<'m, W>>,
-        w: &mut W,
-    ) {
-        let Some(Ok(value)) = value.map(|value| self.as_answer(value, ty, w)) else {
-            return;
-        };
-        let held = self.value(value.clone(), w).ok();
-        let is_new =
-            held.is_some() && !(found.iter()).any(|had| self.value(had.clone(), w).ok() == held);
-        if is_new {
-            found.push(value);
-        }
-    }
-
-    /// `value` as one of `ty`: what an optional holds where `ty` is of what it
-    /// holds, and held in one where `ty` is an optional of it. A contract may
-    /// set an answer beside either.
-    fn as_answer(&mut self, value: Meant<'m, W>, ty: TyId, w: &mut W) -> Meaning<'m, W> {
-        let from = self.resolved(value.ty);
-        if !self.one_sort(from, ty)? {
-            if let Some(held) = self.shape(from)?.held()
-                && self.one_sort(held, ty)?
-            {
-                let held = self.optional_part(value, from, w)?;
-                return Ok(held.retyped(ty));
-            }
-            if let Some(held) = self.shape(ty)?.held()
-                && self.one_sort(from, held)?
-            {
-                return self.optional_made(Some(value), ty, w);
-            }
-        }
-        let value = self.fit_value(value, ty, w)?;
-        Meant::answer(value, ty, w)
-    }
-
-    /// The values of `ty` made of its parts: a record of those tried for each
-    /// field, each arm of a sum at the least of its parts, and else the least
-    /// value.
-    fn made_of_parts(
-        &mut self,
-        (path, ty): (&[FieldId], TyId),
-        named: &[Named<'m>],
-        args: &[Meant<'m, W>],
-        depth: usize,
-        w: &mut W,
-    ) -> Vec<Meant<'m, W>> {
-        let Ok(shape) = self.shape(ty) else {
-            return Vec::new();
-        };
-        let fields = match shape.fields() {
-            Some(fields) if depth > 0 => fields.to_vec(),
-            _ => return self.least(ty, depth, w),
-        };
-        let mut each = Vec::with_capacity(fields.len());
-        for (part, ty) in fields {
-            let PartOf::Field(field) = part else {
-                return Vec::new();
-            };
-            let mut path = path.to_vec();
-            path.push(field);
-            each.push((field, self.tried_as((&path, ty), named, args, depth - 1, w)));
-        }
-        let counts: Vec<usize> = each.iter().map(|(_, tried)| tried.len()).collect();
-        let mut made = Vec::new();
-        for picked in picks(&counts, TRIED) {
-            let fields = (each.iter().zip(picked))
-                .filter_map(|((field, tried), nth)| Some((*field, tried.get(nth)?.clone())))
-                .collect();
-            made.extend(self.record_made(ty, fields, w).ok());
-        }
-        made
     }
 
     /// The least value of `ty`, or one for each of its arms: first a few that
