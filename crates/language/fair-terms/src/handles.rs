@@ -778,6 +778,23 @@ impl<'b> CallRef<'b> {
         let body = self.term.body;
         self.args.iter().map(move |arg| body.term(*arg))
     }
+
+    /// The place among `params` of the one that each argument is the value of.
+    ///
+    /// # Errors
+    /// It is the value of none, but of this term.
+    pub fn places(
+        self,
+        params: &[LocalRef<'b>],
+    ) -> impl Iterator<Item = Result<usize, TermRef<'b>>> {
+        self.args().map(TermRef::same_value).map(|arg| {
+            let place = match arg.raw_kind() {
+                Form::Local(local) => params.iter().position(|one| one.id == *local),
+                _ => None,
+            };
+            place.ok_or(arg)
+        })
+    }
 }
 
 /// Why a term's own read reaches every place.
@@ -2280,6 +2297,18 @@ impl<'b> TermRef<'b> {
             return None;
         };
         Some((self.body.term(*elem), self.body.term(*held)))
+    }
+
+    /// The type of `x ∈ T`, where the term is a membership of a type's values.
+    #[must_use]
+    pub fn type_of_member(self) -> Option<TyId> {
+        match self.raw_kind() {
+            Form::Op(Operation::Member {
+                of: MemberIn::Type(ty, _),
+                ..
+            }) => Some(*ty),
+            _ => None,
+        }
     }
 }
 

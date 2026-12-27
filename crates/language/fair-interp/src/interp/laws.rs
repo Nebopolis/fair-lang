@@ -20,8 +20,8 @@ use fair_sema::model::Modelled;
 use fair_sema::model::declared::kind;
 use fair_sema::std_items::GivenFn;
 pub(super) use fair_terms::LawHead as Head;
-use fair_terms::{Callee, LocalRef, ReadBy, TermRef};
-use fair_types::kind::TyId;
+use fair_terms::{CallRef, Callee, LocalRef, ReadBy, TermRef};
+use fair_types::kind::{Base, TyForm, TyId, kinds};
 use fair_value::{EvalValue, Interim};
 
 use crate::moment::Moment;
@@ -79,8 +79,97 @@ pub(super) struct StatedLaw {
     /// Whether it says something of one call at a time, of a call of all its
     /// variables, so what each gives rests on no other.
     of_one_call: bool,
-    /// Whether it may say something of two calls at unlike arguments.
-    of_unlike_calls: bool,
+    /// At what it reads the calls it says something of.
+    reads: Reads,
+}
+
+/// Each call a statement makes of what it says something of, with what it takes.
+#[derive(Clone, Debug)]
+struct Reads(Box<[(Sym, Takes)]>);
+
+/// What a call takes.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum Takes {
+    /// The variables at these places.
+    Variables(Box<[usize]>),
+    /// Variables, and what calls of these give, each of its type.
+    Calls(Box<[(ReadBy, TyId)]>),
+    /// Something else, such as what is computed from a variable.
+    Other,
+}
+
+impl Takes {
+    /// What `call` takes, of the variables `params` and what calls that `reads` tells of give.
+    fn of<'b>(
+        call: CallRef<'b>,
+        params: &[LocalRef<'b>],
+        reads: &dyn Fn(CallRef<'b>) -> Option<ReadBy>,
+    ) -> Takes {
+        let mut places = Vec::new();
+        let mut of = Vec::new();
+        for arg in call.places(params) {
+            match arg {
+                Ok(place) => places.push(place),
+                Err(term) => match term.as_call().and_then(reads) {
+                    Some(by) => of.push((by, term.ty())),
+                    None => return Takes::Other,
+                },
+            }
+        }
+        if of.is_empty() {
+            Takes::Variables(places.into())
+        } else {
+            Takes::Calls(of.into())
+        }
+    }
+}
+
+impl Reads {
+    /// Those of the terms `said`, each with the variables it is over, that `reads` tells of.
+    fn of<'t, 'b: 't>(
+        said: impl Iterator<Item = (&'t [LocalRef<'b>], TermRef<'b>)>,
+        reads: &dyn Fn(CallRef<'b>) -> Option<ReadBy>,
+    ) -> Reads {
+        let calls = said.flat_map(|(params, term)| term.calls().map(move |call| (params, call)));
+        let each = calls.filter_map(|(params, call)| {
+            let of = Sym::from(reads(call)?);
+            Some((of, Takes::of(call, params, reads)))
+        });
+        Reads(each.collect())
+    }
+
+    /// The places of the variables that each takes, where all take the same: else it may
+    /// say something of one call by another at other arguments.
+    fn each_at(&self) -> Option<&[usize]> {
+        let (_, first) = self.0.first()?;
+        let Takes::Variables(places) = first else {
+            return None;
+        };
+        { self.0.iter() }
+            .all(|(_, takes)| takes == first)
+            .then_some(places)
+    }
+
+    /// Each function or op that one of them takes what a call of gives, with its type.
+    fn taken(&self) -> impl Iterator<Item = (ReadBy, TyId)> {
+        let taken = self.0.iter().map(|(_, takes)| match takes {
+            Takes::Calls(of) => &of[..],
+            Takes::Variables(_) | Takes::Other => &[],
+        });
+        taken.flatten().copied()
+    }
+
+    /// Whether a call of `by` tells each way of the variables that reads it, where the
+    /// statement is given as `used` says. A call that takes what another gives is read
+    /// there only where that other is given, if `is_open` says it may else give any value.
+    fn are_told(&self, by: ReadBy, used: &Used, is_open: &dyn Fn(&(ReadBy, TyId)) -> bool) -> bool {
+        let mut own = self.0.iter().filter(|(of, _)| *of == Sym::from(by));
+        own.all(|(_, takes)| match takes {
+            Takes::Variables(_) => used.is_given_at(by),
+            Takes::Calls(of) => of.iter().all(is_open),
+            Takes::Other => false,
+        })
+    }
 }
 
 /// How a stated law is used.
@@ -111,7 +200,47 @@ impl StatedLaw {
     }
 }
 
+/// What is left out of all that is stated of some functions.
+#[derive(Clone, Copy)]
+pub(super) struct Beside<'t> {
+    /// This rule.
+    pub(super) but: Option<RuleId>,
+    /// What each function that this holds of promises of others, where none of what is left
+    /// reads it: it can be given a value whatever those give.
+    pub(super) is_apart: &'t dyn Fn(Sym) -> bool,
+}
+
+impl Beside<'_> {
+    /// Nothing but the rule `but`.
+    pub(super) const fn rule(but: Option<RuleId>) -> Beside<'static> {
+        Beside {
+            but,
+            is_apart: &|_| false,
+        }
+    }
+}
+
+/// Whether functions the design allows may give what some calls gave.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Allowed {
+    /// They may.
+    Yes,
+    /// None are found to.
+    No,
+    /// They may unless what this one promises of them rules it out.
+    Unless(Callable),
+}
+
 impl Used {
+    /// Whether it is given at each call of `by`.
+    fn is_given_at(&self, by: ReadBy) -> bool {
+        match self {
+            Used::Whole => true,
+            Used::At(covers) => (covers.iter().flatten())
+                .any(|one| matches!(one.head, Head::Call(of) if by.callable() == Some(of))),
+        }
+    }
+
     /// The values of the `binds` variables at the ways `calls` give it at, at most `most`
     /// of each.
     fn values_at(&self, binds: usize, calls: &[CallGiven], most: usize) -> Vec<Vec<EvalValue>> {
@@ -220,36 +349,33 @@ fn stated(layer: &Modelled) -> Vec<StatedLaw> {
             let found: Vec<_> = (terms.flat_map(|term| term.law_triggers(&locals)))
                 .filter(|(head, _)| matches!(head, Head::Call(by) if layer.reads_one(*by, &of)))
                 .collect();
-            (locals.len(), found)
+            (locals, found)
         };
-        let (mut binds, mut calls) = found(usize::MAX);
+        let (mut locals, mut calls) = found(usize::MAX);
+        let binds = locals.len();
         // A variable after those its calls bind is left bound in what it says.
         let bound = (0..binds).take_while(|at| calls.iter().any(|(_, places)| places.contains(at)));
         let bound = bound.count();
         if bound > 0 && bound < binds {
             let some = found(bound);
             // A `∀` that binds one of them with one after them binds all of its own.
-            if some.0 == bound {
-                (binds, calls) = some;
+            if some.0.len() == bound {
+                (locals, calls) = some;
             }
         }
+        let binds = locals.len();
         let terms = contract.when().into_iter().chain([contract.then()]);
-        let made = (terms.flat_map(TermRef::calls))
-            .filter(|call| matches!(call.callee.read_by(layer.signed().sigs()), Some(by) if by.callable().is_none_or(|by| layer.reads_one(by, &of))));
-        let is_of_variables = made.count() == calls.len();
-        let (of_one_call, of_like_calls) = match &calls[..] {
-            [first, rest @ ..] => {
-                let mut places = first.1.to_vec();
+        let reads = Reads::of(terms.map(|term| (&locals[..], term)), &|call| {
+            let by = call.callee.read_by(layer.signed().sigs())?;
+            let is_of_one = by.callable().is_none_or(|by| layer.reads_one(by, &of));
+            is_of_one.then_some(by)
+        });
+        let of_one_call = of.len() == 1
+            && reads.each_at().is_some_and(|places| {
+                let mut places = places.to_vec();
                 places.sort_unstable();
-                let of_one_call = of.len() == 1
-                    && rest.iter().all(|one| one == first)
-                    && is_of_variables
-                    && places.into_iter().eq(0..binds);
-                let is_alike = rest.iter().all(|(_, places)| *places == first.1);
-                (of_one_call, is_of_variables && is_alike)
-            }
-            [] => (false, false),
-        };
+                places.into_iter().eq(0..binds)
+            });
         let used = if binds == 0 {
             Some(Used::Whole)
         } else {
@@ -263,7 +389,7 @@ fn stated(layer: &Modelled) -> Vec<StatedLaw> {
             binds,
             used,
             of_one_call,
-            of_unlike_calls: !of_like_calls,
+            reads,
         })
     });
     laws.collect()
@@ -285,11 +411,30 @@ struct PromiseOfOthers {
     is_read: bool,
     /// How it is used: none where no calls of its parameters alone bind each.
     used: Option<Used>,
+    /// At what it reads the calls of the others.
+    reads: Reads,
 }
 
 /// Whether a body of `bodies` says what `of` gives, and not only what is so of it.
 pub(super) fn gives_value(bodies: &Bodies, of: Callable) -> bool {
     (bodies.sound(of)).is_some_and(|body| undecided_limits(body.root()).is_none())
+}
+
+/// Whether `of`, which no body gives, states no more of what it gives, of the type `ty`,
+/// than that it is a number or a text, of which there is always another.
+fn is_open(layer: &Modelled, (of, ty): (ReadBy, TyId)) -> bool {
+    let is_unlimited = |ty| {
+        matches!(
+            layer.signed().types().kind(ty),
+            TyForm::Base(kinds::BaseOf(Base::Chars(_) | Base::Num(_)))
+        )
+    };
+    let mut own = (layer.promised(of)).map(|(rule, _)| layer.bodies().sound(rule));
+    is_unlimited(ty)
+        && own.all(|said| {
+            let of = said.and_then(|said| said.then().type_of_member());
+            of.is_some_and(is_unlimited)
+        })
 }
 
 /// Each such promise of `layer`.
@@ -327,8 +472,14 @@ fn promises_of_others(layer: &Modelled) -> Vec<PromiseOfOthers> {
             0 => Some(Used::Whole),
             _ => covers(found.collect(), binds).map(Used::At),
         };
+        let each = said.iter().map(|(params, term)| (&params[..], *term));
+        let reads = Reads::of(each, &|call| {
+            let by = call.callee.read_by(layer.signed().sigs())?;
+            of.contains(&Sym::from(by)).then_some(by)
+        });
         (is_of_itself || !of.is_empty()).then(|| PromiseOfOthers {
             by,
+            reads,
             of: of.into_iter().collect(),
             is_of_itself,
             binds,
@@ -436,6 +587,9 @@ pub(crate) struct LawTable {
     stated: Vec<StatedLaw>,
     /// What functions no body gives promise of others no body gives.
     promises: Vec<PromiseOfOthers>,
+    /// Each function or op whose result, of this type, a call in a statement of either
+    /// takes, and that itself states no more of it than that it is a number or a text.
+    open: BTreeSet<(ReadBy, TyId)>,
     /// The laws of no parameters over a step, such as that time advances,
     /// which every step holds.
     steps: Vec<FnId>,
@@ -495,13 +649,21 @@ impl LawTable {
             });
         }
         let stated = stated(layer);
+        let promises = promises_of_others(layer);
+        let reads = stated.iter().map(|law| &law.reads);
+        let reads = reads.chain(promises.iter().map(|promise| &promise.reads));
+        let open = reads
+            .flat_map(Reads::taken)
+            .filter(|of| is_open(layer, *of));
+        let open = open.collect();
         let recursive = recursive(layer);
         let reading = reading(layer);
         let declarative = declarative(layer, &recursive, &reading, &observed);
         LawTable {
             matched: laws,
             stated,
-            promises: promises_of_others(layer),
+            promises,
+            open,
             steps,
             recursive,
             reading,
@@ -591,72 +753,55 @@ impl LawTable {
     /// something of in turn, but for the rule `but`. What says something of
     /// fewer calls is first, so what it rules out is not tried in the rest.
     /// None where a part of it is of no form that is read at values.
-    pub(super) fn linked(&self, of: &[Sym], but: Option<RuleId>) -> Option<Vec<Linked<'_>>> {
-        let mut of: BTreeSet<Sym> = of.iter().copied().collect();
-        loop {
-            let known = of.len();
-            for law in self.stated.iter().filter(|law| Some(law.rule) != but) {
-                if law.of.iter().any(|one| of.contains(one)) {
-                    of.extend(&law.of);
-                }
-            }
-            for promise in &self.promises {
-                let by = promise.by.symbol();
-                if of.contains(&by) || promise.of.iter().any(|one| of.contains(one)) {
-                    of.extend(&promise.of);
-                    of.insert(by);
-                }
-            }
-            if of.len() == known {
-                break;
-            }
-        }
-        let laws = (self.stated.iter())
-            .filter(|law| Some(law.rule) != but && law.of.iter().any(|one| of.contains(one)))
-            .map(|law| (law.of.len(), Linked::Law(law)));
-        let promises = (self.promises.iter()).filter(|promise| of.contains(&promise.by.symbol()));
-        if promises.clone().any(|promise| !promise.is_read) {
+    pub(super) fn linked(&self, of: &[Sym], beside: Beside<'_>) -> Option<Vec<Linked<'_>>> {
+        let (laws, promises) = self.bound(of, beside);
+        if promises.iter().any(|promise| !promise.is_read) {
             return None;
         }
-        let promises = promises.map(|promise| (promise.of.len() + 1, Linked::Promise(promise.by)));
+        let laws = laws.into_iter().map(|law| (law.of.len(), Linked::Law(law)));
+        let promises = (promises.into_iter())
+            .map(|promise| (promise.of.len() + 1, Linked::Promise(promise.by)));
         let mut linked: Vec<_> = laws.chain(promises).collect();
         linked.sort_by_key(|(many, _)| *many);
         Some(linked.into_iter().map(|(_, one)| one).collect())
     }
 
-    /// The values at which `linked` says something of one of `calls`: none where it says
-    /// it in a form that does not tell those, or at `most` or more.
-    pub(super) fn values_read(
-        &self,
-        linked: Linked<'_>,
-        calls: &[CallGiven],
-        most: usize,
-    ) -> Option<Vec<Vec<EvalValue>>> {
-        let reads = |of: &[Sym]| calls.iter().any(|(by, _)| of.contains(&Sym::from(*by)));
-        let mut each = Vec::new();
-        match linked {
-            Linked::Law(law) if reads(&law.of) => {
-                law.used.as_ref()?;
-                each = law.values_at(calls, most);
+    /// The laws and the promises that say something of the functions and ops `of`, and of
+    /// those they say something of in turn, but for what `beside` leaves out.
+    fn bound(&self, of: &[Sym], beside: Beside<'_>) -> (Vec<&StatedLaw>, Vec<&PromiseOfOthers>) {
+        let mut of: BTreeSet<Sym> = of.iter().copied().collect();
+        loop {
+            let known = of.len();
+            // One that can always be given a value rules nothing out of what it reads.
+            let is_free = |by: Sym, of: &BTreeSet<Sym>| !of.contains(&by) && (beside.is_apart)(by);
+            let laws = self.stated.iter().filter(|law| {
+                Some(law.rule) != beside.but && law.of.iter().any(|one| of.contains(one))
+            });
+            let laws: Vec<_> = laws
+                .filter(|law| !law.under.is_some_and(|under| is_free(under, &of)))
+                .collect();
+            let promises = self.promises.iter().filter(|promise| {
+                let by = promise.by.symbol();
+                let is_of_one = promise.of.iter().any(|one| of.contains(one));
+                of.contains(&by) || is_of_one && !is_free(by, &of)
+            });
+            let promises: Vec<_> = promises.collect();
+            for law in &laws {
+                of.extend(&law.of);
             }
-            Linked::Law(_) => {}
-            Linked::Promise(by) => {
-                let own = calls.iter().filter(|(of, _)| of.callable() == Some(by));
-                each.extend(own.map(|(_, args)| args.to_vec()));
-                let promise = self.promises.iter().find(|promise| promise.by == by);
-                if let Some(promise) = promise.filter(|promise| reads(&promise.of)) {
-                    let used = promise.used.as_ref()?;
-                    each.extend(used.values_at(promise.binds, calls, most));
-                }
+            for promise in &promises {
+                of.extend(&promise.of);
+                of.insert(promise.by.symbol());
+            }
+            if of.len() == known {
+                return (laws, promises);
             }
         }
-        (each.len() < most).then_some(each)
     }
 
-    /// Whether what is stated of `of` leads from a call of some function to another call
-    /// of it, as a contract that calls its own function does: results that meet all of it
-    /// may take calls without end.
-    pub(super) fn recurs(&self, of: &[Sym]) -> bool {
+    /// Whether functions the design allows may give calls of `of` what they gave, where
+    /// what is stated of those was not followed to its end.
+    pub(super) fn allowed_untold(&self, of: &[Sym], beside: Beside<'_>) -> Allowed {
         let reached = |from: &[Sym]| {
             let mut reached: BTreeSet<Sym> = from.iter().copied().collect();
             let mut todo = from.to_vec();
@@ -668,11 +813,66 @@ impl LawTable {
             }
             reached
         };
-        let all = reached(of);
-        let mut laws = self.stated.iter().filter(|law| law.of_unlike_calls);
-        let mut promises = (self.promises.iter()).filter(|by| all.contains(&by.by.symbol()));
-        laws.any(|law| law.of.iter().any(|one| all.contains(one)))
-            || promises.any(|by| by.is_of_itself || reached(&by.of).contains(&by.by.symbol()))
+        let (laws, promises) = self.bound(of, beside);
+        let read = reached(of);
+        // What is promised of them by one they do not read may rule their results out.
+        let other = promises.iter().find(|by| !read.contains(&by.by.symbol()));
+        if let Some(other) = other {
+            return Allowed::Unless(other.by);
+        }
+        // Results that meet a statement of one call by another of the same function may take
+        // calls without end.
+        let recurs = laws.iter().any(|law| law.reads.each_at().is_none())
+            || promises
+                .iter()
+                .any(|by| by.is_of_itself || reached(&by.of).contains(&by.by.symbol()));
+        if recurs { Allowed::No } else { Allowed::Yes }
+    }
+
+    /// The values at which `linked` says something of one of `calls`: none where it says
+    /// it in a form that does not tell those, or at `most` or more.
+    pub(super) fn values_read(
+        &self,
+        linked: Linked<'_>,
+        calls: &[CallGiven],
+        most: usize,
+    ) -> Option<Vec<Vec<EvalValue>>> {
+        let at = |of: &[Sym], (used, reads): (&Option<Used>, &Reads), binds: usize| {
+            let read = calls
+                .iter()
+                .filter(|(by, _)| of.contains(&Sym::from(*by)))
+                .map(|(by, _)| *by);
+            let read: BTreeSet<ReadBy> = read.collect();
+            if read.is_empty() {
+                return Some(Vec::new());
+            }
+            let used = used.as_ref()?;
+            let mut read = read.into_iter();
+            let are_told = read.all(|by| reads.are_told(by, used, &|of| self.is_open(of)));
+            are_told.then(|| used.values_at(binds, calls, most))
+        };
+        let each = match linked {
+            Linked::Law(law) => at(&law.of, (&law.used, &law.reads), law.binds)?,
+            Linked::Promise(by) => {
+                let own = calls.iter().filter(|(of, _)| of.callable() == Some(by));
+                let mut each: Vec<_> = own.map(|(_, args)| args.to_vec()).collect();
+                if let Some(of) = self.promises.iter().find(|promise| promise.by == by) {
+                    each.extend(at(&of.of, (&of.used, &of.reads), of.binds)?);
+                }
+                each
+            }
+        };
+        (each.len() < most).then_some(each)
+    }
+
+    /// Whether a call of `of` that is not given may give any value, as far as anything but
+    /// the one statement that takes what it gives says.
+    fn is_open(&self, of: &(ReadBy, TyId)) -> bool {
+        let own = Sym::from(of.0);
+        let stated = self.stated.iter().map(|law| &law.of);
+        let promised = self.promises.iter().map(|promise| &promise.of);
+        let each = stated.chain(promised).filter(|of| of.contains(&own));
+        self.open.contains(of) && each.count() < 2
     }
 
     /// Whether the rules `given` at a call of `of`, each of which says

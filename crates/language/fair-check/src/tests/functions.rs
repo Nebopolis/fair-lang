@@ -781,6 +781,80 @@ fn nothing_breaks_at_an_input_that_a_contract_rules_out_by_calling_itself() {
 }
 
 #[test]
+fn nothing_breaks_at_an_input_that_another_contract_or_rule_rules_out_from_call_to_call() {
+    let kept = "fn kept(n: (int where g(self) = 7)) → int ∈ int where self = n ∧ self ≠ 41";
+    for stated in [
+        // Another contract ties what each call gives to what the next one does.
+        "fn g(n: int) → int ∈ int where self ≥ 0\n\
+         fn f(n: int) → int ∈ int where self = g(n + 1) ∧ (n > 20 ⇒ self = 0)",
+        "fn g(n: int) → int ∈ int where self ≥ 0\n\
+         fn f(n: int) → bool ∈ bool where g(n + 1) = 0 ∨ n < 20",
+        "fn g(n: int) → int ∈ int where n > 20 ∧ n < 30 ⇒ self = 0\n\
+         fn f(n: int) → bool ∈ bool where n < 45 ⇒ g(n + 1) = g(n)",
+        "fn g(n: int) → int ∈ int where n ≤ 0 ⇒ self = 0\n\
+         fn f(n: int) → bool ∈ bool where g(n) = g(n - 1)",
+        // A rule does, through a function whose own contract, or another rule, says what
+        // it gives where nothing calls it.
+        "fn g(n: int) → int ∈ int where n ≤ 30 ⇒ self = 0\n\
+         fn next(n: int) → int ∈ int where self = n + 1\n\
+         rule r_same must then ∀ n ∈ (int where self < 50) · g(next(n)) = g(n)",
+        "fn g(n: int) → int ∈ int where n ≤ 30 ⇒ self = 0\n\
+         fn next(n: int) → int ∈ int\n\
+         rule r_next must then ∀ n ∈ int · next(n) = n + 1\n\
+         rule r_same must then ∀ n ∈ (int where self < 50) · g(next(n)) = g(n)",
+    ] {
+        let found = told(&format!("{stated}\n{kept}\n"));
+        assert!(
+            found.iter().all(|(code, _)| code != "steps.breaks"),
+            "{stated}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_break_is_named_beside_a_rule_of_every_call() {
+    for (stated, input) in [
+        // It takes what another function gives, which may be any number.
+        (
+            "fn g(n: int) → int ∈ int\nfn back(n: int) → int ∈ int\n\
+             rule r_back must then ∀ n ∈ int · g(back(n)) = n\n\
+             fn kept(n: (int where g(self) = 7)) → int ∈ int where self = n ∧ self ≠ 10",
+            "`a.kept.n` = 10",
+        ),
+        // It is of an op of an interface.
+        (
+            "interface store\n  op size(n: int) → int\n\
+             record at { s: store, n: int } where s.size(n) = 3\n\
+             rule r_size must then ∀ s ∈ store · ∀ n ∈ int · s.size(n) ≥ 0\n\
+             fn kept(p: at) → int ∈ int where self = p.n ∧ self ≠ 9",
+            "`a.at.n` = 9",
+        ),
+    ] {
+        let found = told(&format!("{stated}\n"));
+        let mut breaks = found.iter().filter(|(code, _)| code == "steps.breaks");
+        let words = breaks.next().map_or("", |(_, words)| words);
+        assert!(words.contains(input), "{stated}: {found:?}");
+    }
+}
+
+#[test]
+fn results_are_found_up_to_a_size_where_the_calls_they_take_go_on_past_it() {
+    let found = told(
+        "fn next(n: int) → int ∈ int\nfn g(n: int) → int ∈ int\n\
+         rule r_next must then ∀ n ∈ int · next(n) = n + 1\n\
+         rule r_same must then ∀ n ∈ int · g(next(n)) = g(n)\n",
+    );
+    let [(code, words)] = &found[..] else {
+        panic!("one finding, not {found:?}");
+    };
+    assert_eq!(code, "steps.stated_undecided");
+    assert!(
+        words.contains("are found at every value up to size 8, and are not shown past it"),
+        "{words}"
+    );
+}
+
+#[test]
 fn a_break_is_named_where_a_contract_that_does_not_bear_on_it_is_not_told() {
     for (stated, input) in [
         // No small result meets it.

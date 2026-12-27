@@ -26,6 +26,7 @@ use fair_value::{EvalValue, Evaluated, Interim, NoValue, Partial, Value};
 use super::atom::{Atom, AtomOf};
 use super::case::Gave;
 use super::handles::{CallAt, CallCheck, Entity, HeldRule, Unmeant, Why};
+use super::laws::Allowed;
 use super::machine::PairTaken;
 use super::recorded::{Filled, Recorded};
 use super::session::{
@@ -34,6 +35,9 @@ use super::session::{
 };
 use super::theory::{Theory, World};
 use super::trial::{Trial, input_atom};
+
+/// What a call takes, as a message names each, with its value.
+pub type Taken<'m> = Vec<(CitedText<Cited>, ModelValue<'m>)>;
 
 /// A model a domain found, as the session reads it back.
 pub trait FoundModel<'m, W: Theory<'m>> {
@@ -163,13 +167,15 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
         std::mem::take(&mut self.unstated)
     }
 
-    /// Whether functions the design allows are found to give the calls no body gives
-    /// that the reads so far evaluated what the model gives them. Where the goal is asked
-    /// without what is stated of those, that is not asked.
-    #[must_use]
-    pub fn calls_are_allowed(&self) -> bool {
+    /// Whether functions the design allows may give the calls no body gives that the reads
+    /// so far evaluated what the model gives them. Where the goal is asked without what is
+    /// stated of those, that is not asked.
+    ///
+    /// # Errors
+    /// They may, unless what another function promises of them rules it out.
+    pub fn calls_are_allowed(&self) -> Result<bool, Unmeant<'m>> {
         let but = match self.session.trusted {
-            None | Some(Trusted::Shown) => return true,
+            None | Some(Trusted::Shown) => return Ok(true),
             Some(Trusted::Besides(rule)) => Some(rule),
             Some(Trusted::Std | Trusted::Interfaces | Trusted::All | Trusted::Promises) => None,
         };
@@ -177,16 +183,24 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
     }
 
     /// The same, by all that is stated of them but the rule `but`.
-    fn are_allowed(&self, but: Option<RuleId>) -> bool {
+    fn are_allowed(&self, but: Option<RuleId>) -> Result<bool, Unmeant<'m>> {
         let within = self.session.within;
         let reads_state = |of: &ReadBy| {
             (of.callable()).is_none_or(|callable| within.laws().reads_state(callable))
         };
         let (of_state, gave): (Vec<Gave>, Vec<Gave>) =
             (self.gave.iter().cloned()).partition(|(of, ..)| reads_state(of));
-        // The results of one that reads state are not compared, so none is found.
+        // The results of one that reads state are not compared.
         let of_state: Vec<Sym> = of_state.iter().map(|(of, ..)| Sym::from(*of)).collect();
-        !within.laws().recurs(&of_state) && super::case::are_allowed(within, &gave, but)
+        let allowed = match super::case::allowed_untold(within, &of_state, but) {
+            Allowed::Yes => super::case::are_allowed(within, &gave, but),
+            said => said,
+        };
+        match allowed {
+            Allowed::Yes => Ok(true),
+            Allowed::No => Ok(false),
+            Allowed::Unless(by) => Err(self.session.unmeant(Why::LeftOut(by))),
+        }
     }
 
     /// Why the values the reads so far evaluated break nothing, where one is what an op
@@ -462,10 +476,23 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
     /// The value the model gives each input of `of`, as a message names it, where it gives
     /// each one, and one that is of its type by calls that the design allows to give what
     /// they give there.
+    ///
+    /// # Errors
+    /// It allows them unless what another function promises of them rules it out.
     pub fn taken_by(
         &mut self,
         of: Declared<'m, kind::CallableDecl>,
-    ) -> Option<Vec<(CitedText<Cited>, ModelValue<'m>)>> {
+    ) -> Result<Option<Taken<'m>>, Unmeant<'m>> {
+        let gave = std::mem::take(&mut self.gave);
+        let taken = self.inputs_of_type(of);
+        let is_allowed = taken.is_some() && self.are_allowed(None)?;
+        self.gave.extend(gave);
+        Ok(taken.filter(|_| is_allowed))
+    }
+
+    /// The value the model gives each input of `of`, where it gives each one, and one of
+    /// its type.
+    fn inputs_of_type(&mut self, of: Declared<'m, kind::CallableDecl>) -> Option<Taken<'m>> {
         let model = self.session.model;
         let takes = self.session.promised_call(of.id())?.takes;
         let at = model.signed().names().symbols().node(of.sym())?;
@@ -475,7 +502,6 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
             let value = self.session.memo.fresh.get(&input_atom(*param))?;
             inputs.push(self.model.value(value)?);
         }
-        let gave = std::mem::take(&mut self.gave);
         let (mut eval, mut w) = self.second();
         for (value, ty) in inputs.iter().zip(takes) {
             let value = Meant::known(Interim::from(value.clone()), ty);
@@ -486,10 +512,6 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
                 return None;
             }
         }
-        if !self.are_allowed(None) {
-            return None;
-        }
-        self.gave.extend(gave);
         let symbols = model.signed().names().symbols();
         let named = params.iter().zip(inputs).map(|(param, value)| {
             let named = CitedText::new().cite(symbols.path(*param));

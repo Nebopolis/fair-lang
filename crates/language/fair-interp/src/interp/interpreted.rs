@@ -24,7 +24,7 @@ use fair_types::kind::TyId;
 use fair_value::{CheckerFault, EvalValue, Evaluated, NoValue};
 
 use super::forms::law_plan;
-use super::laws::{LawTable, Linked};
+use super::laws::{Beside, LawTable, Linked};
 use super::picks::{Picks, PicksOf};
 use fair_types::kind::TyForm;
 
@@ -282,7 +282,7 @@ impl Interpreted {
     pub fn stated_beside(&self, rule: RuleId) -> Vec<Sym> {
         let laws = self.laws();
         let linked = laws
-            .linked(laws.stated_of(rule), Some(rule))
+            .linked(laws.stated_of(rule), Beside::rule(Some(rule)))
             .unwrap_or_default();
         let mut beside: Vec<Sym> = linked.into_iter().map(Linked::symbol).collect();
         for of in laws.stated_of(rule) {

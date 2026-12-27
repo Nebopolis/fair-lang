@@ -25,7 +25,7 @@ use fair_value::{EvalValue, NoValue, Partial, Value, ValueOf};
 use super::atom::{Atom, AtomOf};
 use super::forms::skolem_plan;
 use super::interpreted::{Computed, Interpreted, Once};
-use super::laws::Linked;
+use super::laws::{Allowed, Beside, Linked};
 use super::readback::BreakingInputs;
 use super::session::{Interpreting, Session, Trusted};
 use super::trial::{Trial, input_atom};
@@ -626,11 +626,23 @@ pub(super) type Gave = (ReadBy, Vec<EvalValue>, EvalValue);
 
 /// Whether functions the design allows may give the calls `gave` what they gave, where
 /// what is stated of them says more of one call by another: each result alone meets what
-/// is stated of it alone. They may where that is not told, but not where what is stated
-/// leads from call to call, since a further one may rule the results out.
-pub(super) fn are_allowed(within: &Interpreted, gave: &[Gave], but: Option<RuleId>) -> bool {
-    let of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
-    are_found(within, gave, but).unwrap_or_else(|| !within.laws().recurs(&of))
+/// is stated of it alone.
+pub(super) fn are_allowed(within: &Interpreted, gave: &[Gave], but: Option<RuleId>) -> Allowed {
+    match are_found(within, gave, but) {
+        Some(true) => Allowed::Yes,
+        Some(false) => Allowed::No,
+        None => {
+            let of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
+            allowed_untold(within, &of, but)
+        }
+    }
+}
+
+/// The same of calls of `of`, where it is not told what others give beside them.
+pub(super) fn allowed_untold(within: &Interpreted, of: &[Sym], but: Option<RuleId>) -> Allowed {
+    let is_apart = |by| within.is_apart(by);
+    let is_apart = &is_apart;
+    within.laws().allowed_untold(of, Beside { but, is_apart })
 }
 
 /// Whether some are found that do, as far as is tried: none where that is not told.
@@ -640,7 +652,9 @@ fn are_found(within: &Interpreted, gave: &[Gave], but: Option<RuleId>) -> Option
     /// The largest size it is asked at, where a type has more values.
     const LARGEST: usize = 3;
     let of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
-    let linked = within.laws().linked(&of, but)?;
+    let is_apart = |by| within.is_apart(by);
+    let is_apart = &is_apart;
+    let linked = within.laws().linked(&of, Beside { but, is_apart })?;
     if linked.iter().all(|one| one.is_of_one_call()) {
         return Some(true);
     }
@@ -830,7 +844,7 @@ impl<'q, 'm> Cases<'q, 'm> {
             Asked::Table(rule) | Asked::TableBesides(rule) => {
                 let laws = self.within.laws();
                 let but = matches!(self.asked, Asked::TableBesides(_)).then_some(rule);
-                let linked = laws.linked(laws.stated_of(rule), but);
+                let linked = laws.linked(laws.stated_of(rule), Beside::rule(but));
                 return linked.map_or(Said::Unread, |linked| self.filled(&linked, false));
             }
             Asked::Calls(gave, but) => {
@@ -840,7 +854,9 @@ impl<'q, 'm> Cases<'q, 'm> {
                 }
                 drop(values);
                 let of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
-                let linked = self.within.laws().linked(&of, but);
+                let is_apart = |by| self.within.is_apart(by);
+                let is_apart = &is_apart;
+                let linked = self.within.laws().linked(&of, Beside { but, is_apart });
                 return linked.map_or(Said::Unread, |linked| self.filled(&linked, false));
             }
             Asked::Run(asked, far) => return self.run_to(asked, far),
@@ -906,7 +922,7 @@ impl<'q, 'm> Cases<'q, 'm> {
         let of: Vec<Sym> = (self.case.calls_given().into_iter())
             .map(|(of, _)| Sym::from(of))
             .collect();
-        let Some(linked) = self.within.laws().linked(&of, but) else {
+        let Some(linked) = self.within.laws().linked(&of, Beside::rule(but)) else {
             return Said::Unread;
         };
         self.values.borrow_mut().now.fills = true;
@@ -984,7 +1000,14 @@ impl<'q, 'm> Cases<'q, 'm> {
         if every {
             return Said::Held;
         }
-        self.followed(linked, asked, &mut said_at)
+        match (self.followed(linked, asked, &mut said_at), self.asked) {
+            // It holds at the values it is asked at, and is not told past them.
+            (Said::Unread, Asked::Table(_) | Asked::TableBesides(_)) => {
+                self.values.borrow_mut().leaves_some = true;
+                Said::Held
+            }
+            (said, _) => said,
+        }
     }
 
     /// Whether all that is stated of each call given holds, and of each further one that is

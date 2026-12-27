@@ -639,7 +639,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 let mut decided = Ok(Concluded::Holds(Evidence::proved(&[])));
                 for part in each {
                     decided = w.decide(&mut s, part, |read, _| {
-                        let takes = read.taken_by(of).ok_or(NoTerm::UNCONFIRMED)?;
+                        let takes = read.taken_by(of)?.ok_or(NoTerm::UNCONFIRMED)?;
                         Ok(Witness::Choices(takes))
                     });
                     if !matches!(decided, Ok(Concluded::Holds(_))) {
@@ -696,7 +696,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                     (true, Some(_)) | (false, None) => {}
                 }
                 let decided = w.decide(&mut s, met.clone(), |read, _| {
-                    let takes = read.taken_by(of).ok_or(NoTerm::UNCONFIRMED)?;
+                    let takes = read.taken_by(of)?.ok_or(NoTerm::UNCONFIRMED)?;
                     Ok(Witness::Choices(takes))
                 })?;
                 match decided {
