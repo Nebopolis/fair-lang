@@ -679,6 +679,23 @@ fn a_contract_met_at_most_inputs_breaks_at_the_others() {
 }
 
 #[test]
+fn a_contract_is_no_break_at_an_input_that_another_contract_rules_out() {
+    for text in [
+        "fn is_good(n: int) → bool ∈ bool where self ⇔ n > 0\n\
+         fn kept(n: (int where is_good(self))) → int ∈ int where self = n ∧ self > 0\n",
+        "fn cap(n: int) → int ∈ int where self ≥ n\n\
+         record pair { low: int, high: int } where cap(low) = high\n\
+         fn between(p: pair) → int ∈ int where p.low ≤ self ∧ self ≤ p.high\n",
+        "fn is_word(t: text) → bool ∈ bool where self ⇒ t ≠ \"\"\n\
+         fn headed(t: (text where is_word(self))) → text ∈ text where self = t ∧ self ≠ \"\"\n",
+    ] {
+        let (found, open) = told_and_open(text);
+        assert_eq!(found, [], "{text}");
+        assert_eq!(open, [], "{text}");
+    }
+}
+
+#[test]
 fn a_contract_is_no_break_where_what_it_calls_decides_whether_one_meets_it() {
     let found = told(
         "fn ahead(a: int, b: int) → bool ∈ bool where (\n  \

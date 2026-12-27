@@ -673,6 +673,8 @@ impl<'p, 'a> BySolver<'p, 'a> {
                         if let Some(at) = fails_at.take() {
                             // What the calls it makes give is open there, so one may meet it.
                             return match w.guess(&mut s, there)? {
+                                // A contract left out may rule these inputs out.
+                                Guessed::None if w.is_first() => Err(NoTerm::UNCONFIRMED),
                                 Guessed::None => Ok(Concluded::Breaks(Witness::Choices(at))),
                                 Guessed::Model(_) | Guessed::Short => Err(NoTerm::UNCONFIRMED),
                             };

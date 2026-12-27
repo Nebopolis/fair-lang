@@ -151,12 +151,14 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
     }
 
     /// The one place that `said` reads the list `of` at, where it reads it no other way.
+    /// None where a variable bound inside a part of `said` says which place it is.
     fn one_place(&mut self, said: &Said, of: TermId, reads: &mut Reads<'_>) -> Option<TermId> {
         let mut found: Option<TermId> = None;
         let mut seen = HashSet::new();
         let mut todo = said.unless.clone();
         todo.push(said.holds);
         todo.extend(said.under.iter().filter_map(|(_, set)| *set));
+        let whole = todo.clone();
         while let Some(t) = todo.pop() {
             if !reads.is(self.store, t) || !seen.insert(t) {
                 continue;
@@ -178,6 +180,6 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
             }
             todo.extend(Store::<K>::parts(node));
         }
-        found
+        found.filter(|place| self.is_free_in(*place, &whole))
     }
 }
