@@ -325,7 +325,7 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
             }
             todo.extend(Store::<K>::parts(node));
         }
-        found.filter(|key| self.is_free_in(*key, &[holds]))
+        found.filter(|key| self.is_free_in(*key, holds))
     }
 
     /// What each variable of `under` is where `term` is `at`, and what else must be so

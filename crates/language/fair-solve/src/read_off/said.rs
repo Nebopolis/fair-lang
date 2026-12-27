@@ -260,9 +260,9 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
     }
 
     /// Whether no variable that `t` reads is bound inside `within`, where it stands.
-    pub(super) fn is_free_in(&self, t: TermId, within: &[TermId]) -> bool {
-        let free = |of: TermId| self.store.get(of).free.iter();
-        free(t).all(|own| within.iter().any(|one| free(*one).any(|free| free == own)))
+    pub(super) fn is_free_in(&self, t: TermId, within: TermId) -> bool {
+        let outer = &self.store.get(within).free;
+        self.store.get(t).free.iter().all(|own| outer.contains(own))
     }
 
     /// `said` with `with` in the place of `t`.
