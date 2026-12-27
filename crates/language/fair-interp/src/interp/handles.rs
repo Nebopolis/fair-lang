@@ -648,7 +648,7 @@ pub(super) enum GivenOf {
     Contract(ReadBy, NodeRef),
     /// An instance of the law.
     Law(Defined),
-    /// What a rule by assumption under the function, which is called at the
+    /// What a fact of the outside world under the function, which is called at the
     /// node, says of the call.
     Assumed(RuleId, ReadBy, NodeRef),
     /// The rule asked of every input of its function, at the call at the
@@ -771,7 +771,7 @@ impl<'m> Given<'m> {
         matches!(self.of, GivenOf::Asks(_, true) | GivenOf::Held(true))
     }
 
-    /// The rule taken by assumption it is.
+    /// The fact of the outside world it is.
     #[must_use]
     pub fn assumed_rule(&self) -> Option<Declared<'m, kind::Rule>> {
         match self.of {
@@ -781,7 +781,7 @@ impl<'m> Given<'m> {
     }
 
     /// The rule it is: one the step or the definition taken states, a rule
-    /// of a call, or the rule taken by assumption.
+    /// of a call, or the fact of the outside world.
     #[must_use]
     pub fn stated_rule(&self) -> Option<Declared<'m, kind::Rule>> {
         match self.of {
@@ -793,9 +793,10 @@ impl<'m> Given<'m> {
     }
 
     /// What is called, where it is what is stated of a call under it.
-    pub(super) const fn stated_of(&self) -> Option<ReadBy> {
+    pub(super) fn stated_of(&self) -> Option<ReadBy> {
         match self.of {
             GivenOf::Contract(of, _) | GivenOf::Assumed(_, of, _) => Some(of),
+            GivenOf::Law(Defined::Promised(of)) => Some(ReadBy::from(of)),
             _ => None,
         }
     }
@@ -811,7 +812,7 @@ impl<'m> Given<'m> {
         }
     }
 
-    /// The rule of a call it is, or the rule taken by assumption.
+    /// The rule of a call it is, or the fact of the outside world.
     #[must_use]
     pub fn called_rule(&self) -> Option<Declared<'m, kind::Rule>> {
         match self.of {
@@ -884,6 +885,12 @@ impl<'m> Given<'m> {
             | GivenOf::Step
             | GivenOf::Pinned => None,
         }
+    }
+
+    /// Whether it is the value a question holds a call of what no body gives to.
+    #[must_use]
+    pub fn is_pinned(&self) -> bool {
+        matches!(self.of, GivenOf::Pinned)
     }
 
     /// Whether this given is kept when filtering by whether call rules and

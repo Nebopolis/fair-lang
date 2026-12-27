@@ -97,6 +97,9 @@ pub(crate) struct Solving<'m, 'e, 's> {
     /// The test of each case the interpreter reads the value of now, each
     /// joined with the tests around it, innermost last.
     cases: Vec<Sx<'s, BoolS>>,
+    /// The path of cases around each call whose body the interpreter reads under none,
+    /// outermost first.
+    around: Vec<Sx<'s, BoolS>>,
     /// The members each binder open now binds, outermost first: a value
     /// the domain makes inside is a function of them.
     members: Vec<(Term<'s>, fair_solve::Sort<'s>)>,
@@ -296,6 +299,7 @@ fn asked<'m, T>(
             pass,
             holding: Holding::Untried,
             cases: Vec::new(),
+            around: Vec::new(),
             members: Vec::new(),
             entities: Vec::new(),
             natives: IndexMap::new(),

@@ -65,31 +65,46 @@ pub trait LibraryEnum: OwnEnum {}
 pub enum Discharge {
     /// A check of the checker.
     Check,
-    /// Nothing: it is assumed.
-    Assumption,
 }
 
-impl Discharge {
-    /// Whether the checker decides a rule shown so, which it cannot do for
-    /// a rule stated in prose.
+/// What a rule rests on: the checker, or the outside world where it carries
+/// std's `observed.fact`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, Leaf)]
+pub enum Warrant {
+    /// The checker decides it.
+    Check,
+    /// The source it names: it is a fact of the outside world.
+    Fact,
+}
+
+impl Warrant {
+    /// Whether the checker decides a rule that rests on it.
     #[must_use]
     pub const fn checks(self) -> bool {
-        matches!(self, Discharge::Check)
+        matches!(self, Warrant::Check)
     }
 
-    /// Whether a rule discharged this way is assumed without proof or evidence.
+    /// Whether a rule that rests on it is a fact of the outside world.
     #[must_use]
-    pub const fn is_assumed(self) -> bool {
-        matches!(self, Discharge::Assumption)
+    pub const fn is_fact(self) -> bool {
+        matches!(self, Warrant::Fact)
+    }
+}
+
+impl From<Discharge> for Warrant {
+    fn from(by: Discharge) -> Warrant {
+        match by {
+            Discharge::Check => Warrant::Check,
+        }
     }
 }
 
 /// The words a trace says of who shows a rule.
-impl fmt::Display for Discharge {
+impl fmt::Display for Warrant {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            Discharge::Check => f.write_str("by check: the step check decides it"),
-            Discharge::Assumption => f.write_str("by assumption: assumed, never shown"),
+            Warrant::Check => f.write_str("by check: the step check decides it"),
+            Warrant::Fact => f.write_str("a fact of the outside world: its source answers for it"),
         }
     }
 }
@@ -267,7 +282,7 @@ mod tests {
         );
         assert_eq!(
             Discharge::declaration(),
-            "enum discharge = check | assumption\n  given discharge\n"
+            "enum discharge = check\n  given discharge\n"
         );
         assert_eq!(
             ProcessEvent::declaration(),

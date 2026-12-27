@@ -190,15 +190,16 @@ fn a_law_and_a_named_rule_may_rest_on_a_promise_that_they_do_not_show() {
     assert_eq!(more, ["steps.breaks"]);
 }
 
-/// A rule taken by assumption rests on nothing, so what shows another may rest on it.
-/// One the design states and does not assume is none of what it may rest on.
+/// A fact rests on nothing, so what shows another rule may rest on it, whether the
+/// design says it or the outside world does.
 #[test]
-fn a_law_and_a_named_rule_rest_on_what_the_design_assumes() {
-    let shares = |by: &str, least: u8| {
+fn a_law_and_a_named_rule_rest_on_what_is_given() {
+    let shares = |source: &str, least: u8| {
         let most = least + 1;
         format!(
-            "fn share(n: int) → int ∈ int where self ≤ 100\n\
-            rule a_share must{by} then ∀ n ∈ int · share(n) ≥ 1\n\
+            "use std.observed\ncomponent bank\n  via observed.outside\n\
+            fn share(n: int) → int ∈ int where self ≤ 100\n\
+            rule a_share must then ∀ n ∈ int · share(n) ≥ 1\n{source}\
             fn both(n: int) → int = share(n) + share(n + 1)\n\
             \x20 rule is_least must then result ≥ {least}\n\
             fn more(n: int) → int = both(n) + 1\n\
@@ -207,11 +208,15 @@ fn a_law_and_a_named_rule_rest_on_what_the_design_assumes() {
             fn law_of(n: int) → bool = share(n) + share(n) ≥ {least}\n  via law\n"
         )
     };
-    assert_eq!(found(&shares(" by assumption", 2)), []);
-    // What rests on a rule that breaks is told at that rule.
-    let broken = codes(&shares(" by assumption", 3));
-    assert_eq!(broken, ["steps.breaks", "steps.breaks"]);
-    assert!(codes(&shares("", 2)).contains(&"steps.undecided".to_owned()));
+    for source in [
+        "",
+        "  via observed.fact { of = bank, source = \"its statutes\" }\n",
+    ] {
+        assert_eq!(found(&shares(source, 2)), []);
+        // What rests on a rule that breaks is told at that rule.
+        let broken = codes(&shares(source, 3));
+        assert_eq!(broken, ["steps.breaks", "steps.breaks"]);
+    }
 }
 
 #[test]

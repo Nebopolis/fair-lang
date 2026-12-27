@@ -26,8 +26,8 @@ use fair_terms::TermRef;
 use fair_value::EvalValue;
 
 use crate::goal::{
-    self, CanTake, CaseTaken, Describes, Disjoint, ForInputs, Goal, GoalForms, Holds, LeftWithin,
-    Meets, Narrows, OverDeclared, OverModel, PairCovered, ReachGoal, Starts, StepGoal,
+    self, CanGive, CanTake, CaseTaken, Describes, Disjoint, ForInputs, Goal, GoalForms, Holds,
+    LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, ReachGoal, Starts, StepGoal,
 };
 use crate::lower::{
     self, Asking, Concluding, Guards, KeepsCalls, Machine, NoTerm, Satisfied, Solving, Source,
@@ -188,6 +188,17 @@ impl<'a> Sought<'a> {
         }
     }
 }
+
+/// Where values fail to meet what a function with no body promises.
+enum Unmet<'a> {
+    /// At an input where this other one of those tried meets it.
+    But(usize),
+    /// At this input, where none tried does.
+    At(ModelReads<'a>),
+}
+
+/// Values of a law's variables where it fails, with what the model gives what it reads.
+type FailsUnder<'a> = Result<Option<(Vec<EvalValue>, ModelReads<'a>)>, NoTerm<'a>>;
 
 /// Whether a law can hold at the values asked: what the ops with no body
 /// gave where it can, or the givens that show it cannot.
@@ -562,17 +573,116 @@ impl<'p, 'a> BySolver<'p, 'a> {
     /// Whether no goal has to wait on what `of` promises, since some value
     /// always meets it, whatever the other functions give. Found once.
     fn finds_apart(&self, of: Declared<'a, kind::CallableDecl>) -> bool {
-        let meets = |of: Declared<'a, kind::CallableDecl>| {
-            let budget = Cell::new((self.limit / BESIDE_SHARE).max(1));
-            let asking = BySolver {
-                budget: &budget,
-                ..*self
-            };
-            // Most contracts can be met whatever the calls they make give.
-            let half = (budget.get() / 2).max(1);
-            asking.with_capped_budget(half, |s| s.suits(of, true)) || asking.suits(of, false)
-        };
+        let meets = |of: Declared<'a, kind::CallableDecl>| self.can_be_met(of);
         (self.within).finds_apart(of, &meets, &|rule| self.is_shown(rule))
+    }
+
+    /// Whether one of a few values always meets what `of` promises.
+    fn can_be_met(&self, of: Declared<'a, kind::CallableDecl>) -> bool {
+        let budget = Cell::new((self.limit / BESIDE_SHARE).max(1));
+        let asking = BySolver {
+            budget: &budget,
+            ..*self
+        };
+        // Most contracts can be met whatever the calls they make give.
+        let half = (budget.get() / 2).max(1);
+        asking.with_capped_budget(half, |s| s.suits(of, true)) || asking.suits(of, false)
+    }
+
+    /// Whether at each input some value meets what a function with no body promises. A
+    /// few values are tried at every input, one more where those fail. Where all of them
+    /// fail at one, any value is asked for there, and the one found is tried beside them.
+    fn can_give(&self, goal: &CanGive<'a>) -> Concluding<'a> {
+        /// How many values are found so.
+        const ROUNDS: usize = 4;
+        let of = goal.of;
+        let met = || Ok(Concluded::Holds(Evidence::proved(&[])));
+        let share = (self.budget.get() / 2).max(1);
+        // Most contracts can be met whatever the calls they make give.
+        let is_free = || self.with_capped_budget(share, |s| s.suits(of, true));
+        if self.within.is_apart(of.sym()) || is_free() {
+            return met();
+        }
+        self.with_capped_budget(self.budget.get().max(1), |s| {
+            let (mut among, mut found) = (vec![0], Vec::new());
+            while found.len() < ROUNDS {
+                match s.unmet_by(of, &among, &found)? {
+                    None => return met(),
+                    Some(Unmet::But(next)) => among.push(next),
+                    Some(Unmet::At(takes)) => match s.given_at(of, &takes)? {
+                        Some(value) => found.push(value),
+                        None => return Ok(Concluded::Breaks(Witness::Choices(takes))),
+                    },
+                }
+            }
+            Err(Blocker::Rounds(ROUNDS).into())
+        })
+    }
+
+    /// Where none of the values at `among` of those tried for `of`, and none of `found`,
+    /// meets what it promises: none where one of them does at each input.
+    fn unmet_by(
+        &self,
+        of: Declared<'a, kind::CallableDecl>,
+        among: &[usize],
+        found: &[EvalValue],
+    ) -> Result<Option<Unmet<'a>>, NoTerm<'a>> {
+        self.solve(|w| {
+            let mut s: Interpreting<'a, _, OverDesign> =
+                Interpreting::over(self.within, Trusted::Shown);
+            let tried = s.suits(of, &|_| true, w.domain()).unwrap_or_default();
+            let (these, others): (Vec<_>, Vec<_>) =
+                (tried.into_iter()).partition(|(nth, _)| among.contains(nth));
+            let mut each: Vec<_> = these.into_iter().map(|(_, one)| one).collect();
+            for value in found {
+                each.extend(s.may_give(of, None, Some(value), w.domain()));
+            }
+            // Its inputs are read all the same.
+            if each.is_empty() {
+                let _ = s.may_give(of, None, None, w.domain());
+            }
+            let mut asked = w.domain().truth_of(false);
+            for one in each {
+                asked = w.domain().or(asked, one);
+            }
+            let mut unmet = None;
+            let decided = w.decide(&mut s, asked, |read, _| {
+                let next = (others.iter()).find(|(_, one)| read.is_held(one) == Some(true));
+                unmet = Some(match next {
+                    Some((nth, _)) => Unmet::But(*nth),
+                    None => Unmet::At(read.taken_by(of).ok_or(NoTerm::UNCONFIRMED)?),
+                });
+                Ok(Witness::Choices(Vec::new()))
+            })?;
+            match decided {
+                Concluded::Breaks(_) => Ok(Some(unmet.ok_or(NoTerm::UNCONFIRMED)?)),
+                Concluded::Holds(_) => Ok(None),
+            }
+        })
+    }
+
+    /// A value that meets what `of` promises of a call at `takes`, where one does.
+    fn given_at(
+        &self,
+        of: Declared<'a, kind::CallableDecl>,
+        takes: &ModelReads<'a>,
+    ) -> Result<Option<EvalValue>, NoTerm<'a>> {
+        let takes: Vec<EvalValue> = takes.iter().map(|(_, value)| value.raw().clone()).collect();
+        self.solve(|w| {
+            let mut s: Interpreting<'a, _, OverDesign> =
+                Interpreting::over(self.within, Trusted::Shown);
+            let asked = s.may_give(of, Some(&takes), None, w.domain());
+            let asked = asked.ok_or(NoTerm::NO_TACTIC)?;
+            let mut value = None;
+            let satisfied = w.satisfy(&mut s, asked, KeepsCalls::Kept, |read, _| {
+                value = read.given_by(of);
+                Ok(())
+            })?;
+            match satisfied {
+                Satisfied::Can => Ok(Some(value.ok_or(NoTerm::UNCONFIRMED)?)),
+                Satisfied::Cannot(_) => Ok(None),
+            }
+        })
     }
 
     /// Whether bodies and contracts show `rule`, which states something of what
@@ -1054,32 +1164,28 @@ impl<'p, 'a> BySolver<'p, 'a> {
             .then(|| Interpreting::<Solving<'_, '_, '_>, OverDesign>::skolem_plan(contract))
             .flatten();
         if self.bodies.is_some() {
-            // Only bodies and contracts show a law: it is among what is stated.
-            let trusted = match goal.rule.stated_law() {
-                None => self.trusted,
-                Some(_) => Trusted::Shown,
-            };
-            return self.implied(contract, skolem.as_ref(), false, trusted);
+            // Nothing shows what is given, and what it conflicts with may be in a body left unread.
+            if goal.rule.given_law().is_some() {
+                return Err(NoTerm::NO_TACTIC);
+            }
+            return self.implied(contract, skolem.as_ref(), false, self.trusted);
         }
-        if goal.rule.stated_law().is_none() {
+        if goal.rule.given_law().is_none() {
             if let Some(start) = goal.beside(self.within.model()) {
                 return self.starts_in(goal.rule, &start);
             }
             return self.implied(contract, skolem.as_ref(), reads_state, self.trusted);
         }
-        // A law of an op with no body is first asked whether bodies and contracts imply it.
+        // What the rest of the design says already conflicts with nothing in it.
         let total = self.budget.get();
         let implied_cap = (total - total / LEFT_TO_STATE).max(1);
         let implied = self.with_capped_budget(implied_cap, |s| {
             s.implied(contract, skolem.as_ref(), false, Trusted::Shown)
         });
         match implied {
-            Ok(Concluded::Holds(_)) | Err(NoTerm::Failed(_) | NoTerm::Faulted(_)) => {
-                return implied;
-            }
-            Ok(Concluded::Breaks(_)) | Err(NoTerm::Undecided(_)) => {}
+            Ok(Concluded::Holds(_)) | Err(NoTerm::Failed(_)) => return implied,
+            Ok(Concluded::Breaks(_)) | Err(NoTerm::Undecided(_) | NoTerm::Faulted(_)) => {}
         }
-        let besides = Trusted::Besides(goal.rule.id());
         let plan = Interpreting::<Solving<'_, '_, '_>, OverDesign>::stated_plan(contract);
         // Bodies and contracts first, so a clash of other laws hides no break of its own.
         let undecided = match self.search(goal.rule, &plan, Trusted::Shown)? {
@@ -1087,6 +1193,9 @@ impl<'p, 'a> BySolver<'p, 'a> {
             Sought::Held => None,
             Sought::Unsettled(why) => Some(why),
         };
+        // It reads no contract but those of the calls the facts make, so a clash is sought still.
+        let share = (self.budget.get() / 2).max(1);
+        let fits = self.with_capped_budget(share, |s| s.fits_together(goal.rule))?;
         let undecided = match self.search_beside(goal.rule, &plan)? {
             Sought::Cannot(against) => return Ok(Concluded::Breaks(against)),
             Sought::Held => undecided,
@@ -1100,25 +1209,125 @@ impl<'p, 'a> BySolver<'p, 'a> {
         {
             return Ok(Concluded::Breaks(against));
         }
-        // Where the other laws of those ops imply it, it says what they say.
-        let mut said_by = if self.budget.get() > 0 {
-            let said = self.implied(contract, skolem.as_ref(), false, besides);
-            match said {
-                Ok(Concluded::Holds(evidence)) => evidence.stated(),
-                Ok(Concluded::Breaks(_)) | Err(_) => Vec::new(),
-            }
-        } else {
-            Vec::new()
+        let fits = match undecided {
+            Some(why) if !fits => Fits::Undecided(why),
+            _ => Fits::Shown,
         };
-        // A law that cannot hold with its ops' contracts implies anything, so says nothing.
-        if !said_by.is_empty() && !said_by.iter().all(|law| self.can_hold_alone(*law)) {
-            said_by.clear();
-        }
         Ok(Concluded::Holds(Evidence::Stated {
             open: goal.rule.reads_open(),
-            said_by,
-            fits: undecided.map_or(Fits::Shown, Fits::Undecided),
+            said_by: Vec::new(),
+            fits,
         }))
+    }
+
+    /// Whether each function and op with no body can be given one value at every call,
+    /// under which `law` and each fact linked to it hold: then none of them conflicts.
+    ///
+    /// # Errors
+    /// A fact rests on an error of the design, or the checker faulted.
+    fn fits_together(&self, law: Declared<'a, kind::Rule>) -> Result<bool, NoTerm<'a>> {
+        let facts = self.within.facts_with(law);
+        let starts = self.within.seeds(&facts);
+        let share = (self.budget.get() / starts.len() as u64).max(1);
+        for mut gave in starts {
+            let fits = self.with_capped_budget(share, |s| {
+                for fact in &facts {
+                    if !s.holds_with(*fact, &mut gave)? {
+                        return Ok(false);
+                    }
+                }
+                Ok::<bool, NoTerm<'a>>(true)
+            })?;
+            if fits {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether `fact` fails nowhere under `gave`, with a value added for each function
+    /// it reads that has none yet. What holds so holds whatever is added later.
+    fn holds_with(
+        &self,
+        fact: Declared<'a, kind::Rule>,
+        gave: &mut OpenValues,
+    ) -> Result<bool, NoTerm<'a>> {
+        /// How often values are added for one fact.
+        const ROUNDS: usize = 6;
+        let Some(contract) = fact.given_law() else {
+            return Ok(false);
+        };
+        let plan = Interpreting::<Solving<'_, '_, '_>, OverDesign>::stated_plan(contract);
+        let before = gave.clone();
+        for _ in 0..ROUNDS {
+            let (failed, may) = self.fails_or_may(&plan, gave, Trusted::Shown);
+            let failed = match failed {
+                Ok(None) => {
+                    let unmet = self.unmet_contract(&plan, gave);
+                    if matches!(unmet, Ok(Some(_))) && self.needs_fewer(&plan, before.len(), gave) {
+                        continue;
+                    }
+                    unmet
+                }
+                failed => failed,
+            };
+            let inputs = match (failed, may) {
+                (Ok(None), _) => return self.can_hold(&plan, gave),
+                (Ok(Some((inputs, _))), _) | (Err(NoTerm::Undecided(_)), Some(inputs)) => inputs,
+                (Err(NoTerm::Undecided(_)), None) => return Ok(false),
+                (Err(why), _) => return Err(why),
+            };
+            if self.adds_at(&plan, &inputs, gave)? {
+                continue;
+            }
+            // A value chosen for this fact at another input does not do here.
+            gave.clone_from(&before);
+            if !self.adds_at(&plan, &inputs, gave)? {
+                return Ok(false);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether nothing shows that the law `plan` reads holds nowhere under `gave`: where it
+    /// does so, `gave` is at odds with what the law is given, which then shows anything.
+    fn can_hold(&self, plan: &SkolemPlan<'a>, gave: &OpenValues) -> Result<bool, NoTerm<'a>> {
+        match self.holds_at(plan, None, Trusted::Shown, Some(gave)) {
+            Ok(HeldAt::Cannot(_)) => Ok(false),
+            Ok(HeldAt::Can(_)) | Err(NoTerm::Undecided(_)) => Ok(true),
+            Err(why) => Err(why),
+        }
+    }
+
+    /// Whether `plan` holds without some value of `gave` beyond its first `known`: each
+    /// such value is dropped.
+    fn needs_fewer(&self, plan: &SkolemPlan<'a>, known: usize, gave: &mut OpenValues) -> bool {
+        let all = gave.len();
+        for nth in (known..all).rev() {
+            let fewer = gave.without(nth);
+            if matches!(self.fails_under(plan, &fewer, Trusted::Shown), Ok(None)) {
+                *gave = fewer;
+            }
+        }
+        gave.len() < all
+    }
+
+    /// Whether `gave` takes on a value under which `plan` holds at `inputs`.
+    fn adds_at(
+        &self,
+        plan: &SkolemPlan<'a>,
+        inputs: &[EvalValue],
+        gave: &mut OpenValues,
+    ) -> Result<bool, NoTerm<'a>> {
+        match self.holds_at(plan, Some(inputs), Trusted::Shown, Some(gave)) {
+            Ok(HeldAt::Can(mut more)) => {
+                // A body gives its own value, also where the call was read as one with none.
+                more.retain(|of| self.within.model().is_left_open(of));
+                Ok(gave.complete(more))
+            }
+            Ok(HeldAt::Cannot(_)) | Err(NoTerm::Undecided(_)) => Ok(false),
+            Err(why) => Err(why),
+        }
     }
 
     /// What the search for values where a law of ops with no body cannot
@@ -1175,7 +1384,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
     ) -> Result<Sought<'a>, NoTerm<'a>> {
         /// How many values of its variables the search tries the law at.
         const ROUNDS: usize = 3;
-        let mut gave = match self.holds_at(plan, None, trusted) {
+        let mut gave = match self.holds_at(plan, None, trusted, None) {
             Ok(HeldAt::Can(gave)) => gave,
             Ok(HeldAt::Cannot(used)) => return self.cannot(plan, None, &used, Vec::new(), trusted),
             Err(why) => return Sought::unsettled(why),
@@ -1213,7 +1422,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             Ok(None) => return self.witnessed(law, plan, gave, trusted).map(Round::Ends),
             Err(why) => return Sought::unsettled(why).map(Round::Ends),
         };
-        match self.holds_at(plan, Some(&inputs), trusted) {
+        match self.holds_at(plan, Some(&inputs), trusted, None) {
             Ok(HeldAt::Can(held)) => Ok(Round::Again(held)),
             Ok(HeldAt::Cannot(used)) => {
                 let against = self.cannot(plan, Some(&inputs), &used, reads, trusted);
@@ -1317,7 +1526,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
     ) -> Result<Option<Witness<'a>>, NoTerm<'a>> {
         // Asked to hold at some values of its variables, it is given at each of
         // its calls there as a law.
-        let used = match self.holds_at(plan, None, Trusted::All) {
+        let used = match self.holds_at(plan, None, Trusted::All, None) {
             Ok(HeldAt::Cannot(used)) => used,
             Ok(_) | Err(NoTerm::Undecided(_)) => return Ok(None),
             Err(why) => return Err(why),
@@ -1352,7 +1561,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
         let mut shown = match self.unmet_contract(plan, gave) {
             Ok(None) => true,
             // Another value may meet the contract and the law there, or none may.
-            Ok(Some((inputs, reads))) => match self.holds_at(plan, Some(&inputs), trusted) {
+            Ok(Some((inputs, reads))) => match self.holds_at(plan, Some(&inputs), trusted, None) {
                 Ok(HeldAt::Cannot(used)) => {
                     return self.cannot(plan, Some(&inputs), &used, reads, trusted);
                 }
@@ -1442,37 +1651,20 @@ impl<'p, 'a> BySolver<'p, 'a> {
         })
     }
 
-    /// Whether the law the design states as `law` can hold with the
-    /// contracts of the ops it reads, as far as the solver tells.
-    fn can_hold_alone(&self, law: Declared<'a, kind::Rule>) -> bool {
-        let Some(contract) = law.stated_law() else {
-            return true;
-        };
-        if self.budget.get() == 0 {
-            return false;
-        }
-        let plan = Interpreting::<Solving<'_, '_, '_>, OverDesign>::stated_plan(contract);
-        match self.holds_at(&plan, None, Trusted::Shown) {
-            Ok(HeldAt::Cannot(_)) => false,
-            Err(NoTerm::Undecided(Blocker::Solver(unknown, _))) if unknown.is_search_limit() => {
-                false
-            }
-            _ => true,
-        }
-    }
-
     /// Whether the law `plan` reads can hold, at `inputs` where they are
-    /// some: what the ops with no body gave where it can, or the givens
-    /// that show it cannot.
+    /// some, and while the ops with no body give what `held` says: what they
+    /// gave where it can, or the givens that show it cannot.
     fn holds_at(
         &self,
         plan: &SkolemPlan<'a>,
         inputs: Option<&[EvalValue]>,
         trusted: Trusted,
+        held: Option<&OpenValues>,
     ) -> Result<HeldAt<'a>, NoTerm<'a>> {
         let held = self.solve(|w| {
             let mut s = Interpreting::over(self.within, trusted);
             s.take_shown(self.shown);
+            s.pin_open(held.cloned().unwrap_or_default());
             let asked = s.rule_truth_stated(plan, inputs, w.domain());
             let mut gave = OpenValues::default();
             let satisfied = w.satisfy(&mut s, asked, KeepsCalls::Kept, |read, _| {
@@ -1498,8 +1690,20 @@ impl<'p, 'a> BySolver<'p, 'a> {
         plan: &SkolemPlan<'a>,
         gave: &OpenValues,
         trusted: Trusted,
-    ) -> Result<Option<(Vec<EvalValue>, ModelReads<'a>)>, NoTerm<'a>> {
-        self.solve(|w| {
+    ) -> FailsUnder<'a> {
+        self.fails_or_may(plan, gave, trusted).0
+    }
+
+    /// What [`Self::fails_under`] finds, and beside it the values of the last model that
+    /// evaluation did not confirm.
+    fn fails_or_may(
+        &self,
+        plan: &SkolemPlan<'a>,
+        gave: &OpenValues,
+        trusted: Trusted,
+    ) -> (FailsUnder<'a>, Option<Vec<EvalValue>>) {
+        let may = RefCell::new(None);
+        let fails = self.solve(|w| {
             let mut s = Interpreting::over(self.within, trusted);
             s.take_shown(self.shown);
             s.pin_open(gave.clone());
@@ -1507,6 +1711,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             let mut found = None;
             let decided = w.decide(&mut s, asked, |read, _| {
                 if read.holds_skolem(plan)? {
+                    may.replace(read.inputs_of(plan));
                     return Err(NoTerm::UNCONFIRMED);
                 }
                 let inputs = read.inputs_of(plan).ok_or(NoTerm::UNCONFIRMED)?;
@@ -1520,7 +1725,8 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 Concluded::Breaks(_) => found,
                 Concluded::Holds(_) => None,
             })
-        })
+        });
+        (fails, may.into_inner())
     }
 
     /// Whether what else the design states implies the rule no step is
@@ -1855,7 +2061,16 @@ impl<'a> Prover<'a> {
     /// each stands in for the body of the function it is under.
     fn by_named(&self, goal: &Goal<'a>) -> Result<Option<Evidence<'a>>, Reported> {
         let rules = small::named_on(goal).map_or_default(|of| of.holds_by());
-        if rules.is_empty() {
+        // What is shown of a function that a given rule speaks of may rest on that rule.
+        let given = match &goal.0 {
+            GoalForms::Holds(goal) if goal.rule.given_law().is_some() => goal.rule.reads_open(),
+            _ => Vec::new(),
+        };
+        let may_rest_on_it = (rules.iter()).any(|rule| {
+            let reads = rule.reads_open();
+            reads.iter().any(|of| given.contains(of))
+        });
+        if rules.is_empty() || may_rest_on_it {
             return Ok(None);
         }
         self.by_bodies(goal, &Bodies::But(rules.into()), "named")
@@ -1923,7 +2138,7 @@ impl<'a> Prover<'a> {
         let GoalForms::Holds(of) = &goal.0 else {
             return Ok(None);
         };
-        let is_free = of.rule.stated_law().is_none() && of.beside(self.within.model()).is_none();
+        let is_free = of.rule.given_law().is_none() && of.beside(self.within.model()).is_none();
         let Some(contract) = contract(of.rule)
             .ok()
             .filter(|contract| is_free && !reads_state(*contract))
@@ -1980,6 +2195,10 @@ impl<'a> Prover<'a> {
         }
         let ruled = |work: u64| self.ruled(work, |by, trusted| self.rule(goal, by, trusted));
         let whole = self.limits.work_budget();
+        // It is asked of each function with no body, and what rests on one asks more.
+        if let GoalForms::CanGive(_) = &goal.0 {
+            return Ok(ruled((whole / FIRST_SHARE).max(1))?.0);
+        }
         if self.shown_by.is_none() {
             return Ok(ruled(whole)?.0);
         }
@@ -2144,6 +2363,7 @@ impl<'a> Prover<'a> {
             },
             GoalForms::ForInputs(goal) => solver().for_inputs(goal),
             GoalForms::Starts(goal) => solver().starts(goal),
+            GoalForms::CanGive(goal) => solver().can_give(goal),
             GoalForms::LeftWithin(goal) => solver().left_within(goal),
             GoalForms::CanTake(goal) => solver().can_take(goal, false),
             GoalForms::Ends(goal) => solver().ends(goal.machine, &mut Vec::new()),

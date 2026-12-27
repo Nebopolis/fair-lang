@@ -1360,7 +1360,10 @@ impl<'m, 's> Solving<'m, '_, 's> {
     /// in the current binder and held-call scope.
     fn uncased<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
         let cases = std::mem::take(&mut self.cases);
+        let around = self.around.len();
+        self.around.extend(cases.last());
         let read = read(self);
+        self.around.truncate(around);
         self.cases = cases;
         read
     }
@@ -1447,6 +1450,16 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         self.give(Source::Given(from), holds);
     }
 
+    fn where_taken(&mut self, holds: Truth<'m, 's>) -> Truth<'m, 's> {
+        holds.map(|holds| {
+            let mut holds = self.cased(holds);
+            for path in self.around.iter().rev() {
+                holds = self.engine.implies(*path, holds);
+            }
+            holds
+        })
+    }
+
     /// A case's test joins the tests around it while its value is read.
     fn under<T>(&mut self, test: Truth<'m, 's>, read: impl FnOnce(&mut Self) -> T) -> T {
         let Ok(test) = test else {
@@ -1466,6 +1479,7 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
     /// enclosing binder, or held call body.
     fn whole<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
         let cases = std::mem::take(&mut self.cases);
+        let around = std::mem::take(&mut self.around);
         let bodies = std::mem::take(&mut self.bodies);
         let members = std::mem::take(&mut self.members);
         let held = std::mem::take(&mut self.held);
@@ -1477,6 +1491,7 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         self.held = held;
         self.members = members;
         self.bodies = bodies;
+        self.around = around;
         self.cases = cases;
         read
     }

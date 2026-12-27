@@ -359,7 +359,7 @@ rule r_q_pos must when Q.Get then answer > 0
 use cfg { k }
 use open_api { g }
 fn shifted(x: int) → int = g(x) + 1
-rule r_law_g must then ∀ x ∈ int · shifted(x) > k
+rule r_law_g must then ∀ x ∈ int · shifted(x) > k ∧ g(x) > k - 2
 ";
     let prov_src = "\
 # fair

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use fair_base::{CitedText, Name};
 use fair_lang_base::{FileId, Reported, error_code};
 use fair_names::declare::ReachedScopes;
-use fair_names::language::Discharge;
+use fair_names::language::Warrant;
 use fair_names::path_at::PathAt;
 use fair_names::scope::{Instance, Mixed, Named, Resolution};
 use fair_names::symbols::forms::FormLocal;
@@ -825,6 +825,7 @@ impl<'a> Elab<'_, 'a> {
         job: &Job<Defined<'a>>,
         rule: RuleId,
         head: InStore<'a, RuleHead>,
+        warrant: Warrant,
     ) -> RuleParts<Building> {
         let truth = self.types.open_mut().base(Base::Bool);
         let (stands, mut names, steps) = self.stands(rule, job, head);
@@ -877,7 +878,7 @@ impl<'a> Elab<'_, 'a> {
             stands,
             on: on.into(),
             grade: head.grade(),
-            by: self.shown(head),
+            by: self.shown(head).map(|()| warrant),
             when,
             then,
             inputs: inputs
@@ -907,9 +908,10 @@ impl<'a> Elab<'_, 'a> {
         self.form_local(FormLocal::This, ty, at)
     }
 
-    fn shown(&self, head: InStore<'a, RuleHead>) -> Result<Discharge, Reported> {
+    /// Whether the name after the rule's `by`, where it has one, is a way a rule is shown.
+    fn shown(&self, head: InStore<'a, RuleHead>) -> Result<(), Reported> {
         let Some(by) = head.by() else {
-            return Ok(Discharge::Check);
+            return Ok(());
         };
         let at = by.at();
         let names = self.types.tables().0;
@@ -924,6 +926,7 @@ impl<'a> Elab<'_, 'a> {
             .0
             .names()
             .discharge(found)
+            .map(|_| ())
             .ok_or_else(no_way)
     }
 

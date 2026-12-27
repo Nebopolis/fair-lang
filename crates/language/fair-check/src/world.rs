@@ -251,12 +251,15 @@ pub(crate) enum WorldGap {
     },
     /// An observed value that names its source by both `by` and `of`.
     Both,
+    /// A rule that is a fact of the outside and says only what the design defines.
+    Own { rule: NodePath },
 }
 
 impl Found for WorldGap {
     fn code(&self) -> &'static DeclaredCode {
         match self {
             WorldGap::NotOutside { .. } | WorldGap::Served { .. } => WorldCode::Outside,
+            WorldGap::Own { .. } => WorldCode::Own,
             WorldGap::Later { .. } => WorldCode::Version,
             WorldGap::Both => WorldCode::By,
         }
@@ -277,6 +280,9 @@ fair_base::words!(WorldGap: fair_deliver::FindingCites {
         " at ", text(assumed),
     ],
     WorldGap::Both => ["`of` names the source, so `by` goes"],
+    WorldGap::Own { rule } => [
+        cite(rule), " says nothing of what is outside the design: the design defines all it reads, so the check has to prove it. Take `via fact` off the rule",
+    ],
 });
 
 /// A value the checker read of a form its field's type rules out.
@@ -583,6 +589,12 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         let Some(named) = value(of_field, out).as_ref().and_then(ModelValue::declared) else {
             continue;
         };
+        if !observed
+            && let Some(rule) = (attr.on_declared()).and_then(Declared::as_kind::<kind::Rule>)
+            && !rule.says_of_outside(outside)
+        {
+            out.say(at.clone(), &WorldGap::Own { rule: rule.path() });
+        }
         if attr.observed_writes_by() {
             out.say(at.clone(), &WorldGap::Both);
         }

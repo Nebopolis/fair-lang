@@ -1,6 +1,6 @@
 # How each rule of forms.txt that does not settle as written settles, read by settles.rs. A rule named t_ is true and one named f_ is false.
 # size: the finding asks for `via upto` with a size, and given it the rule is checked to that size.
-# given: the finding of the design says these words, and with the text put in place of the other, or at the end where that is empty, the rule settles.
+# given: the finding of the design says these words, and with the text put in place of the other, or at the end where that is empty, the rule settles. A line of that text ends at `\n`.
 # open: neither, for this reason.
 b3_product_of_two_unknowns.t_expands	size
 b3_product_of_two_unknowns.t_least	size
@@ -11,7 +11,7 @@ b8_a_ratio_among_the_ints_of_a_range.f_between	open	Each member of a long range 
 c5_text_cleaned_twice.t_twice	size
 c6_lines_undo_join.t_back	size
 c8_text_counted.t_adds	size
-c9_the_number_a_text_was_made_of.f_named	size
+c9_the_number_a_text_was_made_of.f_named	open	It asks of `digits` a number for each text, which no few values of it give.
 d2_list_neighbours.t_ends	size
 d3_list_no_repeats.t_added	size
 d4_two_lists_in_pairs.t_as_long	size
@@ -36,9 +36,9 @@ k6_since_and_last.t_last	size
 l3_total_of_many.t_cap	size
 l5_messages_in_order.t_behind	size
 l8_a_message_that_comes_again.t_once	open	No design says that what a flow carries comes once and in turn.
-m2_calendar.t_order	given	std.clock.local_day		rule days_in_order must by assumption then ∀ x, y ∈ time · x ≤ y ⇒ clock.local_day(x) ≤ clock.local_day(y)
+m2_calendar.t_order	given	std.clock.local_day		component calendar\n  via observed.outside\nrule days_in_order must then ∀ x, y ∈ time · x ≤ y ⇒ clock.local_day(x) ≤ clock.local_day(y)\n  via observed.fact { of = calendar, source = "the zone file" }
 n1_undo.t_clean	open	`unwind` is not read.
-o2_function_std_does_not_compute.t_joins	given	std.git.ancestor		rule one_way must by assumption then ∀ x, y ∈ git.object_id · git.ancestor(x, y) ∧ git.ancestor(y, x) ⇒ x = y
+o2_function_std_does_not_compute.t_joins	given	std.git.ancestor		rule one_way must then ∀ x, y ∈ git.object_id · git.ancestor(x, y) ∧ git.ancestor(y, x) ⇒ x = y\n  via observed.fact { of = git.git, source = "git-merge-base(1)" }
 p3_a_silent_function.f_busy	given	state what it gives	fn load(n: int) → int	fn load(n: int) → int ∈ int
 s2_whole_history_of_edits.t_any_order	size
 t2_list_through_helpers.t_added	size
@@ -57,9 +57,9 @@ v15_a_witness_that_is_read_inside.t_grows	size
 v18_a_fact_at_a_value_no_term_names.t_read	size
 v8_a_fact_that_reads_inside_a_new_value.t_any	size
 w1_a_contract_no_value_meets.f_read	given	states what no value meets	self > n ∧ self < n	self > n
-w2_rules_of_a_function_no_value_meets.f_read	given	state together what no value meets	then result > n	then result ≠ n
+w2_rules_of_a_function_no_value_meets.f_read	given	states what no value meets	then result > n	then result ≠ n
 w3_a_type_no_value_is_of.f_read	given	states what no value meets	self > 3 ∧ self < 3	self > 3
-w4_assumptions_that_cannot_both_hold.f_read	given	state together what no value meets	code(n) < n	code(n) ≠ n
+w4_assumptions_that_cannot_both_hold.f_read	given	cannot hold	rule r_down must then ∀ n ∈ int · code(n) < n	rule r_down must then ∀ n ∈ int · code(n) ≥ n
 w5_an_input_whose_type_a_contract_rules_out.f_read	given	state together what no value meets	int where self < 2	int where self > 2
 x6_a_step_that_calls_another_machine.t_tied	open	The step that calls an op and the step of the machine that serves it are asked apart.
 x15_a_text_no_rule_reads.t_never	size

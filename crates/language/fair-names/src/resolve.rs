@@ -95,6 +95,8 @@ pub(crate) struct Known {
     pub(crate) node_kinds: Cases<NodeKind>,
     /// What happens to a component's process.
     pub(crate) process_events: Cases<ProcessEvent>,
+    /// The mark of a rule that is a fact of the outside world.
+    pub(crate) fact: Option<RecordId>,
 }
 
 impl NameTables {
@@ -119,6 +121,7 @@ impl NameTables {
             discharge: Cases::<Discharge>::find(&names.symbols, &names.marks)?,
             node_kinds: Cases::<NodeKind>::find(&names.symbols, &names.marks)?,
             process_events: Cases::<ProcessEvent>::find(&names.symbols, &names.marks)?,
+            fact: (names.marks.syms("fact").iter()).find_map(|sym| RecordId::of(*sym)),
         });
         let left = names.settle(files, work, &known);
         Ok((names, known, modules, left))
@@ -757,6 +760,14 @@ impl NameTables {
             let written = node.name();
             let is = if let Some(found) = self.symbols.state(of, written) {
                 Occurrence::Settled(Named::Names(found))
+            } else if written.as_str() == "assumption" {
+                let what = "no rule is shown `by assumption`: write a plain rule for what the \
+                            design says, which is part of what a function with no body is, or \
+                            `via fact { of = …, source = \"…\" }` under the rule for what is so \
+                            outside the design";
+                let at = files.span(NodeId { file, slot });
+                let code = error_code!(NamesCode::Unresolved);
+                Occurrence::Settled(Named::Missed(Reported::new(code, at, what.into())))
             } else {
                 let miss = Miss::NoMember { of: of.symbol() };
                 Occurrence::Settled(Named::Missed(self.missed(files, file, slot, written, miss)))

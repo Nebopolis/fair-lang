@@ -21,7 +21,7 @@ use fair_syntax::NodeRef;
 use fair_terms::{LocalRef, ReadBy};
 use fair_types::asks::Ask;
 use fair_types::kind::TyId;
-use fair_value::{EvalValue, Evaluated, NoValue, Partial, Value};
+use fair_value::{EvalValue, Evaluated, Interim, NoValue, Partial, Value};
 
 use super::atom::{Atom, AtomOf};
 use super::case::{Allowed, Gave};
@@ -65,6 +65,9 @@ pub(super) enum Pin {
     Law(RuleId, usize),
     /// This one of the few values that may meet all that is stated of it.
     Tried(usize),
+    /// Of one that says whether something holds: this answer wherever its contract
+    /// allows it, and the other elsewhere.
+    Allowed(bool),
 }
 
 /// What a question holds the calls of what no body gives to: one value a
@@ -76,6 +79,38 @@ impl OpenValues {
     /// Keeps the value of each thing called whose symbol `keep` keeps.
     pub fn retain(&mut self, mut keep: impl FnMut(Sym) -> bool) {
         self.0.retain(|(by, _)| keep(Sym::from(*by)));
+    }
+
+    /// How many things called it holds to something.
+    #[must_use]
+    #[expect(
+        clippy::len_without_is_empty,
+        reason = "no reader asks whether it is empty"
+    )]
+    pub const fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// This with the thing called at the place `nth` held to nothing.
+    #[must_use]
+    pub fn without(&self, nth: usize) -> OpenValues {
+        let mut fewer = self.clone();
+        if nth < fewer.0.len() {
+            fewer.0.remove(nth);
+        }
+        fewer
+    }
+
+    /// Takes from `more` what it holds each thing called to that this holds to nothing.
+    /// Whether there is any.
+    pub fn complete(&mut self, more: OpenValues) -> bool {
+        let known = self.0.len();
+        for (by, pin) in more.0 {
+            if !self.0.iter().any(|(one, _)| *one == by) {
+                self.0.push((by, pin));
+            }
+        }
+        self.0.len() > known
     }
 }
 
@@ -133,9 +168,9 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
     #[must_use]
     pub fn calls_ruled_out(&self) -> bool {
         let but = match self.session.trusted {
-            None | Some(Trusted::Std | Trusted::Interfaces | Trusted::Shown) => return false,
+            None | Some(Trusted::Shown) => return false,
             Some(Trusted::Besides(rule)) => Some(rule),
-            Some(Trusted::All | Trusted::Promises) => None,
+            Some(Trusted::Std | Trusted::Interfaces | Trusted::All | Trusted::Promises) => None,
         };
         let within = self.session.within;
         let reads_state = |of: &ReadBy| {
@@ -388,6 +423,45 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
         (values?.iter())
             .map(|value| self.model.value(value))
             .collect()
+    }
+
+    /// The value the model gives each input of `of`, as a message names it, where it gives
+    /// each one, and one of its type.
+    pub fn taken_by(
+        &mut self,
+        of: Declared<'m, kind::CallableDecl>,
+    ) -> Option<Vec<(CitedText<Cited>, ModelValue<'m>)>> {
+        let model = self.session.model;
+        let takes = self.session.promised_call(of.id())?.takes;
+        let at = model.signed().names().symbols().node(of.sym())?;
+        let params = super::suits::params_of(model, of.id())?;
+        let mut inputs = Vec::with_capacity(params.len());
+        for param in &params {
+            let value = self.session.memo.fresh.get(&input_atom(*param))?;
+            inputs.push(self.model.value(value)?);
+        }
+        let (mut eval, mut w) = self.second();
+        for (value, ty) in inputs.iter().zip(takes) {
+            let value = Meant::known(Interim::from(value.clone()), ty);
+            let in_ty = eval.of_type(&value, ty, at, &mut w);
+            let in_ty = in_ty.and_then(|in_ty| in_ty.into_truth(&mut w));
+            let in_ty = eval.truth_or_failed(in_ty, &mut w);
+            if !matches!(eval.truth_read(in_ty, &w), Ok(true)) {
+                return None;
+            }
+        }
+        let symbols = model.signed().names().symbols();
+        let named = params.iter().zip(inputs).map(|(param, value)| {
+            let named = CitedText::new().cite(symbols.path(*param));
+            (named, ModelValue::new(model, value))
+        });
+        Some(named.collect())
+    }
+
+    /// The value the model gives what `of` gives, where [`Session::may_give`] asked for any.
+    pub fn given_by(&mut self, of: Declared<'m, kind::CallableDecl>) -> Option<EvalValue> {
+        let value = self.session.memo.fresh.get(&input_atom(of.sym()))?;
+        self.model.value(value)
     }
 
     /// The value the model gives the first call the goal made outside a

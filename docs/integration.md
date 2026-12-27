@@ -299,7 +299,7 @@ pub component host
   via outside
 pub fn open_files_limit → int
   via observed { of = host }
-rule r_enough_open_files must by assumption then open_files_limit ≥ 256
+rule r_enough_open_files must then open_files_limit ≥ 256
   via fact { of = host, source = "the start script of the server" }
 
 pub enum plan = small | large
@@ -309,7 +309,7 @@ pub fn files_needed(p: plan) → int
   rule r_the_files_suffice must then result ≤ open_files_limit
 ```
 
-`via observed` marks a value that the world gives. The rule `r_enough_open_files` is the assumption: the limit is at least 256. `via fact` marks it and says where it comes from. `fair check` proves the last rule from it.
+`via observed` marks a value that the world gives. The rule `r_enough_open_files` says that the limit is at least 256. `via fact` marks it as a fact about the world and says where it comes from. `fair check` proves the last rule from it.
 
 A node is any named part of a design. A function or rule marked `via observed` or `via fact` is an observed node, so this design has two. `via outside` marks the computer itself and does not count.
 

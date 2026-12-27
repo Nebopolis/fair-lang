@@ -1,5 +1,6 @@
 # fair
 use std.cost
+use std.observed { fact, outside }
 use std.sets
 use std.strings
 
@@ -21,17 +22,22 @@ rule r_a_listing_in_memory_leaves_no_file_out must then (
   · ∀ dir ∈ RepoDir · ∀ path ∈ held · dir.holds(path) ≠ none ⇒ path ∈ dir.within(held)
 )
 
-pub rule r_a_file_opens_where_one_is must by assumption when Files.open then (
+component disk
+  via outside
+
+pub rule r_a_file_opens_where_one_is must when Files.open then (
   match (answer, this.is_file(input))
   | (Result.ok { value = @file }, Result.ok { value = @there }) → file ≠ none ⇔ there
   | _ → true
 )
+  via fact { of = disk, source = "open(2), stat(2)" }
 
-pub rule r_a_dir_is_there_where_it_lists_a_file must by assumption when Files.is_dir then (
+pub rule r_a_dir_is_there_where_it_lists_a_file must when Files.is_dir then (
   match (answer, this.paths(input))
   | (Result.ok { value = @there }, Result.ok { value = @listed }) → there ⇔ listed ≠ []
   | _ → true
 )
+  via fact { of = disk, source = "stat(2), readdir(3)" }
 
 pub interface FilesAs
   ...Files

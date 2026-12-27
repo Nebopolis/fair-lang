@@ -288,6 +288,12 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
     where
         Self: Sized;
 
+    /// That `holds` where the tests of the cases it is read under do, which is what
+    /// [`Self::assume`] would take as given here.
+    fn where_taken(&mut self, holds: Self::Truth) -> Self::Truth {
+        holds
+    }
+
     /// What `read` gives with no case's test around it: a place's own facts,
     /// which hold wherever the place is read.
     fn whole<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T

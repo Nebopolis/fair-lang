@@ -965,7 +965,7 @@ impl MadeLine {
         self.ruled(calls, |make, calls| make.calling_if(rule, None, calls))
     }
 
-    /// Adds `rule RULE must by assumption then result is VARIANT ⇒ CALL ∧ ...`
+    /// Adds `rule RULE must then result is VARIANT ⇒ CALL ∧ ...`
     /// under an effect. Has no effect where `calls` is empty or `self` is not
     /// an effect.
     #[must_use]
@@ -1188,7 +1188,7 @@ impl Maker<'_> {
             name: self.node(rule),
             of: None,
             grade: Grade::MUST,
-            by: Some(self.node(fair_base::fixed!(Name, "assumption"))),
+            by: None,
             when: None,
             then,
         };

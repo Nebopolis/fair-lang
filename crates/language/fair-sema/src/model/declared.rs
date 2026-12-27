@@ -21,7 +21,7 @@ use fair_names::symbols::{
     ModuleId, OpId, RecordId, Routine, RuleId, Sym, SymbolKind, VariantId,
 };
 use fair_names::with_kinds;
-use fair_terms::{Callee, Owed, ReadBy, Terms};
+use fair_terms::{Atom, Callee, Form, Owed, PlaceRoot, ReadBy, Terms};
 use fair_types::OpSig;
 use fair_types::asks::Ask;
 use fair_types::taken::Headed as _;
@@ -1219,6 +1219,26 @@ impl Declared<'_, kind::CallableDecl> {
 }
 
 impl<'m> Declared<'m, kind::CallableDecl> {
+    /// Whether no body gives what a call of it gives, and a limit or a rule under it
+    /// says something of that.
+    #[must_use]
+    pub fn is_stated_alone(&self) -> bool {
+        let is_ruled = Declared::<kind::RoutineDecl>::from(*self).ruled();
+        if self.view().is_none() {
+            return is_ruled && self.model.is_open(self.id());
+        }
+        let form = self.sound().map(|opened| opened.root().form());
+        let Some(fair_terms::Form::Undecided(undecided)) = form else {
+            return false;
+        };
+        let is_limited = match undecided {
+            fair_terms::Undecided::Hole { bound, .. } => bound.is_some(),
+            fair_terms::Undecided::Among { .. } => true,
+            fair_terms::Undecided::Extreme(_) => false,
+        };
+        is_limited || is_ruled
+    }
+
     /// Each call its body makes, at any depth, with the node of the call,
     /// in the order written; none where its body does not read.
     #[must_use]
@@ -1450,10 +1470,10 @@ impl Declared<'_, kind::Effect> {
 }
 
 impl<'m> Declared<'m, kind::Rule> {
-    /// How the rule is discharged, where its body is present and its `by` read cleanly.
+    /// What the rule rests on, where its body is present and its `by` read cleanly.
     #[must_use]
-    pub fn discharge(&self) -> Option<fair_names::language::Discharge> {
-        self.view()?.parts().parts.discharge().ok()
+    pub fn warrant(&self) -> Option<fair_names::language::Warrant> {
+        self.view()?.parts().parts.warrant().ok()
     }
 
     /// The events or ops named in the rule's `on` / `when` occasion list.
@@ -1504,9 +1524,10 @@ impl<'m> Declared<'m, kind::Rule> {
     }
 
     /// Its body, where it is a law of the design that states what no body
-    /// gives: it stands alone, the checker asks it, it reads no state, and
-    /// it reads a function or an op with no body. Every reader of such an
-    /// op is given it, as a law; none for any other rule.
+    /// gives: it stands alone, it reads no state, and it calls a function or
+    /// an op with no body itself. Every reader of such an op is given it, as
+    /// a law. None for any other rule: one that reaches such an op through a
+    /// body claims what follows from what is stated of the op.
     #[must_use]
     pub fn stated_law(&self) -> Option<crate::term::Contract<'m>> {
         let route = self.route()?;
@@ -1514,11 +1535,11 @@ impl<'m> Declared<'m, kind::Rule> {
         let stepped = (contract.when().into_iter().chain([contract.then()]))
             .any(fair_terms::TermRef::reads_state);
         let open = self.stands_alone() && !stepped && !route.over_run();
-        (open && !self.reads_open().is_empty()).then_some(contract)
+        (open && self.model.calls_open(contract)).then_some(contract)
     }
 
     /// Its body, where every goal that reads what no body gives is given it:
-    /// it is a stated law, or one the design takes by assumption, which may
+    /// it is a stated law, or a fact of the outside world, which may
     /// say what a function of std gives too.
     #[must_use]
     pub fn given_law(&self) -> Option<crate::term::Contract<'m>> {
@@ -1533,14 +1554,53 @@ impl<'m> Declared<'m, kind::Rule> {
         (said && !self.says_of().is_empty()).then_some(contract)
     }
 
-    /// Whether the design takes it by assumption.
+    /// Whether it is a fact of the outside world, one that names its source.
     #[must_use]
     pub fn is_assumed(&self) -> bool {
         self.route().is_some_and(|route| route.assumed().is_some())
     }
 
+    /// Whether it says something of what the design leaves to others: what an op or
+    /// a step does, a function, an op or a const with no body, std's too, or what
+    /// a component that `is_outside` holds. True of one whose body is an error.
+    #[must_use]
+    pub fn says_of_outside(
+        &self,
+        is_outside: impl Fn(Declared<'m, kind::Component>) -> bool,
+    ) -> bool {
+        let Some(rule) = self.sound() else {
+            return true;
+        };
+        let parts = &rule.parts.parts;
+        let under = (parts.callable()).is_some_and(|under| self.model.is_open(under));
+        if parts.doer().is_some() || parts.names_steps() || under {
+            return true;
+        }
+        let terms = || rule.when().into_iter().chain([rule.then()]);
+        if !self.model.given_reads(terms(), true).is_empty() {
+            return true;
+        }
+        let symbols = self.model.signed().names().symbols();
+        let is_held_outside = |place: StatePlace| {
+            let component = symbols.component_of(place.symbol());
+            component.is_some_and(|of| is_outside(Declared::of(self.model, of.symbol())))
+        };
+        let mut terms = terms().flat_map(fair_terms::TermRef::descendants);
+        terms.any(|term| match term.form() {
+            Form::Held(place)
+            | Form::Primed(fair_terms::Place {
+                root: PlaceRoot::Held(place),
+                ..
+            }) => is_held_outside(place),
+            Form::Atom(Atom::Const(of)) => Declared::<kind::Const>::of(self.model, of.symbol())
+                .view()
+                .is_none(),
+            _ => false,
+        })
+    }
+
     /// Each function and op no body gives that it says something of, where
-    /// goals are given it: std's too, for one taken by assumption.
+    /// goals are given it: std's too, for a fact of the outside world.
     #[must_use]
     pub fn says_of(&self) -> BTreeSet<Sym> {
         let Some(rule) = self.sound() else {

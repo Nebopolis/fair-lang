@@ -25,7 +25,7 @@ kind	decided-now	The new core decides a goal the old core left undecided, readin
 kind	template-holes	Two templates joined give the template asked, and one fits it only where the record of the holes asked spreads the record of its own holes. The case's hole records repeat each other's fields with no spread, so line 5 is a mismatch where the old core read the holes by name.
 kind	binder-scope	A name a binder, a pattern or an `is` test binds is a local of declare's scope, so it no longer names a declaration of the same name; the one call graph reads calls an effect's rules make, so an effect a rule calls reads the instance of the machines that reach it.
 kind	ambiguous-variant	A bare variant of several enums is `names.ambiguous` (ruling 5), where the old core and the first new core reported `names.clash`.
-kind	owed-prose	A node owes its prose: a hole its `asks`, a hole chosen among a set its `interim`, and a hold, an accept or a rule by assumption its `why` (open.asks, open.interim, open.why).
+kind	owed-prose	A node owes its prose: a hole its `asks`, a hole chosen among a set its `interim`, and a hold, an accept or a fact about the world its `why` (open.asks, open.interim, open.why).
 kind	converted-lines	A node with no row in the ids table is a no_row error on both sides, at the line its node starts. The converter moved, joined or left out nodes of the case, so the new text starts them on other lines.
 kind	unreached	A transition none of whose events a flow, a send, a timer or an observation brings is never taken: `composition.unreached` (D1, row 22).
 kind	silent	A function with no definition, no contract and no `via observed`, and an effect that states no reads, writes, calls, result, rule or attribute, is a question: `open.silent` (the question silence raises).
@@ -49,6 +49,7 @@ kind	held	A difference held for correctness, not traced in a structure build.
 kind	reserved-check	`design` is the design check's name, so the language refuses a check that takes it. The old core read the check, and the host's project findings reported it.
 kind	unasked	Right in the new core: a goal an error keeps from being asked is a warning of its kind's `undecided` code where the goal is, which names the error (LANGUAGE.md section 17). The old core said nothing of such a goal. A row of another kind that counts the same code counts these too.
 kind	interface-names	The names stage reports ambiguous provision selection (`names.ambiguous`) and empty capability records (`names.interface`), where the old core reported them under `types.ambiguous` and `types.interface` with the same message and line.
+kind	unmet-contract	Right in the new core: a function with no body gives a member of a set that may be empty, so no value meets its contract there.
 kind	new-case	A case added after the old core to cover a checker or interpreter path, with an empty expected-old.txt so every finding of the new core is listed here.
 kind	tautology	A rule whose `then` is trivially true or a rule/callable containing a tautological subexpression or constant branch condition is rejected as `shapes.tautology`.
 kind	open-record	An internal record carrying `etc` without `via wire`, `via observed`, or `via world.below` is flagged as `shapes.open_record`.
@@ -271,7 +272,6 @@ reading__an_entry_names_only_what_its_folder_exports__01	-	error[names.private]	
 reading__an_inline_result_is_a_sum_of_its_arms__01	+	error[names.unresolved]	1	baseline
 reading__an_inline_result_is_a_sum_of_its_arms__01	+	error[types.field]	1	baseline
 reading__an_inline_result_is_a_sum_of_its_arms__01	+	error[types.mismatch]	1	baseline
-reading__an_inline_result_is_a_sum_of_its_arms__01	+	note[open.silent]	1	silent
 reading__an_ops_answer_has_its_result_type__01	+	error[names.unresolved]	2	baseline
 reading__an_ops_answer_has_its_result_type__01	+	error[types.pattern]	1	baseline
 reading__an_ops_answer_has_its_result_type__01	-	error[types.field]	1	baseline
@@ -526,8 +526,8 @@ rules__a_send_of_a_collection_sends_each_member__01	+	error[names.no_row]	9	new-
 rules__a_send_under_a_forall_is_undecided_and_points_to_send_of_collection__01	+	error[names.no_row]	9	new-case
 rules__a_send_under_a_forall_is_undecided_and_points_to_send_of_collection__01	+	error[steps.undecided]	3	new-case
 rules__a_rule_states_what_a_function_with_no_body_gives_where_a_goal_reads_it__01	-	error[types.undecided]	2	decided-now
-rules__a_rule_states_what_a_function_with_no_body_gives_where_a_goal_reads_it__01	+	gap[steps.stated]	10	new-case
-rules__a_rule_states_what_a_function_with_no_body_gives_where_a_goal_reads_it__01	+	error[steps.stated_undecided]	2	new-case
+rules__a_rule_states_what_a_function_with_no_body_gives_where_a_goal_reads_it__01	-	note[open.silent]	13	decided-now
+rules__a_rule_states_what_a_function_with_no_body_gives_where_a_goal_reads_it__01	+	error[steps.stated_undecided]	1	new-case
 rules__a_slot_pool_stays_within_its_most_across_take_and_free__01	+	note[flows.unbrought]	1	baseline
 rules__a_spread_of_a_record_with_no_declared_relation_is_an_error__01	+	error[names.clash]	1	baseline
 rules__a_std_function_of_the_world_is_read_by_its_contract_or_undecided__01	+	error[steps.breaks]	1	d1-decided
@@ -678,6 +678,7 @@ rules__refined_text_types_hold_of_consts_and_of_a_rule_s_inputs__01	-	error[step
 rules__rules_that_contradict_each_other_are_reported_not_taken_as_held__01	+	note[flows.unbrought]	1	baseline
 rules__rules_that_contradict_each_other_are_reported_not_taken_as_held__01	+	warning[composition.unreached]	2	unreached
 rules__set_laws_compose_contracts__01	+	error[types.refinement]	3	dropped-law
+rules__set_laws_compose_contracts__01	+	error[steps.breaks]	2	unmet-contract
 rules__set_laws_compose_contracts__01	+	error[shapes.degenerate_fn]	1	degenerate-fn
 rules__set_laws_compose_contracts__01	-	error[names.unresolved]	1	baseline
 rules__set_laws_compose_contracts__01	-	warning[types.refinement]	3	baseline

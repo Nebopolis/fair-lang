@@ -68,12 +68,12 @@ pub enum Trusted {
 
 impl Trusted {
     /// Whether a goal trusting this is given `law`, which the design states of an op
-    /// with no body: each goal is given one taken by assumption.
+    /// with no body: each is but the one asked and those asked with bodies alone.
     pub(super) fn gives_stated(self, law: &StatedLaw) -> bool {
         match self {
-            Trusted::All | Trusted::Promises => true,
+            Trusted::All | Trusted::Promises | Trusted::Std | Trusted::Interfaces => true,
             Trusted::Besides(own) => own != law.rule,
-            Trusted::Std | Trusted::Interfaces | Trusted::Shown => law.is_assumed,
+            Trusted::Shown => false,
         }
     }
 }
@@ -1568,7 +1568,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let holds = self.truth_or_failed(holds, w);
         let pinned = (from.stated_of()).is_some_and(|of| self.pins.iter().any(|(by, _)| *by == of));
         if pinned && let Some(diverted) = &mut self.diverted {
-            diverted.push(holds);
+            diverted.push(w.where_taken(holds));
             return;
         }
         w.assume(holds, from);
@@ -2029,7 +2029,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
     }
 
     /// Gathers what the contracts of the calls held by [`Self::pin_open`]
-    /// state, and the rules by assumption under them, in place of giving it,
+    /// state, and the facts of the outside world under them, in place of giving it,
     /// so a goal can ask it.
     pub fn divert_pinned(&mut self) {
         self.diverted = Some(Vec::new());

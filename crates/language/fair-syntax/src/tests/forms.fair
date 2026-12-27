@@ -76,7 +76,7 @@ pub component server
     cancelled on turn_result → stay
     done on reaped → exit
     rule r_result must when state ∈ ended then result ≠ none
-  rule server_running must by assumption then service.up
+  rule server_running must then service.up
   fn busy = count j ∈ fleet.jobs · j.state = running
   effect drain writes fleet
 machine side of server over job.phase on phase_event initial idle

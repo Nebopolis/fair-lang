@@ -19,15 +19,17 @@ use fair_sema::model::{Modelled, StdModel};
 use fair_sema::std_items::GivenFn;
 use fair_sema::std_items::role::CoreNative;
 use fair_terms::Atom;
-use fair_terms::ReadBy;
+use fair_terms::{Callee, ReadBy};
 use fair_types::kind::TyId;
 use fair_value::{CheckerFault, EvalValue, Evaluated, NoValue};
 
 use super::forms::law_plan;
 use super::laws::{LawTable, Linked};
 use super::picks::{Picks, PicksOf};
+use fair_types::kind::TyForm;
+
 use super::readback::{OpenValues, Pin};
-use super::suits::tries;
+use super::suits::{first_least, tries};
 
 /// A model with std's natives and, for a design, its deliverables: the door
 /// to interpreting it.
@@ -316,6 +318,81 @@ impl Interpreted {
         });
         let equations: Vec<_> = (equations.filter(|(by, _)| of.contains(&by.symbol()))).collect();
         (!equations.is_empty()).then_some(OpenValues(equations))
+    }
+
+    /// The design's rule `rule`, then each other that states something of what those
+    /// before it do.
+    #[must_use]
+    pub fn facts_with(&self, rule: Declared<'_, kind::Rule>) -> Vec<Declared<'_, kind::Rule>> {
+        let laws = self.laws();
+        let mut facts = vec![rule.id()];
+        let mut nth = 0;
+        while let Some(fact) = facts.get(nth).copied() {
+            for other in laws.stating(laws.stated_of(fact)) {
+                if !facts.contains(&other) {
+                    facts.push(other);
+                }
+            }
+            nth += 1;
+        }
+        facts
+            .into_iter()
+            .map(|fact| self.model.handle(fact))
+            .collect()
+    }
+
+    /// What a search for values under which `facts` hold starts from, most likely first:
+    /// one answer for each function they state something of that says whether something
+    /// holds, and no value or an empty collection for each that may give one. What
+    /// it holds to nothing is left to the search.
+    #[must_use]
+    pub fn seeds(&self, facts: &[Declared<'_, kind::Rule>]) -> Vec<OpenValues> {
+        let laws = self.laws();
+        let signed = self.model.signed();
+        let (types, sigs) = (signed.types(), signed.sigs());
+        let mut truths: Vec<ReadBy> = Vec::new();
+        let mut empty: Vec<(ReadBy, Pin)> = Vec::new();
+        for of in facts.iter().flat_map(|fact| laws.stated_of(fact.id())) {
+            let Some(callable) = Callable::of(*of) else {
+                continue;
+            };
+            let Ok(sig) = Callee::from(callable).sig(sigs) else {
+                continue;
+            };
+            let by = ReadBy::from(callable);
+            let gives = sig.gives().map(|ty| types.unrefined(ty));
+            if gives.is_none_or(|ty| Some(ty) == types.truth_ty()) {
+                truths.push(by);
+            } else if gives.is_some_and(|ty| {
+                matches!(
+                    types.kind(ty),
+                    TyForm::Optional(_) | TyForm::Listed(_) | TyForm::Map(_)
+                )
+            }) {
+                let least = first_least(&self.model, by, laws.stating(std::slice::from_ref(of)));
+                empty.push((by, Pin::Tried(least)));
+            }
+        }
+        let starts = [
+            (Some(true), true),
+            (Some(false), true),
+            (None, true),
+            (Some(true), false),
+            (Some(false), false),
+            (None, false),
+        ];
+        let start = |(answer, is_empty): (Option<bool>, bool)| {
+            let mut each = OpenValues::default();
+            let answers = answer
+                .into_iter()
+                .flat_map(|answer| (truths.iter()).map(move |by| (*by, Pin::Allowed(answer))));
+            each.complete(OpenValues(answers.collect()));
+            if is_empty {
+                each.complete(OpenValues(empty.clone()));
+            }
+            each
+        };
+        starts.into_iter().map(start).collect()
     }
 
     /// The other rules that state something of the functions and ops no body

@@ -30,9 +30,11 @@ impl Ruling {
 }
 
 impl fmt::Display for Ruling {
-    /// `holds`, `not shown`, `breaks`, `undecided` or `faulted`.
+    /// `holds`, `given`, `not shown`, `breaks`, `undecided` or `faulted`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Ruling::Holds(EvidenceKind::Stated) => f.write_str("given"),
+            Ruling::Holds(EvidenceKind::StatedUndecided) => f.write_str("undecided"),
             Ruling::Holds(evidence) if !evidence.shows() => f.write_str("not shown"),
             Ruling::Holds(_) | Ruling::Breaks | Ruling::Undecided(_) | Ruling::Faulted => {
                 write!(f, "{}", self.decision())
@@ -85,11 +87,11 @@ pub enum EvidenceKind {
     Kept,
     /// It breaks in no state a run comes to.
     Runs,
-    /// It is a law of ops with no body that what else is stated does not
-    /// imply, and the search found no contradiction with what else is stated.
+    /// It is a fact, part of what a function with no body is or so outside the
+    /// design, and it conflicts with nothing else the design says.
     Stated,
-    /// It is a law of ops with no body that what else is stated does not
-    /// imply, and the search did not decide whether it can hold.
+    /// It is such a fact, and the search did not decide whether it conflicts
+    /// with what else the design says.
     StatedUndecided,
     /// It was computed at each value of what it reads up to the size it is
     /// stated to be checked to, and is true at each.
@@ -97,9 +99,8 @@ pub enum EvidenceKind {
 }
 
 impl EvidenceKind {
-    /// Whether the rest of the design shows the goal at every value. A law
-    /// stated of an op with no body, and a goal checked up to a size, hold
-    /// for the checks that read them and are not shown.
+    /// Whether the rest of the design shows the goal at every value. A fact is
+    /// given and never shown, and a goal checked up to a size is not shown past it.
     #[must_use]
     pub const fn shows(self) -> bool {
         match self {

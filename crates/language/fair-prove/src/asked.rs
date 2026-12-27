@@ -303,7 +303,9 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
             | GoalForms::Describes(_)
             | GoalForms::OverModel(_)
             | GoalForms::OverDeclared(_) => return Ok(Stated::Computed),
-            GoalForms::Answers(_) | GoalForms::Ends(_) => return Ok(Stated::Runs),
+            GoalForms::Answers(_) | GoalForms::CanGive(_) | GoalForms::Ends(_) => {
+                return Ok(Stated::Runs);
+            }
             GoalForms::Reach(asked) => {
                 let kind = asked.branded(|_, asked| asked.kind());
                 return Ok(Stated::Reach(reach(*asked, kind)));
@@ -426,7 +428,7 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
             return Ok(None);
         }
         let contract = crate::prover::contract(goal.rule)?;
-        let stated = goal.rule.stated_law().is_some();
+        let stated = goal.rule.given_law().is_some();
         let reads_state = crate::prover::reads_state(contract);
         let asks = match (stated, reads_state) {
             (true, _) => Asks::Stated,

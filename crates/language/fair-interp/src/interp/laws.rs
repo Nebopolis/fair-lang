@@ -67,8 +67,6 @@ pub(super) struct StatedLaw {
     pub(super) rule: RuleId,
     /// The function or the definition it stands under.
     under: Option<Sym>,
-    /// Whether it is taken by assumption, so no goal asks it and it rests on nothing.
-    pub(super) is_assumed: bool,
     /// Whether it rests on what an interface promises, so it shows no promise.
     rests_on_a_promise: bool,
     /// The functions and ops it states something of.
@@ -245,7 +243,6 @@ fn stated(layer: &Modelled) -> Vec<StatedLaw> {
         Some(StatedLaw {
             rule: rule.id(),
             under: rule.callable().map(|of| of.sym()),
-            is_assumed: rule.is_assumed(),
             rests_on_a_promise: !rule.is_assumed() && rule.rests_on_a_promise(),
             of: of.into_iter().collect(),
             binds,
@@ -674,7 +671,7 @@ impl LawTable {
     /// Whether some law a goal is given, of the design's own only one it assumes
     /// where `std_alone`, has a trigger of `head`.
     pub(super) fn wants(&self, head: Head, std_alone: bool) -> bool {
-        let stated = (self.stated.iter()).filter(|law| !std_alone || law.is_assumed);
+        let stated = self.stated.iter();
         let covers =
             (self.given(std_alone).map(|law| &*law.covers)).chain(stated.map(StatedLaw::covers));
         covers
@@ -1074,7 +1071,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         while let Some(defined) = self.memo.defines.get(next).copied() {
             next += 1;
             match defined {
-                Defined::Promised(of) if w.reads_by_law() => self.promise_given(of, w),
+                // A call held to a value keeps its promise or not: it is asked, not given.
+                Defined::Promised(of) if w.reads_by_law() && !self.is_held(of) => {
+                    self.promise_given(of, w);
+                }
                 Defined::Promised(of) => {
                     if !self.promise_given_at_calls(of, w) {
                         let given = Given::new(GivenOf::Law(defined), None, self.model);
@@ -1087,6 +1087,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 | Defined::Rule(_) => self.law_given(defined, None, true, w),
             }
         }
+    }
+
+    /// Whether each call of `of` is held to one value.
+    fn is_held(&self, of: Callable) -> bool {
+        self.pins.iter().any(|(by, _)| *by == ReadBy::from(of))
     }
 
     /// Asks that the goal be given the law `defined`, once.

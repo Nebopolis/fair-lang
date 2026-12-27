@@ -465,7 +465,8 @@ rule r_broken must then ∀ n ∈ int · twice(n) = n
         rules.iter().map(ToString::to_string).collect()
     };
     assert_eq!(names(&audit.failed_rules), ["a.r_broken"]);
-    assert_eq!(names(&audit.open_rules), ["a.r_stated", "a.r_sized"]);
+    assert_eq!(names(&audit.open_rules), ["a.r_sized"]);
+    assert_eq!(names(&audit.call_rules), ["a.r_stated"]);
     assert_eq!(audit.proved_rules, 1);
 
     let explain = |rule: &str| {
@@ -478,10 +479,10 @@ rule r_broken must then ∀ n ∈ int · twice(n) = n
             .to_string()
     };
     assert!(explain("r_shown").contains(" holds"));
-    let stated = explain("r_stated");
+    let given = explain("r_stated");
     assert!(
-        stated.contains("not shown: ") && stated.contains("a.weigh"),
-        "a rule nothing shows says what it states: {stated}"
+        given.contains(" given") && !given.contains("not shown"),
+        "a rule that is part of a function with no body is no gap: {given}"
     );
 }
 
@@ -496,6 +497,7 @@ fn each_rule_has_an_outcome_and_one_nothing_is_asked_of_says_so() {
     let std = std_loaded();
     let text = "\
 # fair
+use std.observed
 enum st = idle | busy
 enum ev = go | stop
 enum other = halt
@@ -503,6 +505,9 @@ record task { state: st, count: int }
 var t: task
 interface Desk
   op Take(task) → int
+component heat
+  via observed.outside
+  var degrees: int
 component desk
   rule r_op must when Desk.Take then answer ≥ input.count
 effect add(n: int) writes t.count
@@ -512,7 +517,8 @@ machine m over t.state on ev initial idle
 rule r_held for m must then t.state = st.idle ∨ t.state = st.busy
 rule r_taken_never for m must when stop then t.state' = idle
 rule r_of_another for m must when other.halt then t.state' = busy
-rule r_given must by assumption then t.count ≥ 0
+rule r_given must then heat.degrees ≥ 0
+  via observed.fact { of = heat, source = \"its data sheet\" }
 rule r_allowed may when go then t.state' = busy
 ";
     let files: BTreeMap<DesignFile, DesignText> =
@@ -759,12 +765,16 @@ fn ledger_rows_expose_evidence_blocker_assumed_and_node() {
     let std = Std::load(&declarations).expect("std loads");
     let text = "\
 # fair
+use std.observed
 type pos = int where self > 0
+component scales
+  via observed.outside
 const k: int = 1
 fn needs_pos(n: pos) → int = n
 const taken: int = match k | 1 → needs_pos(1) | _ → needs_pos(0)
 fn size(n: int) → int
-  rule r_size must by assumption then result > 0
+  rule r_size must then result > 0
+    via observed.fact { of = scales, source = \"their manual\" }
 fn bumped(n: int) → pos = size(n) + 1
 fn pos_prod(a: int, b: int) = 0 < a × b
   via law
@@ -810,7 +820,10 @@ fn check_open(x: int) → int = label(x)
     );
 
     let r_size = sole_row(&["a", "size", "r_size"]);
-    assert_eq!(r_size.became().to_string(), "not asked: by assumption");
+    assert_eq!(
+        r_size.became().to_string(),
+        "not asked: a fact of the outside world"
+    );
     assert_eq!(r_size.outcome(), RowOutcome::Assumed);
     assert_eq!(r_size.assumed(), []);
 

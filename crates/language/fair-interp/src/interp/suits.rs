@@ -2,7 +2,7 @@
 //! at every input it takes: one of a few values always meets it, each made of
 //! what its own contract names or the least of its type.
 
-use fair_names::symbols::{Callable, FieldId, Group as _, RuleId};
+use fair_names::symbols::{Callable, FieldId, Group as _, RuleId, Sym};
 use fair_sema::model::Modelled;
 use fair_sema::model::declared::{Declared, kind};
 use fair_syntax::NodeRef;
@@ -19,6 +19,7 @@ use super::machine::opened_rule;
 use super::session::{Keeps, LocalBound, Meant, Opens, Session, Truthful};
 use super::sorts::Shape;
 use super::theory::World;
+use super::trial::input_atom;
 use super::truths;
 
 /// The most values of a call that are tried.
@@ -134,6 +135,16 @@ pub(super) fn tries(model: &Modelled, of: ReadBy, rules: impl Iterator<Item = Ru
     beside(model, of, rules).len() + LEAST
 }
 
+/// The place of the least value of its type among those [`Session::tried_at`] knows for
+/// a call of `of`, of which `rules` state something.
+pub(super) fn first_least(
+    model: &Modelled,
+    of: ReadBy,
+    rules: impl Iterator<Item = RuleId>,
+) -> usize {
+    beside(model, of, rules).len()
+}
+
 /// A term of a contract that reads the call's inputs alone.
 #[derive(Clone)]
 struct Named<'m> {
@@ -171,6 +182,14 @@ fn stating(model: &Modelled, of: Callable) -> Option<Vec<Stating<'_>>> {
         });
     }
     Some(all)
+}
+
+/// The symbols of the locals that hold what a call of `of` takes, in what is first
+/// stated of it.
+pub(super) fn params_of(model: &Modelled, of: Callable) -> Option<Vec<Sym>> {
+    let stating = stating(model, of)?;
+    let params = &stating.first()?.params;
+    Some(params.iter().map(|param| param.symbol()).collect())
 }
 
 /// The fields that lead from `whole` to the part of it `term` is.
@@ -247,8 +266,11 @@ impl<'m> Stating<'m> {
 }
 
 /// Each way to pick one of each of `counts`, those that pick early ones first,
-/// at most `most`.
+/// at most `most`: none where one of them has none.
 fn picks(counts: &[usize], most: usize) -> Vec<Vec<usize>> {
+    if counts.contains(&0) {
+        return Vec::new();
+    }
     let latest: usize = counts.iter().map(|count| count.saturating_sub(1)).sum();
     let mut found = Vec::new();
     for total in 0..=latest {
@@ -345,6 +367,41 @@ impl<'m, W: World<'m>> Session<'m, W> {
         })
     }
 
+    /// That a call of `of` may give `gives`, or any value where that is none, at the
+    /// values `takes`, or at any input where they are none: what `of` promises of it.
+    /// None where a value is of another form than its type.
+    pub fn may_give(
+        &mut self,
+        of: Declared<'m, kind::CallableDecl>,
+        takes: Option<&[EvalValue]>,
+        gives: Option<&EvalValue>,
+        w: &mut W,
+    ) -> Option<W::Truth> {
+        let (of, model) = (of.id(), self.model);
+        let call = self.promised_call(of)?;
+        let params = params_of(model, of)?;
+        let at = model.signed().names().symbols().node(of.symbol())?;
+        let (head, _) = self.law_frame(Defined::Promised(of), of, w);
+        self.framed(head, Vec::new(), |s| {
+            let value = |s: &mut Self, sym: Sym, known: Option<&EvalValue>, ty: TyId, w: &mut W| {
+                match known {
+                    Some(value) => {
+                        let value = s.write(value, ty, w)?;
+                        Meant::answer(value, ty, w)
+                    }
+                    None => s.atom(&input_atom(sym), ty, at, w),
+                }
+            };
+            let mut args = Vec::with_capacity(params.len());
+            for (nth, (param, ty)) in params.iter().zip(&call.takes).enumerate() {
+                let known = takes.and_then(|takes| takes.get(nth));
+                args.push(value(s, *param, known, *ty, w).ok()?);
+            }
+            let gives = value(s, of.symbol(), gives, call.gives, w).ok()?;
+            s.meets_all(&call, &args, &gives, at, w).ok()
+        })
+    }
+
     fn suited(
         &mut self,
         call: &PromisedCall,
@@ -374,7 +431,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// That `gives` is of the type `call` gives, and that each limit and each
     /// rule of the call holds of it: each read where those before it hold.
-    fn meets_all(
+    pub(super) fn meets_all(
         &mut self,
         call: &PromisedCall,
         args: &[Meant<'m, W>],

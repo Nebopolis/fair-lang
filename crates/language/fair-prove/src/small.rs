@@ -373,7 +373,7 @@ fn asked<'m>(goal: &Goal<'m>, within: &'m Interpreted, bounds: Bounds) -> Small<
                 return Small::Silent(Silence::OfRun);
             }
             // A law of what no body gives is no reason for itself.
-            let law = goal.rule.stated_law().is_some();
+            let law = goal.rule.given_law().is_some();
             let given = if law {
                 Trusted::Besides(goal.rule.id())
             } else {

@@ -124,7 +124,7 @@ impl<'m> Source<'m> {
         }
     }
 
-    /// The rule taken by assumption it is.
+    /// The fact of the outside world it is.
     pub(crate) fn assumed_rule(&self) -> Option<Declared<'m, kind::Rule>> {
         match self {
             Source::Given(given) => given.assumed_rule(),
@@ -154,7 +154,7 @@ impl<'m> Source<'m> {
     }
 
     /// The rule it is: one the step taken states, a rule of a call, or the
-    /// rule taken by assumption.
+    /// fact of the outside world.
     pub(crate) fn stated_rule(&self) -> Option<Declared<'m, kind::Rule>> {
         match self {
             Source::Given(given) => given.stated_rule(),
@@ -166,7 +166,7 @@ impl<'m> Source<'m> {
         }
     }
 
-    /// The rule of a call it is, or the rule taken by assumption.
+    /// The rule of a call it is, or the fact of the outside world.
     pub(crate) fn called_rule(&self) -> Option<Declared<'m, kind::Rule>> {
         match self {
             Source::Given(given) => given.called_rule(),
@@ -203,7 +203,9 @@ impl<'m> Source<'m> {
     }
 
     /// Whether the engine may hold it back: what the domain built, or the
-    /// interpreter's given that no verdict cites and every question keeps.
+    /// interpreter's given that no verdict cites and every question keeps. A value
+    /// a question holds a call to is none: what is asked of the call may stand outside
+    /// the body that makes it.
     pub(crate) fn holds_back(&self) -> bool {
         match self {
             Source::Given(given) => {
@@ -211,6 +213,7 @@ impl<'m> Source<'m> {
                     && given.stated_law().is_none()
                     && given.called_rule().is_none()
                     && given.is_kept(false, false)
+                    && !given.is_pinned()
             }
             Source::Built | Source::NestedBuilt | Source::ImageFilter | Source::ImageInto => true,
             Source::Distinct => false,

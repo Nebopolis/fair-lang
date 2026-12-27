@@ -234,10 +234,12 @@ enum Blame = theory { theory: Theory.refining } | shared_views | computed { row:
     | Blame.computed { @row } → Unanswered.withheld {
       why = Unknown { cause = Withheld.unsettled { by = row.call.f } }
     }
-fn first_stop(counted: set[(Limit, int)]) → Unanswered ∈ Unanswered where (
-  ∃ one ∈ counted · one.0.stops(one.1) = self
-)
-fn first_unsettled(corrected: set[(FnSym, int)]) → Unanswered ∈ Unanswered where (
+fn first_stop(
+  counted: (set[(Limit, int)] where ∃ one ∈ self · one.0.stops(one.1) ≠ none)
+) → Unanswered ∈ Unanswered where ∃ one ∈ counted · one.0.stops(one.1) = self
+fn first_unsettled(
+  corrected: (set[(FnSym, int)] where ∃ one ∈ self · one.1 > most_computed)
+) → Unanswered ∈ Unanswered where (
   ∃ one ∈ corrected
   · (
     one.1 > most_computed

@@ -295,8 +295,10 @@ fn unwritable(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
 pub(crate) fn silent(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     let observed_mark = cx.observed_mark();
     let below_mark = cx.roles().below_attr;
+    // What a fact speaks of is not silent.
+    let told = cx.model().stated_outside();
     for function in cx.declared::<kind::Fn>() {
-        if function.carries(below_mark) {
+        if function.carries(below_mark) || told.contains(&function.sym()) {
             continue;
         }
         let defined = Declared::<kind::CallableDecl>::from(function)

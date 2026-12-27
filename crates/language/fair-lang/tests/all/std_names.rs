@@ -456,7 +456,7 @@ fn wrap_fair_snippet(span: &str) -> Option<String> {
     if norm.starts_with("then ") {
         return Some(format!("# fair\nrule r must {norm}\n"));
     }
-    if matches!(norm.as_str(), "by assumption" | "by check") {
+    if norm == "by check" {
         return Some(format!("# fair\nrule r must {norm} then true\n"));
     }
 
