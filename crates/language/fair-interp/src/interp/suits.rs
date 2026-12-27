@@ -434,13 +434,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
         typed: W::Truth,
         w: &mut W,
     ) -> Truthful<'m, W> {
-        let holds: Truthful<'m, W> = World::under(w, typed.clone(), |w| {
+        let value = self.value(gives.clone(), w)?;
+        let holds: Truthful<'m, W> = World::under_asked(w, (typed.clone(), &value), |w| {
             let limits = self.limits_hold(call, args, gives, w)?;
             let limits = truths::all(limits, w);
             let promises: Vec<RuleId> = (self.model.promised(ReadBy::from(call.of)))
                 .map(|(rule, _)| rule)
                 .collect();
-            let ruled: Truthful<'m, W> = World::under(w, limits.clone(), |w| {
+            let asked = (limits.clone(), &value);
+            let ruled: Truthful<'m, W> = World::under_asked(w, asked, |w| {
                 let mut all = Vec::with_capacity(promises.len());
                 for rule in promises {
                     let contract = opened_rule(self.model, rule)?;

@@ -305,6 +305,36 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
     }
 
+    /// Gives what the type `ty` of `side`, one side of an equality the design states,
+    /// says of it, where the domain takes the value to be what one looked for is.
+    pub(super) fn give_type_stated(
+        &mut self,
+        side: &Meant<'m, W>,
+        ty: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) {
+        if side.whole().is_some() {
+            return;
+        }
+        let each = self.says(ty);
+        if each.is_empty() {
+            return;
+        }
+        let Ok(value) = self.value(side.clone(), w) else {
+            return;
+        };
+        if !w.is_stated(&value) {
+            return;
+        }
+        for says in each {
+            let holds = self.given_of(side, ty, &says, at, w);
+            if holds.is_ok() {
+                self.assume(holds, Given::new(says.given(), None, self.model), w);
+            }
+        }
+    }
+
     /// The value of the local `declared`, read at `at`: what it stands for
     /// where a frame binds it, what its place holds where it is the
     /// instance's or a parameter of a body the goal reads, a value of its

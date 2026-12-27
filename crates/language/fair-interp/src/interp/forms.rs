@@ -1624,6 +1624,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let at = t.at();
         let (left_ty, right_ty) = (left_t.ty(), right_t.ty());
         let (left, right) = (self.meant(left_t, w)?, self.meant(right_t, w)?);
+        for (side, ty) in [(&left, left_ty), (&right, right_ty)] {
+            self.give_type_stated(side, ty, at, w);
+        }
         self.folded_truth(
             [left, right],
             t.ty(),

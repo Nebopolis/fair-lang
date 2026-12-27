@@ -70,7 +70,8 @@ fn cone<K: Clone + Eq + Hash>(store: &Store<K>, t: TermId) -> HashSet<TermId> {
 }
 
 /// The places in `untold` of the givens the model breaks, and of those it
-/// does not value: a law is valued by no model.
+/// does not value: a law is valued by no model, and what is said of every value of a
+/// sort is not where it holds of the few that the model gives.
 fn failing<K: Clone + Eq + Hash>(
     store: &Store<K>,
     untold: &[Untold],
@@ -84,9 +85,9 @@ fn failing<K: Clone + Eq + Hash>(
             _ => eval.of::<BoolS>(one.holds).ok(),
         };
         match value {
-            Some(true) => {}
+            Some(true) if !store.contains_universe(one.holds) => {}
             Some(false) => broken.push(at),
-            None => unvalued.push(at),
+            Some(true) | None => unvalued.push(at),
         }
     }
     (broken, unvalued)
@@ -119,7 +120,9 @@ impl<'s> Question<'s> {
         eprintln!("MODEL of {}", crate::dbg::told(engine.store, goal).chars().take(300).collect::<String>());
         for one in givens.iter().chain([&goal]) {
             let value = eval.of::<BoolS>(*one);
-            if value != Ok(true) { eprintln!("  {value:?} {}", crate::dbg::told(engine.store, *one).chars().take(160).collect::<String>()); }
+            let text = crate::dbg::told(engine.store, *one);
+            let is_said = std::env::var("FAIR_TELL").is_ok_and(|said| text.contains(&said));
+            if value != Ok(true) || is_said { eprintln!("  {value:?} {}", text.chars().take(9000).collect::<String>()); }
         }
         for t in cone(engine.store, goal) {
             if engine.store.get(t).free.is_empty() { eprintln!("  VAL {} = {:?}", crate::dbg::told(engine.store, t).chars().take(120).collect::<String>(), eval.value(t).map(|v| format!("{v:?}").chars().take(160).collect::<String>())); }
@@ -186,7 +189,7 @@ impl<'s> Question<'s> {
             next.sort_unstable();
             for at in next.into_iter().rev() {
                 let one = untold.remove(at);
-                if std::env::var_os("FAIR_TELL").is_some() { eprintln!("TOLD left={left} {}", crate::dbg::told(engine.store, one.holds).chars().take(200).collect::<String>()); }
+                if std::env::var_os("FAIR_TELL").is_some() { eprintln!("TOLD left={left} {}", crate::dbg::told(engine.store, one.holds).chars().take(1600).collect::<String>()); }
                 read.extend(cone(engine.store, one.holds));
                 told.push(one);
             }

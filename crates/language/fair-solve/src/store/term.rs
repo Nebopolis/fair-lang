@@ -1,6 +1,7 @@
 //! The store of terms: each built once, by constructors that fold what is
 //! already decided, so a term's place is its identity.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::hash::Hash;
 
@@ -102,6 +103,8 @@ pub(crate) struct Store<K> {
     terms: Arena<Entry>,
     /// How many terms were asked for, each made or found made before.
     built: u64,
+    /// How many terms models were asked the value of since a question last counted them.
+    pub(crate) valued: Cell<u64>,
     index: HashMap<Node, TermId>,
     keys: HashMap<K, usize>,
     /// The key at each place `keys` gives.
@@ -220,6 +223,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
         Store {
             terms: Arena::new(),
             built: 0,
+            valued: Cell::new(0),
             index: HashMap::new(),
             keys: HashMap::new(),
             placed: Vec::new(),

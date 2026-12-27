@@ -111,9 +111,34 @@ pub(crate) enum Source<'m> {
     /// The forward-inclusion half (`∀ m ∈ src · P(m) ⇒ f(m) ∈ image`) of a set
     /// comprehension.
     ImageInto,
+    /// What the body of a binder was given, some of it by the interpreter, and whether
+    /// all of it is nested refinement asks.
+    Within { is_nested: bool },
 }
 
 impl<'m> Source<'m> {
+    /// What `givens` of the body of a binder are where they are given around it.
+    fn gathered(givens: &[(Source<'m>, Sx<'_, BoolS>)], is_nested: bool) -> Source<'m> {
+        match (givens.iter().all(|(from, _)| from.is_own()), is_nested) {
+            (true, false) => Source::Built,
+            (true, true) => Source::NestedBuilt,
+            (false, is_nested) => Source::Within { is_nested },
+        }
+    }
+
+    /// Whether it says only what a value the domain made is, which is so wherever it is
+    /// read.
+    pub(crate) const fn is_own(&self) -> bool {
+        match self {
+            Source::Given(_) | Source::Within { .. } => false,
+            Source::Distinct
+            | Source::Built
+            | Source::NestedBuilt
+            | Source::ImageFilter
+            | Source::ImageInto => true,
+        }
+    }
+
     /// The function of std or the design whose law it is.
     pub(crate) fn law_of(&self) -> Option<Declared<'m, kind::Fn>> {
         match self {
@@ -122,7 +147,8 @@ impl<'m> Source<'m> {
             | Source::Built
             | Source::NestedBuilt
             | Source::ImageFilter
-            | Source::ImageInto => None,
+            | Source::ImageInto
+            | Source::Within { .. } => None,
         }
     }
 
@@ -134,7 +160,8 @@ impl<'m> Source<'m> {
             | Source::Built
             | Source::NestedBuilt
             | Source::ImageFilter
-            | Source::ImageInto => None,
+            | Source::ImageInto
+            | Source::Within { .. } => None,
         }
     }
 
@@ -151,7 +178,8 @@ impl<'m> Source<'m> {
             | Source::Built
             | Source::NestedBuilt
             | Source::ImageFilter
-            | Source::ImageInto => None,
+            | Source::ImageInto
+            | Source::Within { .. } => None,
         }
     }
 
@@ -164,7 +192,8 @@ impl<'m> Source<'m> {
             | Source::Built
             | Source::NestedBuilt
             | Source::ImageFilter
-            | Source::ImageInto => None,
+            | Source::ImageInto
+            | Source::Within { .. } => None,
         }
     }
 
@@ -176,7 +205,8 @@ impl<'m> Source<'m> {
             | Source::Built
             | Source::NestedBuilt
             | Source::ImageFilter
-            | Source::ImageInto => None,
+            | Source::ImageInto
+            | Source::Within { .. } => None,
         }
     }
 
@@ -188,7 +218,8 @@ impl<'m> Source<'m> {
             | Source::Built
             | Source::NestedBuilt
             | Source::ImageFilter
-            | Source::ImageInto => None,
+            | Source::ImageInto
+            | Source::Within { .. } => None,
         }
     }
 
@@ -200,7 +231,8 @@ impl<'m> Source<'m> {
             | Source::Built
             | Source::NestedBuilt
             | Source::ImageFilter
-            | Source::ImageInto => None,
+            | Source::ImageInto
+            | Source::Within { .. } => None,
         }
     }
 
@@ -217,7 +249,11 @@ impl<'m> Source<'m> {
                     && given.is_kept(false, false)
                     && !given.is_pinned()
             }
-            Source::Built | Source::NestedBuilt | Source::ImageFilter | Source::ImageInto => true,
+            Source::Built
+            | Source::NestedBuilt
+            | Source::ImageFilter
+            | Source::ImageInto
+            | Source::Within { .. } => true,
             Source::Distinct => false,
         }
     }
@@ -230,7 +266,8 @@ impl<'m> Source<'m> {
             | Source::Built
             | Source::NestedBuilt
             | Source::ImageFilter
-            | Source::ImageInto => true,
+            | Source::ImageInto
+            | Source::Within { .. } => true,
         }
     }
 
@@ -239,6 +276,7 @@ impl<'m> Source<'m> {
         match self {
             Source::Given(given) => given.is_nested_ask(),
             Source::NestedBuilt => true,
+            Source::Within { is_nested } => *is_nested,
             Source::Distinct | Source::Built | Source::ImageFilter | Source::ImageInto => false,
         }
     }
@@ -252,6 +290,8 @@ impl<'m> Source<'m> {
             Source::NestedBuilt => "nested_built".to_owned(),
             Source::ImageFilter => "image_filter".to_owned(),
             Source::ImageInto => "image_into".to_owned(),
+            Source::Within { is_nested: false } => "within".to_owned(),
+            Source::Within { is_nested: true } => "nested_within".to_owned(),
         }
     }
 }
@@ -292,7 +332,9 @@ impl<'m> Doubts<'m> {
     }
 }
 
-pub(crate) type SplitPremises<'s> = (Vec<Sx<'s, BoolS>>, Vec<Sx<'s, BoolS>>);
+/// What the body of a binder was given, with what it is where given around: first the
+/// core of it, then its nested refinement asks.
+pub(crate) type SplitPremises<'m, 's> = [(Vec<Sx<'s, BoolS>>, Source<'m>); 2];
 
 impl<'m, 's> Scope<'m, 's> {
     /// Gives the solver `holds` for `from`, or where it failed, the doubt
@@ -351,7 +393,7 @@ impl<'m, 's> Scope<'m, 's> {
     pub(crate) fn premise(
         self,
         around: &mut Scope<'m, 's>,
-    ) -> Result<Vec<Sx<'s, BoolS>>, NoTerm<'m>> {
+    ) -> Result<(Vec<Sx<'s, BoolS>>, Source<'m>), NoTerm<'m>> {
         if let Some(why) = self.doubts.dropped.into_iter().next() {
             return Err(why);
         }
@@ -363,7 +405,9 @@ impl<'m, 's> Scope<'m, 's> {
             .into_iter()
             .map(|(why, _)| (why, false));
         around.doubts.reaching.extend(unpinned);
-        Ok(self.givens.into_iter().map(|(_, holds)| holds).collect())
+        let from = Source::gathered(&self.givens, false);
+        let holds = self.givens.into_iter().map(|(_, holds)| holds);
+        Ok((holds.collect(), from))
     }
 
     /// What the body of a binder was given, split into core premises and
@@ -371,7 +415,7 @@ impl<'m, 's> Scope<'m, 's> {
     pub(crate) fn premises(
         self,
         around: &mut Scope<'m, 's>,
-    ) -> Result<SplitPremises<'s>, NoTerm<'m>> {
+    ) -> Result<SplitPremises<'m, 's>, NoTerm<'m>> {
         if let Some(why) = self.doubts.dropped.into_iter().next() {
             return Err(why);
         }
@@ -383,15 +427,12 @@ impl<'m, 's> Scope<'m, 's> {
             .into_iter()
             .map(|(why, _)| (why, false));
         around.doubts.reaching.extend(unpinned);
-        let (mut core, mut nested) = (Vec::new(), Vec::new());
-        for (source, holds) in self.givens {
-            if source.is_nested_ask() {
-                nested.push(holds);
-            } else {
-                core.push(holds);
-            }
-        }
-        Ok((core, nested))
+        let (nested, core): (Vec<_>, Vec<_>) =
+            (self.givens.into_iter()).partition(|(source, _)| source.is_nested_ask());
+        Ok([(core, false), (nested, true)].map(|(givens, is_nested)| {
+            let from = Source::gathered(&givens, is_nested);
+            (givens.into_iter().map(|(_, holds)| holds).collect(), from)
+        }))
     }
 }
 

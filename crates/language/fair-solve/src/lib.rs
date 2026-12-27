@@ -84,6 +84,6 @@ pub use store::sort::{
     MapSort, Number, Operand, RatS, SeqS, SeqSort, SetS, SetSort, Sort, SortTag, Sorted, Sx, TimeS,
 };
 pub use store::value::{DataValue, Opaque, Value};
-pub use read_off::ReadAs;
+pub use read_off::{ReadAs, ReadsOf};
 pub use termed::{Keys, ReadsLetters, Termed};
 pub use theory::DEFAULT_BUDGET;

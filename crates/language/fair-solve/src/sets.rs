@@ -596,6 +596,7 @@ impl Sets {
                     && body != univ.holds
                 {
                     let target_sort = store.sort(univ.var);
+                    let is_nested = store.contains_universe(body);
                     let mut seen_vals = HashSet::new();
                     let mut seen_terms = HashSet::new();
                     for t in held.terms().chain(model.atom_terms()) {
@@ -614,8 +615,7 @@ impl Sets {
                         }
                         if eval.holds_at(univ.var, val.clone(), univ.given) != Ok(false)
                             && eval.holds_at(univ.var, val.clone(), univ.holds) != Ok(false)
-                            && (store.contains_universe(body)
-                                || eval.holds_at(var, val, body) != Ok(true))
+                            && (is_nested || eval.holds_at(var, val, body) != Ok(true))
                         {
                             out.push(Differs::UniverseMissing {
                                 every,

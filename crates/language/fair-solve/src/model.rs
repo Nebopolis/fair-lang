@@ -54,6 +54,9 @@ impl<K> Sources<'_, K> {
     }
 }
 
+/// How many terms a model may be asked the value of for each value it may read.
+const TERMS_A_VALUE: u64 = 16;
+
 /// A row of a head's table: the head and its argument values.
 type RowAt = (Symbol, Box<[Value]>);
 
@@ -848,6 +851,7 @@ impl Valuation {
                 reader.classes.entry(class).or_default().push(t);
             }
         }
+        let t0 = std::time::Instant::now();
         reader.extents()?;
         let mut out = Valuation {
             atoms: HashMap::new(),
@@ -925,12 +929,20 @@ impl Valuation {
             let had = std::mem::replace(&mut out.tables, next_tables);
             before.push(had);
         };
+        let t1 = std::time::Instant::now();
         reader.reads = reader.read_by(&out, owing);
+        let t2 = std::time::Instant::now();
         let mut apart = reader.apart()?;
+        let t3 = std::time::Instant::now();
         let reads = &reader.reads;
         apart.views.extend(reads.owed(from.store, conflicts));
         computed.retain(|row| reads.term(row.app));
         let differs = (from.tree.theories).differs(from.store, &reader, &out)?;
+        let valued = from.store.valued.take();
+        from.budget.read(valued / std::env::var("FAIR_V").ok().and_then(|v| v.parse().ok()).unwrap_or(TERMS_A_VALUE));
+        if std::env::var_os("FAIR_TIME").is_some() {
+            eprintln!("READ valued={valued} tables={}ms rounds={} read_by={}ms apart={}ms differs={}ms", (t1 - t0).as_millis(), before.len(), (t2 - t1).as_millis(), (t3 - t2).as_millis(), t3.elapsed().as_millis());
+        }
         Ok(Read {
             apart,
             computed,
@@ -1204,6 +1216,8 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
         if !closed && matches!(self.store.get(t).node, Node::Every(_) | Node::Product(_)) {
             self.binders.push((t, self.bound.clone()));
         }
+        let valued = &self.store.valued;
+        valued.set(valued.get().saturating_add(1));
         let value = self.evaluate(t);
         if closed {
             self.closed.insert(t, value.clone());

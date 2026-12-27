@@ -145,6 +145,34 @@ impl<'v> Reads<'v> {
     }
 }
 
+/// Which terms read one variable, each looked at once.
+pub struct ReadsOf<'s> {
+    of: Term<'s>,
+    known: HashMap<TermId, bool>,
+}
+
+impl<'s> ReadsOf<'s> {
+    /// What reads `of`. None where that is no variable.
+    pub fn variable<K: Clone + Eq + Hash>(
+        engine: &Engine<'s, K>,
+        of: Term<'s>,
+    ) -> Option<ReadsOf<'s>> {
+        let is_variable = matches!(engine.store.get(of.id()).node, Node::Own(_));
+        let known = HashMap::new();
+        is_variable.then_some(ReadsOf { of, known })
+    }
+
+    /// Whether `term` reads it.
+    pub fn reads<K: Clone + Eq + Hash>(&mut self, engine: &Engine<'s, K>, term: Term<'s>) -> bool {
+        let of = [self.of.id()];
+        let known = std::mem::take(&mut self.known);
+        let mut reads = Reads { of: &of, known };
+        let is_read = reads.is(engine.store, term.id());
+        self.known = reads.known;
+        is_read
+    }
+}
+
 /// A collection that is read off by what is said of each key of it.
 #[derive(Clone, Copy)]
 struct Keyed {
@@ -587,23 +615,78 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
         self.first_met(of, holds, &beside)
     }
 
-    /// The first of `terms` with which `holds` does where `of` is it, the last where
-    /// none is.
+    /// What `holds` has `of` be under a condition, where that is so, and else the first
+    /// of `terms` with which `holds` does where `of` is it, the last where none is.
     fn first_met(
         &mut self,
         of: TermId,
         holds: TermId,
         terms: &[TermId],
     ) -> Result<Option<TermId>, Unanswered> {
-        let Some((last, before)) = terms.split_last() else {
-            return Ok(None);
+        let mut musts = self.musts(of, holds)?;
+        let is_must = |term: &TermId| musts.iter().any(|(_, value)| value == term);
+        let others: Vec<TermId> = terms.iter().copied().filter(|t| !is_must(t)).collect();
+        let mut found = match others.last().copied() {
+            Some(last) => last,
+            None => match musts.pop() {
+                Some((_, value)) => value,
+                None => return Ok(None),
+            },
         };
-        let mut found = *last;
-        for term in before.iter().rev() {
+        for term in others.iter().rev().skip(1) {
             let met = self.store.subst(holds, of, *term)?;
             found = self.store.choice(met, *term, found);
         }
+        for (is_so, value) in musts.into_iter().rev() {
+            found = self.store.choice(is_so, value, found);
+        }
         Ok(Some(found))
+    }
+
+    /// Each value that `holds` has `of` be, with the condition under which it does.
+    fn musts(
+        &mut self,
+        of: TermId,
+        holds: TermId,
+    ) -> Result<Vec<(TermId, TermId)>, Unanswered> {
+        let holds = self.store.read_made(holds)?;
+        let around = self.open.clone();
+        if !self.open.contains(&of) {
+            self.open.push(of);
+        }
+        let said = self.said(holds);
+        let open = std::mem::replace(&mut self.open, around);
+        let (own, mut all) = ([of], Reads::of(&open));
+        let mut reads = Reads::of(&own);
+        let mut found: Vec<(TermId, TermId)> = Vec::new();
+        for one in said {
+            let Node::Same(same) = &self.store.get(one.holds).node else {
+                continue;
+            };
+            let (a, b) = same.sides();
+            if !one.under.is_empty() || one.unless.iter().any(|t| all.is(self.store, *t)) {
+                continue;
+            }
+            let mut values = Vec::new();
+            self.paired((of, a), b, &mut reads, &mut values)?;
+            self.paired((of, b), a, &mut reads, &mut values)?;
+            values.retain(|value| {
+                let free = &self.store.get(*value).free;
+                let is_closed = free.iter().all(|number| self.context.contains(number));
+                let is_of = self.store.sort(*value) == self.store.sort(of);
+                is_closed && is_of && !all.is(self.store, *value)
+            });
+            let Some(value) = values.first() else {
+                continue;
+            };
+            let is_none = self.store.or(one.unless);
+            let is_so = self.store.not(is_none);
+            found.push((is_so, *value));
+            if self.store.truth_of(is_so) == Some(true) {
+                break;
+            }
+        }
+        Ok(found)
     }
 
     /// The values that `holds` states of the variable `of`.
@@ -1074,11 +1157,16 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
         let is_own = is_part && stated.is_none();
         // What is said of its keys alone is so of it as it is said.
         let (mut all, mut others, mut of_keys) = (Vec::new(), Vec::new(), Vec::new());
+        let own = held.value;
+        let mut of_value = Reads::of(own.as_slice());
         for one in said {
             let Some(there) = self.at_key(read, one, at, held)? else {
                 continue;
             };
             all.push(there);
+            if of_value.is(self.store, there) {
+                continue;
+            }
             match self.of_keys(read, one).filter(|_| is_own) {
                 Some(said) => of_keys.push(said),
                 None => others.push(there),
@@ -1087,33 +1175,32 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
         if all.is_empty() {
             return Ok(None);
         }
-        let holds = self.store.and(all);
+        let mut alone = all.clone();
+        alone.retain(|there| !of_value.is(self.store, *there));
+        let (holds, alone) = (self.store.and(all), self.store.and(alone));
         let (no, yes) = (self.store.konst(false), self.store.konst(true));
         let without = self.store.subst(holds, held.is_key, no)?;
+        if self.store.truth_of(without) == Some(true) {
+            // Nothing that is said has it hold a key.
+            return match (stated, self.plain(part.of)) {
+                (Some((holds, mut terms)), Some(plain)) => {
+                    terms.push(plain);
+                    self.first_of((part.of, is_part), holds, &terms)
+                }
+                _ => Ok(None),
+            };
+        }
         let with = self.store.subst(holds, held.is_key, yes)?;
-        // Under each key: that it holds no value there, or one of those stated.
-        let mut fails = vec![without];
+        let alone = self.store.subst(alone, held.is_key, yes)?;
+        let mut value = None;
         if let Some(of) = held.value {
             self.context.extend(number(self.store, at));
             let values = self.values((with, of), deep)?;
+            value = self.first_met(of, with, &values)?;
             self.context.pop();
-            let own = [of];
-            if values.is_empty() && Reads::of(&own).is(self.store, with) {
+            if value.is_none() && of_value.is(self.store, with) {
                 return Ok(None);
             }
-            if values.is_empty() {
-                fails.push(self.store.not(with));
-            }
-            let mut none = Vec::with_capacity(values.len());
-            for value in values {
-                let met = self.store.subst(with, of, value)?;
-                none.push(self.store.not(met));
-            }
-            if !none.is_empty() {
-                fails.push(self.store.and(none));
-            }
-        } else {
-            fails.push(self.store.not(with));
         }
         let Some(reach) = self.reached(holds, at, key)? else {
             return Ok(None);
@@ -1130,30 +1217,43 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
             self.facts.push(is_once);
         }
         let is_key = self.store.in_set(at, keys);
-        let is_near = self.store.in_set(at, reach);
-        fails.push(is_key);
-        let is_there = self.store.or(fails);
-        self.facts.extend(of_keys);
-        let others = self.store.and(others);
-        let mut there = self.store.subst(others, held.is_key, is_key)?;
-        let mut left_out = is_there;
-        if let (Some(of), Some(map)) = (held.value, map) {
-            let under = self.store.get_at(map, own, at).map_err(|_| Defect::UNREAD)?;
-            there = self.store.subst(there, of, under)?;
-            left_out = self.store.subst(left_out, of, under)?;
+        let mut there = vec![self.store.in_set(at, reach)];
+        for one in others {
+            there.push(self.store.subst(one, held.is_key, is_key)?);
         }
-        let there = self.store.and([is_near, there]);
+        if let (Some(value), Some(map)) = (value, map) {
+            let under = self.store.get_at(map, own, at);
+            let under = under.map_err(|_| Defect::UNREAD)?;
+            there.push(self.store.same(under, value)?);
+        }
+        self.facts.extend(of_keys);
+        let there = self.store.and(there);
         let each = self.store.every(keys, at, there);
         self.facts.push(each);
-        let each = self.store.every(reach, at, left_out);
+        // A key is left out where what is said lets it be, or keeps it out.
+        let (none, fails) = (self.store.not(is_key), self.store.not(alone));
+        let is_left_out = self.store.or([without, fails]);
+        let is_left_out = self.store.iff(none, is_left_out);
+        let each = self.store.every(reach, at, is_left_out);
         self.facts.push(each);
         let Some((holds, mut terms)) = stated else {
             return Ok(Some(own));
         };
         terms.push(own);
-        let first = self.first_met(part.of, holds, &terms)?;
+        self.first_of((part.of, is_part), holds, &terms)
+    }
+
+    /// The first of `terms` with which `holds` does, given as what the variable `of` is
+    /// where it is a part of what is read off.
+    fn first_of(
+        &mut self,
+        (of, is_part): (TermId, bool),
+        holds: TermId,
+        terms: &[TermId],
+    ) -> Result<Option<TermId>, Unanswered> {
+        let first = self.first_met(of, holds, terms)?;
         if let (true, Some(first)) = (is_part, first) {
-            let is_first = self.store.same(part.of, first)?;
+            let is_first = self.store.same(of, first)?;
             self.facts.push(is_first);
         }
         Ok(first)
