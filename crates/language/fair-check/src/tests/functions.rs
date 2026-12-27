@@ -802,6 +802,12 @@ fn nothing_breaks_at_an_input_that_another_contract_or_rule_rules_out_from_call_
          fn next(n: int) → int ∈ int\n\
          rule r_next must then ∀ n ∈ int · next(n) = n + 1\n\
          rule r_same must then ∀ n ∈ (int where self < 50) · g(next(n)) = g(n)",
+        // It is ruled out at a second input, which the call does not take.
+        "fn g(n: int) → int ∈ int\nfn f(n: int, m: int) → int ∈ int\n\
+         rule r_same must then ∀ n ∈ int · ∀ m ∈ int · f(n, m) = g(n)\n\
+         rule r_high must then ∀ n ∈ int · ∀ m ∈ int · m > 1000 ⇒ f(n, m) = 5",
+        "fn g(n: int) → int ∈ int\n\
+         fn f(n: int, m: int) → int ∈ int where self = g(n) ∧ (m > 1000 ⇒ self = 5)",
     ] {
         let found = told(&format!("{stated}\n{kept}\n"));
         assert!(
