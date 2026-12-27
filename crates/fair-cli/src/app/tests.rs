@@ -186,6 +186,30 @@ fn a_check_starts_from_what_an_earlier_one_of_nearly_the_same_text_showed() {
 }
 
 #[test]
+fn a_kept_check_stands_for_each_program_of_its_source_alone() {
+    let scratch = Scratch::new().unwrap();
+    let (records, design) = (scratch.path().join("kept"), scratch.path().join("design"));
+    write(
+        &design.join("x.fair"),
+        "# fair\nrule r_order must then ∀ a, b ∈ int · a < b ⇒ ¬ (b < a)\n",
+    );
+    fair(&["fmt", "@"], &design).unwrap();
+    let starts_from_kept = |kept: Option<KeptChecks>| {
+        let (passed, said) = fair_from(kept, &["check", "@"], &design).unwrap();
+        assert!(passed, "{said}");
+        said.contains("goals stand as an earlier check found")
+    };
+    let of_source = |source: &str| Some(KeptChecks::of_source(records.clone(), source));
+    let of_program = || KeptChecks::in_dir(records.clone()).unwrap();
+
+    assert!(!starts_from_kept(of_source("one")));
+    assert!(starts_from_kept(of_source("one")));
+    assert!(!starts_from_kept(of_source("two")));
+    assert!(!starts_from_kept(of_program()));
+    assert!(starts_from_kept(of_program()));
+}
+
+#[test]
 fn a_command_that_read_a_design_says_how_much() {
     let scratch = Scratch::new().unwrap();
     let design = scratch.path().join("design");
