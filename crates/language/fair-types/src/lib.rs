@@ -55,7 +55,8 @@ use asks::{Ask, Records, RefineId, Shapes};
 use codes::TypesCode;
 use fit::{Answer, Apart, Fit, Mismatch, Waits};
 use kind::{
-    Holes, HolesName, Infer, NoVar, OpenTy, OpenTypes, RefTy, Solved, TextRead, TyForm, TyId, Types,
+    Holes, HolesName, Infer, Makes as _, NoVar, OpenTy, OpenTypes, RefTy, Solved, TextRead, TyForm,
+    TyId, Types,
 };
 use provide::Provisions;
 use read::{Reader, Signing};
@@ -793,17 +794,16 @@ impl SignedFiles {
     /// The type of `field` read of a value of `holder`: the type its own
     /// line states, with what each spread on the way to it gives the type
     /// parameters of the record it takes from, and the holder's type
-    /// arguments in place of its own. None where the finished table holds
-    /// no such type or `holder` lays out no such field.
+    /// arguments in place of its own. None where `holder` lays out no such
+    /// field.
     #[must_use]
     pub fn field_ty(&self, holder: TyId, field: FieldId) -> Option<TyId> {
         let sigs = self.sigs();
         let stated = *sigs.of(field).ok()?;
-        let member = |of| self.records().laid(of)?.member(field);
-        let mut found = self.types();
-        found
-            .field_read(sigs, holder, stated, |of| member(of).ok_or(()))
-            .ok()
+        let mut types = self.types();
+        types.field_read(sigs, holder, stated, |of| {
+            self.records().laid(of)?.member(field)
+        })
     }
 
     /// Whether each value of `had` is one of `asked`, as it is, or none of

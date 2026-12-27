@@ -25,7 +25,7 @@ use fair_sema::model::place::{Place, Reach};
 use fair_sema::term::Contract;
 use fair_terms::{Callee, Form, LocalRef, ReadBy, TermRef};
 use fair_types::asks::RefineId;
-use fair_types::kind::TyId;
+use fair_types::kind::{TyForm, TyId, kinds};
 use fair_types::provide::Provisions;
 use fair_types::taken::Headed as _;
 use fair_value::{CheckerFault, EvalValue, Interim, NoValue, Value, ValueOf};
@@ -1816,11 +1816,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// What the type parameter `param` stands for in the innermost frame
-    /// that binds it.
+    /// that binds it to more than itself, as a call a generic body makes of
+    /// its own function does.
     pub(super) fn type_is(&self, param: TypeParamId) -> Option<TypeIs<'m, W>> {
+        let types = self.model.signed().types();
         self.env.heads().find_map(|head| {
-            let found = head.types.iter().find(|(one, _)| *one == param);
-            found.map(|(_, is)| is.clone())
+            let (_, is) = head.types.iter().find(|(one, _)| *one == param)?;
+            let is_itself = matches!(is, TypeIs::Ty(ty)
+                if matches!(types.kind(*ty), TyForm::Param(kinds::Param(one)) if *one == param));
+            (!is_itself).then(|| is.clone())
         })
     }
 
@@ -1845,11 +1849,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 }
             }
         }
-        self.model
-            .signed()
-            .types()
-            .found_subst(ty, &params, &args)
-            .unwrap_or(ty)
+        self.model.signed().types().filled(ty, &params, &args)
     }
 
     /// What each type parameter that the body and the rules of `callee` read
@@ -1905,9 +1905,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             }
         }
         let each = symbols.type_params_of(Generic::Interface(interface));
-        let read = |ty: &TyId| types.found_subst(*ty, &params, &args).unwrap_or(*ty);
         (each.into_iter().zip(stated))
-            .map(|(param, ty)| (param, TypeIs::Ty(read(ty))))
+            .map(|(param, ty)| (param, TypeIs::Ty(types.filled(*ty, &params, &args))))
             .collect()
     }
 

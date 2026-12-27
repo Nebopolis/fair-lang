@@ -153,6 +153,16 @@ struct Ways<T> {
     whole: bool,
 }
 
+impl<T> Ways<T> {
+    /// None found, where there may be some.
+    fn unknown() -> Ways<T> {
+        Ways {
+            each: Rc::default(),
+            whole: false,
+        }
+    }
+}
+
 /// The fields of a record or a variant, each with a value.
 type Filled = Vec<(FieldId, EvalValue)>;
 
@@ -355,6 +365,8 @@ pub(super) struct Values<'m> {
     pools: HashMap<TyId, Ways<EvalValue>>,
     /// Values that differ of each type the question does not read.
     ways: HashMap<TyId, Ways<EvalValue>>,
+    /// The fields whose ways are being found, each inside the one before.
+    filling: Vec<FieldId>,
     /// The ways to fill the fields the question does not read.
     /// The first of each are those the question writes, this many.
     rests: HashMap<Holder, (usize, Ways<Filled>)>,
@@ -410,6 +422,7 @@ impl<'m> Values<'m> {
             unread: BTreeSet::new(),
             pools: HashMap::new(),
             ways: HashMap::new(),
+            filling: Vec::new(),
             rests: HashMap::new(),
             smalls: HashMap::new(),
             listed: HashMap::new(),
@@ -477,7 +490,9 @@ impl<'m> Values<'m> {
         let made: Vec<EvalValue> = (reads.seen.values.into_iter())
             .filter(|one| !had(one))
             .collect();
-        let types: BTreeSet<TyId> = self.now.made_of.iter().map(|(_, ty)| *ty).collect();
+        let mut types: Vec<TyId> = self.now.made_of.iter().map(|(_, ty)| *ty).collect();
+        types.sort_unstable_by(|a, b| self.model.signed().types().in_order(*a, *b));
+        types.dedup();
         for ty in types {
             let bare = self.bare(ty);
             if !self.learned.inside.contains(&ty)
@@ -1480,7 +1495,14 @@ impl<'m> Values<'m> {
         let mut parts = Vec::with_capacity(fields.len());
         for field in fields {
             let ty = self.model.signed().field_ty(holder, *field)?;
+            // The type of a field may grow each time the field is inside itself.
+            if self.filling.iter().filter(|one| *one == field).count() > DEEP {
+                parts.push(Ways::unknown());
+                continue;
+            }
+            self.filling.push(*field);
             parts.push(self.ways(ty));
+            self.filling.pop();
         }
         let ways = products(&parts);
         let named = |way: &Vec<EvalValue>| fields.iter().copied().zip(way.clone()).collect();
@@ -1680,10 +1702,7 @@ impl<'m> Values<'m> {
         }
         // A type that holds itself is made of the values found without it,
         // and then of those.
-        let mut found = Ways {
-            each: Rc::default(),
-            whole: false,
-        };
+        let mut found = Ways::unknown();
         for _ in 0..2 {
             self.ways.insert(ty, found.clone());
             let (mut each, whole) = self.ways_of(ty).unwrap_or_default();

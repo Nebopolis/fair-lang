@@ -11,7 +11,7 @@ use fair_names::symbols::{FieldId, InterfaceId, RecordId, Symbols, TypeParamId};
 
 use crate::Signatures;
 use crate::asks::TypeFrame;
-use crate::kind::{NoVar, Ty, TyForm, TyId, TyVar, Types, kinds};
+use crate::kind::{Makes, NoVar, Ty, TyForm, TyId, TyVar, Types, kinds};
 
 /// A kind of holder a type names by its head: the holder and its type
 /// arguments, where the type is one of the holder's kind.
@@ -148,63 +148,44 @@ impl<V: TyVar> Types<V> {
     }
 }
 
-/// A table types are rebuilt in through frames: a builder makes each type
-/// it is asked, and a finished table finds only the types it holds.
-pub(crate) trait Substitutes<V: TyVar> {
-    /// What it gives where it holds no type asked.
-    type Lacks;
-
-    /// The table.
-    fn table(&self) -> &Types<V>;
-
-    /// `ty` with each of `params` replaced by the type of `args` at its place.
-    fn substituted(
-        &mut self,
-        ty: TyId<V>,
-        params: &[TypeParamId],
-        args: &[TyId<V>],
-    ) -> Result<TyId<V>, Self::Lacks>;
-
+/// Types rebuilt through frames, alike in an open table and beside a
+/// finished one.
+pub(crate) trait Substitutes<V: TyVar>: Makes<V> {
     /// The reached holder's type arguments, rebuilt from the first frame
-    /// on: the one order in which a builder makes types and a finished
-    /// table finds them.
-    fn given<H: LaidOut>(
-        &mut self,
-        symbols: &Symbols,
-        frames: &Frames<H, V>,
-    ) -> Result<Vec<TyId<V>>, Self::Lacks> {
+    /// on.
+    fn given<H: LaidOut>(&mut self, symbols: &Symbols, frames: &Frames<H, V>) -> Vec<TyId<V>> {
         let (mut holder, mut given) = (frames.start, frames.args.to_vec());
         for step in &frames.steps {
             let params = symbols.under::<TypeParamId>(holder);
             given = (step.args.iter())
-                .map(|arg| self.substituted(*arg, params, &given))
-                .collect::<Result<_, _>>()?;
+                .map(|arg| self.subst(*arg, params, &given))
+                .collect();
             holder = step.holder;
         }
-        Ok(given)
+        given
     }
 
     /// `stated`, the type a field's own line states, read of a value of
     /// `holder`: through the spreads of the record's layout, whose
     /// `member` of the field is asked, at an enum's own arguments, and
-    /// as stated for any other holder.
+    /// as stated for any other holder. None where `member` gives none.
     fn field_read<'m>(
         &mut self,
         sigs: Signatures<'_>,
         holder: TyId<V>,
         stated: TyId<V>,
-        member: impl FnOnce(RecordId) -> Result<&'m LayoutMember<FieldId, RecordId>, Self::Lacks>,
-    ) -> Result<TyId<V>, Self::Lacks> {
-        match self.table().bare(holder).clone() {
+        member: impl FnOnce(RecordId) -> Option<&'m LayoutMember<FieldId, RecordId>>,
+    ) -> Option<TyId<V>> {
+        Some(match self.table().bare(holder).clone() {
             TyForm::Record(kinds::RecordOf { of, args }) => {
                 self.through_spreads(sigs, (of, &args), member(of)?.through(), stated)
             }
             TyForm::Enum(kinds::Enum { of, args, held: _ }) => {
                 let params = sigs.symbols.under::<TypeParamId>(of);
-                self.substituted(stated, params, &args)
+                self.subst(stated, params, &args)
             }
-            _ => Ok(stated),
-        }
+            _ => stated,
+        })
     }
 
     /// `stated`, the type `member`'s own line states, read of a value of
@@ -217,21 +198,23 @@ pub(crate) trait Substitutes<V: TyVar> {
         (of, args): (RecordId, &[TyId<V>]),
         through: &[NodeRef],
         stated: TyId<V>,
-    ) -> Result<TyId<V>, Self::Lacks> {
+    ) -> TyId<V> {
         let symbols = sigs.symbols;
         let written = |node| sigs.spread(node);
         match self.table().reach(written, (of, args), through) {
             Arrived::Holder(frames) => {
-                let given = self.given(symbols, &frames)?;
-                self.substituted(
+                let given = self.given(symbols, &frames);
+                self.subst(
                     stated,
                     symbols.under::<TypeParamId>(frames.holder()),
                     &given,
                 )
             }
-            Arrived::Other(spread) => Ok(spread),
+            Arrived::Other(spread) => spread,
             // Every spread's type is read before a field is read through it.
-            Arrived::Unread => Ok(stated),
+            Arrived::Unread => stated,
         }
     }
 }
+
+impl<V: TyVar, M: Makes<V>> Substitutes<V> for M {}

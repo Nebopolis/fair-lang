@@ -731,6 +731,13 @@ impl<K: Clone + Eq + Hash> Engine<'_, K> {
         };
         run(engine, Asks { scope: PhantomData })
     }
+
+    /// How many terms this engine was asked for so far, each made or found
+    /// made before: the work of building its questions.
+    #[must_use]
+    pub fn built(&self) -> u64 {
+        self.store.built()
+    }
 }
 
 impl<K: Clone + Eq + Hash> Engine<'_, K> {
@@ -1045,6 +1052,7 @@ impl<K: Clone + Eq + Hash> Engine<'_, K> {
             owing,
             deciding,
             lower_aborted: false,
+            fell_short: false,
             pending_lower_work: lower_work,
             scope: PhantomData,
         })
@@ -1074,6 +1082,9 @@ pub struct Question<'s> {
     /// or range error), leaving `sat`/`tree` partially populated so the
     /// question must be rebuilt before reuse.
     lower_aborted: bool,
+    /// Whether the search of every given ran out of its share of the work in
+    /// the last check.
+    pub(crate) fell_short: bool,
     /// Lowering work already deducted from `budget` since the last search
     /// phase reported `SearchStats`, folded into the next phase's stats.
     pending_lower_work: u64,
@@ -1093,6 +1104,14 @@ impl<'s> Question<'s> {
     #[must_use]
     pub fn is_poisoned(&self) -> bool {
         self.state.gave_up.is_some() || self.lower_aborted
+    }
+
+    /// Whether the search of every given ran out of its share of the work in
+    /// the last check, so more work could tell more, whatever the search of
+    /// few of them said.
+    #[must_use]
+    pub fn fell_short(&self) -> bool {
+        self.fell_short
     }
 
     /// Deducts work spent by an auxiliary query sharing this goal's budget.

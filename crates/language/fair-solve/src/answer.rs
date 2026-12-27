@@ -80,6 +80,9 @@ pub(crate) enum Withheld {
 pub struct Unknown(pub(crate) Withheld);
 
 impl Unknown {
+    /// The work one question may take ran out.
+    pub const OUT_OF_WORK: Unknown = Unknown::limit(Limit::Search);
+
     /// Whether this answer was withheld because computed values of `f` did not settle.
     #[must_use]
     pub fn was_unsettled<R>(&self, f: &crate::FnSym<'_, R>) -> bool {

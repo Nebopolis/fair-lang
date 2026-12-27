@@ -13,6 +13,7 @@ use indexmap::IndexMap;
 
 use fair_interp::interp::handles::{DataShape, Entity};
 use fair_interp::interp::interpreted::Interpreted;
+use fair_interp::interp::theory::World as _;
 use fair_sema::model::declared::{Declared, kind};
 use fair_solve::{AnySort, Asks, BoolS, Builds, Engine, FnSym, SetS, Sx, Term};
 
@@ -129,8 +130,8 @@ pub(crate) struct Solving<'m, 'e, 's> {
     profile_lowered: bool,
     /// Shared remaining work budget for this goal across passes and checks.
     work_budget: u64,
-    /// The work budget this solver pass started with.
-    initial_budget: u64,
+    /// What this solver pass started with.
+    share: Share,
     /// What the most recent solver query asked: the goal, or one of the
     /// auxiliary questions of its model.
     stage: &'static str,
@@ -200,16 +201,35 @@ pub(crate) enum Holding {
     Held,
 }
 
+/// What a goal is asked for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Seeks {
+    /// Whether it holds, or what breaks it.
+    Verdict,
+    /// What shows it alone: a part of the design is left unread, so values
+    /// that break it may be ones the design rules out.
+    Proof,
+}
+
 /// What an answer of the solver's domain comes to.
 pub(crate) trait Settles {
     /// Whether it is final as a pass with bodies held gives it: a verdict,
     /// or an error of the design it rests on.
     fn settles(&self) -> bool;
+
+    /// Whether it is values that break the goal.
+    fn breaks(&self) -> bool {
+        false
+    }
 }
 
 impl Settles for Concluding<'_> {
     fn settles(&self) -> bool {
         self.as_ref().err().is_none_or(NoTerm::settles)
+    }
+
+    fn breaks(&self) -> bool {
+        matches!(self, Ok(Concluded::Breaks(_)))
     }
 }
 
@@ -233,23 +253,28 @@ impl Settles for Taken<'_> {
 /// asked with the body of each call the engine may hold held back. Where that
 /// held one and is not final, or tried to hold one and held none, it is asked
 /// again with every body read in place. Both passes are asked in a first part
-/// of the budget, and again in the rest where that part ran out.
+/// of the budget, and again in the rest where that part, or the share of it
+/// one way of asking had, ran out. With `seeks` a proof, values that break the
+/// goal say nothing, so they do not keep it from being asked again.
 pub(crate) fn solving<'m, T: Settles>(
     within: &'m Interpreted,
     work_budget: &Cell<u64>,
+    seeks: Seeks,
     verify_return: &dyn Fn(Declared<'m, kind::CallableDecl>) -> bool,
     ask: impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
 ) -> T {
     let total = work_budget.get();
     let first = total.div_ceil(FIRST_PART);
-    let (early, left) = in_passes(within, first, verify_return, &ask);
-    let remaining = total - first + left;
+    let (early, spent) = in_passes(within, first, verify_return, &ask);
+    let remaining = total - first + spent.left;
     work_budget.set(remaining);
-    if early.settles() || left > 0 || remaining == 0 {
+    let is_short = spent.left == 0 || spent.fell_short;
+    let is_final = early.settles() && !(seeks == Seeks::Proof && early.breaks());
+    if is_final || !is_short || remaining == 0 {
         return early;
     }
-    let (late, left) = in_passes(within, remaining, verify_return, &ask);
-    work_budget.set(left);
+    let (late, spent) = in_passes(within, remaining, verify_return, &ask);
+    work_budget.set(spent.left);
     late
 }
 
@@ -257,36 +282,54 @@ pub(crate) fn solving<'m, T: Settles>(
 /// many. A pass that would spend all the work so leaves the other its turn.
 const FIRST_PART: u64 = 4;
 
+/// The work one pass is given.
+struct Share {
+    work: u64,
+    /// Whether a way of asking the goal ran out of its share of it, so more
+    /// could tell more, whatever the ways after it say.
+    fell_short: bool,
+}
+
+/// What asking came to of its budget.
+struct Spent {
+    /// How much work is left.
+    left: u64,
+    /// Whether a way of asking ran out of its share of it.
+    fell_short: bool,
+}
+
 /// What `ask` says in the pass with bodies held, or, where that is not final,
-/// in the one with each read in place, and what is left of `budget`.
+/// in the one with each read in place, and what came of `budget`.
 fn in_passes<'m, T: Settles>(
     within: &'m Interpreted,
     budget: u64,
     verify_return: &dyn Fn(Declared<'m, kind::CallableDecl>) -> bool,
     ask: &impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
-) -> (T, u64) {
-    let (held, holding, left) = asked(within, Pass::Held, budget, verify_return, ask);
+) -> (T, Spent) {
+    let (held, holding, spent) = asked(within, Pass::Held, budget, verify_return, ask);
     match holding {
-        Holding::Untried => return (held, left),
-        Holding::Held if held.settles() => return (held, left),
-        Holding::Held | Holding::Tried if left == 0 => return (held, left),
+        Holding::Untried => return (held, spent),
+        Holding::Held if held.settles() => return (held, spent),
+        Holding::Held | Holding::Tried if spent.left == 0 => return (held, spent),
         Holding::Held | Holding::Tried => {}
     }
-    let (whole, _, left) = asked(within, Pass::Whole, left, verify_return, ask);
-    (whole, left)
+    let (whole, _, after) = asked(within, Pass::Whole, spent.left, verify_return, ask);
+    let fell_short = spent.fell_short || after.fell_short;
+    let left = after.left;
+    (whole, Spent { left, fell_short })
 }
 
 /// What `ask` says in the pass `pass`, what it did with the bodies it may hold,
-/// and how much work budget remains.
+/// and what came of `budget`.
 fn asked<'m, T>(
     within: &'m Interpreted,
     pass: Pass,
     budget: u64,
     verify_return: &dyn Fn(Declared<'m, kind::CallableDecl>) -> bool,
     ask: &impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
-) -> (T, Holding, u64) {
+) -> (T, Holding, Spent) {
     let profiling = crate::profile::is_active();
-    let (answer, holding, remaining) = Engine::with(|engine, asks| {
+    let (answer, holding, spent) = Engine::with(|engine, asks| {
         if profiling {
             engine.enable_profiling();
         }
@@ -312,7 +355,10 @@ fn asked<'m, T>(
             profile_started: profiling.then(std::time::Instant::now),
             profile_lowered: false,
             work_budget: budget,
-            initial_budget: budget,
+            share: Share {
+                work: budget,
+                fell_short: false,
+            },
             stage: scope::GOAL,
             set_superset: HashMap::new(),
             set_filters_given: std::collections::HashSet::new(),
@@ -323,11 +369,15 @@ fn asked<'m, T>(
         };
         let mut asking = Asking { asks, domain };
         let answer = ask(&mut asking);
-        (answer, asking.domain.holding, asking.domain.work_budget)
+        let spent = Spent {
+            left: asking.domain.work_budget,
+            fell_short: asking.domain.share.fell_short || asking.domain.is_spent(),
+        };
+        (answer, asking.domain.holding, spent)
     });
     #[cfg(test)]
     tests::PASSES.with(|passes| passes.borrow_mut().push((pass, holding)));
-    (answer, holding, remaining)
+    (answer, holding, spent)
 }
 
 /// A binder's body gets the whole domain back, so the interpreter's body closures

@@ -459,9 +459,14 @@ impl<'p, 'a> BySolver<'p, 'a> {
         &self,
         ask: impl for<'e, 's> Fn(&mut Asking<'a, 'e, 's>) -> T,
     ) -> T {
+        let seeks = match self.bodies {
+            Some(_) => lower::Seeks::Proof,
+            None => lower::Seeks::Verdict,
+        };
         lower::solving(
             self.within,
             self.budget,
+            seeks,
             &|of| self.is_return_verified(of),
             ask,
         )

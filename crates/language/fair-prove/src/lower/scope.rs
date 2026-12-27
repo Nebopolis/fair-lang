@@ -800,11 +800,11 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
     }
 
     /// Returns `(held_reserve, step_cap)` for checking a question.
-    /// When `Pass::Held` skips an inside-binder call, half of `initial_budget`
+    /// When `Pass::Held` skips an inside-binder call, half of the pass's work
     /// stays reserved for `Pass::Whole` so both passes share one goal budget.
     fn step_budget_cap(&self) -> (u64, Option<u64>) {
         let held_reserve = if self.domain.pass == super::Pass::Held && self.domain.inside_held {
-            self.domain.initial_budget / 2
+            self.domain.share.work / 2
         } else {
             0
         };
@@ -1388,6 +1388,7 @@ fn check_question<'m, 's>(
     domain.stage = GOAL;
     let answer = question.check(domain.engine, &mut natives, step_cap);
     domain.work_budget = question.remaining_budget();
+    domain.share.fell_short |= question.fell_short();
     if domain.profile_started.is_some() {
         let searches = domain.engine.take_search_stats();
         crate::profile::record_attempt(crate::profile::AttemptProfile {

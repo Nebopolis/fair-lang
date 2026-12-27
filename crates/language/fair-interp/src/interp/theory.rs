@@ -340,6 +340,11 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
     fn reads_by_law(&self) -> bool {
         false
     }
+    /// Whether what was read so far took all the work the domain has for the
+    /// goal, so reading on is of no use.
+    fn is_spent(&self) -> bool {
+        false
+    }
     /// That `value`, of `sort`, meets what a type asks of a value of it,
     /// which `holds` says of any one.
     fn typed(

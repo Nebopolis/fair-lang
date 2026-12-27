@@ -16,7 +16,7 @@ use super::forms::{law_plan, undecided_limits};
 use super::handles::{ArmOf, PartOf, Why};
 use super::laws::{Defined, PromisedCall};
 use super::machine::opened_rule;
-use super::session::{Keeps, LocalBound, Meant, Opens, Session, Truthful};
+use super::session::{Keeps, LocalBound, Meaning, Meant, Opens, Session, Truthful};
 use super::sorts::Shape;
 use super::theory::World;
 use super::trial::input_atom;
@@ -539,10 +539,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         found: &mut Vec<Meant<'m, W>>,
         w: &mut W,
     ) {
-        let Some(Ok(value)) = value.map(|value| self.fit_value(value, ty, w)) else {
-            return;
-        };
-        let Ok(value) = Meant::answer(value, ty, w) else {
+        let Some(Ok(value)) = value.map(|value| self.as_answer(value, ty, w)) else {
             return;
         };
         let held = self.value(value.clone(), w).ok();
@@ -551,6 +548,28 @@ impl<'m, W: World<'m>> Session<'m, W> {
         if is_new {
             found.push(value);
         }
+    }
+
+    /// `value` as one of `ty`: what an optional holds where `ty` is of what it
+    /// holds, and held in one where `ty` is an optional of it. A contract may
+    /// set an answer beside either.
+    fn as_answer(&mut self, value: Meant<'m, W>, ty: TyId, w: &mut W) -> Meaning<'m, W> {
+        let from = self.resolved(value.ty);
+        if !self.one_sort(from, ty)? {
+            if let Some(held) = self.shape(from)?.held()
+                && self.one_sort(held, ty)?
+            {
+                let held = self.optional_part(value, from, w)?;
+                return Ok(held.retyped(ty));
+            }
+            if let Some(held) = self.shape(ty)?.held()
+                && self.one_sort(from, held)?
+            {
+                return self.optional_made(Some(value), ty, w);
+            }
+        }
+        let value = self.fit_value(value, ty, w)?;
+        Meant::answer(value, ty, w)
     }
 
     /// The values of `ty` made of its parts: a record of those tried for each

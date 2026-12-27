@@ -12,7 +12,7 @@ use fair_syntax::NodeRef;
 
 use crate::Signatures;
 use crate::kind::{
-    Holes, Leaf, NameTarget, RefTy, TyForm, TyId, TyLeaf, TyVar, TypeOf, Types, kinds,
+    Holes, Leaf, Makes, NameTarget, RefTy, TyForm, TyId, TyLeaf, TyVar, TypeOf, Types, kinds,
 };
 use crate::provide::ProvisionTable;
 use crate::provide::heads::ProviderHead;
@@ -140,8 +140,8 @@ impl<V> TypeFrame<'_, V> {
     }
 }
 
-impl<V: TyVar> TyLeaf<V> for TypeFrame<'_, V> {
-    fn leaf(&self, types: &mut Types<V>, leaf: Leaf<V>) -> Option<TyId<V>> {
+impl<V: TyVar, M: Makes<V>> TyLeaf<V, M> for TypeFrame<'_, V> {
+    fn leaf(&self, types: &mut M, leaf: Leaf<V>) -> Option<TyId<V>> {
         let Leaf::Param(param) = leaf else {
             return None;
         };

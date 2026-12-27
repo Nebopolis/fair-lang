@@ -203,8 +203,12 @@ impl<'m, 's> Solving<'m, '_, 's> {
         let keys = self.engine.keys(map);
         let held = self.engine.member(key, keys)?;
         let value = self.engine.get(map, key)?;
-        let some = sort.optional(self, Some(Lowered::of(value, held_sort)))?;
         let none = sort.optional(self, None)?;
+        // An optional of an optional is that optional, so what the map holds is one already.
+        if held_sort.solver(self.engine)? == sort.solver(self.engine)? {
+            return Ok(self.engine.ite(held, value, none.term())?);
+        }
+        let some = sort.optional(self, Some(Lowered::of(value, held_sort)))?;
         Ok(self.engine.ite(held, some.term(), none.term())?)
     }
 
