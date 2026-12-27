@@ -274,7 +274,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let (among, asks): (Vec<Says>, Vec<Says>) =
             (self.says(ty).into_iter()).partition(|says| matches!(says, Says::Among(_)));
         let give = |s: &mut Self, says: &Says, w: &mut W| {
-            let holds = s.says_of(&meant, ty, says, at, w);
+            let holds = s.given_of(&meant, ty, says, at, w);
             let given = Given::new(says.given(), Some(atom.clone()), s.model);
             s.assume(holds, given, w);
         };

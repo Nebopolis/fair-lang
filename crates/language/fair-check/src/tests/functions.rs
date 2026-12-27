@@ -574,3 +574,80 @@ fn a_type_that_grows_each_time_it_holds_itself_ends_the_check() {
     assert_eq!(codes, ["steps.undecided"], "{found:?}");
     assert!(open.iter().all(|one| one.by.is_some()), "{open:?}");
 }
+
+/// A type of texts by what each letter is, which many texts meet.
+const ID: &str = "use std.strings\ntype id = text where length(self) = 8 \
+    ∧ (∀ c ∈ strings.chars(self) · strings.contains(\"0123456789abcdef\", c))\n";
+
+#[test]
+fn a_contract_that_gives_a_text_of_a_type_is_answered_by_one_that_meets_it() {
+    let (found, open) = told_and_open(&format!(
+        "{ID}record row {{ key: id, at: int }}\nfn any_id(raw: text) → id ∈ id\n\
+         fn same_as(one: id) → id ∈ id where self = one\n\
+         fn row_at(at: int) → row ∈ row where self.at = at\n"
+    ));
+    assert_eq!((found, open), (Vec::new(), Vec::new()));
+}
+
+#[test]
+fn a_step_that_only_compares_texts_is_decided_whatever_their_letters_are() {
+    let found = told(&format!(
+        "{ID}enum phase = idle | begun\n\
+         enum event = begin {{ one: id, base: id }} | find {{ one: id, base: id }} | end\n\
+         record entry {{ phase: phase, at: id?, onto: id?, branch: id }}\n\
+         effect mark(one: id, base: id) writes entry.at, entry.onto\n  \
+         rule r_mark must then at' = one ∧ onto' = base\n\
+         effect move(one: id) writes entry.branch\n  \
+         rule r_move must then branch' = one\n\
+         machine entries over entry.phase on event initial idle\n  \
+         idle on begin {{ @one, @base }} → begun do mark(one, base)\n  \
+         begun on begin → stay\n  \
+         begun on find {{ @one, @base }}\n    \
+         | at ≠ one ∨ onto ≠ base → stay\n    \
+         | branch = one → idle do move(base)\n    \
+         | else → stay\n  \
+         idle on find → stay\n  \
+         idle, begun on end → idle\n"
+    ));
+    let errors = found.iter().filter(|(code, _)| code != "flows.unbrought");
+    assert_eq!(errors.collect::<Vec<_>>(), Vec::<&(String, String)>::new());
+}
+
+#[test]
+fn a_type_of_texts_that_reads_a_var_is_read_at_each_moment() {
+    let found = told(
+        "enum phase = idle | done\nenum event = go\nrecord desk { phase: phase, note: text }\n\
+         var held: set[text]\ntype known = text where self ∈ held\n\
+         effect swap writes held\n  rule r_swap must then held' = { \"b\" }\n\
+         machine desks over desk.phase on event initial idle terminal done\n  \
+         idle on go → done do swap\n  \
+         rule r_note must then note ∈ known ∧ \"c\" ∉ held\n",
+    );
+    let errors = found.iter().filter(|(code, _)| code != "flows.unbrought");
+    let codes: Vec<&str> = errors.map(|(code, _)| code.as_str()).collect();
+    assert_eq!(codes, ["steps.breaks"], "{found:?}");
+}
+
+#[test]
+fn what_the_letters_of_a_text_decide_is_shown_and_a_break_names_texts_of_the_type() {
+    let of = |rule: &str| told(&format!("{ID}rule r_ids must then {rule}\n"));
+    assert_eq!(of("∀ a ∈ id · length(a) = 8"), []);
+    // A few texts of the type stand for all of them only where a break is sought.
+    for rule in [
+        "∀ a, b ∈ id · a = b",
+        "∀ a, b, c, d, e ∈ id · a ∈ { b, c, d, e } ∨ b ∈ { c, d, e } ∨ c ∈ { d, e } ∨ d = e",
+    ] {
+        let found = of(rule);
+        let [(code, words)] = &found[..] else {
+            panic!("one break of {rule}, not {found:?}");
+        };
+        assert_eq!(code, "steps.breaks", "{words}");
+        let named = words.split('"').skip(1).step_by(2);
+        let is_id =
+            |one: &str| one.len() == 8 && one.chars().all(|c| "0123456789abcdef".contains(c));
+        assert!(
+            named.clone().count() > 1 && named.clone().all(is_id),
+            "{words}"
+        );
+    }
+}

@@ -1216,7 +1216,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return;
         };
         for says in each {
-            let holds = self.says_of(value, ty, &says, at, w);
+            let holds = self.given_of(value, ty, &says, at, w);
             let guarded = holds.map(|h| w.implies(arg_ok.clone(), h));
             let kind = says.given_by(callee, at);
             self.assume(guarded, Given::new(kind, None, self.model), w);
@@ -1467,7 +1467,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Ok(applied);
         }
         for says in self.says(t.ty()) {
-            let holds = self.says_of(&applied, t.ty(), &says, at, w);
+            let holds = self.given_of(&applied, t.ty(), &says, at, w);
             let given = Given::new(says.given_by(of, at), None, self.model);
             self.assume(holds, given, w);
         }

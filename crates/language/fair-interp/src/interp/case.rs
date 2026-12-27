@@ -706,6 +706,34 @@ impl std::fmt::Debug for Cases<'_, '_> {
     }
 }
 
+/// The values of the size `size`, for which evaluation takes at most the steps `left`.
+fn values_of<'m>(within: &'m Interpreted, size: usize, left: &Rc<Cell<u64>>) -> Values<'m> {
+    let model = within.model();
+    let type_reads = Rc::new(RefCell::new(Reads::default()));
+    let typed = Case {
+        reads: Rc::clone(&type_reads),
+        left: Rc::clone(left),
+        values: None,
+        calls: Rc::default(),
+    };
+    let typed = (Eval::at_case(within, typed), type_reads);
+    let at = model.every::<kind::Fn>().find_map(|one| one.at());
+    Values::of(model, typed, at, size, Rc::clone(left))
+}
+
+/// How many steps evaluation takes for the samples of one type.
+const SAMPLED: u64 = 200_000;
+
+/// How many samples of a type are made, less one.
+const SAMPLES: usize = 3;
+
+/// A few values of `ty` that meet all it asks of one, as many as evaluation finds.
+pub(super) fn samples(within: &Interpreted, ty: TyId) -> Vec<EvalValue> {
+    let left = Rc::new(Cell::new(SAMPLED));
+    let found = values_of(within, SAMPLES, &left).first_of(ty, false);
+    found.unwrap_or_default()
+}
+
 impl<'q, 'm> Cases<'q, 'm> {
     /// The cases of `asked` of the design `within` interprets in which
     /// each collection has at most `size` members, each text read inside
@@ -719,18 +747,8 @@ impl<'q, 'm> Cases<'q, 'm> {
         size: usize,
         left: &Rc<Cell<u64>>,
     ) -> Cases<'q, 'm> {
-        let model = within.model();
-        let type_reads = Rc::new(RefCell::new(Reads::default()));
-        let typed = Case {
-            reads: Rc::clone(&type_reads),
-            left: Rc::clone(left),
-            values: None,
-            calls: Rc::default(),
-        };
         let reads = Rc::new(RefCell::new(Reads::default()));
-        let typed = (Eval::at_case(within, typed), type_reads);
-        let at = model.every::<kind::Fn>().find_map(|one| one.at());
-        let mut values = Values::of(model, typed, at, size, Rc::clone(left));
+        let mut values = values_of(within, size, left);
         values.seeks = match asked {
             Asked::Table(_) | Asked::TableBesides(_) | Asked::Calls(..) => Seeks::Table,
             Asked::Run(OfRuns::Takes(_), _) => Seeks::Holding,

@@ -10,8 +10,8 @@ use fair_sema::model::declared::{Declared, kind};
 use fair_value::{EvalValue, NoValue};
 
 use super::handles::{
-    ArmAt, CallAt, Calling, DataShape, DeclaredData, Entity, Enumerated, Given, OpaqueSort, PartAt,
-    ReadOpen, Token, Unmeant,
+    ArmAt, AskedOfText, CallAt, Calling, DataShape, DeclaredData, Entity, Enumerated, Given,
+    OpaqueSort, PartAt, ReadOpen, Token, Unmeant,
 };
 
 /// The body of a call, which the domain runs where it reads the call by it.
@@ -280,6 +280,16 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
     /// Takes `holds` as given, for `from`. A truth that failed is a doubt
     /// of the goal, not a given.
     fn assume(&mut self, holds: Self::Truth, from: Given<'m>);
+    /// Whether it takes a text whose type asks something of it as one of a few
+    /// that meet the type. It is asked where there is such a text.
+    fn samples_texts(&mut self) -> bool {
+        false
+    }
+    /// That `text` meets `asked`, in a truth that tells nothing of its letters:
+    /// none where it reads what that says.
+    fn text_meets(&mut self, _asked: AskedOfText, _text: &Self::Value) -> Option<Self::Truth> {
+        None
+    }
     /// What `read` gives where `test` holds: the interpreter reads a case
     /// under the path that selects it, each earlier case's test unknown and
     /// failed and its own holding. What the domain takes as given meanwhile
