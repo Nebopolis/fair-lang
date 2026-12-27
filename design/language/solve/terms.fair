@@ -16,7 +16,7 @@ pub enum Sort =
   | rational_sort
   | time_sort
   | char_sort
-  | finite { size: int }
+  | finite { size: (int where self ≥ 1) }
   | opaque_values { nth: int }
   | set_of { member: Sort }
   | seq_of { member: Sort }

@@ -2470,6 +2470,7 @@
 9fk3wxnq	case	language/names	6e51mnmm		15261c8f
 9fnsvmzb	rule	language/sema	g5z88s7h	no_promise_shows_a_promise	8114e3e6
 9frn8zk3	op	language/prove	j91aynep	undecided_call	ee77cef2
+9fschzh7	fn	foundation/os		ends_in_a_name	565b3820
 9ftn5nag	enum	language/sema		Takes	622348f1
 9fvzfqm1	fn	language/types		one_interface	4af0cda6
 9g22r6bv	enum	language/sema		GuardForm	842c6e87
@@ -3218,7 +3219,7 @@ cc598pej	case	language/lang_base	901pde02		9095af4d
 cc69mvj0	enum	language/terms		KnownDomain	518c6280
 cc8j8b1z	fn	language/edits		meaning_of	b278e169
 ccafk9yb	rule	language/interp	tgnnjwfp	an_open_member_leaves_it_to_the_domain	d198fc12
-ccmyxkbw	rule	foundation/os		r_a_lock_file_says_what_it_holds_and_sits_beside_it	e772d25c
+ccmyxkbw	rule	foundation/os		r_a_lock_file_says_what_it_holds_and_sits_beside_it	e36bf16f
 ccxkqfvy	section	language/check		asks_starts	a2facb69
 cd0887f8	enum	language/interp		Standing	dd5c2f79
 cd1xkd79	fn	language/syntax		apart	3c68452c
@@ -8173,11 +8174,11 @@ zc23vcas	record	language/sema		Site	abeacce0
 zc2zy4e2	transition	language/prove	jfa6yhdm		4874a6fe
 zc5dgbrx	fn	language/solve		work_each	77332879
 zc89jztf	fn	language/base		parse_node_key	c6ed03c1
-zcgs33wf	fn	foundation/os		with_suffix	78c79584
+zcgs33wf	fn	foundation/os		with_suffix	e4dfcb76
 zcj4x1sy	op	language/sema	bjw2pytx	carries_all	d842666f
 zck4wm8j	fn	language/value		replace_at_value	e94323e8
 zcrtcckq	rule	language/interp	nsde42g1	a_session_reads_one_model	7f9b21ab
-zcsv37we	enum	language/solve		Sort	8ba3cfc1
+zcsv37we	enum	language/solve		Sort	c0503efa
 zctfpxsr	record	language/base		Cell	83f62fb9
 zcvvk94y	case	language/terms	mwk84s0p		ba57ca38
 zcyg60t5	case	language/interp	rcmyj0hr		3d46faea

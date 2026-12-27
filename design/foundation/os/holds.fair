@@ -30,8 +30,10 @@ fn holds_suffix(h: Holds) → text
 fn holds_of(suffix: text) → Holds? = (
   match suffix | ".held" → Holds.file | ".held-dir" → Holds.dir | _ → none
 )
+fn ends_in_a_name(p: path) → bool = base_name(p) ≠ "" ∧ join_path(parent(p), base_name(p)) = p
 fn with_suffix(p: path, suffix: text) → path ∈ path where (
-  path_text(self) = path_text(p) ++ suffix ∧ parent(self) = parent(p)
+  path_text(self) = path_text(p) ++ suffix
+  ∧ (ends_in_a_name(p) ∧ ¬ strings.contains(suffix, "/") ⇒ parent(self) = parent(p))
 )
 fn left_behind(t: map[path, Facts], held: map[path, Pid], folder: path, q: path) → bool = (
   ∃ h ∈ Holds
@@ -47,7 +49,7 @@ fn left_behind(t: map[path, Facts], held: map[path, Pid], folder: path, q: path)
 )
 rule r_a_lock_file_says_what_it_holds_and_sits_beside_it must then (
   (∀ h ∈ Holds · holds_of(holds_suffix(h)) = h)
-  ∧ (∀ h ∈ HeldPath · parent(h.lock_file()) = parent(h.path))
+  ∧ (∀ h ∈ HeldPath · ends_in_a_name(h.path) ⇒ parent(h.lock_file()) = parent(h.path))
 )
 
 enum HoldState = free | held | abandoned
