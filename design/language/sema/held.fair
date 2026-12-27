@@ -74,21 +74,28 @@ record Holding {
     ∨ `reads`.meets_place(self.clock)
     ∨ (step.moves() ∧ `reads`.meets_place(self.model.state))
   )
+  op moves_member(self, step: Step) → bool = (
+    step.moves() ∧ self.model.instance.holds(self.model.state)
+  )
   op writes_member(self, step: Step) → bool = (
     self.model.collection ≠ none
-    ∧ (
-      (step.moves() ∧ self.model.instance.holds(self.model.state))
-      ∨ step.writes.touches_under(self.model.instance)
-    )
+    ∧ (self.moves_member(step) ∨ step.writes.touches_under(self.model.instance))
   )
   op is_written(self, `reads`: Reach) → bool = (
     `reads`.meets_place(self.model.state)
-    ∨ (∃ step ∈ self.model.steps · step.writes.meets(`reads`))
+    ∨ (∃ step ∈ self.model.steps · ¬ step.writes.is_unread() ∧ step.writes.meets(`reads`))
     ∨ (
       match self.model.collection
       | none → false
       | @collection → (
-        (∃ step ∈ self.model.steps · self.writes_member(step)) ∧ `reads`.meets_place(collection)
+        (
+          ∃ step ∈ self.model.steps
+          · (
+            self.moves_member(step)
+            ∨ (¬ step.writes.is_unread() ∧ step.writes.touches_under(self.model.instance))
+          )
+        )
+        ∧ `reads`.meets_place(collection)
       )
     )
   )
@@ -247,7 +254,7 @@ record EveryStep { machines: set[Holding], beside: Reach }
       · (
         `reads`.meets_place(one.model.state)
         ∨ `reads`.meets_place(one.clock)
-        ∨ (∃ step ∈ one.model.steps · step.writes.meets(`reads`))
+        ∨ (∃ step ∈ one.model.steps · ¬ step.writes.is_unread() ∧ step.writes.meets(`reads`))
       )
     )
   )
@@ -280,6 +287,7 @@ rule r_a_state_rule_is_asked_after_each_step_that_may_break_it must then (
         stated.is_over_one_state()
         ∧ ¬ step.is_no_step()
         ∧ ¬ step.exits()
+        ∧ ¬ step.writes.is_unread()
         ∧ step.writes.meets(stated.reads)
         ⇒ holding.asks(step, stated)
       )
@@ -296,6 +304,7 @@ rule r_what_the_calls_of_an_exit_write_is_asked_of_all_it_leaves must then (
         stated.is_over_one_state()
         ∧ step.exits()
         ∧ ¬ holding.is_gone(step, stated)
+        ∧ ¬ step.writes.is_unread()
         ∧ step.writes.meets(stated.reads)
         ⇒ holding.asks(step, stated)
       )
@@ -318,6 +327,7 @@ rule r_a_rule_of_one_of_many_is_asked_where_the_calls_of_a_step_write_the_many m
             ∧ stated.reads.reads_instance()
             ∧ ¬ step.is_no_step()
             ∧ ¬ holding.is_gone(step, stated)
+            ∧ ¬ step.writes.is_unread()
             ∧ step.writes.meets_place(many)
             ⇒ holding.asks(step, stated) ∨ holding.asks_of_two(step, stated)
           )
@@ -371,6 +381,7 @@ rule r_a_rule_of_one_of_many_is_asked_where_another_machine_changes_one must the
             ∧ ¬ step.is_no_step()
             ∧ ¬ holding.is_gone(step, stated)
             ∧ ¬ holding.is_own(stated)
+            ∧ ¬ step.writes.is_unread()
             ∧ holding.writes_member(step)
             ∧ holding.model.collection = many
             ⇒ holding.asks(step, stated) ∨ holding.asks_of_two(step, stated)
@@ -500,7 +511,13 @@ rule r_what_some_step_may_write_is_never_taken_to_rest must then (
     ∀ one ∈ design.machines
     · (
       ∀ step ∈ one.model.steps
-      · ∀ stated ∈ StatedRule · step.writes.meets(stated.reads) ⇒ ¬ design.leaves_at_rest(stated)
+      · (
+        ∀ stated ∈ StatedRule
+        · (
+          ¬ step.writes.is_unread() ∧ step.writes.meets(stated.reads)
+          ⇒ ¬ design.leaves_at_rest(stated)
+        )
+      )
     )
   )
 )

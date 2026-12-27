@@ -195,6 +195,9 @@ pub enum Reach = places { each: set[Place] } | everything { why: ReachesAll }
   pub op meets_place(self, place: Place) → bool
     | Reach.places { each = @places }, @place → (∃ one ∈ places · one.meets(place))
     | Reach.everything { etc }, _ → true
+  pub op is_unread(self) → bool
+    | Reach.everything { why = ReachesAll.failed { etc } } → true
+    | _ → false
   op reads_instance(self) → bool
     | Reach.places { each = @places } → (∃ one ∈ places · one.root is instance)
     | Reach.everything { etc } → true

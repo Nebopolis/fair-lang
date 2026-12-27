@@ -265,6 +265,7 @@ impl Effects {
 
     /// What the terms `terms` of `body`, whose declaration is `owner` and
     /// whose instance is `doer`, read, through each call they make.
+    /// A body that holds an error says nothing of any place: its error is the finding.
     pub(crate) fn reads<L: HasTerms + ?Sized, P: ?Sized>(
         &self,
         layer: &L,
@@ -273,7 +274,7 @@ impl Effects {
         terms: &[TermId],
     ) -> Reach {
         let Viewing::Sound(opened) = body.0 else {
-            return Reach::all(ReachesAll::failed(owner));
+            return Reach::NOTHING;
         };
         let sound = opened.terms;
         let mut walker = Walker::new(layer, owner, doer);
@@ -600,10 +601,11 @@ impl Drafted {
     fn of<L: HasTerms + ?Sized>(layer: &L, callee: Callee) -> Drafted {
         let symbol = callee.symbol();
         match callee {
+            // One that holds an error has no value: what rests on it says so where it stands,
+            // and what it would have read is no place of the caller's.
             Callee::Fn(function) => {
-                let failed = Reach::all(ReachesAll::failed(symbol));
                 let Ok(sig) = layer.signed().sigs().of(function) else {
-                    return Drafted::leaf(failed, Reach::NOTHING);
+                    return Drafted::leaf(Reach::NOTHING, Reach::NOTHING);
                 };
                 let callable = match layer.bodies().open(function) {
                     Ok(Some(callable)) => callable,
@@ -611,23 +613,16 @@ impl Drafted {
                         let reads = leaf(layer.vocab(), function, &sig.params);
                         return Drafted::leaf(reads, Reach::NOTHING);
                     }
-                    Err(_) => {
-                        return Drafted::leaf(failed, Reach::NOTHING);
-                    }
+                    Err(_) => return Drafted::leaf(own(&sig.params), Reach::NOTHING),
                 };
                 Drafted::of_body(layer, symbol, callable.root(), || own(&sig.params))
             }
             Callee::Method(method) => {
-                let failed = Reach::all(ReachesAll::failed(symbol));
                 let Ok(sig) = layer.signed().sigs().of(method) else {
-                    return Drafted::leaf(failed, Reach::NOTHING);
+                    return Drafted::leaf(Reach::NOTHING, Reach::NOTHING);
                 };
-                let callable = match layer.bodies().open(Callable::Method(method)) {
-                    Ok(Some(callable)) => callable,
-                    Ok(None) => return Drafted::leaf(own(&sig.params), Reach::NOTHING),
-                    Err(_) => {
-                        return Drafted::leaf(failed, Reach::NOTHING);
-                    }
+                let Ok(Some(callable)) = layer.bodies().open(Callable::Method(method)) else {
+                    return Drafted::leaf(own(&sig.params), Reach::NOTHING);
                 };
                 Drafted::of_body(layer, symbol, callable.root(), || own(&sig.params))
             }
@@ -660,8 +655,7 @@ impl Drafted {
                         let given = || contract(layer, provided, symbol).reads;
                         Drafted::of_body(layer, symbol, callable.root(), given)
                     }
-                    Ok(None) => contract(layer, provided, symbol),
-                    Err(_) => Drafted::leaf(Reach::all(ReachesAll::failed(symbol)), Reach::NOTHING),
+                    Ok(None) | Err(_) => contract(layer, provided, symbol),
                 }
             }
         }
@@ -872,13 +866,17 @@ impl<'l, L: HasTerms + ?Sized> Walker<'l, L> {
     /// terms of each other.
     fn call(&mut self, call: CallRef<'_>) {
         let callee = call.callee;
+        let args = call.args();
         let Ok(given) = callee.passes(self.layer.signed().sigs()) else {
-            self.out
-                .reads
-                .everything(ReachesAll::failed(callee.symbol()));
+            if callee.makes_step() {
+                let failed = ReachesAll::failed(callee.symbol());
+                self.out.reads.everything(failed);
+            }
+            for arg in args {
+                self.value(arg);
+            }
             return;
         };
-        let args = call.args();
         let mut paired = Vec::with_capacity(args.len());
         for (nth, arg) in args.enumerate() {
             let place = self.named(arg);
