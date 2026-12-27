@@ -1218,7 +1218,7 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
     /// What `confirm` shows of `model` by the interpreter's read of it over `s`, or
     /// the first fault reading the model met, with each call read by its
     /// contract that the read evaluated where the model gives it no value.
-    fn read_model<T, Over: Standing<'m>>(
+    fn read_model<T, Over: Standing<'m> + Clone>(
         &self,
         s: &Interpreting<'m, Self, Over>,
         model: &Model<'s>,
@@ -1230,7 +1230,10 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         let read = ModelRead::of(self, model);
         let mut found = SolverModel::of(read);
         let mut readback = s.readback(&mut found);
-        let shown = confirm(&mut readback, read);
+        let mut shown = confirm(&mut readback, read);
+        if shown.is_ok() && readback.inputs_ruled_out() {
+            shown = Err(NoTerm::UNCONFIRMED);
+        }
         let unstated = readback.unstated();
         let result = found.fault().map_or(shown, Err);
         if self.profile_started.is_some()

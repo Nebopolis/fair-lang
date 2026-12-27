@@ -116,6 +116,16 @@ pub struct Said {
     pub refines: Vec<Ask>,
 }
 
+/// The part of a value at `path`, which is of `ty` as a value around it is:
+/// what a type says stops there, though it holds of the part too.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug, Diagnosed)]
+pub struct Again {
+    /// The type.
+    pub ty: TyId,
+    /// The part of the value that is of it.
+    pub path: Vec<PartStep>,
+}
+
 /// A type with what its type parameters stand for where it is read.
 #[derive(Debug)]
 pub(crate) struct TypeFrame<'e, V> {
@@ -374,6 +384,9 @@ pub(crate) struct Asking<'a> {
     /// [`closed`] does.
     within: Vec<(Generic, Vec<TyId>, Vec<TyId>)>,
     found: Said,
+    /// Each part the walk stops at, where they are asked for. The type of one
+    /// may be none the design writes, so it is asked of a finished design.
+    again: Option<Vec<Again>>,
 }
 
 /// Writes to `out` what `ty` is where `env` reads it: the type, and what each
@@ -400,15 +413,20 @@ fn closed(
 }
 
 impl<'a> Asking<'a> {
-    /// What `ty` says of a value of it.
-    pub(crate) fn said(records: Records<'a>, types: &'a Types, ty: TyId) -> Said {
-        let mut walk = Asking {
+    fn over(records: Records<'a>, types: &'a Types) -> Asking<'a> {
+        Asking {
             records,
             types,
             path: Vec::new(),
             within: Vec::new(),
             found: Said::default(),
-        };
+            again: None,
+        }
+    }
+
+    /// What `ty` says of a value of it.
+    pub(crate) fn said(records: Records<'a>, types: &'a Types, ty: TyId) -> Said {
+        let mut walk = Asking::over(records, types);
         walk.ty(ty, None);
         let Said {
             mut among,
@@ -419,6 +437,19 @@ impl<'a> Asking<'a> {
         refines.sort();
         refines.dedup();
         Said { among, refines }
+    }
+
+    /// Each part of a value of `ty` where what the type says of it stops,
+    /// once: none of a type that says nothing.
+    pub(crate) fn again_of(records: Records<'a>, types: &'a Types, ty: TyId) -> Vec<Again> {
+        let mut walk = Asking::over(records, types);
+        walk.again = Some(Vec::new());
+        walk.ty(ty, None);
+        let says = !walk.found.among.is_empty() || !walk.found.refines.is_empty();
+        let mut again = walk.again.filter(|_| says).unwrap_or_default();
+        again.sort();
+        again.dedup();
+        again
     }
 }
 
@@ -459,7 +490,11 @@ impl Asking<'_> {
                     self.part(PartStep::Arm(*arm), *arm, env);
                 }
             }
-            TyForm::Record(kinds::RecordOf { of, args }) => self.record(*of, args, env),
+            TyForm::Record(kinds::RecordOf { of, args }) => {
+                if !self.record(*of, args, env) {
+                    self.again(ty, env);
+                }
+            }
             TyForm::Enum(kinds::Enum { of, args, held: only }) => {
                 self.found
                     .among
@@ -468,6 +503,7 @@ impl Asking<'_> {
                         path: self.path.clone(),
                     }));
                 if !self.enters(Generic::Enum(*of), args, env) {
+                    self.again(ty, env);
                     return;
                 }
                 let symbols = self.records.sigs.symbols;
@@ -543,17 +579,28 @@ impl Asking<'_> {
         }
     }
 
+    /// Notes that the part is of `ty`, which is being read.
+    fn again(&mut self, ty: TyId, env: Option<&TypeFrame<'_, crate::kind::NoVar>>) {
+        let Some(found) = &mut self.again else {
+            return;
+        };
+        let mut types = self.types;
+        let ty = env.map_or(ty, |env| types.rebuild_leaves(ty, env));
+        let path = self.path.clone();
+        found.push(Again { ty, path });
+    }
+
     /// A record asks its invariant and its fields', and what each record
-    /// it takes from asks, of the same value.
+    /// it takes from asks, of the same value. False where it is being read.
     fn record(
         &mut self,
         of: RecordId,
         args: &[TyId],
         env: Option<&TypeFrame<'_, crate::kind::NoVar>>,
-    ) {
+    ) -> bool {
         let records = self.records;
         let Some(laid) = records.laid(of) else {
-            return;
+            return true;
         };
         self.found
             .refines
@@ -562,7 +609,7 @@ impl Asking<'_> {
                 path: self.path.clone(),
             }));
         if !self.enters(Generic::Record(of), args, env) {
-            return;
+            return false;
         }
         let frame = TypeFrame {
             params: records.sigs.symbols.under::<TypeParamId>(of),
@@ -583,6 +630,7 @@ impl Asking<'_> {
             }
         }
         self.within.pop();
+        true
     }
 }
 

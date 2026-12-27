@@ -34,6 +34,14 @@ impl<T> Noted<T> {
     }
 }
 
+impl<T> Noted<T> {
+    /// Whether none is noted.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.rows[0].get().is_none()
+    }
+}
+
 impl<T: Ord + Clone> Noted<T> {
     /// The id of `value`, where it is noted.
     #[must_use]

@@ -385,6 +385,36 @@ fn a_generic_type_that_holds_itself_keeps_the_conditions_of_the_values_it_holds(
 }
 
 #[test]
+fn a_break_names_no_value_that_its_type_rules_out_however_deep_it_stands() {
+    let nat = "type nat = int where self ≥ 0\n";
+    let listed = "enum walked = row { at: nat } | held { fields: list[walked] }\n";
+    let of_any =
+        "enum walked[D] = said { diag: D } | row { at: nat } | held { fields: list[walked[D]] }\n";
+    let tree = "enum tree = leaf { at: nat } | node { left: tree, right: tree }\n";
+    let in_list = "walked.held { fields = [walked.held { fields = [walked.row { @at }, ...@more] }, \
+         ...@rest] }";
+    let in_tree =
+        "tree.node { left = tree.node { right = tree.node { left = tree.leaf { @at } } } }";
+    for (declared, head, inside) in [
+        (listed, "deep(v: walked)", in_list),
+        (of_any, "deep[D](v: walked[D])", in_list),
+        (tree, "deep(v: tree)", in_tree),
+    ] {
+        let codes = |says: &str| -> Vec<String> {
+            let text = format!(
+                "{nat}{declared}fn {head} → int\n  | {inside} → at\n  | _ → 0\n  \
+                 rule r_deep must then {says}\n"
+            );
+            let found = found(&text).into_iter();
+            found.map(|(code, _)| code.to_string()).collect()
+        };
+        let breaks = "steps.breaks".to_owned();
+        assert!(!codes("result ≥ 0").contains(&breaks), "{head}");
+        assert_eq!(codes("result ≤ 5"), [breaks], "{head}");
+    }
+}
+
+#[test]
 fn a_case_for_a_generic_type_leaves_the_values_its_arguments_rule_out() {
     // The first case does not take a `full` of `hue.green`, and the second is reached.
     let text =

@@ -19,7 +19,7 @@ use fair_sema::model::value::{ModelNoValue, ModelPartial, ModelValue};
 use fair_sema::term::Contract;
 use fair_syntax::NodeRef;
 use fair_terms::{LocalRef, ReadBy};
-use fair_types::asks::Ask;
+use fair_types::asks::{Again, Ask};
 use fair_types::kind::TyId;
 use fair_value::{EvalValue, Evaluated, Interim, NoValue, Partial, Value};
 
@@ -244,6 +244,32 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
 }
 
 impl<'m, W: World<'m>, Over: Standing<'m> + Clone> ReadBack<'_, 'm, W, Over> {
+    /// Whether the type of a value the model gives rules it out, but for what
+    /// a call of the step wrote, which is asked of. Of a type that holds
+    /// itself, the domain was given what it says a few values down, and
+    /// evaluation reads the value to its end.
+    pub fn inputs_ruled_out(&mut self) -> bool {
+        let session = self.session;
+        let signed = session.model.signed();
+        let mut given = Vec::new();
+        for (atom, value, ty) in session.layers().flat_map(|layer| layer.atoms.iter()) {
+            if atom.is_written() {
+                continue;
+            }
+            let holder = |again: &Again| signed.types().ty(again.ty).holder();
+            let at = signed.again_of(*ty).first().and_then(holder);
+            let at = at.and_then(|of| signed.names().symbols().node(of));
+            given.extend(at.zip(self.model.value(value)).map(|read| (read, *ty)));
+        }
+        let (mut eval, mut w) = self.second();
+        given.into_iter().any(|((at, value), ty)| {
+            let value = Meant::known(Interim::from(value), ty);
+            let holds = eval.of_type(&value, ty, at, &mut w);
+            let holds = holds.and_then(|holds| holds.into_truth(&mut w));
+            matches!(holds.map(|holds| eval.truth_read(holds, &w)), Ok(Ok(false)))
+        })
+    }
+
     /// Each value the session read, by what it stands for, with the value
     /// the model gives it. A record is shown by the fields read of it.
     /// For a step over a per-instance machine, restricts rows to the stepped
