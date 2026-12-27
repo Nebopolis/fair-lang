@@ -921,10 +921,6 @@ impl<'q, 'm> Cases<'q, 'm> {
     fn filled(&self, linked: &[Linked<'_>], every: bool) -> Said {
         /// The most ways to give the variables of one of them values.
         const MOST: usize = 256;
-        /// The most calls that are followed from one to the next.
-        const FOLLOWED: usize = 32;
-        /// The most parts of what a call that is followed takes.
-        const PARTS: usize = 256;
         let mut w = Evaluator::new(DesignStated);
         let mut s: Interpreting<'m, Evaluator<'m, DesignStated>> =
             Interpreting::over(self.within, Trusted::All).at_case(Some(self.case.clone()));
@@ -988,7 +984,24 @@ impl<'q, 'm> Cases<'q, 'm> {
         if every {
             return Said::Held;
         }
-        // What is stated of these calls may read further ones, of which it is stated too.
+        self.followed(linked, asked, &mut said_at)
+    }
+
+    /// Whether all that is stated of each call given holds, and of each further one that is
+    /// read there, but for what `linked` states at the values `asked`: unread where they go
+    /// on further than is followed. `said_at` asks one statement at some values.
+    fn followed(
+        &self,
+        linked: &[Linked<'_>],
+        mut asked: BTreeSet<(usize, Vec<EvalValue>)>,
+        said_at: &mut dyn FnMut(Linked<'_>, &[EvalValue]) -> Said,
+    ) -> Said {
+        /// The most ways that some calls give one statement values.
+        const MOST: usize = 256;
+        /// The most calls that are followed from one to the next.
+        const FOLLOWED: usize = 32;
+        /// The most parts of what a call that is followed takes.
+        const PARTS: usize = 256;
         let first = self.case.calls_given().len();
         let mut told = 0;
         loop {
