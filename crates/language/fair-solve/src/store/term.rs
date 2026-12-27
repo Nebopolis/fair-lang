@@ -852,6 +852,16 @@ impl<K: Clone + Eq + Hash> Store<K> {
     /// each application they are built of that reads such variables alone
     /// and no bound one, each once.
     pub(crate) fn inputs(&self, roots: &[TermId], input: &dyn Fn(&K) -> bool) -> Vec<TermId> {
+        self.of_inputs(roots, input).1
+    }
+
+    /// Whether each term the terms are built of reads variables whose key
+    /// `input` holds of alone, and no bound one, with what [`Self::inputs`] gives.
+    pub(crate) fn of_inputs(
+        &self,
+        roots: &[TermId],
+        input: &dyn Fn(&K) -> bool,
+    ) -> (HashMap<TermId, bool>, Vec<TermId>) {
         let mut only: HashMap<TermId, bool> = HashMap::new();
         let mut found = Vec::new();
         let mut todo: Vec<(TermId, bool)> = roots.iter().map(|t| (*t, false)).collect();
@@ -901,7 +911,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
                 found.push(t);
             }
         }
-        found
+        (only, found)
     }
 
     /// Whether a predicate captured by `SeqCount` or `set_filter` reads only its
@@ -1044,6 +1054,28 @@ impl<K: Clone + Eq + Hash> Store<K> {
             .collect()
     }
 
+    /// Whether a count or a filter in `root` reads one of the variables `vars` by what
+    /// it asks of each member.
+    pub(crate) fn counts_by(&self, root: TermId, vars: &[TermId]) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut todo = vec![root];
+        while let Some(t) = todo.pop() {
+            if !seen.insert(t) {
+                continue;
+            }
+            let node = &self.get(t).node;
+            if let Some((_, pred)) = self.hidden_pred(node) {
+                let read = self.vars(&[pred], &|_| true);
+                if read.iter().any(|var| vars.contains(var)) {
+                    return true;
+                }
+                todo.push(pred);
+            }
+            todo.extend(Self::parts(node));
+        }
+        false
+    }
+
     /// The variables the terms read, each once, with its key.
     fn vars_read(&self, terms: &[TermId]) -> impl Iterator<Item = (TermId, &K)> {
         let mut seen = std::collections::HashSet::new();
@@ -1070,6 +1102,11 @@ impl<K: Clone + Eq + Hash> Store<K> {
     pub(crate) fn open(&mut self, sort: Sort) -> TermId {
         self.open += 1;
         self.intern(Node::Local(forms::Local(sort, self.open)))
+    }
+
+    /// The variable of a binder numbered `nth`.
+    pub(crate) fn local(&mut self, sort: Sort, nth: usize) -> TermId {
+        self.intern(Node::Local(forms::Local(sort, nth)))
     }
 
     /// Whether any binder is currently open.

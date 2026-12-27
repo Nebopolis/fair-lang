@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use crate::codes::GoalCode;
-use fair_base::{DeclaredCode, KindCode};
+use fair_base::{DeclaredCode, KindCode, Severity};
 use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::range::RangeAt;
 use fair_lang_base::Reported;
@@ -38,8 +38,8 @@ pub(crate) struct About {
 pub(crate) struct Breaks {
     /// The code of its finding.
     pub code: &'static DeclaredCode,
-    /// The grade of the rule the goal is of, where it is a graded rule's.
-    pub grade: Option<GradeWeight>,
+    /// What it weighs, where a rule's grade or the check says so.
+    pub grade: Option<Severity>,
 }
 
 impl Breaks {
@@ -48,7 +48,7 @@ impl Breaks {
     fn of(code: impl KindCode, grade: Option<GradeWeight>) -> Breaks {
         Breaks {
             code: code.declared(),
-            grade,
+            grade: grade.map(Severity::from),
         }
     }
 }
@@ -137,6 +137,21 @@ impl<'m> Asked<'_, 'm> {
         breaks: impl KindCode,
     ) {
         self.ask(about, None, goal.into(), Breaks::of(breaks, None));
+    }
+
+    /// Asks that `goal` hold, of what `about` names, a break listed under
+    /// `breaks` as a note, which fails no check.
+    pub(crate) fn oblige_listed(
+        &mut self,
+        about: About,
+        goal: impl Into<Goal<'m>>,
+        breaks: impl KindCode,
+    ) {
+        let breaks = Breaks {
+            grade: Some(Severity::NOTE),
+            ..Breaks::of(breaks, None)
+        };
+        self.ask(about, None, goal.into(), breaks);
     }
 
     /// Asks that `goal` hold, of what `about` names, a break reported under

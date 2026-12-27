@@ -330,8 +330,7 @@ impl<'m> Row<'m> {
                 Decision::Holds => HeldBy::of(decided).and_then(|by| held(&by, findings)),
                 Decision::Breaks => {
                     let payload = Payload::Verdict(Box::new(decided.clone()));
-                    let grade = breaks.grade.map(fair_base::Severity::from);
-                    let found = ModelFinding::new(breaks.code, grade, payload);
+                    let found = ModelFinding::new(breaks.code, breaks.grade, payload);
                     findings.put(key(breaks.code), found);
                     None
                 }

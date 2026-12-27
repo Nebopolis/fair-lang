@@ -11,7 +11,7 @@ use fair_names::symbols::{Callable, FieldId, Group as _, SymbolKind, VariantId};
 use fair_terms::{Logic, ReadBy};
 use fair_types::asks::{Again, Among, Ask, PartStep, RefineId, Said};
 use fair_types::kind::TyId;
-use fair_value::{Interim, NoValue, Value};
+use fair_value::{EvalValue, Interim, NoValue, Value};
 
 use super::fold::Fold;
 use super::handles::{ArmAt, ArmOf, AskedOfText, GivenOf, PartAt, PartOf, Why};
@@ -964,6 +964,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             AskedOf::Refinement(refine) => {
                 if part.known_part().is_none() && self.asks_of_text(refine) {
                     let text = self.value(part.clone(), w)?;
+                    if let Some(written) = w.written_text(&text) {
+                        let known = Meant::known(Interim::from(EvalValue::Text(written)), ty);
+                        return self.refinement(refine, known, w);
+                    }
                     if let Some(meets) = w.text_meets(AskedOfText(refine), &text) {
                         return Ok(meets);
                     }

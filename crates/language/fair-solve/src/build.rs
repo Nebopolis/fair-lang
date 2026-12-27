@@ -16,7 +16,7 @@ use crate::model::Model;
 use crate::store::data::Data;
 use crate::store::handle::Term;
 use crate::store::head::{Combine, DecimalOp, Moving, SeqOp, SetOp};
-use crate::store::node::Unfolds;
+use crate::store::node::{ConstantValue, Unfolds};
 use crate::store::sort::sealed::{At, Made, SortKind};
 use crate::store::sort::{
     AnyS, AnySort, BoolS, Collection, Family, FinS, FinSort, FinValue, FnSym, IntS, MapS, MapSort,
@@ -1087,6 +1087,21 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         let elem_sort = self.store.element_of(seq.sorted().held());
         let ids = self.store.written(seq.id())?;
         Some(ids.iter().map(|id| Term::of(*id, elem_sort)).collect())
+    }
+
+    /// The text `term` writes out, when each element of it is a char written.
+    #[must_use]
+    pub fn written_text(&self, term: Term<'s>) -> Option<String> {
+        let (_, elem_sort) = self.store.element_sort(term.id())?;
+        if elem_sort != crate::store::sort::held::Sort::CHAR {
+            return None;
+        }
+        let chars = self.store.written(term.id())?.iter();
+        let read = chars.map(|at| match self.store.constant(*at)? {
+            ConstantValue::Char(c) => Some(c),
+            ConstantValue::Truth(_) | ConstantValue::Value(_) => None,
+        });
+        read.collect()
     }
 
     /// The text written.

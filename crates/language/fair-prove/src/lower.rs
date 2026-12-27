@@ -39,7 +39,7 @@ pub(crate) use keeping::KeepsCalls;
 pub(crate) use lowered::Lowered;
 pub(crate) use natives::Native;
 pub(crate) use readout::{ModelRead, SolverModel};
-pub(crate) use scope::{Satisfied, Scope, Source};
+pub(crate) use scope::{Guessed, Satisfied, Scope, Source};
 pub(crate) use solving::Reflected;
 pub(crate) use steps::{Guards, Machine, Taken, WaysOn, ways_on};
 pub(crate) use termless::NoTerm;
@@ -169,6 +169,11 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
     pub(crate) fn domain(&mut self) -> &mut Solving<'m, 'e, 's> {
         &mut self.domain
     }
+
+    /// Whether the goal is asked the first way, with the least said of it.
+    pub(crate) fn is_first(&self) -> bool {
+        self.domain.share.texts == Texts::Opaque
+    }
 }
 
 /// A pass at one goal.
@@ -211,6 +216,9 @@ pub(crate) enum Seeks {
     /// What shows it alone: a part of the design is left unread, so values
     /// that break it may be ones the design rules out.
     Proof,
+    /// Whether answers meet a contract. The first time tells less of what they rest
+    /// on, so the last says more.
+    Answers,
 }
 
 /// What an answer of the solver's domain comes to.
@@ -261,7 +269,8 @@ impl Settles for Taken<'_> {
 /// Both are asked in the rest with the letters read, where the goal reads such
 /// a text, or the first part, or the share of it one way of asking had, ran out.
 /// With `seeks` a proof, values that break the goal say nothing, so they do not
-/// keep it from being asked again.
+/// keep it from being asked again. Where it seeks answers, most of the work is the
+/// first part, and no few texts stand for all.
 pub(crate) fn solving<'m, T: Settles>(
     within: &'m Interpreted,
     work_budget: &Cell<u64>,
@@ -270,13 +279,17 @@ pub(crate) fn solving<'m, T: Settles>(
     ask: impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
 ) -> T {
     let total = work_budget.get();
-    let first = total.div_ceil(FIRST_PART);
+    let first = match seeks {
+        Seeks::Verdict | Seeks::Proof => total.div_ceil(FIRST_PART),
+        Seeks::Answers => total - total / ANSWERS_REST,
+    };
     let share = Share::new(first, Texts::Opaque);
     let (early, spent) = in_passes(within, share, verify_return, &ask);
     let mut remaining = total - first + spent.left;
     work_budget.set(remaining);
     let is_final = |said: &T| said.settles() && !(seeks == Seeks::Proof && said.breaks());
-    let is_short = spent.left == 0 || spent.fell_short || spent.has_text;
+    let says_more = seeks == Seeks::Answers || spent.has_text;
+    let is_short = spent.left == 0 || spent.fell_short || says_more;
     if is_final(&early) || !is_short || remaining == 0 {
         return early;
     }
@@ -300,6 +313,10 @@ pub(crate) fn solving<'m, T: Settles>(
 /// one in this many. A pass that would spend all the work so leaves the other
 /// its turn.
 const FIRST_PART: u64 = 4;
+
+/// The part of the work left for the last time where answers are sought, most of
+/// which the first time finds: one in this many.
+const ANSWERS_REST: u64 = 3;
 
 /// How a pass reads what a type asks of a text.
 #[derive(Clone, Copy, PartialEq, Eq)]

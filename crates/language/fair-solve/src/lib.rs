@@ -65,6 +65,7 @@ mod sequences;
 mod sets;
 mod simplex;
 mod store;
+mod termed;
 mod theory;
 mod waits;
 
@@ -81,4 +82,5 @@ pub use store::sort::{
     MapSort, Number, Operand, RatS, SeqS, SeqSort, SetS, SetSort, Sort, SortTag, Sorted, Sx, TimeS,
 };
 pub use store::value::{DataValue, Opaque, Value};
+pub use termed::{Keys, ReadsLetters, Termed};
 pub use theory::DEFAULT_BUDGET;

@@ -504,6 +504,96 @@ fn a_contract_some_value_meets_at_each_input_says_nothing() {
     }
 }
 
+/// Rows with a name, and what a contract may give of them.
+const ROWS: &str = "enum mode = off | slow | fast\n\
+    record row { id: text, print: text, at: int }\n";
+
+#[test]
+fn a_contract_is_answered_by_what_it_says_of_the_value() {
+    for contract in [
+        // Another value in each case.
+        "sized(n: int) → int ∈ int where (match n ≥ 0 | true → self = n + 1 | false → self = 0 - n)",
+        // A part of the member that meets it, found among others that do not.
+        "print_of(rows: list[row], id: text) → text? ∈ text? where (\n  match self\n  \
+         | none → (∀ r ∈ rows · r.id ≠ id)\n  \
+         | @print → (∃ r ∈ rows · r.id = id ∧ r.print = print)\n)",
+        // The parts of one member, each for a part of the value.
+        "copied(rows: list[row], id: text) → row? ∈ row? where (\n  match self\n  \
+         | none → (∀ r ∈ rows · r.id ≠ id)\n  \
+         | @one → (∃ r ∈ rows · r.id = id ∧ one.print = r.print ∧ one.at = r.at)\n)",
+        // A member itself.
+        "one_on(modes: list[mode]) → mode ∈ mode where (\n  \
+         match (∃ m ∈ modes · m ≠ mode.off)\n  \
+         | true → self ∈ modes ∧ self ≠ mode.off\n  | false → self = mode.off\n)",
+        // Collections that hold what the call takes.
+        "around(key: text) → set[text] ∈ set[text] where key ∈ self",
+        "one_held(a: text, n: int) → map[text, int] ∈ map[text, int] where lookup(self, a) = n",
+        "two_held(a: text, b: text) → map[text, int] ∈ map[text, int] where (\n  \
+         a ≠ b ⇒ lookup(self, a) = 1 ∧ lookup(self, b) = 2\n)",
+    ] {
+        let found = told_and_open(&format!("{ROWS}fn {contract}\n"));
+        assert_eq!(found, (Vec::new(), Vec::new()), "{contract}");
+    }
+}
+
+#[test]
+fn a_contract_met_at_most_inputs_breaks_at_the_others() {
+    for (contract, input) in [
+        // Two rows of one name with other prints.
+        (
+            "print_of(rows: list[row], id: text) → text? ∈ text? where (\n  \
+             ∀ r ∈ rows · r.id = id ⇒ self = r.print\n)",
+            "`a.print_of.rows` = [`a.row` ",
+        ),
+        // One key with two values.
+        (
+            "two_held(a: text, b: text) → map[text, int] ∈ map[text, int] where (\n  \
+             lookup(self, a) = 1 ∧ lookup(self, b) = 2\n)",
+            "when `a.two_held.a` = ",
+        ),
+        (
+            "one_on(modes: list[mode]) → mode ∈ mode where self ∈ modes ∧ self ≠ mode.off",
+            "`a.one_on.modes` = []",
+        ),
+    ] {
+        let found = told(&format!("{ROWS}fn {contract}\n"));
+        let [(code, words)] = &found[..] else {
+            panic!("one break of {contract}, not {found:?}");
+        };
+        assert_eq!(code, "steps.breaks");
+        assert!(words.contains(input), "{words}");
+    }
+}
+
+#[test]
+fn a_contract_is_no_break_where_what_it_calls_decides_whether_one_meets_it() {
+    let (found, open) = told_and_open(
+        "fn ahead(a: int, b: int) → bool ∈ bool where (\n  \
+         (a = b ⇒ ¬ self) ∧ (a ≠ b ⇒ self ⇔ ¬ ahead(b, a)) ∧ (a + 1 = b ⇒ self)\n)\n",
+    );
+    assert_eq!((found, open.len()), (Vec::new(), 1));
+}
+
+#[test]
+fn a_contract_no_value_meets_is_listed_as_a_note() {
+    let design = Design::load("fn odd_one(n: int) → int ∈ int where self > n ∧ self < n\n");
+    let checked = design.checked();
+    let weighs: Vec<_> = checked.findings().map(|shown| shown.severity()).collect();
+    assert_eq!(weighs, [fair_base::Severity::NOTE]);
+}
+
+#[test]
+fn a_contract_that_counts_members_beside_the_one_it_gives_is_asked() {
+    let (found, open) = told_and_open(
+        "fn middle(passed: list[int]) → int? ∈ int? where (\n  match self\n  \
+         | none → passed = []\n  \
+         | @u → u ∈ passed ∧ 2 × (count t ∈ passed · t ≤ u) ≥ length(passed)\n)\n",
+    );
+    assert_eq!(found, []);
+    // No fault of the checker leaves it open.
+    assert!(open.iter().all(|one| one.by.is_some()), "{open:?}");
+}
+
 #[test]
 fn a_contract_over_a_generic_type_filled_in_by_what_it_holds_is_answered() {
     let held = "record fields_held[V] { order: list[one_field[V]] }\n\

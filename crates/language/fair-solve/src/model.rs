@@ -153,6 +153,13 @@ pub struct Model<'s> {
 }
 
 impl Model<'_> {
+    /// Gives the variable `var` the value `value`.
+    pub(crate) fn put(&mut self, var: TermId, value: Value) {
+        self.atoms.insert(var, value);
+    }
+}
+
+impl Model<'_> {
     /// Each atom term assigned a value in this model (including pure arithmetic
     /// terms that never entered the equality graph).
     pub(crate) fn atom_terms(&self) -> impl Iterator<Item = TermId> + '_ {
@@ -595,6 +602,11 @@ impl<K: Clone + Eq + Hash> Reader<'_, K> {
         }
         if let Some(&seen) = memo.get(&(open, closed)) {
             return seen;
+        }
+        // Where the question's models have read all they may, reading more is sound.
+        self.from.budget.read(1);
+        if self.from.budget.spent() {
+            return true;
         }
         if let Some((_, value)) = bound.iter().rev().find(|(var, _)| *var == open) {
             let hit = at.value(closed).as_ref() == Ok(value);

@@ -484,12 +484,6 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
         Some(named.collect())
     }
 
-    /// The value the model gives what `of` gives, where [`Session::may_give`] asked for any.
-    pub fn given_by(&mut self, of: Declared<'m, kind::CallableDecl>) -> Option<EvalValue> {
-        let value = self.session.memo.fresh.get(&input_atom(of.sym()))?;
-        self.model.value(value)
-    }
-
     /// The value the model gives the first call the goal made outside a
     /// binder of each thing it read as an application, not by a body it
     /// opened: one known by its contract alone, or a call that reaches

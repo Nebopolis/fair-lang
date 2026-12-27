@@ -39,6 +39,7 @@ use super::picks::Picks;
 use super::plan::StepPlan;
 use super::readback::{FoundModel, Pin, ReadBack};
 use super::step::Taking;
+pub use super::suits::Giving;
 use super::theory::{Readout, Theory, World};
 use super::trial::Trial;
 use super::turns::{Turn, Unordered};

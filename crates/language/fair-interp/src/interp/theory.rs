@@ -285,6 +285,10 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
     fn samples_texts(&mut self) -> bool {
         false
     }
+    /// The text `value` is, where the domain has each of its letters written.
+    fn written_text(&self, _value: &Self::Value) -> Option<Box<str>> {
+        None
+    }
     /// That `text` meets `asked`, in a truth that tells nothing of its letters:
     /// none where it reads what that says.
     fn text_meets(&mut self, _asked: AskedOfText, _text: &Self::Value) -> Option<Self::Truth> {
