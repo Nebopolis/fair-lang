@@ -9,6 +9,7 @@ use std::hash::Hash;
 
 use crate::answer::{Defect, Unanswered};
 use crate::engine::Engine;
+use crate::linear::Linear;
 use crate::store::head::{Combine, SeqOp, SetOp, Symbol};
 use crate::store::node::Node;
 use crate::store::sort::held::{AnySort, FinValue, FnSym, MapSort, SetSort, Sort};
@@ -209,6 +210,11 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
                 asked = self.put(asked, (part.of, 0), made, &fields)?;
                 parts.splice(nth..nth, fields);
                 continue;
+            }
+            for (nth, part) in parts.iter().enumerate() {
+                if done.is_none() && self.by_place(*part, &said, DEEP)? {
+                    done = Some((nth, None));
+                }
             }
             for (nth, part) in parts.iter().enumerate() {
                 if done.is_none() && self.by_member(*part, (&said, true), DEEP)?.is_some() {
@@ -620,17 +626,298 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
         Ok(values)
     }
 
+    /// Picks the list `part` place by place, where its length is stated: each place holds
+    /// the first value stated of it with which what is said there holds. False where
+    /// its length or no value of it is stated.
+    fn by_place(
+        &mut self,
+        part: Part,
+        said: &[Said],
+        deep: usize,
+    ) -> Result<bool, Unanswered> {
+        let Some((Keyed { of, keys, .. }, item)) = self.keyed(part.of)? else {
+            return Ok(false);
+        };
+        let SortForm::Seq(sort) = self.store.sort(of).0 else {
+            return Ok(false);
+        };
+        let length = self.store.seq_op(SeqOp::Length, &[of]);
+        let length = length.map_err(|_| Defect::UNREAD)?;
+        let Some(count) = self.count_of(of, length, said)? else {
+            return Ok(false);
+        };
+        let at = self.local(Sort::INT);
+        let value = self.named(item);
+        let own = [of];
+        let mut reads = Reads::of(&own);
+        let mut all = Vec::new();
+        for one in said {
+            let mut one = one.clone();
+            // What is said of each member is said of what each place holds.
+            let of_each = one.under.iter().position(|(_, set)| *set == Some(keys));
+            if let Some(nth) = of_each {
+                let (var, _) = one.under.remove(nth);
+                let is_member = self.store.in_set(var, keys);
+                let is_none = self.store.not(is_member);
+                one.unless.retain(|part| *part != is_none);
+                one = self.at(one, var, value)?;
+            }
+            one = self.at(one, length, count)?;
+            if let Some(place) = self.one_place(&one, of, &mut reads) {
+                let there = self.store.seq_built(sort, SeqOp::At, &[of, place]);
+                one = self.at(one, there, value)?;
+                let (mut puts, mut where_so) = (Vec::new(), Vec::new());
+                self.matched(place, at, &mut one.under, &mut puts, &mut where_so)?;
+                for so in where_so {
+                    one.unless.push(self.store.not(so));
+                }
+                for (var, with) in puts {
+                    one = self.at(one, var, with)?;
+                }
+            } else if of_each.is_none() {
+                continue;
+            }
+            let mut parts = one.unless;
+            parts.push(one.holds);
+            let sets: Vec<TermId> = one.under.iter().filter_map(|(_, set)| *set).collect();
+            let open = self.open.clone();
+            let mut open = Reads::of(&open);
+            if parts.iter().chain(&sets).all(|t| !open.is(self.store, *t)) {
+                let holds = self.store.or(parts);
+                all.extend(self.for_each(&one.under, holds));
+            }
+        }
+        let mut holds = self.store.and(all);
+        let (zero, no) = (self.store.int(0), self.store.konst(false));
+        for is_past in [self.store.below(at, zero)?, self.store.at_most(count, at)?] {
+            holds = self.store.subst(holds, is_past, no)?;
+        }
+        self.context.extend(number(self.store, at));
+        let mut values = self.drawn_at((value, holds), at)?;
+        if values.is_empty() {
+            values = self.values((holds, value), deep)?;
+        }
+        let held = self.first_met(value, holds, &values)?;
+        self.context.pop();
+        let is_long = self.store.same(length, count)?;
+        let is_none = self.store.below(count, zero)?;
+        let is_long = self.store.or([is_none, is_long]);
+        self.facts.push(is_long);
+        let Some(held) = held else {
+            // Where nothing is said of what it holds, any value is held.
+            return Ok(self.store.truth_of(holds) == Some(true));
+        };
+        self.of_each_member((of, keys), (held, at), count)?;
+        let last = self.store.linear(count).plus(&Linear::constant(1.into()), (-1).into())?;
+        let last = self.store.num(last);
+        let set = self.store.set_sort(Sort::INT);
+        let places = self.store.set_op(SetOp::range(set), &[zero, last]);
+        let there = self.store.seq_built(sort, SeqOp::At, &[of, at]);
+        let is_held = self.store.same(there, held)?;
+        let each = self.store.every(places, at, is_held);
+        self.facts.push(each);
+        Ok(true)
+    }
+
+    /// Where the list `of` holds at each place `at` what `held` makes of the member of
+    /// another list there, and is as long: that it holds that of each member, and of no
+    /// other value.
+    fn of_each_member(
+        &mut self,
+        (of, keys): (TermId, TermId),
+        (held, at): (TermId, TermId),
+        count: TermId,
+    ) -> Result<(), Unanswered> {
+        let own = [at];
+        let mut reads = Reads::of(&own);
+        let mut lists: Vec<(TermId, TermId)> = Vec::new();
+        let mut seen = HashSet::new();
+        let mut todo = vec![held];
+        while let Some(t) = todo.pop() {
+            if !reads.is(self.store, t) || !seen.insert(t) {
+                continue;
+            }
+            let node = &self.store.get(t).node;
+            if let Node::App(app) = node
+                && let (Symbol::Seq(head), &[list, place]) = (app.head(), app.args())
+                && (head.op, place) == (SeqOp::At, at)
+            {
+                lists.push((list, t));
+                continue;
+            }
+            todo.extend(Store::<K>::parts(node));
+        }
+        let [(list, there)] = lists.as_slice() else {
+            return Ok(());
+        };
+        let length = self.store.seq_op(SeqOp::Length, &[*list]);
+        let Some((_, item)) = self.store.element_sort(*list) else {
+            return Ok(());
+        };
+        let member = self.local(item);
+        let made = self.store.subst(held, *there, member)?;
+        let is_as_long = length.map_err(|_| Defect::UNREAD)? == count;
+        if *list == of || !is_as_long || Reads::of(&own).is(self.store, made) {
+            return Ok(());
+        }
+        let set = self.store.set_sort(item);
+        let members = self.store.seq_op(SeqOp::Members(set), &[*list]);
+        let members = members.map_err(|_| Defect::UNREAD)?;
+        let is_in = self.store.in_set(made, keys);
+        let all = self.store.every(members, member, is_in);
+        let sort = self.store.sort(made);
+        let value = self.local(sort);
+        let is_made = self.store.same(value, made)?;
+        let is_not = self.store.not(is_made);
+        let none = self.store.every(members, member, is_not);
+        let some = self.store.not(none);
+        let only = self.store.every(keys, value, some);
+        self.facts.extend([all, only]);
+        Ok(())
+    }
+
+    /// `said` with `with` in the place of `t`.
+    fn at(&mut self, said: Said, t: TermId, with: TermId) -> Result<Said, Unanswered> {
+        let mut said = said;
+        said.holds = self.store.subst(said.holds, t, with)?;
+        for part in &mut said.unless {
+            *part = self.store.subst(*part, t, with)?;
+        }
+        for set in said.under.iter_mut().filter_map(|(_, set)| set.as_mut()) {
+            *set = self.store.subst(*set, t, with)?;
+        }
+        Ok(said)
+    }
+
+    /// The count that what is said of the length of the list `of` alone says it is.
+    fn count_of(
+        &mut self,
+        of: TermId,
+        length: TermId,
+        said: &[Said],
+    ) -> Result<Option<TermId>, Unanswered> {
+        let count = self.named(Sort::INT);
+        let own = [of];
+        let mut reads = Reads::of(&own);
+        let mut all = Vec::new();
+        for one in said {
+            let one = self.at(one.clone(), length, count)?;
+            if !reads.is(self.store, one.holds) {
+                all.push(one);
+            }
+        }
+        let around = self.open.clone();
+        self.open.push(count);
+        let mut found = None;
+        if let Some(holds) = self.of_part(count, &all) {
+            for one in self.beside(count, holds)? {
+                // A bound of it is no count: with one more or one less it holds too.
+                let mut is_count = true;
+                for by in [1, -1] {
+                    let by = Linear::constant(by.into());
+                    let near = self.store.linear(one).plus(&by, 1.into())?;
+                    let near = self.store.num(near);
+                    let is_near = self.store.subst(holds, count, near)?;
+                    is_count &= self.store.truth_of(is_near) == Some(false);
+                }
+                if is_count {
+                    found = Some(one);
+                    break;
+                }
+            }
+        }
+        self.open = around;
+        Ok(found)
+    }
+
+    /// The one place that `said` reads the list `of` at, where it reads it no other way.
+    fn one_place(&mut self, said: &Said, of: TermId, reads: &mut Reads<'_>) -> Option<TermId> {
+        let mut found: Option<TermId> = None;
+        let mut seen = HashSet::new();
+        let mut todo = said.unless.clone();
+        todo.push(said.holds);
+        todo.extend(said.under.iter().filter_map(|(_, set)| *set));
+        while let Some(t) = todo.pop() {
+            if !reads.is(self.store, t) || !seen.insert(t) {
+                continue;
+            }
+            let node = &self.store.get(t).node;
+            if let Node::App(app) = node
+                && let (Symbol::Seq(head), &[list, place]) = (app.head(), app.args())
+                && head.op == SeqOp::At
+                && list == of
+            {
+                if found.is_some_and(|found| found != place) || reads.is(self.store, place) {
+                    return None;
+                }
+                found = Some(place);
+                continue;
+            }
+            if t == of || self.store.hidden_pred(node).is_some() {
+                return None;
+            }
+            todo.extend(Store::<K>::parts(node));
+        }
+        found
+    }
+
+    /// The terms that `holds` sets beside `of` for a member of a list, each for the
+    /// member at the place `at` of that list.
+    fn drawn_at(
+        &mut self,
+        (of, holds): (TermId, TermId),
+        at: TermId,
+    ) -> Result<Vec<TermId>, Unanswered> {
+        let own = [of];
+        let mut reads = Reads::of(&own);
+        let mut found = Vec::new();
+        let mut seen = HashSet::new();
+        let mut todo = vec![(holds, true)];
+        while let Some((t, is_so)) = todo.pop() {
+            if !reads.is(self.store, t) || !seen.insert((t, is_so)) {
+                continue;
+            }
+            let node = self.store.get(t).node.clone();
+            if let Node::Every(every) = &node
+                && let Some(app) = self.store.app(every.set())
+                && let (Symbol::Seq(head), &[list]) = (app.head(), app.args())
+                && matches!(head.op, SeqOp::Members(_))
+            {
+                let item = self.store.seq_built(head.sort, SeqOp::At, &[list, at]);
+                let there = self.store.subst(every.body(), every.var(), item)?;
+                let around = self.open.clone();
+                self.open.push(of);
+                found.extend(self.beside_where(of, (there, is_so))?);
+                self.open = around;
+            }
+            let is_so = is_so != matches!(node, Node::Not(_));
+            let parts = Store::<K>::parts(&node).into_iter();
+            todo.extend(parts.map(|part| (part, is_so)));
+        }
+        Ok(found)
+    }
+
     /// The terms that `holds` sets beside `of`, which read no part that is open and no
     /// variable bound in `holds`.
     fn beside(&mut self, of: TermId, holds: TermId) -> Result<Vec<TermId>, Unanswered> {
+        self.beside_where(of, (holds, true))
+    }
+
+    /// The same, of what is to hold or to fail.
+    fn beside_where(
+        &mut self,
+        of: TermId,
+        (said, is_so): (TermId, bool),
+    ) -> Result<Vec<TermId>, Unanswered> {
         let open = self.open.clone();
         let (own, mut all) = ([of], Reads::of(&open));
         let mut reads = Reads::of(&own);
         let mut found: Vec<TermId> = Vec::new();
         let mut seen = HashSet::new();
-        let mut todo = vec![self.store.read_made(holds)?];
-        while let Some(t) = todo.pop() {
-            if !seen.insert(t) || !reads.is(self.store, t) {
+        // Each term with whether it is to hold.
+        let mut todo = vec![(self.store.read_made(said)?, is_so)];
+        while let Some((t, is_so)) = todo.pop() {
+            if !seen.insert((t, is_so)) || !reads.is(self.store, t) {
                 continue;
             }
             let node = self.store.get(t).node.clone();
@@ -642,11 +929,11 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
                     self.paired((of, b), a, &mut reads, &mut pairs)?;
                 }
                 Node::AtMost(at_most) => {
-                    for bound in [&at_most.sides().holds, &at_most.sides().fails] {
-                        let is_own = |t: &TermId| *t == of;
-                        if let Some((_, sum)) = bounded(bound, &is_own)? {
-                            pairs.push(self.store.num(sum));
-                        }
+                    let sides = at_most.sides();
+                    let bound = if is_so { &sides.holds } else { &sides.fails };
+                    let is_own = |t: &TermId| *t == of;
+                    if let Some((_, sum)) = bounded(bound, &is_own)? {
+                        pairs.push(self.store.num(sum));
                     }
                 }
                 _ => {}
@@ -659,7 +946,9 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
                     found.push(term);
                 }
             }
-            todo.extend(Store::<K>::parts(&node).into_iter().rev());
+            let is_so = is_so != matches!(node, Node::Not(_));
+            let parts = Store::<K>::parts(&node).into_iter().rev();
+            todo.extend(parts.map(|part| (part, is_so)));
         }
         found.truncate(STATED);
         Ok(found)
