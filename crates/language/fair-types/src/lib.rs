@@ -840,6 +840,14 @@ impl SignedFiles {
         asks::Asking::said(self.records(), self.types(), ty)
     }
 
+    /// Each part of a value of `ty` that is of a type it stands inside a value
+    /// of, where [`SignedFiles::said_of`] stops, asked of a finished design:
+    /// none of a type that says nothing of its values.
+    #[must_use]
+    pub fn again_of(&self, ty: TyId) -> Vec<asks::Again> {
+        asks::Asking::again_of(self.records(), self.types(), ty)
+    }
+
     /// Whether the record or enum `of` holds itself, or another that does,
     /// at types that grow without end, as `nest[T]` with a field of type
     /// `nest[list[T]]`.

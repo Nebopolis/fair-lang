@@ -222,6 +222,11 @@ impl<V: TyVar> Makes<V> for Types<V> {
         if let Some(known) = self.known(&kind) {
             return known;
         }
+        // A type made of one that a reader noted would be read in no layer over this.
+        assert!(
+            self.0.own().noted.is_empty(),
+            "a table that is read is built no more"
+        );
         let id = StageId::mint(TypeMint::TOKEN, &mut self.0.own_mut().kinds, kind.clone());
         self.0.own_mut().index.insert(kind, id);
         id

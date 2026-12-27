@@ -9,7 +9,7 @@ use fair_syntax::NodeRef;
 
 use fair_names::symbols::{FieldId, Group as _, VariantId};
 use fair_terms::{Logic, ReadBy};
-use fair_types::asks::{Among, Ask, PartStep, RefineId, Said};
+use fair_types::asks::{Again, Among, Ask, PartStep, RefineId, Said};
 use fair_types::kind::TyId;
 use fair_value::{Interim, NoValue, Value};
 
@@ -30,6 +30,8 @@ enum AskedOf<'a> {
     Refinement(RefineId),
     /// That it is one of these variants.
     Among(&'a [VariantId]),
+    /// That it is of this type.
+    Type(TyId),
     /// Each of these, at its own path from the part.
     Each(&'a [Says]),
 }
@@ -45,6 +47,8 @@ pub(super) enum Says {
     Among(Among),
     /// A refinement of a part of it.
     Asks(Ask),
+    /// That a part of it is of a type it stands inside a value of.
+    Again(Again),
 }
 
 impl Says {
@@ -53,6 +57,7 @@ impl Says {
         match self {
             Says::Among(among) => &among.path,
             Says::Asks(ask) => &ask.path,
+            Says::Again(again) => &again.path,
         }
     }
 
@@ -70,6 +75,7 @@ impl Says {
                 refine: ask.refine,
                 path,
             }),
+            Says::Again(again) => Says::Again(Again { ty: again.ty, path }),
         };
         Some((*step, rest))
     }
@@ -83,7 +89,7 @@ impl Says {
     /// What it is given as, of a value of its type.
     pub(super) fn given(&self) -> GivenOf {
         match self {
-            Says::Among(_) => GivenOf::Held(self.of_members()),
+            Says::Among(_) | Says::Again(_) => GivenOf::Held(self.of_members()),
             Says::Asks(ask) => GivenOf::Asks(ask.refine, self.of_members()),
         }
     }
@@ -754,7 +760,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// Each thing `ty` says of a value of it, but for a refinement being
-    /// read, whose reading would ask it again.
+    /// read, whose reading would ask it again. Of a part that is of a type it
+    /// stands inside a value of, it tells nothing: [`Session::says_all`] asks
+    /// that of a known value, which has an end.
     pub(super) fn says(&self, ty: TyId) -> Vec<Says> {
         let Said { among, refines } = self.model.signed().said_of(ty);
         let asks = (refines.into_iter()).filter(|ask| !self.refining.contains(&ask.refine));
@@ -787,6 +795,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let asked = match says {
             Says::Among(among) => AskedOf::Among(&among.variants),
             Says::Asks(ask) => AskedOf::Refinement(ask.refine),
+            Says::Again(again) => AskedOf::Type(again.ty),
         };
         let on = (says.path(), asked, at);
         let parts = if says.of_members() {
@@ -836,8 +845,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let holds = self.said_by_part(value, ty, &said, at, w)?;
             return Meant::answer_truth(holds, truth_ty, w);
         }
+        let mut said = self.says(ty);
+        if value.whole().is_some() {
+            let again = self.model.signed().again_of(ty);
+            said.extend(again.into_iter().map(Says::Again));
+        }
         let (among, asks): (Vec<Says>, Vec<Says>) =
-            (self.says(ty).into_iter()).partition(|says| matches!(says, Says::Among(_)));
+            (said.into_iter()).partition(|says| matches!(says, Says::Among(_)));
         let every = |s: &mut Self, said: &[Says], w: &mut W| {
             let each = (said.iter()).map(|says| s.says_of(value, ty, says, at, w));
             let each = each.collect::<Result<Vec<_>, Why>>()?;
@@ -889,6 +903,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         match asked {
             AskedOf::Refinement(refine) => self.refinement(refine, part.clone(), w),
             AskedOf::Among(variants) => self.among(part, variants, ty, w),
+            AskedOf::Type(of) => self.of_type(part, of, at, w)?.into_truth(w),
             AskedOf::Each(said) if self.says(ty) == said => {
                 self.of_type(part, ty, at, w)?.into_truth(w)
             }
