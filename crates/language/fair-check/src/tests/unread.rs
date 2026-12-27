@@ -142,8 +142,9 @@ fn a_step_that_rests_on_an_error_joins_no_run_of_another_machine_and_asks_no_rul
             machine m over own.s on ev initial a terminal d otherwise stay\n    \
             a on go → b\n    b on go when own.open → d\n  \
             rule r_told for m must then own.s = b ⇒ ¬ Feed.told(1)\n\
+            var seen: int\neffect note(n: int) writes seen\n  rule r_note must then seen' = n\n\
             machine w over other.s on ev2 initial one terminal two otherwise stay\n  \
-            one on turn when {guard} → two\n"
+            one on turn when {guard} → two do note(1)\n"
         ))
     };
     let count = |found: &[String], code: &str| found.iter().filter(|one| *one == code).count();
@@ -153,5 +154,5 @@ fn a_step_that_rests_on_an_error_joins_no_run_of_another_machine_and_asks_no_rul
     let failed = beside("nothing_here");
     assert_eq!(count(&failed, "machines.no_end"), 1, "{failed:?}");
     assert_eq!(count(&failed, "machines.end_undecided"), 1, "{failed:?}");
-    assert_eq!(count(&failed, "steps.undecided"), 0, "{failed:?}");
+    assert_eq!(count(&failed, "steps.undecided"), 1, "{failed:?}");
 }
