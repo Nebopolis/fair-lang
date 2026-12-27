@@ -1625,6 +1625,11 @@ impl<'m> StepRef<'m> {
             .or(self.step.on.as_ref().err())
     }
 
+    /// Whether what it takes, where it goes or what it writes is not known for an error.
+    fn rests_on_error(&self) -> bool {
+        self.failure().is_some() || self.step.writes.is_unread()
+    }
+
     /// Whether a case above it takes every input it would.
     #[must_use]
     pub fn shadowed(&self) -> bool {
@@ -2044,6 +2049,12 @@ impl<'m> StepRef<'m> {
         };
         // An op that `otherwise refuse` answers takes no step.
         if self.refuses() && self.step.by == StepBy::Otherwise {
+            return false;
+        }
+        // The error of a step is told. A rule beside its machine that names no place does not
+        // rest on it.
+        let is_own = held.of == Some(self.machine.of.machine);
+        if self.rests_on_error() && !is_own && held.reads.places().is_none() {
             return false;
         }
         let asked = match held.over.across() {

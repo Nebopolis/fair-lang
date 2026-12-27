@@ -202,10 +202,17 @@ record Holding {
     )
     ∨ (self.changes_many(step, stated) ∧ ¬ self.asks_of_two(step, stated))
   )
+  op is_beside_an_error(self, step: Step, stated: StatedRule) → bool = (
+    step.rests_on_an_error() ∧ ¬ self.is_own(stated) ∧ stated.reads is everything
+  )
   op asks(self, step: Step, stated: StatedRule) → bool = (
     match stated.route.held_depth()
     | @depth when (
-      depth ≠ none ∧ self.holds(stated) ∧ ¬ step.is_no_step() ∧ ¬ self.is_gone(step, stated)
+      depth ≠ none
+      ∧ self.holds(stated)
+      ∧ ¬ step.is_no_step()
+      ∧ ¬ self.is_gone(step, stated)
+      ∧ ¬ self.is_beside_an_error(step, stated)
     ) → (
       match held_when(depth, stated.route.rule.on ≠ [], stated.named_events(self.held))
       | HeldWhen.state → self.leaves_changed(step, stated)
@@ -287,9 +294,22 @@ rule r_a_state_rule_is_asked_after_each_step_that_may_break_it must then (
         stated.is_over_one_state()
         ∧ ¬ step.is_no_step()
         ∧ ¬ step.exits()
-        ∧ ¬ step.writes.is_unread()
+        ∧ ¬ step.rests_on_an_error()
         ∧ step.writes.meets(stated.reads)
         ⇒ holding.asks(step, stated)
+      )
+    )
+  )
+)
+rule r_a_step_that_rests_on_an_error_asks_no_rule_beside_that_names_no_place must then (
+  ∀ holding ∈ Holding
+  · (
+    ∀ stated ∈ StatedRule
+    · (
+      ∀ step ∈ holding.model.steps
+      · (
+        step.rests_on_an_error() ∧ ¬ holding.is_own(stated) ∧ stated.reads is everything
+        ⇒ ¬ holding.asks(step, stated)
       )
     )
   )
@@ -304,7 +324,7 @@ rule r_what_the_calls_of_an_exit_write_is_asked_of_all_it_leaves must then (
         stated.is_over_one_state()
         ∧ step.exits()
         ∧ ¬ holding.is_gone(step, stated)
-        ∧ ¬ step.writes.is_unread()
+        ∧ ¬ step.rests_on_an_error()
         ∧ step.writes.meets(stated.reads)
         ⇒ holding.asks(step, stated)
       )
@@ -327,7 +347,7 @@ rule r_a_rule_of_one_of_many_is_asked_where_the_calls_of_a_step_write_the_many m
             ∧ stated.reads.reads_instance()
             ∧ ¬ step.is_no_step()
             ∧ ¬ holding.is_gone(step, stated)
-            ∧ ¬ step.writes.is_unread()
+            ∧ ¬ step.rests_on_an_error()
             ∧ step.writes.meets_place(many)
             ⇒ holding.asks(step, stated) ∨ holding.asks_of_two(step, stated)
           )
@@ -381,7 +401,7 @@ rule r_a_rule_of_one_of_many_is_asked_where_another_machine_changes_one must the
             ∧ ¬ step.is_no_step()
             ∧ ¬ holding.is_gone(step, stated)
             ∧ ¬ holding.is_own(stated)
-            ∧ ¬ step.writes.is_unread()
+            ∧ ¬ step.rests_on_an_error()
             ∧ holding.writes_member(step)
             ∧ holding.model.collection = many
             ⇒ holding.asks(step, stated) ∨ holding.asks_of_two(step, stated)

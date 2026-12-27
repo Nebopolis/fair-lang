@@ -514,6 +514,7 @@ rule r_a_held_event_rule_is_asked_where_its_event_is_seen must then (
           holding.holds(stated)
           ∧ ¬ step.is_no_step()
           ∧ ¬ holding.is_gone(step, stated)
+          ∧ ¬ holding.is_beside_an_error(step, stated)
           ∧ stated.route.rule.on ≠ []
           ∧ one ∈ stated.named_events(holding.held)
           ⇒ holding.asks(step, stated)
@@ -532,6 +533,7 @@ rule r_a_step_rule_of_no_event_is_asked_across_each_step must then (
         holding.holds(stated)
         ∧ ¬ step.is_no_step()
         ∧ ¬ holding.is_gone(step, stated)
+        ∧ ¬ holding.is_beside_an_error(step, stated)
         ∧ (step.exits() ⇒ step.writes.meets(stated.reads))
         ∧ stated.route.rule.on = []
         ∧ stated.route.held_depth() = ReadDepth.step

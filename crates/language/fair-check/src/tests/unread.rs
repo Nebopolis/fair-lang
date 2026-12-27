@@ -128,3 +128,30 @@ fn an_error_is_told_where_it_is_and_by_what_rests_on_it_and_by_no_machine_beside
     let written = beside_a_machine(" do note(1)", reads);
     assert!(left.len() < written.len(), "{left:?} {written:?}");
 }
+
+#[test]
+fn a_step_that_rests_on_an_error_joins_no_run_of_another_machine_and_asks_no_rule_beside() {
+    let beside = |guard: &str| {
+        found(&format!(
+            "use std.observed\nenum st = a | b | d\nenum ev = go\nenum at = one | two\n\
+            enum ev2 = turn\nrecord box {{ s: st, open: bool }}\nrecord other {{ s: at }}\n\
+            interface Feed\n  op told(n: int)\n\
+            component feed\n  via observed.outside\ncomponent user\n  via observed.outside\n\
+            flow user → desk {{ go }}\nflow desk → feed {{ Feed.told }}\n\
+            component desk\n  var own: box\n  \
+            machine m over own.s on ev initial a terminal d otherwise stay\n    \
+            a on go → b\n    b on go when own.open → d\n  \
+            rule r_told for m must then own.s = b ⇒ ¬ Feed.told(1)\n\
+            machine w over other.s on ev2 initial one terminal two otherwise stay\n  \
+            one on turn when {guard} → two\n"
+        ))
+    };
+    let count = |found: &[String], code: &str| found.iter().filter(|one| *one == code).count();
+    let sound = beside("1 > 0");
+    assert_eq!(count(&sound, "machines.no_end"), 1, "{sound:?}");
+    // Only a run shows that `m` may never end, and only what is asked of `w` rests on the error.
+    let failed = beside("nothing_here");
+    assert_eq!(count(&failed, "machines.no_end"), 1, "{failed:?}");
+    assert_eq!(count(&failed, "machines.end_undecided"), 1, "{failed:?}");
+    assert_eq!(count(&failed, "steps.undecided"), 0, "{failed:?}");
+}
