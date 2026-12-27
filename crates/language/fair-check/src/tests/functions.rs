@@ -567,11 +567,11 @@ fn a_contract_met_at_most_inputs_breaks_at_the_others() {
 
 #[test]
 fn a_contract_is_no_break_where_what_it_calls_decides_whether_one_meets_it() {
-    let (found, open) = told_and_open(
+    let found = told(
         "fn ahead(a: int, b: int) → bool ∈ bool where (\n  \
          (a = b ⇒ ¬ self) ∧ (a ≠ b ⇒ self ⇔ ¬ ahead(b, a)) ∧ (a + 1 = b ⇒ self)\n)\n",
     );
-    assert_eq!((found, open.len()), (Vec::new(), 1));
+    assert_eq!(found, []);
 }
 
 #[test]

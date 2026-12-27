@@ -603,7 +603,7 @@ impl<K: Clone + Eq + Hash> Reader<'_, K> {
         if let Some(&seen) = memo.get(&(open, closed)) {
             return seen;
         }
-        // Where the question's models have read all they may, reading more is sound.
+        // Once the work is spent each counts as read, which owes more, never less.
         self.from.budget.read(1);
         if self.from.budget.spent() {
             return true;
