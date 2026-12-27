@@ -3498,12 +3498,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
             |[one, of]| one.member(of, common, held_ty),
             |s, [value, held], w| {
                 let sort = s.sort_of(held.ty, w)?;
-                let Common::Fields {
-                    at: common_ty,
-                    fields,
-                } = common
-                else {
-                    let element = s.element_of(held.ty)?;
+                let element = s.element_of(held.ty)?;
+                let is_one = s.one_sort(value.ty, element)?;
+                let by_fields = match common {
+                    Common::Fields { at, fields } if !is_one => Some((at, fields)),
+                    _ => None,
+                };
+                let Some((common_ty, fields)) = by_fields else {
                     let value = s.fitted_to(value, element, w)?;
                     let (value, held) = (s.value(value, w)?, s.value(held, w)?);
                     return Ok(w.member(value, held, &sort));

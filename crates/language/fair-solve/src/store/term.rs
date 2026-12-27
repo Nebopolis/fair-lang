@@ -1,6 +1,7 @@
 //! The store of terms: each built once, by constructors that fold what is
 //! already decided, so a term's place is its identity.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::hash::Hash;
 
@@ -102,6 +103,8 @@ pub(crate) struct Store<K> {
     terms: Arena<Entry>,
     /// How many terms were asked for, each made or found made before.
     built: u64,
+    /// How many terms models were asked the value of since a question last counted them.
+    pub(crate) valued: Cell<u64>,
     index: HashMap<Node, TermId>,
     keys: HashMap<K, usize>,
     /// The key at each place `keys` gives.
@@ -220,6 +223,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
         Store {
             terms: Arena::new(),
             built: 0,
+            valued: Cell::new(0),
             index: HashMap::new(),
             keys: HashMap::new(),
             placed: Vec::new(),
@@ -1186,6 +1190,15 @@ impl<K: Clone + Eq + Hash> Store<K> {
         }
     }
 
+    /// `t`, or where it says a few things of each member of a set, each of those.
+    pub(crate) fn each_of(&mut self, t: TermId) -> Vec<TermId> {
+        let Node::Every(forms::Every { set, var, body }) = self.get(t).node else {
+            return vec![t];
+        };
+        let parts = self.conjuncts(body).into_iter();
+        parts.map(|part| self.every(set, var, part)).collect()
+    }
+
     pub(crate) fn implies(&mut self, a: TermId, b: TermId) -> TermId {
         let not_a = self.not(a);
         self.or([not_a, b])
@@ -1211,6 +1224,55 @@ impl<K: Clone + Eq + Hash> Store<K> {
             return self.or([one, two]);
         }
         self.intern(Node::Ite(forms::Ite([cond, then, other])))
+    }
+
+    /// `t` with each read of a value that is made, or of a choice of one, as what it is
+    /// made of. A term to look at: no fact of the read stands on it.
+    pub(crate) fn read_made(&mut self, t: TermId) -> Checked<TermId> {
+        let done = HashMap::new();
+        self.rewrite(t, &mut ReadMade { done })
+    }
+
+    /// What `read`, which reads a field or the variant of a data sort, gives of `of`.
+    fn read_of(&mut self, read: FnSym, of: TermId) -> Option<TermId> {
+        let made = self.app(of).and_then(|app| match app.head {
+            Symbol::Make(head) => Some((head.place, app.args.to_vec())),
+            _ => None,
+        });
+        if let Some((place, args)) = made {
+            let data = self.data(self.sort(of))?.clone();
+            if data.tag() == Some(read) {
+                return self.variant_tag(&data, place);
+            }
+            let at = data
+                .variants()
+                .get(place)?
+                .iter()
+                .position(|own| *own == read);
+            if let Some(at) = at {
+                return args.get(at).copied();
+            }
+        } else if let Node::Ite(forms::Ite([cond, then, other])) = self.get(of).node {
+            let (then, other) = (self.read_of(read, then)?, self.read_of(read, other)?);
+            return Some(self.ite(cond, then, other));
+        }
+        self.apply(read, &[of]).ok()
+    }
+
+    /// The choice of [`Self::ite`], where a choice in it by the same truth is made.
+    pub(crate) fn choice(&mut self, cond: TermId, then: TermId, other: TermId) -> TermId {
+        let not = self.not(cond);
+        let made = |store: &Store<K>, of: TermId, holds: bool| match &store.get(of).node {
+            Node::Ite(forms::Ite([by, a, b])) if *by == cond => Some(if holds { *a } else { *b }),
+            Node::Ite(forms::Ite([by, a, b])) if *by == not => Some(if holds { *b } else { *a }),
+            _ => None,
+        };
+        match (made(self, then, true), made(self, other, false)) {
+            (None, None) => self.ite(cond, then, other),
+            (then_in, other_in) => {
+                self.choice(cond, then_in.unwrap_or(then), other_in.unwrap_or(other))
+            }
+        }
     }
 
     /// A numeric term as a sum.
@@ -2724,6 +2786,33 @@ impl<K: Clone + Eq + Hash> Rewrite<K> for Subst {
         }
         let unread = |own: usize| !store.get(t).free.contains(&own);
         store.local_of(self.var).is_some_and(unread).then_some(t)
+    }
+
+    fn head(&mut self, _: &mut Store<K>, head: Symbol) -> Symbol {
+        head
+    }
+
+    fn done(&mut self) -> &mut HashMap<TermId, TermId> {
+        &mut self.done
+    }
+}
+
+/// Each read of a value that is made as what it is made of.
+struct ReadMade {
+    done: HashMap<TermId, TermId>,
+}
+
+impl<K: Clone + Eq + Hash> Rewrite<K> for ReadMade {
+    fn whole(&mut self, store: &mut Store<K>, t: TermId) -> Option<TermId> {
+        let app = store.app(t)?;
+        let (Symbol::Fn(f), &[of]) = (app.head, &*app.args) else {
+            return None;
+        };
+        if !store.reads_data(f) {
+            return None;
+        }
+        let of = store.rewrite(of, self).ok()?;
+        store.read_of(f, of)
     }
 
     fn head(&mut self, _: &mut Store<K>, head: Symbol) -> Symbol {

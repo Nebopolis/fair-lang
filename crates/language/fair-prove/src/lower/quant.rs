@@ -8,13 +8,14 @@ use std::rc::Rc;
 use fair_interp::interp::handles::{AskedOfText, CallAt, Calling, Entity, Given, ReadOpen};
 use fair_interp::interp::theory::{Theory, World};
 use fair_solve::{
-    AnySort, BoolS, Collection, Data, Engine, FnSym, IntS, SeqS, SetFiltered, SetS,
+    AnySort, BoolS, Collection, Data, Engine, FnSym, IntS, ReadsOf, SeqS, SetFiltered, SetS,
     Sort as SolverSort, Sorted, Stated, Sx, Term, Unfolds,
 };
 
 use super::natives::{Callee, Func, Function, Native};
 use super::{
-    Fault, Lowered, NoTerm, Pass, Scope, SolverKey, Solving, Sort, Source, Texts, Truth, Value,
+    Case, Fault, Lowered, NoTerm, Pass, Scope, SolverKey, Solving, Sort, Source, Texts, Truth,
+    Value,
 };
 
 /// What a binder ranges over: members written out one by one, the members
@@ -69,6 +70,10 @@ struct Picks<'m, 's> {
     element: Sort<'m, 's>,
 }
 
+/// What the body of a binder was given, its core and its nested asks, each with what it
+/// is where it is given around.
+type Gathered<'m, 's> = ([Sx<'s, BoolS>; 2], [Source<'m>; 2]);
+
 /// Accumulator for guarded tuple expansion over a finite superset.
 struct GuardedTuples<'m, 's> {
     bound: Vec<Value<'m, 's>>,
@@ -107,7 +112,7 @@ impl<'m, 's> Solving<'m, '_, 's> {
         of: SolverSort<'s>,
         body: impl FnOnce(&mut Self, Term<'s>) -> Truth<'m, 's>,
     ) -> Truth<'m, 's> {
-        let ([core_given, nested_given, holds], ()) =
+        let ([core_given, nested_given, holds], from) =
             Engine::<SolverKey>::every_each(self, set, |w, member| {
                 w.bodies.push(Scope::default());
                 w.members.push((member, of));
@@ -115,18 +120,27 @@ impl<'m, 's> Solving<'m, '_, 's> {
                 w.members.pop();
                 let inner = w.bodies.pop().unwrap_or_default();
                 let holds = holds?;
-                let (core, nested) = inner.premises(w.scope())?;
-                let core_given = w.engine.and(&core);
-                let nested_given = w.engine.and(&nested);
-                Ok::<_, NoTerm<'m>>(([core_given, nested_given, holds], ()))
+                let ([core_given, nested_given], from) = w.gathered(inner)?;
+                Ok::<_, NoTerm<'m>>(([core_given, nested_given, holds], from))
             })?;
-        if self.engine.const_truth(core_given) != Some(true) {
-            self.give(Source::Built, Ok(core_given));
-        }
-        if self.engine.const_truth(nested_given) != Some(true) {
-            self.give(Source::NestedBuilt, Ok(nested_given));
-        }
+        self.give_gathered([core_given, nested_given], from);
         Ok(holds)
+    }
+
+    /// What the body of a binder was given in `inner`.
+    fn gathered(&mut self, inner: Scope<'m, 's>) -> Result<Gathered<'m, 's>, NoTerm<'m>> {
+        let [(core, from), (nested, nested_from)] = inner.premises(self.scope())?;
+        let givens = [self.engine.and(&core), self.engine.and(&nested)];
+        Ok((givens, [from, nested_from]))
+    }
+
+    /// Gives around a binder what its body was given.
+    fn give_gathered(&mut self, givens: [Sx<'s, BoolS>; 2], from: [Source<'m>; 2]) {
+        for (given, from) in givens.into_iter().zip(from) {
+            if self.engine.const_truth(given) != Some(true) {
+                self.give(from, Ok(given));
+            }
+        }
     }
 
     /// The places of `list`: the ints from 0 to its length less one.
@@ -293,7 +307,7 @@ impl<'m, 's> Solving<'m, '_, 's> {
     pub(super) fn superset_of(&self, set: Sx<'s, SetS>) -> Option<Vec<Term<'s>>> {
         let (case, cands) = self.set_superset.get(&set)?;
         if let Some(req) = case
-            && !self.cases.contains(req)
+            && !self.is_under(*req)
         {
             return None;
         }
@@ -311,7 +325,7 @@ impl<'m, 's> Solving<'m, '_, 's> {
             && cands.len() <= MAX_SUPERSET
             && self.engine.set_items(out).is_none()
         {
-            let case = self.cases.last().copied();
+            let case = self.cases.last().map(|case| case.whole);
             self.set_superset.insert(out, (case, cands));
         }
     }
@@ -382,7 +396,7 @@ impl<'m, 's> Solving<'m, '_, 's> {
         if !self.members.is_empty() || self.engine.set_items(out).is_some() || branches.is_empty() {
             return;
         }
-        let outer_case = self.cases.last().copied();
+        let outer_case = self.cases.last().map(|case| case.whole);
         let mut merged: Vec<Term<'s>> = Vec::new();
         for (when, value) in branches {
             let Ok(branch_set) = value.narrow::<Sx<'s, SetS>>() else {
@@ -397,7 +411,7 @@ impl<'m, 's> Solving<'m, '_, 's> {
                 };
                 let valid = match req {
                     None => true,
-                    Some(req) => self.cases.contains(req) || *req == branch_case,
+                    Some(req) => self.is_under(*req) || *req == branch_case,
                 };
                 if !valid {
                     return;
@@ -887,17 +901,10 @@ impl<'m, 's> Solving<'m, '_, 's> {
             w.members.pop();
             let inner = w.bodies.pop().unwrap_or_default();
             let pred = pred?;
-            let (core, nested) = inner.premises(w.scope())?;
-            let core_given = w.engine.and(&core);
-            let nested_given = w.engine.and(&nested);
-            Ok::<_, NoTerm<'m>>(([core_given, nested_given, pred], ()))
+            let ([core_given, nested_given], from) = w.gathered(inner)?;
+            Ok::<_, NoTerm<'m>>(([core_given, nested_given, pred], from))
         })?;
-        if self.engine.const_truth(counted.core_given) != Some(true) {
-            self.give(Source::Built, Ok(counted.core_given));
-        }
-        if self.engine.const_truth(counted.nested_given) != Some(true) {
-            self.give(Source::NestedBuilt, Ok(counted.nested_given));
-        }
+        self.give_gathered([counted.core_given, counted.nested_given], counted.rest);
         Ok(Lowered::of(counted.count, sort))
     }
 
@@ -909,7 +916,7 @@ impl<'m, 's> Solving<'m, '_, 's> {
         set: Sx<'s, SetS>,
         of: SolverSort<'s>,
         body: impl FnOnce(&mut Self, Term<'s>) -> Truth<'m, 's>,
-    ) -> Result<SetFiltered<'s, ()>, NoTerm<'m>> {
+    ) -> Result<SetFiltered<'s, [Source<'m>; 2]>, NoTerm<'m>> {
         Engine::<SolverKey>::set_filter(self, set, |w, elem| {
             w.bodies.push(Scope::default());
             w.members.push((elem, of));
@@ -917,10 +924,8 @@ impl<'m, 's> Solving<'m, '_, 's> {
             w.members.pop();
             let inner = w.bodies.pop().unwrap_or_default();
             let pred = pred?;
-            let (core, nested) = inner.premises(w.scope())?;
-            let core_given = w.engine.and(&core);
-            let nested_given = w.engine.and(&nested);
-            Ok::<_, NoTerm<'m>>(([core_given, nested_given, pred], ()))
+            let ([core_given, nested_given], from) = w.gathered(inner)?;
+            Ok::<_, NoTerm<'m>>(([core_given, nested_given, pred], from))
         })
     }
 
@@ -936,12 +941,7 @@ impl<'m, 's> Solving<'m, '_, 's> {
         let built = self.filtered(set, elem_sort, |w, elem| {
             body(w, &[Ok(Lowered::of(elem, of))])
         })?;
-        if self.engine.const_truth(built.core_given) != Some(true) {
-            self.give(Source::Built, Ok(built.core_given));
-        }
-        if self.engine.const_truth(built.nested_given) != Some(true) {
-            self.give(Source::NestedBuilt, Ok(built.nested_given));
-        }
+        self.give_gathered([built.core_given, built.nested_given], built.rest);
         let trivial = self.engine.const_truth(built.within) == Some(true)
             && self.engine.const_truth(built.exact) == Some(true);
         if !trivial {
@@ -1363,7 +1363,7 @@ impl<'m, 's> Solving<'m, '_, 's> {
     fn uncased<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
         let cases = std::mem::take(&mut self.cases);
         let around = self.around.len();
-        self.around.extend(cases.last());
+        self.around.extend(cases.last().map(|case| case.whole));
         let read = read(self);
         self.around.truncate(around);
         self.cases = cases;
@@ -1424,7 +1424,7 @@ impl<'m, 's> Solving<'m, '_, 's> {
             w.members.clear();
             let inner = w.bodies.pop().unwrap_or_default();
             let Stated { holds, triggers } = stated?;
-            let premise = inner.premise(w.scope())?;
+            let (premise, _) = inner.premise(w.scope())?;
             let given = w.engine.and(&premise);
             let holds = w.engine.and(&[given, holds]);
             Ok::<_, NoTerm<'m>>((Stated { holds, triggers }, ()))
@@ -1492,14 +1492,48 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         let Ok(test) = test else {
             return read(self);
         };
-        let joined = match self.cases.last() {
-            Some(&around) => self.engine.and(&[around, test]),
+        let around = self.cases.last().copied();
+        let mut joined = |around| match around {
+            Some(around) => self.engine.and(&[around, test]),
             None => test,
         };
-        self.cases.push(joined);
+        let whole = joined(around.map(|around| around.whole));
+        let own = Some(joined(around.and_then(|around| around.own)));
+        self.cases.push(Case { whole, own });
         let read = read(self);
         self.cases.pop();
         read
+    }
+
+    /// What the domain defines while it reads what is asked of a value is so whatever
+    /// that value is, and so is what it is given that reads nothing of it.
+    fn under_asked<T>(
+        &mut self,
+        (test, value): (Truth<'m, 's>, &Value<'m, 's>),
+        read: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let Ok(test) = test else {
+            return read(self);
+        };
+        let sought = value.as_ref().ok().map(Lowered::term);
+        let sought = sought.and_then(|value| ReadsOf::variable(self.engine, value));
+        let sought = std::mem::replace(&mut self.sought, sought);
+        let around = self.cases.last().copied();
+        let whole = match around {
+            Some(around) => self.engine.and(&[around.whole, test]),
+            None => test,
+        };
+        let own = around.and_then(|around| around.own);
+        self.cases.push(Case { whole, own });
+        let read = read(self);
+        self.cases.pop();
+        self.sought = sought;
+        read
+    }
+
+    fn is_stated(&mut self, value: &Value<'m, 's>) -> bool {
+        let term = value.as_ref().ok().map(Lowered::term);
+        term.and_then(|term| self.reads_sought(term)) == Some(false)
     }
 
     /// A place's own facts hold at goal level, outside any case test,
@@ -1524,7 +1558,7 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
     }
 
     fn is_spent(&self) -> bool {
-        self.engine.built() > self.share.work
+        self.engine.built() > self.share.building
     }
 
     fn nested_ask<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
@@ -1795,14 +1829,14 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
             w.members.pop();
             let inner = w.bodies.pop().unwrap_or_default();
             let res = res?;
-            let premise = inner.premise(w.scope())?;
+            let (premise, from) = inner.premise(w.scope())?;
             let given = w.engine.and(&premise);
-            Ok::<_, NoTerm<'m>>(([given, res], ()))
+            Ok::<_, NoTerm<'m>>(([given, res], from))
         });
         self.cases = outer_cases;
         self.members = outer_members;
-        let ([all_given, all_holds], ()) = built?;
-        self.give(Source::Built, Ok(all_given));
+        let ([all_given, all_holds], from) = built?;
+        self.give(from, Ok(all_given));
         self.give(Source::Built, Ok(all_holds));
         Ok(Ranging::Members {
             set,

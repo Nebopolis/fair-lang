@@ -70,7 +70,8 @@ fn cone<K: Clone + Eq + Hash>(store: &Store<K>, t: TermId) -> HashSet<TermId> {
 }
 
 /// The places in `untold` of the givens the model breaks, and of those it
-/// does not value: a law is valued by no model.
+/// does not value: a law is valued by no model, and what is said of every value of a
+/// sort is not where it holds of the few that the model gives.
 fn failing<K: Clone + Eq + Hash>(
     store: &Store<K>,
     untold: &[Untold],
@@ -84,9 +85,9 @@ fn failing<K: Clone + Eq + Hash>(
             _ => eval.of::<BoolS>(one.holds).ok(),
         };
         match value {
-            Some(true) => {}
+            Some(true) if !store.contains_universe(one.holds) => {}
             Some(false) => broken.push(at),
-            None => unvalued.push(at),
+            Some(true) | None => unvalued.push(at),
         }
     }
     (broken, unvalued)

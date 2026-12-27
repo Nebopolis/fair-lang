@@ -931,6 +931,7 @@ impl Valuation {
         apart.views.extend(reads.owed(from.store, conflicts));
         computed.retain(|row| reads.term(row.app));
         let differs = (from.tree.theories).differs(from.store, &reader, &out)?;
+        from.budget.read(from.store.valued.take());
         Ok(Read {
             apart,
             computed,
@@ -1204,6 +1205,8 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
         if !closed && matches!(self.store.get(t).node, Node::Every(_) | Node::Product(_)) {
             self.binders.push((t, self.bound.clone()));
         }
+        let valued = &self.store.valued;
+        valued.set(valued.get().saturating_add(1));
         let value = self.evaluate(t);
         if closed {
             self.closed.insert(t, value.clone());
@@ -1313,6 +1316,8 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
         }
         match (head, row.as_slice()) {
             (Symbol::Make(head), _) => self.make(t, head, row),
+            // As the value it is a part of is compared, so that one made of it is that one.
+            (Symbol::Fn(f), [of]) if self.store.reads_data(f) => Ok(self.read_of(f, of)),
             (Symbol::Fn(f), [of]) => {
                 let made = self.made.get(&(f, of.clone())).cloned();
                 Ok(made.unwrap_or_else(|| self.unknown(t)))

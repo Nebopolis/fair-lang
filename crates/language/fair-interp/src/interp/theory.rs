@@ -302,6 +302,25 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
     where
         Self: Sized;
 
+    /// The same where `test` is what is asked of `value`, one that is looked for, which
+    /// may not be so of it.
+    fn under_asked<T>(
+        &mut self,
+        (test, _value): (Self::Truth, &Self::Value),
+        read: impl FnOnce(&mut Self) -> T,
+    ) -> T
+    where
+        Self: Sized,
+    {
+        World::under(self, test, read)
+    }
+
+    /// Whether `value` is one that a value looked for may be read off, so what its type
+    /// says of it is to be given: that is asked where the design makes it.
+    fn is_stated(&mut self, _value: &Self::Value) -> bool {
+        false
+    }
+
     /// That `holds` where the tests of the cases it is read under do, which is what
     /// [`Self::assume`] would take as given here.
     fn where_taken(&mut self, holds: Self::Truth) -> Self::Truth {

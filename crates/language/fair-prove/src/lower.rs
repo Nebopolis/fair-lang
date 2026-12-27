@@ -15,7 +15,7 @@ use fair_interp::interp::handles::{AskedOfText, DataShape, Entity};
 use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::theory::World as _;
 use fair_sema::model::declared::{Declared, kind};
-use fair_solve::{AnySort, Asks, BoolS, Builds, Engine, FnSym, SetS, Sx, Term};
+use fair_solve::{AnySort, Asks, BoolS, Builds, Engine, FnSym, ReadsOf, SetS, Sx, Term};
 
 pub(crate) mod across;
 mod encoding;
@@ -95,9 +95,10 @@ pub(crate) struct Solving<'m, 'e, 's> {
     pass: Pass,
     /// What this pass did with the bodies it may hold.
     holding: Holding,
-    /// The test of each case the interpreter reads the value of now, each
-    /// joined with the tests around it, innermost last.
-    cases: Vec<Sx<'s, BoolS>>,
+    /// The path to each case the interpreter reads the value of now, innermost last.
+    cases: Vec<Case<'s>>,
+    /// What reads the value that is looked for, while what is asked of it is read.
+    sought: Option<ReadsOf<'s>>,
     /// The path of cases around each call whose body the interpreter reads under none,
     /// outermost first.
     around: Vec<Sx<'s, BoolS>>,
@@ -168,6 +169,11 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
     /// The domain the interpreter interprets the goal over.
     pub(crate) fn domain(&mut self) -> &mut Solving<'m, 'e, 's> {
         &mut self.domain
+    }
+
+    /// Whether each body is read in place.
+    pub(crate) fn is_whole(&self) -> bool {
+        self.domain.pass == Pass::Whole
     }
 
     /// Whether the goal is asked the first way, with the least said of it.
@@ -284,7 +290,7 @@ pub(crate) fn solving<'m, T: Settles>(
         Seeks::Answers => total - total / ANSWERS_REST,
     };
     let share = Share::new(first, Texts::Opaque);
-    let (early, spent) = in_passes(within, share, verify_return, &ask);
+    let (early, spent) = in_passes(within, (share, seeks), verify_return, &ask);
     let mut remaining = total - first + spent.left;
     work_budget.set(remaining);
     let is_final = |said: &T| said.settles() && !(seeks == Seeks::Proof && said.breaks());
@@ -296,7 +302,7 @@ pub(crate) fn solving<'m, T: Settles>(
     if spent.has_text && seeks == Seeks::Verdict {
         let part = remaining.div_ceil(FIRST_PART);
         let share = Share::new(part, Texts::Sampled);
-        let (sampled, spent) = in_passes(within, share, verify_return, &ask);
+        let (sampled, spent) = in_passes(within, (share, seeks), verify_return, &ask);
         remaining = remaining - part + spent.left;
         work_budget.set(remaining);
         if is_final(&sampled) || remaining == 0 {
@@ -304,7 +310,7 @@ pub(crate) fn solving<'m, T: Settles>(
         }
     }
     let share = Share::new(remaining, Texts::Read);
-    let (late, spent) = in_passes(within, share, verify_return, &ask);
+    let (late, spent) = in_passes(within, (share, seeks), verify_return, &ask);
     work_budget.set(spent.left);
     late
 }
@@ -317,6 +323,15 @@ const FIRST_PART: u64 = 4;
 /// The part of the work left for the last time where answers are sought, most of
 /// which the first time finds: one in this many.
 const ANSWERS_REST: u64 = 3;
+
+/// The part of the work where answers are sought that the pass with bodies held has:
+/// one in this many.
+const HELD_PART: u64 = 3;
+
+/// The part of its work that a pass where answers are sought may build terms with while
+/// it reads what is asked: one in this many. What takes more leaves too little work to
+/// find one.
+const BUILDING_PART: u64 = 4;
 
 /// How a pass reads what a type asks of a text.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -334,6 +349,8 @@ enum Texts {
 /// The work one pass is given.
 struct Share {
     work: u64,
+    /// How many terms it may build while it reads what is asked.
+    building: u64,
     /// Whether a way of asking the goal ran out of its share of it, so more
     /// could tell more, whatever the ways after it say.
     fell_short: bool,
@@ -347,6 +364,7 @@ impl Share {
     const fn new(work: u64, texts: Texts) -> Self {
         Self {
             work,
+            building: work,
             fell_short: false,
             texts,
             has_text: false,
@@ -378,14 +396,31 @@ struct Spent {
 }
 
 /// What `ask` says in the pass with bodies held, or, where that is not final,
-/// in the one with each read in place, and what came of the work of `share`.
+/// in the one with each read in place, and what came of the work of `share`. Where
+/// answers are sought the first has a part of the work alone, since an answer is read
+/// off only where each body is read in place.
 fn in_passes<'m, T: Settles>(
     within: &'m Interpreted,
-    share: Share,
+    (share, seeks): (Share, Seeks),
     verify_return: &dyn Fn(Declared<'m, kind::CallableDecl>) -> bool,
     ask: &impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
 ) -> (T, Spent) {
     let texts = share.texts;
+    if seeks == Seeks::Answers {
+        let of = |work: u64| Share {
+            building: work / BUILDING_PART,
+            ..Share::new(work, texts)
+        };
+        let first = share.work / HELD_PART;
+        let rest = share.work - first;
+        let (held, _, spent) = asked(within, Pass::Held, of(first), verify_return, ask);
+        let left = spent.left + rest;
+        if held.settles() {
+            return (held, Spent { left, ..spent });
+        }
+        let (whole, _, spent) = asked(within, Pass::Whole, of(left), verify_return, ask);
+        return (whole, spent);
+    }
     let (held, holding, spent) = asked(within, Pass::Held, share, verify_return, ask);
     match holding {
         Holding::Untried => return (held, spent),
@@ -426,6 +461,7 @@ fn asked<'m, T>(
             pass,
             holding: Holding::Untried,
             cases: Vec::new(),
+            sought: None,
             around: Vec::new(),
             members: Vec::new(),
             entities: Vec::new(),
@@ -471,6 +507,17 @@ impl<'s> Builds<'s, SolverKey> for Solving<'_, '_, 's> {
     }
 }
 
+/// The path of cases that something is read under.
+#[derive(Clone, Copy)]
+struct Case<'s> {
+    /// All of it, under which what the interpreter gives there holds.
+    whole: Sx<'s, BoolS>,
+    /// What of it the domain's own definitions there hold under, and all that reads
+    /// nothing of a value that is looked for: all but what is asked of that value. None
+    /// where that is nothing.
+    own: Option<Sx<'s, BoolS>>,
+}
+
 impl<'m, 's> Solving<'m, '_, 's> {
     /// A key of the domain's own, unlike every other.
     fn own_key(&mut self) -> SolverKey {
@@ -496,11 +543,28 @@ impl<'m, 's> Solving<'m, '_, 's> {
                 Source::Built | Source::ImageFilter | Source::ImageInto
             ) {
             Source::NestedBuilt
+        } else if self.nested_depth > 0 && matches!(from, Source::Within { .. }) {
+            Source::Within { is_nested: true }
         } else {
             from
         };
-        let holds = holds.map(|holds| self.cased(holds));
+        let holds = holds.map(|holds| {
+            if !from.is_own() && self.reads_sought(holds.into()) != Some(false) {
+                return self.cased(holds);
+            }
+            match self.cases.last().and_then(|case| case.own) {
+                Some(under) => self.engine.implies(under, holds),
+                None => holds,
+            }
+        });
         self.scope().give(from, holds);
+    }
+
+    /// Whether `term` reads the value that is looked for. None where none is, or where
+    /// what stands for it is no variable.
+    fn reads_sought(&mut self, term: Term<'s>) -> Option<bool> {
+        let sought = self.sought.as_mut()?;
+        Some(sought.reads(self.engine, term))
     }
 
     /// Notes that this pass reads a call whose body it tries to hold.
@@ -511,9 +575,14 @@ impl<'m, 's> Solving<'m, '_, 's> {
     /// `holds` under the innermost path of `cases`.
     fn cased(&mut self, holds: Sx<'s, BoolS>) -> Sx<'s, BoolS> {
         match self.cases.last().copied() {
-            Some(under) => self.engine.implies(under, holds),
+            Some(under) => self.engine.implies(under.whole, holds),
             None => holds,
         }
+    }
+
+    /// Whether the path to one of the cases now read is `test`.
+    fn is_under(&self, test: Sx<'s, BoolS>) -> bool {
+        self.cases.iter().any(|case| case.whole == test)
     }
 
     /// Holds back what the body of a call gave in `held` under no case,

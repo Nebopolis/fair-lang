@@ -537,6 +537,113 @@ fn a_contract_is_answered_by_what_it_says_of_the_value() {
 }
 
 #[test]
+fn a_collection_is_answered_by_what_is_said_of_each_key_of_it() {
+    let given = "use std.sets\nrecord change { removed: set[text], written: map[text, int] }\n\
+        fn stamped(rows: map[text, int], key: text) → int? = \
+        match lookup(rows, key) | none → none | @n → n + 1\n";
+    for contract in [
+        // Under each key, what a map the call takes holds there.
+        "laid(under: map[text, int], top: map[text, int], names: set[text]) → map[text, int] \
+         ∈ map[text, int] where (\n  ∀ key ∈ text\n  · lookup(self, key) = (match key ∈ names \
+         | true → lookup(top, key) | false → lookup(under, key))\n)",
+        // What a function gives of the key.
+        "all_stamped(rows: map[text, int]) → map[text, int] ∈ map[text, int] where (\n  \
+         ∀ key ∈ text · lookup(self, key) = stamped(rows, key)\n)",
+        // Two collections, each a part of the value.
+        "between(was: map[text, int], now: map[text, int]) → change ∈ change where (\n  \
+         (∀ p ∈ text · p ∈ self.removed ⇔ lookup(was, p) ≠ none ∧ lookup(now, p) = none)\n  \
+         ∧ (∀ p ∈ text · (match lookup(now, p) = lookup(was, p) \
+         | true → lookup(self.written, p) = none \
+         | false → lookup(self.written, p) = lookup(now, p)))\n)",
+        // The keys as a set, and what is held under them.
+        "with_key(table: map[text, int], name: text, one: int) → map[text, int] \
+         ∈ map[text, int] where (\n  sets.keys(self) = sets.keys(table) ∪ { name }\n  \
+         ∧ lookup(self, name) = one\n  \
+         ∧ (∀ key ∈ sets.keys(table) · key ≠ name ⇒ lookup(self, key) = lookup(table, key))\n)",
+        // The members of a set, and those of a list.
+        "heavy(rows: list[row]) → set[text] ∈ set[text] where (\n  \
+         ∀ n ∈ text · n ∈ self ⇔ (∃ r ∈ rows · r.id = n ∧ r.at > 9)\n)",
+        "listed(rows: list[row]) → list[text] ∈ list[text] where (\n  \
+         ∀ n ∈ text · n ∈ self ⇔ (∃ r ∈ rows · r.id = n ∧ r.at > 9)\n)",
+    ] {
+        let found = told_and_open(&format!("{given}{ROWS}fn {contract}\n"));
+        assert_eq!(found, (Vec::new(), Vec::new()), "{contract}");
+    }
+}
+
+#[test]
+fn a_contract_reads_the_first_of_a_filtered_list_of_a_type() {
+    let given = "type hash = text where length(self) = 8\nrecord due { node: hash, seen: hash }\n";
+    for contract in [
+        "seen_or(asks: list[due], other: hash) → hash ∈ hash where (\n  \
+         match first(each one ∈ asks where one.node = other · one) \
+         | none → self = other | @one → self = one.seen\n)",
+        "turned(asks: list[due]) → due? ∈ due? where (\n  \
+         match first(each one ∈ asks where one.seen = one.node · one) | none → self = none \
+         | @one → self = due { node = one.seen, seen = one.node }\n)",
+        "seen_at(asks: list[due]) → map[hash, hash] ∈ map[hash, hash] where (\n  \
+         ∀ node ∈ hash\n  \
+         · lookup(self, node) = first(each one ∈ asks where one.node = node · one.seen)\n)",
+    ] {
+        let found = told_and_open(&format!("{given}fn {contract}\n"));
+        assert_eq!(found, (Vec::new(), Vec::new()), "{contract}");
+    }
+}
+
+#[test]
+fn a_contract_that_names_a_value_of_a_type_is_answered_by_one_of_it() {
+    let found = told_and_open(
+        "type named = text where self ≠ \"\"\n\
+         enum ty = word { name: named } | many { parts: list[ty] } | none_of\n\
+         record field { at: named, held: ty }\n\
+         fn simpler(t: ty) → ty = (\n  match t\n  \
+         | ty.many { @parts } → (match first(parts) | none → ty.none_of | @one → simpler(one))\n  \
+         | _ → t\n)\n\
+         fn kept(t: ty) → ty ∈ ty where self = simpler(t)\n\
+         fn with_simpler(f: field) → field ∈ field where (\n  \
+         self = field { at = f.at, held = simpler(f.held) }\n)\n",
+    );
+    assert_eq!(found, (Vec::new(), Vec::new()));
+}
+
+#[test]
+fn a_promise_of_a_call_shows_nothing_of_the_type_of_what_it_takes() {
+    let given = "type nat = int where self ≥ 0\n\
+        fn root(n: nat) → int ∈ int where 0 ≤ self ∧ self × self ≤ n\n";
+    for contract in [
+        "kept(n: int) → nat ∈ nat where self = n",
+        "with_root(n: int) → nat ∈ nat where self = n ∧ root(self) ≥ 0",
+    ] {
+        let found = told(&format!("{given}fn {contract}\n"));
+        let [(code, words)] = &found[..] else {
+            panic!("one break of {contract}, not {found:?}");
+        };
+        assert_eq!(code, "steps.breaks");
+        assert!(words.contains(".n` = -"), "{words}");
+    }
+}
+
+#[test]
+fn a_list_is_answered_by_what_is_said_of_each_place_of_it() {
+    let found = told_and_open(&format!(
+        "{ROWS}fn raised(rows: list[row]) → list[int] ∈ list[int] where (\n  \
+         length(self) = length(rows)\n  ∧ (\n    ∀ i ∈ 0 .. length(self) - 1\n    \
+         · match (nth(self, i), nth(rows, i)) \
+         | (@a, @b) when a ≠ none ∧ b ≠ none → a = b.at + 1 | _ → false\n  )\n)\n"
+    ));
+    assert_eq!(found, (Vec::new(), Vec::new()));
+}
+
+#[test]
+fn a_set_that_would_have_no_end_is_left_open() {
+    let (found, open) = told_and_open(
+        "fn above(low: int) → set[int] ∈ set[int] where (∀ n ∈ int · n ∈ self ⇔ n > low)\n",
+    );
+    assert_eq!(found, []);
+    assert_eq!(open.len(), 1, "{open:?}");
+}
+
+#[test]
 fn a_contract_met_at_most_inputs_breaks_at_the_others() {
     for (contract, input) in [
         // Two rows of one name with other prints.
@@ -554,6 +661,12 @@ fn a_contract_met_at_most_inputs_breaks_at_the_others() {
         (
             "one_on(modes: list[mode]) → mode ∈ mode where self ∈ modes ∧ self ≠ mode.off",
             "`a.one_on.modes` = []",
+        ),
+        // Two rows of one name, one that has it in the set and one that keeps it out.
+        (
+            "ids_of(rows: list[row]) → set[text] ∈ set[text] where (\n  \
+             ∀ r ∈ rows · r.at > 0 ⇔ r.id ∈ self\n)",
+            "`a.ids_of.rows` = [`a.row` ",
         ),
     ] {
         let found = told(&format!("{ROWS}fn {contract}\n"));

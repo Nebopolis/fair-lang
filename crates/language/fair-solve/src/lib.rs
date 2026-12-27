@@ -59,6 +59,7 @@ mod profile;
 mod proof;
 #[cfg(test)]
 mod questions_tests;
+mod read_off;
 mod relevant;
 mod search;
 mod sequences;
@@ -74,6 +75,7 @@ pub use build::{Builds, Closed, Computes, Diagram, SeqCounted, SetFiltered, Stat
 pub use engine::{Asks, Engine, Question};
 pub use model::Model;
 pub use profile::{SearchStats, SearchTrace};
+pub use read_off::{ReadAs, ReadsOf};
 pub use store::data::Data;
 pub use store::handle::{Narrow, Term};
 pub use store::node::Unfolds;

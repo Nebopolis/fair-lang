@@ -27,7 +27,8 @@ use crate::store::value::Value;
 /// which it stops. A unit is one node, leaf or coefficient a theory read.
 pub const DEFAULT_BUDGET: u64 = 20_000_000;
 
-/// The values a question's models may read for each unit of its work.
+/// The values a question's models may read for each unit of its work, each term they are
+/// asked the value of counted as one.
 const VALUES_A_UNIT: u64 = 4;
 
 /// What a question's search has left.

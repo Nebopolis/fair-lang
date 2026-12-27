@@ -295,7 +295,7 @@ fn reads_of<K: Clone + Eq + Hash>(
 }
 
 /// The number of a bound variable.
-fn number<K: Clone + Eq + Hash>(store: &Store<K>, var: TermId) -> Option<usize> {
+pub(crate) fn number<K: Clone + Eq + Hash>(store: &Store<K>, var: TermId) -> Option<usize> {
     store.get(var).free.first().copied()
 }
 
@@ -320,7 +320,7 @@ fn binders<K: Clone + Eq + Hash>(
 
 /// The one number of `bound` that `is_of` holds of, with the sum of the others
 /// that it is at most or at least.
-fn bounded(
+pub(crate) fn bounded(
     bound: &LinearBound,
     is_of: &dyn Fn(&TermId) -> bool,
 ) -> Checked<Option<(TermId, Linear)>> {
