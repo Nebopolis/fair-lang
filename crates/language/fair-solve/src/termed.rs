@@ -54,6 +54,7 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         (had, least): (&[Term<'s>], Option<(Term<'s>, ReadsLetters)>),
         (inputs, name): Keys<'_, K>,
     ) -> Result<Option<Termed<'s>>, Unanswered> {
+        if std::env::var_os("FAIR_DUMP").is_some() { eprintln!("ASKED of v{}: {}\n", wanted.0.id().index(), crate::dbg::told(self.store, wanted.1.id())); }
         let mut wanted = Wanted::of(self.store, wanted, inputs)?;
         wanted.least = least.map(|(term, reads)| (term.id(), reads));
         let had: Vec<TermId> = had.iter().map(|term| term.id()).collect();
@@ -77,6 +78,7 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         (of, asked): (Term<'s>, Sx<'s, BoolS>),
         inputs: &dyn Fn(&K) -> bool,
     ) -> Result<Vec<Term<'s>>, Unanswered> {
+        if std::env::var_os("FAIR_DUMP").is_some() { eprintln!("STATED of v{}: {}\n", of.id().index(), crate::dbg::told(self.store, asked.id())); }
         let Beside(stated) = Beside::of(self.store, (of.id(), asked.id()), inputs)?;
         let sort = self.store.sort(of.id());
         let mut found: Vec<TermId> = Vec::new();
@@ -295,7 +297,7 @@ fn reads_of<K: Clone + Eq + Hash>(
 }
 
 /// The number of a bound variable.
-fn number<K: Clone + Eq + Hash>(store: &Store<K>, var: TermId) -> Option<usize> {
+pub(crate) fn number<K: Clone + Eq + Hash>(store: &Store<K>, var: TermId) -> Option<usize> {
     store.get(var).free.first().copied()
 }
 
@@ -320,7 +322,7 @@ fn binders<K: Clone + Eq + Hash>(
 
 /// The one number of `bound` that `is_of` holds of, with the sum of the others
 /// that it is at most or at least.
-fn bounded(
+pub(crate) fn bounded(
     bound: &LinearBound,
     is_of: &dyn Fn(&TermId) -> bool,
 ) -> Checked<Option<(TermId, Linear)>> {

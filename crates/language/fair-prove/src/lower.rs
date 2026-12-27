@@ -171,6 +171,11 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
     }
 
     /// Whether the goal is asked the first way, with the least said of it.
+    /// Whether each body is read in place.
+    pub(crate) fn is_whole(&self) -> bool {
+        self.domain.pass == Pass::Whole
+    }
+
     pub(crate) fn is_first(&self) -> bool {
         self.domain.share.texts == Texts::Opaque
     }
@@ -284,7 +289,7 @@ pub(crate) fn solving<'m, T: Settles>(
         Seeks::Answers => total - total / ANSWERS_REST,
     };
     let share = Share::new(first, Texts::Opaque);
-    let (early, spent) = in_passes(within, share, verify_return, &ask);
+    let (early, spent) = in_passes(within, (share, seeks), verify_return, &ask);
     let mut remaining = total - first + spent.left;
     work_budget.set(remaining);
     let is_final = |said: &T| said.settles() && !(seeks == Seeks::Proof && said.breaks());
@@ -296,7 +301,7 @@ pub(crate) fn solving<'m, T: Settles>(
     if spent.has_text && seeks == Seeks::Verdict {
         let part = remaining.div_ceil(FIRST_PART);
         let share = Share::new(part, Texts::Sampled);
-        let (sampled, spent) = in_passes(within, share, verify_return, &ask);
+        let (sampled, spent) = in_passes(within, (share, seeks), verify_return, &ask);
         remaining = remaining - part + spent.left;
         work_budget.set(remaining);
         if is_final(&sampled) || remaining == 0 {
@@ -304,7 +309,7 @@ pub(crate) fn solving<'m, T: Settles>(
         }
     }
     let share = Share::new(remaining, Texts::Read);
-    let (late, spent) = in_passes(within, share, verify_return, &ask);
+    let (late, spent) = in_passes(within, (share, seeks), verify_return, &ask);
     work_budget.set(spent.left);
     late
 }
@@ -381,11 +386,23 @@ struct Spent {
 /// in the one with each read in place, and what came of the work of `share`.
 fn in_passes<'m, T: Settles>(
     within: &'m Interpreted,
-    share: Share,
+    (share, seeks): (Share, Seeks),
     verify_return: &dyn Fn(Declared<'m, kind::CallableDecl>) -> bool,
     ask: &impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
 ) -> (T, Spent) {
     let texts = share.texts;
+    if seeks == Seeks::Answers {
+        let parts = std::env::var("FAIR_X").ok().and_then(|x| x.parse::<u64>().ok()).unwrap_or(2);
+        let first = share.work / parts;
+        let rest = share.work - first;
+        let (held, _, spent) = asked(within, Pass::Held, Share::new(first, texts), verify_return, ask);
+        if held.settles() {
+            return (held, Spent { left: spent.left + rest, ..spent });
+        }
+        let share = Share::new(spent.left + rest, texts);
+        let (whole, _, spent) = asked(within, Pass::Whole, share, verify_return, ask);
+        return (whole, spent);
+    }
     let (held, holding, spent) = asked(within, Pass::Held, share, verify_return, ask);
     match holding {
         Holding::Untried => return (held, spent),

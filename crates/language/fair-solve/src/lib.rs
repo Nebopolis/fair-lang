@@ -45,6 +45,7 @@ mod axiom;
 mod build;
 mod computed;
 mod data;
+mod dbg;
 mod decimal;
 mod difference;
 mod engine;
@@ -59,6 +60,7 @@ mod profile;
 mod proof;
 #[cfg(test)]
 mod questions_tests;
+mod read_off;
 mod relevant;
 mod search;
 mod sequences;
@@ -82,5 +84,6 @@ pub use store::sort::{
     MapSort, Number, Operand, RatS, SeqS, SeqSort, SetS, SetSort, Sort, SortTag, Sorted, Sx, TimeS,
 };
 pub use store::value::{DataValue, Opaque, Value};
+pub use read_off::ReadAs;
 pub use termed::{Keys, ReadsLetters, Termed};
 pub use theory::DEFAULT_BUDGET;

@@ -625,6 +625,32 @@ impl<'p, 'a> BySolver<'p, 'a> {
             let mut met = least.unwrap_or_else(|| w.domain().truth_of(false));
             let mut had = Vec::new();
             let mut fails_at: Option<ModelReads<'a>> = None;
+            let read = if w.is_whole() { w.domain().read_off((&gives, &any), of_type.as_ref())? } else { None };
+            if read.is_none() && std::env::var_os("FAIR_SAY").is_some() { eprintln!("RO first={} left={} none", w.is_first(), w.domain().work_left()); }
+            if let Some(each) = read {
+                let mut decided = Ok(Concluded::Holds(Evidence::proved(&[])));
+                for part in each {
+                    let asked_part = part.clone();
+                    decided = w.decide(&mut s, part, |read, _| {
+                        let takes = read.taken_by(of).ok_or(NoTerm::UNCONFIRMED)?;
+                        Ok(Witness::Choices(takes))
+                    });
+                    if std::env::var_os("FAIR_SAY").is_some() {
+                        eprintln!("PART left={} {} {}", w.domain().work_left(), match &decided { Ok(Concluded::Breaks(_)) => "breaks".to_owned(), Ok(_) => "holds".to_owned(), Err(why) => format!("{why:?}").chars().take(90).collect() }, w.domain().told(&asked_part));
+                    }
+                    if !matches!(decided, Ok(Concluded::Holds(_))) {
+                        break;
+                    }
+                }
+                if std::env::var_os("FAIR_SAY").is_some() {
+                    eprintln!("RO first={} left={} {}", w.is_first(), w.domain().work_left(), match &decided { Ok(Concluded::Breaks(_)) => "breaks", Ok(_) => "HOLDS", Err(_) => "undecided" });
+                }
+                match decided {
+                    Ok(Concluded::Breaks(Witness::Choices(takes))) => fails_at = Some(takes),
+                    Ok(said) => return Ok(said),
+                    Err(_) => {}
+                }
+            }
             for _ in 0..TIMES {
                 let mut there = any.clone();
                 if let Some(at) = &fails_at {
@@ -2132,7 +2158,7 @@ impl<'a> Prover<'a> {
         let whole = self.limits.work_budget();
         // It is asked of each function with no body, and what rests on one asks more.
         if let GoalForms::CanGive(_) = &goal.0 {
-            return Ok(ruled((whole / FIRST_SHARE).max(1))?.0);
+            return Ok(ruled((whole / std::env::var("FAIR_S").ok().and_then(|w| w.parse().ok()).unwrap_or(FIRST_SHARE)).max(1))?.0);
         }
         if self.shown_by.is_none() {
             return Ok(ruled(whole)?.0);

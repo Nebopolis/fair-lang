@@ -1313,6 +1313,8 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
         }
         match (head, row.as_slice()) {
             (Symbol::Make(head), _) => self.make(t, head, row),
+            // As the value it is a part of is compared, so that one made of it is that one.
+            (Symbol::Fn(f), [of]) if self.store.reads_data(f) => Ok(self.read_of(f, of)),
             (Symbol::Fn(f), [of]) => {
                 let made = self.made.get(&(f, of.clone())).cloned();
                 Ok(made.unwrap_or_else(|| self.unknown(t)))

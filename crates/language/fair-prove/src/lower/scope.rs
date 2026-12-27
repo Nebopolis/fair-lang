@@ -1283,6 +1283,43 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         }))
     }
 
+    pub(crate) fn told(&self, holds: &Truth<'m, 's>) -> String { holds.as_ref().map_or_else(|_| "err".into(), |t| self.engine.told(*t)) }
+
+    pub(crate) fn work_left(&self) -> u64 { self.work_budget }
+
+    /// That `gives` is a value read off what `asked` states of it at any inputs, which
+    /// some value is whatever those are, with each statement of `asked`. It is so only
+    /// where the truth given back holds, so other questions of `gives` stay open.
+    pub(crate) fn read_off(
+        &mut self,
+        (gives, asked): (&Value<'m, 's>, &Truth<'m, 's>),
+        least: Option<&Value<'m, 's>>,
+    ) -> Result<Option<Vec<Truth<'m, 's>>>, NoTerm<'m>> {
+        let (gives, asked) = (gives.clone()?, asked.clone()?);
+        let least = least.and_then(|least| least.as_ref().ok());
+        let (entities, next) = (&self.entities, &mut self.next);
+        let mut name = || {
+            *next += 1;
+            SolverKey::Own(*next - 1)
+        };
+        let of = gives.term();
+        let takes = entities.iter().map(|(_, term)| *term);
+        let takes: Vec<Term<'s>> = takes.filter(|term| *term != of).collect();
+        let least = least.map(Lowered::term);
+        let picks = (self.engine).read_off((of, asked), least, (&takes, &mut name))?;
+        let is_picked = name();
+        let Some(read) = picks else {
+            return Ok(None);
+        };
+        let is_picked = self.engine.var(BoolS, is_picked);
+        for pick in read.picks {
+            let pick = self.engine.implies(is_picked, pick);
+            self.give(Source::Built, Ok(pick));
+        }
+        let each = read.left.into_iter();
+        Ok(Some(each.map(|one| Ok(self.engine.implies(is_picked, one))).collect()))
+    }
+
     /// Each value that reads the inputs alone that `asked` sets beside `gives`.
     pub(crate) fn answers_stated(
         &mut self,
