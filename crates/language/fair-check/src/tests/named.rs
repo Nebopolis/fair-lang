@@ -250,3 +250,27 @@ fn a_type_or_a_promise_does_not_show_itself() {
         assert_eq!(codes(&format!("{HARD}{text}")), [code], "{text}");
     }
 }
+
+/// A named rule says what a call gives, so of the one result both are about it says nothing.
+#[test]
+fn a_rule_of_the_same_result_is_no_reason_unless_the_function_calls_itself() {
+    let one = "fn half(n: int) → int = floor(n, 2)\n\
+        \x20 rule is_no_more must when n ≥ 0 then result ≤ n\n\
+        \x20 rule is_less must when n ≥ 1 then READS\n\
+        \x20   via holds_by { rules = { half.is_no_more } }\n";
+    let of = |reads: &str| found(&one.replace("READS", reads));
+    let by_result = of("result ≤ n + 1");
+    assert!(
+        by_result
+            .iter()
+            .any(|(_, words)| words.contains("under the same function")),
+        "{by_result:?}"
+    );
+    let by_call = of("half(n) ≤ n + 1");
+    assert!(
+        !by_call
+            .iter()
+            .any(|(_, words)| words.contains("under the same function")),
+        "{by_call:?}"
+    );
+}

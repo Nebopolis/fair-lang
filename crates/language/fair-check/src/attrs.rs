@@ -83,6 +83,9 @@ const fn shows_nothing(why: Misnamed) -> &'static str {
         Misnamed::OfNoCall => {
             "it is under no function that gives a value, so it says nothing of a call: state it under the function it is about"
         }
+        Misnamed::OfTheSameResult => {
+            "it is under the same function, and a named rule says what a call gives: this one reads no call of the function, only its `result`, so state both in one rule, or name rules of the functions its body calls"
+        }
         Misnamed::ByAPromise => {
             "it rests on what an op of an interface promises, which each provider still has to show: name a rule that reads no op of an interface, itself or through the function it is under"
         }
