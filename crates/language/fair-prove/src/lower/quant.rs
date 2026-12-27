@@ -1515,7 +1515,7 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         let Ok(test) = test else {
             return read(self);
         };
-        let sought = value.as_ref().ok().map(|value| value.term());
+        let sought = value.as_ref().ok().map(Lowered::term);
         let sought = sought.and_then(|value| ReadsOf::variable(self.engine, value));
         let sought = std::mem::replace(&mut self.sought, sought);
         let around = self.cases.last().copied();
@@ -1532,7 +1532,7 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
     }
 
     fn is_stated(&mut self, value: &Value<'m, 's>) -> bool {
-        let term = value.as_ref().ok().map(|value| value.term());
+        let term = value.as_ref().ok().map(Lowered::term);
         term.and_then(|term| self.reads_sought(term)) == Some(false)
     }
 

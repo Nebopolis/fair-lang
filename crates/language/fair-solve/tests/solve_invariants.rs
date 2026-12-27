@@ -247,6 +247,72 @@ fn make_constructor_disjointness_and_injectivity() -> Result<(), TestErr> {
 }
 
 #[test]
+fn a_value_made_of_what_a_value_reads_as_is_that_value() -> Result<(), TestErr> {
+    Engine::<&'static str>::with(|e, asks| {
+        let (sort, item) = (e.opaque_sort(), e.opaque_sort());
+        let (tagged, valued) = (e.family(), e.family());
+        let tag = e.function(tagged, &[Sort::from(sort)], BoolS);
+        let val = e.function(valued, &[Sort::from(sort)], Sort::from(item));
+        e.data(
+            sort,
+            &fair_solve::Data::Either {
+                tag,
+                variants: [vec![], vec![val]],
+            },
+        )?;
+        let held = e.var(sort, "held");
+        let is_some = e.apply(tag, &[held.into()])?;
+        let (is_some, never) = (e.closed(is_some)?, e.truth(false));
+        let never = e.closed(never)?;
+        let Answer::Refuted(model) = e.prove(&asks, &[is_some], never, &mut ()) else {
+            return Err(TestErr("a value with a field is one".to_owned()));
+        };
+        // The model says nothing of the field.
+        let read = e.apply(val, &[held.into()])?;
+        let made = e.make(sort, 1, &[read])?;
+        let same = e.same(made, held)?;
+        assert!(e.read(&model, same)?);
+        Ok(())
+    })
+}
+
+#[test]
+fn what_a_model_is_asked_the_value_of_counts_as_work() -> Result<(), TestErr> {
+    Engine::<&'static str>::with(|e, asks| {
+        let family = e.family();
+        let f = e.function(family, &[Sort::INT], IntS);
+        let (low, high) = (e.int(0), e.int(59));
+        let range = e.range(low, high);
+        let zero = e.int(0);
+        // Each model is asked the sum of each three members.
+        let sums = Engine::every(e, range, |e, x| {
+            Engine::every(e, range, |e, y| {
+                Engine::every(e, range, |e, z| {
+                    let mut sum = zero;
+                    for one in [x, y, z] {
+                        sum = e.add(sum, one.narrow().expect("an int"))?;
+                    }
+                    Ok::<_, TestErr>(e.le(zero, sum)?)
+                })
+            })
+        })?;
+        let one = e.int(1);
+        let above = Engine::every(e, range, |e, x| {
+            let there = e.apply(f, &[x])?;
+            Ok::<_, TestErr>(e.le(one, there)?)
+        })?;
+        let never = e.truth(false);
+        let given = [e.closed(sums)?, e.closed(above)?];
+        let never = e.closed(never)?;
+        let (answer, _) = e.prove_budget(&asks, &given, never, &mut (), 20_000_000);
+        assert!(matches!(answer, Answer::Refuted(_)), "{answer:?}");
+        let (answer, _) = e.prove_budget(&asks, &given, never, &mut (), 20_000);
+        assert!(matches!(answer, Answer::Unanswered(_)), "{answer:?}");
+        Ok(())
+    })
+}
+
+#[test]
 fn set_algebra_and_literal_size_rewrites() -> Result<(), TestErr> {
     Engine::<&'static str>::with(|e, asks| {
         let sets = e.set_sort(Sort::INT);
