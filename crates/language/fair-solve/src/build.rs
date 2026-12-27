@@ -1491,10 +1491,12 @@ impl<'s> Question<'s> {
         let end = self.remaining_budget() - most;
         let mut computes = Caller(computes);
         let first = most.div_ceil(WHOLE_PART);
+        self.fell_short = false;
         let why = match self.check_budgeted(engine, &mut computes, Some(first)) {
             Ok(answer) => return answer,
             Err(why) => why,
         };
+        self.fell_short = matches!(why, Unanswered::Withheld(why) if why.is_search_limit());
         computes.again();
         let left = self.remaining_budget().saturating_sub(end);
         (self.asked_of_few(engine, &mut computes, left)).unwrap_or(Answer::Unanswered(why))

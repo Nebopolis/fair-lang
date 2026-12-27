@@ -57,8 +57,12 @@ impl FileId {
     }
 }
 
-/// The place of one `T` in the [`Arena`] that owns it. Only
-/// [`Arena::alloc`] makes one, and an id of another type is another type.
+/// The first index of a noted value: half of the space, which no arena fills.
+const NOTED: usize = usize::MAX / 2;
+
+/// The place of one `T` in the [`Arena`] that owns it, or in the
+/// [`Noted`](crate::Noted) values beside it. Only those two make one, and an
+/// id of another type is another type.
 pub struct Id<T> {
     index: usize,
     of: PhantomData<fn() -> T>,
@@ -70,6 +74,26 @@ impl<T> Id<T> {
     #[must_use]
     pub const fn index(self) -> usize {
         self.index
+    }
+
+    /// The id of the value noted `nth` beside a table, past every id an
+    /// arena gives.
+    pub(crate) const fn of_noted(nth: usize) -> Id<T> {
+        Id {
+            index: NOTED + nth,
+            of: PhantomData,
+        }
+    }
+
+    /// The order it was noted in, where a [`Noted`](crate::Noted) gave it.
+    pub(crate) const fn noted(self) -> Option<usize> {
+        self.index.checked_sub(NOTED)
+    }
+
+    /// Whether a [`Noted`](crate::Noted) gave it, and no arena did.
+    #[must_use]
+    pub const fn is_noted(self) -> bool {
+        self.noted().is_some()
     }
 }
 
@@ -159,12 +183,12 @@ impl<T> Arena<T> {
     /// Takes `item` and gives the id that reads it.
     ///
     /// # Panics
-    /// The arena id space has reached `usize::MAX`.
+    /// The arena has filled its half of the id space.
     pub fn alloc(&mut self, item: T) -> Id<T> {
         let Some(index) = self.first.checked_add(self.items.len()) else {
             panic!("arena id space exhausted");
         };
-        assert!(index < usize::MAX, "arena id space exhausted");
+        assert!(index < NOTED, "arena id space exhausted");
         self.items.push(item);
         Id {
             index,

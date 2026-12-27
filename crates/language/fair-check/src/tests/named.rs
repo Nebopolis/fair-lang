@@ -153,7 +153,12 @@ fn a_law_and_the_rule_that_shows_it_do_not_show_each_other() {
     ] {
         let part = format!("fn part(p: two) → int = hard(p)\n  rule big must then {says}\n");
         let codes = codes(&format!("{HARD}{part}{given}"));
-        assert!(codes.contains(&"steps.undecided".to_owned()), "{codes:?}");
+        // Whether the law holds, or fits what else is stated, is left undecided.
+        let undecided = ["steps.undecided", "steps.stated_undecided"];
+        assert!(
+            codes.iter().any(|code| undecided.contains(&code.as_str())),
+            "{codes:?}"
+        );
     }
 }
 

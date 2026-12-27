@@ -5,6 +5,7 @@
 use super::{Decided, Decision, Design, Goal, Outcome, Read as _, Row, decided_of, find};
 use crate::Awaits;
 use crate::codes::{ModelCode, StepsCode};
+use crate::ledger::LeftOpen;
 use fair_base::{DeclaredCode, Plainly};
 use fair_prove::ForInputs;
 use fair_sema::model::declared::kind;
@@ -453,13 +454,19 @@ fn an_interim_is_one_of_the_values_its_hole_may_take() {
 
 /// What the check says of `text`, each finding by its code and its words.
 fn told(text: &str) -> Vec<(String, String)> {
+    told_and_open(text).0
+}
+
+/// What the check says of `text`, and why each contract in it is left open.
+fn told_and_open(text: &str) -> (Vec<(String, String)>, Vec<LeftOpen>) {
     let design = Design::load(text);
     let checked = design.checked();
     let each = checked.findings().map(|shown| {
         let words = Plainly(&shown.message()).to_string();
         (shown.code().to_string(), words)
     });
-    each.collect()
+    let open = checked.ledger.rows().iter().filter_map(Row::left_open);
+    (each.collect(), open.collect())
 }
 
 #[test]
@@ -495,4 +502,73 @@ fn a_contract_some_value_meets_at_each_input_says_nothing() {
         let found = told(&format!("fn odd_one(n: int) → int{contract}\n"));
         assert_eq!(found, [], "{contract}");
     }
+}
+
+#[test]
+fn a_contract_over_a_generic_type_filled_in_by_what_it_holds_is_answered() {
+    let held = "record fields_held[V] { order: list[one_field[V]] }\n\
+        record one_field[V] { name: text, held: V }\nrecord holder[T] { held: value[T] }\n\
+        type worded = value[text]\n";
+    for text in [
+        // No line writes `one_field[value[text]]`, which the values of `worded` hold.
+        "enum value[T] = whole { n: (int where self ≥ 0) } | kept { t: T } \
+         | many { items: list[value[T]] } | fielded { fields: fields_held[value[T]] }\n\
+         fn listed(l: list[worded]) → list[worded] ∈ list[worded] where length(self) = length(l)\n\
+         fn of_any[T](l: list[value[T]]) → list[value[T]] ∈ list[value[T]] \
+         where length(self) = length(l)\n\
+         fn perhaps(v: worded) → worded? ∈ worded? where self ≠ none\n",
+        "enum value[T] = whole { n: int } | kept { t: T } | nested { inner: holder[T] } \
+         | fielded { fields: fields_held[value[T]] }\n\
+         fn same(l: list[worded]) → bool ∈ bool\n\
+         rule r_same must then ∀ l ∈ list[worded] · same(l) ∨ length(l) > 0\n",
+        // The condition on `pairs` names the type parameter of the enum it is written in.
+        "fn one_key[T](these: set[pair[T]]) → bool = \
+         ∀ a ∈ these · ∀ b ∈ these · a.key = b.key ⇒ a = b\n\
+         enum value[T] = whole { n: int } | kept { t: T } | nested { inner: holder[T] } \
+         | mapped { pairs: (set[pair[T]] where one_key(self)) }\n\
+         record pair[T] { key: value[T], held: value[T] }\n\
+         fn perhaps(v: worded) → worded? ∈ worded? where self ≠ none\n",
+    ] {
+        let found = told_and_open(&format!("{held}{text}"));
+        assert_eq!(found, (Vec::new(), Vec::new()), "{text}");
+    }
+}
+
+#[test]
+fn a_contract_may_set_a_value_beside_an_optional_of_its_type() {
+    let found = told_and_open(
+        "use std.sets\nrecord place { n: int, at: text }\nrecord truth { at: place? }\n\
+         type diff = map[text, int?]\n\
+         fn read_out(t: truth) → place ∈ place where t.at ≠ none ⇒ self = t.at\n\
+         fn put_in(t: place) → place? ∈ place? where self = t\n\
+         fn last_of(l: (list[place] where length(self) > 0)) → place ∈ place \
+         where nth(l, length(l) - 1) = self\n\
+         fn copied(a: diff) → diff ∈ diff \
+         where ∀ p ∈ sets.keys(a) · lookup(self, p) = lookup(a, p)\n",
+    );
+    assert_eq!(found, (Vec::new(), Vec::new()));
+}
+
+#[test]
+fn a_generic_function_that_calls_itself_in_its_contract_is_asked() {
+    let (found, open) = told_and_open(
+        "fn apart[T](a: list[T], b: list[T]) → int ∈ int where (\n  \
+         match (a, b)\n  | ([], _) → self = length(b)\n  | (_, []) → self = length(a)\n  \
+         | ([_, ...@xs], [_, ...@ys]) → self = 1 + apart(xs, ys)\n)\n",
+    );
+    assert_eq!(found, []);
+    // No fault of the checker leaves it open.
+    assert!(open.iter().all(|one| one.by.is_some()), "{open:?}");
+}
+
+#[test]
+fn a_type_that_grows_each_time_it_holds_itself_ends_the_check() {
+    let (found, open) = told_and_open(
+        "record grows[T] { v: T, more: grows[list[T]]? }\n\
+         fn again(g: grows[int]) → grows[int] ∈ grows[int] where self = g\n\
+         fn lead(g: grows[int]) → int = g.v\n  rule r_lead must then result = g.v\n",
+    );
+    let codes: Vec<&str> = found.iter().map(|(code, _)| code.as_str()).collect();
+    assert_eq!(codes, ["steps.undecided"], "{found:?}");
+    assert!(open.iter().all(|one| one.by.is_some()), "{open:?}");
 }

@@ -7,7 +7,7 @@ use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 
 use fair_base::{Leaf, Parts, Text};
-use fair_lang_base::{Arena, Carried, Diagnosed, Diags, Fixed, Id, MapParts, Table};
+use fair_lang_base::{Arena, Carried, Diagnosed, Diags, Fixed, Id, MapParts, Noted, Table};
 
 /// An entry `K` of the arena its container `C` keeps: the arena's own id,
 /// typed by the container's type. It has no public constructor: only
@@ -207,6 +207,32 @@ impl<C: Mints<K>, K> StageId<C, K> {
             id: arena.alloc(entry),
             of: PhantomData,
         }
+    }
+
+    /// The container-branded id of `entry` among the entries its readers
+    /// noted beside a finished container.
+    #[must_use]
+    pub fn note(_: C::Mint, beside: &Noted<K>, entry: K) -> StageId<C, K>
+    where
+        K: Ord + Clone,
+    {
+        StageId {
+            id: beside.note(entry),
+            of: PhantomData,
+        }
+    }
+
+    /// The container-branded id of `entry`, where a reader noted it.
+    #[must_use]
+    pub fn noted(_: C::Mint, beside: &Noted<K>, entry: &K) -> Option<StageId<C, K>>
+    where
+        K: Ord + Clone,
+    {
+        let id = beside.known(entry)?;
+        Some(StageId {
+            id,
+            of: PhantomData,
+        })
     }
 
     /// The id in this container's arena, for `C`'s own crate (gated by `C::Mint`).

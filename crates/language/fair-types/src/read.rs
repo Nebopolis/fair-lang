@@ -43,7 +43,8 @@ use fair_names::with_kinds;
 use crate::asks::{Refine, Scaled};
 use crate::fit::Relation;
 use crate::kind::{
-    Base, Chars, Holes, Infer, NameTarget, OpenTypes, RefTy, TyForm, TyId, TypeOf, Types, kinds,
+    Base, Chars, Holes, Infer, Makes as _, NameTarget, OpenTypes, RefTy, TyForm, TyId, TypeOf,
+    Types, kinds,
 };
 use crate::num::NumBase;
 use crate::provide::heads::ProviderHead;
@@ -1171,7 +1172,7 @@ impl<'a> Reader<'a, Signing> {
                 else {
                     continue;
                 };
-                let Ok(ty) = types.through_spreads(sigs, (of, &args), rest, *stated);
+                let ty = types.through_spreads(sigs, (of, &args), rest, *stated);
                 if ty != *stated {
                     read.push((variant, member.member, ty));
                 }

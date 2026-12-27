@@ -1324,6 +1324,8 @@ pub(super) enum Why {
     /// A record or an enum the goal reads that holds itself at types that
     /// grow without end, so its values have no sort.
     Grows(fair_names::symbols::Generic),
+    /// Reading the goal took all the work the domain has for it, at the node.
+    Spent(NodeRef),
 }
 
 impl Why {
@@ -1335,7 +1337,7 @@ impl Why {
             Why::Fault(what) => NoValue::Fault(what),
             Why::Uncomputed(why) => why,
             Why::NoBody(of) | Why::Unprovided(of) => NoValue::Model(of),
-            Why::Nested(at) | Why::QuantifiedSend(at, _) => NoValue::Undecided(at),
+            Why::Nested(at) | Why::QuantifiedSend(at, _) | Why::Spent(at) => NoValue::Undecided(at),
             Why::Unused(rule) => NoValue::Model(rule.symbol()),
             Why::LeftOut(by) => NoValue::Model(by.symbol()),
             Why::Owed(op) => NoValue::Model(op.symbol()),
@@ -1378,6 +1380,8 @@ pub enum UnmeantKind<'m> {
     /// What another function promises of one the goal reads, which the goal
     /// was not given: the function, and why in a reader's words.
     LeftOut(Declared<'m, kind::CallableDecl>, CitedText<Cited>),
+    /// Reading it took all the work the domain has.
+    Spent,
 }
 
 impl<'m> Unmeant<'m> {
@@ -1413,6 +1417,7 @@ impl<'m> Unmeant<'m> {
                 None => UnmeantKind::Unlowered(words),
             },
             Why::LeftOut(by) => UnmeantKind::LeftOut(self.model.handle(by), words),
+            Why::Spent(_) => UnmeantKind::Spent,
         }
     }
 
@@ -1452,6 +1457,7 @@ impl<'m> Unmeant<'m> {
                 " holds itself at a type that grows each time, so its values have no end the \
                  check can read",
             ),
+            Why::Spent(_) => CitedText::new().text("reading it takes more work than one goal may"),
         }
     }
 }

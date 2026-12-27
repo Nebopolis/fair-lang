@@ -5,12 +5,13 @@ use fair_interp::interp::handles::{ArmAt, PartAt, Token, Unmeant};
 use fair_interp::interp::theory::{Readout, Sorts, Theory};
 use fair_lang_base::Rational;
 use fair_solve::{
-    AnyS, AnySort, BoolS, Collection, Engine, FnSym, MapS, MapSort, Number, SeqS, SeqSort, SetS,
-    SetSort, Sort as SolverSort, Sorted, Sx, Term,
+    AnyS, AnySort, BoolS, Collection, Engine, FnSym, MapS, MapSort, Number, SearchTrace, SeqS,
+    SeqSort, SetS, SetSort, Sort as SolverSort, Sorted, Sx, Term,
 };
 use fair_value::EvalValue;
 
 use super::{Lowered, NoTerm, SolverKey, Solving, Sort, Source, Truth, Value};
+use crate::verdict::{Blocker, SolverTrace};
 
 /// A value of an opaque sort the interpreter wrote: one constant of the sort, distinct
 /// from every other the domain wrote of it, read back as the token it is.
@@ -431,6 +432,23 @@ impl<'m, 's> Theory<'m> for Solving<'m, '_, 's> {
 
     fn failed(&mut self, why: Unmeant<'m>, sort: &Sort<'m, 's>) -> Value<'m, 's> {
         let _ = sort;
-        Err(why.into())
+        Err(match NoTerm::from(why) {
+            // Reading the goal took all the work of the pass, so nothing was searched.
+            NoTerm::Undecided(Blocker::Solver(unknown, None)) => {
+                let trace = SolverTrace {
+                    pass: self.pass.label(),
+                    stage: "reading",
+                    trace: SearchTrace {
+                        owing: "none",
+                        budget_start: self.share.work,
+                        work_spent: self.engine.built(),
+                        ..SearchTrace::default()
+                    },
+                    top_givens: Vec::new(),
+                };
+                Blocker::Solver(unknown, Some(Box::new(trace))).into()
+            }
+            why => why,
+        })
     }
 }

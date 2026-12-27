@@ -413,6 +413,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// term, which reads it in a frame that reads its calls where it reads
     /// them, with its type read in the frames on top.
     pub(super) fn meant(&mut self, t: TermRef<'m>, w: &mut W) -> Meaning<'m, W> {
+        if w.is_spent() {
+            return Err(Why::Spent(t.at()));
+        }
         self.sort_of(t.ty(), w)?;
         let next_reading = match self.head().reading {
             super::session::CallReading::Read | super::session::CallReading::Listed(_) => None,

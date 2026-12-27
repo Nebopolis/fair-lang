@@ -40,7 +40,7 @@ use super::picks::{Picks, PicksOf};
 use super::precondition::names_calls;
 use super::session::{
     BoundLocals, CallReading, Framing, Keeps, LocalBound, LongRanges, Meaning, Meant, Opening,
-    Opens, ReadAt, Repr, Session, Truthful,
+    Opens, ReadAt, Repr, Session, Truthful, TypeIs,
 };
 use super::sorts::{FamilyOf, Shape};
 use super::theory::World;
@@ -3620,13 +3620,21 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Ok(None) => return Err(Why::NoBody(stated_by)),
             Err(why) => return Err(Why::Error(why.clone())),
         };
-        let bound = condition
-            .itself()
-            .map(|id| (id, LocalBound::Value(value)))
-            .into_iter()
-            .collect();
+        let mut head = self.head().under(Opens::Callee);
+        let itself = condition.itself();
+        if let Some(itself) = itself {
+            // The type whose line states it may name type parameters, which its value's type fills.
+            let given = (model.signed().types()).stands_for(itself.ty(), self.resolved(value.ty));
+            head.types = given
+                .into_iter()
+                .map(|(param, ty)| (param, TypeIs::Ty(ty)))
+                .collect();
+        }
+        let bound = itself.map(|id| (id, LocalBound::Value(value)));
         self.refining.push(refine);
-        let meant = self.callee(bound, |s| s.meant(condition.root(), w));
+        let meant = self.framed(head, bound.into_iter().collect(), |s| {
+            s.meant(condition.root(), w)
+        });
         self.refining.pop();
         meant
     }

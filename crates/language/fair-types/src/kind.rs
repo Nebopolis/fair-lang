@@ -7,12 +7,12 @@ use std::collections::BTreeMap;
 use std::convert::Infallible;
 
 use fair_base::{Cited, CitedText, Name, Parts};
-use fair_lang_base::{Arena, Carried, Diagnosed, MapAll, MapParts, MapVar, Reported, Table};
+use fair_lang_base::{Arena, Carried, Diagnosed, MapAll, MapParts, MapVar, Noted, Reported, Table};
 use fair_lang_derive::Layers;
 use fair_syntax::{CollectionKind, NodeRef};
 
 use crate::Signatures;
-use crate::asks::{RefineId, TypeFrame};
+use crate::asks::RefineId;
 use crate::num::{NumBase, Shared};
 use crate::role::{RefRecords, TypeRole};
 use crate::taken::{Arrived, Substitutes};
@@ -26,6 +26,10 @@ use fair_names::symbols::{
 };
 
 pub mod kinds;
+mod makes;
+
+use makes::Solving;
+pub(crate) use makes::{Leaf, Makes, TyLeaf};
 
 /// What stands where an inference variable would in a type that is kept:
 /// nothing. A type of a declaration holds no variable, because none can
@@ -287,6 +291,9 @@ impl TypeMint {
 pub(crate) struct TypeTable<V = NoVar> {
     kinds: Arena<TyForm<V>>,
     index: BTreeMap<TyForm<V>, TyId<V>>,
+    /// The types that readers of the finished table asked for and no layer
+    /// holds, as `pair[int]` is where only `pair[T]` is written.
+    noted: Noted<TyForm<V>>,
     /// The place in the kept arena of the first kept type this layer
     /// lifts: the count the layers under it lift.
     first: usize,
@@ -302,6 +309,7 @@ impl<V> Default for TypeTable<V> {
         TypeTable {
             kinds: Arena::new(),
             index: BTreeMap::new(),
+            noted: Noted::default(),
             first: 0,
             base: Vec::new(),
             refs: None,
@@ -365,31 +373,6 @@ impl MapVar<NoVar, Infer> for Lifting<'_> {
     }
 }
 
-/// Builds each part of a type again with what `leaf` says stands for a
-/// type parameter or a variable.
-struct Rebuilding<'t, 'l, V, L> {
-    types: &'t mut Types<V>,
-    leaf: &'l L,
-}
-
-impl<V: TyVar, L: TyLeaf<V>> MapStageId<Types<V>, TyForm<V>> for Rebuilding<'_, '_, V, L> {
-    type ToC = Types<V>;
-    type ToK = TyForm<V>;
-    type Err = Infallible;
-
-    fn id(&mut self, id: TyId<V>) -> Result<TyId<V>, Infallible> {
-        Ok(self.types.rebuild_leaves(id, self.leaf))
-    }
-}
-
-impl<V: TyVar, L> MapVar<V, V> for Rebuilding<'_, '_, V, L> {
-    type Err = Infallible;
-
-    fn var(&mut self, var: &V) -> Result<V, Infallible> {
-        Ok(var.clone())
-    }
-}
-
 impl<V: TyVar> Types<V> {
     /// The interface `to` at the arguments the interface `of`, at `args`,
     /// includes it at, through each include on the way, each read where
@@ -409,99 +392,15 @@ impl<V: TyVar> Types<V> {
         let Arrived::Holder(frames) = self.reach(written, (of, args), through) else {
             return None;
         };
-        let Ok(given) = self.given(symbols, &frames);
+        let given = self.given(symbols, &frames);
         Some(self.interface(frames.holder(), given))
     }
-}
-
-/// A builder makes each type it is asked.
-impl<V: TyVar> Substitutes<V> for Types<V> {
-    type Lacks = Infallible;
-
-    fn table(&self) -> &Types<V> {
-        self
-    }
-
-    fn substituted(
-        &mut self,
-        ty: TyId<V>,
-        params: &[TypeParamId],
-        args: &[TyId<V>],
-    ) -> Result<TyId<V>, Infallible> {
-        Ok(self.subst(ty, params, args))
-    }
-}
-
-/// A finished table finds only the types it holds.
-impl Substitutes<NoVar> for &Types {
-    type Lacks = ();
-
-    fn table(&self) -> &Types {
-        self
-    }
-
-    fn substituted(&mut self, ty: TyId, params: &[TypeParamId], args: &[TyId]) -> Result<TyId, ()> {
-        self.found_subst(ty, params, args).ok_or(())
-    }
-}
-
-/// Finds each part of a type with parameters replaced, in a table that
-/// is only read.
-struct Finding<'t, 'p, V> {
-    types: &'t Types<V>,
-    params: &'p [TypeParamId],
-    args: &'p [TyId<V>],
-}
-
-impl<V: TyVar> MapStageId<Types<V>, TyForm<V>> for Finding<'_, '_, V> {
-    type ToC = Types<V>;
-    type ToK = TyForm<V>;
-    type Err = ();
-
-    fn id(&mut self, id: TyId<V>) -> Result<TyId<V>, ()> {
-        self.types.found_subst(id, self.params, self.args).ok_or(())
-    }
-}
-
-impl<V: TyVar> MapVar<V, V> for Finding<'_, '_, V> {
-    type Err = ();
-
-    fn var(&mut self, var: &V) -> Result<V, ()> {
-        Ok(var.clone())
-    }
-}
-
-/// What stands for a type parameter or a variable where a type is built again.
-pub(crate) trait TyLeaf<V: TyVar> {
-    /// What stands for the parameter or variable met, where something does.
-    fn leaf(&self, types: &mut Types<V>, leaf: Leaf<V>) -> Option<TyId<V>>;
 }
 
 /// What each variable stands for, where something solved it.
 pub(crate) trait Solved<V: TyVar> {
     /// What the variable `var` stands for, where something solved it.
     fn solved(&self, types: &mut Types<V>, var: V) -> Option<TyId<V>>;
-}
-
-/// The leaves of a type solved by `Solved`: variables only.
-struct Solving<'s, S>(&'s S);
-
-impl<V: TyVar, S: Solved<V>> TyLeaf<V> for Solving<'_, S> {
-    fn leaf(&self, types: &mut Types<V>, leaf: Leaf<V>) -> Option<TyId<V>> {
-        match leaf {
-            Leaf::Var(var) => self.0.solved(types, var),
-            Leaf::Param(_) => None,
-        }
-    }
-}
-
-/// A leaf of a type that `rebuild` meets: a type parameter or a variable.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Leaf<V> {
-    /// A type parameter where its declaration reads it.
-    Param(TypeParamId),
-    /// A variable.
-    Var(V),
 }
 
 impl Types<Infer> {
@@ -601,7 +500,9 @@ impl<V: TyVar> Types<V> {
     /// `id` came from the types of another design that held more.
     #[must_use]
     pub fn kind(&self, id: TyId<V>) -> &TyForm<V> {
-        self.0.holding(id).kinds.get(id.id(TypeMint::TOKEN))
+        let at = id.id(TypeMint::TOKEN);
+        let noted = self.0.own().noted.get(at);
+        noted.unwrap_or_else(|| self.0.holding(id).kinds.get(at))
     }
 
     /// The type `id` names, read through its view.
@@ -653,43 +554,13 @@ impl<V: TyVar> Types<V> {
         pick(bare).ok_or(NotForm::Other(self.unrefined(ty)))
     }
 
-    /// `ty` with each of `params` replaced by the type of `args` at its
-    /// place, where the table holds that type already: a reader of a kept
-    /// table builds no type.
-    #[must_use]
-    pub fn found_subst(
-        &self,
-        ty: TyId<V>,
-        params: &[TypeParamId],
-        args: &[TyId<V>],
-    ) -> Option<TyId<V>> {
-        let kind = self.kind(ty);
-        if let TyForm::Param(kinds::Param(param)) = kind {
-            let at = params.iter().position(|one| one == param);
-            return Some(at.and_then(|at| args.get(at).copied()).unwrap_or(ty));
-        }
-        let parts: Vec<TyId<V>> = kind.all_parts();
-        if parts.is_empty() {
-            return Some(ty);
-        }
-        let mut finding = Finding {
-            types: self,
-            params,
-            args,
-        };
-        let mut kind = MapParts::<V, _, ()>::try_map_parts(kind, &mut finding).ok()?;
-        if let TyForm::Sum(kinds::Sum(arms)) = &mut kind {
-            arms.sort_unstable();
-        }
-        self.known(&kind)
-    }
-
-    /// The id of `kind`, where this table or the one it goes on from holds it.
+    /// The id of `kind`, where this table or the one it goes on from holds
+    /// it, or a reader noted it.
     fn known(&self, kind: &TyForm<V>) -> Option<TyId<V>> {
-        self.0
-            .layers()
-            .find_map(|layer| layer.index.get(kind))
+        let built = self.0.layers().find_map(|layer| layer.index.get(kind));
+        built
             .copied()
+            .or_else(|| StageId::noted(TypeMint::TOKEN, &self.0.own().noted, kind))
     }
 
     /// The truth type, where the table holds it: what a function with no
@@ -722,15 +593,6 @@ impl<V: TyVar> Types<V> {
         arms.iter().filter_map(one).collect()
     }
 
-    fn intern(&mut self, kind: TyForm<V>) -> TyId<V> {
-        if let Some(known) = self.known(&kind) {
-            return known;
-        }
-        let id = StageId::mint(TypeMint::TOKEN, &mut self.0.own_mut().kinds, kind.clone());
-        self.0.own_mut().index.insert(kind, id);
-        id
-    }
-
     /// The type that is the error `why`.
     pub fn error(&mut self, why: Reported) -> TyId<V> {
         self.intern(TyForm::Error(kinds::Error(why)))
@@ -756,21 +618,6 @@ impl<V: TyVar> Types<V> {
     pub fn record(&mut self, of: RecordId, args: Vec<TyId<V>>) -> TyId<V> {
         let args = args.into();
         self.built(TyForm::Record(kinds::RecordOf { of, args }))
-    }
-
-    /// The first of `parts` that is an error, which takes the place of
-    /// what holds it (set 134).
-    fn first_error(&self, parts: impl IntoIterator<Item = TyId<V>>) -> Option<TyId<V>> {
-        parts.into_iter().find(|part| self.kind(*part).is_error())
-    }
-
-    /// The type `kind`, or the first of its parts that is an error: an
-    /// error takes the place of what holds it, so no type that is not an
-    /// error holds one.
-    fn built(&mut self, kind: TyForm<V>) -> TyId<V> {
-        let parts: Vec<TyId<V>> = kind.all_parts();
-        let error = self.first_error(parts);
-        error.unwrap_or_else(|| self.intern(kind))
     }
 
     /// The enum `of` with `args`, holding `held` of its variants.
@@ -810,30 +657,13 @@ impl<V: TyVar> Types<V> {
 
     /// The type of `none`.
     pub fn none(&mut self) -> TyId<V> {
-        self.intern(TyForm::None(kinds::NoneOf))
+        Makes::none(self)
     }
 
     /// `of?`. An optional and `none` are optional already, and so is a
     /// refinement of one.
     pub fn optional(&mut self, of: TyId<V>) -> TyId<V> {
-        match self.bare(of) {
-            TyForm::Optional(_) | TyForm::None(_) | TyForm::Error(_) => of,
-            TyForm::Base(_)
-            | TyForm::Quantity(_)
-            | TyForm::Opaque(_)
-            | TyForm::Record(_)
-            | TyForm::Enum(_)
-            | TyForm::Arm(_)
-            | TyForm::Listed(_)
-            | TyForm::Map(_)
-            | TyForm::Tuple(_)
-            | TyForm::Sum(_)
-            | TyForm::Param(_)
-            | TyForm::Refined(_)
-            | TyForm::Ref(_)
-            | TyForm::Met(_)
-            | TyForm::Var(_) => self.intern(TyForm::Optional(kinds::Optional(of))),
-        }
+        Makes::optional(self, of)
     }
 
     /// The list or the set of `of`.
@@ -865,47 +695,7 @@ impl<V: TyVar> Types<V> {
     /// is left. An optional arm or `none` makes the whole optional, and an
     /// arm that is an error is the sum.
     pub fn sum(&mut self, arms: impl IntoIterator<Item = TyId<V>>) -> TyId<V> {
-        let mut flat: Vec<TyId<V>> = Vec::new();
-        let mut optional = false;
-        let mut open: Vec<TyId<V>> = arms.into_iter().collect();
-        open.reverse();
-        while let Some(arm) = open.pop() {
-            match self.kind(arm) {
-                TyForm::Error(_) => return arm,
-                TyForm::Sum(kinds::Sum(inner)) => open.extend(inner.iter().rev().copied()),
-                TyForm::Optional(kinds::Optional(inner)) => {
-                    optional = true;
-                    open.push(*inner);
-                }
-                TyForm::None(_) => optional = true,
-                TyForm::Base(_)
-                | TyForm::Quantity(_)
-                | TyForm::Opaque(_)
-                | TyForm::Record(_)
-                | TyForm::Enum(_)
-                | TyForm::Arm(_)
-                | TyForm::Listed(_)
-                | TyForm::Map(_)
-                | TyForm::Tuple(_)
-                | TyForm::Param(_)
-                | TyForm::Refined(_)
-                | TyForm::Ref(_)
-                | TyForm::Met(_)
-                | TyForm::Var(_) => flat.push(arm),
-            }
-        }
-        flat.sort_unstable();
-        flat.dedup();
-        let whole = match flat[..] {
-            [] => return self.none(),
-            [one] => one,
-            [_, _, ..] => self.intern(TyForm::Sum(kinds::Sum(flat.into()))),
-        };
-        if optional {
-            self.optional(whole)
-        } else {
-            whole
-        }
+        Makes::sum(self, arms)
     }
 
     /// The type parameter `param`.
@@ -955,59 +745,12 @@ impl<V: TyVar> Types<V> {
 
     /// The interface `of` with `args`, one for each of its parameters.
     pub fn interface(&mut self, of: InterfaceId, args: Vec<TyId<V>>) -> TyId<V> {
-        self.built(TyForm::Met(kinds::Met([(of, args.into())].into())))
-    }
-
-    /// The meet of `arms`, each an interface or a meet of them: in the
-    /// order of their ids, each once, and one arm alone where only one is
-    /// left. The caller has left out each arm another arm includes.
-    pub(crate) fn meet(&mut self, arms: impl IntoIterator<Item = TyId<V>>) -> TyId<V> {
-        let mut flat: Vec<(InterfaceId, Box<[TyId<V>]>)> = Vec::new();
-        for arm in arms {
-            match self.kind(arm) {
-                TyForm::Met(kinds::Met(inner)) => flat.extend(inner.iter().cloned()),
-                TyForm::Error(_)
-                | TyForm::Base(_)
-                | TyForm::Quantity(_)
-                | TyForm::Opaque(_)
-                | TyForm::Record(_)
-                | TyForm::Enum(_)
-                | TyForm::Arm(_)
-                | TyForm::None(_)
-                | TyForm::Optional(_)
-                | TyForm::Listed(_)
-                | TyForm::Map(_)
-                | TyForm::Tuple(_)
-                | TyForm::Sum(_)
-                | TyForm::Param(_)
-                | TyForm::Refined(_)
-                | TyForm::Ref(_)
-                | TyForm::Var(_) => return arm,
-            }
-        }
-        flat.sort();
-        flat.dedup();
-        // Each arm is a type of its own before the meet that holds it.
-        for (of, args) in &flat {
-            self.interface(*of, args.to_vec());
-        }
-        self.built(TyForm::Met(kinds::Met(flat.into())))
+        Makes::interface(self, of, args)
     }
 
     /// `ty` with each of `params` replaced by the type of `args` at its place.
     pub fn subst(&mut self, ty: TyId<V>, params: &[TypeParamId], args: &[TyId<V>]) -> TyId<V> {
-        if params.is_empty() {
-            return ty;
-        }
-        let outer = None;
-        self.rebuild_leaves(
-            ty,
-            &TypeFrame {
-                params,
-                args,
-                outer,
-            },
-        )
+        Makes::subst(self, ty, params, args)
     }
 
     /// The type of `member` read of a value of `holder`: the type its own
@@ -1025,8 +768,8 @@ impl<V: TyVar> Types<V> {
             Ok(stated) => stated,
             Err(error) => return error,
         };
-        let Ok(ty) = self.field_read(sigs, holder, stated, |_| Ok(member));
-        ty
+        let read = self.field_read(sigs, holder, stated, |_| Some(member));
+        read.unwrap_or(stated)
     }
 
     /// The type of `member` read of a value of the record `of` at `args`.
@@ -1040,8 +783,7 @@ impl<V: TyVar> Types<V> {
             Ok(stated) => stated,
             Err(error) => return error,
         };
-        let Ok(ty) = self.through_spreads(sigs, (of, args), member.through(), stated);
-        ty
+        self.through_spreads(sigs, (of, args), member.through(), stated)
     }
 
     /// The type `member`'s own line states, or the error type of its fault.
@@ -1059,55 +801,6 @@ impl<V: TyVar> Types<V> {
     /// `ty` with each variable replaced by what `by` says stands for it.
     pub(crate) fn rebuild(&mut self, ty: TyId<V>, by: &impl Solved<V>) -> TyId<V> {
         self.rebuild_leaves(ty, &Solving(by))
-    }
-
-    /// `ty` with each type parameter and variable replaced by what
-    /// `leaf` says stands for it.
-    pub(crate) fn rebuild_leaves(&mut self, ty: TyId<V>, leaf: &impl TyLeaf<V>) -> TyId<V> {
-        let kind = self.kind(ty).clone();
-        let met = match &kind {
-            TyForm::Param(kinds::Param(param)) => Some(Leaf::Param(*param)),
-            TyForm::Var(kinds::Var(var)) => Some(Leaf::Var(var.clone())),
-            _ => None,
-        };
-        if let Some(met) = met {
-            return leaf.leaf(self, met).unwrap_or(ty);
-        }
-        let kind = kind.map_parts(&mut Rebuilding { types: self, leaf });
-        self.make(kind)
-    }
-
-    /// The type `kind` is, through the builder that gives its form its one
-    /// shape.
-    pub(crate) fn make(&mut self, kind: TyForm<V>) -> TyId<V> {
-        match kind {
-            TyForm::Optional(kinds::Optional(of)) => self.optional(of),
-            TyForm::Sum(kinds::Sum(arms)) => self.sum(arms.into_vec()),
-            TyForm::Met(kinds::Met(arms)) => {
-                let each: Vec<TyId<V>> = (arms.into_vec().into_iter())
-                    .map(|(of, args)| self.interface(of, args.into_vec()))
-                    .collect();
-                match each[..] {
-                    [one] => one,
-                    _ => self.meet(each),
-                }
-            }
-            form @ (TyForm::Base(_)
-            | TyForm::Quantity(_)
-            | TyForm::Opaque(_)
-            | TyForm::Record(_)
-            | TyForm::Enum(_)
-            | TyForm::Arm(_)
-            | TyForm::None(_)
-            | TyForm::Listed(_)
-            | TyForm::Map(_)
-            | TyForm::Tuple(_)
-            | TyForm::Param(_)
-            | TyForm::Refined(_)
-            | TyForm::Ref(_)
-            | TyForm::Var(_)
-            | TyForm::Error(_)) => self.built(form),
-        }
     }
 
     /// The interface `provision` states, at its arguments, as a message
@@ -2395,6 +2088,15 @@ impl Types<Infer> {
 }
 
 impl Types {
+    /// `ty` with each of `params` replaced by the type of `args` at its
+    /// place, as a reader of a finished table asks it: noted here where no
+    /// line writes that type.
+    #[must_use]
+    pub fn filled(&self, ty: TyId, params: &[TypeParamId], args: &[TyId]) -> TyId {
+        let mut table = self;
+        Makes::subst(&mut table, ty, params, args)
+    }
+
     /// Whether no number of `had` is a value of the base type `asked`; none
     /// where two number arms of `had` share `asked`'s values differently.
     #[must_use]

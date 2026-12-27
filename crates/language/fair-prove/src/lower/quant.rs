@@ -1496,6 +1496,10 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         read
     }
 
+    fn is_spent(&self) -> bool {
+        self.engine.built() > self.share.work
+    }
+
     fn nested_ask<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
         self.nested_depth += 1;
         let out = read(self);

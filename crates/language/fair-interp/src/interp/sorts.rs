@@ -908,10 +908,8 @@ fn at_args<'m, W: World<'m>>(
     params: &[TypeParamId],
     args: Option<&[TyId]>,
 ) -> TyId {
-    let Some(args) = args.filter(|args| !args.is_empty()) else {
-        return ty;
-    };
-    (session.model.signed().types())
-        .found_subst(ty, params, args)
-        .unwrap_or(ty)
+    match args {
+        Some(args) if !args.is_empty() => session.model.signed().types().filled(ty, params, args),
+        _ => ty,
+    }
 }

@@ -906,6 +906,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         (path, asked, at): OnPath<'_>,
         w: &mut W,
     ) -> Result<AskedParts<'m, W>, Why> {
+        if w.is_spent() {
+            return Err(Why::Spent(at));
+        }
         let Some((step, rest)) = path.split_first() else {
             let part = self.read_at(value, ty)?;
             let truth = self.asked_here(&part, ty, asked, at, w)?;
