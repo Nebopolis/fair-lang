@@ -610,8 +610,21 @@ impl<'m, W: World<'m>> Session<'m, W> {
         made
     }
 
-    /// The least value of `ty`, or one for each of its arms.
+    /// The least value of `ty`, or one for each of its arms: first a few that
+    /// meet what it asks of one whole, where it asks something.
     fn least(&mut self, ty: TyId, depth: usize, w: &mut W) -> Vec<Meant<'m, W>> {
+        let mut found = Vec::new();
+        if self.asks_whole(ty) && !self.generic(ty) {
+            let samples = self.within.samples(self.resolved(ty));
+            let known = |value: &EvalValue| Meant::known(Interim::from(value.clone()), ty);
+            found.extend(samples.iter().map(known));
+        }
+        found.extend(self.least_formed(ty, depth, w));
+        found
+    }
+
+    /// The least value of the form of `ty`, whatever it asks of one whole.
+    fn least_formed(&mut self, ty: TyId, depth: usize, w: &mut W) -> Vec<Meant<'m, W>> {
         let Ok(shape) = self.shape(ty) else {
             return Vec::new();
         };

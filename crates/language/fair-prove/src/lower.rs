@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use indexmap::IndexMap;
 
-use fair_interp::interp::handles::{DataShape, Entity};
+use fair_interp::interp::handles::{AskedOfText, DataShape, Entity};
 use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::theory::World as _;
 use fair_sema::model::declared::{Declared, kind};
@@ -135,6 +135,8 @@ pub(crate) struct Solving<'m, 'e, 's> {
     /// What the most recent solver query asked: the goal, or one of the
     /// auxiliary questions of its model.
     stage: &'static str,
+    /// What stands for each condition asked of texts whose letters are unread.
+    unread: HashMap<AskedOfText, FnSym<'s, BoolS>>,
     /// Known finite candidate supersets for ground sets built by comprehensions
     /// or set operations, keyed with the enclosing case guard (if any) under
     /// which the upper-bound axiom holds.
@@ -253,9 +255,13 @@ impl Settles for Taken<'_> {
 /// asked with the body of each call the engine may hold held back. Where that
 /// held one and is not final, or tried to hold one and held none, it is asked
 /// again with every body read in place. Both passes are asked in a first part
-/// of the budget, and again in the rest where that part, or the share of it
-/// one way of asking had, ran out. With `seeks` a proof, values that break the
-/// goal say nothing, so they do not keep it from being asked again.
+/// of the budget with the letters of each text whose type asks something of it
+/// unread, as most rules hold whatever they are. Where the goal reads such a
+/// text, values that break it are sought next among a few texts of its type.
+/// Both are asked in the rest with the letters read, where the goal reads such
+/// a text, or the first part, or the share of it one way of asking had, ran out.
+/// With `seeks` a proof, values that break the goal say nothing, so they do not
+/// keep it from being asked again.
 pub(crate) fn solving<'m, T: Settles>(
     within: &'m Interpreted,
     work_budget: &Cell<u64>,
@@ -265,22 +271,48 @@ pub(crate) fn solving<'m, T: Settles>(
 ) -> T {
     let total = work_budget.get();
     let first = total.div_ceil(FIRST_PART);
-    let (early, spent) = in_passes(within, first, verify_return, &ask);
-    let remaining = total - first + spent.left;
+    let share = Share::new(first, Texts::Opaque);
+    let (early, spent) = in_passes(within, share, verify_return, &ask);
+    let mut remaining = total - first + spent.left;
     work_budget.set(remaining);
-    let is_short = spent.left == 0 || spent.fell_short;
-    let is_final = early.settles() && !(seeks == Seeks::Proof && early.breaks());
-    if is_final || !is_short || remaining == 0 {
+    let is_final = |said: &T| said.settles() && !(seeks == Seeks::Proof && said.breaks());
+    let is_short = spent.left == 0 || spent.fell_short || spent.has_text;
+    if is_final(&early) || !is_short || remaining == 0 {
         return early;
     }
-    let (late, spent) = in_passes(within, remaining, verify_return, &ask);
+    if spent.has_text && seeks == Seeks::Verdict {
+        let part = remaining.div_ceil(FIRST_PART);
+        let share = Share::new(part, Texts::Sampled);
+        let (sampled, spent) = in_passes(within, share, verify_return, &ask);
+        remaining = remaining - part + spent.left;
+        work_budget.set(remaining);
+        if is_final(&sampled) || remaining == 0 {
+            return sampled;
+        }
+    }
+    let share = Share::new(remaining, Texts::Read);
+    let (late, spent) = in_passes(within, share, verify_return, &ask);
     work_budget.set(spent.left);
     late
 }
 
-/// The part of a goal's work both passes are first asked in: one in this
-/// many. A pass that would spend all the work so leaves the other its turn.
+/// The part of a goal's work both passes are asked in before the last time:
+/// one in this many. A pass that would spend all the work so leaves the other
+/// its turn.
 const FIRST_PART: u64 = 4;
+
+/// How a pass reads what a type asks of a text.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Texts {
+    /// As one truth that tells nothing of the letters: what holds so holds of
+    /// the letters too, and a value found so may be none of its type.
+    Opaque,
+    /// As that the text is one of a few of its type: a value found so is one,
+    /// and what holds so may not hold of others.
+    Sampled,
+    /// As the type says it.
+    Read,
+}
 
 /// The work one pass is given.
 struct Share {
@@ -288,6 +320,34 @@ struct Share {
     /// Whether a way of asking the goal ran out of its share of it, so more
     /// could tell more, whatever the ways after it say.
     fell_short: bool,
+    /// How it reads each text whose type asks something of it.
+    texts: Texts,
+    /// Whether the goal reads such a text.
+    has_text: bool,
+}
+
+impl Share {
+    const fn new(work: u64, texts: Texts) -> Self {
+        Self {
+            work,
+            fell_short: false,
+            texts,
+            has_text: false,
+        }
+    }
+
+    /// That what holds with the texts read so holds of every text.
+    fn shows(&self) -> Result<(), NoTerm<'static>> {
+        match self.texts {
+            Texts::Sampled if self.has_text => Err(NoTerm::UNCONFIRMED),
+            Texts::Sampled | Texts::Read | Texts::Opaque => Ok(()),
+        }
+    }
+
+    /// Whether the texts a model gives are of their types.
+    fn is_met(&self) -> bool {
+        self.texts != Texts::Opaque || !self.has_text
+    }
 }
 
 /// What asking came to of its budget.
@@ -296,35 +356,42 @@ struct Spent {
     left: u64,
     /// Whether a way of asking ran out of its share of it.
     fell_short: bool,
+    /// Whether the goal reads a text whose type asks something of it.
+    has_text: bool,
 }
 
 /// What `ask` says in the pass with bodies held, or, where that is not final,
-/// in the one with each read in place, and what came of `budget`.
+/// in the one with each read in place, and what came of the work of `share`.
 fn in_passes<'m, T: Settles>(
     within: &'m Interpreted,
-    budget: u64,
+    share: Share,
     verify_return: &dyn Fn(Declared<'m, kind::CallableDecl>) -> bool,
     ask: &impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
 ) -> (T, Spent) {
-    let (held, holding, spent) = asked(within, Pass::Held, budget, verify_return, ask);
+    let texts = share.texts;
+    let (held, holding, spent) = asked(within, Pass::Held, share, verify_return, ask);
     match holding {
         Holding::Untried => return (held, spent),
         Holding::Held if held.settles() => return (held, spent),
         Holding::Held | Holding::Tried if spent.left == 0 => return (held, spent),
         Holding::Held | Holding::Tried => {}
     }
-    let (whole, _, after) = asked(within, Pass::Whole, spent.left, verify_return, ask);
-    let fell_short = spent.fell_short || after.fell_short;
-    let left = after.left;
-    (whole, Spent { left, fell_short })
+    let share = Share::new(spent.left, texts);
+    let (whole, _, after) = asked(within, Pass::Whole, share, verify_return, ask);
+    let spent = Spent {
+        left: after.left,
+        fell_short: spent.fell_short || after.fell_short,
+        has_text: spent.has_text || after.has_text,
+    };
+    (whole, spent)
 }
 
 /// What `ask` says in the pass `pass`, what it did with the bodies it may hold,
-/// and what came of `budget`.
+/// and what came of the work of `share`.
 fn asked<'m, T>(
     within: &'m Interpreted,
     pass: Pass,
-    budget: u64,
+    share: Share,
     verify_return: &dyn Fn(Declared<'m, kind::CallableDecl>) -> bool,
     ask: &impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
 ) -> (T, Holding, Spent) {
@@ -354,12 +421,10 @@ fn asked<'m, T>(
             next: 0,
             profile_started: profiling.then(std::time::Instant::now),
             profile_lowered: false,
-            work_budget: budget,
-            share: Share {
-                work: budget,
-                fell_short: false,
-            },
+            work_budget: share.work,
+            share,
             stage: scope::GOAL,
+            unread: HashMap::new(),
             set_superset: HashMap::new(),
             set_filters_given: std::collections::HashSet::new(),
             long_ranges: HashMap::new(),
@@ -372,6 +437,7 @@ fn asked<'m, T>(
         let spent = Spent {
             left: asking.domain.work_budget,
             fell_short: asking.domain.share.fell_short || asking.domain.is_spent(),
+            has_text: asking.domain.share.has_text,
         };
         (answer, asking.domain.holding, spent)
     });

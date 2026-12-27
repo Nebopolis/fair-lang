@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use fair_interp::interp::handles::{CallAt, Calling, Entity, Given, ReadOpen};
+use fair_interp::interp::handles::{AskedOfText, CallAt, Calling, Entity, Given, ReadOpen};
 use fair_interp::interp::theory::{Theory, World};
 use fair_solve::{
     AnySort, BoolS, Collection, Data, Engine, FnSym, IntS, SeqS, SetFiltered, SetS,
@@ -13,7 +13,9 @@ use fair_solve::{
 };
 
 use super::natives::{Callee, Func, Function, Native};
-use super::{Fault, Lowered, NoTerm, Pass, Scope, SolverKey, Solving, Sort, Source, Truth, Value};
+use super::{
+    Fault, Lowered, NoTerm, Pass, Scope, SolverKey, Solving, Sort, Source, Texts, Truth, Value,
+};
 
 /// What a binder ranges over: members written out one by one, the members
 /// of a set, or the places of a list, which a count counts.
@@ -1448,6 +1450,26 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
 
     fn assume(&mut self, holds: Truth<'m, 's>, from: Given<'m>) {
         self.give(Source::Given(from), holds);
+    }
+
+    fn samples_texts(&mut self) -> bool {
+        self.share.has_text = true;
+        self.share.texts == Texts::Sampled
+    }
+
+    fn text_meets(&mut self, asked: AskedOfText, text: &Value<'m, 's>) -> Option<Truth<'m, 's>> {
+        self.share.has_text = true;
+        if self.share.texts != Texts::Opaque {
+            return None;
+        }
+        Some(text.clone().and_then(|text| {
+            let sort = text.sort().solver(self.engine)?;
+            let meets = *self.unread.entry(asked).or_insert_with(|| {
+                let family = self.engine.family();
+                self.engine.function(family, &[sort], BoolS)
+            });
+            Ok(self.engine.apply(meets, &[text.term()])?)
+        }))
     }
 
     fn where_taken(&mut self, holds: Truth<'m, 's>) -> Truth<'m, 's> {

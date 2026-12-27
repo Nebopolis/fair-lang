@@ -485,6 +485,10 @@ impl<'m> OpaqueSort<'m> {
     }
 }
 
+/// What a type or a field asks of a text.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct AskedOfText(pub(super) RefineId);
+
 /// A value of an opaque sort that the interpreter knows: a node, a type, `none`, an
 /// alias's value, an interface's value.
 #[derive(Clone, Debug)]

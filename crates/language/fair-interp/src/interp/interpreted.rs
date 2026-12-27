@@ -51,6 +51,8 @@ pub struct Interpreted {
     picks: Mutex<HashMap<PicksOf, Arc<Picks>>>,
     /// Whether each function asked so far answers for its own contract.
     apart: Mutex<BTreeMap<Sym, bool>>,
+    /// The sample values of each type asked for so far.
+    samples: Mutex<HashMap<TyId, Arc<[EvalValue]>>>,
 }
 
 /// Transitive verification dependencies of a pure, total, single-state function.
@@ -160,6 +162,7 @@ impl Interpreted {
             computed: Mutex::default(),
             picks: Mutex::default(),
             apart: Mutex::default(),
+            samples: Mutex::default(),
         })
     }
 
@@ -176,6 +179,7 @@ impl Interpreted {
             computed: Mutex::default(),
             picks: Mutex::default(),
             apart: Mutex::default(),
+            samples: Mutex::default(),
         }
     }
 
@@ -193,7 +197,20 @@ impl Interpreted {
             computed: Mutex::default(),
             picks: Mutex::default(),
             apart: Mutex::default(),
+            samples: Mutex::default(),
         }
+    }
+
+    /// A few values of `ty` that meet all it asks of one, made once: none where
+    /// evaluation finds none.
+    pub(super) fn samples(&self, ty: TyId) -> Arc<[EvalValue]> {
+        let kept = || (self.samples.lock()).unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = kept().get(&ty) {
+            return Arc::clone(known);
+        }
+        let made: Arc<[EvalValue]> = super::case::samples(self, ty).into();
+        kept().insert(ty, Arc::clone(&made));
+        made
     }
 
     /// The model it interprets.
@@ -241,6 +258,7 @@ impl Interpreted {
             computed: Mutex::default(),
             picks: Mutex::default(),
             apart: Mutex::default(),
+            samples: Mutex::default(),
         }
     }
 

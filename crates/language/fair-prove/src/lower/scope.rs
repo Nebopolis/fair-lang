@@ -556,6 +556,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                 let answer = check_question(&mut self.domain, q, step_cap, active_givens.len())?;
                 let model = match answer {
                     Answer::Proved(used) => {
+                        self.domain.share.shows()?;
                         let used = used.iter().filter_map(|at| used_of.get(*at));
                         return Ok(Satisfied::Cannot(used.cloned().collect()));
                     }
@@ -878,7 +879,10 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                 }
                 Some(met)
             }
-            Answer::Proved(_) => None,
+            Answer::Proved(_) => {
+                self.domain.share.shows()?;
+                None
+            }
             Answer::Unanswered(why) => return Err(self.domain.unanswered(why)),
         };
         if let Some(q) = &mut state.question {
@@ -903,6 +907,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         };
         let inputs = inputs?;
         if refuting == Refuting::Stated && !inputs.stated {
+            self.domain.share.shows()?;
             return Ok(OpenInputsOutcome::HoldsKept);
         }
         let other = self.met_at(&inputs.given.facts, asked, state)?;
@@ -1121,6 +1126,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
         while rounds.ask() {
             let model = match self.next_refute_model(s, asked, closed_asked, &mut state)? {
                 RefuteStep::Proved(used) => {
+                    self.domain.share.shows()?;
                     if refuting == Refuting::Rule
                         && let Some(unmet) = self.unmet(&used, asked)?
                     {
@@ -1231,7 +1237,7 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         let mut found = SolverModel::of(read);
         let mut readback = s.readback(&mut found);
         let mut shown = confirm(&mut readback, read);
-        if shown.is_ok() && readback.inputs_ruled_out() {
+        if shown.is_ok() && (!self.share.is_met() || readback.inputs_ruled_out()) {
             shown = Err(NoTerm::UNCONFIRMED);
         }
         let unstated = readback.unstated();

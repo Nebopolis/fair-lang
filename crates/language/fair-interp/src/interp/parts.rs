@@ -7,14 +7,14 @@ use std::collections::BTreeMap;
 
 use fair_syntax::NodeRef;
 
-use fair_names::symbols::{FieldId, Group as _, VariantId};
+use fair_names::symbols::{Callable, FieldId, Group as _, SymbolKind, VariantId};
 use fair_terms::{Logic, ReadBy};
 use fair_types::asks::{Again, Among, Ask, PartStep, RefineId, Said};
 use fair_types::kind::TyId;
 use fair_value::{Interim, NoValue, Value};
 
 use super::fold::Fold;
-use super::handles::{ArmAt, ArmOf, GivenOf, PartAt, PartOf, Why};
+use super::handles::{ArmAt, ArmOf, AskedOfText, GivenOf, PartAt, PartOf, Why};
 use super::session::{Meaning, Meant, ReadAt, Session, Truthful};
 use super::sorts::{FamilyFailed, FamilyOf, Shape};
 use super::theory::{Theory, World};
@@ -32,6 +32,8 @@ enum AskedOf<'a> {
     Among(&'a [VariantId]),
     /// That it is of this type.
     Type(TyId),
+    /// That it is one of a few values that meet its type.
+    Sample,
     /// Each of these, at its own path from the part.
     Each(&'a [Says]),
 }
@@ -797,6 +799,64 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Says::Asks(ask) => AskedOf::Refinement(ask.refine),
             Says::Again(again) => AskedOf::Type(again.ty),
         };
+        self.each_asked(value, ty, says, (asked, at), w)
+    }
+
+    /// What is given of `value` for `says`, one thing its type `ty` says of it:
+    /// of a text, that it is one of a few where the domain takes it so.
+    pub(super) fn given_of(
+        &mut self,
+        value: &Meant<'m, W>,
+        ty: TyId,
+        says: &Says,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        match says {
+            Says::Asks(ask) if self.asks_of_text(ask.refine) && w.samples_texts() => {
+                self.each_asked(value, ty, says, (AskedOf::Sample, at), w)
+            }
+            Says::Among(_) | Says::Asks(_) | Says::Again(_) => self.says_of(value, ty, says, at, w),
+        }
+    }
+
+    /// Whether `refine` is what a type asks of a text, which its letters alone
+    /// decide, and not what a call promises.
+    fn asks_of_text(&mut self, refine: RefineId) -> bool {
+        if let Some(known) = self.memo.of_text.get(&refine) {
+            return *known;
+        }
+        let of_text = self.is_of_text(refine).unwrap_or(false);
+        self.memo.of_text.insert(refine, of_text);
+        of_text
+    }
+
+    fn is_of_text(&mut self, refine: RefineId) -> Option<bool> {
+        let stated_by = self.model.signed().shapes().refine_owner(refine).kind();
+        let condition = self.model.bodies().open(refine).ok()??;
+        let shape = self.shape(condition.itself()?.ty()).ok()?;
+        let laws = self.within.laws();
+        // What it calls may give another answer at another moment.
+        let is_fixed = |of: Callable| {
+            let mut reached = self.model.callables_reached(of);
+            !laws.reads_state(of) && !reached.any(|of| laws.observed(of))
+        };
+        let root = condition.root();
+        let of_letters = !root.reads_state()
+            && (root.calls()).all(|call| call.callee.callable().is_some_and(is_fixed));
+        let is_types = matches!(stated_by, SymbolKind::Alias | SymbolKind::Field);
+        Some(is_types && matches!(*shape, Shape::Text) && of_letters)
+    }
+
+    /// That `asked` holds of each part `says` says something of, of `value`, of `ty`.
+    fn each_asked(
+        &mut self,
+        value: &Meant<'m, W>,
+        ty: TyId,
+        says: &Says,
+        (asked, at): (AskedOf<'_>, NodeRef),
+        w: &mut W,
+    ) -> Truthful<'m, W> {
         let on = (says.path(), asked, at);
         let parts = if says.of_members() {
             w.nested_ask(|w| self.walked(value.clone(), ty, on, w))
@@ -901,9 +961,26 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Truthful<'m, W> {
         match asked {
-            AskedOf::Refinement(refine) => self.refinement(refine, part.clone(), w),
+            AskedOf::Refinement(refine) => {
+                if part.known_part().is_none() && self.asks_of_text(refine) {
+                    let text = self.value(part.clone(), w)?;
+                    if let Some(meets) = w.text_meets(AskedOfText(refine), &text) {
+                        return Ok(meets);
+                    }
+                }
+                self.refinement(refine, part.clone(), w)
+            }
             AskedOf::Among(variants) => self.among(part, variants, ty, w),
             AskedOf::Type(of) => self.of_type(part, of, at, w)?.into_truth(w),
+            AskedOf::Sample => {
+                let samples = self.within.samples(self.resolved(ty));
+                let mut any = Vec::with_capacity(samples.len());
+                for one in samples.iter() {
+                    let one = Meant::known(Interim::from(one.clone()), ty);
+                    any.push(self.equal(part.clone(), one, at, w)?);
+                }
+                Ok(truths::any(any, w))
+            }
             AskedOf::Each(said) if self.says(ty) == said => {
                 self.of_type(part, ty, at, w)?.into_truth(w)
             }

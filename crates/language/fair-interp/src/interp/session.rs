@@ -899,6 +899,8 @@ pub(super) type FamilyMemo<'m, W> =
 pub(super) struct Memo<'m, W: World<'m>> {
     /// How each type is read.
     pub(super) shapes: HashMap<TyId, Rc<super::sorts::Shape>>,
+    /// Whether each refinement read is one a type asks of a text.
+    pub(super) of_text: HashMap<RefineId, bool>,
     /// The sort of each type, by what its type parameters stand for. A
     /// data sort is kept before its parts are folded.
     pub(super) sorts: HashMap<super::sorts::SortKey, Result<W::Sort, Why>>,
@@ -947,6 +949,7 @@ impl<'m, W: World<'m>> Memo<'m, W> {
     fn new() -> Self {
         Memo {
             shapes: HashMap::new(),
+            of_text: HashMap::new(),
             sorts: HashMap::new(),
             families: Vec::new(),
             opaque: Vec::new(),
