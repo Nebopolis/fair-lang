@@ -304,7 +304,7 @@ fn what_a_model_is_asked_the_value_of_counts_as_work() -> Result<(), TestErr> {
         let never = e.truth(false);
         let given = [e.closed(sums)?, e.closed(above)?];
         let never = e.closed(never)?;
-        let (answer, _) = e.prove_budget(&asks, &given, never, &mut (), 20_000_000);
+        let (answer, _) = e.prove_budget(&asks, &given, never, &mut (), DEFAULT_BUDGET);
         assert!(matches!(answer, Answer::Refuted(_)), "{answer:?}");
         let (answer, _) = e.prove_budget(&asks, &given, never, &mut (), 20_000);
         assert!(matches!(answer, Answer::Unanswered(_)), "{answer:?}");

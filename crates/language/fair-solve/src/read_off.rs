@@ -4,6 +4,10 @@
 //! holds. What is asked of a map, a set or a list speaks of one key or place at a time,
 //! so it holds under each what is stated there, over the keys that the inputs reach.
 //! Nothing says that all that is asked holds of the value: whoever asks shows it.
+//!
+//! The facts rule nothing out: each part is picked once, by terms of the inputs and of
+//! the parts picked before it, and the keys of a collection are those of a finite set
+//! that meet a condition which reads nothing of the collection.
 
 use std::hash::Hash;
 
@@ -36,8 +40,9 @@ const BOUND: usize = 1 << 20;
 
 impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
     /// What picks a value of the variable `of` at any inputs `takes`, read off `asked`:
-    /// some value of it meets all of them, whatever the inputs are. A part of which
-    /// nothing is asked is that of `least`. None where nothing is read off.
+    /// some value of it meets all of them, whatever the inputs are. A part that nothing
+    /// is read off of is that of `least`, or where there is none the least that a term
+    /// writes. None where no part is read off.
     ///
     /// # Errors
     /// A number is out of range, or the solver's own fault.

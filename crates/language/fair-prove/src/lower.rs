@@ -95,8 +95,7 @@ pub(crate) struct Solving<'m, 'e, 's> {
     pass: Pass,
     /// What this pass did with the bodies it may hold.
     holding: Holding,
-    /// The test of each case the interpreter reads the value of now, each
-    /// joined with the tests around it, innermost last.
+    /// The path to each case the interpreter reads the value of now, innermost last.
     cases: Vec<Case<'s>>,
     /// What reads the value that is looked for, while what is asked of it is read.
     sought: Option<ReadsOf<'s>>,
@@ -581,7 +580,7 @@ impl<'m, 's> Solving<'m, '_, 's> {
         }
     }
 
-    /// Whether the innermost path of `cases` is within `test`, or is it.
+    /// Whether the path to one of the cases now read is `test`.
     fn is_under(&self, test: Sx<'s, BoolS>) -> bool {
         self.cases.iter().any(|case| case.whole == test)
     }
