@@ -489,7 +489,7 @@ fn check_from(kept: &KeptChecks, design: &Design, err: &mut dyn Write) -> io::Re
         let count = design.ledger().rows().len();
         writeln!(
             err,
-            "{taken} of {count} goals hold as an earlier check found (`--fresh` asks every one)"
+            "{taken} of {count} goals stand as an earlier check found (`--fresh` asks every one)"
         )?;
     }
     if let Some(shown) = design.check_shown()

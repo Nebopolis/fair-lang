@@ -25,12 +25,24 @@ machine found_stage over stage.state on StageAsk initial unasked terminal built
 
 section what_a_check_takes_from_an_earlier_one
 
-record EarlierGoal { held: bool, reached: bool, by_evaluation: bool, stands_where_it_did: bool }
+record EarlierGoal {
+  held: bool,
+  told_by_no_finding: bool,
+  reached: bool,
+  by_evaluation: bool,
+  stands_where_it_did: bool
+}
 
 fn is_taken(g: EarlierGoal) → bool = (
-  g.held ∧ ¬ g.reached ∧ ¬ g.by_evaluation ∧ g.stands_where_it_did
+  (g.held ∨ g.told_by_no_finding) ∧ ¬ g.reached ∧ ¬ g.by_evaluation ∧ g.stands_where_it_did
 )
 
-rule r_what_was_wrong_is_asked_in_every_check must then ∀ g ∈ EarlierGoal · ¬ g.held ⇒ ¬ is_taken(g)
+rule r_what_was_wrong_is_asked_in_every_check must then (
+  ∀ g ∈ EarlierGoal · ¬ g.held ∧ ¬ g.told_by_no_finding ⇒ ¬ is_taken(g)
+)
+rule r_a_contract_with_no_answer_is_not_asked_again must then (
+  ∀ g ∈ EarlierGoal
+  · g.told_by_no_finding ∧ ¬ g.reached ∧ ¬ g.by_evaluation ∧ g.stands_where_it_did ⇒ is_taken(g)
+)
 
 rule r_what_a_change_reaches_is_asked_again must then ∀ g ∈ EarlierGoal · g.reached ⇒ ¬ is_taken(g)

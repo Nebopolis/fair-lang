@@ -158,7 +158,7 @@ fn a_check_starts_from_what_an_earlier_one_of_nearly_the_same_text_showed() {
     let Whole(ids) = ids.present().unwrap().unwrap();
     write(&copy.join("meta/ids.tsv"), &ids);
     write(&copy.join("x.fair"), &rules("n > 5"));
-    let taken = "goals hold as an earlier check found";
+    let taken = "goals stand as an earlier check found";
 
     let (passed, said) = check(&["check", "@"], &first);
     assert!(passed && !said.contains(taken), "{said}");
