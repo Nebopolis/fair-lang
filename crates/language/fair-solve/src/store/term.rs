@@ -1601,6 +1601,21 @@ impl<K: Clone + Eq + Hash> Store<K> {
         part.is_empty() || whole.windows(part.len()).any(|run| run == part)
     }
 
+    /// Each term `t` is under one choice or another: itself, where it is no
+    /// choice.
+    pub(crate) fn choices(&self, t: TermId) -> Vec<TermId> {
+        let mut out = Vec::new();
+        let mut next = vec![t];
+        while let Some(t) = next.pop() {
+            match &self.get(t).node {
+                Node::Ite(forms::Ite([_, then, other])) => next.extend([*other, *then]),
+                _ if !out.contains(&t) => out.push(t),
+                _ => {}
+            }
+        }
+        out
+    }
+
     /// The sequence of the sort that `pieces` make, joined in order.
     fn joined(&mut self, sort: SeqSort, pieces: &[Piece]) -> TermId {
         let mut out = self.listed(sort, &[]);
@@ -2127,6 +2142,13 @@ impl<K: Clone + Eq + Hash> Store<K> {
                     }
                 }
                 let head = how.head(self, head);
+                // An operation on a written sequence folds here as where it
+                // is first built.
+                if let Symbol::Seq(seq) = head
+                    && seq.op != SeqOp::Listed
+                {
+                    return Ok(self.seq_built(seq.sort, seq.op, &args));
+                }
                 self.intern(Node::App(forms::App {
                     head,
                     args: args.into(),

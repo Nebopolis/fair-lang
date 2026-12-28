@@ -2,13 +2,20 @@
 //! read: one a value breaks shows that value, one none breaks says the size
 //! it holds up to, and `via upto` accepts that size.
 
+use std::num::NonZeroU64;
+
 use super::Design;
+use crate::ModelCheck;
 use fair_base::Plainly;
+use fair_deliver::DeliveredDesign;
 
 /// Each finding of `text`: its code and its words.
 fn found(text: &str) -> Vec<(String, String)> {
-    let design = Design::load(text);
-    let checked = design.checked();
+    said(&Design::load(text).checked())
+}
+
+/// Each finding of `checked`: its code and its words.
+fn said(checked: &ModelCheck<'_, DeliveredDesign>) -> Vec<(String, String)> {
     let each = checked.findings().map(|shown| {
         let words = Plainly(&shown.message()).to_string();
         (shown.code().to_string(), words)
@@ -31,8 +38,13 @@ const REV: &str =
     "fn rev(xs: list[int]) → list[int]\n  | [] → []\n  | [@x, ...@rest] → rev(rest) ++ [x]\n";
 
 #[test]
-fn a_rule_a_small_value_breaks_shows_it() {
-    let (code, words) = only(&format!("{REV}  rule r must then rev(result) = result\n"));
+fn a_rule_a_small_value_breaks_shows_it_where_the_solver_runs_out() {
+    let design = Design::load(&format!("{REV}  rule r must then rev(result) = result\n"));
+    let work = NonZeroU64::new(20_000).expect("some work");
+    let found = said(&design.checked_in(work));
+    let [(code, words)] = found.as_slice() else {
+        panic!("one finding, not {found:?}");
+    };
     assert_eq!(code, "steps.breaks", "{words}");
     assert!(words.contains("`a.rev.xs` = [0, 1]"), "{words}");
 }

@@ -107,6 +107,16 @@ impl Design {
         crate::check(&self.delivered).expect("std holds what the checks read")
     }
 
+    /// The design checked, each goal in as much solver work as `work`.
+    pub(crate) fn checked_in(
+        &self,
+        work: std::num::NonZeroU64,
+    ) -> ModelCheck<'_, fair_deliver::DeliveredDesign> {
+        let limits = crate::ProverLimits::defaults().with_work_budget(work);
+        crate::check_with_limits(&self.delivered, limits, crate::run::one_by_one)
+            .expect("std holds what the checks read")
+    }
+
     pub(crate) fn diags(&self) -> Diags<'_> {
         Diags::of(self.modelled())
     }

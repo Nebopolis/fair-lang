@@ -1668,7 +1668,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 || (laws
                     && self.within.laws().recursive(Callable::Fn(*one))
                     && !self.within.laws().reads_state(Callable::Fn(*one))
-                    && !self.is_inducting(Callable::Fn(*one))
                     && model.bodies().sound(Callable::Fn(*one)).is_some())
         });
         computes.map_or(named, CallingOf::Computed)

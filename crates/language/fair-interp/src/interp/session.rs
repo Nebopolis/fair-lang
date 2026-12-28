@@ -1665,13 +1665,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.env.heads().any(|head| head.opens == Opens::Law)
     }
 
-    /// Whether `of` belongs to the recursive SCC currently being inducted on.
-    pub(super) fn is_inducting(&self, of: Callable) -> bool {
-        self.inducting
-            .as_ref()
-            .is_some_and(|ind| ind.scc.contains(&of))
-    }
-
     /// The step's plan, where the session is across a step.
     pub(super) fn plan(&self) -> Option<Rc<StepPlan<'m>>> {
         self.plan.clone()
