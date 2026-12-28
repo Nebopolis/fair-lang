@@ -660,14 +660,19 @@ fn an_answer_of_a_type_that_holds_itself_is_held_to_what_the_type_says_of_each_p
     let asked = |states: &str| {
         told_and_open(&format!(
             "record tree {{ n: (int where self ≥ 0), kids: list[tree] }}\n\
-             fn made(t: tree) → tree ∈ tree where {states}\n"
+             record row {{ lo: int, hi: int, under: list[row] }} where lo ≤ hi\n\
+             fn made(t: tree) → {states}\n"
         ))
     };
-    let (found, _) = asked("∃ k ∈ self.kids · k.n < 0");
+    let (found, _) = asked("tree ∈ tree where ∃ k ∈ self.kids · k.n < 0");
     let codes: Vec<&str> = found.iter().map(|(code, _)| code.as_str()).collect();
     assert_eq!(codes, ["steps.breaks"], "{found:?}");
-    let kept = asked("t.kids ≠ [] ⇒ self ∈ t.kids");
-    assert_eq!(kept, (Vec::new(), Vec::new()));
+    for kept in [
+        "tree ∈ tree where t.kids ≠ [] ⇒ self ∈ t.kids",
+        "list[row] ∈ list[row] where t.n = 0 ⇔ self = []",
+    ] {
+        assert_eq!(asked(kept), (Vec::new(), Vec::new()), "{kept}");
+    }
 }
 
 #[test]

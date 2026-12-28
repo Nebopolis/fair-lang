@@ -2237,7 +2237,9 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         met: bool,
         from: Given<'m>,
     ) -> bool {
-        let unfolds = if from.defines() {
+        let unfolds = if from.tests() {
+            Unfolds::Tested
+        } else if from.defines() {
             Unfolds::Reached
         } else if from.assumes() {
             Unfolds::Kept

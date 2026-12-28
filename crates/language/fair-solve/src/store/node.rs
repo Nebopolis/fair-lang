@@ -450,6 +450,10 @@ pub enum Unfolds {
     /// function a value its definition does not there, which whoever asked
     /// confirms by computing the function.
     Reached,
+    /// The instances the search reached, each true in the model: the law defines a
+    /// function that nothing computes in a model, and whoever asked confirms what one
+    /// left out would say.
+    Tested,
 }
 
 impl Unfolds {
@@ -457,14 +461,14 @@ impl Unfolds {
     pub(crate) const fn generations(self) -> usize {
         match self {
             Unfolds::Kept | Unfolds::Every => 8,
-            Unfolds::Reached => 1,
+            Unfolds::Reached | Unfolds::Tested => 1,
         }
     }
 
     /// Whether each instance stated has to be true in a model.
     pub(crate) const fn keeps(self) -> bool {
         match self {
-            Unfolds::Kept => true,
+            Unfolds::Kept | Unfolds::Tested => true,
             Unfolds::Every | Unfolds::Reached => false,
         }
     }
@@ -474,7 +478,7 @@ impl Unfolds {
     pub(crate) fn withholds(self) -> bool {
         match self {
             Unfolds::Kept | Unfolds::Every => true,
-            Unfolds::Reached => false,
+            Unfolds::Reached | Unfolds::Tested => false,
         }
     }
 }

@@ -391,14 +391,17 @@ fn what_a_type_that_holds_itself_says_holds_of_each_part_however_deep_it_stands(
     let of_any =
         "enum walked[D] = said { diag: D } | row { at: nat } | held { fields: list[walked[D]] }\n";
     let tree = "enum tree = leaf { at: nat } | node { left: tree, right: tree }\n";
+    let each_other = "record held { at: nat, by: list[holder] }\nrecord holder { of: held }\n";
     let in_list = "walked.held { fields = [walked.held { fields = [walked.row { @at }, ...@more] }, \
          ...@rest] }";
     let in_tree =
         "tree.node { left = tree.node { right = tree.node { left = tree.leaf { @at } } } }";
+    let in_other = "held { by = [holder { of = held { @at, etc } }, ...@rest], etc }";
     for (declared, head, inside) in [
         (listed, "deep(v: walked)", in_list),
         (of_any, "deep[D](v: walked[D])", in_list),
         (tree, "deep(v: tree)", in_tree),
+        (each_other, "deep(v: held)", in_other),
     ] {
         let codes = |says: &str| -> Vec<String> {
             let text = format!(

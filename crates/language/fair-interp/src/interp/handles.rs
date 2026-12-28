@@ -460,7 +460,7 @@ impl<'m> OpaqueSort<'m> {
             OpaqueOf::Empty(of) => symbols.show(of),
             OpaqueOf::DataParam(_, nth) => format!("parameter {nth}"),
             OpaqueOf::LawParam(of, nth) => {
-                let of = of.symbol().map(|of| symbols.show(of).to_string());
+                let of = of.symbol().map(|of| symbols.show(of));
                 format!("parameter {nth} of {}", of.unwrap_or_default())
             }
         }
@@ -962,15 +962,20 @@ impl<'m> Given<'m> {
         matches!(self.of, GivenOf::Law(of) if of.is_body())
     }
 
+    /// Whether it is the law of the test that a value is of a type.
+    #[must_use]
+    pub fn tests(&self) -> bool {
+        matches!(self.of, GivenOf::Law(Defined::Typed(_)))
+    }
+
     /// Whether it is a law of a function no body gives and the checker does
     /// not compute, so that nothing else says what the function gives.
     #[must_use]
     pub fn assumes(&self) -> bool {
         match self.of {
-            GivenOf::Law(Defined::Rule(_)) => true,
-            GivenOf::Law(Defined::Stated(law)) => self.model.assumes(law),
             // What a type says is all that its test is known by.
-            GivenOf::Typed => true,
+            GivenOf::Law(Defined::Rule(_)) | GivenOf::Typed => true,
+            GivenOf::Law(Defined::Stated(law)) => self.model.assumes(law),
             _ => false,
         }
     }
