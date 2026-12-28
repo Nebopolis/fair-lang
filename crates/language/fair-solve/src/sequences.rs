@@ -275,6 +275,13 @@ impl Enters for Sequences {
                 self.contains.push(contains);
                 self.unstated.push(Axiom::SeqContains(contains));
             }
+            SeqOp::Moves(Moving::Take | Moving::Drop) => {
+                let cuts = store.choices(args[0]).into_iter().filter(|&of| {
+                    matches!(store.seq_app(of), Some((SeqOp::Moves(Moving::Join), _)))
+                });
+                let cuts = cuts.map(|join| Axiom::SeqCutJoined { cut: t, join });
+                self.unstated.extend(cuts);
+            }
             // The operations the theory notes nothing more of.
             SeqOp::Listed | SeqOp::Moves(_) | SeqOp::Length => {}
         }
