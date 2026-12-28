@@ -499,6 +499,18 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
         breaks.then(|| self.inputs_of_type(of)).flatten()
     }
 
+    /// The value the model gives each input of `of`, where it gives each one. It may be
+    /// none of its type.
+    pub fn inputs(&mut self, of: Declared<'m, kind::CallableDecl>) -> Option<Vec<EvalValue>> {
+        let params = super::suits::params_of(self.session.model, of.id())?;
+        let mut inputs = Vec::with_capacity(params.len());
+        for param in params {
+            let value = self.session.memo.fresh.get(&input_atom(param))?;
+            inputs.push(self.model.value(value)?);
+        }
+        Some(inputs)
+    }
+
     /// The value the model gives each input of `of`, where it gives each one, and one of
     /// its type.
     fn inputs_of_type(&mut self, of: Declared<'m, kind::CallableDecl>) -> Option<Taken<'m>> {
@@ -506,11 +518,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
         let takes = self.session.promised_call(of.id())?.takes;
         let at = model.signed().names().symbols().node(of.sym())?;
         let params = super::suits::params_of(model, of.id())?;
-        let mut inputs = Vec::with_capacity(params.len());
-        for param in &params {
-            let value = self.session.memo.fresh.get(&input_atom(*param))?;
-            inputs.push(self.model.value(value)?);
-        }
+        let inputs = self.inputs(of)?;
         let (mut eval, mut w) = self.second();
         for (value, ty) in inputs.iter().zip(takes) {
             let value = Meant::known(Interim::from(value.clone()), ty);

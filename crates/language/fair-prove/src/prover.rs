@@ -699,13 +699,25 @@ impl<'p, 'a> BySolver<'p, 'a> {
             let least = least.filter(Result::is_ok);
             let mut met = least.unwrap_or_else(|| w.domain().truth_of(false));
             let mut had = Vec::new();
-            // Where they fail, and whether that is found to be possible.
-            let mut fails_at: Option<ModelReads<'a>> = None;
-            let is_possible = Cell::new(false);
+            // Where they fail, and what that comes to if no other meets there: inputs that
+            // may be none still tell where to look.
+            let mut fails_at: Option<(Vec<EvalValue>, Concluding<'a>)> = None;
+            let inputs = RefCell::new(None);
             let confirmed = |read: &mut ReadBack<'_, 'a, Solving<'a, '_, '_>, OverDesign>| {
+                inputs.replace(read.inputs(of));
                 let (takes, may_be) = read.taken_by(of)?.ok_or(NoTerm::UNCONFIRMED)?;
-                is_possible.set(may_be);
-                Ok::<_, NoTerm<'a>>(Witness::Choices(takes))
+                let takes = Witness::Choices(takes);
+                if may_be {
+                    Ok::<_, NoTerm<'a>>(takes)
+                } else {
+                    Err(Blocker::Unshown(Box::new(takes)).into())
+                }
+            };
+            let failing = |said: Concluding<'a>| match (inputs.take(), said) {
+                (Some(at), said @ (Ok(Concluded::Breaks(_)) | Err(NoTerm::Undecided(_)))) => {
+                    Ok((at, said))
+                }
+                (_, said) => Err(said),
             };
             let read = if w.is_whole() {
                 w.domain().read_off((&gives, &any), of_type.as_ref())?
@@ -720,17 +732,16 @@ impl<'p, 'a> BySolver<'p, 'a> {
                         break;
                     }
                 }
-                match decided {
-                    Ok(Concluded::Breaks(Witness::Choices(takes))) => fails_at = Some(takes),
-                    Ok(said) => return Ok(said),
-                    Err(_) => {}
+                match failing(decided) {
+                    Ok(there) => fails_at = Some(there),
+                    Err(Ok(said)) => return Ok(said),
+                    Err(Err(_)) => {}
                 }
             }
             for _ in 0..TIMES {
                 let mut there = any.clone();
-                if let Some(at) = &fails_at {
-                    let takes = at.iter().map(|(_, value)| value.raw().clone());
-                    let takes = s.takes_are(of, &takes.collect::<Vec<_>>(), w.domain());
+                if let Some((at, _)) = &fails_at {
+                    let takes = s.takes_are(of, at, w.domain());
                     there = w.domain().and(there, takes);
                 }
                 let unmet = w.domain().not(met.clone());
@@ -744,17 +755,12 @@ impl<'p, 'a> BySolver<'p, 'a> {
                     Guessed::Short if had.is_empty() => w.domain().answers_stated(&gives, &any)?,
                     Guessed::Short => Vec::new(),
                     Guessed::None => {
-                        if let Some(at) = fails_at.take() {
+                        if let Some((_, said)) = fails_at.take() {
                             // What the calls it makes give is open there, so one may meet it.
                             return match w.guess(&mut s, there)? {
                                 // A contract left out may rule these inputs out.
                                 Guessed::None if w.is_first() => Err(NoTerm::UNCONFIRMED),
-                                Guessed::None if is_possible.get() => {
-                                    Ok(Concluded::Breaks(Witness::Choices(at)))
-                                }
-                                Guessed::None => {
-                                    Err(Blocker::Unshown(Box::new(Witness::Choices(at))).into())
-                                }
+                                Guessed::None => said,
                                 Guessed::Model(_) | Guessed::Short => Err(NoTerm::UNCONFIRMED),
                             };
                         }
@@ -774,9 +780,9 @@ impl<'p, 'a> BySolver<'p, 'a> {
                     (false, Some(_)) => return Err(NoTerm::UNCONFIRMED),
                     (true, Some(_)) | (false, None) => {}
                 }
-                match w.decide(&mut s, met.clone(), |read, _| confirmed(read))? {
-                    Concluded::Breaks(Witness::Choices(takes)) => fails_at = Some(takes),
-                    said => return Ok(said),
+                match failing(w.decide(&mut s, met.clone(), |read, _| confirmed(read))) {
+                    Ok(there) => fails_at = Some(there),
+                    Err(said) => return said,
                 }
             }
             Err(Blocker::Rounds(TIMES).into())
