@@ -26,8 +26,14 @@ pub(super) struct Near {
     /// Some of them.
     pub(super) keys: Vec<TermId>,
     /// A key for each value of a few binders.
-    pub(super) drawn: Vec<(TermId, Vec<(TermId, TermId)>)>,
+    pub(super) drawn: Vec<Drawn>,
 }
+
+/// The binders around a term: each one's variable, and the set it is of.
+type Around = Vec<(TermId, TermId)>;
+
+/// A term with the binders it stands under.
+type Drawn = (TermId, Around);
 
 impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
     /// A set of the keys of the sort that the inputs hold, and of those `holds` sets
@@ -46,10 +52,8 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
             drawn: Vec::new(),
         };
         let mut seen = HashSet::new();
-        let mut todo: Vec<(TermId, Vec<(TermId, TermId)>)> = vec![(holds, Vec::new())];
-        let own = [at];
-        let mut reads = Reads::of(&own);
-        while let Some((t, under)) = todo.pop() {
+        let mut todo = vec![holds];
+        while let Some(t) = todo.pop() {
             if !seen.insert(t) {
                 continue;
             }
@@ -57,22 +61,10 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
             if self.store.get(t).free.is_empty() && !matches!(node, Node::Constant(_)) {
                 self.near_all(t, &mut near)?;
             }
-            let mut inner = under.clone();
-            match &node {
-                Node::Every(every) => inner.push((every.var(), every.set())),
-                Node::Same(same) => {
-                    let (a, b) = same.sides();
-                    let mut keys = Vec::new();
-                    self.paired((at, a), b, &mut reads, &mut keys)?;
-                    self.paired((at, b), a, &mut reads, &mut keys)?;
-                    for key in keys {
-                        self.near_key(key, &under, &mut near);
-                    }
-                }
-                _ => {}
-            }
-            let parts = Store::<K>::parts(&node);
-            todo.extend(parts.into_iter().map(|part| (part, inner.clone())));
+            todo.extend(Store::<K>::parts(&node));
+        }
+        for (key, under) in self.keys_beside(holds, at)? {
+            self.near_key(key, &under, &mut near);
         }
         // Where what is asked names none, all that the inputs hold of its type.
         if near.sets.is_empty() && near.keys.is_empty() && near.drawn.is_empty() {
@@ -81,6 +73,57 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
             }
         }
         Ok(self.union(near))
+    }
+
+    /// The terms that `holds` sets beside `at`, each with the binders around it. A record
+    /// is made of what is set beside each of its fields, as two records are one where
+    /// their fields are.
+    fn keys_beside(&mut self, holds: TermId, at: TermId) -> Result<Vec<Drawn>, Unanswered> {
+        let own = [at];
+        let mut reads = Reads::of(&own);
+        let mut found: Vec<Drawn> = Vec::new();
+        let mut seen = HashSet::new();
+        let mut todo: Vec<Drawn> = vec![(holds, Vec::new())];
+        while let Some((t, mut under)) = todo.pop() {
+            if !reads.is(self.store, t) || !seen.insert(t) {
+                continue;
+            }
+            let node = self.store.get(t).node.clone();
+            for key in self.set_beside(at, (&node, true), &mut reads)? {
+                found.push((key, under.clone()));
+            }
+            if let Node::Every(every) = &node {
+                under.push((every.var(), every.set()));
+            }
+            let parts = Store::<K>::parts(&node);
+            todo.extend(parts.into_iter().map(|part| (part, under.clone())));
+        }
+        let sort = self.store.sort(at);
+        let (SortForm::Any(any), true) = (sort.0, self.is_record(at)) else {
+            return Ok(found);
+        };
+        let data = self.store.data(sort).ok_or(Defect::UNREAD)?;
+        let reads = data.variants().first().cloned().unwrap_or_default();
+        let mut made: Vec<(Vec<TermId>, Around)> = vec![Default::default()];
+        for read in reads {
+            let field = self.apply(read, at)?;
+            let each = self.keys_beside(holds, field)?;
+            made = (made.iter())
+                .flat_map(|(args, around)| {
+                    each.iter().map(move |(arg, under)| {
+                        let more = under.iter().filter(|one| !around.contains(one));
+                        let around = around.iter().chain(more).copied().collect();
+                        ([args.as_slice(), &[*arg]].concat(), around)
+                    })
+                })
+                .take(REACH)
+                .collect();
+        }
+        for (args, under) in made {
+            let key = self.store.make(any, 0, &args);
+            found.push((key.map_err(|_| Defect::UNREAD)?, under));
+        }
+        Ok(found)
     }
 
     /// The set of all that `near` holds.

@@ -587,7 +587,8 @@ fn a_contract_is_answered_by_what_it_says_of_the_value() {
 
 #[test]
 fn a_collection_is_answered_by_what_is_said_of_each_key_of_it() {
-    let given = "use std.sets\nrecord change { removed: set[text], written: map[text, int] }\n\
+    let given = "use std.sets\nrecord spot { row: int, name: text }\n\
+        record change { removed: set[text], written: map[text, int] }\n\
         fn stamped(rows: map[text, int], key: text) → int? = \
         match lookup(rows, key) | none → none | @n → n + 1\n";
     for contract in [
@@ -609,6 +610,14 @@ fn a_collection_is_answered_by_what_is_said_of_each_key_of_it() {
          ∈ map[text, int] where (\n  sets.keys(self) = sets.keys(table) ∪ { name }\n  \
          ∧ lookup(self, name) = one\n  \
          ∧ (∀ key ∈ sets.keys(table) · key ≠ name ⇒ lookup(self, key) = lookup(table, key))\n)",
+        // One key that is no text: a number, a record, and one made of what the call takes.
+        "numbered(held: map[int, int], at: int, to: int) → map[int, int] ∈ map[int, int] where (\n  \
+         ∀ k ∈ int · lookup(self, k) = (match k = at | true → to | false → lookup(held, k))\n)",
+        "placed(held: map[spot, int], at: spot, to: int) → map[spot, int] ∈ map[spot, int] where (\n  \
+         ∀ k ∈ spot · lookup(self, k) = (match k = at | true → to | false → lookup(held, k))\n)",
+        "after(held: map[spot, int], row: int, to: int) → map[spot, int] ∈ map[spot, int] where (\n  \
+         ∀ k ∈ spot · lookup(self, k) = (match k = spot { row = row + 1, name = \"a\" } \
+         | true → to | false → lookup(held, k))\n)",
         // The members of a set, and those of a list.
         "heavy(rows: list[row]) → set[text] ∈ set[text] where (\n  \
          ∀ n ∈ text · n ∈ self ⇔ (∃ r ∈ rows · r.id = n ∧ r.at > 9)\n)",
@@ -791,6 +800,21 @@ fn a_key_that_a_binder_of_its_statement_names_is_no_fault() {
     };
     // A fault of the checker's own has no reason of this kind.
     assert!(open.by.is_some(), "{open:?}");
+}
+
+#[test]
+fn a_contract_left_open_names_the_inputs_where_each_answer_tried_fails() {
+    let (found, open) = told_and_open(
+        "use std.strings { chars }\nfn zeros(n: (int where self ≥ 0)) → text ∈ text where (\n  \
+         length(self) = n ∧ (∀ c ∈ chars(self) · c = \"0\")\n)\n",
+    );
+    assert_eq!(found, []);
+    let [open] = &open[..] else {
+        panic!("one left open, not {open:?}");
+    };
+    let said = open.said.as_ref().map(|said| Plainly(said).to_string());
+    let said = said.unwrap_or_default();
+    assert!(said.contains("fails when `a.zeros.n` = "), "{said}");
 }
 
 #[test]

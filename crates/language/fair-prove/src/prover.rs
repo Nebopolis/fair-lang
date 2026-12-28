@@ -745,17 +745,20 @@ impl<'p, 'a> BySolver<'p, 'a> {
                     Guessed::Short => Vec::new(),
                     Guessed::None => {
                         if let Some(at) = fails_at.take() {
+                            let at = Witness::Choices(at);
                             // What the calls it makes give is open there, so one may meet it.
                             return match w.guess(&mut s, there)? {
                                 // A contract left out may rule these inputs out.
-                                Guessed::None if w.is_first() => Err(NoTerm::UNCONFIRMED),
-                                Guessed::None if is_possible.get() => {
-                                    Ok(Concluded::Breaks(Witness::Choices(at)))
+                                Guessed::None if !w.is_first() => {
+                                    if is_possible.get() {
+                                        Ok(Concluded::Breaks(at))
+                                    } else {
+                                        Err(Blocker::Unshown(Box::new(at)).into())
+                                    }
                                 }
-                                Guessed::None => {
-                                    Err(Blocker::Unshown(Box::new(Witness::Choices(at))).into())
+                                Guessed::None | Guessed::Model(_) | Guessed::Short => {
+                                    Err(Blocker::NoAnswer(Some(Box::new(at))).into())
                                 }
-                                Guessed::Model(_) | Guessed::Short => Err(NoTerm::UNCONFIRMED),
                             };
                         }
                         Vec::new()
@@ -771,15 +774,19 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 }
                 match (is_new, &fails_at) {
                     (true, None) => continue,
-                    (false, Some(_)) => return Err(NoTerm::UNCONFIRMED),
+                    (false, Some(_)) => break,
                     (true, Some(_)) | (false, None) => {}
                 }
-                match w.decide(&mut s, met.clone(), |read, _| confirmed(read))? {
-                    Concluded::Breaks(Witness::Choices(takes)) => fails_at = Some(takes),
-                    said => return Ok(said),
+                match w.decide(&mut s, met.clone(), |read, _| confirmed(read)) {
+                    Ok(Concluded::Breaks(Witness::Choices(takes))) => fails_at = Some(takes),
+                    Err(NoTerm::Undecided(Blocker::Unconfirmed(_))) => {
+                        return Err(Blocker::NoAnswer(None).into());
+                    }
+                    said => return said,
                 }
             }
-            Err(Blocker::Rounds(TIMES).into())
+            let at = fails_at.map(|at| Box::new(Witness::Choices(at)));
+            Err(Blocker::NoAnswer(at).into())
         })
     }
 

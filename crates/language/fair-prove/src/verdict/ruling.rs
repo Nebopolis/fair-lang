@@ -160,6 +160,8 @@ pub enum BlockerKind {
     Unconfirmed,
     /// Values break it, and functions the design allows are not found to give them.
     Unshown,
+    /// No answer that was tried is shown to meet a contract.
+    NoAnswer,
     /// Refinement search hit its limit on models of open call outputs.
     Refinements,
     /// Computed function values did not settle within the solver's limit.
@@ -208,6 +210,7 @@ impl fmt::Display for BlockerKind {
             BlockerKind::Uncomputed => "uncomputed",
             BlockerKind::Unconfirmed => "unconfirmed",
             BlockerKind::Unshown => "unshown",
+            BlockerKind::NoAnswer => "no_answer",
             BlockerKind::Refinements => "refinements",
             BlockerKind::Unsettled => "unsettled",
             BlockerKind::Open => "open",
