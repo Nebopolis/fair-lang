@@ -615,7 +615,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
         let ruled = self.is_answered(goal.of, Trusted::Promises);
         let is_told = match &ruled {
             Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) => {
-                self.within.known_apart(by.sym()).is_none()
+                !self.within.is_asked_apart(by.sym())
             }
             Err(NoTerm::Undecided(why)) => matches!(why, Blocker::Unshown(_)),
             Ok(_) | Err(NoTerm::Failed(_) | NoTerm::Faulted(_)) => true,
@@ -2016,7 +2016,7 @@ impl<'a> Prover<'a> {
             said = ask(&budget, Trusted::Promises);
         }
         while let Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) = &said
-            && self.within.known_apart(by.sym()).is_none()
+            && !self.within.is_asked_apart(by.sym())
         {
             self.with_solver(|solver| solver.finds_apart(*by));
             said = ask(&budget, Trusted::Promises);

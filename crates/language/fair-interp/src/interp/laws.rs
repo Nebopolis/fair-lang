@@ -271,6 +271,17 @@ impl StatedLaw {
     }
 }
 
+/// Whether a function can be given a value whatever those it reads give.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Apart {
+    /// It can, so what it promises rules nothing out.
+    Yes,
+    /// Each call of it can, whatever its other calls give, which it reads.
+    EachCall,
+    /// It is not found to.
+    No,
+}
+
 /// What is left out of all that is stated of some functions.
 #[derive(Clone, Copy)]
 pub(super) struct Beside<'t> {
@@ -493,7 +504,7 @@ impl ReadBeside {
         let (mut types, mut read) = (but, BTreeSet::new());
         let mut asked = |ty: TyId| {
             let is_new = types.insert(ty);
-            let asks = is_new.then(|| signed.asks(ty)).unwrap_or_default();
+            let asks = if is_new { signed.asks(ty) } else { Vec::new() };
             let conditions = asks.into_iter().filter_map(|ask| bodies.sound(ask.refine));
             conditions.map(|condition| (condition.root(), true))
         };
@@ -594,8 +605,8 @@ fn promises_of_others(layer: &Modelled) -> Vec<PromiseOfOthers> {
         let mut beside = ReadBeside::default();
         if !is_given {
             // It promises nothing of a call that takes what is not of the type it asks.
-            let taken = takes.iter().copied().collect();
-            beside = ReadBeside::of(layer, terms(), sig.gives(), taken);
+            let but = takes.iter().copied().collect();
+            beside = ReadBeside::of(layer, terms(), sig.gives(), but);
             beside.of.remove(&by.symbol());
         }
         let binds = said.first().map_or(takes.len(), |(params, _)| params.len());
@@ -929,8 +940,8 @@ impl LawTable {
     }
 
     /// A function that promises something of `of`, or of what is linked to those, that none
-    /// of them reads, and of which `is_asked` does not say that it was asked whether it is
-    /// apart: where it is, `beside` leaves out what it promises.
+    /// of them reads or that reads its own calls, and of which `is_asked` does not say that
+    /// it was asked whether it is apart: where it is, `beside` leaves out what it promises.
     pub(super) fn waits_on(
         &self,
         of: &[Sym],
@@ -949,8 +960,11 @@ impl LawTable {
             );
         }
         let (_, promises) = self.bound(of, beside);
-        let mut others = promises.iter().map(|promise| promise.by);
-        others.find(|by| !read.contains(&by.symbol()) && !is_asked(by.symbol()))
+        let asks = |promise: &&&PromiseOfOthers| {
+            let by = promise.by.symbol();
+            (!read.contains(&by) || promise.is_of_itself) && !is_asked(by)
+        };
+        promises.iter().find(asks).map(|promise| promise.by)
     }
 
     /// Whether anything is stated of `of`, but for what `beside` leaves out and what each
@@ -961,11 +975,14 @@ impl LawTable {
     }
 
     /// The values at which `linked` says something of one of `calls`: none where it says
-    /// it in a form that does not tell those, or at `most` or more.
+    /// it in a form that does not tell those, or at `most` or more. A function that reads
+    /// its own calls, as `apart` knows it, says nothing more of them at another call only
+    /// where that can be given a value whatever they give.
     pub(super) fn values_read(
         &self,
         linked: Linked<'_>,
         calls: &[CallGiven],
+        apart: &dyn Fn(Sym) -> Option<Apart>,
         most: usize,
     ) -> Option<Vec<Vec<EvalValue>>> {
         let each = match linked {
@@ -974,6 +991,10 @@ impl LawTable {
                 let own = calls.iter().filter(|(of, _)| of.callable() == Some(by));
                 let mut each: Vec<_> = own.map(|(_, args)| args.to_vec()).collect();
                 if let Some(of) = self.promises.iter().find(|promise| promise.by == by) {
+                    let is_told = !of.is_of_itself || apart(by.symbol()) == Some(Apart::EachCall);
+                    if !each.is_empty() && !is_told {
+                        return None;
+                    }
                     each.extend(of.reads.values_at(of.binds, calls)?);
                 }
                 each
@@ -1013,32 +1034,38 @@ impl LawTable {
     pub(super) fn apart(
         &self,
         of: Callable,
-        found: &mut BTreeMap<Sym, bool>,
+        found: &mut BTreeMap<Sym, Apart>,
         asks: &mut dyn FnMut(Sym) -> bool,
     ) -> bool {
         let own = of.symbol();
         if let Some(known) = found.get(&own) {
-            return *known;
+            return *known == Apart::Yes;
         }
         // One that is asked again while it is asked reads itself through others.
-        found.insert(own, false);
+        found.insert(own, Apart::No);
         // A value of each call that meets it may still conflict with that of another call.
         if (self.promises.iter()).any(|one| one.by == of && one.is_of_itself) {
+            if asks(own) {
+                found.insert(own, Apart::EachCall);
+            }
             return false;
         }
-        let promises = (self.promises.iter()).filter(|one| one.of.contains(&own));
+        let reads_own = |reads: &Reads| reads.named().any(|one| one == own);
+        let promises = (self.promises.iter()).filter(|one| reads_own(&one.reads));
         let is_apart = promises
             .map(|one| one.by)
             .all(|by| self.apart(by, found, asks))
             && (self.stated.iter())
-                .filter(|law| law.under != Some(own) && law.of.contains(&own))
+                .filter(|law| law.under != Some(own) && reads_own(&law.reads))
                 .all(|law| {
                     let under = law.under.and_then(Callable::of);
                     under.is_some_and(|under| self.apart(under, found, asks))
                         || asks(law.rule.symbol())
                 })
             && asks(own);
-        found.insert(own, is_apart);
+        if is_apart {
+            found.insert(own, Apart::Yes);
+        }
         is_apart
     }
 

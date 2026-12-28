@@ -24,7 +24,7 @@ use fair_types::kind::TyId;
 use fair_value::{CheckerFault, EvalValue, Evaluated, NoValue};
 
 use super::forms::law_plan;
-use super::laws::{Beside, LawTable, Linked};
+use super::laws::{Apart, Beside, LawTable, Linked};
 use super::picks::{Picks, PicksOf};
 use fair_types::kind::TyForm;
 
@@ -50,7 +50,7 @@ pub struct Interpreted {
     /// The picks of each field of each known collection a binder read.
     picks: Mutex<HashMap<PicksOf, Arc<Picks>>>,
     /// Whether each function asked so far answers for its own contract.
-    apart: Mutex<BTreeMap<Sym, bool>>,
+    apart: Mutex<BTreeMap<Sym, Apart>>,
     /// The sample values of each type asked for so far.
     samples: Mutex<HashMap<TyId, Arc<[EvalValue]>>>,
 }
@@ -447,11 +447,16 @@ impl Interpreted {
 
     /// Whether `of` was found to answer for its own contract.
     pub fn is_apart(&self, of: Sym) -> bool {
-        self.known_apart(of) == Some(true)
+        self.known_apart(of) == Some(Apart::Yes)
     }
 
-    /// Whether `of` answers for its own contract, none where that was not asked yet.
-    pub fn known_apart(&self, of: Sym) -> Option<bool> {
+    /// Whether it was asked whether `of` answers for its own contract.
+    pub fn is_asked_apart(&self, of: Sym) -> bool {
+        self.known_apart(of).is_some()
+    }
+
+    /// Whether `of` answers for its own contract, none where that was not asked.
+    pub(super) fn known_apart(&self, of: Sym) -> Option<Apart> {
         let apart = self.apart.lock().unwrap_or_else(PoisonError::into_inner);
         apart.get(&of).copied()
     }

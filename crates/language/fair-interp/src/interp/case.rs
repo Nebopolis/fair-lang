@@ -639,7 +639,7 @@ pub(super) fn are_allowed(
     let is_apart = |by| within.is_apart(by);
     let is_apart = &is_apart;
     let beside = Beside { but, is_apart };
-    let is_asked = |by| within.known_apart(by).is_some();
+    let is_asked = |by| within.is_asked_apart(by);
     let mut of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
     of.extend(of_state);
     match within.laws().waits_on(&of, beside, is_asked) {
@@ -1044,7 +1044,8 @@ impl<'q, 'm> Cases<'q, 'm> {
             }
             told = calls.len();
             for (of, one) in linked.iter().enumerate() {
-                let Some(each) = self.within.laws().values_read(*one, &calls, MOST) else {
+                let apart = |of| self.within.known_apart(of);
+                let Some(each) = self.within.laws().values_read(*one, &calls, &apart, MOST) else {
                     return Said::Unread;
                 };
                 for values in each {

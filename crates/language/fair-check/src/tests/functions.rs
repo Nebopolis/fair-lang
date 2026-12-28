@@ -844,6 +844,8 @@ fn nothing_breaks_at_an_input_that_another_contract_or_rule_rules_out_from_call_
         "fn g(n: int) → int ∈ int\nconst c: int = ? ∈ { 0, 7 } interim 0\n\
          rule r_all must then ∀ n ∈ int · g(n) = c\n\
          rule r_low must then ∀ n ∈ int · n ≤ 0 ⇒ g(n) = 0",
+        // What it gives at one input it gives at each, and that is 0 past 1000.
+        "fn g(n: int) → int ∈ int where self = g(41) ∧ (n > 1000 ⇒ self = 0)",
         // Some value of each call meets this contract, and those of two calls conflict.
         "fn g(n: int) → int ∈ int where n ≤ 0 ⇒ self = 0\n\
          fn less(a: int, b: int) → int ∈ int where self = g(a + 1) - less(b, a)",
