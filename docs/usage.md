@@ -79,7 +79,7 @@ Run `fair fmt` after you write or change a design, then `fair check`. A new node
 | `--json` | off | Prints one JSON object in place of lines |
 | `--fresh` | off | Asks every goal, whatever an earlier check showed, and keeps nothing |
 | `--unanswered` | off | Lists each function with no body for which no answer is shown to meet all that is stated of it, with the reason |
-| `--work-limit N` | 20000000 | The work the prover may spend each time it asks one goal. It asks a goal that stays open twice |
+| `--work-limit N` | 20000000 | The work the prover may spend each time it asks one goal. It asks a goal that stays open several times |
 | `--timeline-limit N` | 2048 | How many points in time the check may follow from one start, for rules about what happens later |
 | `--strict-deliverables` | off | A design can declare outputs for another tool with `via deliver.KIND`. This makes a kind that `fair` does not know an error, in place of a note |
 

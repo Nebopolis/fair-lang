@@ -193,8 +193,15 @@ pub(crate) enum Axiom {
     },
     /// When the sequence `cut` takes or drops of is `join`, `a ++ b`, `cut`
     /// is of `a`'s part and `b`'s: `take(a ++ b, n)` is `take(a, n)`, and
-    /// past `a` it is `a ++ take(b, n - len(a))`. `drop` is alike.
+    /// past `a` it is `a ++ take(b, n - len(a))`. `drop` is alike. A `join`
+    /// that is written is cut itself.
     SeqCutJoined { cut: TermId, join: TermId },
+    /// The joined `seq` is its parts joined in order, each part in place as
+    /// the sequence that `known` says it is, where it is that.
+    SeqJoinedAs {
+        seq: TermId,
+        known: Box<[(TermId, TermId)]>,
+    },
     /// A sequence element count lies between 0 and the sequence's length.
     SeqCountBounds { app: TermId, seq: TermId },
     /// Element count of a sequence equal to a written literal list.
@@ -459,6 +466,7 @@ impl Axiom {
             Axiom::SeqFlattenMemberIn { .. } => "SeqFlattenMemberIn",
             Axiom::SeqJoinMembers { .. } => "SeqJoinMembers",
             Axiom::SeqCutJoined { .. } => "SeqCutJoined",
+            Axiom::SeqJoinedAs { .. } => "SeqJoinedAs",
             Axiom::SeqCountBounds { .. } => "SeqCountBounds",
             Axiom::SeqCountListed { .. } => "SeqCountListed",
             Axiom::SeqCountMoved { .. } => "SeqCountMoved",
@@ -530,6 +538,7 @@ impl Axiom {
             | Axiom::SeqFlattenMemberIn { .. }
             | Axiom::SeqJoinMembers { .. }
             | Axiom::SeqCutJoined { .. }
+            | Axiom::SeqJoinedAs { .. }
             | Axiom::SeqCountBounds { .. }
             | Axiom::SeqCountListed { .. }
             | Axiom::SeqCountMoved { .. }
@@ -602,6 +611,7 @@ impl Axiom {
             | Axiom::SeqFlattenMemberIn { .. }
             | Axiom::SeqJoinMembers { .. }
             | Axiom::SeqCutJoined { .. }
+            | Axiom::SeqJoinedAs { .. }
             | Axiom::SeqCountBounds { .. }
             | Axiom::SeqCountListed { .. }
             | Axiom::SeqCountMoved { .. }
@@ -1057,6 +1067,14 @@ impl Axiom {
                 }
             }
             Axiom::SeqCutJoined { cut, join } => seq_cut_joined(store, cut, join)?,
+            Axiom::SeqJoinedAs { seq, known } => {
+                let joined = store.joined_as(seq, &known)?;
+                let is = known.iter().map(|&(part, is)| store.same_leaf(part, is));
+                let is: Vec<TermId> = is.collect();
+                // The leaf itself: how the two are joined is what it says.
+                let (is, one) = (store.and(is), store.same_leaf(seq, joined));
+                store.implies(is, one)
+            }
             Axiom::SeqCountBounds { app, seq } => {
                 let zero = store.int(0);
                 let len = length(store, seq)?;
@@ -1736,15 +1754,21 @@ fn seq_count_listed<K: Clone + Eq + Hash>(
 }
 
 /// That `cut`, a take or a drop of a sequence, is what it takes or drops of
-/// the two parts of `join`, where the sequence is `join`.
+/// `join`, or of its two parts, where the sequence is `join`.
 fn seq_cut_joined<K: Clone + Eq + Hash>(
     store: &mut Store<K>,
     cut: TermId,
     join: TermId,
 ) -> Result<TermId, Unanswered> {
-    let (Some((SeqOp::Moves(how), &[seq, n])), Some((SeqOp::Moves(Moving::Join), &[a, b]))) =
-        (store.seq_app(cut), store.seq_app(join))
-    else {
+    let Some((SeqOp::Moves(how), &[seq, n])) = store.seq_app(cut) else {
+        return Err(misshapen());
+    };
+    if store.written(join).is_some() {
+        let taken = (store.seq_op(SeqOp::Moves(how), &[join, n])).map_err(Defect::unbuilt)?;
+        let (same, is) = (store.same_leaf(seq, join), store.same_leaf(cut, taken));
+        return Ok(store.implies(same, is));
+    }
+    let Some((SeqOp::Moves(Moving::Join), &[a, b])) = store.seq_app(join) else {
         return Err(misshapen());
     };
     let la = length(store, a)?;
@@ -2662,7 +2686,34 @@ mod tests {
                 let cut = store.seq_op(SeqOp::Moves(how), &[seq, n]).unwrap();
                 Axiom::SeqCutJoined { cut, join }
             });
+            valid(|store| {
+                let ((_, [_, _, seq]), [x, y, _]) = (int_seqs(store), ints(store));
+                let sort = store.seq_sort(Sort::INT);
+                let (join, one) = (store.listed(sort, &[x, y]), store.int(1));
+                let cut = store.seq_op(SeqOp::Moves(how), &[seq, one]).unwrap();
+                Axiom::SeqCutJoined { cut, join }
+            });
         }
+    }
+
+    #[test]
+    fn a_joined_sequence_as_its_parts_are_known() {
+        valid(|store| {
+            let ((_, [first, second, last]), [x, y, _]) = (int_seqs(store), ints(store));
+            let sort = store.seq_sort(Sort::INT);
+            let written = store.listed(sort, &[x, y]);
+            let known = [(second, store.join(sort, written, last)), (first, written)].into();
+            let inner = store.join(sort, first, second);
+            let seq = store.join(sort, inner, last);
+            Axiom::SeqJoinedAs { seq, known }
+        });
+        valid(|store| {
+            let ((_, [first, second, last]), sort) = (int_seqs(store), store.seq_sort(Sort::INT));
+            let inner = store.join(sort, second, last);
+            let seq = store.join(sort, first, inner);
+            let known = [].into();
+            Axiom::SeqJoinedAs { seq, known }
+        });
     }
 
     #[test]

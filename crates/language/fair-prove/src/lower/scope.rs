@@ -1085,6 +1085,13 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             )?;
             self.record_lowering_if_needed();
             let (held_reserve, step_cap) = self.step_budget_cap();
+            // The question with the definitions its calls are read by has its turn.
+            let step_cap = if state.defer_defines {
+                let left = self.domain.work_budget.saturating_sub(held_reserve);
+                Some(left.div_ceil(2))
+            } else {
+                step_cap
+            };
             let answer =
                 check_question(&mut self.domain, q, step_cap, state.active_all_givens.len())?;
             let model = match answer {

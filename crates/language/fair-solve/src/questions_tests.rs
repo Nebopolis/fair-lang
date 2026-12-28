@@ -1316,6 +1316,37 @@ fn a_law_tells_a_call_with_a_wrong_value_by_the_values_of_its_arguments() -> Tes
     })
 }
 
+/// `c ++ ab` and `ca ++ b` are both `c ++ a ++ b`, joined in two orders, and what is
+/// cut from a list known to be one of them is known too.
+#[test]
+fn lists_joined_of_known_lists_are_one_whatever_the_order() -> Tested {
+    /// Little enough that no two lists are compared by the places of their elements.
+    const WORK: u64 = 6_000;
+    Engine::<Key>::with(|e, asks| {
+        let ints = e.seq_sort(Sort::INT);
+        let [a, b] = [0, 1].map(|n| e.var(ints, Key::Job(n)));
+        let [ab, ca, all] = [2, 3, 4].map(|n| e.var(ints, Key::Job(n)));
+        let first = e.var(Sort::INT, Key::Job(5));
+        let c = e.list(ints, &[first])?;
+        let (is_ab, is_ca, one) = (e.join(a, b)?, e.join(c, a)?, e.join(c, ab)?);
+        let given = [e.same(ab, is_ab)?, e.same(ca, is_ca)?, e.same(all, one)?];
+        let count = e.int(1);
+        let (other, rest) = (e.join(ca, b)?, e.drop(all, count));
+        let (order, cut) = (e.same(one, other)?, e.same(rest, ab)?);
+        let given = given.map(|holds| e.closed(holds)).into_iter();
+        let given = given.collect::<Result<Vec<_>, _>>()?;
+        let goals = [e.closed(order)?, e.closed(cut)?];
+        let (answer, _) = e.prove_budget(&asks, &given, goals[0], &mut (), WORK);
+        assert!(matches!(answer, Answer::Unanswered(_)), "{answer:?}");
+        e.read_lists_as_known();
+        for goal in goals {
+            let (answer, _) = e.prove_budget(&asks, &given, goal, &mut (), WORK);
+            assert!(matches!(answer, Answer::Proved(_)), "{answer:?}");
+        }
+        Ok(())
+    })
+}
+
 /// Adds one to an int.
 struct AddsOne;
 

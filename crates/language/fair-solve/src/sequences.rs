@@ -175,6 +175,14 @@ pub(crate) enum Differs {
         spec: SeqCount,
         count: usize,
     },
+    /// A joined sequence, with what each of its parts is known to be.
+    JoinedAs {
+        seq: TermId,
+        known: Box<[(TermId, TermId)]>,
+    },
+    /// A sequence cut at a place written, one with the written or joined
+    /// `join`.
+    CutJoined { cut: TermId, join: TermId },
     /// Two classes have one value.
     Extensional(Alike),
 }
@@ -836,6 +844,39 @@ fn count_unrolled(
     })
 }
 
+/// What the joined sequence `t`, or one cut at a place written, is by what
+/// equality holds the sequences it reads to be, each written or joined: none
+/// where it reads them so already.
+fn known_as<K: Clone + Eq + Hash>(
+    store: &Store<K>,
+    held: &Reader<'_, K>,
+    t: TermId,
+) -> Option<Differs> {
+    let is_join = |of: TermId| matches!(store.seq_app(of), Some((SeqOp::Moves(Moving::Join), _)));
+    let known_to_be = |part: TermId| {
+        let is_joined = |of: &TermId| is_join(*of) && !store.unwritten_parts(*of).contains(&part);
+        (held.alike(part).find(|of| store.written(*of).is_some()))
+            .or_else(|| held.alike(part).find(is_joined))
+    };
+    match store.seq_app(t)? {
+        (SeqOp::Moves(Moving::Join), _) => {}
+        (SeqOp::Moves(Moving::Take | Moving::Drop), &[seq, at])
+            if store.int_of(at).is_some() && !is_join(seq) && store.written(seq).is_none() =>
+        {
+            return known_to_be(seq).map(|join| Differs::CutJoined { cut: t, join });
+        }
+        _ => return None,
+    }
+    let mut known: Vec<(TermId, TermId)> = Vec::new();
+    for part in store.unwritten_parts(t) {
+        if known.iter().all(|(of, _)| *of != part) {
+            known.extend(known_to_be(part).map(|is| (part, is)));
+        }
+    }
+    let known = known.into_boxed_slice();
+    (!known.is_empty() || !store.is_flat(t)).then_some(Differs::JoinedAs { seq: t, known })
+}
+
 /// The place of a view: the term an `at` reads it by, or the int.
 fn place(view: &View, at: usize) -> Holder {
     match view.places.get(&at) {
@@ -875,6 +916,9 @@ impl Refines for Sequences {
         for &t in &self.seqs {
             if !held.reads().term(t) {
                 continue;
+            }
+            if store.reads_known {
+                out.extend(known_as(store, held, t).filter(|one| !self.done.contains(one)));
             }
             let view = view_of(t)?;
             if let Some(one) = met.alike(view.anchor, store.sort(t), view.elements.clone())
@@ -1360,6 +1404,8 @@ impl Refines for Sequences {
                 spec,
                 count,
             } => count_unrolled((app, seq), spec, count)?,
+            Differs::JoinedAs { seq, known } => Axiom::SeqJoinedAs { seq, known },
+            Differs::CutJoined { cut, join } => Axiom::SeqCutJoined { cut, join },
             Differs::Extensional(alike) => {
                 let Alike(a, b) = self.tied.tie(alike);
                 Axiom::SeqExtensional(a, b)

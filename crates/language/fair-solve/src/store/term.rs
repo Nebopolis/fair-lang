@@ -171,6 +171,8 @@ pub(crate) struct Store<K> {
     pub(crate) profiling: bool,
     /// Whether a statement tells a call with a wrong value, where one fails.
     pub(crate) tells: bool,
+    /// Whether a joined or cut list is stated to be what its parts are known to be.
+    pub(crate) reads_known: bool,
     /// Search telemetry accumulated across calls when `profiling` is enabled.
     pub(crate) searches: Vec<SearchStats>,
     /// Compact trace captured when the most recent search ended unanswered.
@@ -274,6 +276,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
             set_filters: HashMap::new(),
             profiling: false,
             tells: false,
+            reads_known: false,
             searches: Vec::new(),
             halted: None,
             #[cfg(test)]
@@ -1602,6 +1605,48 @@ impl<K: Clone + Eq + Hash> Store<K> {
     pub(crate) fn is_joined_from(&self, whole: TermId, part: TermId) -> bool {
         let (whole, part) = (self.pieces(whole), self.pieces(part));
         part.is_empty() || whole.windows(part.len()).any(|run| run == part)
+    }
+
+    /// The parts of the joined sequence `t` that are neither joined nor written.
+    pub(crate) fn unwritten_parts(&self, t: TermId) -> Vec<TermId> {
+        let parts = self.pieces(t).into_iter().filter_map(|piece| match piece {
+            Piece::Whole(part) => Some(part),
+            Piece::Element(_) => None,
+        });
+        parts.collect()
+    }
+
+    /// Whether `t` is joined as [`Self::joined_as`] joins its parts.
+    pub(crate) fn is_flat(&self, t: TermId) -> bool {
+        let Some((SeqOp::Moves(Moving::Join), &[a, b])) = self.seq_app(t) else {
+            return true;
+        };
+        let ends_written = matches!(self.pieces(a).last(), Some(Piece::Element(_)));
+        let is_joined = matches!(self.seq_app(b), Some((SeqOp::Moves(Moving::Join), _)));
+        let runs_on = ends_written && self.written(b).is_some();
+        !is_joined && !runs_on && self.is_flat(a)
+    }
+
+    /// The parts of the joined sequence `t` joined in order, each that `known`
+    /// names in place as the sequence it is known to be.
+    pub(crate) fn joined_as(
+        &mut self,
+        t: TermId,
+        known: &[(TermId, TermId)],
+    ) -> Result<TermId, Defect> {
+        let (sort, _) = self.element_sort(t).ok_or(Defect::MISSHAPEN)?;
+        let mut pieces = Vec::new();
+        for piece in self.pieces(t) {
+            let is = match piece {
+                Piece::Whole(part) => known.iter().find(|(of, _)| *of == part),
+                Piece::Element(_) => None,
+            };
+            match is {
+                Some((_, is)) => pieces.extend(self.pieces(*is)),
+                None => pieces.push(piece),
+            }
+        }
+        Ok(self.joined(sort, &pieces))
     }
 
     /// Each term `t` is under one choice or another: itself, where it is no
