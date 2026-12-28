@@ -1054,6 +1054,7 @@ impl<K: Clone + Eq + Hash> Engine<'_, K> {
             deciding,
             lower_aborted: false,
             fell_short: false,
+            leading: Vec::new(),
             pending_lower_work: lower_work,
             scope: PhantomData,
         })
@@ -1086,6 +1087,8 @@ pub struct Question<'s> {
     /// Whether the search of every given ran out of its share of the work in
     /// the last check.
     pub(crate) fell_short: bool,
+    /// The places of the givens told first where few are told.
+    pub(crate) leading: Vec<usize>,
     /// Lowering work already deducted from `budget` since the last search
     /// phase reported `SearchStats`, folded into the next phase's stats.
     pending_lower_work: u64,

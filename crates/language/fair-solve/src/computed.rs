@@ -33,6 +33,9 @@ pub(crate) trait Computing {
     fn again(&mut self);
 }
 
+/// The most answers of the caller held at once.
+const MOST_HELD: usize = 4096;
+
 /// The functions the caller computes, through one question.
 pub(crate) struct Computed<'c> {
     by: &'c mut dyn Computing,
@@ -40,6 +43,8 @@ pub(crate) struct Computed<'c> {
     rounds: HashMap<FnSym, usize>,
     /// Each application a fact was stated of, at the values it was.
     stated: HashSet<(TermId, Vec<Value>)>,
+    /// What the caller answered, since each round asks much of what the last did.
+    answers: HashMap<(FnSym, Vec<Value>), Option<Value>>,
 }
 
 impl<'c> Computed<'c> {
@@ -48,6 +53,7 @@ impl<'c> Computed<'c> {
             by,
             rounds: HashMap::new(),
             stated: HashSet::new(),
+            answers: HashMap::new(),
         }
     }
 
@@ -79,7 +85,7 @@ impl<'c> Computed<'c> {
                 .map(|(&part, held)| model.whole(store, held, store.sort(part)))
                 .collect();
             let given = model.whole(store, value, sort);
-            let Some(value) = self.by.compute(f, &args) else {
+            let Some(value) = self.value(f, &args) else {
                 continue;
             };
             let written = (parts.iter().zip(&args))
@@ -113,7 +119,16 @@ impl<'c> Computed<'c> {
     /// The value the caller computes of `f` at `args`, each whole, where it
     /// computes one.
     pub(crate) fn value(&mut self, f: FnSym, args: &[Value]) -> Option<Value> {
-        self.by.compute(f, args)
+        let call = (f, args.to_vec());
+        if let Some(answer) = self.answers.get(&call) {
+            return answer.clone();
+        }
+        let answer = self.by.compute(f, args);
+        if self.answers.len() >= MOST_HELD {
+            self.answers.clear();
+        }
+        self.answers.insert(call, answer.clone());
+        answer
     }
 
     /// What a question ends as that still stated computed values after the

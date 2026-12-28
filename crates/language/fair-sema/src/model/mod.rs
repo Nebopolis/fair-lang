@@ -668,6 +668,12 @@ impl Modelled {
         self.model.elaborated.calls().calls_itself(of)
     }
 
+    /// Whether the body of `of` comes back to `of` through the bodies it calls.
+    #[must_use]
+    pub fn comes_back(&self, of: Callable) -> bool {
+        self.model.elaborated.calls().comes_back(of)
+    }
+
     /// Every callable mutually reachable with `of` on a call cycle, or empty
     /// when `of` does not lie on any cycle.
     #[must_use]

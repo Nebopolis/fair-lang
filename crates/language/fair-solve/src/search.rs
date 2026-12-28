@@ -661,6 +661,9 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
                 refined.ends.get_or_insert(DataTheory::ENDS);
             }
         }
+        if self.note_wrong(&computed) {
+            return Err(self.computed.most().into());
+        }
         let ends = match (refined.ends, apart.is_empty(), computed.is_empty()) {
             (Some(ends), ..) => ends,
             (None, false, _) => Unknown::limit(Limit::Interface).into(),
@@ -674,6 +677,20 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
         let ties = apart.into_iter().map(|(t, u)| Axiom::Tie(t, u));
         let facts = ties.chain(refined.facts).chain(computed).collect();
         Ok(Some(Searched::Facts(Facts(facts))))
+    }
+
+    /// Notes the calls that `computed` corrects and a given left to tell speaks of:
+    /// whether there is one, which that given is to tell first.
+    fn note_wrong(&mut self, computed: &[Axiom]) -> bool {
+        let Some(few) = &mut self.store.few else {
+            return false;
+        };
+        let corrected = computed.iter().filter_map(|fact| match fact {
+            Axiom::Computed(fact) => Some(fact.app),
+            _ => None,
+        });
+        few.wrong = corrected.filter(|app| few.speak_of.contains(app)).collect();
+        !few.wrong.is_empty()
     }
 }
 

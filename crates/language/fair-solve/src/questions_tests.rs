@@ -1347,6 +1347,62 @@ fn lists_joined_of_known_lists_are_one_whatever_the_order() -> Tested {
     })
 }
 
+#[test]
+fn each_element_of_a_joined_list_alone_is_that_of_its_parts() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let ints = e.seq_sort(Sort::INT);
+        let [a, b] = [0, 1].map(|n| e.var(ints, Key::Job(n)));
+        let joined = e.join(a, b)?;
+        let whole = e.singly(joined);
+        let [a, b] = [a, b].map(|part| e.singly(part));
+        let (parts, turned) = (e.join(a, b)?, e.join(b, a)?);
+        let (goal, other) = (e.same(whole, parts)?, e.same(whole, turned)?);
+        assert!(matches!(
+            ask(e, &asks, &[], goal, &mut ())?,
+            Answer::Proved(_)
+        ));
+        assert!(matches!(
+            ask(e, &asks, &[], other, &mut ())?,
+            Answer::Refuted(_)
+        ));
+        Ok(())
+    })
+}
+
+/// What is said of every two values of a type, of those that something else is said of,
+/// is told of the values the goal's call has, and of no two where that does not hold.
+#[test]
+fn a_statement_over_a_type_is_told_of_the_values_its_calls_have() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let int_sets = e.set_sort(Sort::INT);
+        let of_type = e.var(int_sets, Key::Jobs);
+        let yes = e.truth(true);
+        let (of, ()) = Engine::sort_universe(e, of_type, |_, _| Ok::<_, Failed>(([yes, yes], ())))?;
+        let families = [e.family(), e.family()];
+        let first = e.function(families[0], &[Sort::INT, Sort::INT], Sort::INT);
+        let meets = e.function(families[1], &[Sort::INT], Sort::BOOL);
+        let says = Engine::every(e, of_type, |e, x| {
+            let inner = Engine::every(e, of_type, |e, y| {
+                let call = e.apply(first, &[x, y])?;
+                Ok::<_, Failed>(e.same(call, x)?)
+            })?;
+            let met: Sx<'_, BoolS> = e.apply(meets, &[x])?.narrow().map_err(Error::from)?;
+            Ok::<_, Failed>(e.implies(met, inner))
+        })?;
+        let [a, b] = [0, 1].map(|n| e.var(Sort::INT, Key::Job(n)));
+        let met: Sx<'_, BoolS> = e.apply(meets, &[a])?.narrow().map_err(Error::from)?;
+        let call = e.apply(first, &[a, b])?;
+        let goal = e.same(call, a)?;
+        e.fit_statements();
+        let given = [of[0], of[1], says, met];
+        let answer = ask(e, &asks, &given, goal, &mut ())?;
+        assert!(matches!(answer, Answer::Proved(_)), "{answer:?}");
+        let answer = ask(e, &asks, &given[..3], goal, &mut ())?;
+        assert!(matches!(answer, Answer::Refuted(_)), "{answer:?}");
+        Ok(())
+    })
+}
+
 /// Adds one to an int.
 struct AddsOne;
 

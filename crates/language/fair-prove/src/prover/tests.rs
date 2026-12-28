@@ -1600,6 +1600,48 @@ fn a_rule_is_decided_by_the_rules_it_names_in_less_work_than_by_each_body() {
     assert_eq!(decided(holds_each, named), Decision::Holds);
 }
 
+/// The named rule speaks of a recursive function, which each of these calls only through
+/// a plain one that has a rule about its own other calls.
+#[test]
+fn a_named_rule_over_a_type_shows_what_is_said_through_a_plain_function() {
+    let text = "# fair\n\
+        use std.cost\n\
+        use std.strings\n\
+        fn split_at(chars: list[text], sep: text, held: text) → list[text]\n\
+        \x20\x20| [], _, _ → [held]\n\
+        \x20\x20| [@c, ...@rest], _, _ when c = sep → [held] ++ split_at(rest, sep, \"\")\n\
+        \x20\x20| [@c, ...@rest], _, _ → split_at(rest, sep, held ++ c)\n\
+        \x20\x20via cost.uses { n = 1 }\n\
+        \x20\x20rule parts_two must then (\n\
+        \x20\x20\x20\x20∀ more ∈ list[text]\n\
+        \x20\x20\x20\x20· split_at(chars ++ [sep] ++ more, sep, held) = result ++ split_at(more, sep, \"\")\n\
+        \x20\x20)\n\
+        fn parts(raw: text, sep: text) → list[text] = split_at(strings.chars(raw), sep, \"\")\n\
+        \x20\x20rule under_it must when length(sep) = 1 then (\n\
+        \x20\x20\x20\x20∀ more ∈ text · parts(raw ++ sep ++ more, sep) = result ++ parts(more, sep)\n\
+        \x20\x20)\n\
+        \x20\x20\x20\x20via holds_by { rules = { split_at.parts_two } }\n\
+        rule alone must then (\n\
+        \x20\x20∀ raw, more ∈ text · parts(raw ++ \"/\" ++ more, \"/\") = parts(raw, \"/\") ++ parts(more, \"/\")\n\
+        )\n\
+        \x20\x20via holds_by { rules = { split_at.parts_two } }\n";
+    let design = fixture::design(&[("a/x.fair", text)]);
+    let prover = Prover::over(&design.interpreted);
+    let asked = (design.model().declared_by_design::<kind::Rule>())
+        .filter(|rule| rule.name().as_str() != "parts_two");
+    for rule in asked {
+        let goal = match rule.for_inputs() {
+            Some(under) => Goal::from(ForInputs::from(under)),
+            None => Goal::from(Holds { rule }),
+        };
+        let decision = prover
+            .decide(goal)
+            .expect("each decides cleanly")
+            .decision();
+        assert_eq!(decision, Decision::Holds, "{}", rule.name().as_str());
+    }
+}
+
 #[test]
 fn counts_filters_and_images_of_one_set_compare_by_size() {
     let text = "# fair\n\

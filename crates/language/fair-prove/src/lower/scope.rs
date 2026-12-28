@@ -1092,6 +1092,11 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
             } else {
                 step_cap
             };
+            let leads = |from: &Source<'m>| matches!(from, Source::Given(from) if from.leads());
+            let leading = (state.used_of.iter().enumerate())
+                .filter(|(_, of)| of.as_ref().is_some_and(leads))
+                .map(|(at, _)| at);
+            q.lead_with(leading);
             let answer =
                 check_question(&mut self.domain, q, step_cap, state.active_all_givens.len())?;
             let model = match answer {

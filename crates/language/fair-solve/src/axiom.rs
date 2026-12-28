@@ -59,6 +59,8 @@ pub(crate) enum Axiom {
     EveryAt { every: Every, member: TermId },
     /// A ground term satisfying a sort-universe's predicate belongs to its universe set.
     UniverseAt { univ: SortUniverse, member: TermId },
+    /// Where `every` says something of each value of a type, `law` holds.
+    OverTypes { every: TermId, law: TermId },
     /// An `every` held false has a member it fails of.
     EveryWitness(Every),
     /// Two sets held apart have a member in one of them alone.
@@ -430,6 +432,7 @@ impl Axiom {
             Axiom::Image(_) => "Image",
             Axiom::EveryAt { .. } => "EveryAt",
             Axiom::UniverseAt { .. } => "UniverseAt",
+            Axiom::OverTypes { .. } => "OverTypes",
             Axiom::EveryWitness(_) => "EveryWitness",
             Axiom::SetsTold(_) => "SetsTold",
             Axiom::CountBelow { .. } => "CountBelow",
@@ -504,6 +507,7 @@ impl Axiom {
             | Axiom::Image(_)
             | Axiom::EveryAt { .. }
             | Axiom::UniverseAt { .. }
+            | Axiom::OverTypes { .. }
             | Axiom::EveryWitness(_)
             | Axiom::SetsTold(_)
             | Axiom::CountBelow { .. }
@@ -577,6 +581,7 @@ impl Axiom {
             | Axiom::Image(_)
             | Axiom::EveryAt { .. }
             | Axiom::UniverseAt { .. }
+            | Axiom::OverTypes { .. }
             | Axiom::EveryWitness(_)
             | Axiom::SetsTold(_)
             | Axiom::CountBelow { .. }
@@ -741,6 +746,7 @@ impl Axiom {
                 let guard = store.and([given, typed]);
                 store.implies(guard, inside)
             }
+            Axiom::OverTypes { every, law } => store.implies(every, law),
             Axiom::EveryAt {
                 every:
                     Every {

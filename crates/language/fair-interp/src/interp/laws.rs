@@ -735,6 +735,9 @@ pub(crate) struct LawTable {
     /// Each function or definition with a body that reaches itself through
     /// calls: its calls are read by its body as a law of them.
     recursive: Vec<Callable>,
+    /// Each of `recursive` that its own body does not come back to: a rule under it
+    /// speaks of its other calls.
+    called_again: Vec<Callable>,
     /// Each callable (`fn`, inherent `op`, or `provides` answer) whose body,
     /// or one it calls, reads a place.
     reading: BTreeSet<Callable>,
@@ -803,6 +806,9 @@ impl LawTable {
             law.reads.keep_fresh(layer, &free);
         }
         let recursive = recursive(layer);
+        let called_again = (recursive.iter().copied())
+            .filter(|of| !layer.comes_back(*of))
+            .collect();
         let reading = reading(layer);
         let declarative = declarative(layer, &recursive, &reading, &observed);
         LawTable {
@@ -811,6 +817,7 @@ impl LawTable {
             promises,
             steps,
             recursive,
+            called_again,
             reading,
             typed: typed(layer),
             declarative,
@@ -879,6 +886,12 @@ impl LawTable {
     /// the law of its body.
     pub(super) fn recursive(&self, of: Callable) -> bool {
         self.recursive.contains(&of)
+    }
+
+    /// Whether the calls of `of` are read by the law of its body for a rule under it
+    /// alone, so its body can be read in place where no such rule is given.
+    pub(super) fn called_again(&self, of: Callable) -> bool {
+        self.called_again.contains(&of)
     }
 
     /// The functions and ops the design's rule `rule` states something of.

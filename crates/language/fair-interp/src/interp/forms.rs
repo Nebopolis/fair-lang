@@ -474,6 +474,42 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.implies(rule.when(), rule.then(), w)
     }
 
+    /// That the rule of `plan` holds of one value of each variable peeled, which may
+    /// be any, as an input may.
+    pub(super) fn implied_of_one(&mut self, plan: &SkolemPlan<'m>, w: &mut W) -> Truthful<'m, W> {
+        let mut bound: BoundLocals<'m, W> = Vec::with_capacity(plan.vars.len());
+        for &(var, ty, at) in &plan.vars {
+            let atom = Atom::of(AtomOf::Local(var.symbol()));
+            let value = self.atom(&atom, self.resolved(ty), at, w)?;
+            bound.push((var, LocalBound::Value(value)));
+        }
+        let holds = self.scoped(bound, |session| {
+            session.implied_by(&plan.guards, plan.body, w)
+        })?;
+        holds.into_truth(w)
+    }
+
+    /// That `then` holds where each of `guards` does.
+    fn implied_by(
+        &mut self,
+        guards: &[TermRef<'m>],
+        then: TermRef<'m>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let Some((&first, rest)) = guards.split_first() else {
+            return self.meant(then, w);
+        };
+        let ty = self.truth_ty()?;
+        let first = self.meant(first, w);
+        self.joined(
+            Logic::Implies,
+            first,
+            |s, w| s.implied_by(rest, then, w),
+            ty,
+            w,
+        )
+    }
+
     /// That `then` holds where `when` does, each a term of one rule.
     pub(super) fn implies(
         &mut self,
@@ -481,13 +517,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         then: TermRef<'m>,
         w: &mut W,
     ) -> Truthful<'m, W> {
-        let Some(when) = when else {
-            return self.truth_term(then, w);
-        };
-        let ty = self.truth_ty()?;
-        let when = self.meant(when, w);
-        let joined = self.joined(Logic::Implies, when, |s, w| s.meant(then, w), ty, w)?;
-        joined.into_truth(w)
+        let guards: Vec<TermRef<'m>> = when.into_iter().collect();
+        self.implied_by(&guards, then, w)?.into_truth(w)
     }
 
     /// The refinement goal: in a goal frame read before the step and,
