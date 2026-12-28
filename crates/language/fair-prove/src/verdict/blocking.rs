@@ -116,6 +116,9 @@ pub(crate) enum Blocker<'m> {
     /// This breaks it, if functions that meet all that the design states may give the
     /// calls no body gives what they give there, and none are found that do.
     Unshown(Box<Witness<'m>>),
+    /// No answer that was tried is shown to meet a contract, or each fails at these
+    /// inputs.
+    NoAnswer(Option<Box<Witness<'m>>>),
     /// Each model the solver found that breaks it rests on a value the
     /// step's calls leave open, up to the limit on such models.
     Refinements(usize),
@@ -205,6 +208,7 @@ impl<'m> Blocker<'m> {
             Blocker::Uncomputed(_) => BlockerKind::Uncomputed,
             Blocker::Unconfirmed(_) => BlockerKind::Unconfirmed,
             Blocker::Unshown(_) => BlockerKind::Unshown,
+            Blocker::NoAnswer(_) => BlockerKind::NoAnswer,
             Blocker::Refinements(_) => BlockerKind::Refinements,
             Blocker::Unsettled(..) => BlockerKind::Unsettled,
             Blocker::Open(_) => BlockerKind::Open,
@@ -231,6 +235,7 @@ impl<'m> Blocker<'m> {
             Blocker::Solver(..)
                 | Blocker::Unsettled(..)
                 | Blocker::Unconfirmed(Loosely::Goal)
+                | Blocker::NoAnswer(_)
                 | Blocker::Refinements(_)
                 | Blocker::UpTo { .. }
         )
@@ -255,6 +260,7 @@ impl<'m> Blocker<'m> {
             | Blocker::NoTactic
             | Blocker::Unconfirmed(Loosely::Goal)
             | Blocker::Unshown(_)
+            | Blocker::NoAnswer(_)
             | Blocker::Refinements(_)
             | Blocker::Unsettled(..)
             | Blocker::Open(_)
@@ -344,6 +350,15 @@ impl<'m> Blocker<'m> {
             Blocker::Unshown(witness) => (CitedText::new().text("the solver found that it breaks"))
                 .then(&witness.told())
                 .text(", and whether functions that meet all that is stated of them can give what that takes is not found: where they cannot, state it in a contract or in a rule"),
+            Blocker::NoAnswer(at) => at
+                .as_ref()
+                .map_or_else(
+                    || CitedText::new().text("no answer that was tried is shown to meet it"),
+                    |at| {
+                        (CitedText::new().text("each answer that was tried fails")).then(&at.told())
+                    },
+                )
+                .text(": state one that meets it with `via met_by`"),
             Blocker::Unconfirmed(Loosely::Taking(parts)) => CitedText::new()
                 .text("the solver found values under which ")
                 .then(&parts.said())
