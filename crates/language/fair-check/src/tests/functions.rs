@@ -782,7 +782,10 @@ fn nothing_breaks_at_an_input_that_a_contract_rules_out_by_calling_itself() {
 
 #[test]
 fn nothing_breaks_at_an_input_that_another_contract_or_rule_rules_out_from_call_to_call() {
-    let kept = "fn kept(n: (int where g(self) = 7)) → int ∈ int where self = n ∧ self ≠ 41";
+    let kept = [
+        "fn kept(n: (int where g(self) = 7)) → int ∈ int where self = n ∧ self ≠ 41",
+        "rule r_kept must then ∀ n ∈ (int where g(self) = 7) · n ≠ 41",
+    ];
     for stated in [
         // Another contract ties what each call gives to what the next one does.
         "fn g(n: int) → int ∈ int where self ≥ 0\n\
@@ -850,11 +853,13 @@ fn nothing_breaks_at_an_input_that_another_contract_or_rule_rules_out_from_call_
         "fn g(n: int) → int ∈ int where n ≤ 0 ⇒ self = 0\n\
          fn less(a: int, b: int) → int ∈ int where self = g(a + 1) - less(b, a)",
     ] {
-        let found = told(&format!("{stated}\n{kept}\n"));
-        assert!(
-            found.iter().all(|(code, _)| code != "steps.breaks"),
-            "{stated}: {found:?}"
-        );
+        for asked in kept {
+            let found = told(&format!("{stated}\n{asked}\n"));
+            assert!(
+                found.iter().all(|(code, _)| code != "steps.breaks"),
+                "{stated}\n{asked}: {found:?}"
+            );
+        }
     }
 }
 
