@@ -35,7 +35,7 @@ use crate::lower::{
 };
 use crate::small::{self, Silence, Small, Tabled};
 use crate::verdict::{
-    Blocker, Concluded, Decided, Evidence, Fits, ModelReads, NoStart, Verdict, Witness,
+    Blocker, Concluded, Decided, Evidence, Fits, Loosely, ModelReads, NoStart, Verdict, Witness,
 };
 
 mod recorded;
@@ -733,7 +733,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             let mut fails_at: Option<ModelReads<'a>> = None;
             let is_possible = Cell::new(false);
             let confirmed = |read: &mut ReadBack<'_, 'a, Solving<'a, '_, '_>, OverDesign>| {
-                let (takes, may_be) = read.taken_by(of)?.ok_or(NoTerm::UNCONFIRMED)?;
+                let (takes, may_be) = read.taken_by(of)?.ok_or(NoTerm::UNREAD)?;
                 is_possible.set(may_be);
                 Ok::<_, NoTerm<'a>>(Witness::Choices(takes))
             };
@@ -829,7 +829,9 @@ impl<'p, 'a> BySolver<'p, 'a> {
             s.read_by(self.bodies);
             let asked = s.answer_meets(of, w.domain());
             w.decide(&mut s, asked, |read, _| {
-                let takes = read.answer_breaks_at(of).ok_or(NoTerm::UNCONFIRMED)?;
+                let takes = read
+                    .answer_breaks_at(of)
+                    .map_err(|(said, reads)| Blocker::Unconfirmed(Loosely::Goal(said, reads)))?;
                 Ok(Witness::Choices(takes))
             })
         })
@@ -1753,7 +1755,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             let asked = s.pinned_contracts(w.domain());
             let mut unmet = None;
             let decided = w.decide(&mut s, asked, |read, _| {
-                let inputs = read.inputs_of(plan).ok_or(NoTerm::UNCONFIRMED)?;
+                let inputs = read.inputs_of(plan).ok_or(NoTerm::UNREAD)?;
                 unmet = Some((inputs, read.named()));
                 Ok(Witness::Value(
                     ModelValue::truth(self.within.model(), false),
@@ -1761,7 +1763,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 ))
             })?;
             match decided {
-                Concluded::Breaks(_) => Ok(Some(unmet.ok_or(NoTerm::UNCONFIRMED)?)),
+                Concluded::Breaks(_) => Ok(Some(unmet.ok_or(NoTerm::UNREAD)?)),
                 Concluded::Holds(_) => Ok(None),
             }
         })
@@ -1830,7 +1832,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                     may.replace(read.inputs_of(plan));
                     return Err(NoTerm::UNCONFIRMED);
                 }
-                let inputs = read.inputs_of(plan).ok_or(NoTerm::UNCONFIRMED)?;
+                let inputs = read.inputs_of(plan).ok_or(NoTerm::UNREAD)?;
                 found = Some((inputs, read.named()));
                 Ok(Witness::Value(
                     ModelValue::truth(self.within.model(), false),
