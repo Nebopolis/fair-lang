@@ -673,35 +673,7 @@ impl Sets {
                     && body != univ.given
                     && body != univ.holds
                 {
-                    let target_sort = store.sort(univ.var);
-                    let is_nested = store.contains_universe(body);
-                    let mut seen_vals = HashSet::new();
-                    let mut seen_terms = HashSet::new();
-                    for t in held.terms().chain(model.atom_terms()) {
-                        if !seen_terms.insert(t)
-                            || store.sort(t) != target_sort
-                            || !store.get(t).free.is_empty()
-                            || self.done.contains(&(leaf, t))
-                        {
-                            continue;
-                        }
-                        let Ok(val) = held.held(t).or_else(|_| eval.value(t)) else {
-                            continue;
-                        };
-                        if present.contains_key(&val) || !seen_vals.insert(val.clone()) {
-                            continue;
-                        }
-                        if eval.holds_at(univ.var, val.clone(), univ.given) != Ok(false)
-                            && eval.holds_at(univ.var, val.clone(), univ.holds) != Ok(false)
-                            && (is_nested || eval.holds_at(var, val, body) != Ok(true))
-                        {
-                            out.push(Differs::UniverseMissing {
-                                every,
-                                univ,
-                                member: t,
-                            });
-                        }
-                    }
+                    self.over_a_type(store, (held, model), eval, (every, univ), &present, out);
                 }
             } else if !said && found && !self.witnessed.contains(&leaf) {
                 let members = of(set).into_values().collect();
@@ -710,6 +682,65 @@ impl Sets {
         }
         Ok(())
     }
+
+    /// The terms of the type `univ` is of that `every`, held true, is not said
+    /// of and fails at in the model. Where statements tell a wrong call, each
+    /// call has its own value here, and with one left wrong the first term it
+    /// fails at tells that this one is wrong.
+    fn over_a_type<K: Clone + Eq + Hash>(
+        &self,
+        store: &Store<K>,
+        (held, model): (&Reader<'_, K>, &Valuation),
+        eval: &mut Eval<'_, K>,
+        (every, univ): (Every, SortUniverse),
+        present: &BTreeMap<Value, TermId>,
+        out: &mut Vec<Differs>,
+    ) {
+        let Every {
+            leaf, var, body, ..
+        } = every;
+        let of = store.sort(univ.var);
+        let is_nested = store.contains_universe(body);
+        let (mut values, mut terms) = (HashSet::new(), HashSet::new());
+        let mut computed = held.computing(model, None);
+        let mut untold: Vec<_> = (held.wrong().iter())
+            .map(|wrong| held.computing(model, Some(wrong)))
+            .collect();
+        for member in held.terms().chain(model.atom_terms()) {
+            if !terms.insert(member)
+                || store.sort(member) != of
+                || !store.get(member).free.is_empty()
+                || self.done.contains(&(leaf, member))
+            {
+                continue;
+            }
+            let Ok(value) = held.held(member).or_else(|_| eval.value(member)) else {
+                continue;
+            };
+            if present.contains_key(&value) || !values.insert(value.clone()) {
+                continue;
+            }
+            let is_of_it = [univ.given, univ.holds]
+                .into_iter()
+                .all(|asks| eval.holds_at(univ.var, value.clone(), asks) != Ok(false));
+            if !is_of_it {
+                continue;
+            }
+            let fails = is_nested || computed.holds_at(var, value.clone(), body) != Ok(true);
+            let left = untold.len();
+            if !fails {
+                untold.retain_mut(|one| one.holds_at(var, value.clone(), body) != Ok(false));
+            }
+            if fails || untold.len() < left {
+                out.push(Differs::UniverseMissing {
+                    every,
+                    univ,
+                    member,
+                });
+            }
+        }
+    }
+
     /// Each read size the search holds below or above the count of its
     /// set's members.
     fn sized_differs<K: Clone + Eq + Hash>(

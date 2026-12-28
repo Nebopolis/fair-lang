@@ -15,6 +15,7 @@
 //! where parts of the tree wake, because a term some use of which is live
 //! entered: the engine enters those parts, and runs the search again.
 
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 
@@ -571,12 +572,15 @@ impl<'a, K: Clone + Eq + Hash> Search<'a, K> {
         let model_started = self.tree.stats.as_ref().map(|_| std::time::Instant::now());
         let read = {
             let holds = |lit: Lit| fails(acts, !lit);
+            let caller = RefCell::new(&mut self.computed);
+            let computes = |f, args: &[Value]| caller.borrow_mut().value(f, args);
             let from = Sources {
                 store: &*self.store,
                 tree: &*self.tree,
                 holds: &holds,
                 question: self.holds,
                 budget: &self.budget,
+                computes: &computes,
             };
             Valuation::read(&from, self.owing)?
         };

@@ -343,6 +343,8 @@ struct BySolver<'p, 'a> {
     shown: &'p [Declared<'a, kind::Rule>],
     /// The definitions the goal is asked by, where it is not by each it reads.
     bodies: Option<&'p Bodies<'a>>,
+    /// How a search tells a call that a model gives a wrong value.
+    tells: lower::Tells,
 }
 
 /// How the guard of each case asked so far lets it be taken.
@@ -430,6 +432,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             trusted,
             shown: &[],
             bodies: None,
+            tells: lower::Tells::Values,
         }
     }
 
@@ -470,10 +473,15 @@ impl<'p, 'a> BySolver<'p, 'a> {
         seeks: lower::Seeks,
         ask: impl for<'e, 's> Fn(&mut Asking<'a, 'e, 's>) -> T,
     ) -> T {
+        // Statements find an answer sooner, and an answer is one whoever finds it.
+        let tells = match seeks {
+            lower::Seeks::Answers => lower::Tells::Statements,
+            lower::Seeks::Verdict | lower::Seeks::Proof => self.tells,
+        };
         lower::solving(
             self.within,
             self.budget,
-            seeks,
+            (seeks, tells),
             &|of| self.is_return_verified(of),
             ask,
         )
@@ -522,6 +530,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                     trusted: Trusted::All,
                     shown: &[],
                     bodies: None,
+                    tells: lower::Tells::Values,
                 };
                 for dep in deps.callees {
                     if !child.is_return_verified(dep) {
@@ -1145,6 +1154,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 trusted: self.trusted,
                 shown: self.shown,
                 bodies: self.bodies,
+                tells: self.tells,
             };
             return child.meets_with_active(goal);
         }
@@ -2280,7 +2290,20 @@ impl<'a> Prover<'a> {
         if let Some(shown) = self.by_named(goal)? {
             return holds(shown);
         }
-        let ruled = |work: u64| self.ruled(work, |by, trusted| self.rule(goal, by, trusted));
+        let told_by = |tells, work: u64| {
+            self.ruled(work, |by, trusted| self.rule(goal, (by, trusted, tells)))
+        };
+        let ruled = |work: u64| told_by(lower::Tells::Values, work);
+        // What the values of its calls leave open is asked again by what is
+        // stated of them.
+        let in_full = |work: u64| {
+            let (said, _) = ruled(work)?;
+            if !matches!(&said, Verdict::Undecided(why) if !matches!(why, Blocker::Unmet(_))) {
+                return Ok(said);
+            }
+            let (told, _) = told_by(lower::Tells::Statements, work)?;
+            Ok(if told.is_open() { said } else { told })
+        };
         let whole = self.limits.work_budget();
         // It is asked of each function with no body, and what rests on one asks more.
         if let GoalForms::CanGive(asked) = &goal.0
@@ -2289,7 +2312,7 @@ impl<'a> Prover<'a> {
             return Ok(ruled((whole / ANSWER_SHARE).max(1))?.0);
         }
         if self.shown_by.is_none() {
-            return Ok(ruled(whole)?.0);
+            return in_full(whole);
         }
         let share = (whole / FIRST_SHARE).max(1);
         let (first, left) = ruled(share)?;
@@ -2321,7 +2344,7 @@ impl<'a> Prover<'a> {
             if let Some(shown) = self.by_parts(goal)? {
                 return holds(shown);
             }
-            return Ok(ruled(whole)?.0);
+            return in_full(whole);
         }
         Ok(first)
     }
@@ -2382,12 +2405,20 @@ impl<'a> Prover<'a> {
     }
 
     /// What `goal`'s own tactics say of it, the solver in the work `budget`
-    /// has, resting on the laws `trusted`.
-    fn rule(&self, goal: &Goal<'a>, budget: &Cell<u64>, trusted: Trusted) -> Concluding<'a> {
+    /// has, resting on the laws `trusted`, with a wrong call told as `tells`
+    /// says.
+    fn rule(
+        &self,
+        goal: &Goal<'a>,
+        (budget, trusted, tells): (&Cell<u64>, Trusted, lower::Tells),
+    ) -> Concluding<'a> {
         let mut eval = ByEval::over(self);
         let solver = || {
             crate::profile::set_tactic("solver");
-            BySolver::over(self, budget, trusted)
+            BySolver {
+                tells,
+                ..BySolver::over(self, budget, trusted)
+            }
         };
         let eval_hit = |decided: Concluded<'a>| {
             crate::profile::set_tactic("eval");

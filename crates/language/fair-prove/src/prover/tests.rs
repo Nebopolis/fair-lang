@@ -93,8 +93,9 @@ fn a_goal_its_ask_with_bodies_held_leaves_undecided_is_asked_again_with_every_bo
     let under = (rules.find_map(|rule| rule.for_inputs())).expect("a rule under a function");
     let prover = Prover::over(&design.interpreted);
     let (passes, decision) = passes_at(&prover, Goal::from(ForInputs::from(under)));
-    let held = [(Pass::Held, Holding::Held), (Pass::Whole, Holding::Untried)];
-    assert_eq!((passes, decision), (held.to_vec(), Decision::Undecided));
+    // Once by the values of its calls, once by what is stated of them.
+    let asked = [(Pass::Held, Holding::Held), (Pass::Whole, Holding::Untried)].repeat(2);
+    assert_eq!((passes, decision), (asked, Decision::Undecided));
 }
 
 /// A desk whose definition of `Take` reads, under a binder over a form's
@@ -1396,7 +1397,7 @@ fn verified_pure_function_return_refinements_prove_still_meets_without_waking_bo
 }
 
 #[test]
-fn stated_law_search_limit_reports_undecided_and_respects_single_goal_budget() {
+fn stated_law_search_limit_reports_undecided_and_respects_the_budget_of_each_asking() {
     use std::num::NonZeroU64;
 
     use crate::{BlockerKind, ProverLimits, Ruling};
@@ -1429,8 +1430,8 @@ fn stated_law_search_limit_reports_undecided_and_respects_single_goal_budget() {
         );
         let profile = decided.profile().expect("profile recorded");
         assert!(
-            profile.total_work > 0 && profile.total_work <= cap,
-            "cap={cap}: stated law must record non-zero work within single per-goal budget, spent {}",
+            profile.total_work > 0 && profile.total_work <= 2 * cap,
+            "cap={cap}: stated law must record non-zero work within the budget of its two askings, spent {}",
             profile.total_work
         );
     }
@@ -1789,4 +1790,25 @@ fn a_correction_of_a_computed_value_stated_before_does_not_count_again() {
     let decided = prover.decide(Goal::from(goal));
     let decision = decided.expect("it decides cleanly").decision();
     assert_eq!(decision, Decision::Holds);
+}
+
+#[test]
+fn an_element_put_at_the_end_is_followed_through_a_function_that_calls_itself() {
+    let text = "# fair\n\
+        fn total(all: list[int], held: int) → int\n\
+        \x20\x20| [], _ → held\n\
+        \x20\x20| [@one, ...@rest], _ → total(rest, held + one)\n\
+        \x20\x20rule r_one_more must then ∀ m ∈ int · total(all ++ [m], held) = result + m\n\
+        fn kept(all: list[int]) → list[int]\n\
+        \x20\x20| [] → []\n\
+        \x20\x20| [@one, ...@rest] → [one] ++ kept(rest)\n\
+        \x20\x20rule r_last_is_kept must then ∀ m ∈ int · kept(all ++ [m]) = result ++ [m]\n";
+    let design = fixture::design(&[("a/x.fair", text)]);
+    let prover = Prover::over(&design.interpreted);
+    for rule in design.model().declared_by_design::<kind::Rule>() {
+        let under = rule.for_inputs().expect("each stands under a function");
+        let decided = prover.decide(Goal::from(ForInputs::from(under)));
+        let decision = decided.expect("each decides cleanly").decision();
+        assert_eq!(decision, Decision::Holds, "{}", rule.name().as_str());
+    }
 }

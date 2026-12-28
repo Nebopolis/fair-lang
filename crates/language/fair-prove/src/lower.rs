@@ -286,7 +286,7 @@ impl Settles for Taken<'_> {
 pub(crate) fn solving<'m, T: Settles>(
     within: &'m Interpreted,
     work_budget: &Cell<u64>,
-    seeks: Seeks,
+    (seeks, tells): (Seeks, Tells),
     verify_return: &dyn Fn(Declared<'m, kind::CallableDecl>) -> bool,
     ask: impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
 ) -> T {
@@ -295,7 +295,7 @@ pub(crate) fn solving<'m, T: Settles>(
         Seeks::Verdict | Seeks::Proof => total.div_ceil(FIRST_PART),
         Seeks::Answers => total - total / ANSWERS_REST,
     };
-    let share = Share::new(first, Texts::Opaque);
+    let share = Share::new(first, Texts::Opaque, tells);
     let (early, spent) = in_passes(within, (share, seeks), verify_return, &ask);
     let mut remaining = total - first + spent.left;
     work_budget.set(remaining);
@@ -307,7 +307,7 @@ pub(crate) fn solving<'m, T: Settles>(
     }
     if spent.has_text && seeks == Seeks::Verdict {
         let part = remaining.div_ceil(FIRST_PART);
-        let share = Share::new(part, Texts::Sampled);
+        let share = Share::new(part, Texts::Sampled, tells);
         let (sampled, spent) = in_passes(within, (share, seeks), verify_return, &ask);
         remaining = remaining - part + spent.left;
         work_budget.set(remaining);
@@ -315,7 +315,7 @@ pub(crate) fn solving<'m, T: Settles>(
             return sampled;
         }
     }
-    let share = Share::new(remaining, Texts::Read);
+    let share = Share::new(remaining, Texts::Read, tells);
     let (late, spent) = in_passes(within, (share, seeks), verify_return, &ask);
     work_budget.set(spent.left);
     late
@@ -338,6 +338,15 @@ const HELD_PART: u64 = 3;
 /// it reads what is asked: one in this many. What takes more leaves too little work to
 /// find one.
 const BUILDING_PART: u64 = 4;
+
+/// How a search tells a call that a model gives a wrong value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tells {
+    /// By its value at the arguments the model has.
+    Values,
+    /// By a hypothesis, a law or a definition that fails of it, where one does.
+    Statements,
+}
 
 /// How a pass reads what a type asks of a text.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -364,16 +373,19 @@ struct Share {
     texts: Texts,
     /// Whether the goal reads such a text.
     has_text: bool,
+    /// How its searches tell a call with a wrong value.
+    tells: Tells,
 }
 
 impl Share {
-    const fn new(work: u64, texts: Texts) -> Self {
+    const fn new(work: u64, texts: Texts, tells: Tells) -> Self {
         Self {
             work,
             building: work,
             fell_short: false,
             texts,
             has_text: false,
+            tells,
         }
     }
 
@@ -411,11 +423,11 @@ fn in_passes<'m, T: Settles>(
     verify_return: &dyn Fn(Declared<'m, kind::CallableDecl>) -> bool,
     ask: &impl for<'e, 's> Fn(&mut Asking<'m, 'e, 's>) -> T,
 ) -> (T, Spent) {
-    let texts = share.texts;
+    let (texts, tells) = (share.texts, share.tells);
     if seeks == Seeks::Answers {
         let of = |work: u64| Share {
             building: work / BUILDING_PART,
-            ..Share::new(work, texts)
+            ..Share::new(work, texts, tells)
         };
         let first = share.work / HELD_PART;
         let rest = share.work - first;
@@ -434,7 +446,7 @@ fn in_passes<'m, T: Settles>(
         Holding::Held | Holding::Tried if spent.left == 0 => return (held, spent),
         Holding::Held | Holding::Tried => {}
     }
-    let share = Share::new(spent.left, texts);
+    let share = Share::new(spent.left, texts, tells);
     let (whole, _, after) = asked(within, Pass::Whole, share, verify_return, ask);
     let spent = Spent {
         left: after.left,
@@ -457,6 +469,9 @@ fn asked<'m, T>(
     let (answer, holding, spent) = Engine::with(|engine, asks| {
         if profiling {
             engine.enable_profiling();
+        }
+        if share.tells == Tells::Statements {
+            engine.tell_by_statements();
         }
         let domain = Solving {
             engine,

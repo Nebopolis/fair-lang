@@ -1271,6 +1271,51 @@ fn a_computed_function_holds_the_value_computed_at_its_arguments() -> Tested {
     })
 }
 
+/// Adds up a list of ints.
+struct Totals;
+
+impl Computes<'_> for Totals {
+    fn compute(&mut self, _: FnSym<'_>, args: &[Value]) -> Option<Value> {
+        let [Value::Seq(items)] = args else {
+            return None;
+        };
+        let zero = Rational::from(0);
+        let sum = |sum: Rational, one: &Value| sum.checked_add(one.as_num()?).ok();
+        items.iter().try_fold(zero, sum).map(Value::Num)
+    }
+}
+
+/// The law's trigger is a list written with one element, which the list the
+/// goal reads is only by its length.
+#[test]
+fn a_law_tells_a_call_with_a_wrong_value_by_the_values_of_its_arguments() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let family = e.family();
+        let ints = e.seq_sort(Sort::INT);
+        let total = e.function(family, &[ints.sort()], Sort::INT);
+        e.computed(total);
+        let (law, ()) = Engine::law(e, &[], Unfolds::Every, &[Sort::INT], |e, vars| {
+            let alone = e.list(ints, &[vars[0]])?;
+            let call = e.apply(total, &[alone.into()])?;
+            let holds = e.same(call, vars[0])?;
+            let triggers = vec![vec![call]];
+            Ok::<_, Failed>((Stated { holds, triggers }, ()))
+        })?;
+        let all = e.var(ints, Key::Jobs);
+        let (zero, one) = (e.int(0), e.int(1));
+        let length = e.length(all);
+        let given = [law, e.same(length, one)?];
+        let (called, first) = (e.apply(total, &[all.into()])?, e.at(all, zero));
+        let goal = e.same(called, first)?;
+        let answer = ask(e, &asks, &given, goal, &mut Totals)?;
+        assert!(matches!(answer, Answer::Unanswered(_)), "{answer:?}");
+        e.tell_by_statements();
+        let answer = ask(e, &asks, &given, goal, &mut Totals)?;
+        assert!(matches!(answer, Answer::Proved(_)), "{answer:?}");
+        Ok(())
+    })
+}
+
 /// Adds one to an int.
 struct AddsOne;
 

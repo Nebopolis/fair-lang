@@ -38,6 +38,62 @@ pub(crate) struct Sources<'a, K> {
     pub(crate) question: &'a [TermId],
     /// What the question has left, of which a read takes the values it reads.
     pub(crate) budget: &'a Budget,
+    /// What the caller computes.
+    pub(crate) computes: &'a Computes<'a>,
+}
+
+/// The value the caller computes of a function at whole arguments, where it
+/// computes one.
+pub(crate) type Computes<'a> = dyn Fn(FnSym, &[Value]) -> Option<Value> + 'a;
+
+/// A call of a function the caller computes whose value in the model is not
+/// the one it computes, at whole arguments.
+pub(crate) struct Wrong {
+    app: TermId,
+    f: FnSym,
+    /// Each argument, with the value the model gives it.
+    at: Vec<(TermId, Value)>,
+    args: Vec<Value>,
+    held: Value,
+}
+
+impl Wrong {
+    /// The calls of `rows` whose value in `model` is wrong. One that gives a
+    /// data value is left out, as the model has values of its own for those.
+    fn among<K: Clone + Eq + Hash>(
+        rows: &[Row],
+        from: &Sources<'_, K>,
+        model: &Valuation,
+    ) -> Vec<Wrong> {
+        let wrong = rows.iter().filter_map(|row| {
+            let at = row.parts.iter().copied().zip(row.args.iter().cloned());
+            let args: Vec<Value> = (at.clone())
+                .map(|(part, held)| model.whole(from.store, held, from.store.sort(part)))
+                .collect();
+            let value = (from.computes)(row.f, &args)?;
+            (!value.holds_data() && value != row.value).then(|| Wrong {
+                app: row.app,
+                f: row.f,
+                at: at.collect(),
+                args,
+                held: row.value.clone(),
+            })
+        });
+        wrong.collect()
+    }
+
+    pub(crate) fn app(&self) -> TermId {
+        self.app
+    }
+
+    pub(crate) fn function(&self) -> FnSym {
+        self.f
+    }
+
+    /// Each argument, with the value the model gives it.
+    pub(crate) fn at(&self) -> impl Iterator<Item = (TermId, &Value)> {
+        self.at.iter().map(|(part, value)| (*part, value))
+    }
 }
 
 impl<K> Sources<'_, K> {
@@ -280,6 +336,8 @@ pub(crate) struct Reader<'a, K> {
     classes: HashMap<usize, Vec<TermId>>,
     /// What the evaluation of the question reads, once the tables settle.
     reads: Reads,
+    /// The calls read whose value is wrong, once the tables settle.
+    wrong: Vec<Wrong>,
 }
 
 impl<K: Clone + Eq + Hash> Reader<'_, K> {
@@ -320,6 +378,24 @@ impl<K: Clone + Eq + Hash> Reader<'_, K> {
     /// What the evaluation of the question reads in the model.
     pub(crate) fn reads(&self) -> &Reads {
         &self.reads
+    }
+
+    /// The calls the evaluation of the question reads whose value is wrong.
+    pub(crate) fn wrong(&self) -> &[Wrong] {
+        &self.wrong
+    }
+
+    /// The evaluation of terms in `model`, where statements tell a wrong call:
+    /// each call of a function the caller computes at the value it computes,
+    /// but for the call `wrong`.
+    pub(crate) fn computing<'a>(
+        &'a self,
+        model: &'a Model<'a>,
+        wrong: Option<&'a Wrong>,
+    ) -> Eval<'a, K> {
+        let mut eval = Eval::new(self.from.store, model);
+        eval.computes = (self.from.store.tells).then_some((self.from.computes, wrong));
+        eval
     }
 
     /// Whether equality holds the two terms one value.
@@ -842,6 +918,7 @@ impl Valuation {
             values: RefCell::default(),
             classes: HashMap::new(),
             reads: Reads::none(),
+            wrong: Vec::new(),
         };
         for t in from.tree.equality().terms() {
             if let Some(class) = reader.class(t) {
@@ -930,6 +1007,9 @@ impl Valuation {
         let reads = &reader.reads;
         apart.views.extend(reads.owed(from.store, conflicts));
         computed.retain(|row| reads.term(row.app));
+        if from.store.tells {
+            reader.wrong = Wrong::among(&computed, from, &out);
+        }
         let differs = (from.tree.theories).differs(from.store, &reader, &out)?;
         from.budget.read(from.store.valued.take());
         Ok(Read {
@@ -972,6 +1052,9 @@ pub(crate) struct Eval<'a, K> {
     made: HashMap<(FnSym, Value), Value>,
     /// The data values the model reads, by sort.
     read: OnceCell<HashMap<Sort, BTreeSet<Value>>>,
+    /// What gives each call of a computed function its value, but for the
+    /// one call read as the model holds it. The model's table where none.
+    computes: Option<(&'a Computes<'a>, Option<&'a Wrong>)>,
     /// How many terms this evaluation valued.
     #[cfg(test)]
     evaluations: usize,
@@ -989,6 +1072,7 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
             binders: Vec::new(),
             made: HashMap::new(),
             read: OnceCell::new(),
+            computes: None,
             #[cfg(test)]
             evaluations: 0,
         }
@@ -1135,15 +1219,35 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
         at: Value,
         body: TermId,
     ) -> Result<bool, Unanswered> {
-        let own = self.store.get(var).free.first().copied();
-        self.bound.push((var, at));
-        self.open.push(OpenFrame {
-            var: own,
-            values: HashMap::new(),
-        });
+        self.holds_where(&[(var, at)], body)
+    }
+
+    /// Whether this evaluation read a call of a function the caller computes
+    /// that the model has no row for.
+    pub(crate) fn reads_new_call(&self) -> bool {
+        (self.looked.borrow().iter()).any(|(head, row)| {
+            matches!(head, Symbol::Fn(f) if self.store.computes(*f))
+                && (head.tabled()).is_some_and(|head| self.model.at(head, row).is_none())
+        })
+    }
+
+    /// Whether the body holds with each value for its bound variable.
+    pub(crate) fn holds_where(
+        &mut self,
+        at: &[(TermId, Value)],
+        body: TermId,
+    ) -> Result<bool, Unanswered> {
+        let (bound, open) = (self.bound.len(), self.open.len());
+        for (var, value) in at {
+            self.bound.push((*var, value.clone()));
+            self.open.push(OpenFrame {
+                var: self.store.get(*var).free.first().copied(),
+                values: HashMap::new(),
+            });
+        }
         let holds = self.of::<BoolS>(body);
-        self.open.pop();
-        self.bound.pop();
+        self.open.truncate(open);
+        self.bound.truncate(bound);
         holds
     }
 
@@ -1311,6 +1415,11 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
             return Ok(self.held(t));
         }
         let row = self.values(args)?;
+        if let Symbol::Fn(f) = head
+            && let Some(value) = self.computed(f, args, &row)
+        {
+            return Ok(value);
+        }
         if let Some(known) = self.model.at(head.tabled().ok_or(Defect::UNREAD)?, &row) {
             return Ok(known);
         }
@@ -1323,6 +1432,23 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
                 Ok(made.unwrap_or_else(|| self.unknown(t)))
             }
             _ => Ok(self.unknown(t)),
+        }
+    }
+
+    /// The value the caller computes of `f` at `row`, the values of `args`,
+    /// where this evaluation reads it. The model holds no value of its own
+    /// that a data value inside it is.
+    fn computed(&self, f: FnSym, args: &[TermId], row: &[Value]) -> Option<Value> {
+        let (computes, wrong) = self.computes.filter(|_| self.store.computes(f))?;
+        let whole: Vec<Value> = (args.iter().zip(row))
+            .map(|(&arg, held)| {
+                let sort = self.store.sort(arg);
+                (self.store).whole(held.clone(), sort, &|f, at| self.read_of(f, at))
+            })
+            .collect();
+        match wrong.filter(|wrong| wrong.f == f && wrong.args == whole) {
+            Some(wrong) => Some(wrong.held.clone()),
+            None => computes(f, &whole).filter(|value| !value.holds_data()),
         }
     }
 

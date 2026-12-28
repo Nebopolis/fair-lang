@@ -455,8 +455,8 @@ impl Splits for T {
     }
 }
 
-// Laws are decided by their instances alone, and gaps at each step.
-#[fair_base::alike(T in Equality, Differences, Instances)]
+// Gaps are decided at each step.
+#[fair_base::alike(T in Equality, Differences)]
 impl Refines for T {
     type Differs = std::convert::Infallible;
 
