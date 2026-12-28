@@ -371,6 +371,15 @@ impl<'m, 's> CoreNatives<'m> for Solving<'m, '_, 's> {
         None
     }
 
+    fn split(
+        &mut self,
+        _: Value<'m, 's>,
+        _: Value<'m, 's>,
+        _: &Sort<'m, 's>,
+    ) -> Option<Value<'m, 's>> {
+        None
+    }
+
     fn starts_with(
         &mut self,
         text: Value<'m, 's>,

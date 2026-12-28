@@ -20,9 +20,13 @@ const few: list[set[int]] = [{}, {0}, {1}, {2}, {0, 1}, {0, 2}, {1, 2}, {0, 1, 2
 
 /// Each function std states something of with no proof, and the members each
 /// of its parameters takes.
-const INPUTS: [(&str, &[(&str, &str)]); 16] = [
+const INPUTS: [(&str, &[(&str, &str)]); 17] = [
     ("zip", &[("a", "lists"), ("b", "lists")]),
     ("split_once", &[("t", "texts"), ("s", "texts")]),
+    (
+        "split",
+        &[("t", "texts"), ("s", "(each s ∈ texts where s ≠ \"\" · s)")],
+    ),
     ("split_lines", &[("t", "texts")]),
     ("head", &[("t", "texts"), ("n", "-2 .. 4")]),
     ("tail", &[("t", "texts"), ("n", "-2 .. 4")]),
@@ -90,14 +94,14 @@ impl<'t> Stated<'t> {
         })
     }
 
-    /// `text` of the function with each of its type parameters an int, and what
-    /// it gives named `it`.
-    fn at_ints(&self, text: &str) -> String {
+    /// `text` of the function with each of its type parameters an int, and the
+    /// value it is about named `about`.
+    fn at_ints<'n>(&'n self, text: &'n str, about: &'n str) -> String {
         let generic: BTreeSet<&str> = words(self.generic).map(|(word, _)| word).collect();
         let mut out = String::new();
         for (word, after) in words(text) {
             out.push_str(match word {
-                "self" | "result" => "it",
+                "self" | "result" => about,
                 word if !word.is_empty() && generic.contains(word) => "int",
                 word => word,
             });
@@ -130,9 +134,11 @@ impl<'t> Stated<'t> {
         if module == "graph" {
             text.push_str(&graphs());
         }
-        let (params, gives) = (self.at_ints(self.params), self.at_ints(self.gives));
+        // A condition on a parameter's type is about the parameter.
+        let params = self.at_ints(self.params, "self");
+        let gives = self.at_ints(self.gives, "self");
         // What holds of every set of ints is computed at each of a few.
-        let states = (self.at_ints(&self.states)).replace("∈ set[int]", "∈ few");
+        let states = (self.at_ints(&self.states, "it")).replace("∈ set[int]", "∈ few");
         write!(
             text,
             "fn stated({params}, it: {gives}) = ({states})\nconst holds: bool = "

@@ -24,6 +24,11 @@ fn chars(t: text) → list[text] ∈ list[text] where (
   length(self) = length(t) ∧ (∀ c ∈ self · length(c) = 1) ∧ join(self, "") = t
 )
   given chars
+fn split(t: text, s: (text where self ≠ "")) → list[text] ∈ list[text] where (
+  join(self, s) = t
+  ∧ self = (match split_once(t, s) | none → [t] | (@part, @rest) → [part] ++ split(rest, s))
+)
+  given split
 fn join(ts: list[text], sep: text) → text
   | [], _ → ""
   | [@t], _ → t

@@ -1513,6 +1513,18 @@ impl EvalValue {
         })
     }
 
+    /// The parts of a text between each place of `sep`, as a list: the text alone where `sep` is absent or empty.
+    ///
+    /// # Errors
+    /// Either is no text.
+    pub fn split(&self, sep: &EvalValue, at: NodeRef) -> Evaluated {
+        let (t, s) = (self.text_arg(at)?, sep.text_arg(at)?);
+        if s.is_empty() {
+            return Ok(texts(std::iter::once(t)));
+        }
+        Ok(texts(t.split(s)))
+    }
+
     /// Pairs elements of two lists position-by-position up to the shorter list's length.
     ///
     /// # Errors
