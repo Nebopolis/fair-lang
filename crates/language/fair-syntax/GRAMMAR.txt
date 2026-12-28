@@ -28,7 +28,7 @@ ITEM = NAME ["=" EXPR] | KEYWORD "=" EXPR | "..." EXPR | BIND
 BIND = "@" NAME
 EXPR = MATCH | BINDER | "◇≤" RANGE "·" EXPR | IMPL
 MATCH = "match" IMPL CASE {CASE}
-BINDER = ("∀" | "∃" | "count" | "sum" | "each") RANGED "·" EXPR | ("min" | "max") RANGED ("·" EXPR | KEY {KEY}) | "the" ONE
+BINDER = ("∀" | "∃" | "count" | "sum") RANGED "·" EXPR | "each" RANGED [KEY {KEY}] "·" EXPR | ("min" | "max") RANGED ("·" EXPR | KEY {KEY}) | "the" ONE
 IMPL = JUNCT {("⇒" | "⇔") JUNCT}
 JUNCT = NOT ["∧" NOT {"∧" NOT} | "∨" NOT {"∨" NOT}]
 NOT = ("¬" | "□" | "◇" | "once") TIGHT | CMP

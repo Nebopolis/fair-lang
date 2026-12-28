@@ -3188,7 +3188,7 @@ c8gt9egn	section	language/lang_base		arena_steps	a2facb69
 c8r10wfm	record	language/base		FileWrites	91f633ac
 c8rqf2cz	rule	language/solve	vns2ytdd	givens_are_added_or_the_caller_is_told_why	6085a3ca
 c8v6qjbp	fn	language/check		hides_growth	b08190c4
-c91d6mmr	enum	language/syntax		ExprKind	0657949e
+c91d6mmr	enum	language/syntax		ExprKind	419c49b6
 c92h54p3	rule	language/sema		r_only_a_bare_rule_of_the_design_ranges_over_declared_values	066b3e5a
 c964vxh4	enum	language/syntax		DeclSurface	77d6d358
 c96besd4	rule	language/types		r_none_and_a_value_fit_an_optional_and_it_fits_neither	e2d97b9f
@@ -4052,6 +4052,7 @@ fhy2jky2	section	language/derive		what_a_derive_takes	a2facb69
 fhz093na	record	foundation/form		IoError	1f9d19a5
 fj5cw9fx	fn	language/lang_derive		own_enum	0961e716
 fj86gc1c	rule	foundation/os	nhf29sbh	r_one_pipe_fewer	12930d1b
+fjp8m5mn	fn	language/elab		orders_members	ce88f8de
 fjvkt9ba	rule	language/compare		r_what_is_one_and_two_at_once_clashes	2cecfc49
 fjw6tdx6	transition	language/edits	hm7gk0kh		28de2163
 fjx97nzs	op	foundation/os	4mm8gkyp	cache_dir	699e734b
@@ -6028,7 +6029,7 @@ q5qmg671	op	language/names	ze8sbv1n	new	d027da65
 q5r0v4qa	fn	language/edits		why_not_split_at	e82e2b3e
 q60cfcfj	case	docs/usage	vy11sgre		482630d4
 q60reask	provision	language/base	ptkavgw7		b8ceefba
-q65fg2mn	enum	language/elab		Form	d7da1d51
+q65fg2mn	enum	language/elab		Form	eacde371
 q6ceqzq9	rule	foundation/os	pzxqv0d8	r_a_lock_makes_its_file_and_changes_none_that_stands	a823f81f
 q6h0ch64	fn	language/check		has_command_fault	87163dbd
 q6j6br27	op	foundation/os	tar7c44n	claim	ace24402
@@ -6205,6 +6206,7 @@ qt5ms3n9	record	language/sema		ImpactGraph	212e9f45
 qt5na1dy	fn	language/interp		may_go_on	dbbacce1
 qt843h14	enum	language/prove		LawOrigin	74237fdd
 qt8g82c3	fn	language/terms		apply	6f05cacd
+qtcrew1f	case	language/elab	ezbq4w15		dafdd826
 qteff542	case	language/base	ggtq2npn		66eb879a
 qtgqr8z7	type	language/terms		StatePlace	43d644c9
 qtgy5np0	type	language/names		AnswerId	43d644c9

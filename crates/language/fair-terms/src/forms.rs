@@ -25,7 +25,7 @@ use fair_value::{Common, MemberPath};
 use crate::build::{LocalSlot, PatSlot, Roots, TermSlot};
 use crate::called::Callee;
 use crate::handles::{KeptLocal, KeptPat, KeptTerm, LocalRef, PatRef, TermRef, ViewingTerms};
-use crate::ops::{Arith, Binding, Logic, Ordered, SetMade, TemporalOp};
+use crate::ops::{Arith, Binding, Keyed, Logic, Ordered, SetMade, TemporalOp};
 use crate::{Op, ReadDepth};
 
 /// A stage's representation of the term, local, pattern and type positions in
@@ -717,10 +717,11 @@ pub enum Binder<V: Version> {
         /// Body expression for each tuple.
         body: V::Term,
     },
-    /// `min … by k1, k2` or `max … by k1, k2` ordering members by keys.
+    /// `min … by k1, k2`, `max … by k1, k2` or the members `each … by k1, k2`
+    /// lists, ordering members by keys.
     ByKeys {
-        /// `true` for `max`, `false` for `min`.
-        greatest: bool,
+        /// What it gives of the members in their order.
+        gives: Keyed,
         /// Bound tuple variables (`[var]`).
         vars: Box<[V::Local]>,
         /// Domain ranged over.

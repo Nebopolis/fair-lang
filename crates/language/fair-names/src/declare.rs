@@ -803,11 +803,19 @@ impl<'p> FileWalk<'_, 'p> {
         inner
     }
 
-    fn keyed(&mut self, over: InStore<'p, Ranged>, keys: InlineParts<'p, Key>, scope: ScopeId) {
+    /// What a binder with keys ranges over, and the scope its keys read in, as
+    /// [`Self::ranged`] gives it.
+    fn keyed(
+        &mut self,
+        over: InStore<'p, Ranged>,
+        keys: InlineParts<'p, Key>,
+        scope: ScopeId,
+    ) -> ScopeId {
         let inner = self.ranged(over, scope);
         for key in keys {
             self.expr(key.of(), inner);
         }
+        inner
     }
 
     fn case(&mut self, case: InStore<'p, Case>, scope: ScopeId) {
@@ -1796,6 +1804,16 @@ impl<'p> ExprFold<'p> for ExprParts<'_, '_, 'p> {
         keys: InlineParts<'p, Key>,
     ) {
         self.walk.keyed(over, keys, self.scope);
+    }
+
+    fn ordered(
+        &mut self,
+        over: InStore<'p, Ranged>,
+        keys: InlineParts<'p, Key>,
+        body: Node<'p, Expr>,
+    ) {
+        let inner = self.walk.keyed(over, keys, self.scope);
+        self.walk.expr(body, inner);
     }
 
     fn the(&mut self, one: InStore<'p, TheOne>) {

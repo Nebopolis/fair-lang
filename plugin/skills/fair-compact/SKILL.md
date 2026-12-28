@@ -112,6 +112,7 @@ Define a function over the declared state when its condition matters to correctn
 - State what else has to be so of the answer as a rule under the definition. The check then proves it, where a contract would only assume it.
 - Write what reads back the text of another function, or looks one thing up, as `the s ∈ slot_id where word(s) = raw`. The check then asks what matters, whether two can be so.
 - Write a map as the map it is, `each k ∈ S · (k, V)`, and not as a condition on `lookup` at each key.
+- List a set in order with `each x ∈ S by k · x`, and not as a condition on which member comes before which.
 - A function whose answer the outside world gives is `via observed`. Do not describe the world's algorithm.
 
 ### 8. Write the rules

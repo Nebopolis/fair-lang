@@ -10,7 +10,7 @@ use fair_syntax::{
     Expr, ExtremeBy, Extremum, HoleBoundFold, InStore, InlineParts, Key, Node, NodeRef, Quant,
     QuantFold, Ranged, TheOne, ValueHole,
 };
-use fair_terms::{AskHow, Binding, Building, BuiltLocal, Cond, Domain, Fact, HoleLimit};
+use fair_terms::{AskHow, Binding, Building, BuiltLocal, Cond, Domain, Fact, HoleLimit, Keyed};
 use fair_types::codes::TypesCode;
 use fair_types::fit::Fit;
 use fair_types::kind::{Base, OpenTy, TyId};
@@ -220,19 +220,7 @@ impl<'a> Elab<'_, 'a> {
         hint: Option<OpenTy>,
     ) -> DraftTerm {
         let over = self.ranged(over);
-        let over_list = match over.domain {
-            Domain::Collection(coll) => {
-                let coll_ty = self.ty_of(coll);
-                let ty = self.peel(coll_ty);
-                self.types
-                    .tables()
-                    .1
-                    .ty(ty)
-                    .element()
-                    .is_some_and(|(kind, _)| !kind.is_set())
-            }
-            Domain::Type(_) | Domain::Range(_) => false,
-        };
+        let over_list = self.is_over_list(&over.domain);
         let hint_collection = hint.and_then(|want| {
             let ty = self.peel(want);
             self.types.tables().1.ty(ty).element()
@@ -334,14 +322,8 @@ impl<'a> Elab<'_, 'a> {
         keys: InlineParts<'a, Key>,
     ) -> DraftTerm {
         let over = self.ranged(over);
+        let keys = self.keys_of(&over, keys);
         let mut parts = over.parts;
-        let keys: Vec<(DraftTerm, bool)> = self.scoped(over.binds, over.facts, |elab| {
-            keys.map(|key| {
-                let of = elab.infer(key.of(), None);
-                (elab.key_of(of), key.desc())
-            })
-            .collect()
-        });
         parts.extend(keys.iter().map(|(of, _)| *of));
         if over.vars.len() != 1 {
             let what = "the member first by its keys is one member: one name ranges over it";
@@ -350,9 +332,14 @@ impl<'a> Elab<'_, 'a> {
             return term;
         }
         let ty = self.types.open_mut().optional(over.member);
+        let gives = if which.fold(&mut Says).is_greatest() {
+            Keyed::Greatest
+        } else {
+            Keyed::Least
+        };
         let term = self.lower_binder_keys(
             &parts,
-            which.fold(&mut Says).is_greatest(),
+            gives,
             over.vars.into(),
             (over.domain, over.filter),
             keys.into(),
@@ -360,6 +347,94 @@ impl<'a> Elab<'_, 'a> {
         );
         self.named(term, over.names);
         term
+    }
+
+    /// Each of `keys`, read of a member of what `over` ranges over, and whether
+    /// the greatest comes first.
+    fn keys_of(&mut self, over: &RangeRead, keys: InlineParts<'a, Key>) -> Vec<(DraftTerm, bool)> {
+        self.scoped(over.binds.clone(), over.facts.clone(), |elab| {
+            keys.map(|key| {
+                let of = elab.infer(key.of(), None);
+                (elab.key_of(of), key.desc())
+            })
+            .collect()
+        })
+    }
+
+    /// `each x ∈ S where P by k · E`: the members of the set S that P holds of,
+    /// listed in the order of their keys, with E of each in its place.
+    pub(super) fn ordered(
+        &mut self,
+        at: NodeRef,
+        (over, keys): (InStore<'a, Ranged>, InlineParts<'a, Key>),
+        body: Node<'a, Expr>,
+        hint: Option<OpenTy>,
+    ) -> DraftTerm {
+        let over = self.ranged(over);
+        let keys = self.keys_of(&over, keys);
+        let hint = hint.and_then(|want| {
+            let ty = self.peel(want);
+            self.types.tables().1.ty(ty).element()
+        });
+        let hint = hint.map(|(_, of)| of).filter(|of| {
+            let types = self.types.tables().1;
+            types.find_var(*of, &|_| true).is_none()
+        });
+        let is_list = self.is_over_list(&over.domain);
+        let body = self.scoped(over.binds, over.facts, |elab| elab.infer(body, hint));
+        let mut parts = over.parts;
+        parts.extend(keys.iter().map(|(of, _)| *of));
+        let refused = if over.vars.len() != 1 {
+            Some("the members listed by their keys are of one set: one name ranges over it")
+        } else if is_list {
+            Some(
+                "keys order the members of a set, and this is a list: `sets.set_of` gives its members",
+            )
+        } else {
+            None
+        };
+        if let Some(what) = refused {
+            parts.push(body);
+            let term = self.fail(error_code!(TypesCode::Form), at, what, parts);
+            self.named(term, over.names);
+            return term;
+        }
+        let ty = self.types.open_mut().list(over.member);
+        let vars: Box<[BuiltLocal]> = over.vars.into();
+        let ranges = (over.domain, over.filter);
+        let listed = self.lower_binder_keys(
+            &parts,
+            Keyed::Each,
+            vars.clone(),
+            ranges,
+            keys.into(),
+            (ty, at),
+        );
+        let parts = [listed, body];
+        if let Some(why) = self.cause(&parts) {
+            let term = self.broken(why, at, parts.to_vec());
+            self.named(term, over.names);
+            return term;
+        }
+        let member = self.ty_of(body);
+        let ty = self.types.open_mut().list(member);
+        let ranges = (Domain::Collection(listed), None, body);
+        let term = self.lower_binder_value(&parts, Binding::Each, vars, ranges, (ty, at));
+        self.named(term, over.names);
+        term
+    }
+
+    /// Whether `domain` is a list.
+    fn is_over_list(&mut self, domain: &Domain<Building>) -> bool {
+        match *domain {
+            Domain::Collection(coll) => {
+                let coll_ty = self.ty_of(coll);
+                let ty = self.peel(coll_ty);
+                let types = self.types.tables().1;
+                (types.ty(ty).element()).is_some_and(|(kind, _)| !kind.is_set())
+            }
+            Domain::Type(_) | Domain::Range(_) => false,
+        }
     }
 
     /// `the x ∈ S where P`: std's `the_one` of the members of S that P holds of.

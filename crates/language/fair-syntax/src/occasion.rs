@@ -123,6 +123,7 @@ fn construction(kind: &ExprKind) -> Option<&Construct<BuildHead>> {
         | ExprKind::Is(_)
         | ExprKind::Binder(_)
         | ExprKind::Keyed(_)
+        | ExprKind::Ordered(_)
         | ExprKind::The(_)
         | ExprKind::Match(_) => None,
     }
@@ -286,6 +287,7 @@ impl Refining<'_> {
             | ExprKind::Is(_)
             | ExprKind::Binder(_)
             | ExprKind::Keyed(_)
+            | ExprKind::Ordered(_)
             | ExprKind::The(_)
             | ExprKind::Match(_) => None,
         };
@@ -326,6 +328,7 @@ impl Refining<'_> {
             | ExprKind::Is(_)
             | ExprKind::Binder(_)
             | ExprKind::Keyed(_)
+            | ExprKind::Ordered(_)
             | ExprKind::The(_)
             | ExprKind::Match(_) => None,
         }

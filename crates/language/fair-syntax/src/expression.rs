@@ -72,6 +72,8 @@ pub(crate) enum ExprKind {
     Binder(BinderExpr),
     /// The member of a set that is least or greatest by its keys.
     Keyed(ExtremeBy),
+    /// The body for each member of a set, in the order of its keys.
+    Ordered(EachBy),
     /// `the x ∈ S where P`: the one member of a set that a condition holds of.
     The(TheOne),
     /// A choice between values by cases.
@@ -496,6 +498,8 @@ impl OnMemberWord<WordMember> for FieldParts {
 enum Quantifier {
     /// A quantifier that has no order to key by.
     Unkeyed(SimpleQuant),
+    /// `each`: the body's values.
+    Each,
     /// `min` or `max`: the least or greatest body, or the member least or
     /// greatest by its keys.
     Extreme(Extreme),
@@ -569,7 +573,7 @@ impl Quant {
             Quantifier::Unkeyed(SimpleQuant::Test(Test(Tested::Any))) => with.some(),
             Quantifier::Unkeyed(SimpleQuant::Count) => with.count(),
             Quantifier::Unkeyed(SimpleQuant::Sum) => with.sum(),
-            Quantifier::Unkeyed(SimpleQuant::Each) => with.each(),
+            Quantifier::Each => with.each(),
             Quantifier::Extreme(Extreme::Min) => with.least(),
             Quantifier::Extreme(Extreme::Max) => with.greatest(),
         }
@@ -593,7 +597,7 @@ impl Quant {
             }
             Quantifier::Extreme(Extreme::Min) => Quantifier::Extreme(Extreme::Max),
             Quantifier::Extreme(Extreme::Max) => Quantifier::Extreme(Extreme::Min),
-            Quantifier::Unkeyed(SimpleQuant::Count | SimpleQuant::Sum | SimpleQuant::Each) => {
+            Quantifier::Unkeyed(SimpleQuant::Count | SimpleQuant::Sum) | Quantifier::Each => {
                 return None;
             }
         };
@@ -604,6 +608,7 @@ impl Quant {
     pub(crate) fn lit(self) -> Lit {
         match self.0 {
             Quantifier::Unkeyed(unkeyed) => unkeyed.lit(),
+            Quantifier::Each => word(Kw::Each),
             Quantifier::Extreme(which) => which.lit(),
         }
     }
@@ -624,8 +629,6 @@ pub(crate) enum SimpleQuant {
     Count,
     /// `sum`: the total of the body's numbers.
     Sum,
-    /// `each`: the set of the body's values.
-    Each,
 }
 
 tokens! {
@@ -634,7 +637,6 @@ tokens! {
         [Test(Test(Tested::Any))] = Punct(Exists),
         [Count] = Kw(Count),
         [Sum] = Kw(Sum),
-        [Each] = Kw(Each),
     }
 }
 
@@ -768,6 +770,18 @@ pub struct ExtremeBy {
     pub(crate) keys: Many<Key>,
 }
 
+/// The body for each member of a set, in the order of its keys: `each x ∈ S by k1 by k2 · E`.
+#[derive(Clone, PartialEq, Eq, Debug, Diagnosed, Build, Walk)]
+#[build(store = Store)]
+pub struct EachBy {
+    /// The members ranged over.
+    pub(crate) over: Ranged,
+    /// The keys the members are ordered by, in turn.
+    pub(crate) keys: Many<Key>,
+    /// What is listed for each member.
+    pub(crate) body: Id<Expr>,
+}
+
 /// What follows the members `min` or `max` ranges over.
 #[derive(Clone, Choice, Walk)]
 #[choice(store = Store, shape = ExtremeBodyShape)]
@@ -778,7 +792,7 @@ pub(crate) enum ExtremeBody {
     By(Many<Key>),
 }
 
-/// A binder as it is written: only `min` and `max` take keys.
+/// A binder as it is written: only `each`, `min` and `max` take keys.
 #[derive(Clone, Choice, Walk)]
 #[choice(store = Store, shape = BinderShape)]
 pub(crate) enum BinderForm {
@@ -787,6 +801,11 @@ pub(crate) enum BinderForm {
         .then(mark(Punct::Dot).before(expr()).turn())
         .is::<UnkeyedBinder>())]
     Plain(UnkeyedBinder),
+    #[arm(word(Kw::Each)
+        .before(ranged())
+        .then(key().turn().some().opt())
+        .then(mark(Punct::Dot).before(expr()).turn()))]
+    Each(((Ranged, Option<Many<Key>>), Id<Expr>)),
     #[arm(Extreme::any()
         .then(ranged())
         .then(ExtremeBodyShape))]
@@ -925,8 +944,8 @@ tiers! {
     (Expr(ExprKind::Match(form))) <=> (Tier::Loose(LooseForm::Match(form))),
     (Expr(ExprKind::Keyed(ExtremeBy { which, over, keys }))) <=> (Tier::Loose(LooseForm::Binder(BinderForm::Extreme(((which, over), ExtremeBody::By(keys)))))),
     (Expr(ExprKind::The(one))) <=> (Tier::Loose(LooseForm::Binder(BinderForm::The(one)))),
-    // Only `min` and `max` are written before their keys, so a binder of
-    // either takes the arm that may take keys.
+    // Only `each`, `min` and `max` are written before their keys, so a binder
+    // of one takes the arm that may take keys.
     ; tier:
     (Expr(ExprKind::Collection(exprs::Collection { kind, items }))) => (match kind {
         CollectionKind::Set => Tier::Prim(Prim::Braces(BraceItems::Set(items))),
@@ -936,8 +955,10 @@ tiers! {
     (Expr(ExprKind::TupleIndex(exprs::TupleIndex { of, index }))) => (Tier::Post(of, Suffix::Dot(DotTail::Index(IndexChain::One(index))))),
     (Expr(ExprKind::Binder(BinderExpr { quant, over, body }))) => (Tier::Loose(LooseForm::Binder(match quant.0 {
         Quantifier::Unkeyed(quant) => BinderForm::Plain(UnkeyedBinder { quant, over, body }),
+        Quantifier::Each => BinderForm::Each(((over, None), body)),
         Quantifier::Extreme(which) => BinderForm::Extreme(((which, over), ExtremeBody::Gives(body))),
     }))),
+    (Expr(ExprKind::Ordered(EachBy { over, keys, body }))) => (Tier::Loose(LooseForm::Binder(BinderForm::Each(((over, Some(keys)), body))))),
     ; node:
     (Tier::Prim(Prim::List(items))) => (Expr(ExprKind::Collection(exprs::Collection { kind: CollectionKind::List, items }))),
     (Tier::Prim(Prim::Braces(BraceItems::Set(items)))) => (Expr(ExprKind::Collection(exprs::Collection { kind: CollectionKind::Set, items }))),
@@ -945,6 +966,10 @@ tiers! {
     (Tier::Post(of, Suffix::Dot(DotTail::Index(IndexChain::One(index))))) => (Expr(ExprKind::TupleIndex(exprs::TupleIndex { of, index }))),
     (Tier::Loose(LooseForm::Binder(BinderForm::Plain(UnkeyedBinder { quant, over, body }))))
         => (Expr(ExprKind::Binder(BinderExpr { quant: Quant(Quantifier::Unkeyed(quant)), over, body }))),
+    (Tier::Loose(LooseForm::Binder(BinderForm::Each(((over, None), body)))))
+        => (Expr(ExprKind::Binder(BinderExpr { quant: Quant(Quantifier::Each), over, body }))),
+    (Tier::Loose(LooseForm::Binder(BinderForm::Each(((over, Some(keys)), body)))))
+        => (Expr(ExprKind::Ordered(EachBy { over, keys, body }))),
     (Tier::Loose(LooseForm::Binder(BinderForm::Extreme(((which, over), ExtremeBody::Gives(body))))))
         => (Expr(ExprKind::Binder(BinderExpr { quant: Quant::extreme(which), over, body }))),
     (Tier::Prim(Prim::Type(TypePrim::Paren(ParenItems::Group(of))))) => (return of),
