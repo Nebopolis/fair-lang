@@ -303,7 +303,8 @@ def prim (p : Prim) (args : List Value) : Value :=
     | none => .bad
   | .splitOnce, [a, b] => textOp2 (fun s sep =>
       optV ((cutC sep s).map (fun p => pairV (ofChars p.1) (ofChars p.2)))) a b
-  | .split, [a, b] => textOp2 (fun s sep => texts (partsC sep s.length s)) a b
+  | .split, [a, b] => textOp2 (fun s sep =>
+      texts (if sep.isEmpty then [s] else partsC sep s.length s)) a b
   | .startsWith, [a, b] => textOp2 (fun s t => .bool (t.isPrefixOf s)) a b
   | .endsWith, [a, b] => textOp2 (fun s t => .bool (t.reverse.isPrefixOf s.reverse)) a b
   | .contains, [a, b] => textOp2 (fun s t => .bool (cutC t s).isSome) a b
