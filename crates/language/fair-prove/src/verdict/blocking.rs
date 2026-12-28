@@ -3,12 +3,12 @@
 use std::fmt::Write as _;
 
 use fair_base::{Cited, CitedText};
-use fair_interp::interp::readback::TakingParts;
+use fair_interp::interp::readback::{TakingParts, Unconfirmed};
 use fair_sema::model::declared::{Declared, kind};
 use fair_sema::model::handles::State;
 use fair_solve::{SearchTrace, Unknown};
 
-use super::{BlockerKind, Uncomputed, What, Witness, cited_list};
+use super::{BlockerKind, ModelReads, Uncomputed, What, Witness, cited_list, read_shown};
 use crate::lower::Unlowered;
 
 /// Diagnostic trace attached when a solver search ends unanswered.
@@ -189,12 +189,56 @@ pub(crate) enum Blocker<'m> {
 /// The part of a goal the solver reads more loosely than evaluation.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Loosely<'m> {
-    /// The goal itself: the solver found values that break it, and
-    /// evaluation with them shows it holds.
-    Goal,
+    /// The goal itself: the solver found these values that break it, and
+    /// evaluation does not show that they do, as it says.
+    Goal(Unconfirmed, ModelReads<'m>),
+    /// What the solver was asked, which says less than the design states: no
+    /// values it finds are evaluated.
+    Asked,
+    /// What the goal states of every value of a type, which the solver was
+    /// asked at a few: no values it finds are evaluated.
+    EveryValue,
     /// The parts of the step's taking the solver holds true, which
     /// evaluation with its values computes false.
     Taking(TakingParts<'m>),
+}
+
+impl Loosely<'_> {
+    /// Whether it is the goal itself, and no part of a step's taking.
+    pub(crate) const fn is_of_goal(&self) -> bool {
+        match self {
+            Loosely::Goal(..) | Loosely::Asked | Loosely::EveryValue => true,
+            Loosely::Taking(_) => false,
+        }
+    }
+
+    /// Why what the solver found does not decide the goal.
+    fn said(&self) -> CitedText<Cited> {
+        match self {
+            Loosely::Goal(said, reads) => CitedText::new()
+                .text("the solver found values that break it, and ")
+                .text(match said {
+                    Unconfirmed::Holds => "evaluation with them shows it holds",
+                    Unconfirmed::NotOfType => "they are not of their types",
+                    Unconfirmed::Uncomputed => "evaluation does not compute it with them",
+                })
+                .then(&read_shown(": ", reads)),
+            Loosely::Asked => CitedText::new().text(
+                "what the solver found rests on a question that says less than the design states",
+            ),
+            Loosely::EveryValue => CitedText::new().text(
+                "it turns on what is stated of every value of a type, and the solver was asked that at a few alone: say it of the members of a set, or by a definition, where one says the same",
+            ),
+            Loosely::Taking(parts) => CitedText::new()
+                .text("the solver found values under which ")
+                .then(&parts.said())
+                .text(if parts.several() {
+                    " hold, and evaluation with them computes them false"
+                } else {
+                    " holds, and evaluation with them computes it false"
+                }),
+        }
+    }
 }
 
 impl<'m> Blocker<'m> {
@@ -230,15 +274,17 @@ impl<'m> Blocker<'m> {
     /// Whether the solver may decide the goal where it reads fewer bodies: it
     /// ran out of work, or its models did not settle.
     pub(crate) const fn is_of_work(&self) -> bool {
-        matches!(
-            self,
-            Blocker::Solver(..)
-                | Blocker::Unsettled(..)
-                | Blocker::Unconfirmed(Loosely::Goal)
-                | Blocker::NoAnswer(_)
-                | Blocker::Refinements(_)
-                | Blocker::UpTo { .. }
-        )
+        match self {
+            Blocker::Unconfirmed(of) => of.is_of_goal(),
+            _ => matches!(
+                self,
+                Blocker::Solver(..)
+                    | Blocker::Unsettled(..)
+                    | Blocker::NoAnswer(_)
+                    | Blocker::Refinements(_)
+                    | Blocker::UpTo { .. }
+            ),
+        }
     }
 
     /// The one rule of a call that blocked it, where one alone did.
@@ -258,7 +304,7 @@ impl<'m> Blocker<'m> {
             | Blocker::Unmeant(_)
             | Blocker::LeftOut(..)
             | Blocker::NoTactic
-            | Blocker::Unconfirmed(Loosely::Goal)
+            | Blocker::Unconfirmed(Loosely::Goal(..) | Loosely::Asked | Loosely::EveryValue)
             | Blocker::Unshown(_)
             | Blocker::NoAnswer(_)
             | Blocker::Refinements(_)
@@ -344,21 +390,11 @@ impl<'m> Blocker<'m> {
                 })
                 .text(": ")
                 .then(&why.said()),
-            Blocker::Unconfirmed(Loosely::Goal) => CitedText::new().text(
-                "the solver found values that break it, and evaluation with them shows it holds",
-            ),
+            Blocker::Unconfirmed(of) => of.said(),
             Blocker::Unshown(witness) => (CitedText::new().text("the solver found that it breaks"))
                 .then(&witness.told())
                 .text(", and whether functions that meet all that is stated of them can give what that takes is not found: where they cannot, state it in a contract or in a rule"),
             Blocker::NoAnswer(at) => no_answer(at.as_deref()),
-            Blocker::Unconfirmed(Loosely::Taking(parts)) => CitedText::new()
-                .text("the solver found values under which ")
-                .then(&parts.said())
-                .text(if parts.several() {
-                    " hold, and evaluation with them computes them false"
-                } else {
-                    " holds, and evaluation with them computes it false"
-                }),
             Blocker::Refinements(limit) => CitedText::new().text(&format!(
                 "the limit of {limit} models of other inputs the step's calls leave open"
             )),

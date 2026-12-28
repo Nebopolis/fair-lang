@@ -2,6 +2,7 @@
 
 use fair_base::{Cited, CitedText, OutOfRange};
 use fair_interp::interp::handles::{Unmeant, UnmeantKind};
+use fair_interp::interp::readback::Unconfirmed;
 use fair_interp::interp::session::OtherModel;
 use fair_lang_base::Reported;
 use fair_sema::model::declared::{Any, Declared};
@@ -11,7 +12,7 @@ use fair_solve::{Defect, Error, NotBuilt, Unanswered, Unknown, WrongSort};
 use fair_value::NoValue;
 
 use super::{Fault, Unlowered};
-use crate::verdict::{Blocker, Loosely, Uncomputed, Verdict, What};
+use crate::verdict::{Blocker, Loosely, ModelReads, Uncomputed, Verdict, What};
 
 /// Why the lowering made no term: the goal is undecided, the checker
 /// faulted, or the goal rests on an error of the design that shows itself.
@@ -23,9 +24,38 @@ pub(crate) enum NoTerm<'m> {
 }
 
 impl<'m> NoTerm<'m> {
-    /// Evaluation did not confirm the solver's model.
-    pub(crate) const UNCONFIRMED: NoTerm<'static> =
-        NoTerm::Undecided(Blocker::Unconfirmed(Loosely::Goal));
+    /// Evaluation with the solver's model shows that the goal holds.
+    pub(crate) const UNCONFIRMED: NoTerm<'static> = NoTerm::Undecided(Blocker::Unconfirmed(
+        Loosely::Goal(Unconfirmed::Holds, Vec::new()),
+    ));
+
+    /// The solver's model does not give what evaluation reads.
+    pub(crate) const UNREAD: NoTerm<'static> = NoTerm::Undecided(Blocker::Unconfirmed(
+        Loosely::Goal(Unconfirmed::Uncomputed, Vec::new()),
+    ));
+
+    /// The solver's model gives a value that is not of its type.
+    pub(crate) const NOT_OF_TYPE: NoTerm<'static> = NoTerm::Undecided(Blocker::Unconfirmed(
+        Loosely::Goal(Unconfirmed::NotOfType, Vec::new()),
+    ));
+
+    /// The solver was asked less than the design states.
+    pub(crate) const LESS_STATED: NoTerm<'static> =
+        NoTerm::Undecided(Blocker::Unconfirmed(Loosely::Asked));
+
+    /// The solver was asked at a few values what the design states of every value of a type.
+    pub(crate) const EVERY_VALUE: NoTerm<'static> =
+        NoTerm::Undecided(Blocker::Unconfirmed(Loosely::EveryValue));
+
+    /// This, with the values of the model that evaluation did not confirm.
+    pub(crate) fn at(mut self, reads: impl FnOnce() -> ModelReads<'m>) -> NoTerm<'m> {
+        if let NoTerm::Undecided(Blocker::Unconfirmed(Loosely::Goal(_, held))) = &mut self
+            && held.is_empty()
+        {
+            *held = reads();
+        }
+        self
+    }
 
     /// No tactic reads a goal of its form yet.
     pub(crate) const NO_TACTIC: NoTerm<'static> = NoTerm::Undecided(Blocker::NoTactic);
@@ -101,7 +131,11 @@ impl<'m> NoTerm<'m> {
     }
 
     pub(crate) fn unconfirmed_by(self, loose: bool) -> NoTerm<'m> {
-        if loose && matches!(self, NoTerm::Undecided(Blocker::Unconfirmed(Loosely::Goal))) {
+        let of_goal = match &self {
+            NoTerm::Undecided(Blocker::Unconfirmed(of)) => of.is_of_goal(),
+            NoTerm::Undecided(_) | NoTerm::Faulted(_) | NoTerm::Failed(_) => false,
+        };
+        if loose && of_goal {
             NoTerm::from(Unlowered::Nested)
         } else {
             self

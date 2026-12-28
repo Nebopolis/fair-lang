@@ -330,6 +330,15 @@ impl<'m> Doubts<'m> {
         let unpinned = self.reaching.iter().any(|(_, pinned)| !pinned);
         Some((first.clone(), unpinned))
     }
+
+    /// Why a model of a question that says less than the design is not read back.
+    const fn unconfirmed(&self) -> NoTerm<'static> {
+        if self.sort_universe {
+            NoTerm::EVERY_VALUE
+        } else {
+            NoTerm::LESS_STATED
+        }
+    }
 }
 
 /// What the body of a binder was given, with what it is where given around: first the
@@ -634,7 +643,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                         continue;
                     }
                     if self.domain.inside_held || self.domain.goal.doubts.sort_universe {
-                        return Err(NoTerm::UNCONFIRMED);
+                        return Err(self.domain.goal.doubts.unconfirmed());
                     }
                     let model = self.verify_refuted_doubts(q, &active_givens, asked, model)?;
                     break model;
@@ -987,7 +996,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                 if self.domain.goal.doubts.sort_universe {
                     // `SortUniverse` over-approximates SAT on infinite-sort quantifiers, so an
                     // unconfirmed model of `pinned ∧ goal` cannot safely block this input tuple.
-                    return Err(NoTerm::UNCONFIRMED);
+                    return Err(NoTerm::EVERY_VALUE);
                 }
                 Some(met)
             }
@@ -1138,7 +1147,7 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                     state.defer_defines = false;
                     continue;
                 }
-                return Err(NoTerm::UNCONFIRMED);
+                return Err(self.domain.goal.doubts.unconfirmed());
             }
             if state.defer_defines
                 && (!self.domain.goal.doubts.dropped.is_empty()
@@ -1445,9 +1454,12 @@ impl<'m, 'e, 's> Solving<'m, 'e, 's> {
         let mut found = SolverModel::of(read);
         let mut readback = s.readback(&mut found);
         let mut shown = confirm(&mut readback, read);
-        if shown.is_ok() && (!self.share.is_met() || readback.inputs_ruled_out()) {
-            shown = Err(NoTerm::UNCONFIRMED);
+        if shown.is_ok() && !self.share.is_met() {
+            shown = Err(NoTerm::LESS_STATED);
+        } else if shown.is_ok() && readback.inputs_ruled_out() {
+            shown = Err(NoTerm::NOT_OF_TYPE);
         }
+        let shown = shown.map_err(|why| why.at(|| readback.named()));
         let unstated = readback.unstated();
         let result = found.fault().map_or(shown, Err);
         if self.profile_started.is_some()
