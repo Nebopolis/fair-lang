@@ -517,6 +517,15 @@ fn contracts_that_cannot_be_met_together_break_though_each_can_alone() {
             [over("f", "g"), over("g", "h"), over("h", "f")].concat(),
             vec!["`a.g`", "`a.h`", "`a.f`"],
         ),
+        (
+            [
+                over("f", "h"),
+                "fn h(n: int) → int = g(n)\n".to_owned(),
+                over("g", "f"),
+            ]
+            .concat(),
+            vec!["`a.h`", "`a.f`"],
+        ),
         (over("f", "f"), vec!["what it says of one call"]),
         (
             "fn f(n: int) → int\n  rule r_over must then result > g(n)\n\

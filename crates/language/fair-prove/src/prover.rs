@@ -637,8 +637,8 @@ impl<'p, 'a> BySolver<'p, 'a> {
         &self,
         of: Declared<'a, kind::CallableDecl>,
     ) -> Result<Option<Witness<'a>>, NoTerm<'a>> {
-        let clash = |is_called: bool| {
-            let clash = self.solve(|w| {
+        let satisfied = |is_called: bool| {
+            self.solve(|w| {
                 let mut s: Interpreting<'a, _, OverDesign> =
                     Interpreting::over(self.within, Trusted::Promises);
                 let asked = if is_called {
@@ -647,27 +647,30 @@ impl<'p, 'a> BySolver<'p, 'a> {
                     s.takes_are(of, &[], w.domain())
                 };
                 let asked = asked.ok_or(NoTerm::NO_TACTIC)?;
-                Ok(
-                    match w.satisfy(&mut s, asked, KeepsCalls::Kept, |_, _| Ok(()))? {
-                        Satisfied::Can => None,
-                        Satisfied::Cannot(mut used) => {
-                            used.retain(|one| one.contract_of() != Some(of.any()));
-                            Some(Witness::against(&used, ModelReads::new()))
-                        }
-                    },
-                )
-            });
-            match clash {
-                Err(NoTerm::Undecided(_)) => Ok(None),
-                clash => clash,
-            }
+                w.satisfy(&mut s, asked, KeepsCalls::Kept, |_, _| Ok(()))
+            })
         };
-        let found = clash(true)?;
-        // Where it takes no input, nothing is asked of what it gives.
-        Ok(match found {
-            Some(found) if clash(false)?.is_none() => Some(found),
-            _ => None,
-        })
+        let mut used = match satisfied(true) {
+            Ok(Satisfied::Cannot(used)) => used,
+            Ok(Satisfied::Can) | Err(NoTerm::Undecided(_)) => return Ok(None),
+            Err(why) => return Err(why),
+        };
+        // Nothing is asked of what it gives until some input of it is known.
+        match satisfied(false) {
+            Ok(Satisfied::Can) => {
+                used.retain(|one| one.contract_of() != Some(of.any()));
+                Ok(Some(match Witness::against(&used, ModelReads::new()) {
+                    // A contract that a body reads is told by the function of that body.
+                    Witness::Against(stated, reads) if stated.is_empty() => {
+                        let bodies = used.iter().filter_map(Source::law_of);
+                        Witness::Against(bodies.map(Declared::any).collect(), reads)
+                    }
+                    against => against,
+                }))
+            }
+            Ok(Satisfied::Cannot(_)) | Err(NoTerm::Undecided(_)) => Ok(None),
+            Err(why) => Err(why),
+        }
     }
 
     /// Whether at each input one of a few answers meets what `of` promises. The first is

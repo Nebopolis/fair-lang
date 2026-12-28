@@ -255,6 +255,12 @@ impl<T> Settles for Result<Option<T>, NoTerm<'_>> {
     }
 }
 
+impl Settles for Result<Satisfied<'_>, NoTerm<'_>> {
+    fn settles(&self) -> bool {
+        self.as_ref().err().is_none_or(NoTerm::settles)
+    }
+}
+
 impl Settles for Taken<'_> {
     fn settles(&self) -> bool {
         match self {
