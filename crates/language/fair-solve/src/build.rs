@@ -905,7 +905,7 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
                     nested_given: all_nested,
                     within: Sx::new(made.within),
                     exact: Sx::new(made.exact),
-                    filtered: Sx::of(made.kept, set_sort),
+                    filtered: Sx::of(made.members, set_sort),
                     rest,
                 })
             }
@@ -927,7 +927,7 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         (image, from): (Sx<'s, SetS>, Sx<'s, SetS>),
         takes: Option<(Term<'s>, Sx<'s, BoolS>)>,
     ) -> Result<(), OutOfRange> {
-        let store = &mut self.store;
+        let store = &mut *self.store;
         let (back, image, from) = (back.id(), image.id(), from.id());
         let open = [back, image, from].map(|t| !store.get(t).free.is_empty());
         if store.is_open() || open.contains(&true) {

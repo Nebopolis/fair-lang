@@ -710,7 +710,7 @@ impl Axiom {
             }) => {
                 let (sort, _) = store.member_sort(from).ok_or_else(misshapen)?;
                 let kept = takes.map(|takes| store.kept((sort, from), takes));
-                let most = store.size(kept.as_ref().map_or(from, |kept| kept.kept));
+                let most = store.size(kept.as_ref().map_or(from, |kept| kept.members));
                 let size = store.size(image);
                 let (not_image, no_larger) = (store.not(back), store.at_most(size, most)?);
                 let mut parts = vec![store.or([not_image, no_larger])];
@@ -2272,22 +2272,7 @@ mod tests {
     }
 
     #[test]
-    fn sets() {
-        valid(|store| Axiom::SizeFloor(int_sets(store)[0]));
-        valid(|store| {
-            let pair = Sort::from(FinSort::new(1, NonZeroU32::new(2).unwrap()));
-            let sort = store.set_sort(pair).sort();
-            Axiom::SizeCeiling(store.var(sort, 0))
-        });
-        valid(|store| {
-            let [a, b] = int_sets(store);
-            let leaf = every(store, a, |store, x| store.in_set(x, b));
-            Axiom::Within(Within {
-                leaf,
-                inner: a,
-                outer: b,
-            })
-        });
+    fn sizes_of_sets_and_images() {
         valid(|store| {
             let [set, than] = int_sets(store);
             Axiom::Larger { set, than }
@@ -2309,6 +2294,25 @@ mod tests {
                 back,
                 from,
                 takes: None,
+            })
+        });
+    }
+
+    #[test]
+    fn sets() {
+        valid(|store| Axiom::SizeFloor(int_sets(store)[0]));
+        valid(|store| {
+            let pair = Sort::from(FinSort::new(1, NonZeroU32::new(2).unwrap()));
+            let sort = store.set_sort(pair).sort();
+            Axiom::SizeCeiling(store.var(sort, 0))
+        });
+        valid(|store| {
+            let [a, b] = int_sets(store);
+            let leaf = every(store, a, |store, x| store.in_set(x, b));
+            Axiom::Within(Within {
+                leaf,
+                inner: a,
+                outer: b,
             })
         });
         valid(|store| {

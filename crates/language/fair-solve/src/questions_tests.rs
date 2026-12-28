@@ -2186,10 +2186,10 @@ fn an_image_is_no_larger_than_the_members_it_is_of() -> Tested {
         let back = Engine::every(e, image, |e, value| {
             let never = Engine::every(e, set, |e, elem| {
                 let n = an_int(elem)?;
-                let (taken, next) = (e.lt(zero, n)?, e.add(n, one)?);
-                takes = Some((elem, taken));
+                let (positive, next) = (e.lt(zero, n)?, e.add(n, one)?);
+                takes = Some((elem, positive));
                 let same = e.same(next, an_int(value)?)?;
-                let both = e.and(&[taken, same]);
+                let both = e.and(&[positive, same]);
                 Ok::<_, Failed>(e.not(both))
             })?;
             Ok::<_, Failed>(e.not(never))

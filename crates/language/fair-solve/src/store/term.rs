@@ -103,7 +103,7 @@ pub(crate) struct SetImage {
 
 /// The members of a set that a predicate holds of, with what states so.
 pub(crate) struct Kept {
-    pub(crate) kept: TermId,
+    pub(crate) members: TermId,
     /// Each of its members is of the set.
     pub(crate) within: TermId,
     /// A member of the set is one of it exactly where the predicate holds.
@@ -364,14 +364,14 @@ impl<K: Clone + Eq + Hash> Store<K> {
         (var, pred): (TermId, TermId),
     ) -> Kept {
         let func = self.set_filter_fn(sort, var, pred);
-        let kept = self.set_filter_apply(func, set);
+        let members = self.set_filter_apply(func, set);
         let in_set = self.in_set(var, set);
-        let within = self.every(kept, var, in_set);
-        let in_kept = self.in_set(var, kept);
-        let same = self.iff(in_kept, pred);
+        let within = self.every(members, var, in_set);
+        let is_kept = self.in_set(var, members);
+        let same = self.iff(is_kept, pred);
         let exact = self.every(set, var, same);
         Kept {
-            kept,
+            members,
             within,
             exact,
         }
