@@ -347,10 +347,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return;
         };
         let of = inducting.of;
-        if self.std_only().is_none()
+        if !self.reads_by_law(of, w)
             || !self.model.comes_back(of)
             || !self.within.laws().recursive(of)
-            || self.within.laws().reads_state(of)
         {
             return;
         }
