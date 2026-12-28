@@ -335,6 +335,13 @@ impl<'m> Decided<'m> {
         matches!(self.goal.0, GoalForms::CanGive(_))
     }
 
+    /// Whether it is asked that, and no input is found at which no value does.
+    #[must_use]
+    pub const fn leaves_a_contract_open(&self) -> bool {
+        let is_unshown = matches!(self.verdict, Verdict::Undecided(Blocker::Unshown(_)));
+        self.is_of_a_contract() && !is_unshown
+    }
+
     /// The law of the design this goal asks, or the rule under a function, which a
     /// goal may be given too, where it is left open: one asked to hold for every
     /// input that does not hold, or a fact not known to fit what else the design
@@ -609,6 +616,16 @@ impl Witness<'_> {
         match self {
             Witness::Assuming(witness, _) => witness.unassumed(),
             _ => self,
+        }
+    }
+
+    /// What shows the goal breaks, as it follows "it breaks".
+    pub(crate) fn told(&self) -> CitedText<Cited> {
+        match (self, self.shown().map(readable)) {
+            (Witness::Choices(_) | Witness::Step(_), Phrase::Of(shown)) => shown,
+            (_, Phrase::Of(shown) | Phrase::Sentence(shown)) => {
+                CitedText::new().text(": ").then(&shown)
+            }
         }
     }
 

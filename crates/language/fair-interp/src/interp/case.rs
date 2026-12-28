@@ -13,7 +13,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use fair_base::{Cited, CitedText};
-use fair_names::symbols::{FieldId, RuleId, Sym};
+use fair_names::symbols::{Callable, FieldId, RuleId, Sym};
 use fair_sema::model::declared::{Declared, ObligationRef, kind};
 use fair_sema::model::value::{ModelPartial, ModelValue};
 use fair_sema::term::Contract;
@@ -25,7 +25,7 @@ use fair_value::{EvalValue, NoValue, Partial, Value, ValueOf};
 use super::atom::{Atom, AtomOf};
 use super::forms::skolem_plan;
 use super::interpreted::{Computed, Interpreted, Once};
-use super::laws::Linked;
+use super::laws::{Beside, Linked};
 use super::readback::BreakingInputs;
 use super::session::{Interpreting, Session, Trusted};
 use super::trial::{Trial, input_atom};
@@ -624,50 +624,50 @@ pub enum Asked<'q, 'm> {
 /// A call no body gives at these arguments, and what it gave.
 pub(super) type Gave = (ReadBy, Vec<EvalValue>, EvalValue);
 
-/// Whether functions the design allows give what some calls gave.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Allowed {
-    /// They may, as far as is tried.
-    Can,
-    /// None do.
-    Cannot,
-    /// It is not told.
-    Unread,
+/// Whether functions the design allows are found that give the calls `gave` what they gave,
+/// and that anything else is stated of what the functions `of_state` give, whose results at
+/// two states differ and so are not compared.
+///
+/// # Errors
+/// What this function promises of them may rule it out, and it was not asked whether it can.
+pub(super) fn are_allowed(
+    within: &Interpreted,
+    gave: &[Gave],
+    of_state: &[Sym],
+    but: Option<RuleId>,
+) -> Result<bool, Callable> {
+    let is_apart = |by| within.is_apart(by);
+    let is_apart = &is_apart;
+    let beside = Beside { but, is_apart };
+    let is_asked = |by| within.is_asked_apart(by);
+    let mut of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
+    of.extend(of_state);
+    match within.laws().waits_on(&of, beside, is_asked) {
+        Some(by) => Err(by),
+        None => Ok(!within.laws().are_stated(of_state, beside) && are_found(within, gave, but)),
+    }
 }
 
-/// Whether functions the design allows give the calls `gave` what they gave,
-/// where what is stated of them says more of one call by another: each result
-/// alone meets what is stated of it alone.
-pub(super) fn allowed(within: &Interpreted, gave: &[Gave], but: Option<RuleId>) -> Allowed {
+/// Whether values are found that the further calls may give beside `gave`, so that all
+/// that is stated of any of them holds, as far as is tried.
+fn are_found(within: &Interpreted, gave: &[Gave], but: Option<RuleId>) -> bool {
     /// The most steps this takes.
-    const STEPS: u64 = 1 << 20;
+    const STEPS: u64 = 1 << 18;
     /// The largest size it is asked at, where a type has more values.
     const LARGEST: usize = 3;
-    let laws = within.laws();
-    let of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
-    let Some(linked) = laws.linked(&of, but) else {
-        return Allowed::Unread;
-    };
-    if linked.iter().all(|one| one.is_of_one_call()) {
-        return Allowed::Can;
-    }
     let left = Rc::new(Cell::new(STEPS));
-    let mut found = Allowed::Unread;
     for size in 1..=LARGEST {
         let mut cases = Cases::of(within, Asked::Calls(gave, but), size, &left);
         let said = std::iter::from_fn(|| cases.next_said()).find(|said| *said != Said::Refused);
         match said {
-            _ if cases.unmade().is_some() => return found,
-            None if cases.spent() || !cases.gives_each_result() => return found,
-            None => return Allowed::Cannot,
-            Some(Said::Held) => found = Allowed::Can,
-            Some(_) => return found,
-        }
-        if cases.complete() {
-            break;
+            // It may break at a value that the small ones only stand for.
+            Some(Said::Held) => return cases.unmade().is_none() && cases.stands_for().is_none(),
+            // More values tell no more of calls that go on without end.
+            Some(_) if !cases.gives_each_result() => return false,
+            Some(_) | None => {}
         }
     }
-    found
+    false
 }
 
 /// What evaluation says of a question at one case.
@@ -837,7 +837,7 @@ impl<'q, 'm> Cases<'q, 'm> {
             Asked::Table(rule) | Asked::TableBesides(rule) => {
                 let laws = self.within.laws();
                 let but = matches!(self.asked, Asked::TableBesides(_)).then_some(rule);
-                let linked = laws.linked(laws.stated_of(rule), but);
+                let linked = laws.linked(laws.stated_of(rule), Beside::rule(but));
                 return linked.map_or(Said::Unread, |linked| self.filled(&linked, false));
             }
             Asked::Calls(gave, but) => {
@@ -847,7 +847,9 @@ impl<'q, 'm> Cases<'q, 'm> {
                 }
                 drop(values);
                 let of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
-                let linked = self.within.laws().linked(&of, but);
+                let is_apart = |by| self.within.is_apart(by);
+                let is_apart = &is_apart;
+                let linked = self.within.laws().linked(&of, Beside { but, is_apart });
                 return linked.map_or(Said::Unread, |linked| self.filled(&linked, false));
             }
             Asked::Run(asked, far) => return self.run_to(asked, far),
@@ -913,7 +915,7 @@ impl<'q, 'm> Cases<'q, 'm> {
         let of: Vec<Sym> = (self.case.calls_given().into_iter())
             .map(|(of, _)| Sym::from(of))
             .collect();
-        let Some(linked) = self.within.laws().linked(&of, but) else {
+        let Some(linked) = self.within.laws().linked(&of, Beside::rule(but)) else {
             return Said::Unread;
         };
         self.values.borrow_mut().now.fills = true;
@@ -922,8 +924,9 @@ impl<'q, 'm> Cases<'q, 'm> {
 
     /// Whether all that `linked` states holds of what the case gives the calls
     /// it reads, at each of the first values of its variables, or at each they
-    /// have where `every`. The first it does not hold at ends the case, so the
-    /// next gives the last call read there another result.
+    /// have where `every`, and else of each further call read there. The first it
+    /// does not hold at ends the case, so the next gives the last call read there
+    /// another result.
     fn filled(&self, linked: &[Linked<'_>], every: bool) -> Said {
         /// The most ways to give the variables of one of them values.
         const MOST: usize = 256;
@@ -958,7 +961,28 @@ impl<'q, 'm> Cases<'q, 'm> {
         let Some(at) = linked.iter().map(of_each).collect::<Option<Vec<_>>>() else {
             return Said::Unread;
         };
-        for (one, each) in linked.iter().zip(at) {
+        let mut said_at = |one: Linked<'_>, values: &[EvalValue]| {
+            let holds = s.said_at(one, values, &mut w);
+            let holds = s.said_truth(holds, &mut w);
+            if self.refused() || matches!(w.given_holds(), GivenHolds::Refused) {
+                return Said::Refused;
+            }
+            match (holds, w.given_holds()) {
+                (Ok(true), GivenHolds::Holds) => Said::Held,
+                (Ok(false), _) => Said::Refused,
+                _ => Said::Unread,
+            }
+        };
+        let mut asked = BTreeSet::new();
+        // What holds where any of these calls is read is not ruled out by what does not read
+        // them. Where that is not told, it holds only if it does at every value.
+        if matches!(self.asked, Asked::Calls(..)) {
+            let said = self.followed(linked, &mut asked, &mut said_at);
+            if said != Said::Unread || !self.complete() {
+                return said;
+            }
+        }
+        for ((of, one), each) in linked.iter().enumerate().zip(at) {
             for nth in 0..each.iter().map(Vec::len).product() {
                 let mut left = nth;
                 let values = each.iter().map(|of| {
@@ -966,19 +990,92 @@ impl<'q, 'm> Cases<'q, 'm> {
                     left /= of.len();
                     value
                 });
-                let holds = s.said_at(*one, &values.collect::<Vec<_>>(), &mut w);
-                let holds = s.said_truth(holds, &mut w);
-                if self.refused() || matches!(w.given_holds(), GivenHolds::Refused) {
-                    return Said::Refused;
+                let values: Vec<EvalValue> = values.collect();
+                let said = said_at(*one, &values);
+                if said != Said::Held {
+                    return said;
                 }
-                match (holds, w.given_holds()) {
-                    (Ok(true), GivenHolds::Holds) => {}
-                    (Ok(false), _) => return Said::Refused,
-                    _ => return Said::Unread,
+                asked.insert((of, values));
+            }
+        }
+        if every {
+            return Said::Held;
+        }
+        if matches!(self.asked, Asked::Calls(..)) {
+            // What each call is to meet alone is left.
+            return self.followed(&[], &mut asked, &mut said_at);
+        }
+        match self.followed(linked, &mut asked, &mut said_at) {
+            // It holds at the values it is asked at, and is not told past them.
+            Said::Unread => Said::Held,
+            said => said,
+        }
+    }
+
+    /// Whether all that is stated of each call given holds, and of each further one that is
+    /// read there, but for what `linked` states at the values `asked`, which takes on those
+    /// asked here: unread where they go on further than is followed. `said_at` asks one
+    /// statement at some values.
+    fn followed(
+        &self,
+        linked: &[Linked<'_>],
+        asked: &mut BTreeSet<(usize, Vec<EvalValue>)>,
+        said_at: &mut dyn FnMut(Linked<'_>, &[EvalValue]) -> Said,
+    ) -> Said {
+        /// The most ways that some calls give one statement values.
+        const MOST: usize = 256;
+        /// The most calls that are followed from one to the next.
+        const FOLLOWED: usize = 32;
+        /// The most parts of what a call that is followed takes.
+        const PARTS: usize = 256;
+        let first = self.case.calls_given().len();
+        let mut told = 0;
+        loop {
+            let calls = self.case.calls_given();
+            let further = calls.get(told..).unwrap_or_default();
+            if further.is_empty() {
+                return Said::Held;
+            }
+            let is_large = |(_, args): &(ReadBy, Box<[EvalValue]>)| {
+                args.iter().any(|arg| !arg.has_at_most(PARTS))
+            };
+            if self.spent() || calls.len() > first + FOLLOWED || further.iter().any(is_large) {
+                return Said::Unread;
+            }
+            told = calls.len();
+            for (of, one) in linked.iter().enumerate() {
+                let apart = |of| self.within.known_apart(of);
+                let Some(each) = self.within.laws().values_read(*one, &calls, &apart, MOST) else {
+                    return Said::Unread;
+                };
+                for values in each {
+                    if !asked.insert((of, values.clone())) {
+                        continue;
+                    }
+                    let said = said_at(*one, &values);
+                    if said != Said::Held {
+                        return said;
+                    }
+                }
+            }
+            // One that promises something of its own call alone is not among `linked`.
+            for (of, args) in further {
+                let Some(by) = of.callable() else {
+                    if self.within.model().promised(*of).next().is_some() {
+                        return Said::Unread;
+                    }
+                    continue;
+                };
+                let is_linked = |one: &Linked<'_>| matches!(one, Linked::Promise(of) if *of == by);
+                if linked.iter().any(is_linked) {
+                    continue;
+                }
+                let said = said_at(Linked::Promise(by), args);
+                if said != Said::Held {
+                    return said;
                 }
             }
         }
-        Said::Held
     }
 
     /// Moves to the next case: false after the last of this size.

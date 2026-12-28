@@ -674,6 +674,46 @@ impl<T: Clone> ValueOf<T> {
     }
 }
 
+impl EvalValue {
+    /// Whether it is made of at most `most` parts, each value in it being one and each
+    /// byte of a text.
+    #[must_use]
+    pub fn has_at_most(&self, most: usize) -> bool {
+        let mut left = most;
+        let mut todo = vec![self];
+        while let Some(one) = todo.pop() {
+            let bytes = match one {
+                ValueOf::Text(text) => text.len(),
+                _ => 0,
+            };
+            let Some(rest) = left.checked_sub(bytes + 1) else {
+                return false;
+            };
+            left = rest;
+            match one {
+                ValueOf::Record(fields) => todo.extend(fields.iter().map(|(_, value)| value)),
+                ValueOf::Variant(fields) => todo.extend(fields.iter().map(|(_, value)| value)),
+                ValueOf::List(items) | ValueOf::Tuple(items) => todo.extend(items),
+                ValueOf::Set(items) => todo.extend(items),
+                ValueOf::Map(pairs) => {
+                    todo.extend(pairs.iter().flat_map(|(key, value)| [key, value]));
+                }
+                ValueOf::Provided(provided) => todo.push(&provided.value),
+                ValueOf::Truth(_)
+                | ValueOf::Num(_)
+                | ValueOf::Text(_)
+                | ValueOf::None
+                | ValueOf::Node(_)
+                | ValueOf::Member(_)
+                | ValueOf::Type(_)
+                | ValueOf::Check(_)
+                | ValueOf::Opaque(_) => {}
+            }
+        }
+        true
+    }
+}
+
 impl<T> ValueOf<T> {
     /// The members of a list or a set, in order, where it is one.
     #[must_use]

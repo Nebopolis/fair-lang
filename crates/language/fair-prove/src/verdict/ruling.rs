@@ -158,6 +158,8 @@ pub enum BlockerKind {
     Uncomputed,
     /// Evaluation disagreed with a model the solver found.
     Unconfirmed,
+    /// Values break it, and functions the design allows are not found to give them.
+    Unshown,
     /// Refinement search hit its limit on models of open call outputs.
     Refinements,
     /// Computed function values did not settle within the solver's limit.
@@ -205,6 +207,7 @@ impl fmt::Display for BlockerKind {
             BlockerKind::NoTactic => "no_tactic",
             BlockerKind::Uncomputed => "uncomputed",
             BlockerKind::Unconfirmed => "unconfirmed",
+            BlockerKind::Unshown => "unshown",
             BlockerKind::Refinements => "refinements",
             BlockerKind::Unsettled => "unsettled",
             BlockerKind::Open => "open",

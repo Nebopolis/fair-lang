@@ -8,7 +8,7 @@ use fair_sema::model::declared::{Declared, kind};
 use fair_sema::model::handles::State;
 use fair_solve::{SearchTrace, Unknown};
 
-use super::{BlockerKind, Uncomputed, What, cited_list};
+use super::{BlockerKind, Uncomputed, What, Witness, cited_list};
 use crate::lower::Unlowered;
 
 /// Diagnostic trace attached when a solver search ends unanswered.
@@ -113,6 +113,9 @@ pub(crate) enum Blocker<'m> {
     /// Evaluation under a model the solver found computes otherwise than
     /// the solver: the solver reads this part more loosely.
     Unconfirmed(Loosely<'m>),
+    /// This breaks it, if functions that meet all that the design states may give the
+    /// calls no body gives what they give there, and none are found that do.
+    Unshown(Box<Witness<'m>>),
     /// Each model the solver found that breaks it rests on a value the
     /// step's calls leave open, up to the limit on such models.
     Refinements(usize),
@@ -186,9 +189,6 @@ pub(crate) enum Loosely<'m> {
     /// The goal itself: the solver found values that break it, and
     /// evaluation with them shows it holds.
     Goal,
-    /// The results of the calls no body gives: the solver found values that
-    /// break it, and what else is stated of them rules those results out.
-    Results,
     /// The parts of the step's taking the solver holds true, which
     /// evaluation with its values computes false.
     Taking(TakingParts<'m>),
@@ -204,6 +204,7 @@ impl<'m> Blocker<'m> {
             Blocker::NoTactic => BlockerKind::NoTactic,
             Blocker::Uncomputed(_) => BlockerKind::Uncomputed,
             Blocker::Unconfirmed(_) => BlockerKind::Unconfirmed,
+            Blocker::Unshown(_) => BlockerKind::Unshown,
             Blocker::Refinements(_) => BlockerKind::Refinements,
             Blocker::Unsettled(..) => BlockerKind::Unsettled,
             Blocker::Open(_) => BlockerKind::Open,
@@ -252,7 +253,8 @@ impl<'m> Blocker<'m> {
             | Blocker::Unmeant(_)
             | Blocker::LeftOut(..)
             | Blocker::NoTactic
-            | Blocker::Unconfirmed(Loosely::Goal | Loosely::Results)
+            | Blocker::Unconfirmed(Loosely::Goal)
+            | Blocker::Unshown(_)
             | Blocker::Refinements(_)
             | Blocker::Unsettled(..)
             | Blocker::Open(_)
@@ -339,9 +341,9 @@ impl<'m> Blocker<'m> {
             Blocker::Unconfirmed(Loosely::Goal) => CitedText::new().text(
                 "the solver found values that break it, and evaluation with them shows it holds",
             ),
-            Blocker::Unconfirmed(Loosely::Results) => CitedText::new().text(
-                "the solver found values that break it, and what is stated of the functions with no body it reads rules them out",
-            ),
+            Blocker::Unshown(witness) => (CitedText::new().text("the solver found that it breaks"))
+                .then(&witness.told())
+                .text(", and whether functions that meet all that is stated of them can give what that takes is not found: where they cannot, state it in a contract or in a rule"),
             Blocker::Unconfirmed(Loosely::Taking(parts)) => CitedText::new()
                 .text("the solver found values under which ")
                 .then(&parts.said())

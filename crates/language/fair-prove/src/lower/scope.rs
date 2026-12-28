@@ -19,7 +19,7 @@ use super::{
     Asking, Concluding, KeepsCalls, Lowered, ModelRead, Native, NoTerm, SolverKey, SolverModel,
     Solving, Texts, Truth, Value,
 };
-use crate::verdict::{Blocker, Concluded, Evidence, Loosely, SolverTrace, Witness};
+use crate::verdict::{Blocker, Concluded, Evidence, SolverTrace, Witness};
 
 /// The most times a goal's question is asked again, past a model of other
 /// inputs or after stating what a model's read lacked, before it is left
@@ -1211,9 +1211,9 @@ impl<'m, 'e, 's> Asking<'m, 'e, 's> {
                            model: ModelRead<'_, 'm, 'e, 's>| {
             let witness = confirm(read, model)?;
             // A law is given at the terms the goal has, and may rule the model
-            // out at a value none of them is.
-            if refuting != Refuting::Stated && read.calls_ruled_out() {
-                return Err(Blocker::Unconfirmed(Loosely::Results).into());
+            // out at a value none of them is, such as one a contract calls itself at.
+            if refuting != Refuting::Stated && !read.calls_are_allowed()? {
+                return Err(Blocker::Unshown(Box::new(witness)).into());
             }
             if let Some(why) = read.held_back() {
                 return Err(why.into());
