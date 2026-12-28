@@ -11,10 +11,7 @@ pub enum ParseCode = syntax | table | place | version
 
 pub record LanguageVersion { major: Count32, minor: Count32 }
   pub op phrase(self) → text = strings.decimal(self.major) ++ "." ++ strings.decimal(self.minor)
-  pub op parse(raw: text) → LanguageVersion? ∈ LanguageVersion? where (
-    (match self | none → true | @v → v.phrase() = raw)
-    ∧ (∀ v ∈ LanguageVersion · v.phrase() = raw ⇒ self = v)
-  )
+  pub op parse(raw: text) → LanguageVersion? = the v ∈ LanguageVersion where v.phrase() = raw
 pub const CURRENT: LanguageVersion = LanguageVersion { major = 1, minor = 0 }
 
 enum Pragma = plain | versioned { version: LanguageVersion }

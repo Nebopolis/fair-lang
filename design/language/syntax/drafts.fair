@@ -84,22 +84,16 @@ fn is_import(line: Line[Top]) → bool = (
 fn is_section(line: Line[Top]) → bool = (
   match top_slot(line) | none → false | @slot → slot.arena = Arena.section
 )
-fn place_of(lines: list[Line[Top]], slot: Slot) → NonNeg? ∈ NonNeg? where (
-  match self
-  | none → (∀ line ∈ lines · top_slot(line) ≠ slot)
-  | @at → at < length(lines) ∧ slot_at(lines, at) = slot
+fn place_of(lines: list[Line[Top]], slot: Slot) → NonNeg? = (
+  min at ∈ 0 .. length(lines) - 1 where slot_at(lines, at) = slot by at
 )
 fn slot_at(lines: list[Line[Top]], at: int) → Slot? = (
   match nth(lines, at) | none → none | @line → top_slot(line)
 )
-fn section_end(lines: list[Line[Top]], start: NonNeg) → NonNeg ∈ NonNeg where (
-  start < length(lines)
-  ⇒ (
-    start < self
-    ∧ self ≤ length(lines)
-    ∧ (∀ at ∈ start + 1 .. self - 1 · ¬ section_at(lines, at))
-    ∧ (self < length(lines) ⇒ section_at(lines, self))
-  )
+fn section_end(lines: list[Line[Top]], start: NonNeg) → NonNeg = (
+  match (min at ∈ start + 1 .. length(lines) - 1 where section_at(lines, at) by at)
+  | none → length(lines)
+  | @next → next
 )
 fn section_at(lines: list[Line[Top]], at: int) → bool = (
   match nth(lines, at) | none → false | @line → is_section(line)
@@ -136,10 +130,10 @@ fn put_place(lines: list[Line[Top]], place: PutAt) → NonNeg? = (
     match place_of(lines, at) | none → none | @start → section_end(lines, start)
   )
 )
-fn after_imports(lines: list[Line[Top]]) → NonNeg ∈ NonNeg where (
-  self ≤ length(lines)
-  ∧ (∀ at ∈ self .. length(lines) - 1 · ¬ import_at(lines, at))
-  ∧ (self > 0 ⇒ import_at(lines, self - 1))
+fn after_imports(lines: list[Line[Top]]) → NonNeg = (
+  match (max at ∈ 0 .. length(lines) - 1 where import_at(lines, at) by at)
+  | none → 0
+  | @last → last + 1
 )
 rule imports_and_body_are_the_whole_file must then (
   ∀ lines ∈ list[Line[Top]]
