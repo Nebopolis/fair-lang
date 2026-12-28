@@ -117,11 +117,9 @@ fn widest(rows: list[list[text]], column: int) → int = (
   match rows | [] → 0 | _ → (max row ∈ rows · width_of(nth(row, column)))
 )
 
-fn column_start(rows: list[list[text]], column: (int where self ≥ 0)) → int ∈ int where (
-  match column = 0
-  | true → self = 0
-  | false → self = column_start(rows, column - 1) + widest(rows, column - 1) + gap
-)
+fn column_start(rows: list[list[text]], column: (int where self ≥ 0)) → int
+  | _, 0 → 0
+  | @all, @n → column_start(all, n - 1) + widest(all, n - 1) + gap
 
 fn table_lines(rows: list[list[text]]) → list[text] ∈ list[text] where (
   length(self) = length(rows)

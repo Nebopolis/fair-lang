@@ -310,14 +310,13 @@ pub rule r_rust_types_are_spelled_as_rust_names_them must then (
 
 section nearness
 
-pub fn distance[T](a: list[T], b: list[T]) → NonNeg ∈ NonNeg where (
+pub fn distance[T](a: list[T], b: list[T]) → NonNeg = (
   match (a, b)
-  | ([], _) → self = length(b)
-  | (_, []) → self = length(a)
-  | ([@x, ...@xs], [@y, ...@ys]) → (
-    match x = y
-    | true → self = distance(xs, ys)
-    | false → self = 1 + (min n ∈ [distance(xs, ys), distance(xs, b), distance(a, ys)] · n)
+  | ([], _) → length(b)
+  | (_, []) → length(a)
+  | ([@x, ...@xs], [@y, ...@ys]) when x = y → distance(xs, ys)
+  | ([_, ...@xs], [_, ...@ys]) → (
+    1 + (min n ∈ { distance(xs, ys), distance(xs, b), distance(a, ys) } · n)
   )
 )
 

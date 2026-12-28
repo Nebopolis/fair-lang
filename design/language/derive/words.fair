@@ -15,10 +15,9 @@ pub type IdPrefix = text where (
 )
 pub record Numbering { prefix: IdPrefix }
   pub op word(self, number: NonNeg) → text = self.prefix ++ strings.decimal(number)
-  pub op read(self, raw: text, most: NonNeg) → NonNeg?
-    rule only_the_text_an_id_shows_reads_as_it must then (
-      ∀ number ∈ NonNeg · result = number ⇔ number ≤ most ∧ raw = self.word(number)
-    )
+  pub op read(self, raw: text, most: NonNeg) → NonNeg? = (
+    the number ∈ NonNeg where number ≤ most ∧ self.word(number) = raw
+  )
 
 section fields_apart_by_a_separator
 

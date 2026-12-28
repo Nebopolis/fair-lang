@@ -28,10 +28,3 @@ rule a_call_a_step_makes_reads_more_than_one_state must then (
 rule a_body_with_an_error_is_never_pure must then (
   ∀ t ∈ Terms · body_error(t) ≠ none ⇒ pure_deps(t) = none
 )
-rule a_call_that_gets_smaller_is_not_reported must then (
-  ∀ c ∈ RecursionCall
-  · (
-    ∀ own ∈ Callee
-    · unshortened_recursions([c], own) = [] ⇔ c.callee ≠ own ∨ ArgRelation.strict_part ∈ c.flows
-  )
-)

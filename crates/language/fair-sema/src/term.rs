@@ -5,7 +5,6 @@ use fair_base::Is;
 use fair_lang_base::{Diagnosed, Diags, Id, Reported};
 use fair_names::symbols::forms::FormLocal;
 use fair_names::symbols::{Callable, Doer, EffectId, FieldId, FnId, RuleId, Sym};
-use fair_syntax::NodeRef;
 use fair_types::asks::RefineId;
 
 use crate::form::shaped::Form;
@@ -16,7 +15,7 @@ use crate::form::{
 use crate::model::handles::MachineRef;
 use crate::model::machine::{Asked, Event, subset_events};
 
-pub use fair_terms::{ArgRelation, Callee, RecursionCall};
+pub use fair_terms::{ArgRelation, Callee, HandsOn, RecursionCall};
 use fair_terms::{CallRef, LocalRef, PatRef, RunClaim, TermRef, Terms};
 
 /// The id of a body among the bodies of std and of a design.
@@ -236,14 +235,7 @@ impl<'b> Opened<'b, FnParts> {
             .collect()
     }
 
-    /// Unshortened self-recursive call spans.
-    #[must_use]
-    pub fn unshortened_recursions(&self) -> Vec<NodeRef> {
-        self.root()
-            .unshortened_recursions(Callee::from(self.parts.of), &self.params())
-    }
-
-    /// Calls made by this body with their parameter-to-argument structural flows.
+    /// Each call this body makes, with what of its parameters it hands on.
     #[must_use]
     pub fn recursion_calls(&self) -> Vec<fair_terms::RecursionCall> {
         self.root().recursion_calls(&self.params())

@@ -1,73 +1,83 @@
 # fair
+use std.graph
 use std.sets
 use language.base { NonNeg }
 
 section walks_recursion
 
 type Member
+enum Handed = whole | part | lesser_number
 enum Passes = smaller | same
-record RecursiveCall { from: Member, to: Member, passes: map[(NonNeg, NonNeg), Passes] }
+record Arc { from: NonNeg, to: NonNeg, passes: Passes }
+record RecursiveCall { from: Member, to: Member, arcs: set[Arc] }
 
-fn passed(call: RecursiveCall, chosen: map[Member, NonNeg]) → Passes? = (
-  match (lookup(chosen, call.from), lookup(chosen, call.to))
-  | (@given_at, @taken_at) when given_at ≠ none ∧ taken_at ≠ none → lookup(
-    call.passes,
-    (given_at, taken_at)
+fn leads(calls: list[RecursiveCall], start: Member, end: Member) → bool
+  | [], @a, @b → a = b
+  | [@call, ...@after], @a, @b → call.from = a ∧ leads(after, call.to, b)
+fn handed_on(call: RecursiveCall, after: list[RecursiveCall]) → set[Arc]
+  | @one, [] → one.arcs
+  | @one, [@next, ...@rest] → sets.union_all(
+    each arc ∈ one.arcs
+    · (
+      each further ∈ handed_on(next, rest)
+      where further.from = arc.to
+      · Arc { from = arc.from, to = further.to, passes = both_ways(arc.passes, further.passes) }
+    )
   )
-  | (_, _) → none
-)
-
-record Descent {
-  calls: set[RecursiveCall],
-  chosen: map[Member, NonNeg],
-  depth: map[Member, NonNeg]
-}
-
-fn descends(descent: Descent) → bool = (
-  ∀ call ∈ descent.calls
+fn both_ways(one: Passes, next: Passes) → Passes
+  | same, same → same
+  | _, _ → smaller
+fn shrinks(arcs: set[Arc]) → bool = (
+  ∃ arc ∈ arcs
   · (
-    match passed(call, descent.chosen)
-    | none → false
-    | Passes.smaller → true
-    | Passes.same → goes_down(descent.depth, call)
+    arc.passes = smaller
+    ∧ arc.from ∈ graph.reach(each a ∈ arcs · graph.edge { from = a.from, to = a.to }, { arc.to })
   )
 )
-  rule no_call_on_itself_passes_the_same must then (
-    result
-    ⇒ (∀ call ∈ descent.calls · call.from = call.to ⇒ passed(call, descent.chosen) = Passes.smaller)
-  )
 
-fn goes_down(depth: map[Member, NonNeg], call: RecursiveCall) → bool = (
-  match (lookup(depth, call.from), lookup(depth, call.to))
-  | (@high, @low) when high ≠ none ∧ low ≠ none → low < high
-  | (_, _) → false
-)
-
-const most_choices: int = 16_384
-fn choices_tried(calls: set[RecursiveCall]) → NonNeg ∈ NonNeg
+const most_chains: int = 16_384
+fn chains_told(calls: set[RecursiveCall]) → NonNeg ∈ NonNeg
 fn recursion_ends(calls: set[RecursiveCall]) → bool ∈ bool where (
-  match (∃ descent ∈ Descent · descent.calls = calls ∧ descends(descent))
-  | true → choices_tried(calls) ≤ most_choices ⇒ self
+  match (
+    ∀ call ∈ calls
+    · (
+      ∀ after ∈ list[RecursiveCall]
+      · (
+        sets.set_of(after) ⊆ calls ∧ leads(after, call.to, call.from)
+        ⇒ shrinks(handed_on(call, after))
+      )
+    )
+  )
+  | true → chains_told(calls) ≤ most_chains ⇒ self
   | false → ¬ self
 )
+  rule a_call_on_itself_makes_something_less must then (
+    result ⇒ (∀ call ∈ calls · leads([], call.to, call.from) ⇒ shrinks(call.arcs))
+  )
 
 type Op
 record Provided { op: Op, by: Member }
+record Least { member: Member, at: NonNeg }
 enum Called = definition { member: Member } | op_on_a_value { op: Op }
-record MadeCall { from: Member, called: Called, passes: map[(NonNeg, NonNeg), Passes] }
+record MadeCall { from: Member, called: Called, hands_on: map[(NonNeg, NonNeg), Handed] }
 
 fn leads_to(called: Called, offers: set[Provided]) → set[Member] = (
   match called
   | definition { @member } → { member }
   | op_on_a_value { op = @asked } → (each one ∈ offers where one.op = asked · one.by)
 )
-fn recursive_calls(made: set[MadeCall], offers: set[Provided]) → set[
+fn arcs_into(to: Member, hands_on: map[(NonNeg, NonNeg), Handed], least: set[Least]) → set[Arc] = (
+  each at ∈ sets.keys(hands_on)
+  where lookup(hands_on, at) ≠ lesser_number ∨ Least { member = to, at = at.1 } ∈ least
+  · Arc { from = at.0, to = at.1, passes = match lookup(hands_on, at) | whole → same | _ → smaller }
+)
+fn recursive_calls(made: set[MadeCall], offers: set[Provided], least: set[Least]) → set[
   RecursiveCall
 ] = sets.union_all(
   each call ∈ made
   · (
     each to ∈ leads_to(call.called, offers)
-    · RecursiveCall { from = call.from, to = to, passes = call.passes }
+    · RecursiveCall { from = call.from, to = to, arcs = arcs_into(to, call.hands_on, least) }
   )
 )
   rule a_definition_that_calls_its_own_op_passes_a_part_on must when recursion_ends(result) then (
@@ -76,10 +86,11 @@ fn recursive_calls(made: set[MadeCall], offers: set[Provided]) → set[
       ∀ one ∈ offers
       · (
         call.from = one.by ∧ call.called = Called.op_on_a_value { op = one.op }
-        ⇒ (∃ at ∈ NonNeg · lookup(call.passes, (at, at)) = Passes.smaller)
+        ⇒ shrinks(arcs_into(one.by, call.hands_on, least))
       )
     )
   )
+    via holds_by { rules = { recursion_ends.a_call_on_itself_makes_something_less } }
 
 section walks_flows
 

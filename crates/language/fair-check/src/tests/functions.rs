@@ -409,6 +409,37 @@ fn a_circle_through_an_interface_ends_only_where_a_provider_passes_a_part_on() {
     }
 }
 
+/// Each chain of calls has to make some value less, whichever that is, and a
+/// number goes down without end where its type has no least one.
+#[test]
+fn a_circle_ends_where_each_chain_of_it_makes_some_value_less() {
+    let recursion = fair_types::codes::TypesCode::Recursion
+        .declared()
+        .to_string();
+    let ends = [
+        "type few = int where self ∈ 0 .. 9\ntype some = int where 0 ≤ self\n\
+         fn f(n: few, m: some) → int\n  | 0, 0 → 0\n  | 0, @m → f(9, m - 1)\n  \
+         | @n, @m → f(n - 1, m)\n",
+        "fn f(a: list[int], b: list[int]) → int = (\n  match (a, b)\n  | ([], _) → 0\n  \
+         | (_, []) → 1\n  | ([_, ...@xs], [_, ...@ys]) → f(xs, b) + f(a, ys)\n)\n",
+        "fn f(a: list[int], b: list[int]) → int\n  | [], _ → 0\n  | [_, ...@xs], @b → f(b, xs)\n",
+    ];
+    for text in ends {
+        let found = codes(text);
+        assert!(!found.contains(&recursion), "{text}{found:?}");
+    }
+    let endless = [
+        "fn f(n: int) → int\n  | 0 → 0\n  | @n → f(n - 1)\n",
+        "type some = int where self ≥ 0\nfn f(n: some) → int\n  | 0 → 0\n  | @n → f(n + 1)\n",
+        "fn f(a: list[int], b: list[int]) → int\n  | [@x, ...@xs], @b → f(xs, [x] ++ b)\n  \
+         | @a, [@y, ...@ys] → f([y] ++ a, ys)\n  | _, _ → 0\n",
+    ];
+    for text in endless {
+        let found = codes(text);
+        assert!(found.contains(&recursion), "{text}{found:?}");
+    }
+}
+
 /// A circle of effects alone is told of once, where the calls are read.
 #[test]
 fn an_effect_that_calls_itself_is_told_of_once() {

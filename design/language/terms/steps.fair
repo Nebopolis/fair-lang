@@ -1,6 +1,8 @@
 # fair
+use language.base { NonNeg }
 use language.names { ParamId }
 use language.types { TyId }
+use language.value { Arith }
 use std.graph
 use std.observed
 use std.sets
@@ -91,44 +93,114 @@ fn asks_each(quant: Binding, domain: Domain, parts: list[TermRef]) = (
 
 section arguments_that_get_smaller
 
-pub enum ArgRelation = strict_part | same
-pub record SubtermOf { child: LocalRef, whole: LocalRef, strict: bool }
-pub fn param_flow(
-  start: LocalRef,
-  projected: bool,
-  bound: set[SubtermOf],
-  param: LocalRef
-) → ArgRelation? = (
-  match (param ∈ graph.reach(edges_of(bound, false), { start }), projected)
-  | (true, false) → same
-  | (_, _) when param ∈ graph.reach(edges_of(bound, true), { start }) → strict_part
+pub enum ArgRelation = same | below | strict_part
+pub fn held_through(first: ArgRelation, next: ArgRelation) → ArgRelation
+  | below, _ → below
+  | _, below → below
+  | same, @n → n
+  | strict_part, _ → strict_part
+
+pub record PartOf { local: LocalRef, held: ArgRelation }
+pub fn local_of(t: TermRef) → PartOf? = (
+  match (t.form, t.parts)
+  | (local { of = @one }, _) → PartOf { local = one, held = same }
+  | (narrowed, [@inner]) → local_of(inner)
+  | (operation { how = coerce { changes_value = false, etc } }, [@inner]) → local_of(inner)
+  | (operation { how = { read_field, tuple_index, arm_field } }, [@inner]) → held_of(
+    local_of(inner),
+    strict_part
+  )
+  | (computed { @native, etc }, [@inner, etc]) when gives_an_element(native) → held_of(
+    local_of(inner),
+    strict_part
+  )
+  | (operation { how = arith { by = Arith.sub } }, [@inner, @less]) when is_written_above_zero(
+    less
+  ) → held_of(local_of(inner), below)
   | _ → none
 )
-  rule a_name_that_may_be_the_whole_is_no_smaller must then (
-    start = param ∧ ¬ projected ⇒ result = same
-  )
-  rule a_part_of_it_is_smaller must then start = param ∧ projected ⇒ result = strict_part
-fn edges_of(bound: set[SubtermOf], strict_too: bool) → set[graph.edge[LocalRef]] = (
-  each b ∈ bound where strict_too ∨ ¬ b.strict · graph.edge { from = b.child, to = b.whole }
+fn gives_an_element(native: Op) → bool ∈ bool
+fn held_of(part: PartOf?, how: ArgRelation) → PartOf? = (
+  match part | none → none | @one → PartOf { local = one.local, held = held_through(how, one.held) }
 )
-pub record PartTold { of: LocalRef, strict: bool }
-pub fn parts_told(p: Pat, strict: bool) → set[PartTold]
-  | bind { of = @one }, @s → { PartTold { of = one, strict = s } }
-  | any { @alts }, @s → sets.union_all(each alt ∈ alts · parts_told(alt, s))
-  | test { how = of_a_type { @bound, etc }, etc }, @s → (
-    match bound | none → {} | @one → { PartTold { of = one, strict = s } }
+fn is_written_above_zero(t: TermRef) → bool = (
+  match t.form | known { written = number { @n, etc } } → n > 0 | _ → false
+)
+
+pub record TakenPart { by: LocalRef, from: PartOf }
+pub fn taken_by_match(subject: TermRef, p: Pat) → set[TakenPart] = (
+  match (subject.form, p)
+  | (
+    operation { how = written_out { kind = a_tuple } },
+    test { how = tupled, @parts }
+  ) → taken_by_each(subject.parts, parts)
+  | (operation { how = written_out { kind = a_tuple } }, any { @alts }) → sets.union_all(
+    each alt ∈ alts · taken_by_match(subject, alt)
   )
-  | test { how = listed { open_ended = true }, @parts }, @s → heads_and_rest_told(parts, s)
-  | test { @parts, etc }, _ → sets.union_all(each part ∈ parts · parts_told(part, true))
+  | (operation { how = written_out { kind = a_tuple } }, _) → {}
+  | _ → (
+    match local_of(subject)
+    | none → {}
+    | @from → (
+      each one ∈ parts_told(p, from.held)
+      · TakenPart { by = one.local, from = PartOf { local = from.local, held = one.held } }
+    )
+  )
+)
+fn taken_by_each(subjects: list[TermRef], pats: list[Pat]) → set[TakenPart]
+  | [@subject, ...@subjects], [@p, ...@pats] → (
+    taken_by_match(subject, p) ∪ taken_by_each(subjects, pats)
+  )
   | _, _ → {}
-fn heads_and_rest_told(parts: list[Pat], strict: bool) → set[PartTold]
+
+pub fn parts_told(p: Pat, held: ArgRelation) → set[PartOf]
+  | bind { of = @one }, @h → { PartOf { local = one, held = h } }
+  | any { @alts }, @h → sets.union_all(each alt ∈ alts · parts_told(alt, h))
+  | test { how = of_a_type { @bound, etc }, etc }, @h → (
+    match bound | none → {} | @one → { PartOf { local = one, held = h } }
+  )
+  | test { how = listed { open_ended = true }, @parts }, @h → heads_and_rest_told(parts, h)
+  | test { @parts, etc }, @h → sets.union_all(
+    each part ∈ parts · parts_told(part, held_through(strict_part, h))
+  )
+  | _, _ → {}
+fn heads_and_rest_told(parts: list[Pat], held: ArgRelation) → set[PartOf]
   | [], _ → {}
-  | [@rest], @s → parts_told(rest, s)
-  | [@head, ...@more], _ → parts_told(head, true) ∪ heads_and_rest_told(more, true)
-pub record RecursionCall { callee: Callee, flows: list[ArgRelation?] }
-pub fn unshortened_recursions(calls: list[RecursionCall], own: Callee) → list[RecursionCall] = (
-  each c ∈ calls where c.callee = own ∧ strict_part ∉ c.flows · c
+  | [@rest], @h → parts_told(rest, h)
+  | [@head, ...@more], @h → (
+    parts_told(head, held_through(strict_part, h))
+    ∪ heads_and_rest_told(more, held_through(strict_part, h))
+  )
+
+pub fn param_held(start: PartOf, taken: set[TakenPart], param: LocalRef) → ArgRelation? = (
+  match param ∈ graph.reach(edges_of(taken), { start.local })
+  | false → none
+  | true when (
+    start.held = same
+    ∧ param ∈ graph.reach(edges_of(each t ∈ taken where t.from.held = same · t), { start.local })
+  ) → same
+  | true when start.held = below ∨ goes_below(start.local, taken, param) → below
+  | true → strict_part
 )
+  rule a_name_that_may_be_the_whole_is_no_smaller must then (
+    start = PartOf { local = param, held = same } ⇒ result = same
+  )
+  rule a_part_of_it_is_smaller must when start = PartOf { local = param, held = strict_part } then (
+    result ≠ same
+  )
+fn goes_below(start: LocalRef, taken: set[TakenPart], param: LocalRef) → bool = (
+  ∃ t ∈ taken
+  · (
+    t.from.held = below
+    ∧ t.by ∈ graph.reach(edges_of(taken), { start })
+    ∧ param ∈ graph.reach(edges_of(taken), { t.from.local })
+  )
+)
+fn edges_of(taken: set[TakenPart]) → set[graph.edge[LocalRef]] = (
+  each t ∈ taken · graph.edge { from = t.by, to = t.from.local }
+)
+
+pub record RecursionCall { callee: Callee, hands_on: map[(NonNeg, NonNeg), ArgRelation] }
 pub fn calls_that_recur(body: TermRef) → set[TermRef] = (
   match body.form
   | undecided { how = { among, first_by_keys } } → {}
