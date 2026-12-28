@@ -13,9 +13,6 @@ c6_lines_undo_join.t_back	size
 c8_text_counted.t_adds	size
 c9_the_number_a_text_was_made_of.f_named	open	It asks of `digits` a number for each text, which no few values of it give.
 d2_list_neighbours.t_ends	size
-d4_two_lists_in_pairs.t_as_long	size
-d4_two_lists_in_pairs.t_from_both	size
-d4_two_lists_in_pairs.t_shorter	size
 e2_recursion_needs_a_helper.t_twice	size
 e3_recursion_with_a_running_total.t_moves_out	size
 f13_one_total_over_groups.t_part	size
