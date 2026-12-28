@@ -58,6 +58,8 @@ x ∈ (int where self > 0) ∪ text
 (∀ x, y ∈ S where x ≠ y · ∃ z ∈ T · z = x) ∧ Q
 each j ∈ js where j.state ∉ ended · j.key
 min x ∈ S by x.k desc by x.at
+the x ∈ S where x.k = 1
+(the x ∈ S where p) = none ∨ f(the y ∈ T where q)
 x.type(a).for[T].on? = r { type = int, `etc` = 1, `until`, ...x.`etc` }
 a ∨ (match x | b, _ when c → 1 | else → (match y | @z → z))
 ? ∈ { queued, parked } interim queued
@@ -161,6 +163,9 @@ fn a_form_that_would_read_two_ways_does_not_read() {
         ("f(?)", 2),
         ("each x ∈ S where P", 20),
         ("min x ∈ S by k1, k2", 17),
+        ("the x ∈ S where p · x", 20),
+        ("the x ∈ S", 10),
+        ("the x, y ∈ S where p", 5),
         ("◇≤ 30s done", 11),
         ("x is (p)", 7),
         ("r { until }", 10),

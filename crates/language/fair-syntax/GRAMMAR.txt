@@ -22,13 +22,13 @@ component = "component" NAME NL {["pub"] (var | machine | rule | fn | effect) | 
 value = QNAME NAME ITEMS NL {part}
 QNAME = NAME {"." MEMBER}
 MEMBER = NAME | KEYWORD
-KEYWORD = "opaque" | "use" | "section" | "record" | "enum" | "subset" | "type" | "unit" | "const" | "var" | "fn" | "effect" | "machine" | "rule" | "interface" | "op" | "provides" | "component" | "flow" | "given" | "via" | "of" | "refines" | "over" | "on" | "initial" | "terminal" | "otherwise" | "for" | "each" | "count" | "sum" | "min" | "max" | "by" | "desc" | "where" | "when" | "then" | "do" | "gives" | "or" | "undo" | "unwind" | "reads" | "writes" | "must" | "should" | "may" | "exit" | "stay" | "refuse" | "stream" | "match" | "is" | "else" | "interim" | "true" | "false" | "none" | "once" | "until" | "before"
+KEYWORD = "opaque" | "use" | "section" | "record" | "enum" | "subset" | "type" | "unit" | "const" | "var" | "fn" | "effect" | "machine" | "rule" | "interface" | "op" | "provides" | "component" | "flow" | "given" | "via" | "of" | "refines" | "over" | "on" | "initial" | "terminal" | "otherwise" | "for" | "each" | "count" | "sum" | "min" | "max" | "the" | "by" | "desc" | "where" | "when" | "then" | "do" | "gives" | "or" | "undo" | "unwind" | "reads" | "writes" | "must" | "should" | "may" | "exit" | "stay" | "refuse" | "stream" | "match" | "is" | "else" | "interim" | "true" | "false" | "none" | "once" | "until" | "before"
 ITEMS = "{" [{ABOVE} ITEM [BESIDE] {"," {ABOVE} ITEM [BESIDE]}] "}"
 ITEM = NAME ["=" EXPR] | KEYWORD "=" EXPR | "..." EXPR | BIND
 BIND = "@" NAME
 EXPR = MATCH | BINDER | "◇≤" RANGE "·" EXPR | IMPL
 MATCH = "match" IMPL CASE {CASE}
-BINDER = ("∀" | "∃" | "count" | "sum" | "each") RANGED "·" EXPR | ("min" | "max") RANGED ("·" EXPR | KEY {KEY})
+BINDER = ("∀" | "∃" | "count" | "sum" | "each") RANGED "·" EXPR | ("min" | "max") RANGED ("·" EXPR | KEY {KEY}) | "the" ONE
 IMPL = JUNCT {("⇒" | "⇔") JUNCT}
 JUNCT = NOT ["∧" NOT {"∧" NOT} | "∨" NOT {"∨" NOT}]
 NOT = ("¬" | "□" | "◇" | "once") TIGHT | CMP
@@ -49,6 +49,7 @@ CASE = "|" PATS ["when" IMPL] "→" IMPL
 PATS = PATTERN {"," PATTERN} | "else"
 RANGED = NAME {"," NAME} "∈" RANGE ["where" IMPL]
 KEY = "by" POST ["desc"]
+ONE = NAME "∈" RANGE "where" IMPL
 TPARAMS = "[" NAME ["=" TYPE] {"," NAME ["=" TYPE]} "]"
 SLOT = FIELD | "..." TYPE
 FIELD = ["pub"] MEMBER ":" TYPE ["=" VALUE] {attr} [given]

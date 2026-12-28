@@ -10,7 +10,7 @@ use fair_lang_base::{Id, Reported};
 
 use crate::expression::{
     Bounding, Built, CollectionKind, Construct, Expr, ExprKind, ExtremeBy, Extremum, HoleBound,
-    Item, ItemIs, Key, MapEntry, Quant, Ranged, ValueExpr, ValueHole, Valued,
+    Item, ItemIs, Key, MapEntry, Quant, Ranged, TheOne, ValueExpr, ValueHole, Valued,
 };
 use crate::forms::seal::{HeadOf, Named};
 use crate::forms::{
@@ -103,8 +103,8 @@ pub trait ExprFold<'p> {
         over: InStore<'p, Ranged>,
         keys: InlineParts<'p, Key>,
     ) -> Self::Out;
-    /// `the x ∈ S where P`: the one member of `over`.
-    fn the(&mut self, over: InStore<'p, Ranged>) -> Self::Out;
+    /// `the x ∈ S where P`: the one member of S that P holds of.
+    fn the(&mut self, one: InStore<'p, TheOne>) -> Self::Out;
     /// `match E | p → a`.
     fn choice(&mut self, subject: Node<'p, Expr>, arms: InlineParts<'p, Case>) -> Self::Out;
 }
@@ -232,7 +232,7 @@ impl<'p> Node<'p, Expr> {
                 tree.part(&keyed.over),
                 tree.many_parts(Some(&keyed.keys)),
             ),
-            ExprKind::The(over) => with.the(tree.part(over)),
+            ExprKind::The(one) => with.the(tree.part(one)),
             ExprKind::Match(choice) => with.choice(
                 tree.node(choice.subject),
                 tree.many_parts(Some(&choice.arms)),
@@ -772,6 +772,26 @@ impl<'p> InStore<'p, Key> {
     #[must_use]
     pub fn desc(self) -> bool {
         self.value().desc.is_some()
+    }
+}
+
+impl<'p> InStore<'p, TheOne> {
+    /// The name bound to a member.
+    #[must_use]
+    pub fn var(self) -> Node<'p, Name> {
+        self.tree().node(self.value().var)
+    }
+
+    /// The set or the type it is of.
+    #[must_use]
+    pub fn set(self) -> Node<'p, Expr> {
+        self.tree().node(self.value().set)
+    }
+
+    /// The condition.
+    #[must_use]
+    pub fn filter(self) -> Node<'p, Expr> {
+        self.tree().node(self.value().filter)
     }
 }
 

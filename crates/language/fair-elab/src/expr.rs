@@ -19,7 +19,7 @@ use fair_names::symbols::{
 };
 use fair_syntax::{
     Case, CollectionKind, Each, Expr, ExprFold, Extremum, InStore, InfixOp, InlineParts, Item, Key,
-    Member, Node, NodeRef, Num, Pat, PrefixOp, Quant, Ranged, Slot, TextNode, TypeFold,
+    Member, Node, NodeRef, Num, Pat, PrefixOp, Quant, Ranged, Slot, TextNode, TheOne, TypeFold,
     TypeInValue,
 };
 use fair_terms::{
@@ -2940,8 +2940,8 @@ impl<'p> ExprFold<'p> for Forming<'_, '_, 'p, 'p> {
         self.elab.keyed(self.at, which, over, keys)
     }
 
-    fn the(&mut self, over: InStore<'p, Ranged>) -> DraftTerm {
-        self.elab.the(self.at, over, self.hint)
+    fn the(&mut self, one: InStore<'p, TheOne>) -> DraftTerm {
+        self.elab.the(self.at, one, self.hint)
     }
 
     fn choice(&mut self, subject: Node<'p, Expr>, arms: InlineParts<'p, Case>) -> DraftTerm {

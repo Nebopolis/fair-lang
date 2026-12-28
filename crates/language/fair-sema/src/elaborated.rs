@@ -13,9 +13,7 @@ use fair_names::layer::Files;
 use fair_names::marks::Role;
 use fair_names::scope::ScopeId;
 use fair_names::standard::StdError;
-use fair_names::symbols::{
-    AnswerId, Callable, Doer, EnumId, FieldId, FnId, Group as _, RecordId,
-};
+use fair_names::symbols::{AnswerId, Callable, Doer, EnumId, FieldId, FnId, Group as _, RecordId};
 use fair_syntax::NodeRef;
 use fair_terms::{CallRef, Callee, Op, Operation, Terms};
 use fair_types::SignedFiles;

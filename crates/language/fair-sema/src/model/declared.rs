@@ -2174,7 +2174,7 @@ impl<'m> ObligationRef<'m> {
     #[must_use]
     pub fn is_of_the_one(&self) -> bool {
         let only = Callee::Fn(self.model.vocab().only);
-        matches!(self.owed.arose, Arose::Argument { callee, .. } if callee == only)
+        matches!(self.owed.arose, Arose::Argument { callee, .. } if *callee == only)
     }
 
     /// The error its body holds, which shows itself, none where the body

@@ -23,9 +23,9 @@ use fair_syntax::{
     MachineDecl, MachineFold, Member, MethodDecl, MethodHead, NamedForm, Node, NodeId, NodeRef,
     OpDecl, Owned, OwnedFold, PartFold, PartLine, Pat, PatFold, Path, ProvidesDecl, ProvidesFold,
     Ranged, ReadLines, RecordDecl, RecordHead, RuleDecl, RuleHead, SectionDecl, Signature,
-    SlotFold, Slots, StepFold, Stored, SubsetDecl, Target, TextNode, Top, TopFold, Transition,
-    TransitionHead, TypeChild, TypeChildFold, TypeFold, TypeInValue, TypeParamDecl, UnitDecl,
-    UseDecl, ValueDecl, ValueExpr, ValueHole, VarDecl, VariantDecl,
+    SlotFold, Slots, StepFold, Stored, SubsetDecl, Target, TextNode, TheOne, Top, TopFold,
+    Transition, TransitionHead, TypeChild, TypeChildFold, TypeFold, TypeInValue, TypeParamDecl,
+    UnitDecl, UseDecl, ValueDecl, ValueExpr, ValueHole, VarDecl, VariantDecl,
 };
 
 use crate::path_at::PathAt;
@@ -781,12 +781,23 @@ impl<'p> FileWalk<'_, 'p> {
     /// What a binder ranges over, and the scope of its locals, which its
     /// filter and body read in.
     fn ranged(&mut self, over: InStore<'p, Ranged>, scope: ScopeId) -> ScopeId {
-        let inner = self.locals(scope, over.vars().collect());
-        for var in over.vars() {
+        self.members(over.vars().collect(), (over.set(), over.filter()), scope)
+    }
+
+    /// The scope inside `scope` where `vars` are each bound to a member of `set` that
+    /// `filter` holds of.
+    fn members(
+        &mut self,
+        vars: Vec<Node<'p, Name>>,
+        (set, filter): (Node<'p, Expr>, Option<Node<'p, Expr>>),
+        scope: ScopeId,
+    ) -> ScopeId {
+        let inner = self.locals(scope, vars.clone());
+        for var in vars {
             self.later(var, inner);
         }
-        self.expr(over.set(), scope);
-        if let Some(filter) = over.filter() {
+        self.expr(set, scope);
+        if let Some(filter) = filter {
             self.expr(filter, inner);
         }
         inner
@@ -1787,8 +1798,9 @@ impl<'p> ExprFold<'p> for ExprParts<'_, '_, 'p> {
         self.walk.keyed(over, keys, self.scope);
     }
 
-    fn the(&mut self, over: InStore<'p, Ranged>) {
-        self.walk.ranged(over, self.scope);
+    fn the(&mut self, one: InStore<'p, TheOne>) {
+        let of = (one.set(), Some(one.filter()));
+        self.walk.members(vec![one.var()], of, self.scope);
     }
 
     fn choice(&mut self, subject: Node<'p, Expr>, arms: InlineParts<'p, Case>) {
