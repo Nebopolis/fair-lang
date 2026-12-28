@@ -1661,3 +1661,31 @@ fn what_holds_of_each_element_of_a_list_holds_of_the_list_made_of_it() {
         ]
     );
 }
+
+#[test]
+fn a_list_behind_written_elements_keeps_the_places_a_match_reads_it_at() {
+    let text = "# fair\n\
+        fn put(one: int, rest: list[int]) → list[int]\n\
+        \x20\x20| @a, [@b, ...@more] when a > 0 ∧ b > 0 → [a + b] ++ more\n\
+        \x20\x20| _, _ → [one] ++ rest\n\
+        rule r_picked must then (\n\
+        \x20\x20∀ b ∈ bool · ∀ r, more ∈ list[int]\n\
+        \x20\x20· (match b | true → [2] ++ more | false → [1] ++ r) = [1] ++ more ⇒ r = more\n\
+        )\n\
+        rule r_put must then (\n\
+        \x20\x20∀ one ∈ int · ∀ rest, more ∈ list[int] · put(one, rest) = [one] ++ more ⇒ rest = more\n\
+        )\n\
+        rule r_put_two must then (\n\
+        \x20\x20∀ one ∈ int · ∀ rest, more ∈ list[int] · put(one, rest) = [one + 1] ++ more ⇒ rest = more\n\
+        )\n";
+    let design = fixture::design(&[("a/x.fair", text)]);
+    let prover = Prover::over(&design.interpreted);
+    let decisions: Vec<Decision> = (design.model().declared_by_design::<kind::Rule>())
+        .map(|rule| prover.decide(Goal::from(Holds { rule })))
+        .map(|decided| decided.expect("each decides cleanly").decision())
+        .collect();
+    assert_eq!(
+        decisions,
+        [Decision::Holds, Decision::Holds, Decision::Breaks]
+    );
+}

@@ -758,6 +758,10 @@ fn symbolic_place_moved<K: Clone + Eq + Hash>(
             let la = left.elements.len();
             if at < la {
                 non_const(&left, at).map(Holder::Term)
+            } else if store.written(args[0]).is_some() {
+                // The length of a sequence written out is a number.
+                let by = i128::try_from(la).unwrap_or(i128::MAX);
+                non_const(&*view_of(args[1])?, at - la).map(|base| Holder::Delta { base, by })
             } else if let Some(len_a) = store.length_of(args[0]) {
                 let right = view_of(args[1])?;
                 let offset = at - la;
