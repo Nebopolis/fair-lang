@@ -88,6 +88,7 @@ def primOf : String → R Prim
   | "ordered_union" => return .orderedUnion
   | "union_all" => return .unionAll
   | "split_once" => return .splitOnce
+  | "split" => return .split
   | "starts_with" => return .startsWith
   | "ends_with" => return .endsWith
   | "contains" => return .contains

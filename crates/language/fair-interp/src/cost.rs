@@ -1968,6 +1968,7 @@ fn native(op: fair_terms::Op, first: &Gauged, rest: &[&Gauged]) -> Gauged {
         Op::First | Op::Nth | Op::Lookup => (false, each.one_of()),
         Op::Sees
         | Op::SplitOnce
+        | Op::Split
         | Op::StartsWith
         | Op::Under
         | Op::PathText

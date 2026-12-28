@@ -109,6 +109,13 @@ def cutC (sep : List Char) : List Char → Option (List Char × List Char)
   | c :: cs => if sep.isPrefixOf (c :: cs) then some ([], (c :: cs).drop sep.length) else
     (cutC sep cs).map (fun r => (c :: r.1, r.2))
 
+/-- The parts of `cs` between each place of `sep`, cut at most as often as the number says. -/
+def partsC (sep : List Char) : Nat → List Char → List (List Char)
+  | 0, cs => [cs]
+  | n + 1, cs => match cutC sep cs with
+    | some (part, rest) => part :: partsC sep n rest
+    | none => [cs]
+
 def wordsC (cs : List Char) : List (List Char) :=
   let step := fun (c : Char) (acc : List (List Char)) =>
     if isSpace c then [] :: acc else match acc with
@@ -296,6 +303,8 @@ def prim (p : Prim) (args : List Value) : Value :=
     | none => .bad
   | .splitOnce, [a, b] => textOp2 (fun s sep =>
       optV ((cutC sep s).map (fun p => pairV (ofChars p.1) (ofChars p.2)))) a b
+  | .split, [a, b] => textOp2 (fun s sep =>
+      texts (if sep.isEmpty then [s] else partsC sep s.length s)) a b
   | .startsWith, [a, b] => textOp2 (fun s t => .bool (t.isPrefixOf s)) a b
   | .endsWith, [a, b] => textOp2 (fun s t => .bool (t.reverse.isPrefixOf s.reverse)) a b
   | .contains, [a, b] => textOp2 (fun s t => .bool (cutC t s).isSome) a b

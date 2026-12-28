@@ -25,7 +25,7 @@ inductive Prim where
   | list | set | map | range
   | length | first | index | take | drop | nth | insertAt | replaceAt | flatten | zip | median
   | lookup | keys | values | entries | setOf | dedupe | orderedUnion | unionAll
-  | splitOnce | startsWith | endsWith | contains | lines | splitLines | trim | trimEnd
+  | splitOnce | split | startsWith | endsWith | contains | lines | splitLines | trim | trimEnd
   | paragraphs | head | tail | lower | words | chars | decimal | parseDecimal
   | under | pathText | absolute | plain | parent | extension | baseName | stem | joinPath
   deriving Repr, DecidableEq, Inhabited
