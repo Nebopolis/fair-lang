@@ -1371,7 +1371,7 @@ fn a_stated_law_whose_one_witness_breaks_a_contract_fits_up_to_a_size_alone() {
     );
     let why = fair_base::Plainly(&blocker.reason()).to_string();
     assert!(
-        why.contains("up to size 8") && why.contains("are not shown to meet what else"),
+        why.contains("up to size 8") && why.contains("are not shown to meet together"),
         "{why}"
     );
 }

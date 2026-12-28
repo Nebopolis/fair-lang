@@ -94,7 +94,7 @@ summary: 0 errors, 0 warnings, 2 notes in 2 .fair files
 
 `check` exits 0 when there is no error and no warning. Notes do not fail it.
 
-A function with no body states what its answer has to meet. `check` asks whether some answer meets all of it for every input. Where it finds an input for which none does, that is an error. Where it cannot tell, it counts the function on a line after the summary:
+A function with no body states what its answer has to meet. `check` asks whether some answer meets all of it for every input. Where it finds an input for which none does, that is an error. Where functions state their answers in terms of each other, `check` also asks whether all of them can be met together, and it is an error where they cannot. Where it cannot tell, it counts the function on a line after the summary:
 
 ```console
 unanswered: 313 functions with no body, where no answer is shown to meet all that is stated (`--unanswered` lists them)

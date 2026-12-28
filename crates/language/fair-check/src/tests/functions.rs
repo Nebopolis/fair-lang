@@ -504,6 +504,55 @@ fn a_contract_some_value_meets_at_each_input_says_nothing() {
     }
 }
 
+#[test]
+fn contracts_that_cannot_be_met_together_break_though_each_can_alone() {
+    let over =
+        |of: &str, other: &str| format!("fn {of}(n: int) → int ∈ int where self > {other}(n)\n");
+    for (contracts, others) in [
+        (
+            [over("f", "g"), over("g", "f")].concat(),
+            vec!["`a.g`", "`a.f`"],
+        ),
+        (
+            [over("f", "g"), over("g", "h"), over("h", "f")].concat(),
+            vec!["`a.g`", "`a.h`", "`a.f`"],
+        ),
+        (
+            [
+                over("f", "h"),
+                "fn h(n: int) → int = g(n)\n".to_owned(),
+                over("g", "f"),
+            ]
+            .concat(),
+            vec!["`a.h`", "`a.f`"],
+        ),
+        (over("f", "f"), vec!["what it says of one call"]),
+        (
+            "fn f(n: int) → int\n  rule r_over must then result > g(n)\n\
+            fn g(n: int) → int\n  rule r_over must then result > f(n)\n"
+                .to_owned(),
+            vec!["`a.g`", "`a.f`"],
+        ),
+    ] {
+        let found = told(&contracts);
+        assert_eq!(found.len(), others.len(), "{contracts}: {found:?}");
+        for ((code, words), other) in found.iter().zip(others) {
+            assert_eq!(code, "steps.breaks");
+            assert!(words.contains(other), "{contracts}: {words}");
+        }
+    }
+}
+
+#[test]
+fn contracts_that_turn_on_each_other_are_open_until_they_are_shown_to_be_met_together() {
+    let (found, open) = told_and_open(
+        "fn f(n: int) → int ∈ int where self ≥ g(n)\nfn g(n: int) → int ∈ int where self ≥ f(n)\n\
+        fn h(n: int) → int ∈ int where self ≥ f(n)\n",
+    );
+    assert_eq!(found, []);
+    assert_eq!(open.len(), 2, "`h` can be met whatever `f` gives: {open:?}");
+}
+
 /// Rows with a name, and what a contract may give of them.
 const ROWS: &str = "enum mode = off | slow | fast\n\
     record row { id: text, print: text, at: int }\n";

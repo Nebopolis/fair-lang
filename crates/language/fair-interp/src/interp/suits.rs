@@ -352,20 +352,43 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// That the answer `via met_by` on `of` states meets what `of` promises at any input,
-    /// each call of `of` itself read as what that answer gives there. Nothing that rests
-    /// on what `of` promises is given. None where it states no answer.
+    /// each call of `of` itself read as what that answer gives there, and so of each other
+    /// whose promise turns on that of `of` in turn and that states one. Nothing that rests
+    /// on what these promise is given. None where `of` states no answer.
     pub fn answer_meets(
         &mut self,
         of: Declared<'m, kind::CallableDecl>,
         w: &mut W,
     ) -> Option<W::Truth> {
         let by = ReadBy::from(of.id());
-        self.pins = vec![(by, Pin::Stated)];
+        let model = self.model;
+        let mut answered = self.within.laws().round_of(of.id());
+        answered.retain(|one| model.handle::<kind::CallableDecl>(*one).met_by().is_some());
+        if answered.is_empty() {
+            answered.push(of.id());
+        }
+        let stated = |one| (ReadBy::from(one), Pin::Stated);
+        self.pins = answered.into_iter().map(stated).collect();
         let meets = self.at_any_input(of.id(), w, |s, (call, args, at), w| {
             Some(s.answer_at(by, args, w).and_then(|gives| {
                 let gives = gives.ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))?;
                 s.meets_all(call, args, &gives, at, w)
             }))
+        })?;
+        Some(self.truth_or_failed(meets, w))
+    }
+
+    /// That what a call of `of` gives at any input meets what `of` promises.
+    pub fn call_meets(
+        &mut self,
+        of: Declared<'m, kind::CallableDecl>,
+        w: &mut W,
+    ) -> Option<W::Truth> {
+        let meets = self.at_any_input(of.id(), w, |s, (call, args, at), w| {
+            let args_of = args.iter().cloned();
+            let values: Result<Vec<_>, Why> = args_of.map(|arg| s.value(arg, w)).collect();
+            let gives = s.applied_at(call, &values.ok()?, at, w).ok()?;
+            Some(s.meets_all(call, args, &gives, at, w))
         })?;
         Some(self.truth_or_failed(meets, w))
     }

@@ -445,6 +445,12 @@ impl Interpreted {
         is_apart
     }
 
+    /// Whether what `of` promises turns on what `of` gives, by its own calls or by what the
+    /// functions it reads promise.
+    pub fn is_in_a_round(&self, of: Declared<'_, kind::CallableDecl>) -> bool {
+        !self.laws().round_of(of.id()).is_empty()
+    }
+
     /// Whether `of` was found to answer for its own contract.
     pub fn is_apart(&self, of: Sym) -> bool {
         self.known_apart(of) == Some(Apart::Yes)

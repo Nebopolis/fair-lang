@@ -1781,19 +1781,19 @@ impl<'m, W: World<'m>> Session<'m, W> {
             || self.rests_on_what_is_asked(callee)
     }
 
-    /// The function whose stated answer the session asks, where it asks one.
-    pub(super) fn asks_answer_of(&self) -> Option<Sym> {
-        let stated = self.pins.iter().find(|(_, pin)| *pin == Pin::Stated)?;
-        Some(Sym::from(stated.0))
+    /// The functions each call of which the session reads as the answer stated of it.
+    pub(super) fn answers_asked(&self) -> BTreeSet<Sym> {
+        let stated = self.pins.iter().filter(|(_, pin)| *pin == Pin::Stated);
+        stated.map(|(by, _)| Sym::from(*by)).collect()
     }
 
     /// Whether what `callee` promises is what the session asks of a stated answer, or is
-    /// shown of a body that reads the function which that is an answer of.
+    /// shown of a body that reads a function which that is an answer of.
     fn rests_on_what_is_asked(&self, callee: ReadBy) -> bool {
-        self.asks_answer_of().is_some_and(|of| {
-            let reads = |callee| self.model.reads_one(callee, &BTreeSet::from([of]));
-            Sym::from(callee) == of || callee.callable().is_some_and(reads)
-        })
+        let answered = self.answers_asked();
+        let reads = |callee| self.model.reads_one(callee, &answered);
+        !answered.is_empty()
+            && (answered.contains(&Sym::from(callee)) || callee.callable().is_some_and(reads))
     }
 
     /// From now on, what a call with no body gives is any value of its type:

@@ -50,6 +50,20 @@ fn a_call_of_the_function_in_its_contract_reads_as_the_answer() {
 }
 
 #[test]
+fn answers_of_contracts_that_turn_on_each_other_are_asked_together() {
+    let pair = |read: &str| {
+        format!(
+            "fn written(n: int) → int ∈ int where read(self) = n\n  via met_by {{ answer = n + 7 }}\n\
+            fn read(at: int) → int ∈ int where written(self) = at\n  via met_by {{ answer = {read} }}\n"
+        )
+    };
+    assert_eq!(told(&pair("at - 7")), (Vec::new(), 0));
+    let (found, _) = told(&pair("at - 6"));
+    let codes: Vec<_> = found.iter().map(|(code, _)| code.as_str()).collect();
+    assert_eq!(codes, ["steps.breaks", "steps.breaks"], "{found:?}");
+}
+
+#[test]
 fn an_answer_that_does_not_meet_the_contract_breaks_where_it_fails() {
     let (found, _) = told(
         "fn above(n: int) → int\n  via met_by { answer = match n = 3 | true → 0 | false → n + 1 }\n\
