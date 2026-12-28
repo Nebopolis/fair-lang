@@ -1092,7 +1092,7 @@ impl<'q> Reader<'q> {
             | "path_text" | "parent" | "extension" | "base_name" | "stem" | "join_path" => {
                 Kind::Text
             }
-            "split_lines" | "paragraphs" | "words" | "chars" => {
+            "split" | "split_lines" | "paragraphs" | "words" | "chars" => {
                 Kind::List(self.values.sort(Kind::Text))
             }
             "range" => Kind::Set(self.values.sort(Kind::Int)),

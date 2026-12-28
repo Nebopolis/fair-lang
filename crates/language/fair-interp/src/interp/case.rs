@@ -398,6 +398,7 @@ impl Case<'_> {
             | Op::UnionAll
             | Op::Sees => None,
             Op::SplitOnce
+            | Op::Split
             | Op::StartsWith
             | Op::EndsWith
             | Op::Contains

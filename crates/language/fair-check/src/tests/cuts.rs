@@ -19,6 +19,21 @@ fn a_text_is_cut_at_the_first_place_of_a_separator_of_one_letter() {
 }
 
 #[test]
+fn a_text_is_split_at_each_place_of_its_separator() {
+    let hint = "  via holds_by { rules = { strings.is_cut.is_of_the_whole, strings.is_cut.is_at_one_place } }\n";
+    let text = format!(
+        "use std.strings\n\
+        type mark = text where self ≠ \"\"\n\
+        rule r_written must then strings.split(\"a::b::::c\", \"::\") = [\"a\", \"b\", \"\", \"c\"]\n\
+        rule r_joined_again must then ∀ t ∈ text · ∀ s ∈ mark · strings.join(strings.split(t, s), s) = t\n\
+        rule r_whole must then ∀ t ∈ text · ∀ s ∈ mark · ¬ strings.contains(t, s) ⇒ strings.split(t, s) = [t]\n\
+        rule r_one_more must then ∀ a, b ∈ text · ¬ strings.contains(a, \"/\") ⇒ strings.split(a ++ \"/\" ++ b, \"/\") = [a] ++ strings.split(b, \"/\")\n{hint}\
+        rule r_always_whole must then ∀ t ∈ text · strings.split(t, \"/\") = [t]\n",
+    );
+    assert_eq!(found(&text), breaking(&["r_always_whole"]));
+}
+
+#[test]
 fn a_list_with_nothing_twice_holds_no_value_before_the_place_it_is_read_at() {
     let text = "use std.sets\n\
         rule r_place must then ∀ l ∈ list[text] · ∀ at ∈ 0 .. length(l) - 1 · sets.distinct(l) ⇒ (match nth(l, at) | none → false | @x → x ∉ take(l, at))\n  \

@@ -105,6 +105,8 @@ macro_rules! with_computations {
             Zip => zip(a, b);
             /// A text cut at its first separator.
             SplitOnce => split_once(text, by);
+            /// The parts of a text between each place of a separator.
+            Split => split(text, by);
             /// Whether a text starts with another.
             StartsWith => starts_with(text, of);
             /// Whether a path is another or lies below it.

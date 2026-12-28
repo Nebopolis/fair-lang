@@ -280,7 +280,7 @@ fn bound_in(term: &Term) -> BTreeSet<&str> {
 }
 
 /// The operations of which a fact says something the solver does not know.
-const SAID_BY_FACTS: [&str; 29] = [
+const SAID_BY_FACTS: [&str; 30] = [
     "mul",
     "div",
     "length",
@@ -296,6 +296,7 @@ const SAID_BY_FACTS: [&str; 29] = [
     "lines",
     "split_lines",
     "split_once",
+    "split",
     "words",
     "chars",
     "lower",
@@ -1650,7 +1651,7 @@ fn gives(op: &str, args: &[Said]) -> Option<Sort> {
             _,
         ) => Sort::Text,
         ("lines", _) => Sort::Int,
-        ("split_lines" | "paragraphs" | "words" | "chars", _) => list(Sort::Text),
+        ("split" | "split_lines" | "paragraphs" | "words" | "chars", _) => list(Sort::Text),
         ("under" | "plain", _) => Sort::Truth,
         ("parse_decimal", _) => optional(Sort::Ratio),
         ("split_once", _) => optional(Sort::Data {
