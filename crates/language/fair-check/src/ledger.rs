@@ -268,7 +268,7 @@ impl<'m> Row<'m> {
     /// known, and for a goal that asks anything else.
     pub(crate) fn left_open(&self) -> Option<LeftOpen> {
         match &self.outcome {
-            Outcome::Asked { decided, .. } if decided.is_of_a_contract() => {
+            Outcome::Asked { decided, .. } if decided.leaves_a_contract_open() => {
                 let by = match decided.ruling() {
                     Ruling::Undecided(by) => Some(by),
                     Ruling::Faulted => None,
@@ -326,7 +326,7 @@ impl<'m> Row<'m> {
         let open_for = match &self.outcome {
             Outcome::Asked { decided, breaks } => match decided.decision() {
                 // It is told only where no value meets it: what rests on it asks again.
-                Decision::Undecided | Decision::Faulted if decided.is_of_a_contract() => None,
+                Decision::Undecided | Decision::Faulted if decided.leaves_a_contract_open() => None,
                 Decision::Holds => HeldBy::of(decided).and_then(|by| held(&by, findings)),
                 Decision::Breaks => {
                     let payload = Payload::Verdict(Box::new(decided.clone()));

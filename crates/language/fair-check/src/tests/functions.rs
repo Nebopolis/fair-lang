@@ -857,21 +857,56 @@ fn nothing_breaks_at_an_input_that_another_contract_or_rule_rules_out_from_call_
 }
 
 #[test]
-fn nothing_breaks_at_a_value_that_a_rule_of_one_call_at_a_time_rules_out() {
-    for text in [
-        "fn is_word(s: text) → bool ∈ bool\n\
-         rule r_word must then ∀ s ∈ text · is_word(s) ⇒ s ≠ \"\"\n\
-         fn kept(s: (text where is_word(self))) → text ∈ text where self = s ∧ self ≠ \"\"\n",
-        "interface store\n  op size(n: int) → int\n\
-         record at { s: store, n: int } where s.size(n) = 3\n\
-         rule r_size must then ∀ s ∈ store · ∀ n ∈ int · n > 5 ⇒ s.size(n) = 0\n\
-         fn kept(p: at) → int ∈ int where self = p.n ∧ self ≠ 9\n",
+fn a_contract_is_met_where_a_rule_rules_out_each_input_at_which_it_is_not() {
+    for (stated, contract) in [
+        (
+            "fn is_word(s: text) → bool ∈ bool\n\
+             rule r_word must then ∀ s ∈ text · is_word(s) ⇒ s ≠ \"\"",
+            "fn kept(s: (text where is_word(self))) → text ∈ text where self = s ∧ self ≠ \"\"",
+        ),
+        (
+            "fn g(n: int) → int ∈ int where self ≥ 0\n\
+             rule r_low must then ∀ n ∈ int · n > 20 ⇒ g(n) = 0",
+            "fn kept(n: (int where g(self) = 7)) → int ∈ int where self = n ∧ self ≠ 41",
+        ),
     ] {
-        let found = told(text);
+        let (found, open) = told_and_open(&format!("{stated}\n{contract}\n"));
+        assert!(found.is_empty() && open.is_empty(), "{found:?}, {open:?}");
+        // The rule alone does so.
+        let without = stated.split("\nrule").next().unwrap_or(stated);
+        let found = told(&format!("{without}\n{contract}\n"));
         assert!(
-            found.iter().all(|(code, _)| code != "steps.breaks"),
-            "{text}: {found:?}"
+            found.iter().any(|(code, _)| code == "steps.breaks"),
+            "{found:?}"
         );
+    }
+}
+
+#[test]
+fn a_break_not_shown_to_be_possible_is_an_error_that_names_the_values() {
+    for (stated, asked, values) in [
+        // The calls go on without end.
+        (
+            "rule r_up must then ∀ n ∈ int · g(n + 1) ≥ g(n)",
+            "fn kept(n: (int where g(self) = 7)) → int ∈ int where self = n ∧ self ≠ 41",
+            "breaks when `a.kept.n` = 41, and whether functions",
+        ),
+        // No small number is the one another function has to give.
+        (
+            "fn both(n: int) → int ∈ int\n\
+             rule r_both must then ∀ n ∈ int · both(n) = g(n) + 1000",
+            "rule kept must then ∀ n ∈ (int where g(self) = 7) · n ≠ 41",
+            "`a.kept.n` = 41",
+        ),
+    ] {
+        let g = "fn g(n: int) → int ∈ int where self ≥ 0";
+        let (found, open) = told_and_open(&format!("{g}\n{stated}\n{asked}\n"));
+        assert!(open.is_empty(), "{open:?}");
+        let [(code, words)] = &found[..] else {
+            panic!("one finding of {asked}, not {found:?}");
+        };
+        assert_eq!(code, "steps.undecided");
+        assert!(words.contains(values), "{words}");
     }
 }
 

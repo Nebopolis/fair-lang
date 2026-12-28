@@ -469,20 +469,20 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
     }
 
     /// The value the model gives each input of `of`, as a message names it, where it gives
-    /// each one, and one that is of its type by calls that the design allows to give what
-    /// they give there.
+    /// each one, and one of its type, and whether functions the design allows are found
+    /// that give the calls that its type makes what they give there.
     ///
     /// # Errors
     /// As [`ReadBack::calls_are_allowed`] says.
     pub fn taken_by(
         &mut self,
         of: Declared<'m, kind::CallableDecl>,
-    ) -> Result<Option<Taken<'m>>, Unmeant<'m>> {
+    ) -> Result<Option<(Taken<'m>, bool)>, Unmeant<'m>> {
         let gave = std::mem::take(&mut self.gave);
         let taken = self.inputs_of_type(of);
         let is_allowed = taken.is_some() && self.are_allowed(None)?;
         self.gave.extend(gave);
-        Ok(taken.filter(|_| is_allowed))
+        Ok(taken.map(|taken| (taken, is_allowed)))
     }
 
     /// The value the model gives each input of `of`, where it gives each one, and one of

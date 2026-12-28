@@ -596,7 +596,10 @@ impl<'p, 'a> BySolver<'p, 'a> {
             budget: &budget,
             ..*self
         };
-        matches!(asking.is_answered(of), Ok(Concluded::Holds(_)))
+        matches!(
+            asking.is_answered(of, Trusted::Shown),
+            Ok(Concluded::Holds(_))
+        )
     }
 
     /// Whether at each input some value meets what a function with no body promises.
@@ -604,20 +607,37 @@ impl<'p, 'a> BySolver<'p, 'a> {
         if self.within.is_apart(goal.of.sym()) {
             return Ok(Concluded::Holds(Evidence::proved(&[])));
         }
-        self.is_answered(goal.of)
+        let said = self.is_answered(goal.of, Trusted::Shown);
+        if !matches!(said, Err(NoTerm::Undecided(Blocker::Unshown(_)))) {
+            return said;
+        }
+        // What else the design states may rule the inputs out.
+        let ruled = self.is_answered(goal.of, Trusted::Promises);
+        let is_told = match &ruled {
+            Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) => {
+                self.within.known_apart(by.sym()).is_none()
+            }
+            Err(NoTerm::Undecided(why)) => matches!(why, Blocker::Unshown(_)),
+            Ok(_) | Err(NoTerm::Failed(_) | NoTerm::Faulted(_)) => true,
+        };
+        if is_told { ruled } else { said }
     }
 
     /// Whether at each input one of a few answers meets what `of` promises. The first is
     /// read off what it promises. Each after it is a term of the inputs, written as what
     /// is stated of the value puts it. It is found with inputs that no answer before it
     /// meets, and where those found fail at some inputs, the next is found there. Where
-    /// no value does there, that breaks it.
-    fn is_answered(&self, of: Declared<'a, kind::CallableDecl>) -> Concluding<'a> {
+    /// no value does there, that breaks it, if the calls the inputs' types make may give
+    /// what makes them so. It rests on what the goals `trusted` gives them state.
+    fn is_answered(
+        &self,
+        of: Declared<'a, kind::CallableDecl>,
+        trusted: Trusted,
+    ) -> Concluding<'a> {
         /// How often an answer is looked for.
         const TIMES: usize = 12;
         self.solve_for(lower::Seeks::Answers, |w| {
-            let mut s: Interpreting<'a, _, OverDesign> =
-                Interpreting::over(self.within, Trusted::Shown);
+            let mut s: Interpreting<'a, _, OverDesign> = Interpreting::over(self.within, trusted);
             // Most contracts can be met whatever the calls they make give.
             if w.is_first() {
                 s.leave_contracts();
@@ -629,7 +649,14 @@ impl<'p, 'a> BySolver<'p, 'a> {
             let least = s.may_give(of, Giving::Least, w.domain());
             let mut met = least.unwrap_or_else(|| w.domain().truth_of(false));
             let mut had = Vec::new();
+            // Where they fail, and whether that is found to be possible.
             let mut fails_at: Option<ModelReads<'a>> = None;
+            let is_possible = Cell::new(false);
+            let taken = |read: &mut ReadBack<'_, 'a, Solving<'a, '_, '_>, OverDesign>| {
+                let (takes, may_be) = read.taken_by(of)?.ok_or(NoTerm::UNCONFIRMED)?;
+                is_possible.set(may_be);
+                Ok::<_, NoTerm<'a>>(Witness::Choices(takes))
+            };
             let read = if w.is_whole() {
                 w.domain().read_off((&gives, &any), of_type.as_ref())?
             } else {
@@ -638,10 +665,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             if let Some(each) = read {
                 let mut decided = Ok(Concluded::Holds(Evidence::proved(&[])));
                 for part in each {
-                    decided = w.decide(&mut s, part, |read, _| {
-                        let takes = read.taken_by(of)?.ok_or(NoTerm::UNCONFIRMED)?;
-                        Ok(Witness::Choices(takes))
-                    });
+                    decided = w.decide(&mut s, part, |read, _| taken(read));
                     if !matches!(decided, Ok(Concluded::Holds(_))) {
                         break;
                     }
@@ -675,7 +699,12 @@ impl<'p, 'a> BySolver<'p, 'a> {
                             return match w.guess(&mut s, there)? {
                                 // A contract left out may rule these inputs out.
                                 Guessed::None if w.is_first() => Err(NoTerm::UNCONFIRMED),
-                                Guessed::None => Ok(Concluded::Breaks(Witness::Choices(at))),
+                                Guessed::None if is_possible.get() => {
+                                    Ok(Concluded::Breaks(Witness::Choices(at)))
+                                }
+                                Guessed::None => {
+                                    Err(Blocker::Unshown(Box::new(Witness::Choices(at))).into())
+                                }
                                 Guessed::Model(_) | Guessed::Short => Err(NoTerm::UNCONFIRMED),
                             };
                         }
@@ -695,11 +724,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                     (false, Some(_)) => return Err(NoTerm::UNCONFIRMED),
                     (true, Some(_)) | (false, None) => {}
                 }
-                let decided = w.decide(&mut s, met.clone(), |read, _| {
-                    let takes = read.taken_by(of)?.ok_or(NoTerm::UNCONFIRMED)?;
-                    Ok(Witness::Choices(takes))
-                })?;
-                match decided {
+                match w.decide(&mut s, met.clone(), |read, _| taken(read))? {
                     Concluded::Breaks(Witness::Choices(takes)) => fails_at = Some(takes),
                     said => return Ok(said),
                 }
