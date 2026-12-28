@@ -815,7 +815,7 @@ fn nothing_breaks_at_an_input_that_another_contract_or_rule_rules_out_from_call_
          rule r_up must then ∀ a, b ∈ int · a ≤ b ⇒ g(a) ≤ g(b)",
         // The body of a helper makes the other call.
         "fn g(n: int) → int ∈ int where self ≥ 0\nfn next(n: int) → int = g(n + 1)\n\
-         rule r_next must then ∀ n ∈ int · n > 20 ∧ n < 60 ⇒ g(n) ≥ 0 ∧ next(n) = 0",
+         rule r_next must then ∀ n ∈ int · g(n) ≥ 0 ∧ (n ≠ 40 ∨ next(n) = 0)",
         // What a second function gives is a number that no small one meets.
         "fn g(n: int) → int ∈ int where self ≥ 0\nfn least(n: int) → int ∈ int where self ≥ 1000\n\
          rule r_least must then ∀ n ∈ int · g(n) ≥ least(n)",
