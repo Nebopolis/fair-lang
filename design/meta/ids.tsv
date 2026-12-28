@@ -1199,7 +1199,7 @@
 4d76z5db	fn	language/terms		of_types	fc900e28
 4db744pe	enum	language/solve		Blame	3a2a3e5a
 4dbfspps	fn	language/derive		is_name	3e4d0640
-4dh2kdjq	fn	language/base		closest	f725dc4e
+4dh2kdjq	fn	language/base		closest	51a8fc2d
 4e0p442g	record	language/check		Asking	41be962b
 4e1vqysh	section	language/types		types_no_telling_value_is_of_both	a2facb69
 4e3377nt	fn	language/interp		cases_are_complete	9be0e1f4
@@ -2751,6 +2751,7 @@ ahbn8w72	enum	cli		Part	290f33f5
 ahdyq776	op	language/sema	cmk286th	later_states	6757975c
 ahec8fjf	op	language/base	3x3f0qqg	unread	10c6fa60
 ahmrwahh	section	language/lang_base		codes_and_weight	a2facb69
+ahqkraaa	rule	language/interp	3eq02tmg	each_owned_record_is_one_edge_below	37ab767a
 ahsf0mqm	fn	language/check		is_later	f4a9cd21
 ahsktab5	rule	language/derive		a_field_is_walked_or_says_why_not	75ef11f7
 ahz9d4wf	rule	language/compare	hh35aqtq	kept_says_the_same_of_whole_numbers	a27dd80c
@@ -4072,7 +4073,7 @@ fmysv8wj	fn	language/terms		has_constant_output_match	9198d12e
 fmz2gz3x	fn	language/types		field_of	bfbeda3c
 fnfjdh17	rule	language/edits	qsf3y6gf	written_leaves_eight_letters_to_the_design	7f9487d3
 fngfjkh0	case	language/prove	47fr7wxw		76bfadb1
-fnj7bak3	op	language/lang_base	zad8cfyf	into_iter	57bdb4a0
+fnj7bak3	op	language/lang_base	zad8cfyf	into_iter	e3edf407
 fnqs1337	record	language/solve		Model	626017f7
 fnsqe62w	fn	language/edits		key_after_fmt	a2d3928f
 fnvmapmt	case	language/deliverables	nq07p17n		444514e4
@@ -6650,6 +6651,7 @@ sdwjy4ee	rule	language/edits		r_fmt_writes_nothing_while_a_file_does_not_read	84
 sdwqqf7k	section	docs		the_pages	a2facb69
 sdx4689r	fn	language/types		any_part_apart	0f782a3c
 sdxagcjp	section	language/types		types_whose_values_are_listed	a2facb69
+se3fgjcc	rule	language/interp	sz2tb7he	a_union_leads_to_both_fields_it_joins	c26499b5
 se4rkw0q	rule	language/edits	qgxcjwcv	fits_a_named_node_and_an_unnamed_one_apart	e38e4cfe
 sefaghz6	op	language	x4t569z6	sameness	e5463ca4
 seje017g	rule	foundation/os	tdrkzcj8	r_one_more_removal_waits	ede8f786
@@ -8154,6 +8156,7 @@ z8w8nz4v	op	language/base	7qe1v01q	in_repo	0a746dcb
 z91g6eeg	case	language/terms	4m6z5szx		ba57ca38
 z91mrft5	op	language/interp	qk9gw1z6	first_from	721c0d57
 z93dj2rf	section	language/solve		solve_building	a2facb69
+z94h9efe	rule	language/edits	7acrrdvn	changes_lists_each_part_that_differs	9665d78c
 z99qv7zm	case	language	pq2kfmnf		fbb4324f
 z9b984nw	case	language/terms	n7xrd638		959dea16
 z9jr74v3	fn	language/base		literal	a467b584

@@ -321,14 +321,11 @@ pub fn distance[T](a: list[T], b: list[T]) → NonNeg ∈ NonNeg where (
   )
 )
 
-pub fn closest(name: list[text], candidates: list[list[text]]) → list[NonNeg] ∈ list[NonNeg] where (
-  sets.distinct(self)
-  ∧ (
-    ∀ at ∈ 0 .. length(candidates) - 1
-    · at ∈ self ⇔ is_nearest(name, candidates, nth(candidates, at))
-  )
-  ∧ (∀ at ∈ self · 0 ≤ at ∧ at < length(candidates))
-  ∧ (∀ a, b ∈ self · sets.precedes(self, a, b) ⇒ a < b)
+pub fn closest(name: list[text], candidates: list[list[text]]) → list[NonNeg] = (
+  each at ∈ 0 .. length(candidates) - 1
+  where is_nearest(name, candidates, nth(candidates, at))
+  by at
+  · at
 )
 
 fn is_nearest(name: list[text], candidates: list[list[text]], held: list[text]?) → bool = (
