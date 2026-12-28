@@ -217,8 +217,7 @@ pub opaque record NameWord { word: (text where is_name_word(self)) }
   pub op from_job(job: JobHash) → NameWord ∈ NameWord where self.word = job.word()
   pub op dashed(self, next: NameWord) → NameWord
     rule a_dash_parts_the_two must then result.word = self.word ++ "-" ++ next.word
-  pub op as_branch(self) → BranchName
-    rule the_branch_of_the_same_text must then result.name = self.word
+  pub op as_branch(self) → BranchName = BranchName { name = self.word }
 
 fn is_name_word(raw: text) → bool = (
   raw ≠ ""

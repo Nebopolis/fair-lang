@@ -92,16 +92,12 @@ pub interface TypedText[R]
 pub record CitedText[R = Cited] { pieces: list[Piece[R]] } where joined(pieces) = pieces
   provides TypedText[R]
     op render = this.pieces
-  pub op text(self, added: text) → CitedText[R]
-    rule it_adds_text must then result.pieces = joined(self.pieces ++ text_piece(added))
-  pub op cite(self, to: R) → CitedText[R]
-    rule it_adds_a_reference must then result.pieces = self.pieces ++ [Piece.ref { to }]
-  pub op `then`(self, more: TypedText[R]) → CitedText[R]
-    rule it_adds_each_piece must then result.pieces = joined(self.pieces ++ more.render())
-  pub op refit(self, each_text: Retell, room: NonNeg) → CitedText[R]
-    rule it_retells_each_text_and_stops_where_the_room_ends must then (
-      result.pieces = fitted(retold(self.pieces, each_text), room)
-    )
+  pub op text(self, added: text) → CitedText[R] = whole_text(self.pieces ++ text_piece(added))
+  pub op cite(self, to: R) → CitedText[R] = whole_text(self.pieces ++ [Piece.ref { to }])
+  pub op `then`(self, more: TypedText[R]) → CitedText[R] = whole_text(self.pieces ++ more.render())
+  pub op refit(self, each_text: Retell, room: NonNeg) → CitedText[R] = whole_text(
+    fitted(retold(self.pieces, each_text), room)
+  )
 
 pub interface Retell
   op tell(text) → text
@@ -118,12 +114,19 @@ fn text_piece[R](text: text) → list[Piece[R]] = match text | "" → [] | _ →
 fn joined[R](pieces: list[Piece[R]]) → list[Piece[R]]
   | [] → []
   | [@piece, ...@rest] → put_first(piece, joined(rest))
+  rule what_follows_the_first_is_joined_too must when result = pieces then (
+    match pieces | [] → true | [_, ...@rest] → joined(rest) = rest
+  )
+  rule nothing_is_left_to_join must then joined(result) = result
+    via holds_by { rules = { put_first.what_is_joined_stays_so } }
 
 fn put_first[R](piece: Piece[R], rest: list[Piece[R]]) → list[Piece[R]]
   | Piece.text { text = @a }, [Piece.text { text = @b }, ...@more] → (
     [Piece.text { text = a ++ b }] ++ more
   )
   | _, _ → [piece] ++ rest
+  rule what_is_joined_stays_so must when joined(rest) = rest then joined(result) = result
+    via holds_by { rules = { joined.what_follows_the_first_is_joined_too } }
 
 fn fitted[R](pieces: list[Piece[R]], room: int) → list[Piece[R]]
   | [], _ → []

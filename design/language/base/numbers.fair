@@ -33,7 +33,7 @@ pub record ShortHash { hex: (text where is_hex(self, 8)) }
     ∧ (raw = "a" ⇒ self.hex = "d228cb69")
     ∧ (raw = "hello" ⇒ self.hex = "e3e1efd5")
   )
-  pub op top(digest: Digest) → ShortHash ∈ ShortHash where starts_with(digest.hex, self.hex)
+  pub op top(digest: Digest) → ShortHash = ShortHash { hex = strings.head(digest.hex, 8) }
   pub op parse(raw: text) → Result[ShortHash, Unparsed] = read_as(
     raw,
     "short hash",
