@@ -30,7 +30,11 @@
 //! are equal, and a member of a set an operation makes (a union, an
 //! intersection, a difference, the members written or a range of ints) is
 //! what the operation says. Against a model, a value such a set has that
-//! the search holds in no set of its class is stated a member of it.
+//! the search holds in no set of its class is stated a member of it. The
+//! fact names the value by a term that has it where there is one. In a
+//! range that is an input, a place where two sequences differ, or a place
+//! at which a sequence is read that an `every` over the range reads at its
+//! member, and else the number.
 //!
 //! A question is decided where the search ends with no model, or with a
 //! model no leaf differs in. That is every question whose bodies name no
@@ -49,7 +53,7 @@ use fair_base::OutOfRange;
 use crate::answer::{Checked, Limit, Unanswered, Unknown};
 use crate::axiom::{Axiom, Holder, OpSet};
 use crate::model::{Eval, Reader, Valuation};
-use crate::store::head::{SetOp, Symbol};
+use crate::store::head::{SeqOp, SetOp, Symbol};
 use crate::store::node::{Chosen, EqualityLeaf, Node};
 use crate::store::sort::held::Sort;
 use crate::store::sort::{BoolS, SortForm, TermId};
@@ -225,6 +229,10 @@ pub(crate) struct Sets {
     universe_done: HashSet<(TermId, TermId)>,
     /// The sets an operation makes in the tree.
     made: Vec<OpSet>,
+    /// The sequences in the tree read at each int.
+    places: HashMap<TermId, Vec<TermId>>,
+    /// The sequences an `every` over the set reads at its member.
+    read_at: HashMap<TermId, Vec<TermId>>,
 }
 
 impl Sets {
@@ -249,6 +257,19 @@ impl Sets {
                     inner: set,
                     outer,
                 });
+            }
+        }
+        if store.sort(var) == Sort::INT {
+            let (mut seen, mut next) = (HashSet::from([body]), vec![body]);
+            while let Some(part) = next.pop() {
+                if let Some((SeqOp::At, &[seq, place])) = store.seq_app(part)
+                    && place == var
+                    && store.get(seq).free.is_empty()
+                {
+                    self.read_at.entry(set).or_default().push(seq);
+                }
+                let parts = Store::<K>::parts(&store.get(part).node);
+                next.extend(parts.into_iter().filter(|&part| seen.insert(part)));
             }
         }
     }
@@ -345,6 +366,9 @@ impl Enters for Sets {
         {
             self.facts.push(Axiom::OpMember { member, set });
         }
+        if let Some((SeqOp::At, &[seq, place])) = store.seq_app(t) {
+            self.places.entry(place).or_default().push(seq);
+        }
         if let Symbol::Set(op) = head {
             self.made.push(OpSet {
                 set: t,
@@ -401,11 +425,23 @@ impl Reads for Sets {
     }
 }
 
-/// A term that has `value`, a value the set `made` has: a member written, a
-/// member of an operand, or for a range a non-constant integer term in the
-/// model with that value so symbolic indices are tried before concrete ints.
+/// Whether every range is tried at the int `t` where it holds its value: an
+/// input, or the place where two sequences differ.
+fn names_a_place<K: Clone + Eq + Hash>(store: &Store<K>, t: TermId) -> bool {
+    let Node::Own(own) = &store.get(t).node else {
+        return false;
+    };
+    let same = |of: TermId| match &store.get(of).node {
+        Node::Same(same) => Some(same.sides().0),
+        _ => None,
+    };
+    let differ = own.fails_witness_of().and_then(same);
+    !own.is_witness() || differ.is_some_and(|side| store.element_sort(side).is_some())
+}
+
+/// A term that has `value`, a value the set `made` has: a member written or a
+/// member of an operand. A range names none.
 fn holding<K: Clone + Eq + Hash>(
-    store: &Store<K>,
     held: &Reader<'_, K>,
     of: &impl Fn(TermId) -> BTreeMap<Value, TermId>,
     made: &OpSet,
@@ -415,11 +451,7 @@ fn holding<K: Clone + Eq + Hash>(
         SetOp::Listed(_) => {
             (made.args.iter().copied()).find(|&x| held.held(x).as_ref() == Ok(value))
         }
-        SetOp::Range(_) => (held.terms()).find(|&t| {
-            store.sort(t) == Sort::INT
-                && matches!(&store.get(t).node, Node::Own(own) if !own.is_witness())
-                && held.held(t).as_ref() == Ok(value)
-        }),
+        SetOp::Range(_) => None,
         SetOp::Combined(_) => (made.args.iter()).find_map(|&from| of(from).get(value).copied()),
     }
 }
@@ -752,8 +784,32 @@ impl Sets {
             {
                 continue;
             }
+            let range = matches!(set.op, SetOp::Range(_));
+            let ints = held
+                .terms()
+                .filter(|&t| range && store.sort(t) == Sort::INT);
+            let mut named: BTreeMap<Value, TermId> = BTreeMap::new();
+            for t in ints.filter(|&t| !store.is_constant(t)) {
+                let Ok(value) = held.held(t) else { continue };
+                if !values.contains(&value) {
+                    continue;
+                }
+                if !names_a_place(store, t) {
+                    if self.is_read_at(held, set.set, t) {
+                        named.entry(value).or_insert(t);
+                    }
+                    continue;
+                }
+                if !(self.inside.iter()).any(|i| i.set == set.set && i.member == t) {
+                    out.push(Differs::Missing {
+                        set: set.clone(),
+                        member: Holder::Term(t),
+                    });
+                }
+                named.insert(value, t);
+            }
             for value in values.iter().filter(|v| !have.contains(v)) {
-                let member = holding(store, held, of, set, value);
+                let member = (named.get(value).copied()).or_else(|| holding(held, of, set, value));
                 let member = match (member, value.as_int()) {
                     (Some(member), _) => Holder::Term(member),
                     (None, Some(n)) => Holder::Int(n),
@@ -763,35 +819,6 @@ impl Sets {
                     set: set.clone(),
                     member,
                 });
-            }
-            if matches!(set.op, SetOp::Range(_)) {
-                for t in held.terms() {
-                    if store.sort(t) == Sort::INT
-                        && matches!(
-                            &store.get(t).node,
-                            Node::Own(own)
-                                if !own.is_witness()
-                                    || own.fails_witness_of().is_some_and(|of| {
-                                        matches!(
-                                            &store.get(of).node,
-                                            Node::Same(same)
-                                                if store.element_sort(same.sides().0).is_some()
-                                        )
-                                    })
-                        )
-                        && let Ok(val) = held.held(t)
-                        && values.contains(&val)
-                        && !self
-                            .inside
-                            .iter()
-                            .any(|i| i.set == set.set && i.member == t)
-                    {
-                        out.push(Differs::Missing {
-                            set: set.clone(),
-                            member: Holder::Term(t),
-                        });
-                    }
-                }
             }
             for (value, member) in of(set.set) {
                 if !values.contains(&value) {
@@ -803,6 +830,24 @@ impl Sets {
             }
         }
         Ok(())
+    }
+
+    /// Whether a sequence is read at the int `t` that an `every` over the
+    /// range `set` reads at its member. What holds at every place then meets
+    /// what is said of that place by the place's own name, which the next
+    /// model may give another number.
+    fn is_read_at<K: Clone + Eq + Hash>(
+        &self,
+        held: &Reader<'_, K>,
+        set: TermId,
+        t: TermId,
+    ) -> bool {
+        match (self.places.get(&t), self.read_at.get(&set)) {
+            (Some(there), Some(every)) => {
+                (there.iter()).any(|&a| every.iter().any(|&b| a == b || held.one(a, b)))
+            }
+            _ => false,
+        }
     }
 
     /// Has the search try the opaque `witness` first as each of `members`,

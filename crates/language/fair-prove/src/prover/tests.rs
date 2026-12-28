@@ -1619,3 +1619,45 @@ fn counts_filters_and_images_of_one_set_compare_by_size() {
         [Decision::Holds, Decision::Holds, Decision::Breaks]
     );
 }
+
+#[test]
+fn what_holds_of_each_element_of_a_list_holds_of_the_list_made_of_it() {
+    let text = "# fair\n\
+        record Named { name: text, words: list[text] }\n\
+        fn longer(held: list[list[text]]) → list[list[text]] = each one ∈ held · one ++ [\"x\"]\n\
+        \x20\x20rule r_none_is_empty must then ∀ one ∈ result · one ≠ []\n\
+        \x20\x20rule r_each_has_two must then ∀ one ∈ result · length(one) ≥ 2\n\
+        fn worded(held: list[Named], name: text, word: text) → list[Named] = (\n\
+        \x20\x20each one ∈ held\n\
+        \x20\x20· match one.name = name | true → Named { ...one, words = one.words ++ [word] } | false → one\n\
+        )\n\
+        \x20\x20rule r_none_is_wordless must when (∀ one ∈ held · one.words ≠ []) then ∀ one ∈ result · one.words ≠ []\n\
+        \x20\x20rule r_names_stay must then names(result) = names(held)\n\
+        fn names(held: list[Named]) → list[text] = each one ∈ held · one.name\n\
+        fn added(held: list[Named], name: text, word: text) → list[Named] = (\n\
+        \x20\x20match name ∈ (each one ∈ held · one.name)\n\
+        \x20\x20| false → held ++ [Named { name, words = [word] }]\n\
+        \x20\x20| true → worded(held, name, word)\n\
+        )\n\
+        \x20\x20rule r_still_none_is_wordless must when (∀ one ∈ held · one.words ≠ []) then ∀ one ∈ result · one.words ≠ []\n";
+    let design = fixture::design(&[("a/x.fair", text)]);
+    let prover = Prover::over(&design.interpreted);
+    let decided: Vec<(&str, Decision)> = (design.model().declared_by_design::<kind::Rule>())
+        .map(|rule| {
+            let under = rule.for_inputs().expect("each stands under a function");
+            let decided = prover.decide(Goal::from(ForInputs::from(under)));
+            let decision = decided.expect("each decides cleanly").decision();
+            (rule.name().as_str(), decision)
+        })
+        .collect();
+    assert_eq!(
+        decided,
+        [
+            ("r_none_is_empty", Decision::Holds),
+            ("r_each_has_two", Decision::Breaks),
+            ("r_none_is_wordless", Decision::Holds),
+            ("r_names_stay", Decision::Holds),
+            ("r_still_none_is_wordless", Decision::Holds),
+        ]
+    );
+}
