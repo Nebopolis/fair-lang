@@ -479,7 +479,7 @@ impl<'a> Elab<'_, 'a> {
         Some(member)
     }
 
-    fn asked_map(&mut self, hint: Option<OpenTy>) -> Option<(OpenTy, OpenTy)> {
+    pub(super) fn asked_map(&mut self, hint: Option<OpenTy>) -> Option<(OpenTy, OpenTy)> {
         let asked = self.peel(hint?);
         let (_, key, value) = self.types.tables().1.ty(asked).map_arm()?;
         Some((key, value))
@@ -2283,16 +2283,10 @@ impl<'a> Elab<'_, 'a> {
                 let closed = self.types.tables().1.find_var(hint, &|_| true).is_none();
                 let typed = !closed && self.asks_type(hint) && self.as_type(*arg).is_some();
                 let peeled = self.peel(hint);
-                let list_binder = !closed
-                    && arg.is_binder()
-                    && self
-                        .types
-                        .tables()
-                        .1
-                        .ty(peeled)
-                        .element()
-                        .is_some_and(|(kind, _)| !kind.is_set());
-                let hint = (closed || typed || list_binder).then_some(hint);
+                let wanted = self.types.tables().1.ty(peeled);
+                let is_list = wanted.element().is_some_and(|(kind, _)| !kind.is_set());
+                let gathered = arg.is_binder() && (is_list || wanted.map_arm().is_some());
+                let hint = (closed || typed || gathered).then_some(hint);
                 let term = match by.get(place) {
                     Some(by) => self.asked_by(*by, |elab| elab.infer(*arg, hint)),
                     None => self.infer(*arg, hint),

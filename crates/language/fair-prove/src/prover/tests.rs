@@ -566,6 +566,47 @@ fn prover_proves_and_refutes_rules_over_non_empty_map_literals() {
 }
 
 #[test]
+fn a_map_built_over_its_keys_is_read_as_the_pairs_it_is_built_of() {
+    let text = "# fair\n\
+        use std.sets\n\
+        fn named(held: map[text, path], alias: text, dir: path) → map[text, path] = (each n ∈ sets.keys(held) ∪ { alias } · (n, match n = alias | true → dir | false → lookup(held, n)))\n\
+        \x20\x20rule r_there must then lookup(result, alias) = dir\n\
+        \x20\x20rule r_others_stay must then ∀ n ∈ text · n ≠ alias ⇒ lookup(result, n) = lookup(held, n)\n\
+        \x20\x20rule r_not_as_before must then lookup(result, alias) = lookup(held, alias)\n\
+        fn kept(m: map[text, int]) → map[text, int] = each k ∈ sets.keys(m) where k ≠ \"\" · (k, lookup(m, k))\n\
+        \x20\x20rule r_filtered must then lookup(result, \"\") = none\n\
+        \x20\x20rule r_same must when \"\" ∉ sets.keys(m) then result = m\n\
+        \x20\x20rule r_not_same must then result = m\n\
+        fn over_two(m: map[text, int]) → map[text, int] = each k ∈ { \"a\", \"b\" } · (k, lookup(m, k))\n\
+        \x20\x20rule r_none_is_left_out must then \"a\" ∈ sets.keys(result) ⇔ lookup(m, \"a\") ≠ none\n\
+        \x20\x20rule r_not_each_is_there must then \"a\" ∈ sets.keys(result)\n\
+        fn doubled(n: int) → map[ratio, ratio] = each i ∈ 1 .. n · (i, i + i)\n\
+        \x20\x20rule r_in_the_range must when n ≥ 3 then lookup(result, 3) = 6\n\
+        \x20\x20rule r_past_the_range must then lookup(result, n + 1) = none\n\
+        const built: map[text, int] = each k ∈ { \"a\", \"bb\", \"ccc\" } where k ≠ \"bb\" · (k, length(k))\n\
+        rule r_computed must then sets.keys(built) = { \"a\", \"ccc\" } ∧ lookup(built, \"ccc\") = 3\n";
+    let design = fixture::design(&[("a/x.fair", text)]);
+    let prover = Prover::over(&design.interpreted);
+    let mut breaks = Vec::new();
+    for rule in design.model().declared_by_design::<kind::Rule>() {
+        let goal = match rule.for_inputs() {
+            Some(under) => Goal::from(ForInputs::from(under)),
+            None => Goal::from(Holds { rule }),
+        };
+        let decided = prover.decide(goal).expect("each rule decides cleanly");
+        match decided.decision() {
+            Decision::Holds => {}
+            Decision::Breaks => breaks.push(rule.name().as_str().to_owned()),
+            other => panic!("{} is {other:?}", rule.name().as_str()),
+        }
+    }
+    assert_eq!(
+        breaks,
+        ["r_not_as_before", "r_not_same", "r_not_each_is_there"]
+    );
+}
+
+#[test]
 fn empty_map_in_sum_still_enforces_map_arm_refinement_obligation() {
     use crate::Meets;
 

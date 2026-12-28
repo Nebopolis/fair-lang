@@ -12,6 +12,28 @@ pub fn counted(truths: list[Result[bool, NoValue]]) → Result[Value, NoValue] =
   | @why → Result.err { error = why }
 )
 pub fn imaged(values: list[Value]) → Value = ValueOf.set { items = sets.set_of(values) }
+record Entry { key: Value, held: Value }
+fn entry_of(pair: Value) → Entry?
+  | tuple { items = [@key, @held] } → Entry { key, held }
+  | _ → none
+pub fn mapped(pairs: list[Value], at: NodeRef) → Result[Value, NoValue] = (
+  match flatten(each pair ∈ pairs · match entry_of(pair) | none → [] | @entry → [entry])
+  | @entries when length(entries) = length(pairs) → Result.ok {
+    value = ValueOf.map {
+      pairs = (
+        each key ∈ (each entry ∈ sets.set_of(entries) · entry.key)
+        where held_at(entries, key) ≠ ValueOf.absent
+        · MapPair { key, value = held_at(entries, key) }
+      )
+    }
+  }
+  | _ → Result.err { error = NoValue.outside { at } }
+)
+fn held_at(entries: list[Entry], key: Value) → Value = (
+  match first(each entry ∈ entries where entry.key = key · entry.held)
+  | none → ValueOf.absent
+  | @held → held
+)
 fn first_untold(truths: list[Result[bool, NoValue]]) → NoValue?
   | [] → none
   | [err { error = @why }, etc] → why

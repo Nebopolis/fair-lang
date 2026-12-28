@@ -81,7 +81,8 @@ enum Form =
     binding: Binding,
     names: (int where self > 0),
     over_a_list: bool,
-    list_asked: bool,
+    asked: GatherAsked,
+    pairs_its_name: bool,
     member: OpenTy,
     parts: list[Term]
   }
@@ -93,12 +94,16 @@ fn reading(form: Form) → Term
   | Form.made { @arms } → made_of_the_arm_that_fits(arms)
   | Form.cases { @asked, @tests, @values, @cases } → match_read(asked, tests, values, cases)
   | Form.compared { @left, @right } → compared(left, right)
-  | Form.binder { @binding, @names, @over_a_list, @list_asked, @member, @parts } → (
-    match cause(parts) ≠ none ∨ (binder_stands(binding, names) ∧ folds(binding, member))
-    | true → built(
-      parts,
-      read_as(type_given(binder_gives(binding, over_a_list, list_asked), member))
+  | Form.binder { @binding, @names, @over_a_list, @asked, @pairs_its_name, @member, @parts } → (
+    match (
+      cause(parts) ≠ none
+      ∨ (
+        binder_stands(binding, names)
+        ∧ folds(binding, member)
+        ∧ is_keyed(binding, asked, pairs_its_name)
+      )
     )
+    | true → built(parts, read_as(type_given(binder_gives(binding, over_a_list, asked), member)))
     | false → broken(binder_fault(binding), parts)
   )
   | Form.plain { @parts, @ty } → built(parts, read_as(ty))

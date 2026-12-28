@@ -2669,6 +2669,26 @@ pub fn imaged(values: impl IntoIterator<Item = Value>) -> Value {
     Value::Set(values.into_iter().collect())
 }
 
+/// The map of the pairs a binder's body gives of the members it kept, without each whose
+/// value is `none`.
+///
+/// # Errors
+/// A value is no pair.
+pub fn mapped(pairs: impl IntoIterator<Item = Value>, at: NodeRef) -> Result<Value, NoValue> {
+    let mut entries = std::collections::BTreeMap::new();
+    for pair in pairs {
+        let Value::Tuple(parts) = pair else {
+            return Err(NoValue::Outside(at));
+        };
+        let parts = <Box<[Value; 2]>>::try_from(parts).map_err(|_| NoValue::Outside(at))?;
+        let [key, held] = *parts;
+        if !matches!(held, Value::None) {
+            entries.entry(key).or_insert(held);
+        }
+    }
+    Ok(Value::Map(entries))
+}
+
 /// Whether an extremum picks the least or greatest value.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Diagnosed, Leaf)]
 pub enum ExtremeOrder {
