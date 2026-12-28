@@ -607,6 +607,53 @@ fn a_map_built_over_its_keys_is_read_as_the_pairs_it_is_built_of() {
 }
 
 #[test]
+fn the_one_member_reads_back_what_it_was_written_as_and_two_break_it() {
+    use crate::Meets;
+
+    let text = "# fair\n\
+        record slot { raw: text }\n\
+        \x20\x20op word(self) → text = \"slot:\" ++ self.raw\n\
+        fn parse(raw: text) → slot? = the s ∈ slot where s.word() = raw\n\
+        rule r_reads_back must then ∀ s ∈ slot · parse(s.word()) = s\n\
+        rule r_is_of_the_word must then ∀ raw ∈ text · (match parse(raw) | none → true | @s → s.word() = raw)\n\
+        fn beneath(dir: text, whole: text) → text? = the rest ∈ text where dir ++ \"/\" ++ rest = whole\n\
+        rule r_splits must then ∀ dir, rest ∈ text · beneath(dir, dir ++ \"/\" ++ rest) = rest\n\
+        record row { id: int, name: text }\n\
+        fn row_at(rows: set[row], id: int) → row? = the r ∈ rows where r.id = id\n\
+        rule r_none_only_where_none_is must then ∀ rows ∈ set[row] · ∀ id ∈ int · row_at(rows, id) = none ⇔ ¬ (∃ r ∈ rows · r.id = id)\n";
+    let design = fixture::design(&[("a/x.fair", text)]);
+    let prover = Prover::over(&design.interpreted);
+    for rule in design.model().declared_by_design::<kind::Rule>() {
+        let decided = prover.decide(Goal::from(Holds { rule }));
+        let decided = decided.expect("each rule decides cleanly");
+        assert_eq!(
+            decided.decision(),
+            Decision::Holds,
+            "{}",
+            rule.name().as_str()
+        );
+    }
+    let mut ones = Vec::new();
+    for obligation in design.model().obligations() {
+        if obligation.is_of_the_one() {
+            let decided = prover.decide(Goal::from(Meets { obligation }));
+            let decided = decided.expect("whether one is so decides cleanly");
+            let words = fair_base::Plainly(&decided.words()).to_string();
+            ones.push((decided.decision(), words));
+        }
+    }
+    let [parse, beneath, (row_at, said)] = &ones[..] else {
+        panic!("each `the` asks once whether one is so: {ones:?}");
+    };
+    assert_eq!((parse.0, beneath.0), (Decision::Holds, Decision::Holds));
+    assert_eq!(*row_at, Decision::Breaks);
+    assert!(
+        said.starts_with("`the` gives one member, and more than one is so: {"),
+        "{said}"
+    );
+}
+
+#[test]
 fn empty_map_in_sum_still_enforces_map_arm_refinement_obligation() {
     use crate::Meets;
 

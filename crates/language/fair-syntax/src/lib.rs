@@ -57,7 +57,7 @@ pub use draft::Lines;
 pub use draft::{Draft, PutAt, TopRun};
 pub use expression::{
     CollectionKind, Construct, Expr, ExtremeBy, Extremum, HoleBound, Item, Key, MapEntry, Quant,
-    QuantFold, Ranged, ValueExpr, ValueHole,
+    QuantFold, Ranged, TheOne, ValueExpr, ValueHole,
 };
 pub use fold::{
     BodyFold, ComponentFold, DeclFold, DefFold, EnumChildFold, ExprFold, ExprForm, FieldPatFold,

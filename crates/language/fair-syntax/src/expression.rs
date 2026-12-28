@@ -72,6 +72,8 @@ pub(crate) enum ExprKind {
     Binder(BinderExpr),
     /// The member of a set that is least or greatest by its keys.
     Keyed(ExtremeBy),
+    /// `the x ∈ S where P`: the one member of a set that a condition holds of.
+    The(TheOne),
     /// A choice between values by cases.
     Match(MatchExpr),
 }
@@ -711,6 +713,28 @@ rule! {
         .is::<Ranged>()
 }
 
+/// The one member of a set that a condition holds of, after `the`: `x ∈ S where P`.
+#[derive(Clone, PartialEq, Eq, Debug, Diagnosed, Build, Walk)]
+#[build(store = Store)]
+pub struct TheOne {
+    /// The name bound to a member.
+    pub(crate) var: Id<Name>,
+    /// The set or the type it is of.
+    pub(crate) set: Id<Expr>,
+    /// The condition.
+    pub(crate) filter: Id<Expr>,
+}
+
+rule! {
+    /// The one member a condition holds of. Its `where` is always written, since one that
+    /// follows it may be another's.
+    pub(crate) TheOneRule in Store = "ONE": TheOne => Ident
+        .skip(mark(Punct::In))
+        .then(range())
+        .then(word(Kw::Where).before(Hole::<ImplRule>::new()).turn())
+        .is::<TheOne>()
+}
+
 /// A quantifier over the members of a set: `∀ x ∈ S where P · E`.
 #[derive(Clone, PartialEq, Eq, Debug, Diagnosed, Build, Walk)]
 #[build(store = Store)]
@@ -767,6 +791,8 @@ pub(crate) enum BinderForm {
         .then(ranged())
         .then(ExtremeBodyShape))]
     Extreme(((Extreme, Ranged), ExtremeBody)),
+    #[arm(word(Kw::The).before(Hole::<TheOneRule>::new()))]
+    The(TheOne),
 }
 
 /// A choice between values: `match E | p → a | q → b`.
@@ -898,6 +924,7 @@ tiers! {
     (Expr(ExprKind::Within(exprs::Within { bound, of }))) <=> (Tier::Loose(LooseForm::Within((bound, of)))),
     (Expr(ExprKind::Match(form))) <=> (Tier::Loose(LooseForm::Match(form))),
     (Expr(ExprKind::Keyed(ExtremeBy { which, over, keys }))) <=> (Tier::Loose(LooseForm::Binder(BinderForm::Extreme(((which, over), ExtremeBody::By(keys)))))),
+    (Expr(ExprKind::The(one))) <=> (Tier::Loose(LooseForm::Binder(BinderForm::The(one)))),
     // Only `min` and `max` are written before their keys, so a binder of
     // either takes the arm that may take keys.
     ; tier:

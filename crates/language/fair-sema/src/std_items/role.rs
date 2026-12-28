@@ -92,6 +92,9 @@ pub enum ModelRole {
     /// The effect that sends a value along the flows from its component.
     #[role(effect)]
     Send,
+    /// The function that gives the one member of a set, which `the x ∈ S where P` calls.
+    #[role(fn)]
+    TheOne,
     /// The moment of the step being taken.
     #[role(var)]
     Now,

@@ -145,6 +145,8 @@ pub struct Vocab {
     pub(crate) now: VarId,
     /// The effect that sends a value along the flows from its component.
     pub(crate) send: EffectId,
+    /// The function that gives the one member of a set.
+    pub(crate) the_one: FnId,
     /// The mark of a record that is an attribute type, with its fields.
     pub(crate) attr: AttrRoles,
     /// The mark of an effect whose call steps a machine, with its fields.
@@ -259,6 +261,7 @@ impl Vocab {
         Ok(Vocab {
             now: ModelRole::now(&model),
             send: ModelRole::send(&model),
+            the_one: ModelRole::the_one(&model),
             attr,
             step_of,
             rests: ModelRole::rests(&model),

@@ -40,6 +40,7 @@ enum Kw =
   | `sum`
   | `min`
   | `max`
+  | `the`
   | `by`
   | `desc`
   | `where`

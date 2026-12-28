@@ -8,7 +8,7 @@ use fair_names::symbols::Group as _;
 use fair_names::symbols::forms::{FormLocal, ValueForm};
 use fair_syntax::{
     Expr, ExtremeBy, Extremum, HoleBoundFold, InStore, InlineParts, Key, Node, NodeRef, Quant,
-    QuantFold, Ranged, ValueHole,
+    QuantFold, Ranged, TheOne, ValueHole,
 };
 use fair_terms::{AskHow, Binding, Building, BuiltLocal, Cond, Domain, Fact, HoleLimit};
 use fair_types::codes::TypesCode;
@@ -157,7 +157,16 @@ impl<'a> Elab<'_, 'a> {
     }
 
     fn ranged(&mut self, over: InStore<'a, Ranged>) -> RangeRead {
-        let (domain, member, mut parts) = match self.domain(over.set(), ()).1 {
+        self.members(over.vars(), (over.set(), over.filter()))
+    }
+
+    /// Each of `vars` bound to a member of `set` that `filter` holds of.
+    fn members(
+        &mut self,
+        written: impl Iterator<Item = Node<'a, Name>>,
+        (set, filter_written): (Node<'a, Expr>, Option<Node<'a, Expr>>),
+    ) -> RangeRead {
+        let (domain, member, mut parts) = match self.domain(set, ()).1 {
             Ok(read) => read,
             Err(failed) => {
                 let why = self.cause(&[failed]);
@@ -169,7 +178,7 @@ impl<'a> Elab<'_, 'a> {
             }
         };
         let (mut vars, mut binds, mut names) = (Vec::new(), Vec::new(), Vec::new());
-        for var in over.vars() {
+        for var in written {
             let node = var.at();
             let name = var.name().clone();
             let (local, declares) = self.local(&name, member, LocalKind::Binder, node);
@@ -181,7 +190,7 @@ impl<'a> Elab<'_, 'a> {
         let among = |local: &BuiltLocal| Fact::Member(*local, domain);
         let mut facts: Vec<InferFact> = vars.iter().map(among).collect();
         let mut filter = None;
-        if let Some(written) = over.filter() {
+        if let Some(written) = filter_written {
             let (term, bound) = self.scoped(binds.clone(), facts.clone(), |elab| {
                 elab.tested(|elab| elab.check(written, truth))
             });
@@ -351,6 +360,37 @@ impl<'a> Elab<'_, 'a> {
         );
         self.named(term, over.names);
         term
+    }
+
+    /// `the x ∈ S where P`: std's `the_one` of the members of S that P holds of.
+    pub(super) fn the(
+        &mut self,
+        at: NodeRef,
+        one: InStore<'a, TheOne>,
+        hint: Option<OpenTy>,
+    ) -> DraftTerm {
+        let of = (one.set(), Some(one.filter()));
+        let over = self.members(std::iter::once(one.var()), of);
+        let mut parts = over.parts;
+        let bound = over.vars.first().map(|var| self.read_local(at, *var));
+        let Some(body) = bound else {
+            let term = self.fail(error_code!(TypesCode::Form), at, "it binds no name", parts);
+            self.named(term, over.names);
+            return term;
+        };
+        parts.push(body);
+        if let Some(why) = self.cause(&parts) {
+            let term = self.broken(why, at, parts);
+            self.named(term, over.names);
+            return term;
+        }
+        let member = self.ty_of(body);
+        let ty = self.types.open_mut().set(member);
+        let ranges = (over.domain, over.filter, body);
+        let vars = over.vars.into();
+        let members = self.lower_binder_value(&parts, Binding::Each, vars, ranges, (ty, at));
+        self.named(members, over.names);
+        self.called_on(at, self.vocab.the_one(), members, hint)
     }
 
     pub(super) fn form_local(

@@ -49,6 +49,15 @@ fn a_builder_gives_a_map_where_one_is_asked_and_its_key_is_the_name_bound() {
 }
 
 #[test]
+fn the_one_member_is_optional() {
+    let text = "# fair\nfn at(s: set[int]) → int? = the n ∈ s where n > 1\nfn asked(s: set[int]) → int = the n ∈ s where n > 1\n";
+    assert_eq!(
+        design_errors(text),
+        ["a int is asked here, and this is a int?: it may be none"]
+    );
+}
+
+#[test]
 fn a_name_in_type_arguments_resolves_and_a_pub_line_names_only_pub_types() {
     let std = std();
     let text = "# fair\nrecord hidden {}\npub record open { h: list[hidden] }\nrecord shut { h: hidden }\nvar v: set[nothing]\n";

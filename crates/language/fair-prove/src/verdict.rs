@@ -14,7 +14,7 @@ use fair_interp::eval::Met;
 use fair_interp::interp::case::{Ran, Stuck};
 use fair_interp::interp::readback::{BreakingInputs, Clash, TakingParts};
 
-use crate::goal::{Goal, GoalForms, ReachGoal};
+use crate::goal::{Goal, GoalForms, Meets, ReachGoal};
 use crate::lower::{Fault, NoTerm, Source};
 use crate::profile::GoalProfile;
 
@@ -152,6 +152,9 @@ impl<'m> Decided<'m> {
             ),
             Verdict::Concluded(Concluded::Holds(_)) => CitedText::new().text("it holds"),
             Verdict::Undecided(why) => match &self.goal.0 {
+                GoalForms::Meets(asked) if asked.obligation.is_of_the_one() => CitedText::new()
+                    .text("not decided whether one member at most is so, as `the` asks: ")
+                    .then(&why.reason()),
                 GoalForms::Meets(asked) => CitedText::new()
                     .text("not decided whether a value keeps the refinement ")
                     .cite(asked.obligation.stated_by().path())
@@ -450,6 +453,19 @@ impl<'m> Evidence<'m> {
     }
 }
 
+/// That `shown` breaks what a type asks of the value of `asked`, in one sentence.
+fn broken_ask(asked: &Meets<'_>, shown: &CitedText<Cited>) -> CitedText<Cited> {
+    let of = CitedText::<Cited>::new();
+    if asked.obligation.is_of_the_one() {
+        return (of.text("`the` gives one member, and more than one is so: ")).then(shown);
+    }
+    (of.then(shown).text(" breaks the refinement "))
+        .cite(asked.obligation.stated_by().path())
+        .text(" states, which ")
+        .then(&asked.obligation.asked_by())
+        .text(" asks")
+}
+
 impl<'m> Witness<'m> {
     /// The break of `goal` in one sentence: the goal's own words around
     /// what shows it breaks, each design name cited.
@@ -488,14 +504,7 @@ impl<'m> Witness<'m> {
                     .text(" is no terminal state, and no transition leaves it")
                     .then(&shown),
             },
-            GoalForms::Meets(asked) => {
-                let stated = asked.obligation.stated_by();
-                (of.then(&shown).text(" breaks the refinement "))
-                    .cite(stated.path())
-                    .text(" states, which ")
-                    .then(&asked.obligation.asked_by())
-                    .text(" asks")
-            }
+            GoalForms::Meets(asked) => broken_ask(asked, &shown),
             GoalForms::ForInputs(asked) => {
                 if let Some(law) = asked.law() {
                     (of.text("the law "))
