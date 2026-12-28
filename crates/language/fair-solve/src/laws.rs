@@ -17,15 +17,12 @@ use std::hash::Hash;
 
 use crate::answer::{Checked, Limit, Unanswered, Unknown};
 use crate::axiom::Axiom;
-use crate::model::{Eval, Reader, Valuation};
 use crate::store::head::{Combine, DecimalOp, MapOp, Moving, SeqOp, SetOp, Symbol};
 use crate::store::node::{Node, forms};
 use crate::store::sort::TermId;
 use crate::store::sort::held::{AnySort, Family, Sort};
 use crate::store::term::Store;
-use crate::theory::{
-    Consistency, Enters, Levels, Lit, Refines, Steps, Theory, TheoryLeaf, Told, Var,
-};
+use crate::theory::{Consistency, Enters, Levels, Lit, Steps, Theory, TheoryLeaf, Told, Var};
 
 /// Head bucket for indexing E-matching trigger terms, matching `Store::one_head`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -285,199 +282,6 @@ impl Over<'_> {
     }
 }
 
-impl Over<'_> {
-    /// Each way a term matches a pattern of the law where equality in the model
-    /// stands for being one term: [`Over::bind`] at every term alike.
-    fn bind_alike<K: Clone + Eq + Hash>(
-        &self,
-        held: &Reader<'_, K>,
-        pattern: TermId,
-        term: TermId,
-        bound: Binding,
-        whole: bool,
-    ) -> Vec<Binding> {
-        let store = held.store();
-        if let Some(at) = self.vars.iter().position(|var| *var == pattern) {
-            let mut bound = bound;
-            return match bound.values.get(at).copied() {
-                Some(Some(value)) if held.one(value, term) => vec![bound],
-                Some(None)
-                    if store.unify(
-                        store.sort(pattern),
-                        store.sort(term),
-                        self.params,
-                        &mut bound.sorts,
-                    ) =>
-                {
-                    if let Some(slot) = bound.values.get_mut(at) {
-                        *slot = Some(term);
-                    }
-                    vec![bound]
-                }
-                _ => Vec::new(),
-            };
-        }
-        if store.get(pattern).free.is_empty() {
-            return if held.one(pattern, term) {
-                vec![bound]
-            } else {
-                Vec::new()
-            };
-        }
-        let mut out = Vec::new();
-        let alike: Vec<TermId> = if whole {
-            vec![term]
-        } else {
-            held.alike(term).collect()
-        };
-        let mut met: HashSet<Vec<Result<usize, TermId>>> = HashSet::new();
-        for term in alike {
-            let pairs: Vec<Vec<(TermId, TermId)>> =
-                match (&store.get(pattern).node, &store.get(term).node) {
-                    (Node::App(app), Node::App(applied))
-                        if store.one_head(app.head(), applied.head())
-                            && app.args().len() == applied.args().len() =>
-                    {
-                        let class = |t: &TermId| held.class(*t).ok_or(*t);
-                        if !met.insert(applied.args().iter().map(class).collect()) {
-                            continue;
-                        }
-                        vec![app.args().iter().copied().zip(applied.args().iter().copied()).collect()]
-                    }
-                    (Node::Product(product), Node::Product(factors)) => {
-                        let ((a, b), (x, y)) = (product.factors(), factors.factors());
-                        vec![vec![(a, x), (b, y)], vec![(a, y), (b, x)]]
-                    }
-                    _ => continue,
-                };
-            let mut bound = bound.clone();
-            if !store.unify(store.sort(pattern), store.sort(term), self.params, &mut bound.sorts) {
-                continue;
-            }
-            for pairs in pairs {
-                let mut each = vec![bound.clone()];
-                for (pattern, term) in pairs {
-                    each = (each.into_iter())
-                        .flat_map(|bound| self.bind_alike(held, pattern, term, bound, false))
-                        .collect();
-                }
-                out.extend(each);
-            }
-        }
-        out
-    }
-}
-
-/// An instance of a law the model breaks: its law's place in `laws`, and its
-/// generation.
-pub(crate) struct Missed {
-    instance: Instance,
-    place: usize,
-    generation: usize,
-}
-
-/// Laws are matched against the terms of the tree as they are written, and against a
-/// model up to the equalities it holds: each instance so matched that the model breaks
-/// is stated against it.
-impl Refines for Instances {
-    type Differs = Missed;
-
-    const ENDS: Unanswered = Unanswered::Withheld(Unknown::limit(Limit::Instances));
-
-    const BINDS: bool = true;
-
-    fn differs<K: Clone + Eq + Hash>(
-        &self,
-        store: &Store<K>,
-        held: &Reader<'_, K>,
-        model: &Valuation,
-    ) -> Result<Vec<Missed>, Unanswered> {
-        let mut eval = Eval::new(store, model);
-        let key = |one: &Instance| -> (TermId, Vec<Result<usize, TermId>>, Box<[Sort]>) {
-            let class = |t: &TermId| held.class(*t).ok_or(*t);
-            (one.law, one.values.iter().map(class).collect(), one.sorts.clone())
-        };
-        let mut done: HashSet<_> = self.done.iter().map(key).collect();
-        let generation = |t: TermId| self.generations.get(&t).copied().unwrap_or(0);
-        let mut out = Vec::new();
-        for (place, law) in self.laws.iter().enumerate() {
-            if !(self.said.told().iter()).any(|(one, holds)| *one == law.leaf && *holds) {
-                continue;
-            }
-            let over = Over {
-                params: law.law.params(),
-                vars: law.law.vars(),
-            };
-            for trigger in law.law.triggers() {
-                let start = Binding {
-                    values: vec![None; over.vars.len()],
-                    sorts: vec![None; over.params.len()],
-                };
-                let mut bindings = vec![(start, 0)];
-                for &pattern in trigger {
-                    let bucket = match TriggerKey::of_term(store, pattern) {
-                        Some(key) => self.by_key.get(&key).map_or(&[][..], Vec::as_slice),
-                        None => &self.terms,
-                    };
-                    let mut next = Vec::new();
-                    for (binding, deepest) in bindings {
-                        for &(_, term) in bucket {
-                            let grown = over.bind_alike(held, pattern, term, binding.clone(), true);
-                            let deepest = generation(term).max(deepest);
-                            next.extend(grown.into_iter().map(|one| (one, deepest)));
-                        }
-                    }
-                    bindings = next;
-                }
-                for (binding, deepest) in bindings {
-                    let generation = deepest + 1;
-                    if generation > law.law.unfolds().generations()
-                        || self.done.len() + out.len() >= MOST_INSTANCES
-                    {
-                        continue;
-                    }
-                    let Some(instance) = binding.instance(law.leaf, over.params) else {
-                        continue;
-                    };
-                    if !done.insert(key(&instance)) {
-                        continue;
-                    }
-                    if over.params.is_empty() {
-                        let at = (over.vars.iter().zip(&instance.values))
-                            .map(|(&var, &value)| Ok((var, eval.value(value)?)))
-                            .collect::<Result<Vec<_>, Unanswered>>();
-                        let holds = at.and_then(|at| eval.holds_where(at, law.law.body()));
-                        if holds == Ok(true) {
-                            continue;
-                        }
-                    }
-                    out.push(Missed {
-                        instance,
-                        place,
-                        generation,
-                    });
-                }
-            }
-        }
-        Ok(out)
-    }
-
-    fn lemmas<K: Clone + Eq + Hash>(
-        &mut self,
-        store: &mut Store<K>,
-        missed: Missed,
-    ) -> Result<Vec<Axiom>, Unanswered> {
-        let Missed {
-            instance,
-            place,
-            generation,
-        } = missed;
-        let mut out = Vec::new();
-        self.stating(store, (instance, place, generation), &mut out);
-        Ok(out)
-    }
-}
-
 struct MatchTarget<'a> {
     law: TermId,
     place: usize,
@@ -686,7 +490,15 @@ impl Enters for Instances {
                 }
                 continue;
             }
-            self.stating(store, (instance, place, generation), &mut out);
+            match store.instance(stated, &instance.values, &instance.sorts) {
+                Ok(holds) => {
+                    self.bring(store, holds, generation);
+                    out.push(Axiom::Instance { law, holds });
+                    self.stated.push((law, holds, unfolds.keeps()));
+                    self.done.insert(instance);
+                }
+                Err(why) => self.withhold(law, why.halted()),
+            }
         }
         Ok(out)
     }
@@ -696,27 +508,6 @@ impl Enters for Instances {
 const BOUND: Unanswered = Unanswered::Withheld(Unknown::limit(Limit::Laws));
 
 impl Instances {
-    /// States the instance, of the law at `place`, or withholds its law where it does not
-    /// build.
-    fn stating<K: Clone + Eq + Hash>(
-        &mut self,
-        store: &mut Store<K>,
-        (instance, place, generation): (Instance, usize, usize),
-        out: &mut Vec<Axiom>,
-    ) {
-        let (law, stated) = (instance.law, &self.laws[place].law);
-        let keeps = stated.unfolds().keeps();
-        match store.instance(stated, &instance.values, &instance.sorts) {
-            Ok(holds) => {
-                self.bring(store, holds, generation);
-                out.push(Axiom::Instance { law, holds });
-                self.stated.push((law, holds, keeps));
-            }
-            Err(why) => self.withhold(law, why.halted()),
-        }
-        self.done.insert(instance);
-    }
-
     /// What each instance says that a model has to keep, of a law held true:
     /// `every` instance stated, or each of a law every model has to keep.
     pub(crate) fn kept(&self, every: bool) -> impl Iterator<Item = TermId> {

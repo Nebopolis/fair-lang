@@ -966,6 +966,8 @@ impl<'m> Given<'m> {
         match self.of {
             GivenOf::Law(Defined::Rule(_)) => true,
             GivenOf::Law(Defined::Stated(law)) => self.model.assumes(law),
+            // What a type says is all that its test is known by.
+            GivenOf::Typed => true,
             _ => false,
         }
     }
