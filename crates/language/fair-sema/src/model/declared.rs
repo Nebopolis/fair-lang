@@ -2179,8 +2179,8 @@ impl<'m> ObligationRef<'m> {
     /// Whether it asks that `the x ∈ S where P` finds one member at most.
     #[must_use]
     pub fn is_of_the_one(&self) -> bool {
-        let only = Callee::Fn(self.model.vocab().only);
-        matches!(self.owed.arose, Arose::Argument { callee, .. } if *callee == only)
+        let the_one = Callee::Fn(self.model.vocab().the_one);
+        matches!(self.owed.arose, Arose::Argument { callee, .. } if *callee == the_one)
     }
 
     /// The error its body holds, which shows itself, none where the body

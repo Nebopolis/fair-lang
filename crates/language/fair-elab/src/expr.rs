@@ -2511,7 +2511,7 @@ impl<'a> Elab<'_, 'a> {
             let result = self.types.lift(result);
             self.types.open_mut().subst(result, &of, &given)
         });
-        let called = CallSig {
+        let sig = CallSig {
             callee,
             path,
             of,
@@ -2519,7 +2519,7 @@ impl<'a> Elab<'_, 'a> {
             params,
             result,
         };
-        self.apply_inner(at, called, Some(value), &[], hint)
+        self.apply_inner(at, sig, Some(value), &[], hint)
     }
 
     fn apply(

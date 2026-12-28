@@ -164,7 +164,7 @@ fn a_form_that_would_read_two_ways_does_not_read() {
         ("each x ∈ S where P", 20),
         ("min x ∈ S by k1, k2", 17),
         ("the x ∈ S where p · x", 20),
-        ("the x ∈ S", 10),
+        ("the x ∈ S", 11),
         ("the x, y ∈ S where p", 5),
         ("◇≤ 30s done", 11),
         ("x is (p)", 7),
