@@ -1601,24 +1601,6 @@ impl<K: Clone + Eq + Hash> Store<K> {
         part.is_empty() || whole.windows(part.len()).any(|run| run == part)
     }
 
-    /// The part or the element `op` reads of the joined sequence `of` at `n`,
-    /// where the elements before `n`, and one at it, are written.
-    fn cut_written(&mut self, sort: SeqSort, op: SeqOp, (of, n): (TermId, i128)) -> Option<TermId> {
-        let n = usize::try_from(n).ok()?;
-        let pieces = self.pieces(of);
-        let element = |piece: &Piece| match piece {
-            Piece::Element(x) => Some(*x),
-            Piece::Whole(_) => None,
-        };
-        let before: Vec<TermId> = (pieces.get(..n)?.iter().map(element)).collect::<Option<_>>()?;
-        match op {
-            SeqOp::Moves(Moving::Take) => Some(self.listed(sort, &before)),
-            SeqOp::Moves(Moving::Drop) => Some(self.joined(sort, &pieces[n..])),
-            SeqOp::At => element(pieces.get(n)?),
-            _ => None,
-        }
-    }
-
     /// Each term `t` is under one choice or another: itself, where it is no
     /// choice.
     pub(crate) fn choices(&self, t: TermId) -> Vec<TermId> {
@@ -1875,7 +1857,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
                 Some(Folded::Members(set, each)) => Some(self.set_op(SetOp::listed(set), &each)),
                 None => None,
             },
-            (op, None, _) => n.and_then(|n| self.cut_written(sort, op, (args[0], n))),
+            (_, None, _) => None,
         };
         folded.unwrap_or_else(|| self.intern(applied(seq_head(sort, op), args.into())))
     }

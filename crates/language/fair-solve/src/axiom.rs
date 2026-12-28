@@ -1749,10 +1749,10 @@ fn seq_cut_joined<K: Clone + Eq + Hash>(
     };
     let la = length(store, a)?;
     let past = plus(store, n, la, -1)?;
-    let mut part = |of, at| (store.seq_op(SeqOp::Moves(how), &[of, at])).map_err(Defect::unbuilt);
-    let (of_a, of_b) = (part(a, n)?, part(b, past)?);
+    let mut taken = |of, at| (store.seq_op(SeqOp::Moves(how), &[of, at])).map_err(Defect::unbuilt);
+    let (of_a, of_b) = (taken(a, n)?, taken(b, past)?);
     let (sort, _) = store.element_sort(seq).ok_or_else(misshapen)?;
-    let (short, long) = match how {
+    let (within_a, beyond_a) = match how {
         Moving::Take => (of_a, store.join(sort, a, of_b)),
         Moving::Drop => (store.join(sort, of_a, b), of_b),
         Moving::Join | Moving::Insert | Moving::Replace | Moving::Singly(_) => {
@@ -1760,8 +1760,8 @@ fn seq_cut_joined<K: Clone + Eq + Hash>(
         }
     };
     let in_a = store.at_most(n, la)?;
-    let (is_short, is_long) = (store.same(cut, short)?, store.same(cut, long)?);
-    let each = [store.implies(in_a, is_short), store.or([in_a, is_long])];
+    let (is_within, is_beyond) = (store.same(cut, within_a)?, store.same(cut, beyond_a)?);
+    let each = [store.implies(in_a, is_within), store.or([in_a, is_beyond])];
     let both = store.and(each);
     if seq == join {
         return Ok(both);
@@ -2641,6 +2641,14 @@ mod tests {
             };
             Axiom::SeqContainsJoined { contains, join }
         });
+        valid(|store| {
+            let (_, [a, b, _]) = int_seqs(store);
+            Axiom::SeqExtensional(a, b)
+        });
+    }
+
+    #[test]
+    fn parts_of_a_joined_sequence() {
         for how in [Moving::Take, Moving::Drop] {
             valid(|store| {
                 let ((_, [a, b, _]), [n, ..]) = (int_seqs(store), ints(store));
@@ -2655,10 +2663,6 @@ mod tests {
                 Axiom::SeqCutJoined { cut, join }
             });
         }
-        valid(|store| {
-            let (_, [a, b, _]) = int_seqs(store);
-            Axiom::SeqExtensional(a, b)
-        });
     }
 
     #[test]
