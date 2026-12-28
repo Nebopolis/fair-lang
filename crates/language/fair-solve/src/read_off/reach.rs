@@ -29,8 +29,11 @@ pub(super) struct Near {
     pub(super) drawn: Vec<Drawn>,
 }
 
-/// A term with the binders it stands under: each one's variable, and the set it is of.
-type Drawn = (TermId, Vec<(TermId, TermId)>);
+/// The binders around a term: each one's variable, and the set it is of.
+type Around = Vec<(TermId, TermId)>;
+
+/// A term with the binders it stands under.
+type Drawn = (TermId, Around);
 
 impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
     /// A set of the keys of the sort that the inputs hold, and of those `holds` sets
@@ -101,7 +104,7 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
         };
         let data = self.store.data(sort).ok_or(Defect::UNREAD)?;
         let reads = data.variants().first().cloned().unwrap_or_default();
-        let mut made: Vec<(Vec<TermId>, Vec<(TermId, TermId)>)> = vec![Default::default()];
+        let mut made: Vec<(Vec<TermId>, Around)> = vec![Default::default()];
         for read in reads {
             let field = self.apply(read, at)?;
             let each = self.keys_beside(holds, field)?;
