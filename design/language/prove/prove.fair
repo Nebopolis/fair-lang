@@ -94,6 +94,7 @@ pub enum BlockerKind =
   | no_tactic
   | uncomputed
   | unconfirmed
+  | unshown
   | refinements
   | unsettled
   | open
