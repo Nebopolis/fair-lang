@@ -94,7 +94,7 @@ pub enum ModelRole {
     Send,
     /// The function that gives the one member of a set, which `the x ∈ S where P` calls.
     #[role(fn)]
-    Only,
+    TheOne,
     /// The moment of the step being taken.
     #[role(var)]
     Now,

@@ -259,8 +259,8 @@ impl ElabVocab {
 
     /// std's function that gives the one member of a set.
     #[must_use]
-    pub fn only(&self) -> FnId {
-        self.0.only
+    pub fn the_one(&self) -> FnId {
+        self.0.the_one
     }
 
     /// The computed [`Op`] that `callee` names, if it is one of std's

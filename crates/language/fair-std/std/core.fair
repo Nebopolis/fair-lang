@@ -136,8 +136,8 @@ fn index[T](l: list[T], x: T) → int?
   given index
 fn first[T](l: list[T]) → T?
   given first
-fn only[T](s: (set[T] where ∀ a, b ∈ self · a = b)) → T? = min x ∈ s by 0
-  given only
+fn the_one[T](s: (set[T] where ∀ a, b ∈ self · a = b)) → T? = min x ∈ s by 0
+  given the_one
 fn take[T](l: list[T], n: int) → list[T]
   given take
 fn drop[T](l: list[T], n: int) → list[T]

@@ -362,7 +362,7 @@ impl<'a> Elab<'_, 'a> {
         term
     }
 
-    /// `the x ∈ S where P`: std's `only` of the members of S that P holds of.
+    /// `the x ∈ S where P`: std's `the_one` of the members of S that P holds of.
     pub(super) fn the(
         &mut self,
         at: NodeRef,
@@ -390,7 +390,7 @@ impl<'a> Elab<'_, 'a> {
         let vars = over.vars.into();
         let members = self.lower_binder_value(&parts, Binding::Each, vars, ranges, (ty, at));
         self.named(members, over.names);
-        self.called_on(at, self.vocab.only(), members, hint)
+        self.called_on(at, self.vocab.the_one(), members, hint)
     }
 
     pub(super) fn form_local(
