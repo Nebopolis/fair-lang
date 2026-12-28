@@ -85,7 +85,15 @@ pub interface Diagnosed
 pub opaque record Diags { shown: set[Diag] }
   pub op `of`(held: Diagnosed) → Diags = Diags { shown = held.diags() }
   pub op clean(self) → bool = ∀ d ∈ self.shown · ¬ d.severity.is_error()
-  pub op into_iter(self) → list[Diag]
+  pub op into_iter(self) → list[Diag] = (
+    each d ∈ self.shown
+    by d.at.file.set
+    by d.at.file.index
+    by d.at.start
+    by d.at.end
+    by severity_rank(d.severity)
+    · d
+  )
     rule into_iter_gives_each_once_in_source_order must then (
       length(result) = length(self.shown)
       ∧ (∀ d ∈ Diag · d ∈ result ⇔ d ∈ self.shown)

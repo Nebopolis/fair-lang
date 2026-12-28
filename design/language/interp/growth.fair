@@ -89,6 +89,17 @@ pub opaque record Growth {
     each f ∈ sets.keys(self.unions)
     · each to ∈ fields_joined(lookup(self.unions, f)) · graph.edge { from = f, to }
   )
+    rule a_union_leads_to_both_fields_it_joins must then (
+      ∀ from_field, to_field ∈ FieldId
+      · (
+        graph.edge { from = from_field, to = to_field } ∈ result
+        ⇔ (
+          match lookup(self.unions, from_field)
+          | none → false
+          | @joins → to_field = joins.over ∨ to_field = joins.of_each
+        )
+      )
+    )
   op stands(self, factor: Factor) → Standing
     | _, Factor.field { of = @one } → self.field_stands(one)
     | _, Factor.input { of = @one } when one ∈ self.numbers → Standing.limit
@@ -207,6 +218,13 @@ pub opaque record Growth {
     each above ∈ sets.keys(self.owns)
     · each below ∈ self.owned_by(above) · graph.edge { from = above, to = below }
   )
+    rule each_owned_record_is_one_edge_below must then (
+      ∀ above, below ∈ RecordId
+      · (
+        graph.edge { from = above, to = below } ∈ result
+        ⇔ (match lookup(self.owns, above) | none → false | @held → below ∈ held)
+      )
+    )
 
 record Joins { over: FieldId, of_each: FieldId }
 fn fields_joined(joins: Joins?) → set[FieldId] = (
