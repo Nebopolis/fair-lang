@@ -40,15 +40,10 @@ fn region_of(design: Design, words: text) → Result[Region, Error] = (
   )
   | @folder → Result.ok { value = Region.folder { folder } }
 )
-fn nodes_under(design: Design, key: NodeKey) → set[NodeKey] ∈ set[NodeKey] where key ∈ self
 fn in_region(design: Design, region: Region, file: path, node: NodeKey?) → bool = (
   match region
   | Region.folder { @folder } → folder = "" ∨ under(file, folder)
   | Region.node { @key } → node ∈ nodes_under(design, key)
-)
-fn nodes_read_by(design: Design, key: NodeKey) → set[NodeKey] ∈ set[NodeKey] where key ∈ self
-fn nodes_at_top_of(design: Design, folder: path) → set[NodeKey] ∈ set[NodeKey] where (
-  self ⊆ nodes_of(design)
 )
 fn lies_on(design: Design, found: Finding, keys: set[NodeKey]) → bool ∈ { true, false } where (
   (found.file = none ⇒ self = false)

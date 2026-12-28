@@ -20,17 +20,10 @@ fn text_after(change: DesignChange, files: DesignFiles, file: path) → text? = 
   | false → (match lookup(change.written, file) | none → lookup(files, file) | @text → text)
 )
 
-fn change_between(was: DesignFiles, now: DesignFiles) → DesignChange ∈ DesignChange where (
-  (∀ p ∈ path · p ∈ self.removed ⇔ lookup(was, p) ≠ none ∧ lookup(now, p) = none)
-  ∧ (
-    ∀ p ∈ path
-    · (
-      match lookup(now, p) = lookup(was, p)
-      | true → lookup(self.written, p) = none
-      | false → lookup(self.written, p) = lookup(now, p)
-    )
-  )
-)
+fn change_between(was: DesignFiles, now: DesignFiles) → DesignChange = DesignChange {
+  written = each p ∈ sets.keys(now) where lookup(now, p) ≠ lookup(was, p) · (p, lookup(now, p)),
+  removed = sets.keys(was) ∖ sets.keys(now)
+}
 rule r_a_change_makes_what_it_was_taken_from must then (
   ∀ was, now ∈ DesignFiles
   · ∀ p ∈ path · text_after(change_between(was, now), was, p) = lookup(now, p)
@@ -99,9 +92,7 @@ fn full_compared(was: Design, now: Design) → Compared = compared_findings(
   shown_of(was, own_findings(was)),
   shown_of(now, own_findings(now))
 )
-fn impact_compared(was: Design, now: Design) → Compared ∈ Compared where (
-  self = full_compared(was, now)
-)
+fn impact_compared(was: Design, now: Design) → Compared = full_compared(was, now)
 fn is_added(was: list[Finding], f: Finding) → bool = (
   ∀ g ∈ was · g.key = f.key ⇒ f.fails() ∧ ¬ g.fails()
 )
@@ -220,20 +211,10 @@ rule r_a_taken_text_leaves_every_other_file_alone must then (
 
 section what_a_change_leaves_said
 
-fn read_anew(design: Design, base: Design) → set[NodeKey] ∈ set[NodeKey] where (
-  self ⊆ nodes_of(design) ∩ nodes_of(base) ∧ (design = base ⇒ self = {})
-)
-fn changed_nodes(design: Design, base: Design) → set[NodeKey] ∈ set[NodeKey] where (
-  match design.files = base.files | true → self = {} | false → read_anew(design, base) ⊆ self
-)
-fn readers_of(design: Design, key: NodeKey) → set[NodeKey] ∈ set[NodeKey] where key ∉ self
-
 pub enum Sameness = respelled | shown | new | gone | look { why: (text where self ≠ "") }
   pub op is_same(self) → bool = self ∈ { Sameness.respelled, Sameness.shown }
 pub record SameNode { key: NodeKey, says: Sameness, is_helper: bool }
 
-fn nodes_of(design: Design) → set[NodeKey] ∈ set[NodeKey] where design.files = {} ⇒ self = {}
-fn public_nodes(design: Design) → set[NodeKey] ∈ set[NodeKey] where self ⊆ nodes_of(design)
 fn is_keyed(design: Design) → bool = (
   design.unread() = {}
   ∧ lookup(formatted(design.files, none), ids_table) = lookup(design.files, ids_table)
@@ -248,7 +229,7 @@ fn owner_of(design: Design, base: Design, key: NodeKey) → NodeKey ∈ NodeKey 
 )
 pub enum Compares = earlier | later
 
-fn has_row_in_doubt(design: Design) → bool ∈ bool where design.files = {} ⇒ ¬ self
+fn has_row_in_doubt(design: Design) → bool = held(design.files).table.in_doubt ≠ {}
 fn same_nodes(design: Design, base: Design) → Result[list[SameNode], Error] ∈ Result[
   list[SameNode],
   Error
