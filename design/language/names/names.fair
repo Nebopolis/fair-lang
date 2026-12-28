@@ -83,16 +83,9 @@ pub fn exposes_hidden(owner: Sym, named: Sym) → bool = (
 )
 
 pub opaque record Symbols { all: set[Sym] } where ∀ a, b ∈ all · a.id = b.id ⇒ a = b
-  pub op child(self, owner: Sym, name: Name) → Sym?
-    rule child_is_the_first_of_its_name must then (
-      match result
-      | none → ¬ (∃ s ∈ self.all · declared_as(s, owner, name))
-      | @found → (
-        found ∈ self.all
-        ∧ declared_as(found, owner, name)
-        ∧ (∀ s ∈ self.all · declared_as(s, owner, name) ⇒ found.id ≤ s.id)
-      )
-    )
+  pub op child(self, owner: Sym, name: Name) → Sym? = (
+    min s ∈ self.all where declared_as(s, owner, name) by s.id
+  )
   pub op seen_from(self, node: Sym, folder: Sym) → bool = (
     match node.kind = SymbolKind.module
     | false → exported_to(node, folder)

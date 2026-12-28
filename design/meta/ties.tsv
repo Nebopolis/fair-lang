@@ -1587,7 +1587,6 @@
 29pqjnkt	har4b06b:src/goal.rs	Claimed	carries	worker	43d644c9.dd6f21fd
 29w7yh5k	z0ys07xq:src/end.rs	End::whole_stdout	carries	worker	bd677629.529dee42
 29zh73yz	46e774mr:src/base_tests.rs	a_deliverable_lies_outside_the_kept_folders_except_an_ephemeral_plain_folder_under_the_shared	tests	worker	dcfd663c.93881455	decision: only an ephemeral plain folder strictly under the shared folder is let in
-2a1pw0ta	4wycjk5d:src/files.rs	Unformattable	carries	worker	7e49789d.beebc237
 2akvhr24	qg8jwzjv:src/print.rs	Printer::indented	carries	worker	31a7bd9f.5f7be6a0
 2akvhr24	qg8jwzjv:src/print.rs	Printer::one	carries	worker	31a7bd9f.cf5bb8ff
 2akvhr24	qg8jwzjv:src/print.rs	Printer::open_line	carries	worker	31a7bd9f.cb95f182

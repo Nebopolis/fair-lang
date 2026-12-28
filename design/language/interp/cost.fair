@@ -18,23 +18,20 @@ enum Arms = among { arms: set[Arm] } | outside { arms: set[Arm] }
     rule both_allows_what_each_allows must then (
       ∀ arm ∈ Arm · result.allows(arm) = (self.allows(arm) ∧ other.allows(arm))
     )
-  op either(self, other: Arms) → Arms
-    via met_by {
-      answer = (
-        match (self, other)
-        | (Arms.among { arms = @a }, Arms.among { arms = @b }) → Arms.among { arms = a ∪ b }
-        | _ → Arms.outside {
-          arms = (
-            each arm ∈ (
-              (match self | Arms.among { @arms } → arms | Arms.outside { @arms } → arms)
-              ∪ (match other | Arms.among { @arms } → arms | Arms.outside { @arms } → arms)
-            )
-            where ¬ (self.allows(arm) ∨ other.allows(arm))
-            · arm
-          )
-        }
+  op either(self, other: Arms) → Arms = (
+    match (self, other)
+    | (Arms.among { arms = @a }, Arms.among { arms = @b }) → Arms.among { arms = a ∪ b }
+    | _ → Arms.outside {
+      arms = (
+        each arm ∈ (
+          (match self | Arms.among { @arms } → arms | Arms.outside { @arms } → arms)
+          ∪ (match other | Arms.among { @arms } → arms | Arms.outside { @arms } → arms)
+        )
+        where ¬ (self.allows(arm) ∨ other.allows(arm))
+        · arm
       )
     }
+  )
     rule either_allows_what_one_allows must then (
       ∀ arm ∈ Arm · result.allows(arm) = (self.allows(arm) ∨ other.allows(arm))
     )
@@ -122,17 +119,16 @@ record Product { size: Monomial, when_in: Guard, inside: set[Sym] }
       ∧ (∀ f ∈ Factor · self.size.power(f) ≤ other.size.power(f))
     )
     rule a_product_stands_for_itself must when other = self then result
-  op times(self, other: Product) → Product
-    rule a_product_of_two_is_read_where_both_are must then (
-      result.size = self.size.times(other.size)
-      ∧ result.when_in = self.when_in.both(other.when_in)
-      ∧ (
-        match (self.size.powers = {}, other.size.powers = {})
-        | (true, _) → result.inside = other.inside
-        | (_, true) → result.inside = self.inside
-        | _ → result.inside = self.inside ∩ other.inside
-      )
+  op times(self, other: Product) → Product = Product {
+    size = self.size.times(other.size),
+    when_in = self.when_in.both(other.when_in),
+    inside = (
+      match (self.size.powers = {}, other.size.powers = {})
+      | (true, _) → other.inside
+      | (_, true) → self.inside
+      | _ → self.inside ∩ other.inside
     )
+  }
 
 record Magnitude { products: set[Product] }
   op plus(self, other: Magnitude) → Magnitude
@@ -152,18 +148,18 @@ record Magnitude { products: set[Product] }
       )
     )
 
+fn summed(one: Magnitude?, other: Magnitude?) → Magnitude? = (
+  match (one, other) | (@a, @b) when a ≠ none ∧ b ≠ none → a.plus(b) | (none, _) → other | _ → one
+)
+
 enum Measure = rows | calls { of_service: Sym }
 
 pub opaque record Work { measures: map[Measure, Magnitude] } where (
   Measure.rows ∈ sets.keys(measures)
 )
-  op then_spends(self, other: Work) → Work
-    rule each_measure_is_summed_apart must then (
-      ∀ m ∈ Measure
-      · (
-        match (lookup(self.measures, m), lookup(other.measures, m))
-        | (@a, @b) when a ≠ none ∧ b ≠ none → lookup(result.measures, m) = a.plus(b)
-        | (none, @b) → lookup(result.measures, m) = b
-        | (@a, _) → lookup(result.measures, m) = a
-      )
+  op then_spends(self, other: Work) → Work = Work {
+    measures = (
+      each m ∈ sets.keys(self.measures) ∪ sets.keys(other.measures)
+      · (m, summed(lookup(self.measures, m), lookup(other.measures, m)))
     )
+  }

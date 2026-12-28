@@ -157,20 +157,12 @@ pub fn is_degenerate_fn(
 fn is_unread(p: LocalRef, body: TermRef) = (
   match reads_locals(body) | none → false | @read → p ∉ read
 )
-pub fn reads_locals(t: TermRef) → set[LocalRef]? ∈ set[LocalRef]? where (
-  (self = none ⇔ (∃ d ∈ carried([t]) · binds_beside(d)))
-  ∧ (
-    ∀ read ∈ set[LocalRef]
-    · (
-      self = read
-      ⇒ (
-        ∀ one ∈ LocalRef
-        · (
-          one ∈ read
-          ⇔ (∃ d ∈ carried([t]) · reads_local(d, one)) ∧ ¬ (∃ d ∈ carried([t]) · one ∈ bound_by(d))
-        )
-      )
-    )
+pub fn reads_locals(t: TermRef) → set[LocalRef]? = (
+  match (∃ d ∈ carried([t]) · binds_beside(d))
+  | true → none
+  | false → (
+    sets.union_all(each d ∈ carried([t]) · locals_read_by(d))
+    ∖ sets.union_all(each d ∈ carried([t]) · bound_by(d))
   )
 )
 fn binds_beside(d: TermRef) = (
@@ -186,11 +178,11 @@ fn bound_by(d: TermRef) → set[LocalRef] = (
   | undecided { how = among { @it } } when it ≠ none → { it }
   | _ → {}
 )
-fn reads_local(d: TermRef, one: LocalRef) = (
+fn locals_read_by(d: TermRef) → set[LocalRef] = (
   match d.form
-  | local { of = @read } → read = one
-  | primed { @place } → place.root = rooted_local { of = one }
-  | _ → false
+  | local { of = @one } → { one }
+  | primed { @place } → (match place.root | rooted_local { of = @one } → { one } | _ → {})
+  | _ → {}
 )
 pub fn is_literal_only_rule_body(t: TermRef) → bool ∈ bool where (
   (self ⇒ (∃ d ∈ descendants(t) · calls_with_arguments(d)))

@@ -49,7 +49,9 @@ pub opaque record Occurrences {
         = (match other = node | true → self.kept(node, value) | false → lookup(self.own, other))
       )
     )
-  pub op with_layer(self) → Occurrences
+  pub op with_layer(self) → Occurrences = Occurrences {
+    below = each node ∈ sets.keys(self.below) ∪ sets.keys(self.own) · (node, self.get(node))
+  }
     rule a_new_layer_reads_the_same must then (
       result.own = {} ∧ (∀ node ∈ NodeRef · result.get(node) = self.get(node))
     )
