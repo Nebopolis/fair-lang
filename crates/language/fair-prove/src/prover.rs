@@ -652,7 +652,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             // Where they fail, and whether that is found to be possible.
             let mut fails_at: Option<ModelReads<'a>> = None;
             let is_possible = Cell::new(false);
-            let taken = |read: &mut ReadBack<'_, 'a, Solving<'a, '_, '_>, OverDesign>| {
+            let confirmed = |read: &mut ReadBack<'_, 'a, Solving<'a, '_, '_>, OverDesign>| {
                 let (takes, may_be) = read.taken_by(of)?.ok_or(NoTerm::UNCONFIRMED)?;
                 is_possible.set(may_be);
                 Ok::<_, NoTerm<'a>>(Witness::Choices(takes))
@@ -665,7 +665,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             if let Some(each) = read {
                 let mut decided = Ok(Concluded::Holds(Evidence::proved(&[])));
                 for part in each {
-                    decided = w.decide(&mut s, part, |read, _| taken(read));
+                    decided = w.decide(&mut s, part, |read, _| confirmed(read));
                     if !matches!(decided, Ok(Concluded::Holds(_))) {
                         break;
                     }
@@ -724,7 +724,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                     (false, Some(_)) => return Err(NoTerm::UNCONFIRMED),
                     (true, Some(_)) | (false, None) => {}
                 }
-                match w.decide(&mut s, met.clone(), |read, _| taken(read))? {
+                match w.decide(&mut s, met.clone(), |read, _| confirmed(read))? {
                     Concluded::Breaks(Witness::Choices(takes)) => fails_at = Some(takes),
                     said => return Ok(said),
                 }
