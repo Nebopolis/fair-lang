@@ -24,7 +24,7 @@ use crate::store::node::{Node, forms};
 use crate::store::sort::held::{Data, FnSym, Sort};
 use crate::store::sort::sealed::SortKind;
 use crate::store::sort::{BoolS, MapS, RatS, SeqS, SetS, SortForm, SortTag, TermId, TimeS};
-use crate::store::term::{Folded, Store, clamp};
+use crate::store::term::{Folded, Store, Telling, clamp};
 use crate::store::value::Value;
 use crate::theory::{Budget, HoldsTheory, TheorySet};
 
@@ -394,7 +394,8 @@ impl<K: Clone + Eq + Hash> Reader<'_, K> {
         wrong: Option<&'a Wrong>,
     ) -> Eval<'a, K> {
         let mut eval = Eval::new(self.from.store, model);
-        eval.computes = (self.from.store.tells).then_some((self.from.computes, wrong));
+        let by_statement = self.from.store.telling >= Telling::ByStatement;
+        eval.computes = by_statement.then_some((self.from.computes, wrong));
         eval
     }
 
@@ -1007,7 +1008,7 @@ impl Valuation {
         let reads = &reader.reads;
         apart.views.extend(reads.owed(from.store, conflicts));
         computed.retain(|row| reads.term(row.app));
-        if from.store.tells {
+        if from.store.telling >= Telling::ByStatement {
             reader.wrong = Wrong::among(&computed, from, &out);
         }
         let differs = (from.tree.theories).differs(from.store, &reader, &out)?;
@@ -1227,6 +1228,15 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
     pub(crate) fn reads_new_call(&self) -> bool {
         (self.looked.borrow().iter()).any(|(head, row)| {
             matches!(head, Symbol::Fn(f) if self.store.computes(*f))
+                && (head.tabled()).is_some_and(|head| self.model.at(head, row).is_none())
+        })
+    }
+
+    /// Whether this evaluation read a call that the model has no row for, so
+    /// what it read there is no value the search gave.
+    pub(crate) fn reads_untold_call(&self) -> bool {
+        (self.looked.borrow().iter()).any(|(head, row)| {
+            matches!(head, Symbol::Fn(_))
                 && (head.tabled()).is_some_and(|head| self.model.at(head, row).is_none())
         })
     }

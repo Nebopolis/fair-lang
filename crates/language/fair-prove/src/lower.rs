@@ -352,6 +352,9 @@ pub(crate) enum Tells {
     /// A hypothesis, a law or a definition that fails of the value of a call,
     /// too, where one does.
     Statements,
+    /// What is said of each value of a type, too, of the values that its calls have in
+    /// the question before any other.
+    Fitting,
 }
 
 /// How a pass reads what a type asks of a text.
@@ -479,8 +482,11 @@ fn asked<'m, T>(
         if share.tells != Tells::Values {
             engine.read_lists_as_known();
         }
-        if share.tells == Tells::Statements {
+        if matches!(share.tells, Tells::Statements | Tells::Fitting) {
             engine.tell_by_statements();
+        }
+        if share.tells == Tells::Fitting {
+            engine.fit_statements();
         }
         let domain = Solving {
             engine,

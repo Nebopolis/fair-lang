@@ -122,7 +122,9 @@ The prover takes these steps in order, and stops at the first that decides the g
 7. It asks the solver again with every body, if the first try ran out of its share.
 8. It computes the goal at small values, which can show that a goal breaks.
 
-In steps 6 and 7 the solver is asked in three ways, which `Tells` in `crates/language/fair-prove/src/lower.rs` describes. They differ in what the solver states when a model it finds is none. No way settles all that another does, so each has a turn. `IN_FULL` and `BY_BODIES` in `crates/language/fair-prove/src/prover.rs` hold the turns, short ones first. A long turn has all of the work limit.
+In steps 3, 6 and 7 the solver is asked in several ways, which `Tells` in `crates/language/fair-prove/src/lower.rs` describes. They differ in what the solver states when a model it finds is none. No way settles all that another does, so each has a turn. `IN_FULL`, `BY_NAMES` and `BY_BODIES` in `crates/language/fair-prove/src/prover.rs` hold the turns, short ones first. A long turn has all of the work limit.
+
+The first turn of step 3 tells the solver the named rules before anything else. What a rule says of every value of a type is told of the values that its calls have in the question, and what else is given follows as a model calls for it.
 
 A rule that `via holds_by` names is a goal of its own.
 

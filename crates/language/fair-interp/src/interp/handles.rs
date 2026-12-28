@@ -755,6 +755,20 @@ impl<'m> Given<'m> {
         }
     }
 
+    /// Whether the goal is stated to rest on it: a rule given in place of the body of
+    /// a function, which `via holds_by` names, or what a rule says of a call that the
+    /// recursion it is shown over makes.
+    #[must_use]
+    pub fn leads(&self) -> bool {
+        match self.of {
+            GivenOf::Law(Defined::Rule(rule)) => {
+                self.model.handle::<kind::Rule>(rule).given_law().is_none()
+            }
+            GivenOf::Inductive(..) => true,
+            _ => false,
+        }
+    }
+
     /// The rule whose law it is: one the design states of an op with no
     /// body.
     #[must_use]

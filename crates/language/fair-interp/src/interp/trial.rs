@@ -385,7 +385,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
             bound.push((in_rule, LocalBound::Value(value)));
         }
         self.scoped(bound, |session| match trial.rule {
-            ClaimRule::Contract(contract) => session.implied(contract, w),
+            ClaimRule::Contract(contract) => match super::forms::skolem_plan(contract) {
+                Some(plan) if session.is_by_named() => session.implied_of_one(&plan, w),
+                _ => session.implied(contract, w),
+            },
             ClaimRule::Body(body) => session.truth_term(body, w),
         })
     }

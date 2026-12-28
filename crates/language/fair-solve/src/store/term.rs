@@ -2,7 +2,7 @@
 //! already decided, so a term's place is its identity.
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 use fair_base::OutOfRange;
@@ -119,6 +119,28 @@ pub(crate) struct SeqCount {
     pub(crate) pred: TermId,
 }
 
+/// What tells a call that a model gives a wrong value, each way more than the last.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(crate) enum Telling {
+    /// Its value, as the caller computes it.
+    ByValue,
+    /// A statement that fails of it, where one does.
+    ByStatement,
+    /// What is said of each value of a type, too, of the values that its calls have in
+    /// the question before any other.
+    AsFits,
+}
+
+/// What a search notes of the givens left to tell. A model of the others need not hold
+/// what is said of each value of a type where that comes to a call it has no value for.
+#[derive(Debug, Default)]
+pub(crate) struct FewTold {
+    /// The calls they speak of.
+    pub(crate) speak_of: HashSet<TermId>,
+    /// Those of them whose value in the last model was wrong, which ended the search.
+    pub(crate) wrong: Vec<TermId>,
+}
+
 /// Every term of one engine, the keys of its variables and families, and
 /// what its sorts and functions were declared as.
 pub(crate) struct Store<K> {
@@ -169,10 +191,13 @@ pub(crate) struct Store<K> {
     set_filters: HashMap<FnSym, (TermId, TermId)>,
     /// Whether per-search solver telemetry is collected.
     pub(crate) profiling: bool,
-    /// Whether a statement tells a call with a wrong value, where one fails.
-    pub(crate) tells: bool,
+    /// What tells a call that a model gives a wrong value.
+    pub(crate) telling: Telling,
     /// Whether a joined or cut list is stated to be what its parts are known to be.
     pub(crate) reads_known: bool,
+    /// What a search notes of the givens left to tell, where some are and what is
+    /// told is told as it fits.
+    pub(crate) few: Option<FewTold>,
     /// Search telemetry accumulated across calls when `profiling` is enabled.
     pub(crate) searches: Vec<SearchStats>,
     /// Compact trace captured when the most recent search ended unanswered.
@@ -275,8 +300,9 @@ impl<K: Clone + Eq + Hash> Store<K> {
             set_filter_fns: HashMap::new(),
             set_filters: HashMap::new(),
             profiling: false,
-            tells: false,
+            telling: Telling::ByValue,
             reads_known: false,
+            few: None,
             searches: Vec::new(),
             halted: None,
             #[cfg(test)]
@@ -1881,6 +1907,13 @@ impl<K: Clone + Eq + Hash> Store<K> {
                 let each: Vec<TermId> = xs.iter().map(|x| self.listed(sort, &[*x])).collect();
                 Some(self.listed(outer, &each))
             }
+            // What is joined is read part by part.
+            (SeqOp::Moves(Moving::Singly(outer)), None, _)
+                if let Some((SeqOp::Moves(Moving::Join), &[a, b])) = self.seq_app(args[0]) =>
+            {
+                let [a, b] = [a, b].map(|part| self.seq_built(sort, op, &[part]));
+                Some(self.join(outer, a, b))
+            }
             (SeqOp::Flatten(inner), Some(xs), _) => match xs.as_slice() {
                 [] => Some(self.listed(inner, &[])),
                 [only] => Some(*only),
@@ -2238,6 +2271,105 @@ impl<K: Clone + Eq + Hash> Store<K> {
             triggers,
             unfolds,
         }))
+    }
+
+    /// What `every`, which is of each value of a type, says, as a law of its
+    /// variable and of those of each such statement right inside it. Its
+    /// triggers are the calls that read each of them. None where there are none.
+    pub(crate) fn law_over_types(&mut self, every: TermId) -> Option<TermId> {
+        let (mut vars, mut either, mut says) = (Vec::new(), Vec::new(), every);
+        loop {
+            let of_a_type = |t: TermId| match &self.get(t).node {
+                Node::Every(one) => self.universes.contains_key(&one.set),
+                _ => false,
+            };
+            match &self.get(says).node {
+                Node::Every(one) if of_a_type(says) => {
+                    let forms::Every { set, var, body } = *one;
+                    let is_one = self.in_set(var, set);
+                    either.push(self.not(is_one));
+                    vars.push(var);
+                    says = body;
+                }
+                Node::Or(forms::Or(parts)) => {
+                    let parts = parts.clone();
+                    let Some(at) = parts.iter().position(|&part| of_a_type(part)) else {
+                        break;
+                    };
+                    either.extend(parts.iter().copied().filter(|&part| part != parts[at]));
+                    says = parts[at];
+                }
+                _ => break,
+            }
+        }
+        let reads: Vec<usize> = (vars.iter())
+            .filter_map(|&var| self.get(var).free.first().copied())
+            .collect();
+        let calls = self.calls_of(says, &reads);
+        let of_all = |t: TermId| reads.iter().all(|at| self.get(t).free.contains(at));
+        let mut triggers: Vec<Box<[TermId]>> = (calls.iter())
+            .filter(|&&call| of_all(call))
+            .map(|&call| Box::from([call]))
+            .collect();
+        if triggers.is_empty() {
+            let (mut left, mut some) = (reads.clone(), Vec::new());
+            for call in calls {
+                let had = left.len();
+                left.retain(|at| !self.get(call).free.contains(at));
+                if left.len() < had {
+                    some.push(call);
+                }
+            }
+            if !left.is_empty() {
+                return None;
+            }
+            triggers.push(some.into());
+        }
+        either.push(says);
+        let body = self.or(either);
+        Some(self.forall(
+            [].into(),
+            vars.into(),
+            body,
+            triggers.into(),
+            Unfolds::Reached,
+        ))
+    }
+
+    /// The calls in `t` that read a variable of `reads` and none bound inside `t`,
+    /// but for those that read no more of them than a call inside does.
+    fn calls_of(&self, t: TermId, reads: &[usize]) -> Vec<TermId> {
+        let (mut calls, mut seen, mut todo) = (Vec::new(), HashSet::new(), vec![t]);
+        while let Some(t) = todo.pop() {
+            if !seen.insert(t) {
+                continue;
+            }
+            let Entry { node, free, .. } = self.get(t);
+            todo.extend(Self::parts(node));
+            let is_call = matches!(node, Node::App(app) if matches!(app.head(), Symbol::Fn(_)));
+            if is_call && !free.is_empty() && free.iter().all(|at| reads.contains(at)) {
+                calls.push(t);
+            }
+        }
+        let inside = |of: TermId, call: TermId| {
+            let (mut seen, mut todo) = (HashSet::new(), Self::parts(&self.get(of).node));
+            while let Some(t) = todo.pop() {
+                if t == call {
+                    return true;
+                }
+                if seen.insert(t) {
+                    todo.extend(Self::parts(&self.get(t).node));
+                }
+            }
+            false
+        };
+        let least = |&of: &TermId| {
+            !(calls.iter()).any(|&call| {
+                let (all, some) = (&self.get(of).free, &self.get(call).free);
+                call != of && all == some && inside(of, call)
+            })
+        };
+        calls.iter().copied().filter(least).collect()
     }
 
     /// A family unlike every other.

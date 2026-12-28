@@ -23,7 +23,7 @@ use crate::store::sort::{
     Number, Operand, SeqS, SeqSort, SetS, SetSort, Sort, SortForm, SortTag, Sorted, Sx, TermId,
     TimeS, held,
 };
-use crate::store::term::SetImage;
+use crate::store::term::{SetImage, Telling};
 use crate::store::value::Value;
 
 /// The unit of the time points of a question, in which each bound of it is a whole number: the
@@ -1421,7 +1421,13 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
     /// Has each search tell a call the model gives a wrong value by a
     /// statement that fails of it, and by its own value where none does.
     pub fn tell_by_statements(&mut self) {
-        self.store.tells = true;
+        self.store.telling = Telling::ByStatement;
+    }
+
+    /// As [`Self::tell_by_statements`], with what is said of each value of a type
+    /// stated first of the values that its calls have in the question.
+    pub fn fit_statements(&mut self) {
+        self.store.telling = Telling::AsFits;
     }
 
     /// Enables per-search telemetry collection on this engine.
@@ -1535,6 +1541,11 @@ impl<'s> Question<'s> {
     ) -> Result<(), Unanswered> {
         let ids: Vec<TermId> = given.iter().map(|one| one.0.id()).collect();
         self.push_givens(engine, &ids)
+    }
+
+    /// Has the givens at `places` told first where few of the givens are told.
+    pub fn lead_with(&mut self, places: impl IntoIterator<Item = usize>) {
+        self.leading = places.into_iter().collect();
     }
 
     /// Checks the current incremental session for at most `step_cap` work units

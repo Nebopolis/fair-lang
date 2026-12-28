@@ -240,6 +240,10 @@ const IN_FULL: [(lower::Tells, u64); 4] = [
     (lower::Tells::Statements, 1),
 ];
 
+/// The turn that a goal asked with the rules `via holds_by` names has before those
+/// of [`BY_BODIES`].
+const BY_NAMES: (lower::Tells, u64) = (lower::Tells::Fitting, 4);
+
 /// The turns of a goal asked with few bodies.
 const BY_BODIES: [(lower::Tells, u64); 3] = [
     (lower::Tells::Statements, 8),
@@ -2186,7 +2190,13 @@ impl<'a> Prover<'a> {
         if rules.is_empty() || may_rest_on_it {
             return Ok(None);
         }
-        self.by_bodies(goal, &Bodies::But(rules.into()), "named")
+        let rules: Rc<[_]> = rules.into();
+        crate::profile::set_tactic("named");
+        let shown = self.by_turn(goal, &Bodies::Named(Rc::clone(&rules)), BY_NAMES)?;
+        if shown.is_some() {
+            return Ok(shown);
+        }
+        self.by_bodies(goal, &Bodies::But(rules), "named")
     }
 
     /// What shows `goal`, which is of what one function gives, by the body of
@@ -2222,28 +2232,42 @@ impl<'a> Prover<'a> {
             return Ok(Some(shown));
         }
         crate::profile::set_tactic(tactic);
-        let whole = self.limits.work_budget();
-        for (tells, part) in BY_BODIES {
-            let (verdict, _) = self.ruled((whole / part).max(1), |budget, trusted| {
-                let by = BySolver {
-                    bodies: Some(bodies),
-                    tells,
-                    ..BySolver::over(self, budget, trusted)
-                };
-                match &goal.0 {
-                    GoalForms::Meets(goal) => by.meets(goal),
-                    GoalForms::Holds(goal) => by.holds(*goal),
-                    GoalForms::ForInputs(goal) => by.for_inputs(goal),
-                    GoalForms::Step(goal) => by.step(goal),
-                    GoalForms::CanGive(goal) if goal.states_an_answer() => by.answer_meets(goal.of),
-                    _ => Err(NoTerm::NO_TACTIC),
-                }
-            })?;
-            if let Verdict::Concluded(Concluded::Holds(evidence)) = verdict {
-                return Ok(Some(evidence));
+        for turn in BY_BODIES {
+            let shown = self.by_turn(goal, bodies, turn)?;
+            if shown.is_some() {
+                return Ok(shown);
             }
         }
         Ok(None)
+    }
+
+    /// What shows `goal` with its calls read by `bodies`, in one turn of the solver.
+    fn by_turn(
+        &self,
+        goal: &Goal<'a>,
+        bodies: &Bodies<'a>,
+        (tells, part): (lower::Tells, u64),
+    ) -> Result<Option<Evidence<'a>>, Reported> {
+        let work = (self.limits.work_budget() / part).max(1);
+        let (verdict, _) = self.ruled(work, |budget, trusted| {
+            let by = BySolver {
+                bodies: Some(bodies),
+                tells,
+                ..BySolver::over(self, budget, trusted)
+            };
+            match &goal.0 {
+                GoalForms::Meets(goal) => by.meets(goal),
+                GoalForms::Holds(goal) => by.holds(*goal),
+                GoalForms::ForInputs(goal) => by.for_inputs(goal),
+                GoalForms::Step(goal) => by.step(goal),
+                GoalForms::CanGive(goal) if goal.states_an_answer() => by.answer_meets(goal.of),
+                _ => Err(NoTerm::NO_TACTIC),
+            }
+        })?;
+        Ok(match verdict {
+            Verdict::Concluded(Concluded::Holds(evidence)) => Some(evidence),
+            _ => None,
+        })
     }
 
     /// What shows each part of `goal`, asked one at a time: of a rule that reads no

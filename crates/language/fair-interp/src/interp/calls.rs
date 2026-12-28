@@ -1077,7 +1077,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         // A call of a function or a definition that reaches itself is its
         // application, which the law of its body says is its body.
-        if self.std_only().is_some() && self.within.laws().recursive(of) {
+        if self.std_only().is_some() && self.stays_a_call(of) {
             return self.call_recursive((t, of, args, ty), &values, root, bound, w);
         }
         // A call at arguments a call of the same function in the same frame
@@ -1648,6 +1648,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w.reads_by_law() && self.std_only().is_some() && !self.within.laws().reads_state(of)
     }
 
+    /// Whether a call of `of` is its application, which the law of its body says is
+    /// its body. Where named rules are all that is given of other calls, one that
+    /// its body does not come back to is read in place, unless they speak of it.
+    fn stays_a_call(&self, of: Callable) -> bool {
+        let laws = self.within.laws();
+        let is_read_in_place =
+            self.is_by_named() && laws.called_again(of) && self.in_place_of(of).is_none();
+        laws.recursive(of) && !is_read_in_place
+    }
+
     /// The moments the frame on top reads, where the value of `of` rests on a
     /// place.
     fn placed_at(&self, of: Callable) -> Option<Moments> {
@@ -1666,7 +1676,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let computes = of.fn_id().filter(|one| {
             model.vocab().computes(*one)
                 || (laws
-                    && self.within.laws().recursive(Callable::Fn(*one))
+                    && self.stays_a_call(Callable::Fn(*one))
                     && !self.within.laws().reads_state(Callable::Fn(*one))
                     && model.bodies().sound(Callable::Fn(*one)).is_some())
         });
