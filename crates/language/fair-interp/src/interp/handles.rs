@@ -747,7 +747,10 @@ impl<'m> Given<'m> {
     #[must_use]
     pub fn law_of(&self) -> Option<Declared<'m, kind::Fn>> {
         match self.of {
-            GivenOf::Law(of) => of.symbol().and_then(FnId::of).map(|id| self.model.handle(id)),
+            GivenOf::Law(of) => of
+                .symbol()
+                .and_then(FnId::of)
+                .map(|id| self.model.handle(id)),
             _ => None,
         }
     }

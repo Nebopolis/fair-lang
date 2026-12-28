@@ -1583,7 +1583,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let head = self.head().under(Opens::Law);
         let mut law = |w: &mut W, vars: &[W::Value]| -> LawRead<'m, W> {
             let read = self.within((head.clone(), Vec::new()), Keeps::Reads, at, w, |s, w| {
-                let one = vars.first().ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))?;
+                let one = vars
+                    .first()
+                    .ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))?;
                 let value = Meant::answer(one.clone(), ty, w)?;
                 let test = s.type_test(one.clone(), ty, at, w)?;
                 let is_one = w.as_truth(test.clone());
@@ -1621,7 +1623,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.ask_law(Defined::Typed(ty));
         let of = CallingOf::Typed(ty);
         let func = self.func(of, &[ty], self.truth_ty()?, w)?;
-        Ok(w.apply(&func, CallAt::new(Calling::new(of, self.model), at), &[value]))
+        Ok(w.apply(
+            &func,
+            CallAt::new(Calling::new(of, self.model), at),
+            &[value],
+        ))
     }
 
     /// Whether each call of `of` is held to one value.
@@ -2078,10 +2084,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Result<LawRead<'m, W>, Why> {
         let (holds, applied) = match defined {
-            Defined::Stated(_)
-            | Defined::Rule(_)
-            | Defined::Promised(_)
-            | Defined::Typed(_) => (self.truth_term(root, w)?, None),
+            Defined::Stated(_) | Defined::Rule(_) | Defined::Promised(_) | Defined::Typed(_) => {
+                (self.truth_term(root, w)?, None)
+            }
             Defined::Call(..) | Defined::Through(..) => {
                 let value = self.meant(root, w)?;
                 let ty = value.ty;
@@ -2126,10 +2131,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Result<W::Value, Why> {
         match defined {
-            Defined::Stated(_)
-            | Defined::Rule(_)
-            | Defined::Promised(_)
-            | Defined::Typed(_) => Err(Why::Fault(fair_value::CheckerFault::MalformedTerm)),
+            Defined::Stated(_) | Defined::Rule(_) | Defined::Promised(_) | Defined::Typed(_) => {
+                Err(Why::Fault(fair_value::CheckerFault::MalformedTerm))
+            }
             Defined::Call(of, _) => {
                 let by = self.calling_of(ReadBy::from(of));
                 let func = self.func(by, tys, root_ty, w)?;

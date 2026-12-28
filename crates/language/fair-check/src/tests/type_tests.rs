@@ -385,7 +385,7 @@ fn a_generic_type_that_holds_itself_keeps_the_conditions_of_the_values_it_holds(
 }
 
 #[test]
-fn a_break_names_no_value_that_its_type_rules_out_however_deep_it_stands() {
+fn what_a_type_that_holds_itself_says_holds_of_each_part_however_deep_it_stands() {
     let nat = "type nat = int where self ≥ 0\n";
     let listed = "enum walked = row { at: nat } | held { fields: list[walked] }\n";
     let of_any =
@@ -409,7 +409,7 @@ fn a_break_names_no_value_that_its_type_rules_out_however_deep_it_stands() {
             found.map(|(code, _)| code.to_string()).collect()
         };
         let breaks = "steps.breaks".to_owned();
-        assert!(!codes("result ≥ 0").contains(&breaks), "{head}");
+        assert_eq!(codes("result ≥ 0"), Vec::<String>::new(), "{head}");
         assert_eq!(codes("result ≤ 5"), [breaks], "{head}");
     }
 }

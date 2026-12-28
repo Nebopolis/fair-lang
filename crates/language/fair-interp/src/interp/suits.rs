@@ -354,11 +354,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// each call of `of` itself read as what that answer gives there, and so of each other
     /// whose promise turns on that of `of` in turn and that states one. Nothing that rests
     /// on what these promise is given.
-    pub fn answer_meets(
-        &mut self,
-        of: Declared<'m, kind::CallableDecl>,
-        w: &mut W,
-    ) -> W::Truth {
+    pub fn answer_meets(&mut self, of: Declared<'m, kind::CallableDecl>, w: &mut W) -> W::Truth {
         let by = ReadBy::from(of.id());
         let model = self.model;
         let mut answered = self.within.laws().round_of(of.id());
@@ -375,11 +371,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// That what a call of `of` gives at any input meets what `of` promises.
-    pub fn call_meets(
-        &mut self,
-        of: Declared<'m, kind::CallableDecl>,
-        w: &mut W,
-    ) -> W::Truth {
+    pub fn call_meets(&mut self, of: Declared<'m, kind::CallableDecl>, w: &mut W) -> W::Truth {
         self.at_any_input(of.id(), w, |s, (call, args, at), w| {
             let args_of = args.iter().cloned();
             let values: Result<Vec<_>, Why> = args_of.map(|arg| s.value(arg, w)).collect();
