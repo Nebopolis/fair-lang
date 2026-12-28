@@ -47,13 +47,10 @@ pub fn outline_of(file: File, spot: Spot) → Outline ∈ Outline where (
     | _ → false
   )
 )
-pub fn extent(own: Span, last: list[Span]) → Span ∈ Span where (
-  self.file = own.file
-  ∧ self.start = own.start
-  ∧ own.end ≤ self.end
-  ∧ (∀ under ∈ last · under.end ≤ self.end)
-  ∧ (self.end = own.end ∨ (∃ under ∈ last · self.end = under.end))
-)
+pub fn extent(own: Span, last: list[Span]) → Span = Span {
+  ...own,
+  end = max span ∈ [own] ++ last · span.end
+}
 pub fn tops(file: File) → list[(Spot, OwnLine)] ∈ list[(Spot, OwnLine)] where (
   length(self) = (count line ∈ file.tree.lines · holds_a_node(line))
   ∧ (∀ top ∈ self · top.0.kind() ∈ PartKind.declared ∪ { PartKind.flow, PartKind.via })

@@ -133,15 +133,8 @@ enum Punct =
   subset products = times | div | inter
   subset infix = implies | iff | or_ | and | comparisons | range | sums | products
   subset prefix = not | always | eventually | minus
-  op leading(rest: text) → Punct? ∈ Punct? where (
-    (match self | none → true | @sym → starts_with(rest, name_of(sym)))
-    ∧ (
-      ∀ other ∈ Punct
-      · (
-        starts_with(rest, name_of(other))
-        ⇒ (match self | none → false | @sym → length(name_of(other)) ≤ length(name_of(sym)))
-      )
-    )
+  op leading(rest: text) → Punct? = (
+    max sym ∈ Punct where starts_with(rest, name_of(sym)) by length(name_of(sym))
   )
 
 fn closer(open: Punct.opens) → Punct.closes
