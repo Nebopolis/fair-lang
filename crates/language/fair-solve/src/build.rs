@@ -23,6 +23,7 @@ use crate::store::sort::{
     Number, Operand, SeqS, SeqSort, SetS, SetSort, Sort, SortForm, SortTag, Sorted, Sx, TermId,
     TimeS, held,
 };
+use crate::store::term::SetImage;
 use crate::store::value::Value;
 
 /// The unit of the time points of a question, in which each bound of it is a whole number: the
@@ -898,23 +899,57 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
                 {
                     return Err(Error::UNBOUND.into());
                 }
-                let func = engine.store.set_filter_fn(set_sort, var, pred.id());
-                let filtered = engine.store.set_filter_apply(func, set.id());
-                let in_outer = engine.store.in_set(var, set.id());
-                let within = Sx::new(engine.store.every(filtered, var, in_outer));
-                let in_filtered = engine.store.in_set(var, filtered);
-                let same = engine.store.iff(in_filtered, pred.id());
-                let exact = Sx::new(engine.store.every(set.id(), var, same));
+                let made = engine.store.kept((set_sort, set.id()), (var, pred.id()));
                 Ok(SetFiltered {
                     core_given: all_core,
                     nested_given: all_nested,
-                    within,
-                    exact,
-                    filtered: Sx::of(filtered, set_sort),
+                    within: Sx::new(made.within),
+                    exact: Sx::new(made.exact),
+                    filtered: Sx::of(made.kept, set_sort),
                     rest,
                 })
             }
         }
+    }
+
+    /// Notes that `back` states each member of `image` to be the value of a
+    /// member of `from`, a value that reads no member of `image`, so the
+    /// image is no larger than `from`. `takes` is the member as `back` binds
+    /// it and what holds of it there, where not each member has a value: the
+    /// image is no larger than the members it holds of. A set of an open
+    /// binder is not noted.
+    ///
+    /// # Errors
+    /// A number of what is said of the member runs past what one holds.
+    pub fn image_of(
+        &mut self,
+        back: Sx<'s, BoolS>,
+        (image, from): (Sx<'s, SetS>, Sx<'s, SetS>),
+        takes: Option<(Term<'s>, Sx<'s, BoolS>)>,
+    ) -> Result<(), OutOfRange> {
+        let store = &mut self.store;
+        let (back, image, from) = (back.id(), image.id(), from.id());
+        let open = [back, image, from].map(|t| !store.get(t).free.is_empty());
+        if store.is_open() || open.contains(&true) {
+            return Ok(());
+        }
+        let mut of_member = None;
+        if let Some((member, taken)) = takes
+            && store.truth_of(taken.id()).is_none()
+        {
+            let var = store.local(store.sort(member.id()), 1);
+            let pred = store.subst(taken.id(), member.id(), var)?;
+            if store.get(pred).free == store.get(var).free {
+                of_member = Some((var, pred));
+            }
+        }
+        store.note_image(SetImage {
+            image,
+            back,
+            from,
+            takes: of_member,
+        });
+        Ok(())
     }
 
     /// The count of the collection's members: a sequence's length or a

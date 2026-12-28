@@ -88,6 +88,28 @@ pub(crate) struct SortUniverse {
     pub(crate) holds: TermId,
 }
 
+/// That `image` is the image of another set, as [`Engine::image_of`] was told:
+/// `back` states each of its members to be the value of a member of `from`,
+/// one that `takes`, a truth about its variable, holds of where there is one.
+///
+/// [`Engine::image_of`]: crate::Engine::image_of
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct SetImage {
+    pub(crate) image: TermId,
+    pub(crate) back: TermId,
+    pub(crate) from: TermId,
+    pub(crate) takes: Option<(TermId, TermId)>,
+}
+
+/// The members of a set that a predicate holds of, with what states so.
+pub(crate) struct Kept {
+    pub(crate) kept: TermId,
+    /// Each of its members is of the set.
+    pub(crate) within: TermId,
+    /// A member of the set is one of it exactly where the predicate holds.
+    pub(crate) exact: TermId,
+}
+
 /// Registered sequence element-count function `func: Seq[T] → Int`
 /// counting elements `var` of a sequence satisfying `pred`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -135,6 +157,8 @@ pub(crate) struct Store<K> {
     held: HashMap<TermId, TermId>,
     /// Ground sort-universe sets registered by `Engine::sort_universe`.
     universes: HashMap<TermId, SortUniverse>,
+    /// The sets noted as images of others.
+    images: HashMap<TermId, SetImage>,
     /// Sequence element-count specifications registered by `Engine::seq_count`.
     seq_counts: HashMap<FnSym, SeqCount>,
     /// Canonical `FnSym` per `(seq_sort, var, pred)` for congruent sequence counts.
@@ -191,6 +215,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
         self.terms.truncate(mark.terms);
         self.index.retain(|_, id| id.index() < mark.terms);
         self.universes.retain(|id, _| id.index() < mark.terms);
+        self.images.retain(|id, _| id.index() < mark.terms);
         self.seq_counts.retain(|f, _| f.at < mark.fns);
         self.seq_count_fns.retain(|_, f| f.at < mark.fns);
         self.set_filter_fns.retain(|_, f| f.at < mark.fns);
@@ -240,6 +265,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
             open: 0,
             held: HashMap::new(),
             universes: HashMap::new(),
+            images: HashMap::new(),
             seq_counts: HashMap::new(),
             seq_count_fns: HashMap::new(),
             set_filter_fns: HashMap::new(),
@@ -260,6 +286,16 @@ impl<K: Clone + Eq + Hash> Store<K> {
     /// The registered sort-universe specification for `set`, if any.
     pub(crate) fn universe_of(&self, set: TermId) -> Option<SortUniverse> {
         self.universes.get(&set).copied()
+    }
+
+    /// Notes a set as the image of another.
+    pub(crate) fn note_image(&mut self, image: SetImage) {
+        self.images.insert(image.image, image);
+    }
+
+    /// The set as the image of another, where it was noted as one.
+    pub(crate) fn image(&self, set: TermId) -> Option<SetImage> {
+        self.images.get(&set).copied()
     }
 
     /// Canonical sequence element-count function for `(seq_sort, var, pred)`,
@@ -319,6 +355,26 @@ impl<K: Clone + Eq + Hash> Store<K> {
     /// Applies a canonical filtered-subset function `func` to `set`.
     pub(crate) fn set_filter_apply(&mut self, func: FnSym, set: TermId) -> TermId {
         self.intern(applied(Symbol::Fn(func), Box::new([set])))
+    }
+
+    /// The members of `set` that `pred`, a truth about `var`, holds of.
+    pub(crate) fn kept(
+        &mut self,
+        (sort, set): (SetSort, TermId),
+        (var, pred): (TermId, TermId),
+    ) -> Kept {
+        let func = self.set_filter_fn(sort, var, pred);
+        let kept = self.set_filter_apply(func, set);
+        let in_set = self.in_set(var, set);
+        let within = self.every(kept, var, in_set);
+        let in_kept = self.in_set(var, kept);
+        let same = self.iff(in_kept, pred);
+        let exact = self.every(set, var, same);
+        Kept {
+            kept,
+            within,
+            exact,
+        }
     }
 
     /// How many terms were asked for so far, each made or found made

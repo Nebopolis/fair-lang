@@ -19,7 +19,10 @@
 //!   members, where they are distinct, make the size at least their count;
 //! - a size held above it: for each `n` up to the size, the set's `n`th
 //!   member, in the set and unlike those before it, which the search first
-//!   tries as each member the set has.
+//!   tries as each member the set has;
+//! - a size held above it and above the size of another set that has each
+//!   of those members, where inequalities relate the two sizes: a member of
+//!   the larger set that is not in the other.
 //!
 //! Four facts are stated of a term when it enters the tree: a size is at
 //! least 0, a size is at most the count of the member sort's values, a set
@@ -32,10 +35,10 @@
 //! A question is decided where the search ends with no model, or with a
 //! model no leaf differs in. That is every question whose bodies name no
 //! member beyond the bound one, and whose sizes are compared with numbers
-//! or with the sizes of sets stated one within the other. A body that
-//! names a new member for each member, and sizes of sets that overlap with
-//! neither stated within the other, may raise facts without end, and the
-//! question then ends at a named limit.
+//! or with the sizes of sets one within the other. A body that names a new
+//! member for each member, and sizes of sets that overlap with neither
+//! within the other, may raise facts without end, and the question then
+//! ends at a named limit.
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -158,6 +161,9 @@ pub(crate) enum Differs {
         held: i128,
         members: Vec<TermId>,
     },
+    /// The set was held larger than another, which has each member the model
+    /// holds in it.
+    Larger { set: TermId, than: TermId },
     /// The set an operation makes has the member's value, which the search
     /// does not hold in it.
     Missing { set: OpSet, member: Holder },
@@ -207,6 +213,12 @@ pub(crate) struct Sets {
     counted: HashSet<(TermId, Vec<TermId>)>,
     /// The `(set, count)` pairs for which `size(set) <= count` has been tried.
     capped: HashSet<(TermId, i128)>,
+    /// Another set whose size an inequality in the tree reads beside the
+    /// set's own. Sets that lead to one set are one group.
+    beside: HashMap<TermId, TermId>,
+    /// The pairs of sets the first was stated to have a member outside the
+    /// second where it is larger.
+    outside: HashSet<(TermId, TermId)>,
     /// The facts of the memberships that entered, not yet stated.
     facts: Vec<Axiom>,
     /// The `(univ_set, member)` pairs for which `Axiom::UniverseAt` has been stated.
@@ -239,6 +251,35 @@ impl Sets {
                 });
             }
         }
+    }
+}
+
+impl Sets {
+    /// Puts the sets whose sizes the inequality `leaf` reads in one group.
+    fn relates<K: Clone + Eq + Hash>(&mut self, store: &Store<K>, leaf: TermId) {
+        let Node::AtMost(form) = &store.get(leaf).node else {
+            return;
+        };
+        let mut sized = (form.sides().holds.vars())
+            .filter_map(|var| store.app(var.id))
+            .filter(|app| matches!(app.head(), Symbol::Size))
+            .filter_map(|app| app.args().first().copied());
+        if let Some(first) = sized.next() {
+            for set in sized {
+                let (group, other) = (self.group(first), self.group(set));
+                if group != other {
+                    self.beside.insert(other, group);
+                }
+            }
+        }
+    }
+
+    /// The set that stands for the group of `set`.
+    fn group(&self, mut set: TermId) -> TermId {
+        while let Some(&next) = self.beside.get(&set) {
+            set = next;
+        }
+        set
     }
 }
 
@@ -276,7 +317,7 @@ impl Enters for Sets {
                     self.inside.push(Inside { leaf, member, set });
                 }
             }
-            None => {}
+            None => self.relates(store, leaf),
         }
     }
 
@@ -326,6 +367,7 @@ impl Enters for Sets {
             if store.count_of(of).is_some() {
                 out.push(Axiom::SizeCeiling(set));
             }
+            out.extend(store.image(set).map(Axiom::Image));
             if let Some(op) = made_by(store, set)
                 && matches!(op.op, SetOp::Range(_))
                 && let &[from, to] = &*op.args
@@ -505,6 +547,10 @@ impl Refines for Sets {
                     Self::tried_as(store, member, &members, &mut out);
                 }
             }
+            Differs::Larger { set, than } => {
+                self.outside.insert((set, than));
+                out.push(Axiom::Larger { set, than });
+            }
             Differs::Missing { set, member } => {
                 let member = member.term(store)?;
                 out.push(Axiom::OpMember { member, set });
@@ -641,29 +687,43 @@ impl Sets {
         of: &impl Fn(TermId) -> BTreeMap<Value, TermId>,
         out: &mut Vec<Differs>,
     ) -> Result<(), Unanswered> {
-        for (&set, sized) in (self.sized.iter()).filter(|(_, sized)| held.reads().term(sized.size))
-        {
-            let Some(said) = held.number(sized.size).as_int() else {
-                continue;
-            };
-            let have = of(set);
+        let read: Vec<_> = (self.sized.iter())
+            .filter(|(_, sized)| held.reads().term(sized.size))
+            .filter_map(|(&set, sized)| {
+                let said = held.number(sized.size).as_int()?;
+                Some((set, sized, said, of(set)))
+            })
+            .collect();
+        for (set, sized, said, have) in &read {
+            let (set, said) = (*set, *said);
             let count = i128::try_from(have.len()).map_err(|_| Unknown::limit(Limit::Range))?;
             if said < count {
                 let take = usize::try_from(said.max(0)).map_or(usize::MAX, |n| n.saturating_add(1));
-                let members: Vec<TermId> = have.into_values().take(take).collect();
+                let members: Vec<TermId> = have.values().copied().take(take).collect();
                 if !self.counted.contains(&(set, members.clone())) {
                     out.push(Differs::Below { set, members });
                 }
-            } else if said > count
-                && (said.saturating_sub(count) > 2 && !self.capped.contains(&(set, count))
-                    || (said > sized.nth
-                        && !made_by(store, set).is_some_and(|op| matches!(op.op, SetOp::Range(_)))))
-            {
-                out.push(Differs::Above {
-                    set,
-                    held: said,
-                    members: have.into_values().collect(),
+            } else if said > count {
+                let far = said.saturating_sub(count) > 2 && !self.capped.contains(&(set, count));
+                let ranges = made_by(store, set).is_some_and(|op| matches!(op.op, SetOp::Range(_)));
+                let named = said > sized.nth && !ranges;
+                let larger = read.iter().find(|(than, other, holds, has)| {
+                    other.of == sized.of
+                        && sized.nth > 0
+                        && said > *holds
+                        && self.group(set) == self.group(*than)
+                        && have.keys().all(|value| has.contains_key(value))
+                        && !self.outside.contains(&(set, *than))
                 });
+                match larger {
+                    Some(&(than, ..)) if named && !far => out.push(Differs::Larger { set, than }),
+                    _ if named || far => out.push(Differs::Above {
+                        set,
+                        held: said,
+                        members: have.values().copied().collect(),
+                    }),
+                    _ => {}
+                }
             }
         }
         Ok(())
