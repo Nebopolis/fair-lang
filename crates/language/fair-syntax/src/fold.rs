@@ -273,6 +273,7 @@ impl<'p> Node<'p, Expr> {
             | ExprKind::Is(_)
             | ExprKind::Binder(_)
             | ExprKind::Keyed(_)
+            | ExprKind::The(_)
             | ExprKind::Match(_) => with.untyped(self),
         }
     }
@@ -367,6 +368,7 @@ impl Path {
                 | ExprKind::Is(_)
                 | ExprKind::Binder(_)
                 | ExprKind::Keyed(_)
+                | ExprKind::The(_)
                 | ExprKind::Match(_) => return None,
             }
         }
@@ -429,6 +431,7 @@ impl<'p> Node<'p, Expr> {
             | ExprKind::Is(_)
             | ExprKind::Binder(_)
             | ExprKind::Keyed(_)
+            | ExprKind::The(_)
             | ExprKind::Match(_) => out.push(self),
         }
     }
@@ -462,6 +465,7 @@ impl<'p> Node<'p, Expr> {
             | ExprKind::Is(_)
             | ExprKind::Binder(_)
             | ExprKind::Keyed(_)
+            | ExprKind::The(_)
             | ExprKind::Match(_) => (self, tree.each(&[])),
         }
     }
@@ -494,6 +498,7 @@ impl<'p> Node<'p, Expr> {
             | ExprKind::Is(_)
             | ExprKind::Binder(_)
             | ExprKind::Keyed(_)
+            | ExprKind::The(_)
             | ExprKind::Match(_) => None,
         }
     }
@@ -524,6 +529,7 @@ impl<'p> Node<'p, Expr> {
             | ExprKind::Is(_)
             | ExprKind::Binder(_)
             | ExprKind::Keyed(_)
+            | ExprKind::The(_)
             | ExprKind::Match(_) => None,
         }
     }
@@ -556,6 +562,7 @@ impl<'p> Node<'p, Expr> {
             | ExprKind::Is(_)
             | ExprKind::Binder(_)
             | ExprKind::Keyed(_)
+            | ExprKind::The(_)
             | ExprKind::Match(_) => out.push(self),
         }
     }
@@ -589,6 +596,7 @@ impl<'p> Node<'p, Expr> {
             | ExprKind::Is(_)
             | ExprKind::Binder(_)
             | ExprKind::Keyed(_)
+            | ExprKind::The(_)
             | ExprKind::Match(_) => None,
         }
     }
@@ -627,6 +635,7 @@ impl<'p> Node<'p, Expr> {
             | ExprKind::Is(_)
             | ExprKind::Binder(_)
             | ExprKind::Keyed(_)
+            | ExprKind::The(_)
             | ExprKind::Match(_) => false,
         }
     }
@@ -701,6 +710,7 @@ impl<'p> Node<'p, Expr> {
                 | ExprKind::Infix(_)
                 | ExprKind::Binder(_)
                 | ExprKind::Keyed(_)
+                | ExprKind::The(_)
                 | ExprKind::Match(_) => {}
             }
         }

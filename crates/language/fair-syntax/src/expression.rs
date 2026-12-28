@@ -72,6 +72,8 @@ pub(crate) enum ExprKind {
     Binder(BinderExpr),
     /// The member of a set that is least or greatest by its keys.
     Keyed(ExtremeBy),
+    /// `the x ∈ S where P`: the one member of a set that a condition holds of.
+    The(Ranged),
     /// A choice between values by cases.
     Match(MatchExpr),
 }
@@ -767,6 +769,8 @@ pub(crate) enum BinderForm {
         .then(ranged())
         .then(ExtremeBodyShape))]
     Extreme(((Extreme, Ranged), ExtremeBody)),
+    #[arm(word(Kw::The).before(ranged()))]
+    The(Ranged),
 }
 
 /// A choice between values: `match E | p → a | q → b`.
@@ -898,6 +902,7 @@ tiers! {
     (Expr(ExprKind::Within(exprs::Within { bound, of }))) <=> (Tier::Loose(LooseForm::Within((bound, of)))),
     (Expr(ExprKind::Match(form))) <=> (Tier::Loose(LooseForm::Match(form))),
     (Expr(ExprKind::Keyed(ExtremeBy { which, over, keys }))) <=> (Tier::Loose(LooseForm::Binder(BinderForm::Extreme(((which, over), ExtremeBody::By(keys)))))),
+    (Expr(ExprKind::The(over))) <=> (Tier::Loose(LooseForm::Binder(BinderForm::The(over)))),
     // Only `min` and `max` are written before their keys, so a binder of
     // either takes the arm that may take keys.
     ; tier:

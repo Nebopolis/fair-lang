@@ -88,6 +88,7 @@ keywords! {
     Sum = "sum",
     Min = "min",
     Max = "max",
+    The = "the",
     By = "by",
     Desc = "desc",
     Where = "where",
