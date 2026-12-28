@@ -817,11 +817,33 @@ fn nothing_breaks_at_an_input_that_another_contract_or_rule_rules_out_from_call_
         "fn g(n: int) → int ∈ int where self ≥ 0\nfn least(n: int) → int ∈ int where self ≥ 1000\n\
          rule r_least must then ∀ n ∈ int · g(n) ≥ least(n)",
         // What the rule takes of another function is said there too, or in what gives it.
+        "fn g(n: int) → int ∈ int\nfn at(n: int) → int ∈ int where n > 100 ⇒ self = 41\n\
+         rule r_at must then ∀ n ∈ int · n > 100 ⇒ g(at(n)) = 0",
         "fn g(n: int) → int ∈ int where self ≥ 0\nfn at(n: int) → int ∈ int\n\
          rule r_at must then ∀ n ∈ int · n > 100 ⇒ at(n) = 41 ∧ g(at(n)) = 0",
         "fn g(n: int) → int ∈ int where self ≥ 0\nfn far(n: int) → int ∈ int where n > 100 ⇒ self = 41\n\
          fn at(n: int) → int = far(n)\n\
          rule r_at must then ∀ n ∈ int · n > 100 ⇒ g(at(n)) = 0",
+        // A rule says what each call gives by itself.
+        "fn g(n: int) → int ∈ int where self ≥ 0\n\
+         rule r_low must then ∀ n ∈ int · n > 20 ⇒ g(n) = 0",
+        // It rules the value out at an input too large to try.
+        "fn g(n: int) → int ∈ int where self ≥ 0\n\
+         rule r_seven must then ∀ n ∈ int · ∀ m ∈ int · m > 100000 ⇒ g(n) ≠ 7 ∨ m = 3",
+        // The condition of a type makes the call: of a record, of what a function gives,
+        // with a contract or none, and of a variable of a rule.
+        "fn g(n: int) → int ∈ int where self ≥ 0\nrecord cell { n: int } where n < 20 ∨ g(n) = 0\n\
+         fn made(n: int) → cell ∈ cell where self.n = n",
+        "fn g(n: int) → int ∈ int where self ≥ 0\ntype one = int where self = 41 ∧ g(self) = 0\n\
+         fn made(n: int) → one",
+        "fn g(n: int) → int ∈ int where self ≥ 0\ntype calm = int where self < 20 ∨ g(self) = 0\n\
+         fn made(n: int) → calm ∈ calm where self = n",
+        "fn g(n: int) → int ∈ int where self ≥ 0\nfn h(n: int) → int ∈ int where n > 20 ⇒ self ≥ 1\n\
+         type live = int where g(self) > 0\nrule r_h must then ∀ n ∈ live · h(n) = 0",
+        // Two rules read a const that the design leaves open.
+        "fn g(n: int) → int ∈ int\nconst c: int = ? ∈ { 0, 7 } interim 0\n\
+         rule r_all must then ∀ n ∈ int · g(n) = c\n\
+         rule r_low must then ∀ n ∈ int · n ≤ 0 ⇒ g(n) = 0",
         // Some value of each call meets this contract, and those of two calls conflict.
         "fn g(n: int) → int ∈ int where n ≤ 0 ⇒ self = 0\n\
          fn less(a: int, b: int) → int ∈ int where self = g(a + 1) - less(b, a)",
@@ -830,6 +852,25 @@ fn nothing_breaks_at_an_input_that_another_contract_or_rule_rules_out_from_call_
         assert!(
             found.iter().all(|(code, _)| code != "steps.breaks"),
             "{stated}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn nothing_breaks_at_a_value_that_a_rule_of_one_call_at_a_time_rules_out() {
+    for text in [
+        "fn is_word(s: text) → bool ∈ bool\n\
+         rule r_word must then ∀ s ∈ text · is_word(s) ⇒ s ≠ \"\"\n\
+         fn kept(s: (text where is_word(self))) → text ∈ text where self = s ∧ self ≠ \"\"\n",
+        "interface store\n  op size(n: int) → int\n\
+         record at { s: store, n: int } where s.size(n) = 3\n\
+         rule r_size must then ∀ s ∈ store · ∀ n ∈ int · n > 5 ⇒ s.size(n) = 0\n\
+         fn kept(p: at) → int ∈ int where self = p.n ∧ self ≠ 9\n",
+    ] {
+        let found = told(text);
+        assert!(
+            found.iter().all(|(code, _)| code != "steps.breaks"),
+            "{text}: {found:?}"
         );
     }
 }

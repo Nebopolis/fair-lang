@@ -2299,16 +2299,13 @@ impl<'b> TermRef<'b> {
         Some((self.body.term(*elem), self.body.term(*held)))
     }
 
-    /// The type of `x ∈ T`, where the term is a membership of a type's values.
+    /// The type the term is of, and each type its form names, such as the one a binder
+    /// ranges over.
     #[must_use]
-    pub fn type_of_member(self) -> Option<TyId> {
-        match self.raw_kind() {
-            Form::Op(Operation::Member {
-                of: MemberIn::Type(ty, _),
-                ..
-            }) => Some(*ty),
-            _ => None,
-        }
+    pub fn types(self) -> Vec<TyId> {
+        let mut types = Parts::<TyId>::all_parts(self.raw_kind());
+        types.push(self.ty());
+        types
     }
 }
 

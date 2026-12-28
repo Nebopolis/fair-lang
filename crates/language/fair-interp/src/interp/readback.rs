@@ -185,15 +185,16 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
     /// The same, by all that is stated of them but the rule `but`.
     fn are_allowed(&self, but: Option<RuleId>) -> Result<bool, Unmeant<'m>> {
         let within = self.session.within;
-        let reads_state = |of: &ReadBy| {
-            (of.callable()).is_none_or(|callable| within.laws().reads_state(callable))
+        let is_of_state = |(of, args, value): &Gave| {
+            let reads_state = |of| within.laws().reads_state(of);
+            // An op may give one value before a step and another after it.
+            let gave_another = |(by, had, gave): &Gave| by == of && had == args && gave != value;
+            of.callable().is_some_and(reads_state) || self.gave.iter().any(gave_another)
         };
         let (of_state, gave): (Vec<Gave>, Vec<Gave>) =
-            (self.gave.iter().cloned()).partition(|(of, ..)| reads_state(of));
-        // The results of one that reads state are not compared.
+            self.gave.iter().cloned().partition(is_of_state);
         let of_state: Vec<Sym> = of_state.iter().map(|(of, ..)| Sym::from(*of)).collect();
-        let are_allowed = super::case::are_met_alone(within, &of_state, but)
-            .and_then(|are| Ok(are && super::case::are_allowed(within, &gave, but)?));
+        let are_allowed = super::case::are_allowed(within, &gave, &of_state, but);
         are_allowed.map_err(|by| self.session.unmeant(Why::LeftOut(by)))
     }
 
@@ -1101,8 +1102,9 @@ impl<'m, W: World<'m>> Vocabulary<'m> for ModelVocab<'_, 'm, W> {
         };
         let value = self.model.value(&call.value);
         let value = value.ok_or_else(|| at.unstated())?;
-        if !(self.gave.iter()).any(|(by, had, _)| *by == of && had == args) {
-            self.gave.push((of, args.to_vec(), value.clone()));
+        let gave = (of, args.to_vec(), value.clone());
+        if !self.gave.contains(&gave) {
+            self.gave.push(gave);
         }
         Ok(value)
     }

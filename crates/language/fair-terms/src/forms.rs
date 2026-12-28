@@ -146,9 +146,9 @@ self_part!(Built; BuiltLocal, BuiltPat);
 self_part!(BuiltLocal; Built, BuiltPat);
 self_part!(BuiltPat; Built, BuiltLocal);
 
-self_part!(TermId; LocalId, PatId);
-self_part!(LocalId; TermId, PatId);
-self_part!(PatId; TermId, LocalId);
+self_part!(TermId; LocalId, PatId, TyId);
+self_part!(LocalId; TermId, PatId, TyId);
+self_part!(PatId; TermId, LocalId, TyId);
 
 /// A mapper that carries draft positions from [`Building`] to kept positions.
 pub trait CarryBuild {
@@ -333,7 +333,7 @@ macro_rules! empty_form_bound_parts {
     };
 }
 
-empty_form_bound_parts!(Built, BuiltLocal, BuiltPat, TermId, LocalId, PatId);
+empty_form_bound_parts!(Built, BuiltLocal, BuiltPat, TermId, LocalId, PatId, TyId);
 
 impl MapParts<Kept, Roots<'_, '_, '_>, Infallible> for FormBound<Building> {
     type Out = FormBound<Kept>;

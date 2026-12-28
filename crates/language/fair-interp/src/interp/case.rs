@@ -624,39 +624,28 @@ pub enum Asked<'q, 'm> {
 /// A call no body gives at these arguments, and what it gave.
 pub(super) type Gave = (ReadBy, Vec<EvalValue>, EvalValue);
 
-/// Whether functions the design allows may give the calls `gave` what they gave, where
-/// what is stated of them says more of one call by another: each result alone meets what
-/// is stated of it alone.
+/// Whether functions the design allows are found that give the calls `gave` what they gave,
+/// and that anything else is stated of what the functions `of_state` give, whose results at
+/// two states differ and so are not compared.
 ///
 /// # Errors
 /// What this function promises of them may rule it out, and it was not asked whether it can.
 pub(super) fn are_allowed(
     within: &Interpreted,
     gave: &[Gave],
-    but: Option<RuleId>,
-) -> Result<bool, Callable> {
-    let of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
-    Ok(are_met_alone(within, &of, but)? || are_found(within, gave, but))
-}
-
-/// Whether results of `of` that each meet what is stated of them alone meet all that is
-/// stated of them.
-///
-/// # Errors
-/// As [`are_allowed`] says.
-pub(super) fn are_met_alone(
-    within: &Interpreted,
-    of: &[Sym],
+    of_state: &[Sym],
     but: Option<RuleId>,
 ) -> Result<bool, Callable> {
     let is_apart = |by| within.is_apart(by);
     let is_apart = &is_apart;
     let beside = Beside { but, is_apart };
     let is_asked = |by| within.known_apart(by).is_some();
-    if let Some(by) = within.laws().waits_on(of, beside, is_asked) {
-        return Err(by);
+    let mut of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
+    of.extend(of_state);
+    match within.laws().waits_on(&of, beside, is_asked) {
+        Some(by) => Err(by),
+        None => Ok(!within.laws().are_stated(of_state, beside) && are_found(within, gave, but)),
     }
-    Ok(within.laws().are_of_one_call(of, beside))
 }
 
 /// Whether values are found that the further calls may give beside `gave`, so that all
@@ -671,7 +660,8 @@ fn are_found(within: &Interpreted, gave: &[Gave], but: Option<RuleId>) -> bool {
         let mut cases = Cases::of(within, Asked::Calls(gave, but), size, &left);
         let said = std::iter::from_fn(|| cases.next_said()).find(|said| *said != Said::Refused);
         match said {
-            Some(Said::Held) => return cases.unmade().is_none(),
+            // It may break at a value that the small ones only stand for.
+            Some(Said::Held) => return cases.unmade().is_none() && cases.stands_for().is_none(),
             // More values tell no more of calls that go on without end.
             Some(_) if !cases.gives_each_result() => return false,
             Some(_) | None => {}
@@ -1011,6 +1001,10 @@ impl<'q, 'm> Cases<'q, 'm> {
         if every {
             return Said::Held;
         }
+        if matches!(self.asked, Asked::Calls(..)) {
+            // What each call is to meet alone is left.
+            return self.followed(&[], &mut asked, &mut said_at);
+        }
         match self.followed(linked, &mut asked, &mut said_at) {
             // It holds at the values it is asked at, and is not told past them.
             Said::Unread => Said::Held,
@@ -1066,7 +1060,10 @@ impl<'q, 'm> Cases<'q, 'm> {
             // One that promises something of its own call alone is not among `linked`.
             for (of, args) in further {
                 let Some(by) = of.callable() else {
-                    return Said::Unread;
+                    if self.within.model().promised(*of).next().is_some() {
+                        return Said::Unread;
+                    }
+                    continue;
                 };
                 let is_linked = |one: &Linked<'_>| matches!(one, Linked::Promise(of) if *of == by);
                 if linked.iter().any(is_linked) {
