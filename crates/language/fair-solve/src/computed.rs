@@ -4,14 +4,14 @@
 //! value. Where the two differ it states that the arguments at those values
 //! give it, an instance of the function's table, and the search runs again.
 //! The check computes a stated value again before the search takes it. The
-//! rounds one question states such facts of one function in are bounded,
-//! and a question past them ends naming the function.
+//! rounds one question first states such facts of one function in are
+//! bounded, and a question past them ends naming the function.
 //!
 //! An application with a held definition is compared the same way where
 //! the question rests on it, and where the two differ its definition
 //! enters.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 use crate::answer::{MOST_COMPUTED, Unanswered, Unknown, Unsettled};
@@ -36,8 +36,10 @@ pub(crate) trait Computing {
 /// The functions the caller computes, through one question.
 pub(crate) struct Computed<'c> {
     by: &'c mut dyn Computing,
-    /// The rounds each function had facts stated in.
+    /// The rounds each function had facts first stated in.
     rounds: HashMap<FnSym, usize>,
+    /// Each application a fact was stated of, at the values it was.
+    stated: HashSet<(TermId, Vec<Value>)>,
 }
 
 impl<'c> Computed<'c> {
@@ -45,6 +47,7 @@ impl<'c> Computed<'c> {
         Computed {
             by,
             rounds: HashMap::new(),
+            stated: HashSet::new(),
         }
     }
 
@@ -53,8 +56,8 @@ impl<'c> Computed<'c> {
     /// values. A value no term writes out states nothing.
     ///
     /// # Errors
-    /// A function had facts stated in more rounds than one question may
-    /// take.
+    /// A function had facts first stated in more rounds than one question
+    /// may take.
     pub(crate) fn differs<K: Clone + Eq + Hash>(
         &mut self,
         store: &Store<K>,
@@ -84,7 +87,9 @@ impl<'c> Computed<'c> {
             if value == given || !written || !store.writes_value(&value, sort) {
                 continue;
             }
-            if !stated.contains(&f) {
+            // A fact stated before still fails where the model holds an
+            // argument apart from the value it gives it, which others settle.
+            if self.stated.insert((t, args.clone())) && !stated.contains(&f) {
                 stated.push(f);
             }
             out.push(Axiom::Computed(ComputedFact {

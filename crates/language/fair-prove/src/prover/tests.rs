@@ -1750,3 +1750,23 @@ fn a_rule_under_a_recursive_function_reads_result_as_the_call_at_its_inputs() {
         [Decision::Holds, Decision::Holds, Decision::Breaks]
     );
 }
+
+#[test]
+fn a_correction_of_a_computed_value_stated_before_does_not_count_again() {
+    let text = "# fair\n\
+        fn put(one: text, rest: list[text]) → list[text]\n\
+        \x20\x20| @a, [@b, ...@more] when a ≠ \"\" ∧ b ≠ \"\" → [a ++ b] ++ more\n\
+        \x20\x20| _, _ → [one] ++ rest\n\
+        \x20\x20rule r_stays_joined must when joined(rest) = rest then joined(result) = result\n\
+        fn joined(all: list[text]) → list[text]\n\
+        \x20\x20| [] → []\n\
+        \x20\x20| [@one, ...@rest] → put(one, joined(rest))\n";
+    let design = fixture::design(&[("a/x.fair", text)]);
+    let prover = Prover::over(&design.interpreted);
+    let mut rules = design.model().declared_by_design::<kind::Rule>();
+    let under = rules.next().and_then(|rule| rule.for_inputs());
+    let goal = ForInputs::from(under.expect("the rule stands under `put`"));
+    let decided = prover.decide(Goal::from(goal));
+    let decision = decided.expect("it decides cleanly").decision();
+    assert_eq!(decision, Decision::Holds);
+}
