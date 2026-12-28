@@ -2122,7 +2122,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// The call a body's law is of, applied to the law's variables.
-    pub(super) fn law_applied(
+    fn law_applied(
         &mut self,
         defined: Defined,
         (tys, root_ty): (&[TyId], TyId),

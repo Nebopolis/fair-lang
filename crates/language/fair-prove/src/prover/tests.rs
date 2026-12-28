@@ -1719,7 +1719,7 @@ fn a_function_is_read_by_name_for_its_own_calls_and_not_for_a_rule_that_calls_it
 }
 
 #[test]
-fn a_rule_under_a_recursive_function_reads_result_as_the_call_at_its_inputs() {
+fn the_calls_a_body_makes_of_itself_are_the_calls_of_the_rule_under_it() {
     let text = "# fair\n\
         fn put(one: text, rest: list[text]) → list[text] = [one] ++ rest\n\
         fn joined(all: list[text]) → list[text]\n\

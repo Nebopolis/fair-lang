@@ -19,9 +19,8 @@ use fair_types::provide::Provisions;
 
 use super::atom::{Atom, AtomOf};
 use super::handles::{Given, GivenOf, Unmeant, Why};
-use super::laws::Defined;
 use super::machine::opened_body;
-use super::session::{BoundLocals, LocalBound, Meaning, Meant, Session, Truthful};
+use super::session::{BoundLocals, LocalBound, Meaning, Session, Truthful};
 use super::theory::World;
 
 /// Active structural induction context for a rule under a recursive function
@@ -337,49 +336,6 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Err(why) => Err(why.clone()),
         };
         (self.truth_or_failed(truth, w), result)
-    }
-
-    /// Gives that the call of the trial's function at its inputs is `result`,
-    /// where its body comes back to it. A reading of another call by the body
-    /// ends in a call by name, which at the inputs has to be `result`.
-    pub(super) fn gives_at_inputs(&mut self, trial: &Trial<'m>, result: Meant<'m, W>, w: &mut W) {
-        let (Some(inducting), Gives::Body(root)) = (&trial.inducting, &trial.gives) else {
-            return;
-        };
-        let of = inducting.of;
-        if !self.reads_by_law(of, w)
-            || !self.model.comes_back(of)
-            || !self.within.laws().recursive(of)
-        {
-            return;
-        }
-        let same = (self.called_at_inputs(trial, (of, *root), w)).and_then(|called| {
-            let called = Meant::answer(called, result.ty, w)?;
-            self.equal(called, result, trial.at(), w)
-        });
-        self.assume(same, Given::new(GivenOf::Built, None, self.model), w);
-    }
-
-    /// The call by name of `of`, the trial's function, with the body `root`,
-    /// at the trial's inputs.
-    fn called_at_inputs(
-        &mut self,
-        trial: &Trial<'m>,
-        (of, root): (Callable, TermRef<'m>),
-        w: &mut W,
-    ) -> Result<W::Value, Why> {
-        let mut values = Vec::with_capacity(trial.params.len());
-        let mut tys = Vec::with_capacity(trial.params.len());
-        for param in &trial.params {
-            let [Some(in_body), _] = param.locals else {
-                return Err(Why::Fault(fair_value::CheckerFault::MalformedTerm));
-            };
-            let input = self.local_of(in_body, trial.at(), w)?;
-            values.push(self.value(input, w)?);
-            tys.push(param.ty);
-        }
-        let of = Defined::Call(of, None);
-        self.law_applied(of, (&tys, root.ty()), &values, root.at(), w)
     }
 
     /// That the rule of `trial` holds, with `result` the function's value

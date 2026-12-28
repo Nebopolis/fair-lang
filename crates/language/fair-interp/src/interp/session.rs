@@ -2098,10 +2098,7 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
         if trial.is_on_an_op() {
             self.shows = Shows::APromise;
         }
-        let (truth, result) = self.trial_outcome(trial, w);
-        if let Ok(result) = result {
-            self.gives_at_inputs(trial, result, w);
-        }
+        let (truth, _) = self.trial_outcome(trial, w);
         truth
     }
 }

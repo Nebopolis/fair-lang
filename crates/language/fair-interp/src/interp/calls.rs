@@ -1644,7 +1644,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// Whether the domain knows a call of `of` by a law of every call of it:
     /// it reads calls so, the goal rests on laws, and `of` reads no place.
-    pub(super) fn reads_by_law(&self, of: Callable, w: &W) -> bool {
+    fn reads_by_law(&self, of: Callable, w: &W) -> bool {
         w.reads_by_law() && self.std_only().is_some() && !self.within.laws().reads_state(of)
     }
 

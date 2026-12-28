@@ -662,13 +662,6 @@ impl Modelled {
     }
 
     /// Whether the body of `of` comes back to `of` through the bodies it
-    /// calls.
-    #[must_use]
-    pub fn comes_back(&self, of: Callable) -> bool {
-        self.model.elaborated.calls().comes_back(of)
-    }
-
-    /// Whether the body of `of` comes back to `of` through the bodies it
     /// calls, or a rule under `of` calls it by name.
     #[must_use]
     pub fn calls_itself(&self, of: Callable) -> bool {
