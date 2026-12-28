@@ -17,14 +17,19 @@ pub enum Factor =
 
 pub opaque record Monomial { powers: map[Factor, Power] }
   pub op one() → Monomial = Monomial { powers = {} }
-  pub op of_factor(factor: Factor) → Monomial
+  pub op of_factor(factor: Factor) → Monomial = Monomial { powers = each f ∈ { factor } · (f, 1) }
     rule a_factor_alone_has_power_one must then (
       ∀ f ∈ Factor · match f = factor | true → result.power(f) = 1 | false → result.power(f) = 0
     )
   op power(self, factor: Factor) → Depth = (
     match lookup(self.powers, factor) | none → 0 | @held → held
   )
-  pub op times(self, other: Monomial) → Monomial
+  pub op times(self, other: Monomial) → Monomial = Monomial {
+    powers = (
+      each f ∈ sets.keys(self.powers) ∪ sets.keys(other.powers)
+      · (f, self.power(f) + other.power(f))
+    )
+  }
     rule powers_add must then ∀ f ∈ Factor · result.power(f) = self.power(f) + other.power(f)
   pub op divides(self, other: Monomial) → bool = (
     ∀ f ∈ sets.keys(self.powers) · self.power(f) ≤ other.power(f)
@@ -39,7 +44,9 @@ pub opaque record Monomial { powers: map[Factor, Power] }
     rule powers_subtract must when part.divides(self) then (
       ∀ f ∈ Factor · result.power(f) = self.power(f) - part.power(f)
     )
-  pub op highest(self) → Depth
+  pub op highest(self) → Depth = (
+    match self.powers = {} | true → 0 | false → (max f ∈ sets.keys(self.powers) · self.power(f))
+  )
     rule highest_is_a_power_no_factor_passes must then (
       (∀ f ∈ Factor · self.power(f) ≤ result)
       ∧ (result = 0 ∨ (∃ f ∈ sets.keys(self.powers) · self.power(f) = result))
@@ -78,18 +85,10 @@ pub opaque record Growth {
       )
       | _ → true
     )
-  op joining(self) → set[graph.edge[FieldId]]
-    rule a_union_leads_to_both_fields_it_joins must then (
-      ∀ from_field, to_field ∈ FieldId
-      · (
-        graph.edge { from = from_field, to = to_field } ∈ result
-        ⇔ (
-          match lookup(self.unions, from_field)
-          | none → false
-          | @joins → to_field = joins.over ∨ to_field = joins.of_each
-        )
-      )
-    )
+  op joining(self) → set[graph.edge[FieldId]] = sets.union_all(
+    each f ∈ sets.keys(self.unions)
+    · each to ∈ fields_joined(lookup(self.unions, f)) · graph.edge { from = f, to }
+  )
   op stands(self, factor: Factor) → Standing
     | _, Factor.field { of = @one } → self.field_stands(one)
     | _, Factor.input { of = @one } when one ∈ self.numbers → Standing.limit
@@ -119,23 +118,20 @@ pub opaque record Growth {
     rule only_a_plain_number_does_not_grow must then (
       result.class = Class.growing ⇔ self.stands(factor) ≠ Standing.limit
     )
-  pub op width(self, size: Monomial) → Width
-    via met_by {
-      answer = (
-        match size.powers = {}
-        | true → Width { class = Class.fixed, unowned = false, depth = 0 }
-        | false → (
-          match (
-            max w ∈ (each f ∈ sets.keys(size.powers) · self.reads_as_wide(f))
-            by (match w.class | Class.fixed → 0 | Class.limited → 1 | Class.growing → 2)
-            by w.unowned
-            by w.depth desc
-          )
-          | none → Width { class = Class.fixed, unowned = false, depth = 0 }
-          | @widest → widest
-        )
+  pub op width(self, size: Monomial) → Width = (
+    match size.powers = {}
+    | true → Width { class = Class.fixed, unowned = false, depth = 0 }
+    | false → (
+      match (
+        max w ∈ (each f ∈ sets.keys(size.powers) · self.reads_as_wide(f))
+        by (match w.class | Class.fixed → 0 | Class.limited → 1 | Class.growing → 2)
+        by w.unowned
+        by w.depth desc
       )
-    }
+      | none → Width { class = Class.fixed, unowned = false, depth = 0 }
+      | @widest → widest
+    )
+  )
     rule the_widest_factor_says_the_width must then (
       match size.powers = {}
       | true → result = Width { class = Class.fixed, unowned = false, depth = 0 }
@@ -155,7 +151,13 @@ pub opaque record Growth {
     rule any_other_factor_stands_for_a_limit_as_wide must when (
       ¬ (factor is Factor.key) ∧ self.width(most) = self.reads_as_wide(factor)
     ) then result
-  pub op past(self, ceiling: Ceiling, size: Monomial) → Monomial
+  pub op past(self, ceiling: Ceiling, size: Monomial) → Monomial = Monomial {
+    powers = (
+      each f ∈ sets.keys(size.powers)
+      where ¬ self.admits(ceiling, f, size.power(f))
+      · (f, size.power(f))
+    )
+  }
     rule past_keeps_exactly_what_the_ceiling_refuses must then (
       ∀ f ∈ Factor
       · (
@@ -198,16 +200,18 @@ pub opaque record Growth {
     owner ∈ graph.reach(self.ownership(), { top })
   )
     rule a_record_is_within_its_own_data must when owner = top then result
-  op ownership(self) → set[graph.edge[RecordId]]
-    rule each_owned_record_is_one_edge_below must then (
-      ∀ above, below ∈ RecordId
-      · (
-        graph.edge { from = above, to = below } ∈ result
-        ⇔ (match lookup(self.owns, above) | none → false | @held → below ∈ held)
-      )
-    )
+  op owned_by(self, above: RecordId) → set[RecordId] = (
+    match lookup(self.owns, above) | none → {} | @held → held
+  )
+  op ownership(self) → set[graph.edge[RecordId]] = sets.union_all(
+    each above ∈ sets.keys(self.owns)
+    · each below ∈ self.owned_by(above) · graph.edge { from = above, to = below }
+  )
 
 record Joins { over: FieldId, of_each: FieldId }
+fn fields_joined(joins: Joins?) → set[FieldId] = (
+  match joins | none → {} | @both → { both.over, both.of_each }
+)
 
 pub opaque record Width { class: Class, unowned: bool, depth: Depth }
   op no_wider(self, other: Width) → bool = (

@@ -593,45 +593,15 @@ fn nodes_since(since: Keyed?) → set[NodeAt]? = match since | none → none | @
 
 fn fmt_of(held: DesignText?) → DesignText? = match held | none → none | @text → file_written(text)
 
-fn fmt_leaves(files: DesignFiles, only: set[DesignPath]?) → DesignFiles ∈ DesignFiles where (
-  self.home = files.home
-  ∧ self.ids = files.ids
-  ∧ (
-    ∀ p ∈ DesignPath
-    · (
-      lookup(self.fair, p)
-      = (
-        match lookup(files.fair, p)
-        | none → none
-        | @held → (match only = none ∨ p ∈ only | true → spelled(held) | false → held)
-      )
-    )
+fn fmt_leaves(files: DesignFiles, only: set[DesignPath]?) → DesignFiles = DesignFiles {
+  ...files,
+  fair = (
+    each p ∈ sets.keys(files.fair) · (p, left_by_fmt(lookup(files.fair, p), only = none ∨ p ∈ only))
   )
-)
+}
 
-fn fmt_matches(
-  d: Keyed,
-  since: Keyed?,
-  named: set[NodeKey]?,
-  out: Result[Formatted, Refusal]
-) → bool = (
-  match out
-  | Result.err { @error } → error = Refusal.unformattable ∧ (d.unread ≠ {} ∨ d.table.unread ≠ [])
-  | Result.ok { @value } → (
-    d.unread = {}
-    ∧ d.table.unread = []
-    ∧ (∀ p ∈ DesignPath · lookup(value.files, p) = fmt_of(lookup(d.files.fair, p)))
-    ∧ (
-      value.ids
-      = follow(
-        d.table.rows,
-        nodes_of(fmt_leaves(d.files, none)),
-        nodes_since(since),
-        d.files,
-        named
-      ).rows
-    )
-  )
+fn left_by_fmt(held: DesignText?, is_written: bool) → DesignText? = (
+  match held | none → none | @text → (match is_written | true → spelled(text) | false → text)
 )
 
 fn named_node(key: NodeKey, part: NodePart?) → NamedNode = NamedNode {

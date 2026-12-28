@@ -111,8 +111,10 @@ pub enum Misfit =
 
 const gap: int = 2
 
-fn widest(rows: list[list[text]], column: int) → int ∈ int where (
-  self ≥ 0 ∧ (∀ row ∈ rows · match nth(row, column) | none → true | @cell → length(cell) ≤ self)
+fn width_of(cell: text?) → int = match cell | none → 0 | @written → length(written)
+
+fn widest(rows: list[list[text]], column: int) → int = (
+  match rows | [] → 0 | _ → (max row ∈ rows · width_of(nth(row, column)))
 )
 
 fn column_start(rows: list[list[text]], column: (int where self ≥ 0)) → int ∈ int where (

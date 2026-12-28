@@ -18,17 +18,14 @@ pub record DesignFiles {
     changes: map[DesignPath, PathChange],
     ids_changed: bool,
     now: DesignFiles
-  ) → DesignFiles
-    rule reload_reads_only_what_changed must then (
-      ∀ p ∈ DesignPath
-      · (
-        lookup(result.fair, p)
-        = reloaded(lookup(self.fair, p), lookup(changes, p), lookup(now.fair, p))
-      )
-    )
-    rule reload_takes_the_table_that_changed must then (
-      result.home = self.home ∧ result.ids = (match ids_changed | true → now.ids | false → self.ids)
-    )
+  ) → DesignFiles = DesignFiles {
+    fair = (
+      each p ∈ sets.keys(self.fair) ∪ sets.keys(now.fair)
+      · (p, reloaded(lookup(self.fair, p), lookup(changes, p), lookup(now.fair, p)))
+    ),
+    ids = match ids_changed | true → now.ids | false → self.ids,
+    home = self.home
+  }
   pub op ids_onto(self, `over`: DesignText?, written: DesignText?) → set[IdsRow]?
     rule ids_onto_takes_no_table_with_a_line_that_does_not_read must then (
       result = none ⇔ (∃ one ∈ [`over`, written, self.ids] · read_ids(one).unread ≠ [])
@@ -91,12 +88,12 @@ pub opaque record Keyed {
     match lookup(self.files.fair, path) | none → none | @held → Sheet { path, text = held.text }
   )
   op follows(self) → Follow = follow(self.table.rows, self.nodes, none, none, none)
-  pub op named(self, name: NodeName) → NodeKey?
-    rule named_is_the_key_of_the_one_picked must then (
-      match name.pick(each k ∈ sets.keys(self.parts) · named_node(k, lookup(self.parts, k)))
-      | none → result = none
-      | @n → result = n.key ∧ n.key ∈ sets.keys(self.parts)
-    )
+  pub op named(self, name: NodeName) → NodeKey? = (
+    match name.pick(each k ∈ sets.keys(self.parts) · named_node(k, lookup(self.parts, k)))
+    | none → none
+    | @n → n.key
+  )
+    rule named_is_a_key_of_the_design must when result ≠ none then result ∈ sets.keys(self.parts)
   pub op doubted_at(self, target: DoubtedTarget) → (DesignPath, int)?
     rule doubted_at_gives_a_node_in_doubt must when result ≠ none then (
       doubted_at(self.doubted, result.0, result.1) ≠ none
@@ -131,17 +128,27 @@ pub opaque record Keyed {
         )
       )
     )
-  pub op unminted(self, base: Keyed) → set[NodeKey]
-    rule unminted_are_keys_written_by_hand must then (
-      result
-      = (
-        each k ∈ sets.keys(self.parts)
-        where k ∉ ids_of(base.table.rows) ∧ place_of(self, k) ∈ sets.keys(kept_places(self, base))
-        · k
-      )
-    )
-  pub op fmt(self, since: Keyed?, named: set[NodeKey]?) → Result[Formatted, Refusal]
-    rule fmt_writes_all_or_nothing must then fmt_matches(self, since, named, result)
+  pub op unminted(self, base: Keyed) → set[NodeKey] = (
+    each k ∈ sets.keys(self.parts)
+    where k ∉ ids_of(base.table.rows) ∧ place_of(self, k) ∈ sets.keys(kept_places(self, base))
+    · k
+  )
+  pub op fmt(self, since: Keyed?, named: set[NodeKey]?) → Result[Formatted, Refusal] = (
+    match self.unread = {} ∧ self.table.unread = []
+    | false → Result.err { error = Refusal.unformattable }
+    | true → Result.ok {
+      value = Formatted {
+        files = each p ∈ sets.keys(self.files.fair) · (p, fmt_of(lookup(self.files.fair, p))),
+        ids = follow(
+          self.table.rows,
+          nodes_of(fmt_leaves(self.files, none)),
+          nodes_since(since),
+          self.files,
+          named
+        ).rows
+      }
+    }
+  )
   pub op fmt_written(self, since: Keyed?, only: set[DesignPath]) → Result[Formatted, Refusal]
     rule fmt_written_leaves_each_other_file must then (
       match result
@@ -200,20 +207,17 @@ pub opaque record Keyed {
         is_settled_after(self, request, value) ⇒ leaves_the_others(self, request, Keyed.read(value))
       )
     )
-  pub op changes(self, was: Keyed) → set[Described]
-    rule changes_lists_each_part_that_differs must then (
-      ∀ k ∈ NodeKey
-      · (
-        ∀ change ∈ Change
-        · (
-          Described { key = k, change } ∈ result
-          ⇔ change_of(lookup(was.parts, k), lookup(self.parts, k)) = change
-        )
-      )
-    )
+  pub op changes(self, was: Keyed) → set[Described] = sets.union_all(
+    each k ∈ sets.keys(was.parts) ∪ sets.keys(self.parts)
+    · described(k, change_of(lookup(was.parts, k), lookup(self.parts, k)))
+  )
 
 pub record Sheet { path: DesignPath, text: text }
 pub record Formatted { files: map[DesignPath, DesignText], ids: set[IdsRow] }
+
+fn described(key: NodeKey, change: Change?) → set[Described] = (
+  match change | none → {} | @told → { Described { key, change = told } }
+)
 
 fn own_text(files: DesignFiles, at: NodeAt) → text ∈ text
   via observed

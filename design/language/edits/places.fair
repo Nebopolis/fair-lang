@@ -7,21 +7,9 @@ pub record Written { from: int, to: int } where from ≤ to
 
 fn covers(one: Written, at: int) → bool = one.from ≤ at ∧ at < one.to
 
-pub fn innermost(spans: list[Written], at: int) → Written? ∈ Written? where (
-  (self = none ⇔ (∀ one ∈ spans · ¬ covers(one, at)))
-  ∧ (
-    self ≠ none
-    ⇒ (
-      self ∈ spans
-      ∧ covers(self, at)
-      ∧ (
-        ∀ one ∈ spans
-        · covers(one, at) ⇒ one.from < self.from ∨ (one.from = self.from ∧ self.to ≤ one.to)
-      )
-    )
-  )
+pub fn innermost(spans: list[Written], at: int) → Written? = (
+  min one ∈ spans where covers(one, at) by one.from desc by one.to
 )
-  via met_by { answer = min one ∈ spans where covers(one, at) by one.from desc by one.to }
 
 pub record Placed { span: Written, key: NodeKey? }
 

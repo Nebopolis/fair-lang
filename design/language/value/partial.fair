@@ -52,29 +52,29 @@ pub fn into_whole[T](part: PartialOf[T]) → Result[ValueOf[T], NoValue] ∈ Res
     )
   )
 )
-pub fn shown(part: Interim) → Result[Partial, NoValue] ∈ Result[Partial, NoValue] where (
-  match (part, self)
-  | (whole { @value }, ok { value = whole { value = @out } }) → (
-    leave(value) = Result.ok { value = out }
+pub fn shown(part: Interim) → Result[Partial, NoValue]
+  | whole { @value } → (
+    match leave(value)
+    | ok { value = @out } → Result.ok { value = PartialOf.whole { value = out } }
+    | err { error = @why } → Result.err { error = why }
   )
-  | (whole { @value }, err { error = @why }) → leave(value) = Result.err { error = why }
-  | (`record` { @fields }, ok { value = `record` { fields = @seen } }) → (
-    seen.of = fields.of
-    ∧ length(seen.fields) = length(fields.fields)
-    ∧ (∀ pair ∈ zip(seen.fields, fields.fields) · shows_field(pair.0, pair.1))
-  )
-  | (_, _) → false
-)
-fn shows_field(
-  seen: FieldHeld[Result[Partial, NoValue]],
-  had: FieldHeld[Result[Interim, NoValue]]
-) = (
-  seen.field = had.field
-  ∧ (
-    match had.value
-    | err { error = @why } → seen.value = Result.err { error = why }
-    | ok { value = @inner } → seen.value = shown(inner)
-  )
+  | `record` { @fields } → Result.ok {
+    value = PartialOf.record {
+      fields = FieldValues { of = fields.of, fields = shown_fields(fields.fields) }
+    }
+  }
+fn shown_fields(fields: list[FieldHeld[Result[Interim, NoValue]]]) → list[
+  FieldHeld[Result[Partial, NoValue]]
+] = (
+  each f ∈ fields
+  · FieldHeld {
+    field = f.field,
+    value = (
+      match f.value
+      | err { error = @why } → Result.err { error = why }
+      | ok { @value } → shown(value)
+    )
+  }
 )
 pub fn upcast[T](part: PartialOf[T], to: RecordId, layouts: Layouts) → Result[
   PartialOf[T],

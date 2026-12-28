@@ -71,13 +71,10 @@ fn put_over[T](l: list[T], from: int, x: T) → list[T] = (
   match 0 ≤ from ∧ from < length(l) | true → take(l, from) ++ [x] ++ drop(l, from + 1) | false → l
 )
   rule putting_over_keeps_the_length must then length(result) = length(l)
-fn middle[T](sorted: list[T]) → T? ∈ T? where (
-  match sorted
-  | [] → self = none
-  | _ → (
-    ∃ i ∈ 0 .. length(sorted) - 1
-    · self = nth(sorted, i) ∧ i + i ≤ length(sorted) ∧ length(sorted) < i + i + 2
-  )
+fn middle[T](sorted: list[T]) → T? = (
+  match (max half ∈ 0 .. length(sorted) - 1 where half + half ≤ length(sorted) by half)
+  | none → none
+  | @half → nth(sorted, half)
 )
 
 section path_natives

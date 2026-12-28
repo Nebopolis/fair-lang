@@ -77,9 +77,11 @@ fn laid[K, V](`of`: K, layout: Layout, given_fields: list[FieldHeld[V]]) → Res
     )
   )
 )
-fn field_in[K, V](fields: FieldValues[K, V], field: FieldId) → V? ∈ V? where (
-  (self = none ⇔ ¬ (∃ f ∈ fields.fields · f.field = field))
-  ∧ (∀ v ∈ V · self = v ⇒ (∃ f ∈ fields.fields · f.field = field ∧ f.value = v))
+fn field_in[K, V](fields: FieldValues[K, V], field: FieldId) → V? = first(
+  values_under(fields.fields, field)
+)
+fn values_under[V](fields: list[FieldHeld[V]], field: FieldId) → list[V] = (
+  each f ∈ fields where f.field = field · f.value
 )
 pub fn field_of[T](v: ValueOf[T], field: FieldId) → ValueOf[T]?
   | ValueOf.record { @fields }, @field → field_in(fields, field)
