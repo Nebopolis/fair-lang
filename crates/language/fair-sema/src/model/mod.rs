@@ -661,6 +661,13 @@ impl Modelled {
             .on_cycle(Caller::Body(routine))
     }
 
+    /// Whether the body of `of` comes back to `of` through the bodies it
+    /// calls, or a rule under `of` calls it by name.
+    #[must_use]
+    pub fn calls_itself(&self, of: Callable) -> bool {
+        self.model.elaborated.calls().calls_itself(of)
+    }
+
     /// Every callable mutually reachable with `of` on a call cycle, or empty
     /// when `of` does not lie on any cycle.
     #[must_use]

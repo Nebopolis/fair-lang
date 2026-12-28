@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use fair_syntax::NodeRef;
 
 use fair_names::symbols::{
-    AnswerId, Callable, FieldId, FnId, Generic, Group as _, OpId, Routine, RuleId, Sym, TypeParamId,
+    AnswerId, Callable, FieldId, FnId, Generic, Group as _, OpId, RuleId, Sym, TypeParamId,
 };
 use fair_sema::elaborated::Bodies;
 use fair_sema::form::Valued;
@@ -2181,8 +2181,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
 }
 
 /// Each function and definition of `layer` with a body that gives its value
-/// and reaches itself through calls. One that a contract alone states is
-/// none, whatever the contract calls.
+/// whose calls are read by name: one whose body comes back to it, so no
+/// reading in place ends, and one with a rule about its other calls, which
+/// needs them to stay calls. One that a contract alone states is none,
+/// whatever the contract calls.
 fn recursive(layer: &Modelled) -> Vec<Callable> {
     let bodies = layer.bodies();
     let functions = (layer.every::<kind::Fn>())
@@ -2198,7 +2200,7 @@ fn recursive(layer: &Modelled) -> Vec<Callable> {
         .map(Callable::Answer)
         .filter(|of| bodies.sound(*of).is_some());
     (functions.chain(methods).chain(answers))
-        .filter(|of| gives_value(bodies, *of) && layer.is_recursive(Routine::from(*of)))
+        .filter(|of| gives_value(bodies, *of) && layer.calls_itself(*of))
         .collect()
 }
 

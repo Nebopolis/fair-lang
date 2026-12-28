@@ -21,7 +21,7 @@ use fair_types::fit::Coercion;
 use fair_types::read::Reader;
 
 use crate::HasTypes;
-use crate::calls::{Caller, Calls, PreCalls};
+use crate::calls::{Caller, Calls, CallsMade, PreCalls};
 use crate::flow::FlowLines;
 use crate::form::reads::RuleReads;
 use crate::form::shaped::Form;
@@ -313,7 +313,9 @@ pub struct Elaborating<K> {
     vocab: Arc<Vocab>,
     std_calls: Calls,
     bodies: Bodies,
-    made: BTreeMap<Caller, Vec<(Caller, Span)>>,
+    made: CallsMade,
+    /// Of `made`, the calls of the bodies of functions and definitions.
+    giving: CallsMade,
     failed_pats: Vec<(NodeRef, Reported)>,
     kind: PhantomData<K>,
 }
@@ -337,6 +339,7 @@ impl<R: Role> Elaborating<StdLayer<R>> {
             base,
             vocab,
             made: BTreeMap::new(),
+            giving: BTreeMap::new(),
             failed_pats: Vec::new(),
             kind: PhantomData,
         })
@@ -369,6 +372,7 @@ impl Elaborating<DesignLayer> {
             base,
             vocab,
             made: BTreeMap::new(),
+            giving: BTreeMap::new(),
             failed_pats: Vec::new(),
             kind: PhantomData,
         }
@@ -482,7 +486,7 @@ impl<K> Elaborating<K> {
             reader.fault_left();
             FlowLines::of(&reader)
         };
-        let calls = Calls::typed(self.std_calls, self.made, &self.signed);
+        let calls = Calls::typed(self.std_calls, (self.made, self.giving), &self.signed);
         Elaborated {
             signed: self.signed,
             base: self.base,
@@ -501,6 +505,11 @@ impl<K> Elaborating<K> {
                 let to = Caller::called(callee)?;
                 Some((to, files.span(at)))
             });
+            let edges: Vec<(Caller, Span)> = edges.collect();
+            if matches!(form, Form::Function(_)) {
+                let giving = self.giving.entry(from).or_default();
+                giving.extend(edges.iter().copied());
+            }
             self.made.entry(from).or_default().extend(edges);
         }
         self.bodies.0.own_mut().keep(Body { terms, form });

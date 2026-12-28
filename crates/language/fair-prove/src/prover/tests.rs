@@ -1689,3 +1689,31 @@ fn a_list_behind_written_elements_keeps_the_places_a_match_reads_it_at() {
         [Decision::Holds, Decision::Holds, Decision::Breaks]
     );
 }
+
+#[test]
+fn a_function_is_read_by_name_for_its_own_calls_and_not_for_a_rule_that_calls_its_caller() {
+    let text = "# fair\n\
+        record File { nodes: list[int] }\n\
+        fn put(one: int, rest: list[int]) → list[int]\n\
+        \x20\x20| @a, [@b, ...@more] when a > 0 ∧ b > 0 → [a + b] ++ more\n\
+        \x20\x20| _, _ → [one] ++ rest\n\
+        \x20\x20rule r_stays_joined must when joined(rest) = rest then joined(result) = result\n\
+        fn joined(all: list[int]) → list[int]\n\
+        \x20\x20| [] → []\n\
+        \x20\x20| [@one, ...@rest] → put(one, joined(rest))\n\
+        fn lists_of(files: list[File]) → list[list[int]] = each one ∈ files · one.nodes\n\
+        \x20\x20rule r_adds_its_list must then ∀ next ∈ File · lists_of(files ++ [next]) = result ++ [next.nodes]\n\
+        fn nodes_of(files: list[File]) → list[int] = flatten(lists_of(files))\n\
+        \x20\x20rule r_adds_its_nodes must then (\n\
+        \x20\x20\x20\x20∀ next ∈ File · nodes_of(files ++ [next]) = result ++ next.nodes\n\
+        \x20\x20)\n\
+        \x20\x20\x20\x20via holds_by { rules = { lists_of.r_adds_its_list } }\n";
+    let design = fixture::design(&[("a/x.fair", text)]);
+    let prover = Prover::over(&design.interpreted);
+    for rule in design.model().declared_by_design::<kind::Rule>() {
+        let under = rule.for_inputs().expect("each stands under a function");
+        let decided = prover.decide(Goal::from(ForInputs::from(under)));
+        let decision = decided.expect("each decides cleanly").decision();
+        assert_eq!(decision, Decision::Holds, "{}", rule.name().as_str());
+    }
+}

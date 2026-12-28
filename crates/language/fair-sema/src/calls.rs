@@ -21,12 +21,38 @@ use fair_core_ids::{Layered, NoIds};
 use fair_lang_derive::{Group, Layers};
 use fair_types::SignedFiles;
 
+/// What each caller calls, with where.
+pub(crate) type CallsMade = BTreeMap<Caller, Vec<(Caller, Span)>>;
+
 /// One layer's calls: what each caller of the layer calls, with where,
 /// and each set of effects that call each other, an error.
 #[derive(Clone, Debug, Default, Diagnosed)]
 pub(crate) struct CallEdges {
-    calls: BTreeMap<Caller, Vec<(Caller, Span)>>,
+    calls: CallsMade,
+    /// Of `calls`, those a function's or a definition's body makes, which
+    /// give its value, and no rule or attribute under it.
+    giving: CallsMade,
     loops: Vec<Reported>,
+}
+
+/// The calls of the bodies of functions and definitions alone.
+struct BodyCalls<'c>(&'c Calls);
+
+impl Graph for BodyCalls<'_> {
+    type Node = Caller;
+
+    fn next(&self, node: Caller) -> impl Iterator<Item = (Caller, Span)> {
+        let layers = self.0.0.layers();
+        let own = layers.filter_map(move |layer| layer.giving.get(&node));
+        own.flatten().copied()
+    }
+}
+
+/// Whether `of` reaches itself in `graph`.
+fn on_cycle<G: Graph>(graph: &G, of: G::Node) -> bool {
+    graph
+        .next(of)
+        .any(|(next, _)| next == of || graph.reach(next).contains(&of))
 }
 
 /// The calls between stepped doers (effects and framed inherent ops): a
@@ -109,8 +135,16 @@ impl Calls {
     /// Whether `of` reaches itself through calls.
     #[must_use]
     pub(crate) fn on_cycle(&self, of: Caller) -> bool {
-        self.next(of)
-            .any(|(callee, _)| callee == of || Graph::reach(self, callee).contains(&of))
+        on_cycle(self, of)
+    }
+
+    /// Whether the body of `of` comes back to `of` through the bodies it
+    /// calls, or a rule under `of` calls it by name. A rule under `of` that
+    /// calls one of its callers is neither.
+    #[must_use]
+    pub(crate) fn calls_itself(&self, of: Callable) -> bool {
+        let itself = Caller::Body(Routine::from(of));
+        on_cycle(&BodyCalls(self), itself) || self.next(itself).any(|(next, _)| next == itself)
     }
 
     /// Every callable mutually reachable with `of` through calls (including
@@ -154,12 +188,14 @@ impl Calls {
     }
 
     /// The calls of a layer's elaborated bodies over `calls`, std's: what
-    /// each caller's `Call` terms call, with where.
+    /// each caller's `Call` terms call, with where, and of those the ones
+    /// `giving` a function's or a definition's value.
     pub(crate) fn typed(
         mut calls: Calls,
-        made: BTreeMap<Caller, Vec<(Caller, Span)>>,
+        (made, giving): (CallsMade, CallsMade),
         signed: &SignedFiles,
     ) -> Calls {
+        calls.0.own_mut().giving = giving;
         let edges = &mut calls.0.own_mut().calls;
         *edges = made;
         for list in edges.values_mut() {
