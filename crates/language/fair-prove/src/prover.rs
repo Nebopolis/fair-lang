@@ -733,6 +733,21 @@ impl<'p, 'a> BySolver<'p, 'a> {
         })
     }
 
+    /// Whether the answer `via met_by` on `of` states meets what `of` promises at each
+    /// input.
+    fn answer_meets(&self, of: Declared<'a, kind::CallableDecl>) -> Concluding<'a> {
+        self.solve(|w| {
+            let mut s: Interpreting<'a, _, OverDesign> =
+                Interpreting::over(self.within, self.trusted);
+            s.read_by(self.bodies);
+            let asked = s.answer_meets(of, w.domain()).ok_or(NoTerm::NO_TACTIC)?;
+            w.decide(&mut s, asked, |read, _| {
+                let takes = read.answer_breaks_at(of).ok_or(NoTerm::UNCONFIRMED)?;
+                Ok(Witness::Choices(takes))
+            })
+        })
+    }
+
     /// Whether bodies and contracts show `rule`, which states something of what
     /// no body gives, so it rules nothing out. Asked once.
     fn is_shown(&self, rule: Declared<'a, kind::Rule>) -> bool {
@@ -2053,6 +2068,7 @@ impl<'a> Prover<'a> {
         // What is shown of a function that a given rule speaks of may rest on that rule.
         let given = match &goal.0 {
             GoalForms::Holds(goal) if goal.rule.given_law().is_some() => goal.rule.reads_open(),
+            GoalForms::CanGive(goal) => vec![goal.of.any()],
             _ => Vec::new(),
         };
         let may_rest_on_it = (rules.iter()).any(|rule| {
@@ -2108,6 +2124,7 @@ impl<'a> Prover<'a> {
                 GoalForms::Holds(goal) => by.holds(*goal),
                 GoalForms::ForInputs(goal) => by.for_inputs(goal),
                 GoalForms::Step(goal) => by.step(goal),
+                GoalForms::CanGive(goal) if goal.states_an_answer() => by.answer_meets(goal.of),
                 _ => Err(NoTerm::NO_TACTIC),
             }
         })?;
@@ -2185,7 +2202,9 @@ impl<'a> Prover<'a> {
         let ruled = |work: u64| self.ruled(work, |by, trusted| self.rule(goal, by, trusted));
         let whole = self.limits.work_budget();
         // It is asked of each function with no body, and what rests on one asks more.
-        if let GoalForms::CanGive(_) = &goal.0 {
+        if let GoalForms::CanGive(asked) = &goal.0
+            && !asked.states_an_answer()
+        {
             return Ok(ruled((whole / ANSWER_SHARE).max(1))?.0);
         }
         if self.shown_by.is_none() {
@@ -2352,6 +2371,7 @@ impl<'a> Prover<'a> {
             },
             GoalForms::ForInputs(goal) => solver().for_inputs(goal),
             GoalForms::Starts(goal) => solver().starts(goal),
+            GoalForms::CanGive(goal) if goal.states_an_answer() => solver().answer_meets(goal.of),
             GoalForms::CanGive(goal) => solver().can_give(goal),
             GoalForms::LeftWithin(goal) => solver().left_within(goal),
             GoalForms::CanTake(goal) => solver().can_take(goal, false),

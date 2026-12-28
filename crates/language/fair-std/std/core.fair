@@ -115,6 +115,9 @@ record upto { size: int given upto_size } where 1 ≤ size
 record holds_by { rules: set[KIND[`rule`]] given holds_by_rules } where rules ≠ {}
   given holds_by
   via attr { on = { `rule`, `fn`, `op`, provided } }
+record met_by[T] { answer: T given met_by_answer }
+  given met_by
+  via attr { on = { `fn`, `op`, provided } }
 record rests { at: set[KIND[variant]] given rests_at } where at ≠ {}
   given rests
   via attr { on = { `machine` } }

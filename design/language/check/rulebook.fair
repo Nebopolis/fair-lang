@@ -130,6 +130,7 @@ const plain_errors: set[text] = {
   "attrs.conflicts",
   "attrs.missing",
   "attrs.no_reason",
+  "attrs.no_answer",
   "secrets.logged",
   "world.outside",
   "types.law",

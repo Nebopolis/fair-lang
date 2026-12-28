@@ -66,6 +66,15 @@ fn open_record_text(name: text) → text ∈ text where (
   ∧ strings.contains(self, "etc")
   ∧ strings.contains(self, "reaches = false")
 )
+  via met_by {
+    answer = (
+      "record "
+      ++ name
+      ++ " {{ ..."
+      ++ shared_record(ScopeRule.covering)
+      ++ ", public: set[NAME], reaches = false, etc }}"
+    )
+  }
 fn rule_text(r: KindRule, kind: text) → text ∈ text where strings.contains(
   self,
   rule_prefix(r) ++ "_" ++ kind

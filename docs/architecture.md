@@ -124,6 +124,8 @@ The prover takes these steps in order, and stops at the first that decides the g
 
 A rule that `via holds_by` names is a goal of its own.
 
+For a function with no body, the goal is that some answer meets all that is stated of it. If the design states one with `via met_by`, the goal is that this answer does, and it takes the steps above. It is given nothing that rests on what is stated of the function, so an answer cannot show itself. `rests_on_what_is_asked` in `crates/language/fair-interp/src/interp/session.rs` decides this.
+
 Nothing may show itself. A goal takes what an interface promises, and the type of a function's result, only at the calls that a body makes. A law of the design and a named rule rest on the laws of std alone. If one reads an op of an interface, it also takes what the interface promises, and then it shows no promise and no type. `may_rest_on` in `crates/language/fair-interp/src/interp/session.rs` decides this.
 
 A goal that a step keeps a rule can also hold because no run reaches a state that breaks it. `Prover::decide` in `crates/language/fair-prove/src/prover.rs` holds this order.

@@ -19,6 +19,22 @@ enum Arms = among { arms: set[Arm] } | outside { arms: set[Arm] }
       ∀ arm ∈ Arm · result.allows(arm) = (self.allows(arm) ∧ other.allows(arm))
     )
   op either(self, other: Arms) → Arms
+    via met_by {
+      answer = (
+        match (self, other)
+        | (Arms.among { arms = @a }, Arms.among { arms = @b }) → Arms.among { arms = a ∪ b }
+        | _ → Arms.outside {
+          arms = (
+            each arm ∈ (
+              (match self | Arms.among { @arms } → arms | Arms.outside { @arms } → arms)
+              ∪ (match other | Arms.among { @arms } → arms | Arms.outside { @arms } → arms)
+            )
+            where ¬ (self.allows(arm) ∨ other.allows(arm))
+            · arm
+          )
+        }
+      )
+    }
     rule either_allows_what_one_allows must then (
       ∀ arm ∈ Arm · result.allows(arm) = (self.allows(arm) ∨ other.allows(arm))
     )

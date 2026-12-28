@@ -235,11 +235,28 @@ pub struct Answers<'m> {
 }
 
 /// A function or a definition with no body, of which its contract or a rule
-/// under it states something: at each input it takes, some value meets that.
+/// under it states something: at each input it takes, some value meets that, and the
+/// answer `via met_by` on it states does, where there is one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CanGive<'m> {
     /// The function or the definition.
     pub of: Declared<'m, kind::CallableDecl>,
+}
+
+impl CanGive<'_> {
+    /// Whether the design states the answer that is asked about.
+    pub(crate) fn states_an_answer(&self) -> bool {
+        self.of.met_by().is_some()
+    }
+
+    /// What a break of it says, before the name of what it is asked of.
+    pub(crate) fn unmet(&self) -> &'static str {
+        if self.states_an_answer() {
+            "the answer `via met_by` states does not meet what is stated of "
+        } else {
+            "no value meets what is stated of "
+        }
+    }
 }
 
 /// A rule the model check asks, computed once over the model: it reads

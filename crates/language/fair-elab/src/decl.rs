@@ -1566,22 +1566,34 @@ impl<'a> Elab<'_, 'a> {
         items: InlineParts<'a, Item>,
         on: Holder,
     ) -> (Carrier<Building>, AttrParts<Building>) {
-        let (carries, names) = match self.callee_of(job.owner) {
+        let Carried {
+            carrier,
+            names,
+            gives,
+        } = match self.callee_of(job.owner) {
             Some(callee) => AttrCarries {
                 elab: self,
                 at: job.at,
             }
             .of_callee(callee),
-            None => (Carrier::Nothing, Vec::new()),
+            None => Carried::default(),
         };
-        let parts = match self.scoped(names, Vec::new(), |elab| elab.given(job.at, of, items, on)) {
+        let states_an_answer = self.types.tables().0.names().is_answer_mark(of);
+        let args = match gives.filter(|_| states_an_answer) {
+            Some(gives) => vec![gives],
+            None => self.types.args_of(of),
+        };
+        let given = self.scoped(names, Vec::new(), |elab| {
+            elab.given(job.at, (of, &args), items, on)
+        });
+        let parts = match given {
             Ok(given) => AttrParts::Of(AttrOf {
                 record: of,
                 given: given.into(),
             }),
             Err(failed) => AttrParts::Failed([failed].into()),
         };
-        (carries, parts)
+        (carrier, parts)
     }
 }
 
@@ -1627,21 +1639,34 @@ impl<'p> GoalFold<'p> for Going<'_, '_, 'p> {
     }
 }
 
+/// What the node that carries an attribute binds for it, by name, and the type of what
+/// it gives.
+#[derive(Default)]
+struct Carried {
+    carrier: Carrier<Building>,
+    names: FormLocals,
+    gives: Option<OpenTy>,
+}
+
 struct AttrCarries<'v, 'e, 'a> {
     elab: &'v mut Elab<'e, 'a>,
     at: NodeRef,
 }
 
 impl AttrCarries<'_, '_, '_> {
-    fn params<V>(&mut self, owner: V) -> (Carrier<Building>, FormLocals)
+    fn params<V>(&mut self, owner: V) -> Carried
     where
         V: Signs<Sig: SigFacts + SignedWhole>,
     {
-        let (params, _) = self.elab.signed(owner);
-        (Carrier::Params(params.into()), Vec::new())
+        let (params, gives) = self.elab.signed(owner);
+        Carried {
+            carrier: Carrier::Params(params.into()),
+            names: Vec::new(),
+            gives,
+        }
     }
 
-    fn of_callee(&mut self, callee: Callee) -> (Carrier<Building>, FormLocals) {
+    fn of_callee(&mut self, callee: Callee) -> Carried {
         match callee {
             Callee::Fn(of) => self.params(of),
             Callee::Method(of) => self.params(of),
@@ -1649,14 +1674,18 @@ impl AttrCarries<'_, '_, '_> {
                 StepMade::Effect(of) => self.params(of),
                 StepMade::Method(of) => self.params(of),
                 StepMade::Op(op) => {
-                    let inputs: FormLocals = self
+                    let names: FormLocals = self
                         .elab
                         .carried_inputs(&[op], self.at)
                         .into_iter()
                         .flatten()
                         .collect();
-                    let locals: Box<[_]> = inputs.iter().map(|(_, local)| *local).collect();
-                    (Carrier::Params(locals), inputs)
+                    let locals: Box<[_]> = names.iter().map(|(_, local)| *local).collect();
+                    Carried {
+                        carrier: Carrier::Params(locals),
+                        names,
+                        gives: None,
+                    }
                 }
                 StepMade::Provided(provided) => self.of_provided(provided),
             },
@@ -1664,13 +1693,17 @@ impl AttrCarries<'_, '_, '_> {
         }
     }
 
-    fn of_provided(&mut self, provided: Provided) -> (Carrier<Building>, FormLocals) {
+    fn of_provided(&mut self, provided: Provided) -> Carried {
         match provided.answer() {
             Some(answer) => {
                 let answering = self.elab.answering(answer);
-                (Carrier::Params(answering.params.into()), answering.names)
+                Carried {
+                    carrier: Carrier::Params(answering.params.into()),
+                    names: answering.names,
+                    gives: answering.answer,
+                }
             }
-            None => (Carrier::Nothing, Vec::new()),
+            None => Carried::default(),
         }
     }
 }

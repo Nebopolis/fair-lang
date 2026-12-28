@@ -15,6 +15,7 @@ use super::forms::{law_plan, undecided_limits};
 use super::handles::{ArmOf, Why};
 use super::laws::{Defined, PromisedCall};
 use super::machine::opened_rule;
+use super::readback::Pin;
 use super::session::{Keeps, LocalBound, Meaning, Meant, Opens, Session, Truthful};
 use super::sorts::Shape;
 use super::theory::World;
@@ -348,6 +349,54 @@ impl<'m, W: World<'m>> Session<'m, W> {
             };
             s.promises(call, (args, &gives), typed, w).ok()
         })
+    }
+
+    /// That the answer `via met_by` on `of` states meets what `of` promises at any input,
+    /// each call of `of` itself read as what that answer gives there. Nothing that rests
+    /// on what `of` promises is given. None where it states no answer.
+    pub fn answer_meets(
+        &mut self,
+        of: Declared<'m, kind::CallableDecl>,
+        w: &mut W,
+    ) -> Option<W::Truth> {
+        let by = ReadBy::from(of.id());
+        self.pins = vec![(by, Pin::Stated)];
+        let meets = self.at_any_input(of.id(), w, |s, (call, args, at), w| {
+            Some(s.answer_at(by, args, w).and_then(|gives| {
+                let gives = gives.ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))?;
+                s.meets_all(call, args, &gives, at, w)
+            }))
+        })?;
+        Some(self.truth_or_failed(meets, w))
+    }
+
+    /// What the answer `via met_by` on `of` states is at `args`: none where it states none.
+    pub(super) fn answer_at(
+        &mut self,
+        of: ReadBy,
+        args: &[Meant<'m, W>],
+        w: &mut W,
+    ) -> Result<Option<Meant<'m, W>>, Why> {
+        let model = self.model;
+        let Some(of) = of.callable() else {
+            return Ok(None);
+        };
+        let answer = model.handle::<kind::CallableDecl>(of).met_by();
+        let (Some(answer), Some(params)) = (answer, params_of(model, of)) else {
+            return Ok(None);
+        };
+        let mut bound = Vec::with_capacity(args.len());
+        for local in answer.reads_locals().unwrap_or_default() {
+            let nth = params.iter().position(|param| *param == local.symbol());
+            if let Some(arg) = nth.and_then(|nth| args.get(nth)) {
+                bound.push((local, LocalBound::Value(arg.clone())));
+            }
+        }
+        let head = self.head().under(Opens::Law);
+        let value = self.within((head, bound), Keeps::Reads, answer.at(), w, |s, w| {
+            s.meant(answer, w)
+        })?;
+        Ok(Some(value))
     }
 
     /// That what a call of `of` takes is `takes`. None where a value is of another form

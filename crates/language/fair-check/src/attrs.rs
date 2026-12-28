@@ -13,7 +13,8 @@ use crate::within::Subject;
 use fair_base::{Cited, CitedText, DeclaredCode, NodePath};
 use fair_names::language::OwnEnum as _;
 use fair_sema::model::applied::AttrMisuse;
-use fair_sema::model::declared::{Any, Misnamed};
+use fair_sema::model::declared::{Any, Misanswered, Misnamed, kind};
+use fair_sema::model::lines::AttrRef;
 
 /// What the attributes check finds, each design name by its path. Every
 /// fault of an attribute is an error.
@@ -41,6 +42,8 @@ pub(crate) enum Fault {
     Missing { record: NodePath, field: NodePath },
     /// A rule `via holds_by` names that shows nothing of what carries it.
     NoReason { rule: NodePath, why: Misnamed },
+    /// A `via met_by` that states no answer of what carries it.
+    NoAnswer { of: NodePath, why: Misanswered },
 }
 
 impl Found for Fault {
@@ -52,6 +55,7 @@ impl Found for Fault {
             Fault::Conflicts { .. } => AttrsCode::Conflicts,
             Fault::Missing { .. } => AttrsCode::Missing,
             Fault::NoReason { .. } => AttrsCode::NoReason,
+            Fault::NoAnswer { .. } => AttrsCode::NoAnswer,
         }
         .declared()
     }
@@ -71,7 +75,24 @@ fair_base::words!(Fault: fair_deliver::FindingCites {
         "via ", cite(record), " in effect here gives ", cite(field), " no value, and it has no default",
     ],
     Fault::NoReason { rule, why } => ["`via holds_by` cannot name ", cite(rule), " here: ", text(shows_nothing(*why))],
+    Fault::NoAnswer { of, why } => ["`via met_by` states no answer of ", cite(of), ": ", text(answers_nothing(*why))],
 });
+
+/// Why an answer so stated is none, and what to write.
+const fn answers_nothing(why: Misanswered) -> &'static str {
+    match why {
+        Misanswered::Given => "its body gives its value: remove one of the two",
+        Misanswered::Unstated => {
+            "nothing is stated of what it gives, so any value would do: state its contract"
+        }
+        Misanswered::OfItself => {
+            "the answer rests on it, by a call of it or by what is stated of a function the answer calls, and so assumes what it is to show: write one that does not"
+        }
+        Misanswered::OfAnInterface => {
+            "each type that provides the interface gives its own value: state the answer on the definition of the op, in the type that needs it"
+        }
+    }
+}
 
 /// Why a rule so named shows nothing, and what to write.
 const fn shows_nothing(why: Misnamed) -> &'static str {
@@ -119,6 +140,18 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
         for (rule, why) in of.misnamed() {
             let rule = rule.path();
             out.say((at, Subject::WHOLE), &Fault::NoReason { rule, why });
+        }
+    }
+    for of in cx.model().declared_by_design::<kind::CallableDecl>() {
+        if let Some((mark, why)) = of.misanswered() {
+            let of = of.path();
+            out.say((mark.at(), Subject::WHOLE), &Fault::NoAnswer { of, why });
+        }
+    }
+    for op in cx.model().declared_by_design::<kind::Op>() {
+        for mark in op.attrs().filter(AttrRef::states_an_answer) {
+            let (of, why) = (op.path(), Misanswered::OfAnInterface);
+            out.say((mark.at(), Subject::WHOLE), &Fault::NoAnswer { of, why });
         }
     }
     for attr in cx.repeated_attrs() {

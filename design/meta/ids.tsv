@@ -814,7 +814,7 @@
 2y1xpm27	rule	language/lang_base		only_a_zero_divisor_is_no_overflow	f552172d
 2y524s42	case	language/base	emr4t244		87cf0935
 2y7jn0vn	fn	language/derive		is_cut_from_end	81869c7e
-2ykqw4g6	enum	language/sema		ModelRole	c6a42007
+2ykqw4g6	enum	language/sema		ModelRole	913d61a3
 2ym59fdh	record	language/terms		Ask	252ffa54
 2ynb288g	fn	language/value		joined_sets	644f29d9
 2yrrx7dr	op	foundation/os	awnet0d1	mark_shebang_executable	17f11aee
@@ -3645,7 +3645,7 @@ e0rryyhg	op	language/solve	fdr33fgv	spend	38711a9f
 e0tfb86q	case	language/terms	a1jswzex		4bd7328a
 e0y2k46x	case	language/types	rj09xteg		15261c8f
 e0yx2k0n	case	language/lang_base	gh5s8jwk		b3f461cd
-e137eecy	const	language/check		plain_errors	ba8793a2
+e137eecy	const	language/check		plain_errors	3e79beea
 e17764ba	case	language/types	vyy5rd95		45dcae63
 e1adshn9	fn	language/sema		at_rest	d1488fe0
 e1dfmvxk	op	language/deliverables	edvzvvxv	same_as	79b97c3b
@@ -4074,7 +4074,7 @@ fnsqe62w	fn	language/edits		key_after_fmt	a2d3928f
 fnvmapmt	case	language/deliverables	nq07p17n		444514e4
 fp3kadyt	fn	language/derive		leaf	0bbb54a1
 fp565zex	enum	language/syntax		Punct	07efa2d1
-fpb8fkb6	op	language/interp	zrbe6749	width	1ddcdfb4
+fpb8fkb6	op	language/interp	zrbe6749	width	aa99ed97
 fpc164s0	rule	language/syntax		a_line_that_is_no_import_is_always_put	55c0f10a
 fpcamxpe	case	language/terms	591abw40		39d6ecbc
 fpjcrqva	fn	language/base		joined	ee9d6f2e
@@ -4406,7 +4406,7 @@ h0qech6f	op	language/base	52fsdk3x	phrase	7ea9f341
 h0qndjmf	enum	language/derive		Receiver	1ecc20aa
 h0rx1n2e	provision	language/base	3x3f0qqg		01ffacb8
 h0x77gn3	rule	foundation/form		r_a_json_fault_shows_how_and_where	cfe268fa
-h0zrn46g	op	language/interp	2s7texr1	either	d7f4e50e
+h0zrn46g	op	language/interp	2s7texr1	either	de6667df
 h108b055	section	foundation/os		a_record_in_a_file	a2facb69
 h196jf54	record	language/syntax		FlowHead	2b04a019
 h1chjyp2	fn	language/interp/stepping		held_at_start	b9d3b277
@@ -4873,7 +4873,7 @@ jqtyh3y8	op	foundation/os	awnet0d1	read	9c3ad819
 jqwd5bsa	const	language/std_lib		deliver_text	8dc93113
 jqwpspz3	rule	language/elab		r_a_name_that_reads_two_ways_is_never_picked_in_silence	bed342bd
 jqyhzegh	enum	language/sema		NotAsked	b93de4c6
-jqz8mqb5	fn	language/edits		innermost	c2366b78
+jqz8mqb5	fn	language/edits		innermost	050a5a99
 jr0mxsjj	fn	language/elab		event_fault	0e094c2f
 jr7j58h6	case	language/types	6j9p4vjh		6b5a857b
 jr9w5xyn	op	language/solve	kycqdyrh	deduct_budget	651f60e6
@@ -6952,7 +6952,7 @@ tky96x7r	record	language/syntax		Path	ff262eb6
 tm1gdb5b	rule	foundation/os	khgm434q	r_a_short_folder_others_may_open_is_never_swept	19dfb3eb
 tme029kw	fn	language/terms		is_constant_guard	c4586324
 tmkh1d9k	rule	model		r_a_text_a_probe_expects_is_looked_for	245d6e41
-tmshzhyv	fn	language/std_lib		open_record_text	203a3057
+tmshzhyv	fn	language/std_lib		open_record_text	49372563
 tmtapt72	record	language/types		Ask	33617058
 tmthbzcj	rule	language/deliverables	e1dfmvxk	r_what_is_the_same_declares_the_same_and_reserves_no_check	90537fa5
 tn7w3c10	case	language/terms	qctqnfcg		cb38746c

@@ -580,6 +580,20 @@ impl<'m, K: Kind> Declared<'m, K> {
     }
 }
 
+/// Why `via met_by` states no answer of what carries it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Misanswered {
+    /// Its body gives the value.
+    Given,
+    /// Nothing is stated of the value that an answer could meet.
+    Unstated,
+    /// The answer rests on what it is to answer for.
+    OfItself,
+    /// What carries it is an interface's op, which each type that provides the interface
+    /// answers by a definition of its own.
+    OfAnInterface,
+}
+
 /// Why a rule that `via holds_by` names shows nothing of what carries it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Misnamed {
@@ -1243,6 +1257,45 @@ impl<'m> Declared<'m, kind::CallableDecl> {
             fair_terms::Undecided::Extreme(_) => false,
         };
         is_limited || is_ruled
+    }
+
+    /// The answer `via met_by` on it states, over what a call of it takes: none where it
+    /// carries none, one that does not read, or one that [`Self::misanswered`] is wrong of.
+    #[must_use]
+    pub fn met_by(&self) -> Option<fair_terms::TermRef<'m>> {
+        let answer = self.stated_answer()?.1?;
+        (self.is_stated_alone() && !self.is_read_by(answer)).then_some(answer)
+    }
+
+    /// The `via met_by` on it, with the answer it states where that reads.
+    fn stated_answer(&self) -> Option<(AttrRef<'m>, Option<fair_terms::TermRef<'m>>)> {
+        let (model, vocab) = (self.model, self.model.vocab());
+        let mark = (self.attrs()).find(|attr| attr.record().id() == vocab.met_by)?;
+        let answer = mark.gives(Declared::of(model, vocab.met_by_answer.symbol()));
+        Some((mark, answer))
+    }
+
+    /// Whether `answer` rests on it, by a call of it or by what is stated of what it calls.
+    fn is_read_by(&self, answer: fair_terms::TermRef<'m>) -> bool {
+        self.model.given_reads([answer], true).contains(&self.sym())
+    }
+
+    /// The `via met_by` on it that states no answer of it, and why.
+    #[must_use]
+    pub fn misanswered(&self) -> Option<(AttrRef<'m>, Misanswered)> {
+        let (mark, answer) = self.stated_answer()?;
+        let why = if !self.is_stated_alone() {
+            if self.model.is_open(self.id()) {
+                Misanswered::Unstated
+            } else {
+                Misanswered::Given
+            }
+        } else if self.is_read_by(answer?) {
+            Misanswered::OfItself
+        } else {
+            return None;
+        };
+        Some((mark, why))
     }
 
     /// Each call its body makes, at any depth, with the node of the call,

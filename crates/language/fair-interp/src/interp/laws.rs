@@ -1166,7 +1166,12 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
     /// without it may be what the design rules out.
     fn stated_laws_given(&mut self, trusted: Trusted, w: &mut W) {
         let within = self.within;
-        let asked = |law: &&StatedLaw| trusted != Trusted::Besides(law.rule);
+        // What is stated of a function is no reason for an answer stated of it.
+        let answered = self.asks_answer_of();
+        let asked = |law: &&StatedLaw| {
+            let is_of_it = answered.is_some_and(|of| law.of.contains(&of));
+            trusted != Trusted::Besides(law.rule) && !is_of_it
+        };
         if let Some(case) = self.case.clone() {
             if trusted != Trusted::Shown {
                 self.stated_laws_at(&case, trusted, w);
@@ -1186,7 +1191,8 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
                     any |= self.stated_given(law, w);
                 }
             }
-            for promise in &within.laws().promises {
+            let promises = within.laws().promises.iter();
+            for promise in promises.filter(|one| Some(one.by.symbol()) != answered) {
                 let gives =
                     w.reads_by_law() || matches!(trusted, Trusted::Promises | Trusted::Besides(_));
                 let defined = Defined::Promised(promise.by);
@@ -1215,7 +1221,11 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         let laws = laws.filter(|law| !law.under.is_some_and(is_free));
         let laws: Vec<_> = laws.collect();
         let promises = within.laws().promises.iter();
-        let promises: Vec<_> = (promises.filter(|promise| !is_free(promise.by.symbol()))).collect();
+        let promises = promises.filter(|promise| {
+            let by = promise.by.symbol();
+            !is_free(by) && Some(by) != answered
+        });
+        let promises: Vec<_> = promises.collect();
         for law in laws {
             let defined = Defined::Rule(law.rule);
             let is_shown = self.shown.contains(&law.rule);
@@ -1507,7 +1517,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// Asks that the goal be given the law `defined`, once.
     pub(super) fn ask_law(&mut self, defined: Defined) {
-        if !self.memo.defines.contains(&defined) {
+        let is_asked =
+            matches!(defined, Defined::Promised(of) if self.asks_answer_of() == Some(of.symbol()));
+        if !is_asked && !self.memo.defines.contains(&defined) {
             self.memo.defines.push(defined);
         }
     }

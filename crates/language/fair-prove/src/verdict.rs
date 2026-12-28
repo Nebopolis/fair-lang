@@ -335,11 +335,16 @@ impl<'m> Decided<'m> {
         matches!(self.goal.0, GoalForms::CanGive(_))
     }
 
-    /// Whether it is asked that, and no input is found at which no value does.
+    /// Whether it is asked that, no input is found at which no value does, and the design
+    /// states no answer.
     #[must_use]
-    pub const fn leaves_a_contract_open(&self) -> bool {
+    pub fn leaves_a_contract_open(&self) -> bool {
         let is_unshown = matches!(self.verdict, Verdict::Undecided(Blocker::Unshown(_)));
-        self.is_of_a_contract() && !is_unshown
+        let states_an_answer = match &self.goal.0 {
+            GoalForms::CanGive(asked) => asked.states_an_answer(),
+            _ => false,
+        };
+        self.is_of_a_contract() && !is_unshown && !states_an_answer
     }
 
     /// The law of the design this goal asks, or the rule under a function, which a
@@ -541,9 +546,9 @@ impl<'m> Witness<'m> {
             GoalForms::OverDeclared(asked) => (of.text("breaks "))
                 .cite(asked.at.rule().path())
                 .then(&shown),
-            GoalForms::CanGive(asked) => (of.text("no value meets what is stated of "))
-                .then(&asked.of.said())
-                .then(&shown),
+            GoalForms::CanGive(asked) => {
+                (of.text(asked.unmet())).then(&asked.of.said()).then(&shown)
+            }
             GoalForms::Answers(asked) => (of.text("a call of "))
                 .cite(asked.op.path())
                 .text(" that its server takes may answer after its limit: ")
