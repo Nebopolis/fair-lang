@@ -179,28 +179,10 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
                 continue;
             }
             let node = self.store.get(t).node.clone();
-            let mut pairs = Vec::new();
-            match &node {
-                Node::Same(same) => {
-                    let (a, b) = same.sides();
-                    self.paired((of, a), b, &mut reads, &mut pairs)?;
-                    self.paired((of, b), a, &mut reads, &mut pairs)?;
-                }
-                Node::AtMost(at_most) => {
-                    let sides = at_most.sides();
-                    let bound = if is_so { &sides.holds } else { &sides.fails };
-                    let is_own = |t: &TermId| *t == of;
-                    if let Some((_, sum)) = bounded(bound, &is_own)? {
-                        pairs.push(self.store.num(sum));
-                    }
-                }
-                _ => {}
-            }
-            for term in pairs {
+            for term in self.set_beside(of, (&node, is_so), &mut reads)? {
                 let is_closed =
                     (self.store.get(term).free.iter()).all(|number| self.context.contains(number));
-                let is_of = self.store.sort(term) == self.store.sort(of);
-                if is_closed && is_of && !all.is(self.store, term) && !found.contains(&term) {
+                if is_closed && !all.is(self.store, term) && !found.contains(&term) {
                     found.push(term);
                 }
             }
@@ -212,8 +194,37 @@ impl<K: Clone + Eq + Hash> ReadOff<'_, K> {
         Ok(found)
     }
 
+    /// The terms of its sort that `node` alone sets beside `of`, where it is to hold or to
+    /// fail: what it is the same as, or a bound of it.
+    pub(super) fn set_beside(
+        &mut self,
+        of: TermId,
+        (node, is_so): (&Node, bool),
+        reads: &mut Reads<'_>,
+    ) -> Result<Vec<TermId>, Unanswered> {
+        let mut found = Vec::new();
+        match node {
+            Node::Same(same) => {
+                let (a, b) = same.sides();
+                self.paired((of, a), b, reads, &mut found)?;
+                self.paired((of, b), a, reads, &mut found)?;
+            }
+            Node::AtMost(at_most) => {
+                let sides = at_most.sides();
+                let bound = if is_so { &sides.holds } else { &sides.fails };
+                if let Some((_, sum)) = bounded(bound, &|t| *t == of)? {
+                    found.push(self.store.num(sum));
+                }
+            }
+            _ => {}
+        }
+        let sort = self.store.sort(of);
+        found.retain(|term| self.store.sort(*term) == sort);
+        Ok(found)
+    }
+
     /// What of `other` stands where `of` does in `side`, where the two are one.
-    pub(super) fn paired(
+    fn paired(
         &mut self,
         (of, side): (TermId, TermId),
         other: TermId,
