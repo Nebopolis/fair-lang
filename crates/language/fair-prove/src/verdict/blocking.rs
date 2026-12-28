@@ -350,15 +350,7 @@ impl<'m> Blocker<'m> {
             Blocker::Unshown(witness) => (CitedText::new().text("the solver found that it breaks"))
                 .then(&witness.told())
                 .text(", and whether functions that meet all that is stated of them can give what that takes is not found: where they cannot, state it in a contract or in a rule"),
-            Blocker::NoAnswer(at) => at
-                .as_ref()
-                .map_or_else(
-                    || CitedText::new().text("no answer that was tried is shown to meet it"),
-                    |at| {
-                        (CitedText::new().text("each answer that was tried fails")).then(&at.told())
-                    },
-                )
-                .text(": state one that meets it with `via met_by`"),
+            Blocker::NoAnswer(at) => no_answer(at.as_deref()),
             Blocker::Unconfirmed(Loosely::Taking(parts)) => CitedText::new()
                 .text("the solver found values under which ")
                 .then(&parts.said())
@@ -414,6 +406,16 @@ fn may_be_held(from: &[State<'_>], size: Option<usize>) -> CitedText<Cited> {
     said.text(
         ": state by `via rests` where a run may stay, or a case that leaves it whatever it holds",
     )
+}
+
+/// Why a contract is open where each answer that was tried fails at `at`, or none is shown
+/// to meet it.
+fn no_answer(at: Option<&Witness<'_>>) -> CitedText<Cited> {
+    let said = match at {
+        Some(at) => (CitedText::new().text("each answer that was tried fails")).then(&at.told()),
+        None => CitedText::new().text("no answer that was tried is shown to meet it"),
+    };
+    said.text(": state one that meets it with `via met_by`")
 }
 
 /// Why a goal that rests on what `by` state, which no value meets, is not
