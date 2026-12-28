@@ -1,0 +1,81 @@
+# fair
+use std.graph
+use std.language { node_kind }
+use std.observed
+use std.sets
+use language.base { NodeKey }
+use language.syntax { Grade }
+
+section what_a_design_holds
+
+record HeldNode {
+  name: text,
+  kind: node_kind,
+  file: path,
+  parent: NodeKey?,
+  exported: bool,
+  grade: Grade?,
+  says: text,
+  names: set[NodeKey]
+}
+record HeldTable { rows: list[NodeKey], reads: bool, in_doubt: set[NodeKey] }
+record HeldDesign { nodes: map[NodeKey, HeldNode], unread: set[path], table: HeldTable }
+
+fn held(files: DesignFiles) → HeldDesign ∈ HeldDesign where (
+  self.unread ⊆ fair_files(files)
+  ∧ (files = {} ⇒ self.nodes = {})
+  ∧ (
+    lookup(files, ids_table) = none
+    ⇒ self.table = HeldTable { rows = [], reads = true, in_doubt = {} }
+  )
+)
+  via observed.observed
+
+fn node_at(design: Design, key: NodeKey) → HeldNode? = lookup(held(design.files).nodes, key)
+fn nodes_of(design: Design) → set[NodeKey] = sets.keys(held(design.files).nodes)
+fn public_nodes(design: Design) → set[NodeKey] = (
+  each entry ∈ sets.entries(held(design.files).nodes) where entry.1.exported · entry.0
+)
+fn named_by_kind(design: Design, kind: node_kind) → set[text] = (
+  each entry ∈ sets.entries(held(design.files).nodes) where entry.1.kind = kind · entry.1.name
+)
+fn home_of(design: Design, key: NodeKey) → path = (
+  match node_at(design, key) | none → ids_table | @node → node.file
+)
+fn readers_of(design: Design, key: NodeKey) → set[NodeKey] = (
+  each entry ∈ sets.entries(held(design.files).nodes)
+  where entry.0 ≠ key ∧ key ∈ entry.1.names
+  · entry.0
+)
+fn parts_edges(design: Design) → set[graph.edge[NodeKey]] = sets.union_all(
+  each entry ∈ sets.entries(held(design.files).nodes)
+  · match entry.1.parent | none → {} | @above → { graph.edge { from = above, to = entry.0 } }
+)
+fn names_edges(design: Design) → set[graph.edge[NodeKey]] = sets.union_all(
+  each entry ∈ sets.entries(held(design.files).nodes)
+  · each named ∈ entry.1.names · graph.edge { from = entry.0, to = named }
+)
+fn nodes_under(design: Design, key: NodeKey) → set[NodeKey] = graph.reach(
+  parts_edges(design),
+  { key }
+)
+fn nodes_read_by(design: Design, key: NodeKey) → set[NodeKey] = graph.reach(
+  names_edges(design),
+  nodes_under(design, key)
+)
+fn nodes_at_top_of(design: Design, folder: path) → set[NodeKey] = (
+  each entry ∈ sets.entries(held(design.files).nodes)
+  where entry.1.parent = none ∧ parent(entry.1.file) = folder
+  · entry.0
+)
+fn changed_nodes(design: Design, base: Design) → set[NodeKey] = (
+  each key ∈ nodes_of(design) ∪ nodes_of(base) where node_at(design, key) ≠ node_at(base, key) · key
+)
+fn read_anew(design: Design, base: Design) → set[NodeKey] = (
+  each key ∈ nodes_of(design) ∩ nodes_of(base)
+  where names_in(design, key) ≠ names_in(base, key)
+  · key
+)
+fn names_in(design: Design, key: NodeKey) → set[NodeKey] = (
+  match node_at(design, key) | none → {} | @node → node.names
+)

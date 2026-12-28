@@ -22,14 +22,11 @@ fn language_kinds → list[list[DeclaredCode]] ∈ list[list[DeclaredCode]] wher
 fn module_names(std: Std) → set[text] ∈ set[text] where "core" ∈ self ∧ "deliver" ∈ self
 
 fn fair_files(files: DesignFiles) → set[path] = sets.keys(files) ∖ { ids_table }
-fn text_reads(files: DesignFiles, file: path) → bool ∈ { true, false }
 fn kinds_allowed(std: Std, kinds: list[text]) → list[text] = sets.ordered_union(
   std.unregistered,
   each k ∈ kinds where k ∉ std.kinds.names · k
 )
-fn ids_read(files: DesignFiles) → bool ∈ { true, false } where (
-  lookup(files, ids_table) = none ⇒ self = true
-)
+fn ids_read(files: DesignFiles) → bool = held(files).table.reads
 fn unknown_kinds(std: Std, files: DesignFiles) → list[text] ∈ list[text] where (
   sets.distinct(self) ∧ sets.disjoint(sets.set_of(self), std.kinds.names)
 )
@@ -43,9 +40,7 @@ fn clash_error(clash: Twice) → Error
   | Twice.mixed { @code } → Error.two_words { code }
 fn is_own_kind(code: DeclaredCode) → bool = ∃ c ∈ flatten(language_kinds) · c.kind = code.kind
 
-fn ids_are_single(files: DesignFiles) → bool ∈ { true, false } where (
-  lookup(files, ids_table) = none ⇒ self = true
-)
+fn ids_are_single(files: DesignFiles) → bool = sets.distinct(held(files).table.rows)
 fn own_findings(design: Design) → list[Finding] ∈ list[Finding] where (
   (ids_are_single(design.files) ⇒ sets.distinct(each f ∈ self · f.key))
   ∧ (∀ f ∈ self · f.key.code ∈ codes_of(language_kinds) ∪ design.std.declared)
@@ -65,9 +60,6 @@ fn own_findings(design: Design) → list[Finding] ∈ list[Finding] where (
 )
 fn shown_of(design: Design, found: list[Finding]) → list[Finding] = (
   each f ∈ found where f.file ∉ design.unread() ∨ f.key.code.kind.spelled = parse_word · f
-)
-fn home_of(design: Design, key: NodeKey) → path ∈ path where (
-  key ∉ nodes_of(design) ⇒ self = ids_table
 )
 fn file_at(design: Design, place: FindingPlace) → path? = (
   match place
