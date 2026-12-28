@@ -35,6 +35,20 @@ fn a_type_that_does_not_fit_is_one_error_and_what_is_built_of_it_reports_nothing
 }
 
 #[test]
+fn a_builder_gives_a_map_where_one_is_asked_and_its_key_is_the_name_bound() {
+    let text = "# fair\nuse std.sets\nrecord board { lit: map[text, int] }\nfn whole(s: set[text]) → map[text, int] = each k ∈ s · (k, 1)\nfn field(s: set[text]) → board = board { lit = each k ∈ s · (k, 1) }\nfn passed(s: set[text]) → int? = lookup(each k ∈ s · (k, 1), \"a\")\nfn inner(s: set[text], b: bool) → map[text, int]? = (match b | true → none | false → (each k ∈ s · (k, 1)))\nfn pairs(s: set[text]) → set[(text, int)] = each k ∈ s · (k, 1)\nfn no_pair(s: set[text]) → map[text, int] = each k ∈ s · k\nfn other_key(s: set[text]) → map[int, text] = each k ∈ s · (length(k), k)\nfn no_int(s: set[text]) → map[text, int] = each k ∈ s · (k, k)\n";
+    let no_entry = "a map is asked here: give each key, which is the name bound, with its value, as `each k ∈ S · (k, V)` does";
+    assert_eq!(
+        design_errors(text),
+        [
+            no_entry,
+            no_entry,
+            "a (text, int?) is asked here, and this is a (text, text) (text where int is asked)",
+        ]
+    );
+}
+
+#[test]
 fn a_name_in_type_arguments_resolves_and_a_pub_line_names_only_pub_types() {
     let std = std();
     let text = "# fair\nrecord hidden {}\npub record open { h: list[hidden] }\nrecord shut { h: hidden }\nvar v: set[nothing]\n";

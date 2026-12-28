@@ -980,10 +980,12 @@ impl<'a> Elab<'_, 'a> {
             }
             let binds: Vec<PatternBinding> =
                 matched.iter().flat_map(|one| one.binds.clone()).collect();
-            let hint = match want.map(|ty| self.types.settle(ty)) {
-                Some(w) if self.types.tables().1.ty(w).arms_of().len() > 1 => Some(w),
-                _ => gives.or(want),
+            let want_now = want.map(|ty| self.types.settle(ty));
+            let is_known = |ty: &OpenTy| {
+                let types = self.types.tables().1;
+                types.find_var(*ty, &|_| true).is_none()
             };
+            let hint = want_now.filter(is_known).or(gives).or(want_now);
             let (when, value) = self.scoped(binds, facts, |elab| {
                 let when = case
                     .when()

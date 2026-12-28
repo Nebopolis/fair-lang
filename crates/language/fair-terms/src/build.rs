@@ -613,6 +613,18 @@ impl<'b> BuiltRef<'b> {
         equated_of(self.raw())
     }
 
+    /// Whether this term is a pair written out whose first part is `local`.
+    #[must_use]
+    pub fn is_entry_at(self, local: BuiltLocal) -> bool {
+        let Form::Op(Operation::Tuple(items)) = self.bare_ref().raw() else {
+            return false;
+        };
+        let [key, _] = **items else {
+            return false;
+        };
+        matches!(self.build.term_ref(key).bare_ref().raw(), Form::Local(own) if *own == local)
+    }
+
     /// `(place_term, narrowed_ty)` pairs learned when this condition holds (`true`)
     /// or fails (`false`), walking through coercions, `¬`, and logic operators.
     pub fn narrows(self, holds: bool, types: &mut Unifier<'_, '_>) -> Vec<(Built, OpenTy)> {

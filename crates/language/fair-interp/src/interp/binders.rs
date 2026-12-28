@@ -24,7 +24,7 @@ use fair_types::kind::{ArmPattern, TyId};
 use fair_types::ways::{ListValues, Plain};
 use fair_value::{
     CheckerFault, Common, EvalValue, ExtremeOrder, Interim, KeyOrder, NoValue, Value, counted,
-    extreme, first_by, imaged, summed,
+    extreme, first_by, imaged, mapped, summed,
 };
 
 use super::atom::Atom;
@@ -1075,6 +1075,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let [_] = vars else {
             return Err(Why::Fault(CheckerFault::MalformedTerm));
         };
+        if matches!(&*self.shape(t.ty())?, Shape::Map(..)) {
+            return self.mapped(t, (vars, filter, body), members, w);
+        }
         let in_places = match members {
             Members::Collection(of, _) => {
                 let (result, source) = (self.shape(t.ty())?, self.shape(of.ty)?);
@@ -1101,6 +1104,91 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         let image = w.image(over, &mut each, &sort);
         Meant::answer(image, t.ty(), w)
+    }
+
+    /// `each k ∈ c · (k, v)` where a map is asked: a map of its own whose keys are the
+    /// members taken at which `v` is a value, each holding it.
+    fn mapped(
+        &mut self,
+        t: TermRef<'m>,
+        (vars, filter, body): (&[LocalRef<'m>], Option<TermRef<'m>>, TermRef<'m>),
+        members: &Members<'m, W>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let Shape::Map(key_ty, held_ty) = *self.shape(t.ty())? else {
+            return Err(Why::Fault(CheckerFault::UnexpectedForm));
+        };
+        let sort = self.sort_of(t.ty(), w)?;
+        let made = w.choose(&sort, Vec::new(), false);
+        let (made_keys, keys_sort) = self.map_keys(made.clone(), key_ty, w)?;
+        let (over, known) = self.ranging(members, true, t.at(), w)?;
+        let scope = self.member_scope(t, vars).knowing(known);
+        let mut taken = |w: &mut W, member: &W::Value| -> (Option<W::Truth>, W::Value) {
+            self.in_member_read(&scope, std::slice::from_ref(member), w, |s, w| {
+                let taken = s.entry_taken((filter, body), w);
+                let key = s.entry_part(body, 0, w);
+                (taken, s.value_or_failed(key, key_ty, w))
+            })
+            .unwrap_or_else(|why| (None, self.value_or_failed(Err(why), key_ty, w)))
+        };
+        let keys = w.image(over.clone(), &mut taken, &keys_sort);
+        let same_keys = w.equal(made_keys, keys, &keys_sort);
+        let mut each = |w: &mut W, member: &[W::Value]| -> W::Truth {
+            self.in_member_truth(&scope, member, w, |s, w| {
+                let key = s.entry_part(body, 0, w)?;
+                let key = s.value(key, w)?;
+                let there = s.map_get(made.clone(), key, held_ty, w)?;
+                let there = Meant::answer(there, s.resolved(held_ty), w)?;
+                let held = s.entry_part(body, 1, w)?;
+                let of = held.ty;
+                let held = match s.shape(of)?.held() {
+                    Some(_) => s.optional_part(held, of, w)?,
+                    None => held,
+                };
+                let holds = s.equal(there, held, t.at(), w)?;
+                let taken = s.entry_taken((filter, body), w);
+                Ok(Self::vacuously(true, taken, holds, w))
+            })
+        };
+        let each = w.every(over, 1, &mut each);
+        let holds = truths::both(same_keys, &each, w);
+        self.assume(Ok(holds), Given::new(GivenOf::Built, None, self.model), w);
+        Meant::answer(made, t.ty(), w)
+    }
+
+    /// The key of the pair `entry` is at the member bound, or, at 1, what it holds.
+    fn entry_part(&mut self, entry: TermRef<'m>, nth: usize, w: &mut W) -> Meaning<'m, W> {
+        let pair = self.meant(entry, w)?;
+        self.read_tuple_index(pair, nth, entry.ty(), w)
+    }
+
+    /// Whether the member bound is taken and the pair `entry` holds a value there: none
+    /// where each is, whatever the member.
+    fn entry_taken(
+        &mut self,
+        (filter, entry): (Option<TermRef<'m>>, TermRef<'m>),
+        w: &mut W,
+    ) -> Option<W::Truth> {
+        let taken = filter.map(|filter| {
+            let taken = self.truth_term(filter, w);
+            self.truth_or_failed(taken, w)
+        });
+        let is_there = self.entry_part(entry, 1, w).and_then(|held| {
+            let of = held.ty;
+            if self.shape(of)?.held().is_none() {
+                return Ok(None);
+            }
+            self.optional_is(held, of, w)?.into_truth(w).map(Some)
+        });
+        let is_there = match is_there {
+            Ok(None) => return taken,
+            Ok(Some(is_there)) => is_there,
+            Err(why) => self.truth_or_failed(Err(why), w),
+        };
+        Some(match taken {
+            Some(taken) => truths::both(taken, &is_there, w),
+            None => is_there,
+        })
     }
 
     /// Unrolls `each var ∈ listed where filter · body` into a finite list
@@ -1675,6 +1763,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             Binding::Each => match &*self.shape(t.ty())? {
                 Shape::List(_) => Value::List(bodies(kept).into()),
                 Shape::Set(_) => imaged(bodies(kept)),
+                Shape::Map(..) => mapped(bodies(kept), t.at())?,
                 _ => return Ok(None),
             },
             Binding::Least | Binding::Greatest => {

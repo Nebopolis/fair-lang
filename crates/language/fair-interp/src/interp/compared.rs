@@ -284,9 +284,9 @@ impl<'q, 'm> Compares<'q, 'm> {
                         }
                         Domain::Type(_) | Domain::Range(_) => false,
                     };
-                    let is_set = self.listed(term.ty()) == Some(CollectionKind::Set);
+                    let is_list = self.listed(term.ty()) == Some(CollectionKind::List);
                     let holds = self.holds(*body)?;
-                    (!members || in_order || is_set).then_some(holds)
+                    (!members || in_order || !is_list).then_some(holds)
                 }
             },
             // The first of those with one key is the first in the order of a set.

@@ -228,23 +228,43 @@ impl<'a> Elab<'_, 'a> {
             let ty = self.peel(want);
             self.types.tables().1.ty(ty).element()
         });
-        let as_list = over_list && hint_collection.is_some_and(|(kind, _)| !kind.is_set());
-        let elem_hint = hint_collection.and_then(|(_, of)| {
-            self.types
-                .tables()
-                .1
-                .find_var(of, &|_| true)
-                .is_none()
-                .then_some(of)
+        let binding = quant.fold(&mut Says);
+        let var = over.vars.first().copied();
+        let asked_map = (binding == Binding::Each).then(|| self.asked_map(hint));
+        let asked_map = asked_map.flatten();
+        let gathers = if asked_map.is_some() {
+            Gathers::Map
+        } else if over_list && hint_collection.is_some_and(|(kind, _)| !kind.is_set()) {
+            Gathers::List
+        } else {
+            Gathers::Set
+        };
+        let elem_hint = match asked_map {
+            Some((key, held)) => {
+                let types = self.types.open_mut();
+                let held = types.optional(held);
+                Some(types.tuple(vec![key, held]))
+            }
+            None => hint_collection.map(|(_, of)| of),
+        };
+        let elem_hint = elem_hint.filter(|of| {
+            let types = self.types.tables().1;
+            types.find_var(*of, &|_| true).is_none()
         });
         let truth = self.types.open_mut().base(Base::Bool);
         let body = self.scoped(over.binds, over.facts, |elab| {
-            quant.fold(&mut QuantBody {
+            let body = quant.fold(&mut QuantBody {
                 elab,
                 body,
                 truth,
                 elem_hint,
-            })
+            });
+            match (gathers, elem_hint) {
+                (Gathers::Map, Some(asked)) if elab.is_entry_at(body, var) => {
+                    elab.coerce(body, asked)
+                }
+                _ => body,
+            }
         });
         let mut parts = over.parts;
         parts.push(body);
@@ -257,7 +277,8 @@ impl<'a> Elab<'_, 'a> {
             elab: self,
             body,
             truth,
-            as_list,
+            gathers,
+            var,
         });
         let (body, ty) = match gives {
             Ok(gives) => gives,
@@ -266,7 +287,6 @@ impl<'a> Elab<'_, 'a> {
                 return failed;
             }
         };
-        let binding = quant.fold(&mut Says);
         if matches!(
             binding,
             Binding::Each | Binding::Least | Binding::Greatest | Binding::Sum
@@ -290,6 +310,11 @@ impl<'a> Elab<'_, 'a> {
         );
         self.named(term, over.names);
         term
+    }
+
+    /// Whether `body` is a pair whose key is the name bound, `var`.
+    fn is_entry_at(&self, body: DraftTerm, var: Option<BuiltLocal>) -> bool {
+        var.is_some_and(|var| self.draft.build.term_ref(body).is_entry_at(var))
     }
 
     pub(super) fn keyed(
@@ -562,11 +587,21 @@ impl QuantFold for Says {
     }
 }
 
+/// What an `each` gathers the values of its body in, as what is asked says.
+#[derive(Clone, Copy)]
+enum Gathers {
+    Set,
+    List,
+    Map,
+}
+
 struct BinderGives<'f, 'e, 'a> {
     elab: &'f mut Elab<'e, 'a>,
     body: DraftTerm,
     truth: OpenTy,
-    as_list: bool,
+    gathers: Gathers,
+    /// The first name it binds.
+    var: Option<BuiltLocal>,
 }
 
 impl BinderGives<'_, '_, '_> {
@@ -608,10 +643,27 @@ impl QuantFold for BinderGives<'_, '_, '_> {
     }
     fn each(&mut self) -> Self::Out {
         let member = self.elab.ty_of(self.body);
-        let ty = if self.as_list {
-            self.elab.types.open_mut().list(member)
-        } else {
-            self.elab.types.open_mut().set(member)
+        let ty = match self.gathers {
+            Gathers::Set => self.elab.types.open_mut().set(member),
+            Gathers::List => self.elab.types.open_mut().list(member),
+            Gathers::Map => {
+                let pair = self.elab.peel(member);
+                let parts = self.elab.types.tables().1.ty(pair).as_tuple();
+                let is_entry = self.elab.is_entry_at(self.body, self.var);
+                let Some(&[key, held]) = parts.filter(|_| is_entry) else {
+                    let at = self.elab.node_of(self.body);
+                    let what = "a map is asked here: give each key, which is the name bound, with its value, as `each k ∈ S · (k, V)` does";
+                    let parts = vec![self.body];
+                    return Err((self.elab).fail(
+                        error_code!(TypesCode::Mismatch),
+                        at,
+                        what,
+                        parts,
+                    ));
+                };
+                let held = self.elab.types.present(held).unwrap_or(held);
+                self.elab.types.open_mut().map(key, held)
+            }
         };
         Ok((self.body, ty))
     }
