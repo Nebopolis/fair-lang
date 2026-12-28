@@ -2147,6 +2147,68 @@ fn nested_large_record_constructed_in_forall_law_proves_inequality_on_unread_fie
     })
 }
 
+/// The sizes of two filters of one set are compared where one filter's
+/// members all pass the other, whatever shows that they do.
+#[test]
+fn a_filter_is_no_larger_than_one_its_members_pass() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let int_sets = e.set_sort(Sort::INT);
+        let set = e.var(int_sets, Key::Jobs);
+        let yes = e.truth(true);
+        let (mut given, mut sizes) = (Vec::new(), Vec::new());
+        for least in [3, 0] {
+            let least = e.int(least);
+            let kept = Engine::set_filter(e, set, |e, elem| {
+                let passes = e.lt(least, an_int(elem)?)?;
+                Ok::<_, Failed>(([yes, yes, passes], ()))
+            })?;
+            given.extend([kept.within, kept.exact]);
+            sizes.push(e.size(kept.filtered));
+        }
+        let (goal, back) = (e.le(sizes[0], sizes[1])?, e.le(sizes[1], sizes[0])?);
+        let answer = ask(e, &asks, &given, goal, &mut ())?;
+        assert!(matches!(answer, Answer::Proved(_)), "{answer:?}");
+        let answer = ask(e, &asks, &given, back, &mut ())?;
+        assert!(matches!(answer, Answer::Refuted(_)), "{answer:?}");
+        Ok(())
+    })
+}
+
+/// A set of values of another's members is no larger than the members it is
+/// of, and may be smaller.
+#[test]
+fn an_image_is_no_larger_than_the_members_it_is_of() -> Tested {
+    Engine::<Key>::with(|e, asks| {
+        let int_sets = e.set_sort(Sort::INT);
+        let [set, image] = [Key::Jobs, Key::Held].map(|key| e.var(int_sets, key));
+        let (zero, one, yes) = (e.int(0), e.int(1), e.truth(true));
+        let mut takes = None;
+        let back = Engine::every(e, image, |e, value| {
+            let never = Engine::every(e, set, |e, elem| {
+                let n = an_int(elem)?;
+                let (positive, next) = (e.lt(zero, n)?, e.add(n, one)?);
+                takes = Some((elem, positive));
+                let same = e.same(next, an_int(value)?)?;
+                let both = e.and(&[positive, same]);
+                Ok::<_, Failed>(e.not(both))
+            })?;
+            Ok::<_, Failed>(e.not(never))
+        })?;
+        e.image_of(back, (image, set), takes)?;
+        let kept = Engine::set_filter(e, set, |e, elem| {
+            Ok::<_, Failed>(([yes, yes, e.lt(zero, an_int(elem)?)?], ()))
+        })?;
+        let given = [back, kept.within, kept.exact];
+        let (size, most) = (e.size(image), e.size(kept.filtered));
+        let (goal, back) = (e.le(size, most)?, e.le(most, size)?);
+        let answer = ask(e, &asks, &given, goal, &mut ())?;
+        assert!(matches!(answer, Answer::Proved(_)), "{answer:?}");
+        let answer = ask(e, &asks, &given, back, &mut ())?;
+        assert!(matches!(answer, Answer::Refuted(_)), "{answer:?}");
+        Ok(())
+    })
+}
+
 #[test]
 fn seq_count_and_set_filter_refuse_open_binder_boundary() -> Tested {
     Engine::<Key>::with(|e, _| {

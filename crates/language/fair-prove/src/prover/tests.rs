@@ -1597,3 +1597,25 @@ fn a_rule_is_decided_by_the_rules_it_names_in_less_work_than_by_each_body() {
     let named = "  via holds_by { rules = { related.holds_each } }\n";
     assert_eq!(decided(holds_each, named), Decision::Holds);
 }
+
+#[test]
+fn counts_filters_and_images_of_one_set_compare_by_size() {
+    let text = "# fair\n\
+        record Item { file: text, kind: int }\n\
+        rule r_filter must then (\n\
+        \x20\x20∀ s ∈ set[Item] · length(each i ∈ s where i.kind > 3 · i) ≤ (count i ∈ s · i.kind > 0)\n)\n\
+        rule r_image must then (\n\
+        \x20\x20∀ s ∈ set[Item] · length(each i ∈ s where i.kind > 3 · i.file) ≤ (count i ∈ s · i.kind > 0)\n)\n\
+        rule r_wide must then (\n\
+        \x20\x20∀ s ∈ set[Item] · (count i ∈ s · i.kind > 0) ≤ length(each i ∈ s where i.kind > 3 · i)\n)\n";
+    let design = fixture::design(&[("a/x.fair", text)]);
+    let prover = Prover::over(&design.interpreted);
+    let decisions: Vec<Decision> = (design.model().declared_by_design::<kind::Rule>())
+        .map(|rule| prover.decide(Goal::from(Holds { rule })))
+        .map(|decided| decided.expect("each decides cleanly").decision())
+        .collect();
+    assert_eq!(
+        decisions,
+        [Decision::Holds, Decision::Holds, Decision::Breaks]
+    );
+}

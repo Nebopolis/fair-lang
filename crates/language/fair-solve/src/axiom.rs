@@ -15,7 +15,7 @@ use crate::store::head::{
 use crate::store::node::Chosen;
 use crate::store::sort::TermId;
 use crate::store::sort::held::{Data, FinSort, FnSym, SeqSort, Sort};
-use crate::store::term::{SeqCount, SortUniverse, Store};
+use crate::store::term::{SeqCount, SetImage, SortUniverse, Store};
 use crate::store::value::Value;
 
 /// A fact a theory states, by the schema it is an instance of.
@@ -50,6 +50,11 @@ pub(crate) enum Axiom {
     /// reads no bound variable, is no larger, and is `outer` where the
     /// sizes are one.
     Within(Within),
+    /// A set larger than another has a member that is not in the other.
+    Larger { set: TermId, than: TermId },
+    /// A set of the values of another's members is no larger than the
+    /// members it is of.
+    Image(SetImage),
     /// An `every` held true holds of each member.
     EveryAt { every: Every, member: TermId },
     /// A ground term satisfying a sort-universe's predicate belongs to its universe set.
@@ -410,6 +415,8 @@ impl Axiom {
             Axiom::SizeCeiling(_) => "SizeCeiling",
             Axiom::RangeSize { .. } => "RangeSize",
             Axiom::Within(_) => "Within",
+            Axiom::Larger { .. } => "Larger",
+            Axiom::Image(_) => "Image",
             Axiom::EveryAt { .. } => "EveryAt",
             Axiom::UniverseAt { .. } => "UniverseAt",
             Axiom::EveryWitness(_) => "EveryWitness",
@@ -480,6 +487,8 @@ impl Axiom {
             | Axiom::SizeCeiling(_)
             | Axiom::RangeSize { .. }
             | Axiom::Within(_)
+            | Axiom::Larger { .. }
+            | Axiom::Image(_)
             | Axiom::EveryAt { .. }
             | Axiom::UniverseAt { .. }
             | Axiom::EveryWitness(_)
@@ -549,6 +558,8 @@ impl Axiom {
             | Axiom::SizeFloor(_)
             | Axiom::SizeCeiling(_)
             | Axiom::Within(_)
+            | Axiom::Larger { .. }
+            | Axiom::Image(_)
             | Axiom::EveryAt { .. }
             | Axiom::UniverseAt { .. }
             | Axiom::EveryWitness(_)
@@ -676,6 +687,35 @@ impl Axiom {
                 let first = store.or([not_within, no_more]);
                 let second = store.or([not_within, fewer, one]);
                 store.and([first, second])
+            }
+            Axiom::Larger { set, than } => {
+                let (_, of) = store.member_sort(set).ok_or_else(misshapen)?;
+                let var = store.open(of);
+                let inside = store.in_set(var, than);
+                store.close();
+                let within = store.every(set, var, inside);
+                let member = store.witness(of, within, Chosen::Fails);
+                let (inside, other) = (store.in_set(member, set), store.in_set(member, than));
+                let outside = store.not(other);
+                let found = store.and([inside, outside]);
+                let (size, most) = (store.size(set), store.size(than));
+                let no_larger = store.at_most(size, most)?;
+                store.or([no_larger, found])
+            }
+            Axiom::Image(SetImage {
+                image,
+                back,
+                from,
+                takes,
+            }) => {
+                let (sort, _) = store.member_sort(from).ok_or_else(misshapen)?;
+                let kept = takes.map(|takes| store.kept((sort, from), takes));
+                let most = store.size(kept.as_ref().map_or(from, |kept| kept.members));
+                let size = store.size(image);
+                let (not_image, no_larger) = (store.not(back), store.at_most(size, most)?);
+                let mut parts = vec![store.or([not_image, no_larger])];
+                parts.extend(kept.into_iter().flat_map(|kept| [kept.within, kept.exact]));
+                store.and(parts)
             }
             Axiom::UniverseAt { univ, member } => {
                 let given = store.subst(univ.given, univ.var, member)?;
@@ -1980,7 +2020,7 @@ mod tests {
     use crate::store::sort::SortForm;
     use crate::store::sort::held::{AnySort, FinSort, Sort};
     use crate::store::sort::{BoolS, FnSym, Sorted, TermId};
-    use crate::store::term::Store;
+    use crate::store::term::{SetImage, Store};
     use crate::store::value::{Opaque, Value};
 
     type S = Store<u8>;
@@ -2229,6 +2269,33 @@ mod tests {
                 assert!(!everywhere || eval.of::<BoolS>(t) == Ok(true));
             }
         }
+    }
+
+    #[test]
+    fn sizes_of_sets_and_images() {
+        valid(|store| {
+            let [set, than] = int_sets(store);
+            Axiom::Larger { set, than }
+        });
+        valid(|store| {
+            let [image, from] = int_sets(store);
+            let one = store.int(1);
+            let back = every(store, image, |store, value| {
+                let var = store.open(Sort::INT);
+                let next = super::plus(store, var, one, 1).unwrap();
+                let same = store.same(next, value).unwrap();
+                let not = store.not(same);
+                store.close();
+                let never = store.every(from, var, not);
+                store.not(never)
+            });
+            Axiom::Image(SetImage {
+                image,
+                back,
+                from,
+                takes: None,
+            })
+        });
     }
 
     #[test]

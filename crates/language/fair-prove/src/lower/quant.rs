@@ -1342,10 +1342,16 @@ impl<'m, 's> Solving<'m, '_, 's> {
             self.give(Source::ImageInto, Ok(into));
             return Ok(());
         }
+        let mut of_member = None;
         let back = self.binding(image, element, |w, gives| {
             let some = w.some_member(ranged, |w, member| {
                 let (filter, value) = body(w, member);
                 let taken = w.taken(filter)?;
+                if let Ok(member) = member
+                    && !ranged.by_place
+                {
+                    of_member = Some((member.term(), taken));
+                }
                 let value = value?;
                 let image = Lowered::of(gives, value.sort());
                 let same = value.sort().equal(w, &value, &image)?;
@@ -1353,6 +1359,7 @@ impl<'m, 's> Solving<'m, '_, 's> {
             })?;
             Ok(some)
         })?;
+        self.engine.image_of(back, (image, ranged.set), of_member)?;
         self.give(Source::Built, Ok(into));
         self.give(Source::Built, Ok(back));
         Ok(())

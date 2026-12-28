@@ -280,6 +280,7 @@ impl<K: Clone + Eq + Hash> Lower<'_, K> {
                 for var in form.sides().holds.vars() {
                     self.reach(var.id)?;
                 }
+                self.tree.theories.leaf(self.store, t);
                 let first = self.tree.tried.contains(&t) || self.upper_on_measure(form.sides());
                 self.leaf_trying(t, form.sides().clone(), first)?
             }
