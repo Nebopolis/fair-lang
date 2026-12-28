@@ -1787,6 +1787,10 @@ impl<'p> ExprFold<'p> for ExprParts<'_, '_, 'p> {
         self.walk.keyed(over, keys, self.scope);
     }
 
+    fn the(&mut self, over: InStore<'p, Ranged>) {
+        self.walk.ranged(over, self.scope);
+    }
+
     fn choice(&mut self, subject: Node<'p, Expr>, arms: InlineParts<'p, Case>) {
         self.walk.expr(subject, self.scope);
         for case in arms {

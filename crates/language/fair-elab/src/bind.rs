@@ -353,6 +353,37 @@ impl<'a> Elab<'_, 'a> {
         term
     }
 
+    /// `the x ∈ S where P`: std's `only` of the members of S that P holds of.
+    pub(super) fn the(
+        &mut self,
+        at: NodeRef,
+        over: InStore<'a, Ranged>,
+        hint: Option<OpenTy>,
+    ) -> DraftTerm {
+        let over = self.ranged(over);
+        let mut parts = over.parts;
+        let &[var] = &*over.vars else {
+            let what = "the member a condition holds of is one member: one name ranges over it";
+            let term = self.fail(error_code!(TypesCode::Form), at, what, parts);
+            self.named(term, over.names);
+            return term;
+        };
+        let body = self.read_local(at, var);
+        parts.push(body);
+        if let Some(why) = self.cause(&parts) {
+            let term = self.broken(why, at, parts);
+            self.named(term, over.names);
+            return term;
+        }
+        let member = self.ty_of(body);
+        let ty = self.types.open_mut().set(member);
+        let ranges = (over.domain, over.filter, body);
+        let vars = over.vars.into();
+        let members = self.lower_binder_value(&parts, Binding::Each, vars, ranges, (ty, at));
+        self.named(members, over.names);
+        self.called_on(at, self.vocab.only(), members, hint)
+    }
+
     pub(super) fn form_local(
         &mut self,
         which: FormLocal,

@@ -2486,6 +2486,42 @@ impl<'a> Elab<'_, 'a> {
         term
     }
 
+    /// A call of the function `of`, which takes one value, on `value`.
+    pub(super) fn called_on(
+        &mut self,
+        at: NodeRef,
+        of: FnId,
+        value: DraftTerm,
+        hint: Option<OpenTy>,
+    ) -> DraftTerm {
+        let callee = Callee::Fn(of);
+        let FnSig { params, result } = match self.types.tables().0.sigs().of(of) {
+            Ok(sig) => sig.clone(),
+            Err(why) => {
+                let why = why.clone();
+                return self.broken(why, at, vec![value]);
+            }
+        };
+        let symbols = self.types.tables().0.names().symbols();
+        let path = symbols.path(of);
+        let generic = callee.generic(symbols);
+        let of = generic.map_or_else(Vec::new, |of| symbols.type_params_of(of));
+        let given = generic.map_or_else(Vec::new, |generic| self.types.args_of(generic));
+        let result = result.map(|result| {
+            let result = self.types.lift(result);
+            self.types.open_mut().subst(result, &of, &given)
+        });
+        let called = CallSig {
+            callee,
+            path,
+            of,
+            given,
+            params,
+            result,
+        };
+        self.apply_inner(at, called, Some(value), &[], hint)
+    }
+
     fn apply(
         &mut self,
         at: NodeRef,
@@ -2902,6 +2938,10 @@ impl<'p> ExprFold<'p> for Forming<'_, '_, 'p, 'p> {
         keys: InlineParts<'p, Key>,
     ) -> DraftTerm {
         self.elab.keyed(self.at, which, over, keys)
+    }
+
+    fn the(&mut self, over: InStore<'p, Ranged>) -> DraftTerm {
+        self.elab.the(self.at, over, self.hint)
     }
 
     fn choice(&mut self, subject: Node<'p, Expr>, arms: InlineParts<'p, Case>) -> DraftTerm {

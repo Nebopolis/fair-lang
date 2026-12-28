@@ -103,6 +103,8 @@ pub trait ExprFold<'p> {
         over: InStore<'p, Ranged>,
         keys: InlineParts<'p, Key>,
     ) -> Self::Out;
+    /// `the x ∈ S where P`: the one member of `over`.
+    fn the(&mut self, over: InStore<'p, Ranged>) -> Self::Out;
     /// `match E | p → a`.
     fn choice(&mut self, subject: Node<'p, Expr>, arms: InlineParts<'p, Case>) -> Self::Out;
 }
@@ -230,6 +232,7 @@ impl<'p> Node<'p, Expr> {
                 tree.part(&keyed.over),
                 tree.many_parts(Some(&keyed.keys)),
             ),
+            ExprKind::The(over) => with.the(tree.part(over)),
             ExprKind::Match(choice) => with.choice(
                 tree.node(choice.subject),
                 tree.many_parts(Some(&choice.arms)),
@@ -664,7 +667,7 @@ impl<'p> Node<'p, Expr> {
             ExprKind::Build(_) => "a constructed value",
             ExprKind::Prefix(_) | ExprKind::Infix(_) | ExprKind::Within(_) => "an operator's value",
             ExprKind::Is(_) => "a test",
-            ExprKind::Binder(_) | ExprKind::Keyed(_) => "a quantifier",
+            ExprKind::Binder(_) | ExprKind::Keyed(_) | ExprKind::The(_) => "a quantifier",
             ExprKind::Match(_) => "a match",
             ExprKind::Name(_)
             | ExprKind::None

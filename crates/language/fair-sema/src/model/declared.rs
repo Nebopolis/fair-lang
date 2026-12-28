@@ -21,7 +21,7 @@ use fair_names::symbols::{
     ModuleId, OpId, RecordId, Routine, RuleId, Sym, SymbolKind, VariantId,
 };
 use fair_names::with_kinds;
-use fair_terms::{Atom, Callee, Form, Owed, PlaceRoot, ReadBy, Terms};
+use fair_terms::{Arose, Atom, Callee, Form, Owed, PlaceRoot, ReadBy, Terms};
 use fair_types::OpSig;
 use fair_types::asks::Ask;
 use fair_types::taken::Headed as _;
@@ -2168,6 +2168,13 @@ impl<'m> ObligationRef<'m> {
     #[must_use]
     pub fn asked_by(&self) -> CitedText<Cited> {
         self.owed.arose.said(self.model.signed().names())
+    }
+
+    /// Whether it asks that `the x ∈ S where P` finds one member at most.
+    #[must_use]
+    pub fn is_of_the_one(&self) -> bool {
+        let only = Callee::Fn(self.model.vocab().only);
+        matches!(self.owed.arose, Arose::Argument { callee, .. } if callee == only)
     }
 
     /// The error its body holds, which shows itself, none where the body
