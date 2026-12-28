@@ -197,6 +197,11 @@ pub(crate) mod forms {
             &self.vars
         }
 
+        /// The body.
+        pub(crate) fn body(&self) -> TermId {
+            self.body
+        }
+
         /// The triggers.
         pub(crate) fn triggers(&self) -> &[Box<[TermId]>] {
             &self.triggers

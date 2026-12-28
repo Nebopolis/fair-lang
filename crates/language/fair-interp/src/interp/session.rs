@@ -644,6 +644,11 @@ impl<'m, W: Theory<'m>> Meant<'m, W> {
         }
     }
 
+    /// Whether it is a value of the domain, of which the interpreter knows no part.
+    pub(super) const fn is_opaque(&self) -> bool {
+        matches!(self.held, Repr::Value(_))
+    }
+
     /// It read as a value of `ty`.
     pub(super) fn retyped(self, ty: TyId) -> Self {
         Meant { ty, ..self }

@@ -460,7 +460,8 @@ impl<'m> OpaqueSort<'m> {
             OpaqueOf::Empty(of) => symbols.show(of),
             OpaqueOf::DataParam(_, nth) => format!("parameter {nth}"),
             OpaqueOf::LawParam(of, nth) => {
-                format!("parameter {nth} of {}", symbols.show(of.symbol()))
+                let of = of.symbol().map(|of| symbols.show(of).to_string());
+                format!("parameter {nth} of {}", of.unwrap_or_default())
             }
         }
     }
@@ -729,7 +730,8 @@ impl<'m> Given<'m> {
             | GivenOf::Step
             | GivenOf::Pinned
             | GivenOf::Law(Defined::Rule(_) | Defined::Promised(_)) => Footing::Stated,
-            GivenOf::Built | GivenOf::Law(Defined::Call(..) | Defined::Through(..)) => {
+            GivenOf::Built
+            | GivenOf::Law(Defined::Call(..) | Defined::Through(..) | Defined::Typed(_)) => {
                 Footing::Defines
             }
             GivenOf::Law(Defined::Stated(_)) | GivenOf::Inductive(..) => Footing::Owed,
@@ -745,7 +747,7 @@ impl<'m> Given<'m> {
     #[must_use]
     pub fn law_of(&self) -> Option<Declared<'m, kind::Fn>> {
         match self.of {
-            GivenOf::Law(of) => FnId::of(of.symbol()).map(|id| self.model.handle(id)),
+            GivenOf::Law(of) => of.symbol().and_then(FnId::of).map(|id| self.model.handle(id)),
             _ => None,
         }
     }
@@ -755,7 +757,7 @@ impl<'m> Given<'m> {
     #[must_use]
     pub fn stated_law(&self) -> Option<Declared<'m, kind::Rule>> {
         match self.of {
-            GivenOf::Law(of) => RuleId::of(of.symbol()).map(|id| self.model.handle(id)),
+            GivenOf::Law(of) => (of.symbol().and_then(RuleId::of)).map(|id| self.model.handle(id)),
             _ => None,
         }
     }
@@ -861,7 +863,9 @@ impl<'m> Given<'m> {
             GivenOf::Fact(_)
             | GivenOf::Held(_)
             | GivenOf::Typed
-            | GivenOf::Law(Defined::Stated(_) | Defined::Call(..) | Defined::Through(..))
+            | GivenOf::Law(
+                Defined::Stated(_) | Defined::Call(..) | Defined::Through(..) | Defined::Typed(_),
+            )
             | GivenOf::Inductive(..)
             | GivenOf::Built
             | GivenOf::Rule(..)
@@ -932,8 +936,10 @@ impl<'m> Given<'m> {
                     Defined::Call(..) | Defined::Through(..) => "body_law",
                     Defined::Stated(_) | Defined::Rule(_) => "law",
                     Defined::Promised(_) => "promise",
+                    Defined::Typed(_) => "type_law",
                 };
-                format!("{kind}({})", symbols.path(of.symbol()))
+                let of = of.symbol().map(|of| symbols.path(of).to_string());
+                format!("{kind}({})", of.unwrap_or_default())
             }
             GivenOf::Assumed(rule, ..) => format!("assumed({})", symbols.path(rule.symbol())),
             GivenOf::Inductive(rule, _) => format!("inductive({})", symbols.path(rule.symbol())),
@@ -1089,6 +1095,8 @@ pub(super) enum CallingOf {
     Reflect,
     /// The member of a collection whose field `via unique` is this value.
     Picked(FieldId),
+    /// The test that a value is of this type.
+    Typed(TyId),
 }
 
 impl CallingOf {
@@ -1100,7 +1108,8 @@ impl CallingOf {
             CallingOf::Computed(_)
             | CallingOf::Step(_)
             | CallingOf::Reflect
-            | CallingOf::Picked(_) => None,
+            | CallingOf::Picked(_)
+            | CallingOf::Typed(_) => None,
         }
     }
 }
@@ -1157,7 +1166,8 @@ impl<'m> CallAt<'m> {
             | CallingOf::ReadsAt(..)
             | CallingOf::Computed(_)
             | CallingOf::Reflect
-            | CallingOf::Picked(_) => None,
+            | CallingOf::Picked(_)
+            | CallingOf::Typed(_) => None,
         }
     }
 
@@ -1213,6 +1223,10 @@ impl<'m> Calling<'m> {
             CallingOf::Picked(field) => CitedText::new().cite(symbols.path(field.symbol())),
             CallingOf::Step(callee) => CitedText::new().cite(symbols.path(callee.symbol())),
             CallingOf::Reflect => CitedText::new().text("a name read as a value"),
+            CallingOf::Typed(ty) => {
+                let ty = self.model.signed().types().said(ty, symbols);
+                CitedText::new().text("whether a value is a ").then(&ty)
+            }
         }
     }
 
@@ -1244,6 +1258,7 @@ impl<'m> Calling<'m> {
             CallingOf::Step(callee) => symbols.show(callee.symbol()),
             CallingOf::Reflect => "reflected".to_owned(),
             CallingOf::Picked(field) => format!("the one by {}", symbols.show(field)),
+            CallingOf::Typed(_) => fair_base::Plainly(&self.cite()).to_string(),
         }
     }
 
@@ -1292,7 +1307,8 @@ impl<'m> Calling<'m> {
             | CallingOf::ReadsAt(..)
             | CallingOf::Step(_)
             | CallingOf::Reflect
-            | CallingOf::Picked(_) => None,
+            | CallingOf::Picked(_)
+            | CallingOf::Typed(_) => None,
         }
     }
 }

@@ -35,11 +35,12 @@ const DEPTH: usize = 3;
 pub enum Giving<V> {
     /// Any value.
     Any,
-    /// The least of its type.
-    Least,
     /// This one of the domain's.
     Of(V),
 }
+
+/// What is stated of a call did not read, though nothing told of an error there.
+const UNREAD: Why = Why::Fault(fair_value::CheckerFault::MalformedTerm);
 
 /// A call, what it takes, and where it is asked of.
 type AtInput<'c, 'm, W> = (&'c PromisedCall, &'c [Meant<'m, W>], NodeRef);
@@ -327,39 +328,37 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.memo.fresh.get(&input_atom(of.sym())).cloned()
     }
 
-    /// That a call of `of` may give `gives` at any input: what `of` promises of it. None
-    /// where a value is of another form than its type.
+    /// That a call of `of` may give `gives` at any input: what `of` promises of it.
     pub fn may_give(
         &mut self,
         of: Declared<'m, kind::CallableDecl>,
         gives: Giving<W::Value>,
         w: &mut W,
-    ) -> Option<W::Truth> {
+    ) -> W::Truth {
         self.at_any_input(of.id(), w, |s, (call, args, at), w| {
             let is_any = matches!(gives, Giving::Any);
             let gives = match gives {
-                Giving::Any => s.any_given(call, at, w).ok()?,
-                Giving::Least => s.least(call.gives, DEPTH, w).into_iter().next()?,
-                Giving::Of(own) => Meant::answer(own, call.gives, w).ok()?,
+                Giving::Any => s.any_given(call, at, w)?,
+                Giving::Of(own) => Meant::answer(own, call.gives, w)?,
             };
             let typed = s.of_type(&gives, call.gives, at, w);
             let typed = match typed.and_then(|typed| typed.into_truth(w)) {
                 Err(Why::Spent(_)) if is_any => w.truth_of(true),
-                typed => typed.ok()?,
+                typed => typed?,
             };
-            s.promises(call, (args, &gives), typed, w).ok()
+            s.promises(call, (args, &gives), typed, w)
         })
     }
 
     /// That the answer `via met_by` on `of` states meets what `of` promises at any input,
     /// each call of `of` itself read as what that answer gives there, and so of each other
     /// whose promise turns on that of `of` in turn and that states one. Nothing that rests
-    /// on what these promise is given. None where `of` states no answer.
+    /// on what these promise is given.
     pub fn answer_meets(
         &mut self,
         of: Declared<'m, kind::CallableDecl>,
         w: &mut W,
-    ) -> Option<W::Truth> {
+    ) -> W::Truth {
         let by = ReadBy::from(of.id());
         let model = self.model;
         let mut answered = self.within.laws().round_of(of.id());
@@ -369,13 +368,10 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         let stated = |one| (ReadBy::from(one), Pin::Stated);
         self.pins = answered.into_iter().map(stated).collect();
-        let meets = self.at_any_input(of.id(), w, |s, (call, args, at), w| {
-            Some(s.answer_at(by, args, w).and_then(|gives| {
-                let gives = gives.ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))?;
-                s.meets_all(call, args, &gives, at, w)
-            }))
-        })?;
-        Some(self.truth_or_failed(meets, w))
+        self.at_any_input(of.id(), w, |s, (call, args, at), w| {
+            let gives = s.answer_at(by, args, w)?.ok_or(UNREAD)?;
+            s.meets_all(call, args, &gives, at, w)
+        })
     }
 
     /// That what a call of `of` gives at any input meets what `of` promises.
@@ -383,14 +379,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         &mut self,
         of: Declared<'m, kind::CallableDecl>,
         w: &mut W,
-    ) -> Option<W::Truth> {
-        let meets = self.at_any_input(of.id(), w, |s, (call, args, at), w| {
+    ) -> W::Truth {
+        self.at_any_input(of.id(), w, |s, (call, args, at), w| {
             let args_of = args.iter().cloned();
             let values: Result<Vec<_>, Why> = args_of.map(|arg| s.value(arg, w)).collect();
-            let gives = s.applied_at(call, &values.ok()?, at, w).ok()?;
-            Some(s.meets_all(call, args, &gives, at, w))
-        })?;
-        Some(self.truth_or_failed(meets, w))
+            let gives = s.applied_at(call, &values?, at, w)?;
+            s.meets_all(call, args, &gives, at, w)
+        })
     }
 
     /// What the answer `via met_by` on `of` states is at `args`: none where it states none.
@@ -422,22 +417,21 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Ok(Some(value))
     }
 
-    /// That what a call of `of` takes is `takes`. None where a value is of another form
-    /// than its type.
+    /// That what a call of `of` takes is `takes`.
     pub fn takes_are(
         &mut self,
         of: Declared<'m, kind::CallableDecl>,
         takes: &[EvalValue],
         w: &mut W,
-    ) -> Option<W::Truth> {
+    ) -> W::Truth {
         self.at_any_input(of.id(), w, |s, (call, args, at), w| {
             let mut each = Vec::with_capacity(args.len());
             for ((own, ty), known) in args.iter().zip(&call.takes).zip(takes) {
-                let known = s.write(known, *ty, w).ok()?;
-                let known = Meant::answer(known, *ty, w).ok()?;
-                each.push(s.equal(own.clone(), known, at, w).ok()?);
+                let known = s.write(known, *ty, w)?;
+                let known = Meant::answer(known, *ty, w)?;
+                each.push(s.equal(own.clone(), known, at, w)?);
             }
-            Some(truths::all(each, w))
+            Ok(truths::all(each, w))
         })
     }
 
@@ -453,23 +447,24 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// What `ask` says of a call of `of` at any values of what it takes.
-    fn at_any_input<T>(
+    fn at_any_input(
         &mut self,
         of: Callable,
         w: &mut W,
-        ask: impl FnOnce(&mut Self, AtInput<'_, 'm, W>, &mut W) -> Option<T>,
-    ) -> Option<T> {
-        let call = self.promised_call(of)?;
-        let params = params_of(self.model, of)?;
-        let at = self.model.signed().names().symbols().node(of.symbol())?;
+        ask: impl FnOnce(&mut Self, AtInput<'_, 'm, W>, &mut W) -> Truthful<'m, W>,
+    ) -> W::Truth {
+        let node = self.model.signed().names().symbols().node(of.symbol());
+        let read = (self.promised_call(of).zip(params_of(self.model, of))).zip(node);
         let (head, _) = self.law_frame(Defined::Promised(of), of, w);
-        self.framed(head, Vec::new(), |s| {
+        let said = self.framed(head, Vec::new(), |s| {
+            let ((call, params), at) = read.ok_or(UNREAD)?;
             let mut args = Vec::with_capacity(params.len());
             for (param, ty) in params.iter().zip(&call.takes) {
-                args.push(s.atom(&input_atom(*param), *ty, at, w).ok()?);
+                args.push(s.atom(&input_atom(*param), *ty, at, w)?);
             }
             ask(s, (&call, &args, at), w)
-        })
+        });
+        self.truth_or_failed(said, w)
     }
 
     /// The value that stands for any one `call` gives, of which nothing is given.

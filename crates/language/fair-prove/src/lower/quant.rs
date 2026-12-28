@@ -1439,6 +1439,7 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
     type Ranges = Ranges<'m, 's>;
     type Callee = Callee<'m, 's>;
     type Func = Func<'m, 's>;
+    const TESTS_TYPES: bool = true;
 
     fn fresh(&mut self, sort: &Sort<'m, 's>, of: Entity<'m>) -> Value<'m, 's> {
         let solver = sort.solver(self.engine)?;

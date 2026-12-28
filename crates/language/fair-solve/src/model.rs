@@ -1135,15 +1135,27 @@ impl<'a, K: Clone + Eq + Hash> Eval<'a, K> {
         at: Value,
         body: TermId,
     ) -> Result<bool, Unanswered> {
-        let own = self.store.get(var).free.first().copied();
-        self.bound.push((var, at));
-        self.open.push(OpenFrame {
-            var: own,
-            values: HashMap::new(),
-        });
+        self.holds_where(vec![(var, at)], body)
+    }
+
+    /// Whether the body holds with each value for its bound variable.
+    pub(crate) fn holds_where(
+        &mut self,
+        at: Vec<(TermId, Value)>,
+        body: TermId,
+    ) -> Result<bool, Unanswered> {
+        let (bound, open) = (self.bound.len(), self.open.len());
+        for (var, value) in at {
+            let own = self.store.get(var).free.first().copied();
+            self.bound.push((var, value));
+            self.open.push(OpenFrame {
+                var: own,
+                values: HashMap::new(),
+            });
+        }
         let holds = self.of::<BoolS>(body);
-        self.open.pop();
-        self.bound.pop();
+        self.open.truncate(open);
+        self.bound.truncate(bound);
         holds
     }
 
