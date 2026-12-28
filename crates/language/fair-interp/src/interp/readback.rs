@@ -194,8 +194,8 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
             of.callable().is_some_and(reads_state) || self.gave.iter().any(gave_another)
         };
         // A stated answer is what it is asked as, whatever its function promises.
-        let answered = self.session.asks_answer_of();
-        let gave = (self.gave.iter()).filter(|(of, ..)| Some(Sym::from(*of)) != answered);
+        let answered = self.session.answers_asked();
+        let gave = (self.gave.iter()).filter(|(of, ..)| !answered.contains(&Sym::from(*of)));
         let (of_state, gave): (Vec<Gave>, Vec<Gave>) = gave.cloned().partition(is_of_state);
         let of_state: Vec<Sym> = of_state.iter().map(|(of, ..)| Sym::from(*of)).collect();
         let are_allowed = super::case::are_allowed(within, &gave, &of_state, but);

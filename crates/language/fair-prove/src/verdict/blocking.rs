@@ -135,9 +135,9 @@ pub(crate) enum Blocker<'m> {
     /// The search for values where a law of ops with no body cannot hold
     /// tried it at this many values of its variables and settled none.
     Rounds(usize),
-    /// The search held the ops with no body to values under which the law
-    /// fails nowhere, but could not show those values meet what else is
-    /// stated of the ops at every value of its variables.
+    /// The search held what no body gives to values under which the law or the
+    /// contract fails nowhere, but could not show those values meet what else is
+    /// stated at every value of its variables, or together at each call.
     Unwitnessed,
     /// What else is stated of the ops with no body cannot hold at the
     /// law's calls even without the law.
@@ -300,7 +300,7 @@ impl<'m> Blocker<'m> {
                 "the search tried it at {tried} values of its variables, and at each some value of the ops with no body lets it hold"
             )),
             Blocker::Unwitnessed => CitedText::new().text(
-                "the values the search found the ops with no body may give, under which it fails nowhere, are not shown to meet what else is stated of them",
+                "the values found for the functions with no body are not shown to meet together all that is stated of them",
             ),
             Blocker::Clashing => CitedText::new().text(
                 "what else is stated of the ops with no body cannot hold at its calls even without it",

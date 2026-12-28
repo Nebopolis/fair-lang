@@ -1069,6 +1069,31 @@ impl LawTable {
         is_apart
     }
 
+    /// Each function whose promise turns on what `of` gives while that of `of` turns on what
+    /// it gives, `of` among them: none where its promise turns on no call of its own. A
+    /// value of each may then meet its own promise while no values meet them together.
+    pub(super) fn round_of(&self, of: Callable) -> Vec<Callable> {
+        let turns_on = |of: Sym| {
+            let mut met = BTreeSet::new();
+            let mut todo = vec![of];
+            while let Some(one) = todo.pop() {
+                for promise in self.promises.iter().filter(|by| by.by.symbol() == one) {
+                    let own = promise.is_of_itself.then_some(one);
+                    let next = promise.of.iter().copied().chain(own);
+                    todo.extend(next.filter(|next| met.insert(*next)));
+                }
+            }
+            met
+        };
+        let own = of.symbol();
+        let mut round = turns_on(own);
+        if !round.contains(&own) {
+            return Vec::new();
+        }
+        round.retain(|one| turns_on(*one).contains(&own));
+        round.into_iter().filter_map(Callable::of).collect()
+    }
+
     /// Whether `of` is marked `via observed`.
     pub(super) fn observed(&self, of: Callable) -> bool {
         self.observed.contains(&of)
@@ -1167,9 +1192,9 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
     fn stated_laws_given(&mut self, trusted: Trusted, w: &mut W) {
         let within = self.within;
         // What is stated of a function is no reason for an answer stated of it.
-        let answered = self.asks_answer_of();
+        let answered = self.answers_asked();
         let asked = |law: &&StatedLaw| {
-            let is_of_it = answered.is_some_and(|of| law.of.contains(&of));
+            let is_of_it = law.of.iter().any(|of| answered.contains(of));
             trusted != Trusted::Besides(law.rule) && !is_of_it
         };
         if let Some(case) = self.case.clone() {
@@ -1192,7 +1217,7 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
                 }
             }
             let promises = within.laws().promises.iter();
-            for promise in promises.filter(|one| Some(one.by.symbol()) != answered) {
+            for promise in promises.filter(|one| !answered.contains(&one.by.symbol())) {
                 let gives =
                     w.reads_by_law() || matches!(trusted, Trusted::Promises | Trusted::Besides(_));
                 let defined = Defined::Promised(promise.by);
@@ -1223,7 +1248,7 @@ impl<'m, W: super::theory::World<'m>> super::session::Session<'m, W> {
         let promises = within.laws().promises.iter();
         let promises = promises.filter(|promise| {
             let by = promise.by.symbol();
-            !is_free(by) && Some(by) != answered
+            !is_free(by) && !answered.contains(&by)
         });
         let promises: Vec<_> = promises.collect();
         for law in laws {
@@ -1518,7 +1543,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// Asks that the goal be given the law `defined`, once.
     pub(super) fn ask_law(&mut self, defined: Defined) {
         let is_asked =
-            matches!(defined, Defined::Promised(of) if self.asks_answer_of() == Some(of.symbol()));
+            matches!(defined, Defined::Promised(of) if self.answers_asked().contains(&of.symbol()));
         if !is_asked && !self.memo.defines.contains(&defined) {
             self.memo.defines.push(defined);
         }
@@ -1615,7 +1640,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// What `call` gives at `values`, as the domain's application of it.
-    fn applied_at(
+    pub(super) fn applied_at(
         &mut self,
         call: &PromisedCall,
         values: &[W::Value],
