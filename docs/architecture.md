@@ -119,9 +119,10 @@ The prover takes these steps in order, and stops at the first that decides the g
 4. The prover evaluates the goal where it can. Otherwise it asks the solver, with a small share of the work limit.
 5. It asks the comparison.
 6. It asks both again with fewer bodies read: first the body of the goal's own function alone, then every body but those that the types of its values call. As in step 3, this can only show that the goal holds.
-7. It asks the solver again with all of the work limit, if the first try ran out of its share.
-8. It asks the solver once more with the same limit, and tells it otherwise which calls have a wrong value. `Tells` in `crates/language/fair-prove/src/lower.rs` holds the two ways.
-9. It computes the goal at small values, which can show that a goal breaks.
+7. It asks the solver again with every body, if the first try ran out of its share.
+8. It computes the goal at small values, which can show that a goal breaks.
+
+In steps 6 and 7 the solver is asked in three ways, which `Tells` in `crates/language/fair-prove/src/lower.rs` describes. They differ in what the solver states when a model it finds is none. No way settles all that another does, so each has a turn. `IN_FULL` and `BY_BODIES` in `crates/language/fair-prove/src/prover.rs` hold the turns, short ones first. A long turn has all of the work limit.
 
 A rule that `via holds_by` names is a goal of its own.
 

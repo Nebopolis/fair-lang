@@ -339,12 +339,18 @@ const HELD_PART: u64 = 3;
 /// find one.
 const BUILDING_PART: u64 = 4;
 
-/// How a search tells a call that a model gives a wrong value.
+/// What a search states of a model that is none. Each says more than the one
+/// before it, and what one settles soon another may not settle at all.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tells {
-    /// By its value at the arguments the model has.
+    /// The value of a call at the arguments the model has, and the elements of
+    /// a list.
     Values,
-    /// By a hypothesis, a law or a definition that fails of it, where one does.
+    /// What a list is by what the lists it is joined of or cut from are known to
+    /// be, too.
+    Lists,
+    /// A hypothesis, a law or a definition that fails of the value of a call,
+    /// too, where one does.
     Statements,
 }
 
@@ -469,6 +475,9 @@ fn asked<'m, T>(
     let (answer, holding, spent) = Engine::with(|engine, asks| {
         if profiling {
             engine.enable_profiling();
+        }
+        if share.tells != Tells::Values {
+            engine.read_lists_as_known();
         }
         if share.tells == Tells::Statements {
             engine.tell_by_statements();

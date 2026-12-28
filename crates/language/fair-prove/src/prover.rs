@@ -230,6 +230,23 @@ const FIRST_SHARE: u64 = 64;
 /// meets what a function with no body promises.
 const ANSWER_SHARE: u64 = 16;
 
+/// The turns of a goal asked with every body, each with the part of the work it has:
+/// one in so many. No way of asking settles all that another does, and what one
+/// settles it mostly settles soon, so each has a short turn before a long one.
+const IN_FULL: [(lower::Tells, u64); 4] = [
+    (lower::Tells::Statements, 4),
+    (lower::Tells::Lists, 4),
+    (lower::Tells::Values, 1),
+    (lower::Tells::Statements, 1),
+];
+
+/// The turns of a goal asked with few bodies.
+const BY_BODIES: [(lower::Tells, u64); 3] = [
+    (lower::Tells::Statements, 8),
+    (lower::Tells::Lists, 1),
+    (lower::Tells::Values, 1),
+];
+
 /// One in this many of the solver's work is what it is given to find whether
 /// what else is stated beside a law rules anything out.
 const BESIDE_SHARE: u64 = 8;
@@ -2205,26 +2222,28 @@ impl<'a> Prover<'a> {
             return Ok(Some(shown));
         }
         crate::profile::set_tactic(tactic);
-        let (verdict, _) = self.ruled(self.limits.work_budget(), |budget, trusted| {
-            let by = BySolver {
-                bodies: Some(bodies),
-                ..BySolver::over(self, budget, trusted)
-            };
-            match &goal.0 {
-                GoalForms::Meets(goal) => by.meets(goal),
-                GoalForms::Holds(goal) => by.holds(*goal),
-                GoalForms::ForInputs(goal) => by.for_inputs(goal),
-                GoalForms::Step(goal) => by.step(goal),
-                GoalForms::CanGive(goal) if goal.states_an_answer() => by.answer_meets(goal.of),
-                _ => Err(NoTerm::NO_TACTIC),
+        let whole = self.limits.work_budget();
+        for (tells, part) in BY_BODIES {
+            let (verdict, _) = self.ruled((whole / part).max(1), |budget, trusted| {
+                let by = BySolver {
+                    bodies: Some(bodies),
+                    tells,
+                    ..BySolver::over(self, budget, trusted)
+                };
+                match &goal.0 {
+                    GoalForms::Meets(goal) => by.meets(goal),
+                    GoalForms::Holds(goal) => by.holds(*goal),
+                    GoalForms::ForInputs(goal) => by.for_inputs(goal),
+                    GoalForms::Step(goal) => by.step(goal),
+                    GoalForms::CanGive(goal) if goal.states_an_answer() => by.answer_meets(goal.of),
+                    _ => Err(NoTerm::NO_TACTIC),
+                }
+            })?;
+            if let Verdict::Concluded(Concluded::Holds(evidence)) = verdict {
+                return Ok(Some(evidence));
             }
-        })?;
-        Ok(match verdict {
-            Verdict::Concluded(Concluded::Holds(shown)) => Some(shown),
-            Verdict::Concluded(Concluded::Breaks(_))
-            | Verdict::Undecided(_)
-            | Verdict::Faulted(_) => None,
-        })
+        }
+        Ok(None)
     }
 
     /// What shows each part of `goal`, asked one at a time: of a rule that reads no
@@ -2284,7 +2303,7 @@ impl<'a> Prover<'a> {
     /// What the tactics say of `goal`: the solver by the definitions `via
     /// holds_by` names, then in a share of its work by every one, then what else
     /// shows a goal, then the solver by each part of a rule, then by the whole of
-    /// it in all of its work.
+    /// it, asked in each way of [`IN_FULL`] in turn.
     fn in_turn(&self, goal: &Goal<'a>) -> Result<Verdict<'a>, Reported> {
         let holds = |shown| Ok(Verdict::Concluded(Concluded::Holds(shown)));
         if let Some(shown) = self.by_named(goal)? {
@@ -2294,15 +2313,19 @@ impl<'a> Prover<'a> {
             self.ruled(work, |by, trusted| self.rule(goal, (by, trusted, tells)))
         };
         let ruled = |work: u64| told_by(lower::Tells::Values, work);
-        // What the values of its calls leave open is asked again by what is
-        // stated of them.
-        let in_full = |work: u64| {
-            let (said, _) = ruled(work)?;
-            if !matches!(&said, Verdict::Undecided(why) if !matches!(why, Blocker::Unmet(_))) {
-                return Ok(said);
+        let in_full = |whole: u64| {
+            let mut left_open = None;
+            for (tells, part) in IN_FULL {
+                let (said, _) = told_by(tells, (whole / part).max(1))?;
+                if !said.is_open() || matches!(said, Verdict::Undecided(Blocker::Unmet(_))) {
+                    return Ok(said);
+                }
+                // The values say best what is missing.
+                if tells == lower::Tells::Values || left_open.is_none() {
+                    left_open = Some(said);
+                }
             }
-            let (told, _) = told_by(lower::Tells::Statements, work)?;
-            Ok(if told.is_open() { said } else { told })
+            Ok(left_open.unwrap_or(Verdict::Undecided(Blocker::NoTactic)))
         };
         let whole = self.limits.work_budget();
         // It is asked of each function with no body, and what rests on one asks more.

@@ -1412,6 +1412,12 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         Ok(Closed(truth))
     }
 
+    /// Has each search state a list joined of others, or cut from one, as what
+    /// it is by what those are known to be, and not by its elements alone.
+    pub fn read_lists_as_known(&mut self) {
+        self.store.reads_known = true;
+    }
+
     /// Has each search tell a call the model gives a wrong value by a
     /// statement that fails of it, and by its own value where none does.
     pub fn tell_by_statements(&mut self) {

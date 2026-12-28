@@ -93,8 +93,8 @@ fn a_goal_its_ask_with_bodies_held_leaves_undecided_is_asked_again_with_every_bo
     let under = (rules.find_map(|rule| rule.for_inputs())).expect("a rule under a function");
     let prover = Prover::over(&design.interpreted);
     let (passes, decision) = passes_at(&prover, Goal::from(ForInputs::from(under)));
-    // Once by the values of its calls, once by what is stated of them.
-    let asked = [(Pass::Held, Holding::Held), (Pass::Whole, Holding::Untried)].repeat(2);
+    let turns = super::IN_FULL.len();
+    let asked = [(Pass::Held, Holding::Held), (Pass::Whole, Holding::Untried)].repeat(turns);
     assert_eq!((passes, decision), (asked, Decision::Undecided));
 }
 
@@ -1413,6 +1413,7 @@ fn stated_law_search_limit_reports_undecided_and_respects_the_budget_of_each_ask
         .find(|r| r.name().as_str() == "r_law")
         .expect("r_law");
 
+    let turns = u64::try_from(super::IN_FULL.len()).expect("few turns");
     // Test both a tiny cap (aborts during initial lowering) and a medium cap
     // (enters `run_phase` across implication and consistency search).
     for cap in [16_u64, 150_u64] {
@@ -1430,8 +1431,8 @@ fn stated_law_search_limit_reports_undecided_and_respects_the_budget_of_each_ask
         );
         let profile = decided.profile().expect("profile recorded");
         assert!(
-            profile.total_work > 0 && profile.total_work <= 2 * cap,
-            "cap={cap}: stated law must record non-zero work within the budget of its two askings, spent {}",
+            profile.total_work > 0 && profile.total_work <= turns * cap,
+            "cap={cap}: stated law must record non-zero work within the budget of each turn, spent {}",
             profile.total_work
         );
     }
@@ -1793,6 +1794,24 @@ fn a_correction_of_a_computed_value_stated_before_does_not_count_again() {
 }
 
 #[test]
+fn a_function_gives_of_two_joined_lists_what_it_gives_of_each() {
+    let text = "# fair\n\
+        fn twice(all: list[int]) → list[int]\n\
+        \x20\x20| [] → []\n\
+        \x20\x20| [@one, ...@rest] → [one, one] ++ twice(rest)\n\
+        \x20\x20rule r_each_part must then ∀ more ∈ list[int] · twice(all ++ more) = result ++ twice(more)\n\
+        fn split_at(chars: list[text], sep: text, held: text) → list[text]\n\
+        \x20\x20| [], _, _ → [held]\n\
+        \x20\x20| [@c, ...@rest], _, _ when c = sep → [held] ++ split_at(rest, sep, \"\")\n\
+        \x20\x20| [@c, ...@rest], _, _ → split_at(rest, sep, held ++ c)\n\
+        \x20\x20rule r_a_separator_parts_two must then (\n\
+        \x20\x20\x20\x20∀ more ∈ list[text]\n\
+        \x20\x20\x20\x20· split_at(chars ++ [sep] ++ more, sep, held) = result ++ split_at(more, sep, \"\")\n\
+        \x20\x20)\n";
+    assert_each_holds(text);
+}
+
+#[test]
 fn an_element_put_at_the_end_is_followed_through_a_function_that_calls_itself() {
     let text = "# fair\n\
         fn total(all: list[int], held: int) → int\n\
@@ -1803,6 +1822,11 @@ fn an_element_put_at_the_end_is_followed_through_a_function_that_calls_itself() 
         \x20\x20| [] → []\n\
         \x20\x20| [@one, ...@rest] → [one] ++ kept(rest)\n\
         \x20\x20rule r_last_is_kept must then ∀ m ∈ int · kept(all ++ [m]) = result ++ [m]\n";
+    assert_each_holds(text);
+}
+
+/// That each rule of the design `text`, all of which stand under functions, holds.
+fn assert_each_holds(text: &str) {
     let design = fixture::design(&[("a/x.fair", text)]);
     let prover = Prover::over(&design.interpreted);
     for rule in design.model().declared_by_design::<kind::Rule>() {
