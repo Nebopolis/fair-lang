@@ -2160,6 +2160,13 @@ impl<K: Clone + Eq + Hash> Store<K> {
                     }
                 }
                 let head = how.head(self, head);
+                // An operation on a written sequence folds here as where it
+                // is first built.
+                if let Symbol::Seq(seq) = head
+                    && seq.op != SeqOp::Listed
+                {
+                    return Ok(self.seq_built(seq.sort, seq.op, &args));
+                }
                 self.intern(Node::App(forms::App {
                     head,
                     args: args.into(),

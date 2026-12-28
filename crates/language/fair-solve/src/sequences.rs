@@ -275,7 +275,9 @@ impl Enters for Sequences {
                 self.contains.push(contains);
                 self.unstated.push(Axiom::SeqContains(contains));
             }
-            SeqOp::Moves(Moving::Take | Moving::Drop) => {
+            // At a place written, as a `match` takes a list apart: at a place
+            // computed, its cases say more of a text than its elements do.
+            SeqOp::Moves(Moving::Take | Moving::Drop) if store.int_of(args[1]).is_some() => {
                 let cuts = store.choices(args[0]).into_iter().filter(|&of| {
                     matches!(store.seq_app(of), Some((SeqOp::Moves(Moving::Join), _)))
                 });
