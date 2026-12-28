@@ -40,6 +40,8 @@ struct Left {
     step: u64,
     /// The values its models may still read.
     values: u64,
+    /// The values the models of the step under way may still read.
+    step_values: u64,
 }
 
 /// The work a question's search has left, which it stops without. The values
@@ -61,19 +63,24 @@ impl Budget {
 
     /// A budget holding `limit` work units for both the goal and the current step.
     pub(crate) fn with_limit(limit: u64) -> Budget {
+        let values = limit.saturating_mul(VALUES_A_UNIT);
         Budget(Rc::new(Cell::new(Left {
             goal: limit,
             step: limit,
-            values: limit.saturating_mul(VALUES_A_UNIT),
+            values,
+            step_values: values,
         })))
     }
 
     /// Caps the current incremental search step to at most `cap` work units,
-    /// bounded by the remaining goal budget.
+    /// and to the values its models may read for them, bounded by what the
+    /// question has left of each.
     pub(crate) fn set_step_cap(&self, cap: u64) {
         let left = self.0.get();
+        let step = cap.min(left.goal);
         self.0.set(Left {
-            step: cap.min(left.goal),
+            step,
+            step_values: step.saturating_mul(VALUES_A_UNIT).min(left.values),
             ..left
         });
     }
@@ -87,13 +94,17 @@ impl Budget {
         });
     }
 
-    /// Counts `values` more that a model read. A step whose question has read
-    /// all it may has no work left.
+    /// Counts `values` more that a model read. A step whose models have read
+    /// all they may has no work left.
     pub(crate) fn read(&self, values: u64) {
         let left = self.0.get();
-        let values = left.values.saturating_sub(values);
-        self.0.set(Left { values, ..left });
-        if values == 0 {
+        let step_values = left.step_values.saturating_sub(values);
+        self.0.set(Left {
+            values: left.values.saturating_sub(values),
+            step_values,
+            ..left
+        });
+        if step_values == 0 {
             self.spend(left.step);
         }
     }
@@ -746,5 +757,26 @@ impl<A: TheorySet, B: TheorySet> TheorySet for (A, B) {
         t: TermId,
     ) -> Option<Result<Value, Unanswered>> {
         self.0.read(held, t).or_else(|| self.1.read(held, t))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Budget, VALUES_A_UNIT};
+
+    #[test]
+    fn a_step_reads_its_share_and_leaves_the_next_steps_theirs() {
+        let budget = Budget::with_limit(100);
+        budget.set_step_cap(25);
+        budget.read(25 * VALUES_A_UNIT - 1);
+        assert!(!budget.spent());
+        budget.read(1);
+        assert!(budget.spent());
+        assert_eq!(budget.remaining(), 75);
+        budget.set_step_cap(75);
+        budget.read(75 * VALUES_A_UNIT - 1);
+        assert!(!budget.spent());
+        budget.read(1);
+        assert!(budget.goal_spent());
     }
 }
