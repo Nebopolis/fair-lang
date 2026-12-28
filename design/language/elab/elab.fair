@@ -54,7 +54,7 @@ fn reads_whole(model: Modelled, parsed: Parsed, std: StdModel?) → bool = (
     | @held → (
       match held.error
       | none → body_read(parsed, std, body).rests_on() = none
-      | @why → body_read(parsed, std, body).rests_on() = fault_of(why)
+      | @why → body_read(parsed, std, body).rests_on() = Fault.in_a_type { why }
     )
   )
 )
@@ -105,12 +105,12 @@ fn reading(form: Form) → Term
       )
     )
     | true → built(parts, read_as(type_given(binder_gives(binding, over_a_list, asked), member)))
-    | false → broken(binder_fault(binding), parts)
+    | false → broken(Fault.binder { binding }, parts)
   )
   | Form.ordered { @names, @over_a_list, @member, @parts } → (
     match cause(parts) ≠ none ∨ orders_members(names, over_a_list)
     | true → built(parts, read_as(type_given(Gives.list_of_members, member)))
-    | false → broken(binder_fault(Binding.each), parts)
+    | false → broken(Fault.binder { binding = Binding.each }, parts)
   )
   | Form.plain { @parts, @ty } → built(parts, read_as(ty))
 fn reached_value(found: Reached) → Term
@@ -119,4 +119,3 @@ fn reached_value(found: Reached) → Term
   | _ → value_of(found)
 fn value_of(found: Reached) → Term ∈ Term
 fn type_given(gives_what: Gives, member: OpenTy) → OpenTy ∈ OpenTy
-fn binder_fault(binding: Binding) → Fault ∈ Fault

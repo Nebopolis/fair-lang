@@ -26,13 +26,10 @@ record Seen {
   asked: set[Sym]
 } where (asked ≠ {} ⇒ asks) ∧ (event ≠ none ⇒ event ∈ asked)
 
-fn two_ways_said(asked: set[Sym]) → Fault ∈ Fault
-fn missed_said(why: Miss) → Fault ∈ Fault
-
 fn or_two_ways(seen: Seen, found: Reached) → Reached = (
   match seen.asked = {}
   | true → found
-  | false → Reached.two_ways { why = two_ways_said(seen.asked) }
+  | false → Reached.two_ways { why = Fault.two_ways { asked = seen.asked } }
 )
 fn names_more_than(scoped: Resolution, passed: set[SymbolKind]) → bool = (
   match scoped | Resolution.names { @found } → found.kind ∉ passed | _ → false
@@ -59,7 +56,11 @@ fn the_word(scoped: Resolution) → Reached = (
   match scoped
   | Resolution.names { @found } → Reached.symbol { sym = found }
   | Resolution.missed { @why } → Reached.missed {
-    why = match why | Miss.broken { why = @rests_on } → fault_named(rests_on) | _ → missed_said(why)
+    why = (
+      match why
+      | Miss.broken { why = @rests_on } → Fault.in_a_name { why = rests_on }
+      | _ → Fault.missed { why }
+    )
   }
   | Resolution.later → Reached.instance
 )
@@ -70,15 +71,19 @@ fn in_scope(seen: Seen) → Reached = (
     { SymbolKind.variant, SymbolKind.subset }
   ) → or_two_ways(seen, Reached.symbol { sym = found })
   | Resolution.missed { @why } when ¬ why.asked_enum_may_name() → Reached.missed {
-    why = match why | Miss.broken { why = @rests_on } → fault_named(rests_on) | _ → missed_said(why)
+    why = (
+      match why
+      | Miss.broken { why = @rests_on } → Fault.in_a_name { why = rests_on }
+      | _ → Fault.missed { why }
+    )
   }
   | Resolution.later → Reached.instance
   | _ when seen.asks → the_one_asked(seen.asked)
   | Resolution.names { @found } → Reached.symbol { sym = found }
   | Resolution.missed { @why } → (
     match why is ambiguous
-    | true → Reached.two_ways { why = missed_said(why) }
-    | false → Reached.missed { why = missed_said(why) }
+    | true → Reached.two_ways { why = Fault.missed { why } }
+    | false → Reached.missed { why = Fault.missed { why } }
   )
 )
 fn the_one_asked(asked: set[Sym]) → Reached ∈ Reached where (
@@ -174,7 +179,7 @@ rule r_a_name_that_rests_on_an_error_states_that_error must then (
       ∧ seen.event = none
       ∧ seen.own = Result.ok { value = none }
       ∧ seen.scoped = Resolution.missed { why = Miss.broken { why } }
-      ⇒ reached_alone(seen, Events.no) = Reached.missed { why = fault_named(why) }
+      ⇒ reached_alone(seen, Events.no) = Reached.missed { why = Fault.in_a_name { why } }
     )
   )
 )

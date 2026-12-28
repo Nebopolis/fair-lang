@@ -1,13 +1,30 @@
 # fair
 use std.sets
 use language.lang_base { Reported }
+use language.names { FieldId, Miss, Sym }
 use language.types { Fit }
 
 section one_fault_is_one_error
 
-type Fault
-fn fault_of(why: Reported) → Fault ∈ Fault
-fn fault_named(why: language.names.Reported) → Fault ∈ Fault
+enum Fault =
+  | in_a_type { why: Reported }
+  | in_a_name { why: language.names.Reported }
+  | missed { why: Miss }
+  | two_ways { asked: set[Sym] }
+  | misfit { have: OpenTy, want: OpenTy }
+  | never_equal { left: OpenTy, right: OpenTy }
+  | left_out { left: list[text] }
+  | no_one_type { gives: set[OpenTy] }
+  | binder { binding: Binding }
+  | unbuilt {
+    of: OpenTy,
+    missing: set[FieldId],
+    given_twice: set[FieldId],
+    hidden: set[FieldId],
+    unknown: bool
+  }
+  | no_one_arm { of: set[OpenTy], fits: set[OpenTy] }
+  | call { why: CallFault }
 
 type Val
 type OpenTy = set[Val]
@@ -61,26 +78,25 @@ section a_value_where_a_type_is_asked
 
 fn fit(have: OpenTy, want: Ty) → Fit ∈ Fit where (
   match self
-  | Fit.error { @why } → want.error = fault_named(why)
+  | Fit.error { etc } → want.error ≠ none
   | Fit.fits → want.error = none ∧ have ⊆ want.holds
   | Fit.no → want.error = none ∧ ¬ may_hold(want.holds, have)
   | Fit.owed → want.error = none ∧ have ≠ want.holds ∧ may_hold(want.holds, have)
   | _ → want.error = none ∧ have ≠ want.holds
 )
 fn may_hold(asked: OpenTy, have: OpenTy) → bool ∈ bool where have ⊆ asked ⇒ self
-fn stated(have: Term, want: Ty) → Fault ∈ Fault
 
 fn coerce(term: Term, want: Ty) → Term = (
-  match (term.rests_on(), fit(term.ty.holds, want))
-  | (@why, _) when why ≠ none → term
-  | (_, Fit.error { @why }) → broken(fault_named(why), [term])
-  | (_, Fit.fits) → (
+  match (term.rests_on(), want.error, fit(term.ty.holds, want))
+  | (@why, _, _) when why ≠ none → term
+  | (_, @why, _) when why ≠ none → broken(why, [term])
+  | (_, _, Fit.fits) → (
     match term.ty.holds = want.holds
     | true → term
     | false → Term { ...read_as(want.holds), owes = term.owes }
   )
-  | (_, Fit.owed) → Term { ...read_as(want.holds), owes = term.owes ∪ { want.holds } }
-  | _ → broken(stated(term, want), [term])
+  | (_, _, Fit.owed) → Term { ...read_as(want.holds), owes = term.owes ∪ { want.holds } }
+  | _ → broken(Fault.misfit { have = term.ty.holds, want = want.holds }, [term])
 )
   rule r_a_value_reads_as_the_type_asked_or_is_an_error must then (
     result.rests_on() ≠ none ∨ result.ty.holds = want.holds
@@ -112,12 +128,14 @@ fn join(types: set[OpenTy]) → OpenTy? ∈ OpenTy? where (
 rule r_a_type_alone_joins_as_itself must then ∀ ty ∈ OpenTy · join({ ty }) = ty
 
 const truths: OpenTy ∈ OpenTy
-fn never_equal(left: Term, right: Term) → Fault ∈ Fault
 fn comparable(at: OpenTy?) → bool ∈ bool where at = none ⇒ ¬ self
 fn compared(left: Term, right: Term) → Term = (
   match comparable(join({ left.declared, right.declared })) ∨ cause([left, right]) ≠ none
   | true → built([left, right], read_as(truths))
-  | false → broken(never_equal(left, right), [left, right])
+  | false → broken(
+    Fault.never_equal { left = left.declared, right = right.declared },
+    [left, right]
+  )
 )
 
 fn narrowed(place: Term, told: OpenTy?) → Term = (
