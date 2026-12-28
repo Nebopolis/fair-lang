@@ -28,6 +28,7 @@ mod plan;
 mod precondition;
 pub mod readback;
 pub mod recorded;
+mod said;
 pub mod session;
 mod sorts;
 mod step;

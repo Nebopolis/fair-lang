@@ -30,8 +30,8 @@ use crate::goal::{
     LeftWithin, Meets, Narrows, OverDeclared, OverModel, PairCovered, ReachGoal, Starts, StepGoal,
 };
 use crate::lower::{
-    self, Asking, Concluding, Guards, Guessed, KeepsCalls, Machine, NoTerm, Satisfied, Solving,
-    Source, Taken, WaysOn,
+    self, Asking, Concluding, Guards, Guessed, KeepsCalls, Machine, NoTerm, Satisfied,
+    Settles as _, Solving, Source, Taken, WaysOn,
 };
 use crate::small::{self, Silence, Small, Tabled};
 use crate::verdict::{
@@ -1151,11 +1151,35 @@ impl<'p, 'a> BySolver<'p, 'a> {
         self.meets_with_active(goal)
     }
 
+    /// Whether a value meets what its type asks. Where the type says many things, they are
+    /// asked at once with the share of the work each would have, and then each alone.
     fn meets_with_active(&self, goal: &Meets<'a>) -> Concluding<'a> {
+        let says = self.within.says(goal.obligation.asks());
+        if says < 2 {
+            return self.meets_said(goal, None);
+        }
+        let share = self.budget.get() / u64::try_from(says + 1).unwrap_or(u64::MAX);
+        let whole = self.with_capped_budget(share, |asking| asking.meets_said(goal, None));
+        if whole.settles() {
+            return whole;
+        }
+        let mut by = Vec::with_capacity(says);
+        for nth in 0..says {
+            match self.meets_said(goal, Some(nth)) {
+                Ok(Concluded::Holds(one)) => by.push(one),
+                Ok(breaks @ Concluded::Breaks(_)) => return Ok(breaks),
+                Err(_) => return whole,
+            }
+        }
+        Ok(Concluded::Holds(Evidence::all(&by)))
+    }
+
+    /// Whether a value meets all that its type asks, or the thing at `alone` of those.
+    fn meets_said(&self, goal: &Meets<'a>, alone: Option<usize>) -> Concluding<'a> {
         self.solve(|w| {
             let mut s = Interpreting::over(self.within, self.trusted);
             s.read_by(self.bodies);
-            let asked = s.meets(goal.obligation, w.domain());
+            let asked = s.meets(goal.obligation, alone, w.domain());
             w.decide(&mut s, asked, |read, _| {
                 Witness::broken(read.meets(goal.obligation), || read.named())
             })

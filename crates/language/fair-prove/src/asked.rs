@@ -314,7 +314,7 @@ impl<'m, W: World<'m>> Stating<'_, 'm, W> {
                 let mut w = (self.fresh)();
                 let mut s = Interpreting::over(self.within, Trusted::All);
                 s.read_by(self.bodies);
-                let claim = s.meets(goal.obligation, &mut w);
+                let claim = s.meets(goal.obligation, None, &mut w);
                 question(WHOLE, (s, w), claim)
             }
             GoalForms::ForInputs(goal) => self.for_inputs(goal)?,

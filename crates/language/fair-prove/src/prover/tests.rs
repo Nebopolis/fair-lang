@@ -654,6 +654,32 @@ fn the_one_member_reads_back_what_it_was_written_as_and_two_break_it() {
 }
 
 #[test]
+fn each_thing_a_type_says_is_asked_alone_where_all_at_once_do_not_settle() {
+    use crate::{Meets, ProverLimits};
+    use std::num::NonZeroU64;
+
+    let text = "# fair\n\
+        use std.strings { contains, ends_with }\n\
+        fn is_steps(raw: text) → bool = (\n\
+        \x20\x20length(raw) > 0 ∧ ¬ starts_with(raw, \"/\") ∧ ¬ ends_with(raw, \"/\")\n\
+        \x20\x20∧ ¬ contains(raw, \"//\") ∧ ¬ contains(raw, \"\\n\") ∧ raw ≠ \".\"\n\
+        \x20\x20∧ ¬ starts_with(raw, \"./\") ∧ ¬ ends_with(raw, \"/.\") ∧ ¬ contains(raw, \"/./\")\n\
+        )\n\
+        type steps = text where is_steps(self)\n\
+        fn joined(a: steps, b: steps) → steps = a ++ \"/\" ++ b\n\
+        fn ended(a: steps, b: steps) → steps = a ++ \"/\" ++ b ++ \"/\"\n";
+    let design = fixture::design(&[("a/x.fair", text)]);
+    let work = NonZeroU64::new(5_000_000).expect("some work");
+    let limits = ProverLimits::defaults().with_work_budget(work);
+    let prover = Prover::over(&design.interpreted).with_limits(limits);
+    let decisions: Vec<Decision> = (design.model().obligations())
+        .map(|obligation| prover.decide(Goal::from(Meets { obligation })))
+        .map(|decided| decided.expect("each decides cleanly").decision())
+        .collect();
+    assert_eq!(decisions, [Decision::Holds, Decision::Breaks]);
+}
+
+#[test]
 fn empty_map_in_sum_still_enforces_map_arm_refinement_obligation() {
     use crate::Meets;
 

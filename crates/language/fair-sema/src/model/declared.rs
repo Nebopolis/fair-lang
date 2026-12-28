@@ -23,7 +23,7 @@ use fair_names::symbols::{
 use fair_names::with_kinds;
 use fair_terms::{Arose, Atom, Callee, Form, Owed, PlaceRoot, ReadBy, Terms};
 use fair_types::OpSig;
-use fair_types::asks::Ask;
+use fair_types::asks::{Ask, RefineId};
 use fair_types::taken::Headed as _;
 use fair_value::{EvalValue, ValueOf};
 
@@ -2155,6 +2155,12 @@ impl<'m> ObligationRef<'m> {
     #[must_use]
     pub fn at(&self) -> NodeRef {
         self.owed.value.at()
+    }
+
+    /// The refinement it asks.
+    #[must_use]
+    pub const fn asks(&self) -> RefineId {
+        self.owed.ask.refine
     }
 
     /// The declaration that states the refinement it asks.

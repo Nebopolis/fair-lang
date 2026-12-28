@@ -113,7 +113,7 @@ fn evaluated_meaning<'m, W: Theory<'m>>(value: Evaluated, ty: TyId) -> Meaning<'
 
 /// Each of `params` bound to the argument written at its place, with
 /// evaluation cost stripped once the call accounts for its arguments.
-fn bound_to<'m, W: Theory<'m>>(
+pub(super) fn bound_to<'m, W: Theory<'m>>(
     params: &[LocalRef<'m>],
     args: &Passed<'m, W>,
     w: &mut W,

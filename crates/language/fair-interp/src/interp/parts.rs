@@ -28,6 +28,8 @@ pub(super) type AskedParts<'m, W> = Vec<(Meant<'m, W>, <W as Theory<'m>>::Truth)
 enum AskedOf<'a> {
     /// This refinement.
     Refinement(RefineId),
+    /// The thing at this place of those this refinement says.
+    Alone(RefineId, usize),
     /// That it is one of these variants.
     Among(&'a [VariantId]),
     /// That it is of this type.
@@ -693,7 +695,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
     }
 
     /// Each part of `value`, of `ty`, at the path `ask` names, with the
-    /// truth that `ask`'s refinement holds of it, read at `at`.
+    /// truth that `ask`'s refinement holds of it, read at `at`: all it says, or the
+    /// one thing the session asks alone.
     ///
     /// # Errors
     /// A part on the path has no meaning.
@@ -705,12 +708,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
         at: NodeRef,
         w: &mut W,
     ) -> Result<AskedParts<'m, W>, Why> {
-        self.walked(
-            value,
-            ty,
-            (&ask.path, AskedOf::Refinement(ask.refine), at),
-            w,
-        )
+        let asked = match self.alone {
+            Some(nth) => AskedOf::Alone(ask.refine, nth),
+            None => AskedOf::Refinement(ask.refine),
+        };
+        self.walked(value, ty, (&ask.path, asked, at), w)
     }
 
     /// That the refinement `refine` holds of the part of `value`, of the
@@ -1001,6 +1003,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                     }
                 }
                 self.refinement(refine, part.clone(), w)
+            }
+            AskedOf::Alone(refine, nth) => {
+                self.in_refinement(refine, part.clone(), |s, says| {
+                    s.said_alone(says, (nth, 0), w)
+                })?
             }
             AskedOf::Among(variants) => self.among(part, variants, ty, w),
             AskedOf::Type(of) if part.is_opaque() && self.tests_types(of) => {

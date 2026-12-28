@@ -827,7 +827,7 @@ impl<'q, 'm> Cases<'q, 'm> {
         let mut s: Interpreting<'m, Evaluator<'m, DesignStated>> =
             Interpreting::over(self.within, trusted).at_case(Some(self.case.clone()));
         let holds = match self.asked {
-            Asked::Meets(owed) => s.meets(owed, &mut w),
+            Asked::Meets(owed) => s.meets(owed, None, &mut w),
             Asked::Inputs(trial, _) => s.inputs(trial, &mut w),
             // Each variable the rule leads with is an input of it.
             Asked::Rule(rule, _) => match skolem_plan(rule) {

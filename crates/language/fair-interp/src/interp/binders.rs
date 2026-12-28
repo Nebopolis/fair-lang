@@ -3703,6 +3703,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
         value: Meant<'m, W>,
         w: &mut W,
     ) -> Meaning<'m, W> {
+        self.in_refinement(refine, value, |s, says| s.meant(says, w))?
+    }
+
+    /// What `with` gives of what the refinement `refine` says, in a frame where its own
+    /// value is `value`.
+    ///
+    /// # Errors
+    /// The refinement has no condition, or holds an error.
+    pub(super) fn in_refinement<T>(
+        &mut self,
+        refine: RefineId,
+        value: Meant<'m, W>,
+        with: impl FnOnce(&mut Self, TermRef<'m>) -> T,
+    ) -> Result<T, Why> {
         let model = self.model;
         let stated_by = model.signed().shapes().refine_owner(refine);
         let condition = match model.bodies().open(refine) {
@@ -3722,11 +3736,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
         }
         let bound = itself.map(|id| (id, LocalBound::Value(value)));
         self.refining.push(refine);
-        let meant = self.framed(head, bound.into_iter().collect(), |s| {
-            s.meant(condition.root(), w)
+        let given = self.framed(head, bound.into_iter().collect(), |s| {
+            with(s, condition.root())
         });
         self.refining.pop();
-        meant
+        Ok(given)
     }
 
     /// That `value`, of `ty`, is one of `held`.

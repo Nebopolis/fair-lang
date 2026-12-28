@@ -1157,6 +1157,8 @@ pub struct Session<'m, W: World<'m>> {
     /// What each call of what is known by its contract alone is held to, by
     /// what is called.
     pub(super) pins: Vec<(ReadBy, Pin)>,
+    /// The place of the one thing asked, of those the refinement of the goal says.
+    pub(super) alone: Option<usize>,
     /// The rules that bodies and contracts show, so that one the goal is not
     /// given is no doubt.
     pub(super) shown: Vec<RuleId>,
@@ -1247,6 +1249,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             touched: Vec::new(),
             witnesses: Vec::new(),
             pins: Vec::new(),
+            alone: None,
             shown: Vec::new(),
             bodies: None,
             contracts: Contracts::Given,
@@ -2086,8 +2089,10 @@ impl<'m, W: World<'m>> Interpreting<'m, W, OverDesign> {
     }
 
     /// That the refinement `owed` asks holds of its value, with each of its
-    /// facts given, a primed place read after a step.
-    pub fn meets(&mut self, owed: ObligationRef<'m>, w: &mut W) -> W::Truth {
+    /// facts given, a primed place read after a step: all it says, or the thing at `alone`
+    /// of those.
+    pub fn meets(&mut self, owed: ObligationRef<'m>, alone: Option<usize>, w: &mut W) -> W::Truth {
+        self.alone = alone;
         self.shows = Shows::APromise;
         let holds = self.met(owed.owed(), w);
         self.truth_or_failed(holds, w)
