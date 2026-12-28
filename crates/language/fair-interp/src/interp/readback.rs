@@ -26,7 +26,6 @@ use fair_value::{EvalValue, Evaluated, Interim, NoValue, Partial, Value};
 use super::atom::{Atom, AtomOf};
 use super::case::Gave;
 use super::handles::{CallAt, CallCheck, Entity, HeldRule, Unmeant, Why};
-use super::laws::Allowed;
 use super::machine::PairTaken;
 use super::recorded::{Filled, Recorded};
 use super::session::{
@@ -167,12 +166,13 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
         std::mem::take(&mut self.unstated)
     }
 
-    /// Whether functions the design allows may give the calls no body gives that the reads
-    /// so far evaluated what the model gives them. Where the goal is asked without what is
-    /// stated of those, that is not asked.
+    /// Whether functions the design allows are found that give the calls no body gives that
+    /// the reads so far evaluated what the model gives them. Where the goal is asked without
+    /// what is stated of those, that is not asked.
     ///
     /// # Errors
-    /// They may, unless what another function promises of them rules it out.
+    /// What another function promises of them may rule that out, and it was not asked
+    /// whether it can.
     pub fn calls_are_allowed(&self) -> Result<bool, Unmeant<'m>> {
         let but = match self.session.trusted {
             None | Some(Trusted::Shown) => return Ok(true),
@@ -192,15 +192,9 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
             (self.gave.iter().cloned()).partition(|(of, ..)| reads_state(of));
         // The results of one that reads state are not compared.
         let of_state: Vec<Sym> = of_state.iter().map(|(of, ..)| Sym::from(*of)).collect();
-        let allowed = match super::case::allowed_untold(within, &of_state, but) {
-            Allowed::Yes => super::case::are_allowed(within, &gave, but),
-            said => said,
-        };
-        match allowed {
-            Allowed::Yes => Ok(true),
-            Allowed::No => Ok(false),
-            Allowed::Unless(by) => Err(self.session.unmeant(Why::LeftOut(by))),
-        }
+        let are_allowed = super::case::are_met_alone(within, &of_state, but)
+            .and_then(|are| Ok(are && super::case::are_allowed(within, &gave, but)?));
+        are_allowed.map_err(|by| self.session.unmeant(Why::LeftOut(by)))
     }
 
     /// Why the values the reads so far evaluated break nothing, where one is what an op
@@ -478,7 +472,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
     /// they give there.
     ///
     /// # Errors
-    /// It allows them unless what another function promises of them rules it out.
+    /// As [`ReadBack::calls_are_allowed`] says.
     pub fn taken_by(
         &mut self,
         of: Declared<'m, kind::CallableDecl>,

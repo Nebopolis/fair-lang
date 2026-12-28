@@ -808,6 +808,23 @@ fn nothing_breaks_at_an_input_that_another_contract_or_rule_rules_out_from_call_
          rule r_high must then ∀ n ∈ int · ∀ m ∈ int · m > 1000 ⇒ f(n, m) = 5",
         "fn g(n: int) → int ∈ int\n\
          fn f(n: int, m: int) → int ∈ int where self = g(n) ∧ (m > 1000 ⇒ self = 5)",
+        "fn g(n: int) → int ∈ int where (n ≤ 0 ⇒ self = 0) ∧ (n > 1000 ⇒ self = 3)\n\
+         rule r_up must then ∀ a, b ∈ int · a ≤ b ⇒ g(a) ≤ g(b)",
+        // The body of a helper makes the other call.
+        "fn g(n: int) → int ∈ int where self ≥ 0\nfn next(n: int) → int = g(n + 1)\n\
+         rule r_next must then ∀ n ∈ int · n > 20 ⇒ g(n) ≥ 0 ∧ next(n) = 0",
+        // What a second function gives is a number that no small one meets.
+        "fn g(n: int) → int ∈ int where self ≥ 0\nfn least(n: int) → int ∈ int where self ≥ 1000\n\
+         rule r_least must then ∀ n ∈ int · g(n) ≥ least(n)",
+        // What the rule takes of another function is said there too, or in what gives it.
+        "fn g(n: int) → int ∈ int where self ≥ 0\nfn at(n: int) → int ∈ int\n\
+         rule r_at must then ∀ n ∈ int · n > 100 ⇒ at(n) = 41 ∧ g(at(n)) = 0",
+        "fn g(n: int) → int ∈ int where self ≥ 0\nfn far(n: int) → int ∈ int where n > 100 ⇒ self = 41\n\
+         fn at(n: int) → int = far(n)\n\
+         rule r_at must then ∀ n ∈ int · n > 100 ⇒ g(at(n)) = 0",
+        // Some value of each call meets this contract, and those of two calls conflict.
+        "fn g(n: int) → int ∈ int where n ≤ 0 ⇒ self = 0\n\
+         fn less(a: int, b: int) → int ∈ int where self = g(a + 1) - less(b, a)",
     ] {
         let found = told(&format!("{stated}\n{kept}\n"));
         assert!(
@@ -827,6 +844,15 @@ fn a_break_is_named_beside_a_rule_of_every_call() {
              fn kept(n: (int where g(self) = 7)) → int ∈ int where self = n ∧ self ≠ 10",
             "`a.kept.n` = 10",
         ),
+        // The type has few values, so it is asked of each.
+        (
+            "enum color = red | green | blue\nfn next(c: color) → color\n\
+             fn rank(c: color) → int ∈ int\n\
+             rule r_next must then ∀ c ∈ color · next(c) ≠ c ∧ rank(next(c)) = rank(c)\n\
+             fn kept(c: (color where rank(self) = 4)) → color ∈ color where (\n  \
+             self = c ∧ self ≠ color.green\n)",
+            "`a.kept.c` = `a.color.green`",
+        ),
         // It is of an op of an interface.
         (
             "interface store\n  op size(n: int) → int\n\
@@ -841,6 +867,15 @@ fn a_break_is_named_beside_a_rule_of_every_call() {
         let words = breaks.next().map_or("", |(_, words)| words);
         assert!(words.contains(input), "{stated}: {found:?}");
     }
+}
+
+#[test]
+fn a_rule_of_every_value_of_a_type_with_few_is_shown_to_hold_with_the_rest() {
+    let found = told(
+        "enum color = red | green\nfn next(c: color) → color\n\
+         rule r_two must then ∀ c ∈ color · next(next(c)) = c ∧ next(c) ≠ c\n",
+    );
+    assert!(found.is_empty(), "{found:?}");
 }
 
 #[test]

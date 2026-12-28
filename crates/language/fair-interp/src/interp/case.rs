@@ -13,7 +13,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use fair_base::{Cited, CitedText};
-use fair_names::symbols::{FieldId, RuleId, Sym};
+use fair_names::symbols::{Callable, FieldId, RuleId, Sym};
 use fair_sema::model::declared::{Declared, ObligationRef, kind};
 use fair_sema::model::value::{ModelPartial, ModelValue};
 use fair_sema::term::Contract;
@@ -25,7 +25,7 @@ use fair_value::{EvalValue, NoValue, Partial, Value, ValueOf};
 use super::atom::{Atom, AtomOf};
 use super::forms::skolem_plan;
 use super::interpreted::{Computed, Interpreted, Once};
-use super::laws::{Allowed, Beside, Linked};
+use super::laws::{Beside, Linked};
 use super::readback::BreakingInputs;
 use super::session::{Interpreting, Session, Trusted};
 use super::trial::{Trial, input_atom};
@@ -627,54 +627,57 @@ pub(super) type Gave = (ReadBy, Vec<EvalValue>, EvalValue);
 /// Whether functions the design allows may give the calls `gave` what they gave, where
 /// what is stated of them says more of one call by another: each result alone meets what
 /// is stated of it alone.
-pub(super) fn are_allowed(within: &Interpreted, gave: &[Gave], but: Option<RuleId>) -> Allowed {
-    match are_found(within, gave, but) {
-        Some(true) => Allowed::Yes,
-        Some(false) => Allowed::No,
-        None => {
-            let of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
-            allowed_untold(within, &of, but)
-        }
-    }
+///
+/// # Errors
+/// What this function promises of them may rule it out, and it was not asked whether it can.
+pub(super) fn are_allowed(
+    within: &Interpreted,
+    gave: &[Gave],
+    but: Option<RuleId>,
+) -> Result<bool, Callable> {
+    let of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
+    Ok(are_met_alone(within, &of, but)? || are_found(within, gave, but))
 }
 
-/// The same of calls of `of`, where it is not told what others give beside them.
-pub(super) fn allowed_untold(within: &Interpreted, of: &[Sym], but: Option<RuleId>) -> Allowed {
+/// Whether results of `of` that each meet what is stated of them alone meet all that is
+/// stated of them.
+///
+/// # Errors
+/// As [`are_allowed`] says.
+pub(super) fn are_met_alone(
+    within: &Interpreted,
+    of: &[Sym],
+    but: Option<RuleId>,
+) -> Result<bool, Callable> {
     let is_apart = |by| within.is_apart(by);
     let is_apart = &is_apart;
-    within.laws().allowed_untold(of, Beside { but, is_apart })
+    let beside = Beside { but, is_apart };
+    let is_asked = |by| within.known_apart(by).is_some();
+    if let Some(by) = within.laws().waits_on(of, beside, is_asked) {
+        return Err(by);
+    }
+    Ok(within.laws().are_of_one_call(of, beside))
 }
 
-/// Whether some are found that do, as far as is tried: none where that is not told.
-fn are_found(within: &Interpreted, gave: &[Gave], but: Option<RuleId>) -> Option<bool> {
+/// Whether values are found that the further calls may give beside `gave`, so that all
+/// that is stated of any of them holds, as far as is tried.
+fn are_found(within: &Interpreted, gave: &[Gave], but: Option<RuleId>) -> bool {
     /// The most steps this takes.
-    const STEPS: u64 = 1 << 20;
+    const STEPS: u64 = 1 << 18;
     /// The largest size it is asked at, where a type has more values.
     const LARGEST: usize = 3;
-    let of: Vec<Sym> = gave.iter().map(|(of, ..)| Sym::from(*of)).collect();
-    let is_apart = |by| within.is_apart(by);
-    let is_apart = &is_apart;
-    let linked = within.laws().linked(&of, Beside { but, is_apart })?;
-    if linked.iter().all(|one| one.is_of_one_call()) {
-        return Some(true);
-    }
     let left = Rc::new(Cell::new(STEPS));
-    let mut found = None;
     for size in 1..=LARGEST {
         let mut cases = Cases::of(within, Asked::Calls(gave, but), size, &left);
         let said = std::iter::from_fn(|| cases.next_said()).find(|said| *said != Said::Refused);
         match said {
-            _ if cases.unmade().is_some() => return found,
-            None if cases.spent() || !cases.gives_each_result() => return found,
-            None => return Some(false),
-            Some(Said::Held) => found = Some(true),
-            Some(_) => return found,
-        }
-        if cases.complete() {
-            break;
+            Some(Said::Held) => return cases.unmade().is_none(),
+            // More values tell no more of calls that go on without end.
+            Some(_) if !cases.gives_each_result() => return false,
+            Some(_) | None => {}
         }
     }
-    found
+    false
 }
 
 /// What evaluation says of a question at one case.
@@ -981,6 +984,14 @@ impl<'q, 'm> Cases<'q, 'm> {
             }
         };
         let mut asked = BTreeSet::new();
+        // What holds where any of these calls is read is not ruled out by what does not read
+        // them. Where that is not told, it holds only if it does at every value.
+        if matches!(self.asked, Asked::Calls(..)) {
+            let said = self.followed(linked, &mut asked, &mut said_at);
+            if said != Said::Unread || !self.complete() {
+                return said;
+            }
+        }
         for ((of, one), each) in linked.iter().enumerate().zip(at) {
             for nth in 0..each.iter().map(Vec::len).product() {
                 let mut left = nth;
@@ -1000,23 +1011,21 @@ impl<'q, 'm> Cases<'q, 'm> {
         if every {
             return Said::Held;
         }
-        match (self.followed(linked, asked, &mut said_at), self.asked) {
+        match self.followed(linked, &mut asked, &mut said_at) {
             // It holds at the values it is asked at, and is not told past them.
-            (Said::Unread, Asked::Table(_) | Asked::TableBesides(_)) => {
-                self.values.borrow_mut().leaves_some = true;
-                Said::Held
-            }
-            (said, _) => said,
+            Said::Unread => Said::Held,
+            said => said,
         }
     }
 
     /// Whether all that is stated of each call given holds, and of each further one that is
-    /// read there, but for what `linked` states at the values `asked`: unread where they go
-    /// on further than is followed. `said_at` asks one statement at some values.
+    /// read there, but for what `linked` states at the values `asked`, which takes on those
+    /// asked here: unread where they go on further than is followed. `said_at` asks one
+    /// statement at some values.
     fn followed(
         &self,
         linked: &[Linked<'_>],
-        mut asked: BTreeSet<(usize, Vec<EvalValue>)>,
+        asked: &mut BTreeSet<(usize, Vec<EvalValue>)>,
         said_at: &mut dyn FnMut(Linked<'_>, &[EvalValue]) -> Said,
     ) -> Said {
         /// The most ways that some calls give one statement values.

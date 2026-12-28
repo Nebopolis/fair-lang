@@ -447,8 +447,13 @@ impl Interpreted {
 
     /// Whether `of` was found to answer for its own contract.
     pub fn is_apart(&self, of: Sym) -> bool {
+        self.known_apart(of) == Some(true)
+    }
+
+    /// Whether `of` answers for its own contract, none where that was not asked yet.
+    pub fn known_apart(&self, of: Sym) -> Option<bool> {
         let apart = self.apart.lock().unwrap_or_else(PoisonError::into_inner);
-        apart.get(&of).copied().unwrap_or(false)
+        apart.get(&of).copied()
     }
 
     /// The law table of its model, which every session over it reads.

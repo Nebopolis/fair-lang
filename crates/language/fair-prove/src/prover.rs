@@ -1991,9 +1991,9 @@ impl<'a> Prover<'a> {
             said = ask(&budget, Trusted::Promises);
         }
         while let Err(NoTerm::Undecided(Blocker::LeftOut(by, _))) = &said
-            && !self.within.is_apart(by.sym())
-            && self.with_solver(|solver| solver.finds_apart(*by))
+            && self.within.known_apart(by.sym()).is_none()
         {
+            self.with_solver(|solver| solver.finds_apart(*by));
             said = ask(&budget, Trusted::Promises);
         }
         let verdict = said.map(Verdict::Concluded).or_else(NoTerm::verdict);
