@@ -1439,6 +1439,7 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
     type Ranges = Ranges<'m, 's>;
     type Callee = Callee<'m, 's>;
     type Func = Func<'m, 's>;
+    const TESTS_TYPES: bool = true;
 
     fn fresh(&mut self, sort: &Sort<'m, 's>, of: Entity<'m>) -> Value<'m, 's> {
         let solver = sort.solver(self.engine)?;
@@ -2236,7 +2237,9 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
         met: bool,
         from: Given<'m>,
     ) -> bool {
-        let unfolds = if from.defines() {
+        let unfolds = if from.tests() {
+            Unfolds::Tested
+        } else if from.defines() {
             Unfolds::Reached
         } else if from.assumes() {
             Unfolds::Kept

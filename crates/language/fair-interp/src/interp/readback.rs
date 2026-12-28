@@ -494,7 +494,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
     /// what `of` promises.
     pub fn answer_breaks_at(&mut self, of: Declared<'m, kind::CallableDecl>) -> Option<Taken<'m>> {
         let (mut eval, mut w) = self.second();
-        let meets = eval.answer_meets(of, &mut w)?;
+        let meets = eval.answer_meets(of, &mut w);
         let breaks = matches!(eval.truth_read(meets, &w), Ok(false));
         breaks.then(|| self.inputs_of_type(of)).flatten()
     }

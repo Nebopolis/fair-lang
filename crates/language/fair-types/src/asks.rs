@@ -116,6 +116,17 @@ pub struct Said {
     pub refines: Vec<Ask>,
 }
 
+impl Said {
+    /// It, in order and with nothing said twice.
+    fn each_once(mut self) -> Said {
+        self.among.sort();
+        self.among.dedup();
+        self.refines.sort();
+        self.refines.dedup();
+        self
+    }
+}
+
 /// The part of a value at `path`, which is of `ty` as a value around it is:
 /// what a type says stops there, though it holds of the part too.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug, Diagnosed)]
@@ -372,6 +383,42 @@ impl<'a> Records<'a> {
             wrapped && met.contains(&from)
         })
     }
+
+    /// Whether `ty` is a record or an enum whose values may hold others of it, and says
+    /// something of a value of it or of a part of one.
+    pub(crate) fn recurs(self, types: &Types, ty: TyId) -> bool {
+        let holder = |ty: TyId| {
+            let ty = types.ty(ty);
+            let record = ty.as_record().map(|held| Generic::Record(held.of));
+            record.or_else(|| ty.as_enum().map(|held| Generic::Enum(held.of)))
+        };
+        let Some(own) = holder(ty) else {
+            return false;
+        };
+        let (mut is_held, mut says) = (false, false);
+        let mut seen = Vec::new();
+        // Each type to read, and whether a declaration it holds writes it.
+        let mut open = vec![(ty, false)];
+        while let Some((ty, is_written)) = open.pop() {
+            let parts = types.kind(ty).all_parts().into_iter();
+            open.extend(parts.map(|part| (part, is_written)));
+            says |= match types.kind(ty) {
+                TyForm::Refined(_) => true,
+                TyForm::Enum(kinds::Enum { held, .. }) => held.only().is_some(),
+                TyForm::Record(kinds::RecordOf { of, .. }) => self.shapes.has_invariant(*of),
+                _ => false,
+            };
+            let Some(of) = holder(ty) else {
+                continue;
+            };
+            is_held |= of == own && is_written;
+            if !seen.contains(&of) {
+                seen.push(of);
+                open.extend(self.held_by(of).into_iter().map(|held| (held, true)));
+            }
+        }
+        is_held && says
+    }
 }
 
 /// The walk of [`SignedFiles::said_of`](crate::SignedFiles::said_of).
@@ -387,6 +434,9 @@ pub(crate) struct Asking<'a> {
     /// Each part the walk stops at, where they are asked for. The type of one
     /// may be none the design writes, so it is asked of a finished design.
     again: Option<Vec<Again>>,
+    /// Whether it stops at each part of a type that holds itself, and not only
+    /// at one that stands inside another of its type.
+    at_first: bool,
 }
 
 /// Writes to `out` what `ty` is where `env` reads it: the type, and what each
@@ -421,6 +471,7 @@ impl<'a> Asking<'a> {
             within: Vec::new(),
             found: Said::default(),
             again: None,
+            at_first: false,
         }
     }
 
@@ -428,15 +479,25 @@ impl<'a> Asking<'a> {
     pub(crate) fn said(records: Records<'a>, types: &'a Types, ty: TyId) -> Said {
         let mut walk = Asking::over(records, types);
         walk.ty(ty, None);
-        let Said {
-            mut among,
-            mut refines,
-        } = walk.found;
-        among.sort();
-        among.dedup();
-        refines.sort();
-        refines.dedup();
-        Said { among, refines }
+        walk.found.each_once()
+    }
+
+    /// What `ty` says of a value of it up to each part of a type that holds itself and
+    /// says something, and those parts.
+    pub(crate) fn said_first(
+        records: Records<'a>,
+        types: &'a Types,
+        ty: TyId,
+    ) -> (Said, Vec<Again>) {
+        let mut walk = Asking::over(records, types);
+        walk.again = Some(Vec::new());
+        walk.at_first = true;
+        walk.ty(ty, None);
+        let mut again = walk.again.unwrap_or_default();
+        again.retain(|part| records.recurs(types, part.ty));
+        again.sort();
+        again.dedup();
+        (walk.found.each_once(), again)
     }
 
     /// Each part of a value of `ty` where what the type says of it stops,
@@ -461,6 +522,9 @@ impl Asking<'_> {
     }
 
     fn ty(&mut self, ty: TyId, env: Option<&TypeFrame<'_, crate::kind::NoVar>>) {
+        if self.at_first && !self.path.is_empty() && self.records.recurs(self.types, ty) {
+            return self.again(ty, env);
+        }
         match self.types.kind(ty) {
             TyForm::Refined(kinds::Refined { of, by: refine }) => {
                 self.found.refines.push(Ask {

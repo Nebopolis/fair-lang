@@ -646,7 +646,6 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 } else {
                     s.takes_are(of, &[], w.domain())
                 };
-                let asked = asked.ok_or(NoTerm::NO_TACTIC)?;
                 w.satisfy(&mut s, asked, KeepsCalls::Kept, |_, _| Ok(()))
             })
         };
@@ -692,11 +691,12 @@ impl<'p, 'a> BySolver<'p, 'a> {
             if w.is_first() {
                 s.leave_contracts();
             }
-            let any = s.may_give(of, Giving::Any, w.domain());
-            let any = any.ok_or(NoTerm::NO_TACTIC)?;
+            let any = Ok(s.may_give(of, Giving::Any, w.domain())?);
             let gives = s.given_any(of).ok_or(NoTerm::NO_TACTIC)?;
             let of_type = s.least_given(of, w.domain());
-            let least = s.may_give(of, Giving::Least, w.domain());
+            let least = of_type.clone();
+            let least = least.map(|least| s.may_give(of, Giving::Of(least), w.domain()));
+            let least = least.filter(Result::is_ok);
             let mut met = least.unwrap_or_else(|| w.domain().truth_of(false));
             let mut had = Vec::new();
             // Where they fail, and whether that is found to be possible.
@@ -731,7 +731,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 if let Some(at) = &fails_at {
                     let takes = at.iter().map(|(_, value)| value.raw().clone());
                     let takes = s.takes_are(of, &takes.collect::<Vec<_>>(), w.domain());
-                    there = w.domain().and(there, takes.ok_or(NoTerm::NO_TACTIC)?);
+                    there = w.domain().and(there, takes);
                 }
                 let unmet = w.domain().not(met.clone());
                 let asked = w.domain().and(there.clone(), unmet);
@@ -764,7 +764,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
                 let is_new = !found.is_empty();
                 for one in found {
                     let meets = s.may_give(of, Giving::Of(one.clone()), w.domain());
-                    if let Some(meets) = meets {
+                    if meets.is_ok() {
                         met = w.domain().or(met, meets);
                     }
                     had.push(one);
@@ -790,7 +790,7 @@ impl<'p, 'a> BySolver<'p, 'a> {
             let mut s: Interpreting<'a, _, OverDesign> =
                 Interpreting::over(self.within, self.trusted);
             s.read_by(self.bodies);
-            let asked = s.answer_meets(of, w.domain()).ok_or(NoTerm::NO_TACTIC)?;
+            let asked = s.answer_meets(of, w.domain());
             w.decide(&mut s, asked, |read, _| {
                 let takes = read.answer_breaks_at(of).ok_or(NoTerm::UNCONFIRMED)?;
                 Ok(Witness::Choices(takes))

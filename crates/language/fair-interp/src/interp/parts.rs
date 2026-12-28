@@ -764,13 +764,26 @@ impl<'m, W: World<'m>> Session<'m, W> {
     /// Each thing `ty` says of a value of it, but for a refinement being
     /// read, whose reading would ask it again. Of a part that is of a type it
     /// stands inside a value of, it tells nothing: [`Session::says_all`] asks
-    /// that of a known value, which has an end.
+    /// that of a known value, which has an end. A domain that tests a value for such a
+    /// type is told of each part that is of one.
     pub(super) fn says(&self, ty: TyId) -> Vec<Says> {
-        let Said { among, refines } = self.model.signed().said_of(ty);
+        let signed = self.model.signed();
+        let (Said { among, refines }, tested) = if self.tests_types(ty) {
+            signed.said_first(ty)
+        } else {
+            (signed.said_of(ty), Vec::new())
+        };
         let asks = (refines.into_iter()).filter(|ask| !self.refining.contains(&ask.refine));
         (among.into_iter().map(Says::Among))
             .chain(asks.map(Says::Asks))
+            .chain(tested.into_iter().map(Says::Again))
             .collect()
+    }
+
+    /// Whether what `ty` says is told of a part of a type that holds itself by a test.
+    /// The sorts of a law's own type parameters are not those a test is of.
+    fn tests_types(&self, ty: TyId) -> bool {
+        W::TESTS_TYPES && !(self.generic(ty) && self.sorts_by().is_some())
     }
 
     /// Whether `ty` says something of a value of it whole.
@@ -794,6 +807,20 @@ impl<'m, W: World<'m>> Session<'m, W> {
         at: NodeRef,
         w: &mut W,
     ) -> Truthful<'m, W> {
+        let parts = self.says_parts(value, ty, says, at, w)?;
+        Ok(Self::all_asked(parts, w))
+    }
+
+    /// Each part of `value` that `says`, one thing `ty` says of a value of it, says
+    /// something of, with the truth that it holds there.
+    pub(super) fn says_parts(
+        &mut self,
+        value: &Meant<'m, W>,
+        ty: TyId,
+        says: &Says,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Result<AskedParts<'m, W>, Why> {
         let asked = match says {
             Says::Among(among) => AskedOf::Among(&among.variants),
             Says::Asks(ask) => AskedOf::Refinement(ask.refine),
@@ -814,7 +841,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
     ) -> Truthful<'m, W> {
         match says {
             Says::Asks(ask) if self.asks_of_text(ask.refine) && w.samples_texts() => {
-                self.each_asked(value, ty, says, (AskedOf::Sample, at), w)
+                let parts = self.each_asked(value, ty, says, (AskedOf::Sample, at), w)?;
+                Ok(Self::all_asked(parts, w))
             }
             Says::Among(_) | Says::Asks(_) | Says::Again(_) => self.says_of(value, ty, says, at, w),
         }
@@ -848,7 +876,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
         Some(is_types && matches!(*shape, Shape::Text) && of_letters)
     }
 
-    /// That `asked` holds of each part `says` says something of, of `value`, of `ty`.
+    /// Each part of `value`, of `ty`, that `says` says something of, with the truth that
+    /// `asked` holds of it.
     fn each_asked(
         &mut self,
         value: &Meant<'m, W>,
@@ -856,14 +885,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         says: &Says,
         (asked, at): (AskedOf<'_>, NodeRef),
         w: &mut W,
-    ) -> Truthful<'m, W> {
+    ) -> Result<AskedParts<'m, W>, Why> {
         let on = (says.path(), asked, at);
-        let parts = if says.of_members() {
+        if says.of_members() {
             w.nested_ask(|w| self.walked(value.clone(), ty, on, w))
         } else {
             self.walked(value.clone(), ty, on, w)
-        };
-        Ok(Self::all_asked(parts?, w))
+        }
     }
 
     /// That `value`, of the sort of `ty`, is a value of `ty`: each thing the
@@ -906,7 +934,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
             return Meant::answer_truth(holds, truth_ty, w);
         }
         let mut said = self.says(ty);
-        if value.whole().is_some() {
+        if value.whole().is_some() && !self.tests_types(ty) {
             let again = self.model.signed().again_of(ty);
             said.extend(again.into_iter().map(Says::Again));
         }
@@ -975,6 +1003,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 self.refinement(refine, part.clone(), w)
             }
             AskedOf::Among(variants) => self.among(part, variants, ty, w),
+            AskedOf::Type(of) if part.is_opaque() && self.tests_types(of) => {
+                let value = self.value(part.clone(), w)?;
+                let test = self.type_test(value, self.resolved(of), at, w)?;
+                Ok(w.as_truth(test))
+            }
             AskedOf::Type(of) => self.of_type(part, of, at, w)?.into_truth(w),
             AskedOf::Sample => {
                 let samples = self.within.samples(self.resolved(ty));

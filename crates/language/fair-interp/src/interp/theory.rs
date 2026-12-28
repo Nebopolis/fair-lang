@@ -274,6 +274,9 @@ pub trait World<'m>: Theory<'m> + CoreNatives<'m> {
     type Callee: Clone;
     /// A function of the domain: one callable at the sorts of one call.
     type Func: Clone;
+    /// Whether a value of a type that holds itself is said to be of it by a test, whose
+    /// law the domain is given once for every value.
+    const TESTS_TYPES: bool = false;
 
     /// A new value of `sort` that `of` stands for.
     fn fresh(&mut self, sort: &Self::Sort, of: Entity<'m>) -> Self::Value;

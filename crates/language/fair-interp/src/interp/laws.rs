@@ -32,6 +32,7 @@ use super::case::Case;
 use super::forms::undecided_limits;
 use super::handles::{CallAt, Calling, CallingOf, Given, GivenOf, OpaqueOf, Why};
 use super::machine::{opened_body, opened_rule};
+use super::parts::Says;
 use super::session::{
     BoundLocals, Keeps, LocalBound, Meaning, Meant, Opening, Opens, Session, Trusted, Truthful,
     TypeIs,
@@ -682,35 +683,39 @@ pub(super) enum Defined {
     /// What the function or the definition, which no body gives, promises of
     /// every call of it.
     Promised(Callable),
+    /// What the type, which holds itself, says of each value of it.
+    Typed(TyId),
 }
 
 impl Defined {
     /// The function or the definition whose body the law reads, none for
-    /// a rule's or a promise's.
+    /// a rule's, a promise's or a type's.
     pub(super) const fn callable(self) -> Option<Callable> {
         match self {
             Defined::Stated(of) => Some(Callable::Fn(of)),
             Defined::Call(of, _) => Some(of),
             Defined::Through(answer, _) => Some(Callable::Answer(answer)),
-            Defined::Rule(_) | Defined::Promised(_) => None,
+            Defined::Rule(_) | Defined::Promised(_) | Defined::Typed(_) => None,
         }
     }
 
-    /// The symbol of what states the law.
-    pub(super) fn symbol(self) -> Sym {
+    /// The symbol of what states the law, none for a type's.
+    pub(super) fn symbol(self) -> Option<Sym> {
         match self {
-            Defined::Stated(of) => of.symbol(),
-            Defined::Call(of, _) | Defined::Promised(of) => of.symbol(),
-            Defined::Through(answer, _) => answer.symbol(),
-            Defined::Rule(rule) => rule.symbol(),
+            Defined::Stated(of) => Some(of.symbol()),
+            Defined::Call(of, _) | Defined::Promised(of) => Some(of.symbol()),
+            Defined::Through(answer, _) => Some(answer.symbol()),
+            Defined::Rule(rule) => Some(rule.symbol()),
+            Defined::Typed(_) => None,
         }
     }
 
-    /// Whether it is the law of a body, which a call reads.
+    /// Whether it says what a function or a test of a type gives, which a call or a
+    /// test of it reads.
     pub(super) const fn is_body(self) -> bool {
         match self {
             Defined::Stated(_) | Defined::Rule(_) | Defined::Promised(_) => false,
-            Defined::Call(..) | Defined::Through(..) => true,
+            Defined::Call(..) | Defined::Through(..) | Defined::Typed(_) => true,
         }
     }
 }
@@ -1531,8 +1536,98 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 | Defined::Call(..)
                 | Defined::Through(..)
                 | Defined::Rule(_) => self.law_given(defined, None, true, w),
+                Defined::Typed(ty) => self.type_given(ty, w),
             }
         }
+    }
+
+    /// Gives the domain what `ty` says of a value of it, once for every value: the test
+    /// that a value is of it holds just where that does. What it says of the value
+    /// itself is given wherever the test is met, and what it says of a part of a type
+    /// that holds itself wherever the goal reads that part too.
+    fn type_given(&mut self, ty: TyId, w: &mut W) {
+        let defined = Defined::Typed(ty);
+        if !self.memo.laws.insert(defined) {
+            return;
+        }
+        let given = Given::new(GivenOf::Law(defined), None, self.model);
+        let read = self.model.signed().types().ty(ty).holder();
+        let read = read.and_then(|of| self.model.signed().names().symbols().node(of));
+        let at = match read.ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm)) {
+            Ok(at) => at,
+            Err(why) => return self.assume(Err(why), given, w),
+        };
+        self.type_law((ty, at), None, given, w);
+        let given = Given::new(GivenOf::Typed, None, self.model);
+        let (parts, own): (Vec<Says>, Vec<Says>) =
+            (self.says(ty).into_iter()).partition(|says| matches!(says, Says::Again(_)));
+        for said in std::iter::once(&own[..]).chain(parts.chunks(1)) {
+            self.type_law((ty, at), Some(said), given.clone(), w);
+        }
+    }
+
+    /// Gives the domain the law that a value of `ty`, by the test, meets each of `said`,
+    /// some of what `ty` says, met where the parts it names are read. Where `said` is
+    /// none, that the test holds just where all that `ty` says does.
+    fn type_law(
+        &mut self,
+        (ty, at): (TyId, NodeRef),
+        said: Option<&[Says]>,
+        given: Given<'m>,
+        w: &mut W,
+    ) {
+        let sort = match self.sort_of(ty, w) {
+            Ok(sort) => sort,
+            Err(why) => return self.assume(Err(why), given, w),
+        };
+        let head = self.head().under(Opens::Law);
+        let mut law = |w: &mut W, vars: &[W::Value]| -> LawRead<'m, W> {
+            let read = self.within((head.clone(), Vec::new()), Keeps::Reads, at, w, |s, w| {
+                let one = vars
+                    .first()
+                    .ok_or(Why::Fault(fair_value::CheckerFault::MalformedTerm))?;
+                let value = Meant::answer(one.clone(), ty, w)?;
+                let test = s.type_test(one.clone(), ty, at, w)?;
+                let is_one = w.as_truth(test.clone());
+                let mut met = vec![test];
+                let Some(said) = said else {
+                    let all = s.says_all(&value, ty, at, w)?.into_truth(w)?;
+                    return Ok((w.iff(is_one, all), vec![met]));
+                };
+                let mut all = Vec::new();
+                for says in said {
+                    for (part, holds) in s.says_parts(&value, ty, says, at, w)? {
+                        if matches!(says, Says::Again(_)) {
+                            met.push(s.value(part, w)?);
+                        }
+                        all.push(holds);
+                    }
+                }
+                let all = super::truths::all(all, w);
+                Ok((w.implies(is_one, all), vec![met]))
+            });
+            read.unwrap_or_else(|why| (self.truth_or_failed(Err(why), w), Vec::new()))
+        };
+        w.law(&[], &[sort], &mut law, true, given);
+    }
+
+    /// The test that `value` is of `ty`, a type that holds itself: a call that the law of
+    /// the type, which it asks for, says what gives.
+    pub(super) fn type_test(
+        &mut self,
+        value: W::Value,
+        ty: TyId,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Result<W::Value, Why> {
+        self.ask_law(Defined::Typed(ty));
+        let of = CallingOf::Typed(ty);
+        let func = self.func(of, &[ty], self.truth_ty()?, w)?;
+        Ok(w.apply(
+            &func,
+            CallAt::new(Calling::new(of, self.model), at),
+            &[value],
+        ))
     }
 
     /// Whether each call of `of` is held to one value.
@@ -1564,7 +1659,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             | Defined::Stated(_)
             | Defined::Through(..)
             | Defined::Rule(_)
-            | Defined::Promised(_) => self.head().under(Opens::Law),
+            | Defined::Promised(_)
+            | Defined::Typed(_) => self.head().under(Opens::Law),
         };
         head.sorts_by = Some(SortsBy::Law(self.law_number()));
         let mut params = Vec::new();
@@ -1988,7 +2084,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Result<LawRead<'m, W>, Why> {
         let (holds, applied) = match defined {
-            Defined::Stated(_) | Defined::Rule(_) | Defined::Promised(_) => {
+            Defined::Stated(_) | Defined::Rule(_) | Defined::Promised(_) | Defined::Typed(_) => {
                 (self.truth_term(root, w)?, None)
             }
             Defined::Call(..) | Defined::Through(..) => {
@@ -2035,7 +2131,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
         w: &mut W,
     ) -> Result<W::Value, Why> {
         match defined {
-            Defined::Stated(_) | Defined::Rule(_) | Defined::Promised(_) => {
+            Defined::Stated(_) | Defined::Rule(_) | Defined::Promised(_) | Defined::Typed(_) => {
                 Err(Why::Fault(fair_value::CheckerFault::MalformedTerm))
             }
             Defined::Call(of, _) => {

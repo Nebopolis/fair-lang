@@ -848,6 +848,15 @@ impl SignedFiles {
         asks::Asking::again_of(self.records(), self.types(), ty)
     }
 
+    /// What `ty` says of a value of it up to each part of a type that holds itself and
+    /// says something, and those parts, asked of a finished design. Each such type then
+    /// has what it says to be stated once, where [`SignedFiles::said_of`] writes it at
+    /// every way into the type.
+    #[must_use]
+    pub fn said_first(&self, ty: TyId) -> (asks::Said, Vec<asks::Again>) {
+        asks::Asking::said_first(self.records(), self.types(), ty)
+    }
+
     /// Whether the record or enum `of` holds itself, or another that does,
     /// at types that grow without end, as `nest[T]` with a field of type
     /// `nest[list[T]]`.
