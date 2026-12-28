@@ -144,7 +144,13 @@ impl Calls {
     #[must_use]
     pub(crate) fn calls_itself(&self, of: Callable) -> bool {
         let itself = Caller::Body(Routine::from(of));
-        on_cycle(&BodyCalls(self), itself) || self.next(itself).any(|(next, _)| next == itself)
+        self.comes_back(of) || self.next(itself).any(|(next, _)| next == itself)
+    }
+
+    /// Whether the body of `of` comes back to `of` through the bodies it calls.
+    #[must_use]
+    pub(crate) fn comes_back(&self, of: Callable) -> bool {
+        on_cycle(&BodyCalls(self), Caller::Body(Routine::from(of)))
     }
 
     /// Every callable mutually reachable with `of` through calls (including

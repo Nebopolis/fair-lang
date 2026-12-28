@@ -1037,6 +1037,11 @@ pub enum Bodies<'m> {
     /// By each but those these rules stand under. What a rule says of a call of
     /// the one it stands under is given in place of the body.
     But(Rc<[Declared<'m, kind::Rule>]>),
+    /// As [`Bodies::But`], with nothing else known of a call these rules speak of:
+    /// what a rule under a function says of every value of a type is asked of one,
+    /// which may be any, as it is of the function's inputs, and a call is computed or
+    /// kept apart from its body only where one of these rules needs it to be.
+    Named(Rc<[Declared<'m, kind::Rule>]>),
 }
 
 /// Whether a session gives calls what their contracts state.
@@ -1814,6 +1819,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
         self.bodies.is_some()
     }
 
+    /// Whether the goal is asked with the rules it names, as [`Bodies::Named`] says.
+    pub(super) const fn is_by_named(&self) -> bool {
+        matches!(self.bodies, Some(Bodies::Named(_)))
+    }
+
     /// The rules given of a call of `of` in place of its body: none where the
     /// session reads that.
     pub(super) fn in_place_of(&self, of: Callable) -> Option<Vec<RuleId>> {
@@ -1823,7 +1833,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 let is_read = !symbols.is_design(of.symbol()) || definition.sym() == of.symbol();
                 (!is_read).then(Vec::new)
             }
-            Bodies::But(rules) => {
+            Bodies::But(rules) | Bodies::Named(rules) => {
                 let under = |rule: &&Declared<'m, kind::Rule>| {
                     (rule.callable()).is_some_and(|under| under.sym() == of.symbol())
                 };

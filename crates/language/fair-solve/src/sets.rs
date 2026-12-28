@@ -57,7 +57,7 @@ use crate::store::head::{SeqOp, SetOp, Symbol};
 use crate::store::node::{Chosen, EqualityLeaf, Node};
 use crate::store::sort::held::Sort;
 use crate::store::sort::{BoolS, SortForm, TermId};
-use crate::store::term::{SortUniverse, Store};
+use crate::store::term::{SortUniverse, Store, Telling};
 use crate::store::value::Value;
 use crate::theory::{Enters, Levels, Lit, Reads, Refines, Theory, TheoryLeaf, Told, Var};
 
@@ -366,6 +366,14 @@ impl Enters for Sets {
         {
             self.facts.push(Axiom::OpMember { member, set });
         }
+        if store.telling == Telling::AsFits
+            && matches!(head, Symbol::Member)
+            && let &[member, set] = args
+            && let Some(univ) = store.universe_of(set)
+            && self.universe_done.insert((set, member))
+        {
+            self.facts.push(Axiom::UniverseAt { univ, member });
+        }
         if let Some((SeqOp::At, &[seq, place])) = store.seq_app(t) {
             self.places.entry(place).or_default().push(seq);
         }
@@ -382,6 +390,12 @@ impl Enters for Sets {
         let mut out = std::mem::take(&mut self.facts);
         for every in std::mem::take(&mut self.unread) {
             self.read(store, every);
+            if store.telling == Telling::AsFits
+                && let Some(law) = store.law_over_types(every.leaf)
+            {
+                let every = every.leaf;
+                out.push(Axiom::OverTypes { every, law });
+            }
         }
         for set in std::mem::take(&mut self.unstated) {
             let Some(&SizeTerm { of, .. }) = self.sized.get(&set) else {
@@ -604,6 +618,31 @@ impl Refines for Sets {
     }
 }
 
+/// Where what is told is told as it fits, leaves of `all` those at whose `value` the
+/// `body` of a statement of `var` fails with a value for each call it comes to: where
+/// there is one, or givens are left to tell.
+fn keep_fitting<K: Clone + Eq + Hash, T>(
+    store: &Store<K>,
+    (held, model): (&Reader<'_, K>, &Valuation),
+    (var, body): (TermId, TermId),
+    all: &mut Vec<T>,
+    mut value: impl FnMut(&T) -> Option<Value>,
+) {
+    if store.telling != Telling::AsFits {
+        return;
+    }
+    let mut fits = |one: &T| {
+        let mut at = held.computing(model, None);
+        value(one).is_some_and(|value| at.holds_at(var, value, body) == Ok(false))
+            && !at.reads_untold_call()
+    };
+    let fit: Vec<bool> = all.iter().map(&mut fits).collect();
+    if store.few.is_some() || fit.contains(&true) {
+        let mut fit = fit.into_iter();
+        all.retain(|_| fit.next() == Some(true));
+    }
+}
+
 impl Sets {
     fn every_differs<K: Clone + Eq + Hash>(
         &self,
@@ -643,6 +682,9 @@ impl Sets {
                             }
                         }
                     }
+                    keep_fitting(store, (held, model), (var, body), &mut fails, |member| {
+                        eval.value(*member).ok()
+                    });
                     if !fails.is_empty() {
                         out.push(Differs::Fails {
                             every,
@@ -706,6 +748,7 @@ impl Sets {
         let mut untold: Vec<_> = (held.wrong().iter())
             .map(|wrong| held.computing(model, Some(wrong)))
             .collect();
+        let mut missing: Vec<(TermId, Value)> = Vec::new();
         for member in held.terms().chain(model.atom_terms()) {
             if !terms.insert(member)
                 || store.sort(member) != of
@@ -732,13 +775,23 @@ impl Sets {
                 untold.retain_mut(|one| one.holds_at(var, value.clone(), body) != Ok(false));
             }
             if fails || untold.len() < left {
-                out.push(Differs::UniverseMissing {
-                    every,
-                    univ,
-                    member,
-                });
+                missing.push((member, value));
             }
         }
+        keep_fitting(
+            store,
+            (held, model),
+            (var, body),
+            &mut missing,
+            |(_, value)| Some(value.clone()),
+        );
+        out.extend(
+            (missing.into_iter()).map(|(member, _)| Differs::UniverseMissing {
+                every,
+                univ,
+                member,
+            }),
+        );
     }
 
     /// Each read size the search holds below or above the count of its

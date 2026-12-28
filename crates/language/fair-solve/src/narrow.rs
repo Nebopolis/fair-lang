@@ -12,10 +12,11 @@ use std::hash::Hash;
 use crate::answer::{Answer, Unanswered};
 use crate::computed::Computing;
 use crate::engine::{Engine, Question};
+use crate::laws::is_met;
 use crate::model::{Eval, Valuation};
 use crate::store::node::Node;
 use crate::store::sort::{BoolS, TermId};
-use crate::store::term::Store;
+use crate::store::term::{FewTold, Store, Telling};
 
 /// The most givens one round tells.
 const MOST_TOLD: usize = 4;
@@ -113,6 +114,16 @@ fn nearest<K: Clone + Eq + Hash>(
         .collect()
 }
 
+/// The calls each of `untold` speaks of, but for those that say something of each
+/// value of a type.
+fn calls_of<K: Clone + Eq + Hash>(store: &Store<K>, untold: &[Untold]) -> HashSet<TermId> {
+    (untold.iter())
+        .filter(|one| !store.contains_universe(one.holds))
+        .flat_map(|one| cone(store, one.holds))
+        .filter(|&t| store.get(t).free.is_empty() && store.app(t).is_some())
+        .collect()
+}
+
 impl<'s> Question<'s> {
     /// The goal asked of few of the givens for at most `most` of the
     /// question's work: proved from those told, or refuted by a model of
@@ -132,6 +143,16 @@ impl<'s> Question<'s> {
         let mut untold = untold(engine.store, givens, goal);
         let mut told: Vec<Untold> = Vec::new();
         let mut read = cone(engine.store, goal);
+        for at in (0..untold.len()).rev() {
+            let leads = untold[at]
+                .place
+                .is_some_and(|at| self.leading.contains(&at));
+            if leads {
+                let one = untold.remove(at);
+                read.extend(cone(engine.store, one.holds));
+                told.push(one);
+            }
+        }
         let mut open: Option<Question<'s>> = None;
         loop {
             let left = budget.remaining().saturating_sub(end);
@@ -143,7 +164,14 @@ impl<'s> Question<'s> {
             } else {
                 left.min(ROUND_WORK)
             };
-            let (model, found) = match self.round(engine, computes, &mut open, (&told, round)) {
+            let is_few = engine.store.telling == Telling::AsFits && !untold.is_empty();
+            engine.store.few = is_few.then(|| FewTold {
+                speak_of: calls_of(engine.store, &untold),
+                wrong: Vec::new(),
+            });
+            let round = self.round(engine, computes, &mut open, (&told, round));
+            let wrong = (engine.store.few.take()).map_or_default(|few| few.wrong);
+            let (model, found) = match round {
                 Ok(Answer::Proved(used)) => {
                     let place = |at: &usize| told.get(*at)?.place;
                     return Some(Answer::Proved(used.iter().filter_map(place).collect()));
@@ -158,11 +186,25 @@ impl<'s> Question<'s> {
                 Some(model) => failing(engine.store, &untold, model),
                 None => (Vec::new(), Vec::new()),
             };
-            let mut next = if !broken.is_empty() {
+            let of_wrong = |at: &usize| {
+                let cone = cone(engine.store, untold[*at].holds);
+                wrong.iter().any(|app| cone.contains(app))
+            };
+            let speaks: Vec<usize> = (0..untold.len()).filter(of_wrong).collect();
+            let mut next = if !speaks.is_empty() {
+                nearest(engine.store, &untold, speaks, &read)
+            } else if !broken.is_empty() {
                 nearest(engine.store, &untold, broken, &read)
             } else if !unvalued.is_empty() {
-                unvalued
-            } else if found {
+                let met: Vec<usize> = (unvalued.iter().copied())
+                    .filter(|&at| is_few && is_met(engine.store, untold[at].holds, &read))
+                    .collect();
+                if met.is_empty() {
+                    unvalued
+                } else {
+                    nearest(engine.store, &untold, met, &read)
+                }
+            } else if found && !is_few {
                 return model.map(Answer::Refuted);
             } else {
                 nearest(engine.store, &untold, 0..untold.len(), &read)

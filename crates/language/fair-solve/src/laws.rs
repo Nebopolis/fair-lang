@@ -86,6 +86,23 @@ impl TriggerKey {
     }
 }
 
+/// Whether some trigger of the law `law` is of heads that terms of `read` have. True
+/// of what is no law.
+pub(crate) fn is_met<K: Clone + Eq + Hash>(
+    store: &Store<K>,
+    law: TermId,
+    read: &HashSet<TermId>,
+) -> bool {
+    let Node::Forall(law) = &store.get(law).node else {
+        return true;
+    };
+    let is_read = |pattern: &TermId| {
+        let key = TriggerKey::of_term(store, *pattern);
+        key.is_none() || read.iter().any(|&t| TriggerKey::of_term(store, t) == key)
+    };
+    (law.triggers().iter()).any(|trigger| trigger.iter().all(is_read))
+}
+
 /// The most instances one question states.
 const MOST_INSTANCES: usize = 512;
 
