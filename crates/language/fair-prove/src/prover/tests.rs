@@ -1717,3 +1717,36 @@ fn a_function_is_read_by_name_for_its_own_calls_and_not_for_a_rule_that_calls_it
         assert_eq!(decision, Decision::Holds, "{}", rule.name().as_str());
     }
 }
+
+#[test]
+fn a_rule_under_a_recursive_function_reads_result_as_the_call_at_its_inputs() {
+    let text = "# fair\n\
+        fn put(one: int, rest: list[int]) → list[int]\n\
+        \x20\x20| @a, [@b, ...@more] when a > 0 ∧ b > 0 → [a + b] ++ more\n\
+        \x20\x20| _, _ → [one] ++ rest\n\
+        fn joined(all: list[int]) → list[int]\n\
+        \x20\x20| [] → []\n\
+        \x20\x20| [@one, ...@rest] → put(one, joined(rest))\n\
+        \x20\x20rule r_rest_is_joined must when result = all then (\n\
+        \x20\x20\x20\x20match all | [] → true | [_, ...@more] → joined(more) = more\n\
+        \x20\x20)\n\
+        \x20\x20rule r_one_more_is_put must when result = all then (\n\
+        \x20\x20\x20\x20∀ a ∈ int · joined([a] ++ all) = put(a, all)\n\
+        \x20\x20)\n\
+        \x20\x20rule r_one_more_is_kept must when result = all then (\n\
+        \x20\x20\x20\x20∀ a ∈ int · joined([a] ++ all) = [a] ++ all\n\
+        \x20\x20)\n";
+    let design = fixture::design(&[("a/x.fair", text)]);
+    let prover = Prover::over(&design.interpreted);
+    let decisions: Vec<Decision> = (design.model().declared_by_design::<kind::Rule>())
+        .map(|rule| {
+            let under = rule.for_inputs().expect("each stands under a function");
+            let decided = prover.decide(Goal::from(ForInputs::from(under)));
+            decided.expect("each decides cleanly").decision()
+        })
+        .collect();
+    assert_eq!(
+        decisions,
+        [Decision::Holds, Decision::Holds, Decision::Breaks]
+    );
+}
