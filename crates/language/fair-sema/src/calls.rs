@@ -21,14 +21,17 @@ use fair_core_ids::{Layered, NoIds};
 use fair_lang_derive::{Group, Layers};
 use fair_types::SignedFiles;
 
+/// What each caller calls, with where.
+pub(crate) type CallsMade = BTreeMap<Caller, Vec<(Caller, Span)>>;
+
 /// One layer's calls: what each caller of the layer calls, with where,
 /// and each set of effects that call each other, an error.
 #[derive(Clone, Debug, Default, Diagnosed)]
 pub(crate) struct CallEdges {
-    calls: BTreeMap<Caller, Vec<(Caller, Span)>>,
+    calls: CallsMade,
     /// Of `calls`, those a function's or a definition's body makes, which
     /// give its value, and no rule or attribute under it.
-    giving: BTreeMap<Caller, Vec<(Caller, Span)>>,
+    giving: CallsMade,
     loops: Vec<Reported>,
 }
 
@@ -189,10 +192,7 @@ impl Calls {
     /// `giving` a function's or a definition's value.
     pub(crate) fn typed(
         mut calls: Calls,
-        (made, giving): (
-            BTreeMap<Caller, Vec<(Caller, Span)>>,
-            BTreeMap<Caller, Vec<(Caller, Span)>>,
-        ),
+        (made, giving): (CallsMade, CallsMade),
         signed: &SignedFiles,
     ) -> Calls {
         calls.0.own_mut().giving = giving;

@@ -21,7 +21,7 @@ use fair_types::fit::Coercion;
 use fair_types::read::Reader;
 
 use crate::HasTypes;
-use crate::calls::{Caller, Calls, PreCalls};
+use crate::calls::{Caller, Calls, CallsMade, PreCalls};
 use crate::flow::FlowLines;
 use crate::form::reads::RuleReads;
 use crate::form::shaped::Form;
@@ -313,9 +313,9 @@ pub struct Elaborating<K> {
     vocab: Arc<Vocab>,
     std_calls: Calls,
     bodies: Bodies,
-    made: BTreeMap<Caller, Vec<(Caller, Span)>>,
+    made: CallsMade,
     /// Of `made`, the calls of the bodies of functions and definitions.
-    giving: BTreeMap<Caller, Vec<(Caller, Span)>>,
+    giving: CallsMade,
     failed_pats: Vec<(NodeRef, Reported)>,
     kind: PhantomData<K>,
 }
