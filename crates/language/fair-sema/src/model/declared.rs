@@ -1459,19 +1459,31 @@ impl Declared<'_, kind::RoutineDecl> {
         }
     }
 
-    /// How many parameters it has, and each call that its value and its `do`
-    /// list make, with what of them each argument is.
+    /// Each call that its value and its `do` list make, with what of its
+    /// parameters each hands on.
     #[must_use]
-    pub fn recursion_calls(&self) -> (usize, Vec<RecursionCall>) {
+    pub fn recursion_calls(&self) -> Vec<RecursionCall> {
         let bodies = self.model.bodies();
         let value = Callable::of(self.sym).and_then(|of| bodies.sound(of));
         let does = Doer::of(self.sym).and_then(|of| bodies.sound(of));
-        let value = value.map(|opened| (opened.params().len(), opened.recursion_calls()));
-        let does = does.map(|opened| (opened.params().len(), opened.recursion_calls()));
-        let (of_value, mut calls) = value.unwrap_or_default();
-        let (of_does, made) = does.unwrap_or_default();
-        calls.extend(made);
-        (of_value.max(of_does), calls)
+        let mut calls = value.map_or_else(Vec::new, |opened| opened.recursion_calls());
+        calls.extend(does.into_iter().flat_map(|opened| opened.recursion_calls()));
+        calls
+    }
+
+    /// Whether the type of its parameter at `at` keeps it at or above some
+    /// number.
+    #[must_use]
+    pub fn keeps_above(&self, at: usize) -> bool {
+        let bodies = self.model.bodies();
+        let value = Callable::of(self.sym).and_then(|of| bodies.sound(of));
+        let does = Doer::of(self.sym).and_then(|of| bodies.sound(of));
+        let params = (value.map(|opened| opened.params())).or(does.map(|opened| opened.params()));
+        let asks = (params.iter().filter_map(|params| params.get(at)))
+            .flat_map(|param| self.model.signed().asks(param.ty()));
+        asks.filter(|ask| ask.path.is_empty())
+            .filter_map(|ask| bodies.sound(ask.refine))
+            .any(|cond| (cond.itself()).is_some_and(|itself| cond.root().keeps_above(itself)))
     }
 
     /// Whether some rule of the design's own stands under it, as a

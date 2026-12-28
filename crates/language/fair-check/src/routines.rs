@@ -1,8 +1,6 @@
-//! What a function's or an effect's own body owes its signature: a
-//! function that calls itself passes on the rest of one list parameter,
-//! so each call is on a shorter list and the calls end, an effect's rules
-//! and calls write only places its `writes` names, and one machine serves
-//! each op.
+//! What a function's or an effect's own body owes its signature: the calls
+//! of a function that calls itself end, an effect's rules and calls write
+//! only places its `writes` names, and one machine serves each op.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,6 +11,7 @@ use fair_sema::term::{ArgRelation, RecursionCall};
 use fair_types::codes::TypesCode;
 
 use crate::check::Report;
+use crate::ends::{self, Held};
 use crate::finding::Found;
 use crate::layer::Cx;
 use crate::within::Subject;
@@ -48,8 +47,8 @@ pub(crate) enum Owed {
     },
     /// An effect that writes a var no step of its folder changes.
     Unwritable { var: NodePath },
-    /// A call of a function or a definition on itself that passes on no
-    /// list's rest.
+    /// A call of a chain that comes back to its function with no parameter
+    /// less than it was.
     Recursion { of: CitedText<Cited> },
     /// A rule of an effect that states an after-value its `writes` omits.
     Writes { place: CitedText<Cited> },
@@ -110,7 +109,7 @@ fair_base::words!(Owed: fair_deliver::FindingCites {
     ],
     Owed::Recursion { of } => [
         then(of),
-        " recurses here without passing a strictly smaller subterm of a parameter, so the calls need not end",
+        " comes back to itself through this call with no parameter less than it was, so the calls need not end: hand on a part of one, or a lesser number where its type has a least one",
     ],
     Owed::Writes { place } => [
         "this rule states what ", then(place), " holds after the effect, which its `writes` omits",
@@ -436,33 +435,7 @@ pub(crate) fn check(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     }
 }
 
-/// One call edge inside a recursive strongly connected component.
-struct SccEdge {
-    from: usize,
-    to: usize,
-    at: fair_syntax::NodeRef,
-    owner: Routine,
-    flows: Vec<(usize, usize, ArgRelation)>,
-}
-
-impl SccEdge {
-    /// Strongest structural relation between parameter `src` of `from` and
-    /// argument `dst` of `to`, if any.
-    fn relation(&self, src: usize, dst: usize) -> Option<ArgRelation> {
-        let mut found = None;
-        for &(s, d, rel) in &self.flows {
-            if s == src && d == dst {
-                if rel == ArgRelation::Strict {
-                    return Some(ArgRelation::Strict);
-                }
-                found = Some(ArgRelation::Equal);
-            }
-        }
-        found
-    }
-}
-
-/// A call one routine makes of another, with how its arguments flow.
+/// A call one routine makes of another.
 struct Leads {
     from: Routine,
     to: Routine,
@@ -492,9 +465,8 @@ fn around_cycles(calls: impl Iterator<Item = (Routine, Routine)>) -> BTreeSet<Ro
     }
 }
 
-/// Checks that each cycle of calls between functions, effects and definitions
-/// passes a part of a parameter on. A call of an op on a value of its interface
-/// leads to the definition of each provider.
+/// Checks that the calls between functions, effects and definitions end. A call
+/// of an op on a value of its interface leads to the definition of each provider.
 fn check_recursions(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     let functions = (cx.declared::<kind::Fn>()).map(Declared::<kind::RoutineDecl>::from);
     let effects = (cx.declared_by_design::<kind::Effect>()).map(Declared::from);
@@ -510,12 +482,9 @@ fn check_recursions(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
             provided.entry(op.id()).or_default().push(of);
         }
     }
-    let mut arities = BTreeMap::new();
     let mut calls = Vec::new();
     for (&from, decl) in &decls {
-        let (arity, made) = decl.recursion_calls();
-        arities.insert(from, arity);
-        for call in made {
+        for call in decl.recursion_calls() {
             let to = match call.callee.of_any_provider() {
                 Some(op) => provided.get(&op).cloned().unwrap_or_default(),
                 None => Routine::of(call.callee.symbol()).into_iter().collect(),
@@ -531,277 +500,25 @@ fn check_recursions(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     let said = around_cycles(by_effects.map(|one| (one.from, one.to)));
     calls
         .retain(|one| !(one.is_by_effects() && said.contains(&one.from) && said.contains(&one.to)));
-    let members = around_cycles(calls.iter().map(|one| (one.from, one.to)));
-    let index: BTreeMap<Routine, usize> = members.iter().copied().zip(0..).collect();
-    let arities: Vec<usize> = members.iter().map(|of| arities[of]).collect();
-    let edges = calls.into_iter().filter_map(|one| {
-        Some(SccEdge {
-            from: *index.get(&one.from)?,
-            to: *index.get(&one.to)?,
-            at: one.call.at,
-            owner: one.from,
-            flows: one.call.flows,
+    let (ats, calls): (Vec<_>, Vec<_>) = (calls.into_iter())
+        .map(|one| {
+            let (from, to) = (one.from, one.to);
+            let keeps_above = |at| decls.get(&to).is_some_and(|to| to.keeps_above(at));
+            let held = |((from, at), how)| {
+                let held = match how {
+                    ArgRelation::Equal => Held::Same,
+                    ArgRelation::Strict => Held::Less,
+                    ArgRelation::Below if keeps_above(at) => Held::Less,
+                    ArgRelation::Below => return None,
+                };
+                Some(((from, at), held))
+            };
+            let hands_on = one.call.hands_on.into_iter().filter_map(held).collect();
+            (one.call.at, ends::Call { from, to, hands_on })
         })
-    });
-    check_scc(members.len(), &arities, edges.collect(), &decls, out);
-}
-
-/// Checks each active sub-SCC formed by `edges` and reports `Owed::Recursion`
-/// on calls that fail structural termination.
-fn check_scc(
-    n: usize,
-    arities: &[usize],
-    edges: Vec<SccEdge>,
-    decls: &BTreeMap<Routine, Declared<'_, kind::RoutineDecl>>,
-    out: &mut Report<'_, '_>,
-) {
-    let mut adj = vec![Vec::new(); n];
-    for e in &edges {
-        adj[e.from].push(e.to);
+        .unzip();
+    for at in ends::endless(&calls) {
+        let of = decls[&calls[at].from].said();
+        out.say((ats[at], Subject::WHOLE), &Owed::Recursion { of });
     }
-    let cyclic_edges: Vec<SccEdge> = edges
-        .into_iter()
-        .filter(|e| e.from == e.to || reaches(n, &adj, e.to, e.from))
-        .collect();
-    if cyclic_edges.is_empty() {
-        return;
-    }
-    let mut active_adj = vec![Vec::new(); n];
-    for e in &cyclic_edges {
-        active_adj[e.from].push(e.to);
-    }
-    let mut visited = vec![false; n];
-    for start in 0..n {
-        if visited[start] || active_adj[start].is_empty() {
-            continue;
-        }
-        let mut sub_nodes = Vec::new();
-        for (other, seen) in visited.iter_mut().enumerate() {
-            if other == start
-                || (reaches(n, &active_adj, start, other) && reaches(n, &active_adj, other, start))
-            {
-                *seen = true;
-                sub_nodes.push(other);
-            }
-        }
-        let sub_index: BTreeMap<usize, usize> = sub_nodes
-            .iter()
-            .enumerate()
-            .map(|(i, &old)| (old, i))
-            .collect();
-        let sub_arities: Vec<usize> = sub_nodes.iter().map(|&old| arities[old]).collect();
-        let sub_edges: Vec<SccEdge> = cyclic_edges
-            .iter()
-            .filter_map(|e| {
-                let (&from, &to) = (sub_index.get(&e.from)?, sub_index.get(&e.to)?);
-                Some(SccEdge {
-                    from,
-                    to,
-                    at: e.at,
-                    owner: e.owner,
-                    flows: e.flows.clone(),
-                })
-            })
-            .collect();
-        if sub_edges.is_empty() || scc_terminates(sub_nodes.len(), &sub_arities, &sub_edges) {
-            continue;
-        }
-        let bad: Vec<&SccEdge> = if sub_nodes.len() == 1 {
-            let non_strict: Vec<&SccEdge> = sub_edges
-                .iter()
-                .filter(|e| {
-                    !e.flows
-                        .iter()
-                        .any(|&(src, dst, rel)| src == dst && rel == ArgRelation::Strict)
-                })
-                .collect();
-            if non_strict.is_empty() {
-                sub_edges.iter().collect()
-            } else {
-                non_strict
-            }
-        } else {
-            let non_strict: Vec<&SccEdge> = sub_edges
-                .iter()
-                .filter(|e| {
-                    !e.flows
-                        .iter()
-                        .any(|&(_, _, rel)| rel == ArgRelation::Strict)
-                })
-                .collect();
-            if non_strict.is_empty() {
-                sub_edges.iter().collect()
-            } else {
-                non_strict
-            }
-        };
-        for edge in bad {
-            if let Some(decl) = decls.get(&edge.owner) {
-                let of = decl.said();
-                out.say((edge.at, Subject::WHOLE), &Owed::Recursion { of });
-            }
-        }
-    }
-}
-
-fn reaches(n: usize, adj: &[Vec<usize>], start: usize, target: usize) -> bool {
-    let mut seen = vec![false; n];
-    let mut stack = vec![start];
-    while let Some(u) = stack.pop() {
-        if u == target {
-            return true;
-        }
-        if seen[u] {
-            continue;
-        }
-        seen[u] = true;
-        for &v in &adj[u] {
-            if !seen[v] {
-                stack.push(v);
-            }
-        }
-    }
-    false
-}
-
-/// Whether there exists a per-callable parameter index `chosen[u]` such that
-/// every call edge `(u -> v)` in `edges` preserves `chosen[u] >= chosen[v]`
-/// structurally and no cycle consists solely of `Equal` edges.
-fn scc_terminates(n: usize, arities: &[usize], edges: &[SccEdge]) -> bool {
-    let mut candidates: Vec<Vec<usize>> = Vec::with_capacity(n);
-    for (u, &arity) in arities.iter().enumerate() {
-        let mut cands = Vec::new();
-        for p in 0..arity {
-            let covers_all = edges
-                .iter()
-                .filter(|e| e.from == u)
-                .all(|e| e.flows.iter().any(|&(src, _, _)| src == p));
-            if covers_all {
-                cands.push(p);
-            }
-        }
-        if cands.is_empty() {
-            return false;
-        }
-        candidates.push(cands);
-    }
-    // A parameter that some call hands nothing on from, or takes nothing for,
-    // is no choice, whatever the others are.
-    loop {
-        let before: usize = candidates.iter().map(Vec::len).sum();
-        for e in edges {
-            let to = candidates[e.to].clone();
-            candidates[e.from].retain(|&p| to.iter().any(|&q| e.relation(p, q).is_some()));
-            let from = candidates[e.from].clone();
-            candidates[e.to].retain(|&q| from.iter().any(|&p| e.relation(p, q).is_some()));
-        }
-        if candidates.iter().any(Vec::is_empty) {
-            return false;
-        }
-        if candidates.iter().map(Vec::len).sum::<usize>() == before {
-            break;
-        }
-    }
-    let order = joined_order(n, edges);
-    let mut chosen = vec![None; n];
-    let mut budget = MOST_CHOICES;
-    assign_params(&order, &candidates, edges, &mut chosen, &mut budget)
-}
-
-/// The most choices of a parameter one group of functions is tried at.
-const MOST_CHOICES: usize = 1 << 14;
-
-/// The functions of a group, each after one that calls it or that it calls,
-/// so a choice is held to the ones before it whatever order the design
-/// declares them in.
-fn joined_order(n: usize, edges: &[SccEdge]) -> Vec<usize> {
-    let mut order = Vec::with_capacity(n);
-    for start in 0..n {
-        if order.contains(&start) {
-            continue;
-        }
-        let mut at = order.len();
-        order.push(start);
-        while let Some(&u) = order.get(at) {
-            at += 1;
-            for e in edges {
-                for (one, other) in [(e.from, e.to), (e.to, e.from)] {
-                    if one == u && !order.contains(&other) {
-                        order.push(other);
-                    }
-                }
-            }
-        }
-    }
-    order
-}
-
-/// Whether the functions of `order` can each be given one of their
-/// `candidates` beside those `chosen`.
-fn assign_params(
-    order: &[usize],
-    candidates: &[Vec<usize>],
-    edges: &[SccEdge],
-    chosen: &mut [Option<usize>],
-    budget: &mut usize,
-) -> bool {
-    let Some((&u, rest)) = order.split_first() else {
-        return true;
-    };
-    for &p in &candidates[u] {
-        if *budget == 0 {
-            return false;
-        }
-        *budget -= 1;
-        chosen[u] = Some(p);
-        let ok = edges.iter().filter(|e| e.from == u || e.to == u).all(|e| {
-            match (chosen[e.from], chosen[e.to]) {
-                (Some(from), Some(to)) => e.relation(from, to).is_some(),
-                (None, _) | (_, None) => true,
-            }
-        });
-        if ok
-            && equal_edges_acyclic(edges, chosen)
-            && assign_params(rest, candidates, edges, chosen, budget)
-        {
-            return true;
-        }
-    }
-    chosen[u] = None;
-    false
-}
-
-/// Whether the subgraph of `Equal`-only call edges between the functions
-/// `chosen` gives a parameter is a DAG.
-fn equal_edges_acyclic(edges: &[SccEdge], chosen: &[Option<usize>]) -> bool {
-    let n = chosen.len();
-    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
-    for e in edges {
-        if let (Some(from), Some(to)) = (chosen[e.from], chosen[e.to])
-            && e.relation(from, to) == Some(ArgRelation::Equal)
-        {
-            adj[e.from].push(e.to);
-        }
-    }
-    let mut state = vec![0u8; n];
-    for start in 0..n {
-        if state[start] != 0 {
-            continue;
-        }
-        if has_cycle(start, &adj, &mut state) {
-            return false;
-        }
-    }
-    true
-}
-
-fn has_cycle(u: usize, adj: &[Vec<usize>], state: &mut [u8]) -> bool {
-    state[u] = 1;
-    for &v in &adj[u] {
-        if state[v] == 1 || (state[v] == 0 && has_cycle(v, adj, state)) {
-            return true;
-        }
-    }
-    state[u] = 2;
-    false
 }

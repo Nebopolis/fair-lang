@@ -29,7 +29,7 @@ use crate::forms::{
     LocalBinding, LocalId, LocalRoot, MemberIn, Operation, Pat, PatId, Place, PlaceRoot, TermId,
     Test, Undecided, Version, Viewed, Written, conjuncts_of, equated_of, refers_of,
 };
-use crate::ops::{Binding, Logic, Modal, SetMade, TemporalOp};
+use crate::ops::{Arith, Binding, Logic, Modal, Ordered, SetMade, TemporalOp};
 use crate::{Op, ReadDepth};
 
 mod lookup;
@@ -1826,24 +1826,6 @@ impl<'b> TermRef<'b> {
         (calls, primed)
     }
 
-    /// The node of each call on `own` under `self` that passes, for none of
-    /// `params`, a strict structural subterm of that parameter.
-    /// A body whose root is a free choice calls nothing.
-    #[must_use]
-    pub fn unshortened_recursions(self, own: Callee, params: &[LocalRef<'b>]) -> Vec<NodeRef> {
-        self.recursion_calls(params)
-            .into_iter()
-            .filter(|call| {
-                call.callee == own
-                    && !call
-                        .flows
-                        .iter()
-                        .any(|&(src, dst, rel)| src == dst && rel == ArgRelation::Strict)
-            })
-            .map(|call| call.at)
-            .collect()
-    }
-
     /// Every call under `self` (none when `self`'s root is a free choice) paired
     /// with structural subterm and equality flows from `params` into its arguments.
     #[must_use]
@@ -1854,77 +1836,53 @@ impl<'b> TermRef<'b> {
         ) {
             return Vec::new();
         }
-        let mut strict_parent: BTreeMap<LocalId, BTreeSet<LocalId>> = BTreeMap::new();
-        let mut equal_parent: BTreeMap<LocalId, BTreeSet<LocalId>> = BTreeMap::new();
+        let mut takes = Takes::default();
         for t in self.descendants() {
             match t.raw_kind() {
                 Form::Match(subjects, arms) => {
-                    for arm in arms {
-                        for (subject, pat) in subjects.iter().zip(&arm.pats) {
-                            if let Some((root, projected)) = rooted_local(self.body, *subject) {
-                                record_pat_subterms(
-                                    self.body,
-                                    *pat,
-                                    root,
-                                    projected,
-                                    &mut strict_parent,
-                                    &mut equal_parent,
-                                );
-                            }
-                        }
+                    for (subject, pat) in arms.iter().flat_map(|arm| subjects.iter().zip(&arm.pats))
+                    {
+                        takes.matched(self.body, *subject, *pat);
                     }
                 }
                 Form::Takes(pairs) => {
                     for (subject, pat) in pairs {
-                        if let Some((root, projected)) = rooted_local(self.body, *subject) {
-                            record_pat_subterms(
-                                self.body,
-                                *pat,
-                                root,
-                                projected,
-                                &mut strict_parent,
-                                &mut equal_parent,
-                            );
-                        }
+                        takes.matched(self.body, *subject, *pat);
                     }
                 }
                 Form::Binder(
                     Binder::Value { vars, over, .. } | Binder::ByKeys { vars, over, .. },
                 ) => {
                     if let Domain::Collection(coll) = over
-                        && let Some((root, _)) = rooted_local(self.body, *coll)
+                        && let Some((root, held)) = local_of(self.body, *coll)
                     {
                         for &var in vars {
-                            strict_parent.entry(var).or_default().insert(root);
+                            takes.note(var, root, held.then(ArgRelation::Strict));
                         }
                     }
                 }
                 _ => {}
             }
         }
-        let param_index: BTreeMap<LocalId, usize> = params
-            .iter()
-            .enumerate()
-            .map(|(idx, param)| (param.id, idx))
-            .collect();
-        let parents = SubtermParents {
-            param_index: &param_index,
-            strict: &strict_parent,
-            equal: &equal_parent,
-        };
         self.calls()
             .map(|call| {
-                let mut flows = Vec::new();
-                for (arg_idx, arg) in call.args().enumerate() {
-                    let Some((local, projected)) = rooted_local(self.body, arg.id) else {
+                let mut hands_on = HandsOn::new();
+                for (at, arg) in call.args().enumerate() {
+                    let Some(arg) = local_of(self.body, arg.id) else {
                         continue;
                     };
-                    collect_param_flows(local, projected, arg_idx, &parents, &mut flows);
+                    for (local, held) in takes.of(arg) {
+                        if let Some(param) = params.iter().position(|param| param.id == local) {
+                            // Where it takes the parameter in more than one way, which is not known.
+                            let least = hands_on.entry((param, at)).or_insert(held);
+                            *least = held.min(*least);
+                        }
+                    }
                 }
                 RecursionCall {
                     callee: call.callee,
                     at: call.term.at(),
-                    flows,
+                    hands_on,
                 }
             })
             .collect()
@@ -2299,6 +2257,42 @@ impl<'b> TermRef<'b> {
         Some((self.body.term(*elem), self.body.term(*held)))
     }
 
+    /// Whether the term is a number written out that is more than 0.
+    fn is_written_above_zero(self) -> bool {
+        let Form::Known(Written::Number(number)) = self.same_value().raw_kind() else {
+            return false;
+        };
+        number.value.digits() > 0
+    }
+
+    /// Whether the term, which holds, keeps the number `of` at or above one
+    /// written out.
+    #[must_use]
+    pub fn keeps_above(self, of: LocalRef<'_>) -> bool {
+        let written = |id: TermId| {
+            matches!(
+                self.body.term(id).same_value().raw_kind(),
+                Form::Known(Written::Number(_))
+            )
+        };
+        let is = |id: TermId| self.body.term(id).is_read_of(of);
+        match self.raw_kind() {
+            Form::Op(Operation::Logic(Logic::And, sides)) => {
+                (sides.iter()).any(|side| self.body.term(*side).keeps_above(of))
+            }
+            Form::Op(Operation::Order(op, _, [left, right])) => match op {
+                Ordered::Greater | Ordered::AtLeast => is(*left) && written(*right),
+                Ordered::Less | Ordered::AtMost => written(*left) && is(*right),
+            },
+            Form::Op(Operation::Member {
+                elem,
+                of: MemberIn::Range(range),
+                ..
+            }) => is(*elem) && written(range.low),
+            _ => false,
+        }
+    }
+
     /// The type the term is of, and each type its form names, such as the one a binder
     /// ranges over.
     #[must_use]
@@ -2324,163 +2318,148 @@ impl LawOperands<'_> {
 }
 
 /// How a call argument relates structurally to a caller parameter.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum ArgRelation {
+    /// Structurally equal to the parameter (the parameter itself or an alias).
+    Equal,
+    /// A number less than the parameter, or than a part of it, by a number written out.
+    Below,
     /// Strictly smaller than the parameter (field, destructured payload, list
     /// element/tail, or binder element over the parameter or its fields).
     Strict,
-    /// Structurally equal to the parameter (the parameter itself or an alias).
-    Equal,
 }
 
-/// One call within a body paired with its parameter-to-argument structural flows.
+impl ArgRelation {
+    /// How a value stands to a third where it stands so to a second, and the
+    /// second stands to the third as `next` says. A number has no parts, so
+    /// what is below a part is below it still.
+    #[must_use]
+    pub fn then(self, next: ArgRelation) -> ArgRelation {
+        match (self, next) {
+            (ArgRelation::Below, _) | (_, ArgRelation::Below) => ArgRelation::Below,
+            (ArgRelation::Equal | ArgRelation::Strict, _) => self.max(next),
+        }
+    }
+}
+
+/// What a call hands on: of a parameter of the caller and one of the function
+/// called, each by its place, what the second takes of the first.
+pub type HandsOn = BTreeMap<(usize, usize), ArgRelation>;
+
+/// One call within a body, with what of the body's parameters it hands on.
 #[derive(Clone, Debug)]
 pub struct RecursionCall {
     /// The called routine.
     pub callee: Callee,
     /// Source node of the call expression.
     pub at: NodeRef,
-    /// Structural relations `(caller_param_idx, callee_arg_idx, relation)`.
-    pub flows: Vec<(usize, usize, ArgRelation)>,
+    /// What it hands on of the parameters.
+    pub hands_on: HandsOn,
 }
 
-/// Walks down coercions, narrowings, field projections, and list-element reads
-/// to find a root `LocalId`, returning `(local, projected)` where `projected`
-/// is true if at least one strict structural projection step was taken.
-fn rooted_local(body: &Terms, mut term: TermId) -> Option<(LocalId, bool)> {
-    let mut projected = false;
+/// The local that `term` is, is a part of or is below, and which of these.
+fn local_of(body: &Terms, mut term: TermId) -> Option<(LocalId, ArgRelation)> {
+    let mut held = ArgRelation::Equal;
     loop {
         let kind = &body.arena.get(term.0).kind;
         if let Some(inner) = kind.same_value() {
             term = inner;
             continue;
         }
-        match kind {
-            Form::Local(local) => return Some((*local, projected)),
-            Form::Op(Operation::Field(_, inner) | Operation::ArmField(_, inner)) => {
-                projected = true;
-                term = *inner;
-            }
-            Form::Computed(Op::First | Op::Nth, _, args) if !args.is_empty() => {
-                projected = true;
-                term = args[0];
+        let (of, how) = match kind {
+            Form::Local(local) => return Some((*local, held)),
+            Form::Op(
+                Operation::Field(_, of) | Operation::ArmField(_, of) | Operation::TupleIndex(_, of),
+            ) => (*of, ArgRelation::Strict),
+            Form::Computed(Op::First | Op::Nth, _, args) => (*args.first()?, ArgRelation::Strict),
+            Form::Op(Operation::Arith(Arith::Sub, _, [from, less]))
+                if body.term(*less).is_written_above_zero() =>
+            {
+                (*from, ArgRelation::Below)
             }
             _ => return None,
-        }
+        };
+        held = held.then(how);
+        term = of;
     }
 }
 
-/// Records every local bound inside `pat` as either strictly smaller than or
-/// equal to `root`, depending on `strict` and the pattern destructuring depth.
-fn record_pat_subterms(
-    body: &Terms,
-    pat: PatId,
-    root: LocalId,
-    strict: bool,
-    strict_parent: &mut BTreeMap<LocalId, BTreeSet<LocalId>>,
-    equal_parent: &mut BTreeMap<LocalId, BTreeSet<LocalId>>,
-) {
-    match &body.pats.get(pat.0).kind {
-        Pat::Wild | Pat::Error(_) => {}
-        Pat::Bind(local) => {
-            if strict {
-                strict_parent.entry(*local).or_default().insert(root);
-            } else {
-                equal_parent.entry(*local).or_default().insert(root);
-            }
-        }
-        Pat::Any(pats) => {
-            for &inner in pats {
-                record_pat_subterms(body, inner, root, strict, strict_parent, equal_parent);
-            }
-        }
-        Pat::Test(test, _) => match test {
-            Test::Arm(_, fields) => {
-                for &(_, field_pat) in fields {
-                    record_pat_subterms(body, field_pat, root, true, strict_parent, equal_parent);
-                }
-            }
-            Test::List(heads, rest) => {
-                for &head in heads {
-                    record_pat_subterms(body, head, root, true, strict_parent, equal_parent);
-                }
-                if let Some(rest) = rest {
-                    record_pat_subterms(
-                        body,
-                        *rest,
-                        root,
-                        strict || !heads.is_empty(),
-                        strict_parent,
-                        equal_parent,
-                    );
-                }
-            }
-            Test::Tuple(elems) => {
-                for &elem in elems {
-                    record_pat_subterms(body, elem, root, true, strict_parent, equal_parent);
-                }
-            }
-            Test::InType(Some(local), _) => {
-                if strict {
-                    strict_parent.entry(*local).or_default().insert(root);
-                } else {
-                    equal_parent.entry(*local).or_default().insert(root);
-                }
-            }
-            Test::Value(_) | Test::Written(_) | Test::Number(..) | Test::InType(None, _) => {}
-        },
+/// What each local of a body takes of others, by the patterns that bind it.
+#[derive(Default)]
+struct Takes(BTreeMap<LocalId, BTreeSet<(LocalId, ArgRelation)>>);
+
+impl Takes {
+    fn note(&mut self, local: LocalId, root: LocalId, held: ArgRelation) {
+        self.0.entry(local).or_default().insert((root, held));
     }
-}
 
-/// Maps from locals to parameter indices and strict/equal structural parents.
-struct SubtermParents<'a> {
-    param_index: &'a BTreeMap<LocalId, usize>,
-    strict: &'a BTreeMap<LocalId, BTreeSet<LocalId>>,
-    equal: &'a BTreeMap<LocalId, BTreeSet<LocalId>>,
-}
-
-/// Walks parent subterm/alias edges backwards from `start` to find every
-/// parameter reachable as `Strict` or `Equal`, appending flows for `arg_idx`.
-fn collect_param_flows(
-    start: LocalId,
-    projected: bool,
-    arg_idx: usize,
-    parents: &SubtermParents<'_>,
-    flows: &mut Vec<(usize, usize, ArgRelation)>,
-) {
-    let mut visited: BTreeSet<(LocalId, bool)> = BTreeSet::new();
-    let mut stack = vec![(start, projected)];
-    let mut best: BTreeMap<usize, ArgRelation> = BTreeMap::new();
-    while let Some((node, is_strict)) = stack.pop() {
-        if !visited.insert((node, is_strict)) {
-            continue;
-        }
-        if let Some(&src) = parents.param_index.get(&node) {
-            let rel = if is_strict {
-                ArgRelation::Strict
-            } else {
-                ArgRelation::Equal
-            };
-            best.entry(src)
-                .and_modify(|prev| {
-                    if rel == ArgRelation::Equal {
-                        *prev = ArgRelation::Equal;
+    /// Notes what each local of `pat` takes of `subject`, each part of a pair
+    /// that the match itself puts together by itself.
+    fn matched(&mut self, body: &Terms, subject: TermId, pat: PatId) {
+        let made = body.term(subject).same_value();
+        if let Form::Op(Operation::Tuple(made)) = made.raw_kind() {
+            match &body.pats.get(pat.0).kind {
+                Pat::Test(Test::Tuple(parts), _) => {
+                    for (made, part) in made.iter().zip(parts) {
+                        self.matched(body, *made, *part);
                     }
-                })
-                .or_insert(rel);
-        }
-        if let Some(strict_parents) = parents.strict.get(&node) {
-            for &parent in strict_parents {
-                stack.push((parent, true));
+                }
+                Pat::Any(pats) => {
+                    for &pat in pats {
+                        self.matched(body, subject, pat);
+                    }
+                }
+                Pat::Wild | Pat::Bind(_) | Pat::Error(_) | Pat::Test(..) => {}
             }
-        }
-        if let Some(equal_parents) = parents.equal.get(&node) {
-            for &parent in equal_parents {
-                stack.push((parent, is_strict));
-            }
+        } else if let Some((root, held)) = local_of(body, subject) {
+            self.taken(body, pat, root, held);
         }
     }
-    for (src, rel) in best {
-        flows.push((src, arg_idx, rel));
+
+    /// Notes what each local of `pat` takes of `root`, to which what `pat`
+    /// matches stands as `held`.
+    fn taken(&mut self, body: &Terms, pat: PatId, root: LocalId, held: ArgRelation) {
+        let smaller = held.then(ArgRelation::Strict);
+        let within: Vec<(PatId, ArgRelation)> = match &body.pats.get(pat.0).kind {
+            Pat::Bind(local) | Pat::Test(Test::InType(Some(local), _), _) => {
+                self.note(*local, root, held);
+                return;
+            }
+            Pat::Any(pats) => pats.iter().map(|&pat| (pat, held)).collect(),
+            Pat::Test(Test::Tuple(parts), _) => parts.iter().map(|&pat| (pat, smaller)).collect(),
+            Pat::Test(Test::Arm(_, fields), _) => {
+                fields.iter().map(|&(_, pat)| (pat, smaller)).collect()
+            }
+            Pat::Test(Test::List(heads, rest), _) => {
+                let after = if heads.is_empty() { held } else { smaller };
+                let heads = heads.iter().map(|&pat| (pat, smaller));
+                heads.chain(rest.map(|pat| (pat, after))).collect()
+            }
+            Pat::Wild
+            | Pat::Error(_)
+            | Pat::Test(
+                Test::Value(_) | Test::Written(_) | Test::Number(..) | Test::InType(None, _),
+                _,
+            ) => Vec::new(),
+        };
+        for (pat, held) in within {
+            self.taken(body, pat, root, held);
+        }
+    }
+
+    /// Each local that what stands so to `start` takes of, `start` itself among
+    /// them.
+    fn of(&self, start: (LocalId, ArgRelation)) -> BTreeSet<(LocalId, ArgRelation)> {
+        let mut met = BTreeSet::from([start]);
+        let mut open = vec![start];
+        while let Some((local, held)) = open.pop() {
+            for &(root, how) in self.0.get(&local).into_iter().flatten() {
+                let one = (root, held.then(how));
+                if met.insert(one) {
+                    open.push(one);
+                }
+            }
+        }
+        met
     }
 }

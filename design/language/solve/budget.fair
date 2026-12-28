@@ -1,4 +1,6 @@
 # fair
+use std.num
+
 section solve_budget
 
 const default_budget: int = 20_000_000
@@ -45,6 +47,4 @@ record Budget { goal: Work, step: Work, values: Work, step_values: Work } where 
 rule r_no_work_left_stops_the_step must then ∀ b ∈ Budget · b.goal_spent() ⇒ b.spent()
 
 pub type Parts = int where self ≥ 1
-fn part_of(parts: Parts) → Work ∈ Work where (
-  self × parts ≤ default_budget ∧ default_budget < (self + 1) × parts
-)
+fn part_of(parts: Parts) → Work = num.floor(default_budget / parts)
