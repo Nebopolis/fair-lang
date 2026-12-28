@@ -38,6 +38,18 @@ use super::trial::{Trial, input_atom};
 /// What a call takes, as a message names each, with its value.
 pub type Taken<'m> = Vec<(CitedText<Cited>, ModelValue<'m>)>;
 
+/// What evaluation says of values the solver found to break a goal, where it
+/// does not show that they do.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Unconfirmed {
+    /// The goal holds with them.
+    Holds,
+    /// They are not of their types.
+    NotOfType,
+    /// It does not compute the goal with them.
+    Uncomputed,
+}
+
 /// A model a domain found, as the session reads it back.
 pub trait FoundModel<'m, W: Theory<'m>> {
     /// The value the model gives `value`, as the evaluator's; none where
@@ -492,16 +504,37 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
     /// The value the model gives each input of `of`, as a message names it, where
     /// evaluation shows that the answer `via met_by` on `of` states does not meet there
     /// what `of` promises.
-    pub fn answer_breaks_at(&mut self, of: Declared<'m, kind::CallableDecl>) -> Option<Taken<'m>> {
+    ///
+    /// # Errors
+    /// What evaluation says there instead, and the values.
+    pub fn answer_breaks_at(
+        &mut self,
+        of: Declared<'m, kind::CallableDecl>,
+    ) -> Result<Taken<'m>, (Unconfirmed, Taken<'m>)> {
         let (mut eval, mut w) = self.second();
         let meets = eval.answer_meets(of, &mut w);
-        let breaks = matches!(eval.truth_read(meets, &w), Ok(false));
-        breaks.then(|| self.inputs_of_type(of)).flatten()
+        let meets = eval.truth_read(meets, &w);
+        let Some((inputs, of_type)) = self.inputs_given(of) else {
+            return Err((Unconfirmed::Uncomputed, Taken::new()));
+        };
+        match meets {
+            _ if !of_type => Err((Unconfirmed::NotOfType, inputs)),
+            Ok(false) => Ok(inputs),
+            Ok(true) => Err((Unconfirmed::Holds, inputs)),
+            Err(_) => Err((Unconfirmed::Uncomputed, inputs)),
+        }
     }
 
     /// The value the model gives each input of `of`, where it gives each one, and one of
     /// its type.
     fn inputs_of_type(&mut self, of: Declared<'m, kind::CallableDecl>) -> Option<Taken<'m>> {
+        let (inputs, of_type) = self.inputs_given(of)?;
+        of_type.then_some(inputs)
+    }
+
+    /// The value the model gives each input of `of`, where it gives each one, and whether
+    /// evaluation shows each to be of its type.
+    fn inputs_given(&mut self, of: Declared<'m, kind::CallableDecl>) -> Option<(Taken<'m>, bool)> {
         let model = self.session.model;
         let takes = self.session.promised_call(of.id())?.takes;
         let at = model.signed().names().symbols().node(of.sym())?;
@@ -512,21 +545,19 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
             inputs.push(self.model.value(value)?);
         }
         let (mut eval, mut w) = self.second();
-        for (value, ty) in inputs.iter().zip(takes) {
+        let of_type = inputs.iter().zip(takes).all(|(value, ty)| {
             let value = Meant::known(Interim::from(value.clone()), ty);
             let in_ty = eval.of_type(&value, ty, at, &mut w);
             let in_ty = in_ty.and_then(|in_ty| in_ty.into_truth(&mut w));
             let in_ty = eval.truth_or_failed(in_ty, &mut w);
-            if !matches!(eval.truth_read(in_ty, &w), Ok(true)) {
-                return None;
-            }
-        }
+            matches!(eval.truth_read(in_ty, &w), Ok(true))
+        });
         let symbols = model.signed().names().symbols();
         let named = params.iter().zip(inputs).map(|(param, value)| {
             let named = CitedText::new().cite(symbols.path(*param));
             (named, ModelValue::new(model, value))
         });
-        Some(named.collect())
+        Some((named.collect(), of_type))
     }
 
     /// The value the model gives the first call the goal made outside a

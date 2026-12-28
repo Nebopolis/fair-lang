@@ -633,7 +633,7 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
                 .iter()
                 .find(|(_, taken)| model_read.holds(taken.holds()) == Some(true));
             let Some((by, taken)) = found else {
-                return Err(NoTerm::UNCONFIRMED);
+                return Err(NoTerm::UNREAD);
             };
             confirmed(from(&mut Reads(&mut *read), step, by.pair().state()), true)?;
             confirmed(read.guarded(taken), true)
@@ -655,7 +655,7 @@ impl<'l, 'm, 'b, 'e, 's> Machine<'l, 'm, 'b, 'e, 's> {
                 .iter()
                 .find(|(_, holds, _)| model_read.holds(holds) == Some(true));
             let Some((pair, _, each)) = found else {
-                return Err(NoTerm::UNCONFIRMED);
+                return Err(NoTerm::UNREAD);
             };
             for (taker, taken) in each {
                 let state = taker.pair().state();

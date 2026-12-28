@@ -81,6 +81,32 @@ fn an_answer_that_does_not_meet_the_contract_breaks_where_it_fails() {
 }
 
 #[test]
+fn an_undecided_goal_tells_what_the_solver_found_and_whether_it_was_evaluated() {
+    let first = "first(each s ∈ seats where s.name = name · s)";
+    let evaluated = format!(
+        "record Seat {{ name: text, id: text? }}\n\
+        fn found(name: text, seats: list[Seat]) → Seat?\n  via met_by {{ answer = match {first} | none → none | @seat → seat }}\n\
+        \x20 rule is_the_first must then match result | none → (∀ s ∈ seats · s.name ≠ name) | @seat → seat = {first}\n"
+    );
+    let at_a_few = "fn low(n: int) → int ∈ int where self < n\n\
+        rule each_is_low must then ∀ n ∈ int · ∀ k ∈ int · low(n) > k ∨ (∃ m ∈ int · m > k ∧ low(m) > n)\n";
+    let told_of: [(&str, &[&str]); 2] = [
+        (
+            &evaluated,
+            &["evaluation with them shows it holds: ", ".seats` = ["],
+        ),
+        (at_a_few, &["what is stated of every value of a type"]),
+    ];
+    for (text, parts) in told_of {
+        let (found, _) = told(text);
+        let [(_, words)] = found.as_slice() else {
+            panic!("one undecided goal, not {found:?}");
+        };
+        assert!(parts.iter().all(|part| words.contains(part)), "{words}");
+    }
+}
+
+#[test]
 fn what_reads_the_function_is_not_given_the_answer() {
     let (found, _) = told(
         "fn above(n: int) → int ∈ int where self > n\n  via met_by { answer = n + 1 }\n\

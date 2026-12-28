@@ -401,7 +401,7 @@ impl Share {
     /// That what holds with the texts read so holds of every text.
     fn shows(&self) -> Result<(), NoTerm<'static>> {
         match self.texts {
-            Texts::Sampled if self.has_text => Err(NoTerm::UNCONFIRMED),
+            Texts::Sampled if self.has_text => Err(NoTerm::LESS_STATED),
             Texts::Sampled | Texts::Read | Texts::Opaque => Ok(()),
         }
     }
