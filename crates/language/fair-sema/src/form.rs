@@ -32,13 +32,14 @@ use stands::RuleStands;
 pub(crate) struct StepLine(pub(crate) NodeRef);
 
 /// What the node that carries an attribute binds for it.
-#[derive(Clone, PartialEq, Eq, Debug, Diagnosed, Parts, MapParts)]
+#[derive(Clone, Default, PartialEq, Eq, Debug, Diagnosed, Parts, MapParts)]
 pub enum Carrier<V: Version = Kept> {
     /// A function's or an effect's parameters, in the signature's order.
     Params(Box<[V::Local]>),
     /// An op's `input`.
     Input(FormBound<V>),
     /// Nothing.
+    #[default]
     Nothing,
 }
 

@@ -1524,6 +1524,16 @@ impl<'m, W: World<'m>> Session<'m, W> {
                             same: s.equal(applied.clone(), value, t.at(), w)?,
                         }
                     }
+                    Pin::Stated => {
+                        let given: Vec<_> = args.iter().map(|(_, arg)| arg.clone()).collect();
+                        let Some(value) = s.answer_at(of, &given, w)? else {
+                            continue;
+                        };
+                        Held {
+                            says: w.truth_of(true),
+                            same: s.equal(applied.clone(), value, t.at(), w)?,
+                        }
+                    }
                     Pin::Tried(nth) => {
                         let given: Vec<_> = args.iter().map(|(_, arg)| arg.clone()).collect();
                         let Some(value) = s.tried_at((of, *nth), &given, t.ty(), w)? else {

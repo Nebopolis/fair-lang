@@ -129,6 +129,12 @@ impl<'m> AttrRef<'m> {
         }
     }
 
+    /// Whether it is `via met_by`, which states an answer of what carries it.
+    #[must_use]
+    pub fn states_an_answer(&self) -> bool {
+        self.record().id() == self.model.vocab().met_by
+    }
+
     /// Whether this `observed` attribute writes `by` and its body reads.
     #[must_use]
     pub fn observed_writes_by(&self) -> bool {

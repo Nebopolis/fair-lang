@@ -1,0 +1,135 @@
+//! What `via met_by` states: one answer that meets the contract of a function with no
+//! body. It is asked of every input, and nothing else rests on it.
+
+use super::Design;
+use crate::ledger::Row;
+use fair_base::Plainly;
+
+/// Each error and warning of `text`, its code and its words, and how many contracts the
+/// check leaves open.
+fn told(text: &str) -> (Vec<(String, String)>, usize) {
+    let design = Design::load(text);
+    let checked = design.checked();
+    let each = checked.findings().map(|shown| {
+        let words = Plainly(&shown.message()).to_string();
+        (shown.code().to_string(), words)
+    });
+    let open = checked.ledger.rows().iter().filter_map(Row::left_open);
+    (each.collect(), open.count())
+}
+
+/// The spans that cover a place, and the one that starts last, then ends first.
+const INNERMOST: &str = "record span { from: int, to: int }\n\
+    fn covers(one: span, at: int) → bool = one.from ≤ at ∧ at < one.to\n\
+    fn innermost(spans: list[span], at: int) → span? ∈ span? where (\n\
+    \x20 (self = none ⇔ (∀ one ∈ spans · ¬ covers(one, at)))\n\
+    \x20 ∧ (self ≠ none ⇒ self ∈ spans ∧ covers(self, at) ∧ (∀ one ∈ spans · covers(one, at)\n\
+    \x20   ⇒ one.from < self.from ∨ (one.from = self.from ∧ self.to ≤ one.to)))\n)\n";
+
+#[test]
+fn an_answer_that_meets_the_contract_settles_it() {
+    let (_, open) = told(INNERMOST);
+    assert_eq!(open, 1, "the check finds no answer by itself");
+    let answer = "min one ∈ spans where covers(one, at) by one.from desc by one.to";
+    let hinted = format!("{INNERMOST}  via met_by {{ answer = {answer} }}\n");
+    assert_eq!(told(&hinted), (Vec::new(), 0));
+}
+
+#[test]
+fn a_call_of_the_function_in_its_contract_reads_as_the_answer() {
+    let settled = |answer: &str| {
+        format!(
+            "fn even(n: int) → int ∈ int where even(self) = self ∧ 0 ≤ self\n\
+            \x20 via met_by {{ answer = {answer} }}\n"
+        )
+    };
+    assert_eq!(told(&settled("abs(n)")), (Vec::new(), 0));
+    let (found, _) = told(&settled("abs(n) + 1"));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "steps.breaks");
+}
+
+#[test]
+fn an_answer_that_does_not_meet_the_contract_breaks_where_it_fails() {
+    let (found, _) = told(
+        "fn above(n: int) → int\n  via met_by { answer = match n = 3 | true → 0 | false → n + 1 }\n\
+        \x20 rule is_above must then result > n\n",
+    );
+    let [(code, words)] = found.as_slice() else {
+        panic!("one break, not {found:?}");
+    };
+    assert_eq!(code, "steps.breaks");
+    assert!(
+        words.contains("the answer `via met_by` states does not meet"),
+        "{words}"
+    );
+    assert!(words.contains("`a.above.n` = 3"), "{words}");
+}
+
+#[test]
+fn what_reads_the_function_is_not_given_the_answer() {
+    let (found, _) = told(
+        "fn above(n: int) → int ∈ int where self > n\n  via met_by { answer = n + 1 }\n\
+        fn next(n: int) → int = above(n)\n  rule is_next must then result = n + 1\n",
+    );
+    let codes: Vec<_> = found.iter().map(|(code, _)| code.as_str()).collect();
+    assert_eq!(codes, ["steps.breaks"], "{found:?}");
+}
+
+#[test]
+fn what_rests_on_the_contract_shows_no_wrong_answer_of_it() {
+    // `n` is an answer of `f` only where something bounds `g` by `n`, and what bounds it
+    // here is what is asked: `f` is at least `g`.
+    for bounded in [
+        "fn g(n: int) → int ∈ int\nrule is_low must then ∀ n ∈ int · g(n) ≤ f(n)\n\
+        fn f(n: int) → int ∈ int where self ≥ g(n)\n",
+        "fn h(n: int) → int = f(n)\n  rule is_low must then result ≤ f(n)\n\
+        fn g(n: int) → int ∈ int where self ≤ h(n)\nfn f(n: int) → int ∈ int where self ≥ g(n)\n",
+        "interface shop\n  op g(n: int) → int\n\
+        rule is_low must when shop.g then answer ≤ f(this, n)\n\
+        fn f(s: shop, n: int) → int ∈ int where self ≥ s.g(n)\n",
+    ] {
+        let (found, _) = told(&format!("{bounded}  via met_by {{ answer = n }}\n"));
+        let [(code, words)] = found.as_slice() else {
+            panic!("one error of {bounded}, not {found:?}");
+        };
+        assert!(code.starts_with("steps."), "{code}: {words}");
+    }
+}
+
+#[test]
+fn an_answer_that_answers_nothing_is_an_error() {
+    let hint = |answer: &str| format!("\n  via met_by {{ answer = {answer} }}\n");
+    for (text, why) in [
+        (
+            format!("fn f(n: int) → int = n{}", hint("n")),
+            "its body gives its value",
+        ),
+        (
+            format!("fn f(n: int) → int{}", hint("n")),
+            "nothing is stated of what it gives",
+        ),
+        (
+            format!("fn f(n: int) → int ∈ int where self > n{}", hint("f(n)")),
+            "the answer rests on it",
+        ),
+        (
+            format!(
+                "fn f(n: int) → int ∈ int where self > n{}fn g(n: int) → int ∈ int where self = f(n)\n",
+                hint("g(n)")
+            ),
+            "the answer rests on it",
+        ),
+        (
+            "interface shop\n  op price(int) → int\n    via met_by { answer = 1 }\n".to_owned(),
+            "each type that provides the interface gives its own value",
+        ),
+    ] {
+        let (found, _) = told(&text);
+        let mut said = found.iter().filter(|(code, _)| code == "attrs.no_answer");
+        let Some((_, words)) = said.next() else {
+            panic!("no `attrs.no_answer` of {text}, but {found:?}");
+        };
+        assert!(words.contains(why), "{words}");
+    }
+}

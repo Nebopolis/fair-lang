@@ -1778,6 +1778,22 @@ impl<'m, W: World<'m>> Session<'m, W> {
     pub(super) fn gives_contract(&self, callee: ReadBy) -> bool {
         self.contracts == Contracts::LeftOut
             || self.env.heads().any(|head| head.gives == Some(callee))
+            || self.rests_on_what_is_asked(callee)
+    }
+
+    /// The function whose stated answer the session asks, where it asks one.
+    pub(super) fn asks_answer_of(&self) -> Option<Sym> {
+        let stated = self.pins.iter().find(|(_, pin)| *pin == Pin::Stated)?;
+        Some(Sym::from(stated.0))
+    }
+
+    /// Whether what `callee` promises is what the session asks of a stated answer, or is
+    /// shown of a body that reads the function which that is an answer of.
+    fn rests_on_what_is_asked(&self, callee: ReadBy) -> bool {
+        self.asks_answer_of().is_some_and(|of| {
+            let reads = |callee| self.model.reads_one(callee, &BTreeSet::from([of]));
+            Sym::from(callee) == of || callee.callable().is_some_and(reads)
+        })
     }
 
     /// From now on, what a call with no body gives is any value of its type:

@@ -28,8 +28,8 @@ use crate::symbols::declared::DeclAt;
 use crate::symbols::forms::FormLocal;
 use crate::symbols::reach::Vis;
 use crate::symbols::{
-    BindId, ComponentId, FormNameId, Group as _, Holder, MachineId, ModuleId, RangedId, RuleId,
-    RuleOwner, StandsIn, Sym, Symbols, VariantId,
+    BindId, ComponentId, FormNameId, Group as _, Holder, MachineId, ModuleId, RangedId, RecordId,
+    RuleId, RuleOwner, StandsIn, Sym, Symbols, VariantId,
 };
 
 /// What a design's names stand on: std's last names layer, which std's
@@ -776,6 +776,13 @@ impl DeclaredFiles {
     #[must_use]
     pub fn is_fact_mark(&self, of: Sym) -> bool {
         self.known.fact.is_some_and(|mark| mark.symbol() == of)
+    }
+
+    /// Whether `of` is the mark that states an answer of the function it stands on,
+    /// std's `met_by`, whose value is of the type the function gives.
+    #[must_use]
+    pub fn is_answer_mark(&self, of: RecordId) -> bool {
+        self.known.met_by == Some(of)
     }
 
     /// Std's `node_kind` enum, found once as std was declared.

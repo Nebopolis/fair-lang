@@ -21,6 +21,7 @@ pub fn innermost(spans: list[Written], at: int) → Written? ∈ Written? where 
     )
   )
 )
+  via met_by { answer = min one ∈ spans where covers(one, at) by one.from desc by one.to }
 
 pub record Placed { span: Written, key: NodeKey? }
 

@@ -120,6 +120,22 @@ pub opaque record Growth {
       result.class = Class.growing ⇔ self.stands(factor) ≠ Standing.limit
     )
   pub op width(self, size: Monomial) → Width
+    via met_by {
+      answer = (
+        match size.powers = {}
+        | true → Width { class = Class.fixed, unowned = false, depth = 0 }
+        | false → (
+          match (
+            max w ∈ (each f ∈ sets.keys(size.powers) · self.reads_as_wide(f))
+            by (match w.class | Class.fixed → 0 | Class.limited → 1 | Class.growing → 2)
+            by w.unowned
+            by w.depth desc
+          )
+          | none → Width { class = Class.fixed, unowned = false, depth = 0 }
+          | @widest → widest
+        )
+      )
+    }
     rule the_widest_factor_says_the_width must then (
       match size.powers = {}
       | true → result = Width { class = Class.fixed, unowned = false, depth = 0 }

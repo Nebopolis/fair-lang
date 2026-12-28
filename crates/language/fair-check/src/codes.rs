@@ -161,6 +161,9 @@ pub(crate) enum AttrsCode {
     /// A rule `via holds_by` names that shows nothing of what carries it.
     #[codes(code = "no_reason", severity = Error)]
     NoReason,
+    /// A `via met_by` that states no answer of what carries it.
+    #[codes(code = "no_answer", severity = Error)]
+    NoAnswer,
 }
 
 /// The codes of the `model` kind: rules over the model's declarations,

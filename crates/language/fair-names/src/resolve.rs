@@ -97,6 +97,8 @@ pub(crate) struct Known {
     pub(crate) process_events: Cases<ProcessEvent>,
     /// The mark of a rule that is a fact of the outside world.
     pub(crate) fact: Option<RecordId>,
+    /// The mark that states an answer of the function it stands on.
+    pub(crate) met_by: Option<RecordId>,
 }
 
 impl NameTables {
@@ -122,6 +124,7 @@ impl NameTables {
             node_kinds: Cases::<NodeKind>::find(&names.symbols, &names.marks)?,
             process_events: Cases::<ProcessEvent>::find(&names.symbols, &names.marks)?,
             fact: (names.marks.syms("fact").iter()).find_map(|sym| RecordId::of(*sym)),
+            met_by: (names.marks.syms("met_by").iter()).find_map(|sym| RecordId::of(*sym)),
         });
         let left = names.settle(files, work, &known);
         Ok((names, known, modules, left))

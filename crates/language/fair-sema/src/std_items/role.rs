@@ -292,4 +292,10 @@ pub(crate) enum InterpRole {
     /// Those rules.
     #[role(field)]
     HoldsByRules,
+    /// The mark of a function with no body that states one answer that meets its contract.
+    #[role(record)]
+    MetBy,
+    /// That answer.
+    #[role(field)]
+    MetByAnswer,
 }

@@ -170,6 +170,10 @@ pub struct Vocab {
     pub(crate) holds_by: RecordId,
     /// Those rules.
     pub(crate) holds_by_rules: FieldId,
+    /// The mark of what states one answer that meets its contract.
+    pub(crate) met_by: RecordId,
+    /// That answer.
+    pub(crate) met_by_answer: FieldId,
     /// The optional mark of a fact the world decides.
     pub(crate) observed: Option<RecordId>,
     /// The optional channel field of `observed`.
@@ -267,6 +271,8 @@ impl Vocab {
             upto_size: InterpRole::upto_size(&interp),
             holds_by: InterpRole::holds_by(&interp),
             holds_by_rules: InterpRole::holds_by_rules(&interp),
+            met_by: InterpRole::met_by(&interp),
+            met_by_answer: InterpRole::met_by_answer(&interp),
             observed: ModelRole::observed(&model),
             observed_by: ModelRole::observed_by(&model),
             observed_of: ModelRole::observed_of(&model),

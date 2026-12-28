@@ -549,13 +549,12 @@ impl<'a> Elab<'_, 'a> {
     pub(super) fn given(
         &mut self,
         at: NodeRef,
-        of: RecordId,
+        (of, args): (RecordId, &[OpenTy]),
         items: InlineParts<'a, Item>,
         holder: Holder,
     ) -> Result<Vec<(FieldId, DraftTerm)>, DraftTerm> {
-        let args = self.types.args_of(of);
         let mut asked = self
-            .slots(of, &args)
+            .slots(of, args)
             .map_err(|why| self.broken(why, at, Vec::new()))?;
         for slot in &mut asked {
             slot.ty = self.types.with_holes_of(slot.ty, holder);

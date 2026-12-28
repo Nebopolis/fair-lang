@@ -71,6 +71,8 @@ pub(super) enum Pin {
     /// Of one that says whether something holds: this answer wherever its contract
     /// allows it, and the other elsewhere.
     Allowed(bool),
+    /// The answer `via met_by` on it states.
+    Stated,
 }
 
 /// What a question holds the calls of what no body gives to: one value a
@@ -191,8 +193,10 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
             let gave_another = |(by, had, gave): &Gave| by == of && had == args && gave != value;
             of.callable().is_some_and(reads_state) || self.gave.iter().any(gave_another)
         };
-        let (of_state, gave): (Vec<Gave>, Vec<Gave>) =
-            self.gave.iter().cloned().partition(is_of_state);
+        // A stated answer is what it is asked as, whatever its function promises.
+        let answered = self.session.asks_answer_of();
+        let gave = (self.gave.iter()).filter(|(of, ..)| Some(Sym::from(*of)) != answered);
+        let (of_state, gave): (Vec<Gave>, Vec<Gave>) = gave.cloned().partition(is_of_state);
         let of_state: Vec<Sym> = of_state.iter().map(|(of, ..)| Sym::from(*of)).collect();
         let are_allowed = super::case::are_allowed(within, &gave, &of_state, but);
         are_allowed.map_err(|by| self.session.unmeant(Why::LeftOut(by)))
@@ -483,6 +487,16 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
         let is_allowed = taken.is_some() && self.are_allowed(None)?;
         self.gave.extend(gave);
         Ok(taken.map(|taken| (taken, is_allowed)))
+    }
+
+    /// The value the model gives each input of `of`, as a message names it, where
+    /// evaluation shows that the answer `via met_by` on `of` states does not meet there
+    /// what `of` promises.
+    pub fn answer_breaks_at(&mut self, of: Declared<'m, kind::CallableDecl>) -> Option<Taken<'m>> {
+        let (mut eval, mut w) = self.second();
+        let meets = eval.answer_meets(of, &mut w)?;
+        let breaks = matches!(eval.truth_read(meets, &w), Ok(false));
+        breaks.then(|| self.inputs_of_type(of)).flatten()
     }
 
     /// The value the model gives each input of `of`, where it gives each one, and one of
