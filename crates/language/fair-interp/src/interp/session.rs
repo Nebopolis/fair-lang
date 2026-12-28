@@ -1160,6 +1160,8 @@ pub struct Session<'m, W: World<'m>> {
     bodies: Option<Bodies<'m>>,
     /// Whether calls are given what contracts state.
     pub(super) contracts: Contracts,
+    /// The function whose contract is asked, and what the call it is asked at takes.
+    pub(super) asked: Option<(ReadBy, Vec<Meant<'m, W>>)>,
     /// Whether the goal shows a type or what an interface promises, so no law that
     /// rests on such a promise is given it.
     pub(super) shows: Shows,
@@ -1245,6 +1247,7 @@ impl<'m, W: World<'m>, Over: Standing<'m>> Interpreting<'m, W, Over> {
             shown: Vec::new(),
             bodies: None,
             contracts: Contracts::Given,
+            asked: None,
             shows: Shows::Else,
             held_back: BTreeSet::new(),
             diverted: None,
@@ -1778,6 +1781,28 @@ impl<'m, W: World<'m>> Session<'m, W> {
     pub(super) fn gives_contract(&self, callee: ReadBy) -> bool {
         self.contracts == Contracts::LeftOut
             || self.env.heads().any(|head| head.gives == Some(callee))
+    }
+
+    /// That the contract of `callee` `holds` of what a call that takes `args` gives, as far
+    /// as it is given: at the call it is asked at, nothing is.
+    pub(super) fn but_where_asked(
+        &mut self,
+        callee: ReadBy,
+        args: impl Iterator<Item = Meant<'m, W>>,
+        holds: Truthful<'m, W>,
+        at: NodeRef,
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let asked = self.asked.as_ref().filter(|(of, _)| *of == callee);
+        let Some(takes) = asked.map(|(_, takes)| takes.clone()) else {
+            return holds;
+        };
+        let same = args.zip(takes);
+        let same = same.map(|(arg, own)| self.equal(arg, own, at, w));
+        let same = same.collect::<Result<Vec<_>, Why>>()?;
+        let is_asked = super::truths::all(same, w);
+        let is_another = w.not(is_asked);
+        Ok(w.implies(is_another, holds?))
     }
 
     /// From now on, what a call with no body gives is any value of its type:

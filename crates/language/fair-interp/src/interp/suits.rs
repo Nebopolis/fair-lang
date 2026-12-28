@@ -10,6 +10,7 @@ use fair_terms::{Form, LocalRef, Logic, Operation, Ordered, ReadBy, TermRef};
 use fair_types::kind::TyId;
 use fair_value::{EvalValue, Interim};
 
+use super::atom::Atom;
 use super::calls::called_bounds;
 use super::forms::{law_plan, undecided_limits};
 use super::handles::{ArmOf, Why};
@@ -392,10 +393,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let at = self.model.signed().names().symbols().node(of.symbol())?;
         let (head, _) = self.law_frame(Defined::Promised(of), of, w);
         self.framed(head, Vec::new(), |s| {
-            let mut args = Vec::with_capacity(params.len());
-            for (param, ty) in params.iter().zip(&call.takes) {
-                args.push(s.atom(&input_atom(*param), *ty, at, w).ok()?);
-            }
+            let inputs = params.iter().map(|param| input_atom(*param));
+            let inputs: Vec<(Atom, TyId)> = inputs.zip(call.takes.iter().copied()).collect();
+            let args = s.takes_asked(ReadBy::from(of), &inputs, at, w).ok()?;
             ask(s, (&call, &args, at), w)
         })
     }

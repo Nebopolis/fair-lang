@@ -918,6 +918,72 @@ fn a_break_not_shown_to_be_possible_is_an_error_that_names_the_values() {
 }
 
 #[test]
+fn a_contract_rests_on_itself_only_at_another_input_than_the_one_asked() {
+    let g = "fn g(n: int) → int ∈ int where self ≥ 0";
+    let h = "fn h(n: int) → int ∈ int where self ≥ kept(n) ∨ self < kept(n)";
+    let ruled_h = "fn h(n: int) → int\n  rule r_h must then result ≥ kept(n) ∨ result < kept(n)";
+    for (stated, code, values) in [
+        (
+            format!(
+                "{g}\nfn kept(n: (int where g(self) = 7)) → bool ∈ bool where g(n) = 0 ∨ n < 20"
+            ),
+            "steps.breaks",
+            "`a.kept.n` = 20",
+        ),
+        (
+            format!(
+                "{g}\nfn kept(n: (int where g(self) = 7)) → bool\n  rule r_kept must then g(n) = 0 ∨ n < 20"
+            ),
+            "steps.breaks",
+            "`a.kept.n` = 20",
+        ),
+        // A rule that reads what it gives may rule the input out.
+        (
+            format!(
+                "{g}\nfn kept(n: (int where g(self) = 7)) → int ∈ int where (n > 20 ⇒ g(n) = 0) ∧ self = g(n)\n\
+                 rule r_g must then ∀ n ∈ (int where g(self) = 7) · kept(n) ≥ g(n)"
+            ),
+            "steps.undecided",
+            "`a.kept.n` = 21",
+        ),
+        // What its input's type calls reads what it gives.
+        (
+            format!(
+                "{h}\nfn kept(n: (int where h(self) > 3 ∨ h(self) ≤ 3)) → int ∈ int where self = n ∧ self ≠ 41"
+            ),
+            "steps.undecided",
+            "`a.kept.n` = 41",
+        ),
+        (
+            format!(
+                "{ruled_h}\nfn kept(n: (int where h(self) > 3 ∨ h(self) ≤ 3)) → int\n  rule r_kept must then result = n ∧ result ≠ 41"
+            ),
+            "steps.undecided",
+            "`a.kept.n` = 41",
+        ),
+    ] {
+        let found = told(&format!("{stated}\n"));
+        let [(found_code, words)] = &found[..] else {
+            panic!("one finding of {stated}, not {found:?}");
+        };
+        assert_eq!(found_code, code, "{stated}");
+        assert!(words.contains(values), "{words}");
+    }
+    for counted in [
+        "fn fib(n: (int where self ≥ 0)) → int ∈ int where (\n  \
+         self ≥ 0 ∧ (n ≤ 1 ⇒ self = n) ∧ (n > 1 ⇒ self = fib(n - 1) + fib(n - 2))\n)",
+        "fn count_up(n: (int where self ≥ 0)) → int\n  \
+         rule r_up must then result ≥ 0 ∧ (n = 0 ⇒ result = 0) ∧ (n > 0 ⇒ result = count_up(n - 1) + 1)",
+    ] {
+        let (found, open) = told_and_open(&format!("{counted}\n"));
+        assert!(
+            found.is_empty() && open.is_empty(),
+            "{counted}: {found:?}, {open:?}"
+        );
+    }
+}
+
+#[test]
 fn a_break_is_named_beside_a_rule_of_every_call() {
     for (stated, input) in [
         // It takes what another function gives, which may be any number.

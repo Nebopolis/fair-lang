@@ -760,6 +760,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 GivenOf::Assumed(rule, callee, t.at())
             };
             let holds = self.call_rule(rule, (Generic::from(of), t), args, value, Some(callee), w);
+            let takes = args.iter().map(|(_, arg)| arg.clone());
+            let holds = self.but_where_asked(callee, takes, holds, t.at(), w);
             let given = Given::new(of_given, None, self.model);
             self.assume(holds, given, w);
         }
@@ -1390,6 +1392,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             let said: Result<Vec<W::Truth>, Why> = said.into_iter().collect();
             said.map(|said| truths::all(said, w))
         });
+        let takes = args.iter().map(|(_, arg)| arg.clone());
+        let said = self.but_where_asked(callee, takes, said, t.at(), w);
         let given = Given::new(GivenOf::Contract(callee, t.at()), None, self.model);
         self.assume(said, given, w);
         Ok(applied)

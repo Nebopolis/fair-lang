@@ -285,8 +285,9 @@ pub(super) enum Apart {
 /// What is left out of all that is stated of some functions.
 #[derive(Clone, Copy)]
 pub(super) struct Beside<'t> {
-    /// This rule.
-    pub(super) but: Option<RuleId>,
+    /// What this rule states, or what this function promises of others, where none of what
+    /// is left reads it: it is what is asked.
+    pub(super) but: Option<Sym>,
     /// What each function that this holds of promises of others, where none of what is left
     /// reads it: it can be given a value whatever those give.
     pub(super) is_apart: &'t dyn Fn(Sym) -> bool,
@@ -294,9 +295,9 @@ pub(super) struct Beside<'t> {
 
 impl Beside<'_> {
     /// Nothing but the rule `but`.
-    pub(super) const fn rule(but: Option<RuleId>) -> Beside<'static> {
+    pub(super) fn rule(but: Option<RuleId>) -> Beside<'static> {
         Beside {
-            but,
+            but: but.map(RuleId::symbol),
             is_apart: &|_| false,
         }
     }
@@ -913,9 +914,12 @@ impl LawTable {
         loop {
             let known = of.len();
             // One that can always be given a value rules nothing out of what it reads.
-            let is_free = |by: Sym, of: &BTreeSet<Sym>| !of.contains(&by) && (beside.is_apart)(by);
+            let is_free = |by: Sym, of: &BTreeSet<Sym>| {
+                !of.contains(&by) && (Some(by) == beside.but || (beside.is_apart)(by))
+            };
             let laws = self.stated.iter().filter(|law| {
-                Some(law.rule) != beside.but && law.reads.named().any(|one| of.contains(&one))
+                let is_asked = Some(law.rule.symbol()) == beside.but;
+                !is_asked && law.reads.named().any(|one| of.contains(&one))
             });
             let laws: Vec<_> = laws
                 .filter(|law| !law.under.is_some_and(|under| is_free(under, &of)))
@@ -1699,7 +1703,8 @@ impl<'m, W: World<'m>> Session<'m, W> {
             values.push(self.value(arg.clone(), w)?);
         }
         let applied = self.applied_at(call, &values, at, w)?;
-        self.promised_of(call, args, &applied, at, w)
+        let holds = self.promised_of(call, args, &applied, at, w);
+        self.but_where_asked(call.of.into(), args.iter().cloned(), holds, at, w)
     }
 
     /// What `call` promises of `applied`, what it gives at `args`.

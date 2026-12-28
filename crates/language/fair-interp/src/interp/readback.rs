@@ -176,14 +176,15 @@ impl<'r, 'm, W: World<'m>, Over: Standing<'m>> ReadBack<'r, 'm, W, Over> {
     pub fn calls_are_allowed(&self) -> Result<bool, Unmeant<'m>> {
         let but = match self.session.trusted {
             None | Some(Trusted::Shown) => return Ok(true),
-            Some(Trusted::Besides(rule)) => Some(rule),
+            Some(Trusted::Besides(rule)) => Some(rule.symbol()),
             Some(Trusted::Std | Trusted::Interfaces | Trusted::All | Trusted::Promises) => None,
         };
         self.are_allowed(but)
     }
 
-    /// The same, by all that is stated of them but the rule `but`.
-    fn are_allowed(&self, but: Option<RuleId>) -> Result<bool, Unmeant<'m>> {
+    /// The same, by all that is stated of them but what the rule or the function `but`
+    /// states.
+    fn are_allowed(&self, but: Option<Sym>) -> Result<bool, Unmeant<'m>> {
         let within = self.session.within;
         let is_of_state = |(of, args, value): &Gave| {
             let reads_state = |of| within.laws().reads_state(of);
@@ -480,7 +481,7 @@ impl<'m, W: World<'m>> ReadBack<'_, 'm, W, OverDesign> {
     ) -> Result<Option<(Taken<'m>, bool)>, Unmeant<'m>> {
         let gave = std::mem::take(&mut self.gave);
         let taken = self.inputs_of_type(of);
-        let is_allowed = taken.is_some() && self.are_allowed(None)?;
+        let is_allowed = taken.is_some() && self.are_allowed(Some(of.sym()))?;
         self.gave.extend(gave);
         Ok(taken.map(|taken| (taken, is_allowed)))
     }

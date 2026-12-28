@@ -9,7 +9,7 @@ use fair_syntax::NodeRef;
 use crate::moment::Moment;
 use fair_sema::model::machine::Frame;
 use fair_sema::model::place::{Place, ReachesAll, Root};
-use fair_terms::{LocalRef, PlaceRef, PlaceRoot};
+use fair_terms::{LocalRef, PlaceRef, PlaceRoot, ReadBy};
 use fair_types::kind::{TyForm, TyId};
 use fair_types::provide::Provisions;
 use fair_value::Interim;
@@ -227,6 +227,41 @@ impl<'m, W: World<'m>> Session<'m, W> {
             },
             w,
         )
+    }
+
+    /// What the inputs `each` of a call of `of` stand for, whose contract is asked there.
+    /// The session knows them all before what their types ask is given, as that may read
+    /// the same call.
+    pub(super) fn takes_asked(
+        &mut self,
+        of: ReadBy,
+        each: &[(Atom, TyId)],
+        at: NodeRef,
+        w: &mut W,
+    ) -> Result<Vec<Meant<'m, W>>, Why> {
+        // A case gives each input a value of its type.
+        if self.case.is_none() {
+            let mut values = Vec::with_capacity(each.len());
+            for (atom, ty) in each {
+                let known = self.memo.fresh.get(atom).cloned();
+                let value = known.map_or_else(|| self.domain_value(atom, *ty, at, w), Ok)?;
+                values.push((value, self.resolved(*ty)));
+            }
+            let takes = values.iter().cloned();
+            let takes = takes.map(|(value, ty)| Meant::answer(value, ty, w));
+            self.asked = Some((of, takes.collect::<Result<_, Why>>()?));
+            for ((atom, ty), (value, _)) in each.iter().zip(values) {
+                let typed = |this: &mut Self, w: &mut W| {
+                    this.typed(atom, value.clone(), *ty, at, w);
+                    Ok::<_, Why>(value)
+                };
+                self.once(|memo| &mut memo.fresh, atom.clone(), typed, w)?;
+            }
+        }
+        let takes = each.iter().map(|(atom, ty)| self.atom(atom, *ty, at, w));
+        let takes = takes.collect::<Result<Vec<_>, Why>>()?;
+        self.asked = Some((of, takes.clone()));
+        Ok(takes)
     }
 
     /// A new value of the domain for `atom`.

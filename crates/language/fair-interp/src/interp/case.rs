@@ -614,8 +614,8 @@ pub enum Asked<'q, 'm> {
     /// Whether all else that is stated of them does.
     TableBesides(RuleId),
     /// Whether all that is stated of these calls no body gives does, each with
-    /// what it gave, but for this rule.
-    Calls(&'q [Gave], Option<RuleId>),
+    /// what it gave, but for what this rule or function states.
+    Calls(&'q [Gave], Option<Sym>),
     /// This, of runs that start in an initial state and take at most this
     /// many steps before the one asked last.
     Run(OfRuns<'q, 'm>, Far),
@@ -626,7 +626,8 @@ pub(super) type Gave = (ReadBy, Vec<EvalValue>, EvalValue);
 
 /// Whether functions the design allows are found that give the calls `gave` what they gave,
 /// and that anything else is stated of what the functions `of_state` give, whose results at
-/// two states differ and so are not compared.
+/// two states differ and so are not compared. What the rule or the function `but` states is
+/// what is asked.
 ///
 /// # Errors
 /// What this function promises of them may rule it out, and it was not asked whether it can.
@@ -634,7 +635,7 @@ pub(super) fn are_allowed(
     within: &Interpreted,
     gave: &[Gave],
     of_state: &[Sym],
-    but: Option<RuleId>,
+    but: Option<Sym>,
 ) -> Result<bool, Callable> {
     let is_apart = |by| within.is_apart(by);
     let is_apart = &is_apart;
@@ -650,7 +651,7 @@ pub(super) fn are_allowed(
 
 /// Whether values are found that the further calls may give beside `gave`, so that all
 /// that is stated of any of them holds, as far as is tried.
-fn are_found(within: &Interpreted, gave: &[Gave], but: Option<RuleId>) -> bool {
+fn are_found(within: &Interpreted, gave: &[Gave], but: Option<Sym>) -> bool {
     /// The most steps this takes.
     const STEPS: u64 = 1 << 18;
     /// The largest size it is asked at, where a type has more values.
