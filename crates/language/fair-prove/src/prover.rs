@@ -1151,15 +1151,15 @@ impl<'p, 'a> BySolver<'p, 'a> {
         self.meets_with_active(goal)
     }
 
-    /// Whether a value meets what its type asks. Where the type says many things, and
-    /// half of the work does not settle them at once, each is asked alone with the rest.
+    /// Whether a value meets what its type asks. Where the type says many things, they are
+    /// asked at once with the share of the work each would have, and then each alone.
     fn meets_with_active(&self, goal: &Meets<'a>) -> Concluding<'a> {
         let says = self.within.says(goal.obligation.asks());
         if says < 2 {
             return self.meets_said(goal, None);
         }
-        let half = self.budget.get() / 2;
-        let whole = self.with_capped_budget(half, |asking| asking.meets_said(goal, None));
+        let share = self.budget.get() / u64::try_from(says + 1).unwrap_or(u64::MAX);
+        let whole = self.with_capped_budget(share, |asking| asking.meets_said(goal, None));
         if whole.settles() {
             return whole;
         }
