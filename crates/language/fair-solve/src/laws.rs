@@ -17,12 +17,16 @@ use std::hash::Hash;
 
 use crate::answer::{Checked, Limit, Unanswered, Unknown};
 use crate::axiom::Axiom;
+use crate::contradicts::AtValues;
+use crate::model::{Reader, Valuation};
 use crate::store::head::{Combine, DecimalOp, MapOp, Moving, SeqOp, SetOp, Symbol};
 use crate::store::node::{Node, forms};
 use crate::store::sort::TermId;
 use crate::store::sort::held::{AnySort, Family, Sort};
 use crate::store::term::Store;
-use crate::theory::{Consistency, Enters, Levels, Lit, Steps, Theory, TheoryLeaf, Told, Var};
+use crate::theory::{
+    Consistency, Enters, Levels, Lit, Refines, Steps, Theory, TheoryLeaf, Told, Var,
+};
 
 /// Head bucket for indexing E-matching trigger terms, matching `Store::one_head`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -186,15 +190,15 @@ impl Steps for Instances {
 }
 
 /// A law's sort parameters and variables.
-struct Over<'l> {
-    params: &'l [AnySort],
-    vars: &'l [TermId],
+pub(crate) struct Over<'l> {
+    pub(crate) params: &'l [AnySort],
+    pub(crate) vars: &'l [TermId],
 }
 
 /// What the terms a trigger matched bind: a value of each of a law's
 /// variables, and the sort each of its sort parameters stands for.
 #[derive(Clone)]
-struct Binding {
+pub(crate) struct Binding {
     values: Vec<Option<TermId>>,
     sorts: Vec<Option<Sort>>,
 }
@@ -202,7 +206,7 @@ struct Binding {
 impl Binding {
     /// The instance of `law` the binding states, where it binds every
     /// variable. A sort parameter no trigger reads stays itself.
-    fn instance(self, law: TermId, params: &[AnySort]) -> Option<Instance> {
+    pub(crate) fn instance(self, law: TermId, params: &[AnySort]) -> Option<Instance> {
         let values = self.values.into_iter().collect::<Option<_>>()?;
         let sorts = (self.sorts.into_iter().zip(params))
             .map(|(sort, param)| sort.unwrap_or(Sort::from(*param)))
@@ -214,18 +218,106 @@ impl Binding {
 /// One instance of a law: a value of each of its variables, and the sort
 /// each of its sort parameters stands for.
 #[derive(Clone, PartialEq, Eq, Hash)]
-struct Instance {
+pub(crate) struct Instance {
     law: TermId,
     values: Box<[TermId]>,
     sorts: Box<[Sort]>,
 }
 
+impl Instance {
+    /// The value of each variable, in order.
+    pub(crate) fn values(&self) -> &[TermId] {
+        &self.values
+    }
+}
+
+/// An instance of the law at `place` that a call with a wrong value in the
+/// model contradicts.
+pub(crate) struct Contradicted {
+    place: usize,
+    instance: Instance,
+    generation: usize,
+}
+
+impl Refines for Instances {
+    type Differs = Contradicted;
+
+    const ENDS: Unanswered = BOUND;
+
+    fn is_binding(_: &Contradicted) -> bool {
+        true
+    }
+
+    fn differs<K: Clone + Eq + Hash>(
+        &self,
+        store: &Store<K>,
+        held: &Reader<'_, K>,
+        model: &Valuation,
+    ) -> Result<Vec<Contradicted>, Unanswered> {
+        let mut out = Vec::new();
+        if held.wrong().is_empty() || self.done.len() >= MOST_INSTANCES {
+            return Ok(out);
+        }
+        let told: HashSet<TermId> = (self.said.told().iter())
+            .filter_map(|(law, holds)| holds.then_some(*law))
+            .collect();
+        let at = AtValues::of(store, held, model);
+        for wrong in held.wrong() {
+            let found = (self.laws.iter().enumerate())
+                .filter(|(_, stated)| told.contains(&stated.leaf))
+                .find_map(|(place, stated)| {
+                    let instance = at.contradicts(stated, wrong, |one| self.done.contains(one))?;
+                    Some((place, instance))
+                });
+            if let Some((place, instance)) = found {
+                let generation = self.generations.get(&wrong.app()).map_or(1, |at| at + 1);
+                out.push(Contradicted {
+                    place,
+                    instance,
+                    generation,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    fn lemmas<K: Clone + Eq + Hash>(
+        &mut self,
+        store: &mut Store<K>,
+        Contradicted {
+            place,
+            instance,
+            generation,
+        }: Contradicted,
+    ) -> Result<Vec<Axiom>, Unanswered> {
+        let mut out = Vec::new();
+        if !self.done.contains(&instance) {
+            self.state(store, (place, instance, generation), &mut out);
+        }
+        Ok(out)
+    }
+}
+
 impl Over<'_> {
+    /// No variable bound.
+    pub(crate) fn unbound(&self) -> Binding {
+        Binding {
+            values: vec![None; self.vars.len()],
+            sorts: vec![None; self.params.len()],
+        }
+    }
+
+    /// The term `bound` binds the variable `pattern` to.
+    pub(crate) fn bound_to(&self, pattern: TermId, bound: &Binding) -> Option<TermId> {
+        let at = self.vars.iter().position(|var| *var == pattern)?;
+        bound.values.get(at).copied().flatten()
+    }
+
     /// Whether a term matches a pattern of the law, growing `bound` with
     /// what it binds: a variable binds a term of its sort, a closed pattern
     /// matches itself alone, an application one of the same head part by
     /// part, and a product a product with its factors in either order.
-    fn bind<K: Clone + Eq + Hash>(
+    pub(crate) fn bind<K: Clone + Eq + Hash>(
         &self,
         store: &Store<K>,
         pattern: TermId,
@@ -362,10 +454,7 @@ impl Instances {
             if fresh_slice.is_empty() {
                 continue;
             }
-            let start = Binding {
-                values: vec![None; target.over.vars.len()],
-                sorts: vec![None; target.over.params.len()],
-            };
+            let start = target.over.unbound();
             let mut bindings: Vec<(Binding, usize)> = Vec::new();
             for &(_, term) in fresh_slice {
                 out.work_done = out.work_done.saturating_add(1);
@@ -490,15 +579,7 @@ impl Enters for Instances {
                 }
                 continue;
             }
-            match store.instance(stated, &instance.values, &instance.sorts) {
-                Ok(holds) => {
-                    self.bring(store, holds, generation);
-                    out.push(Axiom::Instance { law, holds });
-                    self.stated.push((law, holds, unfolds.keeps()));
-                    self.done.insert(instance);
-                }
-                Err(why) => self.withhold(law, why.halted()),
-            }
+            self.state(store, (place, instance, generation), &mut out);
         }
         Ok(out)
     }
@@ -508,6 +589,26 @@ impl Enters for Instances {
 const BOUND: Unanswered = Unanswered::Withheld(Unknown::limit(Limit::Laws));
 
 impl Instances {
+    /// States `instance` of the law at `place`, whose terms are of `generation`.
+    fn state<K: Clone + Eq + Hash>(
+        &mut self,
+        store: &mut Store<K>,
+        (place, instance, generation): (usize, Instance, usize),
+        out: &mut Vec<Axiom>,
+    ) {
+        let (law, stated) = (instance.law, &self.laws[place].law);
+        let keeps = stated.unfolds().keeps();
+        match store.instance(stated, &instance.values, &instance.sorts) {
+            Ok(holds) => {
+                self.bring(store, holds, generation);
+                out.push(Axiom::Instance { law, holds });
+                self.stated.push((law, holds, keeps));
+                self.done.insert(instance);
+            }
+            Err(why) => self.withhold(law, why.halted()),
+        }
+    }
+
     /// What each instance says that a model has to keep, of a law held true:
     /// `every` instance stated, or each of a law every model has to keep.
     pub(crate) fn kept(&self, every: bool) -> impl Iterator<Item = TermId> {

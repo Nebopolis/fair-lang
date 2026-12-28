@@ -1412,6 +1412,12 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         Ok(Closed(truth))
     }
 
+    /// Has each search tell a call the model gives a wrong value by a
+    /// statement that fails of it, and by its own value where none does.
+    pub fn tell_by_statements(&mut self) {
+        self.store.tells = true;
+    }
+
     /// Enables per-search telemetry collection on this engine.
     pub fn enable_profiling(&mut self) {
         self.store.profiling = true;

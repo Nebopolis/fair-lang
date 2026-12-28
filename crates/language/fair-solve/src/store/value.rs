@@ -181,6 +181,21 @@ impl Value {
         }
     }
 
+    /// Whether it is a value of a data sort, whole, or holds one.
+    pub(crate) fn holds_data(&self) -> bool {
+        match self {
+            Value::Data(_) => true,
+            Value::Set(members) => members.iter().any(Value::holds_data),
+            Value::Seq(elements) => elements.iter().any(Value::holds_data),
+            Value::Map(pairs) => {
+                (pairs.iter()).any(|(key, held)| key.holds_data() || held.holds_data())
+            }
+            Value::Bool(_) | Value::Num(_) | Value::Fin(_) | Value::Any(_) | Value::Char(_) => {
+                false
+            }
+        }
+    }
+
     /// A value of the term's sort no fact names: an opaque value no
     /// question met is unlike every other.
     pub(crate) fn unknown(sort: Sort, t: TermId) -> Value {

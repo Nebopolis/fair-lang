@@ -169,6 +169,8 @@ pub(crate) struct Store<K> {
     set_filters: HashMap<FnSym, (TermId, TermId)>,
     /// Whether per-search solver telemetry is collected.
     pub(crate) profiling: bool,
+    /// Whether a statement tells a call with a wrong value, where one fails.
+    pub(crate) tells: bool,
     /// Search telemetry accumulated across calls when `profiling` is enabled.
     pub(crate) searches: Vec<SearchStats>,
     /// Compact trace captured when the most recent search ended unanswered.
@@ -271,6 +273,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
             set_filter_fns: HashMap::new(),
             set_filters: HashMap::new(),
             profiling: false,
+            tells: false,
             searches: Vec::new(),
             halted: None,
             #[cfg(test)]
