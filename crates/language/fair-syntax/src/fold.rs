@@ -103,6 +103,13 @@ pub trait ExprFold<'p> {
         over: InStore<'p, Ranged>,
         keys: InlineParts<'p, Key>,
     ) -> Self::Out;
+    /// The body for each member of a set, in the order of its keys.
+    fn ordered(
+        &mut self,
+        over: InStore<'p, Ranged>,
+        keys: InlineParts<'p, Key>,
+        body: Node<'p, Expr>,
+    ) -> Self::Out;
     /// `the x ∈ S where P`: the one member of S that P holds of.
     fn the(&mut self, one: InStore<'p, TheOne>) -> Self::Out;
     /// `match E | p → a`.
@@ -232,6 +239,11 @@ impl<'p> Node<'p, Expr> {
                 tree.part(&keyed.over),
                 tree.many_parts(Some(&keyed.keys)),
             ),
+            ExprKind::Ordered(ordered) => with.ordered(
+                tree.part(&ordered.over),
+                tree.many_parts(Some(&ordered.keys)),
+                tree.node(ordered.body),
+            ),
             ExprKind::The(one) => with.the(tree.part(one)),
             ExprKind::Match(choice) => with.choice(
                 tree.node(choice.subject),
@@ -276,6 +288,7 @@ impl<'p> Node<'p, Expr> {
             | ExprKind::Is(_)
             | ExprKind::Binder(_)
             | ExprKind::Keyed(_)
+            | ExprKind::Ordered(_)
             | ExprKind::The(_)
             | ExprKind::Match(_) => with.untyped(self),
         }
@@ -371,6 +384,7 @@ impl Path {
                 | ExprKind::Is(_)
                 | ExprKind::Binder(_)
                 | ExprKind::Keyed(_)
+                | ExprKind::Ordered(_)
                 | ExprKind::The(_)
                 | ExprKind::Match(_) => return None,
             }
@@ -434,6 +448,7 @@ impl<'p> Node<'p, Expr> {
             | ExprKind::Is(_)
             | ExprKind::Binder(_)
             | ExprKind::Keyed(_)
+            | ExprKind::Ordered(_)
             | ExprKind::The(_)
             | ExprKind::Match(_) => out.push(self),
         }
@@ -468,6 +483,7 @@ impl<'p> Node<'p, Expr> {
             | ExprKind::Is(_)
             | ExprKind::Binder(_)
             | ExprKind::Keyed(_)
+            | ExprKind::Ordered(_)
             | ExprKind::The(_)
             | ExprKind::Match(_) => (self, tree.each(&[])),
         }
@@ -501,6 +517,7 @@ impl<'p> Node<'p, Expr> {
             | ExprKind::Is(_)
             | ExprKind::Binder(_)
             | ExprKind::Keyed(_)
+            | ExprKind::Ordered(_)
             | ExprKind::The(_)
             | ExprKind::Match(_) => None,
         }
@@ -532,6 +549,7 @@ impl<'p> Node<'p, Expr> {
             | ExprKind::Is(_)
             | ExprKind::Binder(_)
             | ExprKind::Keyed(_)
+            | ExprKind::Ordered(_)
             | ExprKind::The(_)
             | ExprKind::Match(_) => None,
         }
@@ -565,6 +583,7 @@ impl<'p> Node<'p, Expr> {
             | ExprKind::Is(_)
             | ExprKind::Binder(_)
             | ExprKind::Keyed(_)
+            | ExprKind::Ordered(_)
             | ExprKind::The(_)
             | ExprKind::Match(_) => out.push(self),
         }
@@ -599,6 +618,7 @@ impl<'p> Node<'p, Expr> {
             | ExprKind::Is(_)
             | ExprKind::Binder(_)
             | ExprKind::Keyed(_)
+            | ExprKind::Ordered(_)
             | ExprKind::The(_)
             | ExprKind::Match(_) => None,
         }
@@ -638,6 +658,7 @@ impl<'p> Node<'p, Expr> {
             | ExprKind::Is(_)
             | ExprKind::Binder(_)
             | ExprKind::Keyed(_)
+            | ExprKind::Ordered(_)
             | ExprKind::The(_)
             | ExprKind::Match(_) => false,
         }
@@ -667,7 +688,9 @@ impl<'p> Node<'p, Expr> {
             ExprKind::Build(_) => "a constructed value",
             ExprKind::Prefix(_) | ExprKind::Infix(_) | ExprKind::Within(_) => "an operator's value",
             ExprKind::Is(_) => "a test",
-            ExprKind::Binder(_) | ExprKind::Keyed(_) | ExprKind::The(_) => "a quantifier",
+            ExprKind::Binder(_) | ExprKind::Keyed(_) | ExprKind::Ordered(_) | ExprKind::The(_) => {
+                "a quantifier"
+            }
             ExprKind::Match(_) => "a match",
             ExprKind::Name(_)
             | ExprKind::None
@@ -713,6 +736,7 @@ impl<'p> Node<'p, Expr> {
                 | ExprKind::Infix(_)
                 | ExprKind::Binder(_)
                 | ExprKind::Keyed(_)
+                | ExprKind::Ordered(_)
                 | ExprKind::The(_)
                 | ExprKind::Match(_) => {}
             }

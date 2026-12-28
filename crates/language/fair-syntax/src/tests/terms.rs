@@ -57,6 +57,7 @@ e is v { f = @y, @g, etc } ∨ e is ∈ list[T]? ∨ none? = T[(f(x))]
 x ∈ (int where self > 0) ∪ text
 (∀ x, y ∈ S where x ≠ y · ∃ z ∈ T · z = x) ∧ Q
 each j ∈ js where j.state ∉ ended · j.key
+each j ∈ js where j.state ∉ ended by j.at desc by j.key · j.key
 min x ∈ S by x.k desc by x.at
 the x ∈ S where x.k = 1
 (the x ∈ S where p) = none ∨ f(the y ∈ T where q)

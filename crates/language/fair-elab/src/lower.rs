@@ -11,7 +11,7 @@ use fair_names::symbols::{ConstId, FieldId, Sym, UnitId, ValueId};
 use fair_syntax::{NodeRef, TextOf};
 use fair_terms::{
     Arith, ArithRule, Arm, Atom, Binder, Building, BuiltLocal, BuiltPat, Callee, Cond, Constructed,
-    Domain, FieldSource, Form, HoleLimit, Logic, MemberIn, Modal, NumberLit, Op, Operation,
+    Domain, FieldSource, Form, HoleLimit, Keyed, Logic, MemberIn, Modal, NumberLit, Op, Operation,
     Ordered, Pat, PatNum, Place, SetMade, TemporalOp, Test, Timed, TypeArg, Undecided, Written,
 };
 use fair_types::fit::Coercion;
@@ -519,14 +519,14 @@ impl Elab<'_, '_> {
     pub(super) fn lower_binder_keys(
         &mut self,
         parts: &[DraftTerm],
-        greatest: bool,
+        gives: Keyed,
         vars: Box<[BuiltLocal]>,
         (over, filter): (Domain<Building>, Option<DraftTerm>),
         keys: Box<[(DraftTerm, bool)]>,
         (ty, at): (OpenTy, NodeRef),
     ) -> DraftTerm {
         let binder = Binder::ByKeys {
-            greatest,
+            gives,
             vars,
             over,
             filter,

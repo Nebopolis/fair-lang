@@ -29,6 +29,7 @@ enum ExprKind =
   | `is` { subject: Id[Expr], pat: Id[Pat] }
   | binder { quant: Quant, over_set: Ranged, body: Id[Expr] }
   | keyed { quant: Quant.extreme, over_set: Ranged, keys: Many[KeyBy] }
+  | ordered { over_set: Ranged, keys: Many[KeyBy], body: Id[Expr] }
   | `match` { subject: Id[Expr], arms: Many[Case] }
   subset typed = name | field | apply | `none` | optional | tuple | refine
 

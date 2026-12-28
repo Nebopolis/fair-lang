@@ -15,8 +15,9 @@ use fair_names::symbols::{
     ConstId, FieldId, Group as _, Holder, OfHolder as _, RecordId, Sym, UnitId, ValueId, VariantId,
 };
 use fair_terms::{
-    Arm, Binder, Binding, Cond, Constructed, Domain, ExpandDomain, Form, KnownDomain, LocalRef,
-    Logic, MemberIn, Operation, Pat, PatNum, PatRef, TermRef, Test, Viewed, Written, expand_domain,
+    Arm, Binder, Binding, Cond, Constructed, Domain, ExpandDomain, Form, Keyed, KnownDomain,
+    LocalRef, Logic, MemberIn, Operation, Pat, PatNum, PatRef, TermRef, Test, Viewed, Written,
+    expand_domain,
 };
 use fair_types::asks::RefineId;
 use fair_types::fit::{Coercion, Wrap, coercion};
@@ -24,7 +25,7 @@ use fair_types::kind::{ArmPattern, TyId};
 use fair_types::ways::{ListValues, Plain};
 use fair_value::{
     CheckerFault, Common, EvalValue, ExtremeOrder, Interim, KeyOrder, NoValue, Value, counted,
-    extreme, first_by, imaged, mapped, summed,
+    extreme, first_by, imaged, in_order, mapped, summed,
 };
 
 use super::atom::Atom;
@@ -165,14 +166,15 @@ fn known_extremum(
                 .filter_map(|(_, each)| each.into_iter().next());
             Some(extreme(bodies, order))
         }
-        Binder::ByKeys { .. } => {
-            let mut members = Vec::with_capacity(kept.len());
-            for (member, each) in kept {
-                members.push((member?, each));
-            }
-            Some(first_by(members, key_orders, order))
-        }
+        Binder::ByKeys { .. } => Some(first_by(keyed_members(kept)?, key_orders, order)),
     }
+}
+
+/// Each member `kept` with its keys: none where one has no whole value.
+fn keyed_members(kept: Vec<(Option<Value>, Vec<Value>)>) -> Option<Vec<(Value, Vec<Value>)>> {
+    kept.into_iter()
+        .map(|(member, keys)| Some((member?, keys)))
+        .collect()
 }
 
 /// The place among `vars` of the variable whose field `t` reads, the
@@ -387,21 +389,12 @@ fn binder_common<'a, 'm>(
             ..
         } => (*quant, vars, over, *filter),
         Binder::ByKeys {
-            greatest,
+            gives,
             vars,
             over,
             filter,
             ..
-        } => (
-            if *greatest {
-                Binding::Greatest
-            } else {
-                Binding::Least
-            },
-            vars,
-            over,
-            *filter,
-        ),
+        } => (gives.quant(), vars, over, *filter),
     }
 }
 
@@ -516,7 +509,11 @@ impl<'m, W: World<'m>> Session<'m, W> {
                 Binding::Least => self.extremum(t, binder, members, false, w),
                 Binding::Greatest => self.extremum(t, binder, members, true, w),
             },
-            Binder::ByKeys { greatest, .. } => self.extremum(t, binder, members, *greatest, w),
+            Binder::ByKeys { gives, keys, .. } => match gives {
+                Keyed::Least => self.extremum(t, binder, members, false, w),
+                Keyed::Greatest => self.extremum(t, binder, members, true, w),
+                Keyed::Each => self.listed_by(t, (vars, filter, keys), members, w),
+            },
         })
     }
 
@@ -1064,7 +1061,7 @@ impl<'m, W: World<'m>> Session<'m, W> {
 
     /// `each x ∈ c · v`: the collection of the values `v` takes at the
     /// members the filter takes. Over a list with no filter, it is the
-    /// list of the values at each place.
+    /// list of the values at each place, and where `v` is `x`, it is `c`.
     fn imaged(
         &mut self,
         t: TermRef<'m>,
@@ -1077,6 +1074,12 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         if matches!(&*self.shape(t.ty())?, Shape::Map(..)) {
             return self.mapped(t, (vars, filter, body), members, w);
+        }
+        if let (Members::Collection(of, _), None, Form::Local(own)) = (members, filter, body.form())
+            && own == vars[0]
+            && of.ty == t.ty()
+        {
+            return Ok(of.clone());
         }
         let in_places = match members {
             Members::Collection(of, _) => {
@@ -1368,6 +1371,93 @@ impl<'m, W: World<'m>> Session<'m, W> {
         (taken, each)
     }
 
+    /// `each … by keys`: a list of its own that holds the members the filter
+    /// takes and no other, each once, where the keys of the element at a place
+    /// come before those at each place after it or are the same.
+    fn listed_by(
+        &mut self,
+        t: TermRef<'m>,
+        (vars, filter, keys): (&[LocalRef<'m>], Option<TermRef<'m>>, &[(TermRef<'m>, bool)]),
+        members: &Members<'m, W>,
+        w: &mut W,
+    ) -> Meaning<'m, W> {
+        let ([_], Shape::List(element)) = (vars, &*self.shape(t.ty())?) else {
+            return Err(Why::Fault(CheckerFault::MalformedTerm));
+        };
+        let element = *element;
+        let sort = self.sort_of(t.ty(), w)?;
+        let made = w.choose(&sort, Vec::new(), false);
+        let (over, known) = self.ranging(members, true, t.at(), w)?;
+        let scope = self.member_scope(t, vars).knowing(known);
+        let member_sort = self.sort_of(element, w)?;
+        let set_sort = w.set_sort(&member_sort);
+        let mut taken = |w: &mut W, member: &W::Value| -> (Option<W::Truth>, W::Value) {
+            let taken = filter.map(|filter| {
+                self.in_member_truth(&scope, std::slice::from_ref(member), w, |s, w| {
+                    s.truth_term(filter, w)
+                })
+            });
+            (taken, member.clone())
+        };
+        let taken = w.image(over, &mut taken, &set_sort);
+        let held = unread(w.set_of(made.clone(), &set_sort), t.ty())?;
+        let exact = w.equal(held, taken.clone(), &set_sort);
+        let int = w.int_sort();
+        let length = unread(w.length(made.clone(), &int), t.ty())?;
+        let size = unread(w.length(taken, &int), t.ty())?;
+        let single = w.equal(length.clone(), size, &int);
+        let [zero, one] = [0, 1].map(|n| w.number(Rational::from(n), &int));
+        let last = w.sub(length, one, &int);
+        let places = w.over_range((zero, last), None, &int);
+        let scope = self.member_scope(t, vars);
+        let mut in_turn = |w: &mut W, places: &[W::Value]| -> W::Truth {
+            let holds = self.in_turn((&scope, keys), (made.clone(), element), places, w);
+            self.truth_or_failed(holds, w)
+        };
+        let in_turn = w.every(places, 2, &mut in_turn);
+        let holds = truths::all(vec![exact, single, in_turn], w);
+        self.assume(Ok(holds), Given::new(GivenOf::Built, None, self.model), w);
+        Meant::answer(made, t.ty(), w)
+    }
+
+    /// That where the first of two `places` of the list `made`, of `element`s,
+    /// is before the second, its element's keys are too, or are the same and
+    /// the elements are two.
+    fn in_turn(
+        &mut self,
+        (scope, keys): (&MemberScope<'m, W>, &[(TermRef<'m>, bool)]),
+        (made, element): (W::Value, TyId),
+        places: &[W::Value],
+        w: &mut W,
+    ) -> Truthful<'m, W> {
+        let [first, second] = places else {
+            return Err(Why::Fault(CheckerFault::MalformedTerm));
+        };
+        let mut read_at = |place: &W::Value, w: &mut W| {
+            let member = self.list_element(made.clone(), place.clone(), element, w)?;
+            let read = [member.clone()];
+            let keys = self.in_member_read(scope, &read, w, |s, w| s.keys_of((None, keys), w).1)?;
+            Ok::<_, Why>((member, keys))
+        };
+        let ((member, one), (later, other)) = (read_at(first, w)?, read_at(second, w)?);
+        let member_sort = self.sort_of(element, w)?;
+        let again = w.equal(member, later, &member_sort);
+        let two = w.not(again);
+        let mut in_turn = w.truth_of(true);
+        for (((one, desc), (other, _)), (key, _)) in one.into_iter().zip(other).zip(keys).rev() {
+            let sort = self.sort_of(key.ty(), w)?;
+            let same = w.equal(one.clone(), other.clone(), &sort);
+            let (before, after) = if desc { (other, one) } else { (one, other) };
+            let ahead = w.less(before, after, &sort);
+            let tied = truths::both(same, &in_turn, w);
+            in_turn = truths::either(ahead, &tied, w);
+        }
+        let int = w.int_sort();
+        let before = w.less(first.clone(), second.clone(), &int);
+        let holds = truths::both(two, &in_turn, w);
+        Ok(truths::then(before, &holds, w))
+    }
+
     /// What the binder of `t` computes to, where its members are known
     /// and the filter and the body of each tuple of them are: the value
     /// methods settle it, though a test any tuple settles stands where
@@ -1434,10 +1524,9 @@ impl<'m, W: World<'m>> Session<'m, W> {
         };
         let (reads, key_orders): (Vec<TermRef<'m>>, Vec<KeyOrder>) = match binder {
             Binder::Value { body, .. } => (vec![*body], vec![KeyOrder::Ascending]),
-            Binder::ByKeys { keys, .. } if quant.is_extremum() => {
+            Binder::ByKeys { keys, .. } => {
                 keys.iter().map(|&(term, d)| (term, key_order(d))).unzip()
             }
-            Binder::ByKeys { .. } => return Ok(None),
         };
         let Some(known) = self.pool(quant, members, w)? else {
             return Ok(None);
@@ -1711,19 +1800,22 @@ impl<'m, W: World<'m>> Session<'m, W> {
         })
     }
 
-    /// Notes for the case what a binder of `quant` reads inside of what it
-    /// `kept` of each member.
+    /// Notes for the case what `binder` reads inside of what it `kept` of each
+    /// member.
     ///
     /// # Errors
     /// A read has no value.
     fn reads_kept(
         &self,
-        quant: Binding,
+        binder: &Binder<Viewed<'m>>,
         kept: &[(Option<Value>, Vec<Value>)],
     ) -> Result<(), NoValue> {
-        let inside = match quant {
-            Binding::Every | Binding::Some | Binding::Count | Binding::Each => false,
-            Binding::Sum | Binding::Least | Binding::Greatest => true,
+        let inside = match binder {
+            Binder::Value { quant, .. } => match quant {
+                Binding::Every | Binding::Some | Binding::Count | Binding::Each => false,
+                Binding::Sum | Binding::Least | Binding::Greatest => true,
+            },
+            Binder::ByKeys { .. } => true,
         };
         if let Some(case) = self.case.as_ref().filter(|_| inside) {
             for one in kept.iter().flat_map(|(_, each)| each) {
@@ -1743,7 +1835,13 @@ impl<'m, W: World<'m>> Session<'m, W> {
         ty: TyId,
     ) -> Result<Option<Value>, Why> {
         let (quant, ..) = binder_common(binder);
-        self.reads_kept(quant, &kept)?;
+        self.reads_kept(binder, &kept)?;
+        if let Binder::ByKeys {
+            gives: Keyed::Each, ..
+        } = binder
+        {
+            return Ok(keyed_members(kept).map(|members| in_order(members, key_orders)));
+        }
         let truth = |body: Value| match body {
             Value::Truth(truth) => Ok(truth),
             _ => Err(NoValue::Unread(ty)),

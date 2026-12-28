@@ -263,6 +263,7 @@ impl<'t> Tokens<'t> {
             | ExprKind::Call(_)
             | ExprKind::Build(_)
             | ExprKind::Within(_)
+            | ExprKind::Ordered(_)
             | ExprKind::The(_)
             | ExprKind::Is(_) => {}
         }

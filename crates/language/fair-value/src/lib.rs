@@ -2742,18 +2742,7 @@ pub fn first_by(
     let mut best: Option<(Vec<Value>, Value)> = None;
     for (member, keyed) in members {
         let better = best.as_ref().is_none_or(|(held, _)| {
-            let cmp = keyed
-                .iter()
-                .zip(held)
-                .zip(keys)
-                .map(|((a, b), key_order)| {
-                    let ord = a.cmp(b);
-                    match key_order {
-                        KeyOrder::Descending => ord.reverse(),
-                        KeyOrder::Ascending => ord,
-                    }
-                })
-                .fold(std::cmp::Ordering::Equal, std::cmp::Ordering::then);
+            let cmp = by_keys(&keyed, held, keys);
             match order {
                 ExtremeOrder::Greatest => cmp.is_gt(),
                 ExtremeOrder::Least => cmp.is_lt(),
@@ -2764,6 +2753,30 @@ pub fn first_by(
         }
     }
     best.map_or(Value::None, |(_, member)| member)
+}
+
+/// The list of the members by their keys in turn, each key ordered by `keys`.
+/// Each member comes with the value of each of its keys, and two with the same
+/// keys stay in the order they come in.
+#[must_use]
+pub fn in_order(
+    members: impl IntoIterator<Item = (Value, Vec<Value>)>,
+    keys: &[KeyOrder],
+) -> Value {
+    let mut members: Vec<_> = members.into_iter().collect();
+    members.sort_by(|(_, a), (_, b)| by_keys(a, b, keys));
+    Value::List(members.into_iter().map(|(member, _)| member).collect())
+}
+
+/// How the keys `a` of one member stand to the keys `b` of another, each key
+/// ordered by `keys`: as the first key that differs says.
+fn by_keys(a: &[Value], b: &[Value], keys: &[KeyOrder]) -> std::cmp::Ordering {
+    (a.iter().zip(b).zip(keys))
+        .map(|((a, b), order)| match order {
+            KeyOrder::Descending => b.cmp(a),
+            KeyOrder::Ascending => a.cmp(b),
+        })
+        .fold(std::cmp::Ordering::Equal, std::cmp::Ordering::then)
 }
 
 /// A bound the evaluator stops at.

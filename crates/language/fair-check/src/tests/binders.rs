@@ -61,6 +61,28 @@ fn a_binder_past_a_goals_work_breaks_on_its_first_false_body_and_else_is_undecid
 }
 
 #[test]
+fn a_builder_with_keys_holds_each_member_once_in_the_order_of_its_keys() {
+    let text = "use std.sets\n\
+        record job { no: int, name: text }\n\
+        const jobs: set[job] = { job { no = 2, name = \"b\" }, job { no = 1, name = \"c\" }, job { no = 3, name = \"a\" } }\n\
+        fn by_no(s: set[job]) → list[job] = each j ∈ s by j.no · j\n\
+        fn small(s: set[job]) → list[job] = each j ∈ s where j.no < 5 by j.no · j\n\
+        fn words(s: set[text]) → list[text] = each w ∈ s by w · w\n\
+        rule r_numbers must then (each j ∈ jobs by j.no · j.name) = [\"c\", \"b\", \"a\"]\n\
+        rule r_last_first must then (each j ∈ jobs where j.no ≠ 2 by j.no desc · j.no) = [3, 1]\n\
+        rule r_two_keys must then (each p ∈ { (1, \"b\"), (1, \"a\"), (0, \"z\") } by p.0 desc by p.1 · p.1) = [\"a\", \"b\", \"z\"]\n\
+        rule r_all must then ∀ s ∈ set[job] · sets.set_of(by_no(s)) = s\n\
+        rule r_once must then ∀ s ∈ set[job] · sets.distinct(by_no(s))\n\
+        rule r_in_turn must then ∀ s ∈ set[job] · ∀ a, b ∈ s · sets.precedes(by_no(s), a, b) ⇒ a.no ≤ b.no\n\
+        rule r_taken must then ∀ s ∈ set[job] · ∀ j ∈ small(s) · j ∈ s ∧ j.no < 5\n\
+        rule r_two must then ∀ s ∈ set[text] · ∀ at ∈ 1 .. length(words(s)) - 1 · nth(words(s), at - 1) ≠ nth(words(s), at)\n\
+        rule r_beside must then ∀ s ∈ set[text] · ∀ pair ∈ zip(words(s), drop(words(s), 1)) · pair.0 ≠ pair.1\n\
+        rule r_all_small must then ∀ s ∈ set[job] · ∀ j ∈ by_no(s) · j.no < 5\n\
+        rule r_never_tied must then ∀ s ∈ set[job] · ∀ a, b ∈ s · sets.precedes(by_no(s), a, b) ⇒ a.no < b.no\n";
+    assert_eq!(found(text), breaking(&["r_all_small", "r_never_tied"]));
+}
+
+#[test]
 fn a_false_body_settles_every_member_where_another_does_not_compute() {
     let text = "const ahead: list[int] = [1, 3]\nconst behind: list[int] = [3, 1]\n\
         rule r_ahead must then ∀ x ∈ ahead · 6 / (x - 3) > 0\n\

@@ -150,7 +150,13 @@ fn replace_at[T](l: list[T], i: int, x: T) → list[T]
   given replace_at
 fn flatten[T](lists: list[list[T]]) → list[T]
   given flatten
-fn zip[A, B](a: list[A], b: list[B]) → list[(A, B)]
+fn zip[A, B](a: list[A], b: list[B]) → list[(A, B)] ∈ list[(A, B)] where (
+  length(self) = (min n ∈ { length(a), length(b) } · n)
+  ∧ (
+    ∀ at ∈ 0 .. length(self) - 1
+    · (match nth(self, at) | none → false | @pair → nth(a, at) = pair.0 ∧ nth(b, at) = pair.1)
+  )
+)
   given zip
 fn split_once(t: text, s: text) → (text, text)? ∈ (text, text)? where (
   match self

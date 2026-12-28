@@ -395,6 +395,29 @@ impl Binding {
     }
 }
 
+/// What a binder with keys gives of the members, which its keys order.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Diagnosed, Leaf)]
+pub enum Keyed {
+    /// `min`: the first of them.
+    Least,
+    /// `max`: the last of them.
+    Greatest,
+    /// `each`: the list of them all, in their order.
+    Each,
+}
+
+impl Keyed {
+    /// The quantifier it is written with.
+    #[must_use]
+    pub const fn quant(self) -> Binding {
+        match self {
+            Keyed::Least => Binding::Least,
+            Keyed::Greatest => Binding::Greatest,
+            Keyed::Each => Binding::Each,
+        }
+    }
+}
+
 impl std::fmt::Display for Binding {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.spelling())

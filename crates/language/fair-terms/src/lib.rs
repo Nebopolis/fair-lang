@@ -36,7 +36,7 @@ pub use handles::{
     Owed, PatRef, PlaceRef, PureBodyDeps, QuantifiedType, Reads, ReadsAll, RecursionCall, Rooted,
     RunClaim, TermRef, Terms, Threshold, expand_domain,
 };
-pub use ops::{Arith, Binding, Logic, Modal, Ordered, SetMade, TemporalOp, Timed};
+pub use ops::{Arith, Binding, Keyed, Logic, Modal, Ordered, SetMade, TemporalOp, Timed};
 
 /// How much of a run a rule's term reads, least first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Diagnosed, Leaf)]

@@ -20,7 +20,6 @@ use crate::forms::{
     Pat, PatNum, Place, PlaceRoot, Test, TypeArg, Undecided, Viewed, Written,
 };
 use crate::handles::{PatRef, TermRef, Terms};
-use crate::ops::Binding;
 
 impl Terms {
     /// Renders every root expression of this body as an indented term tree.
@@ -479,17 +478,13 @@ impl<'a> TermPrinter<'a> {
                 format!("{quant} {} {domain}{filter}", vars.join(", "))
             }
             Binder::ByKeys {
-                greatest,
+                gives,
                 vars,
                 over,
                 filter,
                 keys,
             } => {
-                let quant = if *greatest {
-                    Binding::Greatest
-                } else {
-                    Binding::Least
-                };
+                let quant = gives.quant();
                 let vars: Vec<_> = vars.iter().map(|var| var.name().as_str()).collect();
                 let domain = self.domain(over, &mut nth);
                 let filter = filter.map(|_| {

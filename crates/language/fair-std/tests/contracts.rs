@@ -20,7 +20,8 @@ const few: list[set[int]] = [{}, {0}, {1}, {2}, {0, 1}, {0, 2}, {1, 2}, {0, 1, 2
 
 /// Each function std states something of with no proof, and the members each
 /// of its parameters takes.
-const INPUTS: [(&str, &[(&str, &str)]); 16] = [
+const INPUTS: [(&str, &[(&str, &str)]); 17] = [
+    ("zip", &[("a", "lists"), ("b", "lists")]),
     ("split_once", &[("t", "texts"), ("s", "texts")]),
     (
         "split",

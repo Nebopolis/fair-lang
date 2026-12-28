@@ -49,6 +49,19 @@ fn a_builder_gives_a_map_where_one_is_asked_and_its_key_is_the_name_bound() {
 }
 
 #[test]
+fn a_builder_with_keys_lists_a_set_and_takes_no_list() {
+    let text = "# fair\nuse std.sets\nfn up(s: set[int]) → list[int] = each n ∈ s by n · n\nfn words(s: set[int]) → list[text] = each n ∈ s where n > 1 by n desc by (n > 5) · \"a\"\nfn again(l: list[int]) → list[int] = each n ∈ sets.set_of(l) by n · n\nfn listed(l: list[int]) → list[int] = each n ∈ l by n · n\nfn asked(s: set[int]) → list[text] = each n ∈ s by n · n\nfn two(s: set[int]) → list[int] = each n, m ∈ s by n · m\n";
+    assert_eq!(
+        design_errors(text),
+        [
+            "keys order the members of a set, and this is a list: `sets.set_of` gives its members",
+            "a list[text] is asked here, and this is a list[int] (int where text is asked)",
+            "the members listed by their keys are of one set: one name ranges over it",
+        ]
+    );
+}
+
+#[test]
 fn the_one_member_is_optional() {
     let text = "# fair\nfn at(s: set[int]) → int? = the n ∈ s where n > 1\nfn asked(s: set[int]) → int = the n ∈ s where n > 1\n";
     assert_eq!(

@@ -2940,6 +2940,15 @@ impl<'p> ExprFold<'p> for Forming<'_, '_, 'p, 'p> {
         self.elab.keyed(self.at, which, over, keys)
     }
 
+    fn ordered(
+        &mut self,
+        over: InStore<'p, Ranged>,
+        keys: InlineParts<'p, Key>,
+        body: Node<'p, Expr>,
+    ) -> DraftTerm {
+        self.elab.ordered(self.at, (over, keys), body, self.hint)
+    }
+
     fn the(&mut self, one: InStore<'p, TheOne>) -> DraftTerm {
         self.elab.the(self.at, one, self.hint)
     }
