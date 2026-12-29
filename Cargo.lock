@@ -227,6 +227,7 @@ dependencies = [
  "fair-lang-base",
  "fair-lang-derive",
  "fair-names",
+ "fair-os",
  "fair-prove",
  "fair-sema",
  "fair-syntax",

@@ -41,6 +41,9 @@ fn entries[K, V](m: map[K, V]) → set[(K, V)]
   given entries
 fn listed[T](held: set[T]) → list[T] = values(each one ∈ held · (one, one))
   rule lists_each_of_them must then set_of(result) = held
+  rule holds_each_of_them must then ∀ one ∈ held · one ∈ result
+  rule holds_no_other must then ∀ one ∈ result · one ∈ held
+  rule lists_each_once must then distinct(result)
 fn fresh[T](s: set[T]) → T ∈ T where self ∉ s
   given fresh
 fn least_free(s: set[int], from: int) → int = min n ∈ from .. from + length(s) where n ∉ s · n
