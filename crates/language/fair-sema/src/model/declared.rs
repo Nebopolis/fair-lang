@@ -584,6 +584,15 @@ impl<'m, K: Kind> Declared<'m, K> {
     }
 }
 
+/// The answer `via met_by` states of what carries it.
+#[derive(Clone, Debug)]
+pub struct StatedAnswer<'m> {
+    /// The local of each parameter of what carries it, in the signature's order.
+    pub params: Box<[fair_terms::LocalRef<'m>]>,
+    /// The value it gives, over those.
+    pub gives: fair_terms::TermRef<'m>,
+}
+
 /// Why `via met_by` states no answer of what carries it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Misanswered {
@@ -1269,9 +1278,11 @@ impl<'m> Declared<'m, kind::CallableDecl> {
     /// The answer `via met_by` on it states, over what a call of it takes: none where it
     /// carries none, one that does not read, or one that [`Self::misanswered`] is wrong of.
     #[must_use]
-    pub fn met_by(&self) -> Option<fair_terms::TermRef<'m>> {
-        let answer = self.stated_answer()?.1?;
-        (self.is_stated_alone() && !self.is_read_by(answer)).then_some(answer)
+    pub fn met_by(&self) -> Option<StatedAnswer<'m>> {
+        let (mark, answer) = self.stated_answer()?;
+        let (params, gives) = (mark.body()?.params(), answer?);
+        let stands = self.is_stated_alone() && !self.is_read_by(gives);
+        stands.then_some(StatedAnswer { params, gives })
     }
 
     /// The `via met_by` on it, with the answer it states where that reads.

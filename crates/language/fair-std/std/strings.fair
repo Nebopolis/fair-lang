@@ -52,6 +52,14 @@ fn split(t: text, s: (text where self ≠ "")) → list[text] ∈ list[text] whe
   ∧ (∀ part ∈ self · ¬ contains(part, s))
 )
   given split
+fn split_last(t: text, s: text) → (text, text)?
+  rule parts_the_whole_text must then match result | none → true | (@a, @b) → t = a ++ s ++ b
+  rule cuts_at_the_last_one must then (
+    match result
+    | none → true
+    | (_, @b) → ¬ contains(tail(s ++ b, length(s) + length(b) - 1), s)
+  )
+  rule finds_one_where_there_is_one must when s ≠ "" then result = none ⇔ ¬ contains(t, s)
 fn after_start(t: text, start: text) → text? = (
   match starts_with(t, start) | true → tail(t, length(t) - length(start)) | false → none
 )
@@ -62,6 +70,10 @@ fn join(ts: list[text], sep: text) → text
   | [], _ → ""
   | [@t], _ → t
   | [@t, ...@rest], @s → t ++ s ++ join(rest, s)
+fn followed(parts: list[text], last: text) → list[text] = parts ++ [last]
+  rule joins_to_one_part_more must when parts ≠ [] then (
+    ∀ between ∈ text · join(result, between) = join(parts, between) ++ between ++ last
+  )
 fn strung(parts: list[text], between: text) → text = join(parts, between)
   rule holds_each_part must then ∀ part ∈ parts · contains(result, part)
 fn listing(parts: list[text], mark: (text where length(self) = 1)) → text = join(parts, mark)

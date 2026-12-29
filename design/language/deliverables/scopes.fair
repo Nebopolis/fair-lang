@@ -71,15 +71,16 @@ fn written_in(lines: set[DeliverLine]) → set[WrittenDeliverable] = sets.union_
   each line ∈ lines · match line | DeliverLine.written { @one } → { one } | _ → {}
 )
 
-fn line_of(at: Located) → int ∈ int where (
-  ∀ other ∈ Located
-  · (
-    (other ≠ at ⇒ line_of(other) ≠ self)
-    ∧ (other.file = at.file ∧ stands_above(other.line, at.line) ⇒ line_of(other) < self)
+record WrittenAt { file: ratio, line: (int where self ≥ 0) }
+fn written_at(at: Located) → WrittenAt = WrittenAt {
+  file = sets.rank(at.file),
+  line = match at.line | none → 0 | @line → line
+}
+  rule two_places_are_told_apart must then (
+    ∀ other ∈ Located · written_at(other) = result ⇒ other = at
   )
-)
-fn stands_above(line: int?, other: int?) → bool = (
-  match (line, other) | (_, none) → false | (none, _) → true | (@a, @b) → a < b
+fn stands_above(one: WrittenAt, other: WrittenAt) → bool = (
+  one.file < other.file ∨ (one.file = other.file ∧ one.line < other.line)
 )
 
 section what_is_left_out
@@ -109,13 +110,13 @@ rule r_a_marks_kind_tells_a_layer_and_a_check_from_every_other_name must then (
 )
 
 type Step
-record Claim[N] { kind: KindName, folder: list[N], on_folder: bool, place: Place?, line: int }
+record Claim[N] { kind: KindName, folder: list[N], on_folder: bool, place: Place?, at: WrittenAt }
 fn claim(one: WrittenDeliverable) → Claim[Name] = Claim {
   kind = one.kind.decl.name,
   folder = one.folder().names,
   on_folder = one.on_folder(),
   place = match one.ships | Result.ok { value = @ships } → ships.place() | _ → none,
-  line = line_of(one.at)
+  at = written_at(one.at)
 }
 fn claims(written: set[WrittenDeliverable]) → set[Claim[Name]] = each one ∈ written · claim(one)
 
@@ -124,7 +125,7 @@ fn alike[N](a: Claim[N], b: Claim[N]) → bool = (
 )
 fn places_match(a: Place?, b: Place?) → bool = a = b ∧ a ∈ { Place.code_files, Place.headings }
 fn place_taken[N](one: Claim[N], among: set[Claim[N]]) → bool = (
-  ∃ other ∈ among · alike(other, one) ∧ other.line < one.line
+  ∃ other ∈ among · alike(other, one) ∧ stands_above(other.at, one.at)
 )
 
 fn kept(written: set[WrittenDeliverable]) → set[WrittenDeliverable] = (
@@ -148,7 +149,7 @@ fn left_out(written: set[WrittenDeliverable]) → set[LeftOut] = sets.union_all(
 
 rule r_one_folder_and_place_name_one_deliverable must then (
   ∀ among ∈ set[Claim[Step]]
-  · ∀ a, b ∈ among · alike(a, b) ∧ a.line ≠ b.line ⇒ place_taken(a, among) ∨ place_taken(b, among)
+  · ∀ a, b ∈ among · alike(a, b) ∧ a.at ≠ b.at ⇒ place_taken(a, among) ∨ place_taken(b, among)
 )
 rule r_a_place_is_taken_only_by_one_like_it_on_the_folder must then (
   ∀ among ∈ set[Claim[Step]]
@@ -283,17 +284,17 @@ fn order(one: Deliverable) → int = (
   | _ → 2
 )
 
-record Stand { depth: (int where self ≥ 0), order: int, line: int }
+record Stand { depth: (int where self ≥ 0), order: int, at: WrittenAt }
 fn stand(one: Deliverable) → Stand = Stand {
   depth = length(one.folder.names),
   order = order(one),
-  line = line_of(one.at)
+  at = written_at(one.at)
 }
 fn stands_nearer(a: Stand, b: Stand) → bool = (
   a.depth > b.depth ∨ (a.depth = b.depth ∧ a.order < b.order)
 )
 fn ahead(a: Stand, b: Stand) → bool = (
-  stands_nearer(a, b) ∨ (¬ stands_nearer(b, a) ∧ b.line < a.line)
+  stands_nearer(a, b) ∨ (¬ stands_nearer(b, a) ∧ stands_above(b.at, a.at))
 )
 
 fn nearest(among: set[Deliverable], folder: FolderPath) → Deliverable? = (
@@ -301,7 +302,8 @@ fn nearest(among: set[Deliverable], folder: FolderPath) → Deliverable? = (
   where one.holds(folder)
   by length(one.folder.names) desc
   by order(one)
-  by line_of(one.at) desc
+  by written_at(one.at).file desc
+  by written_at(one.at).line desc
 )
   rule none_that_holds_it_stands_ahead must then (
     match result
@@ -337,7 +339,7 @@ rule r_one_deliverable_alone_is_ahead_of_every_other must then (
   ∀ a, b, c ∈ Stand
   · (
     ¬ (ahead(a, b) ∧ ahead(b, a))
-    ∧ (a.line ≠ b.line ⇒ ahead(a, b) ∨ ahead(b, a))
+    ∧ (a.at ≠ b.at ⇒ ahead(a, b) ∨ ahead(b, a))
     ∧ (ahead(a, b) ∧ ahead(b, c) ⇒ ahead(a, c))
   )
 )

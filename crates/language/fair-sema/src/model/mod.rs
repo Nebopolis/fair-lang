@@ -898,7 +898,8 @@ impl Modelled {
         let mut terms = self.asked_of_the_value(by);
         if let Some(of) = callable {
             terms.extend((self.bodies().sound(of).into_iter()).flat_map(|body| body.roots()));
-            terms.extend(self.handle::<kind::CallableDecl>(of).met_by());
+            let stated = self.handle::<kind::CallableDecl>(of).met_by();
+            terms.extend(stated.map(|answer| answer.gives));
         }
         let written = (terms.into_iter())
             .flat_map(fair_terms::TermRef::calls)

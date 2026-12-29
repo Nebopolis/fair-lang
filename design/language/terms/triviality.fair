@@ -18,12 +18,8 @@ fn holds_in(t: TermRef, env: Env) → bool? ∈ bool? where (
   | (operation { how = logic { @join } }, [@a, @b]) → (
     match (holds_in(a, env), holds_in(b, env))
     | (@l, @r) when l ≠ none ∧ r ≠ none → self = none ∨ self = apply(join, l, r)
-    | (@l, _) when l ≠ none → (
-      self = none ∨ settled_left(join, l) = none ∨ self = settled_left(join, l)
-    )
-    | (_, @r) when r ≠ none → (
-      self = none ∨ settled_right(join, r) = none ∨ self = settled_right(join, r)
-    )
+    | (@l, _) when l ≠ none → self = none ∨ self = settled_left(join, l)
+    | (_, @r) when r ≠ none → self = none ∨ self = settled_right(join, r)
     | _ → self = none
   )
   | _ → true
@@ -85,25 +81,66 @@ pub fn declared(t: TermRef) → TermRef
 
 pub fn root_truth(t: TermRef) → bool? ∈ bool? where (
   (self ≠ none ⇒ (∀ env ∈ Env · holds_in(t, env) = self ∨ holds_in(t, env) = none))
-  ∧ (
-    match (t.form, t.parts)
-    | (known { written = truth { @holds } }, _) → self = holds
-    | (narrowed, [@inner]) → self = root_truth(inner)
-    | (operation { how = coerce { etc } }, [@inner]) → self = root_truth(inner)
-    | (operation { how = negation { etc } }, [@inner]) → (
-      self = (match root_truth(inner) | none → none | @told → ¬ told)
-    )
-    | (operation { how = equal }, [@a, @b]) → structurally_eq(a, b) ⇒ self = true
-    | (operation { how = logic { @join } }, [@a, @b]) → (
-      match (root_truth(a), root_truth(b))
-      | (@l, @r) when l ≠ none ∧ r ≠ none → self = apply(join, l, r)
-      | (@l, _) when l ≠ none → settled_left(join, l) ≠ none ⇒ self = settled_left(join, l)
-      | (_, @r) when r ≠ none → settled_right(join, r) ≠ none ⇒ self = settled_right(join, r)
-      | _ → true
-    )
+  ∧ is_read_by_its_parts(t, self, each part ∈ t.parts · root_truth(part))
+)
+  via met_by { answer = plain_truth(t) }
+  via holds_by {
+    rules = { plain_truth.is_told_wherever_the_term_is_read, plain_truth.is_read_by_the_parts }
+  }
+fn is_read_by_its_parts(t: TermRef, said: bool?, told: list[bool?]) → bool = (
+  match (t.form, told)
+  | (known { written = truth { @holds } }, _) → said = holds
+  | (narrowed, [@inner]) → said = inner
+  | (operation { how = coerce { etc } }, [@inner]) → said = inner
+  | (operation { how = negation { etc } }, [@inner]) → (
+    said = (match inner | none → none | @told → ¬ told)
+  )
+  | (operation { how = equal }, _) → (
+    match t.parts | [@a, @b] → structurally_eq(a, b) ⇒ said = true | _ → true
+  )
+  | (operation { how = logic { @join } }, [@l, @r]) → (
+    match (l, r)
+    | (@l, @r) when l ≠ none ∧ r ≠ none → said = apply(join, l, r)
+    | (@l, _) when l ≠ none → settled_left(join, l) ≠ none ⇒ said = settled_left(join, l)
+    | (_, @r) when r ≠ none → settled_right(join, r) ≠ none ⇒ said = settled_right(join, r)
     | _ → true
   )
+  | _ → true
 )
+fn plain_truth(t: TermRef) → bool?
+  | TermRef { form = known { written = truth { @holds } }, etc } → holds
+  | TermRef { form = narrowed, parts = [@inner], etc } → plain_truth(inner)
+  | TermRef { form = operation { how = coerce { etc } }, parts = [@inner], etc } → plain_truth(
+    inner
+  )
+  | TermRef { form = operation { how = negation { etc } }, parts = [@inner], etc } → (
+    match plain_truth(inner) | none → none | @told → ¬ told
+  )
+  | TermRef { form = operation { how = equal }, parts = [@a, @b], etc } → (
+    match structurally_eq(a, b) | true → true | false → none
+  )
+  | TermRef { form = operation { how = logic { @join } }, parts = [@a, @b], etc } → (
+    match (plain_truth(a), plain_truth(b))
+    | (@l, @r) when l ≠ none ∧ r ≠ none → apply(join, l, r)
+    | (@l, _) when l ≠ none → settled_left(join, l)
+    | (_, @r) when r ≠ none → settled_right(join, r)
+    | _ → none
+  )
+  | _ → none
+  rule is_told_wherever_the_term_is_read must when result ≠ none then (
+    ∀ env ∈ Env · holds_in(t, env) = result ∨ holds_in(t, env) = none
+  )
+    via holds_by {
+      rules = {
+        settled_left.a_settled_join_has_its_truth,
+        settled_right.a_join_settled_from_its_right_has_its_truth
+      }
+    }
+  rule is_read_by_the_parts must then is_read_by_its_parts(
+    t,
+    result,
+    each part ∈ t.parts · plain_truth(part)
+  )
 pub fn is_constant_guard(t: TermRef) → bool ∈ bool where (
   (root_truth(t) ≠ none ⇒ self)
   ∧ (self ⇒ (∃ b ∈ bool · ∀ env ∈ Env · holds_in(t, env) = b ∨ holds_in(t, env) = none))

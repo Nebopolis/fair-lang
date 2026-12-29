@@ -208,6 +208,15 @@ impl<'b> Opened<'b, AttrParts> {
         let (_, term) = given.iter().find(|(one, _)| *one == field)?;
         Some(self.terms.term(*term))
     }
+
+    /// The local of each parameter of what carries it, in the signature's order.
+    #[must_use]
+    pub fn params(&self) -> Box<[LocalRef<'b>]> {
+        let params = self.parts.of().map(|of| &of.params);
+        (params.into_iter().flatten())
+            .map(|id| self.terms.local(*id))
+            .collect()
+    }
 }
 
 macro_rules! one_expr {

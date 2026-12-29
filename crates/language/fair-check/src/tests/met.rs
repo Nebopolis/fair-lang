@@ -64,6 +64,29 @@ fn answers_of_contracts_that_turn_on_each_other_are_asked_together() {
 }
 
 #[test]
+fn an_answer_of_a_providers_definition_reads_the_provider_and_the_input() {
+    let stall = |op: &str, answer: &str, input: &str| {
+        format!(
+            "interface shop\n  op price({op}) → int\n\
+            record stall {{ base: int }}\n  provides shop\n    op price\n\
+            \x20     via met_by {{ answer = {answer} }}\n\
+            \x20     rule is_above must then answer > this.base ∧ answer > {input}\n"
+        )
+    };
+    let above = |input: &str| {
+        format!("match this.base < {input} | true → {input} + 1 | false → this.base + 1")
+    };
+    assert_eq!(
+        told(&stall("int", &above("input"), "input")),
+        (Vec::new(), 0)
+    );
+    assert_eq!(told(&stall("of_day: int", &above("of_day"), "of_day")).1, 0);
+    let (found, _) = told(&stall("int", "this.base + 1", "input"));
+    let codes: Vec<_> = found.iter().map(|(code, _)| code.as_str()).collect();
+    assert_eq!(codes, ["steps.breaks"], "{found:?}");
+}
+
+#[test]
 fn an_answer_that_does_not_meet_the_contract_breaks_where_it_fails() {
     let (found, _) = told(
         "fn above(n: int) → int\n  via met_by { answer = match n = 3 | true → 0 | false → n + 1 }\n\

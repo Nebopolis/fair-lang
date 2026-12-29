@@ -54,12 +54,35 @@ pub enum ExtremeOrder = least | greatest
 pub enum KeyOrder = ascending | descending
 pub record Keyed { member: Value, keys: list[Value] }
 
-fn ranks_below[T](a: ValueOf[T], b: ValueOf[T]) → bool ∈ bool where (
-  (self ⇒ ¬ ranks_below(b, a))
-  ∧ (a ≠ b ⇒ self ∨ ranks_below(b, a))
-  ∧ (∀ c ∈ ValueOf[T] · self ∧ ranks_below(b, c) ⇒ ranks_below(a, c))
-  ∧ (match less(a, b) | @told when told ≠ none ∧ a is num ∧ b is num → self = told | _ → true)
+fn ranks_below[T](a: ValueOf[T], b: ValueOf[T]) → bool = (
+  match (a, b)
+  | (num { n = @x }, num { n = @y }) → x < y
+  | _ → kind_place(a) < kind_place(b) ∨ (kind_place(a) = kind_place(b) ∧ sets.stands_before(a, b))
 )
+  rule goes_one_way must when result then ¬ ranks_below(b, a)
+    via holds_by { rules = { sets.stands_before.goes_one_way } }
+  rule parts_any_two must when a ≠ b then result ∨ ranks_below(b, a)
+    via holds_by { rules = { sets.stands_before.parts_any_two } }
+  rule runs_on must when result then ∀ c ∈ ValueOf[T] · ranks_below(b, c) ⇒ ranks_below(a, c)
+    via holds_by { rules = { sets.stands_before.runs_on } }
+  rule ranks_two_numbers_by_which_is_less must when a is num ∧ b is num then result = less(a, b)
+fn kind_place[T](v: ValueOf[T]) → int
+  | truth { etc } → 0
+  | num { etc } → 1
+  | ValueOf.text { etc } → 2
+  | ValueOf.absent → 3
+  | ValueOf.record { etc } → 4
+  | ValueOf.variant { etc } → 5
+  | ValueOf.list { etc } → 6
+  | ValueOf.set { etc } → 7
+  | ValueOf.map { etc } → 8
+  | tuple { etc } → 9
+  | node { etc } → 10
+  | ValueOf.member { etc } → 11
+  | ValueOf.ty { etc } → 12
+  | ValueOf.check { etc } → 13
+  | ValueOf.opaque { etc } → 14
+  | provided { etc } → 15
 fn beats(a: list[Value], b: list[Value], keys: list[KeyOrder], order: ExtremeOrder) → bool
   | [@x, ...@xs], [@y, ...@ys], [@key, ...@rest], @order when x = y → beats(xs, ys, rest, order)
   | [@x, etc], [@y, etc], [@key, etc], @order → (

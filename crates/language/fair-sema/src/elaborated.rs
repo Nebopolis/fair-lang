@@ -26,8 +26,8 @@ use crate::flow::FlowLines;
 use crate::form::reads::RuleReads;
 use crate::form::shaped::Form;
 use crate::form::{
-    AttrParts, AttrSite, BodyKey, Carrier, CondParts, EffectParts, FnParts, KeptRule, RuleParts,
-    StepParts, ValueParts,
+    AttrParts, AttrSite, BodyKey, CondParts, EffectParts, FnParts, KeptRule, RuleParts, StepParts,
+    ValueParts,
 };
 use crate::model::{Modelled, StageGround, StdModel};
 use crate::std_items::role::ModelFn;
@@ -461,15 +461,8 @@ impl<K> Elaborating<K> {
     }
 
     /// Keeps an elaborated attribute body.
-    pub fn attribute(
-        &mut self,
-        terms: Terms,
-        site: AttrSite,
-        carrier: Carrier,
-        parts: AttrParts,
-        scope: ScopeId,
-    ) {
-        self.keep(terms, Form::Attribute(site, carrier, parts), scope);
+    pub fn attribute(&mut self, terms: Terms, site: AttrSite, parts: AttrParts, scope: ScopeId) {
+        self.keep(terms, Form::Attribute(site, parts), scope);
     }
 
     fn finish_layer(

@@ -393,20 +393,15 @@ impl<'m, W: World<'m>> Session<'m, W> {
         let Some(of) = of.callable() else {
             return Ok(None);
         };
-        let answer = model.handle::<kind::CallableDecl>(of).met_by();
-        let (Some(answer), Some(params)) = (answer, params_of(model, of)) else {
+        let Some(answer) = model.handle::<kind::CallableDecl>(of).met_by() else {
             return Ok(None);
         };
-        let mut bound = Vec::with_capacity(args.len());
-        for local in answer.reads_locals().unwrap_or_default() {
-            let nth = params.iter().position(|param| *param == local.symbol());
-            if let Some(arg) = nth.and_then(|nth| args.get(nth)) {
-                bound.push((local, LocalBound::Value(arg.clone())));
-            }
-        }
+        let args = args.iter().cloned().map(LocalBound::Value);
+        let bound = answer.params.into_iter().zip(args).collect();
         let head = self.head().under(Opens::Law);
-        let value = self.within((head, bound), Keeps::Reads, answer.at(), w, |s, w| {
-            s.meant(answer, w)
+        let at = answer.gives.at();
+        let value = self.within((head, bound), Keeps::Reads, at, w, |s, w| {
+            s.meant(answer.gives, w)
         })?;
         Ok(Some(value))
     }

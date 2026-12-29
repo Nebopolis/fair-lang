@@ -51,6 +51,20 @@ fn one_of[T](held: set[T]) → T? = first(listed(held))
     match result | none → held = {} | @one → one ∈ held
   )
     via holds_by { rules = { listed.holds_each_of_them, listed.holds_no_other } }
+fn some_of[T](held: set[T], most: (int where self ≥ 0)) → set[T] = set_of(take(listed(held), most))
+  rule takes_none_but_these must then result ⊆ held
+    via holds_by { rules = { listed.holds_no_other } }
+  rule takes_no_more must then length(result) ≤ most
+  rule takes_all_where_they_fit must when length(held) ≤ most then result = held
+    via holds_by { rules = { listed.lists_each_of_them, listed.lists_each_once } }
+  rule is_full_where_they_do_not_fit must when most < length(held) then length(result) = most
+    via holds_by { rules = { listed.lists_each_of_them, listed.lists_each_once } }
+fn rank[T](v: T) → ratio
+  rule each_value_has_its_own must then ∀ other ∈ T · rank(other) = result ⇒ other = v
+fn stands_before[T](a: T, b: T) → bool = rank(a) < rank(b)
+  rule goes_one_way must when result then ¬ stands_before(b, a)
+  rule parts_any_two must when a ≠ b then result ∨ stands_before(b, a)
+  rule runs_on must when result then ∀ c ∈ T · stands_before(b, c) ⇒ stands_before(a, c)
 fn fresh[T](s: set[T]) → T ∈ T where self ∉ s
   given fresh
 fn least_free(s: set[int], from: int) → int = min n ∈ from .. from + length(s) where n ∉ s · n
