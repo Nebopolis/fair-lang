@@ -1,4 +1,5 @@
 # fair
+use std.sets
 fn head(t: text, n: int) → text ∈ text where starts_with(t, self) ∧ (0 ≤ n ⇒ length(self) ≤ n)
   given head
 fn tail(t: text, n: int) → text ∈ text where ends_with(t, self) ∧ (0 ≤ n ⇒ length(self) ≤ n)
@@ -59,3 +60,49 @@ fn decimal(n: int) → text ∈ text where (
   given decimal
 fn parse_decimal(t: text) → ratio?
   given parse_decimal
+fn numbered(base: text, mark: text, n: int) → text = base ++ mark ++ decimal(n)
+  rule each_number_gives_its_own must then ∀ m ∈ int · numbered(base, mark, m) = result ⇒ m = n
+fn numbers_in(base: text, mark: text, taken: set[text]) → set[int] = sets.union_all(
+  each one ∈ taken
+  · (match (the n ∈ int where numbered(base, mark, n) = one) | none → {} | @n → { n })
+)
+  rule holds_each_number_taken must then (
+    ∀ n ∈ int · numbered(base, mark, n) ∈ taken ⇒ n ∈ result
+  )
+    via holds_by { rules = { numbered.each_number_gives_its_own } }
+fn free_name(base: text, mark: text, taken: set[text]) → text = (
+  match base ∈ taken
+  | false → base
+  | true → numbered(base, mark, sets.least_free(numbers_in(base, mark, taken), 2))
+)
+  rule is_free must then result ∉ taken
+    via holds_by { rules = { sets.least_free.is_free, numbers_in.holds_each_number_taken } }
+  rule is_its_base_or_goes_on_from_it must then result = base ∨ starts_with(result, base ++ mark)
+  rule is_its_base_where_that_is_free must when base ∉ taken then result = base
+fn free_names(bases: list[text], mark: text, taken: set[text]) → list[text] = (
+  match bases
+  | [] → []
+  | [@base, ...@rest] → (
+    [free_name(base, mark, taken)]
+    ++ free_names(rest, mark, taken ∪ { free_name(base, mark, taken) })
+  )
+)
+  rule are_free must then ∀ name ∈ result · name ∉ taken
+    via holds_by { rules = { free_name.is_free } }
+  rule are_all_different must then sets.distinct(result)
+    via holds_by { rules = { free_name.is_free, free_names.are_free } }
+  rule are_one_for_each_base must then length(result) = length(bases)
+  rule are_their_bases_or_go_on_from_them must then (
+    ∀ at ∈ 0 .. length(bases) - 1
+    · (
+      match (nth(bases, at), nth(result, at))
+      | (@base ∈ text, @name ∈ text) → name = base ∨ starts_with(name, base ++ mark)
+      | _ → false
+    )
+  )
+    via holds_by { rules = { free_name.is_its_base_or_goes_on_from_it } }
+  rule are_their_bases_where_those_are_free must when (
+    (∀ base ∈ bases · base ∉ taken)
+    ∧ (∀ i, j ∈ 0 .. length(bases) - 1 · i < j ⇒ nth(bases, i) ≠ nth(bases, j))
+  ) then result = bases
+    via holds_by { rules = { free_name.is_its_base_where_that_is_free } }

@@ -62,20 +62,21 @@ fn marked(marks: list[Mark], word: Word) → list[Sym] = (
   · m.sym
 )
 
-pub fn given_by(marks: list[Mark], words: list[Word]) → Result[
-  map[Name, list[Sym]],
-  StdError
-] ∈ Result[map[Name, list[Sym]], StdError] where (
-  match self
-  | Result.err { error = StdError.missing { word = @lacking, @wants } } → (
-    ∃ w ∈ words · w.spelling = lacking ∧ w.kind = wants ∧ ¬ w.optional ∧ marked(marks, w) = []
-  )
-  | Result.err → false
-  | Result.ok { value = @table } → (
-    ∀ w ∈ words
-    · lookup(table, w.spelling) = marked(marks, w) ∧ (w.optional ∨ marked(marks, w) ≠ [])
-  )
+pub fn given_by(marks: list[Mark], words: list[Word]) → Result[map[Name, list[Sym]], StdError] = (
+  match first(each w ∈ words where ¬ w.optional ∧ marked(marks, w) = [] · w)
+  | none → Result.ok {
+    value = (
+      each spelling ∈ (each w ∈ sets.set_of(words) · w.spelling)
+      · (spelling, first(each w ∈ words where w.spelling = spelling · marked(marks, w)))
+    )
+  }
+  | @lacking → Result.err {
+    error = StdError.missing { word = lacking.spelling, wants = lacking.kind }
+  }
 )
+  rule each_word_that_must_be_filled_is must when result is ok then (
+    ∀ w ∈ words · w.optional ∨ marked(marks, w) ≠ []
+  )
 
 fn mark_reads(mark: Mark, earlier: list[Mark], known: list[Word]) → bool = (
   (count w ∈ known · w.spelling = mark.word) = 1

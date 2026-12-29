@@ -57,11 +57,9 @@ rule r_a_routine_is_read_by_its_frame_where_it_has_one must then (
   )
 )
 
-fn read_in_order(parsed: Parsed) → list[Body] ∈ list[Body] where (
-  sets.set_of(self) = bodies_asked(parsed)
-  ∧ sets.distinct(self)
-  ∧ (
-    ∀ line, other ∈ self
-    · line.is = Defined.line ∧ other.is ≠ Defined.line ⇒ sets.precedes(self, line, other)
-  )
+fn read_in_order(parsed: Parsed) → list[Body] = (
+  sets.listed(each body ∈ bodies_asked(parsed) where body.is = Defined.line · body)
+  ++ sets.listed(each body ∈ bodies_asked(parsed) where body.is ≠ Defined.line · body)
 )
+  rule it_reads_each_body_asked must then sets.set_of(result) = bodies_asked(parsed)
+    via holds_by { rules = { sets.listed.lists_each_of_them } }
