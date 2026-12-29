@@ -69,15 +69,13 @@ pub opaque record Bindings {
       self.trials' = self.trials + 1 ∧ result = length(self.trail)
     )
   pub op keep_trial(self) writes self.trials, self.trail
-    rule the_outermost_trial_forgets_its_trail must then (
-      self.trials ≥ 1
-      ∧ self.trials' = self.trials - 1
+    rule the_outermost_trial_forgets_its_trail must when self.trials ≥ 1 then (
+      self.trials' = self.trials - 1
       ∧ self.trail' = (match self.trials = 1 | true → [] | false → self.trail)
     )
   pub op rolled_back(self, mark: int) → Bindings
-    rule only_what_the_trial_solved_is_undone must then (
-      self.trials ≥ 1
-      ∧ result.trail = (match self.trials = 1 | true → [] | false → take(self.trail, mark))
+    rule only_what_the_trial_solved_is_undone must when self.trials ≥ 1 then (
+      result.trail = (match self.trials = 1 | true → [] | false → take(self.trail, mark))
       ∧ result.trials = self.trials - 1
       ∧ (
         ∀ id ∈ VarId

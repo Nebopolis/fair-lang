@@ -11,7 +11,9 @@ pub record TheoryWork {
 }
 pub record Counts { rounds: Work, sat_runs: Work, theory_conflicts: Work, give_ups: Work }
 pub record SearchTrace { ...TheoryWork, ...Counts, budget_start: Work, work_spent: Work }
-  pub op dominant_theory(self) → Work?
+  pub op dominant_theory(self) → Work? = (
+    match (max work ∈ work_each(self) · work) | 0 → none | @most → most
+  )
     rule no_theory_did_more must then (
       match result
       | none → (∀ work ∈ work_each(self) · work = 0)

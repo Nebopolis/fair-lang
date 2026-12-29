@@ -9,7 +9,9 @@ pub opaque record DesignChange { written: DesignFiles, removed: set[path] } wher
   removed
 )
   pub op is_empty(self) → bool = self.written = {} ∧ self.removed = {}
-  pub op onto(self, files: DesignFiles) → DesignFiles
+  pub op onto(self, files: DesignFiles) → DesignFiles = (
+    each p ∈ sets.keys(files) ∪ sets.keys(self.written) · (p, text_after(self, files, p))
+  )
     rule r_onto_writes_the_change_and_keeps_the_rest must then (
       ∀ p ∈ path · lookup(result, p) = text_after(self, files, p)
     )
