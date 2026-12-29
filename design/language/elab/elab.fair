@@ -2,6 +2,7 @@
 via deliver.code { path = "../crates/language/fair-elab", adopted = true, lang = rust }
 use std.observed
 use language.names { StdError, StdFiles }
+use language.base { Name }
 use language.sema { BodyKey, Claims, Modelled, StdModel }
 use language.syntax { Parsed }
 
@@ -41,6 +42,7 @@ fn first_to_refuse(stage: Stage, files: StdFiles, claims: Claims) → StdError?
   | _, _, _ → none
 fn std_parsed(files: StdFiles) → Parsed ∈ Parsed
   via observed.observed
+  via met_by { answer = Parsed.of_no_file(Name { text = "std" }) }
 
 section what_a_model_says_of_each_body
 

@@ -116,6 +116,8 @@ pub opaque record File {
       )
     )
   pub op names_spelled(self, raw: text) → list[(Span, Name)]
+    via met_by { answer = spellings(self.tree.store) }
+    via holds_by { rules = { spellings.hold_each_name_that_was_read, spellings.hold_no_other } }
     rule each_name_of_the_tree_is_spelled must when is_text_of(raw, self.tree) then (
       ∀ slot ∈ sets.keys(self.tree.store.names)
       · (
@@ -353,6 +355,32 @@ rule no_other_version_reads must then (
   )
 )
 
+section names_a_text_wrote
+
+fn spelling_at(store: Store, slot: Slot) → list[(Span, Name)] = (
+  match (slot.arena, lookup(store.origins, slot), lookup(store.names, slot))
+  | (Arena.name, Origin.read { @span }, @name) when name ≠ none → [(span, name)]
+  | _ → []
+)
+fn spellings(store: Store) → list[(Span, Name)] = flatten(
+  each slot ∈ sets.listed(sets.keys(store.names)) · spelling_at(store, slot)
+)
+  rule hold_each_name_that_was_read must then (
+    ∀ slot ∈ sets.keys(store.names)
+    · (
+      match (slot.arena, lookup(store.origins, slot))
+      | (Arena.name, Origin.read { etc }) → (
+        ∃ spelling ∈ result · spelling.1 = lookup(store.names, slot)
+      )
+      | _ → true
+    )
+  )
+    via holds_by { rules = { sets.listed.holds_each_of_them } }
+  rule hold_no_other must then (
+    ∀ spelling ∈ result · ∃ slot ∈ sets.keys(store.names) · lookup(store.names, slot) = spelling.1
+  )
+    via holds_by { rules = { sets.listed.holds_no_other } }
+
 section files_of_one_set
 
 pub opaque record FileIds[K] { ids: map[K, FileId], next: FileId } where (
@@ -375,6 +403,7 @@ pub opaque record FileIds[K] { ids: map[K, FileId], next: FileId } where (
 
 pub opaque record Source { folder: FolderPath, file: File }
 pub opaque record Parsed { root: Name, files: map[FileId, Source] }
+  pub op of_no_file(root: Name) → Parsed = Parsed { root, files = {} }
   pub op holds(self, id: FileId) → bool = lookup(self.files, id) ≠ none
   pub op file(self, id: FileId) → File? = (
     match lookup(self.files, id) | none → none | @source → source.file

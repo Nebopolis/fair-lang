@@ -67,6 +67,7 @@ const UNSHOWN: &[&str] = &[
     "std.graph.steady_order.puts_one_later_only_where_it_waits steps.undecided",
     "std.num.numerator.of_a_whole_number_is_itself steps.undecided",
     "std.sets.distinct.holds_unlike_values_at_two_places steps.undecided",
+    "std.sets.distinct.is_so_where_no_two_places_are_alike steps.undecided",
     "std.sets.listed.lists_each_once steps.undecided",
     "std.sets.same_entries.are_of_one_map steps.undecided",
     "std.sets.some_of.is_full_where_they_do_not_fit steps.undecided",
