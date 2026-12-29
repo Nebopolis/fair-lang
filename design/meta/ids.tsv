@@ -1017,7 +1017,6 @@
 3qksnb9s	case	language/types	6j9p4vjh		c0aba8eb
 3qsaekn2	record	language/syntax		MachineHead	37adb526
 3qtdyz6c	fn	language/sema		widest	42e4f9e1
-3rbne4eh	rule	language/lang_derive	khqw2hq5	a_role_not_refused_is_taken	950a919e
 3rdrh9az	type	language/names		VariantId	43d644c9
 3re3q4qf	record	foundation/os		Run	3f9d4634
 3rhd6wac	fn	foundation/os		dir_there	a32223a0
@@ -1256,7 +1255,6 @@
 4kcr5qj4	rule	language/names		r_a_member_given_twice_stays_the_first_and_is_a_fault	410dad27
 4kcx7efb	case	language/core	rv3pyz42		6a002a32
 4kqcmxe2	enum	language/names		LayoutRest	7904eab4
-4ks8q3gp	rule	language/lang_derive	f63fmc4e	words_not_refused_are_taken	3e949d84
 4ksg7r15	fn	language/syntax		read_file	aff6f3b6
 4kx3yjvt	rule	language/solve	dk0y3tn2	a_read_takes_no_work_of_another_step	f7fb24c2
 4m5f8b2k	rule	language/terms	rx482h3w	only_what_a_step_makes_makes_a_step	b8a015e5
@@ -1687,7 +1685,7 @@
 6c47h12f	fn	language/terms		holds_in	5714a516
 6cc2fpp3	op	language/base	rj5xwqtq	dashed	e3ef6854
 6cdm43n6	const	model		sizes_table	2ffaf6f2
-6ce27v5h	op	language/deliverables	4k91hxb9	new	9bdf04c8
+6ce27v5h	op	language/deliverables	4k91hxb9	new	26ada7fd
 6ck89ryj	rule	language/compare	agav3nby	sides_rested_on_settle_it_alone	103a4c1b
 6crgh5xw	enum	language/check		Subject	0f7d95fb
 6crrzvk2	record	language/syntax		Construct	85879ca6
@@ -3983,7 +3981,7 @@ f5gvhaz4	section	language/terms		what_a_term_writes_or_names	a2facb69
 f5k0qgph	case	language/terms	dsm8sn20		ba361198
 f5rhz68e	fn	language/value		told_of_all	d0099be1
 f62bzz9e	record	language/derive		Code	e754abd9
-f63fmc4e	fn	language/lang_derive		words_refused	e4366477
+f63fmc4e	fn	language/lang_derive		words_refused	edaddf35
 f6840s99	enum	language/compare		Compared	ddc92599
 f6h2949x	fn	language/syntax		own_place	48fc564c
 f6qrnf0a	fn	model		is_other_version	3e9f0be1
@@ -5131,7 +5129,7 @@ kh4ve7dc	case	language/prove	ra4wkgs1		9e0afcb2
 kh5t7nrq	case	language/types	dghx5ss0		7c56dcf3
 khbfqf4p	section	docs/library		which_crate_to_call	a2facb69
 khgm434q	op	foundation/os	6pye26dh	sweep	ccaf9c6d
-khqw2hq5	fn	language/lang_derive		role_refused	84217081
+khqw2hq5	fn	language/lang_derive		role_refused	1b02811b
 khs0nxqx	fn	language/std_lib		lost	029ceb88
 khz2ka3a	case	docs	tynfxmhk		e1c79694
 kj0abzwj	effect	foundation/os		end_run	4ff255c6
