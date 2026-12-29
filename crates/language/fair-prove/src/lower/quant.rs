@@ -930,6 +930,7 @@ impl<'m, 's> Solving<'m, '_, 's> {
             Ok::<_, NoTerm<'m>>(([core_given, nested_given, pred], from))
         })?;
         self.give_gathered([counted.core_given, counted.nested_given], counted.rest);
+        self.give(Source::Built, Ok(counted.alike));
         Ok(Lowered::of(counted.count, sort))
     }
 

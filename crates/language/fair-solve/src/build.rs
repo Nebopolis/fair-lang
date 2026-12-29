@@ -586,6 +586,9 @@ pub struct SeqCounted<'s, R> {
     pub nested_given: Sx<'s, BoolS>,
     /// Integer count of elements of `list` satisfying `pred`.
     pub count: Sx<'s, IntS>,
+    /// That the count is a function of the values `pred` reads from outside,
+    /// so tests of one form that read equal values count alike.
+    pub alike: Sx<'s, BoolS>,
     /// Extra value returned by the predicate builder.
     pub rest: R,
 }
@@ -762,7 +765,7 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
     ) -> Result<SeqCounted<'s, R>, E>
     where
         H: Builds<'s, K>,
-        E: From<Error>,
+        E: From<Error> + From<OutOfRange>,
         F: FnOnce(&mut H, Term<'s>) -> Result<([Sx<'s, BoolS>; 3], R), E>,
     {
         let engine = holder.engine();
@@ -800,6 +803,7 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
             };
             (all_core, all_nested)
         };
+        let mut alike = Sx::new(engine.store.konst(true));
         let count = match engine.store.truth_of(pred.id()) {
             Some(true) => Sx::new(
                 engine
@@ -819,6 +823,11 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
                 }
                 let func = engine.store.seq_count_fn(seq_sort, var, pred.id());
                 let app = engine.store.seq_count_apply(func, list.id());
+                let body = (var, &[pred.id()][..]);
+                let made = engine
+                    .store
+                    .made_through(list.id(), held::Sort::INT, body)?;
+                alike = Sx::new(engine.store.same(app, made)?);
                 Sx::new(app)
             }
         };
@@ -826,18 +835,20 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
             core_given: all_core,
             nested_given: all_nested,
             count,
+            alike,
             rest,
         })
     }
 
     /// The sequence of the sort `to` that `list` maps to through `body`,
-    /// with nothing stated of it: one body over equal sequences gives one.
-    /// `body` gives whether the element it is given is taken, and its value.
+    /// with nothing stated of it: bodies of one form that read equal values
+    /// from outside give one, over equal sequences. `body` gives whether the
+    /// element it is given is taken, and its value.
     ///
     /// # Errors
     /// [`Error::UNBOUND`] inside an open binder, or where the body reads the
-    /// variable of one. The value is not of the member sort of `to`. What
-    /// `body` fails with.
+    /// variable of one. The value is not of the member sort of `to`. A
+    /// number of the body runs past what one holds. What `body` fails with.
     pub fn seq_image<H, E, F>(
         holder: &mut H,
         list: Sx<'s, SeqS>,
@@ -846,15 +857,15 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
     ) -> Result<Sx<'s, SeqS>, E>
     where
         H: Builds<'s, K>,
-        E: From<Error>,
+        E: From<Error> + From<OutOfRange>,
         F: FnOnce(&mut H, Term<'s>) -> Result<(Sx<'s, BoolS>, Term<'s>), E>,
     {
         let store = &mut *holder.engine().store;
         if store.is_open() {
             return Err(Error::UNBOUND.into());
         }
-        let (from, to) = (list.sort(), to.held());
-        let element = store.element_of(from);
+        let to = to.held();
+        let element = store.element_of(list.sort());
         let var = store.open(element);
         let built = body(holder, Term::of(var, element));
         let engine = holder.engine();
@@ -868,8 +879,7 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         if !body.into_iter().all(bound) {
             return Err(Error::UNBOUND.into());
         }
-        let through = store.seq_image_fn([from, to], var, body);
-        let image = store.apply(through, &[list.id()])?;
+        let image = store.made_through(list.id(), to.sort(), (var, &body))?;
         Ok(Sx::of(image, to))
     }
 
