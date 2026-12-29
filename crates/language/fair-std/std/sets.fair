@@ -25,6 +25,13 @@ fn without_place[T](l: list[T], at: int) → list[T] = take(l, at) ++ drop(l, at
   rule holds_all_where_its_value_is_left must when 0 ≤ at ∧ at < length(l) then (
     match nth(l, at) | none → false | @x → x ∈ result ⇒ set_of(result) = set_of(l)
   )
+fn at_places[T](l: list[T], places: set[int]) → list[T] = flatten(
+  each at ∈ places by at · match nth(l, at) | none → [] | @one → [one]
+)
+  rule holds_each_in_its_turn must when places ⊆ 0 .. length(l) - 1 then (
+    length(result) = length(places)
+    ∧ (∀ at ∈ places · nth(result, count other ∈ places · other < at) = nth(l, at))
+  )
 fn distinct[T](l: list[T]) = length(set_of(l)) = length(l)
   rule holds_each_value_at_one_place must when result then (
     ∀ at ∈ 0 .. length(l) - 1
@@ -39,6 +46,12 @@ fn distinct[T](l: list[T]) = length(set_of(l)) = length(l)
   rule is_so_where_no_two_places_are_alike must when (
     ∀ i, j ∈ 0 .. length(l) - 1 where i < j · nth(l, i) ≠ nth(l, j)
   ) then result
+fn repeated[T](l: list[T]) → set[T] = (
+  each x ∈ set_of(l) where (count one ∈ l · one = x) ≥ 2 · x
+)
+  rule holds_no_other must then ∀ x ∈ result · x ∈ l
+  rule is_empty_only_where_no_two_are_alike must when result = {} then distinct(l)
+    via holds_by { rules = { distinct.is_so_where_no_two_places_are_alike } }
 fn precedes[T](l: list[T], x: T, y: T) = (
   match index(l, x)
   | @i when i ≠ none → (match index(l, y) | @j when j ≠ none → i < j | _ → false)
@@ -92,6 +105,26 @@ fn fresh[T](s: set[T]) → T ∈ T where self ∉ s
   given fresh
 fn least_free(s: set[int], from: int) → int = min n ∈ from .. from + length(s) where n ∉ s · n
   rule is_free must then result ∉ s
+fn least(counts: set[(int where self ≥ 0)]) → (int where self ≥ 0)? = (
+  match one_of(counts) | none → none | @one → least_up_to(one, counts)
+)
+  rule is_none_only_where_there_are_none must then result = none ⇔ counts = {}
+    via holds_by { rules = { one_of.is_a_member_where_there_is_one } }
+  rule is_one_of_them_and_before_the_others must when result ≠ none then (
+    result ∈ counts ∧ (∀ other ∈ counts · result ≤ other)
+  )
+    via holds_by {
+      rules = {
+        one_of.is_a_member_where_there_is_one,
+        least_up_to.is_one_of_them,
+        least_up_to.is_before_the_others
+      }
+    }
+fn least_up_to(one: (int where self ≥ 0), counts: set[(int where self ≥ 0)]) → (
+  int where self ≥ 0
+) = min at ∈ { one } ∪ (each other ∈ 0 .. one where other ∈ counts · other) · at
+  rule is_one_of_them must when one ∈ counts then result ∈ counts
+  rule is_before_the_others must then result ≤ one ∧ (∀ other ∈ counts · result ≤ other)
 fn union_all[T](ss: set[set[T]]) → set[T] ∈ set[T] where (
   (∀ s ∈ ss · s ⊆ self) ∧ (∀ x ∈ self · ∃ s ∈ ss · x ∈ s)
 )

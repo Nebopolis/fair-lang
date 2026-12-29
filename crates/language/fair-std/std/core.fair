@@ -158,6 +158,10 @@ fn zip[A, B](a: list[A], b: list[B]) → list[(A, B)] ∈ list[(A, B)] where (
   )
 )
   given zip
+fn unlike_lists_have_an_unlike_pair[T](a: list[T], b: list[T]) = (
+  length(a) = length(b) ∧ a ≠ b ⇒ (∃ pair ∈ zip(a, b) · pair.0 ∈ a ∧ pair.1 ∈ b ∧ pair.0 ≠ pair.1)
+)
+  via law
 fn split_once(t: text, s: text) → (text, text)? ∈ (text, text)? where (
   match self
   | none → ¬ contains(t, s)
