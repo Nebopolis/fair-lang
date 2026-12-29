@@ -160,6 +160,13 @@ record Product { size: Monomial, when_in: Guard, inside: set[Sym] }
       ∧ (∀ f ∈ Factor · self.size.power(f) ≤ other.size.power(f))
     )
     rule a_product_stands_for_itself must when other = self then result
+    rule what_stands_for_a_larger_one_stands_for_it must when result then (
+      ∀ more ∈ Product · other.within(more) ⇒ self.within(more)
+    )
+      via holds_by { rules = { Monomial.divides.what_it_divides_divides_on } }
+    rule two_that_stand_for_each_other_are_one must when result ∧ other.within(self) then (
+      other = self
+    )
   op times(self, other: Product) → Product = Product {
     size = self.size.times(other.size),
     when_in = self.when_in.both(other.when_in),
@@ -171,13 +178,50 @@ record Product { size: Monomial, when_in: Guard, inside: set[Sym] }
     )
   }
 
+fn pairs_within(products: set[Product]) → set[(Product, Product)] = sets.union_all(
+  each one ∈ products · each other ∈ products where one ≠ other ∧ one.within(other) · (one, other)
+)
+  rule hold_two_products_each must then (
+    ∀ pair ∈ result
+    · pair.0 ∈ products ∧ pair.1 ∈ products ∧ pair.0 ≠ pair.1 ∧ pair.0.within(pair.1)
+  )
+  rule hold_each_within_another must then (
+    ∀ one, other ∈ products · one ≠ other ∧ one.within(other) ⇒ (one, other) ∈ result
+  )
+  rule are_an_order must then sets.is_an_order(result)
+    via holds_by {
+      rules = {
+        Product.within.what_stands_for_a_larger_one_stands_for_it,
+        Product.within.two_that_stand_for_each_other_are_one
+      }
+    }
+fn largest_of(products: set[Product]) → set[Product] = sets.tops(products, pairs_within(products))
+  rule are_there_and_each_alone must then (
+    result ⊆ products ∧ (∀ a, b ∈ result · a.within(b) ⇒ a = b)
+  )
+    via holds_by {
+      rules = { sets.tops.are_among_them_and_under_none, pairs_within.hold_each_within_another }
+    }
+  rule stand_for_each must then ∀ one ∈ products · ∃ kept ∈ result · one.within(kept)
+    via holds_by {
+      rules = {
+        sets.tops.stand_over_each_other_one,
+        pairs_within.hold_two_products_each,
+        pairs_within.are_an_order,
+        Product.within.a_product_stands_for_itself
+      }
+    }
+
 record Magnitude { products: set[Product] }
-  op plus(self, other: Magnitude) → Magnitude
+  op plus(self, other: Magnitude) → Magnitude = Magnitude {
+    products = largest_of(self.products ∪ other.products)
+  }
     rule a_sum_keeps_only_what_nothing_larger_stands_for must then (
       result.products ⊆ self.products ∪ other.products
       ∧ (∀ p ∈ self.products ∪ other.products · ∃ kept ∈ result.products · p.within(kept))
       ∧ (∀ a, b ∈ result.products · a.within(b) ⇒ a = b)
     )
+      via holds_by { rules = { largest_of.are_there_and_each_alone, largest_of.stand_for_each } }
   op looped(self, members: Magnitude) → Magnitude
     via met_by {
       answer = Magnitude {

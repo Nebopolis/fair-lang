@@ -147,8 +147,35 @@ fn is_kept(step: StepOfMachine, limit: Limit, assumed: set[Limit]) → bool = (
   | Result.err { etc } → false
 )
 
-fn kept_limits(proposed: set[Limit], steps: set[StepOfMachine]) → set[Limit] ∈ set[Limit] where (
-  self ⊆ proposed
-  ∧ (∀ limit ∈ self · ∀ step ∈ steps · is_kept(step, limit, self ∖ { limit }))
-  ∧ (∀ limit ∈ proposed ∖ self · ∃ step ∈ steps · ¬ is_kept(step, limit, self))
+fn kept_beside_the_others(limits: set[Limit], steps: set[StepOfMachine]) → set[Limit] = (
+  each limit ∈ limits where (∀ step ∈ steps · is_kept(step, limit, limits ∖ { limit })) · limit
 )
+  rule holds_no_other must then result ⊆ limits
+fn kept_in_rounds(limits: set[Limit], steps: set[StepOfMachine], rounds: NonNeg) → set[Limit] = (
+  match rounds > 0 ∧ sets.is_part_of(kept_beside_the_others(limits, steps), limits)
+  | true → kept_in_rounds(kept_beside_the_others(limits, steps), steps, rounds - 1)
+  | false → limits
+)
+  rule holds_no_other must then result ⊆ limits
+  rule drops_no_more_where_each_round_drops_one must when length(limits) ≤ rounds then (
+    kept_beside_the_others(result, steps) = result
+  )
+    via holds_by { rules = { sets.is_part_of.is_shorter, kept_beside_the_others.holds_no_other } }
+  rule drops_only_what_a_step_broke must then (
+    ∀ limit ∈ limits ∖ result
+    · (
+      ∃ others ∈ set[Limit]
+      · result ⊆ others ∧ limit ∉ others ∧ (∃ step ∈ steps · ¬ is_kept(step, limit, others))
+    )
+  )
+fn kept_limits(proposed: set[Limit], steps: set[StepOfMachine]) → set[Limit] = kept_in_rounds(
+  proposed,
+  steps,
+  length(proposed)
+)
+  rule holds_no_other must then result ⊆ proposed
+    via holds_by { rules = { kept_in_rounds.holds_no_other } }
+  rule each_is_kept_beside_the_others must then (
+    ∀ limit ∈ result · ∀ step ∈ steps · is_kept(step, limit, result ∖ { limit })
+  )
+    via holds_by { rules = { kept_in_rounds.drops_no_more_where_each_round_drops_one } }

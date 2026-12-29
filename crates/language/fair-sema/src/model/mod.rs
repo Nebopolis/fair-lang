@@ -674,8 +674,8 @@ impl Modelled {
         self.model.elaborated.calls().comes_back(of)
     }
 
-    /// Every callable mutually reachable with `of` on a call cycle, or empty
-    /// when `of` does not lie on any cycle.
+    /// Every callable mutually reachable with `of` through the bodies they call, or
+    /// empty when the body of `of` does not come back to it.
     #[must_use]
     pub fn recursion_scc(&self, of: Callable) -> BTreeSet<Callable> {
         self.model.elaborated.calls().recursion_scc(of)
