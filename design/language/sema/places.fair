@@ -23,12 +23,21 @@ pub enum Root =
     | _ → none
   )
 
-pub record Place { root: Root, path: list[FieldId] } where sets.distinct(path)
-  pub op at(root: Root, path: list[FieldId]) → Place ∈ Place where (
-    self.root = root
-    ∧ self.path = take(path, length(self.path))
-    ∧ (length(self.path) = length(path) ∨ (∃ f ∈ self.path · nth(path, length(self.path)) = f))
+fn read_once(path: list[FieldId]) → list[FieldId] = (
+  match first(
+    each kept ∈ 0 .. length(path)
+    where sets.distinct(take(path, kept))
+    by kept desc
+    · take(path, kept)
   )
+  | none → []
+  | @cut → cut
+)
+  rule it_reads_no_field_twice must then sets.distinct(result)
+  rule it_is_the_start_of_the_path must then result = take(path, length(result))
+
+pub record Place { root: Root, path: list[FieldId] } where sets.distinct(path)
+  pub op at(root: Root, path: list[FieldId]) → Place = Place { root, path = read_once(path) }
   pub op whole(root: Root) → Place = Place { root, path = [] }
   pub op holds(self, other: Place) → bool = (
     self.root = other.root ∧ take(other.path, length(self.path)) = self.path

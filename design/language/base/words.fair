@@ -140,11 +140,18 @@ fn bytes_in(t: text) → NonNeg ∈ NonNeg where (
   length(t) ≤ self ∧ (strings.made_of(t, name_chars) ⇒ self = length(t))
 )
 
-fn cut_to(t: text, room: int) → text ∈ text where (
-  starts_with(t, self)
-  ∧ (0 ≤ room ⇒ bytes_in(self) ≤ room)
-  ∧ (strings.made_of(t, name_chars) ⇒ self = strings.head(t, room))
+fn cut_to(t: text, room: int) → text = (
+  match first(
+    each kept ∈ 0 .. length(t)
+    where bytes_in(strings.head(t, kept)) ≤ room
+    by kept desc
+    · strings.head(t, kept)
+  )
+  | none → ""
+  | @cut → cut
 )
+  rule the_text_starts_with_it must then starts_with(t, result)
+  rule it_fits_the_room must when 0 ≤ room then bytes_in(result) ≤ room
 
 fn piece_text[R](piece: Piece[R]) → text
   | Piece.text { @text } → text

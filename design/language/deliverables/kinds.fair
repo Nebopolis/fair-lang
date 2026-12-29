@@ -52,10 +52,10 @@ pub record KindDecl {
 pub record Kind { decl: KindDecl, layers: list[LayerName] }
 
 pub record Kinds { kinds: list[Kind] } where kinds_agree(kinds)
-  pub op new(declared: list[Kind]) → Result[Kinds, KindsFault] ∈ Result[Kinds, KindsFault] where (
-    match self
-    | Result.ok { @value } → value.kinds = declared
-    | Result.err { @error } → fault_stands(error, declared)
+  pub op new(declared: list[Kind]) → Result[Kinds, KindsFault] = (
+    match faults_in(declared)
+    | [] → Result.ok { value = Kinds { kinds = declared } }
+    | [@fault, etc] → Result.err { error = fault }
   )
 pub enum KindsFault =
   | field_twice { kind: KindName, field: Name }
@@ -63,30 +63,33 @@ pub enum KindsFault =
   | two_layers { name: LayerName }
   | groups { kind: KindName, of: KindName }
 
-fn kinds_agree(kinds: list[Kind]) → bool = (
-  (∀ kind ∈ kinds · sets.distinct(each field ∈ kind.decl.fields · field.name))
-  ∧ sets.distinct(each kind ∈ kinds · kind.decl.name)
-  ∧ sets.distinct(flatten(each kind ∈ kinds · kind.layers))
-  ∧ (∀ kind ∈ kinds · kind.decl.groups = none ∨ (∃ other ∈ kinds · other.decl = kind.decl.groups))
-)
-fn fault_stands(fault: KindsFault, declared: list[Kind]) → bool = (
-  match fault
-  | KindsFault.field_twice { @kind, @field } → (
-    ∃ one ∈ declared · one.decl.name = kind ∧ (count had ∈ one.decl.fields · had.name = field) > 1
-  )
-  | KindsFault.two_kinds { @name } → (count one ∈ declared · one.decl.name = name) > 1
-  | KindsFault.two_layers { @name } → (
-    (count layer ∈ flatten(each one ∈ declared · one.layers) · layer = name) > 1
-  )
-  | KindsFault.groups { @kind, of = @grouped } → (
-    ∃ one ∈ declared
+fn kinds_agree(kinds: list[Kind]) → bool = faults_in(kinds) = []
+fn faults_in(kinds: list[Kind]) → list[KindsFault] = (
+  flatten(
+    each kind ∈ kinds
     · (
-      one.decl.name = kind
-      ∧ (
-        match one.decl.groups
-        | none → false
-        | @lost → lost.name = grouped ∧ (∀ other ∈ declared · other.decl ≠ lost)
-      )
+      each field ∈ kind.decl.fields
+      where (count had ∈ kind.decl.fields · had.name = field.name) > 1
+      · KindsFault.field_twice { kind = kind.decl.name, field = field.name }
+    )
+  )
+  ++ (
+    each kind ∈ kinds
+    where (count one ∈ kinds · one.decl.name = kind.decl.name) > 1
+    · KindsFault.two_kinds { name = kind.decl.name }
+  )
+  ++ (
+    each layer ∈ flatten(each kind ∈ kinds · kind.layers)
+    where (count one ∈ flatten(each kind ∈ kinds · kind.layers) · one = layer) > 1
+    · KindsFault.two_layers { name = layer }
+  )
+  ++ flatten(
+    each kind ∈ kinds
+    · (
+      match kind.decl.groups
+      | none → []
+      | @grouped when (∃ other ∈ kinds · other.decl = grouped) → []
+      | @grouped → [KindsFault.groups { kind = kind.decl.name, of = grouped.name }]
     )
   )
 )

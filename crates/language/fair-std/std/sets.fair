@@ -44,6 +44,7 @@ fn listed[T](held: set[T]) → list[T] = values(each one ∈ held · (one, one))
 fn fresh[T](s: set[T]) → T ∈ T where self ∉ s
   given fresh
 fn least_free(s: set[int], from: int) → int = min n ∈ from .. from + length(s) where n ∉ s · n
+  rule is_free must then result ∉ s
 fn union_all[T](ss: set[set[T]]) → set[T] ∈ set[T] where (
   (∀ s ∈ ss · s ⊆ self) ∧ (∀ x ∈ self · ∃ s ∈ ss · x ∈ s)
 )
