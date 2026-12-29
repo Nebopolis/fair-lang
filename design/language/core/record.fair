@@ -154,17 +154,23 @@ pub fn recorded(recorder: Recorder) → Questions ∈ Questions where (
   ∧ sets.set_of(self.families) = sets.set_of(sets.values(recorder.tables.families))
   ∧ sets.set_of(self.machines) = sets.set_of(sets.values(recorder.machines))
   ∧ (
-    ∀ name ∈ text
-    · (
-      match lookup(recorder.tables.facts, name)
-      | none → ¬ (∃ one ∈ self.facts · one.name = name)
-      | @fact → (
-        Shared { name, fact } ∈ self.facts
-        ∧ (∀ one ∈ self.facts · one.name = name ⇒ one.fact = fact)
-      )
-    )
+    sets.set_of(self.facts)
+    = (each held ∈ sets.entries(recorder.tables.facts) · Shared { name = held.0, fact = held.1 })
   )
 )
+  via met_by {
+    answer = Questions {
+      families = sets.values(recorder.tables.families),
+      functions = sets.values(recorder.tables.functions),
+      facts = sets.listed(
+        each held ∈ sets.entries(recorder.tables.facts) · Shared { name = held.0, fact = held.1 }
+      ),
+      clashes = recorder.tables.clashes,
+      machines = sets.values(recorder.machines),
+      goals = recorder.goals
+    }
+  }
+  via holds_by { rules = { sets.listed.lists_each_of_them } }
 
 rule r_the_first_of_two_functions_by_one_name_stays must then (
   ∀ table ∈ map[text, text]

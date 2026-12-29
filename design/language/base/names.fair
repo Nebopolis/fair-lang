@@ -21,8 +21,9 @@ pub record Name { text: (text where is_name(self)) }
   )
   pub op fixed(raw: (text where is_name(self))) → Name = Name { text = raw }
     via reject { kind = compile_fail }
-  pub op numbered(self, number: NonNeg) → Name
-    rule the_name_then_the_number must then result.text = self.text ++ strings.decimal(number)
+  pub op numbered(self, number: NonNeg) → Name = Name {
+    text = self.text ++ strings.decimal(number)
+  }
   pub op run(raw: text) → text = strings.join(leading(strings.chars(raw)), "")
 
 fn leading(chars: list[text]) → list[text]

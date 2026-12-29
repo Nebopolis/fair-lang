@@ -396,6 +396,7 @@ fn value_text(store: Store, slot: Slot) → text? = (
   | _ → none
 )
 fn one_text(value: text) → text ∈ text where one_text(self) = self
+  via met_by { answer = value }
 fn value_stands_for(was: Store, now: Store, name: Slot, holds: text) → bool = (
   ∃ slot ∈ sets.keys(was.origins)
   · names_only(was, slot, name) ∧ others_stay(was, now, slot) ∧ node_text(now, slot) = holds

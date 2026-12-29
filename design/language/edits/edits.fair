@@ -128,6 +128,33 @@ pub opaque record Keyed {
         )
       )
     )
+    via met_by {
+      answer = (
+        (match self.table.unread = [] | true → {} | false → { Followed.unread_row })
+        ∪ (match self.doubted = {} | true → {} | false → { Followed.ambiguous })
+        ∪ (
+          match (∃ a, b ∈ self.table.rows · a ≠ b ∧ a.id = b.id)
+          | true → { Followed.shared_id }
+          | false → {}
+        )
+        ∪ (
+          match (∃ r ∈ self.table.rows · ∀ at ∈ self.nodes · lookup(self.follows().keys, at) ≠ r.id)
+          | true → { Followed.stale_row }
+          | false → {}
+        )
+        ∪ (
+          match (
+            ∃ at ∈ self.nodes
+            · (
+              lookup(self.follows().keys, at) = none
+              ∧ at ∉ self.follows().doubted ∪ self.follows().below_doubt
+            )
+          )
+          | true → { Followed.no_row }
+          | false → {}
+        )
+      )
+    }
   pub op unminted(self, base: Keyed) → set[NodeKey] = (
     each k ∈ sets.keys(self.parts)
     where k ∉ ids_of(base.table.rows) ∧ place_of(self, k) ∈ sets.keys(kept_places(self, base))
@@ -175,6 +202,24 @@ pub opaque record Keyed {
         )
       )
     )
+    via met_by {
+      answer = (
+        match self.table.unread ≠ [] ∨ (∃ p ∈ only · p ∈ self.unread)
+        | true → Result.err { error = Refusal.unread }
+        | false → Result.ok {
+          value = Formatted {
+            ids = follow(
+              self.table.rows,
+              nodes_of(fmt_leaves(self.files, only)),
+              nodes_since(since),
+              self.files,
+              none
+            ).rows,
+            files = each p ∈ only · (p, fmt_of(lookup(self.files.fair, p)))
+          }
+        }
+      )
+    }
   pub op edit(self, namers: map[NodeName, set[DesignPath]], request: EditRequest) → Result[
     DesignFiles,
     Refusal

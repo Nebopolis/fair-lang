@@ -202,6 +202,22 @@ fn instance_of(machines: set[RunsOver]) → Instance ∈ Instance where (
   )
   | mixed → (∃ a, b ∈ machines · a is typed ∧ b is typed ∧ a ≠ b)
 )
+  via met_by {
+    answer = (
+      match (∃ a, b ∈ machines · a is typed ∧ b is typed ∧ a ≠ b)
+      | true → Instance.mixed
+      | false → (
+        match (
+          the one ∈ machines where one is typed,
+          first(sets.listed(each one ∈ machines where one is failed · one))
+        )
+        | (RunsOver.typed { @ty }, _) → Instance.held { ty }
+        | (_, RunsOver.failed { @why }) → Instance.failed { why }
+        | _ → Instance.unheld
+      )
+    )
+  }
+  via holds_by { rules = { sets.listed.lists_each_of_them } }
 rule r_machines_over_two_types_give_no_instance must then (
   ∀ a, b ∈ InstanceType
   · a ≠ b ⇒ instance_of({ RunsOver.typed { ty = a }, RunsOver.typed { ty = b } }) = Instance.mixed
