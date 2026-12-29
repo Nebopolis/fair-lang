@@ -38,6 +38,9 @@ fn made_of(t: text, letters: text) → bool = ∀ c ∈ chars(t) · length(c) = 
   rule is_one_word_where_the_letters_are must when (
     result ∧ t ≠ "" ∧ words(letters) = [letters]
   ) then words(t) = [t]
+  rule needs_no_trimming_where_the_letters_are_one_word must when (
+    result ∧ words(letters) = [letters]
+  ) then trim(t) = t
 fn path_of(t: text) → path ∈ path where path_text(self) = t
   rule is_plain_where_it_is_one_step must when (
     t ≠ "" ∧ ¬ contains(t, "/") ∧ ¬ starts_with(t, ".")
@@ -52,8 +55,20 @@ fn split(t: text, s: (text where self ≠ "")) → list[text] ∈ list[text] whe
   ∧ (∀ part ∈ self · ¬ contains(part, s))
 )
   given split
+fn cut_at(t: text, mark: (text where length(self) = 1)) → list[text] = split(t, mark)
+  rule leaves_the_mark_in_no_part must then ∀ part ∈ result · ¬ contains(part, mark)
+  rule is_all_of_it_where_there_is_no_mark must when ¬ contains(t, mark) then result = [t]
+  rule keeps_each_other_letter must then (
+    ∀ sign ∈ text
+    · (
+      length(sign) = 1 ∧ sign ≠ mark ∧ (∀ part ∈ result · ¬ contains(part, sign))
+      ⇒ ¬ contains(t, sign)
+    )
+  )
 fn split_last(t: text, s: text) → (text, text)?
-  rule parts_the_whole_text must then match result | none → true | (@a, @b) → t = a ++ s ++ b
+  rule parts_the_whole_text must then (
+    match result | none → true | (@a, @b) → t = joined(a, s, b)
+  )
   rule cuts_at_the_last_one must then (
     match result
     | none → true
@@ -102,6 +117,9 @@ fn joined(a: text, mark: text, b: text) → text = a ++ mark ++ b
   )
     via holds_by { rules = { is_cut.is_of_the_whole, is_cut.is_at_one_place } }
   rule is_its_parts_in_a_row must then result = a ++ mark ++ b
+  rule cuts_as_its_parts_do must when length(mark) = 1 then (
+    cut_at(result, mark) = cut_at(a, mark) ++ cut_at(b, mark)
+  )
   rule holds_only_the_letters_of_its_parts must then (
     ∀ allowed ∈ text
     · (
@@ -211,6 +229,7 @@ fn told_apart(base: text, mark: text, name: text) → text = joined(base, mark, 
       }
     }
 fn numbered(base: text, mark: text, n: int) → text = base ++ mark ++ decimal(n)
+  rule goes_on_from_its_base must then starts_with(result, base)
   rule each_number_gives_its_own must then ∀ m ∈ int · numbered(base, mark, m) = result ⇒ m = n
   rule each_base_and_number_gives_its_own must when (
     length(mark) = 1 ∧ ¬ contains("-0123456789", mark)
