@@ -1,4 +1,5 @@
 # fair
+use std.formats { utf8_bytes, utf8_text }
 use std.observed { fact, observed, outside }
 use std.strings
 use std.world { below }
@@ -17,17 +18,8 @@ const line_feed: Byte = 10
 const ascii_end: Byte = 128
 const replacement: text = "�"
 
-component utf8
-  via outside { version = "RFC 3629" }
-
-pub fn encoded(t: text) → Bytes ∈ Bytes where decoded(self) = t
-  via fact { of = utf8, source = "RFC 3629, section 3" }
-fn decoded(b: Bytes) → text? ∈ text? where (
-  (self = none ∨ encoded(self) = b) ∧ ((∀ x ∈ b · x < ascii_end) ⇒ self ≠ none)
-)
-  via fact { of = utf8, source = "RFC 3629, section 3" }
 fn lossy_text(b: Bytes) → text ∈ text where (
-  match decoded(b) | none → strings.contains(self, replacement) | @t → self = t
+  match utf8_text(b) | none → strings.contains(self, replacement) | @t → self = t
 )
 fn text_end(b: Bytes) → NonNeg ∈ NonNeg where self ≤ length(b)
 fn utf8_words(at: NonNeg) → text ∈ text where self ≠ ""
@@ -90,7 +82,7 @@ record TomlRefusal { message: text, span: Span? }
 
 fn toml_value[T](t: text) → Result[T, TomlRefusal] ∈ Result[T, TomlRefusal] where (
   match self
-  | Result.err { error = @e } when e.span ≠ none → e.span.end ≤ length(encoded(t))
+  | Result.err { error = @e } when e.span ≠ none → e.span.end ≤ length(utf8_bytes(t))
   | _ → true
 )
   via fact { of = toml, source = "toml::de::Error::span" }
@@ -136,7 +128,7 @@ record Whole { words: text }
       | Result.err { @error } → Result.err { error }
     )
   provides Print
-    op print = Result.ok { value = encoded(words) }
+    op print = Result.ok { value = utf8_bytes(words) }
 
 section what_a_fault_holds
 

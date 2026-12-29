@@ -1,8 +1,9 @@
 # fair
+use std.formats { utf8_bytes }
 use std.observed { observed }
 use std.sets
 use std.strings
-use foundation.form { Bytes, NonNeg, encoded }
+use foundation.form { Bytes, NonNeg }
 use language.base {
   CrateWords,
   Failure,
@@ -132,14 +133,14 @@ section a_batch_of_writes
 
 fn text_at(t: map[path, Facts], p: path) → text? = (
   match lookup(t, p)
-  | @f when f ≠ none ∧ f.kind = NodeKind.file → (the s ∈ text where encoded(s) = f.bytes)
+  | @f when f ≠ none ∧ f.kind = NodeKind.file → (the s ∈ text where utf8_bytes(s) = f.bytes)
   | _ → none
 )
 fn bytes_at(t: map[path, Facts], p: path) → Bytes? = (
   match lookup(t, p) | @f when f ≠ none ∧ f.kind = NodeKind.file → f.bytes | _ → none
 )
 fn bytes_asked(files: FileWrites, p: RepoPath) → Bytes? = (
-  match lookup(files.writes, p) | none → none | @s → encoded(s)
+  match lookup(files.writes, p) | none → none | @s → utf8_bytes(s)
 )
 fn file_landed(
   w: WorkingTree,

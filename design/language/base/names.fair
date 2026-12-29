@@ -1,6 +1,5 @@
 # fair
-use std.git { git }
-use std.observed { fact, observed }
+use std.git
 use std.sets
 use std.strings
 
@@ -131,7 +130,7 @@ section branches
 
 const heads: text = "refs/heads/"
 
-pub record BranchName { name: (text where git_takes_branch(self)) }
+pub record BranchName { name: (text where git.takes_branch(self)) }
   provides Word
     op word = this.name
   pub op parse(raw: text) → Result[BranchName, Unparsed] = read_as(
@@ -143,43 +142,18 @@ pub record BranchName { name: (text where git_takes_branch(self)) }
     raw: (text where literal_steps(self) ≠ none ∧ ¬ starts_with(self, "-"))
   ) → BranchName = BranchName { name = raw }
     via reject { kind = compile_fail }
-  pub op dashed(self, next: BranchName) → BranchName
-    rule a_dash_parts_the_two must then result.name = self.name ++ "-" ++ next.name
-      via fact { of = git, source = "git-check-ref-format(1)" }
+    via holds_by { rules = { literal_steps.git_takes_its_steps } }
+  pub op dashed(self, next: BranchName) → BranchName = BranchName {
+    name = git.dashed(self.name, next.name)
+  }
   pub op of_ref(full: text) → BranchName? = (
     match split_once(full, heads) | ("", @name) → branch_of(name) | _ → none
   )
   pub op full_ref(self) → text = heads ++ self.name
 
 fn branch_of(raw: text) → BranchName? = (
-  match git_takes_branch(raw) | true → BranchName { name = raw } | false → none
+  match git.takes_branch(raw) | true → BranchName { name = raw } | false → none
 )
-
-const no_branch_holds: list[text] = [
-  "..",
-  "//",
-  "/.",
-  ".lock/",
-  " ",
-  "\t",
-  "\n",
-  "~",
-  "^",
-  ":",
-  "?",
-  "*",
-  "[",
-  "\\"
-]
-
-fn git_takes_branch(raw: text) → bool ∈ bool where (
-  (raw ∈ ["", "HEAD"] ∨ (∃ start ∈ ["-", ".", "/"] · starts_with(raw, start)) ⇒ ¬ self)
-  ∧ ((∃ end ∈ [".lock", ".", "/"] · strings.ends_with(raw, end)) ⇒ ¬ self)
-  ∧ ((∃ sign ∈ no_branch_holds · strings.contains(raw, sign)) ⇒ ¬ self)
-  ∧ (literal_steps(raw) ≠ none ∧ ¬ starts_with(raw, "-") ⇒ self)
-)
-  via observed { of = git }
-  via fact { of = git, source = "git-check-ref-format(1)" }
 
 pub fn literal_steps(raw: text) → NonNeg? = (
   match (
@@ -194,6 +168,10 @@ pub fn literal_steps(raw: text) → NonNeg? = (
     ∧ strings.made_of(raw, lower_letters ++ decimal_digits ++ "-")
     ∧ ¬ strings.contains(raw, "/")
   ) then result = 1
+    via holds_by { rules = { strings.made_of.more_letters_allow_it } }
+  rule git_takes_its_steps must when result ≠ none ∧ ¬ starts_with(raw, "-") then git.takes_branch(
+    raw
+  )
     via holds_by { rules = { strings.made_of.more_letters_allow_it } }
 
 const option_like: text = "-bad"
@@ -219,6 +197,7 @@ pub opaque record NameWord { word: (text where is_name_word(self)) }
   pub op dashed(self, next: NameWord) → NameWord
     rule a_dash_parts_the_two must then result.word = self.word ++ "-" ++ next.word
   pub op as_branch(self) → BranchName = BranchName { name = self.word }
+    via holds_by { rules = { is_name_word.is_one_literal_step, literal_steps.git_takes_its_steps } }
 
 fn is_name_word(raw: text) → bool = (
   raw ≠ ""
@@ -239,8 +218,8 @@ rule r_a_name_word_has_single_dashes_inside must then (
   (∀ raw ∈ no_name_words · ¬ is_name_word(raw)) ∧ (∀ raw ∈ ["fair-base", "3"] · is_name_word(raw))
 )
 
-pub rule r_a_name_word_is_a_branch_git_takes must then ∀ w ∈ NameWord · git_takes_branch(w.word)
-  via holds_by { rules = { is_name_word.is_one_literal_step } }
+pub rule r_a_name_word_is_a_branch_git_takes must then ∀ w ∈ NameWord · git.takes_branch(w.word)
+  via holds_by { rules = { is_name_word.is_one_literal_step, literal_steps.git_takes_its_steps } }
 
 section closed_choices
 

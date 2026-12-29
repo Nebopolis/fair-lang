@@ -5,6 +5,7 @@ via deliver.code {
   lang = rust,
   owns = { "serde_json::Value" }
 }
+use std.formats { utf8_bytes, utf8_text }
 use std.strings
 use std.world { below }
 
@@ -17,7 +18,7 @@ pub opaque record Raw { lent: Bytes }
   via reject { kind = compile_fail }
   pub op bytes(self) → Bytes = self.lent
   pub op text(self) → Result[text, Fault] = (
-    match decoded(self.lent)
+    match utf8_text(self.lent)
     | none → Result.err { error = Fault { cause = Cause.not_text { at = text_end(self.lent) } } }
     | @t → Result.ok { value = t }
   )
@@ -91,7 +92,7 @@ pub record Toml[T] { value: T }
   provides Print
     op print = (
       match toml_text(value)
-      | Result.ok { value = @t } → Result.ok { value = encoded(t) }
+      | Result.ok { value = @t } → Result.ok { value = utf8_bytes(t) }
       | Result.err { @error } → Result.err { error }
     )
 
@@ -115,7 +116,7 @@ pub opaque record OneLine[T] { value: T }
   pub op read(form: Spells[T], raw: Raw) → Result[T, Fault] = (
     match raw.text()
     | Result.err { @error } → Result.err { error }
-    | Result.ok { value = @t } → spelled_in(form, Raw { lent = encoded(trim(t)) })
+    | Result.ok { value = @t } → spelled_in(form, Raw { lent = utf8_bytes(trim(t)) })
   )
 
 pub opaque record Ascii { chars: Bytes } where ∀ b ∈ chars · b < ascii_end

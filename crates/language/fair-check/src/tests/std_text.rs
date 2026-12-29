@@ -2,8 +2,43 @@
 //! library and the language's test kinds of deliverable: a design's check asks
 //! nothing of it.
 
+use crate::any_size::AnySize;
 use crate::finding::{Findings, OpenItems};
 use crate::items::CheckRoles;
+use crate::tests::Design;
+use fair_prove::{CanGive, Decision, Goal, Prover};
+use fair_sema::model::declared::{Declared, kind};
+
+/// The functions of std with no body of which it is not shown yet that some
+/// value meets all that is stated. A design takes what they state as settled.
+const UNSETTLED: &[&str] = &[
+    "std.digest.prefix",
+    "std.digest.short",
+    "std.digest.spread",
+    "std.digest.strong",
+    "std.formats.utf8_bytes",
+    "std.formats.utf8_text",
+    "std.git.branch_ref",
+    "std.git.commits_past",
+    "std.git.merge_base",
+    "std.git.takes_branch",
+    "std.graph.reach",
+    "std.graph.topo_order",
+    "std.lock.held_path",
+    "std.num.ceil",
+    "std.num.floor",
+    "std.num.percent_of",
+    "std.num.round",
+    "std.process.shell_quote",
+    "std.sets.dedupe",
+    "std.sets.fresh",
+    "std.sets.ordered_union",
+    "std.strings.chars",
+    "std.strings.decimal",
+    "std.strings.split",
+    "std.strings.tail",
+    "std.strings.words",
+];
 
 #[test]
 fn every_goal_about_std_s_own_text_holds() {
@@ -17,4 +52,60 @@ fn every_goal_about_std_s_own_text_holds() {
         .collect();
     assert!(!ledger.rows().is_empty(), "std's text asks goals");
     assert_eq!(failing, Vec::<String>::new());
+}
+
+/// `text`, a module of std, read as a design: the check compares what functions
+/// state of one another where a design declares them. What the check computes
+/// itself is there a function with a contract alone.
+fn as_a_design(text: &str) -> Design {
+    let lines = (text.lines().skip(1)).filter(|line| !line.trim_start().starts_with("given "));
+    Design::load(&lines.collect::<Vec<_>>().join("\n"))
+}
+
+/// Each function of `design` with no body, with what is found of whether some
+/// value meets all that is stated of it.
+fn answered(design: &Design) -> Vec<(String, Decision)> {
+    let within = design.interpreted();
+    let prover = Prover::over(within).shown_by(AnySize::over(within));
+    let functions = (design.modelled()).declared_by_design::<kind::CallableDecl>();
+    let stated = functions.filter(Declared::is_stated_alone);
+    let decided = stated.map(|of| {
+        // One that rests on an error is not shown either.
+        let decided = prover.decide(Goal::from(CanGive { of }));
+        let decision = decided.map_or(Decision::Undecided, |decided| decided.decision());
+        (of.name().to_string(), decision)
+    });
+    decided.collect()
+}
+
+#[test]
+fn nothing_std_states_of_a_function_with_no_body_conflicts_and_the_unsettled_are_listed() {
+    let mut unsettled = Vec::new();
+    // Core declares the types that every design is read by.
+    let modules = fair_deliver::fixture::std().modules();
+    for (module, text) in modules.filter(|(module, _)| module.as_str() != "core") {
+        for (function, decision) in answered(&as_a_design(text)) {
+            assert_ne!(decision, Decision::Breaks, "std.{module}.{function}");
+            if decision != Decision::Holds {
+                unsettled.push(format!("std.{module}.{function}"));
+            }
+        }
+    }
+    unsettled.sort_unstable();
+    assert_eq!(unsettled, UNSETTLED);
+}
+
+#[test]
+fn a_fact_of_std_that_another_contradicts_is_found() {
+    let modules = fair_deliver::fixture::std().modules();
+    let text = modules
+        .filter(|(module, _)| module.as_str() == "formats")
+        .map(|(_, text)| text);
+    let planted = "  rule planted must then result = none";
+    let text: String = text.chain([planted]).collect();
+    let found = answered(&as_a_design(&text));
+    assert!(
+        found.contains(&("utf8_text".to_owned(), Decision::Breaks)),
+        "{found:?}"
+    );
 }
