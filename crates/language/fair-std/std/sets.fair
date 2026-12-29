@@ -1,6 +1,23 @@
 # fair
 fn disjoint[T](a: set[T], b: set[T]) = a ∩ b = {}
 fn sym_diff[T](a: set[T], b: set[T]) → set[T] = a ∖ b ∪ (b ∖ a)
+fn with_one[T](held: set[T], one: T) → set[T] = held ∪ { one }
+  rule holds_no_other must then ∀ x ∈ result · x ∈ held ∨ x = one
+  rule is_one_longer_at_most must then length(result) ≤ length(held) + 1
+fn is_part_of[T](some: set[T], held: set[T]) → bool = some ⊆ held ∧ some ≠ held
+  rule is_shorter must when result then length(some) < length(held)
+fn is_an_order[T](under: set[(T, T)]) → bool = (
+  (∀ a, b ∈ under · a.1 = b.0 ⇒ (a.0, b.1) ∈ under) ∧ (∀ a ∈ under · (a.1, a.0) ∉ under)
+)
+fn tops[T](among: set[T], under: set[(T, T)]) → set[T] = (
+  each x ∈ among where ¬ (∃ y ∈ among · (x, y) ∈ under) · x
+)
+  rule are_among_them_and_under_none must then (
+    ∀ x ∈ result · x ∈ among ∧ (∀ y ∈ among · (x, y) ∉ under)
+  )
+  rule stand_over_each_other_one must when is_an_order(under) then (
+    ∀ x ∈ among · x ∈ result ∨ (∃ top ∈ result · (x, top) ∈ under)
+  )
 fn set_of[T](l: list[T]) → set[T]
   given set_of
 fn without_place[T](l: list[T], at: int) → list[T] = take(l, at) ++ drop(l, at + 1)
@@ -16,6 +33,9 @@ fn distinct[T](l: list[T]) = length(set_of(l)) = length(l)
     via holds_by {
       rules = { without_place.is_one_shorter, without_place.holds_all_where_its_value_is_left }
     }
+  rule holds_unlike_values_at_two_places must when result then (
+    ∀ i, j ∈ 0 .. length(l) - 1 where i < j · nth(l, i) ≠ nth(l, j)
+  )
 fn precedes[T](l: list[T], x: T, y: T) = (
   match index(l, x)
   | @i when i ≠ none → (match index(l, y) | @j when j ≠ none → i < j | _ → false)

@@ -37,6 +37,9 @@ pub opaque record Monomial { powers: map[Factor, Power] }
     rule no_smaller_power_is_enough_to_divide must when (
       ∀ f ∈ Factor · self.power(f) ≤ other.power(f)
     ) then result
+    rule what_it_divides_divides_on must when result then (
+      ∀ more ∈ Monomial · other.divides(more) ⇒ self.divides(more)
+    )
     rule dividing_both_ways_is_the_same_powers must when result ∧ other.divides(self) then (
       ∀ f ∈ Factor · self.power(f) = other.power(f)
     )

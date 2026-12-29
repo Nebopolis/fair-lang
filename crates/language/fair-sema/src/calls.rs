@@ -153,23 +153,24 @@ impl Calls {
         on_cycle(&BodyCalls(self), Caller::Body(Routine::from(of)))
     }
 
-    /// Every callable mutually reachable with `of` through calls (including
-    /// `of` itself when `of` lies on a call cycle; empty when `of` is acyclic).
+    /// Every callable mutually reachable with `of` through the bodies they call
+    /// (including `of` itself; empty when its body does not come back to it).
     #[must_use]
     pub(crate) fn recursion_scc(&self, of: Callable) -> BTreeSet<Callable> {
-        let start = Caller::Body(Routine::from(of));
-        if !self.on_cycle(start) {
+        if !self.comes_back(of) {
             return BTreeSet::new();
         }
+        let start = Caller::Body(Routine::from(of));
+        let bodies = BodyCalls(self);
         let mut scc = BTreeSet::new();
-        for node in self.reach(start) {
+        for node in bodies.reach(start) {
             let Caller::Body(routine) = node else {
                 continue;
             };
             let Some(callable) = Callable::of(routine.symbol()) else {
                 continue;
             };
-            if node == start || self.reach(node).contains(&start) {
+            if node == start || bodies.reach(node).contains(&start) {
                 scc.insert(callable);
             }
         }

@@ -236,6 +236,14 @@ fn an_induction_takes_no_rule_that_names_one_of_the_same_recursion() {
 }
 
 #[test]
+fn a_rule_is_no_induction_where_only_its_own_statement_comes_back_to_the_function() {
+    let text = "fn one(n: int) → int = 1\n\
+        \x20 rule is_two must then again(n) = 2\n\
+        fn again(n: int) → int = one(n)\n";
+    assert_eq!(codes(text), ["steps.breaks"]);
+}
+
+#[test]
 fn a_type_or_a_promise_does_not_show_itself() {
     // Each is false at one far value, and says so of a call that no body makes.
     let by_type = "type pos = int where self ≥ 1\n\
