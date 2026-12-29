@@ -1,8 +1,8 @@
 # fair
+use std.formats { utf8_bytes }
 use std.observed { observed }
 use std.sets
 use std.strings
-use foundation.form { encoded }
 use language.base { Digest, Failure }
 
 section who_holds_a_lock
@@ -99,7 +99,7 @@ machine held_path of path_holder over Hold.state on HoldEvent initial free
 
 pub opaque record DirPrefix { word: (text where is_file_word(self, max_dir_prefix)) }
 fn is_file_word(t: text, most: int) → bool ∈ bool where (
-  self ⇒ t ≠ "" ∧ t ≠ "." ∧ t ≠ ".." ∧ length(encoded(t)) ≤ most ∧ ¬ strings.contains(t, "/")
+  self ⇒ t ≠ "" ∧ t ≠ "." ∧ t ≠ ".." ∧ length(utf8_bytes(t)) ≤ most ∧ ¬ strings.contains(t, "/")
 )
 
 section a_socket_one_user_speaks_on
@@ -108,7 +108,7 @@ pub opaque record ShortPrefix { word: (text where is_file_word(self, max_short_p
 fn short_folder(prefix: ShortPrefix, owner: Uid) → text = (
   "/tmp/" ++ prefix.word ++ "-" ++ strings.decimal(owner)
 )
-fn fits_an_address(p: path) → bool = length(encoded(path_text(p))) ≤ socket_path_most
+fn fits_an_address(p: path) → bool = length(utf8_bytes(path_text(p))) ≤ socket_path_most
 pub opaque record SocketAt { wanted: path, path: path, short: path, owner: Uid }
   pub op `of`(wanted: path, owner: Uid, prefix: ShortPrefix) → SocketAt = SocketAt {
     wanted,
@@ -141,7 +141,7 @@ rule r_a_path_that_fits_is_bound_where_it_was_wanted must then (
   )
 )
 rule r_a_held_folder_name_always_fits must then (
-  ∀ d ∈ DirPrefix · length(encoded(d.word)) + 6 + length(holds_suffix(Holds.dir)) ≤ name_most
+  ∀ d ∈ DirPrefix · length(utf8_bytes(d.word)) + 6 + length(holds_suffix(Holds.dir)) ≤ name_most
 )
 fn answered(user: Uid, at: SocketAt, server: Uid?) → Result[UserStream?, OsError] = (
   match server

@@ -1,4 +1,5 @@
 # fair
+use std.formats { utf8_bytes, utf8_text }
 use std.strings
 
 section laws_of_a_read
@@ -6,8 +7,8 @@ section laws_of_a_read
 pub rule r_every_text_reads_back must then (
   ∀ t ∈ text
   · (
-    Raw { lent = encoded(t) }.text() = Result.ok { value = t }
-    ∧ Raw { lent = encoded(t) }.lossy() = t
+    Raw { lent = utf8_bytes(t) }.text() = Result.ok { value = t }
+    ∧ Raw { lent = utf8_bytes(t) }.lossy() = t
   )
 )
 rule r_an_input_not_there_or_never_handed_is_absent must then (
@@ -128,7 +129,8 @@ rule r_a_toml_table_reads_back must then (
   · (
     match toml_text(m)
     | Result.ok { value = @t } → (
-      faithful(m) ⇒ toml_read(Raw { lent = encoded(t) }) = Result.ok { value = Toml { value = m } }
+      faithful(m)
+      ⇒ toml_read(Raw { lent = utf8_bytes(t) }) = Result.ok { value = Toml { value = m } }
     )
     | _ → true
   )
@@ -164,17 +166,17 @@ rule r_a_spelled_value_is_read_untrimmed_and_a_line_trimmed must then (
     · (
       (
         match s.from_str(t)
-        | Result.ok { @value } → Spelt.of_os(s, encoded(t)) = Result.ok { value }
+        | Result.ok { @value } → Spelt.of_os(s, utf8_bytes(t)) = Result.ok { value }
         | Result.err { @error } → (
-          Spelt.of_os(s, encoded(t)) = Result.err { error = Fault.misspelled(error) }
+          Spelt.of_os(s, utf8_bytes(t)) = Result.err { error = Fault.misspelled(error) }
         )
       )
-      ∧ OneLine.read(s, Raw { lent = encoded(t) }) = Spelt.of_os(s, encoded(trim(t)))
+      ∧ OneLine.read(s, Raw { lent = utf8_bytes(t) }) = Spelt.of_os(s, utf8_bytes(trim(t)))
     )
   )
 )
 rule r_an_ascii_text_always_shows must then (
-  (∀ a ∈ Ascii · decoded(a.chars) ≠ none ∧ Ascii.new(a.chars) = a)
+  (∀ a ∈ Ascii · utf8_text(a.chars) ≠ none ∧ Ascii.new(a.chars) = a)
   ∧ Ascii.new([ascii_end - 1]) ≠ none
   ∧ Ascii.new([ascii_end]) = none
 )

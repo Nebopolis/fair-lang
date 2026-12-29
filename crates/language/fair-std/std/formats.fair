@@ -1,7 +1,19 @@
 # fair
+use std.observed { observed, fact, outside }
 type uuid
 fn parse_uuid(t: text) → uuid?
 fn uuid_text(u: uuid) → text
 type iso_time
 fn parse_iso_time(t: text) → iso_time?
 fn iso_time_text(i: iso_time) → text
+component utf8
+  via outside { version = "RFC 3629" }
+type byte = int where self ∈ 0 .. 255
+fn utf8_bytes(t: text) → list[byte]
+  rule they_read_back must then utf8_text(result) = t
+    via fact { of = utf8, source = "RFC 3629, section 3" }
+fn utf8_text(b: list[byte]) → text?
+  rule it_has_these_bytes must when result ≠ none then utf8_bytes(result) = b
+    via fact { of = utf8, source = "RFC 3629, section 3" }
+  rule plain_bytes_always_read must when (∀ x ∈ b · x < 128) then result ≠ none
+    via fact { of = utf8, source = "RFC 3629, section 3" }
