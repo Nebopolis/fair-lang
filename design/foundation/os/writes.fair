@@ -134,15 +134,13 @@ fn appended_bytes(was: Bytes, line: LogRecord) → Bytes = log_bytes(appended(lo
 fn whole_lines(lines: list[LogRecord]) → list[LogRecord] = (
   each b ∈ lines where log_line_of(b) = LogLine.whole · b
 )
-fn records(log: LogText) → Result[list[LogRecord], NonNeg] ∈ Result[list[LogRecord], NonNeg] where (
-  match self
-  | Result.ok { @value } → (
-    value = whole_lines(log.lines) ∧ (∀ b ∈ log.lines · log_line_of(b) ≠ LogLine.wrong)
-  )
-  | Result.err { error = @at } → (
-    (match nth(log.lines, at) | none → false | @b → log_line_of(b) = LogLine.wrong)
-    ∧ (∀ b ∈ take(log.lines, at) · log_line_of(b) ≠ LogLine.wrong)
-  )
+fn records(log: LogText) → Result[list[LogRecord], NonNeg] = (
+  match (min at ∈ 0 .. length(log.lines) - 1 where is_wrong_at(log, at) by at)
+  | none → Result.ok { value = whole_lines(log.lines) }
+  | @at → Result.err { error = at }
+)
+fn is_wrong_at(log: LogText, at: NonNeg) → bool = (
+  match nth(log.lines, at) | none → false | @b → log_line_of(b) = LogLine.wrong
 )
 fn records_in(at: path, found: Result[Bytes, IoKind]) → Result[list[Bytes], OsError] = (
   match found

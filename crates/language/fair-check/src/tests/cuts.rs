@@ -25,12 +25,28 @@ fn a_text_is_split_at_each_place_of_its_separator() {
         "use std.strings\n\
         type mark = text where self ≠ \"\"\n\
         rule r_written must then strings.split(\"a::b::::c\", \"::\") = [\"a\", \"b\", \"\", \"c\"]\n\
+        rule r_written_parts must then ∀ part ∈ strings.split(\"a::b:::c\", \"::\") · ¬ strings.contains(part, \"::\")\n\
+        rule r_no_part_holds_it must then ∀ t ∈ text · ∀ s ∈ mark · ∀ part ∈ strings.split(t, s) · ¬ strings.contains(part, s)\n\
         rule r_joined_again must then ∀ t ∈ text · ∀ s ∈ mark · strings.join(strings.split(t, s), s) = t\n\
         rule r_whole must then ∀ t ∈ text · ∀ s ∈ mark · ¬ strings.contains(t, s) ⇒ strings.split(t, s) = [t]\n\
         rule r_one_more must then ∀ a, b ∈ text · ¬ strings.contains(a, \"/\") ⇒ strings.split(a ++ \"/\" ++ b, \"/\") = [a] ++ strings.split(b, \"/\")\n{hint}\
         rule r_always_whole must then ∀ t ∈ text · strings.split(t, \"/\") = [t]\n",
     );
     assert_eq!(found(&text), breaking(&["r_always_whole"]));
+}
+
+#[test]
+fn a_joined_list_splits_back_into_its_parts() {
+    let text = "use std.strings\n\
+        fn through(ts: list[text], sep: text) → text\n  \
+          | [], _ → \"\"\n  \
+          | [@t], _ → t\n  \
+          | [@t, ...@rest], @s → strings.joined(t, s, through(rest, s))\n  \
+          rule is_what_join_gives must then result = strings.join(ts, sep)\n  \
+          rule splits_back must when length(sep) = 1 ∧ ts ≠ [] ∧ (∀ t ∈ ts · ¬ strings.contains(t, sep)) then strings.split(result, sep) = ts\n    \
+            via holds_by { rules = { strings.joined.cuts_back } }\n  \
+          rule always_splits_back must when length(sep) = 1 ∧ ts ≠ [] then strings.split(result, sep) = ts\n";
+    assert_eq!(found(text), breaking(&["always_splits_back"]));
 }
 
 #[test]

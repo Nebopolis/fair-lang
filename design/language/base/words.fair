@@ -350,7 +350,7 @@ fn after_text(c: text, pieces: list[Piece[Cited]]?) → list[Piece[Cited]]? = (
   match pieces | none → none | @rest → text_piece(c) ++ rest
 )
 
-const marked_file: Cited = Cited.file { path = RepoPath { steps = "a⟦b⟧" } }
+const marked_file: Cited = Cited.file { path = RepoPath { steps = ["a⟦b⟧"] } }
 const marked_sample: list[Piece[Cited]] = [
   Piece.text { text = "⟦ ⟧" },
   Piece.ref { to = marked_file }
