@@ -372,6 +372,21 @@ component outside",
     );
 }
 
+/// Where the set is empty the call may leave any level, so what is refused is told
+/// from what is kept only by whether the set holds a value nothing names.
+#[test]
+fn a_call_that_breaks_a_type_where_a_set_of_opaque_values_holds_one_is_found() {
+    let text = "type mark\nenum degree = low | top\ntype level = degree where self ≠ degree.top\n\
+        enum phase = up | off\nenum ev = touched | closed\n\
+        record kept { state: phase, own: set[mark], at: level }\n\
+        effect touch writes at\n  rule r_top must then own ≠ {} ⇒ at' = degree.top\n\
+        machine m over kept.state on ev initial up terminal off otherwise stay\n  \
+        up on touched → stay do touch\n  up on closed → off\n";
+    let found = findings(&Design::load(text));
+    let codes: Vec<_> = found.iter().map(|(code, _)| *code).collect();
+    assert!(codes.contains(&StepsCode::Breaks.declared()), "{found:?}");
+}
+
 #[test]
 fn a_writing_call_through_the_interface_leaves_true_no_refinement_of_a_place_it_does_not_write() {
     let text = SLIP.replace(

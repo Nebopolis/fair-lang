@@ -115,14 +115,14 @@ pub struct Stated<'s> {
     pub triggers: Vec<Vec<Term<'s>>>,
 }
 
-/// What a model gives some terms, as facts: so two models give the facts
-/// alike exactly where no theory tells their values of the terms apart.
+/// What a model gives some terms, as facts: another model gives the facts
+/// exactly where no theory tells its values of the terms from this one's.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Diagram<'s> {
-    /// Each truth, number and value of a finite sort, and of the opaque
-    /// values and sets, which two are one and which set holds which value,
-    /// and of the time points, the two gaps against the first that fix each
-    /// difference.
+    /// What each term is, written out. An opaque value is named by the first
+    /// term that gives it, or by a member some set has, and no two names are one.
+    /// A map is its keys and what it holds under each, and a time point is the two
+    /// gaps against the first that fix each difference.
     pub facts: Vec<Sx<'s, BoolS>>,
     /// Whether a term is or holds a number or is a time point, whose
     /// values have no end.

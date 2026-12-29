@@ -23,6 +23,8 @@ const UNSETTLED: &[&str] = &[
     "std.git.branch_ref",
     "std.git.commits_past",
     "std.git.merge_base",
+    "std.git.object_id_of",
+    "std.git.object_id_text",
     "std.git.takes_branch",
     "std.git.takes_ref",
     "std.git.takes_ref_step",

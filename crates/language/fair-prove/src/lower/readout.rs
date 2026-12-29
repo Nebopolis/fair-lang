@@ -3,18 +3,22 @@
 //! read no rule of the step states that two models of the same inputs
 //! give two values.
 
+use std::cell::RefCell;
+
 use fair_interp::interp::handles::{OpaqueSort, ReadOpen};
 use fair_interp::interp::readback::FoundModel;
-use fair_solve::{AnyS, AnySort, Model, Sx, Term};
+use fair_solve::{AnySort, Model, Term};
 use fair_value::EvalValue;
 
 use super::{NoTerm, SolverKey, Solving, Truth, Value};
 
 /// A model the solver found, with the domain that made its terms.
-#[derive(Clone, Copy)]
 pub(crate) struct ModelRead<'r, 'm, 'e, 's> {
     solving: &'r Solving<'m, 'e, 's>,
     model: &'r Model<'s>,
+    /// The values of opaque sorts read so far that no constant written has,
+    /// wherever they are held.
+    met: RefCell<Vec<(AnySort<'s>, fair_solve::Value)>>,
 }
 
 /// What `read` gives: none where the read is only undecided, and the
@@ -30,7 +34,11 @@ fn kept<'m, T, E: Into<NoTerm<'m>>>(read: Result<T, E>) -> Result<Option<T>, NoT
 impl<'r, 'm, 'e, 's> ModelRead<'r, 'm, 'e, 's> {
     /// The model `model` of `solving`'s terms.
     pub(crate) const fn of(solving: &'r Solving<'m, 'e, 's>, model: &'r Model<'s>) -> Self {
-        ModelRead { solving, model }
+        ModelRead {
+            solving,
+            model,
+            met: RefCell::new(Vec::new()),
+        }
     }
 
     /// The value the model gives `term`, none where it is only undecided.
@@ -71,8 +79,8 @@ impl<'r, 'm, 'e, 's> ModelRead<'r, 'm, 'e, 's> {
 
     /// The value of the opaque sort `sort` that `held`, a value the model
     /// gives, is: the token of the constant the domain wrote that has it,
-    /// else the sort's value at its place among the model's values of the
-    /// sort that no constant written has.
+    /// else the sort's value at its place among those read so far that no
+    /// constant written has.
     ///
     /// # Errors
     /// The solver's fault reading a value.
@@ -82,36 +90,19 @@ impl<'r, 'm, 'e, 's> ModelRead<'r, 'm, 'e, 's> {
         of: OpaqueSort<'m>,
         held: &fair_solve::Value,
     ) -> Result<Option<EvalValue>, NoTerm<'m>> {
-        let mut known = Vec::new();
         for one in self.solving.reflected.iter().filter(|one| one.sort == sort) {
-            let Some(there) = self.given(Term::from(one.term))? else {
-                continue;
-            };
-            if there == *held {
+            if self.given(Term::from(one.term))?.as_ref() == Some(held) {
                 return Ok(Some(one.token.read_back()));
             }
-            known.push(there);
         }
-        let mut each: Vec<fair_solve::Value> = Vec::new();
-        for (_, term) in &self.solving.entities {
-            let Ok(of_sort) = term.narrow::<Sx<'s, AnyS>>() else {
-                continue;
-            };
-            if of_sort.sorted() != sort {
-                continue;
-            }
-            let Some(there) = self.given(*term)? else {
-                continue;
-            };
-            if !known.contains(&there) && !each.contains(&there) {
-                each.push(there);
-            }
+        let mut met = self.met.borrow_mut();
+        if !met.iter().any(|(of, one)| *of == sort && one == held) {
+            met.push((sort, held.clone()));
         }
-        let nth = each
-            .iter()
-            .position(|one| one == held)
-            .unwrap_or(each.len());
-        let nth = u32::try_from(nth).map_err(|_| super::Fault::Misformed)?;
+        let mut of_sort = met.iter().filter(|(of, _)| *of == sort);
+        let nth = of_sort.position(|(_, one)| one == held);
+        let nth = nth.and_then(|nth| u32::try_from(nth).ok());
+        let nth = nth.ok_or(super::Fault::Misformed)?;
         Ok(of.token(nth))
     }
 
@@ -144,13 +135,13 @@ impl<'r, 'm, 'e, 's> ModelRead<'r, 'm, 'e, 's> {
 
 /// A model as the interpreter reads it back, keeping the first fault a read met.
 pub(crate) struct SolverModel<'r, 'm, 'e, 's> {
-    read: ModelRead<'r, 'm, 'e, 's>,
+    read: &'r ModelRead<'r, 'm, 'e, 's>,
     fault: Option<NoTerm<'m>>,
 }
 
 impl<'r, 'm, 'e, 's> SolverModel<'r, 'm, 'e, 's> {
     /// The model `read` reads, with no fault met yet.
-    pub(crate) const fn of(read: ModelRead<'r, 'm, 'e, 's>) -> Self {
+    pub(crate) const fn of(read: &'r ModelRead<'r, 'm, 'e, 's>) -> Self {
         SolverModel { read, fault: None }
     }
 

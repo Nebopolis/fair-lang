@@ -154,17 +154,19 @@ impl Value {
         (FIRST_UNWRITTEN..=LAST_UNWRITTEN).contains(&u32::from(c))
     }
 
-    /// Whether it is a number or holds one, as an element, a member, a
+    /// Whether `is` holds of it or of a value in it: an element, a member, a
     /// key, a value held or a field.
-    pub(crate) fn holds_number(&self) -> bool {
-        match self {
-            Value::Num(_) => true,
-            Value::Bool(_) | Value::Fin(_) | Value::Any(_) | Value::Char(_) => false,
-            Value::Set(members) => members.iter().any(Value::holds_number),
-            Value::Seq(elements) => elements.iter().any(Value::holds_number),
-            Value::Map(pairs) => (pairs.iter()).any(|(k, v)| k.holds_number() || v.holds_number()),
-            Value::Data(made) => made.fields.iter().any(Value::holds_number),
-        }
+    pub(crate) fn holds(&self, is: &dyn Fn(&Value) -> bool) -> bool {
+        is(self)
+            || match self {
+                Value::Bool(_) | Value::Num(_) | Value::Fin(_) | Value::Any(_) | Value::Char(_) => {
+                    false
+                }
+                Value::Set(members) => members.iter().any(|one| one.holds(is)),
+                Value::Seq(elements) => elements.iter().any(|one| one.holds(is)),
+                Value::Map(pairs) => pairs.iter().any(|(k, v)| k.holds(is) || v.holds(is)),
+                Value::Data(made) => made.fields.iter().any(|one| one.holds(is)),
+            }
     }
 
     /// What a variable or a function's result is where nothing fixes it.
@@ -183,17 +185,7 @@ impl Value {
 
     /// Whether it is a value of a data sort, whole, or holds one.
     pub(crate) fn holds_data(&self) -> bool {
-        match self {
-            Value::Data(_) => true,
-            Value::Set(members) => members.iter().any(Value::holds_data),
-            Value::Seq(elements) => elements.iter().any(Value::holds_data),
-            Value::Map(pairs) => {
-                (pairs.iter()).any(|(key, held)| key.holds_data() || held.holds_data())
-            }
-            Value::Bool(_) | Value::Num(_) | Value::Fin(_) | Value::Any(_) | Value::Char(_) => {
-                false
-            }
-        }
+        self.holds(&|part| matches!(part, Value::Data(_)))
     }
 
     /// A value of the term's sort no fact names: an opaque value no
