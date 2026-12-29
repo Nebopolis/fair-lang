@@ -52,11 +52,18 @@ pub record KindDecl {
 pub record Kind { decl: KindDecl, layers: list[LayerName] }
 
 pub record Kinds { kinds: list[Kind] } where kinds_agree(kinds)
-  pub op new(declared: list[Kind]) → Result[Kinds, KindsFault] = (
-    match faults_in(declared)
-    | [] → Result.ok { value = Kinds { kinds = declared } }
-    | [@fault, etc] → Result.err { error = fault }
+  pub op new(declared: list[Kind]) → Result[Kinds, KindsFault] ∈ Result[Kinds, KindsFault] where (
+    match self
+    | Result.ok { @value } → value.kinds = declared
+    | Result.err { @error } → error ∈ faults_in(declared)
   )
+    via met_by {
+      answer = (
+        match faults_in(declared)
+        | [] → Result.ok { value = Kinds { kinds = declared } }
+        | [@fault, etc] → Result.err { error = fault }
+      )
+    }
 pub enum KindsFault =
   | field_twice { kind: KindName, field: Name }
   | two_kinds { name: KindName }
