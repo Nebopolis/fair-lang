@@ -26,11 +26,13 @@ pub(crate) type Decls<'m> = BTreeMap<Routine, Declared<'m, kind::RoutineDecl>>;
 type Counts<'m> = BTreeMap<usize, Count<'m>>;
 
 /// What was asked of a call.
+#[derive(Default)]
 pub(crate) struct Told {
     /// The most it is shown to hand on of a count.
     pub(crate) held: Option<Held>,
-    /// What is said of it where its circle need not end.
-    pub(crate) owed: Owed,
+    /// What is said of it where its circle need not end: none where a count of the circle
+    /// has an error of its own.
+    pub(crate) owed: Option<Owed>,
 }
 
 /// Functions that call each other, with the counts of each.
@@ -87,34 +89,41 @@ fn calls_one(count: &Count<'_>, functions: &BTreeSet<Routine>) -> bool {
     callable.into_iter().any(|of| count.calls(of))
 }
 
-/// The counts that show that a circle of `circles` ends. Says each other `via ends_by`.
+/// The counts that show that a circle of `circles` ends, and the functions with another
+/// `via ends_by`, each said.
 fn stated<'m>(
     marks: BTreeMap<Routine, Vec<(AttrRef<'m>, Option<Count<'m>>)>>,
     decls: &Decls<'m>,
     circles: &BTreeSet<BTreeSet<Routine>>,
     out: &mut Report<'_, '_>,
-) -> BTreeMap<Routine, Counts<'m>> {
+) -> (BTreeMap<Routine, Counts<'m>>, BTreeSet<Routine>) {
     let mut stated = BTreeMap::new();
+    let mut misstated = BTreeSet::new();
     for (function, marks) in marks {
         let circle = circles.iter().find(|circle| circle.contains(&function));
         let own: &mut Counts<'m> = stated.entry(function).or_default();
         for (place, (mark, count)) in marks.into_iter().enumerate() {
             let why = match (circle, count) {
-                (None, _) => Miscounted::Unneeded,
+                (None, _) => Some(Miscounted::Unneeded),
                 // Its error is shown as itself.
-                (Some(_), None) => continue,
-                (Some(circle), Some(count)) if calls_one(&count, circle) => Miscounted::OfItself,
-                (Some(_), Some(count)) if count.of.sound().is_none() => Miscounted::OfSteps,
+                (Some(_), None) => None,
+                (Some(circle), Some(count)) if calls_one(&count, circle) => {
+                    Some(Miscounted::OfItself)
+                }
+                (Some(_), Some(count)) if count.of.sound().is_none() => Some(Miscounted::OfSteps),
                 (Some(_), Some(count)) => {
                     own.insert(place, count);
                     continue;
                 }
             };
-            let of = decls[&function].said();
-            out.say((mark.at(), Subject::WHOLE), &Fault::NoCount { of, why });
+            misstated.insert(function);
+            if let Some(why) = why {
+                let of = decls[&function].said();
+                out.say((mark.at(), Subject::WHOLE), &Fault::NoCount { of, why });
+            }
         }
     }
-    stated
+    (stated, misstated)
 }
 
 /// Adds to each of `calls`, whose calls are those of `leads`, what it hands on of each
@@ -137,26 +146,31 @@ pub(crate) fn ask<'m>(
     let endless = ends::endless(calls).into_iter();
     let circles = endless.map(|at| ends::circle_of(calls, calls[at].from));
     let circles: BTreeSet<_> = circles.collect();
-    let stated = stated(marks, decls, &circles, out);
+    let (stated, misstated) = stated(marks, decls, &circles, out);
     let places = calls.iter().flat_map(|call| call.hands_on.keys());
     // Each count is one more parameter, after those of every function.
     let past = (places.map(|(from, to)| from.max(to) + 1).max()).unwrap_or_default();
     let prover = Prover::over(cx.within());
     for functions in circles {
         let circle = Circle::of(functions, &stated, leads);
+        let own = (leads.iter().enumerate()).filter(|(_, one)| circle.holds(one));
+        if !circle.functions.is_disjoint(&misstated) {
+            told.extend(own.map(|(at, _)| (at, Told::default())));
+            continue;
+        }
         if circle.counts.is_empty() {
             continue;
         }
         let functions = circle.functions.iter().map(|of| of.symbol()).collect();
         let unended = Rc::new(cx.model().unended(functions));
-        for (at, one) in (leads.iter().enumerate()).filter(|(_, one)| circle.holds(one)) {
+        for (at, one) in own {
             let (Some(by), Some(from)) = (callable(&one.from), circle.counts.get(&one.from)) else {
                 continue;
             };
             let (of, callee) = (decls[&one.from].said(), decls[&one.to].said());
             let Some(to) = circle.counts.get(&one.to) else {
                 if !stated.contains_key(&one.to) {
-                    let owed = Owed::Uncounted { of, callee };
+                    let owed = Some(Owed::Uncounted { of, callee });
                     told.insert(at, Told { held: None, owed });
                 }
                 continue;
@@ -185,7 +199,7 @@ pub(crate) fn ask<'m>(
                 counts.push(said(place, (before, after), falls));
             }
             if !counts.is_empty() {
-                let owed = Owed::Unended { of, callee, counts };
+                let owed = Some(Owed::Unended { of, callee, counts });
                 told.insert(at, Told { held, owed });
             }
         }

@@ -129,12 +129,15 @@ fn a_number_that_can_show_no_end_is_an_error() {
             "calls a function that comes back to it",
         ),
         (steps, "its `do` list makes its calls"),
+        (
+            "fn go(n: int) → int = go(n) + 1\n  via ends_by { count = \"n\" }\n",
+            "a int is asked here",
+        ),
     ] {
         let found = told(text);
-        let no_count = found.iter().filter(|(code, _)| code == "attrs.no_count");
-        let words: Vec<_> = no_count.map(|(_, words)| words).collect();
+        let beside = |(code, _): &(String, String)| code == "steps.undecided";
         assert!(
-            matches!(words[..], [words] if words.contains(why)),
+            matches!(&found[..], [(_, words), rest @ ..] if words.contains(why) && rest.iter().all(beside)),
             "{text}{found:?}"
         );
     }
@@ -194,7 +197,8 @@ fn nothing_that_rests_on_a_function_shows_that_its_calls_end() {
         nat.to_owned() + &more("f", "g") + &more("g", "f"),
     ] {
         let found = told(&text);
-        let is_told = found.iter().any(|(code, _)| code == "types.recursion");
+        let ends = ["types.recursion", "attrs.no_count"];
+        let is_told = found.iter().any(|(code, _)| ends.contains(&&**code));
         assert!(is_told, "{text}{found:?}");
     }
 }

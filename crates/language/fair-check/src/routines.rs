@@ -555,9 +555,13 @@ fn check_recursions(cx: &Cx<'_>, out: &mut Report<'_, '_>) {
     };
     let blamed: Vec<usize> = endless.iter().copied().filter(to_blame).collect();
     for at in blamed {
-        let owed = told.remove(&at).map(|told| told.owed);
         let of = || decls[&calls[at].from].said();
-        let owed = owed.unwrap_or_else(|| Owed::Recursion { of: of() });
-        out.say((leads[at].call.call.term.at(), Subject::WHOLE), &owed);
+        let owed = match told.remove(&at) {
+            Some(told) => told.owed,
+            None => Some(Owed::Recursion { of: of() }),
+        };
+        if let Some(owed) = owed {
+            out.say((leads[at].call.call.term.at(), Subject::WHOLE), &owed);
+        }
     }
 }
