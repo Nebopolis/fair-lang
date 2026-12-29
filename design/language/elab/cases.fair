@@ -88,12 +88,12 @@ enum Coverage =
 
 fn coverage(cases: Cases) → Coverage = (
   match uncovered(cases.told, cases.arms)
-  | Result.err { @error } → Coverage.failed { why = fault_of(error) }
+  | Result.err { @error } → Coverage.failed { why = Fault.in_a_type { why = error } }
   | Result.ok { value = @found } → covered(found, shadowed(uncovered(cases.declared, cases.arms)))
 )
 fn covered(found: Cover, shadowed: set[int]) → Coverage = (
   match (found.missing, found.undecided)
-  | (Result.err { @error }, _) → Coverage.failed { why = fault_of(error) }
+  | (Result.err { @error }, _) → Coverage.failed { why = Fault.in_a_type { why = error } }
   | (Result.ok { value = @left }, none) when left ≠ [] → Coverage.short { left }
   | (_, @undecided) → Coverage.whole { shadowed, undecided }
 )
@@ -153,13 +153,16 @@ fn cases_give(asked: Ty?, values: list[Term], covers: Coverage) → Term = (
   match (asked, join(each v ∈ sets.set_of(values) where v.rests_on() = none · v.ty.holds))
   | (@want, _) when want ≠ none → covered_values(coerced(values, want), want, covers)
   | (_, @both) when both ≠ none → covered_values(values, Ty { holds = both, error = none }, covers)
-  | _ when values = [] ∨ (∃ v ∈ values · v.rests_on() = none) → broken(cases_fault(values), values)
+  | _ when values = [] ∨ (∃ v ∈ values · v.rests_on() = none) → broken(
+    Fault.no_one_type { gives = each v ∈ sets.set_of(values) · v.ty.holds },
+    values
+  )
   | _ → built(values, read_as({}))
 )
 fn covered_values(values: list[Term], want: Ty, covers: Coverage) → Term = (
   match (cause(values), covers)
   | (none, Coverage.failed { @why }) → broken(why, values)
-  | (none, Coverage.short { @left }) → broken(left_out(left), values)
+  | (none, Coverage.short { @left }) → broken(Fault.left_out { left }, values)
   | _ → built(coerced(values, want), read_as(want.holds))
 )
   rule r_a_match_that_leaves_a_value_out_is_an_error must then (
@@ -168,10 +171,4 @@ fn covered_values(values: list[Term], want: Ty, covers: Coverage) → Term = (
   rule r_a_case_whose_value_does_not_fit_fails_the_match must then (
     ∀ v ∈ values · coerce(v, want).rests_on() ≠ none ⇒ result.rests_on() ≠ none
   )
-fn coerced(values: list[Term], want: Ty) → list[Term] ∈ list[Term] where (
-  length(self) = length(values)
-  ∧ (∀ v ∈ values · coerce(v, want) ∈ self)
-  ∧ (∀ part ∈ self · ∃ v ∈ values · part = coerce(v, want))
-)
-fn left_out(left: list[text]) → Fault ∈ Fault
-fn cases_fault(values: list[Term]) → Fault ∈ Fault
+fn coerced(values: list[Term], want: Ty) → list[Term] = each v ∈ values · coerce(v, want)

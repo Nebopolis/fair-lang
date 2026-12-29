@@ -79,25 +79,28 @@ fn made(b: Built) → Term = (
   rule r_a_record_built_is_asked_what_its_own_where_states must then (
     b.is_record ∧ result.rests_on() = none ⇒ b.of ∈ result.owes
   )
-fn build_fault(b: Built) → Fault ∈ Fault
+fn build_fault(b: Built) → Fault = Fault.unbuilt {
+  of = b.of,
+  missing = each field ∈ b.fields where source(b, field) = FieldRead.missing · field,
+  given_twice = each field ∈ b.fields where source(b, field) = FieldRead.two_spreads · field,
+  hidden = b.hidden,
+  unknown = b.unknown
+}
 
-enum Picked = one { at: int } | none_fits | several
-fn picked(fits: list[bool]) → Picked ∈ Picked where (
-  match self
-  | one { @at } → nth(fits, at) = true ∧ (count fit ∈ fits · fit) = 1
-  | none_fits → (∀ fit ∈ fits · ¬ fit)
-  | several → (count fit ∈ fits · fit) > 1
-)
+fn picked(arms: list[Built]) → list[Built] = each b ∈ arms where made(b).rests_on() = none · b
 fn made_of_the_arm_that_fits(arms: list[Built]) → Term
   | [@only] → made(only)
   | _ → (
-    match picked(each b ∈ arms · made(b).rests_on() = none)
-    | Picked.one { @at } → (
-      match nth(arms, at) | none → broken(pick_fault(arms), []) | @b → made(b)
+    match picked(arms)
+    | [@fits] → made(fits)
+    | @fits → broken(
+      Fault.no_one_arm {
+        of = each b ∈ sets.set_of(arms) · b.of,
+        fits = each b ∈ sets.set_of(fits) · b.of
+      },
+      []
     )
-    | _ → broken(pick_fault(arms), [])
   )
-fn pick_fault(arms: list[Built]) → Fault ∈ Fault
 
 section a_call_solved_by_its_arguments
 
@@ -114,13 +117,9 @@ record Call {
   result_mentions: set[int],
   sends_an_optional: bool
 }
-fn call_fault(call: Call) → Fault ∈ Fault
+enum CallFault = counts | no_one_type | gives_nothing | may_send_none | unsaid_type
 
-fn fitted(args: list[Argument]) → list[Term] ∈ list[Term] where (
-  length(self) = length(args)
-  ∧ (∀ arg ∈ args · coerce(arg.term, arg.asked) ∈ self)
-  ∧ (∀ part ∈ self · ∃ arg ∈ args · part = coerce(arg.term, arg.asked))
-)
+fn fitted(args: list[Argument]) → list[Term] = each arg ∈ args · coerce(arg.term, arg.asked)
 fn arity_fits(call: Call) → bool = (
   length(call.args) = call.takes ∧ call.types_written ∈ { 0, call.type_params }
 )
@@ -133,13 +132,18 @@ fn unsaid(call: Call) → bool = (
   · ¬ (∃ one ∈ call.said · one.param = param)
 )
 fn call_read(call: Call) → Term = (
-  match arity_fits(call) ∧ ¬ unjoined(call)
-  | false → broken(call_fault(call), each arg ∈ call.args · arg.term)
-  | true → (
+  match (arity_fits(call), unjoined(call))
+  | (false, _) → broken(Fault.call { why = CallFault.counts }, each arg ∈ call.args · arg.term)
+  | (_, true) → broken(Fault.call { why = CallFault.no_one_type }, each arg ∈ call.args · arg.term)
+  | _ → (
     match (cause(fitted(call.args)), call.result)
-    | (none, none) → broken(call_fault(call), fitted(call.args))
-    | (none, _) when call.sends_an_optional ∨ unsaid(call) → broken(
-      call_fault(call),
+    | (none, none) → broken(Fault.call { why = CallFault.gives_nothing }, fitted(call.args))
+    | (none, _) when call.sends_an_optional → broken(
+      Fault.call { why = CallFault.may_send_none },
+      fitted(call.args)
+    )
+    | (none, _) when unsaid(call) → broken(
+      Fault.call { why = CallFault.unsaid_type },
       fitted(call.args)
     )
     | (_, @ty) → built(fitted(call.args), read_as(match ty | none → {} | @found → found))
