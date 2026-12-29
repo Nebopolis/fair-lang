@@ -68,9 +68,9 @@ fn what_stands_after_in_is_a_type_or_a_collection_by_what_it_names() {
         "# fair\nfn f(x: int ∪ text, l: list[int]) = x ∈ int ∧ x ∉ l\n",
         "a.f",
     );
-    // Each test says the type it compares at.
-    let of_type = "∈ the type int, at text ∪ int : bool";
-    assert!(shown.contains(of_type), "{shown}");
+    // Each test says the type it compares at, a sum in the order std first names its arms.
+    let of_type = ["text ∪ int", "int ∪ text"].map(|at| format!("∈ the type int, at {at} : bool"));
+    assert!(of_type.iter().any(|at| shown.contains(at)), "{shown}");
     assert!(
         shown.contains("¬ : bool\n    ∈ the members of, at int : bool"),
         "{shown}"
