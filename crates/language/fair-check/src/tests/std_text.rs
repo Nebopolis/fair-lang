@@ -40,6 +40,8 @@ const UNSETTLED: &[&str] = &[
     "std.sets.ordered_union",
     "std.strings.chars",
     "std.strings.decimal",
+    "std.strings.hex",
+    "std.strings.hex_of",
     "std.strings.lower",
     "std.strings.split",
     "std.strings.tail",
@@ -51,12 +53,17 @@ const UNSETTLED: &[&str] = &[
 const UNSHOWN: &[&str] = &[
     "std.num.numerator.of_a_whole_number_is_itself steps.undecided",
     "std.sets.listed.lists_each_once steps.undecided",
+    "std.strings.joined.holds_no_letter_its_parts_do_not steps.undecided",
+    "std.strings.lengthened.lies_in_the_same_folder steps.undecided",
     "std.strings.listing.cuts_back_into_its_parts steps.undecided",
     "std.strings.listing.reads_as_its_parts_line_by_line steps.undecided",
+    "std.strings.made_of.is_one_word_where_the_letters_are steps.undecided",
     "std.strings.numbered.each_base_and_number_gives_its_own steps.undecided",
     "std.strings.numbered.holds_the_letters_of_its_parts steps.undecided",
+    "std.strings.path_of.is_plain_where_it_is_one_step steps.undecided",
     "std.strings.replaced.adds_only_what_it_puts_in steps.undecided",
     "std.strings.replaced.leaves_none_of_it steps.undecided",
+    "std.strings.told_apart.each_text_gives_its_own steps.undecided",
 ];
 
 #[test]

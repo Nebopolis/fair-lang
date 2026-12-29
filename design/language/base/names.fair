@@ -39,8 +39,23 @@ fn is_name(raw: text) → bool = (
     | @c → strings.contains(lower_letters ++ upper_letters, c)
   )
 )
+  rule has_a_letter must when result then length(raw) ≥ 1
   rule a_name_is_a_step_of_a_path must when result then is_plain_step(raw)
     via holds_by { rules = { strings.made_of.each_letter_is_one_of_them } }
+
+fn with_ending(name: text, ending: text) → text = strings.joined(name, ".", ending)
+  rule holds_the_letters_of_a_step must when is_name(name) ∧ is_name(ending) then strings.made_of(
+    result,
+    name_chars ++ "."
+  )
+    via holds_by {
+      rules = {
+        strings.joined.holds_only_the_letters_of_its_parts,
+        strings.made_of.more_letters_allow_it
+      }
+    }
+  rule is_longer_than_a_mark must when is_name(name) ∧ is_name(ending) then length(result) ≥ 3
+    via holds_by { rules = { strings.joined.is_its_parts_in_a_row, is_name.has_a_letter } }
 
 pub record Cell { text: (text where is_valid_cell(self)) }
   provides Word
