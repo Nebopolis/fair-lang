@@ -12,7 +12,7 @@ pub interface CitationMark
   ...Citation
   ...Word
 
-pub record CiteKind { spelled: (text where self ≠ "" ∧ all_in(self, lower_letters)) }
+pub record CiteKind { spelled: (text where self ≠ "" ∧ strings.made_of(self, lower_letters)) }
   provides Word
     op word = this.spelled
 
@@ -137,13 +137,13 @@ fn fitted[R](pieces: list[Piece[R]], room: int) → list[Piece[R]]
   | _, _ → []
 
 fn bytes_in(t: text) → NonNeg ∈ NonNeg where (
-  length(t) ≤ self ∧ (all_in(t, name_chars) ⇒ self = length(t))
+  length(t) ≤ self ∧ (strings.made_of(t, name_chars) ⇒ self = length(t))
 )
 
 fn cut_to(t: text, room: int) → text ∈ text where (
   starts_with(t, self)
   ∧ (0 ≤ room ⇒ bytes_in(self) ≤ room)
-  ∧ (all_in(t, name_chars) ⇒ self = strings.head(t, room))
+  ∧ (strings.made_of(t, name_chars) ⇒ self = strings.head(t, room))
 )
 
 fn piece_text[R](piece: Piece[R]) → text

@@ -58,6 +58,21 @@ fn plain_texts() -> impl Iterator<Item = String> {
         .chain(longer.iter().flat_map(move |long| each(*long)))
 }
 
+/// A letter of each group that `texts` tell apart, by which of them hold it,
+/// and one that none holds.
+fn letters_apart<'t>(texts: &[&'t str]) -> Vec<&'t str> {
+    let held = (texts.iter()).flat_map(|text| {
+        text.char_indices()
+            .map(|(at, letter)| &text[at..at + letter.len_utf8()])
+    });
+    let mut apart: BTreeMap<Vec<bool>, &str> = BTreeMap::new();
+    for letter in held.chain(["a", "A", "0", "~", "é", "\u{2020}"]) {
+        let holds = texts.iter().map(|text| text.contains(letter)).collect();
+        apart.entry(holds).or_insert(letter);
+    }
+    apart.into_values().collect()
+}
+
 /// The new numbers a value is made of.
 const NUMBERS: [i128; 24] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 50, 99, 100, 101, 1000, 1024, 10_000, 100_000, 1_000_000,
@@ -123,6 +138,8 @@ struct Learned {
     wholes: BTreeSet<EvalValue>,
     /// The texts its functions look for.
     sought: BTreeSet<&'static str>,
+    /// Whether a text is read letter by letter.
+    letters: bool,
     /// The machines beside its own a run takes steps of.
     machines: BTreeSet<usize>,
     /// The rules of states a run is given.
@@ -137,8 +154,9 @@ impl Learned {
     /// How much it holds, which only grows.
     fn count(&self) -> usize {
         let read = self.fields.len() + self.inside.len() + self.written.len() + self.sought.len();
-        let runs = usize::from(self.timed) + usize::from(self.ordered);
-        read + self.wholes.len() + self.machines.len() + self.rules.len() + runs
+        let told = [self.letters, self.timed, self.ordered];
+        let told: usize = told.map(usize::from).iter().sum();
+        read + self.wholes.len() + self.machines.len() + self.rules.len() + told
     }
 }
 
@@ -192,6 +210,15 @@ fn beside(n: Rational) -> [Rational; 2] {
         n.checked_sub(one).unwrap_or(n),
         n.checked_add(one).unwrap_or(n),
     ]
+}
+
+/// What a type reads of the texts and numbers asked whether they are of it.
+#[derive(Clone, Default, PartialEq, Eq)]
+struct Own {
+    /// The texts and numbers it writes.
+    written: BTreeSet<EvalValue>,
+    /// Whether it reads a text letter by letter.
+    letters: bool,
 }
 
 /// The small texts or numbers of a type, with the place of each.
@@ -359,6 +386,8 @@ pub(super) struct Values<'m> {
     asking: HashMap<TyId, bool>,
     /// Whether a text, a number or an opaque value is of a type.
     allowed: HashMap<(TyId, EvalValue), bool>,
+    /// What each type was found to read of those.
+    owns: HashMap<TyId, Own>,
     /// The types that did not answer whether some value is of them.
     unread: BTreeSet<TyId>,
     /// The values found of each type the question only compares.
@@ -419,6 +448,7 @@ impl<'m> Values<'m> {
             counted: None,
             asking: HashMap::new(),
             allowed: HashMap::new(),
+            owns: HashMap::new(),
             unread: BTreeSet::new(),
             pools: HashMap::new(),
             ways: HashMap::new(),
@@ -480,6 +510,7 @@ impl<'m> Values<'m> {
         self.learned.written.extend(reads.written);
         self.learned.wholes.extend(reads.wholes);
         self.learned.sought.extend(reads.sought);
+        self.learned.letters |= reads.letters;
         for value in reads.inside {
             let made_of = self.now.made_of.iter().filter(|(one, _)| *one == value);
             self.learned.inside.extend(made_of.map(|(_, ty)| *ty));
@@ -870,7 +901,7 @@ impl<'m> Values<'m> {
             let bare = self.bare(ty);
             let mut each = Vec::new();
             if self.is_leaf(bare) {
-                each = self.small(bare);
+                each = self.small(bare, &self.own(ty));
             }
             for one in self.ways(ty).each.iter() {
                 if !each.contains(one) {
@@ -1016,11 +1047,14 @@ impl<'m> Values<'m> {
             self.unread.insert(ty);
         }
         let allows = of == Ok(true);
+        let reads = std::mem::take(&mut *self.type_reads.borrow_mut());
         if let Some(key) = kept {
+            let own = self.owns.entry(ty).or_default();
+            own.written.extend(reads.written);
+            own.letters |= reads.letters;
             self.allowed.insert(key, allows);
         } else {
             // What a type reads of a value's parts is varied as what the question reads is.
-            let reads = std::mem::take(&mut *self.type_reads.borrow_mut());
             self.learn(reads);
         }
         allows
@@ -1076,7 +1110,6 @@ impl<'m> Values<'m> {
         if let Some(known) = self.pools.get(&ty) {
             return known.clone();
         }
-        *self.type_reads.borrow_mut() = Reads::default();
         let kind = self.model.signed().types().kind(bare);
         let text = |text: String| ValueOf::Text(text.into_boxed_str());
         let opaque = |of| {
@@ -1091,11 +1124,8 @@ impl<'m> Values<'m> {
                 .map(|number| ValueOf::Num(Rational::from(*number)))
                 .collect(),
         };
-        let written = {
-            each.retain(|one| self.allows(ty, one));
-            std::mem::take(&mut *self.type_reads.borrow_mut()).written
-        };
-        for one in written {
+        each.retain(|one| self.allows(ty, one));
+        for one in self.own(ty).written {
             let made: Vec<_> = match one {
                 ValueOf::Text(one) => ["", "1", "a", "b", "c", "d", "e", "f", "g", "h"]
                     .into_iter()
@@ -1183,14 +1213,29 @@ impl<'m> Values<'m> {
         pool.each.iter().find(|one| !met(one)).cloned()
     }
 
+    /// What `ty` was found to read of the texts and numbers asked of it so far.
+    fn own(&self, ty: TyId) -> Own {
+        self.owns.get(&ty).cloned().unwrap_or_default()
+    }
+
     /// Each small text or number of `ty`, a value of `bare`.
     fn small_of(&mut self, ty: TyId, bare: TyId) -> Rc<Small> {
         if let Some(known) = self.smalls.get(&ty) {
             return Rc::clone(known);
         }
-        let mut each = self.small(bare);
-        let cut = self.near_ends(ty, bare, &mut each);
-        each.retain(|one| self.allows(ty, one));
+        // What the type writes is found by asking it, and makes more to ask it of.
+        let (each, cut) = loop {
+            let own = self.own(ty);
+            let mut each = self.small(bare, &own);
+            let cut = self.near_ends(ty, bare, &mut each);
+            let had: BTreeSet<EvalValue> = each.iter().cloned().collect();
+            let more = own.written.iter().filter(|one| !had.contains(one));
+            each.extend(more.filter(|one| self.is_leaf_of(bare, one)).cloned());
+            each.retain(|one| self.allows(ty, one));
+            if self.own(ty) == own || self.left.get() == 0 {
+                break (each, cut);
+            }
+        };
         let mut at = BTreeMap::new();
         for (place, one) in each.iter().enumerate() {
             at.entry(one.clone()).or_insert(place);
@@ -1285,10 +1330,11 @@ impl<'m> Values<'m> {
         Some(one)
     }
 
-    /// Each text or number of `bare` this size holds.
-    fn small(&self, bare: TyId) -> Vec<EvalValue> {
+    /// Each text or number of `bare` this size holds, for a type that reads
+    /// `own` of them.
+    fn small(&self, bare: TyId, own: &Own) -> Vec<EvalValue> {
         let number = match self.model.signed().types().kind(bare) {
-            TyForm::Base(kinds::BaseOf(Base::Chars(_))) => return self.small_texts(),
+            TyForm::Base(kinds::BaseOf(Base::Chars(_))) => return self.small_texts(own),
             TyForm::Base(kinds::BaseOf(Base::Num(of))) => Some(*of),
             TyForm::Quantity(_) | TyForm::Param(_) => None,
             _ => return Vec::new(),
@@ -1297,7 +1343,7 @@ impl<'m> Values<'m> {
         let mut each: BTreeSet<Rational> = (-most..=most).map(Rational::from).collect();
         if number.is_some() {
             let one = Rational::from(1);
-            for written in &self.learned.written {
+            for written in self.learned.written.union(&own.written) {
                 if let ValueOf::Num(n) = written {
                     each.extend(n.checked_sub(one));
                     each.extend(n.checked_add(one));
@@ -1312,20 +1358,29 @@ impl<'m> Values<'m> {
         each.into_iter().map(ValueOf::Num).collect()
     }
 
-    /// Each text of at most this many pieces: the texts the question writes
-    /// or its functions look for, the shortest first, and a plain letter.
+    /// Each text of at most this many pieces: the texts the question or the
+    /// type writes or its functions look for, the shortest first, and a plain
+    /// letter. Where a text is read letter by letter, a letter of each group
+    /// the written texts tell apart is a piece too.
     ///
     /// None, and no step left, where they are more than the steps left.
-    fn small_texts(&self) -> Vec<EvalValue> {
-        let mut pieces: Vec<&str> = (self.learned.written.iter())
+    fn small_texts(&self, own: &Own) -> Vec<EvalValue> {
+        let written = self.learned.written.union(&own.written);
+        let mut pieces: Vec<&str> = written
             .filter_map(|one| match one {
                 ValueOf::Text(text) if !text.is_empty() => Some(&**text),
                 _ => None,
             })
             .collect();
+        let letters = if self.learned.letters || own.letters {
+            letters_apart(&pieces)
+        } else {
+            Vec::new()
+        };
         pieces.sort_by_key(|text| text.len());
         pieces.truncate(PIECES);
-        for text in self.learned.sought.iter().copied().chain(["a"]) {
+        let sought = self.learned.sought.iter().copied();
+        for text in letters.into_iter().chain(sought).chain(["a"]) {
             if !pieces.contains(&text) {
                 pieces.push(text);
             }

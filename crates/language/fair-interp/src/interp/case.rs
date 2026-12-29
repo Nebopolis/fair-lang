@@ -55,6 +55,8 @@ struct Reads {
     wholes: BTreeSet<EvalValue>,
     /// The texts the functions that read inside a text look for in it.
     sought: BTreeSet<&'static str>,
+    /// Whether a text was read letter by letter.
+    letters: bool,
     /// What its terms had for values.
     seen: Seen,
     /// What the terms around those being read had, the outermost first.
@@ -419,7 +421,10 @@ impl Case<'_> {
             Op::Plain | Op::Extension | Op::Stem => Some(["/", "."].as_slice()),
         };
         if let Some(sought) = sought {
-            self.reads.borrow_mut().sought.extend(sought);
+            let mut reads = self.reads.borrow_mut();
+            reads.sought.extend(sought);
+            reads.letters |= op == Op::Chars;
+            drop(reads);
             return self.read_into(args);
         }
         // What a map holds is listed in the order of its keys.
