@@ -45,6 +45,12 @@ fn in_region(design: Design, region: Region, file: path, node: NodeKey?) → boo
   | Region.folder { @folder } → folder = "" ∨ under(file, folder)
   | Region.node { @key } → node ∈ nodes_under(design, key)
 )
+fn is_within(design: Design, region: Region?, file: path, node: NodeKey?) → bool = (
+  match region | none → true | @asked → in_region(design, asked, file, node)
+)
+fn rests_on(design: Design, item: NodeKey, one: OpenItem) → bool = (
+  match one.node | none → false | @at → at ∈ nodes_read_by(design, item)
+)
 fn lies_on(design: Design, found: Finding, keys: set[NodeKey]) → bool ∈ { true, false } where (
   (found.file = none ⇒ self = false)
   ∧ (

@@ -2,6 +2,7 @@
 use std.sets
 use language.base { CodeKind, DeclaredCode, NodeKey, Severity, Twice, Weight }
 use language.check { RowOutcome }
+use language.prove { default_limits }
 
 section findings_of_a_design
 
@@ -27,8 +28,8 @@ fn kinds_allowed(std: Std, kinds: list[text]) → list[text] = sets.ordered_unio
   each k ∈ kinds where k ∉ std.kinds.names · k
 )
 fn ids_read(files: DesignFiles) → bool = held(files).table.reads
-fn unknown_kinds(std: Std, files: DesignFiles) → list[text] ∈ list[text] where (
-  sets.distinct(self) ∧ sets.disjoint(sets.set_of(self), std.kinds.names)
+fn unknown_kinds(std: Std, files: DesignFiles) → list[text] = sets.dedupe(
+  each d ∈ held(files).delivers where d.kind ∉ std.kinds.names · d.kind
 )
 
 fn codes_of(lists: list[list[DeclaredCode]]) → set[DeclaredCode] = sets.set_of(flatten(lists))
@@ -41,22 +42,9 @@ fn clash_error(clash: Twice) → Error
 fn is_own_kind(code: DeclaredCode) → bool = ∃ c ∈ flatten(language_kinds) · c.kind = code.kind
 
 fn ids_are_single(files: DesignFiles) → bool = sets.distinct(held(files).table.rows)
-fn own_findings(design: Design) → list[Finding] ∈ list[Finding] where (
-  (ids_are_single(design.files) ⇒ sets.distinct(each f ∈ self · f.key))
-  ∧ (∀ f ∈ self · f.key.code ∈ codes_of(language_kinds) ∪ design.std.declared)
-  ∧ (
-    ∀ f ∈ self
-    · match f.key.code.weight | Weight.fixed { @severity } → f.severity = severity | _ → true
-  )
-  ∧ (
-    ∀ p ∈ design.unread()
-    · ∃ f ∈ self · f.file = p ∧ f.key.code.kind.spelled = parse_word ∧ f.fails()
-  )
-  ∧ (∀ f ∈ design.errors() · f ∈ shown_of(design, self))
-  ∧ (
-    ∀ name ∈ must_rules(design)
-    · RowOutcome.breaks ∈ rows_about(design, name) ⇒ (∃ f ∈ self · f.severity = Severity.error)
-  )
+fn own_findings(design: Design) → list[Finding] = shown_of(
+  design,
+  found(design, default_limits).findings
 )
 fn shown_of(design: Design, found: list[Finding]) → list[Finding] = (
   each f ∈ found where f.file ∉ design.unread() ∨ f.key.code.kind.spelled = parse_word · f
@@ -116,8 +104,8 @@ rule r_a_stated_finding_is_never_dropped must then (
 rule r_a_broken_must_rule_fails_the_check must then (
   ∀ d ∈ Design
   · (
-    ∀ name ∈ must_rules(d)
-    · d.unread() = {} ∧ RowOutcome.breaks ∈ rows_about(d, name) ⇒ ¬ d.check([]).passes()
+    ∀ key ∈ must_rules(d)
+    · d.unread() = {} ∧ RowOutcome.breaks ∈ rows_about(d, key) ⇒ ¬ d.check([]).passes()
   )
 )
 rule r_a_declared_finding_keeps_its_words_and_weight must then (

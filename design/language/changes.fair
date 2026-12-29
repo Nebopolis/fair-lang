@@ -89,8 +89,8 @@ fn compared_findings(was: list[Finding], now: list[Finding]) → Compared = Comp
   cleared = each f ∈ was where ¬ (∃ g ∈ now · g.key = f.key) · f
 }
 fn full_compared(was: Design, now: Design) → Compared = compared_findings(
-  shown_of(was, own_findings(was)),
-  shown_of(now, own_findings(now))
+  own_findings(was),
+  own_findings(now)
 )
 fn impact_compared(was: Design, now: Design) → Compared = full_compared(was, now)
 fn is_added(was: list[Finding], f: Finding) → bool = (

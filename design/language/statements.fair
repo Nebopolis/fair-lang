@@ -3,7 +3,7 @@ use std.sets
 use std.strings
 use language.base { NodeKey, Severity }
 use language.check { RowOutcome }
-use language.prove { EvidenceKind }
+use language.prove { EvidenceKind, default_limits }
 use language.syntax { Grade }
 
 section machines_a_design_exports
@@ -21,20 +21,10 @@ pub record MachineSpec {
   refines: text?,
   errors: list[text]
 } where phase_field = none ∨ phase_field ∈ state_fields
-fn machines_declared(design: Design) → set[text] = named_by_kind(design, `machine`)
 fn placed_words(error: Finding) → text ∈ text where strings.contains(self, error.text)
-pub fn machines(design: Design) → list[MachineSpec] ∈ list[MachineSpec] where (
-  (each m ∈ self · m.name) = machines_declared(design)
-  ∧ length(self) = length(machines_declared(design))
-  ∧ (
-    ∀ m ∈ self
-    · (
-      m.errors = (each error ∈ design.errors() · placed_words(error))
-      ∧ sets.set_of(m.initial ++ m.terminal) ⊆ sets.set_of(m.states)
-      ∧ (∀ t ∈ m.transitions · t.from ∈ m.states ∧ t.to ∈ m.states)
-      ∧ sets.distinct(each t ∈ m.transitions · (t.from, t.event, t.to, t.nth))
-    )
-  )
+pub fn machines(design: Design) → list[MachineSpec] = (
+  each m ∈ held(design.files).machines
+  · MachineSpec { ...m, errors = each error ∈ design.errors() · placed_words(error) }
 )
 rule r_each_machine_of_a_design_with_an_error_is_exported_with_it must then (
   ∀ design ∈ Design · ∀ m ∈ machines(design) · m.errors = [] ⇔ design.errors() = []
@@ -129,45 +119,28 @@ fn audit_of(rows: list[Obligation], specs: list[MachineSpec]) → DesignAudit = 
   total_machines = length(specs),
   total_transitions = length(flatten(each m ∈ specs · m.transitions))
 }
-fn rules_of(design: Design) → set[text] = named_by_kind(design, `rule`)
-fn must_rules(design: Design) → set[text] = (
-  each entry ∈ sets.entries(held(design.files).nodes)
-  where entry.1.kind = `rule` ∧ entry.1.grade = Grade.must
-  · entry.1.name
+fn must_rules(design: Design) → set[NodeKey] = (
+  each r ∈ sets.set_of(held(design.files).rules) where r.grade = Grade.must · r.key
 )
-fn rows_about(design: Design, name: text) → list[RowOutcome] ∈ list[RowOutcome] where (
-  name ∉ rules_of(design) ⇒ self = []
+fn rows_about(design: Design, key: NodeKey) → list[RowOutcome] = (
+  each row ∈ found(design, default_limits).rows where row.node = key · row.outcome
 )
-fn has_error_on(checked: Checked, name: text) → bool = (
-  ∃ f ∈ checked.findings
-  · (
-    match f.key.place
-    | FindingPlace.node { @key } → (
-      match node_at(checked.design, key)
-      | none → false
-      | @node → f.severity = Severity.error ∧ node.name = name
+fn has_error_on(checked: Checked, key: NodeKey) → bool = (
+  ∃ f ∈ checked.findings · f.key.place = FindingPlace.node { key } ∧ f.severity = Severity.error
+)
+fn obligations(checked: Checked) → list[Obligation] = (
+  each r ∈ held(checked.design.files).rules
+  · Obligation {
+    name = r.name,
+    grade = r.grade,
+    discharge = r.discharge,
+    status = status_of(
+      r.discharge,
+      r.grade = Grade.may,
+      has_error_on(checked, r.key),
+      rows_about(checked.design, r.key)
     )
-    | _ → false
-  )
-)
-fn obligations(checked: Checked) → list[Obligation] ∈ list[Obligation] where (
-  (each o ∈ sets.set_of(self) · o.name) = rules_of(checked.design)
-  ∧ length(self) = length(rules_of(checked.design))
-  ∧ (
-    ∀ o ∈ self
-    · (
-      (o.grade = Grade.must ⇔ o.name ∈ must_rules(checked.design))
-      ∧ (
-        o.status
-        = status_of(
-          o.discharge,
-          o.grade = Grade.may,
-          has_error_on(checked, o.name),
-          rows_about(checked.design, o.name)
-        )
-      )
-    )
-  )
+  }
 )
 pub fn audit(checked: Checked) → DesignAudit = audit_of(
   obligations(checked),

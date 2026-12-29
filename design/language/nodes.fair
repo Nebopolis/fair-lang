@@ -4,7 +4,10 @@ use std.language { node_kind }
 use std.observed
 use std.sets
 use language.base { NodeKey }
+use language.check { RowOutcome }
+use language.prove { ProverLimits, default_limits }
 use language.syntax { Grade }
+use language.base { Severity, Weight }
 
 section what_a_design_holds
 
@@ -14,30 +17,65 @@ record HeldNode {
   file: path,
   parent: NodeKey?,
   exported: bool,
-  grade: Grade?,
+  observed: bool,
   says: text,
   names: set[NodeKey]
 }
 record HeldTable { rows: list[NodeKey], reads: bool, in_doubt: set[NodeKey] }
-record HeldDesign { nodes: map[NodeKey, HeldNode], unread: set[path], table: HeldTable }
+record HeldRule { key: NodeKey, name: text, grade: Grade, discharge: ObligationDischarge }
+record HeldDesign {
+  nodes: map[NodeKey, HeldNode],
+  unread: set[path],
+  table: HeldTable,
+  rules: list[HeldRule],
+  machines: list[MachineSpec],
+  delivers: list[Deliverable],
+  owes: list[DerivedObligation]
+}
 
 fn held(files: DesignFiles) → HeldDesign ∈ HeldDesign where (
   self.unread ⊆ fair_files(files)
   ∧ (files = {} ⇒ self.nodes = {})
+  ∧ sets.distinct(each r ∈ self.rules · r.key)
+  ∧ (
+    (each r ∈ sets.set_of(self.rules) · r.key)
+    = (each entry ∈ sets.entries(self.nodes) where entry.1.kind = `rule` · entry.0)
+  )
+  ∧ sets.distinct(each m ∈ self.machines · m.name)
+  ∧ (
+    (each m ∈ sets.set_of(self.machines) · m.name)
+    = (each entry ∈ sets.entries(self.nodes) where entry.1.kind = `machine` · entry.1.name)
+  )
+  ∧ (
+    ∀ m ∈ self.machines
+    · (
+      sets.set_of(m.initial ++ m.terminal) ⊆ sets.set_of(m.states)
+      ∧ (∀ t ∈ m.transitions · t.from ∈ m.states ∧ t.to ∈ m.states)
+      ∧ sets.distinct(each t ∈ m.transitions · (t.from, t.event, t.to, t.nth))
+    )
+  )
   ∧ (
     lookup(files, ids_table) = none
     ⇒ self.table = HeldTable { rows = [], reads = true, in_doubt = {} }
   )
 )
   via observed.observed
+  via met_by {
+    answer = HeldDesign {
+      nodes = {},
+      unread = {},
+      table = HeldTable { rows = [], reads = true, in_doubt = {} },
+      rules = [],
+      machines = [],
+      delivers = [],
+      owes = []
+    }
+  }
 
 fn node_at(design: Design, key: NodeKey) → HeldNode? = lookup(held(design.files).nodes, key)
 fn nodes_of(design: Design) → set[NodeKey] = sets.keys(held(design.files).nodes)
 fn public_nodes(design: Design) → set[NodeKey] = (
   each entry ∈ sets.entries(held(design.files).nodes) where entry.1.exported · entry.0
-)
-fn named_by_kind(design: Design, kind: node_kind) → set[text] = (
-  each entry ∈ sets.entries(held(design.files).nodes) where entry.1.kind = kind · entry.1.name
 )
 fn home_of(design: Design, key: NodeKey) → path = (
   match node_at(design, key) | none → ids_table | @node → node.file
@@ -71,6 +109,21 @@ fn nodes_at_top_of(design: Design, folder: path) → set[NodeKey] = (
 fn changed_nodes(design: Design, base: Design) → set[NodeKey] = (
   each key ∈ nodes_of(design) ∪ nodes_of(base) where node_at(design, key) ≠ node_at(base, key) · key
 )
+fn folder_at(design: Design, since: Design, key: NodeKey) → path = (
+  match node_at(design, key) | none → parent(home_of(since, key)) | @node → parent(node.file)
+)
+fn read_by_changed(design: Design, since: Design) → set[NodeKey] = (
+  each key ∈ sets.union_all(each moved ∈ changed_nodes(design, since) · nodes_read_by(since, moved))
+  where (
+    ∃ moved ∈ changed_nodes(design, since)
+    · folder_at(design, since, key) = folder_at(design, since, moved)
+  )
+  · key
+)
+fn left_to_try(design: Design, since: Design) → set[NodeKey] = sets.union_all(
+  each key ∈ changed_nodes(design, since) ∪ read_by_changed(design, since)
+  · nodes_under(design, key)
+)
 fn read_anew(design: Design, base: Design) → set[NodeKey] = (
   each key ∈ nodes_of(design) ∩ nodes_of(base)
   where names_in(design, key) ≠ names_in(base, key)
@@ -78,4 +131,40 @@ fn read_anew(design: Design, base: Design) → set[NodeKey] = (
 )
 fn names_in(design: Design, key: NodeKey) → set[NodeKey] = (
   match node_at(design, key) | none → {} | @node → node.names
+)
+
+section what_its_checks_find
+
+record GoalRow { node: NodeKey, outcome: RowOutcome }
+record Found {
+  faults: list[Finding],
+  findings: list[Finding],
+  rows: list[GoalRow],
+  open: set[OpenItem],
+  costs: set[CostEntry],
+  tried: list[Poked]
+}
+
+fn found(design: Design, limits: ProverLimits) → Found ∈ Found where (
+  (ids_are_single(design.files) ⇒ sets.distinct(each f ∈ self.findings · f.key))
+  ∧ (∀ f ∈ self.findings · f.key.code ∈ codes_of(language_kinds) ∪ design.std.declared)
+  ∧ (
+    ∀ f ∈ self.findings
+    · match f.key.code.weight | Weight.fixed { @severity } → f.severity = severity | _ → true
+  )
+  ∧ (∀ f ∈ self.faults · f ∈ self.findings)
+  ∧ (
+    ∀ p ∈ design.unread()
+    · (
+      ∃ f ∈ self.faults
+      · f.file = p ∧ f.key.code.kind.spelled = parse_word ∧ f.severity = Severity.error
+    )
+  )
+  ∧ (
+    ∀ row ∈ self.rows
+    · (
+      row.outcome = RowOutcome.breaks ∧ row.node ∈ must_rules(design)
+      ⇒ (∃ f ∈ self.findings · f.severity = Severity.error)
+    )
+  )
 )
