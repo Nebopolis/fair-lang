@@ -44,6 +44,11 @@ fn listed[T](held: set[T]) → list[T] = values(each one ∈ held · (one, one))
   rule holds_each_of_them must then ∀ one ∈ held · one ∈ result
   rule holds_no_other must then ∀ one ∈ result · one ∈ held
   rule lists_each_once must then distinct(result)
+fn one_of[T](held: set[T]) → T? = first(listed(held))
+  rule is_a_member_where_there_is_one must then (
+    match result | none → held = {} | @one → one ∈ held
+  )
+    via holds_by { rules = { listed.holds_each_of_them, listed.holds_no_other } }
 fn fresh[T](s: set[T]) → T ∈ T where self ∉ s
   given fresh
 fn least_free(s: set[int], from: int) → int = min n ∈ from .. from + length(s) where n ∉ s · n

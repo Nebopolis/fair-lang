@@ -15,7 +15,7 @@ pub fn std(files: StdFiles, claims: Claims) → Result[StdModel, StdError] ∈ R
   | Result.err { @error } → (∃ stage ∈ Stage · first_to_refuse(stage, files, claims) = error)
   | Result.ok { @value } → (
     (∀ stage ∈ Stage · refusal(stage, files, claims) = none)
-    ∧ reads_whole(std_modelled(value), std_parsed(files), none)
+    ∧ reads_whole(value.modelled(), std_parsed(files), none)
   )
 )
 pub fn design(std: StdModel, parsed: Parsed) → ModelledDesign ∈ ModelledDesign where reads_whole(
@@ -40,8 +40,6 @@ fn first_to_refuse(stage: Stage, files: StdFiles, claims: Claims) → StdError?
   ) → refusal(Stage.roles, files, claims)
   | _, _, _ → none
 fn std_parsed(files: StdFiles) → Parsed ∈ Parsed
-  via observed.observed
-fn std_modelled(std: StdModel) → Modelled ∈ Modelled
   via observed.observed
 
 section what_a_model_says_of_each_body
@@ -68,6 +66,7 @@ fn asked_of(parsed: Parsed, std: StdModel?, body: Body) → Ty? ∈ Ty?
   via observed.observed
 fn form_of(parsed: Parsed, std: StdModel?, body: Body) → Form ∈ Form
   via observed.observed
+  via met_by { answer = Form.made { arms = [] } }
 
 section what_a_written_form_reads_as
 

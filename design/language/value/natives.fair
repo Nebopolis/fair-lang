@@ -99,12 +99,7 @@ pub fn join_path_value(p: EvalValue, q: EvalValue, at: NodeRef) → Evaluated = 
   }
   | _ → Result.err { error = NoValue.outside { at } }
 )
-fn unslashed(p: text) → text ∈ text where (
-  ¬ strings.ends_with(self, "/")
-  ∧ (¬ strings.ends_with(p, "/") ⇒ self = p)
-  ∧ (∃ rest ∈ text · p = self ++ rest ∧ only_slashes(rest))
-)
-fn only_slashes(t: text) → bool = strings.made_of(t, "/")
+fn unslashed(p: text) → text = strings.without_end(p, "/")
 fn is_under(p: text, q: text) → bool = (
   match (q, unslashed(q))
   | ("", _) → p = ""

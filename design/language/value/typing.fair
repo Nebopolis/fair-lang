@@ -16,19 +16,19 @@ enum FormOfTy =
   | opaques { inner: Sym }
   | records { inner: RecordId, argued: list[PartTy] }
   | variants { held: set[VariantId], argued: list[PartTy] }
-  | optional { inner: TyId }
-  | lists { inner: TyId }
-  | sets_of { inner: TyId }
-  | maps { key: TyId, value: TyId }
-  | tuples { parts: list[TyId] }
-  | any_of { arms: list[TyId] }
-  | refined { inner: TyId }
+  | optional { inner: FormOfTy }
+  | lists { inner: FormOfTy }
+  | sets_of { inner: FormOfTy }
+  | maps { key: FormOfTy, value: FormOfTy }
+  | tuples { parts: list[FormOfTy] }
+  | any_of { arms: list[FormOfTy] }
+  | refined { inner: FormOfTy }
   | nodes
   | member_paths
   | types_as_values
   | checks
   | interfaces
-  | parameter
+  | parameter { of: TyId }
   | broken { why: Reported }
 record PartTy { field: FieldId, ty: TyId }
 fn form_of(ty: TyId) → FormOfTy ∈ FormOfTy
@@ -36,76 +36,93 @@ fn form_of(ty: TyId) → FormOfTy ∈ FormOfTy
 fn takes_fields(`of`: RecordId, wider: RecordId) → bool ∈ bool where `of` = wider ⇒ self
   via observed.observed
 
-pub fn is_of[T](v: ValueOf[T], ty: TyId) → Result[bool, NoValue] ∈ Result[bool, NoValue] where (
-  match (form_of(ty), v)
-  | (parameter, _) → self = Result.err { error = NoValue.unread { ty } }
-  | (broken { @why }, _) → self = Result.err { error = NoValue.error { why } }
-  | (refined { @inner }, _) → self = is_of(v, inner)
-  | (optional { @inner }, absent) → self = Result.ok { value = true }
-  | (optional { @inner }, _) → self = is_of(v, inner)
-  | (any_of { @arms }, _) → (
-    match self
-    | ok { @value } → (
-      (∀ arm ∈ arms · is_of(v, arm) is ok)
-      ∧ (value ⇔ (∃ arm ∈ arms · is_of(v, arm) = Result.ok { value = true }))
-    )
-    | err { etc } → (∃ arm ∈ arms · is_of(v, arm) = self)
+pub fn is_of[T](v: ValueOf[T], ty: TyId) → Result[bool, NoValue] = is_of_form(v, form_of(ty))
+  rule none_is_of_every_optional must when v = ValueOf.absent ∧ form_of(ty) is optional then (
+    result = Result.ok { value = true }
   )
-  | (truths, truth { etc }) → self = Result.ok { value = true }
-  | (numbers { @whole }, num { @n }) → self = Result.ok { value = whole ⇒ n ∈ int }
-  | (quantities, num { etc }) → self = Result.ok { value = true }
-  | (texts, ValueOf.text { etc }) → self = Result.ok { value = true }
-  | (only_none, absent) → self = Result.ok { value = true }
-  | (opaques { @inner }, ValueOf.opaque { of = @held_as }) → (
-    self = Result.ok { value = held_as.of = OpaqueKind.ty { of = inner } }
+fn is_of_form[T](v: ValueOf[T], form: FormOfTy) → Result[bool, NoValue]
+  | _, parameter { of = @ty } → Result.err { error = NoValue.unread { ty } }
+  | _, broken { @why } → Result.err { error = NoValue.error { why } }
+  | @v, refined { @inner } → is_of_form(v, inner)
+  | absent, optional { etc } → Result.ok { value = true }
+  | @v, optional { @inner } → is_of_form(v, inner)
+  | @v, any_of { @arms } → any_told(each arm ∈ arms · is_of_form(v, arm))
+  | truth { etc }, truths → Result.ok { value = true }
+  | num { @n }, numbers { @whole } → Result.ok { value = whole ⇒ n ∈ int }
+  | num { etc }, quantities → Result.ok { value = true }
+  | ValueOf.text { etc }, texts → Result.ok { value = true }
+  | absent, only_none → Result.ok { value = true }
+  | ValueOf.opaque { of = @held_as }, opaques { @inner } → Result.ok {
+    value = held_as.of = OpaqueKind.ty { of = inner }
+  }
+  | node { etc }, nodes → Result.ok { value = true }
+  | ValueOf.member { etc }, member_paths → Result.ok { value = true }
+  | ValueOf.ty { etc }, types_as_values → Result.ok { value = true }
+  | ValueOf.check { etc }, checks → Result.ok { value = true }
+  | provided { etc }, interfaces → Result.ok { value = true }
+  | ValueOf.opaque { of = @held_as }, interfaces → Result.ok {
+    value = held_as.of = OpaqueKind.interface
+  }
+  | ValueOf.list { @items }, lists { @inner } → first_untrue(
+    each one ∈ items · is_of_form(one, inner)
   )
-  | (nodes, node { etc }) → self = Result.ok { value = true }
-  | (member_paths, ValueOf.member { etc }) → self = Result.ok { value = true }
-  | (types_as_values, ValueOf.ty { etc }) → self = Result.ok { value = true }
-  | (checks, ValueOf.check { etc }) → self = Result.ok { value = true }
-  | (interfaces, provided { etc }) → self = Result.ok { value = true }
-  | (interfaces, ValueOf.opaque { of = @held_as }) → (
-    self = Result.ok { value = held_as.of = OpaqueKind.interface }
+  | ValueOf.set { @items }, sets_of { @inner } → an_untrue(
+    each one ∈ items · is_of_form(one, inner)
   )
-  | (lists { @inner }, ValueOf.list { @items }) → told_of_all(
-    self,
-    each one ∈ sets.set_of(items) · is_of(one, inner)
+  | ValueOf.map { @pairs }, maps { @key, value = @held_ty } → an_untrue(
+    (each p ∈ pairs · is_of_form(p.key, key)) ∪ (each p ∈ pairs · is_of_form(p.value, held_ty))
   )
-  | (sets_of { @inner }, ValueOf.set { @items }) → told_of_all(
-    self,
-    each one ∈ items · is_of(one, inner)
+  | tuple { @items }, tuples { @parts } when length(items) = length(parts) → all_told(
+    each_at_its_place(items, parts)
   )
-  | (maps { @key, value = @held_ty }, ValueOf.map { @pairs }) → told_of_all(
-    self,
-    (each p ∈ pairs · is_of(p.key, key)) ∪ (each p ∈ pairs · is_of(p.value, held_ty))
+  | ValueOf.record { @fields }, records { @inner, @argued } when takes_fields(
+    fields.of,
+    inner
+  ) → parts_told(fields.fields, argued)
+  | ValueOf.variant { @fields }, variants { @held, @argued } when fields.of ∈ held → parts_told(
+    fields.fields,
+    argued
   )
-  | (tuples { @parts }, tuple { @items }) when length(items) = length(parts) → told_of_all(
-    self,
-    each pair ∈ sets.set_of(zip(items, parts)) · is_of(pair.0, pair.1)
+  | _, _ → Result.ok { value = false }
+fn each_at_its_place[T](items: list[ValueOf[T]], parts: list[FormOfTy]) → list[
+  Result[bool, NoValue]
+]
+  | [@one, ...@others], [@part, ...@rest] → (
+    [is_of_form(one, part)] ++ each_at_its_place(others, rest)
   )
-  | (records { @inner, @argued }, ValueOf.record { @fields }) → (
-    self = Result.ok { value = true }
-    ⇔ takes_fields(inner, fields.of) ∧ parts_hold(fields.fields, argued)
-  )
-  | (variants { @held, @argued }, ValueOf.variant { @fields }) → (
-    self = Result.ok { value = true } ⇔ fields.of ∈ held ∧ parts_hold(fields.fields, argued)
-  )
-  | (_, _) → self = Result.ok { value = false }
-)
-fn told_of_all(told: Result[bool, NoValue], each_one: set[Result[bool, NoValue]]) = (
-  match told
-  | ok { value = true } → each_one ⊆ { Result.ok { value = true } }
-  | @other → other ∈ each_one
-)
-fn parts_hold[T](held_parts: list[FieldHeld[ValueOf[T]]], argued: list[PartTy]) → bool = (
-  ∀ one ∈ held_parts
-  · (
-    ∀ part ∈ argued
-    · one.field = part.field ⇒ is_of(one.value, part.ty) = Result.ok { value = true }
+  | _, _ → []
+fn parts_told[T](held_parts: list[FieldHeld[ValueOf[T]]], argued: list[PartTy]) → Result[
+  bool,
+  NoValue
+] = all_told(
+  flatten(
+    each one ∈ held_parts
+    · each part ∈ argued where part.field = one.field · is_of(one.value, part.ty)
   )
 )
-
-rule none_is_of_every_optional must then (
-  ∀ ty ∈ TyId
-  · form_of(ty) is optional ⇒ is_of[text](ValueOf.absent, ty) = Result.ok { value = true }
+fn first_untrue(told: list[Result[bool, NoValue]]) → Result[bool, NoValue] = (
+  match first(each one ∈ told where one ≠ Result.ok { value = true } · one)
+  | none → Result.ok { value = true }
+  | @one → one
+)
+fn an_untrue(told: set[Result[bool, NoValue]]) → Result[bool, NoValue] ∈ Result[
+  bool,
+  NoValue
+] where (
+  match self | ok { value = true } → told ⊆ { Result.ok { value = true } } | @other → other ∈ told
+)
+  via met_by { answer = first_untrue(sets.listed(told)) }
+  via holds_by { rules = { sets.listed.holds_each_of_them, sets.listed.holds_no_other } }
+fn first_error(told: list[Result[bool, NoValue]]) → Result[bool, NoValue]? = first(
+  each one ∈ told where one is err · one
+)
+fn all_told(told: list[Result[bool, NoValue]]) → Result[bool, NoValue] = (
+  match first_error(told)
+  | none → Result.ok { value = ∀ one ∈ told · one = Result.ok { value = true } }
+  | @why → why
+)
+fn any_told(told: list[Result[bool, NoValue]]) → Result[bool, NoValue] = (
+  match first_error(told)
+  | none → Result.ok { value = Result.ok { value = true } ∈ told }
+  | @why → why
 )

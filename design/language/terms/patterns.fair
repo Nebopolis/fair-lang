@@ -93,6 +93,7 @@ fn arm_takes(arm: Arm, values: list[EvalValue]) → bool ∈ bool where (
   ∧ (arm.guarded ⇒ self = arm_takes(Arm { pats = arm.pats, guarded = false }, values))
 )
   via observed.observed
+  via met_by { answer = true }
 fn of_types(values: list[EvalValue], tys: list[TyId]) → bool ∈ bool where (
   self ⇒ length(values) = length(tys)
 )

@@ -104,6 +104,44 @@ fn rekeyed[V](entries: map[NonNeg, V], moves: map[NonNeg, NonNeg]) → Result[
     )
   )
 )
+  via met_by {
+    answer = (
+      match sets.one_of(sets.keys(entries) ∖ sets.keys(moves))
+      | none → Result.ok { value = moved_on(entries, moves) }
+      | @left_out → Result.err { error = left_out }
+    )
+  }
+  via holds_by {
+    rules = {
+      sets.one_of.is_a_member_where_there_is_one,
+      moved_on.holds_each_place_moved_to,
+      moved_on.holds_what_the_last_moved_there_held
+    }
+  }
+fn moved_on[V](entries: map[NonNeg, V], moves: map[NonNeg, NonNeg]) → map[NonNeg, V] = (
+  each to ∈ sets.union_all(
+    each from ∈ sets.keys(entries) · match lookup(moves, from) | none → {} | @to → { to }
+  )
+  · (
+    to,
+    match (max from ∈ sets.keys(entries) where lookup(moves, from) = to by from)
+    | none → none
+    | @from → lookup(entries, from)
+  )
+)
+  rule holds_each_place_moved_to must then (
+    ∀ to ∈ NonNeg
+    · to ∈ sets.keys(result) ⇔ (∃ from ∈ sets.keys(entries) · lookup(moves, from) = to)
+  )
+  rule holds_what_the_last_moved_there_held must then (
+    ∀ from ∈ sets.keys(entries)
+    · (
+      match lookup(moves, from)
+      | none → true
+      | @to when (∃ later ∈ sets.keys(entries) · from < later ∧ lookup(moves, later) = to) → true
+      | @to → lookup(result, to) = lookup(entries, from)
+    )
+  )
 rule of_two_keys_moved_to_one_the_later_stays must then (
   ∀ was, later ∈ int
   · (

@@ -75,10 +75,10 @@ enum Kw =
   subset never_members = `etc` | `pub`
   subset infix = `until` | `before`
   subset prefix = `once`
-fn keyword_of(name: Name) → Kw? ∈ Kw? where (
-  (match self | none → true | @word → name_of(word) = name.text)
-  ∧ (∀ word ∈ Kw · name_of(word) = name.text ⇒ self = word)
-)
+fn keyword_of(name: Name) → Kw? = the word ∈ Kw where name_of(word) = name.text
+  rule each_word_is_the_keyword_of_its_name must then (
+    ∀ word ∈ Kw · keyword_of(Name { text = name_of(word) }) = word
+  )
 
 enum Punct =
   | eq via wire_name { name = "=" }
@@ -186,6 +186,7 @@ fn word_token(written: WrittenWord) → Tok
     )
     | WrittenWord.quoted { word = @name } → result = Tok.name { name }
   )
+    via holds_by { rules = { keyword_of.each_word_is_the_keyword_of_its_name } }
 fn member_read(written: WrittenWord) → Name? = (
   match word_token(written)
   | Tok.name { @name } → name
