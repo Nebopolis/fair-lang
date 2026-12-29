@@ -15,7 +15,7 @@ pub record FolderPath { names: list[Name] }
     "design folder",
     match raw
     | "" → FolderPath.top()
-    | _ → (match names_of(parts(raw, "/")) | none → none | @names → FolderPath { names })
+    | _ → (match names_of(strings.split(raw, "/")) | none → none | @names → FolderPath { names })
   )
   pub op lies_in(self, base: FolderPath) → bool = take(self.names, length(base.names)) = base.names
   pub op name(self) → Name = (
@@ -23,9 +23,9 @@ pub record FolderPath { names: list[Name] }
     | none → Name { text = design_folder_name }
     | @own → own
   )
-  pub op dir(self) → RepoDir = dir_at([design_folder_name] ++ spelled(self.names))
+  pub op dir(self) → RepoDir = dir_at(kept_design.steps ++ spelled(self.names))
   pub op in_repo(dir: RepoDir) → FolderPath? = (
-    match steps_of(dir.steps)
+    match dir.steps
     | [@top, ...@rest] when top = design_folder_name → (
       match names_of(rest) | none → none | @names → FolderPath { names }
     )
@@ -35,7 +35,8 @@ pub record FolderPath { names: list[Name] }
     match self.names | [] → design_folder_name | _ → strings.join(spelled(self.names), ".")
   )
 
-fn spelled(names: list[Name]) → list[text] = each name ∈ names · name.text
+fn spelled(names: list[Name]) → list[PathStep] = each name ∈ names · name.text
+  via holds_by { rules = { is_name.a_name_is_a_step_of_a_path } }
 
 fn names_of(steps: list[text]) → list[Name]? = (
   match (∀ step ∈ steps · is_name(step))
@@ -54,7 +55,7 @@ pub record NodePath { steps: (list[Name] where self ≠ []) }
   pub op parse(raw: text) → Result[NodePath, Unparsed] = read_as(
     raw,
     "node's path",
-    match names_of(parts(raw, "."))
+    match names_of(strings.split(raw, "."))
     | none → none
     | @steps when steps ≠ [] → NodePath { steps }
     | _ → none
@@ -77,26 +78,29 @@ pub const design_check_name: text = "design"
 
 pub record DesignPath { path: RepoPath, folder: FolderPath } where is_design_path(path, folder)
   provides Word
-    op word = this.path.steps
+    op word = this.path.word()
   pub op `of`(folder: FolderPath, stem: Name) → DesignPath ∈ DesignPath where (
     self.folder = folder ∧ self.path.file_name() = stem.text ++ fair_extension
   )
   pub op parse(raw: text) → Result[DesignPath, Unparsed] = read_as(
     raw,
     "design file's path",
-    match (RepoPath.parse(raw), FolderPath.parse(strings.join(but_last(parts(raw, "/")), "/")))
+    match (
+      RepoPath.parse(raw),
+      FolderPath.parse(strings.join(but_last(strings.split(raw, "/")), "/"))
+    )
     | (Result.ok { value = @path }, Result.ok { value = @folder }) when is_design_path(
       path,
       folder
     ) → DesignPath { path, folder }
     | _ → none
   )
-  pub op is_project(self) → bool = self.path.steps = "project.fair"
+  pub op is_project(self) → bool = self.path.steps = ["project.fair"]
 
 fn is_design_path(path: RepoPath, folder: FolderPath) → bool = (
   strings.ends_with(path.file_name(), fair_extension)
   ∧ path.file_name() ≠ fair_extension
-  ∧ but_last(parts(path.steps, "/")) = spelled(folder.names)
+  ∧ but_last(path.steps) = spelled(folder.names)
 )
 
 pub enum TextFile = fair { path: DesignPath } | ids
@@ -129,12 +133,17 @@ pub enum DesignFile = text { file: TextFile } | ties | settings
   pub op in_repo(path: RepoPath) → DesignFile? = (
     match kept_design.holds(path)
     | none → none
-    | @under → (match DesignFile.parse(under.steps) | Result.ok { @value } → value | _ → none)
+    | @under → (match DesignFile.parse(under.word()) | Result.ok { @value } → value | _ → none)
   )
-  pub op repo_path(self) → RepoPath
+  pub op repo_path(self) → RepoPath = kept_design.join(self.in_design())
     rule its_place_is_under_the_design_folder must then (
-      result.steps = design_folder_name ++ "/" ++ self.word()
+      result.word() = design_folder_name ++ "/" ++ self.word()
     )
+  op in_design(self) → RepoPath
+    | DesignFile.text { file = TextFile.fair { @path } } → path.path
+    | DesignFile.text { file = TextFile.ids } → RepoPath { steps = ["meta", "ids.tsv"] }
+    | DesignFile.ties → RepoPath { steps = ["meta", "ties.tsv"] }
+    | DesignFile.settings → RepoPath { steps = ["meta", "settings.toml"] }
   pub op merges_as_rows(path: RepoPath) → bool = (
     DesignFile.in_repo(path) ∈ [DesignFile.ties, DesignFile.text { file = TextFile.ids }]
   )
@@ -247,7 +256,7 @@ rule r_a_node_path_reads_back must then (
 pub rule r_only_the_two_tables_merge_as_rows must then (
   ∀ raw ∈ design_places
   · (
-    DesignFile.merges_as_rows(RepoPath { steps = raw })
+    DesignFile.merges_as_rows(RepoPath { steps = strings.split(raw, "/") })
     ⇔ raw ∈ ["design/meta/ids.tsv", "design/meta/ties.tsv"]
   )
 )
@@ -255,8 +264,8 @@ pub rule r_only_the_two_tables_merge_as_rows must then (
 pub rule r_no_file_of_the_top_design_is_written_as_a_plain_one must then (
   ∀ raw ∈ design_places
   · (
-    match PlainPath.try_from(RepoPath { steps = raw })
-    | Result.ok { @value } → raw = "crates/a/meta/ids.tsv" ∧ value.path.steps = raw
+    match PlainPath.try_from(RepoPath { steps = strings.split(raw, "/") })
+    | Result.ok { @value } → raw = "crates/a/meta/ids.tsv" ∧ value.path.word() = raw
     | Result.err { @error } → starts_with(raw, "design/") ∧ raw = "design/" ++ error.word()
   )
 )

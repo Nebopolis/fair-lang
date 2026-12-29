@@ -59,7 +59,7 @@ pub fn among(named: NamedPath, files: Files) → Result[FoundPath, Unreadable] =
   | _ → Result.ok { value = FoundPath.absent { path = RepoPath { steps = named.steps } } }
 )
 
-fn dir_of(named: NamedPath) → RepoDir = dir_at(parts(named.steps, "/"))
+fn dir_of(named: NamedPath) → RepoDir = dir_at(named.steps)
 
 pub fn files_in(entry: RepoEntry, files: Files) → Result[list[RepoPath], Unreadable] = (
   match entry
@@ -109,7 +109,10 @@ pub record FileChanges { changes: map[RepoPath, PathChange] }
   pub op `record`(self, path: RepoPath, change: PathChange) writes self.changes
     rule the_last_word_on_a_path_stands must then puts(self.changes, self.changes', path, change)
   pub op of_kind(self, kind: PathChange) → list[RepoPath] = (
-    each path ∈ sets.keys(self.changes) where lookup(self.changes, path) = kind by path.steps · path
+    each path ∈ sets.keys(self.changes)
+    where lookup(self.changes, path) = kind
+    by path.word()
+    · path
   )
   pub op within(self, dir: RepoDir) → FileChanges = FileChanges {
     changes = (

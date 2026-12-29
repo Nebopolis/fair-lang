@@ -64,7 +64,7 @@ pub record Separated { values: list[text], sep: (text where length(self) = 1) } 
   provides Word
     op word = strings.join(this.values, this.sep)
   pub op parse(raw: text, sep: (text where length(self) = 1)) → list[text] = (
-    match raw | "" → [] | _ → parts(raw, sep)
+    match raw | "" → [] | _ → strings.split(raw, sep)
   )
 
 section what_the_crate_promises
@@ -89,6 +89,7 @@ pub rule r_paths_read_back must then (
   ∧ (∀ n ∈ NamedPath · NamedPath.parse(n.word()) = Result.ok { value = n })
   ∧ (∀ i ∈ InDeliverable · InDeliverable.parse(i.word()) = Result.ok { value = i })
 )
+  via holds_by { rules = { slashed.it_splits_into_the_steps } }
 
 pub rule r_kinds_read_back must then (
   (∀ s ∈ Severity · Severity.parse(s.word()) = Result.ok { value = s })
@@ -130,20 +131,10 @@ fn refused_read[T](what: text, raw: text) → Result[T, Unparsed] = Result.err {
   error = Unparsed { what = what, text = raw }
 }
 
-fn parts(raw: text, sep: text) → list[text] = split_at(strings.chars(raw), sep, "")
-  rule a_text_with_no_separator_is_one_part must when sep ∉ strings.chars(raw) then result = [raw]
-    via holds_by { rules = { split_at.what_holds_no_separator_is_one_part } }
-
-fn split_at(chars: list[text], sep: text, held: text) → list[text]
-  | [], _, _ → [held]
-  | [@c, ...@rest], _, _ when c = sep → [held] ++ split_at(rest, sep, "")
-  | [@c, ...@rest], _, _ → split_at(rest, sep, held ++ c)
-  via cost.uses { n = 1 }
-  rule what_holds_no_separator_is_one_part must when sep ∉ chars then (
-    result = [held ++ strings.join(chars, "")]
-  )
-
-fn replaced(raw: text, sign: text, into: text) → text = strings.join(parts(raw, sign), into)
+fn replaced(raw: text, sign: (text where self ≠ ""), into: text) → text = strings.join(
+  strings.split(raw, sign),
+  into
+)
 
 fn last_of(steps: list[text]) → text = match nth(steps, length(steps) - 1) | none → "" | @s → s
 

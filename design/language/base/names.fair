@@ -40,6 +40,8 @@ fn is_name(raw: text) → bool = (
     | @c → strings.contains(lower_letters ++ upper_letters, c)
   )
 )
+  rule a_name_is_a_step_of_a_path must when result then is_plain_step(raw)
+    via holds_by { rules = { strings.made_of.each_letter_is_one_of_them } }
 
 pub record Cell { text: (text where is_valid_cell(self)) }
   provides Word
@@ -181,20 +183,18 @@ fn git_takes_branch(raw: text) → bool ∈ bool where (
 
 pub fn literal_steps(raw: text) → NonNeg? = (
   match (
-    ∀ step ∈ parts(raw, "/")
+    ∀ step ∈ strings.split(raw, "/")
     · step ≠ "" ∧ strings.made_of(step, lower_letters ++ decimal_digits ++ "-_")
   )
-  | true → length(parts(raw, "/"))
+  | true → length(strings.split(raw, "/"))
   | false → none
 )
   rule a_word_with_no_slash_is_one_step must when (
     raw ≠ ""
     ∧ strings.made_of(raw, lower_letters ++ decimal_digits ++ "-")
-    ∧ "/" ∉ strings.chars(raw)
+    ∧ ¬ strings.contains(raw, "/")
   ) then result = 1
-    via holds_by {
-      rules = { parts.a_text_with_no_separator_is_one_part, strings.made_of.more_letters_allow_it }
-    }
+    via holds_by { rules = { strings.made_of.more_letters_allow_it } }
 
 const option_like: text = "-bad"
 const literal_branch: text = "feature/one"
@@ -229,7 +229,7 @@ fn is_name_word(raw: text) → bool = (
     via holds_by {
       rules = {
         literal_steps.a_word_with_no_slash_is_one_step,
-        strings.made_of.each_letter_is_one_of_them
+        strings.made_of.a_mark_of_none_is_not_in_it
       }
     }
 

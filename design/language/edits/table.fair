@@ -1,6 +1,7 @@
 # fair
 use language.base { DesignPath, FolderPath, Name, NodeKey, PathChange, ShortHash }
 use std.observed { observed }
+use std.sets
 use std.language { node_kind }
 
 section ids_table
@@ -45,6 +46,32 @@ fn read_ids(table: DesignText?) → IdsRead ∈ IdsRead where (
     ⇒ self.rows = {} ∧ self.unread = [UnreadRow { line = 1, why = RowFault.version }]
   )
 )
+  via met_by {
+    answer = (
+      match table
+      | none → IdsRead { rows = {}, unread = [], version_bad = false }
+      | @held → (
+        match trim(held.text) ≠ "" ∧ nth(split_lines(held.text), 0) ≠ ids_header
+        | true → IdsRead {
+          rows = {},
+          unread = [UnreadRow { line = 1, why = RowFault.version }],
+          version_bad = true
+        }
+        | false → IdsRead {
+          rows = sets.union_all(
+            each l ∈ sets.set_of(drop(split_lines(held.text), 1))
+            · match row_on(l) | none → {} | @row → { row }
+          ),
+          unread = (
+            each l ∈ drop(split_lines(held.text), 1)
+            where trim(l) ≠ "" ∧ row_on(l) = none
+            · UnreadRow { line = 1, why = RowFault.cells }
+          ),
+          version_bad = false
+        }
+      )
+    )
+  }
 
 fn row_on(line: text) → IdsRow? ∈ IdsRow?
   via observed

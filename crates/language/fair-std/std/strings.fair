@@ -28,7 +28,7 @@ fn made_of(t: text, letters: text) → bool = ∀ c ∈ chars(t) · length(c) = 
   rule each_letter_is_one_of_them must when result then ∀ c ∈ chars(t) · contains(letters, c)
   rule each_part_is_too must when result then ∀ part ∈ text · contains(t, part) ⇒ made_of(part, letters)
   rule more_letters_allow_it must when result then (
-    ∀ more ∈ text · contains(more, letters) ⇒ made_of(t, more)
+    ∀ more ∈ text · made_of(letters, more) ⇒ made_of(t, more)
   )
   rule a_mark_of_none_is_not_in_it must when result then (
     ∀ mark ∈ text · length(mark) = 1 ∧ ¬ contains(letters, mark) ⇒ ¬ contains(t, mark)
@@ -36,12 +36,18 @@ fn made_of(t: text, letters: text) → bool = ∀ c ∈ chars(t) · length(c) = 
 fn split(t: text, s: (text where self ≠ "")) → list[text] ∈ list[text] where (
   join(self, s) = t
   ∧ self = (match split_once(t, s) | none → [t] | (@part, @rest) → [part] ++ split(rest, s))
+  ∧ (∀ part ∈ self · ¬ contains(part, s))
 )
   given split
 fn join(ts: list[text], sep: text) → text
   | [], _ → ""
   | [@t], _ → t
   | [@t, ...@rest], @s → t ++ s ++ join(rest, s)
+fn joined(a: text, mark: text, b: text) → text = a ++ mark ++ b
+  rule cuts_back must when length(mark) = 1 ∧ ¬ contains(a, mark) then (
+    split_once(result, mark) = (a, b)
+  )
+    via holds_by { rules = { is_cut.is_of_the_whole, is_cut.is_at_one_place } }
 fn decimal(n: int) → text ∈ text where (
   parse_decimal(self) = n
   ∧ (
