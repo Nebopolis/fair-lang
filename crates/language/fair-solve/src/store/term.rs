@@ -189,6 +189,9 @@ pub(crate) struct Store<K> {
     set_filter_fns: HashMap<(SetSort, TermId, TermId), FnSym>,
     /// Filtered-subset specifications `(var, pred)` registered by `Engine::set_filter`.
     set_filters: HashMap<FnSym, (TermId, TermId)>,
+    /// What each form of body makes of a collection, by the sorts it takes,
+    /// the sort it makes and the variable it reads.
+    through_fns: HashMap<(Vec<Sort>, Sort, TermId, Vec<TermId>), FnSym>,
     /// Whether per-search solver telemetry is collected.
     pub(crate) profiling: bool,
     /// What tells a call that a model gives a wrong value.
@@ -249,6 +252,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
         self.seq_count_fns.retain(|_, f| f.at < mark.fns);
         self.set_filter_fns.retain(|_, f| f.at < mark.fns);
         self.set_filters.retain(|f, _| f.at < mark.fns);
+        self.through_fns.retain(|_, f| f.at < mark.fns);
         self.set_sorts.truncate(mark.collections.0);
         self.seq_sorts.truncate(mark.collections.1);
         self.map_sorts.truncate(mark.collections.2);
@@ -299,6 +303,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
             seq_count_fns: HashMap::new(),
             set_filter_fns: HashMap::new(),
             set_filters: HashMap::new(),
+            through_fns: HashMap::new(),
             profiling: false,
             telling: Telling::ByValue,
             reads_known: false,
@@ -366,6 +371,33 @@ impl<K: Clone + Eq + Hash> Store<K> {
         self.set_filter_fns.insert(key, func);
         self.set_filters.insert(func, (var, pred));
         func
+    }
+
+    /// What `body`, which reads `var`, makes of `from`, of the sort `made`: a
+    /// function of `from` and of each value the body reads from outside, one
+    /// for each form of body.
+    pub(crate) fn made_through(
+        &mut self,
+        from: TermId,
+        made: Sort,
+        (var, body): (TermId, &[TermId]),
+    ) -> Checked<TermId> {
+        let mut outside = Outside::default();
+        let form: Checked<Vec<TermId>> = (body.iter())
+            .map(|part| self.rewrite(*part, &mut outside))
+            .collect();
+        let args: Vec<TermId> = std::iter::once(from).chain(outside.values).collect();
+        let takes: Vec<Sort> = args.iter().map(|arg| self.sort(*arg)).collect();
+        let key = (takes, made, var, form?);
+        let func = if let Some(&func) = self.through_fns.get(&key) {
+            func
+        } else {
+            let family = self.family();
+            let func = self.function_at(family, &key.0, made);
+            self.through_fns.insert(key, func);
+            func
+        };
+        Ok(self.intern(applied(Symbol::Fn(func), args.into())))
     }
 
     /// Predicate `(bound_var, pred)` captured by a canonical `SeqCount` or `set_filter`
@@ -2988,6 +3020,38 @@ impl<K: Clone + Eq + Hash> Rewrite<K> for Subst {
         }
         let unread = |own: usize| !store.get(t).free.contains(&own);
         store.local_of(self.var).is_some_and(unread).then_some(t)
+    }
+
+    fn head(&mut self, _: &mut Store<K>, head: Symbol) -> Symbol {
+        head
+    }
+
+    fn done(&mut self) -> &mut HashMap<TermId, TermId> {
+        &mut self.done
+    }
+}
+
+/// Each value a body reads from outside, no truth and no constant, as a
+/// variable of its own by the order they are met in.
+#[derive(Default)]
+struct Outside {
+    values: Vec<TermId>,
+    done: HashMap<TermId, TermId>,
+}
+
+impl<K: Clone + Eq + Hash> Rewrite<K> for Outside {
+    fn whole(&mut self, store: &mut Store<K>, t: TermId) -> Option<TermId> {
+        let entry = store.get(t);
+        let sort = store.sort(t);
+        if !entry.free.is_empty() || matches!(entry.node, Node::Constant(_)) || sort == Sort::BOOL {
+            return None;
+        }
+        let met = self.values.iter().position(|value| *value == t);
+        let at = met.unwrap_or_else(|| {
+            self.values.push(t);
+            self.values.len() - 1
+        });
+        Some(store.local(sort, usize::MAX - at))
     }
 
     fn head(&mut self, _: &mut Store<K>, head: Symbol) -> Symbol {

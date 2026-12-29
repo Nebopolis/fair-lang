@@ -527,6 +527,58 @@ rule r_known must then keep_pos(sample) = [3, 5]
 }
 
 #[test]
+fn a_filtered_list_is_the_same_list_written_again_and_no_other() {
+    let text = "\
+record Tile { layer: text, no: int }
+
+fn from(xs: list[int], ys: list[int], n: int) → list[int] = each x ∈ xs where x ≥ n · x × 2
+  rule r_again must then result = (each y ∈ xs where y ≥ n · y × 2)
+  rule r_equal_source must when xs = ys then result = (each y ∈ ys where y ≥ n · y × 2)
+  rule x_condition must then result = (each x ∈ xs where x > n · x × 2)
+  rule x_value must then result = (each x ∈ xs where x ≥ n · x × 3)
+  rule x_source must then result = from(ys, xs, n)
+
+fn of_layers(tiles: list[Tile], names: set[text]) → list[Tile] = each t ∈ tiles where t.layer ∈ names · t
+  rule r_by_a_member must then result = (each t ∈ tiles where t.layer ∈ names · t)
+
+fn some_layers(tiles: list[Tile], names: set[text]) → list[Tile] = each t ∈ tiles where (∃ n ∈ names · n = t.layer) · t
+  rule r_by_an_inner_binder must then result = (each t ∈ tiles where (∃ n ∈ names · n = t.layer) · t)
+
+rule x_one_of_three_is_another must then ∀ xs ∈ list[int] · (
+  (each x ∈ xs where x > 0 · x) = (each x ∈ xs where x > 0 · x + 1)
+  ∨ (each x ∈ xs where x > 0 · x) = (each x ∈ xs where x > 0 · x + 2)
+  ∨ (each x ∈ xs where x > 0 · x + 1) = (each x ∈ xs where x > 0 · x + 2)
+)
+";
+    let others = [
+        "x_condition",
+        "x_value",
+        "x_source",
+        "x_one_of_three_is_another",
+    ];
+    assert_eq!(found(text), breaking(&others));
+}
+
+#[test]
+fn what_a_body_makes_is_one_where_the_values_it_reads_are_equal() {
+    let text = "\
+fn listed(xs: list[int], a: int, b: int) → list[int] = each x ∈ xs where x > a · x + a
+  rule r_listed must when a = b then result = (each x ∈ xs where x > b · x + b)
+  rule x_listed must when a ≠ b then result = (each x ∈ xs where x > b · x + b)
+  rule x_swapped must then (each x ∈ xs where x > a · x + b) = (each x ∈ xs where x > b · x + a)
+
+fn counted(xs: list[int], a: int, b: int) → int = count x ∈ xs · x = a
+  rule r_counted must when a = b then result = (count x ∈ xs · x = b)
+  rule x_counted must when a ≠ b then result = (count x ∈ xs · x = b)
+
+fn kept(xs: set[int], a: int, b: int) → set[int] = each x ∈ xs where x > a · x
+  rule r_kept must when a = b then result = (each x ∈ xs where x > b · x)
+";
+    let others = ["x_listed", "x_swapped", "x_counted"];
+    assert_eq!(found(text), breaking(&others));
+}
+
+#[test]
 fn a_filtered_list_equal_to_its_source_where_all_pass_is_never_broken() {
     // The verdict follows the order of the search for instances of
     // laws, so the rule proves or meets a limit as std's laws change.

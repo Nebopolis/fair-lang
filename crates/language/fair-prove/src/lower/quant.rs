@@ -8,8 +8,8 @@ use std::rc::Rc;
 use fair_interp::interp::handles::{AskedOfText, CallAt, Calling, Entity, Given, ReadOpen};
 use fair_interp::interp::theory::{Theory, World};
 use fair_solve::{
-    AnySort, BoolS, Collection, Data, Engine, FnSym, IntS, ReadsOf, SeqS, SetFiltered, SetS,
-    Sort as SolverSort, Sorted, Stated, Sx, Term, Unfolds,
+    AnySort, BoolS, Collection, Data, Engine, FnSym, IntS, ReadsOf, SeqS, SeqSort, SetFiltered,
+    SetS, Sort as SolverSort, Sorted, Stated, Sx, Term, Unfolds,
 };
 
 use super::natives::{Callee, Func, Function, Native};
@@ -466,6 +466,31 @@ impl<'m, 's> Solving<'m, '_, 's> {
         Ok(made)
     }
 
+    /// The list that stands for the image of `from` through `body`, with
+    /// nothing yet stated of it. Outside a binder one body over two equal
+    /// lists gives one list.
+    fn list_named(
+        &mut self,
+        from: Sx<'s, SeqS>,
+        to: SeqSort<'s>,
+        of: &Sort<'m, 's>,
+        body: &mut dyn FnMut(&mut Self, &Value<'m, 's>) -> Taken<'m, 's>,
+    ) -> Result<Sx<'s, SeqS>, NoTerm<'m>> {
+        if !self.members.is_empty() || self.engine.is_open() {
+            return Ok(self.own_term(to.sort())?.narrow()?);
+        }
+        let member = of.solver(self.engine)?;
+        Engine::<SolverKey>::seq_image(self, from, to, |w, item| {
+            w.bodies.push(Scope::default());
+            w.members.push((item, member));
+            let (filter, value) = body(w, &Ok(Lowered::of(item, of)));
+            let taken = w.taken(filter);
+            w.members.pop();
+            w.bodies.pop();
+            Ok::<_, NoTerm<'m>>((taken?, value?.term()))
+        })
+    }
+
     /// That the list `to` holds the image of `from` through `body`, which
     /// gives an `element`: place by place where the body has no filter.
     /// Where it has one, the body is read once, at each place of `from`, into
@@ -905,6 +930,7 @@ impl<'m, 's> Solving<'m, '_, 's> {
             Ok::<_, NoTerm<'m>>(([core_given, nested_given, pred], from))
         })?;
         self.give_gathered([counted.core_given, counted.nested_given], counted.rest);
+        self.give(Source::Built, Ok(counted.alike));
         Ok(Lowered::of(counted.count, sort))
     }
 
@@ -2130,12 +2156,22 @@ impl<'m, 's> World<'m> for Solving<'m, '_, 's> {
                 return self.set_image_items((&lowered, Some(ranged.set)), set_sort, body, sort);
             }
         }
+        if let Some(from) = ranged.list
+            && let Ok(seq) = SeqSort::try_from(sort.solver(self.engine)?)
+        {
+            let to = self.list_named(from, seq, &ranged.of, body)?;
+            let new = if self.is_top_level() {
+                self.lists_given.insert(to)
+            } else {
+                !self.lists_given.contains(&to)
+            };
+            if new {
+                self.list_image((from, to), (&ranged.of, &item), body)?;
+            }
+            return Ok(Lowered::of(Term::from(to), sort));
+        }
         let made = self.own(sort)?;
         let collection: Collection<'s> = made.narrow()?;
-        if let (Collection::Seq(to), Some(from)) = (collection, ranged.list) {
-            self.list_image((from, to), (&ranged.of, &item), body)?;
-            return Ok(made);
-        }
         let element = item.solver(self.engine)?;
         let members = self.engine.member_set(collection);
         self.set_image(&ranged, (members, element), body)?;
