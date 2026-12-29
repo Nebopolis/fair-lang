@@ -34,12 +34,29 @@ fn made_of(t: text, letters: text) → bool = ∀ c ∈ chars(t) · length(c) = 
   rule a_mark_of_none_is_not_in_it must when result then (
     ∀ mark ∈ text · length(mark) = 1 ∧ ¬ contains(letters, mark) ⇒ ¬ contains(t, mark)
   )
+  rule is_one_word_where_the_letters_are must when (
+    result ∧ t ≠ "" ∧ words(letters) = [letters]
+  ) then words(t) = [t]
+fn path_of(t: text) → path ∈ path where path_text(self) = t
+  rule is_plain_where_it_is_one_step must when (
+    t ≠ "" ∧ ¬ contains(t, "/") ∧ ¬ starts_with(t, ".")
+  ) then plain(result)
+fn lengthened(p: path, ending: text) → path = path_of(path_text(p) ++ ending)
+  rule lies_in_the_same_folder must when (
+    ¬ contains(ending, "/") ∧ base_name(p) ≠ "" ∧ join_path(parent(p), base_name(p)) = p
+  ) then parent(result) = parent(p)
 fn split(t: text, s: (text where self ≠ "")) → list[text] ∈ list[text] where (
   join(self, s) = t
   ∧ self = (match split_once(t, s) | none → [t] | (@part, @rest) → [part] ++ split(rest, s))
   ∧ (∀ part ∈ self · ¬ contains(part, s))
 )
   given split
+fn after_start(t: text, start: text) → text? = (
+  match starts_with(t, start) | true → tail(t, length(t) - length(start)) | false → none
+)
+  rule is_what_follows_it must then (
+    match result | none → ¬ starts_with(t, start) | @rest → t = start ++ rest
+  )
 fn join(ts: list[text], sep: text) → text
   | [], _ → ""
   | [@t], _ → t
@@ -77,6 +94,13 @@ fn joined(a: text, mark: text, b: text) → text = a ++ mark ++ b
       ⇒ made_of(result, allowed)
     )
   )
+  rule holds_no_letter_its_parts_do_not must then (
+    ∀ sign ∈ text
+    · (
+      length(sign) = 1 ∧ ¬ contains(a, sign) ∧ ¬ contains(mark, sign) ∧ ¬ contains(b, sign)
+      ⇒ ¬ contains(result, sign)
+    )
+  )
   rule doubles_no_mark_its_parts_do_not must when (
     length(mark) = 1
     ∧ ¬ contains(a, mark ++ mark)
@@ -99,6 +123,78 @@ fn decimal(n: int) → text ∈ text where (
   given decimal
 fn parse_decimal(t: text) → ratio?
   given parse_decimal
+fn hex(n: (int where self ≥ 0)) → text
+  rule is_written_in_hex_digits must then (
+    made_of(result, "0123456789abcdef") ∧ result ≠ "" ∧ (result = "0" ∨ ¬ starts_with(result, "0"))
+  )
+  rule each_number_has_its_own must then (
+    ∀ other ∈ int · other ≥ 0 ∧ hex(other) = result ⇒ other = n
+  )
+fn hex_of(t: text) → text
+  rule is_written_in_hex_digits must then made_of(result, "0123456789abcdef")
+  rule each_text_has_its_own must then ∀ other ∈ text · hex_of(other) = result ⇒ other = t
+fn hex_numbered(base: text, mark: text, n: (int where self ≥ 0)) → text = joined(
+  base,
+  mark,
+  hex(n)
+)
+  rule each_number_gives_its_own must then (
+    ∀ m ∈ int · m ≥ 0 ∧ hex_numbered(base, mark, m) = result ⇒ m = n
+  )
+    via holds_by { rules = { hex.each_number_has_its_own } }
+  rule is_never_empty must then result ≠ ""
+  rule holds_the_letters_of_its_parts must then (
+    ∀ allowed ∈ text
+    · (
+      made_of(base, allowed) ∧ made_of(mark, allowed) ∧ made_of("0123456789abcdef", allowed)
+      ⇒ made_of(result, allowed)
+    )
+  )
+    via holds_by {
+      rules = {
+        joined.holds_only_the_letters_of_its_parts,
+        hex.is_written_in_hex_digits,
+        made_of.more_letters_allow_it
+      }
+    }
+fn told_apart(base: text, mark: text, name: text) → text = joined(base, mark, hex_of(name))
+  rule goes_on_from_its_base must then starts_with(result, base)
+  rule each_text_gives_its_own must when (
+    length(mark) = 1 ∧ ¬ contains("0123456789abcdef", mark)
+  ) then (
+    ∀ other, named ∈ text · told_apart(other, mark, named) = result ⇒ named = name
+  )
+  rule holds_the_letters_of_its_parts must then (
+    ∀ allowed ∈ text
+    · (
+      made_of(base, allowed) ∧ made_of(mark, allowed) ∧ made_of("0123456789abcdef", allowed)
+      ⇒ made_of(result, allowed)
+    )
+  )
+    via holds_by {
+      rules = {
+        joined.holds_only_the_letters_of_its_parts,
+        hex_of.is_written_in_hex_digits,
+        made_of.more_letters_allow_it
+      }
+    }
+  rule holds_no_letter_its_parts_do_not must then (
+    ∀ sign ∈ text
+    · (
+      length(sign) = 1
+      ∧ ¬ contains(base, sign)
+      ∧ ¬ contains(mark, sign)
+      ∧ ¬ contains("0123456789abcdef", sign)
+      ⇒ ¬ contains(result, sign)
+    )
+  )
+    via holds_by {
+      rules = {
+        joined.holds_no_letter_its_parts_do_not,
+        hex_of.is_written_in_hex_digits,
+        made_of.a_mark_of_none_is_not_in_it
+      }
+    }
 fn numbered(base: text, mark: text, n: int) → text = base ++ mark ++ decimal(n)
   rule each_number_gives_its_own must then ∀ m ∈ int · numbered(base, mark, m) = result ⇒ m = n
   rule each_base_and_number_gives_its_own must when (
@@ -130,6 +226,14 @@ fn free_name(base: text, mark: text, taken: set[text]) → text = (
     via holds_by { rules = { sets.least_free.is_free, numbers_in.holds_each_number_taken } }
   rule is_its_base_or_goes_on_from_it must then result = base ∨ starts_with(result, base ++ mark)
   rule is_its_base_where_that_is_free must when base ∉ taken then result = base
+  rule holds_the_letters_of_its_parts must then (
+    ∀ allowed ∈ text
+    · (
+      made_of(base, allowed) ∧ made_of(mark, allowed) ∧ made_of("0123456789", allowed)
+      ⇒ made_of(result, allowed)
+    )
+  )
+    via holds_by { rules = { numbered.holds_the_letters_of_its_parts } }
 fn free_names(bases: list[text], mark: text, taken: set[text]) → list[text] = (
   match bases
   | [] → []

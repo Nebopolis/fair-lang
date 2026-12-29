@@ -79,9 +79,10 @@ pub const design_check_name: text = "design"
 pub record DesignPath { path: RepoPath, folder: FolderPath } where is_design_path(path, folder)
   provides Word
     op word = this.path.word()
-  pub op `of`(folder: FolderPath, stem: Name) → DesignPath ∈ DesignPath where (
-    self.folder = folder ∧ self.path.file_name() = stem.text ++ fair_extension
-  )
+  pub op `of`(folder: FolderPath, stem: Name) → DesignPath = DesignPath {
+    path = RepoPath { steps = spelled(folder.names) ++ [fair_file(stem)] },
+    folder
+  }
   pub op parse(raw: text) → Result[DesignPath, Unparsed] = read_as(
     raw,
     "design file's path",
@@ -96,6 +97,18 @@ pub record DesignPath { path: RepoPath, folder: FolderPath } where is_design_pat
     | _ → none
   )
   pub op is_project(self) → bool = self.path.steps = ["project.fair"]
+
+fn fair_file(stem: Name) → PathStep = with_ending(stem.text, "fair")
+  via holds_by {
+    rules = {
+      with_ending.holds_the_letters_of_a_step,
+      with_ending.is_longer_than_a_mark,
+      is_plain_step.is_one_where_its_letters_are
+    }
+  }
+  rule ends_as_a_design_file must then (
+    strings.ends_with(result, fair_extension) ∧ result ≠ fair_extension
+  )
 
 fn is_design_path(path: RepoPath, folder: FolderPath) → bool = (
   strings.ends_with(path.file_name(), fair_extension)

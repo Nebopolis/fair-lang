@@ -20,6 +20,10 @@ const no_step_holds: set[text] = { "/", "\t", "\n", carriage_return }
 
 pub fn is_plain_step(raw: text) → bool = step_kind(raw) = StepKind.plain
   rule it_holds_no_slash must when result then ¬ strings.contains(raw, "/")
+  rule is_one_where_its_letters_are must when (
+    length(raw) ≥ 3 ∧ strings.made_of(raw, name_chars ++ ".")
+  ) then result
+    via holds_by { rules = { strings.made_of.each_letter_is_one_of_them } }
 pub type PathStep = text where is_plain_step(self)
 
 pub record DirName { name: PathStep }
