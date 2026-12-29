@@ -189,6 +189,9 @@ pub(crate) struct Store<K> {
     set_filter_fns: HashMap<(SetSort, TermId, TermId), FnSym>,
     /// Filtered-subset specifications `(var, pred)` registered by `Engine::set_filter`.
     set_filters: HashMap<FnSym, (TermId, TermId)>,
+    /// The function that maps a sequence through each body: whether the
+    /// variable is taken, and what it gives.
+    seq_image_fns: HashMap<([SeqSort; 2], TermId, [TermId; 2]), FnSym>,
     /// Whether per-search solver telemetry is collected.
     pub(crate) profiling: bool,
     /// What tells a call that a model gives a wrong value.
@@ -249,6 +252,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
         self.seq_count_fns.retain(|_, f| f.at < mark.fns);
         self.set_filter_fns.retain(|_, f| f.at < mark.fns);
         self.set_filters.retain(|f, _| f.at < mark.fns);
+        self.seq_image_fns.retain(|_, f| f.at < mark.fns);
         self.set_sorts.truncate(mark.collections.0);
         self.seq_sorts.truncate(mark.collections.1);
         self.map_sorts.truncate(mark.collections.2);
@@ -299,6 +303,7 @@ impl<K: Clone + Eq + Hash> Store<K> {
             seq_count_fns: HashMap::new(),
             set_filter_fns: HashMap::new(),
             set_filters: HashMap::new(),
+            seq_image_fns: HashMap::new(),
             profiling: false,
             telling: Telling::ByValue,
             reads_known: false,
@@ -365,6 +370,25 @@ impl<K: Clone + Eq + Hash> Store<K> {
         let func = self.function_at(family, &[sort], sort);
         self.set_filter_fns.insert(key, func);
         self.set_filters.insert(func, (var, pred));
+        func
+    }
+
+    /// The one function from a sequence of the first sort to one of the
+    /// second that maps it through `body`, which reads `var`.
+    pub(crate) fn seq_image_fn(
+        &mut self,
+        sorts: [SeqSort; 2],
+        var: TermId,
+        body: [TermId; 2],
+    ) -> FnSym {
+        let key = (sorts, var, body);
+        if let Some(&func) = self.seq_image_fns.get(&key) {
+            return func;
+        }
+        let family = self.family();
+        let [from, to] = sorts.map(SeqSort::sort);
+        let func = self.function_at(family, &[from], to);
+        self.seq_image_fns.insert(key, func);
         func
     }
 

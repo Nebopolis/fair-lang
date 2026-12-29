@@ -830,6 +830,49 @@ impl<'s, K: Clone + Eq + Hash> Engine<'s, K> {
         })
     }
 
+    /// The sequence of the sort `to` that `list` maps to through `body`,
+    /// with nothing stated of it: one body over equal sequences gives one.
+    /// `body` gives whether the element it is given is taken, and its value.
+    ///
+    /// # Errors
+    /// [`Error::UNBOUND`] inside an open binder, or where the body reads the
+    /// variable of one. The value is not of the member sort of `to`. What
+    /// `body` fails with.
+    pub fn seq_image<H, E, F>(
+        holder: &mut H,
+        list: Sx<'s, SeqS>,
+        to: SeqSort<'s>,
+        body: F,
+    ) -> Result<Sx<'s, SeqS>, E>
+    where
+        H: Builds<'s, K>,
+        E: From<Error>,
+        F: FnOnce(&mut H, Term<'s>) -> Result<(Sx<'s, BoolS>, Term<'s>), E>,
+    {
+        let store = &mut *holder.engine().store;
+        if store.is_open() {
+            return Err(Error::UNBOUND.into());
+        }
+        let (from, to) = (list.sort(), to.held());
+        let element = store.element_of(from);
+        let var = store.open(element);
+        let built = body(holder, Term::of(var, element));
+        let engine = holder.engine();
+        engine.store.close();
+        let (taken, value) = built?;
+        let gives = engine.store.element_of(to);
+        let body = [taken.id(), engine.of_sort(&[value], gives)?[0]];
+        let store = &mut *engine.store;
+        let bound =
+            |id: TermId| (store.get(id).free.iter()).all(|f| store.get(var).free.contains(f));
+        if !body.into_iter().all(bound) {
+            return Err(Error::UNBOUND.into());
+        }
+        let through = store.seq_image_fn([from, to], var, body);
+        let image = store.apply(through, &[list.id()])?;
+        Ok(Sx::of(image, to))
+    }
+
     /// Builds a congruent filtered subset `filter_fn(set) = { x ∈ set | pred(x) }`
     /// keyed canonically by `(set_sort, var, pred)`.
     ///

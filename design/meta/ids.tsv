@@ -1901,7 +1901,7 @@
 6yj7axy5	case	language	pq2kfmnf		9a0c7dcb
 6ynbwgkn	fn	language/std_lib		own_modules	3155fb95
 6yx2gcc9	fn	language/value		or_absent	988e6a23
-6z2kbmc5	fn	language/derive		visit_refused	9bc5b2da
+6z2kbmc5	fn	language/derive		visit_refused	ad52495e
 6z427c54	fn	language/terms		strict	06b14615
 6zmzzmap	rule	language/edits	3q98k2dq	named_node_has_the_nodes_own_name	6d661303
 6zqr99rd	op	language/base	st1s6j1y	parse	20faceb4
@@ -5649,7 +5649,7 @@ mvv6xch8	case	docs/crates_map	dv9b33mx		d052fd23
 mvvqpx2h	case	language/syntax	jyw67sqa		6ff5df29
 mvz8y72n	fn	language/lang_derive		reader_of	98c21b91
 mw30w8q8	op	language/solve	anh1v1hj	was_unsettled	2e9d0f3e
-mw4m6t4t	rule	language	hjnfj1tc	r_the_limits_change_only_what_is_decided	8ea5b5b2
+mw4m6t4t	rule	language	hjnfj1tc	r_the_limits_change_only_what_is_decided	1f70be49
 mw5tggp3	fn	model		row_cells	8e9492f8
 mwg12k7s	case	language/interp	1rd2e07j		34c6e277
 mwgnppm8	section	language/syntax		logical_lines	a2facb69
@@ -7417,6 +7417,7 @@ v4esnde8	record	language/prove		Followed	797c01b9
 v4ewt8ra	enum	language/derive		SerdeText	4f258736
 v4g1aank	record	language/check		Count	5a1d9acd
 v4hv6ft7	fn	language/interp		settled_by_right	3bbc0ba2
+v4q09kdv	rule	language	hjnfj1tc	r_a_design_with_a_file_that_does_not_read_never_passes	fb516c90
 v4yrp46d	fn	language/interp/stepping		held_of	2fdbbdee
 v51v5zbt	fn	language		is_own_kind	b29f7885
 v54ch9az	case	language/deliverables	9p5m5fk0		b7c53bd5

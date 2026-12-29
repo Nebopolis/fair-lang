@@ -15,7 +15,7 @@ use fair_interp::interp::handles::{AskedOfText, DataShape, Entity};
 use fair_interp::interp::interpreted::Interpreted;
 use fair_interp::interp::theory::World as _;
 use fair_sema::model::declared::{Declared, kind};
-use fair_solve::{AnySort, Asks, BoolS, Builds, Engine, FnSym, ReadsOf, SetS, Sx, Term};
+use fair_solve::{AnySort, Asks, BoolS, Builds, Engine, FnSym, ReadsOf, SeqS, SetS, Sx, Term};
 
 pub(crate) mod across;
 mod encoding;
@@ -145,6 +145,8 @@ pub(crate) struct Solving<'m, 'e, 's> {
     /// Filtered-set terms whose `within`/`exact` defining axioms have already
     /// been emitted unconditionally at top level (`self.cases.is_empty()`).
     set_filters_given: std::collections::HashSet<Sx<'s, SetS>>,
+    /// The images of lists whose laws are given at top level.
+    lists_given: std::collections::HashSet<Sx<'s, SeqS>>,
     /// Each range too long to write out, or of an end not known, with how
     /// many members it holds where both are known.
     long_ranges: HashMap<Sx<'s, SetS>, Option<usize>>,
@@ -516,6 +518,7 @@ fn asked<'m, T>(
             unread: HashMap::new(),
             set_superset: HashMap::new(),
             set_filters_given: std::collections::HashSet::new(),
+            lists_given: std::collections::HashSet::new(),
             long_ranges: HashMap::new(),
             tuple_sorts: HashMap::new(),
             nested_depth: 0,
