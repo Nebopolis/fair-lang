@@ -18,9 +18,12 @@ const UNSETTLED: &[&str] = &[
     "std.digest.spread",
     "std.digest.strong",
     "std.formats.json_text",
+    "std.formats.read_stored",
+    "std.formats.stored",
     "std.formats.utf8_bytes",
     "std.formats.utf8_text",
     "std.git.branch_ref",
+    "std.git.commit_on",
     "std.git.commits_past",
     "std.git.merge_base",
     "std.git.object_id_of",
@@ -28,7 +31,10 @@ const UNSETTLED: &[&str] = &[
     "std.git.takes_branch",
     "std.git.takes_ref",
     "std.git.takes_ref_step",
+    "std.graph.cycles",
+    "std.graph.most_without_a_cycle",
     "std.graph.reach",
+    "std.graph.shortest_path",
     "std.graph.topo_order",
     "std.lock.held_path",
     "std.num.ceil",
@@ -55,6 +61,8 @@ const UNSETTLED: &[&str] = &[
 
 /// The rules of std that are not shown yet. A design takes them as settled.
 const UNSHOWN: &[&str] = &[
+    "std.graph.heads.has_one steps.undecided",
+    "std.graph.steady_order.puts_one_later_only_where_it_waits steps.undecided",
     "std.num.numerator.of_a_whole_number_is_itself steps.undecided",
     "std.sets.listed.lists_each_once steps.undecided",
     "std.sets.same_entries.are_of_one_map steps.undecided",

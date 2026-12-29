@@ -54,8 +54,27 @@ fn record_text(k: KindText) → text ∈ text where (
   strings.contains(self, "record " ++ k.name)
   ∧ strings.contains(self, "..." ++ shared_record(k.scope))
   ∧ strings.contains(self, "reaches = false")
-  ∧ (∀ f ∈ k.fields · strings.contains(self, f.name ++ ": " ++ f.ty ++ " = " ++ f.default))
+  ∧ (∀ f ∈ k.fields · strings.contains(self, field_text(f)))
 )
+  via met_by { answer = strings.strung(record_parts(k), "") }
+  via holds_by {
+    rules = {
+      strings.strung.holds_each_part,
+      record_parts.name_the_kind_and_what_it_shares,
+      record_parts.hold_each_field
+    }
+  }
+fn record_parts(k: KindText) → list[text] = (
+  ["record " ++ k.name, " {{ ", "..." ++ shared_record(k.scope)]
+  ++ flatten(each f ∈ k.fields · [", ", field_text(f)])
+  ++ [" }}\n  via attr {{ on = {{ folder }}, ", "reaches = false", " }}\n"]
+)
+  rule name_the_kind_and_what_it_shares must then (
+    { "record " ++ k.name, "..." ++ shared_record(k.scope), "reaches = false" }
+    ⊆ sets.set_of(result)
+  )
+  rule hold_each_field must then ∀ f ∈ k.fields · field_text(f) ∈ result
+fn field_text(f: KindField) → text = f.name ++ ": " ++ f.ty ++ " = " ++ f.default
 fn shared_record(scope: ScopeRule) → text
   | grouping → "grouping"
   | covering → "covering"

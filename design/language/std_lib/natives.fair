@@ -51,45 +51,17 @@ pub fn topo_value(
   | none → Result.err { error = NoValue.outside { at } }
   | @items → Result.ok { value = ValueOf.list { items } }
 )
-fn in_order(edges: set[graph.edge[EvalValue]], l: list[EvalValue]) → list[EvalValue]? ∈ list[
-  EvalValue
-]? where (
-  (self = none ⇔ (∃ x ∈ l · leads_back(edges, sets.set_of(l), x)))
-  ∧ (
-    ∀ placed ∈ list[EvalValue]
-    · (
-      self = placed
-      ⇒ (
-        sets.set_of(placed) = sets.set_of(l)
-        ∧ sets.distinct(placed)
-        ∧ (∀ e ∈ edges · e.from ∈ placed ∧ e.to ∈ placed ⇒ sets.precedes(placed, e.to, e.from))
-      )
-    )
-  )
-  ∧ (
-    ∀ placed ∈ list[EvalValue]
-    · (
-      self = placed
-      ⇒ (
-        ∀ i ∈ 0 .. length(placed) - 1
-        · (
-          ∀ later ∈ drop(placed, i + 1)
-          · (
-            match nth(placed, i)
-            | none → true
-            | @here → (
-              sets.precedes(l, later, here)
-              ⇒ (∃ e ∈ edges · e.from = later ∧ e.to ∈ drop(placed, i))
-            )
-          )
-        )
-      )
-    )
-  )
+fn in_order(edges: set[graph.edge[EvalValue]], l: list[EvalValue]) → list[EvalValue]? = (
+  match (∃ x ∈ l · leads_back(edges, sets.set_of(l), x))
+  | true → none
+  | false → graph.steady_order(edges_among(edges, sets.set_of(l)), l)
 )
+fn edges_among(edges: set[graph.edge[EvalValue]], among: set[EvalValue]) → set[
+  graph.edge[EvalValue]
+] = each e ∈ edges where e.from ∈ among ∧ e.to ∈ among · e
 fn leads_back(edges: set[graph.edge[EvalValue]], among: set[EvalValue], x: EvalValue) → bool = (
-  match (each e ∈ edges where e.from ∈ among ∧ e.to ∈ among · e)
-  | @inner → (∃ e ∈ inner · e.from = x ∧ x ∈ graph.reach(inner, { e.to }))
+  ∃ e ∈ edges_among(edges, among)
+  · e.from = x ∧ x ∈ graph.reach(edges_among(edges, among), { e.to })
 )
 
 section the_designs_own_folders

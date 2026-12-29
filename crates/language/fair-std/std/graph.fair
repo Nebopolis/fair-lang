@@ -46,9 +46,70 @@ fn sinks[T](es: set[edge[T]], among: set[T]) → set[T] = (
     via holds_by { rules = { how_far.an_edge_leaves_less } }
   rule has_one must when acyclic(es) ∧ among ≠ {} then sinks(es, among) ≠ {}
     via holds_by { rules = { sinks.the_nearest_is_one } }
+fn heads[T](es: set[edge[T]], among: set[T]) → set[T] = (
+  each x ∈ among where ¬ (∃ y ∈ among · y ≠ x ∧ x ∈ reach(es, { y })) · x
+)
+  rule no_other_reaches_one must then (
+    ∀ x ∈ result · x ∈ among ∧ (∀ y ∈ among · x ∈ reach(es, { y }) ⇒ y = x)
+  )
+  rule has_one must when acyclic(es) ∧ among ≠ {} then heads(es, among) ≠ {}
+fn within[T](es: set[edge[T]], from: set[T], steps: int) → set[T] = (
+  match steps ≤ 0
+  | true → from
+  | false → within(es, from ∪ (each e ∈ es where e.from ∈ from · e.to), steps - 1)
+)
+fn is_a_path[T](es: set[edge[T]], from: T, to: T, nodes: list[T]) → bool = (
+  first(nodes) = from
+  ∧ nth(nodes, length(nodes) - 1) = to
+  ∧ (∀ step ∈ zip(nodes, drop(nodes, 1)) · edge { from = step.0, to = step.1 } ∈ es)
+)
+fn shortest_path[T](es: set[edge[T]], from: T, to: T) → list[T]?
+  rule is_none_only_where_none_leads must then result = none ⇔ to ∉ reach(es, { from })
+  rule leads_there must then match result | none → true | @path → is_a_path(es, from, to, path)
+  rule fewer_steps_do_not_lead_there must when from ≠ to then (
+    match result | none → true | @path → to ∉ within(es, { from }, length(path) - 2)
+  )
+fn is_a_cycle[T](es: set[edge[T]], nodes: list[T]) → bool = (
+  nodes ≠ []
+  ∧ (
+    ∀ step ∈ zip(nodes, drop(nodes, 1) ++ take(nodes, 1))
+    · edge { from = step.0, to = step.1 } ∈ es
+  )
+)
+fn cycles[T](es: set[edge[T]], starts: list[T]) → list[list[T]]
+  rule each_closes_from_a_start must then (
+    ∀ c ∈ result · sets.distinct(c) ∧ is_a_cycle(es, c) ∧ (∃ s ∈ starts · first(c) = s)
+  )
+  rule each_start_on_one_is_in_one must then (
+    ∀ s ∈ starts · s ∈ reach(es, next_of(es, s)) ⇒ (∃ c ∈ result · s ∈ c)
+  )
+  rule each_comes_once must then (
+    ∀ c, d ∈ result · sets.set_of(c) = sets.set_of(d) ∨ first(c) = first(d) ⇒ c = d
+  )
+fn most_without_a_cycle[T](held: set[edge[T]], more: set[edge[T]]) → set[edge[T]]
+  rule takes_none_but_these must then result ⊆ more
+  rule closes_no_cycle must when acyclic(held) then acyclic(held ∪ result)
+  rule leaves_out_what_would_close_one must then (
+    ∀ e ∈ more · e ∈ held ∪ result ∨ e.from ∈ reach(held ∪ result, { e.to })
+  )
 fn topo_order[T](es: set[edge[T]], l: list[T]) → list[T] ∈ list[T] where (
   sets.set_of(self) = sets.set_of(l)
   ∧ sets.distinct(self)
   ∧ (acyclic(es) ⇒ (∀ e ∈ es · e.from ∈ self ∧ e.to ∈ self ⇒ sets.precedes(self, e.to, e.from)))
 )
   given topo_order
+fn steady_order[T](es: set[edge[T]], l: list[T]) → list[T] = topo_order(es, l)
+  rule puts_one_later_only_where_it_waits must when acyclic(es) then (
+    ∀ i ∈ 0 .. length(result) - 1
+    · (
+      match nth(result, i)
+      | none → true
+      | @here → (
+        ∀ later ∈ drop(result, i + 1)
+        · (
+          sets.precedes(l, later, here)
+          ⇒ (∃ e ∈ es · e.from = later ∧ e.to ∈ drop(result, i))
+        )
+      )
+    )
+  )

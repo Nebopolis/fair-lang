@@ -118,6 +118,19 @@ fn merge_base[C](a: C, b: C) → C?
     (ancestor(a, b) ⇒ result = a) ∧ (ancestor(b, a) ⇒ result = b)
   )
     via fact { of = git, source = "git-merge-base(1)" }
+fn commit_on[C, H](parents: list[C], held: H) → C
+  rule each_has_its_own must then (
+    ∀ others ∈ list[C]
+    · ∀ other ∈ H · commit_on(others, other) = result ⇒ others = parents ∧ other = held
+  )
+    via fact { of = git, source = "gitdatamodel(7)" }
+  rule comes_from_each_parent must then ∀ p ∈ parents · ancestor(p, result)
+    via fact { of = git, source = "git-commit-tree(1)" }
+fn heads_of[C](among: set[C]) → set[C] = (
+  each c ∈ among where ¬ (∃ d ∈ among · d ≠ c ∧ ancestor(c, d)) · c
+)
+  rule has_one must when among ≠ {} then result ≠ {}
+    via fact { of = git, source = "git-merge-base(1) --independent" }
 fn commits_past[C](from: C?, to: C) → list[C]
   rule they_are_what_only_to_comes_from must then (
     ∀ c ∈ C · c ∈ result ⇔ ancestor(c, to) ∧ (match from | none → true | @f → ¬ ancestor(c, f))
