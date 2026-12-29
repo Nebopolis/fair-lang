@@ -40,6 +40,12 @@ fn json_text[T](value: T) → text
 component utf8
   via outside { version = "RFC 3629" }
 type byte = int where self ∈ 0 .. 255
+fn stored[T](value: T) → list[byte]
+  rule reads_back must then read_stored(result) = value
+fn read_stored[T](bytes: list[byte]) → T?
+  rule gives_only_what_was_stored must then (
+    match result | none → true | @value → stored(value) = bytes
+  )
 fn utf8_bytes(t: text) → list[byte]
   rule they_read_back must then utf8_text(result) = t
     via fact { of = utf8, source = "RFC 3629, section 3" }

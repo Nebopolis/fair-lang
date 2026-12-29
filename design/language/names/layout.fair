@@ -295,18 +295,9 @@ pub rule r_a_spread_of_what_its_folder_hides_is_refused must then (
 
 section cycles_of_what_declarations_name
 
-fn closes[N](edges: set[graph.edge[N]], nodes: list[N]) → bool = (
-  nodes ≠ []
-  ∧ (
-    ∀ step ∈ zip(nodes, drop(nodes, 1) ++ take(nodes, 1))
-    · graph.edge { from = step.0, to = step.1 } ∈ edges
-  )
-)
-
-pub fn cycles[N](edges: set[graph.edge[N]], starts: list[N]) → list[list[N]] ∈ list[list[N]] where (
-  (∀ c ∈ self · sets.distinct(c) ∧ closes(edges, c) ∧ (∃ s ∈ starts · first(c) = s))
-  ∧ (∀ s ∈ starts · s ∈ graph.reach(edges, graph.next_of(edges, s)) ⇒ (∃ c ∈ self · s ∈ c))
-  ∧ (∀ c, d ∈ self · sets.set_of(c) = sets.set_of(d) ∨ first(c) = first(d) ⇒ c = d)
+pub fn cycles[N](edges: set[graph.edge[N]], starts: list[N]) → list[list[N]] = graph.cycles(
+  edges,
+  starts
 )
 
 pub enum AliasName = path { to: Sym } | no_path | failed { why: Reported }

@@ -70,6 +70,17 @@ pub opaque record Language {}
     starts_with(self, "# lines\n")
     ∧ (∀ entry ∈ sets.keys(language_rules) · strings.contains(self, "\n" ++ entry ++ " = "))
   )
+    via met_by { answer = "# lines\n" ++ rule_heads() }
+    via holds_by { rules = { rule_heads.name_each_rule } }
+
+fn rule_heads → text = strings.strung(
+  each entry ∈ sets.listed(sets.keys(language_rules)) · "\n" ++ entry ++ " = ",
+  ""
+)
+  rule name_each_rule must then (
+    ∀ entry ∈ sets.keys(language_rules) · strings.contains(result, "\n" ++ entry ++ " = ")
+  )
+    via holds_by { rules = { strings.strung.holds_each_part, sets.listed.holds_each_of_them } }
 
 pub opaque record File {
   pragma: Result[Pragma, Reported],
