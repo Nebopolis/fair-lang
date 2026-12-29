@@ -81,6 +81,16 @@ fn an_answer_that_does_not_meet_the_contract_breaks_where_it_fails() {
 }
 
 #[test]
+fn an_answer_outside_the_type_is_told_once_where_it_is_written() {
+    let (found, _) = told(
+        "type high = int where self > 3\n\
+        fn above(n: int) → high ∈ high where self ≥ n\n  via met_by { answer = n }\n",
+    );
+    let codes: Vec<_> = found.iter().map(|(code, _)| code.as_str()).collect();
+    assert_eq!(codes, ["types.refinement"], "{found:?}");
+}
+
+#[test]
 fn an_undecided_goal_tells_what_the_solver_found_and_whether_it_was_evaluated() {
     let first = "first(each s ∈ seats where s.name = name · s)";
     let evaluated = format!(
