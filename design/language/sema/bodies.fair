@@ -1,7 +1,7 @@
 # fair
 use language.lang_base { Reported }
 use language.syntax { NodeRef }
-use language.names { Callable, Doer, RefineId, RuleId, Sym }
+use language.names { Callable, ConstId, Doer, FieldId, RefineId, RuleId, Sym, ValueId }
 use language.terms { LocalId, TermId }
 use std.sets
 
@@ -11,10 +11,11 @@ pub enum BodyKey =
   | callable { of: Callable }
   | doer { of: Doer }
   | refinement { of: RefineId }
-  | value { of: Sym }
+  | value { of: Valued }
   | `rule` { of: RuleId }
   | transition { at: NodeRef }
   | attribute { site: AttrSite }
+pub enum Valued = `const` { of: ConstId } | default { of: FieldId } | line { of: ValueId }
 
 pub record Body { key: BodyKey, owner: Sym, error: Reported? }
   pub op opened(self) → Result[Body, Reported] = (

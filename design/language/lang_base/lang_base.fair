@@ -116,7 +116,8 @@ pub opaque record Rational { value: (ratio where fits(self)) }
   pub op `of`(n: I128, d: I128) → Result[Rational, NumError] = (
     match d | 0 → Result.err { error = DIVIDE_BY_ZERO } | _ → or_num_error(exactly(n / d))
   )
-  pub op from_int(n: I128) → Rational ∈ Rational where self.value = n
+  pub op from_int(n: I128) → Rational = Rational { value = n }
+    via holds_by { rules = { fits.a_whole_number_in_range_does } }
   pub op from_decimal(written: Decimal) → Result[Rational, OutOfRange] = exactly(
     decimal_value(written)
   )
