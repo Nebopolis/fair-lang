@@ -1,5 +1,6 @@
 # fair
 use std.strings
+use std.tables
 
 section folders_and_nodes_of_a_design
 
@@ -8,7 +9,7 @@ const fair_extension: text = ".fair"
 
 pub record FolderPath { names: list[Name] }
   provides Word
-    op word = strings.join(spelled(this.names), "/")
+    op word = folder_word(this.names)
   pub op top() → FolderPath = FolderPath { names = [] }
   pub op parse(raw: text) → Result[FolderPath, Unparsed] = read_as(
     raw,
@@ -35,8 +36,22 @@ pub record FolderPath { names: list[Name] }
     match self.names | [] → design_folder_name | _ → strings.join(spelled(self.names), ".")
   )
 
+pub fn folder_word(names: list[Name]) → text = steps_word(spelled(names))
+  rule is_a_cell must then tables.is_cell(result)
+    via holds_by { rules = { steps_word.is_a_cell, spelled.are_steps } }
+  rule each_folder_has_its_own must then (
+    ∀ other ∈ list[Name] · folder_word(other) = result ⇒ other = names
+  )
+    via holds_by {
+      rules = { steps_word.each_list_has_its_own, spelled.are_steps, spelled.each_list_has_its_own }
+    }
 fn spelled(names: list[Name]) → list[PathStep] = each name ∈ names · name.text
   via holds_by { rules = { is_name.a_name_is_a_step_of_a_path } }
+  rule each_list_has_its_own must then (
+    ∀ other ∈ list[Name] · spelled(other) = result ⇒ other = names
+  )
+  rule are_steps must then ∀ step ∈ result · is_plain_step(step)
+    via holds_by { rules = { is_name.a_name_is_a_step_of_a_path } }
 
 fn names_of(steps: list[text]) → list[Name]? = (
   match (∀ step ∈ steps · is_name(step))
