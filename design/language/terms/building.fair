@@ -54,6 +54,21 @@ pub opaque record Terms {
   errors: list[Reported]
 }
 record Obligation { value: TermRef, ask: Ask, facts: list[Fact], arose: Arose }
+fn all_errors(b: Build) → list[Reported] = (
+  b.noted ++ sets.listed(errors_under(b.roots) ∪ unsolved(b))
+)
+  rule are_those_noted_and_those_met must then (
+    sets.set_of(result) = sets.set_of(b.noted) ∪ errors_under(b.roots) ∪ unsolved(b)
+  )
+    via holds_by { rules = { sets.listed.lists_each_of_them } }
+  rule open_with_those_noted must then take(result, length(b.noted)) = b.noted
+fn all_owed(b: Build) → list[Obligation] = sets.listed(
+  sets.union_all(each entry ∈ sets.set_of(b.owed) · owed_by(entry))
+)
+  rule hold_what_each_entry_owes must then ∀ entry ∈ b.owed · owed_by(entry) ⊆ sets.set_of(result)
+    via holds_by { rules = { sets.listed.lists_each_of_them } }
+  rule hold_no_other must then ∀ one ∈ result · ∃ entry ∈ b.owed · one ∈ owed_by(entry)
+    via holds_by { rules = { sets.listed.holds_no_other } }
 pub fn finish(b: Build) → Terms ∈ Terms where (
   self.owner = b.owner
   ∧ length(self.roots) = length(b.roots)
@@ -69,6 +84,17 @@ pub fn finish(b: Build) → Terms ∈ Terms where (
   )
   ∧ (∀ one ∈ self.owes · ∃ entry ∈ b.owed · one ∈ owed_by(entry))
 )
+  via met_by {
+    answer = Terms { owner = b.owner, roots = b.roots, owes = all_owed(b), errors = all_errors(b) }
+  }
+  via holds_by {
+    rules = {
+      all_errors.are_those_noted_and_those_met,
+      all_errors.open_with_those_noted,
+      all_owed.hold_what_each_entry_owes,
+      all_owed.hold_no_other
+    }
+  }
 fn unsolved(b: Build) → set[Reported] ∈ set[Reported]
   via observed.observed
 pub fn body_error(t: Terms) → Reported? = first(t.errors)

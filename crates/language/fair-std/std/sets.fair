@@ -36,6 +36,9 @@ fn distinct[T](l: list[T]) = length(set_of(l)) = length(l)
   rule holds_unlike_values_at_two_places must when result then (
     ∀ i, j ∈ 0 .. length(l) - 1 where i < j · nth(l, i) ≠ nth(l, j)
   )
+  rule is_so_where_no_two_places_are_alike must when (
+    ∀ i, j ∈ 0 .. length(l) - 1 where i < j · nth(l, i) ≠ nth(l, j)
+  ) then result
 fn precedes[T](l: list[T], x: T, y: T) = (
   match index(l, x)
   | @i when i ≠ none → (match index(l, y) | @j when j ≠ none → i < j | _ → false)

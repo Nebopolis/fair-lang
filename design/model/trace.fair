@@ -338,6 +338,93 @@ fn is_current(version: text?) → bool = (
 fn took_part(machines: list[MachineSpec], events: list[TraceEvent], m: MachineSpec) → list[
   TraceEvent
 ] = each ev ∈ events where machine_named(machines, ev.machine) = m · ev
+fn took(
+  machines: list[MachineSpec],
+  events: list[TraceEvent],
+  m: MachineSpec,
+  t: MachineTransition
+) → bool = ∃ ev ∈ took_part(machines, events, m) · t ∈ steps_taken(m, ev)
+fn was_in(
+  machines: list[MachineSpec],
+  events: list[TraceEvent],
+  m: MachineSpec,
+  state: text
+) → bool = ∃ ev ∈ took_part(machines, events, m) · ev.state = state ∨ ev.next = state
+fn is_followed(machines: list[MachineSpec], events: list[TraceEvent], m: MachineSpec) → bool = (
+  m.errors = []
+  ∧ (
+    ∃ i ∈ 0 .. length(events) - 1
+    · (
+      match nth(events, i)
+      | none → false
+      | @ev → (
+        machine_named(machines, ev.machine) = m
+        ∧ fit_of(m, fields_before(machines, events, i), ev) is StepFit.fits
+      )
+    )
+  )
+)
+fn is_told_of(
+  machines: list[MachineSpec],
+  version: text?,
+  events: list[TraceEvent],
+  m: MachineSpec,
+  told: MachineTraceCoverage
+) → bool = (
+  told.machine = m.name
+  ∧ (∀ t ∈ m.transitions · took(machines, events, m, t) ∨ t ∈ told.uncovered_transitions)
+  ∧ (∀ state ∈ m.states · was_in(machines, events, m, state) ∨ state ∈ told.uncovered_states)
+  ∧ (is_current(version) ∧ is_followed(machines, events, m) ⇒ told.observed)
+)
+fn coverage_of(
+  machines: list[MachineSpec],
+  version: text?,
+  events: list[TraceEvent],
+  m: MachineSpec
+) → MachineTraceCoverage = MachineTraceCoverage {
+  machine = m.name,
+  uncovered_states = each state ∈ m.states where ¬ was_in(machines, events, m, state) · state,
+  uncovered_transitions = each t ∈ m.transitions where ¬ took(machines, events, m, t) · t,
+  observed = is_current(version) ∧ is_followed(machines, events, m)
+}
+  rule tells_of_the_machine must then is_told_of(machines, version, events, m, result)
+fn is_clean(
+  machines: list[MachineSpec],
+  version: text?,
+  events: list[TraceEvent],
+  unread_lines: (int where self ≥ 0),
+  owed: TraceActions
+) → bool = (
+  is_current(version)
+  ∧ unread_lines = 0
+  ∧ (∀ i ∈ 0 .. length(events) - 1 · is_clean_at(machines, events, i, owed))
+)
+fn is_clean_at(
+  machines: list[MachineSpec],
+  events: list[TraceEvent],
+  i: int,
+  owed: TraceActions
+) → bool = (
+  match nth(events, i)
+  | none → true
+  | @ev → (
+    match machine_named(machines, ev.machine)
+    | none → false
+    | @m → (
+      m.errors = []
+      ∧ (
+        event_faults(
+          m,
+          state_before(machines, events, i),
+          fields_before(machines, events, i),
+          ev,
+          owed
+        )
+        = {}
+      )
+    )
+  )
+)
 pub fn trace_report(
   machines: list[MachineSpec],
   version: text?,
@@ -350,85 +437,28 @@ pub fn trace_report(
     | true → self.events_checked = length(events) + unread_lines
     | false → self.events_checked = 0
   )
-  ∧ (each c ∈ self.coverage · c.machine) = (each m ∈ machines · m.name)
+  ∧ length(self.coverage) = length(machines)
+  ∧ (∀ pair ∈ zip(machines, self.coverage) · is_told_of(machines, version, events, pair.0, pair.1))
   ∧ (∀ g ∈ self.gaps · ∃ m ∈ machines · g.machine = m.name)
   ∧ (
     ∀ wrong ∈ self.mismatches
     · match wrong.step | none → true | @step → (∃ m ∈ machines · step.machine = m.name)
   )
-  ∧ (
-    self.mismatches = []
-    ⇔ (
-      is_current(version)
-      ∧ unread_lines = 0
-      ∧ (
-        ∀ i ∈ 0 .. length(events) - 1
-        · (
-          match nth(events, i)
-          | none → true
-          | @ev → (
-            match machine_named(machines, ev.machine)
-            | none → false
-            | @m → (
-              m.errors = []
-              ∧ (
-                event_faults(
-                  m,
-                  state_before(machines, events, i),
-                  fields_before(machines, events, i),
-                  ev,
-                  owed
-                )
-                = {}
-              )
-            )
-          )
-        )
-      )
-    )
-  )
-  ∧ (
-    ∀ c ∈ self.coverage
-    · (
-      ∀ m ∈ machines
-      · (
-        c.machine = m.name
-        ⇒ (
-          (
-            ∀ t ∈ m.transitions
-            · (
-              ¬ (∃ ev ∈ took_part(machines, events, m) · t ∈ steps_taken(m, ev))
-              ⇒ t ∈ c.uncovered_transitions
-            )
-          )
-          ∧ (
-            ∀ state ∈ m.states
-            · (
-              ¬ (∃ ev ∈ took_part(machines, events, m) · ev.state = state ∨ ev.next = state)
-              ⇒ state ∈ c.uncovered_states
-            )
-          )
-          ∧ (
-            is_current(version)
-            ⇒ (
-              ∀ i ∈ 0 .. length(events) - 1
-              · (
-                match nth(events, i)
-                | none → true
-                | @ev → (
-                  machine_named(machines, ev.machine) = m
-                  ∧ m.errors = []
-                  ∧ fit_of(m, fields_before(machines, events, i), ev) is StepFit.fits
-                  ⇒ c.observed
-                )
-              )
-            )
-          )
-        )
-      )
-    )
-  )
+  ∧ (self.mismatches = [] ⇔ is_clean(machines, version, events, unread_lines, owed))
 )
+  via met_by {
+    answer = TraceReport {
+      events_checked = match is_current(version) | true → length(events) + unread_lines | false → 0,
+      mismatches = (
+        match is_clean(machines, version, events, unread_lines, owed)
+        | true → []
+        | false → [TraceMismatch { line = 1, kind = TraceMismatchKind.malformed_json, step = none }]
+      ),
+      gaps = [],
+      coverage = each m ∈ machines · coverage_of(machines, version, events, m)
+    }
+  }
+  via holds_by { rules = { coverage_of.tells_of_the_machine } }
 fn machine_named(machines: list[MachineSpec], name: text) → MachineSpec? ∈ MachineSpec? where (
   match self
   | none → (

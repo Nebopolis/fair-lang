@@ -26,6 +26,21 @@ fn language_kinds → list[list[DeclaredCode]] ∈ list[list[DeclaredCode]] wher
       [DeclaredCode { ...undeclared, kind = CodeKind { spelled = parse_word }, code = "error" }]
     ]
   }
+fn code_of_an_unread_file → DeclaredCode ∈ DeclaredCode where (
+  self ∈ codes_of(language_kinds) ∧ self.kind.spelled = parse_word ∧ self.is_always_error()
+)
+  via met_by {
+    answer = (
+      match sets.one_of(
+        each c ∈ codes_of(language_kinds)
+        where c.kind.spelled = parse_word ∧ c.is_always_error()
+        · c
+      )
+      | none → undeclared
+      | @one → one
+    )
+  }
+  via holds_by { rules = { sets.one_of.is_a_member_where_there_is_one } }
 fn module_names(std: Std) → set[text] ∈ set[text] where "core" ∈ self ∧ "deliver" ∈ self
 
 fn fair_files(files: DesignFiles) → set[path] = sets.keys(files) ∖ { ids_table }

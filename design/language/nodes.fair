@@ -153,6 +153,38 @@ record Found {
   tried: list[Poked]
 }
 
+fn found_unread(file: path) → Finding = Finding {
+  key = FindingKey {
+    code = code_of_an_unread_file,
+    place = FindingPlace.file { file },
+    subject = ""
+  },
+  severity = Severity.error,
+  file,
+  text = "does not read"
+}
+fn each_found_unread(files: set[path]) → list[Finding] = (
+  each file ∈ sets.listed(files) · found_unread(file)
+)
+  rule are_errors_of_the_language must then (
+    ∀ f ∈ result
+    · (
+      f.key.code ∈ codes_of(language_kinds)
+      ∧ f.key.code.kind.spelled = parse_word
+      ∧ f.key.code.is_always_error()
+      ∧ f.severity = Severity.error
+    )
+  )
+  rule tell_each_file must then ∀ file ∈ files · ∃ f ∈ result · f.file = file
+    via holds_by { rules = { sets.listed.holds_each_of_them } }
+  rule have_a_key_each must then sets.distinct(each f ∈ result · f.key)
+    via holds_by {
+      rules = {
+        sets.listed.lists_each_once,
+        sets.distinct.holds_unlike_values_at_two_places,
+        sets.distinct.is_so_where_no_two_places_are_alike
+      }
+    }
 fn found(design: Design, limits: ProverLimits) → Found ∈ Found where (
   (ids_are_single(design.files) ⇒ sets.distinct(each f ∈ self.findings · f.key))
   ∧ (∀ f ∈ self.findings · f.key.code ∈ codes_of(language_kinds) ∪ design.std.declared)
@@ -176,3 +208,20 @@ fn found(design: Design, limits: ProverLimits) → Found ∈ Found where (
     )
   )
 )
+  via met_by {
+    answer = Found {
+      faults = each_found_unread(design.unread()),
+      findings = each_found_unread(design.unread()),
+      rows = [],
+      open = {},
+      costs = {},
+      tried = []
+    }
+  }
+  via holds_by {
+    rules = {
+      each_found_unread.are_errors_of_the_language,
+      each_found_unread.tell_each_file,
+      each_found_unread.have_a_key_each
+    }
+  }
