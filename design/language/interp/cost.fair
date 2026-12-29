@@ -14,7 +14,13 @@ enum Arms = among { arms: set[Arm] } | outside { arms: set[Arm] }
   op allows(self, arm: Arm) → bool
     | Arms.among { @arms }, _ → arm ∈ arms
     | Arms.outside { @arms }, _ → arm ∉ arms
-  op both(self, other: Arms) → Arms
+  op both(self, other: Arms) → Arms = (
+    match (self, other)
+    | (Arms.among { arms = @a }, Arms.among { arms = @b }) → Arms.among { arms = a ∩ b }
+    | (Arms.among { arms = @a }, Arms.outside { arms = @b }) → Arms.among { arms = a ∖ b }
+    | (Arms.outside { arms = @a }, Arms.among { arms = @b }) → Arms.among { arms = b ∖ a }
+    | (Arms.outside { arms = @a }, Arms.outside { arms = @b }) → Arms.outside { arms = a ∪ b }
+  )
     rule both_allows_what_each_allows must then (
       ∀ arm ∈ Arm · result.allows(arm) = (self.allows(arm) ∧ other.allows(arm))
     )
@@ -52,11 +58,32 @@ pub opaque record Guard { limits: map[Choice, Arms] }
     ∀ c ∈ sets.keys(self.limits)
     · match lookup(self.limits, c) | none → true | @arms → arms.allows(arm_in(state, c))
   )
-  op both(self, other: Guard) → Guard
+  op both(self, other: Guard) → Guard = Guard {
+    limits = (
+      each c ∈ sets.keys(self.limits) ∪ sets.keys(other.limits)
+      · (
+        c,
+        match (lookup(self.limits, c), lookup(other.limits, c))
+        | (@a, @b) when a ≠ none ∧ b ≠ none → a.both(b)
+        | (none, @only) → only
+        | (@only, _) → only
+      )
+    )
+  }
     rule both_guards_hold_together must then (
       ∀ s ∈ State · result.allows(s) = (self.allows(s) ∧ other.allows(s))
     )
-  op either(self, other: Guard) → Guard
+  op either(self, other: Guard) → Guard = Guard {
+    limits = (
+      each c ∈ sets.keys(self.limits) ∩ sets.keys(other.limits)
+      · (
+        c,
+        match (lookup(self.limits, c), lookup(other.limits, c))
+        | (@a, @b) when a ≠ none ∧ b ≠ none → a.either(b)
+        | _ → none
+      )
+    )
+  }
     rule a_choice_both_limit_stays_limited must then (
       ∀ c ∈ sets.keys(self.limits) ∩ sets.keys(other.limits)
       · (
@@ -68,7 +95,14 @@ pub opaque record Guard { limits: map[Choice, Arms] }
     rule either_loses_no_state must then (
       ∀ s ∈ State · self.allows(s) ∨ other.allows(s) ⇒ result.allows(s)
     )
-  pub op within(self, other: Guard) → bool
+  pub op within(self, other: Guard) → bool = (
+    ∀ c ∈ sets.keys(other.limits)
+    · (
+      match (lookup(self.limits, c), lookup(other.limits, c))
+      | (@mine, @arms) when mine ≠ none ∧ arms ≠ none → mine.within(arms)
+      | _ → false
+    )
+  )
     rule a_guard_is_within_itself_and_within_no_limit must when (
       other = self ∨ other.limits = {}
     ) then result

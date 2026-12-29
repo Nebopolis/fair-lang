@@ -30,6 +30,7 @@ pub fn prove(c: Computes, givens: list[Closed], goal: Closed, part: Parts) → A
   | @found → found
 )
   rule what_is_proved_or_refuted_is_so must then fits(c, givens, goal, result)
+    via holds_by { rules = { searched.what_a_search_answers_fits } }
   rule a_part_that_holds_no_work_answers_nothing must when (
     part_of(4 × part) = 0 ∧ part_of(part) = 0
   ) then result = Answer.unanswered { why = out_of(Limit.search) }
@@ -39,10 +40,9 @@ fn searched(
   goal: Closed,
   owing: Owing,
   most: Work
-) → Answer ∈ Answer where (
-  self = answer_of(asked_first(c, givens, goal), turns_taken(c, givens, goal, owing, most))
-  ∧ fits(c, givens, goal, self)
-)
+) → Answer = answer_of(asked_first(c, givens, goal), turns_taken(c, givens, goal, owing, most))
+  rule what_a_search_answers_fits must then fits(c, givens, goal, result)
+    via holds_by { rules = { answer_of.an_answer_fits_what_was_asked } }
 fn asked_first(c: Computes, givens: list[Closed], goal: Closed) → Known = Known {
   asked = Asked { computes = c, givens, goal },
   told = Told { stated = {}, ruled_out = {} }

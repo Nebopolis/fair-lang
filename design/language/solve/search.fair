@@ -110,8 +110,8 @@ fn run_end(found: Found, ran: Batsat, gave_up: Unanswered?) → RunEnd
   rule a_run_stopped_at_its_budget_decides_nothing must when ran = Batsat.stopped then (
     result is RunEnd.no_answer
   )
-fn givens_in(core: set[Assumed]) → set[int] ∈ set[int] where (
-  ∀ at ∈ int · at ∈ self ⇔ Assumed.given_at { at } ∈ core
+fn givens_in(core: set[Assumed]) → set[int] = sets.union_all(
+  each one ∈ core · match one | Assumed.given_at { @at } → { at } | _ → {}
 )
 
 fn holds_everywhere(c: Computes, told: Told) → bool = ∀ w ∈ World · agrees(c, w) ⇒ told.holds_in(w)

@@ -207,7 +207,19 @@ pub record Decimal {
   pub op written(whole: Digits, fraction: Digits?, exponent: (Sign, Digits)?) → Result[
     Decimal,
     OutOfRange
-  ]
+  ] = (
+    match (fits(joined_digits(whole, fraction)), signed(exponent))
+    | (true, @exponent) when (
+      exponent = none ∨ exponent ∈ -2_147_483_648 .. 2_147_483_647
+    ) → Result.ok {
+      value = Decimal {
+        digits = joined_digits(whole, fraction),
+        places = match fraction | none → 0 | @f → f.count,
+        exponent
+      }
+    }
+    | _ → Result.err { error = OutOfRange {} }
+  )
     rule it_keeps_each_part_or_says_it_is_too_long must then (
       match result
       | Result.ok { @value } → (
