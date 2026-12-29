@@ -31,7 +31,7 @@ pub rule r_an_id_is_spelled_as_its_prefix_then_its_number must when Numbered.num
   this.word() = this.prefix() ++ strings.decimal(answer)
 )
 
-pub rule r_an_id_s_prefix_is_lower_case_letters must when Numbered.prefix then all_in(
+pub rule r_an_id_s_prefix_is_lower_case_letters must when Numbered.prefix then strings.made_of(
   answer,
   lower_letters
 )
@@ -43,7 +43,7 @@ pub fn numbered_digits(prefix: text, raw: text) → text? = (
 )
 
 fn is_plain_number(digits: text) → bool = (
-  digits ≠ "" ∧ all_in(digits, decimal_digits) ∧ ¬ starts_with(digits, "0")
+  digits ≠ "" ∧ strings.made_of(digits, decimal_digits) ∧ ¬ starts_with(digits, "0")
 )
 
 const change_prefix: text = "c"
@@ -129,19 +129,6 @@ fn read_as[T](raw: text, what: text, held: T?) → Result[T, Unparsed] = (
 fn refused_read[T](what: text, raw: text) → Result[T, Unparsed] = Result.err {
   error = Unparsed { what = what, text = raw }
 }
-
-fn all_in(raw: text, allowed: text) → bool = ∀ c ∈ strings.chars(raw) · is_letter_of(c, allowed)
-  rule each_letter_is_an_allowed_one must when result then (
-    ∀ c ∈ strings.chars(raw) · strings.contains(allowed, c)
-  )
-  rule is_so_of_a_text_that_holds_the_allowed must when result then (
-    ∀ more ∈ text · strings.contains(more, allowed) ⇒ all_in(raw, more)
-  )
-
-fn is_letter_of(c: text, letters: text) → bool = length(c) = 1 ∧ strings.contains(letters, c)
-  rule a_letter_of_a_part_is_one must when length(c) = 1 then (
-    ∀ part ∈ text · strings.contains(letters, part) ∧ strings.contains(part, c) ⇒ result
-  )
 
 fn parts(raw: text, sep: text) → list[text] = split_at(strings.chars(raw), sep, "")
   rule a_text_with_no_separator_is_one_part must when sep ∉ strings.chars(raw) then result = [raw]

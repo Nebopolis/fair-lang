@@ -10,9 +10,7 @@ pub enum SavedForm = serialize | deserialize | display
 
 section an_ids_word
 
-pub type IdPrefix = text where (
-  ∀ c ∈ strings.chars(self) · strings.contains("abcdefghijklmnopqrstuvwxyz", c)
-)
+pub type IdPrefix = text where strings.made_of(self, "abcdefghijklmnopqrstuvwxyz")
 pub record Numbering { prefix: IdPrefix }
   pub op word(self, number: NonNeg) → text = self.prefix ++ strings.decimal(number)
   pub op read(self, raw: text, most: NonNeg) → NonNeg? = (

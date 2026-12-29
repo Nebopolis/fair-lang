@@ -24,6 +24,15 @@ fn chars(t: text) → list[text] ∈ list[text] where (
   length(self) = length(t) ∧ (∀ c ∈ self · length(c) = 1) ∧ join(self, "") = t
 )
   given chars
+fn made_of(t: text, letters: text) → bool = ∀ c ∈ chars(t) · length(c) = 1 ∧ contains(letters, c)
+  rule each_letter_is_one_of_them must when result then ∀ c ∈ chars(t) · contains(letters, c)
+  rule each_part_is_too must when result then ∀ part ∈ text · contains(t, part) ⇒ made_of(part, letters)
+  rule more_letters_allow_it must when result then (
+    ∀ more ∈ text · contains(more, letters) ⇒ made_of(t, more)
+  )
+  rule a_mark_of_none_is_not_in_it must when result then (
+    ∀ mark ∈ text · length(mark) = 1 ∧ ¬ contains(letters, mark) ⇒ ¬ contains(t, mark)
+  )
 fn split(t: text, s: (text where self ≠ "")) → list[text] ∈ list[text] where (
   join(self, s) = t
   ∧ self = (match split_once(t, s) | none → [t] | (@part, @rest) → [part] ++ split(rest, s))

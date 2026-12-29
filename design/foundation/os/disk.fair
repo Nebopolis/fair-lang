@@ -347,8 +347,7 @@ pub record Places {}
       )
     )
     rule r_a_temp_name_of_other_signs_is_refused must then (
-      name = "" ∨ (∃ c ∈ strings.chars(name) · ¬ strings.contains(temp_name_signs, c))
-      ⇒ result is err ∧ disk' = disk
+      name = "" ∨ ¬ strings.made_of(name, temp_name_signs) ⇒ result is err ∧ disk' = disk
     )
 
 fn closed_to_others(n: Facts?, owner: Uid) → bool = (

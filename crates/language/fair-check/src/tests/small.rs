@@ -256,6 +256,31 @@ fn a_record_compared_whole_with_one_the_design_writes_is_tried_as_that_one() {
 }
 
 #[test]
+fn a_rule_over_letters_breaks_at_one_that_two_written_texts_share() {
+    for in_both in [
+        "strings.made_of(t, \"bcd\") ∧ strings.made_of(t, \"cde\")",
+        "∀ c ∈ strings.chars(t) · strings.contains(\"bcd\", c) ∧ strings.contains(\"cde\", c)",
+    ] {
+        let (code, words) = only(&format!(
+            "use std.strings\nfn f(t: text) → bool = {in_both}\n\
+             \x20 rule r must when result then t = \"\"\n    via upto {{ size = 1 }}\n"
+        ));
+        assert_eq!(code, "steps.breaks", "{in_both}: {words}");
+    }
+}
+
+#[test]
+fn a_text_only_a_type_writes_is_tried() {
+    let (code, words) = only(
+        "use std.strings\ntype mark = text where self ∈ { \"a\", \"m\" }\n\
+         fn f(m: mark) → text = \"0\" ++ m\n\
+         \x20 rule r must then strings.made_of(result, \"0a\")\n    via upto { size = 2 }\n",
+    );
+    assert_eq!(code, "steps.breaks", "{words}");
+    assert!(words.contains("0m"), "{words}");
+}
+
+#[test]
 fn a_size_no_value_of_which_meets_what_is_given_says_so() {
     let long = "fn long(xs: (list[int] where length(self) ≥ 4)) → list[int] = rev(xs)\n  rule r must then rev(result) = xs\n    via upto { size = 3 }\n";
     let (code, words) = only(&format!("{REV}{long}"));

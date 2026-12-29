@@ -11,12 +11,12 @@ pub type NonNeg = int where self ≥ 0
 const crockford: text = "0123456789abcdefghjkmnpqrstvwxyz"
 const lower_hex: text = "0123456789abcdef"
 
-fn is_hex(raw: text, digits: int) → bool = length(raw) = digits ∧ all_in(raw, lower_hex)
+fn is_hex(raw: text, digits: int) → bool = length(raw) = digits ∧ strings.made_of(raw, lower_hex)
 
 pub type NodeKey = text where is_node_key(self)
 pub const node_key_mark: text = "^"
 
-pub fn is_node_key(raw: text) → bool = length(raw) = 8 ∧ all_in(raw, crockford)
+pub fn is_node_key(raw: text) → bool = length(raw) = 8 ∧ strings.made_of(raw, crockford)
 
 pub fn parse_node_key(raw: text) → Result[NodeKey, Unparsed] = (
   match is_node_key(raw) | true → Result.ok { value = raw } | false → refused_read("node key", raw)
@@ -257,7 +257,7 @@ fn pointed(digits: text, places: NonNeg) → text = (
   )
 )
 
-fn zeros(n: NonNeg) → text ∈ text where length(self) = n ∧ all_in(self, "0")
+fn zeros(n: NonNeg) → text ∈ text where length(self) = n ∧ strings.made_of(self, "0")
 
 const not_digits: list[text] = ["", "1_0", "+1", "1.0"]
 
